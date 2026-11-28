@@ -251,3 +251,41 @@ test.describe('on an iPhone', () => {
     await page.screenshot({ path: testInfo.outputPath('iphone-hint.png'), fullPage: false })
   })
 })
+
+/*
+ * A member's own draft-music choice from Settings › My Settings (2026-11-28): "the ability for a manager to silence the
+ * commish music and play their own music or no music at all". Stored on the device, so the spec sets it before load.
+ */
+test.describe('a member’s own draft music (My Settings)', () => {
+  test('"No music": the commissioner’s playlist does not start, and Play still works', async ({ page, context }) => {
+    await context.addInitScript(() => window.localStorage.setItem('af.draftMusic.pref.e2e-league', 'off'))
+    await stubPlaylist(page, { playlist: GAME_DAY, isCommissioner: false, canSet: false, planRequired: false })
+    await page.goto('/e2e/draft-room-music')
+    const bar = page.getByTestId('draft-room-music')
+    await expect(bar.getByTestId('draft-room-music-sub')).toHaveText('You turned draft music off in My Settings. Tap Play to hear it anyway.')
+    await page.getByTestId('harness-board').click()
+    await page.waitForTimeout(300)
+    await expect(page.getByTestId('music-engine-log').locator('li')).toHaveCount(0)
+  })
+
+  test('"Play my own": the member’s station starts instead of the commissioner’s playlist', async ({ page, context }) => {
+    await context.addInitScript(() => window.localStorage.setItem('af.draftMusic.pref.e2e-league', 'station:ff-podcast'))
+    await stubPlaylist(page, { playlist: GAME_DAY, isCommissioner: false, canSet: false, planRequired: false })
+    await page.goto('/e2e/draft-room-music')
+    await expect(page.getByTestId('draft-room-music').getByTestId('draft-room-music-sub')).toHaveText('Your draft music. It starts when you tap anywhere in the room.')
+    await page.getByTestId('harness-board').click()
+    await expect(page.getByTestId('music-engine-log').locator('li')).toHaveCount(1)
+    await expect(page.getByTestId('music-engine-log').locator('li').first()).toHaveText(/^play draft-own:ff-podcast — /)
+    // A commissioner changing the playlist never touches music the member chose.
+    await page.getByTestId('harness-live-change').click()
+    await page.waitForTimeout(300)
+    await expect(page.getByTestId('music-engine-log').locator('li')).toHaveCount(1)
+  })
+
+  test('the default still plays the commissioner’s playlist', async ({ page }) => {
+    await stubPlaylist(page, { playlist: GAME_DAY, isCommissioner: false, canSet: false, planRequired: false })
+    await page.goto('/e2e/draft-room-music')
+    await page.getByTestId('harness-board').click()
+    await expect(page.getByTestId('music-engine-log').locator('li').first()).toHaveText('play draft-playlist:game-day — Game day hype · draft playlist')
+  })
+})
