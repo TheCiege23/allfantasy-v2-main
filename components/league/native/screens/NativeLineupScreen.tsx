@@ -1126,8 +1126,16 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
                     </ul>
                   </section>
                   {benchCapacity ? (
-                    <section className="nls-card nls-card-flush" aria-label="Bench">
+                    /* One row per bench spot, so a manager sees how many there are (owner, 2026-11-28). */
+                    <section className="nls-card nls-card-flush" aria-label="Bench" data-testid="lineup-predraft-bench">
                       <h3 className="nls-label nls-card-head"><span>Bench</span><span>{benchCapacity} spots</span></h3>
+                      <ul className="nls-rows">
+                        {Array.from({ length: benchCapacity }, (_, i) => (
+                          <li key={`pre-bn-${i}`}>
+                            <div className="nls-lrow nls-lrow-empty"><PosPill label="BN" /><div className="nls-player"><strong>Empty</strong></div></div>
+                          </li>
+                        ))}
+                      </ul>
                     </section>
                   ) : null}
                 </>

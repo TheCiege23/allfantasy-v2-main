@@ -332,7 +332,14 @@ export async function dispatchNotification(params: DispatchNotificationParams): 
         }
       } else set('email',{status:'suppressed',reason:!emailOn?'channel_off':quiet.push?'quiet_hours':skipChannels?.email?'caller_excluded':!availability.email||!profile.email?'contact_unavailable':isUndeliverableEmailDomain(profile.email)?'undeliverable_domain':'unsubscribed'})
 
-      if (allowsLeagueEventSms(category, effectiveLeagueId, { type, severity }) && catPrefs.sms && availability.sms && profile.phone && !skipChannels?.sms && !quiet.sms) {
+      /*
+       * "Text me a reminder for the draft" (Draft tab checkbox, per league): the manager asked for THIS text, so it
+       * goes even when their draft-alerts SMS switch is off. Consent, a verified phone and quiet hours still apply.
+       */
+      const draftReminderTextOptIn =
+        category === 'draft_alerts' && type === 'draft_starting_soon' && !!effectiveLeagueId &&
+        (profile.notificationPreferences as NotificationPreferences | null)?.leagues?.[effectiveLeagueId]?.draftReminderText === true
+      if ((draftReminderTextOptIn || (allowsLeagueEventSms(category, effectiveLeagueId, { type, severity }) && catPrefs.sms)) && availability.sms && profile.phone && !skipChannels?.sms && !quiet.sms) {
         const smsClaim = dedupePrefix ? await claimSmsEvent(userId, dedupePrefix) : undefined
         if (smsClaim === null) {
           set('sms',{status:'suppressed',reason:'duplicate_event'})
