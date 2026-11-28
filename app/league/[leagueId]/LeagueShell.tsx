@@ -2669,7 +2669,7 @@ function LeagueTabRouter({
         return otherHalf('trades', <NativeTradesScreen league={selectedLeague} teams={teamSlots} />)
       case 'standings':
         // The League page: this week's matchups, the standings, the activity (Sleeper's League tab).
-        return oneLeagueStandings(<NativeLeaguePageScreen league={selectedLeague} isCommissioner={isCommissioner} onSelectTab={goTo} />)
+        return oneLeagueStandings(<NativeLeaguePageScreen league={selectedLeague} isCommissioner={isCommissioner} onSelectTab={goTo} teams={teamSlots.map((team) => ({ id: team.id, teamName: team.teamName || team.ownerName || 'Open seat' }))} />)
     }
   }
 

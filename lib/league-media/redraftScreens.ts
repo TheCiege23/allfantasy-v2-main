@@ -270,3 +270,63 @@ export function bracketColumns(
       }),
     }))
 }
+
+/**
+ * The bracket as the league's playoff settings will run it, before the playoffs are generated (owner, 2026-11-28:
+ * "playoffs has to have a visual and functional change", with Sleeper's pre-draft bracket as the model). Seeds
+ * come from today's standings order (`seedNames[0]` is seed 1); a seed with no team yet is "TBD". Round 1 pairs the
+ * highest open seed with the lowest; byes sit out round 1; later rounds are "Winner Rd N"; a 3rd-place game is
+ * drawn when there are semifinals. Weeks follow the league's playoff start week. Nothing is stored: once the
+ * playoffs are generated, `bracketColumns` draws the real one.
+ */
+export function projectedBracketColumns(
+  format: { teams: number | null; byes: number | null; startWeek: number | null },
+  seedNames: ReadonlyArray<string | null>,
+  viewerSeed: number | null = null,
+): BracketColumn[] {
+  const n = format.teams ?? 0
+  if (!Number.isInteger(n) || n < 2) return []
+  const byes = Math.max(0, Math.min(format.byes ?? 0, n - 2))
+  const week = (round: number) => (format.startWeek != null ? ` · Wk ${format.startWeek + round - 1}` : '')
+  const slot = (seed: number | null, label?: string): BracketSlot => ({
+    rosterId: null,
+    name: seed != null ? seedNames[seed - 1] ?? 'TBD' : label ?? null,
+    seed,
+    score: null,
+    won: false,
+  })
+  const game = (id: string, home: BracketSlot, away: BracketSlot | null, bye = false): BracketGame => ({
+    id,
+    home,
+    away,
+    bye,
+    state: 'scheduled',
+    viewer: viewerSeed != null && (home.seed === viewerSeed || away?.seed === viewerSeed),
+  })
+
+  const columns: BracketColumn[] = []
+  // Round 1: byes, then the open seeds paired outside-in.
+  const open = Array.from({ length: n - byes }, (_, i) => byes + 1 + i)
+  const r1: BracketGame[] = []
+  for (let s = 1; s <= byes; s++) r1.push(game(`r1-bye-${s}`, slot(s), null, true))
+  for (let i = 0; i < Math.floor(open.length / 2); i++) r1.push(game(`r1-${i}`, slot(open[i]), slot(open[open.length - 1 - i])))
+  let remaining = byes + Math.ceil(open.length / 2)
+  let round = 1
+  const totalRounds = Math.ceil(Math.log2(n))
+  const nameOf = (r: number) => (r === totalRounds ? 'Finals' : r === totalRounds - 1 ? 'Semifinals' : `Round ${r}`)
+  columns.push({ id: 'r1', name: `${nameOf(1)}${week(1)}`, games: r1 })
+  while (remaining > 1) {
+    round += 1
+    const winner = () => slot(null, `Winner Rd ${round - 1}`)
+    // A bye seed meets a round-1 winner in round 2, as Sleeper draws it.
+    const games = Array.from({ length: Math.floor(remaining / 2) }, (_, i) =>
+      game(`r${round}-${i}`, round === 2 && i < byes ? slot(i + 1) : winner(), winner()),
+    )
+    columns.push({ id: `r${round}`, name: `${nameOf(round)}${week(round)}`, games })
+    remaining = Math.ceil(remaining / 2)
+  }
+  if (round >= 2 && n >= 4) {
+    columns.push({ id: 'third', name: `3rd place${week(round)}`, games: [game('third', slot(null, `Loser Rd ${round - 1}`), slot(null, `Loser Rd ${round - 1}`))] })
+  }
+  return columns
+}

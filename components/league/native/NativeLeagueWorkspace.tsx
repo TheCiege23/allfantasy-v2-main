@@ -364,7 +364,9 @@ export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importAct
   const hostMode = native ? null : leagueWorkspaceMode({ platform: league.platform, settings: league.settings ?? null }, hostLanguage)
   const hostSource = native || hostMode?.authority === 'NATIVE' ? null : resolveSourceLink({ platform: league.platform, sourceLeagueId, leagueName: league.name, season: league.season ?? null })
   const choose = (id: string) => { onSelectTab(id); setMenuOpen(false) }
-  const openSwitcher = () => { setQuery(''); setSwitcherOpen(true) }
+  // Opens on All every time (owner, 2026-11-28: "it should show all leagues so the user can choose"): a filter left on
+  // "On AF" last time hid every synced league the next time the switcher opened.
+  const openSwitcher = () => { setQuery(''); setFilter('All'); setSwitcherOpen(true) }
   const visibleLeagues = leagues.filter(row => {
     const hosted = isNativePlatform(row.platform)
     return row.name.toLowerCase().includes(query.toLowerCase()) && (filter === 'All' || filter === 'On AF' && hosted || filter === 'Synced' && !hosted || filter === 'Live' && nativeLeaguePhase(row) === 'Regular season')

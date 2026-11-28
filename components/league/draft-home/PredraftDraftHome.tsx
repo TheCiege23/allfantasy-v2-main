@@ -7,6 +7,8 @@ import { CalendarClock, Check, Copy, LayoutGrid, Plus, QrCode, Settings2, Share2
 import { copyInviteText } from '@/components/league/invite/LeagueInviteShare'
 import { inviteShareMessage } from '@/lib/league/league-invite-link'
 import { formatRosterSummary } from '@/lib/league-settings-home/buildLeagueSettingsHome'
+import { buildGeneralGroups, buildWaiverGroups, groupScoringRules, resolveHubKind, type HubScoringCategory, type HubSettingsPayload } from '@/lib/league-settings-hub/hubModel'
+import { fitPlayoffFormatToLeague, readPlayoffFormat } from '@/lib/league/native/nativeScreenModels'
 
 /**
  * THE pre-draft Draft tab, for every league that drafts on AllFantasy: every sport, team count and
@@ -169,6 +171,117 @@ function InviteBlock({ url, leagueName, filled, total }: { url: string; leagueNa
   )
 }
 
+/**
+ * "Text me a reminder for the draft" (owner, 2026-11-28, as Sleeper's Draft tab has). Per league, per manager: the
+ * day-before and hour-before draft reminder also arrives as a text. Needs a verified phone with text consent.
+ */
+function DraftReminderText({ leagueId }: { leagueId: string }) {
+  const [state, setState] = useState<{ enabled: boolean; phoneReady: boolean } | null>(null)
+  const [saving, setSaving] = useState(false)
+  useEffect(() => {
+    let cancelled = false
+    fetch(`/api/leagues/${encodeURIComponent(leagueId)}/draft-reminder-text`, { credentials: 'include', cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { enabled?: boolean; phoneReady?: boolean } | null) => {
+        if (!cancelled && d) setState({ enabled: Boolean(d.enabled), phoneReady: Boolean(d.phoneReady) })
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [leagueId])
+  if (!state) return null
+  const toggle = async (enabled: boolean) => {
+    setSaving(true)
+    setState((s) => (s ? { ...s, enabled } : s))
+    try {
+      const r = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/draft-reminder-text`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled }),
+      })
+      if (!r.ok) setState((s) => (s ? { ...s, enabled: !enabled } : s))
+    } catch {
+      setState((s) => (s ? { ...s, enabled: !enabled } : s))
+    } finally {
+      setSaving(false)
+    }
+  }
+  return (
+    <div className="mt-1 px-1" data-testid="predraft-text-reminder">
+      <label className="flex min-h-11 cursor-pointer items-center gap-3 text-[15px] text-white/85">
+        <input
+          type="checkbox"
+          className="h-5 w-5 rounded-full border-white/30"
+          checked={state.enabled}
+          disabled={saving}
+          onChange={(e) => void toggle(e.target.checked)}
+          data-testid="predraft-text-reminder-toggle"
+        />
+        Text me a reminder for the draft
+      </label>
+      {state.enabled && !state.phoneReady ? (
+        <p className="pl-8 text-xs text-white/55" data-testid="predraft-text-reminder-phone">
+          Add and verify your phone in{' '}
+          <Link href="/settings?tab=notifications" className="text-[#ff8fb8] underline underline-offset-2">
+            notification settings
+          </Link>{' '}
+          to get the text.
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+/** The rows Sleeper's pre-draft "League Settings" card shows, from the Settings tab's own builders (same values). */
+const LEAGUE_ROW_KEYS = new Set(['scoring', 'reviewTime', 'pickTrading', 'irSlots', 'clearAfter', 'hours'])
+
+type DraftHomeSettings = {
+  rows: Array<{ key: string; label: string; value: string }>
+  scoring: HubScoringCategory[]
+  /** Stat keys whose points the commissioner changed from the league's preset. */
+  changed: Set<string>
+}
+
+/**
+ * League and scoring settings for the Draft tab (owner, 2026-11-28: "draft page should show more info … sports
+ * specific and represent the scoring settings the commish sets if changed"). One read of GET /api/league/settings,
+ * the same payload the Settings tab builds from, so the two can never disagree. Scoring is grouped by the sport's
+ * own categories; a value the commissioner changed is highlighted.
+ */
+function useDraftHomeSettings(leagueId: string, teamCount: number): DraftHomeSettings | null {
+  const [out, setOut] = useState<DraftHomeSettings | null>(null)
+  useEffect(() => {
+    const ac = new AbortController()
+    fetch(`/api/league/settings?leagueId=${encodeURIComponent(leagueId)}`, { credentials: 'include', cache: 'no-store', signal: ac.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((p: HubSettingsPayload | null) => {
+        if (!p || ac.signal.aborted) return
+        const l = (p.league ?? {}) as Record<string, unknown>
+        const kind = resolveHubKind({ leagueType: l.leagueType as string | null, leagueVariant: l.leagueVariant as string | null, settings: l.settings, isDynasty: l.isDynasty as boolean | null })
+        const groups = [...buildGeneralGroups(p, kind), ...buildWaiverGroups(p, kind)]
+        const rows = groups
+          .flatMap((g) => g.rows)
+          .filter((r) => !r.indent && LEAGUE_ROW_KEYS.has(r.key) && r.value)
+          .map((r) => ({ key: r.key, label: r.label, value: String(r.value) }))
+        const playoffs = fitPlayoffFormatToLeague(readPlayoffFormat(l.settings, (l.playoffStartWeek as number | null) ?? null, null), teamCount)
+        if (playoffs.teams) {
+          rows.unshift({ key: 'playoffs', label: 'Playoffs', value: `${playoffs.teams} teams${playoffs.startWeek ? `, starts week ${playoffs.startWeek}` : ''}` })
+        }
+        const rules = p.scoringConfig?.rules ?? []
+        setOut({
+          rows,
+          scoring: groupScoringRules(rules, (l.sport as string | null) ?? null),
+          changed: new Set(rules.filter((r) => r.isOverridden).map((r) => r.statKey)),
+        })
+      })
+      .catch(() => {})
+    return () => ac.abort()
+  }, [leagueId, teamCount])
+  return out
+}
+
 export function PredraftDraftHome(props: PredraftDraftHomeProps) {
   const { leagueId, leagueName, sport, teamCount, teams, isCommissioner, onOpenSettings } = props
   const filled = teams.filter((t) => t.filled).length
@@ -178,6 +291,7 @@ export function PredraftDraftHome(props: PredraftDraftHomeProps) {
 
   // Roster positions come from the commissioner route; a member who cannot read it just doesn't see the row.
   const [roster, setRoster] = useState<string | null>(null)
+  const leagueSettings = useDraftHomeSettings(leagueId, teamCount)
   useEffect(() => {
     const ac = new AbortController()
     fetch(`/api/commissioner/leagues/${encodeURIComponent(leagueId)}/roster-settings`, { credentials: 'include', signal: ac.signal, cache: 'no-store' })
@@ -254,6 +368,7 @@ export function PredraftDraftHome(props: PredraftDraftHomeProps) {
             Practice with a mock draft
           </Link>
         </div>
+        <DraftReminderText leagueId={leagueId} />
         {props.extra}
       </section>
 
@@ -323,8 +438,53 @@ export function PredraftDraftHome(props: PredraftDraftHomeProps) {
               <dd className="mt-1 text-[15px] leading-relaxed text-white" data-testid="predraft-roster">{roster}</dd>
             </div>
           ) : null}
+          {(leagueSettings?.rows ?? []).filter((r) => r.key !== 'scoring' || !props.scoringLabel).map((r) => (
+            <div key={r.key} className="flex items-baseline justify-between gap-3 border-t border-white/[0.06] pt-3" data-testid={`predraft-setting-${r.key}`}>
+              <dt className="text-[13px] text-white/60">{r.label}</dt>
+              <dd className="text-right text-[14px] font-semibold text-white">{r.value}</dd>
+            </div>
+          ))}
         </dl>
       </section>
+
+      {leagueSettings?.scoring.length ? (
+        <section aria-label="Scoring settings" data-testid="predraft-scoring">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className={sectionTitle}>Scoring settings</h2>
+              <p className="mt-0.5 text-sm text-white/55">
+                {leagueSettings.changed.size ? 'Highlighted values were changed by the commissioner.' : 'Standard scoring for this league type.'}
+              </p>
+            </div>
+            {isCommissioner ? (
+              <button type="button" onClick={() => onOpenSettings('scoring')} className={editLink} data-testid="predraft-open-scoring">
+                Edit
+              </button>
+            ) : null}
+          </div>
+          <div className="mt-3 space-y-3">
+            {leagueSettings.scoring.map((cat) => (
+              <div key={cat.key} className={`${card} overflow-hidden`}>
+                <h3 className="border-b border-white/[0.06] bg-white/[0.03] px-4 py-2 text-[11px] font-bold uppercase tracking-[0.14em] text-white/60">{cat.label}</h3>
+                <dl className="divide-y divide-white/[0.06]">
+                  {cat.rows.map((row) => {
+                    const custom = leagueSettings.changed.has(row.key)
+                    return (
+                      <div key={row.key} className="flex items-baseline justify-between gap-3 px-4 py-2.5" data-testid={`predraft-score-${row.key}`} data-custom={custom || undefined}>
+                        <dt className={`text-[14px] ${custom ? 'font-semibold text-[#ff8fb8]' : 'text-white/80'}`}>{row.label}</dt>
+                        <dd className="text-right">
+                          <span className={`text-[14px] font-semibold ${custom ? 'text-[#ff8fb8]' : (row.points ?? 0) < 0 ? 'text-rose-300' : 'text-emerald-300'}`}>{row.value}</span>
+                          {row.perUnit ? <span className="block text-[11px] text-white/45">{row.perUnit}</span> : null}
+                        </dd>
+                      </div>
+                    )
+                  })}
+                </dl>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
     </div>
   )
 }

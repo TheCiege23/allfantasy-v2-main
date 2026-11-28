@@ -59,7 +59,7 @@ describe('Chat is the bubble, not a tab', () => {
   })
 })
 
-describe('League page: no Matchups section before the schedule exists', () => {
+describe('League page: an empty Matchups section (with its week picker) before the schedule exists', () => {
   it('a hosted league that has not drafted has no schedule yet; one in season, or an import, does', async () => {
     const { noScheduleYet } = await import('@/components/league/native/screens/NativeLeaguePageScreen')
     expect(noScheduleYet({ platform: 'allfantasy', lifecycleState: 'pre_draft', status: null } as never)).toBe(true)
@@ -69,7 +69,9 @@ describe('League page: no Matchups section before the schedule exists', () => {
     // No lifecycle at all is not read as "before the draft".
     expect(noScheduleYet({ platform: 'allfantasy', lifecycleState: null, status: null } as never)).toBe(false)
     const page = readFileSync(resolve(__dirname, '../../components/league/native/screens/NativeLeaguePageScreen.tsx'), 'utf8')
-    expect(page).toContain('{noScheduleYet(league) ? null : <LeagueWeekMatchups leagueId={league.id} />}')
+    // 2026-11-28: the section stays, empty, with its week picker, and fetches nothing until the schedule exists.
+    expect(page).toContain('<LeagueWeekMatchups leagueId={league.id} noSchedule={noScheduleYet(league)}')
+    expect(page).toMatch(/if \(noSchedule\) return\n\s*setState\('loading'\)/)
   })
 })
 

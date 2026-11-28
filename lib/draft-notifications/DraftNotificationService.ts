@@ -269,6 +269,8 @@ const DRAFT_SMS_COPY: Partial<Record<DraftNotificationEventType, string>> = {
   draft_next_pick: 'You are on the clock next. Open your AllFantasy draft room.',
   draft_on_the_clock: 'You are on the clock now. Make your AllFantasy draft pick.',
   draft_ended: 'Your AllFantasy draft has ended. Open the app for results.',
+  // Sent as a text only to managers who ticked "Text me a reminder for the draft" (NotificationDispatcher).
+  draft_starting_soon: 'Your AllFantasy draft starts soon. Open the app to get ready.',
 }
 
 /**

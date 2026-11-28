@@ -14,15 +14,25 @@ import { noScheduleYet } from '@/lib/league/scheduleState'
  * bottom; chat is in the bottom bar. The Standings and Activity sections are the existing screens,
  * unchanged, so nothing they already say is lost.
  */
-export function NativeLeaguePageScreen(props: { league: UserLeague; isCommissioner: boolean; onSelectTab: (id: string) => void }) {
-  const { league, isCommissioner, onSelectTab } = props
+export function NativeLeaguePageScreen(props: {
+  league: UserLeague
+  isCommissioner: boolean
+  onSelectTab: (id: string) => void
+  /** Every team in the league, so the standings list them all (0-0) before a week is scored. */
+  teams?: ReadonlyArray<{ id: string; teamName: string }>
+}) {
+  const { league, isCommissioner, onSelectTab, teams } = props
   return (
     <div className="nls nls-league-page" data-testid="native-league-page">
-      {/* No schedule until the draft ends (owner, 2026-11-28), so no Matchups section before it. */}
-      {noScheduleYet(league) ? null : <LeagueWeekMatchups leagueId={league.id} />}
+      {/*
+        Before the draft the section is still there, with its week picker, saying there are no matchups yet (owner,
+        2026-11-28: "the matchup portion should be there but not show anything yet til after the draft plus the weeks
+        dropdown"). The schedule is generated when the draft ends; nothing is fetched before then.
+      */}
+      <LeagueWeekMatchups leagueId={league.id} noSchedule={noScheduleYet(league)} startWeek={typeof league.currentWeek === 'number' && league.currentWeek > 0 ? league.currentWeek : 1} />
       {/* Each screen carries its own title ("Standings & playoffs", "Activity"); a second heading here said it twice. */}
       <section aria-label="Standings">
-        <NativeStandingsScreen league={league} isCommissioner={isCommissioner} onSelectTab={onSelectTab} />
+        <NativeStandingsScreen league={league} isCommissioner={isCommissioner} onSelectTab={onSelectTab} teams={teams} />
       </section>
       {/* Nothing has happened before the draft: no Activity section until there is some. */}
       {noScheduleYet(league) ? null : (
@@ -41,12 +51,13 @@ export function NativeLeaguePageScreen(props: { league: UserLeague; isCommission
 
 export { noScheduleYet }
 
-function LeagueWeekMatchups({ leagueId }: { leagueId: string }) {
+function LeagueWeekMatchups({ leagueId, noSchedule = false, startWeek = 1 }: { leagueId: string; noSchedule?: boolean; startWeek?: number }) {
   const [data, setData] = useState<LeagueWeekCards | null>(null)
   const [week, setWeek] = useState<number | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'none'>('loading')
 
   const load = useCallback(async () => {
+    if (noSchedule) return
     setState('loading')
     try {
       const res = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/week-cards${week != null ? `?week=${week}` : ''}`, { cache: 'no-store' })
@@ -61,10 +72,27 @@ function LeagueWeekMatchups({ leagueId }: { leagueId: string }) {
       setData(null)
       setState('none')
     }
-  }, [leagueId, week])
+  }, [leagueId, week, noSchedule])
   useEffect(() => {
     void load()
   }, [load])
+
+  if (noSchedule) {
+    const shownWeek = week ?? startWeek
+    return (
+      <section aria-labelledby="nls-lp-matchups" data-testid="league-page-matchups">
+        <div className="nls-lp-headrow">
+          <h2 id="nls-lp-matchups" className="nls-lp-head">Matchups</h2>
+          <div className="nls-lp-week" role="group" aria-label="Week">
+            <button type="button" className="nls-btn" aria-label="Previous week" disabled={shownWeek <= 1} onClick={() => setWeek(Math.max(1, shownWeek - 1))}>‹</button>
+            <span data-testid="league-page-week">Week {shownWeek}</span>
+            <button type="button" className="nls-btn" aria-label="Next week" onClick={() => setWeek(shownWeek + 1)}>›</button>
+          </div>
+        </div>
+        <p className="nls-muted" data-testid="league-page-no-matchups">No matchups this week. The schedule is made when the draft ends.</p>
+      </section>
+    )
+  }
 
   // A league with no head-to-head week (no season yet, rotisserie, a chop league) shows no Matchups section.
   if (state === 'none' || (state === 'ready' && !data?.cards.length)) return null

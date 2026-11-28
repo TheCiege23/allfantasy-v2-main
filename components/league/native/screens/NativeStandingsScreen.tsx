@@ -12,7 +12,7 @@ import { SideContestsCard } from './SideContestsCard'
 import { PayoutsCard } from './PayoutsCard'
 import { groupStandingsByDivision } from '@/lib/league/divisions/leagueDivisions'
 import { fetchRedraftPlayoffRuntime, type RedraftPlayoffRuntimeClient } from '@/lib/redraft/client'
-import { PLAYOFF_RACE_LABEL, bracketColumns, playoffRaceStatus } from '@/lib/league-media/redraftScreens'
+import { PLAYOFF_RACE_LABEL, bracketColumns, playoffRaceStatus, projectedBracketColumns } from '@/lib/league-media/redraftScreens'
 import { RedraftBracket, RedraftScreen, useRedraftScreen } from './RedraftScreenParts'
 import { DynastyLotteryCard } from '@/components/dynasty/DynastyLotteryCard'
 import { usesDynastyBackground } from '@/lib/league-media/dynastyBackground'
@@ -45,13 +45,13 @@ type View = 'standings' | 'playoffs' | 'power'
 
 const record = (r: Row) => `${r.wins}–${r.losses}${r.ties ? `–${r.ties}` : ''}`
 
-export function NativeStandingsScreen(props: { league: UserLeague; isCommissioner: boolean; onSelectTab: (id: string) => void }) {
+export function NativeStandingsScreen(props: { league: UserLeague; isCommissioner: boolean; onSelectTab: (id: string) => void; teams?: ReadonlyArray<{ id: string; teamName: string }> }) {
   // Guillotine has no record and no playoffs: the table is who is still alive, then who was chopped.
   if (isNativeGuillotineLeague(props.league)) return <GuillotineStandingsScreen league={props.league} onSelectTab={props.onSelectTab} />
   return <HeadToHeadStandingsScreen {...props} />
 }
 
-function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab }: { league: UserLeague; isCommissioner: boolean; onSelectTab: (id: string) => void }) {
+function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab, teams }: { league: UserLeague; isCommissioner: boolean; onSelectTab: (id: string) => void; teams?: ReadonlyArray<{ id: string; teamName: string }> }) {
   const [view, setView] = useState<View>('standings')
   const [data, setData] = useState<StandingsData | null>(null)
   const [forecast, setForecast] = useState<Forecast[] | null>(null)
@@ -111,7 +111,16 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab }: { le
     return () => ac.abort()
   }, [league.id, season, week])
 
-  const rows = useMemo(() => [...(data?.standings ?? [])].sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999)), [data])
+  /*
+   * Before the first scored week the standings route has no rows, and the League page sat empty. Every team is
+   * listed at 0-0 instead (owner, 2026-11-28: "the league page is empty, it should show all the teams"), as
+   * Sleeper's pre-draft League tab does. Real standings replace it the moment a week is scored.
+   */
+  const rows = useMemo(() => {
+    const real = [...(data?.standings ?? [])].sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999))
+    if (real.length || !teams?.length) return real
+    return teams.map((t, i): Row => ({ rosterId: t.id, teamName: t.teamName, wins: 0, losses: 0, ties: 0, pointsFor: 0, pointsAgainst: 0, rank: i + 1, streak: null }))
+  }, [data, teams])
   // The format as the bracket runs it: a playoff size larger than the league is the whole league.
   const leagueSize = rows.length || (typeof league.teamCount === 'number' ? league.teamCount : null)
   const format = useMemo(
@@ -158,6 +167,15 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab }: { le
     return bracketColumns(runtime.bracket.rounds, (id) => names.get(id) ?? null, viewerRow ? viewerRow.seasonRosterId ?? viewerRow.rosterId : data?.viewerRosterId ?? null)
   }, [rd, runtime, data])
 
+  const projectedBracket = useMemo(() => {
+    if (!data?.scoredWeeks) return projectedBracketColumns(format, [], null)
+    const named = seeds.length ? seeds.map((sd) => sd.teamName) : rows.map((r) => r.teamName)
+    const viewerIndex = seeds.length
+      ? seeds.findIndex((sd) => sd.rosterId === data?.viewerRosterId)
+      : rows.findIndex((r) => r.rosterId === data?.viewerRosterId)
+    return projectedBracketColumns(format, named, viewerIndex >= 0 ? viewerIndex + 1 : null)
+  }, [data?.scoredWeeks, format, seeds, rows, data?.viewerRosterId])
+
   const teamCell = (r: Row, i: number) => (
     <div className="nls-team">
       <span className="nls-avatar" aria-hidden>{initialsOf(r.teamName)}</span>
@@ -196,7 +214,7 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab }: { le
         <ScreenHead eyebrow={scored ? `After week ${scored}` : `${season} season`} title="Rotisserie standings" />
         <div className="nls-cols">
           <section className="nls-card nls-card-flush" aria-label="Standings">
-            {!rows.length ? (
+            {!rows.length && view !== 'playoffs' ? (
               <p className="nls-empty">{noScheduleYet(league) ? 'Standings start after the draft.' : 'Standings appear once the first week is scored.'}</p>
             ) : (
               <>
@@ -346,31 +364,15 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab }: { le
               </>
             ) : view === 'playoffs' ? (
               <>
-                <table className="nls-table">
-                  <caption className="nls-sr">Playoff seeds</caption>
-                  <thead>
-                    <tr>
-                      <th scope="col" data-align="left">Seed</th>
-                      <th scope="col" data-align="left">Team</th>
-                      <th scope="col">W–L</th>
-                      <th scope="col" data-align="left">Odds</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(seeds.length
-                      ? seeds.map((s) => ({ seed: s.seed, row: rows.find((r) => r.rosterId === s.rosterId) ?? null, name: s.teamName }))
-                      : rows.slice(0, cut ?? Math.max(2, Math.floor(rows.length / 2))).map((r, i) => ({ seed: i + 1, row: r, name: r.teamName }))
-                    ).map((s, i) => (
-                      <tr key={`${s.name}-${i}`} data-viewer={s.row?.rosterId === data.viewerRosterId || undefined}>
-                        <td data-align="left" className="nls-mono">{s.seed ?? i + 1}</td>
-                        <td data-align="left">{s.row ? teamCell(s.row, i) : <strong>{s.name}</strong>}</td>
-                        <td>{s.row ? record(s.row) : '—'}</td>
-                        <td data-align="left">{s.row ? oddsCell(s.row) : '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <p className="nls-table-note">{seeds.length && !seedsProjected ? 'Seeds as set by the league.' : 'If the season ended today. Seeds lock when the commissioner sets them.'}</p>
+                {/*
+                  The bracket as the league's playoff settings will run it (owner, 2026-11-28, Sleeper's pre-draft
+                  bracket). Every seed is TBD until a week is scored; after that the seeds follow the standings and move
+                  after every week, until the playoffs are generated and the real bracket above takes over.
+                */}
+                <RedraftBracket columns={projectedBracket} />
+                <p className="nls-table-note" data-testid="native-standings-projected-note">
+                  {scored ? 'Seeds as the standings stand today; they update after every week.' : 'Seeds show as TBD until the first week is scored.'}
+                </p>
               </>
             ) : (
               <>
@@ -421,12 +423,9 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab }: { le
                 {isCommissioner ? <button type="button" className="nl-text-link" onClick={() => onSelectTab('settings')}>Edit in Commissioner</button> : null}
               </Card>
             ) : null}
-            <details className="nls-card nls-more-fold" data-testid="standings-more">
-              <summary className="nls-label">More</summary>
-              {dynasty ? <DynastyLotteryCard leagueId={league.id} leagueName={league.name} /> : null}
-              <SideContestsCard leagueId={league.id} />
-              <PayoutsCard leagueId={league.id} />
-            </details>
+            {dynasty ? <DynastyLotteryCard leagueId={league.id} leagueName={league.name} /> : null}
+            <SideContestsCard leagueId={league.id} />
+            <PayoutsCard leagueId={league.id} />
           </aside>
         </div>
       ) : null}
