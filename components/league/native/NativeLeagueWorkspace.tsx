@@ -438,6 +438,8 @@ export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importAct
   const recordTitle = nativeLeagueRecordTitle(t)
   const recordGroup = <section className="nl-nav-group" aria-label={recordTitle}><h2>{recordTitle}</h2>{nativeLeagueRecordLinks(league.id, t).map(item => {
     const Icon = icons[item.icon as keyof typeof icons] ?? CircleHelp
+    // In this league, in place (2026-11-28); the /core page only when the league has no such tab.
+    if (tabs.some(tab => tab.id === item.tab)) return <button key={item.id} type="button" onClick={() => choose(item.tab)} aria-current={activeTab === item.tab ? 'page' : undefined} data-record-tab={item.tab}><Icon size={16} aria-hidden /><span>{item.label}</span></button>
     return <Link key={item.id} href={item.href}><Icon size={16} aria-hidden /><span>{item.label}</span></Link>
   })}</section>
   const leagueIds = leagues.map(row => row.id)

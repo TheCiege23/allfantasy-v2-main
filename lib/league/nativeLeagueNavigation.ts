@@ -194,6 +194,9 @@ export function buildNativeLeagueNavigation(tabs: WorkspaceTab[], commissioner: 
    * cannot fall into League as a leftover sub-tab.
    */
   used.add('players')
+  // Opened from "Your record" (nativeLeagueRecordLinks), never a sub-tab.
+  used.add('my_career')
+  used.add('league_rankings')
   const team = top('league.nav.tab.team', 'Team', 'team', [
     ...item('league.nav.myTeam', 'My team', 'team', 'roster', 'team', 'squad'),
     ...item('league.nav.playersWaivers', 'Players & waivers', 'players', 'waivers'),
@@ -323,12 +326,16 @@ export function nativeLeagueRecordTitle(t?: NavTranslate) {
  * "This week" keeps Decision OS where the handoff drew "Season Outlook": Decision OS replaced the
  * outlook screen on 2026-10 and is the live surface; this group is added beside it, not instead of it.
  */
-export function nativeLeagueRecordLinks(leagueId: string, t?: NavTranslate): Array<{ id: string; label: string; href: string; icon: string }> {
+export function nativeLeagueRecordLinks(leagueId: string, t?: NavTranslate): Array<{ id: string; label: string; href: string; icon: string; tab: string }> {
   const tr = translator(t)
   const q = `?league=${encodeURIComponent(leagueId)}`
+  /*
+   * `tab`: the league's own page for it (owner, 2026-11-28: career and rankings load for THAT league, in place).
+   * The workspace opens the tab when the league has it; `href` is the /core page, kept for anything without one.
+   */
   return [
-    { id: 'career', label: tr('league.nav.yourCareer', 'Your career'), href: `/core/career${q}`, icon: 'career' },
-    { id: 'rankings', label: tr('league.nav.rankings', 'Rankings'), href: `/core/rankings${q}`, icon: 'rankings' },
+    { id: 'career', label: tr('league.nav.yourCareer', 'Your career'), href: `/core/career${q}`, icon: 'career', tab: 'my_career' },
+    { id: 'rankings', label: tr('league.nav.rankings', 'Rankings'), href: `/core/rankings${q}`, icon: 'rankings', tab: 'league_rankings' },
   ]
 }
 
