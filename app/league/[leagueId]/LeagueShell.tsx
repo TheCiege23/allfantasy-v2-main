@@ -191,6 +191,7 @@ import { ErrorBoundary } from '@/components/error-handling/ErrorBoundary'
 import { toast } from 'sonner'
 import { useIdpCapSummary, useRedraftRosterId } from '@/app/idp/hooks/useIdpTeamCap'
 import { LeagueSettingsHubTab } from './tabs/LeagueSettingsHubTab'
+import type { SubPanelContext } from './components/LeagueSettingsSubPanels'
 import { RedraftTab } from './tabs/RedraftTab'
 import { RedraftStandingsPlayoffsView } from './tabs/redraft/RedraftStandingsPlayoffsView'
 import { CanonicalRedraftScheduleTab } from './tabs/redraft/CanonicalRedraftScheduleTab'
@@ -1347,6 +1348,27 @@ export function LeagueShell({
     () => prismaLeagueToUserLeague(league, { draftDate: draftDateIso, redraftCurrentWeek }),
     [league, draftDateIso, redraftCurrentWeek],
   )
+  /**
+   * Redraft leagues edit settings IN PLACE (owner, 2026-11-28): the hub draws each editor inside the card whose Edit
+   * was pressed, with the same context the separate editor page gets. Other formats keep that page for now.
+   */
+  const settingsInlineCtx = useMemo<SubPanelContext | undefined>(() => {
+    if (!nativeWorkspace || !selectedLeague) return undefined
+    if (!isRedraftFormatUserLeague(selectedLeague) || guillyTabKind(selectedLeague, true) != null) return undefined
+    return {
+      league,
+      displayLeague: selectedLeague,
+      userId,
+      userTeam,
+      sleeperLeagueId: null,
+      platformLeagueId: league.platformLeagueId,
+      isCommissioner,
+      isHeadCommissioner,
+      sleeperMemberMap: sleeperUsersByPlatformId,
+      onGoToDraftTab: () => setActiveTab('draft'),
+      commissionerToolsView: null,
+    }
+  }, [nativeWorkspace, selectedLeague, league, userId, userTeam, isCommissioner, isHeadCommissioner, sleeperUsersByPlatformId])
   /** An imported league's "What's next?" source: where it is hosted, so the panel can send you there. Null when native. */
   const importedWhatsNext = nativeWorkspace
     ? null
@@ -2130,6 +2152,7 @@ export function LeagueShell({
               viewerUserId={userId}
               onLeaveLeague={() => setLeaveLeagueHintOpen(true)}
               onOpenSettingsCenter={nativeWorkspace ? openSettingsCenter : undefined}
+              settingsInlineCtx={settingsInlineCtx}
               // After the welcome sheet and any format intro, so the walkthrough never stacks on them.
               autoOpenFormatWalkthrough={isCommissioner && createdFromLeagueCreate && welcomeStage === 'done'}
             />
@@ -2463,7 +2486,10 @@ function LeagueTabRouter({
   autoOpenFormatWalkthrough,
   onLeaveLeague,
   onOpenSettingsCenter,
+  settingsInlineCtx,
 }: {
+  /** Redraft leagues: Settings edits in place with this context (see settingsInlineCtx in the shell). */
+  settingsInlineCtx?: SubPanelContext
   activeTab: string
   tabDefs: TabDef[]
   leagueId: string
@@ -3055,6 +3081,7 @@ function LeagueTabRouter({
           onOpenEditor={(panelId) => onOpenLeagueSettingsModal(panelId)}
           onLeaveLeague={onLeaveLeague}
           onAdvanced={onOpenSettingsCenter}
+          inlineCtx={settingsInlineCtx}
         />
       )
     case 'standings':

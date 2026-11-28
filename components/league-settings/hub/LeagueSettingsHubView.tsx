@@ -8,7 +8,7 @@
  * same component from fixtures, so what the preview shows is what the league page renders.
  */
 
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Component, createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { timeZoneShortName, utcToWallClock, wallClockToUtc } from '@/lib/timezone'
 import './league-settings-hub.css'
@@ -156,6 +156,68 @@ const HubT = createContext<HubTr>({ t: (s) => s, tStat: (s) => s, tMode: (s) => 
 const useT = () => useContext(HubT)
 
 /**
+ * Editing in place (owner, 2026-11-28: "when I clicked the edit button I was sent to another page. it should be
+ * done on that page"). A page that passes `inlineEditor` gets every section drawn open and each Edit / Open opens
+ * its editor INSIDE the card it was pressed in, one at a time; a panel the page cannot draw keeps its old route.
+ */
+export type HubInlineEditor = {
+  canInline: (panel: string) => boolean
+  render: (panel: string) => ReactNode
+  /** The editor was closed: the page reloads what it shows, since the editor may have saved. */
+  onClosed?: () => void
+}
+type InlineState = { editor: HubInlineEditor; open: { panel: string; card: string } | null; close: () => void }
+const HubInline = createContext<InlineState | null>(null)
+
+/**
+ * One editor failing must not take the Settings page with it: on its own page a crash cost that page, here it
+ * would cost every section. The card says so and the rest of the page keeps working.
+ */
+class InlineEditorBoundary extends Component<{ children: ReactNode; message: string }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  componentDidCatch(error: unknown) {
+    console.error('[league-settings] in-place editor failed', error)
+  }
+  render() {
+    return this.state.failed ? (
+      <p className="af-lsh-note" data-tone="error" role="alert" data-testid="league-settings-inline-failed">{this.props.message}</p>
+    ) : (
+      this.props.children
+    )
+  }
+}
+
+/** The open editor, under the card that asked for it. */
+function InlineSlot({ card }: { card: string }) {
+  const inline = useContext(HubInline)
+  const { t } = useT()
+  const ref = useRef<HTMLDivElement>(null)
+  const open = inline?.open?.card === card ? inline.open : null
+  useEffect(() => {
+    if (open) ref.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+  }, [open?.panel, open])
+  if (!inline || !open) return null
+  return (
+    <div ref={ref} className="af-lsh-editor" data-testid={`league-settings-inline-${card}`} data-panel={open.panel}>
+      <div className="af-lsh-editor-head">
+        <span>{t('Editing')}</span>
+        <button type="button" className="af-lsh-btn" data-size="sm" data-variant="primary" onClick={inline.close} data-testid="league-settings-inline-done">
+          {t('Done')}
+        </button>
+      </div>
+      <div className="af-lsh-editor-body">
+        <InlineEditorBoundary key={open.panel} message={t('This editor could not load. Close it and try again.')}>
+          {inline.editor.render(open.panel)}
+        </InlineEditorBoundary>
+      </div>
+    </div>
+  )
+}
+
+/**
  * `short` is the phone label (owner report, 2026-11-28: "the settings tab doesn't fit everything on
  * mobile"): five long names scrolled off a 390px screen, so "Commissioner Hub" read as "Co". The long
  * name stays the tab's accessible name.
@@ -183,9 +245,12 @@ export function LeagueSettingsHubView({
   busyField = null,
   advanced,
   slots,
+  inlineEditor,
 }: {
   data: HubViewData
   cb: HubCallbacks
+  /** Edit in place (redraft leagues): see HubInlineEditor. */
+  inlineEditor?: HubInlineEditor
   initialTab?: HubTabId
   /** Field currently saving — its switch is disabled until the PATCH returns. */
   busyField?: string | null
@@ -215,9 +280,46 @@ export function LeagueSettingsHubView({
   const sections = useMemo(() => sectionsFor(tab, data), [tab, data])
   const sportName = sportDisplayName(data.sport)
 
+  // Which card a button was pressed in: read on the way down (capture), before the button's own onClick asks
+  // to open an editor, so every existing Edit / Open button opens in its own card without being rewired.
+  const pressedIn = useRef<HTMLElement | null>(null)
+  const [inlineOpen, setInlineOpen] = useState<{ panel: string; card: string } | null>(null)
+  useEffect(() => setInlineOpen(null), [tab])
+  const onClosedRef = useRef(inlineEditor?.onClosed)
+  onClosedRef.current = inlineEditor?.onClosed
+  const closeInline = useMemo(() => () => {
+    setInlineOpen(null)
+    onClosedRef.current?.()
+  }, [])
+  const viewCb = useMemo<HubCallbacks>(() => {
+    if (!inlineEditor) return cb
+    return {
+      ...cb,
+      onOpenEditor: (panel: string) => {
+        const card = pressedIn.current?.closest?.('section.af-lsh-card')?.id?.replace(/^af-lsh-/, '') ?? null
+        if (card && inlineEditor.canInline(panel)) {
+          setInlineOpen((cur) => (cur && cur.panel === panel && cur.card === card ? null : { panel, card }))
+          return
+        }
+        cb.onOpenEditor(panel)
+      },
+    }
+  }, [cb, inlineEditor])
+  const inlineState = useMemo<InlineState | null>(
+    () => (inlineEditor ? { editor: inlineEditor, open: inlineOpen, close: closeInline } : null),
+    [inlineEditor, inlineOpen, closeInline],
+  )
+
   return (
     <HubT.Provider value={tr}>
-    <div className="af-lsh af-league-surface" data-league-art={data.leagueArt ?? undefined} data-testid="league-settings-hub">
+    <HubInline.Provider value={inlineState}>
+    <div
+      className="af-lsh af-league-surface"
+      data-league-art={data.leagueArt ?? undefined}
+      data-testid="league-settings-hub"
+      data-edit-in-place={inlineEditor ? 'true' : undefined}
+      onClickCapture={(e) => { pressedIn.current = e.target as HTMLElement }}
+    >
       <header className="af-lsh-head">
         <div className="af-lsh-avatar" aria-hidden>
           {data.leagueAvatarUrl ? <img src={data.leagueAvatarUrl} alt="" /> : initials(data.leagueName)}
@@ -274,16 +376,17 @@ export function LeagueSettingsHubView({
               </div>
             </div>
           ) : null}
-          {tab === 'my' ? <MyTab data={data} cb={cb} slots={slots} /> : null}
-          {tab === 'setup' ? <SetupTab data={data} cb={cb} busyField={busyField} /> : null}
-          {tab === 'members' ? <MembersTab data={data} cb={cb} /> : null}
-          {tab === 'hub' ? <CommissionerHubTab data={data} cb={cb} slots={slots} /> : null}
+          {tab === 'my' ? <MyTab data={data} cb={viewCb} slots={slots} /> : null}
+          {tab === 'setup' ? <SetupTab data={data} cb={viewCb} busyField={busyField} /> : null}
+          {tab === 'members' ? <MembersTab data={data} cb={viewCb} /> : null}
+          {tab === 'hub' ? <CommissionerHubTab data={data} cb={viewCb} slots={slots} /> : null}
           {tab === 'record' ? <RecordTab data={data} /> : null}
           {/*
             The full editor, last and as one row (2026-11-28): beside the tabs it took a row of its own
             above every setting on a phone, and a manager's first tap was often the escape hatch.
           */}
-          {advanced ? (
+          {/* Editing in place: every editor opens inside its own card, so the page-leaving full editor is not offered. */}
+          {advanced && !inlineEditor ? (
             <section className="af-lsh-card" aria-label={t(advanced.label)}>
               <button type="button" className="af-lsh-row af-lsh-nav" onClick={advanced.onOpen} data-testid="league-settings-hub-advanced">
                 <span className="af-lsh-nav-icon" aria-hidden><Settings2 size={18} strokeWidth={2} /></span>
@@ -298,6 +401,7 @@ export function LeagueSettingsHubView({
         </div>
       </div>
     </div>
+    </HubInline.Provider>
     </HubT.Provider>
   )
 }
@@ -345,8 +449,10 @@ function sectionsFor(tab: HubTabId, data: HubViewData): Array<{ id: string; labe
  * start closed, as one row each. The Edit button stays in the head and works without opening the card
  * (a click on a button inside a summary does not toggle it), and the section chips open what they jump to.
  */
-function Card({ id, title, sub, action, children, fold }: { id: string; title: string; sub?: string; action?: ReactNode; children: ReactNode; fold?: 'open' | 'closed' }) {
+function Card({ id, title, sub, action, children, fold: askedFold }: { id: string; title: string; sub?: string; action?: ReactNode; children: ReactNode; fold?: 'open' | 'closed' }) {
   const { t } = useT()
+  // Editing in place shows every section open: nothing to unfold before you can see or change a setting.
+  const fold = useContext(HubInline) ? undefined : askedFold
   const head = (
     <>
       <div>
@@ -362,6 +468,7 @@ function Card({ id, title, sub, action, children, fold }: { id: string; title: s
         <details className="af-lsh-fold" open={fold === 'open' || undefined} data-testid={`league-settings-fold-${id}`}>
           <summary className="af-lsh-card-head">{head}</summary>
           {children}
+          <InlineSlot card={id} />
         </details>
       </section>
     )
@@ -370,6 +477,7 @@ function Card({ id, title, sub, action, children, fold }: { id: string; title: s
     <section className="af-lsh-card" id={`af-lsh-${id}`} aria-labelledby={`af-lsh-${id}-title`}>
       <div className="af-lsh-card-head">{head}</div>
       {children}
+      <InlineSlot card={id} />
     </section>
   )
 }

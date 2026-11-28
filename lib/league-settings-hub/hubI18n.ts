@@ -37,6 +37,9 @@ const ES: Record<string, string> = {
   Copy: 'Copiar',
   Save: 'Guardar',
   'Saving…': 'Guardando…',
+  // Editing in place (2026-11-28)
+  Editing: 'Editando',
+  'This editor could not load. Close it and try again.': 'Este editor no se pudo cargar. Ciérralo e inténtalo de nuevo.',
   Cancel: 'Cancelar',
   Share: 'Compartir',
   Invite: 'Invitar',
