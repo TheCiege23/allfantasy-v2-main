@@ -58,7 +58,13 @@
 .af-lsh-stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 
 @container (min-width: 1040px) {
-  .af-lsh-body { grid-template-columns: 184px minmax(0, 1fr); gap: 24px; }
+  /*
+   * One column. The 184px jump list was removed (Sleeper pass 4, #4374) but this rule kept its column, so on a
+   * wide screen every card fell into the 184px track (owner's screenshot, 2026-11-28: "the entire settings tab
+   * visuals are messed up on PC"). The cards are capped so a 2560px screen does not stretch a row of text.
+   */
+  .af-lsh-body { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .af-lsh-stack { max-width: 1100px; }
   .af-lsh-jump { display: flex; flex-direction: column; gap: 2px; position: sticky; top: 12px; }
   .af-lsh-chips { display: none; }
 }

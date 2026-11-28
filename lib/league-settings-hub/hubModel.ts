@@ -822,7 +822,9 @@ export function buildDraftGroups(p: HubSettingsPayload, opts: { draftStarted?: b
       value: type ? typeLabel(type) : DASH,
       edit: open ? { field: 'draftType', current: type, choices: choicesWith(type, DRAFT_TYPE_CHOICES, typeLabel) } : undefined,
     },
-    { key: 'autostart', label: 'Auto-start Draft', description: 'Draft begins automatically at start time', value: yesNo(s.autostart), toggle: bool(s.autostart) == null ? undefined : { field: 'autostart', on: s.autostart === true } },
+    // An unset draft switch shows its effective default (the draft route's: autostart off, CPU autopick on,
+    // alphabetical off) instead of no switch at all (owner, 2026-11-28: "make sure all the toggles work").
+    { key: 'autostart', label: 'Auto-start Draft', description: 'Draft begins automatically at start time', value: yesNo(bool(s.autostart) ?? false), toggle: { field: 'autostart', on: s.autostart === true } },
     {
       key: 'pool',
       label: 'Available Players to Draft',
@@ -851,8 +853,8 @@ export function buildDraftGroups(p: HubSettingsPayload, opts: { draftStarted?: b
       // The server also checks that the rounds fit the roster (validateDraftRoundsFitRoster) and says so.
       edit: open ? rangeEdit('rounds', rounds, 1, 30, (n) => (n === 1 ? '1 round' : `${n} rounds`)) : undefined,
     },
-    { key: 'cpu', label: 'CPU Autopick', description: 'When managers run out of time', value: yesNo(s.cpuAutoPick), toggle: bool(s.cpuAutoPick) == null ? undefined : { field: 'cpuAutoPick', on: s.cpuAutoPick === true } },
-    { key: 'alpha', label: 'Alphabetical Sort', description: 'Sort players by name instead of ADP', value: yesNo(s.alphabeticalSort), toggle: bool(s.alphabeticalSort) == null ? undefined : { field: 'alphabeticalSort', on: s.alphabeticalSort === true } },
+    { key: 'cpu', label: 'CPU Autopick', description: 'When managers run out of time', value: yesNo(bool(s.cpuAutoPick) ?? true), toggle: { field: 'cpuAutoPick', on: s.cpuAutoPick !== false } },
+    { key: 'alpha', label: 'Alphabetical Sort', description: 'Sort players by name instead of ADP', value: yesNo(bool(s.alphabeticalSort) ?? false), toggle: { field: 'alphabeticalSort', on: s.alphabeticalSort === true } },
   ]
   return [
     { key: 'draftLeft', label: '', rows: left },

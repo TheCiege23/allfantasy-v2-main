@@ -318,6 +318,22 @@ export function waiverTrendByPlayer(transactions: WaiverTxLike[], claims: Waiver
   return m
 }
 
+/**
+ * Sleeper's Trend up / down, from this league's own moves (owner, 2026-11-28: "not as dynamic as sleepers"): per
+ * player, adds (processed adds plus pending claims) and drops, counted separately so each direction has a number
+ * to print. League-only on purpose: the app-wide "most added" list is a handful of players per sport.
+ */
+export function waiverAddsDropsByPlayer(transactions: WaiverTxLike[], claims: WaiverClaimLike[]): Map<string, { adds: number; drops: number }> {
+  const m = new Map<string, { adds: number; drops: number }>()
+  const at = (id: string) => m.get(id) ?? (m.set(id, { adds: 0, drops: 0 }), m.get(id)!)
+  for (const tx of transactions) {
+    if (tx.addPlayerId) at(tx.addPlayerId).adds += 1
+    if (tx.dropPlayerId) at(tx.dropPlayerId).drops += 1
+  }
+  for (const c of claims) if (c.addPlayerId) at(c.addPlayerId).adds += 1
+  return m
+}
+
 export function signed(n: number): string {
   if (n > 0) return `+${n}`
   if (n < 0) return `−${Math.abs(n)}`

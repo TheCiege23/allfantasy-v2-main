@@ -172,6 +172,8 @@ type DraftRoomPageClientProps = {
   leagueFacts?: DraftRoomLeagueFacts | null
   /** Premium chrome for live snake redraft route. */
   presentationVariant?: 'default' | 'redraft_snake'
+  /** The session's draft type as the route resolved it (`snake`, `linear`, `auction`). Picks the simple auction room. */
+  draftType?: string | null
   /**
    * Server-rendered snapshot used to seed initial state and avoid the empty
    * flash. Live-sync polling still runs as designed; this only primes the
@@ -295,17 +297,23 @@ export function DraftRoomPageClient({
   leagueType = null,
   leagueFacts = null,
   presentationVariant = 'default',
+  draftType = null,
   initialSnapshot,
   initialPoolReadiness = null,
 }: DraftRoomPageClientProps) {
   const leagueAccent = useMemo(() => leagueAccentFor(leagueType, { isDynasty }), [leagueType, isDynasty])
   /*
-   * 🛑 THE SIMPLE ROOM: a plain REDRAFT league's snake (or linear) draft, nothing else (owner, 2026-11-28: "start
-   * with snake for redraft … each draft has its own functions so we have to be very specific"). Keeper, best ball,
-   * dynasty, devy, auction and every specialty room keep what they had. Read from the league, never from a setting,
-   * so a league created tomorrow gets it the same as one created today.
+   * 🛑 THE SIMPLE ROOM: a plain REDRAFT league's snake, linear or auction draft, nothing else (owner, 2026-11-28:
+   * "start with snake for redraft", then "now simplify the linear and auction draft rooms too"). Linear runs on the
+   * snake route (`routeType 'snake'`), so it arrives as `redraft_snake`; an auction arrives from its own route with
+   * `draftType 'auction'` and keeps its nomination stage, bid dock and budgets. Keeper, best ball, dynasty, devy and
+   * every specialty room keep what they had. Read from the league, never from a setting, so a league created
+   * tomorrow gets it the same as one created today.
    */
-  const simpleRoom = presentationVariant === 'redraft_snake' && !isDynasty && String(leagueType ?? '').trim().toLowerCase() === 'redraft'
+  const simpleRoom =
+    !isDynasty &&
+    String(leagueType ?? '').trim().toLowerCase() === 'redraft' &&
+    (presentationVariant === 'redraft_snake' || String(draftType ?? initialSnapshot?.draftType ?? '').toLowerCase() === 'auction')
   const { data: authSession } = useSession()
   const viewerAppUserId = (authSession?.user as { id?: string } | undefined)?.id ?? null
   const [session, setSession] = useState<DraftSessionSnapshot | null>(initialSnapshot ?? null)
@@ -4516,6 +4524,7 @@ export function DraftRoomPageClient({
     draftRoomState.isAuction && auctionSnapshot
       ? {
           auction: auctionSnapshot,
+          simple: simpleRoom,
           currentUserRosterId: currentUserRosterId ?? null,
           isCommissioner,
           onNominate: (player) => handleAuctionNominate({ name: player.playerName, position: player.position, team: player.team ?? null } as PlayerEntry),
@@ -4627,8 +4636,9 @@ export function DraftRoomPageClient({
       <div className="af-core af-dr af-dr-clockbar" role="region" aria-label={draftRoomCopy.clockBarAria} data-testid="draft-mobile-sticky-bar">
         <div className="af-dr-clockbar-top">
           <span className="af-dr-clockbar-pick" data-testid="draft-mobile-current-pick">
-            {currentPick != null ? currentPick.pickLabel : draftRoomCopy.clockBarDraftRoom}
-            {currentPick?.overall != null ? <small>#{currentPick.overall}</small> : null}
+            {/* An auction has no pick numbers; the simple auction room says "Draft room" here instead. */}
+            {currentPick != null && !(simpleRoom && draftRoomState.isAuction) ? currentPick.pickLabel : draftRoomCopy.clockBarDraftRoom}
+            {currentPick?.overall != null && !(simpleRoom && draftRoomState.isAuction) ? <small>#{currentPick.overall}</small> : null}
           </span>
           {/* Who is on the clock and the live timer are in the header, which never scrolls
               away on phones; this bar only adds what the header leaves out. So no "You are on the
@@ -4899,7 +4909,8 @@ export function DraftRoomPageClient({
    */
   const simpleChimmyTabNode = (
     <div className="space-y-2" data-testid="draft-chimmy-simple">
-      {intelPanelNode}
+      {/* An auction has no "next pick"; the nomination stage is the auction's equivalent. */}
+      {session.draftType !== 'auction' ? intelPanelNode : null}
       <div className="flex flex-wrap items-center gap-2 px-1">
         <button
           type="button"
@@ -5450,7 +5461,8 @@ export function DraftRoomPageClient({
             onRunAiPick={isCommissioner && isOrphanOnClock ? handleRunAiPick : undefined}
             runAiPickLoading={runAiPickLoading}
             onCommissionerOpen={isCommissioner ? () => setShowCommissionerModal(true) : undefined}
-            onTradesClick={openPickTradePanel}
+            // An auction has no picks to trade; the simple auction room drops "Trades" from the … menu.
+            onTradesClick={simpleRoom && draftRoomState.isAuction ? undefined : openPickTradePanel}
             pendingTradesCount={pendingTradesCount}
             showUseQueue={
               !draftRoomState.isAuction &&

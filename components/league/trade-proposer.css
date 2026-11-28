@@ -152,3 +152,9 @@
   .af-tp-btn { min-width: 0; flex: 1; padding: 0 12px; letter-spacing: 0.02em; }
   .af-tp-foot-btns { width: 100%; }
 }
+
+/* "Whole draft spot": every pick a team holds, in one tap (2026-11-28). */
+.af-tp-whole-spot { align-self: flex-start; min-height: 40px; margin: 4px 0 8px; padding: 0 14px; border: 1px dashed var(--line2, rgba(255,255,255,.2)); border-radius: 999px; background: transparent; color: var(--text, #fff); font-size: 12px; font-weight: 700; cursor: pointer; }
+.af-tp-whole-spot[aria-pressed=true] { border-style: solid; border-color: var(--accent, #22d3ee); color: var(--accent, #22d3ee); }
+/* An open seat in step 1: shown so an empty list explains itself, never choosable. */
+.af-tp-manager:disabled { opacity: .5; cursor: not-allowed; }

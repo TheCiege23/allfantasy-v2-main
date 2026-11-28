@@ -18,6 +18,8 @@ export type AuctionQueuePick = { playerName: string; position: string; team?: st
 
 export type AuctionSpotlightPanelProps = {
   auction: AuctionSessionSnapshot
+  /** The simple redraft room: no "Nominating next" chips (the budget line already says when you nominate). */
+  simple?: boolean
   currentUserRosterId: string | null
   isCommissioner: boolean
   onNominate: (player: AuctionQueuePick) => void
@@ -220,7 +222,7 @@ export function AuctionSpotlightPanel(props: AuctionSpotlightPanelProps) {
   const timerExpired = timerStatus === 'expired' || (timerRemainingSeconds != null && timerRemainingSeconds <= 0)
   const showResolve = (timerExpired || isCommissioner) && nomination != null
   const call = goingCall(timerRemainingSeconds, timerStatus, props.bidClockSeconds)
-  const upcoming = upcomingNominators(auction.nominationOrder, state.nominationOrderIndex, 5)
+  const upcoming = props.simple ? [] : upcomingNominators(auction.nominationOrder, state.nominationOrderIndex, 5)
   const queuePicks = (queue ?? []).slice(0, 3)
   const stageState = nomination ? (leading ? 'leading' : 'bidding') : isMyTurnToNominate ? 'nominate' : 'waiting'
 

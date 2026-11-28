@@ -8,7 +8,7 @@ import Link from 'next/link'
 import { CustomizeLeagueLink } from '@/components/league/LeagueDisplayPreferences'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useMyLeaguesRailCollapse } from '@/hooks/useMyLeaguesRailCollapse'
-import { Award, Axe, BarChart3, Bot, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Home, LayoutDashboard, List, Menu, MessageSquare, Plus, Search, Settings, Shield, Star, Swords, Trophy, Users, X, Zap, ArrowLeftRight, Landmark, CarTaxiFront, Ticket, CalendarDays, Skull, Radio, BookOpen, Eye, Crown, ShieldCheck, Vote, Scale, Shuffle, History, Wallet, Gauge, FileText, Hammer, Gavel, ScrollText, GraduationCap } from 'lucide-react'
+import { Award, Axe, BarChart3, Bot, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Home, LayoutDashboard, List, Menu, MessageSquare, Plus, Search, Settings, Shield, Star, Swords, Trophy, Users, X, Zap, ArrowLeftRight, Landmark, CarTaxiFront, Ticket, CalendarDays, Skull, Radio, BookOpen, Eye, Crown, ShieldCheck, Vote, Scale, Shuffle, History, Wallet, Gauge, FileText, Hammer, Gavel, ScrollText, GraduationCap, Download } from 'lucide-react'
 import AppShell, { type AppShellProps } from '@/app/components/AppShell'
 import { LeagueMark } from '@/components/core-app/LeagueMark'
 import PlayerCardProvider from '@/components/core-app/player-card/PlayerCardProvider'
@@ -438,6 +438,8 @@ export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importAct
   const recordTitle = nativeLeagueRecordTitle(t)
   const recordGroup = <section className="nl-nav-group" aria-label={recordTitle}><h2>{recordTitle}</h2>{nativeLeagueRecordLinks(league.id, t).map(item => {
     const Icon = icons[item.icon as keyof typeof icons] ?? CircleHelp
+    // In this league, in place (2026-11-28); the /core page only when the league has no such tab.
+    if (tabs.some(tab => tab.id === item.tab)) return <button key={item.id} type="button" onClick={() => choose(item.tab)} aria-current={activeTab === item.tab ? 'page' : undefined} data-record-tab={item.tab}><Icon size={16} aria-hidden /><span>{item.label}</span></button>
     return <Link key={item.id} href={item.href}><Icon size={16} aria-hidden /><span>{item.label}</span></Link>
   })}</section>
   const leagueIds = leagues.map(row => row.id)
@@ -461,8 +463,12 @@ export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importAct
     {!shell.embedCenterOnly && <>
       <aside className="nl-rail" aria-label={tNl('nativeLeague.rail.yourLeagues')} data-expanded={railExpanded ? 'true' : undefined}>
         <div className="nl-rail-head"><Link className="nl-brand" href={ALL_LEAGUES_DASHBOARD_HREF} aria-label={tNl('nativeLeague.rail.dashboardAria')}>AF</Link><button type="button" className="af-rail-toggle nl-rail-toggle" aria-expanded={railExpanded} aria-controls="nl-rail-leagues" onClick={railCollapse.toggle} title={railCollapse.collapsed ? tNl('nativeLeague.rail.expand') : tNl('nativeLeague.rail.collapse')}><span className="af-rail-toggle-icon" aria-hidden>{railCollapse.collapsed ? '»' : '«'}</span><span className="nl-rail-toggle-text">{tNlVars(leagues.length === 1 ? 'nativeLeague.rail.leagueCountOne' : 'nativeLeague.rail.leagueCountMany', { count: leagues.length })}</span></button></div>
+        {/* Create and import lead the list (owner, 2026-11-28: "ppl may not be able to find it at the bottom"). */}
+        <div className="nl-rail-adds" data-testid="nl-rail-adds">
+          <Link className="nl-add" href="/create-league" aria-label={tNl('nativeLeague.rail.createLeague')}><Plus aria-hidden /><span className="nl-rail-toggle-text">{tNl('nativeLeague.rail.createLeague')}</span></Link>
+          <Link className="nl-add" href="/import" aria-label={tNl('nativeLeague.switcher.importLeague')}><Download aria-hidden /><span className="nl-rail-toggle-text">{tNl('nativeLeague.switcher.importLeague')}</span></Link>
+        </div>
         <div className="nl-rail-leagues" id="nl-rail-leagues" data-reorder={drag.reorderMode ? 'true' : undefined}>{railList}</div>
-        <Link className="nl-add" href="/create-league" aria-label={tNl('nativeLeague.rail.createLeague')}><Plus aria-hidden /><span className="nl-rail-toggle-text">{tNl('nativeLeague.rail.createLeague')}</span></Link>
       </aside>
       {menuLeague ? <RailLeagueMenu name={menuLeague.name} pinned={favoriteSet.has(menuLeague.id)} canMoveUp={menuIds.indexOf(menuLeague.id) > 0} canMoveDown={menuIds.indexOf(menuLeague.id) < menuIds.length - 1} onPin={() => pinLeague(menuLeague.id)} onMove={direction => moveLeague(menuLeague.id, direction)} onHide={() => hideLeague(menuLeague.id)} onReorder={() => drag.setReorderMode(true)} onClose={() => setMenuLeagueId(null)} /> : null}
       <aside className={`nl-sidebar ${menuOpen ? 'nl-menu-open' : ''}`} aria-label={tNl('nativeLeague.sidebar.aria')}>
@@ -515,8 +521,11 @@ export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importAct
       if (id === 'draft' && phase === 'Draft') return <Link key={id} href={`/league/${encodeURIComponent(league.id)}/draft`} data-testid="nl-bottom-nav-draft-room"><Icon size={22} aria-hidden /><span>{label}</span></Link>
       return <button key={id} type="button" aria-current={activeTab === item.id ? 'page' : undefined} onClick={() => choose(item.id)} data-testid={id === 'draft' ? 'nl-bottom-nav-draft-hq' : undefined}><Icon size={22} aria-hidden /><span>{label}</span></button>
     })}</nav>}
-    <dialog ref={switcherRef} className="nl-switcher" onCancel={() => setSwitcherOpen(false)} onClose={() => setSwitcherOpen(false)} aria-label={tNl('nativeLeague.switcher.aria')}>
+    {/* A click outside the box (on the backdrop) closes it (owner, 2026-11-28: "what if i changed my mind"). A
+        backdrop click targets the dialog itself, outside its box; a click inside lands on a child or in the padding. */}
+    <dialog ref={switcherRef} className="nl-switcher" onCancel={() => setSwitcherOpen(false)} onClose={() => setSwitcherOpen(false)} onClick={event => { if (event.target !== event.currentTarget) return; const r = event.currentTarget.getBoundingClientRect(); if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) setSwitcherOpen(false) }} aria-label={tNl('nativeLeague.switcher.aria')}>
       <div className="nl-switcher-title"><span className="nl-switcher-brand" aria-hidden>AF</span><h2>{tNl('nativeLeague.switcher.title')}</h2><button type="button" onClick={() => setSwitcherOpen(false)} aria-label={tNl('nativeLeague.switcher.close')}><X aria-hidden /></button></div>
+      <div className="nl-switcher-actions" data-testid="nl-switcher-actions"><Link className="nl-button nl-primary" href="/create-league">{tNl('nativeLeague.switcher.createLeague')}</Link><Link className="nl-button" href="/import">{tNl('nativeLeague.switcher.importLeague')}</Link></div>
       <label className="nl-switcher-search"><Search size={18} aria-hidden /><input ref={searchRef} autoFocus value={query} onChange={event => setQuery(event.target.value)} placeholder={tNl('nativeLeague.switcher.search')} aria-label={tNl('nativeLeague.switcher.search')} /></label>
       <div className="nl-switcher-filters" aria-label={tNl('nativeLeague.switcher.filtersAria')}>{['All', 'On AF', 'Synced', 'Live'].map(value => <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}>{value === 'All' ? tNlVars('nativeLeague.switcher.filterAll', { count: leagues.length }) : tOr(tNl, SWITCHER_FILTER_KEYS[value] ? `nativeLeague.switcher.filter.${SWITCHER_FILTER_KEYS[value]}` : null, value)}</button>)}</div>
       <div className="nl-switcher-list">{switcherRows.length ? SWITCHER_GROUP_ORDER.map(group => {
@@ -524,7 +533,6 @@ export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importAct
         if (!rows.length) return null
         return <section key={group} className="nl-switcher-group" data-group={group} aria-label={groupTitle[group]}><h3>{groupTitle[group]}</h3>{rows.map(({ row, view }) => leagueTile(row, true, () => setSwitcherOpen(false), view))}</section>
       }) : <p role="status">{tNl('nativeLeague.switcher.noMatch')}</p>}</div>
-      <footer><Link className="nl-button nl-primary" href="/create-league">{tNl('nativeLeague.switcher.createLeague')}</Link><Link className="nl-button" href="/import">{tNl('nativeLeague.switcher.importLeague')}</Link></footer>
     </dialog>
   </div>
 }

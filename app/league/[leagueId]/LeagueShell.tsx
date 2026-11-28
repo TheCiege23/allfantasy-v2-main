@@ -141,6 +141,8 @@ import { PlayersTab } from './tabs/PlayersTab'
 import { TrendTab } from './tabs/TrendTab'
 import { TradesTab } from './tabs/TradesTab'
 import { DecideHome } from '@/components/decide/DecideHome'
+import { TradeIdeasScreen } from '@/components/league/native/screens/TradeIdeasScreen'
+import { LeagueRecordScreen } from '@/components/league/native/screens/LeagueRecordScreen'
 import { LeagueInfoRail } from '@/components/decide/LeagueInfoRail'
 import { ChimmyBubble } from '@/components/decide/ChimmyBubble'
 import { buildLeagueTabGroups, groupForLeagueTab } from '@/components/decide/leagueTabGroups'
@@ -578,6 +580,8 @@ export function LeagueShell({
         // engines (league-pulse, manager-intelligence, /api/league/history,
         // /api/draft/intel), now reachable per league here too.
         { id: 'decide', label: 'Decide' },
+        ...(nativeWorkspace ? [{ id: 'trade_ideas', label: 'Trade ideas' }] : []),
+        ...(workspaceShell ? [{ id: 'my_career', label: 'Your career' }, { id: 'league_rankings', label: 'Rankings' }] : []),
         { id: 'ai_coaching', label: 'Chimmy Coaching' },
         { id: 'draft', label: 'Draft' },
         { id: 'draft_intel', label: 'Live Intel' },
@@ -709,6 +713,8 @@ export function LeagueShell({
     return [
       ...(workspaceShell ? [{ id: 'native_home', label: 'League home' }] : []),
       { id: 'decide', label: 'Decide' },
+      ...(nativeWorkspace ? [{ id: 'trade_ideas', label: 'Trade ideas' }] : []),
+      ...(workspaceShell ? [{ id: 'my_career', label: 'Your career' }, { id: 'league_rankings', label: 'Rankings' }] : []),
       // Slice 4: live Sleeper draft cockpit. Grouped under Draft by the group
       // bar; renders honest unlinked/no-draft states when there's nothing live.
       { id: 'draft_intel', label: 'Live Intel' },
@@ -2868,6 +2874,12 @@ function LeagueTabRouter({
           <DraftIntelHome league={selectedLeague} leagueId={leagueId} />
         </div>
       )
+    case 'my_career':
+      return <LeagueRecordScreen league={selectedLeague} mode="career" />
+    case 'league_rankings':
+      return <LeagueRecordScreen league={selectedLeague} mode="rankings" />
+    case 'trade_ideas':
+      return <TradeIdeasScreen league={selectedLeague} onOpenTab={onSelectTab} />
     case 'decide':
       return (
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-4 lg:px-6">

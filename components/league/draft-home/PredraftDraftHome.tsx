@@ -7,6 +7,7 @@ import { CalendarClock, Check, Copy, LayoutGrid, Plus, QrCode, Settings2, Share2
 import { copyInviteText } from '@/components/league/invite/LeagueInviteShare'
 import { inviteShareMessage } from '@/lib/league/league-invite-link'
 import { formatRosterSummary } from '@/lib/league-settings-home/buildLeagueSettingsHome'
+import { usePaidTeamIds } from '@/components/league/dues/PaidBadge'
 import { buildGeneralGroups, buildWaiverGroups, groupScoringRules, resolveHubKind, type HubScoringCategory, type HubSettingsPayload } from '@/lib/league-settings-hub/hubModel'
 import { fitPlayoffFormatToLeague, readPlayoffFormat } from '@/lib/league/native/nativeScreenModels'
 
@@ -292,6 +293,7 @@ export function PredraftDraftHome(props: PredraftDraftHomeProps) {
   // Roster positions come from the commissioner route; a member who cannot read it just doesn't see the row.
   const [roster, setRoster] = useState<string | null>(null)
   const leagueSettings = useDraftHomeSettings(leagueId, teamCount)
+  const paidIds = usePaidTeamIds(leagueId)
   useEffect(() => {
     const ac = new AbortController()
     fetch(`/api/commissioner/leagues/${encodeURIComponent(leagueId)}/roster-settings`, { credentials: 'include', signal: ac.signal, cache: 'no-store' })
@@ -385,14 +387,19 @@ export function PredraftDraftHome(props: PredraftDraftHomeProps) {
           {rows.map((team, i) => (
             <li key={team?.id ?? `open-${i}`} className="flex min-h-14 items-center gap-3 px-4 py-2" data-testid={team?.filled ? 'predraft-team-filled' : 'predraft-team-open'}>
               <span className="w-5 shrink-0 text-center text-sm font-bold tabular-nums text-white/45">{i + 1}</span>
-              {team?.filled && team.avatarUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={team.avatarUrl} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" />
-              ) : (
-                <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${team?.filled ? 'bg-[#ff3d81]/20 text-[#ffb8d1]' : 'bg-white/[0.06] text-white/35'}`}>
-                  <UserRound className="h-4 w-4" aria-hidden />
-                </span>
-              )}
+              <span className="relative inline-flex shrink-0">
+                {team?.filled && team.avatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={team.avatarUrl} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" />
+                ) : (
+                  <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${team?.filled ? 'bg-[#ff3d81]/20 text-[#ffb8d1]' : 'bg-white/[0.06] text-white/35'}`}>
+                    <UserRound className="h-4 w-4" aria-hidden />
+                  </span>
+                )}
+                {team?.id && paidIds.has(team.id) ? (
+                  <span className="absolute -left-1 -top-1 grid h-4 w-4 place-items-center rounded-full border-2 border-[#0b1020] bg-[#16a34a] text-[11px] font-extrabold leading-none text-white" title="Dues paid" aria-label="Dues paid" data-testid="paid-badge">P</span>
+                ) : null}
+              </span>
               <div className="min-w-0 flex-1">
                 <p className={`truncate text-[15px] font-semibold ${team?.filled ? 'text-white' : 'text-white/45'}`}>
                   {team?.filled ? team.teamName || team.ownerName : 'Open seat'}

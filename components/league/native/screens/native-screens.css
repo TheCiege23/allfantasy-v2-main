@@ -244,6 +244,9 @@
 .nls-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .nls-search { flex: 1 1 260px; min-width: 0; max-width: 420px; min-height: 48px; padding: 0 16px; border: 1px solid var(--line2); border-radius: 8px; background: var(--surface2); color: var(--text); font-size: 14px; }
 .nls-search::placeholder { color: var(--faint); }
+/* As the first row of a column screen (.nls is flex-column) the 260px basis above became a 260px HEIGHT: the
+ * Players & waivers search box drew as a ~200px-tall block (owner, 2026-11-28). One line, full width, capped. */
+.nls > .nls-search { flex: none; width: 100%; }
 .nls-table { width: 100%; border-collapse: collapse; }
 .nls-table th { padding: 18px 12px 14px; color: var(--faint); font: 700 11px var(--nl-mono); letter-spacing: .1em; text-align: right; text-transform: uppercase; white-space: nowrap; }
 .nls-table th:first-child, .nls-table th[data-align=left] { text-align: left; }
@@ -740,3 +743,7 @@
 
 /* A fold with nothing in it (no payouts, no side contests) is not drawn (Sleeper pass 4). */
 .nls-more-fold:not(:has(> :not(summary))) { display: none; }
+
+/* Dues paid (2026-11-28): a small green P in the upper-left of a manager's picture. */
+.af-paid-wrap { position: relative; display: inline-flex; flex: none; }
+.af-paid-badge { position: absolute; top: -4px; left: -4px; z-index: 1; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 999px; background: #16a34a; border: 2px solid var(--surface, #0b1020); color: #fff; font: 800 11px/1 system-ui, sans-serif; pointer-events: none; }

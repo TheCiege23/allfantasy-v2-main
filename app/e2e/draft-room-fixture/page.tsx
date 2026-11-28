@@ -21,7 +21,8 @@ export default async function DraftRoomFixturePage(props?: {
 }) {
   if (process.env.NODE_ENV === 'production') notFound()
   const params = (await props?.searchParams) ?? {}
-  const fx = fixtureApiResponses(Date.now(), { longClock: params.clock === 'long' })
+  const auction = params.draft === 'auction'
+  const fx = fixtureApiResponses(Date.now(), { longClock: params.clock === 'long', auction })
   // Under the nonce CSP an inline script without this request's nonce is refused.
   const nonce = await getRequestNonce()
   // An inline <script>, not a client effect: it must replace fetch before the room's own wrappers run.
@@ -48,7 +49,7 @@ export default async function DraftRoomFixturePage(props?: {
   return (
     <>
       <script nonce={nonce} dangerouslySetInnerHTML={{ __html: code }} />
-      <DraftRoomFixtureHarnessClient initialSnapshot={fx.snapshot} poolCount={(fx.league['draft/pool'] as { count: number }).count} />
+      <DraftRoomFixtureHarnessClient auction={auction} initialSnapshot={fx.snapshot} poolCount={(fx.league['draft/pool'] as { count: number }).count} />
     </>
   )
 }

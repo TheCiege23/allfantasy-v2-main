@@ -8,7 +8,9 @@ import { FIXTURE_LEAGUE_ID } from './fixtures'
 export default function DraftRoomFixtureHarnessClient({
   initialSnapshot,
   poolCount,
+  auction = false,
 }: {
+  auction?: boolean
   initialSnapshot: DraftSessionSnapshot
   poolCount: number
 }) {
@@ -25,7 +27,8 @@ export default function DraftRoomFixtureHarnessClient({
         sport="NFL"
         isDynasty={false}
         isCommissioner={false}
-        presentationVariant="redraft_snake"
+        presentationVariant={auction ? 'default' : 'redraft_snake'}
+        draftType={auction ? 'auction' : 'snake'}
         leagueType="redraft"
         initialSnapshot={initialSnapshot}
         initialPoolReadiness={{ ready: true, entryCount: poolCount, source: 'db-cache', syncedAt: initialSnapshot.updatedAt }}

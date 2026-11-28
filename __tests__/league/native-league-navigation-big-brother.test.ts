@@ -70,9 +70,9 @@ describe('the dedupe and icons are general, not Big Brother only', () => {
     expect(ids.filter(id => id === 'matchups' || id === 'matchup')).toHaveLength(1)
   })
 
-  it('players and commissioner stay reachable, under names of their own', () => {
+  it('commissioner tools, settings and Players & waivers keep names of their own (Player search left the nav 2026-11-28)', () => {
     const byId = Object.fromEntries(flat(groups).map(i => [i.id, i]))
-    expect(byId.players?.label).toBe('Player search')
+    expect(byId.players).toBeUndefined()
     expect(byId.commissioner?.label).toBe('Commissioner tools')
     expect(byId.settings?.label).toBe('League settings')
     expect(byId.waivers?.label).toBe('Players & waivers')
@@ -89,6 +89,6 @@ describe('the dedupe and icons are general, not Big Brother only', () => {
   it('Spanish has the new labels', () => {
     const es = buildNativeLeagueNavigation(workspaceTabs(BB_BLOCK), true, false, tEs)
     expect(es.find(g => g.id === 'bigbrother')?.items.map(i => i.label)).toEqual(['Casa', 'HOH', 'Veto', 'Votación', 'Jurado', 'Giros', 'Historial', 'Mando'])
-    expect(flat(es).find(i => i.id === 'players')?.label).toBe('Buscar jugadores')
+    expect(flat(es).find(i => i.id === 'commissioner')?.label).toBeTruthy()
   })
 })

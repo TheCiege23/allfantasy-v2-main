@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Check, DollarSign, ExternalLink, ChevronDown } from 'lucide-react'
 import { useLanguage } from '@/components/i18n/LanguageProviderClient'
 import { LeagueSafeConnectCard } from '@/components/league-settings/LeagueSafeConnectCard'
+import { LeagueSafeFaq } from '@/components/league-settings/LeagueSafeFaq'
 import {
   MAX_PAYMENT_LINKS,
   PAYMENT_LINK_KINDS,
@@ -312,6 +313,10 @@ export function LeagueDuesTrackerPanel({ leagueId }: Props) {
           </span>
         )}
       </div>
+      {/* The tracker, visually (2026-11-28): how much of the league has paid. */}
+      <div className="h-2 overflow-hidden rounded-full bg-white/[0.06]" role="progressbar" aria-label={t('dues.progressAria')} aria-valuemin={0} aria-valuemax={teams.length} aria-valuenow={paidCount} data-testid="dues-progress">
+        <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${teams.length ? Math.round((paidCount / teams.length) * 100) : 0}%` }} />
+      </div>
 
       {error && <div className="rounded-lg border border-red-500/20 bg-red-950/20 px-3 py-2 text-xs text-red-300" role="alert">{error}</div>}
       {success && <div className="rounded-lg border border-emerald-500/20 bg-emerald-950/20 px-3 py-2 text-xs text-emerald-300">{success}</div>}
@@ -325,13 +330,18 @@ export function LeagueDuesTrackerPanel({ leagueId }: Props) {
           const claims = !isPaid && Boolean(entry.selfReportedAt)
           return (
             <div key={team.id} className={`flex items-center gap-3 rounded-lg px-3 py-2.5 transition ${isPaid ? 'bg-emerald-950/15' : 'hover:bg-white/[0.02]'}`}>
-              {team.avatarUrl ? (
-                <img src={team.avatarUrl} alt="" className="h-8 w-8 shrink-0 rounded-full border border-white/10 object-cover" />
-              ) : (
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/5 text-[11px] font-bold text-white/30">
-                  {(team.teamName ?? '?')[0]}
-                </div>
-              )}
+              <span className="relative inline-flex shrink-0">
+                {team.avatarUrl ? (
+                  <img src={team.avatarUrl} alt="" className="h-8 w-8 shrink-0 rounded-full border border-white/10 object-cover" />
+                ) : (
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/5 text-[11px] font-bold text-white/30">
+                    {(team.teamName ?? '?')[0]}
+                  </div>
+                )}
+                {isPaid ? (
+                  <span className="absolute -left-1 -top-1 grid h-4 w-4 place-items-center rounded-full border-2 border-[#0b1020] bg-[#16a34a] text-[11px] font-extrabold leading-none text-white" aria-hidden data-testid="paid-badge">P</span>
+                ) : null}
+              </span>
               <div className="min-w-0 flex-1">
                 <span className="text-[13px] font-medium text-white">{team.ownerName || team.teamName}</span>
                 {isPaid && (
@@ -404,6 +414,7 @@ export function LeagueDuesTrackerPanel({ leagueId }: Props) {
         </div>
       )}
 
+      <LeagueSafeFaq />
       {isCommissioner ? <LeagueSafeConnectCard leagueId={leagueId} onTrackerChanged={reloadTracker} /> : null}
 
       {!isCommissioner && (

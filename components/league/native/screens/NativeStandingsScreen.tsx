@@ -12,6 +12,7 @@ import { SideContestsCard } from './SideContestsCard'
 import { PayoutsCard } from './PayoutsCard'
 import { groupStandingsByDivision } from '@/lib/league/divisions/leagueDivisions'
 import { fetchRedraftPlayoffRuntime, type RedraftPlayoffRuntimeClient } from '@/lib/redraft/client'
+import { PaidBadge, usePaidTeamIds } from '@/components/league/dues/PaidBadge'
 import { PLAYOFF_RACE_LABEL, bracketColumns, playoffRaceStatus, projectedBracketColumns } from '@/lib/league-media/redraftScreens'
 import { RedraftBracket, RedraftScreen, useRedraftScreen } from './RedraftScreenParts'
 import { DynastyLotteryCard } from '@/components/dynasty/DynastyLotteryCard'
@@ -176,9 +177,10 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab, teams 
     return projectedBracketColumns(format, named, viewerIndex >= 0 ? viewerIndex + 1 : null)
   }, [data?.scoredWeeks, format, seeds, rows, data?.viewerRosterId])
 
+  const paidIds = usePaidTeamIds(league.id)
   const teamCell = (r: Row, i: number) => (
     <div className="nls-team">
-      <span className="nls-avatar" aria-hidden>{initialsOf(r.teamName)}</span>
+      <span className="af-paid-wrap"><span className="nls-avatar" aria-hidden>{initialsOf(r.teamName)}</span><PaidBadge show={paidIds.has(r.rosterId)} /></span>
       <strong>{r.teamName}</strong>
       {byes > 0 && i < byes ? <span className="nls-chip" data-tone="good">BYE</span> : null}
       {(() => {
@@ -339,7 +341,7 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab, teams 
                               <td data-align="left" className="nls-mono nls-muted">{r.divisionRank}</td>
                               <td data-align="left">
                                 <div className="nls-team">
-                                  <span className="nls-avatar" aria-hidden>{initialsOf(r.teamName)}</span>
+                                  <span className="af-paid-wrap"><span className="nls-avatar" aria-hidden>{initialsOf(r.teamName)}</span><PaidBadge show={paidIds.has(r.rosterId)} /></span>
                                   <strong>{r.teamName}</strong>
                                   {r.divisionRank === 1 ? <span className="nls-chip" data-tone="good">Leader</span> : null}
                                   {r.rosterId === data.viewerRosterId ? null : <MessageManagerButton contact={contactFor(r.rosterId, r.seasonRosterId)} />}

@@ -188,10 +188,18 @@ export function buildNativeLeagueNavigation(tabs: WorkspaceTab[], commissioner: 
     ...item('league.nav.schedule', 'Schedule', 'schedule', 'schedule'),
     ...item('league.nav.warRoom', 'War Room', 'war', 'war_room'),
   ])
+  /*
+   * No separate "Player search" (owner, 2026-11-28: "remove player search, shown in the search bar in the main
+   * waivers"): the Players & waivers bar searches every player. `players` still opens by id; marked used so it
+   * cannot fall into League as a leftover sub-tab.
+   */
+  used.add('players')
+  // Opened from "Your record" (nativeLeagueRecordLinks), never a sub-tab.
+  used.add('my_career')
+  used.add('league_rankings')
   const team = top('league.nav.tab.team', 'Team', 'team', [
     ...item('league.nav.myTeam', 'My team', 'team', 'roster', 'team', 'squad'),
     ...item('league.nav.playersWaivers', 'Players & waivers', 'players', 'waivers'),
-    ...item('league.nav.playerSearch', 'Player search', 'players', 'players'),
     ...item('league.nav.myPicks', 'My picks', 'picks', 'my-picks'),
     ...item('league.nav.chimmyCoaching', 'Chimmy Coaching', 'insight', 'ai_coaching'),
   ])
@@ -238,7 +246,13 @@ export function buildNativeLeagueNavigation(tabs: WorkspaceTab[], commissioner: 
       ]
   const trade = top('league.nav.tab.trade', 'Trade', 'trades', [
     ...item('league.nav.trades', 'Trades', 'trades', 'trades', 'transfers'),
-    ...(used.has('decide') ? [] : item('league.nav.decisionOs', 'Decision OS', 'insight', 'decide')),
+    /*
+     * "Trade ideas" in a league hosted here (owner, 2026-11-28: Decision OS "runs in the background, not
+     * foreground" — rename it and say what it is for). `decide` (the old Decision OS page) stays reachable by id.
+     */
+    ...(tabs.some((tab) => tab.id === 'trade_ideas')
+      ? (used.add('decide'), item('league.nav.tradeIdeas', 'Trade ideas', 'insight', 'trade_ideas'))
+      : used.has('decide') ? [] : item('league.nav.decisionOs', 'Decision OS', 'insight', 'decide')),
   ])
   const news = top('league.nav.tab.news', 'News', 'intel', [
     ...item('league.nav.news', 'News', 'intel', 'news'),
@@ -312,12 +326,16 @@ export function nativeLeagueRecordTitle(t?: NavTranslate) {
  * "This week" keeps Decision OS where the handoff drew "Season Outlook": Decision OS replaced the
  * outlook screen on 2026-10 and is the live surface; this group is added beside it, not instead of it.
  */
-export function nativeLeagueRecordLinks(leagueId: string, t?: NavTranslate): Array<{ id: string; label: string; href: string; icon: string }> {
+export function nativeLeagueRecordLinks(leagueId: string, t?: NavTranslate): Array<{ id: string; label: string; href: string; icon: string; tab: string }> {
   const tr = translator(t)
   const q = `?league=${encodeURIComponent(leagueId)}`
+  /*
+   * `tab`: the league's own page for it (owner, 2026-11-28: career and rankings load for THAT league, in place).
+   * The workspace opens the tab when the league has it; `href` is the /core page, kept for anything without one.
+   */
   return [
-    { id: 'career', label: tr('league.nav.yourCareer', 'Your career'), href: `/core/career${q}`, icon: 'career' },
-    { id: 'rankings', label: tr('league.nav.rankings', 'Rankings'), href: `/core/rankings${q}`, icon: 'rankings' },
+    { id: 'career', label: tr('league.nav.yourCareer', 'Your career'), href: `/core/career${q}`, icon: 'career', tab: 'my_career' },
+    { id: 'rankings', label: tr('league.nav.rankings', 'Rankings'), href: `/core/rankings${q}`, icon: 'rankings', tab: 'league_rankings' },
   ]
 }
 
