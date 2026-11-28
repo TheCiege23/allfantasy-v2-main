@@ -33,6 +33,37 @@ const PLAYERS: Array<[string, string, string]> = [
   ['Birch Flat', 'RB', 'JAX'], ['Cedar Curl', 'WR', 'NE'], ['Delta Edge', 'TE', 'SEA'],
 ]
 
+/**
+ * Invented baseball players, ADP order (owner, 2026-11-28: "switch the demo draft room to an MLB sample"). Real MLB
+ * positions and club codes; the names are made up, as the football list's are.
+ */
+const PLAYERS_MLB: Array<[string, string, string]> = [
+  ['Atlas Moonshot', 'OF', 'NYY'], ['Blaze Heater', 'SP', 'PIT'], ['Core Slugger', '1B', 'LAD'],
+  ['Dune Stealer', 'SS', 'KC'], ['Ember Cutter', 'SP', 'PHI'], ['Flint Gapper', 'OF', 'SEA'],
+  ['Granite Backstop', 'C', 'ATL'], ['Harbor Hook', 'SP', 'DET'], ['Iron Glove', '3B', 'CLE'],
+  ['Jet Leadoff', 'OF', 'BAL'], ['Kestrel Closer', 'RP', 'SD'], ['Lumen Turner', '2B', 'HOU'],
+  ['Mason Sinker', 'SP', 'TB'], ['Nova Launch', 'OF', 'ATL'], ['Orbit Slider', 'SP', 'NYM'],
+  ['Pike Pivot', 'SS', 'TEX'], ['Quill Splitter', 'RP', 'MIL'], ['Ridge Mash', '1B', 'CHC'],
+  ['Slate Bunt', '2B', 'MIA'], ['Thorn Framer', 'C', 'TOR'], ['Umber Knuckle', 'SP', 'BOS'],
+  ['Vale Rally', '3B', 'ARI'], ['Wren Wheels', 'OF', 'CIN'], ['Xeno Setup', 'RP', 'MIN'],
+  ['Yarrow Sweep', 'SP', 'SF'], ['Zephyr Pinch', 'OF', 'STL'], ['Aspen Corner', '3B', 'NYY'],
+  ['Birch Changeup', 'SP', 'LAA'], ['Cedar Dinger', 'OF', 'OAK'], ['Delta Saver', 'RP', 'WSH'],
+]
+
+/** Baseball team names for the MLB sample, in seat order; seat 7 is the viewer's. */
+const MLB_TEAM_NAMES = ['Diamond Kings', 'Bat Flips', 'Sluggers', 'Bullpen Mafia', 'Walk-Off Crew', 'Rally Caps', 'Your Team', 'Dinger Dynasty', 'Curveball Club', 'Grand Slammers']
+
+/** Seats by name: the football sample names managers, the baseball sample names teams (the viewer is "You"). */
+export function slotOrderFor(sport: 'NFL' | 'MLB' = 'NFL'): SlotOrderEntry[] {
+  if (sport !== 'MLB') return FIXTURE_SLOT_ORDER
+  return FIXTURE_SLOT_ORDER.map((e) => ({ ...e, displayName: e.rosterId === VIEWER_ROSTER ? 'You' : MLB_TEAM_NAMES[e.slot - 1] }))
+}
+
+/** The sport the sample draft is in: football by default (/e2e/draft-room-fixture), baseball for the demo. */
+function playersFor(sport: 'NFL' | 'MLB' = 'NFL') {
+  return sport === 'MLB' ? PLAYERS_MLB : PLAYERS
+}
+
 function slotFor(overall: number): { round: number; slot: number; pickLabel: string } {
   const round = Math.ceil(overall / TEAMS)
   const inRound = ((overall - 1) % TEAMS) + 1
@@ -40,8 +71,8 @@ function slotFor(overall: number): { round: number; slot: number; pickLabel: str
   return { round, slot, pickLabel: `${round}.${String(inRound).padStart(2, '0')}` }
 }
 
-export function fixturePoolEntries() {
-  return PLAYERS.slice(MADE).map(([name, position, team], i) => ({
+export function fixturePoolEntries(sport: 'NFL' | 'MLB' = 'NFL') {
+  return playersFor(sport).slice(MADE).map(([name, position, team], i) => ({
     playerId: `fx-p-${MADE + i + 1}`,
     name,
     position,
@@ -55,16 +86,18 @@ export function fixturePoolEntries() {
  * wall-clock "due" time beside the countdown, the planner cards). Open `?clock=long` to get it.
  */
 /** `auction`: the same league as a redraft AUCTION, mid-bid on a nominated player (open `?draft=auction`). */
-export type FixtureOptions = { longClock?: boolean; auction?: boolean }
+export type FixtureOptions = { longClock?: boolean; auction?: boolean; sport?: 'NFL' | 'MLB' }
 
 export function buildFixtureSnapshot(nowMs: number, opts: FixtureOptions = {}): DraftSessionSnapshot {
   const timerSeconds = opts.longClock ? 4 * 3600 : 90
   const remainingSeconds = opts.longClock ? 3 * 3600 + 5 * 60 : 55
   const iso = new Date(nowMs).toISOString()
-  const picks: DraftPickSnapshot[] = PLAYERS.slice(0, MADE).map(([playerName, position, team], i) => {
+  const PICKED = playersFor(opts.sport)
+  const ORDER = slotOrderFor(opts.sport)
+  const picks: DraftPickSnapshot[] = PICKED.slice(0, MADE).map(([playerName, position, team], i) => {
     const overall = i + 1
     const s = slotFor(overall)
-    const owner = FIXTURE_SLOT_ORDER[s.slot - 1]
+    const owner = ORDER[s.slot - 1]
     return {
       id: `fx-pick-${overall}`,
       overall,
@@ -75,7 +108,7 @@ export function buildFixtureSnapshot(nowMs: number, opts: FixtureOptions = {}): 
       playerName,
       position,
       team,
-      byeWeek: 5 + (i % 9),
+      byeWeek: opts.sport === 'MLB' ? null : 5 + (i % 9),
       playerId: `fx-p-${overall}`,
       tradedPickMeta: null,
       source: owner.rosterId === VIEWER_ROSTER ? 'user' : 'auto',
@@ -84,7 +117,7 @@ export function buildFixtureSnapshot(nowMs: number, opts: FixtureOptions = {}): 
     }
   })
   const next = slotFor(MADE + 1)
-  const onClock = FIXTURE_SLOT_ORDER[next.slot - 1]
+  const onClock = ORDER[next.slot - 1]
   const endAt = new Date(nowMs + remainingSeconds * 1000).toISOString()
   return {
     id: 'fx-session-1',
@@ -100,7 +133,7 @@ export function buildFixtureSnapshot(nowMs: number, opts: FixtureOptions = {}): 
     timerSeconds,
     timerEndAt: endAt,
     pausedRemainingSeconds: null,
-    slotOrder: FIXTURE_SLOT_ORDER,
+    slotOrder: ORDER,
     tradedPicks: [],
     version: 1,
     picks,
@@ -118,19 +151,19 @@ export function buildFixtureSnapshot(nowMs: number, opts: FixtureOptions = {}): 
     orphanRosterIds: [],
     aiManagerEnabled: false,
     orphanDrafterMode: 'cpu',
-    ...(opts.auction ? auctionFields(picks, nowMs) : {}),
+    ...(opts.auction ? auctionFields(picks, nowMs, PICKED, ORDER) : {}),
   }
 }
 
 /** A $200 auction: every made pick carries a price, a player is on the block and the viewer is not high bidder. */
-function auctionFields(picks: DraftPickSnapshot[], nowMs: number): Partial<DraftSessionSnapshot> {
+function auctionFields(picks: DraftPickSnapshot[], nowMs: number, PLAYERS: Array<[string, string, string]>, ORDER: SlotOrderEntry[]): Partial<DraftSessionSnapshot> {
   const budgets: Record<string, number> = {}
-  for (const s of FIXTURE_SLOT_ORDER) budgets[s.rosterId] = 200
+  for (const s of ORDER) budgets[s.rosterId] = 200
   picks.forEach((p, i) => {
     p.amount = Math.max(1, 62 - i * 4)
     budgets[p.rosterId] -= p.amount
   })
-  const high = FIXTURE_SLOT_ORDER.find((s) => s.rosterId !== VIEWER_ROSTER)!
+  const high = ORDER.find((s) => s.rosterId !== VIEWER_ROSTER)!
   const state = {
     nominationOrderIndex: MADE % TEAMS,
     currentNomination: { playerName: PLAYERS[MADE][0], position: PLAYERS[MADE][1], team: PLAYERS[MADE][2], playerId: `fx-p-${MADE + 1}` },
@@ -140,19 +173,20 @@ function auctionFields(picks: DraftPickSnapshot[], nowMs: number): Partial<Draft
     minNextBid: 19,
   }
   // As the engine does: in an auction the "on the clock" manager is whoever nominates.
-  const nominator = FIXTURE_SLOT_ORDER[state.nominationOrderIndex]
+  const nominator = ORDER[state.nominationOrderIndex]
   const overall = picks.length + 1
   return {
     draftType: 'auction',
     currentPick: { overall, round: Math.ceil(overall / TEAMS), slot: nominator.slot, rosterId: nominator.rosterId, displayName: nominator.displayName, pickLabel: `${Math.ceil(overall / TEAMS)}.${String(((overall - 1) % TEAMS) + 1).padStart(2, '0')}` },
-    auction: { draftType: 'auction', budgetPerTeam: 200, budgets, auctionState: state, minBidIncrement: 1, nominationOrder: FIXTURE_SLOT_ORDER },
+    auction: { draftType: 'auction', budgetPerTeam: 200, budgets, auctionState: state, minBidIncrement: 1, nominationOrder: ORDER },
   }
 }
 
 /** Response bodies keyed by the path suffix after `/api/leagues/<id>/`, plus a few global paths. */
 export function fixtureApiResponses(nowMs: number, opts: FixtureOptions = {}) {
   const snapshot = buildFixtureSnapshot(nowMs, opts)
-  const pool = fixturePoolEntries()
+  const sport = opts.sport ?? 'NFL'
+  const pool = fixturePoolEntries(sport)
   return {
     snapshot,
     league: {
@@ -166,7 +200,7 @@ export function fixtureApiResponses(nowMs: number, opts: FixtureOptions = {}) {
         presence: { onlineRosterIds: [VIEWER_ROSTER, ...FIXTURE_SLOT_ORDER.filter((s) => s.rosterId !== VIEWER_ROSTER).slice(0, 4).map((s) => s.rosterId)] },
       },
       'draft/events': { leagueId: FIXTURE_LEAGUE_ID, updated: false, updatedAt: snapshot.updatedAt, session: snapshot },
-      'draft/pool': { entries: pool, sport: 'NFL', count: pool.length },
+      'draft/pool': { entries: pool, sport, count: pool.length },
       'draft/queue': {
         leagueId: FIXTURE_LEAGUE_ID,
         queue: pool.slice(0, 3).map((p) => ({ playerName: p.name, position: p.position, team: p.team, playerId: p.playerId })),
@@ -196,18 +230,26 @@ export function fixtureApiResponses(nowMs: number, opts: FixtureOptions = {}) {
         idpRosterSummary: null,
         orphanStatus: { orphanRosterIds: [], recentActions: [] },
       },
-      'roster-config': {
-        starterSlots: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, K: 1, DST: 1 },
-        benchSlots: 6,
-        taxiSlots: 0,
-        devySlots: 0,
-        orderedSlotLabels: ['QB', 'RB', 'RB', 'WR', 'WR', 'TE', 'FLEX', 'K', 'DST', 'BN', 'BN', 'BN', 'BN', 'BN', 'BN'],
-      },
+      'roster-config': sport === 'MLB'
+        ? {
+            starterSlots: { C: 1, '1B': 1, '2B': 1, '3B': 1, SS: 1, OF: 3, UTIL: 1, SP: 2, RP: 2 },
+            benchSlots: 2,
+            taxiSlots: 0,
+            devySlots: 0,
+            orderedSlotLabels: ['C', '1B', '2B', '3B', 'SS', 'OF', 'OF', 'OF', 'UTIL', 'SP', 'SP', 'RP', 'RP', 'BN', 'BN'],
+          }
+        : {
+            starterSlots: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, K: 1, DST: 1 },
+            benchSlots: 6,
+            taxiSlots: 0,
+            devySlots: 0,
+            orderedSlotLabels: ['QB', 'RB', 'RB', 'WR', 'WR', 'TE', 'FLEX', 'K', 'DST', 'BN', 'BN', 'BN', 'BN', 'BN', 'BN'],
+          },
       privacy: { inviteLink: null, inviteCode: null },
       'claim-roster': { alreadyClaimed: true, rosters: [] },
       'draft/trade-proposals': { proposals: [] },
       'draft/assistant-context': {
-        sport: 'NFL',
+        sport,
         headlines: [],
         injuries: [],
         sportsFeed: { available: false, updatedAt: null, sourceKeys: [], digest: null },
@@ -220,7 +262,7 @@ export function fixtureApiResponses(nowMs: number, opts: FixtureOptions = {}) {
           teams: FIXTURE_SLOT_ORDER.map((e) => ({
             id: e.rosterId,
             rosterId: e.rosterId,
-            teamName: `${e.displayName} FC`,
+            teamName: sport === 'MLB' ? MLB_TEAM_NAMES[e.slot - 1] : `${e.displayName} FC`,
             ownerName: e.displayName,
             displayName: e.displayName,
           })),

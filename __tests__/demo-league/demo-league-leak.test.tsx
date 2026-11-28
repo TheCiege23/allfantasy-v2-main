@@ -238,6 +238,9 @@ const PAGE_FILES = [
   'app/demo/formats/page.tsx',
   'app/demo/formats/[format]/page.tsx',
   'app/demo/formats/[format]/standings/page.tsx',
+  // The redraft screens on invented sample data (2026-11-28): no source data, no session, no database. The page and
+  // every module it feeds the screens from are checked to import no database in demo-league/redraft-demo.test.ts.
+  'app/demo/redraft/[[...screen]]/page.tsx',
 ]
 
 function walk(dir: string, name: string): string[] {
