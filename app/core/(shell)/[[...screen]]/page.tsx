@@ -25,6 +25,7 @@ import { selectResyncCandidates } from '@/lib/core-app/resyncableLeagues'
 import { getPausedSyncKeys } from '@/lib/core-app/syncPreferences'
 import { getLeagueDataSignals } from '@/lib/core-app/leagueDataSignals'
 import { getLeagueTypeMedia, resolveLeagueCardTypeKey } from '@/lib/league-media/leagueTypeMedia'
+import { getLeagueCrestUrl } from '@/lib/league-media/leagueCrest'
 import { coreShellRedraftSport } from '@/lib/core-app/coreShellRedraftIdentity'
 import { coreShellDynasty } from '@/lib/core-app/coreShellDynasty'
 import { deriveOutstandingIssues, lastSyncByLeagueFrom } from '@/lib/core-app/outstandingIssues'
@@ -1000,16 +1001,20 @@ export default async function AfCorePage({
      * the artwork itself 404s, so a missing file degrades to a letter and never
      * to a broken-image glyph.
      */
-    imageUrl:
-      imageOf(l as unknown as Dash34LeagueRow) ??
-      getLeagueTypeMedia(
-        resolveLeagueCardTypeKey({
-          leagueType: l.leagueType,
-          leagueVariant: l.leagueVariant,
-          settings: l.settings ?? undefined,
-          isDynasty: l.isDynasty,
-        }),
-      ).defaultLeagueImageUrl,
+    imageUrl: (() => {
+      const typeKey = resolveLeagueCardTypeKey({
+        leagueType: l.leagueType,
+        leagueVariant: l.leagueVariant,
+        settings: l.settings ?? undefined,
+        isDynasty: l.isDynasty,
+      })
+      return (
+        imageOf(l as unknown as Dash34LeagueRow) ??
+        // No custom image: the AF sport crest for this league's sport and type, then the type's cover.
+        getLeagueCrestUrl(typeKey, l.sport ?? null) ??
+        getLeagueTypeMedia(typeKey).defaultLeagueImageUrl
+      )
+    })(),
   }))
 
   /*

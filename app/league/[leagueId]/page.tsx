@@ -36,6 +36,7 @@ import { getLeaguePreferences } from '@/lib/core-app/leaguePreferencesStore'
 import { fantraxSourceLeagueIds, linkableSourceLeagueId } from '@/lib/league-links/resolveSourceLinkForLeague'
 import { imageOf, type Dash34LeagueRow } from '@/lib/core-app/dash34'
 import { getLeagueTypeMedia, resolveLeagueCardTypeKey } from '@/lib/league-media/leagueTypeMedia'
+import { getLeagueCrestUrl } from '@/lib/league-media/leagueCrest'
 import { collapseLeagueSeasons, defaultLeagueRowTieBreak, loadLeagueSeriesMap, readListSettings } from '@/lib/dashboard/get-dashboard-league-list'
 import { SIDEBAR_LEAGUE_FIELDS, toSidebarLeague } from '@/lib/league/clientLeagueSettings'
 import { afIntelligenceFor } from '@/lib/core-app/afIntelligenceWithhold'
@@ -503,6 +504,8 @@ export default async function LeaguePage(
           allLeagues.map((l) => [
             l.id,
             imageOf(l as unknown as Dash34LeagueRow) ??
+              // No custom image: the AF sport crest for this league's sport and type, then the type's cover.
+              getLeagueCrestUrl(railTypeKeys.get(l.id), l.sport == null ? null : String(l.sport)) ??
               getLeagueTypeMedia(railTypeKeys.get(l.id)).defaultLeagueImageUrl ??
               null,
           ]),
