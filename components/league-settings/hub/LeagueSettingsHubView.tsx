@@ -530,7 +530,9 @@ function RowView({ row, canEdit, busyField, onToggle, onSet }: { row: HubRow; ca
   const { t, tMode } = useT()
   const [picking, setPicking] = useState(false)
   const value = <span className="af-lsh-value" data-empty={row.value == null ? 'true' : undefined}>{row.value == null ? '—' : translateValue(t, row.value)}</span>
-  const pickable = Boolean((row.edit || row.dateTime) && onSet && canEdit && !row.toggle)
+  // A row whose parent setting is off is shown, dimmed, and cannot be changed until the parent is on.
+  const pickable = Boolean((row.edit || row.dateTime) && onSet && canEdit && !row.toggle && !row.locked)
+  const locked = row.locked ? 'true' : undefined
   return (
     <>
       {pickable ? (
@@ -542,6 +544,7 @@ function RowView({ row, canEdit, busyField, onToggle, onSet }: { row: HubRow; ca
           type="button"
           className="af-lsh-row af-lsh-pickrow"
           data-indent={row.indent ? 'true' : undefined}
+          data-locked={locked}
           onClick={() => setPicking(true)}
           data-testid={`setting-row-${row.edit?.field ?? row.dateTime!.field}`}
           aria-haspopup="dialog"
@@ -554,7 +557,7 @@ function RowView({ row, canEdit, busyField, onToggle, onSet }: { row: HubRow; ca
           <ChevronRight className="af-lsh-nav-chevron" size={18} aria-hidden />
         </button>
       ) : (
-        <div className="af-lsh-row" data-indent={row.indent ? 'true' : undefined}>
+        <div className="af-lsh-row" data-indent={row.indent ? 'true' : undefined} data-locked={locked} data-testid={`setting-row-${row.key}`}>
           <div className="af-lsh-row-copy">
             <span>{t(row.label)}</span>
             {row.description ? <span>{t(row.description)}</span> : null}
@@ -563,7 +566,7 @@ function RowView({ row, canEdit, busyField, onToggle, onSet }: { row: HubRow; ca
             <Switch
               on={row.toggle.on}
               label={t(row.label)}
-              disabled={!canEdit || busyField === row.toggle.field}
+              disabled={!canEdit || Boolean(row.locked) || busyField === row.toggle.field}
               onChange={(next) => onToggle(row.toggle!.field, next)}
             />
           ) : row.schedule ? null : value}

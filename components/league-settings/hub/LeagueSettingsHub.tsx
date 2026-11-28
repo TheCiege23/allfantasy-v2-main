@@ -34,8 +34,11 @@ import { buildAfOptions,
   buildRosterItems,
   buildTypeRuleGroups,
   buildWaiverGroups,
+  DAILY_WAIVER_DAY_FIELD_PREFIX,
   DAILY_WAIVER_HOUR_FIELD,
+  dailyScheduleWithDay,
   dailyScheduleWithHour,
+  effectiveDailySchedule,
   groupScoringRules,
   HUB_KIND_META,
   isLeagueCategoryOn,
@@ -50,6 +53,7 @@ import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { hubText } from '@/lib/league-settings-hub/hubI18n'
 import type { CorrectionWeek } from '@/lib/league-settings-hub/recordBookModel'
 import { MyDraftMusicPanel, MyLineupHelpPanel } from './MyLeaguePreferences'
+import { defaultDailyWaiverSchedule, readDailyWaiverScheduleFromSettings } from '@/lib/waivers/dailyWaiverSchedule'
 import { LeagueSettingsHubView, type HubInlineEditor, type HubTabId, type HubViewData } from './LeagueSettingsHubView'
 
 const COMMISSIONER_NOTES_KEY = 'commissioner_notes'
@@ -276,10 +280,18 @@ export function LeagueSettingsHub({
 
   const onToggleSetting = useCallback(async (field: string, next: boolean) => {
     setBusyField(field)
-    const r = await sendJson('/api/league/settings', 'PATCH', { leagueId, [field]: next })
+    // Custom daily waivers (redraft League Setup, 2026-11-28): the switch writes the day-by-day schedule itself —
+    // the one stored, else the default — so the days below it unlock at once. The flag alone created no schedule.
+    let body: Record<string, unknown> = { leagueId, [field]: next }
+    if (field === 'customDailyWaivers') {
+      const fresh = await getJson<HubSettingsPayload>(`/api/league/settings?leagueId=${encodeURIComponent(leagueId)}`)
+      const stored = readDailyWaiverScheduleFromSettings(fresh?.settingsSnapshot ?? null)
+      body = { leagueId, dailyWaiverSchedule: { ...(stored ?? defaultDailyWaiverSchedule()), enabled: next } }
+    }
+    const r = await sendJson('/api/league/settings', 'PATCH', body)
     setBusyField(null)
     if (!r.ok) { toast.error(tx(r.error ?? 'Save failed')); return }
-    toast.success(tx('Saved'))
+    toast.success(tx('League setting saved'))
     await loadSettings()
   }, [leagueId, loadSettings])
 
@@ -291,7 +303,11 @@ export function LeagueSettingsHub({
   const setDailyWaiverHour = useCallback(async (hour: number): Promise<string | null> => {
     setBusyField(DAILY_WAIVER_HOUR_FIELD)
     const fresh = await getJson<HubSettingsPayload>(`/api/league/settings?leagueId=${encodeURIComponent(leagueId)}`)
-    const schedule = dailyScheduleWithHour(fresh?.settingsSnapshot ?? null, hour)
+    // Redraft lists the hour live under a custom-daily flag that has no stored schedule yet (effectiveDailySchedule).
+    const schedule = dailyScheduleWithHour(fresh?.settingsSnapshot ?? null, hour) ?? (fresh?.league?.customDailyWaivers === true ? (() => {
+      const base = effectiveDailySchedule(fresh?.settingsSnapshot ?? null, true)
+      return base && Number.isInteger(hour) && hour >= 0 && hour <= 23 ? { ...base, processHour: hour } : null
+    })() : null)
     if (!schedule) {
       setBusyField(null)
       return tx('Custom daily waivers are off. Turn them on to set a processing time.')
@@ -299,7 +315,7 @@ export function LeagueSettingsHub({
     const r = await sendJson('/api/league/settings', 'PATCH', { leagueId, dailyWaiverSchedule: schedule })
     setBusyField(null)
     if (!r.ok) return tx(r.error ?? 'Save failed')
-    toast.success(tx('Saved'))
+    toast.success(tx('League setting saved'))
     await loadSettings()
     return null
   }, [leagueId, loadSettings])
@@ -307,6 +323,22 @@ export function LeagueSettingsHub({
   /** One setting from its picker (Sleeper-style rows, 2026-11-28): the same PATCH as a switch, one field. */
   const onSetSetting = useCallback(async (field: string, value: string | number | null): Promise<string | null> => {
     if (field === DAILY_WAIVER_HOUR_FIELD) return setDailyWaiverHour(Number(value))
+    if (field.startsWith(DAILY_WAIVER_DAY_FIELD_PREFIX)) {
+      // One day of the daily schedule: read FRESH and change only that day, as the hour does.
+      setBusyField(field)
+      const fresh = await getJson<HubSettingsPayload>(`/api/league/settings?leagueId=${encodeURIComponent(leagueId)}`)
+      const schedule = dailyScheduleWithDay(fresh?.settingsSnapshot ?? null, field.slice(DAILY_WAIVER_DAY_FIELD_PREFIX.length), String(value), fresh?.league?.customDailyWaivers === true)
+      if (!schedule) {
+        setBusyField(null)
+        return tx('Custom daily waivers are off. Turn them on to set each day.')
+      }
+      const r = await sendJson('/api/league/settings', 'PATCH', { leagueId, dailyWaiverSchedule: schedule })
+      setBusyField(null)
+      if (!r.ok) return tx(r.error ?? 'Save failed')
+      toast.success(tx('League setting saved'))
+      await loadSettings()
+      return null
+    }
     setBusyField(field)
     // Trade review has its own writer (it must reach every trade runtime's store); everything else is the settings PATCH.
     const r = COMMISSIONER_ROUTE_FIELDS.has(field)
@@ -314,7 +346,7 @@ export function LeagueSettingsHub({
       : await sendJson('/api/league/settings', 'PATCH', { leagueId, [field]: value })
     setBusyField(null)
     if (!r.ok) return tx(r.error ?? 'Save failed')
-    toast.success(tx('Saved'))
+    toast.success(tx('League setting saved'))
     await loadSettings()
     return null
   }, [leagueId, loadSettings, setDailyWaiverHour])
@@ -333,7 +365,7 @@ export function LeagueSettingsHub({
       const needsConfirm = r.json?.code === MID_SEASON_CONFIRMATION_CODE
       return { error: tx(r.error ?? 'Save failed'), needsConfirm }
     }
-    toast.success(tx('Saved'))
+    toast.success(tx('League setting saved'))
     await loadSettings()
     return { error: null }
   }, [leagueId, loadSettings])

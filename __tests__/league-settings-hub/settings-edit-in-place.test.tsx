@@ -195,3 +195,20 @@ describe('My Settings, redraft (Sleeper layout)', () => {
     expect(container.querySelector('#af-lsh-delete')).toBeTruthy()
   })
 })
+
+describe('League Setup, redraft: a setting whose parent is off is shown but cannot be changed', () => {
+  it('IR status switches are disabled with no IR spots, and a locked picker row opens nothing', () => {
+    const c = cb()
+    const { container } = render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={{ ...c, onSetSetting: vi.fn(async () => null) }} inlineEditor={editor().api} initialTab="setup" />)
+    const out = screen.getByRole('switch', { name: 'Allow Out Players on IR' }) as HTMLButtonElement
+    expect(out.disabled).toBe(true)
+    fireEvent.click(out)
+    expect(c.onToggleSetting).not.toHaveBeenCalled()
+    expect(out.closest('[data-locked="true"]')).toBeTruthy()
+    // makeData has custom daily waivers ON with no stored schedule: the default days are live pickers, not dimmed
+    // under a switch that reads ON (effectiveDailySchedule).
+    const monday = container.querySelector('[data-testid="setting-row-__dailyWaiverDay:mon"]') as HTMLElement
+    expect(monday.getAttribute('data-locked')).toBeNull()
+    expect(monday.tagName).toBe('BUTTON')
+  })
+})
