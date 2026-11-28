@@ -1585,7 +1585,7 @@ function PlayerPanelInner({
                   onPlayerSelect={setSelectedPlayer}
                   scrollRef={scrollRef}
                   compareAnchor={compareAnchor}
-                  onCompareTap={onCompareTap}
+                  onCompareTap={simpleRoom ? undefined : onCompareTap}
                     aiOverlaySignals={aiOverlaysEnabled ? aiOverlaySignals : undefined}
                   sortState={{ key: sortBy, direction: sortDirection }}
                   onSortChange={handleColumnHeaderSort}

@@ -86,7 +86,8 @@ export function fixturePoolEntries(sport: 'NFL' | 'MLB' = 'NFL') {
  * wall-clock "due" time beside the countdown, the planner cards). Open `?clock=long` to get it.
  */
 /** `auction`: the same league as a redraft AUCTION, mid-bid on a nominated player (open `?draft=auction`). */
-export type FixtureOptions = { longClock?: boolean; auction?: boolean; sport?: 'NFL' | 'MLB' }
+/** `mode`: how the draft runs — live (default), offline (the commissioner enters picks) or auto. Open `?mode=offline`. */
+export type FixtureOptions = { longClock?: boolean; auction?: boolean; sport?: 'NFL' | 'MLB'; mode?: 'live' | 'offline' | 'auto' }
 
 export function buildFixtureSnapshot(nowMs: number, opts: FixtureOptions = {}): DraftSessionSnapshot {
   const timerSeconds = opts.longClock ? 4 * 3600 : 90
@@ -223,6 +224,7 @@ export function fixtureApiResponses(nowMs: number, opts: FixtureOptions = {}) {
           liveDraftChatSyncEnabled: true,
           autoPickEnabled: false,
           timerMode: 'per_pick',
+          executionMode: opts.mode ?? 'live',
           slowDraftPauseWindow: null,
           commissionerForceAutoPickEnabled: false,
           commissionerPauseControlsEnabled: true,

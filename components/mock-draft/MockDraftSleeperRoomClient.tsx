@@ -41,7 +41,6 @@ import {
 import { mockPlayerAssetUrls } from '@/lib/mock-draft/mockPlayerAssets'
 import { parseAfAdpContributions, sortByAfAdp, type MockPoolSort } from '@/lib/mock-draft/mockAfAdpSort'
 import { ADP_LABEL_AF, AF_BLUE, TOOLTIP_AF_ADP, afAdpCellTitle, systemAdpCellTitle } from '@/lib/draft-room/adpReadinessCopy'
-import { clockProgressPercent } from '@/lib/draft-room/clockProgress'
 import { DraftModeBanner } from '@/components/app/draft-room/DraftModeBanner'
 import { useMessages } from '@/components/i18n/useMessages'
 import { draftRoomRedesignMessages } from '@/lib/core-app/messages/draftRoomRedesign'
@@ -1104,9 +1103,6 @@ export default function MockDraftSleeperRoomClient({
     draftState && userSlot != null && draftState.status !== 'complete' && !draftState.auction
       ? mockPicksUntilSlot(draftState.teams, draftState.settings, draftState.currentPick, userSlot)
       : null
-  const clockProgress =
-    draftState && isUserTurn && !draftState.auction && draftState.settings.speed > 0 ? clockProgressPercent(draftState.timerSeconds, draftState.settings.speed) : null
-  const clockUrgent = Boolean(draftState && isUserTurn && !draftState.auction && draftState.settings.speed > 0 && draftState.timerSeconds <= 5)
   const clockStatus = !draftState
     ? null
     : draftState.status === 'complete'
@@ -1114,7 +1110,7 @@ export default function MockDraftSleeperRoomClient({
       : draftState.status === 'paused'
         ? roomCopy.mockStatusPaused
         : isUserTurn
-          ? roomCopy.clockBarYouOnClock
+          ? null
           : picksUntilUser != null && picksUntilUser > 0
             ? `~${roomCopy.clockBarPicksUntil(picksUntilUser)}`
             : null
@@ -2897,11 +2893,12 @@ export default function MockDraftSleeperRoomClient({
           onToggleAutoPick={toggleUserAutoPick}
           showInvite={false}
           controlsSlot={pausePill}
+          // Settings live in the "…" menu, as in the live redraft room (2026-11-28); Pause and Auto-pick stay in view.
           extraMenuItems={[
+            { id: 'draft-settings', label: mockCopy.settingsMenu, testId: 'mock-draft-menu-settings', onSelect: () => setSettingsOpen(true) },
             { id: 'reset', label: mockCopy.reset, description: mockCopy.resetDesc, testId: 'mock-draft-reset', onSelect: resetToSetup },
             { id: 'export', label: mockCopy.exportLabel, description: mockCopy.exportDesc, testId: 'mock-draft-export', onSelect: exportDraft },
           ]}
-          onOpenDraftRoomSettings={() => setSettingsOpen(true)}
           onOpenChimmy={openChimmy}
           picksUntilUser={picksUntilUser}
           idleClockLabel={
@@ -2916,7 +2913,12 @@ export default function MockDraftSleeperRoomClient({
       </>
     )
 
-    /* The live room's dark phone clock bar, under the header. */
+    /*
+     * The live room's dark phone clock bar, under the header. Like the live room since its simplify pass (2026-11-25,
+     * mock room matched 2026-11-28: "start with … the mock draft room"), it adds only what the header leaves out: the
+     * pick and how far away your turn is, or that the room is paused or done. The header already shows who is on the
+     * clock and the time left with its bar, so the bar no longer repeats either on your turn.
+     */
     const clockBar = (
       <div className="af-core af-dr af-dr-clockbar" role="region" aria-label={roomCopy.clockBarAria} data-testid="mock-draft-clockbar">
         <div className="af-dr-clockbar-top">
@@ -2924,20 +2926,10 @@ export default function MockDraftSleeperRoomClient({
             {roomCopy.mockPickLabel(draftState.currentPick)}
             <small>{onTheClockTeam?.managerName ?? ''}</small>
           </span>
-          {clockProgress != null ? (
-            <span className="af-dr-clockbar-time" data-urgent={clockUrgent ? 'true' : undefined} data-testid="mock-draft-clock">
-              {roomCopy.mockSecondsLeft(draftState.timerSeconds)}
-            </span>
-          ) : null}
         </div>
         {clockStatus ? (
           <span className="af-dr-clockbar-status" data-on-clock={isUserTurn ? 'true' : undefined} data-testid="mock-draft-clock-status">
             {clockStatus}
-          </span>
-        ) : null}
-        {clockProgress != null ? (
-          <span className="af-dr-clockbar-progress" aria-hidden>
-            <span style={{ width: `${clockProgress}%` }} />
           </span>
         ) : null}
       </div>

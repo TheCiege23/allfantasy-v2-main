@@ -74,7 +74,8 @@ interface SleeperPoolTableProps {
   onNominateRequest?: (player: PlayerEntry) => void
   onAddToQueue: (player: PlayerEntry) => void
   onPlayerSelect: (player: PlayerEntry) => void
-  onCompareTap: (player: PlayerEntry) => void
+  /** Omitted in the simple redraft room (2026-11-28): no per-row Compare there, on a phone or a PC. */
+  onCompareTap?: (player: PlayerEntry) => void
   scrollRef: React.RefObject<HTMLDivElement | null>
   compareAnchor: PlayerEntry | null
   rowHeight?: number
@@ -156,7 +157,7 @@ interface SleeperRowProps {
   rowHeight: number
   minWidth: number
   onSelect: () => void
-  onCompareTap: () => void
+  onCompareTap?: () => void
   onAddToQueue: () => void
   onDraftRequest: () => void
   onNominateRequest?: () => void
@@ -575,7 +576,7 @@ function SleeperRow(props: SleeperRowProps) {
               {/* Colour alone used to be the only "queued" signal; the glyph changes too now. */}
               {queued && !drafted ? <Check className="h-3.5 w-3.5" strokeWidth={3.5} aria-hidden /> : <Plus className="h-3.5 w-3.5" aria-hidden />}
             </button>
-            <button
+            {onCompareTap ? <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation()
@@ -590,7 +591,7 @@ function SleeperRow(props: SleeperRowProps) {
               }`}
             >
               <GitCompare className="h-3.5 w-3.5" />
-            </button>
+            </button> : null}
           </Cell>
         )
       default: {
@@ -851,7 +852,7 @@ export function SleeperPoolTable(props: SleeperPoolTableProps) {
                 rowHeight={rowHeight}
                 minWidth={minWidth}
                 onSelect={() => onPlayerSelect(p)}
-                onCompareTap={() => onCompareTap(p)}
+                onCompareTap={onCompareTap ? () => onCompareTap(p) : undefined}
                 onAddToQueue={() => onAddToQueue(p)}
                 onDraftRequest={() => onDraftRequest(p)}
                 onNominateRequest={onNominateRequest ? () => onNominateRequest(p) : undefined}
@@ -897,7 +898,7 @@ export function SleeperPoolTable(props: SleeperPoolTableProps) {
                   rowHeight={rowHeight}
                   minWidth={minWidth}
                   onSelect={() => onPlayerSelect(p)}
-                  onCompareTap={() => onCompareTap(p)}
+                  onCompareTap={onCompareTap ? () => onCompareTap(p) : undefined}
                   onAddToQueue={() => onAddToQueue(p)}
                   onDraftRequest={() => onDraftRequest(p)}
                   onNominateRequest={onNominateRequest ? () => onNominateRequest(p) : undefined}

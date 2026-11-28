@@ -9,8 +9,10 @@ export default function DraftRoomFixtureHarnessClient({
   initialSnapshot,
   poolCount,
   auction = false,
+  isCommissioner = false,
 }: {
   auction?: boolean
+  isCommissioner?: boolean
   initialSnapshot: DraftSessionSnapshot
   poolCount: number
 }) {
@@ -26,7 +28,7 @@ export default function DraftRoomFixtureHarnessClient({
         leagueName="Sample Snake League"
         sport="NFL"
         isDynasty={false}
-        isCommissioner={false}
+        isCommissioner={isCommissioner}
         presentationVariant={auction ? 'default' : 'redraft_snake'}
         draftType={auction ? 'auction' : 'snake'}
         leagueType="redraft"
