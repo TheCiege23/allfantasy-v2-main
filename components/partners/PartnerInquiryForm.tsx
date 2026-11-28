@@ -1,6 +1,7 @@
 'use client'
 
-import { useId, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
+import { idPart, useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { INQUIRY_LIMITS, LEAGUE_COUNT_OPTIONS, PARTNER_FALLBACK_EMAIL, type InquiryField } from '@/lib/partner-portal/inquiry'
 
 /**
@@ -15,7 +16,7 @@ const inputClass =
   'mt-1 w-full rounded-lg border bg-[#0a0f1c] px-3 py-2 text-base text-white sm:text-sm placeholder:text-white/35 focus:outline-none focus:ring-2 focus:ring-cyan-400/60'
 
 export function PartnerInquiryForm() {
-  const uid = useId()
+  const uid = useHydrationSafeId()
   const [status, setStatus] = useState<Status>({ kind: 'idle' })
   const [errors, setErrors] = useState<Partial<Record<InquiryField, string>>>({})
 
@@ -53,7 +54,7 @@ export function PartnerInquiryForm() {
   }
 
   const field = (name: InquiryField, label: string, opts: { type?: string; required?: boolean; max: number; placeholder?: string; autoComplete?: string }) => {
-    const id = `${uid}-${name}`
+    const id = idPart(uid, `${name}`)
     const err = errors[name]
     return (
       <div>
@@ -70,11 +71,11 @@ export function PartnerInquiryForm() {
           placeholder={opts.placeholder}
           autoComplete={opts.autoComplete}
           aria-invalid={err ? true : undefined}
-          aria-describedby={err ? `${id}-err` : undefined}
+          aria-describedby={err ? idPart(id, 'err') : undefined}
           className={`${inputClass} ${err ? 'border-red-400/70' : 'border-white/15'}`}
         />
         {err ? (
-          <p id={`${id}-err`} className="mt-1 text-xs text-red-300">
+          <p id={idPart(id, 'err')} className="mt-1 text-xs text-red-300">
             {err}
           </p>
         ) : null}
@@ -82,8 +83,8 @@ export function PartnerInquiryForm() {
     )
   }
 
-  const countId = `${uid}-leagueCount`
-  const messageId = `${uid}-message`
+  const countId = idPart(uid, 'leagueCount')
+  const messageId = idPart(uid, 'message')
   return (
     <form onSubmit={onSubmit} noValidate className="space-y-4 text-left" aria-label="Partner inquiry">
       <div className="grid gap-4 sm:grid-cols-2">

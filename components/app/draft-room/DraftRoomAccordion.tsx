@@ -1,7 +1,7 @@
 'use client'
 
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
-import { useHydrationSafeId } from './useHydrationSafeId'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { ChevronDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
 

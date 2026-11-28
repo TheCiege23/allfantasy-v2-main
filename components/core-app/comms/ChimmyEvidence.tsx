@@ -1,6 +1,7 @@
 'use client'
 
-import { useId, useState } from 'react'
+import { useState } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
 
 /**
@@ -203,7 +204,7 @@ function freshnessWord(
 
 export function ChimmyEvidenceBlock({ evidence }: { evidence: ChimmyEvidence }) {
   const [expanded, setExpanded] = useState(false)
-  const detailId = useId()
+  const detailId = useHydrationSafeId()
 
   const {
     level,

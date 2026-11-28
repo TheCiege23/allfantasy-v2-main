@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { SurvivorSummary } from '@/components/survivor/types'
 import { useMessages } from '@/components/i18n/useMessages'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
@@ -185,7 +185,9 @@ function TribeBoard({ summary }: { summary: SurvivorSummary }) {
 
 /** The league crest: a carved shield, crossed torches, a tiki mask and the league's sport ball. */
 export function SurvivorEmblem({ ball, size = 132 }: { ball: SportBall; size?: number }) {
-  const id = useId().replace(/:/g, '')
+  // A constant, not useId(): every emblem draws the same gradients, so shared ids render the same,
+  // and a useId() can differ from the server's (hooks/useHydrationSafeId.ts says why).
+  const id = 'sv-emblem-'
   const torch = (deg: number) => (
     <g transform={`rotate(${deg} 100 120)`}>
       <rect x="96" y="56" width="8" height="120" rx="2" fill="#3b2412" />

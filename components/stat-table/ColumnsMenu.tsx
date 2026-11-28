@@ -1,6 +1,7 @@
 'use client'
 
-import { useId, useState } from 'react'
+import { useState } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { applyLayout, isDefaultLayout, moveColumn, toggleColumn, type TableLayout } from '@/lib/table-layout/statTableLayout'
 import { useStatTableLayouts } from './useStatTableLayouts'
 import './stat-table.css'
@@ -23,7 +24,7 @@ export function ColumnsMenu({
   columns: ReadonlyArray<{ key: string; label: string; title?: string }>
 }) {
   const [open, setOpen] = useState(false)
-  const panelId = useId()
+  const panelId = useHydrationSafeId()
   const { layoutFor, setLayout, density, setDensity } = useStatTableLayouts()
   const saved = layoutFor(tableId)
   const layout: TableLayout = saved ?? { order: [], hidden: [] }

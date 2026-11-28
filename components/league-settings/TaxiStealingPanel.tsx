@@ -1,6 +1,7 @@
 'use client'
 
-import { useCallback, useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { idPart, useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { Sparkles } from 'lucide-react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { SettingsSwitch } from '@/components/league-settings/SettingsSwitch'
@@ -18,7 +19,7 @@ const fill = (s: string, vars: Record<string, string | number>) =>
 
 export function TaxiStealingPanel({ leagueId }: { leagueId: string }) {
   const { t } = useOptionalLanguage()
-  const ids = { enable: useId(), hours: useId(), per: useId() }
+  const ids = { enable: useHydrationSafeId(), hours: useHydrationSafeId(), per: useHydrationSafeId() }
   const url = `/api/leagues/${encodeURIComponent(leagueId)}/taxi-steals`
   const [view, setView] = useState<Extract<TaxiStealView, { supported: true }> | null>(null)
   const [draft, setDraft] = useState<TaxiStealingRule | null>(null)
@@ -80,13 +81,13 @@ export function TaxiStealingPanel({ leagueId }: { leagueId: string }) {
 
       <div className="flex min-w-0 items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <p id={`${ids.enable}-label`} className="flex flex-wrap items-center gap-2 text-[13px] font-semibold text-white/90">
+          <p id={idPart(ids.enable, 'label')} className="flex flex-wrap items-center gap-2 text-[13px] font-semibold text-white/90">
             {t('lsTaxiSteal.enable')}
             <span className="inline-flex items-center gap-1 rounded-full bg-violet-500/15 px-2 py-0.5 text-[11px] font-bold text-violet-300">
               <Sparkles className="h-3 w-3" aria-hidden />AF Commissioner
             </span>
           </p>
-          <p id={`${ids.enable}-desc`} className="mt-0.5 text-[11px] leading-snug text-white/40">{t('lsTaxiSteal.enableDesc')}</p>
+          <p id={idPart(ids.enable, 'desc')} className="mt-0.5 text-[11px] leading-snug text-white/40">{t('lsTaxiSteal.enableDesc')}</p>
           {view.isCommissioner && !view.canEdit ? (
             <a href="/upgrade?plan=commissioner" className="mt-1 inline-block text-[11px] font-semibold text-violet-300 underline" data-testid="taxi-stealing-upgrade">
               {t('lsTaxiSteal.upgrade')}
@@ -97,8 +98,8 @@ export function TaxiStealingPanel({ leagueId }: { leagueId: string }) {
           checked={draft.enabled}
           onChange={(v) => set('enabled', v)}
           disabled={!editable || saving}
-          labelledBy={`${ids.enable}-label`}
-          describedBy={`${ids.enable}-desc`}
+          labelledBy={idPart(ids.enable, 'label')}
+          describedBy={idPart(ids.enable, 'desc')}
         />
       </div>
 

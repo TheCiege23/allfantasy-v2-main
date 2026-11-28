@@ -1,6 +1,7 @@
 'use client'
 
-import { useCallback, useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { idPart, useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { Sparkles } from 'lucide-react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { SettingsSwitch } from '@/components/league-settings/SettingsSwitch'
@@ -14,7 +15,7 @@ import type { PickTermsView } from '@/lib/league-trade-engine/pickTermsService'
  */
 export function PickTermsPanel({ leagueId }: { leagueId: string }) {
   const { t } = useOptionalLanguage()
-  const id = useId()
+  const id = useHydrationSafeId()
   const url = `/api/leagues/${encodeURIComponent(leagueId)}/pick-terms`
   const [view, setView] = useState<Extract<PickTermsView, { supported: true }> | null>(null)
   const [enabled, setEnabled] = useState(false)
@@ -67,21 +68,21 @@ export function PickTermsPanel({ leagueId }: { leagueId: string }) {
     <section className="space-y-3 rounded-xl border border-white/[0.08] bg-black/20 px-3 py-3" data-testid="pick-terms-panel">
       <div className="flex min-w-0 items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <p id={`${id}-label`} className="flex flex-wrap items-center gap-2 text-[13px] font-semibold text-white/90">
+          <p id={idPart(id, 'label')} className="flex flex-wrap items-center gap-2 text-[13px] font-semibold text-white/90">
             {t('lsPickTerms.enable')}
             <span className="inline-flex items-center gap-1 rounded-full bg-violet-500/15 px-2 py-0.5 text-[11px] font-bold text-violet-300">
               <Sparkles className="h-3 w-3" aria-hidden />AF Commissioner
             </span>
             <span className="rounded-full bg-white/5 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white/60" data-testid="pick-terms-status">{status}</span>
           </p>
-          <p id={`${id}-desc`} className="mt-0.5 text-[11px] leading-snug text-white/40">{t('lsPickTerms.enableDesc')}</p>
+          <p id={idPart(id, 'desc')} className="mt-0.5 text-[11px] leading-snug text-white/40">{t('lsPickTerms.enableDesc')}</p>
           {view.isCommissioner && !view.canEdit ? (
             <a href="/upgrade?plan=commissioner" className="mt-1 inline-block text-[11px] font-semibold text-violet-300 underline" data-testid="pick-terms-upgrade">
               {t('lsPickTerms.upgrade')}
             </a>
           ) : null}
         </div>
-        <SettingsSwitch checked={enabled} onChange={setEnabled} disabled={!editable || saving} labelledBy={`${id}-label`} describedBy={`${id}-desc`} />
+        <SettingsSwitch checked={enabled} onChange={setEnabled} disabled={!editable || saving} labelledBy={idPart(id, 'label')} describedBy={idPart(id, 'desc')} />
       </div>
       {view.isCommissioner ? (
         <button type="button" className="af-btn" disabled={!editable || saving || enabled === view.enabled} onClick={() => void save()} data-testid="pick-terms-save">

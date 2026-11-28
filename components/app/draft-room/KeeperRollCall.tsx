@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { useHydrationSafeId } from './useHydrationSafeId'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { ChevronDown, ChevronUp, Lock } from 'lucide-react'
 import { positionTintHex } from '@/lib/draft-room/positionTint'
 import type { KeeperSessionSnapshot } from '@/lib/live-draft-engine/types'

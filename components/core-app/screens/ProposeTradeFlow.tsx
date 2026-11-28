@@ -21,7 +21,8 @@
  * simply shows neither — nothing here is invented.
  */
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import type { LeagueRoster, RosterPick, RosterPlayer } from '@/components/core-app/screens/useLeagueRosters'
 import { usePhoneViewport } from '@/components/core-app/screens/TradeAssetSheet'
 import { useMessages } from '@/components/i18n/useMessages'
@@ -220,7 +221,7 @@ export function ProposeTradeFlow(props: {
   const m = useMessages(proposeTradeFlowMessages)
   const { leagueId, viewerRosterId, onClose, onSent } = props
   const isPhone = usePhoneViewport()
-  const titleId = useId()
+  const titleId = useHydrationSafeId()
   const dialogRef = useRef<HTMLDivElement>(null)
 
   const [step, setStep] = useState<1 | 2 | 3>(1)

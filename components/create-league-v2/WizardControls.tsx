@@ -1,6 +1,7 @@
 'use client'
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 
 // CheckBox moved to components/ui/checkbox.tsx; re-exported here so existing callers are unchanged.
 export { CheckBox } from '@/components/ui/checkbox'
@@ -18,7 +19,7 @@ export function HelpTip({ label, children, testId }: { label: string; children: 
   const [position, setPosition] = useState<{ top: number; left: number; width: number } | null>(null)
   const buttonRef = useRef<HTMLButtonElement | null>(null)
   const noteRef = useRef<HTMLDivElement | null>(null)
-  const noteId = useId()
+  const noteId = useHydrationSafeId()
 
   const place = useCallback(() => {
     const button = buttonRef.current

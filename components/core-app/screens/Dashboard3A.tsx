@@ -6,7 +6,8 @@ import { leagueCardGroups } from '@/lib/core-app/survivorExileRail'
 import { connectedLeagueCount } from '@/lib/core-app/connectedLeagueCount'
 import { availableImportPlatformsPhrase } from '@/lib/league-import/provider-ui-config'
 import { useRouter } from 'next/navigation'
-import { Fragment, useEffect, useId, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import MiniPlayerImg from '@/components/MiniPlayerImg'
 import { LeagueMark } from '@/components/core-app/LeagueMark'
 import { CommissionerBadge } from '@/components/core-app/CommissionerBadge'
@@ -275,7 +276,7 @@ function TopSearch() {
   const [active, setActive] = useState(-1)
   const [loading, setLoading] = useState(false)
   const wrapRef = useRef<HTMLDivElement>(null)
-  const listId = useId()
+  const listId = useHydrationSafeId()
 
   useEffect(() => {
     const term = q.trim()

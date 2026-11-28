@@ -8,7 +8,8 @@ import TeamRosterWorkspace from '@/components/core-app/TeamRosterWorkspace'
 import { LineupVerification } from '@/components/core-app/LineupVerification'
 import PlayerName from '@/components/core-app/player-card/PlayerName'
 import { PlayerCardLeagueScope } from '@/components/core-app/player-card/PlayerCardProvider'
-import { createContext, Fragment, useContext, useEffect, useId, useState } from 'react'
+import { createContext, Fragment, useContext, useEffect, useState } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { DynastyAgeKey, DynastyMarkersScope, DynastyRowMarkers } from './DynastyRosterMarkers'
 import '@/components/core-app/af-my-team.css'
 /* After af-my-team.css: the redraft batch's rules apply only under the shell's redraft stamp. */
@@ -1501,8 +1502,8 @@ function ProjectionTiles({ proj, bestBall }: { proj: WeekProjection | null; best
       return !open
     })
   }
-  const engineId = useId()
-  const standardId = useId()
+  const engineId = useHydrationSafeId()
+  const standardId = useHydrationSafeId()
   const canCompare = !afProvider && proj != null && (proj.afEngineTotal != null || proj.standardComparable)
 
   return (
@@ -1528,7 +1529,7 @@ function ProjectionTiles({ proj, bestBall }: { proj: WeekProjection | null; best
             type="button"
             className="af-mt-compare-btn"
             aria-expanded={compare}
-            aria-controls={`${engineId} ${standardId}`}
+            aria-controls={engineId && standardId ? `${engineId} ${standardId}` : undefined}
             onClick={toggle}
           >
             {compare ? m.hideComparison : m.compareProjections}
