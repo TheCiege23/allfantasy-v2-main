@@ -319,11 +319,18 @@ export function PredraftDraftHome(props: PredraftDraftHomeProps) {
   ]
 
   return (
-    <div className="mx-auto w-full max-w-2xl space-y-7 pb-8" data-testid="predraft-draft-home">
+    /*
+     * Phone, tablet and PC each get a layout that fills the screen (owner, 2026-11-28: "on PC … it looks like its a
+     * phone version … there should be a phone, PC and tablet version that stretches to meet the screen size"). Phone:
+     * one column. Tablet (md): one wider column, facts on one row, teams in two columns. PC (lg): two columns,
+     * draft and teams beside the league and scoring settings, up to a comfortable reading width.
+     */
+    <div className="mx-auto w-full max-w-2xl pb-8 md:max-w-4xl lg:grid lg:max-w-[1400px] lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-start lg:gap-8 xl:gap-10" data-testid="predraft-draft-home">
+      <div className="min-w-0 space-y-7" data-testid="predraft-col-draft">
       {props.inviteUrl && openSeats > 0 ? <InviteBlock url={props.inviteUrl} leagueName={leagueName} filled={filled} total={teamCount} /> : null}
 
       <section aria-label="Draft" data-testid="predraft-draft-facts">
-        <div className={`${card} grid grid-cols-2 gap-x-3 gap-y-4 p-4`}>
+        <div className={`${card} grid grid-cols-2 gap-x-3 gap-y-4 p-4 md:grid-cols-4 lg:grid-cols-2 min-[1700px]:grid-cols-4`}>
           {facts.map(({ icon: Icon, label }) => (
             <div key={label} className="flex min-w-0 items-center gap-2.5">
               <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/[0.08] text-white/80">
@@ -383,7 +390,7 @@ export function PredraftDraftHome(props: PredraftDraftHomeProps) {
             </p>
           </div>
         </div>
-        <ol className={`${card} mt-3 divide-y divide-white/[0.06] overflow-hidden`}>
+        <ol className={`${card} mt-3 divide-y divide-white/[0.06] overflow-hidden md:grid md:grid-cols-2 md:divide-y-0 md:[&>li]:border-t md:[&>li]:border-white/[0.06] md:[&>li:nth-child(-n+2)]:border-t-0 lg:block lg:divide-y lg:[&>li]:border-t-0`}>
           {rows.map((team, i) => (
             <li key={team?.id ?? `open-${i}`} className="flex min-h-14 items-center gap-3 px-4 py-2" data-testid={team?.filled ? 'predraft-team-filled' : 'predraft-team-open'}>
               <span className="w-5 shrink-0 text-center text-sm font-bold tabular-nums text-white/45">{i + 1}</span>
@@ -413,6 +420,8 @@ export function PredraftDraftHome(props: PredraftDraftHomeProps) {
         </ol>
       </section>
 
+      </div>
+      <div className="mt-7 min-w-0 space-y-7 lg:sticky lg:top-4 lg:mt-0" data-testid="predraft-col-settings">
       <section aria-label="League settings" data-testid="predraft-league-settings">
         <div className="flex items-center justify-between gap-3">
           <h2 className={sectionTitle}>League settings</h2>
@@ -469,7 +478,7 @@ export function PredraftDraftHome(props: PredraftDraftHomeProps) {
               </button>
             ) : null}
           </div>
-          <div className="mt-3 space-y-3">
+          <div className="mt-3 grid gap-3 md:grid-cols-2 lg:grid-cols-1 min-[1700px]:grid-cols-2 [&>*]:self-start">
             {leagueSettings.scoring.map((cat) => (
               <div key={cat.key} className={`${card} overflow-hidden`}>
                 <h3 className="border-b border-white/[0.06] bg-white/[0.03] px-4 py-2 text-[11px] font-bold uppercase tracking-[0.14em] text-white/60">{cat.label}</h3>
@@ -492,6 +501,7 @@ export function PredraftDraftHome(props: PredraftDraftHomeProps) {
           </div>
         </section>
       ) : null}
+      </div>
     </div>
   )
 }
