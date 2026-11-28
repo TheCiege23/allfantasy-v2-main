@@ -19,6 +19,7 @@ import { resolveLeagueMembership } from '@/lib/league-access'
 import { getLeagueRole } from '@/lib/league/permissions'
 import { notifyCommissionerChange } from '@/lib/commissioner/CommissionerChangeNotifier'
 import { applyCommissionerUpdate, applySelfReport, isTracking, readDuesConfig, type DuesConfig } from '@/lib/dues/duesTracker'
+import { postDuesPaidToLeagueChat } from '@/lib/dues/duesChat'
 
 export const dynamic = 'force-dynamic'
 
@@ -70,7 +71,7 @@ export async function GET(_req: NextRequest, ctx: Ctx) {
     where: { id: v.leagueId },
     select: {
       name: true, sport: true, season: true, settings: true, leagueVariant: true, isDynasty: true,
-      teams: { select: { id: true, teamName: true, ownerName: true, avatarUrl: true, claimedByUserId: true } },
+      teams: { select: { id: true, externalId: true, teamName: true, ownerName: true, avatarUrl: true, claimedByUserId: true } },
     },
   })
   if (!league) return NextResponse.json({ error: 'Not found' }, { status: 404 })
@@ -130,6 +131,8 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
   const newlyPaid = updated.entries.filter((e) => e.paid && !oldPaid.has(e.teamId))
   if (newlyPaid.length > 0) changes.push({ field: 'Dues Paid', oldValue: '', newValue: `${newlyPaid.length} member(s) marked as paid` })
   if (changes.length > 0) await notifyCommissionerChange(v.leagueId, v.userId, 'League Dues Tracker', changes).catch(() => {})
+  // The league chat hears about a recorded payment (2026-11-28); a self-reported "I paid" (POST) is not one.
+  if (newlyPaid.length > 0) await postDuesPaidToLeagueChat(v.leagueId, newlyPaid.map((e) => e.teamId), 'commissioner')
 
   return NextResponse.json({ ok: true, config: updated })
 }

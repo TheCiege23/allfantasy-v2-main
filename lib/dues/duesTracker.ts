@@ -309,3 +309,19 @@ export function reminderText(config: DuesConfig, kind: ReminderKind, leagueName:
   if (kind === 'day_before') return { title: `Dues due tomorrow · ${leagueName}`, body: `Your ${amount} league dues are due ${date}.` }
   return { title: `Dues due in a week · ${leagueName}`, body: `Your ${amount} league dues are due ${date}.` }
 }
+
+/** Teams paid in `after` that were not in `before` — the ones a payment just landed for. */
+export function newlyPaidTeamIds(before: Pick<DuesConfig, 'entries'>, after: Pick<DuesConfig, 'entries'>): string[] {
+  const was = new Set(before.entries.filter((e) => e.paid).map((e) => e.teamId))
+  return after.entries.filter((e) => e.paid && !was.has(e.teamId)).map((e) => e.teamId)
+}
+
+/**
+ * League chat's line when dues land (owner, 2026-11-28: "make sure the league chat is updated when payments are
+ * made"). Names the team(s) and the running count; never an amount, so nobody's payment size is broadcast.
+ */
+export function duesPaidChatText(teamNames: string[], paidCount: number, teamCount: number, via: 'leaguesafe' | 'commissioner'): string {
+  const who = teamNames.length <= 2 ? teamNames.join(' and ') : `${teamNames.slice(0, -1).join(', ')} and ${teamNames[teamNames.length - 1]}`
+  const source = via === 'leaguesafe' ? ' through LeagueSafe' : ''
+  return `💵 ${who} paid league dues${source}. ${paidCount} of ${teamCount} teams paid.`
+}
