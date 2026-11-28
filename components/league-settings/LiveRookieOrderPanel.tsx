@@ -14,7 +14,8 @@
  * are shown as sent; the labels, options and badges around them are translated here.
  */
 
-import { useCallback, useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { idPart, useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { ChevronDown, Lock, Hourglass, Sparkles } from 'lucide-react'
 import { useLanguage } from '@/components/i18n/LanguageProviderClient'
 import { SettingsSwitch } from '@/components/league-settings/SettingsSwitch'
@@ -84,7 +85,7 @@ function pickLabel(round: number, slot: number) {
 
 export function LiveRookieOrderPanel({ leagueId }: { leagueId: string }) {
   const { t } = useLanguage()
-  const ids = { auto: useId(), np: useId(), po: useId(), wr: useId(), rnN: useId(), rnC: useId() }
+  const ids = { auto: useHydrationSafeId(), np: useHydrationSafeId(), po: useHydrationSafeId(), wr: useHydrationSafeId(), rnN: useHydrationSafeId(), rnC: useHydrationSafeId() }
   const base = `/api/commissioner/leagues/${encodeURIComponent(leagueId)}/rookie-draft-order/live`
 
   const [view, setView] = useState<LiveView | null>(null)
@@ -203,7 +204,7 @@ export function LiveRookieOrderPanel({ leagueId }: { leagueId: string }) {
       {/* Automation */}
       <div className="flex min-w-0 items-center justify-between gap-3 py-1">
         <div className="min-w-0 flex-1">
-          <p id={`${ids.auto}-label`} className="flex flex-wrap items-center gap-2 text-[13px] font-semibold text-white/90">
+          <p id={idPart(ids.auto, 'label')} className="flex flex-wrap items-center gap-2 text-[13px] font-semibold text-white/90">
             {t('lsEd.dr.live.auto')}
             {!view.canAutomate && (
               <span className="inline-flex items-center gap-1 rounded-full bg-violet-500/15 px-2 py-0.5 text-[11px] font-bold text-violet-300">
@@ -211,7 +212,7 @@ export function LiveRookieOrderPanel({ leagueId }: { leagueId: string }) {
               </span>
             )}
           </p>
-          <p id={`${ids.auto}-desc`} className="mt-0.5 text-[11px] leading-snug text-white/40">{t('lsEd.dr.live.autoDesc')}</p>
+          <p id={idPart(ids.auto, 'desc')} className="mt-0.5 text-[11px] leading-snug text-white/40">{t('lsEd.dr.live.autoDesc')}</p>
           {!view.canAutomate && (
             <a href="/upgrade?plan=commissioner" className="mt-1 inline-block text-[11px] font-semibold text-violet-300 underline">
               {t('lsEd.dr.live.upgrade')}
@@ -219,7 +220,7 @@ export function LiveRookieOrderPanel({ leagueId }: { leagueId: string }) {
           )}
         </div>
         <SettingsSwitch checked={enabled} onChange={setEnabled} disabled={!view.canAutomate && !view.settings.enabled}
-          labelledBy={`${ids.auto}-label`} describedBy={`${ids.auto}-desc`} />
+          labelledBy={idPart(ids.auto, 'label')} describedBy={idPart(ids.auto, 'desc')} />
       </div>
 
       {enabled && (
@@ -299,15 +300,15 @@ export function LiveRookieOrderPanel({ leagueId }: { leagueId: string }) {
 }
 
 function NoticeSwitch({ id, label, desc, checked, onChange }: {
-  id: string; label: string; desc: string; checked: boolean; onChange: (v: boolean) => void
+  id: string | undefined; label: string; desc: string; checked: boolean; onChange: (v: boolean) => void
 }) {
   return (
     <div className="flex min-w-0 items-center justify-between gap-3">
       <div className="min-w-0 flex-1">
-        <p id={`${id}-label`} className="text-[12px] font-semibold text-white/85">{label}</p>
-        <p id={`${id}-desc`} className="mt-0.5 text-[11px] leading-snug text-white/40">{desc}</p>
+        <p id={idPart(id, 'label')} className="text-[12px] font-semibold text-white/85">{label}</p>
+        <p id={idPart(id, 'desc')} className="mt-0.5 text-[11px] leading-snug text-white/40">{desc}</p>
       </div>
-      <SettingsSwitch checked={checked} onChange={onChange} labelledBy={`${id}-label`} describedBy={`${id}-desc`} />
+      <SettingsSwitch checked={checked} onChange={onChange} labelledBy={idPart(id, 'label')} describedBy={idPart(id, 'desc')} />
     </div>
   )
 }
@@ -345,7 +346,7 @@ function SlotRow({ slot, t }: { slot: Slot; t: (k: string) => string }) {
 }
 
 function Field({ id, label, value, options, onChange }: {
-  id: string; label: string; value: string; options: { value: string; label: string }[]; onChange: (v: string) => void
+  id: string | undefined; label: string; value: string; options: { value: string; label: string }[]; onChange: (v: string) => void
 }) {
   return (
     <div className="min-w-0 space-y-1">

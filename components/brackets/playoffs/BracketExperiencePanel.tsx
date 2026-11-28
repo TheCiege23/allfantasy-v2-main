@@ -1,6 +1,7 @@
 "use client"
 import Link from "next/link"
-import { useEffect, useId, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
+import { idPart, useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import type { BracketExperience, BracketAlertPreferences, LedgerRow } from "@/lib/playoffs/bracketExperience"
 import { bracketCompanionCopy, bracketCompanionLocale } from "@/lib/brackets/bracketCompanionCopy"
 import { useOptionalLanguage } from "@/components/i18n/LanguageProviderClient"
@@ -25,7 +26,7 @@ export function BracketEntryChecklist({ experience: data, challengeId, entryId }
 
 export default function BracketExperiencePanel({ experience: data, challengeId, entryId, activeTab, hideChecklist = false }: { experience: BracketExperience; challengeId: string; entryId?: string; activeTab?: string; hideChecklist?: boolean }) {
   const { language } = useOptionalLanguage(), c = bracketCompanionCopy(language), locale = bracketCompanionLocale(language)
-  const id = useId(), [localTab,setTab] = useState("ledger"), [filter,setFilter] = useState("all"), [limit,setLimit] = useState(10)
+  const id = useHydrationSafeId(), [localTab,setTab] = useState("ledger"), [filter,setFilter] = useState("all"), [limit,setLimit] = useState(10)
   const [prefs,setPrefs] = useState<BracketAlertPreferences>(data.alerts), [dirty,setDirty] = useState(false), [saving,setSaving] = useState(false), [status,setStatus] = useState("")
   const tab = activeTab ?? localTab
   const pending = useRef(false)
@@ -52,7 +53,7 @@ export default function BracketExperiencePanel({ experience: data, challengeId, 
     {tab === "ledger" && <section aria-label={c.ledger}>
       <p><strong>{c.official}: {data.officialTotal}</strong> · {c.explained}: {data.explainedTotal}</p>
       {data.officialTotal !== data.explainedTotal && <p role="status" className="af-coach-warning">{c.mismatch}</p>}
-      <label htmlFor={`${id}-filter`}>{c.filter}</label><select id={`${id}-filter`} value={filter} onChange={e => { setFilter(e.target.value); setLimit(10) }}><option value="all">{c.all}</option><option value="points">{c.pointsOnly}</option><option value="changes">{c.changes}</option></select>
+      <label htmlFor={idPart(id, 'filter')}>{c.filter}</label><select id={idPart(id, 'filter')} value={filter} onChange={e => { setFilter(e.target.value); setLimit(10) }}><option value="all">{c.all}</option><option value="points">{c.pointsOnly}</option><option value="changes">{c.changes}</option></select>
       {filter !== "changes" && <><div className="af-coach-table" tabIndex={0} role="region" aria-label={c.ledger}><table><caption>{c.explained}</caption><thead><tr><th>{c.match}</th><th>{c.selected}</th><th>{c.result}</th><th>{c.points}</th><th>{c.reason}</th><th>{c.source}</th></tr></thead><tbody>{rows.slice(0,limit).map(row => <tr key={row.id}><td>{c.at(row.away,row.home)}</td><td>{row.pick ?? c.none}</td><td>{result(row)}</td><td>+{row.points} / {row.available}</td><td>{c.reasons[row.reason]}</td><td>{fmt(row.sourceAt)}</td></tr>)}</tbody></table></div>{rows.length > limit && <button type="button" onClick={() => setLimit(n => n+20)}>{c.more} ({rows.length-limit})</button>}</>}
       <h3>{c.history}</h3><p className="af-coach-faint">{data.scheduledTracking === false ? c.trackingUnsupported : data.history.since ? c.historySince(fmt(data.history.since)) : c.noHistory}</p>
       {data.history.trimmed > 0 && <p>{c.trimmed(data.history.trimmed)}</p>}
@@ -65,7 +66,7 @@ export default function BracketExperiencePanel({ experience: data, challengeId, 
     </section>}
     {tab === "alerts" && data.scheduledTracking !== false && <section aria-label={c.alerts}><h3>{c.alerts}</h3><p>{c.alertsHelp}</p><fieldset disabled={saving}>
       {(["enabled","missingPicks","locks","results","rankChanges","spoilerSafe"] as const).map(key => <label className="af-coach-checkbox" key={key}><input type="checkbox" checked={prefs[key]} onChange={e => edit(key,e.target.checked)} />{c[key]}</label>)}
-      <label htmlFor={`${id}-lead`}>{c.leadMinutes}</label><select id={`${id}-lead`} value={prefs.leadMinutes} onChange={e => edit("leadMinutes",Number(e.target.value))}>{[15,30,60].map(n => <option key={n} value={n}>{c.minutes(n)}</option>)}</select>
+      <label htmlFor={idPart(id, 'lead')}>{c.leadMinutes}</label><select id={idPart(id, 'lead')} value={prefs.leadMinutes} onChange={e => edit("leadMinutes",Number(e.target.value))}>{[15,30,60].map(n => <option key={n} value={n}>{c.minutes(n)}</option>)}</select>
       <div><button type="button" disabled={saving || !dirty} onClick={() => void save()}>{saving ? c.saving : c.save}</button> · <Link href="/settings">{c.settings}</Link></div>
     </fieldset>{status && <p role="status">{status}</p>}</section>}
   </div>

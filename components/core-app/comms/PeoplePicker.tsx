@@ -1,6 +1,7 @@
 'use client'
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { idPart, useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { X } from 'lucide-react'
 import { initialsFor, safeAvatarUrl } from './chatLayout'
 
@@ -93,11 +94,11 @@ export function PeoplePicker({
   onSubmit: (usernames: string[]) => void
 }) {
   const isDm = kind === 'dm'
-  const uid = useId()
-  const listId = `${uid}-list`
-  const labelId = `${uid}-label`
-  const noteId = `${uid}-note`
-  const optionId = (i: number) => `${uid}-opt-${i}`
+  const uid = useHydrationSafeId()
+  const listId = idPart(uid, 'list')
+  const labelId = idPart(uid, 'label')
+  const noteId = idPart(uid, 'note')
+  const optionId = (i: number) => idPart(uid, `opt-${i}`)
 
   const [text, setText] = useState('')
   const [open, setOpen] = useState(false)

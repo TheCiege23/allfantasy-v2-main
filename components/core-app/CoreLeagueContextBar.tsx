@@ -4,7 +4,8 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { leagueWorkspaceMode } from '@/lib/league/league-workspace-navigation'
 import { platformOnlyAuthority } from '@/lib/league/write-authority'
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 
 import { COMMS_OPEN_EVENT } from '@/components/core-app/comms/commsEvents'
 import { LeagueMark } from '@/components/core-app/LeagueMark'
@@ -158,8 +159,8 @@ export default function CoreLeagueContextBar({
   const { language, surfaceLabel, concept } = useBarCopy()
   const m = useMessages(leagueContextBarMessages)
   const router = useRouter()
-  const selectId = useId()
-  const baseSelectId = useId()
+  const selectId = useHydrationSafeId()
+  const baseSelectId = useHydrationSafeId()
   const [leagueType, setLeagueType] = useState<LeagueConceptType | null>(null)
   /** The saved Pirate answer — dynasty or redraft. Null for every other type. */
   const [pirateBase, setPirateBase] = useState<PirateBaseFormat | null>(null)

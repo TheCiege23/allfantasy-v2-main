@@ -1,6 +1,7 @@
 'use client'
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { createPortal } from 'react-dom'
 import { UserPlus, Users, X } from 'lucide-react'
 import type { UserLeagueTeam } from '@/app/dashboard/types'
@@ -48,7 +49,7 @@ export function initialsOf(name: string): string {
 }
 
 function InviteSheet({ inviteUrl, leagueName, filled, total, onClose }: { inviteUrl: string; leagueName: string; filled: number; total: number; onClose: () => void }) {
-  const titleId = useId()
+  const titleId = useHydrationSafeId()
   const closeRef = useRef<HTMLButtonElement | null>(null)
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null

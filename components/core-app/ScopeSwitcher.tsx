@@ -6,7 +6,8 @@ import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { coreLeagueHref } from '@/lib/core-app/leagueNavigation'
 import { LeagueMark } from '@/components/core-app/LeagueMark'
 import { usePathname, useRouter } from 'next/navigation'
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { useOverlayContainment } from '@/components/core-app/useOverlayContainment'
 import { CommissionerBadge } from '@/components/core-app/CommissionerBadge'
 import {
@@ -208,7 +209,7 @@ export function ScopeSwitcher({ leagues, scopeValue, label, selectedLeagueId, fa
   const panelRef = useRef<HTMLDivElement>(null)
   const scrimRef = useRef<HTMLButtonElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
-  const panelId = useId()
+  const panelId = useHydrationSafeId()
   const clickableRefs = useMemo(() => [scrimRef], [])
 
   // The server's list is the truth after every render; local edits only bridge the gap until then.

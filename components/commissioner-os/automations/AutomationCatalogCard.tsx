@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import Link from 'next/link'
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -41,7 +41,7 @@ interface AutomationCatalogCardProps {
  */
 export function AutomationCatalogCard({ automation, enabled, onToggle, onViewHistory }: AutomationCatalogCardProps) {
   const style = getSeverityStyle(automation.health)
-  const titleId = useId()
+  const titleId = useHydrationSafeId()
   const { language } = useOptionalLanguage()
   const name = automationText(automation.name, language)
 

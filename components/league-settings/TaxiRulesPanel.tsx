@@ -1,6 +1,7 @@
 'use client'
 
-import { useCallback, useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { idPart, useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { Sparkles } from 'lucide-react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { SettingsSwitch } from '@/components/league-settings/SettingsSwitch'
@@ -31,7 +32,7 @@ const toDraft = (rules: TaxiMoveRules, enforced: boolean, maxYears: number | nul
 
 export function TaxiRulesPanel({ leagueId }: { leagueId: string }) {
   const { t } = useOptionalLanguage()
-  const ids = { years: useId(), autoPlace: useId(), enforce: useId(), lock: useId(), promo: useId(), behavior: useId(), inSeason: useId(), post: useId() }
+  const ids = { years: useHydrationSafeId(), autoPlace: useHydrationSafeId(), enforce: useHydrationSafeId(), lock: useHydrationSafeId(), promo: useHydrationSafeId(), behavior: useHydrationSafeId(), inSeason: useHydrationSafeId(), post: useHydrationSafeId() }
   const url = `/api/leagues/${encodeURIComponent(leagueId)}/taxi-rules`
   const [view, setView] = useState<TaxiRulesView | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
@@ -101,7 +102,7 @@ export function TaxiRulesPanel({ leagueId }: { leagueId: string }) {
     : view.ownerEntitled
       ? t('lsTaxiRules.status.on')
       : t('lsTaxiRules.status.lapsed')
-  const weekInput = (id: string, key: 'lockAfterWeek' | 'promotionDeadlineWeek') => (
+  const weekInput = (id: string | undefined, key: 'lockAfterWeek' | 'promotionDeadlineWeek') => (
     <input
       id={id}
       inputMode="numeric"
@@ -148,29 +149,29 @@ export function TaxiRulesPanel({ leagueId }: { leagueId: string }) {
 
       <div className="flex min-w-0 items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <p id={`${ids.autoPlace}-label`} className="text-[13px] font-semibold text-white/90">{t('lsTaxiRules.autoPlace')}</p>
-          <p id={`${ids.autoPlace}-desc`} className="mt-0.5 text-[11px] leading-snug text-white/40">{t('lsTaxiRules.autoPlaceDesc')}</p>
+          <p id={idPart(ids.autoPlace, 'label')} className="text-[13px] font-semibold text-white/90">{t('lsTaxiRules.autoPlace')}</p>
+          <p id={idPart(ids.autoPlace, 'desc')} className="mt-0.5 text-[11px] leading-snug text-white/40">{t('lsTaxiRules.autoPlaceDesc')}</p>
         </div>
         <span data-testid="taxi-rules-autoPlace">
           <SettingsSwitch
             checked={draft.autoPlaceRookies}
             onChange={(v) => set('autoPlaceRookies', v)}
             disabled={!view.isCommissioner || saving}
-            labelledBy={`${ids.autoPlace}-label`}
-            describedBy={`${ids.autoPlace}-desc`}
+            labelledBy={idPart(ids.autoPlace, 'label')}
+            describedBy={idPart(ids.autoPlace, 'desc')}
           />
         </span>
       </div>
 
       <div className="flex min-w-0 items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <p id={`${ids.enforce}-label`} className="flex flex-wrap items-center gap-2 text-[13px] font-semibold text-white/90">
+          <p id={idPart(ids.enforce, 'label')} className="flex flex-wrap items-center gap-2 text-[13px] font-semibold text-white/90">
             {t('lsTaxiRules.enforce')}
             <span className="inline-flex items-center gap-1 rounded-full bg-violet-500/15 px-2 py-0.5 text-[11px] font-bold text-violet-300">
               <Sparkles className="h-3 w-3" aria-hidden />AF Commissioner
             </span>
           </p>
-          <p id={`${ids.enforce}-desc`} className="mt-0.5 text-[11px] leading-snug text-white/40">{t('lsTaxiRules.enforceDesc')}</p>
+          <p id={idPart(ids.enforce, 'desc')} className="mt-0.5 text-[11px] leading-snug text-white/40">{t('lsTaxiRules.enforceDesc')}</p>
           {view.isCommissioner && !view.canEdit ? (
             <a href="/upgrade?plan=commissioner" className="mt-1 inline-block text-[11px] font-semibold text-violet-300 underline" data-testid="taxi-rules-upgrade">
               {t('lsTaxiRules.upgrade')}
@@ -181,8 +182,8 @@ export function TaxiRulesPanel({ leagueId }: { leagueId: string }) {
           checked={draft.enforced}
           onChange={(v) => set('enforced', v)}
           disabled={!editable || saving}
-          labelledBy={`${ids.enforce}-label`}
-          describedBy={`${ids.enforce}-desc`}
+          labelledBy={idPart(ids.enforce, 'label')}
+          describedBy={idPart(ids.enforce, 'desc')}
         />
       </div>
 
@@ -223,10 +224,10 @@ export function TaxiRulesPanel({ leagueId }: { leagueId: string }) {
         ).map(([key, id, label, desc]) => (
           <div key={key} className="flex min-w-0 items-center justify-between gap-3">
             <div className="min-w-0 flex-1">
-              <p id={`${id}-label`} className="text-[12px] font-semibold text-white/85">{t(label)}</p>
-              <p id={`${id}-desc`} className="mt-0.5 text-[11px] leading-snug text-white/40">{t(desc)}</p>
+              <p id={idPart(id, 'label')} className="text-[12px] font-semibold text-white/85">{t(label)}</p>
+              <p id={idPart(id, 'desc')} className="mt-0.5 text-[11px] leading-snug text-white/40">{t(desc)}</p>
             </div>
-            <SettingsSwitch checked={draft[key]} onChange={(v) => set(key, v)} disabled={!editable || saving} labelledBy={`${id}-label`} describedBy={`${id}-desc`} />
+            <SettingsSwitch checked={draft[key]} onChange={(v) => set(key, v)} disabled={!editable || saving} labelledBy={idPart(id, 'label')} describedBy={idPart(id, 'desc')} />
           </div>
         ))}
       </div>

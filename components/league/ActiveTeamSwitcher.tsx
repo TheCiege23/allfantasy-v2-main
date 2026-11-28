@@ -12,13 +12,14 @@
  * There the team shown is confirmed to the server when the room opens, so the team on screen is always
  * the team a bid is placed for, and switching refreshes the room instead of reloading the page.
  */
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { useLanguage } from '@/components/i18n/LanguageProviderClient'
 
 type Team = { rosterId: string; teamName: string }
 
 export function ActiveTeamSwitcher({ leagueId, onSwitched, variant = 'header' }: { leagueId: string; onSwitched?: (rosterId: string) => void; variant?: 'header' | 'auction' }) {
-  const selectId = useId()
+  const selectId = useHydrationSafeId()
   const auction = variant === 'auction'
   const { t } = useLanguage()
   const endpoint = `/api/leagues/${encodeURIComponent(leagueId)}/my-teams`

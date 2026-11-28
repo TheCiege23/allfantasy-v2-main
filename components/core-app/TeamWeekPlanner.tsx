@@ -1,7 +1,8 @@
 'use client'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { teamWorkspaceCopy } from '@/lib/core-app/teamWorkspaceCopy'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import type { MyTeamData } from '@/lib/core-app/myTeam'
 import type { WeekPlan } from '@/lib/core-app/teamPlan'
 import { isEligibleForSlot } from '@/lib/core-app/rosterSlots'
@@ -15,7 +16,7 @@ export default function TeamWeekPlanner({data,automatic}:{data:MyTeamData;automa
   const [week,setWeek]=useState(''),[note,setNote]=useState(''),[slots,setSlots]=useState<Record<string,string>>({})
   const [plan,setPlan]=useState<WeekPlan|null>(null),[legacy,setLegacy]=useState<Record<string,LegacyPlan>>({})
   const [loading,setLoading]=useState(false),[saving,setSaving]=useState(false),[status,setStatus]=useState(''),[ready,setReady]=useState(false)
-  const noteId=useId()
+  const noteId=useHydrationSafeId()
   const request=useRef(0),dirty=useRef(false),[unsaved,setUnsaved]=useState(false)
   const markDirty=(v:boolean)=>{dirty.current=v;setUnsaved(v)}
   // Edits not yet saved to the account: no deploy reload while they are (lib/core-app/unsavedWork).
