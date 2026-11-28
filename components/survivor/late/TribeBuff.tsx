@@ -1,7 +1,7 @@
 'use client'
 
-import { useId, useMemo } from 'react'
-import { buffSvg, MERGE_BUFF_COLORS } from '@/lib/survivor/buffSvg'
+import { useMemo } from 'react'
+import { buffSvg, buffUid, MERGE_BUFF_COLORS } from '@/lib/survivor/buffSvg'
 
 interface TribeBuffProps {
   primary?: string | null
@@ -19,17 +19,12 @@ interface TribeBuffProps {
  * only #rrggbb colours and an alphanumeric uid, so the markup is built from safe values only.
  */
 export function TribeBuff({ primary, secondary, merge, className, style, label }: TribeBuffProps) {
-  const reactId = useId()
-  const uid = `bf${reactId.replace(/[^A-Za-z0-9]/g, '')}`
-  const svg = useMemo(
-    () =>
-      buffSvg(
-        merge ? MERGE_BUFF_COLORS.primary : primary ?? '',
-        merge ? MERGE_BUFF_COLORS.secondary : secondary ?? '',
-        uid,
-      ).replace('width="260" height="200"', 'width="100%" height="100%"'),
-    [merge, primary, secondary, uid],
-  )
+  const svg = useMemo(() => {
+    const p = merge ? MERGE_BUFF_COLORS.primary : primary ?? ''
+    const s = merge ? MERGE_BUFF_COLORS.secondary : secondary ?? ''
+    // Colour-derived, not useId(): the same on server and client, and shared only by identical buffs.
+    return buffSvg(p, s, buffUid(p, s)).replace('width="260" height="200"', 'width="100%" height="100%"')
+  }, [merge, primary, secondary])
   return (
     <span
       className={className}

@@ -12,7 +12,8 @@
  * notes), or when the viewer is unknown — so a panel can drop it on every row unconditionally.
  */
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { MoreHorizontal } from 'lucide-react'
 import { REPORT_REASONS, REPORT_REASON_LABELS, type ReportReason } from '@/lib/moderation/shared'
 import { chatFailure } from '@/components/core-app/comms/chatFailure'
@@ -43,7 +44,7 @@ export function MessageModerationMenu({
   const [reason, setReason] = useState<ReportReason>('harassment')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const titleId = useId()
+  const titleId = useHydrationSafeId()
   const triggerRef = useRef<HTMLButtonElement | null>(null)
 
   const close = useCallback(() => {

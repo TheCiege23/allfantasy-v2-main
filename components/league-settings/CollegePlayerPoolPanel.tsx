@@ -7,7 +7,8 @@
  * this panel then tells an open draft room to reload its board.
  */
 
-import { useCallback, useEffect, useId, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { useMessages } from '@/components/i18n/useMessages'
 import { collegePlayerPoolMessages } from '@/lib/core-app/messages/collegePlayerPool'
 import {
@@ -77,7 +78,8 @@ export function CollegePlayerPoolView({
 }) {
   const [preset, setPreset] = useState<CollegeScopePreset>(view.scope.preset)
   const [custom, setCustom] = useState<string[]>(view.scope.conferences)
-  const groupName = useId()
+  // A fallback so the radios are grouped on first paint; unique after mount.
+  const groupName = useHydrationSafeId('college-player-pool')
   useEffect(() => {
     setPreset(view.scope.preset)
     setCustom(view.scope.conferences)

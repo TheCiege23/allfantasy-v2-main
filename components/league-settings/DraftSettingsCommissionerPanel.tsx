@@ -12,7 +12,8 @@
  * server, which re-applies them on save.
  */
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { idPart, useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { Calendar, Clock, Shuffle, Sparkles, Info, ChevronDown, Trophy, TrendingDown, X } from 'lucide-react'
 import { useLanguage } from '@/components/i18n/LanguageProviderClient'
 import { SettingsSwitch } from '@/components/league-settings/SettingsSwitch'
@@ -162,9 +163,9 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
   const [rookieSaving, setRookieSaving] = useState(false)
 
   const ids = {
-    autostart: useId(), slowPause: useId(), cpu: useId(), rookieAuto: useId(), timer: useId(),
-    draftType: useId(), rounds: useId(), fillInfo: useId(), customAmount: useId(), customUnit: useId(),
-    randomizeCount: useId(), chosenBy: useId(), shuffleLog: useId(),
+    autostart: useHydrationSafeId(), slowPause: useHydrationSafeId(), cpu: useHydrationSafeId(), rookieAuto: useHydrationSafeId(), timer: useHydrationSafeId(),
+    draftType: useHydrationSafeId(), rounds: useHydrationSafeId(), fillInfo: useHydrationSafeId(), customAmount: useHydrationSafeId(), customUnit: useHydrationSafeId(),
+    randomizeCount: useHydrationSafeId(), chosenBy: useHydrationSafeId(), shuffleLog: useHydrationSafeId(),
   }
 
   const flash = useCallback((msg: string) => {
@@ -851,8 +852,8 @@ export function parseTypedDate(text: string, language?: string): string | null {
 function DateField({ label, value, onChange, disabled, language, t }: {
   label: string; value: string; onChange: (v: string) => void; disabled?: boolean; language?: string; t: T
 }) {
-  const id = useId()
-  const errId = useId()
+  const id = useHydrationSafeId()
+  const errId = useHydrationSafeId()
   const nativeRef = useRef<HTMLInputElement>(null)
   const [text, setText] = useState(() => formatTypedDate(value, language))
   const [invalid, setInvalid] = useState(false)
@@ -929,7 +930,7 @@ function TimeField({ label, placeholder, value, onChange, disabled, language }: 
   onChange: (v: string) => void; disabled?: boolean; language?: string
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
-  const id = useId()
+  const id = useHydrationSafeId()
   const display = useMemo(() => {
     if (!value) return ''
     try {
@@ -966,16 +967,16 @@ function TimeField({ label, placeholder, value, onChange, disabled, language }: 
 }
 
 function ToggleRow({ id, label, description, enabled, onChange, disabled }: {
-  id: string; label: string; description: string; enabled: boolean
+  id: string | undefined; label: string; description: string; enabled: boolean
   onChange: (v: boolean) => void; disabled?: boolean
 }) {
   return (
     <div className="flex min-w-0 items-center justify-between gap-3 py-1">
       <div className="min-w-0 flex-1">
-        <p id={`${id}-label`} className="text-[13px] font-semibold text-white/90">{label}</p>
-        <p id={`${id}-desc`} className="mt-0.5 text-[11px] leading-snug text-white/40">{description}</p>
+        <p id={idPart(id, 'label')} className="text-[13px] font-semibold text-white/90">{label}</p>
+        <p id={idPart(id, 'desc')} className="mt-0.5 text-[11px] leading-snug text-white/40">{description}</p>
       </div>
-      <SettingsSwitch checked={enabled} onChange={onChange} disabled={disabled} labelledBy={`${id}-label`} describedBy={`${id}-desc`} />
+      <SettingsSwitch checked={enabled} onChange={onChange} disabled={disabled} labelledBy={idPart(id, 'label')} describedBy={idPart(id, 'desc')} />
     </div>
   )
 }

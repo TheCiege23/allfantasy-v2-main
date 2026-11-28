@@ -1,6 +1,6 @@
 'use client'
 
-import { useId } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -59,7 +59,7 @@ interface RecommendationCardProps {
  * recommendation's Send Check-In button" is only expressible as a named region
  * — for a screen reader and for a test alike. It replaces a
  * `closest('[class*=…]')` selector that went red on a purely visual change; see
- * `__tests__/commissioner-os-recommendations.test.tsx`. `useId` rather than a
+ * `__tests__/commissioner-os-recommendations.test.tsx`. `useHydrationSafeId` rather than a
  * recommendation id because an `aria-labelledby` value is a space-separated id
  * list, and ids from the live queue are not ours to trust.
  *
@@ -82,7 +82,7 @@ export function RecommendationCard({
   onViewEvidence,
 }: RecommendationCardProps) {
   const style = getSeverityStyle(severity)
-  const titleId = useId()
+  const titleId = useHydrationSafeId()
   const { language } = useOptionalLanguage()
   const ui = (english: string) => cardsCopy(english, language)
 

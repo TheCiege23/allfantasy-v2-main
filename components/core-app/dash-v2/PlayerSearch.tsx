@@ -1,7 +1,8 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { FallbackImg } from '@/components/core-app/FallbackImg'
 
 /**
@@ -56,7 +57,7 @@ export function PlayerSearch({ leagueCount = null }: { leagueCount?: number | nu
   const [active, setActive] = useState(-1)
   const [loading, setLoading] = useState(false)
   const wrapRef = useRef<HTMLDivElement>(null)
-  const listId = useId()
+  const listId = useHydrationSafeId()
 
   const placeholder =
     leagueCount && leagueCount > 0

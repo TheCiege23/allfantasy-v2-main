@@ -2,7 +2,8 @@
 
 import Link from 'next/link'
 import { signOutAndPurge } from '@/lib/pwa/signOutAndPurge'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { useSettingsProfile } from '@/hooks/useSettingsProfile'
 import { useOptionalThemeMode } from '@/components/theme/ThemeProvider'
 import { THEME_IDS, type ThemeId } from '@/lib/theme/constants'
@@ -62,7 +63,7 @@ export function PanelUserMenu({ levelLabel = null }: { levelLabel?: string | nul
   const partner = usePartnerNudge()
   const [open, setOpen] = useState(false)
   const wrapRef = useRef<HTMLDivElement>(null)
-  const menuId = useId()
+  const menuId = useHydrationSafeId()
 
   /*
    * Escape and outside-click both close. Without the outside-click handler the
