@@ -9,7 +9,7 @@ import { ProposeTradeModal } from '@/app/league/[leagueId]/tabs/ProposeTradeModa
 import { openChimmyWithPrompt } from '@/lib/dashboard/open-chimmy-with-prompt'
 import { reviewIdFor } from '@/lib/trade-review/reviewIdStore'
 import { useVisibleRefresh } from '@/hooks/useVisibleRefresh'
-import { Card, PlayerAvatar, ScreenHead } from './NativeScreenParts'
+import { Card, PlayerAvatar, ScreenHead, Segmented } from './NativeScreenParts'
 import './native-trades.css'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { tradeCardState, tradeDeadlineState } from '@/lib/league-media/redraftScreens'
@@ -71,6 +71,55 @@ function AssetList({ assets, dynasty = false, teamName, sport }: { assets: Leagu
 function shortPlayerName(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean)
   return parts.length < 2 ? name.trim() : `${parts[0]![0]}. ${parts.slice(1).join(' ')}`
+}
+
+/** Which history filter a finished trade falls under. */
+export function historyKind(status: string | undefined): 'accepted' | 'declined' | 'other' {
+  if (status === 'processed' || status === 'accepted') return 'accepted'
+  if (status === 'rejected') return 'declined'
+  return 'other'
+}
+export function historyLabel(status: string | undefined): string {
+  switch (status) {
+    case 'processed':
+    case 'accepted':
+      return 'Accepted'
+    case 'rejected':
+      return 'Declined'
+    case 'cancelled':
+      return 'Cancelled'
+    case 'countered':
+      return 'Countered'
+    case 'expired':
+      return 'Expired'
+    case 'vetoed':
+      return 'Vetoed'
+    case 'reversed':
+      return 'Reversed'
+    default:
+      return 'Finished'
+  }
+}
+/** An active trade that is not an offer to you or your own open offer: what it is waiting on. */
+export function pendingLabel(t: Pick<LeagueTradeHistoryItem, 'status'>): string {
+  switch (t.status) {
+    case 'awaiting_votes':
+      return 'League vote'
+    case 'awaiting_commissioner':
+      return 'Commissioner review'
+    case 'accepted':
+    case 'scheduled':
+      return 'Accepted · processing'
+    default:
+      return 'Waiting on other teams'
+  }
+}
+/** "You gave X · You got Y" for your own trade; "A gets X · B gets Y" for anyone else's. */
+function tradeLine(t: LeagueTradeHistoryItem): string {
+  const list = (assets: LeagueTradeAsset[]) => assets.map((a) => a.label).join(', ') || 'nothing'
+  const mine = t.viewerIsParticipant || t.viewerIsProposer || t.viewerIsReceiver || t.direction !== 'complete'
+  if (mine) return `With ${t.partnerName}: you gave ${list(t.sent)} · you got ${list(t.received)}`
+  return `${t.proposerName ?? 'A team'} gets ${list(t.received)} · ${t.receiverName ?? t.partnerName} gets ${list(t.sent)}`
 }
 
 function ago(iso: string): string {
@@ -136,7 +185,22 @@ export function NativeTradesScreen({ league, teams }: { league: UserLeague; team
     [active],
   )
   const outgoing = useMemo(() => active.filter((t) => t.viewerIsProposer && t.status === 'pending'), [active])
-  const recent = useMemo(() => (panel?.historyTrades ?? []).filter((t) => t.status === 'accepted' || t.direction === 'complete').slice(0, 5), [panel])
+  /*
+   * Pending and history (owner, 2026-11-28: "missing the trade history so u can see what trades u said no to and
+   * the ones u accepted in the past. its missing pending trades as well"). The trades panel already returns both:
+   * every active trade the viewer is part of, and the terminal ones (a processed trade to every member; a declined,
+   * cancelled, countered, expired or vetoed one to its own managers and the commissioner). The old "Recent" list
+   * kept only `status === 'accepted'`, a status no history row ever has, so it showed nothing.
+   */
+  const pending = useMemo(() => {
+    const shown = new Set([...offers, ...outgoing].map((t) => t.id))
+    return active.filter((t) => !shown.has(t.id))
+  }, [active, offers, outgoing])
+  const [historyFilter, setHistoryFilter] = useState<'all' | 'accepted' | 'declined' | 'other'>('all')
+  const history = useMemo(() => {
+    const rows = [...(panel?.historyTrades ?? [])].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))
+    return rows.filter((t) => historyFilter === 'all' || historyKind(t.status) === historyFilter)
+  }, [panel, historyFilter])
   const block = panel?.tradeBlock ?? []
 
   const act = async (tradeId: string, path: 'accept' | 'reject' | 'cancel') => {
@@ -279,17 +343,53 @@ export function NativeTradesScreen({ league, teams }: { league: UserLeague; team
                 <button type="button" className="nls-trades-link" onClick={() => openBuilder()}>Propose a trade</button>
               </div>
             ) : null}
-            {recent.length ? (
-              <Card label="Recent trades">
-                <ul className="nls-list">
-                  {recent.map((t) => (
-                    <li key={t.id}>
-                      <b>{t.proposerName ?? 'You'}</b> gets {t.received.map((a) => a.label).join(', ') || '—'}; <b>{t.receiverName ?? t.partnerName}</b> gets {t.sent.map((a) => a.label).join(', ') || '—'}
+            {pending.length ? (
+              <Card label="Pending">
+                <ul className="nls-list" data-testid="trades-pending">
+                  {pending.map((t) => (
+                    <li key={t.id} className="nls-toolbar">
+                      <span className="nls-grow">
+                        {tradeLine(t)}
+                      </span>
+                      <span className="nls-chip" data-tone="warn">{pendingLabel(t)}</span>
                     </li>
                   ))}
                 </ul>
               </Card>
             ) : null}
+            <section aria-label="Trade history" data-testid="trades-history">
+              <h3 className="nls-trades-title">Trade history</h3>
+              <Segmented
+                label="Show"
+                value={historyFilter}
+                onChange={setHistoryFilter}
+                options={[
+                  { id: 'all', label: 'All' },
+                  { id: 'accepted', label: 'Accepted' },
+                  { id: 'declined', label: 'Declined' },
+                  { id: 'other', label: 'Other' },
+                ]}
+              />
+              {history.length ? (
+                <ul className="nls-list">
+                  {history.slice(0, 30).map((t) => {
+                    const k = historyKind(t.status)
+                    return (
+                      <li key={t.id} className="nls-toolbar" data-testid="trade-history-row" data-kind={k}>
+                        <span className="nls-grow">
+                          {tradeLine(t)} <small className="nls-muted">· {ago(t.timestamp)}</small>
+                        </span>
+                        <span className="nls-chip" data-tone={k === 'accepted' ? 'good' : k === 'declined' ? 'bad' : undefined}>{historyLabel(t.status)}</span>
+                      </li>
+                    )
+                  })}
+                </ul>
+              ) : (
+                <p className="nls-muted" data-testid="trades-history-empty">
+                  {historyFilter === 'all' ? 'No finished trades yet. Accepted, declined, cancelled and expired trades show here.' : 'No trades here yet.'}
+                </p>
+              )}
+            </section>
           </section>
           <aside className="nls-trades-block" aria-label="Trade block">
             <h3 className="nls-trades-title">Trade block</h3>

@@ -459,6 +459,7 @@ export const translationsEsParity: Record<string, string> = {
   "league.nav.warRoom": "Sala de guerra",
   "league.nav.liveScores": "Marcadores en vivo",
   "league.nav.decisionOs": "Decision OS",
+  "league.nav.tradeIdeas": "Ideas de cambio",
   "league.nav.yourCareer": "Tu carrera",
   "league.nav.rankings": "Rankings",
   "league.nav.survivor.island": "Isla",

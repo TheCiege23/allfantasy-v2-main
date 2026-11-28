@@ -20,6 +20,7 @@ import { FutureCapitalPanel } from '@/components/ai/coaching/FutureCapitalPanel'
 import { RosterHealthPanel } from '@/components/ai/coaching/RosterHealthPanel'
 import { WindowToWinCard } from '@/components/ai/coaching/WindowToWinCard'
 import { resolveRedraftIdentity } from '@/lib/league-media/redraftIdentity'
+import { noScheduleYet } from '@/lib/league/scheduleState'
 import '@/app/league/[leagueId]/tabs/redraft-tailwind-tabs.css'
 
 const TIMELINES = [2, 3, 4, 5] as const
@@ -68,8 +69,10 @@ export function AICoachingPage({
   userTeam: LeagueTeam | null
   sport: string
 }) {
-  const [timelineYears, setTimelineYears] = useState<(typeof TIMELINES)[number]>(3)
-  const [strategyLens, setStrategyLens] = useState<StrategyLens>('balanced')
+  const identity = resolveRedraftIdentity(league)
+  const [timelineYears, setTimelineYears] = useState<(typeof TIMELINES)[number]>(identity ? 2 : 3)
+  // A redraft season is one year: Chimmy coaches to win now.
+  const [strategyLens, setStrategyLens] = useState<StrategyLens>(identity ? 'win_now' : 'balanced')
 
   const { plan, loading, error, usedFallback, refetch, aiModel } = useAICoachingPlan({
     leagueId: league.id,
@@ -78,7 +81,6 @@ export function AICoachingPage({
   })
 
   const resolvedSport = normalizeToSupportedSport(sport ?? league.sport) ?? 'NFL'
-  const identity = resolveRedraftIdentity(league)
 
   const chimmyBase = useMemo(
     () => ({
@@ -124,6 +126,75 @@ export function AICoachingPage({
 
   const teamInitials = (userTeam?.teamName ?? 'TM').slice(0, 2).toUpperCase()
 
+  /*
+   * A redraft league gets one plain page (owner, 2026-11-28: "simplify chimmy coaching so user knows exactly what
+   * they are getting and supposed to see"). The dashboard below is a dynasty franchise plan (multi-year
+   * timelines, future pick capital, multi-year sims, rookie questions) and none of that exists in a one-season
+   * league. Same plan, same API; only what this season needs is shown, each part under a heading that says what it is.
+   */
+  if (identity) {
+    const predraft = noScheduleYet(league)
+    const plays = predraft ? plan?.draftStrategy ?? [] : plan?.priorityActions ?? []
+    const ask = (q: string) => getChimmyChatHrefWithPrompt(q, chimmyBase)
+    const section = (title: string, hint: string, items: string[] | undefined, testId: string) =>
+      items && items.length ? (
+        <section className="rdt-card p-5" data-testid={testId}>
+          <h2 className="text-[15px] font-bold rdt-text">{title}</h2>
+          <p className="mt-0.5 text-[12px] rdt-faint">{hint}</p>
+          <ul className="mt-3 list-disc space-y-1.5 pl-5 text-[13px] leading-snug rdt-text2">
+            {items.slice(0, 4).map((x, i) => (
+              <li key={i}>{x}</li>
+            ))}
+          </ul>
+        </section>
+      ) : null
+    return (
+      <div className="rdt space-y-4 pb-12" data-redraft="true" data-testid="ai-coaching-redraft">
+        <section className="rdt-card p-5">
+          <p className="rdt-eyebrow rdt-eyebrow-accent">Chimmy coaching · {identity.sportLabel}</p>
+          <h1 className="mt-1 text-xl font-bold tracking-tight rdt-text">{userTeam?.teamName ?? 'Your team'}</h1>
+          <p className="mt-2 max-w-prose text-[13px] leading-relaxed rdt-muted" data-testid="ai-coaching-what">
+            {predraft
+              ? 'What you get: Chimmy reads your league’s scoring and roster settings and gives you a draft plan, then the spots to watch once your team is set.'
+              : 'What you get: Chimmy reads your roster, this league’s scoring and the waiver wire, and tells you what to do this week, where your team is strong, where it is thin, and who to add or trade for.'}
+          </p>
+          {loading && !plan ? <p className="mt-3 text-sm rdt-accent">Chimmy is reading your team…</p> : null}
+          {plan?.summary ? <p className="mt-3 max-w-prose text-[14px] leading-relaxed rdt-text">{plan.summary}</p> : null}
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Link href={ask(predraft ? 'Give me a draft plan for this league.' : 'What should I do with my team this week?')} className="inline-flex items-center gap-2 rounded-lg rdt-fill px-4 py-2 text-[13px] font-bold rdt-accent-ink" data-testid="ai-coaching-ask">
+              Ask Chimmy
+              <ArrowRight className="h-4 w-4" aria-hidden />
+            </Link>
+            <button type="button" onClick={() => void refetch()} disabled={loading} className="rdt-btn inline-flex items-center gap-2 rounded-lg px-3 py-2 text-[12px] font-semibold disabled:opacity-50">
+              <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} aria-hidden />
+              {loading ? 'Refreshing…' : 'Refresh'}
+            </button>
+          </div>
+        </section>
+        {error ? (
+          <p className="rounded-xl border rdt-bad-line rdt-bad-soft px-4 py-3 text-[13px] rdt-bad" role="alert">
+            {error}
+          </p>
+        ) : null}
+        {plan ? (
+          <>
+            {section(predraft ? 'Your draft plan' : 'Do this week', predraft ? 'How to attack this draft with these settings.' : 'The moves that help your team most right now.', plays, 'ai-coaching-plays')}
+            <div className="grid gap-4 md:grid-cols-2">
+              {section('Strong spots', 'Where your team is ahead of the league.', plan.rosterStrengths, 'ai-coaching-strengths')}
+              {section('Thin spots', 'Where your team needs help.', plan.rosterWeaknesses, 'ai-coaching-weaknesses')}
+            </div>
+            {predraft ? null : (
+              <div className="grid gap-4 md:grid-cols-2">
+                {section('Waiver wire', 'Who to pick up, and when.', plan.waiverStrategy, 'ai-coaching-waivers')}
+                {section('Trades', 'What to look for in a trade.', plan.tradeStrategy, 'ai-coaching-trades')}
+              </div>
+            )}
+          </>
+        ) : null}
+      </div>
+    )
+  }
+
   return (
     <div className="rdt space-y-6 pb-12" data-redraft={identity ? 'true' : undefined}>
       {/* Hero */}
@@ -151,11 +222,8 @@ export function AICoachingPage({
               )}
             </div>
             <div className="min-w-0 flex-1">
-              <p className={`rdt-eyebrow ${identity ? 'rdt-eyebrow-accent' : ''}`}>
-                {identity
-                  ? `Chimmy coaching · Redraft · ${identity.sportLabel}${typeof league.currentWeek === 'number' ? ` · Week ${league.currentWeek}` : ''}`
-                  : 'Chimmy coaching'}
-              </p>
+              {/* A redraft league returned its own page above; this dashboard is the dynasty/keeper franchise plan. */}
+              <p className="rdt-eyebrow">Chimmy coaching</p>
               <div className="mt-1 flex flex-wrap items-center gap-2">
                 <h1 className="text-xl font-bold tracking-tight rdt-text md:text-2xl">{userTeam?.teamName ?? 'Your team'}</h1>
                 <span className="rounded-full border rdt-line2 rdt-well px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide rdt-muted">

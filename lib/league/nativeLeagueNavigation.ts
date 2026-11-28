@@ -188,10 +188,15 @@ export function buildNativeLeagueNavigation(tabs: WorkspaceTab[], commissioner: 
     ...item('league.nav.schedule', 'Schedule', 'schedule', 'schedule'),
     ...item('league.nav.warRoom', 'War Room', 'war', 'war_room'),
   ])
+  /*
+   * No separate "Player search" (owner, 2026-11-28: "remove player search, shown in the search bar in the main
+   * waivers"): the Players & waivers bar searches every player. `players` still opens by id; marked used so it
+   * cannot fall into League as a leftover sub-tab.
+   */
+  used.add('players')
   const team = top('league.nav.tab.team', 'Team', 'team', [
     ...item('league.nav.myTeam', 'My team', 'team', 'roster', 'team', 'squad'),
     ...item('league.nav.playersWaivers', 'Players & waivers', 'players', 'waivers'),
-    ...item('league.nav.playerSearch', 'Player search', 'players', 'players'),
     ...item('league.nav.myPicks', 'My picks', 'picks', 'my-picks'),
     ...item('league.nav.chimmyCoaching', 'Chimmy Coaching', 'insight', 'ai_coaching'),
   ])
@@ -238,7 +243,13 @@ export function buildNativeLeagueNavigation(tabs: WorkspaceTab[], commissioner: 
       ]
   const trade = top('league.nav.tab.trade', 'Trade', 'trades', [
     ...item('league.nav.trades', 'Trades', 'trades', 'trades', 'transfers'),
-    ...(used.has('decide') ? [] : item('league.nav.decisionOs', 'Decision OS', 'insight', 'decide')),
+    /*
+     * "Trade ideas" in a league hosted here (owner, 2026-11-28: Decision OS "runs in the background, not
+     * foreground" — rename it and say what it is for). `decide` (the old Decision OS page) stays reachable by id.
+     */
+    ...(tabs.some((tab) => tab.id === 'trade_ideas')
+      ? (used.add('decide'), item('league.nav.tradeIdeas', 'Trade ideas', 'insight', 'trade_ideas'))
+      : used.has('decide') ? [] : item('league.nav.decisionOs', 'Decision OS', 'insight', 'decide')),
   ])
   const news = top('league.nav.tab.news', 'News', 'intel', [
     ...item('league.nav.news', 'News', 'intel', 'news'),

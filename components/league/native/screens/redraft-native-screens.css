@@ -296,7 +296,8 @@
   .nl-workspace[data-format=redraft] [data-rd-screen=matchup] > .nls-cols > .nls-aside { display: flex; align-items: stretch; }
   .nl-workspace[data-format=redraft] [data-rd-screen=standings] > .nls-cols > .nls-aside { display: flex; align-items: stretch; }
   .nl-workspace[data-format=redraft] [data-rd-screen=waivers] .nls-pcell { gap: 8px; }
-  .nl-workspace[data-format=redraft] [data-rd-screen=waivers] .nls-pcell > :first-child:not(.nls-pos) { display: none; }
+  /* The photo stays on a phone (owner, 2026-11-28: "the mobile version does not show the player headshots"), smaller. */
+  .nl-workspace[data-format=redraft] [data-rd-screen=waivers] .nls-pcell > :first-child:not(.nls-pos) { flex: none; width: 32px; height: 32px; }
   .nl-workspace[data-format=redraft] [data-rd-screen=waivers] .nls-pcell [data-watch] { min-width: 36px; }
   .nls-rd-wire .nls-rd-faab { font-size: 22px; }
   .nls-rd-cutrow span { padding: 6px 14px 4px; }

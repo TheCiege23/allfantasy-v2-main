@@ -314,6 +314,16 @@ export function ProposeTradeModal({
     () => (rosters ?? []).filter((r) => r.rosterId !== myRoster?.rosterId && (Boolean(shadowNotice) || r.canReceiveProposal)),
     [rosters, myRoster, shadowNotice],
   )
+  /*
+   * Open seats (owner, 2026-11-28: "right now it doesnt show anything"). A team with no manager cannot accept an
+   * offer, so it is never a partner, but it is listed, greyed out, so an empty list explains itself.
+   */
+  const openSeats = useMemo(
+    () => (shadowNotice ? [] : (rosters ?? []).filter((r) => r.rosterId !== myRoster?.rosterId && !r.canReceiveProposal)),
+    [rosters, myRoster, shadowNotice],
+  )
+  // Before the draft no team holds a player; this year's draft picks are what can be traded.
+  const predraftTrade = useMemo(() => (rosters ?? []).length > 0 && (rosters ?? []).every((r) => r.players.length === 0), [rosters])
   const visibleSuggestions = useMemo(
     () => suggestions.filter((suggestion) => partnerRosters.some((roster) => roster.rosterId === suggestion.rosterId)),
     [suggestions, partnerRosters],
@@ -665,7 +675,39 @@ export function ProposeTradeModal({
           <strong>{nameOf(roster.rosterId)}</strong>
           <small>{roster.wins}-{roster.losses}{roster.ties ? `-${roster.ties}` : ''}</small>
         </header>
-        {roster.players.length === 0 && roster.picks.length === 0 ? <p className="af-tp-empty">No tradeable players yet.</p> : null}
+        {roster.players.length === 0 && roster.picks.length === 0 ? (
+          <p className="af-tp-empty">
+            {predraftTrade ? 'No draft picks to trade. Before the draft only this year’s picks can be traded, and the commissioner can turn pick trading on in League settings.' : 'No tradeable players yet.'}
+          </p>
+        ) : null}
+        {(() => {
+          /*
+           * A whole draft spot (owner, 2026-11-28: "trade single draft picks, multiple draft picks or whole draft
+           * spots"): every pick this team holds, in one tap. The engine trades picks one by one, so a spot is all of
+           * them; tapping again clears them.
+           */
+          const tradable = roster.picks.filter((p) => p.proposable !== false).map((p) => p.pickId)
+          if (tradable.length < 2) return null
+          const [set, setter] = mine ? [givePickIds, setGivePickIds] as const : side === 'first' ? [getPickIds, setGetPickIds] as const : [secondGetPickIds, setSecondGetPickIds] as const
+          const all = tradable.every((id) => set.has(id) || (mine && secondGivePickIds.has(id)))
+          return (
+            <button
+              type="button"
+              className="af-tp-whole-spot"
+              aria-pressed={all}
+              onClick={() => {
+                markCustomChange()
+                if (all) {
+                  setter(new Set([...set].filter((id) => !tradable.includes(id))))
+                  if (mine) setSecondGivePickIds(new Set([...secondGivePickIds].filter((id) => !tradable.includes(id))))
+                } else setter(new Set([...set, ...tradable]))
+              }}
+              data-testid={`propose-trade-whole-spot-${side}`}
+            >
+              {all ? 'Clear the whole draft spot' : `Whole draft spot (all ${tradable.length} picks)`}
+            </button>
+          )
+        })()}
         <div className="af-tp-tiles">
           {roster.players.map((p) => {
             const dest = mine ? destination(p.id, 'player') : null
@@ -940,7 +982,11 @@ export function ProposeTradeModal({
                   </label>
                 ) : null}
               </div>
-              {partnerRosters.length === 0 ? <p className="af-tp-empty">No other manager can receive an offer yet.</p> : null}
+              {partnerRosters.length === 0 ? (
+                <p className="af-tp-empty">
+                  {openSeats.length ? 'No other manager has joined yet. Open seats cannot trade; invite managers to fill them.' : 'No other manager can receive an offer yet.'}
+                </p>
+              ) : null}
               <div className="af-tp-managers">
                 {partnerRosters.map((r) => {
                   const seat = r.rosterId === partnerRosterId ? 1 : r.rosterId === secondPartnerRosterId ? 2 : 0
@@ -956,12 +1002,21 @@ export function ProposeTradeModal({
                       {teamBadge(r)}
                       <span className="af-tp-manager-text">
                         <b>{r.ownerName ?? 'Manager'}</b>
-                        <small>{r.wins}-{r.losses}{r.ties ? `-${r.ties}` : ''} · {r.players.length} players</small>
+                        <small>{predraftTrade ? `${r.picks.length} draft pick${r.picks.length === 1 ? '' : 's'}` : `${r.wins}-${r.losses}${r.ties ? `-${r.ties}` : ''} · ${r.players.length} players`}</small>
                       </span>
                       <span className="af-tp-tile-check" aria-hidden />
                     </button>
                   )
                 })}
+                {openSeats.map((r) => (
+                  <button key={r.rosterId} type="button" className="af-tp-manager" disabled aria-disabled title="No manager yet: an open seat cannot accept a trade" data-testid={`propose-trade-open-seat-${r.rosterId}`}>
+                    {teamBadge(r)}
+                    <span className="af-tp-manager-text">
+                      <b>{nameOf(r.rosterId)}</b>
+                      <small>Open seat · no manager yet</small>
+                    </span>
+                  </button>
+                ))}
               </div>
             </section>
           </>

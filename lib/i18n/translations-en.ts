@@ -2942,6 +2942,7 @@ export const translationsEn: Record<string, string> = {
   "league.nav.warRoom": "War Room",
   "league.nav.liveScores": "Live scores",
   "league.nav.decisionOs": "Decision OS",
+  "league.nav.tradeIdeas": "Trade ideas",
   "league.nav.yourCareer": "Your career",
   "league.nav.rankings": "Rankings",
   "league.nav.survivor.island": "Island",

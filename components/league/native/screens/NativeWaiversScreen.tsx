@@ -35,7 +35,7 @@ import { positionIsRosterable, rosterablePositions } from '@/lib/waiver-wire/ros
 import { PLAYERS_TABS, leagueScopeRows, rosteredByLabel, tabUsesLeagueScope, type PlayersTab } from '@/lib/waiver-wire/playersListTabs'
 import { ProposeTradeModal } from '@/app/league/[leagueId]/tabs/ProposeTradeModal'
 import { invalidateIntelligence } from '@/lib/dashboard/intelligence-events'
-import { fmt1, signed, waiverTrendByPlayer } from '@/lib/league/native/nativeScreenModels'
+import { fmt1, signed, waiverAddsDropsByPlayer, waiverTrendByPlayer } from '@/lib/league/native/nativeScreenModels'
 import { Card, InjuryFlag, PlayerAvatar, PlayerNameButton, PosPill, ScreenHead, Segmented, useNativePlayerCard } from './NativeScreenParts'
 import { GamesLeftChip, WeekPlannerCard, useWeekPlanner } from './WeekPlannerCard'
 import { GoalieStartChip, useGoalieStarts } from './GoalieStartChip'
@@ -316,6 +316,9 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
   const phaseReason = phaseMoveBlockReason(settings)
   const movesClosed = !settings || Boolean(settings.phasePolicy?.code && !settings.phasePolicy.claimsAllowed && !settings.phasePolicy.immediateAddsAllowed)
   const trend = useMemo(() => waiverTrendByPlayer(history, claims), [history, claims])
+  const moves = useMemo(() => waiverAddsDropsByPlayer(history, claims), [history, claims])
+  // Trend up (most added) / down (most dropped), as Sleeper's toggle.
+  const [trendDir, setTrendDir] = useState<'up' | 'down'>('up')
   const claimedIds = useMemo(() => new Set(claims.map((c) => c.addPlayerId)), [claims])
   const rosterable = useMemo(() => rosterablePositions(roster.starterPositions), [roster.starterPositions])
   const positions = useMemo(() => {
@@ -376,11 +379,14 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
     }
     if (needle) rows = rows.filter((p) => p.name.toLowerCase().includes(needle) || String(p.team ?? '').toLowerCase().includes(needle))
     if (experience !== 'all') rows = rows.filter((p) => matchesExperience(p, experience))
-    if (tab === 'trending') rows = [...rows].sort((a, b) => (trend.get(b.id) ?? 0) - (trend.get(a.id) ?? 0))
+    if (tab === 'trending') {
+      const key = (id: string) => (trendDir === 'up' ? moves.get(id)?.adds : moves.get(id)?.drops) ?? 0
+      rows = [...rows].sort((a, b) => key(b.id) - key(a.id) || (trend.get(b.id) ?? 0) - (trend.get(a.id) ?? 0))
+    }
     else rows = sortPlayerRows(rows, sortKey)
     // Prospects have no projection: after every real player (lib/waiver-wire/prospectFreeAgentDisplay.ts).
     return (tab === 'trending' ? rows : placeProspectsAfterPlayers(rows, 'projection')).slice(0, 120)
-  }, [allPlayers, leaguePlayers, lastWeek, tab, watch, claimedIds, pos, q, trend, rosterable, experience, sortKey])
+  }, [allPlayers, leaguePlayers, lastWeek, tab, watch, claimedIds, pos, q, trend, moves, trendDir, rosterable, experience, sortKey])
   const listHasProspects = list.some((p) => isNhlProspectWireRow(p))
   // The waiver wire's own display adapter: canonical photo / crest, and the season stat line.
   const shown = useMemo(() => list.map((p) => ({ p, a: adaptWaiverWirePlayer(p) })), [list])
@@ -574,7 +580,9 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
             <option value="adp">ADP</option>
             <option value="stats">Stats</option>
           </select>
-        ) : null}
+        ) : (
+          <Segmented label="Trend direction" value={trendDir} onChange={setTrendDir} options={[{ id: 'up', label: '↑ Adds' }, { id: 'down', label: '↓ Drops' }]} />
+        )}
         {predraftPhase ? null : <button type="button" className="nls-btn" data-size="sm" aria-expanded={claimsOpen} onClick={() => setClaimsOpen((v) => !v)} data-testid="players-claims-toggle">
           Claims{claims.length ? ` (${claims.length})` : ''}
         </button>}
@@ -695,6 +703,13 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
                                 </span>
                               ) : null}
                             </small>
+                            {tab === 'trending' && ((trendDir === 'up' ? moves.get(p.id)?.adds : moves.get(p.id)?.drops) ?? 0) > 0 ? (
+                              <small data-trend={trendDir} data-testid={`native-waivers-trend-${p.id}`}>
+                                <span className="nls-chip" data-tone={trendDir === 'up' ? 'good' : 'warn'}>
+                                  {trendDir === 'up' ? `+${moves.get(p.id)?.adds} added` : `−${moves.get(p.id)?.drops} dropped`} in this league
+                                </span>
+                              </small>
+                            ) : null}
                             {gameLine ? <small data-game data-testid={`native-waivers-game-${p.id}`}>{gameLine}</small> : null}
                             {heldBy ? <small data-held data-testid={`native-waivers-held-${p.id}`}>{heldBy}</small> : null}
                             {holdUntil ? <small data-hold data-testid={`native-waivers-hold-${p.id}`}>{onWaiversUntilLabel(holdUntil, { tInterpolate, language })}</small> : null}

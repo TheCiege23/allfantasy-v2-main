@@ -24,7 +24,7 @@ describe('Sleeper tabs', () => {
     expect(Object.fromEntries(tabs.map(t => [t.label, t.children.map(c => c.label)]))).toEqual({
       Draft: ['Draft HQ'],
       Matchup: ['Matchup', 'Schedule', 'War Room'],
-      Team: ['My team', 'Players & waivers', 'Player search', 'Chimmy Coaching'],
+      Team: ['My team', 'Players & waivers', 'Chimmy Coaching'],
       // One page (owner, 2026-11-27): this week's matchups, the standings and the activity, like Sleeper's League tab.
       League: ['Standings & playoffs'],
       Trade: ['Trades', 'Decision OS'],
@@ -37,7 +37,8 @@ describe('Sleeper tabs', () => {
     const leaves = nativeNavLeafIds(groups)
     // `home` is the core page, not this league's. History, activity, chat and the old overview are not sub-tabs
     // any more (2026-11-27): the League page shows the activity and links to history, chat is in the bottom bar.
-    const offNav = new Set(['home', 'native_home', 'legacy', 'activity', 'league_chat'])
+    // `players` (Player search) left the nav 2026-11-28: the Players & waivers bar is the search; it opens by id.
+    const offNav = new Set(['home', 'native_home', 'legacy', 'activity', 'league_chat', 'players'])
     expect([...leaves].sort()).toEqual(CORE.map(t => t.id).filter(id => !offNav.has(id)).sort())
     expect(new Set(leaves).size).toBe(leaves.length)
   })
@@ -131,7 +132,7 @@ describe('the sidebar and sub-tabs, rendered', () => {
     expect(sidebar.map(b => b.textContent)).toEqual(['Matchup', 'Team', 'League', 'Trade', 'News', 'Settings'])
     expect(sidebar.find(b => b.textContent === 'Team')?.getAttribute('aria-current')).toBe('page')
     const strip = [...container.querySelectorAll('[data-testid=nl-subtabs] button')]
-    expect(strip.map(b => b.getAttribute('data-subtab'))).toEqual(['roster', 'waivers', 'players', 'ai_coaching'])
+    expect(strip.map(b => b.getAttribute('data-subtab'))).toEqual(['roster', 'waivers', 'ai_coaching'])
     expect(strip.find(b => b.getAttribute('data-subtab') === 'waivers')?.getAttribute('aria-current')).toBe('page')
   })
 
