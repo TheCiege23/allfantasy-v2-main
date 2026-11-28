@@ -115,8 +115,9 @@ function leagueModeColumns(formatId: LeagueFormatId): Partial<Prisma.LeagueUnche
     // league refused future-pick trades (PICK_TRADING_BLOCKED) until a commissioner found the toggle.
     // A league that holds a rookie draft every year trades its picks by default; the commissioner can
     // still switch it off. A redraft league trades its current draft's picks by default too (future
-    // picks are refused there by the trade engine). Keeper and the specialty formats stay off.
-    draftPickTrading: isDynasty || formatId === 'redraft',
+    // picks are refused there by the trade engine). Guillotine too (owner, 2026-11-28: "turn it on for guillotine
+    // too"): it drafts like redraft. Keeper and the other specialty formats stay off.
+    draftPickTrading: isDynasty || formatId === 'redraft' || formatId === 'guillotine',
     bestBallMode: formatId === 'best_ball',
     guillotineMode: formatId === 'guillotine',
     survivorMode: formatId === 'survivor',

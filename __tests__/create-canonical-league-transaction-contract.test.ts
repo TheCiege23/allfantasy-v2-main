@@ -403,7 +403,8 @@ describe('creation choices persist into runtime records', () => {
   it.each([
     ['keeper', false],
     ['best_ball', false],
-    ['guillotine', false],
+    // Guillotine drafts like redraft (owner, 2026-11-28: "turn it on for guillotine too").
+    ['guillotine', true],
     ['redraft', true],
   ])('a %s league starts with draft pick trading %s', async (leagueFormatId, expected) => {
     const tx = buildTx()
