@@ -113,7 +113,14 @@ export type HubViewData = {
 }
 
 /** Live panels the Commissioner Hub embeds; the fetching owner supplies them, a fixture preview may not. */
-export type HubSlots = { rivalryWeek?: ReactNode; storyline?: ReactNode; copyLeague?: ReactNode }
+export type HubSlots = {
+  rivalryWeek?: ReactNode
+  storyline?: ReactNode
+  copyLeague?: ReactNode
+  /** My Settings (redraft, 2026-11-28): this manager's draft-room music and automatic lineup help. */
+  myDraftMusic?: ReactNode
+  myLineupHelp?: ReactNode
+}
 
 export type HubCallbacks = {
   onToggleSetting: (field: string, next: boolean) => void
@@ -1107,6 +1114,9 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
 
 function MyTab({ data, cb, slots }: { data: HubViewData; cb: HubCallbacks; slots?: HubSlots }) {
   const { t } = useT()
+  // Redraft's Sleeper layout (owner, 2026-11-28): every notification in view, the manager's own AF choices, and the
+  // league-ending actions together at the bottom of My Settings, as Sleeper places them.
+  const sleeperLayout = useContext(HubInline) != null
   const [name, setName] = useState<string | null>(null)
   const [status, setStatus] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
   const [saving, setSaving] = useState(false)
@@ -1186,6 +1196,17 @@ function MyTab({ data, cb, slots }: { data: HubViewData; cb: HubCallbacks; slots
               The per-category switches behind one row (2026-11-25, the simplify pass): ~14 rows open on a
               phone, under the one switch most people want here. The row says how many are on.
             */}
+            {sleeperLayout ? (
+              <GroupGrid
+                groups={n.groups.map((g) => ({
+                  key: g.key,
+                  label: g.label,
+                  rows: g.rows.map((r) => ({ key: r.id, label: r.label, description: r.description, value: null, toggle: { field: r.id, on: n.leagueEnabled && n.on[r.id] !== false } })),
+                }))}
+                canEdit={n.leagueEnabled}
+                onToggle={(field, next) => cb.onToggleNotification(field as NotificationCategoryId, next)}
+              />
+            ) : (
             <details className="af-lsh-subfold" data-testid="league-settings-notification-categories">
               <summary className="af-lsh-row">
                 <span className="af-lsh-row-copy">
@@ -1210,12 +1231,32 @@ function MyTab({ data, cb, slots }: { data: HubViewData; cb: HubCallbacks; slots
               onToggle={(field, next) => cb.onToggleNotification(field as NotificationCategoryId, next)}
             />
             </details>
+            )}
             <p className="af-lsh-empty">
               {t('Delivery channels (push, email, SMS) and quiet hours apply to every league.')} <a href="/settings?tab=notifications">{t('Manage them in account settings')}</a>.
             </p>
           </>
         )}
       </Card>
+
+      {sleeperLayout && data.myTeam && !data.importedFrom && slots?.myDraftMusic ? (
+        <Card id="mymusic" title="Draft Room Music" sub="Your commissioner’s playlist, your own station, or none">
+          {slots.myDraftMusic}
+        </Card>
+      ) : null}
+      {sleeperLayout && data.myTeam && !data.importedFrom && slots?.myLineupHelp ? (
+        <Card id="lineuphelp" title="Automatic Lineup Help" sub="What AllFantasy may change in your lineup for you">
+          {slots.myLineupHelp}
+        </Card>
+      ) : null}
+
+      {sleeperLayout && data.canEdit && !data.importedFrom ? (
+        <Card id="divisions" title="Divisions" sub="Update division teams, division names and avatars" action={<EditButton show label="Edit" onClick={() => cb.onOpenEditor('divisions')} />}>
+          <div className="af-lsh-card-body">
+            <p className="af-lsh-note" style={{ margin: 0 }}>{t('Split the league into divisions, name them and choose who plays in each.')}</p>
+          </div>
+        </Card>
+      ) : null}
 
       {data.importedFrom ? null : (
       <Card id="leave" title="Leave League">
@@ -1228,7 +1269,25 @@ function MyTab({ data, cb, slots }: { data: HubViewData; cb: HubCallbacks; slots
         </div>
       </Card>
       )}
+      {sleeperLayout && data.isHeadCommissioner && !data.importedFrom ? <DeleteLeagueCard cb={cb} /> : null}
     </>
+  )
+}
+
+/** Head commissioner only: delete the league for everyone (the editor asks for the league name). */
+function DeleteLeagueCard({ cb }: { cb: HubCallbacks }) {
+  const { t } = useT()
+  return (
+    <Card id="delete" title="Delete League">
+      <div className="af-lsh-card-body" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 14 }}>
+        <span style={{ fontSize: 13, lineHeight: 1.5, color: 'var(--lsh-muted)' }}>
+          {t('Removes this league, its draft and its history for every member. You’ll type the league name to confirm.')}
+        </span>
+        <button type="button" className="af-lsh-btn" data-variant="danger" onClick={() => cb.onOpenEditor('delete-league')} data-testid="league-settings-hub-delete">
+          {t('DELETE LEAGUE')}
+        </button>
+      </div>
+    </Card>
   )
 }
 
@@ -1236,6 +1295,7 @@ function MyTab({ data, cb, slots }: { data: HubViewData; cb: HubCallbacks; slots
 
 function SetupTab({ data, cb, busyField }: { data: HubViewData; cb: HubCallbacks; busyField: string | null }) {
   const { t } = useT()
+  const inlineLayout = useContext(HubInline) != null
   const meta = HUB_KIND_META[data.kind]
   const edit = data.canEdit && !data.importedFrom
   const [cat, setCat] = useState<string | null>(null)
@@ -1328,19 +1388,8 @@ function SetupTab({ data, cb, busyField }: { data: HubViewData; cb: HubCallbacks
         </div>
       </Card>
 
-      {/* Head commissioner only. Deleting used to sit at the bottom of Lineups, locks & schedule, under the league history. */}
-      {data.isHeadCommissioner && !data.importedFrom ? (
-        <Card id="delete" title="Delete League">
-          <div className="af-lsh-card-body" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 14 }}>
-            <span style={{ fontSize: 13, lineHeight: 1.5, color: 'var(--lsh-muted)' }}>
-              {t('Removes this league, its draft and its history for every member. You’ll type the league name to confirm.')}
-            </span>
-            <button type="button" className="af-lsh-btn" data-variant="danger" onClick={() => cb.onOpenEditor('delete-league')} data-testid="league-settings-hub-delete">
-              {t('DELETE LEAGUE')}
-            </button>
-          </div>
-        </Card>
-      ) : null}
+      {/* Head commissioner only. Redraft's Sleeper layout keeps it at the bottom of My Settings instead (2026-11-28). */}
+      {data.isHeadCommissioner && !data.importedFrom && !inlineLayout ? <DeleteLeagueCard cb={cb} /> : null}
     </>
   )
 }

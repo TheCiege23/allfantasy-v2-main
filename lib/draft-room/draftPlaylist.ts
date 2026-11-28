@@ -106,3 +106,40 @@ export function optOutStillHolds(stored: string | null, now: number): boolean {
   const at = Number(stored)
   return Number.isFinite(at) && at > 0 && now - at < DRAFT_PLAYLIST_OPT_OUT_MS
 }
+
+/**
+ * A member's OWN choice of draft-room music for one league (owner, 2026-11-28: "the ability for a manager to silence
+ * the commish music and play their own music or no music at all"), set in Settings › My Settings.
+ * - 'commish' (the default): the commissioner's playlist autoplays, as above.
+ * - 'off': nothing autoplays in this league's draft room. The member can still tap Play.
+ * - a station id: that station autoplays instead of the commissioner's playlist.
+ * 🛑 Kept on the DEVICE, like the Stop above: music is one listener per device, so a choice made on a phone says
+ * nothing about a laptop. A removed station reads as the default.
+ */
+export type DraftMusicPref = { mode: 'commish' } | { mode: 'off' } | { mode: 'station'; stationId: string }
+
+export function draftMusicPrefKey(leagueId: string): string {
+  return `af.draftMusic.pref.${leagueId}`
+}
+
+export function readDraftMusicPref(stored: string | null | undefined): DraftMusicPref {
+  const raw = String(stored ?? '').trim()
+  if (raw === 'off') return { mode: 'off' }
+  if (raw.startsWith('station:')) {
+    const station = findStation(raw.slice('station:'.length))
+    if (station) return { mode: 'station', stationId: station.id }
+  }
+  return { mode: 'commish' }
+}
+
+/** The stored form of a choice; null means "the default", i.e. remove the key. */
+export function writeDraftMusicPref(pref: DraftMusicPref): string | null {
+  if (pref.mode === 'off') return 'off'
+  if (pref.mode === 'station') return `station:${pref.stationId}`
+  return null
+}
+
+/** The player key for a member's own draft music, so the room can tell it from the playlist and from other music. */
+export function ownDraftMusicPlayKey(stationId: string): string {
+  return `draft-own:${stationId}`
+}

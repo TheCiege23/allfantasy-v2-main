@@ -40,6 +40,12 @@ const ES: Record<string, string> = {
   // Editing in place (2026-11-28)
   Editing: 'Editando',
   'This editor could not load. Close it and try again.': 'Este editor no se pudo cargar. Ciérralo e inténtalo de nuevo.',
+  'Draft Room Music': 'Música de la sala del draft',
+  'Your commissioner’s playlist, your own station, or none': 'La lista de tu comisionado, tu propia estación o ninguna',
+  'Automatic Lineup Help': 'Ayuda automática con la alineación',
+  'What AllFantasy may change in your lineup for you': 'Lo que AllFantasy puede cambiar en tu alineación por ti',
+  'Update division teams, division names and avatars': 'Actualiza los equipos, nombres y avatares de las divisiones',
+  'Split the league into divisions, name them and choose who plays in each.': 'Divide la liga en divisiones, ponles nombre y elige quién juega en cada una.',
   Cancel: 'Cancelar',
   Share: 'Compartir',
   Invite: 'Invitar',

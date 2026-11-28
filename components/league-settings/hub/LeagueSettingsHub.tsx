@@ -37,6 +37,7 @@ import { buildAfOptions,
   DAILY_WAIVER_HOUR_FIELD,
   dailyScheduleWithHour,
   groupScoringRules,
+  HUB_KIND_META,
   isLeagueCategoryOn,
   resolveHubKind,
   type HubSettingsPayload,
@@ -48,6 +49,7 @@ import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { hubText } from '@/lib/league-settings-hub/hubI18n'
 import type { CorrectionWeek } from '@/lib/league-settings-hub/recordBookModel'
+import { MyDraftMusicPanel, MyLineupHelpPanel } from './MyLeaguePreferences'
 import { LeagueSettingsHubView, type HubInlineEditor, type HubTabId, type HubViewData } from './LeagueSettingsHubView'
 
 const COMMISSIONER_NOTES_KEY = 'commissioner_notes'
@@ -508,8 +510,15 @@ export function LeagueSettingsHub({
       ...(canEdit && native ? { rivalryWeek: <RivalryWeekCard leagueId={leagueId} />, storyline: <StorylineStudio leagueId={leagueId} /> } : {}),
       // Copy league: the panel decides for itself (on, AllFantasy-hosted, NFL, you have a team).
       ...(native ? { copyLeague: <CopyLeaguePanel leagueId={leagueId} mode="mine" /> } : {}),
+      // My Settings' own choices (redraft's Sleeper layout, 2026-11-28; the view shows them only there).
+      ...(native && myTeam
+        ? {
+            myDraftMusic: <MyDraftMusicPanel leagueId={leagueId} />,
+            myLineupHelp: <MyLineupHelpPanel leagueId={leagueId} autoLineups={HUB_KIND_META[kind].autoLineups} />,
+          }
+        : {}),
     }),
-    [canEdit, native, leagueId],
+    [canEdit, native, leagueId, myTeam, kind],
   )
 
   return (

@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react'
 import type { SubPanelContext } from '@/app/league/[leagueId]/components/LeagueSettingsSubPanels'
 import { InlineSettingsEditor, inlineSubPageFor } from '@/components/league-settings/hub/InlineSettingsEditor'
+import { MyDraftMusicPanel, MyLineupHelpPanel } from '@/components/league-settings/hub/MyLeaguePreferences'
 import type { HubInlineEditor } from '@/components/league-settings/hub/LeagueSettingsHubView'
 import { buildAfOptions,
   buildAllTimeStandings,
@@ -234,6 +235,7 @@ export function HubPreviewClient({
       initialTab={(['my', 'setup', 'members', 'hub', 'record'].includes(tab) ? tab : 'setup') as HubTabId}
       advanced={commish ? { label: 'Advanced settings', onOpen: () => {} } : undefined}
       inlineEditor={inlineEditor}
+      slots={inline ? { myDraftMusic: <MyDraftMusicPanel leagueId="kn-2026" />, myLineupHelp: <MyLineupHelpPanel leagueId="kn-2026" /> } : undefined}
       cb={{
         onToggleSetting: () => {},
         onSetSetting: async () => null,
@@ -267,6 +269,7 @@ export function HubPreviewClient({
           initialTab={(['my', 'setup', 'members', 'hub', 'record'].includes(tab) ? tab : 'setup') as HubTabId}
           advanced={commish ? { label: 'Advanced settings', onOpen: () => {} } : undefined}
           inlineEditor={inlineEditor}
+          slots={inline ? { myDraftMusic: <MyDraftMusicPanel leagueId="kn-2026" />, myLineupHelp: <MyLineupHelpPanel leagueId="kn-2026" /> } : undefined}
           cb={{
             onToggleSetting: () => {},
             onSaveTeamName: async () => null,

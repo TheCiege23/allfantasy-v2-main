@@ -140,3 +140,58 @@ describe('a failing editor stays inside its card', () => {
     spy.mockRestore()
   })
 })
+
+/**
+ * Step 2 (owner, 2026-11-28): My Settings in Sleeper's order — team, notifications (all in view, two columns), the
+ * manager's own AllFantasy choices, divisions, then leaving / deleting the league.
+ */
+describe('My Settings, redraft (Sleeper layout)', () => {
+  const slots = { myDraftMusic: <div data-testid="slot-music" />, myLineupHelp: <div data-testid="slot-lineup" /> }
+
+  it('shows every notification switch without a "By category" fold', () => {
+    const { container } = render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} inlineEditor={editor().api} slots={slots} initialTab="my" />)
+    expect(screen.queryByTestId('league-settings-notification-categories')).toBeNull()
+    expect(screen.getByRole('switch', { name: 'Trade Proposals' })).toBeTruthy()
+    expect(screen.getByRole('switch', { name: '@mentions' })).toBeTruthy()
+    expect(container.querySelector('#af-lsh-notifications .af-lsh-grid')).toBeTruthy()
+  })
+
+  it('has the manager’s own draft music and lineup help, divisions, and the league-ending actions in Sleeper’s order', () => {
+    const { container } = render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} inlineEditor={editor().api} slots={slots} initialTab="my" />)
+    const order = Array.from(container.querySelectorAll('section.af-lsh-card[id]')).map((el) => el.id.replace('af-lsh-', ''))
+    expect(order).toEqual(['team', 'notifications', 'mymusic', 'lineuphelp', 'divisions', 'leave', 'delete'])
+    expect(screen.getByTestId('slot-music')).toBeTruthy()
+    expect(screen.getByTestId('slot-lineup')).toBeTruthy()
+  })
+
+  it('Delete League moved here from League Setup, and opens its confirm in place', () => {
+    const c = cb()
+    const { container } = render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={c} inlineEditor={editor().api} slots={slots} initialTab="setup" />)
+    expect(container.querySelector('#af-lsh-delete')).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: 'My Settings' }))
+    fireEvent.click(screen.getByTestId('league-settings-hub-delete'))
+    expect(screen.getByTestId('league-settings-inline-delete').getAttribute('data-panel')).toBe('delete-league')
+    expect(c.onOpenEditor).not.toHaveBeenCalled()
+  })
+
+  it('Divisions opens its editor in place', () => {
+    render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} inlineEditor={editor().api} slots={slots} initialTab="my" />)
+    fireEvent.click(within(document.querySelector('#af-lsh-divisions') as HTMLElement).getByRole('button', { name: 'Edit' }))
+    expect(screen.getByTestId('league-settings-inline-divisions').getAttribute('data-panel')).toBe('divisions')
+  })
+
+  it('a manager sees their own choices but no divisions or delete', () => {
+    const { container } = render(<LeagueSettingsHubView data={makeData('redraft', false)} cb={cb()} inlineEditor={editor().api} slots={slots} initialTab="my" />)
+    const order = Array.from(container.querySelectorAll('section.af-lsh-card[id]')).map((el) => el.id.replace('af-lsh-', ''))
+    expect(order).toEqual(['team', 'notifications', 'mymusic', 'lineuphelp', 'leave'])
+  })
+
+  it('other formats keep their layout: the fold, no AF choice cards, Delete in League Setup', () => {
+    const { container } = render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} slots={slots} initialTab="my" />)
+    expect(screen.getByTestId('league-settings-notification-categories')).toBeTruthy()
+    expect(container.querySelector('#af-lsh-mymusic')).toBeNull()
+    expect(container.querySelector('#af-lsh-divisions')).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: 'League Setup' }))
+    expect(container.querySelector('#af-lsh-delete')).toBeTruthy()
+  })
+})

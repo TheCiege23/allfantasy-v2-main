@@ -9,8 +9,12 @@ import { findStation } from '@/lib/chimmy/musicCards'
 import { appleTouchDevice, type AppleTouchDevice } from '@/lib/platform/appleTouchDevice'
 import {
   draftPlaylistOffered,
+  draftMusicPrefKey,
   draftPlaylistOptOutKey,
   draftPlaylistPlayKey,
+  ownDraftMusicPlayKey,
+  readDraftMusicPref,
+  type DraftMusicPref,
   followPlaylistChange,
   optOutStillHolds,
   shouldAutoplayDraftPlaylist,
@@ -183,17 +187,24 @@ export default function DraftRoomMusicBar({ leagueId, draftStatus, livePlaylist,
   // ⚠ Also kept in a ref: a Stop and the autoplay check land in the SAME commit, and the state would still read
   // "not stopped" there — restarting the music the member had just stopped.
   const optedOutRef = useRef<boolean | null>(null)
+  // The member's own choice from Settings › My Settings (2026-11-28): the commissioner's playlist, their own station,
+  // or no music. Read with the Stop, before anything may autoplay.
+  const [pref, setPref] = useState<DraftMusicPref>({ mode: 'commish' })
   useEffect(() => {
     let stored: string | null = null
+    let prefRaw: string | null = null
     try {
       stored = window.localStorage.getItem(optOutKey)
+      prefRaw = window.localStorage.getItem(draftMusicPrefKey(leagueId))
     } catch {
-      /* storage blocked: no opt-out on record */
+      /* storage blocked: no opt-out or choice on record */
     }
-    const off = optOutStillHolds(stored, Date.now())
+    const chosen = readDraftMusicPref(prefRaw)
+    setPref(chosen)
+    const off = chosen.mode === 'off' || optOutStillHolds(stored, Date.now())
     optedOutRef.current = off
     setOptedOut(off)
-  }, [optOutKey])
+  }, [optOutKey, leagueId])
   const rememberOptOut = useCallback(
     (off: boolean) => {
       optedOutRef.current = off
@@ -211,10 +222,18 @@ export default function DraftRoomMusicBar({ leagueId, draftStatus, livePlaylist,
   // Music stopping while the playlist is still on offer means the member stopped it — here, in the chat's Music tab,
   // or on the corner player — so it stays off. A stop because the playlist was removed or the draft finished happens
   // with no playlist on offer, and is not theirs.
+  // What starts by itself: the member's own station if they chose one, else the commissioner's playlist. Only while
+  // the draft is on offer (lobby to last pick), as for the playlist.
+  const ownStation = pref.mode === 'station' && draftPlaylistOffered(draftStatus) ? findStation(pref.stationId) : null
+  const autoTarget = ownStation
+    ? { stationId: ownStation.id, key: ownDraftMusicPlayKey(ownStation.id), label: `${ownStation.label} · your draft music` }
+    : pref.mode === 'commish' && playlist
+      ? { stationId: playlist.stationId, key: draftPlaylistPlayKey(playlist.stationId), label: `${playlist.label} · draft playlist` }
+      : null
   const prevKeyRef = useRef<string | null>(null)
   useEffect(() => {
     const key = playing?.key ?? null
-    if (prevKeyRef.current && !key && playlist) rememberOptOut(true)
+    if (prevKeyRef.current && !key && autoTarget) rememberOptOut(true)
     prevKeyRef.current = key
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on the playing key alone, reading this render's playlist
   }, [playing?.key])
@@ -234,11 +253,11 @@ export default function DraftRoomMusicBar({ leagueId, draftStatus, livePlaylist,
   }, [])
   useEffect(() => {
     setWaitingForTap(false)
-    if (!known || optedOutRef.current !== false || !playlist) return
-    if (!shouldAutoplayDraftPlaylist({ offered: playlist, playingKey: playing?.key, optedOut: false, available })) return
+    if (!known || optedOutRef.current !== false || !autoTarget) return
+    if (!shouldAutoplayDraftPlaylist({ offered: playlist ?? (ownStation ? { stationId: ownStation.id, label: ownStation.label, channel: ownStation.channel } : null), playingKey: playing?.key, optedOut: false, available })) return
     const start = () => {
       if (optedOutRef.current !== false) return
-      play(playlist.stationId, draftPlaylistPlayKey(playlist.stationId), `${playlist.label} · draft playlist`)
+      play(autoTarget.stationId, autoTarget.key, autoTarget.label)
     }
     if (pageHasBeenTapped()) {
       start()
@@ -264,7 +283,7 @@ export default function DraftRoomMusicBar({ leagueId, draftStatus, livePlaylist,
       window.clearTimeout(timer)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- play() reads only the station it is given
-  }, [known, optedOut, available, playlist?.stationId, playing?.key])
+  }, [known, optedOut, available, autoTarget?.key, playing?.key])
 
   function play(stationId: string, key: string, label: string) {
     // Already playing it: a tap on Play also reaches the tap-to-start listener above, and must not start it twice.
@@ -311,6 +330,10 @@ export default function DraftRoomMusicBar({ leagueId, draftStatus, livePlaylist,
       ? appleDevice
         ? `Playing ${playing.label}. No sound? Tap the video once.`
         : `Playing ${playing.label}. Only you hear it.`
+      : ownStation && waitingForTap
+        ? 'Your draft music. It starts when you tap anywhere in the room.'
+        : pref.mode === 'off'
+          ? 'You turned draft music off in My Settings. Tap Play to hear it anyway.'
       : playlist && waitingForTap
         ? 'Picked by your commissioner. It starts when you tap anywhere in the room.'
         : playlist && optedOut
