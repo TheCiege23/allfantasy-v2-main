@@ -339,7 +339,7 @@ export function LeagueDuesTrackerPanel({ leagueId }: Props) {
                   </div>
                 )}
                 {isPaid ? (
-                  <span className="absolute -left-1 -top-1 grid h-4 w-4 place-items-center rounded-full border-2 border-[#0b1020] bg-[#16a34a] text-[10px] font-extrabold leading-none text-white" aria-hidden data-testid="paid-badge">P</span>
+                  <span className="absolute -left-1 -top-1 grid h-4 w-4 place-items-center rounded-full border-2 border-[#0b1020] bg-[#16a34a] text-[11px] font-extrabold leading-none text-white" aria-hidden data-testid="paid-badge">P</span>
                 ) : null}
               </span>
               <div className="min-w-0 flex-1">
