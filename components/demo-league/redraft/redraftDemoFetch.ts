@@ -51,7 +51,7 @@ export function installRedraftDemoFetch(opts: { auction: boolean }): void {
     if (method !== 'GET') return json({ error: DEMO_WRITE_MESSAGE, demo: true }, 403)
 
     // The draft room (its own sample draft, the e2e fixture's): per-league paths, then the room's global reads.
-    const fx = fixtureApiResponses(Date.now(), { auction: Boolean((window as unknown as { __afDemoAuction?: boolean }).__afDemoAuction) })
+    const fx = fixtureApiResponses(Date.now(), { auction: Boolean((window as unknown as { __afDemoAuction?: boolean }).__afDemoAuction), sport: 'MLB' })
     const roomBase = `/api/leagues/${FIXTURE_LEAGUE_ID}/`
     if (url.pathname.startsWith(roomBase)) {
       const rest = url.pathname.slice(roomBase.length)

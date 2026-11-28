@@ -61,14 +61,14 @@ export function RedraftDemoClient({ screen, auction }: { screen: RedraftDemoScre
               kind="live"
               draftId={FIXTURE_LEAGUE_ID}
               leagueId={FIXTURE_LEAGUE_ID}
-              leagueName="Sample Redraft League"
-              sport="NFL"
+              leagueName="Demo Redraft League"
+              sport="MLB"
               isDynasty={false}
               isCommissioner={false}
               presentationVariant={auction ? 'default' : 'redraft_snake'}
               draftType={auction ? 'auction' : 'snake'}
               leagueType="redraft"
-              initialSnapshot={buildFixtureSnapshot(Date.now(), { auction })}
+              initialSnapshot={buildFixtureSnapshot(Date.now(), { auction, sport: 'MLB' })}
               initialPoolReadiness={{ ready: true, entryCount: 40, source: 'db-cache', syncedAt: new Date().toISOString() }}
             />
           </div>

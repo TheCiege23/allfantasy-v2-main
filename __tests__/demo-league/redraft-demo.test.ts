@@ -73,6 +73,28 @@ describe('no database anywhere in the redraft demo', () => {
   })
 })
 
+describe('the draft room sample is baseball in the demo, football on the e2e page', () => {
+  it('MLB players, MLB roster slots and team names in the demo; NFL by default', async () => {
+    const { fixtureApiResponses, slotOrderFor } = await import('@/app/e2e/draft-room-fixture/fixtures')
+    const mlb = fixtureApiResponses(Date.now(), { sport: 'MLB' })
+    const pool = mlb.league['draft/pool'] as { sport: string; entries: Array<{ position: string }> }
+    expect(pool.sport).toBe('MLB')
+    expect(pool.entries.every((p) => ['C', '1B', '2B', '3B', 'SS', 'OF', 'SP', 'RP'].includes(p.position))).toBe(true)
+    expect((mlb.league['roster-config'] as { orderedSlotLabels: string[] }).orderedSlotLabels).toContain('SP')
+    expect(slotOrderFor('MLB').map((e) => e.displayName)).toContain('Diamond Kings')
+    const nfl = fixtureApiResponses(Date.now())
+    expect((nfl.league['draft/pool'] as { sport: string }).sport).toBe('NFL')
+    expect(slotOrderFor().map((e) => e.displayName)[0]).toBe('Mesa')
+  })
+  it('the demo asks for the baseball sample', async () => {
+    const { readFileSync } = await import('node:fs')
+    expect(readFileSync('components/demo-league/redraft/redraftDemoFetch.ts', 'utf8')).toContain("sport: 'MLB' })")
+    const client = readFileSync('components/demo-league/redraft/RedraftDemoClient.tsx', 'utf8')
+    expect(client).toContain('sport="MLB"')
+    expect(client).toContain("buildFixtureSnapshot(Date.now(), { auction, sport: 'MLB' })")
+  })
+})
+
 describe('menu', () => {
   it('the demo rail lists the redraft league, and every screen has a page', () => {
     expect(demoRailItems().some((r) => r.href === '/demo/redraft' && r.theme === 'redraft')).toBe(true)
