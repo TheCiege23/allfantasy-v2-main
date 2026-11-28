@@ -1,6 +1,9 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import type { SubPanelContext } from '@/app/league/[leagueId]/components/LeagueSettingsSubPanels'
+import type { HubInlineEditor } from '@/components/league-settings/hub/LeagueSettingsHubView'
+import { InlineSettingsEditor, inlineSubPageFor } from '@/components/league-settings/hub/InlineSettingsEditor'
 import type { UserLeague } from '@/app/dashboard/types'
 import { LeagueSettingsHub } from '@/components/league-settings/hub/LeagueSettingsHub'
 import { LeagueSettingsTab as LegacyLeagueSettingsTab } from './LeagueSettingsTab'
@@ -18,7 +21,13 @@ export function LeagueSettingsHubTab({
   onOpenEditor,
   onLeaveLeague,
   onAdvanced,
+  inlineCtx,
 }: {
+  /**
+   * Redraft leagues (owner, 2026-11-28): the editors' context, so each Edit opens its editor inside the card on
+   * this page instead of replacing the page. Without it the Edit buttons keep opening the separate editor.
+   */
+  inlineCtx?: SubPanelContext
   league: UserLeague
   viewerUserId: string
   isCommissioner: boolean
@@ -32,6 +41,13 @@ export function LeagueSettingsHubTab({
   onAdvanced?: () => void
 }) {
   const [advanced, setAdvanced] = useState(false)
+  const inlineEditor = useMemo<HubInlineEditor | undefined>(
+    () =>
+      inlineCtx
+        ? { canInline: (panel) => inlineSubPageFor(panel) != null, render: (panel) => <InlineSettingsEditor ctx={inlineCtx} panel={panel} /> }
+        : undefined,
+    [inlineCtx],
+  )
 
   if (advanced) {
     return (
@@ -73,6 +89,7 @@ export function LeagueSettingsHubTab({
         userId={viewerUserId}
         isHeadCommissioner={isHeadCommissioner}
         onOpenEditor={onOpenEditor}
+        inlineEditor={inlineEditor}
         onLeaveLeague={onLeaveLeague}
         advanced={isCommissioner ? { label: 'Advanced settings', onOpen: onAdvanced ?? (() => setAdvanced(true)) } : undefined}
       />

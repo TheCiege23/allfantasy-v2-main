@@ -48,7 +48,7 @@ import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { hubText } from '@/lib/league-settings-hub/hubI18n'
 import type { CorrectionWeek } from '@/lib/league-settings-hub/recordBookModel'
-import { LeagueSettingsHubView, type HubTabId, type HubViewData } from './LeagueSettingsHubView'
+import { LeagueSettingsHubView, type HubInlineEditor, type HubTabId, type HubViewData } from './LeagueSettingsHubView'
 
 const COMMISSIONER_NOTES_KEY = 'commissioner_notes'
 
@@ -122,7 +122,10 @@ export function LeagueSettingsHub({
   onOpenEditor,
   onLeaveLeague,
   advanced,
+  inlineEditor,
 }: {
+  /** Edit in place (redraft leagues): each Edit opens its editor inside its own card. */
+  inlineEditor?: HubInlineEditor
   league: LeagueSettingsHubLeague
   userId: string
   isHeadCommissioner: boolean
@@ -150,6 +153,12 @@ export function LeagueSettingsHub({
   const [tasks, setTasks] = useState<Loadable<TaskCardsResult>>(undefined)
   const [connected, setConnected] = useState<Loadable<ConnectedGroup>>(undefined)
   const prefsRef = useRef<NotificationPreferences | null>(null)
+  // Bumped when an in-place editor closes: it may have saved, so the page reads every section again.
+  const [refreshKey, setRefreshKey] = useState(0)
+  const pageEditor = useMemo<HubInlineEditor | undefined>(
+    () => (inlineEditor ? { ...inlineEditor, onClosed: () => { inlineEditor.onClosed?.(); setRefreshKey((k) => k + 1) } } : undefined),
+    [inlineEditor],
+  )
 
   const loadSettings = useCallback(async () => {
     const data = await getJson<HubSettingsPayload>(`/api/league/settings?leagueId=${encodeURIComponent(leagueId)}`)
@@ -178,7 +187,7 @@ export function LeagueSettingsHub({
       setPrefs(d ? p : null)
     })
     return () => { live = false }
-  }, [leagueId, loadSettings])
+  }, [leagueId, loadSettings, refreshKey])
 
   const teams = useMemo(() => payload?.league?.teams ?? [], [payload])
   const myTeam = useMemo(() => teams.find((t) => t.claimedByUserId === userId) ?? null, [teams, userId])
@@ -510,6 +519,7 @@ export function LeagueSettingsHub({
       busyField={busyField}
       advanced={advanced}
       slots={slots}
+      inlineEditor={pageEditor}
       cb={{
         onToggleSetting: (f, n) => void onToggleSetting(f, n),
         onSetSetting,

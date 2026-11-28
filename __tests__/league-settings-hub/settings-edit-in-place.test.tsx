@@ -1,0 +1,142 @@
+import React from 'react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { LeagueSettingsHubView, rulesEditorFor, seasonsLabel, type HubCallbacks, type HubViewData } from '@/components/league-settings/hub/LeagueSettingsHubView'
+import { buildDraftGroups, buildGeneralGroups, buildNotificationGroups, buildTypeRuleGroups, buildWaiverGroups, type HubKind } from '@/lib/league-settings-hub/hubModel'
+
+afterEach(cleanup)
+
+function makeData(kind: HubKind, canEdit: boolean): HubViewData {
+  const p = {
+    league: { teamCount: 12, tradeDeadlineWeek: 11, preventBenchDrops: false, waiverType: 'faab', waiverBudget: 100, customDailyWaivers: true, waiverSchedule: { mon: 'waivers' }, playoffTeams: 6 },
+    settings: { draftType: 'snake', rounds: 15, autostart: true, cpuAutoPick: true },
+    settingsSnapshot: {},
+  }
+  const groups = buildNotificationGroups(kind, canEdit)
+  return {
+    leagueId: 'L1', kind, leagueName: 'Kingdom North', leagueAvatarUrl: null, sport: 'NFL', season: 2026, teamCount: 12, leagueArt: null,
+    canEdit, isHeadCommissioner: canEdit, importedFrom: null,
+    myTeam: { name: 'Ghost Protocol', avatarUrl: null },
+    notifications: { groups, on: { trade_proposals: false }, leagueEnabled: true },
+    general: buildGeneralGroups(p, kind), waivers: buildWaiverGroups(p, kind), typeRules: buildTypeRuleGroups(p, kind),
+    commissionerNote: null, roster: [], scoring: null, draft: buildDraftGroups(p), draftOrder: [],
+    members: [
+      { id: 't1', name: 'Head', teamName: 'A', avatarUrl: null, isCommissioner: true, isCoCommissioner: false, isYou: true },
+      { id: 't2', name: 'Other', teamName: 'B', avatarUrl: null, isCommissioner: false, isCoCommissioner: false, isYou: false },
+    ],
+    coOwners: null, invite: { link: null, filled: 12, capacity: 12 }, draftHistory: null, seasons: [], standings: [], highScores: [],
+    playerHighScores: { seasons: [2026, 2025], rows: [{ rank: 1, name: 'J. Allen', team: 'Blitz Brigade', season: 2025, week: 14, points: '56.58' }] },
+    correctionWeeks: { season: 2026, weeks: [{ week: 1, final: true, rescoredAt: '2026-09-12T15:00:00Z' }, { week: 2, final: false, rescoredAt: null }] },
+  }
+}
+
+function cb(): HubCallbacks {
+  return {
+    onToggleSetting: vi.fn(), onSaveTeamName: vi.fn(async () => null), onSaveNote: vi.fn(async () => null),
+    onToggleNotification: vi.fn(), onToggleLeagueNotifications: vi.fn(), onToggleCoCommissioner: vi.fn(),
+    onInviteCoOwner: vi.fn(async () => null), onOpenEditor: vi.fn(), onCopy: vi.fn(),
+  }
+}
+
+
+/**
+ * Editing in place (owner, 2026-11-28): "when I clicked the edit button I was sent to another page. it should be
+ * done on that page." With an `inlineEditor`, Edit opens the editor inside its own card, every section is open,
+ * and nothing leaves the page. Without one (other formats, for now) Edit keeps calling onOpenEditor.
+ */
+function editor(canInline = (p: string) => p !== 'invite') {
+  const onClosed = vi.fn()
+  return {
+    onClosed,
+    api: {
+      canInline,
+      render: (panel: string) => <div data-testid={`fake-editor-${panel}`}>editor for {panel}</div>,
+      onClosed,
+    },
+  }
+}
+
+describe('Settings edits in place (redraft)', () => {
+  it('Edit on Waiver Settings opens the waiver editor inside that card and does not leave the page', () => {
+    const c = cb()
+    const e = editor()
+    const { container } = render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={c} inlineEditor={e.api} />)
+    const waivers = container.querySelector('#af-lsh-waivers') as HTMLElement
+    fireEvent.click(within(waivers).getByRole('button', { name: 'Edit' }))
+    expect(c.onOpenEditor).not.toHaveBeenCalled()
+    const slot = within(waivers).getByTestId('league-settings-inline-waivers')
+    expect(slot.getAttribute('data-panel')).toBe('waivers')
+    expect(within(slot).getByTestId('fake-editor-waivers')).toBeTruthy()
+    // Only one editor is ever open, and it is in the card that asked.
+    expect(container.querySelectorAll('.af-lsh-editor').length).toBe(1)
+  })
+
+  it('Done closes the editor and tells the page to reload; pressing Edit again also closes it', () => {
+    const e = editor()
+    const { container } = render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} inlineEditor={e.api} />)
+    const general = container.querySelector('#af-lsh-general') as HTMLElement
+    fireEvent.click(within(general).getByRole('button', { name: 'Edit' }))
+    fireEvent.click(screen.getByTestId('league-settings-inline-done'))
+    expect(screen.queryByTestId('league-settings-inline-general')).toBeNull()
+    expect(e.onClosed).toHaveBeenCalledTimes(1)
+    fireEvent.click(within(general).getByRole('button', { name: 'Edit' }))
+    expect(screen.getByTestId('league-settings-inline-general')).toBeTruthy()
+    fireEvent.click(within(general).getByRole('button', { name: 'Edit' }))
+    expect(screen.queryByTestId('league-settings-inline-general')).toBeNull()
+  })
+
+  it('opening another card’s editor moves the one open editor there', () => {
+    const { container } = render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} inlineEditor={editor().api} />)
+    fireEvent.click(within(container.querySelector('#af-lsh-general') as HTMLElement).getByRole('button', { name: 'Edit' }))
+    fireEvent.click(within(container.querySelector('#af-lsh-draft') as HTMLElement).getAllByRole('button', { name: 'Edit' })[0]!)
+    expect(screen.queryByTestId('league-settings-inline-general')).toBeNull()
+    expect(screen.getByTestId('league-settings-inline-draft').getAttribute('data-panel')).toBe('draft')
+  })
+
+  it('every section is drawn open: no folded <details> anywhere on the page', () => {
+    const { container } = render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} inlineEditor={editor().api} />)
+    for (const tab of ['My Settings', 'League Setup', 'Members', 'Commissioner Hub', 'Record Book']) {
+      fireEvent.click(screen.getByRole('tab', { name: tab }))
+      expect(container.querySelectorAll('details.af-lsh-fold').length).toBe(0)
+    }
+    expect(container.querySelector('[data-edit-in-place="true"]')).toBeTruthy()
+  })
+
+  it('the page-leaving "Advanced settings" row is not offered when editing in place', () => {
+    const onOpen = vi.fn()
+    render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} inlineEditor={editor().api} advanced={{ label: 'Advanced settings', onOpen }} />)
+    expect(screen.queryByTestId('league-settings-hub-advanced')).toBeNull()
+  })
+
+  it('a panel the page cannot draw (the invite sheet) still opens the old way', () => {
+    const c = cb()
+    render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={c} inlineEditor={editor((p) => p !== 'members').api} initialTab="members" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Manage' }))
+    expect(c.onOpenEditor).toHaveBeenCalledWith('members')
+  })
+
+  it('without an inline editor (other formats, for now) Edit keeps opening the separate editor and cards stay folded', () => {
+    const c = cb()
+    const { container } = render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={c} />)
+    fireEvent.click(within(container.querySelector('#af-lsh-waivers') as HTMLElement).getByRole('button', { name: 'Edit' }))
+    expect(c.onOpenEditor).toHaveBeenCalledWith('waivers')
+    expect(container.querySelectorAll('details.af-lsh-fold').length).toBeGreaterThan(0)
+  })
+})
+
+describe('a failing editor stays inside its card', () => {
+  it('shows a message in that card and the rest of the page keeps working', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    function Boom(): React.ReactElement { throw new Error('bad payload') }
+    const api = { canInline: () => true, render: (panel: string) => (panel === 'waivers' ? <Boom /> : <div data-testid={`fake-editor-${panel}`} />) }
+    const { container } = render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} inlineEditor={api} />)
+    fireEvent.click(within(container.querySelector('#af-lsh-waivers') as HTMLElement).getByRole('button', { name: 'Edit' }))
+    expect(screen.getByTestId('league-settings-inline-failed').textContent).toMatch(/could not load/)
+    // The page is still there: the tabs work and another editor opens.
+    fireEvent.click(within(container.querySelector('#af-lsh-general') as HTMLElement).getByRole('button', { name: 'Edit' }))
+    expect(screen.getByTestId('fake-editor-general')).toBeTruthy()
+    fireEvent.click(screen.getByRole('tab', { name: 'Members' }))
+    expect(screen.getByRole('tab', { name: 'Members' }).getAttribute('aria-selected')).toBe('true')
+    spy.mockRestore()
+  })
+})

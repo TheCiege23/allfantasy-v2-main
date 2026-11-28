@@ -378,3 +378,15 @@
 .af-lsh-datetime label { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .af-lsh-datetime label > span { font-size: 12px; font-weight: 700; color: var(--lsh-muted, #9fb2c9); }
 .af-lsh-datetime .af-lsh-step-input { font-size: 16px; padding: 0 10px; text-align: left; color-scheme: dark; }
+
+/*
+ * Editing in place (owner, 2026-11-28): the editor opens inside the card whose Edit was pressed, instead of
+ * replacing the Settings page. Its own head keeps a visible Done so nobody hunts for the way back.
+ */
+.af-lsh-editor { margin: 4px 14px 16px; border: 1px solid rgba(34, 211, 238, 0.35); border-radius: 14px; background: rgba(8, 15, 30, 0.55); overflow: hidden; }
+.af-lsh-editor-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--lsh-line, rgba(255, 255, 255, 0.08)); font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #67e8f9; }
+.af-lsh-editor-body { padding: 14px; min-width: 0; }
+@media (max-width: 560px) {
+  .af-lsh-editor { margin: 4px 8px 12px; }
+  .af-lsh-editor-body { padding: 10px; }
+}
