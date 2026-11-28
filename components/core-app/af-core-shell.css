@@ -87,6 +87,18 @@
  * their place however many leagues are above them. Opaque on purpose: tiles
  * scrolling underneath a transparent foot read as a rendering fault.
  */
+/* Create / import, above the leagues (2026-11-28). Same column as the foot, rule underneath instead of above. */
+.af-rail-adds {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  flex: 0 0 auto;
+  padding-bottom: 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+}
 .af-rail-foot {
   display: flex;
   flex-direction: column;
@@ -1265,6 +1277,7 @@
   }
   /* Inline with the row it used to sit under; the border and top padding were
      separating a COLUMN and read as a stray line lying on its side here. */
+  .af-rail-adds,
   .af-rail-foot,
   .af-nav-foot {
     flex-direction: row;
@@ -1275,6 +1288,7 @@
     border-top: 0;
     background: transparent;
   }
+  .af-rail-adds { padding-bottom: 0; margin-bottom: 0; border-bottom: 0; }
 }
 
 /* ---------------------------------------------------------------------------

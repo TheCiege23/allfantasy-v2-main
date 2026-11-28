@@ -2182,6 +2182,17 @@ function AfCoreShell(incoming: AfCoreShellProps) {
           scroll, but nothing is out of reach and no count is hidden behind a
           second screen.
         */}
+        {/* Create and import lead the rail (owner, 2026-11-28: "ppl may not be able to find it at the bottom"). */}
+        <div className="af-rail-adds" data-testid="af-rail-adds">
+        <Link href="/create-league" className="af-rail-tile af-rail-add" aria-label={copy('Create a league')}>
+          <span className="af-rail-foot-icon" aria-hidden>+</span>
+          <span className="af-rail-foot-copy"><strong>{copy('Create a league')}</strong><small>{copy('Build a custom league')}</small></span>
+        </Link>
+        <Link href="/import" className="af-rail-tile af-rail-add" aria-label={copy('Import a league')}>
+          <span className="af-rail-foot-icon" aria-hidden>↓</span>
+          <span className="af-rail-foot-copy"><strong>{copy('Import a league')}</strong><small>{copy('Connect a platform')}</small></span>
+        </Link>
+        </div>
         <div className="af-rail-scroll" id="af-rail-scroll" ref={railScrollRef} data-reorder={railDrag.reorderMode ? 'true' : undefined}>
           {railDrag.reorderMode && railOpen ? (
             <div className="af-rail-reorder-bar" role="status">
@@ -2450,14 +2461,6 @@ function AfCoreShell(incoming: AfCoreShellProps) {
           them. This is the half that makes removing the cap safe.
         */}
         <div className="af-rail-foot">
-        <Link href="/create-league" className="af-rail-tile af-rail-add" aria-label={copy('Create a league')}>
-          <span className="af-rail-foot-icon" aria-hidden>+</span>
-          <span className="af-rail-foot-copy"><strong>{copy('Create a league')}</strong><small>{copy('Build a custom league')}</small></span>
-        </Link>
-        <Link href="/import" className="af-rail-tile af-rail-add" aria-label={copy('Import a league')}>
-          <span className="af-rail-foot-icon" aria-hidden>↓</span>
-          <span className="af-rail-foot-copy"><strong>{copy('Import a league')}</strong><small>{copy('Connect a platform')}</small></span>
-        </Link>
 
         <Link
           href="/settings"
