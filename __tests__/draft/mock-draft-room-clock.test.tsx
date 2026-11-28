@@ -59,15 +59,24 @@ describe('mock room clock bar', () => {
     expect(screen.getAllByTestId('draft-room-mock-banner').length).toBeGreaterThan(0)
   })
 
-  it('on your turn it says so and shows the time left with its bar', async () => {
+  it('on your turn the bar does not repeat the header: no second "on the clock", timer or progress bar', async () => {
+    // 2026-11-28: the mock room matches the live room's simplify pass. The header shows who is on the clock and the
+    // time left with its bar; the phone clock bar adds only the pick (and, off your turn, how far away it is).
     // A restored draft always comes back paused; Resume puts you on the clock.
     seed({ status: 'paused', pausedRemainingMs: 15000, turnDeadlineMs: null })
     const { container } = render(<MockDraftSleeperRoomClient viewerId="viewer" />)
     fireEvent.click(await screen.findByTestId('mock-draft-resume'))
     await screen.findByTestId('mock-draft-pause')
-    expect(screen.getByTestId('mock-draft-clock-status')).toHaveTextContent('You are on the clock')
-    expect(screen.getByTestId('mock-draft-clock').textContent).toMatch(/^\d+s left$/)
-    expect(container.querySelector('.af-dr-clockbar-progress > span')).not.toBeNull()
+    expect(screen.getByTestId('mock-draft-current-pick')).toHaveTextContent('Pick #1')
+    expect(screen.queryByTestId('mock-draft-clock-status')).toBeNull()
+    expect(screen.queryByTestId('mock-draft-clock')).toBeNull()
+    expect(container.querySelector('.af-dr-clockbar-progress > span')).toBeNull()
+  })
+
+  it('the draft settings open from the "…" menu, not a gear in the bar', () => {
+    const src = readFileSync(resolve(__dirname, '../../components/mock-draft/MockDraftSleeperRoomClient.tsx'), 'utf8')
+    expect(src).toContain("{ id: 'draft-settings', label: mockCopy.settingsMenu, testId: 'mock-draft-menu-settings', onSelect: () => setSettingsOpen(true) }")
+    expect(src).not.toMatch(/onOpenDraftRoomSettings=\{\(\) => setSettingsOpen\(true\)\}/)
   })
 
   it('the inline mock board page paints its own dark ground and opts out of the light clamp', () => {
