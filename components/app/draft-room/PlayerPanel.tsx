@@ -247,9 +247,12 @@ function PlayerListCards({
   draftSport,
   aiRowBadges,
   simpleRoom = false,
+  auctionRoom = false,
 }: {
   /** Redraft snake room (Sleeper pass 5): no per-card Compare button. */
   simpleRoom?: boolean
+  /** An auction room: there is no "Draft" here, only Nominate on your turn (the simple room hides the dead button). */
+  auctionRoom?: boolean
   filtered: PlayerEntry[]
   draftedNames: Set<string>
   draftedPlayerIds?: ReadonlySet<string> | null
@@ -333,7 +336,7 @@ function PlayerListCards({
                 </button>
               }
               primaryAction={
-                canNominate && onNominateRequest ? (
+                simpleRoom && auctionRoom && !canNominate ? null : canNominate && onNominateRequest ? (
                   <button
                     type="button"
                     onClick={() => onNominateRequest(p)}
@@ -1536,6 +1539,7 @@ function PlayerPanelInner({
               return (
                 <PlayerListCards
                   simpleRoom={simpleRoom}
+                  auctionRoom={Boolean(onNominate)}
                   filtered={filtered}
                   draftedNames={draftedNames}
                   draftedPlayerIds={draftedIdsForRows}

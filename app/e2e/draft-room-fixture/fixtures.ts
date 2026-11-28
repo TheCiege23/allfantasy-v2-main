@@ -54,7 +54,8 @@ export function fixturePoolEntries() {
  * `longClock`: a 4-hour pick clock with 3h05m left, so the room shows the long-clock extras (the
  * wall-clock "due" time beside the countdown, the planner cards). Open `?clock=long` to get it.
  */
-export type FixtureOptions = { longClock?: boolean }
+/** `auction`: the same league as a redraft AUCTION, mid-bid on a nominated player (open `?draft=auction`). */
+export type FixtureOptions = { longClock?: boolean; auction?: boolean }
 
 export function buildFixtureSnapshot(nowMs: number, opts: FixtureOptions = {}): DraftSessionSnapshot {
   const timerSeconds = opts.longClock ? 4 * 3600 : 90
@@ -117,6 +118,34 @@ export function buildFixtureSnapshot(nowMs: number, opts: FixtureOptions = {}): 
     orphanRosterIds: [],
     aiManagerEnabled: false,
     orphanDrafterMode: 'cpu',
+    ...(opts.auction ? auctionFields(picks, nowMs) : {}),
+  }
+}
+
+/** A $200 auction: every made pick carries a price, a player is on the block and the viewer is not high bidder. */
+function auctionFields(picks: DraftPickSnapshot[], nowMs: number): Partial<DraftSessionSnapshot> {
+  const budgets: Record<string, number> = {}
+  for (const s of FIXTURE_SLOT_ORDER) budgets[s.rosterId] = 200
+  picks.forEach((p, i) => {
+    p.amount = Math.max(1, 62 - i * 4)
+    budgets[p.rosterId] -= p.amount
+  })
+  const high = FIXTURE_SLOT_ORDER.find((s) => s.rosterId !== VIEWER_ROSTER)!
+  const state = {
+    nominationOrderIndex: MADE % TEAMS,
+    currentNomination: { playerName: PLAYERS[MADE][0], position: PLAYERS[MADE][1], team: PLAYERS[MADE][2], playerId: `fx-p-${MADE + 1}` },
+    currentBid: 18,
+    currentBidderRosterId: high.rosterId,
+    bidTimerEndAt: new Date(nowMs + 12_000).toISOString(),
+    minNextBid: 19,
+  }
+  // As the engine does: in an auction the "on the clock" manager is whoever nominates.
+  const nominator = FIXTURE_SLOT_ORDER[state.nominationOrderIndex]
+  const overall = picks.length + 1
+  return {
+    draftType: 'auction',
+    currentPick: { overall, round: Math.ceil(overall / TEAMS), slot: nominator.slot, rosterId: nominator.rosterId, displayName: nominator.displayName, pickLabel: `${Math.ceil(overall / TEAMS)}.${String(((overall - 1) % TEAMS) + 1).padStart(2, '0')}` },
+    auction: { draftType: 'auction', budgetPerTeam: 200, budgets, auctionState: state, minBidIncrement: 1, nominationOrder: FIXTURE_SLOT_ORDER },
   }
 }
 

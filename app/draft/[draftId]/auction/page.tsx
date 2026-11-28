@@ -54,6 +54,7 @@ export default async function AuctionDraftPage({
         isCommissioner={context.isCommissioner}
         formatType={context.formatType}
         leagueType={context.leagueType}
+        draftType={context.draftType}
         leagueFacts={leagueFacts}
       />
     </div>

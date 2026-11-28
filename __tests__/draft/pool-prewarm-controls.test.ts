@@ -904,7 +904,8 @@ describe('Invariant 22d: DraftRoomPageClient wires DraftTopBar menu props correc
     expect(block).toContain('handleCopyInvite')
   })
   it('onTradesClick is wired to openPickTradePanel', () => {
-    expect(pageClientSrc).toContain('onTradesClick={openPickTradePanel}')
+    // 2026-11-28: every room but the simple redraft AUCTION room (an auction has no picks to trade).
+    expect(pageClientSrc).toContain('onTradesClick={simpleRoom && draftRoomState.isAuction ? undefined : openPickTradePanel}')
   })
   it('onResync is passed exactly once to DraftTopBar (no duplicate prop)', () => {
     // Count occurrences of onResync={handleResync} in the DraftTopBar JSX block
