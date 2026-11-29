@@ -15,6 +15,7 @@ import {
 } from '@/lib/waivers/dailyWaiverSchedule'
 import { getLeagueWaiverState } from './waiver-state-service'
 import { activeDropHolds, loadChopReleaseDropRows, loadDroppedPlayerHold } from './dropped-player-waivers'
+import { loadCommissionerDropRows } from './commissionerDropReleases'
 import { droppedPlayerHoldPolicy, type DroppedPlayerHoldPolicy } from './hold-by-position'
 import { parseWaiverEngineConfig } from './waiver-engine-config'
 
@@ -94,8 +95,10 @@ export async function isPlayerInDropHold(
     select: { processedAt: true },
   })
   if (isWithinDropHold(recent?.processedAt ? new Date(recent.processedAt) : null, now, holdHours)) return true
-  // A Guilly chop released him: held like a drop (lib/waiver-wire/dropped-player-waivers.ts header).
-  return activeDropHolds(await loadChopReleaseDropRows(leagueId, since, [playerId]), now, holdHours).size > 0
+  // A Guilly chop or a commissioner released him: held like a drop (dropped-player-waivers.ts header,
+  // commissionerDropReleases.ts).
+  const released = [...(await loadChopReleaseDropRows(leagueId, since, [playerId])), ...(await loadCommissionerDropRows(leagueId, since, [playerId]))]
+  return activeDropHolds(released, now, holdHours).size > 0
 }
 
 /**

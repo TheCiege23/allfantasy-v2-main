@@ -10,6 +10,8 @@
 
 import { Component, createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { CommissionerMemberTools, ResetDraftAction } from './CommissionerMemberTools'
+import { ScheduleToolsCard } from '@/components/league-settings/ScheduleToolsCard'
 import { timeZoneShortName, utcToWallClock, wallClockToUtc } from '@/lib/timezone'
 import './league-settings-hub.css'
 import {
@@ -1053,6 +1055,64 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
   const [groupOpen, setGroupOpen] = useState(false)
   const tasks = data.commissionerTasks
   const count = tasks ? tasks.cards.length + tasks.overflow.length : 0
+  // Redraft's Sleeper layout (owner, 2026-11-28, step 4a): the tools themselves, in Sleeper's order, rather than a
+  // list of links to them — Schedule and Line-ups, Member Settings, Draft — then everything only AllFantasy has.
+  const sleeperLayout = useContext(HubInline) != null && !data.importedFrom
+  const needsCard = (
+    <Card id="needs" title={tasks && count ? `Needs you · ${count}` : 'Needs you'} sub="What needs you in this league, most urgent first.">
+      {tasks === undefined ? (
+        <Loading lines={2} />
+      ) : tasks === null ? (
+        <p className="af-lsh-empty">{t('Could not load what needs you. Try again in a minute.')}</p>
+      ) : count === 0 ? (
+        <p className="af-lsh-empty" data-testid="hub-tasks-empty">{t('Nothing needs you right now.')}</p>
+      ) : (
+        <div className="af-lsh-list">
+          {tasks.cards.map((c) => <TaskRow key={c.id} card={c} />)}
+          {showAll ? tasks.overflow.map((c) => <TaskRow key={c.id} card={c} />) : null}
+          {tasks.overflow.length && !showAll ? (
+            <div className="af-lsh-row">
+              <button type="button" className="af-lsh-btn" data-size="sm" data-variant="ghost" onClick={() => setShowAll(true)}>
+                {t(`Show ${tasks.overflow.length} more`)}
+              </button>
+            </div>
+          ) : null}
+        </div>
+      )}
+    </Card>
+  )
+  if (sleeperLayout) {
+    return (
+      <div data-testid="league-settings-hub-commissioner" data-layout="sleeper" style={{ display: 'contents' }}>
+        <Card id="schedule" title="Schedule and Line-ups" sub="Randomize the season, or set who plays whom in any week.">
+          <div className="af-lsh-card-body" data-testid="hub-schedule-tools">
+            <ScheduleToolsCard leagueId={data.leagueId} />
+          </div>
+        </Card>
+        <Card id="members" title="Member Settings" sub="Pick a team: lock its roster, edit its lineup and record, add or drop players.">
+          <CommissionerMemberTools leagueId={data.leagueId} onOpenEditor={cb.onOpenEditor} />
+        </Card>
+        <Card id="draftreset" title="Draft">
+          <ResetDraftAction leagueId={data.leagueId} />
+        </Card>
+        {needsCard}
+        <Card id="afcommish" title="AllFantasy Commissioner" sub="Tools only AllFantasy has.">
+          <HubLinks links={SEASON_LINKS.filter((l) => l.testid !== 'hub-edit-lineups' && l.testid !== 'hub-lock-roster')} cb={cb} />
+          <HubLinks links={SCHEDULE_LINKS.filter((l) => l.testid !== 'hub-edit-schedule')} cb={cb} />
+        </Card>
+        <Card id="options" title="League options" sub="The same settings as League Setup, with the editors that change them.">
+          {data.afOptions === undefined ? <Loading lines={2} /> : data.afOptions.length ? <AfOptionRows options={data.afOptions} cb={cb} canOpen /> : null}
+          <HubLinks links={withoutAfDuplicates(leagueOptionLinks(data.kind, data.leagueId), data.afOptions)} cb={cb} />
+        </Card>
+        <Card id="rivalry" title="Rivalry Week" sub="Pick a week and pair each team with its biggest rival.">
+          {slots?.rivalryWeek ?? null}
+        </Card>
+        <Card id="storyline" title="Storyline" sub="How Chimmy tells your season in the league chat.">
+          {slots?.storyline ?? <p className="af-lsh-empty">{t('Storyline loads here on the league page.')}</p>}
+        </Card>
+      </div>
+    )
+  }
   return (
     // `display: contents` keeps the cards direct items of `.af-lsh-stack`, so they get its gap.
     <div data-testid="league-settings-hub-commissioner" style={{ display: 'contents' }}>

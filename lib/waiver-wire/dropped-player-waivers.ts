@@ -12,8 +12,9 @@
  *
  * The drop is read from `WaiverTransaction.dropPlayerId` / `processedAt`, which every native drop
  * writes: the instant add/drop (free-agent-service.ts) and an awarded claim (process-engine.ts).
- * Trades move players between rosters and free nobody, and there is no commissioner remove-player
- * path on the waiver wire, so neither needs a hold of its own.
+ * Trades move players between rosters and free nobody, so they need no hold of their own. A COMMISSIONER'S
+ * drop (Commissioner Tools, 2026-11-29) does: it is read from lib/waiver-wire/commissionerDropReleases.ts and
+ * held exactly like a manager's drop, by the waiver run too.
  *
  * 🛑 A GUILLY CHOP IS A DROP TOO, AND IT WRITES NO `WaiverTransaction`. The chop releases the chopped
  * team's players by stamping `droppedAt` on their rows (lib/guillotine/nativeGuillotineWeek.ts) and
@@ -42,6 +43,7 @@
  * The position is read from the player tables; a player whose position cannot be found takes the
  * league period. FCFS still has no hold for anyone.
  */
+import { loadCommissionerDropRows } from './commissionerDropReleases'
 import { choppedPlayersAreFreeAgents, readFreeAgencyFromWeek } from '@/lib/guillotine/freeAgencyFromWeek'
 import { prisma } from '@/lib/prisma'
 import { ourIdOrSleeperIdWhere } from '@/lib/player-identity/externalIdNamespace'
@@ -241,8 +243,12 @@ export async function loadDroppedPlayerHolds(
     },
     select: { dropPlayerId: true, processedAt: true, rosterId: true },
   })
+  // A commissioner's drop is held like a manager's, by the waiver run too (lib/waiver-wire/commissionerDropReleases.ts).
+  const commissionerDrops = await loadCommissionerDropRows(leagueId, since, opts.playerIds)
   const rows: DropRow[] =
-    opts.includeChopReleases === false ? drops : [...drops, ...(await loadChopReleaseDropRows(leagueId, since, opts.playerIds))]
+    opts.includeChopReleases === false
+      ? [...drops, ...commissionerDrops]
+      : [...drops, ...commissionerDrops, ...(await loadChopReleaseDropRows(leagueId, since, opts.playerIds))]
   if (Object.keys(policy.byPosition).length === 0) return activeDropHolds(rows, now, policy.hours)
   const ids = [...new Set(rows.map((r) => r.dropPlayerId).filter((id): id is string => Boolean(id)))]
   const positions = await loadDroppedPlayerPositions(ids, policy.sport)
