@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ChevronRight, ClipboardList, Lock, UserMinus, UserPlus } from 'lucide-react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { ChimmySeatCard } from './ChimmySeatCard'
 
 /**
  * Commissioner Tools › Member Settings, in Sleeper's layout (owner, 2026-11-28, step 4a): the league's teams on the
@@ -173,6 +174,7 @@ export function CommissionerMemberTools({ leagueId, onOpenEditor }: { leagueId: 
             </button>
           ))}
           {note ? <p className="af-lsh-note" data-tone={note.tone} role="status">{note.text}</p> : null}
+          <ChimmySeatCard leagueId={leagueId} rosterId={team.id} teamName={team.name} />
         </div>
       ) : null}
     </div>

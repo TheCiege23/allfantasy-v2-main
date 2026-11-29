@@ -33,6 +33,8 @@ import {
   isAutopilotStyle,
   isAutopilotTradeMode,
   autopilotTradeMode,
+  autopilotMakesWaiverMoves,
+  managedSetsLineups,
   type AutopilotTradeMode,
   managedForOwner,
   planBestLineup,
@@ -44,8 +46,8 @@ import {
 import { isSeatPlaceholderUserId } from '@/lib/orphan-ai-manager/orphan-platform-ids'
 import { AUTO_HANDOVER_KEY, parseAutoHandover, readAutoHandover, teamsToHandOver, type AutoHandoverRule } from './autoHandover'
 import { loadOwnerLastActions } from '@/lib/commissioner-hub/ownerLastAction'
-import { isNpcDraftPersonalityId } from '@/lib/live-draft-engine/npcDraftPersonalityTypes'
-import { MANAGER_PERSONALITY_OPTIONS, resolveManagerProfile } from './managerProfile'
+import { isNpcDraftPersonalityId, type NpcDraftPersonalityId } from '@/lib/live-draft-engine/npcDraftPersonalityTypes'
+import { MANAGER_PERSONALITY_OPTIONS, resolveManagerProfile, resolvePersonalityChoice } from './managerProfile'
 
 /**
  * Inactive manager mode (./inactiveManagerMode.ts): the commissioner's view and switch, the owner's
@@ -117,13 +119,13 @@ export type InactiveManagerTeam = {
    * COMMISSIONER-ONLY (owner decision 2026-11-25): this view is only ever served behind
    * `canCommissionerAct`, and the personality must not be added to any member-facing payload.
    */
-  chimmy: { personality: string; label: string; summary: string; trades: AutopilotTradeMode } | null
+  chimmy: { personality: string; label: string; summary: string; trades: AutopilotTradeMode; waivers: boolean; lineups: boolean } | null
 }
 
 function chimmyViewFor(rosterId: string, entry: ManagedLineup | undefined): InactiveManagerTeam['chimmy'] {
   if (!entry?.autopilot) return null
   const p = resolveManagerProfile({ rosterId, style: entry.autopilot.style, savedPersonality: entry.autopilot.personality })
-  return { personality: p.personality, label: p.label, summary: p.summary, trades: autopilotTradeMode(entry) }
+  return { personality: p.personality, label: p.label, summary: p.summary, trades: autopilotTradeMode(entry), waivers: autopilotMakesWaiverMoves(entry), lineups: managedSetsLineups(entry) }
 }
 
 export async function readInactiveManagerView(
@@ -239,9 +241,9 @@ export async function setInactiveManagerMode(leagueId: string, userId: string, r
  * turns on inactive manager mode for the team; turning it off leaves lineup management running, which
  * is free and is switched off on its own.
  */
-export async function setChimmyAutopilot(leagueId: string, userId: string, rosterId: unknown, style: unknown): Promise<SwitchResult & { style?: string | null }> {
+export async function setChimmyAutopilot(leagueId: string, userId: string, rosterId: unknown, style: unknown, opts?: { personality?: unknown }): Promise<SwitchResult & { style?: string | null }> {
   if (!(await isElevatedCommissioner(leagueId, userId))) return { ok: false, status: 403, error: 'Forbidden' }
-  return applyChimmyAutopilot(leagueId, userId, rosterId, style)
+  return applyChimmyAutopilot(leagueId, userId, rosterId, style, opts)
 }
 
 /**
@@ -291,8 +293,15 @@ export async function applyChimmyAutopilot(
     changed = true
     const base = entry ?? { since: now, byUserId: userId, ownerUserId: roster.platformUserId ?? null }
     // A personality already on the team is kept: a later style change or handover never swaps the manager.
-    const personality = entry?.autopilot?.personality ?? (isNpcDraftPersonalityId(opts?.personality) ? opts.personality : undefined)
-    return { ...current, [rosterId]: { ...base, autopilot: { style: nextStyle, since: entry?.autopilot?.since ?? now, byUserId: userId, ...(personality ? { personality } : {}), ...(entry?.autopilot?.trades ? { trades: entry.autopilot.trades } : {}) } } }
+    const personality = entry?.autopilot?.personality ?? resolvePersonalityChoice(opts?.personality) ?? undefined
+    const kept = entry?.autopilot
+    return { ...current, [rosterId]: { ...base, autopilot: {
+      style: nextStyle, since: kept?.since ?? now, byUserId: userId,
+      ...(personality ? { personality } : {}),
+      ...(kept?.trades ? { trades: kept.trades } : {}),
+      ...(typeof kept?.waivers === 'boolean' ? { waivers: kept.waivers } : {}),
+      ...(typeof kept?.lineups === 'boolean' ? { lineups: kept.lineups } : {}),
+    } } }
   })
   if (overFree) {
     return { ok: false, status: 402, error: `Chimmy runs ${CHIMMY_FREE_TEAMS} team for free. AF Pro or AF Supreme lets it run up to ${CHIMMY_MANAGER_LIMIT}.` }
@@ -547,20 +556,59 @@ export const PERSONALITY_ACTION = 'chimmy_autopilot.personality'
 export async function setChimmyPersonality(leagueId: string, userId: string, rosterId: unknown, personality: unknown): Promise<{ ok: true; personality: string } | { ok: false; status: number; error: string }> {
   if (!(await isElevatedCommissioner(leagueId, userId))) return { ok: false, status: 403, error: 'Forbidden' }
   if (typeof rosterId !== 'string' || !rosterId) return { ok: false, status: 400, error: 'Name a team.' }
-  if (!isNpcDraftPersonalityId(personality)) return { ok: false, status: 400, error: 'Choose a manager style from the list.' }
+  const chosen = resolvePersonalityChoice(personality)
+  if (!chosen) return { ok: false, status: 400, error: 'Choose a manager style from the list, or Random.' }
+  personality = chosen
   let found = false
   let changed = false
   await updateManaged(leagueId, (current) => {
     const entry = current[rosterId]
     if (!entry?.autopilot) return null
     found = true
-    if (entry.autopilot.personality === personality) return null
+    if (entry.autopilot.personality === chosen) return null
     changed = true
-    return { ...current, [rosterId]: { ...entry, autopilot: { ...entry.autopilot, personality } } }
+    return { ...current, [rosterId]: { ...entry, autopilot: { ...entry.autopilot, personality: chosen } } }
   })
   if (!found) return { ok: false, status: 409, error: 'Chimmy is not running that team.' }
-  if (changed) await logAction({ leagueId, userId, actionType: PERSONALITY_ACTION, entityType: 'roster', entityId: rosterId, metadata: { rosterId, personality } })
-  return { ok: true, personality }
+  if (changed) await logAction({ leagueId, userId, actionType: PERSONALITY_ACTION, entityType: 'roster', entityId: rosterId, metadata: { rosterId, personality: chosen } })
+  return { ok: true, personality: chosen }
+}
+
+export const ACTIONS_ACTION = 'chimmy_autopilot.actions'
+
+/**
+ * Commissioner or co-commissioner: what a Chimmy team may do besides trades (owner, 2026-11-29: "the ability to
+ * toggle CI sending and receiving trades, making waiver moves, etc."). Trades keep their own three-way mode.
+ */
+export async function setChimmyActions(
+  leagueId: string,
+  userId: string,
+  rosterId: unknown,
+  actions: unknown,
+): Promise<{ ok: true; waivers: boolean; lineups: boolean } | { ok: false; status: number; error: string }> {
+  if (!(await isElevatedCommissioner(leagueId, userId))) return { ok: false, status: 403, error: 'Forbidden' }
+  if (typeof rosterId !== 'string' || !rosterId) return { ok: false, status: 400, error: 'Name a team.' }
+  const a = actions && typeof actions === 'object' ? (actions as Record<string, unknown>) : null
+  const patch: { waivers?: boolean; lineups?: boolean } = {}
+  if (typeof a?.waivers === 'boolean') patch.waivers = a.waivers
+  if (typeof a?.lineups === 'boolean') patch.lineups = a.lineups
+  if (Object.keys(patch).length === 0) return { ok: false, status: 400, error: 'Say whether Chimmy makes waiver moves or sets lineups.' }
+  let found = false
+  let changed = false
+  let result = { waivers: true, lineups: true }
+  await updateManaged(leagueId, (current) => {
+    const entry = current[rosterId]
+    if (!entry?.autopilot) return null
+    found = true
+    const next = { ...entry, autopilot: { ...entry.autopilot, ...patch } }
+    result = { waivers: autopilotMakesWaiverMoves(next), lineups: managedSetsLineups(next) }
+    if (result.waivers === autopilotMakesWaiverMoves(entry) && result.lineups === managedSetsLineups(entry)) return null
+    changed = true
+    return { ...current, [rosterId]: next }
+  })
+  if (!found) return { ok: false, status: 409, error: 'Chimmy is not running that team.' }
+  if (changed) await logAction({ leagueId, userId, actionType: ACTIONS_ACTION, entityType: 'roster', entityId: rosterId, metadata: { rosterId, ...patch } })
+  return { ok: true, ...result }
 }
 
 export const NEW_OWNER_ENDED_ACTION = 'inactive_manager_mode.ended_new_owner'
@@ -724,7 +772,15 @@ export async function runInactiveManagerLineups(opts?: { limit?: number; deadlin
       }))
       for (const _ of endedForNewOwner) skip('new_owner')
       const managedEntries = readManagedLineups(league.settings)
-      const managed = Object.keys(managedEntries).filter((id) => !endedForNewOwner.has(id))
+      const managed = Object.keys(managedEntries).filter((id) => {
+        if (endedForNewOwner.has(id)) return false
+        // The commissioner switched lineups off for this Chimmy team (step 4c): leave its lineup alone.
+        if (!managedSetsLineups(managedEntries[id])) {
+          skip('lineups_off')
+          return false
+        }
+        return true
+      })
       const status = String(league.status ?? league.lifecycleState ?? '').toLowerCase()
       const week = leagueWeekFromSettings(league.settings)
       const season = league.season
@@ -898,7 +954,10 @@ export async function runAutopilotWaivers(opts?: { limit?: number; deadline?: nu
         return [] as string[]
       }))
         : new Set<string>()
-      const running = autopilotRosterIds(managed).filter((id) => !endedForNewOwner.has(id))
+      const onAutopilot = autopilotRosterIds(managed).filter((id) => !endedForNewOwner.has(id))
+      // The commissioner switched waiver moves off for this Chimmy team (step 4c).
+      const running = onAutopilot.filter((id) => autopilotMakesWaiverMoves(managed[id]))
+      if (running.length < onAutopilot.length) skip('waivers_off', onAutopilot.length - running.length)
       if (running.length === 0) continue
       // Without the plan only the free team runs; a league that lost its plan keeps its first team.
       const entitled = await autopilotEntitled(league.userId)

@@ -90,6 +90,20 @@ const PERSONALITY_TRAITS: Record<NpcDraftPersonalityId, PersonalityTraits> = {
 export const MANAGER_PERSONALITY_OPTIONS: ReadonlyArray<{ id: NpcDraftPersonalityId; label: string; summary: string }> =
   NPC_DRAFT_PERSONALITIES.map((id) => ({ id, label: PERSONALITY_TRAITS[id].label, summary: PERSONALITY_TRAITS[id].summary }))
 
+/** "Random" (owner, 2026-11-29: "assign the personality either by dropdown or randomizer"). */
+export const RANDOM_PERSONALITY = 'random'
+
+/**
+ * A personality the commissioner chose: a listed id, or `random` — rolled HERE, once, and saved like any
+ * other choice, so the team keeps one manager rather than a new one every hourly run. Null for anything else.
+ */
+export function resolvePersonalityChoice(choice: unknown, roll: () => number = Math.random): NpcDraftPersonalityId | null {
+  if (isNpcDraftPersonalityId(choice)) return choice
+  if (choice !== RANDOM_PERSONALITY) return null
+  const ids = MANAGER_PERSONALITY_OPTIONS.map((o) => o.id)
+  return ids[Math.min(ids.length - 1, Math.floor(roll() * ids.length))] ?? null
+}
+
 function hash(input: string): number {
   let h = 0
   for (let i = 0; i < input.length; i += 1) h = (h * 31 + input.charCodeAt(i)) >>> 0
