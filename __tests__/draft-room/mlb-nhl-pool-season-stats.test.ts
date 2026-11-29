@@ -128,9 +128,36 @@ describe('MLB / NHL Proj/G column', () => {
     expect(projFor('MLB', 'OF', 0)).toBeNull()
   })
 
-  it('is not attached for NBA', () => {
-    const entry = normalizeDraftPlayer({ name: 'Example', position: 'PG', team: 'BOS', afProjectionPerGame: 40 }, 'NBA')
+  it('is not attached for NFL, which carries its own projection splits', () => {
+    const entry = normalizeDraftPlayer({ name: 'Example', position: 'WR', team: 'BUF', afProjectionPerGame: 14 }, 'NFL')
     expect((entry.display.stats as Record<string, unknown>).projectedPointsPerGame).toBeUndefined()
+  })
+})
+
+/*
+ * 2026-11-29: NBA, soccer and college football Proj read the NFL season-total `projectedPoints`, which no
+ * non-NFL pool entry carries, so the column was "—" for every player while the AF number sat in
+ * `projectedPointsPerGame` (and NBA's was never loaded at all). Every non-NFL sport now shows Proj/G.
+ */
+describe('NBA, soccer and college football Proj/G column', () => {
+  const cases: Array<[string, string, number, number]> = [
+    ['NBA', 'PG', 41.237, 41.24],
+    ['SOCCER', 'FWD', 9.5, 9.5],
+    ['SOCCER', 'D', 6, 6],
+    ['SOCCER', 'GK', 7.25, 7.25],
+    ['NCAAF', 'QB', 22.1, 22.1],
+    ['NCAAF', 'K', 8, 8],
+  ]
+  it.each(cases)('%s %s shows the AF projection per game', (sport, position, afProjectionPerGame, want) => {
+    const entry = normalizeDraftPlayer({ name: 'Example', position, team: 'XYZ', afProjectionPerGame }, sport)
+    const col = getDraftStatColumnsForSport(sport, { position }).find((c) => c.key.endsWith('proj') || c.key === 'proj_pts')!
+    expect(col.label).toBe('Proj/G')
+    expect(getStatValueForDraftPlayer(entry as unknown as DraftStatPlayerSource, col)).toBe(want)
+  })
+  it.each(['NBA', 'SOCCER', 'NCAAF'])('%s stays empty without a projection', (sport) => {
+    const entry = normalizeDraftPlayer({ name: 'Example', position: sport === 'NBA' ? 'PG' : sport === 'SOCCER' ? 'FWD' : 'QB', team: 'XYZ' }, sport)
+    const col = getDraftStatColumnsForSport(sport, { position: sport === 'NBA' ? 'PG' : sport === 'SOCCER' ? 'FWD' : 'QB' }).find((c) => c.label === 'Proj/G')!
+    expect(getStatValueForDraftPlayer(entry as unknown as DraftStatPlayerSource, col)).toBeNull()
   })
 })
 
