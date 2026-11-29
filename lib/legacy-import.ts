@@ -43,10 +43,10 @@ export function detectSpecialtyFormat(league: SleeperLeague): string {
    * This used to return 'draft_only' for it, which hid every Chopped season from career results
    * (`isResultRow` drops draft_only) even though this same file imports its survival evidence for
    * type 3. Same reading as lib/league-import/sleeper/survivalEvidence.ts and the main importer
-   * (canonicalImportNormalizer). A "survivor" name keeps survivor: that is a different format a
-   * commissioner can run on top of the chop, and the main importer makes the same call.
+   * (canonicalImportNormalizer). The platform's type beats the name, "survivor" included — the
+   * survivor-named Chopped leagues measured in production were plain Chopped leagues.
    */
-  if (Number(settings.type) === 3 && !name.includes('survivor')) return 'guillotine';
+  if (Number(settings.type) === 3) return 'guillotine';
   
   // Check name patterns for specialty leagues
   const guillotinePatterns = ['guillotine', 'guillo', 'survivor elimination', 'last man standing', 'elimination league'];

@@ -8,7 +8,7 @@ import { prisma } from '@/lib/prisma'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
 import { getOrCreateDraftSession } from '@/lib/live-draft-engine/DraftSessionService'
 import type { CanonicalImportBundle, ImportProvider, NormalizedImportResult } from './types'
-import { leagueTypeForUpdate } from './leagueTypeWrite'
+import { holdStoredConceptWhenUnconfident, leagueTypeForUpdate } from './leagueTypeWrite'
 import { bootstrapLeagueFromImport } from './LeagueCreationBootstrapService'
 import { mergeCanonicalBundleIntoLeagueSettingsJson } from '@/lib/league-import/ImportedLeagueCommitService'
 import { SETTINGS_SNAPSHOT_VERSION } from '@/lib/league-contract/types'
@@ -297,7 +297,12 @@ export async function applyImportedLeagueToExistingLeague(args: {
   const currentSettings = (league.settings as Record<string, unknown>) ?? {}
   let nextSettings = buildNextLeagueSettings(currentSettings, args.normalized, args.provider, apply)
   if (args.canonicalBundle) {
-    nextSettings = mergeCanonicalBundleIntoLeagueSettingsJson(nextSettings, args.canonicalBundle)
+    nextSettings = holdStoredConceptWhenUnconfident({
+      existing: true,
+      merged: mergeCanonicalBundleIntoLeagueSettingsJson(nextSettings, args.canonicalBundle),
+      existingSettings: currentSettings,
+      leagueTypeConfident: args.canonicalBundle.leagueTypeConfident,
+    })
   }
   const updateData: Record<string, unknown> = {
     settings: nextSettings,
