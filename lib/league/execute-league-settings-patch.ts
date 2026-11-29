@@ -1112,6 +1112,17 @@ export async function executeLeagueSettingsPatch(
 
   const updatedFieldNames: string[] = []
 
+  /*
+   * IR spots live in the saved roster layout, which is what lineups are checked against; the column is a summary
+   * of it (lib/roster-engine/irSlotsColumn.ts). Write the layout first, through the roster editor's writer, so a
+   * count the layout refuses leaves both unchanged.
+   */
+  if (body.irSlots != null && Number.isFinite(Number(body.irSlots)) && isNativePlatform(league.platform)) {
+    const { applyIrSlotsToRosterLayout } = await import('@/lib/roster-engine/irSlotsColumn')
+    const refused = await applyIrSlotsToRosterLayout(leagueId, Number(body.irSlots), actorUserId)
+    if (refused) return jsonError(refused, 400)
+  }
+
   const { data: leaguePatch, keys: leagueKeys } = buildLeagueUpdateFromBody(body)
   if (typeof body.leagueType === 'string' && isNativePlatform(league.platform)) {
     Object.assign(leaguePatch, nativeFormatPatch(body.leagueType, league.settings))
@@ -1482,6 +1493,8 @@ export async function executeLeagueSettingsPatch(
     'customDailyWaivers',
     'waiverProcessTime',
     'waiverSchedule',
+    // The hub's bench-drop toggle sets the waiver engine's enforced rule (commissioner-settings-derived-sync.ts).
+    'preventBenchDrops',
   ])
   // One taxi squad size: roster legality reads the column just saved, taxi moves read the dynasty config.
   if (leagueKeys.includes('taxiSlots')) await syncTaxiSlotsToDynastyConfig(leagueId, body.taxiSlots)
