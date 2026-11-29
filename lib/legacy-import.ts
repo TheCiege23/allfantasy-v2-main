@@ -34,9 +34,19 @@ function inferLeagueType(league: SleeperLeague): string {
   return 'Redraft';
 }
 
-function detectSpecialtyFormat(league: SleeperLeague): string {
+export function detectSpecialtyFormat(league: SleeperLeague): string {
   const name = (league.name || '').toLowerCase();
   const settings = (league as any)?.settings || {};
+
+  /*
+   * 🛑 SLEEPER `settings.type === 3` IS CHOPPED — SLEEPER'S NATIVE GUILLOTINE — NOT "DRAFT ONLY".
+   * This used to return 'draft_only' for it, which hid every Chopped season from career results
+   * (`isResultRow` drops draft_only) even though this same file imports its survival evidence for
+   * type 3. Same reading as lib/league-import/sleeper/survivalEvidence.ts and the main importer
+   * (canonicalImportNormalizer). A "survivor" name keeps survivor: that is a different format a
+   * commissioner can run on top of the chop, and the main importer makes the same call.
+   */
+  if (Number(settings.type) === 3 && !name.includes('survivor')) return 'guillotine';
   
   // Check name patterns for specialty leagues
   const guillotinePatterns = ['guillotine', 'guillo', 'survivor elimination', 'last man standing', 'elimination league'];
@@ -63,11 +73,6 @@ function detectSpecialtyFormat(league: SleeperLeague): string {
   // Check settings for best ball indicator
   if (settings.best_ball === 1 || settings.bestball === 1) {
     return 'bestball';
-  }
-  
-  // Check for draft-only (no rosters after draft)
-  if (settings.type === 3) {
-    return 'draft_only';
   }
   
   return 'standard';
