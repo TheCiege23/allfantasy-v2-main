@@ -1011,7 +1011,7 @@ export default async function AfCorePage({
       return (
         imageOf(l as unknown as Dash34LeagueRow) ??
         // No custom image: the AF sport crest for this league's sport and type, then the type's cover.
-        getLeagueCrestUrl(typeKey, l.sport ?? null) ??
+        getLeagueCrestUrl(typeKey, l.sport ?? null, l.settings) ??
         getLeagueTypeMedia(typeKey).defaultLeagueImageUrl
       )
     })(),

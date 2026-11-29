@@ -11,7 +11,7 @@ const SPORTS = ['NFL', 'NBA', 'MLB', 'NHL', 'NCAAF', 'NCAAB', 'SOCCER']
 const LEAGUE_TYPES = [
   'redraft', 'dynasty', 'keeper', 'best_ball', 'devy', 'c2c', 'guillotine', 'survivor',
   'survivor_guillotine', 'zombie', 'big_brother', 'king_of_the_hill', 'pirate', 'tournament',
-  'salary_cap', 'idp',
+  'salary_cap', 'idp', 'merged_devy', 'efl',
 ]
 const DRAFT_TYPES = ['snake', 'linear', 'auction', 'rookie', 'supplemental', 'mock', 'offline', 'auto']
 
@@ -23,6 +23,27 @@ describe('league crests', () => {
     expect(getLeagueCrestUrl('bestball', 'nba')).toBe('/crests/leagues/nba/best_ball.webp')
     expect(getLeagueCrestUrl('merged_devy_c2c', 'NCAAF')).toBe('/crests/leagues/ncaaf/c2c.webp')
     expect(getLeagueCrestUrl('koth', 'MLB')).toBe('/crests/leagues/mlb/king_of_the_hill.webp')
+  })
+
+  it('gives EFL its own crest from the stored `efl` concept and the EFL Dynasty spellings', () => {
+    expect(getLeagueCrestUrl('efl', 'NFL')).toBe('/crests/leagues/nfl/efl.webp')
+    expect(getLeagueCrestUrl('efl_dynasty', 'NFL')).toBe('/crests/leagues/nfl/efl.webp')
+    expect(getLeagueCrestUrl('merged-devy', 'NBA')).toBe('/crests/leagues/nba/merged_devy.webp')
+  })
+
+  it('uses the confirmed concept over the base-format column for EFL, Pirate and Survivor Guilly', () => {
+    const confirmed = (type: string) => ({ leagueTypeConfirmation: { type } })
+    expect(getLeagueCrestUrl('dynasty', 'NFL', confirmed('efl'))).toBe('/crests/leagues/nfl/efl.webp')
+    expect(getLeagueCrestUrl('redraft', 'NFL', confirmed('pirate'))).toBe('/crests/leagues/nfl/pirate.webp')
+    expect(getLeagueCrestUrl('guillotine', 'NBA', confirmed('survivor_guillotine'))).toBe(
+      '/crests/leagues/nba/survivor_guillotine.webp',
+    )
+    const eflPin = {
+      conceptRules: { extensions: { commissionerTemplate: { id: 'efl_promotion_relegation_dynasty', version: '1.1.0' } } },
+    }
+    expect(getLeagueCrestUrl('dynasty', 'NFL', eflPin)).toBe('/crests/leagues/nfl/efl.webp')
+    // No confirmation and no pin: the column decides, as before.
+    expect(getLeagueCrestUrl('dynasty', 'NFL', {})).toBe('/crests/leagues/nfl/dynasty.webp')
   })
 
   it('returns null for an unknown sport or league type, so callers keep their fallback', () => {

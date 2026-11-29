@@ -24,7 +24,7 @@ export function LeagueTypeIcon({
   })
   const media = getLeagueTypeMedia(typeKey)
   // The AF sport crest when the sport is known, else the league type's cover.
-  const iconSrc = getLeagueCrestUrl(typeKey, league.sport) ?? media.defaultLeagueImageUrl
+  const iconSrc = getLeagueCrestUrl(typeKey, league.sport, league.settings) ?? media.defaultLeagueImageUrl
 
   return (
     <img

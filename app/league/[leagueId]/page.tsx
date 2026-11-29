@@ -505,7 +505,7 @@ export default async function LeaguePage(
             l.id,
             imageOf(l as unknown as Dash34LeagueRow) ??
               // No custom image: the AF sport crest for this league's sport and type, then the type's cover.
-              getLeagueCrestUrl(railTypeKeys.get(l.id), l.sport == null ? null : String(l.sport)) ??
+              getLeagueCrestUrl(railTypeKeys.get(l.id), l.sport == null ? null : String(l.sport), l.settings) ??
               getLeagueTypeMedia(railTypeKeys.get(l.id)).defaultLeagueImageUrl ??
               null,
           ]),

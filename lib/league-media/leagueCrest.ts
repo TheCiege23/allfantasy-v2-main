@@ -1,4 +1,6 @@
 import { normalizeLeagueTypeKey } from '@/lib/league-media/leagueTypeMedia'
+import { readConfirmedLeagueConcept } from '@/lib/league/leagueConceptOptions'
+import { readCommissionerTemplatePin } from '@/lib/commissioner-os/profile/templatePin'
 
 /**
  * AF sport crests — the AF shield with a sport border (football leather, basketball seams, …)
@@ -54,6 +56,8 @@ const LEAGUE_CREST_KEYS = new Set([
   'tournament',
   'salary_cap',
   'idp',
+  'merged_devy',
+  'efl',
 ])
 
 /** Spellings seen in the codebase that `normalizeLeagueTypeKey` does not fold. */
@@ -66,6 +70,9 @@ const LEAGUE_CREST_ALIASES: Record<string, string> = {
   'best-ball': 'best_ball',
   'big-brother': 'big_brother',
   'salary-cap': 'salary_cap',
+  'merged-devy': 'merged_devy',
+  efl_dynasty: 'efl',
+  'efl-dynasty': 'efl',
 }
 
 const DRAFT_CREST_KEYS = new Set(['snake', 'linear', 'auction', 'rookie', 'supplemental', 'mock', 'offline', 'auto'])
@@ -98,13 +105,36 @@ export function getSportCrestUrl(sport?: string | null): string | null {
 
 /**
  * The crest for a league of this sport and type, or null when either is unknown.
- * Pass the key from `resolveLeagueCardTypeKey` so the crest agrees with the rest of the app.
+ * Pass the key from `resolveLeagueCardTypeKey` so the crest agrees with the rest of the app, and
+ * the league's `settings` so a confirmed EFL, Pirate or Survivor Guilly league gets its own crest.
  */
-export function getLeagueCrestUrl(leagueType?: string | null, sport?: string | null): string | null {
+export function getLeagueCrestUrl(
+  leagueType?: string | null,
+  sport?: string | null,
+  settings?: unknown,
+): string | null {
   if (!USE_SPORT_CRESTS) return null
   const s = crestSportKey(sport)
-  const t = crestLeagueKey(leagueType)
+  const t = crestConceptKey(settings) ?? crestLeagueKey(leagueType)
   return s && t ? `/crests/leagues/${s}/${t}.webp` : null
+}
+
+const EFL_TEMPLATE_ID = 'efl_promotion_relegation_dynasty'
+
+/**
+ * The crest a league's SETTINGS name, ahead of its `leagueType` column.
+ *
+ * ⚠ THE COLUMN ONLY EVER HOLDS THE BASE FORMAT. A commissioner who confirms `efl`, `pirate` or
+ * `survivor_guillotine` gets `leagueType: 'dynasty'` (or the base they chose) — see
+ * `leagueTypeColumnFor` in lib/career/leagueTypeConfirmation.ts — so a crest keyed on the column
+ * alone shows EFL leagues the Dynasty crest and never shows the Pirate or Survivor Guilly ones.
+ * The confirmed concept wins, then the EFL Commissioner OS template pin (the EFL hub's own test).
+ */
+function crestConceptKey(settings: unknown): string | null {
+  const confirmed = readConfirmedLeagueConcept(settings)
+  const fromConfirmed = confirmed ? crestLeagueKey(confirmed) : null
+  if (fromConfirmed) return fromConfirmed
+  return readCommissionerTemplatePin(settings)?.id === EFL_TEMPLATE_ID ? 'efl' : null
 }
 
 /** The crest for a draft of this sport and draft type (`snake`, `auction`, …), or null. */
