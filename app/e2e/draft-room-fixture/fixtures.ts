@@ -5,10 +5,18 @@
  */
 import { isRoundReversed } from '@/lib/draft-order/pickOrder'
 import type { DraftPickSnapshot, DraftSessionSnapshot, SlotOrderEntry } from '@/lib/live-draft-engine/types'
+import { resolveFormatRosterDefaults } from '@/lib/league/roster-defaults'
+
+/** Every sport the sample room can run in (`?sport=`). */
+export type FixtureSport = 'NFL' | 'MLB' | 'NBA' | 'NHL' | 'NCAAF' | 'NCAAB' | 'SOCCER'
+export const FIXTURE_SPORTS: FixtureSport[] = ['NFL', 'NCAAF', 'NBA', 'MLB', 'NHL', 'NCAAB', 'SOCCER']
+export function fixtureSportFrom(raw: unknown): FixtureSport {
+  const up = String(raw ?? '').trim().toUpperCase()
+  return (FIXTURE_SPORTS as string[]).includes(up) ? (up as FixtureSport) : 'NFL'
+}
 
 export const FIXTURE_LEAGUE_ID = 'e2e-fixture-draft'
 const TEAMS = 10
-const ROUNDS = 15
 const MADE = 13 // picks already on the board; pick 14 (2.04, slot 7 in the snake) is the viewer's, on the clock
 const VIEWER_ROSTER = 'fx-roster-7'
 
@@ -54,15 +62,77 @@ const PLAYERS_MLB: Array<[string, string, string]> = [
 /** Baseball team names for the MLB sample, in seat order; seat 7 is the viewer's. */
 const MLB_TEAM_NAMES = ['Diamond Kings', 'Bat Flips', 'Sluggers', 'Bullpen Mafia', 'Walk-Off Crew', 'Rally Caps', 'Your Team', 'Dinger Dynasty', 'Curveball Club', 'Grand Slammers']
 
+/**
+ * Invented players for the other five sports (2026-11-29, area 3: the draft room checked in every sport). Real
+ * positions as each sport's feed spells them and real club codes; the names are made up, built from the
+ * football list's first names so none can be mistaken for a real player.
+ */
+const FIRST = ['Atlas', 'Blaze', 'Core', 'Dune', 'Ember', 'Flint', 'Granite', 'Harbor', 'Iron', 'Jet', 'Kestrel', 'Lumen', 'Mason', 'Nova', 'Orbit', 'Pike', 'Quill', 'Ridge', 'Slate', 'Thorn', 'Umber', 'Vale', 'Wren', 'Xeno', 'Yarrow', 'Zephyr', 'Aspen', 'Birch', 'Cedar', 'Delta']
+const SPORT_SAMPLE: Record<'NBA' | 'NHL' | 'NCAAF' | 'NCAAB' | 'SOCCER', { last: string[]; positions: string[]; teams: string[] }> = {
+  NBA: {
+    last: ['Glass', 'Handle', 'Swish', 'Lob', 'Fadeaway', 'Dime', 'Rim', 'Stepback', 'Paint', 'Brick'],
+    positions: ['PG', 'SG', 'SF', 'PF', 'C', 'PG', 'SF', 'C', 'SG', 'PF'],
+    teams: ['BOS', 'DEN', 'OKC', 'MIL', 'LAL', 'NYK', 'MIN', 'DAL', 'PHX', 'MIA'],
+  },
+  NHL: {
+    last: ['Slapshot', 'Crease', 'Deke', 'Blueline', 'Forecheck', 'Onetimer', 'Glove', 'Hatty', 'Boards', 'Pipe'],
+    positions: ['C', 'LW', 'RW', 'D', 'G', 'C', 'D', 'RW', 'LW', 'D'],
+    teams: ['EDM', 'COL', 'TOR', 'FLA', 'NYR', 'DAL', 'VGK', 'BOS', 'CAR', 'WPG'],
+  },
+  NCAAF: {
+    last: ['Option', 'Redshirt', 'Spread', 'Pylon', 'Rivalry', 'Walkon', 'Bowl', 'Huddle', 'Audible', 'Sweep'],
+    positions: ['QB', 'RB', 'WR', 'WR', 'RB', 'TE', 'QB', 'WR', 'RB', 'K'],
+    teams: ['UGA', 'OSU', 'TEX', 'ORE', 'BAMA', 'PSU', 'LSU', 'MICH', 'ND', 'MIA'],
+  },
+  NCAAB: {
+    last: ['Bracket', 'Buzzer', 'Floater', 'Press', 'Bigdance', 'Zone', 'Bank', 'Tipoff', 'Upset', 'Netcut'],
+    positions: ['G', 'F', 'C', 'G', 'F', 'G', 'C', 'F', 'G', 'F'],
+    teams: ['UCONN', 'DUKE', 'KU', 'UK', 'HOU', 'PUR', 'ARIZ', 'UNC', 'GONZ', 'BAY'],
+  },
+  SOCCER: {
+    // Rolling Insights spells soccer positions out in full, so the sample does too.
+    last: ['Volley', 'Nutmeg', 'Header', 'Tiki', 'Panenka', 'Rabona', 'Chip', 'Overlap', 'Tackle', 'Cleansheet'],
+    positions: ['Forward', 'Midfielder', 'Defender', 'Midfielder', 'Forward', 'Defender', 'Goalkeeper', 'Midfielder', 'Defender', 'Forward'],
+    teams: ['ARS', 'MCI', 'LIV', 'CHE', 'TOT', 'NEW', 'AVL', 'MUN', 'BHA', 'WHU'],
+  },
+}
+
+function samplePlayers(sport: keyof typeof SPORT_SAMPLE): Array<[string, string, string]> {
+  const s = SPORT_SAMPLE[sport]
+  return FIRST.map((first, i) => [`${first} ${s.last[i % s.last.length]}`, s.positions[i % s.positions.length], s.teams[(i * 3) % s.teams.length]])
+}
+
+/** The sport's default roster for a new redraft league — what the room's roster panel and round count follow. */
+export function fixtureRosterConfig(sport: FixtureSport) {
+  const d = resolveFormatRosterDefaults({ sport, formatId: 'redraft' })
+  const starters = Object.entries(d.starterSlots).filter(([, n]) => n > 0)
+  return {
+    starterSlots: Object.fromEntries(starters),
+    benchSlots: d.benchSlots,
+    taxiSlots: 0,
+    devySlots: 0,
+    orderedSlotLabels: [...starters.flatMap(([k, n]) => Array.from({ length: n }, () => k)), ...Array.from({ length: d.benchSlots }, () => 'BN')],
+  }
+}
+
+/** One round per draftable spot (starters + bench), as a new league is created. */
+export function fixtureRounds(sport: FixtureSport): number {
+  // NFL and MLB keep the hand-written 15-spot rosters the demo league was built on.
+  if (sport === 'NFL' || sport === 'MLB') return 15
+  return fixtureRosterConfig(sport).orderedSlotLabels.length
+}
+
 /** Seats by name: the football sample names managers, the baseball sample names teams (the viewer is "You"). */
-export function slotOrderFor(sport: 'NFL' | 'MLB' = 'NFL'): SlotOrderEntry[] {
+export function slotOrderFor(sport: FixtureSport = 'NFL'): SlotOrderEntry[] {
   if (sport !== 'MLB') return FIXTURE_SLOT_ORDER
   return FIXTURE_SLOT_ORDER.map((e) => ({ ...e, displayName: e.rosterId === VIEWER_ROSTER ? 'You' : MLB_TEAM_NAMES[e.slot - 1] }))
 }
 
 /** The sport the sample draft is in: football by default (/e2e/draft-room-fixture), baseball for the demo. */
-function playersFor(sport: 'NFL' | 'MLB' = 'NFL') {
-  return sport === 'MLB' ? PLAYERS_MLB : PLAYERS
+function playersFor(sport: FixtureSport = 'NFL'): Array<[string, string, string]> {
+  if (sport === 'NFL') return PLAYERS
+  if (sport === 'MLB') return PLAYERS_MLB
+  return samplePlayers(sport)
 }
 
 function slotFor(overall: number, linear = false, reversalRound: number | null = null): { round: number; slot: number; pickLabel: string } {
@@ -74,7 +144,7 @@ function slotFor(overall: number, linear = false, reversalRound: number | null =
   return { round, slot, pickLabel: `${round}.${String(inRound).padStart(2, '0')}` }
 }
 
-export function fixturePoolEntries(sport: 'NFL' | 'MLB' = 'NFL') {
+export function fixturePoolEntries(sport: FixtureSport = 'NFL') {
   return playersFor(sport).slice(MADE).map(([name, position, team], i) => ({
     playerId: `fx-p-${MADE + i + 1}`,
     name,
@@ -90,7 +160,7 @@ export function fixturePoolEntries(sport: 'NFL' | 'MLB' = 'NFL') {
  */
 /** `auction`: the same league as a redraft AUCTION, mid-bid on a nominated player (open `?draft=auction`). */
 /** `mode`: how the draft runs — live (default), offline (the commissioner enters picks) or auto. Open `?mode=offline`. */
-export type FixtureOptions = { longClock?: boolean; auction?: boolean; linear?: boolean; reversalRound?: number | null; sport?: 'NFL' | 'MLB'; mode?: 'live' | 'offline' | 'auto' }
+export type FixtureOptions = { longClock?: boolean; auction?: boolean; linear?: boolean; reversalRound?: number | null; sport?: FixtureSport; mode?: 'live' | 'offline' | 'auto' }
 
 export function buildFixtureSnapshot(nowMs: number, opts: FixtureOptions = {}): DraftSessionSnapshot {
   const timerSeconds = opts.longClock ? 4 * 3600 : 90
@@ -112,7 +182,8 @@ export function buildFixtureSnapshot(nowMs: number, opts: FixtureOptions = {}): 
       playerName,
       position,
       team,
-      byeWeek: opts.sport === 'MLB' ? null : 5 + (i % 9),
+      // Bye weeks are a football idea.
+      byeWeek: opts.sport == null || opts.sport === 'NFL' || opts.sport === 'NCAAF' ? 5 + (i % 9) : null,
       playerId: `fx-p-${overall}`,
       tradedPickMeta: null,
       source: owner.rosterId === VIEWER_ROSTER ? 'user' : 'auto',
@@ -128,7 +199,7 @@ export function buildFixtureSnapshot(nowMs: number, opts: FixtureOptions = {}): 
     leagueId: FIXTURE_LEAGUE_ID,
     status: 'in_progress',
     draftType: opts.linear ? 'linear' : 'snake',
-    rounds: ROUNDS,
+    rounds: fixtureRounds(opts.sport ?? 'NFL'),
     teamCount: TEAMS,
     thirdRoundReversal: opts.reversalRound != null,
     reversalRound: opts.reversalRound ?? null,
@@ -236,7 +307,9 @@ export function fixtureApiResponses(nowMs: number, opts: FixtureOptions = {}) {
         idpRosterSummary: null,
         orphanStatus: { orphanRosterIds: [], recentActions: [] },
       },
-      'roster-config': sport === 'MLB'
+      'roster-config': sport !== 'NFL' && sport !== 'MLB'
+        ? fixtureRosterConfig(sport)
+        : sport === 'MLB'
         ? {
             starterSlots: { C: 1, '1B': 1, '2B': 1, '3B': 1, SS: 1, OF: 3, UTIL: 1, SP: 2, RP: 2 },
             benchSlots: 2,

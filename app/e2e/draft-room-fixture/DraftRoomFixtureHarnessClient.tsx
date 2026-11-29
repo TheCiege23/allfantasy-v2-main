@@ -2,7 +2,7 @@
 
 import { DraftBoard } from '@/components/draft/DraftBoard'
 import type { DraftSessionSnapshot } from '@/lib/live-draft-engine/types'
-import { FIXTURE_LEAGUE_ID } from './fixtures'
+import { FIXTURE_LEAGUE_ID, type FixtureSport } from './fixtures'
 
 /** Mirrors /drafts/[draftId]'s wrapper for a redraft snake room, with the fixture snapshot. */
 export default function DraftRoomFixtureHarnessClient({
@@ -11,7 +11,9 @@ export default function DraftRoomFixtureHarnessClient({
   auction = false,
   linear = false,
   isCommissioner = false,
+  sport = 'NFL',
 }: {
+  sport?: FixtureSport
   auction?: boolean
   /** `?draft=linear`: the same redraft room (a linear draft routes as snake), every round 1 → N. */
   linear?: boolean
@@ -29,7 +31,7 @@ export default function DraftRoomFixtureHarnessClient({
         draftId={FIXTURE_LEAGUE_ID}
         leagueId={FIXTURE_LEAGUE_ID}
         leagueName={linear ? 'Sample Linear League' : 'Sample Snake League'}
-        sport="NFL"
+        sport={sport}
         isDynasty={false}
         isCommissioner={isCommissioner}
         presentationVariant={auction ? 'default' : 'redraft_snake'}

@@ -10,6 +10,7 @@
  * Virtualized via @tanstack/react-virtual; horizontally scrollable when narrower than **`minWidth`**.
  */
 
+import { soccerPoolPosition } from '@/lib/draft-room/draftPoolPositionGroups'
 import React, { useMemo } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { AlertTriangle, Check, Flame, GitCompare, Plus, Sparkles, TrendingUp } from 'lucide-react'
@@ -103,7 +104,9 @@ function rowKey(p: PlayerEntry): string {
 
 /** D.7 — scannable position badge, filled in the board's position colour (same sport-aware palette). */
 function PositionChip({ pos, sport }: { pos: string | null; sport?: string | null }) {
-  const p = (pos ?? '').trim().slice(0, 4).toUpperCase() || '—'
+  // A soccer feed spells positions out; cut to four letters they read MIDF / FORW / GOAL, so use the pill's name.
+  const raw = String(sport ?? '').toUpperCase() === 'SOCCER' ? soccerPoolPosition(pos) : (pos ?? '')
+  const p = raw.trim().slice(0, 4).toUpperCase() || '—'
   const tint = positionTintHex(p, sport)
   return (
     <span
