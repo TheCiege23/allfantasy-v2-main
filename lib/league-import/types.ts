@@ -84,7 +84,7 @@ export interface NormalizedLeagueSettings {
    * only thing that can, and it is otherwise discarded at import.
    */
   is_keeper?: boolean
-  /** Sleeper's raw `settings.type` (0 redraft, 1 keeper, 2 dynasty); absent when Sleeper sent none. */
+  /** Sleeper's raw `settings.type` (0 redraft, 1 keeper, 2 dynasty, 3 Chopped/guillotine); absent when Sleeper sent none. */
   sleeper_league_type?: number
   /**
    * The first NFL week the league scores (Sleeper `settings.start_week`). A league that starts after

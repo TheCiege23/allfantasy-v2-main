@@ -160,9 +160,10 @@ export const SleeperLeagueMapper: IExternalLeagueMapper<SleeperImportPayload> = 
       // See the `isKeeper` note above: max_keepers is a Sleeper default, this is the real flag.
       is_keeper: isKeeper,
       /*
-       * Sleeper's `settings.type` itself (0 redraft, 1 keeper, 2 dynasty), stored raw. `isDynasty` and
-       * `is_keeper` above are both `false` when the type is ABSENT, so neither can say "redraft"; this
-       * can. Read by lib/league-media/redraftIdentity.ts (`isImportedRedraftLeague`) and nothing else.
+       * Sleeper's `settings.type` itself (0 redraft, 1 keeper, 2 dynasty, 3 Chopped), stored raw.
+       * `isDynasty` and `is_keeper` above are both `false` when the type is ABSENT, so neither can say
+       * "redraft"; this can. Read by lib/league-media/redraftIdentity.ts (`isImportedRedraftLeague`)
+       * and by `inferLeagueConceptFromNormalized`, which maps 3 to `guillotine`.
        */
       sleeper_league_type: toIntOrUndef(type),
       /*
