@@ -52,7 +52,8 @@ describe('buildGeneralGroups', () => {
     settingsSnapshot: { trade_review_mode: 'commissioner' },
   }
   it('reads real values and labels them like Sleeper', () => {
-    const g = buildGeneralGroups(payload, 'redraft')
+    // Other formats keep the one-line IR summary; redraft lists a switch per status (redraft-league-setup.test.ts).
+    const g = buildGeneralGroups(payload, 'keeper')
     expect(row(g, 'teams')?.value).toBe('12 Teams')
     expect(row(g, 'deadline')?.value).toBe('Week 11')
     expect(row(g, 'reviewTime')?.value).toBe('1 day')
@@ -92,17 +93,18 @@ describe('buildGeneralGroups', () => {
 
 describe('buildWaiverGroups', () => {
   it('nests FAAB budget and min bid under FAAB only', () => {
-    const faab = buildWaiverGroups({ league: { waiverType: 'faab', waiverBudget: 1000, waiverMinBid: 0 } }, 'redraft')
+    // Other formats hide them off FAAB; redraft shows them dimmed (redraft-league-setup.test.ts).
+    const faab = buildWaiverGroups({ league: { waiverType: 'faab', waiverBudget: 1000, waiverMinBid: 0 } }, 'keeper')
     expect(row(faab, 'type')?.value).toBe('FAAB Bidding')
     expect(row(faab, 'budget')?.value).toBe('$1,000')
-    const rolling = buildWaiverGroups({ league: { waiverType: 'rolling' } }, 'redraft')
+    const rolling = buildWaiverGroups({ league: { waiverType: 'rolling' } }, 'keeper')
     expect(row(rolling, 'budget')).toBeUndefined()
   })
   it('shows the daily schedule only when custom daily waivers are on', () => {
-    const on = buildWaiverGroups({ league: { waiverType: 'faab', customDailyWaivers: true, waiverSchedule: { mon: 'waivers_to_fa', tue: 'waivers' } } }, 'redraft')
+    const on = buildWaiverGroups({ league: { waiverType: 'faab', customDailyWaivers: true, waiverSchedule: { mon: 'waivers_to_fa', tue: 'waivers' } } }, 'keeper')
     const sched = on.flatMap((g) => g.rows).find((r) => r.key === 'schedule')
     expect(sched?.schedule?.map((d) => d.day)).toEqual(['Monday', 'Tuesday'])
-    const off = buildWaiverGroups({ league: { waiverType: 'faab', customDailyWaivers: false } }, 'redraft')
+    const off = buildWaiverGroups({ league: { waiverType: 'faab', customDailyWaivers: false } }, 'keeper')
     expect(row(off, 'schedule')).toBeUndefined()
   })
 })

@@ -390,3 +390,7 @@
   .af-lsh-editor { margin: 4px 8px 12px; }
   .af-lsh-editor-body { padding: 10px; }
 }
+
+/* A setting whose parent is off (redraft League Setup, 2026-11-28): still listed, as in Sleeper, but dimmed. */
+.af-lsh-row[data-locked=true] { opacity: .42; }
+.af-lsh-row[data-locked=true] .af-lsh-nav-chevron { visibility: hidden; }

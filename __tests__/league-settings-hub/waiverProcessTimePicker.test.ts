@@ -9,10 +9,12 @@ import { DAILY_WAIVER_SCHEDULE_SETTINGS_KEY, defaultDailyWaiverSchedule, deriveE
 
 const schedule = { ...defaultDailyWaiverSchedule(), enabled: true, processHour: 2 }
 const snapshot = { [DAILY_WAIVER_SCHEDULE_SETTINGS_KEY]: schedule }
+// Keeper: the format whose layout still hides the row with the schedule off. Redraft lists it dimmed
+// (redraft-league-setup.test.ts); the hour picker itself is the same in both.
 const processRow = (snap: Record<string, unknown>, league: Record<string, unknown> = {}) =>
   buildWaiverGroups(
     { league: { sport: 'NBA', waiverType: 'rolling', customDailyWaivers: true, waiverProcessTime: '07:00', timezone: 'America/New_York', ...league }, settingsSnapshot: snap },
-    'redraft',
+    'keeper',
   )
     .flatMap((g) => g.rows)
     .find((r) => r.key === 'process')
