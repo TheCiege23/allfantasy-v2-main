@@ -5427,8 +5427,10 @@ export function DraftRoomPageClient({
             teamCount={session.teamCount}
             rounds={session.rounds}
             currentManagerOnClock={currentPick?.displayName ?? null}
-            pickLabel={currentPick?.pickLabel ?? null}
-            overallPickNumber={currentPick?.overall ?? null}
+            // An auction has no rounds: "2.04 #14" read as a snake pick. It is the 14th player up for bid (NFL auction
+            // pass, 2026-11-29); the on-the-clock manager is the one nominating.
+            pickLabel={currentPick ? (String(session.draftType).toLowerCase() === 'auction' ? `Nomination ${currentPick.overall}` : currentPick.pickLabel ?? null) : null}
+            overallPickNumber={String(session.draftType).toLowerCase() === 'auction' ? null : (currentPick?.overall ?? null)}
             timerStatus={draftRoomState.timerMode === 'blocked' || isMirroredFromSleeper ? 'none' : (session.timer?.status ?? 'none')}
             timerRemainingSeconds={draftRoomState.timerMode === 'blocked' || isMirroredFromSleeper ? null : (session.timer?.remainingSeconds ?? null)}
             timerEndAtIso={draftRoomState.timerEndAt}
