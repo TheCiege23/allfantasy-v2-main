@@ -30,7 +30,7 @@ export default function DraftRoomFixtureHarnessClient({
         kind="live"
         draftId={FIXTURE_LEAGUE_ID}
         leagueId={FIXTURE_LEAGUE_ID}
-        leagueName={linear ? 'Sample Linear League' : 'Sample Snake League'}
+        leagueName={auction ? 'Sample Auction League' : linear ? 'Sample Linear League' : 'Sample Snake League'}
         sport={sport}
         isDynasty={false}
         isCommissioner={isCommissioner}
