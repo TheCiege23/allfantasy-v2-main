@@ -23,8 +23,9 @@ describe('legacy detectSpecialtyFormat — Sleeper type 3', () => {
     expect(detectSpecialtyFormat(league('Draft Only Fun', { type: 3 }))).not.toBe('draft_only')
   })
 
-  it('keeps survivor when the name says so', () => {
-    expect(detectSpecialtyFormat(league('Survivor Classic', { type: 3 }))).toBe('survivor')
+  it('beats a survivor name — the platform type wins', () => {
+    expect(detectSpecialtyFormat(league('🪓 Sole Survivor Part 2', { type: 3 }))).toBe('guillotine')
+    expect(detectSpecialtyFormat(league('Survivor Classic', { type: 0 }))).toBe('survivor')
   })
 
   it('leaves other types alone', () => {

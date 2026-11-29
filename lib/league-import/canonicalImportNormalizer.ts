@@ -187,21 +187,13 @@ function inferLeagueConceptFromNormalized(normalized: NormalizedImportResult): {
    * unconfident, so no re-sync ever repaired it) unless the name said otherwise. Measured on
    * production 2026-11-29: 21 type-3 Sleeper leagues stored `redraft`, 2 stored `survivor`.
    *
-   * ⚠ A SURVIVOR NAME IS NOT OVERRIDDEN. Survivor here is a different format (tribes, votes), and a
-   * commissioner can run one on top of Sleeper's chopped elimination. The two signals disagree, so
-   * the import keeps the name's answer but marks it unconfident: a first import writes it, a re-sync
-   * does not overwrite whatever is stored, and the review flags it.
+   * ⚠ THE PLATFORM'S TYPE BEATS THE NAME, "SURVIVOR" INCLUDED. The first version of this kept a
+   * survivor-named Chopped league as `survivor`. Both such leagues in production ("🪓 King Buffalo
+   * Survivor", "🪓 Sole Survivor Part 2") were confirmed by the owner as plain Chopped leagues, so the
+   * name was a nickname, not a format. A commissioner running real Survivor on top of Sleeper's chop
+   * confirms it in League Settings, and that confirmation outranks this (`leagueTypeForUpdate`).
    */
-  if (!concept && normalized.league.sleeper_league_type === 3) {
-    const h = heuristicConceptFromSignals(signals)
-    if (h === 'survivor') {
-      concept = h
-      conceptConfident = false
-      reviewReasons.push('sleeper_chopped_name_conflict')
-    } else {
-      concept = 'guillotine'
-    }
-  }
+  if (!concept && normalized.league.sleeper_league_type === 3) concept = 'guillotine'
 
   if (!concept) {
     if (normalized.league.isDynasty) {

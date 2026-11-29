@@ -68,12 +68,13 @@ describe('Sleeper settings.type 3 (Chopped) → guillotine', () => {
     ).toBeUndefined()
   })
 
-  it('a survivor-named Chopped league keeps survivor but is NOT confident, so a re-sync leaves the row alone', () => {
-    const b = buildCanonicalImportBundle(normalized(mapped('Survivor Classic', 3)))
-    expect(b.leagueTypeColumn).toBe('survivor')
-    expect(b.leagueTypeConfident).toBe(false)
-    expect(b.reviewReasons).toContain('sleeper_chopped_name_conflict')
-    expect(leagueTypeForUpdate({ existing: true, leagueTypeColumn: b.leagueTypeColumn, leagueTypeConfident: false })).toBeUndefined()
+  it('a survivor-named Chopped league is guillotine too — the platform type beats the name', () => {
+    for (const name of ['🪓 King Buffalo Survivor', '🪓 Sole Survivor Part 2']) {
+      const b = buildCanonicalImportBundle(normalized(mapped(name, 3)))
+      expect(b.leagueTypeColumn).toBe('guillotine')
+      expect(b.leagueTypeConfident).toBe(true)
+      expect(b.settingsSnapshot.conceptRules?.concept).toBe('guillotine')
+    }
   })
 
   it('types 0, 1 and 2 are unaffected', () => {
