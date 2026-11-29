@@ -1,4 +1,5 @@
 import { NCAAB_ROSTER_SLOTS, NCAAB_SLOT_MAP, resolveNcaabRosterTemplate } from '@/lib/ncaab-roster/NcaabRosterTemplates'
+import { SOCCER_ROSTER_SLOTS, resolveSoccerRosterTemplate } from '@/lib/soccer-roster/SoccerRosterTemplates'
 /**
  * Sport-specific configuration for redraft leagues.
  * Defines roster slots, scoring defaults, schedule parameters,
@@ -322,13 +323,25 @@ export const REDRAFT_SPORT_CONFIGS: Record<string, RedraftSportConfig> = {
       F: NCAAB_SLOT_MAP.get('F')!.eligiblePositions,
     },
   },
+  /*
+   * 🛑 SOCCER'S LINEUP RULES REFUSED THE PLAYERS ITS FEED SUPPLIES (2026-11-29). Rolling Insights lists soccer
+   * players as "Defender", "Midfielder", "Forward", "Goalkeeper" (4,334 of 5,071 production rows with a
+   * position), and this config had no eligibility at all: a slot took only its own exact token, so every one
+   * of them was `starter_position_ineligible`. And its lineup (GK, 3-3-3, 5 BN) matched neither the roster
+   * editor's soccer template (GK, 3-4-3, 4 BN — what a league is created with) nor the creation defaults.
+   * The defaults now ARE the editor's redraft template, and each slot takes its slot map's positions plus
+   * the feed's full words.
+   */
   soccer: {
     sport: 'soccer',
     label: 'Soccer',
-    starterSlots: ['GK', 'DEF', 'DEF', 'DEF', 'MID', 'MID', 'MID', 'FWD', 'FWD', 'FWD'],
-    benchSlots: 5,
-    irSlots: 1,
-    totalRosterSize: 16,
+    starterSlots: (() => {
+      const slots = resolveSoccerRosterTemplate('redraft').slots
+      return (['GK', 'DEF', 'MID', 'FWD'] as const).flatMap((k) => Array.from({ length: slots[k] ?? 0 }, () => k))
+    })(),
+    benchSlots: resolveSoccerRosterTemplate('redraft').slots.BN ?? 4,
+    irSlots: resolveSoccerRosterTemplate('redraft').slots.IR ?? 1,
+    totalRosterSize: Object.entries(resolveSoccerRosterTemplate('redraft').slots).filter(([k]) => k !== 'IR').reduce((n, [, c]) => n + c, 0),
     lineupFrequency: 'weekly',
     defaultScoringFormat: 'points',
     supportedScoringFormats: ['points'],
@@ -354,7 +367,19 @@ export const REDRAFT_SPORT_CONFIGS: Record<string, RedraftSportConfig> = {
       'Blank gameweeks: some teams don\'t play — bench depth critical',
       'Transfer windows affect player availability mid-season',
     ],
-    flexPositions: {},
+    flexPositions: (() => {
+      // The feed's full words, alongside each slot map's own codes (the editor's slot list).
+      const words: Record<string, string[]> = { GK: ['GOALKEEPER'], DEF: ['DEFENDER'], MID: ['MIDFIELDER'], FWD: ['FORWARD', 'ATTACKER'] }
+      const out: Record<string, string[]> = {}
+      for (const slot of SOCCER_ROSTER_SLOTS) {
+        if ((slot.category !== 'offense' && slot.category !== 'flex') || slot.eligiblePositions.length === 0) continue
+        const base = [...slot.eligiblePositions]
+        out[slot.key] = [...new Set([...base, ...base.flatMap((pos) => words[pos] ?? [])])]
+      }
+      // Creation writes the goalkeeper slot as GKP (the registry's name); it is the same slot.
+      if (out.GK) out.GKP = out.GK
+      return out
+    })(),
   },
 }
 
