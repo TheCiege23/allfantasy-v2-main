@@ -179,6 +179,13 @@ export interface NormalizedRoster {
   faab_remaining?: number | null
   waiver_priority?: number | null
   /**
+   * The week the PROVIDER chopped this team in a chopped (guillotine) league — Sleeper's
+   * `roster.settings.eliminated`. Absent while the team is alive, and on every provider that does not
+   * report one. The sync mirrors it onto `RedraftRoster.isEliminated` (lib/import-os/collector/
+   * importedChops.ts); AllFantasy never decides an imported league's chop itself.
+   */
+  eliminated_week?: number | null
+  /**
    * Whether this team's player lists are an OBSERVATION or a PLACEHOLDER — IMP-04.
    *
    * 🛑 AN EMPTY ARRAY ANSWERS TWO COMPLETELY DIFFERENT QUESTIONS AND THE WRITER CANNOT

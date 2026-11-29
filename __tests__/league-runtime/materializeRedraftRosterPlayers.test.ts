@@ -588,6 +588,49 @@ describe('🛑 a player the platform no longer lists is retired from an imported
     expect(dropCalls()).toHaveLength(0)
   })
 
+  it('🛑 empties a roster the platform emptied while other rosters in the league still have players (a chopped Guilly team)', async () => {
+    /*
+     * THE REGRESSION (2026-11-29). In a Sleeper Chopped league a chopped team comes back as
+     * `players: []` with all-"0" starters. The empty-roster guard skipped it, so its 14 released
+     * players stayed live here on top of the teams that claimed them on waivers.
+     */
+    const chopped = roster({
+      id: 'roster-chopped', redraftRosterId: 'rr-chopped',
+      playerData: { players: [], starters: ['0', '0', '0'], reserve: [], taxi: [], lineup_sections: { starters: [], bench: [] } },
+    })
+    h.rosterFindMany.mockResolvedValue([roster(), chopped])
+    h.rrpFindMany.mockImplementation(async ({ where }: { where: { rosterId: string } }) =>
+      where.rosterId === 'rr-a' ? [imported('p1'), imported('p2')] : [])
+    h.rrpUpdateMany.mockResolvedValue({ count: 14 })
+
+    const out = await materializeRedraftRosterPlayersForLeague('L1')
+
+    expect(dropCalls()).toHaveLength(1)
+    const [{ where }] = dropCalls()[0]
+    expect(where).toEqual({ rosterId: 'rr-chopped', droppedAt: null, acquisitionType: 'imported' })
+    expect(out.playersDropped).toBe(14)
+    expect(out.rostersSkippedNoPlayers).toBe(1)
+  })
+
+  it('does not empty a roster whose player list is missing rather than empty', async () => {
+    h.rosterFindMany.mockResolvedValue([roster(), roster({ id: 'roster-b', redraftRosterId: 'rr-b', playerData: { starters: [] } })])
+    h.rrpFindMany.mockResolvedValue([imported('p1'), imported('p2')])
+
+    await materializeRedraftRosterPlayersForLeague('L1')
+
+    expect(dropCalls()).toHaveLength(0)
+  })
+
+  it('🛑 does not empty a chopped-looking roster in a NATIVE league', async () => {
+    h.leagueFindUnique.mockResolvedValue({ sport: 'NFL', platform: 'manual' })
+    h.rosterFindMany.mockResolvedValue([roster(), roster({ id: 'roster-b', redraftRosterId: 'rr-b', playerData: { players: [] } })])
+    h.rrpFindMany.mockResolvedValue([imported('p1'), imported('p2')])
+
+    await materializeRedraftRosterPlayersForLeague('L1')
+
+    expect(dropCalls()).toHaveLength(0)
+  })
+
   it('drops nothing when the league itself could not be read', async () => {
     h.rosterFindMany.mockResolvedValue([roster()])
     h.leagueFindUnique.mockRejectedValue(new Error('db down'))

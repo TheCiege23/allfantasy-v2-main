@@ -91,7 +91,13 @@ export const SleeperRosterMapper: IExternalRosterMapper<SleeperImportPayload> = 
             : null,
         waiver_priority:
           waiverPosition != null && Number.isFinite(waiverPosition) ? waiverPosition : null,
+        eliminated_week: sleeperEliminatedWeek(roster.settings?.eliminated),
       } satisfies NormalizedRoster
     })
   },
+}
+
+/** Sleeper's chop week, or null — a positive integer only; anything else is "not chopped". */
+export function sleeperEliminatedWeek(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 ? value : null
 }

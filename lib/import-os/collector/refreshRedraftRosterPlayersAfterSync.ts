@@ -113,7 +113,18 @@ async function findLeaguesNeedingWork(limit = 200): Promise<LeagueNeedingWork[]>
       WHERE g."redraftRosterId" IS NOT NULL
         AND lower(coalesce(l.platform, 'allfantasy')) <> ALL(${native}::text[])
         AND jsonb_typeof(g."playerData"->'players') = 'array'
-        AND jsonb_array_length(g."playerData"->'players') > 0),
+        /*
+         * 🛑 AN EMPTY ROSTER IS IN SCOPE WHEN ANOTHER ROSTER IN ITS LEAGUE IS NOT (2026-11-29). It used
+         * to be excluded outright, so a chopped Guilly team that Sleeper emptied could never be found
+         * stale here and its released players stayed live on it forever. Same rule as the
+         * materializer's rosterObservedEmpty: a league in which every roster is empty is never in scope.
+         */
+        AND (jsonb_array_length(g."playerData"->'players') > 0
+             OR EXISTS (
+               SELECT 1 FROM rosters o
+               WHERE o."leagueId" = g."leagueId" AND o.id <> g.id
+                 AND jsonb_typeof(o."playerData"->'players') = 'array'
+                 AND jsonb_array_length(o."playerData"->'players') > 0))),
     stale AS (
       SELECT s."leagueId", count(*)::int AS n
       FROM scope s JOIN redraft_roster_players p ON p."rosterId" = s."redraftRosterId"
