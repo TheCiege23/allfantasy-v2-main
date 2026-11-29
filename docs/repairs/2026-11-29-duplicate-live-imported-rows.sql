@@ -36,3 +36,14 @@ BEGIN
     RAISE EXCEPTION 'aborted, rolled back: dropped=% remaining=%', dropped, remaining;
   END IF;
 END $$;
+
+-- ═══════════════════════════════════════════════════════════════════════════════════════════════════
+-- RUN RECORD — run on production 2026-11-29 at the owner's explicit request, re-measured first
+-- (still 33 rows / 33 pairs / 18 leagues, never more than 2 copies).
+--
+-- 19:03:38Z  33 rows soft-dropped, the newer row of each pair; the oldest kept.
+--            Result: 0 live imported duplicates left; "2026 BB Guilly League!" 0 duplicates, its six
+--            players with exactly one live row each.
+--            To find what this run changed: droppedAt = 2026-11-29 19:03:38Z (to the second).
+--
+-- Still out of scope and untouched: the drafted duplicates in "The Ciege NBA Redraft".
