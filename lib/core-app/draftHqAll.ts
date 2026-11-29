@@ -132,6 +132,8 @@ export async function getDraftHqAll(
     name?: string | null
     platform?: string | null
     imageUrl?: string | null
+    /** The league's AF crest, shown when it has no artwork (`getLeagueCrestUrlFor`). */
+    crestUrl?: string | null
   }>,
 ): Promise<DraftHqAllData> {
   const empty: DraftHqAllData = {
@@ -295,7 +297,8 @@ export async function getDraftHqAll(
       leagueId: session.leagueId,
       leagueName: meta?.name?.trim() || 'League',
       platform: meta?.platform ?? null,
-      imageUrl: leagueArtUrl({ avatarUrl: meta?.imageUrl ?? null, platform: meta?.platform ?? null }),
+      imageUrl:
+        leagueArtUrl({ avatarUrl: meta?.imageUrl ?? null, platform: meta?.platform ?? null }) ?? meta?.crestUrl ?? null,
       phase,
       rawStatus: session.status,
       draftType: session.draftType ?? null,
