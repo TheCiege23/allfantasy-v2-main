@@ -22,10 +22,11 @@ export default async function DraftRoomFixturePage(props?: {
   if (process.env.NODE_ENV === 'production') notFound()
   const params = (await props?.searchParams) ?? {}
   const auction = params.draft === 'auction'
+  const linear = params.draft === 'linear'
   // `?mode=offline|auto` runs the same league offline or as an auto draft; `?commish=1` views it as the commissioner.
   const mode = params.mode === 'offline' || params.mode === 'auto' ? params.mode : 'live'
   const commish = params.commish === '1'
-  const fx = fixtureApiResponses(Date.now(), { longClock: params.clock === 'long', auction, mode })
+  const fx = fixtureApiResponses(Date.now(), { longClock: params.clock === 'long', auction, linear, mode })
   // Under the nonce CSP an inline script without this request's nonce is refused.
   const nonce = await getRequestNonce()
   // An inline <script>, not a client effect: it must replace fetch before the room's own wrappers run.
@@ -52,7 +53,7 @@ export default async function DraftRoomFixturePage(props?: {
   return (
     <>
       <script nonce={nonce} dangerouslySetInnerHTML={{ __html: code }} />
-      <DraftRoomFixtureHarnessClient auction={auction} isCommissioner={commish} initialSnapshot={fx.snapshot} poolCount={(fx.league['draft/pool'] as { count: number }).count} />
+      <DraftRoomFixtureHarnessClient auction={auction} linear={linear} isCommissioner={commish} initialSnapshot={fx.snapshot} poolCount={(fx.league['draft/pool'] as { count: number }).count} />
     </>
   )
 }
