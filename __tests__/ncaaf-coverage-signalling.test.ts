@@ -90,6 +90,25 @@ describe('injury coverage reaches the caller, not just the helper', () => {
     expect(list.feedStale).toBe(false)
   })
 
+  /*
+   * 2026-11-29: NCAAB four weeks into its season with one injury row ever (April), and SOCCER with no
+   * source at all (the injury cron reports `providerCoverage: "none"`). Both read "nobody is hurt" until
+   * they were listed.
+   */
+  it.each(['NCAAB', 'SOCCER'])('reports %s as unsourceable too, and does not query for it', async (sport) => {
+    const cov = injuryCoverageFor(sport)
+    expect(cov.covered).toBe(false)
+    expect(cov.reason!.toLowerCase()).toContain('cannot know')
+    const list = await listInjuryFacts({ sport })
+    expect(list.coverage.sourceAvailable).toBe(false)
+    expect(list.feedStale).toBe(false)
+    expect(findMany).not.toHaveBeenCalled()
+  })
+
+  it.each(['NFL', 'NBA', 'MLB', 'NHL'])('keeps %s covered', (sport) => {
+    expect(injuryCoverageFor(sport)).toEqual({ covered: true, reason: null })
+  })
+
   it('leaves NFL fully covered and still queries for it', async () => {
     const list = await listInjuryFacts({ sport: 'NFL' })
     expect(list.coverage.sourceAvailable).toBe(true)

@@ -89,10 +89,18 @@ export { INJURY_STALE_AFTER_HOURS, INJURY_PRIOR_SEASON_AFTER_HOURS }
  * injury reporting the way the NFL does, so there is no league-wide college equivalent to
  * publish.
  *
- * ⚠ NCAAB IS DELIBERATELY NOT LISTED. Its feed is equally empty today, but basketball is
- * out of season — the same evidence that convicts NCAAF is unavailable for it, and
- * claiming otherwise would be the guess this constant exists to prevent. Revisit in
- * November.
+ * NCAAB, revisited in November as this note said to (2026-11-29). The season opened on
+ * 1 November and is four weeks old; ESPN's `basketball/mens-college-basketball/injuries` is
+ * fetched every cron tick; Rolling Insights documents no NCAABB injuries endpoint (above).
+ * Production `sports_injuries` holds ONE NCAAB row ever, fetched 2026-04-24, and none live —
+ * so the in-season evidence that convicts NCAAF now convicts NCAAB too, for the same domain
+ * reason.
+ *
+ * SOCCER has no source at all, by the injury cron's own account (`sourcesFor` in
+ * app/api/cron/import-injuries/route.ts): Rolling Insights documents no soccer injuries
+ * endpoint, ESPN scopes soccer per competition with no all-competition injuries path, and
+ * API-Sports is wired for NFL only. Its newest row was fetched 2026-05-01. The cron already
+ * reports `providerCoverage: "none"` for it; this is the reader-side half of that verdict.
  *
  * To remove a sport from here: land a real row and check the REPORT date, not the fetch
  * date (see claimAsOf above for why those differ).
@@ -100,6 +108,10 @@ export { INJURY_STALE_AFTER_HOURS, INJURY_PRIOR_SEASON_AFTER_HOURS }
 const INJURY_SOURCE_UNAVAILABLE: Record<string, string> = {
   NCAAF:
     'No live college injury source. The NCAA does not mandate injury reports, and no feed we carry publishes them — so this is “we cannot know”, not “nobody is hurt”.',
+  NCAAB:
+    'No live college injury source. The NCAA does not mandate injury reports, and no feed we carry publishes them — so this is “we cannot know”, not “nobody is hurt”.',
+  SOCCER:
+    'No live soccer injury source. None of the feeds we carry publishes injury reports for these leagues — so this is “we cannot know”, not “nobody is hurt”.',
 }
 
 /**
