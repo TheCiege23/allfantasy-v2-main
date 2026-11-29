@@ -38,6 +38,7 @@ import { buildCanonicalImportBundle } from '@/lib/league-import/canonicalImportN
 import { isDynastyForWrite } from '@/lib/league-import/leagueTypeWrite'
 import type { ApplyScopeResult, SleeperSyncScope } from './types'
 import { persistLiveTrades } from './persistLiveTrades'
+import { planImportedChops } from './importedChops'
 import { emptyApplyResult } from './types'
 import { loadTeamsRunOnAllFantasy } from '@/lib/league/switching/switchedTeamsServer'
 
@@ -396,6 +397,50 @@ async function applyTeamsRosters(
       written += res.count
     }
     out.notes.push(`teams_rosters: wrote records onto ${written} team row(s)`)
+  }
+
+  /*
+   * ⚠ MIRROR THE PROVIDER'S CHOPS (2026-11-29). Nothing marked a chopped team eliminated on an
+   * imported league, so every chopped team read as alive. Sleeper's own `settings.eliminated` week is
+   * the evidence; see ./importedChops.ts for why it is not gated on full coverage. Best-effort: a
+   * failed write costs this flag, never the roster sync.
+   */
+  try {
+    const linked = await prisma.roster.findMany({
+      where: { leagueId, redraftRosterId: { not: null } },
+      select: { playerData: true, redraftRosterId: true },
+    })
+    const stored = linked.map((r) => ({
+      sourceTeamId: String(asRecord(r.playerData).source_team_id ?? ''),
+      redraftRosterId: r.redraftRosterId,
+    }))
+    const redraftIds = stored.map((r) => r.redraftRosterId).filter((id): id is string => Boolean(id))
+    const eliminated = redraftIds.length
+      ? await prisma.redraftRoster.findMany({
+          where: { id: { in: redraftIds }, isEliminated: true },
+          select: { id: true },
+        })
+      : []
+    const plan = planImportedChops({
+      rosters: normalized.rosters,
+      stored,
+      alreadyEliminated: new Set(eliminated.map((r) => r.id)),
+      skipSourceTeamIds: runOnAllFantasy.externalIds,
+    })
+    if (plan.redraftRosterIdsToMark.length > 0) {
+      const marked = await prisma.redraftRoster.updateMany({
+        where: { id: { in: plan.redraftRosterIdsToMark }, isEliminated: false },
+        data: { isEliminated: true },
+      })
+      out.notes.push(`teams_rosters: marked ${marked.count} provider-chopped team(s) eliminated`)
+    }
+    if (plan.unlinkedSourceTeamIds.length > 0) {
+      out.notes.push(
+        `teams_rosters: ${plan.unlinkedSourceTeamIds.length} chopped team(s) have no redraft roster to mark yet`,
+      )
+    }
+  } catch (err) {
+    out.notes.push(`teams_rosters: chop mirror failed — ${err instanceof Error ? err.message.slice(0, 120) : 'unknown'}`)
   }
 
   const after = await snapshotTeamsRosters(leagueId)

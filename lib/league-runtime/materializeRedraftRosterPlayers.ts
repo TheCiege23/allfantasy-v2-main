@@ -19,7 +19,7 @@ import { loadTeamsRunOnAllFantasy } from '@/lib/league/switching/switchedTeamsSe
 import { tellCommissionerOfDoubleClaims, type DoubleClaim } from '@/lib/league/switching/doubleClaimNotice'
 import { reconcileRosterRedraftLinks } from './reconcileRosterRedraftLinks'
 // The projection rule, shared with the lineup engine's save-path sync so the two cannot disagree.
-import { idsOnAnyRosterList, slotTypeFor } from './redraftSlotType'
+import { idsOnAnyRosterList, rosterObservedEmpty, slotTypeFor } from './redraftSlotType'
 
 
 /**
@@ -225,6 +225,9 @@ export async function materializeRedraftRosterPlayersForLeague(
     ? fantraxSnapshotPlayerMap((await prisma.fantraxLeague.findUnique({ where: { id: league.platformLeagueId }, select: { roster: true } }).catch(() => null))?.roster)
     : {}
 
+  // Whether this sync named anybody at all: an empty roster is only believed beside a populated one.
+  const leagueHasPopulatedRoster = rosters.some((x) => getRosterPlayerIds(x.playerData).length > 0)
+
   for (const r of rosters) {
     /*
      * 🛑 A SWITCHED TEAM'S STORED COPY IS FROZEN AT THE SWITCH, SO READING IT WOULD UNDO ITS MANAGER.
@@ -244,6 +247,19 @@ export async function materializeRedraftRosterPlayersForLeague(
     const playerIds = getRosterPlayerIds(r.playerData)
     if (playerIds.length === 0) {
       result.rostersSkippedNoPlayers += 1
+      /*
+       * 🛑 AN EMPTY ROSTER THE PLATFORM REPORTED IS A ROSTER TO EMPTY HERE TOO. A chopped Guilly team's
+       * players are released by the platform; skipping it left them live here on top of the teams that
+       * claimed them. `rosterObservedEmpty` keeps the old guard's two protections — see it for why.
+       * Same contract as the drop below: imported rows only, soft (`droppedAt`), never an engine's row.
+       */
+      if (platformOwnsRoster && rosterObservedEmpty(r.playerData, leagueHasPopulatedRoster)) {
+        const dropped = await prisma.redraftRosterPlayer.updateMany({
+          where: { rosterId: r.redraftRosterId, droppedAt: null, acquisitionType: 'imported' },
+          data: { droppedAt: new Date() },
+        })
+        result.playersDropped += dropped.count
+      }
       continue
     }
 
@@ -257,8 +273,8 @@ export async function materializeRedraftRosterPlayersForLeague(
       /*
        * ⚠ ONLY ROWS THIS MODULE WROTE. `acquisitionType: 'imported'` is the projection's own
        * signature; a waiver, trade or draft row belongs to an engine and is never retired from
-       * `playerData`. The empty-roster guard above has already returned, so a provider response
-       * that names nobody cannot empty a roster from here.
+       * `playerData`. An empty roster never reaches here; it is handled above, and only believed when
+       * another roster in the league names players (`rosterObservedEmpty`).
        *
        * Soft, like every other drop in this table: `droppedAt` is set and the row is kept, so the
        * history survives and a player who comes back is simply created again.

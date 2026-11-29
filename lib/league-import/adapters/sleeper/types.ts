@@ -66,6 +66,11 @@ export interface SleeperRosterRaw {
     waiver_position?: number
     /** 1-based division, when the league has divisions. */
     division?: number
+    /**
+     * Native Chopped (`league.settings.type === 3`): the week this roster was chopped. Absent while it
+     * is alive. Read the same way by `lib/league-import/sleeper/survivalEvidence.ts`.
+     */
+    eliminated?: number | null
   }
 }
 
