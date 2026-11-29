@@ -56,10 +56,15 @@ export type LineupLockMode = 'per_player_kickoff' | 'first_game_of_week' | 'manu
 
 /**
  * Sports whose leagues may opt into the `daily` lock. A daily sport plays most days, so a per-day lock
- * is meaningful; NFL/NCAAF play weekly and are never put on it. NCAAB and SOCCER are left out
- * because their period is scored as one lineup.
+ * is meaningful; NFL/NCAAF play weekly and are never put on it. SOCCER is left out because its
+ * matchday is scored as one lineup.
+ *
+ * NCAAB joined 2026-11-29 (owner: college basketball lineups go daily, like NBA's). College basketball
+ * plays most days of a week, and its sync already keeps per-day stat rows (`isDailyStatSport`,
+ * `normalizeNcaabGameStats`); this list was the one gate between it and a daily lineup. Like every sport
+ * here, a league opts in (`lineupModeSwitch.ts`); creation does not set it.
  */
-export const DAILY_LINEUP_LOCK_SPORTS: readonly string[] = ['NBA', 'NHL', 'MLB']
+export const DAILY_LINEUP_LOCK_SPORTS: readonly string[] = ['NBA', 'NHL', 'MLB', 'NCAAB']
 
 /**
  * The stored setting, without the opt-in check. ⚠ 'daily' deliberately still resolves to

@@ -172,7 +172,7 @@ const NOT_UTIL = new Set([...PITCHERS, 'G'])
 
 /** Only these sports use the opt-in daily lineup path in this harness. */
 function isDailySport(sport: SimSport): boolean {
-  return sport === 'MLB' || sport === 'NBA' || sport === 'NHL'
+  return sport === 'MLB' || sport === 'NBA' || sport === 'NHL' || sport === 'NCAAB'
 }
 
 /** The calendar day in New York of an instant, as the UTC-midnight date key the daily rows use. */
@@ -311,13 +311,15 @@ function nhlBoxLine(position: string, rng: () => number, skill: number, dayIndex
 /** A daily sport's generated line for one day, and the normalizer the ingest runs on it. */
 export function dailyBoxLine(sport: SimSport, position: string, rng: () => number, skill: number, dayIndex: number): unknown | null {
   if (sport === 'MLB') return mlbBoxLine(position, rng, skill, dayIndex)
-  if (sport === 'NBA') return nbaBoxLine(position, rng, skill, dayIndex)
+  // NCAAB's box has NBA's shape and field names (fixtures/live.NCAABB.json, GAPS G-03).
+  if (sport === 'NBA' || sport === 'NCAAB') return nbaBoxLine(position, rng, skill, dayIndex)
   return nhlBoxLine(position, rng, skill, dayIndex)
 }
 
 export function dailyNormalizer(sport: SimSport): (raw: unknown) => NormalizedGameStats {
   if (sport === 'MLB') return normalizeMlbGameStats
   if (sport === 'NBA') return normalizeNbaGameStats
+  if (sport === 'NCAAB') return normalizeNcaabGameStats
   return normalizeNhlGameStats
 }
 
@@ -541,12 +543,9 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
       // A tie week: the line depends on the position alone, so every team's lineup scores the same.
       const skill = tie ? 5 : info.rosterId ? skillByRoster.get(info.rosterId) ?? 5 : 5
       const rng = rngFor(seed, tie ? `stats:${info.position}:${week}` : `stats:${playerId}:${week}`)
-      if (sport === 'NCAAF' || sport === 'NCAAB') {
-        // Through the sync's own normalizers: CFBD box keys (one game), and two NCAAB games in the feed's
-        // NBA-shaped field names (fixtures/live.NCAABB.json, GAPS G-03).
-        const stats = sport === 'NCAAF'
-          ? aggregateNcaafWeek([ncaafBoxLine(info.position, rng, skill)]).stats
-          : aggregateWeeklyStats([nbaBoxLine(info.position, rng, skill, 0), nbaBoxLine(info.position, rng, skill, 2)].filter((l) => l != null), normalizeNcaabGameStats).stats
+      if (sport === 'NCAAF') {
+        // Through the sync's own normalizer, from CFBD box keys (one game).
+        const stats = aggregateNcaafWeek([ncaafBoxLine(info.position, rng, skill)]).stats
         await p.playerWeeklyScore.create({ data: { playerId, week, season: seasonYear, sport, stats, isFinalized: true } })
         continue
       }

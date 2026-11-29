@@ -183,7 +183,8 @@ describe('settings PATCH: lineupMode', () => {
   })
 
   it('is refused (400) for a sport without daily lineups, and writes nothing', async () => {
-    for (const sport of ['NFL', 'NCAAB', 'SOCCER']) {
+    // NCAAB left this list 2026-11-29: the owner put college basketball on daily lineups, like NBA.
+    for (const sport of ['NFL', 'NCAAF', 'SOCCER']) {
       league({ sport })
       const res = await patch({ lineupMode: 'daily' })
       expect(res.status).toBe(400)

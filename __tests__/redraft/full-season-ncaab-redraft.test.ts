@@ -2,13 +2,14 @@
  * College basketball redraft, the whole season, at 4, 8, 10 and 12 teams and odd 9 (league median on).
  *
  * The league is the one creation builds. NCAAB has no redraft concept preset, so it is the sport
- * defaults (18 weeks from the 1 November opener, weekly lineups locked at each player's first game) and
+ * defaults (18 weeks from the 1 November opener) on DAILY lineups, which NCAAB leagues may use since
+ * 2026-11-29 (each Eastern day scored on that day's starters, a bench guard moved into UTIL mid-week) and
  * the fitted bracket (`redraftPlayoffFit.ts`, NCAAB added 2026-11-29): 4 teams in weeks 17-18 under
  * ten teams, 6 with two byes in weeks 16-18 from ten — the final in the season's last week. Before that a
  * 6-team league sent every team and a 4-team final landed in week 17 with week 18 unplayed.
  *
- * Box lines are generated in the feed's NBA-shaped field names (fixtures/live.NCAABB.json, GAPS G-03),
- * two games a week, and reach the scorer through the ingest's own `normalizeNcaabGameStats`.
+ * Box lines are generated per day in the feed's NBA-shaped field names (fixtures/live.NCAABB.json,
+ * GAPS G-03) and reach the scorer through the ingest's own `normalizeNcaabGameStats`.
  * Invariants: `__tests__/helpers/redraftFullSeasonInvariants.ts`.
  */
 import { describe, expect, it, vi } from 'vitest'
