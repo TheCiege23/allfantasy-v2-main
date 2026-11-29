@@ -1,4 +1,6 @@
 import { ANNUAL_C2C_DRAFT } from '@/lib/live-draft-engine/annualC2CDraft'
+import type { Prisma } from '@prisma/client'
+import { normalizePickTimerRules } from '@/lib/draft-order/pickTimer'
 import {
   readStartupCollegeDraft,
   STARTUP_COLLEGE_DRAFT_LABEL,
@@ -265,7 +267,7 @@ export async function updateDraftSessionFlags(
  */
 export async function updateDraftConfigForLeague(
   leagueId: string,
-  patch: Partial<Pick<DraftRoomConfig, 'draft_type' | 'rounds' | 'timer_seconds' | 'slow_timer_seconds' | 'pick_order_rules' | 'snake_or_linear' | 'third_round_reversal' | 'reversal_round' | 'autopick_behavior' | 'queue_size_limit' | 'pre_draft_ranking_source' | 'roster_fill_order' | 'position_filter_behavior'>>
+  patch: Partial<Pick<DraftRoomConfig, 'draft_type' | 'rounds' | 'timer_seconds' | 'slow_timer_seconds' | 'pick_order_rules' | 'snake_or_linear' | 'third_round_reversal' | 'reversal_round' | 'timer_rules' | 'autopick_behavior' | 'queue_size_limit' | 'pre_draft_ranking_source' | 'roster_fill_order' | 'position_filter_behavior'>>
 ): Promise<void> {
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
@@ -284,6 +286,7 @@ export async function updateDraftConfigForLeague(
   if (patch.snake_or_linear !== undefined) next.draft_snake_or_linear = patch.snake_or_linear
   if (patch.third_round_reversal !== undefined) next.draft_third_round_reversal = patch.third_round_reversal
   if (patch.reversal_round !== undefined) next.draft_reversal_round = patch.reversal_round ?? null
+  if (patch.timer_rules !== undefined) next.draft_timer_rules = normalizePickTimerRules(patch.timer_rules)
   if (patch.autopick_behavior !== undefined) next.draft_autopick_behavior = patch.autopick_behavior
   if (patch.queue_size_limit !== undefined) next.draft_queue_size_limit = patch.queue_size_limit
   if (patch.pre_draft_ranking_source !== undefined) next.draft_pre_draft_ranking_source = patch.pre_draft_ranking_source
@@ -420,10 +423,18 @@ async function syncConfigToSession(leagueId: string, config: Partial<DraftRoomCo
     prisma.draftSession.findFirst({
       where: { leagueId },
       orderBy: CURRENT_DRAFT_SESSION_ORDER,
-      select: { id: true, status: true, draftModeLabel: true },
+      select: { id: true, status: true, draftModeLabel: true, rounds: true },
     }),
     getDraftUISettingsForLeague(leagueId),
   ])
+  // The clock by round (step 4b) may change mid-draft: it only shapes picks not yet made, like the base timer
+  // `setTimerSeconds` already changes live. A finished draft keeps the record it was drafted under.
+  if (session && config.timer_rules !== undefined && (session.status === 'pre_draft' || session.status === 'in_progress' || session.status === 'paused')) {
+    await prisma.draftSession.update({
+      where: { id: session.id },
+      data: { timerRules: normalizePickTimerRules(config.timer_rules, session.rounds) as unknown as Prisma.InputJsonValue, updatedAt: new Date() },
+    })
+  }
   if (!session || session.status !== 'pre_draft') return
 
   const data: Record<string, unknown> = { updatedAt: new Date() }

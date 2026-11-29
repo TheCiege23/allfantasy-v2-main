@@ -2,6 +2,7 @@
  * Resolves draft room config for a league: rounds, timer, order, filters.
  * Reads from League.settings when present; falls back to sport/variant draft defaults.
  */
+import { normalizePickTimerRules } from '@/lib/draft-order/pickTimer'
 import { prisma } from '@/lib/prisma'
 import { getDraftDefaults } from '@/lib/sport-defaults/SportDefaultsRegistry'
 import type { SportType } from '@/lib/sport-defaults/types'
@@ -18,6 +19,8 @@ export interface DraftRoomConfig {
   third_round_reversal: boolean
   /** Reversal at any round (step 4b): League.settings.draft_reversal_round; null = 3RR from the flag. */
   reversal_round?: number | null
+  /** The clock by round (step 4b): League.settings.draft_timer_rules — `{ fromRound, seconds }`; [] = base clock. */
+  timer_rules?: Array<{ fromRound: number; seconds: number }>
   autopick_behavior: string
   queue_size_limit: number | null
   pre_draft_ranking_source: string
@@ -93,6 +96,7 @@ export async function getDraftConfigForLeague(leagueId: string): Promise<DraftRo
     snake_or_linear: fromSettings<string>('draft_snake_or_linear', defaults.snake_or_linear_behavior ?? defaults.pick_order_rules, 'snakeOrLinear'),
     third_round_reversal: fromSettings<boolean>('draft_third_round_reversal', defaults.third_round_reversal ?? false, 'thirdRoundReversal'),
     reversal_round: normalizeReversalRound(fromSettings<unknown>('draft_reversal_round', null, 'reversalRound')),
+    timer_rules: normalizePickTimerRules(fromSettings<unknown>('draft_timer_rules', [], 'timerRules')),
     autopick_behavior: fromSettings<string>('draft_autopick_behavior', defaults.autopick_behavior ?? 'queue-first', 'autopickBehavior'),
     queue_size_limit: fromSettings<number | null>('draft_queue_size_limit', defaults.queue_size_limit ?? null, 'queueSizeLimit'),
     pre_draft_ranking_source: fromSettings<string>('draft_pre_draft_ranking_source', defaults.pre_draft_ranking_source ?? 'adp', 'preDraftRankingSource'),

@@ -1,4 +1,5 @@
 import { assertCommissionerAccess, canCommissionerAct } from '@/lib/league/commissionerAccess'
+import { MAX_PICK_TIMER_RULES, normalizePickTimerRules } from '@/lib/draft-order/pickTimer'
 import { rookieAuctionStructureChangeError } from '@/lib/live-draft-engine/auction/rookieAuctionSettings'
 import { isSeasonTournamentDraft, SEASON_DRAFT_MUTATION_BLOCKED } from '@/lib/tournament/seasonDraftMutationGate'
 /**
@@ -358,6 +359,20 @@ export async function PATCH(
     const snakeOrLinear = body.snake_or_linear ?? body.pick_order_rules ?? configPatch.snake_or_linear ?? configPatch.pick_order_rules
     const isSnake = draftType !== 'auction' && (snakeOrLinear === 'snake' || snakeOrLinear == null)
     configPatch.third_round_reversal = isSnake ? body.third_round_reversal : false
+  }
+  // The clock by round (owner, 2026-11-29): `timer_rules: [{ fromRound: 5, seconds: 600 }]` — 10 minutes from round 5.
+  // [] or null clears them. An entry that is not a round from 2..rounds with a positive clock is refused, not dropped.
+  if (body.timer_rules !== undefined) {
+    const raw = body.timer_rules == null ? [] : body.timer_rules
+    const rounds = Number(configPatch.rounds ?? (await currentVariant()).config?.rounds ?? 15)
+    const rules = normalizePickTimerRules(raw, Math.max(1, rounds))
+    if (!Array.isArray(raw) || rules.length !== raw.length) {
+      return NextResponse.json(
+        { error: `Each timer change needs a round from 2 to ${Math.max(2, rounds)}, a clock longer than 0 seconds, and its own round (at most ${MAX_PICK_TIMER_RULES}).`, code: 'INVALID_TIMER_RULES' },
+        { status: 400 },
+      )
+    }
+    configPatch.timer_rules = rules
   }
   // Reversal at any round (owner, 2026-11-29): 3 is 3RR, 7 is 7RR; null turns reversal off. Snake only, 2..rounds.
   let reversalRoundPatch: number | null | undefined = undefined

@@ -1,4 +1,5 @@
 import { seasonDraftSessionError } from '@/lib/tournament/seasonDraftBoard'
+import { pickClockSecondsForOverall } from '@/lib/draft-order/pickTimer'
 import { syncDraftProgressPointer } from '@/lib/live-draft-engine/draftProgressPointer'
 import { prepareSeasonDraftPool } from '@/lib/tournament/seasonDraftRefresh'
 import { loadSeasonDraftContext, validateSeasonDraftPlayer } from '@/lib/tournament/seasonDraftRuntime'
@@ -398,7 +399,19 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
     }
   }
 
-  const timerSeconds = session.timerSeconds ?? 90
+  /*
+   * The clock by round (step 4b, lib/draft-order/pickTimer.ts). `timerSeconds` is the clock for the pick AFTER this
+   * one — the one this write arms — so "10 minutes from round 5" starts on 5.01, not one pick late. The pick being
+   * made keeps its own round's clock in its archive.
+   */
+  const baseTimerSeconds = session.timerSeconds ?? 90
+  const nextOverallForClock =
+    resolveNextOpenPickOverall(
+      [...session.picks.filter((p) => p.overall !== overall), { overall, playerName: input.playerName, position: input.position }],
+      totalPicks,
+    ) ?? overall + 1
+  const timerSeconds = pickClockSecondsForOverall(baseTimerSeconds, session.timerRules, nextOverallForClock, teamCount) ?? baseTimerSeconds
+  const thisPickClockSeconds = pickClockSecondsForOverall(baseTimerSeconds, session.timerRules, overall, teamCount) ?? baseTimerSeconds
   // No pick clock in an offline draft: nobody is on the clock in the app.
   const nextTimerEndAt = offlineDraft ? null : computeTimerEndAt(timerSeconds)
   const absentRule = normalizeAbsentManagerRule(uiSettings?.absentManagerRule)
@@ -569,7 +582,7 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
         ...clientMetadata,
         ...(draftCollegeRightsId ? { draftCollegeRightsId } : {}),
         ...(adpAtPick != null ? { adpAtPick } : {}),
-        archive:{eventId:archived.eventId,context:archived.context,timing:archived.selected,clockAllowanceSeconds:timerSeconds,
+        archive:{eventId:archived.eventId,context:archived.context,timing:archived.selected,clockAllowanceSeconds:thisPickClockSeconds,
           selectionRosterId:effectiveRosterId,originalRosterId:slotOriginalRosterId,actorUserId:input.madeByUserId??null},
       })}})
       await syncDraftProgressPointer(tx as any, session.id)
