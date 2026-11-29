@@ -95,14 +95,14 @@ export function CommissionerRosterMovesEditor({ leagueId, teamId, mode }: { leag
             className="af-lsh-input"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={tr('Search waivers and free agents', 'Busca en waivers y agentes libres')}
-            aria-label={tr('Search waivers and free agents', 'Busca en waivers y agentes libres')}
+            placeholder={tr('Search waivers and free agents', 'Busca agentes libres')}
+            aria-label={tr('Search waivers and free agents', 'Busca agentes libres')}
             data-testid="cmt-moves-search"
           />
         </label>
       ) : (
         <p className="af-lsh-note" style={{ marginTop: 0 }}>
-          {tr('A player you drop goes on waivers, like any drop.', 'Un jugador que sueltas pasa a waivers, como cualquier baja.')}
+          {tr('A player you drop goes on waivers, like any drop.', 'Un jugador que sueltas entra en período de reclamos, como cualquier baja.')}
         </p>
       )}
       {pool === undefined ? (

@@ -111,7 +111,7 @@ export function CommissionerMemberTools({ leagueId, onOpenEditor }: { leagueId: 
   const locked = team ? locks[team.id] === true : false
   const actions: Array<{ key: string; label: string; sub: string; panel: string; icon: typeof ClipboardList }> = [
     { key: 'lineup', label: tr('Edit Lineups and Matchup Record', 'Editar alineaciones y resultado'), sub: tr('Set any lineup, then rescore the week or adjust its points', 'Pon cualquier alineación y vuelve a puntuar la semana o ajusta sus puntos'), panel: 'commissioner-tools:edit-lineups', icon: ClipboardList },
-    { key: 'add', label: tr('Add Player(s)', 'Agregar jugador(es)'), sub: tr('Add players from waivers or free agency', 'Agrega jugadores de waivers o agencia libre'), panel: 'commissioner-tools:add-players', icon: UserPlus },
+    { key: 'add', label: tr('Add Player(s)', 'Agregar jugador(es)'), sub: tr('Add players from waivers or free agency', 'Agrega jugadores de agentes libres'), panel: 'commissioner-tools:add-players', icon: UserPlus },
     { key: 'drop', label: tr('Drop Player(s)', 'Soltar jugador(es)'), sub: tr('Drop players without adding another', 'Suelta jugadores sin agregar otro'), panel: 'commissioner-tools:drop-players', icon: UserMinus },
   ]
 
