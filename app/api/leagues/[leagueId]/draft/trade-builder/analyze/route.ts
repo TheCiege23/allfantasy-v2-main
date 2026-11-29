@@ -106,14 +106,14 @@ export async function POST(
     slot: giveSlot,
     teamCount: draftSession.teamCount,
     draftType: draftSession.draftType as 'snake' | 'linear' | 'auction',
-    thirdRoundReversal: draftSession.thirdRoundReversal,
+    thirdRoundReversal: draftSession.thirdRoundReversal, reversalRound: draftSession?.reversalRound ?? null,
   })
   const receiveOverall = resolveOverallForRoundSlot({
     round: receiveRound,
     slot: receiveSlot,
     teamCount: draftSession.teamCount,
     draftType: draftSession.draftType as 'snake' | 'linear' | 'auction',
-    thirdRoundReversal: draftSession.thirdRoundReversal,
+    thirdRoundReversal: draftSession.thirdRoundReversal, reversalRound: draftSession?.reversalRound ?? null,
   })
   if ((giveOverall != null && draftedOveralls.has(giveOverall)) || (receiveOverall != null && draftedOveralls.has(receiveOverall))) {
     return NextResponse.json({ ok: false, code: 'PICK_ALREADY_USED', error: 'Cannot trade picks already made.' }, { status: 400 })
@@ -189,7 +189,7 @@ export async function POST(
               leagueId,
               draftContext: {
                 draftType: draftSession.draftType,
-                thirdRoundReversal: draftSession.thirdRoundReversal,
+                thirdRoundReversal: draftSession.thirdRoundReversal, reversalRound: draftSession?.reversalRound ?? null,
                 teamCount: draftSession.teamCount,
                 rounds: draftSession.rounds,
                 picksMade,

@@ -11,8 +11,11 @@ interface DraftOrderParams {
   teamCount: number
   draftType: DraftType
   thirdRoundReversal: boolean
-  /** Reversal at any round (step 4b). Wins over `thirdRoundReversal` when set; 3 is 3RR. */
-  reversalRound?: number | null
+  /**
+   * Reversal at any round (step 4b): the session's `reversalRound`. REQUIRED (null when unset) so no caller can
+   * compute 3RR's order for a draft set to reverse at another round. Wins over `thirdRoundReversal`; 3 is 3RR.
+   */
+  reversalRound: number | null
 }
 
 /**
@@ -42,9 +45,10 @@ export function getRosterIdForOverall(
   teamCount: number,
   draftType: DraftType,
   thirdRoundReversal: boolean,
-  slotOrder: { slot: number; rosterId: string; displayName: string }[]
+  slotOrder: { slot: number; rosterId: string; displayName: string }[],
+  reversalRound: number | null,
 ): { rosterId: string; displayName: string } | null {
-  const slot = getSlotInRoundForOverall({ overall, teamCount, draftType, thirdRoundReversal })
+  const slot = getSlotInRoundForOverall({ overall, teamCount, draftType, thirdRoundReversal, reversalRound })
   const entry = slotOrder.find((e) => e.slot === slot)
   return entry ? { rosterId: entry.rosterId, displayName: entry.displayName } : null
 }
@@ -57,14 +61,15 @@ export function getUpcomingPickOwners(
   draftType: DraftType,
   thirdRoundReversal: boolean,
   slotOrder: SlotOrderEntry[],
-  totalPicks: number
+  totalPicks: number,
+  reversalRound: number | null,
 ): Array<{ rosterId: string; displayName: string; slot: number }> {
   const out: Array<{ rosterId: string; displayName: string; slot: number }> = []
   for (let k = 0; k < count; k += 1) {
     const overall = nextOverall + k
     if (overall > totalPicks) break
-    const slot = getSlotInRoundForOverall({ overall, teamCount, draftType, thirdRoundReversal })
-    const r = getRosterIdForOverall(overall, teamCount, draftType, thirdRoundReversal, slotOrder)
+    const slot = getSlotInRoundForOverall({ overall, teamCount, draftType, thirdRoundReversal, reversalRound })
+    const r = getRosterIdForOverall(overall, teamCount, draftType, thirdRoundReversal, slotOrder, reversalRound)
     if (r) out.push({ ...r, slot })
   }
   return out

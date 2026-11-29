@@ -113,7 +113,7 @@ async function resolveCurrentOverallForStalePreflight(leagueId: string): Promise
     })),
     teamCount: session.teamCount,
     draftType: session.draftType as 'snake' | 'linear' | 'auction',
-    thirdRoundReversal: session.thirdRoundReversal,
+    thirdRoundReversal: session.thirdRoundReversal, reversalRound: session.reversalRound ?? null,
     slotOrder: (session.slotOrder as unknown as SlotOrderEntry[]) ?? [],
   })
   return current?.overall ?? null
@@ -164,7 +164,7 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
     picks: picksForResolver,
     teamCount,
     draftType: session.draftType as 'snake' | 'linear' | 'auction',
-    thirdRoundReversal: session.thirdRoundReversal,
+    thirdRoundReversal: session.thirdRoundReversal, reversalRound: session.reversalRound ?? null,
     slotOrder,
   })
   if (!current) {
@@ -410,7 +410,7 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
       picks: picksAfter.map((p) => ({ overall: p.overall, playerName: p.playerName, position: p.position, pickMetadata: p.pickMetadata ?? null })),
       teamCount,
       draftType: session.draftType as 'snake' | 'linear' | 'auction',
-      thirdRoundReversal: session.thirdRoundReversal,
+      thirdRoundReversal: session.thirdRoundReversal, reversalRound: session.reversalRound ?? null,
       slotOrder,
     })
     if (!next) return null

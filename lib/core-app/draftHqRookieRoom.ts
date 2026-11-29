@@ -36,6 +36,8 @@ export type RookieRoomSession = {
   rounds: number
   teamCount: number
   thirdRoundReversal: boolean
+  /** Reversal at any round (step 4b); null = the 3RR flag decides. */
+  reversalRound?: number | null
   /** `DraftSession.draftModeLabel` — `startup` / `dispersal` name drafts that are not the rookie draft. */
   modeLabel: string | null
   slotOrder: RookieRoomSlot[]
@@ -114,7 +116,7 @@ export function rookieDraftBoard(session: RookieRoomSession): Array<{ round: num
   const out: Array<{ round: number; picks: RookieBoardPick[] }> = []
   for (let overall = 1; overall <= rounds * teamCount; overall += 1) {
     const round = Math.ceil(overall / teamCount)
-    const slot = getSlotInRoundForOverall({ overall, teamCount, draftType, thirdRoundReversal: session.thirdRoundReversal })
+    const slot = getSlotInRoundForOverall({ overall, teamCount, draftType, thirdRoundReversal: session.thirdRoundReversal , reversalRound: session.reversalRound ?? null})
     const original = slotOrder.find((e) => e.slot === slot)
     const owner = resolvePickOwner(round, slot, [...slotOrder], [...session.tradedPicks])
     if (!original || !owner) continue

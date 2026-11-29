@@ -125,6 +125,7 @@ export async function getDraftBoardData(
       pausedRemainingSeconds: true,
       nextOverallPick: true,
       thirdRoundReversal: true,
+      reversalRound: true,
       tradedPicks: true,
     },
   })
@@ -179,7 +180,7 @@ export async function getDraftBoardData(
   const onClockRosterId = (() => {
     if (!isRunning || nextOverall == null || order.length === 0) return null
     return draftPickOwner({ overall: nextOverall, teamCount: session.teamCount,
-      draftType: session.draftType, thirdRoundReversal: session.thirdRoundReversal,
+      draftType: session.draftType, thirdRoundReversal: session.thirdRoundReversal, reversalRound: session?.reversalRound ?? null,
       slotOrder: order, tradedPicks: session.tradedPicks })?.rosterId ?? null
   })()
 
@@ -213,7 +214,7 @@ export async function getDraftBoardData(
   const cells: BoardCell[] = picks.map((p) => {
     const pickInRound = p.overall - (p.round - 1) * session.teamCount
     const original = draftPickOwner({ overall: p.overall, teamCount: session.teamCount,
-      draftType: session.draftType, thirdRoundReversal: session.thirdRoundReversal, slotOrder: order })
+      draftType: session.draftType, thirdRoundReversal: session.thirdRoundReversal, reversalRound: session?.reversalRound ?? null, slotOrder: order })
     return {
       originalSlot: original?.slot ?? p.slot,
       ownerName: p.displayName || order.find((o) => o.rosterId === String(p.rosterId))?.displayName || null,

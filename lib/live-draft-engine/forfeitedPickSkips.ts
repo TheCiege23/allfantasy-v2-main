@@ -52,6 +52,7 @@ export async function skipForfeitedPicksOnClock(
         teamCount: true,
         draftType: true,
         thirdRoundReversal: true,
+        reversalRound: true,
         slotOrder: true,
         picks: { select: { overall: true, playerName: true, position: true, pickMetadata: true }, orderBy: { overall: 'asc' } },
       },
@@ -63,7 +64,7 @@ export async function skipForfeitedPicksOnClock(
       picks: s.picks,
       teamCount: s.teamCount,
       draftType: s.draftType as 'snake' | 'linear',
-      thirdRoundReversal: s.thirdRoundReversal,
+      thirdRoundReversal: s.thirdRoundReversal, reversalRound: s.reversalRound ?? null,
       slotOrder: (Array.isArray(s.slotOrder) ? s.slotOrder : []) as unknown as SlotOrderEntry[],
     })
     if (!current || !forfeited.has(forfeitedKey(current.round, current.rosterId))) break

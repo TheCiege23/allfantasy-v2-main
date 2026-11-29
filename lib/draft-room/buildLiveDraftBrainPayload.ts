@@ -266,7 +266,7 @@ export function buildLiveDraftBrainPayload(args: {
       args.session.draftType,
       args.session.thirdRoundReversal,
       slotOrder,
-      totalPicks
+      totalPicks, args.session.reversalRound ?? null
     )
     upcomingTeamOrder = upcoming.map((u) => u.rosterId)
   }

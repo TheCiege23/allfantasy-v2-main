@@ -128,6 +128,7 @@ export function buildFixtureSnapshot(nowMs: number, opts: FixtureOptions = {}): 
     rounds: ROUNDS,
     teamCount: TEAMS,
     thirdRoundReversal: false,
+    reversalRound: null,
     onClockTradeTimerBehavior: 'inherit_remaining',
     inDraftPlayerTradesEnabled: false,
     customRankingsEnabled: false,

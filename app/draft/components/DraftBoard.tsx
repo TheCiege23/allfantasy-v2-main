@@ -21,7 +21,7 @@ export function DraftBoard({ numTeams, numRounds, pickOrder, picks, currentOvera
   })), [pickOrder, numTeams])
   const boardPicks = useMemo(() => picks.map(pick => ({
     overall: pick.overallPick, round: pick.round,
-    slot: getSlotInRoundForOverall({ overall: pick.overallPick, teamCount: numTeams, draftType: 'snake', thirdRoundReversal: false }),
+    slot: getSlotInRoundForOverall({ overall: pick.overallPick, teamCount: numTeams, draftType: 'snake', thirdRoundReversal: false , reversalRound: null}),
     rosterId: pick.currentOwnerId, originalRosterId: pick.originalOwnerId,
     playerId: pick.playerId, playerName: pick.playerName, position: pick.position, team: pick.team,
   })), [picks, numTeams])

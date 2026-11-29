@@ -3226,7 +3226,7 @@ export function DraftRoomPageClient({
       teamCount,
       rounds: Math.max(1, session.rounds ?? 1),
       draftType: session.draftType,
-      thirdRoundReversal: session.thirdRoundReversal,
+      thirdRoundReversal: session.thirdRoundReversal, reversalRound: session?.reversalRound ?? null,
       currentOverall: currentPick.overall,
       viewerRosterId: (session as DraftSessionSnapshot).currentUserRosterId ?? null,
       starterSlots: rosterConfig?.starterSlots ?? null,
@@ -3919,7 +3919,7 @@ export function DraftRoomPageClient({
           session.draftType,
           session.thirdRoundReversal,
           session.slotOrder,
-          totalPicks,
+          totalPicks, session.reversalRound ?? null
         )
         const aiAdpByKey =
           draftUISettings?.aiAdpEnabled && leagueAiAdp?.entries?.length
@@ -5614,6 +5614,7 @@ export function DraftRoomPageClient({
                   rounds={safeBoardRounds}
                   draftType={session.draftType}
                   thirdRoundReversal={session.thirdRoundReversal}
+                  reversalRound={session.reversalRound ?? null}
                   tradedPickColorMode={tradedPickColorMode}
                   showNewOwnerInRed={showNewOwnerInRed}
                   keeperLocks={(session as DraftSessionSnapshot).keeper?.locks}

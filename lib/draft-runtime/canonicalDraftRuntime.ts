@@ -90,6 +90,7 @@ export type CanonicalDraftRuntimeSessionInput = {
   rounds: number
   teamCount: number
   thirdRoundReversal?: boolean | null
+  reversalRound?: number | null
   timerSeconds?: number | null
   timerEndAtIso?: string | null
   pausedRemainingSeconds?: number | null
@@ -233,6 +234,7 @@ export function getDraftOrderEntry(input: {
   teamCount: number
   draftType: DraftRuntimeType
   thirdRoundReversal?: boolean | null
+  reversalRound?: number | null
   slotOrder: DraftRuntimeSlot[]
 }): DraftRuntimeCurrentPick {
   const round = Math.ceil(input.overall / input.teamCount)
@@ -261,7 +263,7 @@ function buildDraftOrder(session: CanonicalDraftRuntimeSessionInput): DraftRunti
       overall: index + 1,
       teamCount: session.teamCount,
       draftType: session.draftType,
-      thirdRoundReversal: session.thirdRoundReversal,
+      thirdRoundReversal: session.thirdRoundReversal, reversalRound: session?.reversalRound ?? null,
       slotOrder: session.slotOrder,
     }),
   )

@@ -40,6 +40,7 @@ type Props = {
   sport: string
   draftType?: DraftType
   thirdRoundReversal?: boolean
+  reversalRound?: number | null
   currentOverall?: number | null
   orderSourceLabel?: string | null
   /** League mock of a snake salary-cap league: what each slot signs for (same terms as the live room). */

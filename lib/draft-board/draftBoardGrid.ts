@@ -69,6 +69,7 @@ export function buildDraftBoard(args: {
   teamCount: number
   kind: DraftKind
   thirdRoundReversal?: boolean
+  reversalRound?: number | null
 }): DraftBoardRow[] {
   const rounds = Math.max(0, Math.floor(args.rounds))
   const teamCount = Math.max(0, Math.floor(args.teamCount))
@@ -76,7 +77,7 @@ export function buildDraftBoard(args: {
 
   const out: DraftBoardRow[] = []
   for (let round = 1; round <= rounds; round++) {
-    const reversed = isRoundReversed({ round, kind: args.kind, thirdRoundReversal: args.thirdRoundReversal })
+    const reversed = isRoundReversed({ round, kind: args.kind, thirdRoundReversal: args.thirdRoundReversal, reversalRound: args?.reversalRound ?? null })
     const cells: DraftBoardCell[] = []
     for (let column = 1; column <= teamCount; column++) {
       /*

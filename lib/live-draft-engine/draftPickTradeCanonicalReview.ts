@@ -43,6 +43,7 @@ export type DraftPickSwapSession = {
   teamCount: number
   draftType?: string | null
   thirdRoundReversal?: boolean | null
+  reversalRound?: number | null
   draftModeLabel?: string | null
   playerPool?: string | null
   c2cConfig?: unknown
@@ -123,7 +124,7 @@ export function draftPickOverall(session: DraftPickSwapSession, pick: DraftPickR
     slot: pick.slot,
     teamCount: session.teamCount,
     draftType: draftTypeOf(session),
-    thirdRoundReversal: Boolean(session.thirdRoundReversal),
+    thirdRoundReversal: Boolean(session.thirdRoundReversal), reversalRound: session?.reversalRound ?? null,
   })
 }
 

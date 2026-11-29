@@ -78,7 +78,7 @@ async function createImportBackup(leagueId: string): Promise<string | null> {
       rounds: session.rounds,
       teamCount: session.teamCount,
       draftType: session.draftType,
-      thirdRoundReversal: session.thirdRoundReversal,
+      thirdRoundReversal: session.thirdRoundReversal, reversalRound: session?.reversalRound ?? null,
     },
     picks: session.picks.map((p) => ({
       overall: p.overall,
@@ -199,7 +199,7 @@ export async function commitImport(
           rounds: safeRounds,
           teamCount: safeTeamCount,
           draftType: preview.metadata?.draftType ?? sess.draftType,
-          thirdRoundReversal: preview.metadata?.thirdRoundReversal ?? sess.thirdRoundReversal,
+          thirdRoundReversal: preview.metadata?.thirdRoundReversal ?? sess.thirdRoundReversal, reversalRound: sess.reversalRound ?? null,
           status: nextStatus,
           version: { increment: 1 },
           updatedAt: new Date(),
@@ -240,6 +240,7 @@ export async function rollbackImport(leagueId: string): Promise<ImportCommitResu
       teamCount?: number
       draftType?: string
       thirdRoundReversal?: boolean
+      reversalRound?: number | null
     }
     picks: Array<{
       overall: number

@@ -88,7 +88,7 @@ export async function GET(
     prisma.draftSession.findFirst({
       where: { leagueId },
       orderBy: CURRENT_DRAFT_SESSION_ORDER,
-      select: { thirdRoundReversal: true, status: true, draftType: true },
+      select: { thirdRoundReversal: true, reversalRound: true, status: true, draftType: true },
     }),
     league.isDynasty
       ? prisma.dynastyLeagueConfig.findUnique({
@@ -117,7 +117,7 @@ export async function GET(
     current: {
       draftType: leagueSettings?.draftType ?? 'snake',
       executionMode,
-      thirdRoundReversal: Boolean(draftSession?.thirdRoundReversal),
+      thirdRoundReversal: Boolean(draftSession?.thirdRoundReversal), reversalRound: draftSession?.reversalRound ?? null,
       rookiePickOrderMethod: rookieMethod,
     },
     options: {
@@ -152,6 +152,7 @@ export async function PATCH(
     draftType?: string
     executionMode?: string
     thirdRoundReversal?: boolean
+    reversalRound?: number | null
     rookiePickOrderMethod?: string
   } | null
   if (!body) return NextResponse.json({ error: 'Invalid body' }, { status: 400 })

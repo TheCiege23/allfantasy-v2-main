@@ -266,7 +266,7 @@ function validateAcceptAgainstSession(
       slot,
       teamCount: s.teamCount,
       draftType: s.draftType as 'snake' | 'linear' | 'auction',
-      thirdRoundReversal: s.thirdRoundReversal,
+      thirdRoundReversal: s.thirdRoundReversal, reversalRound: s?.reversalRound ?? null,
     })
   const giveOverall = overallFor(proposal.giveRound, proposal.giveSlot)
   const receiveOverall = overallFor(proposal.receiveRound, proposal.receiveSlot)

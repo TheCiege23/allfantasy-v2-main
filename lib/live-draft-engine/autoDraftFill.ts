@@ -100,7 +100,7 @@ export async function fillAutoDraftBoard(leagueId: string, opts: FillAutoDraftBo
       })),
       teamCount: session.teamCount,
       draftType: session.draftType as 'snake' | 'linear' | 'auction',
-      thirdRoundReversal: session.thirdRoundReversal,
+      thirdRoundReversal: session.thirdRoundReversal, reversalRound: session.reversalRound ?? null,
       slotOrder,
     })
     if (!current) {

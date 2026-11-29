@@ -18,6 +18,8 @@ export function computePickInventory(input: {
   teamCount: number;
   draftType: string;
   thirdRoundReversal: boolean;
+  /** Reversal at any round (step 4b); null = the 3RR flag decides. */
+  reversalRound?: number | null
 }): { held: PickSlot[]; tradedAway: TradedAwayPick[] } {
   const { myRosterId, slotOrder, rounds, teamCount } = input;
   const held: PickSlot[] = [];
@@ -35,7 +37,7 @@ export function computePickInventory(input: {
       overall,
       teamCount,
       draftType,
-      thirdRoundReversal: input.thirdRoundReversal,
+      thirdRoundReversal: input.thirdRoundReversal, reversalRound: input.reversalRound ?? null,
     });
     const original = slotOrder.find((e) => e.slot === slot);
     const owner = resolvePickOwner(round, slot, [...slotOrder], tradedPicks);

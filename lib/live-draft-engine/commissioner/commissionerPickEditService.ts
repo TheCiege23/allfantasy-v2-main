@@ -325,7 +325,7 @@ export async function commissionerPickEdit(params: CommissionerPickEditParams): 
       })),
       teamCount,
       draftType: session.draftType as 'snake' | 'linear' | 'auction',
-      thirdRoundReversal: session.thirdRoundReversal,
+      thirdRoundReversal: session.thirdRoundReversal, reversalRound: session.reversalRound ?? null,
       slotOrder,
     })
     const onClockOverall = onClockNow?.overall ?? null
@@ -582,7 +582,7 @@ export async function commissionerPickEdit(params: CommissionerPickEditParams): 
           overall,
           teamCount,
           draftType: session.draftType as 'snake' | 'linear',
-          thirdRoundReversal: session.thirdRoundReversal,
+          thirdRoundReversal: session.thirdRoundReversal, reversalRound: session.reversalRound ?? null,
         })
         const resolvedOwner = resolvePickOwner(round, slot, slotOrder, tradedPicks)
         const explicitRoster = String(params.newRosterId ?? '').trim()

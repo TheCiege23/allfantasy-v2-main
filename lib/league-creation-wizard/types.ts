@@ -64,6 +64,7 @@ export interface WizardDraftSettings {
   rounds: number
   timerSeconds: number | null
   thirdRoundReversal: boolean
+  reversalRound?: number | null
   /** Auction only */
   auctionBudgetPerTeam: number | null
   /** Keeper only */

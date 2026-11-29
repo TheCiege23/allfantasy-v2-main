@@ -106,14 +106,14 @@ export async function POST(
     slot: proposal.giveSlot,
     teamCount: draftSession.teamCount,
     draftType: draftSession.draftType as 'snake' | 'linear' | 'auction',
-    thirdRoundReversal: draftSession.thirdRoundReversal,
+    thirdRoundReversal: draftSession.thirdRoundReversal, reversalRound: draftSession?.reversalRound ?? null,
   })
   const receiveOverallPick = resolveOverallForRoundSlot({
     round: proposal.receiveRound,
     slot: proposal.receiveSlot,
     teamCount: draftSession.teamCount,
     draftType: draftSession.draftType as 'snake' | 'linear' | 'auction',
-    thirdRoundReversal: draftSession.thirdRoundReversal,
+    thirdRoundReversal: draftSession.thirdRoundReversal, reversalRound: draftSession?.reversalRound ?? null,
   })
   if (
     (giveOverallPick != null && draftedOveralls.has(giveOverallPick)) ||
@@ -210,7 +210,7 @@ export async function POST(
               perspective: 'receiver_evaluating_incoming_offer',
               draftContext: {
                 draftType: draftSession.draftType,
-                thirdRoundReversal: draftSession.thirdRoundReversal,
+                thirdRoundReversal: draftSession.thirdRoundReversal, reversalRound: draftSession?.reversalRound ?? null,
                 teamCount: draftSession.teamCount,
                 rounds: draftSession.rounds,
                 picksMade,

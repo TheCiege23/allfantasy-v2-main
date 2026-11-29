@@ -19,13 +19,14 @@ export function getRoundSlotForRoster(
   teamCount: number,
   draftType: DraftType,
   thirdRoundReversal: boolean,
-  slotOrder: SlotOrderEntry[]
+  slotOrder: SlotOrderEntry[],
+  reversalRound: number | null = null,
 ): { overall: number; slot: number } | null {
   const slotEntry = slotOrder.find((e) => e.rosterId === rosterId)
   const rosterSlot = slotEntry?.slot ?? (slotOrder.findIndex((e) => e.rosterId === rosterId) + 1)
   if (rosterSlot <= 0 || rosterSlot > teamCount) return null
 
-  const isReversed = pickOrderRoundReversed(round, { snake: draftType === 'snake', reversalRound: thirdRoundReversal ? 3 : null })
+  const isReversed = pickOrderRoundReversed(round, { snake: draftType === 'snake', reversalRound: reversalRound ?? (thirdRoundReversal ? 3 : null) })
   const pickInRound = isReversed ? teamCount - rosterSlot + 1 : rosterSlot
   const overall = (round - 1) * teamCount + pickInRound
   return { overall, slot: rosterSlot }
@@ -41,7 +42,8 @@ export function buildKeeperLocks(
   teamCount: number,
   rounds: number,
   draftType: DraftType,
-  thirdRoundReversal: boolean
+  thirdRoundReversal: boolean,
+  reversalRound?: number | null
 ): KeeperLock[] {
   const locks: KeeperLock[] = []
   for (const sel of keeperSelections) {
@@ -55,7 +57,8 @@ export function buildKeeperLocks(
       teamCount,
       draftType,
       thirdRoundReversal,
-      slotOrder
+      slotOrder,
+      reversalRound ?? null,
     )
     if (!roundSlot || sel.roundCost > rounds) continue
 

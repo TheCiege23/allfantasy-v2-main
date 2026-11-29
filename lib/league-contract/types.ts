@@ -81,6 +81,7 @@ interface DraftSettingsSlice {
   pickOrderRules?: string
   timerSeconds?: number
   thirdRoundReversal?: boolean
+  reversalRound?: number | null
   auctionBudgetPerTeam?: number
   [key: string]: unknown
 }

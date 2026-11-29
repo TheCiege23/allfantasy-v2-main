@@ -86,6 +86,8 @@ export function advanceDraftRoomCoreStateAfterPick(params: {
   teamCount: number
   draftType: DraftType
   thirdRoundReversal: boolean
+  /** Reversal at any round (step 4b); null = the 3RR flag decides. */
+  reversalRound?: number | null
   slotOrder: SlotOrderEntry[]
   pickTimeSeconds: number
   now?: Date
@@ -98,6 +100,7 @@ export function advanceDraftRoomCoreStateAfterPick(params: {
     teamCount,
     draftType,
     thirdRoundReversal,
+    reversalRound,
     slotOrder,
     pickTimeSeconds,
   } = params
@@ -132,6 +135,7 @@ export function advanceDraftRoomCoreStateAfterPick(params: {
     draftType,
     thirdRoundReversal,
     slotOrder,
+    reversalRound ?? null,
   )
 
   return {

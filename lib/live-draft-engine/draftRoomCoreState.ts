@@ -48,7 +48,7 @@ export function resolveEffectiveCurrentPick(session: DraftSessionSnapshot): Curr
       picks: snapshotPicksToProgress(picks),
       teamCount: tc,
       draftType: session.draftType,
-      thirdRoundReversal: session.thirdRoundReversal,
+      thirdRoundReversal: session.thirdRoundReversal, reversalRound: session.reversalRound ?? null,
       slotOrder: session.slotOrder ?? [],
     }) ?? null
   )

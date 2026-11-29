@@ -190,6 +190,7 @@ async function loadDevyDraftOrder(leagueId: string): Promise<{ order: DevyDraftO
       draftType: true,
       teamCount: true,
       thirdRoundReversal: true,
+      reversalRound: true,
       slotOrder: true,
       tradedPicks: true,
       devyConfig: true,
@@ -217,7 +218,7 @@ async function loadDevyDraftOrder(leagueId: string): Promise<{ order: DevyDraftO
   const picks: DevyDraftPick[] = []
   for (let pickInRound = 1; pickInRound <= teamCount; pickInRound += 1) {
     const overall = (round - 1) * teamCount + pickInRound
-    const slot = getSlotInRoundForOverall({ overall, teamCount, draftType, thirdRoundReversal: session.thirdRoundReversal })
+    const slot = getSlotInRoundForOverall({ overall, teamCount, draftType, thirdRoundReversal: session.thirdRoundReversal , reversalRound: session.reversalRound ?? null})
     const owner = resolvePickOwner(round, slot, slotOrder, tradedPicks)
     const pick = madeByOverall.get(overall)
     picks.push({

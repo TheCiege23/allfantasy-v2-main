@@ -191,14 +191,14 @@ export async function POST(
     slot: giveSlot,
     teamCount: draftSession.teamCount,
     draftType: draftSession.draftType as 'snake' | 'linear' | 'auction',
-    thirdRoundReversal: draftSession.thirdRoundReversal,
+    thirdRoundReversal: draftSession.thirdRoundReversal, reversalRound: draftSession?.reversalRound ?? null,
   })
   const receiveOverall = resolveOverallForRoundSlot({
     round: receiveRound,
     slot: receiveSlot,
     teamCount: draftSession.teamCount,
     draftType: draftSession.draftType as 'snake' | 'linear' | 'auction',
-    thirdRoundReversal: draftSession.thirdRoundReversal,
+    thirdRoundReversal: draftSession.thirdRoundReversal, reversalRound: draftSession?.reversalRound ?? null,
   })
   const draftedOveralls = new Set((draftSession.picks ?? []).map((pick) => pick.overall))
   if ((giveOverall != null && draftedOveralls.has(giveOverall)) || (receiveOverall != null && draftedOveralls.has(receiveOverall))) {

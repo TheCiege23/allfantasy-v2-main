@@ -16,7 +16,7 @@ export async function resolveOnClockRosterIdForLeague(leagueId: string): Promise
     where: { leagueId, status: { in: ['in_progress', 'paused'] } },
     orderBy: CURRENT_DRAFT_SESSION_ORDER,
     select: {
-      draftType: true, rounds: true, teamCount: true, thirdRoundReversal: true, slotOrder: true, tradedPicks: true,
+      draftType: true, rounds: true, teamCount: true, thirdRoundReversal: true, reversalRound: true, slotOrder: true, tradedPicks: true,
       picks: { select: { overall: true, playerName: true, position: true, pickMetadata: true } },
     },
   })
@@ -30,7 +30,7 @@ export async function resolveOnClockRosterIdForLeague(leagueId: string): Promise
       picks: session.picks,
       teamCount: session.teamCount,
       draftType: session.draftType as 'snake' | 'linear' | 'auction',
-      thirdRoundReversal: session.thirdRoundReversal,
+      thirdRoundReversal: session.thirdRoundReversal, reversalRound: session.reversalRound ?? null,
       slotOrder,
     }),
     slotOrder,

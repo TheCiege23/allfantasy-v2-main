@@ -43,6 +43,8 @@ export interface DraftSessionSnapshot {
   rounds: number
   teamCount: number
   thirdRoundReversal: boolean
+  /** Reversal at any round (step 4b); null = `thirdRoundReversal` decides (3 when true). */
+  reversalRound: number | null
   /** Slice 1 — typed draft session flags surfaced to client for read-consistency.
    * Behavior wiring lands in later slices (6 trades, 8 custom rankings). */
   onClockTradeTimerBehavior: 'inherit_remaining' | 'reset_timer'

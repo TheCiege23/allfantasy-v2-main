@@ -100,6 +100,7 @@ type DraftTopBarProps = {
   draftRoomPresentation?: 'default' | 'redraft_snake'
   /** Slice 2 — surface "3RR ON" badge in header meta line when commissioner enabled Third Round Reversal. */
   thirdRoundReversal?: boolean
+  reversalRound?: number | null
   /** When set, the overflow menu shows a "Big Screen / Cast Board" entry that opens this URL in a new tab. */
   bigScreenHref?: string | null
   /** Compact Chimmy recommendation overlay for current-pick strip. */

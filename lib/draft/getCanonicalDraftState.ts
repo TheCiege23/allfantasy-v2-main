@@ -108,6 +108,7 @@ function deriveSlotFromOverall(input: {
   teamCount: number
   draftType: CanonicalDraftType | null
   thirdRoundReversal: boolean
+  reversalRound?: number | null
 }): number | null {
   const overall = normalizePositiveInt(input.overall)
   const teamCount = normalizePositiveInt(input.teamCount)
@@ -158,6 +159,7 @@ export async function getCanonicalDraftState(
       rounds: true,
       teamCount: true,
       thirdRoundReversal: true,
+      reversalRound: true,
       timerSeconds: true,
       timerEndAt: true,
       pausedRemainingSeconds: true,
@@ -225,7 +227,7 @@ export async function getCanonicalDraftState(
           round: currentRound,
           teamCount: totalTeams,
           draftType,
-          thirdRoundReversal: Boolean(session.thirdRoundReversal),
+          thirdRoundReversal: Boolean(session.thirdRoundReversal), reversalRound: session?.reversalRound ?? null,
         })
 
   const slotOrder = parseSlotOrder(session.slotOrder)

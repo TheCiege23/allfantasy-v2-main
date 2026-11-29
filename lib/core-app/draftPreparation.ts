@@ -79,6 +79,7 @@ export type PreparationSession = {
   tradedPicks: unknown;
   keeperSelections: unknown;
   thirdRoundReversal: boolean;
+  reversalRound?: number | null;
   startedAt: Date | null;
   playerPool: string;
   draftModeLabel: string | null;
@@ -339,7 +340,7 @@ export async function getDraftPreparationData(
       teamCount: session.teamCount,
       rounds: session.rounds,
       draftType: session.draftType as DraftType,
-      thirdRoundReversal: session.thirdRoundReversal,
+      thirdRoundReversal: session.thirdRoundReversal, reversalRound: session?.reversalRound ?? null,
       tradedPicks: trades,
     }),
   }));

@@ -17,6 +17,7 @@ export type DraftPickTradeSessionView = {
   teamCount: number
   draftType: string
   thirdRoundReversal: boolean
+  reversalRound?: number | null
 }
 
 export async function appendDraftPickTrades(
@@ -48,7 +49,7 @@ export async function appendDraftPickTrades(
       draftedOveralls: new Set(picks.map((p) => p.overall)),
       teamCount: session.teamCount,
       draftType: session.draftType,
-      thirdRoundReversal: session.thirdRoundReversal,
+      thirdRoundReversal: session.thirdRoundReversal, reversalRound: session?.reversalRound ?? null,
     })
     if (problem) return { success: false, error: problem }
   }

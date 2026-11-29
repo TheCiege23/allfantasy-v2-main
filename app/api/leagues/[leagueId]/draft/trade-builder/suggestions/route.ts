@@ -109,6 +109,7 @@ function validateSwap(params: {
   teamCount: number
   draftType: 'snake' | 'linear' | 'auction'
   thirdRoundReversal: boolean
+  reversalRound?: number | null
   give: UpcomingPick
   recv: UpcomingPick
 }): boolean {
@@ -121,14 +122,14 @@ function validateSwap(params: {
     slot: params.give.slot,
     teamCount: params.teamCount,
     draftType: params.draftType,
-    thirdRoundReversal: params.thirdRoundReversal,
+    thirdRoundReversal: params.thirdRoundReversal, reversalRound: params?.reversalRound ?? null,
   })
   const ro = resolveOverallForRoundSlot({
     round: params.recv.round,
     slot: params.recv.slot,
     teamCount: params.teamCount,
     draftType: params.draftType,
-    thirdRoundReversal: params.thirdRoundReversal,
+    thirdRoundReversal: params.thirdRoundReversal, reversalRound: params?.reversalRound ?? null,
   })
   if (go != null && params.pickedOverall.has(go)) return false
   if (ro != null && params.pickedOverall.has(ro)) return false

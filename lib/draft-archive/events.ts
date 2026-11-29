@@ -18,11 +18,12 @@ export function archiveOwner(session: {
     teamCount: number;
     draftType: string;
     thirdRoundReversal?: boolean;
+    reversalRound?: number | null;
 }, overall: number) {
     if (!['snake', 'linear'].includes(session.draftType) || overall < 1)
         return null;
     const order = Array.isArray(session.slotOrder) ? session.slotOrder as SlotOrderEntry[] : [];
-    const original = getRosterIdForOverall(overall, session.teamCount, session.draftType as 'snake' | 'linear', !!session.thirdRoundReversal, order);
+    const original = getRosterIdForOverall(overall, session.teamCount, session.draftType as 'snake' | 'linear', !!session.thirdRoundReversal, order, session.reversalRound ?? null);
     if (!original)
         return null;
     const trades = Array.isArray(session.tradedPicks) ? session.tradedPicks as TradedPickRecord[] : [];
@@ -42,6 +43,7 @@ export async function recordArchiveEvent(tx: Prisma.TransactionClient, session: 
     playerPool?: string;
     devyConfig?:unknown; c2cConfig?:unknown; dispersalPoolConfig?:unknown; draftModeLabel?:string|null;
     thirdRoundReversal?: boolean;
+    reversalRound?: number | null;
     overnightFrozenPickSeconds?: number | null;
 }, event: ClockEvent, details: Record<string, unknown> = {}, at = new Date()) {
     // Serialize the ledger on the same row as the draft mutation; concurrent events must

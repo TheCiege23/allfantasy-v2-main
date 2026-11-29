@@ -51,6 +51,7 @@ export type AutopickDraftContext = {
     rounds: number
     teamCount: number
     thirdRoundReversal: boolean
+    reversalRound?: number | null
     sportType: string | null
     /** `live` | `mock` — from DraftSession.sessionKind */
     sessionKind: string
@@ -270,7 +271,7 @@ export async function loadAutopickDraftContextForOnClock(
     picks: progressPicks,
     teamCount,
     draftType: draftSession.draftType as 'snake' | 'linear' | 'auction',
-    thirdRoundReversal: draftSession.thirdRoundReversal,
+    thirdRoundReversal: draftSession.thirdRoundReversal, reversalRound: draftSession.reversalRound ?? null,
     slotOrder,
   })
   if (!current) return null
@@ -357,7 +358,7 @@ export async function loadAutopickDraftContextForOnClock(
       draftType: draftSession.draftType,
       rounds: draftSession.rounds,
       teamCount: draftSession.teamCount,
-      thirdRoundReversal: draftSession.thirdRoundReversal,
+      thirdRoundReversal: draftSession.thirdRoundReversal, reversalRound: draftSession?.reversalRound ?? null,
       sportType: draftSession.sportType,
       sessionKind: String(draftSession.sessionKind ?? 'live'),
       picks: draftSession.picks.map((p) => ({
@@ -397,7 +398,7 @@ export async function resolveBestAvailableAutopickCandidate(
     if (!session || session.status !== 'in_progress' || session.draftType !== 'snake' || session.rounds !== season.config.rosterSize) return null
     const order = session.slotOrder as Array<{ slot: number; rosterId: string; displayName: string }>
     if (!Array.isArray(order) || order.length !== season.rosterIds.length || order.some((s, i) => s.slot !== i + 1 || s.rosterId !== season.rosterIds[i]) || (Array.isArray(session.tradedPicks) && session.tradedPicks.length > 0)) return null
-    const current = resolveCurrentOnTheClock({ totalPicks: session.rounds * session.teamCount, picks: session.picks, teamCount: session.teamCount, draftType: 'snake', thirdRoundReversal: false, slotOrder: order })
+    const current = resolveCurrentOnTheClock({ totalPicks: session.rounds * session.teamCount, picks: session.picks, teamCount: session.teamCount, draftType: 'snake', thirdRoundReversal: false, reversalRound: null, slotOrder: order })
     if (current?.rosterId !== onClockRosterId) return null
     if (await prepareSeasonDraftPool(leagueId)) return null
     const pool = await loadSeasonDraftPlayers(leagueId, season.config.sport)

@@ -397,7 +397,7 @@ export function sessionDraftTypeFromLeagueSettings(dt: string | null | undefined
 }
 
 export async function getOrCreateDraftSession(leagueId: string): Promise<{
-  session: { id: string; leagueId: string; status: string; slotOrder: unknown; teamCount: number; rounds: number; draftType: string; thirdRoundReversal: boolean; timerSeconds: number | null; timerEndAt: Date | null; pausedRemainingSeconds: number | null; version: number; updatedAt: Date }
+  session: { id: string; leagueId: string; status: string; slotOrder: unknown; teamCount: number; rounds: number; draftType: string; thirdRoundReversal: boolean; reversalRound?: number | null; timerSeconds: number | null; timerEndAt: Date | null; pausedRemainingSeconds: number | null; version: number; updatedAt: Date }
   created: boolean
 }> {
   let session = await prisma.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER })
@@ -452,6 +452,8 @@ export async function getOrCreateDraftSession(leagueId: string): Promise<{
       rounds,
       teamCount,
       thirdRoundReversal,
+      // Reversal at any round (step 4b): only meaningful on a snake with reversal on.
+      reversalRound: draftType === 'snake' && thirdRoundReversal ? (config?.reversal_round ?? null) : null,
       timerSeconds,
       aiAutoPick,
       cpuAutoPick,
@@ -519,7 +521,7 @@ export async function buildSessionSnapshot(
     picks: progressPicks,
     teamCount,
     draftType: session.draftType as 'snake' | 'linear' | 'auction',
-    thirdRoundReversal: session.thirdRoundReversal,
+    thirdRoundReversal: session.thirdRoundReversal, reversalRound: session.reversalRound ?? null,
     slotOrder,
   })
   currentPick = applyTradedOwnerToCurrentPick(currentPick, slotOrder, tradedPicks)
@@ -719,6 +721,7 @@ export async function buildSessionSnapshot(
     rounds: session.rounds,
     teamCount: session.teamCount,
     thirdRoundReversal: session.thirdRoundReversal,
+    reversalRound: (session as { reversalRound?: number | null }).reversalRound ?? null,
     onClockTradeTimerBehavior:
       (session as { onClockTradeTimerBehavior?: string }).onClockTradeTimerBehavior === 'reset_timer'
         ? 'reset_timer'

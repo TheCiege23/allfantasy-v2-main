@@ -89,5 +89,6 @@ export interface RawDraftImportPayload {
     teamCount?: number
     draftType?: 'snake' | 'linear' | 'auction'
     thirdRoundReversal?: boolean
+    reversalRound?: number | null
   }
 }

@@ -48,6 +48,7 @@ interface BestBallDraftSettings {
   pickOrderRules: 'snake' | 'linear'
   snakeOrLinear: 'snake' | 'linear'
   thirdRoundReversal: boolean
+  reversalRound?: number | null
   autopickBehavior: 'queue-first'
   autopickBehaviorAlias: 'queue_first'
   queueSizeLimit: number
