@@ -7,11 +7,17 @@
  * The first league week defaults to the earliest week the season already has matchups for; pass
  * --first-week=<n> to override. Idempotent: weeks that already have matchups are left alone.
  *
+ *   npx tsx scripts/backfill-pre-league-weeks.ts --season=<redraftSeasonId> --rescore
+ *
+ * Re-scores the pre-league weeks the season already has instead (`rescorePreLeagueWeeks`), from the stats
+ * on file, and keeps them final — for a season loaded before a scoring fix. It runs THIS checkout's
+ * scoring code, so run it from a checkout that has the fix.
+ *
  * ⚠ It writes to whatever DATABASE_URL resolves to — and with none exported, Prisma loads `.env`,
  * which is production in this repo (CLAUDE.md, "A local-looking test is not a local test").
  */
 import { prisma } from '@/lib/prisma'
-import { backfillPreLeagueWeeks } from '@/lib/redraft/preLeagueWeeks'
+import { backfillPreLeagueWeeks, rescorePreLeagueWeeks } from '@/lib/redraft/preLeagueWeeks'
 
 function arg(name: string): string | undefined {
   const hit = process.argv.find((a) => a.startsWith(`--${name}=`))
@@ -21,6 +27,12 @@ function arg(name: string): string | undefined {
 async function main() {
   const seasonId = arg('season')
   if (!seasonId) throw new Error('--season=<redraftSeasonId> is required')
+
+  if (process.argv.includes('--rescore')) {
+    console.log(`season ${seasonId}: re-scoring its pre-league weeks`)
+    console.log(JSON.stringify(await rescorePreLeagueWeeks(seasonId), null, 2))
+    return
+  }
 
   let firstWeek = Number(arg('first-week'))
   if (!Number.isInteger(firstWeek) || firstWeek < 1) {
