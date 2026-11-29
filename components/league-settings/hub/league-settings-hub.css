@@ -427,3 +427,12 @@
   .af-cmt-teams { border-right: 0; border-bottom: 1px solid var(--lsh-rule, rgba(255,255,255,.06)); flex-direction: row; overflow-x: auto; max-height: none; }
   .af-cmt-team { min-width: 150px; }
 }
+
+/* Chimmy Intelligence for one team (Member Settings, step 4c) */
+.af-cmt-chimmy { border-top: 1px solid rgba(255,255,255,.08); margin-top: 4px; padding-top: 4px; }
+.af-cmt-chimmy-body { display: flex; flex-direction: column; gap: 12px; padding: 4px 14px 12px; }
+.af-cmt-chimmy-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.af-cmt-chimmy-field > span { font-size: 13px; font-weight: 600; color: var(--lsh-text); }
+.af-cmt-chimmy-field > small { font-size: 12px; color: var(--lsh-muted, rgba(255,255,255,.6)); line-height: 1.4; }
+.af-cmt-chimmy-switch { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.af-cmt-chimmy-switch .af-cmt-action-copy { flex: 1 1 auto; min-width: 0; }
