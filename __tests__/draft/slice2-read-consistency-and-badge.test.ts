@@ -39,7 +39,10 @@ describe('Slice 2 — 3RR header badge', () => {
   it('DraftTopBar renders 3RR badge with stable testid only when enabled', () => {
     const src = read('components/app/draft-room/DraftTopBar.tsx')
     expect(src).toMatch(/data-testid="draft-topbar-third-round-reversal-badge"/)
-    expect(src).toMatch(/thirdRoundReversal \? \(/)
+    // Reversal at any round (step 4b): the badge shows for any reversal and names its round ("7RR On"); the
+    // round comes from the session, or 3 from the 3RR flag — so it still shows only when reversal is on.
+    expect(src).toMatch(/const rrRound = reversalRound \?\? \(thirdRoundReversal \? 3 : null\)/)
+    expect(src).toMatch(/rrRound != null \? \(/)
     expect(src).toMatch(/t\('draftRoom\.topBar\.thirdRoundReversalOn'\)/)
     expect(translations.en['draftRoom.topBar.thirdRoundReversalOn']).toBe('3RR On')
   })

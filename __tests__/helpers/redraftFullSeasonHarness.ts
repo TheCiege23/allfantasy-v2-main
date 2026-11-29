@@ -1,6 +1,6 @@
 /**
  * A full redraft season, draft to renewal, driven through the REAL engines on the in-memory Prisma
- * (`./inMemoryPrisma`). Shared by the NFL, MLB, NBA and NHL full-season suites.
+ * (`./inMemoryPrisma`). Shared by the NFL, MLB, NBA, NHL, soccer, NCAAF and NCAAB full-season suites.
  *
  * 🛑 THE TEST FILE MUST `vi.mock('@/lib/prisma', () => ({ prisma: inMemoryPrisma.client }))`. Every
  * engine below writes through `@/lib/prisma`; without the mock they would reach whatever database the
@@ -39,7 +39,8 @@ import { updateStandings } from '@/lib/redraft/standingsEngine'
 import { EXTRA_MATCHUP_SETTINGS_KEY, type ExtraMatchupSettings } from '@/lib/redraft/oddTeamExtraMatchupRules'
 import { resolveDailySportWeekWindow } from '@/lib/season-week/dailySportSeasonStarts'
 import { normalizeMlbGameStats } from '@/lib/scoring-runtime/mlbStatNormalization'
-import { aggregateWeeklyStats, normalizeNbaGameStats, normalizeNhlGameStats, type NormalizedGameStats } from '@/lib/scoring-runtime/dailySportStatNormalization'
+import { aggregateWeeklyStats, normalizeNbaGameStats, normalizeNcaabGameStats, normalizeNhlGameStats, type NormalizedGameStats } from '@/lib/scoring-runtime/dailySportStatNormalization'
+import { aggregateNcaafWeek } from '@/lib/scoring-runtime/ncaafStatNormalization'
 import {
   advanceNflRedraftPlayoffRuntimeRound,
   finalizeNflRedraftPlayoffRuntimeSeason,
@@ -52,7 +53,7 @@ import { ensureDynastyNextSeason } from '@/lib/redraft/offseason/startDynastyNew
 import { computeRookieDraftOrder } from '@/lib/league/rookieDraftOrder'
 import type { InMemoryPrisma } from './inMemoryPrisma'
 
-export type SimSport = 'NFL' | 'MLB' | 'NBA' | 'NHL' | 'SOCCER'
+export type SimSport = 'NFL' | 'MLB' | 'NBA' | 'NHL' | 'SOCCER' | 'NCAAF' | 'NCAAB'
 
 export type FullSeasonSimInput = {
   sport: SimSport
@@ -159,7 +160,7 @@ function int(rng: () => number, min: number, max: number): number {
 
 /** The position a generated player at this starter slot plays: the slot's first eligible position. */
 function positionFor(sport: SimSport, slot: string): string {
-  if (sport === 'NFL' && slot === 'FLX') return 'RB'
+  if ((sport === 'NFL' || sport === 'NCAAF') && slot === 'FLX') return 'RB'
   if (sport === 'MLB' && slot === 'UTIL') return 'OF'
   if (sport === 'MLB' && slot === 'P') return 'RP'
   return allowedPositionsForSlot(sport, slot)[0] ?? slot
@@ -171,7 +172,7 @@ const NOT_UTIL = new Set([...PITCHERS, 'G'])
 
 /** Only these sports use the opt-in daily lineup path in this harness. */
 function isDailySport(sport: SimSport): boolean {
-  return sport === 'MLB' || sport === 'NBA' || sport === 'NHL'
+  return sport === 'MLB' || sport === 'NBA' || sport === 'NHL' || sport === 'NCAAB'
 }
 
 /** The calendar day in New York of an instant, as the UTC-midnight date key the daily rows use. */
@@ -198,6 +199,31 @@ export function nflWeekStats(position: string, rng: () => number, skill: number)
       return { def_sack: int(rng, 0, 5), def_int: int(rng, 0, 2), def_fr: int(rng, 0, 1) }
     default:
       return { rec: int(rng, 0, 4) }
+  }
+}
+
+/**
+ * One generated college football game, as the CFBD ingest stores it (`player_game_stats.normalized_stat_map`,
+ * `cfbdGameLogs.ts`: `category.STAT` keys). It reaches the scorer through the sync's own normalizer,
+ * `aggregateNcaafWeek`, so a mapping break there (say `kicking.FGM` → `fg_made`) scores a kicker 0 here too.
+ */
+export function ncaafBoxLine(position: string, rng: () => number, skill: number): Record<string, number> {
+  const s = skill
+  switch (position) {
+    case 'QB':
+      return { 'passing.YDS': int(rng, 150, 320) + s * 4, 'passing.TD': int(rng, 0, 3), 'passing.INT': int(rng, 0, 2), 'passing.ATT': 30, 'rushing.YDS': int(rng, 0, 40), 'rushing.CAR': 5 }
+    case 'RB':
+      return { 'rushing.YDS': int(rng, 20, 120) + s * 2, 'rushing.TD': int(rng, 0, 2), 'rushing.CAR': 15, 'receiving.REC': int(rng, 0, 4), 'receiving.YDS': int(rng, 0, 40) }
+    case 'WR':
+    case 'TE':
+      return { 'receiving.REC': int(rng, 1, 8), 'receiving.YDS': int(rng, 10, 110) + s * 2, 'receiving.TD': int(rng, 0, 2) }
+    case 'K': {
+      const fgm = int(rng, 0, 3)
+      const xpm = int(rng, 1, 5)
+      return { 'kicking.FGM': fgm, 'kicking.FGA': fgm + int(rng, 0, 1), 'kicking.XPM': xpm, 'kicking.XPA': xpm }
+    }
+    default:
+      return { 'receiving.REC': int(rng, 0, 3), 'receiving.YDS': int(rng, 0, 30) }
   }
 }
 
@@ -285,18 +311,38 @@ function nhlBoxLine(position: string, rng: () => number, skill: number, dayIndex
 /** A daily sport's generated line for one day, and the normalizer the ingest runs on it. */
 export function dailyBoxLine(sport: SimSport, position: string, rng: () => number, skill: number, dayIndex: number): unknown | null {
   if (sport === 'MLB') return mlbBoxLine(position, rng, skill, dayIndex)
-  if (sport === 'NBA') return nbaBoxLine(position, rng, skill, dayIndex)
+  // NCAAB's box has NBA's shape and field names (fixtures/live.NCAABB.json, GAPS G-03).
+  if (sport === 'NBA' || sport === 'NCAAB') return nbaBoxLine(position, rng, skill, dayIndex)
   return nhlBoxLine(position, rng, skill, dayIndex)
 }
 
 export function dailyNormalizer(sport: SimSport): (raw: unknown) => NormalizedGameStats {
   if (sport === 'MLB') return normalizeMlbGameStats
   if (sport === 'NBA') return normalizeNbaGameStats
+  if (sport === 'NCAAB') return normalizeNcaabGameStats
   return normalizeNhlGameStats
 }
 
-const DAILY_BENCH: Partial<Record<SimSport, string[]>> = { MLB: ['OF', 'SP'], NBA: ['PG', 'C'], NHL: ['C', 'G'] }
-const FREE_AGENT_POSITION: Record<SimSport, string> = { NFL: 'WR', MLB: 'OF', NBA: 'PG', NHL: 'C', SOCCER: 'FWD' }
+const DAILY_BENCH: Partial<Record<SimSport, string[]>> = { MLB: ['OF', 'SP'], NBA: ['PG', 'C'], NHL: ['C', 'G'], NCAAB: ['PG', 'C'] }
+const FREE_AGENT_POSITION: Record<SimSport, string> = { NFL: 'WR', MLB: 'OF', NBA: 'PG', NHL: 'C', SOCCER: 'FWD', NCAAF: 'WR', NCAAB: 'PG' }
+
+/** A playoff shape from a concept's own `playoffSettings` (NCAAF, whose bracket ends on week 13). */
+function conceptPlayoffShape(concept: unknown): RedraftPlayoffShape | null {
+  const ps = (concept as { playoffSettings?: Record<string, unknown> } | null)?.playoffSettings
+  const n = (k: string) => (Number.isInteger(Number(ps?.[k])) ? Number(ps?.[k]) : null)
+  const teams = n('playoffTeams'), start = n('playoffStartWeek'), champ = n('championshipWeek')
+  if (teams == null || start == null || champ == null) return null
+  return {
+    playoffTeams: teams,
+    firstRoundByes: n('firstRoundByes') ?? 0,
+    totalRounds: n('totalRounds') ?? champ - start + 1,
+    playoffStartWeek: start,
+    regularSeasonEndWeek: start - 1,
+    championshipWeek: champ,
+    playoffWeeks: champ - start + 1,
+    seasonWeeks: champ,
+  }
+}
 
 export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: FullSeasonSimInput): Promise<FullSeasonSimResult> {
   db.reset()
@@ -315,12 +361,18 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
   const commissionerId = 'user-1'
 
   // ─── League, created with the sport's real defaults. ───
-  const shape = redraftPlayoffShapeFor({ sport, leagueSize: teamCount, leagueType: dynasty ? 'dynasty' : 'redraft' })
-  if (!shape) throw new Error(`no playoff shape for ${sport} ${teamCount}`)
   const concept =
     daily
       ? buildDailyRedraftSettingsSnapshot({ sport: sport as Parameters<typeof buildDailyRedraftSettingsSnapshot>[0]['sport'], teamCount })
-      : buildRedraftSettingsSnapshot({ sport, teamCount } as Parameters<typeof buildRedraftSettingsSnapshot>[0])
+      : sport === 'NCAAB'
+        ? null // no redraft concept preset: the sport defaults and the fitted bracket are the whole league
+        : buildRedraftSettingsSnapshot({ sport, teamCount } as Parameters<typeof buildRedraftSettingsSnapshot>[0])
+  // NCAAF is not fitted by `redraftPlayoffShapeFor`: its bracket ends on week 13 by its own rule
+  // (`ncaafPlayoffWindow.ts`), and the football concept carries that shape — read it from there.
+  const shape =
+    redraftPlayoffShapeFor({ sport, leagueSize: teamCount, leagueType: dynasty ? 'dynasty' : 'redraft' }) ??
+    (sport === 'NCAAF' ? conceptPlayoffShape(concept) : null)
+  if (!shape) throw new Error(`no playoff shape for ${sport} ${teamCount}`)
   const defaults = getDefaultLeagueSettings(sport) as unknown as Row
   let settings: Row = {
     ...defaults,
@@ -491,6 +543,12 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
       // A tie week: the line depends on the position alone, so every team's lineup scores the same.
       const skill = tie ? 5 : info.rosterId ? skillByRoster.get(info.rosterId) ?? 5 : 5
       const rng = rngFor(seed, tie ? `stats:${info.position}:${week}` : `stats:${playerId}:${week}`)
+      if (sport === 'NCAAF') {
+        // Through the sync's own normalizer, from CFBD box keys (one game).
+        const stats = aggregateNcaafWeek([ncaafBoxLine(info.position, rng, skill)]).stats
+        await p.playerWeeklyScore.create({ data: { playerId, week, season: seasonYear, sport, stats, isFinalized: true } })
+        continue
+      }
       if (sport === 'NFL' || sport === 'SOCCER') {
         const stats = sport === 'NFL' ? nflWeekStats(info.position, rng, skill) : {
           appearance: 1, minutes_played: 90, goals: info.position === 'FWD' && rng() < 0.25 + skill / 200 ? 1 : 0,
@@ -528,7 +586,7 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
   const expectedRosterScore = (rosterId: string, week: number): number => {
     const players = db.table('redraftRosterPlayer').filter((r) => r.rosterId === rosterId)
     let total = 0
-    if (sport === 'NFL' || sport === 'SOCCER') {
+    if (!daily) {
       for (const pl of players) {
         if (pl.droppedAt != null || !isScoringStarterSlot(pl.slotType)) continue
         const row = db.table('playerWeeklyScore').find((r) => r.playerId === pl.playerId && r.week === week)

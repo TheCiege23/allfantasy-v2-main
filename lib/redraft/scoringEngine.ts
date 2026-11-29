@@ -48,6 +48,7 @@ import { loadGamesCountScoring, scoreCountedGames, type GamesCountScoring } from
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { runsOnAllFantasy } from '@/lib/league/switching/switchingLeague'
 import { heldFromSeasonStart, loadBestBallWeekRosterRows } from '@/lib/redraft/bestBallWeekRoster'
+import { isPreLeagueMatchup } from '@/lib/redraft/preLeagueWeeksRules'
 import { resolveBestBallScoringPeriod } from '@/lib/bestball/scoringPeriod'
 import { computeDailyBestBall, type DailyBestBallCandidate, type DailyBestBallCounted, type DailyBestBallDay } from '@/lib/bestball/dailyBestBall'
 import { writeNativePlayerWeeklyScores, type NativePlayerPoints } from './nativePlayerWeeklyScores'
@@ -383,6 +384,8 @@ async function scoreRosterStarters(args: {
   collectPlayerPoints?: boolean
   /** Also return `dailyBestBall` when the week scores as daily best ball (`scoreRosterForWeek`). */
   collectDailyBestBallDetail?: boolean
+  /** A week played before the league existed (`preLeagueWeeksRules.ts`): see `scoreRosterStartersDaily`. */
+  preLeague?: boolean
 }): Promise<RosterScoreSummary> {
   if (args.bestBall && !args.useDevyEngine) return scoreRosterBestBall({ ...args, bestBall: args.bestBall })
   if (args.useDevyEngine) {
@@ -541,6 +544,15 @@ export async function scoreRosterStartersDaily(
     seasonYear: number
     includeBench?: boolean
     collectPlayerPoints?: boolean
+    /**
+     * A pre-league week (`preLeagueWeeksRules.ts`): the drafted roster is scored on the WHOLE week.
+     * 🛑 Without this every drafted player joined on draft day, after all of that week's games, so
+     * `daysOnRoster` gave him no days and a daily-lineup league (NBA, NHL, MLB, NCAAB, soccer) showed
+     * 0-0 for every week it loaded — measured 2026-11-29 on an NBA redraft league: six weeks, 0-0, over
+     * ~8,000 points of real stats per week. Drafted/kept rows only (`heldFromSeasonStart`), the same
+     * rule daily best ball already applies; a regular week still counts only the days he was held.
+     */
+    preLeague?: boolean
   },
   inject?: DailyScoringInjection,
 ): Promise<RosterScoreSummary | null> {
@@ -616,7 +628,8 @@ export async function scoreRosterStartersDaily(
   const addTo = (m: Map<string, number>, id: string, v: number) => m.set(id, (m.get(id) ?? 0) + v)
 
   for (const p of players) {
-    const onRoster = daysOnRoster(p, days, lockStartOnFor(lockStarts, p))
+    const rosterRow = args.preLeague && heldFromSeasonStart(p) ? { addedAt: null, droppedAt: p.droppedAt } : p
+    const onRoster = daysOnRoster(rosterRow, days, lockStartOnFor(lockStarts, p))
     const slotOn = (day: Date) => dailySlotFor(dailyLineups, args.rosterId, p.playerId, day) ?? weekSlotType(p, weekLineups)
     const startedDays = onRoster.filter((d) => isScoringStarterSlot(slotOn(d)))
     const benchDays = args.includeBench || args.collectPlayerPoints
@@ -1184,6 +1197,7 @@ export async function updateMatchupScores(matchupId: string): Promise<MatchupSco
     useDevyEngine,
     bestBall,
     collectPlayerPoints,
+    preLeague: isPreLeagueMatchup(m),
   })
   const { playerPoints: awayPlayerPoints, ...away } = await scoreRosterStarters({
     leagueId,
@@ -1193,6 +1207,7 @@ export async function updateMatchupScores(matchupId: string): Promise<MatchupSco
     useDevyEngine,
     bestBall,
     collectPlayerPoints,
+    preLeague: isPreLeagueMatchup(m),
   })
   const categoryMatchup = categories ? resolveCategoryMatchup(home.statTotals ?? {}, away.statTotals ?? {}, categories) : null
   if (categoryMatchup) {

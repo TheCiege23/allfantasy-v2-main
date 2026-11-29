@@ -3,6 +3,7 @@
  * real person or a real league. Shapes follow the room's own API contract (the same responses
  * e2e/helpers/draftRoomUsability.ts stubs per test), so the REAL room renders with no database.
  */
+import { isRoundReversed } from '@/lib/draft-order/pickOrder'
 import type { DraftPickSnapshot, DraftSessionSnapshot, SlotOrderEntry } from '@/lib/live-draft-engine/types'
 
 export const FIXTURE_LEAGUE_ID = 'e2e-fixture-draft'
@@ -64,10 +65,12 @@ function playersFor(sport: 'NFL' | 'MLB' = 'NFL') {
   return sport === 'MLB' ? PLAYERS_MLB : PLAYERS
 }
 
-function slotFor(overall: number): { round: number; slot: number; pickLabel: string } {
+function slotFor(overall: number, linear = false, reversalRound: number | null = null): { round: number; slot: number; pickLabel: string } {
   const round = Math.ceil(overall / TEAMS)
   const inRound = ((overall - 1) % TEAMS) + 1
-  const slot = round % 2 === 0 ? TEAMS - inRound + 1 : inRound
+  // The app's one pick-order rule (lib/draft-order/pickOrder.ts): linear runs 1 → N; snake reverses, and a reversal
+  // round repeats the round before's direction.
+  const slot = isRoundReversed(round, { snake: !linear, reversalRound }) ? TEAMS - inRound + 1 : inRound
   return { round, slot, pickLabel: `${round}.${String(inRound).padStart(2, '0')}` }
 }
 
@@ -87,7 +90,7 @@ export function fixturePoolEntries(sport: 'NFL' | 'MLB' = 'NFL') {
  */
 /** `auction`: the same league as a redraft AUCTION, mid-bid on a nominated player (open `?draft=auction`). */
 /** `mode`: how the draft runs — live (default), offline (the commissioner enters picks) or auto. Open `?mode=offline`. */
-export type FixtureOptions = { longClock?: boolean; auction?: boolean; sport?: 'NFL' | 'MLB'; mode?: 'live' | 'offline' | 'auto' }
+export type FixtureOptions = { longClock?: boolean; auction?: boolean; linear?: boolean; reversalRound?: number | null; sport?: 'NFL' | 'MLB'; mode?: 'live' | 'offline' | 'auto' }
 
 export function buildFixtureSnapshot(nowMs: number, opts: FixtureOptions = {}): DraftSessionSnapshot {
   const timerSeconds = opts.longClock ? 4 * 3600 : 90
@@ -97,7 +100,7 @@ export function buildFixtureSnapshot(nowMs: number, opts: FixtureOptions = {}): 
   const ORDER = slotOrderFor(opts.sport)
   const picks: DraftPickSnapshot[] = PICKED.slice(0, MADE).map(([playerName, position, team], i) => {
     const overall = i + 1
-    const s = slotFor(overall)
+    const s = slotFor(overall, opts.linear, opts.reversalRound ?? null)
     const owner = ORDER[s.slot - 1]
     return {
       id: `fx-pick-${overall}`,
@@ -117,18 +120,18 @@ export function buildFixtureSnapshot(nowMs: number, opts: FixtureOptions = {}): 
       createdAt: new Date(nowMs - (MADE - i) * 60_000).toISOString(),
     }
   })
-  const next = slotFor(MADE + 1)
+  const next = slotFor(MADE + 1, opts.linear, opts.reversalRound ?? null)
   const onClock = ORDER[next.slot - 1]
   const endAt = new Date(nowMs + remainingSeconds * 1000).toISOString()
   return {
     id: 'fx-session-1',
     leagueId: FIXTURE_LEAGUE_ID,
     status: 'in_progress',
-    draftType: 'snake',
+    draftType: opts.linear ? 'linear' : 'snake',
     rounds: ROUNDS,
     teamCount: TEAMS,
-    thirdRoundReversal: false,
-    reversalRound: null,
+    thirdRoundReversal: opts.reversalRound != null,
+    reversalRound: opts.reversalRound ?? null,
     onClockTradeTimerBehavior: 'inherit_remaining',
     inDraftPlayerTradesEnabled: false,
     customRankingsEnabled: false,

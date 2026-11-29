@@ -159,6 +159,10 @@ describe('roomAnnouncesRoundOne', () => {
 describe('DraftTopBar strings keep their English and gain Spanish', () => {
   it('format and timer summary', () => {
     expect(resolveDraftFormatLabel('snake', true, en)).toBe('Snake + 3RR')
+    // Reversal at any round (step 4b): the top bar names the round; 3 stays "Snake + 3RR".
+    expect(resolveDraftFormatLabel('snake', true, en, 7)).toBe('Snake + 7RR')
+    expect(resolveDraftFormatLabel('snake', true, es, 7)).toBe('Serpiente + 7RR')
+    expect(resolveDraftFormatLabel('snake', true, en, 3)).toBe('Snake + 3RR')
     expect(resolveDraftFormatLabel('linear', false, en)).toBe('Linear')
     expect(resolveDraftFormatLabel('auction', false, es)).toBe('Subasta')
     expect(formatTimerSummary(null, en)).toBe('Untimed picks')

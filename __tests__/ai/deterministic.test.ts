@@ -503,20 +503,25 @@ describe('tryDeterministicAnswer', () => {
    * our own rows wins on every route; only a miss yields.
    */
   it('yields a cached MISS to the unsupported-live-data refusal but never a cached HIT', async () => {
+    // The HIT is an NFL row on a "bracket" question — the case named above. It was a SOCCER row until
+    // 2026-11-29, when soccer was marked as having no injury source (lib/injuries/injuryReadPort.ts:
+    // no feed we carry publishes one, newest production row 2026-05-01), so a soccer row can no longer
+    // be a hit and the guard needs a sport that still has one.
     mockSportsInjuryFindMany.mockResolvedValueOnce([
       {
         ...freshInjury(),
-        playerName: 'Kylian Mbappe',
-        team: 'France',
+        sport: 'NFL',
+        playerName: 'Patrick Mahomes',
+        team: 'KC',
         status: 'Questionable',
-        description: 'Ankle knock',
+        description: 'Ankle',
       },
     ])
 
-    const hit = await tryDeterministicAnswerDetailed('What are the live World Cup injuries right now?')
+    const hit = await tryDeterministicAnswerDetailed('Any injuries on the Chiefs playoff bracket?')
 
     expect(hit?.kind).toBe('answer')
-    expect(hit?.text).toContain('Kylian Mbappe')
+    expect(hit?.text).toContain('Patrick Mahomes')
     expect(hit?.text).toContain('SportsInjury cache')
 
     mockSportsInjuryFindMany.mockResolvedValueOnce([])

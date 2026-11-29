@@ -596,6 +596,9 @@ describe('new NBA and NHL redraft leagues start in daily lineups', () => {
   it.each([
     ['NBA', 'nba_points'],
     ['NHL', 'nhl_points'],
+    // Owner, 2026-11-29: MLB and NCAAB start daily too (MLB was the weekly control until then).
+    ['MLB', 'mlb_points'],
+    ['NCAAB', undefined],
   ])('%s points league is created daily', async (sport, scoringPreset) => {
     const { readLineupMode } = await import('@/lib/redraft/lineupModeSwitch')
     const tx = withTables(true)
@@ -605,7 +608,7 @@ describe('new NBA and NHL redraft leagues start in daily lineups', () => {
   })
 
   it.each([
-    ['MLB', 'mlb_points', 'redraft'],
+    ['NCAAF', undefined, 'redraft'],
     ['NFL', 'fb_half_ppr', 'redraft'],
     ['NBA', 'nba_points', 'dynasty'],
   ])('[control] %s %s %s stays weekly', async (sport, scoringPreset, concept) => {

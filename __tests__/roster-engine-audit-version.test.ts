@@ -86,6 +86,8 @@ describe('roster-engine audit and versioning', () => {
             ],
           },
           nfl_roster_config: { slots: { QB: 2, RB: 2 }, isCustom: true },
+          // A creation-time copy of the layout the Team screen reads before roster.config.
+          rosterSettings: { benchSlots: 6, irSlots: 1, starterSlots: { QB: 1, RB: 2, WR: 2, K: 1 } },
         },
       })
       .mockResolvedValueOnce({
@@ -111,6 +113,8 @@ describe('roster-engine audit and versioning', () => {
     expect(updatePayload.auditLog[1]?.changedKeys).toContain('QB')
     // The write must keep what saveConfig saved, not restore the settings read before it.
     expect(leagueUpdateMock.mock.calls[0]?.[0]?.data?.settings?.nfl_roster_config).toEqual({ slots: { QB: 2, RB: 2 }, isCustom: true })
+    // 2026-11-29: and every older copy of the layout now says what the commissioner saved (syncSavedLayoutCopies).
+    expect(leagueUpdateMock.mock.calls[0]?.[0]?.data?.settings?.rosterSettings?.starterSlots).toEqual({ QB: 2, RB: 2 })
 
     registrySpy.mockRestore()
   })

@@ -45,11 +45,14 @@ export function supportsDailyLineups(sport: string | null | undefined): boolean 
 }
 
 /**
- * Sports whose NEW native redraft points leagues start in daily lineups (owner, 2026-10-27). MLB
- * stays weekly by default; a commissioner can still switch any of the three before the season.
+ * Sports whose NEW native redraft points leagues start in daily lineups (owner, 2026-10-27: NBA and NHL).
  * Category and roto leagues keep their one-lineup-a-week lock (a category week is one team total).
+ *
+ * MLB and NCAAB joined 2026-11-29 (owner: "all 4 start daily"). ⚠ For MLB that REVERSES the 2026-10-27
+ * call, which kept MLB weekly by default; the owner was shown it. NCAAB became a daily-lineup sport the
+ * same day (DAILY_LINEUP_LOCK_SPORTS). A commissioner can still switch any of them before the season.
  */
-export const DAILY_LINEUP_DEFAULT_SPORTS: readonly string[] = ['NBA', 'NHL']
+export const DAILY_LINEUP_DEFAULT_SPORTS: readonly string[] = ['NBA', 'NHL', 'MLB', 'NCAAB']
 
 export function defaultsToDailyLineups(args: {
   sport: string | null | undefined

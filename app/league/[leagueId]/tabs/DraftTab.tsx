@@ -73,13 +73,22 @@ function normalizeDraftSessionStatus(value: unknown): DraftSessionDisplayStatus 
   return null
 }
 
-function formatDraftTypeLabel(type: unknown): string {
+export function formatDraftTypeLabel(type: unknown, reversalRound?: number | null): string {
   const normalized = String(type ?? '').trim().toLowerCase()
+  // A snake with a reversal round says which (NFL 3RR/7RR pass, 2026-11-29): "Snake Draft · 7RR".
+  if ((normalized === 'snake' || !normalized) && reversalRound != null) return `Snake Draft · ${reversalRound}RR`
   if (normalized === 'snake') return 'Snake Draft'
   if (normalized === 'linear') return 'Linear Draft'
   if (normalized === 'auction') return 'Auction Draft'
   if (normalized === '3rd_reversal' || normalized === 'third_round_reversal') return '3rd Round Reversal'
   return normalized ? normalized.replace(/_/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase()) : 'Snake Draft'
+}
+
+/** The league's reversal round (League.settings, step 4b): `draft_reversal_round`, else 3 for the older 3RR flag. */
+export function leagueReversalRound(bundle: Record<string, unknown>): number | null {
+  const n = Number(bundle.draft_reversal_round)
+  if (Number.isInteger(n) && n >= 2) return n
+  return bundle.draft_third_round_reversal === true || bundle.third_round_reversal === true ? 3 : null
 }
 
 function formatPickTimerLabel(preset: unknown, customValue: unknown): string {
@@ -366,7 +375,7 @@ export function DraftTab({
     [league.settings],
   )
   const draftTypeLabel = useMemo(
-    () => formatDraftTypeLabel(settingsBundle.draftType ?? settingsBundle.draft_type),
+    () => formatDraftTypeLabel(settingsBundle.draftType ?? settingsBundle.draft_type, leagueReversalRound(settingsBundle)),
     [settingsBundle],
   )
   const pickTimerLabel = useMemo(
@@ -720,16 +729,19 @@ export function DraftTab({
               <span className="text-[12px] font-bold uppercase tracking-wide text-white">Mock drafts</span>
               <span className="mt-0.5 text-[11px] font-normal text-white/85">Practice drafting</span>
             </button>
+            {/* The commissioner sets the time AND enters the room (2026-11-29): "Set time" used to replace the
+                draft-room button, leaving a commissioner no way into the room from this card. */}
             {canSetDraftTime ? (
               <button
                 type="button"
                 onClick={openSettingsDraft}
-                className="flex flex-1 items-center justify-center rounded-full bg-[#ff3d81] px-5 py-3 text-[12px] font-black uppercase tracking-wide text-[#0a0f18] shadow-md shadow-cyan-900/30 transition hover:bg-[#ff9ec0]"
+                className="flex flex-1 items-center justify-center rounded-full border-2 border-white/90 bg-transparent px-5 py-3 text-[12px] font-bold uppercase tracking-wide text-white transition hover:bg-white/10"
                 data-testid="league-draftboard-set-time"
               >
                 Set time
               </button>
-            ) : (
+            ) : null}
+            {(
               <button
                 type="button"
                 onClick={() => void handleDraftRoom()}
@@ -737,15 +749,15 @@ export function DraftTab({
                 className="flex flex-1 items-center justify-center rounded-full bg-[#ff3d81] px-5 py-3 text-[12px] font-black uppercase tracking-wide text-[#0a0f18] shadow-md shadow-cyan-900/30 transition hover:bg-[#ff9ec0] disabled:cursor-not-allowed disabled:opacity-50"
                 data-testid="league-draftboard-enter-room"
               >
-                Draftroom
+                Draft room
               </button>
             )}
           </div>
 
           <p className="mt-3 text-center text-[11px] text-white/55" data-testid="league-draftboard-enter-room-help">
             {canEnterDraftRoom
-              ? 'The live draft room only opens when you click Enter Draft Room.'
-              : 'Draft room entry is unavailable outside draft setup or live drafting.'}
+              ? 'The live draft room opens when you tap Draft room.'
+              : 'The draft room opens once the draft is set up.'}
           </p>
         </div>
       </section>

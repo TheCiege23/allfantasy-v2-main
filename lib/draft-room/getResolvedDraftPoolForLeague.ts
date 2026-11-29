@@ -2285,8 +2285,10 @@ async function buildResolvedDraftPoolForLeague(
     })
   }
   // Soccer too: its 1,965 season projections all reach a pool row through the Rolling Insights id (2026-11-27).
-  if ((sport === 'MLB' || sport === 'NHL' || sport === 'SOCCER') && poolRows.length > 0) {
-    const perfAfProj = perfStart('11c. AF projections (MLB/NHL/SOCCER)')
+  // NBA too (2026-11-29): all 649 NBA season projections carry a Rolling Insights id, and the NBA pool is
+  // keyed on them (141 of 144 drafted players in a live NBA redraft league) — it was simply never asked.
+  if ((sport === 'MLB' || sport === 'NHL' || sport === 'SOCCER' || sport === 'NBA') && poolRows.length > 0) {
+    const perfAfProj = perfStart('11c. AF projections (MLB/NHL/SOCCER/NBA)')
     afProjectionsByRiId = await loadAfBaselineProjectionsByRollingInsightsIds({
       sport,
       rollingInsightsIds: poolRows.flatMap((p) => {

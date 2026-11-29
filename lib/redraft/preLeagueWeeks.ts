@@ -125,6 +125,38 @@ export async function backfillPreLeagueWeeks(params: {
 }
 
 /**
+ * Re-score the pre-league weeks a season ALREADY has, from the stats on file, and keep them final.
+ *
+ * For a season loaded before a scoring fix — on 2026-11-29 every pre-league week of a daily-lineup league
+ * read 0-0 (`scoreRosterStartersDaily`, `preLeague`), and the backfill above never touches a week that
+ * already has matchups. Scores only; the pairings stay. Returns the weeks it re-scored.
+ */
+export async function rescorePreLeagueWeeks(seasonId: string): Promise<{ weeks: number[]; failures: PreLeagueBackfillResult['failures'] }> {
+  const season = await prisma.redraftSeason.findUnique({ where: { id: seasonId }, select: { id: true, currentWeek: true } })
+  if (!season) return { weeks: [], failures: [] }
+  const rows = await prisma.redraftMatchup.findMany({
+    where: { seasonId, type: PRE_LEAGUE_MATCHUP_TYPE },
+    select: { week: true },
+    distinct: ['week'],
+    orderBy: { week: 'asc' },
+  })
+  const weeks = rows.map((r) => r.week)
+  const failures: PreLeagueBackfillResult['failures'] = []
+  for (const week of weeks) {
+    try {
+      await recalculateMatchupsForSeasonWeek(seasonId, week)
+    } catch (err) {
+      failures.push({ week, step: 'score', error: err instanceof Error ? err.message : String(err) })
+    }
+    // Scoring marks a game in play; these were played before the league existed and stay final.
+    await prisma.redraftMatchup.updateMany({ where: { seasonId, week, type: PRE_LEAGUE_MATCHUP_TYPE }, data: { status: 'final' } })
+  }
+  // Only changes anything when the commissioner counts these weeks; harmless otherwise.
+  if (weeks.length) await updateStandings(seasonId, Math.max(1, season.currentWeek ?? 1)).catch(() => undefined)
+  return { weeks, failures }
+}
+
+/**
  * Tell the settings screens there is something for the "count these weeks" toggle to act on. Read fresh
  * and merged, so a commissioner edit made while the backfill ran is kept. Only ever raises the number.
  */

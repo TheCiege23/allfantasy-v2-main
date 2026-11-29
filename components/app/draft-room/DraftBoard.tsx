@@ -142,10 +142,15 @@ export function describeBoardMode(
   thirdRoundReversal: boolean,
   orderSourceLabel: string | null | undefined,
   t: (key: string) => string,
+  /** The session's reversal round (step 4b). A 7RR board read "3RR snake" before (NFL 3RR/7RR pass, 2026-11-29). */
+  reversalRound?: number | null,
 ): string {
   if (draftType === 'auction') return t('draftRoom.board.mode.auction')
-  const mode = thirdRoundReversal
-    ? t('draftRoom.board.mode.thirdRoundReversal')
+  const reversal = draftType === 'snake' ? (reversalRound ?? (thirdRoundReversal ? 3 : null)) : null
+  const mode = reversal != null
+    ? reversal === 3
+      ? t('draftRoom.board.mode.thirdRoundReversal')
+      : t('draftRoom.board.mode.reversalRound').split('{{n}}').join(String(reversal))
     : draftType === 'linear'
       ? t('draftRoom.board.mode.linear')
       : t('draftRoom.board.mode.snake')
@@ -547,7 +552,7 @@ function DraftBoardInner({
     [auctionColumns],
   )
 
-  const boardModeLabel = describeBoardMode(draftType, thirdRoundReversal, orderSourceLabel, t)
+  const boardModeLabel = describeBoardMode(draftType, thirdRoundReversal, orderSourceLabel, t, reversalRound)
   const currentRoundDirection =
     draftType === 'auction'
       ? 'Budgets and sold players update live during bidding.'
