@@ -1,6 +1,6 @@
 /**
  * A redraft league's default playoff shape — field size, byes, rounds and start week — sized so the
- * final lands in the season's last week. NFL, NBA, NHL, MLB and SOCCER, every league size from 4 to 20.
+ * final lands in the season's last week. NFL, NBA, NHL, MLB, SOCCER and NCAAB, every league size from 4 to 20.
  *
  * 🛑 THREE THINGS USED TO DISAGREE AND THE SEASON PAID FOR ALL OF THEM.
  *  - The start week was the sport's 6-team default (NFL 15, NBA 23, NHL 25, MLB 24) whatever the
@@ -34,7 +34,15 @@ import {
 } from '@/lib/playoff-runtime/playoffFit'
 import { cappedSeasonWeeks, maxPlayoffStartWeekForSport, maxRegularSeasonWeeksForSport } from '@/lib/redraft/regularSeasonCap'
 
-const REDRAFT_PLAYOFF_FIT_SPORTS: ReadonlySet<string> = new Set(['NFL', 'NBA', 'NHL', 'MLB', 'SOCCER'])
+/*
+ * NCAAB too (2026-11-29). It has no redraft concept preset, so every college basketball redraft league was
+ * created with the registry's flat 6-team, week-16 bracket whatever its size: a 6-team league sent every
+ * team, and a 4-team bracket crowned its champion in week 17 with week 18 unplayed — the two defects this
+ * file fixed for the other sports. NCAAF is NOT here on purpose: its bracket ends on week 13, the last full
+ * college slate, by its own rule (`ncaafPlayoffWindow.ts`, owner's ruling 2026-09-28), which the football
+ * concept already applies; fitting it to the 13-week season would give the same weeks by a second route.
+ */
+const REDRAFT_PLAYOFF_FIT_SPORTS: ReadonlySet<string> = new Set(['NFL', 'NBA', 'NHL', 'MLB', 'SOCCER', 'NCAAB'])
 /** League types whose default bracket is fitted to the season. */
 const PLAYOFF_FIT_LEAGUE_TYPES: ReadonlySet<string> = new Set(['redraft', 'keeper'])
 
