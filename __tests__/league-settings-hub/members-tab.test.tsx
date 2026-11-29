@@ -85,3 +85,23 @@ describe('Members tab', () => {
     expect(screen.queryByTestId('league-settings-invite-qr')).toBeNull()
   })
 })
+
+describe('Record Book › draft results', () => {
+  it('a finished draft links to its results; one not finished does not', () => {
+    const d = makeData('redraft', true)
+    d.draftHistory = { title: '2026 Season Draft', status: 'completed · snake · 15 rounds', resultsHref: '/league/L1/draft-results' }
+    const { unmount } = render(<LeagueSettingsHubView data={d} cb={cb()} initialTab="record" inlineEditor={inline} />)
+    expect(screen.getByTestId('league-settings-draft-results').getAttribute('href')).toBe('/league/L1/draft-results')
+    unmount()
+    d.draftHistory = { title: '2026 Season Draft', status: 'pre draft · snake', resultsHref: null }
+    render(<LeagueSettingsHubView data={d} cb={cb()} initialTab="record" inlineEditor={inline} />)
+    expect(screen.getByTestId('league-settings-draft-history')).toBeTruthy()
+    expect(screen.queryByTestId('league-settings-draft-results')).toBeNull()
+  })
+
+  it('on the in-place page every Record Book section is open', () => {
+    const { container } = render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} initialTab="record" inlineEditor={inline} />)
+    expect(container.querySelectorAll('details[data-testid^="league-settings-fold-"]')).toHaveLength(0)
+    for (const id of ['history', 'standings', 'highs', 'corrections', 'legend']) expect(container.querySelector(`#af-lsh-${id}`)).toBeTruthy()
+  })
+})

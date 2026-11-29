@@ -87,7 +87,7 @@ export type HubViewData = {
   members: HubMember[] | undefined
   coOwners: { rosterId: string; invitations: HubCoOwner[] } | null | undefined
   invite: { link: string | null; filled: number; capacity: number | null } | null | undefined
-  draftHistory: { title: string; status: string } | null | undefined
+  draftHistory: { title: string; status: string; resultsHref?: string | null } | null | undefined
   seasons: Array<{ year: number; champion: string | null; runnerUp: string | null }> | null | undefined
   standings: HubStandingRow[] | null | undefined
   highScores: Array<{ rank: number; holder: string; season: number | null; week?: number | null; value: string }> | null | undefined
@@ -1995,7 +1995,12 @@ function RecordTab({ data }: { data: HubViewData }) {
             <div className="af-lsh-list">
               <span className="af-lsh-eyebrow">{t('Draft')}</span>
               {data.draftHistory === undefined ? <Loading lines={1} /> : data.draftHistory ? (
-                <div className="af-lsh-season"><div><strong>{t(data.draftHistory.title)}</strong><span>{data.draftHistory.status.split(' · ').map((part) => t(part)).join(' · ')}</span></div></div>
+                <div className="af-lsh-season" data-testid="league-settings-draft-history">
+                  <div><strong>{t(data.draftHistory.title)}</strong><span>{data.draftHistory.status.split(' · ').map((part) => t(part)).join(' · ')}</span></div>
+                  {data.draftHistory.resultsHref ? (
+                    <a className="af-lsh-btn" data-size="sm" href={data.draftHistory.resultsHref} data-testid="league-settings-draft-results" style={{ marginLeft: 'auto', flex: 'none' }}>{t('Draft results')}</a>
+                  ) : null}
+                </div>
               ) : <p className="af-lsh-note" style={{ marginTop: 0 }}>{t('No draft scheduled yet.')}</p>}
             </div>
             <div className="af-lsh-list">
