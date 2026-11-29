@@ -19,7 +19,7 @@ import { loadTeamsRunOnAllFantasy } from '@/lib/league/switching/switchedTeamsSe
 import { tellCommissionerOfDoubleClaims, type DoubleClaim } from '@/lib/league/switching/doubleClaimNotice'
 import { reconcileRosterRedraftLinks } from './reconcileRosterRedraftLinks'
 // The projection rule, shared with the lineup engine's save-path sync so the two cannot disagree.
-import { idsOnAnyRosterList, slotTypeFor } from './redraftSlotType'
+import { idsOnAnyRosterList, rosterObservedEmpty, slotTypeFor } from './redraftSlotType'
 
 
 /**
@@ -225,6 +225,9 @@ export async function materializeRedraftRosterPlayersForLeague(
     ? fantraxSnapshotPlayerMap((await prisma.fantraxLeague.findUnique({ where: { id: league.platformLeagueId }, select: { roster: true } }).catch(() => null))?.roster)
     : {}
 
+  // Whether this sync named anybody at all: an empty roster is only believed beside a populated one.
+  const leagueHasPopulatedRoster = rosters.some((x) => getRosterPlayerIds(x.playerData).length > 0)
+
   for (const r of rosters) {
     /*
      * 🛑 A SWITCHED TEAM'S STORED COPY IS FROZEN AT THE SWITCH, SO READING IT WOULD UNDO ITS MANAGER.
@@ -244,6 +247,19 @@ export async function materializeRedraftRosterPlayersForLeague(
     const playerIds = getRosterPlayerIds(r.playerData)
     if (playerIds.length === 0) {
       result.rostersSkippedNoPlayers += 1
+      /*
+       * 🛑 AN EMPTY ROSTER THE PLATFORM REPORTED IS A ROSTER TO EMPTY HERE TOO. A chopped Guilly team's
+       * players are released by the platform; skipping it left them live here on top of the teams that
+       * claimed them. `rosterObservedEmpty` keeps the old guard's two protections — see it for why.
+       * Same contract as the drop below: imported rows only, soft (`droppedAt`), never an engine's row.
+       */
+      if (platformOwnsRoster && rosterObservedEmpty(r.playerData, leagueHasPopulatedRoster)) {
+        const dropped = await prisma.redraftRosterPlayer.updateMany({
+          where: { rosterId: r.redraftRosterId, droppedAt: null, acquisitionType: 'imported' },
+          data: { droppedAt: new Date() },
+        })
+        result.playersDropped += dropped.count
+      }
       continue
     }
 
@@ -257,8 +273,8 @@ export async function materializeRedraftRosterPlayersForLeague(
       /*
        * ⚠ ONLY ROWS THIS MODULE WROTE. `acquisitionType: 'imported'` is the projection's own
        * signature; a waiver, trade or draft row belongs to an engine and is never retired from
-       * `playerData`. The empty-roster guard above has already returned, so a provider response
-       * that names nobody cannot empty a roster from here.
+       * `playerData`. An empty roster never reaches here; it is handled above, and only believed when
+       * another roster in the league names players (`rosterObservedEmpty`).
        *
        * Soft, like every other drop in this table: `droppedAt` is set and the row is kept, so the
        * history survives and a player who comes back is simply created again.
@@ -372,41 +388,40 @@ export async function materializeRedraftRosterPlayersForLeague(
         continue
       }
       const position = dto?.position ?? null
-      await prisma.redraftRosterPlayer.create({
-        data: {
-          rosterId: r.redraftRosterId,
-          playerId,
-          playerName: dto?.name ?? playerId,
-          // `position` is non-nullable on the model, and 'UNK' is what the draft path already
-          // writes when a pick carries none — same placeholder rather than a second convention.
-          position: position ?? 'UNK',
-          team: dto?.team ?? null,
-          sport: String(dto?.sport ?? sport),
-          slotType: slotTypeFor(r.playerData, playerId, position),
-          injuryStatus: extra?.injuryStatus ?? null,
-          /*
-           * 🛑 NESTED UNDER `product`, PER de3ade5bf. `extra?.byeWeek` is `undefined`, `?? null`
-           * makes it null, and this writes to a real `Int?` column — so the flat read persisted a
-           * permanent absence that looked like the provider never supplied one. Nothing surfaced
-           * it: no crash, no empty state, and `ignoreBuildErrors` means the build never saw the
-           * type error.
-           *
-           * ⚠ THE VALUE IS STILL NULL IN PRACTICE, and that is the supplement being dormant rather
-           * than this path being wrong. See the comment above the lookup.
-           */
-          /*
-           * ⚠ TWO SOURCES, SUPPLEMENT FIRST. de3ade5bf established that the unified view keeps
-           * the bye at `product.byeWeek`, not the top level; that path is kept and preferred
-           * because it is per-PLAYER and so survives a mid-season trade the team map cannot see.
-           * It is dormant today (zero rows), which is why the schedule derivation is behind it
-           * rather than instead of it.
-           */
-          byeWeek: extra?.product?.byeWeek ?? byeForTeam(byeByTeam, dto?.team) ?? null,
-          // Matches the 2,110 rows already in this table that came from an import.
-          acquisitionType: 'imported',
-        },
+      const created = await createLiveRowIfAbsent({
+        rosterId: r.redraftRosterId,
+        playerId,
+        playerName: dto?.name ?? playerId,
+        // `position` is non-nullable on the model, and 'UNK' is what the draft path already
+        // writes when a pick carries none — same placeholder rather than a second convention.
+        position: position ?? 'UNK',
+        team: dto?.team ?? null,
+        sport: String(dto?.sport ?? sport),
+        slotType: slotTypeFor(r.playerData, playerId, position),
+        injuryStatus: extra?.injuryStatus ?? null,
+        /*
+         * 🛑 NESTED UNDER `product`, PER de3ade5bf. `extra?.byeWeek` is `undefined`, `?? null`
+         * makes it null, and this writes to a real `Int?` column — so the flat read persisted a
+         * permanent absence that looked like the provider never supplied one. Nothing surfaced
+         * it: no crash, no empty state, and `ignoreBuildErrors` means the build never saw the
+         * type error.
+         *
+         * ⚠ THE VALUE IS STILL NULL IN PRACTICE, and that is the supplement being dormant rather
+         * than this path being wrong. See the comment above the lookup.
+         */
+        /*
+         * ⚠ TWO SOURCES, SUPPLEMENT FIRST. de3ade5bf established that the unified view keeps
+         * the bye at `product.byeWeek`, not the top level; that path is kept and preferred
+         * because it is per-PLAYER and so survives a mid-season trade the team map cannot see.
+         * It is dormant today (zero rows), which is why the schedule derivation is behind it
+         * rather than instead of it.
+         */
+        byeWeek: extra?.product?.byeWeek ?? byeForTeam(byeByTeam, dto?.team) ?? null,
+        // Matches the 2,110 rows already in this table that came from an import.
+        acquisitionType: 'imported',
       })
-      result.playersCreated += 1
+      if (created) result.playersCreated += 1
+      else result.playersAlreadyPresent += 1
     }
   }
 
@@ -414,6 +429,40 @@ export async function materializeRedraftRosterPlayersForLeague(
   if (doubleClaims.length > 0) await tellCommissionerOfDoubleClaims(leagueId, doubleClaims).catch(() => 0)
 
   return result
+}
+
+type LiveRowData = Parameters<typeof prisma.redraftRosterPlayer.create>[0]['data'] & {
+  rosterId: string
+  playerId: string
+}
+
+/**
+ * Create a player's live row on a roster unless one already exists, atomically.
+ *
+ * 🛑 WHY (2026-11-29). The loop above reads the roster's live rows once, then creates what is missing.
+ * Two runs on the same league at once both read "missing" and both create, and nothing in the schema
+ * stops it: `redraft_roster_players` has no unique key on a live (rosterId, playerId). This module has
+ * several callers that can overlap — the after-sync refresh on each worker replica, import-time
+ * season materialization, the backfill script. Measured in production: 33 imported players with two
+ * live rows on the SAME roster across 18 leagues, each pair created 2-951 ms apart, the newest that
+ * day. A duplicate counts the player twice wherever rows are counted or summed.
+ *
+ * So the check and the create happen in one transaction, behind an advisory lock on the pair. The lock
+ * is transaction-scoped (`pg_advisory_xact_lock`) and released on commit, so it is safe with a pooled
+ * connection, and it serializes only writers of the SAME (roster, player) — everything else runs as before.
+ * Only the rare create path pays for it; a player already present never gets here.
+ */
+async function createLiveRowIfAbsent(data: LiveRowData): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${data.rosterId}), hashtext(${data.playerId}))`
+    const live = await tx.redraftRosterPlayer.findFirst({
+      where: { rosterId: data.rosterId, playerId: data.playerId, droppedAt: null },
+      select: { id: true },
+    })
+    if (live) return false
+    await tx.redraftRosterPlayer.create({ data })
+    return true
+  })
 }
 
 function sourceTeamIdOf(playerData: unknown): string {

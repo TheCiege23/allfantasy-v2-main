@@ -27,7 +27,7 @@ import {
   waiverSportPlan,
 } from '@/lib/waivers/waiverSportBasis'
 import { ruledOutByFact } from './injuryStatus'
-import { leagueArtUrl } from './leagueArt'
+import { leagueImageUrl } from './leagueArt'
 import { leagueDisplayName } from './leagueHome'
 import { myRosterCandidates } from './myRoster'
 import { countRealLeagues, keepBestPerRealLeague } from './realLeague'
@@ -400,7 +400,7 @@ async function buildSection(sport: string, teams: ClaimedTeam[], userId: string)
       leagueName: leagueDisplayName(l.name),
       platform: String(l.platform ?? 'manual').toLowerCase(),
       platformLeagueId: l.platformLeagueId ?? null,
-      logoUrl: leagueArtUrl({ logoUrl: l.logoUrl, avatarUrl: l.avatarUrl, platform: l.platform }),
+      logoUrl: leagueImageUrl(l),
       format: formatOf(l.leagueType, l.scoring),
       netGain,
       startsOver: over ? { playerId: over.playerId, name: over.name, projected: over.projected } : null,

@@ -103,3 +103,47 @@ export function isDynastyForWrite<T extends boolean | null | undefined>(args: {
   }
   return DYNASTY_BASE_CONCEPTS.has(confirmed) ? true : args.providerIsDynasty
 }
+
+/**
+ * Keep the STORED `settings.conceptRules.concept` whenever the import may not reclassify the league.
+ *
+ * 🛑 THE COLUMN WAS PROTECTED AND ITS TWIN IN SETTINGS WAS NOT (2026-11-29). `leagueTypeForUpdate`
+ * stops an unconfident import, or any import over a person's confirmation, from rewriting
+ * `League.leagueType`. But every write path also replaces `settings.conceptRules` wholesale from the
+ * bundle — the scheduled refresh (`republishCanonicalSettingsForRefresh`, every ~30 minutes), a
+ * re-import and an import-to-existing — so `conceptRules.concept` went back to the import's guess on
+ * every tick. Measured in production: 23 Sleeper Chopped leagues hand-repaired to `guillotine`, four
+ * of them back to `redraft` within minutes; and "🪓 KBI Commish Chopped", which a person CONFIRMED as
+ * guillotine, still carried `concept: 'redraft'`.
+ *
+ * Same rule as the column, so the two cannot disagree in a new way: if the column may be written, so
+ * may the concept; otherwise the stored concept stands. Only `concept` is held — the rest of the
+ * block (`keeperProvenance`, alias tags, import metadata) is provider-derived and still tracks the
+ * host league. With no stored concept there is nothing to protect and the fresh one is written.
+ */
+export function holdStoredConceptWhenUnconfident(args: {
+  existing: boolean
+  merged: Record<string, unknown>
+  existingSettings: unknown
+  leagueTypeConfident: boolean | undefined
+}): Record<string, unknown> {
+  const mayReclassify =
+    leagueTypeForUpdate({
+      existing: args.existing,
+      leagueTypeColumn: 'reclassify',
+      leagueTypeConfident: args.leagueTypeConfident,
+      existingSettings: args.existingSettings,
+    }) !== undefined
+  if (mayReclassify) return args.merged
+
+  const stored = asObject(asObject(args.existingSettings)?.conceptRules)?.concept
+  if (typeof stored !== 'string' || !stored.trim()) return args.merged
+
+  const fresh = asObject(args.merged.conceptRules)
+  if (fresh?.concept === stored) return args.merged
+  return { ...args.merged, conceptRules: { ...(fresh ?? asObject(asObject(args.existingSettings)?.conceptRules)), concept: stored } }
+}
+
+function asObject(v: unknown): Record<string, unknown> | null {
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null
+}

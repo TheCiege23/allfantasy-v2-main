@@ -8,7 +8,7 @@ import { importSleeperSurvivalById } from '@/lib/league-import/sleeper/importSur
 import { deriveImportStatsFromNormalized } from '@/lib/rank/deriveImportStatsFromNormalized'
 import { SETTINGS_SNAPSHOT_VERSION } from '@/lib/league-contract/types'
 import { readBackfillOutcome, backfillSettingsPatch } from '@/lib/league-import/backfillOutcome'
-import { isDynastyForWrite, leagueTypeForUpdate } from '@/lib/league-import/leagueTypeWrite'
+import { holdStoredConceptWhenUnconfident, isDynastyForWrite, leagueTypeForUpdate } from '@/lib/league-import/leagueTypeWrite'
 import { resolveSeasonPlacement, seasonPlacementTeamIds } from '@/lib/league-import/seasonPlacement'
 import { IMPORT_COVERAGE_SETTINGS_KEY } from '@/lib/league-import/importCoverageSummary'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
@@ -567,6 +567,15 @@ export function republishCanonicalSettingsForRefresh(
   if (snap.waiverSettings !== undefined) merged.waiverSettings = snap.waiverSettings
   if (snap.playoffSettings !== undefined) merged.playoffSettings = snap.playoffSettings
   if (snap.conceptRules !== undefined) merged.conceptRules = snap.conceptRules
+  // The concept follows the `leagueType` column's rule: an unconfident refresh, or one over a
+  // person's confirmation, keeps the stored concept (see `holdStoredConceptWhenUnconfident`).
+  const held = holdStoredConceptWhenUnconfident({
+    existing: true,
+    merged,
+    existingSettings,
+    leagueTypeConfident: bundle.leagueTypeConfident,
+  })
+  if (held !== merged) merged.conceptRules = held.conceptRules
 
   merged.importCanonical = {
     presetKey: bundle.presetKey,
@@ -1263,12 +1272,17 @@ export async function persistImportedLeagueFromNormalization(
    * `carryAfOwnedLeagueSettings` carries exactly the AllFantasy-owned keys forward from the
    * existing row and nothing else, so a rule the platform has since removed still goes.
    */
-  const settingsJson = carryAfOwnedLeagueSettings(
-    existing?.settings,
-    canonicalBundle
-      ? mergeCanonicalBundleIntoSettings(normalized, canonicalBundle)
-      : buildImportedLeagueSettings(normalized),
-  )
+  const settingsJson = holdStoredConceptWhenUnconfident({
+    existing: Boolean(existing),
+    merged: carryAfOwnedLeagueSettings(
+      existing?.settings,
+      canonicalBundle
+        ? mergeCanonicalBundleIntoSettings(normalized, canonicalBundle)
+        : buildImportedLeagueSettings(normalized),
+    ),
+    existingSettings: existing?.settings,
+    leagueTypeConfident: canonicalBundle?.leagueTypeConfident,
+  })
 
   // Tier 0 (Block C) — passthrough for League columns whose values used to be
   // silently dropped and replaced by Prisma defaults. Every value comes from

@@ -33,6 +33,8 @@ const h = vi.hoisted(() => ({
   rrpFindMany: vi.fn(),
   rrpCreate: vi.fn(),
   rrpUpdateMany: vi.fn(),
+  rrpFindFirst: vi.fn(),
+  executeRaw: vi.fn(),
   reconcile: vi.fn(),
   leagueTeamFindMany: vi.fn(),
   tellCommissioner: vi.fn(),
@@ -52,8 +54,20 @@ vi.mock('@/lib/prisma', () => ({
       create: h.rrpCreate,
       updateMany: h.rrpUpdateMany,
     },
+    /*
+     * Transactions run one at a time, which is what the advisory lock inside one guarantees for the
+     * same (roster, player). The transaction client shares the row doubles with the top-level client.
+     */
+    $transaction: (fn: (tx: unknown) => Promise<unknown>) => {
+      const run = txQueue.then(() =>
+        fn({ $executeRaw: h.executeRaw, redraftRosterPlayer: { findFirst: h.rrpFindFirst, create: h.rrpCreate } }),
+      )
+      txQueue = run.catch(() => undefined)
+      return run
+    },
   },
 }))
+let txQueue: Promise<unknown> = Promise.resolve()
 vi.mock('@/lib/league/switching/doubleClaimNotice', () => ({
   tellCommissionerOfDoubleClaims: h.tellCommissioner,
 }))
@@ -82,6 +96,8 @@ beforeEach(() => {
   h.rrpFindMany.mockResolvedValue([])
   h.rrpCreate.mockResolvedValue({})
   h.rrpUpdateMany.mockResolvedValue({ count: 0 })
+  h.rrpFindFirst.mockResolvedValue(null)
+  h.executeRaw.mockResolvedValue(1)
   h.leagueFindUnique.mockResolvedValue({ sport: 'NFL', platform: 'sleeper' })
   h.sportsPlayerFindMany.mockResolvedValue([])
   h.identityMapFindMany.mockResolvedValue([])
@@ -588,6 +604,49 @@ describe('🛑 a player the platform no longer lists is retired from an imported
     expect(dropCalls()).toHaveLength(0)
   })
 
+  it('🛑 empties a roster the platform emptied while other rosters in the league still have players (a chopped Guilly team)', async () => {
+    /*
+     * THE REGRESSION (2026-11-29). In a Sleeper Chopped league a chopped team comes back as
+     * `players: []` with all-"0" starters. The empty-roster guard skipped it, so its 14 released
+     * players stayed live here on top of the teams that claimed them on waivers.
+     */
+    const chopped = roster({
+      id: 'roster-chopped', redraftRosterId: 'rr-chopped',
+      playerData: { players: [], starters: ['0', '0', '0'], reserve: [], taxi: [], lineup_sections: { starters: [], bench: [] } },
+    })
+    h.rosterFindMany.mockResolvedValue([roster(), chopped])
+    h.rrpFindMany.mockImplementation(async ({ where }: { where: { rosterId: string } }) =>
+      where.rosterId === 'rr-a' ? [imported('p1'), imported('p2')] : [])
+    h.rrpUpdateMany.mockResolvedValue({ count: 14 })
+
+    const out = await materializeRedraftRosterPlayersForLeague('L1')
+
+    expect(dropCalls()).toHaveLength(1)
+    const [{ where }] = dropCalls()[0]
+    expect(where).toEqual({ rosterId: 'rr-chopped', droppedAt: null, acquisitionType: 'imported' })
+    expect(out.playersDropped).toBe(14)
+    expect(out.rostersSkippedNoPlayers).toBe(1)
+  })
+
+  it('does not empty a roster whose player list is missing rather than empty', async () => {
+    h.rosterFindMany.mockResolvedValue([roster(), roster({ id: 'roster-b', redraftRosterId: 'rr-b', playerData: { starters: [] } })])
+    h.rrpFindMany.mockResolvedValue([imported('p1'), imported('p2')])
+
+    await materializeRedraftRosterPlayersForLeague('L1')
+
+    expect(dropCalls()).toHaveLength(0)
+  })
+
+  it('🛑 does not empty a chopped-looking roster in a NATIVE league', async () => {
+    h.leagueFindUnique.mockResolvedValue({ sport: 'NFL', platform: 'manual' })
+    h.rosterFindMany.mockResolvedValue([roster(), roster({ id: 'roster-b', redraftRosterId: 'rr-b', playerData: { players: [] } })])
+    h.rrpFindMany.mockResolvedValue([imported('p1'), imported('p2')])
+
+    await materializeRedraftRosterPlayersForLeague('L1')
+
+    expect(dropCalls()).toHaveLength(0)
+  })
+
   it('drops nothing when the league itself could not be read', async () => {
     h.rosterFindMany.mockResolvedValue([roster()])
     h.leagueFindUnique.mockRejectedValue(new Error('db down'))
@@ -643,5 +702,48 @@ describe("switching league rule 1: a player claimed on both sides stays with the
 
     expect(createdOn('rr-2')).toEqual(['p1', 'p9'])
     expect(h.tellCommissioner).not.toHaveBeenCalled()
+  })
+})
+
+describe('🛑 two runs at once never give a roster the same player twice', () => {
+  /*
+   * THE REGRESSION (2026-11-29). Production held 33 imported players with TWO live rows on the same
+   * roster across 18 leagues, each pair created 2-951 ms apart: two materializer runs on one league,
+   * both reading the roster before either had written, both creating. Nothing in the schema stops it.
+   */
+  it('creates each missing player once when two runs overlap on a stale read', async () => {
+    // A tiny live-row store: what the in-transaction re-check reads and the create writes.
+    const live = new Set<string>()
+    h.rrpFindFirst.mockImplementation(async ({ where }: { where: { rosterId: string; playerId: string } }) =>
+      live.has(`${where.rosterId}:${where.playerId}`) ? { id: 'x' } : null)
+    h.rrpCreate.mockImplementation(async ({ data }: { data: { rosterId: string; playerId: string } }) => {
+      live.add(`${data.rosterId}:${data.playerId}`)
+      return {}
+    })
+    // Both runs read the roster BEFORE either writes: the stale read that produced the duplicates.
+    h.rrpFindMany.mockResolvedValue([])
+    h.rosterFindMany.mockResolvedValue([roster()])
+
+    const [a, b] = await Promise.all([
+      materializeRedraftRosterPlayersForLeague('L1'),
+      materializeRedraftRosterPlayersForLeague('L1'),
+    ])
+
+    expect(h.rrpCreate).toHaveBeenCalledTimes(2) // p1 and p2, once each
+    expect(h.rrpCreate.mock.calls.map(([{ data }]) => data.playerId).sort()).toEqual(['p1', 'p2'])
+    expect(a.playersCreated + b.playersCreated).toBe(2)
+    expect(a.playersAlreadyPresent + b.playersAlreadyPresent).toBe(2)
+  })
+
+  it('takes the lock on the (roster, player) pair before re-checking', async () => {
+    h.rosterFindMany.mockResolvedValue([roster()])
+
+    await materializeRedraftRosterPlayersForLeague('L1')
+
+    expect(h.executeRaw).toHaveBeenCalledTimes(2)
+    const [strings, rosterId, playerId] = h.executeRaw.mock.calls[0]
+    expect((strings as string[]).join('?')).toContain('pg_advisory_xact_lock')
+    expect([rosterId, playerId]).toEqual(['rr-a', 'p1'])
+    expect(h.executeRaw.mock.invocationCallOrder[0]).toBeLessThan(h.rrpFindFirst.mock.invocationCallOrder[0])
   })
 })

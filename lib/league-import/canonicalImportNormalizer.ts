@@ -178,6 +178,23 @@ function inferLeagueConceptFromNormalized(normalized: NormalizedImportResult): {
   let concept = String(explicit ?? '').trim().toLowerCase()
   let conceptConfident = true
 
+  /*
+   * 🛑 SLEEPER'S NATIVE CHOPPED TYPE IS A NUMBER, AND THE `explicit` READ ABOVE ONLY TAKES STRINGS.
+   * Sleeper's `settings.type` is 0 redraft / 1 keeper / 2 dynasty / 3 Chopped (its native guillotine —
+   * `lib/league-import/sleeper/survivalEvidence.ts` already reads 3 that way). The mapper stores it
+   * as `sleeper_league_type`, and types 1 and 2 reach the concept through `is_keeper`/`isDynasty`;
+   * 3 reached it through nothing. So a Chopped league fell to the NAME heuristic: `redraft` (and
+   * unconfident, so no re-sync ever repaired it) unless the name said otherwise. Measured on
+   * production 2026-11-29: 21 type-3 Sleeper leagues stored `redraft`, 2 stored `survivor`.
+   *
+   * ⚠ THE PLATFORM'S TYPE BEATS THE NAME, "SURVIVOR" INCLUDED. The first version of this kept a
+   * survivor-named Chopped league as `survivor`. Both such leagues in production ("🪓 King Buffalo
+   * Survivor", "🪓 Sole Survivor Part 2") were confirmed by the owner as plain Chopped leagues, so the
+   * name was a nickname, not a format. A commissioner running real Survivor on top of Sleeper's chop
+   * confirms it in League Settings, and that confirmation outranks this (`leagueTypeForUpdate`).
+   */
+  if (!concept && normalized.league.sleeper_league_type === 3) concept = 'guillotine'
+
   if (!concept) {
     if (normalized.league.isDynasty) {
       /*

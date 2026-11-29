@@ -44,6 +44,32 @@ export function idsOnAnyRosterList(playerData: unknown): Set<string> {
 }
 
 /**
+ * Whether a roster with no players is the PLATFORM SAYING SO, rather than an absence of data.
+ *
+ * 🛑 WHY (2026-11-29). An empty roster used to be skipped outright, so a team whose platform released
+ * every player — a chopped Guilly team, whose roster Sleeper sends back as `players: []` — kept every
+ * imported row forever. Measured in production on a Sleeper Chopped league: 8 chopped teams with
+ * `players: []` on that day's sync still held 14 live rows each, and 54 players were live on 2-4
+ * rosters at once, which the waiver engine reads as "already rostered".
+ *
+ * ⚠ IT IS STILL A REAL STATE ONLY WITH TWO CONDITIONS, AND BOTH ARE THE OLD GUARD'S JOB KEPT:
+ *   - `players` is an ARRAY. A missing or non-array value is "we never learned", not "nobody" —
+ *     and a failed fetch already keeps the last-good blob (IMP-04, SleeperLeagueCreationBootstrapService).
+ *   - another roster in the same league names players. A response in which EVERY roster is empty is
+ *     a provider hiccup or a pre-draft league; emptying a whole league from it is exactly the wipe
+ *     the old guard prevented.
+ */
+export function rosterObservedEmpty(playerData: unknown, leagueHasPopulatedRoster: boolean): boolean {
+  if (!leagueHasPopulatedRoster) return false
+  const players = asRecord(playerData).players
+  if (!Array.isArray(players)) return false
+  // Sleeper keeps an unfilled starting slot as "0" so slots stay aligned; a chopped roster's starters are
+  // ALL "0". A marker is not a player, so it does not keep the roster populated.
+  for (const id of idsOnAnyRosterList(playerData)) if (id !== '0') return false
+  return true
+}
+
+/**
  * Which slot a player occupies, in the vocabulary already stored in this table.
  *
  * ⚠ A STARTER'S SLOT IS THEIR POSITION, NOT THE WORD "starter" — that is the existing convention,
