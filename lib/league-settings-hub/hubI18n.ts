@@ -1141,6 +1141,8 @@ type Tr = (s: string) => string
 
 /** Strings with a number or a name in them. Each replacer receives the translator for its parts. */
 const PATTERNS: Array<[RegExp, (m: RegExpExecArray, tr: Tr) => string]> = [
+  // League Setup's draft type with a reversal round (step 4b): "Snake · 7RR".
+  [/^Snake · (\d+)RR$/, (m) => `Serpiente · ${m[1]}RR`],
   [/^(\d+) (day|hour|minute|second|round|team)s?$/i, (m) => {
     const n = Number(m[1])
     const [one, many] = UNIT_ES[m[2]!.toLowerCase()]!

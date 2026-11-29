@@ -922,6 +922,11 @@ export function buildDraftGroups(p: HubSettingsPayload, opts: { draftStarted?: b
   const timer = str(s.pickTimerPreset)
   const rounds = num(s.rounds)
   const typeLabel = (v: string | number) => DRAFT_TYPE_CHOICES.find((c) => c.value === v)?.label ?? humanize(String(v))
+  // Reversal at any round (step 4b) lives in the league's settings, not in the draft-type value: a 7RR league read
+  // "Snake" (or "3rd Round Reversal") here (NFL 3RR/7RR pass, 2026-11-29). The round itself is set in the Draft panel.
+  const rrRaw = Number((p.settingsSnapshot ?? {})['draft_reversal_round'])
+  const reversalRound = Number.isInteger(rrRaw) && rrRaw >= 2 ? rrRaw : null
+  const typeValue = (type === 'snake' || type === '3rd_reversal') && reversalRound != null && reversalRound !== 3 ? `Snake · ${reversalRound}RR` : type ? typeLabel(type) : DASH
   const left: HubRow[] = [
     {
       key: 'time',
@@ -933,7 +938,7 @@ export function buildDraftGroups(p: HubSettingsPayload, opts: { draftStarted?: b
     {
       key: 'type',
       label: 'Draft Type',
-      value: type ? typeLabel(type) : DASH,
+      value: typeValue,
       edit: open ? { field: 'draftType', current: type, choices: choicesWith(type, DRAFT_TYPE_CHOICES, typeLabel) } : undefined,
     },
     // An unset draft switch shows its effective default (the draft route's: autostart off, CPU autopick on,

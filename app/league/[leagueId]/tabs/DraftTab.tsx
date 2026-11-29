@@ -73,13 +73,22 @@ function normalizeDraftSessionStatus(value: unknown): DraftSessionDisplayStatus 
   return null
 }
 
-function formatDraftTypeLabel(type: unknown): string {
+export function formatDraftTypeLabel(type: unknown, reversalRound?: number | null): string {
   const normalized = String(type ?? '').trim().toLowerCase()
+  // A snake with a reversal round says which (NFL 3RR/7RR pass, 2026-11-29): "Snake Draft · 7RR".
+  if ((normalized === 'snake' || !normalized) && reversalRound != null) return `Snake Draft · ${reversalRound}RR`
   if (normalized === 'snake') return 'Snake Draft'
   if (normalized === 'linear') return 'Linear Draft'
   if (normalized === 'auction') return 'Auction Draft'
   if (normalized === '3rd_reversal' || normalized === 'third_round_reversal') return '3rd Round Reversal'
   return normalized ? normalized.replace(/_/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase()) : 'Snake Draft'
+}
+
+/** The league's reversal round (League.settings, step 4b): `draft_reversal_round`, else 3 for the older 3RR flag. */
+export function leagueReversalRound(bundle: Record<string, unknown>): number | null {
+  const n = Number(bundle.draft_reversal_round)
+  if (Number.isInteger(n) && n >= 2) return n
+  return bundle.draft_third_round_reversal === true || bundle.third_round_reversal === true ? 3 : null
 }
 
 function formatPickTimerLabel(preset: unknown, customValue: unknown): string {
@@ -366,7 +375,7 @@ export function DraftTab({
     [league.settings],
   )
   const draftTypeLabel = useMemo(
-    () => formatDraftTypeLabel(settingsBundle.draftType ?? settingsBundle.draft_type),
+    () => formatDraftTypeLabel(settingsBundle.draftType ?? settingsBundle.draft_type, leagueReversalRound(settingsBundle)),
     [settingsBundle],
   )
   const pickTimerLabel = useMemo(

@@ -5484,6 +5484,7 @@ export function DraftRoomPageClient({
             draftRoomPresentation={presentationVariant}
             onToggleAutoPick={handleToggleAutoPick}
             thirdRoundReversal={Boolean(session.thirdRoundReversal)}
+            reversalRound={session.reversalRound ?? null}
             aiRecommendationOverlay={showAiOverlays && !simpleRoom ? recommendationOverlaySummary : null}
             simpleRoom={simpleRoom}
             extraMenuItems={simpleRoom ? simpleRoomMenuItems : undefined}
