@@ -1,3 +1,4 @@
+import { isRoundReversed as pickOrderRoundReversed } from '@/lib/draft-order/pickOrder'
 /**
  * The draft board, as data.
  *
@@ -51,11 +52,11 @@ export function isRoundReversed(args: {
   round: number
   kind: DraftKind
   thirdRoundReversal?: boolean
+  reversalRound?: number | null
 }): boolean {
   const { round, kind, thirdRoundReversal = false } = args
-  if (kind === 'linear') return false
-  if (!thirdRoundReversal) return round % 2 === 0
-  return round === 2 || round === 3 || (round >= 4 && round % 2 === 1)
+  // The one rule (lib/draft-order/pickOrder.ts).
+  return pickOrderRoundReversed(round, { snake: kind !== 'linear', reversalRound: args.reversalRound ?? (thirdRoundReversal ? 3 : null) })
 }
 
 /** "1.04" — zero-padded to two digits, the convention every fantasy platform uses. */

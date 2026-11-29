@@ -16,6 +16,7 @@
  * Players with no real ADP are never left out: nothing says when they go.
  */
 import { picksUntilNextTurn } from '@/lib/draft-helper/draftContextSignals'
+import { slotForOverall } from '@/lib/draft-order/pickOrder'
 
 export type OwnPickPlan = {
   /** The overall pick the ranking is for — the roster's next turn. */
@@ -50,11 +51,9 @@ export function ownDraftSlot(args: {
 }
 
 /** The slot that picks at `overall`. */
-export function slotAtOverall(overall: number, totalTeams: number, snake: boolean): number {
-  const teams = Math.max(1, totalTeams)
-  const round = Math.ceil(overall / teams)
-  const inRound = ((overall - 1) % teams) + 1
-  return snake && round % 2 === 0 ? teams - inRound + 1 : inRound
+export function slotAtOverall(overall: number, totalTeams: number, snake: boolean, reversalRound?: number | null): number {
+  // The one rule (lib/draft-order/pickOrder.ts).
+  return slotForOverall(overall, totalTeams, { snake, reversalRound })
 }
 
 /**
@@ -69,6 +68,8 @@ export function planOwnNextPick(args: {
   ownSlot: number | null
   totalTeams: number
   rounds: number | null
+  /** Reversal round (3 = 3RR). */
+  reversalRound?: number | null
 }): Omit<OwnPickPlan, 'leftOut'> | null {
   const status = String(args.status ?? '')
   if (status !== 'pre_draft' && status !== 'in_progress' && status !== 'paused') return null
@@ -79,8 +80,8 @@ export function planOwnNextPick(args: {
   const snake = String(args.draftType ?? 'snake') !== 'linear'
   const from = status === 'pre_draft' ? 1 : Math.max(1, args.currentOverall)
   // On the clock now (or first up before the draft): the pick being made IS the roster's pick.
-  if (status !== 'pre_draft' && slotAtOverall(from, teams, snake) === args.ownSlot) return null
-  const picksAway = picksUntilNextTurn({ currentOverall: from, targetSlot: args.ownSlot, totalTeams: teams, snake })
+  if (status !== 'pre_draft' && slotAtOverall(from, teams, snake, args.reversalRound) === args.ownSlot) return null
+  const picksAway = picksUntilNextTurn({ currentOverall: from, targetSlot: args.ownSlot, totalTeams: teams, snake, reversalRound: args.reversalRound })
   const overall = from + picksAway
   const totalPicks = args.rounds && args.rounds > 0 ? args.rounds * teams : null
   if (totalPicks != null && overall > totalPicks) return null

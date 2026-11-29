@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma'
 import { resolveNextOpenPickOverall } from '@/lib/live-draft-engine/draftPickEmpty'
+import { slotForRoundPick } from '@/lib/draft-order/pickOrder'
 
 export type CanonicalDraftStateStatus = 'scheduled' | 'live' | 'paused' | 'completed'
 export type CanonicalDraftType = 'snake' | 'linear' | 'auction'
@@ -97,14 +98,8 @@ function parseSlotOrder(value: unknown): SlotOrderEntry[] {
 }
 
 function deriveSnakeSlot(round: number, offset: number, teamCount: number, thirdRoundReversal: boolean): number {
-  if (!thirdRoundReversal) {
-    return round % 2 === 1 ? offset + 1 : teamCount - offset
-  }
-
-  // 3RR pattern: R1 asc, R2 desc, R3 desc, R4 asc, then alternate.
-  if (round === 1) return offset + 1
-  if (round === 2 || round === 3) return teamCount - offset
-  return round % 2 === 0 ? offset + 1 : teamCount - offset
+  // The one rule (lib/draft-order/pickOrder.ts). `offset` is 0-based within the round.
+  return slotForRoundPick(round, offset + 1, teamCount, { snake: true, reversalRound: thirdRoundReversal ? 3 : null })
 }
 
 function deriveSlotFromOverall(input: {

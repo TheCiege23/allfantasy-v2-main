@@ -23,6 +23,7 @@ import { draftRoomHeaderMessages } from '@/lib/core-app/messages/draftRoomHeader
 import { useStickyBoardHeader } from './useStickyBoardHeader'
 import { OPEN_SEAT_LABEL, seatDisplayName } from '@/lib/draft-room/seatLabel'
 import { tradeForPickTileEligible } from '@/lib/draft-room/tradeForPick'
+import { isRoundReversed as pickOrderRoundReversed } from '@/lib/draft-order/pickOrder'
 
 /**
  * One board column. Sleeper-style: the board spans the full width with short, wide tiles; past
@@ -129,10 +130,9 @@ type AuctionBoardColumn = {
   tribe: SlotOrderEntry['tribe']
 }
 
-function isSnakeRoundReversed(round: number, draftType: 'snake' | 'linear' | 'auction', thirdRoundReversal: boolean): boolean {
-  if (draftType !== 'snake') return false
-  if (!thirdRoundReversal) return round % 2 === 0
-  return round === 2 || round === 3 || (round >= 4 && round % 2 === 1)
+function isSnakeRoundReversed(round: number, draftType: 'snake' | 'linear' | 'auction', thirdRoundReversal: boolean, reversalRound?: number | null): boolean {
+  // The one rule (lib/draft-order/pickOrder.ts): the board draws the order the engine picks in.
+  return pickOrderRoundReversed(round, { snake: draftType === 'snake', reversalRound: reversalRound ?? (thirdRoundReversal ? 3 : null) })
 }
 
 export function describeBoardMode(

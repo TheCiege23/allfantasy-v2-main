@@ -4,12 +4,15 @@
  */
 
 import type { DraftType, SlotOrderEntry } from './types'
+import { slotForOverall } from '@/lib/draft-order/pickOrder'
 
 interface DraftOrderParams {
   overall: number
   teamCount: number
   draftType: DraftType
   thirdRoundReversal: boolean
+  /** Reversal at any round (step 4b). Wins over `thirdRoundReversal` when set; 3 is 3RR. */
+  reversalRound?: number | null
 }
 
 /**
@@ -18,17 +21,8 @@ interface DraftOrderParams {
  */
 export function getSlotInRoundForOverall(params: DraftOrderParams): number {
   const { overall, teamCount, draftType, thirdRoundReversal } = params
-  const round = Math.ceil(overall / teamCount)
-  let slot1Based = ((overall - 1) % teamCount) + 1
-  const isReversed =
-    draftType === 'snake' &&
-    (thirdRoundReversal
-      ? round === 2 || round === 3 || (round >= 4 && round % 2 === 1)
-      : round % 2 === 0)
-  if (isReversed) {
-    slot1Based = teamCount - slot1Based + 1
-  }
-  return slot1Based
+  // The one rule (lib/draft-order/pickOrder.ts): every place that needs the order asks it.
+  return slotForOverall(overall, teamCount, { snake: draftType === 'snake', reversalRound: params.reversalRound ?? (thirdRoundReversal ? 3 : null) })
 }
 
 /**
