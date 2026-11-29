@@ -10,6 +10,7 @@ import {
 import { mapImportedRosterToAF } from './RosterImportMapper'
 import { sportSupportsProspectStash, stripProspectStashSlots } from '@/lib/league-creation/prospectStashPolicy'
 import { validateRosterConfig } from './RosterValidationEngine'
+import { syncSavedLayoutCopies } from './syncSavedLayoutCopies'
 import type {
   RosterAuditEntry,
   RosterDiffResult,
@@ -192,7 +193,9 @@ async function writeRosterConfig(
     where: { id: leagueId },
     data: {
       settings: toPrismaJsonInput({
-        ...currentSettings,
+        // Every older copy of the layout the league carries is rewritten to this save, so no reader can
+        // prefer a stale one over the commissioner's edit (syncSavedLayoutCopies.ts).
+        ...syncSavedLayoutCopies(sport, currentSettings, latest.slots),
         roster: {
           sport,
           leagueType,
