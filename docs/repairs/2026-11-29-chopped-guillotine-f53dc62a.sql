@@ -55,3 +55,25 @@ SELECT count(*) AS players_on_multiple_rosters FROM (
 
 -- COMMIT only if 1 = 112, 2 = 11, 3 = 0. Otherwise ROLLBACK.
 ROLLBACK;
+
+-- ═══════════════════════════════════════════════════════════════════════════════════════════════════
+-- RUN RECORD — both repairs were run on production 2026-11-29 at the owner's explicit request.
+--
+-- 18:12:42Z  this league, as one DO block that rolled itself back unless the counts were 112 / 11 / 0.
+--            Result: 112 rows soft-dropped, 11 rosters isEliminated, 0 players live on >1 roster.
+--
+-- 18:14:34Z  every other affected imported league, as one DO block asserting 4,986 / 667:
+--   - drop: imported rows on any linked imported roster whose `players` is an empty array, that names
+--     no real id on any list (Sleeper "0" slot markers ignored), in a league where another roster is
+--     populated, excluding leagues made official on AllFantasy. Same rule as `rosterObservedEmpty`.
+--     4,986 rows across 65 leagues; 0 non-imported (engine) rows were in scope.
+--   - mark eliminated: those same rosters, ONLY in leagues where an empty roster means "chopped":
+--     settings.sleeper_league_type = '3' (Sleeper native Chopped) OR leagueType = 'guillotine'.
+--     667 rosters across 61 leagues; every one of those leagues kept at least one team alive.
+--     NOT marked: ordinary redraft (type 0/1) and type-0 survivor leagues, where an empty roster may
+--     be an orphaned team rather than a chop.
+--   Result: 0 live imported rows left on empty rosters; 678 eliminated rosters in imported chop leagues.
+--
+-- To find what these runs changed: droppedAt = 2026-11-29 18:12:42Z / 18:14:34Z (to the second).
+-- Out of scope and untouched: 6 players with TWO live rows on the same roster in
+-- "2026 BB Guilly League!" — a pre-existing duplicate-row issue, not an empty-roster one.
