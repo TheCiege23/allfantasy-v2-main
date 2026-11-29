@@ -36,6 +36,7 @@ import { buildRookieSignalDiagnostics } from '@/lib/draft-room/draftRoomRookieDi
 import {
   getDraftRoomPositionGroupCounts,
   poolPlayerMatchesPositionPill,
+  soccerPoolPosition,
 } from '@/lib/draft-room/draftPoolPositionGroups'
 import {
   logDraftPoolAdpDiagnosticsIfNeeded,
@@ -526,7 +527,9 @@ function PlayerPanelInner({
   const positionPillCounts = useMemo(() => {
     const draftedByPos: Record<string, number> = {}
     for (const r of currentRoster ?? []) {
-      const k = String(r.position ?? '').trim().toUpperCase()
+      const raw = String(r.position ?? '').trim().toUpperCase()
+      // A soccer pick counts toward its pill whatever the feed called the position ("Midfielder" → MID).
+      const k = String(sport ?? '').toUpperCase() === 'SOCCER' ? soccerPoolPosition(raw) : raw
       if (!k) continue
       draftedByPos[k] = (draftedByPos[k] ?? 0) + 1
     }
