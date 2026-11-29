@@ -521,7 +521,9 @@ export function LeagueSettingsHub({
       })),
       coOwners: coOwners === undefined ? undefined : coOwners === null || !myTeam?.externalId ? null : { rosterId: myTeam.externalId, invitations: coOwners },
       invite: p === undefined || invite === undefined ? undefined : { link: invite ?? null, filled: teams.filter((t) => t.claimedByUserId).length, capacity: teamCount },
-      draftHistory: p === undefined ? undefined : draftRow.draftType || order?.length ? { title: `${(p?.league?.season as number | undefined) ?? league.season ?? ''} ${kind === 'dynasty' ? 'Rookie Draft' : 'Season Draft'}`.trim(), status: [orderStatus ? orderStatus.replace(/_/g, ' ') : null, draftRow.draftType ? String(draftRow.draftType) : null, draftRow.rounds ? `${draftRow.rounds} rounds` : null].filter(Boolean).join(' · ') || 'Scheduled' } : null,
+      draftHistory: p === undefined ? undefined : draftRow.draftType || order?.length ? { title: `${(p?.league?.season as number | undefined) ?? league.season ?? ''} ${kind === 'dynasty' ? 'Rookie Draft' : 'Season Draft'}`.trim(), status: [orderStatus ? orderStatus.replace(/_/g, ' ') : null, draftRow.draftType ? String(draftRow.draftType) : null, draftRow.rounds ? `${draftRow.rounds} rounds` : null].filter(Boolean).join(' · ') || 'Scheduled',
+        // Record Book (owner, 2026-11-29): a finished draft opens its results — every pick, and how each manager drafted.
+        resultsHref: orderStatus === 'completed' ? `/league/${encodeURIComponent(leagueId)}/draft-results` : null } : null,
       seasons: history === undefined ? undefined : seasons ?? null,
       standings: history === undefined ? undefined : history ? buildAllTimeStandings(history.allTimeStandings) : null,
       // Record-book entries when the engine has run (all-time); otherwise the league's own final results.

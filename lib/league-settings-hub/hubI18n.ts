@@ -169,6 +169,7 @@ const ES: Record<string, string> = {
   'Copy invite link': 'Copiar enlace de invitación',
   'QR code & more': 'Código QR y más',
   'More ways to send': 'Más formas de enviarlo',
+  'Draft results': 'Resultados del draft',
   'QR code for the invite link': 'Código QR del enlace de invitación',
   'Managers in the room can scan this with their phone camera to join.': 'Quien esté contigo puede escanearlo con la cámara del teléfono para unirse.',
   Member: 'Miembro',
