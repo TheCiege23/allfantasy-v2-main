@@ -6,6 +6,7 @@ import { isZombieLeagueLike } from '@/lib/zombie/isZombieLeagueLike'
 import { usesDynastyBackground } from '@/lib/league-media/dynastyBackground'
 import { resolveRedraftIdentity } from '@/lib/league-media/redraftIdentity'
 import { isDynastyLeague } from '@/lib/league/isDynastyLeague'
+import { getLeagueCrestUrlFor } from '@/lib/league-media/leagueCrest'
 import { DEVY_TAB, DEVY_TAB_ALIASES, isDevyWorkspaceLeague } from '@/lib/devy/workspaceTab'
 import { DevyHome } from '@/components/devy/DevyHome'
 import { dynastySeasonClock, type DynastySeasonClock } from '@/lib/league-chat/dynastyChatSkin'
@@ -3236,6 +3237,9 @@ export function LeagueHeader({
   const [headerAvatarFailed, setHeaderAvatarFailed] = useState(false)
   const memberGearWrapRef = useRef<HTMLDivElement>(null)
   const headerAvatarSrc = leagueAvatarSrc(league.logoUrl ?? league.avatarUrl)
+  // No league image (or it failed to load): the AF crest for this league's sport and type.
+  const headerCrestSrc = getLeagueCrestUrlFor(league)
+  const headerImageSrc = headerAvatarSrc && !headerAvatarFailed ? headerAvatarSrc : headerCrestSrc
   const draftTypeRaw =
     (league.settings?.draftType as string | undefined) ?? (league.settings?.draft_type as string | undefined)
   const headerSummary = buildLeagueSummaryLine({
@@ -3304,19 +3308,21 @@ export function LeagueHeader({
           className={cn(
             'flex h-10 w-10 flex-shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-white/[0.1] bg-white/[0.04] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]',
             compactTitleRow && 'hidden',
-            !headerAvatarSrc || headerAvatarFailed ? 'bg-gradient-to-br from-fuchsia-500 via-rose-500 to-rose-700 text-lg' : '',
+            !headerImageSrc ? 'bg-gradient-to-br from-fuchsia-500 via-rose-500 to-rose-700 text-lg' : '',
           )}
           aria-hidden
         >
-          {headerAvatarSrc && !headerAvatarFailed ? (
+          {headerImageSrc ? (
             <Image
-              src={headerAvatarSrc}
+              src={headerImageSrc}
               alt=""
               width={40}
               height={40}
               unoptimized
-              className="h-10 w-10 rounded-2xl object-cover"
-              onError={() => setHeaderAvatarFailed(true)}
+              className={cn('h-10 w-10 rounded-2xl', headerImageSrc === headerCrestSrc ? 'object-contain' : 'object-cover')}
+              onError={() => {
+                if (headerImageSrc === headerAvatarSrc) setHeaderAvatarFailed(true)
+              }}
             />
           ) : (
             <span className="drop-shadow">{leagueTabSportEmoji(league.sport)}</span>

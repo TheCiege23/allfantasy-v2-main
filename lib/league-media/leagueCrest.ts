@@ -1,4 +1,4 @@
-import { normalizeLeagueTypeKey } from '@/lib/league-media/leagueTypeMedia'
+import { normalizeLeagueTypeKey, resolveLeagueCardTypeKey } from '@/lib/league-media/leagueTypeMedia'
 import { readConfirmedLeagueConcept } from '@/lib/league/leagueConceptOptions'
 import { readCommissionerTemplatePin } from '@/lib/commissioner-os/profile/templatePin'
 
@@ -135,6 +135,37 @@ function crestConceptKey(settings: unknown): string | null {
   const fromConfirmed = confirmed ? crestLeagueKey(confirmed) : null
   if (fromConfirmed) return fromConfirmed
   return readCommissionerTemplatePin(settings)?.id === EFL_TEMPLATE_ID ? 'efl' : null
+}
+
+/**
+ * The crest for a league ROW — the same type resolution league cards use, then the sport — for a
+ * caller that has the league's columns rather than a resolved type key. Null when the sport or type
+ * has no crest. Columns a caller did not select are simply absent: without `settings` an EFL league
+ * falls back to its base-format (Dynasty) crest rather than to nothing.
+ */
+export function getLeagueCrestUrlFor(league: {
+  sport?: string | null
+  leagueType?: string | null
+  leagueVariant?: string | null
+  settings?: unknown
+  isDynasty?: boolean | null
+  guillotineMode?: boolean | null
+  bestBallMode?: boolean | null
+}): string | null {
+  if (!USE_SPORT_CRESTS) return null
+  const settings =
+    league.settings && typeof league.settings === 'object' && !Array.isArray(league.settings)
+      ? (league.settings as Record<string, unknown>)
+      : undefined
+  const typeKey = resolveLeagueCardTypeKey({
+    leagueType: league.leagueType,
+    leagueVariant: league.leagueVariant,
+    settings,
+    isDynasty: league.isDynasty,
+    guillotineMode: league.guillotineMode,
+    bestBallMode: league.bestBallMode,
+  })
+  return getLeagueCrestUrl(typeKey, league.sport == null ? null : String(league.sport), settings)
 }
 
 /** The crest for a draft of this sport and draft type (`snake`, `auction`, …), or null. */

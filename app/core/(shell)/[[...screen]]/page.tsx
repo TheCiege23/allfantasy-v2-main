@@ -25,7 +25,7 @@ import { selectResyncCandidates } from '@/lib/core-app/resyncableLeagues'
 import { getPausedSyncKeys } from '@/lib/core-app/syncPreferences'
 import { getLeagueDataSignals } from '@/lib/core-app/leagueDataSignals'
 import { getLeagueTypeMedia, resolveLeagueCardTypeKey } from '@/lib/league-media/leagueTypeMedia'
-import { getLeagueCrestUrl } from '@/lib/league-media/leagueCrest'
+import { getLeagueCrestUrl, getLeagueCrestUrlFor } from '@/lib/league-media/leagueCrest'
 import { coreShellRedraftSport } from '@/lib/core-app/coreShellRedraftIdentity'
 import { coreShellDynasty } from '@/lib/core-app/coreShellDynasty'
 import { deriveOutstandingIssues, lastSyncByLeagueFrom } from '@/lib/core-app/outstandingIssues'
@@ -4533,6 +4533,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
               name: l.name,
               platform: String(l.platform ?? ''),
               imageUrl: (l as { avatarUrl?: string | null }).avatarUrl ?? null,
+              crestUrl: getLeagueCrestUrlFor(l),
             })),
           ),
         ).catch(() => null)
@@ -4745,6 +4746,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
           name: l.name,
           platform: String(l.platform ?? ''),
           imageUrl: (l as { avatarUrl?: string | null }).avatarUrl ?? null,
+          crestUrl: getLeagueCrestUrlFor(l),
         })),
       ).catch(() => null)
     : null
@@ -4826,6 +4828,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
           name: l.name,
           platform: String(l.platform ?? ''),
           imageUrl: (l as { avatarUrl?: string | null }).avatarUrl ?? null,
+          crestUrl: getLeagueCrestUrlFor(l),
         })),
       ).catch(() => null),
       /*
@@ -5956,11 +5959,12 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
                * Sleeper league is an avatar ID, not a link, so the raw column
                * would render a broken image on most rows.
                */
-              imageUrl: leagueArtUrl({
-                logoUrl: (l as { logoUrl?: string | null }).logoUrl ?? null,
-                avatarUrl: (l as { avatarUrl?: string | null }).avatarUrl ?? null,
-                platform: l.platform,
-              }),
+              imageUrl:
+                leagueArtUrl({
+                  logoUrl: (l as { logoUrl?: string | null }).logoUrl ?? null,
+                  avatarUrl: (l as { avatarUrl?: string | null }).avatarUrl ?? null,
+                  platform: l.platform,
+                }) ?? getLeagueCrestUrlFor(l),
             }))}
             selectedLeagueId={selectedLeagueId}
             /*

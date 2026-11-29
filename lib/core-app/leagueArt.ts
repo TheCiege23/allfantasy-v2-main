@@ -24,6 +24,8 @@
  * Client-safe: no prisma, no 'server-only'. Both loaders and components use it.
  */
 
+import { getLeagueCrestUrlFor } from '@/lib/league-media/leagueCrest'
+
 /** Sleeper's thumbnail CDN. The full-size path is `/avatars/<id>`; thumbs are enough at 22–36px. */
 const SLEEPER_AVATAR_CDN = 'https://sleepercdn.com/avatars/thumbs/'
 
@@ -50,6 +52,30 @@ export function leagueArtUrl(input: {
     }
   }
   return null
+}
+
+/**
+ * A league's image for display: its own artwork, else the AF crest for its sport and league type.
+ *
+ * ⚠ THIS SUPERSEDES THE "NULL IS A REAL ANSWER" NOTE ABOVE FOR LEAGUE IMAGES (owner's decision,
+ * 2026-11-28): a league with no artwork now shows the crest that matches its type rather than a
+ * monogram. Null still comes back for a sport or type with no crest, so the monogram remains the
+ * last fallback. Use `leagueArtUrl` where the question is "did the platform or commissioner supply
+ * art", and never for managers — `managerArtUrl` must not fall back to a league crest.
+ */
+export function leagueImageUrl(input: {
+  logoUrl?: string | null
+  avatarUrl?: string | null
+  platform?: string | null
+  settings?: unknown
+  sport?: string | null
+  leagueType?: string | null
+  leagueVariant?: string | null
+  isDynasty?: boolean | null
+  guillotineMode?: boolean | null
+  bestBallMode?: boolean | null
+}): string | null {
+  return leagueArtUrl(input) ?? getLeagueCrestUrlFor(input)
 }
 
 /**

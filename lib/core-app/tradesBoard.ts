@@ -20,7 +20,7 @@ import { hasIdpScoring } from './scoringNotes'
 import { extractScoringSettings } from '@/lib/projections/leagueScoring'
 import { readCanonicalDefenderBoard } from '@/lib/values/canonicalDefenderBoardCache'
 import { currentSeasonOf } from './todayStrip'
-import { leagueArtUrl } from './leagueArt'
+import { leagueImageUrl } from './leagueArt'
 import { leagueDisplayName } from './leagueHome'
 import { completedTradeGraderFor, gradeArchivedTrade } from '@/lib/decision-os/trade/completedTradeGrade'
 import { oneGradeBreakdown } from '@/lib/decision-os/trade/tradeGradeBreakdown'
@@ -434,6 +434,10 @@ export async function getTradesBoard(
             platform: true,
             settings: true,
             leagueType: true,
+            /* For the crest a league with no artwork shows — see `leagueImageUrl`. */
+            sport: true,
+            leagueVariant: true,
+            isDynasty: true,
             platformLeagueId: true,
             logoUrl: true,
             avatarUrl: true,
@@ -1126,11 +1130,7 @@ export async function getTradesBoard(
       leagueId: l.id,
       leagueName: leagueDisplayName(l.name),
       platform: String(l.platform ?? 'manual').toLowerCase(),
-      logoUrl: leagueArtUrl({
-        logoUrl: l.logoUrl,
-        avatarUrl: l.avatarUrl,
-        platform: l.platform,
-      }),
+      logoUrl: leagueImageUrl(l),
       deadlineWeek: d.week,
       noDeadline: d.none,
       weeksLeft,
@@ -1165,7 +1165,7 @@ export async function getTradesBoard(
       leagueName: l ? leagueDisplayName(l.name) : 'League',
       platform: String(l?.platform ?? 'native').toLowerCase(),
       logoUrl: l
-        ? leagueArtUrl({ logoUrl: l.logoUrl, avatarUrl: l.avatarUrl, platform: l.platform })
+        ? leagueImageUrl(l)
         : null,
       status: p.status,
       expiresAt: p.expiresAt ? p.expiresAt.toISOString() : null,

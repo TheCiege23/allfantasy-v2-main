@@ -1,7 +1,7 @@
 import { teamLoadTiming } from '@/lib/observability/teamLoadTiming'
 import { sleeperIdsBySportWhere } from '@/lib/player-identity/externalIdNamespace'
 import { readInjurySyncFreshness } from '@/lib/injuries/injurySyncState'
-import { leagueArtUrl } from '@/lib/core-app/leagueArt'
+import { leagueImageUrl } from '@/lib/core-app/leagueArt'
 import { attachSurvivorExileLinks } from '@/lib/core-app/attachSurvivorExileLinks'
 import 'server-only'
 import type { LineupVerification } from './lineupVerification'
@@ -322,8 +322,9 @@ function formatLabelOf(row: Dash34LeagueRow): string | null {
  * a broken image on every row. Anything that is not obviously a URL is treated as
  * a Sleeper id, and anything else falls through to initials.
  */
+/** The league's own artwork, else its AF crest (see `leagueImageUrl`). */
 export function imageOf(row: Dash34LeagueRow): string | null {
-  return leagueArtUrl(row)
+  return leagueImageUrl(row)
 }
 
 /**

@@ -1,7 +1,7 @@
 import 'server-only'
 
 import { prisma } from '@/lib/prisma'
-import { leagueArtUrl } from './leagueArt'
+import { leagueImageUrl } from './leagueArt'
 import { findRostersForTeams, rosterTeamKey, rosterPlayerIds } from '@/lib/leagues/rosterForTeam'
 import { leagueDisplayName, type SectionState } from './leagueHome'
 import { keepBestPerRealLeague } from './realLeague'
@@ -149,6 +149,11 @@ export async function getPortfolio(userId: string): Promise<PortfolioData> {
           season: true,
           avatarUrl: true,
           logoUrl: true,
+          /* For the crest a league with no artwork shows — see `leagueImageUrl`. */
+          leagueType: true,
+          leagueVariant: true,
+          isDynasty: true,
+          settings: true,
           platformLeagueId: true,
           userId: true,
         },
@@ -212,14 +217,19 @@ export async function getPortfolio(userId: string): Promise<PortfolioData> {
       /*
        * ⚠ EXPANDED, NOT PASSED THROUGH. On Sleeper this column holds an avatar
        * *id*, not a link — so the raw value in an `<img src>` is a broken image
-       * on every Sleeper league, which is most of them. `leagueArtUrl` prefers a
-       * commissioner `logoUrl` when one exists and returns null when there is no
-       * artwork at all, which the row draws as a monogram.
+       * on every Sleeper league, which is most of them. `leagueImageUrl` prefers a
+       * commissioner `logoUrl` when one exists, falls back to the league's AF crest,
+       * and returns null only when there is no crest either (the row draws a monogram).
        */
-      avatarUrl: leagueArtUrl({
+      avatarUrl: leagueImageUrl({
         logoUrl: t.league?.logoUrl ?? null,
         avatarUrl: t.league?.avatarUrl ?? null,
         platform: t.league?.platform ?? null,
+        sport: t.league?.sport ?? null,
+        leagueType: t.league?.leagueType ?? null,
+        leagueVariant: t.league?.leagueVariant ?? null,
+        isDynasty: t.league?.isDynasty ?? null,
+        settings: t.league?.settings ?? null,
       }),
       platform: String(t.league?.platform ?? 'manual').toLowerCase(),
       sport: String(t.league?.sport ?? 'NFL'),

@@ -66,3 +66,21 @@ describe('league crests', () => {
     }
   })
 })
+
+describe('leagueImageUrl', () => {
+  it("keeps the league's own art and falls back to its crest when there is none", async () => {
+    const { leagueImageUrl, managerArtUrl } = await import('@/lib/core-app/leagueArt')
+    expect(leagueImageUrl({ logoUrl: 'https://x.test/logo.png', sport: 'NFL', leagueType: 'dynasty' })).toBe(
+      'https://x.test/logo.png',
+    )
+    expect(leagueImageUrl({ sport: 'NFL', leagueType: 'dynasty' })).toBe('/crests/leagues/nfl/dynasty.webp')
+    expect(leagueImageUrl({ sport: 'NBA', leagueType: null })).toBe('/crests/leagues/nba/redraft.webp')
+    expect(
+      leagueImageUrl({ sport: 'NFL', leagueType: 'dynasty', settings: { leagueTypeConfirmation: { type: 'efl' } } }),
+    ).toBe('/crests/leagues/nfl/efl.webp')
+    // No known sport: no crest, so the monogram stays the last fallback.
+    expect(leagueImageUrl({ sport: 'CRICKET', leagueType: 'dynasty' })).toBeNull()
+    // Managers never get a league crest.
+    expect(managerArtUrl({ avatarUrl: null, platform: 'sleeper' })).toBeNull()
+  })
+})
