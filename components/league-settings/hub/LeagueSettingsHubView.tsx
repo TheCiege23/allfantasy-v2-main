@@ -10,6 +10,8 @@
 
 import { Component, createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { QRCodeSVG } from 'qrcode.react'
+import { PaidBadge } from '@/components/league/dues/PaidBadge'
 import { CommissionerMemberTools, ResetDraftAction } from './CommissionerMemberTools'
 import { ScheduleToolsCard } from '@/components/league-settings/ScheduleToolsCard'
 import { timeZoneShortName, utcToWallClock, wallClockToUtc } from '@/lib/timezone'
@@ -49,6 +51,8 @@ type HubMember = {
   isCommissioner: boolean
   isCoCommissioner: boolean
   isYou: boolean
+  /** Dues paid this season (the dues tracker / LeagueSafe): a green P on the picture. */
+  paid?: boolean
 }
 
 type HubCoOwner = { id: string; name: string; accepted: boolean }
@@ -522,8 +526,9 @@ function Loading({ lines = 3 }: { lines?: number }) {
   )
 }
 
-function Face({ name, src }: { name: string; src?: string | null }) {
-  return <span className="af-lsh-face" aria-hidden>{src ? <img src={src} alt="" /> : initials(name)}</span>
+function Face({ name, src, paid }: { name: string; src?: string | null; paid?: boolean }) {
+  const face = <span className="af-lsh-face" aria-hidden>{src ? <img src={src} alt="" /> : initials(name)}</span>
+  return paid ? <span className="af-paid-wrap">{face}<PaidBadge show /></span> : face
 }
 
 type OnSetSetting = (field: string, value: string | number | null) => Promise<string | null>
@@ -1753,6 +1758,7 @@ function RosterSlotSheet({ item, onSave, onClose }: { item: HubRosterItem; onSav
 
 function MembersTab({ data, cb }: { data: HubViewData; cb: HubCallbacks }) {
   const { t } = useT()
+  const inline = useContext(HubInline) != null
   const edit = data.canEdit && !data.importedFrom
   const [username, setUsername] = useState('')
   const [coStatus, setCoStatus] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
@@ -1781,7 +1787,7 @@ function MembersTab({ data, cb }: { data: HubViewData; cb: HubCallbacks }) {
               <div className="af-lsh-tr af-lsh-members" data-head="true"><span>{t('Manager')}</span><span className="team">{t('Team name')}</span><span>{t('Commish')}</span></div>
               {members.map((m) => (
                 <div className="af-lsh-tr af-lsh-members" key={m.id} data-you={m.isYou ? 'true' : undefined}>
-                  <span className="af-lsh-who"><Face name={m.name} src={m.avatarUrl} /><span><strong>{t(m.name)}{m.isYou ? ` ${t('(you)')}` : ''}</strong>{m.teamName ? <small className="who-team">{m.teamName}</small> : null}</span></span>
+                  <span className="af-lsh-who"><Face name={m.name} src={m.avatarUrl} paid={m.paid} /><span><strong>{t(m.name)}{m.isYou ? ` ${t('(you)')}` : ''}</strong>{m.teamName ? <small className="who-team">{m.teamName}</small> : null}</span></span>
                   <span className="team">{m.teamName ?? '—'}</span>
                   {m.isCommissioner ? <span className="af-lsh-tag">{t('HEAD')}</span> : (
                     <Switch on={m.isCoCommissioner} label={t(`Co-commissioner: ${m.name}`)} disabled={!data.isHeadCommissioner || Boolean(data.importedFrom)} onChange={(next) => cb.onToggleCoCommissioner(m.id, next)} />
@@ -1827,7 +1833,7 @@ function MembersTab({ data, cb }: { data: HubViewData; cb: HubCallbacks }) {
             <div className="af-lsh-table">
               {members.map((m) => (
                 <div className="af-lsh-tr af-lsh-members" key={m.id}>
-                  <span className="af-lsh-who"><Face name={m.name} src={m.avatarUrl} /><span><strong>{t(m.name)}</strong><small className="who-team">{m.teamName ?? t('Open team')}</small></span></span>
+                  <span className="af-lsh-who"><Face name={m.name} src={m.avatarUrl} paid={m.paid} /><span><strong>{t(m.name)}</strong><small className="who-team">{m.teamName ?? t('Open team')}</small></span></span>
                   <span className="team">{m.teamName ?? t('Open team')}</span>
                   <span style={{ color: 'var(--lsh-muted)', fontSize: 12 }}>{t(m.isCommissioner ? 'Commissioner' : m.isCoCommissioner ? 'Co-commish' : 'Manager')}</span>
                 </div>
@@ -1859,7 +1865,12 @@ function MembersTab({ data, cb }: { data: HubViewData; cb: HubCallbacks }) {
                   <span className="af-lsh-eyebrow">{t('Share your league')}</span>
                   <div className="af-lsh-link"><span>{data.invite.link.replace(/^https?:\/\//, '')}</span><button type="button" className="af-lsh-btn" data-size="sm" data-variant="ghost" onClick={() => cb.onCopy(data.invite!.link!)} aria-label={t('Copy invite link')}>{t('Copy')}</button></div>
                   {cb.onShare ? <button type="button" className="af-lsh-btn" data-variant="primary" onClick={() => cb.onShare!(data.invite!.link!)}>{t('Share')}</button> : null}
-                  <button type="button" className="af-lsh-btn" onClick={() => cb.onOpenEditor('invite')}>{t('QR code & more')}</button>
+                  {/* The QR code right here (owner, 2026-11-29: Members in Sleeper's layout, edited on the page). */}
+                  <div className="af-lsh-qr" data-testid="league-settings-invite-qr">
+                    <span className="af-lsh-qr-code"><QRCodeSVG value={data.invite.link} size={112} level="M" aria-label={t('QR code for the invite link')} /></span>
+                    <span className="af-lsh-note" style={{ margin: 0 }}>{t('Managers in the room can scan this with their phone camera to join.')}</span>
+                  </div>
+                  {inline ? null : <button type="button" className="af-lsh-btn" onClick={() => cb.onOpenEditor('invite')}>{t('More ways to send')}</button>}
                 </div>
               ) : null}
             </div>
