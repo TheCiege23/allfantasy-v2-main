@@ -53,6 +53,7 @@ import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { hubText } from '@/lib/league-settings-hub/hubI18n'
 import type { CorrectionWeek } from '@/lib/league-settings-hub/recordBookModel'
 import { MyDraftMusicPanel, MyLineupHelpPanel } from './MyLeaguePreferences'
+import { usePaidTeamIds } from '@/components/league/dues/PaidBadge'
 import { defaultDailyWaiverSchedule, readDailyWaiverScheduleFromSettings } from '@/lib/waivers/dailyWaiverSchedule'
 import { LeagueSettingsHubView, type HubInlineEditor, type HubTabId, type HubViewData } from './LeagueSettingsHubView'
 
@@ -199,6 +200,8 @@ export function LeagueSettingsHub({
   const myTeam = useMemo(() => teams.find((t) => t.claimedByUserId === userId) ?? null, [teams, userId])
   const canEdit = Boolean(payload?.canEdit)
   const native = isNativePlatform(String(league.platform ?? '').trim().toLowerCase() || 'manual')
+  // Members tab (owner, 2026-11-29): the dues tracker's green P on each paid manager, as on the league's other screens.
+  const paidIds = usePaidTeamIds(native ? leagueId : null)
 
   // Invite link (commissioners only) and co-owner invitations (my roster) depend on the payload.
   useEffect(() => {
@@ -514,6 +517,7 @@ export function LeagueSettingsHub({
         isCommissioner: Boolean(t.isCommissioner),
         isCoCommissioner: Boolean(t.isCoCommissioner),
         isYou: t.claimedByUserId === userId,
+        paid: paidIds.has(t.id) || (t.externalId != null && paidIds.has(String(t.externalId))),
       })),
       coOwners: coOwners === undefined ? undefined : coOwners === null || !myTeam?.externalId ? null : { rosterId: myTeam.externalId, invitations: coOwners },
       invite: p === undefined || invite === undefined ? undefined : { link: invite ?? null, filled: teams.filter((t) => t.claimedByUserId).length, capacity: teamCount },
@@ -535,7 +539,7 @@ export function LeagueSettingsHub({
       afOptions: p ? buildAfOptions(p, kind, leagueId) : p === null ? [] : undefined,
       connected,
     }
-  }, [payload, league, kind, canEdit, isHeadCommissioner, native, myTeam, prefs, roster, order, orderStatus, teams, userId, coOwners, invite, history, records, playerHighs, corrections, leagueId, tasks, connected])
+  }, [payload, league, kind, canEdit, isHeadCommissioner, native, myTeam, prefs, roster, order, orderStatus, teams, userId, coOwners, invite, history, records, playerHighs, corrections, leagueId, tasks, connected, paidIds])
 
   const slots = useMemo(
     () => ({

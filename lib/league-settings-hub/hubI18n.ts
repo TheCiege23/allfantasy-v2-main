@@ -168,6 +168,9 @@ const ES: Record<string, string> = {
   'Share your league': 'Comparte tu liga',
   'Copy invite link': 'Copiar enlace de invitación',
   'QR code & more': 'Código QR y más',
+  'More ways to send': 'Más formas de enviarlo',
+  'QR code for the invite link': 'Código QR del enlace de invitación',
+  'Managers in the room can scan this with their phone camera to join.': 'Quien esté contigo puede escanearlo con la cámara del teléfono para unirse.',
   Member: 'Miembro',
 
   /* --------------------------------------------------------- Record tab */
