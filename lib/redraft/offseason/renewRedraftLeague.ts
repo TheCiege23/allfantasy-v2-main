@@ -410,7 +410,7 @@ export async function renewRedraftLeague(
             draftType: previous.draftType,
             rounds: previous.rounds,
             teamCount: slotOrder.length,
-            thirdRoundReversal: previous.thirdRoundReversal,
+            thirdRoundReversal: previous.thirdRoundReversal, reversalRound: previous?.reversalRound ?? null,
             timerSeconds: previous.timerSeconds,
             aiAutoPick: previous.aiAutoPick,
             cpuAutoPick: previous.cpuAutoPick,

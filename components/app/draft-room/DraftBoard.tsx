@@ -23,6 +23,7 @@ import { draftRoomHeaderMessages } from '@/lib/core-app/messages/draftRoomHeader
 import { useStickyBoardHeader } from './useStickyBoardHeader'
 import { OPEN_SEAT_LABEL, seatDisplayName } from '@/lib/draft-room/seatLabel'
 import { tradeForPickTileEligible } from '@/lib/draft-room/tradeForPick'
+import { isRoundReversed as pickOrderRoundReversed } from '@/lib/draft-order/pickOrder'
 
 /**
  * One board column. Sleeper-style: the board spans the full width with short, wide tiles; past
@@ -50,6 +51,8 @@ type DraftBoardProps = {
   rounds: number
   draftType: 'snake' | 'linear' | 'auction'
   thirdRoundReversal: boolean
+  /** Reversal at any round (step 4b): the session's round, null when unset (3RR from the flag). */
+  reversalRound?: number | null
   tradedPickColorMode?: boolean
   showNewOwnerInRed?: boolean
   keeperLocks?: KeeperSessionSnapshot['locks']
@@ -129,10 +132,9 @@ type AuctionBoardColumn = {
   tribe: SlotOrderEntry['tribe']
 }
 
-function isSnakeRoundReversed(round: number, draftType: 'snake' | 'linear' | 'auction', thirdRoundReversal: boolean): boolean {
-  if (draftType !== 'snake') return false
-  if (!thirdRoundReversal) return round % 2 === 0
-  return round === 2 || round === 3 || (round >= 4 && round % 2 === 1)
+function isSnakeRoundReversed(round: number, draftType: 'snake' | 'linear' | 'auction', thirdRoundReversal: boolean, reversalRound?: number | null): boolean {
+  // The one rule (lib/draft-order/pickOrder.ts): the board draws the order the engine picks in.
+  return pickOrderRoundReversed(round, { snake: draftType === 'snake', reversalRound: reversalRound ?? (thirdRoundReversal ? 3 : null) })
 }
 
 export function describeBoardMode(
@@ -200,6 +202,7 @@ function DraftBoardInner({
   rounds,
   draftType,
   thirdRoundReversal,
+  reversalRound = null,
   tradedPickColorMode = false,
   showNewOwnerInRed = false,
   keeperLocks = [],
@@ -384,7 +387,7 @@ function DraftBoardInner({
         overall,
         teamCount,
         draftType,
-        thirdRoundReversal,
+        thirdRoundReversal, reversalRound,
       })
       const key = `${round}-${ownerSlot}`
       const existing = pickByKey[key]
@@ -470,6 +473,7 @@ function DraftBoardInner({
     teamCount,
     draftType,
     thirdRoundReversal,
+    reversalRound,
     pickByKey,
     keeperByKey,
     currentUserRosterId,
@@ -547,7 +551,7 @@ function DraftBoardInner({
   const currentRoundDirection =
     draftType === 'auction'
       ? 'Budgets and sold players update live during bidding.'
-      : isSnakeRoundReversed(navigation.round, draftType, thirdRoundReversal)
+      : isSnakeRoundReversed(navigation.round, draftType, thirdRoundReversal, reversalRound)
         ? 'Owner flow reverses on this round.'
         : 'Owner flow runs in the original order on this round.'
   const currentOwnerSlot = useMemo(() => {
@@ -556,7 +560,7 @@ function DraftBoardInner({
       overall: currentOverallPick,
       teamCount,
       draftType,
-      thirdRoundReversal,
+      thirdRoundReversal, reversalRound,
     })
   }, [draftType, currentOverallPick, teamCount, thirdRoundReversal])
 

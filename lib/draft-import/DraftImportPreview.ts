@@ -39,6 +39,7 @@ export interface DraftImportPreview {
     teamCount?: number
     draftType?: 'snake' | 'linear' | 'auction'
     thirdRoundReversal?: boolean
+    reversalRound?: number | null
   }
   /** Human-readable summary for UI. */
   summary: {

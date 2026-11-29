@@ -32,7 +32,7 @@ export default async function PrintDraftBoardPage({ params }: { params: Promise<
   const session = await prisma.draftSession.findUnique({
     where: { id: context.draftId },
     select: {
-      rounds: true, teamCount: true, draftType: true, thirdRoundReversal: true, slotOrder: true, tradedPicks: true, keeperSelections: true, status: true,
+      rounds: true, teamCount: true, draftType: true, thirdRoundReversal: true, reversalRound: true, slotOrder: true, tradedPicks: true, keeperSelections: true, status: true,
       picks: { select: { overall: true, playerName: true, position: true, team: true }, orderBy: { overall: 'asc' } },
     },
   })
@@ -41,12 +41,12 @@ export default async function PrintDraftBoardPage({ params }: { params: Promise<
   const slotOrder = (Array.isArray(session.slotOrder) ? session.slotOrder : []) as unknown as SlotOrderEntry[]
   const tradedPicks = (Array.isArray(session.tradedPicks) ? session.tradedPicks : []) as unknown as TradedPickRecord[]
   const keeperSelections = (Array.isArray(session.keeperSelections) ? session.keeperSelections : []) as unknown as KeeperSelection[]
-  const locks = buildKeeperLocks(keeperSelections, slotOrder, tradedPicks, session.teamCount, session.rounds, session.draftType as DraftType, session.thirdRoundReversal)
+  const locks = buildKeeperLocks(keeperSelections, slotOrder, tradedPicks, session.teamCount, session.rounds, session.draftType as DraftType, session.thirdRoundReversal, session.reversalRound ?? null)
   const board = buildPrintBoard({
     rounds: session.rounds,
     teamCount: session.teamCount,
     draftType: session.draftType,
-    thirdRoundReversal: session.thirdRoundReversal,
+    thirdRoundReversal: session.thirdRoundReversal, reversalRound: session?.reversalRound ?? null,
     slotOrder: slotOrder.map((s) => ({ slot: s.slot, rosterId: s.rosterId, displayName: s.displayName || `Team ${s.slot}` })),
     tradedPicks,
     picks: session.picks,

@@ -36,6 +36,7 @@ export function draftBoardKeepers(args: {
   rounds: number
   draftType: string
   thirdRoundReversal: boolean
+  reversalRound?: number | null
 }): DraftBoardKeeper[] {
   if (!args.keeperConfig || typeof args.keeperConfig !== 'object') return []
   const selections = (Array.isArray(args.keeperSelections) ? args.keeperSelections : []) as KeeperSelection[]
@@ -129,6 +130,7 @@ export async function loadLiveDraftBoard(args: { leagueId: string; sessionId?: s
         teamCount: true,
         draftType: true,
         thirdRoundReversal: true,
+        reversalRound: true,
         slotOrder: true,
         tradedPicks: true,
         keeperConfig: true,
@@ -145,7 +147,7 @@ export async function loadLiveDraftBoard(args: { leagueId: string; sessionId?: s
       teamCount: session.teamCount,
       rounds: session.rounds,
       draftType: session.draftType,
-      thirdRoundReversal: session.thirdRoundReversal,
+      thirdRoundReversal: session.thirdRoundReversal, reversalRound: session?.reversalRound ?? null,
     })
     const rows = draftBoardFromPickRows({ rounds: session.rounds, teamCount: session.teamCount, picks: session.picks, keepers })
     let expected: LiveDraftBoardPlayer[] | null = null

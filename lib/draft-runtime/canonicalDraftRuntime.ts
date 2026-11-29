@@ -5,6 +5,7 @@ import type {
 } from '@/lib/league-runtime'
 import { toCanonicalLeagueRuntimeEvent } from '@/lib/league-runtime'
 import type { SubscriptionFeatureId } from '@/lib/subscription/types'
+import { slotForRoundPick } from '@/lib/draft-order/pickOrder'
 
 type DraftRuntimeStatus = 'pre_draft' | 'in_progress' | 'paused' | 'completed'
 type DraftRuntimeType = 'snake' | 'linear' | 'auction'
@@ -89,6 +90,7 @@ export type CanonicalDraftRuntimeSessionInput = {
   rounds: number
   teamCount: number
   thirdRoundReversal?: boolean | null
+  reversalRound?: number | null
   timerSeconds?: number | null
   timerEndAtIso?: string | null
   pausedRemainingSeconds?: number | null
@@ -223,11 +225,8 @@ function confidenceLabel(confidence: number): SmartDraftRecommendation['confiden
 }
 
 function getSlotForRound(round: number, pickInRound: number, teamCount: number, type: DraftRuntimeType, thirdRoundReversal: boolean): number {
-  if (type === 'linear' || type === 'auction') return pickInRound
-  if (thirdRoundReversal && round >= 3) {
-    return round % 2 === 1 ? teamCount - pickInRound + 1 : pickInRound
-  }
-  return round % 2 === 0 ? teamCount - pickInRound + 1 : pickInRound
+  // The one rule (lib/draft-order/pickOrder.ts).
+  return slotForRoundPick(round, pickInRound, teamCount, { snake: type !== 'linear' && type !== 'auction', reversalRound: thirdRoundReversal ? 3 : null })
 }
 
 export function getDraftOrderEntry(input: {
@@ -235,6 +234,7 @@ export function getDraftOrderEntry(input: {
   teamCount: number
   draftType: DraftRuntimeType
   thirdRoundReversal?: boolean | null
+  reversalRound?: number | null
   slotOrder: DraftRuntimeSlot[]
 }): DraftRuntimeCurrentPick {
   const round = Math.ceil(input.overall / input.teamCount)
@@ -263,7 +263,7 @@ function buildDraftOrder(session: CanonicalDraftRuntimeSessionInput): DraftRunti
       overall: index + 1,
       teamCount: session.teamCount,
       draftType: session.draftType,
-      thirdRoundReversal: session.thirdRoundReversal,
+      thirdRoundReversal: session.thirdRoundReversal, reversalRound: session?.reversalRound ?? null,
       slotOrder: session.slotOrder,
     }),
   )

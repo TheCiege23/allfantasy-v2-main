@@ -43,12 +43,18 @@ export interface DraftSessionSnapshot {
   rounds: number
   teamCount: number
   thirdRoundReversal: boolean
+  /** Reversal at any round (step 4b); null = `thirdRoundReversal` decides (3 when true). */
+  reversalRound: number | null
   /** Slice 1 — typed draft session flags surfaced to client for read-consistency.
    * Behavior wiring lands in later slices (6 trades, 8 custom rankings). */
   onClockTradeTimerBehavior: 'inherit_remaining' | 'reset_timer'
   inDraftPlayerTradesEnabled: boolean
   customRankingsEnabled: boolean
+  /** Seconds on the clock for the CURRENT pick: the base clock, or the round's clock when a timer rule applies. */
   timerSeconds: number | null
+  /** The clock by round (step 4b): the base clock every round starts from, and the rules that change it. */
+  baseTimerSeconds?: number | null
+  timerRules?: Array<{ fromRound: number; seconds: number }>
   timerEndAt: string | null
   pausedRemainingSeconds: number | null
   slotOrder: SlotOrderEntry[]

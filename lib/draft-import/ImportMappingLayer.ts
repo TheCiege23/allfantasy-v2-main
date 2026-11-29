@@ -299,7 +299,7 @@ export function mapPayloadToPreview(
       rounds,
       teamCount,
       draftType: payload.metadata?.draftType,
-      thirdRoundReversal: payload.metadata?.thirdRoundReversal,
+      thirdRoundReversal: payload.metadata?.thirdRoundReversal, reversalRound: payload.metadata?.reversalRound ?? null,
     },
     summary: {
       pickCount: picks.length,

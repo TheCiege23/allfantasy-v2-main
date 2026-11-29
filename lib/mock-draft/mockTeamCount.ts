@@ -69,7 +69,7 @@ export const MAX_LEAGUE_MOCK_TEAMS = Math.max(...UNIVERSAL_CREATE_TEAM_COUNTS, .
  * A league's pick order: snake or linear, and third-round reversal (snake only). Resolved for a real
  * league by `resolveLeagueMockDraftOrder` (lib/mock-draft/leagueMockDraftOrder.ts).
  */
-export type MockDraftOrder = { draftType: 'snake' | 'linear'; thirdRoundReversal: boolean }
+export type MockDraftOrder = { draftType: 'snake' | 'linear'; thirdRoundReversal: boolean; reversalRound?: number | null }
 
 function asOrder(order: MockDraftOrder | 'snake' | 'linear'): MockDraftOrder {
   return typeof order === 'string' ? { draftType: order, thirdRoundReversal: false } : order
@@ -88,6 +88,7 @@ export function mockRoundOrder(teamCount: number, round: number, order: MockDraf
       teamCount,
       draftType: o.draftType,
       thirdRoundReversal: o.draftType === 'snake' && o.thirdRoundReversal,
+      reversalRound: o.reversalRound ?? null,
     }) - 1,
   )
 }

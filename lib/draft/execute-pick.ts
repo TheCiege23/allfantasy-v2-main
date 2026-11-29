@@ -90,7 +90,7 @@ export async function executeDraftPick(args: {
       overall: overallPick,
       teamCount: numTeams,
       draftType: 'snake',
-      thirdRoundReversal,
+      thirdRoundReversal, reversalRound: null,
     }) - 1
   const onClock = pickOrder[slot]?.id
   if (!onClock) {
@@ -137,7 +137,7 @@ export async function executeDraftPick(args: {
           overall: nextOverall,
           teamCount: numTeams,
           draftType: 'snake',
-          thirdRoundReversal,
+          thirdRoundReversal, reversalRound: null,
         }) - 1
     const nextRound = done ? round : roundForOverallPick(nextOverall, numTeams)
     const ends = done ? null : new Date(Date.now() + state.timerSeconds * 1000)

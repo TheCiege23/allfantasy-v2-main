@@ -361,7 +361,7 @@ export async function notifyOnTheClockAfterPick(leagueId: string): Promise<void>
       picks: progressPicks,
       teamCount: session.teamCount,
       draftType: session.draftType as 'snake' | 'linear' | 'auction',
-      thirdRoundReversal: session.thirdRoundReversal,
+      thirdRoundReversal: session.thirdRoundReversal, reversalRound: session.reversalRound ?? null,
       slotOrder,
     })
     if (!current) return
@@ -385,7 +385,7 @@ export async function notifyOnTheClockAfterPick(leagueId: string): Promise<void>
       if (current.overall + distance > totalPicks) continue
       const upcoming = resolveCurrentOnTheClock({ totalPicks, picksCount: current.overall + distance - 1,
         teamCount: session.teamCount, draftType: session.draftType as 'snake' | 'linear',
-        thirdRoundReversal: session.thirdRoundReversal, slotOrder })
+        thirdRoundReversal: session.thirdRoundReversal, reversalRound: session.reversalRound ?? null, slotOrder })
       if (upcoming) {
         const upcomingOwner = resolvePickOwner(upcoming.round, upcoming.slot, slotOrder, tradedPicks)
         const upcomingUser = await getAppUserIdForRoster(upcomingOwner?.rosterId ?? upcoming.rosterId)

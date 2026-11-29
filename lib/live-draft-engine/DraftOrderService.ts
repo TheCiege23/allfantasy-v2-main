@@ -4,12 +4,18 @@
  */
 
 import type { DraftType, SlotOrderEntry } from './types'
+import { slotForOverall } from '@/lib/draft-order/pickOrder'
 
 interface DraftOrderParams {
   overall: number
   teamCount: number
   draftType: DraftType
   thirdRoundReversal: boolean
+  /**
+   * Reversal at any round (step 4b): the session's `reversalRound`. REQUIRED (null when unset) so no caller can
+   * compute 3RR's order for a draft set to reverse at another round. Wins over `thirdRoundReversal`; 3 is 3RR.
+   */
+  reversalRound: number | null
 }
 
 /**
@@ -18,17 +24,8 @@ interface DraftOrderParams {
  */
 export function getSlotInRoundForOverall(params: DraftOrderParams): number {
   const { overall, teamCount, draftType, thirdRoundReversal } = params
-  const round = Math.ceil(overall / teamCount)
-  let slot1Based = ((overall - 1) % teamCount) + 1
-  const isReversed =
-    draftType === 'snake' &&
-    (thirdRoundReversal
-      ? round === 2 || round === 3 || (round >= 4 && round % 2 === 1)
-      : round % 2 === 0)
-  if (isReversed) {
-    slot1Based = teamCount - slot1Based + 1
-  }
-  return slot1Based
+  // The one rule (lib/draft-order/pickOrder.ts): every place that needs the order asks it.
+  return slotForOverall(overall, teamCount, { snake: draftType === 'snake', reversalRound: params.reversalRound ?? (thirdRoundReversal ? 3 : null) })
 }
 
 /**
@@ -48,9 +45,10 @@ export function getRosterIdForOverall(
   teamCount: number,
   draftType: DraftType,
   thirdRoundReversal: boolean,
-  slotOrder: { slot: number; rosterId: string; displayName: string }[]
+  slotOrder: { slot: number; rosterId: string; displayName: string }[],
+  reversalRound: number | null,
 ): { rosterId: string; displayName: string } | null {
-  const slot = getSlotInRoundForOverall({ overall, teamCount, draftType, thirdRoundReversal })
+  const slot = getSlotInRoundForOverall({ overall, teamCount, draftType, thirdRoundReversal, reversalRound })
   const entry = slotOrder.find((e) => e.slot === slot)
   return entry ? { rosterId: entry.rosterId, displayName: entry.displayName } : null
 }
@@ -63,14 +61,15 @@ export function getUpcomingPickOwners(
   draftType: DraftType,
   thirdRoundReversal: boolean,
   slotOrder: SlotOrderEntry[],
-  totalPicks: number
+  totalPicks: number,
+  reversalRound: number | null,
 ): Array<{ rosterId: string; displayName: string; slot: number }> {
   const out: Array<{ rosterId: string; displayName: string; slot: number }> = []
   for (let k = 0; k < count; k += 1) {
     const overall = nextOverall + k
     if (overall > totalPicks) break
-    const slot = getSlotInRoundForOverall({ overall, teamCount, draftType, thirdRoundReversal })
-    const r = getRosterIdForOverall(overall, teamCount, draftType, thirdRoundReversal, slotOrder)
+    const slot = getSlotInRoundForOverall({ overall, teamCount, draftType, thirdRoundReversal, reversalRound })
+    const r = getRosterIdForOverall(overall, teamCount, draftType, thirdRoundReversal, slotOrder, reversalRound)
     if (r) out.push({ ...r, slot })
   }
   return out

@@ -39,6 +39,7 @@ export async function maybeAutoRespondToTradeProposal(leagueId: string, proposal
       teamCount: number
       draftType?: string
       thirdRoundReversal?: boolean
+      reversalRound?: number | null
       slotOrder: unknown
       commissionerAiManagers?: unknown
       draftModeLabel?: string | null

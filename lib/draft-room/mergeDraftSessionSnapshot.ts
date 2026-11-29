@@ -34,7 +34,7 @@ function inferCurrentPickFromSnapshot(s: DraftSessionSnapshot) {
       picks: snapshotPicksToProgress(s.picks ?? []),
       teamCount: tc,
       draftType: s.draftType,
-      thirdRoundReversal: s.thirdRoundReversal,
+      thirdRoundReversal: s.thirdRoundReversal, reversalRound: s.reversalRound ?? null,
       slotOrder,
     }),
     slotOrder,

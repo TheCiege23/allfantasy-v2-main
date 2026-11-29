@@ -91,6 +91,7 @@ import { useAnalytics } from "@/app/hooks/useAnalytics"
 import { useUserTimezone } from "@/hooks/useUserTimezone"
 import { currentPathForReturn, readPlanRefusal, type PlanRefusal } from '@/lib/monetization/planRefusal'
 import { PlanRefusalNotice } from '@/components/monetization/PlanRefusalNotice'
+import { isRoundReversed as pickOrderRoundReversed } from '@/lib/draft-order/pickOrder'
 
 function cx(...classes: Array<string | false | null | undefined>) {
   return classes.filter(Boolean).join(' ')
@@ -16558,11 +16559,10 @@ function AFLegacyContent() {
                           const onClockPickOverall = mockDraftPicks.length + 1
                           const currentRound = Math.floor((onClockPickOverall - 1) / teamCount) + 1
                           const roundPickIdx = (onClockPickOverall - 1) % teamCount
-                          const isSnakeRound = mockDraftFormat === 'snake' && currentRound % 2 === 0
-                          const is3rrRound = mockEnable3RR && currentRound >= 3 && currentRound % 2 === 1
+                          // The one rule (lib/draft-order/pickOrder.ts). This copy reversed round 4 too with 3RR on.
+                          const reversedRound = pickOrderRoundReversed(currentRound, { snake: mockDraftFormat === 'snake', reversalRound: mockEnable3RR ? 3 : null })
                           const slotIndex = mockDraftFormat === 'auction' ? 0
-                            : is3rrRound ? [...Array(teamCount).keys()].reverse()[roundPickIdx]
-                            : isSnakeRound ? [...Array(teamCount).keys()].reverse()[roundPickIdx]
+                            : reversedRound ? teamCount - 1 - roundPickIdx
                             : roundPickIdx
                           const otcManager = managers[slotIndex] || managers[0]
                           setMockDraftPicks(prev => [...prev, {

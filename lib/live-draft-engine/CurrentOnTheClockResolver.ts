@@ -15,6 +15,8 @@ export interface ResolveOnTheClockInput {
   teamCount: number
   draftType: 'snake' | 'linear' | 'auction'
   thirdRoundReversal: boolean
+  /** The session's reversal round (step 4b); required, null when unset. */
+  reversalRound: number | null
   slotOrder: SlotOrderEntry[]
 }
 
@@ -22,7 +24,7 @@ export interface ResolveOnTheClockInput {
  * Returns the current pick (on the clock) or null if draft is complete or not started.
  */
 export function resolveCurrentOnTheClock(input: ResolveOnTheClockInput): CurrentOnTheClock | null {
-  const { totalPicks, picksCount, teamCount, draftType, thirdRoundReversal, slotOrder, picks } = input
+  const { totalPicks, picksCount, teamCount, draftType, thirdRoundReversal, reversalRound, slotOrder, picks } = input
   if (slotOrder.length === 0 || totalPicks < 1) return null
 
   let overall: number | null
@@ -40,6 +42,7 @@ export function resolveCurrentOnTheClock(input: ResolveOnTheClockInput): Current
     teamCount,
     draftType,
     thirdRoundReversal,
+    reversalRound,
   })
   const entry = slotOrder.find((e) => e.slot === slot)
   if (!entry) return null

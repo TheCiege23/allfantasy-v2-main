@@ -23,13 +23,13 @@ function draftTrades(raw: unknown): TradedPickRecord[] {
 }
 
 export function draftPickOwner(args: {
-  overall: number; teamCount: number; draftType: string; thirdRoundReversal?: boolean;
+  overall: number; teamCount: number; draftType: string; thirdRoundReversal?: boolean; reversalRound?: number | null;
   slotOrder: unknown; tradedPicks?: unknown;
 }) {
   if (!Number.isInteger(args.overall) || args.overall < 1 || args.teamCount < 1 ||
       !['snake', 'linear'].includes(args.draftType.toLowerCase())) return null
   const slot = getSlotInRoundForOverall({ overall: args.overall, teamCount: args.teamCount,
-    draftType: args.draftType.toLowerCase() as 'snake' | 'linear', thirdRoundReversal: args.thirdRoundReversal ?? false })
+    draftType: args.draftType.toLowerCase() as 'snake' | 'linear', thirdRoundReversal: args.thirdRoundReversal ?? false, reversalRound: args.reversalRound ?? null })
   const order = draftOrder(args.slotOrder)
   const original = order.find((entry) => entry.slot === slot)
   const owner = resolvePickOwner(Math.ceil(args.overall / args.teamCount), slot, order, draftTrades(args.tradedPicks))

@@ -31,7 +31,7 @@ export function computePicksUntilViewerTurn(
       overall,
       teamCount: tc,
       draftType: session.draftType,
-      thirdRoundReversal: session.thirdRoundReversal,
+      thirdRoundReversal: session.thirdRoundReversal, reversalRound: session.reversalRound ?? null,
     })
     const owner = resolvePickOwner(round, slot, session.slotOrder, traded)
     if (owner?.rosterId === rid) {
