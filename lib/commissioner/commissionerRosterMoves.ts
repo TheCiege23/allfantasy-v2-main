@@ -11,9 +11,8 @@
  * drop half, under the same league lock: the generic roster's `playerData`, the redraft roster (`RedraftRosterPlayer`,
  * which native scoring reads), and an audit row.
  *
- * ⚠ A player the commissioner drops is a FREE AGENT AT ONCE. Waiver holds are derived from `WaiverTransaction`
- * rows, and that table requires an added player; there is no drop-only hold source outside Guillotine's chop
- * releases. The editor says so before the drop.
+ * A player the commissioner drops goes ON WAIVERS, as a manager's drop does (owner, 2026-11-29). The hold is read
+ * from lib/waiver-wire/commissionerDropReleases.ts, since `WaiverTransaction` requires an added player.
  *
  * 🛑 A roster the commissioner has LOCKED refuses both, as for its manager: unlock it first. That is the lock doing
  * its job, not a gap.
@@ -27,6 +26,7 @@ import { WAIVER_RUN_IN_PROGRESS_MESSAGE, withLeagueWaiverLock } from '@/lib/waiv
 import { ensureSeasonRosterLinksBeforeMove } from '@/lib/league-runtime/reconcileRosterRedraftLinks'
 import { isCommissionerRosterLocked } from '@/lib/league/commissioner-roster-lock'
 import { logAction } from '@/server/services/auditService'
+import { recordCommissionerDropRelease } from '@/lib/waiver-wire/commissionerDropReleases'
 
 export type CommissionerMoveResult = { ok: true; rosterPlayerIds: string[] } | { ok: false; status: number; error: string }
 
@@ -99,6 +99,8 @@ export async function commissionerDropPlayer(input: {
         moves: [{ playerId: input.dropPlayerId, fromRosterId: roster.id, toRosterId: null }],
         playerDataByRoster: new Map([[roster.id, nextData]]),
       })
+      // On waivers like a manager's drop (owner, 2026-11-29: "waivers like Sleeper").
+      await recordCommissionerDropRelease(tx, input.leagueId, { playerId: input.dropPlayerId, rosterId: roster.id, at: new Date().toISOString() })
       return { ok: true as const, rosterPlayerIds: getRosterPlayerIds(nextData) }
     })
   })

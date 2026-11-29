@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   audit: [] as unknown[],
   addCalls: [] as unknown[],
   addThrows: null as null | string,
+  leagueSettings: {} as unknown,
 }))
 
 vi.mock('@/lib/prisma', () => {
@@ -26,11 +27,15 @@ vi.mock('@/lib/prisma', () => {
       return {}
     }),
   }
+  const league = {
+    findUnique: vi.fn(async () => ({ settings: h.leagueSettings })),
+    update: vi.fn(async ({ data }: { data: { settings: unknown } }) => { h.leagueSettings = data.settings; return {} }),
+  }
   const prisma = {
     leagueTeam: { findFirst: vi.fn(async () => h.team) },
     roster,
     redraftRosterPlayer: { findMany: vi.fn(async () => []) },
-    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn({ roster })),
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn({ roster, league })),
   }
   return { prisma }
 })
@@ -63,6 +68,7 @@ beforeEach(() => {
   h.audit = []
   h.addCalls = []
   h.addThrows = null
+  h.leagueSettings = { other: 1 }
 })
 
 describe('resolveTeamRoster', () => {
@@ -99,6 +105,12 @@ describe('commissionerDropPlayer', () => {
     expect(JSON.stringify(h.updates[0]!.playerData)).not.toContain('p2')
     expect(h.redraftMoves).toEqual([expect.objectContaining({ leagueId: 'L1', moves: [{ playerId: 'p2', fromRosterId: 'r1', toRosterId: null }] })])
     expect(h.audit).toEqual([expect.objectContaining({ actionType: 'commissioner_drop_player' })])
+  })
+  it('puts the dropped player on waivers like any drop: a release recorded on the league, its other settings kept', async () => {
+    await commissionerDropPlayer({ leagueId: 'L1', teamId: 't1', actorUserId: 'boss', dropPlayerId: 'p2' })
+    const s = h.leagueSettings as Record<string, unknown>
+    expect(s.other).toBe(1)
+    expect(s.commissioner_drop_releases).toEqual([{ playerId: 'p2', rosterId: 'r1', at: expect.any(String) }])
   })
   it('refuses a player who is not on the roster, writing nothing', async () => {
     const out = await commissionerDropPlayer({ leagueId: 'L1', teamId: 't1', actorUserId: 'boss', dropPlayerId: 'p7' })

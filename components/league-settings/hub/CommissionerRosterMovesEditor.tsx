@@ -102,7 +102,7 @@ export function CommissionerRosterMovesEditor({ leagueId, teamId, mode }: { leag
         </label>
       ) : (
         <p className="af-lsh-note" style={{ marginTop: 0 }}>
-          {tr('A player you drop is a free agent right away.', 'Un jugador que sueltas queda como agente libre al instante.')}
+          {tr('A player you drop goes on waivers, like any drop.', 'Un jugador que sueltas pasa a waivers, como cualquier baja.')}
         </p>
       )}
       {pool === undefined ? (
