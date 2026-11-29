@@ -51,11 +51,20 @@ describe('the settings model offers choices', () => {
     expect(row.edit?.choices.map((c) => c.value)).toEqual([50, 100, 200, 250, 300, 500, 1000])
   })
 
-  it('pre-draft moves, lock all moves and clear-after-games are switches now', () => {
+  it('lock all moves is a switch; pre-draft moves is a switch outside redraft', () => {
     const rows = [...buildGeneralGroups(payload, 'redraft'), ...buildWaiverGroups(payload, 'redraft')].flatMap((g) => g.rows)
-    expect(rows.find((r) => r.key === 'preDraft')?.toggle).toEqual({ field: 'allowPreDraftMoves', on: true })
     expect(rows.find((r) => r.key === 'lockAll')?.toggle).toEqual({ field: 'lockAllMoves', on: false })
-    expect(rows.find((r) => r.key === 'clearAfter')?.toggle).toEqual({ field: 'waiverClearAfterGames', on: true })
+    const dynasty = buildGeneralGroups(payload, 'dynasty').flatMap((g) => g.rows)
+    expect(dynasty.find((r) => r.key === 'preDraft')?.toggle).toEqual({ field: 'allowPreDraftMoves', on: true })
+  })
+
+  // Owner, 2026-11-29: neither is enforced by anything — a redraft roster is empty and closed before its draft, and no
+  // waiver code reads "clear after games" — so Settings no longer shows them as rules.
+  it('redraft shows no pre-draft-moves row, and no format shows "Waivers Clear After Games"', () => {
+    const rows = [...buildGeneralGroups(payload, 'redraft'), ...buildWaiverGroups(payload, 'redraft')].flatMap((g) => g.rows)
+    expect(rows.find((r) => r.key === 'preDraft')).toBeUndefined()
+    for (const kind of ['redraft', 'dynasty', 'keeper', 'guillotine'] as const)
+      expect(buildWaiverGroups(payload, kind).flatMap((g) => g.rows).find((r) => r.key === 'clearAfter')).toBeUndefined()
   })
 })
 
