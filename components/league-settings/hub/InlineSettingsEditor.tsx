@@ -9,6 +9,7 @@ import type { SettingsSubPageId } from '@/lib/league-settings-home/buildLeagueSe
 import { CommissionerControlPanel } from '@/components/league-settings/CommissionerControlPanel'
 import { SettingsLockPanel } from '@/components/league-settings/home/SettingsLockPanel'
 import { ScoreAdjustmentsWithCorrections } from '@/components/league-settings/home/StatCorrectionsCard'
+import { CommissionerRosterMovesEditor } from '@/components/league-settings/hub/CommissionerRosterMovesEditor'
 
 const LeagueSettingsSubPageBody = dynamic(() => import('@/components/league-settings/home/LeagueSettingsSubPageBody'), {
   ssr: false,
@@ -46,12 +47,22 @@ const INLINE_SUB_PAGES: ReadonlySet<SettingsSubPageId> = new Set<SettingsSubPage
 
 /** The sub-page a hub panel id opens in place, or null when it keeps its old route (a modal, a format page). */
 export function inlineSubPageFor(panel: string): SettingsSubPageId | null {
-  const id = resolveLegacySettingsPanel(panel)
+  const id = resolveLegacySettingsPanel(panel.split('@', 1)[0]!)
   return typeof id === 'string' && INLINE_SUB_PAGES.has(id) ? id : null
 }
 
 /** One editor, drawn inside the Settings card that asked for it. */
-export function InlineSettingsEditor({ ctx, panel }: { ctx: SubPanelContext; panel: string }) {
+/**
+ * `<panel>@<teamId>`: a Member Settings action for one team (Commissioner Tools, 2026-11-28). The team id is read
+ * from the raw string — the view parser lower-cases what it returns, which would corrupt an id.
+ */
+export function splitTeamPanel(panel: string): { panel: string; teamId: string | null } {
+  const at = panel.indexOf('@')
+  return at < 0 ? { panel, teamId: null } : { panel: panel.slice(0, at), teamId: panel.slice(at + 1) || null }
+}
+
+export function InlineSettingsEditor({ ctx, panel: rawPanel }: { ctx: SubPanelContext; panel: string }) {
+  const { panel, teamId } = splitTeamPanel(rawPanel)
   const id = inlineSubPageFor(panel)
   const leagueId = ctx.league.id
   const [hasAfCommissionerSub, setHasAfCommissionerSub] = useState(Boolean(ctx.hasAfCommissionerSub))
@@ -82,6 +93,10 @@ export function InlineSettingsEditor({ ctx, panel }: { ctx: SubPanelContext; pan
   if (!id || (!ctx.isCommissioner && id !== 'previous-leagues')) return null
   if (id === 'settings-lock') return <SettingsLockPanel leagueId={leagueId} />
   if (id === 'score-adjustments') return <ScoreAdjustmentsWithCorrections leagueId={leagueId} />
+  const view = settingsPanelView(panel)
+  if (id === 'commissioner-tools' && teamId && (view === 'add-players' || view === 'drop-players')) {
+    return <CommissionerRosterMovesEditor leagueId={leagueId} teamId={teamId} mode={view === 'add-players' ? 'add' : 'drop'} />
+  }
   if (id === 'commissioner-tools') {
     // Just the tool asked for: the full page also stacks the league history under it, which the Record Book shows.
     return (

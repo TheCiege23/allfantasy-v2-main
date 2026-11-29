@@ -394,3 +394,36 @@
 /* A setting whose parent is off (redraft League Setup, 2026-11-28): still listed, as in Sleeper, but dimmed. */
 .af-lsh-row[data-locked=true] { opacity: .42; }
 .af-lsh-row[data-locked=true] .af-lsh-nav-chevron { visibility: hidden; }
+
+/*
+ * Commissioner Tools › Member Settings (redraft, 2026-11-28): teams on the left, the picked team's actions on the
+ * right, as in Sleeper; stacked on a phone.
+ */
+.af-cmt { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 0; border-top: 1px solid var(--lsh-rule, rgba(255,255,255,.06)); }
+.af-cmt-teams { list-style: none; margin: 0; padding: 8px; border-right: 1px solid var(--lsh-rule, rgba(255,255,255,.06)); display: flex; flex-direction: column; gap: 4px; max-height: 440px; overflow-y: auto; }
+.af-cmt-team { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 6px 10px; border: 1px solid transparent; border-radius: 12px; background: transparent; color: var(--lsh-text); text-align: left; cursor: pointer; }
+.af-cmt-team[aria-selected=true] { border-color: rgba(255,255,255,.14); background: rgba(255,255,255,.05); }
+.af-cmt-avatar { flex: none; width: 34px; height: 34px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: #1c2550; font-size: 11px; font-weight: 800; }
+.af-cmt-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.af-cmt-team-copy { display: flex; flex-direction: column; min-width: 0; }
+.af-cmt-team-copy strong { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.af-cmt-team-copy span { font-size: 12px; color: var(--lsh-muted); display: inline-flex; align-items: center; }
+.af-cmt-actions { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.af-cmt-action { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 58px; padding: 8px 14px; border: 1px solid rgba(139, 92, 246, .45); border-radius: 12px; background: transparent; color: var(--lsh-text); text-align: left; cursor: pointer; }
+.af-cmt-action-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.af-cmt-action-copy strong { font-size: 14px; }
+.af-cmt-action-copy span { font-size: 12px; color: var(--lsh-muted); }
+.af-cmt-action-icon { flex: none; color: var(--lsh-muted); }
+.af-cmt-moves { display: flex; flex-direction: column; gap: 10px; }
+.af-cmt-search { display: flex; align-items: center; gap: 8px; }
+.af-cmt-search .af-lsh-input { flex: 1 1 auto; }
+.af-cmt-pool { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 320px; overflow-y: auto; }
+.af-cmt-pool-row { display: flex; justify-content: space-between; gap: 10px; width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid rgba(255,255,255,.08); border-radius: 10px; background: transparent; color: var(--lsh-text); cursor: pointer; text-align: left; }
+.af-cmt-pool-row[aria-selected=true] { border-color: var(--lsh-accent); background: rgba(34, 211, 238, .08); }
+.af-cmt-pool-row span { color: var(--lsh-muted); font-size: 12px; }
+.af-cmt-moves-foot { display: flex; justify-content: flex-end; }
+@media (max-width: 700px) {
+  .af-cmt { grid-template-columns: 1fr; }
+  .af-cmt-teams { border-right: 0; border-bottom: 1px solid var(--lsh-rule, rgba(255,255,255,.06)); flex-direction: row; overflow-x: auto; max-height: none; }
+  .af-cmt-team { min-width: 150px; }
+}

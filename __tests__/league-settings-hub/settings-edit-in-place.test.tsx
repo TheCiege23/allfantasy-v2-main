@@ -6,6 +6,13 @@ import { buildDraftGroups, buildGeneralGroups, buildNotificationGroups, buildTyp
 
 afterEach(cleanup)
 
+// The Commissioner Tools tab now draws the real schedule tools, which read the app's language provider; the page always
+// has one, this file renders the view alone. Same stand-in as __tests__/schedule/schedule-tools-card.test.tsx.
+vi.mock('@/components/i18n/LanguageProviderClient', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/i18n/LanguageProviderClient')>()
+  return { ...actual, useLanguage: () => ({ t: (k: string) => k, language: 'en' }) }
+})
+
 function makeData(kind: HubKind, canEdit: boolean): HubViewData {
   const p = {
     league: { teamCount: 12, tradeDeadlineWeek: 11, preventBenchDrops: false, waiverType: 'faab', waiverBudget: 100, customDailyWaivers: true, waiverSchedule: { mon: 'waivers' }, playoffTeams: 6 },
@@ -210,5 +217,46 @@ describe('League Setup, redraft: a setting whose parent is off is shown but cann
     const monday = container.querySelector('[data-testid="setting-row-__dailyWaiverDay:mon"]') as HTMLElement
     expect(monday.getAttribute('data-locked')).toBeNull()
     expect(monday.tagName).toBe('BUTTON')
+  })
+})
+
+describe('Commissioner Tools, redraft (Sleeper layout, step 4a)', () => {
+  it('shows the tools in Sleeper’s order, then what only AllFantasy has', () => {
+    const { container } = render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} inlineEditor={editor().api} initialTab="hub" />)
+    const order = Array.from(container.querySelectorAll('section.af-lsh-card[id]')).map((el) => el.id.replace('af-lsh-', ''))
+    expect(order.slice(0, 5)).toEqual(['schedule', 'members', 'draftreset', 'needs', 'afcommish'])
+    // The matchup editor and the member tools are ON the page, not links to them.
+    expect(screen.getByTestId('hub-schedule-tools')).toBeTruthy()
+    expect(screen.getByTestId('cmt-reset-draft')).toBeTruthy()
+    // Lineups and roster locks moved into Member Settings, so the AF block does not list them twice.
+    expect(container.querySelector('[data-testid="hub-edit-lineups"]')).toBeNull()
+    expect(container.querySelector('[data-testid="hub-lock-roster"]')).toBeNull()
+    expect(container.querySelector('[data-testid="hub-dues"]')).toBeTruthy()
+  })
+
+  it('other formats keep their Commissioner Hub', () => {
+    render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} initialTab="hub" />)
+    expect(screen.getByTestId('hub-edit-lineups')).toBeTruthy()
+    expect(screen.getByTestId('league-settings-hub-commissioner').getAttribute('data-layout')).toBeNull()
+  })
+
+  it('Reset Draft runs only once RESET DRAFT is typed', () => {
+    render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} inlineEditor={editor().api} initialTab="hub" />)
+    fireEvent.click(screen.getByTestId('cmt-reset-open'))
+    const run = screen.getByTestId('cmt-reset-run') as HTMLButtonElement
+    expect(run.disabled).toBe(true)
+    fireEvent.change(screen.getByTestId('cmt-reset-input'), { target: { value: 'reset draft' } })
+    expect(run.disabled).toBe(true)
+    fireEvent.change(screen.getByTestId('cmt-reset-input'), { target: { value: 'RESET DRAFT' } })
+    expect(run.disabled).toBe(false)
+  })
+})
+
+describe('a Member Settings action carries its team', () => {
+  it('splits `<panel>@<teamId>` without changing the id’s case', async () => {
+    const { splitTeamPanel, inlineSubPageFor } = await import('@/components/league-settings/hub/InlineSettingsEditor')
+    expect(splitTeamPanel('commissioner-tools:add-players@cmTeamAB12')).toEqual({ panel: 'commissioner-tools:add-players', teamId: 'cmTeamAB12' })
+    expect(splitTeamPanel('waivers')).toEqual({ panel: 'waivers', teamId: null })
+    expect(inlineSubPageFor('commissioner-tools:drop-players@T1')).toBe('commissioner-tools')
   })
 })
