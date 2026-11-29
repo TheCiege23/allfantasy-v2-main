@@ -73,4 +73,31 @@ describe('a Settings roster edit reaches every reader', () => {
       benchSlots: 4, irSlots: 1, rosterSlots: 9, rosterSize: 13, totalRosterSlots: 14,
     })
   })
+
+  it('keeps the flex spelling the league’s own flex definitions use (FLEX, not FLX)', () => {
+    const zombie = { rosterSettings: { benchSlots: 3, irSlots: 0, starterSlots: { FLEX: 4, SUPERFLEX: 1 }, flexDefinitions: [{ slotName: 'FLEX', allowedPositions: ['RB', 'WR', 'TE'] }, { slotName: 'SUPERFLEX', allowedPositions: ['QB', 'RB', 'WR', 'TE'] }] } }
+    const s = syncSavedLayoutCopies('NFL', zombie, { K: 0, BN: 3, QB: 1, RB: 2, TE: 1, WR: 2, DEF: 0, FLEX: 2 })
+    expect((s.rosterSettings as Record<string, unknown>).starterSlots).toEqual({ QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 2 })
+  })
+
+  it('rewrites a rosterTemplate block whole, in the sport’s own reserve name (NBA IL)', () => {
+    // Production's "NBA guilly" template, edited in Settings to 4 UTIL + Super-UTIL, 4 BN, 1 IL.
+    const guilly = { rosterTemplate: {
+      irSlots: 2, benchSlots: 3, rosterSlots: 10, totalRosterSlots: 15, draftableRosterSlots: 13, reserveSlots: { IL: 2 },
+      starterSlots: { C: 2, F: 1, G: 1, PF: 1, PG: 1, SF: 1, SG: 1, UTIL: 2 },
+      rosterSlotMap: { C: 2, F: 1, G: 1, BN: 3, IL: 2, PF: 1, PG: 1, SF: 1, SG: 1, UTIL: 2 },
+      rosterSlotOrder: ['PG', 'SG', 'G', 'SF', 'PF', 'F', 'C', 'C', 'UTIL', 'UTIL', 'BN', 'BN', 'BN', 'IL', 'IL'],
+      starterSlotOrder: ['PG', 'SG', 'G', 'SF', 'PF', 'F', 'C', 'C', 'UTIL', 'UTIL'],
+      flexDefinitions: [{ slotName: 'UTIL', allowedPositions: ['PG', 'SG', 'SF', 'PF', 'C'] }],
+    } }
+    const rt = syncSavedLayoutCopies('NBA', guilly, { C: 0, BN: 4, IL: 1, PG: 0, UTIL: 4, SUPER_UTIL: 1 }).rosterTemplate as Record<string, unknown>
+    expect(rt).toMatchObject({
+      starterSlots: { UTIL: 4, SUPER_UTIL: 1 }, benchSlots: 4, irSlots: 1, reserveSlots: { IL: 1 },
+      rosterSlotMap: { UTIL: 4, SUPER_UTIL: 1, BN: 4, IL: 1 },
+      starterSlotOrder: ['UTIL', 'UTIL', 'UTIL', 'UTIL', 'SUPER_UTIL'],
+      rosterSlotOrder: ['UTIL', 'UTIL', 'UTIL', 'UTIL', 'SUPER_UTIL', 'BN', 'BN', 'BN', 'BN', 'IL'],
+      rosterSlots: 5, draftableRosterSlots: 9, totalRosterSlots: 10,
+    })
+    expect(rt.flexDefinitions).toEqual(guilly.rosterTemplate.flexDefinitions)
+  })
 })
