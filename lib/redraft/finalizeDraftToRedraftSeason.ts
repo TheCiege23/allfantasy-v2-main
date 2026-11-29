@@ -675,37 +675,54 @@ export async function syncCompletedDraftToRedraftSeason(
      * tradeSettlement), so the drafting roster has nothing to find. A player active anywhere in this
      * season is already placed, and re-creating him here puts one player on two teams.
      */
-    const existingActive =
-      (await prisma.redraftRosterPlayer.findFirst({
-        where: { rosterId: mapping.redraftRoster.id, playerId },
-        select: { id: true },
-      })) ??
-      (await prisma.redraftRosterPlayer.findFirst({
-        where: { playerId, droppedAt: null, roster: { seasonId: season.id } },
-        select: { id: true },
-      }))
+    const slotType = survivorSlotsByPick.get(pick.id) ?? inferSlotTypeFromGenericRosterPlayerData(mapping.genericRoster?.playerData ?? null, pick)
 
-    if (existingActive) {
+    /*
+     * 🛑 THE CHECK AND THE CREATE ARE ONE STEP, BEHIND A LOCK ON (SEASON, PLAYER) (2026-11-29).
+     * This replay runs on every post-draft artifact pass, so the moment a draft completes several
+     * requests run it at once. Each read "not placed", each created, and nothing in the schema stops
+     * it — `redraft_roster_players` has no unique key. Measured in production on The Ciege NBA
+     * Redraft: 74 of 144 drafted players live two or three times on the same roster, each copy
+     * 0-4 ms apart, and `relabelSeasonStarters` then labelled the copies differently (C vs UTIL).
+     *
+     * The lock is on the SEASON, not the roster, because the check above is season-wide: a player
+     * active on any roster this season is already placed. It is transaction-scoped
+     * (`pg_advisory_xact_lock`), so it is released on commit and is safe with a pooled connection,
+     * and it serializes only writers of the same player in the same season.
+     */
+    const rosterId = mapping.redraftRoster.id
+    const createdRow = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${season.id}), hashtext(${playerId}))`
+      const existingActive =
+        (await tx.redraftRosterPlayer.findFirst({
+          where: { rosterId, playerId },
+          select: { id: true },
+        })) ??
+        (await tx.redraftRosterPlayer.findFirst({
+          where: { playerId, droppedAt: null, roster: { seasonId: season.id } },
+          select: { id: true },
+        }))
+      if (existingActive) return null
+      return tx.redraftRosterPlayer.create({
+        data: {
+          rosterId,
+          playerId,
+          playerName: pick.playerName,
+          position: pick.position || 'UNK',
+          team: pick.team ?? null,
+          sport: season.sport || String(session.sportType ?? 'NFL'),
+          slotType,
+          byeWeek: byeForTeam(byeByTeam, pick.team) ?? pick.byeWeek ?? null,
+          acquisitionType: 'drafted',
+        },
+      })
+    })
+
+    if (!createdRow) {
       redraftPlayersAlreadyPresent += 1
       continue
     }
-
-    const slotType = survivorSlotsByPick.get(pick.id) ?? inferSlotTypeFromGenericRosterPlayerData(mapping.genericRoster?.playerData ?? null, pick)
-
-    const createdRow = await prisma.redraftRosterPlayer.create({
-      data: {
-        rosterId: mapping.redraftRoster.id,
-        playerId,
-        playerName: pick.playerName,
-        position: pick.position || 'UNK',
-        team: pick.team ?? null,
-        sport: season.sport || String(session.sportType ?? 'NFL'),
-        slotType,
-        byeWeek: byeForTeam(byeByTeam, pick.team) ?? pick.byeWeek ?? null,
-        acquisitionType: 'drafted',
-      },
-    })
-    if (slotType === 'bench' && createdRow?.id) draftedBenchRows.push({ rowId: createdRow.id, rosterId: mapping.redraftRoster.id })
+    if (slotType === 'bench' && createdRow.id) draftedBenchRows.push({ rowId: createdRow.id, rosterId })
 
     redraftPlayersCreated += 1
   }
