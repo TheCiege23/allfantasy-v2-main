@@ -37,6 +37,8 @@ import {
 import type { NpcDraftPersonalityId } from "@/lib/live-draft-engine/npcDraftPersonalityTypes"
 import { logAction } from "@/lib/orphan-ai-manager/OrphanAIManagerService"
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
+import { chimmyDraftPersonalityFor } from '@/lib/inactive-manager/chimmyDraftPersonality'
+import { MANAGER_PERSONALITY_OPTIONS } from '@/lib/inactive-manager/managerProfile'
 
 function mapDraftType(dt: string): DraftFormatHint {
   const u = String(dt || "").toLowerCase()
@@ -106,6 +108,9 @@ function pickFromPoolById(
   if (direct) return direct
   return pool.find((p) => stablePoolPlayerId(p) === id) ?? pool[0] ?? null
 }
+
+/** The even-handed base a Chimmy seat drafts from; its personality (npcDraftPersonality) does the steering. */
+const CHIMMY_BASE_STRATEGY = 'balanced_builder'
 
 /**
  * Create a synthetic bot profile from a draft strategy for orphaned/AI teams.
@@ -177,16 +182,23 @@ export async function tryAiOpponentAutopickForExpiredTimer(
     select: { settings: true },
   })
   const leagueSettings = getAiOpponentsSettings(leagueRow?.settings)
-  if (!leagueSettings.enabled) return { ok: false }
+  /*
+   * A seat Chimmy runs (the commissioner handed it over from Settings, step 4c) drafts as the personality chosen
+   * for it — owner, 2026-11-29: "make the draft picks follow the personality". That holds whether or not the league
+   * uses AI opponents, and wins over any opponent profile on the team: the commissioner chose who Chimmy is.
+   */
+  const chimmyPersonality = await chimmyDraftPersonalityFor(leagueId, leagueRow?.settings, onClockRosterId).catch(() => null)
+  if (!leagueSettings.enabled && !chimmyPersonality) return { ok: false }
 
   const ctx = await loadAutopickDraftContextForOnClock(leagueId, onClockRosterId)
   if (!ctx) return { ok: false }
 
-  if (leagueSettings.mockDraftsOnly && ctx.draftSession.sessionKind !== "mock") {
+  if (leagueSettings.mockDraftsOnly && ctx.draftSession.sessionKind !== "mock" && !chimmyPersonality) {
     return { ok: false }
   }
 
-  const leagueTeamId = await resolveLeagueTeamIdFromDraftRosterId(leagueId, onClockRosterId)
+  // A Chimmy seat needs no LeagueTeam row: its profile is built here, and nothing below writes by team for it.
+  const leagueTeamId = (await resolveLeagueTeamIdFromDraftRosterId(leagueId, onClockRosterId)) ?? (chimmyPersonality ? onClockRosterId : null)
   if (!leagueTeamId) return { ok: false }
 
   let bot: BotProfile | null = null
@@ -194,8 +206,14 @@ export async function tryAiOpponentAutopickForExpiredTimer(
   let strategyId: string | null = null
   let usedStrategy = false
 
+  // Chimmy: an even-handed base profile; the personality does the steering in the scoring below.
+  const chimmyBase = chimmyPersonality ? getStrategy(CHIMMY_BASE_STRATEGY) : null
+  if (chimmyPersonality && chimmyBase) {
+    bot = createBotProfileFromStrategy(leagueTeamId, 'Chimmy', chimmyBase, ctx.current.round, ctx.current.slot, {})
+  }
+
   // Try to get assignment (traditional AI opponent)
-  const assign = await getAssignmentForTeam(leagueTeamId)
+  const assign = bot ? null : await getAssignmentForTeam(leagueTeamId)
   if (assign && assign.leagueId === leagueId && !assign.paused) {
     bot = profileFromDbRow(assign.profile)
     botProfileId = assign.profile.botId
@@ -245,6 +263,10 @@ export async function tryAiOpponentAutopickForExpiredTimer(
     const pos = String(p.position || "FL").toUpperCase()
     const key = pos.includes("RB") ? "RB" : pos.includes("WR") ? "WR" : pos.includes("TE") ? "TE" : pos.includes("QB") ? "QB" : "FL"
     rosterCounts[key] = (rosterCounts[key] ?? 0) + 1
+  }
+
+  if (chimmyPersonality && chimmyBase) {
+    bot = createBotProfileFromStrategy(leagueTeamId, 'Chimmy', chimmyBase, ctx.current.round, ctx.current.slot, rosterCounts)
   }
 
   // Rebuild bot profile for strategies with correct rosterCounts
@@ -297,6 +319,8 @@ export async function tryAiOpponentAutopickForExpiredTimer(
   } else if (!commissionerAssign) {
     npcPersonality = mapArchetypeToNpcPersonality(bot.archetypeId)
   }
+  // The personality the commissioner chose for this Chimmy seat wins over any other source.
+  if (chimmyPersonality) npcPersonality = chimmyPersonality
 
   const rosteredSkillTeams: string[] = []
   for (const p of ctx.draftSession.picks) {
@@ -376,6 +400,8 @@ export async function tryAiOpponentAutopickForExpiredTimer(
     byeWeek: pick.byeWeek ?? null,
     rosterId: onClockRosterId,
     source: "auto",
+    // Why it was picked, on the board's player card — as the best-available autopick already does.
+    ...(chimmyPersonality ? { pickMetadata: { autopick: { strategy: "bpa", reason: `Chimmy drafted as ${MANAGER_PERSONALITY_OPTIONS.find((o) => o.id === chimmyPersonality)?.label ?? 'its manager'}` } } } : {}),
   })
 
   if (!result.success) return { ok: false }
@@ -402,6 +428,9 @@ export async function tryAiOpponentAutopickForExpiredTimer(
   } catch {
     // audit best-effort
   }
+
+  // A Chimmy seat is not an AI opponent: no bot log, strategy log or opponent feed line for it.
+  if (chimmyPersonality) return { ok: true, pick }
 
   // Log bot action (assignment case)
   if (botProfileId && botProfileId.startsWith('strategy-') === false) {
