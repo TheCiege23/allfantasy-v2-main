@@ -242,7 +242,7 @@ const PITCHERS = new Set(['SP', 'RP', 'P'])
 const NOT_UTIL = new Set([...PITCHERS, 'G'])
 
 /** Only these sports use the opt-in daily lineup path in this harness. */
-function isDailySport(sport: SimSport): boolean {
+export function isDailySport(sport: SimSport): boolean {
   return sport === 'MLB' || sport === 'NBA' || sport === 'NHL' || sport === 'NCAAB'
 }
 

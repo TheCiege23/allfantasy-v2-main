@@ -13,7 +13,7 @@ import { readExtraMatchupRecord } from '@/lib/redraft/oddTeamExtraMatchupRules'
 import { readMedianGameInPlayoffs } from '@/lib/redraft/medianGame'
 import { NATIVE_PLAYER_SCORE_SOURCE, nativeRosterSeat } from '@/lib/redraft/nativePlayerWeeklyScores'
 import { inMemoryPrisma } from './inMemoryPrisma'
-import { runRedraftFullSeasonSimulation, type FullSeasonSimInput, type FullSeasonSimResult, type SimMoves } from './redraftFullSeasonHarness'
+import { isDailySport, runRedraftFullSeasonSimulation, type FullSeasonSimInput, type FullSeasonSimResult, type SimMoves } from './redraftFullSeasonHarness'
 
 type Row = Record<string, any>
 
@@ -449,7 +449,9 @@ export function describeFullSeason(label: string, input: FullSeasonSimInput, opt
           const played = team != null && sim.schedule.some((r) => r.week === week && r.awayRosterId && (r.homeRosterId === team || r.awayRosterId === team))
           // A daily sport counts the day a player is dropped for the team he left: the dropped player may
           // carry his old team's seat into the week of the moves, never later.
-          const dropDay = from != null && to == null && week === afterWeek + 1 && got.length === 1 && got[0] === seat(from)
+          // The same holds for a trade with no lock to split the day: the trade day is the sender's, every
+          // later day the receiver's, so the week of the move may record either team, and never both.
+          const dropDay = from != null && week === afterWeek + 1 && got.length === 1 && got[0] === seat(from) && (to == null || isDailySport(sim.input.sport))
           const want = dropDay ? got : team == null ? [] : played ? [seat(team)] : got.length ? [seat(team)] : []
           expect({ playerId, week, seats: got }).toEqual({ playerId, week, seats: want })
         }
@@ -457,15 +459,14 @@ export function describeFullSeason(label: string, input: FullSeasonSimInput, opt
     })
 
     /*
-     * 🛑 KNOWN ENGINE BUG, kept visible rather than asserted away: re-scoring a week played BEFORE a roster
-     * move (a stat correction, a commissioner recalc) scores it with the roster as it is NOW. Weekly
-     * sports read live rows only (`droppedAt: null`); a trade MOVES the row, `addedAt` and all, so the
-     * daily path credits the whole week to the new team. Here the moved players are bench players, so
-     * only their per-player rows move. With a traded STARTER the old team's matchup score itself drops
-     * (measured on NFL 4 teams: 145.16 → 128.8). `it.fails` turns red the day the engine is fixed:
-     * then make it a plain `it`.
+     * 🛑 FIXED ENGINE BUG (2026-11-30), kept as a guard: re-scoring a week played BEFORE a roster move (a
+     * stat correction, a commissioner recalc) scored it with the roster as it is NOW. A trade moved the row,
+     * `addedAt` and all, and weekly sports read live rows only. A trade now closes the sender's row and opens
+     * the receiver's (`tradeSettlement.ts`), and a re-score reads the roster that played the week
+     * (`loadWeekRosterRows` in scoringEngine.ts). Measured before the fix on NFL 4 teams with a traded
+     * starter: the sender's week fell from 145.16 to 128.8.
      */
-    it.fails('KNOWN BUG: re-scoring a week played before a move re-attributes its moved players', () => {
+    it('re-scoring a week played before a move keeps its moved players on the teams that played them', () => {
       const { rescore } = sim.moves
       expect(movedPlayerSeats(sim, rescore.playerRowsAfter)).toEqual(movedPlayerSeats(sim, rescore.playerRowsBefore))
     })

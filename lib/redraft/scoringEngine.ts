@@ -1,7 +1,8 @@
 import { accumulateTeamTotals, resolveCategoryMatchup, type TeamStatTotals } from '@/lib/category-scoring'
 import { readWeekPositions } from '@/lib/bestball/weekPositions'
 import { resolveLeagueCategories, settingsForScoringWeek } from '@/lib/category-scoring/leagueScoringType'
-import type { SportConfig } from '@prisma/client'
+import type { PrismaClient, SportConfig } from '@prisma/client'
+import { resolveWriteAuthority } from '@/lib/league/write-authority'
 import { prisma } from '@/lib/prisma'
 import { isZombieLeagueLike } from '@/lib/zombie/isZombieLeagueLike'
 import { getPlatformEvents, EVENT } from '@/lib/events'
@@ -47,7 +48,7 @@ import { capSlotKey, loadDailyGamesPlayed, loadPriorSeasonLedger, positionTokens
 import { loadGamesCountScoring, scoreCountedGames, type GamesCountScoring } from './gamesCountStore'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { runsOnAllFantasy } from '@/lib/league/switching/switchingLeague'
-import { heldFromSeasonStart, loadBestBallWeekRosterRows } from '@/lib/redraft/bestBallWeekRoster'
+import { heldAtLock, heldFromSeasonStart, loadBestBallWeekRosterRows, loadWeekKickoffsCached } from '@/lib/redraft/bestBallWeekRoster'
 import { isPreLeagueMatchup } from '@/lib/redraft/preLeagueWeeksRules'
 import { resolveBestBallScoringPeriod } from '@/lib/bestball/scoringPeriod'
 import { computeDailyBestBall, type DailyBestBallCandidate, type DailyBestBallCounted, type DailyBestBallDay } from '@/lib/bestball/dailyBestBall'
@@ -372,6 +373,54 @@ async function leagueStatScorerFor(leagueId: string): Promise<(rawStats: Record<
   return (rawStats, position) => scorer(rawStats, position)
 }
 
+/** The rows that played `week` for one roster (see the note in `scoreRosterStarters`). */
+async function loadWeekRosterRows(args: {
+  leagueId: string
+  rosterId: string
+  week: number
+  seasonYear: number
+  preLeague?: boolean
+  /** A week already final: the instant it was first finalized (`weekRosterAsOf`). */
+  rosterAsOf?: Date | null
+}) {
+  const current = () => prisma.redraftRosterPlayer.findMany({ where: { rosterId: args.rosterId, droppedAt: null } })
+  // A pre-league week is scored on the drafted roster as a whole (`preLeagueWeeksRules.ts`).
+  if (args.preLeague) return current()
+  const league = await prisma.league.findFirst({ where: { id: args.leagueId }, select: { sport: true, platform: true, settings: true } })
+  if (!league || resolveWriteAuthority({ platform: league.platform, settings: league.settings ?? null }) !== 'NATIVE') return current()
+  const sport = String(league.sport ?? 'NFL')
+  const kickoffs = await loadWeekKickoffsCached(prisma as unknown as PrismaClient, { sport, season: args.seasonYear, week: args.week })
+  if (kickoffs?.firstKickoff) {
+    return loadBestBallWeekRosterRows(prisma, {
+      rosterIds: [args.rosterId], sport, season: args.seasonYear, week: args.week,
+      platform: league.platform, settings: league.settings ?? null, kickoffs,
+    })
+  }
+  // No schedule to lock by: a week already final keeps the roster it was finalized with.
+  if (args.rosterAsOf) {
+    const asOf = args.rosterAsOf
+    const rows = await prisma.redraftRosterPlayer.findMany({
+      where: { rosterId: args.rosterId, OR: [{ droppedAt: null }, { droppedAt: { gte: asOf } }] },
+    })
+    return rows.filter((r: (typeof rows)[number]) => heldAtLock(r, asOf))
+  }
+  return current()
+}
+
+/**
+ * When a FINAL week's roster was fixed: the first time it was finalized, else (a week finalized before
+ * that was stamped) its last scoring. Null while the week is still being played.
+ */
+export function weekRosterAsOf(m: { status?: string | null; lineupSnapshots?: unknown }): Date | null {
+  if (String(m.status ?? '') !== 'final') return null
+  const snap = m.lineupSnapshots
+  const scoring = snap && typeof snap === 'object' && !Array.isArray(snap) ? (snap as { redraftScoring?: unknown }).redraftScoring : null
+  const rs = scoring && typeof scoring === 'object' ? (scoring as { finalizedAt?: unknown; scoredAt?: unknown }) : null
+  const raw = rs?.finalizedAt ?? rs?.scoredAt
+  const at = typeof raw === 'string' ? new Date(raw) : null
+  return at && Number.isFinite(at.getTime()) ? at : null
+}
+
 async function scoreRosterStarters(args: {
   leagueId: string
   rosterId: string
@@ -386,6 +435,8 @@ async function scoreRosterStarters(args: {
   collectDailyBestBallDetail?: boolean
   /** A week played before the league existed (`preLeagueWeeksRules.ts`): see `scoreRosterStartersDaily`. */
   preLeague?: boolean
+  /** A week already final: score the roster it was finalized with when no schedule can say (`weekRosterAsOf`). */
+  rosterAsOf?: Date | null
 }): Promise<RosterScoreSummary> {
   if (args.bestBall && !args.useDevyEngine) return scoreRosterBestBall({ ...args, bestBall: args.bestBall })
   if (args.useDevyEngine) {
@@ -403,12 +454,16 @@ async function scoreRosterStarters(args: {
   const daily = await scoreRosterStartersDaily(args)
   if (daily) return daily
 
-  const starters = await prisma.redraftRosterPlayer.findMany({
-    where: {
-      rosterId: args.rosterId,
-      droppedAt: null,
-    },
-  })
+  /*
+   * 🛑 THE ROSTER THAT PLAYED THIS WEEK, NOT THE ONE THAT EXISTS NOW. This read `droppedAt: null`, so
+   * re-scoring a past week (a stat correction, a commissioner recalc) after a trade or a waiver move
+   * scored it with today's roster: a starter traded away took his points with him. Measured in the
+   * full-season suites: an NFL team's week fell from 145.16 to 128.8 and its record changed.
+   * A player counts for the team that held him at his first game lock of the week — the rule best ball
+   * already scores by (`bestBallWeekRoster.ts`). No schedule, or an imported league: the current
+   * roster, as before.
+   */
+  const starters = await loadWeekRosterRows(args)
   // The lineup saved for THIS week, not the current one — see `weekLineupSlots.ts`.
   const weekLineups = await loadWeekLineups(prisma, {
     redraftRosterIds: [args.rosterId],
@@ -1188,6 +1243,8 @@ export async function updateMatchupScores(matchupId: string): Promise<MatchupSco
 
   // Per-player points are kept only for a points league we host (see `persistNativePlayerPoints`).
   const collectPlayerPoints = scoringMode === 'points' && runsOnAllFantasy(scoringLeague)
+  // A re-score of a week already final keeps the roster it was finalized with (see `loadWeekRosterRows`).
+  const rosterAsOf = weekRosterAsOf(m)
   // `playerPoints` is split off here so it never lands in `lineupSnapshots` below.
   const { playerPoints: homePlayerPoints, ...home } = await scoreRosterStarters({
     leagueId,
@@ -1198,6 +1255,7 @@ export async function updateMatchupScores(matchupId: string): Promise<MatchupSco
     bestBall,
     collectPlayerPoints,
     preLeague: isPreLeagueMatchup(m),
+    rosterAsOf,
   })
   const { playerPoints: awayPlayerPoints, ...away } = await scoreRosterStarters({
     leagueId,
@@ -1208,6 +1266,7 @@ export async function updateMatchupScores(matchupId: string): Promise<MatchupSco
     bestBall,
     collectPlayerPoints,
     preLeague: isPreLeagueMatchup(m),
+    rosterAsOf,
   })
   const categoryMatchup = categories ? resolveCategoryMatchup(home.statTotals ?? {}, away.statTotals ?? {}, categories) : null
   if (categoryMatchup) {
@@ -1298,6 +1357,8 @@ export async function updateMatchupScores(matchupId: string): Promise<MatchupSco
           ...(categoryMatchup ? { categoryMatchup: JSON.parse(JSON.stringify(categoryMatchup)), categoryRecordMode: scoringMode === 'roto' ? 'roto' : scoringSettings?.category_record_mode ?? scoringSettings?.scoringSettings?.categoryRecordMode ?? 'most' } : {}),
           redraftScoring: {
             scoredAt: new Date().toISOString(),
+            // The first time this week went final: the instant its roster is fixed at for a later re-score.
+            ...(isFinal ? { finalizedAt: (rosterAsOf ?? new Date()).toISOString() } : {}),
             isComplete,
             ...(bestBall
               ? {
