@@ -82,11 +82,6 @@ import {
 } from '@/lib/waiver-wire/hub-waiver-options'
 import { isSurvivorLeague } from '@/lib/survivor/SurvivorLeagueConfig'
 import { refreshLeagueWaiverNextRunAt } from '@/lib/waiver-wire/waiver-state-service'
-import {
-  PROSPECT_STASH_UNAVAILABLE_CODE,
-  PROSPECT_STASH_UNAVAILABLE_MESSAGE,
-  isTaxiIncreaseRefused,
-} from '@/lib/league-creation/prospectStashPolicy'
 import { readChampionshipLength } from '@/lib/playoff-runtime/playoffRoundWeeks'
 import {
   PLAYOFF_SERIES_SETTINGS_KEY,
@@ -453,13 +448,6 @@ export async function executeLeagueSettingsPatch(
     return jsonError('Invalid sport', 400)
   }
 
-  // NHL / MLB have no prospect pool: the Taxi squad section may keep or lower `taxiSlots`, never grow it.
-  if (body.taxiSlots != null && isTaxiIncreaseRefused(String(league.sport ?? ''), Number(body.taxiSlots), Number(league.taxiSlots ?? 0))) {
-    return NextResponse.json(
-      { error: PROSPECT_STASH_UNAVAILABLE_MESSAGE, code: PROSPECT_STASH_UNAVAILABLE_CODE },
-      { status: 400 },
-    )
-  }
 
   // "Which games count" (lib/redraft/gamesCount.ts) rides in `sportConfig`: a bad mode, a best-N other
   // than 2 or 3, or a non-all mode outside NBA/NHL/MLB is refused here — before any write below. The
