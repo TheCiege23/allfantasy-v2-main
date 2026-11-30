@@ -2,16 +2,19 @@
  * Load the weeks a late-starting league missed (lib/redraft/preLeagueWeeks.ts) for a season that was
  * drafted before that existed, or whose draft-time load failed.
  *
- *   npx tsx scripts/backfill-pre-league-weeks.ts --season=<redraftSeasonId>
+ *   node --conditions=react-server --import tsx scripts/backfill-pre-league-weeks.ts --season=<redraftSeasonId>
  *
  * The first league week defaults to the earliest week the season already has matchups for; pass
  * --first-week=<n> to override. Idempotent: weeks that already have matchups are left alone.
  *
- *   npx tsx scripts/backfill-pre-league-weeks.ts --season=<redraftSeasonId> --rescore
+ *   node --conditions=react-server --import tsx scripts/backfill-pre-league-weeks.ts --season=<redraftSeasonId> --rescore
  *
  * Re-scores the pre-league weeks the season already has instead (`rescorePreLeagueWeeks`), from the stats
  * on file, and keeps them final — for a season loaded before a scoring fix. It runs THIS checkout's
  * scoring code, so run it from a checkout that has the fix.
+ *
+ * `--conditions=react-server` is required: the scoring code imports `server-only`, which throws when loaded
+ * outside Next.js under plain `npx tsx` ("This module cannot be imported from a Client Component module").
  *
  * ⚠ It writes to whatever DATABASE_URL resolves to — and with none exported, Prisma loads `.env`,
  * which is production in this repo (CLAUDE.md, "A local-looking test is not a local test").
