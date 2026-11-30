@@ -4,6 +4,7 @@ import { acceptedCoOwnerRosterId } from '@/lib/team-coowners/access'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
+import { loadCalledUpProspectIds } from '@/lib/devy/prospectCallUps'
 import { getRosterTemplateForLeague } from '@/lib/multi-sport/MultiSportRosterService'
 import { getFormatTypeForVariant } from '@/lib/sport-defaults/LeagueVariantRegistry'
 import { getCachedSleeperUserId, setCachedSleeperUserId } from '@/lib/league/sleeper-user-cache'
@@ -388,6 +389,16 @@ export async function GET(req: NextRequest) {
       })
     }
 
+    // MLB/NHL prospects who have been called up (lib/devy/prospectCallUps.ts): the lineup screen flags them and
+    // offers a one-tap promote off the taxi squad. Native dynasty only; a failure leaves the flag off.
+    const calledUpProspects =
+      resolveWriteAuthority(league) === 'NATIVE' && isDynastyFamilyLeague(league) && unifiedRoster.length > 0
+        ? await loadCalledUpProspectIds(prisma, String(league.sport ?? ''), unifiedRoster.map((r) => r.id)).catch((e: unknown) => {
+            console.warn('[league/roster] called-up prospects failed', { leagueId, error: e instanceof Error ? e.message : String(e) })
+            return [] as string[]
+          })
+        : []
+
     // Survivor's canonical roster already contains provider-backed player metadata. Preserve it
     // when optional normalized enrichment is unavailable or has no row for a native player.
     const nativePlayerFallback = leagueVariant === 'survivor_guillotine' && roster.redraftRosterId
@@ -402,6 +413,7 @@ export async function GET(req: NextRequest) {
       source: 'db' as const,
       rosterId: roster.id,
       taxiTenure,
+      calledUpProspects,
       // Sent back with a save (`expectedLineupVersion`); see lib/roster/lineupVersion.ts.
       lineupVersion: lineupVersionOf(roster.playerData),
       dailyLineups,

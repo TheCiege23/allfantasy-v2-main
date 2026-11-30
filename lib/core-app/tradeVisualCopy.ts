@@ -311,6 +311,9 @@ const templates: Array<[string,string]> = [
   ['{0} asset has no value on this league\'s chart, and a missing asset is not graded as worthless.','{0} activo no tiene valor en esta tabla; un activo desconocido no se considera sin valor.'],['{0} assets have no value on this league\'s chart, and a missing asset is not graded as worthless.','{0} activos no tienen valor en esta tabla; un activo desconocido no se considera sin valor.'],
   // Roster rows (2026-10-05). "No value: {0}" translates its reason through the entries above.
   ['30-day value up {0}','Valor a 30 días: sube {0}'],['30-day value down {0}','Valor a 30 días: baja {0}'],
+  // An unpriceable MLB/NHL prospect (sportDynastyValue.ts, 2026-11-30).
+  ['{0} is a minor-league prospect with no rookie-draft or ADP evidence yet, so this deal isn’t graded — a prospect is never counted as worthless.','{0} es un prospecto de ligas menores sin selección en un draft de novatos ni ADP todavía, así que este intercambio no se califica: un prospecto nunca cuenta como sin valor.'],
+  ['{0} is a junior or minor-league prospect with no rookie-draft or ADP evidence yet, so this deal isn’t graded — a prospect is never counted as worthless.','{0} es un prospecto juvenil o de ligas menores sin selección en un draft de novatos ni ADP todavía, así que este intercambio no se califica: un prospecto nunca cuenta como sin valor.'],
   // The form arrow outside the NFL (owner 2026-11-30): recent games against earlier ones, league scoring.
   ['Form up: {0} pts/game over the last {1} games, {2} before','Forma al alza: {0} pts/partido en los últimos {1} partidos, {2} antes'],
   ['Form down: {0} pts/game over the last {1} games, {2} before','Forma a la baja: {0} pts/partido en los últimos {1} partidos, {2} antes'],
