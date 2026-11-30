@@ -885,13 +885,9 @@ export function LeagueSettingsTab({
             'rounded-xl border p-4 mt-4',
             orphanApi.hasActiveDispersalDraft && orphanApi.activeDispersalDraftId
               ? 'border-emerald-500/25 bg-emerald-500/[0.04]'
+              // Not disabled with no orphaned team (2026-11-30): the supplemental draft below runs any time.
               : orphanApi.orphanCount < 1
-                ? [
-                    'border-white/[0.06] opacity-50',
-                    orphanApi.hasActiveDispersalDraft ? null : 'pointer-events-none',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')
+                ? 'border-white/[0.06]'
                 : orphanApi.dispersalDraftGated
                   ? 'border-amber-500/20 bg-amber-500/[0.03]'
                   : 'border-[#ff3d81]/20 bg-[#ff3d81]/[0.03]',
@@ -908,7 +904,7 @@ export function LeagueSettingsTab({
                 <h4 className="text-sm font-bold text-white">🏈 Dispersal Draft</h4>
               )}
               <p className="text-xs text-white/50 mt-0.5">
-                For orphaned teams or league downsizing. Pool assets and draft them among new managers.
+                For orphaned teams or league downsizing. Pool assets and draft them among new managers. Also runs supplemental drafts.
               </p>
             </div>
             {orphanApi.dispersalDraftGated ? (
@@ -974,6 +970,22 @@ export function LeagueSettingsTab({
                 </Link>
               </div>
             </>
+          ) : null}
+
+          {/* The supplemental draft (owner, 2026-11-30): an extra draft from free agents, any time. */}
+          {!orphanApi.dispersalDraftGated && !orphanApi.hasActiveDispersalDraft ? (
+            <div className="mt-4 border-t border-white/[0.06] pt-3" data-testid="league-settings-supplemental-draft">
+              <p className="text-xs font-semibold text-white/80">Supplemental draft</p>
+              <p className="mt-0.5 text-xs text-white/50">
+                An extra draft from players nobody holds — rookies and prospects by default — at any time, worst record first.
+              </p>
+              <Link
+                href={`/league/${leagueId}/supplemental-draft/setup`}
+                className="mt-2 inline-flex rounded-xl border border-cyan-400/30 bg-cyan-500/10 px-3 py-2 text-xs font-bold text-cyan-200 hover:bg-cyan-500/20"
+              >
+                Set Up Supplemental Draft →
+              </Link>
+            </div>
           ) : null}
 
           {orphanApi.dispersalDraftGated && !orphanApi.hasActiveDispersalDraft ? (
