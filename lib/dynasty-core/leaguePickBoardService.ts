@@ -42,14 +42,14 @@ export async function loadLeaguePickBoard(leagueId: string, userId: string | nul
     prisma.roster.findMany({ where: { leagueId }, select: { id: true, platformUserId: true, managerUserId: true, playerData: true } }),
     prisma.leagueTeam.findMany({
       where: { leagueId },
-      select: { id: true, externalId: true, platformUserId: true, claimedByUserId: true, teamName: true, ownerName: true },
+      select: { id: true, externalId: true, platformUserId: true, claimedByUserId: true, teamName: true, ownerName: true, avatarUrl: true },
     }),
   ])
   const teamById = new Map(teams.map((t) => [t.id, t]))
   const boardTeams = rosters.map((r, i) => {
     const teamId = matchTeamIdForRoster(r, teams)
     const team = teamId ? teamById.get(teamId) : undefined
-    return { rosterId: r.id, name: team?.teamName?.trim() || team?.ownerName?.trim() || `Team ${i + 1}` }
+    return { rosterId: r.id, name: team?.teamName?.trim() || team?.ownerName?.trim() || `Team ${i + 1}`, logoUrl: team?.avatarUrl ?? null }
   })
   const viewerRosterId = rosters.find((r) => isRosterManagedBy(r, userId))?.id ?? null
   const trade: PickBoardTradeContext = { platform: league.platform ?? null, sport: league.sport != null ? String(league.sport) : null }
