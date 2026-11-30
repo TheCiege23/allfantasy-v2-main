@@ -594,7 +594,7 @@ describe('getResolvedDraftPoolForLeague', () => {
     expect(debut!.age).toBe(22)
   })
 
-  it('NBA rookies-only: a proven veteran (stored prior-season games) leaves the board and is listed; unknowns stay', async () => {
+  it('NBA rookies-only: a proven veteran (stored prior-season games) leaves the board and is listed; unknowns leave too (owner 2026-11-30)', async () => {
     const getResolvedDraftPoolForLeague = await loadPool()
     hm.leagueFindUnique.mockResolvedValue({
       sport: 'NBA',
@@ -662,9 +662,10 @@ describe('getResolvedDraftPoolForLeague', () => {
 
     const where = (hm.playerSeasonStatsFindMany.mock.calls[0]![0] as { where: Record<string, unknown> }).where
     expect(where).toMatchObject({ sport: 'NBA', source: 'rolling_insights', seasonType: 'regular' })
-    expect(res.rookieFilterState).toBe('partial_rookie_data')
-    expect(res.entries.map((e) => e.name).sort()).toEqual(['New Guard', 'Tsdb Guard'])
-    expect(res.entries.every((e) => e.rookieVerdict === 'unknown')).toBe(true)
+    // NBA has years-of-experience data, so no age rule: an unknown NBA player is not eligible.
+    expect(res.rookieFilterState).toBe('applied')
+    expect(res.strictRookieBoard).toBe(true)
+    expect(res.entries.map((e) => e.name)).toEqual([])
     expect(hm.sportsPlayerFindMany).not.toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ fetchedAt: expect.anything() }),
     }))

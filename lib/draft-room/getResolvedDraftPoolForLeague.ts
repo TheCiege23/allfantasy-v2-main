@@ -24,6 +24,7 @@ import { normalizePlayer, type NormalizedDraftEntry } from '@/lib/draft-asset-pi
 import { cooperativeMap } from '@/lib/async-cooperative-map'
 import { ANNUAL_C2C_DRAFT } from '@/lib/live-draft-engine/annualC2CDraft'
 import { entryRookieVerdict, hasRookieVerdicts, resolveRookieFilterState, type RookieFilterState } from '@/lib/draft-room/rookieFilterState'
+import { isRookieDraftEligible, type RookieRuleEntry } from '@/lib/draft-room/dynastyRookieRule'
 import { resolveDraftIdProvenance, type DraftIdProvenance } from './draftIdProvenance'
 import { applySoccerClubNames, applyStoredTeamLogos, loadDraftPoolTeamLogoResolver, loadSoccerClubNames } from '@/lib/draft-room/draftPoolTeamLogos'
 import { getLeagueDraftTemplatePayload } from '@/lib/league/league-draft-template-payload'
@@ -243,6 +244,8 @@ export type GetResolvedDraftPoolResult = {
    * snapshot so the pick check can still refuse them (`serverRookieStatus.ts`).
    */
   provenNonRookies?: ProvenNonRookie[]
+  /** Rookies-only board holding exactly the eligible rookies: anyone absent is refused at pick time. */
+  strictRookieBoard?: boolean
 }
 
 export type SportPoolRow = {
@@ -1082,7 +1085,14 @@ export function applyDraftModePoolFiltersWithState(
   entries: NormalizedDraftEntry[],
   session: { draftModeLabel?: string | null; playerPool?: string | null } | null | undefined,
   rostered: ReadonlyArray<{ playerId: string | null; playerName: string | null }>,
-): { entries: NormalizedDraftEntry[]; rookieFilterState: RookieFilterState; provenNonRookies: ProvenNonRookie[] } {
+  leagueSport?: string | null,
+): {
+  entries: NormalizedDraftEntry[]
+  rookieFilterState: RookieFilterState
+  provenNonRookies: ProvenNonRookie[]
+  /** True when the board holds every eligible rookie and nobody else (`dynastyRookieRule.ts`). */
+  strictRookieBoard?: boolean
+} {
   let out = entries
   if (isFollowUpDraftMode(session?.draftModeLabel) && rostered.length > 0) {
     out = filterExcludedDraftEntries(
@@ -1097,6 +1107,21 @@ export function applyDraftModePoolFiltersWithState(
       rookieFilterState: 'not_requested',
       provenNonRookies: [],
     }
+  }
+  /*
+   * Rookies only means rookies only (owner 2026-11-30): proof first, then the sport's age rule, and
+   * anyone still unknown is OFF the board (`dynastyRookieRule.ts`). The board is then exactly the
+   * eligible set, so the pick check can refuse anyone not on it (`serverRookieStatus.ts`).
+   */
+  if (String(session?.playerPool ?? '').toLowerCase() === 'rookies_only') {
+    const eligible: NormalizedDraftEntry[] = []
+    const proven: ProvenNonRookie[] = []
+    for (const e of out) {
+      if (isRookieDraftEligible(e as RookieRuleEntry, leagueSport)) eligible.push({ ...e, isRookie: true, rookieVerdict: 'rookie' })
+      // Still listed, so a pick check reading a board saved without the strict flag refuses them too.
+      else if (entryRookieVerdict(e) === 'not_rookie') proven.push({ playerId: String(e.playerId ?? '').trim() || null, name: String(e.name ?? '') })
+    }
+    return { entries: eligible, rookieFilterState: 'applied', provenNonRookies: proven, strictRookieBoard: true }
   }
   // The board matches what pick validation (`validateSpecialtyDraftPools`) already enforces.
   // ⚠ Not in the `fallback_no_rookie_data` case: validation refuses a rookies-only pick only when
@@ -3040,6 +3065,7 @@ async function buildResolvedDraftPoolForLeague(
   }
   let rookieFilterState: RookieFilterState = 'not_requested'
   let provenNonRookies: ProvenNonRookie[] = []
+  let strictRookieBoard = false
   if (isFollowUpDraftMode(draftSession?.draftModeLabel)) {
     // The league's CURRENT rosters only: last season's rows are never marked dropped, so reading
     // every season would hide a player a team has since released.
@@ -3054,15 +3080,17 @@ async function buildResolvedDraftPoolForLeague(
           })
           .catch(() => [] as Array<{ playerId: string; playerName: string }>)
       : []
-    const filtered = applyDraftModePoolFiltersWithState(entries, draftSession, rostered)
+    const filtered = applyDraftModePoolFiltersWithState(entries, draftSession, rostered, sport)
     entries = filtered.entries
     rookieFilterState = filtered.rookieFilterState
     provenNonRookies = filtered.provenNonRookies
+    strictRookieBoard = filtered.strictRookieBoard === true
   } else {
-    const filtered = applyDraftModePoolFiltersWithState(entries, draftSession, [])
+    const filtered = applyDraftModePoolFiltersWithState(entries, draftSession, [], sport)
     entries = filtered.entries
     rookieFilterState = filtered.rookieFilterState
     provenNonRookies = filtered.provenNonRookies
+    strictRookieBoard = filtered.strictRookieBoard === true
   }
 
   // Phase 2: filter out teamless (free-agent/released) players from the live pool.
@@ -3153,5 +3181,6 @@ async function buildResolvedDraftPoolForLeague(
     isIdp: effectiveLeagueTemplate.idpEnabled || undefined,
     rookieFilterState,
     ...(provenNonRookies.length > 0 ? { provenNonRookies } : {}),
+    ...(strictRookieBoard ? { strictRookieBoard } : {}),
   }
 }

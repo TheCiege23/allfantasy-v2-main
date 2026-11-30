@@ -48,19 +48,19 @@ beforeEach(() => {
 })
 
 describe('the rookies-only board for a verdict pool', () => {
-  it('partial data: removes proven non-rookies, keeps unknown players, and lists who was removed', () => {
-    const out = applyDraftModePoolFiltersWithState(VERDICT_POOL, ROOKIES_ONLY, [])
-    expect(out.rookieFilterState).toBe('partial_rookie_data')
-    expect(names(out.entries)).toEqual(['Unknown Guard', 'Other Unknown'])
+  // Owner 2026-11-30: unknown players no longer stay on a rookies-only board (dynastyRookieRule.ts).
+  // NBA has no age rule, so an unknown NBA player is blocked; the proven veteran is still listed.
+  it('partial data: unknown players leave the board too, and the proven veteran is listed', () => {
+    const out = applyDraftModePoolFiltersWithState(VERDICT_POOL, ROOKIES_ONLY, [], 'NBA')
+    expect(out.rookieFilterState).toBe('applied')
+    expect(names(out.entries)).toEqual([])
     expect(out.provenNonRookies).toEqual([{ playerId: '101', name: 'Proven Vet' }])
   })
 
-  it('no known verdict at all: the full pool, as before', () => {
+  it('no known verdict at all: an empty board, not the full pool', () => {
     const allUnknown = VERDICT_POOL.map((e) => ({ ...e, rookieVerdict: 'unknown' as const }))
-    const out = applyDraftModePoolFiltersWithState(allUnknown, ROOKIES_ONLY, [])
-    expect(out.rookieFilterState).toBe('fallback_no_rookie_data')
-    expect(out.entries).toHaveLength(3)
-    expect(out.provenNonRookies).toEqual([])
+    const out = applyDraftModePoolFiltersWithState(allUnknown, ROOKIES_ONLY, [], 'NBA')
+    expect([out.rookieFilterState, out.entries.length, out.strictRookieBoard]).toEqual(['applied', 0, true])
   })
 
   it('every player known: narrowed to the rookies (a devy rookie flag counts)', () => {
