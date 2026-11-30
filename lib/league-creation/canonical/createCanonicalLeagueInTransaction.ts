@@ -475,6 +475,7 @@ export async function createCanonicalLeagueInTransaction(
     formatId === 'keeper'
       ? mapKeeperCreationFromWizard({
           draftType: body.draftType,
+          sport,
           settings: mergedSettings,
           conceptSetup: (body.conceptSetup ?? null) as Record<string, unknown> | null,
         })
