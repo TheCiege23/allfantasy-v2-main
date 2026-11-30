@@ -1,5 +1,6 @@
 import type { KeeperConfig } from '@/lib/live-draft-engine/keeper/types'
 import type { Prisma } from '@prisma/client'
+import { DEFAULT_KEEPER_CONFLICT_RULE } from './keeperRules'
 
 function num(v: unknown, fallback: number): number {
   if (v === undefined || v === null) return fallback
@@ -105,7 +106,7 @@ export function mapKeeperCreationFromWizard(args: {
     keeperEligibilityRule: eligibilityRule,
     keeperRoundPenalty: roundPenalty,
     keeperAuctionPctIncrease: auctionPct,
-    keeperConflictRule: str(merged.keeper_conflict_rule ?? merged.keeperConflictRule, 'player_chooses'),
+    keeperConflictRule: str(merged.keeper_conflict_rule ?? merged.keeperConflictRule, DEFAULT_KEEPER_CONFLICT_RULE),
     keeperMissedDeadlineRule: str(
       merged.keeper_missed_deadline_rule ?? merged.keeperMissedDeadlineRule,
       'auto_no_keepers',
@@ -123,7 +124,7 @@ export function mapKeeperCreationFromWizard(args: {
     auctionPctIncrease: auctionPct,
     waiverAllowed,
     eligibilityRule,
-    conflictRule: String(league.keeperConflictRule ?? 'player_chooses'),
+    conflictRule: String(league.keeperConflictRule ?? DEFAULT_KEEPER_CONFLICT_RULE),
     missedDeadlineRule: String(league.keeperMissedDeadlineRule ?? 'auto_no_keepers'),
     keptPlayersRemovedFromPool:
       merged.kept_players_removed_from_pool === false || merged.keptPlayersRemovedFromPool === false ? false : true,

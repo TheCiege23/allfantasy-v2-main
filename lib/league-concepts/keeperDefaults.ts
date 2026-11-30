@@ -41,7 +41,8 @@ interface KeeperPolicySettings {
   roundPenalty: number
   auctionPctIncrease: number
   waiverAllowed: boolean
-  conflictRule: 'player_chooses'
+  /** Owner, 2026-11-30: the second keeper costing one round takes the round after (`lib/keeper/keeperRules.ts`). */
+  conflictRule: 'lose_round_after'
   missedDeadlineRule: 'auto_no_keepers'
   declarationDeadlineDefault: 'before_draft'
   declarationDeadline: string | null
@@ -303,7 +304,7 @@ function buildKeeperPolicy(draftType: KeeperDraftType): KeeperPolicySettings {
     roundPenalty: 1,
     auctionPctIncrease: 0.2,
     waiverAllowed: true,
-    conflictRule: 'player_chooses',
+    conflictRule: 'lose_round_after',
     missedDeadlineRule: 'auto_no_keepers',
     declarationDeadlineDefault: 'before_draft',
     declarationDeadline: null,
@@ -869,8 +870,8 @@ export function normalizeKeeperSettingsSnapshot(input: {
   merged.keeperAuctionPctIncrease = safeAuctionPct
   merged.keeper_waiver_allowed = waiverAllowed
   merged.keeperWaiverAllowed = waiverAllowed
-  merged.keeper_conflict_rule = 'player_chooses'
-  merged.keeperConflictRule = 'player_chooses'
+  merged.keeper_conflict_rule = 'lose_round_after'
+  merged.keeperConflictRule = 'lose_round_after'
   merged.keeper_missed_deadline_rule = 'auto_no_keepers'
   merged.keeperMissedDeadlineRule = 'auto_no_keepers'
   merged.keeper_declaration_deadline_default = 'before_draft'

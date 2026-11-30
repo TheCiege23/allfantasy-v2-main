@@ -15,9 +15,13 @@
  *   round floor      `keeper_min_cost_round`: a keeper whose cost lands earlier than this round
  *                    cannot be kept (2 = "first-rounders can't be kept").
  *   same round       `League.keeperConflictRule`: two keepers costing one round —
- *                      lose_round_before  the second takes the round before (owner default for the rule)
- *                      lose_round_after   the second takes the round after
- *                      player_chooses / reject_both  the existing behaviour: refused, manager picks
+ *                      lose_round_before  the second takes the round before (AF Commissioner)
+ *                      lose_round_after   the second takes the round after — THE DEFAULT, free (owner, 2026-11-30)
+ *                      player_chooses / reject_both  refused, the manager picks
+ *                    🛑 WHY THE DEFAULT MOVED (2026-11-30). With the old default (`player_chooses`) and the default cost
+ *                    (one round earlier, floored at 1) a team could never keep its 1st- AND 2nd-round picks: both
+ *                    cost a 1st, and the save kept NOBODY. Measured on the real engine by
+ *                    `__tests__/keeper/keeper-season-rehearsal.integration.test.ts`. A stored rule still wins.
  *                    A pick the team traded away is treated the same way as a taken one.
  *
  * Pure. No prisma.
@@ -42,7 +46,10 @@ export type KeeperRules = {
 const SAME_ROUND: readonly KeeperSameRoundRule[] = ['lose_round_before', 'lose_round_after', 'player_chooses', 'reject_both']
 const COST: readonly KeeperCostSystem[] = ['round_based', 'inflation', 'auction_value', 'free']
 
-/** The two same-round rules that move a keeper instead of refusing it. AF Commissioner. */
+/** The rule a keeper league uses when none is stored (owner, 2026-11-30). */
+export const DEFAULT_KEEPER_CONFLICT_RULE: KeeperSameRoundRule = 'lose_round_after'
+
+/** The two same-round rules that move a keeper instead of refusing it. Only `lose_round_before` needs AF Commissioner. */
 export const SAME_ROUND_RESOLVING_RULES: readonly KeeperSameRoundRule[] = ['lose_round_before', 'lose_round_after']
 
 function intOrNull(value: unknown): number | null {
@@ -69,7 +76,7 @@ export function resolveKeeperRules(league: {
     minCostRound: floor != null && floor >= 1 ? floor : null,
     sameRoundRule: SAME_ROUND.includes(league.keeperConflictRule as KeeperSameRoundRule)
       ? (league.keeperConflictRule as KeeperSameRoundRule)
-      : 'player_chooses',
+      : DEFAULT_KEEPER_CONFLICT_RULE,
   }
 }
 
