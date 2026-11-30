@@ -201,6 +201,23 @@ interface DraftSettings {
   superflex: boolean
   myPickSlot: number
   speed: DraftSpeed
+  /** Who can be drafted: everyone, rookies only (a rookie draft), or veterans only. */
+  playerPool?: MockPlayerPool
+}
+
+type MockPlayerPool = 'all' | 'rookie' | 'vet'
+
+const PLAYER_POOL_OPTIONS: Array<{ value: MockPlayerPool; label: string }> = [
+  { value: 'all', label: 'All players' },
+  { value: 'rookie', label: 'Rookies only' },
+  { value: 'vet', label: 'Veterans only' },
+]
+
+/** The pool the mock asks /api/mock-draft/adp for. A rookie pool is rookies only, in every sport. */
+export function mockPoolParam(playerPool: MockPlayerPool | undefined, isDynasty: boolean): 'rookie' | 'vet' | 'combined' {
+  if (playerPool === 'rookie') return 'rookie'
+  if (playerPool === 'vet') return 'vet'
+  return isDynasty ? 'combined' : 'vet'
 }
 
 interface DraftPick {
@@ -1600,7 +1617,7 @@ export default function MockDraftSleeperRoomClient({
 
   const loadPlayers = useCallback(async (nextSettings: DraftSettings): Promise<AvailablePlayer[]> => {
     const type = selectedLeague?.isDynasty ? 'dynasty' : 'redraft'
-    const pool = selectedLeague?.isDynasty ? 'combined' : 'vet'
+    const pool = mockPoolParam(nextSettings.playerPool, selectedLeague?.isDynasty === true)
     const params = new URLSearchParams({
       type,
       pool,
@@ -2123,6 +2140,26 @@ export default function MockDraftSleeperRoomClient({
                       ))}
                     </select>
                   </label>
+                  {selectedLeague?.isDynasty ? (
+                    <label className="block">
+                      <span className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.2em] text-white/40">Player pool</span>
+                      <select
+                        value={settings.playerPool ?? 'all'}
+                        onChange={(event) => {
+                          const value = event.target.value as MockPlayerPool
+                          setSettings((current) => ({ ...current, playerPool: value, ...(value === 'rookie' ? { rounds: Math.min(current.rounds, 4) } : {}) }))
+                        }}
+                        className="rounded-xl border border-white/10 bg-[#070b16] px-3 py-2 text-sm text-white focus:outline-none"
+                        data-testid="mock-draft-league-pool-select"
+                      >
+                        {PLAYER_POOL_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.value === 'rookie' ? 'Rookie draft (rookies only)' : option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : null}
                 </div>
               </div>
 
@@ -2292,6 +2329,14 @@ export default function MockDraftSleeperRoomClient({
                 options: SPEED_OPTIONS,
                 onChange: (value) => setSettings((current) => ({ ...current, speed: value })),
                 testPrefix: 'mock-draft-open-speed',
+              })}
+              {renderChipGroup({
+                label: 'Player pool',
+                value: settings.playerPool ?? 'all',
+                options: PLAYER_POOL_OPTIONS,
+                // A rookie draft is short: 4 rounds, as a dynasty league's rookie draft defaults to.
+                onChange: (value) => setSettings((current) => ({ ...current, playerPool: value, ...(value === 'rookie' ? { rounds: Math.min(current.rounds, 4) } : {}) })),
+                testPrefix: 'mock-draft-open-pool',
               })}
               {isFootballSport(settings.sport) ? (
                 renderChipGroup({

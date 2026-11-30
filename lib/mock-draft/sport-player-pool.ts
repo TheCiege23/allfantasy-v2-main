@@ -8,17 +8,20 @@ import { canonicalName } from '@/lib/draft-room/player-canonical-identity'
 import { loadNbaSurvivorRosterEligibility, nbaSurvivorPlayerIdMatches, type NbaRosterEligibility } from '@/lib/draft-room/nbaSurvivorRosterEligibility'
 import { loadLatestAveragedAdpRowsFromDb } from '@/lib/draft-room/getResolvedDraftPoolForLeague'
 import { COLLEGE_MOCK_POSITIONS, orderCollegeMockPool } from '@/lib/mock-draft/collegeMockPoolOrder'
+import { isRookieDraftEligible } from '@/lib/draft-room/dynastyRookieRule'
 
 export type SportAwareDraftPlayer = DraftPlayer & {
   sport: LeagueSport
   source: 'sports-player-pool'
   age?: number | null
+  /** Seasons of experience when the pool knows them (0 = rookie); feeds the rookie rule. */
+  yearsExp?: number | null
 }
 
 
 /** Pure selection used by the server loader and read-only production-data audits. */
 export function selectVerifiedNbaMockPlayers(
-  rows: readonly Pick<PoolPlayerRecord, 'full_name' | 'external_source_id' | 'position' | 'team_abbreviation' | 'age'>[],
+  rows: readonly (Pick<PoolPlayerRecord, 'full_name' | 'external_source_id' | 'position' | 'team_abbreviation' | 'age'> & { experience?: number | null })[],
   eligibility: NbaRosterEligibility,
   market: readonly { name: string; adp: number }[],
   limit: number,
@@ -44,7 +47,7 @@ export function selectVerifiedNbaMockPlayers(
     if (byName.has(key)) continue
     byName.set(key, {
       name: player.full_name, position, team: player.team_abbreviation ?? null,
-      playerId: id, sport, source: 'sports-player-pool', age: player.age ?? null,
+      playerId: id, sport, source: 'sports-player-pool', age: player.age ?? null, yearsExp: player.experience ?? null,
       adp: adpByName.get(key) ?? null, value: null,
     })
   }
@@ -62,7 +65,17 @@ export async function loadSportAwareDraftPlayerPool(params: {
   leagueId?: string | null
   limit: number
   format?: 'redraft' | 'dynasty'
+  /**
+   * A rookie mock draft: only players the league's rookie rule accepts (lib/draft-room/dynastyRookieRule.ts),
+   * the same rule a real rookie draft enforces. The whole pool is read first and cut after the filter,
+   * or a top-N-by-ADP cut leaves almost no rookies to filter.
+   */
+  rookiesOnly?: boolean
 }): Promise<SportAwareDraftPlayer[]> {
+  if (params.rookiesOnly) {
+    const everyone = await loadSportAwareDraftPlayerPool({ ...params, rookiesOnly: false, limit: Math.max(params.limit, 5000) })
+    return everyone.filter((p) => isRookieDraftEligible({ sport: p.sport, age: p.age, yearsExp: p.yearsExp }, p.sport)).slice(0, params.limit)
+  }
   const sport = normalizeToSupportedSport(params.sport)
   if (sport === 'NCAAF') return loadCollegeMockPool(params.limit)
   const fetchLimit = sport === 'NBA' ? 5000 : params.limit
@@ -90,6 +103,7 @@ export async function loadSportAwareDraftPlayerPool(params: {
       sport,
       source: 'sports-player-pool' as const,
       age: player.age ?? null,
+      yearsExp: player.experience ?? null,
     }))
     .filter((player) => Boolean(player.name))
 }
