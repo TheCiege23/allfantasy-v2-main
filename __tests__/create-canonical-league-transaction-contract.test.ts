@@ -511,7 +511,8 @@ describe('dynasty regular-season fallback is sport-aware', () => {
   it.each([
     ['NBA', {}, 4],
     ['NFL', { taxiSlots: 6 }, 6],
-    ['NHL', { taxiSlots: 6 }, 0], // no prospect pool: 0 whatever the request carried
+    ['NHL', { taxiSlots: 6 }, 6], // every sport has a taxi squad since 2026-11-30
+    ['MLB', {}, 4], // nothing chosen: the 4-spot default
   ])('%s dynasty writes the taxi squad size to the league column as well as the config', async (sport, conceptSetup, slots) => {
     const tx = buildTx()
     await createCanonicalLeagueInTransaction(

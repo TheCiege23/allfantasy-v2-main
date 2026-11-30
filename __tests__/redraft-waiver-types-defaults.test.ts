@@ -56,8 +56,15 @@ describe('redraft waiver default is FAAB in every default source', () => {
   })
 
   it('does not touch other formats', () => {
-    expect(getWaiverDefaults('NBA', 'dynasty').waiver_type).toBe('rolling')
-    expect(getWaiverDefaults('NHL', 'dynasty').waiver_type).toBe('reverse_standings')
+    expect(getWaiverDefaults('NBA', 'zombie').waiver_type).toBe('fcfs')
+    expect(getWaiverDefaults('NBA', 'devy').waiver_type).toBe(getWaiverDefaults('NBA').waiver_type)
+  })
+
+  // Owner's decision, 2026-11-30: dynasty takes redraft's waiver defaults (FAAB $100 and its run days).
+  it('dynasty takes the redraft default in every sport', () => {
+    for (const sport of ['NFL', 'NBA', 'NHL', 'MLB', 'NCAAB', 'SOCCER'] as const) {
+      expect(getWaiverDefaults(sport, 'dynasty')).toMatchObject({ waiver_type: 'faab', FAAB_budget_default: 100 })
+    }
   })
 
   // Owner's decision, 2026-11-20: keeper is redraft with keepers and takes its bidding default.
