@@ -14,6 +14,7 @@ import { normalizeSurvivorFoundationSettings } from '@/lib/survivor/normalizeSur
 import { SURVIVOR_TRIBE_CATALOG, tribeCrestUrl } from '@/lib/survivor/survivorTribeIdentity'
 import { getZombieJoinPreview } from '@/lib/zombie/zombieJoinPreview'
 import { resolveGuillotineSeatSummary } from '@/lib/guillotine/lateStartSeats'
+import { loadInviteLeagueCard } from '@/lib/league-join/inviteLeagueCard'
 
 export const dynamic = 'force-dynamic'
 
@@ -77,6 +78,8 @@ export async function GET(req: NextRequest) {
       zombie: await getZombieJoinPreview(result.preview.leagueId),
       careerBlocked,
       guillotineSeats: await resolveGuillotineSeatSummary(result.preview.leagueId).catch(() => null),
+      // The league and its draft, for the invite card (owner, 2026-11-30). A failed read drops the card only.
+      card: await loadInviteLeagueCard(result.preview.leagueId).catch(() => null),
     })
   }
 
@@ -111,6 +114,8 @@ export async function GET(req: NextRequest) {
       zombie: await getZombieJoinPreview(result.preview.leagueId),
       careerBlocked,
       guillotineSeats: await resolveGuillotineSeatSummary(result.preview.leagueId).catch(() => null),
+      // The league and its draft, for the invite card (owner, 2026-11-30). A failed read drops the card only.
+      card: await loadInviteLeagueCard(result.preview.leagueId).catch(() => null),
     })
   }
 

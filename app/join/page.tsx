@@ -1,5 +1,8 @@
 'use client'
 
+import { LeagueInviteCard } from '@/components/invite/LeagueInviteCard'
+import type { InviteLeagueCard as InviteLeagueCardData } from '@/lib/league-join/inviteLeagueCard'
+import { sportDisplayName } from '@/lib/league-settings-hub/sportProfile'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
@@ -14,7 +17,7 @@ import { SleeperTeamClaim } from '@/components/league-join/SleeperTeamClaim'
 import { formatGuillotineSeatLine, type GuillotineSeatSummary } from '@/lib/guillotine/lateStartSeatMath'
 import { ApprovedRequestJoin } from './ApprovedRequestJoin'
 
-type Preview = { leagueId: string; name: string | null; sport: string; requiresPassword: boolean; survivor?: SurvivorJoinPreview | null; zombie?: ZombieJoinPreview | null; guillotineSeats?: GuillotineSeatSummary | null }
+type Preview = { leagueId: string; name: string | null; sport: string; requiresPassword: boolean; survivor?: SurvivorJoinPreview | null; zombie?: ZombieJoinPreview | null; guillotineSeats?: GuillotineSeatSummary | null; card?: InviteLeagueCardData | null }
 
 
 export default function JoinByCodePage() {
@@ -216,7 +219,7 @@ export default function JoinByCodePage() {
           </h1>
           {preview?.name && (
             <p className="text-sm mb-4" style={{ color: 'var(--muted)' }}>
-              {preview.name} · {preview.sport}
+              {preview.name} · {sportDisplayName(preview.sport) ?? preview.sport}
             </p>
           )}
           <ClassGateNotice blocked={classBlocked} code={effectiveCode} tone="theme" />
@@ -270,9 +273,13 @@ export default function JoinByCodePage() {
     return (
       <div className="min-h-screen flex items-center justify-center mode-surface mode-readable">
         <div className="max-w-md mx-auto px-4 w-full" data-testid="league-join-signin">
-          <h1 className="text-xl font-bold mb-2" style={{ color: 'var(--text)' }}>
-            {preview.name ? `Join ${preview.name}` : 'Join this league'}
-          </h1>
+          {preview.card ? (
+            <div className="mb-4"><LeagueInviteCard name={preview.name} sport={preview.sport} card={preview.card} /></div>
+          ) : (
+            <h1 className="text-xl font-bold mb-2" style={{ color: 'var(--text)' }}>
+              {preview.name ? `Join ${preview.name}` : 'Join this league'}
+            </h1>
+          )}
           <p className="text-sm mb-4" style={{ color: 'var(--muted)' }}>
             Sign in or create a free account to join the league chat and get each week’s recap.
           </p>
@@ -301,13 +308,19 @@ export default function JoinByCodePage() {
     return (
       <div className="min-h-screen flex items-center justify-center mode-surface mode-readable">
         <div className="max-w-md mx-auto px-4 w-full">
-          <h1 className="text-xl font-bold mb-2" style={{ color: 'var(--text)' }}>
-            Join league
-          </h1>
-          {preview.name && (
-            <p className="text-sm mb-4" style={{ color: 'var(--muted)' }}>
-              {preview.name} · {preview.sport}
-            </p>
+          {preview.card ? (
+            <div className="mb-4"><LeagueInviteCard name={preview.name} sport={preview.sport} card={preview.card} /></div>
+          ) : (
+            <>
+              <h1 className="text-xl font-bold mb-2" style={{ color: 'var(--text)' }}>
+                Join league
+              </h1>
+              {preview.name && (
+                <p className="text-sm mb-4" style={{ color: 'var(--muted)' }}>
+                  {preview.name} · {sportDisplayName(preview.sport) ?? preview.sport}
+                </p>
+              )}
+            </>
           )}
           {preview.guillotineSeats ? (
             <p className="text-xs mb-4" style={{ color: 'var(--muted)' }} data-testid="guillotine-seat-line">
@@ -380,7 +393,7 @@ export default function JoinByCodePage() {
           </h1>
           {preview.name && (
             <p className="text-sm mb-2" style={{ color: 'var(--muted)' }}>
-              {preview.name} · {preview.sport}
+              {preview.name} · {sportDisplayName(preview.sport) ?? preview.sport}
             </p>
           )}
           <p className="text-sm mb-4" style={{ color: 'var(--muted)' }}>
@@ -415,7 +428,7 @@ export default function JoinByCodePage() {
           </h1>
           {preview.name && (
             <p className="text-sm mb-2" style={{ color: 'var(--muted)' }}>
-              {preview.name} · {preview.sport}
+              {preview.name} · {sportDisplayName(preview.sport) ?? preview.sport}
             </p>
           )}
           <p
