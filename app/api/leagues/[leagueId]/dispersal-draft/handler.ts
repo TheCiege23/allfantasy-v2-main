@@ -2,6 +2,7 @@
  * GET: Active dispersal draft for league, or null.
  * POST: Create dispersal draft (commissioner + entitlement + dynasty + orphans).
  */
+import { DISPERSAL_ORDER_MODES, type DispersalOrderMode } from '@/lib/dispersal-draft/types'
 import { canCommissionerAct } from '@/lib/league/commissionerAccess'
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
@@ -107,16 +108,18 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ leagueId: 
     let sourceRosterIds: string[]
     if (Array.isArray(body.sourceRosterIds) && body.sourceRosterIds.length > 0) {
       sourceRosterIds = [...new Set(body.sourceRosterIds.map(String))].filter((id) => orphanSet.has(id))
-      if (sourceRosterIds.length < 2) {
+      // ONE orphaned team is enough (2026-11-30): a single manager leaving is the common case, and it was
+      // refused here as "at least two".
+      if (sourceRosterIds.length < 1) {
         return NextResponse.json(
-          { error: 'Select at least two valid orphan source rosters for the asset pool.' },
+          { error: 'Select at least one orphaned team for the asset pool.' },
           { status: 400 }
         )
       }
     } else {
       sourceRosterIds = orphanIds
-      if (sourceRosterIds.length < 2) {
-        return NextResponse.json({ error: 'At least two orphan teams are required' }, { status: 400 })
+      if (sourceRosterIds.length < 1) {
+        return NextResponse.json({ error: 'There is no orphaned team to disperse.' }, { status: 400 })
       }
     }
 
@@ -145,7 +148,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ leagueId: 
       )
     }
 
-    const orderMode = body.orderMode === 'commissioner_set' ? 'commissioner_set' : 'randomized'
+    // Worst record first unless the commissioner asks otherwise (owner, 2026-11-30).
+    const orderMode: DispersalOrderMode = (DISPERSAL_ORDER_MODES as readonly string[]).includes(String(body.orderMode))
+      ? (body.orderMode as DispersalOrderMode)
+      : 'worst_first'
     const rawPick = typeof body.pickTimeSeconds === 'number' && Number.isFinite(body.pickTimeSeconds) ? body.pickTimeSeconds : 120
     const pickTimeSeconds = Math.max(0, Math.min(600, Math.floor(rawPick)))
     const autoPickOnTimeout = body.autoPickOnTimeout !== false

@@ -4,6 +4,24 @@
 
 export type DispersalScenario = 'orphan_teams' | 'league_downsizing'
 
+export const DISPERSAL_ORDER_MODES = ['worst_first', 'randomized', 'commissioner_set'] as const
+export type DispersalOrderMode = (typeof DISPERSAL_ORDER_MODES)[number]
+
+/** A pick that cannot be made as asked. `code` lets the route and the auto-pick tell the cases apart. */
+export type DispersalDropOption = { playerId: string; name: string; position: string | null }
+
+export class DispersalPickError extends Error {
+  constructor(
+    readonly code: 'DROP_REQUIRED' | 'INVALID_DROP' | 'PLAYER_GONE' | 'PICK_GONE',
+    message: string,
+    /** DROP_REQUIRED: the players this team may release, so the room can ask at once. */
+    readonly dropOptions: DispersalDropOption[] = [],
+  ) {
+    super(message)
+    this.name = 'DispersalPickError'
+  }
+}
+
 type DispersalAssetType = 'player' | 'draft_pick' | 'faab'
 
 export type DispersalAsset = {
@@ -28,6 +46,13 @@ export type DispersalAsset = {
 
   claimedByRosterId?: string | null
   claimedAt?: string | null
+  /**
+   * In a native league the claim was applied AT THE PICK (owner, 2026-11-30): the player or pick already
+   * sits with the claiming team, so completion must not move it again.
+   */
+  settled?: boolean
+  /** The player the claiming team released to make room for this one, at the pick. */
+  droppedPlayerId?: string | null
   isAvailable: boolean
 }
 
@@ -36,7 +61,8 @@ export type DispersalDraftConfig = {
   scenario: DispersalScenario
   sourceRosterIds: string[]
   participantRosterIds: string[]
-  orderMode: 'randomized' | 'commissioner_set'
+  /** `worst_first` (the default, owner 2026-11-30): worst record picks first, as in a rookie draft. */
+  orderMode: DispersalOrderMode
   manualOrder?: string[]
   pickTimeSeconds: number
   autoPickOnTimeout: boolean

@@ -1,3 +1,4 @@
+import { DispersalPickError } from '@/lib/dispersal-draft/types'
 import { canCommissionerAct } from '@/lib/league/commissionerAccess'
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
@@ -40,6 +41,8 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ leagueId: 
 }
 
 type PatchBody = {
+  /** A full roster's drop, named with the claim (owner, 2026-11-30). */
+  dropPlayerId?: string
   action?: string
   playerId?: string
   isAutoPick?: boolean
@@ -87,12 +90,15 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ leagueId:
       const rosterId = await getRosterIdForLeagueUser(leagueId, userId)
       if (!rosterId) return NextResponse.json({ error: 'No roster for user in this league' }, { status: 400 })
       try {
+        const dropPlayerId = typeof body.dropPlayerId === 'string' && body.dropPlayerId.trim() ? body.dropPlayerId.trim() : null
         const state = await DispersalDraftEngine.makePick(draftId, rosterId, pid, {
           isAutoPick: body.isAutoPick === true,
+          dropPlayerId,
         })
         const detail = await getDispersalDraftDetail(leagueId, draftId)
         return NextResponse.json({ state, detail })
       } catch (e) {
+        if (e instanceof DispersalPickError) return NextResponse.json({ error: e.message, code: e.code, dropOptions: e.dropOptions }, { status: 409 })
         console.error('[dispersal-draft/[draftId] PATCH make_pick]', e instanceof Error ? e.message : e, e instanceof Error ? e.stack : '')
         const msg = e instanceof Error ? e.message : 'Pick failed'
         return NextResponse.json({ error: msg }, { status: 400 })
@@ -135,6 +141,8 @@ type PostBody = {
   playerId?: string
   rosterId?: string
   isAutoPick?: boolean
+  /** A full roster's drop, named with the claim (owner, 2026-11-30). */
+  dropPlayerId?: string
 }
 
 /**
@@ -194,8 +202,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ leagueId: 
         ''
       if (!assetKey) return NextResponse.json({ error: 'assetId or playerId required' }, { status: 400 })
       if (!rosterIdToUse) return NextResponse.json({ error: 'Roster not found for user in this league' }, { status: 404 })
+      const dropPlayerId = typeof body.dropPlayerId === 'string' && body.dropPlayerId.trim() ? body.dropPlayerId.trim() : null
       const state = await DispersalDraftEngine.makePick(draftId, rosterIdToUse, assetKey, {
         isAutoPick: body.isAutoPick === true,
+        dropPlayerId,
       })
       return NextResponse.json(state)
     }
@@ -224,21 +234,27 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ leagueId: 
       if (!(await canCommissionerAct(leagueId, uid, 'league'))) {
         return NextResponse.json({ error: 'Only the commissioner or co-commissioner can force complete.' }, { status: 403 })
       }
-      await dispersalDraftClient.update({
-        where: { id: draftId, leagueId },
-        data: {
-          status: 'completed',
-          completedAt: new Date(),
-        },
-      })
-      await DispersalDraftEngine.completeDraft(draftId)
+      const forced = await DispersalDraftEngine.forceComplete(draftId, leagueId)
+      if (!forced.ok) return NextResponse.json({ error: forced.error, code: 'NOT_STARTED' }, { status: 409 })
       const state = await DispersalDraftEngine.getDraftState(draftId)
       if (!state) return NextResponse.json({ error: 'Draft not found' }, { status: 404 })
       return NextResponse.json(state)
     }
 
+    if (action === 'cancel') {
+      const ent = await requireEntitlement('commissioner_dispersal_draft')
+      if (ent instanceof NextResponse) return ent
+      if (!(await canCommissionerAct(leagueId, ent, 'league'))) {
+        return NextResponse.json({ error: 'Only the commissioner or co-commissioner can cancel the draft.' }, { status: 403 })
+      }
+      const cancelled = await DispersalDraftEngine.cancelDraft(draftId, leagueId)
+      if (!cancelled.ok) return NextResponse.json({ error: cancelled.error }, { status: 409 })
+      return NextResponse.json(await DispersalDraftEngine.getDraftState(draftId))
+    }
+
     return NextResponse.json({ error: `Unknown action: ${action ?? '(missing)'}` }, { status: 400 })
   } catch (err: unknown) {
+    if (err instanceof DispersalPickError) return NextResponse.json({ error: err.message, code: err.code, dropOptions: err.dropOptions }, { status: 409 })
     const e = err instanceof Error ? err : new Error(String(err))
     const msg = e.message ?? 'Internal error'
     console.error('[dispersal-draft/[draftId] POST]', msg, e?.stack)

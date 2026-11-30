@@ -12,8 +12,8 @@ import { prisma } from '@/lib/prisma'
 import { isOrphanPlatformUserId } from '@/lib/orphan-ai-manager/orphanRosterResolver'
 
 import { buildAssetPoolFromRosters } from './assetPoolBuilder'
-import { applyNativeDispersal, isNativeDispersalLeague } from './nativeDispersal'
-import type { DispersalAsset, DispersalDraftConfig, DispersalDraftState } from './types'
+import { applyNativeDispersal, isNativeDispersalLeague, settleNativeClaimAtPick, worstFirstDispersalOrder } from './nativeDispersal'
+import { DispersalPickError, type DispersalAsset, type DispersalDraftConfig, type DispersalDraftState } from './types'
 
 /**
  * The dispersal draft's own delegates. These were `any` while the models were missing from
@@ -367,6 +367,9 @@ export class DispersalDraftEngine {
       for (const p of participants) {
         if (!baseOrder.includes(p)) baseOrder.push(p)
       }
+    } else if (config.orderMode === 'worst_first') {
+      // Worst record first (owner's default, 2026-11-30); a league with no season to read is shuffled.
+      baseOrder = (await worstFirstDispersalOrder(prisma as never, config.leagueId, participants)) ?? shuffle(participants)
     } else {
       baseOrder = shuffle(participants)
     }
@@ -462,7 +465,7 @@ export class DispersalDraftEngine {
     draftId: string,
     rosterId: string,
     assetId: string,
-    opts?: { isAutoPick?: boolean }
+    opts?: { isAutoPick?: boolean; dropPlayerId?: string | null }
   ): Promise<DispersalDraftState> {
     const after = await prisma.$transaction(
       async (rawTx) => {
@@ -537,6 +540,19 @@ export class DispersalDraftEngine {
             assets.find((a) => a.id === assetId && a.isAvailable) ||
             assets.find((a) => (a.playerId === assetId || a.id === assetId) && a.isAvailable)
           if (!asset || !asset.isAvailable) throw new Error('Asset not available')
+
+          // A league AllFantasy runs applies the claim NOW, in this transaction (owner, 2026-11-30): a refusal
+          // (full roster with no drop, player already gone) rolls the whole pick back and the team picks again.
+          if (await isNativeDispersalLeague(rawTx, row.leagueId)) {
+            const settled = await settleNativeClaimAtPick(rawTx, {
+              leagueId: row.leagueId,
+              asset,
+              claimerRosterId: rosterId,
+              dropPlayerId: opts?.dropPlayerId ?? null,
+            })
+            asset.settled = settled.settled
+            asset.droppedPlayerId = settled.droppedPlayerId
+          }
 
           asset.isAvailable = false
           asset.claimedByRosterId = rosterId
@@ -636,12 +652,23 @@ export class DispersalDraftEngine {
     if (row.passedRosterIds.includes(rosterId)) throw new Error('You have passed out of this dispersal draft')
 
     const assets = parseAssetPool(row.assetPool)
-    const candidate =
-      assets.find((a) => a.isAvailable && a.assetType === 'player') ??
-      assets.find((a) => a.isAvailable && a.assetType === 'draft_pick') ??
-      assets.find((a) => a.isAvailable)
-    if (candidate) {
-      return DispersalDraftEngine.makePick(draftId, rosterId, candidate.id, { isAutoPick: true })
+    // Players first, then picks, then FAAB. A team whose roster is full never has a player dropped for it by
+    // the clock (owner, 2026-11-30): a refused player is passed over for a pick or FAAB, and a turn with
+    // nothing it can take is skipped below — the team stays in the draft.
+    const ordered = [
+      ...assets.filter((a) => a.isAvailable && a.assetType === 'player'),
+      ...assets.filter((a) => a.isAvailable && a.assetType === 'draft_pick'),
+      ...assets.filter((a) => a.isAvailable && a.assetType !== 'player' && a.assetType !== 'draft_pick'),
+    ]
+    let blockedBy: DispersalPickError | null = null
+    for (const candidate of ordered) {
+      if (blockedBy?.code === 'DROP_REQUIRED' && candidate.assetType === 'player') continue
+      try {
+        return await DispersalDraftEngine.makePick(draftId, rosterId, candidate.id, { isAutoPick: true })
+      } catch (error) {
+        if (!(error instanceof DispersalPickError)) throw error
+        blockedBy = blockedBy ?? error
+      }
     }
 
     const after = await prisma.$transaction(
@@ -668,7 +695,7 @@ export class DispersalDraftEngine {
             round,
             pickInRound,
             rosterId,
-            assetDisplayName: 'No assets left — turn skipped',
+            assetDisplayName: blockedBy?.code === 'DROP_REQUIRED' ? 'Roster full — turn skipped' : 'No assets left — turn skipped',
             isPassed: false,
             pickedAt: new Date(),
             isAutoPick: true,
@@ -814,6 +841,36 @@ export class DispersalDraftEngine {
         data: { dispersalDraftPasses: true },
       }),
     ])
+  }
+
+  /**
+   * The commissioner's "force complete". 🛑 It marked ANY draft completed, a `configuring` one with no picks
+   * too, and completion drops every unclaimed orphan player to free agency and zeroes the orphan's FAAB — so
+   * one click on a draft nobody had started wiped the orphaned team. Now only a draft that is running can be
+   * forced; one not started yet is cancelled instead (`cancelDraft`), which moves nothing. Idempotent.
+   */
+  static async forceComplete(draftId: string, leagueId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+    const claimed = await dispersalPrisma.dispersalDraft.updateMany({
+      where: { id: draftId, leagueId, status: 'in_progress' },
+      data: { status: 'completed', completedAt: new Date() },
+    })
+    if (claimed.count === 0) {
+      const row = await dispersalPrisma.dispersalDraft.findUnique({ where: { id: draftId }, select: { status: true } })
+      if (row?.status !== 'completed') {
+        return { ok: false, error: 'Only a draft that has started can be completed. Start it, or cancel it to change nothing.' }
+      }
+    }
+    await DispersalDraftEngine.completeDraft(draftId)
+    return { ok: true }
+  }
+
+  /** Cancel a draft that has not started: nothing has moved, so nothing is undone. */
+  static async cancelDraft(draftId: string, leagueId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+    const cancelled = await dispersalPrisma.dispersalDraft.updateMany({
+      where: { id: draftId, leagueId, status: { in: ['pending', 'configuring'] } },
+      data: { status: 'cancelled' },
+    })
+    return cancelled.count === 1 ? { ok: true } : { ok: false, error: 'Only a draft that has not started can be cancelled.' }
   }
 
   static async completeDraft(draftId: string): Promise<void> {

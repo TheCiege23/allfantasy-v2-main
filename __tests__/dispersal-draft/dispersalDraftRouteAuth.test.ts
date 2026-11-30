@@ -65,7 +65,7 @@ describe('POST: a named roster must be the caller’s own', () => {
     expect((await POST(req('POST', { action: 'make_pick', assetId: 'a1' }), ctx)).status).toBe(200)
     expect((await POST(req('POST', { action: 'make_pick', rosterId: 'r-me', assetId: 'a1' }), ctx)).status).toBe(200)
     expect(m.makePick).toHaveBeenCalledTimes(2)
-    expect(m.makePick).toHaveBeenCalledWith('d1', 'r-me', 'a1', { isAutoPick: false })
+    expect(m.makePick).toHaveBeenCalledWith('d1', 'r-me', 'a1', { isAutoPick: false, dropPlayerId: null })
     // Its own team needs no second check: the claim lookup already resolved it.
     expect(m.canSubmit).not.toHaveBeenCalled()
   })

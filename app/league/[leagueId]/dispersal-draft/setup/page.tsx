@@ -85,7 +85,7 @@ export default function DispersalDraftSetupPage() {
   const [preview, setPreview] = useState<PreviewResponse | null>(null)
   const [previewLoading, setPreviewLoading] = useState(false)
 
-  const [orderMode, setOrderMode] = useState<'randomized' | 'commissioner_set'>('randomized')
+  const [orderMode, setOrderMode] = useState<'worst_first' | 'randomized' | 'commissioner_set'>('worst_first')
   const [participantOrder, setParticipantOrder] = useState<string[]>([])
   const [participantLabels, setParticipantLabels] = useState<Record<string, string>>({})
   const [pickTimeSeconds, setPickTimeSeconds] = useState(120)
@@ -182,8 +182,9 @@ export default function DispersalDraftSetupPage() {
   }, [leagueId])
 
   useEffect(() => {
-    if (orphanPayload != null && orphanPayload.orphanCount < 2) {
-      toast.error('Dispersal draft needs at least 2 orphaned teams.')
+    // One orphaned team is enough (2026-11-30).
+    if (orphanPayload != null && orphanPayload.orphanCount < 1) {
+      toast.error('There is no orphaned team to disperse.')
       router.replace(`/league/${leagueId}`)
     }
   }, [orphanPayload, leagueId, router])
@@ -191,8 +192,8 @@ export default function DispersalDraftSetupPage() {
   useEffect(() => {
     if (!orphanPayload) return
     if (scenario !== 'orphan_teams') return
-    if (orphanPayload.orphanCount >= 2) return
-    toast.error('At least two orphaned teams are required for a dispersal draft.')
+    if (orphanPayload.orphanCount >= 1) return
+    toast.error('There is no orphaned team to disperse.')
     router.replace(`/league/${leagueId}`)
   }, [orphanPayload, scenario, leagueId, router])
 
@@ -219,8 +220,8 @@ export default function DispersalDraftSetupPage() {
 
   const runPreview = async (): Promise<boolean> => {
     const sourceRosterIds = [...sourceIds]
-    if (sourceRosterIds.length < 2) {
-      toast.error('Select at least two source teams.')
+    if (sourceRosterIds.length < 1) {
+      toast.error('Select at least one orphaned team.')
       return false
     }
     setPreviewLoading(true)
@@ -246,7 +247,7 @@ export default function DispersalDraftSetupPage() {
   const canContinueFrom1 = scenario !== null
   const canContinueFrom2 = sourceIds.size >= 2
   const canContinueFrom3 = preview != null
-  const canContinueFrom4 = orderMode === 'randomized' || participantOrder.length > 0
+  const canContinueFrom4 = orderMode !== 'commissioner_set' || participantOrder.length > 0
 
   const onDragEnd = (event: DragEndEvent) => {
     const { active, over } = event
@@ -461,6 +462,16 @@ export default function DispersalDraftSetupPage() {
               <input
                 type="radio"
                 name="om"
+                checked={orderMode === 'worst_first'}
+                onChange={() => setOrderMode('worst_first')}
+                data-testid="dispersal-order-worst-first"
+              />
+              Worst record first (recommended)
+            </label>
+            <label className="mt-1 flex items-center gap-2 text-xs">
+              <input
+                type="radio"
+                name="om"
                 checked={orderMode === 'randomized'}
                 onChange={() => setOrderMode('randomized')}
               />
@@ -526,7 +537,7 @@ export default function DispersalDraftSetupPage() {
           <ul className="space-y-1 text-xs text-white/70">
             <li>Scenario: {scenario ?? '—'}</li>
             <li>Sources: {sourceIds.size} rosters</li>
-            <li>Order: {orderMode === 'randomized' ? 'Randomized' : 'Manual'}</li>
+            <li>Order: {orderMode === 'worst_first' ? 'Worst record first' : orderMode === 'randomized' ? 'Randomized' : 'Manual'}</li>
             <li>
               Timer: {pickTimeSeconds === 0 ? 'No limit' : `${pickTimeSeconds}s`} · Auto-pick:{' '}
               {autoPickOnTimeout ? 'On' : 'Off'}
