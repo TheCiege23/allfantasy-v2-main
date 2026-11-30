@@ -257,7 +257,7 @@ describe('dynasty detail strings', () => {
   it('every new key has English and Spanish, with matching placeholders and no «waiver» in Spanish', async () => {
     const { translations } = await import('@/lib/i18n/translations')
     const keys = Object.keys(translations.en).filter((k) => /^dynasty\.(pickChip|lineup|badge|lottery|history)\./.test(k))
-    expect(keys.length).toBe(25)
+    expect(keys.length).toBe(28)
     const ph = (s: string) => [...s.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]).sort()
     for (const k of keys) {
       const es = translations.es[k]

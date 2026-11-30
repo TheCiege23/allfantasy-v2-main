@@ -35,7 +35,21 @@ export function readTaxiAutoPlaceRookies(settings: unknown): boolean {
 }
 
 /** A row finalization just created, in pick order. */
-export type DraftedRookieRow = { rowId: string; rosterId: string }
+export type DraftedRookieRow = { rowId: string; rosterId: string; playerId?: string }
+
+/** A Fantrax-only MLB/NHL prospect (minors, junior, unsigned), drafted as `fantrax:<id>`. */
+export const isFantraxProspectId = (playerId: string | null | undefined): boolean => String(playerId ?? '').startsWith('fantrax:')
+
+/**
+ * The drafted rows that go to taxi: every pick of a rookie draft, as before; in any OTHER draft, only Fantrax
+ * prospects (owner, 2026-11-30: "use taxi as the stash" for MLB/NHL devy). A minor leaguer cannot score, and before
+ * this a prospect taken in a rookie-labelled draft without the rookies-only pool sat on the bench, counted against
+ * the active roster.
+ */
+export function rowsForTaxiPlacement(playerPool: string | null | undefined, rows: readonly DraftedRookieRow[]): DraftedRookieRow[] {
+  if (playerPool === 'rookies_only') return [...rows]
+  return rows.filter((r) => isFantraxProspectId(r.playerId))
+}
 
 /** PURE: the rows to move, given each team's players already on its taxi squad. */
 export function planRookieTaxiPlacement(input: {
