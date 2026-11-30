@@ -5,6 +5,7 @@ import { computeKeeperEligibility } from './eligibilityEngine'
 import { isWaiverCostLabel, placeTeamKeepers, placedKeeperLabel, readWaiverStack, resolveKeeperRules } from './keeperRules'
 import { chooseBestValueKeepers, readMissedDeadlineRule, type BestValueCandidate } from './missedDeadline'
 import { loadKeeperMarketRanks, type KeeperMarketRankOptions, type MarketRankLookup } from './keeperMarketValues'
+import { resolveKeeperSourceRoster } from './keeperSourceRoster'
 
 /**
  * Apply the league's missed-deadline rule (./missedDeadline) as keepers lock: every team with no
@@ -118,10 +119,35 @@ export async function applyMissedDeadlineRule(
     return { rule, applied: [], skippedReason: 'no_market_values' }
   }
 
-  let eligibility = await db.keeperEligibility.findMany({ where: { leagueId, seasonId } })
+  /*
+   * 🛑 THE WINDOW'S ROSTERS ARE NEXT SEASON'S EMPTY SHELLS. Silence is judged on them (that is where a
+   * manager's records and "keep nobody" marker are written), but the players a silent team can keep, and
+   * the eligibility rows that price them, are on the owner's roster in the season just played — the map a
+   * manager's own save already uses (lib/keeper/keeperSourceRoster.ts). Reading the shells found no players,
+   * so "keep the best values" kept nobody in every real window. Records are still written under the window's
+   * season and roster, exactly as a manager's save writes them.
+   */
+  const sourceOf = new Map<string, { seasonId: string; rosterId: string | null; mapped: boolean }>()
+  for (const r of silent) sourceOf.set(r.id, await resolveKeeperSourceRoster({ leagueId, seasonId, rosterId: r.id }, db))
+  const sourceSeasonId = [...sourceOf.values()].find((s) => s.mapped)?.seasonId ?? seasonId
+  const mappedRosterIds = [...sourceOf.values()].flatMap((s) => (s.mapped && s.rosterId ? [s.rosterId] : []))
+  const mappedPlayers = mappedRosterIds.length
+    ? await db.redraftRosterPlayer.findMany({ where: { rosterId: { in: mappedRosterIds } } })
+    : []
+  const sourcePlayersFor = (roster: (typeof silent)[number]) => {
+    const src = sourceOf.get(roster.id)
+    if (!src?.mapped) return roster.players
+    return src.rosterId ? mappedPlayers.filter((p) => p.rosterId === src.rosterId) : []
+  }
+  const sourceRosterIdFor = (roster: (typeof silent)[number]) => {
+    const src = sourceOf.get(roster.id)
+    return src?.mapped ? src.rosterId : roster.id
+  }
+
+  let eligibility = await db.keeperEligibility.findMany({ where: { leagueId, seasonId: sourceSeasonId } })
   if (!eligibility.length) {
-    await computeKeeperEligibility(leagueId, seasonId)
-    eligibility = await db.keeperEligibility.findMany({ where: { leagueId, seasonId } })
+    await computeKeeperEligibility(leagueId, sourceSeasonId)
+    eligibility = await db.keeperEligibility.findMany({ where: { leagueId, seasonId: sourceSeasonId } })
   }
   const rules = resolveKeeperRules(league)
   const latestDraft = await db.draftSession.findFirst({ where: { leagueId }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { rounds: true } })
@@ -131,10 +157,12 @@ export async function applyMissedDeadlineRule(
   const applied: MissedDeadlineOutcome['applied'] = []
   let anyRanked = false
   for (const roster of silent) {
-    const live = roster.players.filter((p) => !p.droppedAt)
+    const sourceRosterId = sourceRosterIdFor(roster)
+    if (!sourceRosterId) continue // no roster last season (joined for the new year): nothing to keep
+    const live = sourcePlayersFor(roster).filter((p) => !p.droppedAt)
     const byId = new Map(live.map((p) => [p.playerId, p]))
     const candidates: BestValueCandidate[] = eligibility
-      .filter((e) => e.rosterId === roster.id && e.isEligible && byId.has(e.playerId))
+      .filter((e) => e.rosterId === sourceRosterId && e.isEligible && byId.has(e.playerId))
       .map((e) => {
         const p = byId.get(e.playerId)!
         return {

@@ -18,6 +18,8 @@ const db = vi.hoisted(() => {
     leagueAuditLog: { findMany: vi.fn(async () => state.marks), create: vi.fn(async () => ({})) },
     keeperEligibility: { findMany: vi.fn(async () => state.eligibility) },
     draftSession: { findFirst: vi.fn(async () => ({ rounds: 15 })) },
+    // No keeper window on these ids: they already hold the season just played (lib/keeper/keeperSourceRoster.ts).
+    keeperSelectionSession: { findFirst: vi.fn(async () => null) },
   }
   return { state, prisma }
 })
