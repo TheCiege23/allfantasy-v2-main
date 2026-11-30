@@ -30,6 +30,8 @@ export function NativeLeaguePageScreen(props: {
         dropdown"). The schedule is generated when the draft ends; nothing is fetched before then.
       */}
       <LeagueWeekMatchups leagueId={league.id} noSchedule={noScheduleYet(league)} startWeek={typeof league.currentWeek === 'number' && league.currentWeek > 0 ? league.currentWeek : 1} />
+      {/* The week's storyline and the draft recap, once there is one (owner, 2026-11-29: free for every member). */}
+      {noScheduleYet(league) ? null : <LeagueStories leagueId={league.id} />}
       {/* Each screen carries its own title ("Standings & playoffs", "Activity"); a second heading here said it twice. */}
       <section aria-label="Standings">
         <NativeStandingsScreen league={league} isCommissioner={isCommissioner} onSelectTab={onSelectTab} teams={teams} />
@@ -50,6 +52,64 @@ export function NativeLeaguePageScreen(props: {
 }
 
 export { noScheduleYet }
+
+type StoriesPayload = {
+  weekly: { week: number | null; title: string; summary: string; body: string | null } | null
+  draftRecap: { title: string; summary: string } | null
+}
+
+/**
+ * The League page's story section: the latest weekly storyline (written when a week's games are all final,
+ * lib/redraft/weeklyStoryline.ts) and the draft recap. Shows nothing until there is one of them.
+ */
+function LeagueStories({ leagueId }: { leagueId: string }) {
+  const [data, setData] = useState<StoriesPayload | null>(null)
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    let alive = true
+    fetch(`/api/leagues/${encodeURIComponent(leagueId)}/stories`, { cache: 'no-store' })
+      .then((r) => (r.ok ? (r.json() as Promise<StoriesPayload>) : null))
+      .then((d) => { if (alive) setData(d) })
+      .catch(() => { if (alive) setData(null) })
+    return () => { alive = false }
+  }, [leagueId])
+  if (!data || (!data.weekly && !data.draftRecap)) return null
+  const lines = data.weekly?.body ? data.weekly.body.split('\n').filter(Boolean) : []
+  return (
+    <section aria-labelledby="nls-lp-stories" data-testid="league-page-stories">
+      <div className="nls-lp-headrow">
+        <h2 id="nls-lp-stories" className="nls-lp-head">League story</h2>
+      </div>
+      {data.weekly ? (
+        <article className="nls-card" data-tone="accent" data-testid="league-page-weekly-story">
+          {/* The title already names the week. */}
+          <div className="nls-label">Weekly story</div>
+          <h3 className="nls-lp-story-title">{data.weekly.title}</h3>
+          <p>{data.weekly.summary}</p>
+          {lines.length > 0 ? (
+            <>
+              {open ? (
+                <ul className="nls-lp-story-lines">
+                  {lines.map((l) => <li key={l}>{l}</li>)}
+                </ul>
+              ) : null}
+              <button type="button" className="nls-btn" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+                {open ? 'Less' : 'The week in full'}
+              </button>
+            </>
+          ) : null}
+        </article>
+      ) : null}
+      {data.draftRecap ? (
+        <article className="nls-card" data-testid="league-page-draft-recap">
+          <div className="nls-label">Draft recap</div>
+          <h3 className="nls-lp-story-title">{data.draftRecap.title}</h3>
+          <p>{data.draftRecap.summary}</p>
+        </article>
+      ) : null}
+    </section>
+  )
+}
 
 function LeagueWeekMatchups({ leagueId, noSchedule = false, startWeek = 1 }: { leagueId: string; noSchedule?: boolean; startWeek?: number }) {
   const [data, setData] = useState<LeagueWeekCards | null>(null)

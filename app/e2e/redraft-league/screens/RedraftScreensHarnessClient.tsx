@@ -1,5 +1,6 @@
 'use client'
 
+import { buildWeeklyStoryline } from '@/lib/redraft/weeklyStoryline'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { LeagueTeam } from '@prisma/client'
 import type { LeagueTeamSlot, UserLeague } from '@/app/dashboard/types'
@@ -83,6 +84,25 @@ function installFixtureFetch(sport: HarnessSport, stage: HarnessStage) {
     if (path.endsWith('/scoring/matchups')) return json(scoreboardResponse(s))
     if (path.endsWith('/scoring/standings')) return json(standingsResponse(s))
     if (path.endsWith('/week-cards')) return json(weekCardsResponse(s))
+    // The League page's story section: a real build from SAMPLE results (lib/redraft/weeklyStoryline.ts).
+    if (path.endsWith('/stories')) {
+      const story = buildWeeklyStoryline({
+        leagueName: 'Sunday Night Redraft',
+        week: SPORTS[s].week - 1,
+        games: [
+          { home: MANAGERS[1], away: MANAGERS[2], homeScore: SPORTS[s].pts * 9.1, awayScore: SPORTS[s].pts * 7.4, homeWinsBefore: 1, awayWinsBefore: 4 },
+          { home: MANAGERS[0], away: MANAGERS[3], homeScore: SPORTS[s].pts * 11.6, awayScore: SPORTS[s].pts * 6.2, homeWinsBefore: 4, awayWinsBefore: 2 },
+        ],
+        standings: [
+          { team: MANAGERS[0], wins: 5, losses: 3, ties: 0, pointsFor: 1042.6, streak: 'W3' },
+          { team: MANAGERS[3], wins: 3, losses: 5, ties: 0, pointsFor: 880.1, streak: 'L3' },
+        ],
+      })
+      return json({
+        weekly: story ? { week: SPORTS[s].week - 1, season: 2026, ...story, updatedAt: new Date().toISOString() } : null,
+        draftRecap: { title: 'Sunday Night Redraft draft recap', summary: `Sunday Night Redraft completed a ${s} draft. Best value: a mid-round pick returned 12.0 value points vs ADP.`, updatedAt: new Date().toISOString() },
+      })
+    }
     if (path.endsWith('/chat/moves')) return json(activityResponse(s))
     if (path.endsWith('/season-forecast')) return json(forecastResponse())
     if (path.endsWith('/scoring/playoff-seeds')) return json(seedsResponse())

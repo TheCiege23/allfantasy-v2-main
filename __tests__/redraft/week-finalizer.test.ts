@@ -251,6 +251,33 @@ describe('finalizeRedraftWeek', () => {
     expect(result).toMatchObject({ finalized: true, matchupsFinal: 2 })
   })
 
+  // 2026-11-29: the League page's weekly storyline is written on the same all-final gate, and never fails the week.
+  it('writes the weekly storyline only after every matchup is final', async () => {
+    const notifyResults = vi.fn(async () => {})
+    const writeStoryline = vi.fn(async () => true)
+    const finished = makePrisma({ matchupsAfter: [{ status: 'final' }, { status: 'final' }] })
+    await finalizeRedraftWeek(
+      { seasonId: 'season-1', week: 2 },
+      { prisma: finished.prisma, now: () => AFTER_GRACE, recalculateMatchups: recalc as any, enqueueTankingScan: vi.fn(async () => {}), notifyResults, writeStoryline },
+    )
+    expect(writeStoryline).toHaveBeenCalledWith(finished.prisma, 'season-1', 2)
+
+    writeStoryline.mockClear()
+    const incomplete = makePrisma({ matchupsAfter: [{ status: 'final' }, { status: 'scheduled' }] })
+    await finalizeRedraftWeek(
+      { seasonId: 'season-1', week: 2 },
+      { prisma: incomplete.prisma, now: () => AFTER_GRACE, recalculateMatchups: recalc as any, enqueueTankingScan: vi.fn(async () => {}), notifyResults, writeStoryline },
+    )
+    expect(writeStoryline).not.toHaveBeenCalled()
+
+    const again = makePrisma({ matchupsAfter: [{ status: 'final' }, { status: 'final' }] })
+    const result = await finalizeRedraftWeek(
+      { seasonId: 'season-1', week: 2 },
+      { prisma: again.prisma, now: () => AFTER_GRACE, recalculateMatchups: recalc as any, enqueueTankingScan: vi.fn(async () => {}), notifyResults, writeStoryline: vi.fn(async () => { throw new Error('db down') }) },
+    )
+    expect(result).toMatchObject({ finalized: true })
+  })
+
   it('best ball: the bench scores too, so it is sealed with the starters (IR and taxi are not)', async () => {
     const { prisma, calls } = makePrisma({
       league: { bestBallMode: true, leagueType: 'best_ball', leagueVariant: null },

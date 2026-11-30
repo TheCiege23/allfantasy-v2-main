@@ -867,6 +867,15 @@ export async function syncCompletedDraftToRedraftSeason(
     payload: { seasonId: season.id, season: season.season ?? undefined },
   })
 
+  // The League page's draft recap, once per draft (lib/league/format-artifact-service.ts). Best-effort: a recap that
+  // could not be written never undoes a finalized draft.
+  try {
+    const { ensureDraftRecapArtifact } = await import('@/lib/league/format-artifact-service')
+    await ensureDraftRecapArtifact(leagueId, session.id)
+  } catch (error) {
+    console.warn('[finalizeDraftToRedraftSeason] draft recap not written', { leagueId, error: error instanceof Error ? error.message : String(error) })
+  }
+
   return {
     skipped: false,
     seasonId: season.id,

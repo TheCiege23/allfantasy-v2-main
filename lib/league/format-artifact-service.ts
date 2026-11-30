@@ -171,7 +171,10 @@ export async function generateDraftRecapArtifact(leagueId: string) {
     leagueId,
     draftSessionId: session?.id ?? null,
     title: `${recap.leagueName ?? 'League'} draft recap`,
-    summary: recap.sections.leagueNarrativeRecap,
+    // The draft's shape, then its best value and biggest reach — the part a league talks about (2026-11-29).
+    summary: [recap.sections.leagueNarrativeRecap, (recap.sections as { bestWorstValueExplanation?: string }).bestWorstValueExplanation]
+      .filter(Boolean)
+      .join(' '),
     sections: recap.sections,
     metadata: {
       sport: recap.sport,
@@ -189,6 +192,17 @@ export async function generateDraftRecapArtifact(leagueId: string) {
   return prismaAny.draftRecap.create({
     data: payload,
   })
+}
+
+/**
+ * The draft recap, once per draft (2026-11-29). `generateDraftRecapArtifact` had no caller, so no native league ever
+ * had a recap to show. The draft finalizer calls this; it re-runs on many requests, so it writes only when this draft
+ * session has no recap yet.
+ */
+export async function ensureDraftRecapArtifact(leagueId: string, draftSessionId: string | null): Promise<boolean> {
+  const existing = await prismaAny.draftRecap.findFirst({ where: { leagueId, draftSessionId }, select: { id: true } })
+  if (existing) return false
+  return Boolean(await generateDraftRecapArtifact(leagueId))
 }
 
 export async function generateLeagueConstitutionArtifact(leagueId: string) {

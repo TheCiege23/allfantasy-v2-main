@@ -3,6 +3,7 @@
  * Deterministic recap cards + optional AI rewrite layer can consume this payload.
  */
 
+import { sportDisplayName } from '@/lib/league-settings-hub/sportProfile'
 import { buildPostDraftSummary } from './PostDraftAutomationService'
 import { getDraftResults } from '@/lib/post-draft-manager-ranking'
 import type { PostDraftRecapSections, TeamGradeExplanationEntry } from './types'
@@ -119,7 +120,8 @@ export async function buildDeterministicPostDraftRecap(
   ].join(' ')
 
   const leagueNarrativeRecap = [
-    `${summary.leagueName ?? 'League'} completed a ${summary.rounds}-round ${summary.sport} draft with ${summary.pickCount} picks.`,
+    // "a 13-round College Basketball draft", not "NCAAB" (2026-11-29: the recap now shows on the League page).
+    `${summary.leagueName ?? 'League'} completed a ${summary.rounds}-round ${sportDisplayName(summary.sport) ?? summary.sport} draft with ${summary.pickCount} picks.`,
     `Draft format: ${summary.draftType}.`,
     `Position distribution: ${Object.entries(summary.byPosition)
       .sort((a, b) => b[1] - a[1])
