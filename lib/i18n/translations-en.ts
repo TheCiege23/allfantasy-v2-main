@@ -3453,6 +3453,9 @@ export const translationsEn: Record<string, string> = {
 "dynastyWarRoom.prospects.title": "Free NHL prospects (unranked)",
 "dynastyWarRoom.prospects.note":
   "Prospects have no value, ADP or age, so they are not ranked or recommended. They are listed after the recommended adds.",
+"dynastyWarRoom.prospects.titleSoccer": "Free academy prospects (unranked)",
+"dynastyWarRoom.prospects.noteSoccer":
+  "Academy (U21) prospects from England's Premier League 2, 2024-25 season. They have no value, ADP or projection, so they are not ranked or recommended. They are listed after the recommended adds.",
 "dynastyWarRoom.prospects.listHint":
   "Showing {{listed}} of {{total}} free prospects. Find the rest by name in the league's free-agent list.",
 "draftRoom.playerPanel.rookieFilterFallbackTitle": "Rookie filter unavailable for this sport",

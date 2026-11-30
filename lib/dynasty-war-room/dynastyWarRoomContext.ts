@@ -36,6 +36,7 @@ import { identityNameKey } from '@/lib/redraft/rosterGameLogIdBridge'
 import {
   fetchDynastyFreeAgentPool,
   fetchDynastyNhlProspectFreeAgents,
+  fetchDynastySoccerYouthFreeAgents,
   fetchDynastyValueByKey,
   dynastyRosteredKeys,
 } from './dynastyFreeAgentPool'
@@ -470,11 +471,11 @@ export async function buildDynastyWarRoomContext(
     const k = identityNameKey(fa.playerName)
     if (k) poolNames.add(k)
   }
-  const prospectFreeAgents = await fetchDynastyNhlProspectFreeAgents(prisma as never, {
-    league: { sport, isDynasty: league.isDynasty, leagueType: league.leagueType },
-    rosteredIds,
-    poolNames,
-  })
+  // NHL dynasty: Fantrax prospects; SOCCER dynasty: academy youth (each returns null for every other league).
+  const prospectLeague = { sport, isDynasty: league.isDynasty, leagueType: league.leagueType }
+  const prospectFreeAgents =
+    (await fetchDynastyNhlProspectFreeAgents(prisma as never, { league: prospectLeague, rosteredIds, poolNames })) ??
+    (await fetchDynastySoccerYouthFreeAgents(prisma as never, { league: prospectLeague, rosteredIds, poolNames }))
   if (prospectFreeAgents) freeAgents.push(...prospectFreeAgents.prospects)
 
   // --- availability contract ---
