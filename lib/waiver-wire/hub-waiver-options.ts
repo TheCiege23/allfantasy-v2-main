@@ -21,6 +21,8 @@ export const HUB_WAIVER_OPTION_KEYS = [
   'waiverFaabRollover',
   'waiverHoldHoursByPosition',
   'waiverBenchDropsAfterLock',
+  'waiverDynastyOffseasonRule',
+  'waiverDynastyOpenDate',
 ] as const
 
 /**
@@ -75,7 +77,7 @@ export function isFreeAgencyOnly(waiverType: string | null | undefined, waiverHo
  * Offseason rule (`waiverEngineConfig.offseason_waiver_rules`), between the season's end and next
  * season's draft. `closed` (the default) keeps waivers and free agency shut, which is what the
  * lifecycle gate already did; `fcfs` opens first-come free agency with no claims and no waiver period.
- * A dynasty-family league is not governed by it: its offseason stays open (leagueLifecycleService).
+ * A dynasty-family league is not governed by it: it has its own rule, DYNASTY_OFFSEASON_WAIVER_RULES below.
  */
 export const OFFSEASON_WAIVER_RULES = ['closed', 'fcfs'] as const
 export type OffseasonWaiverRule = (typeof OFFSEASON_WAIVER_RULES)[number]
@@ -90,6 +92,37 @@ export type PlayoffWaiverRule = (typeof PLAYOFF_WAIVER_RULES)[number]
 
 export function readOffseasonWaiverRule(stored: unknown): OffseasonWaiverRule {
   return String(stored ?? '').trim().toLowerCase() === 'fcfs' ? 'fcfs' : 'closed'
+}
+
+/**
+ * A DYNASTY-family league's offseason rule, year two and later (`waiverEngineConfig.dynasty_offseason_waivers`).
+ * Owner's decision 2026-11-30: the commissioner picks one of three, and moves while open run exactly as in
+ * season (the league's own waiver type and waiver period).
+ *   `after_rookie_draft` (default) — no claims and no adds from the season's end until the rookie draft is
+ *                                    done, so nobody takes the rookie class off waivers before it is drafted.
+ *   `open`                         — claims and adds all offseason, including while the rookie draft is pending.
+ *   `on_date`                      — closed until a month and day the commissioner picks
+ *                                    (`dynasty_waivers_open_date`, "MM-DD", in the league's timezone).
+ * A brand-new league is never governed by it: no claims and no adds before its first draft.
+ */
+export const DYNASTY_OFFSEASON_WAIVER_RULES = ['after_rookie_draft', 'open', 'on_date'] as const
+export type DynastyOffseasonWaiverRule = (typeof DYNASTY_OFFSEASON_WAIVER_RULES)[number]
+
+export function readDynastyOffseasonWaiverRule(stored: unknown): DynastyOffseasonWaiverRule {
+  const v = String(stored ?? '').trim().toLowerCase()
+  return v === 'open' || v === 'on_date' ? v : 'after_rookie_draft'
+}
+
+const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+
+/** A valid "MM-DD" (Feb 29 allowed), or null. */
+export function readDynastyWaiverOpenDate(stored: unknown): string | null {
+  const m = /^(\d{2})-(\d{2})$/.exec(String(stored ?? '').trim())
+  if (!m) return null
+  const month = Number(m[1])
+  const day = Number(m[2])
+  if (month < 1 || month > 12 || day < 1 || day > DAYS_IN_MONTH[month - 1]!) return null
+  return `${m[1]}-${m[2]}`
 }
 
 export function readPlayoffWaiverRule(stored: unknown): PlayoffWaiverRule {
@@ -143,6 +176,9 @@ type HubWaiverOptions = {
    * game has started be dropped. Unset or false = no (owner's default, 2026-11-25).
    */
   benchDropsAfterLock?: boolean
+  dynastyOffseasonRule?: DynastyOffseasonWaiverRule
+  /** "MM-DD", or null to clear it. */
+  dynastyOpenDate?: string | null
 }
 
 /**
@@ -225,6 +261,24 @@ export function parseHubWaiverOptions(
     options.benchDropsAfterLock = body.waiverBenchDropsAfterLock
   }
 
+  if (body.waiverDynastyOffseasonRule !== undefined) {
+    const v = body.waiverDynastyOffseasonRule
+    if (typeof v !== 'string' || !(DYNASTY_OFFSEASON_WAIVER_RULES as readonly string[]).includes(v)) {
+      return { ok: false, error: 'Invalid waiverDynastyOffseasonRule' }
+    }
+    options.dynastyOffseasonRule = v as DynastyOffseasonWaiverRule
+  }
+
+  if (body.waiverDynastyOpenDate !== undefined) {
+    const v = body.waiverDynastyOpenDate
+    if (v === null || v === '') options.dynastyOpenDate = null
+    else {
+      const date = readDynastyWaiverOpenDate(v)
+      if (!date) return { ok: false, error: 'The waiver opening date must be a real month and day (MM-DD).' }
+      options.dynastyOpenDate = date
+    }
+  }
+
   if (body.waiverHoldHoursByPosition !== undefined) {
     const parsed = parseHoldHoursByPositionInput(body.waiverHoldHoursByPosition)
     if (!parsed.ok) return { ok: false, error: parsed.error }
@@ -247,6 +301,8 @@ export function hubWaiverEngineConfigPatch(options: HubWaiverOptions): Record<st
     ...(options.faabRolloverRule !== undefined ? { faab_rollover_rule: options.faabRolloverRule } : {}),
     ...(options.holdHoursByPosition !== undefined ? { [HOLD_HOURS_BY_POSITION_KEY]: options.holdHoursByPosition } : {}),
     ...(options.benchDropsAfterLock !== undefined ? { can_drop_bench_after_lock: options.benchDropsAfterLock } : {}),
+    ...(options.dynastyOffseasonRule !== undefined ? { dynasty_offseason_waivers: options.dynastyOffseasonRule } : {}),
+    ...(options.dynastyOpenDate !== undefined ? { dynasty_waivers_open_date: options.dynastyOpenDate } : {}),
   }
 }
 

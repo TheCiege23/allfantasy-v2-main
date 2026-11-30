@@ -152,3 +152,37 @@ describe('a waiver-wire player card', () => {
     expect(r.queryByTestId('waiver-player-hold-p1')).toBeNull()
   })
 })
+
+describe('a dynasty league picks its own offseason rule (owner 2026-11-30)', () => {
+  afterEach(() => {
+    cleanup()
+    patches.length = 0
+    lang.language = 'en'
+  })
+  const renderDynasty = () =>
+    render(<WaiversSection ctx={ctx({ leagueType: 'dynasty', isDynasty: true, id: 'dyn-1' })} canEdit timezone="America/New_York" />)
+
+  it('shows the three dynasty choices in place of the redraft rule, starting on "after the rookie draft"', () => {
+    const view = renderDynasty()
+    expect(view.queryByTestId('league-settings-waiver-offseason-rule')).toBeNull()
+    const select = view.getByTestId('league-settings-dynasty-offseason-rule') as HTMLSelectElement
+    expect(select.value).toBe('after_rookie_draft')
+    expect([...select.options].map((o) => o.textContent)).toEqual(['Open after the rookie draft', 'Stay open all offseason', 'Open on a date'])
+  })
+
+  it('choosing a date saves the rule with a day, and the day pickers save the change', () => {
+    const view = renderDynasty()
+    fireEvent.change(view.getByTestId('league-settings-dynasty-offseason-rule'), { target: { value: 'on_date' } })
+    expect(patches.at(-1)).toEqual({ waiverDynastyOffseasonRule: 'on_date', waiverDynastyOpenDate: '08-01' })
+    fireEvent.change(view.getByTestId('league-settings-dynasty-open-month'), { target: { value: '2' } })
+    expect(patches.at(-1)).toEqual({ waiverDynastyOpenDate: '02-01' })
+    fireEvent.change(view.getByTestId('league-settings-dynasty-open-day'), { target: { value: '29' } })
+    expect(patches.at(-1)).toEqual({ waiverDynastyOpenDate: '02-29' })
+  })
+
+  it('a redraft league keeps the redraft offseason rule', () => {
+    const view = renderHub()
+    expect(view.getByTestId('league-settings-waiver-offseason-rule')).toBeTruthy()
+    expect(view.queryByTestId('league-settings-dynasty-offseason-rule')).toBeNull()
+  })
+})
