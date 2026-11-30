@@ -12,6 +12,7 @@
  */
 import { buildTradeIntelligenceContext } from './tradeIntelligenceContext'
 import { TRADE_INTELLIGENCE_SYSTEM_RULES } from './answerPolicy'
+import { tradeDeadlineAdviceLine } from '@/lib/trade-deadline/tradeDeadlineAdviceLine'
 
 export async function buildTradeContextForChimmy(
   leagueId: string,
@@ -30,8 +31,10 @@ export async function buildTradeContextForChimmy(
 
   const hasBlock = (ctx.tradeBlock?.data?.leagueVisibleItems.length ?? 0) > 0 || (ctx.tradeBlock?.data?.myInterests.length ?? 0) > 0
   const hasPlayer = Boolean(ctx.playerValue?.ok)
+  // The deadline is grounding on its own: trade advice must know whether trades are still open.
+  const deadline = await tradeDeadlineAdviceLine(leagueId)
   // Nothing to ground on → stay silent so other formats' answers are unaffected.
-  if (!hasBlock && !hasPlayer) return null
+  if (!hasBlock && !hasPlayer && !deadline) return null
 
   const lines: string[] = []
   lines.push('TRADE CONTEXT (AllFantasy deterministic trade layers T2–T9 — use ONLY these numbers):')
@@ -50,6 +53,8 @@ export async function buildTradeContextForChimmy(
     const b = ctx.tradeBlock.data
     lines.push(`- Trade block: ${b.leagueVisibleItems.length} league-visible item(s); your private interests: ${b.myInterests.length} (only yours).`)
   }
+
+  if (deadline) lines.push(`- Trade deadline: ${deadline} Mention it when advising a trade.`)
 
   if (ctx.limitations.length) lines.push(`- Limitations: ${ctx.limitations.join(' ')}`)
 

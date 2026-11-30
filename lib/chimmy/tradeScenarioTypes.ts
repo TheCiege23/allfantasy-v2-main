@@ -78,6 +78,8 @@ export type ReadyTradeScenario = {
   partnerTeamName: string
   recommendation?: { action: string; explanation: string }
   competitiveContext?: { wins: number; losses: number; ties: number; rank: number | null }
+  /** The league's trade deadline, in one sentence (`tradeDeadlineAdviceLine`), when it has one. */
+  tradeDeadline?: string | null
   unpricedExcluded?: number
   depthChanges?: Array<{ position: string; before: number; after: number }>
   playerAges?: Array<{ name: string; age: number; side: 'give' | 'get' }>

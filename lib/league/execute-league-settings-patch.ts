@@ -741,6 +741,12 @@ export async function executeLeagueSettingsPatch(
    * owner's rollout rule is that an existing league's next draft order follows the setting only once
    * its commissioner saves it, so this is the one place an existing league opts in.
    */
+  // The lower bracket's type, shared by the Settings row and the Playoffs tab. Any other string used to
+  // be stored and read by the bracket generator as "no lower bracket".
+  if (body.playoffLowerBracket !== undefined && body.playoffLowerBracket !== null &&
+      !['consolation', 'toilet', 'none'].includes(String(body.playoffLowerBracket))) {
+    return jsonError("playoffLowerBracket must be 'consolation', 'toilet' or 'none'", 400)
+  }
   let consolationPlaysForToStore: ConsolationPlaysFor | null = null
   if (body.consolationPlaysFor !== undefined) {
     consolationPlaysForToStore = parseConsolationPlaysFor(body.consolationPlaysFor)
