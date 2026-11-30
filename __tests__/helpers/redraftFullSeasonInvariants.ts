@@ -11,8 +11,9 @@ import { derivePlayoffTeams } from '@/lib/league-concepts/redraftDefaults'
 import { consolationPlaysForSetsDraftOrder } from '@/lib/playoff-runtime/consolationPlaysFor'
 import { readExtraMatchupRecord } from '@/lib/redraft/oddTeamExtraMatchupRules'
 import { readMedianGameInPlayoffs } from '@/lib/redraft/medianGame'
+import { NATIVE_PLAYER_SCORE_SOURCE, nativeRosterSeat } from '@/lib/redraft/nativePlayerWeeklyScores'
 import { inMemoryPrisma } from './inMemoryPrisma'
-import { runRedraftFullSeasonSimulation, type FullSeasonSimInput, type FullSeasonSimResult } from './redraftFullSeasonHarness'
+import { isDailySport, runRedraftFullSeasonSimulation, type FullSeasonSimInput, type FullSeasonSimResult, type SimMoves } from './redraftFullSeasonHarness'
 
 type Row = Record<string, any>
 
@@ -131,6 +132,63 @@ export function referenceSeedOrder(sim: FullSeasonSimResult, records: Map<string
     return 0
   }
   return [...sim.rosterIds].sort((a, b) => cmp(a, b) || a.localeCompare(b))
+}
+
+
+/**
+ * Which of the two claims the league's rules award, decided here from what was filed — never read back
+ * from the processor. FAAB: the higher bid. Rolling / standard: the better (lower) waiver priority.
+ * Reverse standings: the worse-placed team (the higher rank number). FCFS, and every tie: the claim
+ * filed first.
+ */
+export function expectedWaiverWinner(waiver: SimMoves['waiver']): string {
+  const before = new Map(waiver.before.map((t) => [t.rosterId, t]))
+  const [first, second] = waiver.claims as [SimMoves['waiver']['claims'][number], SimMoves['waiver']['claims'][number]]
+  const pick = (a: number, b: number) => (a > b ? first.rosterId : b > a ? second.rosterId : first.rosterId)
+  switch (waiver.waiverType) {
+    case 'faab':
+      return pick(first.faabBid ?? 0, second.faabBid ?? 0)
+    case 'rolling':
+    case 'standard':
+      return pick(-(before.get(first.rosterId)!.waiverPriority ?? 999), -(before.get(second.rosterId)!.waiverPriority ?? 999))
+    case 'reverse_standings':
+      return pick(waiver.rankByRoster[first.rosterId] ?? -1, waiver.rankByRoster[second.rosterId] ?? -1)
+    default:
+      return first.rosterId
+  }
+}
+
+/** Live (not dropped) roster rows of this season's teams holding `playerId`. */
+function holders(sim: FullSeasonSimResult, playerId: string): Row[] {
+  const season = new Set(sim.rosterIds)
+  return inMemoryPrisma.table('redraftRosterPlayer').filter((r) => r.playerId === playerId && r.droppedAt == null && season.has(r.rosterId))
+}
+
+/**
+ * The engine's own per-player points rows for `playerId` (`league_player_weekly_scores`), as
+ * `week -> seat`, regular season only. Each week as it was scored that week: the week re-scored after
+ * the moves is read from its snapshot taken before them (see the known-bug case below).
+ */
+function seatsByWeek(sim: FullSeasonSimResult, playerId: string): Map<number, number[]> {
+  const out = new Map<number, number[]>()
+  const { rescore } = sim.moves
+  const rows = [
+    ...inMemoryPrisma.table('leaguePlayerWeeklyScore').filter((r) => r.week !== rescore.week),
+    ...rescore.playerRowsBefore,
+  ]
+  for (const r of rows) {
+    if (r.leagueId !== sim.leagueId || r.seasonYear !== sim.seasonYear || r.playerId !== playerId) continue
+    if (r.source !== NATIVE_PLAYER_SCORE_SOURCE || r.week > sim.regularSeasonWeeks) continue
+    out.set(r.week, [...(out.get(r.week) ?? []), r.rosterId])
+  }
+  return out
+}
+
+/** One week's per-player rows as `player -> seat`, the moved players only. */
+function movedPlayerSeats(sim: FullSeasonSimResult, rows: Row[]): Record<string, number[]> {
+  const { waiver, trade } = sim.moves
+  const ids = [waiver.addPlayerId, ...waiver.claims.map((c) => c.dropPlayerId), trade.proposerSends, trade.receiverSends]
+  return Object.fromEntries(ids.map((id) => [id, rows.filter((r) => r.playerId === id).map((r) => r.rosterId).sort()]))
 }
 
 export function describeFullSeason(label: string, input: FullSeasonSimInput, opts: { timeoutMs?: number } = {}) {
@@ -284,6 +342,143 @@ export function describeFullSeason(label: string, input: FullSeasonSimInput, opt
         return b.wins !== r.wins || b.losses !== r.losses
       })
       expect(changed.length).toBeGreaterThanOrEqual(2)
+    })
+
+    it('waivers: a claim filed through the claim service is settled by the real processor, by the league\'s rules', () => {
+      const { waiver } = sim.moves
+      expect(waiver.claims).toHaveLength(2)
+      expect(waiver.job.ok).toBe(true)
+      const winner = expectedWaiverWinner(waiver)
+      const loser = waiver.claims.find((c) => c.rosterId !== winner)!
+      const won = waiver.claims.find((c) => c.rosterId === winner)!
+      // The processor's own results: exactly the expected claim awarded, the other refused.
+      const results = waiver.job.rawResults.map((r) => ({ claimId: r.claimId, success: r.success }))
+      expect(results.sort((a, b) => a.claimId.localeCompare(b.claimId))).toEqual(
+        [{ claimId: won.claimId, success: true }, { claimId: loser.claimId, success: false }].sort((a, b) => a.claimId.localeCompare(b.claimId)),
+      )
+      const row = (id: string) => waiver.claimRowsAfter.find((c) => c.id === id)!
+      expect([row(won.claimId).status, row(loser.claimId).status]).toEqual(['processed', 'failed'])
+    })
+
+    it('waivers: the claimed player is on the winning roster, its drop is gone, the loser keeps its own, nobody is double-rostered', () => {
+      const { waiver } = sim.moves
+      const winner = expectedWaiverWinner(waiver)
+      const won = waiver.claims.find((c) => c.rosterId === winner)!
+      const loser = waiver.claims.find((c) => c.rosterId !== winner)!
+      expect(holders(sim, waiver.addPlayerId).map((r) => r.rosterId)).toEqual([winner])
+      expect(holders(sim, won.dropPlayerId)).toHaveLength(0)
+      // Dropped, not deleted: his row keeps the weeks he played for the team.
+      expect(inMemoryPrisma.table('redraftRosterPlayer').some((r) => r.rosterId === winner && r.playerId === won.dropPlayerId && r.droppedAt != null)).toBe(true)
+      expect(holders(sim, loser.dropPlayerId).map((r) => r.rosterId)).toEqual([loser.rosterId])
+      // The generic roster the waiver screen reads agrees (read after the run: renewal empties it).
+      const generic = (id: string) => waiver.genericPlayersAfter[id] ?? []
+      expect(generic(won.genericRosterId)).toContain(waiver.addPlayerId)
+      expect(generic(won.genericRosterId)).not.toContain(won.dropPlayerId)
+      expect(generic(loser.genericRosterId)).not.toContain(waiver.addPlayerId)
+      expect(generic(loser.genericRosterId)).toContain(loser.dropPlayerId)
+      // Nobody on two of this season's rosters at once.
+      const season = new Set(sim.rosterIds)
+      const live = inMemoryPrisma.table('redraftRosterPlayer').filter((r) => r.droppedAt == null && season.has(r.rosterId)).map((r) => r.playerId)
+      expect(live.length).toBe(new Set(live).size)
+    })
+
+    it('waivers and the trade leave every roster its size', () => {
+      const { rosterSizesBefore, rosterSizesAfter } = sim.moves
+      expect(rosterSizesAfter).toEqual(rosterSizesBefore)
+      const season = new Set(sim.rosterIds)
+      const atEnd = Object.fromEntries(sim.rosterIds.map((id) => [id, inMemoryPrisma.table('redraftRosterPlayer').filter((r) => r.rosterId === id && r.droppedAt == null && season.has(r.rosterId)).length]))
+      expect(atEnd).toEqual(rosterSizesBefore)
+    })
+
+    it('waivers: FAAB or the waiver priority moved as the rules say, on both of the league\'s stores', () => {
+      const { waiver } = sim.moves
+      const winner = expectedWaiverWinner(waiver)
+      const bid = waiver.claims.find((c) => c.rosterId === winner)!.faabBid ?? 0
+      const maxPriority = Math.max(...waiver.before.map((t) => t.waiverPriority ?? 0))
+      const expected = waiver.before.map((t) => {
+        if (t.rosterId !== winner) return t
+        if (waiver.waiverType === 'faab') return { ...t, faabRemaining: t.faabRemaining! - bid, faabBalance: t.faabRemaining! - bid }
+        if (waiver.waiverType === 'rolling') return { ...t, waiverPriority: maxPriority + 1 }
+        return t
+      })
+      expect(waiver.after).toEqual(expected)
+      if (waiver.waiverType === 'faab') expect(bid).toBeGreaterThan(0)
+    })
+
+    it('trade: a 1-for-1 offer, accepted and settled through the league\'s review mode', () => {
+      const { trade } = sim.moves
+      const reviewType = inMemoryPrisma.table('redraftLeagueExtendedSettings').find((r) => r.leagueId === sim.leagueId)?.commissionerTradeReviewType
+      expect(trade.vetoMode).toBe(reviewType === 'league_vote' ? 'league_vote' : reviewType === 'instant' || reviewType === 'no_veto' ? 'no_veto' : 'commissioner')
+      expect(trade.accept.status).toBe(200)
+      if (trade.vetoMode === 'no_veto') {
+        expect(trade.accept.body.resolved).toBe(true)
+      } else {
+        // Acceptance opens the review window and settles nothing; the window lapses with no veto.
+        expect(trade.accept.body.resolved).toBe(false)
+        expect(trade.review).toMatchObject({ due: 1, processed: 1, closed: 0, failures: [] })
+      }
+      expect(trade.proposalAfter.status).toBe('accepted')
+      expect(trade.proposalAfter.processedAt).toBeTruthy()
+      expect(inMemoryPrisma.table('tradeExecutionSnapshot').filter((r) => r.tradeId === trade.proposalId)).toHaveLength(1)
+    })
+
+    it('trade: the two players swapped rosters and are on no other roster', () => {
+      const { trade } = sim.moves
+      expect(holders(sim, trade.proposerSends).map((r) => [r.rosterId, r.acquisitionType])).toEqual([[trade.receiverRosterId, 'trade']])
+      expect(holders(sim, trade.receiverSends).map((r) => [r.rosterId, r.acquisitionType])).toEqual([[trade.proposerRosterId, 'trade']])
+    })
+
+    it('moved players score for their new team only from the week they joined', () => {
+      const { waiver, trade, afterWeek } = sim.moves
+      const winner = expectedWaiverWinner(waiver)
+      const dropped = waiver.claims.find((c) => c.rosterId === winner)!.dropPlayerId
+      const seat = nativeRosterSeat
+      // Each player: the team he scored for before the moves (null = nobody), and after.
+      const cases: Array<[string, string | null, string | null]> = [
+        [waiver.addPlayerId, null, winner],
+        [dropped, winner, null],
+        [trade.proposerSends, trade.proposerRosterId, trade.receiverRosterId],
+        [trade.receiverSends, trade.receiverRosterId, trade.proposerRosterId],
+      ]
+      for (const [playerId, from, to] of cases) {
+        const seats = seatsByWeek(sim, playerId)
+        for (let week = 1; week <= sim.regularSeasonWeeks; week++) {
+          const team = week <= afterWeek ? from : to
+          const got = seats.get(week) ?? []
+          // A team on a bye that does not count is not scored that week: no row, but never another team's.
+          const played = team != null && sim.schedule.some((r) => r.week === week && r.awayRosterId && (r.homeRosterId === team || r.awayRosterId === team))
+          // A daily sport counts the day a player is dropped for the team he left: the dropped player may
+          // carry his old team's seat into the week of the moves, never later.
+          // The same holds for a trade with no lock to split the day: the trade day is the sender's, every
+          // later day the receiver's, so the week of the move may record either team, and never both.
+          const dropDay = from != null && week === afterWeek + 1 && got.length === 1 && got[0] === seat(from) && (to == null || isDailySport(sim.input.sport))
+          const want = dropDay ? got : team == null ? [] : played ? [seat(team)] : got.length ? [seat(team)] : []
+          expect({ playerId, week, seats: got }).toEqual({ playerId, week, seats: want })
+        }
+      }
+    })
+
+    /*
+     * 🛑 FIXED ENGINE BUG (2026-11-30), kept as a guard: re-scoring a week played BEFORE a roster move (a
+     * stat correction, a commissioner recalc) scored it with the roster as it is NOW. A trade moved the row,
+     * `addedAt` and all, and weekly sports read live rows only. A trade now closes the sender's row and opens
+     * the receiver's (`tradeSettlement.ts`), and a re-score reads the roster that played the week
+     * (`loadWeekRosterRows` in scoringEngine.ts). Measured before the fix on NFL 4 teams with a traded
+     * starter: the sender's week fell from 145.16 to 128.8.
+     */
+    it('re-scoring a week played before a move keeps its moved players on the teams that played them', () => {
+      const { rescore } = sim.moves
+      expect(movedPlayerSeats(sim, rescore.playerRowsAfter)).toEqual(movedPlayerSeats(sim, rescore.playerRowsBefore))
+    })
+
+    it('a week played before the moves keeps its scores when it is re-scored after them', () => {
+      const { rescore } = sim.moves
+      const scores = (rows: Row[]) => rows.map((m) => ({ id: m.id, home: m.homeScore, away: m.awayScore, status: m.status })).sort((a, b) => a.id.localeCompare(b.id))
+      expect(rescore.matchupsBefore.length).toBeGreaterThan(0)
+      expect(scores(rescore.matchupsAfter)).toEqual(scores(rescore.matchupsBefore))
+      // And it is still what the season ended with.
+      const atEnd = inMemoryPrisma.table('redraftMatchup').filter((r) => r.seasonId === sim.seasonId && r.week === rescore.week)
+      expect(scores(atEnd)).toEqual(scores(rescore.matchupsBefore))
     })
 
     it('plays no league-median game in the playoffs', () => {

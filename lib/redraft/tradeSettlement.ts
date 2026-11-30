@@ -97,7 +97,6 @@ export async function settleRedraftTradeAssets(
     const z = await tx.zombieLeague.findUniqueOrThrow({ where: { id: league.zombieLeague.id }, select: { correctionHoldFromWeek: true } })
     if (z.correctionHoldFromWeek != null) throw new Error('Trades are held during reviewed Zombie stat-correction recovery.')
   }
-  const preserveNbaSurvivorOwnership = league?.sport === 'NBA' && league.survivorMode === true
 
   // Net FAAB delta per roster (positive = gains FAAB).
   const faabDelta = new Map<string, number>([
@@ -123,12 +122,13 @@ export async function settleRedraftTradeAssets(
     if (asset.assetType === 'zombie_item') continue // moved atomically above
     if (asset.assetType === 'player') {
       if (!asset.playerId) throw new Error('Player asset missing playerId')
-      const moved = preserveNbaSurvivorOwnership
-        ? await transferNbaSurvivorRosterPlayer(tx, { playerId: asset.playerId, fromRosterId, toRosterId, acquisitionType: 'trade', slotType: 'BENCH' })
-        : (await tx.redraftRosterPlayer.updateMany({
-          where: { rosterId: fromRosterId, playerId: asset.playerId, droppedAt: null },
-          data: { rosterId: toRosterId, acquisitionType: 'trade', slotType: 'BENCH', isLocked: false },
-        })).count
+      /*
+       * 🛑 A TRADE USED TO MOVE THE ROW, AND THAT ERASED WHO HELD HIM. Re-scoring a week played before the
+       * trade (a stat correction, a commissioner recalc) then credited the new team with his old weeks and
+       * took them from the team that actually started him. The trade now closes the old row and opens a
+       * new one dated now — what a waiver drop and add already do — so every past week keeps its roster.
+       */
+      const moved = await transferNbaSurvivorRosterPlayer(tx, { playerId: asset.playerId, fromRosterId, toRosterId, acquisitionType: 'trade', slotType: 'BENCH' })
       if (moved === 0) {
         throw new Error(`Traded player ${asset.playerId} is no longer on the sending roster`)
       }

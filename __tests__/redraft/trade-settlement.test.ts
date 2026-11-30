@@ -1,7 +1,7 @@
 /**
  * Unit tests for native redraft trade settlement (lib/redraft/tradeSettlement.ts).
  *
- * Verifies the keystone fix: accepting a trade actually moves RedraftRosterPlayer rows and transfers
+ * Verifies the keystone fix: accepting a trade actually moves players (closing the sender's RedraftRosterPlayer row and opening the receiver's) and transfers
  * faabBalance, with ownership / sufficiency validation, and treats picks as reference-only.
  *
  * ⚠ THE ROSTER DOUBLE IS A SMALL IN-MEMORY TABLE, NOT A CALL RECORDER. FAAB moved from
@@ -46,12 +46,20 @@ function apply(store: Store, id: string, data: FaabData) {
 function makeTx(store: Store, opts: { movedCount?: number; readSnapshot?: Store } = {}) {
   const calls = {
     playerUpdates: [] as Array<{ where: unknown; data: unknown }>,
+    playerCreates: [] as Array<{ data: Record<string, unknown> }>,
     // lib/league/faabMirror.ts copies each settled faabBalance onto the linked generic roster.
     genericFaab: {} as Record<string, number>,
   }
   const reads = () => opts.readSnapshot ?? store
   const tx = {
     redraftRosterPlayer: {
+      // A trade closes the sender's row and opens the receiver's (tradeSettlement.ts), so the row is read first.
+      findFirst: vi.fn(async ({ where }: { where: { rosterId: string; playerId: string } }) =>
+        (opts.movedCount ?? 1) === 0 ? null : { id: `row-${where.playerId}`, rosterId: where.rosterId, playerId: where.playerId, playerName: where.playerId, position: 'WR', team: null, sport: 'NFL', injuryStatus: null, byeWeek: null, isKept: false }),
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        calls.playerCreates.push({ data })
+        return data
+      }),
       updateMany: vi.fn(async ({ where, data }: { where: unknown; data: unknown }) => {
         calls.playerUpdates.push({ where, data })
         return { count: opts.movedCount ?? 1 }
@@ -98,8 +106,11 @@ describe('settleRedraftTradeAssets', () => {
     ]
     const res = await settleRedraftTradeAssets(tx, { proposerRosterId: PROPOSER, receiverRosterId: RECEIVER, assets })
     expect(res.playersMoved).toBe(2)
+    // The sender's row is closed, not moved — so a week he played for the sender keeps him (2026-11-30).
     expect(calls.playerUpdates).toHaveLength(2)
-    expect(calls.playerUpdates[0]!.data).toMatchObject({ rosterId: RECEIVER, acquisitionType: 'trade', slotType: 'BENCH' })
+    expect(calls.playerUpdates[0]!.data).toMatchObject({ droppedAt: expect.any(Date) })
+    expect(calls.playerCreates).toHaveLength(2)
+    expect(calls.playerCreates[0]!.data).toMatchObject({ rosterId: RECEIVER, playerId: 'p1', acquisitionType: 'trade', slotType: 'BENCH', addedAt: expect.any(Date) })
   })
 
   it('throws (rolls back) when a traded player is no longer on the sending roster', async () => {

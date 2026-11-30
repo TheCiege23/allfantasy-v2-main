@@ -159,7 +159,7 @@ export async function planRedraftRosterMoveWrites(
     const fromRow = fromRedraft
       ? await db.redraftRosterPlayer.findFirst({
           where: { rosterId: fromRedraft, playerId: move.playerId, droppedAt: null },
-          select: { id: true, position: true },
+          select: { id: true, position: true, playerName: true, team: true, sport: true, injuryStatus: true, byeWeek: true, isKept: true },
         })
       : null
 
@@ -191,14 +191,31 @@ export async function planRedraftRosterMoveWrites(
     }
 
     if (fromRow) {
-      // A trade moves the row, as `lib/redraft/tradeSettlement.ts` does, so its history travels with it.
+      /*
+       * 🛑 THE ROW USED TO MOVE, WHICH ERASED WHO HELD HIM BEFORE. Re-scoring a week played before the move
+       * then credited the new team with it. The old row is closed and a new one opened at the same instant,
+       * as `lib/redraft/tradeSettlement.ts` does, so every past week keeps the roster that played it.
+       */
+      const at = new Date()
       writes.push(db.redraftRosterPlayer.updateMany({
         where: { id: fromRow.id, droppedAt: null },
+        data: { droppedAt: at },
+      }))
+      writes.push(db.redraftRosterPlayer.create({
         data: {
           rosterId: toRedraft,
-          acquisitionType: input.acquisitionType,
+          playerId: move.playerId,
+          playerName: fromRow.playerName,
+          position: fromRow.position,
+          team: fromRow.team,
+          sport: fromRow.sport,
           slotType: slotTypeFor(toData, move.playerId, fromRow.position),
           isLocked: false,
+          injuryStatus: fromRow.injuryStatus,
+          byeWeek: fromRow.byeWeek,
+          isKept: fromRow.isKept,
+          addedAt: at,
+          acquisitionType: input.acquisitionType,
         },
       }))
       continue

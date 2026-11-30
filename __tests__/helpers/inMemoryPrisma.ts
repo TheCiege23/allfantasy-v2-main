@@ -14,7 +14,7 @@
  *     always returned whole, which no engine here can tell apart from a narrower select.
  *   - `orderBy` (object or array, `{ sort, nulls }`), `take`, `skip`.
  *   - `create` / `createMany` / `update` / `updateMany` / `upsert` / `delete` / `deleteMany` / `count`,
- *     `groupBy` (by, where, _max, _min, _count._all),
+ *     `groupBy` (by, where, _max, _min, _count._all), `aggregate` (where, _max, _min, _sum, _count),
  *     with the schema defaults in `DEFAULTS` and `{ increment, decrement, set }` updates.
  *   - `$transaction(fn | array)` runs against the same store (no rollback); raw SQL returns nothing.
  * Any model nobody seeded reads as empty, so optional side paths (devy, c2c, survivor, feeds) no-op.
@@ -51,6 +51,19 @@ const RELATIONS: Record<string, Record<string, Relation>> = {
   redraftWaiverClaim: {
     roster: { model: 'redraftRoster', kind: 'one', local: 'rosterId', foreign: 'id' },
     season: { model: 'redraftSeason', kind: 'one', local: 'seasonId', foreign: 'id' },
+  },
+  // The generic waiver claim and the redraft trade proposal (the waiver processor and the trade engine).
+  waiverClaim: {
+    roster: { model: 'roster', kind: 'one', local: 'rosterId', foreign: 'id' },
+    league: { model: 'league', kind: 'one', local: 'leagueId', foreign: 'id' },
+  },
+  roster: {
+    redraftRoster: { model: 'redraftRoster', kind: 'one', local: 'redraftRosterId', foreign: 'id' },
+  },
+  redraftTradeProposal: {
+    assets: { model: 'redraftTradeAsset', kind: 'many', local: 'id', foreign: 'proposalId' },
+    votes: { model: 'redraftTradeVote', kind: 'many', local: 'id', foreign: 'proposalId' },
+    decision: { model: 'redraftTradeDecision', kind: 'one', local: 'id', foreign: 'proposalId' },
   },
   league: {
     teams: { model: 'leagueTeam', kind: 'many', local: 'id', foreign: 'leagueId' },
@@ -112,6 +125,18 @@ const DEFAULTS: Record<string, () => Row> = {
     metadata: {},
   }),
   redraftPlayoffBracket: () => ({ status: 'pending' }),
+  waiverClaim: () => ({ status: 'pending', priorityOrder: 0, claimType: 'add_drop', processedAt: null, resultMessage: null, metadata: null }),
+  waiverRun: () => ({ runType: 'scheduled', runAt: new Date(), status: 'completed' }),
+  redraftTradeProposal: () => ({
+    status: 'pending',
+    vetoMode: 'commissioner',
+    additionalRosterIds: [],
+    acceptedRosterIds: [],
+    acceptedAt: null,
+    rejectedAt: null,
+    processedAt: null,
+  }),
+  redraftTradeAsset: () => ({ metadata: {} }),
 }
 
 const OPERATORS = new Set(['in', 'notIn', 'not', 'lt', 'lte', 'gt', 'gte', 'equals', 'contains', 'startsWith', 'mode'])
@@ -124,8 +149,23 @@ function comparable(value: unknown): unknown {
   return value instanceof Date ? value.getTime() : value
 }
 
+/** `Prisma.AnyNull` / `DbNull` / `JsonNull`, the filters a JSON column is compared to null with. */
+function isPrismaNull(value: unknown): boolean {
+  const name = (value as { _getName?: unknown } | null)?._getName
+  return typeof name === 'function' && ['AnyNull', 'DbNull', 'JsonNull'].includes(String(name.call(value)))
+}
+
 function sameValue(a: unknown, b: unknown): boolean {
+  if (isPrismaNull(a)) a = null
+  if (isPrismaNull(b)) b = null
   return comparable(a) === comparable(b) || (a == null && b == null)
+}
+
+/** `equals` on a JSON column compares the whole value. */
+function sameJson(a: unknown, b: unknown): boolean {
+  if (isPrismaNull(b) || b == null) return a == null
+  if (a == null) return false
+  return JSON.stringify(a) === JSON.stringify(b)
 }
 
 function clone<T>(value: T): T {
@@ -166,7 +206,7 @@ export function createInMemoryPrisma(): InMemoryPrisma {
       const e = comparable(expected) as any
       switch (op) {
         case 'equals':
-          if (!sameValue(value, expected)) return false
+          if (isPlainObject(expected) || Array.isArray(expected) || isPrismaNull(expected) ? !sameJson(value, expected) : !sameValue(value, expected)) return false
           break
         case 'in':
           if (!(expected as unknown[]).some((x) => sameValue(value, x))) return false
@@ -343,7 +383,7 @@ export function createInMemoryPrisma(): InMemoryPrisma {
     const findFirst = (args: Row = {}) => findMany({ ...args, take: 1 })[0] ?? null
     const updateOne = (args: Row) => {
       const row = table(model).find((r) => matches(model, r, args.where))
-      if (!row) throw Object.assign(new Error(`${model}.update: record not found`), { code: 'P2025' })
+      if (!row) throw Object.assign(new Error(`${model}.update: record not found`), { code: 'P2025', meta: { modelName: model.charAt(0).toUpperCase() + model.slice(1) } })
       applyData(row, args.data)
       return project(model, row, args)
     }
@@ -353,12 +393,12 @@ export function createInMemoryPrisma(): InMemoryPrisma {
       findUnique: async (args?: Row) => findFirst(args),
       findFirstOrThrow: async (args?: Row) => {
         const row = findFirst(args)
-        if (!row) throw Object.assign(new Error(`${model} not found`), { code: 'P2025' })
+        if (!row) throw Object.assign(new Error(`${model} not found`), { code: 'P2025', meta: { modelName: model.charAt(0).toUpperCase() + model.slice(1) } })
         return row
       },
       findUniqueOrThrow: async (args?: Row) => {
         const row = findFirst(args)
-        if (!row) throw Object.assign(new Error(`${model} not found`), { code: 'P2025' })
+        if (!row) throw Object.assign(new Error(`${model} not found`), { code: 'P2025', meta: { modelName: model.charAt(0).toUpperCase() + model.slice(1) } })
         return row
       },
       count: async (args: Row = {}) => table(model).filter((r) => matches(model, r, args.where)).length,
@@ -385,7 +425,7 @@ export function createInMemoryPrisma(): InMemoryPrisma {
       delete: async (args: Row) => {
         const rows = table(model)
         const index = rows.findIndex((r) => matches(model, r, args.where))
-        if (index < 0) throw Object.assign(new Error(`${model}.delete: record not found`), { code: 'P2025' })
+        if (index < 0) throw Object.assign(new Error(`${model}.delete: record not found`), { code: 'P2025', meta: { modelName: model.charAt(0).toUpperCase() + model.slice(1) } })
         const [row] = rows.splice(index, 1)
         return row
       },
@@ -396,7 +436,22 @@ export function createInMemoryPrisma(): InMemoryPrisma {
         tables.set(model, keep)
         return { count }
       },
-      aggregate: async () => ({ _sum: {}, _max: {}, _min: {}, _count: 0 }),
+      /* `where` with `_max` / `_min` / `_sum` of fields and `_count` (`true` or per field): e.g. the next claim's place in line. */
+      aggregate: async (args: Row = {}) => {
+        const rows = table(model).filter((r) => matches(model, r, args.where))
+        const values = (field: string) => rows.map((r) => r[field]).filter((v) => v != null)
+        const extreme = (field: string, dir: 1 | -1) =>
+          values(field).reduce<unknown>((best, v) => (best == null || (Number(comparable(v)) - Number(comparable(best))) * dir > 0 ? v : best), null)
+        const fields = (spec: unknown) => (isPlainObject(spec) ? Object.keys(spec).filter((k) => spec[k]) : [])
+        const out: Row = {}
+        if (args._max) out._max = Object.fromEntries(fields(args._max).map((f) => [f, extreme(f, 1)]))
+        if (args._min) out._min = Object.fromEntries(fields(args._min).map((f) => [f, extreme(f, -1)]))
+        if (args._sum) out._sum = Object.fromEntries(fields(args._sum).map((f) => [f, values(f).length ? values(f).reduce((s: number, v) => s + Number(v), 0) : null]))
+        if (args._count) {
+          out._count = args._count === true ? rows.length : Object.fromEntries(fields(args._count).map((f) => [f, f === '_all' ? rows.length : values(f).length]))
+        }
+        return out
+      },
       /*
        * `by` + `where`, with `_max` / `_min` of fields and `_count: { _all: true }` (phase 11). Enough for
        * "the newest row per roster" reads; any other aggregate shape is not modelled.
