@@ -110,7 +110,7 @@ type DbRoster = {
    * limit) and each taxi player's completed seasons on one. Absent outside a native dynasty league.
    */
   taxiTenure?: { maxYears: number | null; seasonsUsed: Record<string, number> } | null
-  /** MLB/NHL Fantrax prospects now on a pro roster (lib/devy/prospectCallUps.ts); absent elsewhere. */
+  /** MLB/NHL Fantrax prospects and SOCCER youth now on a pro roster (lib/devy/prospectCallUps.ts); absent elsewhere. */
   calledUpProspects?: string[] | null
 }
 /** Absent `irRules` (older server): only explicit IR designations qualify, never a league option. */

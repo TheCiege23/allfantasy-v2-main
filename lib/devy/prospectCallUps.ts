@@ -2,10 +2,17 @@ import 'server-only'
 
 import type { PrismaClient } from '@prisma/client'
 import { bridgeRosterIdsToGameLogIds } from '@/lib/redraft/rosterGameLogIdBridge'
-import { isFantraxProspectId } from '@/lib/redraft/offseason/placeDraftedRookiesOnTaxi'
+import { isFantraxProspectId, isSoccerYouthDraftId } from '@/lib/redraft/offseason/placeDraftedRookiesOnTaxi'
 
-/** The sports whose prospects come from Fantrax (minors, juniors, unsigned) and can be called up. */
-export const CALL_UP_SPORTS = ['MLB', 'NHL'] as const
+/**
+ * The sports whose drafted prospects can be called up: MLB/NHL Fantrax prospects (minors, juniors, unsigned), and
+ * SOCCER Premier League 2 youth (`apifootball:<id>`, owner 2026-11-30), linked by `linkSoccerYouthIdentities.ts`.
+ */
+export const CALL_UP_SPORTS = ['MLB', 'NHL', 'SOCCER'] as const
+
+function isCallUpProspectId(sport: string, id: string): boolean {
+  return sport === 'SOCCER' ? isSoccerYouthDraftId(id) : isFantraxProspectId(id)
+}
 
 /**
  * Which of these rostered Fantrax prospects have been CALLED UP (owner, 2026-11-30: MLB/NHL devy phase 1, "a 'Called
@@ -18,15 +25,23 @@ export const CALL_UP_SPORTS = ['MLB', 'NHL'] as const
  * Read-time only; nothing is stored or renamed.
  */
 export async function loadCalledUpProspectIds(
-  db: Pick<PrismaClient, 'playerIdentityMap'>,
+  db: Pick<PrismaClient, 'playerIdentityMap' | 'sportsDataCache'>,
   sport: string,
   rosterPlayerIds: readonly string[],
 ): Promise<string[]> {
   const s = String(sport ?? '').trim().toUpperCase()
   if (!(CALL_UP_SPORTS as readonly string[]).includes(s)) return []
-  const prospects = [...new Set(rosterPlayerIds.filter(isFantraxProspectId))]
+  const prospects = [...new Set(rosterPlayerIds.filter((id) => isCallUpProspectId(s, id)))]
   if (prospects.length === 0) return []
   const bridge = await bridgeRosterIdsToGameLogIds(db as never, [s], prospects)
-  const linked = new Set(bridge.gameLogIds.map((g) => bridge.rosterIdFor(g)).filter((id): id is string => Boolean(id)))
+  // 🛑 ONLY A TRANSLATED ID COUNTS. The bridge maps every roster id to ITSELF as well (a bare id may already be a
+  // game-log id), so `rosterIdFor(prospectId) === prospectId` is true for every prospect, linked or not. Counting that
+  // flagged every rostered prospect "Called up!" (shipped in #4428; caught 2026-11-30 against the real bridge).
+  const linked = new Set(
+    bridge.gameLogIds
+      .map((g) => ({ g, rosterId: bridge.rosterIdFor(g) }))
+      .filter((e): e is { g: string; rosterId: string } => Boolean(e.rosterId) && e.g !== e.rosterId)
+      .map((e) => e.rosterId),
+  )
   return prospects.filter((id) => linked.has(id))
 }
