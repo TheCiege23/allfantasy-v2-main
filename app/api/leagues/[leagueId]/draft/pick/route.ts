@@ -202,6 +202,8 @@ export const POST = withTimedRoute('draft_pick', async (
     assetType: body.assetType ?? body.asset_type ?? undefined,
     expectedOverall,
     commissionerOverride: source === 'commissioner' && isComm,
+    // Commissioner only: confirms entering a non-rookie in a rookies-only draft (recorded on the pick).
+    rookieOverride: source === 'commissioner' && isComm && (body.rookieOverride === true || body.rookie_override === true),
   })
 
   if (!result.success) {

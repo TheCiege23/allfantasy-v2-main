@@ -35,6 +35,8 @@ export const DRAFT_PICK_RACE_RETRY = 'DRAFT_PICK_RACE_RETRY' as const
 export const DRAFT_PICK_INVALID_PAYLOAD = 'DRAFT_PICK_INVALID_PAYLOAD' as const
 export const DRAFT_PICK_OFFLINE_DRAFT = 'DRAFT_PICK_OFFLINE_DRAFT' as const
 export const DRAFT_PICK_AUTO_DRAFT = 'DRAFT_PICK_AUTO_DRAFT' as const
+/** A commissioner entered a non-rookie in a rookies-only draft; resend with `rookieOverride: true` to confirm. */
+export const DRAFT_PICK_ROOKIE_OVERRIDE_REQUIRED = 'DRAFT_PICK_ROOKIE_OVERRIDE_REQUIRED' as const
 
 export type PickAuthorityCode =
   | typeof DRAFT_PICK_NOT_LIVE
@@ -45,6 +47,7 @@ export type PickAuthorityCode =
   | typeof DRAFT_PICK_INVALID_PAYLOAD
   | typeof DRAFT_PICK_OFFLINE_DRAFT
   | typeof DRAFT_PICK_AUTO_DRAFT
+  | typeof DRAFT_PICK_ROOKIE_OVERRIDE_REQUIRED
 
 /**
  * HTTP status mapping for the route layer. Keep in lockstep with the
@@ -58,6 +61,7 @@ export function httpStatusForPickAuthorityCode(code: PickAuthorityCode): number 
     case DRAFT_PICK_RACE_RETRY:
     case DRAFT_PICK_OFFLINE_DRAFT:
     case DRAFT_PICK_AUTO_DRAFT:
+    case DRAFT_PICK_ROOKIE_OVERRIDE_REQUIRED:
       return 409
     case DRAFT_PICK_NOT_LIVE:
     case DRAFT_PICK_DUPLICATE_PLAYER:
