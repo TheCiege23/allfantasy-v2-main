@@ -38,6 +38,7 @@ import { afSideTotal, loadMatchupAfProjections } from '@/lib/matchup-center/afPr
 import { loadNflRosterOutlook } from '@/lib/redraft/nflRosterOutlook'
 import {
   buildNativeBoard,
+  buildNativeBench,
   buildNativeStarters,
   gamesForRoster,
   isByeWeek,
@@ -345,6 +346,13 @@ export async function buildNativeMatchupCenterPayload(params: {
     )
     return buildNativeStarters({ players: mineRows, currentStarterIds: current, scores: scores.get(rosterId) ?? null })
   }
+  // The bench, shown beside the starters and never counted (points leagues only: a category league
+  // records no per-player points).
+  const benchOf = (rosterId: string) => categories ? undefined : buildNativeBench({
+    players: players.filter((p) => p.rosterId === rosterId),
+    slotOf: (p) => weekSlotType({ ...p, rosterId }, lineups),
+    scores: scores.get(rosterId) ?? null,
+  })
   const myStarters = startersOf(myRosterId)
   const oppStarters = oppRosterId ? startersOf(oppRosterId) : []
   /*
@@ -475,6 +483,7 @@ export async function buildNativeMatchupCenterPayload(params: {
 
   const side = (rosterId: string, starters: NativeStarter[], total: number): MatchupSidePayload => {
     const r = rosterById.get(rosterId)
+    const bench = benchOf(rosterId)
     const slots = starters.map((s) => toSlot(rosterId, s))
     const af = afSideTotal(slots)
     const wins = r?.wins ?? 0
@@ -494,6 +503,7 @@ export async function buildNativeMatchupCenterPayload(params: {
       projectedTotalIncludesFallback: slots.some((s) => !s.hasRealProjection),
       starters: slots,
       remainingStarters: slots.filter((s) => s.gameStatus !== 'final').length,
+      ...(bench ? { bench } : {}),
     }
   }
 
