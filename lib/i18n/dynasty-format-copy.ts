@@ -89,10 +89,10 @@ export const DYNASTY_REVIEW_COPY = {
   },
   es: {
     roster: 'Plantilla',
-    waivers: 'Waivers',
+    waivers: 'Reclamos',
     rosterValue: (r: ReviewRoster) => `${r.starters} titulares · ${r.bench} banca · ${r.ir} IR · ${r.taxi} taxi`,
-    faab: (budget: number) => `FAAB · presupuesto $${budget} · ninguno antes del draft`,
-    priority: 'Prioridad de waivers · ninguno antes del draft',
+    faab: (budget: number) => `FAAB · presupuesto $${budget} · ningún reclamo antes del draft`,
+    priority: 'Prioridad de reclamo · ningún reclamo antes del draft',
   },
 } as const
 
