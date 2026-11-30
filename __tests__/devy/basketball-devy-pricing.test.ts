@@ -129,7 +129,8 @@ describe('an NBA devy league', () => {
   it('opens only NBA devy: other daily sports keep the season-only refusal', () => {
     expect(multiSeasonFormatReason('devy', 'NBA')).toBeNull()
     for (const sport of ['NCAAB', 'NHL', 'MLB', 'SOCCER'] as const) expect(multiSeasonFormatReason('devy', sport)).toMatch(/count this season only/)
-    expect(multiSeasonFormatReason('keeper', 'NBA')).toMatch(/count this season only/)
+    // Keeper is no longer refused here (owner, 2026-11-30): the grader adds a keeper option or withholds on missing costs.
+    expect(multiSeasonFormatReason('keeper', 'NBA')).toBeNull()
     expect(resolveConceptGrading({ type: 'devy', sport: 'NBA' }).rule.grader).toBe('sport_points')
   })
 })

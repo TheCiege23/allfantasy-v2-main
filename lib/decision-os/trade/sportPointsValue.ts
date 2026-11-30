@@ -35,6 +35,7 @@ import { gradeTrade, type TradeGradeLine, type TradeGradeView } from './tradeGra
 import type { TradeAssetInput } from '@/lib/trade-value-console/types'
 import { playerNamesAgree } from '@/lib/player-identity/externalIdNamespace'
 import { PRIOR_SEASON_APPEARANCES as SOCCER_PRIOR_APPEARANCES } from './soccerBoard'
+import { KEEPER_OPTION_BASIS, keeperCostChart, keeperOptionValue, type KeeperCost } from './sportPointsKeeper'
 
 /** Sports this grade covers. Soccer's board comes from its match rows, not projections (`./soccerBoard.ts`). */
 export type PointsGradedSport = 'NBA' | 'NCAAB' | 'NHL' | 'MLB' | 'SOCCER'
@@ -326,7 +327,8 @@ export function isNbaDevyLeague(leagueType: string | null | undefined, sport: st
  */
 export function multiSeasonFormatReason(leagueType: string | null | undefined, sport: PointsGradedSport): string | null {
   const t = String(leagueType ?? '').trim().toLowerCase()
-  const kept = t.includes('dynasty') || t === 'keeper' || t === 'devy' || t === 'c2c' || t === 'salary_cap'
+  // A KEEPER league is graded since 2026-11-30: this season plus a one-season keeper option (`./sportPointsKeeper.ts`).
+  const kept = t.includes('dynasty') || t === 'devy' || t === 'c2c' || t === 'salary_cap'
   if (!kept) return null
   if (isNbaDevyLeague(t, sport)) return null
   if (t.includes('dynasty') && (sport === 'NBA' || sport === 'NHL' || sport === 'MLB' || sport === 'SOCCER' || sport === 'NCAAB')) return null
@@ -509,21 +511,31 @@ export function priceBoardPlayer(
   }
 }
 
+/** A keeper league's costs, and the board's full-season chart they are priced on (`./sportPointsKeeper.ts`). */
+type KeeperPricing = { costs: ReadonlyMap<string, KeeperCost>; chart: readonly number[] }
+
 function priceSide(
   assets: readonly TradeAssetInput[],
   ctx: SportPointsContext,
   index: ReadonlyMap<string, BoardPlayer>,
+  keeper?: KeeperPricing,
 ): { priced: Priced[] } | { withheld: string; valuationGap?: 'unresolved_player' | 'missing_projections' } {
   const priced: Priced[] = []
   for (const asset of assets) {
-    if (asset.kind === 'pick') return { withheld: SPORT_PICKS_REASON(ctx.sport) }
+    if (asset.kind === 'pick') return { withheld: keeper ? 'Keeper draft picks have no price on the keeper option scale, so a deal carrying one is not graded.' : SPORT_PICKS_REASON(ctx.sport) }
     if (asset.kind === 'faab') return { withheld: SPORT_FAAB_REASON }
     const price = priceBoardPlayer(asset, ctx, index)
     if (!price.ok) {
       const reason = price.reason.replace(/ — values start at /, ' — grades start at ')
       return { withheld: `${reason} This deal is not graded.`, ...(price.valuationGap ? { valuationGap: price.valuationGap } : {}) }
     }
-    priced.push({ name: price.player.name, value: price.value })
+    let value = price.value
+    if (keeper) {
+      const option = keeperOptionValue({ asset, player: price.player, replacementPerGame: price.replacementPerGame, ctx, costs: keeper.costs, chart: keeper.chart })
+      if (!option.ok) return { withheld: `${option.reason} This deal is not graded.` }
+      value += option.value
+    }
+    priced.push({ name: price.player.name, value })
   }
   return { priced }
 }
@@ -537,16 +549,19 @@ export function gradeSportPointsDeal(args: {
   give: readonly TradeAssetInput[]
   get: readonly TradeAssetInput[]
   ctx: SportPointsContext
+  /** A keeper league's costs on file: each player's value gains the one-season keeper option. */
+  keeperCosts?: ReadonlyMap<string, KeeperCost>
 }): TradeGradeView {
   const { ctx } = args
-  const basis = sportPointsBasis(ctx)
+  const keeper: KeeperPricing | undefined = args.keeperCosts ? { costs: args.keeperCosts, chart: keeperCostChart(ctx) } : undefined
+  const basis = keeper ? `${sportPointsBasis(ctx)}${KEEPER_OPTION_BASIS}` : sportPointsBasis(ctx)
   if (ctx.window.gamesRemaining <= 0) {
     return { graded: false, reason: `The ${ctx.window.seasonLabel} ${SPORT_LABEL[ctx.sport]} regular season has no games left to play, so there is nothing to grade this deal on.`, basis }
   }
   const index = indexBoard(ctx.board)
-  const give = priceSide(args.give, ctx, index)
+  const give = priceSide(args.give, ctx, index, keeper)
   if ('withheld' in give) return { graded: false, reason: give.withheld, basis, ...(give.valuationGap ? { valuationGap: give.valuationGap } : {}) }
-  const get = priceSide(args.get, ctx, index)
+  const get = priceSide(args.get, ctx, index, keeper)
   if ('withheld' in get) return { graded: false, reason: get.withheld, basis, ...(get.valuationGap ? { valuationGap: get.valuationGap } : {}) }
 
   const giveTotal = give.priced.reduce((s, p) => s + p.value, 0)

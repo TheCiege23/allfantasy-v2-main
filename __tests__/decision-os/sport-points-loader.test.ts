@@ -238,11 +238,11 @@ describe('loadSportPointsBase', () => {
     expect(out.ctx.scoringBasis).toBe('league')
   })
 
-  it('refuses a category league and a keeper league before reading anything', async () => {
+  it('refuses a category league before reading anything; a keeper league is no longer refused here (owner, 2026-11-30)', async () => {
     const cat = await loadSportPointsBase({ sport: 'NBA', league: { id: 'L', settings: { scoring_mode: 'h2h_category' }, leagueType: 'redraft', leagueSize: 12 }, now: NOW })
     expect(cat).toMatchObject({ ok: false })
     const kept = await loadSportPointsBase({ sport: 'NBA', league: { id: 'L', settings: {}, leagueType: 'keeper', leagueSize: 12 }, now: NOW })
-    expect(kept).toMatchObject({ ok: false, reason: expect.stringContaining('count this season only') })
+    expect(kept.ok ? '' : kept.reason).not.toMatch(/count this season only/)
   })
 
   it('scores Fantrax NBA Campus-to-Canton weekly rates from the league season without granting a trade grade', async () => {
