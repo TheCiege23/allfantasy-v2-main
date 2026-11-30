@@ -225,16 +225,17 @@ export function WarRoomTab({ league, sport, dashboardEmbed = false }: WarRoomTab
         cta: 'Open planning',
       },
       {
-        featureId: 'war_room_dynasty_projections',
+        featureId: 'dynasty_ai',
         title: 'Dynasty projections',
         description: 'Premium dynasty projection surfaces.',
         href: `/app/dynasty-insights?sport=${sportQs}`,
         cta: 'Open projections',
       },
       {
-        featureId: 'war_room_devy_rankings',
+        // Dynasty AI (AF Pro, AF Legacy, AF Supreme), the key the devy routes enforce (owner, 2026-11-30).
+        featureId: 'dynasty_ai',
         title: 'Devy rankings',
-        description: 'Collegiate and devy asset rankings (AF Legacy).',
+        description: 'Collegiate and devy asset rankings.',
         href: '/app/dynasty-insights',
         cta: 'View devy context',
       },
@@ -246,9 +247,9 @@ export function WarRoomTab({ league, sport, dashboardEmbed = false }: WarRoomTab
         cta: 'Open tools',
       },
       {
-        featureId: 'war_room_pipeline_analysis',
+        featureId: 'dynasty_ai',
         title: 'Pipeline analysis',
-        description: 'Prospect and pipeline evaluation (AF Legacy).',
+        description: 'Prospect and pipeline evaluation.',
         href: `/core/trades?league=${encodeURIComponent(league.id)}#trade-finder`,
         cta: 'Analyze pipeline',
       },

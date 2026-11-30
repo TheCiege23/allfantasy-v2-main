@@ -28,12 +28,33 @@ export async function requireMemberPlayerAi(req?: Request): Promise<string | Nex
   return userId
 }
 
+/**
+ * The same, for a DYNASTY-family league (devy, C2C): AF Legacy is also let in, because dynasty advice is
+ * Dynasty AI (`dynasty_ai`: AF Pro, AF Legacy, AF Supreme — owner, 2026-11-30). `af_intelligence` still
+ * counts, so AF Commissioner keeps what it had. The refusal returned is the first one's.
+ */
+export async function requireDynastyMemberPlayerAi(req?: Request): Promise<string | NextResponse> {
+  let userId = await requireEntitlement('af_intelligence')
+  if (typeof userId !== 'string') {
+    if (userId.status !== 402) return userId
+    const dynasty = await requireEntitlement('dynasty_ai')
+    if (typeof dynasty !== 'string') return userId
+    userId = dynasty
+  }
+  if (req) {
+    const capped = await aiCostGate(req, 'member_player_ai', userId)
+    if (capped) return capped
+  }
+  return userId
+}
+
 export async function requireMemberPlayerAiOrHostGate(
   action: string,
   memberActions: ReadonlySet<string>,
   hostGate: () => Promise<string | NextResponse>,
   req?: Request,
+  opts: { dynasty?: boolean } = {},
 ): Promise<string | NextResponse> {
-  if (memberActions.has(action)) return requireMemberPlayerAi(req)
+  if (memberActions.has(action)) return opts.dynasty ? requireDynastyMemberPlayerAi(req) : requireMemberPlayerAi(req)
   return hostGate()
 }

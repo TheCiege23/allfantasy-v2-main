@@ -255,8 +255,8 @@ export function DynastyProjectionPanel({
           >
             {refreshing ? 'Refreshing…' : 'Refresh projections'}
           </button>
-          {/* AF Legacy (`war_room_dynasty_projections`), the key /api/dynasty-outlook now enforces (2026-11-27). */}
-          <FeatureGate featureId="war_room_dynasty_projections" featureNameOverride="Chimmy's dynasty advice">
+          {/* Dynasty AI (`dynasty_ai`: AF Pro, AF Legacy, AF Supreme), the key /api/dynasty-outlook enforces (owner, 2026-11-30). */}
+          <FeatureGate featureId="dynasty_ai" featureNameOverride="Chimmy's dynasty advice">
           <button
             type="button"
             aria-label="Get Chimmy's dynasty advice"

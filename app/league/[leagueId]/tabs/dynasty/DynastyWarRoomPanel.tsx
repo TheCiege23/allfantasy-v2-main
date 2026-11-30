@@ -31,6 +31,7 @@ import type { SuggestionGrade } from '@/lib/trade-intel/partnerRanking'
 import type { WarRoomTradeAnalysisView } from '@/lib/decision-os/trade/warRoomTradeView'
 import { WarRoomTradeGradeLine } from '../WarRoomTradeGradeLine'
 import { DynastyProspectFreeAgents } from './DynastyProspectFreeAgents'
+import { FeatureGate } from '@/components/subscription/FeatureGate'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { tOr } from '@/lib/i18n/tInterpolate'
 
@@ -574,6 +575,9 @@ export function DynastyWarRoomPanel({ leagueId }: { leagueId: string }) {
         <p className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-white/40">
           <ShieldQuestion className="h-3.5 w-3.5" /> {tw('dynastyWarRoom.panel.askTitle')}
         </p>
+        {/* Dynasty AI (AF Pro, AF Legacy, AF Supreme): the lock shows BEFORE a question is typed, not as an
+            error after it is sent (owner, 2026-11-30). The route enforces the same key. */}
+        <FeatureGate featureId="dynasty_ai" featureNameOverride="Ask War Room">
         <textarea
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
@@ -604,6 +608,7 @@ export function DynastyWarRoomPanel({ leagueId }: { leagueId: string }) {
             {answer}
           </p>
         )}
+        </FeatureGate>
       </div>
     </section>
   )

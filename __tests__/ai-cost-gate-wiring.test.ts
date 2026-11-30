@@ -259,11 +259,14 @@ describe('every audited paid-model route asks the gate', () => {
     expect(src).toMatch(/\b(aiCostGate|evaluateAiCostGate)\(/)
   })
 
-  // Since 2026-11-28 the devy and C2C league routes ask the cap through requireMemberPlayerAi (plan, then
+  // Since 2026-11-28 the devy and C2C league routes ask the cap through the member player-AI gate (plan, then
   // aiCostGate member_player_ai) — behaviour pinned in __tests__/monetization/member-player-ai-split-2026-11-28.test.ts.
+  // Since 2026-11-30 they use its dynasty form, which also lets AF Legacy in (dynasty_ai); it takes the same cap.
   it.each(['app/api/leagues/[leagueId]/devy/ai/route.ts', 'app/api/leagues/[leagueId]/merged-devy-c2c/ai/route.ts'])('%s', (rel) => {
     const src = readFileSync(path.join(process.cwd(), rel), 'utf8')
-    expect(src).toMatch(/^\s*const gated = await requireMemberPlayerAi\(req\)$/m)
-    expect(readFileSync(path.join(process.cwd(), 'lib/subscription/memberPlayerAiGate.ts'), 'utf8')).toMatch(/^\s*const capped = await aiCostGate\(req, 'member_player_ai', userId\)$/m)
+    expect(src).toMatch(/^\s*const gated = await requireDynastyMemberPlayerAi\(req\)$/m)
+    const gate = readFileSync(path.join(process.cwd(), 'lib/subscription/memberPlayerAiGate.ts'), 'utf8')
+    const dynastyGate = gate.slice(gate.indexOf('export async function requireDynastyMemberPlayerAi'))
+    expect(dynastyGate).toMatch(/^\s*const capped = await aiCostGate\(req, 'member_player_ai', userId\)$/m)
   })
 })
