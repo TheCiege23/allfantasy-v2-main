@@ -76,7 +76,9 @@ import {
   getDynastySportPresets,
   matchDynastySportPreset,
 } from '@/lib/dynasty-core/DynastySportPresets'
-import { DYNASTY_FORMAT_UI_COPY, dynastyFormatLang, dynastySportPresetCopy } from '@/lib/i18n/dynasty-format-copy'
+import { DYNASTY_FORMAT_UI_COPY, DYNASTY_REVIEW_COPY, dynastyFormatLang, dynastySportPresetCopy } from '@/lib/i18n/dynasty-format-copy'
+import type { LeagueSport } from '@prisma/client'
+import { resolveDynastyCreationRoster } from '@/lib/league-creation/canonical/dynastyCreationRoster'
 
 type WizardStep = 'sport' | 'basics' | 'draft' | 'review'
 
@@ -1903,6 +1905,7 @@ export function ReviewCreateStep({
             <SummaryTile label="Starting tribes" value={String(state.survivorGuillotineTribeCount ?? 2)} onEdit={edit('basics')} testId="g30-review-edit-sg-tribes" />
           ) : null}
           <SummaryTile label={t('createLeague.summary.draft')} value={draftWhenLabel(t, state)} onEdit={edit('draft')} testId="g30-review-edit-draft" />
+          <DynastyReviewTiles state={state} />
         </div>
       </div>
 
@@ -2266,6 +2269,27 @@ function StepHeader({ title, body }: { title: string; body: string }) {
   )
 }
 
+/**
+ * Dynasty only: the roster (with its taxi spots) and the waivers the league will be created with, so
+ * the defaults the wizard sends without a control are visible before "Create League". Computed by the
+ * same resolver the creation transaction uses, so the tile cannot disagree with the league it builds.
+ */
+function DynastyReviewTiles({ state }: { state: CreateLeagueV2State }) {
+  const { language } = useLanguage()
+  if (getEffectiveLeagueType(state) !== 'dynasty' || !state.dynasty) return null
+  const copy = DYNASTY_REVIEW_COPY[dynastyFormatLang(language)]
+  const d = state.dynasty
+  const roster = resolveDynastyCreationRoster(state.sport as LeagueSport,
+    { benchCount: d.benchCount, irCount: d.irCount, taxiSlots: d.taxiSlotCount }, state.scoringPresetId)
+  const starters = Object.values(roster.starters).reduce((sum, n) => sum + n, 0)
+  return (
+    <>
+      <SummaryTile label={copy.roster} value={copy.rosterValue({ starters, bench: roster.benchSlots, ir: roster.irSlots, taxi: roster.taxiSlots })} testId="g30-review-dynasty-roster" />
+      <SummaryTile label={copy.waivers} value={d.waiverType === 'faab' ? copy.faab(d.faabBudget) : copy.priority} testId="g30-review-dynasty-waivers" />
+    </>
+  )
+}
+
 function SummaryTile({ label, value, onEdit, testId }: { label: string; value: string; onEdit?: () => void; testId?: string }) {
   const body = (
     <>
@@ -2274,7 +2298,7 @@ function SummaryTile({ label, value, onEdit, testId }: { label: string; value: s
     </>
   )
   if (!onEdit) {
-    return <div className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)] p-3">{body}</div>
+    return <div className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)] p-3" data-testid={testId}>{body}</div>
   }
   return (
     <button

@@ -39,7 +39,6 @@ vi.mock('@/lib/waiver-wire/settings-service', () => ({ upsertLeagueWaiverSetting
 vi.mock('@/lib/waiver-wire/waiver-state-service', () => ({ refreshLeagueWaiverNextRunAt: vi.fn() }))
 
 import { executeLeagueSettingsPatch } from '@/lib/league/execute-league-settings-patch'
-import { PROSPECT_STASH_UNAVAILABLE_CODE } from '@/lib/league-creation/prospectStashPolicy'
 
 function leagueRow(sport: string, taxiSlots: number | null) {
   return {
@@ -58,34 +57,19 @@ beforeEach(() => {
   m.prisma.league.update.mockResolvedValue({})
 })
 
-describe('PATCH league settings: taxiSlots for NHL / MLB', () => {
+describe('PATCH league settings: taxiSlots in every sport (owner 2026-11-30)', () => {
   it.each([
     ['NHL', 0, 1],
     ['MLB', 0, 4],
     ['NHL', 3, 4],
     ['MLB', null, 2],
-  ])('%s: %s → %s is refused with 400 and the policy code, writing nothing', async (sport, before, next) => {
-    m.prisma.league.findFirst.mockResolvedValue(leagueRow(sport, before))
-    const res = await executeLeagueSettingsPatch('u', { leagueId: 'L', taxiSlots: next })
-    expect(res.status).toBe(400)
-    expect(await res.json()).toMatchObject({ code: PROSPECT_STASH_UNAVAILABLE_CODE })
-    expect(m.prisma.league.update).not.toHaveBeenCalled()
-  })
-
-  it.each([
     ['NHL', 3, 1],
     ['MLB', 4, 0],
-    ['NHL', 2, 2],
-  ])('%s: %s → %s (keep or lower) is not refused', async (sport, before, next) => {
+    ['NFL', 0, 5],
+    ['NBA', 0, 5],
+  ])('%s: %s → %s is saved', async (sport, before, next) => {
     m.prisma.league.findFirst.mockResolvedValue(leagueRow(sport, before))
     const res = await executeLeagueSettingsPatch('u', { leagueId: 'L', taxiSlots: next })
-    expect(res.status).not.toBe(400)
-    expect(taxiWrites().length).toBeGreaterThan(0)
-  })
-
-  it.each(['NFL', 'NBA'])('%s: raising taxi is unchanged', async (sport) => {
-    m.prisma.league.findFirst.mockResolvedValue(leagueRow(sport, 0))
-    const res = await executeLeagueSettingsPatch('u', { leagueId: 'L', taxiSlots: 5 })
     expect(res.status).not.toBe(400)
     expect(taxiWrites().length).toBeGreaterThan(0)
   })

@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react'
 import type { CommissionerSettingsFormData } from '@/lib/league/commissioner-league-patch'
 import { useLanguage } from '@/components/i18n/LanguageProviderClient'
 import { TAXI_LOCK_BEHAVIOR_COPY, TAXI_SECTION_COPY, dynastyFormatLang } from '@/lib/i18n/dynasty-format-copy'
-import { sportSupportsProspectStash } from '@/lib/league-creation/prospectStashPolicy'
 import type { DynastySettingsSnapshot } from './useDynastySettingsSnapshot'
 import { usesDynastyBackground } from '@/lib/league-media/dynastyBackground'
 import { TAXI_SECTION_ANCHOR } from './SettingsNav'
@@ -90,13 +89,8 @@ export function TaxiSquadSettingsSection({
   const isDynastyLeague = usesDynastyBackground(initialData)
   const taxiHeld = useTaxiHeld(leagueId, isDynastyLeague && canEdit)
 
-  // NHL / MLB: the saved count is the ceiling, so the choice can only keep or lower it.
-  const taxiAllowed = sportSupportsProspectStash(initialData.sport)
-  const savedTaxiSlots = Math.max(0, initialData.taxiSlots ?? 0)
-  const maxTaxiSlots = taxiAllowed ? 6 : savedTaxiSlots
-  const unavailableNote = taxiAllowed ? null : (
-    <p className="text-[12px] text-white/60" data-testid="taxi-unavailable-for-sport">{copy.unavailableForSport}</p>
-  )
+  // Every sport may have a taxi squad, NHL and MLB included (owner 2026-11-30).
+  const maxTaxiSlots = 6
 
   const header = (
     <header>
@@ -105,19 +99,6 @@ export function TaxiSquadSettingsSection({
     </header>
   )
 
-  if (!taxiAllowed && savedTaxiSlots === 0) {
-    return (
-      <section
-        className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.025] p-4"
-        data-testid="taxi-squad-settings-section"
-        id={isDynastyLeague ? TAXI_SECTION_ANCHOR : undefined}
-      >
-        {header}
-        {unavailableNote}
-      </section>
-    )
-  }
-
   return (
     <section
       className="space-y-6 rounded-2xl border border-white/10 bg-white/[0.025] p-4"
@@ -125,7 +106,6 @@ export function TaxiSquadSettingsSection({
       id={isDynastyLeague ? TAXI_SECTION_ANCHOR : undefined}
     >
       {header}
-      {unavailableNote}
 
       <div>
         <SettingsSectionLabel>{copy.slots}</SettingsSectionLabel>
