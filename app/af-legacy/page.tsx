@@ -3848,7 +3848,7 @@ function AFLegacyContent() {
       
       const data = await res.json()
       if (!res.ok) {
-        // Sign-in + AF Legacy since 2026-11-27 (`war_room_devy_rankings`): the server's plan sentence.
+        // Sign-in + Dynasty AI (`dynasty_ai`: AF Pro, AF Legacy, AF Supreme — owner, 2026-11-30): the server's plan sentence.
         setDevyBoardError(readPlanRefusal(res.status, data)?.message ?? (data.error || 'Failed to generate devy board'))
         return
       }

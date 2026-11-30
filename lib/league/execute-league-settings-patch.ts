@@ -4,6 +4,7 @@
  * - PATCH /api/leagues/[leagueId]/settings (section + updates)
  */
 
+import { ownerHasAfCommissionerPlan } from '@/lib/stat-corrections/applyStatCorrections'
 import { ALLOW_MULTI_TEAM_MANAGERS_SETTINGS_KEY, multiTeamManagersSupported } from '@/lib/league/multiTeamManagers'
 import { MAX_NATIVE_TEAMS } from '@/lib/league/teamCountLimits'
 import { NextResponse } from 'next/server'
@@ -968,7 +969,12 @@ export async function executeLeagueSettingsPatch(
   if (merge && typeof merge === 'object' && !Array.isArray(merge) && PICK_TERMS_RULE_KEY in merge) {
     const parsed = parsePickTermsRule((merge as Record<string, unknown>)[PICK_TERMS_RULE_KEY])
     if (!parsed.ok) return jsonError(parsed.error, 400)
-    if (parsed.value.enabled && !hasSub) return jsonError('Conditional and protected picks are part of the AF Commissioner plan.', 403)
+    // The league OWNER's plan, the one every trade offer checks (pickTermsService) — not the plan of whichever
+    // commissioner clicked (owner, 2026-11-30). Otherwise a co-commissioner could switch on a rule that then
+    // refuses every offer, or an owner with the plan be blocked because a co-commissioner has none.
+    if (parsed.value.enabled && !(await ownerHasAfCommissionerPlan(league.userId))) {
+      return jsonError('Conditional and protected picks are part of the league owner’s AF Commissioner plan.', 403)
+    }
     ;(merge as Record<string, unknown>)[PICK_TERMS_RULE_KEY] = parsed.value
   }
   // Taxi stealing (lib/taxi/taxiStealing.ts) — an AF Commissioner rule, stored only in the shape the
@@ -979,7 +985,10 @@ export async function executeLeagueSettingsPatch(
   if (merge && typeof merge === 'object' && !Array.isArray(merge) && TAXI_STEALING_KEY in merge) {
     const parsed = parseTaxiStealingRule((merge as Record<string, unknown>)[TAXI_STEALING_KEY], readTaxiStealingRule(league.settings))
     if (!parsed.ok) return jsonError(parsed.error, 400)
-    if (parsed.value.enabled && !hasSub) return jsonError('Taxi stealing is part of the AF Commissioner plan.', 403)
+    // The league OWNER's plan, the one every claim checks (taxiStealingService) — owner, 2026-11-30.
+    if (parsed.value.enabled && !(await ownerHasAfCommissionerPlan(league.userId))) {
+      return jsonError('Taxi stealing is part of the league owner’s AF Commissioner plan.', 403)
+    }
     ;(merge as Record<string, unknown>)[TAXI_STEALING_KEY] = parsed.value
   }
 

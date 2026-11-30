@@ -88,9 +88,14 @@ const defaultDeps: PlanAllowanceDeps = {
      */
     const result = await resolver.resolveForUser(userId, 'af_intelligence', email, { strictReads: true })
     const plans = result.entitlement.plans
+    // AF Legacy is sold as "dynasty & long-term planning" and its holders asked Chimmy as free users: AF Legacy
+    // now carries the same daily allowance (owner, 2026-11-30). Read from the plans already resolved.
+    const legacy = plans.includes('war_room')
     return {
-      included: result.hasAccess,
-      planName: getDisplayPlanName(plans.includes('supreme') ? 'supreme' : plans.includes('pro') ? 'pro' : plans.includes('commissioner') ? 'commissioner' : 'pro'),
+      included: result.hasAccess || legacy,
+      planName: getDisplayPlanName(
+        plans.includes('supreme') ? 'supreme' : plans.includes('pro') ? 'pro' : plans.includes('commissioner') ? 'commissioner' : legacy ? 'war_room' : 'pro',
+      ),
     }
   },
   readUsed: async (endpoint, { windowStart, windowEnd }) => {

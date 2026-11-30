@@ -61,7 +61,7 @@ export async function GET(request: NextRequest) {
       const session = (await getServerSession(authOptions as never).catch(() => null)) as { user?: { id?: string; email?: string | null } } | null
       const userId = session?.user?.id
       if (!userId) return NextResponse.json({ error: 'Unauthorized', code: 'sign_in_required' }, { status: 401 })
-      const gate = await requireFeatureEntitlement({ userId, userEmail: session?.user?.email ?? null, featureId: 'war_room_dynasty_projections' })
+      const gate = await requireFeatureEntitlement({ userId, userEmail: session?.user?.email ?? null, featureId: 'dynasty_ai' })
       if (!gate.ok) return gate.response
       const insight = await getDynastyAIInsight(result)
       return NextResponse.json({ data: result, insight })

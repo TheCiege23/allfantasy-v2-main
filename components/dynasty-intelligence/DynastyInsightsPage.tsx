@@ -7,6 +7,7 @@ import { SUPPORTED_SPORTS } from '@/lib/sport-scope'
 import type { LeagueSport } from '@prisma/client'
 import type { PlayerDynastyIntelligence } from '@/lib/dynasty-intelligence'
 import type { DynastyAIInsight } from '@/lib/dynasty-intelligence/DynastyIntelligenceAI'
+import { PlanLockedButton } from '@/components/subscription/PlanLockedButton'
 
 const POSITIONS_BY_SPORT: Record<string, readonly string[]> = {
   NFL: ['QB', 'RB', 'WR', 'TE'],
@@ -328,15 +329,23 @@ export default function DynastyInsightsPage() {
             >
               {loading ? 'Loading...' : 'Update'}
             </button>
-            <button
-              type="button"
-              onClick={loadAIInsight}
-              disabled={loading || loadingAI}
-              aria-label="Get Chimmy's dynasty insights"
-              className="rounded-2xl bg-sky-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-sky-500 disabled:opacity-60"
+            {/* Dynasty AI: locked up front, not refused after the click (owner, 2026-11-30). */}
+            <PlanLockedButton
+              featureId="dynasty_ai"
+              label="Chimmy's dynasty insights"
+              testId="dynasty-insights-ai-locked"
+              className="inline-flex items-center gap-1.5 rounded-2xl border border-sky-600/40 px-4 py-2 text-sm font-medium text-sky-700"
             >
-              {loadingAI ? 'Asking Chimmy…' : "Get Chimmy's dynasty insights"}
-            </button>
+              <button
+                type="button"
+                onClick={loadAIInsight}
+                disabled={loading || loadingAI}
+                aria-label="Get Chimmy's dynasty insights"
+                className="rounded-2xl bg-sky-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-sky-500 disabled:opacity-60"
+              >
+                {loadingAI ? 'Asking Chimmy…' : "Get Chimmy's dynasty insights"}
+              </button>
+            </PlanLockedButton>
           </div>
         </div>
       </section>

@@ -104,15 +104,17 @@ type Row = {
 const LEGACY_ONLY: Tier[] = ['legacy', 'supreme']
 const PRO_SUPREME: Tier[] = ['pro', 'supreme']
 const COMMISSIONER_SUPREME: Tier[] = ['commissioner', 'supreme']
+/** Dynasty AI (`dynasty_ai`), owner's decision 2026-11-30: AF Pro, AF Legacy and AF Supreme. */
+const DYNASTY_AI: Tier[] = ['pro', 'legacy', 'supreme']
 
 const ROWS: Row[] = [
   { name: 'AF Legacy trade alternatives', path: '@/server/api-route-modules/legacy/trade-alternatives/route', url: 'http://localhost/api/legacy/trade-alternatives', body: { userId: 'sam' }, allowed: LEGACY_ONLY },
-  { name: 'AF Legacy devy board', path: '@/server/api-route-modules/legacy/devy-board/route', url: 'http://localhost/api/legacy/devy-board', body: {}, allowed: LEGACY_ONLY },
+  { name: 'AF Legacy devy board', path: '@/server/api-route-modules/legacy/devy-board/route', url: 'http://localhost/api/legacy/devy-board', body: {}, allowed: DYNASTY_AI },
   { name: 'AF Legacy news summary', path: '@/server/api-route-modules/legacy/community-insights/route', url: 'http://localhost/api/legacy/community-insights?summarize=true', body: undefined, method: 'GET', allowed: LEGACY_ONLY },
   { name: 'waiver AI twin /api/waiver-ai-suggest', path: '@/app/api/waiver-ai-suggest/route', url: 'http://localhost/api/waiver-ai-suggest', body: {}, allowed: PRO_SUPREME },
   { name: 'waiver AI twin /api/waiver-ai/grok', path: '@/app/api/waiver-ai/grok/route', url: 'http://localhost/api/waiver-ai/grok', body: {}, allowed: PRO_SUPREME },
   { name: '/api/season-strategy (twin of legacy planning_tools)', path: '@/app/api/season-strategy/route', url: 'http://localhost/api/season-strategy', body: {}, allowed: PRO_SUPREME },
-  { name: '/api/dynasty-outlook (twin of /api/dynasty-intelligence)', path: '@/app/api/dynasty-outlook/route', url: 'http://localhost/api/dynasty-outlook', body: {}, allowed: LEGACY_ONLY },
+  { name: '/api/dynasty-outlook (twin of /api/dynasty-intelligence)', path: '@/app/api/dynasty-outlook/route', url: 'http://localhost/api/dynasty-outlook', body: {}, allowed: DYNASTY_AI },
   {
     name: 'AI Commissioner "Chimmy explain"',
     path: '@/app/api/leagues/[leagueId]/ai-commissioner/explain/route',

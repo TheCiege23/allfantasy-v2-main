@@ -118,8 +118,10 @@ export function NativeLeagueHome({ league, teams, userTeamId, isCommissioner, dr
   const supplementalEligible = isLeagueEligibleForDispersalDraft({ isDynasty: Boolean(league.isDynasty), leagueType: league.leagueType ?? null, leagueVariant: league.leagueVariant ?? null })
   const supplementalTile = supplementalEligible
     ? isCommissioner
-      ? <Link href={`/league/${encodeURIComponent(league.id)}/dispersal-draft/setup`} data-testid="native-home-supplemental"><h3>Supplemental draft</h3><p>Late joiners and dispersal pools. Commissioner-run.</p></Link>
-      : <div data-testid="native-home-supplemental"><h3>Supplemental draft</h3><p>Late joiners and dispersal pools. Your commissioner runs it.</p></div>
+      // It opens the DISPERSAL draft, so it says so (2026-11-30): it was labelled "Supplemental draft",
+      // which did not exist. An orphaned team's players, picks and FAAB, drafted by the other teams.
+      ? <Link href={`/league/${encodeURIComponent(league.id)}/dispersal-draft/setup`} data-testid="native-home-supplemental"><h3>Dispersal draft</h3><p>An orphaned team’s players and picks, drafted by the other teams. Commissioner-run.</p></Link>
+      : <div data-testid="native-home-supplemental"><h3>Dispersal draft</h3><p>An orphaned team’s players and picks, drafted by the other teams. Your commissioner runs it.</p></div>
     : isCommissioner
       ? <button type="button" onClick={() => onOpenSettings('draft')}><h3>Draft settings</h3><p>Order, clock, and manager readiness.</p></button>
       : null

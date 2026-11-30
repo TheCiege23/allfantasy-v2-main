@@ -31,7 +31,7 @@ export async function POST(req: Request) {
      * (owner's decision 2026-11-27; gating audit H5). DynastyProjectionPanel's outlook ran OpenAI for any
      * signed-in user. Refused before the body, the league read and the model.
      */
-    const plan = await requireFeatureEntitlement({ userId: session.user.id, userEmail: session.user.email ?? null, featureId: 'war_room_dynasty_projections' });
+    const plan = await requireFeatureEntitlement({ userId: session.user.id, userEmail: session.user.email ?? null, featureId: 'dynasty_ai' });
     if (!plan.ok) return plan.response;
 
     const json = await req.json();

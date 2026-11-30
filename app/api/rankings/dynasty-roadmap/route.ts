@@ -65,7 +65,7 @@ export const POST = withApiUsage({ endpoint: "/api/rankings/dynasty-roadmap", to
     const userId = session.user.id
 
     // Plan gate before any rate-limit spend or AI call: `ai_planning_3_5_year` (lib/monetization/entitlements.ts).
-    const gate = await requireFeatureEntitlement({ userId: userId, userEmail: (session?.user as { email?: string | null } | undefined)?.email ?? null, featureId: 'ai_planning_3_5_year' })
+    const gate = await requireFeatureEntitlement({ userId: userId, userEmail: (session?.user as { email?: string | null } | undefined)?.email ?? null, featureId: 'dynasty_ai' })
     if (!gate.ok) return gate.response
 
     // This is the most expensive endpoint in the group (gpt-4o at 2000 completion tokens), so the

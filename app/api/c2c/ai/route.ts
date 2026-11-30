@@ -91,7 +91,7 @@ export async function POST(req: NextRequest) {
 
   // The member player-AI action (C2CPlayerModal's campus read) is AF Intelligence — Pro, Commissioner,
   // Supreme (owner, 2026-11-28). Every host/league tool keeps the Commissioner AI gate. Before any model call.
-  const gate = await requireMemberPlayerAiOrHostGate(action, C2C_MEMBER_PLAYER_AI_ACTIONS, requireAfSub, req)
+  const gate = await requireMemberPlayerAiOrHostGate(action, C2C_MEMBER_PLAYER_AI_ACTIONS, requireAfSub, req, { dynasty: true })
   if (gate instanceof NextResponse) return gate
   const userId = gate
   const leagueId = typeof body.leagueId === 'string' ? body.leagueId.trim() : ''

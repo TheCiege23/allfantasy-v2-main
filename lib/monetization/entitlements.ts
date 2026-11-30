@@ -374,10 +374,26 @@ export const ENTITLEMENTS = {
     upgradeUrl: '/upgrade?plan=pro',
     upgradeLabel: 'Get AF Pro',
   },
+  /*
+   * DYNASTY AI, owner's decision 2026-11-30: AF Legacy is sold as "dynasty & long-term planning", yet the
+   * War Room Ask took AF Legacy only, Chimmy's chat gave the same dynasty War Room advice to AF Pro, and devy
+   * rankings were shown as AF Legacy while the server took AF Pro. One rule now: AF Pro, AF Legacy and AF
+   * Supreme. Nobody who had it loses it — devy/C2C member advice also keeps `af_intelligence` (AF Commissioner).
+   */
+  dynasty_ai: {
+    key: 'dynasty_ai',
+    label: 'Dynasty AI',
+    description:
+      "Chimmy's dynasty advice: War Room questions, dynasty outlook and insights, the 3–5 year plan and devy rankings. Included with AF Pro, AF Legacy and AF Supreme.",
+    requiredPlan: ['af_pro', 'af_war_room', 'af_supreme'],
+    upgradeUrl: '/upgrade?plan=pro',
+    upgradeLabel: 'Get AF Pro',
+  },
   war_room_dynasty_projections: {
     key: 'war_room_dynasty_projections',
     label: 'Dynasty Projections',
-    description: 'Multi-year dynasty value projections with confidence scoring.',
+    // The projections themselves are free to every member (owner, 2026-11-30); the plan buys Chimmy's read of them.
+    description: "Chimmy's advice on your multi-year dynasty projections. The projections themselves are free.",
     requiredPlan: ['af_war_room'],
     // Not `/war-room`: that is the product page, and it cannot take a payment.
     upgradeUrl: '/upgrade?plan=war_room',

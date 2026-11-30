@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+// The Ask box sits behind the Dynasty AI lock (FeatureGate, owner 2026-11-30); these tests are about the panel's other cards.
+vi.mock('@/components/subscription/FeatureGate', () => ({ FeatureGate: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
 import { fireEvent, render, screen } from '@testing-library/react'
 import React from 'react'
 

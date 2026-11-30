@@ -155,7 +155,7 @@ export const POST = withApiUsage({ endpoint: "/api/legacy/devy-board", tool: "Le
    * calls for anyone. `war_room_devy_rankings` is the AF Legacy "Devy Rankings" key the War Room card
    * already advertises — until now nothing enforced it. Refused before the body, the DB and the model.
    */
-  const gate = await requireLegacyPlan('war_room_devy_rankings', 'the devy board')
+  const gate = await requireLegacyPlan('dynasty_ai', 'the devy board')
   if (!gate.ok) return gate.response
   try {
     const body: DevyBoardRequest = await req.json()

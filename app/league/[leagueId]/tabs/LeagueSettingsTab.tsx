@@ -885,7 +885,7 @@ export function LeagueSettingsTab({
             'rounded-xl border p-4 mt-4',
             orphanApi.hasActiveDispersalDraft && orphanApi.activeDispersalDraftId
               ? 'border-emerald-500/25 bg-emerald-500/[0.04]'
-              : orphanApi.orphanCount < 2
+              : orphanApi.orphanCount < 1
                 ? [
                     'border-white/[0.06] opacity-50',
                     orphanApi.hasActiveDispersalDraft ? null : 'pointer-events-none',
@@ -950,18 +950,14 @@ export function LeagueSettingsTab({
             </div>
           ) : null}
 
-          {orphanApi.orphanCount < 2 && !orphanApi.hasActiveDispersalDraft ? (
-            <p className="text-xs text-white/30 mt-2">
-              {orphanApi.orphanCount === 0
-                ? 'Requires 2+ orphaned teams — currently 0.'
-                : '1 orphaned team — need at least 2 to run dispersal draft.'}
-            </p>
+          {orphanApi.orphanCount < 1 && !orphanApi.hasActiveDispersalDraft ? (
+            <p className="text-xs text-white/30 mt-2">Needs an orphaned team — there is none right now.</p>
           ) : null}
 
-          {orphanApi.orphanCount >= 2 && !orphanApi.dispersalDraftGated && !orphanApi.hasActiveDispersalDraft ? (
+          {orphanApi.orphanCount >= 1 && !orphanApi.dispersalDraftGated && !orphanApi.hasActiveDispersalDraft ? (
             <>
               <p className="text-xs text-green-400/80 mt-2">
-                ✓ {orphanApi.orphanCount} orphaned teams detected — {orphanApi.totalAssets} assets available
+                ✓ {orphanApi.orphanCount} orphaned team{orphanApi.orphanCount === 1 ? '' : 's'} detected — {orphanApi.totalAssets} assets available
               </p>
               <div className="mt-3 flex gap-2 flex-wrap">
                 <Link
