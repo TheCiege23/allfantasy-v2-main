@@ -818,7 +818,7 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
                             />
                           ) : null}
                         </p>
-                        <p className="rdp-meta flex flex-wrap items-center gap-1 text-[11px] text-white/40">
+                        <div className="rdp-meta flex flex-wrap items-center gap-1 text-[11px] text-white/40">
                           {rd ? (
                             <PosPill label={badgePosition(p)} />
                           ) : (
@@ -839,7 +839,7 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
                           ) : (
                             <span className="text-white/45">FA</span>
                           )}
-                        </p>
+                        </div>
                         <ProjectionFactorLine reasons={factorReasons} testId={`players-tab-factors-${p.id}`} />
                       </div>
                     </button>
