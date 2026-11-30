@@ -56,7 +56,16 @@ export type LayoutCounts = {
   taxi: number
   /** The sport's own name for its injured slot (NBA and MLB say IL, others IR). */
   irKey: string
+  /**
+   * Each injured-list slot type with its count, in the editor's own names (owner, 2026-11-30: "keep IL+
+   * separate"). MLB's 10-day IL, 60-day IL+ and minor-league NA are different slots; `ir` is their total,
+   * which is what every reader that counts reserve room reads.
+   */
+  reserves: Array<[string, number]>
 }
+
+/** Reserve slot display order: the plain injured list first, then IL+, then minors. */
+const RESERVE_ORDER = ['IR', 'IL', 'IR_PLUS', 'IL_PLUS', 'RESERVE', 'NA']
 
 /** The editor's `{ slot: count }` map, split into starters (in display order) and reserve counts. */
 export function layoutCountsFromSlots(sport: string, slots: Record<string, number>): LayoutCounts {
@@ -66,6 +75,7 @@ export function layoutCountsFromSlots(sport: string, slots: Record<string, numbe
   let ir = 0
   let taxi = 0
   let irKey = 'IR'
+  const reserves = new Map<string, number>()
   for (const [rawKey, rawCount] of Object.entries(slots)) {
     const count = Math.floor(Number(rawCount))
     if (!Number.isFinite(count) || count <= 0) continue
@@ -74,6 +84,7 @@ export function layoutCountsFromSlots(sport: string, slots: Record<string, numbe
     else if (IR.has(upper)) {
       if (ir === 0) irKey = upper === 'IL_PLUS' || upper === 'NA' ? 'IL' : upper
       ir += count
+      reserves.set(upper, (reserves.get(upper) ?? 0) + count)
     }
     else if (TAXI.has(upper)) taxi += count
     else {
@@ -85,7 +96,11 @@ export function layoutCountsFromSlots(sport: string, slots: Record<string, numbe
   }
   const known = football ? FOOTBALL_ORDER : SPORT_ORDER[String(sport ?? '').trim().toUpperCase()] ?? []
   const ordered = [...known.filter((k) => starters.has(k)), ...[...starters.keys()].filter((k) => !known.includes(k))]
-  return { starters: ordered.map((k) => [k, starters.get(k)!]), bench, ir, taxi, irKey }
+  const reserveList: Array<[string, number]> = [
+    ...RESERVE_ORDER.filter((k) => reserves.has(k)),
+    ...[...reserves.keys()].filter((k) => !RESERVE_ORDER.includes(k)),
+  ].map((k) => [k, reserves.get(k)!])
+  return { starters: ordered.map((k) => [k, starters.get(k)!]), bench, ir, taxi, irKey, reserves: reserveList }
 }
 
 function starterMap(c: LayoutCounts): Record<string, number> {
@@ -127,12 +142,25 @@ function countsFromRosterSettings(rs: JsonRecord): { starters: number; bench: nu
   return { starters, bench: num(rs.benchSlots) ?? 0, ir: num(rs.irSlots) ?? 0, taxi: num(rs.taxiSlots) ?? 0 }
 }
 
+/** One token per reserve slot, each in its own name (IL, IL, IL_PLUS, IL_PLUS). */
+function reserveTokens(c: LayoutCounts): string[] {
+  return reserveEntries(c).flatMap(([k, n]) => times(k, n))
+}
+function reserveKeys(c: LayoutCounts): string[] {
+  return reserveEntries(c).map(([k]) => k)
+}
+/** The reserve slots by type; a hand-built count with no breakdown is all `irKey`. */
+function reserveEntries(c: LayoutCounts): Array<[string, number]> {
+  const listed = c.reserves ?? []
+  return listed.length ? listed : c.ir > 0 ? [[c.irKey, c.ir]] : []
+}
+
 function orders(c: LayoutCounts) {
   const order = starterOrder(c)
   return {
     order,
-    withReserves: [...order, ...times('BN', c.bench), ...times(c.irKey, c.ir)],
-    positions: [...order, ...(c.bench > 0 ? ['BN'] : []), ...(c.ir > 0 ? [c.irKey] : [])],
+    withReserves: [...order, ...times('BN', c.bench), ...reserveTokens(c)],
+    positions: [...order, ...(c.bench > 0 ? ['BN'] : []), ...reserveKeys(c)],
     compact: [...order, ...(c.bench > 0 ? ['BN'] : [])],
   }
 }
@@ -176,9 +204,9 @@ function syncBlock(sport: string, block: JsonRecord, c: LayoutCounts): JsonRecor
   if (Array.isArray(b.compactRosterSlotOrder)) b.compactRosterSlotOrder = spelled(compact)
   if (Array.isArray(b.rosterPositions)) b.rosterPositions = spelled(positions)
   if (isRecord(b.rosterSlotMap)) {
-    b.rosterSlotMap = { ...map, ...(c.bench > 0 ? { BN: c.bench } : {}), ...(c.ir > 0 ? { [c.irKey]: c.ir } : {}), ...(c.taxi > 0 ? { TAXI: c.taxi } : {}) }
+    b.rosterSlotMap = { ...map, ...(c.bench > 0 ? { BN: c.bench } : {}), ...Object.fromEntries(reserveEntries(c)), ...(c.taxi > 0 ? { TAXI: c.taxi } : {}) }
   }
-  if (isRecord(b.reserveSlots)) b.reserveSlots = c.ir > 0 ? { [c.irKey]: c.ir } : {}
+  if (isRecord(b.reserveSlots)) b.reserveSlots = Object.fromEntries(reserveEntries(c))
   return b
 }
 

@@ -109,4 +109,18 @@ describe('a Settings roster edit reaches every reader', () => {
     const nba = syncSavedLayoutCopies('NBA', { starter_slot_order: [] }, { C: 1, F: 1, G: 1, PF: 1, PG: 1, SF: 1, SG: 1, UTIL: 2 })
     expect(nba.starter_slot_order).toEqual(['PG', 'SG', 'G', 'SF', 'PF', 'F', 'C', 'UTIL', 'UTIL'])
   })
+
+  it('keeps MLB’s IL+ as its own slot, never folded into IL (owner, 2026-11-30)', () => {
+    const slots = { C: 1, '1B': 1, BN: 6, IL: 2, IL_PLUS: 2 }
+    const block = { irSlots: 3, benchSlots: 6, reserveSlots: { IL: 2, NA: 1 }, rosterSlotMap: { C: 1, '1B': 1, BN: 6, IL: 2, NA: 1 }, rosterSlotOrder: [] }
+    const next = syncSavedLayoutCopies('MLB', { ir_slots: 3, roster_slot_order: [], rosterTemplate: block }, slots)
+    const t = next.rosterTemplate as Record<string, unknown>
+    expect(t.reserveSlots).toEqual({ IL: 2, IL_PLUS: 2 })
+    expect(t.rosterSlotMap).toMatchObject({ IL: 2, IL_PLUS: 2 })
+    expect(t.rosterSlotMap).not.toHaveProperty('NA')
+    expect(next.roster_slot_order).toEqual(['C', '1B', 'BN', 'BN', 'BN', 'BN', 'BN', 'BN', 'IL', 'IL', 'IL_PLUS', 'IL_PLUS'])
+    // Reserve room is the total, as every reader of irSlots counts it.
+    expect(t.irSlots).toBe(4)
+    expect(next.ir_slots).toBe(4)
+  })
 })
