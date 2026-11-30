@@ -3443,6 +3443,8 @@ export const translationsEn: Record<string, string> = {
   "NHL prospect listed by Fantrax who is on no NHL roster in our data. The team shown is the NHL club that holds him. No age or draft year is available.",
 "waiverWire.prospects.sortNote":
   "Prospects have no projection or ADP, so they are listed after NHL players. Sort by name, position or team to mix them in.",
+"waiverWire.prospects.sortNoteSoccer":
+  "Academy prospects have no projection or ADP, so they are listed after senior players. Sort by name, position or team to mix them in.",
 "waiverWire.prospects.searchHint": "Showing {{listed}} of {{total}} prospects. Search by name to find the rest.",
 "draftRoom.pool.prospectTooltipMlb":
   "MLB prospect listed by Fantrax who is on no MLB roster in our data: a minor leaguer or an unsigned player. The team shown is the MLB club that holds him. No age, level or draft year is available.",

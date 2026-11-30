@@ -6,6 +6,7 @@ import { findSportsPlayerByLeagueId } from '@/lib/player-identity/findSportsPlay
 import { isDynastyFamilyLeague } from '@/lib/redraft/offseason/carryDynastyRosters'
 import { slotTypeFor } from './redraftSlotType'
 import { isFantraxProspectId, nhlProspectRosterMeta } from '@/lib/waiver-wire/nhlProspectFreeAgency'
+import { isSoccerYouthFreeAgentId, soccerYouthRosterMeta } from '@/lib/waiver-wire/soccerYouthFreeAgency'
 
 /**
  * Carry a NATIVE roster move (waiver award, free-agent add/drop, trade) into `RedraftRosterPlayer`.
@@ -56,6 +57,11 @@ async function resolvePlayerMeta(db: Db, sport: string, playerId: string): Promi
   // SportsPlayer row; his name, position and club come from the stored Fantrax universe.
   if (sport.toUpperCase() === 'NHL' && isFantraxProspectId(playerId)) {
     const meta = await nhlProspectRosterMeta(db as never, playerId).catch(() => null)
+    if (meta) return meta
+  }
+  // A SOCCER academy prospect (`apifootball:<id>`): name, position and academy club from the stored youth pool.
+  if (sport.toUpperCase() === 'SOCCER' && isSoccerYouthFreeAgentId(playerId)) {
+    const meta = await soccerYouthRosterMeta(db as never, playerId).catch(() => null)
     if (meta) return meta
   }
   const row = await db.sportsPlayer
