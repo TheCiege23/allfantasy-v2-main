@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AlertTriangle, ArrowLeftRight, Compass, Layers, Loader2, ShieldQuestion, Sparkles } from 'lucide-react'
 import '@/components/dynasty/dynasty-era.css'
+import { PlayerHeadshot } from '@/components/league/PlayerHeadshot'
 import {
   analyzeDynastyWarRoomTrade,
   askDynastyWarRoom,
@@ -55,6 +56,16 @@ function Flag({ children }: { children: React.ReactNode }) {
       <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-amber-400/70" />
       <span>{children}</span>
     </li>
+  )
+}
+
+/** The player's photo beside their name (owner, 2026-11-30); initials when there is no photo. */
+function Face({ id, name, position, sport }: { id: string | null; name: string | null; position?: string | null; sport: string }) {
+  if (!id) return null
+  return (
+    <span className="mr-1 inline-block align-middle" data-testid="dynasty-war-room-face">
+      <PlayerHeadshot playerId={id} playerName={name ?? undefined} position={position ?? undefined} sport={sport} size={18} />
+    </span>
   )
 }
 
@@ -286,6 +297,7 @@ export function DynastyWarRoomPanel({ leagueId }: { leagueId: string }) {
           <div className="mt-1 flex flex-wrap gap-2">
             {taxiPlayers.map((p) => (
               <span key={p.playerId} className="rounded-md bg-white/[0.04] px-2 py-1 text-[11px] text-white/70">
+                <Face id={p.playerId} name={p.playerName} position={p.position} sport={context.sport} />
                 {p.playerName} ({p.position}){p.age != null ? ` · ${p.age}` : ''}
               </span>
             ))}
@@ -391,7 +403,9 @@ export function DynastyWarRoomPanel({ leagueId }: { leagueId: string }) {
           ) : null}
           {buySellHold.entries.slice(0, 12).map((e) => (
             <p key={e.playerId}>
-              <span className={`font-semibold ${CALL_COLOR[e.call]}`}>{callLabel(e.call)}</span> {e.playerName} (
+              <span className={`font-semibold ${CALL_COLOR[e.call]}`}>{callLabel(e.call)}</span>{' '}
+              <Face id={e.playerId} name={e.playerName} position={e.position} sport={context.sport} />
+              {e.playerName} (
               {e.position}
               {e.age != null ? `, ${e.age}` : ''}) — {e.reason}
             </p>
@@ -420,12 +434,14 @@ export function DynastyWarRoomPanel({ leagueId }: { leagueId: string }) {
           )}
           {waivers.recommendedAdds.map((a) => (
             <p key={a.playerId}>
-              + {a.playerName} ({a.position}) — {a.reason}
+              + <Face id={a.playerId} name={a.playerName} position={a.position} sport={context.sport} />
+              {a.playerName} ({a.position}) — {a.reason}
             </p>
           ))}
           {waivers.recommendedDrops.map((d) => (
             <p key={d.playerId} className="text-white/55">
-              – {d.playerName} ({d.position}) — {d.reason}
+              – <Face id={d.playerId} name={d.playerName} position={d.position} sport={context.sport} />
+              {d.playerName} ({d.position}) — {d.reason}
             </p>
           ))}
           <DynastyProspectFreeAgents prospects={waivers.unrankedProspects} list={waivers.prospectList} />
@@ -447,7 +463,9 @@ export function DynastyWarRoomPanel({ leagueId }: { leagueId: string }) {
           <p className="mb-1 font-semibold text-white/80">{twi('dynastyWarRoom.panel.bestStartable', { confidence: lineup.confidence })}</p>
           {lineup.suggestedStarters.map((s, i) => (
             <p key={`${s.position}-${i}`}>
-              <span className="text-white/40">{s.position}:</span> {s.playerName ?? '—'}{' '}
+              <span className="text-white/40">{s.position}:</span>{' '}
+              <Face id={s.playerId} name={s.playerName} sport={context.sport} />
+              {s.playerName ?? '—'}{' '}
               {s.value != null && <span className="text-white/40">({s.value})</span>}
             </p>
           ))}
