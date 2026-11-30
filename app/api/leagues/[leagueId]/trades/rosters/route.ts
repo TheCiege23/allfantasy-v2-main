@@ -21,6 +21,7 @@ import { priceLeagueTradePick } from '@/lib/trade-value-console/leagueTradePrici
 import { pickPreviewKey, type TradePickPreviewBook } from '@/lib/trade-value-console/pickPreview'
 import { loadLeaguePlayerMetrics } from '@/lib/af-projections/leaguePlayerMetrics'
 import { resolvePlayerStock, type StockDirection } from '@/lib/trade-intel/playerStock'
+import { resolvePlayerForm } from '@/lib/trade-intel/playerForm'
 import { rankTradePartners, type PartnerRanking } from '@/lib/trade-intel/partnerRanking'
 import { gradePartnerSuggestions } from '@/lib/trade-intel/partnerSuggestionGrades'
 import { gradeRebuildPackages, loadRebuildPlan } from '@/lib/trade-intel/rebuildPlanLoader'
@@ -110,6 +111,13 @@ export type TradeableRosterPlayer = {
   stock?: StockDirection | null
   /** The 30-day delta itself, so the arrow can carry a number rather than only a colour. */
   stockDelta?: number | null
+  /**
+   * What `stock` measures. `market` (NFL): 30-day market value. `form` (NBA, NHL, MLB, owner 2026-11-30): his recent
+   * games against his earlier games this season, under this league's scoring — then `stockForm` carries the rates
+   * and `stockDelta` is null. Absent on an older server's response; read as `market`.
+   */
+  stockBasis?: 'market' | 'form'
+  stockForm?: { recentPerGame: number; earlierPerGame: number; games: number } | null
   /**
    * AF value in the league board’s units, or null when the player is not on the
    * board.
@@ -752,8 +760,12 @@ export async function GET(
 
   const rosterIds = [...new Set(result.flatMap((r) => r.players.map((p) => p.id)).filter(Boolean))]
   const stockIds = league?.sport === 'NFL' && platform === 'sleeper' ? rosterIds.filter(id => resolvedForLeague.has(id)) : []
-  const [stock, metrics, loadedMarketRows] = await Promise.all([
+  const [stock, form, metrics, loadedMarketRows] = await Promise.all([
     stockIds.length ? resolvePlayerStock(stockIds, { format: valueBook.format, qbFormat: valueBook.qbFormat }).catch(() => new Map()) : new Map(),
+    // Outside the NFL the arrow is recent FORM under this league's scoring (no market history exists there).
+    league?.sport !== 'NFL' && rosterIds.length
+      ? resolvePlayerForm({ sport: String(league?.sport ?? ''), platform, settings: league?.settings ?? null, rosterIds }).catch(() => new Map())
+      : new Map(),
     rosterIds.length ? readAfIntelligenceAccess(userId).then((a) => loadLeaguePlayerMetrics({ leagueId, rosterIds, limit: rosterIds.length, afIntelligence: a.unlocked })).catch(() => null) : null,
     league?.sport === 'NFL' ? (largeLeagueRookiePicks
       ? readFantasyCalcValuesFromDb(chartSettings, { allowStale: false }).then(row => row.players)
@@ -822,6 +834,15 @@ export async function GET(
       if (trend) {
         player.stock = trend.direction
         player.stockDelta = trend.trend30d
+        player.stockBasis = 'market'
+      } else {
+        const f = form.get(player.id)
+        if (f) {
+          player.stock = f.direction
+          player.stockDelta = null
+          player.stockBasis = 'form'
+          player.stockForm = { recentPerGame: f.recentPerGame, earlierPerGame: f.earlierPerGame, games: f.recentGames }
+        }
       }
       const row = metricByRosterId.get(player.id)
       const quote = resolvedForLeague.has(player.id) ? metrics?.rosterTradeQuotes?.[player.id] : undefined

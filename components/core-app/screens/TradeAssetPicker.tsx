@@ -42,6 +42,9 @@ export type PickedAsset =
       /** 30-day direction. Null is unmeasured; 'flat' is measured and unmoved. */
       stock?: 'up' | 'down' | 'flat' | null
       stockDelta?: number | null
+      /** `form` outside the NFL (rosters route, 2026-11-30): the arrow is recent games, not market value. */
+      stockBasis?: 'market' | 'form'
+      stockForm?: { recentPerGame: number; earlierPerGame: number; games: number } | null
       sportHint?: string
       /** Why `value` is null, as the list that offered him explained it. */
       unpricedReason?: UnpricedReason | null
@@ -140,6 +143,8 @@ type SearchRow = {
   headshotUrl?: string | null
   stock?: 'up' | 'down' | 'flat' | null
   stockDelta?: number | null
+  stockBasis?: 'market' | 'form'
+  stockForm?: { recentPerGame: number; earlierPerGame: number; games: number } | null
   unpricedReason?: UnpricedReason | null
 }
 
@@ -158,13 +163,20 @@ const MIN_QUERY = 2
  * Exported so the trade builder renders the identical mark from the identical rule: the same
  * player must not be rising in the picker and flat two inches away in the deal.
  */
-export function StockMark(props: { stock?: 'up' | 'down' | 'flat' | null; delta?: number | null }) {
+export function StockMark(props: {
+  stock?: 'up' | 'down' | 'flat' | null
+  delta?: number | null
+  /** `form` outside the NFL (owner 2026-11-30): recent games vs earlier ones, never market value. */
+  basis?: 'market' | 'form'
+  form?: { recentPerGame: number; earlierPerGame: number; games: number } | null
+}) {
   const {copy,locale}=useTradeVisualCopy()
 
   if (!props.stock) return null
   const glyph = props.stock === 'up' ? '\u2191' : props.stock === 'down' ? '\u2193' : '\u2194'
-  const label =
-    props.stock === 'flat'
+  const label = props.basis === 'form' && props.form
+    ? stockFormLabel(props.stock, props.form, locale)
+    : props.stock === 'flat'
       ? '30-day value: no real change'
       : `30-day value ${props.stock === 'up' ? 'up' : 'down'}${
           typeof props.delta === 'number' ? ` ${Math.abs(Math.round(props.delta)).toLocaleString(locale)}` : ''
@@ -174,6 +186,17 @@ export function StockMark(props: { stock?: 'up' | 'down' | 'flat' | null; delta?
       {copy(glyph)}
     </span>
   )
+}
+
+/** The form arrow's words: the rates themselves, so "up" is never mistaken for market value. */
+export function stockFormLabel(
+  stock: 'up' | 'down' | 'flat',
+  form: { recentPerGame: number; earlierPerGame: number; games: number },
+  locale?: string,
+): string {
+  const n = (v: number) => v.toLocaleString(locale, { maximumFractionDigits: 1 })
+  if (stock === 'flat') return `Form steady: ${n(form.recentPerGame)} pts/game over the last ${form.games} games`
+  return `Form ${stock}: ${n(form.recentPerGame)} pts/game over the last ${form.games} games, ${n(form.earlierPerGame)} before`
 }
 
 /**
@@ -294,7 +317,7 @@ export function RosterPlayerRow(props: {
         </span>
       </span>
 
-      <StockMark stock={p.stock} delta={p.stockDelta} />
+      <StockMark stock={p.stock} delta={p.stockDelta} basis={p.stockBasis} form={p.stockForm} />
       {/* Unpriced shows an em dash, and says why. The picker must never imply zero. */}
       {p.value == null ? (
         <UnpricedValue reason={p.unpricedReason} />
@@ -621,7 +644,7 @@ export function TradeAssetPicker(props: {
                   {copy([r.position, r.team].filter(Boolean).join(' · '))}
                 </span>
               </span>
-              <StockMark stock={r.stock} delta={r.stockDelta} />
+              <StockMark stock={r.stock} delta={r.stockDelta} basis={r.stockBasis} form={r.stockForm} />
               {/* Unpriced shows an em dash here too — the picker must not imply zero. */}
               {r.value == null ? (
                 <UnpricedValue reason={r.unpricedReason} />
