@@ -76,7 +76,7 @@ import {
   getDynastySportPresets,
   matchDynastySportPreset,
 } from '@/lib/dynasty-core/DynastySportPresets'
-import { DYNASTY_FORMAT_UI_COPY, dynastyFormatLang, dynastySportPresetCopy } from '@/lib/i18n/dynasty-format-copy'
+import { DYNASTY_FORMAT_UI_COPY, SPLIT_STARTUP_COPY, dynastyFormatLang, dynastySportPresetCopy } from '@/lib/i18n/dynasty-format-copy'
 
 type WizardStep = 'sport' | 'basics' | 'draft' | 'review'
 
@@ -1444,6 +1444,34 @@ function BestBallPoolNote({ state, t }: { state: CreateLeagueV2State; t: (key: s
 }
 
 /**
+ * Plain dynasty: one startup draft (default) or two, a veterans draft then a rookie draft (owner
+ * 2026-11-30, lib/draft-defaults/startupRookieDraft.ts).
+ */
+function SplitStartupDraftPanel({ state, onChange }: Pick<WizardProps, 'state' | 'onChange'>) {
+  const { language } = useLanguage()
+  const copy = SPLIT_STARTUP_COPY[dynastyFormatLang(language)]
+  const split = state.dynasty?.splitStartupDraft === true
+  return (
+    <div
+      className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)] p-4"
+      data-testid="g30-split-startup-panel"
+    >
+      <label className="flex min-h-12 cursor-pointer touch-manipulation items-center gap-3 text-sm font-bold">
+        <CheckBox
+          checked={split}
+          onChange={(checked) => onChange({ dynasty: { ...state.dynasty, splitStartupDraft: checked } })}
+          testId="g30-split-startup-toggle"
+        />
+        <span>{copy.toggle}</span>
+      </label>
+      <p className="mt-1 text-xs leading-5 text-[color:var(--text-secondary)]" data-testid="g30-split-startup-body">
+        {split ? copy.split(state.dynasty?.rookieDraftRounds ?? 4) : copy.combined}
+      </p>
+    </div>
+  )
+}
+
+/**
  * NBA / NHL / MLB dynasty format presets. Choosing one writes the scoring preset and the bench / IR /
  * taxi depth the dynasty conceptSetup already sends; editing any of those afterwards shows "Custom".
  */
@@ -1635,7 +1663,11 @@ export function DraftStep({
         </div>
       ) : null}
 
-      {leagueType === 'dynasty' && state.sport === 'NFL' && state.draftType !== 'auction' ? (
+      {leagueType === 'dynasty' && state.dynasty && state.dynasty.devyRoundsEnabled !== true ? (
+        <SplitStartupDraftPanel state={state} onChange={onChange} />
+      ) : null}
+
+      {leagueType === 'dynasty' && state.sport === 'NFL' && state.draftType !== 'auction' && state.dynasty?.splitStartupDraft !== true ? (
         <div
           className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)] p-4"
           data-testid="g30-devy-rounds-panel"

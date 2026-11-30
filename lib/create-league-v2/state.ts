@@ -98,6 +98,8 @@ export interface DynastySetupState {
   futurePickTradeYears: number
   /** Option B slice: trailing startup-draft rounds become devy-only (NFL dynasty only). */
   devyRoundsEnabled: boolean
+  /** Plain dynasty: a veterans draft, then a rookie draft (lib/draft-defaults/startupRookieDraft.ts). */
+  splitStartupDraft?: boolean
   devyRoundCount: number
   /**
    * Devy / C2C: one merged startup draft instead of a pro draft then a college draft. Off by default
@@ -282,6 +284,7 @@ export function getDefaultDynastySetup(sport: SupportedSport, draftType: WizardD
     rookieDraftOrderMethod: 'max_pf',
     futurePickTradeYears: 3,
     devyRoundsEnabled: false,
+    splitStartupDraft: false,
     devyRoundCount: 2,
     mergedCollegeDraft: false,
     waiverType: 'faab',

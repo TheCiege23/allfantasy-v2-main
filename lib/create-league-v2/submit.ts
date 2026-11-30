@@ -154,6 +154,8 @@ function buildCanonicalPayload(state: CreateLeagueV2State): Record<string, unkno
     if (d.introVideoUrl) conceptSetup.introVideoUrl = d.introVideoUrl
     // Devy / C2C: two startup drafts unless one merged draft was chosen (lib/draft-defaults/startupCollegeDraft.ts).
     if ((lt === 'devy' || lt === 'c2c') && d.mergedCollegeDraft === true) conceptSetup.mergedCollegeDraft = true
+    // Plain dynasty: veterans draft first, then the rookie draft (owner 2026-11-30).
+    if (lt === 'dynasty' && d.splitStartupDraft === true && d.devyRoundsEnabled !== true) conceptSetup.splitStartupDraft = true
     if (lt === 'dynasty' && state.sport === 'NFL' && d.devyRoundsEnabled === true) {
       conceptSetup.devyRoundsEnabled = true
       conceptSetup.devyRoundCount = d.devyRoundCount ?? 2

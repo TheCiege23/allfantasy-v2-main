@@ -76,6 +76,22 @@ export const DYNASTY_FORMAT_UI_COPY = {
   },
 } as const
 
+/** The create wizard's split-startup switch (lib/draft-defaults/startupRookieDraft.ts). */
+export const SPLIT_STARTUP_COPY = {
+  en: {
+    toggle: 'Split the startup into two drafts',
+    combined: 'One startup draft: rookies and veterans drafted together.',
+    split: (rookieRounds: number) =>
+      `Two drafts: a veterans draft first, then a ${rookieRounds}-round rookie draft in the reverse order. The season starts after both.`,
+  },
+  es: {
+    toggle: 'Dividir el draft inicial en dos drafts',
+    combined: 'Un solo draft inicial: novatos y veteranos juntos.',
+    split: (rookieRounds: number) =>
+      `Dos drafts: primero un draft de veteranos, luego un draft de novatos de ${rookieRounds} rondas en el orden inverso. La temporada empieza después de ambos.`,
+  },
+} as const
+
 export const TAXI_SECTION_COPY = {
   en: {
     title: 'Taxi squad',
