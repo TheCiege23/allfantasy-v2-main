@@ -159,3 +159,39 @@ export const TAXI_LOCK_BEHAVIOR_COPY: Record<string, Record<DynastyFormatLang, s
   free_move: { en: 'Can move freely', es: 'Puede moverse libremente' },
   commissioner_custom: { en: 'Commissioner custom', es: 'Personalizado por el comisionado' },
 }
+
+/** The waivers tab's dynasty offseason rule (lib/waiver-wire/hub-waiver-options.ts, DYNASTY_OFFSEASON_WAIVER_RULES). */
+export const DYNASTY_OFFSEASON_WAIVER_COPY = {
+  en: {
+    label: 'Offseason waivers (year 2 and later)',
+    rules: {
+      after_rookie_draft: 'Open after the rookie draft',
+      open: 'Stay open all offseason',
+      on_date: 'Open on a date',
+    },
+    hint: {
+      after_rookie_draft: 'No claims or adds from the end of the season until the rookie draft is done, so nobody takes the rookie class off waivers first.',
+      open: 'Claims and adds all offseason, including while the rookie draft is pending.',
+      on_date: 'Closed after the season ends, then open on this day in the league’s time zone.',
+    },
+    always: 'Before a new league’s first draft there are no claims or adds. While open, waivers run exactly as in season.',
+    month: 'Month',
+    day: 'Day',
+  },
+  es: {
+    label: 'Reclamos en la pretemporada (año 2 en adelante)',
+    rules: {
+      after_rookie_draft: 'Abrir después del draft de novatos',
+      open: 'Abiertos toda la pretemporada',
+      on_date: 'Abrir en una fecha',
+    },
+    hint: {
+      after_rookie_draft: 'Ningún reclamo ni alta desde el final de la temporada hasta que termine el draft de novatos, para que nadie se lleve a los novatos antes del draft.',
+      open: 'Reclamos y altas toda la pretemporada, incluso con el draft de novatos pendiente.',
+      on_date: 'Cerrados al terminar la temporada; se abren ese día, en la zona horaria de la liga.',
+    },
+    always: 'Antes del primer draft de una liga nueva no hay reclamos ni altas. Mientras están abiertos, funcionan igual que en temporada.',
+    month: 'Mes',
+    day: 'Día',
+  },
+} as const

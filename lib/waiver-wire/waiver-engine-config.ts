@@ -33,6 +33,10 @@ export type WaiverEngineConfigJson = {
   faab_rollover_rule?: string
   /** After-drop waiver period per position, `{ K: 0, DEF: 0 }` (lib/waiver-wire/hold-by-position.ts). */
   dropped_player_hold_hours_by_position?: Record<string, number>
+  /** Dynasty year 2+: `after_rookie_draft` (default) | `open` | `on_date` (lib/waiver-wire/hub-waiver-options.ts). */
+  dynasty_offseason_waivers?: string
+  /** "MM-DD" in the league's timezone, read when `dynasty_offseason_waivers` is `on_date`. */
+  dynasty_waivers_open_date?: string | null
 }
 
 export function parseWaiverEngineConfig(raw: unknown): WaiverEngineConfigJson {

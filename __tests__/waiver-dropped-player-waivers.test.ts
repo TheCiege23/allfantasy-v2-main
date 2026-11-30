@@ -17,6 +17,7 @@ const m = vi.hoisted(() => ({
     leagueTeam: { findFirst: vi.fn() },
     leagueWaiverSettings: { findUnique: vi.fn() },
     redraftSeason: { findFirst: vi.fn(), count: vi.fn() },
+    draftSession: { findFirst: vi.fn() },
     waiverClaim: { count: vi.fn(), findFirst: vi.fn() },
     waiverTransaction: { findFirst: vi.fn(), findMany: vi.fn() },
   },
@@ -209,8 +210,16 @@ describe('season phase on the add/drop route', () => {
     expect(m.effective).not.toHaveBeenCalled()
   })
 
-  it('a dynasty offseason is not governed by the offseason rule', async () => {
+  it('a dynasty offseason is governed by its own rule, not the offseason rule (owner 2026-11-30)', async () => {
     league({ lifecycleState: 'offseason', isDynasty: true })
+    // Default: closed until this season's rookie draft is done — even with the redraft rule set to FCFS.
+    m.prisma.leagueWaiverSettings.findUnique.mockResolvedValue({ waiverEngineConfig: { offseason_waiver_rules: 'fcfs' } })
+    const closed = await call()
+    expect(closed.status).toBe(403)
+    expect(closed.body).toMatchObject({ phaseCode: 'dynasty_until_rookie_draft', error: PHASE_REASONS.dynasty_until_rookie_draft })
+
+    // "Stay open": the add goes through like an in-season add.
+    m.prisma.leagueWaiverSettings.findUnique.mockResolvedValue({ waiverEngineConfig: { dynasty_offseason_waivers: 'open' } })
     const r = await call()
     expect(r.status).toBe(200)
     expect(m.gate).toHaveBeenCalledWith('L', 'u1', 'waiver_claim_submit', { rosterMove: 'free_agent_pickup' })
