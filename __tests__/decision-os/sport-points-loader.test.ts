@@ -310,6 +310,23 @@ describe('loadSportPointsBase', () => {
     expect(redraft.ok && redraft.ctx.dynasty).toBeUndefined()
   })
 
+  it('🛑 a called-up prospect on a native roster (`fantrax:X`, linked) resolves to the pro he now is; an unlinked one does not', async () => {
+    nbaPlayer('a', 'Alpha', 'C', { points: 40 })
+    nbaPlayer('b', 'Beta', 'C', { points: 30 })
+    nbaPlayer('c', 'Gamma', 'C', { points: 10 })
+    db.identities.find((i) => i.id === 'a')!.fantraxId = 'fx1'
+    schedule(['T1', 'T2'], 10, null)
+    db.rosters = [{ playerData: { players: ['fantrax:fx1', 'fantrax:zz9'] } }, { playerData: { players: ['ri-b'] } }]
+    const league = { id: 'L', settings: { scoring_mode: 'points' }, leagueType: 'dynasty', leagueSize: 2, season: 2026, status: 'in_season' }
+    const out = await loadSportPointsBase({ sport: 'NBA', league, now: NOW })
+    if (!out.ok) throw new Error(out.reason)
+    expect(out.ctx.rosterIndex?.get('fantrax:fx1')?.id).toBe('a')
+    expect(out.ctx.rosterIndex?.has('fantrax:zz9')).toBe(false)
+    const { resolveBoardPlayer } = await import('@/lib/decision-os/trade/sportPointsValue')
+    expect(resolveBoardPlayer({ rosterPlayerId: 'fantrax:fx1', name: 'Alpha' }, out.ctx.board, undefined, out.ctx.rosterIndex)).toMatchObject({ ok: true, player: { id: 'a' } })
+    expect(resolveBoardPlayer({ rosterPlayerId: 'fantrax:zz9', name: 'Nobody' }, out.ctx.board, undefined, out.ctx.rosterIndex)).toMatchObject({ ok: false })
+  })
+
   it('audit: grades NCAAB on current-season projections and refuses last-season-only rosters', async () => {
     nbaPlayer('a', 'Alpha', 'C', { points: 40 }, 20)
     nbaPlayer('b', 'Beta', 'C', { points: 30 }, 20)
