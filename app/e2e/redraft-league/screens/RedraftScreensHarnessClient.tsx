@@ -18,6 +18,7 @@ import { guillotineSummaryResponse,
   SPORTS,
   forecastResponse,
   matchupResponse,
+  futurePicksResponse,
   playoffRuntimeResponse,
   rosterResponse,
   scoreboardResponse,
@@ -81,6 +82,7 @@ function installFixtureFetch(sport: HarnessSport, stage: HarnessStage) {
     if (path === '/api/league/roster') return json(rosterResponse(s))
     if (path.endsWith('/guillotine/summary')) return json(guillotineSummaryResponse())
     if (path.endsWith('/matchup-center')) return json(matchupResponse(s))
+    if (path.endsWith('/future-picks')) return json(futurePicksResponse())
     if (path.endsWith('/scoring/matchups')) return json(scoreboardResponse(s))
     if (path.endsWith('/scoring/standings')) return json(standingsResponse(s))
     if (path.endsWith('/week-cards')) return json(weekCardsResponse(s))

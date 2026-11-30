@@ -28,20 +28,20 @@ export const DYNASTY_SPORT_PRESET_COPY: Record<string, Record<DynastyFormatLang,
     es: { label: 'Dinastía por puntos profunda', hint: '10 titulares · 12 banca · 4 IL · 6 taxi (hasta 3.er año).' },
   },
   nhl_dynasty_points_taxi: {
-    en: { label: 'Skater/goalie points dynasty', hint: '14 starters (2 G) · 13 bench · 3 IR.' },
-    es: { label: 'Dinastía por puntos (patinadores/porteros)', hint: '14 titulares (2 G) · 13 banca · 3 IR.' },
+    en: { label: 'Skater/goalie points dynasty', hint: '14 starters (2 G) · 13 bench · 3 IR · 4 taxi (rookies + 2nd year).' },
+    es: { label: 'Dinastía por puntos (patinadores/porteros)', hint: '14 titulares (2 G) · 13 banca · 3 IR · 4 taxi (novatos + 2.º año).' },
   },
   nhl_dynasty_points_minors: {
-    en: { label: 'Deep-bench points dynasty', hint: '14 starters (2 G) · 18 bench · 3 IR.' },
-    es: { label: 'Dinastía por puntos con banca profunda', hint: '14 titulares (2 G) · 18 banca · 3 IR.' },
+    en: { label: 'Deep-bench points dynasty', hint: '14 starters (2 G) · 18 bench · 3 IR · 4 taxi (up to 3rd year).' },
+    es: { label: 'Dinastía por puntos con banca profunda', hint: '14 titulares (2 G) · 18 banca · 3 IR · 4 taxi (hasta 3.er año).' },
   },
   mlb_dynasty_points_minors: {
-    en: { label: 'Points dynasty (standard)', hint: '23 starters · 18 bench · 4 IL.' },
-    es: { label: 'Dinastía por puntos (estándar)', hint: '23 titulares · 18 banca · 4 IL.' },
+    en: { label: 'Points dynasty (standard)', hint: '23 starters · 18 bench · 4 IL · 4 taxi (rookies + 2nd year).' },
+    es: { label: 'Dinastía por puntos (estándar)', hint: '23 titulares · 18 banca · 4 IL · 4 taxi (novatos + 2.º año).' },
   },
   mlb_dynasty_points_deep: {
-    en: { label: 'Deep-bench points dynasty', hint: '23 starters · 26 bench · 6 IL.' },
-    es: { label: 'Dinastía por puntos con banca profunda', hint: '23 titulares · 26 banca · 6 IL.' },
+    en: { label: 'Deep-bench points dynasty', hint: '23 starters · 26 bench · 6 IL · 4 taxi (up to 3rd year).' },
+    es: { label: 'Dinastía por puntos con banca profunda', hint: '23 titulares · 26 banca · 6 IL · 4 taxi (hasta 3.er año).' },
   },
 }
 
@@ -76,6 +76,42 @@ export const DYNASTY_FORMAT_UI_COPY = {
   },
 } as const
 
+/** The create wizard's split-startup switch (lib/draft-defaults/startupRookieDraft.ts). */
+export const SPLIT_STARTUP_COPY = {
+  en: {
+    toggle: 'Split the startup into two drafts',
+    combined: 'One startup draft: rookies and veterans drafted together.',
+    split: (rookieRounds: number) =>
+      `Two drafts: a veterans draft first, then a ${rookieRounds}-round rookie draft in the reverse order. The season starts after both.`,
+  },
+  es: {
+    toggle: 'Dividir el draft inicial en dos drafts',
+    combined: 'Un solo draft inicial: novatos y veteranos juntos.',
+    split: (rookieRounds: number) =>
+      `Dos drafts: primero un draft de veteranos, luego un draft de novatos de ${rookieRounds} rondas en el orden inverso. La temporada empieza después de ambos.`,
+  },
+} as const
+
+/** The dynasty roster and waivers the create wizard's Review step summarises. */
+export type ReviewRoster = { starters: number; bench: number; ir: number; taxi: number }
+
+export const DYNASTY_REVIEW_COPY = {
+  en: {
+    roster: 'Roster',
+    waivers: 'Waivers',
+    rosterValue: (r: ReviewRoster) => `${r.starters} starters · ${r.bench} bench · ${r.ir} IR · ${r.taxi} taxi`,
+    faab: (budget: number) => `FAAB · $${budget} budget · none before the draft`,
+    priority: 'Waiver priority · none before the draft',
+  },
+  es: {
+    roster: 'Plantilla',
+    waivers: 'Reclamos',
+    rosterValue: (r: ReviewRoster) => `${r.starters} titulares · ${r.bench} banca · ${r.ir} IR · ${r.taxi} taxi`,
+    faab: (budget: number) => `FAAB · presupuesto $${budget} · ningún reclamo antes del draft`,
+    priority: 'Prioridad de reclamo · ningún reclamo antes del draft',
+  },
+} as const
+
 export const TAXI_SECTION_COPY = {
   en: {
     title: 'Taxi squad',
@@ -90,7 +126,6 @@ export const TAXI_SECTION_COPY = {
     lockBehavior: 'Lock rule',
     inSeasonMoves: 'Allow taxi moves in season',
     postseasonMoves: 'Allow taxi moves in the postseason',
-    scoringOn: 'Taxi players score points',
     promotionDeadline: 'Promotion deadline (week)',
     none: 'None',
     saveFailed: 'Could not save the taxi rule',
@@ -109,7 +144,6 @@ export const TAXI_SECTION_COPY = {
     lockBehavior: 'Regla de bloqueo',
     inSeasonMoves: 'Permitir movimientos de taxi en temporada',
     postseasonMoves: 'Permitir movimientos de taxi en postemporada',
-    scoringOn: 'Los jugadores del taxi suman puntos',
     promotionDeadline: 'Fecha límite de ascenso (semana)',
     none: 'Ninguna',
     saveFailed: 'No se pudo guardar la regla del taxi',

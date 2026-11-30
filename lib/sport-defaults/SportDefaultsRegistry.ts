@@ -829,6 +829,16 @@ export function getWaiverDefaults(sportType: SportType, _formatType?: string | n
    * decision, 2026-11-20). It had no row either: an NBA or NHL keeper league was created on rolling
    * or reverse standings while the same league as redraft got FAAB $100. NFL is unchanged.
    */
+  /*
+   * Dynasty takes redraft's waiver defaults in every sport (owner 2026-11-30: "all the waiver options
+   * redraft has must work for dynasty"). It had no row: NBA / NCAAB were created on rolling, NHL on
+   * reverse standings, and soccer on FAAB with NO waiver run day (the wizard sends FAAB $100, the run
+   * days came from here). Measured that day: every existing dynasty league stores its own waiver row,
+   * so only new leagues read this. NFL is unchanged (its base already matches).
+   */
+  if (normalizedVariant === 'DYNASTY') {
+    return { ...getWaiverDefaults(sportType, 'redraft'), sport_type: sportType }
+  }
   if (normalizedVariant === 'GUILLOTINE' || normalizedVariant === 'KEEPER') {
     const merged = { ...base, ...variantOverrides }
     const budget = typeof merged.FAAB_budget_default === 'number' && merged.FAAB_budget_default > 0 ? merged.FAAB_budget_default : 100

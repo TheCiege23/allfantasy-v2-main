@@ -17,7 +17,6 @@ import type { LeagueTypeId } from '@/lib/league-creation-wizard/types'
 import { normalizeBestBallSettings } from '@/lib/bestball/rules'
 import { trackMetaEventsFromResponse } from '@/lib/meta-client'
 import { getEnabledPremiumAdvancedSettings } from '@/lib/create-league-v2/simple-create'
-import { sportSupportsProspectStash } from '@/lib/league-creation/prospectStashPolicy'
 import { parseSurvivorDuesUsd } from '@/lib/survivor/survivorCreationAvailability'
 import { sportOffersTePremium } from '@/lib/nfl-scoring/nflScoringSeedForCreate'
 
@@ -129,16 +128,12 @@ function buildCanonicalPayload(state: CreateLeagueV2State): Record<string, unkno
     conceptSetup.startupRosterDepth = d.startupRosterDepth
     conceptSetup.benchCount = d.benchCount
     conceptSetup.irCount = d.irCount
-    if (sportSupportsProspectStash(state.sport)) {
-      conceptSetup.taxiSlots = d.taxiSlotCount
-      conceptSetup.taxiEligibilityYears = d.taxiEligibilityYears
-      conceptSetup.taxiLockDeadlineWeek = d.taxiLockDeadlineWeek
-      conceptSetup.taxiAllowNonRookies = d.taxiAllowNonRookies
-      conceptSetup.taxiAllowMoveOutAfterDeadline = d.taxiAllowMoveOutAfterDeadline
-    } else {
-      // NHL / MLB: no taxi squad (no prospect pool). A hydrated session may still hold a count.
-      conceptSetup.taxiSlots = 0
-    }
+    // Every sport has a taxi squad, NHL and MLB included (owner 2026-11-30).
+    conceptSetup.taxiSlots = d.taxiSlotCount
+    conceptSetup.taxiEligibilityYears = d.taxiEligibilityYears
+    conceptSetup.taxiLockDeadlineWeek = d.taxiLockDeadlineWeek
+    conceptSetup.taxiAllowNonRookies = d.taxiAllowNonRookies
+    conceptSetup.taxiAllowMoveOutAfterDeadline = d.taxiAllowMoveOutAfterDeadline
     conceptSetup.rookieDraftRounds = d.rookieDraftRounds
     conceptSetup.rookieDraftType = d.rookieDraftType
     conceptSetup.rookieDraftOrderMethod = d.rookieDraftOrderMethod === 'lottery' ? 'weighted_lottery' : d.rookieDraftOrderMethod
@@ -154,6 +149,8 @@ function buildCanonicalPayload(state: CreateLeagueV2State): Record<string, unkno
     if (d.introVideoUrl) conceptSetup.introVideoUrl = d.introVideoUrl
     // Devy / C2C: two startup drafts unless one merged draft was chosen (lib/draft-defaults/startupCollegeDraft.ts).
     if ((lt === 'devy' || lt === 'c2c') && d.mergedCollegeDraft === true) conceptSetup.mergedCollegeDraft = true
+    // Plain dynasty: veterans draft first, then the rookie draft (owner 2026-11-30).
+    if (lt === 'dynasty' && d.splitStartupDraft === true && d.devyRoundsEnabled !== true) conceptSetup.splitStartupDraft = true
     if (lt === 'dynasty' && state.sport === 'NFL' && d.devyRoundsEnabled === true) {
       conceptSetup.devyRoundsEnabled = true
       conceptSetup.devyRoundCount = d.devyRoundCount ?? 2

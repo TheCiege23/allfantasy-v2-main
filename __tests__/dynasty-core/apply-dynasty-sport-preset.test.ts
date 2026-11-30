@@ -100,15 +100,15 @@ describe('applyDynastySportPresetToLeague', () => {
     ['NHL', 'nhl_dynasty_points_minors'],
     ['MLB', 'mlb_dynasty_points_minors'],
     ['MLB', 'mlb_dynasty_points_deep'],
-  ])('%s %s writes no TAXI anywhere', async (sport, presetId) => {
+  ])('%s %s writes its 4 taxi spots everywhere', async (sport, presetId) => {
     m.leagueFindUnique.mockResolvedValue({ sport, status: null, lifecycleState: 'setup', settings: {} })
-    // A league created after the policy has no TAXI key in its stored roster.
+    // A league created under the old no-taxi policy has no TAXI key in its stored roster.
     m.getConfig.mockResolvedValue({ templateKey: 'custom', slots: { BN: 5, [sport === 'NHL' ? 'IR' : 'IL']: 2 }, isCustom: true })
     const res = await applyDynastySportPresetToLeague('L1', presetId, 'commish')
     expect(res.ok).toBe(true)
-    expect(m.updateRoster.mock.calls[0]![1].slots).not.toHaveProperty('TAXI')
-    expect(m.upsert.mock.calls[0]![1].taxiSlots).toBe(0)
-    expect(m.leagueUpdate.mock.calls[0]![0].data.settings.taxi_slots).toBe(0)
+    expect(m.updateRoster.mock.calls[0]![1].slots.TAXI).toBe(4)
+    expect(m.upsert.mock.calls[0]![1].taxiSlots).toBe(4)
+    expect(m.leagueUpdate.mock.calls[0]![0].data.settings.taxi_slots).toBe(4)
   })
 
   // The old taxi depth is on the bench, in the roster save and in League.settings.
@@ -132,11 +132,11 @@ describe('applyDynastySportPresetToLeague', () => {
     expect(validateRosterConfig(sport as 'NHL' | 'MLB', 'dynasty', full, sport === 'NHL' ? NHL_ROSTER_SLOTS : MLB_ROSTER_SLOTS).errors).toEqual([])
   })
 
-  it('NHL / MLB: a TAXI slot the league already stores is lowered to 0, never raised', async () => {
+  it('NHL / MLB: a stored TAXI slot takes the preset’s count', async () => {
     m.leagueFindUnique.mockResolvedValue({ sport: 'MLB', status: null, lifecycleState: 'setup', settings: {} })
     m.getConfig.mockResolvedValue({ templateKey: 'custom', slots: { BN: 5, IL: 2, TAXI: 3 }, isCustom: true })
     await applyDynastySportPresetToLeague('L1', 'mlb_dynasty_points_deep', 'commish')
-    expect(m.updateRoster.mock.calls[0]![1].slots.TAXI).toBe(0)
+    expect(m.updateRoster.mock.calls[0]![1].slots.TAXI).toBe(4)
   })
 
   it('refuses once the draft has started, writing nothing', async () => {

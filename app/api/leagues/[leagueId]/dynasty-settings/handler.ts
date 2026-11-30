@@ -50,12 +50,6 @@ import { NATIVE_PICK_YEARS_MAX, NATIVE_PICK_YEARS_MIN } from '@/lib/league-trade
 import { publishRuleChangesEvent } from '@/lib/league-rules-explainer/publishRuleChanges'
 import { getDynastySportPresets } from '@/lib/dynasty-core/DynastySportPresets'
 import { applyDynastySportPresetToLeague, isLeagueBeforeDraft } from '@/lib/dynasty-core/applyDynastySportPreset'
-import {
-  PROSPECT_STASH_UNAVAILABLE_CODE,
-  PROSPECT_STASH_UNAVAILABLE_MESSAGE,
-  isTaxiIncreaseRefused,
-  sportSupportsProspectStash,
-} from '@/lib/league-creation/prospectStashPolicy'
 
 export const dynamic = 'force-dynamic'
 
@@ -126,8 +120,7 @@ export async function GET(
       vetoRecommendationCopy: VETO_RECOMMENDATION_COPY,
       taxiEligibilityYearsOptions: [...TAXI_ELIGIBILITY_YEARS_OPTIONS],
       taxiLockBehaviorOptions: [...TAXI_LOCK_BEHAVIOR_OPTIONS],
-      // NHL / MLB: taxi may be kept or lowered, never grown (PUT refuses an increase).
-      taxiSlotsMax: sportSupportsProspectStash(sport) ? 20 : (effective?.taxiSlots ?? 4),
+      taxiSlotsMax: 20,
     },
     draftOrderAuditLog: auditLog,
     isDynasty,
@@ -193,15 +186,6 @@ export async function PUT(
   }
 
   const priorDynasty = await prisma.dynastyLeagueConfig.findUnique({ where: { leagueId } })
-
-  // NHL / MLB have no prospect pool: a commissioner may keep or lower an existing taxi squad, never
-  // grow one. The baseline with no config row is 4, the value GET reports for such a league.
-  if (body.taxiSlots != null && isTaxiIncreaseRefused(String(leagueSport), Number(body.taxiSlots), priorDynasty?.taxiSlots ?? 4)) {
-    return NextResponse.json(
-      { error: PROSPECT_STASH_UNAVAILABLE_MESSAGE, code: PROSPECT_STASH_UNAVAILABLE_CODE },
-      { status: 400 },
-    )
-  }
 
   // Seasons ahead a pick can be traded: the trade engine clamps to 1-5, so anything else is refused
   // rather than stored as a number the league never runs.
@@ -296,7 +280,7 @@ export async function PUT(
   if (body.taxiLockBehavior != null) dynastyPayload.taxiLockBehavior = String(body.taxiLockBehavior)
   if (body.taxiInSeasonMoves != null) dynastyPayload.taxiInSeasonMoves = Boolean(body.taxiInSeasonMoves)
   if (body.taxiPostseasonMoves != null) dynastyPayload.taxiPostseasonMoves = Boolean(body.taxiPostseasonMoves)
-  if (body.taxiScoringOn != null) dynastyPayload.taxiScoringOn = Boolean(body.taxiScoringOn)
+  // Taxi players never score (owner 2026-11-30); `taxiScoringOn` is no longer accepted.
   if (body.taxiDeadlineWeek !== undefined) dynastyPayload.taxiDeadlineWeek = body.taxiDeadlineWeek === null ? null : Number(body.taxiDeadlineWeek)
   if (body.taxiPromotionDeadlineWeek !== undefined) dynastyPayload.taxiPromotionDeadlineWeek = body.taxiPromotionDeadlineWeek === null ? null : Number(body.taxiPromotionDeadlineWeek)
 

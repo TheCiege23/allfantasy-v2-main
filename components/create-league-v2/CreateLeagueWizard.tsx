@@ -76,7 +76,9 @@ import {
   getDynastySportPresets,
   matchDynastySportPreset,
 } from '@/lib/dynasty-core/DynastySportPresets'
-import { DYNASTY_FORMAT_UI_COPY, dynastyFormatLang, dynastySportPresetCopy } from '@/lib/i18n/dynasty-format-copy'
+import { DYNASTY_FORMAT_UI_COPY, DYNASTY_REVIEW_COPY, SPLIT_STARTUP_COPY, dynastyFormatLang, dynastySportPresetCopy } from '@/lib/i18n/dynasty-format-copy'
+import type { LeagueSport } from '@prisma/client'
+import { resolveDynastyCreationRoster } from '@/lib/league-creation/canonical/dynastyCreationRoster'
 
 type WizardStep = 'sport' | 'basics' | 'draft' | 'review'
 
@@ -1444,6 +1446,34 @@ function BestBallPoolNote({ state, t }: { state: CreateLeagueV2State; t: (key: s
 }
 
 /**
+ * Plain dynasty: one startup draft (default) or two, a veterans draft then a rookie draft (owner
+ * 2026-11-30, lib/draft-defaults/startupRookieDraft.ts).
+ */
+function SplitStartupDraftPanel({ state, onChange }: Pick<WizardProps, 'state' | 'onChange'>) {
+  const { language } = useLanguage()
+  const copy = SPLIT_STARTUP_COPY[dynastyFormatLang(language)]
+  const split = state.dynasty?.splitStartupDraft === true
+  return (
+    <div
+      className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)] p-4"
+      data-testid="g30-split-startup-panel"
+    >
+      <label className="flex min-h-12 cursor-pointer touch-manipulation items-center gap-3 text-sm font-bold">
+        <CheckBox
+          checked={split}
+          onChange={(checked) => onChange({ dynasty: { ...state.dynasty, splitStartupDraft: checked } })}
+          testId="g30-split-startup-toggle"
+        />
+        <span>{copy.toggle}</span>
+      </label>
+      <p className="mt-1 text-xs leading-5 text-[color:var(--text-secondary)]" data-testid="g30-split-startup-body">
+        {split ? copy.split(state.dynasty?.rookieDraftRounds ?? 4) : copy.combined}
+      </p>
+    </div>
+  )
+}
+
+/**
  * NBA / NHL / MLB dynasty format presets. Choosing one writes the scoring preset and the bench / IR /
  * taxi depth the dynasty conceptSetup already sends; editing any of those afterwards shows "Custom".
  */
@@ -1635,7 +1665,11 @@ export function DraftStep({
         </div>
       ) : null}
 
-      {leagueType === 'dynasty' && state.sport === 'NFL' && state.draftType !== 'auction' ? (
+      {leagueType === 'dynasty' && state.dynasty && state.dynasty.devyRoundsEnabled !== true ? (
+        <SplitStartupDraftPanel state={state} onChange={onChange} />
+      ) : null}
+
+      {leagueType === 'dynasty' && state.sport === 'NFL' && state.draftType !== 'auction' && state.dynasty?.splitStartupDraft !== true ? (
         <div
           className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)] p-4"
           data-testid="g30-devy-rounds-panel"
@@ -1903,6 +1937,7 @@ export function ReviewCreateStep({
             <SummaryTile label="Starting tribes" value={String(state.survivorGuillotineTribeCount ?? 2)} onEdit={edit('basics')} testId="g30-review-edit-sg-tribes" />
           ) : null}
           <SummaryTile label={t('createLeague.summary.draft')} value={draftWhenLabel(t, state)} onEdit={edit('draft')} testId="g30-review-edit-draft" />
+          <DynastyReviewTiles state={state} />
         </div>
       </div>
 
@@ -2266,6 +2301,27 @@ function StepHeader({ title, body }: { title: string; body: string }) {
   )
 }
 
+/**
+ * Dynasty only: the roster (with its taxi spots) and the waivers the league will be created with, so
+ * the defaults the wizard sends without a control are visible before "Create League". Computed by the
+ * same resolver the creation transaction uses, so the tile cannot disagree with the league it builds.
+ */
+function DynastyReviewTiles({ state }: { state: CreateLeagueV2State }) {
+  const { language } = useLanguage()
+  if (getEffectiveLeagueType(state) !== 'dynasty' || !state.dynasty) return null
+  const copy = DYNASTY_REVIEW_COPY[dynastyFormatLang(language)]
+  const d = state.dynasty
+  const roster = resolveDynastyCreationRoster(state.sport as LeagueSport,
+    { benchCount: d.benchCount, irCount: d.irCount, taxiSlots: d.taxiSlotCount }, state.scoringPresetId)
+  const starters = Object.values(roster.starters).reduce((sum, n) => sum + n, 0)
+  return (
+    <>
+      <SummaryTile label={copy.roster} value={copy.rosterValue({ starters, bench: roster.benchSlots, ir: roster.irSlots, taxi: roster.taxiSlots })} testId="g30-review-dynasty-roster" />
+      <SummaryTile label={copy.waivers} value={d.waiverType === 'faab' ? copy.faab(d.faabBudget) : copy.priority} testId="g30-review-dynasty-waivers" />
+    </>
+  )
+}
+
 function SummaryTile({ label, value, onEdit, testId }: { label: string; value: string; onEdit?: () => void; testId?: string }) {
   const body = (
     <>
@@ -2274,7 +2330,7 @@ function SummaryTile({ label, value, onEdit, testId }: { label: string; value: s
     </>
   )
   if (!onEdit) {
-    return <div className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)] p-3">{body}</div>
+    return <div className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)] p-3" data-testid={testId}>{body}</div>
   }
   return (
     <button

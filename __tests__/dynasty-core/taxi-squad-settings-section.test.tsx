@@ -101,31 +101,14 @@ describe('Taxi squad section — League columns round-trip', () => {
   })
 })
 
-describe('Taxi squad section — NHL / MLB (no prospect pool)', () => {
-  it('a league with taxi can keep or lower it, never raise it, and sees the note', () => {
+describe('Taxi squad section — every sport (owner 2026-11-30)', () => {
+  it.each(['NFL', 'NBA', 'NHL', 'MLB'] as const)('%s offers the full 0–6 choice and no "unavailable" note', (sport) => {
     const save = vi.fn()
-    render(<RosterComplianceSettingsPanel initialData={{ ...base, sport: 'NHL', taxiSlots: 3 }} canEdit debouncedSave={save} />)
-    expect(screen.getByTestId('taxi-unavailable-for-sport').textContent).toMatch(/aren.t available for NHL\/MLB leagues/)
-    const options = Array.from((screen.getByTestId('taxi-slots') as HTMLSelectElement).options).map((o) => o.value)
-    expect(options).toEqual(['0', '1', '2', '3'])
-    fireEvent.change(screen.getByTestId('taxi-slots'), { target: { value: '1' } })
-    expect(save).toHaveBeenCalledWith({ taxiSlots: 1 })
-  })
-
-  it('a league with no taxi sees only the note, no controls', () => {
-    render(<RosterComplianceSettingsPanel initialData={{ ...base, sport: 'MLB', taxiSlots: 0 }} canEdit debouncedSave={vi.fn()} />)
-    expect(screen.getByTestId('taxi-unavailable-for-sport')).toBeTruthy()
-    expect(screen.queryByTestId('taxi-slots')).toBeNull()
-    expect(screen.queryByTestId('taxi-years-limit')).toBeNull()
-  })
-
-  it('NFL and NBA keep the full 0–6 choice and no note', () => {
-    for (const sport of ['NFL', 'NBA'] as const) {
-      const { unmount } = render(<RosterComplianceSettingsPanel initialData={{ ...base, sport, taxiSlots: 0 }} canEdit debouncedSave={vi.fn()} />)
-      expect((screen.getByTestId('taxi-slots') as HTMLSelectElement).options).toHaveLength(7)
-      expect(screen.queryByTestId('taxi-unavailable-for-sport')).toBeNull()
-      unmount()
-    }
+    render(<RosterComplianceSettingsPanel initialData={{ ...base, sport, taxiSlots: 0 }} canEdit debouncedSave={save} />)
+    expect((screen.getByTestId('taxi-slots') as HTMLSelectElement).options).toHaveLength(7)
+    expect(screen.queryByTestId('taxi-unavailable-for-sport')).toBeNull()
+    fireEvent.change(screen.getByTestId('taxi-slots'), { target: { value: '4' } })
+    expect(save).toHaveBeenCalledWith({ taxiSlots: 4 })
   })
 })
 
@@ -139,16 +122,18 @@ describe('Taxi squad section — dynasty lock & promotion rules', () => {
 
     await act(async () => { fireEvent.change(screen.getByTestId('taxi-lock-behavior'), { target: { value: 'free_move' } }) })
     const toggles = within(rules).getAllByRole('switch')
+    // Two switches: in-season and postseason moves. "Taxi players score points" is gone (owner 2026-11-30:
+    // taxi players never score; the switch saved a value no scoring code read).
+    expect(toggles).toHaveLength(2)
+    expect(within(rules).queryByText(/score points/i)).toBeNull()
     await act(async () => { fireEvent.click(toggles[0]!) })
     await act(async () => { fireEvent.click(toggles[1]!) })
-    await act(async () => { fireEvent.click(toggles[2]!) })
     await act(async () => { fireEvent.change(screen.getByTestId('taxi-promotion-deadline-week'), { target: { value: '12' } }) })
 
     expect(calls.filter((c) => c.method === 'PUT').map((c) => [c.url, c.body])).toEqual([
       ['/api/leagues/L1/dynasty-settings', { taxiLockBehavior: 'free_move' }],
       ['/api/leagues/L1/dynasty-settings', { taxiInSeasonMoves: false }],
       ['/api/leagues/L1/dynasty-settings', { taxiPostseasonMoves: true }],
-      ['/api/leagues/L1/dynasty-settings', { taxiScoringOn: true }],
       ['/api/leagues/L1/dynasty-settings', { taxiPromotionDeadlineWeek: 12 }],
     ])
   })

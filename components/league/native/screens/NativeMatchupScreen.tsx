@@ -673,6 +673,9 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
           ) : (
             scoreboard
           )}
+          {view === 'mine' && !categories && (left?.bench?.players.length || right?.bench?.players.length) ? (
+            <BenchSection left={left?.bench ?? null} right={right?.bench ?? null} />
+          ) : null}
           {/*
             The Chimmy edge card and the scoreboard glance went in Sleeper pass 3 (every game is on the League tab).
             Your other games stay: in a league that plays more than once a week, they are how you open game 2.
@@ -683,3 +686,41 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
     </div>
   )
 }
+
+type BenchSide = NonNullable<MatchupCenterPayload['left']['bench']>
+
+/**
+ * Each team's bench this week, beside the starters: the points every bench player scored, and their
+ * total, which is shown and never counted (owner 2026-11-30: "Bench points are recorded and shown, but
+ * do not count toward weekly or daily scoring"). Hosted points leagues only.
+ */
+function BenchSection({ left, right }: { left: BenchSide | null; right: BenchSide | null }) {
+  const n = Math.max(left?.players.length ?? 0, right?.players.length ?? 0)
+  const pts = (v: number | null | undefined) => (v == null ? '—' : v.toFixed(1))
+  return (
+    <section className="nls-card nls-card-flush" aria-label="Bench" data-testid="matchup-bench">
+      <h3 className="nls-label nls-card-head">
+        <span>Bench</span>
+        <span className="nls-muted" title="Bench points are shown, never counted toward the score">
+          {pts(left?.total ?? 0)} · {pts(right?.total ?? 0)} pts, not counted
+        </span>
+      </h3>
+      <ul className="nls-rows">
+        {Array.from({ length: n }, (_, i) => {
+          const l = left?.players[i] ?? null
+          const r = right?.players[i] ?? null
+          return (
+            <li key={`bench-${i}`} className="nls-mrow" data-bench="true">
+              <span className="nls-player" style={{ opacity: 0.7 }}>{l ? <><strong>{l.name}</strong><small>{l.position}{l.team ? ` · ${l.team}` : ''}</small></> : null}</span>
+              <span className="nls-mono" style={{ opacity: 0.7 }} data-testid={l ? `bench-points-${l.playerId}` : undefined}>{l ? pts(l.points) : ''}</span>
+              <span className="nls-muted nls-mono">BN</span>
+              <span className="nls-mono" style={{ opacity: 0.7, textAlign: 'right' }}>{r ? pts(r.points) : ''}</span>
+              <span className="nls-player" style={{ opacity: 0.7, textAlign: 'right' }}>{r ? <><strong>{r.name}</strong><small>{r.position}{r.team ? ` · ${r.team}` : ''}</small></> : null}</span>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
+
