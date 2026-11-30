@@ -45,3 +45,32 @@ export async function loadCalledUpProspectIds(
   )
   return prospects.filter((id) => linked.has(id))
 }
+
+/**
+ * The pro ids of every rostered prospect the bridge has linked: the identity id plus its Rolling Insights and Sleeper ids,
+ * the ids a draft board or waiver pool hands that man out under. Same translation as `loadCalledUpProspectIds` above (only
+ * a TRANSLATED id counts), for every call-up sport. Used by a follow-up draft so the pro self of a prospect already on a
+ * roster is not offered again (owner, 2026-11-30, dynasty list: "the same player on two teams, through a draft").
+ */
+export async function linkedProIdsForRosteredProspects(
+  db: Pick<PrismaClient, 'playerIdentityMap' | 'sportsDataCache'>,
+  sport: string,
+  rosterPlayerIds: readonly string[],
+): Promise<Set<string>> {
+  const s = String(sport ?? '').trim().toUpperCase()
+  const out = new Set<string>()
+  if (!(CALL_UP_SPORTS as readonly string[]).includes(s)) return out
+  const prospects = [...new Set(rosterPlayerIds.filter((id) => isCallUpProspectId(s, id)))]
+  if (prospects.length === 0) return out
+  const bridge = await bridgeRosterIdsToGameLogIds(db as never, [s], prospects)
+  const identityIds = bridge.gameLogIds.filter((g) => {
+    const rosterId = bridge.rosterIdFor(g)
+    return Boolean(rosterId) && rosterId !== g
+  })
+  if (identityIds.length === 0) return out
+  const rows = await (db.playerIdentityMap as unknown as {
+    findMany(args: { where: { sport: string; id: { in: string[] } }; select: { id: true; rollingInsightsId: true; sleeperId: true } }): Promise<Array<{ id: string; rollingInsightsId: string | null; sleeperId: string | null }>>
+  }).findMany({ where: { sport: s, id: { in: identityIds } }, select: { id: true, rollingInsightsId: true, sleeperId: true } })
+  for (const r of rows) for (const id of [r.id, r.rollingInsightsId, r.sleeperId]) if (id) out.add(String(id))
+  return out
+}

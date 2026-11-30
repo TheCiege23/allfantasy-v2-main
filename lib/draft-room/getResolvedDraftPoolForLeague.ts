@@ -123,6 +123,7 @@ import { identityNameKey } from '@/lib/redraft/rosterGameLogIdBridge'
 import { isTeamlessExemptProspect, nhlProspectRawRows, shouldOfferNhlFantraxProspects } from '@/lib/draft-room/nhlProspectPoolRows'
 import { loadMlbFantraxProspects } from '@/lib/player-identity/mlbFantraxProspects'
 import { mlbProspectRawRows, shouldOfferMlbFantraxProspects } from '@/lib/draft-room/mlbProspectPoolRows'
+import { linkedProIdsForRosteredProspects } from '@/lib/devy/prospectCallUps'
 import { loadSoccerYouthProspects } from '@/lib/player-identity/soccerYouthProspects'
 import { shouldOfferSoccerYouthProspects, soccerYouthRawRows } from '@/lib/draft-room/soccerYouthPoolRows'
 import { shouldVerifyCurrentNbaRoster, loadNbaSurvivorRosterEligibility, nbaSurvivorPlayerIdMatches, nbaSurvivorPlayerIsEligible, type NbaRosterEligibility } from '@/lib/draft-room/nbaSurvivorRosterEligibility'
@@ -3118,7 +3119,15 @@ async function buildResolvedDraftPoolForLeague(
           })
           .catch(() => [] as Array<{ playerId: string; playerName: string }>)
       : []
-    const filtered = applyDraftModePoolFiltersWithState(entries, draftSession, rostered, sport)
+    // A rostered prospect (`fantrax:` / `apifootball:`) since linked to a pro is that pro: keep his pro self off this board
+    // too, by id, because his stored name can differ from the pool's ("JP" vs "Jean-Pierre"). A failed read adds nothing.
+    const linkedPros = await linkedProIdsForRosteredProspects(prisma as never, sport, rostered.map((r) => r.playerId)).catch(() => new Set<string>())
+    const filtered = applyDraftModePoolFiltersWithState(
+      entries,
+      draftSession,
+      [...rostered, ...[...linkedPros].map((playerId) => ({ playerId, playerName: null }))],
+      sport,
+    )
     entries = filtered.entries
     rookieFilterState = filtered.rookieFilterState
     provenNonRookies = filtered.provenNonRookies
