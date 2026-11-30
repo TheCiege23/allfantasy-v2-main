@@ -49,6 +49,7 @@ import { defaultProcessingDaysList } from '@/lib/waiver-wire/free-agent-unlock'
 import { defaultTradeDeadlineWeek } from '@/lib/trade-deadline/tradeDeadlineDefaults'
 import { maxPlayoffStartWeekFor } from '@/lib/redraft/regularSeasonCap'
 import { planStartupDrafts, STARTUP_COLLEGE_DRAFT_SETTINGS_KEY, supportsSeparateStartupDrafts } from '@/lib/draft-defaults/startupCollegeDraft'
+import { planSplitStartup, STARTUP_ROOKIE_DRAFT_SETTINGS_KEY, STARTUP_VETERAN_DRAFT_LABEL, wantsSplitStartup } from '@/lib/draft-defaults/startupRookieDraft'
 import { dailyLineupTablesExist, defaultsToDailyLineups, withLineupMode } from '@/lib/redraft/lineupModeSwitch'
 import { DEVY_COLLEGE_SCORING_KEY } from '@/lib/c2c/collegeLineupLeague'
 import { sportOffersTePremium } from '@/lib/nfl-scoring/nflScoringSeedForCreate'
@@ -1401,6 +1402,22 @@ export async function createCanonicalLeagueInTransaction(
       data: { settings: { ...settings, [STARTUP_COLLEGE_DRAFT_SETTINGS_KEY]: startupPlan.state } as Prisma.InputJsonValue },
     })
   }
+  /*
+   * Plain dynasty: one startup draft, or (the commissioner's choice) a veterans draft then a rookie draft
+   * in the same season (lib/draft-defaults/startupRookieDraft.ts). The rookie draft opens when the
+   * veteran draft completes.
+   */
+  const splitStartup = formatId === 'dynasty' && wantsSplitStartup((body.conceptSetup ?? {}) as Record<string, unknown>)
+    ? planSplitStartup({ startupRounds: draftRounds, rookieRounds: ((body.conceptSetup ?? {}) as Record<string, unknown>).rookieDraftRounds })
+    : null
+  if (splitStartup) {
+    const created = (league as { settings?: unknown }).settings ?? mergedSettings
+    const settings = created && typeof created === 'object' ? (created as Record<string, unknown>) : {}
+    await tx.league.update({
+      where: { id: league.id },
+      data: { settings: { ...settings, [STARTUP_ROOKIE_DRAFT_SETTINGS_KEY]: splitStartup.state } as Prisma.InputJsonValue },
+    })
+  }
   const firstDraftDevyConfig = startupPlan ? startupPlan.first.devyConfig : sessionDevyConfig
   const firstDraftC2cConfig = startupPlan ? startupPlan.first.c2cConfig : (draftSettings.c2cConfig as Record<string, unknown> | null | undefined) ?? null
   await tx.draftSession.create({
@@ -1408,8 +1425,9 @@ export async function createCanonicalLeagueInTransaction(
       leagueId: league.id,
       status: 'pre_draft',
       draftType: coreDraft,
-      rounds: startupPlan ? startupPlan.first.rounds : draftRounds,
+      rounds: startupPlan ? startupPlan.first.rounds : splitStartup ? splitStartup.veteranRounds : draftRounds,
       ...(startupPlan?.first.draftModeLabel ? { draftModeLabel: startupPlan.first.draftModeLabel } : {}),
+      ...(splitStartup ? { draftModeLabel: STARTUP_VETERAN_DRAFT_LABEL, playerPool: 'veterans_only' } : {}),
       teamCount: managerCount,
       timerSeconds,
       slotOrder: draftSlotOrder as Prisma.InputJsonValue,

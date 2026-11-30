@@ -866,7 +866,7 @@ async function startDraftSessionCore(leagueId: string): Promise<StartDraftSessio
     where: { id: session.id, status: 'pre_draft', version: session.version },
     data: {
       ...(ls
-        ? { aiAutoPick: ls.aiAutoPick, cpuAutoPick: ls.cpuAutoPick, playerPool: session.draftModeLabel === 'rookie' || session.draftModeLabel === ANNUAL_C2C_DRAFT ? session.playerPool : ls.playerPool, alphabeticalSort: ls.alphabeticalSort }
+        ? { aiAutoPick: ls.aiAutoPick, cpuAutoPick: ls.cpuAutoPick, playerPool: session.draftModeLabel === 'rookie' || session.draftModeLabel === 'startup_veteran' || session.draftModeLabel === ANNUAL_C2C_DRAFT ? session.playerPool : ls.playerPool, alphabeticalSort: ls.alphabeticalSort }
         : {}),
       startedAt: startedAtNow,
       version: { increment: 1 },
@@ -1468,7 +1468,11 @@ export async function completeDraftSession(leagueId: string): Promise<boolean> {
     // the season waits for the college draft, so the league's lifecycle does not move yet.
     const { openStartupCollegeDraftInTransaction } = await import('@/lib/draft-defaults/startupCollegeDraft')
     const collegeDraftId = await openStartupCollegeDraftInTransaction(tx as never, leagueId, session as never)
-    const lifecycle = collegeDraftId ? null : await applyPostDraftLifecycleInTransaction(tx as Prisma.TransactionClient, leagueId)
+    // A split dynasty startup's veteran draft opens its rookie draft (lib/draft-defaults/startupRookieDraft.ts);
+    // the season waits for the rookie draft.
+    const { openStartupRookieDraftInTransaction } = await import('@/lib/draft-defaults/startupRookieDraft')
+    const rookieDraftId = collegeDraftId ? null : await openStartupRookieDraftInTransaction(tx as never, leagueId, session as never)
+    const lifecycle = collegeDraftId || rookieDraftId ? null : await applyPostDraftLifecycleInTransaction(tx as Prisma.TransactionClient, leagueId)
     return { ok: true as const, transitioned: true as const, lifecycle, sessionId: session.id }
   })
 
