@@ -92,7 +92,7 @@ export function LeagueSettingsPanel({
   const [keeperMaxYears, setKeeperMaxYears] = useState(initialData.keeperMaxYears ?? 3)
   const [keeperWaiverAllowed, setKeeperWaiverAllowed] = useState(initialData.keeperWaiverAllowed ?? true)
   const [keeperDeadlineLocal, setKeeperDeadlineLocal] = useState('')
-  const [keeperConflictRule, setKeeperConflictRule] = useState(initialData.keeperConflictRule ?? 'player_chooses')
+  const [keeperConflictRule, setKeeperConflictRule] = useState(initialData.keeperConflictRule ?? 'lose_round_after')
   const [keeperMissedDeadlineRule, setKeeperMissedDeadlineRule] = useState(initialData.keeperMissedDeadlineRule ?? 'auto_no_keepers')
   const [keeperWaiverRound, setKeeperWaiverRound] = useState<number | null>(roundOrNull(settingsSnapshot.keeper_waiver_cost_round))
   const [keeperMinCostRound, setKeeperMinCostRound] = useState<number | null>(roundOrNull(settingsSnapshot.keeper_min_cost_round))
@@ -123,7 +123,7 @@ export function LeagueSettingsPanel({
     setKeeperAuctionPct(initialData.keeperAuctionPctIncrease != null ? initialData.keeperAuctionPctIncrease * 100 : 20)
     setKeeperMaxYears(initialData.keeperMaxYears ?? 3)
     setKeeperWaiverAllowed(initialData.keeperWaiverAllowed ?? true)
-    setKeeperConflictRule(initialData.keeperConflictRule ?? 'player_chooses')
+    setKeeperConflictRule(initialData.keeperConflictRule ?? 'lose_round_after')
     setKeeperMissedDeadlineRule(initialData.keeperMissedDeadlineRule ?? 'auto_no_keepers')
     setKeeperWaiverRound(roundOrNull(settingsSnapshot.keeper_waiver_cost_round))
     setKeeperMinCostRound(roundOrNull(settingsSnapshot.keeper_min_cost_round))
@@ -372,9 +372,8 @@ export function LeagueSettingsPanel({
                   <option value="lose_round_before" disabled={!hasAfCommissionerSub && keeperConflictRule !== 'lose_round_before'}>
                     Lose that round plus the round before{hasAfCommissionerSub ? '' : ' · AF Commissioner'}
                   </option>
-                  <option value="lose_round_after" disabled={!hasAfCommissionerSub && keeperConflictRule !== 'lose_round_after'}>
-                    Lose that round plus the round after{hasAfCommissionerSub ? '' : ' · AF Commissioner'}
-                  </option>
+                  {/* Free and the default since 2026-11-30 (owner): only the round-before rule needs AF Commissioner. */}
+                  <option value="lose_round_after">Lose that round plus the round after (default)</option>
                 </select>
                 <p className="mt-1 text-[11px] text-white/40">
                   A pick a team traded away is handled the same way: the keeper moves to the next pick the team still owns.
