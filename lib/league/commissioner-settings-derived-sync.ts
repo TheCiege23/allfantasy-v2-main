@@ -30,6 +30,7 @@ const WAIVER_COLUMNS = [
   'customDailyWaivers',
   'waiverProcessTime',
   'waiverSchedule',
+  'preventBenchDrops',
 ] as const
 
 /**
@@ -68,6 +69,7 @@ export async function syncCommissionerDerivedLeagueState(
       customDailyWaivers: true,
       waiverProcessTime: true,
       waiverSchedule: true,
+      preventBenchDrops: true,
     },
   })
   if (!league) return
@@ -183,6 +185,16 @@ export async function syncCommissionerDerivedLeagueState(
   }
   if (league.customDailyWaivers != null && take('customDailyWaivers')) {
     nextEngine.custom_daily_waivers = league.customDailyWaivers
+    engineTouched = true
+  }
+  /*
+   * The hub's "Prevent Bench Players From Being Dropped After Game Starts" is the engine's
+   * `can_drop_bench_after_lock`, inverted — the rule transaction-eligibility.ts enforces. The column alone was
+   * enforced by nothing (2026-11-29). Only an explicit change of the toggle moves the engine rule: a new waiver row
+   * created by an unrelated save keeps the engine's default (bench drops after lock refused).
+   */
+  if (typeof league.preventBenchDrops === 'boolean' && changed?.has('preventBenchDrops')) {
+    nextEngine.can_drop_bench_after_lock = !league.preventBenchDrops
     engineTouched = true
   }
 

@@ -489,7 +489,14 @@ export function buildGeneralGroups(p: HubSettingsPayload, kind: HubKind): HubGro
   const moves: HubRow[] = meta.autoLineups
     ? [{ key: 'lineups', label: 'Lineups', value: 'Auto-optimized every week' }]
     : [
-        { key: 'preDraft', label: 'Allow Pre-Draft Moves', value: yesNo(l.allowPreDraftMoves), toggle: bool(l.allowPreDraftMoves) == null ? undefined : { field: 'allowPreDraftMoves', on: l.allowPreDraftMoves === true } },
+        /*
+         * "Allow Pre-Draft Moves" is not shown for redraft (owner, 2026-11-29): a redraft roster is empty before its
+         * draft, and adds and claims are closed until the draft completes whatever the column says
+         * (lib/waiver-wire/season-phase-policy.ts, pre_draft_locked). Every format that carries rosters over keeps it.
+         */
+        ...(kind === 'redraft'
+          ? []
+          : [{ key: 'preDraft', label: 'Allow Pre-Draft Moves', value: yesNo(l.allowPreDraftMoves), toggle: bool(l.allowPreDraftMoves) == null ? undefined : { field: 'allowPreDraftMoves', on: l.allowPreDraftMoves === true } }]),
         { key: 'lockAll', label: 'Lock All Roster Moves', value: yesNo(l.lockAllMoves), toggle: bool(l.lockAllMoves) == null ? undefined : { field: 'lockAllMoves', on: l.lockAllMoves === true } },
       ]
 
@@ -601,7 +608,8 @@ export function buildWaiverGroups(p: HubSettingsPayload, kind: HubKind): HubGrou
     )
   }
   left.push(
-    { key: 'clearAfter', label: 'Waivers Clear After Games', value: yesNo(l.waiverClearAfterGames), toggle: bool(l.waiverClearAfterGames) == null ? undefined : { field: 'waiverClearAfterGames', on: l.waiverClearAfterGames === true } },
+    // "Waivers Clear After Games" is not shown (owner, 2026-11-29): no waiver code reads it — waivers run on the
+    // league's schedule whatever it says — so it only ever described a rule that did not exist.
     { key: 'hours', label: 'Time on Waivers After Drop', value: hoursText(num(l.waiverHours)), edit: hoursEdit('waiverHours', num(l.waiverHours)) },
   )
   if (kind === 'guillotine') left.push({ key: 'chopped', label: 'Chopped Rosters', value: 'Released at the next waiver run' })
