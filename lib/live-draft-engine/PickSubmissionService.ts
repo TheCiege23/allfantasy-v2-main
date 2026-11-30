@@ -38,6 +38,7 @@ import {
   DRAFT_PICK_NOT_LIVE,
   DRAFT_PICK_OFFLINE_DRAFT,
   DRAFT_PICK_RACE_RETRY,
+  DRAFT_PICK_ROOKIE_OVERRIDE_REQUIRED,
   DRAFT_PICK_STALE_OVERALL,
   type PickAuthorityCode,
 } from './pickAuthorityCodes'
@@ -87,6 +88,11 @@ export interface SubmitPickInput {
   expectedOverall?: number
   /** When true, commissioner correction flow — on-clock check skipped in validation. */
   commissionerOverride?: boolean
+  /**
+   * A commissioner's explicit confirmation to enter a non-rookie in a rookies-only draft (owner
+   * 2026-11-30: blocked by default, overridable, and recorded on the pick as `rookiePoolOverride`).
+   */
+  rookieOverride?: boolean
 }
 
 export interface SubmitPickResult {
@@ -377,6 +383,26 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
     commissionerOverride: input.source === 'commissioner',
   })
   if (!specialtyPool.valid) return { success: false, error: specialtyPool.error }
+  /*
+   * 🛑 A COMMISSIONER-ENTERED PICK SKIPPED THE ROOKIE CHECK, so an offline rookie draft, a force pick or a
+   * pick edit could put a veteran into a rookies-only draft. Owner 2026-11-30: the same check as a manager,
+   * and the commissioner may still enter him by confirming an override, which the pick records.
+   */
+  const commissionerRookiePick =
+    pickSource === 'commissioner' && !annualCombined && assetType === 'player' &&
+    String(session.playerPool ?? '').toLowerCase() === 'rookies_only' &&
+    (input.position || '').toUpperCase() !== 'SKIP'
+  const commissionerRookieOverride = commissionerRookiePick && input.rookieOverride === true
+  if (commissionerRookiePick && input.rookieOverride !== true) {
+    const commissionerRookieStatus = await resolveServerRookieStatus({ leagueId: input.leagueId, playerId: input.playerId, playerName: input.playerName })
+    if (commissionerRookieStatus === false) {
+      return {
+        success: false,
+        code: DRAFT_PICK_ROOKIE_OVERRIDE_REQUIRED,
+        error: `${input.playerName} is not a rookie and this is a rookies-only draft. Confirm the override to enter him anyway; it is recorded on the pick.`,
+      }
+    }
+  }
   const uiSettings = await getDraftUISettingsForLeague(input.leagueId)
   /*
    * An OFFLINE draft is drafted in person and the commissioner enters every pick. Nothing picks
@@ -536,8 +562,14 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
           tradedPickMeta: tradedPickMeta ? (tradedPickMeta as any) : undefined,
           source: input.source ?? 'user',
           assetType,
-          ...(input.pickMetadata != null
-            ? { pickMetadata: clientMetadata as Prisma.InputJsonValue }
+          ...(input.pickMetadata != null || commissionerRookieOverride
+            ? {
+                pickMetadata: {
+                  ...clientMetadata,
+                  // The commissioner confirmed entering a non-rookie in a rookies-only draft.
+                  ...(commissionerRookieOverride ? { rookiePoolOverride: true } : {}),
+                } as Prisma.InputJsonValue,
+              }
             : {}),
           ownerUserId: input.madeByUserId ?? null,
         },
@@ -580,6 +612,7 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
       }, selectedAt)
       await tx.draftPick.update({where:{id:created.id},data:{pickedAt:selectedAt,pickMetadata:json({
         ...clientMetadata,
+        ...(commissionerRookieOverride ? { rookiePoolOverride: true } : {}),
         ...(draftCollegeRightsId ? { draftCollegeRightsId } : {}),
         ...(adpAtPick != null ? { adpAtPick } : {}),
         archive:{eventId:archived.eventId,context:archived.context,timing:archived.selected,clockAllowanceSeconds:thisPickClockSeconds,

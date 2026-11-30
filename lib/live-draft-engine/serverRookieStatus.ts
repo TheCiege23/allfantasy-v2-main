@@ -19,6 +19,9 @@
  * `unknown` player is accepted. A rookies-only board with unknowns on it keeps them, so a proven
  * non-rookie's ABSENCE proves nothing there — the snapshot's `provenNonRookies` list names them.
  *
+ * ⚠ 2026-11-30: a rookies-only board is now STRICT (`strictRookieBoard`, lib/draft-room/dynastyRookieRule.ts):
+ * it holds exactly the eligible rookies, so absence means "not a rookie" and nothing is unknown.
+ *
  * It answers `null` — "unknown, keep the previous behaviour" — when:
  * - no warm snapshot exists (never triggers a cold pool build on the pick path);
  * - the pool carries no rookie data at all: that is the case where the board falls back to the full
@@ -73,10 +76,20 @@ function indexByIdAndName<T extends { playerId?: unknown; name?: unknown }>(rows
 export function buildRookieStatusResolver(
   entries: ReadonlyArray<unknown>,
   provenNonRookies: ReadonlyArray<unknown> = [],
+  options: { strictRookieBoard?: boolean } = {},
 ): ServerRookieStatusResolver {
   const rows = entries.filter((e): e is PoolEntryLike => Boolean(e) && typeof e === 'object')
   const removed = provenNonRookies.filter((e): e is PoolEntryLike => Boolean(e) && typeof e === 'object')
   const find = indexByIdAndName(rows)
+
+  /*
+   * A strict rookies-only board (owner 2026-11-30, `lib/draft-room/dynastyRookieRule.ts`) holds every
+   * eligible rookie and nobody else, so it answers for everyone: on the board is a rookie, absent is
+   * not, even when the board is empty. Two board players sharing a name are both eligible rookies.
+   */
+  if (options.strictRookieBoard) {
+    return (player) => find(player) !== undefined
+  }
 
   if (removed.length > 0 || hasRookieVerdicts(rows as Array<{ rookieVerdict?: EntryRookieVerdict | null }>)) {
     const verdictOf = (row: PoolEntryLike) =>
@@ -134,9 +147,15 @@ export async function loadServerRookieStatusResolver(leagueId: string): Promise<
   try {
     const snapshot = await getWarmDraftPoolSnapshotFast(leagueId, { allowStale: true })
     if (!snapshot.warm || !snapshot.payload) return null
-    const { entries, provenNonRookies } = snapshot.payload as { entries?: unknown; provenNonRookies?: unknown }
+    const { entries, provenNonRookies, strictRookieBoard } = snapshot.payload as {
+      entries?: unknown
+      provenNonRookies?: unknown
+      strictRookieBoard?: unknown
+    }
     if (!Array.isArray(entries)) return null
-    return buildRookieStatusResolver(entries, Array.isArray(provenNonRookies) ? provenNonRookies : [])
+    return buildRookieStatusResolver(entries, Array.isArray(provenNonRookies) ? provenNonRookies : [], {
+      strictRookieBoard: strictRookieBoard === true,
+    })
   } catch (err) {
     console.warn('[draft] server rookie status unavailable:', err instanceof Error ? err.message : String(err))
     return null

@@ -2815,10 +2815,11 @@ export function DraftRoomPageClient({
           leagueId,
         })
         const note = player.display?.metadata?.eligibilityNote?.toLowerCase() ?? ''
-        const res = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/draft/pick`, {
+        const postPick = (rookieOverride: boolean) => fetch(`/api/leagues/${encodeURIComponent(leagueId)}/draft/pick`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            ...(rookieOverride ? { rookieOverride: true } : {}),
             // A commissioner entering an offline pick is picking for the team on the clock, not their own
             // (the server enforces it too — draft/pick/route.ts).
             rosterId: draftUISettings?.executionMode === 'offline' && isCommissioner ? undefined : (currentUserRosterId ?? undefined),
@@ -2843,7 +2844,15 @@ export function DraftRoomPageClient({
                       : 'user',
           }),
         })
-        const data = await res.json().catch(() => ({}))
+        let res = await postPick(false)
+        let data = await res.json().catch(() => ({}))
+        // A commissioner entering a non-rookie in a rookies-only draft: the server refuses unless the
+        // commissioner confirms the override, which is recorded on the pick (owner 2026-11-30).
+        if (res.status === 409 && data?.code === 'DRAFT_PICK_ROOKIE_OVERRIDE_REQUIRED' && isCommissioner &&
+            typeof window !== 'undefined' && window.confirm(`${String(data.error ?? 'This player is not a rookie.')}\n\nEnter him anyway?`)) {
+          res = await postPick(true)
+          data = await res.json().catch(() => ({}))
+        }
         if (res.ok && data.session) {
           sendProductAnalyticsBeacon(DRAFT_ROOM.PICK, {
             leagueId,

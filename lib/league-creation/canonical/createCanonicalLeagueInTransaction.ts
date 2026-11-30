@@ -45,7 +45,6 @@ import { ncaafPlayoffWindow } from '@/lib/league-defaults/ncaafPlayoffWindow'
 import { applyPlayoffShapeToSettings, redraftPlayoffShapeFor } from '@/lib/league-defaults/redraftPlayoffFit'
 import { readChampionshipLength } from '@/lib/playoff-runtime/playoffRoundWeeks'
 import { dynastyDefaultRegularSeasonWeeksFor } from '@/lib/dynasty-core/constants'
-import { sportSupportsProspectStash } from '@/lib/league-creation/prospectStashPolicy'
 import { defaultProcessingDaysList } from '@/lib/waiver-wire/free-agent-unlock'
 import { defaultTradeDeadlineWeek } from '@/lib/trade-deadline/tradeDeadlineDefaults'
 import { maxPlayoffStartWeekFor } from '@/lib/redraft/regularSeasonCap'
@@ -273,7 +272,7 @@ export async function createCanonicalLeagueInTransaction(
   const dynastySetup = formatId === 'dynasty' ? body.conceptSetup ?? {} : {}
   const draftRounds = readNumber(dynastySetup, 'startupRosterDepth', readNumber(draftSettings, 'rounds', draftDefaults.rounds_default))
   if (formatId === 'dynasty') {
-    const roster = resolveDynastyCreationRoster(sport, dynastySetup)
+    const roster = resolveDynastyCreationRoster(sport, dynastySetup, body.scoringPreset)
     Object.assign(foundationDefaults.rosterSettings, {
       starter_slots: roster.starters, starterSlots: roster.starters,
       rosterSlots: Object.values(roster.starters).reduce((sum, count) => sum + count, 0),
@@ -1028,8 +1027,8 @@ export async function createCanonicalLeagueInTransaction(
     const str = (v: unknown, fallback: string) => (v !== undefined && v !== null ? String(v) : fallback)
     const dynastyFallbackTaxiSlots =
       formatId === 'devy' ? readNumber(foundationDefaults.rosterSettings, 'taxiSlots', 6) : 4
-    // NHL / MLB: no prospect pool, so a new league's taxi squad is 0 whatever the request carried.
-    const taxiSlotsForCreate = sportSupportsProspectStash(sport) ? num(ds.taxiSlots, dynastyFallbackTaxiSlots) : 0
+    // Every sport, NHL and MLB included, starts with a taxi squad (owner 2026-11-30; prospectStashPolicy.ts).
+    const taxiSlotsForCreate = num(ds.taxiSlots, dynastyFallbackTaxiSlots)
     const dynastyFallbackRookieRounds =
       formatId === 'devy' ? readNumber(foundationDefaults.devyConfig, 'rookieDraftRounds', 4) : 4
     // NCAAF's bracket window first, then the sport's own season length (dailySportSeasonShape.ts for

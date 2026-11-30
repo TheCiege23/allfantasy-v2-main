@@ -14,16 +14,32 @@ const m = vi.hoisted(() => ({
   leagueFindUnique: vi.fn(),
   ensureShell: vi.fn(),
   openWindow: vi.fn(),
+  // The season lock: by default granted at once; the concurrency test swaps in a real mutex.
+  lock: vi.fn(async () => 0),
+  release: vi.fn(),
 }))
 
-vi.mock('@/lib/prisma', () => ({
-  prisma: {
+vi.mock('@/lib/prisma', () => {
+  const delegates = {
     redraftRoster: { findMany: m.rosterFindMany },
     redraftRosterPlayer: { create: m.playerCreate },
-    redraftSeason: { updateMany: m.seasonUpdateMany },
-    league: { update: m.leagueUpdate, findUnique: m.leagueFindUnique },
-  },
-}))
+  }
+  return {
+    prisma: {
+      ...delegates,
+      redraftSeason: { updateMany: m.seasonUpdateMany },
+      league: { update: m.leagueUpdate, findUnique: m.leagueFindUnique },
+      // A transaction-scoped advisory lock is released when the transaction ends.
+      $transaction: async (fn: (tx: unknown) => Promise<unknown>) => {
+        try {
+          return await fn({ ...delegates, $executeRaw: m.lock })
+        } finally {
+          m.release()
+        }
+      },
+    },
+  }
+})
 vi.mock('@/lib/redraft/offseason/ensureNextRedraftSeasonShell', () => ({ ensureNextRedraftSeasonShell: m.ensureShell }))
 vi.mock('@/lib/keeper/selectionEngine', () => ({ openKeeperSelectionPhase: m.openWindow }))
 vi.mock('@/lib/keeper/eligibilityEngine', () => ({ computeKeeperEligibility: vi.fn() }))
@@ -128,3 +144,47 @@ describe('triggerKeeperOffseason', () => {
     expect(m.rosterFindMany).not.toHaveBeenCalled()
   })
 })
+
+/*
+ * 🛑 The hourly roller and the commissioner's "create next draft" button can carry rosters at the same
+ * moment. Both passes read the incoming season before either wrote, so each copied every player. Two
+ * passes are started together against one in-memory league; the lock is a real mutex released when
+ * the transaction ends, as `pg_advisory_xact_lock` is.
+ */
+describe('carryDynastyRostersForward: two passes at once', () => {
+  it('copies each player once', async () => {
+    const outgoing = [{ id: 'old-a', ownerId: 'user-a', players: [player('p1'), player('p2'), player('p3')] }]
+    const incomingRows: Array<{ rosterId: string; playerId: string }> = []
+    m.rosterFindMany.mockImplementation(async (args: { where: { seasonId: string } }) => {
+      await new Promise((r) => setTimeout(r, 5))
+      return args.where.seasonId === 'season-1'
+        ? outgoing
+        : [{ id: 'new-a', ownerId: 'user-a', players: incomingRows.map((r) => ({ playerId: r.playerId })) }]
+    })
+    m.playerCreate.mockImplementation(async (args: { data: { rosterId: string; playerId: string } }) => {
+      await new Promise((r) => setTimeout(r, 1))
+      incomingRows.push({ rosterId: args.data.rosterId, playerId: args.data.playerId })
+      return {}
+    })
+    let held: Promise<void> = Promise.resolve()
+    let releaseCurrent: () => void = () => {}
+    m.lock.mockImplementation(async () => {
+      const previous = held
+      held = new Promise<void>((r) => { releaseCurrent = r })
+      const mine = releaseCurrent
+      await previous
+      m.release.mockImplementationOnce(() => mine())
+      return 0
+    })
+
+    const [first, second] = await Promise.all([
+      carryDynastyRostersForward('L1', 'season-1', 'season-2'),
+      carryDynastyRostersForward('L1', 'season-1', 'season-2'),
+    ])
+
+    expect(incomingRows.map((r) => r.playerId).sort()).toEqual(['p1', 'p2', 'p3'])
+    expect(first.playersCopied + second.playersCopied).toBe(3)
+    expect(m.lock).toHaveBeenCalledTimes(2)
+  })
+})
+

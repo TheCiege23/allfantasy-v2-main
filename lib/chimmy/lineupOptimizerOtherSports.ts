@@ -47,12 +47,26 @@ export const ELIGIBILITY: Record<string, Record<string, readonly string[]>> = {
     QB: ['QB'], RB: ['RB'], WR: ['WR'], TE: ['TE'], K: ['K'], DEF: ['DEF'], DST: ['DST', 'DEF'],
     FLEX: ['RB', 'WR', 'TE'], SUPER_FLEX: ['QB', 'RB', 'WR', 'TE'], SUPERFLEX: ['QB', 'RB', 'WR', 'TE'],
   },
+  /*
+   * 2026-11-29: soccer leagues name the keeper slot GKP (this table only had GK), and Rolling Insights spells soccer
+   * positions out (Goalkeeper / Defender / Midfielder / Forward: 4,334 of 5,071 production soccer rows with a
+   * position), so the optimizer could seat almost nobody.
+   */
   SOCCER: {
-    GK: ['GK', 'G'], DEF: ['DEF', 'D'], MID: ['MID', 'M'], FWD: ['FWD', 'F', 'ST'],
-    UTIL: ['DEF', 'D', 'MID', 'M', 'FWD', 'F', 'ST'], FLEX: ['DEF', 'D', 'MID', 'M', 'FWD', 'F', 'ST'],
+    GK: ['GK', 'G', 'GKP', 'GOALKEEPER'], GKP: ['GK', 'G', 'GKP', 'GOALKEEPER'],
+    DEF: ['DEF', 'D', 'DEFENDER'], MID: ['MID', 'M', 'MIDFIELDER'], FWD: ['FWD', 'F', 'ST', 'FORWARD', 'ATTACKER'],
+    UTIL: ['DEF', 'D', 'DEFENDER', 'MID', 'M', 'MIDFIELDER', 'FWD', 'F', 'ST', 'FORWARD', 'ATTACKER'],
+    FLEX: ['DEF', 'D', 'DEFENDER', 'MID', 'M', 'MIDFIELDER', 'FWD', 'F', 'ST', 'FORWARD', 'ATTACKER'],
+  },
+  /*
+   * College basketball players are listed G, F or C (production, 2026-11-29). This sport borrowed the NBA table, whose
+   * G and F slots take only PG/SG and SF/PF — so no college guard or forward could be seated.
+   */
+  NCAAB: {
+    G: ['G', 'PG', 'SG'], F: ['F', 'SF', 'PF'], C: ['C'], PG: ['PG', 'G'], SG: ['SG', 'G'], SF: ['SF', 'F'], PF: ['PF', 'F'],
+    UTIL: ['G', 'F', 'C', 'PG', 'SG', 'SF', 'PF'], UT: ['G', 'F', 'C', 'PG', 'SG', 'SF', 'PF'], FLEX: ['G', 'F', 'C', 'PG', 'SG', 'SF', 'PF'],
   },
 }
-ELIGIBILITY.NCAAB = ELIGIBILITY.NBA!
 
 const NON_STARTING = new Set(['BN', 'BE', 'BENCH', 'IR', 'TAXI', 'IL', 'NA'])
 const MIN_GAIN = 0.5

@@ -256,12 +256,10 @@ export function validateCreatePayload(
       return { ok: false, status: 400, error: message, errors: [{ path, message, code: 'TAXI_DEVY_NOT_AVAILABLE' }] }
     }
   }
-  // NHL / MLB have no prospect pool: refuse a taxi squad or devy rounds on any concept that carries them.
+  // NHL / MLB have no prospect pool: refuse devy rounds. A taxi squad is fine (owner 2026-11-30).
   if (!sportSupportsProspectStash(sport)) {
     const setup = data.conceptSetup ?? {}
-    const taxi = Number(setup.taxiSlots ?? setup.taxiSize ?? 0)
-    const path = Number.isFinite(taxi) && taxi > 0 ? 'conceptSetup.taxiSlots'
-      : setup.devyRoundsEnabled === true ? 'conceptSetup.devyRoundsEnabled' : null
+    const path = setup.devyRoundsEnabled === true ? 'conceptSetup.devyRoundsEnabled' : null
     if (path) {
       return { ok: false, status: 400, error: PROSPECT_STASH_UNAVAILABLE_MESSAGE,
         errors: [{ path, message: PROSPECT_STASH_UNAVAILABLE_MESSAGE, code: PROSPECT_STASH_UNAVAILABLE_CODE }] }
@@ -274,7 +272,7 @@ export function validateCreatePayload(
         errors: issuesFromZod(choices.error).map((issue) => ({ ...issue, path: 'conceptSetup.' + issue.path })) }
     }
     if (typeof choices.data.startupRosterDepth === 'number' &&
-        choices.data.startupRosterDepth > resolveDynastyCreationRoster(data.sport, choices.data).totalRosterSlots) {
+        choices.data.startupRosterDepth > resolveDynastyCreationRoster(data.sport, choices.data, data.scoringPreset).totalRosterSlots) {
       return { ok: false, error: 'Startup draft rounds exceed roster capacity', status: 400,
         errors: [{ path: 'conceptSetup.startupRosterDepth', message: 'Add roster slots or reduce startup draft rounds so the draft can finish' }] }
     }
