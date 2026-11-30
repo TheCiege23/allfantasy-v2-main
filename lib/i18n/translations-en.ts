@@ -3446,6 +3446,8 @@ export const translationsEn: Record<string, string> = {
 "waiverWire.prospects.searchHint": "Showing {{listed}} of {{total}} prospects. Search by name to find the rest.",
 "draftRoom.pool.prospectTooltipMlb":
   "MLB prospect listed by Fantrax who is on no MLB roster in our data: a minor leaguer or an unsigned player. The team shown is the MLB club that holds him. No age, level or draft year is available.",
+"draftRoom.pool.prospectTooltipSoccer":
+  "Academy prospect from England's Premier League 2 (U21), 2024-25 season. The club shown is his academy that season; he may have moved since. Scores nothing until he plays for a pro side in our data.",
 "dynastyWarRoom.prospects.title": "Free NHL prospects (unranked)",
 "dynastyWarRoom.prospects.note":
   "Prospects have no value, ADP or age, so they are not ranked or recommended. They are listed after the recommended adds.",

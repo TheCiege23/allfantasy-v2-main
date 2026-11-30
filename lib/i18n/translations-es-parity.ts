@@ -924,6 +924,8 @@ export const translationsEsParity: Record<string, string> = {
   "waiverWire.prospects.searchHint": "Se muestran {{listed}} de {{total}} prospectos. Busca por nombre para encontrar el resto.",
   "draftRoom.pool.prospectTooltipMlb":
     "Prospecto de la MLB listado por Fantrax que no figura en ningún plantel de la MLB en nuestros datos: un jugador de ligas menores o sin contrato. El equipo indicado es el club de la MLB que tiene sus derechos. No hay edad, nivel ni año de draft disponibles.",
+  "draftRoom.pool.prospectTooltipSoccer":
+    "Prospecto de cantera de la Premier League 2 de Inglaterra (sub-21), temporada 2024-25. El club indicado es su cantera esa temporada; puede haber cambiado desde entonces. No suma puntos hasta que juegue en un equipo profesional en nuestros datos.",
   "dynastyWarRoom.prospects.title": "Prospectos libres de la NHL (sin ranking)",
   "dynastyWarRoom.prospects.note":
     "Los prospectos no tienen valor, ADP ni edad, así que no se clasifican ni se recomiendan. Aparecen después de los jugadores recomendados.",
