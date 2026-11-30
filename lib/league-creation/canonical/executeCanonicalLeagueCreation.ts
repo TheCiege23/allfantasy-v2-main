@@ -3,6 +3,7 @@
  * Used by POST /api/leagues and by the legacy POST /api/league/create compatibility wrapper for manual leagues.
  */
 
+import { readStartupRookieDraft, STARTUP_VETERAN_DRAFT_LABEL } from '@/lib/draft-defaults/startupRookieDraft'
 import { createZombieUniverseInTransaction } from './createZombieUniverseInTransaction'
 import { zombieCreationLeagueCount } from '@/lib/zombie/creationPolicy'
 import type { PresetEngineOutput } from './types'
@@ -261,8 +262,13 @@ async function finishCreatedLeague(
         const session = await prisma.draftSession.findFirst({
           where: { leagueId: createdLeagueId, status: 'pre_draft' },
           orderBy: { createdAt: 'desc' },
-          select: { id: true, rounds: true, devyConfig: true },
+          select: { id: true, rounds: true, devyConfig: true, draftModeLabel: true },
         })
+        // A split dynasty startup (veterans, then rookies): the veteran draft fills the roster less the
+        // rookie draft's rounds, so both drafts together fill it (lib/draft-defaults/startupRookieDraft.ts).
+        const splitRookieRounds = session?.draftModeLabel === STARTUP_VETERAN_DRAFT_LABEL
+          ? readStartupRookieDraft((await prisma.league.findUnique({ where: { id: createdLeagueId }, select: { settings: true } }))?.settings)?.rookieRounds ?? 0
+          : 0
         /*
          * A plain dynasty startup also GROWS to its active roster. The sport presets' startup depth is
          * not chosen in the form and lagged the default rosters — NHL 26 rounds for 27 active spots,
@@ -290,7 +296,10 @@ async function finishCreatedLeague(
         const growTo = engine.leagueFormatId === 'dynasty' && startupCapacity > 0 && !devyRounds
           ? capacity
           : redraftActive > 0 && !devyRounds ? Math.min(template.totalRosterSlots, redraftActive) : 0
-        const target = session && session.rounds > capacity ? capacity : session && growTo > session.rounds ? growTo : null
+        const fitted = splitRookieRounds > 0 ? Math.max(1, capacity - splitRookieRounds) : capacity
+        const target = splitRookieRounds > 0
+          ? (session && session.rounds !== fitted ? fitted : null)
+          : session && session.rounds > capacity ? capacity : session && growTo > session.rounds ? growTo : null
         if (session && target != null) {
           await prisma.$transaction(async (tx) => {
             const league = await tx.league.findUniqueOrThrow({ where: { id: createdLeagueId }, select: { settings: true } })
@@ -305,6 +314,9 @@ async function finishCreatedLeague(
                 settings: {
                   ...settings,
                   draftSettings: { ...draftSettings, rounds: target },
+                  // One round count: `draft_rounds` was written once at creation and never resized, so
+                  // a new league carried two disagreeing counts (NFL dynasty: 25 vs 24).
+                  draft_rounds: target,
                   foundation_defaults: { ...foundation, draft: { ...foundationDraft, rounds: target } },
                 } as Prisma.InputJsonValue,
               },
