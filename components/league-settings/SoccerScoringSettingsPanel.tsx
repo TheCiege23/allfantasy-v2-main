@@ -411,7 +411,7 @@ export function SoccerScoringSettingsPanel({
                       <span
                         title={t('lsScore.notCountedHelp')}
                         data-testid="scoring-row-not-counted"
-                        className="rounded border border-white/10 px-1.5 py-0.5 text-[10px] text-white/40"
+                        className="rounded border border-white/10 px-1.5 py-0.5 text-[11px] text-white/40"
                       >
                         {t('lsScore.notCounted')}
                       </span>
