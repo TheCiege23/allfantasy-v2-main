@@ -15,6 +15,7 @@ import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useNhlProspectSearch } from '@/components/waiver-wire/useNhlProspectSearch'
 import {
   isNhlProspectWireRow,
+  prospectCopyKeys,
   mergeProspectSearchRows,
   parseNhlProspectListMeta,
   placeProspectsAfterPlayers,
@@ -627,7 +628,7 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
         </p>
       ) : null}
       {listHasProspects ? (
-        <p className="nls-muted" data-testid="native-waivers-prospect-sort-note">{tr('waiverWire.prospects.sortNote')}</p>
+        <p className="nls-muted" data-testid="native-waivers-prospect-sort-note">{tr(prospectCopyKeys(waiverSport).sortNote)}</p>
       ) : null}
       {prospectMeta && prospectMeta.total > prospectMeta.listed ? (
         <p className="nls-muted" data-testid="native-waivers-prospect-search-hint">
@@ -698,7 +699,7 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
                               <GamesLeftChip team={teamFor(p.team)} compact />
                               {String(p.position ?? '').toUpperCase() === 'G' ? <GoalieStartChip entry={goalieStart(p.name)} /> : null}
                               {isNhlProspectWireRow(p) ? (
-                                <span className="nls-chip" data-tone="accent" title={tr('draftRoom.pool.prospectTooltip')} data-testid={`native-waivers-prospect-badge-${p.id}`}>
+                                <span className="nls-chip" data-tone="accent" title={tr(prospectCopyKeys(waiverSport).tooltip)} data-testid={`native-waivers-prospect-badge-${p.id}`}>
                                   {tr('draftRoom.pool.prospectBadge')}
                                 </span>
                               ) : null}

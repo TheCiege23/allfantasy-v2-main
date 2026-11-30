@@ -921,6 +921,8 @@ export const translationsEsParity: Record<string, string> = {
     "Prospecto de la NHL listado por Fantrax que no figura en ningún plantel de la NHL en nuestros datos. El equipo indicado es el club de la NHL que tiene sus derechos. No hay edad ni año de draft disponibles.",
   "waiverWire.prospects.sortNote":
     "Los prospectos no tienen proyección ni ADP, así que aparecen después de los jugadores de la NHL. Ordena por nombre, posición o equipo para mezclarlos.",
+  "waiverWire.prospects.sortNoteSoccer":
+    "Los prospectos de cantera no tienen proyección ni ADP, así que aparecen después de los jugadores del primer equipo. Ordena por nombre, posición o equipo para mezclarlos.",
   "waiverWire.prospects.searchHint": "Se muestran {{listed}} de {{total}} prospectos. Busca por nombre para encontrar el resto.",
   "draftRoom.pool.prospectTooltipMlb":
     "Prospecto de la MLB listado por Fantrax que no figura en ningún plantel de la MLB en nuestros datos: un jugador de ligas menores o sin contrato. El equipo indicado es el club de la MLB que tiene sus derechos. No hay edad, nivel ni año de draft disponibles.",
