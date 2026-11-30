@@ -1647,6 +1647,20 @@ export async function executeLeagueSettingsPatch(
     }
   }
 
+  // The settings-JSON copies of the draft type and timer, which the draft-room config and the league rules read
+  // (lib/league/league-settings-draft-sync.ts draftSettingsJsonCopies). Same read-modify-write as draft_rounds above.
+  if (shouldPatchLs && updated && (body.draftType !== undefined || body.pickTimerPreset !== undefined || body.pickTimerCustomValue !== undefined)) {
+    const { draftSettingsJsonCopies } = await import('@/lib/league/draftSettingsJsonCopies')
+    const copies = draftSettingsJsonCopies(updated as never, {
+      draftType: body.draftType !== undefined,
+      timer: body.pickTimerPreset !== undefined || body.pickTimerCustomValue !== undefined,
+    })
+    if (Object.keys(copies).length > 0) {
+      const prev = await readCurrentLeagueSettings(leagueId)
+      await prisma.league.update({ where: { id: leagueId }, data: { settings: { ...prev, ...copies } as Prisma.InputJsonValue } })
+    }
+  }
+
   // A draft time set directly on a tournament conference league goes back onto the tournament's record
   // for that conference. Not when this patch IS the tournament → league sync (see `source`).
   if (shouldPatchLs && updated && body.draftDateUtc !== undefined && patchOptions?.source !== 'tournament') {
