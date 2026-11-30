@@ -6,6 +6,7 @@ import { isWaiverCostLabel, placeTeamKeepers, placedKeeperLabel, readWaiverStack
 import { chooseBestValueKeepers, readMissedDeadlineRule, type BestValueCandidate } from './missedDeadline'
 import { loadKeeperMarketRanks, type KeeperMarketRankOptions, type MarketRankLookup } from './keeperMarketValues'
 import { resolveKeeperSourceRoster } from './keeperSourceRoster'
+import { resolveOriginalDrafts } from './originalDraft'
 
 /**
  * Apply the league's missed-deadline rule (./missedDeadline) as keepers lock: every team with no
@@ -177,6 +178,8 @@ export async function applyMissedDeadlineRule(
     const chosen = chooseBestValueKeepers({ candidates, maxKeepers, teams, rules, totalRounds, waiverStack: readWaiverStack(league.settings) })
     if (!chosen.length) continue
     const placement = placeTeamKeepers(rules, chosen.map((c) => ({ playerId: c.playerId, costRound: c.costRound })), { totalRounds })
+    // Round and season he originally came from (lib/keeper/originalDraft.ts) — the same answer a manager's own save records.
+    const originals = await resolveOriginalDrafts(db, { leagueId, sourceSeasonId, players: chosen.map((c) => byId.get(c.playerId)!) })
     const spotById = new Map(placement.placed.map((s) => [s.playerId, s]))
     const kept: MissedDeadlineOutcome['applied'][number]['keepers'] = []
     for (const c of chosen) {
@@ -190,7 +193,8 @@ export async function applyMissedDeadlineRule(
         data: {
           leagueId, seasonId, rosterId: roster.id, playerId: c.playerId,
           playerName: p.playerName, position: p.position, team: p.team, sport: p.sport,
-          originalDraftYear: new Date().getFullYear(), yearsKept: 1,
+          originalDraftRound: originals.get(c.playerId)?.round ?? null,
+          originalDraftYear: originals.get(c.playerId)?.year ?? new Date().getFullYear(), yearsKept: 1,
           costRound: spot.round, costLabel, status: 'pending', acquisitionType: p.acquisitionType,
         },
       })

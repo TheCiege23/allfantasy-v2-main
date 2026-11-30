@@ -1,5 +1,6 @@
 import type { LeagueSport } from '@prisma/client'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
+import { defaultMaxKeepers } from '@/lib/keeper/keeperSportDefaults'
 
 type KeeperWindow = {
   declarationDeadlineDaysBeforeDraft: number
@@ -28,9 +29,7 @@ export function resolveKeeperPolicy(options: {
   const maxKeepers = isDynasty
     ? 999
     : isKeeper
-      ? sport === 'MLB' || sport === 'NHL'
-        ? 8
-        : 4
+      ? defaultMaxKeepers(sport)
       : 0
 
   return {

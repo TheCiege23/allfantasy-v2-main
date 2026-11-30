@@ -83,6 +83,8 @@ describe('the missed-deadline rule in a real keeper window (next season\'s roste
     expect(out.applied.map((a) => [a.rosterId, a.keepers.map((k) => k.playerId)])).toEqual([['new-silent', ['p1', 'p2']]])
     const created = db.prisma.keeperRecord.create.mock.calls.map((c) => c[0].data)
     expect(created.map((d) => [d.seasonId, d.rosterId, d.playerId, d.costRound])).toEqual([['S2026', 'new-silent', 'p1', 9], ['S2026', 'new-silent', 'p2', 14]])
+    // Never drafted here, so no round; the season is the one he is kept FROM (2025), not the window's (2026).
+    expect(created.map((d) => [d.originalDraftRound, d.originalDraftYear])).toEqual([[null, 2025], [null, 2025]])
     expect(recompute).not.toHaveBeenCalled()
   })
 

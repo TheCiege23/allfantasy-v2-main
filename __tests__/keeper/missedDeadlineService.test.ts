@@ -20,6 +20,9 @@ const db = vi.hoisted(() => {
     draftSession: { findFirst: vi.fn(async () => ({ rounds: 15 })) },
     // No keeper window on these ids: they already hold the season just played (lib/keeper/keeperSourceRoster.ts).
     keeperSelectionSession: { findFirst: vi.fn(async () => null) },
+    // Original draft round and season of each keeper (lib/keeper/originalDraft.ts): no history here.
+    draftPick: { findMany: vi.fn(async () => []) },
+    redraftSeason: { findFirst: vi.fn(async () => null) },
   }
   return { state, prisma }
 })
@@ -109,5 +112,14 @@ describe('missed-deadline keepers stack undrafted pickups like a manager’s sav
     ]
     await applyMissedDeadlineRule('L', 'S')
     expect(db.prisma.keeperRecord.create.mock.calls.map((c) => [c[0].data.playerId, c[0].data.costRound])).toEqual([['p1', 15]])
+  })
+})
+
+describe('a missed-deadline keeper records where he originally came from', () => {
+  it('his round in this league\'s draft and the season he is kept from, not null and the calendar year', async () => {
+    db.prisma.draftPick.findMany.mockResolvedValueOnce([{ playerId: 'p1', playerName: 'Star Guy', position: 'WR', round: 3, createdAt: new Date() }] as never)
+    db.prisma.redraftSeason.findFirst.mockResolvedValueOnce({ season: 2025 } as never)
+    await applyMissedDeadlineRule('L', 'S')
+    expect(db.prisma.keeperRecord.create.mock.calls.map((c) => [c[0].data.playerId, c[0].data.originalDraftRound, c[0].data.originalDraftYear])).toEqual([['p1', 3, 2025], ['p3', null, 2025]])
   })
 })

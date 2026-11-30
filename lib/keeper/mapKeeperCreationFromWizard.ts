@@ -1,5 +1,6 @@
 import type { KeeperConfig } from '@/lib/live-draft-engine/keeper/types'
 import type { Prisma } from '@prisma/client'
+import { defaultMaxKeepers } from './keeperSportDefaults'
 
 function num(v: unknown, fallback: number): number {
   if (v === undefined || v === null) return fallback
@@ -22,6 +23,8 @@ function obj(v: unknown): Record<string, unknown> {
  */
 export function mapKeeperCreationFromWizard(args: {
   draftType: string
+  /** The league's sport: when no keeper count was chosen, the sport's default (`./keeperSportDefaults.ts`). */
+  sport?: string | null
   settings: Record<string, unknown>
   keeperSettings?: Record<string, unknown> | null
   conceptSetup?: Record<string, unknown> | null
@@ -52,7 +55,7 @@ export function mapKeeperCreationFromWizard(args: {
           merged.keeperMaxKeepers ??
           merged.max_keepers ??
           merged.keeperCount,
-        3,
+        defaultMaxKeepers(args.sport),
       ),
     ),
   )

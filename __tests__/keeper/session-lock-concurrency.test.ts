@@ -18,6 +18,7 @@ const h = vi.hoisted(() => {
     }) },
     keeperEligibility: { findMany: vi.fn(async () => [{ playerId: 'manual', isEligible: true, projectedCostRound: 8, projectedCost: 'Round 8' }]) },
     draftSession: { findFirst: vi.fn(async () => ({ rounds: 15 })) },
+    draftPick: { findMany: vi.fn(async () => []) },
     keeperRecord: {
       findMany: vi.fn(async () => state.records),
       upsert: vi.fn(async ({ create }: { create: Record<string, unknown> }) => { state.records.push(create); return create }),

@@ -7,6 +7,7 @@ import type { ConflictReport, SubmitKeeperResult } from './types'
 import { isWaiverCostLabel, placeTeamKeepers, placedKeeperLabel, readWaiverStack, resolveKeeperRules, stackWaiverKeeperCosts } from './keeperRules'
 import { KEEPER_SUBMITTED_NONE, applyMissedDeadlineRule, preloadMissedDeadlineRanks, type MissedDeadlinePreload } from './missedDeadlineService'
 import { resolveKeeperSourceRoster } from './keeperSourceRoster'
+import { resolveOriginalDrafts } from './originalDraft'
 
 export async function openKeeperSelectionPhase(
   leagueId: string,
@@ -181,6 +182,13 @@ async function submitKeeperSelectionsLocked(
     conflicted.push({ playerIds: ids, reason: `duplicate_round_${round}` })
   }
 
+  // Where each keeper originally came from: round and season (lib/keeper/originalDraft.ts). It was null and the calendar year.
+  const originals = await resolveOriginalDrafts(db, {
+    leagueId,
+    sourceSeasonId: source.seasonId,
+    players: candidates.map(({ pid }) => sourcePlayers.find((p) => p.playerId === pid && !p.droppedAt) ?? { playerId: pid }),
+  })
+
   for (const { pid, e } of candidates) {
     if (refusedById.has(pid)) {
       if (rules.sameRoundRule === 'reject_both') {
@@ -192,6 +200,7 @@ async function submitKeeperSelectionsLocked(
     }
 
     const spot = placedById.get(pid)
+    const original = originals.get(pid)
     const costRound = spot ? spot.round : e.projectedCostRound
     const costLabel = spot ? placedKeeperLabel(spot) : e.projectedCost
     if (spot && spot.round !== spot.costRound) warnings.push(`${pid}: ${costLabel}`)
@@ -221,7 +230,8 @@ async function submitKeeperSelectionsLocked(
         position: player.position,
         team: player.team,
         sport: player.sport,
-        originalDraftYear: new Date().getFullYear(),
+        originalDraftRound: original?.round ?? null,
+        originalDraftYear: original?.year ?? new Date().getFullYear(),
         yearsKept,
         costRound,
         costAuctionValue: e.projectedCostAuction,
