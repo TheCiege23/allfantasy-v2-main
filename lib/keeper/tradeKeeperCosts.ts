@@ -11,6 +11,7 @@ import {
   type KeeperCostRule,
   type KeeperDraftPick,
 } from './importedKeeperCost'
+import { roundCostOnChart } from './roundCostOnChart'
 
 /**
  * Keeper cost for the players in one trade, shown BESIDE the grade — never folded into the letter
@@ -112,12 +113,7 @@ const ordinal = (n: number): string => {
 }
 
 /** What a round buys in this league: the player at its middle overall pick, on the chart given. */
-export function roundCostOnChart(round: number, teams: number, chartDesc: readonly number[]): number | null {
-  if (!(round >= 1) || !(teams >= 2)) return null
-  const overall = Math.round((round - 1) * teams + (teams + 1) / 2)
-  const v = chartDesc[overall - 1]
-  return typeof v === 'number' && Number.isFinite(v) ? v : null
-}
+export { roundCostOnChart }
 
 export async function loadTradeKeeperCosts(
   args: { leagueId: string; players: readonly TradeKeeperPlayer[] },

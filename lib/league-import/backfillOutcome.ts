@@ -45,6 +45,12 @@ type BackfillOutcome = {
   seasonsSkipped: number | null
   /** The provider's own reason, verbatim. Null when it did not give one. */
   failureMessage: string | null
+  /**
+   * Sleeper only: what the DRAFT step did (`SleeperHistoricalDraftSyncSummary`), so a league whose drafts never landed
+   * says why. Added 2026-11-30 after an NBA keeper league read "complete" with 128 imported picks in its coverage and
+   * 0 rows in `dw_draft_facts`, and nothing recorded which early exit the draft sync took. Null when absent.
+   */
+  drafts?: { refreshed: boolean; skipped: boolean; reason: string | null; error: string | null; picks: number | null } | null
 }
 
 function rec(v: unknown): Record<string, unknown> | null {
@@ -78,9 +84,13 @@ export function readBackfillOutcome(result: unknown): BackfillOutcome {
 
   const backfill = rec(summary.backfill)
   if (!backfill) return readFlatOutcome(summary) ?? unreadable
+  const draftRec = rec(summary.drafts)
+  const drafts = draftRec
+    ? { refreshed: draftRec.refreshed === true, skipped: draftRec.skipped === true, reason: str(draftRec.reason), error: str(draftRec.error), picks: num(draftRec.importedPickCount) }
+    : null
 
   const success = backfill.success
-  if (typeof success !== 'boolean') return unreadable
+  if (typeof success !== 'boolean') return drafts ? { ...unreadable, drafts } : unreadable
 
   return {
     status: success ? 'complete' : 'failed',
@@ -88,6 +98,7 @@ export function readBackfillOutcome(result: unknown): BackfillOutcome {
     seasonsImported: num(backfill.seasonsImported),
     seasonsSkipped: num(backfill.seasonsSkipped),
     failureMessage: str(backfill.failureMessage),
+    ...(drafts ? { drafts } : {}),
   }
 }
 
@@ -127,5 +138,7 @@ export function backfillSettingsPatch(
     historicalBackfillSeasonsDiscovered: outcome.seasonsDiscovered,
     historicalBackfillSeasonsImported: outcome.seasonsImported,
     historicalBackfillSeasonsSkipped: outcome.seasonsSkipped,
+    // Sleeper: the draft step's own result, so "complete" with no picks on file says why (see `drafts` above).
+    ...(outcome.drafts ? { historicalBackfillDrafts: outcome.drafts } : {}),
   }
 }

@@ -244,8 +244,9 @@ describe('leagues this grade must not answer for', () => {
     expect(categoryLeagueReason({ scoring_mode: 'h2h_category' }, 'NCAAB')).toMatch(/no college basketball category grades yet/)
   })
 
-  it('refuses a keeper league, and a dynasty league outside NBA / NHL / MLB, which this-season points would misprice', () => {
-    expect(multiSeasonFormatReason('keeper', 'NHL')).toMatch(/count this season only/)
+  it('a keeper league is no longer refused at the format step (owner, 2026-11-30: graded with a keeper option); the dynasty rules stand', () => {
+    expect(multiSeasonFormatReason('keeper', 'NHL')).toBeNull()
+    expect(multiSeasonFormatReason('salary_cap', 'NHL')).toMatch(/count this season only/)
     expect(multiSeasonFormatReason('dynasty', 'NCAAB')).toBeNull()
     expect(multiSeasonFormatReason('dynasty', 'SOCCER')).toBeNull()
     // NBA, NHL and MLB dynasty leagues have their own five-season grade (sport-dynasty-grade.test.ts).
