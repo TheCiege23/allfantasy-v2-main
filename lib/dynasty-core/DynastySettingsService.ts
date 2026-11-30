@@ -232,7 +232,8 @@ export async function upsertDynastyConfig(
     taxiLockBehavior: payload.taxiLockBehavior ?? existing?.taxiLockBehavior ?? 'once_promoted_no_return',
     taxiInSeasonMoves: payload.taxiInSeasonMoves ?? existing?.taxiInSeasonMoves ?? true,
     taxiPostseasonMoves: payload.taxiPostseasonMoves ?? existing?.taxiPostseasonMoves ?? false,
-    taxiScoringOn: payload.taxiScoringOn ?? existing?.taxiScoringOn ?? false,
+    // Taxi players never score (owner 2026-11-30): nothing turns this on.
+    taxiScoringOn: false,
     taxiDeadlineWeek: payload.taxiDeadlineWeek !== undefined ? payload.taxiDeadlineWeek : existing?.taxiDeadlineWeek ?? undefined,
     taxiPromotionDeadlineWeek: payload.taxiPromotionDeadlineWeek !== undefined ? payload.taxiPromotionDeadlineWeek : existing?.taxiPromotionDeadlineWeek ?? undefined,
   }

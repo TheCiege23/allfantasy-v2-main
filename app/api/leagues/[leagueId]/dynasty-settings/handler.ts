@@ -280,7 +280,7 @@ export async function PUT(
   if (body.taxiLockBehavior != null) dynastyPayload.taxiLockBehavior = String(body.taxiLockBehavior)
   if (body.taxiInSeasonMoves != null) dynastyPayload.taxiInSeasonMoves = Boolean(body.taxiInSeasonMoves)
   if (body.taxiPostseasonMoves != null) dynastyPayload.taxiPostseasonMoves = Boolean(body.taxiPostseasonMoves)
-  if (body.taxiScoringOn != null) dynastyPayload.taxiScoringOn = Boolean(body.taxiScoringOn)
+  // Taxi players never score (owner 2026-11-30); `taxiScoringOn` is no longer accepted.
   if (body.taxiDeadlineWeek !== undefined) dynastyPayload.taxiDeadlineWeek = body.taxiDeadlineWeek === null ? null : Number(body.taxiDeadlineWeek)
   if (body.taxiPromotionDeadlineWeek !== undefined) dynastyPayload.taxiPromotionDeadlineWeek = body.taxiPromotionDeadlineWeek === null ? null : Number(body.taxiPromotionDeadlineWeek)
 

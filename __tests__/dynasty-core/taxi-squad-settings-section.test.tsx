@@ -122,16 +122,18 @@ describe('Taxi squad section — dynasty lock & promotion rules', () => {
 
     await act(async () => { fireEvent.change(screen.getByTestId('taxi-lock-behavior'), { target: { value: 'free_move' } }) })
     const toggles = within(rules).getAllByRole('switch')
+    // Two switches: in-season and postseason moves. "Taxi players score points" is gone (owner 2026-11-30:
+    // taxi players never score; the switch saved a value no scoring code read).
+    expect(toggles).toHaveLength(2)
+    expect(within(rules).queryByText(/score points/i)).toBeNull()
     await act(async () => { fireEvent.click(toggles[0]!) })
     await act(async () => { fireEvent.click(toggles[1]!) })
-    await act(async () => { fireEvent.click(toggles[2]!) })
     await act(async () => { fireEvent.change(screen.getByTestId('taxi-promotion-deadline-week'), { target: { value: '12' } }) })
 
     expect(calls.filter((c) => c.method === 'PUT').map((c) => [c.url, c.body])).toEqual([
       ['/api/leagues/L1/dynasty-settings', { taxiLockBehavior: 'free_move' }],
       ['/api/leagues/L1/dynasty-settings', { taxiInSeasonMoves: false }],
       ['/api/leagues/L1/dynasty-settings', { taxiPostseasonMoves: true }],
-      ['/api/leagues/L1/dynasty-settings', { taxiScoringOn: true }],
       ['/api/leagues/L1/dynasty-settings', { taxiPromotionDeadlineWeek: 12 }],
     ])
   })

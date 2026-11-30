@@ -27,6 +27,8 @@ export type TeamWeek = {
   winPct: number | null
   /** Each starter's points this week and his game state, keyed by player id. */
   points: Map<string, { points: number; state: 'upcoming' | 'live' | 'final' | string }>
+  /** Each bench player's points this week (shown, never counted), keyed by player id. */
+  benchPoints: Map<string, number>
   /** True once any starter on either side has played: a 0.0 before that is not a score. */
   started: boolean
 }
@@ -44,6 +46,8 @@ export function useTeamWeek(leagueId: string, season: number | string | null | u
       if (!p?.left) return
       const points = new Map<string, { points: number; state: string }>()
       for (const s of p.left.starters ?? []) points.set(s.playerId, { points: s.currentPoints ?? 0, state: s.gameStatus })
+      const benchPoints = new Map<string, number>()
+      for (const b of p.left.bench?.players ?? []) if (b.points != null) benchPoints.set(b.playerId, b.points)
       const all = [...(p.left.starters ?? []), ...(p.right?.starters ?? [])]
       const projected = p.left.projectedTotalIncludesFallback ? (p.left.afProjectedTotal ?? null) : p.left.projectedTotal
       setWeek({
@@ -54,6 +58,7 @@ export function useTeamWeek(leagueId: string, season: number | string | null | u
         opponentScore: p.right ? p.right.totalPoints ?? 0 : null,
         winPct: formatWinProbabilityPercents(p.winProbabilityLeft ?? null)?.leftPct ?? null,
         points,
+        benchPoints,
         started: all.some((s) => s.gameStatus !== 'upcoming'),
       })
     } catch {

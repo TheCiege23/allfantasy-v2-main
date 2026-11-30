@@ -6,6 +6,7 @@
  * Each sport carries its own slot template, positions, cadence (weekly vs daily) and waiver type, so a
  * capture shows the sport differences the screens must handle — not seven copies of NFL.
  */
+import { buildLeaguePickBoard, type BoardPickInput } from '@/lib/dynasty-core/leaguePickBoard'
 import { teamLogoUrl } from '@/lib/core-app/teamLogo'
 
 export type HarnessSport = 'NFL' | 'NBA' | 'NHL' | 'MLB' | 'NCAAF' | 'NCAAB' | 'SOCCER'
@@ -213,7 +214,12 @@ export function matchupResponse(sport: HarnessSport) {
   const cfg = SPORTS[sport]
   const l = teamPlayers(sport, 0).starters
   const r = teamPlayers(sport, 1).starters
-  const side = (ps: Player[], i: number) => ({ projectedTotalIncludesFallback: false, rosterId: `r-${i}`, teamName: MANAGERS[i], avatarUrl: null, record: { wins: 5 - i, losses: 3 + i, ties: 0 }, winPct: 0.5, totalPoints: sumPts(ps), projectedTotal: sumProj(ps), starters: ps.map((p, j) => ({ ...slot(p), position: cfg.slots[j] })), remainingStarters: ps.filter(p => p.status !== 'final').length })
+  // The bench beside the starters: shown with its points, never counted (owner 2026-11-30).
+  const benchOf = (seed: number) => {
+    const players = teamPlayers(sport, seed).bench.map((p) => ({ playerId: p.id, name: p.name, position: p.position, team: p.team, points: p.status === 'upcoming' ? null : p.points }))
+    return { players, total: Math.round(players.reduce((t, p) => t + (p.points ?? 0), 0) * 10) / 10 }
+  }
+  const side = (ps: Player[], i: number) => ({ projectedTotalIncludesFallback: false, rosterId: `r-${i}`, teamName: MANAGERS[i], avatarUrl: null, record: { wins: 5 - i, losses: 3 + i, ties: 0 }, winPct: 0.5, totalPoints: sumPts(ps), projectedTotal: sumProj(ps), starters: ps.map((p, j) => ({ ...slot(p), position: cfg.slots[j] })), remainingStarters: ps.filter(p => p.status !== 'final').length, bench: benchOf(i) })
   return {
     payload: {
       leagueId: 'e2e', season: 2026, week: cfg.week, sport, matchupStatus: 'live', conceptOverlay: null,
@@ -522,3 +528,24 @@ export function goalieStartsResponse() {
   if (fa[0]) out.push(proj(tomorrow, fa[0], null, 'lean', `${fa[0].name} has started 5 of the last 10 games.`, fa[0].team))
   return { generatedAt: new Date().toISOString(), projections: out }
 }
+
+/**
+ * A dynasty team's future picks (/api/leagues/[id]/future-picks), built by the real board builder: the
+ * viewer (r-0) holds its own picks, one acquired from another manager, and has traded one away.
+ */
+export function futurePicksResponse() {
+  const teams = MANAGERS.slice(0, 4).map((name, i) => ({ rosterId: `r-${i}`, name }))
+  const picks: BoardPickInput[] = []
+  for (const season of [2027, 2028, 2029]) {
+    for (const t of teams) for (const round of [1, 2, 3, 4]) picks.push({ season, round, ownerRosterId: t.rosterId, originalRosterId: t.rosterId })
+  }
+  const move = (season: number, round: number, from: string, to: string) => {
+    const pick = picks.find((p) => p.season === season && p.round === round && p.originalRosterId === from)
+    if (pick) pick.ownerRosterId = to
+  }
+  move(2027, 1, 'r-2', 'r-0') // acquired: their 2027 1st
+  move(2028, 2, 'r-0', 'r-3') // traded away: our 2028 2nd
+  const board = buildLeaguePickBoard({ teams, picks, seasons: [2027, 2028, 2029], rounds: 4, coverage: 'complete', viewerRosterId: 'r-0' })
+  return { board, ids: teams.map((t) => ({ rosterId: t.rosterId, teamId: null, name: t.name, isViewer: t.rosterId === 'r-0' })), projection: null }
+}
+

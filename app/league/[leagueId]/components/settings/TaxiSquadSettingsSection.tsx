@@ -18,9 +18,13 @@ import { SettingsSectionLabel, SettingsToggleRow, controlClassSm } from './setti
  *     the Roster tab's "Advanced reserve settings", same `debouncedSave` keys
  *     (PATCH /api/league/settings). These are what the roster validator reads.
  *   - Dynasty-config rules (`taxiLockBehavior`, `taxiInSeasonMoves`, `taxiPostseasonMoves`,
- *     `taxiScoringOn`, `taxiPromotionDeadlineWeek`) — previously editable only in
+ *     `taxiPromotionDeadlineWeek`) — previously editable only in
  *     `components/app/settings/DynastySettingsPanel`, same PUT /api/leagues/[id]/dynasty-settings.
  *     Shown for dynasty leagues only, once that route has answered.
+ *
+ * ⚠ NO "SCORING ON TAXI" SWITCH (owner 2026-11-30: taxi players score NO points; they count only once
+ * moved into the starting lineup). The switch saved `taxiScoringOn`, which no scoring code ever read,
+ * so turning it on changed nothing while telling the league (and Chimmy) that taxi players scored.
  *
  * ⚠ NO TAXI DEADLINE HERE. This section used to offer "Taxi deadline (week)", saved to
  * `League.taxiDeadlineWeek`, which no roster save reads. The deadline that is enforced is the lock
@@ -200,12 +204,6 @@ export function TaxiSquadSettingsSection({
             checked={rules.taxiPostseasonMoves ?? false}
             disabled={disabled}
             onChange={(v) => void saveRule({ taxiPostseasonMoves: v })}
-          />
-          <SettingsToggleRow
-            label={copy.scoringOn}
-            checked={rules.taxiScoringOn ?? false}
-            disabled={disabled}
-            onChange={(v) => void saveRule({ taxiScoringOn: v })}
           />
           <div>
             <SettingsSectionLabel>{copy.promotionDeadline}</SettingsSectionLabel>

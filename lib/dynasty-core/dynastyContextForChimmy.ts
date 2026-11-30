@@ -41,7 +41,7 @@ export async function buildDynastyContextForChimmy(
   ]
   if (taxi) {
     parts.push(
-      `Taxi: ${taxi.taxiSlotCount} slots, eligibility: ${taxi.taxiEligibilityYears === 1 ? 'rookies only' : taxi.taxiEligibilityYears === 2 ? 'rookies + 2nd year' : 'rookies + 2nd + 3rd'}, lock: ${taxi.taxiLockBehavior}, scoring on taxi: ${taxi.taxiScoringOn}. Taxi is for stashing eligible young/pro prospects; Devy is for college/prospect rights in Devy or C2C.`
+      `Taxi: ${taxi.taxiSlotCount} slots, eligibility: ${taxi.taxiEligibilityYears === 1 ? 'rookies only' : taxi.taxiEligibilityYears === 2 ? 'rookies + 2nd year' : 'rookies + 2nd + 3rd'}, lock: ${taxi.taxiLockBehavior}. Taxi players score no points; they count only once moved into the starting lineup. Taxi is for stashing eligible young/pro prospects; Devy is for college/prospect rights in Devy or C2C.`
     )
   }
   // The one taxi fact that is enforced, not explained: a save that breaks it is refused.

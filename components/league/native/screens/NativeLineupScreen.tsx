@@ -1,5 +1,7 @@
 'use client'
 
+import { TeamFuturePicks } from '@/components/league/TeamFuturePicks'
+import { isDynastyLeague } from '@/lib/league/isDynastyLeague'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import {
@@ -838,10 +840,12 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
         {(() => {
           // Sleeper's column: this week's points on top once his game has started, the projection beneath.
           const wk = kind === 'starter' && id && !daily ? teamWeek?.points.get(id) : undefined
-          const scored = wk && wk.state !== 'upcoming' ? wk : null
+          // A bench player's points this week are shown (and say so), never counted (owner 2026-11-30).
+          const benchPts = kind === 'bench' && id && !daily ? teamWeek?.benchPoints?.get(id) : undefined
+          const scored = wk && wk.state !== 'upcoming' ? wk : benchPts != null ? { points: benchPts, state: 'bench' } : null
           return (
             <span className="nls-proj" data-has={p?.projectedPoints != null || scored != null || undefined} data-scored={scored ? scored.state : undefined}>
-              {scored ? <b className="nls-proj-pts" data-testid={`lineup-points-${id}`}>{fmt1(scored.points)}</b> : null}
+              {scored ? <b className="nls-proj-pts" data-testid={`lineup-points-${id}`} title={scored.state === 'bench' ? 'Bench points: shown, did not count' : undefined}>{fmt1(scored.points)}</b> : null}
               {scored ? (p?.projectedPoints != null ? <small>{fmt1(p.projectedPoints)}</small> : null) : fmt1(p?.projectedPoints ?? null)}
               {p?.projectedPoints != null && p.projectionsSource === SLEEPER_PROJECTION_SOURCE ? (
                 <small data-testid={`lineup-proj-source-${p.id}`} title={SLEEPER_PROJECTION_TITLE}>Sleeper</small>
@@ -1156,7 +1160,7 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
                     {afFormProjected ? <p className="nls-muted" data-testid="lineup-af-projection-note">{AF_FORM_PROJECTION_EXPLAINER}{daily && viewDay ? ` Projections are for ${viewDay.status === 'today' ? 'today' : dayLabel(viewDay.day)}.` : ''}</p> : null}
                   </section>
                   <DropZone as="section" id="bench" className="nls-card nls-card-flush nls-dropzone" label="Bench" state={dragId ? dropState({ kind: 'bench' }) : tapState({ kind: 'section', section: 'bench' })}>
-                    <h3 className="nls-label nls-card-head"><span>Bench</span>{dragId ? <span>Drop to bench</span> : sectionTap('bench', 'bench') ?? (benchCapacity != null ? <span>{lists.bench.filter(Boolean).length} / {benchCapacity}</span> : null)}</h3>
+                    <h3 className="nls-label nls-card-head"><span>Bench{!daily && teamWeek?.benchPoints && teamWeek.benchPoints.size > 0 ? <small className="nls-muted" data-testid="lineup-bench-total" title="Bench points are shown, never counted toward your score"> · {fmt1([...teamWeek.benchPoints.values()].reduce((a, b) => a + b, 0))} pts, not counted</small> : null}</span>{dragId ? <span>Drop to bench</span> : sectionTap('bench', 'bench') ?? (benchCapacity != null ? <span>{lists.bench.filter(Boolean).length} / {benchCapacity}</span> : null)}</h3>
                     <ul className="nls-rows">
                       {lists.bench.filter(Boolean).map((id) => renderRow(id, null, 'bench'))}
                       {benchCapacity != null
@@ -1215,6 +1219,12 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
                       </ul>
                     </section>
                   ) : null}
+                  {/*
+                    Dynasty: the team's future draft picks, each labelled "Your pick", "via <the team it came from>"
+                    or "to <the team it went to>" (owner 2026-11-30). The list existed only on the classic Team tab,
+                    which a hosted dynasty league never opens.
+                  */}
+                  {isDynastyLeague(league) && data?.rosterId ? <TeamFuturePicks leagueId={league.id} /> : null}
                   {/* The three automation blocks fold into one row (Sleeper pass 2); nothing to automate before the draft. */}
                   {data?.rosterId && !predraft ? (
                     <details className="nls-card" data-testid="lineup-automations">
