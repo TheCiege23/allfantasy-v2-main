@@ -100,4 +100,13 @@ describe('a Settings roster edit reaches every reader', () => {
     })
     expect(rt.flexDefinitions).toEqual(guilly.rosterTemplate.flexDefinitions)
   })
+
+  it('orders a non-football lineup in the sport’s own order, not the saved map’s key order', () => {
+    // jsonb hands the editor map back sorted by key length then alphabet: C, 1B, 2B, 3B, OF, RP, SP, SS.
+    const slots = { C: 1, '1B': 1, '2B': 1, '3B': 1, BN: 6, IL: 2, OF: 3, RP: 2, SP: 2, SS: 1 }
+    const next = syncSavedLayoutCopies('MLB', { starter_slot_order: [] }, slots)
+    expect(next.starter_slot_order).toEqual(['C', '1B', '2B', '3B', 'SS', 'OF', 'OF', 'OF', 'SP', 'SP', 'RP', 'RP'])
+    const nba = syncSavedLayoutCopies('NBA', { starter_slot_order: [] }, { C: 1, F: 1, G: 1, PF: 1, PG: 1, SF: 1, SG: 1, UTIL: 2 })
+    expect(nba.starter_slot_order).toEqual(['PG', 'SG', 'G', 'SF', 'PF', 'F', 'C', 'UTIL', 'UTIL'])
+  })
 })

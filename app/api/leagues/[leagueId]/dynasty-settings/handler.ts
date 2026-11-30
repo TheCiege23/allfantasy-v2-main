@@ -27,6 +27,13 @@ import {
 import { prisma } from '@/lib/prisma'
 import { settingsKeysLockedResponse } from '@/lib/league/settingsLockGuard'
 import { logAction } from '@/server/services/auditService'
+import { isDynastyFamilyLeague } from '@/lib/redraft/offseason/dynastyFamily'
+import { resolveRookieDraftRounds } from '@/lib/league-trade-engine/nativeFuturePicks'
+import {
+  ROOKIE_DRAFT_ROUNDS_MAX,
+  ROOKIE_DRAFT_TYPES,
+  rookieRoundsReductionRefusal,
+} from '@/lib/dynasty-core/rookieDraftSettings'
 import { syncTaxiSlotsToLeague } from '@/lib/taxi/taxiSlotsSync'
 import { toPrismaJsonInput } from '@/lib/prisma-json'
 import {
@@ -150,12 +157,12 @@ export async function PUT(
   const body = await req.json().catch(() => ({}))
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { id: true, sport: true, settings: true, isDynasty: true, leagueVariant: true },
+    select: { id: true, sport: true, settings: true, isDynasty: true, leagueVariant: true, leagueType: true },
   })
   if (!league) return NextResponse.json({ error: 'League not found' }, { status: 404 })
 
   const isDynasty =
-    league.isDynasty ||
+    isDynastyFamilyLeague(league) ||
     (league.leagueVariant && ['devy_dynasty', 'merged_devy_c2c'].includes(String(league.leagueVariant).toLowerCase()))
   if (!isDynasty) return NextResponse.json({ error: 'Not a dynasty league' }, { status: 400 })
   // 🛑 This save had no settings-lock check (2026-11-15): a locked league's roster, scoring, playoff, trade and taxi
@@ -186,6 +193,12 @@ export async function PUT(
   }
 
   const priorDynasty = await prisma.dynastyLeagueConfig.findUnique({ where: { leagueId } })
+  // Fewer rookie rounds removes picks from the inventory; refused while a removed one has been traded.
+  // Asked only when the count actually goes DOWN, so a raise or a re-save reads nothing extra.
+  if (body.rookieDraftRounds != null && Number(body.rookieDraftRounds) < resolveRookieDraftRounds(priorDynasty?.rookieDraftRounds)) {
+    const refusal = await rookieRoundsReductionRefusal(leagueId, Number(body.rookieDraftRounds))
+    if (refusal) return NextResponse.json({ error: refusal, code: 'TRADED_PICKS_IN_REMOVED_ROUNDS' }, { status: 409 })
+  }
 
   // Seasons ahead a pick can be traded: the trade engine clamps to 1-5, so anything else is refused
   // rather than stored as a number the league never runs.
@@ -197,6 +210,18 @@ export async function PUT(
   }
 
   const settingsPatch: Record<string, unknown> = {}
+  // 🛑 Rookie draft rounds and type were written unchecked (2026-11-30): `Number('x')` became NaN and any
+  // string became the draft type. The next rookie draft reads both (createNextLeagueDraft).
+  if (body.rookieDraftRounds != null) {
+    const rounds = Number(body.rookieDraftRounds)
+    if (!Number.isInteger(rounds) || rounds < 1 || rounds > ROOKIE_DRAFT_ROUNDS_MAX) {
+      return NextResponse.json({ error: `Rookie draft rounds must be a whole number from 1 to ${ROOKIE_DRAFT_ROUNDS_MAX}.` }, { status: 400 })
+    }
+  }
+  if (body.rookieDraftType != null && !(ROOKIE_DRAFT_TYPES as readonly string[]).includes(String(body.rookieDraftType))) {
+    return NextResponse.json({ error: 'Rookie draft type must be linear, snake or auction.' }, { status: 400 })
+  }
+
   if (body.rookieAuction !== undefined) {
     const parsed = parseRookieAuctionSettings(body.rookieAuction)
     if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 })
@@ -330,7 +355,14 @@ export async function PUT(
     actionType: 'settings_patch',
     entityType: 'league',
     entityId: leagueId,
-    metadata: { section: 'dynasty', source: 'dynasty-settings', keys: Object.keys(body ?? {}).slice(0, 40) },
+    // `updatedFields` is what the commissioner timeline lists (lib/core-app/commissioner/timeline.ts), the
+    // same key a settings PATCH writes; without it a dynasty save read only "Changed league settings".
+    metadata: {
+      section: 'dynasty',
+      source: 'dynasty-settings',
+      keys: Object.keys(body ?? {}).slice(0, 40),
+      updatedFields: Object.keys(body ?? {}).slice(0, 40),
+    },
   }).catch(() => {})
   return NextResponse.json({ ok: true, config })
 }

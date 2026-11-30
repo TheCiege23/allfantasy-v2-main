@@ -28,6 +28,17 @@ const IR = new Set(['IR', 'IL', 'IL_PLUS', 'RESERVE', 'NA'])
 const TAXI = new Set(['TAXI', 'DEVY', 'PROSPECT', 'RIGHTS', 'MINORS'])
 /** Football display order (the redraft contract's), then IDP. */
 const FOOTBALL_ORDER = ['QB', 'RB', 'WR', 'TE', 'FLX', 'K', 'SF', 'DEF', 'DL', 'LB', 'DB', 'IDP']
+/**
+ * Every other sport's display order. Without one the order was the editor map's key order, which Postgres
+ * jsonb sorts by key length then alphabet — an MLB lineup came out C, 1B, 2B, 3B, OF, RP, SP, SS.
+ */
+const SPORT_ORDER: Record<string, string[]> = {
+  NBA: ['PG', 'SG', 'G', 'SF', 'PF', 'F', 'C', 'UTIL', 'SUPER_UTIL'],
+  NCAAB: ['PG', 'SG', 'G', 'SF', 'PF', 'F', 'C', 'UTIL', 'SUPER_UTIL'],
+  MLB: ['C', '1B', '2B', '3B', 'SS', 'CI', 'MI', 'IF', 'LF', 'CF', 'RF', 'OF', 'DH', 'UTIL', 'SP', 'RP', 'P'],
+  NHL: ['C', 'LW', 'RW', 'W', 'F', 'D', 'UTIL', 'G'],
+  SOCCER: ['GK', 'GKP', 'DEF', 'D', 'MID', 'M', 'FWD', 'F', 'UTIL'],
+}
 
 function isRecord(v: unknown): v is JsonRecord {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -72,9 +83,8 @@ export function layoutCountsFromSlots(sport: string, slots: Record<string, numbe
       starters.set(key, (starters.get(key) ?? 0) + count)
     }
   }
-  const ordered = football
-    ? [...FOOTBALL_ORDER.filter((k) => starters.has(k)), ...[...starters.keys()].filter((k) => !FOOTBALL_ORDER.includes(k))]
-    : [...starters.keys()]
+  const known = football ? FOOTBALL_ORDER : SPORT_ORDER[String(sport ?? '').trim().toUpperCase()] ?? []
+  const ordered = [...known.filter((k) => starters.has(k)), ...[...starters.keys()].filter((k) => !known.includes(k))]
   return { starters: ordered.map((k) => [k, starters.get(k)!]), bench, ir, taxi, irKey }
 }
 

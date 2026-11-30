@@ -19,7 +19,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Plan gate before any rate-limit spend or AI call: `ai_planning_3_5_year` (lib/monetization/entitlements.ts).
-    const gate = await requireFeatureEntitlement({ userId: session.user.id, userEmail: (session?.user as { email?: string | null } | undefined)?.email ?? null, featureId: 'ai_planning_3_5_year' })
+    const gate = await requireFeatureEntitlement({ userId: session.user.id, userEmail: (session?.user as { email?: string | null } | undefined)?.email ?? null, featureId: 'dynasty_ai' })
     if (!gate.ok) return gate.response
 
     const body = await request.json()

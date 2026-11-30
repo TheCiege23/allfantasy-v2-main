@@ -202,7 +202,12 @@ export async function generateDraftRecapArtifact(leagueId: string) {
 export async function ensureDraftRecapArtifact(leagueId: string, draftSessionId: string | null): Promise<boolean> {
   const existing = await prismaAny.draftRecap.findFirst({ where: { leagueId, draftSessionId }, select: { id: true } })
   if (existing) return false
-  return Boolean(await generateDraftRecapArtifact(leagueId))
+  const recap = (await generateDraftRecapArtifact(leagueId)) as { id: string; title: string; summary?: string | null } | null
+  if (!recap) return false
+  // And in the league chat (owner, 2026-11-30), once per recap.
+  const { postDraftRecapToLeagueChat } = await import('./draftRecapChat')
+  await postDraftRecapToLeagueChat(leagueId, recap)
+  return true
 }
 
 export async function generateLeagueConstitutionArtifact(leagueId: string) {

@@ -37,7 +37,9 @@ export async function buildDynastyContextForChimmy(
   const parts: string[] = [
     '[DYNASTY MODE CONTEXT - for explanation only; you never enforce roster, scoring, playoff, or draft order rules]',
     `League is dynasty (or Devy/C2C). Roster format: ${dynasty.rosterFormatType}. Scoring: ${dynasty.scoringPresetName}. Playoffs: ${dynasty.playoffTeamCount} teams. Regular season: ${dynasty.regularSeasonWeeks} weeks.`,
-    `Rookie draft: ${dynasty.rookieDraftRounds} rounds, ${dynasty.rookieDraftType}, order method: ${dynasty.rookiePickOrderMethod}. Non-playoff teams use reverse Max PF (anti-tank) when enabled: ${dynasty.useMaxPfForNonPlayoff}.`,
+    // The rookie order itself comes from the Draft tab's rookie-order setting (worst-to-first or lowest
+    // Max PF). `useMaxPfForNonPlayoff` is written at creation and read by nothing, so it is not quoted.
+    `Rookie draft: ${dynasty.rookieDraftRounds} rounds, ${dynasty.rookieDraftType}, order method: ${dynasty.rookiePickOrderMethod}.`,
   ]
   if (taxi) {
     parts.push(

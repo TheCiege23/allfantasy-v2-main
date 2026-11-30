@@ -32,6 +32,9 @@ import type { LeagueSettingsTabProps } from '../league-settings-tabs-types'
 import { TournamentPlayoffsNote, tournamentRunsPlayoffs } from '../TournamentLeagueNotes'
 import { TiebreakerOrderEditor } from '../TiebreakerOrderEditor'
 
+/** `League.playoffLowerBracket` — the values the bracket generator reads. */
+const LOWER_BRACKET_VALUES = ['consolation', 'toilet', 'none'] as const
+
 export function PlayoffsTab({ ctx, canEdit, hasAfCommissionerSub }: LeagueSettingsTabProps) {
   const { t, tInterpolate } = useLanguage()
   const leagueId = ctx.league.id
@@ -68,6 +71,17 @@ export function PlayoffsTab({ ctx, canEdit, hasAfCommissionerSub }: LeagueSettin
   // On unless stored off (lib/playoff-runtime/thirdPlaceGame.ts); read when the bracket is generated.
   const storedThirdPlace = readThirdPlaceGameEnabled(ctx.league.settings, ctx.league.sport)
   const [thirdPlace, setThirdPlace] = useState(storedThirdPlace)
+
+  /*
+   * The lower bracket's TYPE (owner, 2026-11-30: "everything should be unified"). The main Settings
+   * screen's "Consolation Bracket" row writes this same `League.playoffLowerBracket` column, the one the
+   * bracket generator reads (PlayoffBracketConfigResolver), so the two screens can no longer disagree.
+   * "Plays for" below is the separate prize, and is hidden when there is no lower bracket to play.
+   */
+  const storedLowerBracket = String(ctx.league.playoffLowerBracket ?? '').trim().toLowerCase() || 'consolation'
+  const savedLowerBracket = savedOr<string>(leagueId, 'playoffLowerBracket', storedLowerBracket)
+  const [lowerBracket, setLowerBracket] = useState(savedLowerBracket)
+  useEffect(() => setLowerBracket(savedLowerBracket), [savedLowerBracket])
 
   // What the lower bracket plays for (lib/playoff-runtime/consolationPlaysFor.ts). A league created
   // before it moved the draft order shows "Not set" until the commissioner picks one — saving it is
@@ -284,6 +298,27 @@ export function PlayoffsTab({ ctx, canEdit, hasAfCommissionerSub }: LeagueSettin
       </div>
 
       {native ? (
+        <label className="block rounded-2xl border border-white/[0.08] bg-[#0a1228]/90 p-4" data-testid="playoff-lower-bracket">
+          <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-white/40">{t('lsHub.po.lowerBracket')}</span>
+          <select
+            aria-label={t('lsHub.po.lowerBracket')}
+            value={lowerBracket}
+            disabled={!canEdit}
+            onChange={(e) => {
+              const v = e.target.value
+              setLowerBracket(v)
+              queuePatch({ playoffLowerBracket: v })
+            }}
+            className="w-full rounded-xl border border-white/[0.10] bg-black/25 px-3 py-2 text-sm text-white disabled:opacity-50"
+          >
+            {LOWER_BRACKET_VALUES.map((v) => (
+              <option key={v} value={v}>{t(`lsHub.po.lowerBracket.${v}`)}</option>
+            ))}
+          </select>
+          <span className="mt-1 block text-[11px] text-white/45">{t('lsHub.po.lowerBracketHelp')}</span>
+        </label>
+      ) : null}
+      {native && lowerBracket !== 'none' ? (
         <label className="block rounded-2xl border border-white/[0.08] bg-[#0a1228]/90 p-4" data-testid="consolation-plays-for">
           <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-white/40">{t('lsHub.po.playsFor')}</span>
           <select
@@ -311,7 +346,7 @@ export function PlayoffsTab({ ctx, canEdit, hasAfCommissionerSub }: LeagueSettin
           ) : null}
         </label>
       ) : null}
-      {native && carriesOver && playsFor === 'pick' ? (
+      {native && lowerBracket !== 'none' && carriesOver && playsFor === 'pick' ? (
         <label className="block rounded-2xl border border-white/[0.08] bg-[#0a1228]/90 p-4" data-testid="consolation-pick-goes-to">
           <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-white/40">{t('lsHub.po.pickGoesTo')}</span>
           <select

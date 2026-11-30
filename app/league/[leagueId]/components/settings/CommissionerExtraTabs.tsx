@@ -1,5 +1,6 @@
 'use client'
 
+import { RookieDraftSettingsCard } from './RookieDraftSettingsCard'
 import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSession } from 'next-auth/react'
@@ -324,6 +325,7 @@ export function DraftPicksTab({ leagueId, nativeDynasty, canEdit }: { leagueId: 
             </p>
           ) : null}
         </section>
+        <RookieDraftSettingsCard leagueId={leagueId} canEdit={canEdit} lang={lang} />
         <PickTermsPanel leagueId={leagueId} />
         <p className="text-[11px] text-white/45">{tabsCopy('picksTradingNote', lang)}</p>
       </div>

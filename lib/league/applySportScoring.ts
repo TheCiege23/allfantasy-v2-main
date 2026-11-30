@@ -73,6 +73,8 @@ const ADAPTERS: Record<PointsScoringSport, SportAdapter> = {
     buildFull: (k) => buildFullNhlScoringConfig(k as NhlScoringPresetKey),
     get: getLeagueNhlScoringConfig,
     save: (id, i) => saveLeagueNhlScoringConfig(id, { ...i, presetKey: i.presetKey as NhlScoringPresetKey }),
+    // An NHL category league scores by categories; a points edit used to save and change nothing.
+    formatRefusal: (settings) => (nativeCategoryScoringContext(settings, 'NHL') ? CATEGORY_REFUSAL_NBA : null),
   },
   NCAAB: {
     label: 'NCAAB',
