@@ -931,6 +931,9 @@ export const translationsEsParity: Record<string, string> = {
   "dynastyWarRoom.prospects.title": "Prospectos libres de la NHL (sin ranking)",
   "dynastyWarRoom.prospects.note":
     "Los prospectos no tienen valor, ADP ni edad, así que no se clasifican ni se recomiendan. Aparecen después de los jugadores recomendados.",
+  "dynastyWarRoom.prospects.titleSoccer": "Prospectos de cantera libres (sin ranking)",
+  "dynastyWarRoom.prospects.noteSoccer":
+    "Prospectos de cantera (sub-21) de la Premier League 2 de Inglaterra, temporada 2024-25. No tienen valor, ADP ni proyección, así que no se clasifican ni se recomiendan. Aparecen después de los jugadores recomendados.",
   "dynastyWarRoom.prospects.listHint":
     "Se muestran {{listed}} de {{total}} prospectos libres. Busca el resto por nombre en la lista de agentes libres de la liga.",
   "draftRoom.playerPanel.rookieFilterFallbackTitle": "Filtro de rookies no disponible para este deporte",
