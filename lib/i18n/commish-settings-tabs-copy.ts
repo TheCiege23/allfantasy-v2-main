@@ -72,6 +72,28 @@ export const TABS_COPY = {
     es: 'Los ajustes de selecciones futuras se aplican a las ligas dinastía que juegan en AllFantasy. Activa o desactiva el intercambio de selecciones en la pestaña Intercambios.',
   },
   picksTradingNote: { en: 'Draft pick trading itself is turned on or off in the Trades tab.', es: 'El intercambio de selecciones se activa o desactiva en la pestaña Intercambios.' },
+  // Rookie draft card (RookieDraftSettingsCard.tsx)
+  rookieTitle: { en: 'Rookie draft', es: 'Draft de novatos' },
+  rookieSub: {
+    en: 'Applies to the next rookie draft. One already open keeps the rules it was made with.',
+    es: 'Se aplica al próximo draft de novatos. Uno ya abierto mantiene las reglas con que se creó.',
+  },
+  rookieRounds: { en: 'Rounds', es: 'Rondas' },
+  rookieType: { en: 'Draft type', es: 'Tipo de draft' },
+  rookieType_linear: { en: 'Linear (same order every round)', es: 'Lineal (mismo orden en cada ronda)' },
+  rookieType_snake: { en: 'Snake', es: 'Serpiente' },
+  rookieType_auction: { en: 'Auction', es: 'Subasta' },
+  rookieAutoOpen: { en: 'Open it automatically', es: 'Abrirlo automáticamente' },
+  rookieAutoOpenOn: { en: 'Yes, when the window opens', es: 'Sí, cuando se abra la ventana' },
+  rookieAutoOpenOff: { en: 'No, I create it', es: 'No, lo creo yo' },
+  rookieWindow: { en: 'This sport’s rookie draft window: {{window}}.', es: 'Ventana del draft de novatos de este deporte: {{window}}.' },
+  rookieOpenDate: { en: 'Open on a different date (optional)', es: 'Abrir en otra fecha (opcional)' },
+  rookieAutoStart: { en: 'Start picking', es: 'Empezar a elegir' },
+  rookieAutoStartManual: { en: 'When I press Start', es: 'Cuando pulse Empezar' },
+  rookieAutoStartDays: { en: '{{n}} days after it opens', es: '{{n}} días después de abrirse' },
+  rookieSave: { en: 'Save rookie draft', es: 'Guardar draft de novatos' },
+  rookieSaved: { en: 'Saved. Members see the change on the league home.', es: 'Guardado. Los miembros ven el cambio en el inicio de la liga.' },
+  rookieFailed: { en: 'Could not save. Try again.', es: 'No se pudo guardar. Inténtalo de nuevo.' },
 } as const
 
 export type TabsCopyKey = keyof typeof TABS_COPY
