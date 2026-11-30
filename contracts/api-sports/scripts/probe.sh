@@ -28,7 +28,10 @@
 # =============================================================================
 set -euo pipefail
 
-BASE="https://v1.american-football.api-sports.io"
+BASE="${API_SPORTS_BASE:-https://v1.american-football.api-sports.io}"
+# Another API-Sports product (e.g. API-Football, https://v3.football.api-sports.io) via API_SPORTS_BASE — added
+# 2026-11-30 for the soccer devy probe. Only an https *.api-sports.io host is accepted, so the key never goes elsewhere.
+[[ "$BASE" =~ ^https://[a-z0-9.-]+\.api-sports\.io$ ]] || { echo "API_SPORTS_BASE must be https://<product>.api-sports.io" >&2; exit 2; }
 FIXTURE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/fixtures"
 
 # Same alias list as getApiSportsKey() in lib/api-sports.ts, same order.

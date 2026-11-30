@@ -123,6 +123,8 @@ import { identityNameKey } from '@/lib/redraft/rosterGameLogIdBridge'
 import { isTeamlessExemptProspect, nhlProspectRawRows, shouldOfferNhlFantraxProspects } from '@/lib/draft-room/nhlProspectPoolRows'
 import { loadMlbFantraxProspects } from '@/lib/player-identity/mlbFantraxProspects'
 import { mlbProspectRawRows, shouldOfferMlbFantraxProspects } from '@/lib/draft-room/mlbProspectPoolRows'
+import { loadSoccerYouthProspects } from '@/lib/player-identity/soccerYouthProspects'
+import { shouldOfferSoccerYouthProspects, soccerYouthRawRows } from '@/lib/draft-room/soccerYouthPoolRows'
 import { shouldVerifyCurrentNbaRoster, loadNbaSurvivorRosterEligibility, nbaSurvivorPlayerIdMatches, nbaSurvivorPlayerIsEligible, type NbaRosterEligibility } from '@/lib/draft-room/nbaSurvivorRosterEligibility'
 
 const DEFAULT_LIMIT = 300
@@ -1780,6 +1782,24 @@ async function buildResolvedDraftPoolForLeague(
     })
     if (loaded && loaded.prospects.length > 0) rawList = [...rawList, ...mlbProspectRawRows(loaded.prospects, useMixedPoolTypeMarkers)]
     perfMlbProspects()
+  }
+
+  /*
+   * SOCCER rookie drafts: youth prospects from Premier League 2, season 2024-25 (owner, 2026-11-30: build on the
+   * 2024 rosters for now; `lib/player-identity/soccerYouthProspects.ts` has the rule and its limits). Every name
+   * already on this board is excluded. A failure leaves the board as it was.
+   */
+  if (shouldOfferSoccerYouthProspects({ sport, playerPool: draftSession?.playerPool, draftModeLabel: draftSession?.draftModeLabel })) {
+    const perfSoccerYouth = perfStart('5d. loadSoccerYouthProspects')
+    const poolNames = new Set<string>()
+    for (const p of poolRows) { const k = identityNameKey(p.full_name); if (k) poolNames.add(k) }
+    for (const r of rawList) { const k = identityNameKey(r.name ?? r.playerName ?? r.full_name ?? ''); if (k) poolNames.add(k) }
+    const loaded = await loadSoccerYouthProspects(prisma as never, { poolNames }).catch((err) => {
+      console.warn('[draft-pool] soccer youth prospects unavailable:', err instanceof Error ? err.message : String(err))
+      return null
+    })
+    if (loaded && loaded.prospects.length > 0) rawList = [...rawList, ...soccerYouthRawRows(loaded.prospects, useMixedPoolTypeMarkers)]
+    perfSoccerYouth()
   }
 
   const proNames = new Set(rawList.map((r) => normalizeDraftPoolNameForDedupe(r.name ?? r.playerName ?? r.full_name ?? '')))

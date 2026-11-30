@@ -217,6 +217,17 @@ async function handle(req: NextRequest, signal?: AbortSignal) {
           result => ({ rowsWritten: result.updated, metadata: result }),
         ).catch(error => console.error(`[cron/import-players] ${sport} Fantrax identities:`, error instanceof Error ? error.message : 'refresh failed'))
       }
+      /*
+       * The soccer youth prospect pool's ONLY scheduled writer (`lib/player-identity/ingestSoccerYouthProspects.ts`):
+       * at most 6 API-Football pages a tick, stopping while the shared Free-plan key still has 40 requests left today,
+       * and nothing at all once the 2024 season is fully stored. Errors are caught so the rest of the tick runs.
+       */
+      const { ingestSoccerYouthProspectsFromProvider } = await import('@/lib/player-identity/ingestSoccerYouthProspects')
+      await withSyncJobRun(
+        { jobName: 'soccer-youth-prospects', sport: 'SOCCER', provider: 'api_football', trigger: 'cron' },
+        () => ingestSoccerYouthProspectsFromProvider({ deadlineAt: Date.now() + Math.min(60_000, Math.max(0, budget.remainingMs() - 150_000)) }),
+        result => ({ rowsWritten: 'pagesRead' in result ? result.pagesRead : 0, metadata: result }),
+      ).catch(error => console.error('[cron/import-players] soccer youth prospects:', error instanceof Error ? error.message : 'refresh failed'))
       const { ingestNcaafFantraxIdentities } = await import('@/lib/player-identity/ingestNcaafFantraxIdentities')
       await withSyncJobRun(
         { jobName: 'ncaaf-fantrax-identities', sport: 'NCAAF', provider: 'fantrax', trigger: 'cron' },
