@@ -7,6 +7,7 @@ import type { LeagueTypeId } from '@/lib/league-creation-wizard/types'
 import type { SupportedSport } from '@/lib/create-league-v2/state'
 import { isFootballLike } from '@/lib/create-league-v2/state'
 import { supportsIdpLeagueSport } from '@/lib/sport-scope'
+import { POSITION_PREMIUM_PRESETS } from '@/lib/scoring/positionPremium'
 
 export type ScoringPresetOption = {
   id: string
@@ -255,6 +256,21 @@ const RULES: PresetRule[] = [
           source: 'af',
           scoringMode: 'points',
         },
+      }),
+    }),
+  ),
+  // Position premiums — "TE Premium" for every sport (owner, 2026-11-30): Points (classic) plus a 1.5x boost to one
+  // position's stats, applied by the league scorer (lib/scoring/positionPremium.ts).
+  ...POSITION_PREMIUM_PRESETS.map(
+    (row): PresetRule => ({
+      id: row.id,
+      label: row.label,
+      hint: row.hint,
+      matches: (ctx) => ctx.sport === row.sport && !ctx.idpSelected,
+      build: () => ({
+        scoring: 'default',
+        isSuperflex: false,
+        scoringSettings: { preset: row.id, source: 'af', scoringMode: 'points', positionPremium: row.premium },
       }),
     }),
   ),
