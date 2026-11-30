@@ -19,7 +19,7 @@ import {
   type ProspectFreeAgencyLeague,
 } from '@/lib/waiver-wire/nhlProspectFreeAgency'
 import type { NhlProspectListMeta } from '@/lib/waiver-wire/prospectFreeAgentDisplay'
-import { fantasyPositionsForSport, positionInSet } from './dynastySportCatalog'
+import { fantasyPositionsForSport, positionInSet, warRoomPosition } from './dynastySportCatalog'
 import type { DynastyPlayerFact } from './types'
 
 export interface DynastyFreeAgent {
@@ -47,7 +47,7 @@ const FANTASY_POSITIONS = new Set([
  */
 export function isDynastyFantasyPosition(sport: string, position: string | null | undefined): boolean {
   const sportSet = fantasyPositionsForSport(sport)
-  if (sportSet) return positionInSet(position, sportSet)
+  if (sportSet) return positionInSet(warRoomPosition(sport, position), sportSet)
   return FANTASY_POSITIONS.has((position ?? '').trim().toUpperCase())
 }
 
