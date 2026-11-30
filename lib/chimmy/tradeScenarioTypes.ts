@@ -76,6 +76,11 @@ export type ReadyTradeScenario = {
   give: ScenarioPlayer[]
   get: ScenarioPlayer[]
   partnerTeamName: string
+  /**
+   * A 3- or 4-team trade: each other team and what it sends the viewer. Absent on a two-team trade. Only the
+   * viewer's side is graded then (`value.partnerGrade` is null) — where the viewer's players go is not known.
+   */
+  partners?: Array<{ teamName: string; sends: ScenarioPlayer[] }>
   recommendation?: { action: string; explanation: string }
   competitiveContext?: { wins: number; losses: number; ties: number; rank: number | null }
   /** The league's trade deadline, in one sentence (`tradeDeadlineAdviceLine`), when it has one. */
