@@ -747,3 +747,9 @@
 /* Dues paid (2026-11-28): a small green P in the upper-left of a manager's picture. */
 .af-paid-wrap { position: relative; display: inline-flex; flex: none; }
 .af-paid-badge { position: absolute; top: -4px; left: -4px; z-index: 1; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 999px; background: #16a34a; border: 2px solid var(--surface, #0b1020); color: #fff; font: 800 11px/1 system-ui, sans-serif; pointer-events: none; }
+
+/* League page: the week's storyline and the draft recap (2026-11-29). */
+[data-testid="league-page-stories"] { display: grid; gap: 12px; }
+.nls-lp-story-title { margin: 6px 0 8px; font-size: 17px; line-height: 1.3; color: var(--text); }
+.nls-lp-story-lines { margin: 12px 0 0; padding-left: 18px; color: var(--text2); font-size: 14px; line-height: 1.7; }
+.nls-lp-story-lines + .nls-btn { margin-top: 12px; }
