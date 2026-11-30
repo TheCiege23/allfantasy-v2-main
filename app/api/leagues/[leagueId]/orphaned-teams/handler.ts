@@ -104,7 +104,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ leagueId: stri
       activeDispersalDraftId: active?.id ?? null,
       canAdvertise: orphanCount >= 1,
       canAssignAI: orphanCount >= 1,
-      canRunDispersalDraft: orphanCount >= 2 && dispersalAccess.hasAccess,
+      // One orphaned team is enough (2026-11-30).
+      canRunDispersalDraft: orphanCount >= 1 && dispersalAccess.hasAccess,
       dispersalDraftGated,
     })
   } catch (err: unknown) {

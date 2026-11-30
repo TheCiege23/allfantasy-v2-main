@@ -6,7 +6,7 @@ import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 
-vi.mock('next/navigation', () => ({ useParams: () => ({ leagueId: 'L', draftId: 'd1' }) }))
+vi.mock('next/navigation', () => ({ useParams: () => ({ leagueId: 'L', draftId: 'd1' }), useRouter: () => ({ replace: vi.fn(), push: vi.fn() }) }))
 vi.mock('next/link', () => ({ default: ({ children }: { children: React.ReactNode }) => <a>{children}</a> }))
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 

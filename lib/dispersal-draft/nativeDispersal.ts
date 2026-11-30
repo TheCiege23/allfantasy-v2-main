@@ -29,7 +29,8 @@ import { loadNativeFuturePicks, transferNativeFuturePick } from '@/lib/league-tr
 import { inventoryPickId, roundOrdinal } from '@/lib/league-trade-engine/futurePickInventory'
 import { copyRedraftFaabToGeneric } from '@/lib/league/faabMirror'
 import { resolveWriteAuthority } from '@/lib/league/write-authority'
-import type { DispersalAsset } from './types'
+import { DispersalPickError, type DispersalAsset } from './types'
+import { countTowardRosterLimit, leagueRosterLimit } from '@/lib/league/rosterLimit'
 
 type Db = Prisma.TransactionClient
 
@@ -160,6 +161,8 @@ export async function applyNativeDispersal(
   const faabTeams = new Set<string>()
 
   for (const asset of input.assets) {
+    // Already applied at its pick (settleNativeClaimAtPick): moving it again would find nothing and report it missing.
+    if (asset.settled && asset.claimedByRosterId) continue
     const fromTeam = teamByRoster.get(asset.sourceRosterId)
     if (asset.assetType === 'player' && asset.playerId) {
       if (!fromTeam) continue
@@ -220,4 +223,130 @@ export async function applyNativeDispersal(
     await copyRedraftFaabToGeneric(db, [...faabTeams])
   }
   return result
+}
+
+/**
+ * WORST RECORD PICKS FIRST (owner, 2026-11-30), the dispersal draft's default order. Fewest wins (ties count
+ * half), then fewest points for, read from the league's current season. When that season has no games yet
+ * (an offseason or preseason dispersal), the most recent season that has them decides. Teams with nothing to
+ * compare are shuffled among themselves. Null when the league has no season at all: the caller shuffles.
+ */
+export async function worstFirstDispersalOrder(
+  db: Db,
+  leagueId: string,
+  participantRosterIds: readonly string[],
+  shuffle: <T>(rows: T[]) => T[] = (rows) => [...rows].sort(() => Math.random() - 0.5),
+): Promise<string[] | null> {
+  const seasons = await db.redraftSeason.findMany({ where: { leagueId }, orderBy: { createdAt: 'desc' }, select: { id: true }, take: 3 })
+  if (seasons.length === 0) return null
+  const rosters = await db.roster.findMany({ where: { leagueId }, select: { id: true, platformUserId: true } })
+  for (const season of seasons) {
+    const teams = await db.redraftRoster.findMany({
+      where: { seasonId: season.id },
+      select: { ownerId: true, wins: true, losses: true, ties: true, pointsFor: true },
+    })
+    const played = teams.some((t) => t.wins + t.losses + t.ties > 0 || t.pointsFor > 0)
+    if (!played) continue
+    const byRoster = new Map<string, { score: number; pf: number }>()
+    for (const t of teams) {
+      const rosterId = draftRosterIdForOwner(t.ownerId, rosters)
+      if (rosterId) byRoster.set(rosterId, { score: t.wins + t.ties / 2, pf: t.pointsFor })
+    }
+    // Shuffle first so equal records (and teams with no row) stay in a fair, not an id-sorted, order.
+    return shuffle([...participantRosterIds]).sort((a, b) => {
+      const x = byRoster.get(a)
+      const y = byRoster.get(b)
+      if (!x || !y) return x ? -1 : y ? 1 : 0
+      return x.score - y.score || x.pf - y.pf
+    })
+  }
+  return null
+}
+
+/** The roster limit and how many of this team's players count against it, the waiver engine's own rule. */
+async function rosterIsFull(db: Db, leagueId: string, rosterId: string): Promise<boolean> {
+  const [league, roster] = await Promise.all([
+    db.league.findUnique({ where: { id: leagueId }, select: { sport: true, settings: true, rosterSize: true, platform: true, irSlots: true } }),
+    db.roster.findUnique({ where: { id: rosterId }, select: { playerData: true } }),
+  ])
+  if (!league || !roster) return false
+  const { limit, counts } = leagueRosterLimit(league, 20)
+  return countTowardRosterLimit(roster.playerData, counts) >= limit
+}
+
+/**
+ * Apply ONE claim at the moment it is picked (owner, 2026-11-30): the player stops scoring for the orphaned
+ * team and can start for the claiming team at its next lineup lock. Before, every claim waited for the whole
+ * draft to end, so an in-season draft left claimed players scoring for the orphan for days.
+ *
+ * A full roster must name a player to release with the claim, as a waiver claim does; nobody is ever put over
+ * the limit. A claim that can no longer be applied (the player or pick left the orphaned team meanwhile) is
+ * REFUSED here rather than recorded and then silently skipped at completion, which is what happened before.
+ * FAAB claims are settled at completion, as before.
+ */
+export async function settleNativeClaimAtPick(
+  db: Db,
+  input: { leagueId: string; asset: DispersalAsset; claimerRosterId: string; dropPlayerId?: string | null; now?: Date },
+): Promise<{ settled: boolean; droppedPlayerId: string | null }> {
+  const { asset, claimerRosterId, leagueId } = input
+  const now = input.now ?? new Date()
+  if (asset.assetType === 'faab') return { settled: false, droppedPlayerId: null }
+  const teamByRoster = await seasonTeamsByRoster(db, leagueId)
+
+  if (asset.assetType === 'draft_pick') {
+    if (!asset.pickId) return { settled: false, droppedPlayerId: null }
+    try {
+      await transferNativeFuturePick(db, { leagueId, ref: asset.pickId, fromRosterId: asset.sourceRosterId, toRosterId: claimerRosterId, now })
+    } catch {
+      throw new DispersalPickError('PICK_GONE', 'That pick is no longer with the orphaned team. Choose another.')
+    }
+    return { settled: true, droppedPlayerId: null }
+  }
+
+  if (!asset.playerId) return { settled: false, droppedPlayerId: null }
+  const fromTeam = teamByRoster.get(asset.sourceRosterId)
+  const toTeam = teamByRoster.get(claimerRosterId)
+  if (!fromTeam || !toTeam) return { settled: false, droppedPlayerId: null }
+
+  let droppedPlayerId: string | null = null
+  if (await rosterIsFull(db, leagueId, claimerRosterId)) {
+    const drop = input.dropPlayerId?.trim()
+    if (!drop) {
+      const rows = await db.redraftRosterPlayer.findMany({
+        where: { rosterId: toTeam, droppedAt: null, isLocked: false },
+        select: { playerId: true, playerName: true, position: true },
+        orderBy: { playerName: 'asc' },
+      })
+      throw new DispersalPickError(
+        'DROP_REQUIRED',
+        'Your roster is full. Choose a player to drop with this pick.',
+        rows.map((r) => ({ playerId: r.playerId, name: r.playerName || r.playerId, position: r.position ?? null })),
+      )
+    }
+    const released = await db.redraftRosterPlayer.updateMany({
+      where: { rosterId: toTeam, playerId: drop, droppedAt: null, isLocked: false },
+      data: { droppedAt: now },
+    })
+    if (released.count === 0) throw new DispersalPickError('INVALID_DROP', 'That player is not on your roster, or is locked. Choose another to drop.')
+    droppedPlayerId = drop
+  }
+
+  const moved = await db.redraftRosterPlayer.updateMany({
+    where: { rosterId: fromTeam, playerId: asset.playerId, droppedAt: null },
+    data: { rosterId: toTeam, slotType: 'BENCH', acquisitionType: 'dispersal_draft', isLocked: false, addedAt: now },
+  })
+  if (moved.count === 0) throw new DispersalPickError('PLAYER_GONE', 'That player is no longer on the orphaned team. Choose another.')
+
+  // The lineup JSON, event-scoped: only the players this pick moved.
+  const fromRow = await db.roster.findUnique({ where: { id: asset.sourceRosterId }, select: { playerData: true } })
+  if (fromRow) {
+    await db.roster.update({ where: { id: asset.sourceRosterId }, data: { playerData: removeFromLineup(fromRow.playerData, [asset.playerId]) as Prisma.InputJsonValue } })
+  }
+  const toRow = await db.roster.findUnique({ where: { id: claimerRosterId }, select: { playerData: true } })
+  if (toRow) {
+    const without = droppedPlayerId ? removeFromLineup(toRow.playerData, [droppedPlayerId]) : toRow.playerData
+    const next = addToBench(without, [{ id: asset.playerId, name: asset.playerName, position: asset.playerPosition, team: asset.playerTeam }])
+    await db.roster.update({ where: { id: claimerRosterId }, data: { playerData: next as Prisma.InputJsonValue } })
+  }
+  return { settled: true, droppedPlayerId }
 }

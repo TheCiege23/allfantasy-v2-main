@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
-import { useParams } from 'next/navigation'
+import { useParams, useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import type { DispersalAsset, DispersalDraftState } from '@/lib/dispersal-draft/types'
 
@@ -29,6 +29,7 @@ function rosterNameMap(teams: LeagueSettingsBrief['league']['teams']): (rid: str
 
 export default function DispersalDraftLivePage() {
   const params = useParams<{ leagueId: string; draftId: string }>() ?? ({} as { leagueId: string; draftId: string })
+  const router = useRouter()
   const leagueId = params.leagueId
   const draftId = params.draftId
 
@@ -37,6 +38,9 @@ export default function DispersalDraftLivePage() {
   const [myRosterId, setMyRosterId] = useState<string | null>(null)
   const [tab, setTab] = useState<'all' | 'player' | 'draft_pick' | 'faab'>('all')
   const [pickBusy, setPickBusy] = useState(false)
+  /** A claim refused because the roster is full: which asset, and the players the team may release. */
+  const [dropPrompt, setDropPrompt] = useState<{ assetId: string; options: Array<{ playerId: string; name: string; position: string | null }> } | null>(null)
+  const [dropChoice, setDropChoice] = useState('')
   const [deadline, setDeadline] = useState<number | null>(null)
   const [pollError, setPollError] = useState<string | null>(null)
   const timeoutSentForPickRef = useRef<string | null>(null)
@@ -230,18 +234,30 @@ export default function DispersalDraftLivePage() {
       }))
   }, [state])
 
-  const submitPick = async (assetId: string) => {
+  const submitPick = async (assetId: string, dropPlayerId?: string) => {
     if (!myRosterId) return
-    if (!window.confirm('Confirm this pick?')) return
+    if (!dropPlayerId && !window.confirm('Confirm this pick?')) return
     setPickBusy(true)
     try {
       const res = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/dispersal-draft/${encodeURIComponent(draftId)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'make_pick', playerId: assetId }),
+        body: JSON.stringify({ action: 'make_pick', playerId: assetId, ...(dropPlayerId ? { dropPlayerId } : {}) }),
       })
-      const json = (await res.json().catch(() => ({}))) as { state?: DispersalDraftState; error?: string }
+      const json = (await res.json().catch(() => ({}))) as {
+        state?: DispersalDraftState
+        error?: string
+        code?: string
+        dropOptions?: Array<{ playerId: string; name: string; position: string | null }>
+      }
+      // A full roster names its drop with the claim, as a waiver claim does (owner, 2026-11-30).
+      if (res.status === 409 && json.code === 'DROP_REQUIRED') {
+        setDropChoice('')
+        setDropPrompt({ assetId, options: json.dropOptions ?? [] })
+        return
+      }
       if (!res.ok) throw new Error(json.error ?? 'Pick failed')
+      setDropPrompt(null)
       if (json.state) setState(json.state)
     } catch (e: unknown) {
       toast.error(e instanceof Error ? e.message : 'Pick failed')
@@ -310,6 +326,27 @@ export default function DispersalDraftLivePage() {
       toast.success('Draft marked complete.')
     } catch (e: unknown) {
       toast.error(e instanceof Error ? e.message : 'Failed')
+    } finally {
+      setPickBusy(false)
+    }
+  }
+
+  // Cancel a draft that has not started: nothing has moved, so nothing is undone (2026-11-30).
+  const cancelDraft = async () => {
+    if (!window.confirm('Cancel this dispersal draft? Nothing has been drafted yet, so no player or pick moves.')) return
+    setPickBusy(true)
+    try {
+      const res = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/dispersal-draft/${encodeURIComponent(draftId)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'cancel' }),
+      })
+      const json = (await res.json().catch(() => ({}))) as { error?: string }
+      if (!res.ok) throw new Error(json.error ?? 'Cancel failed')
+      toast.success('Dispersal draft cancelled.')
+      router.replace(`/league/${leagueId}`)
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : 'Cancel failed')
     } finally {
       setPickBusy(false)
     }
@@ -398,6 +435,39 @@ export default function DispersalDraftLivePage() {
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-6 text-white">
+      {dropPrompt ? (
+        <div className="mb-4 rounded-xl border border-cyan-400/30 bg-cyan-500/10 p-4 text-sm" data-testid="dispersal-drop-prompt">
+          <p className="font-semibold">Your roster is full</p>
+          <p className="mt-1 text-xs text-white/70">Choose a player to drop. The pick and the drop happen together.</p>
+          <select
+            value={dropChoice}
+            onChange={(e) => setDropChoice(e.target.value)}
+            className="mt-2 w-full rounded-lg border border-white/20 bg-white/5 px-3 py-2 text-[13px]"
+            data-testid="dispersal-drop-select"
+          >
+            <option value="" className="bg-[#0d1117]">Choose a player…</option>
+            {dropPrompt.options.map((o) => (
+              <option key={o.playerId} value={o.playerId} className="bg-[#0d1117]">
+                {o.name}{o.position ? ` · ${o.position}` : ''}
+              </option>
+            ))}
+          </select>
+          <div className="mt-2 flex gap-2">
+            <button
+              type="button"
+              disabled={!dropChoice || pickBusy}
+              onClick={() => void submitPick(dropPrompt.assetId, dropChoice)}
+              className="rounded-lg bg-cyan-500/80 px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50"
+              data-testid="dispersal-drop-confirm"
+            >
+              Drop and pick
+            </button>
+            <button type="button" onClick={() => setDropPrompt(null)} className="rounded-lg border border-white/20 px-3 py-1.5 text-xs">
+              Choose another asset
+            </button>
+          </div>
+        </div>
+      ) : null}
       {pollError ? (
         <div className="mb-4 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-100/90">
           Refresh issue: {pollError} — still retrying every {POLL_MS / 1000}s
@@ -407,6 +477,16 @@ export default function DispersalDraftLivePage() {
         <div className="mb-6 rounded-xl border border-amber-500/20 bg-amber-500/10 p-4 text-sm text-amber-100">
           <p>This draft is not live yet.</p>
           {isCommissioner ? (
+            <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={pickBusy}
+              onClick={() => void cancelDraft()}
+              data-testid="dispersal-cancel"
+              className="mt-3 rounded-lg border border-white/20 px-4 py-2 text-xs font-semibold text-white/75"
+            >
+              Cancel draft
+            </button>
             <button
               type="button"
               disabled={pickBusy}
@@ -415,6 +495,7 @@ export default function DispersalDraftLivePage() {
             >
               Start dispersal draft
             </button>
+            </div>
           ) : (
             <p className="mt-2 text-xs text-white/55">Waiting for the commissioner to start.</p>
           )}
