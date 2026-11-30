@@ -4604,6 +4604,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
                 platformLeagueId: (l as { platformLeagueId?: string | null }).platformLeagueId ?? null,
                 /* The health tile's primary gate — see the v2 caller's note. */
                 lastSyncedAt: (l as { lastSyncedAt?: Date | string | null }).lastSyncedAt ?? null,
+                platform: (l as { platform?: string | null }).platform ?? null,
               })),
               now,
             ),
@@ -4863,6 +4864,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
           sport: (l as { sport?: string | null }).sport ?? null,
           platformLeagueId: (l as { platformLeagueId?: string | null }).platformLeagueId ?? null,
           lastSyncedAt: (l as { lastSyncedAt?: Date | string | null }).lastSyncedAt ?? null,
+          platform: (l as { platform?: string | null }).platform ?? null,
         })),
         now,
       ).catch(() => null),
