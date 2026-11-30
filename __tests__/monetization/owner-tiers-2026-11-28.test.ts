@@ -64,7 +64,9 @@ describe('3. the smaller items', () => {
     const { readFileSync } = await import('node:fs')
     // Since item D (2026-11-28) the member path is requireMemberPlayerAi: the plan, then the member daily cap.
     const gate = readFileSync('lib/subscription/memberPlayerAiGate.ts', 'utf8')
-    expect(gate).toMatch(/^\s*if \(memberActions\.has\(action\)\) return requireMemberPlayerAi\(req\)$/m)
+    // Since 2026-11-30 a dynasty-family caller (devy, C2C) takes the dynasty form, which ALSO lets AF Legacy in
+    // (dynasty_ai); every other caller (IDP) is unchanged. Pinned in __tests__/dynasty/plan-gating.test.ts.
+    expect(gate).toMatch(/^\s*if \(memberActions\.has\(action\)\) return opts\.dynasty \? requireDynastyMemberPlayerAi\(req\) : requireMemberPlayerAi\(req\)$/m)
     expect(gate).toMatch(/^\s*const userId = await requireEntitlement\('af_intelligence'\)$/m)
     expect(readFileSync('app/api/keeper/ai/trade-analysis/route.ts', 'utf8')).toMatch(/^\s*const gate = await requireEntitlement\('af_intelligence'\)$/m)
     expect(await tiersFor('af_intelligence')).toEqual(AF_INTELLIGENCE_TIERS)

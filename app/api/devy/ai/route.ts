@@ -50,7 +50,7 @@ export async function POST(req: NextRequest) {
   // The member player-AI action (DevyPlayerModal's prospect read) is AF Intelligence — Pro, Commissioner,
   // Supreme — with no commissioner requirement (owner, 2026-11-28). Every host/league tool keeps the
   // Commissioner AI gate. Either way the gate runs before any model call.
-  const gate = await requireMemberPlayerAiOrHostGate(action, DEVY_MEMBER_PLAYER_AI_ACTIONS, requireAfSub, req)
+  const gate = await requireMemberPlayerAiOrHostGate(action, DEVY_MEMBER_PLAYER_AI_ACTIONS, requireAfSub, req, { dynasty: true })
   if (typeof gate !== 'string') return gate
   const userId = gate
 

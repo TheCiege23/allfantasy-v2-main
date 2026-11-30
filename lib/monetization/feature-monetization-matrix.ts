@@ -751,7 +751,7 @@ const PREMIUM_FEATURE_MONETIZATION_MATRIX: readonly PremiumFeatureMonetizationEn
     requiredPlanId: "war_room",
     tokenRuleCode: "ai_strategy_3_5_year_planning",
     lockedReason: "Long-horizon planning is part of AF Legacy.",
-    backendEnforcement: "requireFeatureEntitlement(ai_planning_3_5_year) on POST /api/rankings/dynasty-roadmap and /api/franchise-roadmap (no token fallback).",
+    backendEnforcement: "NOT enforced under this key since 2026-11-30: POST /api/rankings/dynasty-roadmap and /api/franchise-roadmap take dynasty_ai (AF Pro, AF Legacy, AF Supreme; owner's decision), with no token fallback.",
     frontendGateBehavior: "FeatureGate + in-context card where planning runs.",
     unavailableBehavior: "disable_with_fallback",
     surfaceHints: {

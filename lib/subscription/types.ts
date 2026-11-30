@@ -31,6 +31,8 @@ export type SubscriptionFeatureId =
   | 'draft_room_ai_explanation'
   /** The AF Legacy Player Finder (POST /api/legacy/player-finder, ~20 model calls a search). AF Pro + AF Legacy + AF Supreme (owner, 2026-11-28). */
   | 'player_finder_stock_ai'
+  /** Chimmy's dynasty advice: War Room Ask, dynasty outlook/insights, the 3-5 year plan, devy/C2C member advice. AF Pro + AF Legacy + AF Supreme (owner, 2026-11-30). */
+  | 'dynasty_ai'
   | 'future_planning'
   | 'multi_year_strategy'
   | 'draft_board_intelligence'

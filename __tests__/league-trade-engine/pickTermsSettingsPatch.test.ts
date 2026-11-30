@@ -3,8 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const m = vi.hoisted(() => ({
   hasSub: false,
+  /** The plan of the commissioner making the save, when that is not the owner. */
+  actorHasSub: false,
   prisma: {
     league: { findFirst: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
+    appUser: { findUnique: vi.fn(async () => null) },
     leagueWaiverSettings: { findUnique: vi.fn() },
     leagueSettings: { upsert: vi.fn() },
   },
@@ -14,7 +17,8 @@ vi.mock('@/lib/prisma', () => ({ prisma: m.prisma }))
 vi.mock('@/lib/league/permissions', () => ({ requireCommissionerRole: vi.fn().mockResolvedValue(undefined) }))
 vi.mock('@/lib/subscription/EntitlementResolver', () => ({
   EntitlementResolver: vi.fn().mockImplementation(function (this: Record<string, unknown>) {
-    this.resolveForUser = vi.fn(async () => ({ hasAccess: m.hasSub }))
+    // `hasSub` is the league OWNER's plan, the one switching the rule on now checks (owner, 2026-11-30).
+    this.resolveForUser = vi.fn(async (userId: string) => ({ hasAccess: userId === 'owner' ? m.hasSub : m.actorHasSub }))
   }),
 }))
 vi.mock('@/lib/league/league-settings-draft-sync', () => ({ syncDraftSessionFromLeagueSettings: vi.fn() }))
@@ -37,7 +41,7 @@ beforeEach(() => {
   settingsInDb = { inviteCode: 'KEEP-ME' }
   // A snapshot, as Prisma returns: later writes do not mutate an object already read.
   m.prisma.league.findFirst.mockImplementation(async () => ({
-    id: 'L', platform: 'manual', leagueSize: 12, timezone: 'UTC', teams: [], leagueSettings: null,
+    id: 'L', userId: 'owner', platform: 'manual', leagueSize: 12, timezone: 'UTC', teams: [], leagueSettings: null,
     waiverSchedule: null, waiverProcessTime: '02:00',
     settings: structuredClone(settingsInDb),
   }))
@@ -50,6 +54,7 @@ beforeEach(() => {
 
 beforeEach(() => {
   m.hasSub = false
+  m.actorHasSub = false
 })
 
 describe('executeLeagueSettingsPatch: pick_terms_rule', () => {
@@ -82,5 +87,22 @@ describe('executeLeagueSettingsPatch: pick_terms_rule', () => {
     const res = await executeLeagueSettingsPatch('u', { leagueId: 'L', settingsMerge: { pick_terms: { 'fdp:2027:1:rA': { terms: { kind: 'protected', top: 11, ifProtected: 'stays' } } } } })
     expect(res.status).toBe(400)
     expect(m.prisma.league.update).not.toHaveBeenCalled()
+  })
+
+  describe('whose plan counts: the league OWNER\'s (owner, 2026-11-30)', () => {
+    it('a co-commissioner WITHOUT the plan can switch it on when the owner has it', async () => {
+      m.hasSub = true
+      m.actorHasSub = false
+      expect((await executeLeagueSettingsPatch('co', { leagueId: 'L', settingsMerge: { pick_terms_rule: { enabled: true } } })).status).toBe(200)
+    })
+
+    it('a co-commissioner WITH the plan cannot switch on a rule the owner\'s plan would then refuse on every use', async () => {
+      m.hasSub = false
+      m.actorHasSub = true
+      const res = await executeLeagueSettingsPatch('co', { leagueId: 'L', settingsMerge: { pick_terms_rule: { enabled: true } } })
+      expect(res.status).toBe(403)
+      expect((await res.json()).error).toBe('Conditional and protected picks are part of the league owner’s AF Commissioner plan.')
+      expect(m.prisma.league.update).not.toHaveBeenCalled()
+    })
   })
 })
