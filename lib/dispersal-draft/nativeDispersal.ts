@@ -304,9 +304,21 @@ export async function settleNativeClaimAtPick(
   }
 
   if (!asset.playerId) return { settled: false, droppedPlayerId: null }
-  const fromTeam = teamByRoster.get(asset.sourceRosterId)
+  const freeAgent = asset.freeAgent === true
+  const fromTeam = freeAgent ? null : teamByRoster.get(asset.sourceRosterId)
   const toTeam = teamByRoster.get(claimerRosterId)
-  if (!fromTeam || !toTeam) return { settled: false, droppedPlayerId: null }
+  if ((!freeAgent && !fromTeam) || !toTeam) return { settled: false, droppedPlayerId: null }
+
+  // A supplemental draft's free agent may have been added off waivers since the board was built: refused
+  // BEFORE anything is dropped, so a team never releases a player for a claim that cannot happen.
+  if (freeAgent) {
+    const season = await db.redraftRoster.findUnique({ where: { id: toTeam }, select: { seasonId: true } })
+    const held = await db.redraftRosterPlayer.findFirst({
+      where: { playerId: asset.playerId, droppedAt: null, roster: { seasonId: season?.seasonId ?? '' } },
+      select: { id: true },
+    })
+    if (held) throw new DispersalPickError('PLAYER_GONE', 'That player has joined a team since the draft opened. Choose another.')
+  }
 
   let droppedPlayerId: string | null = null
   if (await rosterIsFull(db, leagueId, claimerRosterId)) {
@@ -331,14 +343,31 @@ export async function settleNativeClaimAtPick(
     droppedPlayerId = drop
   }
 
-  const moved = await db.redraftRosterPlayer.updateMany({
-    where: { rosterId: fromTeam, playerId: asset.playerId, droppedAt: null },
-    data: { rosterId: toTeam, slotType: 'BENCH', acquisitionType: 'dispersal_draft', isLocked: false, addedAt: now },
-  })
-  if (moved.count === 0) throw new DispersalPickError('PLAYER_GONE', 'That player is no longer on the orphaned team. Choose another.')
+  if (freeAgent) {
+    const league = await db.league.findUnique({ where: { id: leagueId }, select: { sport: true } })
+    await db.redraftRosterPlayer.create({
+      data: {
+        rosterId: toTeam,
+        playerId: asset.playerId,
+        playerName: asset.playerName ?? asset.playerId,
+        position: asset.playerPosition ?? '',
+        team: asset.playerTeam ?? null,
+        sport: String(league?.sport ?? 'NFL'),
+        slotType: 'BENCH',
+        acquisitionType: 'supplemental_draft',
+        addedAt: now,
+      },
+    })
+  } else {
+    const moved = await db.redraftRosterPlayer.updateMany({
+      where: { rosterId: fromTeam!, playerId: asset.playerId, droppedAt: null },
+      data: { rosterId: toTeam, slotType: 'BENCH', acquisitionType: 'dispersal_draft', isLocked: false, addedAt: now },
+    })
+    if (moved.count === 0) throw new DispersalPickError('PLAYER_GONE', 'That player is no longer on the orphaned team. Choose another.')
+  }
 
   // The lineup JSON, event-scoped: only the players this pick moved.
-  const fromRow = await db.roster.findUnique({ where: { id: asset.sourceRosterId }, select: { playerData: true } })
+  const fromRow = freeAgent ? null : await db.roster.findUnique({ where: { id: asset.sourceRosterId }, select: { playerData: true } })
   if (fromRow) {
     await db.roster.update({ where: { id: asset.sourceRosterId }, data: { playerData: removeFromLineup(fromRow.playerData, [asset.playerId]) as Prisma.InputJsonValue } })
   }

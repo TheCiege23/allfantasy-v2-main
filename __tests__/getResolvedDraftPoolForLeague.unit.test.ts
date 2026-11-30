@@ -47,6 +47,9 @@ vi.mock('@/lib/prisma', () => ({
     },
     allFantasyAdpSnapshot: { findMany: vi.fn().mockResolvedValue([]) },
     playerSeasonStats: { findMany: (...args: unknown[]) => hm.playerSeasonStatsFindMany(...args) },
+    // A follow-up board (rookie, supplemental) reads the league's current rosters; none here.
+    redraftSeason: { findFirst: vi.fn().mockResolvedValue(null) },
+    redraftRosterPlayer: { findMany: vi.fn().mockResolvedValue([]) },
   },
 }))
 
@@ -670,6 +673,78 @@ describe('getResolvedDraftPoolForLeague', () => {
       where: expect.objectContaining({ fetchedAt: expect.anything() }),
     }))
     expect(res.provenNonRookies).toEqual([expect.objectContaining({ name: 'Proven Vet' })])
+  })
+
+  it('modeOverride (a supplemental draft, 2026-11-30): the board is rookies only even when the league draft is an all-players draft', async () => {
+    const getResolvedDraftPoolForLeague = await loadPool()
+    hm.leagueFindUnique.mockResolvedValue({
+      sport: 'NBA',
+      leagueVariant: null,
+      settings: {},
+      starters: [{ slot: 'PG' }],
+      season: 2026,
+      leagueSettings: { draftType: 'snake' },
+    })
+    hm.draftSessionFindUnique.mockResolvedValue({
+      devyConfig: null,
+      c2cConfig: null,
+      keeperSelections: null,
+      draftType: 'snake',
+      playerPool: 'all',
+    })
+    hm.getLiveADP.mockResolvedValue([])
+    const poolRow = (full_name: string, external_source_id: string, source: string, sleeper_id: string | null = null) => ({
+      full_name,
+      position: 'PG',
+      team_abbreviation: 'BOS',
+      external_source_id,
+      sleeper_id,
+      metadata: { source },
+      injury_status: null,
+      secondary_positions: [],
+      image_url: null,
+      player_id: null,
+      status: null,
+      age: 24,
+    })
+    hm.getPlayerPoolForLeague.mockResolvedValue([
+      poolRow('Proven Vet', '5001', 'rolling_insights'),
+      poolRow('New Guard', '5002', 'rolling_insights'),
+      // Same digits as the veteran, but a TheSportsDB row: must NOT be read as his RI id.
+      poolRow('Tsdb Guard', '5001', 'thesportsdb'),
+    ])
+    hm.playerSeasonStatsFindMany.mockResolvedValue([
+      { playerId: '5001', season: '2025', gamesPlayed: 64, stats: { games_played: 64 } },
+      // The season being drafted for does not count.
+      { playerId: '5002', season: '2026', gamesPlayed: 5, stats: { games_played: 5 } },
+    ])
+
+    const res = await getResolvedDraftPoolForLeague('league-unit', {
+      effectiveLeagueTemplate: {
+        sport: 'NBA',
+        formatType: 'DYNASTY',
+        leagueVariant: null,
+        idpEnabled: false,
+        template: {
+          templateId: 'nba-unit',
+          sportType: 'NBA',
+          name: 'NBA unit',
+          formatType: 'DYNASTY',
+          slots: [slot('PG', ['PG'], 1, 0, 1), slot('BN', ['PG', 'SG', 'SF'], 0, 4, 2)],
+        },
+        allowedPositions: new Set(['PG', 'SG', 'SF']),
+        starterEligiblePositions: new Set(['PG']),
+        flexSlotNames: [],
+        superflexSlotNames: [],
+        hasPersistedRosterSchema: true,
+      } as EffectiveLeagueRosterTemplate,
+      limit: 50,
+      modeOverride: { draftModeLabel: 'supplemental', playerPool: 'rookies_only' },
+    })
+
+    expect(res.rookieFilterState).toBe('applied')
+    expect(res.strictRookieBoard).toBe(true)
+    expect(res.entries.map((e) => e.name)).toEqual([])
   })
 
   it('attaches NFL projection splits using empty model when no projection data (no fake zeros)', async () => {

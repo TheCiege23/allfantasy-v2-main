@@ -2,7 +2,8 @@
  * Dispersal draft — orphaned / dissolved team asset pool and live draft state.
  */
 
-export type DispersalScenario = 'orphan_teams' | 'league_downsizing'
+/** `supplemental` (owner, 2026-11-30): an extra draft from free agents, rookies and prospects by default, at any time. */
+export type DispersalScenario = 'orphan_teams' | 'league_downsizing' | 'supplemental'
 
 export const DISPERSAL_ORDER_MODES = ['worst_first', 'randomized', 'commissioner_set'] as const
 export type DispersalOrderMode = (typeof DISPERSAL_ORDER_MODES)[number]
@@ -51,6 +52,8 @@ export type DispersalAsset = {
    * sits with the claiming team, so completion must not move it again.
    */
   settled?: boolean
+  /** A free agent in a supplemental draft: claimed by ADDING a roster row, not moving one from a source team. */
+  freeAgent?: boolean
   /** The player the claiming team released to make room for this one, at the pick. */
   droppedPlayerId?: string | null
   isAvailable: boolean
@@ -68,6 +71,9 @@ export type DispersalDraftConfig = {
   autoPickOnTimeout: boolean
   /** Stored on draft row (e.g. linear); pick construction may still be linear until snake is implemented end-to-end. */
   draftType?: string
+  /** Supplemental only: the free-agent pool the route built, and the rounds the commissioner chose. */
+  assets?: DispersalAsset[]
+  rounds?: number
 }
 
 export type DispersalDraftState = {

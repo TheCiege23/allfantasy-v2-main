@@ -38,6 +38,8 @@ export default function DispersalDraftLivePage() {
   const [myRosterId, setMyRosterId] = useState<string | null>(null)
   const [tab, setTab] = useState<'all' | 'player' | 'draft_pick' | 'faab'>('all')
   const [pickBusy, setPickBusy] = useState(false)
+  /** The same room runs a supplemental draft (free agents, owner 2026-11-30); it says which it is. */
+  const draftName = state?.scenario === 'supplemental' ? 'supplemental draft' : 'dispersal draft'
   /** A claim refused because the roster is full: which asset, and the players the team may release. */
   const [dropPrompt, setDropPrompt] = useState<{ assetId: string; options: Array<{ playerId: string; name: string; position: string | null }> } | null>(null)
   const [dropChoice, setDropChoice] = useState('')
@@ -268,7 +270,7 @@ export default function DispersalDraftLivePage() {
 
   const submitPass = async () => {
     if (!myRosterId) return
-    if (!window.confirm('Pass for the rest of this dispersal draft?')) return
+    if (!window.confirm(`Pass for the rest of this ${draftName}?`)) return
     setPickBusy(true)
     try {
       const res = await fetch(
@@ -333,7 +335,7 @@ export default function DispersalDraftLivePage() {
 
   // Cancel a draft that has not started: nothing has moved, so nothing is undone (2026-11-30).
   const cancelDraft = async () => {
-    if (!window.confirm('Cancel this dispersal draft? Nothing has been drafted yet, so no player or pick moves.')) return
+    if (!window.confirm(`Cancel this ${draftName}? Nothing has been drafted yet, so no player or pick moves.`)) return
     setPickBusy(true)
     try {
       const res = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/dispersal-draft/${encodeURIComponent(draftId)}`, {
@@ -343,7 +345,7 @@ export default function DispersalDraftLivePage() {
       })
       const json = (await res.json().catch(() => ({}))) as { error?: string }
       if (!res.ok) throw new Error(json.error ?? 'Cancel failed')
-      toast.success('Dispersal draft cancelled.')
+      toast.success(`The ${draftName} was cancelled.`)
       router.replace(`/league/${leagueId}`)
     } catch (e: unknown) {
       toast.error(e instanceof Error ? e.message : 'Cancel failed')
@@ -381,7 +383,7 @@ export default function DispersalDraftLivePage() {
             <p className="mt-2 text-[11px] text-white/45">Retrying every {POLL_MS / 1000}s…</p>
           </div>
         ) : (
-          'Loading dispersal draft…'
+          'Loading draft…'
         )}
       </main>
     )
@@ -493,7 +495,7 @@ export default function DispersalDraftLivePage() {
               onClick={() => void startDraft()}
               className="mt-3 rounded-lg border border-cyan-400/40 bg-cyan-500/15 px-4 py-2 text-xs font-bold text-[var(--badge-text-cyan)]"
             >
-              Start dispersal draft
+              Start {draftName}
             </button>
             </div>
           ) : (
