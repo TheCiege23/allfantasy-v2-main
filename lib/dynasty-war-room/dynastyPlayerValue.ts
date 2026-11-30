@@ -6,7 +6,7 @@
  * engines combine with value for buy/sell/hold + contention-window calls — it
  * never overwrites the raw value. No fabrication: missing inputs → null/none.
  */
-import { getPeakAgeRange } from '@/lib/dynasty-engine/SportDynastyResolver'
+import { getPeakAgeRange, isCollegeDynastySport } from '@/lib/dynasty-engine/SportDynastyResolver'
 import { catalogSport, dynastyAdpCutoff, NFL_DYNASTY_ADP_CUTOFF } from './dynastySportCatalog'
 import type { DynastyPlayerFact } from './types'
 
@@ -49,6 +49,12 @@ export type AgeTrajectory = 'ascending' | 'prime' | 'aging' | 'cliff' | 'unknown
 
 export function ageTrajectory(position: string, age: number | null, sport?: string | null): AgeTrajectory {
   if (age == null) return 'unknown'
+  /*
+   * College (NCAAF, NCAAB): NO AGE EFFECT, the resolver's own rule (`isCollegeDynastySport`). A college player leaves
+   * the pool (draft, eligibility) long before any decline, so NFL's curve read every 20-year-old as "ascending" and
+   * tilted buy/sell/hold toward buy. Class year, which does drive value, is not an input here.
+   */
+  if (sport && isCollegeDynastySport(String(sport))) return 'unknown'
   const pos = position.toUpperCase()
   /*
    * NBA/MLB/NHL: the hand-tuned curves below are NFL's, and every other position used to fall
