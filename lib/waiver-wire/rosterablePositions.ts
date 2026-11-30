@@ -55,6 +55,16 @@ const POSITION_ALIASES: Readonly<Record<string, readonly string[]>> = {
   LW: ['W'],
   RW: ['W'],
   W: ['LW', 'RW'],
+  // Spelled-out positions. Rolling Insights lists soccer players as Goalkeeper / Defender / Midfielder / Forward
+  // (4,334 of 5,071 production soccer rows with a position); without these the waiver wire's "available" list kept
+  // only the abbreviated rows and hid every one of them (2026-11-29). "Forward" is FWD in soccer and F in basketball.
+  GOALKEEPER: ['GKP', 'GK'],
+  DEFENDER: ['DEF', 'D'],
+  MIDFIELDER: ['MID', 'M'],
+  FORWARD: ['FWD', 'F'],
+  ATTACKER: ['FWD'],
+  GUARD: ['G'],
+  CENTER: ['C'],
   // Soccer
   GK: ['GKP'],
   GKP: ['GK'],
