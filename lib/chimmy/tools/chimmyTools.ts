@@ -685,7 +685,7 @@ export const CHIMMY_TOOL_SPECS = [
     function: {
       name: 'evaluate_trade',
       description:
-        "Grades a trade the user describes, in the league in scope, with the same evaluator as the Trade Center: AllFantasy market value given vs received with a letter grade, and the user's starting lineup before and after this week under the league's scoring. The players they GET must all be on ONE other team. Use for 'should I do X for Y', 'grade this trade', 'is this fair'. Call once per offer; call it for each counter-offer you suggest too.",
+        "Grades a trade the user describes, in the league in scope, with the same evaluator as the Trade Center: AllFantasy market value given vs received with a letter grade, and the user's starting lineup before and after this week under the league's scoring. The players they GET may come from up to three other teams (a 3- or 4-team trade): then only the user's side is graded, and a received pick must name its team, e.g. \"2027 1st (TeamName)\". Use for 'should I do X for Y', 'grade this trade', 'is this fair'. Call once per offer; call it for each counter-offer you suggest too.",
       parameters: {
         type: 'object',
         properties: {

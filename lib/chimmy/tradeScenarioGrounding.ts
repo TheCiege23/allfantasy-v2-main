@@ -57,6 +57,12 @@ import type {
  * mistake absence for a number.
  */
 
+/** Partners in one trade: up to a 4-team deal (owner, 2026-11-30). */
+export const MAX_TRADE_PARTNERS = 3
+
+const joinNames = (names: string[]) =>
+  names.length <= 2 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+
 /** Covers large 32-team IDP leagues without dropping the later teams' assets. */
 const MAX_LEAGUE_PLAYER_IDS = 4096
 
@@ -229,7 +235,17 @@ export async function buildTradeScenario(
    * still leaves more than one.
    */
   type Oriented =
-    | { give: Located[]; get: Located[]; givePicks: PickMention[]; getPicks: PickMention[]; partnerRosterId: string }
+    | {
+        give: Located[]
+        get: Located[]
+        givePicks: PickMention[]
+        getPicks: PickMention[]
+        partnerRosterId: string
+        /** Every team the viewer receives from, in mention order; length 1 for a two-team trade. */
+        partnerRosterIds: string[]
+        /** Which partner sends the received picks (all of them come from one named team). */
+        getPicksFrom: string
+      }
     | { error: TradeScenarioUnresolvedReason }
   const orient = (
     giveSide: Located[][],
@@ -265,8 +281,25 @@ export async function buildTradeScenario(
       partnerIds.add(theirs[0]!.rosterId)
     }
     if (pickOwnerRoster) partnerIds.add(pickOwnerRoster)
-    if (partnerIds.size !== 1) return { error: 'multiple_partners' }
-    return { give, get, givePicks, getPicks, partnerRosterId: [...partnerIds][0]! }
+    if (partnerIds.size === 1) {
+      const only = [...partnerIds][0]!
+      return { give, get, givePicks, getPicks, partnerRosterId: only, partnerRosterIds: [only], getPicksFrom: only }
+    }
+    /*
+     * A 3- or 4-team trade (owner, 2026-11-30: "grade your side"). The viewer's side is fully known —
+     * everything given against everything received — so it is graded. Received picks must say whose they
+     * are ("2027 1st (TeamB)"): with two or more partners, "a 1st" could be anyone's.
+     */
+    if (partnerIds.size > MAX_TRADE_PARTNERS) return { error: 'multiple_partners' }
+    let picksFrom = pickOwnerRoster
+    if (getPicks.length > 0 && !picksFrom) {
+      picksFrom = rosterNamedByPickOwners(world, getPicks, viewerRoster.rosterId)
+      if (!picksFrom) return { error: 'pick_partner_unclear' }
+      partnerIds.add(picksFrom)
+      if (partnerIds.size > MAX_TRADE_PARTNERS) return { error: 'multiple_partners' }
+    }
+    const ids = [...partnerIds]
+    return { give, get, givePicks, getPicks, partnerRosterId: ids[0]!, partnerRosterIds: ids, getPicksFrom: picksFrom ?? ids[0]! }
   }
 
   const forward = orient(left, right, leftPicks.picks, rightPicks.picks)
@@ -306,11 +339,22 @@ export async function buildTradeScenario(
     pickOriginalRosterId: from,
     pickLabel: pickLabel(p),
   })
+  const multiTeam = chosen.partnerRosterIds.length > 1
   const assets = [
     ...chosen.give.map((p) => toAsset(p, viewerRoster.rosterId, chosen.partnerRosterId)),
     ...chosen.givePicks.map((p) => toPickAsset(p, viewerRoster.rosterId, chosen.partnerRosterId)),
     ...chosen.get.map((p) => toAsset(p, chosen.partnerRosterId, viewerRoster.rosterId)),
     ...chosen.getPicks.map((p) => toPickAsset(p, chosen.partnerRosterId, viewerRoster.rosterId)),
+  ]
+  /*
+   * A multi-team trade's RECEIVED assets, each from the team that really sends it. What the viewer GIVES has
+   * no known destination ("who gets Bijan?" is rarely in the sentence), so no movement is invented for it:
+   * the viewer's lineup counts those players as released (`viewerReleasedPlayerIds`), which is all the
+   * viewer's own before/after needs.
+   */
+  const incomingAssets = [
+    ...chosen.get.map((p) => toAsset(p, p.rosterId, viewerRoster.rosterId)),
+    ...chosen.getPicks.map((p) => toPickAsset(p, chosen.getPicksFrom, viewerRoster.rosterId)),
   ]
 
   /* Players by name and picks by season/round — what the one grader prices (see `tradeGradeInputs`). */
@@ -344,7 +388,8 @@ export async function buildTradeScenario(
       give: gradeSide(chosen.give, chosen.givePicks),
       get: gradeSide(chosen.get, chosen.getPicks),
       viewerSide: true,
-      canonical: foreign ? null : {
+      // The one engine's lineup half is two-team only; a multi-team lineup is computed below instead.
+      canonical: foreign || multiTeam ? null : {
         proposerRosterId: viewerRoster.rosterId,
         receiverRosterId: chosen.partnerRosterId,
         participantRosterIds: [viewerRoster.rosterId, chosen.partnerRosterId],
@@ -361,11 +406,38 @@ export async function buildTradeScenario(
     },
   )
   const grade = receipt.grade
+  const teamNameOf = (rosterId: string) => {
+    const teamId = world.rosters.find((r) => r.rosterId === rosterId)?.teamId ?? null
+    const team = world.teams.find((t) => t.teamId === teamId) ?? null
+    return team?.displayName || team?.ownerName || 'another team'
+  }
   const partnerTeamId = world.rosters.find((r) => r.rosterId === chosen.partnerRosterId)?.teamId ?? null
   const partnerTeam = world.teams.find((t) => t.teamId === partnerTeamId) ?? null
 
   const viewerTeam = world.teams.find(t => t.teamId === viewerRoster.teamId)
-  const impact = receipt.canonical?.participants.find((p) => p.rosterId === viewerRoster.rosterId)?.rosterImpact ?? null
+  /* The viewer's lineup in a multi-team trade: incoming from each real sender, outgoing as released. */
+  const multiImpact = multiTeam && !foreign
+    ? await deps
+        .evaluate(
+          {
+            leagueId: args.leagueId,
+            proposalId: `proposal:${args.leagueId}:chimmy-multi`,
+            proposerRosterId: viewerRoster.rosterId,
+            receiverRosterId: chosen.partnerRosterId,
+            viewerRosterId: viewerRoster.rosterId,
+            assets: incomingAssets,
+            viewerReleasedPlayerIds: chosen.give.map((p) => p.playerId),
+            currentSeason: world.league.season ?? null,
+            includeRosterImpact: true,
+          },
+          { resolveWorld: async () => world },
+        )
+        .then((e) => e.rosterImpact ?? null)
+        .catch(() => null)
+    : null
+  const impact = multiTeam
+    ? multiImpact
+    : receipt.canonical?.participants.find((p) => p.rosterId === viewerRoster.rosterId)?.rosterImpact ?? null
   const lineup: TradeScenarioLineup | null =
     impact &&
     impact.startingPointsBefore != null &&
@@ -390,8 +462,21 @@ export async function buildTradeScenario(
     kind: 'trade',
     status: 'ready',
     give: [...chosen.give.map(strip), ...chosen.givePicks.map((p) => stripPick(p, viewerRoster.rosterId))],
-    get: [...chosen.get.map(strip), ...chosen.getPicks.map((p) => stripPick(p, chosen.partnerRosterId))],
-    partnerTeamName: partnerTeam?.displayName || partnerTeam?.ownerName || 'the other team',
+    get: [...chosen.get.map(strip), ...chosen.getPicks.map((p) => stripPick(p, multiTeam ? chosen.getPicksFrom : chosen.partnerRosterId))],
+    partnerTeamName: multiTeam
+      ? joinNames(chosen.partnerRosterIds.map(teamNameOf))
+      : partnerTeam?.displayName || partnerTeam?.ownerName || 'the other team',
+    ...(multiTeam
+      ? {
+          partners: chosen.partnerRosterIds.map((rosterId) => ({
+            teamName: teamNameOf(rosterId),
+            sends: [
+              ...chosen.get.filter((p) => p.rosterId === rosterId).map(strip),
+              ...(chosen.getPicksFrom === rosterId ? chosen.getPicks.map((p) => stripPick(p, rosterId)) : []),
+            ],
+          })),
+        }
+      : {}),
     ...(grade.graded ? { recommendation: { action: grade.action, explanation: grade.recommendation } } : {}),
     ...(viewerTeam?.record ? { competitiveContext: { ...viewerTeam.record, rank: viewerTeam.rank } } : {}),
     unpricedExcluded: impact?.unpricedExcluded ?? 0,
@@ -409,7 +494,8 @@ export async function buildTradeScenario(
           label: grade.label,
           basis: grade.basis,
           withheld: null,
-          partnerGrade: receipt.partnerGrade.graded ? receipt.partnerGrade.letter : null,
+          // A multi-team trade grades the viewer's side only: where the viewer's players go is not known.
+          partnerGrade: !multiTeam && receipt.partnerGrade.graded ? receipt.partnerGrade.letter : null,
           marketGrade: grade.letterBasis === 'your_team' && grade.market ? grade.market.letter : null,
           marketEvidence: marketEvidenceOf(grade),
         }
@@ -504,9 +590,9 @@ function describeUnresolved(reason: TradeScenarioUnresolvedReason, notRostered: 
     case 'ambiguous_player':
       return 'A player name matches more than one rostered player in this league, so the trade is ambiguous.'
     case 'multiple_partners':
-      return 'The players you would receive are on more than one team; only two-team trades are compared.'
+      return `The players you would receive are on more than ${MAX_TRADE_PARTNERS} other teams; trades of up to ${MAX_TRADE_PARTNERS + 1} teams are compared.`
     case 'pick_partner_unclear':
-      return 'Everything you would receive is a draft pick, so it is not clear whose picks they are — name at least one player from the other team.'
+      return 'It is not clear whose draft picks you would receive — name the team each pick comes from (or at least one player from the other team).'
     default:
       return 'It is not clear which players you would give and which you would get — one side must be on your roster and the other on one other team.'
   }
@@ -528,7 +614,12 @@ export function renderTradeScenarioBlock(scenario: TradeScenario): string {
   const s = scenario
   const lines = [
     "TRADE SCENARIO (computed from this league's real rosters by the AllFantasy trade evaluator — repeat these numbers, do not estimate your own):",
-    `- You give: ${list(s.give)}. You get: ${list(s.get)} from ${s.partnerTeamName}.`,
+    ...(s.partners && s.partners.length > 1
+      ? [
+          `- A ${s.partners.length + 1}-team trade. You give: ${list(s.give)}. You get: ${s.partners.map((p) => `${list(p.sends)} from ${p.teamName}`).join('; ')}.`,
+          "- Only YOUR side is graded: the sentence does not say which team receives each player you give, so the other teams' sides are not graded. Say so; do not grade them yourself.",
+        ]
+      : [`- You give: ${list(s.give)}. You get: ${list(s.get)} from ${s.partnerTeamName}.`]),
     /*
      * THE grade — the letter the Trade Center and the offer cards give this same deal. Said so in the
      * line, so the model does not present it as a second opinion.
