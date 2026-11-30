@@ -213,6 +213,13 @@ export type GetResolvedDraftPoolOptions = {
    * When provided, skips getEffectiveLeagueRosterTemplate (caller already loaded for cache keys).
    */
   effectiveLeagueTemplate?: Awaited<ReturnType<typeof getEffectiveLeagueRosterTemplate>>
+  /**
+   * Build the board for THIS mode instead of the league's current draft session's. A supplemental draft
+   * (lib/dispersal-draft/supplementalPool.ts) runs beside the league's real draft, at any time, so it
+   * asks for `{ draftModeLabel: 'supplemental', playerPool: 'rookies_only' }`: nobody already rostered,
+   * rookies only. Part of the build key, so it never shares a cached build with the real board.
+   */
+  modeOverride?: { draftModeLabel: string; playerPool: string }
 }
 
 export type GetResolvedDraftPoolResult = {
@@ -1234,7 +1241,7 @@ async function buildResolvedDraftPoolForLeague(
         : null
 
   const perfLeagueDraft = perfStart('2. league + draftSession')
-  const [league, draftSession] = await Promise.all([
+  const [league, storedDraftSession] = await Promise.all([
     prisma.league.findUnique({
       where: { id: leagueId },
       select: {
@@ -1266,6 +1273,17 @@ async function buildResolvedDraftPoolForLeague(
     }),
   ])
   perfLeagueDraft()
+  const draftSession = (options.modeOverride
+    ? {
+        devyConfig: storedDraftSession?.devyConfig ?? null,
+        c2cConfig: storedDraftSession?.c2cConfig ?? null,
+        keeperSelections: storedDraftSession?.keeperSelections ?? null,
+        draftType: storedDraftSession?.draftType ?? null,
+        teamCount: storedDraftSession?.teamCount ?? null,
+        rounds: storedDraftSession?.rounds ?? null,
+        ...options.modeOverride,
+      }
+    : storedDraftSession) as typeof storedDraftSession
   const sport = (league?.sport as LeagueSport) ?? DEFAULT_SPORT
   const settingsDraftType = String(league?.leagueSettings?.draftType ?? '').toLowerCase()
   const sessionDraftType = draftSession?.draftType ? String(draftSession.draftType).toLowerCase() : ''

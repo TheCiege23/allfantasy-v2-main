@@ -1,4 +1,5 @@
 import { normalizeTeamAbbrev, getTeamInfo } from '@/lib/team-abbrev'
+import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { isTop25Sport, pollIsKnown, showCollegeGame } from '@/lib/live/collegeTop25'
 import { readFollowedTeams, readRankBook } from '@/lib/live/collegeTop25Store'
 import 'server-only'
@@ -92,6 +93,22 @@ export type TodayStripLeague = {
   sport?: string | null
   platformLeagueId?: string | null
   lastSyncedAt?: Date | string | null
+  /** The league's platform. A native league (built here) never syncs: its data IS our database. */
+  platform?: string | null
+}
+
+/**
+ * Has this league been read — is what we hold about it current? An imported league: once it has synced.
+ * A native league: always, because it has no provider to sync from (owner, 2026-11-30 — all 33 native
+ * leagues had a null `lastSyncedAt`, so the health tile could never score a league built here).
+ *
+ * ⚠ ONLY A NAMED NATIVE PLATFORM COUNTS. `isNativePlatform` treats a null or missing platform as native
+ * (legacy rows), but a caller that simply forgot to pass the field must not turn every league "current".
+ */
+export function leagueDataIsCurrent(league: Pick<TodayStripLeague, 'lastSyncedAt' | 'platform'>): boolean {
+  if (league.lastSyncedAt) return true
+  const platform = typeof league.platform === 'string' ? league.platform.trim() : ''
+  return platform !== '' && isNativePlatform(platform)
 }
 
 const DAY_LABEL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -263,7 +280,7 @@ async function resolveHealth(
   userId: string,
   leagues: TodayStripLeague[],
 ): Promise<SectionState<HealthReading>> {
-  const synced = leagues.filter((l) => Boolean(l.lastSyncedAt))
+  const synced = leagues.filter(leagueDataIsCurrent)
 
   if (synced.length === 0) {
     return {

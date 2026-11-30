@@ -1,10 +1,13 @@
 /**
  * Where a successful `/join?code=` lands. An imported league is joined as a member (no team is
  * taken — see POST /api/leagues/join), and what that member came for is the league's conversation, so
- * they land IN it. A league created here keeps landing on its home, where the new team is.
+ * they land IN it. A league created here lands on its home, where the new team is — or, before the
+ * draft, on its Draft tab (owner, 2026-11-30).
  */
-export function joinLandingHref(data: { leagueId: string; memberOnly?: boolean }): string {
-  return data.memberOnly ? `/league/${data.leagueId}?openChat=league` : `/league/${data.leagueId}`
+export function joinLandingHref(data: { leagueId: string; memberOnly?: boolean; preDraft?: boolean }): string {
+  if (data.memberOnly) return `/league/${data.leagueId}?openChat=league`
+  // A team taken before the draft lands on the Draft tab: the draft is the next thing that happens.
+  return data.preDraft ? `/league/${data.leagueId}?tab=draft` : `/league/${data.leagueId}`
 }
 
 /**

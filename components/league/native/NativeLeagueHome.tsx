@@ -120,8 +120,8 @@ export function NativeLeagueHome({ league, teams, userTeamId, isCommissioner, dr
     ? isCommissioner
       // It opens the DISPERSAL draft, so it says so (2026-11-30): it was labelled "Supplemental draft",
       // which did not exist. An orphaned team's players, picks and FAAB, drafted by the other teams.
-      ? <Link href={`/league/${encodeURIComponent(league.id)}/dispersal-draft/setup`} data-testid="native-home-supplemental"><h3>Dispersal draft</h3><p>An orphaned team’s players and picks, drafted by the other teams. Commissioner-run.</p></Link>
-      : <div data-testid="native-home-supplemental"><h3>Dispersal draft</h3><p>An orphaned team’s players and picks, drafted by the other teams. Your commissioner runs it.</p></div>
+      ? <><Link href={`/league/${encodeURIComponent(league.id)}/supplemental-draft/setup`} data-testid="native-home-supplemental"><h3>Supplemental draft</h3><p>An extra draft from free agents — rookies and prospects by default. Commissioner-run.</p></Link><Link href={`/league/${encodeURIComponent(league.id)}/dispersal-draft/setup`} data-testid="native-home-dispersal"><h3>Dispersal draft</h3><p>An orphaned team’s players and picks, drafted by the other teams.</p></Link></>
+      : <div data-testid="native-home-supplemental"><h3>Supplemental &amp; dispersal drafts</h3><p>Extra drafts from free agents or an orphaned team. Your commissioner runs them.</p></div>
     : isCommissioner
       ? <button type="button" onClick={() => onOpenSettings('draft')}><h3>Draft settings</h3><p>Order, clock, and manager readiness.</p></button>
       : null

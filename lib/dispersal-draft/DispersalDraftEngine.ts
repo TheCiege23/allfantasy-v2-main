@@ -348,9 +348,17 @@ export class DispersalDraftEngine {
     config: DispersalDraftConfig,
     commissionerUserId: string
   ): Promise<DispersalDraftState> {
-    const { assets } = await buildAssetPoolFromRosters(config.leagueId, config.sourceRosterIds)
+    const supplemental = config.scenario === 'supplemental'
+    // A supplemental draft brings its own free-agent pool (supplementalPool.ts); a dispersal reads the orphans'.
+    const assets = supplemental
+      ? (config.assets ?? [])
+      : (await buildAssetPoolFromRosters(config.leagueId, config.sourceRosterIds)).assets
     if (assets.length === 0) {
-      throw new Error('No assets in pool — orphan rosters must include players, draft picks, or FAAB.')
+      throw new Error(
+        supplemental
+          ? 'No eligible free agents for a supplemental draft right now.'
+          : 'No assets in pool — orphan rosters must include players, draft picks, or FAAB.',
+      )
     }
     const participants = [...new Set(config.participantRosterIds)]
     if (participants.length === 0) {
@@ -374,7 +382,10 @@ export class DispersalDraftEngine {
       baseOrder = shuffle(participants)
     }
 
-    const { totalRounds, picksPerRound } = computeRoundsPicksPerRound(assets, baseOrder.length)
+    // A supplemental draft runs the rounds the commissioner chose; a dispersal runs until its pool is gone.
+    const { totalRounds, picksPerRound } = supplemental
+      ? { totalRounds: Math.max(1, Math.min(10, Math.floor(config.rounds ?? 2))), picksPerRound: baseOrder.length }
+      : computeRoundsPicksPerRound(assets, baseOrder.length)
     const draftOrder = buildLinearDraftOrder(baseOrder, totalRounds)
     const draftTypeStored =
       typeof config.draftType === 'string' && config.draftType.trim()
@@ -899,7 +910,8 @@ export class DispersalDraftEngine {
       const native = await isNativeDispersalLeague(rawTx, row.leagueId)
       if (native) {
         for (const asset of assets) {
-          if (asset.claimedByRosterId) continue
+          // A supplemental draft's unpicked free agents simply stay free agents: nothing to list.
+          if (asset.claimedByRosterId || asset.freeAgent) continue
           if (asset.assetType === 'player' && asset.playerId) unclaimedPlayerIds.push(String(asset.playerId))
           if (asset.assetType === 'draft_pick') {
             unclaimedPickAuction.push({

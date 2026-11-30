@@ -562,6 +562,8 @@ export async function POST(req: NextRequest) {
       success: true as const,
       leagueId: result.leagueId,
       alreadyMember: false as const,
+      // Before the draft, a new team's first stop is the draft room (owner, 2026-11-30).
+      preDraft: !draftStarted,
     }
   })
 

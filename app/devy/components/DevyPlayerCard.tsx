@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { PlayerHeadshot } from '@/components/league/PlayerHeadshot'
 
 type DevyPlayerCardVariant = 'starter' | 'bench' | 'ir' | 'taxi' | 'devy'
 
@@ -76,13 +77,16 @@ export function DevyPlayerCard({
       data-testid={`devy-card-${playerId}`}
     >
       <div className="relative h-10 w-10 flex-shrink-0 overflow-hidden rounded-lg bg-white/[0.06]">
-        <div className="flex h-full w-full items-center justify-center text-[11px] font-bold text-[var(--muted)]">
-          {name
-            .split(' ')
-            .map((s) => s[0])
-            .join('')
-            .slice(0, 3)}
-        </div>
+        {/* The player's photo (owner, 2026-11-30); PlayerHeadshot falls back to initials itself. */}
+        <PlayerHeadshot
+          playerId={playerId}
+          playerName={name}
+          position={position}
+          team={nflTeam ?? undefined}
+          sport={isDevy ? 'NCAAF' : 'NFL'}
+          variant="card"
+          size={40}
+        />
         {schoolLogoUrl ? (
           <img src={schoolLogoUrl} alt="" className="absolute bottom-0 right-0 h-5 w-5 rounded-sm object-cover" />
         ) : null}
