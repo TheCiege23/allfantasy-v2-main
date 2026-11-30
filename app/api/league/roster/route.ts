@@ -389,7 +389,7 @@ export async function GET(req: NextRequest) {
       })
     }
 
-    // MLB/NHL prospects who have been called up (lib/devy/prospectCallUps.ts): the lineup screen flags them and
+    // MLB/NHL/SOCCER prospects who have been called up (lib/devy/prospectCallUps.ts): the lineup screen flags them and
     // offers a one-tap promote off the taxi squad. Native dynasty only; a failure leaves the flag off.
     const calledUpProspects =
       resolveWriteAuthority(league) === 'NATIVE' && isDynastyFamilyLeague(league) && unifiedRoster.length > 0

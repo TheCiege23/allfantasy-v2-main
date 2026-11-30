@@ -228,6 +228,16 @@ async function handle(req: NextRequest, signal?: AbortSignal) {
         () => ingestSoccerYouthProspectsFromProvider({ deadlineAt: Date.now() + Math.min(60_000, Math.max(0, budget.remainingMs() - 150_000)) }),
         result => ({ rowsWritten: 'pagesRead' in result ? result.pagesRead : 0, metadata: result }),
       ).catch(error => console.error('[cron/import-players] soccer youth prospects:', error instanceof Error ? error.message : 'refresh failed'))
+      /*
+       * Then link any youth who is now in our SOCCER pool to that identity (`linkSoccerYouthIdentities.ts`), so a drafted
+       * `apifootball:` prospect starts scoring and shows "Called up!". DB only, additive, no provider call.
+       */
+      const { linkSoccerYouthIdentities } = await import('@/lib/player-identity/linkSoccerYouthIdentities')
+      await withSyncJobRun(
+        { jobName: 'soccer-youth-links', sport: 'SOCCER', provider: 'internal', trigger: 'cron' },
+        () => linkSoccerYouthIdentities(prisma as never),
+        result => ({ rowsWritten: result.written, metadata: result }),
+      ).catch(error => console.error('[cron/import-players] soccer youth links:', error instanceof Error ? error.message : 'link failed'))
       const { ingestNcaafFantraxIdentities } = await import('@/lib/player-identity/ingestNcaafFantraxIdentities')
       await withSyncJobRun(
         { jobName: 'ncaaf-fantrax-identities', sport: 'NCAAF', provider: 'fantrax', trigger: 'cron' },
