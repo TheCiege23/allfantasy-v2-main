@@ -180,6 +180,9 @@ type Line = {
    */
   stock?: 'up' | 'down' | 'flat' | null
   stockDelta?: number | null
+  /** `form` outside the NFL: the arrow is recent games, not market value (rosters route, 2026-11-30). */
+  stockBasis?: 'market' | 'form'
+  stockForm?: { recentPerGame: number; earlierPerGame: number; games: number } | null
   /**
    * After an analysis: `marketValue` moved by this league's scoring and your roster need — the
    * number the grade is taken on (Guap, 2026-09-24). Absent before analysis, when every row is the
@@ -1018,6 +1021,7 @@ export function TradeCenter(props: {
             imageUrl: a.imageUrl ?? null,
             stock: a.stock ?? null,
             stockDelta: a.stockDelta ?? null,
+            ...(a.stockBasis === 'form' ? { stockBasis: 'form' as const, stockForm: a.stockForm ?? null } : {}),
             // A draft restored from this device is parsed, not trusted: only a real number renders.
             afProjection: typeof a.afProjection === 'number' && Number.isFinite(a.afProjection) ? a.afProjection : null,
             ...leagueOf(engine),
@@ -2340,7 +2344,7 @@ export function TradeCenter(props: {
                       <span className="af-tc-unpriced-why">{l.unpricedWhy}</span>
                     ) : null}
                   </span>
-                  <StockMark stock={l.stock} delta={l.stockDelta} />
+                  <StockMark stock={l.stock} delta={l.stockDelta} basis={l.stockBasis} form={l.stockForm} />
                   <span
                     className="af-tc-row-value"
                     data-unpriced={valueOf(l) == null ? 'true' : undefined}
@@ -2466,6 +2470,8 @@ export function TradeCenter(props: {
                             imageUrl: pl.imageUrl,
                             stock: pl.stock,
                             stockDelta: pl.stockDelta,
+                            stockBasis: pl.stockBasis,
+                            stockForm: pl.stockForm ?? null,
                             unpricedReason: pl.unpricedReason ?? null,
                             afProjection: pl.afProjection ?? null,
                           })

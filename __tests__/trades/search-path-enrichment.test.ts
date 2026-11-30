@@ -195,7 +195,7 @@ describe('🛑 the client must not discard what the route sends', () => {
   })
 
   it('shows them in the search list too, so the picker and the deal agree', () => {
-    expect(PICKER).toContain('<StockMark stock={r.stock} delta={r.stockDelta} />')
+    expect(PICKER).toContain('<StockMark stock={r.stock} delta={r.stockDelta} basis={r.stockBasis} form={r.stockForm} />')
     expect(PICKER).toMatch(/r\.headshotUrl \?[\s\S]{0,260}?af-tc-headshot/)
   })
 })
