@@ -1,5 +1,6 @@
 'use client'
 
+import { sportDisplayName } from '@/lib/league-settings-hub/sportProfile'
 import Link from 'next/link'
 
 interface InvitePreviewCardProps {
@@ -75,7 +76,7 @@ export function InvitePreviewCard({
       {targetName && (
         <p className="mb-1 text-sm" style={{ color: 'var(--muted)' }}>
           {targetName}
-          {sport ? ` - ${sport}` : ''}
+          {sport ? ` - ${sportDisplayName(sport) ?? sport}` : ''}
         </p>
       )}
 
