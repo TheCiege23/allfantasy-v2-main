@@ -26,6 +26,7 @@ const m = vi.hoisted(() => ({
   liveRookieSlots: vi.fn(),
   lotterySlots: vi.fn(),
   entitled: vi.fn(async () => true),
+  loadOrder: vi.fn(async (_leagueId: string): Promise<unknown> => null),
 }))
 
 vi.mock('@/lib/prisma', () => {
@@ -60,6 +61,9 @@ vi.mock('@/lib/rookie-order/liveRookieOrderService', () => ({
   resolveLiveRookieDraftSlots: m.liveRookieSlots,
   isLeagueEntitledToLiveRookieOrder: m.entitled,
 }))
+// The rookie-order engine's season read (the order the settings preview shows). Null: the engine has no
+// season to read, so the draft falls back to its own standings sort.
+vi.mock('@/lib/rookie-order/loadRookieOrderInput', () => ({ loadRookieOrderInput: m.loadOrder }))
 vi.mock('@/lib/draft-lottery/rookieDraftLottery', () => ({
   ensureRookieDraftLottery: async (input: unknown) => {
     const slotOrder = await m.lotterySlots(input)
@@ -148,6 +152,7 @@ beforeEach(() => {
   m.keeperFindMany.mockResolvedValue([])
   m.pickFindMany.mockResolvedValue([])
   m.pickUpdateMany.mockResolvedValue({ count: 0 })
+  m.loadOrder.mockResolvedValue(null)
   m.draftSessionUpdate.mockResolvedValue({})
   m.liveRookieSlots.mockResolvedValue(null)
   m.lotterySlots.mockResolvedValue(null)
@@ -246,6 +251,50 @@ describe('createNextLeagueDraft', () => {
     expect(m.leagueUpdate).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ lifecycleState: 'pre_draft' }) }),
     )
+  })
+
+  it('the created draft takes the rookie-order engine\'s order: Reverse Max PF ranks on true Max PF, not points scored', async () => {
+    m.leagueFindUnique.mockResolvedValue(league(AUTO_ON('reverse_max_pf')))
+    m.seasonFindMany.mockResolvedValue([{ id: 'season-1', season: 2026, status: 'complete' }])
+    m.ensureShell.mockResolvedValue({ id: 'season-2', season: 2027 })
+    m.redraftRosterFindMany.mockResolvedValue(lastSeason)
+    m.dynastyFindUnique.mockResolvedValue({ rookieDraftRounds: 4, rookieDraftType: 'linear', rookiePickOrderMethod: 'reverse_standings' })
+    // B scored the fewest points but left its best lineup on the bench: its Max PF is higher than D's.
+    const team = (id: string, maxPf: number, playoffSeed: number | null) => {
+      const r = lastSeason.find((x) => x.id === id)!
+      return { teamId: id, name: r.teamName, wins: r.wins, losses: r.losses, ties: r.ties, pointsFor: r.pointsFor, maxPf, playoffSeed }
+    }
+    m.loadOrder.mockResolvedValue({
+      source: 'native',
+      season: 2026,
+      input: {
+        teams: [team('s-a', 1700, 1), team('s-b', 1600, null), team('s-c', 1750, 2), team('s-d', 1400, null)],
+        regularSeasonComplete: true,
+        playoffGames: [{ round: 1, kind: 'championship', teamA: 's-a', teamB: 's-c', winner: 's-a' }],
+        lowerBracket: null,
+      },
+    })
+
+    const r = await createNextLeagueDraft('L1', 'commish')
+
+    expect(r).toMatchObject({ ok: true, orderSource: 'standings' })
+    expect(m.loadOrder).toHaveBeenCalledWith('L1')
+    // Old sort (points scored): B, D, C, A. True Max PF: D, B, then the final's loser, then the champion.
+    expect(m.draftSessionCreate.mock.calls[0]![0].data.slotOrder.map((e: { rosterId: string }) => e.rosterId)).toEqual(['R-d', 'R-b', 'R-c', 'R-a'])
+  })
+
+  it('an engine read of a different season (or none) leaves the standings sort in charge', async () => {
+    m.leagueFindUnique.mockResolvedValue(league(AUTO_ON()))
+    m.seasonFindMany.mockResolvedValue([{ id: 'season-1', season: 2026, status: 'complete' }])
+    m.ensureShell.mockResolvedValue({ id: 'season-2', season: 2027 })
+    m.redraftRosterFindMany.mockResolvedValue(lastSeason)
+    m.loadOrder.mockResolvedValue({
+      source: 'imported',
+      season: 2026,
+      input: { teams: [{ teamId: 'sleeper-1', name: 'X', wins: 0, losses: 0, ties: 0, pointsFor: 0, maxPf: null, playoffSeed: null }], regularSeasonComplete: true, playoffGames: [] },
+    })
+    await createNextLeagueDraft('L1', 'commish')
+    expect(m.draftSessionCreate.mock.calls[0]![0].data.slotOrder.map((e: { rosterId: string }) => e.rosterId)).toEqual(['R-b', 'R-d', 'R-c', 'R-a'])
   })
 
   it('native dynasty: a future pick traded last season is on the new owner’s clock', async () => {
