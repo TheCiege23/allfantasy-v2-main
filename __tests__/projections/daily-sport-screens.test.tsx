@@ -115,7 +115,7 @@ describe('lineup screen', () => {
     render(<NativeLineupScreen league={league} userTeam={team} onSelectTab={() => {}} />)
 
     expect(await screen.findByText('55.1')).toBeTruthy()
-    expect(screen.getByText(/DEN · vs UTA/)).toBeTruthy()
+    expect(screen.getByText(/^vs UTA/)).toBeTruthy()
     expect(screen.getByTestId('lineup-af-projection-note').textContent).toMatch(/Projections are for today\./)
     // The first load sends no day: the server's default is today.
     expect(fetchMock.mock.calls.map((c) => String(c[0])).filter((u) => u.includes('/api/league/roster'))).toEqual(['/api/league/roster?leagueId=lg1'])
@@ -125,7 +125,7 @@ describe('lineup screen', () => {
     fireEvent.click(monday)
     await waitFor(() => expect(screen.getByText('61.2')).toBeTruthy())
     expect(fetchMock.mock.calls.some((c) => String(c[0]) === '/api/league/roster?leagueId=lg1&day=2026-10-26')).toBe(true)
-    expect(screen.getByText(/DEN · @ BOS/)).toBeTruthy()
+    expect(screen.getByText(/^@ BOS/)).toBeTruthy()
     expect(screen.getByTestId('lineup-af-projection-note').textContent).not.toMatch(/today/)
     expect(screen.queryByText('55.1')).toBeNull()
   })

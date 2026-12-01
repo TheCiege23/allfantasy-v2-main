@@ -64,7 +64,7 @@ describe('NativeWaiversScreen', () => {
     render(<NativeWaiversScreen league={league} />)
     expect(await screen.findByText('Tank Bigsby')).toBeTruthy()
     // Sleeper pass 2: one waiver line instead of header chips; the AF trend column is gone (Trend tab sorts by it).
-    expect(screen.getByTestId('players-waiver-line').textContent).toContain('FAAB $86 left of $100')
+    expect(screen.getByTestId('players-waiver-line').textContent).toContain('$86 of $100 FAAB')
     expect(screen.getByTestId('players-waiver-line').textContent).toContain('Priority 7 of 12')
     fireEvent.click(screen.getAllByRole('button', { name: 'Claim' })[0])
     expect(screen.getByTestId('claim-drawer').textContent).toContain('Tank Bigsby · faab')

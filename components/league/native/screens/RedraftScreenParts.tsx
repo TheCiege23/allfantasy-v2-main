@@ -90,8 +90,8 @@ export function RedraftScoreBug({ payload, week }: { payload: MatchupCenterPaylo
   return (
     <section className="nls-rd-bug" aria-label="Score" data-state={state} data-testid="redraft-score-bug">
       {payload.conceptOverlay ? <p className="nls-rd-bug-overlay">{payload.conceptOverlay}</p> : null}
-      <div className="nls-rd-bug-top">
-        <span>Week {week}</span>
+      {/* No "Week N" here: the page heading and its week picker already say it (polish pass, 2026-12-01). */}
+      <div className="nls-rd-bug-top" data-week={week}>
         <span className="nls-rd-bug-state" data-state={state} data-testid="redraft-score-bug-state">
           {MATCHUP_STATE_LABEL[state]}
           {prob != null && state !== 'final' ? ` · ${Math.round(prob * 100)}% to win` : ''}
@@ -108,10 +108,9 @@ export function RedraftScoreBug({ payload, week }: { payload: MatchupCenterPaylo
             <span style={{ width: `${(prob * 100).toFixed(1)}%` }} />
             <span />
           </div>
+          {/* The odds are in the chip above; this line says only where they come from and the projection. */}
           <p>
-            <span>
-              AF win prob <b>{Math.round(prob * 100)}%</b>
-            </span>
+            <span>AF win probability</span>
             {projected ? <span>Proj {fmt1(left.projectedTotal)} – {fmt1(right.projectedTotal)}</span> : null}
           </p>
         </div>

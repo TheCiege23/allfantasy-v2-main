@@ -1,7 +1,21 @@
+import type { Metadata } from 'next'
+import { buildSeoMeta } from '@/lib/seo/meta'
 import { AndroidInviteAppPrompt } from '@/components/league-join/AndroidInviteAppPrompt'
 import { IosInviteAppPrompt } from '@/components/league-join/IosInviteAppPrompt'
 
 export const dynamic = 'force-dynamic'
+
+/*
+ * A pasted invite link unfurls as an AllFantasy invite (owner, 2026-12-01: invites looked "nothing AF specific"),
+ * not the site's generic preview. Not indexed: an invite page is for the person it was sent to.
+ */
+export const metadata: Metadata = buildSeoMeta({
+  title: 'You’re invited to an AllFantasy league',
+  description: 'Tap to see the league, the draft and the open teams, then join on AllFantasy.',
+  canonicalPath: '/join',
+  imagePath: '/og-image.jpg',
+  noIndex: true,
+})
 
 export default function JoinLayout({
   children,

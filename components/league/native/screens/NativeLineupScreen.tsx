@@ -225,16 +225,22 @@ function gameLine(p: DisplayPlayerRecord | undefined): string {
   return bits.join(' · ')
 }
 
-/** "Fri 7:30 PM EST": the start in the reader's own time zone, named so it is never read in another. */
+/**
+ * "Fri 7:30 PM": the start in the reader's own time zone, as Sleeper shows it. The zone name was dropped
+ * (polish pass, 2026-12-01): it is always the reader's own, and "EST" pushed the line to wrap on a phone.
+ */
 function kickoffLabel(k: Date): string {
-  return k.toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
+  return k.toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })
 }
 
-/** The game line, with the player's own club hidden on a phone when its crest is already on his picture. */
+/**
+ * The game line, without the player's own club when his picture already carries it (the crest, or the club's
+ * letters as the corner chip): every size, not only a phone (polish pass, 2026-12-01: "KC · vs SF" beside a KC badge).
+ */
 function gameLineNode(p: DisplayPlayerRecord | undefined, crestShown: boolean): ReactNode {
   const line = gameLine(p)
-  if (!line || !crestShown || !p?.team || !p.teamLogoUrl || !line.startsWith(`${p.team} · `)) return line
-  return <><span data-long>{p.team} · </span>{line.slice(p.team.length + 3)}</>
+  if (!line || !crestShown || !p?.team || !line.startsWith(`${p.team} · `)) return line
+  return line.slice(p.team.length + 3)
 }
 
 /** `2026-10-20` → `Tue 20`, read as the calendar day it names (not shifted by the viewer's zone). */
@@ -702,7 +708,7 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
   const showMedia = Object.values(players).some((p) => p.headshotUrl || p.imageUrl || p.teamLogoUrl || p.team)
   const afFormProjected = Object.values(players).some((p) => p.projectionsSource === AF_FORM_PROJECTION_SOURCE)
   const faab = data?.faabRemaining ?? null
-  const runLabel = nextRunAt ? new Date(nextRunAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }) : null
+  const runLabel = nextRunAt ? new Date(nextRunAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : null
 
   const lastDay = daily?.days[daily.days.length - 1]?.day
   const lockText = !data
@@ -716,7 +722,7 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
         : !editable
           ? (typeof data.lineupLock?.locked === 'boolean' ? data.lineupLock.reason : weekLock?.reason) ?? data.lineupLockHelp ?? 'Lineup changes are closed right now.'
           : daily
-            ? `Daily lineup: each player locks when his game starts today. Changes apply today${lastDay ? ` through ${dayLabel(lastDay)}` : ''}. ${TAP_HELP}`
+            ? `Each player locks when his game starts. Changes apply today${lastDay ? ` through ${new Date(`${lastDay}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })}` : ''}. ${TAP_HELP}`
             : `${data.lineupLockHelp ?? 'Each game locks at kickoff.'} ${TAP_HELP}`
 
   /** Redraft only: a real bye (weekly) or a day with no game (daily). Nothing when the data does not say. */
@@ -1052,7 +1058,7 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
       <TeamWeekCard
         teamName={userTeam.teamName}
         avatarUrl={userTeam.avatarUrl}
-        line={`${record}${place ? ` · ${place} place` : ''} · PF ${fmt1(userTeam.pointsFor)}`}
+        line={`${record}${place ? ` · ${place}\u00a0place` : ''}\u00a0·\u00a0PF\u00a0${fmt1(userTeam.pointsFor)}`}
         week={teamWeek}
         actions={
           /*
@@ -1061,9 +1067,16 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
            */
           predraft ? null : (
             <>
-              <button type="button" className="nls-btn" data-size="sm" data-variant="primary" hidden={Boolean(league.bestBallMode)} disabled={!optimal || saving} title={optimal ? 'Start the highest projected legal lineup' : 'Your lineup is already the best projected lineup'} onClick={() => optimal && void save(optimal)}>
-                Optimize lineup
-              </button>
+              {optimal || saving ? (
+                <button type="button" className="nls-btn" data-size="sm" data-variant="primary" hidden={Boolean(league.bestBallMode)} disabled={!optimal || saving} title="Start the highest projected legal lineup" onClick={() => optimal && void save(optimal)}>
+                  Optimize lineup
+                </button>
+              ) : (
+                /* Nothing to change: a quiet check, not a disabled bar that reads as broken (polish pass, 2026-12-01). */
+                <span className="nls-optimal" role="status" hidden={Boolean(league.bestBallMode)} data-testid="lineup-optimal">
+                  ✓ Lineup is optimal
+                </span>
+              )}
             </>
           )
         }
@@ -1139,21 +1152,6 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
               </div>
             ) : null}
 
-            {weekRows ? (
-              <WeekByPlayerCard
-                data={weekRows}
-                renderName={(id) => {
-                  const p = players[id]
-                  if (!p?.name) return <span>Unknown player</span>
-                  const who = { id: p.id ?? id, name: p.name, position: p.position, team: p.team, imageUrl: p.headshotUrl ?? p.imageUrl }
-                  return (
-                    <PlayerNameButton name={p.name} refAttrs={openCard.refAttrs(who)} onOpen={(el) => openCard(who, el)}>
-                      {p.name}
-                    </PlayerNameButton>
-                  )
-                }}
-              />
-            ) : null}
 
             {viewDay?.status === 'past' ? (
               renderPastDay(viewDay)
@@ -1302,6 +1300,28 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
                 <Card><p>Your league has no starting lineup template yet, so there is nothing to set. Your commissioner can set roster slots in league settings.</p></Card>
               )
             )}
+            {weekRows && weekRows.rows.length ? (
+              /*
+               * Below the lineup and folded (polish pass, 2026-12-01): the day's lineup is what a manager opens My Team
+               * for, as on Sleeper; the week's per-player table is a tap away and no longer scrolls sideways first.
+               */
+              <details className="nls-card nls-wbp-fold" data-testid="week-by-player-fold">
+                <summary className="nls-label">Week {weekRows.week} totals by player</summary>
+              <WeekByPlayerCard
+                data={weekRows}
+                renderName={(id) => {
+                  const p = players[id]
+                  if (!p?.name) return <span>Unknown player</span>
+                  const who = { id: p.id ?? id, name: p.name, position: p.position, team: p.team, imageUrl: p.headshotUrl ?? p.imageUrl }
+                  return (
+                    <PlayerNameButton name={p.name} refAttrs={openCard.refAttrs(who)} onOpen={(el) => openCard(who, el)}>
+                      {p.name}
+                    </PlayerNameButton>
+                  )
+                }}
+              />
+              </details>
+            ) : null}
           </div>
 
           {/* The Roster moves card (FAAB, pending claims) went in Sleeper pass 2: both live on the Players tab. */}
