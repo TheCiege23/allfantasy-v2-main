@@ -102,7 +102,7 @@ function installFixtureFetch(sport: HarnessSport, stage: HarnessStage) {
       })
       return json({
         weekly: story ? { week: SPORTS[s].week - 1, season: 2026, ...story, updatedAt: new Date().toISOString() } : null,
-        draftRecap: { title: 'Sunday Night Redraft draft recap', summary: `Sunday Night Redraft completed a ${s} draft. Best value: a mid-round pick returned 12.0 value points vs ADP.`, updatedAt: new Date().toISOString() },
+        draftRecap: { title: 'Sunday Night Redraft draft recap', summary: `Sunday Night Redraft completed a 15-round ${s} draft. Best value: a mid-round pick returned 12.0 value points vs ADP.`, updatedAt: new Date().toISOString() },
       })
     }
     if (path.endsWith('/chat/moves')) return json(activityResponse(s))

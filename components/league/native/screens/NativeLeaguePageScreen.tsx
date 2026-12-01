@@ -30,12 +30,16 @@ export function NativeLeaguePageScreen(props: {
         dropdown"). The schedule is generated when the draft ends; nothing is fetched before then.
       */}
       <LeagueWeekMatchups leagueId={league.id} noSchedule={noScheduleYet(league)} startWeek={typeof league.currentWeek === 'number' && league.currentWeek > 0 ? league.currentWeek : 1} />
-      {/* The week's storyline and the draft recap, once there is one (owner, 2026-11-29: free for every member). */}
-      {noScheduleYet(league) ? null : <LeagueStories leagueId={league.id} />}
       {/* Each screen carries its own title ("Standings & playoffs", "Activity"); a second heading here said it twice. */}
       <section aria-label="Standings">
         <NativeStandingsScreen league={league} isCommissioner={isCommissioner} onSelectTab={onSelectTab} teams={teams} />
       </section>
+      {/*
+        The week's storyline and the draft recap, once there is one (owner, 2026-11-29: free for every member). Below the
+        standings, as Sleeper's League tab goes matchups then standings (polish pass, 2026-12-01: two story cards above
+        them pushed the standings to the third screen of a phone).
+      */}
+      {noScheduleYet(league) ? null : <LeagueStories leagueId={league.id} />}
       {/* Nothing has happened before the draft: no Activity section until there is some. */}
       {noScheduleYet(league) ? null : (
         <section aria-label="Activity">
