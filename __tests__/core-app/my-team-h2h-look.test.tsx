@@ -25,8 +25,9 @@ function block(src: string, opener: string) {
 
 describe("My team's head-to-head row look", () => {
   it('is switched on for every lineup list, and loaded after the base and redraft sheets', () => {
-    expect(SCREEN.match(/<ul className="af-mt-list"/g)?.length).toBe(4)
-    expect(SCREEN.match(/<ul className="af-mt-list" data-look="h2h">/g)?.length).toBe(4)
+    // Five lists: starters, bench, IR, taxi, and the empty taxi squad's open spots (2026-12-01). Every one carries the look.
+    expect(SCREEN.match(/<ul className="af-mt-list"/g)?.length).toBe(5)
+    expect(SCREEN.match(/<ul className="af-mt-list" data-look="h2h">/g)?.length).toBe(5)
     expect(SCREEN.indexOf("af-my-team-h2h.css'")).toBeGreaterThan(SCREEN.indexOf("af-core-redraft-myteam.css'"))
   })
 
