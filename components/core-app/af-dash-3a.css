@@ -886,7 +886,7 @@
   border-radius: 999px;
   font-style: normal;
   font-weight: 800;
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.06em;
 }
 .af3a-standing[data-tone='good'] { background-color: var(--good-soft, rgba(34, 197, 94, 0.15)); color: var(--good, #22c55e); }

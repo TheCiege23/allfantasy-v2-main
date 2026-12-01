@@ -553,4 +553,4 @@
 .af-devy-import-rows li[data-tone='bad'] { border-left-color: var(--bad); color: var(--text); }
 .af-devy-import-rows li[data-tone='muted'] { opacity: 0.75; }
 .af-devy-import-rows small { flex-basis: 100%; color: var(--muted); }
-.af-devy-import-line { font-family: var(--font-jetbrains-mono, 'JetBrains Mono', monospace); font-size: 10px; color: var(--muted); }
+.af-devy-import-line { font-family: var(--font-jetbrains-mono, 'JetBrains Mono', monospace); font-size: 11px; color: var(--muted); }
