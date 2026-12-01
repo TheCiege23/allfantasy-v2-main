@@ -36,6 +36,23 @@ function stubCards(status: number, body: unknown) {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('NativeLeaguePageScreen', () => {
+  // Polish pass (2026-12-01): a live game shows its score, not a pre-game "51% / 49%" priced from projections alone.
+  it('a live game shows the score and no win chance', async () => {
+    stubCards(200, {
+      season: 2026,
+      week: 7,
+      cards: [
+        { id: 'g9', label: null, status: 'live', mine: false, homeWinProbability: 0.51,
+          home: team('r5', 'Live A', { points: 66.8, projected: 120 }), away: team('r6', 'Live B', { points: 59.2, projected: 118 }) },
+      ],
+    })
+    render(<NativeLeaguePageScreen league={league} isCommissioner={false} onSelectTab={vi.fn()} />)
+    expect(await screen.findByTestId('league-page-card-g9')).toBeTruthy()
+    expect(screen.getByTestId('league-page-score-r5').textContent).toBe('66.8')
+    expect(screen.queryByTestId('league-page-win-r5')).toBeNull()
+    expect(screen.queryByTestId('league-page-win-r6')).toBeNull()
+  })
+
   it('shows every matchup with win chances, then standings and activity, and links to history', async () => {
     stubCards(200, {
       season: 2026,

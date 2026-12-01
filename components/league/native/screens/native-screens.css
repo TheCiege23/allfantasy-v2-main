@@ -299,7 +299,9 @@
 .nls-givegets li[data-media] { display: flex; align-items: center; gap: 12px; min-height: 40px; }
 .nls-givegets li[data-media] .nls-pavatar { width: 36px; height: 36px; font-size: 12px; }
 .nls-givegets li[data-media] .nls-pavatar-crest { width: 17px; height: 17px; right: -4px; bottom: -3px; }
-.nls-givegets li[data-media] .nls-pavatar-crest-text { width: auto; }
+/* No letters badge at this size: "BUF" covered the initials, and the line under the name already says the club
+   (polish pass, 2026-12-01). A logo badge stays; it is small enough to sit in the corner. */
+.nls-givegets li[data-media] .nls-pavatar-crest-text { display: none; }
 .nls-givegets .nls-asset-text { min-width: 0; }
 .nls-offer-actions { margin-top: 18px; }
 .nls-grade-big { display: flex; align-items: baseline; gap: 16px; margin: 4px 0 18px; }
@@ -594,8 +596,9 @@
 .nls-lp-score strong { color: var(--text); font: 800 24px/1.1 var(--nl-mono); }
 .nls-lp-score small { color: var(--muted); font: 600 11px/1.3 var(--nl-mono); }
 .nls-lp-side[data-won=false] .nls-lp-score strong { color: var(--muted); }
-.nls-lp-win { display: flex; align-items: center; gap: 8px; color: var(--bad); }
-.nls-lp-win[data-lead] { color: #22d3ee; }
+/* The favourite in the league's accent, the other side quiet: red read as an error or a loss (polish pass, 2026-12-01). */
+.nls-lp-win { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.nls-lp-win[data-lead] { color: var(--accent); }
 .nls-lp-side[data-align=right] .nls-lp-win { flex-direction: row-reverse; }
 .nls-lp-bar { flex: 1; height: 6px; overflow: hidden; border-radius: 999px; background: var(--line2); }
 .nls-lp-bar > span { display: block; height: 100%; border-radius: inherit; background: currentColor; }
