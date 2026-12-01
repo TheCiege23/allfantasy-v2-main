@@ -92,6 +92,22 @@ export const SPLIT_STARTUP_COPY = {
   },
 } as const
 
+/** The create wizard's "taxi spots count as startup rounds" switch (lib/taxi/startupTaxiRounds.ts). */
+export const STARTUP_TAXI_ROUNDS_COPY = {
+  en: {
+    toggle: 'Taxi spots count as startup draft rounds',
+    off: 'Off: the startup drafts starters and bench; taxi spots fill later.',
+    on: (taxi: number) =>
+      `On: ${taxi} more ${taxi === 1 ? 'round' : 'rounds'} at the end of the startup. Only taxi-eligible players (rookies) can be picked there, and each one goes straight to the taxi squad.`,
+  },
+  es: {
+    toggle: 'Los lugares de taxi cuentan como rondas del draft inicial',
+    off: 'Desactivado: el draft inicial cubre titulares y banquillo; los lugares de taxi se llenan después.',
+    on: (taxi: number) =>
+      `Activado: ${taxi} ${taxi === 1 ? 'ronda más' : 'rondas más'} al final del draft inicial. Ahí solo se pueden elegir jugadores aptos para taxi (novatos), y cada uno va directamente a la escuadra taxi.`,
+  },
+} as const
+
 /** The dynasty roster and waivers the create wizard's Review step summarises. */
 export type ReviewRoster = { starters: number; bench: number; ir: number; taxi: number }
 

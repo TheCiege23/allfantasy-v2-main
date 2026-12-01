@@ -76,7 +76,7 @@ import {
   getDynastySportPresets,
   matchDynastySportPreset,
 } from '@/lib/dynasty-core/DynastySportPresets'
-import { DYNASTY_FORMAT_UI_COPY, DYNASTY_REVIEW_COPY, SPLIT_STARTUP_COPY, dynastyFormatLang, dynastySportPresetCopy } from '@/lib/i18n/dynasty-format-copy'
+import { DYNASTY_FORMAT_UI_COPY, DYNASTY_REVIEW_COPY, SPLIT_STARTUP_COPY, STARTUP_TAXI_ROUNDS_COPY, dynastyFormatLang, dynastySportPresetCopy } from '@/lib/i18n/dynasty-format-copy'
 import type { LeagueSport } from '@prisma/client'
 import { resolveDynastyCreationRoster } from '@/lib/league-creation/canonical/dynastyCreationRoster'
 
@@ -1474,6 +1474,36 @@ function SplitStartupDraftPanel({ state, onChange }: Pick<WizardProps, 'state' |
 }
 
 /**
+ * Plain dynasty, one startup draft: count the taxi spots as startup rounds (owner 2026-12-01, off by default). The last
+ * rounds are taxi-eligible only and their picks go to the taxi squad (lib/taxi/startupTaxiRounds.ts).
+ */
+function StartupTaxiRoundsPanel({ state, onChange }: Pick<WizardProps, 'state' | 'onChange'>) {
+  const { language } = useLanguage()
+  const copy = STARTUP_TAXI_ROUNDS_COPY[dynastyFormatLang(language)]
+  const on = state.dynasty?.startupTaxiRounds === true
+  const taxi = state.dynasty?.taxiSlotCount ?? 0
+  if (taxi <= 0) return null
+  return (
+    <div
+      className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)] p-4"
+      data-testid="g30-startup-taxi-rounds-panel"
+    >
+      <label className="flex min-h-12 cursor-pointer touch-manipulation items-center gap-3 text-sm font-bold">
+        <CheckBox
+          checked={on}
+          onChange={(checked) => onChange({ dynasty: { ...state.dynasty, startupTaxiRounds: checked } })}
+          testId="g30-startup-taxi-rounds-toggle"
+        />
+        <span>{copy.toggle}</span>
+      </label>
+      <p className="mt-1 text-xs leading-5 text-[color:var(--text-secondary)]" data-testid="g30-startup-taxi-rounds-body">
+        {on ? copy.on(taxi) : copy.off}
+      </p>
+    </div>
+  )
+}
+
+/**
  * NBA / NHL / MLB dynasty format presets. Choosing one writes the scoring preset and the bench / IR /
  * taxi depth the dynasty conceptSetup already sends; editing any of those afterwards shows "Custom".
  */
@@ -1667,6 +1697,10 @@ export function DraftStep({
 
       {leagueType === 'dynasty' && state.dynasty && state.dynasty.devyRoundsEnabled !== true ? (
         <SplitStartupDraftPanel state={state} onChange={onChange} />
+      ) : null}
+
+      {leagueType === 'dynasty' && state.dynasty && state.dynasty.devyRoundsEnabled !== true && state.dynasty.splitStartupDraft !== true ? (
+        <StartupTaxiRoundsPanel state={state} onChange={onChange} />
       ) : null}
 
       {leagueType === 'dynasty' && state.sport === 'NFL' && state.draftType !== 'auction' && state.dynasty?.splitStartupDraft !== true ? (

@@ -3157,6 +3157,8 @@ export const translationsEsParity: Record<string, string> = {
   "lsTaxiRules.maxYears": "Temporadas que un jugador puede pasar en la escuadra taxi",
   "lsTaxiRules.autoPlace": "Poner a los novatos elegidos en la escuadra taxi",
   "lsTaxiRules.autoPlaceDesc": "Cuando termina el draft de novatos, los nuevos novatos de cada equipo ocupan sus lugares libres en la escuadra taxi. Si hay más novatos que lugares, las primeras selecciones se quedan en el banquillo. Cualquier comisionado puede cambiarlo.",
+  "lsTaxiRules.startupRounds": "Los lugares de taxi cuentan como rondas del draft inicial",
+  "lsTaxiRules.startupRoundsDesc": "Desactivado por defecto. Activado: el draft inicial suma una ronda por cada lugar de taxi, al final. En esas rondas solo se pueden elegir jugadores aptos para la escuadra taxi (novatos), y cada selección va directamente a la escuadra taxi. Solo se puede cambiar antes de que empiece el draft inicial.",
   "lsTaxiRules.maxYearsDesc": "Se cuentan las temporadas terminadas, en cualquier equipo. Cuando se agotan, el jugador pasa al banquillo al empezar la siguiente temporada y no puede volver. Cualquier comisionado puede cambiarlo.",
   "lsTaxiRules.maxYears.one": "{{n}} temporada",
   "lsTaxiRules.maxYears.other": "{{n}} temporadas",

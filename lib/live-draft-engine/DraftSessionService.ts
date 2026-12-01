@@ -72,6 +72,8 @@ import { DRAFT_ROSTER_CONFIGURATION_CLIENT_MESSAGE } from '@/lib/league/roster-c
 import { getEffectiveLeagueRosterTemplate } from '@/lib/league/getEffectiveLeagueRosterTemplate'
 import { COMPLETED_DRAFT_SESSION_STATUS, CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { CUSTOM_TIMER_MAX_SECONDS } from '@/lib/draft/draftSettingsPolicy'
+import { isPlainStartupDraftLabel } from '@/lib/taxi/startupTaxiRounds'
+import { loadStartupTaxiRounds } from '@/lib/taxi/loadStartupTaxiRounds'
 import {
   buildSleeperUserToRosterIdMap,
   remapSleeperMirrorPickRosterIds,
@@ -689,6 +691,16 @@ export async function buildSessionSnapshot(
     }
   }
 
+  /*
+   * Startup taxi rounds (lib/taxi/startupTaxiRounds.ts): the room labels them and opens the pool on rookies. Read only
+   * for an unfinished plain startup draft, so every other room's snapshot pays nothing for it.
+   */
+  let taxiRounds: number[] | undefined
+  if (!devy && !c2c && session.status !== 'completed' && isPlainStartupDraftLabel(session.draftModeLabel)) {
+    const rounds = await loadStartupTaxiRounds(leagueId, session)
+    if (rounds.length > 0) taxiRounds = rounds
+  }
+
   let keeper: KeeperSessionSnapshot | undefined
   const rawKeeperConfig = session.keeperConfig ?? (session as any).keeperConfig
   const rawKeeperSelections = session.keeperSelections ?? (session as any).keeperSelections
@@ -774,6 +786,7 @@ export async function buildSessionSnapshot(
     sleeperDraftId: session.sleeperDraftId ?? null,
     keeper,
     devy,
+    ...(taxiRounds ? { taxiRounds } : {}),
     commissionerAiDraft,
     c2c,
     draftModeLabel: (session as { draftModeLabel?: string | null }).draftModeLabel ?? null,

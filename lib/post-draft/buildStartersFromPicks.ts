@@ -21,6 +21,8 @@ export interface DraftPickForLineup {
   playerName: string
   position: string
   team?: string | null
+  /** Drafted in a startup TAXI round (lib/taxi/startupTaxiRounds.ts): goes to the taxi squad, never a starter or bench spot. */
+  taxi?: boolean
 }
 
 type StarterSlotInstance = {
@@ -87,7 +89,10 @@ export function buildLineupSectionsFromPicks(
 ): LineupSectionsFromPicks {
   const placed = new Set<number>()
   const starterInstances = expandStarterSlots(template)
-  const validPicks = picks.filter((p) => (p.playerId ?? '').trim().length > 0)
+  const withIds = picks.filter((p) => (p.playerId ?? '').trim().length > 0)
+  // Taxi-round picks are taxi players from the moment the draft ends: they take no starter or bench spot.
+  const taxiPicks = withIds.filter((p) => p.taxi === true)
+  const validPicks = withIds.filter((p) => p.taxi !== true)
 
   for (let i = 0; i < validPicks.length; i += 1) {
     const pick = validPicks[i]!
@@ -113,7 +118,7 @@ export function buildLineupSectionsFromPicks(
     starters,
     bench,
     ir: [],
-    taxi: [],
+    taxi: taxiPicks.map(toLineupRecord),
     devy: [],
   }
 }
