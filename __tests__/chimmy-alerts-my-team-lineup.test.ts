@@ -50,9 +50,17 @@ describe('the lineup alerts answer from My Team', () => {
     expect(findLineupIssues(out, () => false)).toEqual([])
   })
 
-  it('an empty seat, a ruled-out starter and an unpriced starter are each flagged; an unpriced one gives no swap', () => {
+  it('an empty seat, a ruled-out starter and a starter on a bye are each flagged; an unpriced one gives no swap', () => {
     const out = lineupOptimizationFromMyTeam(
-      data([slot('RB', null), slot('WR', player('2', 'WR', 12, { ruledOut: true, injuryStatus: 'Out' })), slot('TE', player('4', 'TE', null))], [player('5', 'TE', 7)]),
+      data(
+        [
+          slot('RB', null),
+          slot('WR', player('2', 'WR', 12, { ruledOut: true, injuryStatus: 'Out' })),
+          slot('TE', player('4', 'TE', null)),
+          slot('K', player('6', 'K', 8, { onBye: true, kickoff: null })),
+        ],
+        [player('5', 'TE', 7)],
+      ),
       NOW,
     )
     if (out.status !== 'ready') throw new Error('expected ready')
@@ -63,6 +71,9 @@ describe('the lineup alerts answer from My Team', () => {
     const kinds = findLineupIssues(out, () => false).map((i) => i.kind)
     expect(kinds).toEqual(expect.arrayContaining(['empty_slots', 'no_projection', 'ruled_out']))
     expect(kinds).not.toContain('reshuffle')
+    // The bye is named; the unpriced TE whose team plays is our gap, not his, and is not.
+    const named = findLineupIssues(out, () => false).flatMap((i) => (i.kind === 'no_projection' ? [i.player.playerId] : []))
+    expect(named).toEqual(['6'])
   })
 
   it('no alert from a lineup My Team cannot answer honestly: an unidentified starter, best ball, no projections', () => {

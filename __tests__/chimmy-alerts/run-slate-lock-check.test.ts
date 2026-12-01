@@ -101,8 +101,8 @@ describe('slate lock check — the rules', () => {
     const issues = [
       { kind: 'empty_slots' as const, count: 1 },
       { kind: 'ruled_out' as const, player: player('9', 'Hurt Guy', 'GB', { injury: 'Out' }) },
-      { kind: 'no_projection' as const, player: player('8', 'No Proj', 'GB') },
-      { kind: 'no_projection' as const, player: player('7', 'Sunday Guy', 'BUF') },
+      { kind: 'no_projection' as const, reason: 'no_team' as const, player: player('8', 'No Proj', 'GB') },
+      { kind: 'no_projection' as const, reason: 'no_team' as const, player: player('7', 'Sunday Guy', 'BUF') },
     ]
     expect(slateIssues(issues, inTnf, { includeEmptySlots: true }).map((i) => i.kind)).toEqual(['empty_slots', 'no_projection'])
     expect(slateIssues(issues, inTnf, { includeEmptySlots: false }).map((i) => i.kind)).toEqual(['no_projection'])

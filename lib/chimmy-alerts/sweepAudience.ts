@@ -26,6 +26,8 @@ type SweepTopAlert = {
   title: string
   leagueId?: string | null
   metadata?: Record<string, unknown>
+  /** His lock — the detector's `urgencyDeadlineAt`, which is his own kickoff when the schedule has one. */
+  urgencyDeadlineAt?: string | null
 }
 
 /** yyyy-mm-dd in America/New_York. */
@@ -50,7 +52,7 @@ export function alertPlayerName(top: SweepTopAlert): string | null {
 }
 
 /**
- * `injured-starter:<player>:<designation>:<yyyy-mm-dd>` — the sourceKey prefix; the dispatcher appends `:<userId>`.
+ * `injured-starter:<player>:<designation>:<yyyy-mm-dd | game-yyyy-mm-dd>` — the sourceKey prefix; the dispatcher appends `:<userId>`.
  *
  * ⚠ THE DAY IS THE US EASTERN DATE, NOT THE UTC ONE (2026-10-08). With every sport on the sweep, a
  * 7:30pm ET tip-off is told at 6pm ET — and at 8pm ET the UTC date rolls over, so a UTC-day key
@@ -59,7 +61,19 @@ export function alertPlayerName(top: SweepTopAlert): string | null {
 export function injuredStarterDedupeKey(top: SweepTopAlert, now: Date): string {
   const name = alertPlayerName(top)
   const designation = typeof top.metadata?.designation === 'string' ? (top.metadata.designation as string) : 'flagged'
-  const day = easternDay(now)
+  /*
+   * 🛑 ONCE PER GAME, NOT ONCE PER DAY, WHEN WE KNOW THE GAME (owner report, 2026-11-29: alerts "when
+   * there is no status update"). A starter ruled Out on Wednesday for Sunday's game was told again on
+   * Thursday, Friday, Saturday and Sunday — the same fact five times, because the key rolled over
+   * with the calendar. Keyed on his kickoff's Eastern date, the same designation for the same game is
+   * said once; a change of designation is a new key and goes out, and the near-lock final call
+   * (`<key>:final`) is untouched. Without a kickoff the day bucket stands, as before.
+   */
+  const kickoff = top.urgencyDeadlineAt ? new Date(top.urgencyDeadlineAt) : null
+  const day =
+    kickoff && Number.isFinite(kickoff.getTime()) && kickoff.getTime() > now.getTime()
+      ? `game-${easternDay(kickoff)}`
+      : easternDay(now)
   return `injured-starter:${name ? slug(name) : (top.leagueId ?? 'all')}:${slug(designation)}:${day}`
 }
 

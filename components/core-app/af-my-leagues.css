@@ -512,6 +512,23 @@
   color: var(--good);
 }
 
+.af-ml-standing {
+  flex: 0 0 auto;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 3px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.af-ml-standing[data-tone='good'] { background-color: var(--good-soft); color: var(--good); }
+.af-ml-standing[data-tone='warn'] { background-color: var(--warn-soft); color: var(--warn); }
+.af-ml-standing[data-tone='bad'] { background-color: var(--bad-soft); color: var(--bad); }
+/* A league you are out of steps back, so the ones still in play stand out. */
+.af-ml-card:has(.af-ml-standing[data-kind='chopped']),
+.af-ml-card:has(.af-ml-standing[data-kind='out']) { opacity: 0.72; }
+
 .af-ml-card-body {
   display: flex;
   flex-direction: column;
