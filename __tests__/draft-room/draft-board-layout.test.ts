@@ -8,21 +8,18 @@ import { describe, expect, it } from 'vitest'
 const root = resolve(__dirname, '..', '..')
 
 describe('draft board layout — snake/linear single header row', () => {
-  it('DraftRoomPageClient: DraftTeamStrip only for auction (avoids duplicate manager strip)', () => {
+  it('DraftRoomPageClient: no team strip above any board; the board headers carry the managers', () => {
     const src = readFileSync(
       resolve(root, 'components/app/draft-room/DraftRoomPageClient.tsx'),
       'utf8',
     )
-    // Every render of the strip must sit directly inside an auction-only branch. The earlier
-    // form of this test only checked that an auction comparison appeared somewhere above the
-    // first `<DraftTeamStrip`, which an unrelated `isAuctionDraft` declaration satisfied while
-    // snake rooms rendered the strip AND the board's own team header.
-    const renders = [...src.matchAll(/<DraftTeamStrip\b/g)].map((m) => m.index ?? -1)
-    expect(renders.length).toBeGreaterThan(0)
-    for (const at of renders) {
-      const before = src.slice(Math.max(0, at - 400), at)
-      expect(before).toMatch(/draftType === 'auction' \? \(\s*<div[^>]*>\s*$/)
-    }
+    // Snake and linear dropped it first (their sticky header has the managers). Auction followed on
+    // 2026-12-01: its column headers now show money left, max bid and who is nominating, and the strip
+    // only took the board's height ("the full draft board doesn't show").
+    expect(src).not.toMatch(/<DraftTeamStrip\b/)
+    const board = readFileSync(resolve(root, 'components/app/draft-room/DraftBoard.tsx'), 'utf8')
+    expect(board).toContain('auction-board-team-money')
+    expect(board).toContain('auction-board-nominating')
   })
 
   it('DraftBoard team header carries what the strip showed for snake/linear', () => {

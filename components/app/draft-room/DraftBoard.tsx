@@ -98,6 +98,10 @@ type DraftBoardProps = {
   onCommissionerEditPick?: (overall: number) => void
   /** Tap a filled tile to open that player's card. */
   onOpenPlayer?: (overall: number) => void
+  /** Auction only: each team's money left, max bid and open spots, for the column headers. */
+  auctionTeamLines?: ReadonlyArray<{ rosterId: string; left: number; max: number | null; spots: number | null }> | null
+  /** Auction only: the team nominating now, marked in its column header. */
+  auctionOnClockRosterId?: string | null
   /** Live draft pool rows by player id — enriches tiles only; does not change stored picks */
   poolPlayerById?: Record<string, DraftRoomDisplayPlayerLike>
   /** overall → (overall − market ADP), only for picks worth a steal/reach badge. See lib/draft-room/draftPulse. */
@@ -226,6 +230,8 @@ function DraftBoardInner({
   onOpenTradeHistory,
   onViewCellTradeHistory,
   canCommissionerEditPicks = false,
+  auctionTeamLines = null,
+  auctionOnClockRosterId = null,
   onCommissionerEditPick,
   onOpenPlayer,
   presentationVariant = 'default',
@@ -547,9 +553,15 @@ function DraftBoardInner({
       ? [navigation.round]
       : Array.from({ length: rounds }, (_, index) => index + 1)
 
+  // Every roster spot, as Sleeper's auction board shows it (owner, 2026-12-01: "the full draft board
+  // doesn't show, just every pick"); a team that bought past the roster size still shows all it bought.
   const auctionMaxRows = useMemo(
-    () => Math.max(1, ...auctionColumns.map((column) => column.picks.length)),
-    [auctionColumns],
+    () => Math.max(1, rounds, ...auctionColumns.map((column) => column.picks.length)),
+    [auctionColumns, rounds],
+  )
+  const auctionLineByRoster = useMemo(
+    () => new Map((auctionTeamLines ?? []).map((line) => [line.rosterId, line])),
+    [auctionTeamLines],
   )
 
   const boardModeLabel = describeBoardMode(draftType, thirdRoundReversal, orderSourceLabel, t, reversalRound)
@@ -728,7 +740,7 @@ function DraftBoardInner({
         data-testid="draft-board-round-label"
       >
         {draftType === 'auction'
-          ? 'Purchases are grouped by manager and update as the bidding room resolves each nomination.'
+          ? 'Every team’s roster spots, filled as players are sold, with money left and max bid.'
           : viewMode === 'all'
             ? `All rounds (${rounds}) • ${currentRoundDirection}`
             : `${navigation.label} • ${currentRoundDirection}`}
@@ -755,16 +767,35 @@ function DraftBoardInner({
                   style={{ borderColor: withAlpha(column.tintHex, 0.18) }}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-white/38">
-                      Slot {column.slot}
-                    </span>
+                    <p className="min-w-0 truncate text-sm font-semibold text-white">
+                      {column.displayName}
+                      {currentUserRosterId && column.rosterId === currentUserRosterId ? <span className="ml-1 text-[10px] font-bold uppercase text-cyan-300">You</span> : null}
+                    </p>
                     <span
-                      className="h-2.5 w-2.5 rounded-full"
+                      className="h-2.5 w-2.5 shrink-0 rounded-full"
                       style={{ backgroundColor: withAlpha(column.tintHex, 0.95) }}
                       aria-hidden
                     />
                   </div>
-                  <p className="mt-1 truncate text-sm font-semibold text-white">{column.displayName}</p>
+                  {(() => {
+                    // Money left and max bid per team, the numbers an auction is decided on.
+                    const line = auctionLineByRoster.get(column.rosterId)
+                    if (!line) return null
+                    return (
+                      <p className="mt-1 flex items-baseline justify-between gap-2 text-[11px] text-white/60" data-testid="auction-board-team-money">
+                        <span>
+                          <b className="text-[14px] font-extrabold text-emerald-300">${line.left}</b> left
+                        </span>
+                        {line.max != null ? <span>max ${line.max}</span> : null}
+                      </p>
+                    )
+                  })()}
+                  <p className="mt-0.5 flex items-center justify-between gap-1 text-[10px] uppercase tracking-[0.12em] text-white/38">
+                    <span>{column.picks.length} / {Math.max(rounds, column.picks.length)} spots</span>
+                    {auctionOnClockRosterId && column.rosterId === auctionOnClockRosterId ? (
+                      <span className="rounded-full bg-amber-400 px-1.5 py-px text-[9px] font-extrabold tracking-[0.08em] text-[#1a1203]" data-testid="auction-board-nominating">Nominating</span>
+                    ) : null}
+                  </p>
                   {column.tribe ? <SurvivorTribeBadge tribe={column.tribe} className="mt-1 max-w-full" /> : null}
                 </div>
 
@@ -775,9 +806,10 @@ function DraftBoardInner({
                       return (
                         <div
                           key={`${column.rosterId}-open-${index + 1}`}
-                          className="flex min-h-[60px] items-end rounded-lg border border-dashed border-white/[0.08] bg-[#0d1424]/90 px-2 py-1.5 text-[11px] text-white/30"
+                          className="flex min-h-[44px] items-center rounded-lg border border-dashed border-white/[0.07] bg-[#0d1424]/70 px-2 text-[11px] text-white/25"
+                          data-testid="auction-board-open-spot"
                         >
-                          Open slot {index + 1}
+                          {index + 1}
                         </div>
                       )
                     }

@@ -26,7 +26,7 @@ import { useCommissionerActions } from '@/hooks/useCommissionerActions'
 import { DraftRoomSettingsModal } from '@/components/app/draft-room/DraftRoomSettingsModal'
 import { queueNameKey } from '@/components/app/draft-room/QueuePanel'
 import { DraftBoard } from '@/components/app/draft-room/DraftBoard'
-import { DraftTeamStrip, type DraftTeamStripTeamMeta } from '@/components/app/draft-room/DraftTeamStrip'
+import type { DraftTeamStripTeamMeta } from '@/components/app/draft-room/DraftTeamStrip'
 import { PickTradeHistoryModal } from '@/components/app/draft-room/PickTradeHistoryModal'
 import { useEntitlements } from '@/hooks/useEntitlements'
 import { useTokenBalance } from '@/hooks/useTokenBalance'
@@ -60,6 +60,7 @@ import { DraftDayShow } from '@/components/draft-day/DraftDayShow'
 import { DraftIntroGate } from '@/components/draft/DraftIntroGate'
 import type { DraftAiOverlaySignal, PlayerEntry } from '@/components/app/draft-room/PlayerPanel'
 import type { AuctionSpotlightPanelProps } from '@/components/app/draft-room/AuctionSpotlightPanel'
+import { buildAuctionTeamLines } from '@/lib/draft-room/auctionTeamLines'
 import type { RoundOneAnnouncementQueueItem } from '@/lib/draft-room/resolvePickAnnouncementAssets'
 import { resolvePickAnnouncementAssets, roundOneAnnouncementKey } from '@/lib/draft-room/resolvePickAnnouncementAssets'
 import { fillPickHeadshotsFromPool } from '@/lib/draft-room/fillPickHeadshotsFromPool'
@@ -4533,6 +4534,11 @@ export function DraftRoomPageClient({
   }
 
   const auctionSnapshot = (session as any).auction
+  // The board's column headers read the same budget / max-bid maths as the bid box.
+  const auctionBoardTeamLines =
+    draftRoomState.isAuction && auctionSnapshot
+      ? buildAuctionTeamLines({ auction: auctionSnapshot, rosterSize: session.rounds ?? null, picks: session.picks ?? null })
+      : null
   const isDraftCompleted = draftRoomState.isDraftCompleted
   // One props object for the auction stage, its Teams tab and the phone bid dock, so the three can
   // never disagree about budgets, max bid or whether the viewer may bid.
@@ -5600,20 +5606,8 @@ export function DraftRoomPageClient({
               the on-the-clock cell in DraftBoard now carry that information. */}
           <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1.5">
             <div className="flex min-h-[120px] min-w-0 flex-1 flex-col overflow-hidden lg:min-h-0">
-              {/* Auction only: snake/linear boards carry the same managers in their sticky
-                  column header (avatars, you, on-clock, orphan), so a strip here duplicated it. */}
-              {session.draftType === 'auction' ? (
-                <div className="shrink-0">
-                  <DraftTeamStrip
-                    teamCount={safeBoardTeamCount}
-                    slotOrder={slotOrder}
-                    teamMetaByRoster={teamMetaByRoster}
-                    currentUserRosterId={currentUserRosterId ?? null}
-                    onClockRosterId={currentPick?.rosterId ?? null}
-                    canInvite={isCommissioner}
-                  />
-                </div>
-              ) : null}
+              {/* No team strip above the board: every board now carries its managers in its own column header —
+                  snake and linear in the sticky header, auction with money left, max bid and who is nominating. */}
               {/*
                 🛑 NO `overscroll-contain` HERE (owner + a member report, 2026-11-24: "couldn't scroll the
                 draft board on phone or PC"). This box sits INSIDE the real scroller, the shell's
@@ -5628,6 +5622,8 @@ export function DraftRoomPageClient({
                 <DraftBoard
                   picks={boardPicks}
                   slotOrder={slotOrder}
+                  auctionTeamLines={auctionBoardTeamLines}
+                  auctionOnClockRosterId={currentPick?.rosterId ?? null}
                   tradedPicks={(session as any).tradedPicks ?? []}
                   teamCount={safeBoardTeamCount}
                   rounds={safeBoardRounds}
