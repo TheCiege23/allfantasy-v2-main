@@ -1000,3 +1000,17 @@ describe('unsaved plan and backup edits hold the deploy reload', () => {
     }
   })
 })
+
+describe('an empty taxi squad in season (owner, 2026-12-01)', () => {
+  it('shows the league\'s open taxi spots instead of no section at all', () => {
+    const { getByTestId } = render(<MyTeam data={data({ taxiSlots: 3 })} />)
+    const section = getByTestId('my-team-taxi-empty')
+    expect(section.querySelectorAll('li[data-empty="true"]')).toHaveLength(3)
+    expect(section.textContent).toContain('3 open spots')
+  })
+
+  it('no taxi spots: still nothing', () => {
+    const { queryByTestId } = render(<MyTeam data={data({ taxiSlots: 0 })} />)
+    expect(queryByTestId('my-team-taxi-empty')).toBeNull()
+  })
+})
