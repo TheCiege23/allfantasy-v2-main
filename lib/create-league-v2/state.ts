@@ -100,6 +100,8 @@ export interface DynastySetupState {
   devyRoundsEnabled: boolean
   /** Plain dynasty: a veterans draft, then a rookie draft (lib/draft-defaults/startupRookieDraft.ts). */
   splitStartupDraft?: boolean
+  /** Plain dynasty: one extra startup round per taxi spot, taxi-eligible only, placed on taxi (lib/taxi/startupTaxiRounds.ts). Off by default. */
+  startupTaxiRounds?: boolean
   devyRoundCount: number
   /**
    * Devy / C2C: one merged startup draft instead of a pro draft then a college draft. Off by default

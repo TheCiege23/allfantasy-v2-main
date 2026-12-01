@@ -17,11 +17,12 @@ import type { TaxiRulesView } from '@/lib/taxi/taxiRulesService'
 const fill = (s: string, vars: Record<string, string | number>) =>
   Object.entries(vars).reduce((acc, [k, v]) => acc.split(`{{${k}}}`).join(String(v)), s)
 
-type Draft = { maxYears: string; autoPlaceRookies: boolean; enforced: boolean; lockAfterWeek: string; promotionDeadlineWeek: string; lockBehavior: 'once_promoted_no_return' | 'free_move'; inSeasonMoves: boolean; postseasonMoves: boolean }
+type Draft = { maxYears: string; autoPlaceRookies: boolean; startupTaxiRounds: boolean; enforced: boolean; lockAfterWeek: string; promotionDeadlineWeek: string; lockBehavior: 'once_promoted_no_return' | 'free_move'; inSeasonMoves: boolean; postseasonMoves: boolean }
 
-const toDraft = (rules: TaxiMoveRules, enforced: boolean, maxYears: number | null, autoPlaceRookies: boolean): Draft => ({
+const toDraft = (rules: TaxiMoveRules, enforced: boolean, maxYears: number | null, autoPlaceRookies: boolean, startupTaxiRounds: boolean): Draft => ({
   maxYears: maxYears == null ? 'none' : String(maxYears),
   autoPlaceRookies,
+  startupTaxiRounds,
   enforced,
   lockAfterWeek: rules.lockAfterWeek != null ? String(rules.lockAfterWeek) : '',
   promotionDeadlineWeek: rules.promotionDeadlineWeek != null ? String(rules.promotionDeadlineWeek) : '',
@@ -32,7 +33,7 @@ const toDraft = (rules: TaxiMoveRules, enforced: boolean, maxYears: number | nul
 
 export function TaxiRulesPanel({ leagueId }: { leagueId: string }) {
   const { t } = useOptionalLanguage()
-  const ids = { years: useHydrationSafeId(), autoPlace: useHydrationSafeId(), enforce: useHydrationSafeId(), lock: useHydrationSafeId(), promo: useHydrationSafeId(), behavior: useHydrationSafeId(), inSeason: useHydrationSafeId(), post: useHydrationSafeId() }
+  const ids = { years: useHydrationSafeId(), autoPlace: useHydrationSafeId(), startupRounds: useHydrationSafeId(), enforce: useHydrationSafeId(), lock: useHydrationSafeId(), promo: useHydrationSafeId(), behavior: useHydrationSafeId(), inSeason: useHydrationSafeId(), post: useHydrationSafeId() }
   const url = `/api/leagues/${encodeURIComponent(leagueId)}/taxi-rules`
   const [view, setView] = useState<TaxiRulesView | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
@@ -46,7 +47,7 @@ export function TaxiRulesPanel({ leagueId }: { leagueId: string }) {
       const data = (await res.json()) as TaxiRulesView | { applies: false }
       if (!data.applies) return
       setView(data)
-      setDraft(toDraft(data.rules, data.enforced, data.maxYears, data.autoPlaceRookies !== false))
+      setDraft(toDraft(data.rules, data.enforced, data.maxYears, data.autoPlaceRookies !== false, data.startupTaxiRounds === true))
     } catch {
       // A settings card: the page renders without it.
     }
@@ -71,6 +72,8 @@ export function TaxiRulesPanel({ leagueId }: { leagueId: string }) {
         body: JSON.stringify({
           maxYears: draft.maxYears === 'none' ? null : Number(draft.maxYears),
           autoPlaceRookies: draft.autoPlaceRookies,
+          // Only a change is sent: the server refuses one after the startup draft starts.
+          ...(draft.startupTaxiRounds !== (view.startupTaxiRounds === true) ? { startupTaxiRounds: draft.startupTaxiRounds } : {}),
           ...(editable
             ? {
                 enforced: draft.enforced,
@@ -162,6 +165,24 @@ export function TaxiRulesPanel({ leagueId }: { leagueId: string }) {
           />
         </span>
       </div>
+
+      {view.startupTaxiRoundsEditable || view.startupTaxiRounds ? (
+        <div className="flex min-w-0 items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <p id={idPart(ids.startupRounds, 'label')} className="text-[13px] font-semibold text-white/90">{t('lsTaxiRules.startupRounds')}</p>
+            <p id={idPart(ids.startupRounds, 'desc')} className="mt-0.5 text-[11px] leading-snug text-white/40">{t('lsTaxiRules.startupRoundsDesc')}</p>
+          </div>
+          <span data-testid="taxi-rules-startupRounds">
+            <SettingsSwitch
+              checked={draft.startupTaxiRounds}
+              onChange={(v) => set('startupTaxiRounds', v)}
+              disabled={!view.isCommissioner || !view.startupTaxiRoundsEditable || saving}
+              labelledBy={idPart(ids.startupRounds, 'label')}
+              describedBy={idPart(ids.startupRounds, 'desc')}
+            />
+          </span>
+        </div>
+      ) : null}
 
       <div className="flex min-w-0 items-center justify-between gap-3">
         <div className="min-w-0 flex-1">

@@ -76,6 +76,8 @@ export interface DraftSessionSnapshot {
   keeper?: KeeperSessionSnapshot
   /** Devy draft: which rounds are devy-only. */
   devy?: DevySessionSnapshot
+  /** Startup taxi rounds: taxi-eligible (rookie) picks only, placed on the taxi squad (lib/taxi/startupTaxiRounds.ts). */
+  taxiRounds?: number[]
   /** C2C draft: college vs pro rounds. */
   c2c?: C2CSessionSnapshot
   /** rookie | startup | supplemental | dispersal | standard — from draft session. */

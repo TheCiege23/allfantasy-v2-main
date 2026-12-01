@@ -28,6 +28,7 @@ import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSessio
 import { ANNUAL_C2C_DRAFT } from '@/lib/live-draft-engine/annualC2CDraft'
 import { filterCandidatesForPlayerPool } from '@/lib/live-draft-engine/serverRookieStatus'
 import { guardCandidates, loadStarterGuard } from '@/lib/live-draft-engine/autopickStarterGuard'
+import { playerPoolForRound, startupTaxiRoundsForDraft } from '@/lib/taxi/startupTaxiRounds'
 
 export type AiManagerAuditAction = 'draft_pick' | 'trade_accept' | 'trade_reject' | 'trade_counter' | 'trade_send' | 'trade_hold'
 
@@ -231,7 +232,7 @@ export async function executeDraftPickForOrphan(
 
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { sport: true, isDynasty: true },
+    select: { sport: true, isDynasty: true, leagueType: true, settings: true, taxiSlots: true },
   })
   if (!league) return { success: false, error: 'League not found.' }
 
@@ -240,7 +241,7 @@ export async function executeDraftPickForOrphan(
   const sessionPool = await prisma.draftSession.findFirst({
     where: { leagueId },
     orderBy: CURRENT_DRAFT_SESSION_ORDER,
-    select: { playerPool: true, draftModeLabel: true },
+    select: { playerPool: true, draftModeLabel: true, rounds: true, devyConfig: true, c2cConfig: true },
   })
   if (sessionPool?.draftModeLabel === ANNUAL_C2C_DRAFT) {
     const { submitBestAvailableAutopickForExpiredTimer } = await import('@/lib/live-draft-engine/autopickBestAvailableSubmit')
@@ -255,7 +256,21 @@ export async function executeDraftPickForOrphan(
   }
   const pool = await getPlayerPoolForLeague(leagueId, sport, { limit: 500 })
   // Pick validation refuses an ineligible `auto` pick in a rookies-only / veterans-only draft.
-  const eligiblePool = await filterCandidatesForPlayerPool(leagueId, sessionPool?.playerPool, pool, (p) => ({
+  // A taxi round is rookies-only (lib/taxi/startupTaxiRounds.ts), and a refused auto pick would be retried.
+  const enabledConfig = (c: unknown) => Boolean(c && typeof c === 'object' && (c as { enabled?: unknown }).enabled === true)
+  const taxiRounds = sessionPool
+    ? startupTaxiRoundsForDraft({
+        settings: league.settings,
+        leagueType: league.leagueType,
+        isDynasty: league.isDynasty,
+        taxiSlots: league.taxiSlots,
+        draftModeLabel: sessionPool.draftModeLabel,
+        rounds: sessionPool.rounds,
+        collegeRoundsEnabled: enabledConfig(sessionPool.devyConfig) || enabledConfig(sessionPool.c2cConfig),
+      })
+    : []
+  const roundPool = playerPoolForRound(sessionPool?.playerPool, snapshot.currentPick.round, taxiRounds)
+  const eligiblePool = await filterCandidatesForPlayerPool(leagueId, roundPool, pool, (p) => ({
     playerName: p.full_name,
   }))
   // The pool row's id, kept beside the drafter's name-only candidates: the pick is submitted with it.
