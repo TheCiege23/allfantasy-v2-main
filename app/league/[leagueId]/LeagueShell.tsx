@@ -119,6 +119,7 @@ import { WhatsNextPanel } from '@/components/league/whats-next/WhatsNextPanel'
 import type { ImportedLeagueLike } from '@/lib/league/whats-next/adapters'
 import { NativeMatchupScreen } from '@/components/league/native/screens/NativeMatchupScreen'
 import { NativeLineupScreen } from '@/components/league/native/screens/NativeLineupScreen'
+import { DraftRecapCard } from '@/components/league/native/DraftRecapCard'
 import { NativeWaiversScreen } from '@/components/league/native/screens/NativeWaiversScreen'
 import { NativeTradesScreen } from '@/components/league/native/screens/NativeTradesScreen'
 import { NativeLeaguePageScreen } from '@/components/league/native/screens/NativeLeaguePageScreen'
@@ -2790,6 +2791,8 @@ function LeagueTabRouter({
     case 'draft':
       if (isPredraftLifecycle) return oneLeagueDraft(renderPredraftDraftSetup())
       return oneLeagueDraft(
+        <>
+        <DraftRecapCard leagueId={leagueId} />
         <DraftTab
           league={selectedLeague}
           teams={teamSlots}
@@ -2800,7 +2803,8 @@ function LeagueTabRouter({
           seasonSnapshot={seasonSnapshot}
           standingsPresentation={leagueDashboard.standings}
           onOpenLeagueSettings={onOpenLeagueSettingsModal}
-        />,
+        />
+        </>,
       )
     case 'redraft':
       return <RedraftTab leagueId={leagueId} idpLeagueUi={idpLeagueActive} />

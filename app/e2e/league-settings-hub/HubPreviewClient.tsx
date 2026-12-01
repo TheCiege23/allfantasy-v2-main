@@ -249,6 +249,8 @@ export function HubPreviewClient({
         onLeaveLeague: importedFrom ? undefined : () => {},
         onCopy: () => {},
         onScheduleConnectedDrafts: async () => null,
+        // The stat sheet opens only with a writer; the preview accepts every save and changes nothing.
+        ...(commish ? { onSetScoringRule: async () => ({ error: null }) } : {}),
       }}
     />
   )

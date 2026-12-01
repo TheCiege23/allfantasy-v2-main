@@ -9,6 +9,7 @@
  */
 
 import { Component, createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import CommissionerWaiverControls from '@/components/waivers/CommissionerWaiverControls'
 import { createPortal } from 'react-dom'
 import { QRCodeSVG } from 'qrcode.react'
 import { PaidBadge } from '@/components/league/dues/PaidBadge'
@@ -1097,12 +1098,18 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
         <Card id="members" title="Member Settings" sub="Pick a team: lock its roster, edit its lineup and record, add or drop players.">
           <CommissionerMemberTools leagueId={data.leagueId} onOpenEditor={cb.onOpenEditor} />
         </Card>
+        <Card id="waiverrun" title="Waivers" sub="Run the waiver pass now instead of waiting for the next scheduled run, or pause claims.">
+          <div className="af-lsh-card-body" data-testid="hub-waiver-run">
+            <CommissionerWaiverControls leagueId={data.leagueId} />
+          </div>
+        </Card>
         <Card id="draftreset" title="Draft">
           <ResetDraftAction leagueId={data.leagueId} />
         </Card>
         {needsCard}
         <Card id="afcommish" title="AllFantasy Commissioner" sub="Tools only AllFantasy has.">
-          <HubLinks links={SEASON_LINKS.filter((l) => l.testid !== 'hub-edit-lineups' && l.testid !== 'hub-lock-roster')} cb={cb} />
+          {/* Lock a roster stays listed here too: inside Member Settings it was not found (owner, 2026-12-01). */}
+          <HubLinks links={SEASON_LINKS.filter((l) => l.testid !== 'hub-edit-lineups')} cb={cb} />
           <HubLinks links={SCHEDULE_LINKS.filter((l) => l.testid !== 'hub-edit-schedule')} cb={cb} />
         </Card>
         <Card id="options" title="League options" sub="The same settings as League Setup, with the editors that change them.">

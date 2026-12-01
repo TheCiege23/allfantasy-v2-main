@@ -79,7 +79,7 @@ function installFixtureFetch(sport: HarnessSport, stage: HarnessStage) {
     // The trade builder's grade preview is a read that happens to POST.
     if (path.endsWith('/trades/grade-preview')) return json({ grade: { graded: true, letter: 'B+', partnerLetter: 'B', label: 'Fair for both', giveValue: 1200, getValue: 1300 } })
     if (path.endsWith('/trades/rosters')) return json(tradeRostersResponse(s))
-    if (path === '/api/league/roster') return json(rosterResponse(s))
+    if (path === '/api/league/roster') return json(rosterResponse(s, st))
     if (path.endsWith('/guillotine/summary')) return json(guillotineSummaryResponse())
     if (path.endsWith('/matchup-center')) return json(matchupResponse(s))
     if (path.endsWith('/future-picks')) return json(futurePicksResponse())
@@ -172,7 +172,7 @@ export default function RedraftScreensHarnessClient(props: Props) {
     scoring: 'Half PPR',
     teamCount: 12,
     season: 2026,
-    lifecycleState: stage === 'playoffs' ? 'playoffs' : 'in_season',
+    lifecycleState: stage === 'playoffs' ? 'playoffs' : stage === 'predraft' ? 'setup' : 'in_season',
     currentWeek: stage === 'playoffs' ? cfg.playoffStart : cfg.week,
     leagueType,
     leagueVariant,

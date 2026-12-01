@@ -1158,6 +1158,24 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
                       </ul>
                     </section>
                   ) : null}
+                  {/* Injured reserve and taxi spots too, so the whole roster layout is visible before the draft. */}
+                  {([
+                    ['ir', 'Injured reserve', irCapacity, 'IR'],
+                    ['taxi', 'Taxi squad', taxiCapacity, 'TX'],
+                  ] as const).map(([key, title, cap, pill]) =>
+                    cap ? (
+                      <section key={key} className="nls-card nls-card-flush" aria-label={title} data-testid={`lineup-predraft-${key}`}>
+                        <h3 className="nls-label nls-card-head"><span>{title}</span><span>{cap} {cap === 1 ? 'spot' : 'spots'}</span></h3>
+                        <ul className="nls-rows">
+                          {Array.from({ length: cap }, (_, i) => (
+                            <li key={`pre-${key}-${i}`}>
+                              <div className="nls-lrow nls-lrow-empty"><PosPill label={pill} /><div className="nls-player"><strong>Empty</strong></div></div>
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
+                    ) : null,
+                  )}
                 </>
               ) : lists && slots.length ? (
                 <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragId(null)} accessibility={{ announcements }}>
