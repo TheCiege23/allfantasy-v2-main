@@ -2,7 +2,7 @@
 
 import { TeamFuturePicks } from '@/components/league/TeamFuturePicks'
 import { isDynastyLeague } from '@/lib/league/isDynastyLeague'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import {
   DndContext,
@@ -799,6 +799,19 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
     const isPicked = Boolean(picked && sameTap(picked, tap))
     const tapTarget = tapState(tap)
     const reasonId = reason ? `nls-lock-${kind}-${slotIndex ?? id}` : undefined
+    const cardPlayer = { id: p?.id ?? id, name: p?.name, position: p?.position, team: p?.team, imageUrl: p?.headshotUrl ?? p?.imageUrl }
+    /*
+     * Sleeper: tapping a lineup row lists who can fill that slot (owner, 2026-12-01: "when I click the player
+     * slot, it opens the player card … show me the available players for that roster slot"). The list is the
+     * same swap list the Move button opens. Taps on the name, photo, badge or any button keep their own job.
+     */
+    const rowOpensSwap = editable && !picked && !isLocked && (kind === 'starter' || (kind === 'bench' && Boolean(id)))
+    const onRowClick = rowOpensSwap
+      ? (e: ReactMouseEvent) => {
+          if ((e.target as HTMLElement).closest('button, a, input, select, .nls-swapper')) return
+          setMove(moving ? null : kind === 'starter' ? { kind: 'starter', slotIndex: slotIndex ?? 0 } : { kind: 'bench', playerId: id })
+        }
+      : undefined
     const cells = (
       <>
         {editable ? <span className="nls-drag-cell">{id && !isLocked ? <DragHandle id={id} name={p?.name ?? 'player'} /> : null}</span> : null}
@@ -815,20 +828,29 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
           <PosPill label={rdPill ?? pill} tone={rdPill ?? (kind === 'starter' ? slot?.label : pill)} />
         )}
         <PlayerCell
-          tappable={editable || Boolean(p)}
+          // Editable and nothing selected: the row itself opens the swap list (Sleeper), so the cell is
+          // not one big button; only the name and photo open the card. Read-only, or finishing a
+          // two-tap move, the cell stays one tap target.
+          tappable={editable ? Boolean(picked) : Boolean(p)}
           picked={isPicked}
           label={tapLabel({ name: p?.name, empty: !id, slot: pill, picked: isPicked, target: tapTarget, waiting: Boolean(picked) })}
           disabled={saving}
-          // While a badge is selected, a tap anywhere on a row finishes the move. Otherwise the
-          // name opens the player card (an empty slot has no card, so it is selected instead).
-          onTap={(el) => (editable && (picked || !p) ? onTap(tap) : openCard({ id: p?.id ?? id, name: p?.name, position: p?.position, team: p?.team, imageUrl: p?.headshotUrl ?? p?.imageUrl }, el))}
-          refAttrs={p ? openCard.refAttrs({ id: p.id ?? id, name: p.name, position: p.position, team: p.team, imageUrl: p.headshotUrl ?? p.imageUrl }) : undefined}
+          onTap={(el) => (editable ? onTap(tap) : openCard(cardPlayer, el))}
+          refAttrs={p && !editable ? openCard.refAttrs(cardPlayer) : undefined}
         >
           <span className="nls-pl" data-media={showMedia || undefined}>
-            {showMedia ? <PlayerAvatar name={p?.name} headshotUrl={p?.headshotUrl ?? p?.imageUrl} teamLogoUrl={p?.teamLogoUrl} team={p?.team} sport={league.sport} empty={!p} /> : null}
+            {showMedia ? (
+              editable && !picked && p ? (
+                <button type="button" className="nls-avatarbtn" onClick={(e) => openCard(cardPlayer, e.currentTarget)} aria-label={`Open ${p.name ?? 'player'} player card`} data-testid="lineup-avatar-card" tabIndex={-1}>
+                  <PlayerAvatar name={p.name} headshotUrl={p.headshotUrl ?? p.imageUrl} teamLogoUrl={p.teamLogoUrl} team={p.team} sport={league.sport} />
+                </button>
+              ) : <PlayerAvatar name={p?.name} headshotUrl={p?.headshotUrl ?? p?.imageUrl} teamLogoUrl={p?.teamLogoUrl} team={p?.team} sport={league.sport} empty={!p} />
+            ) : null}
             <span className="nls-pl-text">
               <strong>
-                {p?.name ?? (id ? 'Unknown player' : 'Empty')}
+                {editable && !picked && p?.name ? (
+                  <PlayerNameButton name={p.name} refAttrs={openCard.refAttrs(cardPlayer)} onOpen={(el) => openCard(cardPlayer, el)}>{p.name}</PlayerNameButton>
+                ) : p?.name ?? (id ? 'Unknown player' : 'Empty')}
                 {kind !== 'starter' && p?.position && !rdPill ? <span className="nls-player-pos"> {p.position}</span> : null}
                 <RankTag p={p} />
                 <InjuryFlag status={p?.injuryStatus} />
@@ -903,7 +925,7 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
       </>
     )
     return (
-      <li key={`${kind}-${slotIndex ?? id}`}>
+      <li key={`${kind}-${slotIndex ?? id}`} onClick={onRowClick} data-row-swap={rowOpensSwap || undefined} data-testid={rowOpensSwap ? 'lineup-row' : undefined}>
         {kind === 'starter' && editable ? (
           <DropZone id={`slot:${slotIndex}`} className="nls-lrow" row moving={moving || isPicked} state={dragId ? dropState({ kind: 'starter', slotIndex: slotIndex ?? 0 }) : tapTarget}>
             {cells}
@@ -951,7 +973,11 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
     if (!lists) return null
     if (kind === 'starter' && slotIndex != null) {
       const slot = slots[slotIndex]
-      const candidates = buildSwapCandidates({ lists, slot, slotIndex, players }).filter((c) => c.badge !== 'IR' && c.badge !== 'TX' && c.badge !== 'DV')
+      // Only players who can legally fill this slot, best projection first, as Sleeper lists them.
+      const candidates = buildSwapCandidates({ lists, slot, slotIndex, players })
+        .filter((c) => c.badge !== 'IR' && c.badge !== 'TX' && c.badge !== 'DV')
+        .filter((c) => tryMove(c.id, { kind: 'starter', slotIndex })?.ok)
+        .sort((a, b) => (players[b.id]?.projectedPoints ?? -Infinity) - (players[a.id]?.projectedPoints ?? -Infinity))
       return (
         <div className="nls-swapper">
           <p className="nls-swapper-title"><span>Swap into {slot.label}</span></p>

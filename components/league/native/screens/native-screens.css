@@ -753,3 +753,9 @@
 .nls-lp-story-title { margin: 6px 0 8px; font-size: 17px; line-height: 1.3; color: var(--text); }
 .nls-lp-story-lines { margin: 12px 0 0; padding-left: 18px; color: var(--text2); font-size: 14px; line-height: 1.7; }
 .nls-lp-story-lines + .nls-btn { margin-top: 12px; }
+
+/* Sleeper's lineup tap: an editable row opens its swap list; the name and photo open the card. */
+li[data-row-swap] > .nls-lrow { cursor: pointer; }
+li[data-row-swap] > .nls-lrow:hover { background: var(--raised); }
+.nls-avatarbtn { display: inline-flex; padding: 0; border: 0; background: none; border-radius: 999px; cursor: pointer; }
+.nls-avatarbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
