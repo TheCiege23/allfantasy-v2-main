@@ -45,7 +45,8 @@ describe('League page server resilience', () => {
   })
 
   it('does not crash predraft flow when draft setup data is missing', () => {
-    expect(leaguePage).toContain('dispersalDraftInProgress={null}')
+    // The active dispersal draft is read best-effort: an unreadable one is no banner, never a broken page (2026-12-01).
+    expect(leaguePage).toContain('await DispersalDraftEngine.getActiveDraftForLeague(leagueId).catch(() => null)')
     expect(leagueShell).toContain('const renderPredraftDraftSetup = () => {')
     expect(leagueShell).toMatch(/if \(isPredraftLifecycle\) return (?:\w+\([^\n]*)?renderPredraftDraftSetup\(\)/)
   })
