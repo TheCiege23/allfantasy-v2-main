@@ -12,7 +12,7 @@
 
 import { ANNUAL_C2C_DRAFT } from '@/lib/live-draft-engine/annualC2CDraft'
 
-type DynastyDraftKind = 'combined' | 'rookie' | 'startup' | 'supplemental' | 'dispersal'
+type DynastyDraftKind = 'combined' | 'rookie' | 'startup' | 'veteran_startup' | 'supplemental' | 'dispersal'
 
 /**
  * Which dynasty draft this is. `null` for a non-dynasty league and for an imported roster
@@ -31,6 +31,9 @@ export function resolveDynastyDraftKind(
   if (mode === 'imported_rosters') return null
   if (mode === ANNUAL_C2C_DRAFT) return 'combined'
   if (mode === 'rookie') return 'rookie'
+  // A split startup's first draft (lib/draft-defaults/startupRookieDraft.ts): veterans only, the rookie draft
+  // follows. It returned null, so the room named it nothing at all (owner's test, 2026-12-01).
+  if (mode === 'startup_veteran') return 'veteran_startup'
   if (mode === 'supplemental') return 'supplemental'
   if (mode === 'dispersal') return 'dispersal'
   if (mode === '' || mode === 'standard' || mode === 'startup') return 'startup'

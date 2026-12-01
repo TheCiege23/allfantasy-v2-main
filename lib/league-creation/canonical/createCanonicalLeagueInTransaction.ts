@@ -53,6 +53,7 @@ import { planSplitStartup, STARTUP_ROOKIE_DRAFT_SETTINGS_KEY, STARTUP_VETERAN_DR
 import { dailyLineupTablesExist, defaultsToDailyLineups, withLineupMode } from '@/lib/redraft/lineupModeSwitch'
 import { DEVY_COLLEGE_SCORING_KEY } from '@/lib/c2c/collegeLineupLeague'
 import { sportOffersTePremium } from '@/lib/nfl-scoring/nflScoringSeedForCreate'
+import { STARTUP_TAXI_ROUNDS_KEY } from '@/lib/taxi/startupTaxiRounds'
 
 type Tx = Prisma.TransactionClient
 
@@ -1417,6 +1418,21 @@ export async function createCanonicalLeagueInTransaction(
     await tx.league.update({
       where: { id: league.id },
       data: { settings: { ...settings, [STARTUP_ROOKIE_DRAFT_SETTINGS_KEY]: splitStartup.state } as Prisma.InputJsonValue },
+    })
+  }
+  /*
+   * Taxi spots as startup rounds (lib/taxi/startupTaxiRounds.ts), off unless chosen: a plain dynasty league with one
+   * startup draft. The round count grows after creation (executeCanonicalLeagueCreation reads this key).
+   */
+  const startupTaxiRoundsChosen = formatId === 'dynasty' && !splitStartup &&
+    ((body.conceptSetup ?? {}) as Record<string, unknown>).startupTaxiRounds === true &&
+    ((body.conceptSetup ?? {}) as Record<string, unknown>).devyRoundsEnabled !== true
+  if (startupTaxiRoundsChosen) {
+    const current = await tx.league.findUnique({ where: { id: league.id }, select: { settings: true } })
+    const settings = current?.settings && typeof current.settings === 'object' ? (current.settings as Record<string, unknown>) : {}
+    await tx.league.update({
+      where: { id: league.id },
+      data: { settings: { ...settings, [STARTUP_TAXI_ROUNDS_KEY]: true } as Prisma.InputJsonValue },
     })
   }
   const firstDraftDevyConfig = startupPlan ? startupPlan.first.devyConfig : sessionDevyConfig

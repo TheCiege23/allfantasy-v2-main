@@ -13,6 +13,7 @@ import { buildLineupSectionsFromPicks } from '@/lib/post-draft/buildStartersFrom
 import { buildPlayerDataFromSections } from '@/lib/roster/LineupTemplateValidation'
 import { getLeagueDraftTemplatePayload } from '@/lib/league/league-draft-template-payload'
 import { toPrismaJsonInput } from '@/lib/prisma-json'
+import { loadStartupTaxiRounds } from '@/lib/taxi/loadStartupTaxiRounds'
 
 export interface AssignedPlayer {
   playerName: string
@@ -21,6 +22,8 @@ export interface AssignedPlayer {
   playerId?: string | null
   byeWeek?: number | null
   assetType?: string | null
+  /** Picked in a startup taxi round: placed on the taxi squad (lib/taxi/startupTaxiRounds.ts). */
+  taxiRound?: boolean
 }
 
 export function hasExistingLineup(playerData: unknown): boolean {
@@ -104,6 +107,8 @@ export async function finalizeRosterAssignments(
 
   const rosterPayload = await getLeagueDraftTemplatePayload(leagueId).catch(() => null)
   const rosterTemplate = rosterPayload?.template ?? null
+  // Startup taxi rounds (lib/taxi/startupTaxiRounds.ts): those picks go straight to the taxi squad.
+  const taxiRounds = await loadStartupTaxiRounds(leagueId, session)
 
   let skippedPlayers = 0
   const byRoster = new Map<string, AssignedPlayer[]>()
@@ -127,6 +132,7 @@ export async function finalizeRosterAssignments(
       playerId: p.playerId,
       byeWeek: p.byeWeek,
       assetType: p.assetType,
+      ...(taxiRounds.includes(p.round) ? { taxiRound: true } : {}),
     })
     byRoster.set(p.rosterId, list)
   }
@@ -193,6 +199,7 @@ export async function finalizeRosterAssignments(
           playerName: p.playerName,
           position: p.position,
           team: p.team ?? null,
+          ...(p.taxiRound ? { taxi: true } : {}),
         })),
         rosterTemplate,
       )

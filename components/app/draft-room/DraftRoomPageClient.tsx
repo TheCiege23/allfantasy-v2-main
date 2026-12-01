@@ -4100,6 +4100,7 @@ export function DraftRoomPageClient({
          * the pool, so `draftPool` is null and the session is the only source. That is
          * exactly the state a commissioner is in when setting devy/C2C up.
          */
+        taxiRounds={(session as DraftSessionSnapshot | null)?.taxiRounds}
         devyConfig={
           draftPool?.devyConfig ??
           ((session as DraftSessionSnapshot | null)?.devy

@@ -20,6 +20,8 @@ import { resolveAnnualC2CPick } from './annualC2CPickEligibility'
 import { validatePickSubmission, validateDevyEligibilityAsync, validateC2CEligibilityAsync } from './PickValidation'
 import { validateSpecialtyDraftPools } from './SpecialtyDraftPoolValidation'
 import { isRookieRestrictedPlayerPool, resolveServerRookieStatus } from './serverRookieStatus'
+import { startupTaxiRoundsForDraft, taxiRoundEligible } from '@/lib/taxi/startupTaxiRounds'
+import { loadKnownYearsExp } from '@/lib/roster-lineup-engine/playerYearsExp'
 import { validateRosterFitForDraftPick } from './RosterFitValidation'
 import { resolveCurrentOnTheClock } from './CurrentOnTheClockResolver'
 import { resolvePickOwner } from './PickOwnershipResolver'
@@ -214,7 +216,7 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
 
   const league = input.source !== 'keeper' ? await prisma.league.findUnique({
     where: { id: input.leagueId },
-    select: { sport: true, leagueVariant: true },
+    select: { sport: true, leagueVariant: true, settings: true, leagueType: true, isDynasty: true, taxiSlots: true, taxiAllowNonRookies: true, taxiYearsLimit: true },
   }) : null
   if (input.source !== 'keeper') {
     if (league?.sport === 'NBA' && league.leagueVariant === 'survivor') {
@@ -394,6 +396,41 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
     String(session.playerPool ?? '').toLowerCase() === 'rookies_only' &&
     (input.position || '').toUpperCase() !== 'SKIP'
   const commissionerRookieOverride = commissionerRookiePick && input.rookieOverride === true
+  /*
+   * TAXI ROUNDS (lib/taxi/startupTaxiRounds.ts): a startup whose commissioner counts taxi spots as draft rounds offers
+   * only taxi-eligible players in its last rounds, and those picks go to the taxi squad. Judged by the same rookie
+   * verdict as a rookies-only draft, for every source that picks a player: a manager, autopick (whose candidates are
+   * filtered the same way, so it never stalls the clock), and a commissioner, who may still confirm an override.
+   */
+  const taxiRounds = league
+    ? startupTaxiRoundsForDraft({
+        settings: league.settings,
+        leagueType: league.leagueType,
+        isDynasty: league.isDynasty,
+        taxiSlots: league.taxiSlots,
+        draftModeLabel: (session as { draftModeLabel?: string | null }).draftModeLabel,
+        rounds: session.rounds,
+        collegeRoundsEnabled: Boolean(devyConfig || c2cConfig),
+      })
+    : []
+  let taxiRoundOverride = false
+  if (taxiRounds.includes(roundForEligibility) && pickSource !== 'keeper' && assetType === 'player' && (input.position || '').toUpperCase() !== 'SKIP') {
+    const rookie = await resolveServerRookieStatus({ leagueId: input.leagueId, playerId: input.playerId, playerName: input.playerName })
+    const yearsExp = league?.taxiAllowNonRookies === true && rookie === false && input.playerId
+      ? (await loadKnownYearsExp([String(league?.sport ?? 'NFL').toUpperCase()], [String(input.playerId)])).get(String(input.playerId)) ?? null
+      : null
+    if (!taxiRoundEligible({ rookie, yearsExp, taxiAllowNonRookies: league?.taxiAllowNonRookies, taxiYearsLimit: league?.taxiYearsLimit })) {
+      if (pickSource === 'commissioner' && input.rookieOverride === true) {
+        taxiRoundOverride = true
+      } else {
+        return {
+          success: false,
+          ...(pickSource === 'commissioner' ? { code: DRAFT_PICK_ROOKIE_OVERRIDE_REQUIRED } : {}),
+          error: `Round ${roundForEligibility} is a taxi round: only taxi-eligible players (rookies) can be picked, and they go to the taxi squad. ${input.playerName} is not eligible.`,
+        }
+      }
+    }
+  }
   if (commissionerRookiePick && input.rookieOverride !== true) {
     const commissionerRookieStatus = await resolveServerRookieStatus({ leagueId: input.leagueId, playerId: input.playerId, playerName: input.playerName })
     if (commissionerRookieStatus === false) {
@@ -568,7 +605,7 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
                 pickMetadata: {
                   ...clientMetadata,
                   // The commissioner confirmed entering a non-rookie in a rookies-only draft.
-                  ...(commissionerRookieOverride ? { rookiePoolOverride: true } : {}),
+                  ...(commissionerRookieOverride || taxiRoundOverride ? { rookiePoolOverride: true } : {}),
                 } as Prisma.InputJsonValue,
               }
             : {}),
@@ -613,7 +650,7 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
       }, selectedAt)
       await tx.draftPick.update({where:{id:created.id},data:{pickedAt:selectedAt,pickMetadata:json({
         ...clientMetadata,
-        ...(commissionerRookieOverride ? { rookiePoolOverride: true } : {}),
+        ...(commissionerRookieOverride || taxiRoundOverride ? { rookiePoolOverride: true } : {}),
         ...(draftCollegeRightsId ? { draftCollegeRightsId } : {}),
         ...(adpAtPick != null ? { adpAtPick } : {}),
         archive:{eventId:archived.eventId,context:archived.context,timing:archived.selected,clockAllowanceSeconds:thisPickClockSeconds,

@@ -19,7 +19,8 @@ import { CREATE_LEAGUE } from '@/lib/analytics/eventNames'
 import { recordProductEvent } from '@/lib/analytics/recordAnalyticsEvent'
 import { carryOverImportedLeague, ImportedLeagueCarryoverError } from '@/lib/league-creation/canonical/carryOverImportedLeague'
 import { getLeagueDraftTemplatePayload } from '@/lib/league/league-draft-template-payload'
-import { computeStartupDraftCapacity, formatCountsTaxiAndDevy } from '@/lib/draft/draftSettingsPolicy'
+import { computeStartupDraftCapacity, formatCountsTaxiAndDevy, startupTaxiSlotCount } from '@/lib/draft/draftSettingsPolicy'
+import { startupTaxiExtraRounds } from '@/lib/taxi/startupTaxiRounds'
 import { resolveSGCreateConfig, sgSetupHref } from '@/lib/survivor-guillotine/createFit'
 import { writeSGRulesInTransaction } from '@/lib/survivor-guillotine/rulesWrite'
 
@@ -254,8 +255,16 @@ async function finishCreatedLeague(
       // Dynasty-family startups: only the spots a drafted player is placed in (starters + bench + devy).
       // The total also holds IR and taxi, which finalization never fills — a board that size left every
       // team over its active roster limit, and every trade was refused (computeStartupDraftCapacity).
+      // Plus one round per taxi spot when the commissioner counts taxi spots as startup rounds: those rounds are
+      // taxi-eligible only and go to the taxi squad (lib/taxi/startupTaxiRounds.ts), so nothing lands over the limit.
+      const taxiRoundsLeague = engine.leagueFormatId === 'dynasty'
+        ? await prisma.league.findUnique({ where: { id: createdLeagueId }, select: { settings: true } }).catch(() => null)
+        : null
+      const startupTaxiRounds = taxiRoundsLeague
+        ? startupTaxiExtraRounds({ settings: taxiRoundsLeague.settings, leagueType: 'dynasty', taxiSlots: startupTaxiSlotCount(template.template?.slots ?? []) })
+        : 0
       const startupCapacity = formatCountsTaxiAndDevy([engine.leagueFormatId])
-        ? computeStartupDraftCapacity(template.template?.slots ?? [])
+        ? computeStartupDraftCapacity(template.template?.slots ?? []) + startupTaxiRounds
         : 0
       const capacity = startupCapacity > 0 ? Math.min(template.totalRosterSlots, startupCapacity) : template.totalRosterSlots
       if (capacity > 0) {

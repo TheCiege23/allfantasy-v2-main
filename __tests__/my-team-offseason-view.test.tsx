@@ -83,3 +83,24 @@ describe('My Team between seasons', () => {
     expect(container.querySelector('.af-mt-moves')).not.toBeNull()
   })
 })
+
+/*
+ * A dynasty league's taxi spots, before the draft and whenever nobody is on them (owner's test, 2026-12-01: NHL
+ * Dynasty Test, 4 taxi spots, My Team showed none). The section vanished whenever the taxi squad was empty.
+ */
+describe('My Team: empty taxi spots are shown', () => {
+  const native = { id: 'nhl', name: 'NHL Dynasty Test', platform: 'manual', format: 'dynasty', sourceLink: null } as MyTeamData['league']
+
+  it('pre-draft: one "Open taxi slot" row per league taxi spot', () => {
+    const { getByTestId } = render(<MyTeam data={data({ preDraft: true, league: native, taxiSlots: 4 })} />)
+    const section = getByTestId('my-team-taxi-empty')
+    expect(section.querySelectorAll('li[data-empty="true"]')).toHaveLength(4)
+    expect(section.textContent).toContain('4 open spots')
+    expect(section.textContent).toContain('empty until the draft')
+  })
+
+  it('no taxi spots (or an imported league, which the loader gives 0): no section', () => {
+    const { queryByTestId } = render(<MyTeam data={data({ preDraft: true, league: native, taxiSlots: 0 })} />)
+    expect(queryByTestId('my-team-taxi-empty')).toBeNull()
+  })
+})

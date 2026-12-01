@@ -31,6 +31,12 @@ import { loadAnnualC2CPickPool } from './annualC2CPickEligibility'
 import { filterCandidatesForPlayerPool } from '@/lib/live-draft-engine/serverRookieStatus'
 import { guardCandidates, loadStarterGuard } from '@/lib/live-draft-engine/autopickStarterGuard'
 import { loadLeagueRosteredPlayers, rosteredHolder } from '@/lib/live-draft-engine/rosteredPlayerGuard'
+import { playerPoolForRound, startupTaxiRoundsForDraft } from '@/lib/taxi/startupTaxiRounds'
+
+/** A devy / C2C config that is switched on: its college rounds, not taxi rounds, own the end of the draft. */
+function collegeRoundsOn(config: unknown): boolean {
+  return Boolean(config && typeof config === 'object' && (config as { enabled?: unknown }).enabled === true)
+}
 
 export type AutopickFallbackPoolEntry = {
   playerName: string
@@ -297,7 +303,7 @@ export async function loadAutopickDraftContextForOnClock(
 
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { sport: true, leagueVariant: true, isDynasty: true, settings: true },
+    select: { sport: true, leagueVariant: true, isDynasty: true, settings: true, leagueType: true, taxiSlots: true },
   })
   const sport = String(league?.sport ?? draftSession.sportType ?? 'NFL').toUpperCase()
   const isDynasty = Boolean(league?.isDynasty)
@@ -318,9 +324,23 @@ export async function loadAutopickDraftContextForOnClock(
       nbaSurvivorPlayerIdMatches(roster, candidate.playerName, candidate.playerId),
     )
   }
+  /*
+   * A taxi round is rookies-only (lib/taxi/startupTaxiRounds.ts). Pick validation refuses a non-eligible `auto` pick
+   * there, and a refused autopick retries the same player and stalls the clock — so the candidates are filtered by
+   * the round's pool, not the draft's.
+   */
+  const taxiRounds = startupTaxiRoundsForDraft({
+    settings: league?.settings,
+    leagueType: league?.leagueType,
+    isDynasty: league?.isDynasty,
+    taxiSlots: league?.taxiSlots,
+    draftModeLabel: draftSession.draftModeLabel,
+    rounds: draftSession.rounds,
+    collegeRoundsEnabled: collegeRoundsOn(draftSession.devyConfig) || collegeRoundsOn(draftSession.c2cConfig),
+  })
   const fallbackPool = await filterCandidatesForPlayerPool(
     leagueId,
-    annualCombined ? 'all' : draftSession.playerPool,
+    annualCombined ? 'all' : playerPoolForRound(draftSession.playerPool, current.round, taxiRounds),
     fallbackPoolRaw.filter((entry) => {
       if (!entry.playerName || !entry.position) return false
       if (draftedNames.has(normalizeName(entry.playerName))) return false

@@ -169,6 +169,8 @@ export type PlayerPanelProps = {
   onNominate?: (player: PlayerEntry) => void
   /** Devy: when enabled, show Pro/Devy filter and devy round hint */
   devyConfig?: { enabled: boolean; devyRounds: number[] }
+  /** Startup taxi rounds: taxi-eligible (rookie) picks only, which go to the taxi squad (lib/taxi/startupTaxiRounds.ts). */
+  taxiRounds?: number[]
   /** C2C: when enabled, show College/Pro filter and college/pro round hint */
   c2cConfig?: { enabled: boolean; collegeRounds: number[] }
   combinedAnnualDraft?: boolean
@@ -418,6 +420,7 @@ function PlayerPanelInner({
   canNominate = false,
   onNominate,
   devyConfig,
+  taxiRounds,
   c2cConfig,
   combinedAnnualDraft = false,
   currentRound,
@@ -507,6 +510,18 @@ function PlayerPanelInner({
    */
   const [watchlistKeys, setWatchlistKeys] = useState<Set<string>>(new Set())
   const isDevyRound = Boolean(devyConfig?.enabled && !c2cConfig?.enabled && currentRound != null && devyConfig.devyRounds?.includes(currentRound))
+  const isTaxiRound = Boolean(currentRound != null && taxiRounds?.includes(currentRound))
+  /*
+   * Entering a taxi round opens the pool on rookies, once per round: the pick check refuses anyone else there. The
+   * manager can still clear the filter to look around.
+   */
+  const taxiFilterRoundRef = useRef<number | null>(null)
+  useEffect(() => {
+    if (!isTaxiRound || currentRound == null || taxiFilterRoundRef.current === currentRound) return
+    taxiFilterRoundRef.current = currentRound
+    setRookiesOnly(true)
+    setVetsOnly(false)
+  }, [isTaxiRound, currentRound])
   const isCollegeRound = Boolean(!combinedAnnualDraft && c2cConfig?.enabled && currentRound != null && c2cConfig.collegeRounds?.includes(currentRound))
   const isProRound = Boolean(!combinedAnnualDraft && c2cConfig?.enabled && currentRound != null && !c2cConfig.collegeRounds?.includes(currentRound))
   const showPoolFilter = Boolean(devyConfig?.enabled || c2cConfig?.enabled)
@@ -1141,6 +1156,11 @@ function PlayerPanelInner({
         {isDevyRound && (
           <div className="border-b border-amber-400/20 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-100">
             Devy round — select a college/devy-eligible player.
+          </div>
+        )}
+        {isTaxiRound && (
+          <div data-testid="draft-taxi-round-banner" className="border-b border-cyan-400/20 bg-cyan-500/10 px-2 py-1 text-[11px] text-cyan-100">
+            Taxi round — pick a taxi-eligible player (a rookie). He goes straight to your taxi squad.
           </div>
         )}
 

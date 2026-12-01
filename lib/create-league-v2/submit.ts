@@ -151,6 +151,8 @@ function buildCanonicalPayload(state: CreateLeagueV2State): Record<string, unkno
     if ((lt === 'devy' || lt === 'c2c') && d.mergedCollegeDraft === true) conceptSetup.mergedCollegeDraft = true
     // Plain dynasty: veterans draft first, then the rookie draft (owner 2026-11-30).
     if (lt === 'dynasty' && d.splitStartupDraft === true && d.devyRoundsEnabled !== true) conceptSetup.splitStartupDraft = true
+    // Taxi spots as startup rounds (off by default, owner 2026-12-01): one combined startup only.
+    if (lt === 'dynasty' && d.startupTaxiRounds === true && d.splitStartupDraft !== true && d.devyRoundsEnabled !== true) conceptSetup.startupTaxiRounds = true
     if (lt === 'dynasty' && state.sport === 'NFL' && d.devyRoundsEnabled === true) {
       conceptSetup.devyRoundsEnabled = true
       conceptSetup.devyRoundCount = d.devyRoundCount ?? 2

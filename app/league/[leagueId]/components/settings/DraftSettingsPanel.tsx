@@ -95,7 +95,14 @@ export function DraftSettingsPanel({
   debouncedSave,
   league,
   leagueId,
+  splitStartup,
 }: {
+  /**
+   * A split dynasty startup (lib/draft-defaults/startupRookieDraft.ts): while it is `pending`, the draft these settings
+   * edit is the VETERANS draft, and a rookie draft of `rookieRounds` follows it. The rounds box said only "Draft rounds",
+   * so a commissioner set it to the rookie count and the veterans draft shrank to 4 rounds (owner's test, 2026-12-01).
+   */
+  splitStartup?: { rookieRounds: number; status: 'pending' | 'open' } | null
   draftRow: Record<string, unknown> | null
   /** From `/api/league/settings`'s `league`; hides the Autostart toggle where it does nothing. */
   league?: ScheduledStartLeague | null
@@ -226,7 +233,13 @@ export function DraftSettingsPanel({
       </div>
 
       <div>
-        <SettingsSectionLabel>Draft rounds</SettingsSectionLabel>
+        <SettingsSectionLabel>{splitStartup?.status === 'pending' ? 'Veteran draft rounds' : 'Draft rounds'}</SettingsSectionLabel>
+        {splitStartup?.status === 'pending' ? (
+          <p className="mb-2 text-[12px] text-white/60" data-testid="draft-settings-split-startup-note">
+            Draft 1 of 2: veterans only. When it ends, a {splitStartup.rookieRounds}-round rookie draft opens, in reverse order.
+            These rounds are the veteran draft&apos;s.
+          </p>
+        ) : null}
         <select
           className={controlClass}
           disabled={disabled}

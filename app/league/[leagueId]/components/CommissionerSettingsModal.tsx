@@ -98,6 +98,7 @@ import { DivisionSettingsCommissionerPanel } from '@/components/league-settings/
 import { LeaguePreviousSeasonsPanel } from '@/components/league-settings/LeaguePreviousSeasonsPanel'
 import { CommissionerLeagueDeletePanel } from '@/components/league-settings/CommissionerLeagueDeletePanel'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
+import { readStartupRookieDraft } from '@/lib/draft-defaults/startupRookieDraft'
 import {
   commissionerKeeperSectionHeading,
   showKeeperSelectionInCommissionerSettings,
@@ -532,6 +533,7 @@ export function CommissionerSettingsModal({
           ) : activeTab === 'draft' ? (
             <DraftSettingsPanel
               draftRow={payload?.settings ?? null}
+              splitStartup={readStartupRookieDraft(payload?.settingsSnapshot ?? null)}
               league={payload?.league ? { ...payload.league, settings: payload.league.settings ?? null } : null}
               leagueId={leagueId}
               canEdit={canEditArea('league')}

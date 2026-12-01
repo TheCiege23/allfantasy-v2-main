@@ -1300,6 +1300,38 @@ function SlotRow({
   )
 }
 
+/**
+ * A taxi squad nobody is on yet. It vanished outright — before the draft, and whenever it was empty — so a
+ * dynasty league's taxi spots looked like they did not exist (owner's test, 2026-12-01: NHL, 4 taxi spots, none
+ * shown). One "Open taxi slot" row per spot, in the bench row's own shape.
+ */
+function EmptyTaxiSquad({ slots, preDraft }: { slots: number; preDraft: boolean }) {
+  const m = useMessages(myTeamScreenMessages)
+  if (slots <= 0) return null
+  return (
+    <section className="af-frame af-mt-section af-mt-taxi" data-testid="my-team-taxi-empty">
+      <header className="af-mt-section-head">
+        <h2 className="af-label">{m.taxiTitle}</h2>
+        <span className="af-mt-section-note">
+          {m.taxiOpenCount(slots)} · {preDraft ? m.taxiPreDraftNote : m.taxiEmptyNote}
+        </span>
+      </header>
+      <ul className="af-mt-list" data-look="h2h">
+        {Array.from({ length: slots }, (_, i) => (
+          <li key={i} className="af-mt-row" data-empty="true">
+            <span className="af-mt-slot af-num">TAXI</span>
+            <div className="af-mt-player af-mt-empty-text">
+              <div>
+                <div className="af-mt-player-name">{m.taxiOpenSlot}</div>
+              </div>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 /** A bench, IR or taxi row — every one priced, same as a starter. */
 function BenchRow({
   player,
@@ -1423,6 +1455,7 @@ function OffseasonView({ data }: MyTeamProps) {
       </section>
       <div className="af-mt-body">
         <div className="af-mt-main">
+          {phase === 'predraft' ? <EmptyTaxiSquad slots={data.taxiSlots ?? 0} preDraft /> : null}
           {data.dynasty ? <FutureDraftPicks outlook={data.dynasty} leagueId={data.league.id} /> : null}
           {data.dynasty ? <DynastyCard outlook={data.dynasty} /> : null}
           {showStrength && grade ? <PositionStrengthCard grade={grade} /> : null}
@@ -2364,7 +2397,9 @@ export function MyTeam({ data }: MyTeamProps) {
           </ul>
           <UnidentifiedNote count={data.unidentified?.taxi ?? 0} />
         </section>
-      ) : null}
+      ) : (
+        <EmptyTaxiSquad slots={data.taxiSlots ?? 0} preDraft={false} />
+      )}
 
       {data.dynasty ? <FutureDraftPicks outlook={data.dynasty} leagueId={data.league.id} /> : null}
 

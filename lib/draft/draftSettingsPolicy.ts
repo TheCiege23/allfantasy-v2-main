@@ -256,6 +256,20 @@ export function computeStartupDraftCapacity(slots: ReadonlyArray<RosterSlotCount
   return spots
 }
 
+/**
+ * The template's taxi spots: a TAXI row read at its LARGEST count, as above. The startup counts them as draft rounds
+ * only when the commissioner turned on "taxi spots count as startup draft rounds" (lib/taxi/startupTaxiRounds.ts);
+ * those rounds are taxi-eligible only and their picks go to the taxi squad, so nothing lands over the bench limit.
+ */
+export function startupTaxiSlotCount(slots: ReadonlyArray<RosterSlotCounts>): number {
+  let taxi = 0
+  for (const s of slots) {
+    if (!TAXI_SLOT_RE.test(String(s.slotName ?? '').trim())) continue
+    taxi += Math.max(nz(s.taxiCount), nz(s.starterCount), nz(s.benchCount), nz(s.reserveCount))
+  }
+  return taxi
+}
+
 // ---------------------------------------------------------------------------
 // Multi-randomize
 // ---------------------------------------------------------------------------
