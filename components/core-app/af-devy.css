@@ -501,3 +501,56 @@
   .af-devy-statrow { margin-left: 0; width: 100%; justify-content: flex-start; }
   .af-devy-blurb { max-width: none; }
 }
+
+/* ── import devy rosters (DevyRightsImport.tsx) ───────────────── */
+
+.af-devy-import { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.af-devy-import-label { font-size: 12px; color: var(--muted); line-height: 1.5; }
+.af-devy-import-label b { color: var(--text2); }
+.af-devy-import-text {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 140px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface2);
+  color: var(--text);
+  font-family: var(--font-jetbrains-mono, 'JetBrains Mono', monospace);
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.af-devy-import-text:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.af-devy-import-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.af-devy-import-error { margin: 0; font-size: 12px; color: var(--bad); }
+.af-devy-import-result { display: flex; flex-direction: column; gap: 8px; }
+.af-devy-import-summary { margin: 0; font-size: 13px; font-weight: 800; color: var(--text); }
+.af-devy-import-summary[data-tone='good'] { color: var(--good); }
+.af-devy-import-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 320px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.af-devy-import-rows li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: baseline;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--text2);
+  background: var(--surface2);
+  border-left: 3px solid var(--line);
+}
+.af-devy-import-rows li[data-tone='good'] { border-left-color: var(--good); }
+.af-devy-import-rows li[data-tone='bad'] { border-left-color: var(--bad); color: var(--text); }
+.af-devy-import-rows li[data-tone='muted'] { opacity: 0.75; }
+.af-devy-import-rows small { flex-basis: 100%; color: var(--muted); }
+.af-devy-import-line { font-family: var(--font-jetbrains-mono, 'JetBrains Mono', monospace); font-size: 10px; color: var(--muted); }

@@ -5305,7 +5305,9 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
            * load falls back to empty slots and the component's generic copy — never to rows.
            */
           <DevyLeagueTab
-            viewState={devySlotCount > 0 ? 'populated' : 'empty'}
+            /* Populated too once a sheet import has put prospects on your team, though the league set no devy slots here. */
+            viewState={devySlotCount > 0 || Boolean(devyLeague?.slots?.some((s) => s.player)) ? 'populated' : 'empty'}
+            leagueId={selectedLeagueId}
             leagueName={rail.find((l) => l.id === selectedLeagueId)?.name ?? 'This league'}
             /* Per-league, from the loader's own flag — `commissionerCount` is an
                account-wide total and would show the CTA to a manager who commissions

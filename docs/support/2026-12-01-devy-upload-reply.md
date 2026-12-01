@@ -4,23 +4,24 @@
 
 > "If I uploaded the Devy players already drafted from college but are still in college, would that work?"
 
-## Suggested reply
+## Suggested reply (send once the import is live)
 
-Hi! Thanks for asking before trying it.
+Hi! Yes, that works now.
 
-Short answer: not yet, at least not in a way you'd see. AllFantasy has a devy import tool. It takes a spreadsheet (CSV) with one row per player: name, position, school and owner. But right now it's built for leagues created on AllFantasy. Your league comes from Sleeper, and Sleeper doesn't track college players. So an upload wouldn't show your devy guys on My Team yet. It also wouldn't move them to your NFL roster after they're drafted.
+Open your league in AllFantasy, go to the **Devy** tab and tap **Import from a sheet**. Paste your devy roster straight out of Google Sheets or Excel, or choose a .csv file. Use one player per row with a header row: **Player, Position, School, Owner**. If you're only adding your own players, leave Owner blank. Your commissioner can load every team at once.
 
-We're building this for imported devy leagues like yours. Once it's ready, your commissioner (or you, if that's you) can upload the league's devy rosters once. After that, each player stays on your team as a college prospect and moves to your NFL side automatically when he's drafted.
+Tap **Check my sheet** first. You'll see every row matched to a college player and a team. Anything we can't place is listed with the reason, for example two players with the same name. Add the school to that row and check again. Nothing is saved until you tap **Add**.
 
-Could you send the sheet you keep your devy rosters in (Google Sheet or CSV is fine)? Then we can make sure it imports cleanly on day one. I'll let you know as soon as it's live.
+After that, your prospects show on your Devy tab and count in trade values. When one gets drafted into the NFL, he leaves your devy list. Add him to your Sleeper roster the way your league normally does.
+
+Let us know how it goes!
 
 — AllFantasy Support
 
-## What the code says (for us)
+## What changed (for us)
 
-- The import tool is at `/devy/[leagueId]/import`. It accepts a Sleeper ID, a CSV file or pasted CSV, and only the **commissioner** can run it (`assertLeagueCommissioner`).
-- The merge step (`lib/devy/mergeExecutionEngine.ts`) needs a `DevyLeague` config, a native `RedraftSeason` and a `RedraftRoster` for each owner. A Sleeper-imported league usually has none of these, so the merge fails.
-- Even when the merge succeeds, it writes `DevyDevySlot`/`DevyPlayerState`. The Devy tab (`lib/core-app/devyLeagueTab.ts`) and the promotion lifecycle read **`DevyRights`**. So imported devy players would not show up and would never be promoted.
-- My Team marks prospects only from Sleeper's own roster data, which has no college players.
-
-**What it takes to make the answer "yes":** an imported-league path that writes `DevyRights`, keyed to the league's own team rows instead of `RedraftRoster`. The CSV parser also needs to handle quoted fields. That's a feature-sized change and isn't in this PR.
+- New: `POST /api/leagues/[leagueId]/devy/import-rights`. A preview returns every row matched, or the reason it can't be. A commit writes a `DevyRights` row through `recordDraftedDevyRights`, the same writer the live draft uses.
+- Rows are keyed on the league's own `Roster`, so it works for Sleeper/ESPN imports and needs no native `RedraftRoster`.
+- The commissioner can load every team. Any other member can load only their own team.
+- Nothing is guessed. Ambiguous names, unknown players, players already in the NFL, prospects another team holds, and owners that can't be placed are each reported as a row to fix.
+- The Devy tab shows the import card. It also shows its populated view once a team holds an imported prospect, even if the league set no devy slots here.

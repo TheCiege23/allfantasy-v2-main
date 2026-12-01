@@ -26,6 +26,8 @@ export interface RecordDraftedDevyRightsInput {
   assetType: 'devy_pick' | 'c2c_college'
   /** Defaults to resolveDevySeasonYear(). */
   seasonYear?: number
+  /** Where the right came from, for the audit trail. Defaults to the live draft. */
+  source?: 'live_draft' | 'sheet_import'
 }
 
 export interface RecordDraftedDevyRightsResult {
@@ -124,7 +126,7 @@ export async function recordDraftedDevyRights(
     eventType: 'pool_assignment',
     rosterId: input.rosterId,
     devyPlayerId: resolved.id,
-    payload: { action: 'draft_rights_created', rightsId, state, assetType: input.assetType },
+    payload: { action: 'draft_rights_created', rightsId, state, assetType: input.assetType, source: input.source ?? 'live_draft' },
   }).catch(() => {
     // Audit append is best-effort; the rights row is already committed.
   })
