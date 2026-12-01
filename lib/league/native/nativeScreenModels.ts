@@ -41,13 +41,15 @@ export function shortPlayerName(name: string): string {
   return `${parts[0][0]}. ${parts.slice(1).join(' ')}`
 }
 
+/** Two letters from the first two words that carry one: "Fourth & Forever" is "FF", not "F&" (polish pass, 2026-12-01). */
 export function initialsOf(name: string): string {
   return (
     name
       .trim()
       .split(/\s+/)
+      .map((w) => w.match(/[\p{L}\p{N}]/u)?.[0] ?? '')
+      .filter(Boolean)
       .slice(0, 2)
-      .map((w) => w[0] ?? '')
       .join('')
       .toUpperCase() || 'AF'
   )
