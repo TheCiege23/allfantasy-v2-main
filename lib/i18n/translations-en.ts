@@ -7556,6 +7556,7 @@ export const translationsEn: Record<string, string> = {
   "draftRoom.dynasty.kind.rookie": "Rookie draft",
   "draftRoom.dynasty.kind.rookieWithYear": "Rookie draft · {{year}}",
   "draftRoom.dynasty.kind.startup": "Startup draft",
+  "draftRoom.dynasty.kind.veteran_startup": "Veteran startup draft · rookie draft next",
   "draftRoom.dynasty.kind.supplemental": "Supplemental draft",
   "draftRoom.dynasty.kind.dispersal": "Dispersal draft",
   "draftRoom.dynasty.rookieAuction.budgetOne": "Rookie auction: 1 traded rookie pick became auction budget for its new owner.",
