@@ -34,6 +34,8 @@ export type DynastyFormatFacts = {
   futurePicksYearsOut: number | null
   /** From the league's own season rows; null for an imported league or one with no season yet. */
   rollover: { state: 'due' | 'started' | 'in_season'; season: number } | null
+  /** An AllFantasy-run league: its supplemental / dispersal drafts and Dynasty War Room live here. Absent = native. */
+  native?: boolean
 }
 
 const positive = (n: number | null | undefined): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0
@@ -71,6 +73,19 @@ export function dynastyFormatCard(leagueId: string, facts: DynastyFormatFacts, l
     // The wizard is on this page only while there is a rollover to run.
     if (state === 'due') link('rollover', m.formatDynastyLinkRollover, '#ch-rollover')
   }
+
+  /*
+   * The dynasty commissioner's tools, which the owner could not find from here (2026-12-01): the supplemental and
+   * dispersal drafts (the setup pages enforce their own eligibility and plan), the Dynasty War Room (the league
+   * page's war_room view mounts DynastyWarRoomPanel) and this page's own health fold.
+   */
+  const id = encodeURIComponent(leagueId)
+  if (facts.native !== false) {
+    link('supplemental', m.formatDynastyLinkSupplemental, `/league/${id}/supplemental-draft/setup`)
+    link('dispersal', m.formatDynastyLinkDispersal, `/league/${id}/dispersal-draft/setup`)
+    link('war_room', m.formatDynastyLinkWarRoom, `/league/${id}?view=war_room`)
+  }
+  link('health', m.formatDynastyLinkHealth, '#ch-health')
 
   return {
     key: 'dynasty',

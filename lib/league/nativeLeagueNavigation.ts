@@ -179,6 +179,12 @@ export function buildNativeLeagueNavigation(tabs: WorkspaceTab[], commissioner: 
    * draft concludes, not before"). Before it there is no schedule to show, so neither the tab nor any of its
    * ids appears; a deep link to one gets LeagueShell's "after the draft" note.
    */
+  /*
+   * A dynasty league's War Room is the DYNASTY War Room (WarRoomTab mounts DynastyWarRoomPanel): it lives in the
+   * Dynasty group under that name, before and after the draft. Under Matchup it was missing until the schedule
+   * existed and fell into League as "AF Legacy" before that, so the owner could not find it (2026-12-01).
+   */
+  const dynastyLeague = tabs.some(tab => tab.id === 'dynasty')
   const noSchedule = options.scheduleMade === false
   if (noSchedule) for (const id of [...GUILLY_MATCHUP_ALIASES, 'guillotine', 'scores', 'schedule']) used.add(id)
   const matchup = noSchedule ? [] : top(guilly ? 'league.nav.tab.chop' : 'league.nav.tab.matchup', guilly ? 'Chop' : 'Matchup', guilly ? 'guillotine' : 'matchup', [
@@ -186,7 +192,7 @@ export function buildNativeLeagueNavigation(tabs: WorkspaceTab[], commissioner: 
     ...(guilly ? [] : item('league.nav.matchup', 'Matchup', 'matchup', 'matchups', 'matchup', 'fixtures')),
     ...item('league.nav.liveScores', 'Live scores', 'scores', 'scores'),
     ...item('league.nav.schedule', 'Schedule', 'schedule', 'schedule'),
-    ...item('league.nav.warRoom', 'War Room', 'war', 'war_room'),
+    ...(dynastyLeague ? [] : item('league.nav.warRoom', 'War Room', 'war', 'war_room')),
   ])
   /*
    * No separate "Player search" (owner, 2026-11-28: "remove player search, shown in the search bar in the main
@@ -270,6 +276,7 @@ export function buildNativeLeagueNavigation(tabs: WorkspaceTab[], commissioner: 
    */
   const dynasty = [
     ...item('league.nav.dynasty', 'Dynasty hub', 'dynasty', 'dynasty'),
+    ...(dynastyLeague ? item('league.nav.dynastyWarRoom', 'Dynasty War Room', 'war', 'war_room') : []),
     ...item('league.nav.dynastyTaxi', 'Taxi squad', 'taxi', 'dynasty_taxi'),
     ...item('league.nav.dynastyPicks', 'Draft picks', 'picks', 'dynasty_picks'),
     // Devy leagues only (lib/devy/workspaceTab.ts): the Devy home — pipeline, promotions, devy draft center.

@@ -31,6 +31,7 @@ import { buildSetupDecisions } from '@/lib/league-settings-home/setupDecisions'
 import { SetupDecisionsCard } from './SetupDecisionsCard'
 import { buildRedraftSettingsView } from '@/lib/league-media/redraftSettings'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { isLeagueEligibleForDispersalDraft } from '@/lib/league/dispersal-draft-eligibility'
 
 // The editors carry most of the old settings tree; load them only when a row is opened.
 const LeagueSettingsSubPageBody = dynamic(() => import('./LeagueSettingsSubPageBody'), {
@@ -285,6 +286,7 @@ export function LeagueSettingsHomeContainer({
         header={header}
         redraft={redraft}
         footer={<PlayerCsvDownload leagueId={leagueId} />}
+        dynastyTools={isLeagueEligibleForDispersalDraft({ isDynasty: Boolean(effectiveLeague.isDynasty), leagueType: effectiveLeague.leagueType ?? null, leagueVariant: effectiveLeague.leagueVariant ?? null })}
       />
     )
   }

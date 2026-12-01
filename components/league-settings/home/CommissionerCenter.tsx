@@ -149,7 +149,13 @@ export function CommissionerCenter({
   redraft = null,
   exitTo = 'home',
   footer = null,
+  dynastyTools = false,
 }: {
+  /**
+   * A dynasty-family league (isLeagueEligibleForDispersalDraft): the commissioner's dynasty tools in one place. The owner
+   * could not find the supplemental or dispersal draft, the Dynasty War Room or league health from here (2026-12-01).
+   */
+  dynastyTools?: boolean
   leagueId?: string
   leagueName?: string | null
   sections: SettingsHomeSection[]
@@ -275,6 +281,27 @@ export function CommissionerCenter({
       {header ? <details className="cc-setup-guide"><summary>{t('lsh.cc.setupChecklist')}</summary>{header(select)}</details> : null}
 
       {leagueId ? <Link className="cc-activity-link" href={`/core/commissioner?league=${encodeURIComponent(leagueId)}&workspace=activity`}>{t('lsh.cc.activityLink')}</Link> : null}
+
+      {leagueId && dynastyTools ? (
+        <section className="cc-card cc-dynasty-tools" aria-labelledby="cc-dynasty-tools-title" data-testid="cc-dynasty-tools">
+          <h3 id="cc-dynasty-tools-title">{t('lsh.cc.dynastyTools.title')}</h3>
+          <ul>
+            {([
+              ['supplemental', `/league/${encodeURIComponent(leagueId)}/supplemental-draft/setup`],
+              ['dispersal', `/league/${encodeURIComponent(leagueId)}/dispersal-draft/setup`],
+              ['warRoom', `/league/${encodeURIComponent(leagueId)}?view=war_room`],
+              ['health', `/core/commissioner?league=${encodeURIComponent(leagueId)}&workspace=activity#ch-health`],
+            ] as const).map(([key, href]) => (
+              <li key={key}>
+                <Link href={href} data-testid={`cc-dynasty-tool-${key}`}>
+                  <strong>{t(`lsh.cc.dynastyTools.${key}`)}</strong>
+                  <small>{t(`lsh.cc.dynastyTools.${key}Detail`)}</small>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <div className="cc-foot">
         <details className="cc-card cc-tools">

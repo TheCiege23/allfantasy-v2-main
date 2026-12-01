@@ -105,7 +105,8 @@ describe('League shell layout and waivers integration', () => {
     expect(leaguePage).toContain('buildLeagueDashboardView(league).catch((err) => {')
     expect(leaguePage).toContain('return defaultLeagueDashboardView')
     // Optional draft/setup data is explicitly nullable so missing setup does not crash shell render.
-    expect(leaguePage).toContain('dispersalDraftInProgress={null}')
+    // The active dispersal draft is read best-effort: an unreadable one is no banner, never a broken page (2026-12-01).
+    expect(leaguePage).toContain('await DispersalDraftEngine.getActiveDraftForLeague(leagueId).catch(() => null)')
   })
 
   it('keeps predraft leagues on Draft Setup fallback instead of crashing when setup data is missing', () => {

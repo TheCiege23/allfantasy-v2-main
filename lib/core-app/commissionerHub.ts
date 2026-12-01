@@ -1206,7 +1206,7 @@ export async function getCommissionerHub(input: {
 
   return {
     allowed: true,
-    formatCards: commissionerFormatCards(profile, league.leagueType, language, dynastyFacts),
+    formatCards: commissionerFormatCards(profile, league.leagueType, language, dynastyFacts ? { ...dynastyFacts, native } : null),
     formatTemplate: {
       applied: profile.template
         ? {
