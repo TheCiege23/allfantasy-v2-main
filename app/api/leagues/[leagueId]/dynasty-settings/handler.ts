@@ -157,7 +157,7 @@ export async function PUT(
   const body = await req.json().catch(() => ({}))
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { id: true, sport: true, settings: true, isDynasty: true, leagueVariant: true, leagueType: true },
+    select: { id: true, sport: true, settings: true, isDynasty: true, leagueVariant: true, leagueType: true, tradeDeadlineWeek: true },
   })
   if (!league) return NextResponse.json({ error: 'League not found' }, { status: 404 })
 
@@ -190,6 +190,16 @@ export async function PUT(
     const applied = await applyDynastySportPresetToLeague(leagueId, String(body.sportPresetId), userId)
     if (!applied.ok) return NextResponse.json({ error: applied.error }, { status: applied.status })
     return NextResponse.json({ ok: true, sportPresetId: applied.presetId, slots: applied.slots })
+  }
+
+  // The trade deadline is the league's own column, the one every trade gate enforces. This save used to write
+  // only the dynasty config's copy, which nothing that closes trades reads (owner's test, 2026-12-01).
+  let tradeDeadlineWeek: number | null | undefined
+  if (body.tradeDeadlineWeek !== undefined) {
+    tradeDeadlineWeek = parseDynastyTradeDeadlineWeek(body.tradeDeadlineWeek)
+    if (tradeDeadlineWeek === undefined) {
+      return NextResponse.json({ error: 'tradeDeadlineWeek must be a week from 1 to 30, or empty for no deadline.' }, { status: 400 })
+    }
   }
 
   const priorDynasty = await prisma.dynastyLeagueConfig.findUnique({ where: { leagueId } })
@@ -282,6 +292,10 @@ export async function PUT(
     }
   }
 
+  if (tradeDeadlineWeek !== undefined && tradeDeadlineWeek !== (league.tradeDeadlineWeek ?? null)) {
+    await prisma.league.update({ where: { id: leagueId }, data: { tradeDeadlineWeek } })
+  }
+
   if (Object.keys(settingsPatch).length > 0) {
     const current = (league.settings as Record<string, unknown>) ?? {}
     await prisma.league.update({
@@ -297,7 +311,8 @@ export async function PUT(
   if (body.rookieDraftRounds != null) dynastyPayload.rookieDraftRounds = Number(body.rookieDraftRounds)
   if (body.rookieDraftType != null) dynastyPayload.rookieDraftType = String(body.rookieDraftType)
   if (body.divisionsEnabled != null) dynastyPayload.divisionsEnabled = Boolean(body.divisionsEnabled)
-  if (body.tradeDeadlineWeek !== undefined) dynastyPayload.tradeDeadlineWeek = body.tradeDeadlineWeek === null ? null : Number(body.tradeDeadlineWeek)
+  // Kept in step with the league column, so nothing that still reads the config's copy disagrees with it.
+  if (tradeDeadlineWeek !== undefined) dynastyPayload.tradeDeadlineWeek = tradeDeadlineWeek
   if (body.waiverTypeRecommended != null) dynastyPayload.waiverTypeRecommended = String(body.waiverTypeRecommended)
   if (body.futurePicksYearsOut != null) dynastyPayload.futurePicksYearsOut = Number(body.futurePicksYearsOut)
   if (body.taxiSlots != null) dynastyPayload.taxiSlots = Number(body.taxiSlots)
@@ -344,8 +359,8 @@ export async function PUT(
     actorUserId: userId,
     section: 'dynasty',
     changes: diffRuleSnapshots(
-      { ...effectiveDynastyRules(priorDynasty, league.settings), rookieDraftAutoStartDays: readRookieDraftCalendarSettings(league.settings).autoStartDays, ...taxiChange[0] },
-      { ...effectiveDynastyRules(config, settingsAfter), rookieDraftAutoStartDays: readRookieDraftCalendarSettings(settingsAfter).autoStartDays, ...taxiChange[1] },
+      { ...effectiveDynastyRules(priorDynasty, league.settings), rookieDraftAutoStartDays: readRookieDraftCalendarSettings(league.settings).autoStartDays, ...taxiChange[0], tradeDeadlineWeek: league.tradeDeadlineWeek ?? null },
+      { ...effectiveDynastyRules(config, settingsAfter), rookieDraftAutoStartDays: readRookieDraftCalendarSettings(settingsAfter).autoStartDays, ...taxiChange[1], tradeDeadlineWeek: tradeDeadlineWeek !== undefined ? tradeDeadlineWeek : league.tradeDeadlineWeek ?? null },
     ),
   })
 
@@ -365,4 +380,14 @@ export async function PUT(
     },
   }).catch(() => {})
   return NextResponse.json({ ok: true, config })
+}
+
+/**
+ * The trade deadline week sent by the dynasty settings page: a whole week from 1 to 30, or null for no deadline
+ * (empty, null or 0). `undefined` means the value is not a week, and the save is refused.
+ */
+export function parseDynastyTradeDeadlineWeek(raw: unknown): number | null | undefined {
+  if (raw === null || raw === '' || raw === 0 || raw === '0') return null
+  const n = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN
+  return Number.isInteger(n) && n >= 1 && n <= 30 ? n : undefined
 }
