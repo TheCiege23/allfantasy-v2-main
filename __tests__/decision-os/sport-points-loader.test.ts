@@ -238,11 +238,11 @@ describe('loadSportPointsBase', () => {
     expect(out.ctx.scoringBasis).toBe('league')
   })
 
-  it('refuses a category league and a keeper league before reading anything', async () => {
+  it('refuses a category league before reading anything; a keeper league is no longer refused here (owner, 2026-11-30)', async () => {
     const cat = await loadSportPointsBase({ sport: 'NBA', league: { id: 'L', settings: { scoring_mode: 'h2h_category' }, leagueType: 'redraft', leagueSize: 12 }, now: NOW })
     expect(cat).toMatchObject({ ok: false })
     const kept = await loadSportPointsBase({ sport: 'NBA', league: { id: 'L', settings: {}, leagueType: 'keeper', leagueSize: 12 }, now: NOW })
-    expect(kept).toMatchObject({ ok: false, reason: expect.stringContaining('count this season only') })
+    expect(kept.ok ? '' : kept.reason).not.toMatch(/count this season only/)
   })
 
   it('scores Fantrax NBA Campus-to-Canton weekly rates from the league season without granting a trade grade', async () => {
@@ -308,6 +308,23 @@ describe('loadSportPointsBase', () => {
     // A one-season league reads no ages at all.
     const redraft = await loadSportPointsBase({ sport: 'NBA', league: { ...league, leagueType: 'redraft' }, now: NOW })
     expect(redraft.ok && redraft.ctx.dynasty).toBeUndefined()
+  })
+
+  it('🛑 a called-up prospect on a native roster (`fantrax:X`, linked) resolves to the pro he now is; an unlinked one does not', async () => {
+    nbaPlayer('a', 'Alpha', 'C', { points: 40 })
+    nbaPlayer('b', 'Beta', 'C', { points: 30 })
+    nbaPlayer('c', 'Gamma', 'C', { points: 10 })
+    db.identities.find((i) => i.id === 'a')!.fantraxId = 'fx1'
+    schedule(['T1', 'T2'], 10, null)
+    db.rosters = [{ playerData: { players: ['fantrax:fx1', 'fantrax:zz9'] } }, { playerData: { players: ['ri-b'] } }]
+    const league = { id: 'L', settings: { scoring_mode: 'points' }, leagueType: 'dynasty', leagueSize: 2, season: 2026, status: 'in_season' }
+    const out = await loadSportPointsBase({ sport: 'NBA', league, now: NOW })
+    if (!out.ok) throw new Error(out.reason)
+    expect(out.ctx.rosterIndex?.get('fantrax:fx1')?.id).toBe('a')
+    expect(out.ctx.rosterIndex?.has('fantrax:zz9')).toBe(false)
+    const { resolveBoardPlayer } = await import('@/lib/decision-os/trade/sportPointsValue')
+    expect(resolveBoardPlayer({ rosterPlayerId: 'fantrax:fx1', name: 'Alpha' }, out.ctx.board, undefined, out.ctx.rosterIndex)).toMatchObject({ ok: true, player: { id: 'a' } })
+    expect(resolveBoardPlayer({ rosterPlayerId: 'fantrax:zz9', name: 'Nobody' }, out.ctx.board, undefined, out.ctx.rosterIndex)).toMatchObject({ ok: false })
   })
 
   it('audit: grades NCAAB on current-season projections and refuses last-season-only rosters', async () => {

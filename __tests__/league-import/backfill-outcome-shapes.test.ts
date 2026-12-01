@@ -77,3 +77,22 @@ describe("Sleeper's summary is read as before", () => {
     expect(readBackfillOutcome({ attempted: true, seasonsImported: 4, backfill: { success: 'yes' } }).status).toBe('unknown')
   })
 })
+
+describe('the Sleeper draft step is recorded (2026-11-30)', () => {
+  it('a "complete" backfill whose draft step skipped carries the draft step’s reason into the saved settings', async () => {
+    const { readBackfillOutcome, backfillSettingsPatch } = await import('@/lib/league-import/backfillOutcome')
+    const outcome = readBackfillOutcome({
+      backfill: { success: true, seasonsDiscovered: 2, seasonsImported: 2, seasonsSkipped: 0 },
+      drafts: { attempted: true, refreshed: false, skipped: true, reason: 'No historical Sleeper draft picks were available to import.' },
+    })
+    expect(outcome.status).toBe('complete')
+    const patch = backfillSettingsPatch(outcome, '2026-11-30T00:00:00.000Z')
+    expect(patch.historicalBackfillDrafts).toEqual({ refreshed: false, skipped: true, reason: 'No historical Sleeper draft picks were available to import.', error: null, picks: null })
+  })
+
+  it('CONTROL: a summary with no draft step writes no draft key', async () => {
+    const { readBackfillOutcome, backfillSettingsPatch } = await import('@/lib/league-import/backfillOutcome')
+    const patch = backfillSettingsPatch(readBackfillOutcome({ backfill: { success: true, seasonsImported: 1 } }), 'x')
+    expect('historicalBackfillDrafts' in patch).toBe(false)
+  })
+})

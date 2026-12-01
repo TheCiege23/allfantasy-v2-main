@@ -47,6 +47,7 @@ import {
   resolveNhlProspectClaimAward,
   type ProspectFreeAgencyLeague,
 } from './nhlProspectFreeAgency'
+import { isSoccerYouthFreeAgentId, resolveSoccerYouthClaimAward } from './soccerYouthFreeAgency'
 
 /** Why a run settled nothing on purpose, leaving every pending claim pending (reported through `opts.onSkip`). */
 export type WaiverRunSkipReason =
@@ -551,8 +552,9 @@ async function processWaiverClaimsForLeagueLocked(
     // or fails if that man is on a roster already. Every other claim skips this block entirely.
     let prospectAliases: string[] = []
     let claimedProspectId: string | null = null
-    if (isFantraxProspectId(addId)) {
-      const decision = await resolveNhlProspectClaimAward(
+    if (isFantraxProspectId(addId) || isSoccerYouthFreeAgentId(addId)) {
+      // SOCCER academy youth (`apifootball:`) get the same award-time rule (soccerYouthFreeAgency.ts).
+      const decision = await (isFantraxProspectId(addId) ? resolveNhlProspectClaimAward : resolveSoccerYouthClaimAward)(
         prisma as never,
         await loadProspectLeague(),
         addId,

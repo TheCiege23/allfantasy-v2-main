@@ -33,6 +33,15 @@ import {
   nhlProspectPoolRow,
   offersNhlProspectFreeAgency,
 } from "@/lib/waiver-wire/nhlProspectFreeAgency"
+import {
+  linkedRosteredYouthIds,
+  loadSoccerYouthFreeAgents,
+  offersSoccerYouthFreeAgency,
+  SOCCER_YOUTH_FA_LIST_LIMIT,
+  SOCCER_YOUTH_FA_SEARCH_LIMIT,
+  SOCCER_YOUTH_WIRE_SOURCE,
+  soccerYouthPoolRow,
+} from "@/lib/waiver-wire/soccerYouthFreeAgency"
 import { afJson, readAfIntelligenceAccess } from '@/lib/core-app/afIntelligenceGate'
 
 export async function GET(req: NextRequest, props: { params: Promise<{ leagueId: string }> }) {
@@ -93,17 +102,13 @@ export async function GET(req: NextRequest, props: { params: Promise<{ leagueId:
       }
     }
 
-    // NHL dynasty only (lib/waiver-wire/nhlProspectFreeAgency.ts). Everywhere else this is false and
-    // the route below is exactly what it was.
-    const offerProspects = offersNhlProspectFreeAgency(league)
+    // NHL dynasty (lib/waiver-wire/nhlProspectFreeAgency.ts) and SOCCER dynasty (soccerYouthFreeAgency.ts) only.
+    // Everywhere else `prospectFeed` is null and the route below is exactly what it was.
+    const prospectFeed = prospectFeedFor(league)
     if (prospectsOnly) {
-      if (!offerProspects || prospectQuery.length < 2) return await afJson(userId, { players: [], rosteredCount: rosteredIds.size })
-      const found = await loadNhlProspectFreeAgents(prisma as never, {
-        rosteredIds,
-        query: prospectQuery,
-        limit: NHL_PROSPECT_FA_SEARCH_LIMIT,
-      }).catch(() => null)
-      const players = (found?.prospects ?? []).map((p) => prospectWireRow(p, String(league.sport)))
+      if (!prospectFeed || prospectQuery.length < 2) return await afJson(userId, { players: [], rosteredCount: rosteredIds.size })
+      const found = await prospectFeed.load({ rosteredIds, query: prospectQuery, limit: prospectFeed.searchLimit }).catch(() => null)
+      const players = (found?.rows ?? []).map((r) => r.dto)
       return await afJson(userId, { players, rosteredCount: rosteredIds.size })
     }
 
@@ -114,8 +119,8 @@ export async function GET(req: NextRequest, props: { params: Promise<{ leagueId:
 
     // A rostered `fantrax:X` the weekly link has since attached to an NHL identity: that identity's pro
     // row is the same man, so it is rostered too. A failed read changes nothing.
-    const linkedProspectIds = offerProspects
-      ? await linkedRosteredProspectIds(prisma as never, rosteredIds).catch(() => new Set<string>())
+    const linkedProspectIds = prospectFeed
+      ? await prospectFeed.linked(rosteredIds).catch(() => new Set<string>())
       : new Set<string>()
 
     // NFL: a row with no roster id cannot be scored once added, so it is not offered (addableNflPoolRows).
@@ -247,31 +252,31 @@ export async function GET(req: NextRequest, props: { params: Promise<{ leagueId:
 
     // Prospects go AFTER every pool player: no projection, ADP or rank exists for them. A failed
     // universe read leaves the list as it was. Position / team filters apply to them as to the pool.
-    if (offerProspects) {
+    if (prospectFeed) {
       const poolNames = new Set<string>()
       for (const p of pool as any[]) {
         const k = identityNameKey(p.full_name)
         if (k) poolNames.add(k)
       }
-      const loaded = await loadNhlProspectFreeAgents(prisma as never, { rosteredIds, poolNames, limit: NHL_PROSPECT_FA_LIST_LIMIT }).catch((err) => {
-        console.warn("[waiver-wire/players] NHL Fantrax prospects unavailable", err instanceof Error ? err.message : String(err))
+      const loaded = await prospectFeed.load({ rosteredIds, poolNames, limit: prospectFeed.listLimit }).catch((err) => {
+        console.warn("[waiver-wire/players] prospects unavailable", err instanceof Error ? err.message : String(err))
         return null
       })
       if (loaded) {
         const pos = position?.trim().toUpperCase()
         const team = teamId?.trim().toUpperCase()
-        const rows = loaded.prospects
-          .filter((p) => (!pos || pos === "ALL" || p.position === pos) && (!team || (p.orgTeam ?? "") === team))
-          .map((p) => {
-            const dto = prospectWireRow(p, String(league.sport))
-            const hold = holds.get(p.playerId)
-            return hold ? { ...dto, onWaiversUntil: hold.until.toISOString() } : dto
+        const rows = loaded.rows
+          .filter((r) => (!pos || pos === "ALL" || r.position === pos) && (!team || (r.team ?? "").toUpperCase() === team))
+          .map((r) => {
+            const hold = holds.get(r.playerId)
+            return hold ? { ...r.dto, onWaiversUntil: hold.until.toISOString() } : r.dto
           })
         return await afJson(userId, {
           players: [...priced, ...rows],
           rosteredCount: rosteredIds.size,
           lastWeek: lastWeekNumber,
-          nhlProspects: { total: loaded.total, listed: loaded.prospects.length },
+          // The key the screens read for the "showing N of M prospects" hint; it predates soccer, hence the name.
+          nhlProspects: { total: loaded.total, listed: loaded.rows.length },
         })
       }
     }
@@ -290,4 +295,46 @@ export async function GET(req: NextRequest, props: { params: Promise<{ leagueId:
 function prospectWireRow(p: Parameters<typeof nhlProspectPoolRow>[0], sport: string) {
   const dto = serializeUnifiedPlayerForApi(normalizePoolRowToUnified(nhlProspectPoolRow(p) as never, sport))
   return { ...dto, id: p.playerId, team: p.orgTeam, prospectSource: NHL_PROSPECT_WIRE_SOURCE }
+}
+
+/** A soccer academy prospect, serialized and marked the same way. */
+function youthWireRow(p: Parameters<typeof soccerYouthPoolRow>[0], sport: string) {
+  const dto = serializeUnifiedPlayerForApi(normalizePoolRowToUnified(soccerYouthPoolRow(p) as never, sport))
+  return { ...dto, id: p.playerId, team: p.club || null, prospectSource: SOCCER_YOUTH_WIRE_SOURCE }
+}
+
+type ProspectWire = { playerId: string; position: string; team: string | null; dto: ReturnType<typeof prospectWireRow> }
+type ProspectFeed = {
+  listLimit: number
+  searchLimit: number
+  load(opts: { rosteredIds: ReadonlySet<string>; poolNames?: ReadonlySet<string>; query?: string; limit: number }): Promise<{ rows: ProspectWire[]; total: number }>
+  linked(rosteredIds: ReadonlySet<string>): Promise<Set<string>>
+}
+
+/** The league's prospect free agency, or null: NHL dynasty (Fantrax prospects), SOCCER dynasty (academy youth). */
+function prospectFeedFor(league: { sport?: string | null; isDynasty?: boolean | null; leagueType?: string | null }): ProspectFeed | null {
+  const sport = String(league.sport ?? "")
+  if (offersNhlProspectFreeAgency(league)) {
+    return {
+      listLimit: NHL_PROSPECT_FA_LIST_LIMIT,
+      searchLimit: NHL_PROSPECT_FA_SEARCH_LIMIT,
+      load: async (opts) => {
+        const r = await loadNhlProspectFreeAgents(prisma as never, opts)
+        return { total: r.total, rows: r.prospects.map((p) => ({ playerId: p.playerId, position: p.position, team: p.orgTeam, dto: prospectWireRow(p, sport) })) }
+      },
+      linked: (ids) => linkedRosteredProspectIds(prisma as never, ids),
+    }
+  }
+  if (offersSoccerYouthFreeAgency(league)) {
+    return {
+      listLimit: SOCCER_YOUTH_FA_LIST_LIMIT,
+      searchLimit: SOCCER_YOUTH_FA_SEARCH_LIMIT,
+      load: async (opts) => {
+        const r = await loadSoccerYouthFreeAgents(prisma as never, opts)
+        return { total: r.total, rows: r.prospects.map((p) => ({ playerId: p.playerId, position: p.position, team: p.club || null, dto: youthWireRow(p, sport) })) }
+      },
+      linked: (ids) => linkedRosteredYouthIds(prisma as never, ids),
+    }
+  }
+  return null
 }

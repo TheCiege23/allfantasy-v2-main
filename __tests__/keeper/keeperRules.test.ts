@@ -58,14 +58,15 @@ describe('keeper cost', () => {
   })
 
   it('reads rules from the league columns and settings, with safe defaults', () => {
-    expect(resolveKeeperRules({})).toEqual(rules())
+    // No rule stored → the second same-round keeper takes the round after (owner, 2026-11-30).
+    expect(resolveKeeperRules({})).toEqual(rules({ sameRoundRule: 'lose_round_after' }))
     expect(
       resolveKeeperRules({
         keeperCostSystem: 'inflation', keeperRoundPenalty: -1, keeperInflationRate: 2, keeperConflictRule: 'lose_round_before',
         settings: { keeper_waiver_cost_round: '10', keeper_min_cost_round: 2 },
       }),
     ).toEqual(rules({ costSystem: 'inflation', roundsEarlier: -1, inflationPerYear: 2, sameRoundRule: 'lose_round_before', waiverCostRound: 10, minCostRound: 2 }))
-    expect(resolveKeeperRules({ keeperConflictRule: 'nonsense', keeperCostSystem: 'x' })).toMatchObject({ sameRoundRule: 'player_chooses', costSystem: 'round_based' })
+    expect(resolveKeeperRules({ keeperConflictRule: 'nonsense', keeperCostSystem: 'x' })).toMatchObject({ sameRoundRule: 'lose_round_after', costSystem: 'round_based' })
   })
 })
 

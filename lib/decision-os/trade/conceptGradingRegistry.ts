@@ -113,6 +113,10 @@ const POINTS_MULTI_SEASON_REFUSED: ConceptGradingRule = {
   grader: 'sport_points',
   basis: 'Withheld inside the points grader (`multiSeasonFormatReason`): a season-only grade would ignore every later season.',
 }
+const POINTS_KEEPER_OPTION: ConceptGradingRule = {
+  grader: 'sport_points',
+  basis: 'This season over replacement plus a one-season keeper option at 85% of full-season surplus over the keeper round (`sportPointsKeeper.ts`); withheld when the keeper costs are not on file.',
+}
 const COLLEGE_REDRAFT: ConceptGradingRule = {
   grader: 'ncaaf_college',
   college: 'rest_of_season',
@@ -173,7 +177,7 @@ export const CONCEPT_GRADING_REGISTRY = {
   keeper: {
     NFL: { grader: 'market_chart', format: 'keeper_option', basis: `${CHART_BASIS} Then a one-season keeper option at 85% of surplus over the verified keeper cost.` },
     NCAAF: { grader: 'withheld', basis: 'Withheld: the keeper option is priced on NFL draft values, and no college form of it exists.', reason: NCAAF_KEEPER_REASON },
-    ...pointsSports(POINTS_MULTI_SEASON_REFUSED),
+    ...pointsSports(POINTS_KEEPER_OPTION),
   },
   salary_cap: {
     NFL: { grader: 'market_chart', format: 'salary_cap_surplus', basis: `${CHART_BASIS} Then surplus over present salary, priced from this season’s startup auction.` },

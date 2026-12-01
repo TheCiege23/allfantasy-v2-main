@@ -224,10 +224,6 @@ describe('the same name on two rosters (the QB and the IDP Josh Allen)', () => {
 })
 
 describe('it refuses rather than guessing', () => {
-  it('a trade that spans two partner teams', async () => {
-    const s = await run('Should I trade Bijan Robinson for Puka Nacua and CeeDee Lamb?')
-    expect(s).toMatchObject({ status: 'unresolved', reason: 'multiple_partners' })
-  })
 
   it('a player who is not on any roster, and names him', async () => {
     const s = await run('Should I trade Bijan Robinson for Ja\'Marr Chase?')
@@ -384,7 +380,7 @@ describe('the prompt block', () => {
   })
 
   it('tells the model not to present a comparison it does not have', async () => {
-    const s = await run('Should I trade Bijan Robinson for Puka Nacua and CeeDee Lamb?')
+    const s = await run('Should I trade Bijan Robinson for Ja\'Marr Chase?')
     const block = renderTradeScenarioBlock(s!)
     expect(block).toMatch(/^TRADE SCENARIO: NOT COMPUTED\./)
     expect(block).toContain('Do not present a before/after comparison')

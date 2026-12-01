@@ -20,6 +20,7 @@ import { computeOptimalLineup, type LineupSlotSpec, type OptimalSlotAssignment }
 import { bestBallPlayerPositions, buildBestBallSlots } from '@/lib/bestball/productionLineup'
 import { normalizeToken } from '@/lib/redraft/lineupValidation'
 import { applyScoringPresetToRecPoints, resolveLeagueScoringRules } from './leagueScoringRules'
+import { applyPositionPremium, readPositionPremium } from '@/lib/scoring/positionPremium'
 import { fantraxSoccerScoringPosition } from '@/lib/league-import/fantrax/fantraxScoring'
 import { loadWeekLineups, weekSlotType } from './weekLineupSlots'
 import { adjustmentFor, adjustedScore, readScoreAdjustments } from '@/lib/score-adjustments/scoreAdjustments'
@@ -200,8 +201,11 @@ export function buildLeagueStatScorer(league: Parameters<typeof resolveLeagueSco
       return scoreStatsWithCategories(resolved, rawStats, weights)
     }
   }
+  // A position premium (NHL D, NBA/NCAAB C, MLB C, soccer DEF/GK — owner 2026-11-30) scales its stats first.
+  const premium = readPositionPremium((league as { settings?: unknown }).settings)
+  const sport = String((league as { sport?: unknown }).sport ?? '')
   return (rawStats, position) =>
-    scoreStatsWithCategories(resolved, applyTePremiumStat(resolved, rawStats, position), overrides)
+    scoreStatsWithCategories(resolved, applyTePremiumStat(resolved, applyPositionPremium(sport, premium, rawStats, position), position), overrides)
 }
 
 /**

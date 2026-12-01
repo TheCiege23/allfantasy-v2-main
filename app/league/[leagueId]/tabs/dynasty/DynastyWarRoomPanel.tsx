@@ -444,7 +444,7 @@ export function DynastyWarRoomPanel({ leagueId }: { leagueId: string }) {
               {d.playerName} ({d.position}) — {d.reason}
             </p>
           ))}
-          <DynastyProspectFreeAgents prospects={waivers.unrankedProspects} list={waivers.prospectList} />
+          <DynastyProspectFreeAgents prospects={waivers.unrankedProspects} list={waivers.prospectList} sport={context.sport} />
           {waivers.missingDataFlags.length > 0 && (
             <ul className="mt-2 space-y-1">
               {waivers.missingDataFlags.map((f) => (

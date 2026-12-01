@@ -297,6 +297,13 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
   let rounds = previous.rounds
   let draftType = previous.draftType
   let thirdRoundReversal = previous.thirdRoundReversal
+  /*
+   * 🛑 THE REVERSAL ROUND AND THE ROUND-BY-ROUND TIMER WERE DROPPED HERE (owner, 2026-12-01, keeper list).
+   * Only the old on/off `thirdRoundReversal` and the base `timerSeconds` were copied, so a league that
+   * reversed at round 4, or gave 10 minutes a pick from round 5, got plain snake (or 3RR) and one flat
+   * timer the next season. Both carry now, as the league renewals already carry them.
+   */
+  let reversalRound = previous.reversalRound ?? null
   if (kind === 'rookie') {
     const dynasty = await prisma.dynastyLeagueConfig
       .findUnique({
@@ -311,6 +318,7 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
       draftType = combined.draftType
     }
     thirdRoundReversal = false
+    reversalRound = null
 
     /*
      * 🛑 A SAVED ORDER WINS OVER STANDINGS. With the default `max_pf` method this used to go straight
@@ -460,7 +468,9 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
           rounds,
           teamCount,
           thirdRoundReversal,
+          reversalRound,
           timerSeconds: previous.timerSeconds,
+          timerRules: previous.timerRules != null ? (previous.timerRules as Prisma.InputJsonValue) : undefined,
           aiAutoPick: previous.aiAutoPick,
           cpuAutoPick: previous.cpuAutoPick,
           alphabeticalSort: previous.alphabeticalSort,

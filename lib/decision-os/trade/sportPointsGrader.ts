@@ -15,6 +15,8 @@ import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { createNbaCampusTradeGrader } from './nbaCampusTradeValue'
 import { pointsSeasonsFromLeagueBook } from './conceptGradingRegistry'
 import { leagueVariantFor } from '@/lib/core-app/valueBook'
+import { loadPointsKeeperCosts } from './sportPointsKeeperCosts'
+import type { PointsKeeperCosts } from './sportPointsKeeper'
 
 /**
  * The daily-sport half of the one grade — NBA, college basketball, NHL — shared by
@@ -37,6 +39,8 @@ type SportPointsGraderDeps = {
    * grade and a value answer price a player alike. Absent (as in tests that inject `loadBase`): `loadBase` is used.
    */
   loadLeagueBase?: (args: { sport: PointsGradedSport; league: SportPointsLeague }) => Promise<SportPointsBaseResult>
+  /** A KEEPER league's costs (`./sportPointsKeeperCosts.ts`). Absent: the production loader. */
+  loadKeeperCosts?: (league: SportPointsLeague) => Promise<PointsKeeperCosts>
 }
 
 /**
@@ -80,6 +84,13 @@ export function createSportPointsGrader(
       : deps.loadBase({ sport, league, format: league ? null : args.format ?? null }))
       .catch((): SportPointsBaseResult => ({ ok: false, reason: `This league’s ${sport} values could not be loaded just now.` })))
 
+  // A keeper league: this season plus a one-season keeper option, priced on costs that must be on file (2026-11-30).
+  const isKeeper = String(league?.leagueType ?? '').trim().toLowerCase() === 'keeper'
+  let keeperCosts: Promise<PointsKeeperCosts> | null = null
+  const keeperCostsOnce = () =>
+    (keeperCosts ??= (deps.loadKeeperCosts ?? loadPointsKeeperCosts)(league!)
+      .catch((): PointsKeeperCosts => ({ ok: false, reason: 'This league’s keeper costs could not be read just now.' })))
+
   return {
     async grade(give, get) {
       const loaded = await baseOnce()
@@ -88,6 +99,11 @@ export function createSportPointsGrader(
       // An NBA, NHL or MLB dynasty league: five seasons and draft picks (`./sportDynastyValue.ts`).
       if (ctx.dynasty && isDynastyGradedSport(ctx.sport)) {
         return gradeSportDynastyDeal({ give, get, ctx: { ...ctx, sport: ctx.sport }, dynasty: ctx.dynasty })
+      }
+      if (isKeeper) {
+        const costs = await keeperCostsOnce()
+        if (!costs.ok) return { graded: false, reason: costs.reason, basis: null }
+        return gradeSportPointsDeal({ give, get, ctx, keeperCosts: costs.byId })
       }
       return gradeSportPointsDeal({ give, get, ctx })
     },

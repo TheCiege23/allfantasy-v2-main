@@ -1,9 +1,10 @@
 /**
  * Settings-save checks for keeper rules (lib/keeper/keeperRules.ts).
  *
- * Free: cost rules (same round / N earlier / N later / inflation), the waiver-pickup round and
- * the round floor. AF Commissioner (`commissioner_automation`): the same-round rules that MOVE a
- * keeper (`lose_round_before` / `lose_round_after`) — docs/AF_COMMISSIONER_SETTINGS_SPEC.md §1.2 —
+ * Free: cost rules (same round / N earlier / N later / inflation), the waiver-pickup round, the
+ * round floor, and `lose_round_after` — the DEFAULT same-round rule since 2026-11-30 (owner), so a
+ * free league can always keep its 1st- and 2nd-rounders. AF Commissioner (`commissioner_automation`):
+ * `lose_round_before`, the other rule that MOVES a keeper — docs/AF_COMMISSIONER_SETTINGS_SPEC.md §1.2 —
  * and the "AF picks best value" missed-deadline rule (`auto_best_value`, ./missedDeadline, §4.3).
  * AF Commissioner too (AF Supreme includes it): turning ON automatic keeper placement on the draft
  * board (`keeper_auto_place_board`, ./keeperAutoBoard). Turning it off is always free.
@@ -11,7 +12,7 @@
  */
 
 import { FeatureGateService } from '@/lib/subscription/FeatureGateService'
-import { SAME_ROUND_RESOLVING_RULES, type KeeperSameRoundRule } from './keeperRules'
+import { DEFAULT_KEEPER_CONFLICT_RULE, SAME_ROUND_RESOLVING_RULES, type KeeperSameRoundRule } from './keeperRules'
 import { MISSED_DEADLINE_RULES } from './missedDeadline'
 import { KEEPER_AUTO_BOARD_SETTING } from './keeperAutoBoardSetting'
 
@@ -59,8 +60,9 @@ export async function keeperRuleSettingsRefusal(
   const rule = String(body.keeperConflictRule)
   if (!ALL_RULES.includes(rule)) return { status: 400, message: 'Unknown keeper same-round rule' }
   if (!SAME_ROUND_RESOLVING_RULES.includes(rule as KeeperSameRoundRule)) return null
+  if (rule === DEFAULT_KEEPER_CONFLICT_RULE) return null
 
   const access = await new FeatureGateService().evaluateUserFeatureAccess(userId, 'commissioner_automation').catch(() => null)
   if (access?.allowed) return null
-  return { status: 403, message: 'Moving same-round keepers to the round before or after requires AF Commissioner.' }
+  return { status: 403, message: 'Moving a same-round keeper to the round before requires AF Commissioner.' }
 }

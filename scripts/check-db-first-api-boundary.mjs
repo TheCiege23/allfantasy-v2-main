@@ -652,6 +652,15 @@ const ALLOWED_PATH_PATTERNS = [
    */
   /^lib\/weather\/openWeatherFetch\.(ts|tsx|js|jsx|mjs|cjs)$/i,
   /*
+   * 2026-11-30 — the soccer youth prospect adapter: one API-Football `/players` page per call, nothing else.
+   * Its ONLY runtime importer is the scheduled writer lib/player-identity/ingestSoccerYouthProspects.ts
+   * (a dynamic import, from the `/api/cron/import-players?intel=1` tick); request paths read the stored pool
+   * through lib/player-identity/soccerYouthProspects.ts, which calls no provider. Conditional on
+   *     grep -rnE "apiFootballYouthFetch" --include=*.ts --include=*.tsx lib app server
+   * showing that writer (a type import and a dynamic import) and nothing else.
+   */
+  /^lib\/soccer\/apiFootballYouthFetch\.ts$/,
+  /*
    * The IP-geolocation vendor calls, split out of lib/geo/detectUserState.ts on
    * 2026-09-07 — the same inverted split as openWeatherFetch directly above.
    *

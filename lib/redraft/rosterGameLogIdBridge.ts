@@ -48,6 +48,12 @@
  *
  * MLB rookie drafts offer Fantrax prospects too (`mlbFantraxProspects.ts`); the same lookup, scoped to
  * the MLB sport keys the caller passes, covers them with no MLB-specific code.
+ *
+ * AN `apifootball:<id>` ROSTER ID (a SOCCER youth prospect, `lib/player-identity/soccerYouthProspects.ts`) IS BRIDGED
+ * THROUGH THE LINK MAP `linkSoccerYouthIdentities.ts` STORES (2026-11-30). 🛑 NOT through `PlayerIdentityMap.apiSportsId`:
+ * SOCCER Rolling Insights ids run 1–4876 and API-Football ids overlap them, and `identityWhereForLeagueId` and the trade
+ * ledger OR a bare number across `apiSportsId` — so a youth id there would answer for another man. The map is read only
+ * when an `apifootball:` id is on the roster and the db can read `sportsDataCache`; same refusals as Fantrax.
  */
 import { normalizePlayerName } from '@/lib/team-abbrev'
 
@@ -60,6 +66,8 @@ type IdentityRow = {
 }
 
 export type IdentityDb = {
+  /** Optional: only `apifootball:` roster ids read it (the soccer youth link map). */
+  sportsDataCache?: { findUnique(args: { where: { cacheKey: string }; select: { data: true } }): Promise<{ data: unknown } | null> }
   playerIdentityMap: {
     findMany(args: {
       where: Record<string, unknown>
@@ -85,11 +93,19 @@ export type GameLogIdBridge = {
   bridgedByFantrax: number
   /** `fantrax:…` ids whose Fantrax id two identities carry, or whose identity another roster id reaches — refused. */
   fantraxRefused: string[]
+  /** `apifootball:…` ids translated through the soccer youth link map (already counted in `bridged`). */
+  bridgedByApiFootball?: number
+  /** `apifootball:…` ids whose identity another roster id already reaches — refused. */
+  apiFootballRefused?: string[]
 }
+
+/** Where `linkSoccerYouthIdentities.ts` stores `{ links: { [apiFootballId]: PlayerIdentityMap.id } }`. */
+export const SOCCER_YOUTH_LINKS_CACHE_KEY = 'soccer:youth-links:apifootball'
 
 const NUMERIC = /^\d+$/
 const TSDB = /^tsdb_/
 const FANTRAX = /^fantrax:(.+)$/
+const API_FOOTBALL = /^apifootball:(.+)$/
 
 /** The form `PlayerIdentityMap.normalizedName` holds: accents folded first ("Räty" -> "raty"). */
 export function identityNameKey(name: string | null | undefined): string {
@@ -199,6 +215,42 @@ export async function bridgeRosterIdsToGameLogIds(
     }
   }
 
+  // Last of all: a soccer youth prospect, through the stored link map. An identity already reached is refused.
+  let bridgedByApiFootball = 0
+  const apiFootballRefused: string[] = []
+  const apiFootballRosterIds = new Map<string, string>()
+  for (const id of rosterIds) {
+    const m = API_FOOTBALL.exec(id)
+    if (m?.[1]) apiFootballRosterIds.set(m[1], id)
+  }
+  if (apiFootballRosterIds.size > 0 && db.sportsDataCache) {
+    const row = await db.sportsDataCache.findUnique({ where: { cacheKey: SOCCER_YOUTH_LINKS_CACHE_KEY }, select: { data: true } })
+    const links = (row?.data && typeof row.data === 'object' ? (row.data as { links?: unknown }).links : null) as Record<string, unknown> | null
+    const wanted = new Map<string, string>()
+    for (const [apiFootballId, rosterId] of apiFootballRosterIds) {
+      const identityId = links && typeof links[apiFootballId] === 'string' ? (links[apiFootballId] as string) : null
+      if (identityId) wanted.set(identityId, rosterId)
+    }
+    if (wanted.size > 0) {
+      // The identity must still exist in this sport: a link to a deleted or re-sported row bridges nothing.
+      const rows = await db.playerIdentityMap.findMany({
+        where: { sport: { in: sportKeys }, id: { in: [...wanted.keys()] } },
+        select: { id: true, rollingInsightsId: true, sleeperId: true },
+      })
+      for (const identity of rows) {
+        const rosterId = wanted.get(identity.id)
+        if (!rosterId) continue
+        if (toRoster.has(identity.id)) {
+          apiFootballRefused.push(rosterId)
+          continue
+        }
+        toRoster.set(identity.id, rosterId)
+        bridged += 1
+        bridgedByApiFootball += 1
+      }
+    }
+  }
+
   return {
     gameLogIds: [...toRoster.keys()],
     rosterIdFor: (gameLogId) => toRoster.get(gameLogId),
@@ -208,5 +260,7 @@ export async function bridgeRosterIdsToGameLogIds(
     nameRefused,
     bridgedByFantrax,
     fantraxRefused,
+    bridgedByApiFootball,
+    apiFootballRefused,
   }
 }

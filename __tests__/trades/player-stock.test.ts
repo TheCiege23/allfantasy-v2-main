@@ -184,8 +184,8 @@ describe('🛑 one mark, one rule, in both places it is drawn', () => {
   })
 
   it('renders the mark on the player row in both surfaces', () => {
-    expect(PICKER).toContain('<StockMark stock={p.stock} delta={p.stockDelta} />')
-    expect(BUILDER).toContain('<StockMark stock={l.stock} delta={l.stockDelta} />')
+    expect(PICKER).toContain('<StockMark stock={p.stock} delta={p.stockDelta} basis={p.stockBasis} form={p.stockForm} />')
+    expect(BUILDER).toContain('<StockMark stock={l.stock} delta={l.stockDelta} basis={l.stockBasis} form={l.stockForm} />')
   })
 
   it('🛑 a PICK carries no stock field at all, so it renders nothing rather than a fake flat', () => {

@@ -339,6 +339,19 @@ type DynastyDeal = {
   dynasty: SportDynastyContext
 }
 
+/** Why a deal holding an unpriceable MLB/NHL prospect is not graded, naming him as a prospect. */
+export function fantraxProspectUnpricedReason(sport: string, name: string | null): string {
+  const who = name?.trim() || 'This prospect'
+  const kind = String(sport).toUpperCase() === 'NHL' ? 'junior or minor-league prospect' : 'minor-league prospect'
+  return `${who} is a ${kind} with no rookie-draft or ADP evidence yet, so this deal isn’t graded — a prospect is never counted as worthless.`
+}
+
+/** The same, for a soccer youth prospect (Premier League 2, `apifootball:` ids). */
+export function soccerYouthUnpricedReason(name: string | null): string {
+  const who = name?.trim() || 'This prospect'
+  return `${who} is an academy (U21) prospect with no rookie-draft evidence yet, so this deal isn’t graded — a prospect is never counted as worthless.`
+}
+
 export function priceSportDynastySides(args: DynastyDeal) {
   const { ctx, dynasty } = args
   const basis = sportDynastyBasis(ctx)
@@ -365,7 +378,7 @@ export function priceSportDynastySides(args: DynastyDeal) {
       const found = nbaCollege
         ? { ok: false as const, reason: `${asset.name ?? 'This college player'} needs a verified NBA prospect rank or rookie draft selection.`, valuationGap: 'missing_projections' as const }
         : resolveBoardPlayer(asset, ctx.board, index, ctx.rosterIndex, ctx.requireProviderId, ctx.rosterProvider)
-      const rosterId = asset.rosterPlayerId ?? (nbaCollege || assetId?.startsWith('fantrax:') ? assetId : null)
+      const rosterId = asset.rosterPlayerId ?? (nbaCollege || assetId?.startsWith('fantrax:') || assetId?.startsWith('apifootball:') ? assetId : null)
       const drafted = rosterId && dynasty.rookieDraftEvidence?.get(rosterId)
       const marketId = rosterId && ctx.rosterProvider === 'fantrax' && !rosterId.startsWith('fantrax:') ? 'fantrax:' + rosterId : rosterId
       const adp = marketId && dynasty.prospectAdp?.get(marketId)
@@ -399,6 +412,17 @@ export function priceSportDynastySides(args: DynastyDeal) {
           priced.push({ name: evidence.name, value: reference.value, kind: 'player', prospectBasis: drafted ? 'draft' : 'adp' })
           continue
         }
+      }
+      /*
+       * An MLB/NHL Fantrax prospect (minors, juniors, unsigned) with no rookie-draft pick and no ADP to stand on:
+       * still not graded — a prospect is never counted as worthless — but named as one, not "has no projection"
+       * (owner, 2026-11-30, MLB/NHL devy phase 1).
+       */
+      if (!found.ok && assetId?.startsWith('apifootball:')) {
+        return { withheld: soccerYouthUnpricedReason(asset.name ?? null), valuationGap: found.valuationGap }
+      }
+      if (!found.ok && assetId?.startsWith('fantrax:')) {
+        return { withheld: fantraxProspectUnpricedReason(ctx.sport, asset.name ?? null), valuationGap: found.valuationGap }
       }
       if (!found.ok) return { withheld: `${found.reason} This deal is not graded.`, valuationGap: found.valuationGap }
       const { player } = found

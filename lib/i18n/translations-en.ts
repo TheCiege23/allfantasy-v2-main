@@ -3443,12 +3443,19 @@ export const translationsEn: Record<string, string> = {
   "NHL prospect listed by Fantrax who is on no NHL roster in our data. The team shown is the NHL club that holds him. No age or draft year is available.",
 "waiverWire.prospects.sortNote":
   "Prospects have no projection or ADP, so they are listed after NHL players. Sort by name, position or team to mix them in.",
+"waiverWire.prospects.sortNoteSoccer":
+  "Academy prospects have no projection or ADP, so they are listed after senior players. Sort by name, position or team to mix them in.",
 "waiverWire.prospects.searchHint": "Showing {{listed}} of {{total}} prospects. Search by name to find the rest.",
 "draftRoom.pool.prospectTooltipMlb":
   "MLB prospect listed by Fantrax who is on no MLB roster in our data: a minor leaguer or an unsigned player. The team shown is the MLB club that holds him. No age, level or draft year is available.",
+"draftRoom.pool.prospectTooltipSoccer":
+  "Academy prospect from England's Premier League 2 (U21), 2024-25 season. The club shown is his academy that season; he may have moved since. Scores nothing until he plays for a pro side in our data.",
 "dynastyWarRoom.prospects.title": "Free NHL prospects (unranked)",
 "dynastyWarRoom.prospects.note":
   "Prospects have no value, ADP or age, so they are not ranked or recommended. They are listed after the recommended adds.",
+"dynastyWarRoom.prospects.titleSoccer": "Free academy prospects (unranked)",
+"dynastyWarRoom.prospects.noteSoccer":
+  "Academy (U21) prospects from England's Premier League 2, 2024-25 season. They have no value, ADP or projection, so they are not ranked or recommended. They are listed after the recommended adds.",
 "dynastyWarRoom.prospects.listHint":
   "Showing {{listed}} of {{total}} free prospects. Find the rest by name in the league's free-agent list.",
 "draftRoom.playerPanel.rookieFilterFallbackTitle": "Rookie filter unavailable for this sport",
@@ -6600,6 +6607,9 @@ export const translationsEn: Record<string, string> = {
   "dynasty.lineup.taxiSquad": "Taxi squad",
   "dynasty.lineup.moveToTaxi": "Move to taxi",
   "dynasty.badge.rookie": "Rookie",
+  "dynasty.badge.calledUp": "Called up!",
+  "dynasty.badge.calledUpTitle": "{{name}} is on a pro roster now and scores from here on.",
+  "dynasty.lineup.promote": "Promote to bench",
   "dynasty.badge.taxiSeason": "Taxi {{season}}/{{of}}",
   "dynasty.badge.taxiSeasonTitle": "Season {{season}} of the {{of}} this league allows on the taxi squad",
   "dynasty.lottery.title": "Rookie draft lottery",

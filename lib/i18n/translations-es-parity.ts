@@ -921,12 +921,19 @@ export const translationsEsParity: Record<string, string> = {
     "Prospecto de la NHL listado por Fantrax que no figura en ningún plantel de la NHL en nuestros datos. El equipo indicado es el club de la NHL que tiene sus derechos. No hay edad ni año de draft disponibles.",
   "waiverWire.prospects.sortNote":
     "Los prospectos no tienen proyección ni ADP, así que aparecen después de los jugadores de la NHL. Ordena por nombre, posición o equipo para mezclarlos.",
+  "waiverWire.prospects.sortNoteSoccer":
+    "Los prospectos de cantera no tienen proyección ni ADP, así que aparecen después de los jugadores del primer equipo. Ordena por nombre, posición o equipo para mezclarlos.",
   "waiverWire.prospects.searchHint": "Se muestran {{listed}} de {{total}} prospectos. Busca por nombre para encontrar el resto.",
   "draftRoom.pool.prospectTooltipMlb":
     "Prospecto de la MLB listado por Fantrax que no figura en ningún plantel de la MLB en nuestros datos: un jugador de ligas menores o sin contrato. El equipo indicado es el club de la MLB que tiene sus derechos. No hay edad, nivel ni año de draft disponibles.",
+  "draftRoom.pool.prospectTooltipSoccer":
+    "Prospecto de cantera de la Premier League 2 de Inglaterra (sub-21), temporada 2024-25. El club indicado es su cantera esa temporada; puede haber cambiado desde entonces. No suma puntos hasta que juegue en un equipo profesional en nuestros datos.",
   "dynastyWarRoom.prospects.title": "Prospectos libres de la NHL (sin ranking)",
   "dynastyWarRoom.prospects.note":
     "Los prospectos no tienen valor, ADP ni edad, así que no se clasifican ni se recomiendan. Aparecen después de los jugadores recomendados.",
+  "dynastyWarRoom.prospects.titleSoccer": "Prospectos de cantera libres (sin ranking)",
+  "dynastyWarRoom.prospects.noteSoccer":
+    "Prospectos de cantera (sub-21) de la Premier League 2 de Inglaterra, temporada 2024-25. No tienen valor, ADP ni proyección, así que no se clasifican ni se recomiendan. Aparecen después de los jugadores recomendados.",
   "dynastyWarRoom.prospects.listHint":
     "Se muestran {{listed}} de {{total}} prospectos libres. Busca el resto por nombre en la lista de agentes libres de la liga.",
   "draftRoom.playerPanel.rookieFilterFallbackTitle": "Filtro de rookies no disponible para este deporte",
@@ -4463,6 +4470,9 @@ export const translationsEsParity: Record<string, string> = {
   "dynasty.lineup.taxiSquad": "Escuadra taxi",
   "dynasty.lineup.moveToTaxi": "Pasar a la escuadra taxi",
   "dynasty.badge.rookie": "Novato",
+  "dynasty.badge.calledUp": "¡Convocado!",
+  "dynasty.badge.calledUpTitle": "{{name}} ya está en una plantilla profesional y puntúa desde ahora.",
+  "dynasty.lineup.promote": "Subir a la banca",
   "dynasty.badge.taxiSeason": "Taxi {{season}}/{{of}}",
   "dynasty.badge.taxiSeasonTitle": "Temporada {{season}} de las {{of}} que esta liga permite en la escuadra taxi",
   "dynasty.lottery.title": "Lotería del draft de novatos",

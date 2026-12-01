@@ -110,6 +110,8 @@ type DbRoster = {
    * limit) and each taxi player's completed seasons on one. Absent outside a native dynasty league.
    */
   taxiTenure?: { maxYears: number | null; seasonsUsed: Record<string, number> } | null
+  /** MLB/NHL Fantrax prospects and SOCCER youth now on a pro roster (lib/devy/prospectCallUps.ts); absent elsewhere. */
+  calledUpProspects?: string[] | null
 }
 /** Absent `irRules` (older server): only explicit IR designations qualify, never a league option. */
 const STRICT_IR_RULES: IrRules = { irAllowOut: false, irAllowCovid: false, irAllowSuspended: false, irAllowNA: false, irAllowDNR: false, irAllowDoubtful: false }
@@ -761,9 +763,17 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
   const renderTaxiBadges = (id: string) => {
     const rookie = isRookieByExperience(players[id]?.years_exp)
     const tenure = data?.taxiTenure ? taxiSeasonOf(data.taxiTenure.seasonsUsed[id] ?? 0, data.taxiTenure.maxYears) : null
-    if (!rookie && !tenure) return null
+    // A prospect who reached the majors/NHL (owner, 2026-11-30): say so, and offer the one-tap promote.
+    const calledUp = Boolean(data?.calledUpProspects?.includes(id))
+    if (!rookie && !tenure && !calledUp) return null
     return (
       <>
+        {calledUp ? (
+          <span className="dyd-badge" data-kind="called-up" data-testid="taxi-called-up-badge" title={tInterpolate('dynasty.badge.calledUpTitle', { name: players[id]?.name ?? '' })}>
+            {t('dynasty.badge.calledUp')}
+          </span>
+        ) : null}
+
         {rookie ? <span className="dyd-badge" data-kind="rookie" data-testid="taxi-rookie-badge">{t('dynasty.badge.rookie')}</span> : null}
         {tenure ? (
           <span className="dyd-badge" data-kind="taxi" data-testid="taxi-season-badge" title={tInterpolate('dynasty.badge.taxiSeasonTitle', { season: tenure.season, of: tenure.of })}>
@@ -837,6 +847,12 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
             </span>
           </span>
         </PlayerCell>
+        {/* The one-tap promote for a called-up prospect: outside PlayerCell, which is itself a button. */}
+        {kind === 'taxi' && dynasty && id && editable && data?.calledUpProspects?.includes(id) && tryMove(id, { kind: 'bench' })?.ok ? (
+          <button type="button" className="nls-btn" data-size="sm" data-testid="taxi-promote" disabled={saving} onClick={() => doMove(id, { kind: 'bench' })}>
+            {t('dynasty.lineup.promote')}
+          </button>
+        ) : null}
         {(() => {
           // Sleeper's column: this week's points on top once his game has started, the projection beneath.
           const wk = kind === 'starter' && id && !daily ? teamWeek?.points.get(id) : undefined

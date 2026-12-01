@@ -1,5 +1,5 @@
 import { resolveMissingNflPickPlayerId } from '@/lib/draft/resolveMissingPickPlayerId'
-import { placeDraftedRookiesOnTaxi, type DraftedRookieRow } from '@/lib/redraft/offseason/placeDraftedRookiesOnTaxi'
+import { placeDraftedRookiesOnTaxi, rowsForTaxiPlacement, type DraftedRookieRow } from '@/lib/redraft/offseason/placeDraftedRookiesOnTaxi'
 import { readGamesPerWeek } from '@/lib/schedule-runtime/gamesPerWeek'
 import { createScheduleRowsOnce } from '@/lib/redraft/scheduleWriteLock'
 import { sgDraftScoringCalendar } from '@/lib/survivor-guillotine/draftSeason'
@@ -722,7 +722,7 @@ export async function syncCompletedDraftToRedraftSeason(
       redraftPlayersAlreadyPresent += 1
       continue
     }
-    if (slotType === 'bench' && createdRow.id) draftedBenchRows.push({ rowId: createdRow.id, rosterId })
+    if (slotType === 'bench' && createdRow.id) draftedBenchRows.push({ rowId: createdRow.id, rosterId, playerId })
 
     redraftPlayersCreated += 1
   }
@@ -790,8 +790,9 @@ export async function syncCompletedDraftToRedraftSeason(
    * A rookie draft's picks go onto the taxi squad while it has room (placeDraftedRookiesOnTaxi.ts).
    * After the housekeeping above, so spots it freed count. Must not fail draft completion.
    */
-  if (session.playerPool === 'rookies_only' && draftedBenchRows.length > 0) {
-    await placeDraftedRookiesOnTaxi(leagueId, draftedBenchRows).catch((err) => {
+  const toTaxi = rowsForTaxiPlacement(session.playerPool, draftedBenchRows)
+  if (toTaxi.length > 0) {
+    await placeDraftedRookiesOnTaxi(leagueId, toTaxi).catch((err) => {
       console.warn('[syncCompletedDraftToRedraftSeason] rookies not placed on the taxi squad', {
         leagueId,
         seasonId: season.id,

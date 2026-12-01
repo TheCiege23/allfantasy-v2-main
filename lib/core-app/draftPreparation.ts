@@ -356,6 +356,7 @@ export async function getDraftPreparationData(
     session.rounds,
     session.draftType as DraftType,
     session.thirdRoundReversal,
+    session.reversalRound ?? null,
   );
   const keeperCosts = locks.map((k) => {
     const inv = inventories.find((i) => i.team.rosterId === k.rosterId);

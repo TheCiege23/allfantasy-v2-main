@@ -117,6 +117,42 @@ counted from the file rather than eyeballed:
   `Over/Under`→3), which is what makes the exact-name fallback safe to keep as a
   backstop against renumbering.
 
+## Soccer youth / devy coverage (API-Football), probed 2026-11-30
+
+Captured to decide whether soccer devy (U21 / academy players) can be built. Run with
+`API_SPORTS_BASE=https://v3.football.api-sports.io`; `probe.sh` accepts only an
+`https://<product>.api-sports.io` base, so the key cannot be sent anywhere else.
+
+| fixture | request | finding |
+|---|---|---|
+| `football-leagues-search-u21.json` | `leagues search=U21` | 6 leagues |
+| `football-leagues-search-premier-league-2.json` | `leagues search=Premier League 2` | 3 leagues |
+| `football-leagues-search-youth.json` | `leagues search=Youth` | 8 leagues |
+| `football-players-premier-league-2-2024-p1.json` | `players league=702 season=2024 page=1` | 20 of 70 pages; `player.birth.date`, `player.age`, U21 team, position, appearances |
+| `football-players-premier-league-2-2026-p1.json` | `players league=702 season=2026 page=1` | **0 rows** — `errors.plan: "Free plans do not have access to this season, try from 2022 to 2024."` |
+
+Seasons with `coverage.players: true`, per league (read from the three search fixtures):
+
+| id | league | player seasons | current |
+|---|---|---|---|
+| 702 | Premier League 2 Division One (England) | 2020–2026 | 2026 |
+| 14 | UEFA Youth League | 2017–2026 (not 2020) | 2026 |
+| 238 | Youth Championship (Russia) | 2019–2026 | 2026 |
+| 618 | São Paulo Youth Cup (Brazil) | 2024–2026 | 2026 |
+| 675 | U21 Divisie 1 (Netherlands) | 2023, 2024 only | 2026 |
+| 1200 | Liga MX U21 | 2025 only | 2026 |
+| 676 / 1068 | Central Youth League (Poland) / FA Youth Cup | 2023, 2024 only | — |
+| 38 / 850 | UEFA U21 Championship / qualification | national teams | — |
+| 515, 679, 829, 910, 951, 1226, 1254 | — | none | — |
+
+⚠ **The key on this account is on the Free plan: 100 requests/day and seasons 2022–2024
+only.** A current-season soccer devy pool needs a paid API-Football plan. The data shape
+itself is sufficient (birth date, club U21 side, position, minutes).
+
+⚠ **A "U21" squad is not a list of prospects.** Page 1 of PL2 2024 includes first-team
+veterans who played U21 minutes (K. Trippier, born 1990, Newcastle United U21). A devy
+pool must filter by `player.birth.date`, not by team name.
+
 ## Regenerating
 
 One request against `/odds/bets` with an `x-apisports-key` header. It is not
