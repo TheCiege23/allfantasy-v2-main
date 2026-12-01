@@ -68,6 +68,26 @@ describe('PredraftDraftHome', () => {
     expect(onOpenSettings).toHaveBeenLastCalledWith(null)
   })
 
+  // Owner, 2026-12-01: the invite opened "some normal windows invite box, nothing AF specific".
+  it('Invite friends opens the AllFantasy invite sheet, not the system share box', () => {
+    const share = vi.fn(async () => {})
+    vi.stubGlobal('navigator', { ...navigator, share })
+    render(<PredraftDraftHome {...props()} />)
+    fireEvent.click(screen.getByTestId('predraft-invite-button'))
+    expect(share).not.toHaveBeenCalled()
+    const sheet = screen.getByTestId('invite-sheet')
+    expect(sheet.textContent).toContain('AllFantasy')
+    expect(screen.getByTestId('league-invite-card')).toBeTruthy()
+    expect(screen.getByTestId('league-invite-teams').textContent).toContain('1 of 12 teams filled')
+    expect(screen.getByTestId('invite-sheet-text').getAttribute('href')).toContain(encodeURIComponent('https://x.test/join?code=ABC'))
+    expect(screen.getByTestId('invite-sheet-email').getAttribute('href')).toMatch(/^mailto:\?subject=/)
+    // The device's own share box is still one choice, last.
+    fireEvent.click(screen.getByTestId('invite-sheet-more'))
+    expect(share).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByTestId('invite-sheet-close'))
+    expect(screen.queryByTestId('invite-sheet')).toBeNull()
+  })
+
   it('a member sees no edit controls and, without an invite link, no invite block', () => {
     render(<PredraftDraftHome {...props({ isCommissioner: false, inviteUrl: '' })} />)
     expect(screen.queryByTestId('predraft-invite')).toBeNull()

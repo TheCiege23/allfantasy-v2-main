@@ -3,9 +3,11 @@
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
-import { CalendarClock, Check, Copy, LayoutGrid, Plus, QrCode, Settings2, Share2, Timer, Trophy, UserRound, Users } from 'lucide-react'
+import { CalendarClock, Check, Copy, LayoutGrid, Mail, MessageSquare, Plus, QrCode, Settings2, Share2, Timer, Trophy, UserRound, Users, X } from 'lucide-react'
 import { copyInviteText } from '@/components/league/invite/LeagueInviteShare'
-import { inviteShareMessage } from '@/lib/league/league-invite-link'
+import { inviteShareMessage, smsInviteHref, whatsAppInviteHref } from '@/lib/league/league-invite-link'
+import { LeagueInviteCard } from '@/components/invite/LeagueInviteCard'
+import type { InviteLeagueCard as InviteLeagueCardData } from '@/lib/league-join/inviteLeagueCard'
 import { formatRosterSummary } from '@/lib/league-settings-home/buildLeagueSettingsHome'
 import { usePaidTeamIds } from '@/components/league/dues/PaidBadge'
 import { buildGeneralGroups, buildWaiverGroups, groupScoringRules, resolveHubKind, type HubScoringCategory, type HubSettingsPayload } from '@/lib/league-settings-hub/hubModel'
@@ -77,7 +79,7 @@ const card = 'rounded-2xl border border-white/[0.08] bg-white/[0.03]'
 const sectionTitle = 'text-[17px] font-bold text-white'
 const editLink = 'min-h-11 touch-manipulation px-1 text-sm font-bold text-[#ff8fb8] hover:text-[#ffb8d1]'
 
-function InviteBlock({ url, leagueName, filled, total }: { url: string; leagueName: string; filled: number; total: number }) {
+function InviteBlock({ url, leagueName, filled, total, sport, card }: { url: string; leagueName: string; filled: number; total: number; sport: string; card: InviteLeagueCardData }) {
   const [canShare, setCanShare] = useState(false)
   const [copied, setCopied] = useState<'idle' | 'copied' | 'failed'>('idle')
   const [showQr, setShowQr] = useState(false)
@@ -95,7 +97,9 @@ function InviteBlock({ url, leagueName, filled, total }: { url: string; leagueNa
     if (timer.current) window.clearTimeout(timer.current)
     timer.current = window.setTimeout(() => setCopied('idle'), 2500)
   }
-  const invite = async () => {
+  const [sheetOpen, setSheetOpen] = useState(false)
+  // The system share box, now one choice inside the AllFantasy invite sheet rather than the first thing a tap opens.
+  const systemShare = async () => {
     if (!canShare) return copy()
     try {
       await navigator.share({ title: leagueName || 'AllFantasy league', text: inviteShareMessage(leagueName), url })
@@ -103,6 +107,12 @@ function InviteBlock({ url, leagueName, filled, total }: { url: string; leagueNa
       /* cancelled — nothing to report */
     }
   }
+  /*
+   * "Invite friends" opens the AllFantasy invite sheet (owner, 2026-12-01: "the invite shows some normal windows
+   * invite box, nothing AF specific"): the same league card a friend sees on /join, then text, email, copy, QR,
+   * and the device's own share box last.
+   */
+  const invite = () => setSheetOpen(true)
   const display = url.replace(/^https?:\/\//, '')
 
   return (
@@ -138,7 +148,7 @@ function InviteBlock({ url, leagueName, filled, total }: { url: string; leagueNa
           {canShare ? (
             <button
               type="button"
-              onClick={() => void invite()}
+              onClick={() => void systemShare()}
               className="grid h-11 w-11 shrink-0 touch-manipulation place-items-center rounded-full bg-[#ff3d81]/15 text-[#ffb8d1]"
               aria-label="Share invite link"
               data-testid="predraft-invite-share"
@@ -168,7 +178,142 @@ function InviteBlock({ url, leagueName, filled, total }: { url: string; leagueNa
           </div>
         ) : null}
       </div>
+      {sheetOpen ? (
+        <InviteSheet
+          url={url}
+          leagueName={leagueName}
+          card={card}
+          sport={sport}
+          copied={copied}
+          onCopy={() => void copy()}
+          canShare={canShare}
+          onSystemShare={() => void systemShare()}
+          onClose={() => setSheetOpen(false)}
+        />
+      ) : null}
     </section>
+  )
+}
+
+/**
+ * The AllFantasy invite sheet: brand bar, the league card a friend will see on /join, and every way to send it.
+ * Text and email are plain links (sms:, mailto:), so they work on every device without the system share box.
+ */
+function InviteSheet({
+  url,
+  leagueName,
+  card,
+  sport,
+  copied,
+  onCopy,
+  canShare,
+  onSystemShare,
+  onClose,
+}: {
+  url: string
+  leagueName: string
+  card: InviteLeagueCardData
+  sport: string
+  copied: 'idle' | 'copied' | 'failed'
+  onCopy: () => void
+  canShare: boolean
+  onSystemShare: () => void
+  onClose: () => void
+}) {
+  const message = inviteShareMessage(leagueName)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+  const action =
+    'flex min-h-[64px] touch-manipulation flex-col items-center justify-center gap-1 rounded-2xl border border-white/10 bg-white/[0.04] text-[12px] font-bold text-white/85 transition hover:border-[#ff3d81]/50 hover:bg-[#ff3d81]/10'
+  const emailHref = `mailto:?subject=${encodeURIComponent(`Join ${leagueName || 'my league'} on AllFantasy`)}&body=${encodeURIComponent(`${message}\n\n${url}`)}`
+  return (
+    <div
+      className="fixed inset-0 z-[80] flex items-end justify-center bg-black/60 sm:items-center sm:p-4"
+      onClick={onClose}
+      data-testid="invite-sheet-backdrop"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Invite friends to ${leagueName || 'your league'}`}
+        className="w-full max-w-md overflow-hidden rounded-t-3xl border border-white/10 bg-[#0b1020] text-white shadow-2xl sm:rounded-3xl"
+        // The join card reads these theme tokens; set here so the sheet looks the same on any page.
+        style={{
+          ['--accent' as string]: '#ff3d81',
+          ['--text' as string]: '#f5f7ff',
+          ['--muted' as string]: 'rgba(245,247,255,0.62)',
+          ['--border' as string]: 'rgba(255,255,255,0.10)',
+          ['--panel' as string]: '#111a33',
+        }}
+        onClick={(e) => e.stopPropagation()}
+        data-testid="invite-sheet"
+      >
+        <div className="flex items-center justify-between gap-3 border-b border-white/10 bg-[linear-gradient(110deg,rgba(255,61,129,0.22),rgba(34,211,238,0.10)_60%,transparent)] px-4 py-3">
+          <div className="flex items-center gap-2">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/brand/af-shield-transparent.png" alt="" className="h-7 w-7" />
+            <span className="text-[13px] font-black uppercase tracking-[0.18em]">AllFantasy</span>
+            <span className="text-[12px] text-white/55">League invite</span>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="grid h-9 w-9 place-items-center rounded-full text-white/70 hover:bg-white/10"
+            aria-label="Close invite"
+            data-testid="invite-sheet-close"
+          >
+            <X className="h-5 w-5" aria-hidden />
+          </button>
+        </div>
+        <div className="space-y-4 p-4">
+          <LeagueInviteCard name={leagueName} sport={sport} card={card} />
+          <div className="grid grid-cols-4 gap-2" role="group" aria-label="Send the invite">
+            <a className={action} href={smsInviteHref(message, url)} data-testid="invite-sheet-text">
+              <MessageSquare className="h-5 w-5 text-[#ffb8d1]" aria-hidden />
+              Text
+            </a>
+            <a className={action} href={emailHref} data-testid="invite-sheet-email">
+              <Mail className="h-5 w-5 text-[#ffb8d1]" aria-hidden />
+              Email
+            </a>
+            <button type="button" className={action} onClick={onCopy} data-testid="invite-sheet-copy">
+              {copied === 'copied' ? <Check className="h-5 w-5 text-emerald-300" aria-hidden /> : <Copy className="h-5 w-5 text-[#ffb8d1]" aria-hidden />}
+              {copied === 'copied' ? 'Copied' : 'Copy link'}
+            </button>
+            {canShare ? (
+              <button type="button" className={action} onClick={onSystemShare} data-testid="invite-sheet-more">
+                <Share2 className="h-5 w-5 text-[#ffb8d1]" aria-hidden />
+                More
+              </button>
+            ) : (
+              <a className={action} href={whatsAppInviteHref(message, url)} target="_blank" rel="noopener noreferrer" data-testid="invite-sheet-whatsapp">
+                <MessageSquare className="h-5 w-5 text-[#ffb8d1]" aria-hidden />
+                WhatsApp
+              </a>
+            )}
+          </div>
+          <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-3">
+            <div className="shrink-0 rounded-lg bg-[#ffffff] p-1.5">
+              <QRCodeSVG value={url} size={84} level="M" aria-label="QR code for the invite link" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[13px] font-bold">Scan to join</p>
+              <p className="truncate font-mono text-[12px] text-white/60" data-testid="invite-sheet-url">
+                {url.replace(/^https?:\/\//, '')}
+              </p>
+              <p aria-live="polite" className="text-[12px] text-white/55 empty:hidden">
+                {copied === 'failed' ? 'Couldn’t copy. Press and hold the link to copy it.' : ''}
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -327,7 +472,24 @@ export function PredraftDraftHome(props: PredraftDraftHomeProps) {
      */
     <div className="mx-auto w-full max-w-2xl pb-8 md:max-w-4xl lg:grid lg:max-w-[1400px] lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-start lg:gap-8 xl:gap-10" data-testid="predraft-draft-home">
       <div className="min-w-0 space-y-7" data-testid="predraft-col-draft">
-      {props.inviteUrl && openSeats > 0 ? <InviteBlock url={props.inviteUrl} leagueName={leagueName} filled={filled} total={teamCount} /> : null}
+      {props.inviteUrl && openSeats > 0 ? (
+        <InviteBlock
+          url={props.inviteUrl}
+          leagueName={leagueName}
+          filled={filled}
+          total={teamCount}
+          sport={sport}
+          // The card a friend sees on /join, built from what this tab already knows.
+          card={{
+            format: props.scoringLabel ?? '',
+            teamCount,
+            teamsFilled: filled,
+            commissioner: null,
+            logoUrl: null,
+            draft: { status: props.draftDateIso ? 'scheduled' : 'unscheduled', at: props.draftDateIso, type: props.draftTypeLabel || null, rounds: props.rounds || null },
+          }}
+        />
+      ) : null}
 
       <section aria-label="Draft" data-testid="predraft-draft-facts">
         <div className={`${card} grid grid-cols-2 gap-x-3 gap-y-4 p-4 md:grid-cols-4 lg:grid-cols-2 min-[1700px]:grid-cols-4`}>
