@@ -430,6 +430,32 @@ describe('NativeLineupScreen — tap to swap', () => {
   const saves = (calls: Array<{ url: string; init?: RequestInit }>) =>
     calls.filter((c) => c.url === '/api/leagues/roster/save').map((c) => JSON.parse(String(c.init!.body)) as { roster: Record<string, Array<{ id: string }>> })
 
+  // Sleeper (owner, 2026-12-01): a tap on the row lists who can fill that slot; the name opens the card.
+  it('tapping a starter row lists the players who can fill that slot, and picking one swaps them in', async () => {
+    const calls = stubFetch(routes())
+    render(<NativeLineupScreen league={league} userTeam={team} onSelectTab={() => {}} />)
+    await screen.findByText('Bijan Robinson')
+    const rbRow = screen.getAllByTestId('lineup-row').find((li) => li.textContent?.includes('Tyjae Spears'))!
+    fireEvent.click(rbRow.querySelector('.nls-proj')!)
+    expect(screen.getByText(/Swap into RB/)).toBeTruthy()
+    const swap = within(rbRow).getByText('Bijan Robinson').closest('button')!
+    // The QB is never a legal RB: listed, if at all, only as a disabled choice.
+    const qb = within(rbRow.querySelector('.nls-swapper') as HTMLElement).queryByText('Jalen Hurts')?.closest('button')
+    if (qb) expect((qb as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(swap)
+    await waitFor(() => expect(saves(calls)).toHaveLength(1))
+    expect(saves(calls)[0].roster.starters.map((p) => p.id)).toEqual(['qb1', 'rb2'])
+  })
+
+  it('tapping the player name opens his card, not the swap list', async () => {
+    stubFetch(routes())
+    render(<NativeLineupScreen league={league} userTeam={team} onSelectTab={() => {}} />)
+    await screen.findByText('Bijan Robinson')
+    const nameBtn = screen.getAllByTestId('player-card-open').find((b) => b.textContent === 'Tyjae Spears')!
+    fireEvent.click(nameBtn)
+    expect(screen.queryByText(/Swap into RB/)).toBeNull()
+  })
+
   it('tap a bench player, then the starter he replaces: they swap and the lineup saves', async () => {
     const calls = stubFetch(routes())
     render(<NativeLineupScreen league={league} userTeam={team} onSelectTab={() => {}} />)

@@ -5,7 +5,6 @@ import './af-draft-room.css'
 import { useState, useEffect, useMemo } from 'react'
 import { Pencil } from 'lucide-react'
 import type { AuctionSessionSnapshot, AuctionState, DraftPickSnapshot } from '@/lib/live-draft-engine/types'
-import { getAuctionMaxBid } from '@/lib/mock-draft/draft-engine'
 import { useMessages } from '@/components/i18n/useMessages'
 import { draftRoomRedesignMessages } from '@/lib/core-app/messages/draftRoomRedesign'
 import { auctionBidLadderMessages } from '@/lib/core-app/messages/auctionBidLadder'
@@ -60,47 +59,8 @@ export type AuctionSpotlightPanelProps = {
   sport?: string | null
 }
 
-export type AuctionTeamLine = {
-  rosterId: string
-  displayName: string
-  left: number
-  /** Null when the roster size is unknown, so no max is drawn rather than a wrong one. */
-  max: number | null
-  spots: number | null
-  /** Share of the starting budget still unspent, 0–100. */
-  leftPct: number
-}
-
-/**
- * Budget, max bid and open spots per team, in nomination order. Max bid is the server's own rule
- * (`getAuctionMaxBid`): keep the minimum bid in reserve for every open spot after this one.
- */
-export function buildAuctionTeamLines(input: {
-  auction: Pick<AuctionSessionSnapshot, 'nominationOrder' | 'budgets' | 'budgetPerTeam'>
-  rosterSize?: number | null
-  picks?: Pick<DraftPickSnapshot, 'rosterId' | 'playerName'>[] | null
-  minimumBid?: number
-}): AuctionTeamLine[] {
-  const filled = new Map<string, number>()
-  for (const pick of input.picks ?? []) {
-    if (!pick.playerName?.trim()) continue
-    filled.set(pick.rosterId, (filled.get(pick.rosterId) ?? 0) + 1)
-  }
-  const total = input.auction.budgetPerTeam > 0 ? input.auction.budgetPerTeam : 1
-  return input.auction.nominationOrder.map((entry) => {
-    const left = input.auction.budgets[entry.rosterId] ?? input.auction.budgetPerTeam
-    const spots = input.rosterSize != null && input.rosterSize > 0 ? Math.max(0, input.rosterSize - (filled.get(entry.rosterId) ?? 0)) : null
-    const max = spots == null ? null : getAuctionMaxBid({ budget: left, rosterSlotsRemaining: spots, minimumBid: input.minimumBid ?? 1 })
-    return {
-      rosterId: entry.rosterId,
-      displayName: entry.displayName ?? '—',
-      left,
-      max,
-      spots,
-      leftPct: Math.max(0, Math.min(100, Math.round((left / total) * 100))),
-    }
-  })
-}
+import { buildAuctionTeamLines, type AuctionTeamLine } from '@/lib/draft-room/auctionTeamLines'
+export { buildAuctionTeamLines, type AuctionTeamLine } from '@/lib/draft-room/auctionTeamLines'
 
 /**
  * Nomination turns until the viewer nominates: 0 means it is their turn now. While a player is on
@@ -219,6 +179,9 @@ export function AuctionSpotlightPanel(props: AuctionSpotlightPanelProps) {
     }
   }
 
+  const typedBid = parseInt(bidAmount, 10)
+  const bidOverMax = !Number.isNaN(typedBid) && myMax != null && typedBid > myMax
+  const bidAmountOk = !Number.isNaN(typedBid) && typedBid >= minNextBid && !bidOverMax
   const timerExpired = timerStatus === 'expired' || (timerRemainingSeconds != null && timerRemainingSeconds <= 0)
   const showResolve = (timerExpired || isCommissioner) && nomination != null
   const call = goingCall(timerRemainingSeconds, timerStatus, props.bidClockSeconds)
@@ -307,55 +270,92 @@ export function AuctionSpotlightPanel(props: AuctionSpotlightPanelProps) {
               ) : canBid ? (
                 /* On phone the same controls live in the pinned bid dock (AuctionBidDock). */
                 <div className="hidden items-center gap-2 md:flex">
-                  {call ? (
-                    <span className="mr-1 text-xs font-extrabold uppercase tracking-[0.06em] text-amber-300" aria-live="polite">
-                      {call === 'twice' ? m.goingTwice : m.goingOnce}
-                    </span>
-                  ) : null}
-                  <button
-                    type="button"
-                    onClick={() => placeBid(nextFive)}
-                    disabled={bidLoading || !withinMax(nextFive)}
-                    className="flex min-h-[52px] flex-col items-center justify-center rounded-xl border border-[#2c3a57] bg-[#111c31] px-4 text-[15px] font-extrabold disabled:opacity-40"
-                    data-testid="auction-quick-bid-5"
-                  >
-                    {m.plusFive}
-                    <small className="text-[11px] font-semibold text-white/55">${nextFive}</small>
-                  </button>
-                  <label className="flex flex-col rounded-xl border border-[#2c3a57] bg-[#070c18] px-3 py-1.5">
-                    <span className="text-[11px] text-white/55">{m.customBid}</span>
-                    <input
-                      type="number"
-                      min={minNextBid}
-                      max={myMax ?? undefined}
-                      value={bidAmount}
-                      onChange={(e) => setBidAmount(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') handleBid()
-                      }}
-                      aria-label={m.bidAmountAria}
-                      className="w-16 border-0 bg-transparent text-base font-extrabold text-white outline-none"
-                      data-testid="auction-bid-input"
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    onClick={handleBid}
-                    disabled={bidLoading}
-                    className="min-h-[52px] rounded-xl border border-[#2c3a57] bg-[#111c31] px-3 text-sm font-bold disabled:opacity-40"
-                    data-testid="auction-bid-button"
-                  >
-                    {bidLoading ? m.bidding : m.customBidSend}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => placeBid(nextOne)}
-                    disabled={bidLoading || !withinMax(nextOne)}
-                    className="min-h-[56px] rounded-2xl bg-cyan-400 px-6 text-[17px] font-extrabold text-[#04121a] hover:bg-cyan-300 disabled:opacity-40"
-                    data-testid="auction-quick-bid-1"
-                  >
-                    {m.bidCta(nextOne)}
-                  </button>
+                  {/*
+                    Sleeper-style bid box (owner, 2026-12-01: "the bid box doesn't look good and doesn't feel
+                    functional"): one amount with − / +, one Bid button, and quick bids beneath. Replaces +$5,
+                    a Custom box, Bid and Bid $X side by side, two of which did the same thing.
+                  */}
+                  <div className="flex flex-col items-stretch gap-2 md:items-end" data-testid="auction-bid-box">
+                    <div className="flex items-stretch gap-2">
+                      <div className="flex items-stretch overflow-hidden rounded-xl border border-[#2c3a57] bg-[#070c18]">
+                        <button
+                          type="button"
+                          onClick={() => setBidAmount(String(Math.max(minNextBid, (Number.isNaN(typedBid) ? minNextBid : typedBid) - 1)))}
+                          disabled={bidLoading || Number.isNaN(typedBid) || typedBid <= minNextBid}
+                          aria-label={m.lessBid}
+                          className="w-11 text-xl font-extrabold text-white/80 hover:bg-white/5 disabled:opacity-30"
+                          data-testid="auction-bid-minus"
+                        >
+                          −
+                        </button>
+                        <label className="flex items-center gap-0.5 border-x border-[#2c3a57] px-2">
+                          <span className="text-lg font-extrabold text-white/50">$</span>
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            min={minNextBid}
+                            max={myMax ?? undefined}
+                            value={bidAmount}
+                            onChange={(e) => setBidAmount(e.target.value)}
+                            onFocus={(e) => e.currentTarget.select()}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') handleBid()
+                            }}
+                            aria-label={m.bidAmountAria}
+                            className="w-14 border-0 bg-transparent text-center text-xl font-extrabold text-white outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                            data-testid="auction-bid-input"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setBidAmount(String(Math.min(myMax ?? Number.MAX_SAFE_INTEGER, (Number.isNaN(typedBid) ? minNextBid - 1 : typedBid) + 1)))}
+                          disabled={bidLoading || (myMax != null && !Number.isNaN(typedBid) && typedBid >= myMax)}
+                          aria-label={m.moreBid}
+                          className="w-11 text-xl font-extrabold text-white/80 hover:bg-white/5 disabled:opacity-30"
+                          data-testid="auction-bid-plus"
+                        >
+                          +
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleBid}
+                        disabled={bidLoading || !bidAmountOk}
+                        className="min-h-[56px] min-w-[132px] rounded-2xl bg-cyan-400 px-6 text-[17px] font-extrabold text-[#04121a] hover:bg-cyan-300 disabled:opacity-40"
+                        data-testid="auction-bid-button"
+                      >
+                        {bidLoading ? m.bidding : m.bidCta(Number.isNaN(typedBid) ? minNextBid : typedBid)}
+                      </button>
+                    </div>
+                    {bidOverMax && myMax != null ? (
+                      <span className="text-xs font-semibold text-amber-300" role="status" data-testid="auction-bid-over-max">{m.overMax(myMax)}</span>
+                    ) : null}
+                    <div className="flex items-center gap-1.5" role="group" aria-label={m.quickBidsAria}>
+                      {call ? (
+                        <span className="mr-1 text-xs font-extrabold uppercase tracking-[0.06em] text-amber-300" aria-live="polite">
+                          {call === 'twice' ? m.goingTwice : m.goingOnce}
+                        </span>
+                      ) : null}
+                      {[
+                        { id: 'auction-quick-bid-1', label: m.plusOne, amount: nextOne, showAmount: true },
+                        { id: 'auction-quick-bid-5', label: m.plusFive, amount: nextFive, showAmount: true },
+                        ...(myMax != null && myMax > nextFive ? [{ id: 'auction-quick-bid-max', label: m.maxBidChip(myMax), amount: myMax, showAmount: false }] : []),
+                      ].map((q) => (
+                        <button
+                          key={q.id}
+                          type="button"
+                          onClick={() => placeBid(q.amount)}
+                          disabled={bidLoading || !withinMax(q.amount)}
+                          className="flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#2c3a57] bg-[#111c31] px-3 text-[13px] font-bold hover:border-cyan-400/60 disabled:opacity-35"
+                          data-testid={q.id}
+                          aria-label={m.bidCta(q.amount)}
+                        >
+                          {q.label}
+                          {q.showAmount ? <span className="text-white/55">${q.amount}</span> : null}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               ) : null}
               {showResolve ? (
