@@ -543,7 +543,7 @@ export function buildGeneralGroups(p: HubSettingsPayload, kind: HubKind): HubGro
           },
           {
             key: 'lower',
-            label: 'Consolation Bracket',
+            label: 'Lower Bracket',
             value: str(l.playoffLowerBracket) ? lowerBracketLabel(String(l.playoffLowerBracket)) : DASH,
             edit: { field: 'playoffLowerBracket', current: str(l.playoffLowerBracket), choices: choicesWith(str(l.playoffLowerBracket), LOWER_BRACKET_CHOICES, lowerBracketLabel) },
           },

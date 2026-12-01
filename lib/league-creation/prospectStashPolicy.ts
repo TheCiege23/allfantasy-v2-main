@@ -120,3 +120,16 @@ export function leagueSupportsTaxiDevy(input: { leagueType?: string | null; leag
 export function isTaxiDevySlot(key: string): boolean {
   return ['TAXI', 'DEVY'].includes(String(key).trim().toUpperCase())
 }
+
+/**
+ * Rows a one-season (redraft) roster editor does not offer unless the league already uses them:
+ * stash rows that only mean something when players carry over (taxi, devy, prospects, rights,
+ * minors, youth/academy, a generic RESERVE), and NHL's IR+ — a second injured row that read as
+ * "IR shown twice" next to IR (owner, 2026-12-01). MLB's IL+ is a real redraft slot and stays.
+ */
+const LONG_TERM_ONLY_SLOTS = new Set([
+  'TAXI', 'DEVY', 'CAMPUS', 'PROSPECT', 'RIGHTS', 'MINORS', 'RESERVE', 'YOUTH', 'DEVELOPMENT', 'ACADEMY', 'IR_PLUS',
+])
+export function isLongTermOnlySlot(key: string): boolean {
+  return LONG_TERM_ONLY_SLOTS.has(String(key).trim().toUpperCase())
+}

@@ -224,13 +224,15 @@ describe('Commissioner Tools, redraft (Sleeper layout, step 4a)', () => {
   it('shows the tools in Sleeper’s order, then what only AllFantasy has', () => {
     const { container } = render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} inlineEditor={editor().api} initialTab="hub" />)
     const order = Array.from(container.querySelectorAll('section.af-lsh-card[id]')).map((el) => el.id.replace('af-lsh-', ''))
-    expect(order.slice(0, 5)).toEqual(['schedule', 'members', 'draftreset', 'needs', 'afcommish'])
+    expect(order.slice(0, 6)).toEqual(['schedule', 'members', 'waiverrun', 'draftreset', 'needs', 'afcommish'])
     // The matchup editor and the member tools are ON the page, not links to them.
     expect(screen.getByTestId('hub-schedule-tools')).toBeTruthy()
     expect(screen.getByTestId('cmt-reset-draft')).toBeTruthy()
-    // Lineups and roster locks moved into Member Settings, so the AF block does not list them twice.
+    // Lineups moved into Member Settings. Lock a roster is there AND listed here: inside Member Settings
+    // alone it was not found (owner, 2026-12-01). Run waivers has its own card.
     expect(container.querySelector('[data-testid="hub-edit-lineups"]')).toBeNull()
-    expect(container.querySelector('[data-testid="hub-lock-roster"]')).toBeNull()
+    expect(container.querySelector('[data-testid="hub-lock-roster"]')).toBeTruthy()
+    expect(screen.getByTestId('hub-waiver-run')).toBeTruthy()
     expect(container.querySelector('[data-testid="hub-dues"]')).toBeTruthy()
   })
 

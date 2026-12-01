@@ -12,6 +12,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ScoringValueInput } from '@/components/league-settings/scoring/ScoringValueInput'
 import { AlertTriangle, Info, Lock, RotateCcw } from 'lucide-react'
 import { SubscriptionGateModal } from '@/components/subscription/SubscriptionGateModal'
 import { ScoringPresetSelect, pickInitialPreset } from '@/components/league-settings/scoring/ScoringPresetSelect'
@@ -427,14 +428,10 @@ export function SoccerScoringSettingsPanel({
                 {/* Value input / display */}
                 <div className="shrink-0">
                   {isEditable ? (
-                    <input
-                      type="number"
-                      step="any"
-                      value={value}
-                      aria-label={st(row.label)}
-                      onChange={(e) =>
-                        handleRuleChange(row.key, e.target.value)
-                      }
+                    <ScoringValueInput
+                      value={Number(value)}
+                      ariaLabel={st(row.label)}
+                      onCommit={(n) => handleRuleChange(row.key, String(n))}
                       className={`w-[4.5rem] rounded-md border bg-white/5 px-2 py-1.5 text-right font-mono text-[12px] transition focus:border-green-500/50 focus:outline-none focus:ring-1 focus:ring-green-500/30 ${
                         isNonZero
                           ? 'border-white/15 text-white'

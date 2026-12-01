@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import type { UserLeague } from '@/app/dashboard/types'
 import type { UnifiedPlayerWireDto } from '@/lib/player-data/serializeUnifiedPlayerForApi'
 import WaiverClaimDrawer from '@/components/waiver-wire/WaiverClaimDrawer'
+import CommissionerWaiverControls from '@/components/waivers/CommissionerWaiverControls'
 import { PlayerHeadshot } from '@/components/league/PlayerHeadshot'
 import { FallbackImg } from '@/components/core-app/FallbackImg'
 import { adaptWaiverWirePlayer } from '@/lib/player-data/adapters/waiverPlayerAdapter'
@@ -563,6 +564,8 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
       {/* Sleeper pass 2: the search bar leads; one thin line replaces the header chips and the redraft waiver strip. */}
       <input ref={searchRef} className="nls-search" type="search" placeholder="Search players" aria-label="Search players" value={query} onChange={(e) => setQuery(e.target.value)} data-testid="players-search" />
       {waiverLine && !predraftPhase ? <p className="nls-muted" data-testid="players-waiver-line">{waiverLine}</p> : null}
+      {/* Commissioners only (it hides itself otherwise): run the waiver pass now, or lock claims (owner, 2026-12-01). */}
+      {!predraftPhase ? <CommissionerWaiverControls leagueId={league.id} onAfterAction={() => void load()} /> : null}
 
       {handoffDrop && roster.ids.includes(handoffDrop) ? (
         <p className="nls-handoff" role="status" data-testid="native-waivers-drop-handoff">

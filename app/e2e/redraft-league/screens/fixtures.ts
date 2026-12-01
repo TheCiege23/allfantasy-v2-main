@@ -10,7 +10,7 @@ import { buildLeaguePickBoard, type BoardPickInput } from '@/lib/dynasty-core/le
 import { teamLogoUrl } from '@/lib/core-app/teamLogo'
 
 export type HarnessSport = 'NFL' | 'NBA' | 'NHL' | 'MLB' | 'NCAAF' | 'NCAAB' | 'SOCCER'
-export type HarnessStage = 'season' | 'playoffs'
+export type HarnessStage = 'season' | 'playoffs' | 'predraft'
 
 type SportCfg = {
   week: number
@@ -136,9 +136,10 @@ function slotTemplate(sport: HarnessSport) {
 }
 
 /** `/api/league/roster` — the viewer's roster. */
-export function rosterResponse(sport: HarnessSport) {
+export function rosterResponse(sport: HarnessSport, stage: HarnessStage = 'season') {
   const cfg = SPORTS[sport]
-  const t = teamPlayers(sport, 0)
+  // Before the draft the roster is empty: the Team tab shows the slots to fill.
+  const t = stage === 'predraft' ? { starters: [] as Player[], bench: [] as Player[] } : teamPlayers(sport, 0)
   const today = new Date()
   const iso = (d: Date) => d.toISOString().slice(0, 10)
   const days = cfg.daily
@@ -174,10 +175,10 @@ export function rosterResponse(sport: HarnessSport) {
     roster: { lineup_sections: { starters: t.starters.map((p, slotIndex) => ({ id: p.id, slotIndex })), bench: t.bench.map(p => ({ id: p.id })), ir: [], taxi: [], devy: [] } },
     unifiedRoster: [...t.starters.map(p => unified(sport, p, false)), ...t.bench.map(p => unified(sport, p, true))],
     starterSlots: slotTemplate(sport),
-    slotLimits: { bench: cfg.bench.length + 1, ir: 1, taxi: 0 },
+    slotLimits: { bench: cfg.bench.length + 1, ir: stage === 'predraft' ? 2 : 1, taxi: 0 },
     lineupLock: { lockedPlayerIds: t.starters.filter(p => p.status !== 'upcoming').map(p => p.id), perPlayerReasons: {} },
     irRules: { irAllowOut: true, irAllowCovid: false, irAllowSuspended: false, irAllowNA: false, irAllowDNR: false, irAllowDoubtful: false },
-    dailyLineups: cfg.daily
+    dailyLineups: cfg.daily && stage !== 'predraft'
       ? {
           week: cfg.week,
           today: days[2].day,
