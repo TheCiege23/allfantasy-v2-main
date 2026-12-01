@@ -704,7 +704,8 @@ function LeagueCard({
   const g = useMessages(myLeaguesGuideMessages)
   const { language } = useOptionalLanguage()
   // The reason line says it once; the COMMISH badge says the other — neither repeats as a chip.
-  const chips = extraChips(league.chips, league.reason)
+  // The standing badge says in or out once; a grey ELIMINATED chip beside it would say it twice.
+  const chips = extraChips(league.chips, league.reason).filter((c) => !(league.standing && c.label === 'ELIMINATED'))
   // Only a league in "Needs you" is tinted; a hurt bench player is a note, not a warning.
   const tone = league.priority === 'urgent' ? 'bad' : league.reason && tier === 'needs' ? 'warn' : null
   const reason = reasonText(parseReason(league.reason), g)
@@ -735,6 +736,12 @@ function LeagueCard({
         {league.audience ? (
           <span className="af-ml-audience" data-audience={league.audience} data-testid="ml-league-audience">
             {coreUiCopy(league.audience === 'public' ? 'PUBLIC' : 'PRIVATE', language)}
+          </span>
+        ) : null}
+        {/* On every tier, quiet included: in or out is the first thing a manager scans for. */}
+        {league.standing ? (
+          <span className="af-ml-standing" data-tone={league.standing.tone} data-kind={league.standing.kind} data-testid="ml-league-standing">
+            {league.standing.label}
           </span>
         ) : null}
         {league.isCommissioner ? <span className="af-ml-role">COMMISH</span> : null}

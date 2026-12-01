@@ -1,5 +1,6 @@
 'use client'
 
+import { leagueStanding } from '@/lib/core-app/leagueStanding'
 import Link from 'next/link'
 import { leagueEntryHref } from '@/lib/league/leagueEntryHref'
 import { leagueCardGroups } from '@/lib/core-app/survivorExileRail'
@@ -1244,7 +1245,14 @@ export function Dash3ALeagues({
                         {island ? m.exileIsland : (l.name ?? m.untitledLeague)}
                         {l.isCommissioner ? <CommissionerBadge /> : null}
                       </b>
-                      <em>{[l.platform === 'manual' ? 'AllFantasy' : l.platform, l.sport, l.formatLabel ? formatLabelText(l.formatLabel, language) : null].filter(Boolean).join(' · ')}</em>
+                      <em>
+                        {/* Alive or chopped, first — the home rail has no odds, so only guillotine status and being out are said here. */}
+                        {(() => {
+                          const st = l.survival && (l.survival.guillotine || l.survival.eliminated) ? leagueStanding({ ...l.survival, playoffOdds: null }) : null
+                          return st ? <span className="af3a-standing" data-tone={st.tone}>{st.label}</span> : null
+                        })()}
+                        {[l.platform === 'manual' ? 'AllFantasy' : l.platform, l.sport, l.formatLabel ? formatLabelText(l.formatLabel, language) : null].filter(Boolean).join(' · ')}
+                      </em>
                       {l.score ? <span className="af3a-league-score"><strong>{l.score.you.toFixed(1)}</strong><span>–</span><strong>{l.score.opponent.toFixed(1)}</strong><small>vs {l.score.opponentName}</small></span> : null}
                     </span>
                     <span className="af3a-league-arrow" aria-hidden>›</span>

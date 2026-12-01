@@ -877,3 +877,18 @@
   .af-core .af3a-home-leagues .af3a-league .af3a-tile { width: 40px; height: 40px; flex-basis: 40px; border-radius: 12px; }
   .af-core .af3a-home-leagues .af3a-league-arrow { top: 6px; }
 }
+
+/* Alive / chopped on the home league rail (lib/core-app/leagueStanding.ts). */
+.af3a-standing {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-style: normal;
+  font-weight: 800;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+}
+.af3a-standing[data-tone='good'] { background-color: var(--good-soft, rgba(34, 197, 94, 0.15)); color: var(--good, #22c55e); }
+.af3a-standing[data-tone='warn'] { background-color: var(--warn-soft, rgba(234, 179, 8, 0.15)); color: var(--warn, #eab308); }
+.af3a-standing[data-tone='bad'] { background-color: var(--bad-soft, rgba(239, 68, 68, 0.15)); color: var(--bad, #ef4444); }

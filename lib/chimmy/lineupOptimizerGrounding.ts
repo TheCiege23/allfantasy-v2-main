@@ -77,6 +77,8 @@ export type OptimizerPlayer = {
    * the swap list are computed from `points` alone. Absent when the engine has no row for him.
    */
   af?: number | null
+  /** His team has no game this week. Set by My Team's load; absent from feeds that cannot tell. */
+  onBye?: boolean
 }
 
 export type LineupOptimizationUnresolvedReason =

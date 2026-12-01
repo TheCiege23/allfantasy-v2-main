@@ -1,4 +1,5 @@
 import { teamLoadTiming } from '@/lib/observability/teamLoadTiming'
+import { isGuillotineLeague } from '@/lib/core-app/teamElimination'
 import { sleeperIdsBySportWhere } from '@/lib/player-identity/externalIdNamespace'
 import { readInjurySyncFreshness } from '@/lib/injuries/injurySyncState'
 import { leagueImageUrl } from '@/lib/core-app/leagueArt'
@@ -1509,6 +1510,16 @@ async function loadDash34Data(
        */
       usernameInLeague: identityOf(team),
       chips,
+      survival: {
+        guillotine: isGuillotineLeague({
+          guillotineMode: format?.guillotineMode ?? null,
+          leagueVariant: format?.leagueVariant ?? null,
+          leagueType: row.leagueType ?? null,
+          settings: format?.settings ?? null,
+        }),
+        eliminated,
+        inSeason: !['drafting', 'pre_draft', 'setup', 'complete', 'completed'].includes(String(stage ?? '')),
+      },
       isCommissioner: commish,
       // No `LeagueTeam` row on production carries a result, so there is no score
       // to show and no projection to show it against.
