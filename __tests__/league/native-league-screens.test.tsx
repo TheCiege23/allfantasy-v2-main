@@ -126,9 +126,9 @@ describe('NativeMatchupScreen', () => {
     expect(screen.getByText('71%')).toBeTruthy()
     expect(screen.getByText(/proj 122.4 – 108.7/)).toBeTruthy()
     expect(screen.queryByText('Start Rashid Shaheed if Nacua sits.')).toBeNull()
-    // Kyren 0.0 vs Henry 11.6 with Kyren yet to play: Henry leads (good), Kyren not yet "bad".
+    // Kyren yet to play vs Henry 11.6: Henry leads (good); Kyren shows "—", not "0.0", and is not "bad".
     expect(screen.getByText('11.6').getAttribute('data-pts')).toBe('good')
-    expect(screen.getByText('0.0').getAttribute('data-pts')).toBe('neutral')
+    expect(screen.queryByText('0.0')).toBeNull()
     expect(document.querySelector('.nls-board')).toBeNull()
     expect(screen.queryByRole('button', { name: 'League scoreboard' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Edit my lineup' }))

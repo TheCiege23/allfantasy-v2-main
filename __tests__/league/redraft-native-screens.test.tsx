@@ -114,8 +114,9 @@ describe('Players & waivers — one waiver line (Sleeper pass 2)', () => {
     stubFetch(waiverRoutes({ sport: 'NHL', waiverType: 'faab', faabBudget: 100, processingDayOfWeek: 3 }, 64))
     render(<NativeWaiversScreen league={redraft('NHL')} />)
     const line = await screen.findByTestId('players-waiver-line')
-    await waitFor(() => expect(line.textContent).toContain('FAAB $64 left of $100'))
-    expect(line.textContent).toContain('FAAB bidding')
+    // "FAAB" once, with the money (polish pass, 2026-12-01): not "FAAB bidding · FAAB $64 left of $100".
+    await waitFor(() => expect(line.textContent).toContain('$64 of $100 FAAB'))
+    expect(line.textContent).not.toContain('FAAB bidding')
     expect(line.textContent).toContain('Priority 3 of')
     expect(screen.queryByTestId('redraft-waiver-header')).toBeNull()
     // The claims panel opens from the header button; its claim state is still there.
@@ -135,7 +136,7 @@ describe('Players & waivers — one waiver line (Sleeper pass 2)', () => {
     stubFetch(waiverRoutes({ sport: 'NHL', waiverType: 'faab', faabBudget: null }, 40))
     render(<NativeWaiversScreen league={redraft('NHL')} />)
     const line = await screen.findByTestId('players-waiver-line')
-    await waitFor(() => expect(line.textContent).toContain('FAAB $40 left'))
+    await waitFor(() => expect(line.textContent).toContain('$40 FAAB'))
     expect(line.textContent).not.toContain(' of $')
   })
 })

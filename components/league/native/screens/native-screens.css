@@ -391,7 +391,10 @@
   .nls-mrow .nls-pos { min-width: 40px; }
   /* The scoreboard glance under the insight card: on a phone "League scoreboard" is the tab at the top. */
   .nls-aside .nls-glance { display: none; }
-  .nls-mrow .nls-pl-text > small:not(.nls-oprank) { white-space: normal; overflow: visible; line-height: 1.35; }
+  /* One line of status a side, so both sides line up (polish pass, 2026-12-01): it wrapped to two on one side
+     and truncated on the other. The opponent-rank chips stay on the player card and on My Team. */
+  .nls-mrow .nls-pl-text > small:not(.nls-oprank) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.35; }
+  .nls-mrow .nls-pl-meta { display: none; }
   .nls-player strong { font-size: 14px; }
   .nls-player small { font-size: 11px; }
   .nls-player [data-long] { display: none; }
@@ -759,3 +762,4 @@ li[data-row-swap] > .nls-lrow { cursor: pointer; }
 li[data-row-swap] > .nls-lrow:hover { background: var(--raised); }
 .nls-avatarbtn { display: inline-flex; padding: 0; border: 0; background: none; border-radius: 999px; cursor: pointer; }
 .nls-avatarbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.nls-optimal { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 4px; color: var(--good, #34d399); font-weight: 700; font-size: 14px; }

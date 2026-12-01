@@ -539,7 +539,7 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
   // The league's own clear time first ("Wed 3:00 AM PT"), then — when the viewer's zone differs — their own
   // clock for the next clear in brackets. Without a league-time clear, the viewer's clock alone, as before.
   const viewerRun = nextRunAt
-    ? new Date(nextRunAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
+    ? new Date(nextRunAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })
     : null
   const runLabel = leagueClearLabel
     ? viewerRun && viewerRun.replace(/([A-Z])[SD]T$/, '$1T').split(' ').pop() !== leagueClearLabel.split(' ').pop()
@@ -549,9 +549,11 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
   const waiverDay = nextRunAt ? DAYS[new Date(nextRunAt).getDay()] : settings?.processingDayOfWeek != null ? DAYS[settings.processingDayOfWeek] : null
   const totalBid = claims.reduce((s, c) => s + (Number(c.faabBid) || 0), 0)
   const mine = history.filter((t) => roster.id && t.roster?.id === roster.id).slice(0, 4)
+  // A FAAB league says it once, with the money: "$64 of $100 FAAB" (polish pass, 2026-12-01: "FAAB bidding · FAAB $64 left").
+  const faabLine = faabMode && roster.faab != null ? '$' + roster.faab + (settings?.faabBudget ? ' of $' + settings.faabBudget : '') + ' FAAB' : null
   const waiverLine = [
-    settings ? waiverClaimTypeLabel(settings.waiverType) : null,
-    faabMode && roster.faab != null ? 'FAAB $' + roster.faab + ' left' + (settings?.faabBudget ? ' of $' + settings.faabBudget : '') : null,
+    settings && !faabLine ? waiverClaimTypeLabel(settings.waiverType) : null,
+    faabLine,
     roster.priority != null ? `Priority ${roster.priority} of ${league.teamCount}` : null,
     runLabel ? `Waivers run ${runLabel}` : null,
   ].filter(Boolean).join(' · ')

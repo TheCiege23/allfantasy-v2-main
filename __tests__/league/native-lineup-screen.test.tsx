@@ -102,7 +102,8 @@ describe('NativeLineupScreen', () => {
     const lock = lockedBtn.closest('.nls-lock') as HTMLElement
     expect(lock.querySelector('.nls-lock-when')?.textContent).toBe('Game started')
     expect(document.getElementById(lockedBtn.getAttribute('aria-describedby')!)?.textContent).toBe('His game has started.')
-    expect(screen.getByText(/PHI · vs NYG/)).toBeTruthy()
+    // The club is on his picture's badge, so the line starts at the opponent (polish pass, 2026-12-01).
+    expect(screen.getByText(/^vs NYG/)).toBeTruthy()
     // Moving the bench RB in offers the RB slot only; the QB never appears as a target.
     fireEvent.click(screen.getAllByRole('button', { name: 'Move' }).at(-1)!)
     expect(screen.getByText(/Start Bijan Robinson in/)).toBeTruthy()
@@ -179,7 +180,8 @@ describe('NativeLineupScreen', () => {
     expect(screen.getAllByRole('button', { name: 'Move' }).length).toBeGreaterThan(0)
     // The rank reads as a rank, and the row carries the opponent, the venue and a start time with its zone.
     expect(screen.getByTestId('lineup-position-rank-qb1').textContent).toContain('#4 QB')
-    expect(screen.getByText(/@ NYG · \w{3},? \d{1,2}:\d{2} [AP]M \S+$/)).toBeTruthy()
+    // Local time, no zone name: it is always the reader's own (polish pass, 2026-12-01).
+    expect(screen.getByText(/@ NYG · \w{3},? \d{1,2}:\d{2} [AP]M$/)).toBeTruthy()
   })
 
   it('a weekly league shows no day picker', async () => {
@@ -203,7 +205,8 @@ describe('NativeLineupScreen', () => {
     })
     render(<NativeLineupScreen league={league} userTeam={team} onSelectTab={() => {}} />)
     await screen.findByText('Jalen Hurts')
-    expect(screen.getByRole('button', { name: 'Optimize lineup' })).toBeTruthy()
+    // The one action: "Optimize lineup", or a "Lineup is optimal" check when there is nothing to change.
+    expect(screen.queryByRole('button', { name: 'Optimize lineup' }) ?? screen.queryByTestId('lineup-optimal')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Propose trade' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Add / drop' })).toBeNull()
     expect(screen.queryByText('Roster moves')).toBeNull()
@@ -530,7 +533,7 @@ describe('the Team tab, Sleeper pass (2026-11-28)', () => {
     await waitFor(() => expect(within(card).getByTestId('team-week-score').textContent).toBe('21.3Proj 90.4'))
     expect(within(card).getByText('Team ChuiMVP')).toBeTruthy()
     expect(within(card).getByTestId('team-week-win').textContent).toBe('21% win')
-    expect(within(card).getByRole('button', { name: 'Optimize lineup' })).toBeTruthy()
+    expect(within(card).queryByRole('button', { name: 'Optimize lineup' }) ?? within(card).queryByTestId('lineup-optimal')).toBeTruthy()
     expect(within(card).getByText('3–1 · 2nd place · PF 478.6')).toBeTruthy()
   })
 

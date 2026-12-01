@@ -65,7 +65,7 @@ function footballWeeklyLock(now: Date): LineupLockResult {
   if (day === 1 || day === 2) {
     return {
       locked: true,
-      reason: 'Lineups stay locked Mon–Tue during the active NFL/NCAAF week.',
+      reason: 'Lineups stay locked Mon–Tue, until the next football week opens.',
       policy: 'football_weekly',
     }
   }

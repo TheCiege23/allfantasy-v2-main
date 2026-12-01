@@ -56,9 +56,11 @@ function slotGameLine(p: MatchupPlayerSlot): string {
   if (!p.opponent) return p.outlook?.gamesThisWeek === 0 ? 'No games this week' : label
   const games = p.outlook?.gamesThisWeek != null && p.outlook.gamesThisWeek > 1 ? ` · ${p.outlook.gamesThisWeek} games` : ''
   const vs = `${p.outlook?.homeAway === 'away' ? '@' : 'vs'} ${p.opponent}`
-  if (p.gameStatus !== 'upcoming') return `${vs} · ${label}${games}`
+  // The clock or kickoff first, then the opponent: a phone cuts the end of the line, and the game state is the part
+  // that matters (polish pass, 2026-12-01: "vs SF · Q…" lost the clock).
+  if (p.gameStatus !== 'upcoming') return `${label} · ${vs}${games}`
   const k = p.outlook?.kickoffTimeIso ? new Date(p.outlook.kickoffTimeIso) : null
-  return k && Number.isFinite(k.getTime()) ? `${vs} · ${k.toLocaleString(undefined, { weekday: 'short', month: games ? 'numeric' : undefined, day: games ? 'numeric' : undefined, hour: 'numeric', minute: '2-digit' })}${games}` : `${vs}${games}`
+  return k && Number.isFinite(k.getTime()) ? `${k.toLocaleString(undefined, { weekday: 'short', month: games ? 'numeric' : undefined, day: games ? 'numeric' : undefined, hour: 'numeric', minute: '2-digit' })} · ${vs}${games}` : `${vs}${games}`
 }
 
 function SlotCell({ p, side, sport }: { p: MatchupPlayerSlot | null; side: 'left' | 'right'; sport: string | null | undefined }) {
@@ -67,11 +69,12 @@ function SlotCell({ p, side, sport }: { p: MatchupPlayerSlot | null; side: 'left
   const rd = useRedraftScreenContext()
   if (!p) return <div className="nls-player" data-side={side}><strong className="nls-muted">Empty</strong></div>
   const status = slotGameLine(p)
-  const team = p.team ? <span data-long>{p.team} · </span> : null
   const o = p.outlook ?? null
   // Every sport: the crest comes from the outlook (NFL / NBA) or the team registry, with the
   // abbreviation as the corner chip when neither has an image; initials stand in for a missing photo.
   const media = Boolean(p.headshotUrl || o?.teamLogoUrl || p.team || p.name)
+  // The photo's corner badge already names the club, so the line does not say it twice (polish pass, 2026-12-01).
+  const team = p.team && !media ? <span data-long>{p.team} · </span> : null
   const meta = o && p.gameStatus !== 'final' && (o.opponentRank || o.weather) ? (
     <span className="nls-pl-meta">
       <OpponentRankChip id={p.playerId} opponent={p.opponent} rank={o.opponentRank} testIdPrefix="matchup" />
@@ -95,7 +98,7 @@ function SlotCell({ p, side, sport }: { p: MatchupPlayerSlot | null; side: 'left
             <InjuryFlag status={p.injuryStatus} />
           </strong>
           <small data-live={p.gameStatus === 'live' || undefined} data-game={rd ? slotGameState(p.gameStatus) ?? undefined : undefined}>
-            {side === 'left' ? <>{team}{status}</> : <>{status}{p.team ? <span data-long> · {p.team}</span> : null}</>}
+            {side === 'left' ? <>{team}{status}</> : <>{status}{p.team && !media ? <span data-long> · {p.team}</span> : null}</>}
           </small>
           {meta}
         </span>
@@ -114,7 +117,8 @@ function SlotPoints({ p, other, side, show }: { p: MatchupPlayerSlot | null; oth
   const proj = p && show && p.gameStatus !== 'final' ? af ?? sleeper?.points ?? null : null
   return (
     <span className="nls-pts" data-side={side} data-pts={rowPointTone(mine, theirs, p?.gameStatus === 'final')}>
-      {p && show ? (p.gameStatus === 'upcoming' && proj != null ? '—' : mine.toFixed(1)) : '—'}
+      {/* A game not started reads "—", projection or not: "0.0" read as "scored zero" (polish pass, 2026-12-01). */}
+      {p && show ? (p.gameStatus === 'upcoming' ? '—' : mine.toFixed(1)) : '—'}
       {proj != null ? (
         <small data-testid={`matchup-proj-${p!.playerId}`} data-source={sleeper ? 'sleeper' : 'allfantasy'} title={sleeper ? SLEEPER_PROJECTION_TITLE : "AF projection in this league's scoring"}>
           {proj.toFixed(1)}{sleeper ? <span className="nls-proj-src"> Sleeper</span> : null}
