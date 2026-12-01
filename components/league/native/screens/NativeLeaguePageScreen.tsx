@@ -218,7 +218,10 @@ function Side({ team, pct, status, won, align }: { team: LeagueWeekCardTeam; pct
 }
 
 function MatchupCard({ card }: { card: LeagueWeekCard }) {
-  const homePct = card.homeWinProbability == null ? null : Math.round(card.homeWinProbability * 100)
+  // The chance is shown before the games start, as Sleeper's league list does. It is priced from the week's
+  // projections only, so once a game is live the score is the honest number and a pre-game split beside it reads
+  // wrong (polish pass, 2026-12-01: "51% / 49%" beside a 66.8–59.2 score).
+  const homePct = card.homeWinProbability == null || card.status !== 'upcoming' ? null : Math.round(card.homeWinProbability * 100)
   const final = card.status === 'final'
   const hp = card.home.points ?? 0
   const ap = card.away?.points ?? 0

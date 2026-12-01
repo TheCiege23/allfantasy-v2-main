@@ -178,7 +178,8 @@
 .nls-rd-deadline[data-state=passed] { border-color: var(--line2); background: var(--surface); }
 .nls-rd-deadline[data-state=final] { border-color: color-mix(in srgb, var(--warn) 45%, transparent); background: color-mix(in srgb, var(--warn) 5%, var(--surface)); }
 .nls-rd-deadline strong { color: var(--text); font: 700 14px var(--nl-mono); letter-spacing: .02em; }
-.nls-rd-deadline .nls-rd-meter { flex: 1 1 160px; max-width: 320px; }
+/* Fills the rest of the row (polish pass, 2026-12-01: capped at 320px it stopped short and looked unfinished). */
+.nls-rd-deadline .nls-rd-meter { flex: 1 1 160px; }
 .nl-workspace[data-format=redraft] .nls-list > li.nls-toolbar { padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }
 
 /* ── Standings & playoffs: the playoff line and the bracket ────────────────────────────────────── */
