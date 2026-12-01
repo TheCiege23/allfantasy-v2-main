@@ -237,7 +237,8 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
       teamCount,
       session.rounds,
       session.draftType as 'snake' | 'linear' | 'auction',
-      session.thirdRoundReversal
+      session.thirdRoundReversal,
+      session.reversalRound ?? null,
     )
     const lock = keeperLocks.find((item) => item.round === round && item.slot === slot)
     if (lock && input.source !== 'keeper') {

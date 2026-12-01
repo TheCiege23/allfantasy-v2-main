@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma'
 import { computeKeeperEligibility } from './eligibilityEngine'
 import { openKeeperSelectionPhase } from './selectionEngine'
+import { keeperWindowDeadline } from './keeperDeadline'
 import { checkAndTriggerRatingIfOffseason } from '@/lib/commissioner/CommissionerRatingTrigger'
 import { ensureNextRedraftSeasonShell } from '@/lib/redraft/offseason/ensureNextRedraftSeasonShell'
 import { carryDynastyRostersForward, isDynastyFamilyLeague } from '@/lib/redraft/offseason/carryDynastyRosters'
@@ -34,13 +35,14 @@ export async function triggerKeeperOffseason(
   // keeper cap there would silently release most of every team back into the pool.
   const format = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { leagueType: true, isDynasty: true },
+    select: { leagueType: true, isDynasty: true, keeperSelectionDeadline: true },
   })
   if (format && isDynastyFamilyLeague(format)) {
     await carryDynastyRostersForward(leagueId, completedSeasonId, incoming.id)
     return
   }
 
-  const deadline = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+  // The commissioner's keeper deadline when it is still ahead, else 7 days (lib/keeper/keeperDeadline.ts).
+  const deadline = keeperWindowDeadline(format?.keeperSelectionDeadline)
   await openKeeperSelectionPhase(leagueId, incoming.id, deadline)
 }

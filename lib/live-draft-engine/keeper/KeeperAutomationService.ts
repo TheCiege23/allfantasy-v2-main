@@ -57,7 +57,8 @@ export async function runKeeperAutomationTick(leagueId: string): Promise<KeeperA
       session.teamCount,
       session.rounds,
       session.draftType as 'snake' | 'linear' | 'auction',
-      session.thirdRoundReversal
+      session.thirdRoundReversal,
+      session.reversalRound ?? null,
     )
     if (!locks.length) break
 

@@ -49,6 +49,7 @@ export function draftBoardKeepers(args: {
     args.rounds,
     args.draftType as DraftType,
     args.thirdRoundReversal,
+    args.reversalRound ?? null,
   )
   return selections
     .filter((s) => String(s?.playerName ?? '').trim() || String(s?.playerId ?? '').trim())

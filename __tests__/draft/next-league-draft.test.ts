@@ -319,6 +319,31 @@ describe('createNextLeagueDraft', () => {
     ])
   })
 
+  it('keeper: next season keeps the reversal round and the timer that changes by round (owner, 2026-12-01)', async () => {
+    const timerRules = [{ fromRound: 5, seconds: 600 }]
+    m.draftSessionFindFirst.mockResolvedValue({ ...completedDraft, reversalRound: 4, timerRules })
+    m.leagueFindUnique.mockResolvedValue(league({ leagueType: 'keeper', isDynasty: false, keeperCount: 2 }))
+    m.seasonFindMany.mockResolvedValue([
+      { id: 'season-2', season: 2027, status: 'setup' },
+      { id: 'season-1', season: 2026, status: 'complete' },
+    ])
+    const r = await createNextLeagueDraft('L1', 'commish')
+    expect(r).toMatchObject({ ok: true, kind: 'standard' })
+    const data = m.draftSessionCreate.mock.calls[0]![0].data
+    expect(data).toMatchObject({ draftType: 'snake', thirdRoundReversal: false, reversalRound: 4, timerSeconds: 90, timerRules })
+  })
+
+  it('a rookie draft keeps the timer changes but never inherits the startup draft\'s reversal', async () => {
+    m.draftSessionFindFirst.mockResolvedValue({ ...completedDraft, reversalRound: 4, thirdRoundReversal: true, timerRules: [{ fromRound: 3, seconds: 300 }] })
+    m.leagueFindUnique.mockResolvedValue(league(AUTO_ON()))
+    m.seasonFindMany.mockResolvedValue([{ id: 'season-1', season: 2026, status: 'complete' }])
+    m.ensureShell.mockResolvedValue({ id: 'season-2', season: 2027 })
+    m.redraftRosterFindMany.mockResolvedValue(lastSeason)
+    await createNextLeagueDraft('L1', 'commish')
+    const data = m.draftSessionCreate.mock.calls[0]![0].data
+    expect(data).toMatchObject({ thirdRoundReversal: false, reversalRound: null, timerRules: [{ fromRound: 3, seconds: 300 }] })
+  })
+
   it('reports a database that still allows one draft per league, instead of a server error', async () => {
     m.leagueFindUnique.mockResolvedValue(league({ leagueType: 'redraft', isDynasty: false }))
     m.seasonFindMany.mockResolvedValue([{ id: 'season-1', season: 2026, status: 'complete' }])
