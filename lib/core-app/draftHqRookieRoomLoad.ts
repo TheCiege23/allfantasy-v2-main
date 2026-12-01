@@ -7,6 +7,7 @@ import { taxiIdsOf } from './dynastyLeagueHome'
 import { findMyRoster, myRosterCandidates } from './myRoster'
 import type { ClaimedTeamRow, LeagueContextRow } from './leagueContext'
 import { buildRookieDraftRoom, sessionDrivesRoom, type RookieDraftRoom, type RookieRoomSession } from './draftHqRookieRoom'
+import { isNativePlatform } from '@/lib/league/isNativeLeague'
 
 /**
  * Draft HQ's dynasty draft room — the reads (the pure half is `draftHqRookieRoom.ts`).
@@ -63,6 +64,7 @@ export async function loadRookieDraftRoom(args: {
       ? { count: taxiIdsOf(roster.playerData).length, slots: Math.max(0, Number(league.taxiSlots ?? 0) || 0) }
       : null,
     syncNote: args.syncNote ?? null,
+    nativeLeague: isNativePlatform(league.platform),
     now: args.now ?? new Date(),
   })
 }

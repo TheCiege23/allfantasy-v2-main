@@ -1,5 +1,7 @@
 import { defineMessages } from '@/lib/i18n/messages'
 
+type DraftRoomKind = 'rookie' | 'startup' | 'veteran_startup' | 'supplemental' | 'dispersal'
+
 /** Draft HQ's dynasty draft room (components/core-app/screens/DraftHqRookieRoom.tsx). */
 export const draftHqRookieRoomMessages = defineMessages({
   en: {
@@ -7,16 +9,18 @@ export const draftHqRookieRoomMessages = defineMessages({
     intlLocale: 'en-US',
     roomLabel: 'Rookie draft room',
     dynasty: 'Dynasty',
-    title: (kind: 'rookie' | 'startup' | 'dispersal', season: number | null): string => {
-      const name = kind === 'startup' ? 'Startup draft' : kind === 'dispersal' ? 'Dispersal draft' : 'Rookie draft'
+    title: (kind: DraftRoomKind, season: number | null): string => {
+      const name = ({ startup: 'Startup draft', veteran_startup: 'Veteran startup draft', supplemental: 'Supplemental draft', dispersal: 'Dispersal draft', rookie: 'Rookie draft' } as const)[kind]
       return season != null ? `${season} ${name}` : name
     },
-    tagline: (kind: 'rookie' | 'startup' | 'dispersal'): string =>
-      kind === 'startup'
-        ? 'Every roster in this dynasty starts here.'
-        : kind === 'dispersal'
-          ? 'Rosters without a manager, drafted back into the league.'
-          : 'A new class arrives. The picks you traded for are on the clock.',
+    tagline: (kind: DraftRoomKind): string =>
+      ({
+        startup: 'Every roster in this dynasty starts here.',
+        veteran_startup: 'Draft 1 of 2: veterans only. The rookie draft opens when this one ends, in reverse order.',
+        supplemental: 'Players who joined the league after the draft, drafted in.',
+        dispersal: 'Rosters without a manager, drafted back into the league.',
+        rookie: 'A new class arrives. The picks you traded for are on the clock.',
+      } as const)[kind],
     rounds: 'Rounds',
     teams: 'Teams',
     status: (status: string): string =>
@@ -55,15 +59,17 @@ export const draftHqRookieRoomMessages = defineMessages({
     roomLabel: 'Sala del draft de novatos',
     dynasty: 'Dinastía',
     title: (kind, season) => {
-      const name = kind === 'startup' ? 'Draft inicial' : kind === 'dispersal' ? 'Draft de dispersión' : 'Draft de novatos'
+      const name = ({ startup: 'Draft inicial', veteran_startup: 'Draft inicial de veteranos', supplemental: 'Draft suplementario', dispersal: 'Draft de dispersión', rookie: 'Draft de novatos' } as const)[kind]
       return season != null ? `${name} ${season}` : name
     },
     tagline: (kind) =>
-      kind === 'startup'
-        ? 'Cada plantilla de esta dinastía empieza aquí.'
-        : kind === 'dispersal'
-          ? 'Plantillas sin mánager, repartidas de nuevo en la liga.'
-          : 'Llega una nueva generación. Las selecciones que conseguiste ya están en el reloj.',
+      ({
+        startup: 'Cada plantilla de esta dinastía empieza aquí.',
+        veteran_startup: 'Draft 1 de 2: solo veteranos. El draft de novatos abre al terminar este, en orden inverso.',
+        supplemental: 'Jugadores que llegaron a la liga después del draft.',
+        dispersal: 'Plantillas sin mánager, repartidas de nuevo en la liga.',
+        rookie: 'Llega una nueva generación. Las selecciones que conseguiste ya están en el reloj.',
+      } as const)[kind],
     rounds: 'Rondas',
     teams: 'Equipos',
     status: (status) =>

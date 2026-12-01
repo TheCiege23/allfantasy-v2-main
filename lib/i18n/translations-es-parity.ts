@@ -5394,6 +5394,7 @@ export const translationsEsParity: Record<string, string> = {
   "draftRoom.dynasty.kind.rookie": "Draft de novatos",
   "draftRoom.dynasty.kind.rookieWithYear": "Draft de novatos · {{year}}",
   "draftRoom.dynasty.kind.startup": "Draft inicial",
+  "draftRoom.dynasty.kind.veteran_startup": "Draft inicial de veteranos · después, el de novatos",
   "draftRoom.dynasty.kind.supplemental": "Draft suplementario",
   "draftRoom.dynasty.kind.dispersal": "Draft de dispersión",
   "draftRoom.dynasty.rookieAuction.budgetOne": "Subasta de novatos: 1 selección de novato intercambiada se convirtió en presupuesto de subasta para su nuevo dueño.",
