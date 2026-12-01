@@ -54,6 +54,12 @@ export type Dash34League = {
   isCommissioner?: boolean
   /** Set on an Exile Island league: the id of the Survivor league it belongs to. */
   exileOf?: string
+  /**
+   * The facts `leagueStanding` (lib/core-app/leagueStanding.ts) needs that only the loader holds:
+   * is this a guillotine league, are you out of it, and is a season being played. Optional so a
+   * row from an older payload simply shows no standing.
+   */
+  survival?: { guillotine: boolean; eliminated: boolean; inSeason: boolean }
   /** Null until live scoring exists for this league. */
   score?: { you: number; opponent: number; opponentName: string } | null
   /** Kickoff/opponent line shown when there is no live score yet. */

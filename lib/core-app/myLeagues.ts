@@ -1,4 +1,5 @@
 import 'server-only'
+import { leagueStanding, type LeagueStanding } from '@/lib/core-app/leagueStanding'
 import { leagueTier, type GuideMatchup, type GuideTier } from '@/lib/core-app/myLeaguesGuide'
 import { attachLeagueHubs } from './attachLeagueHubs'
 import { attachSurvivorExileLinks } from '@/lib/core-app/attachSurvivorExileLinks'
@@ -85,6 +86,8 @@ export type MyLeaguesLeague = Dash34League & {
   viewerLosses?: number | null
   viewerTies?: number | null
   viewerPlayoffOdds?: number | null
+  /** Where you stand: alive/chopped, or your playoff race in one word. Null when nothing honest can be said. */
+  standing?: LeagueStanding | null
   /** The single most specific blocking cause, already phrased by the 34a chip builder. */
   reason: string | null
   /** Public or private for a league made here; null for a league on another platform. */
@@ -249,6 +252,14 @@ export async function getMyLeaguesData(userId: string, now: Date = new Date()): 
       viewerTies: row?.viewerTies ?? null,
       viewerPlayoffOdds: typeof rawOdds === 'number' && Number.isFinite(rawOdds) && rawOdds >= 0 && rawOdds <= 100
         ? rawOdds : null,
+      standing: l.survival
+        ? leagueStanding({
+            guillotine: l.survival.guillotine,
+            eliminated: l.survival.eliminated,
+            inSeason: l.survival.inSeason,
+            playoffOdds: typeof rawOdds === 'number' ? rawOdds : null,
+          })
+        : null,
       reason: reasonOf(l),
     }
   })

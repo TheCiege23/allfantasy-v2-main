@@ -123,7 +123,13 @@ export function slateIssueLine(issue: LineupIssue, inSlate: (p: OptimizerPlayer)
     return { text: issue.count === 1 ? 'A starting spot is empty.' : `${issue.count} starting spots are empty.`, partial: false }
   }
   if (issue.kind === 'no_projection') {
-    return { text: `${who(issue.player)} is starting with no projection for this game — check he is active.`, partial: false }
+    return {
+      text:
+        issue.reason === 'bye'
+          ? `${who(issue.player)} is starting but is on a bye.`
+          : `${who(issue.player)} is starting but is not on a team — released or unsigned.`,
+      partial: false,
+    }
   }
   if (issue.kind === 'ruled_out') return null
   const start = issue.start.filter(inSlate)

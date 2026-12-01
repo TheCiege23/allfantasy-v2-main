@@ -29,6 +29,19 @@ describe('injuredStarterDedupeKey', () => {
     expect(injuredStarterDedupeKey({ ...TOP, metadata: { playerName: 'Mark Andrews', designation: 'Out' } }, NOW)).not.toBe(injuredStarterDedupeKey(TOP, NOW))
   })
 
+  it('with his kickoff known, is one key per player, per designation, per GAME (owner report 2026-11-29)', () => {
+    const sunday = { ...TOP, urgencyDeadlineAt: '2026-11-29T18:00:00.000Z' }
+    const wednesday = injuredStarterDedupeKey(sunday, new Date('2026-11-25T15:00:00.000Z'))
+    expect(wednesday).toBe('injured-starter:dalton-kincaid:out:game-2026-11-29')
+    // The same Out for the same game on Friday and Sunday morning is the same key: no repeat.
+    expect(injuredStarterDedupeKey(sunday, new Date('2026-11-27T15:00:00.000Z'))).toBe(wednesday)
+    expect(injuredStarterDedupeKey(sunday, new Date('2026-11-29T14:00:00.000Z'))).toBe(wednesday)
+    // A change of designation is news.
+    expect(injuredStarterDedupeKey({ ...sunday, metadata: { ...sunday.metadata, designation: 'Doubtful' } }, new Date('2026-11-27T15:00:00.000Z'))).not.toBe(wednesday)
+    // A kickoff already passed falls back to the day.
+    expect(injuredStarterDedupeKey(sunday, new Date('2026-11-30T12:00:00.000Z'))).toBe('injured-starter:dalton-kincaid:out:2026-11-30')
+  })
+
   it('falls back to the league when no player can be read', () => {
     expect(injuredStarterDedupeKey({ title: 'no pattern', leagueId: 'L-x' }, NOW)).toBe('injured-starter:L-x:flagged:2026-10-25')
   })

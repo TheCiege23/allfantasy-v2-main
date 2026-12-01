@@ -117,16 +117,36 @@ describe('what is worth a message', () => {
     expect(findLineupIssues({ status: 'unresolved', reason: 'no_viewer_roster', detail: '' }, lockedSunday)).toEqual([])
   })
 
-  it('flags an empty slot, a starter with no projection, and a starter ruled out', () => {
-    const bye = p('1', 'Bye Guy', { team: 'NYJ', points: null })
+  it('flags an empty slot, a starter on a bye, a starter on no team, and a starter ruled out', () => {
+    // My Team prices a bye at 0 and marks him, so he is not "unpriced".
+    const bye = p('1', 'Bye Guy', { team: 'NYJ', points: 0, onBye: true })
+    const cut = p('3', 'Cut Guy', { team: null, points: null })
     const out = p('2', 'Out Guy', { injury: 'Out' })
     const r = ready({
-      current: { starters: [bye, out], points: null, emptySlots: 1, known: true },
-      unpricedStarters: [bye],
+      current: { starters: [bye, cut, out], points: null, emptySlots: 1, known: true },
+      unpricedStarters: [cut],
       injuredStarters: [out],
       gain: null,
     })
-    expect(kinds(findLineupIssues(r, lockedSunday))).toEqual(['empty_slots', 'no_projection', 'ruled_out'])
+    const issues = findLineupIssues(r, lockedSunday)
+    expect(kinds(issues)).toEqual(['empty_slots', 'no_projection', 'no_projection', 'ruled_out'])
+    expect(issues.filter((i) => i.kind === 'no_projection').map((i) => (i as { reason: string }).reason)).toEqual(['bye', 'no_team'])
+  })
+
+  it('says nothing about a starter WE could not price when his team plays (owner report 2026-11-29)', () => {
+    // Will Reichard and two defenses, flagged two Sundays running as "a bye, ruled out, or released" —
+    // none of which was true. The gap was AllFantasy's projections, not the manager's lineup.
+    const k = p('k', 'Will Reichard', { position: 'K', team: 'MIN', points: null })
+    const sf = p('sf', 'San Francisco 49ers', { position: 'DEF', team: 'SF', points: null })
+    const lac = p('lac', 'Los Angeles Chargers', { position: 'DEF', team: 'LAC', points: null })
+    const r = ready({
+      current: { starters: [k, sf, lac], points: null, emptySlots: 0, known: true },
+      unpricedStarters: [k, sf, lac],
+      startInstead: [p('3', 'Bench K', { position: 'K' })],
+      benchInstead: [k],
+      gain: null,
+    })
+    expect(findLineupIssues(r, lockedSunday)).toEqual([])
   })
 
   it('leaves a Questionable starter alone — uncertainty is not absence', () => {
@@ -155,7 +175,7 @@ describe('what is worth a message', () => {
   })
 
   it('names the fix for an unpriced starter even though no total can be compared', () => {
-    const bye = p('1', 'Bye Guy', { team: 'NYJ', points: null })
+    const bye = p('1', 'Cut Guy', { team: null, points: null })
     const r = ready({
       current: { starters: [bye], points: null, emptySlots: 0, known: true },
       unpricedStarters: [bye],
@@ -172,7 +192,7 @@ describe('what is worth a message', () => {
 describe('what it says', () => {
   const league = (name: string, issues: LineupIssue[]) => ({ leagueId: `id-${name}`, leagueName: name, week: 3, issues })
   const swap: LineupIssue = { kind: 'reshuffle', gain: 4.26, start: [p('3', 'Tank Dell')], bench: [p('4', 'Rashid Shaheed')] }
-  const bye: LineupIssue = { kind: 'no_projection', player: p('1', 'Jayden Reed', { team: 'GB', points: null }) }
+  const bye: LineupIssue = { kind: 'no_projection', reason: 'bye', player: p('1', 'Jayden Reed', { team: 'GB', points: 0, onBye: true }) }
 
   it('says nothing with nothing to fix', () => {
     expect(renderLineupCheck([league('Ice Kings', [])])).toBeNull()
@@ -183,7 +203,7 @@ describe('what it says', () => {
     // The swap is the remedy for the missing projection: one fix, not two.
     expect(m.title).toBe("Chimmy's lineup check: 1 fix for Ice Kings")
     expect(m.body).toBe(
-      'Ice Kings: Jayden Reed (WR, GB) is starting with no week 3 projection — a bye, ruled out, or released. ' +
+      'Ice Kings: Jayden Reed (WR, GB) is starting but is on a bye in week 3. ' +
         'Start Tank Dell over Rashid Shaheed (+4.3 projected pts).',
     )
     expect(m.actionHref).toBe(lineupCheckHref('id-Ice Kings'))

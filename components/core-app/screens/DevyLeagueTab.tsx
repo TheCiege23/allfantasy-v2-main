@@ -20,6 +20,7 @@ import '../af-core.css'
 import '../af-devy.css'
 import type { DevyNewsItem, DevyTrend, DevyViewState } from './DevyCore'
 import DevyTrendMark from './DevyTrendMark'
+import DevyRightsImport from './DevyRightsImport'
 import { TopicTip } from '@/components/core-app/TopicTip'
 
 /** Eyebrow and "?" grouped so the section head's space-between does not split them. */
@@ -120,6 +121,8 @@ export interface DevyLeagueTabProps {
   emptyReasons?: Partial<Record<DevyLeagueSection, string>>
   settingsHref?: string
   onAddFreeAgent?: (id: string) => void
+  /** The league's id — turns on "Import devy rosters" (DevyRightsImport) for a league imported from another platform. */
+  leagueId?: string
 }
 
 function EmptyLine({ children }: { children: string }) {
@@ -175,6 +178,7 @@ export default function DevyLeagueTab({
   emptyReasons = {},
   settingsHref,
   onAddFreeAgent,
+  leagueId,
 }: DevyLeagueTabProps) {
   return (
     <div className="af-core af-devy">
@@ -243,6 +247,10 @@ export default function DevyLeagueTab({
         </div>
       ) : null}
 
+      {/* A league imported from another platform has no devy slots set here and no college players on
+          its rosters — its sheet is how they get in. Shown in both states. */}
+      {viewState === 'empty' && leagueId ? <DevyRightsImport leagueId={leagueId} isCommissioner={isCommissioner} /> : null}
+
       {viewState === 'populated' ? (
         <>
           <section className="af-devy-card" aria-labelledby="af-devy-slots">
@@ -281,6 +289,8 @@ export default function DevyLeagueTab({
               <EmptyLine>{emptyReasons.slots}</EmptyLine>
             ) : null}
           </section>
+
+          {leagueId ? <DevyRightsImport leagueId={leagueId} isCommissioner={isCommissioner} /> : null}
 
           <section className="af-devy-card" aria-labelledby="af-devy-fa">
             <div className="af-devy-sec-head">

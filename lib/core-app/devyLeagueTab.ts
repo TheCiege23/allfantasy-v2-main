@@ -88,7 +88,7 @@ export const DEVY_TAB_COPY = {
   noTeamClaimed: 'Claim your team in this league to see your devy slots.',
   noRoster: 'Your team’s roster hasn’t been imported here yet, so your devy slots can’t be filled in.',
   noRights:
-    'No devy rights are recorded for your team here. Rights are recorded when a prospect is drafted in an AllFantasy devy draft — rosters imported from another platform don’t carry them.',
+    'No devy players are recorded for your team here yet. A league imported from another platform doesn’t carry college players — add yours from your league’s sheet with “Import devy rosters” below.',
   slotsFailed: 'Your devy slots couldn’t be read just now.',
   noFreeAgents: 'No scored college prospects are unrostered in this league right now.',
   freeAgentsFailed: 'The college prospect pool couldn’t be read just now.',
