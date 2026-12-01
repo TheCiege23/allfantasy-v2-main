@@ -467,9 +467,16 @@
      mid-word and were cut). Managers are a tap away on Matchup and on the team's card. */
   .nls-table .nls-team .nls-msg-btn { display: none; }
 
-  .nls-givegets, .nls-trade-picker { grid-template-columns: minmax(0, 1fr); }
+  /* Give and get side by side on a phone too, as Sleeper's offer card (polish pass, 2026-12-01). */
+  .nls-trade-picker { grid-template-columns: minmax(0, 1fr); }
+  .nls-givegets { gap: 8px; }
+  .nls-givegets > div { padding: 12px; }
+  .nls-givegets li { font-size: 13px; }
+  .nls-givegets li[data-media] { gap: 8px; }
+  .nls-givegets li[data-media] .nls-pavatar { width: 28px; height: 28px; font-size: 11px; }
+  .nls-givegets li small { display: block; margin-left: 0; }
   .nls-offer-grade { margin-left: 0; width: 100%; }
-  .nls-offer-actions > .nls-btn { flex: 1 1 40%; }
+  .nls-offer-actions > .nls-btn { flex: 1 1 0; }
   .nls-grade-big b { font-size: 56px; }
   .nls-big-odds b { font-size: 48px; }
 }
@@ -796,3 +803,18 @@ li[data-row-swap] > .nls-lrow:hover { background: var(--raised); }
 /* "After week 8" is real information: kept, as a small quiet line rather than a second heading. */
 .nls-league-page .nls-head .nls-eyebrow { font-size: 12px; letter-spacing: .04em; color: var(--muted); }
 .nls-league-page [data-testid=league-activity-tab] { padding-left: 0; padding-right: 0; }
+
+/* Offer card actions (polish pass, 2026-12-01): Accept · Decline · More, one row; More opens Counter / Ask Chimmy. */
+.nls-offer-actions { flex-wrap: nowrap; align-items: flex-start; }
+.nls-offer-more { position: relative; flex: none; }
+.nls-offer-more > summary { list-style: none; cursor: pointer; }
+.nls-offer-more > summary::-webkit-details-marker { display: none; }
+.nls-offer-menu { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 5; display: grid; gap: 6px; min-width: 168px; padding: 8px; border: 1px solid var(--line2); border-radius: 12px; background: var(--surface); box-shadow: 0 12px 32px rgba(0,0,0,.45); }
+.nls-offer-menu > .nls-btn { width: 100%; justify-content: flex-start; }
+/* A commissioner review: neither side is the viewer, so neither box is highlighted. */
+.nl-workspace[data-format=redraft] .nls-givegets[data-neutral] > div:last-child { border-color: var(--line); }
+.nl-workspace[data-format=redraft] .nls-givegets[data-neutral] > div:last-child .nls-label { color: var(--muted); }
+.nls-offer-status { color: var(--muted); font: 700 11px/1.2 var(--nl-mono); letter-spacing: .06em; text-transform: uppercase; }
+.nls-offer-status[data-tone=good] { color: var(--good); }
+.nls-offer-status[data-tone=bad] { color: var(--bad); }
+.nls-offer-status[data-tone=warn] { color: var(--warn); }

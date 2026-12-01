@@ -166,7 +166,12 @@ describe('NativeTradesScreen', () => {
     const tile = screen.getByRole('button', { name: /Trey McBride, TE ARI, listed by Open Team 9/ })
     expect(tile.textContent).toContain('T. McBride')
     expect(tile.textContent).toContain('Open Team 9')
-    fireEvent.click(screen.getByRole('button', { name: 'Counter' }))
+    // One row: Accept and Decline; Counter and Ask Chimmy behind More (polish pass, 2026-12-01).
+    const more = screen.getByTestId('trade-offer-more')
+    expect(within(more).getByRole('button', { name: 'Counter' })).toBeTruthy()
+    expect(within(more).getByRole('button', { name: 'Ask Chimmy' })).toBeTruthy()
+    expect(within(more).queryByRole('button', { name: 'Accept' })).toBeNull()
+    fireEvent.click(within(more).getByRole('button', { name: 'Counter' }))
     expect(screen.getByTestId('builder').textContent).toBe('t1')
     fireEvent.click(screen.getByRole('button', { name: 'Accept' }))
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/trades/t1/accept') && c.init?.method === 'POST')).toBe(true))
