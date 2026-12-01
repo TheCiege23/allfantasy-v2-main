@@ -28,7 +28,7 @@ describe('native league navigation: Dynasty group', () => {
     const groups = buildNativeLeagueNavigation([...base, ...dynastyTabs], false)
     const dynasty = groups.find(group => group.id === 'dynasty')
     expect(dynasty?.title).toBe('Dynasty')
-    expect(dynasty?.items.map(item => [item.id, item.icon])).toEqual([['dynasty', 'dynasty'], ['dynasty_taxi', 'taxi'], ['dynasty_picks', 'picks']])
+    expect(dynasty?.items.map(item => [item.id, item.icon])).toEqual([['dynasty', 'dynasty'], ['war_room', 'war'], ['dynasty_taxi', 'taxi'], ['dynasty_picks', 'picks']])
     // Only in the Dynasty group: no top tab carries them as sub-tabs too.
     expect(groups[0].items.flatMap(item => item.children).some(child => child.id.startsWith('dynasty'))).toBe(false)
     // It sits right after "This league".
@@ -49,7 +49,7 @@ describe('native league navigation: Dynasty group', () => {
     const groups = buildNativeLeagueNavigation([...base, ...dynastyTabs], true, false, tFor('es'))
     expect(groups.map(group => group.title)).toEqual(['Esta liga', 'Dinastía'])
     expect(groups[0].items.map(item => item.label)).toEqual(['Draft', 'Enfrentamiento', 'Equipo', 'Liga', 'Intercambios'])
-    expect(groups[1].items.map(item => item.label)).toEqual(['Centro de dinastía', 'Plantel taxi', 'Picks del draft'])
+    expect(groups[1].items.map(item => item.label)).toEqual(['Centro de dinastía', 'Sala de guerra dinastía', 'Plantel taxi', 'Picks del draft'])
     const labels = groups.flatMap(group => [group.title, ...group.items.flatMap(item => [item.label, ...item.children.map(child => child.label)])])
     expect(labels.join(' ').toLowerCase()).not.toContain('waiver')
     expect(nativeLeagueRecordTitle(tFor('es'))).toBe('Tu historial')

@@ -41,6 +41,8 @@ import { collapseLeagueSeasons, defaultLeagueRowTieBreak, loadLeagueSeriesMap, r
 import { SIDEBAR_LEAGUE_FIELDS, toSidebarLeague } from '@/lib/league/clientLeagueSettings'
 import { afIntelligenceFor } from '@/lib/core-app/afIntelligenceWithhold'
 import { resolveCoreDepth } from '@/lib/core-app/corePaywall'
+import { DispersalDraftEngine } from '@/lib/dispersal-draft/DispersalDraftEngine'
+import { isLeagueEligibleForDispersalDraft } from '@/lib/league/dispersal-draft-eligibility'
 
 export const dynamic = 'force-dynamic'
 
@@ -512,6 +514,16 @@ export default async function LeaguePage(
         ),
       }
 
+      /*
+       * 🛑 THIS WAS HARD-CODED TO null, so the "dispersal draft in progress" banner on the league page could never show
+       * (owner's test, 2026-12-01: dispersal drafts "not found"). The active draft, for a league that can run one.
+       * Best effort: an unreadable draft is no banner, never a broken page.
+       */
+      const activeDispersal = isLeagueEligibleForDispersalDraft({ isDynasty: Boolean(league.isDynasty), leagueType: league.leagueType ?? null, leagueVariant: league.leagueVariant ?? null })
+        ? await DispersalDraftEngine.getActiveDraftForLeague(leagueId).catch(() => null)
+        : null
+      const dispersalDraftInProgress = activeDispersal ? { draftId: activeDispersal.id, status: activeDispersal.status } : null
+
       return (
         <div className="flex min-h-0 flex-1 flex-col" data-league-id={leagueId}>
           <LeagueDisplayPreferences hidden={readHiddenLeagueSections(userProfile?.notificationPreferences)}>
@@ -534,7 +546,7 @@ export default async function LeaguePage(
             currentSleeperUserId={currentSleeperUserId}
             discordConnected={Boolean(userProfile?.discordUserId)}
             zombieChimmyPrefill={zombieChimmyPrefill}
-            dispersalDraftInProgress={null}
+            dispersalDraftInProgress={dispersalDraftInProgress}
             seasonSnapshot={seasonSnapshot}
             leagueDashboard={leagueDashboard}
             embedMode={embedMode}
