@@ -1058,7 +1058,7 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
       <TeamWeekCard
         teamName={userTeam.teamName}
         avatarUrl={userTeam.avatarUrl}
-        line={`${record}${place ? ` · ${place} place` : ''}\u00a0·\u00a0PF\u00a0${fmt1(userTeam.pointsFor)}`}
+        line={`${record}${place ? ` · ${place}\u00a0place` : ''}\u00a0·\u00a0PF\u00a0${fmt1(userTeam.pointsFor)}`}
         week={teamWeek}
         actions={
           /*
@@ -1152,21 +1152,6 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
               </div>
             ) : null}
 
-            {weekRows ? (
-              <WeekByPlayerCard
-                data={weekRows}
-                renderName={(id) => {
-                  const p = players[id]
-                  if (!p?.name) return <span>Unknown player</span>
-                  const who = { id: p.id ?? id, name: p.name, position: p.position, team: p.team, imageUrl: p.headshotUrl ?? p.imageUrl }
-                  return (
-                    <PlayerNameButton name={p.name} refAttrs={openCard.refAttrs(who)} onOpen={(el) => openCard(who, el)}>
-                      {p.name}
-                    </PlayerNameButton>
-                  )
-                }}
-              />
-            ) : null}
 
             {viewDay?.status === 'past' ? (
               renderPastDay(viewDay)
@@ -1315,6 +1300,28 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
                 <Card><p>Your league has no starting lineup template yet, so there is nothing to set. Your commissioner can set roster slots in league settings.</p></Card>
               )
             )}
+            {weekRows && weekRows.rows.length ? (
+              /*
+               * Below the lineup and folded (polish pass, 2026-12-01): the day's lineup is what a manager opens My Team
+               * for, as on Sleeper; the week's per-player table is a tap away and no longer scrolls sideways first.
+               */
+              <details className="nls-card nls-wbp-fold" data-testid="week-by-player-fold">
+                <summary className="nls-label">Week {weekRows.week} totals by player</summary>
+              <WeekByPlayerCard
+                data={weekRows}
+                renderName={(id) => {
+                  const p = players[id]
+                  if (!p?.name) return <span>Unknown player</span>
+                  const who = { id: p.id ?? id, name: p.name, position: p.position, team: p.team, imageUrl: p.headshotUrl ?? p.imageUrl }
+                  return (
+                    <PlayerNameButton name={p.name} refAttrs={openCard.refAttrs(who)} onOpen={(el) => openCard(who, el)}>
+                      {p.name}
+                    </PlayerNameButton>
+                  )
+                }}
+              />
+              </details>
+            ) : null}
           </div>
 
           {/* The Roster moves card (FAAB, pending claims) went in Sleeper pass 2: both live on the Players tab. */}

@@ -763,3 +763,17 @@ li[data-row-swap] > .nls-lrow:hover { background: var(--raised); }
 .nls-avatarbtn { display: inline-flex; padding: 0; border: 0; background: none; border-radius: 999px; cursor: pointer; }
 .nls-avatarbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .nls-optimal { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 4px; color: var(--good, #34d399); font-weight: 700; font-size: 14px; }
+/* The week's per-player table, folded under the lineup: one card, not a card inside a card. */
+.nls-wbp-fold > summary { cursor: pointer; list-style-position: inside; }
+.nls-wbp-fold > .nls-wbp { margin-top: 12px; border: 0; background: none; box-shadow: none; }
+.nls-wbp-fold > .nls-wbp > .nls-card-head { display: none; }
+/* Players & waivers controls (polish pass, 2026-12-01): search + Filters on one row, tighter spacing, one row of positions. */
+.nls-players { gap: 14px; }
+.nls-players-search { display: flex; align-items: center; gap: 8px; }
+.nls-players-search > .nls-search { flex: 1 1 auto; max-width: none; }
+.nls-players-search > .nls-btn { flex: none; min-height: 48px; }
+.nls-players-pos { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.nls-players-pos::-webkit-scrollbar { display: none; }
+.nls-players-pos > * { flex: none; }
+.nls-players .nls-weeksel { min-height: 36px; font-size: 13px; font-weight: 600; }
+.nls-players > details[data-testid=players-week-planner]:not([open]) { padding: 12px 16px; }

@@ -562,9 +562,18 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
 
   return (
     <RedraftScreen identity={rd}>
-    <div className="nls" data-testid="native-waivers-screen" data-rd-screen={rd ? 'waivers' : undefined}>
-      {/* Sleeper pass 2: the search bar leads; one thin line replaces the header chips and the redraft waiver strip. */}
-      <input ref={searchRef} className="nls-search" type="search" placeholder="Search players" aria-label="Search players" value={query} onChange={(e) => setQuery(e.target.value)} data-testid="players-search" />
+    <div className="nls nls-players" data-testid="native-waivers-screen" data-rd-screen={rd ? 'waivers' : undefined}>
+      {/*
+        Sleeper pass 2: the search bar leads; one thin line replaces the header chips and the redraft waiver strip.
+        Polish pass (2026-12-01): Filters sits beside the search and the controls sit closer, so the first player is
+        near the top of a phone, not two-thirds down it.
+      */}
+      <div className="nls-players-search">
+        <input ref={searchRef} className="nls-search" type="search" placeholder="Search players" aria-label="Search players" value={query} onChange={(e) => setQuery(e.target.value)} data-testid="players-search" />
+        <button type="button" className="nls-btn" data-size="sm" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((v) => !v)} data-testid="players-filters-toggle">
+          Filters{activeFilters ? ` (${activeFilters})` : ''}
+        </button>
+      </div>
       {waiverLine && !predraftPhase ? <p className="nls-muted" data-testid="players-waiver-line">{waiverLine}</p> : null}
       {/* Commissioners only (it hides itself otherwise): run the waiver pass now, or lock claims (owner, 2026-12-01). */}
       {!predraftPhase ? <CommissionerWaiverControls leagueId={league.id} onAfterAction={() => void load()} /> : null}
@@ -593,11 +602,9 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
           Claims{claims.length ? ` (${claims.length})` : ''}
         </button>}
       </div>
-      <div className="nls-toolbar">
+      {/* One row of positions; it scrolls sideways on a phone rather than wrapping into two. */}
+      <div className="nls-toolbar nls-players-pos">
         <Segmented label="Position" value={pos} onChange={setPos} options={[{ id: 'ALL', label: 'ALL' }, ...positions.map((p) => ({ id: p, label: p }))]} />
-        <button type="button" className="nls-btn" data-size="sm" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((v) => !v)} data-testid="players-filters-toggle">
-          Filters{activeFilters ? ` (${activeFilters})` : ''}
-        </button>
       </div>
       {filtersOpen ? (
         <div className="nls-card" data-testid="players-filters">
