@@ -58,6 +58,7 @@ import { parseTaxiStealingRule, readTaxiStealingRule, TAXI_STEAL_CLAIMS_KEY, TAX
 import { parseTiebreakerOrder, TIEBREAKER_ORDER_KEY, type TiebreakerKey } from '@/lib/standings/tiebreakerOrder'
 import { keeperRuleSettingsRefusal } from '@/lib/keeper/keeperRuleGate'
 import { readKeeperAutoBoard } from '@/lib/keeper/keeperAutoBoardSetting'
+import { applyKeeperDeadlineToOpenWindow } from '@/lib/keeper/keeperDeadline'
 import {
   DAILY_WAIVER_PRIOR_PROCESSING_SETTINGS_KEY,
   DAILY_WAIVER_SCHEDULE_SETTINGS_KEY,
@@ -1172,6 +1173,11 @@ export async function executeLeagueSettingsPatch(
       data: leaguePatch,
     })
     updatedFieldNames.push(...leagueKeys)
+  }
+  // A changed keeper deadline moves an open keeper window with it; the lock reads only the window
+  // (lib/keeper/keeperDeadline.ts). Only a future date moves it.
+  if (leagueKeys.includes('keeperSelectionDeadline')) {
+    await applyKeeperDeadlineToOpenWindow(leagueId, (leaguePatch as { keeperSelectionDeadline?: Date | null }).keeperSelectionDeadline ?? null)
   }
 
   /*

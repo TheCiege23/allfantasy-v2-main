@@ -702,7 +702,8 @@ export async function buildSessionSnapshot(
       session.teamCount,
       session.rounds,
       session.draftType as 'snake' | 'linear' | 'auction',
-      session.thirdRoundReversal
+      session.thirdRoundReversal,
+      session.reversalRound ?? null,
     )
     keeper = {
       config: {
