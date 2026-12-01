@@ -769,7 +769,7 @@ function DraftBoardInner({
                   <div className="flex items-center justify-between gap-2">
                     <p className="min-w-0 truncate text-sm font-semibold text-white">
                       {column.displayName}
-                      {currentUserRosterId && column.rosterId === currentUserRosterId ? <span className="ml-1 text-[10px] font-bold uppercase text-cyan-300">You</span> : null}
+                      {currentUserRosterId && column.rosterId === currentUserRosterId ? <span className="ml-1 text-[11px] font-bold uppercase text-cyan-300">You</span> : null}
                     </p>
                     <span
                       className="h-2.5 w-2.5 shrink-0 rounded-full"
@@ -790,10 +790,10 @@ function DraftBoardInner({
                       </p>
                     )
                   })()}
-                  <p className="mt-0.5 flex items-center justify-between gap-1 text-[10px] uppercase tracking-[0.12em] text-white/38">
+                  <p className="mt-0.5 flex items-center justify-between gap-1 text-[11px] uppercase tracking-[0.1em] text-white/38">
                     <span>{column.picks.length} / {Math.max(rounds, column.picks.length)} spots</span>
                     {auctionOnClockRosterId && column.rosterId === auctionOnClockRosterId ? (
-                      <span className="rounded-full bg-amber-400 px-1.5 py-px text-[9px] font-extrabold tracking-[0.08em] text-[#1a1203]" data-testid="auction-board-nominating">Nominating</span>
+                      <span className="rounded-full bg-amber-400 px-1.5 py-px text-[11px] font-extrabold tracking-[0.04em] text-[#1a1203]" data-testid="auction-board-nominating">Nominating</span>
                     ) : null}
                   </p>
                   {column.tribe ? <SurvivorTribeBadge tribe={column.tribe} className="mt-1 max-w-full" /> : null}
