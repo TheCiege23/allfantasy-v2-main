@@ -20,8 +20,8 @@ export default function CommissionerWaiverControls({ leagueId, onAfterAction }: 
   const [busy, setBusy] = useState<string | null>(null)
 
   const refreshState = useCallback(async () => {
-    const res = await fetch(`/api/waiver-wire/leagues/${leagueId}/state`)
-    if (!res.ok) return
+    const res = await fetch(`/api/waiver-wire/leagues/${leagueId}/state`).catch(() => null)
+    if (!res?.ok) return
     const data = await res.json().catch(() => ({}))
     setProcessingLocked(Boolean(data?.state?.processingLocked))
   }, [leagueId])
@@ -29,15 +29,20 @@ export default function CommissionerWaiverControls({ leagueId, onAfterAction }: 
   useEffect(() => {
     let cancelled = false
     ;(async () => {
-      const [commRes, stateRes] = await Promise.all([
-        fetch(`/api/commissioner/leagues/${leagueId}/waivers?type=settings`),
-        fetch(`/api/waiver-wire/leagues/${leagueId}/state`),
-      ])
-      if (cancelled) return
-      setVisible(commRes.ok)
-      if (stateRes.ok) {
-        const data = await stateRes.json().catch(() => ({}))
-        setProcessingLocked(Boolean(data?.state?.processingLocked))
+      // A read that fails (offline, no access) leaves the strip hidden; it must never throw.
+      try {
+        const [commRes, stateRes] = await Promise.all([
+          fetch(`/api/commissioner/leagues/${leagueId}/waivers?type=settings`),
+          fetch(`/api/waiver-wire/leagues/${leagueId}/state`),
+        ])
+        if (cancelled) return
+        setVisible(commRes.ok)
+        if (stateRes.ok) {
+          const data = await stateRes.json().catch(() => ({}))
+          setProcessingLocked(Boolean(data?.state?.processingLocked))
+        }
+      } catch {
+        if (!cancelled) setVisible(false)
       }
     })()
     return () => {
