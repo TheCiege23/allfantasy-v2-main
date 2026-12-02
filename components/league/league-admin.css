@@ -27,15 +27,7 @@ html[data-mode='light'] .af-league-admin :is(input, select, textarea) { color-sc
 .af-league-admin [class*='border-[#ff3d81]'] { border-color: var(--line2); }
 .af-league-admin [class*='bg-[#ff3d81]'] { background-color: var(--accent-soft); }
 .af-league-admin button[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); box-shadow: none; }
-.af-league-admin .af-admin-header { padding: 20px; background: var(--surface); border-color: var(--line2); border-radius: 12px; }
-.af-league-admin .af-admin-header h2 { font-size: 24px; line-height: 1.25; }
 .af-league-admin .af-admin-eyebrow { color: var(--accent); font-size: 11px; font-weight: 600; font-style: normal; letter-spacing: .08em; }
-.af-league-admin [data-testid='commissioner-league-state'] { background: var(--accent-soft); color: var(--accent); border: 1px solid var(--line2); }
-.af-league-admin .af-admin-shortcuts { display: flex; flex-wrap: wrap; gap: 8px; }
-.af-league-admin .af-admin-shortcuts a { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line2); border-radius: 8px; color: var(--text2); background: var(--surface2); font-size: 12px; }
-.af-league-admin .af-admin-shortcuts a:hover { border-color: var(--accent); color: var(--accent); }
-.af-league-admin .af-admin-section-nav { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); }
-.af-league-admin .af-admin-section-title { font-size: 16px; line-height: 1.4; }
 .af-league-admin .af-admin-pulse {
   --bdx-ground: var(--bg); --bdx-panel: var(--surface); --bdx-panel-deep: var(--surface2);
   --bdx-border: var(--line2); --bdx-border-soft: var(--line);
@@ -50,12 +42,6 @@ html[data-mode='light'] .af-league-admin :is(input, select, textarea) { color-sc
 .af-league-admin .af-readiness[data-status='ready'] { border-color: var(--good); }
 .af-league-admin .af-readiness .af-readiness-index { background: var(--warn-soft); color: var(--warn); }
 .af-league-admin .af-readiness .af-readiness-primary { background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent); }
-.af-league-admin .af-admin-action-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
-.af-league-admin .af-admin-action { border-radius: 12px; background: var(--surface); border-color: var(--line2); padding: 12px 14px; }
-.af-league-admin .af-admin-action:enabled:hover { border-color: var(--accent); background: var(--surface2); }
-.af-league-admin .af-admin-action span span { line-height: 1.5; }
-.af-league-admin .af-admin-action .af-admin-action-icon { background: var(--accent-soft); color: var(--accent); }
-.af-league-admin .af-admin-action .af-admin-action-state { text-transform: none; letter-spacing: 0; font-weight: 550; }
 .af-league-admin [data-testid^='commissioner-group-'] { scroll-margin-top: 16px; }
 .af-league-admin .af-settings-mobile-nav { min-width: 0; padding: 8px 0; gap: 6px; }
 .af-league-admin :is(.af-settings-mobile-nav, .af-settings-sidebar) { scrollbar-width: thin; scrollbar-color: var(--line2) var(--surface2); }
@@ -75,7 +61,6 @@ html[data-mode='light'] .af-league-admin :is(input, select, textarea) { color-sc
 @media (max-width: 767px) {
   .af-league-admin.af-settings-dialog > header { padding: 16px; }
   .af-league-admin .af-settings-content { padding-inline: 0; }
-  .af-league-admin .af-admin-shortcuts a { flex: 1 1 180px; }
 }
 
 .af-league-admin :is(input, textarea)::placeholder { color: var(--faint); opacity: 1; }
@@ -265,13 +250,3 @@ html[data-mode='light'] .af-league-admin.af-settings-dialog .af-ls-mode-tabs .af
 .af-league-admin :is([class^='bg-[#0d1526]'], [class*=' bg-[#0d1526]']) { background-color: var(--surface); }
 .af-league-admin :is([class^='bg-[#0a1228]'], [class*=' bg-[#0a1228]'], [class^='bg-[#0d1526]'], [class*=' bg-[#0d1526]']):is([class^='rounded-xl'], [class*=' rounded-xl'], [class^='rounded-2xl'], [class*=' rounded-2xl']) { border-radius: 14px; border-color: var(--line); }
 
-/* Commissioner center: a persistent section menu and compact action rows. */
-.af-league-admin .af-admin-settings-layout { display:grid; grid-template-columns:minmax(180px,220px) minmax(0,1fr); gap:24px; align-items:start; }
-.af-league-admin .af-admin-section-nav { position:sticky; top:12px; display:flex; flex-direction:column; gap:4px; padding:10px; background:var(--surface); border:1px solid var(--line2); border-radius:14px; }
-.af-league-admin .af-admin-section-nav a { display:flex; width:100%; min-height:44px; padding:10px 12px; border:0; background:transparent; font-size:13px; font-weight:650; }
-.af-league-admin .af-admin-section-nav a:hover, .af-league-admin .af-admin-section-nav a:focus-visible { background:var(--accent-soft); color:var(--accent); }
-.af-league-admin .af-admin-sections { min-width:0; display:flex; flex-direction:column; gap:24px; }
-.af-league-admin .af-admin-action-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr)); }
-/* A tool is one row now (2026-11-24): no 108px tile height; 44px+ comes from the icon and its padding. */
-.af-league-admin .af-admin-action { min-height:64px; padding:12px 14px; }
-@media(max-width:767px) { .af-league-admin .af-admin-settings-layout { grid-template-columns:minmax(0,1fr); gap:16px; } .af-league-admin .af-admin-section-nav { position:static; flex-direction:row; flex-wrap:nowrap; overflow-x:auto; padding:6px; } .af-league-admin .af-admin-section-nav a { width:auto; flex:0 0 auto; } }

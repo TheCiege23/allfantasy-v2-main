@@ -141,7 +141,7 @@ export function LeagueSettingsHub({
   onOpenTab,
 }: {
   /** Slots the league page supplies (imported extras, the native undo card); merged into the hub's own. */
-  extraSlots?: Pick<HubSlots, 'importedCommish' | 'nativeUndo'>
+  extraSlots?: Pick<HubSlots, 'importedCommish' | 'nativeUndo' | 'leagueHealth'>
   /** Switch the league page to one of its tabs (an imported league's League tools rows). */
   onOpenTab?: (tab: string) => void
   /** Redraft's Sleeper layout (see the view). */
@@ -580,6 +580,7 @@ export function LeagueSettingsHub({
       ...(canEdit && native && setupDecisions ? { setupDecisions } : {}),
       ...(canEdit && !native && extraSlots?.importedCommish ? { importedCommish: extraSlots.importedCommish } : {}),
       ...(canEdit && native && extraSlots?.nativeUndo ? { nativeUndo: extraSlots.nativeUndo } : {}),
+      ...(canEdit && native && extraSlots?.leagueHealth ? { leagueHealth: extraSlots.leagueHealth } : {}),
       // Any member, native or imported (the export reads the league's pool either way).
       exportCsv: <HubCsvDownload leagueId={leagueId} />,
       // Copy league: the panel decides for itself (on, AllFantasy-hosted, NFL, you have a team).

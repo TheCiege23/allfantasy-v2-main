@@ -131,6 +131,8 @@ export type HubSlots = {
   importedCommish?: ReactNode
   /** Native league: "Undo the switch to AllFantasy" while that is open (hub/CommissionerHubExtras). */
   nativeUndo?: ReactNode
+  /** Native redraft league: the league-health panel, just before "Needs you" (hub/CommissionerHubExtras). */
+  leagueHealth?: ReactNode
   /** Before the draft, for a commissioner: "Set up your league in 5 decisions" (home/HubSetupDecisions). */
   setupDecisions?: ReactNode
   /** Record Book: the league's player pool as a CSV (league-export/PlayerCsvDownload). */
@@ -1274,6 +1276,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
         <Card id="draftreset" title="Draft">
           <ResetDraftAction leagueId={data.leagueId} />
         </Card>
+        {slots?.leagueHealth ?? null}
         {needsCard}
         <Card id="afcommish" title="AllFantasy Commissioner" sub="Tools only AllFantasy has.">
           {/* Lock a roster stays listed here too: inside Member Settings it was not found (owner, 2026-12-01). */}
@@ -1305,6 +1308,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
       {groupOpen && data.connected ? <ConnectedLeaguesDialog group={data.connected} cb={cb} onClose={() => setGroupOpen(false)} /> : null}
       {slots?.nativeUndo ?? null}
       {slots?.setupDecisions ?? null}
+      {slots?.leagueHealth ?? null}
       <Card id="needs" title={tasks && count ? `Needs you · ${count}` : 'Needs you'} sub="What needs you in this league, most urgent first.">
         {tasks === undefined ? (
           <Loading lines={2} />

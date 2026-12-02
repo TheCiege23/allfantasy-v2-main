@@ -461,5 +461,6 @@
    chose to show nothing (the switch card outside its window) leaves no empty slot. */
 .af-lsh-extras { display: contents; }
 .af-lsh-extras > div:empty { display: none; }
-/* The pulse wears the Decide page's `.bdx` class for its colours; that class also sets min-height: 60vh, a phone-tall gap in a card. */
-.af-lsh .bdx.af-admin-pulse { min-height: 0; }
+/* The pulse and the redraft health panel wear the Decide page's `.bdx` class for their colours; that class also sets
+   min-height: 60vh, a phone-tall gap in a card. */
+.af-lsh .bdx { min-height: 0; }

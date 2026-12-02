@@ -30,7 +30,7 @@ export function LeagueSettingsHubTab({
   allSettings,
 }: {
   /** Imported extras / the native undo card, from the league page. */
-  extraSlots?: Pick<HubSlots, 'importedCommish' | 'nativeUndo'>
+  extraSlots?: Pick<HubSlots, 'importedCommish' | 'nativeUndo' | 'leagueHealth'>
   onOpenTab?: (tab: string) => void
   /** Imported leagues: "All settings" opens the settings modal they keep for the AllFantasy side. */
   allSettings?: { onOpen: () => void }
