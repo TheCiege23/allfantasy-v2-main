@@ -39,6 +39,10 @@ export function GamesLimitsIndicator({ summary }: { summary: GamesLimitsSummary 
       warn: i.minMet === false || i.maxReached === true,
     })
   }
+  if (summary.starts) {
+    const s = summary.starts
+    lines.push({ text: copy.startsUsage(s.used, s.max, s.maxReached), warn: s.maxReached })
+  }
   if (!lines.length) return null
   return (
     <div className="mt-3 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-2" data-testid="games-limits-indicator">

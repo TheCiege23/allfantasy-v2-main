@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { prisma } from '@/lib/prisma'
+import { leagueHasPaidGuillotineRules } from './guillotinePaidAccess'
 import { FeatureGateService } from '@/lib/subscription/FeatureGateService'
 import { getRosterEngineRegistry } from '@/lib/roster-engine'
 import { DEFAULT_END_WEEK_BY_SPORT, getGuillotineConfig } from './GuillotineLeagueConfig'
@@ -83,8 +84,8 @@ export async function saveRosterSchedule(
   // cancel what it scheduled.
   const addsOrEdits = n.value.some((c) => !stored.has(c.id) || !same(stored.get(c.id)!, c))
   if (addsOrEdits) {
-    const access = await new FeatureGateService().evaluateUserFeatureAccess(userId, 'commissioner_automation').catch(() => null)
-    if (!access?.allowed) return { ok: false, error: 'not_entitled', message: 'Scheduled roster changes are part of AF Commissioner.' }
+    // The league owner's plan, not the editor's (./guillotineRulesSave.ts `leagueHasPaidGuillotineRules`).
+    if (!(await leagueHasPaidGuillotineRules(leagueId))) return { ok: false, error: 'not_entitled', message: 'Scheduled roster changes are part of AF Commissioner.' }
   }
 
   const written = await prisma.$transaction(async (tx) => {

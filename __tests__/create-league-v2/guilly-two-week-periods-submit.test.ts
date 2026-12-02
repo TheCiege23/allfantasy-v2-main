@@ -58,3 +58,18 @@ describe('two-week periods in the create payload', () => {
     expect((await submitted(base({ guillotineTwoWeekPeriods: false }))).guillotinePeriodWeeks).toBe(1)
   })
 })
+
+describe('one to four weeks (owner, 2026-12-02: "C. yes")', () => {
+  it('🛑 a three- or four-week period reaches the server', async () => {
+    expect((await submitted(base({ guillotinePeriodWeeks: 3 }))).guillotinePeriodWeeks).toBe(3)
+    expect((await submitted(base({ sport: 'NFL', guillotinePeriodWeeks: 4 }))).guillotinePeriodWeeks).toBe(4)
+  })
+
+  it('one week sends nothing outside MLB, whatever the old box says', async () => {
+    expect(await submitted(base({ sport: 'NFL', guillotinePeriodWeeks: 1, guillotineTwoWeekPeriods: true }))).not.toHaveProperty('guillotinePeriodWeeks')
+  })
+
+  it('MLB starts on two weeks, so one week there is sent as the explicit opt-out (lib/guillotine/sportCreationDefaults.ts)', async () => {
+    expect((await submitted(base({ guillotinePeriodWeeks: 1 }))).guillotinePeriodWeeks).toBe(1)
+  })
+})

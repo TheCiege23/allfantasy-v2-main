@@ -1,13 +1,13 @@
 import 'server-only'
 
 import { prisma } from '@/lib/prisma'
-import { FeatureGateService } from '@/lib/subscription/FeatureGateService'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
 import type { LeagueSport } from '@prisma/client'
 import { DEFAULT_END_WEEK_BY_SPORT, getGuillotineConfig, upsertGuillotineConfig } from './GuillotineLeagueConfig'
 import { resolveGuillotineEndgame } from './endgameRules'
 import { calendarFitMessage, guillotineCalendarFit } from './calendarFit'
 import { readGuillotineAdvanced } from './guillotineAdvancedSettings'
+import { leagueHasPaidGuillotineRules } from './guillotinePaidAccess'
 import { DEFAULT_ADVANCED, type GuillotineAdvanced } from './chopSchedule'
 import { hasFirstChopHappened } from './guillotineFirstChopWeek'
 import { normalizeGuillotineRulesPatch, paidFieldsChanged, RULE_DEFAULTS, AI_RECAP_AUTO_KEY, type GuillotineRuleField, type GuillotineRules } from './guillotineRules'
@@ -73,10 +73,7 @@ export type GuillotineRulesView = {
   redemptionLocked?: boolean
 }
 
-export async function viewerCanEditPaidGuillotineRules(userId: string): Promise<boolean> {
-  const access = await new FeatureGateService().evaluateUserFeatureAccess(userId, 'commissioner_automation').catch(() => null)
-  return Boolean(access?.allowed)
-}
+export { leagueHasPaidGuillotineRules } from './guillotinePaidAccess'
 
 export async function readGuillotineRules(leagueId: string, userId: string): Promise<GuillotineRulesView | null> {
   const [config, league] = await Promise.all([
@@ -88,7 +85,7 @@ export async function readGuillotineRules(leagueId: string, userId: string): Pro
   const seasonWeeks = DEFAULT_END_WEEK_BY_SPORT[sport] ?? 18
   const [endgameLocked, canEditPaid, aiRecapAvailable, teamCount] = await Promise.all([
     hasFirstChopHappened(leagueId).catch(() => false),
-    viewerCanEditPaidGuillotineRules(userId),
+    leagueHasPaidGuillotineRules(leagueId),
     hasGuillotineAiRecapPlan(userId).catch(() => false),
     // The same count the calendar check below uses. Never fails the page: 0 simply draws no preview.
     Promise.resolve().then(() => prisma.roster.count({ where: { leagueId } })).then((n) => n ?? 0).catch(() => 0),
@@ -121,7 +118,7 @@ export async function readGuillotineRules(leagueId: string, userId: string): Pro
     seasonWeeks,
     endgameLocked,
     // A league already on two weeks keeps the control, so it can always be put back to one.
-    periodWeeksAvailable: supportsTwoWeekPeriods(sport) || readPeriodWeeks(settings) === 2,
+    periodWeeksAvailable: supportsTwoWeekPeriods(sport) || readPeriodWeeks(settings) > 1,
     byeDayAvailable: supportsByeDay(sport),
     // A league already on roto keeps the control, so it can always be put back to points.
     rotoChopAvailable: supportsRotoChops(sport) || readChopScoring(settings) === 'roto',
@@ -169,8 +166,8 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
     if (current.endgameLocked) {
       return { ok: false, status: 409, error: 'The first chop has happened, so the elimination period is fixed for this season.', field: 'periodWeeks' }
     }
-    if (patch.periodWeeks === 2 && !current.periodWeeksAvailable) {
-      return { ok: false, status: 400, error: 'Two-week elimination periods are not available for this league.', field: 'periodWeeks' }
+    if (patch.periodWeeks != null && patch.periodWeeks > 1 && !current.periodWeeksAvailable) {
+      return { ok: false, status: 400, error: 'Multi-week elimination periods are not available for this league.', field: 'periodWeeks' }
     }
   }
 
@@ -262,7 +259,7 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
     }
     const deadWeek = Object.keys(calendar.advanced.overrides).map(Number).find((w) => !isPeriodEndWeek(w, calendar.startWeek, calendar.periodWeeks))
     if (deadWeek != null) {
-      return { ok: false, status: 400, error: `Week ${deadWeek} has its own chop count under Chop rules, and with two-week periods only the second week of a period can chop. Move or clear it first.`, field: 'periodWeeks' }
+      return { ok: false, status: 400, error: `Week ${deadWeek} has its own chop count under Chop rules, and with multi-week periods only the last week of a period can chop. Move or clear it first.`, field: 'periodWeeks' }
     }
     const fit = teamCount > 0 ? guillotineCalendarFit(calendar) : null
     if (fit && !fit.fits) {
@@ -339,7 +336,7 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
       }
       // One week is the default: the key is removed rather than stored, so the league reads as before.
       if (periodChanged) {
-        if (periodWeeks === 2) settings[PERIOD_WEEKS_KEY] = 2
+        if (periodWeeks > 1) settings[PERIOD_WEEKS_KEY] = periodWeeks
         else delete settings[PERIOD_WEEKS_KEY]
       }
       // Stored either way (off is a choice, not the absence of one): ./byeDay.ts.
