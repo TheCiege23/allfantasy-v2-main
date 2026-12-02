@@ -12,7 +12,7 @@ const TYPE_LABELS: Record<GuillotineAIPanelType, string> = {
   survival: 'Survival & chop-risk',
   waiver: 'Waiver aftermath',
   recap: 'Weekly recap',
-  orphan: 'Orphan / Chimmy manager',
+  orphan: 'Chimmy-run team',
 }
 
 export type DeterministicSummaryShape = {
@@ -113,29 +113,19 @@ export function GuillotineAIPanel({
   if (deterministicSummaryProp == null && isGuillotineLeague === false) return null
 
   return (
-    <section className="gl gl-card-accent rounded-2xl border p-4 sm:p-6">
-      <h2 className="gl-text mb-3 flex items-center gap-2 text-lg font-semibold">
-        <Sparkles className="gl-accent-text h-5 w-5" />
-        Guilly Chimmy
-      </h2>
+    // Closed until asked for (2026-11-24, the simplify pass): open, its five plan chips and button were
+    // ~400px of the hub every visit. The heading is the row you tap; "Storylines" opens it too.
+    <details className="gl gl-fold gl-card-accent rounded-2xl border p-4 sm:p-6" data-testid="guillotine-ai-panel">
+      <summary className="gl-fold-summary">
+        <h2 className="gl-text flex items-center gap-2 text-lg font-semibold">
+          <Sparkles className="gl-accent-text h-5 w-5" />
+          Guilly Chimmy
+        </h2>
+      </summary>
+      <div className="mt-3">
       <p className="gl-text2 mb-4 text-sm">
-        Strategy and explanation only. Elimination and standings are computed by the league engine.
+        Ask Chimmy for a plan to stay above the cut. Chimmy explains; the chop itself comes from the scores.
       </p>
-
-      {/* Deterministic data first */}
-      {deterministicSummary && (
-        <div className="gl-well mb-4 rounded-xl border p-3">
-          <p className="gl-muted mb-2 text-xs font-semibold uppercase tracking-wider">
-            Deterministic data (from league engine)
-          </p>
-          <ul className="gl-text space-y-1 text-sm">
-            <li>Survival standings: {deterministicSummary.survivalStandings.length} teams</li>
-            <li>Danger tiers: {deterministicSummary.dangerTiers?.length ?? 0} (Chop Zone / Danger / Safe)</li>
-            <li>Chopped this week: {deterministicSummary.choppedThisWeek.length}</li>
-            <li>Recent chop events: {deterministicSummary.recentChopEvents.length}</li>
-          </ul>
-        </div>
-      )}
 
       {/* Type selector */}
       <div className="mb-4 flex flex-wrap gap-2">
@@ -185,6 +175,7 @@ export function GuillotineAIPanel({
           <p className="gl-text whitespace-pre-wrap text-sm">{result.explanation}</p>
         </div>
       )}
-    </section>
+      </div>
+    </details>
   )
 }

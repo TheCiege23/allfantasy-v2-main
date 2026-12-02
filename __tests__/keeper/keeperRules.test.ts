@@ -58,14 +58,15 @@ describe('keeper cost', () => {
   })
 
   it('reads rules from the league columns and settings, with safe defaults', () => {
-    expect(resolveKeeperRules({})).toEqual(rules())
+    // No rule stored → the second same-round keeper takes the round after (owner, 2026-11-30).
+    expect(resolveKeeperRules({})).toEqual(rules({ sameRoundRule: 'lose_round_after' }))
     expect(
       resolveKeeperRules({
         keeperCostSystem: 'inflation', keeperRoundPenalty: -1, keeperInflationRate: 2, keeperConflictRule: 'lose_round_before',
         settings: { keeper_waiver_cost_round: '10', keeper_min_cost_round: 2 },
       }),
     ).toEqual(rules({ costSystem: 'inflation', roundsEarlier: -1, inflationPerYear: 2, sameRoundRule: 'lose_round_before', waiverCostRound: 10, minCostRound: 2 }))
-    expect(resolveKeeperRules({ keeperConflictRule: 'nonsense', keeperCostSystem: 'x' })).toMatchObject({ sameRoundRule: 'player_chooses', costSystem: 'round_based' })
+    expect(resolveKeeperRules({ keeperConflictRule: 'nonsense', keeperCostSystem: 'x' })).toMatchObject({ sameRoundRule: 'lose_round_after', costSystem: 'round_based' })
   })
 })
 
@@ -128,6 +129,17 @@ describe('keeper rule settings gate', () => {
     expect(await keeperRuleSettingsRefusal('u', { keeperConflictRule: 'lose_round_before' }, { keeperConflictRule: 'lose_round_before' })).toBeNull()
     mockEvaluate.mockResolvedValue({ allowed: true })
     expect(await keeperRuleSettingsRefusal('u', { keeperConflictRule: 'lose_round_after' }, cur)).toBeNull()
+  })
+
+  it('automatic keeper placement: free/pro locked, AF Commissioner / Supreme allowed; turning it off is free', async () => {
+    mockEvaluate.mockResolvedValue({ allowed: false })
+    expect(await keeperRuleSettingsRefusal('u', { settingsMerge: { keeper_auto_place_board: true } }, cur)).toMatchObject({ status: 403 })
+    expect(mockEvaluate).toHaveBeenCalledWith('u', 'commissioner_automation')
+    expect(await keeperRuleSettingsRefusal('u', { settingsMerge: { keeper_auto_place_board: false } }, cur)).toBeNull()
+    expect(await keeperRuleSettingsRefusal('u', { settingsMerge: { keeper_auto_place_board: true } }, { ...cur, keeperAutoBoard: true })).toBeNull()
+    expect(await keeperRuleSettingsRefusal('u', { settingsMerge: { keeper_auto_place_board: 'yes' } }, cur)).toMatchObject({ status: 400 })
+    mockEvaluate.mockResolvedValue({ allowed: true })
+    expect(await keeperRuleSettingsRefusal('u', { settingsMerge: { keeper_auto_place_board: true } }, cur)).toBeNull()
   })
 
   it('rejects bad values', async () => {

@@ -1,6 +1,7 @@
 "use client"
 
-import { useId, useState } from "react"
+import { useState } from "react"
+import { idPart, useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import type {
   AdminGrowthSeries,
   GrowthGranularity,
@@ -27,7 +28,7 @@ const GRANULARITIES: Array<{ key: GrowthGranularity; label: string }> = [
 ]
 
 function MetricRow({ metric, granularity }: { metric: GrowthMetric; granularity: GrowthGranularity }) {
-  const chartId = useId()
+  const chartId = useHydrationSafeId()
 
   if (!metric.tracked) {
     return (
@@ -74,7 +75,7 @@ function MetricRow({ metric, granularity }: { metric: GrowthMetric; granularity:
         className="af-cc-bars"
         role="img"
         aria-labelledby={chartId}
-        aria-describedby={`${chartId}-desc`}
+        aria-describedby={idPart(chartId, 'desc')}
       >
         {metric.buckets.map((bucket) => (
           <span
@@ -100,7 +101,7 @@ function MetricRow({ metric, granularity }: { metric: GrowthMetric; granularity:
       <span id={chartId} className="af-cc-sr">
         {metric.label} over time
       </span>
-      <span id={`${chartId}-desc`} className="af-cc-sr">
+      <span id={idPart(chartId, 'desc')} className="af-cc-sr">
         {metric.total.toLocaleString()} total across {metric.buckets.length} buckets. Busiest:{" "}
         {busiest?.label ?? "none"} with {busiest?.value.toLocaleString() ?? 0}.
         {last?.partial

@@ -115,7 +115,8 @@ const DATA_API_HOST_PATTERNS = [
   /(^|\.)api\.collegefootballdata\.com$/i,
   // CollegeBasketballData — CFBD's sister API, same key and same monthly quota. Added with its
   // first caller (2026-11-22), so it is watched from day one: lib/cbbd/cbbdFetch.ts is the adapter
-  // (allowlisted below) and lib/devy/cbbdDraftPicksStore.ts the ingestion that alone imports it.
+  // (allowlisted below); lib/devy/cbbdDraftPicksStore.ts and lib/devy/cbbdDraftHistoryIngest.ts
+  // (2026-11-28) are the two ingestion modules that import it.
   /(^|\.)api\.collegebasketballdata\.com$/i,
   // api-sports.io. NOT the same vendor as `api.sportsdata.io` above, despite the
   // names — that near-collision is how this one stayed off the list while its
@@ -546,6 +547,15 @@ const ALLOWED_PATH_PATTERNS = [
    */
   /^lib\/espn\/espnNcaabFetch\.(ts|tsx|js|jsx|mjs|cjs)$/i,
   /*
+   * `lib/espn/espnProRosterFetch.ts` — ESPN NBA / NHL / MLB teams + rosters, the adapter half of the
+   * current-team headshot source (contracts/espn GAPS E-08, 2026-11-27). Same split as the NCAAB entry above:
+   * every export is a live fetch or a pure parser, and the writing lives in `lib/espn/proEspnHeadshotIngest.ts`.
+   *
+   * ⚠ RE-CHECK BEFORE TRUSTING THIS. Valid only while that ingest module is the sole runtime importer.
+   * Censused on 2026-11-27 across all four forms: the ingest module and tests, nothing else.
+   */
+  /^lib\/espn\/espnProRosterFetch\.(ts|tsx|js|jsx|mjs|cjs)$/i,
+  /*
    * `lib/cfbd-fetch.ts` — the single CFBD request path, and where `CFBD_BASE_URL`
    * is defined. It is an ADAPTER rather than a pure definition site: `cfbdGet`
    * performs the request, so it is allowlisted here with the other clients
@@ -563,7 +573,10 @@ const ALLOWED_PATH_PATTERNS = [
    * `lib/cbbd/cbbdFetch.ts` — the CollegeBasketballData adapter, defining `CBBD_BASE_URL` and
    * calling through `cfbdGet` above. Census 2026-11-22 (static, relative, dynamic and require
    * forms): its only runtime importer is `lib/devy/cbbdDraftPicksStore.ts`, ingestion run from the
-   * `?intel=1` cron tick. If a request path ever imports it, this entry is no longer earned.
+   * `?intel=1` cron tick. Re-censused 2026-11-28 (same four forms): a second importer,
+   * `lib/devy/cbbdDraftHistoryIngest.ts`, the draft-history ingestion run by
+   * `scripts/backfill-cbbd-draft-history.ts` and by the store above — ingestion too. If a request path
+   * ever imports it, this entry is no longer earned.
    */
   /^lib\/cbbd\/cbbdFetch\.(ts|tsx|js|jsx|mjs|cjs)$/i,
   /*
@@ -638,6 +651,15 @@ const ALLOWED_PATH_PATTERNS = [
    * `await import(...)`, which a plain `from '...'` grep does not see.
    */
   /^lib\/weather\/openWeatherFetch\.(ts|tsx|js|jsx|mjs|cjs)$/i,
+  /*
+   * 2026-11-30 — the soccer youth prospect adapter: one API-Football `/players` page per call, nothing else.
+   * Its ONLY runtime importer is the scheduled writer lib/player-identity/ingestSoccerYouthProspects.ts
+   * (a dynamic import, from the `/api/cron/import-players?intel=1` tick); request paths read the stored pool
+   * through lib/player-identity/soccerYouthProspects.ts, which calls no provider. Conditional on
+   *     grep -rnE "apiFootballYouthFetch" --include=*.ts --include=*.tsx lib app server
+   * showing that writer (a type import and a dynamic import) and nothing else.
+   */
+  /^lib\/soccer\/apiFootballYouthFetch\.ts$/,
   /*
    * The IP-geolocation vendor calls, split out of lib/geo/detectUserState.ts on
    * 2026-09-07 — the same inverted split as openWeatherFetch directly above.

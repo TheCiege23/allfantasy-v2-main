@@ -13,6 +13,10 @@ import { loadCachedLeagueBoardBase } from '../value-os/leagueBoard'
 import { gradeSportDynastyDeal, isDynastyGradedSport } from './sportDynastyValue'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { createNbaCampusTradeGrader } from './nbaCampusTradeValue'
+import { pointsSeasonsFromLeagueBook } from './conceptGradingRegistry'
+import { leagueVariantFor } from '@/lib/core-app/valueBook'
+import { loadPointsKeeperCosts } from './sportPointsKeeperCosts'
+import type { PointsKeeperCosts } from './sportPointsKeeper'
 
 /**
  * The daily-sport half of the one grade — NBA, college basketball, NHL — shared by
@@ -35,6 +39,23 @@ type SportPointsGraderDeps = {
    * grade and a value answer price a player alike. Absent (as in tests that inject `loadBase`): `loadBase` is used.
    */
   loadLeagueBase?: (args: { sport: PointsGradedSport; league: SportPointsLeague }) => Promise<SportPointsBaseResult>
+  /** A KEEPER league's costs (`./sportPointsKeeperCosts.ts`). Absent: the production loader. */
+  loadKeeperCosts?: (league: SportPointsLeague) => Promise<PointsKeeperCosts>
+}
+
+/**
+ * 🛑 PIRATE AND EFL SIT ON A BOOK, AND THE BOOK DECIDES HOW MANY SEASONS COUNT (owner's fix, 2026-11-26).
+ *
+ * The loader reads the seasons off the league type (`isDynastyLeagueType`), and neither `pirate` nor `efl`
+ * contains "dynasty" — so a Pirate or EFL league outside football was graded on this season alone, valuing a
+ * 21-year-old exactly like a 33-year-old in a league that keeps both for years. The concept registry marks
+ * those rows `seasons: 'league_book'`; for them the loader is handed the league's BOOK as its type — the one
+ * answer `leagueVariantFor` gives every value surface (EFL always dynasty; Pirate dynasty unless the
+ * commissioner confirmed a redraft base). Every other league is passed through untouched.
+ */
+function bookSeasonsLeague(league: SportPointsLeague | null, sport: string): SportPointsLeague | null {
+  if (!league || !pointsSeasonsFromLeagueBook(league.leagueType, sport)) return league
+  return { ...league, leagueType: leagueVariantFor(league.settings, league.leagueType).dynasty ? 'dynasty' : 'redraft' }
 }
 
 export function createSportPointsGrader(
@@ -48,8 +69,9 @@ export function createSportPointsGrader(
 ): SportPointsGrader | null {
   const sport = String(args.sport ?? '').trim().toUpperCase()
   if (!isPointsGradedSport(sport)) return null
-  if (sport === 'NBA' && args.league?.leagueType === 'c2c' && isNativePlatform(args.league.platform)) {
-    const grade = createNbaCampusTradeGrader(args.league, deps.loadBase)
+  const league = bookSeasonsLeague(args.league, sport)
+  if (sport === 'NBA' && league?.leagueType === 'c2c' && isNativePlatform(league.platform)) {
+    const grade = createNbaCampusTradeGrader(league, deps.loadBase)
     return { async grade(give, get) {
       try { return await grade(give, get) }
       catch { return { graded: false, reason: 'Campus-to-Canton values could not be loaded just now.', basis: null } }
@@ -57,10 +79,17 @@ export function createSportPointsGrader(
   }
   let base: Promise<SportPointsBaseResult> | null = null
   const baseOnce = () =>
-    (base ??= (args.league && deps.loadLeagueBase
-      ? deps.loadLeagueBase({ sport, league: args.league })
-      : deps.loadBase({ sport, league: args.league, format: args.league ? null : args.format ?? null }))
+    (base ??= (league && deps.loadLeagueBase
+      ? deps.loadLeagueBase({ sport, league })
+      : deps.loadBase({ sport, league, format: league ? null : args.format ?? null }))
       .catch((): SportPointsBaseResult => ({ ok: false, reason: `This league’s ${sport} values could not be loaded just now.` })))
+
+  // A keeper league: this season plus a one-season keeper option, priced on costs that must be on file (2026-11-30).
+  const isKeeper = String(league?.leagueType ?? '').trim().toLowerCase() === 'keeper'
+  let keeperCosts: Promise<PointsKeeperCosts> | null = null
+  const keeperCostsOnce = () =>
+    (keeperCosts ??= (deps.loadKeeperCosts ?? loadPointsKeeperCosts)(league!)
+      .catch((): PointsKeeperCosts => ({ ok: false, reason: 'This league’s keeper costs could not be read just now.' })))
 
   return {
     async grade(give, get) {
@@ -70,6 +99,11 @@ export function createSportPointsGrader(
       // An NBA, NHL or MLB dynasty league: five seasons and draft picks (`./sportDynastyValue.ts`).
       if (ctx.dynasty && isDynastyGradedSport(ctx.sport)) {
         return gradeSportDynastyDeal({ give, get, ctx: { ...ctx, sport: ctx.sport }, dynasty: ctx.dynasty })
+      }
+      if (isKeeper) {
+        const costs = await keeperCostsOnce()
+        if (!costs.ok) return { graded: false, reason: costs.reason, basis: null }
+        return gradeSportPointsDeal({ give, get, ctx, keeperCosts: costs.byId })
       }
       return gradeSportPointsDeal({ give, get, ctx })
     },

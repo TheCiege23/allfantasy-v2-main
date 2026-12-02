@@ -17,7 +17,7 @@ vi.mock('@/lib/prisma', () => ({
 
 describe('Prompt 12 — Default Roster Templates for Soccer + NFL IDP', () => {
   describe('Soccer Roster Template Definitions', () => {
-    it('provides soccer roster with GKP, DEF, MID, FWD, UTIL, BENCH, IR', () => {
+    it('provides soccer roster with GKP, DEF, MID, FWD, BENCH, IR and no default UTIL', () => {
       const template = getRosterTemplateDefinition('SOCCER')
       const slotNames = template.slots.map((s) => s.slotName)
 
@@ -25,7 +25,9 @@ describe('Prompt 12 — Default Roster Templates for Soccer + NFL IDP', () => {
       expect(slotNames).toContain('DEF')
       expect(slotNames).toContain('MID')
       expect(slotNames).toContain('FWD')
-      expect(slotNames).toContain('UTIL')
+      // 2026-11-29 (owner): new leagues start on the usual default build; a UTIL is the commissioner's
+      // to add in Settings. The default is the roster editor's 3-4-3 XI.
+      expect(slotNames).not.toContain('UTIL')
       expect(slotNames).toContain('BENCH')
       expect(slotNames).toContain('IR')
 
@@ -33,16 +35,13 @@ describe('Prompt 12 — Default Roster Templates for Soccer + NFL IDP', () => {
       expect(gkpSlot?.count).toBe(1)
 
       const defSlot = template.slots.find((s) => s.slotName === 'DEF')
-      expect(defSlot?.count).toBe(4)
+      expect(defSlot?.count).toBe(3)
 
       const midSlot = template.slots.find((s) => s.slotName === 'MID')
       expect(midSlot?.count).toBe(4)
 
       const fwdSlot = template.slots.find((s) => s.slotName === 'FWD')
-      expect(fwdSlot?.count).toBe(2)
-
-      const utilSlot = template.slots.find((s) => s.slotName === 'UTIL')
-      expect(utilSlot?.count).toBe(1)
+      expect(fwdSlot?.count).toBe(3)
 
       const benchSlot = template.slots.find((s) => s.slotName === 'BENCH')
       expect(benchSlot?.count).toBe(4)
@@ -51,9 +50,9 @@ describe('Prompt 12 — Default Roster Templates for Soccer + NFL IDP', () => {
       expect(irSlot?.count).toBe(1)
     })
 
-    it('soccer roster totalStarterSlots = 12 (1+4+4+2+1)', () => {
+    it('soccer roster totalStarterSlots = 11 (1+3+4+3)', () => {
       const template = getRosterTemplateDefinition('SOCCER')
-      expect(template.totalStarterSlots).toBe(12)
+      expect(template.totalStarterSlots).toBe(11)
     })
 
     it('soccer roster totalBenchSlots = 4', () => {
@@ -66,12 +65,10 @@ describe('Prompt 12 — Default Roster Templates for Soccer + NFL IDP', () => {
       expect(template.totalIRSlots).toBe(1)
     })
 
-    it('soccer UTIL slot is flexible and accepts all soccer positions', () => {
+    it('has no UTIL slot by default (the commissioner adds one in Settings, like an NFL Superflex)', () => {
       const template = getRosterTemplateDefinition('SOCCER')
-      const utilSlot = template.slots.find((s) => s.slotName === 'UTIL')
-
-      expect(utilSlot?.isFlexibleSlot).toBe(true)
-      expect(utilSlot?.allowedPositions).toEqual(expect.arrayContaining(['GKP', 'DEF', 'MID', 'FWD']))
+      expect(template.slots.find((s) => s.slotName === 'UTIL')).toBeUndefined()
+      expect(getAllowedPositionsForSlot('SOCCER', 'UTIL')).toEqual([])
     })
 
     it('soccer GKP slot only accepts GKP position (and GK alias)', () => {
@@ -88,10 +85,6 @@ describe('Prompt 12 — Default Roster Templates for Soccer + NFL IDP', () => {
       expect(isPositionEligibleForSlot('SOCCER', 'GKP', 'GKP')).toBe(true)
     })
 
-    it('GK position is eligible for UTIL slot via alias', () => {
-      expect(isPositionEligibleForSlot('SOCCER', 'UTIL', 'GK')).toBe(true)
-    })
-
     it('GK position is eligible for BENCH slot via alias', () => {
       expect(isPositionEligibleForSlot('SOCCER', 'BENCH', 'GK')).toBe(true)
     })
@@ -103,11 +96,6 @@ describe('Prompt 12 — Default Roster Templates for Soccer + NFL IDP', () => {
     it('returns all soccer positions including GK and GKP aliases', () => {
       const positions = getPositionsForSport('SOCCER')
       expect(positions).toEqual(expect.arrayContaining(['GKP', 'GK', 'DEF', 'MID', 'FWD']))
-    })
-
-    it('allowed positions for UTIL slot include all soccer positions', () => {
-      const allowed = getAllowedPositionsForSlot('SOCCER', 'UTIL')
-      expect(allowed).toEqual(expect.arrayContaining(['GKP', 'GK', 'DEF', 'MID', 'FWD']))
     })
   })
 
@@ -352,7 +340,7 @@ describe('Prompt 12 — Default Roster Templates for Soccer + NFL IDP', () => {
 
       expect(slotNames[0]).toBe('GKP')
       expect(slotNames.slice(0, firstBench)).toEqual(
-        expect.arrayContaining(['GKP', 'DEF', 'DEF', 'DEF', 'DEF', 'MID', 'MID', 'MID', 'MID', 'FWD', 'FWD', 'UTIL'])
+        expect.arrayContaining(['GKP', 'DEF', 'DEF', 'DEF', 'MID', 'MID', 'MID', 'MID', 'FWD', 'FWD', 'FWD'])
       )
     })
 
@@ -370,7 +358,7 @@ describe('Prompt 12 — Default Roster Templates for Soccer + NFL IDP', () => {
       // Definition
       const definition = getRosterTemplateDefinition('SOCCER')
       expect(definition.sportType).toBe('SOCCER')
-      expect(definition.totalStarterSlots).toBe(12)
+      expect(definition.totalStarterSlots).toBe(11)
 
       // DTO
       const dto = await getRosterTemplate('SOCCER')

@@ -9,6 +9,7 @@ import { canonicalCoreScreen } from '@/lib/core-app/leagueNavigation'
 import { cookies, headers } from 'next/headers'
 import { LANG_COOKIE_KEY, resolveLanguage } from '@/lib/i18n/constants'
 import { ScreenUnavailable } from '@/components/core-app/ScreenUnavailable'
+import { decisionLeagueNames } from '@/lib/core-app/decisionLogView'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 import { getServerSession } from 'next-auth'
 
@@ -24,6 +25,7 @@ import { selectResyncCandidates } from '@/lib/core-app/resyncableLeagues'
 import { getPausedSyncKeys } from '@/lib/core-app/syncPreferences'
 import { getLeagueDataSignals } from '@/lib/core-app/leagueDataSignals'
 import { getLeagueTypeMedia, resolveLeagueCardTypeKey } from '@/lib/league-media/leagueTypeMedia'
+import { getLeagueCrestUrl, getLeagueCrestUrlFor } from '@/lib/league-media/leagueCrest'
 import { coreShellRedraftSport } from '@/lib/core-app/coreShellRedraftIdentity'
 import { coreShellDynasty } from '@/lib/core-app/coreShellDynasty'
 import { deriveOutstandingIssues, lastSyncByLeagueFrom } from '@/lib/core-app/outstandingIssues'
@@ -59,7 +61,7 @@ import {
   LeagueSchedule, ConnectedFranchiseWarRoom, TradeCenter, FormatHub, DraftArchive, Scout,
   GamePlan, WarRoomWeek, WarTradeIdeas, WarStrategyBrief, WarCampaign, WarChest, WarPlayoffReady, WarRace, Partners, BusinessRetention, DiscordBridge, BracketChallenge,
   Portfolio, Tools, Career, YourWeek, RivalryRadar, YourWeekLeague, SeasonOutlook,
-  SeasonOutlookLeague, LiveScores, LiveGameView, Standings, NotificationsCenter,
+  SeasonOutlookLeague, LiveScores, LiveGameView, Standings, NotificationsCenter, DecisionLogScreen,
   CareerShare,
   MyLeaguesV4,
 } from '@/components/core-app/screens/LazyScreens'
@@ -251,6 +253,7 @@ import { loadDailyStreak } from '@/lib/core-app/dailyStreakStore'
 import type { LaunchOfferView } from '@/lib/monetization/foundingMember'
 import { homeLaunchOfferFor } from '@/components/launch/homeLaunchOffer'
 import { LaunchOfferStrip } from '@/components/launch/LaunchOfferStrip'
+import { HolidaySaleStrip } from '@/components/launch/HolidaySaleStrip'
 import CommissionerOverview from '@/components/core-app/screens/CommissionerOverview'
 import { getCommissionerOverview } from '@/lib/core-app/commissionerOverview'
 import { parseStandingsView } from '@/lib/core-app/standingsView'
@@ -369,6 +372,8 @@ const SCREEN_KEYS: Record<string, CoreNavKey> = {
    */
   leagues: 'my-leagues',
   career: 'career',
+  /* My decisions (2026-11-26): the decision log with trade and outcome grades. AF Pro / AF Supreme. */
+  decisions: 'decisions',
   rankings: 'rankings',
   commissioner: 'commissioner',
   tools: 'tools',
@@ -488,6 +493,10 @@ const TAB_META: Record<string, { title: string; description: string }> = {
   portfolio: { title: 'Portfolio', description: 'Every league you hold, in one table.' },
   leagues: { title: 'My Leagues', description: 'Every league you play, sorted by what needs you.' },
   career: { title: 'Your career', description: 'Seasons, titles and records across every league you have played.' },
+  decisions: {
+    title: 'My decisions',
+    description: 'Every trade, waiver and lineup call you asked AllFantasy about, with its trade grade and how it turned out.',
+  },
   // (league-scoped career shares this key; the title is accurate either way)
   rankings: { title: 'Rankings', description: 'Community, portfolio and league rankings — normalised, filterable and explained.' },
   commissioner: { title: 'Commissioner', description: 'League health, disputes and settings.' },
@@ -992,16 +1001,20 @@ export default async function AfCorePage({
      * the artwork itself 404s, so a missing file degrades to a letter and never
      * to a broken-image glyph.
      */
-    imageUrl:
-      imageOf(l as unknown as Dash34LeagueRow) ??
-      getLeagueTypeMedia(
-        resolveLeagueCardTypeKey({
-          leagueType: l.leagueType,
-          leagueVariant: l.leagueVariant,
-          settings: l.settings ?? undefined,
-          isDynasty: l.isDynasty,
-        }),
-      ).defaultLeagueImageUrl,
+    imageUrl: (() => {
+      const typeKey = resolveLeagueCardTypeKey({
+        leagueType: l.leagueType,
+        leagueVariant: l.leagueVariant,
+        settings: l.settings ?? undefined,
+        isDynasty: l.isDynasty,
+      })
+      return (
+        imageOf(l as unknown as Dash34LeagueRow) ??
+        // No custom image: the AF sport crest for this league's sport and type, then the type's cover.
+        getLeagueCrestUrl(typeKey, l.sport ?? null, l.settings) ??
+        getLeagueTypeMedia(typeKey).defaultLeagueImageUrl
+      )
+    })(),
   }))
 
   /*
@@ -1528,6 +1541,9 @@ export default async function AfCorePage({
     now,
   })
 
+  /* The sale banner: only for a viewer we KNOW has no plan — a failed plan read shows nothing. */
+  const homeShowsHolidaySale = access ? !access.hasPlan : false
+
   const commissionerCount = playedLeagues.filter((l) => Boolean(l.isCommissioner)).length
 
   /*
@@ -1746,6 +1762,7 @@ export default async function AfCorePage({
         syncAge,
         plan,
         homeLaunchOffer,
+        homeShowsHolidaySale,
         commissionerCount,
         now,
         errorResetKey,
@@ -2117,6 +2134,8 @@ type CoreScreenContext = {
   plan: { name: string; tokensLeft: number | null } | null
   /** The home's launch countdown — non-null only before launch for a viewer without a plan. */
   homeLaunchOffer: LaunchOfferView | null
+  /** Show the Black Friday banner: true only for a viewer known to hold no plan. */
+  homeShowsHolidaySale: boolean
   commissionerCount: number
   now: Date
   /** The URL key the error boundaries reset on — computed once, beside the screen's own. */
@@ -2224,6 +2243,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
     syncAge,
     plan,
     homeLaunchOffer,
+    homeShowsHolidaySale,
     commissionerCount,
     now,
     errorResetKey,
@@ -4513,6 +4533,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
               name: l.name,
               platform: String(l.platform ?? ''),
               imageUrl: (l as { avatarUrl?: string | null }).avatarUrl ?? null,
+              crestUrl: getLeagueCrestUrlFor(l),
             })),
           ),
         ).catch(() => null)
@@ -4583,6 +4604,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
                 platformLeagueId: (l as { platformLeagueId?: string | null }).platformLeagueId ?? null,
                 /* The health tile's primary gate — see the v2 caller's note. */
                 lastSyncedAt: (l as { lastSyncedAt?: Date | string | null }).lastSyncedAt ?? null,
+                platform: (l as { platform?: string | null }).platform ?? null,
               })),
               now,
             ),
@@ -4615,6 +4637,10 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
           // AF Pro on the triage card: the best-free-agent button and Questionable game-time calls.
           playerDepth: traceCard('player-depth', () =>
             resolveCorePaywall(userId, { email: viewerEmail, now }).then((p) => p.player_depth),
+          ).catch(() => null),
+          // The Receipts card's link to the full log: /core/decisions is AF Pro + AF Supreme (2026-11-28).
+          decisionLogDepth: traceCard('decision-log-depth', () =>
+            resolveCorePaywall(userId, { email: viewerEmail, now }).then((p) => p.decision_history),
           ).catch(() => null),
           brief,
           drafts,
@@ -4721,6 +4747,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
           name: l.name,
           platform: String(l.platform ?? ''),
           imageUrl: (l as { avatarUrl?: string | null }).avatarUrl ?? null,
+          crestUrl: getLeagueCrestUrlFor(l),
         })),
       ).catch(() => null)
     : null
@@ -4802,6 +4829,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
           name: l.name,
           platform: String(l.platform ?? ''),
           imageUrl: (l as { avatarUrl?: string | null }).avatarUrl ?? null,
+          crestUrl: getLeagueCrestUrlFor(l),
         })),
       ).catch(() => null),
       /*
@@ -4836,6 +4864,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
           sport: (l as { sport?: string | null }).sport ?? null,
           platformLeagueId: (l as { platformLeagueId?: string | null }).platformLeagueId ?? null,
           lastSyncedAt: (l as { lastSyncedAt?: Date | string | null }).lastSyncedAt ?? null,
+          platform: (l as { platform?: string | null }).platform ?? null,
         })),
         now,
       ).catch(() => null),
@@ -5276,7 +5305,9 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
            * load falls back to empty slots and the component's generic copy — never to rows.
            */
           <DevyLeagueTab
-            viewState={devySlotCount > 0 ? 'populated' : 'empty'}
+            /* Populated too once a sheet import has put prospects on your team, though the league set no devy slots here. */
+            viewState={devySlotCount > 0 || Boolean(devyLeague?.slots?.some((s) => s.player)) ? 'populated' : 'empty'}
+            leagueId={selectedLeagueId}
             leagueName={rail.find((l) => l.id === selectedLeagueId)?.name ?? 'This league'}
             /* Per-league, from the loader's own flag — `commissionerCount` is an
                account-wide total and would show the CTA to a manager who commissions
@@ -5890,6 +5921,25 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
             body="We could not run the simulations just now. This is a read failure on our side, not a season with nothing left to decide."
           />
         )
+      ) : activeKey === 'decisions' ? (
+        /*
+         * My decisions (2026-11-26). 🛑 THE LOCK IS DRAWN FROM THE SERVER'S PAYWALL READ and the screen —
+         * the only thing that fetches the log — is not rendered for a locked viewer; GET
+         * /api/legacy/decision-log refuses the same viewers on its own (`decision_log_history`).
+         */
+        corePaywall?.decision_history && !corePaywall.decision_history.unlocked ? (
+          <DecisionLogScreen leagueNames={{}} locked />
+        ) : (
+          <DecisionLogScreen
+            leagueNames={decisionLeagueNames(playedLeagues)}
+            initialLeagueId={
+              selectedLeagueId
+                ? ((playedLeagues.find((l) => l.id === selectedLeagueId) as { platformLeagueId?: string | null } | undefined)
+                    ?.platformLeagueId ?? null)
+                : null
+            }
+          />
+        )
       ) : activeKey === 'notifications' ? (
         notifications ? (
           <NotificationsCenter data={notifications} />
@@ -5913,11 +5963,12 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
                * Sleeper league is an avatar ID, not a link, so the raw column
                * would render a broken image on most rows.
                */
-              imageUrl: leagueArtUrl({
-                logoUrl: (l as { logoUrl?: string | null }).logoUrl ?? null,
-                avatarUrl: (l as { avatarUrl?: string | null }).avatarUrl ?? null,
-                platform: l.platform,
-              }),
+              imageUrl:
+                leagueArtUrl({
+                  logoUrl: (l as { logoUrl?: string | null }).logoUrl ?? null,
+                  avatarUrl: (l as { avatarUrl?: string | null }).avatarUrl ?? null,
+                  platform: l.platform,
+                }) ?? getLeagueCrestUrlFor(l),
             }))}
             selectedLeagueId={selectedLeagueId}
             /*
@@ -6133,6 +6184,8 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
               <>
                 {/* Pre-launch, no plan: "Everything's free until Oct 15" + countdown. Null otherwise. */}
                 {homeLaunchOffer ? <LaunchOfferStrip offer={homeLaunchOffer} surface="core" /> : null}
+                {/* Black Friday → Cyber Monday, viewers without a plan only (null outside the sale). */}
+                {homeShowsHolidaySale ? <HolidaySaleStrip surface="core" /> : null}
                 <ConnectLeagueCard userId={userId} leagueCount={playedLeagues.length} />
               </>
             }

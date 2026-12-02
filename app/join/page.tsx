@@ -1,10 +1,13 @@
 'use client'
 
+import { LeagueInviteCard } from '@/components/invite/LeagueInviteCard'
+import type { InviteLeagueCard as InviteLeagueCardData } from '@/lib/league-join/inviteLeagueCard'
+import { sportDisplayName } from '@/lib/league-settings-hub/sportProfile'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { useSession } from 'next-auth/react'
-import { inviteSource, joinCallbackUrl, joinLandingHref } from '@/lib/league-join/joinLanding'
+import { inviteSeat, inviteSource, joinCallbackUrl, joinLandingHref } from '@/lib/league-join/joinLanding'
 import { sendProductAnalyticsBeacon } from '@/lib/analytics/client'
 import { RECAP_SHARE } from '@/lib/analytics/eventNames'
 import { ClassGateNotice, isClassGateBlocked, type ClassGateBlocked } from '@/components/league-join/ClassGateNotice'
@@ -14,7 +17,7 @@ import { SleeperTeamClaim } from '@/components/league-join/SleeperTeamClaim'
 import { formatGuillotineSeatLine, type GuillotineSeatSummary } from '@/lib/guillotine/lateStartSeatMath'
 import { ApprovedRequestJoin } from './ApprovedRequestJoin'
 
-type Preview = { leagueId: string; name: string | null; sport: string; requiresPassword: boolean; survivor?: SurvivorJoinPreview | null; zombie?: ZombieJoinPreview | null; guillotineSeats?: GuillotineSeatSummary | null }
+type Preview = { leagueId: string; name: string | null; sport: string; requiresPassword: boolean; survivor?: SurvivorJoinPreview | null; zombie?: ZombieJoinPreview | null; guillotineSeats?: GuillotineSeatSummary | null; card?: InviteLeagueCardData | null }
 
 
 export default function JoinByCodePage() {
@@ -25,6 +28,8 @@ export default function JoinByCodePage() {
   const joinOnArrival = searchParams?.get('go') === '1'
   /* Where the link came from — `recap` for one shared from Chimmy's weekly recap (RecapShareButton). */
   const src = inviteSource(searchParams?.get('src'))
+  /* A seat-specific link from the invite panel names the open team to take (`Roster.id`). */
+  const team = inviteSeat(searchParams?.get('team'))
   const { status: authStatus } = useSession()
   /*
    * Set when the join itself answers 401. Most people opening a link someone shared from a Sleeper
@@ -92,7 +97,7 @@ export default function JoinByCodePage() {
         return
       }
       setStatus('joining')
-      const body = { code: c, password: (submitPassword ?? password)?.trim() || undefined }
+      const body = { code: c, password: (submitPassword ?? password)?.trim() || undefined, rosterId: team ?? undefined }
 
       fetch('/api/leagues/join', {
         method: 'POST',
@@ -178,7 +183,7 @@ export default function JoinByCodePage() {
           setMessage('Something went wrong')
         })
     },
-    [effectiveCode, password, src]
+    [effectiveCode, password, src, team]
   )
 
   /*
@@ -194,7 +199,7 @@ export default function JoinByCodePage() {
       signedIn: authStatus === 'authenticated',
       returning: joinOnArrival,
     })
-  }, [authStatus, codeFromUrl, joinOnArrival, preview?.leagueId, src])
+  }, [authStatus, codeFromUrl, joinOnArrival, preview?.leagueId, src, team])
 
   /* Back from signing in with `go=1`: join at once, once. A password-protected league still asks. */
   useEffect(() => {
@@ -214,7 +219,7 @@ export default function JoinByCodePage() {
           </h1>
           {preview?.name && (
             <p className="text-sm mb-4" style={{ color: 'var(--muted)' }}>
-              {preview.name} · {preview.sport}
+              {preview.name} · {sportDisplayName(preview.sport) ?? preview.sport}
             </p>
           )}
           <ClassGateNotice blocked={classBlocked} code={effectiveCode} tone="theme" />
@@ -234,7 +239,7 @@ export default function JoinByCodePage() {
       zombie={preview.zombie}
       authStatus={authStatus}
       needsSignIn={needsSignIn}
-      callbackUrl={joinCallbackUrl(codeFromUrl, src)}
+      callbackUrl={joinCallbackUrl(codeFromUrl, src, team)}
       requiresPassword={preview.requiresPassword}
       password={password}
       onPasswordChange={setPassword}
@@ -252,7 +257,7 @@ export default function JoinByCodePage() {
       survivor={preview.survivor}
       authStatus={authStatus}
       needsSignIn={needsSignIn}
-      callbackUrl={joinCallbackUrl(codeFromUrl, src)}
+      callbackUrl={joinCallbackUrl(codeFromUrl, src, team)}
       requiresPassword={preview.requiresPassword}
       password={password}
       onPasswordChange={setPassword}
@@ -264,13 +269,17 @@ export default function JoinByCodePage() {
   }
 
   if (codeFromUrl && preview && !previewError && status === 'idle' && (authStatus === 'unauthenticated' || needsSignIn)) {
-    const callbackUrl = joinCallbackUrl(codeFromUrl, src)
+    const callbackUrl = joinCallbackUrl(codeFromUrl, src, team)
     return (
       <div className="min-h-screen flex items-center justify-center mode-surface mode-readable">
         <div className="max-w-md mx-auto px-4 w-full" data-testid="league-join-signin">
-          <h1 className="text-xl font-bold mb-2" style={{ color: 'var(--text)' }}>
-            {preview.name ? `Join ${preview.name}` : 'Join this league'}
-          </h1>
+          {preview.card ? (
+            <div className="mb-4"><LeagueInviteCard name={preview.name} sport={preview.sport} card={preview.card} /></div>
+          ) : (
+            <h1 className="text-xl font-bold mb-2" style={{ color: 'var(--text)' }}>
+              {preview.name ? `Join ${preview.name}` : 'Join this league'}
+            </h1>
+          )}
           <p className="text-sm mb-4" style={{ color: 'var(--muted)' }}>
             Sign in or create a free account to join the league chat and get each week’s recap.
           </p>
@@ -299,13 +308,19 @@ export default function JoinByCodePage() {
     return (
       <div className="min-h-screen flex items-center justify-center mode-surface mode-readable">
         <div className="max-w-md mx-auto px-4 w-full">
-          <h1 className="text-xl font-bold mb-2" style={{ color: 'var(--text)' }}>
-            Join league
-          </h1>
-          {preview.name && (
-            <p className="text-sm mb-4" style={{ color: 'var(--muted)' }}>
-              {preview.name} · {preview.sport}
-            </p>
+          {preview.card ? (
+            <div className="mb-4"><LeagueInviteCard name={preview.name} sport={preview.sport} card={preview.card} /></div>
+          ) : (
+            <>
+              <h1 className="text-xl font-bold mb-2" style={{ color: 'var(--text)' }}>
+                Join league
+              </h1>
+              {preview.name && (
+                <p className="text-sm mb-4" style={{ color: 'var(--muted)' }}>
+                  {preview.name} · {sportDisplayName(preview.sport) ?? preview.sport}
+                </p>
+              )}
+            </>
           )}
           {preview.guillotineSeats ? (
             <p className="text-xs mb-4" style={{ color: 'var(--muted)' }} data-testid="guillotine-seat-line">
@@ -378,7 +393,7 @@ export default function JoinByCodePage() {
           </h1>
           {preview.name && (
             <p className="text-sm mb-2" style={{ color: 'var(--muted)' }}>
-              {preview.name} · {preview.sport}
+              {preview.name} · {sportDisplayName(preview.sport) ?? preview.sport}
             </p>
           )}
           <p className="text-sm mb-4" style={{ color: 'var(--muted)' }}>
@@ -413,7 +428,7 @@ export default function JoinByCodePage() {
           </h1>
           {preview.name && (
             <p className="text-sm mb-2" style={{ color: 'var(--muted)' }}>
-              {preview.name} · {preview.sport}
+              {preview.name} · {sportDisplayName(preview.sport) ?? preview.sport}
             </p>
           )}
           <p

@@ -662,7 +662,8 @@ export async function getRosterTemplate(
               allowedPositions: slotDefsMap?.get(slotName) ?? [slotName],
               starterCount: isReserve ? 0 : (count as number),
               benchCount: isBench ? (count as number) : 0,
-              reserveCount: (isReserve && !isBench) ? (count as number) : 0,
+              // Injured/reserve only: taxi and devy have their own counts, and readers add all three.
+              reserveCount: (isReserve && !isBench && !isTaxi && !isDevy) ? (count as number) : 0,
               taxiCount: isTaxi ? (count as number) : 0,
               devyCount: isDevy ? (count as number) : 0,
               isFlexibleSlot: isFlex,

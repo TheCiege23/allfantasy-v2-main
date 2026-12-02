@@ -95,7 +95,8 @@
 .nls-rd-bug-side[data-side=right] .nls-avatar { border-color: var(--line2); background: var(--surface2); color: var(--text2); }
 .nls-rd-bug-pts { color: var(--text2); font: 800 56px/1 var(--nl-mono); font-variant-numeric: tabular-nums; letter-spacing: -.03em; }
 .nls-rd-bug-pts[data-lead=true] { color: var(--text); }
-.nls-rd-bug-side small { color: var(--muted); font: 12px var(--nl-mono); font-variant-numeric: tabular-nums; }
+/* The UI font, not mono: mono is wide and broke "5 playing · 2 done" mid-phrase on a phone (polish pass, 2026-12-01). */
+.nls-rd-bug-side small { color: var(--muted); font-family: inherit; font-size: 12px; font-weight: 500; line-height: 1.35; font-variant-numeric: tabular-nums; text-wrap: balance; }
 .nls-rd-bug-vs { padding-bottom: 12px; color: var(--faint); font: 700 11px var(--nl-mono); letter-spacing: .12em; text-transform: uppercase; }
 .nls-rd-bug-meter { display: grid; gap: 8px; }
 .nls-rd-bug-meter .nls-probbar { height: 10px; background: var(--rd-track); }
@@ -169,7 +170,7 @@
 .nls-rd-grade[data-pts=good] { border-color: color-mix(in srgb, var(--good) 45%, transparent); color: var(--good); background: var(--good-soft); }
 .nls-rd-grade[data-pts=warn] { border-color: color-mix(in srgb, var(--warn) 45%, transparent); color: var(--warn); background: var(--warn-soft); }
 .nls-rd-grade[data-pts=bad] { border-color: color-mix(in srgb, var(--bad) 45%, transparent); color: var(--bad); background: var(--bad-soft); }
-.nls-rd-grade-label { color: var(--muted); font: 700 11px/1.2 var(--nl-mono); letter-spacing: .08em; text-align: right; text-transform: uppercase; }
+.nls-rd-grade-label { color: var(--muted); font: 700 11px/1.2 var(--nl-mono); letter-spacing: .04em; text-align: right; text-transform: uppercase; white-space: nowrap; }
 .nl-workspace[data-format=redraft] .nls-givegets > div { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 .nl-workspace[data-format=redraft] .nls-givegets > div:last-child { border-color: var(--rd-accent-line); }
 .nl-workspace[data-format=redraft] .nls-givegets > div:last-child .nls-label { color: var(--rd-accent-text); }
@@ -177,7 +178,8 @@
 .nls-rd-deadline[data-state=passed] { border-color: var(--line2); background: var(--surface); }
 .nls-rd-deadline[data-state=final] { border-color: color-mix(in srgb, var(--warn) 45%, transparent); background: color-mix(in srgb, var(--warn) 5%, var(--surface)); }
 .nls-rd-deadline strong { color: var(--text); font: 700 14px var(--nl-mono); letter-spacing: .02em; }
-.nls-rd-deadline .nls-rd-meter { flex: 1 1 160px; max-width: 320px; }
+/* Fills the rest of the row (polish pass, 2026-12-01: capped at 320px it stopped short and looked unfinished). */
+.nls-rd-deadline .nls-rd-meter { flex: 1 1 160px; }
 .nl-workspace[data-format=redraft] .nls-list > li.nls-toolbar { padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }
 
 /* ── Standings & playoffs: the playoff line and the bracket ────────────────────────────────────── */
@@ -261,7 +263,7 @@
  * name truncates, instead of every cell refusing to wrap and the table pushing the odds column off the
  * card's right edge (440px of table in a 362px card on a phone, 809 in 502 on a tablet). */
 .nl-workspace[data-format=redraft] [data-rd-screen=standings] .nls-table td[data-align=left]:nth-child(2) { width: 100%; max-width: 0; }
-.nl-workspace[data-format=redraft] [data-rd-screen=standings] .nls-team strong { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: break-word; hyphens: auto; line-height: 1.25; }
+.nl-workspace[data-format=redraft] [data-rd-screen=standings] .nls-team strong { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: normal; word-break: normal; hyphens: none; line-height: 1.25; }
 
 @media (max-width: 1199px) {
   .nls-rd-wire { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -275,7 +277,8 @@
 
 @media (max-width: 767px) {
   /* The redraft row rule above out-specifies native-screens.css's phone row, so the phone row is restated here. */
-  .nl-workspace[data-format=redraft] .nls-mrow { grid-template-columns: minmax(0, 1fr) 44px 44px 44px minmax(0, 1fr); gap: 6px; min-height: 64px; padding: 8px 12px; }
+  /* 40px middle columns and 4px gaps since the phone row lost its photos (2026-11-24): the names take the width. */
+  .nl-workspace[data-format=redraft] .nls-mrow { grid-template-columns: minmax(0, 1fr) 40px 40px 40px minmax(0, 1fr); gap: 4px; min-height: 64px; padding: 8px 12px; }
   .nl-workspace[data-format=redraft] .nls-mrow .nls-pts { font-size: 15px; }
   .nls-rd-bug { gap: 14px; padding: 16px; }
   .nls-rd-bug-main { gap: 8px; }
@@ -295,7 +298,8 @@
   .nl-workspace[data-format=redraft] [data-rd-screen=matchup] > .nls-cols > .nls-aside { display: flex; align-items: stretch; }
   .nl-workspace[data-format=redraft] [data-rd-screen=standings] > .nls-cols > .nls-aside { display: flex; align-items: stretch; }
   .nl-workspace[data-format=redraft] [data-rd-screen=waivers] .nls-pcell { gap: 8px; }
-  .nl-workspace[data-format=redraft] [data-rd-screen=waivers] .nls-pcell > :first-child:not(.nls-pos) { display: none; }
+  /* The photo stays on a phone (owner, 2026-11-28: "the mobile version does not show the player headshots"), smaller. */
+  .nl-workspace[data-format=redraft] [data-rd-screen=waivers] .nls-pcell > :first-child:not(.nls-pos) { flex: none; width: 32px; height: 32px; }
   .nl-workspace[data-format=redraft] [data-rd-screen=waivers] .nls-pcell [data-watch] { min-width: 36px; }
   .nls-rd-wire .nls-rd-faab { font-size: 22px; }
   .nls-rd-cutrow span { padding: 6px 14px 4px; }

@@ -23,6 +23,8 @@ const hm = vi.hoisted(() => ({
   listInjuryFacts: vi.fn(),
   playerSeasonStatsFindMany: vi.fn(),
   sportsPlayerFindMany: vi.fn(),
+  loadDevySchoolConferences: vi.fn(),
+  isDevyLeague: vi.fn(),
 }))
 
 vi.mock('@/lib/injuries/injuryReadPort', async (orig) => ({
@@ -45,6 +47,9 @@ vi.mock('@/lib/prisma', () => ({
     },
     allFantasyAdpSnapshot: { findMany: vi.fn().mockResolvedValue([]) },
     playerSeasonStats: { findMany: (...args: unknown[]) => hm.playerSeasonStatsFindMany(...args) },
+    // A follow-up board (rookie, supplemental) reads the league's current rosters; none here.
+    redraftSeason: { findFirst: vi.fn().mockResolvedValue(null) },
+    redraftRosterPlayer: { findMany: vi.fn().mockResolvedValue([]) },
   },
 }))
 
@@ -56,8 +61,23 @@ vi.mock('@/lib/sport-teams/SportPlayerPoolResolver', () => ({
   getPlayerPoolForLeague: hm.getPlayerPoolForLeague,
 }))
 
+// The devy school → conference map is a DB read; the scope rule itself (devySchoolsInScope) stays real.
+vi.mock('@/lib/college/devySchoolConferences', async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  loadDevySchoolConferences: (...a: unknown[]) => hm.loadDevySchoolConferences(...a),
+}))
+
+// The usage depth index is a DB read; its matching (usageForSchool) stays real.
+vi.mock('@/lib/college/usageDepthStore', async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  loadUsageDepthIndex: async () => ({
+    bySchool: new Map([['texas', { games: 4, byStat: { att: [], car: [], rec: [{ name: 'Cam Coleman', nameKey: 'camcoleman', rank: 1, total: 24, share: 0.3, perGame: 6 }] } }]]),
+    riToCfbd: new Map(),
+  }),
+}))
+
 vi.mock('@/lib/devy', () => ({
-  isDevyLeague: vi.fn().mockResolvedValue(false),
+  isDevyLeague: (...a: unknown[]) => hm.isDevyLeague(...a),
   getPromotedProPlayerIdsExcludedFromRookiePool: vi.fn().mockResolvedValue(new Set()),
 }))
 
@@ -172,6 +192,8 @@ describe('getResolvedDraftPoolForLeague', () => {
     })
     hm.playerAnalyticsFindMany.mockResolvedValue([])
     hm.devyPlayerFindMany.mockResolvedValue([])
+    hm.isDevyLeague.mockResolvedValue(false)
+    hm.loadDevySchoolConferences.mockResolvedValue(new Map())
     hm.loadRollingInsightsSeasonByDraftPoolKey.mockResolvedValue({
       identityByPoolKey: new Map(),
       riSeasonByPlayerId: new Map(),
@@ -180,6 +202,46 @@ describe('getResolvedDraftPoolForLeague', () => {
     hm.adpDataFindFirst.mockResolvedValue(null)
     hm.adpDataFindMany.mockResolvedValue([])
     hm.playerSeasonStatsFindMany.mockResolvedValue([])
+  })
+
+  /*
+   * A devy league can limit its college players to chosen conferences (2026-11-25). The college read asks
+   * for in-scope schools only, so the take limit fills from them; pros are untouched.
+   */
+  it('devy: reads only in-scope schools for the college pool, and every school without a scope', async () => {
+    const schools = new Map([['Alabama', 'Southeastern Conference'], ['Ohio State', 'Big Ten Conference'], ['Boise State', 'Pac-12 Conference'], ['Notre Dame', 'Independent']])
+    hm.loadDevySchoolConferences.mockResolvedValue(schools)
+    hm.isDevyLeague.mockResolvedValue(true)
+    hm.getLiveADP.mockResolvedValue([])
+    hm.getPlayerPoolForLeague.mockResolvedValue([])
+    hm.draftSessionFindUnique.mockResolvedValue({ devyConfig: { enabled: true, devyRounds: [1] }, c2cConfig: null, keeperSelections: null, draftType: 'snake' })
+    // The college pool read (eligible devy players); later reads, such as graduated players, are not it.
+    const collegeWhere = () =>
+      hm.devyPlayerFindMany.mock.calls.map((c) => (c[0] as { where: Record<string, unknown> }).where).find((w) => w?.devyEligible === true)
+
+    hm.leagueFindUnique.mockResolvedValue({ sport: 'NFL', leagueVariant: 'devy_dynasty', settings: { collegeConferenceScope: { preset: 'power' } }, starters: [{ slot: 'QB' }], leagueSettings: { draftType: 'snake' } })
+    hm.devyPlayerFindMany.mockImplementation(async (args: { where?: { devyEligible?: boolean } }) =>
+      args?.where?.devyEligible
+        ? [{ id: 'devy-1', name: 'Cam Coleman', position: 'WR', school: 'Texas', devyAdp: 3, transferStatus: true, transferFromSchool: 'Auburn', transferToSchool: 'Texas', transferEligibility: 'Immediate' }]
+        : [])
+    let getResolvedDraftPoolForLeague = await loadPool()
+    const scoped = await getResolvedDraftPoolForLeague('league-unit', { effectiveLeagueTemplate: effectiveNflNoK() })
+    expect(hm.devyPlayerFindMany).toHaveBeenCalled()
+    // The college player's portal move rides along to his card (lib/devy/portalMoves.ts).
+    const coleman = scoped.entries.find((e) => e.name === 'Cam Coleman') as { transferNote?: string | null } | undefined
+    expect(coleman?.transferNote).toMatch(/^Transferred from Auburn to Texas \(\d{4} portal\), eligible right away$/)
+    // And his place at his school by usage (lib/college/usageDepth.ts): college football has no published chart.
+    expect((coleman as { depthNote?: string | null } | undefined)?.depthNote).toBe('1st at Texas in catches, last 4 games (6 a game, 30%)')
+    expect(collegeWhere()?.school).toEqual({ in: ['Alabama', 'Ohio State', 'Notre Dame'] })
+    expect(collegeWhere()?.sport).toBe('NCAAF')
+
+    // Control: the same league with no scope reads every school.
+    hm.devyPlayerFindMany.mockClear()
+    hm.leagueFindUnique.mockResolvedValue({ sport: 'NFL', leagueVariant: 'devy_dynasty', settings: {}, starters: [{ slot: 'QB' }], leagueSettings: { draftType: 'snake' } })
+    getResolvedDraftPoolForLeague = await loadPool()
+    await getResolvedDraftPoolForLeague('league-unit', { effectiveLeagueTemplate: effectiveNflNoK() })
+    expect(hm.devyPlayerFindMany).toHaveBeenCalled()
+    expect(collegeWhere()).not.toHaveProperty('school')
   })
 
   it('returns empty pool when roster schema is not persisted', async () => {
@@ -535,7 +597,7 @@ describe('getResolvedDraftPoolForLeague', () => {
     expect(debut!.age).toBe(22)
   })
 
-  it('NBA rookies-only: a proven veteran (stored prior-season games) leaves the board and is listed; unknowns stay', async () => {
+  it('NBA rookies-only: a proven veteran (stored prior-season games) leaves the board and is listed; unknowns leave too (owner 2026-11-30)', async () => {
     const getResolvedDraftPoolForLeague = await loadPool()
     hm.leagueFindUnique.mockResolvedValue({
       sport: 'NBA',
@@ -603,13 +665,86 @@ describe('getResolvedDraftPoolForLeague', () => {
 
     const where = (hm.playerSeasonStatsFindMany.mock.calls[0]![0] as { where: Record<string, unknown> }).where
     expect(where).toMatchObject({ sport: 'NBA', source: 'rolling_insights', seasonType: 'regular' })
-    expect(res.rookieFilterState).toBe('partial_rookie_data')
-    expect(res.entries.map((e) => e.name).sort()).toEqual(['New Guard', 'Tsdb Guard'])
-    expect(res.entries.every((e) => e.rookieVerdict === 'unknown')).toBe(true)
+    // NBA has years-of-experience data, so no age rule: an unknown NBA player is not eligible.
+    expect(res.rookieFilterState).toBe('applied')
+    expect(res.strictRookieBoard).toBe(true)
+    expect(res.entries.map((e) => e.name)).toEqual([])
     expect(hm.sportsPlayerFindMany).not.toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ fetchedAt: expect.anything() }),
     }))
     expect(res.provenNonRookies).toEqual([expect.objectContaining({ name: 'Proven Vet' })])
+  })
+
+  it('modeOverride (a supplemental draft, 2026-11-30): the board is rookies only even when the league draft is an all-players draft', async () => {
+    const getResolvedDraftPoolForLeague = await loadPool()
+    hm.leagueFindUnique.mockResolvedValue({
+      sport: 'NBA',
+      leagueVariant: null,
+      settings: {},
+      starters: [{ slot: 'PG' }],
+      season: 2026,
+      leagueSettings: { draftType: 'snake' },
+    })
+    hm.draftSessionFindUnique.mockResolvedValue({
+      devyConfig: null,
+      c2cConfig: null,
+      keeperSelections: null,
+      draftType: 'snake',
+      playerPool: 'all',
+    })
+    hm.getLiveADP.mockResolvedValue([])
+    const poolRow = (full_name: string, external_source_id: string, source: string, sleeper_id: string | null = null) => ({
+      full_name,
+      position: 'PG',
+      team_abbreviation: 'BOS',
+      external_source_id,
+      sleeper_id,
+      metadata: { source },
+      injury_status: null,
+      secondary_positions: [],
+      image_url: null,
+      player_id: null,
+      status: null,
+      age: 24,
+    })
+    hm.getPlayerPoolForLeague.mockResolvedValue([
+      poolRow('Proven Vet', '5001', 'rolling_insights'),
+      poolRow('New Guard', '5002', 'rolling_insights'),
+      // Same digits as the veteran, but a TheSportsDB row: must NOT be read as his RI id.
+      poolRow('Tsdb Guard', '5001', 'thesportsdb'),
+    ])
+    hm.playerSeasonStatsFindMany.mockResolvedValue([
+      { playerId: '5001', season: '2025', gamesPlayed: 64, stats: { games_played: 64 } },
+      // The season being drafted for does not count.
+      { playerId: '5002', season: '2026', gamesPlayed: 5, stats: { games_played: 5 } },
+    ])
+
+    const res = await getResolvedDraftPoolForLeague('league-unit', {
+      effectiveLeagueTemplate: {
+        sport: 'NBA',
+        formatType: 'DYNASTY',
+        leagueVariant: null,
+        idpEnabled: false,
+        template: {
+          templateId: 'nba-unit',
+          sportType: 'NBA',
+          name: 'NBA unit',
+          formatType: 'DYNASTY',
+          slots: [slot('PG', ['PG'], 1, 0, 1), slot('BN', ['PG', 'SG', 'SF'], 0, 4, 2)],
+        },
+        allowedPositions: new Set(['PG', 'SG', 'SF']),
+        starterEligiblePositions: new Set(['PG']),
+        flexSlotNames: [],
+        superflexSlotNames: [],
+        hasPersistedRosterSchema: true,
+      } as EffectiveLeagueRosterTemplate,
+      limit: 50,
+      modeOverride: { draftModeLabel: 'supplemental', playerPool: 'rookies_only' },
+    })
+
+    expect(res.rookieFilterState).toBe('applied')
+    expect(res.strictRookieBoard).toBe(true)
+    expect(res.entries.map((e) => e.name)).toEqual([])
   })
 
   it('attaches NFL projection splits using empty model when no projection data (no fake zeros)', async () => {

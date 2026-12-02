@@ -183,3 +183,40 @@ describe('planLineupMoves', () => {
     if (r.ok) expect(r.emptySlots).toBe(1)
   })
 })
+
+/*
+ * 2026-11-29, area 7: Rolling Insights lists soccer players as Goalkeeper / Defender / Midfielder / Forward, and the
+ * roster template's soccer slots name GKP / DEF / MID / FWD — so "set my lineup" could seat none of them.
+ */
+describe('planLineupMoves — soccer players whose feed spells the position out', () => {
+  const SOCCER: PlanSlot[] = [
+    { index: 0, label: 'GKP', allowedPositions: ['GKP'] },
+    { index: 1, label: 'DEF', allowedPositions: ['DEF'] },
+    { index: 2, label: 'MID', allowedPositions: ['MID'] },
+    { index: 3, label: 'FWD', allowedPositions: ['FWD'] },
+  ]
+  const POS: Record<string, string> = { gk: 'Goalkeeper', d1: 'Defender', m1: 'Midfielder', f1: 'Forward', d2: 'Defender', f2: 'Forward' }
+  const pd = () => ({
+    players: Object.keys(POS),
+    starters: ['gk', 'd1', 'm1', 'f1'],
+    lineup_sections: {
+      starters: ['gk', 'd1', 'm1', 'f1'].map((id) => row(id, POS[id])),
+      bench: ['d2', 'f2'].map((id) => row(id, POS[id])),
+      ir: [], taxi: [], devy: [],
+    },
+  })
+  const players = new Map<string, PlanPlayer>(Object.entries(POS).map(([id, position]) => [id, { playerId: id, name: id, position }]))
+  const run = (moves: Array<{ playerId: string; to: 'starters' | 'bench' }>) =>
+    planLineupMoves({ playerData: pd(), rosterPlayerIds: Object.keys(POS), slots: SOCCER, players, moves, nowIso: '2026-09-25T12:00:00.000Z' })
+
+  it('a bench Defender takes the DEF seat, a bench Forward the FWD seat', () => {
+    const r = run([{ playerId: 'd2', to: 'starters' }, { playerId: 'd1', to: 'bench' }, { playerId: 'f2', to: 'starters' }, { playerId: 'f1', to: 'bench' }])
+    if (!r.ok) throw new Error(r.reason)
+    expect(r.afterStarterIds).toEqual(['gk', 'd2', 'm1', 'f2'])
+  })
+
+  it('a Defender still cannot take the goalkeeper seat', () => {
+    const r = run([{ playerId: 'd2', to: 'starters' }, { playerId: 'gk', to: 'bench' }])
+    expect(r.ok).toBe(false)
+  })
+})

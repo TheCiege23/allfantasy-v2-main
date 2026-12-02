@@ -182,6 +182,8 @@ describe('the settings', () => {
   it('the read: rules, the switch, the phase and who may edit', async () => {
     expect(await readTaxiRulesView('L', { userId: 'boss', isCommissioner: true })).toEqual({
       applies: true, rules: RULES, enforced: false, ownerEntitled: true, canEdit: true, isCommissioner: true, maxYears: 2, autoPlaceRookies: true, phase: 'regular', week: 8,
+      // Taxi spots as startup rounds (lib/taxi/startupTaxiRounds.ts): off; this fake has no draft to check, so not editable.
+      startupTaxiRounds: false, startupTaxiRoundsEditable: false,
     })
     expect(await readTaxiRulesView('L', { userId: 'm', isCommissioner: false })).toMatchObject({ canEdit: false })
     m.prisma.league.findUnique.mockResolvedValue({ ...LEAGUE, isDynasty: false, leagueType: 'redraft' })

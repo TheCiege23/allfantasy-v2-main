@@ -47,6 +47,23 @@ function isKickerAlias(pos: string | null | undefined): boolean {
   return p === 'K' || p === 'PK'
 }
 
+/**
+ * Soccer's one name per position. Rolling Insights spells positions out ("Goalkeeper", "Defender", "Midfielder",
+ * "Forward") where other feeds abbreviate, and the room's GKP/DEF/MID/FWD pills counted 0 of them (2026-11-29).
+ * Football's DEF→DST alias must not apply: a soccer DEF is a defender.
+ */
+const SOCCER_POSITION: Record<string, string> = {
+  GOALKEEPER: 'GKP', GK: 'GKP', GKP: 'GKP', G: 'GKP',
+  DEFENDER: 'DEF', DEF: 'DEF', D: 'DEF', CB: 'DEF', LB: 'DEF', RB: 'DEF', LWB: 'DEF', RWB: 'DEF',
+  MIDFIELDER: 'MID', MID: 'MID', M: 'MID', CM: 'MID', CDM: 'MID', CAM: 'MID', AM: 'MID', DM: 'MID', LM: 'MID', RM: 'MID',
+  FORWARD: 'FWD', ATTACKER: 'FWD', FWD: 'FWD', F: 'FWD', ST: 'FWD', CF: 'FWD', LW: 'FWD', RW: 'FWD',
+}
+
+export function soccerPoolPosition(position: string | null | undefined): string {
+  const p = normPos(position)
+  return SOCCER_POSITION[p] ?? p
+}
+
 export function poolPlayerMatchesPositionPill(
   rawPosition: string | null | undefined,
   pillValue: string,
@@ -63,6 +80,8 @@ export function poolPlayerMatchesPositionPill(
   const idpMode = sport === 'NFL' && (fmt === 'IDP' || fmt === 'DYNASTY_IDP')
 
   if (v === 'ALL') return true
+
+  if (sport === 'SOCCER') return soccerPoolPosition(pos) === soccerPoolPosition(v)
 
   if (v === 'FLEX') return isFlexEligible(pos)
 

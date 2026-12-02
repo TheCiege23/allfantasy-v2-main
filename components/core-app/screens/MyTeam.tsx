@@ -8,7 +8,8 @@ import TeamRosterWorkspace from '@/components/core-app/TeamRosterWorkspace'
 import { LineupVerification } from '@/components/core-app/LineupVerification'
 import PlayerName from '@/components/core-app/player-card/PlayerName'
 import { PlayerCardLeagueScope } from '@/components/core-app/player-card/PlayerCardProvider'
-import { createContext, Fragment, useContext, useEffect, useId, useState } from 'react'
+import { createContext, Fragment, useContext, useEffect, useState } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { DynastyAgeKey, DynastyMarkersScope, DynastyRowMarkers } from './DynastyRosterMarkers'
 import '@/components/core-app/af-my-team.css'
 /* After af-my-team.css: the redraft batch's rules apply only under the shell's redraft stamp. */
@@ -32,6 +33,8 @@ import { COMMS_OPEN_EVENT } from '@/components/core-app/comms/commsEvents'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 import { teamLogoUrl } from '@/lib/core-app/teamLogo'
+import { clubAbbr } from '@/components/core-app/boards/PlayerFace'
+import { initialsFor } from '@/lib/draft-room/classify-avatar-source'
 import { platformLabel } from '@/lib/core-app/platformLinks'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { PROJECTION_PROVIDER_LABEL } from '@/lib/core-app/projectionProvider'
@@ -438,7 +441,7 @@ function PlayerCell({ player }: { player: LineupPlayer }) {
           <img className="af-mt-avatar" src={imageUrl} alt="" width={36} height={36} onError={() => setFailedImageUrl(imageUrl)} />
         ) : (
           <span className="af-mt-avatar af-mt-avatar--none" aria-hidden>
-            {player.name.charAt(0)}
+            {initialsFor(player.name)}
           </span>
         )}
         {logoUrl ? (
@@ -452,6 +455,8 @@ function PlayerCell({ player }: { player: LineupPlayer }) {
             loading="lazy"
             onError={() => setFailedLogoUrls((urls) => [...urls, logoUrl])}
           />
+        ) : clubAbbr(player.team) ? (
+          <span className="af-mt-teamlogo af-crest-abbr" aria-hidden>{clubAbbr(player.team)}</span>
         ) : null}
       </span>
       {/*
@@ -480,8 +485,6 @@ function PlayerCell({ player }: { player: LineupPlayer }) {
             team={player.team}
             imageUrl={player.imageUrl}
           />
-          {/* Dynasty leagues only: age on the career arc and ROOKIE (DynastyRosterMarkers.tsx). */}
-          <DynastyRowMarkers sleeperId={player.sleeperId} />
           {/*
             ⚠ BESIDE THE NAME, NOT IN THE META LINE. A bye is the single most
             important fact about a player this week — it is the difference
@@ -518,6 +521,12 @@ function PlayerCell({ player }: { player: LineupPlayer }) {
           ) : null}
         </div>
         <div className="af-mt-player-meta">
+          {/*
+            Dynasty leagues only: age on the career arc and ROOKIE (DynastyRosterMarkers.tsx). On the game
+            line since 2026-11-24, not beside the name: there the chips took the name's room on a phone and
+            pushed each row to three lines.
+          */}
+          <DynastyRowMarkers sleeperId={player.sleeperId} />
           <GameContext text={player.gameContext} />
           {player.latestCollegeBoxScore ? (
             <span>{coreUiCopy('Last game', language)} {player.latestCollegeBoxScore.date} · {player.latestCollegeBoxScore.stats.map(({ key, value }) => `${value} ${key.toUpperCase()}`).join(' · ')}</span>
@@ -727,7 +736,7 @@ function ProjHeader() {
  * default so it costs one line; the definitions reuse this file's own explainer strings, so the
  * key cannot drift from the tooltips it stands in for.
  */
-function RosterKey() {
+function RosterKey({ children }: { children?: React.ReactNode }) {
   const sourceKind = useContext(ProjectionSourceContext)
   const afProvider = sourceKind === 'af'
   const { language } = useOptionalLanguage()
@@ -759,6 +768,7 @@ function RosterKey() {
           </dd>
         </div>
       </dl>
+      {children}
     </details>
   )
 }
@@ -992,9 +1002,32 @@ export function checkDrawsFix(check: LineupCheck | null | undefined, fixHref: st
   return Boolean(check && fixHref && check.items.length > 0 && check.items.some((i) => i.kind !== 'questionable'))
 }
 
-function LineupCheckCard({ check, platform, fixHref, leagueId, embedded = false }: { check: LineupCheck; platform: string; fixHref: string | null; leagueId: string; embedded?: boolean }) {
+/**
+ * `also`: the card's title already named one slot, so that item is left out of `check` and the list is
+ * "Also check" (2026-11-24: "Cover Logan Kowalski's bye" then "Logan Kowalski is on bye — find a replacement").
+ * With nothing else to name it draws only the kickoff note — never the all-clear under a problem title.
+ */
+function LineupCheckCard({ check, platform, fixHref, leagueId, embedded = false, also = false, fillFrom }: { check: LineupCheck; platform: string; fixHref: string | null; leagueId: string; embedded?: boolean; also?: boolean; fillFrom?: LineupCheck }) {
   const m = useMessages(myTeamScreenMessages)
-  const certain = check.items.some((i) => i.kind !== 'questionable')
+  // The free-agent search reads the WHOLE check: the slot the title names is the hole it most needs to fill.
+  const fill = fillFrom ?? check
+  // So does the platform fix: the titled slot is a certain problem even when the list left under it is not.
+  const certain = fill.items.some((i) => i.kind !== 'questionable')
+  const fixButton = certain && fixHref ? (
+    <a className="af-btn af-mt-check-fix" href={fixHref} target="_blank" rel="noopener noreferrer">
+      {m.fixInPlatform(platform)}
+    </a>
+  ) : null
+  if (also && check.items.length === 0) {
+    const note = check.locked ? m.lockedNote(check.locked).trim() : ''
+    return (
+      <>
+        {note ? <p className="af-mt-check-locked">{note}</p> : null}
+        <FreeAgentFill check={fill} leagueId={leagueId} />
+        {fixButton}
+      </>
+    )
+  }
   const lockedNote = check.locked ? m.lockedNote(check.locked) : ''
   return (
     <section
@@ -1010,7 +1043,7 @@ function LineupCheckCard({ check, platform, fixHref, leagueId, embedded = false 
             <path d="M12 10v4M12 17.5v.01" />
           </svg>
         </span>
-        {m.lineupCheck}
+        {also ? m.lineupCheckAlso : m.lineupCheck}
       </h2>
       {check.unresolved ? <p role="status">{m.unresolvedSlots(check.unresolved)}</p> : null}
       {embedded ? null : <p className="af-mt-footnote">{m.lineupCheckFootnote}</p>}
@@ -1033,12 +1066,8 @@ function LineupCheckCard({ check, platform, fixHref, leagueId, embedded = false 
             ))}
           </ul>
           {lockedNote ? <p className="af-mt-check-locked">{lockedNote.trim()}</p> : null}
-          <FreeAgentFill check={check} leagueId={leagueId} />
-          {certain && fixHref ? (
-            <a className="af-btn af-mt-check-fix" href={fixHref} target="_blank" rel="noopener noreferrer">
-              {m.fixInPlatform(platform)}
-            </a>
-          ) : null}
+          <FreeAgentFill check={fill} leagueId={leagueId} />
+          {fixButton}
         </>
       )}
     </section>
@@ -1271,6 +1300,38 @@ function SlotRow({
   )
 }
 
+/**
+ * A taxi squad nobody is on yet. It vanished outright — before the draft, and whenever it was empty — so a
+ * dynasty league's taxi spots looked like they did not exist (owner's test, 2026-12-01: NHL, 4 taxi spots, none
+ * shown). One "Open taxi slot" row per spot, in the bench row's own shape.
+ */
+function EmptyTaxiSquad({ slots, preDraft }: { slots: number; preDraft: boolean }) {
+  const m = useMessages(myTeamScreenMessages)
+  if (slots <= 0) return null
+  return (
+    <section className="af-frame af-mt-section af-mt-taxi" data-testid="my-team-taxi-empty">
+      <header className="af-mt-section-head">
+        <h2 className="af-label">{m.taxiTitle}</h2>
+        <span className="af-mt-section-note">
+          {m.taxiOpenCount(slots)} · {preDraft ? m.taxiPreDraftNote : m.taxiEmptyNote}
+        </span>
+      </header>
+      <ul className="af-mt-list" data-look="h2h">
+        {Array.from({ length: slots }, (_, i) => (
+          <li key={i} className="af-mt-row" data-empty="true">
+            <span className="af-mt-slot af-num">TAXI</span>
+            <div className="af-mt-player af-mt-empty-text">
+              <div>
+                <div className="af-mt-player-name">{m.taxiOpenSlot}</div>
+              </div>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 /** A bench, IR or taxi row — every one priced, same as a starter. */
 function BenchRow({
   player,
@@ -1312,16 +1373,8 @@ function BenchRow({
  */
 function TaxiYears({ tenure }: { tenure: TaxiTenure | null }) {
   const m = useMessages(myTeamScreenMessages)
-  if (!tenure) {
-    return (
-      <span
-        className="af-mt-taxi-years af-mt-taxi-years--none"
-        title={m.taxiUnknownTitle}
-      >
-        {m.taxiUnknown}
-      </span>
-    )
-  }
+  // Unknown says nothing per row (2026-11-24: "years left unknown" under every taxi player).
+  if (!tenure) return null
   const n = tenure.yearsRemaining
   return (
     <span className="af-mt-taxi-years af-num" data-last={n <= 1}>
@@ -1402,6 +1455,7 @@ function OffseasonView({ data }: MyTeamProps) {
       </section>
       <div className="af-mt-body">
         <div className="af-mt-main">
+          {phase === 'predraft' ? <EmptyTaxiSquad slots={data.taxiSlots ?? 0} preDraft /> : null}
           {data.dynasty ? <FutureDraftPicks outlook={data.dynasty} leagueId={data.league.id} /> : null}
           {data.dynasty ? <DynastyCard outlook={data.dynasty} /> : null}
           {showStrength && grade ? <PositionStrengthCard grade={grade} /> : null}
@@ -1481,8 +1535,8 @@ function ProjectionTiles({ proj, bestBall }: { proj: WeekProjection | null; best
       return !open
     })
   }
-  const engineId = useId()
-  const standardId = useId()
+  const engineId = useHydrationSafeId()
+  const standardId = useHydrationSafeId()
   const canCompare = !afProvider && proj != null && (proj.afEngineTotal != null || proj.standardComparable)
 
   return (
@@ -1508,7 +1562,7 @@ function ProjectionTiles({ proj, bestBall }: { proj: WeekProjection | null; best
             type="button"
             className="af-mt-compare-btn"
             aria-expanded={compare}
-            aria-controls={`${engineId} ${standardId}`}
+            aria-controls={engineId && standardId ? `${engineId} ${standardId}` : undefined}
             onClick={toggle}
           >
             {compare ? m.hideComparison : m.compareProjections}
@@ -1751,13 +1805,26 @@ export function MyTeam({ data }: MyTeamProps) {
    */
   const lineupCheck = !bestBall && data.starters.available ? summariseLineupCheck(data.starters.data, decisionNow) : null
   /*
-   * The guide reads the check's items from the SERVER-time pass (lock asOf), not the ticking clock, so
-   * the server render and the first client render agree on the headline.
+   * 🛑 THE HEADLINE READS THE SAME CHECK AS THE "WHAT TO DO" CARD (2026-11-23). It used to read its own
+   * pass frozen at the server's lock time while the card re-checked every 30s, so once a kickoff passed
+   * with the page open the two disagreed on one screen: "Your lineup is set · 2 starters are
+   * questionable" above a card saying "No issues were identified among the starters". `decisionNow`
+   * STARTS at that same lock time, so the server render and the first client render still agree; after
+   * that both move together.
    */
-  const guideCheck = !bestBall && data.starters.available
-    ? summariseLineupCheck(data.starters.data, data.lock?.available ? data.lock.data.asOf ?? decisionNow : decisionNow)
-    : null
-  const guideHead = myTeamHeadline({ bestBall, check: guideCheck, optimizer: data.lineupOptimizer ?? null })
+  /* The slot the "What to do" title names, left out of the list under it (see LineupCheckCard `also`). */
+  const titledSlot =
+    !decisionStarted && decisionSlot && (decisionSlot.empty || decisionSlot.player?.ruledOut || decisionSlot.player?.onBye || decisionSlot.benchCheck?.verdict === 'swap')
+      ? decisionSlot
+      : null
+  const embeddedCheck = (() => {
+    if (!lineupCheck || !titledSlot) return lineupCheck
+    const i = lineupCheck.items.findIndex((it) =>
+      titledSlot.player ? it.playerId === titledSlot.player.sleeperId : it.kind === 'empty' && it.slotLabel === titledSlot.slotLabel,
+    )
+    return i < 0 ? lineupCheck : { ...lineupCheck, items: lineupCheck.items.filter((_, k) => k !== i) }
+  })()
+  const guideHead = myTeamHeadline({ bestBall, check: lineupCheck, optimizer: data.lineupOptimizer ?? null })
   const guideKickoff = data.lock?.available && data.lock.data.daysAway < DISTANT_LOCK_DAYS ? new Date(data.lock.data.at).toISOString() : null
   const guideProjected =
     data.nextMatchup.available && data.nextMatchup.data.you.projected != null
@@ -2015,7 +2082,11 @@ export function MyTeam({ data }: MyTeamProps) {
                         ? m.decisionScoringDisfavors
                         : m.decisionUnconfirmed
                     : data.starters.available
-                      ? lineupCheck && lineupCheck.items.length > 0
+                      ? /*
+                         * Said by the embedded lineup check below whenever there is one — its clear line is the
+                         * same "nothing found, confirm on your platform" (2026-11-23: the card said it twice).
+                         */
+                        lineupCheck
                         ? null
                         : copy('No empty, out, or bye slot was identified among the players we could read. Unresolved players and missing news may hide issues; confirm the lineup on your platform.')
                       : myTeamReasonText(data.starters.reason, language)}
@@ -2028,7 +2099,9 @@ export function MyTeam({ data }: MyTeamProps) {
             {lineupCheck ? (
               <LineupCheckCard
                 embedded
-                check={lineupCheck}
+                also={embeddedCheck !== lineupCheck}
+                check={embeddedCheck ?? lineupCheck}
+                fillFrom={lineupCheck}
                 platform={platform}
                 leagueId={data.league.id}
                 fixHref={data.league.sourceLink?.href ?? null}
@@ -2221,8 +2294,10 @@ export function MyTeam({ data }: MyTeamProps) {
           </span>
           <ProjHeader />
         </header>
-        <RosterKey />
-        <DynastyAgeKey />
+        {/* The dynasty age key folds in with the other abbreviations (2026-11-24): open, it was ~100px above every lineup. */}
+        <RosterKey>
+          <DynastyAgeKey />
+        </RosterKey>
 
         {data.starterGameDay ? <StarterGameDayLine summary={data.starterGameDay} /> : null}
 
@@ -2305,7 +2380,9 @@ export function MyTeam({ data }: MyTeamProps) {
           <header className="af-mt-section-head">
             <h2 className="af-label">{copy('Taxi squad')}</h2>
             <span className="af-mt-section-note">
-              {copy('Not eligible to start. Years left counts season-end rosters against your league’s taxi limit.')}
+              {data.taxi.data.some((p) => p.tenure)
+                ? copy('Not eligible to start. Years left counts season-end rosters against your league’s taxi limit.')
+                : copy('Not eligible to start.')}
             </span>
           </header>
           <ul className="af-mt-list" data-look="h2h">
@@ -2320,7 +2397,9 @@ export function MyTeam({ data }: MyTeamProps) {
           </ul>
           <UnidentifiedNote count={data.unidentified?.taxi ?? 0} />
         </section>
-      ) : null}
+      ) : (
+        <EmptyTaxiSquad slots={data.taxiSlots ?? 0} preDraft={false} />
+      )}
 
       {data.dynasty ? <FutureDraftPicks outlook={data.dynasty} leagueId={data.league.id} /> : null}
 
@@ -2331,8 +2410,15 @@ export function MyTeam({ data }: MyTeamProps) {
       */}
       <TeamRosterWorkspace data={data} />
 
-      <MyTeamRecentClips data={data} />
-      <MyTeamHighlights data={data} />
+      {/*
+        Clips and highlights, one closed row (2026-11-23, "crowded"): they were two full panels that
+        loaded on arrival — the X clips one shares browser data with X just by loading. Now neither mounts,
+        and nothing is fetched or shared, until the row is opened.
+      */}
+      <LazyFold className="af-frame af-mt-media-fold" title={copy('Clips and highlights')} testId="my-team-media">
+        <MyTeamRecentClips data={data} />
+        <MyTeamHighlights data={data} />
+      </LazyFold>
 
       </div>
       </div>
@@ -2340,6 +2426,17 @@ export function MyTeam({ data }: MyTeamProps) {
     </DynastyMarkersScope>
     </PlayerCardLeagueScope>
     </ProjectionSourceContext.Provider>
+  )
+}
+
+/** A closed row whose contents do not mount until it is first opened — and then stay mounted. */
+function LazyFold({ title, className, testId, children }: { title: string; className?: string; testId?: string; children: React.ReactNode }) {
+  const [opened, setOpened] = useState(false)
+  return (
+    <details className={className} data-testid={testId} onToggle={(e) => { if (e.currentTarget.open) setOpened(true) }}>
+      <summary>{title}</summary>
+      {opened ? children : null}
+    </details>
   )
 }
 

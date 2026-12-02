@@ -70,7 +70,7 @@ export async function GET(req: NextRequest) {
       timerPaused: snapshot.timer.status === 'paused',
       pickOrder,
       // Slice 1/2 — read-consistency: surface typed draft flags to legacy state shape.
-      thirdRoundReversal: snapshot.thirdRoundReversal,
+      thirdRoundReversal: snapshot.thirdRoundReversal, reversalRound: snapshot?.reversalRound ?? null,
       onClockTradeTimerBehavior: snapshot.onClockTradeTimerBehavior,
       inDraftPlayerTradesEnabled: snapshot.inDraftPlayerTradesEnabled,
       customRankingsEnabled: snapshot.customRankingsEnabled,

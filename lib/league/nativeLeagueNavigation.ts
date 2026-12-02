@@ -62,6 +62,12 @@ const BIG_BROTHER_NAV: Record<string, [string, string, string]> = {
 const SAME_SCREEN_ALIASES: string[][] = [['matchups', 'matchup']]
 
 /**
+ * The head-to-head tab ids a guillotine league does not show: its Chop tab is that screen (see `guilly` in
+ * buildNativeLeagueNavigation). LeagueShell reads this list to send a link to any of them to the Chop page.
+ */
+export const GUILLY_MATCHUP_ALIASES: readonly string[] = ['matchups', 'matchup', 'fixtures']
+
+/**
  * More-tools tabs that open a DIFFERENT screen from a main-group item they read as a copy of: `players` is the player
  * search (the main "Players & waivers" is `waivers`), `commissioner` is commissioner operations (the main
  * "Commissioner" is `settings`). Both stay reachable, always under a name of their own.
@@ -123,6 +129,11 @@ export type NativeNavOptions = {
    * Draft HQ moves under League, where the draft results live.
    */
   draftDone?: boolean
+  /**
+   * False only while a league hosted here has not drafted: its schedule is generated when the draft ends, so
+   * there is no Matchup yet. Imported leagues (the host makes the schedule) and callers that omit it keep Matchup.
+   */
+  scheduleMade?: boolean
 }
 
 /**
@@ -161,18 +172,46 @@ export function buildNativeLeagueNavigation(tabs: WorkspaceTab[], commissioner: 
   const pirateDeck = solo(item('league.nav.pirateDeck', 'Pirate Deck', 'pirate', 'pirate'))
   const draftHq = () => item('league.nav.draftHq', 'Draft HQ', 'draft', 'draft')
   const draftTab = options.draftDone ? [] : top('league.nav.tab.draft', 'Draft', 'draft', draftHq())
-  const matchup = top('league.nav.tab.matchup', 'Matchup', 'matchup', [
-    // A guillotine league's defining screen (chop line, danger zone, history): this week's scoring decides it.
-    ...item('league.nav.guilly', 'Guilly', 'guillotine', 'guillotine'),
-    ...item('league.nav.matchup', 'Matchup', 'matchup', 'matchups', 'matchup', 'fixtures'),
+  /*
+   * A guillotine league has no opponent, so it has no Matchup: its first tab is Chop, as Sleeper's is (owner's
+   * decision, 2026-11-25 — "too many tabs"). The Chop page IS the matchup screen there (one list, the whole
+   * league against the chop line), so the head-to-head tab is not offered as a second sub-tab beside it.
+   * LeagueShell sends a `matchups` link in such a league to the Chop page, so nothing that opens it is lost.
+   */
+  const guilly = tabs.some(tab => tab.id === 'guillotine')
+  if (guilly) for (const id of GUILLY_MATCHUP_ALIASES) used.add(id)
+  /*
+   * No Matchup until the draft is done (owner, 2026-11-28: "the system auto creates the schedule after the
+   * draft concludes, not before"). Before it there is no schedule to show, so neither the tab nor any of its
+   * ids appears; a deep link to one gets LeagueShell's "after the draft" note.
+   */
+  /*
+   * A dynasty league's War Room is the DYNASTY War Room (WarRoomTab mounts DynastyWarRoomPanel): it lives in the
+   * Dynasty group under that name, before and after the draft. Under Matchup it was missing until the schedule
+   * existed and fell into League as "AF Legacy" before that, so the owner could not find it (2026-12-01).
+   */
+  const dynastyLeague = tabs.some(tab => tab.id === 'dynasty')
+  const noSchedule = options.scheduleMade === false
+  if (noSchedule) for (const id of [...GUILLY_MATCHUP_ALIASES, 'guillotine', 'scores', 'schedule']) used.add(id)
+  const matchup = noSchedule ? [] : top(guilly ? 'league.nav.tab.chop' : 'league.nav.tab.matchup', guilly ? 'Chop' : 'Matchup', guilly ? 'guillotine' : 'matchup', [
+    ...item('league.nav.chop', 'Chop', 'guillotine', 'guillotine'),
+    ...(guilly ? [] : item('league.nav.matchup', 'Matchup', 'matchup', 'matchups', 'matchup', 'fixtures')),
     ...item('league.nav.liveScores', 'Live scores', 'scores', 'scores'),
     ...item('league.nav.schedule', 'Schedule', 'schedule', 'schedule'),
-    ...item('league.nav.warRoom', 'War Room', 'war', 'war_room'),
+    ...(dynastyLeague ? [] : item('league.nav.warRoom', 'War Room', 'war', 'war_room')),
   ])
+  /*
+   * No separate "Player search" (owner, 2026-11-28: "remove player search, shown in the search bar in the main
+   * waivers"): the Players & waivers bar searches every player. `players` still opens by id; marked used so it
+   * cannot fall into League as a leftover sub-tab.
+   */
+  used.add('players')
+  // Opened from "Your record" (nativeLeagueRecordLinks), never a sub-tab.
+  used.add('my_career')
+  used.add('league_rankings')
   const team = top('league.nav.tab.team', 'Team', 'team', [
     ...item('league.nav.myTeam', 'My team', 'team', 'roster', 'team', 'squad'),
     ...item('league.nav.playersWaivers', 'Players & waivers', 'players', 'waivers'),
-    ...item('league.nav.playerSearch', 'Player search', 'players', 'players'),
     ...item('league.nav.myPicks', 'My picks', 'picks', 'my-picks'),
     ...item('league.nav.chimmyCoaching', 'Chimmy Coaching', 'insight', 'ai_coaching'),
   ])
@@ -183,17 +222,49 @@ export function buildNativeLeagueNavigation(tabs: WorkspaceTab[], commissioner: 
    */
   const nativeOverview = item('league.nav.overview', 'Overview', 'home', 'native_home', 'home')
   const overview = nativeOverview.length ? nativeOverview : item('league.nav.overview', 'Overview', 'home', 'decide')
-  const leagueChildren = [
-    ...overview,
-    ...(isSurvivor ? item('league.nav.standings', 'Standings', 'standings', 'standings', 'table') : item('league.nav.standingsPlayoffs', 'Standings & playoffs', 'standings', 'standings', 'table')),
-    ...item('league.nav.activity', 'Activity', 'more', 'activity'),
-    ...item('league.nav.leagueChat', 'League chat', 'chat', 'league_chat'),
-    ...item('league.nav.legacy', 'Legacy', 'legacy', 'legacy', 'history'),
-    ...(options.draftDone ? draftHq() : []),
-  ]
+  /*
+   * League is Sleeper-simple (owner, 2026-11-25): it opens on Standings & playoffs, then History.
+   * After the draft the finished draft lives ONLY in History (owner: "only from history"): Draft HQ is
+   * no longer a League sub-tab, and `draft` is marked used so it cannot fall in as a leftover tab.
+   * History links to the draft results page. The League overview stays reachable, last.
+   */
+  if (options.draftDone) used.add('draft')
+  // Survivor and guillotine seasons end with the last team standing: neither has playoffs to name here.
+  const standingsItem = isSurvivor || guilly ? item('league.nav.standings', 'Standings', 'standings', 'standings', 'table') : item('league.nav.standingsPlayoffs', 'Standings & playoffs', 'standings', 'standings', 'table')
+  /*
+   * A league hosted here: League is ONE page (owner, 2026-11-27: "those 3 things are the only things on the
+   * league page") — this week's matchups, the standings and the activity, as Sleeper's League tab. History
+   * is a link at the bottom of that page, chat is in the bottom bar, and the old overview is retired from
+   * the nav. They are marked used so none of them comes back as a leftover sub-tab; each still opens by its
+   * id. An imported league keeps its sub-tabs: its standings tab is a different screen.
+   */
+  const onePage = nativeOverview.length > 0 && standingsItem.length > 0
+  // Chat lives in the chat bubble, never in the nav (owner, 2026-11-28).
+  used.add('league_chat')
+  if (onePage) for (const id of ['legacy', 'history', 'activity', 'league_chat', 'native_home', 'home']) used.add(id)
+  /*
+   * The older redraft screens a hosted redraft league still carries (LeagueTabs: Redraft hub, My Team, League)
+   * repeat the Team and League tabs, and fell into League as leftover sub-tabs — the row the owner asked to
+   * remove (live check, 2026-11-27). They still open by id. Finance (dues tracking) is real: it moves to Settings.
+   */
+  if (onePage) for (const id of ['redraft', 'team', 'league']) used.add(id)
+  const leagueChildren = onePage
+    ? standingsItem
+    : [
+        ...standingsItem,
+        ...item('league.nav.leagueHistory', 'League history', 'legacy', 'legacy', 'history'),
+        ...item('league.nav.activity', 'Activity', 'more', 'activity'),
+        ...overview,
+      ]
   const trade = top('league.nav.tab.trade', 'Trade', 'trades', [
     ...item('league.nav.trades', 'Trades', 'trades', 'trades', 'transfers'),
-    ...(used.has('decide') ? [] : item('league.nav.decisionOs', 'Decision OS', 'insight', 'decide')),
+    /*
+     * "Trade ideas" in a league hosted here (owner, 2026-11-28: Decision OS "runs in the background, not
+     * foreground" — rename it and say what it is for). `decide` (the old Decision OS page) stays reachable by id.
+     */
+    ...(tabs.some((tab) => tab.id === 'trade_ideas')
+      ? (used.add('decide'), item('league.nav.tradeIdeas', 'Trade ideas', 'insight', 'trade_ideas'))
+      : used.has('decide') ? [] : item('league.nav.decisionOs', 'Decision OS', 'insight', 'decide')),
   ])
   const news = top('league.nav.tab.news', 'News', 'intel', [
     ...item('league.nav.news', 'News', 'intel', 'news'),
@@ -203,6 +274,7 @@ export function buildNativeLeagueNavigation(tabs: WorkspaceTab[], commissioner: 
   const settings = top('league.nav.tab.settings', 'Settings', 'settings', [
     ...item('league.nav.leagueSettings', 'League settings', 'settings', 'settings'),
     ...(commissioner ? item('league.nav.commissionerTools', 'Commissioner tools', 'settings', 'commissioner') : []),
+    ...(onePage ? item('league.nav.finance', 'Finance', 'capHome', 'finance') : []),
   ])
   /*
    * Dynasty / Taxi / Picks used to fall into "More tools" with the generic icon. The tabs only exist when
@@ -210,6 +282,7 @@ export function buildNativeLeagueNavigation(tabs: WorkspaceTab[], commissioner: 
    */
   const dynasty = [
     ...item('league.nav.dynasty', 'Dynasty hub', 'dynasty', 'dynasty'),
+    ...(dynastyLeague ? item('league.nav.dynastyWarRoom', 'Dynasty War Room', 'war', 'war_room') : []),
     ...item('league.nav.dynastyTaxi', 'Taxi squad', 'taxi', 'dynasty_taxi'),
     ...item('league.nav.dynastyPicks', 'Draft picks', 'picks', 'dynasty_picks'),
     // Devy leagues only (lib/devy/workspaceTab.ts): the Devy home — pipeline, promotions, devy draft center.
@@ -266,12 +339,16 @@ export function nativeLeagueRecordTitle(t?: NavTranslate) {
  * "This week" keeps Decision OS where the handoff drew "Season Outlook": Decision OS replaced the
  * outlook screen on 2026-10 and is the live surface; this group is added beside it, not instead of it.
  */
-export function nativeLeagueRecordLinks(leagueId: string, t?: NavTranslate): Array<{ id: string; label: string; href: string; icon: string }> {
+export function nativeLeagueRecordLinks(leagueId: string, t?: NavTranslate): Array<{ id: string; label: string; href: string; icon: string; tab: string }> {
   const tr = translator(t)
   const q = `?league=${encodeURIComponent(leagueId)}`
+  /*
+   * `tab`: the league's own page for it (owner, 2026-11-28: career and rankings load for THAT league, in place).
+   * The workspace opens the tab when the league has it; `href` is the /core page, kept for anything without one.
+   */
   return [
-    { id: 'career', label: tr('league.nav.yourCareer', 'Your career'), href: `/core/career${q}`, icon: 'career' },
-    { id: 'rankings', label: tr('league.nav.rankings', 'Rankings'), href: `/core/rankings${q}`, icon: 'rankings' },
+    { id: 'career', label: tr('league.nav.yourCareer', 'Your career'), href: `/core/career${q}`, icon: 'career', tab: 'my_career' },
+    { id: 'rankings', label: tr('league.nav.rankings', 'Rankings'), href: `/core/rankings${q}`, icon: 'rankings', tab: 'league_rankings' },
   ]
 }
 
@@ -287,4 +364,28 @@ export function leagueSectionHref(league: UserLeague, view: string) {
   const id = native?.[1] ?? imported?.[1]
   if (!id) return href
   return leagueSwitchHref({ id: decodeURIComponent(id), platform: native ? 'allfantasy' : 'imported' }, { view })
+}
+
+/**
+ * The tab a league opens on when the URL names none (owner, 2026-11-25):
+ * - before and during the draft, the first top tab — Draft (or Keepers while a keeper window is open);
+ * - after the draft, the first top tab — Matchup (Chop in a guillotine league).
+ *
+ * 🛑 AFTER THE DRAFT THE MATCHUP ALWAYS WINS (owner, 2026-11-28: "The first screen should be the matchup
+ * screen if the draft happens already. When I opened the league, roster was first"). The tab last open in
+ * a league used to win in every phase (owner, 2026-11-19: "it resets to home"), so a manager who had last
+ * looked at the roster reopened a drafted league on the roster. Now the remembered tab is kept only before
+ * and during the draft; once the league has drafted, every fresh open lands on its matchup.
+ * Switching leagues carries `?view=` in the URL, which never reaches this function, so a deliberate
+ * jump to another league's roster still opens the roster.
+ */
+export function nativeLeagueLandingTab(input: {
+  remembered: string | null
+  firstTopTabId: string | null
+  draftDone: boolean
+}): string | null {
+  if (input.draftDone) return input.firstTopTabId
+  const remembered = input.remembered?.trim() || null
+  const stale = !remembered || remembered === 'native_home' || remembered === 'home' || remembered === 'decide'
+  return stale ? input.firstTopTabId : remembered
 }

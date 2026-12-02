@@ -165,6 +165,7 @@ export type CanonicalLeagueRules = {
     orderLocked: boolean
     pickOrderRules: string | null
     thirdRoundReversal: boolean
+    reversalRound?: number | null
     autoPickEnabled: boolean
     cpuAutoPick: boolean
     commissionerForceAutoPickEnabled: boolean

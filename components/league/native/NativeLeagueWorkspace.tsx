@@ -1,5 +1,6 @@
 'use client'
 
+import { headerScoringLabel } from '@/lib/league/native/headerScoringLabel'
 import { LeagueFormatFaqLink } from '@/components/league/LeagueFormatFaqLink'
 
 import { isZombieLeagueLike } from '@/lib/zombie/isZombieLeagueLike'
@@ -8,7 +9,7 @@ import Link from 'next/link'
 import { CustomizeLeagueLink } from '@/components/league/LeagueDisplayPreferences'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useMyLeaguesRailCollapse } from '@/hooks/useMyLeaguesRailCollapse'
-import { Anchor, Award, Axe, BarChart3, Bot, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Home, LayoutDashboard, List, Menu, MessageSquare, Plus, Search, Settings, Shield, Star, Swords, Trophy, Users, X, Zap, ArrowLeftRight, Landmark, CarTaxiFront, Ticket, CalendarDays, Skull, Radio, BookOpen, Eye, Crown, ShieldCheck, Vote, Scale, Shuffle, History, Wallet, Gauge, FileText, Hammer, Gavel, ScrollText, GraduationCap } from 'lucide-react'
+import { Anchor, Award, Axe, BarChart3, Bot, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Home, LayoutDashboard, List, Menu, MessageSquare, Plus, Search, Settings, Shield, Star, Swords, Trophy, Users, X, Zap, ArrowLeftRight, Landmark, CarTaxiFront, Ticket, CalendarDays, Skull, Radio, BookOpen, Eye, Crown, ShieldCheck, Vote, Scale, Shuffle, History, Wallet, Gauge, FileText, Hammer, Gavel, ScrollText, GraduationCap, Download } from 'lucide-react'
 import AppShell, { type AppShellProps } from '@/app/components/AppShell'
 import { LeagueMark } from '@/components/core-app/LeagueMark'
 import PlayerCardProvider from '@/components/core-app/player-card/PlayerCardProvider'
@@ -22,7 +23,7 @@ import { RedraftSeasonTrack } from './RedraftSeasonTrack'
 import { importedPlatformLabel, isNativePlatform } from '@/lib/dashboard/platform-label'
 import { ALL_LEAGUES_DASHBOARD_HREF, leagueDashboardHref, leagueWorkspaceMode } from '@/lib/league/league-workspace-navigation'
 import { resolveSourceLink } from '@/lib/league-links/sourceLinkResolver'
-import { buildNativeLeagueNavigation, leagueSectionHref, nativeLeaguePhase, nativeLeagueRecordLinks, nativeLeagueRecordTitle, nativeNavTabFor, type NativeNavTab, type WorkspaceTab } from '@/lib/league/nativeLeagueNavigation'
+import { buildNativeLeagueNavigation, leagueSectionHref, nativeLeagueLandingTab, nativeLeaguePhase, nativeLeagueRecordLinks, nativeLeagueRecordTitle, nativeNavTabFor, type NativeNavTab, type WorkspaceTab } from '@/lib/league/nativeLeagueNavigation'
 import { adjacentLeagueId, unreadBadgeText } from '@/lib/league/leagueRailStatus'
 import { LeagueRailRow, useLeagueRail, type LeagueRailData, type LeagueRailRowView } from './LeagueRail'
 import { hideLeagueForAccount, RailLeagueMenu, saveLeaguePreference, useRailDrag, useRailHold } from '@/components/core-app/RailLeagueMenu'
@@ -63,6 +64,16 @@ type Props = AppShellProps & {
   sourceLeagueId?: string | null
   /** Imported leagues: the per-league actions (refresh, remove…) that sat in the old sync strip. */
   importActions?: ReactNode
+  /** Extra header chips after the league's own: the "With Cream Bowl · College" link on half of a paired college + pro league. */
+  headingBadges?: ReactNode
+  /**
+   * Imported leagues, members who are not the commissioner: the gear opens this menu (Edit team, Co-owners, Leave
+   * league, Previous leagues) instead of going straight to settings. It is the old league header's member menu, which
+   * imported leagues lost when they moved into this workspace (2026-11-22). Null: the gear opens settings, as before.
+   */
+  memberMenu?: Array<{ id: string; title: string; sub: string; onSelect: () => void }> | null
+  /** Imported leagues: format facts the old league header showed under the name (a devy league's NFL / Taxi / Devy counts). */
+  headingExtras?: ReactNode
   league: UserLeague
   leagues: UserLeague[]
   tabs: WorkspaceTab[]
@@ -93,7 +104,14 @@ const icons = { career: Star, rankings: Award, home: Home, team: List, matchup: 
 const memoryKey = (id: string) => `af:league-section:${id}`
 const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase() || 'AF'
 /** Phase values stay English (they are compared below); only the text a reader sees is translated. */
-const PHASE_KEYS: Record<string, string> = { Setup: 'setup', Draft: 'draft', 'Regular season': 'regularSeason', Playoffs: 'playoffs', Offseason: 'offseason', Island: 'island', Finale: 'finale', Complete: 'complete' }
+const PHASE_KEYS: Record<string, string> = { Setup: 'setup', Draft: 'draft', 'Regular season': 'regularSeason', Playoffs: 'playoffs', Offseason: 'offseason', Island: 'island', Finale: 'finale', Complete: 'complete', 'Chop season': 'chopSeason', Champion: 'champion' }
+/**
+ * A guillotine season has no playoffs (owner's decision, 2026-11-25: no "playoffs" anywhere in a chopped league):
+ * the chops run from the draft to the last team standing, so its track is Setup · Draft · Chop season · Champion.
+ * The league's stored phase is unchanged; only its name on this page is.
+ */
+const GUILLY_PHASES = ['Setup', 'Draft', 'Chop season', 'Champion']
+const GUILLY_PHASE_NAME: Record<string, string> = { 'Regular season': 'Chop season', Playoffs: 'Chop season', Offseason: 'Champion' }
 const SWITCHER_FILTER_KEYS: Record<string, string> = { 'On AF': 'onAf', Synced: 'synced', Live: 'live' }
 const BOTTOM_NAV_KEYS = ['league', 'matchup', 'team', 'players', 'chat']
 
@@ -103,7 +121,7 @@ const zombieScenes: Record<string, { label: string; detail: string }> = {
   league_chat: { label: 'Survivor radio', detail: 'Talk strategy, follow updates, and reach @Chimmy.' },
   settings: { label: 'Commissioner command', detail: 'Set the rules and prepare your league.' },
   commissioner: { label: 'Commissioner command', detail: 'Manage your league and its outbreak.' },
-  war_room: { label: 'Strategy bunker', detail: 'Plan your draft and prepare for the weeks ahead.' },
+  war_room: { label: 'Strategy bunker', detail: 'Your plan for this week: matchup, supplies and rules.' },
   decide: { label: 'Survival intelligence', detail: 'Review the decisions and deadlines that need your attention.' },
   zombie: { label: 'The outbreak', detail: 'Follow the survivors, zombies, and Whisperers.' },
   roster: { label: 'Your squad', detail: 'Prepare your lineup for the next matchup.' },
@@ -139,9 +157,20 @@ function useLeagueUnread(enabled: boolean, refreshKey: unknown) {
 
 const SWITCHER_GROUP_ORDER = ['needs', 'live', 'other'] as const
 
-export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importActions = null, league, leagues, tabs, activeTab, isCommissioner, onSelectTab, onOpenSettings, rail, guillotineBanner = null, seasonFacts = null, seasonClock: seasonClockProp, children, ...shell }: Props) {
+export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importActions = null, headingBadges = null, memberMenu = null, headingExtras = null, league, leagues, tabs, activeTab, isCommissioner, onSelectTab, onOpenSettings, rail, guillotineBanner = null, seasonFacts = null, seasonClock: seasonClockProp, children, ...shell }: Props) {
   /** The older shell survives only for an imported league shown inside the dashboard iframe. */
   const workspace = native || !shell.embedCenterOnly
+  const [memberMenuOpen, setMemberMenuOpen] = useState(false)
+  const memberMenuRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!memberMenuOpen) return
+    const close = () => setMemberMenuOpen(false)
+    const onDown = (event: MouseEvent) => { if (memberMenuRef.current && !memberMenuRef.current.contains(event.target as Node)) close() }
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') close() }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
+  }, [memberMenuOpen])
   const [switcherOpen, setSwitcherOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [savedScoring, setSavedScoring] = useState<string | null>(null)
@@ -179,13 +208,31 @@ export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importAct
   const survivor = league.leagueVariant === 'survivor' || league.format.toLowerCase() === 'survivor'
   const { t } = useOptionalLanguage()
   const phase = nativeLeaguePhase(league)
-  const groups = buildNativeLeagueNavigation(tabs, isCommissioner, survivor, t, { draftDone: ['Regular season', 'Playoffs', 'Offseason'].includes(phase) })
+  const draftDone = ['Regular season', 'Playoffs', 'Offseason'].includes(phase)
+  const groups = buildNativeLeagueNavigation(tabs, isCommissioner, survivor, t, { draftDone, scheduleMade: draftDone || !isNativePlatform(league.platform) })
+  // A guillotine league, hosted here or imported: LeagueShell gives it the `guillotine` tab (lib/guillotine/importedGuillyView.ts).
+  const guilly = tabs.some(tab => tab.id === 'guillotine')
+  const shownPhase = guilly ? GUILLY_PHASE_NAME[phase] ?? phase : phase
   /** The six top tabs (Draft, Matchup, Team, League, Trade, News, Settings). */
   const primary = groups[0]?.items ?? []
+  const firstTopTabId = primary[0]?.id ?? null
   /** Every screen the sidebar reaches, sub-tabs included. */
   const leaves = groups.flatMap(group => group.items.flatMap(item => item.children))
-  /** The phone bar's League slot: League home, else an imported league's first page (see buildNativeLeagueNavigation's Overview). */
-  const homeLeafId = ['native_home', 'home', 'decide'].find(id => leaves.some(row => row.id === id)) ?? 'native_home'
+  /**
+   * The phone bar's League slot: the League page (a hosted league, 2026-11-27: its League tab is one page,
+   * matchups + standings + activity, on the `standings` id), else an imported league's first page.
+   */
+  const homeLeafId = ['native_home', 'home', 'decide', 'standings'].find(id => leaves.some(row => row.id === id)) ?? 'native_home'
+  /**
+   * A bottom-bar screen the sidebar no longer lists (League chat, folded out of League's sub-tabs) is still
+   * a tab of this league: the bar finds it in the league's own tab list so its Chat button stays.
+   */
+  const bottomLeaf = (id: string) => {
+    const leaf = leaves.find(row => row.id === id)
+    if (leaf) return leaf
+    const tab = id === 'league_chat' ? tabs.find(row => row.id === id) : undefined
+    return tab ? { id: tab.id, label: tab.label, icon: 'chat' } : undefined
+  }
   /** The top tab holding the open screen, and the last sub-tab opened under each top tab this visit. */
   const activeTop = nativeNavTabFor(groups, activeTab)
   const lastSubTab = useRef<Record<string, string>>({})
@@ -280,7 +327,9 @@ export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importAct
       if (restoredLeague.current !== league.id) {
         if (restoreWanted.current?.league !== league.id) {
           const explicit = new URLSearchParams(window.location.search)
-          const previous = explicit.has('view') || explicit.has('tab') ? null : localStorage.getItem(memoryKey(league.id))
+          const previous = explicit.has('view') || explicit.has('tab')
+            ? null
+            : nativeLeagueLandingTab({ remembered: localStorage.getItem(memoryKey(league.id)), firstTopTabId, draftDone })
           restoreWanted.current = { league: league.id, tab: previous, from: activeTab }
         }
         const wanted = restoreWanted.current.tab
@@ -290,7 +339,7 @@ export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importAct
       }
       localStorage.setItem(memoryKey(league.id), activeTab)
     } catch { /* storage is optional */ }
-  }, [workspace, league.id, activeTab, tabs, onSelectTab])
+  }, [workspace, league.id, activeTab, tabs, onSelectTab, firstTopTabId, draftDone])
   useEffect(() => {
     const dialog = switcherRef.current
     if (switcherOpen && dialog && !dialog.open) { dialog.showModal(); searchRef.current?.focus() }
@@ -313,10 +362,12 @@ export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importAct
    * strip used (components/league/LeagueWorkspaceNavigation.tsx), so the wording and the link do not drift.
    */
   const hostLabel = native ? null : importedPlatformLabel(league.platform) ?? 'another platform'
-  const hostMode = native ? null : leagueWorkspaceMode(league.platform, hostLanguage)
+  const hostMode = native ? null : leagueWorkspaceMode({ platform: league.platform, settings: league.settings ?? null }, hostLanguage)
   const hostSource = native || hostMode?.authority === 'NATIVE' ? null : resolveSourceLink({ platform: league.platform, sourceLeagueId, leagueName: league.name, season: league.season ?? null })
   const choose = (id: string) => { onSelectTab(id); setMenuOpen(false) }
-  const openSwitcher = () => { setQuery(''); setSwitcherOpen(true) }
+  // Opens on All every time (owner, 2026-11-28: "it should show all leagues so the user can choose"): a filter left on
+  // "On AF" last time hid every synced league the next time the switcher opened.
+  const openSwitcher = () => { setQuery(''); setFilter('All'); setSwitcherOpen(true) }
   const visibleLeagues = leagues.filter(row => {
     const hosted = isNativePlatform(row.platform)
     return row.name.toLowerCase().includes(query.toLowerCase()) && (filter === 'All' || filter === 'On AF' && hosted || filter === 'Synced' && !hosted || filter === 'Live' && nativeLeaguePhase(row) === 'Regular season')
@@ -388,6 +439,8 @@ export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importAct
   const recordTitle = nativeLeagueRecordTitle(t)
   const recordGroup = <section className="nl-nav-group" aria-label={recordTitle}><h2>{recordTitle}</h2>{nativeLeagueRecordLinks(league.id, t).map(item => {
     const Icon = icons[item.icon as keyof typeof icons] ?? CircleHelp
+    // In this league, in place (2026-11-28); the /core page only when the league has no such tab.
+    if (tabs.some(tab => tab.id === item.tab)) return <button key={item.id} type="button" onClick={() => choose(item.tab)} aria-current={activeTab === item.tab ? 'page' : undefined} data-record-tab={item.tab}><Icon size={16} aria-hidden /><span>{item.label}</span></button>
     return <Link key={item.id} href={item.href}><Icon size={16} aria-hidden /><span>{item.label}</span></Link>
   })}</section>
   const leagueIds = leagues.map(row => row.id)
@@ -402,22 +455,26 @@ export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importAct
    * name, meta, this week, settings — so the tab's own content starts near the top instead of under
    * ~450px of repeated chrome on a phone (2026-11-05). The track's facts are built once for both.
    */
-  const rdFacts: RedraftSeasonFacts | null = redraft ? { ...seasonFacts, currentWeek: seasonFacts?.currentWeek ?? league.currentWeek ?? null, tradeDeadlineWeek: seasonFacts?.tradeDeadlineWeek ?? league.tradeDeadlineWeek ?? null, draftComplete: seasonFacts?.draftComplete ?? ['Regular season', 'Playoffs', 'Offseason'].includes(phase), drafting: phase === 'Draft' } : null
+  const rdFacts: RedraftSeasonFacts | null = redraft ? { ...seasonFacts, currentWeek: seasonFacts?.currentWeek ?? league.currentWeek ?? null, tradeDeadlineWeek: seasonFacts?.tradeDeadlineWeek ?? league.tradeDeadlineWeek ?? null, draftComplete: seasonFacts?.draftComplete ?? ['Regular season', 'Playoffs', 'Offseason'].includes(phase), drafting: phase === 'Draft', ...(guilly ? { playoffStartWeek: null } : {}) } : null
   const compactHeading = Boolean(rdFacts) && activeTab !== 'native_home'
-  const rdWeekLabel = compactHeading && rdFacts ? buildRedraftSeasonTrack(rdFacts).weekLabel ?? phaseLabel(phase) : null
+  const rdWeekLabel = compactHeading && rdFacts ? buildRedraftSeasonTrack(rdFacts).weekLabel ?? phaseLabel(shownPhase) : null
   const groupTitle = { needs: tNl('nativeLeague.switcher.needsYou'), live: liveWeek ? tNlVars('nativeLeague.switcher.liveNowWeek', { week: liveWeek }) : tNl('nativeLeague.switcher.liveNow'), other: tNl('nativeLeague.switcher.otherLeagues') } as const
 
   return <div className={`af-core nl-workspace ${shell.embedCenterOnly ? 'nl-embedded' : ''}`} data-testid="native-league-workspace" data-dynasty-background={dynastyEra ? "true" : undefined} data-rail-collapsed={railCollapse.collapsed ? 'true' : undefined} data-format={guillotineBanner ? 'guillotine' : zombieBanner ? 'zombie' : redraft ? 'redraft' : undefined} data-view={activeTab} data-sport={redraft?.sport} data-guillotine-mood={guillotineBanner?.mood}>
     {!shell.embedCenterOnly && <>
       <aside className="nl-rail" aria-label={tNl('nativeLeague.rail.yourLeagues')} data-expanded={railExpanded ? 'true' : undefined}>
         <div className="nl-rail-head"><Link className="nl-brand" href={ALL_LEAGUES_DASHBOARD_HREF} aria-label={tNl('nativeLeague.rail.dashboardAria')}>AF</Link><button type="button" className="af-rail-toggle nl-rail-toggle" aria-expanded={railExpanded} aria-controls="nl-rail-leagues" onClick={railCollapse.toggle} title={railCollapse.collapsed ? tNl('nativeLeague.rail.expand') : tNl('nativeLeague.rail.collapse')}><span className="af-rail-toggle-icon" aria-hidden>{railCollapse.collapsed ? '»' : '«'}</span><span className="nl-rail-toggle-text">{tNlVars(leagues.length === 1 ? 'nativeLeague.rail.leagueCountOne' : 'nativeLeague.rail.leagueCountMany', { count: leagues.length })}</span></button></div>
+        {/* Create and import lead the list (owner, 2026-11-28: "ppl may not be able to find it at the bottom"). */}
+        <div className="nl-rail-adds" data-testid="nl-rail-adds">
+          <Link className="nl-add" href="/create-league" aria-label={tNl('nativeLeague.rail.createLeague')}><Plus aria-hidden /><span className="nl-rail-toggle-text">{tNl('nativeLeague.rail.createLeague')}</span></Link>
+          <Link className="nl-add" href="/import" aria-label={tNl('nativeLeague.switcher.importLeague')}><Download aria-hidden /><span className="nl-rail-toggle-text">{tNl('nativeLeague.switcher.importLeague')}</span></Link>
+        </div>
         <div className="nl-rail-leagues" id="nl-rail-leagues" data-reorder={drag.reorderMode ? 'true' : undefined}>{railList}</div>
-        <Link className="nl-add" href="/create-league" aria-label={tNl('nativeLeague.rail.createLeague')}><Plus aria-hidden /><span className="nl-rail-toggle-text">{tNl('nativeLeague.rail.createLeague')}</span></Link>
       </aside>
       {menuLeague ? <RailLeagueMenu name={menuLeague.name} pinned={favoriteSet.has(menuLeague.id)} canMoveUp={menuIds.indexOf(menuLeague.id) > 0} canMoveDown={menuIds.indexOf(menuLeague.id) < menuIds.length - 1} onPin={() => pinLeague(menuLeague.id)} onMove={direction => moveLeague(menuLeague.id, direction)} onHide={() => hideLeague(menuLeague.id)} onReorder={() => drag.setReorderMode(true)} onClose={() => setMenuLeagueId(null)} /> : null}
       <aside className={`nl-sidebar ${menuOpen ? 'nl-menu-open' : ''}`} aria-label={tNl('nativeLeague.sidebar.aria')}>
         <Link className="nl-back" href={ALL_LEAGUES_DASHBOARD_HREF}><ChevronLeft size={16} aria-hidden /> {tNl('nativeLeague.sidebar.allLeagues')}</Link>
-        <div className="nl-nav-league"><span className="nl-initial">{initials(league.name)}</span><div><strong>{league.name}</strong><span className="nl-eyebrow">{phaseLabel(phase)}</span></div></div>
+        <div className="nl-nav-league"><span className="nl-initial">{initials(league.name)}</span><div><strong>{league.name}</strong><span className="nl-eyebrow">{phaseLabel(shownPhase)}</span></div></div>
         {groups.map(group => navGroup(group.id, group.title, group.items))}
         {recordGroup}
         {!native && <Link className="nl-back" href={leagueDashboardHref(league.id)}><BarChart3 size={16} aria-hidden /> {tNl('nativeLeague.sidebar.leagueDashboard')}</Link>}
@@ -429,13 +486,15 @@ export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importAct
     <div className="nl-main">
       {!shell.embedCenterOnly && <header className="nl-topbar"><button type="button" className="nl-viewing" onClick={openSwitcher}><span>{tNl('nativeLeague.topbar.viewing')}</span><strong>{league.name}</strong><ChevronDown size={14} aria-hidden /></button><button type="button" className="nl-search" onClick={openSwitcher}><Search size={16} aria-hidden /><span>{tNl('nativeLeague.topbar.jump')}</span><kbd>⌘K</kbd></button>{native ? <span className="nl-chip nl-accent">{tNl('nativeLeague.topbar.hostedBeta')}</span> : <span className="nl-chip nl-gold" data-testid="synced-league-topbar-chip">Synced from {hostLabel}</span>}<span className="nl-sport-week">{league.sport}{league.currentWeek ? ` · ${tNlVars('nativeLeague.topbar.week', { week: league.currentWeek })}` : ` · ${league.season ?? ''}`}</span></header>}
       <div className="nl-content">
-        <header className="nl-league-heading" data-compact={compactHeading ? 'true' : undefined} data-format={guillotineBanner ? 'guillotine' : zombieBanner ? 'zombie' : undefined} data-testid={guillotineBanner ? 'guillotine-league-banner' : zombieBanner ? 'zombie-league-banner' : undefined}>{zombieBanner && <img className="nl-zombie-art" src="/zombie/universe-outbreak.webp" alt="" aria-hidden />}{guillotineBanner && <img className="nl-guillotine-art" src="/artwork/tournaments/specialty/guillotine/assets/banner.svg" alt="" aria-hidden />}<span className="nl-heading-avatar"><LeagueMark src={currentView.imageUrl ?? league.logoUrl} letter={initials(league.name)} className="nl-heading-image" /></span><div className="nl-heading-name"><div className="nl-badges">{redraft ? <><span className="nl-chip nl-rd-chip" data-testid="redraft-season-chip">{tNl('nativeLeague.heading.redraft')}{league.season ? ` · ${league.season}` : ''}</span><span className="nl-chip nl-rd-sport-chip">{redraft.sportLabel}</span></> : native ? <span className="nl-chip nl-accent">{tNl('nativeLeague.heading.native')}</span> : null}{!native && <span className="nl-chip nl-gold" data-testid="synced-league-chip">Synced from {hostLabel}</span>}{zombieBanner &&<span className="nl-chip nl-zombie-chip">Zombie league</span>}{seasonClock && <span className="nl-chip nl-dyn-clock" data-testid="dynasty-season-clock" aria-label={`${tLang('dynastyEra.seasonClock.label')}: ${seasonClockText}`}>{seasonClockText}</span>}{guillotineBanner && <span className="nl-chip nl-guillotine-chip">Guilly</span>}{isCommissioner && <span className="nl-chip nl-gold">{tNl('nativeLeague.heading.commissioner')}</span>}</div><h1>{league.name}</h1>{guillotineBanner?.line && <p className="nl-guillotine-line" data-testid="guillotine-banner-line">{guillotineBanner.line}</p>}<p>{league.sport} · {league.season} · {tNlVars('nativeLeague.heading.teams', { count: league.teamCount })} · {savedScoring || league.scoring || league.format}</p><LeagueFormatFaqLink league={league} />{!native && <div className="nl-synced-bar" data-testid="synced-league-bar">{hostSource ? <a className="nl-button nl-synced-open" href={hostSource.href} target="_blank" rel="noopener noreferrer">{hostSource.label} ↗</a> : null}{importActions}{hostMode?.description ? <p className="nl-synced-note">{hostMode.description}</p> : null}</div>}</div><button type="button" className="nl-button" aria-label={tNl('nativeLeague.heading.leagueSettings')} onClick={onOpenSettings}><Settings size={16} aria-hidden /><span>{tNl('nativeLeague.heading.leagueSettings')}</span></button>{rdFacts ? compactHeading ? <span className="nl-rd-week" data-testid="redraft-week-pill">{rdWeekLabel}</span> : <RedraftSeasonTrack phase={phase} facts={rdFacts} /> : <ol className="nl-phase" aria-label={tNl('nativeLeague.phase.aria')}>{(survivor ? ['Setup', 'Draft', 'Island', 'Finale', 'Complete'] : ['Setup', 'Draft', 'Regular season', 'Playoffs', 'Offseason']).map(label => <li key={label} aria-current={(survivor ? ({ 'Regular season': 'Island', Playoffs: 'Finale', Offseason: 'Complete' } as Record<string, string>)[phase] ?? phase : phase) === label ? 'step' : undefined}>{phaseLabel(label)}</li>)}</ol>}</header>
+        <header className={`nl-league-heading${zombieBanner ? ' af-draft-dark' : ''}`} data-compact={compactHeading ? 'true' : undefined} data-format={guillotineBanner ? 'guillotine' : zombieBanner ? 'zombie' : undefined} data-testid={guillotineBanner ? 'guillotine-league-banner' : zombieBanner ? 'zombie-league-banner' : undefined}>{zombieBanner && <img className="nl-zombie-art" src="/zombie/universe-outbreak.webp" alt="" aria-hidden />}{guillotineBanner && <img className="nl-guillotine-art" src="/artwork/tournaments/specialty/guillotine/assets/banner.svg" alt="" aria-hidden />}<span className="nl-heading-avatar"><LeagueMark src={currentView.imageUrl ?? league.logoUrl} letter={initials(league.name)} className="nl-heading-image" /></span><div className="nl-heading-name"><div className="nl-badges">{redraft ? <><span className="nl-chip nl-rd-chip" data-testid="redraft-season-chip">{tNl('nativeLeague.heading.redraft')}{league.season ? ` · ${league.season}` : ''}</span><span className="nl-chip nl-rd-sport-chip">{redraft.sportLabel}</span></> : native ? <span className="nl-chip nl-accent">{tNl('nativeLeague.heading.native')}</span> : null}{!native && <span className="nl-chip nl-gold" data-testid="synced-league-chip">Synced from {hostLabel}</span>}{zombieBanner &&<span className="nl-chip nl-zombie-chip">Zombie league</span>}{seasonClock && <span className="nl-chip nl-dyn-clock" data-testid="dynasty-season-clock" aria-label={`${tLang('dynastyEra.seasonClock.label')}: ${seasonClockText}`}>{seasonClockText}</span>}{guillotineBanner && <span className="nl-chip nl-guillotine-chip">Guilly</span>}{isCommissioner && <span className="nl-chip nl-gold">{tNl('nativeLeague.heading.commissioner')}</span>}{headingBadges}</div><h1>{league.name}</h1>{guillotineBanner?.line && <p className="nl-guillotine-line" data-testid="guillotine-banner-line">{guillotineBanner.line}</p>}<p>{league.sport} · {league.season} · {tNlVars('nativeLeague.heading.teams', { count: league.teamCount })} · {headerScoringLabel(league.sport, savedScoring || league.scoring) || league.format}</p>{!compactHeading && <LeagueFormatFaqLink league={league} />}{!native && <div className="nl-synced-bar" data-testid="synced-league-bar">{hostSource ? <a className="nl-button nl-synced-open" href={hostSource.href} target="_blank" rel="noopener noreferrer">{hostSource.label} ↗</a> : null}{importActions}{hostMode?.description ? <p className="nl-synced-note">{hostMode.description}</p> : null}</div>}{!native && headingExtras}</div>{compactHeading && <LeagueFormatFaqLink league={league} iconOnly className="nl-button nl-faq-icon" />}{memberMenu?.length ? <div className="nl-member-menu-wrap" ref={memberMenuRef}><button type="button" className="nl-button" aria-haspopup="menu" aria-expanded={memberMenuOpen} aria-label={tOr(tNl, 'league.header.leagueMenu', 'League menu')} onClick={() => setMemberMenuOpen(open => !open)} data-testid="workspace-member-gear"><Settings size={16} aria-hidden /><span>{tNl('nativeLeague.heading.leagueSettings')}</span><ChevronDown size={14} aria-hidden /></button>{memberMenuOpen ? <div className="nl-member-menu" role="menu" data-testid="member-league-gear-menu">{memberMenu.map(item => <button key={item.id} type="button" role="menuitem" data-testid={`member-gear-${item.id}`} onClick={() => { setMemberMenuOpen(false); item.onSelect() }}><strong>{item.title}</strong><span>{item.sub}</span></button>)}</div> : null}</div> : <button type="button" className="nl-button" aria-label={tNl('nativeLeague.heading.leagueSettings')} onClick={onOpenSettings}><Settings size={16} aria-hidden /><span>{tNl('nativeLeague.heading.leagueSettings')}</span></button>}{rdFacts ? compactHeading ? <span className="nl-rd-week" data-testid="redraft-week-pill">{rdWeekLabel}</span> : <RedraftSeasonTrack phase={shownPhase} facts={rdFacts} /> : <ol className="nl-phase" aria-label={tNl('nativeLeague.phase.aria')}>{(survivor ? ['Setup', 'Draft', 'Island', 'Finale', 'Complete'] : guilly ? GUILLY_PHASES : ['Setup', 'Draft', 'Regular season', 'Playoffs', 'Offseason']).map(label => <li key={label} aria-current={(survivor ? ({ 'Regular season': 'Island', Playoffs: 'Finale', Offseason: 'Complete' } as Record<string, string>)[phase] ?? phase : shownPhase) === label ? 'step' : undefined}>{phaseLabel(label)}</li>)}</ol>}</header>
         <label className="nl-section-picker"><span>{tNl('nativeLeague.section.label')}</span><select aria-label={tNl('nativeLeague.section.aria')} value={activeTab} onChange={event => choose(event.target.value)}>{!leaves.some(item => item.id === activeTab) && <option value={activeTab}>{tNl('nativeLeague.section.current')}</option>}{groups.flatMap(group => group.id === 'league'
           ? group.items.map(item => <optgroup key={item.children[0].id} label={item.label}>{item.children.map(child => <option key={child.id} value={child.id}>{child.label}</option>)}</optgroup>)
           : [<optgroup key={group.id} label={group.title}>{group.items.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</optgroup>])}</select></label>
         <nav className="nl-mobile-tabs" aria-label={tNl('nativeLeague.section.tabsAria')}>{primary.map(item => <button key={item.children[0].id} type="button" aria-current={item.children.some(child => child.id === activeTab) ? 'page' : undefined} onClick={() => openTop(item)}>{item.label}</button>)}</nav>
         {subTabs}
-        <div className="nl-tab-content" data-view={activeTab}>
+        {/* A zombie league's content sits on a dark scene in every mode: af-draft-dark opts it out of the global light-mode
+            colour remap (app/globals.css), and zombie-workspace.css gives it the dark tokens (2026-11-23). */}
+        <div className={`nl-tab-content${zombieBanner ? ' af-draft-dark' : ''}`} data-view={activeTab}>
           {zombieBanner && <div className="nl-zombie-scene" aria-label="Zombie league section" data-testid="zombie-section-scene">
             <span className="nl-zombie-scene-kicker">Zombie league · {league.sport}</span>
             <strong>{zombieScenes[activeTab]?.label ?? tabs.find(tab => tab.id === activeTab)?.label ?? 'Outbreak headquarters'}</strong>
@@ -455,16 +514,19 @@ export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importAct
       tap from a bottom bar during Setup would do that before managers have joined. Setup opens
       Draft HQ instead, which says what is missing and carries the explicit "Enter" button.
     */}
-    {!shell.embedCenterOnly && <nav className="nl-bottom-nav" aria-label={tNl('nativeLeague.bottom.aria')}>{[homeLeafId, draftSlot ? 'draft' : 'matchups', 'roster', 'waivers', 'league_chat'].map((id, index) => {
-      const item = leaves.find(row => row.id === id) ?? (index === 3 ? leaves.find(row => row.id === 'players') : undefined)
+    {!shell.embedCenterOnly && <nav className="nl-bottom-nav" aria-label={tNl('nativeLeague.bottom.aria')}>{[homeLeafId, draftSlot ? 'draft' : 'matchups', 'roster', 'waivers'].map((id, index) => {
+      const item = bottomLeaf(id) ?? (index === 3 ? leaves.find(row => row.id === 'players') : undefined)
       if (!item) return null
       const Icon = icons[item.icon as keyof typeof icons] ?? Home
       const label = id === 'draft' ? tNl('nativeLeague.bottom.draft') : tNl(`nativeLeague.bottom.${BOTTOM_NAV_KEYS[index]}`)
       if (id === 'draft' && phase === 'Draft') return <Link key={id} href={`/league/${encodeURIComponent(league.id)}/draft`} data-testid="nl-bottom-nav-draft-room"><Icon size={22} aria-hidden /><span>{label}</span></Link>
       return <button key={id} type="button" aria-current={activeTab === item.id ? 'page' : undefined} onClick={() => choose(item.id)} data-testid={id === 'draft' ? 'nl-bottom-nav-draft-hq' : undefined}><Icon size={22} aria-hidden /><span>{label}</span></button>
     })}</nav>}
-    <dialog ref={switcherRef} className="nl-switcher" onCancel={() => setSwitcherOpen(false)} onClose={() => setSwitcherOpen(false)} aria-label={tNl('nativeLeague.switcher.aria')}>
+    {/* A click outside the box (on the backdrop) closes it (owner, 2026-11-28: "what if i changed my mind"). A
+        backdrop click targets the dialog itself, outside its box; a click inside lands on a child or in the padding. */}
+    <dialog ref={switcherRef} className="nl-switcher" onCancel={() => setSwitcherOpen(false)} onClose={() => setSwitcherOpen(false)} onClick={event => { if (event.target !== event.currentTarget) return; const r = event.currentTarget.getBoundingClientRect(); if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) setSwitcherOpen(false) }} aria-label={tNl('nativeLeague.switcher.aria')}>
       <div className="nl-switcher-title"><span className="nl-switcher-brand" aria-hidden>AF</span><h2>{tNl('nativeLeague.switcher.title')}</h2><button type="button" onClick={() => setSwitcherOpen(false)} aria-label={tNl('nativeLeague.switcher.close')}><X aria-hidden /></button></div>
+      <div className="nl-switcher-actions" data-testid="nl-switcher-actions"><Link className="nl-button nl-primary" href="/create-league">{tNl('nativeLeague.switcher.createLeague')}</Link><Link className="nl-button" href="/import">{tNl('nativeLeague.switcher.importLeague')}</Link></div>
       <label className="nl-switcher-search"><Search size={18} aria-hidden /><input ref={searchRef} autoFocus value={query} onChange={event => setQuery(event.target.value)} placeholder={tNl('nativeLeague.switcher.search')} aria-label={tNl('nativeLeague.switcher.search')} /></label>
       <div className="nl-switcher-filters" aria-label={tNl('nativeLeague.switcher.filtersAria')}>{['All', 'On AF', 'Synced', 'Live'].map(value => <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}>{value === 'All' ? tNlVars('nativeLeague.switcher.filterAll', { count: leagues.length }) : tOr(tNl, SWITCHER_FILTER_KEYS[value] ? `nativeLeague.switcher.filter.${SWITCHER_FILTER_KEYS[value]}` : null, value)}</button>)}</div>
       <div className="nl-switcher-list">{switcherRows.length ? SWITCHER_GROUP_ORDER.map(group => {
@@ -472,7 +534,6 @@ export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importAct
         if (!rows.length) return null
         return <section key={group} className="nl-switcher-group" data-group={group} aria-label={groupTitle[group]}><h3>{groupTitle[group]}</h3>{rows.map(({ row, view }) => leagueTile(row, true, () => setSwitcherOpen(false), view))}</section>
       }) : <p role="status">{tNl('nativeLeague.switcher.noMatch')}</p>}</div>
-      <footer><Link className="nl-button nl-primary" href="/create-league">{tNl('nativeLeague.switcher.createLeague')}</Link><Link className="nl-button" href="/import">{tNl('nativeLeague.switcher.importLeague')}</Link></footer>
     </dialog>
   </div>
 }

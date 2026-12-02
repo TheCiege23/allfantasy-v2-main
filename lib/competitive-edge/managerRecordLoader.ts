@@ -62,7 +62,9 @@ export async function loadLeagueManagerRecords(input: LoadLeagueManagerRecordsIn
    * you) is now held for five minutes per viewer (`lib/decision-os/manager-records-os`). ⚠ Membership is proved above
    * on EVERY call, before the cache is read; the plan gate stays in the caller; and the entry is per viewer because
    * your own FAAB is found through your roster (`waiverEdgeLoader.ts`), so one viewer's view is never another's. A
-   * single team's record and the commissioner's whole directory still build live. An unavailable result is not cached.
+   * single team's record and the commissioner's whole directory read through the feed too (see below; "still build
+   * live" here was stale since 2026-11-21 — only the viewer's OWN team, and a call with `now`, build live). An
+   * unavailable result is not cached.
    */
   if (!input.now) {
     const { loadViewerManagerRecords } = await import('@/lib/decision-os/manager-records-os')
@@ -202,8 +204,20 @@ export async function readTradeSituation(
   }
   const ids = [...new Set(trades.flatMap((t) => t.sides.flatMap((s) => s.playersIn.flatMap((p) => (p.playerId ? [p.playerId] : [])))))]
   const ages = new Map<string, number | null>()
-  for (let i = 0; i < ids.length; i += 1000) {
-    const rows = await prisma.sportsPlayer.findMany({ where: { sleeperId: { in: ids.slice(i, i + 1000) } }, select: { sleeperId: true, age: true } })
+  /*
+   * 🛑 AGES ARE READ IN THE LEAGUE'S SPORT, OR NOT AT ALL. Sleeper reuses ids across sports — NFL
+   * 1466 is Travis Kelce (37), NBA 1466 is JaVale McGee — so an unscoped read dates a trade's
+   * players by whichever row is fresher. With no league to name the sport, no ages: the record
+   * loses that line rather than printing a stranger's age.
+   */
+  const sport = leagueId
+    ? await prisma.league
+        .findUnique({ where: { id: leagueId }, select: { sport: true } })
+        .then((l) => (l?.sport ? String(l.sport).toUpperCase() : null))
+        .catch(() => null)
+    : null
+  for (let i = 0; sport && i < ids.length; i += 1000) {
+    const rows = await prisma.sportsPlayer.findMany({ where: { sport, sleeperId: { in: ids.slice(i, i + 1000) } }, select: { sleeperId: true, age: true } })
     for (const r of rows) if (r.sleeperId && !ages.has(r.sleeperId)) ages.set(r.sleeperId, r.age ?? null)
   }
   // What each trade's sides were worth on the league's values when it happened — the commissioner audit's rows.

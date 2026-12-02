@@ -162,7 +162,10 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
     idp: ['NFL', 'NCAAF'],
     salary_cap: ALL_SPORTS,
     devy: ['NFL', 'NCAAF'],
-    c2c: ['NFL', 'NCAAF', 'NCAAB'],
+    // 2026-11-24 (owner's decision): C2C is an NFL or NBA league with a college lineup, the engine that scores
+    // both sides. A college-sport C2C league drafted no pro players at all, so big C2C leagues now run on NFL /
+    // NBA, sized by the pro player pool rather than the real league.
+    c2c: ['NFL', 'NBA'],
     /*
      * Only sports whose weekly finalizer can run. A guillotine league needs a completed week
      * before it can eliminate a roster. This list controls both the wizard and create API.
@@ -177,10 +180,12 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
   },
   allowedDraftTypesByConcept: {
     // A slow Redraft is a snake draft with a longer pick clock, not a create API draft type.
-    redraft: ['snake', 'linear', 'auction', 'mock_draft', 'offline', 'auto'],
-    pirate: ['snake', 'linear', 'auction', 'mock_draft', 'offline', 'auto'],
+    // Mock drafts are not a league: every league's draft room has its own mock draft, so
+    // `mock_draft` is not offered at create (it only ever built a real snake draft).
+    redraft: ['snake', 'linear', 'auction', 'offline', 'auto'],
+    pirate: ['snake', 'linear', 'auction', 'offline', 'auto'],
     dynasty: ['snake', 'linear', 'auction', 'offline', 'auto'],
-    keeper: ['snake', 'linear', 'auction', 'slow_draft', 'mock_draft', 'offline', 'auto', 'team'],
+    keeper: ['snake', 'linear', 'auction', 'slow_draft', 'offline', 'auto', 'team'],
     best_ball: ['snake', 'linear', 'auction', 'offline', 'auto'],
     idp: ['snake', 'linear', 'auction', 'offline', 'auto'],
     salary_cap: ['auction'],
@@ -197,12 +202,12 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
   allowedScoringPresetsByConceptSport: {
     redraft: {
       NFL: ['fb_half_ppr', 'fb_ppr', 'fb_standard', 'fb_espn_ppr', 'fb_sleeper_ppr'],
-      NBA: ['nba_points', 'nba_8cat', 'nba_9cat', 'nba_9cat_roto'],
-      MLB: ['mlb_points', 'mlb_5x5_each', 'mlb_5x5_most', 'mlb_5x5_roto', 'mlb_6x6_each', 'mlb_6x6_most', 'mlb_6x6_roto'],
-      NHL: ['nhl_points', 'nhl_cats_each', 'nhl_cats_most', 'nhl_cats_roto'],
+      NBA: ['nba_points', 'nba_big_premium', 'nba_8cat', 'nba_9cat', 'nba_9cat_roto'],
+      MLB: ['mlb_points', 'mlb_c_premium', 'mlb_5x5_each', 'mlb_5x5_most', 'mlb_5x5_roto', 'mlb_6x6_each', 'mlb_6x6_most', 'mlb_6x6_roto'],
+      NHL: ['nhl_points', 'nhl_d_premium', 'nhl_cats_each', 'nhl_cats_most', 'nhl_cats_roto'],
       NCAAF: ['ncaaf_half_ppr', 'ncaaf_ppr', 'ncaaf_standard'],
-      NCAAB: ['ncaab_points'],
-      SOCCER: ['soc_points'],
+      NCAAB: ['ncaab_points', 'ncaab_big_premium'],
+      SOCCER: ['soc_points', 'soc_def_premium'],
     },
     pirate: {
       NFL: ['fb_half_ppr', 'fb_ppr', 'fb_standard', 'fb_espn_ppr', 'fb_sleeper_ppr'],
@@ -212,21 +217,21 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
     },
     dynasty: {
       NFL: ['fb_half_ppr', 'fb_ppr', 'fb_superflex', 'fb_espn_ppr', 'fb_sleeper_ppr', 'fb_standard'],
-      NBA: ['nba_points', 'nba_8cat', 'nba_9cat', 'nba_9cat_roto'],
-      MLB: ['mlb_points', 'mlb_5x5_each', 'mlb_5x5_most', 'mlb_5x5_roto', 'mlb_6x6_each', 'mlb_6x6_most', 'mlb_6x6_roto'],
-      NHL: ['nhl_points', 'nhl_cats_each', 'nhl_cats_most', 'nhl_cats_roto'],
+      NBA: ['nba_points', 'nba_big_premium', 'nba_8cat', 'nba_9cat', 'nba_9cat_roto'],
+      MLB: ['mlb_points', 'mlb_c_premium', 'mlb_5x5_each', 'mlb_5x5_most', 'mlb_5x5_roto', 'mlb_6x6_each', 'mlb_6x6_most', 'mlb_6x6_roto'],
+      NHL: ['nhl_points', 'nhl_d_premium', 'nhl_cats_each', 'nhl_cats_most', 'nhl_cats_roto'],
       NCAAF: ['ncaaf_half_ppr', 'ncaaf_ppr'],
-      NCAAB: ['ncaab_points'],
-      SOCCER: ['soc_points'],
+      NCAAB: ['ncaab_points', 'ncaab_big_premium'],
+      SOCCER: ['soc_points', 'soc_def_premium'],
     },
     keeper: {
       NFL: ['fb_half_ppr', 'fb_ppr', 'fb_standard', 'fb_espn_ppr', 'fb_sleeper_ppr'],
-      NBA: ['nba_points', 'nba_8cat', 'nba_9cat', 'nba_9cat_roto'],
-      MLB: ['mlb_points', 'mlb_5x5_each', 'mlb_5x5_most', 'mlb_5x5_roto', 'mlb_6x6_each', 'mlb_6x6_most', 'mlb_6x6_roto'],
-      NHL: ['nhl_points', 'nhl_cats_each', 'nhl_cats_most', 'nhl_cats_roto'],
+      NBA: ['nba_points', 'nba_big_premium', 'nba_8cat', 'nba_9cat', 'nba_9cat_roto'],
+      MLB: ['mlb_points', 'mlb_c_premium', 'mlb_5x5_each', 'mlb_5x5_most', 'mlb_5x5_roto', 'mlb_6x6_each', 'mlb_6x6_most', 'mlb_6x6_roto'],
+      NHL: ['nhl_points', 'nhl_d_premium', 'nhl_cats_each', 'nhl_cats_most', 'nhl_cats_roto'],
       NCAAF: ['ncaaf_half_ppr', 'ncaaf_ppr', 'ncaaf_standard'],
-      NCAAB: ['ncaab_points'],
-      SOCCER: ['soc_points'],
+      NCAAB: ['ncaab_points', 'ncaab_big_premium'],
+      SOCCER: ['soc_points', 'soc_def_premium'],
     },
     best_ball: {
       NFL: ['fb_half_ppr', 'fb_ppr', 'fb_espn_ppr', 'fb_sleeper_ppr', 'fb_standard'],
@@ -256,6 +261,7 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
     },
     c2c: {
       NFL: ['fb_half_ppr', 'fb_superflex'],
+      NBA: ['nba_points'],
       NCAAF: ['ncaaf_half_ppr'],
       NCAAB: ['ncaab_points'],
     },
@@ -353,9 +359,11 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
       NCAAB: [4, 6, 8, 10, 12, 14, 16],
       SOCCER: [4, 6, 8, 10, 12, 14, 16],
     },
+    // IDP joined the big-league sizes 2026-11-24: the owner's Road To Glory commissioner runs a 140-team NCAAF
+    // and a 34-team NFL IDP league. NFL stops at the real league (32; an import keeps its own size), college as dynasty.
     idp: {
-      NFL: [8, 10, 12, 14, 16],
-      NCAAF: [8, 10, 12, 14, 16],
+      NFL: NFL_PRO_BOUND_EVEN_TEAM_COUNTS,
+      NCAAF: DYNASTY_CREATE_TEAM_COUNTS,
     },
     salary_cap: {
       NFL: [8, 10, 12, 14, 16],
@@ -380,7 +388,9 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
       NCAAF: DYNASTY_CREATE_TEAM_COUNTS.filter((n) => n <= NCAAF_DEVY_MAX_TEAMS),
     },
     c2c: {
-      NFL: NFL_PRO_BOUND_EVEN_TEAM_COUNTS,
+      // From 8 teams up to what the pro player pool can fill (the supply check trims the list).
+      NFL: DYNASTY_CREATE_TEAM_COUNTS.filter((n) => n >= 8),
+      NBA: DYNASTY_CREATE_TEAM_COUNTS.filter((n) => n >= 8),
       NCAAF: DYNASTY_CREATE_TEAM_COUNTS,
       NCAAB: DYNASTY_CREATE_TEAM_COUNTS,
     },

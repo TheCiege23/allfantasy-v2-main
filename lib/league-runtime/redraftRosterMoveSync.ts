@@ -6,6 +6,7 @@ import { findSportsPlayerByLeagueId } from '@/lib/player-identity/findSportsPlay
 import { isDynastyFamilyLeague } from '@/lib/redraft/offseason/carryDynastyRosters'
 import { slotTypeFor } from './redraftSlotType'
 import { isFantraxProspectId, nhlProspectRosterMeta } from '@/lib/waiver-wire/nhlProspectFreeAgency'
+import { isSoccerYouthFreeAgentId, soccerYouthRosterMeta } from '@/lib/waiver-wire/soccerYouthFreeAgency'
 
 /**
  * Carry a NATIVE roster move (waiver award, free-agent add/drop, trade) into `RedraftRosterPlayer`.
@@ -56,6 +57,11 @@ async function resolvePlayerMeta(db: Db, sport: string, playerId: string): Promi
   // SportsPlayer row; his name, position and club come from the stored Fantrax universe.
   if (sport.toUpperCase() === 'NHL' && isFantraxProspectId(playerId)) {
     const meta = await nhlProspectRosterMeta(db as never, playerId).catch(() => null)
+    if (meta) return meta
+  }
+  // A SOCCER academy prospect (`apifootball:<id>`): name, position and academy club from the stored youth pool.
+  if (sport.toUpperCase() === 'SOCCER' && isSoccerYouthFreeAgentId(playerId)) {
+    const meta = await soccerYouthRosterMeta(db as never, playerId).catch(() => null)
     if (meta) return meta
   }
   const row = await db.sportsPlayer
@@ -128,9 +134,9 @@ export async function planRedraftRosterMoveWrites(
 
   const league = await db.league.findUnique({
     where: { id: input.leagueId },
-    select: { platform: true, sport: true, leagueType: true, isDynasty: true },
+    select: { platform: true, settings: true, sport: true, leagueType: true, isDynasty: true },
   })
-  if (!league || resolveWriteAuthority(league.platform) !== 'NATIVE') return []
+  if (!league || resolveWriteAuthority(league) !== 'NATIVE') return []
   const sport = String(league.sport ?? 'NFL')
 
   const rosterIds = [...new Set(moves.flatMap((m) => [m.fromRosterId, m.toRosterId]).filter(Boolean))] as string[]
@@ -159,7 +165,7 @@ export async function planRedraftRosterMoveWrites(
     const fromRow = fromRedraft
       ? await db.redraftRosterPlayer.findFirst({
           where: { rosterId: fromRedraft, playerId: move.playerId, droppedAt: null },
-          select: { id: true, position: true },
+          select: { id: true, position: true, playerName: true, team: true, sport: true, injuryStatus: true, byeWeek: true, isKept: true },
         })
       : null
 
@@ -191,14 +197,31 @@ export async function planRedraftRosterMoveWrites(
     }
 
     if (fromRow) {
-      // A trade moves the row, as `lib/redraft/tradeSettlement.ts` does, so its history travels with it.
+      /*
+       * 🛑 THE ROW USED TO MOVE, WHICH ERASED WHO HELD HIM BEFORE. Re-scoring a week played before the move
+       * then credited the new team with it. The old row is closed and a new one opened at the same instant,
+       * as `lib/redraft/tradeSettlement.ts` does, so every past week keeps the roster that played it.
+       */
+      const at = new Date()
       writes.push(db.redraftRosterPlayer.updateMany({
         where: { id: fromRow.id, droppedAt: null },
+        data: { droppedAt: at },
+      }))
+      writes.push(db.redraftRosterPlayer.create({
         data: {
           rosterId: toRedraft,
-          acquisitionType: input.acquisitionType,
+          playerId: move.playerId,
+          playerName: fromRow.playerName,
+          position: fromRow.position,
+          team: fromRow.team,
+          sport: fromRow.sport,
           slotType: slotTypeFor(toData, move.playerId, fromRow.position),
           isLocked: false,
+          injuryStatus: fromRow.injuryStatus,
+          byeWeek: fromRow.byeWeek,
+          isKept: fromRow.isKept,
+          addedAt: at,
+          acquisitionType: input.acquisitionType,
         },
       }))
       continue

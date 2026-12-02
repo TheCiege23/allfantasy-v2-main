@@ -37,11 +37,13 @@ export async function buildDynastyContextForChimmy(
   const parts: string[] = [
     '[DYNASTY MODE CONTEXT - for explanation only; you never enforce roster, scoring, playoff, or draft order rules]',
     `League is dynasty (or Devy/C2C). Roster format: ${dynasty.rosterFormatType}. Scoring: ${dynasty.scoringPresetName}. Playoffs: ${dynasty.playoffTeamCount} teams. Regular season: ${dynasty.regularSeasonWeeks} weeks.`,
-    `Rookie draft: ${dynasty.rookieDraftRounds} rounds, ${dynasty.rookieDraftType}, order method: ${dynasty.rookiePickOrderMethod}. Non-playoff teams use reverse Max PF (anti-tank) when enabled: ${dynasty.useMaxPfForNonPlayoff}.`,
+    // The rookie order itself comes from the Draft tab's rookie-order setting (worst-to-first or lowest
+    // Max PF). `useMaxPfForNonPlayoff` is written at creation and read by nothing, so it is not quoted.
+    `Rookie draft: ${dynasty.rookieDraftRounds} rounds, ${dynasty.rookieDraftType}, order method: ${dynasty.rookiePickOrderMethod}.`,
   ]
   if (taxi) {
     parts.push(
-      `Taxi: ${taxi.taxiSlotCount} slots, eligibility: ${taxi.taxiEligibilityYears === 1 ? 'rookies only' : taxi.taxiEligibilityYears === 2 ? 'rookies + 2nd year' : 'rookies + 2nd + 3rd'}, lock: ${taxi.taxiLockBehavior}, scoring on taxi: ${taxi.taxiScoringOn}. Taxi is for stashing eligible young/pro prospects; Devy is for college/prospect rights in Devy or C2C.`
+      `Taxi: ${taxi.taxiSlotCount} slots, eligibility: ${taxi.taxiEligibilityYears === 1 ? 'rookies only' : taxi.taxiEligibilityYears === 2 ? 'rookies + 2nd year' : 'rookies + 2nd + 3rd'}, lock: ${taxi.taxiLockBehavior}. Taxi players score no points; they count only once moved into the starting lineup. Taxi is for stashing eligible young/pro prospects; Devy is for college/prospect rights in Devy or C2C.`
     )
   }
   // The one taxi fact that is enforced, not explained: a save that breaks it is refused.

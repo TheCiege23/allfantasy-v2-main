@@ -4,6 +4,7 @@
  * - PATCH /api/leagues/[leagueId]/settings (section + updates)
  */
 
+import { ownerHasAfCommissionerPlan } from '@/lib/stat-corrections/applyStatCorrections'
 import { ALLOW_MULTI_TEAM_MANAGERS_SETTINGS_KEY, multiTeamManagersSupported } from '@/lib/league/multiTeamManagers'
 import { MAX_NATIVE_TEAMS } from '@/lib/league/teamCountLimits'
 import { NextResponse } from 'next/server'
@@ -56,6 +57,8 @@ import { parsePickTermsRule, PICK_TERMS_KEY, PICK_TERMS_RULE_KEY } from '@/lib/l
 import { parseTaxiStealingRule, readTaxiStealingRule, TAXI_STEAL_CLAIMS_KEY, TAXI_STEALING_KEY } from '@/lib/taxi/taxiStealing'
 import { parseTiebreakerOrder, TIEBREAKER_ORDER_KEY, type TiebreakerKey } from '@/lib/standings/tiebreakerOrder'
 import { keeperRuleSettingsRefusal } from '@/lib/keeper/keeperRuleGate'
+import { readKeeperAutoBoard } from '@/lib/keeper/keeperAutoBoardSetting'
+import { applyKeeperDeadlineToOpenWindow } from '@/lib/keeper/keeperDeadline'
 import {
   DAILY_WAIVER_PRIOR_PROCESSING_SETTINGS_KEY,
   DAILY_WAIVER_SCHEDULE_SETTINGS_KEY,
@@ -69,7 +72,9 @@ import {
   type PriorWaiverProcessing,
 } from '@/lib/waivers/dailyWaiverSchedule'
 import { upsertLeagueWaiverSettings } from '@/lib/waiver-wire/settings-service'
+import { WAIVER_EXTRAS_SETTINGS_KEY, anyWaiverExtraOn, parseWaiverExtras, readWaiverExtras, type WaiverExtras } from '@/lib/waivers/waiverExtras'
 import { syncTaxiSlotsToDynastyConfig } from '@/lib/taxi/taxiSlotsSync'
+import { syncTaxiEligibilityToDynastyConfig } from '@/lib/taxi/taxiEligibilitySync'
 import { parseWaiverEngineConfig } from '@/lib/waiver-wire/waiver-engine-config'
 import {
   HUB_WAIVER_OPTION_KEYS,
@@ -80,11 +85,6 @@ import {
 } from '@/lib/waiver-wire/hub-waiver-options'
 import { isSurvivorLeague } from '@/lib/survivor/SurvivorLeagueConfig'
 import { refreshLeagueWaiverNextRunAt } from '@/lib/waiver-wire/waiver-state-service'
-import {
-  PROSPECT_STASH_UNAVAILABLE_CODE,
-  PROSPECT_STASH_UNAVAILABLE_MESSAGE,
-  isTaxiIncreaseRefused,
-} from '@/lib/league-creation/prospectStashPolicy'
 import { readChampionshipLength } from '@/lib/playoff-runtime/playoffRoundWeeks'
 import {
   PLAYOFF_SERIES_SETTINGS_KEY,
@@ -106,7 +106,7 @@ import { planSeasonPlayoffStartSync, type PlayoffStartSyncPlan } from '@/lib/sch
 import { applySeasonPlayoffStartSync, loadCurrentSeasonForPlayoffSync } from '@/lib/schedule-runtime/seasonPlayoffStartSyncApply'
 import { MID_SEASON_CONFIRMATION_CODE, hasMidSeasonConfirmation } from '@/lib/league/midSeasonConfirmation'
 import { resizedPlayoffColumns } from '@/lib/league-defaults/redraftPlayoffFit'
-import { ODD_TEAM_MEDIAN_LEAGUE_TYPES, isOddTeamCount, oddTeamCountNeedsAfCommissioner } from '@/lib/league/oddTeamLeagues'
+import { ODD_TEAM_MEDIAN_LEAGUE_TYPES, isOddTeamCount, oddPlayoffFieldNeedsAfCommissioner, oddTeamCountNeedsAfCommissioner, oddTeamGateLeagueWord } from '@/lib/league/oddTeamLeagues'
 import { EXTRA_MATCHUP_SETTINGS_KEY, parseExtraMatchupSettings, readExtraMatchupSettings } from '@/lib/redraft/oddTeamExtraMatchupRules'
 import { REDRAFT_SEASON_STATUS } from '@/lib/redraft/seasonStatus'
 import { readThirdPlaceGameEnabled, THIRD_PLACE_GAME_SETTINGS_KEY } from '@/lib/playoff-runtime/thirdPlaceGame'
@@ -414,24 +414,33 @@ export async function executeLeagueSettingsPatch(
     return jsonError('AF Commissioner or AF Supreme is required for Commissioner Intelligence and League Helper settings.', 403)
   }
 
-  // A pre-draft resize to an odd keeper size is the same AF Commissioner option creation offers
-  // (lib/league/oddTeamLeagues.ts). Redraft odd sizes stay free.
+  // A pre-draft resize to an odd redraft or keeper size is the same AF Commissioner option creation
+  // offers (lib/league/oddTeamLeagues.ts; redraft gated by the owner 2026-11-25).
   if (body.leagueSize != null && Number(body.leagueSize) !== league.leagueSize &&
       oddTeamCountNeedsAfCommissioner(league.leagueType, Number(body.leagueSize)) && !hasSub) {
     return NextResponse.json(
       {
-        error: `A ${Number(body.leagueSize)}-team keeper league is part of AF Commissioner. Choose an even team count or upgrade.`,
+        error: `A ${Number(body.leagueSize)}-team ${oddTeamGateLeagueWord(league.leagueType)}league is part of AF Commissioner. Choose an even team count or upgrade.`,
         code: 'ODD_TEAM_COUNT_REQUIRES_AF_COMMISSIONER',
       },
       { status: 403 },
     )
   }
 
-  // ⚠ 7- and 9-team playoff brackets are NOT a paid feature. They were refused here without
-  // AF Commissioner, but the bracket engine seeds any field the same way — pad to the next power
-  // of two and hand the top seeds first-round byes (canonicalNflRedraftPlayoffRuntime) — so a
-  // 7-team bracket is built exactly like the free 6-team one. Running a league is free; only the
-  // league-size bound below applies.
+  // Odd redraft playoff fields (3, 5, 7, 9…) are AF Commissioner since 2026-11-25 — the owner's
+  // knowing reversal of the Oct 15 "brackets are free" rule (lib/league/oddTeamLeagues.ts). The
+  // bracket engine still builds any field (pad to a power of two, byes to top seeds); this gates
+  // only CHOOSING a new odd field, so a league keeps a size it already has.
+  if (body.playoffTeams != null && oddPlayoffFieldNeedsAfCommissioner(league.leagueType, Number(body.playoffTeams)) &&
+      Number(body.playoffTeams) !== league.playoffTeams && !hasSub) {
+    return NextResponse.json(
+      {
+        error: `A ${Number(body.playoffTeams)}-team playoff field is part of AF Commissioner. Choose an even number or upgrade.`,
+        code: 'ODD_PLAYOFF_TEAMS_REQUIRES_AF_COMMISSIONER',
+      },
+      { status: 403 },
+    )
+  }
 
   if (body.timezone != null) {
     const tz = String(body.timezone)
@@ -442,13 +451,6 @@ export async function executeLeagueSettingsPatch(
     return jsonError('Invalid sport', 400)
   }
 
-  // NHL / MLB have no prospect pool: the Taxi squad section may keep or lower `taxiSlots`, never grow it.
-  if (body.taxiSlots != null && isTaxiIncreaseRefused(String(league.sport ?? ''), Number(body.taxiSlots), Number(league.taxiSlots ?? 0))) {
-    return NextResponse.json(
-      { error: PROSPECT_STASH_UNAVAILABLE_MESSAGE, code: PROSPECT_STASH_UNAVAILABLE_CODE },
-      { status: 400 },
-    )
-  }
 
   // "Which games count" (lib/redraft/gamesCount.ts) rides in `sportConfig`: a bad mode, a best-N other
   // than 2 or 3, or a non-all mode outside NBA/NHL/MLB is refused here — before any write below. The
@@ -548,7 +550,7 @@ export async function executeLeagueSettingsPatch(
     const k = Number(body.keeperCount)
     if (!Number.isFinite(k) || k < 0 || k > 10) return jsonError('keeperCount must be 0–10', 400)
   }
-  const keeperRefusal = await keeperRuleSettingsRefusal(userId, body, { keeperConflictRule: league.keeperConflictRule, keeperMissedDeadlineRule: league.keeperMissedDeadlineRule })
+  const keeperRefusal = await keeperRuleSettingsRefusal(userId, body, { keeperConflictRule: league.keeperConflictRule, keeperMissedDeadlineRule: league.keeperMissedDeadlineRule, keeperAutoBoard: readKeeperAutoBoard(league.settings) })
   if (keeperRefusal) return jsonError(keeperRefusal.message, keeperRefusal.status)
 
   const teamCount = body.leagueSize != null ? Number(body.leagueSize) : league.leagueSize ?? league.teams.length
@@ -741,6 +743,12 @@ export async function executeLeagueSettingsPatch(
    * owner's rollout rule is that an existing league's next draft order follows the setting only once
    * its commissioner saves it, so this is the one place an existing league opts in.
    */
+  // The lower bracket's type, shared by the Settings row and the Playoffs tab. Any other string used to
+  // be stored and read by the bracket generator as "no lower bracket".
+  if (body.playoffLowerBracket !== undefined && body.playoffLowerBracket !== null &&
+      !['consolation', 'toilet', 'none'].includes(String(body.playoffLowerBracket))) {
+    return jsonError("playoffLowerBracket must be 'consolation', 'toilet' or 'none'", 400)
+  }
   let consolationPlaysForToStore: ConsolationPlaysFor | null = null
   if (body.consolationPlaysFor !== undefined) {
     consolationPlaysForToStore = parseConsolationPlaysFor(body.consolationPlaysFor)
@@ -885,6 +893,20 @@ export async function executeLeagueSettingsPatch(
   if (merge && typeof merge === 'object' && !Array.isArray(merge) && TIEBREAKER_ORDER_KEY in merge) {
     return jsonError('Set the tiebreaker order with tiebreakerOrder, not settingsMerge.', 400)
   }
+  /*
+   * The same hole for the AF Commissioner waiver settings: `settingsMerge` wrote any key straight into
+   * League.settings, so waiver extras and a day-by-day schedule could be turned on around the plan
+   * checks below (waiverExtras / dailyWaiverSchedule). Each has its own field and is refused here.
+   */
+  if (merge && typeof merge === 'object' && !Array.isArray(merge)) {
+    for (const [key, field] of [
+      [WAIVER_EXTRAS_SETTINGS_KEY, 'waiverExtras'],
+      [DAILY_WAIVER_SCHEDULE_SETTINGS_KEY, 'dailyWaiverSchedule'],
+      [DAILY_WAIVER_PRIOR_PROCESSING_SETTINGS_KEY, 'dailyWaiverSchedule'],
+    ] as const) {
+      if (key in merge) return jsonError(`Set ${key} with ${field}, not settingsMerge.`, 400)
+    }
+  }
   let tiebreakerOrderToStore: { value: TiebreakerKey[] | null } | null = null
   if (body.tiebreakerOrder !== undefined) {
     const parsed = parseTiebreakerOrder(body.tiebreakerOrder)
@@ -949,7 +971,12 @@ export async function executeLeagueSettingsPatch(
   if (merge && typeof merge === 'object' && !Array.isArray(merge) && PICK_TERMS_RULE_KEY in merge) {
     const parsed = parsePickTermsRule((merge as Record<string, unknown>)[PICK_TERMS_RULE_KEY])
     if (!parsed.ok) return jsonError(parsed.error, 400)
-    if (parsed.value.enabled && !hasSub) return jsonError('Conditional and protected picks are part of the AF Commissioner plan.', 403)
+    // The league OWNER's plan, the one every trade offer checks (pickTermsService) — not the plan of whichever
+    // commissioner clicked (owner, 2026-11-30). Otherwise a co-commissioner could switch on a rule that then
+    // refuses every offer, or an owner with the plan be blocked because a co-commissioner has none.
+    if (parsed.value.enabled && !(await ownerHasAfCommissionerPlan(league.userId))) {
+      return jsonError('Conditional and protected picks are part of the league owner’s AF Commissioner plan.', 403)
+    }
     ;(merge as Record<string, unknown>)[PICK_TERMS_RULE_KEY] = parsed.value
   }
   // Taxi stealing (lib/taxi/taxiStealing.ts) — an AF Commissioner rule, stored only in the shape the
@@ -960,7 +987,10 @@ export async function executeLeagueSettingsPatch(
   if (merge && typeof merge === 'object' && !Array.isArray(merge) && TAXI_STEALING_KEY in merge) {
     const parsed = parseTaxiStealingRule((merge as Record<string, unknown>)[TAXI_STEALING_KEY], readTaxiStealingRule(league.settings))
     if (!parsed.ok) return jsonError(parsed.error, 400)
-    if (parsed.value.enabled && !hasSub) return jsonError('Taxi stealing is part of the AF Commissioner plan.', 403)
+    // The league OWNER's plan, the one every claim checks (taxiStealingService) — owner, 2026-11-30.
+    if (parsed.value.enabled && !(await ownerHasAfCommissionerPlan(league.userId))) {
+      return jsonError('Taxi stealing is part of the league owner’s AF Commissioner plan.', 403)
+    }
     ;(merge as Record<string, unknown>)[TAXI_STEALING_KEY] = parsed.value
   }
 
@@ -1002,9 +1032,43 @@ export async function executeLeagueSettingsPatch(
   let priorProcessingToStore: PriorWaiverProcessing | null | undefined = undefined
   /** Set when the schedule is being turned OFF: the processing schedule to restore. */
   let processingToRestore: PriorWaiverProcessing | null = null
+  /*
+   * AF Commissioner waiver extras (lib/waivers/waiverExtras.ts). Same gate as the day-by-day schedule:
+   * turning extras off, or re-saving what the league has, is free; turning one on or changing it is not.
+   */
+  let waiverExtrasToStore: WaiverExtras | null = null
+  if (body.waiverExtras !== undefined) {
+    const extras = parseWaiverExtras(body.waiverExtras)
+    if (!extras) return jsonError('Invalid waiverExtras', 400)
+    const current = readWaiverExtras(league.settings)
+    const unchanged = JSON.stringify(current) === JSON.stringify(extras)
+    if (anyWaiverExtraOn(extras) && !unchanged && !hasSub) {
+      return NextResponse.json(
+        { error: 'These waiver tools are part of AF Commissioner.', code: 'WAIVER_EXTRAS_REQUIRE_AF_COMMISSIONER' },
+        { status: 403 },
+      )
+    }
+    waiverExtrasToStore = extras
+  }
+
   if (body.dailyWaiverSchedule !== undefined) {
     const schedule = parseDailyWaiverSchedule(body.dailyWaiverSchedule)
     if (!schedule) return jsonError('Invalid dailyWaiverSchedule', 400)
+    // The day-by-day schedule is an AF Commissioner setting (owner, 2026-11-26). Turning it off is always
+    // allowed, and a league keeps a schedule it already has — only turning one on or changing it is gated.
+    {
+      const current = readDailyWaiverScheduleFromSettings(league.settings)
+      const unchanged = current != null && JSON.stringify(current) === JSON.stringify(schedule)
+      if (schedule.enabled && !unchanged && !hasSub) {
+        return NextResponse.json(
+          {
+            error: 'Custom daily waivers are part of AF Commissioner. Upgrade to set waivers day by day.',
+            code: 'DAILY_WAIVER_SCHEDULE_REQUIRES_AF_COMMISSIONER',
+          },
+          { status: 403 },
+        )
+      }
+    }
     const prevSettings = (league.settings as Record<string, unknown> | null) ?? {}
     const prevSchedule = readDailyWaiverScheduleFromSettings(prevSettings)
     const storedPrior = parsePriorWaiverProcessing(prevSettings[DAILY_WAIVER_PRIOR_PROCESSING_SETTINGS_KEY])
@@ -1053,6 +1117,17 @@ export async function executeLeagueSettingsPatch(
 
   const updatedFieldNames: string[] = []
 
+  /*
+   * IR spots live in the saved roster layout, which is what lineups are checked against; the column is a summary
+   * of it (lib/roster-engine/irSlotsColumn.ts). Write the layout first, through the roster editor's writer, so a
+   * count the layout refuses leaves both unchanged.
+   */
+  if (body.irSlots != null && Number.isFinite(Number(body.irSlots)) && isNativePlatform(league.platform)) {
+    const { applyIrSlotsToRosterLayout } = await import('@/lib/roster-engine/irSlotsColumn')
+    const refused = await applyIrSlotsToRosterLayout(leagueId, Number(body.irSlots), actorUserId)
+    if (refused) return jsonError(refused, 400)
+  }
+
   const { data: leaguePatch, keys: leagueKeys } = buildLeagueUpdateFromBody(body)
   if (typeof body.leagueType === 'string' && isNativePlatform(league.platform)) {
     Object.assign(leaguePatch, nativeFormatPatch(body.leagueType, league.settings))
@@ -1099,6 +1174,11 @@ export async function executeLeagueSettingsPatch(
       data: leaguePatch,
     })
     updatedFieldNames.push(...leagueKeys)
+  }
+  // A changed keeper deadline moves an open keeper window with it; the lock reads only the window
+  // (lib/keeper/keeperDeadline.ts). Only a future date moves it.
+  if (leagueKeys.includes('keeperSelectionDeadline')) {
+    await applyKeeperDeadlineToOpenWindow(leagueId, (leaguePatch as { keeperSelectionDeadline?: Date | null }).keeperSelectionDeadline ?? null)
   }
 
   /*
@@ -1265,6 +1345,15 @@ export async function executeLeagueSettingsPatch(
     updatedFieldNames.push('draft_rounds')
   }
 
+  if (waiverExtrasToStore) {
+    const prev = await readCurrentLeagueSettings(leagueId)
+    await prisma.league.update({
+      where: { id: leagueId },
+      data: { settings: { ...prev, [WAIVER_EXTRAS_SETTINGS_KEY]: waiverExtrasToStore } as Prisma.InputJsonValue },
+    })
+    updatedFieldNames.push(WAIVER_EXTRAS_SETTINGS_KEY)
+  }
+
   if (dailyWaiverScheduleToStore) {
     // Fresh read: the blocks above may already have rewritten `settings` this request.
     const prev = await readCurrentLeagueSettings(leagueId)
@@ -1414,9 +1503,13 @@ export async function executeLeagueSettingsPatch(
     'customDailyWaivers',
     'waiverProcessTime',
     'waiverSchedule',
+    // The hub's bench-drop toggle sets the waiver engine's enforced rule (commissioner-settings-derived-sync.ts).
+    'preventBenchDrops',
   ])
   // One taxi squad size: roster legality reads the column just saved, taxi moves read the dynasty config.
   if (leagueKeys.includes('taxiSlots')) await syncTaxiSlotsToDynastyConfig(leagueId, body.taxiSlots)
+  // And the eligibility the dynasty settings page shows (lib/taxi/taxiEligibilitySync.ts).
+  if (leagueKeys.includes('taxiAllowNonRookies') || leagueKeys.includes('taxiYearsLimit')) await syncTaxiEligibilityToDynastyConfig(leagueId)
 
   if (playoffStartSyncPlan.kind === 'apply') {
     try {
@@ -1566,6 +1659,20 @@ export async function executeLeagueSettingsPatch(
     }
   }
 
+  // The settings-JSON copies of the draft type and timer, which the draft-room config and the league rules read
+  // (lib/league/league-settings-draft-sync.ts draftSettingsJsonCopies). Same read-modify-write as draft_rounds above.
+  if (shouldPatchLs && updated && (body.draftType !== undefined || body.pickTimerPreset !== undefined || body.pickTimerCustomValue !== undefined)) {
+    const { draftSettingsJsonCopies } = await import('@/lib/league/draftSettingsJsonCopies')
+    const copies = draftSettingsJsonCopies(updated as never, {
+      draftType: body.draftType !== undefined,
+      timer: body.pickTimerPreset !== undefined || body.pickTimerCustomValue !== undefined,
+    })
+    if (Object.keys(copies).length > 0) {
+      const prev = await readCurrentLeagueSettings(leagueId)
+      await prisma.league.update({ where: { id: leagueId }, data: { settings: { ...prev, ...copies } as Prisma.InputJsonValue } })
+    }
+  }
+
   // A draft time set directly on a tournament conference league goes back onto the tournament's record
   // for that conference. Not when this patch IS the tournament → league sync (see `source`).
   if (shouldPatchLs && updated && body.draftDateUtc !== undefined && patchOptions?.source !== 'tournament') {
@@ -1662,7 +1769,7 @@ export async function executeLeagueSettingsPatch(
     updatedFields: [...new Set(updatedFieldNames)],
     // Commissioner edits on an imported league rewrite AllFantasy's twin only. The source
     // league's real settings on ESPN/Yahoo/Sleeper are unchanged, and the response says so.
-    writeAuthority: buildWriteAuthorityEnvelope('settings', league.platform),
+    writeAuthority: buildWriteAuthorityEnvelope('settings', league),
     bestBallPoolWarnings,
     settings: lsOut
       ? {

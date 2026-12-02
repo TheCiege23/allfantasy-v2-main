@@ -71,7 +71,7 @@ export async function runTradeScenarioTool(args: {
   const message = `${joinSide(give)} for ${joinSide(get)}`
   const scenario = await buildTradeScenario({ message, leagueId: args.leagueId, userId: args.userId, playerSides: { give, get } })
   if (!scenario) {
-    return `"${message}" could not be read as a trade between two rosters in this league. Ask for full player names on both sides; do not grade it.`
+    return `"${message}" could not be read as a trade between your roster and up to three other rosters in this league. Ask for full player names on both sides; do not grade it.`
   }
   if (args.onGrade && scenario.status === 'ready' && scenario.value.grade) {
     const theirs = scenario.value.partnerGrade

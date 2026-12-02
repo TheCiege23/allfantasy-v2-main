@@ -181,6 +181,25 @@ describe('AuctionSpotlightPanel', () => {
     expect(onBid.mock.calls).toEqual([[41], [45]])
   })
 
+  it('bid box: − / + move the amount, Bid sends it, and an amount over the max is refused with a reason', () => {
+    const onBid = vi.fn()
+    render(<AuctionSpotlightPanel {...base} auction={auction()} onBid={onBid} />)
+    const input = screen.getByTestId('auction-bid-input') as HTMLInputElement
+    expect(input.value).toBe('41')
+    fireEvent.click(screen.getByTestId('auction-bid-plus'))
+    fireEvent.click(screen.getByTestId('auction-bid-plus'))
+    expect(input.value).toBe('43')
+    fireEvent.click(screen.getByTestId('auction-bid-minus'))
+    expect(screen.getByTestId('auction-bid-button').textContent).toBe('Bid $42')
+    fireEvent.click(screen.getByTestId('auction-bid-button'))
+    expect(onBid).toHaveBeenLastCalledWith(42)
+    fireEvent.change(input, { target: { value: '999' } })
+    expect(screen.getByTestId('auction-bid-over-max').textContent).toBe('Over your max bid ($182)')
+    expect((screen.getByTestId('auction-bid-button') as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getByTestId('auction-quick-bid-max'))
+    expect(onBid).toHaveBeenLastCalledWith(182)
+  })
+
   it('disables a quick bid above the server max', () => {
     render(<AuctionSpotlightPanel {...base} auction={auction({ currentBid: 180, minNextBid: 181 })} onBid={() => {}} />)
     expect((screen.getByTestId('auction-quick-bid-1') as HTMLButtonElement).disabled).toBe(false)
@@ -247,7 +266,9 @@ describe('auction stage states', () => {
   it('shows bidding controls when someone else leads, and no second clock', () => {
     render(<AuctionSpotlightPanel {...base} auction={auction()} />)
     expect(screen.getByTestId('auction-stage').getAttribute('data-state')).toBe('bidding')
-    expect(screen.getByTestId('auction-quick-bid-1').textContent).toBe('Bid $41')
+    // One Bid button for the amount in the box (the next legal bid), quick bids beneath it.
+    expect(screen.getByTestId('auction-bid-button').textContent).toBe('Bid $41')
+    expect(screen.getByTestId('auction-quick-bid-1').textContent).toBe('+$1$41')
     expect(screen.getByTestId('auction-stage').textContent).not.toMatch(/30s/)
   })
 

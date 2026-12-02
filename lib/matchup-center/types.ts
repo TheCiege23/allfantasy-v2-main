@@ -40,6 +40,8 @@ export type MatchupSlotOutlook = {
   opponentRank: { rank: number; of: number; position: string; allowedPerGame: number; games: number } | null
   teamLogoUrl: string | null
   byeWeek: number | null
+  /** A daily sport (NBA): the club's games in the week; `kickoffTimeIso` is the next of them. */
+  gamesThisWeek?: number | null
   /** A team defense only: Sleeper's projection in its standard scoring, shown labelled where the AF engine has none. Never summed into a side's AF total. */
   providerProjection?: { points: number; source: 'sleeper' } | null
   weather: { indoors: boolean; symbol: string; conditionLabel: string | null; temperatureF: number | null; windSpeedMph: number | null; precipChancePct: number | null } | null
@@ -63,6 +65,11 @@ export type MatchupSidePayload = {
   afProjectedFrom?: number
   starters: MatchupPlayerSlot[]
   remainingStarters: number
+  /**
+   * Hosted points leagues: the bench this week, with the points each bench player scored. Shown, never
+   * counted: `totalPoints` is the starters' score alone (owner 2026-11-30). Absent elsewhere.
+   */
+  bench?: { players: Array<{ playerId: string; name: string; position: string; team: string | null; points: number | null }>; total: number }
 }
 
 /** Deterministic AI-style copy + risk framing — does not replace official scoring or medical designations. */

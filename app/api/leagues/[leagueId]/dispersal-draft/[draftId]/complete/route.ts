@@ -2,7 +2,6 @@ import { assertCommissionerAccess } from '@/lib/league/commissionerAccess'
 import { NextResponse } from 'next/server'
 import { requireDispersalDraftForLeague } from '@/lib/league/dispersal-draft-route-helpers'
 import { DispersalDraftEngine } from '@/lib/dispersal-draft/DispersalDraftEngine'
-import { prisma } from '@/lib/prisma'
 import { requireEntitlement } from '@/lib/subscription/requireEntitlement'
 import { requireLeagueApiAccess } from '@/lib/api/require-league-access'
 
@@ -33,15 +32,8 @@ export async function POST(_req: Request, ctx: { params: Promise<{ leagueId: str
       return NextResponse.json({ error: 'Draft not found' }, { status })
     }
 
-    await prisma.dispersalDraft.update({
-      where: { id: draftId },
-      data: {
-        status: 'completed',
-        completedAt: new Date(),
-      },
-    })
-
-    await DispersalDraftEngine.completeDraft(draftId)
+    const forced = await DispersalDraftEngine.forceComplete(draftId, leagueId)
+    if (!forced.ok) return NextResponse.json({ error: forced.error, code: 'NOT_STARTED' }, { status: 409 })
     const state = await DispersalDraftEngine.getDraftState(draftId)
     return NextResponse.json({ ok: true, draft: state })
   } catch (err) {

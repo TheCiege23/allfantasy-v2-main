@@ -8,6 +8,8 @@
 import React from 'react'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+// The Ask box sits behind the Dynasty AI lock (FeatureGate, owner 2026-11-30); these tests are about the panel's other cards.
+vi.mock('@/components/subscription/FeatureGate', () => ({ FeatureGate: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
 
 const lang = vi.hoisted(() => ({ language: 'en' as 'en' | 'es' }))
 vi.mock('@/components/i18n/LanguageProviderClient', async () => {
@@ -335,7 +337,7 @@ describe('native league workspace', () => {
     const { container } = renderWorkspace(wsLeague(), 'somewhere_else')
     expectAll(readable(), WS_EN)
     const bottom = [...container.querySelector('.nl-bottom-nav')!.children].map((el) => el.textContent)
-    expect(bottom).toEqual(['League', 'Matchup', 'Team', 'Players', 'Chat'])
+    expect(bottom).toEqual(['League', 'Matchup', 'Team', 'Players'])
     expect(container.querySelector('.nl-eyebrow')!.textContent).toBe('Regular season')
   })
 
@@ -351,7 +353,7 @@ describe('native league workspace', () => {
     expectAll(text, ['Todas las ligas', 'Viendo', 'Ir a una liga', 'Nativa de AllFantasy', '12 equipos', 'Temporada regular',
       'Fuera de temporada', 'Sección actual', 'Tus ligas', 'Todas 2', 'Sincronizadas', 'Importar liga', '2 ligas'])
     const bottom = [...container.querySelector('.nl-bottom-nav')!.children].map((el) => el.textContent)
-    expect(bottom).toEqual(['Liga', 'Duelo', 'Equipo', 'Jugadores', 'Chat'])
+    expect(bottom).toEqual(['Liga', 'Duelo', 'Equipo', 'Jugadores'])
     // The phase is still matched on its English value; only the label changed.
     expect(container.querySelector('.nl-phase [aria-current="step"]')!.textContent).toBe('Temporada regular')
   })

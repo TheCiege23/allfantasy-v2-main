@@ -26,6 +26,17 @@ function safeBuffColor(value: string | null | undefined, fallback: string): stri
   return typeof value === 'string' && HEX.test(value.trim()) ? value.trim().toLowerCase() : fallback
 }
 
+/**
+ * A gradient-id prefix for a buff, built from its normalised colours. Two buffs share an id only when
+ * they draw identical gradients, so duplicate ids on one page render correctly, and the id is the same
+ * on the server and the client (a `useId()` here could differ: hooks/useHydrationSafeId.ts says why).
+ */
+export function buffUid(primary: string, secondary: string): string {
+  const p = safeBuffColor(primary, MERGE_BUFF_COLORS.primary)
+  const s = safeBuffColor(secondary, MERGE_BUFF_COLORS.secondary)
+  return `bf${p.slice(1)}${s.slice(1)}`
+}
+
 export function buffSvg(primary: string, secondary: string, uid: string): string {
   const p = safeBuffColor(primary, MERGE_BUFF_COLORS.primary)
   const s = safeBuffColor(secondary, MERGE_BUFF_COLORS.secondary)

@@ -3,10 +3,10 @@
 import { LeagueFormatFaqLink } from '@/components/league/LeagueFormatFaqLink'
 
 import { isZombieLeagueLike } from '@/lib/zombie/isZombieLeagueLike'
-import { leagueAudience } from '@/lib/league-privacy/leagueAudience'
 import { usesDynastyBackground } from '@/lib/league-media/dynastyBackground'
 import { resolveRedraftIdentity } from '@/lib/league-media/redraftIdentity'
 import { isDynastyLeague } from '@/lib/league/isDynastyLeague'
+import { getLeagueCrestUrlFor } from '@/lib/league-media/leagueCrest'
 import { DEVY_TAB, DEVY_TAB_ALIASES, isDevyWorkspaceLeague } from '@/lib/devy/workspaceTab'
 import { DevyHome } from '@/components/devy/DevyHome'
 import { dynastySeasonClock, type DynastySeasonClock } from '@/lib/league-chat/dynastyChatSkin'
@@ -20,6 +20,7 @@ import { LeagueActivityTab } from '@/components/league/LeagueActivityTab'
 import { LeaguePlayerNewsTab } from '@/components/league/LeaguePlayerNewsTab'
 import { redraftSkinSport, resolveLeagueSkin } from '@/lib/league/leagueTypeSkin'
 import { ImportedLeagueQuickActions } from '@/components/league/ImportedLeagueQuickActions'
+import { DevyBucketCounts, IdpViewSwitch } from '@/components/league/native/ImportedLeagueExtras'
 
 import { isIdpLeagueVariant } from '@/lib/core-app/idpLeagueVariant'
 import { nativeScreenFor } from '@/lib/league/native/lineupScreenRouting'
@@ -29,6 +30,7 @@ import { KickerValuePanel } from '@/components/league/KickerValuePanel'
 import { ValuesPageLink } from '@/components/values/ValuesPageLink'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { normalizeOpenChatQueryParam } from '@/lib/dashboard/open-chat-query'
+import { COMMS_OPEN_EVENT } from '@/components/core-app/comms/commsEvents'
 import { fetchRedraftSeason, type RedraftSeasonClient } from '@/lib/redraft/client'
 import { readChosenPlayoffStartWeek } from '@/lib/playoff-settings/resolvePlayoffStartWeek'
 import { shouldApplyIncomingView, shouldMirrorActiveView } from '@/lib/league/leagueTabSync'
@@ -40,6 +42,7 @@ import Image from 'next/image'
 import dynamic from 'next/dynamic'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { primeDeployBaseline, refreshInBackground } from '@/lib/core-app/deployGuard'
+import { routeRefreshClaimed } from '@/components/core-app/routeRefreshClaim'
 import type { LucideIcon } from 'lucide-react'
 import {
   Anchor,
@@ -110,14 +113,16 @@ import type { LeagueRailData } from '@/components/league/native/LeagueRail'
 import { LeagueSettingsHomeContainer } from '@/components/league-settings/home/LeagueSettingsHomeContainer'
 import { resolveLegacySettingsPanel, settingsPanelView } from '@/lib/league-settings-home/settingsEntryRouting'
 import type { SettingsSubPageId } from '@/lib/league-settings-home/buildLeagueSettingsHome'
-import { NativeLeagueHome } from '@/components/league/native/NativeLeagueHome'
+import { LeagueRulesHomeHost } from '@/components/league/native/LeagueRulesHomeHost'
+import { LeagueStakesCard, stakesFormatFor } from '@/components/league/native/LeagueStakesCard'
 import { WhatsNextPanel } from '@/components/league/whats-next/WhatsNextPanel'
 import type { ImportedLeagueLike } from '@/lib/league/whats-next/adapters'
 import { NativeMatchupScreen } from '@/components/league/native/screens/NativeMatchupScreen'
 import { NativeLineupScreen } from '@/components/league/native/screens/NativeLineupScreen'
+import { DraftRecapCard } from '@/components/league/native/DraftRecapCard'
 import { NativeWaiversScreen } from '@/components/league/native/screens/NativeWaiversScreen'
 import { NativeTradesScreen } from '@/components/league/native/screens/NativeTradesScreen'
-import { NativeStandingsScreen } from '@/components/league/native/screens/NativeStandingsScreen'
+import { NativeLeaguePageScreen } from '@/components/league/native/screens/NativeLeaguePageScreen'
 import { LeftChatPanel } from '@/app/dashboard/components/LeftChatPanel'
 import LeagueChatSurface, { isAfHostedPlatform } from '@/components/chat/LeagueChatSurface'
 import { RightControlPanel } from '@/app/dashboard/components/RightControlPanel'
@@ -128,14 +133,18 @@ import {
   localizeLeagueTabs,
   type TabDef,
 } from './LeagueTabs'
-import { isNflRedraftCoreDashboardFromUserLeague, isNflRedraftCoreDashboardLeague, leagueWeekIsOnSeasonRow } from '@/lib/league/is-nfl-redraft-core-dashboard'
+import { isNflRedraftCoreDashboardFromUserLeague, isNflRedraftCoreDashboardLeague, isRedraftFormatUserLeague, leagueWeekIsOnSeasonRow } from '@/lib/league/is-nfl-redraft-core-dashboard'
 import { DraftTab } from './tabs/DraftTab'
+import { PredraftDraftHome } from '@/components/league/draft-home/PredraftDraftHome'
+import { formatScoringMode } from '@/lib/league-settings-home/buildLeagueSettingsHome'
 import { TeamTab } from './tabs/TeamTab'
 import { LeagueTab } from './tabs/LeagueTab'
 import { PlayersTab } from './tabs/PlayersTab'
 import { TrendTab } from './tabs/TrendTab'
 import { TradesTab } from './tabs/TradesTab'
 import { DecideHome } from '@/components/decide/DecideHome'
+import { TradeIdeasScreen } from '@/components/league/native/screens/TradeIdeasScreen'
+import { LeagueRecordScreen } from '@/components/league/native/screens/LeagueRecordScreen'
 import { LeagueInfoRail } from '@/components/decide/LeagueInfoRail'
 import { ChimmyBubble } from '@/components/decide/ChimmyBubble'
 import { buildLeagueTabGroups, groupForLeagueTab } from '@/components/decide/leagueTabGroups'
@@ -184,6 +193,7 @@ import { ErrorBoundary } from '@/components/error-handling/ErrorBoundary'
 import { toast } from 'sonner'
 import { useIdpCapSummary, useRedraftRosterId } from '@/app/idp/hooks/useIdpTeamCap'
 import { LeagueSettingsHubTab } from './tabs/LeagueSettingsHubTab'
+import type { SubPanelContext } from './components/LeagueSettingsSubPanels'
 import { RedraftTab } from './tabs/RedraftTab'
 import { RedraftStandingsPlayoffsView } from './tabs/redraft/RedraftStandingsPlayoffsView'
 import { CanonicalRedraftScheduleTab } from './tabs/redraft/CanonicalRedraftScheduleTab'
@@ -195,7 +205,6 @@ import { guillyTabKind } from '@/lib/guillotine/importedGuillyView'
 import { ImportedGuillyChopCard } from '@/components/league/ImportedGuillyChopCard'
 import { DynastyHome } from './tabs/DynastyHome'
 import { SurvivorHome } from '@/components/survivor/SurvivorHome'
-import { SurvivorNativeHome } from '@/components/survivor/SurvivorNativeHome'
 import { PirateHome } from '@/components/pirate/PirateHome'
 import { SurvivorLeagueDeepLinkPanel } from '@/components/survivor/SurvivorLeagueDeepLinkPanel'
 import { SurvivorFirstEntryModal } from '@/components/survivor/SurvivorFirstEntryModal'
@@ -220,7 +229,6 @@ import { PostCreateSetupGuideBanner } from '@/components/league/PostCreateSetupG
 import { CommissionerSetupChecklist } from '@/components/league/CommissionerSetupChecklist'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { LeagueConceptIntroGate } from '@/components/league/LeagueConceptIntroGate'
-import { PostCreateWelcomeSheet, type PostCreateWelcomeLeague } from '@/components/league/post-create/PostCreateWelcomeSheet'
 import {
   chooseWelcomeIntro,
   firstEntryIntroKinds,
@@ -229,14 +237,12 @@ import {
   stripPostCreateHandoff,
   type FirstEntryIntroKind,
 } from '@/lib/league/post-create-welcome'
-import { countClaimedSeats, leagueJoinUrl, nativeLeagueInviteCode } from '@/lib/league/league-invite-link'
-import { getLeagueTypeMedia, resolveLeagueConceptIntroKey } from '@/lib/league-media/leagueTypeMedia'
-import { findScoringPresetRule } from '@/lib/league-creation-preset/scoring-presets'
+import { leagueJoinUrl } from '@/lib/league/league-invite-link'
 import { useMyLeaguesRailCollapse } from '@/hooks/useMyLeaguesRailCollapse'
 import { SpecialtyLeagueAtmosphere } from '@/components/league-atmosphere/SpecialtyLeagueAtmosphere'
 import { useGuillotineAtmosphere } from '@/components/league-atmosphere/useGuillotineAtmosphere'
 import { isGuillotineAtmosphereLeague } from '@/lib/guillotine/guillotineAtmosphere'
-import { nativeLeaguePhase } from '@/lib/league/nativeLeagueNavigation'
+import { GUILLY_MATCHUP_ALIASES, nativeLeaguePhase } from '@/lib/league/nativeLeagueNavigation'
 import { TournamentIntroVideoOverlay } from '@/components/tournament/TournamentIntroVideoOverlay'
 import {
   SpecialtyLeagueHomeHero,
@@ -436,6 +442,11 @@ export function LeagueShell({
     window.addEventListener('focus', backgroundRefresh)
     document.addEventListener('visibilitychange', backgroundRefresh)
     const interval = setInterval(() => {
+      // 🛑 The matchup screens poll their own scores every 30s during a game. While one is polling it
+      // claims the route (components/core-app/routeRefreshClaim), and this timer stands down: it
+      // re-rendered the whole league page on the server on the same beat, for nothing the screen
+      // showed (measured 2026-11-23 during MNF). Saves, focus and returning to the tab still refresh.
+      if (routeRefreshClaimed()) return
       if (isNativePlatform(league.platform) && !document.querySelector('input:focus, textarea:focus, select:focus')) refresh()
     }, 30000)
     return () => {
@@ -572,6 +583,8 @@ export function LeagueShell({
         // engines (league-pulse, manager-intelligence, /api/league/history,
         // /api/draft/intel), now reachable per league here too.
         { id: 'decide', label: 'Decide' },
+        ...(nativeWorkspace ? [{ id: 'trade_ideas', label: 'Trade ideas' }] : []),
+        ...(workspaceShell ? [{ id: 'my_career', label: 'Your career' }, { id: 'league_rankings', label: 'Rankings' }] : []),
         { id: 'ai_coaching', label: 'Chimmy Coaching' },
         { id: 'draft', label: 'Draft' },
         { id: 'draft_intel', label: 'Live Intel' },
@@ -616,7 +629,7 @@ export function LeagueShell({
     }
     if (guillyTab) {
       const idx = base.findIndex((t) => t.id === 'redraft')
-      const g = { id: 'guillotine', label: 'Guilly' }
+      const g = { id: 'guillotine', label: 'Chop' }
       base = idx >= 0 ? [...base.slice(0, idx + 1), g, ...base.slice(idx + 1)] : [g, ...base]
     }
     if (league.leagueType === 'pirate' || league.leagueVariant === 'pirate') {
@@ -703,6 +716,8 @@ export function LeagueShell({
     return [
       ...(workspaceShell ? [{ id: 'native_home', label: 'League home' }] : []),
       { id: 'decide', label: 'Decide' },
+      ...(nativeWorkspace ? [{ id: 'trade_ideas', label: 'Trade ideas' }] : []),
+      ...(workspaceShell ? [{ id: 'my_career', label: 'Your career' }, { id: 'league_rankings', label: 'Rankings' }] : []),
       // Slice 4: live Sleeper draft cockpit. Grouped under Draft by the group
       // bar; renders honest unlinked/no-draft states when there's nothing live.
       { id: 'draft_intel', label: 'Live Intel' },
@@ -763,11 +778,42 @@ export function LeagueShell({
 
   /** Explicit tab selection (user click). Records the choice so auto-landing
    * defaults below stop firing, then updates the active tab. */
-  const handleUserTabChange = useCallback((t: string) => {
-    userPickedTabRef.current = true
-    pendingIncomingTabRef.current = null
-    setActiveTab(t)
-  }, [])
+  /*
+   * Chat is not a tab (owner, 2026-11-28: "chat should not be a tab, it should remain in the chat bubble").
+   * Anything that asks for the `league_chat` tab — a League home row, the activity card, a deep link — opens
+   * the chat bubble on this league instead, and the screen stays where it was.
+   */
+  const openLeagueChatBubble = useCallback(() => {
+    window.dispatchEvent(new CustomEvent(COMMS_OPEN_EVENT, { detail: { tab: 'league', leagueId: league.id } }))
+  }, [league.id])
+  const selectScreenTab = useCallback(
+    (t: string) => {
+      if (t === 'league_chat' && workspaceShell) {
+        openLeagueChatBubble()
+        return
+      }
+      setActiveTab(t)
+    },
+    [workspaceShell, openLeagueChatBubble],
+  )
+  const handleUserTabChange = useCallback(
+    (t: string) => {
+      if (t === 'league_chat' && workspaceShell) {
+        openLeagueChatBubble()
+        return
+      }
+      userPickedTabRef.current = true
+      pendingIncomingTabRef.current = null
+      setActiveTab(t)
+    },
+    [workspaceShell, openLeagueChatBubble],
+  )
+  // A `?view=league_chat` link (or a remembered tab) lands on League home with the bubble open.
+  useEffect(() => {
+    if (activeTab !== 'league_chat' || !workspaceShell) return
+    openLeagueChatBubble()
+    setActiveTab(tabDefs.some((tab) => tab.id === 'native_home') ? 'native_home' : tabDefs[0]?.id ?? 'home')
+  }, [activeTab, workspaceShell, openLeagueChatBubble, tabDefs])
 
   useEffect(() => {
     setRosterLegalityIssueCount(0)
@@ -840,6 +886,16 @@ export function LeagueShell({
     setActiveTab('guillotine')
     guillotineLandingApplied.current = true
   }, [league.id, league.guillotineMode, tabDefs, searchParams, shouldUseMatchupPrimary])
+
+  /**
+   * A Guilly league has one page for the week — Chop — and no Matchup tab (owner's decision, 2026-11-25). Anything
+   * that opens the head-to-head tab there (a `?view=matchup` link, a "Matchup" tile, a remembered tab) lands on Chop.
+   */
+  useEffect(() => {
+    if (!guillyTab || !GUILLY_MATCHUP_ALIASES.includes(activeTab)) return
+    if (!tabDefs.some((tab) => tab.id === 'guillotine')) return
+    setActiveTab('guillotine')
+  }, [guillyTab, activeTab, tabDefs])
 
   /** Survivor leagues default to the Survivor hub (once per visit) when no deep link. */
   useEffect(() => {
@@ -1118,7 +1174,7 @@ export function LeagueShell({
   const [welcomeFlowUsed] = useState(() =>
     shouldStartPostCreateWelcome({ createdFromLeagueCreate, isCommissioner, defaultShowInvite, shouldPlayIntro, embedMode }),
   )
-  const [welcomeStage, setWelcomeStage] = useState<'intro' | 'ready' | 'done'>(() => (welcomeFlowUsed ? 'intro' : 'done'))
+  const [welcomeStage, setWelcomeStage] = useState<'intro' | 'done'>(() => (welcomeFlowUsed ? 'intro' : 'done'))
   const firstEntryKinds = useMemo(
     () => firstEntryIntroKinds({ leagueVariant: league.leagueVariant, leagueType: league.leagueType, guillotineMode: league.guillotineMode }),
     [league.leagueVariant, league.leagueType, league.guillotineMode],
@@ -1131,14 +1187,21 @@ export function LeagueShell({
     // Decided once, on arrival: a modal marking itself seen mid-flow must not re-route the flow.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [welcomeFlowUsed])
+  /*
+   * The intro is the whole welcome now. The "your league is ready" share sheet that followed it is
+   * gone for every league (owner, 2026-11-28: "that big rectangle with all that information is not
+   * needed"): the league opens on its Draft tab, and the invite sits at the top of it.
+   */
+  const finishWelcomeRef = useRef<() => void>(() => {})
   const advanceWelcomeFromIntro = useCallback(() => {
-    setWelcomeStage((stage) => (stage === 'intro' ? 'ready' : stage))
+    finishWelcomeRef.current()
   }, [])
   const finishWelcome = useCallback(() => {
     // Mark every format intro seen BEFORE they are re-enabled, so none pops up after the sheet.
     markFirstEntryIntrosSeen(firstEntryKinds, league.id, userId)
     setWelcomeStage('done')
   }, [firstEntryKinds, league.id, userId])
+  finishWelcomeRef.current = finishWelcome
   const firstEntryIntroEnabled = (kind: FirstEntryIntroKind): boolean =>
     !welcomeFlowUsed || welcomeStage === 'done' || (welcomeStage === 'intro' && welcomeIntroKind === kind)
 
@@ -1287,6 +1350,27 @@ export function LeagueShell({
     () => prismaLeagueToUserLeague(league, { draftDate: draftDateIso, redraftCurrentWeek }),
     [league, draftDateIso, redraftCurrentWeek],
   )
+  /**
+   * Redraft leagues edit settings IN PLACE (owner, 2026-11-28): the hub draws each editor inside the card whose Edit
+   * was pressed, with the same context the separate editor page gets. Other formats keep that page for now.
+   */
+  const settingsInlineCtx = useMemo<SubPanelContext | undefined>(() => {
+    if (!nativeWorkspace || !selectedLeague) return undefined
+    if (!isRedraftFormatUserLeague(selectedLeague) || guillyTabKind(selectedLeague, true) != null) return undefined
+    return {
+      league,
+      displayLeague: selectedLeague,
+      userId,
+      userTeam,
+      sleeperLeagueId: null,
+      platformLeagueId: league.platformLeagueId,
+      isCommissioner,
+      isHeadCommissioner,
+      sleeperMemberMap: sleeperUsersByPlatformId,
+      onGoToDraftTab: () => setActiveTab('draft'),
+      commissionerToolsView: null,
+    }
+  }, [nativeWorkspace, selectedLeague, league, userId, userTeam, isCommissioner, isHeadCommissioner, sleeperUsersByPlatformId])
   /** An imported league's "What's next?" source: where it is hosted, so the panel can send you there. Null when native. */
   const importedWhatsNext = nativeWorkspace
     ? null
@@ -1480,34 +1564,6 @@ export function LeagueShell({
     closeLeagueSettingsModal()
     toast.error(settingsLoadFailedMessage)
   }, [settingsOpen, settingsLoadFailed, closeLeagueSettingsModal])
-
-  const welcomeLeague = useMemo<PostCreateWelcomeLeague>(() => {
-    const settings =
-      league.settings && typeof league.settings === 'object' && !Array.isArray(league.settings)
-        ? (league.settings as Record<string, unknown>)
-        : {}
-    const conceptKey = resolveLeagueConceptIntroKey({
-      leagueType: league.leagueType,
-      leagueVariant: league.leagueVariant,
-      settings: league.settings,
-      isDynasty: league.isDynasty,
-      guillotineMode: league.guillotineMode,
-      bestBallMode: league.bestBallMode,
-    })
-    return {
-      id: league.id,
-      name: league.name ?? 'Your league',
-      sport: String(league.sport ?? ''),
-      formatLabel: getLeagueTypeMedia(conceptKey).label,
-      teamCount: league.leagueSize ?? league.teams.length,
-      claimedSeats: countClaimedSeats(league.teams),
-      scoringLabel: (league.scoringPresetId ? findScoringPresetRule(league.scoringPresetId)?.label : null) ?? league.scoring ?? null,
-      tePremiumPoints: typeof settings.te_premium_points === 'number' ? settings.te_premium_points : null,
-      draftDateIso,
-      timezone: league.timezone ?? null,
-      privacy: leagueAudience(settings),
-    }
-  }, [league, draftDateIso])
 
   const blockConceptIntroForInvitePrefill =
     defaultShowInvite && inviteAutoOpenedForLeague.current !== league.id
@@ -1739,6 +1795,7 @@ export function LeagueShell({
         <NativeLeagueWorkspace
           native={nativeWorkspace}
           sourceLeagueId={sourceLinkLeagueId !== undefined ? sourceLinkLeagueId : league.platformLeagueId ?? null}
+          headingBadges={isCollegeProPairable(league.platform) ? <CollegeProPairChip leagueId={league.id} variant="native" /> : null}
           importActions={
             !isAfHostedPlatform(league.platform) ? (
               <ImportedLeagueQuickActions
@@ -1749,6 +1806,23 @@ export function LeagueShell({
                 canRemove={isOwner}
               />
             ) : null
+          }
+          // The old league header's devy counts, for an imported devy league (2026-11-22). Native leagues never showed them.
+          headingExtras={!nativeWorkspace && devyConfig !== null && devyConfig !== 'none' ? <DevyBucketCounts stats={devyBucketStats} /> : null}
+          /*
+            The old league header's member menu, for an imported league's non-commissioner members: the same four
+            items and handlers it had (Edit team, Co-owners, Leave league, Previous leagues). A commissioner, and every
+            native league, keep the gear going straight to settings.
+          */
+          memberMenu={
+            !nativeWorkspace && !isCommissioner
+              ? [
+                  { id: 'edit-team', title: t('league.memberMenu.editTeam'), sub: t('league.memberMenu.editTeam.sub'), onSelect: () => openLeagueSettingsModal('my-team') },
+                  { id: 'co-owners', title: t('league.memberMenu.coOwners'), sub: t('league.memberMenu.coOwners.sub'), onSelect: () => openLeagueSettingsModal('co-owners') },
+                  { id: 'leave', title: t('league.memberMenu.leave'), sub: t('league.memberMenu.leave.sub'), onSelect: () => setLeaveLeagueHintOpen(true) },
+                  { id: 'previous', title: t('league.memberMenu.previous'), sub: t('league.memberMenu.previous.sub'), onSelect: () => openLeagueSettingsModal('league-history') },
+                ]
+              : null
           }
           league={selectedLeague}
           leagues={leagueList}
@@ -1973,7 +2047,7 @@ export function LeagueShell({
                   hasTeam={userTeam != null}
                   draftDateIso={draftDateIso}
                   availableTabIds={tabDefs.map((item) => item.id)}
-                  onSelectTab={setActiveTab}
+                  onSelectTab={selectScreenTab}
                   imported={importedWhatsNext}
                 />
               </div>
@@ -1993,10 +2067,20 @@ export function LeagueShell({
               Embedded views have no workspace navigation, so keep their hosting disclosure.
             */}
             <div className="px-4 pt-3 empty:hidden">
-              {embedMode ? <ShadowLeagueBanner platform={league.platform} /> : null}
+              {embedMode ? <ShadowLeagueBanner platform={league.platform} settings={league.settings} /> : null}
             </div>
 
             {/* Renew League banner - shown to commissioner when season ends */}
+            {/*
+              The old league header's IDP view switch, for an imported IDP league in the workspace (2026-11-22). It only
+              changes the classic Team tab's view, so it sits above that tab instead of on every screen.
+            */}
+            {workspaceShell && !nativeWorkspace && idpLeagueActive && ['team', 'roster', 'squad'].includes(activeTab) ? (
+              <div className="px-4 pt-3 lg:px-6">
+                <IdpViewSwitch value={idpViewMode} onChange={setIdpViewMode} />
+              </div>
+            ) : null}
+
             <RenewLeagueBanner
               leagueId={league.id}
               currentSeason={Number(selectedLeague.season ?? new Date().getFullYear())}
@@ -2062,7 +2146,7 @@ export function LeagueShell({
               leagueDashboard={leagueDashboard}
               onOpenLeagueSettingsModal={openLeagueSettingsModal}
               settingsOpen={settingsOpen}
-              onSelectTab={setActiveTab}
+              onSelectTab={selectScreenTab}
               isPredraftLifecycle={isPredraftLifecycle}
               draftDateIso={draftDateIso}
               draftSetupSession={draftSetupSession}
@@ -2070,6 +2154,7 @@ export function LeagueShell({
               viewerUserId={userId}
               onLeaveLeague={() => setLeaveLeagueHintOpen(true)}
               onOpenSettingsCenter={nativeWorkspace ? openSettingsCenter : undefined}
+              settingsInlineCtx={settingsInlineCtx}
               // After the welcome sheet and any format intro, so the walkthrough never stacks on them.
               autoOpenFormatWalkthrough={isCommissioner && createdFromLeagueCreate && welcomeStage === 'done'}
             />
@@ -2257,21 +2342,6 @@ export function LeagueShell({
           )
         : null}
 
-      {portalMounted && welcomeStage === 'ready'
-        ? createPortal(
-            <PostCreateWelcomeSheet
-              league={welcomeLeague}
-              inviteUrl={leagueJoinUrl(nativeLeagueInviteCode(league.settings, league.invites))}
-              onClose={finishWelcome}
-              onOpenSettings={(panel) => {
-                finishWelcome()
-                openLeagueSettingsModal(panel)
-              }}
-            />,
-            document.body,
-          )
-        : null}
-
       {portalMounted && (zombieLeague || league.leagueVariant === 'survivor')
         ? createPortal(
             <LeagueClipOverlayHost
@@ -2364,6 +2434,27 @@ export function LeagueShell({
   )
 }
 
+/** A matchup link opened before the draft: the schedule is made when the draft ends, so say that instead of an empty week. */
+function MatchupAfterDraftNote({ onGoToDraft }: { onGoToDraft: () => void }) {
+  return (
+    <div className="mx-auto w-full max-w-2xl px-4 py-6" data-testid="matchup-after-draft">
+      <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] p-4">
+        <h2 className="text-[17px] font-bold text-white">Matchups start after the draft</h2>
+        <p className="mt-1 text-sm text-white/55">Your schedule is created automatically when the draft ends.</p>
+        <button type="button" onClick={onGoToDraft} className="mt-4 flex min-h-12 w-full items-center justify-center rounded-xl bg-[#ff3d81] text-sm font-black uppercase tracking-[0.1em] text-[#ffffff]">
+          Go to draft
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/** Format tabs the simple League home lists as rows, one tap each (dynasty, keeper, specialty formats). */
+const SIMPLE_HOME_FORMAT_TABS = new Set([
+  'survivor', 'survivor_tribal', 'survivor_challenges', 'survivor_jury', 'survivor_command',
+  'dynasty', 'dynasty_picks', 'dynasty_taxi', 'keeper', 'bestball', 'guillotine', 'zombie', 'pirate', 'big_brother', 'idp', 'defense_hub',
+])
+
 function LeagueTabRouter({
   activeTab,
   tabDefs,
@@ -2397,7 +2488,10 @@ function LeagueTabRouter({
   autoOpenFormatWalkthrough,
   onLeaveLeague,
   onOpenSettingsCenter,
+  settingsInlineCtx,
 }: {
+  /** Redraft leagues: Settings edits in place with this context (see settingsInlineCtx in the shell). */
+  settingsInlineCtx?: SubPanelContext
   activeTab: string
   tabDefs: TabDef[]
   leagueId: string
@@ -2448,8 +2542,6 @@ function LeagueTabRouter({
 
   const renderPredraftDraftSetup = () => {
     const teamCount = selectedLeague.teamCount ?? teamSlots.length
-    const joinedTeams = countAssignedManagers(teamSlots)
-    const openManagerSlots = Math.max(0, teamCount - joinedTeams)
     const settings =
       selectedLeague.settings && typeof selectedLeague.settings === 'object' && !Array.isArray(selectedLeague.settings)
         ? (selectedLeague.settings as Record<string, unknown>)
@@ -2487,116 +2579,62 @@ function LeagueTabRouter({
       nestedDraftSettings.engineCore,
     ) ?? 'snake'
     const rounds = draftSetupSession?.rounds ?? readNumber(settings.draft_rounds, nestedDraftSettings.rounds) ?? (sport === 'NCAAF' ? 20 : 15)
-    const timerLabel = draftSetupSession
-      ? draftSetupSession.timerSeconds == null || draftSetupSession.timerSeconds <= 0
-        ? 'Untimed'
-        : `${draftSetupSession.timerSeconds}s`
-      : 'Set in draft room'
-    const draftDateLabel = draftDateIso
-      ? new Date(draftDateIso).toLocaleString(undefined, {
-          weekday: 'short',
-          month: 'short',
-          day: 'numeric',
-          year: 'numeric',
-          hour: 'numeric',
-          minute: '2-digit',
-        })
-      : 'Optional - set when ready'
-    const mockDraftHref = `/mock-draft?leagueId=${encodeURIComponent(leagueId)}&sport=${encodeURIComponent(
-      String(sport).toLowerCase(),
-    )}`
+    const allowInviteLink =
+      typeof settings.league_allow_invite_link === 'boolean'
+        ? settings.league_allow_invite_link
+        : typeof settings.allow_invite_link === 'boolean'
+          ? settings.allow_invite_link
+          : true
+    const inviteCode = (typeof settings.inviteCode === 'string' && settings.inviteCode.trim()) || inviteToken?.trim() || ''
+    const canInvite = (isOwner || isCommissioner) && allowInviteLink && inviteCode.length > 0
+    const scoringMode = formatScoringMode(settings)
+    const scoringName = typeof selectedLeague.scoring === 'string' ? selectedLeague.scoring.trim() : ''
+    const scoringLabel =
+      scoringMode === 'Points' && scoringName
+        ? `${scoringName.charAt(0).toUpperCase()}${scoringName.slice(1)} points`
+        : scoringMode
 
+    // One Draft home for every pre-draft league, whatever the sport, size or draft type (owner, 2026-11-28).
     return (
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-5 lg:px-6">
-        <section
-          className="af-league-draft-card relative overflow-hidden rounded-2xl border border-[#ff3d81]/[0.15] bg-gradient-to-br from-[#ff3d81]/[0.07] via-[#050814] to-violet-500/[0.04] p-5 shadow-[0_18px_60px_rgba(0,0,0,0.28)]"
-          data-testid="league-command-center-card"
-        >
-          <div
-            aria-hidden
-            className="af-league-draft-glow pointer-events-none absolute inset-x-0 top-0 h-32 opacity-70"
-            style={{
-              background:
-                'radial-gradient(ellipse 80% 60% at 50% -10%, rgba(255,61,129,0.16) 0%, transparent 70%)',
-            }}
-          />
-          <div className="relative flex flex-wrap items-start justify-between gap-3">
-            <div className="space-y-1">
-              <p className="af-league-eyebrow text-[11px] font-bold uppercase tracking-widest text-[#ff3d81]/60">Draft setup</p>
-              <h2 className="text-[26px] font-black leading-tight tracking-tight text-white sm:text-[30px]">
-                {isZombieLeague ? 'Prepare for draft day' : 'Draft setup is ready'}
-              </h2>
-              <p className="max-w-2xl text-[13px] leading-relaxed text-white/55">
-                {isZombieLeague ? 'Build your team for the outbreak. Review the board, invite your managers, and set your draft when the league is ready.' : 'The league has a draft shell. Open the room to review the board, set order, invite managers, or start when the commissioner is ready.'}
-              </p>
-            </div>
-            <div className="af-league-draft-fill rounded-2xl border border-[#ff3d81]/30 bg-gradient-to-br from-[#ff3d81]/[0.12] via-[#ff3d81]/[0.06] to-transparent px-4 py-3 text-right shadow-[0_0_20px_rgba(255,61,129,0.08)]">
-              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#ffb8d1]/70">Managers assigned</p>
-              <p className="mt-1 text-lg font-bold text-white">
-                {joinedTeams}/{teamCount}
-              </p>
-              <p className="mt-1 text-xs">
-                {openManagerSlots > 0
-                  ? `${openManagerSlots} open ${openManagerSlots === 1 ? 'slot' : 'slots'}`
-                  : 'All slots assigned'}
-              </p>
-            </div>
-          </div>
-
-          <div className="af-league-draft-facts relative mt-5 grid gap-3 md:grid-cols-3">
-            <div className="rounded-2xl border border-white/[0.07] bg-white/[0.04] p-4">
-              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-white/45">Draft date</p>
-              <p className="mt-1 text-sm font-semibold text-white">{draftDateLabel}</p>
-            </div>
-            <div className="rounded-2xl border border-white/[0.07] bg-white/[0.04] p-4">
-              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-white/45">Draft type</p>
-              <p className="mt-1 text-sm font-semibold text-white">{formatDraftTypeLabel(draftType)}</p>
-            </div>
-            <div className="rounded-2xl border border-white/[0.07] bg-white/[0.04] p-4">
-              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-white/45">Rounds / timer</p>
-              <p className="mt-1 text-sm font-semibold text-white">
-                {rounds} rounds / {timerLabel}
-              </p>
-            </div>
-          </div>
-
-          <div className="af-league-draft-actions relative mt-3 flex flex-wrap gap-2">
-            <Link
-              href={`/league/${leagueId}/draft`}
-              data-testid="predraft-open-draft-room"
-              className="touch-manipulation inline-flex min-h-[40px] items-center justify-center rounded-xl border border-[#ff3d81]/30 bg-[#ff3d81]/10 px-3 py-2 text-[12px] font-semibold text-[#ffb8d1] transition hover:bg-[#ff3d81]/20 active:bg-[#ff3d81]/25"
-            >
-              Open Live Draft Room
-            </Link>
-            {isCommissioner ? (
-              <button
-                type="button"
-                onClick={() => onOpenLeagueSettingsModal('draft')}
-                data-testid="predraft-open-draft-settings"
-                className="touch-manipulation inline-flex min-h-[40px] items-center justify-center rounded-xl border border-white/15 bg-white/[0.03] px-3 py-2 text-[12px] font-semibold text-white/70 transition hover:border-white/30 hover:bg-white/[0.04] active:bg-white/10"
-              >
-                Draft settings
-              </button>
-            ) : null}
-            <Link
-              href={mockDraftHref}
-              data-testid="predraft-start-mock-draft"
-              className="touch-manipulation inline-flex min-h-[40px] items-center justify-center rounded-xl border border-violet-400/30 bg-violet-500/10 px-3 py-2 text-[12px] font-semibold text-violet-100 transition hover:bg-violet-500/20 active:bg-violet-500/25"
-            >
-              Start mock draft
-            </Link>
-            <Link
-              href={`/league/${leagueId}?view=league`}
-              className="touch-manipulation inline-flex min-h-[40px] items-center justify-center rounded-xl border border-white/15 bg-white/[0.03] px-3 py-2 text-[12px] font-semibold text-white/70 transition hover:border-white/30 hover:bg-white/[0.04] active:bg-white/10"
-            >
-              Go to {isCommissioner ? 'Commissioner Hub' : 'League'} tab
-            </Link>
-          </div>
-          {isZombieLeague && <div className="nl-zombie-draft-links">
-            {tabDefs.some(tab => tab.id === 'zombie') && <button type="button" onClick={() => onSelectTab('zombie')}>Explore Zombie rules <span aria-hidden>→</span></button>}
-            {tabDefs.some(tab => tab.id === 'league_chat') && <button type="button" onClick={() => onSelectTab('league_chat')}>Talk with your league <span aria-hidden>→</span></button>}
-          </div>}
-        </section>
+        <PredraftDraftHome
+          leagueId={leagueId}
+          leagueName={selectedLeague.name}
+          sport={String(sport)}
+          teamCount={teamCount}
+          teams={teamSlots.map((team) => ({
+            id: team.id,
+            teamName: team.teamName,
+            ownerName: team.ownerName,
+            avatarUrl: team.avatarUrl,
+            draftPosition: team.draftPosition,
+            filled: countAssignedManagers([team]) === 1,
+          }))}
+          draftTypeLabel={formatDraftTypeLabel(draftType) ?? 'Snake'}
+          rounds={rounds}
+          timerSeconds={draftSetupSession ? (draftSetupSession.timerSeconds ?? 0) : null}
+          draftDateIso={draftDateIso}
+          scoringLabel={scoringLabel}
+          inviteUrl={canInvite ? leagueJoinUrl(inviteCode) : ''}
+          isCommissioner={isCommissioner}
+          onOpenSettings={onOpenLeagueSettingsModal}
+          extra={
+            isZombieLeague ? (
+              <div className="nl-zombie-draft-links">
+                {tabDefs.some((tab) => tab.id === 'zombie') && (
+                  <button type="button" onClick={() => onSelectTab('zombie')}>
+                    Explore Zombie rules <span aria-hidden>→</span>
+                  </button>
+                )}
+                {tabDefs.some((tab) => tab.id === 'league_chat') && (
+                  <button type="button" onClick={() => onSelectTab('league_chat')}>
+                    Talk with your league <span aria-hidden>→</span>
+                  </button>
+                )}
+              </div>
+            ) : null
+          }
+        />
       </div>
     )
   }
@@ -2654,6 +2692,8 @@ function LeagueTabRouter({
       )
     switch (nativeScreen) {
       case 'matchup':
+        // No schedule exists until the draft ends (it is generated then), so there is no matchup to show.
+        if (isPredraftLifecycle) return <MatchupAfterDraftNote onGoToDraft={() => onSelectTab('draft')} />
         return oneLeagueWeek(<NativeMatchupScreen league={selectedLeague} onSelectTab={goTo} />)
       case 'lineup':
         return <NativeLineupScreen league={selectedLeague} userTeam={userTeam} onSelectTab={goTo} />
@@ -2662,7 +2702,8 @@ function LeagueTabRouter({
       case 'trades':
         return otherHalf('trades', <NativeTradesScreen league={selectedLeague} teams={teamSlots} />)
       case 'standings':
-        return oneLeagueStandings(<NativeStandingsScreen league={selectedLeague} isCommissioner={isCommissioner} onSelectTab={goTo} />)
+        // The League page: this week's matchups, the standings, the activity (Sleeper's League tab).
+        return oneLeagueStandings(<NativeLeaguePageScreen league={selectedLeague} isCommissioner={isCommissioner} onSelectTab={goTo} teams={teamSlots.map((team) => ({ id: team.id, teamName: team.teamName || team.ownerName || 'Open seat' }))} />)
     }
   }
 
@@ -2685,10 +2726,39 @@ function LeagueTabRouter({
           imported={importedWhatsNext}
         />
       )
-      if (!importedWhatsNext && (selectedLeague.leagueVariant === 'survivor' || selectedLeague.format.toLowerCase() === 'survivor')) {
-        return <div className="wn-home-stack">{whatsNext}<SurvivorNativeHome settingsOpen={settingsOpen} league={selectedLeague} teams={teamSlots} userTeamId={userTeam?.id ?? null} isCommissioner={isCommissioner} draftDateIso={draftDateIso} onOpenSettings={onOpenLeagueSettingsModal} onSelectTab={onSelectTab} inviteCode={inviteToken ?? ''} /></div>
-      }
-      return <div className="wn-home-stack">{whatsNext}{oneLeagueHome(<NativeLeagueHome settingsOpen={settingsOpen} league={selectedLeague} teams={teamSlots} userTeamId={userTeam?.id ?? null} isCommissioner={isCommissioner} draftDateIso={draftDateIso} snapshot={seasonSnapshot} onOpenSettings={onOpenLeagueSettingsModal} onSelectTab={onSelectTab} inviteCode={inviteToken ?? ''} availableTabIds={tabDefs.map(item => item.id)} imported={importedWhatsNext != null} />)}</div>
+      /*
+       * Every league gets the one simple League home, whatever the sport, format or host
+       * (owner, 2026-11-28: redraft first, then "simplify the dynasty and specialty league homes too").
+       * Its next-up card does the "What's next?" job, so the panel is not stacked above it. A format
+       * adds only its stakes card (Guillotine, Big Brother) and one row per format tab (Picks, Taxi,
+       * Keepers, Chop…). Survivor too (owner, same day): its island — tribes, council, idols — is the
+       * Island tab, so the home lists Island / Tribal / Challenges / Jury rows instead of the whole board.
+       * Imported leagues too (owner, same day): their "What's next?" is the main card (it says where the
+       * league lives and links there), and nothing that only a hosted league has (invites, announcements,
+       * the rules popup, stakes) is shown.
+       */
+      const imported = importedWhatsNext != null
+      const stakesFormat = imported ? null : stakesFormatFor(selectedLeague)
+      const plainRedraft = isRedraftFormatUserLeague(selectedLeague) && guillyTabKind(selectedLeague, true) == null
+      return oneLeagueHome(
+        <NflRedraftLeagueHomeDashboard
+          league={selectedLeague}
+          leagueId={leagueId}
+          teamSlots={teamSlots}
+          userTeamName={userTeam?.teamName ?? null}
+          isCommissioner={isCommissioner}
+          draftDateIso={draftDateIso}
+          hasActiveRedraftSeason={hasActiveRedraftSeason}
+          onOpenSettings={onOpenLeagueSettingsModal}
+          onOpenTab={onSelectTab}
+          availableTabIds={tabDefs.map((item) => item.id)}
+          rulesSlot={imported ? undefined : <LeagueRulesHomeHost leagueId={leagueId} blocked={settingsOpen} />}
+          imported={imported}
+          formatRows={tabDefs.filter((item) => SIMPLE_HOME_FORMAT_TABS.has(item.id))}
+          formatSlot={stakesFormat ? <LeagueStakesCard leagueId={leagueId} format={stakesFormat} onSelectTab={onSelectTab} /> : null}
+          nextSlot={plainRedraft && !imported ? undefined : whatsNext}
+        />,
+      )
     }
     case 'home':
       return (
@@ -2705,8 +2775,13 @@ function LeagueTabRouter({
         />
       )
     case 'matchups':
-      return oneLeagueWeek(<MatchupTabContainer league={selectedLeague} />)
     case 'matchup':
+      // A Guilly league has no opponent, so it has no Matchup: the shell sends this tab to its Chop page
+      // (GUILLY_MATCHUP_ALIASES). This is the frame before that lands — the same page, never a head-to-head card.
+      if (guillyTabKind(selectedLeague, isNativePlatform(selectedLeague.platform)) === 'imported') return <ImportedGuillyTab leagueId={leagueId} />
+      if (guillyTabKind(selectedLeague, isNativePlatform(selectedLeague.platform)) === 'native') {
+        return <GuillotineTab leagueId={leagueId} sport={sport} leagueName={selectedLeague.name} />
+      }
       return oneLeagueWeek(<MatchupTabContainer league={selectedLeague} />)
     case 'schedule':
       if (isNflRedraftCoreDashboardFromUserLeague(selectedLeague)) {
@@ -2716,6 +2791,8 @@ function LeagueTabRouter({
     case 'draft':
       if (isPredraftLifecycle) return oneLeagueDraft(renderPredraftDraftSetup())
       return oneLeagueDraft(
+        <>
+        <DraftRecapCard leagueId={leagueId} />
         <DraftTab
           league={selectedLeague}
           teams={teamSlots}
@@ -2726,7 +2803,8 @@ function LeagueTabRouter({
           seasonSnapshot={seasonSnapshot}
           standingsPresentation={leagueDashboard.standings}
           onOpenLeagueSettings={onOpenLeagueSettingsModal}
-        />,
+        />
+        </>,
       )
     case 'redraft':
       return <RedraftTab leagueId={leagueId} idpLeagueUi={idpLeagueActive} />
@@ -2742,8 +2820,12 @@ function LeagueTabRouter({
       return <PirateHome leagueId={leagueId} isCommissioner={isCommissioner} />
     case 'dynasty':
     case 'dynasty_taxi':
-    case 'dynasty_picks':
-      return <DynastyHome leagueId={leagueId} view={activeTab as 'dynasty' | 'dynasty_taxi' | 'dynasty_picks'} />
+    case 'dynasty_picks': {
+      const dynastyHome = <DynastyHome leagueId={leagueId} view={activeTab as 'dynasty' | 'dynasty_taxi' | 'dynasty_picks'} />
+      // An imported league has no Draft tab in season (`?view=draft` falls back to Matchup), so the paired
+      // college + pro draft pipeline also rides on Draft picks, where its managers already look.
+      return activeTab === 'dynasty_picks' ? oneLeagueDraft(dynastyHome) : dynastyHome
+    }
     case 'devy':
       return (
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-4 lg:px-6">
@@ -2823,6 +2905,12 @@ function LeagueTabRouter({
           <DraftIntelHome league={selectedLeague} leagueId={leagueId} />
         </div>
       )
+    case 'my_career':
+      return <LeagueRecordScreen league={selectedLeague} mode="career" />
+    case 'league_rankings':
+      return <LeagueRecordScreen league={selectedLeague} mode="rankings" />
+    case 'trade_ideas':
+      return <TradeIdeasScreen league={selectedLeague} onOpenTab={onSelectTab} />
     case 'decide':
       return (
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-4 lg:px-6">
@@ -2998,6 +3086,7 @@ function LeagueTabRouter({
           onOpenEditor={(panelId) => onOpenLeagueSettingsModal(panelId)}
           onLeaveLeague={onLeaveLeague}
           onAdvanced={onOpenSettingsCenter}
+          inlineCtx={settingsInlineCtx}
         />
       )
     case 'standings':
@@ -3179,6 +3268,9 @@ export function LeagueHeader({
   const [headerAvatarFailed, setHeaderAvatarFailed] = useState(false)
   const memberGearWrapRef = useRef<HTMLDivElement>(null)
   const headerAvatarSrc = leagueAvatarSrc(league.logoUrl ?? league.avatarUrl)
+  // No league image (or it failed to load): the AF crest for this league's sport and type.
+  const headerCrestSrc = getLeagueCrestUrlFor(league)
+  const headerImageSrc = headerAvatarSrc && !headerAvatarFailed ? headerAvatarSrc : headerCrestSrc
   const draftTypeRaw =
     (league.settings?.draftType as string | undefined) ?? (league.settings?.draft_type as string | undefined)
   const headerSummary = buildLeagueSummaryLine({
@@ -3247,19 +3339,21 @@ export function LeagueHeader({
           className={cn(
             'flex h-10 w-10 flex-shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-white/[0.1] bg-white/[0.04] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]',
             compactTitleRow && 'hidden',
-            !headerAvatarSrc || headerAvatarFailed ? 'bg-gradient-to-br from-fuchsia-500 via-rose-500 to-rose-700 text-lg' : '',
+            !headerImageSrc ? 'bg-gradient-to-br from-fuchsia-500 via-rose-500 to-rose-700 text-lg' : '',
           )}
           aria-hidden
         >
-          {headerAvatarSrc && !headerAvatarFailed ? (
+          {headerImageSrc ? (
             <Image
-              src={headerAvatarSrc}
+              src={headerImageSrc}
               alt=""
               width={40}
               height={40}
               unoptimized
-              className="h-10 w-10 rounded-2xl object-cover"
-              onError={() => setHeaderAvatarFailed(true)}
+              className={cn('h-10 w-10 rounded-2xl', headerImageSrc === headerCrestSrc ? 'object-contain' : 'object-cover')}
+              onError={() => {
+                if (headerImageSrc === headerAvatarSrc) setHeaderAvatarFailed(true)
+              }}
             />
           ) : (
             <span className="drop-shadow">{leagueTabSportEmoji(league.sport)}</span>

@@ -21,6 +21,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { MID_SEASON_CONFIRMATION_CODE, MID_SEASON_CONFIRM_FLAG } from '@/lib/league/midSeasonConfirmation'
 import dynamic from 'next/dynamic'
 import type { TaskCardsResult } from '@/lib/core-app/commissioner/tasks'
 import type { ConnectedGroup } from '@/lib/league/connectedLeagues'
@@ -33,7 +34,13 @@ import { buildAfOptions,
   buildRosterItems,
   buildTypeRuleGroups,
   buildWaiverGroups,
+  DAILY_WAIVER_DAY_FIELD_PREFIX,
+  DAILY_WAIVER_HOUR_FIELD,
+  dailyScheduleWithDay,
+  dailyScheduleWithHour,
+  effectiveDailySchedule,
   groupScoringRules,
+  HUB_KIND_META,
   isLeagueCategoryOn,
   resolveHubKind,
   type HubSettingsPayload,
@@ -45,7 +52,10 @@ import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { hubText } from '@/lib/league-settings-hub/hubI18n'
 import type { CorrectionWeek } from '@/lib/league-settings-hub/recordBookModel'
-import { LeagueSettingsHubView, type HubTabId, type HubViewData } from './LeagueSettingsHubView'
+import { MyDraftMusicPanel, MyLineupHelpPanel } from './MyLeaguePreferences'
+import { usePaidTeamIds } from '@/components/league/dues/PaidBadge'
+import { defaultDailyWaiverSchedule, readDailyWaiverScheduleFromSettings } from '@/lib/waivers/dailyWaiverSchedule'
+import { LeagueSettingsHubView, type HubInlineEditor, type HubTabId, type HubViewData } from './LeagueSettingsHubView'
 
 const COMMISSIONER_NOTES_KEY = 'commissioner_notes'
 
@@ -80,6 +90,16 @@ type HighScoresPayload = {
   teamRows?: Array<{ rank: number; teamName: string; season: number; week: number; points: number }>
 }
 
+/**
+ * Fields saved through PATCH /api/commissioner/leagues/[id] rather than /api/league/settings.
+ * `tradeReviewType` must go there: that route writes the mode to every store a trade runtime reads
+ * (lib/league-trade-engine/leagueTradeReviewSetting.ts), and the settings PATCH does not take it.
+ */
+const COMMISSIONER_ROUTE_FIELDS = new Set(['tradeReviewType'])
+
+/** Draft session statuses before the first pick (lib/league/structuralSettingsLock.ts). */
+const DRAFT_NOT_STARTED = new Set(['pre_draft', 'configuring', 'configured'])
+
 async function getJson<T>(url: string): Promise<T | null> {
   try {
     const res = await fetch(url, { credentials: 'include', cache: 'no-store' })
@@ -109,7 +129,10 @@ export function LeagueSettingsHub({
   onOpenEditor,
   onLeaveLeague,
   advanced,
+  inlineEditor,
 }: {
+  /** Edit in place (redraft leagues): each Edit opens its editor inside its own card. */
+  inlineEditor?: HubInlineEditor
   league: LeagueSettingsHubLeague
   userId: string
   isHeadCommissioner: boolean
@@ -137,6 +160,12 @@ export function LeagueSettingsHub({
   const [tasks, setTasks] = useState<Loadable<TaskCardsResult>>(undefined)
   const [connected, setConnected] = useState<Loadable<ConnectedGroup>>(undefined)
   const prefsRef = useRef<NotificationPreferences | null>(null)
+  // Bumped when an in-place editor closes: it may have saved, so the page reads every section again.
+  const [refreshKey, setRefreshKey] = useState(0)
+  const pageEditor = useMemo<HubInlineEditor | undefined>(
+    () => (inlineEditor ? { ...inlineEditor, onClosed: () => { inlineEditor.onClosed?.(); setRefreshKey((k) => k + 1) } } : undefined),
+    [inlineEditor],
+  )
 
   const loadSettings = useCallback(async () => {
     const data = await getJson<HubSettingsPayload>(`/api/league/settings?leagueId=${encodeURIComponent(leagueId)}`)
@@ -165,12 +194,14 @@ export function LeagueSettingsHub({
       setPrefs(d ? p : null)
     })
     return () => { live = false }
-  }, [leagueId, loadSettings])
+  }, [leagueId, loadSettings, refreshKey])
 
   const teams = useMemo(() => payload?.league?.teams ?? [], [payload])
   const myTeam = useMemo(() => teams.find((t) => t.claimedByUserId === userId) ?? null, [teams, userId])
   const canEdit = Boolean(payload?.canEdit)
   const native = isNativePlatform(String(league.platform ?? '').trim().toLowerCase() || 'manual')
+  // Members tab (owner, 2026-11-29): the dues tracker's green P on each paid manager, as on the league's other screens.
+  const paidIds = usePaidTeamIds(native ? leagueId : null)
 
   // Invite link (commissioners only) and co-owner invitations (my roster) depend on the payload.
   useEffect(() => {
@@ -252,11 +283,120 @@ export function LeagueSettingsHub({
 
   const onToggleSetting = useCallback(async (field: string, next: boolean) => {
     setBusyField(field)
-    const r = await sendJson('/api/league/settings', 'PATCH', { leagueId, [field]: next })
+    // Custom daily waivers (redraft League Setup, 2026-11-28): the switch writes the day-by-day schedule itself —
+    // the one stored, else the default — so the days below it unlock at once. The flag alone created no schedule.
+    let body: Record<string, unknown> = { leagueId, [field]: next }
+    if (field === 'customDailyWaivers') {
+      const fresh = await getJson<HubSettingsPayload>(`/api/league/settings?leagueId=${encodeURIComponent(leagueId)}`)
+      const stored = readDailyWaiverScheduleFromSettings(fresh?.settingsSnapshot ?? null)
+      body = { leagueId, dailyWaiverSchedule: { ...(stored ?? defaultDailyWaiverSchedule()), enabled: next } }
+    }
+    const r = await sendJson('/api/league/settings', 'PATCH', body)
     setBusyField(null)
     if (!r.ok) { toast.error(tx(r.error ?? 'Save failed')); return }
-    toast.success(tx('Saved'))
+    toast.success(tx('League setting saved'))
     await loadSettings()
+  }, [leagueId, loadSettings])
+
+  /**
+   * The daily waiver run's hour (2026-11-28). The settings PATCH takes the whole schedule, so it is read
+   * FRESH and only `processHour` changed, as the roster slot sheet does with its map: a screen opened an
+   * hour ago must not write back day modes another tab has since changed.
+   */
+  const setDailyWaiverHour = useCallback(async (hour: number): Promise<string | null> => {
+    setBusyField(DAILY_WAIVER_HOUR_FIELD)
+    const fresh = await getJson<HubSettingsPayload>(`/api/league/settings?leagueId=${encodeURIComponent(leagueId)}`)
+    // Redraft lists the hour live under a custom-daily flag that has no stored schedule yet (effectiveDailySchedule).
+    const schedule = dailyScheduleWithHour(fresh?.settingsSnapshot ?? null, hour) ?? (fresh?.league?.customDailyWaivers === true ? (() => {
+      const base = effectiveDailySchedule(fresh?.settingsSnapshot ?? null, true)
+      return base && Number.isInteger(hour) && hour >= 0 && hour <= 23 ? { ...base, processHour: hour } : null
+    })() : null)
+    if (!schedule) {
+      setBusyField(null)
+      return tx('Custom daily waivers are off. Turn them on to set a processing time.')
+    }
+    const r = await sendJson('/api/league/settings', 'PATCH', { leagueId, dailyWaiverSchedule: schedule })
+    setBusyField(null)
+    if (!r.ok) return tx(r.error ?? 'Save failed')
+    toast.success(tx('League setting saved'))
+    await loadSettings()
+    return null
+  }, [leagueId, loadSettings])
+
+  /** One setting from its picker (Sleeper-style rows, 2026-11-28): the same PATCH as a switch, one field. */
+  const onSetSetting = useCallback(async (field: string, value: string | number | null): Promise<string | null> => {
+    if (field === DAILY_WAIVER_HOUR_FIELD) return setDailyWaiverHour(Number(value))
+    if (field.startsWith(DAILY_WAIVER_DAY_FIELD_PREFIX)) {
+      // One day of the daily schedule: read FRESH and change only that day, as the hour does.
+      setBusyField(field)
+      const fresh = await getJson<HubSettingsPayload>(`/api/league/settings?leagueId=${encodeURIComponent(leagueId)}`)
+      const schedule = dailyScheduleWithDay(fresh?.settingsSnapshot ?? null, field.slice(DAILY_WAIVER_DAY_FIELD_PREFIX.length), String(value), fresh?.league?.customDailyWaivers === true)
+      if (!schedule) {
+        setBusyField(null)
+        return tx('Custom daily waivers are off. Turn them on to set each day.')
+      }
+      const r = await sendJson('/api/league/settings', 'PATCH', { leagueId, dailyWaiverSchedule: schedule })
+      setBusyField(null)
+      if (!r.ok) return tx(r.error ?? 'Save failed')
+      toast.success(tx('League setting saved'))
+      await loadSettings()
+      return null
+    }
+    setBusyField(field)
+    // Trade review has its own writer (it must reach every trade runtime's store); everything else is the settings PATCH.
+    const r = COMMISSIONER_ROUTE_FIELDS.has(field)
+      ? await sendJson(`/api/commissioner/leagues/${encodeURIComponent(leagueId)}`, 'PATCH', { [field]: value })
+      : await sendJson('/api/league/settings', 'PATCH', { leagueId, [field]: value })
+    setBusyField(null)
+    if (!r.ok) return tx(r.error ?? 'Save failed')
+    toast.success(tx('League setting saved'))
+    await loadSettings()
+    return null
+  }, [leagueId, loadSettings, setDailyWaiverHour])
+
+  /**
+   * One scoring stat (2026-11-28): the commissioner scoring PUT already merges a partial rule list over
+   * the league's rules, so one rule is sent. Mid-season it answers 409 with a confirmation code; that is
+   * handed back for the sheet to ask, and `confirmMidSeasonChange` goes only with the second request.
+   */
+  const onSetScoringRule = useCallback(async (statKey: string, points: number, confirmMidSeason: boolean) => {
+    const r = await sendJson(`/api/commissioner/leagues/${encodeURIComponent(leagueId)}/scoring`, 'PUT', {
+      rules: [{ statKey, pointsValue: points, enabled: true }],
+      ...(confirmMidSeason ? { [MID_SEASON_CONFIRM_FLAG]: true } : {}),
+    })
+    if (!r.ok) {
+      const needsConfirm = r.json?.code === MID_SEASON_CONFIRMATION_CODE
+      return { error: tx(r.error ?? 'Save failed'), needsConfirm }
+    }
+    toast.success(tx('League setting saved'))
+    await loadSettings()
+    return { error: null }
+  }, [leagueId, loadSettings])
+
+  /**
+   * One roster slot (2026-11-28). The roster PUT replaces the whole slot map, so the map is read FRESH
+   * here and only this slot changed in it: a screen opened an hour ago must not write back counts that
+   * another tab has since changed. Mid-season it answers 409 with a confirmation code, as scoring does.
+   */
+  const onSetRosterSlot = useCallback(async (slotKey: string, count: number, confirmMidSeason: boolean) => {
+    const url = `/api/commissioner/leagues/${encodeURIComponent(leagueId)}/roster-settings`
+    const current = await getJson<{ config?: { slots?: Record<string, number> }; unifiedConfig?: unknown; slotDefs?: HubSlotDef[] }>(url)
+    const slots = current?.config?.slots
+    if (!slots || typeof slots !== 'object') return { error: tx('Could not read the current roster. Try again.') }
+    const r = await sendJson(url, 'PUT', {
+      slots: { ...slots, [slotKey]: count },
+      templateKey: 'custom',
+      ...(confirmMidSeason ? { [MID_SEASON_CONFIRM_FLAG]: true } : {}),
+    })
+    if (!r.ok) return { error: tx(r.error ?? 'Save failed'), needsConfirm: r.json?.code === MID_SEASON_CONFIRMATION_CODE }
+    const fixes = Number(r.json?.lineupsNeedingFixes ?? 0)
+    toast.success(fixes > 0 ? tx(`Saved. ${fixes} lineup${fixes === 1 ? '' : 's'} now need a move; those managers were told.`) : tx('Saved'))
+    const warnings = Array.isArray(r.json?.bestBallPoolWarnings) ? (r.json!.bestBallPoolWarnings as unknown[]).filter((w): w is string => typeof w === 'string') : []
+    for (const w of warnings) toast.message(w)
+    // The roster list is its own read: show the saved layout from the PUT's answer, slot bounds kept.
+    setRoster({ unifiedConfig: r.json?.unifiedConfig ?? current.unifiedConfig, slotDefs: current.slotDefs })
+    await loadSettings()
+    return { error: null }
   }, [leagueId, loadSettings])
 
   const onSaveNote = useCallback(async (text: string): Promise<string | null> => {
@@ -366,7 +506,8 @@ export function LeagueSettingsHub({
       commissionerNote: p === undefined ? undefined : typeof noteRaw === 'string' ? noteRaw : null,
       roster: roster === undefined ? undefined : roster ? buildRosterItems(roster.unifiedConfig as Parameters<typeof buildRosterItems>[0], roster.slotDefs, sport) : null,
       scoring: p === undefined ? undefined : p?.scoringConfig?.rules?.length ? { preset: preset ? String(preset).replace(/_/g, ' ') : null, categories: groupScoringRules(p.scoringConfig.rules, sport) } : null,
-      draft: p ? buildDraftGroups(p) : p === null ? [] : undefined,
+      // A draft past setup keeps its format: the draft pickers stand down (buildDraftGroups).
+      draft: p ? buildDraftGroups(p, { draftStarted: orderStatus != null && !DRAFT_NOT_STARTED.has(orderStatus) }) : p === null ? [] : undefined,
       draftOrder: order,
       members: p === undefined ? undefined : teams.map((t) => ({
         id: t.id,
@@ -376,10 +517,13 @@ export function LeagueSettingsHub({
         isCommissioner: Boolean(t.isCommissioner),
         isCoCommissioner: Boolean(t.isCoCommissioner),
         isYou: t.claimedByUserId === userId,
+        paid: paidIds.has(t.id) || (t.externalId != null && paidIds.has(String(t.externalId))),
       })),
       coOwners: coOwners === undefined ? undefined : coOwners === null || !myTeam?.externalId ? null : { rosterId: myTeam.externalId, invitations: coOwners },
       invite: p === undefined || invite === undefined ? undefined : { link: invite ?? null, filled: teams.filter((t) => t.claimedByUserId).length, capacity: teamCount },
-      draftHistory: p === undefined ? undefined : draftRow.draftType || order?.length ? { title: `${(p?.league?.season as number | undefined) ?? league.season ?? ''} ${kind === 'dynasty' ? 'Rookie Draft' : 'Season Draft'}`.trim(), status: [orderStatus ? orderStatus.replace(/_/g, ' ') : null, draftRow.draftType ? String(draftRow.draftType) : null, draftRow.rounds ? `${draftRow.rounds} rounds` : null].filter(Boolean).join(' · ') || 'Scheduled' } : null,
+      draftHistory: p === undefined ? undefined : draftRow.draftType || order?.length ? { title: `${(p?.league?.season as number | undefined) ?? league.season ?? ''} ${kind === 'dynasty' ? 'Rookie Draft' : 'Season Draft'}`.trim(), status: [orderStatus ? orderStatus.replace(/_/g, ' ') : null, draftRow.draftType ? String(draftRow.draftType) : null, draftRow.rounds ? `${draftRow.rounds} rounds` : null].filter(Boolean).join(' · ') || 'Scheduled',
+        // Record Book (owner, 2026-11-29): a finished draft opens its results — every pick, and how each manager drafted.
+        resultsHref: orderStatus === 'completed' ? `/league/${encodeURIComponent(leagueId)}/draft-results` : null } : null,
       seasons: history === undefined ? undefined : seasons ?? null,
       standings: history === undefined ? undefined : history ? buildAllTimeStandings(history.allTimeStandings) : null,
       // Record-book entries when the engine has run (all-time); otherwise the league's own final results.
@@ -397,15 +541,22 @@ export function LeagueSettingsHub({
       afOptions: p ? buildAfOptions(p, kind, leagueId) : p === null ? [] : undefined,
       connected,
     }
-  }, [payload, league, kind, canEdit, isHeadCommissioner, native, myTeam, prefs, roster, order, orderStatus, teams, userId, coOwners, invite, history, records, playerHighs, corrections, leagueId, tasks, connected])
+  }, [payload, league, kind, canEdit, isHeadCommissioner, native, myTeam, prefs, roster, order, orderStatus, teams, userId, coOwners, invite, history, records, playerHighs, corrections, leagueId, tasks, connected, paidIds])
 
   const slots = useMemo(
     () => ({
       ...(canEdit && native ? { rivalryWeek: <RivalryWeekCard leagueId={leagueId} />, storyline: <StorylineStudio leagueId={leagueId} /> } : {}),
       // Copy league: the panel decides for itself (on, AllFantasy-hosted, NFL, you have a team).
       ...(native ? { copyLeague: <CopyLeaguePanel leagueId={leagueId} mode="mine" /> } : {}),
+      // My Settings' own choices (redraft's Sleeper layout, 2026-11-28; the view shows them only there).
+      ...(native && myTeam
+        ? {
+            myDraftMusic: <MyDraftMusicPanel leagueId={leagueId} />,
+            myLineupHelp: <MyLineupHelpPanel leagueId={leagueId} autoLineups={HUB_KIND_META[kind].autoLineups} />,
+          }
+        : {}),
     }),
-    [canEdit, native, leagueId],
+    [canEdit, native, leagueId, myTeam, kind],
   )
 
   return (
@@ -415,8 +566,12 @@ export function LeagueSettingsHub({
       busyField={busyField}
       advanced={advanced}
       slots={slots}
+      inlineEditor={pageEditor}
       cb={{
         onToggleSetting: (f, n) => void onToggleSetting(f, n),
+        onSetSetting,
+        onSetScoringRule,
+        onSetRosterSlot,
         onSaveTeamName,
         onSaveNote,
         onToggleNotification,

@@ -94,14 +94,17 @@ export async function GET(
     settings: league.settings,
     requestedWeek: Number.parseInt(req.nextUrl.searchParams.get('week') ?? '', 10),
     rankBy: bestBallSettings.matchupFormat === 'cumulative' ? 'points' : 'record',
+    viewerUserId: userId,
   })
+  // The older and imported paths: the viewer's roster is the one their user id is on.
+  const legacyViewerRosterIds = league.rosters.filter((roster) => roster.platformUserId === userId).map((roster) => roster.id)
   // Why scoring and competition settings are frozen (the draft has started / the season exists), or null.
   const structureLock = await structuralSettingsLockReason(leagueId).catch(() => null)
   // Daily best ball needs the season's regular-season opener (recorded, or derived from the stored
   // schedule). Without one it cannot score days, and the panel and the tab say so rather than nothing.
   // Only for a league we score ourselves, and never for a tournament (always weekly).
   const dailySchedule =
-    resolveWriteAuthority(league.platform) === 'NATIVE' && bestBallSettings.contestStructure !== 'tournament'
+    resolveWriteAuthority(league) === 'NATIVE' && bestBallSettings.contestStructure !== 'tournament'
       ? await loadDailyBestBallScheduleStatus(
           { sport: String(league.sport), season: native ? native.season : league.season },
           { db: prisma as never },
@@ -114,7 +117,7 @@ export async function GET(
   // one. Either way, say so.
   let draftNotice: string | null = null
   if (
-    resolveWriteAuthority(league.platform) === 'NATIVE' &&
+    resolveWriteAuthority(league) === 'NATIVE' &&
     currentSeasonAwaitsDraft(league.season, native ? native.season : null)
   ) {
     try {
@@ -160,7 +163,7 @@ export async function GET(
    * An imported league: the legacy tables above hold nothing for it, but its weekly team scores are
    * stored (lib/bestball/importedBestBallTab.ts). Any failure falls through to the tab as it was.
    */
-  if (weeksAvailable.length === 0 && resolveWriteAuthority(league.platform) !== 'NATIVE') {
+  if (weeksAvailable.length === 0 && resolveWriteAuthority(league) !== 'NATIVE') {
     try {
       const [teamWeeks, importedTeams] = await Promise.all([
         league.platformLeagueId && league.season != null
@@ -187,6 +190,7 @@ export async function GET(
           source: 'imported',
           importedNote: importedBestBallNote(league.platform),
           ...imported,
+          viewerRosterIds: legacyViewerRosterIds,
           draftNotice,
           dailySchedule,
           dailyScheduleNotice,
@@ -313,6 +317,7 @@ export async function GET(
     dailyScheduleNotice,
     lineups: lineupCards,
     rosterComposition,
+    viewerRosterIds: legacyViewerRosterIds,
     standings: standings.map((row) => ({
       rosterId: row.rosterId,
       rank: row.rank,

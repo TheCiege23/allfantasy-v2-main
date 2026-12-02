@@ -1,3 +1,4 @@
+import { isRoundReversed as pickOrderRoundReversed } from '@/lib/draft-order/pickOrder'
 /**
  * The draft board, as data.
  *
@@ -51,11 +52,11 @@ export function isRoundReversed(args: {
   round: number
   kind: DraftKind
   thirdRoundReversal?: boolean
+  reversalRound?: number | null
 }): boolean {
   const { round, kind, thirdRoundReversal = false } = args
-  if (kind === 'linear') return false
-  if (!thirdRoundReversal) return round % 2 === 0
-  return round === 2 || round === 3 || (round >= 4 && round % 2 === 1)
+  // The one rule (lib/draft-order/pickOrder.ts).
+  return pickOrderRoundReversed(round, { snake: kind !== 'linear', reversalRound: args.reversalRound ?? (thirdRoundReversal ? 3 : null) })
 }
 
 /** "1.04" — zero-padded to two digits, the convention every fantasy platform uses. */
@@ -68,6 +69,7 @@ export function buildDraftBoard(args: {
   teamCount: number
   kind: DraftKind
   thirdRoundReversal?: boolean
+  reversalRound?: number | null
 }): DraftBoardRow[] {
   const rounds = Math.max(0, Math.floor(args.rounds))
   const teamCount = Math.max(0, Math.floor(args.teamCount))
@@ -75,7 +77,7 @@ export function buildDraftBoard(args: {
 
   const out: DraftBoardRow[] = []
   for (let round = 1; round <= rounds; round++) {
-    const reversed = isRoundReversed({ round, kind: args.kind, thirdRoundReversal: args.thirdRoundReversal })
+    const reversed = isRoundReversed({ round, kind: args.kind, thirdRoundReversal: args.thirdRoundReversal, reversalRound: args?.reversalRound ?? null })
     const cells: DraftBoardCell[] = []
     for (let column = 1; column <= teamCount; column++) {
       /*

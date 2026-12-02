@@ -174,10 +174,14 @@ type Store = Record<string, number | null>
 function settlementTx(store: Store) {
   const moves: Array<{ playerId: string; from: string; to: string }> = []
   const tx = {
+    // A trade closes the sender's row and opens the receiver's (tradeSettlement.ts): read, close, create.
     redraftRosterPlayer: {
-      updateMany: vi.fn(async ({ where, data }: { where: { rosterId: string; playerId: string }; data: { rosterId: string } }) => {
-        moves.push({ playerId: where.playerId, from: where.rosterId, to: data.rosterId })
-        return { count: 1 }
+      findFirst: vi.fn(async ({ where }: { where: { rosterId: string; playerId: string } }) => ({ id: `${where.rosterId}:${where.playerId}`, rosterId: where.rosterId, playerId: where.playerId, playerName: where.playerId, position: 'WR', team: null, sport: 'NFL', injuryStatus: null, byeWeek: null, isKept: false })),
+      updateMany: vi.fn(async () => ({ count: 1 })),
+      create: vi.fn(async ({ data }: { data: { rosterId: string; playerId: string } }) => {
+        const from = tx.redraftRosterPlayer.findFirst.mock.calls.map((c) => c[0].where).reverse().find((w) => w.playerId === data.playerId)!.rosterId
+        moves.push({ playerId: data.playerId, from, to: data.rosterId })
+        return data
       }),
     },
     roster: { updateMany: vi.fn(async () => ({ count: 1 })) },

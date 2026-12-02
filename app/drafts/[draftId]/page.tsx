@@ -166,6 +166,7 @@ export default async function DraftsByIdPage({
         formatType={context.formatType}
         leagueType={context.leagueType}
         leagueFacts={leagueFacts}
+        draftType={context.draftType}
         presentationVariant={
           !context.isDynasty &&
           context.routeType === 'snake' &&

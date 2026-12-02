@@ -43,6 +43,7 @@ import { useOptionalLanguage } from "@/components/i18n/LanguageProviderClient"
 import { useNhlProspectSearch } from "@/components/waiver-wire/useNhlProspectSearch"
 import {
   isNhlProspectWireRow,
+  prospectCopyKeys,
   mergeProspectSearchRows,
   parseNhlProspectListMeta,
   placeProspectsAfterPlayers,
@@ -1202,7 +1203,7 @@ export default function WaiverWirePage({
           />
           {listHasProspects || (prospectMeta && prospectMeta.total > prospectMeta.listed) ? (
             <div className="space-y-0.5 px-1 pb-2 text-[11px] text-[var(--muted)] sm:px-0" data-testid="waiver-prospect-notes">
-              {listHasProspects ? <p data-testid="waiver-prospect-sort-note">{t("waiverWire.prospects.sortNote")}</p> : null}
+              {listHasProspects ? <p data-testid="waiver-prospect-sort-note">{t(prospectCopyKeys(settings?.sport).sortNote)}</p> : null}
               {prospectMeta && prospectMeta.total > prospectMeta.listed ? (
                 <p data-testid="waiver-prospect-search-hint">
                   {tInterpolate("waiverWire.prospects.searchHint", { listed: prospectMeta.listed, total: prospectMeta.total })}

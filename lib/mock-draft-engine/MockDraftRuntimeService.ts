@@ -215,9 +215,13 @@ function getProgress(
   const startedAtRaw = values.currentPickStartedAt ? String(values.currentPickStartedAt) : null
   const startedAt = startedAtRaw ? new Date(startedAtRaw) : null
   const validStart = startedAt && !Number.isNaN(startedAt.getTime()) ? startedAt : null
+  // A manager whose clock already ran out once in this mock is on auto: their turn ends as it starts,
+  // so the next read picks for them (the live-draft rule, lib/live-draft-engine/instantAutopick.ts).
+  const onAuto =
+    slotType === 'human' && results.some((entry) => entry.slot === currentSlot && entry.source === 'autopick')
   const timerEndsAt =
     status === 'in_progress' && validStart && settings.timerSeconds > 0
-      ? new Date(validStart.getTime() + settings.timerSeconds * 1000)
+      ? new Date(validStart.getTime() + (onAuto ? 0 : settings.timerSeconds * 1000))
       : null
   return {
     totalPicks,
@@ -293,6 +297,11 @@ function toSnapshot(draft: MockDraftRow, viewerUserId?: string): MockDraftSessio
 async function loadPool(settings: MockDraftSettings): Promise<DraftPlayer[]> {
   const target = settings.numTeams * settings.rounds + 120
   const sport = normalizeToSupportedSport(settings.sport)
+  // A "rookies only" mock was stored and never read, so CPU teams drafted from the full pool.
+  // It now takes the same rookie rule a real rookie draft enforces (lib/draft-room/dynastyRookieRule.ts).
+  if (isRookiesOnlyMockPool(settings.poolType)) {
+    return loadSportAwareDraftPlayerPool({ sport, leagueId: settings.leagueId ?? null, limit: target, rookiesOnly: true })
+  }
   if (sport === 'NFL' || sport === 'NCAAF') {
     const adp = await getLiveADP(settings.leagueType === 'dynasty' ? 'dynasty' : 'redraft', target).catch(() => [])
     if (adp.length > 0) {
@@ -311,6 +320,12 @@ async function loadPool(settings: MockDraftSettings): Promise<DraftPlayer[]> {
     leagueId: settings.leagueId ?? null,
     limit: target,
   })
+}
+
+/** The stored mock pool setting: 'rookies' (setup form), 'rookie' or 'rookies_only'. */
+export function isRookiesOnlyMockPool(poolType: unknown): boolean {
+  const v = String(poolType ?? '').trim().toLowerCase()
+  return v === 'rookies' || v === 'rookie' || v === 'rookies_only'
 }
 
 async function chooseCpuPlayer(

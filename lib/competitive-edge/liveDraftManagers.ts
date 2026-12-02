@@ -54,6 +54,7 @@ export async function loadManagersAhead(input: {
       teamCount: true,
       rounds: true,
       thirdRoundReversal: true,
+      reversalRound: true,
       nextOverallPick: true,
       slotOrder: true,
       sleeperDraftId: true,
@@ -90,7 +91,7 @@ export async function loadManagersAhead(input: {
     session.draftType as DraftType,
     session.thirdRoundReversal,
     slotOrder,
-    totalPicks,
+    totalPicks, session.reversalRound ?? null
   )
   const ahead = managersBeforeNextPick(upcoming, mine.slot)
   if (ahead.length === 0) return { managers: [], history: 'unavailable' }

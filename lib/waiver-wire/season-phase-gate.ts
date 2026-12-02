@@ -9,15 +9,19 @@ import { prisma } from '@/lib/prisma'
 import { isDynastyFamilyLeague } from '@/lib/redraft/offseason/carryDynastyRosters'
 import { parseWaiverEngineConfig } from './waiver-engine-config'
 import {
+  readDynastyOffseasonWaiverRule,
+  readDynastyWaiverOpenDate,
   readOffseasonWaiverRule,
   readPlayoffWaiverRule,
   type OffseasonWaiverRule,
   type PlayoffWaiverRule,
 } from './hub-waiver-options'
 import {
+  dynastyWaiverOpensAt,
   resolveWaiverPhasePolicy,
   resolveWaiverSeasonPhase,
   type BestBallRosterPolicy,
+  type DynastyOffseasonState,
   type WaiverPhasePolicy,
   type WaiverSeasonPhase,
 } from './season-phase-policy'
@@ -32,6 +36,25 @@ export type WaiverPhaseContext = {
   seasonId: string | null
   /** A native Classic Best Ball league's saved waiver / free-agency switches; null for every other league. */
   bestBallRoster?: BestBallRosterPolicy | null
+  /** A dynasty-family league in its offseason, year two or later: the commissioner's rule and what it needs. */
+  dynastyOffseason?: DynastyOffseasonState | null
+}
+
+/**
+ * 🛑 A YEAR-TWO DYNASTY LEAGUE WAITING FOR ITS ROOKIE DRAFT IS IN ITS OFFSEASON, NOT "BEFORE THE DRAFT".
+ * `createNextLeagueDraft` puts the league back in `pre_draft` with a new open draft, and until 2026-11-30
+ * this gate read that exactly like a brand-new league: every claim and add refused with "closed until the
+ * draft is complete", from the moment the rookie draft was created — while the lifecycle gate
+ * (isDynastyOffseasonMoveAllowed) meant the same window to be open. Now the commissioner's dynasty
+ * offseason rule decides it. A rookie draft actually being picked (`drafting`) stays closed, and a
+ * brand-new league (no completed season) keeps the plain pre-draft lock.
+ */
+export function isDynastyRookieDraftWait(input: {
+  dynastyFamily: boolean
+  lifecycleState: string | null | undefined
+  hasCompletedSeason: boolean
+}): boolean {
+  return input.dynastyFamily && input.hasCompletedSeason && String(input.lifecycleState ?? '') === 'pre_draft'
 }
 
 /**
@@ -51,6 +74,8 @@ export function resolveBestBallRosterPolicy(league: {
   guillotineMode?: boolean | null
   bbWaiversEnabled?: boolean | null
   bbFaEnabled?: boolean | null
+  /** `League.settings`: an imported league made official on AllFantasy keeps its own policy (lib/league/switching). */
+  settings: unknown
 }): BestBallRosterPolicy | null {
   // Read through the one best ball read model (lib/bestball/bestBallLeagueState.ts), which applies
   // exactly the rules above: Classic shape only, never a guillotine row, native only.
@@ -68,7 +93,7 @@ const REGULAR: WaiverPhaseContext = {
   seasonId: null,
 }
 
-export async function loadWaiverPhaseContext(leagueId: string): Promise<WaiverPhaseContext> {
+export async function loadWaiverPhaseContext(leagueId: string, now: Date = new Date()): Promise<WaiverPhaseContext> {
   try {
     const [league, row, latest, completed] = await Promise.all([
       prisma.league.findUnique({
@@ -76,32 +101,59 @@ export async function loadWaiverPhaseContext(leagueId: string): Promise<WaiverPh
         select: {
           lifecycleState: true, status: true, leagueType: true, isDynasty: true,
           platform: true, bestBallMode: true, leagueVariant: true, guillotineMode: true,
-          bbWaiversEnabled: true, bbFaEnabled: true,
+          bbWaiversEnabled: true, bbFaEnabled: true, settings: true, timezone: true,
         },
       }),
       prisma.leagueWaiverSettings.findUnique({ where: { leagueId }, select: { waiverEngineConfig: true } }),
       prisma.redraftSeason.findFirst({
         where: { leagueId },
         orderBy: [{ season: 'desc' }, { createdAt: 'desc' }],
-        select: { id: true, status: true },
+        select: { id: true, status: true, createdAt: true, updatedAt: true },
       }),
       prisma.redraftSeason.count({ where: { leagueId, status: 'complete' } }),
     ])
     if (!league) return REGULAR
+    const dynastyFamily = isDynastyFamilyLeague(league)
+    const hasCompletedSeason = Number(completed) > 0
     const beforeDraft = ['setup', 'pre_draft', 'draft', 'drafting', 'in_progress'].includes(String(league.lifecycleState || league.status || 'setup').toLowerCase())
-    const draft = beforeDraft ? await prisma.draftSession.findFirst({ where: { leagueId, sessionKind: 'live' }, orderBy: { createdAt: 'desc' }, select: { status: true } }) : null
+    const draft = beforeDraft || dynastyFamily
+      ? await prisma.draftSession.findFirst({ where: { leagueId, sessionKind: 'live' }, orderBy: { createdAt: 'desc' }, select: { status: true, createdAt: true } })
+      : null
     const config = parseWaiverEngineConfig(row?.waiverEngineConfig ?? null)
+    const rookieWait = isDynastyRookieDraftWait({ dynastyFamily, lifecycleState: league.lifecycleState, hasCompletedSeason })
+    const phase: WaiverSeasonPhase = rookieWait
+      ? 'offseason'
+      : beforeDraft && draft?.status !== 'completed'
+        ? 'pre_draft'
+        : resolveWaiverSeasonPhase({
+            lifecycleState: league.lifecycleState,
+            latestSeasonStatus: latest?.status ?? null,
+            hasCompletedSeason,
+          })
+    let dynastyOffseason: DynastyOffseasonState | null = null
+    if (dynastyFamily && phase === 'offseason') {
+      // The next season's shell (`setup`) exists from the moment the rookie draft is created; its draft
+      // is never older than it (createNextLeagueDraft builds the shell first).
+      const shell = latest && latest.status === 'setup' ? latest : null
+      const rookieDraftDone = Boolean(shell && draft?.status === 'completed' && draft.createdAt >= shell.createdAt)
+      const monthDay = readDynastyWaiverOpenDate(config.dynasty_waivers_open_date)
+      const offseasonStartedAt = shell ? shell.createdAt : (latest?.updatedAt ?? now)
+      dynastyOffseason = {
+        rule: readDynastyOffseasonWaiverRule(config.dynasty_offseason_waivers),
+        rookieDraftDone,
+        opensAt: monthDay ? dynastyWaiverOpensAt({ monthDay, offseasonStartedAt, timeZone: league.timezone }) : null,
+        now,
+        timeZone: league.timezone,
+      }
+    }
     return {
-      phase: beforeDraft && draft?.status !== 'completed' ? 'pre_draft' : resolveWaiverSeasonPhase({
-        lifecycleState: league.lifecycleState,
-        latestSeasonStatus: latest?.status ?? null,
-        hasCompletedSeason: Number(completed) > 0,
-      }),
+      phase,
       offseasonRule: readOffseasonWaiverRule(config.offseason_waiver_rules),
       playoffRule: readPlayoffWaiverRule(config.playoff_waiver_rules),
-      dynastyFamily: isDynastyFamilyLeague(league),
+      dynastyFamily,
       seasonId: latest?.id ?? null,
       bestBallRoster: resolveBestBallRosterPolicy(league),
+      dynastyOffseason,
     }
   } catch {
     return { ...REGULAR, phase: 'pre_draft' }
@@ -155,4 +207,14 @@ export async function loadWaiverRunPhaseGate(leagueId: string): Promise<(rosterI
     const policy = resolveWaiverPhasePolicy({ ...ctx, eliminated: eliminated ? eliminated.has(rosterId) : null })
     return policy.claimsAllowed ? null : policy.reason
   }
+}
+
+/**
+ * Rebuild priority (AF Commissioner waiver extra, lib/waivers/waiverExtras.ts): once the playoffs begin,
+ * the teams out of the title bracket. Empty before the playoffs, or when the bracket cannot be read.
+ */
+export async function loadRebuildPriorityRosterIds(leagueId: string): Promise<Set<string>> {
+  const ctx = await loadWaiverPhaseContext(leagueId)
+  if (ctx.phase !== 'playoffs' || !ctx.seasonId) return new Set()
+  return loadTitleBracketEliminatedRosterIds(leagueId, ctx.seasonId).catch(() => new Set<string>())
 }

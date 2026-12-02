@@ -22,6 +22,7 @@ import type { ChatStartCall } from './tools/chimmyTools'
 import { scenarioVerdict, startSitCall, tradeTargetVerdict } from './answerPolishBuild'
 import { answerKey } from './answerPolish'
 import { extractPlayerNameCandidates } from '@/lib/chimmy-trade/describedTradeEvaluator'
+import { tradeDeadlineAdviceLine } from '@/lib/trade-deadline/tradeDeadlineAdviceLine'
 
 const points = (n: number | null) => n == null ? 'not computed' : n.toFixed(1)
 const names = (ps: Array<{ name: string }>) => ps.map(p => p.name).join(', ')
@@ -56,6 +57,7 @@ export function renderDecisionScenario(s: ReadyChimmyScenario): string {
     ...(s.unpricedExcluded ? [`${s.unpricedExcluded} rostered players have no projection and were excluded from lineup totals.`] : []),
     ...(s.depthChanges ?? []).map(d => `${d.position} roster depth: ${d.before} before, ${d.after} after.`),
     ...(s.picks && !s.value.divisionImpacts && !s.value.basis?.includes('Campus') ? ['Pick values use round averages; exact draft slots are unknown.'] : []),
+    ...(s.tradeDeadline ? [s.tradeDeadline] : []),
     ...(s.competitiveContext ? [`Current competitive position: ${s.competitiveContext.wins}-${s.competitiveContext.losses}-${s.competitiveContext.ties}${s.competitiveContext.rank != null ? `, rank ${s.competitiveContext.rank}` : ''} in the synced standings. This is current standing, not a post-trade playoff probability.`] : []),
     ...tradeFutureStructure(s),
     s.playoffOdds.available ? `Playoff scenario estimate: ${s.playoffOdds.before.toFixed(1)}% before, ${s.playoffOdds.after.toFixed(1)}% after (${s.playoffOdds.delta.toFixed(1)} percentage-point change; ${s.playoffOdds.iterations} paired simulations). ${s.playoffOdds.reason}` : `Playoff effect unavailable: ${s.playoffOdds.reason}`,
@@ -107,7 +109,11 @@ async function prepareSingleDecisionAnswer(args: DecisionArgs): Promise<ChimmyDe
     // A move the league's format does not have is refused before any engine prices it.
     const formatBlock = decisionFormatBlock(access.snapshot, kind)
     if (formatBlock) return gap(formatBlock.code, formatBlock.detail, formatBlock.remedy)
-    const enrichTrade = tradeSeasonOutlook(access.snapshot, args.userId)
+    const outlookOf = tradeSeasonOutlook(access.snapshot, args.userId)
+    // Every trade verdict states the league's deadline (read once per question).
+    const deadline = kind === 'trade' ? tradeDeadlineAdviceLine(provenLeagueId) : Promise.resolve(null)
+    const withDeadline = async <T extends object>(s: T): Promise<T> => ({ ...s, tradeDeadline: await deadline })
+    const enrichTrade = async (s: Parameters<typeof outlookOf>[0]) => withDeadline(await outlookOf(s))
     const needsSeason = /\bplayoff|\bcompete|\bfuture|\bnext\s+(?:few\s+)?years/i.test(args.question)
     if (imageTrade.clarification) return gap('screenshot_trade_unclear', imageTrade.clarification, 'Confirm the assets on each side; no trade verdict was computed.')
     const input = { message: imageTrade.question ?? args.question, leagueId: provenLeagueId, userId: args.userId }
@@ -200,6 +206,7 @@ async function prepareSingleDecisionAnswer(args: DecisionArgs): Promise<ChimmyDe
             : 'Sync league settings and rosters, then confirm the player names and ask again.'
       return gap(scenario.reason, scenario.detail, remedy)
     }
+    if (scenario?.status === 'ready' && 'value' in scenario) scenario = await withDeadline(scenario)
     if (scenario?.status === 'ready') {
       if ('value' in scenario && imageTrade.assetCount != null && imageTrade.assetCount !== scenario.give.length + scenario.get.length) return gap('screenshot_assets_unresolved', 'I received the screenshot, but not every asset resolved against the league roster. No complete-package verdict was computed.', 'Confirm every player and pick on both sides before deciding.')
       if ('value' in scenario && scenario.value.divisionImpacts?.length) return gap('separate_standings', scenario.value.withheld ?? 'Campus and Canton standings are measured separately.', 'Review the impact on each division separately.', scenario)

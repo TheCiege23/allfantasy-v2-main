@@ -54,6 +54,7 @@ import { logAction } from '@/server/services/auditService'
 import { CHAMPIONSHIP_ROUND_WHERE } from '@/lib/playoff-runtime/playoffRoundWeeks'
 import { resolveLiveRookieDraftSlots } from '@/lib/rookie-order/liveRookieOrderService'
 import { automaticRookieOrderMethod } from '@/lib/rookie-order/automaticRookieOrder'
+import { engineRookieOrderForNextDraft } from '@/lib/rookie-order/nextDraftRookieOrder'
 import { ensureRookieDraftLottery } from '@/lib/draft-lottery/rookieDraftLottery'
 
 class CombinedDraftPickError extends Error {}
@@ -114,12 +115,19 @@ export type CreateNextDraftResult =
       message: string
     }
 
-type StandingRow = { id: string; wins: number; losses: number; ties: number; pointsFor: number }
+type StandingRow = { id: string; wins: number; losses: number; ties: number; pointsFor: number; playoffSeed?: number | null }
 
 /**
- * Worst to first. `max_pf` orders on points scored alone (the anti-tank method); every other
- * method on record first, points second. The champion always picks last and the runner-up
- * second to last, as the rookie order settings describe.
+ * The fallback order, used only when the rookie-order engine cannot seat the draft
+ * (`engineRookieOrderForNextDraft`, which the created draft normally takes).
+ *
+ * Every team that missed the playoffs first, worst first: `max_pf` on points scored, every other method
+ * on record, then points. Then the playoff field, worst seed first, then the runner-up, then the
+ * champion. A team is in the playoff field when it holds a playoff seed or reached the final.
+ *
+ * 🛑 It used to hold back only the champion and the runner-up, so a semifinal or first-round loser was
+ * sorted among the teams that missed the playoffs and could pick ahead of one (dynasty walkthrough,
+ * 2026-12-01). With no seeds on file it is the old order exactly.
  */
 export function rookieOrderFromStandings(
   rows: StandingRow[],
@@ -131,14 +139,18 @@ export function rookieOrderFromStandings(
   }
   const byPoints = String(opts.method ?? '').toLowerCase() === 'max_pf'
   const finalists = new Set([opts.championId, opts.runnerUpId].filter((x): x is string => Boolean(x)))
-  const field = rows
-    .filter((r) => !finalists.has(r.id))
-    .sort((a, b) => {
-      if (!byPoints && winPct(a) !== winPct(b)) return winPct(a) - winPct(b)
-      if (a.pointsFor !== b.pointsFor) return a.pointsFor - b.pointsFor
-      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0
-    })
-    .map((r) => r.id)
+  const worstFirst = (a: StandingRow, b: StandingRow) => {
+    if (!byPoints && winPct(a) !== winPct(b)) return winPct(a) - winPct(b)
+    if (a.pointsFor !== b.pointsFor) return a.pointsFor - b.pointsFor
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+  }
+  const seeded = (r: StandingRow) => typeof r.playoffSeed === 'number' && r.playoffSeed > 0
+  const rest = rows.filter((r) => !finalists.has(r.id))
+  const missed = rest.filter((r) => !seeded(r)).sort(worstFirst)
+  const playoffField = rest
+    .filter(seeded)
+    .sort((a, b) => (b.playoffSeed as number) - (a.playoffSeed as number) || worstFirst(a, b))
+  const field = [...missed, ...playoffField].map((r) => r.id)
   const ids = new Set(rows.map((r) => r.id))
   if (opts.runnerUpId && ids.has(opts.runnerUpId)) field.push(opts.runnerUpId)
   if (opts.championId && ids.has(opts.championId)) field.push(opts.championId)
@@ -297,6 +309,13 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
   let rounds = previous.rounds
   let draftType = previous.draftType
   let thirdRoundReversal = previous.thirdRoundReversal
+  /*
+   * 🛑 THE REVERSAL ROUND AND THE ROUND-BY-ROUND TIMER WERE DROPPED HERE (owner, 2026-12-01, keeper list).
+   * Only the old on/off `thirdRoundReversal` and the base `timerSeconds` were copied, so a league that
+   * reversed at round 4, or gave 10 minutes a pick from round 5, got plain snake (or 3RR) and one flat
+   * timer the next season. Both carry now, as the league renewals already carry them.
+   */
+  let reversalRound = previous.reversalRound ?? null
   if (kind === 'rookie') {
     const dynasty = await prisma.dynastyLeagueConfig
       .findUnique({
@@ -311,6 +330,7 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
       draftType = combined.draftType
     }
     thirdRoundReversal = false
+    reversalRound = null
 
     /*
      * 🛑 A SAVED ORDER WINS OVER STANDINGS. With the default `max_pf` method this used to go straight
@@ -364,10 +384,18 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
     if (!slotOrder && outgoingId && method) {
       const standings = await prisma.redraftRoster.findMany({
         where: { leagueId, seasonId: outgoingId },
-        select: { id: true, ownerId: true, ownerName: true, teamName: true, wins: true, losses: true, ties: true, pointsFor: true },
+        select: { id: true, ownerId: true, ownerName: true, teamName: true, wins: true, losses: true, ties: true, pointsFor: true, playoffSeed: true },
       })
-      const finalists = await championAndRunnerUp(outgoingId)
-      const order = rookieOrderFromStandings(standings, { method, ...finalists })
+      // The engine's order — the one the settings preview shows: playoff teams by finish, true Max PF
+      // where the league has it. The simple standings sort only when the engine cannot seat the draft.
+      const fromEngine =
+        method === 'weighted_lottery'
+          ? null
+          : await engineRookieOrderForNextDraft({ leagueId, method, seasonTeamIds: standings.map((r) => r.id) }).catch((error) => {
+              console.warn('[next-draft] rookie order engine unavailable', { leagueId, error: String(error) })
+              return null
+            })
+      const order = fromEngine ?? rookieOrderFromStandings(standings, { method, ...(await championAndRunnerUp(outgoingId)) })
       const byId = new Map(standings.map((r) => [r.id, r]))
       const entries = order.map((id, i) => {
         const row = byId.get(id)!
@@ -460,7 +488,9 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
           rounds,
           teamCount,
           thirdRoundReversal,
+          reversalRound,
           timerSeconds: previous.timerSeconds,
+          timerRules: previous.timerRules != null ? (previous.timerRules as Prisma.InputJsonValue) : undefined,
           aiAutoPick: previous.aiAutoPick,
           cpuAutoPick: previous.cpuAutoPick,
           alphabeticalSort: previous.alphabeticalSort,
@@ -560,6 +590,16 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
       afterState: { lifecycleState: 'pre_draft', kind, season: incoming.season, rounds, orderSource },
     }).catch(() => null)
 
+    // AF Commissioner leagues with automatic keeper placement re-place the locked keepers on the new
+    // board under the league's own rules (same-round direction, traded picks, flags) —
+    // lib/keeper/keeperAutoBoard.ts. Otherwise the placement above stands.
+    let keepersPlaced = keeperSelections.length
+    if (kind === 'standard' && keeperSelections.length > 0) {
+      const { autoPlaceKeepersIfEnabled } = await import('@/lib/keeper/keeperAutoBoard')
+      const auto = await autoPlaceKeepersIfEnabled(leagueId)
+      if (auto?.ok) keepersPlaced = auto.summary.placed
+    }
+
     return {
       ok: true,
       sessionId: created.id,
@@ -568,7 +608,7 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
       season: incoming.season,
       rounds,
       orderSource,
-      keepersPlaced: keeperSelections.length,
+      keepersPlaced,
       playersCarried,
       tradedPicksApplied: created.tradedPicksApplied,
     }

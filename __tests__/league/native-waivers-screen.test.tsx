@@ -7,8 +7,14 @@ import type { UserLeague } from '@/app/dashboard/types'
 vi.mock('@/lib/dashboard/intelligence-events', () => ({ invalidateIntelligence: () => undefined }))
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), message: vi.fn() }) }))
 vi.mock('@/components/waiver-wire/WaiverClaimDrawer', () => ({
-  default: ({ open, player, faabMode }: { open: boolean; player: { name: string } | null; faabMode: boolean }) =>
-    open ? <div data-testid="claim-drawer">{player?.name} · {faabMode ? 'faab' : 'priority'}</div> : null,
+  default: ({ open, player, faabMode, immediate, notice, nextRunLabel }: { open: boolean; player: { name: string } | null; faabMode: boolean; immediate?: boolean; notice?: string | null; nextRunLabel?: string | null }) =>
+    open ? (
+      <div data-testid="claim-drawer" data-immediate={immediate ? 'true' : 'false'}>
+        {player?.name} · {faabMode ? 'faab' : 'priority'}
+        {notice ? <p data-testid="claim-drawer-notice">{notice}</p> : null}
+        {nextRunLabel ? <p data-testid="claim-drawer-run">{nextRunLabel}</p> : null}
+      </div>
+    ) : null,
 }))
 
 import { NativeWaiversScreen } from '@/components/league/native/screens/NativeWaiversScreen'
@@ -57,9 +63,9 @@ describe('NativeWaiversScreen', () => {
     const calls = stubFetch(base({ waiverType: 'faab', faabBudget: 100 }))
     render(<NativeWaiversScreen league={league} />)
     expect(await screen.findByText('Tank Bigsby')).toBeTruthy()
-    expect(screen.getByText('FAAB $86 left')).toBeTruthy()
-    expect(screen.getByText('Priority 7 of 12')).toBeTruthy()
-    expect(screen.getByText('+2')).toBeTruthy() // one processed add in league history
+    // Sleeper pass 2: one waiver line instead of header chips; the AF trend column is gone (Trend tab sorts by it).
+    expect(screen.getByTestId('players-waiver-line').textContent).toContain('$86 of $100 FAAB')
+    expect(screen.getByTestId('players-waiver-line').textContent).toContain('Priority 7 of 12')
     fireEvent.click(screen.getAllByRole('button', { name: 'Claim' })[0])
     expect(screen.getByTestId('claim-drawer').textContent).toContain('Tank Bigsby · faab')
     expect(calls.some((c) => c.url.includes('/add-drop'))).toBe(false)
@@ -105,5 +111,105 @@ describe('NativeWaiversScreen', () => {
     expect(screen.getByAltText('Jalen Brunson').getAttribute('src')).toBe(nba.headshotUrl)
     expect(screen.getByTestId('waiver-team-logo').getAttribute('src')).toBe(nba.teamLogoUrl)
     expect(screen.getByTestId('native-waivers-stats-n1').textContent).toBe('PTS/G26REB/G3.3AST/G6.8')
+  })
+})
+
+describe('a locked instant add becomes a claim (owner report, 2026-11-28)', () => {
+  function stubWithLockedAdd(settings: Record<string, unknown>) {
+    const routes = base(settings) as Record<string, unknown>
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.includes('/add-drop')) {
+        return new Response(JSON.stringify({ ok: false, code: 'PLAYER_LOCKED', error: 'This starter is locked because their game has started.' }), { status: 423 })
+      }
+      const key = Object.keys(routes).sort((a, b) => b.length - a.length).find((k) => url.includes(k))
+      return key ? new Response(JSON.stringify(routes[key]), { status: 200 }) : new Response('{}', { status: 404 })
+    }))
+  }
+
+  it('opens the claim sheet with why, when it runs, and the FAAB bid', async () => {
+    // FAAB with daily free-agent unlock: the NBA default, and the owner's league. Instant adds are offered.
+    stubWithLockedAdd({ waiverType: 'faab', faabBudget: 100, freeAgentUnlockBehavior: 'daily' })
+    render(<NativeWaiversScreen league={league} />)
+    await screen.findByText('Tank Bigsby')
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add' })[0])
+    const drawer = await screen.findByTestId('claim-drawer')
+    expect(drawer.getAttribute('data-immediate')).toBe('false')
+    expect(screen.getByTestId('claim-drawer-notice').textContent).toContain('This starter is locked because their game has started.')
+    expect(screen.getByTestId('claim-drawer-notice').textContent).toContain('next waiver run')
+    expect(screen.getByTestId('claim-drawer-run').textContent).toBeTruthy()
+  })
+
+  it('CONTROL: with no waiver run to settle a claim, the add just says why it failed', async () => {
+    const { toast } = await import('sonner')
+    stubWithLockedAdd({ waiverType: 'fcfs' })
+    vi.mocked(toast.error).mockClear()
+    // An FCFS league answers no run time: drop the state's nextRunAt.
+    const routes = base({ waiverType: 'fcfs' }) as Record<string, unknown>
+    routes['/state'] = { state: {} }
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.includes('/add-drop')) return new Response(JSON.stringify({ ok: false, code: 'PLAYER_LOCKED', error: 'Locked.' }), { status: 423 })
+      const key = Object.keys(routes).sort((a, b) => b.length - a.length).find((k) => url.includes(k))
+      return key ? new Response(JSON.stringify(routes[key]), { status: 200 }) : new Response('{}', { status: 404 })
+    }))
+    render(<NativeWaiversScreen league={league} />)
+    await screen.findByText('Tank Bigsby')
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add' })[0])
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Locked.'))
+    expect(screen.queryByTestId('claim-drawer')).toBeNull()
+  })
+})
+
+describe('Players tab, Sleeper pass 2 (owner, 2026-11-28)', () => {
+  const rows = [
+    { ...player('p1', 'Tank Bigsby', 'RB', 11.2), adp: 80, fantasyPointsPerGame: 7, product: { unified: {}, yearsExp: 2 } },
+    { ...player('p2', "Wan'Dale Robinson", 'WR', 10.6), adp: 40, fantasyPointsPerGame: 12, product: { unified: {}, yearsExp: 0 } },
+  ]
+  const routes = (s: Record<string, unknown> = { waiverType: 'rolling' }) => ({ ...base(s), '/players': { players: rows } })
+  const names = () => screen.getAllByRole('row').slice(1).map((r) => r.textContent ?? '')
+
+  it('three list tabs, a search bar, a sort, Filters and a Claims button; no Trade, Watchlist or My claims tab', async () => {
+    stubFetch(routes())
+    render(<NativeWaiversScreen league={{ ...league, lifecycleState: 'in_season' } as UserLeague} />)
+    await screen.findByText('Tank Bigsby')
+    const toolbar = screen.getByTestId('players-toolbar')
+    for (const label of ['Trend', 'Available', 'Leaders']) expect(toolbar.textContent).toContain(label)
+    for (const label of ['Search', 'Watchlist', 'My claims']) expect(toolbar.textContent).not.toContain(label)
+    expect(screen.queryByRole('button', { name: 'Trade' })).toBeNull()
+    expect(screen.getByTestId('players-search')).toBeTruthy()
+    expect(screen.getByTestId('players-claims-toggle')).toBeTruthy()
+    // Claims stay folded until asked for (the aside's own display rule beat the hidden attribute once).
+    expect(screen.getByTestId('players-claims').style.display).toBe('none')
+    fireEvent.click(screen.getByTestId('players-claims-toggle'))
+    expect(screen.getByTestId('players-claims').style.display).toBe('')
+    // In season: projection first.
+    expect((screen.getByTestId('players-sort') as HTMLSelectElement).value).toBe('projection')
+    expect(names()[0]).toContain('Tank Bigsby')
+    fireEvent.change(screen.getByTestId('players-sort'), { target: { value: 'adp' } })
+    await waitFor(() => expect(names()[0]).toContain("Wan'Dale Robinson"))
+  })
+
+  it('before the draft the list sorts by ADP', async () => {
+    stubFetch(routes())
+    render(<NativeWaiversScreen league={{ ...league, lifecycleState: 'pre_draft' } as UserLeague} />)
+    await screen.findByText('Tank Bigsby')
+    expect((screen.getByTestId('players-sort') as HTMLSelectElement).value).toBe('adp')
+    expect(names()[0]).toContain("Wan'Dale Robinson")
+    // No waivers exist before the draft: no Claim buttons, no waiver line, no Claims button.
+    expect(screen.queryByRole('button', { name: 'Claim' })).toBeNull()
+    expect(screen.queryByTestId('players-waiver-line')).toBeNull()
+    expect(screen.queryByTestId('players-claims-toggle')).toBeNull()
+  })
+
+  it('Filters: Rookies narrows the list, Reset brings everyone back', async () => {
+    stubFetch(routes())
+    render(<NativeWaiversScreen league={{ ...league, lifecycleState: 'in_season' } as UserLeague} />)
+    await screen.findByText('Tank Bigsby')
+    fireEvent.click(screen.getByTestId('players-filters-toggle'))
+    fireEvent.click(screen.getByRole('button', { name: 'Rookies' }))
+    await waitFor(() => expect(screen.queryByText('Tank Bigsby')).toBeNull())
+    expect(screen.getByText("Wan'Dale Robinson")).toBeTruthy()
+    expect(screen.getByTestId('players-filters-toggle').textContent).toContain('(1)')
+    fireEvent.click(screen.getByTestId('players-filters-reset'))
+    expect(await screen.findByText('Tank Bigsby')).toBeTruthy()
   })
 })

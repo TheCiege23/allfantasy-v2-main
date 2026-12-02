@@ -90,6 +90,8 @@ export interface InjuredStarterSignal {
    */
   sleeperId?: string | null
   sport?: string | null
+  /** His pro team, as the portfolio carries it — what finds his kickoff this week. */
+  team?: string | null
   /** Parsed designation, e.g. "Out" / "Doubtful" / "Questionable". Never invented. */
   designation: string
   /** Body part or prose detail, when the provider stated one. */

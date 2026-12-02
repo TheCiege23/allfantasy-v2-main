@@ -685,7 +685,7 @@ export const CHIMMY_TOOL_SPECS = [
     function: {
       name: 'evaluate_trade',
       description:
-        "Grades a trade the user describes, in the league in scope, with the same evaluator as the Trade Center: AllFantasy market value given vs received with a letter grade, and the user's starting lineup before and after this week under the league's scoring. The players they GET must all be on ONE other team. Use for 'should I do X for Y', 'grade this trade', 'is this fair'. Call once per offer; call it for each counter-offer you suggest too.",
+        "Grades a trade the user describes, in the league in scope, with the same evaluator as the Trade Center: AllFantasy market value given vs received with a letter grade, and the user's starting lineup before and after this week under the league's scoring. The players they GET may come from up to three other teams (a 3- or 4-team trade): then only the user's side is graded, and a received pick must name its team, e.g. \"2027 1st (TeamName)\". Use for 'should I do X for Y', 'grade this trade', 'is this fair'. Call once per offer; call it for each counter-offer you suggest too.",
       parameters: {
         type: 'object',
         properties: {
@@ -1096,6 +1096,15 @@ export async function executeChimmyTool(
       }
       case 'get_manager_record': {
         if (!ctx.leagueId || !ctx.userId) return NO_LEAGUE
+        /*
+         * The packet's `managerRecords` kill switch turns the tool off too (2026-11-24 re-score), the way
+         * `get_league_health` honours `commissionerHealthDecision` below. Before this, killing the feed emptied the
+         * packet slice while the tool went on reading the same history — a switch that only half switched.
+         */
+        const { resolveDecisionOsFeedFlags } = await import('@/lib/decision-os/flags')
+        if (!(await resolveDecisionOsFeedFlags()).enabled('managerRecords')) {
+          return "Manager records are switched off right now, so nothing was read. Say you cannot check a manager's history at the moment; do not describe any manager's trades, waivers, drafts or habits."
+        }
         const { buildManagerRecordContext } = await import('@/lib/chimmy/managerRecordGrounding')
         const out = await buildManagerRecordContext({
           leagueId: ctx.leagueId,
@@ -1124,7 +1133,7 @@ export async function executeChimmyTool(
         if (!(await resolveDecisionOsFeedFlags()).enabled('commissionerHealthDecision')) {
           return 'League health is switched off right now, so nothing was read. Say you cannot check it at the moment; do not say anyone is or is not inactive. The Commissioner Hub shows it.'
         }
-        const [{ loadCommissionerHealthDecisionSlice }, { renderDecisionFactForPrompt }] = await Promise.all([
+        const [{ loadCommissionerHealthDecisionSlice, isLeagueHealthPlanLock, LEAGUE_HEALTH_UPGRADE_PATH }, { renderDecisionFactForPrompt }] = await Promise.all([
           import('@/lib/decision-os/grounding/decisionBridge'),
           import('@/lib/decision-os/grounding/serialize'),
         ])
@@ -1134,6 +1143,10 @@ export async function executeChimmyTool(
             "LEAGUE HEALTH — the Commissioner Hub's health engine, for this league (commissioner view):",
             ...renderDecisionFactForPrompt(slice.value),
           ].join('\n')
+        }
+        // The commissioner's plan, not their role (owner, 2026-11-28): league health is AF Commissioner depth.
+        if (isLeagueHealthPlanLock(slice.gap)) {
+          return `League health is part of AF Commissioner or AF Supreme, and this commissioner's plan does not include it, so NOTHING was read. Tell them plainly that league health is part of AF Commissioner or AF Supreme and that they can upgrade at ${LEAGUE_HEALTH_UPGRADE_PATH}. Do not stay silent about it, and do not say whether anyone is inactive or how healthy the league is.`
         }
         if (slice.gap?.reason === 'not_entitled') {
           return "League health is a commissioner view, and this user is not this league's commissioner or a co-commissioner, so NOTHING was read. Say so plainly and suggest they ask their commissioner. Do not say whether anyone is inactive or how healthy the league is."
@@ -1272,10 +1285,13 @@ export async function executeChimmyTool(
             `${player.projectedPoints.toFixed(2)} projected`,
             `+${player.gain.toFixed(2)} to the best eligible lineup`,
           ].join(' · '))
+          const { unmatchedRosteredNote } = await import('@/lib/core-app/foreignIdSpaceCopy')
           return [
             'The league’s Worth Adding board ranks these pickups by projected lineup gain.',
             ...rows,
             ...board.notes,
+            // A pasted Yahoo league: say what the list could not see.
+            ...(board.unmatchedRostered ? [`${unmatchedRosteredNote(board.unmatchedRostered)} Mention that when listing them.`] : []),
           ].join('\n')
         }
         return buildAvailablePlayersContext(ctx.leagueId, ctx.userId)

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { buildInjuredStarterSignals, withoutBestBallAppearances, withoutUnverifiedSleeperAppearances } from '@/lib/chimmy-alerts/hydrateInjuredStarters'
+import { buildInjuredStarterSignals, withNflWeekLocks, withoutBestBallAppearances, withoutUnverifiedSleeperAppearances } from '@/lib/chimmy-alerts/hydrateInjuredStarters'
+import { detectInjuredStarterAlerts } from '@/lib/chimmy-alerts/ChimmyAlertDetectors'
 
 function item(over: Partial<Record<string, unknown>> = {}) {
   return {
@@ -209,5 +210,42 @@ describe('alert tap and best ball (2026-09-27)', () => {
     expect(out.injuredStarters.map((s) => s.leagueId)).toEqual(['lg-1'])
     // An empty set is the identity.
     expect(withoutBestBallAppearances(portfolio, new Set())).toBe(portfolio)
+  })
+})
+
+describe('an NFL starter locks at his game this week (owner report 2026-11-29)', () => {
+  // Week 12, 2026: GB played Thanksgiving; the alert went out Sunday morning.
+  const kickoffs = { GB: '2026-11-26T18:30:00.000Z', BUF: '2026-11-29T18:00:00.000Z' }
+  const SUNDAY_MORNING = new Date('2026-11-29T16:47:00Z')
+  const watson = {
+    playerName: 'Christian Watson', position: 'WR', sport: 'NFL', team: 'GB', designation: 'Out',
+    leagueId: 'lg-1', leagueName: 'You Play to Win the Game', platform: 'Sleeper', lockAt: null,
+  }
+
+  it('the portfolio carries his team onto the signal', () => {
+    const r = buildInjuredStarterSignals({ items: [item({ sport: 'NFL', professionalTeam: 'GB' })] } as never)
+    expect(r.injuredStarters[0]!.team).toBe('GB')
+  })
+
+  it('says nothing about a player whose game was Thursday', () => {
+    const signals = withNflWeekLocks([watson], kickoffs)
+    expect(signals[0]!.lockAt).toBe(kickoffs.GB)
+    expect(detectInjuredStarterAlerts({ now: SUNDAY_MORNING, signalBundle: { injuredStarters: signals } } as never)).toEqual([])
+    // Before the control above means anything: with no lock, the same signal DID alert.
+    expect(detectInjuredStarterAlerts({ now: SUNDAY_MORNING, signalBundle: { injuredStarters: [watson] } } as never)).toHaveLength(1)
+  })
+
+  it('still alerts for a Sunday game that has not kicked off, with the real minutes to lock', () => {
+    const [s] = withNflWeekLocks([{ ...watson, playerName: 'Bills Guy', team: 'BUF' }], kickoffs)
+    const [a] = detectInjuredStarterAlerts({ now: SUNDAY_MORNING, signalBundle: { injuredStarters: [s!] } } as never)
+    expect(a!.metadata).toMatchObject({ minutesToLock: 73 })
+  })
+
+  it('fails open: no schedule, no team, a club missing from the week, or another sport changes nothing', () => {
+    expect(withNflWeekLocks([watson], {})).toEqual([watson])
+    expect(withNflWeekLocks([{ ...watson, team: null }], kickoffs)).toEqual([{ ...watson, team: null }])
+    expect(withNflWeekLocks([{ ...watson, team: 'NYJ' }], kickoffs)).toEqual([{ ...watson, team: 'NYJ' }])
+    const nba = { ...watson, sport: 'NBA', team: 'GB' }
+    expect(withNflWeekLocks([nba], kickoffs)).toEqual([nba])
   })
 })

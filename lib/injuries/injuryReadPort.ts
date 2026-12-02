@@ -31,6 +31,7 @@ import 'server-only'
  */
 
 import { prisma } from '@/lib/prisma'
+import { sharedRead } from '@/lib/af-projections/sharedReadCache'
 import { buildNameIndex, normalizeMatchName, resolveVerifiedMatch } from '@/lib/player-match/verifiedNameMatch'
 import { foldInjuryTeam, isInjuryDesignation } from '@/lib/injuries/matchInjuryRows'
 import type { InjuryDesignation } from '@/lib/injuries/rollingInsightsInjuries'
@@ -39,6 +40,14 @@ import {
   INJURY_STALE_AFTER_HOURS,
   injuryStaleAfterHours,
 } from '@/lib/injuries/injuryRecency'
+
+/**
+ * How long one process reuses a sport's live injury rows (2026-12-01). `resolveInjuryFacts`
+ * ran ~324K times reading up to 5,000 rows each to answer for a handful of players — the
+ * second-largest source of Neon egress in November. The feed is written by a cron every few
+ * minutes at best, so two minutes of reuse cannot hide an update anyone would have seen.
+ */
+const INJURY_ROWS_TTL_MS = 2 * 60 * 1000
 
 /**
  * Re-exported, not redeclared. Both constants moved to `injuryRecency.ts` so the
@@ -54,6 +63,7 @@ import {
  * game week and a feed re-dates a row only when its word changes, so they use a
  * week (`injuryStaleAfterHours`); 36h flagged every Friday "Out" stale by Sunday.
  */
+
 export { INJURY_STALE_AFTER_HOURS, INJURY_PRIOR_SEASON_AFTER_HOURS }
 
 /**
@@ -89,10 +99,18 @@ export { INJURY_STALE_AFTER_HOURS, INJURY_PRIOR_SEASON_AFTER_HOURS }
  * injury reporting the way the NFL does, so there is no league-wide college equivalent to
  * publish.
  *
- * ⚠ NCAAB IS DELIBERATELY NOT LISTED. Its feed is equally empty today, but basketball is
- * out of season — the same evidence that convicts NCAAF is unavailable for it, and
- * claiming otherwise would be the guess this constant exists to prevent. Revisit in
- * November.
+ * NCAAB, revisited in November as this note said to (2026-11-29). The season opened on
+ * 1 November and is four weeks old; ESPN's `basketball/mens-college-basketball/injuries` is
+ * fetched every cron tick; Rolling Insights documents no NCAABB injuries endpoint (above).
+ * Production `sports_injuries` holds ONE NCAAB row ever, fetched 2026-04-24, and none live —
+ * so the in-season evidence that convicts NCAAF now convicts NCAAB too, for the same domain
+ * reason.
+ *
+ * SOCCER has no source at all, by the injury cron's own account (`sourcesFor` in
+ * app/api/cron/import-injuries/route.ts): Rolling Insights documents no soccer injuries
+ * endpoint, ESPN scopes soccer per competition with no all-competition injuries path, and
+ * API-Sports is wired for NFL only. Its newest row was fetched 2026-05-01. The cron already
+ * reports `providerCoverage: "none"` for it; this is the reader-side half of that verdict.
  *
  * To remove a sport from here: land a real row and check the REPORT date, not the fetch
  * date (see claimAsOf above for why those differ).
@@ -100,6 +118,10 @@ export { INJURY_STALE_AFTER_HOURS, INJURY_PRIOR_SEASON_AFTER_HOURS }
 const INJURY_SOURCE_UNAVAILABLE: Record<string, string> = {
   NCAAF:
     'No live college injury source. The NCAA does not mandate injury reports, and no feed we carry publishes them — so this is “we cannot know”, not “nobody is hurt”.',
+  NCAAB:
+    'No live college injury source. The NCAA does not mandate injury reports, and no feed we carry publishes them — so this is “we cannot know”, not “nobody is hurt”.',
+  SOCCER:
+    'No live soccer injury source. None of the feeds we carry publishes injury reports for these leagues — so this is “we cannot know”, not “nobody is hurt”.',
 }
 
 /**
@@ -320,8 +342,8 @@ export async function resolveInjuryFacts(args: {
   if (!coverage.sourceAvailable) return { ...empty, feedStale: false }
 
   let rows: InjuryRow[] = []
-  try {
-    rows = (await prisma.sportsInjury.findMany({
+  const readRows = async (): Promise<InjuryRow[]> =>
+    (await prisma.sportsInjury.findMany({
       where: {
         sport,
         ...(args.includeExpired ? {} : { expiresAt: { gt: now } }),
@@ -341,6 +363,12 @@ export async function resolveInjuryFacts(args: {
       orderBy: { fetchedAt: 'desc' },
       take: 5000,
     })) as InjuryRow[]
+  try {
+    // A caller with its own clock gets its own read; everyone else shares one per sport
+    // for INJURY_ROWS_TTL_MS. The rows are only read below, never mutated.
+    rows = args.now
+      ? await readRows()
+      : await sharedRead('injury-facts-rows', `${sport}:${args.includeExpired ? 'all' : 'live'}`, INJURY_ROWS_TTL_MS, readRows)
   } catch {
     return empty
   }

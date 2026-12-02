@@ -1,6 +1,10 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import type { SubPanelContext } from '@/app/league/[leagueId]/components/LeagueSettingsSubPanels'
+import { InlineSettingsEditor, inlineSubPageFor } from '@/components/league-settings/hub/InlineSettingsEditor'
+import { MyDraftMusicPanel, MyLineupHelpPanel } from '@/components/league-settings/hub/MyLeaguePreferences'
+import type { HubInlineEditor } from '@/components/league-settings/hub/LeagueSettingsHubView'
 import { buildAfOptions,
   buildAllTimeStandings,
   buildDraftGroups,
@@ -107,7 +111,10 @@ export function HubPreviewClient({
   sport = 'NFL',
   importedFrom = null,
   embedded = false,
+  inline = false,
 }: {
+  /** `?inline=1`: edit in place, as a redraft league's Settings tab does, with the real editors. */
+  inline?: boolean
   type: string
   role: 'commish' | 'manager'
   tab: string
@@ -123,6 +130,17 @@ export function HubPreviewClient({
   const [leagueOn, setLeagueOn] = useState(true)
   const [co, setCo] = useState<Record<string, boolean>>({ t10: true })
   const [note, setNote] = useState<string | null>(null)
+  // The real editors, fed a fixture league. Their reads and saves go to the dev server (stubbed by the e2e spec).
+  const inlineEditor = useMemo<HubInlineEditor | undefined>(() => {
+    if (!inline) return undefined
+    const fixture = fixturePayload('redraft', native).league as Record<string, unknown>
+    const league = { ...fixture, id: 'kn-2026', name: 'Kingdom North', sport, platform: 'allfantasy', platformLeagueId: 'kn-2026', leagueSize: 12, userId: 'u-commish', settings: {}, teams: [] }
+    const ctx = {
+      league, displayLeague: league, userId: 'u-commish', userTeam: null, sleeperLeagueId: null, platformLeagueId: 'kn-2026',
+      isCommissioner: commish, isHeadCommissioner: commish, sleeperMemberMap: {}, onGoToDraftTab: () => {}, commissionerToolsView: null,
+    } as unknown as SubPanelContext
+    return { canInline: (panel) => inlineSubPageFor(panel) != null, render: (panel) => <InlineSettingsEditor ctx={ctx} panel={panel} /> }
+  }, [inline, native, sport, commish])
 
   const data: HubViewData = useMemo(() => {
     const p = fixturePayload(kind, native)
@@ -143,10 +161,10 @@ export function HubPreviewClient({
       scoring: { preset: sf ? 'AllFantasy Default' : kind === 'best_ball' ? 'Half PPR' : 'PPR', categories: groupScoringRules(p.scoringConfig?.rules, sport) },
       draft: buildDraftGroups(p),
       draftOrder: MANAGERS.map((m, i) => ({ slot: i + 1, name: MANAGERS[(i * 5 + 3) % 12] })),
-      members: MANAGERS.map((m, i) => ({ id: `t${i + 1}`, name: m, teamName: TEAMS[i], avatarUrl: null, isCommissioner: i === 3, isCoCommissioner: Boolean(co[`t${i + 1}`]), isYou: i === 3 })),
+      members: MANAGERS.map((m, i) => ({ id: `t${i + 1}`, name: m, teamName: TEAMS[i], avatarUrl: null, isCommissioner: i === 3, isCoCommissioner: Boolean(co[`t${i + 1}`]), isYou: i === 3, paid: i === 0 || i === 3 })),
       coOwners: { rosterId: 'r4', invitations: [{ id: 'c1', name: 'SundayScaries', accepted: true }, { id: 'c2', name: 'FlexFiend', accepted: false }] },
       invite: { link: commish ? 'https://allfantasy.ai/join/7Q2K9X41' : null, filled: 12, capacity: 12 },
-      draftHistory: { title: kind === 'dynasty' ? '2026 Rookie Draft' : '2026 Season Draft', status: 'pre draft · snake · 15 rounds' },
+      draftHistory: { title: kind === 'dynasty' ? '2026 Rookie Draft' : '2026 Season Draft', status: 'completed · snake · 15 rounds', resultsHref: '/league/kn-2026/draft-results' },
       seasons: [2025, 2024, 2023, 2022].map((y, i) => ({ year: y, champion: MANAGERS[i * 2], runnerUp: MANAGERS[i * 2 + 1] })),
       standings: buildAllTimeStandings(MANAGERS.map((m, i) => ({ managerName: m, managerAvatar: null, totalWins: 46 - i * 2, totalLosses: 24 + i * 2, totalTies: 0, winPct: (46 - i * 2) / 70, totalPoints: 6412.3 - i * 61.4, seasonsPlayed: 5, championships: i < 4 ? 1 : 0 }))),
       // Native leagues whose record-book engine has not run: team highs come from final results.
@@ -216,8 +234,11 @@ export function HubPreviewClient({
       data={data}
       initialTab={(['my', 'setup', 'members', 'hub', 'record'].includes(tab) ? tab : 'setup') as HubTabId}
       advanced={commish ? { label: 'Advanced settings', onOpen: () => {} } : undefined}
+      inlineEditor={inlineEditor}
+      slots={inline ? { myDraftMusic: <MyDraftMusicPanel leagueId="kn-2026" />, myLineupHelp: <MyLineupHelpPanel leagueId="kn-2026" /> } : undefined}
       cb={{
         onToggleSetting: () => {},
+        onSetSetting: async () => null,
         onSaveTeamName: async () => null,
         onSaveNote: async (t) => { setNote(t); return null },
         onToggleNotification: (id, isOn) => setMuted((m) => (isOn ? m.filter((x) => x !== id) : [...m, id])),
@@ -228,6 +249,8 @@ export function HubPreviewClient({
         onLeaveLeague: importedFrom ? undefined : () => {},
         onCopy: () => {},
         onScheduleConnectedDrafts: async () => null,
+        // The stat sheet opens only with a writer; the preview accepts every save and changes nothing.
+        ...(commish ? { onSetScoringRule: async () => ({ error: null }) } : {}),
       }}
     />
   )
@@ -247,6 +270,8 @@ export function HubPreviewClient({
           data={data}
           initialTab={(['my', 'setup', 'members', 'hub', 'record'].includes(tab) ? tab : 'setup') as HubTabId}
           advanced={commish ? { label: 'Advanced settings', onOpen: () => {} } : undefined}
+          inlineEditor={inlineEditor}
+          slots={inline ? { myDraftMusic: <MyDraftMusicPanel leagueId="kn-2026" />, myLineupHelp: <MyLineupHelpPanel leagueId="kn-2026" /> } : undefined}
           cb={{
             onToggleSetting: () => {},
             onSaveTeamName: async () => null,

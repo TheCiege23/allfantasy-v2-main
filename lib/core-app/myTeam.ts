@@ -279,6 +279,8 @@ export type MyTeamData = {
   eliminated?: boolean
   completed?: boolean
   rosterRules?: { irStatuses: string[]; taxiSlots: number | null }
+  /** The league's taxi spots (native leagues; 0 otherwise). Shown even while nobody is on the taxi squad. */
+  taxiSlots?: number
   workspaceScope?: { rosterKey: string; season: number } | null
   nativeLineup?: { rosterId: string; week: number | null; starterIds: string[]; benchIds: Record<string,string> } | null
   autoSubs?: { enabled: boolean | null }
@@ -1191,6 +1193,12 @@ async function loadMyTeamData(
     preDraft: ['pre_draft', 'setup', 'drafting'].includes(String(league.status ?? league.lifecycleState ?? '').toLowerCase()),
     completed: ['complete', 'completed'].includes(String(league.status ?? league.lifecycleState ?? '').toLowerCase()),
     eliminated: false,
+    /*
+     * The league's taxi spots, on every path (the early pre-draft return included): an empty taxi squad still has
+     * spots, and the screen showed none, so a dynasty league's taxi squad looked like it did not exist until someone
+     * was on it (owner's test, 2026-12-01). Native leagues only; an imported league's spots are the provider's.
+     */
+    taxiSlots: isNativePlatform(league.platform) ? Math.max(0, Number(league.taxiSlots ?? 0) || 0) : 0,
     league: {
       id: league.id,
       name: leagueDisplayName(league.name),
@@ -2094,7 +2102,7 @@ async function loadMyTeamData(
            * that no longer existed.
            */
           reason:
-            'We need prices for most of this league’s rosters to rank yours against them, and we don’t have them yet.',
+            'Ranked once most rosters in this league have prices.',
         },
     nextMatchup: matchup
       ? { available: true, data: matchup }

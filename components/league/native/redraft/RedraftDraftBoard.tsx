@@ -95,14 +95,19 @@ export function RedraftDraftBoard(props: {
         <button type="button" className="nl-button" onClick={props.onMock} data-testid="league-draftboard-mock">Mock drafts</button>
         {done ? (
           <button type="button" className="nl-button nl-primary" onClick={props.onDraftRoom} data-testid="league-draftboard-enter-room">Draft board &amp; recap</button>
-        ) : props.canSetDraftTime ? (
-          <button type="button" className="nl-button nl-primary" onClick={props.onSettings} data-testid="league-draftboard-set-time">Set time</button>
         ) : (
-          <button type="button" className="nl-button nl-primary" onClick={props.onDraftRoom} disabled={!props.canEnterDraftRoom} data-testid="league-draftboard-enter-room">Draftroom</button>
+          <>
+            {/* The commissioner sets the time AND enters the room (NFL snake pass, 2026-11-29): "Set time" used to
+                replace the draft-room button, so a commissioner had no way into the room from this card. */}
+            {props.canSetDraftTime ? (
+              <button type="button" className="nl-button" onClick={props.onSettings} data-testid="league-draftboard-set-time">Set time</button>
+            ) : null}
+            <button type="button" className="nl-button nl-primary" onClick={props.onDraftRoom} disabled={!props.canEnterDraftRoom} data-testid="league-draftboard-enter-room">Draft room</button>
+          </>
         )}
       </div>
       <p className="rdh-draftboard-note" data-testid="league-draftboard-enter-room-help">
-        {done ? 'The full board and recap stay in the draft room.' : props.canEnterDraftRoom ? 'The live draft room only opens when you click Enter Draft Room.' : 'Draft room entry is unavailable outside draft setup or live drafting.'}
+        {done ? 'The full board and recap stay in the draft room.' : props.canEnterDraftRoom ? 'The live draft room opens when you tap Draft room.' : 'The draft room opens once the draft is set up.'}
       </p>
     </section>
   )

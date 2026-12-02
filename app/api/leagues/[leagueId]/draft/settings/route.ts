@@ -1,4 +1,5 @@
 import { assertCommissionerAccess, canCommissionerAct } from '@/lib/league/commissionerAccess'
+import { MAX_PICK_TIMER_RULES, normalizePickTimerRules } from '@/lib/draft-order/pickTimer'
 import { rookieAuctionStructureChangeError } from '@/lib/live-draft-engine/auction/rookieAuctionSettings'
 import { isSeasonTournamentDraft, SEASON_DRAFT_MUTATION_BLOCKED } from '@/lib/tournament/seasonDraftMutationGate'
 /**
@@ -359,6 +360,39 @@ export async function PATCH(
     const isSnake = draftType !== 'auction' && (snakeOrLinear === 'snake' || snakeOrLinear == null)
     configPatch.third_round_reversal = isSnake ? body.third_round_reversal : false
   }
+  // The clock by round (owner, 2026-11-29): `timer_rules: [{ fromRound: 5, seconds: 600 }]` — 10 minutes from round 5.
+  // [] or null clears them. An entry that is not a round from 2..rounds with a positive clock is refused, not dropped.
+  if (body.timer_rules !== undefined) {
+    const raw = body.timer_rules == null ? [] : body.timer_rules
+    const rounds = Number(configPatch.rounds ?? (await currentVariant()).config?.rounds ?? 15)
+    const rules = normalizePickTimerRules(raw, Math.max(1, rounds))
+    if (!Array.isArray(raw) || rules.length !== raw.length) {
+      return NextResponse.json(
+        { error: `Each timer change needs a round from 2 to ${Math.max(2, rounds)}, a clock longer than 0 seconds, and its own round (at most ${MAX_PICK_TIMER_RULES}).`, code: 'INVALID_TIMER_RULES' },
+        { status: 400 },
+      )
+    }
+    configPatch.timer_rules = rules
+  }
+  // Reversal at any round (owner, 2026-11-29): 3 is 3RR, 7 is 7RR; null turns reversal off. Snake only, 2..rounds.
+  let reversalRoundPatch: number | null | undefined = undefined
+  if (body.reversal_round !== undefined) {
+    const draftType = body.draft_type ?? configPatch.draft_type ?? (await currentVariant()).config?.draft_type
+    const snakeOrLinear = body.snake_or_linear ?? body.pick_order_rules ?? configPatch.snake_or_linear ?? configPatch.pick_order_rules
+    const isSnake = draftType !== 'auction' && draftType !== 'linear' && (snakeOrLinear === 'snake' || snakeOrLinear == null)
+    if (body.reversal_round === null || !isSnake) {
+      reversalRoundPatch = null
+    } else {
+      const n = Number(body.reversal_round)
+      const rounds = Number(configPatch.rounds ?? (await currentVariant()).config?.rounds ?? 15)
+      if (!Number.isInteger(n) || n < 2 || n > Math.max(2, rounds)) {
+        return NextResponse.json({ error: `The reversal round must be a round from 2 to ${Math.max(2, rounds)}.`, code: 'INVALID_REVERSAL_ROUND' }, { status: 400 })
+      }
+      reversalRoundPatch = n
+    }
+    configPatch.reversal_round = reversalRoundPatch
+    configPatch.third_round_reversal = reversalRoundPatch != null
+  }
   if (typeof body.autopick_behavior === 'string') configPatch.autopick_behavior = body.autopick_behavior
   if (body.queue_size_limit !== undefined) configPatch.queue_size_limit = body.queue_size_limit
   if (typeof body.pre_draft_ranking_source === 'string') configPatch.pre_draft_ranking_source = body.pre_draft_ranking_source
@@ -455,6 +489,10 @@ export async function PATCH(
   const sessionFlagsPatch: Record<string, unknown> = {}
   if (typeof body.thirdRoundReversal === 'boolean') {
     sessionFlagsPatch.thirdRoundReversal = body.thirdRoundReversal
+  }
+  if (reversalRoundPatch !== undefined) {
+    sessionFlagsPatch.reversalRound = reversalRoundPatch
+    sessionFlagsPatch.thirdRoundReversal = reversalRoundPatch != null
   }
   if (
     body.onClockTradeTimerBehavior === 'inherit_remaining' ||

@@ -38,7 +38,9 @@ import { buildCanonicalImportBundle } from '@/lib/league-import/canonicalImportN
 import { isDynastyForWrite } from '@/lib/league-import/leagueTypeWrite'
 import type { ApplyScopeResult, SleeperSyncScope } from './types'
 import { persistLiveTrades } from './persistLiveTrades'
+import { planImportedChops } from './importedChops'
 import { emptyApplyResult } from './types'
+import { loadTeamsRunOnAllFantasy } from '@/lib/league/switching/switchedTeamsServer'
 
 export interface ApplyLeagueSyncOptions {
   /** Reconcile removals only when the provider returns a complete authoritative collection. Default true. */
@@ -339,6 +341,11 @@ async function applyTeamsRosters(
   // REUSE the canonical, claim-preserving upsert (LeagueTeam by [leagueId,externalId] never nulls a
   // claim; Roster keyed by platformUserId with rebuilt lineup_sections; TeamPerformance by [teamId,season,week]).
   await bootstrapLeagueFromNormalizedImport(leagueId, normalized)
+  // Switched teams in an official league are AllFantasy's: no record, lineup or removal below touches them.
+  const runOnAllFantasy = await loadTeamsRunOnAllFantasy(leagueId)
+  if (runOnAllFantasy.teamIds.size > 0) {
+    out.notes.push(`teams_rosters: left ${runOnAllFantasy.teamIds.size} switched team(s) to AllFantasy`)
+  }
   if (normalized.source?.source_provider === 'fantrax') {
     const updated = await syncFantraxRedraftLineups(leagueId)
     out.notes.push(`teams_rosters: synchronized ${updated} Fantrax scoring lineup slot(s)`)
@@ -360,13 +367,17 @@ async function applyTeamsRosters(
    * Absent standings means "we did not learn anything", not "everyone is 0-0".
    */
   const standings = Array.isArray(normalized.standings) ? normalized.standings : []
-  if (standings.length === 0) {
+  if (runOnAllFantasy.official) {
+    // Rule 3 of a switching league: AllFantasy keeps the records once the league is official (its
+    // standings engine writes them), so the platform's are not copied over them for any team.
+    out.notes.push('teams_rosters: league is official on AllFantasy — records kept, platform standings not copied')
+  } else if (standings.length === 0) {
     out.notes.push('teams_rosters: no standings in response — left existing records untouched')
   } else {
     let written = 0
     for (const row of standings) {
       const externalId = String(row.source_team_id ?? '').trim()
-      if (!externalId) continue
+      if (!externalId || runOnAllFantasy.externalIds.has(externalId)) continue
       const res = await prisma.leagueTeam
         .updateMany({
           where: { leagueId, externalId },
@@ -386,6 +397,50 @@ async function applyTeamsRosters(
       written += res.count
     }
     out.notes.push(`teams_rosters: wrote records onto ${written} team row(s)`)
+  }
+
+  /*
+   * ⚠ MIRROR THE PROVIDER'S CHOPS (2026-11-29). Nothing marked a chopped team eliminated on an
+   * imported league, so every chopped team read as alive. Sleeper's own `settings.eliminated` week is
+   * the evidence; see ./importedChops.ts for why it is not gated on full coverage. Best-effort: a
+   * failed write costs this flag, never the roster sync.
+   */
+  try {
+    const linked = await prisma.roster.findMany({
+      where: { leagueId, redraftRosterId: { not: null } },
+      select: { playerData: true, redraftRosterId: true },
+    })
+    const stored = linked.map((r) => ({
+      sourceTeamId: String(asRecord(r.playerData).source_team_id ?? ''),
+      redraftRosterId: r.redraftRosterId,
+    }))
+    const redraftIds = stored.map((r) => r.redraftRosterId).filter((id): id is string => Boolean(id))
+    const eliminated = redraftIds.length
+      ? await prisma.redraftRoster.findMany({
+          where: { id: { in: redraftIds }, isEliminated: true },
+          select: { id: true },
+        })
+      : []
+    const plan = planImportedChops({
+      rosters: normalized.rosters,
+      stored,
+      alreadyEliminated: new Set(eliminated.map((r) => r.id)),
+      skipSourceTeamIds: runOnAllFantasy.externalIds,
+    })
+    if (plan.redraftRosterIdsToMark.length > 0) {
+      const marked = await prisma.redraftRoster.updateMany({
+        where: { id: { in: plan.redraftRosterIdsToMark }, isEliminated: false },
+        data: { isEliminated: true },
+      })
+      out.notes.push(`teams_rosters: marked ${marked.count} provider-chopped team(s) eliminated`)
+    }
+    if (plan.unlinkedSourceTeamIds.length > 0) {
+      out.notes.push(
+        `teams_rosters: ${plan.unlinkedSourceTeamIds.length} chopped team(s) have no redraft roster to mark yet`,
+      )
+    }
+  } catch (err) {
+    out.notes.push(`teams_rosters: chop mirror failed — ${err instanceof Error ? err.message.slice(0, 120) : 'unknown'}`)
   }
 
   const after = await snapshotTeamsRosters(leagueId)
@@ -412,7 +467,9 @@ async function applyTeamsRosters(
     normalized.rosters.length > 0
   if (authoritative) {
     const liveTeamIds = new Set(normalized.rosters.map((r) => r.source_team_id))
-    const staleTeams = await prisma.leagueTeam.findMany({
+    // A switched team in an official league is never archived, orphaned or deleted by the old platform
+    // dropping it: its manager plays it here.
+    const staleTeams = (await prisma.leagueTeam.findMany({
       where: { leagueId, externalId: { notIn: Array.from(liveTeamIds) } },
       select: {
         id: true,
@@ -423,7 +480,7 @@ async function applyTeamsRosters(
         // Needed so an already-archived team is skipped rather than re-stamped every sync.
         archivedAt: true,
       },
-    })
+    })).filter((t) => !runOnAllFantasy.teamIds.has(t.id))
     // Index the league's rosters by their canonical source team id (stable across the raw→resolved
     // platformUserId change) so a removed team's roster is found even when Roster.platformUserId holds
     // a RESOLVED AllFantasy id rather than the raw Sleeper manager id.

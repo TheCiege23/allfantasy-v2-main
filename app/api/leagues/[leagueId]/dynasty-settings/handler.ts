@@ -27,7 +27,15 @@ import {
 import { prisma } from '@/lib/prisma'
 import { settingsKeysLockedResponse } from '@/lib/league/settingsLockGuard'
 import { logAction } from '@/server/services/auditService'
+import { isDynastyFamilyLeague } from '@/lib/redraft/offseason/dynastyFamily'
+import { resolveRookieDraftRounds } from '@/lib/league-trade-engine/nativeFuturePicks'
+import {
+  ROOKIE_DRAFT_ROUNDS_MAX,
+  ROOKIE_DRAFT_TYPES,
+  rookieRoundsReductionRefusal,
+} from '@/lib/dynasty-core/rookieDraftSettings'
 import { syncTaxiSlotsToLeague } from '@/lib/taxi/taxiSlotsSync'
+import { syncTaxiEligibilityToLeague } from '@/lib/taxi/taxiEligibilitySync'
 import { toPrismaJsonInput } from '@/lib/prisma-json'
 import {
   DYNASTY_ROSTER_PRESETS,
@@ -50,12 +58,6 @@ import { NATIVE_PICK_YEARS_MAX, NATIVE_PICK_YEARS_MIN } from '@/lib/league-trade
 import { publishRuleChangesEvent } from '@/lib/league-rules-explainer/publishRuleChanges'
 import { getDynastySportPresets } from '@/lib/dynasty-core/DynastySportPresets'
 import { applyDynastySportPresetToLeague, isLeagueBeforeDraft } from '@/lib/dynasty-core/applyDynastySportPreset'
-import {
-  PROSPECT_STASH_UNAVAILABLE_CODE,
-  PROSPECT_STASH_UNAVAILABLE_MESSAGE,
-  isTaxiIncreaseRefused,
-  sportSupportsProspectStash,
-} from '@/lib/league-creation/prospectStashPolicy'
 
 export const dynamic = 'force-dynamic'
 
@@ -126,8 +128,7 @@ export async function GET(
       vetoRecommendationCopy: VETO_RECOMMENDATION_COPY,
       taxiEligibilityYearsOptions: [...TAXI_ELIGIBILITY_YEARS_OPTIONS],
       taxiLockBehaviorOptions: [...TAXI_LOCK_BEHAVIOR_OPTIONS],
-      // NHL / MLB: taxi may be kept or lowered, never grown (PUT refuses an increase).
-      taxiSlotsMax: sportSupportsProspectStash(sport) ? 20 : (effective?.taxiSlots ?? 4),
+      taxiSlotsMax: 20,
     },
     draftOrderAuditLog: auditLog,
     isDynasty,
@@ -157,12 +158,12 @@ export async function PUT(
   const body = await req.json().catch(() => ({}))
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { id: true, sport: true, settings: true, isDynasty: true, leagueVariant: true },
+    select: { id: true, sport: true, settings: true, isDynasty: true, leagueVariant: true, leagueType: true, tradeDeadlineWeek: true },
   })
   if (!league) return NextResponse.json({ error: 'League not found' }, { status: 404 })
 
   const isDynasty =
-    league.isDynasty ||
+    isDynastyFamilyLeague(league) ||
     (league.leagueVariant && ['devy_dynasty', 'merged_devy_c2c'].includes(String(league.leagueVariant).toLowerCase()))
   if (!isDynasty) return NextResponse.json({ error: 'Not a dynasty league' }, { status: 400 })
   // 🛑 This save had no settings-lock check (2026-11-15): a locked league's roster, scoring, playoff, trade and taxi
@@ -192,15 +193,22 @@ export async function PUT(
     return NextResponse.json({ ok: true, sportPresetId: applied.presetId, slots: applied.slots })
   }
 
-  const priorDynasty = await prisma.dynastyLeagueConfig.findUnique({ where: { leagueId } })
+  // The trade deadline is the league's own column, the one every trade gate enforces. This save used to write
+  // only the dynasty config's copy, which nothing that closes trades reads (owner's test, 2026-12-01).
+  let tradeDeadlineWeek: number | null | undefined
+  if (body.tradeDeadlineWeek !== undefined) {
+    tradeDeadlineWeek = parseDynastyTradeDeadlineWeek(body.tradeDeadlineWeek)
+    if (tradeDeadlineWeek === undefined) {
+      return NextResponse.json({ error: 'tradeDeadlineWeek must be a week from 1 to 30, or empty for no deadline.' }, { status: 400 })
+    }
+  }
 
-  // NHL / MLB have no prospect pool: a commissioner may keep or lower an existing taxi squad, never
-  // grow one. The baseline with no config row is 4, the value GET reports for such a league.
-  if (body.taxiSlots != null && isTaxiIncreaseRefused(String(leagueSport), Number(body.taxiSlots), priorDynasty?.taxiSlots ?? 4)) {
-    return NextResponse.json(
-      { error: PROSPECT_STASH_UNAVAILABLE_MESSAGE, code: PROSPECT_STASH_UNAVAILABLE_CODE },
-      { status: 400 },
-    )
+  const priorDynasty = await prisma.dynastyLeagueConfig.findUnique({ where: { leagueId } })
+  // Fewer rookie rounds removes picks from the inventory; refused while a removed one has been traded.
+  // Asked only when the count actually goes DOWN, so a raise or a re-save reads nothing extra.
+  if (body.rookieDraftRounds != null && Number(body.rookieDraftRounds) < resolveRookieDraftRounds(priorDynasty?.rookieDraftRounds)) {
+    const refusal = await rookieRoundsReductionRefusal(leagueId, Number(body.rookieDraftRounds))
+    if (refusal) return NextResponse.json({ error: refusal, code: 'TRADED_PICKS_IN_REMOVED_ROUNDS' }, { status: 409 })
   }
 
   // Seasons ahead a pick can be traded: the trade engine clamps to 1-5, so anything else is refused
@@ -213,6 +221,18 @@ export async function PUT(
   }
 
   const settingsPatch: Record<string, unknown> = {}
+  // 🛑 Rookie draft rounds and type were written unchecked (2026-11-30): `Number('x')` became NaN and any
+  // string became the draft type. The next rookie draft reads both (createNextLeagueDraft).
+  if (body.rookieDraftRounds != null) {
+    const rounds = Number(body.rookieDraftRounds)
+    if (!Number.isInteger(rounds) || rounds < 1 || rounds > ROOKIE_DRAFT_ROUNDS_MAX) {
+      return NextResponse.json({ error: `Rookie draft rounds must be a whole number from 1 to ${ROOKIE_DRAFT_ROUNDS_MAX}.` }, { status: 400 })
+    }
+  }
+  if (body.rookieDraftType != null && !(ROOKIE_DRAFT_TYPES as readonly string[]).includes(String(body.rookieDraftType))) {
+    return NextResponse.json({ error: 'Rookie draft type must be linear, snake or auction.' }, { status: 400 })
+  }
+
   if (body.rookieAuction !== undefined) {
     const parsed = parseRookieAuctionSettings(body.rookieAuction)
     if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 })
@@ -273,6 +293,10 @@ export async function PUT(
     }
   }
 
+  if (tradeDeadlineWeek !== undefined && tradeDeadlineWeek !== (league.tradeDeadlineWeek ?? null)) {
+    await prisma.league.update({ where: { id: leagueId }, data: { tradeDeadlineWeek } })
+  }
+
   if (Object.keys(settingsPatch).length > 0) {
     const current = (league.settings as Record<string, unknown>) ?? {}
     await prisma.league.update({
@@ -288,7 +312,8 @@ export async function PUT(
   if (body.rookieDraftRounds != null) dynastyPayload.rookieDraftRounds = Number(body.rookieDraftRounds)
   if (body.rookieDraftType != null) dynastyPayload.rookieDraftType = String(body.rookieDraftType)
   if (body.divisionsEnabled != null) dynastyPayload.divisionsEnabled = Boolean(body.divisionsEnabled)
-  if (body.tradeDeadlineWeek !== undefined) dynastyPayload.tradeDeadlineWeek = body.tradeDeadlineWeek === null ? null : Number(body.tradeDeadlineWeek)
+  // Kept in step with the league column, so nothing that still reads the config's copy disagrees with it.
+  if (tradeDeadlineWeek !== undefined) dynastyPayload.tradeDeadlineWeek = tradeDeadlineWeek
   if (body.waiverTypeRecommended != null) dynastyPayload.waiverTypeRecommended = String(body.waiverTypeRecommended)
   if (body.futurePicksYearsOut != null) dynastyPayload.futurePicksYearsOut = Number(body.futurePicksYearsOut)
   if (body.taxiSlots != null) dynastyPayload.taxiSlots = Number(body.taxiSlots)
@@ -296,7 +321,7 @@ export async function PUT(
   if (body.taxiLockBehavior != null) dynastyPayload.taxiLockBehavior = String(body.taxiLockBehavior)
   if (body.taxiInSeasonMoves != null) dynastyPayload.taxiInSeasonMoves = Boolean(body.taxiInSeasonMoves)
   if (body.taxiPostseasonMoves != null) dynastyPayload.taxiPostseasonMoves = Boolean(body.taxiPostseasonMoves)
-  if (body.taxiScoringOn != null) dynastyPayload.taxiScoringOn = Boolean(body.taxiScoringOn)
+  // Taxi players never score (owner 2026-11-30); `taxiScoringOn` is no longer accepted.
   if (body.taxiDeadlineWeek !== undefined) dynastyPayload.taxiDeadlineWeek = body.taxiDeadlineWeek === null ? null : Number(body.taxiDeadlineWeek)
   if (body.taxiPromotionDeadlineWeek !== undefined) dynastyPayload.taxiPromotionDeadlineWeek = body.taxiPromotionDeadlineWeek === null ? null : Number(body.taxiPromotionDeadlineWeek)
 
@@ -324,6 +349,11 @@ export async function PUT(
 
   const config = await upsertDynastyConfig(leagueId, dynastyPayload)
   if (dynastyPayload.taxiSlots != null) await syncTaxiSlotsToLeague(leagueId, dynastyPayload.taxiSlots)
+  // The eligibility too: the taxi checks read the league's columns, not this config (lib/taxi/taxiEligibilitySync.ts).
+  // Plain dynasty only: devy and C2C set their taxi rules on their own config.
+  if (dynastyPayload.taxiEligibilityYears != null && String(league.leagueType ?? '').toLowerCase() === 'dynasty') {
+    await syncTaxiEligibilityToLeague(leagueId, dynastyPayload.taxiEligibilityYears)
+  }
 
   const taxiAfter = taxiBefore ? await getEffectiveTaxiSettings(leagueId).catch(() => null) : null
   const taxiChange = taxiBefore && taxiAfter ? [taxiRulesFromEffective(taxiBefore), taxiRulesFromEffective(taxiAfter)] : [{}, {}]
@@ -335,8 +365,8 @@ export async function PUT(
     actorUserId: userId,
     section: 'dynasty',
     changes: diffRuleSnapshots(
-      { ...effectiveDynastyRules(priorDynasty, league.settings), rookieDraftAutoStartDays: readRookieDraftCalendarSettings(league.settings).autoStartDays, ...taxiChange[0] },
-      { ...effectiveDynastyRules(config, settingsAfter), rookieDraftAutoStartDays: readRookieDraftCalendarSettings(settingsAfter).autoStartDays, ...taxiChange[1] },
+      { ...effectiveDynastyRules(priorDynasty, league.settings), rookieDraftAutoStartDays: readRookieDraftCalendarSettings(league.settings).autoStartDays, ...taxiChange[0], tradeDeadlineWeek: league.tradeDeadlineWeek ?? null },
+      { ...effectiveDynastyRules(config, settingsAfter), rookieDraftAutoStartDays: readRookieDraftCalendarSettings(settingsAfter).autoStartDays, ...taxiChange[1], tradeDeadlineWeek: tradeDeadlineWeek !== undefined ? tradeDeadlineWeek : league.tradeDeadlineWeek ?? null },
     ),
   })
 
@@ -346,7 +376,24 @@ export async function PUT(
     actionType: 'settings_patch',
     entityType: 'league',
     entityId: leagueId,
-    metadata: { section: 'dynasty', source: 'dynasty-settings', keys: Object.keys(body ?? {}).slice(0, 40) },
+    // `updatedFields` is what the commissioner timeline lists (lib/core-app/commissioner/timeline.ts), the
+    // same key a settings PATCH writes; without it a dynasty save read only "Changed league settings".
+    metadata: {
+      section: 'dynasty',
+      source: 'dynasty-settings',
+      keys: Object.keys(body ?? {}).slice(0, 40),
+      updatedFields: Object.keys(body ?? {}).slice(0, 40),
+    },
   }).catch(() => {})
   return NextResponse.json({ ok: true, config })
+}
+
+/**
+ * The trade deadline week sent by the dynasty settings page: a whole week from 1 to 30, or null for no deadline
+ * (empty, null or 0). `undefined` means the value is not a week, and the save is refused.
+ */
+export function parseDynastyTradeDeadlineWeek(raw: unknown): number | null | undefined {
+  if (raw === null || raw === '' || raw === 0 || raw === '0') return null
+  const n = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN
+  return Number.isInteger(n) && n >= 1 && n <= 30 ? n : undefined
 }

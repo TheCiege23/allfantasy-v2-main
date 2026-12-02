@@ -1,3 +1,4 @@
+import { picksUntilSlot } from '@/lib/draft-order/pickOrder'
 /**
  * Draft-context signals the ONE draft engine (RecommendationEngine.ts) scores on top of value and
  * need, so its advice is specific to THIS draft rather than to drafts in general (2026-11-14).
@@ -111,15 +112,11 @@ export function picksUntilNextTurn(args: {
   targetSlot: number
   totalTeams: number
   snake: boolean
+  /** Reversal round (3 = 3RR); without it a 3RR draft's turns were miscounted (step 4b part 1). */
+  reversalRound?: number | null
 }): number {
-  const teams = Math.max(1, args.totalTeams)
-  for (let overall = args.currentOverall; overall < args.currentOverall + 2 * teams + 1; overall++) {
-    const round = Math.ceil(overall / teams)
-    const inRound = ((overall - 1) % teams) + 1
-    const slot = args.snake && round % 2 === 0 ? teams - inRound + 1 : inRound
-    if (slot === args.targetSlot) return overall - args.currentOverall
-  }
-  return teams
+  // The one rule (lib/draft-order/pickOrder.ts).
+  return picksUntilSlot(args.currentOverall, args.targetSlot, args.totalTeams, { snake: args.snake, reversalRound: args.reversalRound })
 }
 
 export type OpenSlotFact = { position: string; teams: number; of: number }

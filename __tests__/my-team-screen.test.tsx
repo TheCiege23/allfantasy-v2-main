@@ -155,8 +155,11 @@ describe('My Team — the reported problems', () => {
     fireEvent.error(portrait.querySelector('img.af-mt-teamlogo')!)
     expect(portrait.querySelector('img.af-mt-teamlogo')?.getAttribute('src')).toContain('/den.png')
     fireEvent.error(portrait.querySelector('img.af-mt-teamlogo')!)
-    expect(portrait.querySelector('.af-mt-avatar--none')?.textContent).toBe('B')
+    // Two-letter initials (2026-11-26), the same mark every other player surface draws.
+    expect(portrait.querySelector('.af-mt-avatar--none')?.textContent).toBe('BN')
     expect(portrait.querySelector('img.af-mt-teamlogo')).toBeNull()
+    // With every crest image refused, the club still reads: its abbreviation in the same corner.
+    expect(portrait.querySelector('.af-crest-abbr')?.textContent).toBe('DEN')
   })
   it.each([{ eliminated: true }, { completed: true }])('does not offer lineup fixes for an inactive team: %j', (status) => {
     const t = text(<MyTeam data={data(status)} />)
@@ -435,7 +438,10 @@ describe('My Team — the reported problems', () => {
         })}
       />,
     )
-    expect(t).toContain('years left unknown')
+    // Unknown is not said per row (2026-11-24), and the note does not promise a years count it cannot give.
+    expect(t).not.toContain('years left unknown')
+    expect(t).not.toMatch(/Years left counts/)
+    expect(t).toContain('Not eligible to start.')
   })
 
   it('marks a preseason game so a meaningless projection cannot pose as a week', () => {
@@ -992,5 +998,19 @@ describe('unsaved plan and backup edits hold the deploy reload', () => {
       view.unmount()
       vi.unstubAllGlobals()
     }
+  })
+})
+
+describe('an empty taxi squad in season (owner, 2026-12-01)', () => {
+  it('shows the league\'s open taxi spots instead of no section at all', () => {
+    const { getByTestId } = render(<MyTeam data={data({ taxiSlots: 3 })} />)
+    const section = getByTestId('my-team-taxi-empty')
+    expect(section.querySelectorAll('li[data-empty="true"]')).toHaveLength(3)
+    expect(section.textContent).toContain('3 open spots')
+  })
+
+  it('no taxi spots: still nothing', () => {
+    const { queryByTestId } = render(<MyTeam data={data({ taxiSlots: 0 })} />)
+    expect(queryByTestId('my-team-taxi-empty')).toBeNull()
   })
 })

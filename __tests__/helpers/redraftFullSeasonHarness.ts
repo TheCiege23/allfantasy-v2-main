@@ -1,6 +1,6 @@
 /**
  * A full redraft season, draft to renewal, driven through the REAL engines on the in-memory Prisma
- * (`./inMemoryPrisma`). Shared by the NFL, MLB, NBA and NHL full-season suites.
+ * (`./inMemoryPrisma`). Shared by the NFL, MLB, NBA, NHL, soccer, NCAAF and NCAAB full-season suites.
  *
  * 🛑 THE TEST FILE MUST `vi.mock('@/lib/prisma', () => ({ prisma: inMemoryPrisma.client }))`. Every
  * engine below writes through `@/lib/prisma`; without the mock they would reach whatever database the
@@ -12,9 +12,21 @@
  *     `defaultMedianGameFor`;
  *   - draft order: `getDraftOrderEntry` (snake); the schedule: `generateSchedule`, persisted the way
  *     `finalizeDraftToRedraftSeason` does (median rows dropped, byes kept);
- *   - every week: `processWaiverWindow`, `recalculateMatchupsForSeasonWeek` (weekly lineups for NFL,
- *     daily lineups and daily stats for MLB, NBA and NHL, bye rows for median / the extra matchup),
- *     `updateStandings`;
+ *   - every week: `recalculateMatchupsForSeasonWeek` (weekly lineups for NFL, daily lineups and daily
+ *     stats for MLB, NBA and NHL, bye rows for median / the extra matchup), `updateStandings`;
+ *   - once, between two regular-season weeks (`MOVE_AFTER_WEEK`), a manager's waiver claim and a trade:
+ *       waivers — two teams claim the same free agent, each dropping a bench player, filed through
+ *       `createClaim` (the claim API's service) and settled by `processLeagueWaiversJob`, the cron's
+ *       per-league runner, which runs `processWaiverClaimsForLeague` (FAAB / rolling / reverse
+ *       standings ordering, the redraft roster write, the FAAB mirror);
+ *       trade — a 1-for-1 swap of bench players offered through `createRedraftTradeProposal`, accepted
+ *       through `acceptRedraftTrade` and, under the league's default review mode (commissioner), settled
+ *       when the review window lapses by `processDueTradeReviews` → `finalizeRedraftTrade`;
+ *     the league carries what creation writes for both: its `LeagueWaiverSettings` row, the
+ *     `RedraftLeagueExtendedSettings` review type, and the FAAB balances `finalizeDraftToRedraftSeason`
+ *     seeds (`seedNullFaabBalances`). The clock is pinned to the moment between the two weeks while
+ *     the moves are made, so every `addedAt` / `droppedAt` the engines stamp lands there. The week
+ *     before the moves is then re-scored (a late stat correction) and recorded before and after;
  *   - playoffs: `generateNflRedraftPlayoffRuntimeBracket` (rules from `resolveCanonicalLeagueRules`),
  *     `scoreActivePlayoffRound`, `advanceNflRedraftPlayoffRuntimeRound`,
  *     `finalizeNflRedraftPlayoffRuntimeSeason`;
@@ -22,10 +34,21 @@
  *     `ensureDynastyNextSeason` (next season's shell + every roster carried) and the rookie draft
  *     order (`computeRookieDraftOrder`, worst to first).
  *
- * The only stand-ins: stat lines are generated (seeded, deterministic) instead of ingested, and the
- * week finalizer's seal is granted (it needs a live game slate) — `finalizeWeek` is the one injected dep.
+ * The only stand-ins: stat lines are generated (seeded, deterministic) instead of ingested, the player
+ * pool is a `SportsPlayer` row per free agent, and the week finalizer's seal is granted (it needs a live
+ * game slate) — `finalizeWeek` is the one injected dep.
  */
 import { vi } from 'vitest'
+import { createClaim } from '@/lib/waiver-wire/claim-service'
+import { getRosterPlayerIds } from '@/lib/waiver-wire/roster-utils'
+import { getEffectiveLeagueWaiverSettings, seedNullFaabBalances } from '@/lib/waiver-wire/settings-service'
+import { defaultProcessingDaysList } from '@/lib/waiver-wire/free-agent-unlock'
+import { processLeagueWaiversJob } from '@/lib/automation/jobs/waivers/processLeagueWaiversJob'
+import { getWaiverDefaults } from '@/lib/sport-defaults/SportDefaultsRegistry'
+import { toSportType } from '@/lib/sport-defaults/sport-type-utils'
+import { createRedraftTradeProposal } from '@/lib/redraft/createTradeProposal'
+import { acceptRedraftTrade, type TradeDecisionResult } from '@/lib/redraft/tradeDecision'
+import { processDueTradeReviews, type TradeReviewSweepResult } from '@/lib/redraft/tradeReviewWindowSweep'
 import { getDraftOrderEntry, type DraftRuntimeSlot } from '@/lib/draft-runtime/canonicalDraftRuntime'
 import { buildRedraftSettingsSnapshot } from '@/lib/league-concepts/redraftDefaults'
 import { buildDailyRedraftSettingsSnapshot } from '@/lib/league-concepts/dailySportRedraftDefaults'
@@ -34,14 +57,15 @@ import { applyPlayoffShapeToSettings, redraftPlayoffShapeFor, type RedraftPlayof
 import { defaultMedianGameFor } from '@/lib/league/oddTeamLeagues'
 import { getRedraftSportConfig } from '@/lib/redraft/sportConfig'
 import { allowedPositionsForSlot } from '@/lib/redraft/lineupValidation'
+import { resolveRedraftRosterConfig } from '@/lib/redraft/rosterConfigResolver'
 import { generateSchedule } from '@/lib/redraft/scheduleEngine'
 import { buildLeagueStatScorer, isScoringStarterSlot, recalculateMatchupsForSeasonWeek } from '@/lib/redraft/scoringEngine'
 import { updateStandings } from '@/lib/redraft/standingsEngine'
-import { processWaiverWindow } from '@/lib/redraft/waiverEngine'
 import { EXTRA_MATCHUP_SETTINGS_KEY, type ExtraMatchupSettings } from '@/lib/redraft/oddTeamExtraMatchupRules'
 import { resolveDailySportWeekWindow } from '@/lib/season-week/dailySportSeasonStarts'
 import { normalizeMlbGameStats } from '@/lib/scoring-runtime/mlbStatNormalization'
-import { aggregateWeeklyStats, normalizeNbaGameStats, normalizeNhlGameStats, type NormalizedGameStats } from '@/lib/scoring-runtime/dailySportStatNormalization'
+import { aggregateWeeklyStats, normalizeNbaGameStats, normalizeNcaabGameStats, normalizeNhlGameStats, type NormalizedGameStats } from '@/lib/scoring-runtime/dailySportStatNormalization'
+import { aggregateNcaafWeek } from '@/lib/scoring-runtime/ncaafStatNormalization'
 import {
   advanceNflRedraftPlayoffRuntimeRound,
   finalizeNflRedraftPlayoffRuntimeSeason,
@@ -54,7 +78,7 @@ import { ensureDynastyNextSeason } from '@/lib/redraft/offseason/startDynastyNew
 import { computeRookieDraftOrder } from '@/lib/league/rookieDraftOrder'
 import type { InMemoryPrisma } from './inMemoryPrisma'
 
-export type SimSport = 'NFL' | 'MLB' | 'NBA' | 'NHL' | 'SOCCER'
+export type SimSport = 'NFL' | 'MLB' | 'NBA' | 'NHL' | 'SOCCER' | 'NCAAF' | 'NCAAB'
 
 export type FullSeasonSimInput = {
   sport: SimSport
@@ -80,8 +104,6 @@ export type SimWeekSnapshot = {
   standings: Row[]
   /** Engine's matchup scores vs the harness's own sum over started slots (and days, for MLB). */
   scoreChecks: Array<{ matchupId: string; rosterId: string; engine: number; expected: number }>
-  waiverResults: Array<{ claimId: string; status: string; reason?: string }>
-  waiverClaims: Row[]
 }
 
 export type FullSeasonSimResult = {
@@ -131,7 +153,53 @@ export type FullSeasonSimResult = {
     rookieOrder: Awaited<ReturnType<typeof computeRookieDraftOrder>>
   } | null
   previousDraftSlotOrder: DraftRuntimeSlot[]
+  /** The waiver claim and the trade made between `moves.afterWeek` and the week after it. */
+  moves: SimMoves
   db: InMemoryPrisma
+}
+
+/** A team's money and place in line, on both of a native league's stores. */
+export type SimTeamWaiverState = { rosterId: string; genericRosterId: string; faabRemaining: number | null; faabBalance: number | null; waiverPriority: number | null }
+
+export type SimMoves = {
+  /** The last week played before the moves; they take effect from the week after. */
+  afterWeek: number
+  /** The instant the clock was pinned to while the moves were made. */
+  at: Date
+  /** Live roster size per redraft roster, right before the moves and right after them. */
+  rosterSizesBefore: Record<string, number>
+  rosterSizesAfter: Record<string, number>
+  waiver: {
+    /** The league's waiver type as the engine normalises it (`faab`, `rolling`, `reverse_standings`, `fcfs`…). */
+    waiverType: string
+    tiebreakRule: string | null
+    addPlayerId: string
+    /** Claims in the order they were filed. */
+    claims: Array<{ claimId: string; rosterId: string; genericRosterId: string; dropPlayerId: string; faabBid: number | null; filedAt: Date }>
+    /** Each team's standing (worst = highest) when the claims ran, for reverse standings. */
+    rankByRoster: Record<string, number>
+    before: SimTeamWaiverState[]
+    after: SimTeamWaiverState[]
+    job: Awaited<ReturnType<typeof processLeagueWaiversJob>>
+    claimRowsAfter: Row[]
+    /** Each claiming team's generic roster (`Roster.playerData`, what the waiver screen reads) after the run. */
+    genericPlayersAfter: Record<string, string[]>
+  }
+  trade: {
+    proposalId: string
+    proposerRosterId: string
+    receiverRosterId: string
+    /** The player each side sends. */
+    proposerSends: string
+    receiverSends: string
+    vetoMode: string
+    accept: TradeDecisionResult
+    /** The review-window sweep, when the league reviews trades (null under `no_veto`). */
+    review: TradeReviewSweepResult | null
+    proposalAfter: Row
+  }
+  /** The week before the moves, re-scored after them (a late stat correction): matchups and per-player rows. */
+  rescore: { week: number; matchupsBefore: Row[]; matchupsAfter: Row[]; playerRowsBefore: Row[]; playerRowsAfter: Row[] }
 }
 
 const DAY_MS = 86_400_000
@@ -163,7 +231,7 @@ function int(rng: () => number, min: number, max: number): number {
 
 /** The position a generated player at this starter slot plays: the slot's first eligible position. */
 function positionFor(sport: SimSport, slot: string): string {
-  if (sport === 'NFL' && slot === 'FLX') return 'RB'
+  if ((sport === 'NFL' || sport === 'NCAAF') && slot === 'FLX') return 'RB'
   if (sport === 'MLB' && slot === 'UTIL') return 'OF'
   if (sport === 'MLB' && slot === 'P') return 'RP'
   return allowedPositionsForSlot(sport, slot)[0] ?? slot
@@ -174,8 +242,8 @@ const PITCHERS = new Set(['SP', 'RP', 'P'])
 const NOT_UTIL = new Set([...PITCHERS, 'G'])
 
 /** Only these sports use the opt-in daily lineup path in this harness. */
-function isDailySport(sport: SimSport): boolean {
-  return sport === 'MLB' || sport === 'NBA' || sport === 'NHL'
+export function isDailySport(sport: SimSport): boolean {
+  return sport === 'MLB' || sport === 'NBA' || sport === 'NHL' || sport === 'NCAAB'
 }
 
 /** The calendar day in New York of an instant, as the UTC-midnight date key the daily rows use. */
@@ -202,6 +270,31 @@ export function nflWeekStats(position: string, rng: () => number, skill: number)
       return { def_sack: int(rng, 0, 5), def_int: int(rng, 0, 2), def_fr: int(rng, 0, 1) }
     default:
       return { rec: int(rng, 0, 4) }
+  }
+}
+
+/**
+ * One generated college football game, as the CFBD ingest stores it (`player_game_stats.normalized_stat_map`,
+ * `cfbdGameLogs.ts`: `category.STAT` keys). It reaches the scorer through the sync's own normalizer,
+ * `aggregateNcaafWeek`, so a mapping break there (say `kicking.FGM` → `fg_made`) scores a kicker 0 here too.
+ */
+export function ncaafBoxLine(position: string, rng: () => number, skill: number): Record<string, number> {
+  const s = skill
+  switch (position) {
+    case 'QB':
+      return { 'passing.YDS': int(rng, 150, 320) + s * 4, 'passing.TD': int(rng, 0, 3), 'passing.INT': int(rng, 0, 2), 'passing.ATT': 30, 'rushing.YDS': int(rng, 0, 40), 'rushing.CAR': 5 }
+    case 'RB':
+      return { 'rushing.YDS': int(rng, 20, 120) + s * 2, 'rushing.TD': int(rng, 0, 2), 'rushing.CAR': 15, 'receiving.REC': int(rng, 0, 4), 'receiving.YDS': int(rng, 0, 40) }
+    case 'WR':
+    case 'TE':
+      return { 'receiving.REC': int(rng, 1, 8), 'receiving.YDS': int(rng, 10, 110) + s * 2, 'receiving.TD': int(rng, 0, 2) }
+    case 'K': {
+      const fgm = int(rng, 0, 3)
+      const xpm = int(rng, 1, 5)
+      return { 'kicking.FGM': fgm, 'kicking.FGA': fgm + int(rng, 0, 1), 'kicking.XPM': xpm, 'kicking.XPA': xpm }
+    }
+    default:
+      return { 'receiving.REC': int(rng, 0, 3), 'receiving.YDS': int(rng, 0, 30) }
   }
 }
 
@@ -289,18 +382,43 @@ function nhlBoxLine(position: string, rng: () => number, skill: number, dayIndex
 /** A daily sport's generated line for one day, and the normalizer the ingest runs on it. */
 export function dailyBoxLine(sport: SimSport, position: string, rng: () => number, skill: number, dayIndex: number): unknown | null {
   if (sport === 'MLB') return mlbBoxLine(position, rng, skill, dayIndex)
-  if (sport === 'NBA') return nbaBoxLine(position, rng, skill, dayIndex)
+  // NCAAB's box has NBA's shape and field names (fixtures/live.NCAABB.json, GAPS G-03).
+  if (sport === 'NBA' || sport === 'NCAAB') return nbaBoxLine(position, rng, skill, dayIndex)
   return nhlBoxLine(position, rng, skill, dayIndex)
 }
 
 export function dailyNormalizer(sport: SimSport): (raw: unknown) => NormalizedGameStats {
   if (sport === 'MLB') return normalizeMlbGameStats
   if (sport === 'NBA') return normalizeNbaGameStats
+  if (sport === 'NCAAB') return normalizeNcaabGameStats
   return normalizeNhlGameStats
 }
 
-const DAILY_BENCH: Partial<Record<SimSport, string[]>> = { MLB: ['OF', 'SP'], NBA: ['PG', 'C'], NHL: ['C', 'G'] }
-const FREE_AGENT_POSITION: Record<SimSport, string> = { NFL: 'WR', MLB: 'OF', NBA: 'PG', NHL: 'C', SOCCER: 'FWD' }
+/** The week after which the waiver claim and the trade are made (well before any deadline or playoff). */
+export const MOVE_AFTER_WEEK = 2
+/** Bench players each team drafts. */
+const BENCH_COUNT = 2
+
+const DAILY_BENCH: Partial<Record<SimSport, string[]>> = { MLB: ['OF', 'SP'], NBA: ['PG', 'C'], NHL: ['C', 'G'], NCAAB: ['PG', 'C'] }
+const FREE_AGENT_POSITION: Record<SimSport, string> = { NFL: 'WR', MLB: 'OF', NBA: 'PG', NHL: 'C', SOCCER: 'FWD', NCAAF: 'WR', NCAAB: 'PG' }
+
+/** A playoff shape from a concept's own `playoffSettings` (NCAAF, whose bracket ends on week 13). */
+function conceptPlayoffShape(concept: unknown): RedraftPlayoffShape | null {
+  const ps = (concept as { playoffSettings?: Record<string, unknown> } | null)?.playoffSettings
+  const n = (k: string) => (Number.isInteger(Number(ps?.[k])) ? Number(ps?.[k]) : null)
+  const teams = n('playoffTeams'), start = n('playoffStartWeek'), champ = n('championshipWeek')
+  if (teams == null || start == null || champ == null) return null
+  return {
+    playoffTeams: teams,
+    firstRoundByes: n('firstRoundByes') ?? 0,
+    totalRounds: n('totalRounds') ?? champ - start + 1,
+    playoffStartWeek: start,
+    regularSeasonEndWeek: start - 1,
+    championshipWeek: champ,
+    playoffWeeks: champ - start + 1,
+    seasonWeeks: champ,
+  }
+}
 
 export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: FullSeasonSimInput): Promise<FullSeasonSimResult> {
   db.reset()
@@ -319,12 +437,18 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
   const commissionerId = 'user-1'
 
   // ─── League, created with the sport's real defaults. ───
-  const shape = redraftPlayoffShapeFor({ sport, leagueSize: teamCount, leagueType: dynasty ? 'dynasty' : 'redraft' })
-  if (!shape) throw new Error(`no playoff shape for ${sport} ${teamCount}`)
   const concept =
     daily
       ? buildDailyRedraftSettingsSnapshot({ sport: sport as Parameters<typeof buildDailyRedraftSettingsSnapshot>[0]['sport'], teamCount })
-      : buildRedraftSettingsSnapshot({ sport, teamCount } as Parameters<typeof buildRedraftSettingsSnapshot>[0])
+      : sport === 'NCAAB'
+        ? null // no redraft concept preset: the sport defaults and the fitted bracket are the whole league
+        : buildRedraftSettingsSnapshot({ sport, teamCount } as Parameters<typeof buildRedraftSettingsSnapshot>[0])
+  // NCAAF is not fitted by `redraftPlayoffShapeFor`: its bracket ends on week 13 by its own rule
+  // (`ncaafPlayoffWindow.ts`), and the football concept carries that shape — read it from there.
+  const shape =
+    redraftPlayoffShapeFor({ sport, leagueSize: teamCount, leagueType: dynasty ? 'dynasty' : 'redraft' }) ??
+    (sport === 'NCAAF' ? conceptPlayoffShape(concept) : null)
+  if (!shape) throw new Error(`no playoff shape for ${sport} ${teamCount}`)
   const defaults = getDefaultLeagueSettings(sport) as unknown as Row
   let settings: Row = {
     ...defaults,
@@ -334,6 +458,11 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
   }
   settings = applyPlayoffShapeToSettings(settings, shape)
   if (daily) settings.sportConfig = { ...(settings.sportConfig ?? {}), lineupLockType: 'daily', dailyLineupsEnabled: true }
+  // The bench the draft below fills. The creation defaults name the starter slots only, which would size
+  // a roster at its starters alone and refuse every add-and-drop as over the limit (rosterLimit.ts).
+  if (resolveRedraftRosterConfig(sport, settings).benchSlots < BENCH_COUNT) {
+    settings.sportConfig = { ...(settings.sportConfig ?? {}), benchSlots: BENCH_COUNT }
+  }
   if (extraMatchup) settings[EXTRA_MATCHUP_SETTINGS_KEY] = extraMatchup
 
   const league = await p.league.create({
@@ -361,7 +490,7 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
   // ─── Draft: a snake over the league's seats. ───
   const cfg = getRedraftSportConfig(sport)
   const starterSlots = [...cfg.starterSlots]
-  const benchCount = 2
+  const benchCount = BENCH_COUNT
   const rounds = starterSlots.length + benchCount
   const slotOrder: DraftRuntimeSlot[] = Array.from({ length: teamCount }, (_, i) => ({
     slot: i + 1,
@@ -459,6 +588,38 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
   })
   await p.leagueSettings.create({ data: { leagueId } })
 
+  // What the draft room and league creation leave behind for the waiver and trade engines: each team's
+  // drafted players on its generic roster (`Roster.playerData`), the waiver settings row creation writes
+  // from the format's defaults, the trade review type (creation's default, `commissioner`), and the FAAB
+  // balances `finalizeDraftToRedraftSeason` seeds.
+  for (const seat of slotOrder) {
+    const redraftRosterId = rosterIdBySeat.get(seat.rosterId)!
+    const board = boards.get(redraftRosterId)!
+    await p.roster.update({
+      where: { id: `generic-${seat.slot}` },
+      data: { playerData: { players: board.map((b) => b.playerId), starters: board.filter((b) => b.slotType !== 'BN').map((b) => b.playerId) } },
+    })
+  }
+  const waiverDefaults = getWaiverDefaults(toSportType(sport) as never, dynasty ? 'dynasty' : 'redraft') as Row
+  const waiverDays = defaultProcessingDaysList(waiverDefaults.processing_days)
+  await p.leagueWaiverSettings.create({
+    data: {
+      leagueId,
+      waiverType: waiverDefaults.waiver_type,
+      processingDayOfWeek: waiverDefaults.processing_days?.[0] ?? null,
+      processingTimeUtc: waiverDefaults.processing_time_utc ?? null,
+      claimLimitPerPeriod: waiverDefaults.max_claims_per_period ?? null,
+      faabBudget: waiverDefaults.FAAB_budget_default ?? null,
+      tiebreakRule: waiverDefaults.claim_priority_behavior ?? null,
+      lockType: waiverDefaults.game_lock_behavior ?? null,
+      instantFaAfterClear: waiverDefaults.free_agent_unlock_behavior === 'instant',
+      ...(waiverDays ? { processingDays: waiverDays } : {}),
+    },
+  })
+  await p.redraftLeagueExtendedSettings.create({ data: { leagueId, commissionerTradeReviewType: 'commissioner' } })
+  for (const seat of slotOrder) await p.roster.update({ where: { id: `generic-${seat.slot}` }, data: { waiverPriority: seat.slot } })
+  await seedNullFaabBalances(leagueId)
+
   // ─── Schedule, persisted as `finalizeDraftToRedraftSeason` writes it. ───
   const slots = generateSchedule(rosterIds.map((id) => ({ id })), shape.seasonWeeks, shape.playoffStartWeek, sport, { medianGame })
   for (const slot of slots) {
@@ -478,6 +639,24 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
     playerId: `${sport}-fa${i + 1}`,
     position: FREE_AGENT_POSITION[sport],
   }))
+  // The player pool, as the roster ingest writes it: a waiver add takes its name and position from here
+  // (redraftRosterMoveSync.ts), and an NBA redraft claim must name a player on a fresh, verified current
+  // roster (current-nba-player-pool.ts: a Rolling Insights row, active, numeric provider id, a team).
+  for (const [i, fa] of freeAgents.entries()) {
+    await p.sportsPlayer.create({
+      data: {
+        id: fa.playerId,
+        sport,
+        externalId: String(900_000 + i),
+        name: `Sim Free Agent ${sport} ${i + 1}`,
+        position: fa.position,
+        team: 'SIM',
+        status: 'ACT',
+        source: 'rolling_insights',
+        expiresAt: new Date(Date.UTC(2100, 0, 1)),
+      },
+    })
+  }
 
   /** Write a week of stats for every rostered player (and the free agents). */
   const writeWeekStats = async (week: number) => {
@@ -495,6 +674,12 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
       // A tie week: the line depends on the position alone, so every team's lineup scores the same.
       const skill = tie ? 5 : info.rosterId ? skillByRoster.get(info.rosterId) ?? 5 : 5
       const rng = rngFor(seed, tie ? `stats:${info.position}:${week}` : `stats:${playerId}:${week}`)
+      if (sport === 'NCAAF') {
+        // Through the sync's own normalizer, from CFBD box keys (one game).
+        const stats = aggregateNcaafWeek([ncaafBoxLine(info.position, rng, skill)]).stats
+        await p.playerWeeklyScore.create({ data: { playerId, week, season: seasonYear, sport, stats, isFinalized: true } })
+        continue
+      }
       if (sport === 'NFL' || sport === 'SOCCER') {
         const stats = sport === 'NFL' ? nflWeekStats(info.position, rng, skill) : {
           appearance: 1, minutes_played: 90, goals: info.position === 'FWD' && rng() < 0.25 + skill / 200 ? 1 : 0,
@@ -532,7 +717,7 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
   const expectedRosterScore = (rosterId: string, week: number): number => {
     const players = db.table('redraftRosterPlayer').filter((r) => r.rosterId === rosterId)
     let total = 0
-    if (sport === 'NFL' || sport === 'SOCCER') {
+    if (!daily) {
       for (const pl of players) {
         if (pl.droppedAt != null || !isScoringStarterSlot(pl.slotType)) continue
         const row = db.table('playerWeeklyScore').find((r) => r.playerId === pl.playerId && r.week === week)
@@ -561,63 +746,136 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
     return Math.round(total * 100) / 100
   }
 
+  // ─── The waiver claim and the trade, between two regular-season weeks. ───
+  const liveRosterSizes = () =>
+    Object.fromEntries(rosterIds.map((id) => [id, db.table('redraftRosterPlayer').filter((r) => r.rosterId === id && r.droppedAt == null).length]))
+  const genericOf = (redraftRosterId: string) => db.table('roster').find((r) => r.redraftRosterId === redraftRosterId)!
+  const redraftRosterOf = (id: string) => db.table('redraftRoster').find((r) => r.id === id)!
+  const waiverState = (): SimTeamWaiverState[] =>
+    rosterIds.map((id) => {
+      const g = genericOf(id)
+      return { rosterId: id, genericRosterId: g.id, faabRemaining: g.faabRemaining ?? null, faabBalance: redraftRosterOf(id).faabBalance ?? null, waiverPriority: g.waiverPriority ?? null }
+    })
+  const benchOf = (rosterId: string) => boards.get(rosterId)!.filter((b) => b.slotType === 'BN').map((b) => b.playerId)
+
+  const makeMoves = async (): Promise<Omit<SimMoves, 'rescore'>> => {
+    const nextWeek = MOVE_AFTER_WEEK + 1
+    const window = daily ? resolveDailySportWeekWindow(sport, seasonYear, nextWeek) : null
+    // Noon UTC on the first day of the next week: that same Eastern calendar day, so a daily sport's
+    // added player is on the roster from the week's first day and not one day earlier.
+    const at = window ? new Date(window.start.getTime() + 12 * 3_600_000) : new Date()
+    const tick = (minutes: number) => vi.setSystemTime(new Date(at.getTime() + minutes * 60_000))
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      tick(0)
+      // The day's roster sync has run: the pool is fresh at the moment of the moves.
+      await p.sportsPlayer.updateMany({ where: { sport, source: 'rolling_insights' }, data: { fetchedAt: new Date() } })
+      const rosterSizesBefore = liveRosterSizes()
+
+      // Waivers: the best-placed team and the worst-placed team both claim the first free agent, each
+      // dropping its first bench player. The best-placed team files first and, under FAAB, bids less.
+      const effective = await getEffectiveLeagueWaiverSettings(leagueId)
+      const waiverType = effective.normalizedWaiverType
+      const addPlayerId = freeAgents[0]!.playerId
+      const competitor = rosterIds[0]!
+      const claimant = rosterIds[teamCount - 1]!
+      const before = waiverState()
+      const claims: SimMoves['waiver']['claims'] = []
+      for (const [i, rosterId] of [competitor, claimant].entries()) {
+        tick(1 + i)
+        const generic = genericOf(rosterId)
+        const dropPlayerId = benchOf(rosterId)[0]!
+        const faabBid = waiverType === 'faab' ? (rosterId === claimant ? 30 : 10) : null
+        const claim = await createClaim(leagueId, generic.id, { addPlayerId, dropPlayerId, faabBid, userId: redraftRosterOf(rosterId).ownerId })
+        claims.push({ claimId: claim.id, rosterId, genericRosterId: generic.id, dropPlayerId, faabBid, filedAt: new Date() })
+      }
+      const rankByRoster = Object.fromEntries(
+        rosterIds.map((id) => [id, db.table('leagueTeam').find((t) => t.externalId === genericOf(id).id)?.currentRank ?? null]),
+      )
+      tick(10)
+      const job = await processLeagueWaiversJob({ leagueId, trigger: 'cron', scheduledFor: new Date() })
+      const waiver: SimMoves['waiver'] = {
+        waiverType,
+        tiebreakRule: effective.tiebreakRule ?? null,
+        addPlayerId,
+        claims,
+        rankByRoster,
+        before,
+        after: waiverState(),
+        job,
+        claimRowsAfter: db.table('waiverClaim').filter((c) => c.leagueId === leagueId).map((c) => ({ ...c })),
+        genericPlayersAfter: Object.fromEntries(claims.map((c) => [c.genericRosterId, getRosterPlayerIds(genericOf(c.rosterId).playerData)])),
+      }
+
+      // The trade: the second and third teams swap their last bench players.
+      tick(20)
+      const proposerRosterId = rosterIds[1]!
+      const receiverRosterId = rosterIds[2]!
+      const proposer = redraftRosterOf(proposerRosterId)
+      const receiver = redraftRosterOf(receiverRosterId)
+      const proposerSends = benchOf(proposerRosterId).at(-1)!
+      const receiverSends = benchOf(receiverRosterId).at(-1)!
+      const made = await createRedraftTradeProposal({
+        leagueId,
+        seasonId,
+        season: { sport, season: seasonYear, league: { leagueVariant: null } },
+        proposer: { id: proposer.id, ownerId: proposer.ownerId, ownerName: proposer.ownerName, teamName: proposer.teamName },
+        receiver: { id: receiver.id, ownerId: receiver.ownerId, ownerName: receiver.ownerName, teamName: receiver.teamName },
+        additionalRosters: [],
+        additionalRosterIds: [],
+        actorUserId: proposer.ownerId,
+        assets: [
+          { fromRosterId: proposerRosterId, toRosterId: receiverRosterId, assetType: 'player', playerId: proposerSends, playerName: proposerSends },
+          { fromRosterId: receiverRosterId, toRosterId: proposerRosterId, assetType: 'player', playerId: receiverSends, playerName: receiverSends },
+        ],
+      })
+      if (!made.ok) throw new Error(`the trade offer was refused: ${made.status} ${JSON.stringify(made.body)}`)
+      const proposalId = made.created!.id as string
+      tick(30)
+      const pending = await p.redraftTradeProposal.findFirst({ where: { id: proposalId }, include: { votes: true, assets: true } })
+      const accept = await acceptRedraftTrade({
+        proposal: pending,
+        actorUserId: receiver.ownerId,
+        proposerOwnerId: proposer.ownerId,
+        receiverOwnerId: receiver.ownerId,
+        multiTeam: false,
+        actingPartyRosterIds: [],
+        participantOwnerIds: [proposer.ownerId, receiver.ownerId],
+      })
+      // Commissioner review (the default) or a league vote: nobody vetoes, and the window lapses.
+      let review: TradeReviewSweepResult | null = null
+      if (made.vetoMode !== 'no_veto') {
+        const awaiting = db.table('redraftTradeProposal').find((r) => r.id === proposalId)!
+        if (awaiting.expiresAt) {
+          vi.setSystemTime(new Date(awaiting.expiresAt.getTime() + 60_000))
+          review = await processDueTradeReviews({ now: new Date() })
+        }
+      }
+      const trade: SimMoves['trade'] = {
+        proposalId,
+        proposerRosterId,
+        receiverRosterId,
+        proposerSends,
+        receiverSends,
+        vetoMode: made.vetoMode,
+        accept,
+        review,
+        proposalAfter: { ...db.table('redraftTradeProposal').find((r) => r.id === proposalId)! },
+      }
+      return { afterWeek: MOVE_AFTER_WEEK, at, rosterSizesBefore, rosterSizesAfter: liveRosterSizes(), waiver, trade }
+    } finally {
+      vi.useRealTimers()
+    }
+  }
+  let moves: SimMoves | null = null
+  /** The engine's per-player points for a week (`league_player_weekly_scores`, our own scoring). */
+  const nativePlayerRows = (week: number) =>
+    db.table('leaguePlayerWeeklyScore').filter((r) => r.leagueId === leagueId && r.seasonYear === seasonYear && r.week === week).map((r) => ({ ...r }))
+
   // ─── The regular season. ───
   const weeks: SimWeekSnapshot[] = []
-  let faIndex = 0
   for (let week = 1; week <= regularSeasonWeeks; week++) {
     await p.redraftSeason.update({ where: { id: seasonId }, data: { currentWeek: week } })
-
-    // Waivers between weeks: two teams want the same free agent; the higher bid wins.
-    let waiverResults: SimWeekSnapshot['waiverResults'] = []
-    if (week >= 2) {
-      const fa = freeAgents[faIndex++]!
-      const a = rosterIds[(week - 2) % teamCount]!
-      const b = rosterIds[(week - 1) % teamCount]!
-      // MLB, every third week: the winning claim drops an OF STARTER, settled mid-week (Thursday). His
-      // days up to and including the drop day still count (lib/redraft/dailyLineups.ts `daysOnRoster`).
-      const midWeekStarterDrop = sport === 'MLB' && week % 3 === 0
-      for (const [rosterId, bid] of [[a, 7], [b, 3]] as const) {
-        const active = db.table('redraftRosterPlayer').filter((r) => r.rosterId === rosterId && r.droppedAt == null)
-        const starterDrop = midWeekStarterDrop && rosterId === a ? active.find((r) => r.slotType === 'OF') : undefined
-        const drop =
-          starterDrop ??
-          active
-            .filter((r) => /^bn|^bench$/i.test(String(r.slotType)))
-            .sort((x, y) => String(x.playerId).localeCompare(String(y.playerId)))[0]
-        await p.redraftWaiverClaim.create({
-          data: {
-            seasonId,
-            leagueId,
-            rosterId,
-            addPlayerId: fa.playerId,
-            addPlayerName: fa.playerId,
-            dropPlayerId: drop?.playerId ?? null,
-            dropPlayerName: drop?.playerId ?? null,
-            bidAmount: bid,
-            priority: 1,
-            submittedAt: new Date(Date.UTC(seasonYear, 0, 1) + week * 1000),
-          },
-        })
-      }
-      if (midWeekStarterDrop) {
-        const window = resolveDailySportWeekWindow(sport, seasonYear, week)!
-        vi.useFakeTimers({ toFake: ['Date'] })
-        vi.setSystemTime(new Date(window.start.getTime() + 3 * DAY_MS + 16 * 3_600_000)) // Thursday 12:00 ET
-      }
-      // NBA / NHL: claims settle the evening before the week opens. Their seasons span the real
-      // calendar, so a wall-clock run would land a claim mid-season and make the result date-dependent.
-      const settleBeforeWeek = sport === 'NBA' || sport === 'NHL'
-      if (settleBeforeWeek) {
-        const window = resolveDailySportWeekWindow(sport, seasonYear, week)!
-        vi.useFakeTimers({ toFake: ['Date'] })
-        vi.setSystemTime(new Date(window.start.getTime() - 6 * 3_600_000))
-      }
-      try {
-        waiverResults = await processWaiverWindow(leagueId, seasonId, new Date())
-      } finally {
-        if (midWeekStarterDrop || settleBeforeWeek) vi.useRealTimers()
-      }
-    }
 
     // Daily sports: a mid-week lineup change — a bench player starts at UTIL from day 4, the UTIL starter sits.
     if (daily) {
@@ -653,9 +911,24 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
       matchups,
       standings: db.table('redraftRoster').filter((r) => r.seasonId === seasonId).map((r) => ({ ...r })),
       scoreChecks,
-      waiverResults,
-      waiverClaims: db.table('redraftWaiverClaim').filter((r) => r.seasonId === seasonId).map((r) => ({ ...r })),
     })
+    if (week === MOVE_AFTER_WEEK) {
+      // The waiver claim and the trade land after this week is played. Then a late stat correction for
+      // this week arrives (the same lines, re-scored): a week played before the moves must not change.
+      const playerRowsBefore = nativePlayerRows(week)
+      const made = await makeMoves()
+      await recalculateMatchupsForSeasonWeek(seasonId, week)
+      moves = {
+        ...made,
+        rescore: {
+          week,
+          matchupsBefore: matchups,
+          matchupsAfter: db.table('redraftMatchup').filter((r) => r.week === week).map((r) => ({ ...r })),
+          playerRowsBefore,
+          playerRowsAfter: nativePlayerRows(week),
+        },
+      }
+    }
     clearStats()
   }
   const regularSeasonFinal = db.table('redraftRoster').filter((r) => r.seasonId === seasonId).map((r) => ({ ...r }))
@@ -738,6 +1011,7 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
     renewal,
     dynastyRollover,
     previousDraftSlotOrder: slotOrder.map((s) => ({ ...s, rosterId: `generic-${s.slot}` })),
+    moves: moves!,
     db,
   }
 }

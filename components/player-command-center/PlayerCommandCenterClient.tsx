@@ -9,7 +9,13 @@
  */
 
 import React from "react"
-import { FOREIGN_IDS_UNREADABLE } from "@/lib/core-app/foreignIdSpaceCopy"
+import {
+  FOREIGN_IDS_UNREADABLE,
+  PASTED_BENCH_UNREADABLE,
+  availabilityUnverifiedSentence,
+  benchUnmatchedNote,
+  unmatchedRosteredNote,
+} from "@/lib/core-app/foreignIdSpaceCopy"
 
 type UrgencyLevel = "critical" | "high" | "medium" | "low" | "none"
 
@@ -103,6 +109,12 @@ interface ReplacementsResponse {
   claimTarget?: ClaimTarget
   lineupTarget?: ClaimTarget
   limitation?: string | null
+  /** A pasted Yahoo league only: rostered players we could not match. */
+  unmatchedRostered?: number
+  /** A pasted Yahoo league whose roster records no starter: the bench cannot be told apart. */
+  benchLimitation?: "starters_not_recorded"
+  /** A pasted Yahoo league only: bench players we could not match (counted, never listed). */
+  benchUnmatched?: number
 }
 
 const URGENCY_STYLES: Record<UrgencyLevel, string> = {
@@ -274,6 +286,14 @@ function ReplacementPanel({
   if (reps.limitation === "roster_ids_unreadable") {
     return <div className="mt-2 text-[11px] text-white/40">{FOREIGN_IDS_UNREADABLE}, so we can't compare replacements.</div>
   }
+  if (reps.limitation === "availability_unverified") {
+    // A pasted Yahoo league below the coverage bar: one plain sentence, never a list of false free agents.
+    return (
+      <div className="mt-2 text-[11px] text-white/40" data-testid="replacements-unverified">
+        {availabilityUnverifiedSentence(reps.unmatchedRostered ?? 0)}
+      </div>
+    )
+  }
   const empty = (reps.benchOptions?.length ?? 0) === 0 && (reps.freeAgentOptions?.length ?? 0) === 0
   return (
     <div key={playerId}>
@@ -281,7 +301,21 @@ function ReplacementPanel({
         <div className="mt-2 text-[11px] text-white/35">Week {reps.projectionWeek} projections</div>
       )}
       <CandidateRow label="Best on your bench" options={reps.benchOptions ?? []} claimTarget={reps.lineupTarget} />
+      {reps.benchLimitation === "starters_not_recorded" ? (
+        <div className="mt-1.5 text-[11px] text-white/40" data-testid="replacements-bench-unreadable">
+          {PASTED_BENCH_UNREADABLE}
+        </div>
+      ) : reps.benchUnmatched ? (
+        <div className="mt-1.5 text-[11px] text-white/40" data-testid="replacements-bench-unmatched">
+          {benchUnmatchedNote(reps.benchUnmatched)}
+        </div>
+      ) : null}
       <CandidateRow label="Best available" options={reps.freeAgentOptions ?? []} claimTarget={reps.claimTarget} />
+      {reps.unmatchedRostered ? (
+        <div className="mt-1.5 text-[11px] text-white/40" data-testid="replacements-unmatched">
+          {unmatchedRosteredNote(reps.unmatchedRostered)}
+        </div>
+      ) : null}
       {empty && <div className="mt-1.5 text-[11px] text-white/40">No clearly better options found at this position.</div>}
     </div>
   )

@@ -100,6 +100,10 @@ describe('describeBoardMode', () => {
     expect(describeBoardMode('linear', false, null, en)).toBe('Linear')
     expect(describeBoardMode('linear', false, 'Custom', en)).toBe('Linear | Custom')
     expect(describeBoardMode('snake', false, null, en)).toBe('Snake')
+    // Reversal at any round (step 4b): the board names the round; 3 stays "3RR snake".
+    expect(describeBoardMode('snake', true, null, en, 7)).toBe('7RR snake')
+    expect(describeBoardMode('snake', true, null, en, 3)).toBe('3RR snake')
+    expect(describeBoardMode('linear', false, null, en, 7)).toBe('Linear')
     expect(describeBoardMode('snake', false, 'Random', en)).toBe('Snake | Random')
   })
 

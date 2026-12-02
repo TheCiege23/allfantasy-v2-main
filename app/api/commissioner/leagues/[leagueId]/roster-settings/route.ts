@@ -35,6 +35,7 @@ import {
   sportSupportsProspectStash,
   leagueSupportsTaxiDevy,
   isTaxiDevySlot,
+  isLongTermOnlySlot,
 } from '@/lib/league-creation/prospectStashPolicy'
 
 export const dynamic = 'force-dynamic'
@@ -91,7 +92,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ lea
   const supportsTaxiDevy = leagueSupportsTaxiDevy(league)
   const slotDefs = service.getSlots().filter((def) => {
     const existing = Number(currentSlots[def.key] ?? 0) > 0
-    if (!supportsTaxiDevy && isTaxiDevySlot(def.key)) return existing
+    if (!supportsTaxiDevy && isLongTermOnlySlot(def.key)) return existing
     if (!sportSupportsProspectStash(league.sport) && isProspectStashSlotKey(def.key)) return existing
     return true
   })

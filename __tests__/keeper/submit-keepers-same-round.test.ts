@@ -5,6 +5,7 @@ const m = vi.hoisted(() => ({
   rosterFindFirst: vi.fn(),
   eligFindMany: vi.fn(),
   draftFindFirst: vi.fn(),
+  pickFindMany: vi.fn(async (): Promise<Array<Record<string, unknown>>> => []),
   recordUpsert: vi.fn(),
   recordDeleteMany: vi.fn(),
   recordFindMany: vi.fn(async (): Promise<Array<{ rosterId: string }>> => []),
@@ -21,6 +22,7 @@ vi.mock('@/lib/prisma', () => {
     redraftRoster: { findFirst: m.rosterFindFirst },
     keeperEligibility: { findMany: m.eligFindMany },
     draftSession: { findFirst: m.draftFindFirst },
+    draftPick: { findMany: m.pickFindMany },
     keeperRecord: { upsert: m.recordUpsert, deleteMany: m.recordDeleteMany, findMany: m.recordFindMany },
     keeperSelectionSession: { updateMany: m.sessionUpdateMany, findFirst: m.sessionFindFirst },
     leagueAuditLog: { create: m.auditCreate, findMany: m.auditFindMany },
@@ -173,5 +175,79 @@ describe('submitKeeperSelections — the saved list is the selection', () => {
     m.auditFindMany.mockResolvedValue([{ metadata: { rosterId: 'R2' } }, { metadata: { rosterId: 'R' } }, { metadata: null }])
     await submitKeeperSelections('R', 'L', 'S', ['c'])
     expect(m.sessionUpdateMany.mock.calls.at(-1)![0].data).toEqual({ teamsSubmitted: 2 })
+  })
+})
+
+describe('submitKeeperSelections — undrafted pickups stack from the last round (owner, 2026-11-27)', () => {
+  const pickup = (playerId: string) => ({ ...elig(playerId, 15), projectedCost: 'Round 15 (not drafted)' })
+
+  it('two pickups cost 15 and 14 in the order the manager listed them, under the default (refusing) rule', async () => {
+    setup('player_chooses')
+    m.eligFindMany.mockResolvedValue([pickup('a'), pickup('b'), elig('c', 9)])
+    const out = await submitKeeperSelections('R', 'L', 'S', ['b', 'a', 'c'])
+    expect(out.conflicted).toEqual([])
+    expect(out.cost.map((c) => [c.playerId, c.costRound])).toEqual([['b', 15], ['a', 14], ['c', 9]])
+  })
+
+  it('a stacked pickup stepping onto a drafted keeper’s round moves to the next earlier free one', async () => {
+    setup('player_chooses')
+    m.eligFindMany.mockResolvedValue([pickup('a'), pickup('b'), elig('c', 14)])
+    const out = await submitKeeperSelections('R', 'L', 'S', ['a', 'b', 'c'])
+    expect(out.conflicted).toEqual([])
+    expect(out.cost.map((c) => [c.playerId, c.costRound])).toEqual([['a', 15], ['b', 13], ['c', 14]])
+  })
+
+  it('keeper_waiver_stack: false keeps the old behaviour (both cost 15 and clash)', async () => {
+    setup('player_chooses')
+    m.leagueFindFirst.mockResolvedValue({ id: 'L', keeperCount: 3, keeperConflictRule: 'player_chooses', keeperCostSystem: 'round_based', settings: { keeper_waiver_stack: false } })
+    m.eligFindMany.mockResolvedValue([pickup('a'), pickup('b'), elig('c', 9)])
+    const out = await submitKeeperSelections('R', 'L', 'S', ['a', 'b', 'c'])
+    expect(out.conflicted).toEqual([{ playerIds: ['a', 'b'], reason: 'duplicate_round_15' }])
+  })
+})
+
+/*
+ * Where a keeper originally came from (owner, 2026-11-30, keeper list: "the draft-round fix"). Both record writers
+ * saved `originalDraftRound` as null and `originalDraftYear` as the calendar year of the save.
+ */
+describe('submitKeeperSelections — the original draft round and season', () => {
+  it('drafted → his pick; kept before → the first keep; never drafted → no round; the year is the season kept from', async () => {
+    setup('lose_round_before')
+    m.eligFindMany.mockResolvedValue([elig('a', 1), elig('b', 3), elig('c', 15)])
+    // The season being kept FROM is 2025; nothing before it, so the ids already hold the roster.
+    const seasonFindFirst = vi.fn(async (args?: { where?: { season?: unknown } }) => (args?.where?.season ? null : { season: 2025 }))
+    const { prisma } = (await import('@/lib/prisma')) as unknown as { prisma: { redraftSeason: { findFirst: unknown } } }
+    const before = prisma.redraftSeason.findFirst
+    prisma.redraftSeason.findFirst = seasonFindFirst
+    m.pickFindMany.mockResolvedValue([
+      { playerId: 'a', playerName: 'A', position: 'RB', round: 2, createdAt: new Date('2025-08-01') },
+      { playerId: 'b', playerName: 'B', position: 'RB', round: 6, createdAt: new Date('2025-08-01') },
+    ])
+    m.recordFindMany.mockImplementation((async (args?: { where?: { status?: unknown } }) =>
+      args?.where?.status === 'locked'
+        ? [
+            // Oldest first, as asked. A record written before this fix has no round and is not an answer.
+            { playerId: 'b', playerName: 'B', position: 'RB', originalDraftRound: 4, originalDraftYear: 2023, lockedAt: new Date('2023-09-01') },
+            { playerId: 'b', playerName: 'B', position: 'RB', originalDraftRound: null, originalDraftYear: 2026, lockedAt: new Date('2024-09-01') },
+          ]
+        : []) as never)
+    try {
+      await submitKeeperSelections('R', 'L', 'S', ['a', 'b', 'c'])
+    } finally {
+      prisma.redraftSeason.findFirst = before
+      m.recordFindMany.mockImplementation(async () => [])
+      m.pickFindMany.mockResolvedValue([])
+    }
+    const written = m.recordUpsert.mock.calls.map(([arg]) => [arg.create.playerId, arg.create.originalDraftRound, arg.create.originalDraftYear])
+    expect(written).toEqual([['a', 2, 2025], ['b', 4, 2023], ['c', null, 2025]])
+  })
+
+  it('a pick saved without an id is found by name and position', async () => {
+    setup('player_chooses')
+    m.eligFindMany.mockResolvedValue([elig('c', 9)])
+    m.pickFindMany.mockResolvedValue([{ playerId: null, playerName: 'C', position: 'RB', round: 9, createdAt: new Date() }])
+    await submitKeeperSelections('R', 'L', 'S', ['c'])
+    m.pickFindMany.mockResolvedValue([])
+    expect(m.recordUpsert.mock.calls[0]![0].create.originalDraftRound).toBe(9)
   })
 })

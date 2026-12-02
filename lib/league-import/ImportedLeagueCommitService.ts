@@ -8,11 +8,12 @@ import { importSleeperSurvivalById } from '@/lib/league-import/sleeper/importSur
 import { deriveImportStatsFromNormalized } from '@/lib/rank/deriveImportStatsFromNormalized'
 import { SETTINGS_SNAPSHOT_VERSION } from '@/lib/league-contract/types'
 import { readBackfillOutcome, backfillSettingsPatch } from '@/lib/league-import/backfillOutcome'
-import { isDynastyForWrite, leagueTypeForUpdate } from '@/lib/league-import/leagueTypeWrite'
+import { holdStoredConceptWhenUnconfident, isDynastyForWrite, leagueTypeForUpdate } from '@/lib/league-import/leagueTypeWrite'
 import { resolveSeasonPlacement, seasonPlacementTeamIds } from '@/lib/league-import/seasonPlacement'
 import { IMPORT_COVERAGE_SETTINGS_KEY } from '@/lib/league-import/importCoverageSummary'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
 import { clearLeagueTombstone, tombstoneKeyFor } from '@/lib/league-delete/leagueTombstones'
+import { convertedLeagueMessage, findConvertedLeague } from '@/lib/league/nativeConversionLookup'
 import { persistProviderTransactionFacts, type ProviderTransactionFactInput } from '@/lib/league-import/persistProviderTransactionFacts'
 import type { ImportWarningRecord } from '@/lib/league-import/types'
 import { carryAfOwnedLeagueSettings } from '@/lib/league/afOwnedLeagueSettings'
@@ -31,6 +32,16 @@ import type {
 } from './types'
 
 export class ImportedLeagueConflictError extends Error {}
+
+/**
+ * The provider league was switched to AllFantasy in place (lib/league/nativeConversionLookup.ts). A conflict, so every
+ * route that already answers ImportedLeagueConflictError with a 409 refuses it too; routes that know it name the league.
+ */
+export class ImportedLeagueConvertedError extends ImportedLeagueConflictError {
+  constructor(readonly leagueId: string, leagueName: string) {
+    super(convertedLeagueMessage(leagueName))
+  }
+}
 
 /**
  * Another account already holds this league, and this importer could not be placed in it (the provider
@@ -556,6 +567,15 @@ export function republishCanonicalSettingsForRefresh(
   if (snap.waiverSettings !== undefined) merged.waiverSettings = snap.waiverSettings
   if (snap.playoffSettings !== undefined) merged.playoffSettings = snap.playoffSettings
   if (snap.conceptRules !== undefined) merged.conceptRules = snap.conceptRules
+  // The concept follows the `leagueType` column's rule: an unconfident refresh, or one over a
+  // person's confirmation, keeps the stored concept (see `holdStoredConceptWhenUnconfident`).
+  const held = holdStoredConceptWhenUnconfident({
+    existing: true,
+    merged,
+    existingSettings,
+    leagueTypeConfident: bundle.leagueTypeConfident,
+  })
+  if (held !== merged) merged.conceptRules = held.conceptRules
 
   merged.importCanonical = {
     presetKey: bundle.presetKey,
@@ -1049,6 +1069,17 @@ export async function persistImportedLeagueFromNormalization(
       ? normalized.league.season
       : new Date().getFullYear()
 
+  /*
+   * 🛑 A league already switched to AllFantasy is not imported again beside itself (IN_PLACE_NATIVE_CONVERSION_PLAN.md
+   * step 5). Checked against the league's whole provider chain: a Sleeper renewal is a new id whose previous seasons
+   * include the switched one, and that season now belongs to the AllFantasy league.
+   */
+  const converted = await findConvertedLeague({
+    platform: provider,
+    platformLeagueIds: [platformLeagueId, ...(normalized.previous_seasons ?? []).map((s) => s.source_league_id)],
+  })
+  if (converted) throw new ImportedLeagueConvertedError(converted.leagueId, converted.leagueName)
+
   const exact = await (prisma as any).league.findFirst({
     where: {
       userId,
@@ -1241,12 +1272,17 @@ export async function persistImportedLeagueFromNormalization(
    * `carryAfOwnedLeagueSettings` carries exactly the AllFantasy-owned keys forward from the
    * existing row and nothing else, so a rule the platform has since removed still goes.
    */
-  const settingsJson = carryAfOwnedLeagueSettings(
-    existing?.settings,
-    canonicalBundle
-      ? mergeCanonicalBundleIntoSettings(normalized, canonicalBundle)
-      : buildImportedLeagueSettings(normalized),
-  )
+  const settingsJson = holdStoredConceptWhenUnconfident({
+    existing: Boolean(existing),
+    merged: carryAfOwnedLeagueSettings(
+      existing?.settings,
+      canonicalBundle
+        ? mergeCanonicalBundleIntoSettings(normalized, canonicalBundle)
+        : buildImportedLeagueSettings(normalized),
+    ),
+    existingSettings: existing?.settings,
+    leagueTypeConfident: canonicalBundle?.leagueTypeConfident,
+  })
 
   // Tier 0 (Block C) — passthrough for League columns whose values used to be
   // silently dropped and replaced by Prisma defaults. Every value comes from

@@ -24,8 +24,9 @@ describe('Sleeper tabs', () => {
     expect(Object.fromEntries(tabs.map(t => [t.label, t.children.map(c => c.label)]))).toEqual({
       Draft: ['Draft HQ'],
       Matchup: ['Matchup', 'Schedule', 'War Room'],
-      Team: ['My team', 'Players & waivers', 'Player search', 'Chimmy Coaching'],
-      League: ['Overview', 'Standings & playoffs', 'Activity', 'League chat', 'Legacy'],
+      Team: ['My team', 'Players & waivers', 'Chimmy Coaching'],
+      // One page (owner, 2026-11-27): this week's matchups, the standings and the activity, like Sleeper's League tab.
+      League: ['Standings & playoffs'],
       Trade: ['Trades', 'Decision OS'],
       News: ['News', 'Live Intel'],
       Settings: ['League settings', 'Commissioner tools'],
@@ -34,22 +35,28 @@ describe('Sleeper tabs', () => {
 
   it('every tab the league has is still reachable, under exactly one top tab', () => {
     const leaves = nativeNavLeafIds(groups)
-    // `home` is the core page, not this league's; native_home is its League home.
-    expect([...leaves].sort()).toEqual(CORE.map(t => t.id).filter(id => id !== 'home').sort())
+    // `home` is the core page, not this league's. History, activity, chat and the old overview are not sub-tabs
+    // any more (2026-11-27): the League page shows the activity and links to history, chat is in the bottom bar.
+    // `players` (Player search) left the nav 2026-11-28: the Players & waivers bar is the search; it opens by id.
+    const offNav = new Set(['home', 'native_home', 'legacy', 'activity', 'league_chat', 'players'])
+    expect([...leaves].sort()).toEqual(CORE.map(t => t.id).filter(id => !offNav.has(id)).sort())
     expect(new Set(leaves).size).toBe(leaves.length)
   })
 
   it('a top tab opens its first sub-tab, and a sub-tab finds its top tab', () => {
-    expect(tabs.map(t => t.id)).toEqual(['draft', 'matchups', 'roster', 'native_home', 'trades', 'news', 'settings'])
+    expect(tabs.map(t => t.id)).toEqual(['draft', 'matchups', 'roster', 'standings', 'trades', 'news', 'settings'])
     expect(nativeNavTabFor(groups, 'waivers')?.label).toBe('Team')
     expect(nativeNavTabFor(groups, 'decide')?.label).toBe('Trade')
     expect(nativeNavTabFor(groups, 'nope')).toBeNull()
   })
 
-  it('after the draft, Draft HQ moves under League and Draft is no longer a tab', () => {
-    const after = buildNativeLeagueNavigation(CORE, true, false, undefined, { draftDone: true })[0].items
+  it('after the draft, the draft lives only in League history: no Draft tab, no Draft HQ anywhere in the nav', () => {
+    const groupsAfter = buildNativeLeagueNavigation(CORE, true, false, undefined, { draftDone: true })
+    const after = groupsAfter[0].items
     expect(after.map(t => t.label)).toEqual(['Matchup', 'Team', 'League', 'Trade', 'News', 'Settings'])
-    expect(after.find(t => t.label === 'League')?.children.map(c => c.id)).toContain('draft')
+    expect(nativeNavLeafIds(groupsAfter)).not.toContain('draft')
+    // History opens from the League page's own link; League itself is that one page.
+    expect(after.find(t => t.label === 'League')?.children.map(c => c.id)).toEqual(['standings'])
   })
 
   it('a member gets the read-only League settings and no commissioner tools', () => {
@@ -99,9 +106,12 @@ describe('switching league keeps the page', () => {
 
 const league = { id: 'lg1', name: 'Keepers', platform: 'allfantasy', sport: 'NFL', season: 2026, teamCount: 12, format: 'redraft', scoring: 'PPR', currentWeek: 8, lifecycleState: 'in_season', leagueVariant: 'redraft', leagueType: 'redraft' } as never
 
-function workspace(tabs: { id: string; label: string }[], activeTab: string, onSelectTab = vi.fn()) {
+/** Before the draft a league reopens on the tab last open; after it, on its matchup (owner, 2026-11-28). */
+const preDraftLeague = { ...(league as object), lifecycleState: 'pre_draft' } as never
+
+function workspace(tabs: { id: string; label: string }[], activeTab: string, onSelectTab = vi.fn(), forLeague: never = league) {
   return (
-    <NativeLeagueWorkspace native league={league} leagues={[league]} tabs={tabs} activeTab={activeTab} isCommissioner onSelectTab={onSelectTab} onOpenSettings={() => {}} leftPanel={null} rightPanel={null}>
+    <NativeLeagueWorkspace native league={forLeague} leagues={[forLeague]} tabs={tabs} activeTab={activeTab} isCommissioner onSelectTab={onSelectTab} onOpenSettings={() => {}} leftPanel={null} rightPanel={null}>
       <div>screen</div>
     </NativeLeagueWorkspace>
   )
@@ -124,7 +134,7 @@ describe('the sidebar and sub-tabs, rendered', () => {
     expect(sidebar.map(b => b.textContent)).toEqual(['Matchup', 'Team', 'League', 'Trade', 'News', 'Settings'])
     expect(sidebar.find(b => b.textContent === 'Team')?.getAttribute('aria-current')).toBe('page')
     const strip = [...container.querySelectorAll('[data-testid=nl-subtabs] button')]
-    expect(strip.map(b => b.getAttribute('data-subtab'))).toEqual(['roster', 'waivers', 'players', 'ai_coaching'])
+    expect(strip.map(b => b.getAttribute('data-subtab'))).toEqual(['roster', 'waivers', 'ai_coaching'])
     expect(strip.find(b => b.getAttribute('data-subtab') === 'waivers')?.getAttribute('aria-current')).toBe('page')
   })
 
@@ -141,15 +151,23 @@ describe('the sidebar and sub-tabs, rendered', () => {
 describe('coming back to a league reopens the last tab', () => {
   const memory = 'af:league-section:lg1'
 
-  it('waits for a tab that arrives late, and does not save League home over it meanwhile', () => {
+  it('before the draft: waits for a tab that arrives late, and does not save League home over it meanwhile', () => {
     localStorage.setItem(memory, 'settings')
     const onSelectTab = vi.fn()
     const early = CORE.filter(t => t.id !== 'settings' && t.id !== 'commissioner')
-    const { rerender } = render(workspace(early, 'native_home', onSelectTab))
+    const { rerender } = render(workspace(early, 'native_home', onSelectTab, preDraftLeague))
     expect(onSelectTab).not.toHaveBeenCalled()
     expect(localStorage.getItem(memory)).toBe('settings')
-    rerender(workspace(CORE, 'native_home', onSelectTab))
+    rerender(workspace(CORE, 'native_home', onSelectTab, preDraftLeague))
     expect(onSelectTab).toHaveBeenCalledWith('settings')
+  })
+
+  it('after the draft: opens on the matchup, not the tab last open (owner, 2026-11-28)', () => {
+    localStorage.setItem(memory, 'settings')
+    const onSelectTab = vi.fn()
+    render(workspace(CORE, 'native_home', onSelectTab))
+    expect(onSelectTab).toHaveBeenCalledWith('matchups')
+    expect(onSelectTab).not.toHaveBeenCalledWith('settings')
   })
 
   it('a ?view= in the URL wins over the remembered tab', () => {
@@ -164,8 +182,8 @@ describe('coming back to a league reopens the last tab', () => {
   it('opening another tab ends the wait', () => {
     localStorage.setItem(memory, 'settings')
     const early = CORE.filter(t => t.id !== 'settings' && t.id !== 'commissioner')
-    const { rerender } = render(workspace(early, 'native_home'))
-    rerender(workspace(early, 'trades'))
+    const { rerender } = render(workspace(early, 'native_home', vi.fn(), preDraftLeague))
+    rerender(workspace(early, 'trades', vi.fn(), preDraftLeague))
     expect(localStorage.getItem(memory)).toBe('trades')
   })
 })

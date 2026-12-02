@@ -98,13 +98,15 @@ export function viewerNextOverall(args: {
   teamCount: number
   draftType: string
   thirdRoundReversal: boolean
+  /** Reversal at any round (step 4b); null = the 3RR flag decides. */
+  reversalRound?: number | null
 }): number | null {
   for (let o = args.fromOverall; o <= args.totalPicks; o += 1) {
     const slot = getSlotInRoundForOverall({
       overall: o,
       teamCount: args.teamCount,
       draftType: args.draftType as DraftType,
-      thirdRoundReversal: args.thirdRoundReversal,
+      thirdRoundReversal: args.thirdRoundReversal, reversalRound: args.reversalRound ?? null,
     })
     if (slot === args.slot) return o
   }

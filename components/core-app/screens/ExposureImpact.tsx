@@ -1,6 +1,7 @@
 'use client'
 
-import { useId, useState } from 'react'
+import { useState } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import MiniPlayerImg from '@/components/MiniPlayerImg'
 import type { ExposureRow } from '@/lib/core-app/dash3aPanels'
 import type { ImpactSlot, LeagueImpactRow, PlayerLeagueImpact } from '@/lib/core-app/playerLeagueImpact'
@@ -60,7 +61,7 @@ export function ExposureRowItem({ row }: { row: ExposureRow }) {
   const name = placeholderNameText(row.name, language)
   const [open, setOpen] = useState(false)
   const [load, setLoad] = useState<Load>({ state: 'idle' })
-  const panelId = useId()
+  const panelId = useHydrationSafeId()
   /* The breakdown is for concentration: a player on one roster has one league to check. */
   const canExpand = row.count > 1
 

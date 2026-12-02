@@ -45,6 +45,20 @@ type MenuItem = { href: string; label: string; icon: Parameters<typeof CoreNavIc
  * example); Trades, Chimmy, Player Finder and the Trade Evaluator are the live demo league's tools.
  */
 function menuFor(leagueHome: string): MenuItem[] {
+  // The redraft demo is its own league: its menu is its screens (lib/demo-league/redraft/redraftDemoScreens.ts).
+  if (leagueHome === '/demo/redraft') {
+    const at = (id: string) => (p: string) => p === `/demo/redraft/${id}` || (id === 'draft-day' && p === '/demo/redraft')
+    return [
+      { href: '/demo/redraft/draft-day', label: 'Draft day', icon: 'draft-hq', active: at('draft-day') },
+      { href: '/demo/redraft/draft-room', label: 'Draft room', icon: 'live', active: at('draft-room') },
+      { href: '/demo/redraft/league', label: 'League', icon: 'standings', active: at('league') },
+      { href: '/demo/redraft/players', label: 'Players & waivers', icon: 'waivers', active: at('players') },
+      { href: '/demo/redraft/trades', label: 'Trades', icon: 'trades', active: at('trades') },
+      { href: '/demo/redraft/news', label: 'News', icon: 'notifications', active: at('news') },
+      { href: '/demo/redraft/dues', label: 'League dues', icon: 'portfolio', active: at('dues') },
+      { href: '/demo/formats', label: 'League types', icon: 'my-leagues', active: (p) => p === '/demo/formats' },
+    ]
+  }
   const live = leagueHome === '/demo'
   return [
     { href: leagueHome, label: 'Home', icon: 'home', active: (p) => p === leagueHome || (live && p.startsWith('/demo/teams')) },

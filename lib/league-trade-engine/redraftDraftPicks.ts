@@ -108,6 +108,7 @@ export type RedraftSessionView = {
   rounds: number
   teamCount: number
   thirdRoundReversal: boolean
+  reversalRound?: number | null
   version?: number | null
   slotOrder: unknown
   tradedPicks: unknown
@@ -156,7 +157,7 @@ export function buildRedraftPickBook(session: RedraftSessionView | null, season:
           slot: entry.slot,
           teamCount: session.teamCount,
           draftType,
-          thirdRoundReversal: session.thirdRoundReversal,
+          thirdRoundReversal: session.thirdRoundReversal, reversalRound: session?.reversalRound ?? null,
         })
         if (overall == null) continue
         const pickId = redraftPickId({ sessionId: session.id, round, originalRosterId: entry.rosterId })
@@ -248,6 +249,7 @@ export async function loadRedraftPickBook(
       rounds: true,
       teamCount: true,
       thirdRoundReversal: true,
+      reversalRound: true,
       version: true,
       slotOrder: true,
       tradedPicks: true,

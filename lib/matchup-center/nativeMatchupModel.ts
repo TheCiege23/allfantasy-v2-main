@@ -103,11 +103,48 @@ export type NativeBoardGame = {
   kind: NativeWeekGame['kind']
   label: string | null
   status: NativeGameStatus
-  home: { rosterId: string; teamName: string; totalPoints: number | null }
+  home: NativeBoardSide
   /** Null on a bye. */
-  away: { rosterId: string; teamName: string; totalPoints: number | null } | null
+  away: NativeBoardSide | null
   /** True when the viewer plays in it. */
   mine: boolean
+  /** The home side's chance to win from the two AF projections, 0–1. Null when either is incomplete. */
+  homeWinProbability?: number | null
+}
+
+export type NativeBoardSide = {
+  rosterId: string
+  teamName: string
+  totalPoints: number | null
+  /** The team's AF projection for its starters this week, in this league's scoring. Null when unknown. */
+  projectedPoints?: number | null
+}
+
+/** One team's AF projection: the sum over starters, and whether every starter had one. */
+export type NativeTeamProjection = { total: number; complete: boolean }
+
+/**
+ * Adds each team's projection, and each game's win chance, to the board. A side with no projection keeps
+ * `null`; the win chance is drawn only when both sides are fully projected — a partial total would
+ * understate a team and turn a guess into a confident percentage.
+ */
+export function withBoardProjections(
+  board: readonly NativeBoardGame[],
+  projections: ReadonlyMap<string, NativeTeamProjection>,
+): NativeBoardGame[] {
+  const sideWith = (s: NativeBoardSide): NativeBoardSide => {
+    const p = projections.get(s.rosterId)
+    return { ...s, projectedPoints: p ? Math.round(p.total * 10) / 10 : null }
+  }
+  return board.map((g) => {
+    const hp = projections.get(g.home.rosterId)
+    const ap = g.away ? projections.get(g.away.rosterId) : undefined
+    let homeWinProbability: number | null = null
+    if (hp?.complete && ap?.complete && hp.total >= 0 && ap.total >= 0 && hp.total + ap.total > 0) {
+      homeWinProbability = Math.max(0.05, Math.min(0.95, hp.total / (hp.total + ap.total)))
+    }
+    return { ...g, home: sideWith(g.home), away: g.away ? sideWith(g.away) : null, homeWinProbability }
+  })
 }
 
 /**
@@ -243,3 +280,49 @@ export function buildNativeStarters(args: {
     .sort((a, b) => positionRank(a.r.position) - positionRank(b.r.position) || a.i - b.i)
     .map((x) => x.r)
 }
+
+/** Slots whose players are on the bench: their points are recorded and shown, never counted. */
+const BENCH_SLOT_TYPES = new Set(['bench', 'bn'])
+
+/**
+ * The bench to draw for one team's week, beside its starters: every active player whose slot this
+ * week is the bench, with the points the scoring recorded for him (`isStarter: false`), or null while
+ * his game has produced nothing. IR and taxi are not the bench: taxi players score nothing at all
+ * (owner 2026-11-30), so they are left out here too.
+ *
+ * Owner 2026-11-30: "Bench points are recorded and shown, but do not count toward weekly or daily
+ * scoring." `updateMatchupScores` already records them (`LeaguePlayerWeeklyScore.isStarter = false`);
+ * the matchup dropped every such row, so a weekly sport never showed a bench point anywhere.
+ * A player counted as a starter this week is never listed here, even if he has since been benched.
+ */
+export function buildNativeBench(args: {
+  players: ReadonlyArray<PlayerLike & { droppedAt?: Date | string | null }>
+  /** Each active player's slot this week (the saved lineup applied). */
+  slotOf: (player: PlayerLike) => string
+  scores: readonly ScoreRow[] | null
+}): { players: NativeStarter[]; total: number } {
+  const counted = new Set((args.scores ?? []).filter((s) => s.isStarter).map((s) => s.playerId))
+  const benchPoints = new Map((args.scores ?? []).filter((s) => !s.isStarter).map((s) => [s.playerId, s.points]))
+  const rows: NativeStarter[] = []
+  for (const p of args.players) {
+    if (p.droppedAt != null || counted.has(p.playerId)) continue
+    if (!BENCH_SLOT_TYPES.has(String(args.slotOf(p) ?? '').trim().toLowerCase())) continue
+    if (rows.some((r) => r.playerId === p.playerId)) continue
+    rows.push({
+      playerId: p.playerId,
+      name: p.playerName,
+      position: (p.position ?? '').toUpperCase() || 'BN',
+      team: p.team ?? null,
+      points: benchPoints.get(p.playerId) ?? null,
+    })
+  }
+  const total = Math.round(rows.reduce((sum, r) => sum + (r.points ?? 0), 0) * 100) / 100
+  return {
+    players: rows
+      .map((r, i) => ({ r, i }))
+      .sort((a, b) => positionRank(a.r.position) - positionRank(b.r.position) || a.i - b.i)
+      .map((x) => x.r),
+    total,
+  }
+}
+

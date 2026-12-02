@@ -159,9 +159,10 @@ export interface DynastyWarRoomContext {
   teams: DynastyTeamSummary[]
   freeAgents: DynastyPlayerFact[]
   /**
-   * NHL dynasty only: how many Fantrax prospects are free in this league (`total`) and how many of
-   * them `freeAgents` lists after the real players (`listed`). Absent everywhere else, and when the
-   * stored universe could not be read (the pool is then exactly the ADP pool).
+   * NHL dynasty (Fantrax prospects) and SOCCER dynasty (academy youth, 2026-11-30) only: how many prospects are free
+   * in this league (`total`) and how many of them `freeAgents` lists after the real players (`listed`). Absent
+   * everywhere else, and when the stored list could not be read (the pool is then exactly the ADP pool). The name
+   * predates soccer; `sport` says which kind.
    */
   nhlProspectFreeAgents?: { total: number; listed: number } | null
   /** Rookie draft windows for upcoming seasons (empty when none recorded). */

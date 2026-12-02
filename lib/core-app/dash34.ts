@@ -1,6 +1,8 @@
 import { teamLoadTiming } from '@/lib/observability/teamLoadTiming'
+import { isGuillotineLeague } from '@/lib/core-app/teamElimination'
+import { sleeperIdsBySportWhere } from '@/lib/player-identity/externalIdNamespace'
 import { readInjurySyncFreshness } from '@/lib/injuries/injurySyncState'
-import { leagueArtUrl } from '@/lib/core-app/leagueArt'
+import { leagueImageUrl } from '@/lib/core-app/leagueArt'
 import { attachSurvivorExileLinks } from '@/lib/core-app/attachSurvivorExileLinks'
 import 'server-only'
 import type { LineupVerification } from './lineupVerification'
@@ -321,8 +323,9 @@ function formatLabelOf(row: Dash34LeagueRow): string | null {
  * a broken image on every row. Anything that is not obviously a URL is treated as
  * a Sleeper id, and anything else falls through to initials.
  */
+/** The league's own artwork, else its AF crest (see `leagueImageUrl`). */
 export function imageOf(row: Dash34LeagueRow): string | null {
-  return leagueArtUrl(row)
+  return leagueImageUrl(row)
 }
 
 /**
@@ -853,12 +856,21 @@ async function loadDash34Data(
   }
 
   const playerIds = [...everyPlayerId]
+  /*
+   * 🛑 EACH ID IN ITS OWN LEAGUE'S SPORT. Sleeper reuses ids across sports — NFL 1466 Travis Kelce,
+   * NBA 1466 JaVale McGee — so one `sleeperId IN (...)` over a user's NFL and NBA rosters returns
+   * both people per id. One arm per sport; an id rostered in both is refused by the composer.
+   * (A league with no sport is NFL, as everywhere else in this file — `String(l.sport ?? 'NFL')`.)
+   */
+  const playerWhere = sleeperIdsBySportWhere(
+    [...rosterByLeague].map(([leagueId, roster]) => [String(sportByLeague.get(leagueId) ?? 'NFL'), roster.all] as const),
+  )
 
   const [playerRows, injuryRows, nflFixtures] = await Promise.all([
     timing.read('players', () => playerIds.length
       ? prisma.sportsPlayer
           .findMany({
-            where: { sleeperId: { in: playerIds } },
+            where: playerWhere,
             /*
              * `sport` is selected only to gate the kickoff join below. Club codes
              * are NOT unique across sports — ATL, CHI, DET, MIA and PHI are all
@@ -1498,6 +1510,16 @@ async function loadDash34Data(
        */
       usernameInLeague: identityOf(team),
       chips,
+      survival: {
+        guillotine: isGuillotineLeague({
+          guillotineMode: format?.guillotineMode ?? null,
+          leagueVariant: format?.leagueVariant ?? null,
+          leagueType: row.leagueType ?? null,
+          settings: format?.settings ?? null,
+        }),
+        eliminated,
+        inSeason: !['drafting', 'pre_draft', 'setup', 'complete', 'completed'].includes(String(stage ?? '')),
+      },
       isCommissioner: commish,
       // No `LeagueTeam` row on production carries a result, so there is no score
       // to show and no projection to show it against.

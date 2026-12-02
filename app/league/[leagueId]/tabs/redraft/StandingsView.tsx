@@ -3,7 +3,8 @@
 import '@/components/core-app/af-core.css'
 import '@/components/league/league-overview.css'
 
-import { useCallback, useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import {
   advancePlayoffRound,
   fetchRedraftPlayoffRuntime,
@@ -33,7 +34,7 @@ export function StandingsView({
   seasonId: string | null
   isCommissioner?: boolean
 }) {
-  const scrollHintId = useId()
+  const scrollHintId = useHydrationSafeId()
   const [playoffTeams, setPlayoffTeams] = useState<number>(Math.min(6, Math.max(2, rows.length || 6)))
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<string | null>(null)

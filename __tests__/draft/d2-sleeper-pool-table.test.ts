@@ -187,7 +187,8 @@ describe('D.2 — PlayerPanel poolLayout integration', () => {
     expect(src).toMatch(/<SleeperPoolTable[\s\S]*?onDraftRequest=\{onMakePick\}/)
     expect(src).toMatch(/<SleeperPoolTable[\s\S]*?onAddToQueue=\{onAddToQueue\}/)
     expect(src).toMatch(/<SleeperPoolTable[\s\S]*?onPlayerSelect=\{setSelectedPlayer\}/)
-    expect(src).toMatch(/<SleeperPoolTable[\s\S]*?onCompareTap=\{onCompareTap\}/)
+    // Compare too, except in the simple redraft room (2026-11-28), the same rule as the card layout's compareAction.
+    expect(src).toMatch(/<SleeperPoolTable[\s\S]*?onCompareTap=\{simpleRoom \? undefined : onCompareTap\}/)
   })
 
   it('threads draftedNames + draftedPlayerIds into SleeperPoolTable so hide/show drafted still works', () => {

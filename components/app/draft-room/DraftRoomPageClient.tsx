@@ -1,5 +1,8 @@
 'use client'
 
+import { COMMS_OPEN_EVENT } from '@/components/core-app/comms/commsEvents'
+import CommsDock from '@/components/core-app/comms/CommsDock'
+import { getTokenSpendRuleMatrixEntry } from '@/lib/tokens/pricing-matrix'
 import { queueEntryFromPlayer } from '@/lib/draft-queue-engine/queueEntryFromPlayer'
 import { ActiveTeamSwitcher } from '@/components/league/ActiveTeamSwitcher'
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react'
@@ -14,6 +17,7 @@ import dynamic from 'next/dynamic'
 import KeeperPanel from '@/components/app/draft-room/KeeperPanel'
 import { DraftRoomShell, type MobileDraftTab } from '@/components/app/draft-room/DraftRoomShell'
 import { DraftTopBar } from '@/components/app/draft-room/DraftTopBar'
+import { scheduledDraftAutoStarts } from '@/lib/draft/scheduledStartCountdown'
 import { AutopickMeToggle, type ViewerAutopickData } from '@/components/app/draft-room/AutopickMeToggle'
 import DraftRoomMusicBar, { MUSIC_ROW_ANCHOR_ID } from './DraftRoomMusicBar'
 import { readLivePlaylist, type DraftPlaylist } from '@/lib/draft-room/draftPlaylist'
@@ -22,7 +26,7 @@ import { useCommissionerActions } from '@/hooks/useCommissionerActions'
 import { DraftRoomSettingsModal } from '@/components/app/draft-room/DraftRoomSettingsModal'
 import { queueNameKey } from '@/components/app/draft-room/QueuePanel'
 import { DraftBoard } from '@/components/app/draft-room/DraftBoard'
-import { DraftTeamStrip, type DraftTeamStripTeamMeta } from '@/components/app/draft-room/DraftTeamStrip'
+import type { DraftTeamStripTeamMeta } from '@/components/app/draft-room/DraftTeamStrip'
 import { PickTradeHistoryModal } from '@/components/app/draft-room/PickTradeHistoryModal'
 import { useEntitlements } from '@/hooks/useEntitlements'
 import { useTokenBalance } from '@/hooks/useTokenBalance'
@@ -50,10 +54,13 @@ import {
 import { useWeekGames } from '@/components/app/draft-room/useWeekGames'
 import { DraftRosterStrip } from '@/components/app/draft-room/DraftRosterStrip'
 import { DraftRoundOneAnnouncementOverlay } from '@/components/app/draft-room/DraftRoundOneAnnouncementOverlay'
+import { DraftLastPickToast } from '@/components/app/draft-room/DraftLastPickToast'
+import { useYourTurnSignals } from '@/components/app/draft-room/useYourTurnSignals'
 import { DraftDayShow } from '@/components/draft-day/DraftDayShow'
 import { DraftIntroGate } from '@/components/draft/DraftIntroGate'
 import type { DraftAiOverlaySignal, PlayerEntry } from '@/components/app/draft-room/PlayerPanel'
 import type { AuctionSpotlightPanelProps } from '@/components/app/draft-room/AuctionSpotlightPanel'
+import { buildAuctionTeamLines } from '@/lib/draft-room/auctionTeamLines'
 import type { RoundOneAnnouncementQueueItem } from '@/lib/draft-room/resolvePickAnnouncementAssets'
 import { resolvePickAnnouncementAssets, roundOneAnnouncementKey } from '@/lib/draft-room/resolvePickAnnouncementAssets'
 import { fillPickHeadshotsFromPool } from '@/lib/draft-room/fillPickHeadshotsFromPool'
@@ -64,8 +71,10 @@ import { DraftModeBanner, resolveDraftRoomMode } from '@/components/app/draft-ro
 import { KeeperRollCall } from '@/components/app/draft-room/KeeperRollCall'
 import { PickClockPlanner } from '@/components/app/draft-room/PickClockPlanner'
 import { isLongPickClock, nextPickLabel, normalizeQuietWindow } from '@/lib/draft-room/pickClockPlanning'
+import { tradeForPickDraftEligible } from '@/lib/draft-room/tradeForPick'
 import { useMessages } from '@/components/i18n/useMessages'
 import { draftRoomRedesignMessages } from '@/lib/core-app/messages/draftRoomRedesign'
+import { draftRoomHeaderMessages } from '@/lib/core-app/messages/draftRoomHeader'
 
 const DraftPickTradePanel = dynamic(() => import('@/components/app/draft-room/DraftPickTradePanel'), { ssr: false })
 const CommissionerControlCenterModal = dynamic(
@@ -145,6 +154,7 @@ import { leagueAccentFor } from '@/lib/draft-room/leagueAccent'
 import { PlayerDetailModal, type DraftAssistantRoomContext } from '@/components/app/draft-room/PlayerDetailModal'
 import { readPlanRefusal } from '@/lib/monetization/planRefusal'
 import { AfAdpLockContext, afAdpLockOf } from './afAdpLock'
+import { isSameCachedDraftPool } from '@/lib/draft-room/draftPoolRenderHelpers'
 
 type DraftRoomPageClientProps = {
   /** Draft session id from URL (`/draft/[draftId]/snake`) — used for telemetry / deep links only. */
@@ -164,6 +174,8 @@ type DraftRoomPageClientProps = {
   leagueFacts?: DraftRoomLeagueFacts | null
   /** Premium chrome for live snake redraft route. */
   presentationVariant?: 'default' | 'redraft_snake'
+  /** The session's draft type as the route resolved it (`snake`, `linear`, `auction`). Picks the simple auction room. */
+  draftType?: string | null
   /**
    * Server-rendered snapshot used to seed initial state and avoid the empty
    * flash. Live-sync polling still runs as designed; this only primes the
@@ -262,6 +274,8 @@ function normalizePoolReadiness(
 }
 
 const DRAFT_ROOM_LOCAL_PREFS_KEY_PREFIX = 'af:draft-room-prefs:'
+/** One shared empty roster: a new `[]` each render defeated the player pool's memo and React.memo(PlayerPanel). */
+const EMPTY_CURRENT_ROSTER: Array<{ playerName: string; position: string; team: string | null }> = []
 
 function mergeDraftChatWire(
   prev: DraftChatMessage[],
@@ -287,10 +301,23 @@ export function DraftRoomPageClient({
   leagueType = null,
   leagueFacts = null,
   presentationVariant = 'default',
+  draftType = null,
   initialSnapshot,
   initialPoolReadiness = null,
 }: DraftRoomPageClientProps) {
   const leagueAccent = useMemo(() => leagueAccentFor(leagueType, { isDynasty }), [leagueType, isDynasty])
+  /*
+   * 🛑 THE SIMPLE ROOM: a plain REDRAFT league's snake, linear or auction draft, nothing else (owner, 2026-11-28:
+   * "start with snake for redraft", then "now simplify the linear and auction draft rooms too"). Linear runs on the
+   * snake route (`routeType 'snake'`), so it arrives as `redraft_snake`; an auction arrives from its own route with
+   * `draftType 'auction'` and keeps its nomination stage, bid dock and budgets. Keeper, best ball, dynasty, devy and
+   * every specialty room keep what they had. Read from the league, never from a setting, so a league created
+   * tomorrow gets it the same as one created today.
+   */
+  const simpleRoom =
+    !isDynasty &&
+    String(leagueType ?? '').trim().toLowerCase() === 'redraft' &&
+    (presentationVariant === 'redraft_snake' || String(draftType ?? initialSnapshot?.draftType ?? '').toLowerCase() === 'auction')
   const { data: authSession } = useSession()
   const viewerAppUserId = (authSession?.user as { id?: string } | undefined)?.id ?? null
   const [session, setSession] = useState<DraftSessionSnapshot | null>(initialSnapshot ?? null)
@@ -360,6 +387,7 @@ export function DraftRoomPageClient({
   const governanceSuccessTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [pickSubmitting, setPickSubmitting] = useState(false)
   const [draftUISettings, setDraftUISettings] = useState<DraftUISettings | null>(null)
+  const [onlineRosterIds, setOnlineRosterIds] = useState<string[]>([])
   const [skipPickAllowed, setSkipPickAllowed] = useState(false)
   const [orphanAiStatus, setOrphanAiStatus] = useState<{
     orphanRosterIds: string[]
@@ -380,6 +408,8 @@ export function DraftRoomPageClient({
   const [chimmyManagedRosterIds, setChimmyManagedRosterIds] = useState<string[]>([])
   /** The commissioner's draft playlist from the settings poll, so a change reaches this room; undefined until read. */
   const [livePlaylist, setLivePlaylist] = useState<DraftPlaylist | null | undefined>(undefined)
+  /** The league's scheduled draft time, from the same settings poll: the top bar counts down to it before the draft. */
+  const [scheduledStart, setScheduledStart] = useState<{ iso: string | null; autoStarts: boolean }>({ iso: null, autoStarts: false })
   /** Prisma Chimmy opponent assignments — draft roster ids (see `/api/league/ai-opponents/summary`). */
   const [aiOpponentRosterIds, setAiOpponentRosterIds] = useState<string[]>([])
   /** Draft roster id → Chimmy archetype label for manager strip badges. */
@@ -518,12 +548,26 @@ export function DraftRoomPageClient({
   const [resyncLoading, setResyncLoading] = useState(false)
   const [showCommissionerModal, setShowCommissionerModal] = useState(false)
   const [draftRoomSettingsOpen, setDraftRoomSettingsOpen] = useState(false)
+  /** The simple room's "…" menu additions: what the top bar no longer draws as its own buttons. */
+  const simpleRoomMenuItems = useMemo(
+    () => [
+      { id: 'draft-settings', label: 'Draft settings', testId: 'draft-menu-draft-settings', onSelect: () => setDraftRoomSettingsOpen(true) },
+      {
+        id: 'music',
+        label: 'Music',
+        testId: 'draft-menu-music',
+        onSelect: () => window.dispatchEvent(new CustomEvent(COMMS_OPEN_EVENT, { detail: { tab: 'music' } })),
+      },
+    ],
+    [],
+  )
   const [showTradePanel, setShowTradePanel] = useState(false)
   const [tradePanelGeneration, setTradePanelGeneration] = useState(0)
   const [tradeInitialDraft, setTradeInitialDraft] = useState<{
     giveRound?: number
     receiveRound?: number
     receiverRosterId?: string
+    targetPick?: { round: number; slot: number; overall: number } | null
   } | null>(null)
   const [pendingTradesCount, setPendingTradesCount] = useState(0)
   const [roundOneAnnouncementQueue, setRoundOneAnnouncementQueue] = useState<RoundOneAnnouncementQueueItem[]>([])
@@ -733,6 +777,8 @@ export function DraftRoomPageClient({
             isDevy: e.isDevy,
             school: e.school ?? null,
             classYearLabel: e.classYearLabel ?? e.display?.metadata?.classYearLabel ?? null,
+            transferNote: e.transferNote ?? null,
+            depthNote: e.depthNote ?? null,
             draftGrade: e.draftGrade ?? e.display?.metadata?.draftGrade ?? null,
             projectedLandingSpot: e.projectedLandingSpot ?? e.display?.metadata?.projectedLandingSpot ?? null,
             graduatedToNFL: e.graduatedToNFL,
@@ -1017,6 +1063,12 @@ export function DraftRoomPageClient({
   const rosterConfigBlocked = Boolean(session?.rosterConfigurationIncomplete)
 
   const commissionerOfflinePick = Boolean(draftUISettings?.executionMode === 'offline' && isCommissioner)
+  /**
+   * Auto draft: the server makes every pick, for every team. Nobody is on a clock, so the room shows
+   * no countdown, no "You're up" alert and no pick planner (reported from a live auto draft,
+   * 2026-11-25: "the timer is still showing").
+   */
+  const isAutoDraft = draftUISettings?.executionMode === 'auto'
   const draftRoomMode = resolveDraftRoomMode({
     executionMode: draftUISettings?.executionMode ?? null,
     // The full-width "Auto-pick is on" banner is gone from the live room (2026-11-19): the seat's
@@ -1029,6 +1081,14 @@ export function DraftRoomPageClient({
       draftCore.currentOverall > 0 &&
       draftCore.currentTeamId === currentUserRosterId,
   )
+  // Tab title, chime and a background notification when the clock reaches this seat (useYourTurnSignals).
+  useYourTurnSignals({
+    active: session?.status === 'in_progress' && !isAutoDraft && session?.draftType !== 'auction' && !!currentUserRosterId,
+    onClock: isCurrentUserOnClock,
+    picksUntil: ribbonPicksUntilUser,
+    pickLabel:
+      currentPick?.overall != null ? formatPickLabel(currentPick.overall, Math.max(1, session?.teamCount ?? 1)) : null,
+  })
   // Commissioner quiet hours, if set — the same window the server freezes the clock for.
   const pickClockQuietWindow = useMemo(
     () => normalizeQuietWindow(draftUISettings?.slowDraftPauseWindow),
@@ -1116,7 +1176,9 @@ export function DraftRoomPageClient({
     ],
   )
 
-  const canDraft = draftRoomState.canDraft
+  // An auto draft takes no pick by hand: the Draft buttons go, and the banner above the board says why.
+  // The server refuses the pick too (lib/live-draft-engine/autoDraftPickRule.ts).
+  const canDraft = draftRoomState.canDraft && !isAutoDraft
 
   // Relocated below draftRoomState: this render-time const reads draftRoomState.canStart,
   // so it must be evaluated after the useMemo above to avoid a temporal-dead-zone crash
@@ -1219,6 +1281,9 @@ export function DraftRoomPageClient({
           if (nextPool.entries.length === 0 && prev && prev.entries.length > 0) {
             return prev
           }
+          // The live-sync refetch usually returns the copy the room already holds; keeping the old
+          // object stops every pool-derived list from being rebuilt for identical data.
+          if (isSameCachedDraftPool(prev, nextPool)) return prev
           return nextPool
         })
         setPoolReadiness((prev) => {
@@ -1356,6 +1421,13 @@ export function DraftRoomPageClient({
           Array.isArray(data.chimmyManagedRosterIds)
             ? data.chimmyManagedRosterIds.filter((id: unknown): id is string => typeof id === 'string')
             : [],
+        )
+        // `draftDate` is LeagueSettings.draftDateUtc; whether the server starts the draft at that time
+        // depends on the league (lib/draft/scheduledStartCountdown.ts mirrors the draft tick's starters).
+        const nextScheduledIso = typeof data.draftDate === 'string' && data.draftDate ? data.draftDate : null
+        const nextAutoStarts = scheduledDraftAutoStarts(data.autostartEnabled === true, data.scheduledStartLeague ?? null)
+        setScheduledStart((prev) =>
+          prev.iso === nextScheduledIso && prev.autoStarts === nextAutoStarts ? prev : { iso: nextScheduledIso, autoStarts: nextAutoStarts },
         )
         const nextPlaylist = readLivePlaylist(data.draftPlaylist)
         if (nextPlaylist !== undefined) {
@@ -2290,11 +2362,13 @@ export function DraftRoomPageClient({
     fetchDraftAssistantContext,
     fetchDraftPool,
     fetchLeagueAiAdp,
+    setOnlineRosterIds,
   })
 
   // ── Supabase realtime: draft-room presence ────────────────────────────────
-  // Presence tracking removed (Supabase removed). Online count is always 0.
-  const onlineCount = 0
+  // Who is in the room: returned by every live-sync poll (lib/draft-room/draftPresence.ts). Presence
+  // went away with Supabase and this was hard-coded to 0.
+  const onlineCount = onlineRosterIds.length
 
   useEffect(() => {
     return () => {
@@ -2571,6 +2645,43 @@ export function DraftRoomPageClient({
     [currentUserRosterId, leagueId, session],
   )
 
+  /*
+   * "Trade for this pick" (owner's rule, 2026-11-26 — `lib/draft-room/tradeForPick.ts`): slow drafts only (a
+   * pick clock of 5 minutes or more), never an auction, only while live with pick trades on. The composer opens
+   * with that pick on their side and suggests offers from the viewer's picks; sending is the existing route.
+   */
+  const tradeForPickOn = Boolean(
+    currentUserRosterId &&
+      session &&
+      tradeForPickDraftEligible({
+        timerSeconds: session.timerSeconds ?? null,
+        draftType: session.draftType,
+        status: session.status,
+        pickTradeEnabled: draftUISettings?.pickTradeEnabled ?? true,
+      }),
+  )
+  const openTradeForPick = useCallback(
+    (ctx: { round: number; slot: number; overall: number; ownerRosterId: string }) => {
+      if (!currentUserRosterId || !session || ctx.ownerRosterId === currentUserRosterId) return
+      setTradeInitialDraft({
+        receiveRound: ctx.round,
+        receiverRosterId: ctx.ownerRosterId,
+        targetPick: { round: ctx.round, slot: ctx.slot, overall: ctx.overall },
+      })
+      setTradePanelGeneration((g) => g + 1)
+      setShowTradePanel(true)
+      sendProductAnalyticsBeacon(DRAFT_ROOM.TRADE_OPEN_FROM_BOARD, {
+        leagueId,
+        round: ctx.round,
+        ownerSlot: ctx.slot,
+        overall: ctx.overall,
+        targetIsMine: false,
+        tradeForPick: true,
+      })
+    },
+    [currentUserRosterId, leagueId, session],
+  )
+
   const handleResync = useCallback(() => {
     setResyncLoading(true)
     Promise.all([
@@ -2705,10 +2816,11 @@ export function DraftRoomPageClient({
           leagueId,
         })
         const note = player.display?.metadata?.eligibilityNote?.toLowerCase() ?? ''
-        const res = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/draft/pick`, {
+        const postPick = (rookieOverride: boolean) => fetch(`/api/leagues/${encodeURIComponent(leagueId)}/draft/pick`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            ...(rookieOverride ? { rookieOverride: true } : {}),
             // A commissioner entering an offline pick is picking for the team on the clock, not their own
             // (the server enforces it too — draft/pick/route.ts).
             rosterId: draftUISettings?.executionMode === 'offline' && isCommissioner ? undefined : (currentUserRosterId ?? undefined),
@@ -2733,7 +2845,15 @@ export function DraftRoomPageClient({
                       : 'user',
           }),
         })
-        const data = await res.json().catch(() => ({}))
+        let res = await postPick(false)
+        let data = await res.json().catch(() => ({}))
+        // A commissioner entering a non-rookie in a rookies-only draft: the server refuses unless the
+        // commissioner confirms the override, which is recorded on the pick (owner 2026-11-30).
+        if (res.status === 409 && data?.code === 'DRAFT_PICK_ROOKIE_OVERRIDE_REQUIRED' && isCommissioner &&
+            typeof window !== 'undefined' && window.confirm(`${String(data.error ?? 'This player is not a rookie.')}\n\nEnter him anyway?`)) {
+          res = await postPick(true)
+          data = await res.json().catch(() => ({}))
+        }
         if (res.ok && data.session) {
           sendProductAnalyticsBeacon(DRAFT_ROOM.PICK, {
             leagueId,
@@ -3072,9 +3192,11 @@ export function DraftRoomPageClient({
     () =>
       (draftIntel?.queue ?? []).map((entry) => ({
         ...entry,
+        // The pool's photo and crest for the face beside each suggestion (by id, then name + position).
+        ...(auctionNominationMedia(entry, players) ?? {}),
         isTaken: draftedNames.has(normalizeDraftedPlayerName(entry.playerName)),
       })),
-    [draftIntel?.queue, draftedNames]
+    [draftIntel?.queue, draftedNames, players]
   )
   const slotOrder = session?.slotOrder ?? []
   const aiManagedRosterIds = useMemo(() => {
@@ -3120,7 +3242,7 @@ export function DraftRoomPageClient({
       teamCount,
       rounds: Math.max(1, session.rounds ?? 1),
       draftType: session.draftType,
-      thirdRoundReversal: session.thirdRoundReversal,
+      thirdRoundReversal: session.thirdRoundReversal, reversalRound: session?.reversalRound ?? null,
       currentOverall: currentPick.overall,
       viewerRosterId: (session as DraftSessionSnapshot).currentUserRosterId ?? null,
       starterSlots: rosterConfig?.starterSlots ?? null,
@@ -3134,6 +3256,22 @@ export function DraftRoomPageClient({
     if (overall == null) return null
     return { overall, label: formatPickLabel(overall, Math.max(1, session?.teamCount ?? 1)) }
   }, [intelLookahead?.viewerNextOverall, session?.teamCount])
+  /**
+   * The line in the player list at the viewer's next pick ("there is no line in the player pool that
+   * tells me when my next pick is", 2026-11-25). From the live session, never the Chimmy intel copy.
+   */
+  const draftRoomHeaderCopy = useMessages(draftRoomHeaderMessages)
+  const nextPickLine = useMemo(() => {
+    const overall = session?.currentPick?.overall
+    if (ribbonPicksUntilUser == null || ribbonPicksUntilUser < 1 || overall == null) return null
+    const label = nextPickLabel(overall, ribbonPicksUntilUser, Math.max(1, session?.teamCount ?? 1))
+    if (!label) return null
+    return {
+      picksAway: ribbonPicksUntilUser,
+      text: draftRoomHeaderCopy.nextPickLine(label, ribbonPicksUntilUser),
+      title: draftRoomHeaderCopy.nextPickLineTitle,
+    }
+  }, [ribbonPicksUntilUser, session?.currentPick?.overall, session?.teamCount, draftRoomHeaderCopy])
   /** Player card "draft outlook" — survival to the next pick, falling, who's circling. */
   const getDraftOutlook = useCallback(
     (player: PlayerEntry) =>
@@ -3193,6 +3331,8 @@ export function DraftRoomPageClient({
         position: p.position,
         overall: p.overall,
         rosterId: p.rosterId,
+        team: p.team ?? null,
+        headshotUrl: p.playerImageUrl ?? null,
         // Commit S — flow byeWeek through so the war room can detect
         // bye-week clusters in the focus team's drafted starters.
         byeWeek: (p as { byeWeek?: number | null }).byeWeek ?? null,
@@ -3523,7 +3663,7 @@ export function DraftRoomPageClient({
     assistantFeedByName,
     players,
   ])
-  const currentRoster: Array<{ playerName: string; position: string; team: string | null }> = []
+  const currentRoster = EMPTY_CURRENT_ROSTER
   const nextQueuedAvailable = queueFiltered.length > 0 && canDraft ? queueFiltered[0] : null
 
   const aiRowBadges = useMemo(() => {
@@ -3795,7 +3935,7 @@ export function DraftRoomPageClient({
           session.draftType,
           session.thirdRoundReversal,
           session.slotOrder,
-          totalPicks,
+          totalPicks, session.reversalRound ?? null
         )
         const aiAdpByKey =
           draftUISettings?.aiAdpEnabled && leagueAiAdp?.entries?.length
@@ -3930,6 +4070,7 @@ export function DraftRoomPageClient({
         draftedNames={draftedNames}
         draftedPlayerIds={draftedPlayerIds}
         presentationVariant={presentationVariant === 'redraft_snake' ? 'redraft_snake' : 'default'}
+        simpleRoom={simpleRoom}
         sport={effectiveDraftSport}
         canDraft={!draftRoomState.isAuction && canDraft}
         onAddToQueue={handleAddToQueue}
@@ -3960,6 +4101,7 @@ export function DraftRoomPageClient({
          * the pool, so `draftPool` is null and the session is the only source. That is
          * exactly the state a commissioner is in when setting devy/C2C up.
          */
+        taxiRounds={(session as DraftSessionSnapshot | null)?.taxiRounds}
         devyConfig={
           draftPool?.devyConfig ??
           ((session as DraftSessionSnapshot | null)?.devy
@@ -3986,6 +4128,7 @@ export function DraftRoomPageClient({
         aiRowBadges={aiRowBadges}
         aiOverlaySignals={aiOverlaySignals}
         leftAtPick={leftAtPick}
+        nextPickLine={nextPickLine}
         getDraftOutlook={getDraftOutlook}
         showAiOverlays={showAiOverlays}
         onShowAiOverlaysChange={setShowAiOverlays}
@@ -4008,6 +4151,7 @@ export function DraftRoomPageClient({
       draftedPlayerIds,
       queue,
       leftAtPick,
+      nextPickLine,
       getDraftOutlook,
       effectiveDraftSport,
       draftRoomState.isAuction,
@@ -4175,12 +4319,14 @@ export function DraftRoomPageClient({
           presentationVariant={presentationVariant === 'redraft_snake' ? 'redraft_snake' : 'default'}
           leftAtPick={leftAtPick}
           mirroredFromSleeper={Boolean(session?.sleeperDraftId)}
+          autoDraft={isAutoDraft}
         />
       </div>
     },
     [
       players,
       leftAtPick,
+      isAutoDraft,
       session?.sleeperDraftId,
       presentationVariant,
       draftIntelLoading,
@@ -4388,6 +4534,11 @@ export function DraftRoomPageClient({
   }
 
   const auctionSnapshot = (session as any).auction
+  // The board's column headers read the same budget / max-bid maths as the bid box.
+  const auctionBoardTeamLines =
+    draftRoomState.isAuction && auctionSnapshot
+      ? buildAuctionTeamLines({ auction: auctionSnapshot, rosterSize: session.rounds ?? null, picks: session.picks ?? null })
+      : null
   const isDraftCompleted = draftRoomState.isDraftCompleted
   // One props object for the auction stage, its Teams tab and the phone bid dock, so the three can
   // never disagree about budgets, max bid or whether the viewer may bid.
@@ -4395,6 +4546,7 @@ export function DraftRoomPageClient({
     draftRoomState.isAuction && auctionSnapshot
       ? {
           auction: auctionSnapshot,
+          simple: simpleRoom,
           currentUserRosterId: currentUserRosterId ?? null,
           isCommissioner,
           onNominate: (player) => handleAuctionNominate({ name: player.playerName, position: player.position, team: player.team ?? null } as PlayerEntry),
@@ -4410,6 +4562,8 @@ export function DraftRoomPageClient({
           picks: session.picks ?? null,
           leagueId,
           queue: queue.map((q) => ({ playerName: q.playerName, position: q.position, team: q.team ?? null })),
+          nominationMedia: auctionNominationMedia(auctionSnapshot?.state?.currentNomination ?? null, players),
+          sport: typeof effectiveDraftSport === 'string' ? effectiveDraftSport : String(sport),
         }
       : null
   const postDraftViewNode = isDraftCompleted ? (
@@ -4504,16 +4658,16 @@ export function DraftRoomPageClient({
       <div className="af-core af-dr af-dr-clockbar" role="region" aria-label={draftRoomCopy.clockBarAria} data-testid="draft-mobile-sticky-bar">
         <div className="af-dr-clockbar-top">
           <span className="af-dr-clockbar-pick" data-testid="draft-mobile-current-pick">
-            {currentPick != null ? currentPick.pickLabel : draftRoomCopy.clockBarDraftRoom}
-            {currentPick?.overall != null ? <small>#{currentPick.overall}</small> : null}
+            {/* An auction has no pick numbers; the simple auction room says "Draft room" here instead. */}
+            {currentPick != null && !(simpleRoom && draftRoomState.isAuction) ? currentPick.pickLabel : draftRoomCopy.clockBarDraftRoom}
+            {currentPick?.overall != null && !(simpleRoom && draftRoomState.isAuction) ? <small>#{currentPick.overall}</small> : null}
           </span>
           {/* Who is on the clock and the live timer are in the header, which never scrolls
-              away on phones; this bar only adds what the header leaves out. */}
-          {isCurrentUserOnClock ? (
-            <span className="af-dr-clockbar-status" data-on-clock="true" data-testid="draft-mobile-you-on-clock">
-              {draftRoomCopy.clockBarYouOnClock}
-            </span>
-          ) : presentationVariant === 'redraft_snake' && ribbonPicksUntilUser != null && ribbonPicksUntilUser > 0 ? (
+              away on phones; this bar only adds what the header leaves out. So no "You are on the
+              clock" here (2026-11-25, the simplify pass): the header's "You · On the clock" chip, the
+              board's own tile and the You're-up card already said it three times. An auto draft (no
+              pick clock, nothing for a manager to do) still gets the picks-until line, as before. */}
+          {(!isCurrentUserOnClock || isAutoDraft) && (presentationVariant === 'redraft_snake' || isAutoDraft) && ribbonPicksUntilUser != null && ribbonPicksUntilUser > 0 ? (
             <span className="af-dr-clockbar-status" data-testid="draft-mobile-picks-until-you">
               ~{draftRoomCopy.clockBarPicksUntil(ribbonPicksUntilUser)}
             </span>
@@ -4715,6 +4869,7 @@ export function DraftRoomPageClient({
           }
           presentationVariant={presentationVariant === 'redraft_snake' ? 'redraft_snake' : 'default'}
           onAddIntelSuggestion={presentationVariant === 'redraft_snake' ? handleAddIntelQueueSuggestion : undefined}
+          sport={typeof effectiveDraftSport === 'string' ? effectiveDraftSport : String(sport)}
         />
     </div>
   )
@@ -4768,6 +4923,48 @@ export function DraftRoomPageClient({
     />
     </>
   )
+  /*
+   * The simple room's Chimmy tab (Sleeper pass 5, owner-approved 2026-11-28): one card, Chimmy's pick for your next
+   * turn with its reason and a Draft button, then Ask Chimmy and the overlays switch (moved out of the player
+   * Filters). Everything else Chimmy offers (intel queue, Decision OS, Draft Helper and its plan cards, Board read)
+   * is still here, folded under "More from Chimmy".
+   */
+  const simpleChimmyTabNode = (
+    <div className="space-y-2" data-testid="draft-chimmy-simple">
+      {/* An auction has no "next pick"; the nomination stage is the auction's equivalent. */}
+      {session.draftType !== 'auction' ? intelPanelNode : null}
+      <div className="flex flex-wrap items-center gap-2 px-1">
+        <button
+          type="button"
+          onClick={() =>
+            window.dispatchEvent(new CustomEvent(COMMS_OPEN_EVENT, { detail: { tab: 'chimmy', leagueId, prefill: chimmyDraftPrompt ?? undefined } }))
+          }
+          className="inline-flex min-h-[40px] items-center rounded-xl border border-cyan-400/35 bg-cyan-500/10 px-3 text-[13px] font-semibold text-cyan-100"
+          data-testid="draft-chimmy-ask"
+        >
+          Ask Chimmy
+        </button>
+        <label className="ml-auto inline-flex min-h-[40px] items-center gap-2 text-[12px] text-white/70">
+          <input
+            type="checkbox"
+            checked={showAiOverlays}
+            onChange={(e) => setShowAiOverlays(e.target.checked)}
+            className="h-4 w-4 rounded border-white/20"
+            data-testid="draft-chimmy-overlays-toggle"
+          />
+          Chimmy tips on players
+        </label>
+      </div>
+      <details className="rounded-xl border border-white/10 bg-[#0a1425]" data-testid="draft-chimmy-more">
+        <summary className="cursor-pointer px-3 py-2.5 text-sm font-medium text-cyan-100">More from Chimmy</summary>
+        <div className="space-y-2 px-1 pb-1">
+          {draftIntelSuggestionsNode}
+          {helperPanelNode}
+          <DraftTeamPanel {...draftTeamPanelProps} />
+        </div>
+      </details>
+    </div>
+  )
   const chimmyTabNode = (
     <div className="space-y-2" data-testid="draft-chimmy-merged">
       {session.draftType !== 'auction' ? (
@@ -4792,6 +4989,7 @@ export function DraftRoomPageClient({
       currentUserRosterId={currentUserRosterId ?? null}
       rounds={session.rounds}
       onSessionUpdate={fetchSession}
+      sport={typeof effectiveDraftSport === 'string' ? effectiveDraftSport : String(sport)}
     />
   ) : undefined
 
@@ -4862,6 +5060,7 @@ export function DraftRoomPageClient({
     {boardCardPick ? (
       <PlayerDetailModal
         open
+        scoringLeagueId={leagueId ?? null}
         onClose={() => setBoardCardOverall(null)}
         sport={typeof effectiveDraftSport === 'string' ? effectiveDraftSport : String(sport)}
         presentationVariant={presentationVariant === 'redraft_snake' ? 'redraft_snake' : 'default'}
@@ -4895,7 +5094,19 @@ export function DraftRoomPageClient({
         onDismissFront={dismissRoundOneAnnouncement}
       />
     ) : null}
+    {!draftRoomState.isAuction ? (
+      <DraftLastPickToast
+        picks={session?.picks ?? []}
+        slotOrder={slotOrder}
+        active={session?.status === 'in_progress'}
+        skipRoundOne={
+          roomAnnouncesRoundOne({ presentationVariant, isDynasty, draftType: session?.draftType }) &&
+          draftUISettings?.roundOnePickAnnouncementEnabled !== false
+        }
+      />
+    ) : null}
     {isCurrentUserOnClock &&
+    !isAutoDraft &&
     !draftRoomState.isAuction &&
     session.status === 'in_progress' &&
     currentPick?.overall != null &&
@@ -4928,6 +5139,7 @@ export function DraftRoomPageClient({
           setYoureUpDismissedOverall(currentPick.overall)
           openMobilePlayerSearch()
         }}
+        playersOnScreen={mobileTab === 'players'}
         onDismiss={() => setYoureUpDismissedOverall(currentPick.overall)}
       />
     ) : null}
@@ -5237,8 +5449,10 @@ export function DraftRoomPageClient({
             teamCount={session.teamCount}
             rounds={session.rounds}
             currentManagerOnClock={currentPick?.displayName ?? null}
-            pickLabel={currentPick?.pickLabel ?? null}
-            overallPickNumber={currentPick?.overall ?? null}
+            // An auction has no rounds: "2.04 #14" read as a snake pick. It is the 14th player up for bid (NFL auction
+            // pass, 2026-11-29); the on-the-clock manager is the one nominating.
+            pickLabel={currentPick ? (String(session.draftType).toLowerCase() === 'auction' ? `Nomination ${currentPick.overall}` : currentPick.pickLabel ?? null) : null}
+            overallPickNumber={String(session.draftType).toLowerCase() === 'auction' ? null : (currentPick?.overall ?? null)}
             timerStatus={draftRoomState.timerMode === 'blocked' || isMirroredFromSleeper ? 'none' : (session.timer?.status ?? 'none')}
             timerRemainingSeconds={draftRoomState.timerMode === 'blocked' || isMirroredFromSleeper ? null : (session.timer?.remainingSeconds ?? null)}
             timerEndAtIso={draftRoomState.timerEndAt}
@@ -5271,7 +5485,8 @@ export function DraftRoomPageClient({
             onRunAiPick={isCommissioner && isOrphanOnClock ? handleRunAiPick : undefined}
             runAiPickLoading={runAiPickLoading}
             onCommissionerOpen={isCommissioner ? () => setShowCommissionerModal(true) : undefined}
-            onTradesClick={openPickTradePanel}
+            // An auction has no picks to trade; the simple auction room drops "Trades" from the … menu.
+            onTradesClick={simpleRoom && draftRoomState.isAuction ? undefined : openPickTradePanel}
             pendingTradesCount={pendingTradesCount}
             showUseQueue={
               !draftRoomState.isAuction &&
@@ -5291,13 +5506,19 @@ export function DraftRoomPageClient({
             draftRoomPresentation={presentationVariant}
             onToggleAutoPick={handleToggleAutoPick}
             thirdRoundReversal={Boolean(session.thirdRoundReversal)}
-            aiRecommendationOverlay={showAiOverlays ? recommendationOverlaySummary : null}
+            reversalRound={session.reversalRound ?? null}
+            aiRecommendationOverlay={showAiOverlays && !simpleRoom ? recommendationOverlaySummary : null}
+            simpleRoom={simpleRoom}
+            extraMenuItems={simpleRoom ? simpleRoomMenuItems : undefined}
             showAiOverlays={showAiOverlays}
             poolReadiness={poolReadiness}
             dynastySkin={isDynasty}
             dynastyDraftKindLabel={dynastyDraftKindLabel}
             rookieAuctionNote={rookieAuctionNote}
             picksUntilUser={ribbonPicksUntilUser}
+            scheduledStartIso={scheduledStart.iso}
+            scheduledStartAutoStarts={scheduledStart.autoStarts}
+            autoDraft={isAutoDraft}
             controlsSlot={
               leagueId ? <DraftRoomMusicBar compact leagueId={leagueId} draftStatus={session.status} livePlaylist={livePlaylist} /> : null
             }
@@ -5305,6 +5526,20 @@ export function DraftRoomPageClient({
           {/* Space & duplicates (2026-11-19): "Auto-pick me" moved into the Queue tab, and music is a
               button in the top bar. The playing YouTube player (200x200 minimum) is portalled here. */}
           <div id={MUSIC_ROW_ANCHOR_ID} />
+          {/*
+            The simple room's chat (owner, 2026-11-28: "chat should not be a tab, it should remain in the chat
+            bubble"). The draft room never had the bubble, so it is mounted here, phone only: the desktop dock keeps
+            its Chat tab, as Sleeper's desktop room does. Draft-room posts show in league chat while the draft is live.
+          */}
+          {simpleRoom && leagueId ? (
+            <div className="md:hidden" data-testid="draft-room-chat-bubble">
+              <CommsDock
+                leagues={[{ id: leagueId, name: leagueName ?? 'League', platform: 'allfantasy', platformLeagueId: null, isCommissioner }]}
+                pageLeagueId={leagueId}
+                chimmyTokenCost={getTokenSpendRuleMatrixEntry('ai_chimmy_chat_message')?.tokenCost ?? null}
+              />
+            </div>
+          ) : null}
         </>
       }
       managerStrip={null}
@@ -5371,29 +5606,30 @@ export function DraftRoomPageClient({
               the on-the-clock cell in DraftBoard now carry that information. */}
           <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1.5">
             <div className="flex min-h-[120px] min-w-0 flex-1 flex-col overflow-hidden lg:min-h-0">
-              {/* Auction only: snake/linear boards carry the same managers in their sticky
-                  column header (avatars, you, on-clock, orphan), so a strip here duplicated it. */}
-              {session.draftType === 'auction' ? (
-                <div className="shrink-0">
-                  <DraftTeamStrip
-                    teamCount={safeBoardTeamCount}
-                    slotOrder={slotOrder}
-                    teamMetaByRoster={teamMetaByRoster}
-                    currentUserRosterId={currentUserRosterId ?? null}
-                    onClockRosterId={currentPick?.rosterId ?? null}
-                    canInvite={isCommissioner}
-                  />
-                </div>
-              ) : null}
-              <div className="min-h-0 flex-1 overflow-auto overscroll-contain [overflow-anchor:none]">
+              {/* No team strip above the board: every board now carries its managers in its own column header —
+                  snake and linear in the sticky header, auction with money left, max bid and who is nominating. */}
+              {/*
+                🛑 NO `overscroll-contain` HERE (owner + a member report, 2026-11-24: "couldn't scroll the
+                draft board on phone or PC"). This box sits INSIDE the real scroller, the shell's
+                `draft-premium-board-zone`, and is exactly as tall as the board, so it never scrolls itself.
+                With `overscroll-contain` it still caught every wheel and swipe that started on the board
+                and refused to pass it up, so the zone never moved and rounds past the fold were
+                unreachable. Measured on production: 5 wheel ticks left the zone at scrollTop 0; with this
+                box's overscroll set to auto the same ticks scrolled it 404px, to round 9. The zone keeps
+                its own `overscroll-contain`, which is correct there because it does scroll.
+              */}
+              <div data-testid="draft-board-scroll-passthrough" className="min-h-0 flex-1 overflow-auto [overflow-anchor:none]">
                 <DraftBoard
                   picks={boardPicks}
                   slotOrder={slotOrder}
+                  auctionTeamLines={auctionBoardTeamLines}
+                  auctionOnClockRosterId={currentPick?.rosterId ?? null}
                   tradedPicks={(session as any).tradedPicks ?? []}
                   teamCount={safeBoardTeamCount}
                   rounds={safeBoardRounds}
                   draftType={session.draftType}
                   thirdRoundReversal={session.thirdRoundReversal}
+                  reversalRound={session.reversalRound ?? null}
                   tradedPickColorMode={tradedPickColorMode}
                   showNewOwnerInRed={showNewOwnerInRed}
                   keeperLocks={(session as DraftSessionSnapshot).keeper?.locks}
@@ -5404,9 +5640,12 @@ export function DraftRoomPageClient({
                   currentUserRosterId={currentUserRosterId ?? null}
                   aiManagedRosterIds={aiManagedRosterIds}
                   autoDraftRosterIds={session.autoDraftRosterIds ?? []}
+                  onlineRosterIds={onlineRosterIds}
+                  autoDraft={isAutoDraft}
                   orderSourceLabel={boardOrderSourceLabel}
                   presentationVariant={presentationVariant === 'redraft_snake' ? 'redraft_snake' : 'default'}
                   onCellTrade={currentUserRosterId ? openPickTradeFromBoard : undefined}
+                  onTradeForPick={tradeForPickOn ? openTradeForPick : undefined}
                   onOpenTradeHistory={() => {
                     setTradeHistoryFocus(null)
                     setTradeHistoryOpen(true)
@@ -5443,6 +5682,7 @@ export function DraftRoomPageClient({
         // bordered strip, so an element that renders nothing still costs ~17px of height — enough
         // to push the player list off a 1280x720 screen (e2e draft-room-visual pool-height test).
         !isDraftCompleted &&
+        !isAutoDraft &&
         (session.status === 'in_progress' || session.status === 'paused') &&
         (isLongPickClock(session.timerSeconds) || pickClockQuietWindow) ? (
           <PickClockPlanner
@@ -5464,9 +5704,10 @@ export function DraftRoomPageClient({
         ) : null
       }
       keeperStrip={
-        !isDraftCompleted && (session as DraftSessionSnapshot).keeper?.locks?.length ? (
+        !isDraftCompleted && ((session as DraftSessionSnapshot).keeper?.locks?.length || (session as DraftSessionSnapshot).keeper?.autoPlacement?.flagged?.length) ? (
           <KeeperRollCall
             locks={(session as DraftSessionSnapshot).keeper!.locks}
+            autoPlacement={(session as DraftSessionSnapshot).keeper!.autoPlacement ?? null}
             teamCount={safeBoardTeamCount}
             currentUserRosterId={currentUserRosterId ?? null}
             teamNameByRosterId={Object.fromEntries(
@@ -5487,9 +5728,10 @@ export function DraftRoomPageClient({
       // non-premium desktop layout) shows the recap, report card and share instead.
       playerPanel={isDraftCompleted ? <div className="min-h-[70vh]">{postDraftViewNode}</div> : playerPoolNode}
       queuePanel={queueStackNode}
-      helperPanel={chimmyTabNode}
+      helperPanel={simpleRoom ? simpleChimmyTabNode : chimmyTabNode}
       /* No separate Intel tab on phones: "Before your next pick" is inside the Chimmy tab. */
       chatPanel={chatPanelNode}
+      hidePhoneChatTab={simpleRoom}
       rosterPanel={rosterPanel}
       keeperPanel={keeperPanel}
       mobileStickyBar={mobileStickyBar}
@@ -5783,4 +6025,27 @@ export function DraftRoomPageClient({
     )}
   </AfAdpLockContext.Provider>
   )
+}
+
+/**
+ * The nominated player's photo and crest from the pool, by id first and then name + position
+ * (a nomination often carries another id, or none). Null when the pool has no match: the
+ * stage's avatar then shows initials and the team abbreviation.
+ */
+function auctionNominationMedia(
+  nomination: { playerId?: string | null; playerName?: string | null; position?: string | null } | null,
+  pool: PlayerEntry[],
+): { headshotUrl: string | null; teamLogoUrl: string | null } | null {
+  if (!nomination) return null
+  const id = String(nomination.playerId ?? '').trim()
+  const name = String(nomination.playerName ?? '').trim().toLowerCase()
+  const pos = String(nomination.position ?? '').trim().toUpperCase()
+  const hit =
+    (id ? pool.find((p) => String(p.playerId ?? p.display?.playerId ?? p.id ?? '').trim() === id) : undefined) ??
+    (name ? pool.find((p) => String(p.name ?? '').trim().toLowerCase() === name && (!pos || String(p.position ?? '').trim().toUpperCase() === pos)) : undefined)
+  if (!hit) return null
+  return {
+    headshotUrl: hit.display?.assets?.headshotUrl ?? hit.display?.assets?.headshotFallbackUrl ?? null,
+    teamLogoUrl: hit.display?.assets?.teamLogoUrl ?? hit.display?.assets?.teamLogoFallbackUrl ?? null,
+  }
 }

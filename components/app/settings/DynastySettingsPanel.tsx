@@ -674,7 +674,6 @@ export default function DynastySettingsPanel({
             Slots: {effective.taxiSlots ?? 4} · Eligibility: {effective.taxiEligibilityYears === 1 ? 'Rookies only' : effective.taxiEligibilityYears === 2 ? 'Rookies + 2nd year' : 'Rookies + 2nd + 3rd year'} · Lock: {effective.taxiLockBehavior === 'once_promoted_no_return' ? 'Once promoted cannot return' : effective.taxiLockBehavior === 'free_move' ? 'Can move freely' : 'Commissioner custom'}
             {effective.taxiInSeasonMoves !== false && ' · In-season moves on'}
             {effective.taxiPostseasonMoves && ' · Postseason moves on'}
-            {effective.taxiScoringOn && ' · Scoring on taxi'}
             {(effective.taxiDeadlineWeek ?? effective.taxiPromotionDeadlineWeek) != null && ` · Deadlines: ${effective.taxiDeadlineWeek ?? '—'}/${effective.taxiPromotionDeadlineWeek ?? '—'}`}
           </p>
           {/* Taxi editing is consolidated in Commissioner settings → Roster → Taxi squad. */}

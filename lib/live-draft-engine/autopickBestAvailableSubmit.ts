@@ -31,6 +31,12 @@ import { loadAnnualC2CPickPool } from './annualC2CPickEligibility'
 import { filterCandidatesForPlayerPool } from '@/lib/live-draft-engine/serverRookieStatus'
 import { guardCandidates, loadStarterGuard } from '@/lib/live-draft-engine/autopickStarterGuard'
 import { loadLeagueRosteredPlayers, rosteredHolder } from '@/lib/live-draft-engine/rosteredPlayerGuard'
+import { playerPoolForRound, startupTaxiRoundsForDraft } from '@/lib/taxi/startupTaxiRounds'
+
+/** A devy / C2C config that is switched on: its college rounds, not taxi rounds, own the end of the draft. */
+function collegeRoundsOn(config: unknown): boolean {
+  return Boolean(config && typeof config === 'object' && (config as { enabled?: unknown }).enabled === true)
+}
 
 export type AutopickFallbackPoolEntry = {
   playerName: string
@@ -39,6 +45,8 @@ export type AutopickFallbackPoolEntry = {
   playerId: string | null
   byeWeek: number | null
   adp: number | null
+  /** This league's projected points per game, when the pool carries one. Orders players that have no ADP. */
+  projectedPointsPerGame?: number | null
 }
 
 export type AutopickDraftContext = {
@@ -49,6 +57,7 @@ export type AutopickDraftContext = {
     rounds: number
     teamCount: number
     thirdRoundReversal: boolean
+    reversalRound?: number | null
     sportType: string | null
     /** `live` | `mock` — from DraftSession.sessionKind */
     sessionKind: string
@@ -83,6 +92,11 @@ export type BestAvailableAutopickResolved = {
   byeWeek: number | null
   reason: string
   strategy: 'need-based' | 'bpa' | 'draft-as-me'
+  /**
+   * Chimmy Queue only: which engine chose. `draft-os` = the Draft OS pick decision (what the draft card and Chimmy
+   * recommend); `recommender` = the clock's own recommender, when the decision had no pick in time.
+   */
+  source?: 'draft-os' | 'recommender'
 }
 
 function normalizeName(value: string): string {
@@ -149,7 +163,12 @@ function toFallbackPoolEntry(e: ResolvedPoolEntry): AutopickFallbackPoolEntry {
     playerId: String(e.display?.playerId ?? e.playerId ?? '').trim() || null,
     byeWeek: e.byeWeek ?? e.display?.metadata?.byeWeek ?? null,
     adp: e.adp ?? null,
+    projectedPointsPerGame: finiteRate(e.display?.stats?.projectedPointsPerGame),
   }
+}
+
+function finiteRate(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
 }
 
 /**
@@ -258,7 +277,7 @@ export async function loadAutopickDraftContextForOnClock(
     picks: progressPicks,
     teamCount,
     draftType: draftSession.draftType as 'snake' | 'linear' | 'auction',
-    thirdRoundReversal: draftSession.thirdRoundReversal,
+    thirdRoundReversal: draftSession.thirdRoundReversal, reversalRound: draftSession.reversalRound ?? null,
     slotOrder,
   })
   if (!current) return null
@@ -284,7 +303,7 @@ export async function loadAutopickDraftContextForOnClock(
 
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { sport: true, leagueVariant: true, isDynasty: true, settings: true },
+    select: { sport: true, leagueVariant: true, isDynasty: true, settings: true, leagueType: true, taxiSlots: true },
   })
   const sport = String(league?.sport ?? draftSession.sportType ?? 'NFL').toUpperCase()
   const isDynasty = Boolean(league?.isDynasty)
@@ -305,9 +324,23 @@ export async function loadAutopickDraftContextForOnClock(
       nbaSurvivorPlayerIdMatches(roster, candidate.playerName, candidate.playerId),
     )
   }
+  /*
+   * A taxi round is rookies-only (lib/taxi/startupTaxiRounds.ts). Pick validation refuses a non-eligible `auto` pick
+   * there, and a refused autopick retries the same player and stalls the clock — so the candidates are filtered by
+   * the round's pool, not the draft's.
+   */
+  const taxiRounds = startupTaxiRoundsForDraft({
+    settings: league?.settings,
+    leagueType: league?.leagueType,
+    isDynasty: league?.isDynasty,
+    taxiSlots: league?.taxiSlots,
+    draftModeLabel: draftSession.draftModeLabel,
+    rounds: draftSession.rounds,
+    collegeRoundsEnabled: collegeRoundsOn(draftSession.devyConfig) || collegeRoundsOn(draftSession.c2cConfig),
+  })
   const fallbackPool = await filterCandidatesForPlayerPool(
     leagueId,
-    annualCombined ? 'all' : draftSession.playerPool,
+    annualCombined ? 'all' : playerPoolForRound(draftSession.playerPool, current.round, taxiRounds),
     fallbackPoolRaw.filter((entry) => {
       if (!entry.playerName || !entry.position) return false
       if (draftedNames.has(normalizeName(entry.playerName))) return false
@@ -345,7 +378,7 @@ export async function loadAutopickDraftContextForOnClock(
       draftType: draftSession.draftType,
       rounds: draftSession.rounds,
       teamCount: draftSession.teamCount,
-      thirdRoundReversal: draftSession.thirdRoundReversal,
+      thirdRoundReversal: draftSession.thirdRoundReversal, reversalRound: draftSession?.reversalRound ?? null,
       sportType: draftSession.sportType,
       sessionKind: String(draftSession.sessionKind ?? 'live'),
       picks: draftSession.picks.map((p) => ({
@@ -385,7 +418,7 @@ export async function resolveBestAvailableAutopickCandidate(
     if (!session || session.status !== 'in_progress' || session.draftType !== 'snake' || session.rounds !== season.config.rosterSize) return null
     const order = session.slotOrder as Array<{ slot: number; rosterId: string; displayName: string }>
     if (!Array.isArray(order) || order.length !== season.rosterIds.length || order.some((s, i) => s.slot !== i + 1 || s.rosterId !== season.rosterIds[i]) || (Array.isArray(session.tradedPicks) && session.tradedPicks.length > 0)) return null
-    const current = resolveCurrentOnTheClock({ totalPicks: session.rounds * session.teamCount, picks: session.picks, teamCount: session.teamCount, draftType: 'snake', thirdRoundReversal: false, slotOrder: order })
+    const current = resolveCurrentOnTheClock({ totalPicks: session.rounds * session.teamCount, picks: session.picks, teamCount: session.teamCount, draftType: 'snake', thirdRoundReversal: false, reversalRound: null, slotOrder: order })
     if (current?.rosterId !== onClockRosterId) return null
     if (await prepareSeasonDraftPool(leagueId)) return null
     const pool = await loadSeasonDraftPlayers(leagueId, season.config.sport)
@@ -451,9 +484,34 @@ export async function resolveBestAvailableAutopickCandidate(
     }
   }
 
+  // Chimmy Queue (the manager's own AF Pro auto-pick mode): with the queue spent, Chimmy picks for this
+  // team's needs rather than the league's plain best available. A failed read means the ordinary pick.
+  const { chimmyQueueManagerFor, draftOsChimmyQueuePick } = await import('@/lib/live-draft-engine/chimmyQueueAutopick')
+  const chimmyManager = await chimmyQueueManagerFor(draftSession.id, rid).catch(() => null)
+  const chimmyQueue = chimmyManager !== null
+
+  // "Chimmy's pick" is the Draft OS decision's — the player the draft card and Chimmy name — taken from this
+  // clock's vetted pool. Bounded and never throws; with no decision pick the recommender below picks as before.
+  if (chimmyManager) {
+    const os = await draftOsChimmyQueuePick({ leagueId, userId: chimmyManager, rosterId: rid, draftType: draftSession.draftType, board }).catch(() => null)
+    if (os) {
+      const picked: BestAvailableAutopickResolved = {
+        playerName: os.entry.playerName,
+        position: os.entry.position,
+        team: os.entry.team,
+        playerId: os.entry.playerId,
+        byeWeek: os.entry.byeWeek,
+        reason: `Chimmy's pick for your team: ${os.reason || 'Draft OS recommendation.'}`,
+        strategy: 'need-based',
+        source: 'draft-os',
+      }
+      return draftAsMeNote ? { ...picked, reason: draftAsMeNote } : picked
+    }
+  }
+
   const rosterSlots = await getRosterSlotLabelsForLeagueDraft(leagueId, sport)
 
-  if (autopickBehavior === 'need-based') {
+  if (autopickBehavior === 'need-based' || chimmyQueue) {
     const rec = computeDraftRecommendation({
       available: board.map((entry) => ({
         name: entry.playerName,
@@ -483,14 +541,16 @@ export async function resolveBestAvailableAutopickCandidate(
             String(entry.position).toUpperCase() === String(candidate.position).toUpperCase()
         ) ?? board[0]
       if (fromPool) {
+        const why = rec.recommendation?.reason || 'Need-based fallback recommendation.'
         selected = {
           playerName: fromPool.playerName,
           position: fromPool.position,
           team: fromPool.team,
           playerId: fromPool.playerId,
           byeWeek: fromPool.byeWeek,
-          reason: rec.recommendation?.reason || 'Need-based fallback recommendation.',
+          reason: chimmyQueue ? `Chimmy's pick for your team: ${why}` : why,
           strategy: 'need-based',
+          ...(chimmyQueue ? { source: 'recommender' as const } : {}),
         }
       }
     }
@@ -505,6 +565,13 @@ export async function resolveBestAvailableAutopickCandidate(
       const adpA = aiAdpByKey?.[keyA] ?? a.adp ?? 999
       const adpB = aiAdpByKey?.[keyB] ?? b.adp ?? 999
       if (adpA !== adpB) return adpA - adpB
+      // Same ADP — in a sport with no ADP feed, none on either side: the higher projected scorer,
+      // not the earlier name. Alphabetical here drafted a whole college basketball board A to Z.
+      const projA = a.projectedPointsPerGame ?? null
+      const projB = b.projectedPointsPerGame ?? null
+      if (projA != null && projB != null && projA !== projB) return projB - projA
+      if (projA != null && projB == null) return -1
+      if (projA == null && projB != null) return 1
       return a.playerName.localeCompare(b.playerName)
     })
     const top = sorted[0]
@@ -516,7 +583,7 @@ export async function resolveBestAvailableAutopickCandidate(
         playerId: top.playerId,
         byeWeek: top.byeWeek,
         reason:
-          autopickBehavior === 'need-based'
+          autopickBehavior === 'need-based' || chimmyQueue
             ? 'Need-based fallback unavailable; selected best ranked available player.'
             : 'Queue empty; selected best ranked available player.',
         strategy: 'bpa',
@@ -524,7 +591,9 @@ export async function resolveBestAvailableAutopickCandidate(
     }
   }
 
-  return selected && draftAsMeNote ? { ...selected, reason: draftAsMeNote } : selected
+  // A manager on Chimmy Queue chose Chimmy's pick, so its reason stands; the "not enough history" note
+  // (from the league-wide Draft like me stepping aside) would otherwise replace it.
+  return selected && draftAsMeNote && !chimmyQueue ? { ...selected, reason: draftAsMeNote } : selected
 }
 
 /** NFL only (the ledger grades NFL); reads the warm pool's projections, never builds the pool. */
@@ -602,7 +671,7 @@ export async function submitBestAvailableAutopickForExpiredTimer(
     source: 'auto',
     expectedOverall,
     // Why it was picked, shown on the board's player card (autoPickReason in the session snapshot).
-    pickMetadata: { autopick: { strategy: selected.strategy, reason: selected.reason } },
+    pickMetadata: { autopick: { strategy: selected.strategy, reason: selected.reason, ...(selected.source ? { source: selected.source } : {}) } },
   })
 
   if (!result.success) return { ok: false, error: 'submit_failed' }

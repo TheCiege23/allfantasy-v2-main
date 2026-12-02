@@ -63,16 +63,16 @@ describe('NBA / NHL / MLB dynasty format presets', () => {
     expect(matchDynastySportPreset(sport, state.scoringPresetId, state.dynasty)?.id).toBe(first.id)
   })
 
-  it('the wizard defaults (NFL / NBA unchanged; NHL / MLB bench carries the old taxi)', () => {
+  it('the wizard defaults: 4 taxi in every sport; NHL / MLB keep the deeper bench', () => {
     const pick = (s: SupportedSport) => {
       const d = getDefaultDynastySetup(s, 'snake')
       return [d.benchCount, d.irCount, d.taxiSlotCount, d.taxiEligibilityYears, d.startupRosterDepth]
     }
-    expect(pick('NFL')).toEqual([14, 3, 5, 2, 28])
+    expect(pick('NFL')).toEqual([14, 3, 4, 2, 28])
     expect(pick('NBA')).toEqual([8, 3, 4, 2, 24])
-    // NHL / MLB: no taxi (lib/league-creation/prospectStashPolicy.ts); the old taxi depth is on the bench.
-    expect(pick('NHL')).toEqual([13, 3, 0, 2, 26])
-    expect(pick('MLB')).toEqual([18, 4, 0, 2, 34])
+    // Owner 2026-11-30: 4 taxi in every sport, NHL and MLB included.
+    expect(pick('NHL')).toEqual([13, 3, 4, 2, 26])
+    expect(pick('MLB')).toEqual([18, 4, 4, 2, 34])
     expect(resolveValidScoringPresetIdForSelection('', { leagueType: 'dynasty', sport: 'NFL', idpSelected: false })).toBe('fb_half_ppr')
     expect(resolveValidScoringPresetIdForSelection('', { leagueType: 'redraft', sport: 'NBA', idpSelected: false })).toBe('nba_points')
   })
@@ -114,9 +114,8 @@ describe('NBA / NHL / MLB dynasty format presets', () => {
       taxiSlots: preset.taxiSlotCount,
       startupRosterDepth: preset.startupRosterDepth,
     })
-    // NHL / MLB send no taxi rules at all (submit.ts), only taxiSlots 0.
-    if (preset.sport === 'NBA') expect(setup.taxiEligibilityYears).toBe(preset.taxiEligibilityYears)
-    else expect(setup).not.toHaveProperty('taxiEligibilityYears')
+    // Every sport sends its taxi rules (owner 2026-11-30).
+    expect(setup.taxiEligibilityYears).toBe(preset.taxiEligibilityYears)
     expect(validateCreatePayload(body).ok).toBe(true)
 
     const roster = resolveDynastyCreationRoster(preset.sport, setup)
@@ -126,40 +125,35 @@ describe('NBA / NHL / MLB dynasty format presets', () => {
     expect(roster.totalRosterSlots).toBeGreaterThanOrEqual(preset.startupRosterDepth)
   })
 
-  it('NHL / MLB presets carry no taxi; the template NA / PROSPECT slots are left as they are', () => {
-    for (const p of DYNASTY_SPORT_PRESETS) {
-      if (p.sport === 'NBA') expect(p.taxiSlotCount).toBeGreaterThan(0)
-      else expect([p.id, p.taxiSlotCount]).toEqual([p.id, 0])
-    }
-    // The clamp holds even if a row is edited back to a non-zero count.
+  it('every preset carries taxi; the template NA / PROSPECT slots are left as they are', () => {
+    for (const p of DYNASTY_SPORT_PRESETS) expect([p.id, p.taxiSlotCount > 0]).toEqual([p.id, true])
     const deep = getDynastySportPresets('MLB').find((p) => p.id === 'mlb_dynasty_points_deep')!
-    expect(presetTaxiSlotCount({ ...deep, taxiSlotCount: 10 })).toBe(0)
-    const slots = rosterSlotsWithDynastySportPreset(templates.MLB.slots, { ...deep, taxiSlotCount: 10 })
-    expect(slots.TAXI ?? 0).toBe(0)
+    const slots = rosterSlotsWithDynastySportPreset(templates.MLB.slots, deep)
+    expect(slots.TAXI).toBe(4)
     expect(slots.NA).toBe(templates.MLB.slots.NA)
     expect(slots.PROSPECT).toBe(templates.MLB.slots.PROSPECT)
-    expect(rosterSlotsWithDynastySportPreset({ BN: 3 }, deep)).not.toHaveProperty('TAXI')
-    expect(applyDynastySportPresetToSetup(getDefaultDynastySetup('NHL', 'snake'), { ...getDynastySportPresets('NHL')[1]!, taxiSlotCount: 8 }).taxiSlotCount).toBe(0)
+    expect(rosterSlotsWithDynastySportPreset({ BN: 3 }, deep).TAXI).toBe(4)
+    expect(applyDynastySportPresetToSetup(getDefaultDynastySetup('NHL', 'snake'), { ...getDynastySportPresets('NHL')[1]!, taxiSlotCount: 8 }).taxiSlotCount).toBe(8)
   })
 
-  it('NHL / MLB presets moved their old taxi depth onto the bench; NBA is unchanged', () => {
+  it('NHL / MLB presets keep the old taxi depth on the bench and add 4 taxi; NBA is unchanged', () => {
     const rows = Object.fromEntries(DYNASTY_SPORT_PRESETS.map((p) => [p.id, [p.benchCount, p.irCount, p.taxiSlotCount, p.startupRosterDepth]]))
     expect(rows).toEqual({
       nba_dynasty_points_taxi: [8, 3, 4, 24],
       nba_dynasty_points_compact: [5, 3, 3, 18],
       nba_dynasty_points_deep: [12, 4, 6, 28],
-      nhl_dynasty_points_taxi: [9 + 4, 3, 0, 26],
-      nhl_dynasty_points_minors: [10 + 8, 3, 0, 30],
-      mlb_dynasty_points_minors: [12 + 6, 4, 0, 34],
-      mlb_dynasty_points_deep: [16 + 10, 6, 0, 40],
+      nhl_dynasty_points_taxi: [9 + 4, 3, 4, 26],
+      nhl_dynasty_points_minors: [10 + 8, 3, 4, 30],
+      mlb_dynasty_points_minors: [12 + 6, 4, 4, 34],
+      mlb_dynasty_points_deep: [16 + 10, 6, 4, 40],
     })
-    // Total roster depth is what it was with taxi: 30 / 35 NHL, 50 / 60 MLB (incl. the template NA×5).
+    // Total roster depth: the old 30 / 35 NHL, 50 / 60 MLB (incl. the template NA×5), plus 4 taxi.
     const total = (id: string) => {
       const p = DYNASTY_SPORT_PRESETS.find((x) => x.id === id)!
       return resolveDynastyCreationRoster(p.sport, { benchCount: p.benchCount, irCount: p.irCount, taxiSlots: presetTaxiSlotCount(p) }).totalRosterSlots
     }
     expect(['nhl_dynasty_points_taxi', 'nhl_dynasty_points_minors', 'mlb_dynasty_points_minors', 'mlb_dynasty_points_deep'].map(total))
-      .toEqual([30, 35, 50, 60])
+      .toEqual([34, 39, 54, 64])
     // Each sport's presets are still distinct roster shapes.
     for (const sport of SPORTS) {
       const shapes = getDynastySportPresets(sport).map((p) => `${p.benchCount}/${p.irCount}/${p.taxiSlotCount}/${p.startupRosterDepth}`)
@@ -187,11 +181,12 @@ describe('NBA / NHL / MLB dynasty format presets', () => {
     if (!res.ok) expect(res.error).toBe('Startup draft rounds exceed roster capacity')
   })
 
-  it('NHL / MLB preset copy does not promise taxi or minor-league slots', () => {
-    for (const p of DYNASTY_SPORT_PRESETS.filter((x) => x.sport !== 'NBA')) {
+  it('preset copy states each preset’s taxi count and never promises minor-league slots', () => {
+    for (const p of DYNASTY_SPORT_PRESETS) {
       for (const lang of ['en', 'es'] as const) {
         const c = DYNASTY_SPORT_PRESET_COPY[p.id]![lang]
-        expect(`${c.label} ${c.hint}`).not.toMatch(/taxi|minor|menores|prospect/i)
+        expect(c.hint).toContain(`${p.taxiSlotCount} taxi`)
+        if (p.sport !== 'NBA') expect(`${c.label} ${c.hint}`).not.toMatch(/minor|menores|prospect/i)
       }
     }
   })

@@ -11,7 +11,7 @@ audit) and [`HUB_BUILD_PLAN.md`](./HUB_BUILD_PLAN.md) (the owner-directed plan).
 > ⚠ **"Commissioner OS" names FOUR unrelated things in this repo — added 2026-09-06
 > after a session confused two of them.** This file covers only #1 and #2:
 > 1. `lib/decision-os/commissioner-health/` — a real, live decision engine (see §below, "THE TWO COLLISIONS ARE THE POINT").
-> 2. `app/commissioner-os/` + `lib/commissioner-ui/` — the consumer-facing UI this file scores, flatlined at 35%, demo-mode by default.
+> 2. `app/commissioner-os/` + `lib/commissioner-ui/` — the consumer-facing UI this file scores. ⚠ **Corrected 2026-11-28: it is NOT demo-mode by default.** `lib/commissioner-ui/demo-mode/constants.ts:32` sets `DEFAULT_DATA_MODE = 'live'` (read at `origin/main` `4a048906f9`); demo is an explicit choice. This line said "flatlined at 35%, demo-mode by default", and the older passages that repeat it (the 2026-09 census rows reading "Default mode `demo`" and "`DEFAULT_DATA_MODE = 'demo'`", and the "Commissioner OS (35%)" note) are the historical record of the 2026-09 code, not today's.
 > 3. `docs/commissioner-os/{CLAUDE.md,HANDOFF.md,SCOPE.md,TENANCY.md,SURVEY.md}` — a **completely separate B2B multi-tenant SaaS product**, licensing commissioner tooling to *other* fantasy platforms. Substantially landed on `main` (`lib/domain/`, `prisma/tenancy.prisma`). Explicitly not a draft board, not this file's concern, and this file is never mentioned there either.
 > 4. `docs/os/B2C_COMMISSIONER_USER_OS_PROJECT_PLAN.md` and `docs/os/COMMISSIONER_OS_SURFACE_ALIGNMENT.md` — an older (July 2026) B2C plan, superseded by this file and by the August B2B pivot. Historical only.
 >
@@ -191,6 +191,97 @@ every deal; NFL redraft only. Reported, never applied: the approve / veto recomm
 ⚠ Still not graded: the recommendation itself (approve / review / consider veto) and the inactive-manager flag.
 Neither is stored when shown; grading either needs it recorded first.
 
+**SCORES, 2026-11-28 at `origin/main` `4a048906f9` — owner-set, supersedes the 2026-11-24 table below.**
+
+| System | Score |
+|---|---|
+| Trade | 100 |
+| Waiver | 100 |
+| Lineup | 100 |
+| Value | 100 |
+| Draft | 93.3 |
+| League | 92.5 |
+| Import | 92.5 |
+| Projection | 92.5 |
+| Hub | 92.5 |
+| Commissioner | 82.5 |
+| Psychology | 100 |
+
+**The Hub gaps (items 1 and 2) are fixed in this change.** The 92.5 above is the mark at `4a048906f9`, before it:
+1. **Every Chimmy panel gets the packet and the second-model check.** The dashboard left panel, /legacy and
+   /chimmy/chat POST `/api/chimmy`, which ran `runAgentPipeline` — no grounding packet, no tool loop, no
+   `decisionAnswerCheck` — whenever `feature_chimmy_anthropic` was on. It now forwards every non-tournament request
+   to `/api/chat/chimmy` whatever the flag says; the allowance, token gate and refunds are that route's alone, so a
+   turn is counted once. `runAgentPipeline` has no production caller left (kept: its own suite still exercises it).
+2. **Spanish intent routing.** `classifyChimmyIntent` was English-only, so "¿acepto este intercambio?" was `general`
+   and got no `pendingTrades` slice and no check. Spanish vocabulary for every intent now runs at the English
+   router's final `general` (`lib/chimmy-orchestration/intent-classifier-es.ts`), accent-insensitive; no English
+   classification can change.
+
+Also in this change: **the manager-record screen honours the `managerRecords` kill switch**, as the packet slice and
+the `get_manager_record` tool already did — off, the card shows "temporarily unavailable", not an error or an empty
+record.
+
+**Manager Psychology — Engine and Cron are n/a by design (owner's ruling, 2026-11-28), so it scores 100.** It serves
+facts only (counts of what a manager has done, never a label or a prediction), so there is no engine to grade; and its
+feed entry is per viewer and five minutes long, warm exactly when that viewer is asking, so there is nothing for a
+schedule to warm. ⚠ The daily ESPN/MFL current-season waiver re-read recorded on 2026-11-21
+(`lib/league-import/providerWaiverRefresh.ts`) is a data import the records read, not a warm of this feed, and is
+unaffected by the ruling.
+
+**Commissioner OS default mode, corrected:** `DEFAULT_DATA_MODE = 'live'` (`lib/commissioner-ui/demo-mode/constants.ts:32`),
+not `demo` as this file's preamble said.
+
+**Packet `managerRecords` provenance — noted, not fixed (not cheap).** The slice is still stamped
+`servedFrom: 'live'` / `asOf: now` (`lib/decision-os/grounding/packet.ts`, the `present(out.text, …)` under the
+2026-11-24 ⚠ comment). The true source and time live in the feed's stored envelope, and nothing on the path exposes
+it: `OsFeed.get` (`lib/decision-os/domain-os/feed.ts`) returns the value only; `loadViewerManagerRecords` passes that
+on; `loadLeagueManagerRecords` merges a feed hit and a live build into one `SectionState`; and
+`buildManagerRecordContext` returns text. `drainOutcomes()` is per feed instance and the instance is a shared module
+singleton, so reading it after the call would race concurrent requests. The fix is an envelope-returning `get` on the
+shared `OsFeed` interface (every domain's feed) threaded through those three layers — a cross-OS change, not a slice
+edit. Stamping `'feed'` instead would be a guess in the other direction.
+
+**CODE RE-SCORE, 2026-11-24 at `0ff89d652c` — supersedes the 2026-11-21 table below and every mark it carries forward.**
+A read-only re-score at `0ff89d652c`, every gap re-checked in code, followed by one change closing the small ones. Same
+seven axes and weights.
+
+| OS | Score | What decides the mark |
+|---|---|---|
+| League | **100** | Cron n/a by §3 footnote 2 (a 60 s ruleset is read-through, not warmed). 85 if Cron is scored strictly |
+| Import | **100** | Cron ✅ rests on `FANTASY_OS_EXEC_SYNC_LIVE` being set on the worker (owner-confirmed 2026-11-23) |
+| Projection | **100** | Non-NFL projections are now warmed by `domain-os-refresh` (below) |
+| Player Value | **100** | — |
+| Lineup | **100** | — |
+| Waiver | **100** | Kernel ⚠ → **n/a by design** (owner's ruling, 2026-11-24): `lib/core-app/waiversBoard.ts` reads `roster.faabRemaining` and `leagueWaiverSettings` directly because Waiver OS holds FAAB 5 min and a reload right after a claim must show the live budget — the Import-screen reasoning. The board's decision paths (AI panel, FAAB bids, packet, engine) read through Waiver OS. 93.3 before the ruling |
+| Trade | **100** | — |
+| Draft | **93.3** | Kernel ⚠: live auto-pick bypasses Draft OS — **fix in flight** in a parallel change |
+| Commissioner | **100** | `get_league_health` (2026-11-23) is the commissioner tool the 2026-11-21 row said did not exist |
+| Manager Psychology | **100** | — |
+| **Decision OS hub** | **100** | Chimmy ⚠ → ✅: the second-model check skipped commissioner turns; `commissioner` is now a checked intent (below). 92.5 before |
+
+**Recorded n/a-by-design marks** (each an owner's call, not a gap): League Cron (§3 fn 2); Import Kernel (2026-11-23);
+Projection Kernel and Player Value Kernel (2026-11-21); Commissioner Kernel (the hub is the feed's writer); Trade Kernel
+and Lineup Feed/Kernel (the Lineup rule); **Waiver Kernel for the Waivers board (2026-11-24, above)**.
+
+**Closed in this change (no migration, no behaviour change outside these):**
+- **Non-NFL projections are pre-warmed.** `refreshAppSources` warmed only NFL, so the first Chimmy read per 6 h window
+  for NBA/MLB/NHL/NCAAF paid the derive inside the packet's slice deadline. It now warms each non-NFL sport
+  `AFProjectionSnapshot` holds, at that sport's newest season, after NFL and on the same run budget; a sport with no rows
+  is absent. Market is not warmed for them — `loadMarketValues` answers `no_producer` for non-NFL without a read.
+- **The projection row cap is visible.** `loadProjectionFacts` (`take: 2000`) logs a count-only warning when a read
+  comes back full. The cap is unchanged, and the fact array carries no truncated flag (its shape has no field for one).
+- **The second-model check reads commissioner answers** (`DECISION_CHECK_INTENTS` gains `commissioner`, with a
+  checker note on what league-health facts look like). Now five intents, not four.
+- **`get_manager_record` honours the `managerRecords` kill switch**, as `get_league_health` honours its own.
+  ⚠ The packet's `managerRecords` slice is still stamped `servedFrom: 'live'` / `asOf: now`: the loader returns the
+  value without its feed envelope, so the true source and time do not reach the packet. Named, not fixed.
+- Stale comments corrected (value-os, the two `domain_os_facts` "never migrated" notes, waiver-os, decisionBridge,
+  managerRecordLoader). ⚠ `waiverSettingsSource` has **no reader** — only tests and the unreferenced `waiverOsSources`.
+
+**Production fact, verified 2026-11-24:** migration `20261123120000_chimmy_advice_day` IS applied (ledger row and
+column both present), so daily-lineup bench learning is live.
+
 **INDEPENDENT CODE RE-SCORE, 2026-11-21 — supersedes the "~100" column below (owner's "continue": re-measure from
 code).** Three read-only audits at `7adb7a9ad1`, each told to treat the roadmap's ~100 as a claim to break, every mark
 cited to a file and line. 🛑 **The "~100" marks were the building session scoring its own work, and they did not
@@ -206,7 +297,7 @@ survive.** Same seven axes and weights. Where an audit was stricter than this fi
 | Waiver | ~93 | ~93 → **~100, rewired** | Kernel ⚠ → ✅: the AI waiver panel's route (`/api/ai/waivers/recommend`) called `loadWaiverWorldFacts` directly. It reads through Waiver OS now (below) |
 | Lineup | ~72.5 | ~85 → **~100 in this change** | Feed is n/a by this file's rule, not ❌. Cron ⚠ was REAL: the lineup and slate-lock alerts used the weekly-feed optimizer, not My Team's `optimizeLineup` — **fixed in this change** (below) |
 | Trade | ~93 | ~100 | Kernel ⚠ in the audit is the recorded n/a (pending trades are graded on rosters loaded live) |
-| Commissioner | ~78 | ~85 → ~93 | Kernel ⚠ → **n/a, not ⚠**: the hub builds health live because it is the feed's WRITER — it primes the entry Chimmy reads (below). Chimmy ⚠ stands: no commissioner tool — the slice arrives only on a commissioner-classified turn |
+| Commissioner | ~78 | ~85 → ~93 | Kernel ⚠ → **n/a, not ⚠**: the hub builds health live because it is the feed's WRITER — it primes the entry Chimmy reads (below). Chimmy ⚠ stands: no commissioner tool — the slice arrives only on a commissioner-classified turn. ⚠ superseded 2026-11-24: `get_league_health` (2026-11-23) is that tool |
 | Draft | ~93 | ~93 → ~100 in this change | Engine ⚠: the record was an appended sentence with no level — **it now states High / Medium / Low** (below) |
 | Manager Psychology | ~90 | ~90 → **~100, rewired** | Kernel ⚠ → ✅: both user screens (`ManagerRecordSheet`, the commissioner Managers view) built live; only Chimmy read the feed. Both read through it now (below) |
 | **Decision OS hub** | ~86 | ~93 → ~100 in this change | Learning ✅ by the waiver, bench and trade evidence the second audit verified (the third missed them). Operability ⚠: a late slice inside an on-time packet was never logged — **logged now** (below) |
@@ -266,6 +357,22 @@ Membership is still proved on every call before either is read. Test: `__tests__
 Player Value are n/a by design (the feed cannot serve their screens without making them worse); the commissioner hub is
 n/a as the feed's writer.
 
+**Import Kernel: n/a by design, not ⚠ (owner's call, 2026-11-23).** The 2026-11-23 re-score marked Import Kernel ⚠
+because the League Sync screen (`lib/core-app/leagueSync.ts`, `getLeagueSync`) reads `LeagueSyncState` directly while
+only the packet reads Import OS. Rewiring it was costed and refused, for the same reason as Projection and Value:
+- **The feed would make the screen wrong exactly when it matters.** Import OS holds its assertions for five minutes
+  (`lib/decision-os/import-os/index.ts`), and this screen has a **Sync now** button (`SyncNowButton`). Read through the
+  feed, a user who syncs and reloads would be shown the pre-sync status for up to five minutes — on the one screen whose
+  job is to say how current their league is.
+- **The feed does not hold what the screen shows.** `ImportAssertions` carries freshness, status, failures, scopes and
+  parity. The screen also shows the paused state, per-row roster / score / transaction times, seasons on file, the last
+  job run and its killed-mid-run signature, the provider-gone state, the last error and the imported-Guilly card — so it
+  would still read all of those directly and gain only an older copy of its headline field.
+
+So the screen stays on its direct indexed reads, as Lineup's screens stay live, and the packet keeps reading through
+Import OS where a five-minute freshness claim is the right shape. With `FANTASY_OS_EXEC_SYNC_LIVE` confirmed set on the
+worker by the owner (2026-11-23), Import Cron is ✅ too, so neither Import mark is a gap any more.
+
 **Built in this change (no migration):**
 - **The lineup alerts answer from My Team's best lineup.** `runLineupCheck` and `runSlateLockCheck` priced the roster
   with `buildLineupOptimization` (the weekly-feed optimizer and the Trade Center's greedy fill), while My Team and
@@ -280,6 +387,7 @@ n/a as the feed's writer.
   and times only).
 - `FANTASY_OS_EXEC_SYNC_LIVE` is **left as it is**: switching it on is a Railway variable write (a redeploy) that starts
   scheduled provider syncs, and the "35 syncs" measured earlier suggests production already has it on. To confirm.
+  ⚠ superseded 2026-11-24: confirmed — the owner confirmed it set on the worker on 2026-11-23 (Import Kernel note above).
 
 **FRESH RE-SCORE, 2026-11-20 — every OS and the hub re-measured from code at `ffab3b550c`, not carried forward
 (owner's choice).** Four independent read-only audits; every surprising claim below was re-read by hand before it went
@@ -299,12 +407,14 @@ scope, or that a live path bypasses, is ⚠. Applied to every OS alike. Code-sch
 | Lineup | ~86 | ~80 | ~100 | Feed and Kernel are **n/a, not ⚠**: a stored lineup would round-trip `kickoff: Date` to a string and unlock every started player. Engine ⚠ → ✅ in this change (owner's call): the bench check's graded calls set the confidence stated beside each swap, by the size of its edge — never the call (below). NFL Sleeper leagues, where the ledger grades |
 | Commissioner | ~85 | ~85 | ~100 | The hub-prime PR makes Cron n/a. User ⚠ → ✅ in this change: the hub's quiet-manager warning cites the graded record in the decision's own bands (below). `decisionOsShadow` still has no reader — dead output, not an axis |
 | Manager Psychology | ~90 | ~63 | ~100 | Feed ❌ → ✅ and Kernel ⚠ → ✅: manager records read through the `psychology` feed (below). Cron ⚠ → ✅ in this change (owner's "daily current-season refresh", 2026-11-21, reversing the import-only quota choice): ESPN and MFL waiver claims are re-read once a day, this season only. Fantrax trades stay upload-only — Fantrax has no feed to schedule, so that half is n/a (below) |
-| Decision OS hub | ~86 | ~79 | ~100 | Operability ⚠ → ✅: `rosterProjections` and `leaguePlayerMetrics` had no switch of their own. Multi-model ❌ → ✅ in this change (owner's "get the hub up to 100%", 2026-11-21, choosing a second-model check over the three-brain synthesis): a small model checks every decision answer against the facts Chimmy read (below) |
+| Decision OS hub | ~86 | ~79 | ~100 | Operability ⚠ → ✅: `rosterProjections` and `leaguePlayerMetrics` had no switch of their own. Multi-model ❌ → ✅ in this change (owner's "get the hub up to 100%", 2026-11-21, choosing a second-model check over the three-brain synthesis): a small model checks every decision answer against the facts Chimmy read (below). ⚠ superseded 2026-11-24: "every" was four intents (trade, waiver, start/sit, draft); commissioner is the fifth now |
 
 **Stale or false claims this re-score corrected** (each checked in code):
 - "Retired label engine still runs in two crons" — false since 2026-11-19 (item 10 already said so; the gap column did not).
 - "ESPN/Yahoo/MFL/Fantrax/Fleaflicker records carry no trades or drafts" — partly: Fantrax trades now count (from the
   commissioner's upload); drafts are still absent for every non-Sleeper platform; ESPN/Yahoo/MFL/Fleaflicker trades too.
+  ⚠ superseded 2026-11-24: ESPN, MFL and Yahoo drafts and Yahoo trades now count (`lib/competitive-edge/providerManagerHistory.ts`,
+  2026-11-23); still absent: Fantrax/Fleaflicker drafts, and ESPN/MFL/Fleaflicker trades.
 - "Manager facts reach Chimmy … never the packet" (Manager Psychology row of the OS census) — false since the
   `managerRecords` slice.
 - "Every packet slice has its own kill switch" — false for two slices until this build.
@@ -1033,7 +1143,7 @@ class of truth, a **Decision domain** owns a class of question, and a hub, page 
 | Player Value OS | **Fact OS** — market · IDP · kicker · devy | `decision-os/grounding/*Slice` |
 | Projection OS | **Fact OS** | `domain-os` projection source |
 | Identity OS | **Fact OS** | `decision-os/import/assertions` (R4) |
-| Manager Psychology OS | **Retired from the hub 2026-11-17.** Manager facts reach Chimmy through the paid `get_manager_record` tool, never the packet | `psychological-profiles/*` (the feed `decision-os/psychology-os` is deleted) |
+| Manager Psychology OS | **Retired from the hub 2026-11-17.** Manager facts reach Chimmy through the paid `get_manager_record` tool, never the packet. ⚠ superseded 2026-11-24: the label engine was retired, not the domain — the `psychology` feed (`lib/decision-os/manager-records-os`) and the packet's `managerRecords` slice serve manager facts now | `psychological-profiles/*` (the feed `decision-os/psychology-os` is deleted) |
 | Lineup · Waiver · Trade · Commissioner | **Decision domains.** Lineup's second engine was deleted 2026-11-17; My Team's `optimizeLineup` (`decision-os/lineup/bestLineup.ts`) is the one start/sit answer | `decision-os/{waiver,trade,commissioner-health}` + `lineup/bestLineup.ts` |
 | Draft | **Decision domain — engine exists** (2026-11-14 correction): `decision-os/draft/decision.ts` wraps `draft-helper/RecommendationEngine.ts`; duplicate rankers converging, see `docs/os/OS_BACKBONE_PRINCIPLES.md` §2 | `decision-os/draft` |
 | Decision OS | **the hub** — the only thing that assembles, grades and answers | `decision-os/grounding` |
@@ -4185,6 +4295,8 @@ full `world → rules → decision → outcome` shape plus shadow/parity.
 
 ## 3. The scorecard
 
+> ⚠ superseded 2026-11-24: the marks below are historical. Current scores: "CODE RE-SCORE, 2026-11-24 at `0ff89d652c`" in §0.47.
+
 Seven axes, scored per OS. Weighting: axes 1–3 (does it exist) = 40%,
 axes 4–5 (is it fed and connected) = 30%, axes 6–7 (does it reach a human) = 30%.
 
@@ -4281,6 +4393,8 @@ things that already exist".
 ---
 
 ## 5. Connection map — API / cron / Chimmy
+
+> ⚠ superseded 2026-11-24: this map is historical (most ❌ here are wired now). Current state: "CODE RE-SCORE, 2026-11-24 at `0ff89d652c`" in §0.47.
 
 | OS | Upstream source | Cron | Reaches Chimmy? |
 |---|---|---|---|

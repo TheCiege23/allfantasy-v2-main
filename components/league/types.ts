@@ -274,6 +274,8 @@ export type LeagueTradeHistoryItem = {
      */
     leagueGrade?: TradeGradeView | null
     leagueGradeSide?: 'viewer' | 'proposer'
+    /** An ESPN offer's conditional drop, already worded ("and they drop Marvin Harrison Jr."). */
+    dropNote?: string | null
   }
 
 export type LeagueTradeBlockItem = {
@@ -292,6 +294,10 @@ export type LeagueTradeBlockPanelItem = {
   position: string
   team: string | null
   ownerName: string
+  /** The player's photo: the Sleeper CDN for an NFL league only (elsewhere the id is not a Sleeper NFL id). */
+  headshotUrl?: string | null
+  /** His club's crest for the league's sport, or null for a club the registry and stored logos do not know. */
+  teamLogoUrl?: string | null
 }
 
 export type LeagueTradesData = {

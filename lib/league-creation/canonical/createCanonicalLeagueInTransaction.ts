@@ -1,3 +1,4 @@
+import { LEAGUE_LOCAL_WAIVER_CLEAR_KEY, defaultLocalWaiverClear, engineScheduleFromLocalClear } from '@/lib/waivers/leagueLocalWaiverClock'
 import { careerXpLevel, decideCareerJoin } from '@/lib/league-join/careerJoinGate'
 import { readSurvivorLateSeasonSettings, withNewLeagueLateSeasonDefaults } from '@/lib/survivor/lateSeasonSettings'
 import { ODD_TEAM_MEDIAN_LEAGUE_TYPES, defaultMedianGameFor } from '@/lib/league/oddTeamLeagues'
@@ -44,12 +45,16 @@ import { ncaafPlayoffWindow } from '@/lib/league-defaults/ncaafPlayoffWindow'
 import { applyPlayoffShapeToSettings, redraftPlayoffShapeFor } from '@/lib/league-defaults/redraftPlayoffFit'
 import { readChampionshipLength } from '@/lib/playoff-runtime/playoffRoundWeeks'
 import { dynastyDefaultRegularSeasonWeeksFor } from '@/lib/dynasty-core/constants'
-import { sportSupportsProspectStash } from '@/lib/league-creation/prospectStashPolicy'
 import { defaultProcessingDaysList } from '@/lib/waiver-wire/free-agent-unlock'
+import { leagueTaxiRulesForEligibilityYears } from '@/lib/taxi/taxiEligibilitySync'
 import { defaultTradeDeadlineWeek } from '@/lib/trade-deadline/tradeDeadlineDefaults'
 import { maxPlayoffStartWeekFor } from '@/lib/redraft/regularSeasonCap'
 import { planStartupDrafts, STARTUP_COLLEGE_DRAFT_SETTINGS_KEY, supportsSeparateStartupDrafts } from '@/lib/draft-defaults/startupCollegeDraft'
+import { planSplitStartup, STARTUP_ROOKIE_DRAFT_SETTINGS_KEY, STARTUP_VETERAN_DRAFT_LABEL, wantsSplitStartup } from '@/lib/draft-defaults/startupRookieDraft'
 import { dailyLineupTablesExist, defaultsToDailyLineups, withLineupMode } from '@/lib/redraft/lineupModeSwitch'
+import { DEVY_COLLEGE_SCORING_KEY } from '@/lib/c2c/collegeLineupLeague'
+import { sportOffersTePremium } from '@/lib/nfl-scoring/nflScoringSeedForCreate'
+import { STARTUP_TAXI_ROUNDS_KEY } from '@/lib/taxi/startupTaxiRounds'
 
 type Tx = Prisma.TransactionClient
 
@@ -112,8 +117,9 @@ function leagueModeColumns(formatId: LeagueFormatId): Partial<Prisma.LeagueUnche
     // league refused future-pick trades (PICK_TRADING_BLOCKED) until a commissioner found the toggle.
     // A league that holds a rookie draft every year trades its picks by default; the commissioner can
     // still switch it off. A redraft league trades its current draft's picks by default too (future
-    // picks are refused there by the trade engine). Keeper and the specialty formats stay off.
-    draftPickTrading: isDynasty || formatId === 'redraft',
+    // picks are refused there by the trade engine). Guillotine too (owner, 2026-11-28: "turn it on for guillotine
+    // too"): it drafts like redraft. Keeper and the other specialty formats stay off.
+    draftPickTrading: isDynasty || formatId === 'redraft' || formatId === 'guillotine',
     bestBallMode: formatId === 'best_ball',
     guillotineMode: formatId === 'guillotine',
     survivorMode: formatId === 'survivor',
@@ -174,6 +180,18 @@ type CanonicalCreateTransactionResult = {
   leagueId: string
   homepageUrl: string
   inviteUrl: string
+}
+
+/** The league invite link's claim limit: every team twice over (replaced managers rejoin), never under 50. */
+export function inviteMaxUsesFor(teamCount: number): number {
+  const n = Number.isFinite(teamCount) && teamCount > 0 ? Math.floor(teamCount) : 0
+  return Math.max(50, n * 2)
+}
+
+/** The C2C standings model a new league starts with. NBA C2C scoring requires unified. */
+function c2cStandingsModelFor(sport: string, requested: unknown): string {
+  if (String(sport).toUpperCase() !== 'NFL') return 'unified'
+  return requested === 'unified' || requested === 'hybrid' ? requested : 'separate'
 }
 
 export async function createCanonicalLeagueInTransaction(
@@ -256,7 +274,7 @@ export async function createCanonicalLeagueInTransaction(
   const dynastySetup = formatId === 'dynasty' ? body.conceptSetup ?? {} : {}
   const draftRounds = readNumber(dynastySetup, 'startupRosterDepth', readNumber(draftSettings, 'rounds', draftDefaults.rounds_default))
   if (formatId === 'dynasty') {
-    const roster = resolveDynastyCreationRoster(sport, dynastySetup)
+    const roster = resolveDynastyCreationRoster(sport, dynastySetup, body.scoringPreset)
     Object.assign(foundationDefaults.rosterSettings, {
       starter_slots: roster.starters, starterSlots: roster.starters,
       rosterSlots: Object.values(roster.starters).reduce((sum, count) => sum + count, 0),
@@ -364,6 +382,9 @@ export async function createCanonicalLeagueInTransaction(
     third_round_reversal: thirdRoundReversal,
     draft_third_round_reversal: thirdRoundReversal,
     draftSettings: { ...engine.settingsSnapshot.draftSettings, rounds: draftRounds, thirdRoundReversal },
+    // Owner's decision, 2026-11-24: a new NFL devy league's college lineup scores, as its own college season
+    // (lib/c2c/collegeLineupLeague.ts). A league made before this stays stash-only until its commissioner opts in.
+    ...(formatId === 'devy' && sport === 'NFL' ? { [DEVY_COLLEGE_SCORING_KEY]: true } : {}),
     ...(formatId === 'dynasty' ? {
       starter_slots: foundationDefaults.rosterSettings.starter_slots,
       bench_slots: foundationDefaults.rosterSettings.benchSlots,
@@ -456,6 +477,7 @@ export async function createCanonicalLeagueInTransaction(
     formatId === 'keeper'
       ? mapKeeperCreationFromWizard({
           draftType: body.draftType,
+          sport,
           settings: mergedSettings,
           conceptSetup: (body.conceptSetup ?? null) as Record<string, unknown> | null,
         })
@@ -486,11 +508,19 @@ export async function createCanonicalLeagueInTransaction(
   const inviteToken = randomUUID()
   mergedSettings.league_privacy_visibility = leagueVisibility
   mergedSettings.inviteCode = inviteToken
-  // TE premium (NFL): extra points per tight-end catch. The bootstrap seeds it into the scoring
-  // store and turns the engine's TE_PREMIUM toggle on; validateCreatePayload already checked it.
-  if (sport === 'NFL' && typeof conceptSetupForPrivacy.tePremiumPoints === 'number') {
+  // TE premium (NFL, NCAAF): extra points per tight-end catch. The bootstrap seeds it into the sport's
+  // scoring store and turns the engine's TE_PREMIUM toggle on; validateCreatePayload already checked it.
+  if (sportOffersTePremium(sport) && typeof conceptSetupForPrivacy.tePremiumPoints === 'number') {
     mergedSettings.te_premium_points = conceptSetupForPrivacy.tePremiumPoints
   }
+  // Waivers clear at a time in the LEAGUE'S zone (owner, 2026-11-25), daylight saving included
+  // (lib/waivers/leagueLocalWaiverClock.ts). Redraft and keeper first — the anchor formats; others
+  // keep the UTC schedule until they are moved deliberately.
+  const leagueLocalClear =
+    formatId === 'redraft' || formatId === 'keeper'
+      ? defaultLocalWaiverClear({ dailyRuns: (waiverDefaults.processing_days?.length ?? 0) > 1 })
+      : null
+  if (leagueLocalClear) mergedSettings[LEAGUE_LOCAL_WAIVER_CLEAR_KEY] = leagueLocalClear
 
   const joinCode = await uniqueJoinCode(tx)
   const platformLeagueId = `manual-${randomUUID()}`
@@ -555,7 +585,7 @@ export async function createCanonicalLeagueInTransaction(
   // Best ball Guilly: lineups set themselves (lib/guillotine/guillotineBestBall.ts). The settings flag,
   // never `bestBallMode`, which would make this a Best Ball league everywhere.
   if (isGuillotine && body.conceptSetup?.guillotineBestBall === true) mergedSettings[GUILLOTINE_BEST_BALL_KEY] = true
-  // MLB Guilly: two-week elimination periods (lib/guillotine/eliminationPeriods.ts). Anything else is
+  // Guilly: two-week elimination periods (lib/guillotine/eliminationPeriods.ts), any sport. Anything else is
   // refused by validateCreateLeague; the default (no key) is one week.
   if (isGuillotine && supportsTwoWeekPeriods(sport) && body.conceptSetup?.guillotinePeriodWeeks === 2) mergedSettings[PERIOD_WEEKS_KEY] = 2
   const guillotineProfile = isGuillotine ? getGuillotineSportConfig(sport) : undefined
@@ -718,7 +748,11 @@ export async function createCanonicalLeagueInTransaction(
             ? 'zombie'
             : formatId === 'pirate'
               ? 'pirate'
-              : null,
+              // A pro-sport C2C league carries the C2C variant every C2C surface keys on (2026-11-24: a wizard
+              // C2C league had none, so it had no college lineup). A college-sport C2C league keeps none.
+              : formatId === 'c2c' && (sport === 'NFL' || sport === 'NBA')
+                ? 'c2c'
+                : null,
       timezone: body.timezone ?? 'America/New_York',
       language: body.language ?? 'en',
       joinCode,
@@ -971,13 +1005,17 @@ export async function createCanonicalLeagueInTransaction(
         mergedStartupDraft: !c2cSeparateDrafts,
         separateStartupCollegeDraft: c2cSeparateDrafts,
         collegeRosterSize: readNumber(setup, 'collegeRosterSize', readNumber(foundationDefaults.rosterSettings, 'collegeRosterSlots', 20)),
-        collegeSports: [sport] as Prisma.InputJsonValue,
+        // The COLLEGE sport (an NFL league's college side is NCAAF); it stored the pro sport before 2026-11-24.
+        collegeSports: [sport === 'NFL' ? 'NCAAF' : sport === 'NBA' ? 'NCAAB' : sport] as Prisma.InputJsonValue,
         collegeScoringSystem: readString(setup, 'collegeScoringSystem', sport === 'NBA' || sport === 'NCAAB' ? 'points' : 'ppr'),
         mixProPlayers: setup.mixProPlayers !== false,
         taxiSize: readNumber(setup, 'taxiSize', readNumber(foundationDefaults.rosterSettings, 'taxiSlots', 6)),
         startupDraftType: coreDraft,
         rookieDraftType: 'linear',
         collegeDraftType: 'snake',
+        // Owner's decision, 2026-11-24: an NFL C2C league plays its college and pro sides as separate
+        // matchups and records (lib/c2c/campusSeason); one combined score is the commissioner's opt-in.
+        standingsModel: c2cStandingsModelFor(sport, setup.standingsModel),
       },
       update: {
         startupDraftType: coreDraft,
@@ -992,8 +1030,8 @@ export async function createCanonicalLeagueInTransaction(
     const str = (v: unknown, fallback: string) => (v !== undefined && v !== null ? String(v) : fallback)
     const dynastyFallbackTaxiSlots =
       formatId === 'devy' ? readNumber(foundationDefaults.rosterSettings, 'taxiSlots', 6) : 4
-    // NHL / MLB: no prospect pool, so a new league's taxi squad is 0 whatever the request carried.
-    const taxiSlotsForCreate = sportSupportsProspectStash(sport) ? num(ds.taxiSlots, dynastyFallbackTaxiSlots) : 0
+    // Every sport, NHL and MLB included, starts with a taxi squad (owner 2026-11-30; prospectStashPolicy.ts).
+    const taxiSlotsForCreate = num(ds.taxiSlots, dynastyFallbackTaxiSlots)
     const dynastyFallbackRookieRounds =
       formatId === 'devy' ? readNumber(foundationDefaults.devyConfig, 'rookieDraftRounds', 4) : 4
     // NCAAF's bracket window first, then the sport's own season length (dailySportSeasonShape.ts for
@@ -1044,7 +1082,9 @@ export async function createCanonicalLeagueInTransaction(
      * dynasty league, 2026-11-19). Plain dynasty only: devy and C2C size theirs on their own config.
      */
     if (formatId === 'dynasty') {
-      await tx.league.update({ where: { id: league.id }, data: { taxiSlots: taxiSlotsForCreate } })
+      // And the eligibility the league chose, in the columns the taxi checks read (lib/taxi/taxiEligibilitySync.ts).
+      const taxiRules = leagueTaxiRulesForEligibilityYears(num(ds.taxiEligibilityYears, 1))
+      await tx.league.update({ where: { id: league.id }, data: { taxiSlots: taxiSlotsForCreate, ...(taxiRules ?? {}) } })
     }
   }
 
@@ -1089,19 +1129,28 @@ export async function createCanonicalLeagueInTransaction(
   })
 
   const defaultWaiverDaysList = defaultProcessingDaysList(waiverDefaults.processing_days)
+  // A league-time clear writes the UTC engine fields it stands for today, so every reader of those
+  // fields agrees; the waiver clock re-derives the real instant each week (DST-correct).
+  const localEngine = leagueLocalClear
+    ? engineScheduleFromLocalClear(leagueLocalClear, body.timezone ?? 'America/New_York', new Date())
+    : null
   await tx.leagueWaiverSettings.create({
     data: {
       leagueId: league.id,
       waiverType: waiverDefaults.waiver_type,
-      processingDayOfWeek: waiverDefaults.processing_days?.[0] ?? null,
-      processingTimeUtc: waiverDefaults.processing_time_utc ?? null,
+      processingDayOfWeek: localEngine ? localEngine.processingDayOfWeek : waiverDefaults.processing_days?.[0] ?? null,
+      processingTimeUtc: localEngine ? localEngine.processingTimeUtc : waiverDefaults.processing_time_utc ?? null,
       claimLimitPerPeriod: waiverDefaults.max_claims_per_period ?? null,
       faabBudget: waiverDefaults.FAAB_budget_default ?? null,
       tiebreakRule: (waiverDefaults.claim_priority_behavior as string) ?? null,
       lockType: (waiverDefaults.game_lock_behavior as string) ?? null,
       instantFaAfterClear: waiverDefaults.free_agent_unlock_behavior === 'instant',
       // Daily sports run on every default day; single-day sports (NFL) write no list — unchanged.
-      ...(defaultWaiverDaysList ? { processingDays: defaultWaiverDaysList } : {}),
+      ...(localEngine && localEngine.processingDays.length > 1
+        ? { processingDays: localEngine.processingDays }
+        : !localEngine && defaultWaiverDaysList
+          ? { processingDays: defaultWaiverDaysList }
+          : {}),
     },
   })
 
@@ -1358,6 +1407,37 @@ export async function createCanonicalLeagueInTransaction(
       data: { settings: { ...settings, [STARTUP_COLLEGE_DRAFT_SETTINGS_KEY]: startupPlan.state } as Prisma.InputJsonValue },
     })
   }
+  /*
+   * Plain dynasty: one startup draft, or (the commissioner's choice) a veterans draft then a rookie draft
+   * in the same season (lib/draft-defaults/startupRookieDraft.ts). The rookie draft opens when the
+   * veteran draft completes.
+   */
+  const splitStartup = formatId === 'dynasty' && wantsSplitStartup((body.conceptSetup ?? {}) as Record<string, unknown>)
+    ? planSplitStartup({ startupRounds: draftRounds, rookieRounds: ((body.conceptSetup ?? {}) as Record<string, unknown>).rookieDraftRounds })
+    : null
+  if (splitStartup) {
+    const created = (league as { settings?: unknown }).settings ?? mergedSettings
+    const settings = created && typeof created === 'object' ? (created as Record<string, unknown>) : {}
+    await tx.league.update({
+      where: { id: league.id },
+      data: { settings: { ...settings, [STARTUP_ROOKIE_DRAFT_SETTINGS_KEY]: splitStartup.state } as Prisma.InputJsonValue },
+    })
+  }
+  /*
+   * Taxi spots as startup rounds (lib/taxi/startupTaxiRounds.ts), off unless chosen: a plain dynasty league with one
+   * startup draft. The round count grows after creation (executeCanonicalLeagueCreation reads this key).
+   */
+  const startupTaxiRoundsChosen = formatId === 'dynasty' && !splitStartup &&
+    ((body.conceptSetup ?? {}) as Record<string, unknown>).startupTaxiRounds === true &&
+    ((body.conceptSetup ?? {}) as Record<string, unknown>).devyRoundsEnabled !== true
+  if (startupTaxiRoundsChosen) {
+    const current = await tx.league.findUnique({ where: { id: league.id }, select: { settings: true } })
+    const settings = current?.settings && typeof current.settings === 'object' ? (current.settings as Record<string, unknown>) : {}
+    await tx.league.update({
+      where: { id: league.id },
+      data: { settings: { ...settings, [STARTUP_TAXI_ROUNDS_KEY]: true } as Prisma.InputJsonValue },
+    })
+  }
   const firstDraftDevyConfig = startupPlan ? startupPlan.first.devyConfig : sessionDevyConfig
   const firstDraftC2cConfig = startupPlan ? startupPlan.first.c2cConfig : (draftSettings.c2cConfig as Record<string, unknown> | null | undefined) ?? null
   await tx.draftSession.create({
@@ -1365,8 +1445,9 @@ export async function createCanonicalLeagueInTransaction(
       leagueId: league.id,
       status: 'pre_draft',
       draftType: coreDraft,
-      rounds: startupPlan ? startupPlan.first.rounds : draftRounds,
+      rounds: startupPlan ? startupPlan.first.rounds : splitStartup ? splitStartup.veteranRounds : draftRounds,
       ...(startupPlan?.first.draftModeLabel ? { draftModeLabel: startupPlan.first.draftModeLabel } : {}),
+      ...(splitStartup ? { draftModeLabel: STARTUP_VETERAN_DRAFT_LABEL, playerPool: 'veterans_only' } : {}),
       teamCount: managerCount,
       timerSeconds,
       slotOrder: draftSlotOrder as Prisma.InputJsonValue,
@@ -1451,7 +1532,8 @@ export async function createCanonicalLeagueInTransaction(
       leagueId: league.id,
       createdBy: appUserId,
       createdByRole: 'COMMISSIONER',
-      maxUses: 50,
+      // Enough claims for every team plus spares; a flat 50 stopped a 100+ team league's link halfway (2026-11-24).
+      maxUses: inviteMaxUsesFor(managerCount),
       isActive: true,
       bypassRankGate: false,
     },

@@ -30,6 +30,8 @@ type BoardPick = {
 export type BoardTeam = {
   rosterId: string
   name: string
+  /** The team's logo (LeagueTeam.avatarUrl), or null — the row then shows the name's initial. */
+  logoUrl?: string | null
   isViewer: boolean
   /** Picks this team holds, by season, earliest round first. */
   bySeason: Record<number, BoardPick[]>
@@ -47,7 +49,7 @@ export type LeaguePickBoard = {
 }
 
 export function buildLeaguePickBoard(args: {
-  teams: ReadonlyArray<{ rosterId: string; name: string }>
+  teams: ReadonlyArray<{ rosterId: string; name: string; logoUrl?: string | null }>
   picks: readonly BoardPickInput[]
   seasons: readonly number[]
   rounds: number | null
@@ -60,6 +62,7 @@ export function buildLeaguePickBoard(args: {
   const teams: BoardTeam[] = args.teams.map((t) => ({
     rosterId: t.rosterId,
     name: t.name,
+    logoUrl: t.logoUrl?.trim() || null,
     isViewer: t.rosterId === args.viewerRosterId,
     bySeason: Object.fromEntries(seasons.map((s) => [s, [] as BoardPick[]])),
     tradedAwayBySeason: Object.fromEntries(seasons.map((s) => [s, [] as Array<{ round: number; label: string; toTeam: string }>])),

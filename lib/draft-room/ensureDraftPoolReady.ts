@@ -13,6 +13,8 @@ import { prisma } from '@/lib/prisma'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { STARTUP_COLLEGE_DRAFT_LABEL, STARTUP_PRO_DRAFT_LABEL } from '@/lib/draft-defaults/startupCollegeDraft'
 import { compactDraftPoolCacheKey } from './draftPoolCacheKey'
+import { stripPoolEntriesFallbacks } from './stripPoolEntryFallbacks'
+import { collegeScopeSignature, collegeScopeSportFor, readCollegeConferenceScope } from '@/lib/college/conferenceScope'
 import {
   getEffectiveLeagueRosterTemplate,
   starterEligiblePlayerPositionsFromTemplate,
@@ -98,6 +100,10 @@ function getDraftPoolCacheModel(): DraftPoolCacheModel | null {
   return (prisma as unknown as { draftPoolCache?: DraftPoolCacheModel }).draftPoolCache ?? null
 }
 
+/** A rookies-only draft found nobody who meets the league's rookie rule (lib/draft-room/dynastyRookieRule.ts). */
+export const ROOKIE_BOARD_EMPTY_MESSAGE =
+  'No eligible rookies found for this rookies-only draft. Only proven rookies and players inside the rookie age rule can be drafted (MLB 24 and under, NHL 22 and under, soccer 21 and under, college first-year players).'
+
 export const DRAFT_POOL_CACHE_VERSION = 'dbmerge_v4:nflproj_v2:nflfoundation_v1:nba_roster_v1'
 
 export function buildDraftPoolCacheKey(leagueId: string, rosterFp: string, apiCacheKey: string): string {
@@ -120,10 +126,24 @@ async function startupDraftPhaseSuffix(leagueId: string): Promise<string> {
     const session = await prisma.draftSession.findFirst({
       where: { leagueId },
       orderBy: CURRENT_DRAFT_SESSION_ORDER,
-      select: { draftModeLabel: true },
+      select: { draftModeLabel: true, playerPool: true },
     })
     const label = String(session?.draftModeLabel ?? '').toLowerCase()
-    return label === STARTUP_PRO_DRAFT_LABEL || label === STARTUP_COLLEGE_DRAFT_LABEL ? `:phase-${label}` : ''
+    const phase = label === STARTUP_PRO_DRAFT_LABEL || label === STARTUP_COLLEGE_DRAFT_LABEL ? `:phase-${label}` : ''
+    // A rookies-only board is a different board: one built before the pool mode was set must not be
+    // reused for it, or a veteran reads as eligible (serverRookieStatus.ts, dynastyRookieRule.ts).
+    const pool = String(session?.playerPool ?? '').toLowerCase()
+    return phase + (pool === 'rookies_only' || pool === 'veterans_only' ? `:pool-${pool}` : '')
+  } catch {
+    return ''
+  }
+}
+
+async function collegeScopeCacheSuffix(leagueId: string): Promise<string> {
+  try {
+    const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { sport: true, settings: true } })
+    const scope = readCollegeConferenceScope(league?.settings, collegeScopeSportFor(league?.sport))
+    return scope ? `:college-${collegeScopeSignature(scope)}` : ''
   } catch {
     return ''
   }
@@ -148,7 +168,10 @@ export async function resolveDraftPoolCacheContext(
   // different pool in each draft, and this cache is per league: the college draft must not be served the
   // pro draft's board (lib/draft-defaults/startupCollegeDraft.ts).
   const scope = draft?.draftModeLabel === ANNUAL_C2C_DRAFT ? `:${draft.id}` : ''
-  const rosterFp = resolveRosterFingerprint(effectiveLeagueTemplate) + scope + (await startupDraftPhaseSuffix(leagueId))
+  // A college league's conference scope changes which players the board holds, so it is part of the
+  // key: changing it must never serve the board cached for the old one.
+  const collegeScope = await collegeScopeCacheSuffix(leagueId)
+  const rosterFp = resolveRosterFingerprint(effectiveLeagueTemplate) + scope + collegeScope + (await startupDraftPhaseSuffix(leagueId))
   return {
     effectiveLeagueTemplate,
     rosterFp,
@@ -537,10 +560,18 @@ async function ensureDraftPoolReadyOnce(leagueId: string): Promise<EnsureDraftPo
     console.info('[draft-perf] ensureDraftPoolReady cold build done', { leagueId, ms: Date.now() - coldBuildStart })
 
     if (!resolved.entries.length) {
+      if (resolved.strictRookieBoard) {
+        return {
+          ok: false,
+          error: ROOKIE_BOARD_EMPTY_MESSAGE,
+        }
+      }
       return { ok: false, error: 'Draft pool is empty. Check the player feed and try again.' }
     }
 
     if (model) {
+      // Same slim entries the route writes and serves (stripPoolEntryFallbacks.ts).
+      const storedEntries = stripPoolEntriesFallbacks(resolved.entries)
       const expiresAt = new Date(Date.now() + Math.max(1, dbFirstMode.draftPoolCacheTtlSeconds) * 1000)
       await model.upsert({
         where: { cacheKey },
@@ -552,7 +583,7 @@ async function ensureDraftPoolReadyOnce(leagueId: string): Promise<EnsureDraftPo
           sourceFingerprint: rosterFp,
           entryCount: Number(resolved.count ?? resolved.entries.length),
           payload: {
-            entries: resolved.entries,
+            entries: storedEntries,
             sport: resolved.sport,
             count: resolved.count,
             rosterConfigurationIncomplete: resolved.rosterConfigurationIncomplete,
@@ -562,6 +593,7 @@ async function ensureDraftPoolReadyOnce(leagueId: string): Promise<EnsureDraftPo
             isIdp: resolved.isIdp,
             rookieFilterState: resolved.rookieFilterState,
             provenNonRookies: resolved.provenNonRookies,
+            strictRookieBoard: resolved.strictRookieBoard,
           } as unknown as object,
           expiresAt,
         },
@@ -571,7 +603,7 @@ async function ensureDraftPoolReadyOnce(leagueId: string): Promise<EnsureDraftPo
           sourceFingerprint: rosterFp,
           entryCount: Number(resolved.count ?? resolved.entries.length),
           payload: {
-            entries: resolved.entries,
+            entries: storedEntries,
             sport: resolved.sport,
             count: resolved.count,
             rosterConfigurationIncomplete: resolved.rosterConfigurationIncomplete,
@@ -581,6 +613,7 @@ async function ensureDraftPoolReadyOnce(leagueId: string): Promise<EnsureDraftPo
             isIdp: resolved.isIdp,
             rookieFilterState: resolved.rookieFilterState,
             provenNonRookies: resolved.provenNonRookies,
+            strictRookieBoard: resolved.strictRookieBoard,
           } as unknown as object,
           syncedAt: new Date(),
           expiresAt,

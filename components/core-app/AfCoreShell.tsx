@@ -48,6 +48,7 @@ import { CoreWelcomeTour } from '@/components/core-app/CoreWelcomeTour'
 import { ScreenGuide } from '@/components/core-app/ScreenGuide'
 import { HowItWorks } from '@/components/core-app/HowItWorks'
 import { HomePromptSlot } from '@/components/core-app/HomePromptSlot'
+import { PartnerCodeMenuLink } from '@/components/partner-codes/PartnerCodeMenuLink'
 import { matchLeagueSearchHits, type LeagueSearchHit } from '@/lib/core-app/topSearch'
 import { ShellSignalsContext, withPublishedSignals, type ShellSignals } from '@/components/core-app/shellSignals'
 import { RailScoresContext, withRailScores, type RailScores } from '@/components/core-app/railScores'
@@ -74,7 +75,8 @@ import { RAIL_WARM_DWELL_MS, railAutoPrefetchEnabled, shouldWarmRailLeague } fro
 import { speculationGate } from '@/components/core-app/speculationGate'
 import { routeRefreshClaimed } from '@/components/core-app/routeRefreshClaim'
 import { CORE_NAV_ATTRIBUTE, CoreNavPendingContext, pendingCoreNavTarget } from '@/components/core-app/coreNavPending'
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, useTransition } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { LeagueChatBar } from '@/components/core-app/LeagueChatBar'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
@@ -100,6 +102,7 @@ import '@/components/core-app/af-core-redraft.css'
 import '@/components/core-app/af-core-dynasty.css'
 import '@/components/core-app/af-survivor-theme.css'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
+import { cfpPromoLive } from '@/lib/brackets/hubTournaments'
 import {
   LEAGUE_CHIP_SECTION,
   LEAGUE_RAIL_OMITTED_SECTIONS,
@@ -249,6 +252,9 @@ export type CoreNavKey =
   | 'draft-hq'
   | 'portfolio'
   | 'career'
+  /* My decisions (2026-11-26) — the decision log with its trade and outcome grades. Shown to everyone;
+     the screen itself is the AF Pro lock for a viewer without the plan (CoreDepthLock). */
+  | 'decisions'
   | 'rankings'
   | 'commissioner'
   | 'tools'
@@ -281,6 +287,7 @@ export type CoreNavKey =
   | 'live-scores'
   | 'brackets'
   | 'find-league'
+  | 'clubhouse'
   | 'settings'
   | 'plans'
   /*
@@ -651,6 +658,9 @@ function baseNavItems(props: AfCoreShellProps): NavItem[] {
     // Top level rather than only in the Play sheet: finding a league to join is how a
     // new player starts, and the sheet is two taps deep.
     { key: 'find-league', label: 'Find a League', glyph: '⌕', href: '/find-league' },
+    // The community board. Until this entry it had no desktop link at all: only the phone's Play
+    // sheet reached it, so a desktop player could find it only by typing the address.
+    { key: 'clubhouse', label: 'Clubhouse', glyph: '☰', href: '/clubhouse' },
     /*
      * ⚠ MY TEAM AND WAIVERS ARE LEAGUE-ONLY IN THE NAV SINCE 2026-11-12 (owner's call). With no
      * league selected they were cross-league boards ("10 lineups need a look", "processing in the
@@ -868,6 +878,12 @@ function baseNavItems(props: AfCoreShellProps): NavItem[] {
         ? `/core/career?league=${encodeURIComponent(props.selectedLeagueId)}`
         : '/core/career',
     },
+    /*
+     * My decisions (2026-11-26), beside Your career: both are your own history across leagues. Not
+     * league-scoped in the href — the screen lists every league and filters by one. Listed for every
+     * viewer: the AF Pro lock is the screen, drawn from the server's paywall read, not a missing row.
+     */
+    { key: 'decisions', label: 'My decisions', glyph: '✓', href: '/core/decisions' },
     // 26b — replaces the dashboard entry that pointed at /af-legacy?tab=pulse.
     // 38a scopes it to one league's full standings table when a league is held.
     /*
@@ -1157,7 +1173,7 @@ function TopSearch({ leagues }: { leagues: RailLeague[] }) {
   const [active, setActive] = useState(-1)
   const [loading, setLoading] = useState(false)
   const wrapRef = useRef<HTMLDivElement>(null)
-  const listId = useId()
+  const listId = useHydrationSafeId()
 
   useEffect(() => {
     const term = q.trim()
@@ -1366,6 +1382,8 @@ function AfCoreShell(incoming: AfCoreShellProps) {
   const copy = (english: string) => coreUiCopy(english, language)
   const msg = useMessages(coreShellMessages)
   const railMsg = useMessages(railRowMessages)
+  /* The CFP card's window: Nov 1 (weekly rankings, projected bracket) – Jan 25 (lib/brackets/hubTournaments.ts). */
+  const cfpSeasonLive = cfpPromoLive()
   /*
    * The screen streams in after this shell paints, so the few pieces of chrome only a screen
    * can know (week label, tab badges, Chimmy's home signals, the live slate count) arrive by
@@ -1402,6 +1420,18 @@ function AfCoreShell(incoming: AfCoreShellProps) {
       return item ? [item] : []
     })
   }, [props])
+  /*
+   * The phone's More sheet, without what the bar below it already shows (2026-11-24, the simplify pass).
+   * It listed every screen — 27 rows, ~1,420px in a ~590px sheet — and five of them (Home, My team,
+   * Matchup, Waivers, Trades) were the bar's own tabs, visible under the sheet the whole time. The sheet
+   * is only opened from that bar, so nothing here becomes unreachable. A group left empty is dropped.
+   */
+  const moreSections = useMemo(() => {
+    const onBar = new Set(mobileItems.map((i) => i.key))
+    return sections
+      .map((section) => ({ ...section, items: section.items.filter((item) => !onBar.has(item.key)) }))
+      .filter((section) => section.items.length > 0)
+  }, [sections, mobileItems])
   const { leagues, syncAge, syncEligibleCount, plan, weekLabel, active, children, comms } = props
   /*
    * The nav entry to light for this screen. Portfolio has no entry of its own since 2026-11-12; it
@@ -2153,6 +2183,17 @@ function AfCoreShell(incoming: AfCoreShellProps) {
           scroll, but nothing is out of reach and no count is hidden behind a
           second screen.
         */}
+        {/* Create and import lead the rail (owner, 2026-11-28: "ppl may not be able to find it at the bottom"). */}
+        <div className="af-rail-adds" data-testid="af-rail-adds">
+        <Link href="/create-league" className="af-rail-tile af-rail-add" aria-label={copy('Create a league')}>
+          <span className="af-rail-foot-icon" aria-hidden>+</span>
+          <span className="af-rail-foot-copy"><strong>{copy('Create a league')}</strong><small>{copy('Build a custom league')}</small></span>
+        </Link>
+        <Link href="/import" className="af-rail-tile af-rail-add" aria-label={copy('Import a league')}>
+          <span className="af-rail-foot-icon" aria-hidden>↓</span>
+          <span className="af-rail-foot-copy"><strong>{copy('Import a league')}</strong><small>{copy('Connect a platform')}</small></span>
+        </Link>
+        </div>
         <div className="af-rail-scroll" id="af-rail-scroll" ref={railScrollRef} data-reorder={railDrag.reorderMode ? 'true' : undefined}>
           {railDrag.reorderMode && railOpen ? (
             <div className="af-rail-reorder-bar" role="status">
@@ -2421,14 +2462,6 @@ function AfCoreShell(incoming: AfCoreShellProps) {
           them. This is the half that makes removing the cap safe.
         */}
         <div className="af-rail-foot">
-        <Link href="/create-league" className="af-rail-tile af-rail-add" aria-label={copy('Create a league')}>
-          <span className="af-rail-foot-icon" aria-hidden>+</span>
-          <span className="af-rail-foot-copy"><strong>{copy('Create a league')}</strong><small>{copy('Build a custom league')}</small></span>
-        </Link>
-        <Link href="/import" className="af-rail-tile af-rail-add" aria-label={copy('Import a league')}>
-          <span className="af-rail-foot-icon" aria-hidden>↓</span>
-          <span className="af-rail-foot-copy"><strong>{copy('Import a league')}</strong><small>{copy('Connect a platform')}</small></span>
-        </Link>
 
         <Link
           href="/settings"
@@ -2929,6 +2962,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                     </Link>
                   ) : null}
                   <Link href="/pricing">{copy('Plans & tokens')}</Link>
+                  <PartnerCodeMenuLink />
                   <Link href="/settings">{msg.profileAndSettings}</Link>
                 </nav>
               </div>
@@ -3032,23 +3066,25 @@ function AfCoreShell(incoming: AfCoreShellProps) {
             </RailScoresContext.Provider>
           </ShellSignalsContext.Provider>
           {/*
-            The bracket promo sits AFTER the screen on home (2026-11-06 phone pass). It used to open
-            the page, so on a phone the first screen was a promo and the setup guide while "16
-            lineups to fix" waited below the fold. Work first, offers after.
+            The College Football Playoff card, AFTER the screen on home (2026-11-06 phone pass: work
+            first, offers after). 2026-11-23 (owner): the generic "Bracket leagues — Explore and create"
+            ad is gone; in its place, ONLY during the college playoff window (lib/brackets/hubTournaments.ts
+            `cfpPromoLive`: Nov 1 – Jan 25), the CFP bracket. Its projection is synced from CFBD rankings
+            (lib/playoffs/syncCfpPreview.ts). Outside that window nothing is drawn here.
           */}
-          {active === 'home' ? (
-            <section className="af-core-bracket-promo" aria-labelledby="af-core-bracket-promo-title" data-testid="core-bracket-entry" data-in-league={props.selectedLeagueId ? 'true' : undefined}>
+          {active === 'home' && cfpSeasonLive ? (
+            <section className="af-core-bracket-promo" aria-labelledby="af-core-bracket-promo-title" data-testid="core-bracket-entry" data-promo="cfp" data-in-league={props.selectedLeagueId ? 'true' : undefined}>
               <div className="af-core-bracket-promo-copy">
-                <p className="af-core-bracket-promo-kicker">{msg.bracketKicker}</p>
-                <h2 id="af-core-bracket-promo-title">{msg.bracketTitle}</h2>
-                <p>{msg.bracketBody}</p>
+                <p className="af-core-bracket-promo-kicker">{msg.cfpKicker}</p>
+                <h2 id="af-core-bracket-promo-title">{msg.cfpTitle}</h2>
+                <p>{msg.cfpBody}</p>
               </div>
               <div className="af-core-bracket-promo-actions">
-                <Link href="/brackets" className="af-core-bracket-promo-button" data-testid="core-open-brackets">
-                  {msg.bracketExplore}
+                <Link href="/brackets/cfp/preview" className="af-core-bracket-promo-button" data-testid="core-open-brackets">
+                  {msg.cfpPreview}
                 </Link>
-                <Link href="/brackets/join" className="af-core-bracket-promo-browse">
-                  {msg.bracketJoin}
+                <Link href="/brackets/leagues/new?sport=NCAAF&challengeType=playoff_challenge" className="af-core-bracket-promo-browse">
+                  {msg.cfpStart}
                 </Link>
               </div>
             </section>
@@ -3222,6 +3258,20 @@ function AfCoreShell(incoming: AfCoreShellProps) {
               </div>
             ) : (
             <div className="af-mobile-more-list">
+              <div className="af-mobile-more-group" data-testid="af-more-add">
+                {/*
+                  Import and Create, first thing in More (2026-11-24, owner: adding a league on a phone
+                  "shouldn't be so hard"). They were only on the computer's rail and in the league switcher.
+                */}
+                <Link href="/import" className="af-mobile-more-link af-mobile-more-add" data-testid="af-more-import" data-core-nav="" onClick={() => setMobileMoreOpen(false)}>
+                  <span className="af-mobile-more-icon" aria-hidden>⇣</span>
+                  <span>{copy('Import a league')}</span>
+                </Link>
+                <Link href="/create-league" className="af-mobile-more-link af-mobile-more-add" data-testid="af-more-create" data-core-nav="" onClick={() => setMobileMoreOpen(false)}>
+                  <span className="af-mobile-more-icon" aria-hidden>＋</span>
+                  <span>{copy('Create a league')}</span>
+                </Link>
+              </div>
               {/* The league tray, which had its own bar tab until Waivers took the slot (see MOBILE_BAR_KEYS). */}
               <div className="af-mobile-more-group">
                 <button
@@ -3261,7 +3311,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                   </ScopeResetLink>
                 ) : null}
               </div>
-              {sections.map((section) => (
+              {moreSections.map((section) => (
                 <div className="af-mobile-more-group" key={section.id}>
                   {section.heading ? <span className="af-label">{copy(section.heading)}</span> : null}
                   {section.items.map((item) => (

@@ -269,6 +269,8 @@ const DRAFT_SMS_COPY: Partial<Record<DraftNotificationEventType, string>> = {
   draft_next_pick: 'You are on the clock next. Open your AllFantasy draft room.',
   draft_on_the_clock: 'You are on the clock now. Make your AllFantasy draft pick.',
   draft_ended: 'Your AllFantasy draft has ended. Open the app for results.',
+  // Sent as a text only to managers who ticked "Text me a reminder for the draft" (NotificationDispatcher).
+  draft_starting_soon: 'Your AllFantasy draft starts soon. Open the app to get ready.',
 }
 
 /**
@@ -359,7 +361,7 @@ export async function notifyOnTheClockAfterPick(leagueId: string): Promise<void>
       picks: progressPicks,
       teamCount: session.teamCount,
       draftType: session.draftType as 'snake' | 'linear' | 'auction',
-      thirdRoundReversal: session.thirdRoundReversal,
+      thirdRoundReversal: session.thirdRoundReversal, reversalRound: session.reversalRound ?? null,
       slotOrder,
     })
     if (!current) return
@@ -383,7 +385,7 @@ export async function notifyOnTheClockAfterPick(leagueId: string): Promise<void>
       if (current.overall + distance > totalPicks) continue
       const upcoming = resolveCurrentOnTheClock({ totalPicks, picksCount: current.overall + distance - 1,
         teamCount: session.teamCount, draftType: session.draftType as 'snake' | 'linear',
-        thirdRoundReversal: session.thirdRoundReversal, slotOrder })
+        thirdRoundReversal: session.thirdRoundReversal, reversalRound: session.reversalRound ?? null, slotOrder })
       if (upcoming) {
         const upcomingOwner = resolvePickOwner(upcoming.round, upcoming.slot, slotOrder, tradedPicks)
         const upcomingUser = await getAppUserIdForRoster(upcomingOwner?.rosterId ?? upcoming.rosterId)

@@ -1,6 +1,7 @@
 'use client'
 
-import { useId, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
 
@@ -213,7 +214,7 @@ export function LineChart({
   const svgRef = useRef<SVGSVGElement>(null)
   const pointerFocus = useRef(false)
   const [hover, setHover] = useState<number | null>(null)
-  const tipId = useId()
+  const tipId = useHydrationSafeId()
 
   const priced = points.filter((p) => p.value != null) as Array<LinePoint & { value: number }>
   const ticks = useMemo(

@@ -1,5 +1,6 @@
 'use client'
 
+import { WhyFold } from '@/components/core-app/home/WhyFold'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { PageHeader } from '@/components/core-app/primitives/PageHeader'
@@ -103,6 +104,7 @@ import type { TradeDeadlineCountdown } from '@/lib/trade-deadline/tradeDeadlineC
 import type { PickTradeDeadlineView } from '@/lib/trade-deadline/pickTradeDeadline'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 import { FallbackImg } from '@/components/core-app/FallbackImg'
+import { initialsFor } from '@/lib/draft-room/classify-avatar-source'
 import { isBlockingFormatNote } from '@/lib/trade-intel/formatNoteBlocking'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
 import { DynastyPickCapitalPanel, pickDealKey } from './DynastyPickCapitalPanel'
@@ -178,6 +180,9 @@ type Line = {
    */
   stock?: 'up' | 'down' | 'flat' | null
   stockDelta?: number | null
+  /** `form` outside the NFL: the arrow is recent games, not market value (rosters route, 2026-11-30). */
+  stockBasis?: 'market' | 'form'
+  stockForm?: { recentPerGame: number; earlierPerGame: number; games: number } | null
   /**
    * After an analysis: `marketValue` moved by this league's scoring and your roster need — the
    * number the grade is taken on (Guap, 2026-09-24). Absent before analysis, when every row is the
@@ -571,7 +576,7 @@ function AllLeaguesTradeHub(props: {
           subClassName="af-hg-intro"
           eyebrow={guide.eyebrow(props.leagues.length)}
           title={<span id="af-tg-h1">{title}</span>}
-          sub={guide.intro}
+          /* No intro sentence (2026-11-24, the simplify pass): the headline and the chips say what this week holds. */
         />
         {chips.length > 0 ? (
           <ul className="af-hg-chips">
@@ -586,15 +591,20 @@ function AllLeaguesTradeHub(props: {
 
       <TradeLeagueStrip leagues={props.leagues} activeLeagueId={null} waitingOnly />
 
+      {/*
+        Closed until tapped (2026-11-24, the simplify pass): the full trade builder was ~950px open on a phone
+        on every visit, ahead of the trades in your leagues. Its title and sub-line are the summary; the
+        builder and its lesson are inside, unchanged.
+      */}
       <section className="af-tc-hub-evaluator af-tg-check" aria-labelledby="af-tg-check-h">
-        <div className="af-tg-sec-head">
-          <h2 id="af-tg-check-h">{guide.checkTitle}</h2>
-          <p>{guide.checkSub}</p>
-        </div>
-        <LeagueTradeEvaluator leagues={props.leagues} viewerId={props.viewerId} offerHint />
-        <p className="af-tg-teach">
-          <b>{guide.why}</b> {guide.checkTeach}
-        </p>
+        <details className="af-tg-checkfold" data-testid="trades-check-fold">
+          <summary className="af-tg-sec-head">
+            <h2 id="af-tg-check-h">{guide.checkTitle}</h2>
+            <p>{guide.checkSub}</p>
+          </summary>
+          <LeagueTradeEvaluator leagues={props.leagues} viewerId={props.viewerId} offerHint />
+          <WhyFold label={guide.why}>{guide.checkTeach}</WhyFold>
+        </details>
       </section>
 
       {props.board ? <div className="af-tc-hub-board">{props.board}</div> : null}
@@ -611,7 +621,7 @@ function AllLeaguesTradeHub(props: {
           <div className="af-tc-value-action-list">
             {props.valueActions.slice(0, 6).map((player) => (
               <article key={player.playerId} className="af-tc-value-action" data-direction={player.stock}>
-                {player.imageUrl ? <FallbackImg src={player.imageUrl} alt="" width={32} height={32} fallback={<span className="af-tc-glyph">{player.position?.slice(0, 1) ?? 'P'}</span>} /> : <span className="af-tc-glyph">{player.position?.slice(0, 1) ?? 'P'}</span>}
+                {player.imageUrl ? <FallbackImg src={player.imageUrl} alt="" width={32} height={32} fallback={<span className="af-tc-glyph">{initialsFor(player.name)}</span>} /> : <span className="af-tc-glyph">{initialsFor(player.name)}</span>}
                 <div>
                   <strong>{player.name}</strong>
                   <span>{player.position ?? copy('Player')}{copy(" · ")}{copy(player.stock === 'up' ? 'up' : 'down')} {money(Math.abs(player.stockDelta ?? 0))} {copy('over 30 days')}</span>
@@ -642,9 +652,7 @@ function AllLeaguesTradeHub(props: {
       >
         <section className="af-tg-market" aria-label={guide.marketTitle}>
           <TradeMarketMovers limit={5} heading={guide.marketTitle} testId="trade-hub-market" />
-          <p className="af-tg-teach">
-            <b>{guide.why}</b> {guide.marketTeach}
-          </p>
+          <WhyFold label={guide.why}>{guide.marketTeach}</WhyFold>
         </section>
         <label className="af-tc-hub-search">
           <span className="af-sr-only">{copy('Search leagues')}</span>
@@ -1013,6 +1021,7 @@ export function TradeCenter(props: {
             imageUrl: a.imageUrl ?? null,
             stock: a.stock ?? null,
             stockDelta: a.stockDelta ?? null,
+            ...(a.stockBasis === 'form' ? { stockBasis: 'form' as const, stockForm: a.stockForm ?? null } : {}),
             // A draft restored from this device is parsed, not trusted: only a real number renders.
             afProjection: typeof a.afProjection === 'number' && Number.isFinite(a.afProjection) ? a.afProjection : null,
             ...leagueOf(engine),
@@ -2031,6 +2040,12 @@ export function TradeCenter(props: {
             ⚠ THE SAME PRICED-ONLY TOTALS AS THE VALUE RAIL, AND THE SAME EM DASH. A side with
             nothing priced reads "—", never "0", for the reason every other total here gives.
           */}
+          {/*
+            No totals until there is something to total (2026-11-23, "crowded"): an empty deal read
+            "Get — Send —" above a builder saying "Nothing added yet". The button stays — on an empty
+            deal it opens the picker, which is the point of the bar.
+          */}
+          {giveAssets.length > 0 || getAssets.length > 0 ? (
           <span className="af-tc-stepbar-totals af-num" aria-live="polite">
             <span>{copy('Get')} <b>{balance?.get != null ? balance.get.toLocaleString(getAppIntlLocale()) : '—'}</b></span>
             <span>{copy('Send')} <b>{balance?.give != null ? balance.give.toLocaleString(getAppIntlLocale()) : '—'}</b></span>
@@ -2041,6 +2056,7 @@ export function TradeCenter(props: {
               </span>
             ) : null}
           </span>
+          ) : null}
           <button
             type="button"
             className="af-btn af-tc-stepbar-primary"
@@ -2328,7 +2344,7 @@ export function TradeCenter(props: {
                       <span className="af-tc-unpriced-why">{l.unpricedWhy}</span>
                     ) : null}
                   </span>
-                  <StockMark stock={l.stock} delta={l.stockDelta} />
+                  <StockMark stock={l.stock} delta={l.stockDelta} basis={l.stockBasis} form={l.stockForm} />
                   <span
                     className="af-tc-row-value"
                     data-unpriced={valueOf(l) == null ? 'true' : undefined}
@@ -2454,6 +2470,8 @@ export function TradeCenter(props: {
                             imageUrl: pl.imageUrl,
                             stock: pl.stock,
                             stockDelta: pl.stockDelta,
+                            stockBasis: pl.stockBasis,
+                            stockForm: pl.stockForm ?? null,
                             unpricedReason: pl.unpricedReason ?? null,
                             afProjection: pl.afProjection ?? null,
                           })
@@ -3260,7 +3278,7 @@ export function TradeCenter(props: {
             <div className="af-tc-value-action-list">
               {valueActions.map((player) => (
                 <div key={player.playerId} className="af-tc-value-action" data-direction={player.stock}>
-                  {player.imageUrl ? <FallbackImg src={player.imageUrl} alt="" width={32} height={32} fallback={<span className="af-tc-glyph">{player.position?.slice(0, 1) ?? 'P'}</span>} /> : <span className="af-tc-glyph">{player.position?.slice(0, 1) ?? 'P'}</span>}
+                  {player.imageUrl ? <FallbackImg src={player.imageUrl} alt="" width={32} height={32} fallback={<span className="af-tc-glyph">{initialsFor(player.name)}</span>} /> : <span className="af-tc-glyph">{initialsFor(player.name)}</span>}
                   <div>
                     <strong>{player.name}</strong>
                     <span>{player.position ?? 'Player'}{copy(" · ")}{player.stock === 'up' ? `up ${money(Math.abs(player.stockDelta ?? 0))}` : `down ${money(Math.abs(player.stockDelta ?? 0))}`}{copy(" over 30 days")}</span>

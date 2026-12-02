@@ -126,6 +126,10 @@ export const commissionerBuildersMessages = defineMessages({
     formatDynastyLinkDraft: 'Draft settings',
     formatDynastyLinkTrades: 'Trade settings',
     formatDynastyLinkRollover: 'Open the rollover',
+    formatDynastyLinkSupplemental: 'Supplemental draft',
+    formatDynastyLinkDispersal: 'Dispersal draft',
+    formatDynastyLinkWarRoom: 'Dynasty War Room',
+    formatDynastyLinkHealth: 'League health',
     formatDynastyPicksAria: (rounds: number): string => `${rounds} rookie draft ${rounds === 1 ? 'round' : 'rounds'}`,
 
     // reports.ts.
@@ -242,6 +246,10 @@ export const commissionerBuildersMessages = defineMessages({
     formatDynastyLinkDraft: 'Configuración del draft',
     formatDynastyLinkTrades: 'Configuración de intercambios',
     formatDynastyLinkRollover: 'Abrir el cambio de temporada',
+    formatDynastyLinkSupplemental: 'Draft suplementario',
+    formatDynastyLinkDispersal: 'Draft de dispersión',
+    formatDynastyLinkWarRoom: 'Sala de guerra dinastía',
+    formatDynastyLinkHealth: 'Salud de la liga',
     formatDynastyPicksAria: (rounds) => `${rounds} ${rounds === 1 ? 'ronda' : 'rondas'} del draft de novatos`,
 
     reportsActivityUnread: 'No se pudo leer la actividad de la liga en este momento.',

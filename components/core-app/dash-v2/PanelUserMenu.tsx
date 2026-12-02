@@ -2,10 +2,12 @@
 
 import Link from 'next/link'
 import { signOutAndPurge } from '@/lib/pwa/signOutAndPurge'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { useSettingsProfile } from '@/hooks/useSettingsProfile'
 import { useOptionalThemeMode } from '@/components/theme/ThemeProvider'
 import { THEME_IDS, type ThemeId } from '@/lib/theme/constants'
+import { usePartnerNudge } from '@/components/partner-codes/usePartnerNudge'
 
 /**
  * The identity control at the foot of the league panel, and the settings popup
@@ -57,9 +59,11 @@ function initialsOf(name: string): string {
 export function PanelUserMenu({ levelLabel = null }: { levelLabel?: string | null }) {
   const { profile, loading } = useSettingsProfile()
   const theme = useOptionalThemeMode()
+  // Shown only to commissioners (or code owners) while the program is on; the server decides.
+  const partner = usePartnerNudge()
   const [open, setOpen] = useState(false)
   const wrapRef = useRef<HTMLDivElement>(null)
-  const menuId = useId()
+  const menuId = useHydrationSafeId()
 
   /*
    * Escape and outside-click both close. Without the outside-click handler the
@@ -154,6 +158,12 @@ export function PanelUserMenu({ levelLabel = null }: { levelLabel?: string | nul
             <Link href="/settings" className="af-d2-usermenu-item" role="menuitem" onClick={() => setOpen(false)}>
               Subscription &amp; billing
             </Link>
+            {partner?.show ? (
+              <Link href="/partner-code" className="af-d2-usermenu-item" role="menuitem" onClick={() => setOpen(false)}>
+                Partner Code
+                <span className="af-d2-usermenu-hint af-num">{partner.menuHint}</span>
+              </Link>
+            ) : null}
             <Link href="/settings" className="af-d2-usermenu-item" role="menuitem" onClick={() => setOpen(false)}>
               Notifications
             </Link>

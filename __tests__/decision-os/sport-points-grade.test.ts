@@ -244,8 +244,9 @@ describe('leagues this grade must not answer for', () => {
     expect(categoryLeagueReason({ scoring_mode: 'h2h_category' }, 'NCAAB')).toMatch(/no college basketball category grades yet/)
   })
 
-  it('refuses a keeper league, and a dynasty league outside NBA / NHL / MLB, which this-season points would misprice', () => {
-    expect(multiSeasonFormatReason('keeper', 'NHL')).toMatch(/count this season only/)
+  it('a keeper league is no longer refused at the format step (owner, 2026-11-30: graded with a keeper option); the dynasty rules stand', () => {
+    expect(multiSeasonFormatReason('keeper', 'NHL')).toBeNull()
+    expect(multiSeasonFormatReason('salary_cap', 'NHL')).toMatch(/count this season only/)
     expect(multiSeasonFormatReason('dynasty', 'NCAAB')).toBeNull()
     expect(multiSeasonFormatReason('dynasty', 'SOCCER')).toBeNull()
     // NBA, NHL and MLB dynasty leagues have their own five-season grade (sport-dynasty-grade.test.ts).
@@ -306,8 +307,15 @@ describe('league scoring is the weekly scoring', () => {
 describe('wired into both grading surfaces', () => {
   it('the shared league grader returns its view before the NFL chart', () => {
     const src = readFileSync('lib/decision-os/trade/leagueTradeGrader.ts', 'utf8')
-    expect(src).toMatch(/^\s*const sportPoints = createSportPointsGrader\(/m)
-    expect(src).toMatch(/^\s*if \(sportPoints\) return await sportPoints\.grade\(give, get\)/m)
+    // Since the concept registry (`conceptGradingRegistry.ts`) the grader is built when its rule names it and
+    // dispatched by `switch (rule.grader)` — the same contract as the old if-chain, in table form.
+    expect(src).toMatch(/^\s*const sportPoints = rule\.grader !== 'sport_points' \? null : createSportPointsGrader\(/m)
+    expect(src).toMatch(/^\s*return sportPoints \? await sportPoints\.grade\(give, get\) : unwired/m)
+    // …and it returns BEFORE the NFL chart path is reached.
+    const dispatch = src.search(/^\s*return sportPoints \? await sportPoints\.grade\(give, get\)/m)
+    const chartPath = src.search(/^\s*const pickWhy = assets\.pickRefusal\(/m)
+    expect(dispatch).toBeGreaterThan(-1)
+    expect(chartPath).toBeGreaterThan(dispatch)
   })
 
   it('the Trade Center console grades with it in a league and in the open analyzer', () => {

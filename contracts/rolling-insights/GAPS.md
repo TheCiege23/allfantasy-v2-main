@@ -174,7 +174,7 @@ with a shootout game, committed as a fixture.
 | `G-04` | Field names in `/live` for **SOCCER** (all 3 leagues) | PARTIAL 2026-09-28 — no fixture | Soccer scoring | Still no `/live` fixture. What the ingest STORES was read off production `player_game_stats` instead (4,159 rows, EPL + La Liga + Serie A): groups `fielders` / `goalkeepers`, and the fields listed in `lib/scoring-runtime/soccerStatNormalization.ts`. That is the ingest's output, not the vendor payload — capture `probe.sh live SOCCER EPL <matchday>` to close this. |
 | `G-05` | `game_id` format for NHL / NCAAFB / NCAABB / SOCCER | SOCCER resolved 2026-09-28 | Per-game polling | SOCCER: `YYYYMMDD-<home>-<away>`, the date being the kickoff's US Eastern day (all 1,140 live rows of `fixtures/schedule-season.SOCCER.*.json`). |
 | `G-06` | **`/injuries` field list** for NFL beyond the 5 known keys | PARTIAL | Injury detail | Known: `player`, `player_id`, `injury`, `date_injured`, `returns`. Probe for more. |
-| `G-07` | `/depth-charts` field list — **all sports** | UNVERIFIED | Depth-chart features | Probe NFL first |
+| `G-07` | `/depth-charts` field list — **all sports** | UNVERIFIED | Depth-chart features | Probe NFL first. ⚠ 2026-11-26: `data.NBA` came back as an OBJECT (30 entries), not a list, and `probe.sh`'s field listing crashed on it (`KeyError: 0`) BEFORE writing the fixture, so a depth-chart capture cannot be saved until the probe handles an object envelope. |
 
 ## Non-blocking but worth resolving
 
@@ -196,6 +196,7 @@ with a shootout game, committed as a fixture.
 |---|---|
 | Play-by-play for NHL, NCAAFB, NCAABB, SOCCER, DARTS, PGA | Support matrix, 4 independent statements in skill repo |
 | Injuries / depth charts for NCAAFB, NCAABB, SOCCER, DARTS, PGA | Support matrix |
+| **Depth charts for NCAAFB — MEASURED absent, 2026-11-26** | `FORCE=1 ./probe.sh depth-charts NCAAFB` with `ROLLING_INSIGHTS_RSC_TOKEN2` (the account that holds college football) → **HTTP 404**, on both the contract base URL and `ROLLING_INSIGHTS_REST_BASE_URL` (same host). Positive control, same token and URL: `depth-charts NBA` → **200, 30 teams**. So the 404 is the feed, not the token. AllFantasy derives a usage order from CFBD box scores instead (`lib/college/usageDepth.ts`); CFBD has no depth-chart endpoint either. No fixture: a 404 is refused by the probe. |
 | Player season stats for SOCCER | Support matrix |
 | Team info / team stats for DARTS, PGA | Support matrix |
 | Odds endpoints — any sport | Vendor FAQ: "Do you have Odds data? No" |
@@ -630,3 +631,47 @@ the meantime. When the fix email arrives: (1) re-run the 2025 NHL season sync
 should be ~1,280, shutouts ~115–150); (3) only then consider letting goalies back into the
 prior-season blend (`lib/projections/dailySportSeasonTotals.ts`) and mapping `so_g`. The
 derivations take max(vendor, derived), so a vendor fix can never double-count.
+
+## 📌 2026-11-28 — No CONFIRMED starting goalie in any contract; projected from our own box scores
+
+**What exists.** Nothing in `contracts/` documents a confirmed (or "probable") NHL starting goalie:
+`/live` NHL lists a game's goalies only once the game has a box (`fixtures/live.NHL.json` — the
+`goalies` group, starter and dressed backup, the backup at `0:00`), and no other contract has a
+pre-game lineup. `lib/core-app/weeklyScheduleForecast.ts` already records the gap as
+`confirmed-goalie-starts`.
+
+**What ships meanwhile.** `lib/nhl/goalieStarts.ts` PROJECTS each team's next starter from its own
+recent `:goalies` lines in `player_game_stats` (most starts in the last 10; the backup on the second
+night of a back-to-back) and says "in net" only once the game's box exists. Every surface labels it
+"Projected" with its reason, and never "confirmed". Read path: `/api/nhl/goalie-starts`, DB-only.
+
+**Open — a vendor decision, not a probe.** Confirmed starters come from services that gather
+morning-skate and beat-reporter news. Whether to buy one (and which) is the owner's call; until
+then do not probe any provider for a "starters" endpoint. If a feed is added, its fixture is
+committed in the same change, and `goalieStarts.ts` should take it as `status: 'confirmed'` ahead of
+the projection, never mixed into it.
+
+## 📌 2026-11-28 — R-NBA-POS: NBA `/live` lists ONE position per player per game; no minutes-by-position
+
+**What the fixture shows** (`fixtures/live.NBA.json`, 2026-03-15, 145 player lines): every player line
+carries exactly one `position` (PG/SG/SF/PF/C), bench players included (OKC lists 2 PF and 2 C; Wiggins
+`PF` for 5:32), and there is no `starter` flag. So it is a roster LABEL per game, not a lineup slot and
+not a minutes-by-position split like Basketball-Reference's play-by-play estimate. Some labels are
+current rather than historical (Caruso `SF`, Flagg `PG`).
+
+**What is unknown — and must not be probed:**
+1. Does the label change during a season (re-labelled per game, or only when RI updates its roster)? One
+   slate cannot say. If it never changes mid-season, counting games per label is a weak signal.
+2. Does any RI endpoint give minutes or possessions by position (lineup data)? Nothing in
+   `ENDPOINTS.yaml` documents it. `play_by_play` NBA has substitutions in principle, but on-floor
+   POSITION is not in it either.
+3. `minutes` arrives as `"MM:SS"` and `rollingInsightsGameLogs.ts` does not store it for NBA (only NHL's
+   `time_on_ice` is parsed), so `player_game_stats` has games, not minutes.
+
+**What ships meanwhile.** The commissioner position-eligibility tool
+(`lib/league-eligibility/`, docs/audits/nba-position-eligibility-2026-11.md) shows "games this season
+by box-score position" from `player_game_stats` as EVIDENCE beside a human decision, labelled as box-score
+position. It never grants eligibility on its own.
+
+**Open — ask the vendor (owner).** Questions 1 and 2 above, by email. Automatic usage-based eligibility
+waits on the answer.

@@ -1,6 +1,7 @@
 /**
- * Post-create welcome (2026-10-13): one intro, then the "your league is ready" sheet with the
- * invite (QR, share sheet, text, WhatsApp, copy), with the handoff flags cleared after one read.
+ * Post-create welcome (2026-10-13): one intro, with the handoff flags cleared after one read.
+ * The "your league is ready" share sheet after it was removed 2026-11-28 (owner): the invite is at
+ * the top of the Draft tab instead — see __tests__/league/predraft-draft-home.test.tsx.
  */
 import React from 'react'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -29,7 +30,6 @@ import {
 } from '@/lib/league/league-invite-link'
 import { buildPostCreateLeagueHomeHref } from '@/lib/league/post-create-navigation'
 import { LeagueInviteShare, copyInviteText } from '@/components/league/invite/LeagueInviteShare'
-import { PostCreateWelcomeSheet, formatWelcomeDraftDate, type PostCreateWelcomeLeague } from '@/components/league/post-create/PostCreateWelcomeSheet'
 import { LeagueConceptIntroGate } from '@/components/league/LeagueConceptIntroGate'
 import { ConceptIntroVideoOverlay } from '@/components/league/ConceptIntroVideoOverlay'
 import { SurvivorFirstEntryModal } from '@/components/survivor/SurvivorFirstEntryModal'
@@ -49,6 +49,8 @@ describe('the post-create handoff flags are read once, then cleared', () => {
     const href = buildPostCreateLeagueHomeHref({ leagueId: 'L1', leagueType: 'survivor', allowInviteLink: true, zombieUniverseTier: 'beta_trio' })
     const search = href.split('?')[1]
     expect(search).toContain('created=1')
+    // Chat must not open over a league you just made.
+    expect(search).not.toContain('openChat')
     expect(stripPostCreateHandoff(`?${search}&view=native_home`)).toBe('zombieTier=beta_trio&view=native_home')
   })
 
@@ -110,7 +112,7 @@ describe('exactly one intro', () => {
     expect(firstEntryIntroStorageKey('guillotine', 'L1', 'u1')).toBe('guillotine_intro_seen_L1')
   })
 
-  it('a format intro closing hands over to the welcome sheet', () => {
+  it('a format intro closing ends the welcome', () => {
     const onClose = vi.fn()
     render(<SurvivorFirstEntryModal leagueId="L2" userId="u1" enabled onClose={onClose} />)
     fireEvent.click(screen.getByTestId('survivor-intro-continue'))
@@ -251,69 +253,5 @@ describe('one invite link, every way to send it', () => {
     document.body.appendChild(field)
     expect(await copyInviteText(field.value, field)).toBe('copied')
     expect(document.execCommand).toHaveBeenCalledWith('copy')
-  })
-})
-
-describe('"your league is ready"', () => {
-  const league: PostCreateWelcomeLeague = {
-    id: 'L1',
-    name: 'Tight End Club',
-    sport: 'NFL',
-    formatLabel: 'Redraft',
-    teamCount: 12,
-    claimedSeats: 1,
-    scoringLabel: 'Full PPR',
-    tePremiumPoints: 0.5,
-    draftDateIso: null,
-    timezone: 'America/Chicago',
-    privacy: 'private',
-  }
-
-  it('says what was created, offers the invite, and points at the draft time when there is none', () => {
-    const onOpenSettings = vi.fn()
-    const onClose = vi.fn()
-    render(<PostCreateWelcomeSheet league={league} inviteUrl="https://x.test/join?code=A" onClose={onClose} onOpenSettings={onOpenSettings} />)
-    expect(screen.getByRole('dialog', { name: 'Tight End Club is ready' })).toBeTruthy()
-    const info = screen.getByTestId('post-create-welcome-info').textContent ?? ''
-    for (const text of ['NFL · Redraft', '1 of 12 managers joined', 'Full PPR · TE premium +0.5 per catch', 'Not scheduled yet', 'Private (invite only)']) {
-      expect(info).toContain(text)
-    }
-    expect(screen.getByTestId('post-create-invite-qr')).toBeTruthy()
-    fireEvent.click(screen.getByTestId('post-create-welcome-set-draft'))
-    expect(onOpenSettings).toHaveBeenCalledWith('draft')
-    fireEvent.keyDown(document, { key: 'Escape' })
-    expect(onClose).toHaveBeenCalled()
-  })
-
-  it('with a draft time it shows it in the league timezone and drops the set-draft step', () => {
-    render(
-      <PostCreateWelcomeSheet
-        league={{ ...league, draftDateIso: '2026-11-09T02:00:00.000Z', tePremiumPoints: null }}
-        inviteUrl=""
-        onClose={vi.fn()}
-        onOpenSettings={vi.fn()}
-      />,
-    )
-    expect(screen.queryByTestId('post-create-welcome-set-draft')).toBeNull()
-    expect(screen.getByTestId('post-create-welcome-info').textContent).toContain('8:00')
-    expect(screen.getByTestId('post-create-invite-no-link')).toBeTruthy()
-  })
-
-  it('offers to list the league in Find a League while it has open seats', async () => {
-    const calls: string[] = []
-    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
-      calls.push(`${init?.method ?? 'GET'} ${url}`)
-      return new Response(JSON.stringify({ listed: false, inviteReady: true, openSeats: 11, leagueSize: 12, seatsHeld: 1 }))
-    }))
-    render(<PostCreateWelcomeSheet league={league} inviteUrl="https://x.test/join?code=A" onClose={vi.fn()} onOpenSettings={vi.fn()} />)
-    expect((await screen.findByTestId('find-league-listing-seats')).textContent).toBe('11 open seats')
-    fireEvent.click(screen.getByTestId('find-league-listing-toggle'))
-    await waitFor(() => expect(calls).toContain('POST /api/commissioner/leagues/L1/league-finder'))
-  })
-
-  it('formats the draft date in the league zone, and survives a bad zone', () => {
-    expect(formatWelcomeDraftDate('2026-11-09T02:00:00.000Z', 'America/Chicago', 'en-US')).toMatch(/Sun, Nov 8, 8:00\s?PM CST/)
-    expect(formatWelcomeDraftDate('2026-11-09T02:00:00.000Z', 'Not/AZone', 'en-US')).toBeTruthy()
-    expect(formatWelcomeDraftDate(null, 'America/Chicago')).toBeNull()
   })
 })

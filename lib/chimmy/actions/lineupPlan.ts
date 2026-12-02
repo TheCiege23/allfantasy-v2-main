@@ -73,11 +73,28 @@ function normPos(p: string | null | undefined): string {
   return pos
 }
 
+/**
+ * A spelled-out position as the codes a slot names. Rolling Insights lists soccer players as Goalkeeper / Defender /
+ * Midfielder / Forward (4,334 of 5,071 production soccer rows with a position) while the roster template's slots name
+ * GKP / DEF / MID / FWD, so "set my lineup" could seat none of them (2026-11-29). "Forward" is FWD in soccer and F in
+ * basketball; the slot decides which.
+ */
+const SPELLED_OUT: Record<string, string[]> = {
+  GOALKEEPER: ['GKP'],
+  DEFENDER: ['DEF'],
+  MIDFIELDER: ['MID'],
+  FORWARD: ['FWD', 'F'],
+  ATTACKER: ['FWD'],
+  GUARD: ['G'],
+  CENTER: ['C'],
+}
+
 /** A player listed at several positions ("PG/SG", "2B,SS") is eligible wherever any of them is. */
 function eligible(slot: PlanSlot, position: string | null): boolean {
   const positions = String(position ?? '')
     .split(/[\/,]+/)
     .map(normPos)
+    .flatMap((p) => [p, ...(SPELLED_OUT[p] ?? [])])
     .filter((p) => p && p !== 'UTIL')
   if (positions.length === 0) return false
   const allowed = slot.allowedPositions.map(normPos)

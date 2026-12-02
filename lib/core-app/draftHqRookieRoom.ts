@@ -36,6 +36,8 @@ export type RookieRoomSession = {
   rounds: number
   teamCount: number
   thirdRoundReversal: boolean
+  /** Reversal at any round (step 4b); null = the 3RR flag decides. */
+  reversalRound?: number | null
   /** `DraftSession.draftModeLabel` — `startup` / `dispersal` name drafts that are not the rookie draft. */
   modeLabel: string | null
   slotOrder: RookieRoomSlot[]
@@ -66,7 +68,7 @@ type RookieBoardPick = {
 }
 
 export type RookieDraftRoom = {
-  kind: 'rookie' | 'startup' | 'dispersal'
+  kind: 'rookie' | 'startup' | 'veteran_startup' | 'supplemental' | 'dispersal'
   /** The season this draft seeds; null only when no season is stored at all. */
   season: number | null
   /** `DraftSession.status` when the room is that session's draft; null when it is read from the pick inventory. */
@@ -114,7 +116,7 @@ export function rookieDraftBoard(session: RookieRoomSession): Array<{ round: num
   const out: Array<{ round: number; picks: RookieBoardPick[] }> = []
   for (let overall = 1; overall <= rounds * teamCount; overall += 1) {
     const round = Math.ceil(overall / teamCount)
-    const slot = getSlotInRoundForOverall({ overall, teamCount, draftType, thirdRoundReversal: session.thirdRoundReversal })
+    const slot = getSlotInRoundForOverall({ overall, teamCount, draftType, thirdRoundReversal: session.thirdRoundReversal , reversalRound: session.reversalRound ?? null})
     const original = slotOrder.find((e) => e.slot === slot)
     const owner = resolvePickOwner(round, slot, [...slotOrder], [...session.tradedPicks])
     if (!original || !owner) continue
@@ -134,10 +136,23 @@ export function rookieDraftBoard(session: RookieRoomSession): Array<{ round: num
   return out
 }
 
-function kindOf(session: RookieRoomSession | null): RookieDraftRoom['kind'] {
+function kindOf(session: RookieRoomSession | null, nativeLeague: boolean): RookieDraftRoom['kind'] {
   if (!session || DONE.has(session.status.toLowerCase())) return 'rookie'
   const label = String(session.modeLabel ?? '').trim().toLowerCase()
-  return label === 'startup' ? 'startup' : label === 'dispersal' ? 'dispersal' : 'rookie'
+  /*
+   * A dynasty league's first draft carries NO label (9 of 10 dynasty drafts in production, 2026-12-01), and this
+   * called every one of them a "Rookie draft · A new class arrives". The draft room's rule
+   * (lib/draft-room/dynastyDraftIdentity.ts) is the right one: unlabelled, `standard` or `startup` is the startup.
+   * A split startup's first draft (`startup_veteran`) is the veterans draft, with the rookie draft to follow.
+   */
+  if (label === 'startup_veteran') return 'veteran_startup'
+  if (label === 'startup') return 'startup'
+  // An imported league's synced draft carries no label either, and on Sleeper that is usually its ROOKIE draft
+  // (3 open in production, 2026-12-01): only our own leagues read an unlabelled draft as the startup.
+  if (nativeLeague && (label === '' || label === 'standard')) return 'startup'
+  if (label === 'dispersal') return 'dispersal'
+  if (label === 'supplemental') return 'supplemental'
+  return 'rookie'
 }
 
 function toMs(value: Date | string | null | undefined): number | null {
@@ -179,6 +194,8 @@ export function buildRookieDraftRoom(input: {
   taxi: { count: number; slots: number } | null
   /** Draft HQ's "pick trades made on X are not synced" sentence, when it applies to this session. */
   syncNote?: string | null
+  /** An AllFantasy-run league: its unlabelled draft is the startup. An imported one's may be a rookie draft. */
+  nativeLeague?: boolean
   now: Date
 }): RookieDraftRoom {
   const { session } = input
@@ -228,7 +245,7 @@ export function buildRookieDraftRoom(input: {
   const inDraft = status != null && ['in_progress', 'paused'].includes(status.toLowerCase())
 
   return {
-    kind: kindOf(live || status != null ? session : null),
+    kind: kindOf(live || status != null ? session : null, input.nativeLeague === true),
     season,
     status,
     rounds: showSessionFacts && session ? session.rounds : null,

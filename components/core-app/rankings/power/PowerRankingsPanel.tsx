@@ -24,6 +24,7 @@ import { selectLatestSeasonLeagues } from "./latestSeasonLeagues";
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
 import { buildDynastyRoadmapRequest } from "@/lib/rankings-engine/dynastyRoadmapRequest";
 import { readPlanRefusal } from "@/lib/monetization/planRefusal";
+import { PlanLockedButton } from "@/components/subscription/PlanLockedButton";
 
 type LeagueFormat = "redraft" | "dynasty" | "keeper";
 type RankingView = "power" | "dynasty" | "composite";
@@ -1214,16 +1215,24 @@ function ExpandedTeamDetail({
             </div>
 
             <div className="mt-4 grid gap-3">
-              <button
-                type="button"
-                onClick={() => onRoadmap(team)}
-                disabled={roadmapLoading}
-                className="rounded-2xl border border-white/10 px-4 py-3 text-sm font-bold text-white/75 transition-all hover:border-white/20 hover:text-white disabled:opacity-50"
+              {/* Dynasty AI: locked up front, not refused after the click (owner, 2026-11-30). */}
+              <PlanLockedButton
+                featureId="dynasty_ai"
+                label={t("powerRankingsPage.coach.generatePlan")}
+                testId="power-rankings-roadmap-locked"
+                className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-white/10 px-4 py-3 text-sm font-bold text-white/60"
               >
-                {roadmapLoading
-                  ? t("powerRankingsPage.coach.generatingPlan")
-                  : t("powerRankingsPage.coach.generatePlan")}
-              </button>
+                <button
+                  type="button"
+                  onClick={() => onRoadmap(team)}
+                  disabled={roadmapLoading}
+                  className="rounded-2xl border border-white/10 px-4 py-3 text-sm font-bold text-white/75 transition-all hover:border-white/20 hover:text-white disabled:opacity-50"
+                >
+                  {roadmapLoading
+                    ? t("powerRankingsPage.coach.generatingPlan")
+                    : t("powerRankingsPage.coach.generatePlan")}
+                </button>
+              </PlanLockedButton>
             </div>
 
             {team.dynastyRoadmap ? (

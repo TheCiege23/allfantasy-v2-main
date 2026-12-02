@@ -12,6 +12,7 @@ import { buildLiveWaiverDecisionDeps } from '../waiver/deps'
 import { loadWaiverPool } from '../waiver/pool'
 import { loadWaiverCalibrationForLeague } from '../waiver/calibrationStore'
 import { createCommissionerOsLoaders } from '../commissioner-os'
+import { resolveCoreDepth } from '@/lib/core-app/corePaywall'
 // The inactive flag's graded record — the one loader the hub's flag also reads, so the two never disagree.
 import { loadInactiveFlagRecord } from '@/lib/commissioner-hub/inactiveFlagRecord'
 import { waiverEngineInputFrom } from '../waiver/engineInput'
@@ -109,6 +110,40 @@ function describeCommissionerAssessment(a: CommissionerHealthAssessment): string
   return parts.length > 0 ? parts.join(' · ') : null
 }
 
+/**
+ * 🛑 LEAGUE HEALTH IS PART OF AF COMMISSIONER (owner's decision 2026-11-28). Being the commissioner earns the
+ * VIEW; the plan earns the DEPTH, exactly as on the Commissioner OS pages (lib/commissioner-ui/commissionerOsDepth.ts
+ * reads the same `commissioner_depth`: AF Commissioner, or AF Supreme which includes it). Before this, the role
+ * alone opened it in Chimmy while the same health page drew a lock.
+ *
+ * A plan lock is its own `not_entitled` gap, told apart by `isLeagueHealthPlanLock`, because what Chimmy must
+ * SAY differs: a non-commissioner is told to ask their commissioner; a commissioner without the plan is told it
+ * is part of AF Commissioner or AF Supreme — never silence.
+ */
+export const LEAGUE_HEALTH_PLAN_LOCK_DETAIL =
+  "League health is part of AF Commissioner or AF Supreme, and this commissioner's plan does not include it."
+export const LEAGUE_HEALTH_UPGRADE_PATH = '/upgrade?plan=commissioner'
+
+export function isLeagueHealthPlanLock(gap: { reason?: string; detail?: string } | null | undefined): boolean {
+  return gap?.reason === 'not_entitled' && gap.detail === LEAGUE_HEALTH_PLAN_LOCK_DETAIL
+}
+
+function planLocked(): GroundedSlice<DecisionFact> {
+  return {
+    present: false,
+    value: null,
+    asOf: null,
+    servedFrom: null,
+    confidence: null,
+    conclusive: { ok: true },
+    gap: {
+      reason: 'not_entitled',
+      detail: LEAGUE_HEALTH_PLAN_LOCK_DETAIL,
+      remedy: `Upgrade to AF Commissioner or AF Supreme (${LEAGUE_HEALTH_UPGRADE_PATH}).`,
+    },
+  }
+}
+
 /** A slice that is absent because this user may not see it. Distinct from "we could not compute it". */
 function notEntitled(): GroundedSlice<DecisionFact> {
   return {
@@ -144,7 +179,10 @@ function notEntitled(): GroundedSlice<DecisionFact> {
  * `getCommissionerHubHealthForUser` runs TEN parallel queries and returns snapshots for every
  * league the user commissions. A single-league version would be cheaper and would duplicate all
  * ten — a rival to working code, which is the mistake this codebase records twice. So the cost is
- * accepted and paid for by the flag instead: `want.commissionerHealthDecision` defaults OFF.
+ * accepted and paid for by the flag instead: `want.commissionerHealthDecision` is set only on a
+ * `commissioner`-classified turn (`deriveWantFromIntent`), and the `get_league_health` tool reads the same
+ * slice on demand. (It said "defaults OFF" until the 2026-11-24 re-score — true of the raw flag, misleading
+ * about the chat, which turns it on for every commissioner question.)
  */
 export async function loadCommissionerHealthDecisionSlice(
   args: DecisionBridgeArgs,
@@ -170,6 +208,11 @@ export async function loadCommissionerHealthDecisionSlice(
   try {
     const access = await assertLeagueCommissioner(leagueId, userId, 'view')
     if (!access?.ok) return notEntitled()
+
+    // The plan, after the role and before any read (owner, 2026-11-28). Fails closed after launch, like every
+    // /core depth: a plan that cannot be resolved is no plan.
+    const depth = await resolveCoreDepth(userId, 'commissioner_depth').catch(() => null)
+    if (!depth?.unlocked) return planLocked()
 
     /*
      * Through Commissioner OS (2026-11-20): the same snapshot the hub builds — `getCommissionerHubHealthForUser`
@@ -327,6 +370,26 @@ export async function loadWaiverDecisionSlice(args: WaiverDecisionBridgeArgs): P
       // The engine's graded record — only in a redraft full-PPR NFL league; elsewhere nothing changes.
       loadWaiverCalibrationForLeague(leagueId),
     ])
+    /*
+     * 🛑 A PASTED YAHOO LEAGUE BELOW THE COVERAGE BAR: the pool is empty because nobody can be called
+     * available, not because the wire is bare — "every player is already rostered" would be false.
+     */
+    if (pool.declaredRostered && !pool.declaredRostered.verified) {
+      const { availabilityUnverifiedSentence } = await import('@/lib/core-app/foreignIdSpaceCopy')
+      return {
+        present: false,
+        value: null,
+        asOf: null,
+        servedFrom: null,
+        confidence: null,
+        conclusive: { ok: true },
+        gap: {
+          reason: 'not_synced',
+          detail: availabilityUnverifiedSentence(pool.declaredRostered.unmatched),
+          remedy: 'Check free agents on Yahoo directly; do not name anyone as available.',
+        },
+      }
+    }
     if (pool.availablePlayers.length === 0) {
       /*
        * Distinct from "no roster": the league resolved and the wire is empty after subtraction.

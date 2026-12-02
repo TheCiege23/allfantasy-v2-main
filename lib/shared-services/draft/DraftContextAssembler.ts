@@ -54,6 +54,7 @@ import { normalizeTeamAbbrev } from '@/lib/team-abbrev'
 import { picksUntilNextTurn, type ScoringWindow } from '@/lib/draft-helper/draftContextSignals'
 import { ownDraftSlot, planOwnNextPick, poolAtPlannedPick, type OwnPickPlan } from './planForOwnPick'
 import { projectionKey, projectionsFromPoolEntries } from '@/lib/draft-room/poolProjections'
+import { slotForOverall } from '@/lib/draft-order/pickOrder'
 
 /**
  * Real keeper-lock extraction (Phase 30) from DraftSession.keeperSelections
@@ -595,16 +596,16 @@ export function teamsAheadFromPicks(args: {
   currentOverall: number
   totalTeams: number
   snake: boolean
+  reversalRound?: number | null
 }): string[][] {
   const teams = Math.max(1, args.totalTeams)
   const own = args.picks.find((p) => args.ownIds.has(p.rosterId) && p.slot != null)
   if (!own || own.slot == null) return []
-  const ahead = picksUntilNextTurn({ currentOverall: args.currentOverall, targetSlot: own.slot, totalTeams: teams, snake: args.snake })
+  const ahead = picksUntilNextTurn({ currentOverall: args.currentOverall, targetSlot: own.slot, totalTeams: teams, snake: args.snake, reversalRound: args.reversalRound })
   const slots: number[] = []
   for (let overall = args.currentOverall; overall < args.currentOverall + ahead; overall++) {
-    const round = Math.ceil(overall / teams)
-    const inRound = ((overall - 1) % teams) + 1
-    const slot = args.snake && round % 2 === 0 ? teams - inRound + 1 : inRound
+    // The one rule (lib/draft-order/pickOrder.ts).
+    const slot = slotForOverall(overall, teams, { snake: args.snake, reversalRound: args.reversalRound })
     if (slot !== own.slot && !slots.includes(slot)) slots.push(slot)
   }
   return slots.map((slot) =>
@@ -684,6 +685,7 @@ export async function buildDraftDecisionContext(input: BuildDraftDecisionContext
         ownSlot: ownDraftSlot({ slotOrder: session.slotOrder, ownIds: ownPickIds, picks }),
         totalTeams,
         rounds: session.rounds ?? null,
+        reversalRound: session.thirdRoundReversal ? 3 : null,
       })
   const targetRound = plan?.round ?? round
   const targetPickInRound = plan?.pickInRound ?? pickInRound
@@ -703,6 +705,7 @@ export async function buildDraftDecisionContext(input: BuildDraftDecisionContext
       currentOverall: overallPick,
       totalTeams,
       snake: (session.draftType ?? 'snake') !== 'linear',
+      reversalRound: session.thirdRoundReversal ? 3 : null,
     }),
     adpEntries: adpResult.entries,
     poolByKey,

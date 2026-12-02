@@ -1,6 +1,7 @@
 'use client'
 
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { useMessages } from '@/components/i18n/useMessages'
 import { coreTriageMessages } from '@/lib/core-app/messages/coreTriage'
 
@@ -44,7 +45,7 @@ export function InfoTip({
   className?: string
   popClassName?: string
 }) {
-  const id = useId()
+  const id = useHydrationSafeId()
   const popover = useRef<HTMLSpanElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const anchor = useRef<{top: number; left: number} | null>(null)

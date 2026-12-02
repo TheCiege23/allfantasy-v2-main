@@ -16,6 +16,8 @@ export function resolveOverallForRoundSlot(params: {
   teamCount: number
   draftType: 'snake' | 'linear' | 'auction'
   thirdRoundReversal: boolean
+  /** Reversal at any round (step 4b); null = the 3RR flag decides. */
+  reversalRound?: number | null
 }): number | null {
   const startOverall = (params.round - 1) * params.teamCount + 1
   const endOverall = params.round * params.teamCount
@@ -24,7 +26,7 @@ export function resolveOverallForRoundSlot(params: {
       overall,
       teamCount: params.teamCount,
       draftType: params.draftType,
-      thirdRoundReversal: params.thirdRoundReversal,
+      thirdRoundReversal: params.thirdRoundReversal, reversalRound: params.reversalRound ?? null,
     })
     if (derivedSlot === params.slot) return overall
   }
@@ -37,6 +39,8 @@ export function computeUpcomingOwnedPicks(params: {
   teamCount: number
   draftType: 'snake' | 'linear' | 'auction'
   thirdRoundReversal: boolean
+  /** Reversal at any round (step 4b); null = the 3RR flag decides. */
+  reversalRound?: number | null
   slotOrder: SlotOrderEntry[]
   tradedPicks: TradedPickRecord[]
   ownerRosterId: string
@@ -49,7 +53,7 @@ export function computeUpcomingOwnedPicks(params: {
       overall,
       teamCount: params.teamCount,
       draftType: params.draftType,
-      thirdRoundReversal: params.thirdRoundReversal,
+      thirdRoundReversal: params.thirdRoundReversal, reversalRound: params.reversalRound ?? null,
     })
     const owner = resolvePickOwner(round, slot, params.slotOrder, params.tradedPicks)
     if (owner?.rosterId === params.ownerRosterId) {

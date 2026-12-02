@@ -1,16 +1,19 @@
 'use client'
 
+import { noScheduleYet } from '@/lib/league/scheduleState'
 import { isNativeGuillotineLeague } from '@/lib/guillotine/nativeGuillotineScreens'
 import { GuillotineStandingsScreen } from './NativeGuillotineScreens'
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import type { UserLeague } from '@/app/dashboard/types'
 import { allPlayShare, fitPlayoffFormatToLeague, fmt1, initialsOf, oddsTone, ordinal, powerOrder, readPlayoffFormat, streakTone } from '@/lib/league/native/nativeScreenModels'
 import { Card, ScreenHead, Segmented } from './NativeScreenParts'
+import { MessageManagerButton, useLeagueManagerContacts } from './MessageManagerButton'
 import { SideContestsCard } from './SideContestsCard'
 import { PayoutsCard } from './PayoutsCard'
 import { groupStandingsByDivision } from '@/lib/league/divisions/leagueDivisions'
 import { fetchRedraftPlayoffRuntime, type RedraftPlayoffRuntimeClient } from '@/lib/redraft/client'
-import { PLAYOFF_RACE_LABEL, bracketColumns, playoffRaceStatus } from '@/lib/league-media/redraftScreens'
+import { PaidBadge, usePaidTeamIds } from '@/components/league/dues/PaidBadge'
+import { PLAYOFF_RACE_LABEL, bracketColumns, playoffRaceStatus, projectedBracketColumns } from '@/lib/league-media/redraftScreens'
 import { RedraftBracket, RedraftScreen, useRedraftScreen } from './RedraftScreenParts'
 import { DynastyLotteryCard } from '@/components/dynasty/DynastyLotteryCard'
 import { usesDynastyBackground } from '@/lib/league-media/dynastyBackground'
@@ -43,13 +46,13 @@ type View = 'standings' | 'playoffs' | 'power'
 
 const record = (r: Row) => `${r.wins}–${r.losses}${r.ties ? `–${r.ties}` : ''}`
 
-export function NativeStandingsScreen(props: { league: UserLeague; isCommissioner: boolean; onSelectTab: (id: string) => void }) {
+export function NativeStandingsScreen(props: { league: UserLeague; isCommissioner: boolean; onSelectTab: (id: string) => void; teams?: ReadonlyArray<{ id: string; teamName: string }> }) {
   // Guillotine has no record and no playoffs: the table is who is still alive, then who was chopped.
   if (isNativeGuillotineLeague(props.league)) return <GuillotineStandingsScreen league={props.league} onSelectTab={props.onSelectTab} />
   return <HeadToHeadStandingsScreen {...props} />
 }
 
-function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab }: { league: UserLeague; isCommissioner: boolean; onSelectTab: (id: string) => void }) {
+function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab, teams }: { league: UserLeague; isCommissioner: boolean; onSelectTab: (id: string) => void; teams?: ReadonlyArray<{ id: string; teamName: string }> }) {
   const [view, setView] = useState<View>('standings')
   const [data, setData] = useState<StandingsData | null>(null)
   const [forecast, setForecast] = useState<Forecast[] | null>(null)
@@ -64,6 +67,8 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab }: { le
   // eliminated split — read only, and only claimed once the bracket is generated (playoffRaceStatus).
   const rd = useRedraftScreen(league)
   const [runtime, setRuntime] = useState<RedraftPlayoffRuntimeClient | null>(null)
+  // Who to message for each team row (no button on your own team or one with no AllFantasy manager).
+  const contactFor = useLeagueManagerContacts(league.id)
   useEffect(() => {
     if (!rd) return
     let cancelled = false
@@ -107,7 +112,16 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab }: { le
     return () => ac.abort()
   }, [league.id, season, week])
 
-  const rows = useMemo(() => [...(data?.standings ?? [])].sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999)), [data])
+  /*
+   * Before the first scored week the standings route has no rows, and the League page sat empty. Every team is
+   * listed at 0-0 instead (owner, 2026-11-28: "the league page is empty, it should show all the teams"), as
+   * Sleeper's pre-draft League tab does. Real standings replace it the moment a week is scored.
+   */
+  const rows = useMemo(() => {
+    const real = [...(data?.standings ?? [])].sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999))
+    if (real.length || !teams?.length) return real
+    return teams.map((t, i): Row => ({ rosterId: t.id, teamName: t.teamName, wins: 0, losses: 0, ties: 0, pointsFor: 0, pointsAgainst: 0, rank: i + 1, streak: null }))
+  }, [data, teams])
   // The format as the bracket runs it: a playoff size larger than the league is the whole league.
   const leagueSize = rows.length || (typeof league.teamCount === 'number' ? league.teamCount : null)
   const format = useMemo(
@@ -154,16 +168,26 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab }: { le
     return bracketColumns(runtime.bracket.rounds, (id) => names.get(id) ?? null, viewerRow ? viewerRow.seasonRosterId ?? viewerRow.rosterId : data?.viewerRosterId ?? null)
   }, [rd, runtime, data])
 
+  const projectedBracket = useMemo(() => {
+    if (!data?.scoredWeeks) return projectedBracketColumns(format, [], null)
+    const named = seeds.length ? seeds.map((sd) => sd.teamName) : rows.map((r) => r.teamName)
+    const viewerIndex = seeds.length
+      ? seeds.findIndex((sd) => sd.rosterId === data?.viewerRosterId)
+      : rows.findIndex((r) => r.rosterId === data?.viewerRosterId)
+    return projectedBracketColumns(format, named, viewerIndex >= 0 ? viewerIndex + 1 : null)
+  }, [data?.scoredWeeks, format, seeds, rows, data?.viewerRosterId])
+
+  const paidIds = usePaidTeamIds(league.id)
   const teamCell = (r: Row, i: number) => (
     <div className="nls-team">
-      <span className="nls-avatar" aria-hidden>{initialsOf(r.teamName)}</span>
+      <span className="af-paid-wrap"><span className="nls-avatar" aria-hidden>{initialsOf(r.teamName)}</span><PaidBadge show={paidIds.has(r.rosterId)} /></span>
       <strong>{r.teamName}</strong>
       {byes > 0 && i < byes ? <span className="nls-chip" data-tone="good">BYE</span> : null}
       {(() => {
         const st = race(r)
         return st ? <span className="nls-chip nls-rd-race" data-tone={st === 'eliminated' ? undefined : st === 'champion' ? 'accent' : 'good'} data-testid={`native-standings-race-${r.rosterId}`}>{PLAYOFF_RACE_LABEL[st]}</span> : null
       })()}
-      {r.rosterId === data?.viewerRosterId ? <span className="nls-sr">(your team)</span> : null}
+      {r.rosterId === data?.viewerRosterId ? <span className="nls-sr">(your team)</span> : <MessageManagerButton contact={contactFor(r.rosterId, r.seasonRosterId)} />}
     </div>
   )
 
@@ -192,8 +216,8 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab }: { le
         <ScreenHead eyebrow={scored ? `After week ${scored}` : `${season} season`} title="Rotisserie standings" />
         <div className="nls-cols">
           <section className="nls-card nls-card-flush" aria-label="Standings">
-            {!rows.length ? (
-              <p className="nls-empty">Standings appear once the first week is scored.</p>
+            {!rows.length && view !== 'playoffs' ? (
+              <p className="nls-empty">{noScheduleYet(league) ? 'Standings start after the draft.' : 'Standings appear once the first week is scored.'}</p>
             ) : (
               <>
                 <table className="nls-table">
@@ -239,7 +263,7 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab }: { le
     <RedraftScreen identity={rd}>
     <div className="nls" data-testid="native-standings-screen" data-rd-screen={rd ? 'standings' : undefined}>
       <ScreenHead eyebrow={scored ? `After week ${scored}` : `${season} season`} title="Standings & playoffs">
-        <Segmented label="Standings view" value={view} onChange={setView} options={[{ id: 'standings', label: 'Standings' }, { id: 'playoffs', label: 'Playoff picture' }, { id: 'power', label: 'Power rankings' }]} />
+        <Segmented label="Standings view" value={view} onChange={setView} options={[{ id: 'standings', label: 'Standings' }, { id: 'playoffs', label: 'Playoffs' }]} />
       </ScreenHead>
 
       {error ? <p className="nls-error" role="alert">{error}</p> : null}
@@ -249,7 +273,7 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab }: { le
         <div className="nls-cols">
           <section className="nls-card nls-card-flush" aria-label={view === 'power' ? 'Power rankings' : view === 'playoffs' ? 'Playoff picture' : 'Standings'}>
             {!rows.length ? (
-              <p className="nls-empty">Standings appear once the first week is scored.</p>
+              <p className="nls-empty">{noScheduleYet(league) ? 'Standings start after the draft.' : 'Standings appear once the first week is scored.'}</p>
             ) : view === 'standings' ? (
               <>
                 <table className="nls-table">
@@ -287,10 +311,16 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab }: { le
                     ))}
                   </tbody>
                 </table>
-                <p className="nls-table-note">
-                  {cut ? (rd ? `The labelled line is the playoff cut (top ${cut}). ` : `Cyan line = playoff cut (top ${cut}). `) : ''}Order and tiebreaks follow your league&apos;s settings.
-                  {!anyOdds ? ' Playoff odds appear after AF runs this week’s forecast.' : ''}
-                </p>
+                {/* Redraft labels its cut line in the table ("PLAYOFF LINE · TOP 6"), so its note only says what the
+                    table cannot (2026-11-24, the simplify pass): why the odds are missing. Other formats keep theirs. */}
+                {rd ? (
+                  !anyOdds ? <p className="nls-table-note">Playoff odds appear after AF runs this week’s forecast.</p> : null
+                ) : (
+                  <p className="nls-table-note">
+                    {cut ? `Cyan line = playoff cut (top ${cut}). ` : ''}Order and tiebreaks follow your league&apos;s settings.
+                    {!anyOdds ? ' Playoff odds appear after AF runs this week’s forecast.' : ''}
+                  </p>
+                )}
                 {divisionTables.length ? (
                   <div data-testid="native-standings-divisions">
                     {divisionTables.map((group) => (
@@ -311,9 +341,10 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab }: { le
                               <td data-align="left" className="nls-mono nls-muted">{r.divisionRank}</td>
                               <td data-align="left">
                                 <div className="nls-team">
-                                  <span className="nls-avatar" aria-hidden>{initialsOf(r.teamName)}</span>
+                                  <span className="af-paid-wrap"><span className="nls-avatar" aria-hidden>{initialsOf(r.teamName)}</span><PaidBadge show={paidIds.has(r.rosterId)} /></span>
                                   <strong>{r.teamName}</strong>
                                   {r.divisionRank === 1 ? <span className="nls-chip" data-tone="good">Leader</span> : null}
+                                  {r.rosterId === data.viewerRosterId ? null : <MessageManagerButton contact={contactFor(r.rosterId, r.seasonRosterId)} />}
                                 </div>
                               </td>
                               <td>{record(r)}</td>
@@ -335,31 +366,15 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab }: { le
               </>
             ) : view === 'playoffs' ? (
               <>
-                <table className="nls-table">
-                  <caption className="nls-sr">Playoff seeds</caption>
-                  <thead>
-                    <tr>
-                      <th scope="col" data-align="left">Seed</th>
-                      <th scope="col" data-align="left">Team</th>
-                      <th scope="col">W–L</th>
-                      <th scope="col" data-align="left">Odds</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(seeds.length
-                      ? seeds.map((s) => ({ seed: s.seed, row: rows.find((r) => r.rosterId === s.rosterId) ?? null, name: s.teamName }))
-                      : rows.slice(0, cut ?? Math.max(2, Math.floor(rows.length / 2))).map((r, i) => ({ seed: i + 1, row: r, name: r.teamName }))
-                    ).map((s, i) => (
-                      <tr key={`${s.name}-${i}`} data-viewer={s.row?.rosterId === data.viewerRosterId || undefined}>
-                        <td data-align="left" className="nls-mono">{s.seed ?? i + 1}</td>
-                        <td data-align="left">{s.row ? teamCell(s.row, i) : <strong>{s.name}</strong>}</td>
-                        <td>{s.row ? record(s.row) : '—'}</td>
-                        <td data-align="left">{s.row ? oddsCell(s.row) : '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <p className="nls-table-note">{seeds.length && !seedsProjected ? 'Seeds as set by the league.' : 'If the season ended today. Seeds lock when the commissioner sets them.'}</p>
+                {/*
+                  The bracket as the league's playoff settings will run it (owner, 2026-11-28, Sleeper's pre-draft
+                  bracket). Every seed is TBD until a week is scored; after that the seeds follow the standings and move
+                  after every week, until the playoffs are generated and the real bracket above takes over.
+                */}
+                <RedraftBracket columns={projectedBracket} />
+                <p className="nls-table-note" data-testid="native-standings-projected-note">
+                  {scored ? 'Seeds as the standings stand today; they update after every week.' : 'Seeds show as TBD until the first week is scored.'}
+                </p>
               </>
             ) : (
               <>
@@ -394,34 +409,22 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab }: { le
             )}
           </section>
 
-          <aside className="nls-aside" aria-label="Your playoff path">
-            <Card label="Your path" tone="accent">
-              {viewer ? (
-                viewerOdds ? (
-                  <>
-                    <div className="nls-big-odds">
-                      <b>{Math.round(viewerOdds.playoffProbability)}%</b>
-                      <span>playoff odds{byes > 0 ? ` · ${Math.round(viewerOdds.byeProbability)}% for a bye` : ''}</span>
-                    </div>
-                    <p>You are {ordinal(viewer.rank) ?? 'in the race'} at {record(viewer)}{cut ? `, with the top ${cut} making the playoffs` : ''}.</p>
-                  </>
-                ) : (
-                  <p>You are {viewer.rank ? `#${viewer.rank}` : 'in the race'} at {record(viewer)}. Playoff odds appear after AF runs this week&apos;s forecast.</p>
-                )
-              ) : (
-                <p>Your team&apos;s path appears here once you have a team in this league.</p>
-              )}
-            </Card>
-            <Card label="Playoff format">
-              <dl className="nls-dl">
-                <div><dt>Teams</dt><dd className="nls-mono">{format.playIn ? `${format.playIn.qualifiers} + play-in · ${format.playIn.games.map(([a, b]) => `#${a} v #${b}`).join(', ')}` : format.teams != null ? `${format.teams}${format.byes ? ` · ${format.byes} byes` : ''}` : 'League default'}</dd></div>
-                <div><dt>Weeks</dt><dd className="nls-mono">{format.startWeek != null ? (format.weeks ? `${format.startWeek} – ${format.startWeek + format.weeks - 1}` : `From ${format.startWeek}`) : 'League default'}</dd></div>
-                <div><dt>Reseeding</dt><dd>{format.reseed === true ? 'Each round' : format.reseed === false ? 'Fixed bracket' : 'League default'}</dd></div>
-                <div><dt>Consolation</dt><dd>{format.consolation === 'toilet_bowl' ? 'Toilet bowl' : format.consolation === 'consolation' ? 'Consolation bracket' : format.consolation === 'none' ? 'None' : 'League default'}</dd></div>
-              </dl>
-              {isCommissioner ? <button type="button" className="nl-text-link" onClick={() => onSelectTab('settings')}>Edit in Commissioner</button> : null}
-            </Card>
-            {/* Dynasty only: the upcoming rookie draft's lottery odds, Draft HQ's own numbers. */}
+          {/*
+            Sleeper pass 4 (owner, 2026-11-28): the side column held five cards. "Your path" repeated the table's own
+            odds column; the playoff format belongs with the Playoffs view; the rest are folded into one row.
+          */}
+          <aside className="nls-aside" aria-label="League extras">
+            {view === 'playoffs' ? (
+              <Card label="Playoff format">
+                <dl className="nls-dl">
+                  <div><dt>Teams</dt><dd className="nls-mono">{format.playIn ? `${format.playIn.qualifiers} + play-in · ${format.playIn.games.map(([a, b]) => `#${a} v #${b}`).join(', ')}` : format.teams != null ? `${format.teams}${format.byes ? ` · ${format.byes} byes` : ''}` : 'League default'}</dd></div>
+                  <div><dt>Weeks</dt><dd className="nls-mono">{format.startWeek != null ? (format.weeks ? `${format.startWeek} – ${format.startWeek + format.weeks - 1}` : `From ${format.startWeek}`) : 'League default'}</dd></div>
+                  <div><dt>Reseeding</dt><dd>{format.reseed === true ? 'Each round' : format.reseed === false ? 'Fixed bracket' : 'League default'}</dd></div>
+                  <div><dt>Lower bracket</dt><dd>{format.consolation === 'toilet_bowl' ? 'Toilet bowl' : format.consolation === 'consolation' ? 'Consolation bracket' : format.consolation === 'none' ? 'None' : 'League default'}</dd></div>
+                </dl>
+                {isCommissioner ? <button type="button" className="nl-text-link" onClick={() => onSelectTab('settings')}>Edit in Commissioner</button> : null}
+              </Card>
+            ) : null}
             {dynasty ? <DynastyLotteryCard leagueId={league.id} leagueName={league.name} /> : null}
             <SideContestsCard leagueId={league.id} />
             <PayoutsCard leagueId={league.id} />

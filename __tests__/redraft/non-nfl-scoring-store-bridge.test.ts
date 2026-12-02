@@ -12,7 +12,7 @@ const db = vi.hoisted(() => ({ league: { findFirst: vi.fn(), findUnique: vi.fn()
 vi.mock('@/lib/prisma', () => ({ prisma: db }))
 
 import { calculateScoreFromSportConfig } from '@/lib/redraft/scoringEngine'
-import { UI_SCORING_STORES, bridgeSportUiScoringStore } from '@/lib/redraft/uiScoringStoreBridge'
+import { UI_SCORING_STORES, bridgeSportUiScoringStore, uiScoringRowCounts } from '@/lib/redraft/uiScoringStoreBridge'
 import { getScoringCategories } from '@/lib/sportConfig'
 import { buildFullNhlScoringConfig } from '@/lib/nhl-scoring/NhlScoringPresets'
 import { buildFullScoringConfig as buildFullNbaScoringConfig } from '@/lib/nba-scoring/NbaScoringPresets'
@@ -77,6 +77,32 @@ describe('the scorer applies each sport’s panel store', () => {
   it('NCAAB: a steal at the panel’s 2', async () => {
     league('NCAAB', { ncaab_scoring_config: { rules: UI_DEFAULTS.NCAAB } })
     expect(await score({ stl: 1 })).toBe(2)
+  })
+
+  it('NCAAB: the AF default’s double-double (+1), triple-double (+2) and personal foul (-0.5) score', async () => {
+    league('NCAAB', { ncaab_scoring_config: { rules: UI_DEFAULTS.NCAAB } })
+    expect(await score({ dbl_dbl: 1 })).toBe(1)
+    expect(await score({ trpl_dbl: 1 })).toBe(2)
+    expect(await score({ pf: 2 })).toBe(-1)
+  })
+
+  it('NBA and NCAAB: a commissioner’s fouls, minutes, two-pointers and misses score', async () => {
+    const rules = { personal_foul: -1, minutes_played: 0.1, two_point_made: 2, two_point_missed: -0.5, three_point_missed: -0.5, free_throws_missed: -1 }
+    const line = { pf: 3, min: 30, fg2m: 5, fg2_miss: 4, fg3_miss: 2, ft_miss: 1 }
+    // -3 + 3 + 10 - 2 - 1 - 1
+    league('NBA', { nba_scoring_config: { rules, lastUpdatedBy: 'commissioner' } })
+    expect(await score(line)).toBe(6)
+    league('NCAAB', { ncaab_scoring_config: { rules, lastUpdatedBy: 'commissioner' } })
+    expect(await score(line)).toBe(6)
+  })
+
+  it('rows the feed cannot supply are marked as not counting; bridged rows are', () => {
+    expect(uiScoringRowCounts('NBA', 'personal_foul')).toBe(true)
+    expect(uiScoringRowCounts('NBA', 'technical_foul')).toBe(false)
+    expect(uiScoringRowCounts('NCAAB', 'twenty_plus_points_bonus')).toBe(false)
+    expect(uiScoringRowCounts('SOCCER', 'key_pass')).toBe(false)
+    expect(uiScoringRowCounts('SOCCER', 'goal')).toBe(true)
+    expect(uiScoringRowCounts('NFL', 'passing_td')).toBe(true)
   })
 
   it('SOCCER: a goalkeeper save and a penalty save at the panel’s values', async () => {

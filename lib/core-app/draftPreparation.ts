@@ -79,6 +79,7 @@ export type PreparationSession = {
   tradedPicks: unknown;
   keeperSelections: unknown;
   thirdRoundReversal: boolean;
+  reversalRound?: number | null;
   startedAt: Date | null;
   playerPool: string;
   draftModeLabel: string | null;
@@ -255,7 +256,7 @@ export async function getDraftPreparationData(
               count: 0,
               autopick: pref?.enabled
                 ? pref.mode === "ai_queue"
-                  ? "Chimmy queue autopick is enabled: it picks for you as soon as you are on the clock."
+                  ? "Chimmy Queue is on: as soon as you are on the clock, your queue goes first, then Chimmy picks for your team's needs."
                   : pref.mode === "draft_as_me"
                     ? "Draft like me is on: as soon as you are on the clock, your queue goes first, then Chimmy picks the way you draft."
                     : "Standard autopick is enabled: it picks for you as soon as you are on the clock, trying your live queue before fallback rules."
@@ -339,7 +340,7 @@ export async function getDraftPreparationData(
       teamCount: session.teamCount,
       rounds: session.rounds,
       draftType: session.draftType as DraftType,
-      thirdRoundReversal: session.thirdRoundReversal,
+      thirdRoundReversal: session.thirdRoundReversal, reversalRound: session?.reversalRound ?? null,
       tradedPicks: trades,
     }),
   }));
@@ -355,6 +356,7 @@ export async function getDraftPreparationData(
     session.rounds,
     session.draftType as DraftType,
     session.thirdRoundReversal,
+    session.reversalRound ?? null,
   );
   const keeperCosts = locks.map((k) => {
     const inv = inventories.find((i) => i.team.rosterId === k.rosterId);

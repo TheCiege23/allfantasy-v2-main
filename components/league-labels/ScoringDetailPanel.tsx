@@ -1,6 +1,7 @@
 'use client'
 
-import { useId, useState } from 'react'
+import { useState } from 'react'
+import { idPart, useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { customScoringStartingPoint, getScoringLabel, LABEL_DEFAULTS, type LabelSport } from '@/lib/league-labels/catalog'
 import { customScoringFields, customScoringValues, parseCustomOverrides, type CustomOverrides } from '@/lib/league-labels/customScoring'
 
@@ -38,7 +39,7 @@ export function ScoringDetailPanel({
   locked?: boolean
 }) {
   const label = getScoringLabel(scoringId)
-  const idBase = useId()
+  const idBase = useHydrationSafeId()
   const fields = customScoringFields(sport)
   const [drafts, setDrafts] = useState<Record<string, string>>(() =>
     Object.fromEntries(Object.entries(customScoringValues(sport, overrides)).map(([k, v]) => [k, String(v)])),
@@ -86,11 +87,11 @@ export function ScoringDetailPanel({
   return (
     <section
       className="mt-4 grid gap-5 rounded-2xl border border-white/10 bg-[#0e1018] p-4 sm:p-5 md:grid-cols-[minmax(0,300px)_1fr]"
-      aria-labelledby={`${idBase}-name`}
+      aria-labelledby={idPart(idBase, 'name')}
       data-testid="scoring-detail-panel"
     >
       <div className="flex min-w-0 flex-col gap-1.5">
-        <span id={`${idBase}-name`} className="text-xs font-bold uppercase tracking-[0.15em] text-[#ffd98a]">{label.name}</span>
+        <span id={idPart(idBase, 'name')} className="text-xs font-bold uppercase tracking-[0.15em] text-[#ffd98a]">{label.name}</span>
         <span className="text-xl font-extrabold text-white">{label.type === 'custom' ? 'Commissioner sets every value' : label.oneLine}</span>
         <span className="text-sm text-slate-300">Best for: {label.bestFor}</span>
         <span className="text-xs text-slate-400" data-testid="scoring-detail-note">{note}</span>
@@ -123,7 +124,7 @@ export function ScoringDetailPanel({
           <legend className="sr-only">Custom point values</legend>
           <div className="grid grid-cols-[1fr_auto] items-center gap-x-4">
             {fields.map((f) => {
-              const inputId = `${idBase}-${f.key}`
+              const inputId = idPart(idBase, `${f.key}`)
               const err = errors[f.key]
               return (
                 <div key={f.key} className="contents">

@@ -4,6 +4,7 @@ import { acceptedCoOwnerRosterId } from '@/lib/team-coowners/access'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
+import { loadCalledUpProspectIds } from '@/lib/devy/prospectCallUps'
 import { getRosterTemplateForLeague } from '@/lib/multi-sport/MultiSportRosterService'
 import { getFormatTypeForVariant } from '@/lib/sport-defaults/LeagueVariantRegistry'
 import { getCachedSleeperUserId, setCachedSleeperUserId } from '@/lib/league/sleeper-user-cache'
@@ -22,6 +23,7 @@ import { applyDailySportOutlook, isDayKey, loadDailySportOutlook } from '@/lib/p
 import { loadTaxiTenureView, type TaxiTenureView } from '@/lib/taxi/taxiMaxYears'
 import { isDynastyFamilyLeague } from '@/lib/redraft/offseason/dynastyFamily'
 import { afJson, readAfIntelligenceAccess } from '@/lib/core-app/afIntelligenceGate'
+import { fillStoredHeadshots } from '@/lib/player-media/fillStoredHeadshots'
 
 const SLEEPER = 'https://api.sleeper.app/v1' // db-first-exception: base URL constant, fetch calls use template literals
 const CACHE = { next: { revalidate: 300 } } as const
@@ -309,6 +311,26 @@ export async function GET(req: NextRequest) {
       // Priced with or without AF's learned factors per the viewer's plan (afJson reverts them as well).
       afIntelligence: (await readAfIntelligenceAccess(sessionUserId)).unlocked })
 
+    // Every sport but the NFL: the stored player photo where the roster row has none
+    // (lib/player-media/fillStoredHeadshots.ts). The NFL already carries its Sleeper headshot.
+    unifiedRoster = await fillStoredHeadshots(leagueSport, unifiedRoster)
+
+    // NBA: a commissioner's position changes (lib/league-eligibility). "PG,SF" seats him at either;
+    // the lineup save re-checks the same log server-side. A log that cannot be read leaves positions as listed.
+    if (String(leagueSport).toUpperCase() === 'NBA' && unifiedRoster.length > 0) {
+      try {
+        const { loadEffectivePositionStrings } = await import('@/lib/league-eligibility/positionEligibilityStore')
+        const effective = await loadEffectivePositionStrings(
+          leagueId,
+          unifiedRoster.map((p) => p.id),
+          new Map(unifiedRoster.map((p) => [p.id, p.position ?? null])),
+        )
+        if (effective.size) unifiedRoster = unifiedRoster.map((p) => (effective.has(p.id) ? { ...p, position: effective.get(p.id)! } : p))
+      } catch {
+        // Non-fatal, like the other roster enrichments above.
+      }
+    }
+
     // College rights bucket (Option B devy slice). DevyRights has no Prisma relation
     // to DevyPlayer, so join manually by devyPlayerId. Zero rows -> null so the
     // roster tab renders no section at all; a load failure also degrades to null
@@ -337,7 +359,7 @@ export async function GET(req: NextRequest) {
     // C2C campus lineup (lib/c2c/campusLineup.ts): native football C2C only, null everywhere else.
     // A load failure degrades to null (logged) rather than blocking the roster.
     const campus: CampusLineupView | null = await loadCampusLineupView(prisma, {
-      league: { id: league.id, platform: league.platform, sport: league.sport, leagueVariant: league.leagueVariant },
+      league: { id: league.id, platform: league.platform, sport: league.sport, leagueVariant: league.leagueVariant, leagueType: league.leagueType, settings: league.settings },
       playerData: roster.playerData,
       redraftRosterId: roster.redraftRosterId ?? null,
     }).catch((e: unknown) => {
@@ -347,7 +369,7 @@ export async function GET(req: NextRequest) {
 
     // Daily-lineup leagues: the week day by day, for the lineup screen's day picker (null otherwise).
     let dailyLineups: DailyLineupView | null = null
-    if (resolveWriteAuthority(league.platform) === 'NATIVE' && roster.redraftRosterId) {
+    if (resolveWriteAuthority(league) === 'NATIVE' && roster.redraftRosterId) {
       const redraftRosterId = roster.redraftRosterId
       // The scoring calendar's week and year, the ones the matchup is scored under.
       dailyLineups = await prisma.redraftRoster
@@ -372,7 +394,7 @@ export async function GET(req: NextRequest) {
     // dynasty-family leagues with a taxi squad only; a load failure leaves the badges off.
     let taxiTenure: TaxiTenureView | null = null
     if (
-      resolveWriteAuthority(league.platform) === 'NATIVE' &&
+      resolveWriteAuthority(league) === 'NATIVE' &&
       isDynastyFamilyLeague(league) &&
       (slotLimits?.taxi ?? 0) > 0 &&
       unifiedRoster.length > 0
@@ -382,6 +404,16 @@ export async function GET(req: NextRequest) {
         return null
       })
     }
+
+    // MLB/NHL/SOCCER prospects who have been called up (lib/devy/prospectCallUps.ts): the lineup screen flags them and
+    // offers a one-tap promote off the taxi squad. Native dynasty only; a failure leaves the flag off.
+    const calledUpProspects =
+      resolveWriteAuthority(league) === 'NATIVE' && isDynastyFamilyLeague(league) && unifiedRoster.length > 0
+        ? await loadCalledUpProspectIds(prisma, String(league.sport ?? ''), unifiedRoster.map((r) => r.id)).catch((e: unknown) => {
+            console.warn('[league/roster] called-up prospects failed', { leagueId, error: e instanceof Error ? e.message : String(e) })
+            return [] as string[]
+          })
+        : []
 
     // Survivor's canonical roster already contains provider-backed player metadata. Preserve it
     // when optional normalized enrichment is unavailable or has no row for a native player.
@@ -397,6 +429,7 @@ export async function GET(req: NextRequest) {
       source: 'db' as const,
       rosterId: roster.id,
       taxiTenure,
+      calledUpProspects,
       // Sent back with a save (`expectedLineupVersion`); see lib/roster/lineupVersion.ts.
       lineupVersion: lineupVersionOf(roster.playerData),
       dailyLineups,
@@ -437,7 +470,7 @@ export async function GET(req: NextRequest) {
       },
       // Lets the client label the save control ("Save shadow lineup") before the user commits,
       // rather than only correcting the story in the success toast afterwards.
-      writeAuthority: buildWriteAuthorityEnvelope('lineup', league.platform),
+      writeAuthority: buildWriteAuthorityEnvelope('lineup', league),
     })
   }
 
@@ -622,7 +655,7 @@ export async function GET(req: NextRequest) {
     // of Sleeper's own roster rather than the AF twin, so shadow lineup editing is not offered
     // here. See `docs/league/SHADOW_LEAGUES.md` — closing that gap is follow-up work, not a
     // write-back feature.
-    writeAuthority: buildWriteAuthorityEnvelope('lineup', league.platform),
+    writeAuthority: buildWriteAuthorityEnvelope('lineup', league),
   })
 }
 

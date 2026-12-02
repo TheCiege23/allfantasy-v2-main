@@ -32,6 +32,8 @@ import { getCategoryPresetDefinitions } from '@/lib/category-scoring'
 import { nativeCategoryScoringContext } from '@/lib/category-scoring/nativeCategoryScoringContext'
 import type { CategoryDefinition } from '@/lib/category-scoring/types'
 import { rosteredIdsOf } from './ncaafRedraftContext'
+import { prospectIdsOnRosters, withCalledUpProspects } from './calledUpProspectIndex'
+import { bridgeRosterIdsToGameLogIds } from '@/lib/redraft/rosterGameLogIdBridge'
 import { categoryList, categoryPerGameValues, groupedCategoryValues } from './sportCategoryValue'
 import { isPitchingCategory, isPitchingSlot, MLB_CLUBS, MLB_REGULAR_SEASON_GAMES, toTeamGameLines } from './mlbTeamGame'
 import { toNhlTeamGameLines } from './nhlTeamGame'
@@ -54,7 +56,7 @@ import {
   type PointsGradedSport,
   type SportPointsContext,
 } from './sportPointsValue'
-import { FULL_SEASON_GAMES, isDynastyGradedSport, isDynastyLeagueType } from './sportDynastyValue'
+import { FULL_SEASON_GAMES, gradesFiveSeasons, isDynastyGradedSport } from './sportDynastyValue'
 
 /**
  * What a daily-sport points grade is priced from, read once per league — or once per request with no
@@ -329,7 +331,7 @@ export async function loadSportPointsBase(args: {
       for (const player of finished.ctx.board) player.tradeMarket = adjustments.get(player.id)
     }
   }
-  if (!finished.ok || !league || !isDynastyGradedSport(sport) || !isDynastyLeagueType(league.leagueType)) return finished
+  if (!finished.ok || !league || !isDynastyGradedSport(sport) || !gradesFiveSeasons(league.leagueType, sport)) return finished
   const boardIds = finished.ctx.board.map((p) => p.id)
   const nextDraftYear = nextRookieDraftYear(league, season, games.games, FULL_SEASON_GAMES[sport])
   if (sport === 'NCAAB') {
@@ -890,6 +892,13 @@ async function finishBoard(args: {
   const requireProviderId = sport === 'SOCCER' && league?.platform?.trim().toLowerCase() === 'fantrax'
   if (league) {
     rosterIndex = indexBoard(board, rosterProvider ? 'provider' : true)
+    // A called-up prospect (`fantrax:` / `apifootball:` on a native roster) is priced as the pro he now is, through the
+    // bridge scoring already uses (calledUpProspectIndex.ts). Native rosters only; a failed read changes nothing.
+    const prospectIds = rosterProvider ? [] : prospectIdsOnRosters(args.rosterRows.flatMap((r) => rosteredIdsOf(r.playerData)))
+    if (prospectIds.length > 0) {
+      const bridge = await bridgeRosterIdsToGameLogIds(prisma as never, [sport], prospectIds).catch(() => null)
+      if (bridge) rosterIndex = withCalledUpProspects(rosterIndex, board, bridge).index
+    }
     const rostered = args.projectionOnly ? [] : [...new Set(args.rosterRows.flatMap((r) => rosteredIdsOf(r.playerData)))]
     if (args.campusOnly && rostered.length === 0) return { ok: false, reason: 'No verified Campus roster IDs are saved.', valuationGap: 'unresolved_player' }
     if (rostered.length > 0) {

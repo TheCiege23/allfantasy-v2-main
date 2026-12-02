@@ -5,6 +5,7 @@
  * Prefer unified `/invite/accept?code=...` for new invite links; this page remains for existing URLs.
  */
 
+import { sportDisplayName } from '@/lib/league-settings-hub/sportProfile'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -237,7 +238,7 @@ export default function JoinLeagueInvitePage() {
                 </>
               )}
               <p className={zombie ? 'text-sm text-slate-300' : 'mt-3 text-sm text-slate-300'}>
-                {invite.sport} league with {invite.teamCount ?? invite.teams.length} teams. Sign in or create your account to claim your team.
+                {sportDisplayName(invite.sport) ?? invite.sport} league with {invite.teamCount ?? invite.teams.length} teams. Sign in or create your account to claim your team.
               </p>
               <div className="mt-8 grid gap-3 sm:grid-cols-2">
                 <Link
@@ -284,7 +285,7 @@ export default function JoinLeagueInvitePage() {
                   <h1 className="mt-5 text-3xl font-black text-white sm:text-4xl">{invite.leagueName ?? 'Join this league'}</h1>
                 )}
                 <p className="mt-3 text-sm text-slate-300">
-                  Pick the team that belongs to you in this {invite.sport} league. Imported placeholders are matched against your linked platform identity first.
+                  Pick the team that belongs to you in this {sportDisplayName(invite.sport) ?? invite.sport} league. Imported placeholders are matched against your linked platform identity first.
                 </p>
               </div>
 

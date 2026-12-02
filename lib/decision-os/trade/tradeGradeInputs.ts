@@ -31,8 +31,16 @@ type PendingLike = {
   faabAmount?: number
 }
 
-/** A Sleeper/Yahoo pending-offer asset (`PendingTradeAsset`). */
-export function gradeInputsFromPending(assets: ReadonlyArray<PendingLike>, provider?: 'sleeper' | 'yahoo'): GradeInputs {
+/**
+ * A Sleeper/Yahoo pending-offer asset (`PendingTradeAsset`).
+ *
+ * ⚠ `espn` IS ACCEPTED AND CARRIES NO PROVIDER IDENTITY. An ESPN player id is not a Sleeper id (ESPN
+ * 12483 is Matthew Stafford, Sleeper 12483 is Jack Bech), and this shape has no crosswalk; ESPN offers
+ * are graded from resolved identities in `lib/provider-trades/espnOfferView.ts`. Here an ESPN asset is
+ * priced by name alone, never under another provider's id space.
+ */
+export function gradeInputsFromPending(assets: ReadonlyArray<PendingLike>, providerArg?: 'sleeper' | 'yahoo' | 'espn'): GradeInputs {
+  const provider = providerArg === 'espn' ? undefined : providerArg
   const out: GradeInputs = { assets: [], unpriceable: [] }
   for (const a of assets) {
     if (a.faabAmount != null) {
@@ -143,7 +151,9 @@ export function gradeInputsFromNativeItems(
       const year = num(meta.pickSeason ?? meta.season) ?? (ref ? Number(ref[1]) : null)
       const round = num(meta.pickRound ?? meta.round) ?? (ref ? Number(ref[2]) : null)
       const draftSide = item.itemReference?.startsWith('fdp:') && ref ? 'canton' : c2cDraftSide(meta.pickSide) ?? parsePickLabel(str(meta.pickLabel ?? meta.label) ?? '')?.draftSide
-      if (year && round) out.assets.push({ kind: 'pick', year, round, ...(draftSide ? { draftSide } : {}) })
+      // A devy-draft pick buys a college prospect, not an NFL rookie: say so, or it prices on the rookie chart.
+      const pool = type === 'devy_pick' ? ({ pool: 'devy' } as const) : {}
+      if (year && round) out.assets.push({ kind: 'pick', year, round, ...(draftSide ? { draftSide } : {}), ...pool })
       // Named by its label, never by its id: a row id in a sentence tells a manager nothing.
       else out.unpriceable.push(str(meta.pickLabel ?? meta.label) ?? 'a draft pick with no season or round on file')
       continue

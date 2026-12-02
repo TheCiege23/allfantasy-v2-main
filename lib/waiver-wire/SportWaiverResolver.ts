@@ -38,11 +38,23 @@ export function getPositionFiltersForSport(sport: string | null | undefined, for
 }
 
 /** Filter waiver player by position filter (supports IDP groups: Offense, DL, DB, IDP FLEX). */
+const SPELLED_OUT_POSITIONS: Record<string, string[]> = {
+  GOALKEEPER: ["GKP", "GK"],
+  DEFENDER: ["DEF", "D"],
+  MIDFIELDER: ["MID", "M"],
+  FORWARD: ["FWD", "F"],
+  ATTACKER: ["FWD"],
+  GUARD: ["G"],
+  CENTER: ["C"],
+}
+
 export function waiverPositionMatches(playerPosition: string | null, positionFilter: string): boolean {
   if (!positionFilter || positionFilter === "ALL") return true
   const pos = (playerPosition ?? "").toUpperCase()
   const filter = positionFilter.toUpperCase()
   if ((filter === "GK" && pos === "GKP") || (filter === "GKP" && pos === "GK")) return true
+  // A spelled-out position (soccer's feed: "Defender", "Midfielder"…) matches its abbreviated filter (2026-11-29).
+  if ((SPELLED_OUT_POSITIONS[pos] ?? []).includes(filter)) return true
   if (filter === "OFFENSE") return ["QB", "RB", "WR", "TE", "K", "DST"].includes(pos)
   if (filter === "DL") return ["DE", "DT"].includes(pos)
   if (filter === "DB") return ["CB", "S", "SS", "FS"].includes(pos)

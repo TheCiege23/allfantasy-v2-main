@@ -94,7 +94,7 @@ export async function renewNativeRedraft(input: Input) {
     await tx.redraftLeagueTrade.updateMany({ where: { leagueId: league.id, status: 'pending' }, data: { status: 'cancelled', processedAt: new Date(), notes: note } })
     const draft = await tx.draftSession.create({ data: { leagueId: league.id, status: 'pre_draft', sessionKind: 'live', sportType: completed.sport,
       draftType: oldDraft?.draftType ?? 'snake', rounds: oldDraft?.rounds ?? [...config.starterCapacities.values()].reduce((sum, n) => sum + n, config.benchSlots),
-      teamCount: league.rosters.length, timerSeconds: oldDraft?.timerSeconds ?? 120, thirdRoundReversal: oldDraft?.thirdRoundReversal ?? false,
+      teamCount: league.rosters.length, timerSeconds: oldDraft?.timerSeconds ?? 120, thirdRoundReversal: oldDraft?.thirdRoundReversal ?? false, reversalRound: oldDraft?.reversalRound ?? null,
       cpuAutoPick: oldDraft?.cpuAutoPick ?? true, aiAutoPick: oldDraft?.aiAutoPick ?? false,
       auctionBudgetPerTeam: oldDraft?.auctionBudgetPerTeam,
       alphabeticalSort: oldDraft?.alphabeticalSort, playerPool: 'all', draftModeLabel: 'standard',

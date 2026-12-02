@@ -57,7 +57,9 @@ export function SalaryCapSpecialtyHome({
   // A year's commitment is its contracts plus its dead money (FutureCapProjectionService keeps them apart).
   const committedIn = (y: { totalCapHit: number; deadMoney: number }) => y.totalCapHit + Math.max(0, y.deadMoney)
   const maxCol = Math.max(1, ...projection.map((y) => Math.max(y.capCeiling, committedIn(y))))
-  const phase = cfg.offseasonPhase ?? 'in_season'
+  // No phase stored means in season once the league has contracts; a league with none yet has not drafted, and calling
+  // it 'in season' was wrong (2026-11-23).
+  const phase = cfg.offseasonPhase ?? (summary.contracts.length ? 'in_season' : null)
   const dead = summary.deadContracts ?? []
 
   const rules = [
@@ -83,9 +85,11 @@ export function SalaryCapSpecialtyHome({
           cfg.mode === 'bestball' ? 'Salary cap best ball' : 'Salary cap dynasty',
           lg?.teamCount ? `${lg.teamCount} teams` : null,
         ].filter((c): c is string => Boolean(c))}
-        title={lg?.name || 'Salary Cap League'}
+        // The league name is already in the workspace header (and a long one ran to five lines here).
+        title="Your salary cap"
         headline={bar ? `${money(bar.committed)} of ${money(ceiling)} committed` : 'Join a team to see your cap.'}
-        blurb="Every player has a salary and a contract length. Stay under the cap, plan for next year, and pay dead money when you cut someone early."
+        // No blurb (2026-11-24, the simplify pass): the headline, the cap bar and the contracts under it say
+        // what a salary cap is with this team's own numbers. "Format rules FAQ" teaches the format.
         actions={[
           { label: 'Contracts', onClick: onOpenContracts, primary: true },
           { label: 'Free-agent bids', onClick: onOpenBid, testId: 'salary-open-bid' },
@@ -263,7 +267,8 @@ export function SalaryCapSpecialtyHome({
         }
         rail={
           <>
-            <SpecialtyCard label="Offseason calendar" testId="salary-offseason">
+            {/* In season the calendar is reference, so it folds (2026-11-24); in the offseason it is the live schedule and stays open. */}
+            <SpecialtyCard label="Offseason calendar" testId="salary-offseason" fold={phase === 'in_season'}>
               <ul className={spStyles.feed}>
                 {OFFSEASON_STEPS.filter(
                   (step) => (step.phase !== 'extension' || cfg.extensionsEnabled) && (step.phase !== 'tag' || cfg.franchiseTagEnabled) && (step.phase !== 'rollover' || cfg.rolloverEnabled),
@@ -285,9 +290,8 @@ export function SalaryCapSpecialtyHome({
                   </li>
                 ))}
               </ul>
-              {phase === 'in_season' ? <p className={spStyles.empty}>In season — the offseason steps run in this order.</p> : null}
             </SpecialtyCard>
-            <SpecialtyCard label="Cap rules">
+            <SpecialtyCard label="Cap rules" testId="salary-cap-rules" fold>
               <SpecialtyRules rules={rules} />
             </SpecialtyCard>
             <SpecialtyCard label="Latest">

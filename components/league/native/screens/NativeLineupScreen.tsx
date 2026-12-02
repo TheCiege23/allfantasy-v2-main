@@ -1,6 +1,8 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { TeamFuturePicks } from '@/components/league/TeamFuturePicks'
+import { isDynastyLeague } from '@/lib/league/isDynastyLeague'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import {
   DndContext,
@@ -35,13 +37,17 @@ import { useLeagueRealtimeRefresh } from '@/hooks/useLeagueRealtimeRefresh'
 import { fmt1, formatRecord, optimalLineupListsRespectingLocks, ordinal, projectedTotal } from '@/lib/league/native/nativeScreenModels'
 import { slotCategory } from '@/lib/league-runtime/redraftSlotType'
 import type { DailyLineupDay, DailyLineupView } from '@/lib/redraft/dailyLineupView'
-import { Card, InjuryFlag, PosPill, ScreenHead, Segmented, OpponentRankChip, PlayerAvatar, WeatherChip, useNativePlayerCard } from './NativeScreenParts'
+import { lockRowLabel } from '@/lib/league/native/lockRowLabel'
+import { Card, InjuryFlag, PosPill, ScreenHead, Segmented, OpponentRankChip, PlayerAvatar, PlayerNameButton, WeatherChip, useNativePlayerCard } from './NativeScreenParts'
+import { WeekByPlayerCard } from './WeekByPlayerCard'
+import { GoalieStartChip, useGoalieStarts } from './GoalieStartChip'
+import { weekByPlayer } from '@/lib/league/native/weekByPlayer'
 import { AutoBenchByeToggle } from './AutoBenchByeToggle'
 import { MyTeamAutomations } from './MyTeamAutomations'
 import { AutomaticChangesLog } from '@/components/league/AutomaticChangesLog'
 import { WelcomeBackCard } from '@/components/league/WelcomeBackCard'
 import { SLEEPER_PROJECTION_SOURCE, SLEEPER_PROJECTION_TITLE } from '@/lib/redraft/nflRosterOutlookModel'
-import { AF_FORM_PROJECTION_EXPLAINER, AF_FORM_PROJECTION_SOURCE, AF_POSITION_RANK_TITLE } from '@/lib/projections/dailySportFormLabels'
+import { AF_FORM_PROJECTION_EXPLAINER, AF_FORM_PROJECTION_SOURCE, AF_POSITION_RANK_TITLE, readablePositionRank } from '@/lib/projections/dailySportFormLabels'
 import { buildOfflineLineupSnapshot, readOfflineLineupSnapshot, saveOfflineLineupSnapshot, snapshotAgeLabel, type OfflineLineupSnapshot } from '@/lib/pwa/offlineLineupSnapshots'
 import {
   OFFLINE_LINEUP_SYNC_EVENT,
@@ -54,6 +60,8 @@ import {
   type QueuedLineupEdit,
 } from '@/lib/pwa/offlineLineupQueue'
 import { OfflineLineupSnapshotView } from './OfflineLineupSnapshotView'
+import { TeamWeekCard, useTeamWeek } from './TeamWeekCard'
+import { nativeLeaguePhase } from '@/lib/league/nativeLeagueNavigation'
 import { dailyOffDayIds, isOnBye } from '@/lib/league-media/redraftScreens'
 import { RedraftBadge, RedraftScreen, useRedraftScreen } from './RedraftScreenParts'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
@@ -102,6 +110,8 @@ type DbRoster = {
    * limit) and each taxi player's completed seasons on one. Absent outside a native dynasty league.
    */
   taxiTenure?: { maxYears: number | null; seasonsUsed: Record<string, number> } | null
+  /** MLB/NHL Fantrax prospects and SOCCER youth now on a pro roster (lib/devy/prospectCallUps.ts); absent elsewhere. */
+  calledUpProspects?: string[] | null
 }
 /** Absent `irRules` (older server): only explicit IR designations qualify, never a league option. */
 const STRICT_IR_RULES: IrRules = { irAllowOut: false, irAllowCovid: false, irAllowSuspended: false, irAllowNA: false, irAllowDNR: false, irAllowDoubtful: false }
@@ -171,10 +181,10 @@ function SlotTapButton({ picked, label, disabled, onTap, children }: { picked: b
 }
 
 /** The player cell: a button while the lineup is editable, so a row is one tap target on a phone. */
-function PlayerCell({ tappable, picked, label, disabled, onTap, children }: { tappable: boolean; picked: boolean; label: string; disabled: boolean; onTap: () => void; children: ReactNode }) {
+function PlayerCell({ tappable, picked, label, disabled, onTap, refAttrs, children }: { tappable: boolean; picked: boolean; label: string; disabled: boolean; onTap: (origin: HTMLElement) => void; refAttrs?: Record<string, string>; children: ReactNode }) {
   if (!tappable) return <div className="nls-player">{children}</div>
   return (
-    <button type="button" className="nls-player nls-tap" aria-pressed={picked} aria-label={label} disabled={disabled} onClick={onTap} data-testid="lineup-tap">
+    <button type="button" className="nls-player nls-tap" aria-pressed={picked} aria-label={label} disabled={disabled} onClick={(e) => onTap(e.currentTarget)} data-testid="lineup-tap" {...refAttrs}>
       {children}
     </button>
   )
@@ -210,16 +220,27 @@ function gameLine(p: DisplayPlayerRecord | undefined): string {
   else if (p.gameClock) bits.push(p.gameClock)
   else {
     const k = kickoff(p)
-    if (k) bits.push(k.toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }))
+    if (k) bits.push(kickoffLabel(k))
   }
   return bits.join(' · ')
 }
 
-/** The game line, with the player's own club hidden on a phone when its crest is already on his picture. */
+/**
+ * "Fri 7:30 PM": the start in the reader's own time zone, as Sleeper shows it. The zone name was dropped
+ * (polish pass, 2026-12-01): it is always the reader's own, and "EST" pushed the line to wrap on a phone.
+ */
+function kickoffLabel(k: Date): string {
+  return k.toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+}
+
+/**
+ * The game line, without the player's own club when his picture already carries it (the crest, or the club's
+ * letters as the corner chip): every size, not only a phone (polish pass, 2026-12-01: "KC · vs SF" beside a KC badge).
+ */
 function gameLineNode(p: DisplayPlayerRecord | undefined, crestShown: boolean): ReactNode {
   const line = gameLine(p)
-  if (!line || !crestShown || !p?.team || !p.teamLogoUrl || !line.startsWith(`${p.team} · `)) return line
-  return <><span data-long>{p.team} · </span>{line.slice(p.team.length + 3)}</>
+  if (!line || !crestShown || !p?.team || !line.startsWith(`${p.team} · `)) return line
+  return line.slice(p.team.length + 3)
 }
 
 /** `2026-10-20` → `Tue 20`, read as the calendar day it names (not shifted by the viewer's zone). */
@@ -227,10 +248,12 @@ function dayLabel(day: string): string {
   return new Date(`${day}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', timeZone: 'UTC' })
 }
 
-/** NBA / NHL / MLB: "C12" beside the name — rank within position by season points in this league's scoring. */
+/** NBA / NHL / MLB: "#12 C" beside the name — rank within position by season points in this league's scoring. */
 function RankTag({ p }: { p: DisplayPlayerRecord | undefined }) {
-  if (!p?.positionRankLabel) return null
-  return <span className="nls-player-pos" title={AF_POSITION_RANK_TITLE} data-testid={`lineup-position-rank-${p.id}`}> {p.positionRankLabel}</span>
+  const label = readablePositionRank(p?.positionRankLabel)
+  if (!p || !label) return null
+  // One unit: "#18" and "PG" never split across lines on a phone.
+  return <span className="nls-player-pos" style={{ whiteSpace: 'nowrap' }} title={AF_POSITION_RANK_TITLE} data-testid={`lineup-position-rank-${p.id}`}> {label}</span>
 }
 
 /** "Bye 7": the club's bye week, left off in the bye week itself (the game line already says so). */
@@ -258,9 +281,13 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
   const [saving, setSaving] = useState(false)
   const [move, setMove] = useState<Move | null>(null)
   const openCard = useNativePlayerCard(league.sport)
+  // This week, Sleeper-style: the team's score, projection, opponent and win chance, and each starter's points.
+  const teamWeek = useTeamWeek(league.id, league.season)
+  // NHL: each goalie's next start — projected from recent starts, "in net" once his game is on.
+  const goalieStart = useGoalieStarts(String(league.sport ?? '').toUpperCase() === 'NHL')
+  const isGoalie = (p: { position?: string | null } | undefined) => String(p?.position ?? '').toUpperCase() === 'G'
   /** Tap to swap: the first tap, waiting for the second. */
   const [picked, setPicked] = useState<LineupTap | null>(null)
-  const [tab, setTab] = useState<'lineup' | 'roster'>('lineup')
   const [pendingClaims, setPendingClaims] = useState<number | null>(null)
   const [nextRunAt, setNextRunAt] = useState<string | null>(null)
   const [faabBudget, setFaabBudget] = useState<number | null>(null)
@@ -272,7 +299,7 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
   const [offlineSince, setOfflineSince] = useState<string | null>(null)
   /** A lineup change kept on this device and not yet accepted by the server (lib/pwa/offlineLineupQueue.ts). */
   const [pendingEdit, setPendingEdit] = useState<QueuedLineupEdit | null>(null)
-  const copy =useMemo(() => writeAuthorityCopy('lineup', league.platform), [league.platform])
+  const copy =useMemo(() => writeAuthorityCopy('lineup', { platform: league.platform, settings: league.settings ?? null }), [league.platform, league.settings])
   /** Only the newest load may land: switching days quickly must not let an older day's answer win. */
   const loadSeq = useRef(0)
 
@@ -392,6 +419,7 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
   const offDay = useMemo(() => (rd && data?.dailyLineups ? dailyOffDayIds(data.unifiedRoster as Array<{ id: string; periodOpponent?: string | null }> | undefined) : new Set<string>()), [rd, data])
   const slots = useMemo(() => data?.starterSlots ?? [], [data])
   const daily = data?.dailyLineups ?? null
+  const weekRows = useMemo(() => weekByPlayer(daily), [daily])
   const weekLock = useMemo(
     () =>
       data?.leagueWeek
@@ -400,8 +428,19 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
     [data?.leagueWeek, league.sport, now, daily],
   )
   // Daily leagues: the day being looked at. Only today is edited; a save applies to today and every later day.
-  const viewDay: DailyLineupDay | null = daily ? daily.days.find((d) => d.day === (pickedDay ?? daily.today)) ?? daily.days.find((d) => d.status === 'today') ?? null : null
-  const viewingOtherDay = Boolean(viewDay && viewDay.status !== 'today')
+  // A week that has not started yet (a league drafted mid-season starts at the next week) opens on its
+  // first day, which is edited: a save made before the week decides every day of it from the first.
+  const weekNotStarted = Boolean(daily && daily.days.length && daily.days.every((d) => d.status === 'future'))
+  const fallbackDay = daily ? (daily.days.find((d) => d.status === 'today') ?? (weekNotStarted ? daily.days[0] : daily.days[daily.days.length - 1]) ?? null) : null
+  const viewDay: DailyLineupDay | null = daily ? daily.days.find((d) => d.day === (pickedDay ?? daily.today)) ?? fallbackDay : null
+  const editsFirstDay = weekNotStarted && Boolean(viewDay && viewDay.day === daily?.days[0]?.day)
+  const viewingOtherDay = Boolean(viewDay && viewDay.status !== 'today' && !editsFirstDay)
+  // Today outside the week: ask for the shown day's games and projections, not today's (often none).
+  const fallbackDayKey = fallbackDay?.day ?? null
+  const todayInWeek = Boolean(daily?.days.some((d) => d.status === 'today'))
+  useEffect(() => {
+    if (!pickedDay && fallbackDayKey && !todayInWeek) setPickedDay(fallbackDayKey)
+  }, [pickedDay, fallbackDayKey, todayInWeek])
   // The server's lock (resolveFullLineupLockContext) is the rule: per player, from the schedule, in every
   // sport. The time-of-day guess below is only for a payload without one — re-applying it locked every
   // player from Sunday 1 PM ET, so a Sunday-night starter could not be swapped before his game.
@@ -664,23 +703,26 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
   const record = formatRecord({ wins: userTeam.wins, losses: userTeam.losses, ties: userTeam.ties })
   const place = ordinal(userTeam.currentRank)
   const startersProj = lists ? projectedTotal(lists.starters, players) : null
-  // Headshots and crests are drawn when the roster carries any; a sport with none keeps its plain rows.
-  const showMedia = Object.values(players).some((p) => p.headshotUrl || p.teamLogoUrl)
+  // Headshots and crests on every sport: a row with no image still gets initials and its club's
+  // abbreviation in the crest corner (PlayerAvatar), so rows read the same across sports.
+  const showMedia = Object.values(players).some((p) => p.headshotUrl || p.imageUrl || p.teamLogoUrl || p.team)
   const afFormProjected = Object.values(players).some((p) => p.projectionsSource === AF_FORM_PROJECTION_SOURCE)
   const faab = data?.faabRemaining ?? null
-  const runLabel = nextRunAt ? new Date(nextRunAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }) : null
+  const runLabel = nextRunAt ? new Date(nextRunAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : null
 
   const lastDay = daily?.days[daily.days.length - 1]?.day
   const lockText = !data
     ? null
-    : viewDay && viewDay.status === 'past'
+    : editsFirstDay && viewDay
+      ? `Your season starts ${dayLabel(viewDay.day)}. Set your lineup now: it carries to every day until you change it. ${TAP_HELP}`
+      : viewDay && viewDay.status === 'past'
       ? `${dayLabel(viewDay.day)} is over. This is the lineup that scored that day.`
       : viewDay && viewDay.status === 'future'
         ? `Your lineup carries forward to ${dayLabel(viewDay.day)}. Changes you make today apply to every remaining day this week.`
         : !editable
           ? (typeof data.lineupLock?.locked === 'boolean' ? data.lineupLock.reason : weekLock?.reason) ?? data.lineupLockHelp ?? 'Lineup changes are closed right now.'
           : daily
-            ? `Daily lineup: each player locks when his game starts today. Changes apply today${lastDay ? ` through ${dayLabel(lastDay)}` : ''}. ${TAP_HELP}`
+            ? `Each player locks when his game starts. Changes apply today${lastDay ? ` through ${new Date(`${lastDay}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })}` : ''}. ${TAP_HELP}`
             : `${data.lineupLockHelp ?? 'Each game locks at kickoff.'} ${TAP_HELP}`
 
   /** Redraft only: a real bye (weekly) or a day with no game (daily). Nothing when the data does not say. */
@@ -698,7 +740,10 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
       <li key={`${d.day}-${id}`}>
         <div className="nls-lrow" data-cols="3">
           <PosPill label={slotCategory(d.slots[id]) === 'starter' ? d.slots[id] : slotCategory(d.slots[id]) === 'bench' ? 'BN' : d.slots[id].toUpperCase()} />
-          <div className="nls-player"><strong>{players[id]?.name ?? 'Unknown player'}</strong><small>{d.points[id] != null ? 'Played' : 'No game'}</small></div>
+          <div className="nls-pl">
+            <PlayerAvatar name={players[id]?.name} headshotUrl={players[id]?.headshotUrl ?? players[id]?.imageUrl} teamLogoUrl={players[id]?.teamLogoUrl} team={players[id]?.team} sport={league.sport} empty={!players[id]} />
+            <div className="nls-player"><strong>{players[id]?.name ?? 'Unknown player'}</strong><small>{d.points[id] != null ? 'Played' : 'No game'}</small></div>
+          </div>
           <span className="nls-proj">{d.points[id] != null ? fmt1(d.points[id]) : '—'}</span>
         </div>
       </li>
@@ -724,9 +769,17 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
   const renderTaxiBadges = (id: string) => {
     const rookie = isRookieByExperience(players[id]?.years_exp)
     const tenure = data?.taxiTenure ? taxiSeasonOf(data.taxiTenure.seasonsUsed[id] ?? 0, data.taxiTenure.maxYears) : null
-    if (!rookie && !tenure) return null
+    // A prospect who reached the majors/NHL (owner, 2026-11-30): say so, and offer the one-tap promote.
+    const calledUp = Boolean(data?.calledUpProspects?.includes(id))
+    if (!rookie && !tenure && !calledUp) return null
     return (
       <>
+        {calledUp ? (
+          <span className="dyd-badge" data-kind="called-up" data-testid="taxi-called-up-badge" title={tInterpolate('dynasty.badge.calledUpTitle', { name: players[id]?.name ?? '' })}>
+            {t('dynasty.badge.calledUp')}
+          </span>
+        ) : null}
+
         {rookie ? <span className="dyd-badge" data-kind="rookie" data-testid="taxi-rookie-badge">{t('dynasty.badge.rookie')}</span> : null}
         {tenure ? (
           <span className="dyd-badge" data-kind="taxi" data-testid="taxi-season-badge" title={tInterpolate('dynasty.badge.taxiSeasonTitle', { season: tenure.season, of: tenure.of })}>
@@ -752,6 +805,19 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
     const isPicked = Boolean(picked && sameTap(picked, tap))
     const tapTarget = tapState(tap)
     const reasonId = reason ? `nls-lock-${kind}-${slotIndex ?? id}` : undefined
+    const cardPlayer = { id: p?.id ?? id, name: p?.name, position: p?.position, team: p?.team, imageUrl: p?.headshotUrl ?? p?.imageUrl }
+    /*
+     * Sleeper: tapping a lineup row lists who can fill that slot (owner, 2026-12-01: "when I click the player
+     * slot, it opens the player card … show me the available players for that roster slot"). The list is the
+     * same swap list the Move button opens. Taps on the name, photo, badge or any button keep their own job.
+     */
+    const rowOpensSwap = editable && !picked && !isLocked && (kind === 'starter' || (kind === 'bench' && Boolean(id)))
+    const onRowClick = rowOpensSwap
+      ? (e: ReactMouseEvent) => {
+          if ((e.target as HTMLElement).closest('button, a, input, select, .nls-swapper')) return
+          setMove(moving ? null : kind === 'starter' ? { kind: 'starter', slotIndex: slotIndex ?? 0 } : { kind: 'bench', playerId: id })
+        }
+      : undefined
     const cells = (
       <>
         {editable ? <span className="nls-drag-cell">{id && !isLocked ? <DragHandle id={id} name={p?.name ?? 'player'} /> : null}</span> : null}
@@ -768,22 +834,33 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
           <PosPill label={rdPill ?? pill} tone={rdPill ?? (kind === 'starter' ? slot?.label : pill)} />
         )}
         <PlayerCell
-          tappable={editable || Boolean(p)}
+          // Editable and nothing selected: the row itself opens the swap list (Sleeper), so the cell is
+          // not one big button; only the name and photo open the card. Read-only, or finishing a
+          // two-tap move, the cell stays one tap target.
+          tappable={editable ? Boolean(picked) : Boolean(p)}
           picked={isPicked}
           label={tapLabel({ name: p?.name, empty: !id, slot: pill, picked: isPicked, target: tapTarget, waiting: Boolean(picked) })}
           disabled={saving}
-          // While a badge is selected, a tap anywhere on a row finishes the move. Otherwise the
-          // name opens the player card (an empty slot has no card, so it is selected instead).
-          onTap={() => (editable && (picked || !p) ? onTap(tap) : openCard({ id: p?.id ?? id, name: p?.name, position: p?.position, team: p?.team, imageUrl: p?.headshotUrl ?? p?.imageUrl }))}
+          onTap={(el) => (editable ? onTap(tap) : openCard(cardPlayer, el))}
+          refAttrs={p && !editable ? openCard.refAttrs(cardPlayer) : undefined}
         >
           <span className="nls-pl" data-media={showMedia || undefined}>
-            {showMedia ? <PlayerAvatar name={p?.name} headshotUrl={p?.headshotUrl ?? p?.imageUrl} teamLogoUrl={p?.teamLogoUrl} empty={!p} /> : null}
+            {showMedia ? (
+              editable && !picked && p ? (
+                <button type="button" className="nls-avatarbtn" onClick={(e) => openCard(cardPlayer, e.currentTarget)} aria-label={`Open ${p.name ?? 'player'} player card`} data-testid="lineup-avatar-card" tabIndex={-1}>
+                  <PlayerAvatar name={p.name} headshotUrl={p.headshotUrl ?? p.imageUrl} teamLogoUrl={p.teamLogoUrl} team={p.team} sport={league.sport} />
+                </button>
+              ) : <PlayerAvatar name={p?.name} headshotUrl={p?.headshotUrl ?? p?.imageUrl} teamLogoUrl={p?.teamLogoUrl} team={p?.team} sport={league.sport} empty={!p} />
+            ) : null}
             <span className="nls-pl-text">
               <strong>
-                {p?.name ?? (id ? 'Unknown player' : 'Empty')}
+                {editable && !picked && p?.name ? (
+                  <PlayerNameButton name={p.name} refAttrs={openCard.refAttrs(cardPlayer)} onOpen={(el) => openCard(cardPlayer, el)}>{p.name}</PlayerNameButton>
+                ) : p?.name ?? (id ? 'Unknown player' : 'Empty')}
                 {kind !== 'starter' && p?.position && !rdPill ? <span className="nls-player-pos"> {p.position}</span> : null}
                 <RankTag p={p} />
                 <InjuryFlag status={p?.injuryStatus} />
+                {isGoalie(p) ? <GoalieStartChip entry={goalieStart(p?.name)} /> : null}
                 {dayBadge(id)}
               </strong>
               {/* On the second line, so a long name truncating on a phone never hides them. */}
@@ -798,19 +875,41 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
             </span>
           </span>
         </PlayerCell>
-        <span className="nls-proj" data-has={p?.projectedPoints != null || undefined}>
-          {fmt1(p?.projectedPoints ?? null)}
-          {p?.projectedPoints != null && p.projectionsSource === SLEEPER_PROJECTION_SOURCE ? (
-            <small data-testid={`lineup-proj-source-${p.id}`} title={SLEEPER_PROJECTION_TITLE}>Sleeper</small>
-          ) : showMedia && p?.projectedPoints != null ? <small>proj</small> : null}
-        </span>
+        {/* The one-tap promote for a called-up prospect: outside PlayerCell, which is itself a button. */}
+        {kind === 'taxi' && dynasty && id && editable && data?.calledUpProspects?.includes(id) && tryMove(id, { kind: 'bench' })?.ok ? (
+          <button type="button" className="nls-btn" data-size="sm" data-testid="taxi-promote" disabled={saving} onClick={() => doMove(id, { kind: 'bench' })}>
+            {t('dynasty.lineup.promote')}
+          </button>
+        ) : null}
+        {(() => {
+          // Sleeper's column: this week's points on top once his game has started, the projection beneath.
+          const wk = kind === 'starter' && id && !daily ? teamWeek?.points.get(id) : undefined
+          // A bench player's points this week are shown (and say so), never counted (owner 2026-11-30).
+          const benchPts = kind === 'bench' && id && !daily ? teamWeek?.benchPoints?.get(id) : undefined
+          const scored = wk && wk.state !== 'upcoming' ? wk : benchPts != null ? { points: benchPts, state: 'bench' } : null
+          return (
+            <span className="nls-proj" data-has={p?.projectedPoints != null || scored != null || undefined} data-scored={scored ? scored.state : undefined}>
+              {scored ? <b className="nls-proj-pts" data-testid={`lineup-points-${id}`} title={scored.state === 'bench' ? 'Bench points: shown, did not count' : undefined}>{fmt1(scored.points)}</b> : null}
+              {scored ? (p?.projectedPoints != null ? <small>{fmt1(p.projectedPoints)}</small> : null) : fmt1(p?.projectedPoints ?? null)}
+              {p?.projectedPoints != null && p.projectionsSource === SLEEPER_PROJECTION_SOURCE ? (
+                <small data-testid={`lineup-proj-source-${p.id}`} title={SLEEPER_PROJECTION_TITLE}>Sleeper</small>
+              ) : !scored && showMedia && p?.projectedPoints != null ? <small>proj</small> : null}
+            </span>
+          )
+        })()}
         <span className="nls-lrow-action">
           {editable ? (
             isLocked ? (
-              <>
-                <button type="button" className="nls-btn" data-size="sm" disabled aria-describedby={reasonId}>Locked</button>
-                {reason ? <small className="nls-lock-reason" id={reasonId}>{reason}</small> : null}
-              </>
+              // A short "until when" on the row; the full sentence is the tooltip and the screen-reader text
+              // (lib/league/native/lockRowLabel.ts).
+              <span className="nls-lock" title={reason} data-testid={`lineup-lock-${id}`}>
+                <button type="button" className="nls-lock-pill" disabled aria-describedby={reasonId}>
+                  <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="3" y="7" width="10" height="7" rx="1.5" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></svg>
+                  Locked
+                </button>
+                <small className="nls-lock-when" aria-hidden="true">{lockRowLabel(reason)}</small>
+                {reason ? <span className="nls-sr-only" id={reasonId}>{reason}</span> : null}
+              </span>
             ) : kind === 'ir' || kind === 'taxi' ? (
               <button type="button" className="nls-btn" data-size="sm" disabled={saving} aria-label={`Move ${p?.name ?? 'player'} to bench`} onClick={() => doMove(id, { kind: 'bench' })}>
                 To bench
@@ -832,7 +931,7 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
       </>
     )
     return (
-      <li key={`${kind}-${slotIndex ?? id}`}>
+      <li key={`${kind}-${slotIndex ?? id}`} onClick={onRowClick} data-row-swap={rowOpensSwap || undefined} data-testid={rowOpensSwap ? 'lineup-row' : undefined}>
         {kind === 'starter' && editable ? (
           <DropZone id={`slot:${slotIndex}`} className="nls-lrow" row moving={moving || isPicked} state={dragId ? dropState({ kind: 'starter', slotIndex: slotIndex ?? 0 }) : tapTarget}>
             {cells}
@@ -880,7 +979,11 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
     if (!lists) return null
     if (kind === 'starter' && slotIndex != null) {
       const slot = slots[slotIndex]
-      const candidates = buildSwapCandidates({ lists, slot, slotIndex, players }).filter((c) => c.badge !== 'IR' && c.badge !== 'TX' && c.badge !== 'DV')
+      // Only players who can legally fill this slot, best projection first, as Sleeper lists them.
+      const candidates = buildSwapCandidates({ lists, slot, slotIndex, players })
+        .filter((c) => c.badge !== 'IR' && c.badge !== 'TX' && c.badge !== 'DV')
+        .filter((c) => tryMove(c.id, { kind: 'starter', slotIndex })?.ok)
+        .sort((a, b) => (players[b.id]?.projectedPoints ?? -Infinity) - (players[a.id]?.projectedPoints ?? -Infinity))
       return (
         <div className="nls-swapper">
           <p className="nls-swapper-title"><span>Swap into {slot.label}</span></p>
@@ -892,7 +995,10 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
                   <li key={c.id}>
                     <button type="button" disabled={!r?.ok || saving} onClick={() => doMove(c.id, { kind: 'starter', slotIndex })} title={r && !r.ok ? r.reason : undefined}>
                       <PosPill label={c.position} />
-                      <span className="nls-player"><strong>{c.name}</strong><small>{c.badge === 'S' ? 'Starter' : 'Bench'} · {gameLine(players[c.id]) || c.team}</small></span>
+                      <span className="nls-pl">
+                        <PlayerAvatar name={c.name} headshotUrl={players[c.id]?.headshotUrl ?? players[c.id]?.imageUrl} teamLogoUrl={players[c.id]?.teamLogoUrl} team={players[c.id]?.team ?? c.team} sport={league.sport} />
+                        <span className="nls-player"><strong>{c.name}</strong><small>{c.badge === 'S' ? 'Starter' : 'Bench'} · {gameLine(players[c.id]) || c.team}</small></span>
+                      </span>
                       <span className="nls-proj nls-mono">{fmt1(players[c.id]?.projectedPoints ?? null)}</span>
                     </button>
                   </li>
@@ -919,7 +1025,10 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
                 <li key={i}>
                   <button type="button" disabled={saving} onClick={() => doMove(id, { kind: 'starter', slotIndex: i })}>
                     <PosPill label={s.label} />
-                    <span className="nls-player"><strong>{out ? `Replace ${out.name}` : 'Empty slot'}</strong><small>{out ? gameLine(out) : s.label}</small></span>
+                    <span className="nls-pl">
+                      <PlayerAvatar name={out?.name} headshotUrl={out?.headshotUrl ?? out?.imageUrl} teamLogoUrl={out?.teamLogoUrl} team={out?.team} sport={league.sport} empty={!out} />
+                      <span className="nls-player"><strong>{out ? `Replace ${out.name}` : 'Empty slot'}</strong><small>{out ? gameLine(out) : s.label}</small></span>
+                    </span>
                     <span className="nls-proj nls-mono">{fmt1(out?.projectedPoints ?? null)}</span>
                   </button>
                 </li>
@@ -934,21 +1043,55 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
     )
   }
 
-  const allRoster = data ? [...(lists?.starters ?? []), ...(lists?.bench ?? []), ...(lists?.ir ?? []), ...(lists?.taxi ?? []), ...(lists?.devy ?? [])].filter(Boolean) : []
+  const devyIds = (lists?.devy ?? []).filter(Boolean)
+  /*
+   * Before the draft (Sleeper pass 2, owner 2026-11-28): no players yet, so the trade / add-drop / optimize
+   * buttons, the roster-moves card and the automations have nothing to act on. Just the empty slots and the
+   * way to the draft. A league that already has players in its setup phase (a dynasty offseason) is not this.
+   */
+  const phase = nativeLeaguePhase(league)
+  const predraft = (phase === 'Setup' || phase === 'Draft') && !(lists && [...lists.starters, ...lists.bench].some(Boolean))
 
   return (
     <RedraftScreen identity={rd}>
     <div className="nls" data-testid="native-lineup-screen" data-rd-screen={rd ? 'lineup' : undefined}>
-      <ScreenHead eyebrow="My team" title={userTeam.teamName} sub={`${record}${place ? ` · ${place} place` : ''} · PF ${fmt1(userTeam.pointsFor)}`}>
-        {/* Best ball has no trades and no lineup to set: neither button is offered (see the note below). */}
-        {league.bestBallMode ? null : <button type="button" className="nls-btn" onClick={() => onSelectTab('trades')}>Propose trade</button>}
-        <button type="button" className="nls-btn" onClick={() => onSelectTab('waivers')}>Add / drop</button>
-        <button type="button" className="nls-btn" data-variant="primary" hidden={Boolean(league.bestBallMode)} disabled={!optimal || saving} title={optimal ? 'Start the highest projected legal lineup' : 'Your lineup is already the best projected lineup'} onClick={() => optimal && void save(optimal)}>
-          Optimize lineup
-        </button>
-      </ScreenHead>
+      <TeamWeekCard
+        teamName={userTeam.teamName}
+        avatarUrl={userTeam.avatarUrl}
+        line={`${record}${place ? ` · ${place}\u00a0place` : ''}\u00a0·\u00a0PF\u00a0${fmt1(userTeam.pointsFor)}`}
+        week={teamWeek}
+        actions={
+          /*
+           * One action (Sleeper pass 2): Optimize. Propose trade lives on the player card and the League tab;
+           * Add / drop is the Players tab, one tap away in the bottom bar.
+           */
+          predraft ? null : (
+            <>
+              {optimal || saving ? (
+                <button type="button" className="nls-btn" data-size="sm" data-variant="primary" hidden={Boolean(league.bestBallMode)} disabled={!optimal || saving} title="Start the highest projected legal lineup" onClick={() => optimal && void save(optimal)}>
+                  Optimize lineup
+                </button>
+              ) : (
+                /* Nothing to change: a quiet check, not a disabled bar that reads as broken (polish pass, 2026-12-01). */
+                <span className="nls-optimal" role="status" hidden={Boolean(league.bestBallMode)} data-testid="lineup-optimal">
+                  ✓ Lineup is optimal
+                </span>
+              )}
+            </>
+          )
+        }
+      />
 
-      <Segmented label="Team view" value={tab} onChange={setTab} options={[{ id: 'lineup', label: 'Lineup' }, { id: 'roster', label: 'Full roster' }]} />
+      {predraft ? (
+        <div className="nls-card" data-testid="lineup-predraft">
+          <p>Your roster fills in at the draft.</p>
+          <div className="nls-actions nls-actions-top">
+            <button type="button" className="nls-btn" data-variant="primary" data-block="true" onClick={() => onSelectTab('draft')}>
+              Go to draft
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {/*
         A best ball manager landed on a lineup to arrange and an Optimize button, with nothing saying
@@ -965,7 +1108,7 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
       {!data && offlineSnapshot ? <OfflineLineupSnapshotView snapshot={offlineSnapshot} /> : null}
 
       {data ? (
-        <div className="nls-cols">
+        <div>
           <div className="nls nls-stack">
             {pendingEdit ? (
               <div className="nls-lockbar" role="status" data-testid="lineup-pending-sync">
@@ -978,14 +1121,26 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
                 <span>{snapshotAgeLabel(offlineSince)}. Changes you make are saved on this device and sent when you reconnect.</span>
               </div>
             ) : null}
-            {lockText ? (
-              <div className="nls-lockbar" data-tone={editable ? undefined : 'locked'} role="status">
+            {lockText && !predraft ? (
+              /*
+               * One line, not a paragraph (2026-11-28, Sleeper pass): the lock and the first sentence stay
+               * in view; how to move players folds under "How to set your lineup", so the starters are no
+               * longer a screen below the fold on a phone. The full text stays in the DOM for readers.
+               */
+              <div className="nls-lockbar" data-tone={editable ? undefined : 'locked'} data-compact="true" role="status">
                 {editable && nextLock ? <span className="nls-chip" data-tone="warn">Next lock {untilLabel(nextLock.getTime() - now.getTime())}</span> : null}
-                <span>{lockText}</span>
+                {lockText.includes(TAP_HELP) ? (
+                  <details className="nls-lockhelp">
+                    <summary>{lockText.replace(TAP_HELP, '').trim() || 'How to set your lineup'}</summary>
+                    <span>{TAP_HELP}</span>
+                  </details>
+                ) : (
+                  <span>{lockText}</span>
+                )}
               </div>
             ) : null}
 
-            {tab === 'lineup' && daily ? (
+            {daily ? (
               <div className="nls-daypick" data-testid="daily-day-picker">
                 <Segmented
                   label="Lineup day"
@@ -997,10 +1152,56 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
               </div>
             ) : null}
 
-            {tab === 'lineup' && viewDay?.status === 'past' ? (
+
+            {viewDay?.status === 'past' ? (
               renderPastDay(viewDay)
-            ) : tab === 'lineup' ? (
-              lists && slots.length ? (
+            ) : (
+              predraft && slots.length ? (
+                /* Before the draft: the slots to fill, read-only. Nothing to move, lock or optimize yet. */
+                <>
+                  <section className="nls-card nls-card-flush" aria-label="Starters" data-testid="lineup-predraft-slots">
+                    <h3 className="nls-label nls-card-head"><span>Starters</span></h3>
+                    <ul className="nls-rows">
+                      {slots.map((s, i) => (
+                        <li key={`pre-${s.label}-${i}`}>
+                          <div className="nls-lrow nls-lrow-empty"><PosPill label={s.label} /><div className="nls-player"><strong>Empty</strong></div></div>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                  {benchCapacity ? (
+                    /* One row per bench spot, so a manager sees how many there are (owner, 2026-11-28). */
+                    <section className="nls-card nls-card-flush" aria-label="Bench" data-testid="lineup-predraft-bench">
+                      <h3 className="nls-label nls-card-head"><span>Bench</span><span>{benchCapacity} spots</span></h3>
+                      <ul className="nls-rows">
+                        {Array.from({ length: benchCapacity }, (_, i) => (
+                          <li key={`pre-bn-${i}`}>
+                            <div className="nls-lrow nls-lrow-empty"><PosPill label="BN" /><div className="nls-player"><strong>Empty</strong></div></div>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  ) : null}
+                  {/* Injured reserve and taxi spots too, so the whole roster layout is visible before the draft. */}
+                  {([
+                    ['ir', 'Injured reserve', irCapacity, 'IR'],
+                    ['taxi', 'Taxi squad', taxiCapacity, 'TX'],
+                  ] as const).map(([key, title, cap, pill]) =>
+                    cap ? (
+                      <section key={key} className="nls-card nls-card-flush" aria-label={title} data-testid={`lineup-predraft-${key}`}>
+                        <h3 className="nls-label nls-card-head"><span>{title}</span><span>{cap} {cap === 1 ? 'spot' : 'spots'}</span></h3>
+                        <ul className="nls-rows">
+                          {Array.from({ length: cap }, (_, i) => (
+                            <li key={`pre-${key}-${i}`}>
+                              <div className="nls-lrow nls-lrow-empty"><PosPill label={pill} /><div className="nls-player"><strong>Empty</strong></div></div>
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
+                    ) : null,
+                  )}
+                </>
+              ) : lists && slots.length ? (
                 <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragId(null)} accessibility={{ announcements }}>
                   {byeStarters.length ? (
                     <p className="nls-error" role="alert" data-testid="lineup-bye-warning">
@@ -1009,17 +1210,15 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
                         : `${byeStarters.length} starters are on bye this week and will score 0: ${byeStarters.map((id) => players[id]?.name ?? 'Unknown').join(', ')}. Swap them out before lock.`}
                     </p>
                   ) : null}
-                  {data?.rosterId && !daily ? <AutoBenchByeToggle leagueId={league.id} /> : null}
+                  {/* Back from a break: said first, it is about the lineup below. */}
                   {data?.rosterId ? <WelcomeBackCard leagueId={league.id} /> : null}
-                  {data?.rosterId ? <MyTeamAutomations leagueId={league.id} /> : null}
-                  {data?.rosterId ? <AutomaticChangesLog leagueId={league.id} className="nls-card" onUndone={() => void load()} /> : null}
                   <section className="nls-card nls-card-flush" aria-label="Starters">
                     <h3 className="nls-label nls-card-head"><span>Starters</span><span>{startersProj != null ? `Proj ${fmt1(startersProj)}` : ''}</span></h3>
                     <ul className="nls-rows">{slots.map((s, i) => renderRow(lists.starters[i] ?? '', s, 'starter', i))}</ul>
                     {afFormProjected ? <p className="nls-muted" data-testid="lineup-af-projection-note">{AF_FORM_PROJECTION_EXPLAINER}{daily && viewDay ? ` Projections are for ${viewDay.status === 'today' ? 'today' : dayLabel(viewDay.day)}.` : ''}</p> : null}
                   </section>
                   <DropZone as="section" id="bench" className="nls-card nls-card-flush nls-dropzone" label="Bench" state={dragId ? dropState({ kind: 'bench' }) : tapState({ kind: 'section', section: 'bench' })}>
-                    <h3 className="nls-label nls-card-head"><span>Bench</span>{dragId ? <span>Drop to bench</span> : sectionTap('bench', 'bench') ?? (benchCapacity != null ? <span>{lists.bench.filter(Boolean).length} / {benchCapacity}</span> : null)}</h3>
+                    <h3 className="nls-label nls-card-head"><span>Bench{!daily && teamWeek?.benchPoints && teamWeek.benchPoints.size > 0 ? <small className="nls-muted" data-testid="lineup-bench-total" title="Bench points are shown, never counted toward your score"> · {fmt1([...teamWeek.benchPoints.values()].reduce((a, b) => a + b, 0))} pts, not counted</small> : null}</span>{dragId ? <span>Drop to bench</span> : sectionTap('bench', 'bench') ?? (benchCapacity != null ? <span>{lists.bench.filter(Boolean).length} / {benchCapacity}</span> : null)}</h3>
                     <ul className="nls-rows">
                       {lists.bench.filter(Boolean).map((id) => renderRow(id, null, 'bench'))}
                       {benchCapacity != null
@@ -1055,6 +1254,44 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
                       </ul>
                     </DropZone>
                   ) : null}
+                  {/*
+                    Automations sit under the roster (2026-11-28, Sleeper pass): above it they pushed the
+                    starters off the first screen. What AllFantasy changed is still listed, and undoable.
+                  */}
+                  {devyIds.length ? (
+                    <section className="nls-card nls-card-flush" aria-label="College" data-testid="lineup-devy">
+                      <h3 className="nls-label nls-card-head"><span>College</span><span>{devyIds.length}</span></h3>
+                      <ul className="nls-rows">
+                        {devyIds.map((id) => {
+                          const p = players[id]
+                          return (
+                            <li key={id}>
+                              <div className="nls-lrow" data-cols="3">
+                                <PosPill label={p?.position ?? '—'} />
+                                <div className="nls-player"><strong>{p?.name ?? 'Unknown player'}<RankTag p={p} /><InjuryFlag status={p?.injuryStatus} /></strong><small>{gameLine(p) || '—'}</small></div>
+                                <span className="nls-proj">{fmt1(p?.projectedPoints ?? null)}</span>
+                              </div>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    </section>
+                  ) : null}
+                  {/*
+                    Dynasty: the team's future draft picks, each labelled "Your pick", "via <the team it came from>"
+                    or "to <the team it went to>" (owner 2026-11-30). The list existed only on the classic Team tab,
+                    which a hosted dynasty league never opens.
+                  */}
+                  {isDynastyLeague(league) && data?.rosterId ? <TeamFuturePicks leagueId={league.id} /> : null}
+                  {/* The three automation blocks fold into one row (Sleeper pass 2); nothing to automate before the draft. */}
+                  {data?.rosterId && !predraft ? (
+                    <details className="nls-card" data-testid="lineup-automations">
+                      <summary className="nls-label">Lineup automations</summary>
+                      {!daily ? <AutoBenchByeToggle leagueId={league.id} /> : null}
+                      <AutomaticChangesLog leagueId={league.id} className="nls-card" onUndone={() => void load()} />
+                      <MyTeamAutomations leagueId={league.id} />
+                    </details>
+                  ) : null}
                   <DragOverlay dropAnimation={null}>
                     {dragId ? <div className="nls-drag-overlay"><PosPill label={players[dragId]?.position ?? '—'} /><strong>{players[dragId]?.name ?? 'Player'}</strong></div> : null}
                   </DragOverlay>
@@ -1062,45 +1299,32 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
               ) : (
                 <Card><p>Your league has no starting lineup template yet, so there is nothing to set. Your commissioner can set roster slots in league settings.</p></Card>
               )
-            ) : (
-              <section className="nls-card nls-card-flush" aria-label="Full roster">
-                <h3 className="nls-label nls-card-head"><span>Full roster</span><span>{allRoster.length} players</span></h3>
-                <ul className="nls-rows">
-                  {allRoster.map((id) => {
-                    const p = players[id]
-                    return (
-                      <li key={id}>
-                        <div className="nls-lrow" data-cols="3">
-                          <PosPill label={p?.position ?? '—'} />
-                          <div className="nls-player"><strong>{p?.name ?? 'Unknown player'}<RankTag p={p} /><InjuryFlag status={p?.injuryStatus} />{dayBadge(id)}</strong><small>{gameLine(p) || '—'}</small></div>
-                          <span className="nls-proj">{fmt1(p?.projectedPoints ?? null)}</span>
-                        </div>
-                      </li>
-                    )
-                  })}
-                </ul>
-              </section>
             )}
+            {weekRows && weekRows.rows.length ? (
+              /*
+               * Below the lineup and folded (polish pass, 2026-12-01): the day's lineup is what a manager opens My Team
+               * for, as on Sleeper; the week's per-player table is a tap away and no longer scrolls sideways first.
+               */
+              <details className="nls-card nls-wbp-fold" data-testid="week-by-player-fold">
+                <summary className="nls-label">Week {weekRows.week} totals by player</summary>
+              <WeekByPlayerCard
+                data={weekRows}
+                renderName={(id) => {
+                  const p = players[id]
+                  if (!p?.name) return <span>Unknown player</span>
+                  const who = { id: p.id ?? id, name: p.name, position: p.position, team: p.team, imageUrl: p.headshotUrl ?? p.imageUrl }
+                  return (
+                    <PlayerNameButton name={p.name} refAttrs={openCard.refAttrs(who)} onOpen={(el) => openCard(who, el)}>
+                      {p.name}
+                    </PlayerNameButton>
+                  )
+                }}
+              />
+              </details>
+            ) : null}
           </div>
 
-          <aside className="nls-aside" aria-label="Roster moves">
-            <Card label="Roster moves">
-              <dl className="nls-stats">
-                <div className="nls-stat"><dt>FAAB left</dt><dd>{faab != null ? <>${faab}{faabBudget ? <small> / {faabBudget}</small> : null}</> : '—'}</dd></div>
-                <div className="nls-stat"><dt>Pending claims</dt><dd>{pendingClaims ?? '—'}</dd></div>
-              </dl>
-              <p>{runLabel ? `Waivers run ${runLabel}.` : 'Waiver timing follows your league settings.'}</p>
-              <div className="nls-actions nls-actions-top">
-                <button type="button" className="nls-btn" data-block="true" onClick={() => onSelectTab('waivers')}>Manage claims</button>
-              </div>
-            </Card>
-            <Card label="Trade block">
-              <p>List players you would move and AF will flag managers who need your positions.</p>
-              <div className="nls-actions nls-actions-top">
-                <button type="button" className="nls-btn" data-block="true" onClick={() => onSelectTab('trades')}>Open trade block</button>
-              </div>
-            </Card>
-          </aside>
+          {/* The Roster moves card (FAAB, pending claims) went in Sleeper pass 2: both live on the Players tab. */}
         </div>
       ) : null}
     </div>

@@ -1,4 +1,6 @@
 import { seasonDraftSessionError } from '@/lib/tournament/seasonDraftBoard'
+import { pickClockSecondsForOverall } from '@/lib/draft-order/pickTimer'
+import { syncDraftProgressPointer } from '@/lib/live-draft-engine/draftProgressPointer'
 import { prepareSeasonDraftPool } from '@/lib/tournament/seasonDraftRefresh'
 import { loadSeasonDraftContext, validateSeasonDraftPlayer } from '@/lib/tournament/seasonDraftRuntime'
 /**
@@ -18,6 +20,8 @@ import { resolveAnnualC2CPick } from './annualC2CPickEligibility'
 import { validatePickSubmission, validateDevyEligibilityAsync, validateC2CEligibilityAsync } from './PickValidation'
 import { validateSpecialtyDraftPools } from './SpecialtyDraftPoolValidation'
 import { isRookieRestrictedPlayerPool, resolveServerRookieStatus } from './serverRookieStatus'
+import { startupTaxiRoundsForDraft, taxiRoundEligible } from '@/lib/taxi/startupTaxiRounds'
+import { loadKnownYearsExp } from '@/lib/roster-lineup-engine/playerYearsExp'
 import { validateRosterFitForDraftPick } from './RosterFitValidation'
 import { resolveCurrentOnTheClock } from './CurrentOnTheClockResolver'
 import { resolvePickOwner } from './PickOwnershipResolver'
@@ -36,6 +40,7 @@ import {
   DRAFT_PICK_NOT_LIVE,
   DRAFT_PICK_OFFLINE_DRAFT,
   DRAFT_PICK_RACE_RETRY,
+  DRAFT_PICK_ROOKIE_OVERRIDE_REQUIRED,
   DRAFT_PICK_STALE_OVERALL,
   type PickAuthorityCode,
 } from './pickAuthorityCodes'
@@ -53,6 +58,16 @@ import { verifyNcaabCollegeDraftPick } from '@/lib/devy/verifyNcaabDraftPick'
 import { createDraftCollegeRight } from '@/lib/devy/nbaDraftRights'
 import { isDevyLeague } from '@/lib/devy/DevyLeagueConfig'
 import { isC2CLeague } from '@/lib/merged-devy-c2c/C2CLeagueConfig'
+
+/** `pickMetadata.autopick.reason`, when an automatic pick recorded why it chose this player. */
+function autoPickReasonFrom(meta: unknown): string | null {
+  const auto = meta && typeof meta === 'object' ? (meta as { autopick?: unknown }).autopick : null
+  const reason = auto && typeof auto === 'object' ? (auto as { reason?: unknown }).reason : null
+  return typeof reason === 'string' && reason.trim() ? reason.trim() : null
+}
+
+/** How close to its deadline an automatic pick still counts as the clock having run out. */
+const TIMEOUT_AUTO_GRACE_MS = 3_000
 
 export interface SubmitPickInput {
   leagueId: string
@@ -75,6 +90,11 @@ export interface SubmitPickInput {
   expectedOverall?: number
   /** When true, commissioner correction flow — on-clock check skipped in validation. */
   commissionerOverride?: boolean
+  /**
+   * A commissioner's explicit confirmation to enter a non-rookie in a rookies-only draft (owner
+   * 2026-11-30: blocked by default, overridable, and recorded on the pick as `rookiePoolOverride`).
+   */
+  rookieOverride?: boolean
 }
 
 export interface SubmitPickResult {
@@ -102,7 +122,7 @@ async function resolveCurrentOverallForStalePreflight(leagueId: string): Promise
     })),
     teamCount: session.teamCount,
     draftType: session.draftType as 'snake' | 'linear' | 'auction',
-    thirdRoundReversal: session.thirdRoundReversal,
+    thirdRoundReversal: session.thirdRoundReversal, reversalRound: session.reversalRound ?? null,
     slotOrder: (session.slotOrder as unknown as SlotOrderEntry[]) ?? [],
   })
   return current?.overall ?? null
@@ -153,7 +173,7 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
     picks: picksForResolver,
     teamCount,
     draftType: session.draftType as 'snake' | 'linear' | 'auction',
-    thirdRoundReversal: session.thirdRoundReversal,
+    thirdRoundReversal: session.thirdRoundReversal, reversalRound: session.reversalRound ?? null,
     slotOrder,
   })
   if (!current) {
@@ -196,7 +216,7 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
 
   const league = input.source !== 'keeper' ? await prisma.league.findUnique({
     where: { id: input.leagueId },
-    select: { sport: true, leagueVariant: true },
+    select: { sport: true, leagueVariant: true, settings: true, leagueType: true, isDynasty: true, taxiSlots: true, taxiAllowNonRookies: true, taxiYearsLimit: true },
   }) : null
   if (input.source !== 'keeper') {
     if (league?.sport === 'NBA' && league.leagueVariant === 'survivor') {
@@ -219,7 +239,8 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
       teamCount,
       session.rounds,
       session.draftType as 'snake' | 'linear' | 'auction',
-      session.thirdRoundReversal
+      session.thirdRoundReversal,
+      session.reversalRound ?? null,
     )
     const lock = keeperLocks.find((item) => item.round === round && item.slot === slot)
     if (lock && input.source !== 'keeper') {
@@ -365,6 +386,61 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
     commissionerOverride: input.source === 'commissioner',
   })
   if (!specialtyPool.valid) return { success: false, error: specialtyPool.error }
+  /*
+   * 🛑 A COMMISSIONER-ENTERED PICK SKIPPED THE ROOKIE CHECK, so an offline rookie draft, a force pick or a
+   * pick edit could put a veteran into a rookies-only draft. Owner 2026-11-30: the same check as a manager,
+   * and the commissioner may still enter him by confirming an override, which the pick records.
+   */
+  const commissionerRookiePick =
+    pickSource === 'commissioner' && !annualCombined && assetType === 'player' &&
+    String(session.playerPool ?? '').toLowerCase() === 'rookies_only' &&
+    (input.position || '').toUpperCase() !== 'SKIP'
+  const commissionerRookieOverride = commissionerRookiePick && input.rookieOverride === true
+  /*
+   * TAXI ROUNDS (lib/taxi/startupTaxiRounds.ts): a startup whose commissioner counts taxi spots as draft rounds offers
+   * only taxi-eligible players in its last rounds, and those picks go to the taxi squad. Judged by the same rookie
+   * verdict as a rookies-only draft, for every source that picks a player: a manager, autopick (whose candidates are
+   * filtered the same way, so it never stalls the clock), and a commissioner, who may still confirm an override.
+   */
+  const taxiRounds = league
+    ? startupTaxiRoundsForDraft({
+        settings: league.settings,
+        leagueType: league.leagueType,
+        isDynasty: league.isDynasty,
+        taxiSlots: league.taxiSlots,
+        draftModeLabel: (session as { draftModeLabel?: string | null }).draftModeLabel,
+        rounds: session.rounds,
+        collegeRoundsEnabled: Boolean(devyConfig || c2cConfig),
+      })
+    : []
+  let taxiRoundOverride = false
+  if (taxiRounds.includes(roundForEligibility) && pickSource !== 'keeper' && assetType === 'player' && (input.position || '').toUpperCase() !== 'SKIP') {
+    const rookie = await resolveServerRookieStatus({ leagueId: input.leagueId, playerId: input.playerId, playerName: input.playerName })
+    const yearsExp = league?.taxiAllowNonRookies === true && rookie === false && input.playerId
+      ? (await loadKnownYearsExp([String(league?.sport ?? 'NFL').toUpperCase()], [String(input.playerId)])).get(String(input.playerId)) ?? null
+      : null
+    if (!taxiRoundEligible({ rookie, yearsExp, taxiAllowNonRookies: league?.taxiAllowNonRookies, taxiYearsLimit: league?.taxiYearsLimit })) {
+      if (pickSource === 'commissioner' && input.rookieOverride === true) {
+        taxiRoundOverride = true
+      } else {
+        return {
+          success: false,
+          ...(pickSource === 'commissioner' ? { code: DRAFT_PICK_ROOKIE_OVERRIDE_REQUIRED } : {}),
+          error: `Round ${roundForEligibility} is a taxi round: only taxi-eligible players (rookies) can be picked, and they go to the taxi squad. ${input.playerName} is not eligible.`,
+        }
+      }
+    }
+  }
+  if (commissionerRookiePick && input.rookieOverride !== true) {
+    const commissionerRookieStatus = await resolveServerRookieStatus({ leagueId: input.leagueId, playerId: input.playerId, playerName: input.playerName })
+    if (commissionerRookieStatus === false) {
+      return {
+        success: false,
+        code: DRAFT_PICK_ROOKIE_OVERRIDE_REQUIRED,
+        error: `${input.playerName} is not a rookie and this is a rookies-only draft. Confirm the override to enter him anyway; it is recorded on the pick.`,
+      }
+    }
+  }
   const uiSettings = await getDraftUISettingsForLeague(input.leagueId)
   /*
    * An OFFLINE draft is drafted in person and the commissioner enters every pick. Nothing picks
@@ -387,7 +463,19 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
     }
   }
 
-  const timerSeconds = session.timerSeconds ?? 90
+  /*
+   * The clock by round (step 4b, lib/draft-order/pickTimer.ts). `timerSeconds` is the clock for the pick AFTER this
+   * one — the one this write arms — so "10 minutes from round 5" starts on 5.01, not one pick late. The pick being
+   * made keeps its own round's clock in its archive.
+   */
+  const baseTimerSeconds = session.timerSeconds ?? 90
+  const nextOverallForClock =
+    resolveNextOpenPickOverall(
+      [...session.picks.filter((p) => p.overall !== overall), { overall, playerName: input.playerName, position: input.position }],
+      totalPicks,
+    ) ?? overall + 1
+  const timerSeconds = pickClockSecondsForOverall(baseTimerSeconds, session.timerRules, nextOverallForClock, teamCount) ?? baseTimerSeconds
+  const thisPickClockSeconds = pickClockSecondsForOverall(baseTimerSeconds, session.timerRules, overall, teamCount) ?? baseTimerSeconds
   // No pick clock in an offline draft: nobody is on the clock in the app.
   const nextTimerEndAt = offlineDraft ? null : computeTimerEndAt(timerSeconds)
   const absentRule = normalizeAbsentManagerRule(uiSettings?.absentManagerRule)
@@ -399,7 +487,7 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
       picks: picksAfter.map((p) => ({ overall: p.overall, playerName: p.playerName, position: p.position, pickMetadata: p.pickMetadata ?? null })),
       teamCount,
       draftType: session.draftType as 'snake' | 'linear' | 'auction',
-      thirdRoundReversal: session.thirdRoundReversal,
+      thirdRoundReversal: session.thirdRoundReversal, reversalRound: session.reversalRound ?? null,
       slotOrder,
     })
     if (!next) return null
@@ -512,8 +600,14 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
           tradedPickMeta: tradedPickMeta ? (tradedPickMeta as any) : undefined,
           source: input.source ?? 'user',
           assetType,
-          ...(input.pickMetadata != null
-            ? { pickMetadata: clientMetadata as Prisma.InputJsonValue }
+          ...(input.pickMetadata != null || commissionerRookieOverride
+            ? {
+                pickMetadata: {
+                  ...clientMetadata,
+                  // The commissioner confirmed entering a non-rookie in a rookies-only draft.
+                  ...(commissionerRookieOverride || taxiRoundOverride ? { rookiePoolOverride: true } : {}),
+                } as Prisma.InputJsonValue,
+              }
             : {}),
           ownerUserId: input.madeByUserId ?? null,
         },
@@ -556,11 +650,13 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
       }, selectedAt)
       await tx.draftPick.update({where:{id:created.id},data:{pickedAt:selectedAt,pickMetadata:json({
         ...clientMetadata,
+        ...(commissionerRookieOverride || taxiRoundOverride ? { rookiePoolOverride: true } : {}),
         ...(draftCollegeRightsId ? { draftCollegeRightsId } : {}),
         ...(adpAtPick != null ? { adpAtPick } : {}),
-        archive:{eventId:archived.eventId,context:archived.context,timing:archived.selected,clockAllowanceSeconds:timerSeconds,
+        archive:{eventId:archived.eventId,context:archived.context,timing:archived.selected,clockAllowanceSeconds:thisPickClockSeconds,
           selectionRosterId:effectiveRosterId,originalRosterId:slotOriginalRosterId,actorUserId:input.madeByUserId??null},
       })}})
+      await syncDraftProgressPointer(tx as any, session.id)
 
       return created
     })
@@ -591,6 +687,26 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
       }
     }
     throw error
+  }
+
+  // The system picked because this team's clock ran out: the team stays on auto for the rest of the
+  // draft (./instantAutopick.ts). Read off the clock this pick was made against, so an instant
+  // "Auto-pick me" or Chimmy pick on a running clock is not counted. A few seconds of grace covers
+  // the room's own expiry call landing just before the server's deadline.
+  if (
+    input.source === 'auto' &&
+    session.status === 'in_progress' &&
+    session.timerEndAt != null &&
+    session.timerEndAt.getTime() <= Date.now() + TIMEOUT_AUTO_GRACE_MS
+  ) {
+    await import('./instantAutopick')
+      .then(({ markTeamAutoAfterTimeout }) => markTeamAutoAfterTimeout({ draftSessionId: session.id, rosterId: effectiveRosterId }))
+      .catch((error) =>
+        logStructured('warn', 'submit_pick', 'mark_auto_after_timeout_failed', {
+          leagueId: input.leagueId,
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      )
   }
 
   // Sampled: record successful pick submission for draft-room analytics.
@@ -789,6 +905,8 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
         headshotUrl: pick.playerImageUrl ?? input.playerImageUrl ?? null,
         // D.6.3 — flips the AI badge on the rendered card. Mutually exclusive with commissionerOverride below.
         aiManager: input.source === 'auto',
+        // Why it was auto-picked (queue / Draft like me / best available), shown under the pick in chat.
+        autoPickReason: autoPickReasonFrom(input.pickMetadata),
         // Commit T — flips the Commissioner badge on the rendered card.
         commissionerOverride: input.source === 'commissioner',
       }),

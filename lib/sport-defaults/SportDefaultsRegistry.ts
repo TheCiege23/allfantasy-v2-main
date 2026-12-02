@@ -162,20 +162,25 @@ const ROSTER_DEFAULTS: Record<SportType, RosterDefaults> = {
   },
   NCAAB: {
     sport_type: 'NCAAB',
-    starter_slots: { G: 2, F: 2, C: 1, UTIL: 1 },
-    bench_slots: 4,
-    IR_slots: 1,
+    // The roster editor's NCAAB redraft template (resolveNcaabRosterTemplate('redraft')): what Settings
+    // shows as the default and what the lineup rules enforce. Creation used to write 1 UTIL, 4 BN, 1 IR.
+    starter_slots: { G: 2, F: 2, C: 1, UTIL: 3 },
+    bench_slots: 5,
+    IR_slots: 2,
     taxi_slots: 0,
     devy_slots: 0,
-    flex_definitions: [{ slotName: 'UTIL', allowedPositions: ['G', 'F', 'C'] }],
+    flex_definitions: [{ slotName: 'UTIL', allowedPositions: ['G', 'F', 'C', 'PG', 'SG', 'SF', 'PF'] }],
   },
   SOCCER: {
     sport_type: 'SOCCER',
-    starter_slots: { GKP: 1, DEF: 4, MID: 4, FWD: 2, UTIL: 1 },
+    // The roster editor's soccer redraft template (resolveSoccerRosterTemplate('redraft')): a 3-4-3 XI.
+    // Creation used to write 4-4-2 plus a UTIL, which neither Settings nor the lineup rules knew.
+    starter_slots: { GKP: 1, DEF: 3, MID: 4, FWD: 3 },
     bench_slots: 4,
     IR_slots: 1,
     taxi_slots: 0,
     devy_slots: 0,
+    // No UTIL by default; this is what a UTIL the commissioner adds in Settings accepts.
     flex_definitions: [{ slotName: 'UTIL', allowedPositions: ['GKP', 'DEF', 'MID', 'FWD'] }],
   },
 }
@@ -325,7 +330,8 @@ const DRAFT_DEFAULTS: Record<SportType, DraftDefaults> = {
   NCAAB: {
     sport_type: 'NCAAB',
     draft_type: 'snake',
-    rounds_default: 12,
+    // One round per draftable spot: 8 starters + 5 bench.
+    rounds_default: 13,
     timer_seconds_default: 90,
     pick_order_rules: 'snake',
     timer_defaults: { per_pick_seconds: 90, auto_pick_enabled: false },
@@ -558,6 +564,22 @@ const WAIVER_VARIANT_OVERRIDES: Partial<Record<SportType, Record<string, Partial
   NBA: { REDRAFT: REDRAFT_FAAB_WAIVER_OVERRIDE },
   NHL: { REDRAFT: REDRAFT_FAAB_WAIVER_OVERRIDE },
   MLB: { REDRAFT: REDRAFT_FAAB_WAIVER_OVERRIDE },
+  /*
+   * 2026-11-29: a new NCAAB or soccer redraft league was the only one created without FAAB (rolling and
+   * first-come), while the same sport's keeper and guillotine leagues already got FAAB $100. Same rule as
+   * the other five. Soccer's base has no waiver run, and a bid needs one to process, so it gets the
+   * football week's Tuesday run.
+   */
+  NCAAB: { REDRAFT: REDRAFT_FAAB_WAIVER_OVERRIDE },
+  SOCCER: {
+    REDRAFT: {
+      ...REDRAFT_FAAB_WAIVER_OVERRIDE,
+      processing_days: [2],
+      processing_time_utc: '10:00',
+      continuous_waivers_behavior: false,
+      free_agent_unlock_behavior: 'after_waiver_run',
+    },
+  },
   NCAAF: {
     IDP: {
       waiver_type: 'faab',
@@ -807,6 +829,16 @@ export function getWaiverDefaults(sportType: SportType, _formatType?: string | n
    * decision, 2026-11-20). It had no row either: an NBA or NHL keeper league was created on rolling
    * or reverse standings while the same league as redraft got FAAB $100. NFL is unchanged.
    */
+  /*
+   * Dynasty takes redraft's waiver defaults in every sport (owner 2026-11-30: "all the waiver options
+   * redraft has must work for dynasty"). It had no row: NBA / NCAAB were created on rolling, NHL on
+   * reverse standings, and soccer on FAAB with NO waiver run day (the wizard sends FAAB $100, the run
+   * days came from here). Measured that day: every existing dynasty league stores its own waiver row,
+   * so only new leagues read this. NFL is unchanged (its base already matches).
+   */
+  if (normalizedVariant === 'DYNASTY') {
+    return { ...getWaiverDefaults(sportType, 'redraft'), sport_type: sportType }
+  }
   if (normalizedVariant === 'GUILLOTINE' || normalizedVariant === 'KEEPER') {
     const merged = { ...base, ...variantOverrides }
     const budget = typeof merged.FAAB_budget_default === 'number' && merged.FAAB_budget_default > 0 ? merged.FAAB_budget_default : 100

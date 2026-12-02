@@ -325,10 +325,75 @@ export const ENTITLEMENTS = {
     upgradeLabel: 'Get AF Pro',
     highlightParam: 'autocoach',
   },
+  /*
+   * The finder tab INSIDE /af-legacy (owner's decision 2026-11-27, gating audit I3). A Legacy buyer hit an
+   * AF Pro lock (`legacy_trade_finder`) in their own product. This key is that rule plus AF Legacy, and is
+   * read ONLY by the /af-legacy finder (TradeFinderV2 → /api/trade-finder, /api/trade-finder/matchmaking).
+   * The /core and redraft finders keep `legacy_trade_finder` (AF Pro, AF Supreme). Not in the plan matrix
+   * on purpose — the matrix accepts exactly one plan.
+   */
+  legacy_tab_trade_finder: {
+    key: 'legacy_tab_trade_finder',
+    label: 'Trade Finder',
+    description:
+      'Real trade opportunities and the best partners for your roster, inside AF Legacy. Included with AF Pro, AF Legacy and AF Supreme.',
+    requiredPlan: ['af_pro', 'af_war_room', 'af_supreme'],
+    upgradeUrl: '/pro',
+    upgradeLabel: 'Get AF Pro',
+  },
+  /*
+   * The draft room's Chimmy pick explanation (owner's decision 2026-11-28). It was `draft_prep` (AF Legacy;
+   * Supreme inherits Legacy since 2026-11-27), which locked AF Pro out of an explanation of a redraft pick.
+   * Legacy-only payers keep it; AF Pro gains it; AF Commissioner alone does not. Read by
+   * POST /api/draft/recommend (includeAIExplanation, token fallback `ai_draft_pick_explanation` passed
+   * explicitly at the call site) and the draft-room lock cards. Not in the plan matrix on purpose — the
+   * matrix accepts exactly one plan.
+   */
+  draft_room_ai_explanation: {
+    key: 'draft_room_ai_explanation',
+    label: 'Draft-room pick explanation',
+    description:
+      "Chimmy's explanation of the draft room's recommended pick. Included with AF Pro, AF Legacy and AF Supreme.",
+    requiredPlan: ['af_pro', 'af_war_room', 'af_supreme'],
+    upgradeUrl: '/pro',
+    upgradeLabel: 'Get AF Pro',
+  },
+  /*
+   * The AF Legacy Player Finder (POST /api/legacy/player-finder), owner's decision 2026-11-28. One search fans
+   * out to ~20 model calls (a buy/sell signal per owned player), so it is an expensive player tool with a daily
+   * cap (AI_COST_GATES.player_finder_ai). It is an AF Legacy tool, so AF Legacy keeps it (owner follow-up, same
+   * day): AF Pro + AF Legacy + AF Supreme, the shape of `draft_room_ai_explanation`. AF Commissioner alone and
+   * Free stay locked. No existing key fit — `pro_draft_ai` is draft help and `af_intelligence` includes AF
+   * Commissioner. Not in the plan matrix (one plan per row).
+   */
+  player_finder_stock_ai: {
+    key: 'player_finder_stock_ai',
+    label: 'Player Finder',
+    description: "Find every league where you own a player, with Chimmy's buy/sell signal. Included with AF Pro, AF Legacy and AF Supreme.",
+    requiredPlan: ['af_pro', 'af_war_room', 'af_supreme'],
+    upgradeUrl: '/upgrade?plan=pro',
+    upgradeLabel: 'Get AF Pro',
+  },
+  /*
+   * DYNASTY AI, owner's decision 2026-11-30: AF Legacy is sold as "dynasty & long-term planning", yet the
+   * War Room Ask took AF Legacy only, Chimmy's chat gave the same dynasty War Room advice to AF Pro, and devy
+   * rankings were shown as AF Legacy while the server took AF Pro. One rule now: AF Pro, AF Legacy and AF
+   * Supreme. Nobody who had it loses it — devy/C2C member advice also keeps `af_intelligence` (AF Commissioner).
+   */
+  dynasty_ai: {
+    key: 'dynasty_ai',
+    label: 'Dynasty AI',
+    description:
+      "Chimmy's dynasty advice: War Room questions, dynasty outlook and insights, the 3–5 year plan and devy rankings. Included with AF Pro, AF Legacy and AF Supreme.",
+    requiredPlan: ['af_pro', 'af_war_room', 'af_supreme'],
+    upgradeUrl: '/upgrade?plan=pro',
+    upgradeLabel: 'Get AF Pro',
+  },
   war_room_dynasty_projections: {
     key: 'war_room_dynasty_projections',
     label: 'Dynasty Projections',
-    description: 'Multi-year dynasty value projections with confidence scoring.',
+    // The projections themselves are free to every member (owner, 2026-11-30); the plan buys Chimmy's read of them.
+    description: "Chimmy's advice on your multi-year dynasty projections. The projections themselves are free.",
     requiredPlan: ['af_war_room'],
     // Not `/war-room`: that is the product page, and it cannot take a payment.
     upgradeUrl: '/upgrade?plan=war_room',
@@ -396,7 +461,8 @@ export const LEAGUE_SETTINGS_AI_PANEL_FEATURE: Record<string, SubscriptionFeatur
   'ai-recap': 'commissioner_ai_recap',
   'ai-draft-help': 'pro_draft_ai',
   'ai-matchup': 'pro_matchup_analysis',
-  'ai-trash': 'pro_start_sit',
+  // 'ai-trash' is not here on purpose: trash talk is free and capped since 2026-11-27 (it borrowed
+  // `pro_start_sit` by accident). It never answers 402/403, so it needs no upgrade key.
 }
 
 /** Maps `?highlight=` query keys to plan cards on pricing surfaces (scroll + ring). */

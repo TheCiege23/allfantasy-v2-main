@@ -55,11 +55,14 @@ function shell(props: Record<string, unknown> = {}) {
   }))
   fireEvent.click(getByRole('button', { name: 'More' }))
   const more = Array.from(document.querySelectorAll('.af-mobile-more a')).map((a) => a.getAttribute('href') ?? '')
+  // The phone's bar: since 2026-11-24 the More sheet leaves out what the bar already shows, so a
+  // phone reaches those screens here instead.
+  const bar = Array.from(container.querySelectorAll('.af-tabbar a')).map((a) => a.getAttribute('href') ?? '')
   const hrefs = groups.flatMap((g) => g.hrefs)
   // Inside a league the rail is Sleeper's tabs; the open tab's screens are the links above the screen.
   const tabs = Array.from(rail.querySelectorAll('[data-league-tab]')).map((a) => a.getAttribute('data-league-tab') ?? '')
   const subtabs = Array.from(container.querySelectorAll('[data-testid=af-subtabs] a')).map((a) => a.getAttribute('href') ?? '')
-  return { container, groups, hrefs, tabs, subtabs, more, reachable: [...hrefs, ...more] }
+  return { container, groups, hrefs, tabs, subtabs, more, bar, reachable: [...hrefs, ...more, ...bar] }
 }
 
 /**
@@ -214,10 +217,17 @@ describe('the rail, grouped by job', () => {
     expect(group('Plan ahead')).toEqual(['/core/season-outlook', '/core/players', '/core/draft-hq'])
   })
 
+  it('the Clubhouse is a desktop rail link, under All leagues beside Find a League', () => {
+    const { groups } = shell({ selectedLeagueId: null })
+    const all = groups.find((g) => g.heading === 'All leagues')!.hrefs
+    expect(all).toContain('/clubhouse')
+    expect(all.indexOf('/clubhouse')).toBe(all.indexOf('/find-league') + 1)
+  })
+
   it('every key named in a no-league rail group renders with no league, and none lands in a trailing group', () => {
     const { groups } = shell({ selectedLeagueId: null, commissionerCount: 1, isAdmin: true })
     const rendered = new Set(groups.flatMap((g) => g.hrefs).map((h) => h.replace(/^\/core\/?/, '').replace(/\?.*$/, '')))
-    const conditional = new Set(['devy', 'brackets', 'find-league', 'my-leagues', 'settings', 'plans', 'admin', 'home'])
+    const conditional = new Set(['devy', 'brackets', 'find-league', 'clubhouse', 'my-leagues', 'settings', 'plans', 'admin', 'home'])
     for (const section of NAV_SECTION_ORDER_NO_LEAGUE) {
       for (const key of section.keys) if (!conditional.has(key)) expect(rendered.has(key)).toBe(true)
     }
@@ -227,7 +237,7 @@ describe('the rail, grouped by job', () => {
 })
 
 describe('nothing the tab row carried became unreachable', () => {
-  it('every tab-row view is a rail link — and so a tablet and phone More sheet link too', () => {
+  it('every tab-row view is a rail link — and so a phone bar or More sheet link too', () => {
     const keys = tabRowKeys()
     expect(keys.length).toBeGreaterThan(10)
     const { reachable } = shell()
@@ -240,7 +250,7 @@ describe('nothing the tab row carried became unreachable', () => {
   it('every key named in a rail group is one the shell actually renders somewhere', () => {
     const { reachable } = shell({ hasIdpDefense: true, commissionerCount: 1, isAdmin: true })
     const rendered = new Set(reachable.map((h) => h.replace(/^\/core\/?/, '').replace(/\?.*$/, '')))
-    const conditional = new Set(['devy', 'devy-league', 'brackets', 'find-league', 'my-leagues', 'settings', 'plans', 'admin', 'home'])
+    const conditional = new Set(['devy', 'devy-league', 'brackets', 'find-league', 'clubhouse', 'my-leagues', 'settings', 'plans', 'admin', 'home'])
     for (const section of NAV_SECTION_ORDER) {
       for (const key of section.keys) if (!conditional.has(key)) expect(rendered.has(key)).toBe(true)
     }

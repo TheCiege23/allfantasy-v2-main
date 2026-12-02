@@ -177,10 +177,15 @@ export async function runForecastSweep(deps: ForecastSweepDeps): Promise<Forecas
   let ranked: Array<{ leagueId: string; season: string; week: number }>
   let forecast: Array<{ leagueId: string; season: number; week: number }>
   try {
-    ranked = await prisma.rankingsSnapshot.findMany({
-      distinct: ['leagueId', 'season', 'week'],
-      select: { leagueId: true, season: true, week: true },
-    })
+    /*
+     * 🛑 `groupBy`, NOT `findMany({ distinct })`. Prisma does `distinct` IN MEMORY: it sends a plain
+     * SELECT of every row and dedupes in Node. Measured 2026-12-01 in pg_stat_statements: ~65K rows
+     * shipped per fire to produce a few hundred keys, ~2,500 fires — a large share of the month's
+     * Neon egress bill. `groupBy` puts the GROUP BY in SQL, so only the distinct keys cross the wire.
+     */
+    ranked = (await prisma.rankingsSnapshot.groupBy({
+      by: ['leagueId', 'season', 'week'],
+    })).map(({ leagueId, season, week }) => ({ leagueId, season, week }))
     forecast = await prisma.seasonForecastSnapshot.findMany({
       select: { leagueId: true, season: true, week: true },
     })

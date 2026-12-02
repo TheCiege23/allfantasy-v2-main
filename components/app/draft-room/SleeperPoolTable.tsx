@@ -10,6 +10,7 @@
  * Virtualized via @tanstack/react-virtual; horizontally scrollable when narrower than **`minWidth`**.
  */
 
+import { soccerPoolPosition } from '@/lib/draft-room/draftPoolPositionGroups'
 import React, { useMemo } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { AlertTriangle, Check, Flame, GitCompare, Plus, Sparkles, TrendingUp } from 'lucide-react'
@@ -74,7 +75,8 @@ interface SleeperPoolTableProps {
   onNominateRequest?: (player: PlayerEntry) => void
   onAddToQueue: (player: PlayerEntry) => void
   onPlayerSelect: (player: PlayerEntry) => void
-  onCompareTap: (player: PlayerEntry) => void
+  /** Omitted in the simple redraft room (2026-11-28): no per-row Compare there, on a phone or a PC. */
+  onCompareTap?: (player: PlayerEntry) => void
   scrollRef: React.RefObject<HTMLDivElement | null>
   compareAnchor: PlayerEntry | null
   rowHeight?: number
@@ -84,6 +86,11 @@ interface SleeperPoolTableProps {
   aiOverlaySignals?: Record<string, DraftAiOverlaySignal>
   /** Viewer's next pick — adds the LEFT @ column. Null for spectators / idle drafts. */
   leftAtPick?: { overall: number; label: string } | null
+  /**
+   * A line across the list at the viewer's next pick: `picksAway` available players sit above it
+   * (the ones other teams take first, if the list holds its order). Null draws nothing.
+   */
+  nextPickLine?: { picksAway: number; text: string; title?: string } | null
   /**
    * Dynasty only: show the shared Rookie / Prospect chip (`resolveDraftRoomPlayerLabel`) beside the
    * position. Off by default so redraft pools render exactly as before.
@@ -97,7 +104,9 @@ function rowKey(p: PlayerEntry): string {
 
 /** D.7 — scannable position badge, filled in the board's position colour (same sport-aware palette). */
 function PositionChip({ pos, sport }: { pos: string | null; sport?: string | null }) {
-  const p = (pos ?? '').trim().slice(0, 4).toUpperCase() || '—'
+  // A soccer feed spells positions out; cut to four letters they read MIDF / FORW / GOAL, so use the pill's name.
+  const raw = String(sport ?? '').toUpperCase() === 'SOCCER' ? soccerPoolPosition(pos) : (pos ?? '')
+  const p = raw.trim().slice(0, 4).toUpperCase() || '—'
   const tint = positionTintHex(p, sport)
   return (
     <span
@@ -151,7 +160,7 @@ interface SleeperRowProps {
   rowHeight: number
   minWidth: number
   onSelect: () => void
-  onCompareTap: () => void
+  onCompareTap?: () => void
   onAddToQueue: () => void
   onDraftRequest: () => void
   onNominateRequest?: () => void
@@ -229,7 +238,7 @@ function SleeperRow(props: SleeperRowProps) {
       case 'rk':
         return (
           <Cell key={col.key} width={col.width} align="right">
-              <span className="text-white/45 text-[11px] font-medium" data-testid={`${testIdBase}-rk`}>
+              <span className="text-white/50 text-[11px] font-medium" data-testid={`${testIdBase}-rk`}>
               {rank}
             </span>
           </Cell>
@@ -286,16 +295,16 @@ function SleeperRow(props: SleeperRowProps) {
               <div className="flex min-w-0 items-center gap-1">
                 <PositionChip pos={p.position} sport={draftSport} />
                 {p.team ? (
-                  <span className="truncate text-[11px] text-white/38">{p.team}</span>
+                  <span className="truncate text-[11px] text-white/50">{p.team}</span>
                 ) : isProspect ? (
-                  <span className="truncate text-[11px] text-white/38" data-testid={`${testIdBase}-prospect-unsigned`}>
+                  <span className="truncate text-[11px] text-white/50" data-testid={`${testIdBase}-prospect-unsigned`}>
                     {t('draftRoom.pool.prospectUnsigned')}
                   </span>
                 ) : null}
                 {isProspect ? (
                   <span
                     className="flex-shrink-0 rounded border border-sky-300/35 bg-sky-500/12 px-1 py-px text-[11px] font-semibold uppercase tracking-[0.06em] text-sky-100"
-                    title={t(String(draftSport).toUpperCase() === 'MLB' ? 'draftRoom.pool.prospectTooltipMlb' : 'draftRoom.pool.prospectTooltip')}
+                    title={t(String(draftSport).toUpperCase() === 'MLB' ? 'draftRoom.pool.prospectTooltipMlb' : String(draftSport).toUpperCase() === 'SOCCER' ? 'draftRoom.pool.prospectTooltipSoccer' : 'draftRoom.pool.prospectTooltip')}
                     data-testid={`${testIdBase}-prospect-badge`}
                   >
                     {t('draftRoom.pool.prospectBadge')}
@@ -314,7 +323,16 @@ function SleeperRow(props: SleeperRowProps) {
                     className="flex-shrink-0 rounded px-1 py-px"
                   />
                 ) : null}
-                {p.display?.stats?.seasonLabel ? <span className="shrink-0 text-[11px] text-cyan-200/70" title="Recorded season statistics. Projections are labeled separately.">{p.display.stats.seasonLabel}</span> : null}
+                {/* Last season's numbers beside this season's must not read as this season's. */}
+                {p.display?.stats?.seasonLabel && p.display.stats.seasonIsPrevious ? (
+                  <span
+                    className="shrink-0 rounded border border-amber-300/35 bg-amber-500/12 px-1 py-px text-[11px] font-semibold text-amber-100"
+                    title={t('draftRoom.pool.lastSeasonStatsTooltip')}
+                    data-testid={`${testIdBase}-last-season-stats`}
+                  >
+                    {p.display.stats.seasonLabel} · {t('draftRoom.pool.lastSeasonStats')}
+                  </span>
+                ) : p.display?.stats?.seasonLabel ? <span className="shrink-0 text-[11px] text-cyan-200/70" title="Recorded season statistics. Projections are labeled separately.">{p.display.stats.seasonLabel}</span> : null}
               </div>
               {showAi ? (
                 <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1">
@@ -561,7 +579,7 @@ function SleeperRow(props: SleeperRowProps) {
               {/* Colour alone used to be the only "queued" signal; the glyph changes too now. */}
               {queued && !drafted ? <Check className="h-3.5 w-3.5" strokeWidth={3.5} aria-hidden /> : <Plus className="h-3.5 w-3.5" aria-hidden />}
             </button>
-            <button
+            {onCompareTap ? <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation()
@@ -576,7 +594,7 @@ function SleeperRow(props: SleeperRowProps) {
               }`}
             >
               <GitCompare className="h-3.5 w-3.5" />
-            </button>
+            </button> : null}
           </Cell>
         )
       default: {
@@ -595,7 +613,7 @@ function SleeperRow(props: SleeperRowProps) {
             <span
               data-testid={statTestId}
               title={tipFor(col.key, col.statLabel ?? def.label, tipRaw)}
-              className={display === '—' ? 'text-white/30' : undefined}
+              className={display === '—' ? 'text-white/50' : undefined}
             >
               {display}
             </span>
@@ -637,6 +655,21 @@ function SleeperRow(props: SleeperRowProps) {
 
 const MemoSleeperRow = React.memo(SleeperRow)
 
+/**
+ * The row the next-pick line sits above: the one reached after `picksAway` still-available players.
+ * Null when the viewer is up now (nothing goes before them) or the list is too short to reach it.
+ */
+export function nextPickLineRowIndex<T>(rows: readonly T[], picksAway: number, isDrafted: (row: T) => boolean): number | null {
+  if (!Number.isFinite(picksAway) || picksAway < 1) return null
+  let available = 0
+  for (let i = 0; i < rows.length; i += 1) {
+    if (isDrafted(rows[i]!)) continue
+    if (available === Math.trunc(picksAway)) return i
+    available += 1
+  }
+  return null
+}
+
 export function SleeperPoolTable(props: SleeperPoolTableProps) {
   const {
     filtered,
@@ -661,6 +694,7 @@ export function SleeperPoolTable(props: SleeperPoolTableProps) {
     onSortChange,
     aiOverlaySignals,
     leftAtPick = null,
+    nextPickLine = null,
     showExperienceLabel = false,
   } = props
 
@@ -690,6 +724,11 @@ export function SleeperPoolTable(props: SleeperPoolTableProps) {
     overscan: 8,
     enabled: !disableVirtualization,
   })
+
+  const nextPickLineIndex = useMemo(
+    () => (nextPickLine ? nextPickLineRowIndex(filtered, nextPickLine.picksAway, isPlayerDrafted) : null),
+    [filtered, nextPickLine, isPlayerDrafted],
+  )
 
   const items = virtualizer.getVirtualItems()
   const totalSize = disableVirtualization ? filtered.length * rowHeight : virtualizer.getTotalSize()
@@ -778,6 +817,21 @@ export function SleeperPoolTable(props: SleeperPoolTableProps) {
           position: 'relative',
         }}
       >
+        {nextPickLine && nextPickLineIndex != null ? (
+          <div
+            role="separator"
+            aria-label={nextPickLine.text}
+            title={nextPickLine.title}
+            data-testid="sleeper-pool-next-pick-line"
+            data-row-index={nextPickLineIndex}
+            className="pointer-events-none absolute left-0 z-[5] h-0 w-full border-t-2 border-cyan-300"
+            style={{ top: nextPickLineIndex * rowHeight }}
+          >
+            <span className="sticky left-2 inline-block -translate-y-1/2 whitespace-nowrap rounded-full bg-cyan-300 px-2 py-px text-[11px] font-extrabold leading-4 text-[#06121f]">
+              {nextPickLine.text}
+            </span>
+          </div>
+        ) : null}
         {disableVirtualization ? (
           filtered.map((p, idx) => {
             const k = rowKey(p)
@@ -801,7 +855,7 @@ export function SleeperPoolTable(props: SleeperPoolTableProps) {
                 rowHeight={rowHeight}
                 minWidth={minWidth}
                 onSelect={() => onPlayerSelect(p)}
-                onCompareTap={() => onCompareTap(p)}
+                onCompareTap={onCompareTap ? () => onCompareTap(p) : undefined}
                 onAddToQueue={() => onAddToQueue(p)}
                 onDraftRequest={() => onDraftRequest(p)}
                 onNominateRequest={onNominateRequest ? () => onNominateRequest(p) : undefined}
@@ -847,7 +901,7 @@ export function SleeperPoolTable(props: SleeperPoolTableProps) {
                   rowHeight={rowHeight}
                   minWidth={minWidth}
                   onSelect={() => onPlayerSelect(p)}
-                  onCompareTap={() => onCompareTap(p)}
+                  onCompareTap={onCompareTap ? () => onCompareTap(p) : undefined}
                   onAddToQueue={() => onAddToQueue(p)}
                   onDraftRequest={() => onDraftRequest(p)}
                   onNominateRequest={onNominateRequest ? () => onNominateRequest(p) : undefined}

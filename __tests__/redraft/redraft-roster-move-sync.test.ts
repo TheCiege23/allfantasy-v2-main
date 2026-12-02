@@ -72,7 +72,9 @@ describe('planRedraftRosterMoveWrites', () => {
     })
   })
 
-  it('moves the existing row to the receiving roster on a trade', async () => {
+  it('on a trade closes the sender’s row and opens one on the receiving roster at the same instant', async () => {
+    // 2026-11-30: the row used to MOVE, which erased who held him; a re-score of an earlier week then
+    // credited the receiver. Closing and opening keeps every past week's roster.
     liveRows({ 'rd1:p9': { id: 'row-p9', position: 'RB' } })
     await planRedraftRosterMoveWrites(db as never, {
       leagueId: 'L1',
@@ -81,11 +83,16 @@ describe('planRedraftRosterMoveWrites', () => {
       playerDataByRoster: new Map([['r2', { players: ['p9'] }]]),
     })
 
-    expect(db.redraftRosterPlayer.create).not.toHaveBeenCalled()
     expect(db.redraftRosterPlayer.updateMany).toHaveBeenCalledWith({
       where: { id: 'row-p9', droppedAt: null },
-      data: { rosterId: 'rd2', acquisitionType: 'trade', slotType: 'bench', isLocked: false },
+      data: { droppedAt: expect.any(Date) },
     })
+    expect(db.redraftRosterPlayer.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ rosterId: 'rd2', playerId: 'p9', position: 'RB', acquisitionType: 'trade', slotType: 'bench', isLocked: false }),
+    })
+    const closedAt = db.redraftRosterPlayer.updateMany.mock.calls[0]![0].data.droppedAt as Date
+    const openedAt = db.redraftRosterPlayer.create.mock.calls[0]![0].data.addedAt as Date
+    expect(openedAt.getTime()).toBe(closedAt.getTime())
   })
 
   it('never writes redraft rows for an imported (shadow) league', async () => {
@@ -176,7 +183,7 @@ describe('dynasty: moves follow the team into the newest season', () => {
     })
   }
 
-  it('an offseason trade moves the carried row on next season, not the finished one', async () => {
+  it('an offseason trade moves the carried player on next season, not the finished one', async () => {
     dynastyWorld('complete')
     // The carried copy lives on next season's roster; the year-one row is history.
     liveRows({ 'next1:p9': { id: 'carried-p9', position: 'RB' }, 'rd1:p9': { id: 'old-p9', position: 'RB' } })
@@ -188,7 +195,10 @@ describe('dynasty: moves follow the team into the newest season', () => {
     expect(db.redraftRosterPlayer.updateMany).toHaveBeenCalledTimes(1)
     expect(db.redraftRosterPlayer.updateMany).toHaveBeenCalledWith({
       where: { id: 'carried-p9', droppedAt: null },
-      data: expect.objectContaining({ rosterId: 'next2', acquisitionType: 'trade' }),
+      data: { droppedAt: expect.any(Date) },
+    })
+    expect(db.redraftRosterPlayer.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ rosterId: 'next2', playerId: 'p9', acquisitionType: 'trade' }),
     })
   })
 

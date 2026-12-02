@@ -97,8 +97,13 @@ describe('TE premium scores the amount the commissioner chose', () => {
     expect(scorer(catchesOnly, 'TE')).toBeCloseTo(scorer(catchesOnly, 'WR'))
   })
 
-  it('ignores an amount that is not on the list', () => {
-    for (const bad of [0, 0.3, 2, '0.5', null]) {
+  it('takes any custom decimal above 0 up to 5, and ignores anything else', () => {
+    for (const good of [0.3, 1.35, 2, 5]) {
+      const seed = nflScoringSeedForCreate({ scoringPresetId: 'fb_ppr', tePremiumPoints: good })
+      expect(seed.enableTEPremium).toBe(true)
+      expect(seed.rules.te_premium).toBe(good)
+    }
+    for (const bad of [0, -1, 5.01, 1.234, Number.NaN, '0.5', null]) {
       const seed = nflScoringSeedForCreate({ scoringPresetId: 'fb_ppr', tePremiumPoints: bad })
       expect(seed.enableTEPremium).toBe(false)
       expect(seed.rules).not.toHaveProperty('te_premium')
@@ -128,20 +133,32 @@ describe('the wizard asks for the TEP amount', () => {
     expect(onChange).toHaveBeenCalledWith({ tePremium: true })
 
     view.rerender(<DraftStep state={{ ...nflDraft, tePremium: true }} onChange={onChange} fieldErrors={null} />)
-    const select = screen.getByTestId('g30-te-premium-points') as HTMLSelectElement
-    expect(select.value).toBe('')
-    expect(Array.from(select.options).map((o) => o.value)).toEqual(['', '0.25', '0.5', '0.75', '1'])
+    const picker = screen.getByTestId('g30-te-premium-points')
+    const chips = Array.from(picker.querySelectorAll('button')).map((b) => b.textContent)
+    expect(chips).toEqual(['+0.25', '+0.5', '+0.75', '+1', '+1.5', '+2', 'Custom'])
+    expect(picker.querySelector('[aria-pressed="true"]')).toBeNull()
     expect(screen.getByTestId('g30-te-premium').querySelector('[data-checked]')?.getAttribute('data-checked')).toBe('true')
-    fireEvent.change(select, { target: { value: '0.5' } })
-    expect(onChange).toHaveBeenLastCalledWith({ tePremiumPoints: 0.5 })
+    fireEvent.click(screen.getByTestId('g30-te-premium-option-2'))
+    expect(onChange).toHaveBeenLastCalledWith({ tePremiumPoints: 2 })
+
+    // Custom: any decimal, typed freely; an out-of-range value sends null so the form can't finish.
+    fireEvent.click(screen.getByTestId('g30-te-premium-custom'))
+    const input = screen.getByTestId('g30-te-premium-custom-input') as HTMLInputElement
+    fireEvent.change(input, { target: { value: '1.35' } })
+    expect(onChange).toHaveBeenLastCalledWith({ tePremiumPoints: 1.35 })
+    fireEvent.change(input, { target: { value: '7' } })
+    expect(onChange).toHaveBeenLastCalledWith({ tePremiumPoints: null })
+    expect(input.getAttribute('aria-invalid')).toBe('true')
 
     fireEvent.click(screen.getByTestId('g30-te-premium-toggle'))
     expect(onChange).toHaveBeenLastCalledWith({ tePremium: false, tePremiumPoints: null })
   })
 
-  it('is NFL only', () => {
-    render(<DraftStep state={{ ...nflDraft, sport: 'NBA', scoringPresetId: 'nba_points' }} onChange={vi.fn()} fieldErrors={null} />)
+  it('is football only: NFL and college football get it, NBA does not', () => {
+    const view = render(<DraftStep state={{ ...nflDraft, sport: 'NBA', scoringPresetId: 'nba_points' }} onChange={vi.fn()} fieldErrors={null} />)
     expect(screen.queryByTestId('g30-te-premium')).toBeNull()
+    view.rerender(<DraftStep state={{ ...nflDraft, sport: 'NCAAF', scoringPresetId: 'ncaaf_half_ppr' }} onChange={vi.fn()} fieldErrors={null} />)
+    expect(screen.getByTestId('g30-te-premium')).toBeTruthy()
   })
 
   it('cannot finish with TEP on and no amount', () => {
@@ -152,7 +169,7 @@ describe('the wizard asks for the TEP amount', () => {
   })
 })
 
-describe('the server takes the amount, and only a listed one, and only for NFL', () => {
+describe('the server takes the amount, only in range, and only for football (NFL, NCAAF)', () => {
   async function bodyFor(state: CreateLeagueV2State) {
     const bodies: Record<string, unknown>[] = []
     vi.stubGlobal('fetch', vi.fn(async (_u: string, init?: RequestInit) => {
@@ -178,11 +195,22 @@ describe('the server takes the amount, and only a listed one, and only for NFL',
     expect(body.conceptSetup as Record<string, unknown>).not.toHaveProperty('tePremiumPoints')
   })
 
-  it('refuses an unlisted amount and a non-NFL league', () => {
+  it('refuses an out-of-range amount and a non-NFL league', () => {
     const base = { concept: 'redraft', sport: 'NFL', scoringPreset: 'fb_ppr', teamCount: 12, draftType: 'snake', leagueName: 'TEP' }
     expect(validateCreatePayload({ ...base, conceptSetup: { tePremiumPoints: 1 } }).ok).toBe(true)
-    expect(validateCreatePayload({ ...base, conceptSetup: { tePremiumPoints: 0.3 } }).ok).toBe(false)
+    expect(validateCreatePayload({ ...base, conceptSetup: { tePremiumPoints: 1.35 } }).ok).toBe(true)
+    expect(validateCreatePayload({ ...base, conceptSetup: { tePremiumPoints: 0 } }).ok).toBe(false)
+    expect(validateCreatePayload({ ...base, conceptSetup: { tePremiumPoints: 5.5 } }).ok).toBe(false)
+    expect(validateCreatePayload({ ...base, conceptSetup: { tePremiumPoints: 1.234 } }).ok).toBe(false)
     expect(validateCreatePayload({ ...base, sport: 'NBA', scoringPreset: 'nba_points', conceptSetup: { tePremiumPoints: 0.5 } }).ok).toBe(false)
+  })
+
+  it('college football sends and accepts the amount too (2026-11-28)', async () => {
+    const body = await bodyFor({ ...nflDraft, sport: 'NCAAF', scoringPresetId: 'ncaaf_half_ppr', tePremium: true, tePremiumPoints: 0.75 })
+    expect((body.conceptSetup as Record<string, unknown>).tePremiumPoints).toBe(0.75)
+    expect(validateCreatePayload(body).ok).toBe(true)
+    const codes = analyzeCreateLeagueCompletion({ ...nflDraft, sport: 'NCAAF', scoringPresetId: 'ncaaf_half_ppr', tePremium: true, tePremiumPoints: null }).map((i) => i.code)
+    expect(codes).toContain('te_premium_points_required')
   })
 
   it('accepts the ESPN and Sleeper preset ids', () => {
@@ -197,5 +225,28 @@ describe('copy', () => {
     const keys = ['createLeague.g30.help.tePremium', 'createLeague.g30.tePremium.label', 'createLeague.g30.tePremium.amount', 'createLeague.g30.tePremium.choose', 'createLeague.g30.tePremium.perCatch']
     const t = translations as unknown as Record<string, Record<string, string>>
     for (const lang of ['en', 'es']) for (const key of keys) expect(t[lang][key], `${lang} ${key}`).toBeTruthy()
+  })
+})
+
+describe('NCAAF seeds the TE bonus into its own scoring store (2026-11-28)', () => {
+  it('applyDefaultNcaafScoringOnCreate writes te_premium only when an amount is given', async () => {
+    const writes: Record<string, unknown>[] = []
+    vi.resetModules()
+    vi.doMock('@/lib/prisma', () => ({
+      prisma: {
+        league: {
+          findUnique: vi.fn(async () => ({ settings: {} })),
+          update: vi.fn(async (a: { data: { settings: Record<string, unknown> } }) => { writes.push(a.data.settings) }),
+        },
+      },
+    }))
+    const { applyDefaultNcaafScoringOnCreate } = await import('@/lib/ncaaf-scoring/NcaafScoringConfigService')
+    await applyDefaultNcaafScoringOnCreate('L', 0.5, 0.75)
+    await applyDefaultNcaafScoringOnCreate('L', 0.5, null)
+    const rules = (w: Record<string, unknown>) => ((w.ncaaf_scoring_config as { rules: Record<string, number> }).rules)
+    expect(rules(writes[0]).te_premium).toBe(0.75)
+    expect(rules(writes[0]).reception).toBe(0.5)
+    expect(rules(writes[1]).te_premium ?? 0).toBe(0)
+    vi.doUnmock('@/lib/prisma')
   })
 })

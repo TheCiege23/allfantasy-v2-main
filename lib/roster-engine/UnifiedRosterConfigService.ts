@@ -8,8 +8,11 @@ import {
   detectReadOnlyRosterView,
 } from './RosterPermissionsService'
 import { mapImportedRosterToAF } from './RosterImportMapper'
-import { sportSupportsProspectStash, stripProspectStashSlots } from '@/lib/league-creation/prospectStashPolicy'
+import { stripProspectStashSlots } from '@/lib/league-creation/prospectStashPolicy'
+import { applyDynastyCreationChoices } from '@/lib/league-creation/canonical/dynastyCreationRoster'
+import { TAXI_DEFAULT_CORE_DYNASTY } from '@/lib/taxi/constants'
 import { validateRosterConfig } from './RosterValidationEngine'
+import { syncSavedLayoutCopies } from './syncSavedLayoutCopies'
 import type {
   RosterAuditEntry,
   RosterDiffResult,
@@ -121,6 +124,35 @@ export async function updateLeagueRosterConfig(
   const permission = await checkCommissionerPermission(userId, leagueId)
   if (!permission.isCommissioner) throw new Error(permission.reason ?? 'Commissioner only')
 
+  return writeRosterConfig(leagueId, league, config, { userId, auditAction: options?.auditAction ?? 'updated' })
+}
+
+/**
+ * The same write with no permission check: for AllFantasy acting on a rule the commissioner already saved
+ * (a scheduled roster change, lib/guillotine/rosterScheduleApply.ts). A request from a person goes through
+ * {@link updateLeagueRosterConfig}. Both end in one function, so there is one writer.
+ */
+export async function writeLeagueRosterConfig(
+  leagueId: string,
+  config: { templateKey: string; slots: Record<string, number> },
+  actor: { userId: string | null; auditAction: RosterAuditEntry['action'] },
+): Promise<UnifiedRosterConfig> {
+  const league = await prisma.league.findUnique({
+    where: { id: leagueId },
+    select: { sport: true, leagueType: true, settings: true },
+  })
+  if (!league) throw new Error('League not found')
+  return writeRosterConfig(leagueId, league, config, actor)
+}
+
+async function writeRosterConfig(
+  leagueId: string,
+  league: { sport: string; leagueType: string | null; settings: unknown },
+  config: { templateKey: string; slots: Record<string, number> },
+  actor: { userId: string | null; auditAction: RosterAuditEntry['action'] },
+): Promise<UnifiedRosterConfig> {
+  const userId = actor.userId
+
   const sport = league.sport as SupportedRosterSport
   const leagueType = league.leagueType ?? 'redraft'
   const service = getRosterEngineRegistry().getService(sport)
@@ -133,7 +165,7 @@ export async function updateLeagueRosterConfig(
     templateKey: config.templateKey,
     slots: config.slots,
     isCustom: config.templateKey === 'custom',
-    userId,
+    userId: userId ?? undefined,
   })
 
   const latest = await service.getConfig(leagueId)
@@ -153,7 +185,7 @@ export async function updateLeagueRosterConfig(
   const auditEntry: RosterAuditEntry = {
     timestamp: new Date().toISOString(),
     userId,
-    action: options?.auditAction ?? 'updated',
+    action: actor.auditAction,
     templateKey: latest.templateKey,
     changedKeys: compare.diff.changedKeys,
   }
@@ -163,7 +195,9 @@ export async function updateLeagueRosterConfig(
     where: { id: leagueId },
     data: {
       settings: toPrismaJsonInput({
-        ...currentSettings,
+        // Every older copy of the layout the league carries is rewritten to this save, so no reader can
+        // prefer a stale one over the commissioner's edit (syncSavedLayoutCopies.ts).
+        ...syncSavedLayoutCopies(sport, currentSettings, latest.slots),
         roster: {
           sport,
           leagueType,
@@ -195,30 +229,23 @@ export async function createDefaultLeagueRosterConfig(
   const service = getRosterEngineRegistry().getService(sport)
   await service.applyDefaultOnCreate(leagueId, leagueType)
 
-  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true } })
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true, scoringPresetId: true } })
   const settings = (league?.settings as Record<string, unknown>) ?? {}
   let config = await service.getConfig(leagueId)
   const setup = settings.conceptSetup as Record<string, unknown> | undefined
   const withoutStash = stripProspectStashSlots(sport, config.slots)
   if (Object.keys(withoutStash).length !== Object.keys(config.slots).length) {
-    // NHL / MLB: the sport templates still carry TAXI / PROSPECT / RIGHTS / MINORS for existing
+    // NHL / MLB: the sport templates still carry PROSPECT / RIGHTS / MINORS for existing
     // leagues, but a NEW league gets none of them (lib/league-creation/prospectStashPolicy.ts).
     await service.saveConfig(leagueId, { templateKey: config.templateKey, slots: withoutStash, isCustom: config.isCustom })
     config = await service.getConfig(leagueId)
   }
-  if (leagueType === 'dynasty' && setup) {
+  if (leagueType === 'dynasty') {
+    // The same choices the creation transaction applied (bench / IR / taxi counts, Superflex only when
+    // picked), so the saved layout and the league's roster settings agree. A request without a
+    // conceptSetup (the legacy /api/league/create form) still gets 4 taxi and no default Superflex.
     const slots = { ...config.slots }
-    let changed = false
-    const benchSlot = 'BN' in slots ? 'BN' : 'BENCH'
-    const irSlot = 'IL' in slots ? 'IL' : 'IR'
-    for (const [choice, slot] of [['benchCount', benchSlot], ['irCount', irSlot], ['taxiSlots', 'TAXI']] as const) {
-      const value = setup[choice]
-      if (slot === 'TAXI' && !sportSupportsProspectStash(sport)) continue
-      if (typeof value === 'number' && Number.isInteger(value) && value >= 0 && slots[slot] !== value) {
-        slots[slot] = value
-        changed = true
-      }
-    }
+    const changed = applyDynastyCreationChoices(sport, slots, { taxiSlots: TAXI_DEFAULT_CORE_DYNASTY, ...(setup ?? {}) }, league?.scoringPresetId)
     if (changed) {
       await service.saveConfig(leagueId, { templateKey: 'custom', slots, isCustom: true })
       config = await service.getConfig(leagueId)

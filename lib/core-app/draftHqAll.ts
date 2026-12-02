@@ -132,6 +132,8 @@ export async function getDraftHqAll(
     name?: string | null
     platform?: string | null
     imageUrl?: string | null
+    /** The league's AF crest, shown when it has no artwork (`getLeagueCrestUrlFor`). */
+    crestUrl?: string | null
   }>,
 ): Promise<DraftHqAllData> {
   const empty: DraftHqAllData = {
@@ -161,6 +163,7 @@ export async function getDraftHqAll(
         startedAt: true,
         createdAt: true,
         thirdRoundReversal: true,
+        reversalRound: true,
         tradedPicks: true,
       },
     }),
@@ -261,7 +264,7 @@ export async function getDraftHqAll(
     const nextPick = draftNextPick(session.status, session.nextOverallPick, session.rounds * session.teamCount)
     if (phase === 'live' && nextPick != null) {
       const onClock = draftPickOwner({ overall: nextPick, teamCount: session.teamCount,
-        draftType: session.draftType, thirdRoundReversal: session.thirdRoundReversal,
+        draftType: session.draftType, thirdRoundReversal: session.thirdRoundReversal, reversalRound: session?.reversalRound ?? null,
         slotOrder: order, tradedPicks: session.tradedPicks })
       if (onClock) {
         // A stored 'Unknown' (an orphaned roster) is not a name — see realManagerName.
@@ -280,7 +283,7 @@ export async function getDraftHqAll(
       const total = session.rounds * session.teamCount
       for (let overall = nextPick; overall <= total; overall += 1) {
         const owner = draftPickOwner({ overall, teamCount: session.teamCount, draftType: session.draftType,
-          thirdRoundReversal: session.thirdRoundReversal, slotOrder: order, tradedPicks: session.tradedPicks })
+          thirdRoundReversal: session.thirdRoundReversal, reversalRound: session?.reversalRound ?? null, slotOrder: order, tradedPicks: session.tradedPicks })
         if (!owner) break
         if (String(owner.rosterId ?? '') === String(externalId)) {
           const round = Math.ceil(overall / session.teamCount)
@@ -294,7 +297,8 @@ export async function getDraftHqAll(
       leagueId: session.leagueId,
       leagueName: meta?.name?.trim() || 'League',
       platform: meta?.platform ?? null,
-      imageUrl: leagueArtUrl({ avatarUrl: meta?.imageUrl ?? null, platform: meta?.platform ?? null }),
+      imageUrl:
+        leagueArtUrl({ avatarUrl: meta?.imageUrl ?? null, platform: meta?.platform ?? null }) ?? meta?.crestUrl ?? null,
       phase,
       rawStatus: session.status,
       draftType: session.draftType ?? null,

@@ -87,6 +87,18 @@
  * their place however many leagues are above them. Opaque on purpose: tiles
  * scrolling underneath a transparent foot read as a rendering fault.
  */
+/* Create / import, above the leagues (2026-11-28). Same column as the foot, rule underneath instead of above. */
+.af-rail-adds {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  flex: 0 0 auto;
+  padding-bottom: 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+}
 .af-rail-foot {
   display: flex;
   flex-direction: column;
@@ -1265,6 +1277,7 @@
   }
   /* Inline with the row it used to sit under; the border and top padding were
      separating a COLUMN and read as a stray line lying on its side here. */
+  .af-rail-adds,
   .af-rail-foot,
   .af-nav-foot {
     flex-direction: row;
@@ -1275,6 +1288,7 @@
     border-top: 0;
     background: transparent;
   }
+  .af-rail-adds { padding-bottom: 0; margin-bottom: 0; border-bottom: 0; }
 }
 
 /* ---------------------------------------------------------------------------
@@ -5062,4 +5076,25 @@ button.af-rail-sport:focus-visible {
   .af-subtab {
     min-height: 44px;
   }
+}
+
+/*
+ * The More sheet, two to a row (2026-11-24, the simplify pass). One screen per 48px row made a list
+ * ~2.4x the sheet's height; two columns of the same rows halve it, and each row keeps its 48px tap
+ * height. Group headings span both columns. Import and Create lead the sheet in the accent.
+ */
+@media (max-width: 720px) {
+  .af-core .af-mobile-more-group {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2px 6px;
+  }
+  .af-core .af-mobile-more-group > .af-label { grid-column: 1 / -1; }
+  .af-core .af-mobile-more-link { padding: 0 8px; gap: 8px; line-height: 1.2; }
+  .af-core .af-mobile-more-link > span:not(.af-mobile-more-icon) { min-width: 0; overflow-wrap: anywhere; }
+  .af-core .af-mobile-more-add {
+    border: 1px solid var(--accent-line);
+    color: var(--accent);
+  }
+  .af-core .af-mobile-more-group + .af-mobile-more-group:not(:has(> .af-label)) { margin-top: 8px; }
 }

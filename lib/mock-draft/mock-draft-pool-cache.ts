@@ -166,11 +166,13 @@ async function buildMockPoolPayload(params: MockDraftPoolRequest): Promise<MockD
   }
 
   if (sport !== 'NFL') {
+    // A rookie mock draft offers rookies only, by the same rule a real rookie draft enforces.
     const players = await loadSportAwareDraftPlayerPool({
       sport,
       leagueId: params.leagueId,
       limit,
       format: type,
+      rookiesOnly: pool === 'rookie',
     })
     const raw = players.map((player) => ({
       name: player.name,
@@ -198,7 +200,7 @@ async function buildMockPoolPayload(params: MockDraftPoolRequest): Promise<MockD
         adpLow: null,
         adpStdev: null,
         bye: null,
-        isRookie: false,
+        isRookie: pool === 'rookie',
         multiPlatformADP: null,
         playerId: player.playerId ?? null,
         age: plausibleAge(player.age),

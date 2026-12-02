@@ -131,6 +131,7 @@ export type BestBallCreateSettings = {
   queueBehavior: BestBallQueueBehavior
   missedPickFallback: BestBallMissedPickFallback
   thirdRoundReversal: boolean
+  reversalRound?: number | null
   orderMethod: BestBallOrderMethod
   allowCommissionerPause: boolean
   allowCommissionerResume: boolean

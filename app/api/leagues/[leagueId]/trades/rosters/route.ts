@@ -1,5 +1,6 @@
 import { isRosterManagedBy } from '@/lib/league/rosterManager'
 import { acceptedCoOwnerRosterId } from '@/lib/team-coowners/access'
+import { chimmyTradeTeams } from '@/lib/league-trade-engine/chimmyActor'
 import { rosterManagerHandles } from '@/lib/trade-screenshot/managerHandles'
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
@@ -10,6 +11,8 @@ import { getRosterPlayerIds } from '@/lib/waiver-wire/roster-utils'
 import { listProposablePicks } from '@/lib/league-trade-engine/tradeValidationService'
 import { resolveSleeperRosterPlayers } from '@/lib/player-identity/resolveSleeperRosterPlayers'
 import { resolveProviderRosterPlayers } from '@/lib/player-identity/resolveProviderRosterPlayers'
+import { resolveNativeRosterPlayers } from '@/lib/player-identity/resolveNativeRosterPlayers'
+import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { byeForTeam, resolveTeamByeWeeks } from '@/lib/schedule/teamByeWeeks'
 import { getFantasyCalcValuesDbFirst, readFantasyCalcValuesFromDb } from '@/lib/fantasycalc-db'
 import { fantasyCalcSettingsForChart, LARGE_LEAGUE_PICK_THRESHOLD } from '@/lib/fantasycalc-profile-capture'
@@ -18,6 +21,7 @@ import { priceLeagueTradePick } from '@/lib/trade-value-console/leagueTradePrici
 import { pickPreviewKey, type TradePickPreviewBook } from '@/lib/trade-value-console/pickPreview'
 import { loadLeaguePlayerMetrics } from '@/lib/af-projections/leaguePlayerMetrics'
 import { resolvePlayerStock, type StockDirection } from '@/lib/trade-intel/playerStock'
+import { resolvePlayerForm } from '@/lib/trade-intel/playerForm'
 import { rankTradePartners, type PartnerRanking } from '@/lib/trade-intel/partnerRanking'
 import { gradePartnerSuggestions } from '@/lib/trade-intel/partnerSuggestionGrades'
 import { gradeRebuildPackages, loadRebuildPlan } from '@/lib/trade-intel/rebuildPlanLoader'
@@ -107,6 +111,13 @@ export type TradeableRosterPlayer = {
   stock?: StockDirection | null
   /** The 30-day delta itself, so the arrow can carry a number rather than only a colour. */
   stockDelta?: number | null
+  /**
+   * What `stock` measures. `market` (NFL): 30-day market value. `form` (NBA, NHL, MLB, owner 2026-11-30): his recent
+   * games against his earlier games this season, under this league's scoring — then `stockForm` carries the rates
+   * and `stockDelta` is null. Absent on an older server's response; read as `market`.
+   */
+  stockBasis?: 'market' | 'form'
+  stockForm?: { recentPerGame: number; earlierPerGame: number; games: number } | null
   /**
    * AF value in the league board’s units, or null when the player is not on the
    * board.
@@ -518,7 +529,11 @@ export async function GET(
       : Promise.resolve(null),
     platform === 'sleeper'
       ? resolveSleeperRosterPlayers(allRosterPlayerIds, String(league?.sport ?? 'NFL'))
-      : resolveProviderRosterPlayers(platform, allRosterPlayerIds, String(league?.sport ?? 'NFL')),
+      // A native league (`manual`) has no provider column: its ids are Sleeper ids in NFL and our
+      // player table's ids elsewhere (lib/player-identity/resolveNativeRosterPlayers.ts).
+      : isNativePlatform(platform)
+        ? resolveNativeRosterPlayers(allRosterPlayerIds, String(league?.sport ?? 'NFL'))
+        : resolveProviderRosterPlayers(platform, allRosterPlayerIds, String(league?.sport ?? 'NFL')),
     loadPlayoffProbabilities(leagueId, currentSeason, proposalMode),
     league && redraftLeague && isDraftPickTradingAllowed(league)
       ? loadRedraftPickBook(leagueId, undefined, league).catch(() => null)
@@ -570,6 +585,12 @@ export async function GET(
       ? ('future_pick' as const)
       : ('rookie_pick' as const)
 
+  /*
+   * Teams Chimmy runs and takes offers for (lib/league-trade-engine/chimmyActor.ts): they have no
+   * account, so the account check below would hide them, but Chimmy answers offers made to them on the
+   * hourly run. A team whose commissioner switched its trades off stays unreachable.
+   */
+  const chimmyTeams = await chimmyTradeTeams(leagueId).catch(() => new Map<string, unknown>())
   const result: TradeableRoster[] = await Promise.all(
     rosters.map(async (r) => {
       const playerIds = getRosterPlayerIds(r.playerData)
@@ -677,13 +698,14 @@ export async function GET(
           }),
         ],
         teamExternalId: externalIdByPlatformId.get(r.platformUserId) ?? null,
-        ownerName:
-          teamNameByPlatformId.get(r.platformUserId) ||
-          account?.displayName ||
-          account?.username ||
-          null,
+        ownerName: chimmyTeams.has(r.id)
+          ? `${teamNameByPlatformId.get(r.platformUserId) || account?.displayName || account?.username || 'Team'} (Chimmy)`
+          : teamNameByPlatformId.get(r.platformUserId) ||
+            account?.displayName ||
+            account?.username ||
+            null,
         ownerHandles: rosterManagerHandles(r.playerData, [managerNameByPlatformId.get(String(r.platformUserId)), account?.username]),
-        canReceiveProposal: Boolean(account),
+        canReceiveProposal: Boolean(account) || chimmyTeams.has(r.id),
       }
     }),
   )
@@ -728,7 +750,7 @@ export async function GET(
         loadLeagueTradeHistory({
           leagueId,
           viewerRosterId: viewerTeamRosterId,
-          isNative: resolveWriteAuthority(league?.platform) === 'NATIVE',
+          isNative: resolveWriteAuthority({ platform: league?.platform, settings: league?.settings ?? null }) === 'NATIVE',
           teams: result.flatMap((r) =>
             r.teamExternalId ? [{ externalId: r.teamExternalId, rosterId: r.rosterId }] : [],
           ),
@@ -738,8 +760,12 @@ export async function GET(
 
   const rosterIds = [...new Set(result.flatMap((r) => r.players.map((p) => p.id)).filter(Boolean))]
   const stockIds = league?.sport === 'NFL' && platform === 'sleeper' ? rosterIds.filter(id => resolvedForLeague.has(id)) : []
-  const [stock, metrics, loadedMarketRows] = await Promise.all([
+  const [stock, form, metrics, loadedMarketRows] = await Promise.all([
     stockIds.length ? resolvePlayerStock(stockIds, { format: valueBook.format, qbFormat: valueBook.qbFormat }).catch(() => new Map()) : new Map(),
+    // Outside the NFL the arrow is recent FORM under this league's scoring (no market history exists there).
+    league?.sport !== 'NFL' && rosterIds.length
+      ? resolvePlayerForm({ sport: String(league?.sport ?? ''), platform, settings: league?.settings ?? null, rosterIds }).catch(() => new Map())
+      : new Map(),
     rosterIds.length ? readAfIntelligenceAccess(userId).then((a) => loadLeaguePlayerMetrics({ leagueId, rosterIds, limit: rosterIds.length, afIntelligence: a.unlocked })).catch(() => null) : null,
     league?.sport === 'NFL' ? (largeLeagueRookiePicks
       ? readFantasyCalcValuesFromDb(chartSettings, { allowStale: false }).then(row => row.players)
@@ -808,6 +834,15 @@ export async function GET(
       if (trend) {
         player.stock = trend.direction
         player.stockDelta = trend.trend30d
+        player.stockBasis = 'market'
+      } else {
+        const f = form.get(player.id)
+        if (f) {
+          player.stock = f.direction
+          player.stockDelta = null
+          player.stockBasis = 'form'
+          player.stockForm = { recentPerGame: f.recentPerGame, earlierPerGame: f.earlierPerGame, games: f.recentGames }
+        }
       }
       const row = metricByRosterId.get(player.id)
       const quote = resolvedForLeague.has(player.id) ? metrics?.rosterTradeQuotes?.[player.id] : undefined

@@ -134,11 +134,27 @@ export function LeaguePickBoard({ leagueId }: { leagueId: string }) {
   )
 }
 
+/** The team's logo beside its name (owner, 2026-11-30); its initial when there is none or the image fails. */
+function TeamMark({ name, logoUrl }: { name: string; logoUrl: string | null | undefined }) {
+  const [failed, setFailed] = useState(false)
+  const box = 'mr-2 inline-flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full align-middle'
+  if (logoUrl && !failed) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={logoUrl} alt="" className={`${box} object-cover`} onError={() => setFailed(true)} data-testid="pick-ledger-logo" />
+  }
+  return (
+    <span className={`${box} bg-white/10 text-[11px] font-bold`} aria-hidden data-testid="pick-ledger-initial">
+      {name.trim().charAt(0).toUpperCase() || '?'}
+    </span>
+  )
+}
+
 function LedgerRow({ team, seasons, showTotals, style, t }: { team: BoardTeam; seasons: number[]; showTotals: boolean; style: CSSProperties; t: Translate }) {
   const totals = pickLedgerTotals(team, seasons)
   return (
     <li className="dyn-pl-row" data-viewer={team.isViewer} data-totals={showTotals} style={style} data-testid="pick-ledger-row">
       <p className="dyn-pl-team">
+        <TeamMark name={team.name} logoUrl={team.logoUrl} />
         {team.name}
         {team.isViewer ? <span className="dyn-pl-you">{t('pickLedger.you')}</span> : null}
       </p>

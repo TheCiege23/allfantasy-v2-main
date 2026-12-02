@@ -349,3 +349,41 @@ describe('the shared per-day builder', () => {
     }
   })
 })
+
+/**
+ * 2026-11-29, measured on an NBA redraft league: every pre-league week (`preLeagueWeeksRules.ts`) read 0-0
+ * over ~8,000 points of real stats a week, because each drafted player "joined" on draft day — after all of
+ * those games — so the daily scorer gave him no days. A pre-league week scores the drafted roster on the
+ * whole week; a regular week still counts only the days he was held.
+ */
+describe('a pre-league week in a daily-lineup league', () => {
+  const AFTER_THE_WEEK = new Date('2026-10-20T16:00:00Z')
+  function draftedLater(acquisitionType: string) {
+    useStore(buildStore({ dailyLineupRows: false }))
+    const rows = ROSTER.filter((p) => p.rosterId === 'r1').map((p) => ({ ...p, addedAt: AFTER_THE_WEEK, acquisitionType, isKept: false }))
+    h.store.redraftRosterPlayer = { findMany: async () => rows.map((p) => ({ ...p })) }
+  }
+  const args = { leagueId: LEAGUE, rosterId: 'r1', week: 1, seasonYear: 2026 }
+  const inject = () => ({ db: h.store as never, dailyStats: toDaily(FRESH) })
+
+  it('scores the drafted roster on the whole week', async () => {
+    draftedLater('drafted')
+    const out = await scoreRosterStartersDaily({ ...args, preLeague: true }, inject())
+    expect(out!.starterCount).toBe(2)
+    // p1: 1 + 2 goals, p2: 1 + 1 goals — every day of the week, none of them while he was rostered.
+    expect(out!.points).toBe(5 * PTS_PER_GOAL)
+  })
+
+  it('a regular week is unchanged: games before he joined do not count', async () => {
+    draftedLater('drafted')
+    const out = await scoreRosterStartersDaily(args, inject())
+    expect(out!.starterCount).toBe(0)
+    expect(out!.points).toBe(0)
+  })
+
+  it('a player picked up later is not back-dated, even in a pre-league week', async () => {
+    draftedLater('waiver')
+    const out = await scoreRosterStartersDaily({ ...args, preLeague: true }, inject())
+    expect(out!.points).toBe(0)
+  })
+})

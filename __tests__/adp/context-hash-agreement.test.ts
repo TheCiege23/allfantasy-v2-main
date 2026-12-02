@@ -217,3 +217,39 @@ describe('each field that historically diverged', () => {
     expect(ctx.teamCount).toBe(12)
   })
 })
+
+/*
+ * Every redraft sport, not only NFL (2026-11-29). College football, college basketball and soccer have no
+ * market ADP at all, so AllFantasy's own ADP is the only ADP their draft rooms ever show — and a writer/
+ * reader hash disagreement for one of them would read as "no data yet", the invisible failure above.
+ * NCAAF is also run with the session carrying the config key `NCAAFB`, the spelling `RedraftSeason.sport`
+ * and the redraft roster rows store, so the two spellings must hash as one sport.
+ */
+describe.each([
+  ['NBA', 'NBA'],
+  ['MLB', 'MLB'],
+  ['NHL', 'NHL'],
+  ['NCAAB', 'NCAAB'],
+  ['SOCCER', 'SOCCER'],
+  ['NCAAF', 'NCAAF'],
+  ['NCAAF', 'NCAAFB'],
+] as const)('%s redraft (session sportType %s): writer and reader agree', (sport, sessionSport) => {
+  beforeEach(() => {
+    const league = { sport, season: 2026, scoring: 'standard', isDynasty: false, leagueVariant: null }
+    mockDraftPickFindMany.mockReset().mockResolvedValue([
+      { ...PICK_ROW, playerName: 'Example Player', position: 'G', session: { ...PICK_ROW.session, draftType: 'snake', teamCount: 12, sportType: sessionSport, league } },
+    ])
+    mockLeagueFindUnique.mockReset().mockResolvedValue({
+      ...league, leagueSize: 12, settings: { draft: { type: 'snake' } }, draftSessions: [{ draftType: 'snake', teamCount: 12 }],
+    })
+  })
+
+  it('produces the identical hash end to end', async () => {
+    mockAdpUpsert.mockClear()
+    await recomputeAllFantasyAdp({ sport, apply: true })
+    const written = String(mockAdpUpsert.mock.calls[0]?.[0]?.create?.contextHash ?? '')
+    const queried = await hashTheReaderQueries()
+    expect(written).toMatch(/^[0-9a-f]{16}$/)
+    expect(queried).toBe(written)
+  })
+})

@@ -12,7 +12,8 @@
  * swatch carries the colour, the label stays in the text tokens.
  */
 
-import { useId, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { messagesFor } from '@/lib/i18n/messages'
 import { coreLocale } from '@/lib/core-app/messages/coreLocale'
 import { commissionerHealthChartsMessages } from '@/lib/core-app/messages/commissionerHealthCharts'
@@ -221,7 +222,7 @@ function WeeklyActivity({ weeks, m }: { weeks: WeekPoint[]; m: M }) {
 function ManagerActivityChart({ rows, reason, m, language }: { rows: ManagerActivity[] | null; reason: string | null; m: M; language?: string }) {
   const [view, setView] = useState<'chart' | 'table'>('chart')
   const [hover, setHover] = useState<number | null>(null)
-  const readoutId = useId()
+  const readoutId = useHydrationSafeId()
   const max = Math.max(1, ...(rows ?? []).map((r) => r.total))
   const any = (rows ?? []).some((r) => r.total > 0)
   const at = hover != null && rows ? rows[hover] : null

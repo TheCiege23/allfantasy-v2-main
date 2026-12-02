@@ -1,4 +1,5 @@
-import { NCAAB_SLOT_MAP } from '@/lib/ncaab-roster/NcaabRosterTemplates'
+import { NCAAB_ROSTER_SLOTS, NCAAB_SLOT_MAP, resolveNcaabRosterTemplate } from '@/lib/ncaab-roster/NcaabRosterTemplates'
+import { SOCCER_ROSTER_SLOTS, resolveSoccerRosterTemplate } from '@/lib/soccer-roster/SoccerRosterTemplates'
 /**
  * Sport-specific configuration for redraft leagues.
  * Defines roster slots, scoring defaults, schedule parameters,
@@ -266,13 +267,26 @@ export const REDRAFT_SPORT_CONFIGS: Record<string, RedraftSportConfig> = {
       SUPER_FLEX: ['QB', 'RB', 'WR', 'TE'],
     },
   },
+  /*
+   * 🛑 COLLEGE BASKETBALL WAS A COPY OF NBA'S LINEUP, AND ITS PLAYERS ARE NOT LISTED THAT WAY (2026-11-29).
+   * The feed gives NCAAB players G, F or C — 21,667 of 21,995 Rolling Insights rows in production — while
+   * this config started PG, SG, SF, PF, C and let UTIL take only PG/SG/SF/PF/C. So a G or F player could start
+   * nowhere but a G or F slot: every UTIL refused him, and a default lineup could not be filled at all. The
+   * roster editor's own college template (NcaabRosterTemplates.ts) already had it right — G, F, C and a UTIL
+   * that takes any of them — and production's NCAAB league shows the damage: about five guards per team
+   * stacked into a two-guard G slot, almost nobody in UTIL. The defaults now ARE that template, and every
+   * slot's eligibility comes from its slot map, so UTIL takes G, F and C.
+   */
   ncaab: {
     sport: 'ncaab',
     label: 'College Basketball',
-    starterSlots: ['PG', 'SG', 'SF', 'PF', 'C', 'UTIL', 'UTIL'],
-    benchSlots: 4,
-    irSlots: 1,
-    totalRosterSize: 12,
+    starterSlots: (() => {
+      const slots = resolveNcaabRosterTemplate('redraft').slots
+      return (['G', 'F', 'C', 'UTIL'] as const).flatMap((k) => Array.from({ length: slots[k] ?? 0 }, () => k))
+    })(),
+    benchSlots: resolveNcaabRosterTemplate('redraft').slots.BN ?? 5,
+    irSlots: resolveNcaabRosterTemplate('redraft').slots.IL ?? 2,
+    totalRosterSize: Object.entries(resolveNcaabRosterTemplate('redraft').slots).filter(([k]) => k !== 'IL').reduce((n, [, c]) => n + c, 0),
     lineupFrequency: 'daily',
     defaultScoringFormat: 'points',
     supportedScoringFormats: ['points', 'categories'],
@@ -298,18 +312,36 @@ export const REDRAFT_SPORT_CONFIGS: Record<string, RedraftSportConfig> = {
       'Smaller rosters mean each start slot is high-value',
     ],
     flexPositions: {
+      // Every playable slot the college editor offers, with its own eligibility (UTIL takes G, F and C).
+      ...Object.fromEntries(
+        NCAAB_ROSTER_SLOTS.filter((slot) => (slot.category === 'offense' || slot.category === 'flex') && slot.eligiblePositions.length > 0)
+          .map((slot) => [slot.key, [...slot.eligiblePositions]]),
+      ),
+      // PG/SG/SF/PF stay exact: a player listed only "G" is not invented into a point guard
+      // (zombie/recorded-box-score-replay.test.ts pins that rule). UTIL, G and F are what take him.
       G: NCAAB_SLOT_MAP.get('G')!.eligiblePositions,
       F: NCAAB_SLOT_MAP.get('F')!.eligiblePositions,
-      UTIL: ['PG', 'SG', 'SF', 'PF', 'C'],
     },
   },
+  /*
+   * 🛑 SOCCER'S LINEUP RULES REFUSED THE PLAYERS ITS FEED SUPPLIES (2026-11-29). Rolling Insights lists soccer
+   * players as "Defender", "Midfielder", "Forward", "Goalkeeper" (4,334 of 5,071 production rows with a
+   * position), and this config had no eligibility at all: a slot took only its own exact token, so every one
+   * of them was `starter_position_ineligible`. And its lineup (GK, 3-3-3, 5 BN) matched neither the roster
+   * editor's soccer template (GK, 3-4-3, 4 BN — what a league is created with) nor the creation defaults.
+   * The defaults now ARE the editor's redraft template, and each slot takes its slot map's positions plus
+   * the feed's full words.
+   */
   soccer: {
     sport: 'soccer',
     label: 'Soccer',
-    starterSlots: ['GK', 'DEF', 'DEF', 'DEF', 'MID', 'MID', 'MID', 'FWD', 'FWD', 'FWD'],
-    benchSlots: 5,
-    irSlots: 1,
-    totalRosterSize: 16,
+    starterSlots: (() => {
+      const slots = resolveSoccerRosterTemplate('redraft').slots
+      return (['GK', 'DEF', 'MID', 'FWD'] as const).flatMap((k) => Array.from({ length: slots[k] ?? 0 }, () => k))
+    })(),
+    benchSlots: resolveSoccerRosterTemplate('redraft').slots.BN ?? 4,
+    irSlots: resolveSoccerRosterTemplate('redraft').slots.IR ?? 1,
+    totalRosterSize: Object.entries(resolveSoccerRosterTemplate('redraft').slots).filter(([k]) => k !== 'IR').reduce((n, [, c]) => n + c, 0),
     lineupFrequency: 'weekly',
     defaultScoringFormat: 'points',
     supportedScoringFormats: ['points'],
@@ -335,7 +367,19 @@ export const REDRAFT_SPORT_CONFIGS: Record<string, RedraftSportConfig> = {
       'Blank gameweeks: some teams don\'t play — bench depth critical',
       'Transfer windows affect player availability mid-season',
     ],
-    flexPositions: {},
+    flexPositions: (() => {
+      // The feed's full words, alongside each slot map's own codes (the editor's slot list).
+      const words: Record<string, string[]> = { GK: ['GOALKEEPER'], DEF: ['DEFENDER'], MID: ['MIDFIELDER'], FWD: ['FORWARD', 'ATTACKER'] }
+      const out: Record<string, string[]> = {}
+      for (const slot of SOCCER_ROSTER_SLOTS) {
+        if ((slot.category !== 'offense' && slot.category !== 'flex') || slot.eligiblePositions.length === 0) continue
+        const base = [...slot.eligiblePositions]
+        out[slot.key] = [...new Set([...base, ...base.flatMap((pos) => words[pos] ?? [])])]
+      }
+      // Creation writes the goalkeeper slot as GKP (the registry's name); it is the same slot.
+      if (out.GK) out.GKP = out.GK
+      return out
+    })(),
   },
 }
 

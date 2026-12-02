@@ -4,6 +4,7 @@ import type {
   TradeWindowRow,
   TradesBoardData,
 } from '@/lib/core-app/tradesBoard'
+import { WhyFold } from '@/components/core-app/home/WhyFold'
 import { teamLogoUrl } from '@/lib/core-app/teamLogo'
 import PlayerName from '@/components/core-app/player-card/PlayerName'
 import BoardActionLink from '@/components/core-app/boards/BoardActionLink'
@@ -105,20 +106,21 @@ function PickAsset({ a }: { a: TradeAsset }) {
   )
 }
 
-function Asset({ a, leagueId }: { a: TradeAsset; leagueId: string }) {
+function Asset({ a, leagueId, sport }: { a: TradeAsset; leagueId: string; sport: string }) {
   if (a.kind === 'pick') return <PickAsset a={a} />
   return (
     <span className="af-bd-asset">
       <PlayerFace
         imageUrl={a.imageUrl}
         name={a.name}
-        teamLogoUrl={teamLogoUrl('NFL', a.team)}
+        teamLogoUrl={teamLogoUrl(sport, a.team)}
+        team={a.team}
         size="sm"
       />
       <span className="af-bd-asset-name">
         {/* Opens the player card in THIS league's context. */}
         <PlayerName
-          sport="NFL"
+          sport={sport}
           sleeperId={a.id}
           name={a.name}
           position={a.position}
@@ -151,6 +153,7 @@ function TradeSide({
   assets,
   letter,
   leagueId,
+  sport,
   copy,
   testId,
 }: {
@@ -158,6 +161,7 @@ function TradeSide({
   assets: TradeAsset[]
   letter: Letter | null
   leagueId: string
+  sport: string
   copy: TeamGradeCopy
   testId: string
 }) {
@@ -177,7 +181,7 @@ function TradeSide({
         ) : null}
       </span>
       {assets.length > 0 ? (
-        assets.map((a) => <Asset key={`${testId}-${a.id}`} a={a} leagueId={leagueId} />)
+        assets.map((a) => <Asset key={`${testId}-${a.id}`} a={a} leagueId={leagueId} sport={sport} />)
       ) : (
         <span className="af-bd-asset">
           {/*
@@ -211,8 +215,8 @@ function TradeBody({ t, leagueId, copy }: { t: BoardTrade; leagueId: string; cop
         </p>
       ) : null}
       <div className="af-bd-card-body">
-        <TradeSide team={t.fromName} assets={t.received} letter={grades?.first ?? null} leagueId={leagueId} copy={copy} testId="trade-side-first" />
-        <TradeSide team={t.toName} assets={t.sent} letter={grades?.second ?? null} leagueId={leagueId} copy={copy} testId="trade-side-second" />
+        <TradeSide team={t.fromName} assets={t.received} letter={grades?.first ?? null} leagueId={leagueId} sport={t.sport ?? 'NFL'} copy={copy} testId="trade-side-first" />
+        <TradeSide team={t.toName} assets={t.sent} letter={grades?.second ?? null} leagueId={leagueId} sport={t.sport ?? 'NFL'} copy={copy} testId="trade-side-second" />
       </div>
     </>
   )
@@ -520,9 +524,7 @@ export function TradesBoard({ data, allHref, totalLeagues, embedded = false, lan
         </details>
       ) : null}
       {embedded ? (
-        <p className="af-tg-teach">
-          <b>{guide.why}</b> {guide.tradesTeach}
-        </p>
+        <WhyFold label={guide.why}>{guide.tradesTeach}</WhyFold>
       ) : null}
 
       {!embedded && data.deadlineUnknown > 0 ? (

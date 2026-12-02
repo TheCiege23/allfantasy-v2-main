@@ -45,6 +45,9 @@ export type RosterPlayer = {
    */
   stock?: 'up' | 'down' | 'flat' | null
   stockDelta?: number | null
+  /** `form` outside the NFL (rosters route, 2026-11-30): recent games vs earlier ones, not market value. */
+  stockBasis?: 'market' | 'form'
+  stockForm?: { recentPerGame: number; earlierPerGame: number; games: number } | null
   /** Why `value` is null, in the words the builder prints. Optional for the same rollout reason. */
   unpricedReason?: UnpricedReason | null
   /** AllFantasy's own weekly projection under this league's scoring. Display only; optional for rollout. */

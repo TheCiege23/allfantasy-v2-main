@@ -1,6 +1,6 @@
 /** Native Lineup screen (handoff 2026-10-11 §3): optimise + per-game lock, against mocked routes. */
 import React from 'react'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { UserLeague } from '@/app/dashboard/types'
 
@@ -77,7 +77,7 @@ describe('NativeLineupScreen', () => {
     render(<NativeLineupScreen league={league} userTeam={team} onSelectTab={() => {}} />)
     expect(await screen.findByText('Jalen Hurts')).toBeTruthy()
     expect(screen.getByText('3–1 · 2nd place · PF 478.6')).toBeTruthy()
-    await waitFor(() => expect(screen.getByText('/ 100')).toBeTruthy())
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Optimize lineup' }) as HTMLButtonElement).disabled).toBe(false))
     fireEvent.click(screen.getByRole('button', { name: 'Optimize lineup' }))
     await waitFor(() => expect(calls.some((c) => c.url === '/api/leagues/roster/save')).toBe(true))
     const body = JSON.parse(String(calls.find((c) => c.url === '/api/leagues/roster/save')!.init!.body))
@@ -98,7 +98,12 @@ describe('NativeLineupScreen', () => {
     await screen.findByText('Jalen Hurts')
     const lockedBtn = screen.getByRole('button', { name: 'Locked' }) as HTMLButtonElement
     expect(lockedBtn.disabled).toBe(true)
-    expect(screen.getByText(/PHI · vs NYG/)).toBeTruthy()
+    // The row says only until when; the full reason is the button's description, not a paragraph on the row.
+    const lock = lockedBtn.closest('.nls-lock') as HTMLElement
+    expect(lock.querySelector('.nls-lock-when')?.textContent).toBe('Game started')
+    expect(document.getElementById(lockedBtn.getAttribute('aria-describedby')!)?.textContent).toBe('His game has started.')
+    // The club is on his picture's badge, so the line starts at the opponent (polish pass, 2026-12-01).
+    expect(screen.getByText(/^vs NYG/)).toBeTruthy()
     // Moving the bench RB in offers the RB slot only; the QB never appears as a target.
     fireEvent.click(screen.getAllByRole('button', { name: 'Move' }).at(-1)!)
     expect(screen.getByText(/Start Bijan Robinson in/)).toBeTruthy()
@@ -128,9 +133,13 @@ describe('NativeLineupScreen', () => {
       '/settings': {},
     })
     render(<NativeLineupScreen league={league} userTeam={team} onSelectTab={() => {}} />)
-    await screen.findByText('Jalen Hurts')
+    // Each name shows on its lineup row AND in the week-by-player table below the day picker.
+    await screen.findAllByText('Jalen Hurts')
     expect(screen.getByTestId('daily-day-picker')).toBeTruthy()
     expect(screen.getByText(/Changes apply today/)).toBeTruthy()
+    // Week by player: Spears scored 4 on Tuesday from the bench — his bench total, not his week total.
+    const spears = within(screen.getByTestId('week-by-player-rb1')).getAllByRole('cell').map((c) => c.textContent)
+    expect(spears.slice(0, 2)).toEqual(['0.0', '4.0'])
     // The server's per-player lock wins: Spears' game today has started.
     expect((screen.getByRole('button', { name: 'Locked' }) as HTMLButtonElement).disabled).toBe(true)
 
@@ -148,6 +157,33 @@ describe('NativeLineupScreen', () => {
     expect(calls.some((c) => c.url === '/api/leagues/roster/save')).toBe(false)
   })
 
+  it('a week that has not started opens on its first day: editable, its games asked for, and the start said', async () => {
+    // A league drafted mid-season starts at the sport's next week, so "today" is in no day of it.
+    const day = (d: string) => ({ day: d, status: 'future', slots: { qb1: 'QB', rb1: 'RB', rb2: 'bench' }, points: {}, starterPoints: 0 })
+    const calls = stubFetch({
+      '/api/league/roster': {
+        ...roster([
+          { ...wire('qb1', 'Jalen Hurts', 'QB', 22.4), positionRankLabel: 'QB4', periodOpponent: 'NYG', periodHomeAway: 'away', periodKickoffIso: '2026-12-02T00:30:00.000Z' },
+          wire('rb1', 'Tyjae Spears', 'RB', 8.8),
+          wire('rb2', 'Bijan Robinson', 'RB', 19.2),
+        ]),
+        dailyLineups: { week: 7, today: '2026-11-26', weekPoints: 0, startedPoints: {}, days: [day('2026-12-01'), day('2026-12-02')] },
+      },
+      '/claims': { claims: [] },
+      '/state': { state: {} },
+      '/settings': {},
+    })
+    render(<NativeLineupScreen league={league} userTeam={team} onSelectTab={() => {}} />)
+    await screen.findByText('Jalen Hurts')
+    expect(await screen.findByText(/Your season starts/)).toBeTruthy()
+    await waitFor(() => expect(calls.some((c) => c.url.includes('/api/league/roster') && c.url.includes('day=2026-12-01'))).toBe(true))
+    expect(screen.getAllByRole('button', { name: 'Move' }).length).toBeGreaterThan(0)
+    // The rank reads as a rank, and the row carries the opponent, the venue and a start time with its zone.
+    expect(screen.getByTestId('lineup-position-rank-qb1').textContent).toContain('#4 QB')
+    // Local time, no zone name: it is always the reader's own (polish pass, 2026-12-01).
+    expect(screen.getByText(/@ NYG · \w{3},? \d{1,2}:\d{2} [AP]M$/)).toBeTruthy()
+  })
+
   it('a weekly league shows no day picker', async () => {
     stubFetch({
       '/api/league/roster': roster([wire('qb1', 'Jalen Hurts', 'QB', 22.4), wire('rb1', 'Tyjae Spears', 'RB', 8.8), wire('rb2', 'Bijan Robinson', 'RB', 19.2)]),
@@ -158,6 +194,52 @@ describe('NativeLineupScreen', () => {
     render(<NativeLineupScreen league={league} userTeam={team} onSelectTab={() => {}} />)
     await screen.findByText('Jalen Hurts')
     expect(screen.queryByTestId('daily-day-picker')).toBeNull()
+  })
+
+  it('Sleeper pass 2: one action (Optimize); no trade, add/drop, roster-moves card or lineup/full-roster toggle', async () => {
+    stubFetch({
+      '/api/league/roster': roster([wire('qb1', 'Jalen Hurts', 'QB', 22.4)]),
+      '/claims': { claims: [] },
+      '/state': { state: {} },
+      '/settings': {},
+    })
+    render(<NativeLineupScreen league={league} userTeam={team} onSelectTab={() => {}} />)
+    await screen.findByText('Jalen Hurts')
+    // The one action: "Optimize lineup", or a "Lineup is optimal" check when there is nothing to change.
+    expect(screen.queryByRole('button', { name: 'Optimize lineup' }) ?? screen.queryByTestId('lineup-optimal')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Propose trade' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Add / drop' })).toBeNull()
+    expect(screen.queryByText('Roster moves')).toBeNull()
+    expect(screen.queryByText('Trade block')).toBeNull()
+    expect(screen.queryByRole('tab', { name: 'Full roster' })).toBeNull()
+  })
+
+  it('before the draft: empty slots and Go to draft, no Optimize or automations', async () => {
+    stubFetch({
+      '/api/league/roster': { ...roster([]), roster: { lineup_sections: { starters: [], bench: [], ir: [], taxi: [], devy: [] } } },
+      '/claims': { claims: [] },
+      '/state': { state: {} },
+      '/settings': {},
+    })
+    const onSelectTab = vi.fn()
+    render(<NativeLineupScreen league={{ ...league, lifecycleState: 'pre_draft' } as UserLeague} userTeam={team} onSelectTab={onSelectTab} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Go to draft' }))
+    expect(onSelectTab).toHaveBeenCalledWith('draft')
+    expect(screen.queryByRole('button', { name: 'Optimize lineup' })).toBeNull()
+    expect(screen.queryByTestId('lineup-automations')).toBeNull()
+  })
+
+  it('college (devy) players get their own section now the full-roster toggle is gone', async () => {
+    const r = roster([wire('qb1', 'Jalen Hurts', 'QB', 22.4), wire('cfb1', 'College Kid', 'WR', 0)])
+    stubFetch({
+      '/api/league/roster': { ...r, roster: { lineup_sections: { ...r.roster.lineup_sections, devy: [{ id: 'cfb1' }] } } },
+      '/claims': { claims: [] },
+      '/state': { state: {} },
+      '/settings': {},
+    })
+    render(<NativeLineupScreen league={league} userTeam={team} onSelectTab={() => {}} />)
+    const section = await screen.findByTestId('lineup-devy')
+    expect(section.textContent).toContain('College Kid')
   })
 
   const saves = (calls: Array<{ url: string; init?: RequestInit }>) =>
@@ -351,6 +433,32 @@ describe('NativeLineupScreen — tap to swap', () => {
   const saves = (calls: Array<{ url: string; init?: RequestInit }>) =>
     calls.filter((c) => c.url === '/api/leagues/roster/save').map((c) => JSON.parse(String(c.init!.body)) as { roster: Record<string, Array<{ id: string }>> })
 
+  // Sleeper (owner, 2026-12-01): a tap on the row lists who can fill that slot; the name opens the card.
+  it('tapping a starter row lists the players who can fill that slot, and picking one swaps them in', async () => {
+    const calls = stubFetch(routes())
+    render(<NativeLineupScreen league={league} userTeam={team} onSelectTab={() => {}} />)
+    await screen.findByText('Bijan Robinson')
+    const rbRow = screen.getAllByTestId('lineup-row').find((li) => li.textContent?.includes('Tyjae Spears'))!
+    fireEvent.click(rbRow.querySelector('.nls-proj')!)
+    expect(screen.getByText(/Swap into RB/)).toBeTruthy()
+    const swap = within(rbRow).getByText('Bijan Robinson').closest('button')!
+    // The QB is never a legal RB: listed, if at all, only as a disabled choice.
+    const qb = within(rbRow.querySelector('.nls-swapper') as HTMLElement).queryByText('Jalen Hurts')?.closest('button')
+    if (qb) expect((qb as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(swap)
+    await waitFor(() => expect(saves(calls)).toHaveLength(1))
+    expect(saves(calls)[0].roster.starters.map((p) => p.id)).toEqual(['qb1', 'rb2'])
+  })
+
+  it('tapping the player name opens his card, not the swap list', async () => {
+    stubFetch(routes())
+    render(<NativeLineupScreen league={league} userTeam={team} onSelectTab={() => {}} />)
+    await screen.findByText('Bijan Robinson')
+    const nameBtn = screen.getAllByTestId('player-card-open').find((b) => b.textContent === 'Tyjae Spears')!
+    fireEvent.click(nameBtn)
+    expect(screen.queryByText(/Swap into RB/)).toBeNull()
+  })
+
   it('tap a bench player, then the starter he replaces: they swap and the lineup saves', async () => {
     const calls = stubFetch(routes())
     render(<NativeLineupScreen league={league} userTeam={team} onSelectTab={() => {}} />)
@@ -399,3 +507,76 @@ describe('NativeLineupScreen — tap to swap', () => {
   })
 })
 
+
+describe('the Team tab, Sleeper pass (2026-11-28)', () => {
+  const slot = (playerId: string, currentPoints: number, gameStatus: string) => ({ playerId, currentPoints, gameStatus, name: playerId, position: 'QB', team: 'PHI' })
+  const matchup = {
+    payload: {
+      week: 5,
+      winProbabilityLeft: 0.21,
+      left: { teamName: "TheCiege26's Team", totalPoints: 21.34, projectedTotal: 90.42, projectedTotalIncludesFallback: false, starters: [slot('qb1', 8.54, 'final'), slot('rb1', 0, 'upcoming')] },
+      right: { teamName: 'Team ChuiMVP', totalPoints: 30.86, projectedTotal: 122.8, projectedTotalIncludesFallback: false, starters: [] },
+    },
+  }
+
+  it('opens on one team card: this week, the projection, the opponent and the win chance, then the actions', async () => {
+    stubFetch({
+      '/api/league/roster': roster([wire('qb1', 'Jalen Hurts', 'QB', 22.4), wire('rb1', 'Tyjae Spears', 'RB', 8.8), wire('rb2', 'Bijan Robinson', 'RB', 19.2)]),
+      '/matchup-center': matchup,
+      '/claims': { claims: [] },
+      '/state': { state: {} },
+      '/settings': {},
+    })
+    render(<NativeLineupScreen league={league} userTeam={team} onSelectTab={() => {}} />)
+    await screen.findByText('Jalen Hurts')
+    const card = await screen.findByTestId('team-week-card')
+    await waitFor(() => expect(within(card).getByTestId('team-week-score').textContent).toBe('21.3Proj 90.4'))
+    expect(within(card).getByText('Team ChuiMVP')).toBeTruthy()
+    expect(within(card).getByTestId('team-week-win').textContent).toBe('21% win')
+    expect(within(card).queryByRole('button', { name: 'Optimize lineup' }) ?? within(card).queryByTestId('lineup-optimal')).toBeTruthy()
+    expect(within(card).getByText('3–1 · 2nd place · PF 478.6')).toBeTruthy()
+  })
+
+  it("shows a starter's points this week over his projection once his game has started, and only then", async () => {
+    stubFetch({
+      '/api/league/roster': roster([wire('qb1', 'Jalen Hurts', 'QB', 22.4), wire('rb1', 'Tyjae Spears', 'RB', 8.8), wire('rb2', 'Bijan Robinson', 'RB', 19.2)]),
+      '/matchup-center': matchup,
+      '/claims': { claims: [] },
+      '/state': { state: {} },
+      '/settings': {},
+    })
+    render(<NativeLineupScreen league={league} userTeam={team} onSelectTab={() => {}} />)
+    expect((await screen.findByTestId('lineup-points-qb1')).textContent).toBe('8.5')
+    // Tyjae's game has not started: no 0.0 that reads as a result.
+    expect(screen.queryByTestId('lineup-points-rb1')).toBeNull()
+  })
+
+  it('CONTROL: with no matchup to read, the card still shows the team and the roster still works', async () => {
+    stubFetch({
+      '/api/league/roster': roster([wire('qb1', 'Jalen Hurts', 'QB', 22.4), wire('rb1', 'Tyjae Spears', 'RB', 8.8), wire('rb2', 'Bijan Robinson', 'RB', 19.2)]),
+      '/claims': { claims: [] },
+      '/state': { state: {} },
+      '/settings': {},
+    })
+    render(<NativeLineupScreen league={league} userTeam={team} onSelectTab={() => {}} />)
+    await screen.findByText('Jalen Hurts')
+    expect(screen.getByTestId('team-week-card')).toBeTruthy()
+    expect(screen.queryByTestId('team-week-score')).toBeNull()
+    expect(screen.queryByTestId('lineup-points-qb1')).toBeNull()
+  })
+
+  it('folds how-to-move instructions behind a disclosure, so the starters come first', async () => {
+    stubFetch({
+      '/api/league/roster': roster([wire('qb1', 'Jalen Hurts', 'QB', 22.4), wire('rb1', 'Tyjae Spears', 'RB', 8.8), wire('rb2', 'Bijan Robinson', 'RB', 19.2)]),
+      '/claims': { claims: [] },
+      '/state': { state: {} },
+      '/settings': {},
+    })
+    render(<NativeLineupScreen league={league} userTeam={team} onSelectTab={() => {}} />)
+    await screen.findByText('Jalen Hurts')
+    const help = document.querySelector('.nls-lockhelp') as HTMLDetailsElement
+    expect(help).toBeTruthy()
+    expect(help.open).toBe(false)
+    expect(help.querySelector('summary')?.textContent).toBe('Each game locks at kickoff.')
+  })
+})

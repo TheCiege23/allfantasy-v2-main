@@ -1,5 +1,7 @@
 import type { KeeperConfig } from '@/lib/live-draft-engine/keeper/types'
 import type { Prisma } from '@prisma/client'
+import { DEFAULT_KEEPER_CONFLICT_RULE } from './keeperRules'
+import { defaultMaxKeepers } from './keeperSportDefaults'
 
 function num(v: unknown, fallback: number): number {
   if (v === undefined || v === null) return fallback
@@ -22,6 +24,8 @@ function obj(v: unknown): Record<string, unknown> {
  */
 export function mapKeeperCreationFromWizard(args: {
   draftType: string
+  /** The league's sport: when no keeper count was chosen, the sport's default (`./keeperSportDefaults.ts`). */
+  sport?: string | null
   settings: Record<string, unknown>
   keeperSettings?: Record<string, unknown> | null
   conceptSetup?: Record<string, unknown> | null
@@ -52,7 +56,7 @@ export function mapKeeperCreationFromWizard(args: {
           merged.keeperMaxKeepers ??
           merged.max_keepers ??
           merged.keeperCount,
-        3,
+        defaultMaxKeepers(args.sport),
       ),
     ),
   )
@@ -105,7 +109,7 @@ export function mapKeeperCreationFromWizard(args: {
     keeperEligibilityRule: eligibilityRule,
     keeperRoundPenalty: roundPenalty,
     keeperAuctionPctIncrease: auctionPct,
-    keeperConflictRule: str(merged.keeper_conflict_rule ?? merged.keeperConflictRule, 'player_chooses'),
+    keeperConflictRule: str(merged.keeper_conflict_rule ?? merged.keeperConflictRule, DEFAULT_KEEPER_CONFLICT_RULE),
     keeperMissedDeadlineRule: str(
       merged.keeper_missed_deadline_rule ?? merged.keeperMissedDeadlineRule,
       'auto_no_keepers',
@@ -123,7 +127,7 @@ export function mapKeeperCreationFromWizard(args: {
     auctionPctIncrease: auctionPct,
     waiverAllowed,
     eligibilityRule,
-    conflictRule: String(league.keeperConflictRule ?? 'player_chooses'),
+    conflictRule: String(league.keeperConflictRule ?? DEFAULT_KEEPER_CONFLICT_RULE),
     missedDeadlineRule: String(league.keeperMissedDeadlineRule ?? 'auto_no_keepers'),
     keptPlayersRemovedFromPool:
       merged.kept_players_removed_from_pool === false || merged.keptPlayersRemovedFromPool === false ? false : true,

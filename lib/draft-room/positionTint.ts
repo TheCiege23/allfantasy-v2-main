@@ -78,7 +78,8 @@ const GENERAL: Record<string, string> = {
 const BY_SPORT: Record<string, Record<string, string>> = {
   NHL: { C: VIOLET, G: CORAL, D: BLUE },
   MLB: { C: CORAL },
-  SOCCER: { D: BLUE, M: GREEN, F: GOLD, G: CORAL, DEF: BLUE },
+  // The feed's spelled-out positions take their abbreviation's colour, so a board tile and a pool badge agree.
+  SOCCER: { D: BLUE, M: GREEN, F: GOLD, G: CORAL, DEF: BLUE, DEFENDER: BLUE, MIDFIELDER: GREEN, FORWARD: GOLD, ATTACKER: GOLD, GOALKEEPER: CORAL, GK: CORAL },
 }
 
 const FALLBACK = [BLUE, GREEN, GOLD, CORAL, VIOLET, AQUA, ROSE, TAN]

@@ -213,6 +213,8 @@ export type WeekFinalizerDeps = {
    * Loaded on first use by default: the dispatcher's import graph is not this module's to carry.
    */
   notifyResults?: (args: { prisma: PrismaClient; seasonId: string; week: number }) => Promise<unknown>
+  /** Writes the week's League-page storyline (lib/redraft/weeklyStoryline.ts); injected for tests. */
+  writeStoryline?: (prisma: PrismaClient, seasonId: string, week: number) => Promise<unknown>
   /**
    * "Your rebuild plan is ready" to a manager newly out of the race in a dynasty or keeper league
    * (lib/trade-intel/rebuildPlanNotice.ts), once a season. Loaded on first use.
@@ -622,6 +624,7 @@ export async function finalizeRedraftWeek(
           season: season.season,
           week: params.week,
           platform: league?.platform ?? null,
+          settings: league?.settings ?? null,
         })
       : rosterPlayers
     for (const p of sealRows) {
@@ -875,6 +878,20 @@ export async function finalizeRedraftWeek(
       await notify({ prisma, seasonId: season.id, week: params.week })
     } catch (error) {
       console.error('[weekFinalizer] Unable to send result push', {
+        leagueId: season.leagueId,
+        week: params.week,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+    /*
+     * The week's storyline on the League page (lib/redraft/weeklyStoryline.ts), on the same all-final gate, so it is
+     * written from settled results only. Idempotent per week: a re-run rewrites the same row.
+     */
+    try {
+      const write = deps.writeStoryline ?? (await import('./weeklyStoryline')).writeNativeWeeklyStoryline
+      await write(prisma, season.id, params.week)
+    } catch (error) {
+      console.error('[weekFinalizer] Unable to write the weekly storyline', {
         leagueId: season.leagueId,
         week: params.week,
         error: error instanceof Error ? error.message : String(error),

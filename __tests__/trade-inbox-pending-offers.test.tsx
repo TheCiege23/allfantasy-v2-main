@@ -136,18 +136,18 @@ describe('⚠ an empty list is not an answer on its own', () => {
 describe('⚠ the route reports the scan, not just its result', () => {
   it('returns a pending envelope on EVERY branch', () => {
     /*
-     * Three now: Sleeper, Yahoo, and everything else. Every one of them needs
+     * Four now: Sleeper, Yahoo, ESPN, and everything else. Every one of them needs
      * an envelope — a branch without one has no way to say "we never looked"
      * and renders as an empty inbox instead.
      */
-    expect(ROUTE.split('pending: {').length - 1).toBe(3)
+    expect(ROUTE.split('pending: {').length - 1).toBe(4)
     expect(ROUTE).toContain('scanned: pendingScan.scanned')
     expect(ROUTE).toContain('pendingOffers: builderOffers(providerPending, providerEvaluations, providerGrades)')
   })
 
   it('says which platform it could not read, and which two it can', () => {
     expect(ROUTE).toContain('we do not read pending offers on ${platform} yet')
-    expect(ROUTE).toContain('Sleeper and Yahoo are the two we can')
+    expect(ROUTE).toContain('Sleeper, Yahoo and ESPN are the ones we can')
   })
 
   it('distinguishes an unlinked account from a provider outage', () => {
@@ -189,7 +189,14 @@ describe('⚠ the inbox never claims an empty league it did not read', () => {
 
   it('⚠ offers no accept, reject or counter — the provider has no write endpoint', () => {
     // A control AllFantasy cannot honour is a lie with a button on it.
-    expect(INBOX).not.toContain("method: 'POST'")
+    /*
+     * The ONE write in the inbox is the ESPN action route, and its buttons render only from the
+     * server's `actions` list — which is empty until an ESPN write is captured (GAPS.md T-03e;
+     * pinned in __tests__/provider-trades/espn-offer-extras.test.ts). No other POST may appear.
+     */
+    expect(INBOX.split("method: 'POST'").length - 1).toBe(1)
+    expect(INBOX).toContain("fetch('/api/league/espn-trade-offers/action'")
+    expect(INBOX).toContain('(o.actions ?? []).map(')
     expect(INBOX).toContain('Act on it in Sleeper')
   })
 

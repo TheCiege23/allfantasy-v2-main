@@ -10,7 +10,9 @@
  * request path.
  */
 import { prisma } from '@/lib/prisma'
+import { isGuillotineLeague } from '@/lib/guillotine/GuillotineLeagueConfig'
 import { generateSchedule } from '@/lib/redraft/scheduleEngine'
+import { createScheduleRowsOnce } from '@/lib/redraft/scheduleWriteLock'
 import { recalculateMatchupsForSeasonWeek } from '@/lib/redraft/scoringEngine'
 import { syncPlayerWeeklyScoresForRedraftSeason } from '@/lib/redraft/playerWeeklyScoreService'
 import { updateStandings } from '@/lib/redraft/standingsEngine'
@@ -45,6 +47,16 @@ export async function backfillPreLeagueWeeks(params: {
   })
   if (!season) return result
 
+  /*
+   * 🛑 NO HEAD-TO-HEAD WEEKS FOR A FORMAT WITH NO HEAD-TO-HEAD (2026-11-24). Survivor and guillotine
+   * play no schedule — `ensureScheduleForNewSeason` skips both on purpose — but this built a round-robin
+   * for the missed weeks anyway, so a Survivor league drafted in NBA week 6 showed five weeks of fake
+   * games and opponents on its Matchup tab and scoreboard. Same skip as the schedule.
+   */
+  const format = await prisma.league.findUnique({ where: { id: season.leagueId }, select: { survivorMode: true } })
+  if (format?.survivorMode) return result
+  if (await isGuillotineLeague(season.leagueId).catch(() => false)) return result
+
   // Same deterministic roster order as the regular schedule (ensureScheduleForNewSeason).
   const rosters = await prisma.redraftRoster.findMany({
     where: { seasonId: season.id },
@@ -69,9 +81,12 @@ export async function backfillPreLeagueWeeks(params: {
   const slots = generateSchedule(rosters, weeks.length, weeks.length + 1, season.sport).filter(
     (slot) => slot.type !== 'median' && missing.includes(slot.week),
   )
+  // Re-checked under a per-season lock, so two runs racing cannot both fill the same missed weeks.
   if (slots.length > 0) {
-    await prisma.redraftMatchup.createMany({
-      data: slots.map((slot) => ({
+    await createScheduleRowsOnce({
+      seasonId: season.id,
+      alreadyWritten: async (tx) => (await tx.redraftMatchup.count({ where: { seasonId: season.id, week: { in: missing } } })) > 0,
+      rows: slots.map((slot) => ({
         seasonId: season.id,
         leagueId: season.leagueId,
         week: slot.week,
@@ -107,6 +122,38 @@ export async function backfillPreLeagueWeeks(params: {
   // Only changes anything when the commissioner counts these weeks; harmless otherwise.
   await updateStandings(season.id, Math.max(1, season.currentWeek ?? 1)).catch(() => undefined)
   return result
+}
+
+/**
+ * Re-score the pre-league weeks a season ALREADY has, from the stats on file, and keep them final.
+ *
+ * For a season loaded before a scoring fix — on 2026-11-29 every pre-league week of a daily-lineup league
+ * read 0-0 (`scoreRosterStartersDaily`, `preLeague`), and the backfill above never touches a week that
+ * already has matchups. Scores only; the pairings stay. Returns the weeks it re-scored.
+ */
+export async function rescorePreLeagueWeeks(seasonId: string): Promise<{ weeks: number[]; failures: PreLeagueBackfillResult['failures'] }> {
+  const season = await prisma.redraftSeason.findUnique({ where: { id: seasonId }, select: { id: true, currentWeek: true } })
+  if (!season) return { weeks: [], failures: [] }
+  const rows = await prisma.redraftMatchup.findMany({
+    where: { seasonId, type: PRE_LEAGUE_MATCHUP_TYPE },
+    select: { week: true },
+    distinct: ['week'],
+    orderBy: { week: 'asc' },
+  })
+  const weeks = rows.map((r) => r.week)
+  const failures: PreLeagueBackfillResult['failures'] = []
+  for (const week of weeks) {
+    try {
+      await recalculateMatchupsForSeasonWeek(seasonId, week)
+    } catch (err) {
+      failures.push({ week, step: 'score', error: err instanceof Error ? err.message : String(err) })
+    }
+    // Scoring marks a game in play; these were played before the league existed and stay final.
+    await prisma.redraftMatchup.updateMany({ where: { seasonId, week, type: PRE_LEAGUE_MATCHUP_TYPE }, data: { status: 'final' } })
+  }
+  // Only changes anything when the commissioner counts these weeks; harmless otherwise.
+  if (weeks.length) await updateStandings(seasonId, Math.max(1, season.currentWeek ?? 1)).catch(() => undefined)
+  return { weeks, failures }
 }
 
 /**

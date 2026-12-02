@@ -9,9 +9,13 @@
  *
  * What this does, and deliberately no more:
  *
- *   taxi  → re-checked with the SAME rules lineup validation enforces
- *           (`validateTaxiSectionAgainstLeague`: rookie-only unless `taxiAllowNonRookies`,
- *           `taxiYearsLimit`), plus "taxi is not enabled". Ineligible → bench.
+ *   taxi  → off the squad when the league has no taxi squad, or when the player has used the league's
+ *           max seasons on taxi (below). NOT re-judged on experience: eligibility is checked when a
+ *           player goes ON the squad, exactly as a lineup save treats a player already there
+ *           (`validateNewTaxiPlayersByKnownExperience`). 🛑 It used to re-run the rookie rule here, so
+ *           every taxi player was a year too experienced at the first rollover: a rookies-only league
+ *           moved every one of them to the bench after one season, and its "max seasons on taxi"
+ *           (2 by default, 1–5 to choose) could never be reached (dynasty walkthrough, 2026-12-01).
  *   IR    → re-checked with `validateIrSectionAgainstLeague` against the row's injury status.
  *           Ineligible → bench.
  *           Also off the squad: a player who has used the league's max seasons on taxi
@@ -20,21 +24,14 @@
  *           the existing lineup validation (`roster_over_max`) already refuses a lineup save from
  *           an over-limit roster, and that is the only block applied.
  *
- * ⚠ EXPERIENCE COMES FROM `SportsPlayer.yearsExp` AND IS ALLOWED TO BE UNKNOWN. A taxi player
- * whose experience is not on file stays where he is, exactly as the validator treats a row with no
- * `years_exp`: an unknown is not a non-rookie. Those are counted as `taxiUnverified` so the
- * commissioner can see how much the check could not reach. Today the seed fills `yearsExp` from the
- * Sleeper feed, so for NBA/NHL/MLB most taxi players will be unverified.
+ * `taxiUnverified` is kept for the commissioner surface's shape and is always 0: nothing here reads
+ * experience any more.
  *
  * Idempotent: a second run finds nothing left to move and recomputes the same flags.
  */
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
-import { loadKnownYearsExp } from '@/lib/roster-lineup-engine/playerYearsExp'
-import {
-  validateIrSectionAgainstLeague,
-  validateTaxiSectionAgainstLeague,
-} from '@/lib/roster-lineup-engine/rosterValidationService'
+import { validateIrSectionAgainstLeague } from '@/lib/roster-lineup-engine/rosterValidationService'
 import type { LineupValidationContext } from '@/lib/roster-lineup-engine/types'
 import { normalizeToken } from '@/lib/redraft/lineupValidation'
 import { resolveRedraftRosterConfig } from '@/lib/redraft/rosterConfigResolver'
@@ -85,18 +82,16 @@ export type CutDownFlag = {
 export type HousekeepingPlan = {
   moves: HousekeepingMove[]
   needsCutDown: CutDownFlag[]
-  /** Taxi players left in place because their experience is not on file. */
+  /** Always 0 since the rollover stopped judging experience (kept for the commissioner surface). */
   taxiUnverified: number
 }
 
-/**
- * Pure: decide every move and flag. `yearsExpByPlayerId` holds only KNOWN experience — absence
- * means unknown, never zero.
- */
+/** Pure: decide every move and flag. */
 export function planRolloverHousekeeping(input: {
   league: ValidationLeague
   rosters: HousekeepingRoster[]
-  yearsExpByPlayerId: Map<string, number>
+  /** No longer read: a taxi player is not re-judged on experience at the rollover. */
+  yearsExpByPlayerId?: Map<string, number>
   maxRosterSize: number
   /** Max seasons on the taxi squad (lib/taxi/taxiMaxYears.ts); null is no limit. Omitted: none. */
   taxiMaxYears?: number | null
@@ -123,22 +118,11 @@ export function planRolloverHousekeeping(input: {
 
     if (!taxiEnabled) {
       for (const p of taxi) move(p, 'taxi_disabled')
-    } else if (taxi.length > 0) {
-      const rows = taxi.map((p) => {
-        const years = input.yearsExpByPlayerId.get(p.playerId)
-        if (years == null) plan.taxiUnverified += 1
-        return { id: p.playerId, years_exp: years ?? null }
-      })
-      const issues = validateTaxiSectionAgainstLeague(league, { lineup_sections: { taxi: rows } })
-      const reasonByPlayer = new Map<string, string>()
-      // Seasons used up first: it is the reason a manager can act on before the next stash.
+    } else {
+      // How long a player may STAY is the league's max seasons on taxi. His experience was judged when he
+      // went on the squad (a lineup save, a taxi-round pick); a year older is not a reason to take him off.
       for (const p of taxi) {
-        if (hasUsedTaxiSeasons(input.taxiSeasonsUsed?.get(p.playerId) ?? 0, input.taxiMaxYears ?? null)) reasonByPlayer.set(p.playerId, 'taxi_max_years')
-      }
-      for (const issue of issues) if (issue.playerId && !reasonByPlayer.has(issue.playerId)) reasonByPlayer.set(issue.playerId, issue.code)
-      for (const p of taxi) {
-        const reason = reasonByPlayer.get(p.playerId)
-        if (reason) move(p, reason)
+        if (hasUsedTaxiSeasons(input.taxiSeasonsUsed?.get(p.playerId) ?? 0, input.taxiMaxYears ?? null)) move(p, 'taxi_max_years')
       }
     }
 
@@ -223,10 +207,6 @@ async function loadHousekeepingPlan(leagueId: string, seasonId: string) {
   const taxiIds = rosters.flatMap((r) =>
     r.players.filter((p) => TAXI_SLOT_TOKENS.has(normalizeToken(p.slotType))).map((p) => p.playerId),
   )
-  const yearsExpByPlayerId = await loadKnownYearsExp(
-    [...new Set([String(league.sport), season.sport])],
-    [...new Set(taxiIds)],
-  )
   const { maxRosterSize } = resolveRedraftRosterConfig(season.sport, league.settings)
   const taxiMaxYears = readTaxiMaxYears(league.settings)
   const taxiSeasonsUsed = taxiMaxYears != null ? await loadTaxiSeasonsUsed(prisma, leagueId, taxiIds) : new Map<string, number>()
@@ -234,7 +214,6 @@ async function loadHousekeepingPlan(leagueId: string, seasonId: string) {
   const plan = planRolloverHousekeeping({
     league: league as unknown as ValidationLeague,
     rosters: rosters.map((r) => ({ rosterId: r.id, ownerId: r.ownerId, teamName: r.teamName, players: r.players })),
-    yearsExpByPlayerId,
     maxRosterSize,
     taxiMaxYears,
     taxiSeasonsUsed,

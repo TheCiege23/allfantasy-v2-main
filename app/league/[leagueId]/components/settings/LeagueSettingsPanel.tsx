@@ -24,6 +24,7 @@ import {
 } from './settings-ui'
 import { ImportedKeeperGrid } from '@/components/import-assist/ImportedKeeperGrid'
 import LeaguePrivacyAndInvitesPanel from '@/components/app/settings/LeaguePrivacyAndInvitesPanel'
+import { KEEPER_AUTO_BOARD_SETTING, readKeeperAutoBoard } from '@/lib/keeper/keeperAutoBoardSetting'
 
 /** `League.keeperRoundPenalty`: rounds EARLIER than last season; 0 = same round, negative = later. */
 const KEEPER_ROUND_SHIFTS = [5, 4, 3, 2, 1, 0, -1, -2, -3]
@@ -91,10 +92,11 @@ export function LeagueSettingsPanel({
   const [keeperMaxYears, setKeeperMaxYears] = useState(initialData.keeperMaxYears ?? 3)
   const [keeperWaiverAllowed, setKeeperWaiverAllowed] = useState(initialData.keeperWaiverAllowed ?? true)
   const [keeperDeadlineLocal, setKeeperDeadlineLocal] = useState('')
-  const [keeperConflictRule, setKeeperConflictRule] = useState(initialData.keeperConflictRule ?? 'player_chooses')
+  const [keeperConflictRule, setKeeperConflictRule] = useState(initialData.keeperConflictRule ?? 'lose_round_after')
   const [keeperMissedDeadlineRule, setKeeperMissedDeadlineRule] = useState(initialData.keeperMissedDeadlineRule ?? 'auto_no_keepers')
   const [keeperWaiverRound, setKeeperWaiverRound] = useState<number | null>(roundOrNull(settingsSnapshot.keeper_waiver_cost_round))
   const [keeperMinCostRound, setKeeperMinCostRound] = useState<number | null>(roundOrNull(settingsSnapshot.keeper_min_cost_round))
+  const [keeperAutoBoard, setKeeperAutoBoard] = useState(readKeeperAutoBoard(settingsSnapshot))
 
   useEffect(() => {
     setName(initialData.name ?? '')
@@ -121,10 +123,11 @@ export function LeagueSettingsPanel({
     setKeeperAuctionPct(initialData.keeperAuctionPctIncrease != null ? initialData.keeperAuctionPctIncrease * 100 : 20)
     setKeeperMaxYears(initialData.keeperMaxYears ?? 3)
     setKeeperWaiverAllowed(initialData.keeperWaiverAllowed ?? true)
-    setKeeperConflictRule(initialData.keeperConflictRule ?? 'player_chooses')
+    setKeeperConflictRule(initialData.keeperConflictRule ?? 'lose_round_after')
     setKeeperMissedDeadlineRule(initialData.keeperMissedDeadlineRule ?? 'auto_no_keepers')
     setKeeperWaiverRound(roundOrNull(settingsSnapshot.keeper_waiver_cost_round))
     setKeeperMinCostRound(roundOrNull(settingsSnapshot.keeper_min_cost_round))
+    setKeeperAutoBoard(readKeeperAutoBoard(settingsSnapshot))
     if (initialData.keeperSelectionDeadline) {
       const d = new Date(initialData.keeperSelectionDeadline)
       setKeeperDeadlineLocal(d.toISOString().slice(0, 16))
@@ -369,14 +372,24 @@ export function LeagueSettingsPanel({
                   <option value="lose_round_before" disabled={!hasAfCommissionerSub && keeperConflictRule !== 'lose_round_before'}>
                     Lose that round plus the round before{hasAfCommissionerSub ? '' : ' · AF Commissioner'}
                   </option>
-                  <option value="lose_round_after" disabled={!hasAfCommissionerSub && keeperConflictRule !== 'lose_round_after'}>
-                    Lose that round plus the round after{hasAfCommissionerSub ? '' : ' · AF Commissioner'}
-                  </option>
+                  {/* Free and the default since 2026-11-30 (owner): only the round-before rule needs AF Commissioner. */}
+                  <option value="lose_round_after">Lose that round plus the round after (default)</option>
                 </select>
                 <p className="mt-1 text-[11px] text-white/40">
                   A pick a team traded away is handled the same way: the keeper moves to the next pick the team still owns.
                 </p>
               </div>
+
+              <KeeperAutoBoardSetting
+                enabled={keeperAutoBoard}
+                disabled={disabled}
+                hasAccess={hasAfCommissionerSub}
+                onUpgrade={() => subscriptionGate?.gate('commissioner_automation')}
+                onChange={(v) => {
+                  setKeeperAutoBoard(v)
+                  void save({ settingsMerge: { [KEEPER_AUTO_BOARD_SETTING]: v } })
+                }}
+              />
             </>
           )}
 
@@ -824,6 +837,55 @@ function ExtraMatchupSettingsBlock({
             ]}
           />
         </>
+      ) : null}
+    </div>
+  )
+}
+
+/**
+ * "Place keepers on the draft board for me" — AF Commissioner / AF Supreme (lib/keeper/keeperAutoBoard.ts).
+ * Without the plan the commissioner keeps the manual flow (add each keeper to the board) and sees why.
+ */
+export function KeeperAutoBoardSetting({
+  enabled,
+  disabled,
+  hasAccess,
+  onUpgrade,
+  onChange,
+}: {
+  enabled: boolean
+  disabled: boolean
+  hasAccess: boolean
+  onUpgrade: () => void
+  onChange: (value: boolean) => void
+}) {
+  const locked = !hasAccess && !enabled
+  return (
+    <div data-testid="kp-auto-board">
+      <label className="flex cursor-pointer items-start gap-2 text-white/80">
+        <input
+          type="checkbox"
+          data-testid="kp-auto-board-toggle"
+          className="mt-0.5 rounded border-white/20 bg-[#0a1220]"
+          checked={enabled}
+          disabled={disabled || locked}
+          onChange={(e) => onChange(e.target.checked)}
+        />
+        <span>
+          Place keepers on the draft board for me
+          <span className="mt-0.5 block text-[11px] text-white/40">
+            As soon as keepers lock, each one takes his team&apos;s pick in the round he costs. Two keepers in one round and
+            traded picks follow the rules above; anyone AF cannot place is flagged for you on the board.
+          </span>
+        </span>
+      </label>
+      {locked ? (
+        <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-amber-400/25 bg-amber-400/[0.06] px-3 py-2" data-testid="kp-auto-board-locked">
+          <p className="text-[11px] text-amber-300/90">
+            Part of AF Commissioner and AF Supreme. Until then, add each keeper to the draft board by hand.
+          </p>
+          <SubscriptionGateBadge featureId="commissioner_automation" onClick={onUpgrade} />
+        </div>
       ) : null}
     </div>
   )

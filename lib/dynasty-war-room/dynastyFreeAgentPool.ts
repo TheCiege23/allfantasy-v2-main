@@ -19,7 +19,9 @@ import {
   type ProspectFreeAgencyLeague,
 } from '@/lib/waiver-wire/nhlProspectFreeAgency'
 import type { NhlProspectListMeta } from '@/lib/waiver-wire/prospectFreeAgentDisplay'
-import { fantasyPositionsForSport, positionInSet } from './dynastySportCatalog'
+import type { SoccerYouthDb } from '@/lib/player-identity/soccerYouthProspects'
+import { loadSoccerYouthFreeAgents, offersSoccerYouthFreeAgency, SOCCER_YOUTH_WIRE_SOURCE } from '@/lib/waiver-wire/soccerYouthFreeAgency'
+import { fantasyPositionsForSport, positionInSet, warRoomPosition } from './dynastySportCatalog'
 import type { DynastyPlayerFact } from './types'
 
 export interface DynastyFreeAgent {
@@ -47,7 +49,7 @@ const FANTASY_POSITIONS = new Set([
  */
 export function isDynastyFantasyPosition(sport: string, position: string | null | undefined): boolean {
   const sportSet = fantasyPositionsForSport(sport)
-  if (sportSet) return positionInSet(position, sportSet)
+  if (sportSet) return positionInSet(warRoomPosition(sport, position), sportSet)
   return FANTASY_POSITIONS.has((position ?? '').trim().toUpperCase())
 }
 
@@ -197,6 +199,45 @@ export async function fetchDynastyNhlProspectFreeAgents(
     weekProjection: null,
     hasNoValueSignal: true,
     prospectSource: NHL_PROSPECT_WIRE_SOURCE,
+  }))
+  return { prospects, meta: { total: loaded.total, listed: prospects.length } }
+}
+
+/**
+ * SOCCER dynasty: free academy youth (Premier League 2, `apifootball:<id>`) as War Room free agents — the soccer twin
+ * of `fetchDynastyNhlProspectFreeAgents` above, with the rule of `lib/waiver-wire/soccerYouthFreeAgency.ts`
+ * (WHERE: soccer dynasty only; WHO: the stored youth pool minus everyone rostered or already in the pool). Listed
+ * after the real free agents, never ranked or advised: a youth has no value, ADP or projection. Null for every other
+ * league, and when the stored pool cannot be read.
+ */
+export async function fetchDynastySoccerYouthFreeAgents(
+  db: SoccerYouthDb,
+  input: { league: ProspectFreeAgencyLeague; rosteredIds: ReadonlySet<string>; poolNames?: ReadonlySet<string>; limit?: number },
+): Promise<DynastyNhlProspectFreeAgents | null> {
+  if (!offersSoccerYouthFreeAgency(input.league)) return null
+  const loaded = await loadSoccerYouthFreeAgents(db, {
+    rosteredIds: input.rosteredIds,
+    poolNames: input.poolNames,
+    limit: input.limit ?? DYNASTY_WAR_ROOM_PROSPECT_LIMIT,
+  }).catch((err: unknown) => {
+    console.warn('[dynasty-war-room] soccer academy prospects unavailable', err instanceof Error ? err.message : String(err))
+    return null
+  })
+  if (!loaded) return null
+  const prospects: DynastyPlayerFact[] = loaded.prospects.map((p) => ({
+    playerId: p.playerId,
+    playerName: p.name,
+    position: p.position,
+    team: p.club || null,
+    slotType: 'free_agent',
+    isStarterSlot: false,
+    age: null,
+    dynastyValue: null,
+    adp: null,
+    injuryStatus: null,
+    weekProjection: null,
+    hasNoValueSignal: true,
+    prospectSource: SOCCER_YOUTH_WIRE_SOURCE,
   }))
   return { prospects, meta: { total: loaded.total, listed: prospects.length } }
 }

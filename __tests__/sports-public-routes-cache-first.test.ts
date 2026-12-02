@@ -199,11 +199,9 @@ describe('public sports data routes are cache-first', () => {
     const response = await GET(request('http://localhost/api/sports/injuries?sport=world-cup'))
     const body = await response.json()
 
-    expect(prismaMock.sportsInjury.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({ sport: 'SOCCER' }),
-      })
-    )
+    // Soccer has no SportsInjury source (lib/injuries/injuryReadPort.ts), so that leg is not read;
+    // World Cup injuries come from the World Cup sync's own WC_SOCCER rows.
+    expect(prismaMock.sportsInjury.findMany).not.toHaveBeenCalled()
     expect(prismaMock.injuryReportRecord.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ sport: 'WC_SOCCER' }),

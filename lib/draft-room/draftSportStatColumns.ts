@@ -285,7 +285,7 @@ const NCAAFB_OFFENSE: DraftStatColumnDef[] = [
   col('rec', 'Rec', 'number', 'offense', ['rec', 'receptions']),
   col('rec_yds', 'Rec Yds', 'number', 'offense', ['rec_yds', 'receiving_yards']),
   col('rec_td', 'Rec TD', 'number', 'offense', ['rec_td', 'receiving_touchdowns']),
-  col('proj_pts', 'Proj', 'number', 'offense', ['projectedPoints', 'season_projection', 'fantasy_points']),
+  col('proj_pts', 'Proj/G', 'number', 'offense', ['projectedPointsPerGame']),
 ]
 
 const NCAAFB_IDP: DraftStatColumnDef[] = [
@@ -294,14 +294,14 @@ const NCAAFB_IDP: DraftStatColumnDef[] = [
   col('idp_fr', 'FR', 'number', 'defense', ['fumbles_recoveries', 'fumblesRecoveries', 'fumble_recoveries']),
   col('idp_int', 'INT', 'number', 'defense', ['interceptions', 'def_interceptions', 'passing_interceptions']),
   col('idp_td', 'Def TD', 'number', 'defense', ['defensive_touchdowns', 'dst_td']),
-  col('idp_proj', 'Proj', 'number', 'defense', ['projectedPoints', 'fantasy_points']),
+  col('idp_proj', 'Proj/G', 'number', 'defense', ['projectedPointsPerGame']),
 ]
 
 const NCAAFB_K: DraftStatColumnDef[] = [
   col('fgm', 'FGM', 'number', 'offense', ['fieldGoalsMade', 'field_goals_made', 'fg_made']),
   col('xpm', 'XPM', 'number', 'offense', ['extraPointsMade', 'extra_points_made', 'xp_made']),
   col('fg_long', 'Long', 'number', 'offense', ['fieldGoalsLong', 'field_goals_long']),
-  col('ncaaf_k_proj', 'Proj', 'number', 'offense', ['projectedPoints', 'fantasy_points']),
+  col('ncaaf_k_proj', 'Proj/G', 'number', 'offense', ['projectedPointsPerGame']),
 ]
 
 const NCAAFB_P: DraftStatColumnDef[] = [
@@ -309,7 +309,7 @@ const NCAAFB_P: DraftStatColumnDef[] = [
   col('punt_yds', 'Punt Yds', 'number', 'offense', ['punting_yards', 'puntingYards']),
   col('in20', 'In 20', 'number', 'offense', ['inside_20', 'inside20']),
   col('punt_long', 'Long', 'number', 'offense', ['punts_long', 'puntsLong']),
-  col('ncaaf_p_proj', 'Proj', 'number', 'offense', ['projectedPoints', 'fantasy_points']),
+  col('ncaaf_p_proj', 'Proj/G', 'number', 'offense', ['projectedPointsPerGame']),
 ]
 
 const NCAAFB_RET: DraftStatColumnDef[] = [
@@ -317,7 +317,7 @@ const NCAAFB_RET: DraftStatColumnDef[] = [
   col('pr_yds', 'PR Yds', 'number', 'offense', ['punt_return_yards', 'puntReturnYards']),
   col('kr_td', 'KR TD', 'number', 'offense', ['kick_return_touchdowns', 'kickReturnTouchdowns']),
   col('pr_td', 'PR TD', 'number', 'offense', ['punt_return_touchdowns', 'puntReturnTouchdowns']),
-  col('ncaaf_ret_proj', 'Proj', 'number', 'offense', ['projectedPoints', 'fantasy_points']),
+  col('ncaaf_ret_proj', 'Proj/G', 'number', 'offense', ['projectedPointsPerGame']),
 ]
 
 /**
@@ -378,17 +378,6 @@ export function findSleeperPoolStatDef(
   return buildSleeperPoolStatColumnDefs(draftSport, opts).find((c) => c.key === key) ?? null
 }
 
-const NBA_LIKE: DraftStatColumnDef[] = [
-  col('pts', 'PPG', 'number', 'offense', ['pointsPerGame', 'points_per_game', 'ppg', 'points', 'pts', 'nba_points']),
-  col('reb', 'RPG', 'number', 'offense', ['reboundsPerGame', 'rebounds_per_game', 'rpg', 'rebounds', 'reb', 'total_rebounds']),
-  col('mpg', 'MPG', 'number', 'offense', ['minutesPerGame', 'minutes_per_game', 'mpg']),
-  col('ast', 'AST', 'number', 'offense', ['assists', 'ast']),
-  col('stl', 'STL', 'number', 'offense', ['steals', 'stl']),
-  col('blk', 'BLK', 'number', 'offense', ['blocks', 'blk']),
-  col('fg3m', '3PM', 'number', 'offense', ['threePointersMade', 'fg3m', 'fg3_made', 'threes']),
-  col('nba_proj', 'Proj', 'number', 'offense', ['projectedPoints', 'fantasy_points', 'season_projection']),
-]
-
 const NBA_OBSERVED: DraftStatColumnDef[] = [
   col('pts', 'PPG', 'number', 'offense', ['pointsPerGame', 'points_per_game', 'ppg', 'points', 'pts', 'nba_points']),
   col('reb', 'RPG', 'number', 'offense', ['reboundsPerGame', 'rebounds_per_game', 'rpg', 'rebounds', 'reb', 'total_rebounds']),
@@ -400,10 +389,25 @@ const NBA_OBSERVED: DraftStatColumnDef[] = [
   col('fg_pct', 'FG%', 'percent', 'offense', ['fieldGoalPercentage']),
   col('ft_pct', 'FT%', 'percent', 'offense', ['freeThrowPercentage']),
   col('gp', 'GP', 'number', 'offense', ['gamesPlayed']),
-  col('nba_proj', 'Proj', 'number', 'offense', ['projectedPoints', 'fantasy_points', 'season_projection']),
+  col('nba_proj', 'Proj/G', 'number', 'offense', ['projectedPointsPerGame']),
+]
+
+/**
+ * College basketball: the same per-game line as the NBA board, read from our own stored box scores
+ * (`ncaabDraftSeason.ts`). The last column is this league's fantasy points per game — it carries a
+ * per-game key and label, like MLB and NHL, rather than borrowing the season-total `projectedPoints`.
+ */
+const NCAAB_OBSERVED: DraftStatColumnDef[] = [
+  ...NBA_OBSERVED.filter((c) => c.key !== 'nba_proj'),
+  col('ncaab_proj', 'Proj/G', 'number', 'offense', ['projectedPointsPerGame']),
 ]
 
 /*
+ * 🛑 PROJ/G FOR EVERY NON-NFL SPORT, AND THE FIELD IT READS IS `projectedPointsPerGame` (2026-11-29).
+ * NBA, soccer and college football read the NFL season-total `projectedPoints`, which no non-NFL pool
+ * entry carries — so their Proj column was "—" for every player while the AF projection sat one key
+ * over, used only by the sort.
+ *
  * MLB / NHL Proj/G is the AF projection PER GAME (`AFProjectionSnapshot.afProjection`, DraftKings-style
  * scoring). No season total exists for these sports — `rosProjection` is on an NFL week horizon — so
  * the column says per game rather than borrowing the NFL `projectedPoints` key.
@@ -428,15 +432,27 @@ const MLB_PITCHER: DraftStatColumnDef[] = [
   col('p_proj', 'Proj/G', 'number', 'pitcher', ['projectedPointsPerGame']),
 ]
 
+/*
+ * GP first and FP/G (last season, on this league's scoring) next: a hockey manager reads every
+ * total against games played, and "sort by last year's points per game" was the one sort Yahoo's
+ * 2026 room took away. HIT and PPP sit beside BLK because "couldn't see Hits or Blocks" was the
+ * other half of that complaint.
+ */
 const NHL_SKATER: DraftStatColumnDef[] = [
+  col('gp_nhl', 'GP', 'number', 'skater', ['gamesPlayed']),
+  col('fppg_nhl', 'FP/G', 'number', 'skater', ['seasonFantasyPointsPerGame']),
   col('g', 'G', 'number', 'skater', ['goals', 'g']),
   col('a', 'A', 'number', 'skater', ['assists', 'a']),
   col('sog', 'SOG', 'number', 'skater', ['shots', 'shots_on_goal', 'sog']),
   col('blk_nhl', 'BLK', 'number', 'skater', ['blocks', 'blocked_shots']),
+  col('hit_nhl', 'HIT', 'number', 'skater', ['hits']),
+  col('ppp_nhl', 'PPP', 'number', 'skater', ['power_play_points']),
   col('nhl_sk_proj', 'Proj/G', 'number', 'skater', ['projectedPointsPerGame']),
 ]
 
 const NHL_GOALIE: DraftStatColumnDef[] = [
+  col('gp_nhl_g', 'GP', 'number', 'goalie', ['gamesPlayed']),
+  col('fppg_nhl_g', 'FP/G', 'number', 'goalie', ['seasonFantasyPointsPerGame']),
   col('sv_nhl', 'SV', 'number', 'goalie', ['saves', 'goalie_saves']),
   col('w_nhl', 'W', 'number', 'goalie', ['wins', 'goalie_wins']),
   col('sho', 'SO', 'number', 'goalie', ['shutouts', 'shutout']),
@@ -459,7 +475,7 @@ const SOCCER_FIELDER: DraftStatColumnDef[] = [
   col('soc_fkw', 'FK Won', 'number', 'soccer', ['free_kicks_won', 'freeKicksWon']),
   col('soc_pk_att', 'PK Att', 'number', 'soccer', ['penalty_attempts', 'penaltyAttempts']),
   col('soc_pk_scr', 'PK Scr', 'number', 'soccer', ['penalties_scored', 'penaltiesScored']),
-  col('soc_proj', 'Proj', 'number', 'soccer', ['projectedPoints', 'fantasy_points']),
+  col('soc_proj', 'Proj/G', 'number', 'soccer', ['projectedPointsPerGame']),
 ]
 
 const SOCCER_DEFENDER: DraftStatColumnDef[] = [
@@ -470,7 +486,7 @@ const SOCCER_DEFENDER: DraftStatColumnDef[] = [
   col('soc_yc', 'YC', 'number', 'soccer', ['yellow_cards', 'yellowCards']),
   col('soc_rc', 'RC', 'number', 'soccer', ['red_cards', 'redCards']),
   col('soc_min', 'Min', 'number', 'soccer', ['minutes_played', 'minutesPlayed']),
-  col('soc_proj', 'Proj', 'number', 'soccer', ['projectedPoints', 'fantasy_points']),
+  col('soc_proj', 'Proj/G', 'number', 'soccer', ['projectedPointsPerGame']),
 ]
 
 const SOCCER_GOALKEEPER: DraftStatColumnDef[] = [
@@ -480,7 +496,7 @@ const SOCCER_GOALKEEPER: DraftStatColumnDef[] = [
   col('soc_psaved', 'PK Saved', 'number', 'soccer', ['penalties_saved', 'penaltiesSaved']),
   col('soc_pface', 'PK Faced', 'number', 'soccer', ['penalties_faced', 'penaltiesFaced']),
   col('soc_min', 'Min', 'number', 'soccer', ['minutes_played', 'minutesPlayed']),
-  col('soc_proj', 'Proj', 'number', 'soccer', ['projectedPoints', 'fantasy_points']),
+  col('soc_proj', 'Proj/G', 'number', 'soccer', ['projectedPointsPerGame']),
 ]
 
 /** Extension sports — not Prisma `LeagueSport` today; columns resolve when stats keys exist on pool rows. */
@@ -559,7 +575,7 @@ export function getDraftStatColumnsForSport(
     case 'NBA':
       return [...NBA_OBSERVED]
     case 'NCAAB':
-      return [...NBA_LIKE]
+      return [...NCAAB_OBSERVED]
     case 'MLB':
       return isLikelyPitcherPosition(pos ?? undefined) ? [...MLB_PITCHER] : [...MLB_HITTER]
     case 'NHL':

@@ -1,7 +1,8 @@
 import "server-only"
 import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
-import { applyVerifiedPayment, readDuesConfig } from "@/lib/dues/duesTracker"
+import { applyVerifiedPayment, newlyPaidTeamIds, readDuesConfig } from "@/lib/dues/duesTracker"
+import { postDuesPaidToLeagueChat } from "@/lib/dues/duesChat"
 import { deriveLeagueSafeDues, type DuesEntryType } from "./dues-ledger"
 import { LS_BOT_ADDRESS } from "./inbound-security"
 import { leagueSafeNamesMatch, payerDuesCents, suggestTeamForPayer, teamsCoveredByPayer } from "./matching"
@@ -308,7 +309,7 @@ export async function syncDuesTrackerFromLeagueSafe(leagueId: string, now = new 
   if (paidTeamIds.length === 0) return 0
   const season = league.season ?? now.getUTCFullYear()
   const multiSeason = isMultiSeason(league)
-  return prisma.$transaction(async (tx) => {
+  const newlyPaid = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM leagues WHERE id = ${leagueId} FOR UPDATE`
     const fresh = await tx.league.findUnique({ where: { id: leagueId }, select: { settings: true } })
     const settings = isRecord(fresh?.settings) ? fresh.settings : {}
@@ -316,9 +317,11 @@ export async function syncDuesTrackerFromLeagueSafe(leagueId: string, now = new 
     // The tracker shows a league once it has an amount; LeagueSafe's dues are that amount.
     const seeded = before.amount == null && connection.duesAmountCents > 0 ? { ...before, amount: connection.duesAmountCents / 100 } : before
     const after = applyVerifiedPayment(seeded, paidTeamIds, { season, multiSeason, now, source: LEDGER_SOURCE })
-    if (after === before) return 0
+    if (after === before) return [] as string[]
     await tx.league.update({ where: { id: leagueId }, data: { settings: { ...settings, dues_tracker: after } as unknown as Prisma.InputJsonValue } })
-    const was = new Set(before.entries.filter((e) => e.paid).map((e) => e.teamId))
-    return after.entries.filter((e) => e.paid && !was.has(e.teamId)).length
+    return newlyPaidTeamIds(before, after)
   })
+  // After the commit, never inside it: a chat post must not hold the league row lock (2026-11-28).
+  await postDuesPaidToLeagueChat(leagueId, newlyPaid, 'leaguesafe')
+  return newlyPaid.length
 }

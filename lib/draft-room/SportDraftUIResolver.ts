@@ -45,6 +45,11 @@ export function getPositionFilterOptionsForSport(
   }
 
   const added = new Set<string>(['All'])
+  // Soccer's positions list carries GK as an alias of GKP; one pill per position.
+  if (normalized === 'SOCCER') added.add('GK')
+  // College basketball players are listed G, F or C only (production, 2026-11-29); the PG/SG/SF/PF names exist
+  // for UTIL eligibility and would be pills that can never match a player.
+  if (normalized === 'NCAAB') for (const p of ['PG', 'SG', 'SF', 'PF']) added.add(p)
   for (const p of positions) {
     if (p && !added.has(p)) {
       added.add(p)

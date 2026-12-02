@@ -21,6 +21,8 @@ type LiveDraftBoardProps = {
   leagueFacts?: DraftRoomLeagueFacts | null
   /** Snake redraft live room — enables premium chrome from `/draft/[id]/snake`. */
   presentationVariant?: 'default' | 'redraft_snake'
+  /** The session's draft type (`snake` | `linear` | `auction`); a redraft auction gets the simple room. */
+  draftType?: string | null
   /**
    * Server-rendered snapshot (built via `buildSessionSnapshot` on the route)
    * used to seed the client's first paint. Omit on legacy routes that fetch
@@ -55,6 +57,7 @@ export function DraftBoard(props: DraftBoardProps) {
       leagueType={props.leagueType ?? null}
       leagueFacts={props.leagueFacts ?? null}
       presentationVariant={props.presentationVariant ?? 'default'}
+      draftType={props.draftType ?? null}
       initialSnapshot={props.initialSnapshot ?? null}
       initialPoolReadiness={props.initialPoolReadiness ?? null}
     />

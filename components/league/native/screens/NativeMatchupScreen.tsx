@@ -7,14 +7,18 @@ import type { UserLeague } from '@/app/dashboard/types'
 import type { MatchupCenterPayload, MatchupPlayerSlot } from '@/lib/matchup-center/types'
 import { maxWeekForSport } from '@/components/matchup-center/MatchupTabContainer'
 import { useLeagueRealtimeRefresh } from '@/hooks/useLeagueRealtimeRefresh'
+import { claimRouteRefresh } from '@/components/core-app/routeRefreshClaim'
 import { fmt1, formatRecord, initialsOf, pairScoreboard, rowPointTone, shortPlayerName, type ScoreboardRow } from '@/lib/league/native/nativeScreenModels'
-import type { NativeBoardGame } from '@/lib/matchup-center/nativeMatchupModel'
+import type { NativeBoardGame, NativeBoardSide } from '@/lib/matchup-center/nativeMatchupModel'
+import { formatWinProbabilityPercents } from '@/lib/matchup-center/winProbability'
 import { isNativeGuillotineLeague } from '@/lib/guillotine/nativeGuillotineScreens'
 import { GuillotineMatchupScreen } from './NativeGuillotineScreens'
 import { isRotisserieLeagueSettings } from '@/lib/category-scoring/nativeCategoryScoringContext'
-import { Card, PosPill, ScreenHead, Segmented, OpponentRankChip, PlayerAvatar, PlayerNameButton, WeatherChip, useNativePlayerCard } from './NativeScreenParts'
+import { MessageManagerButton, useLeagueManagerContacts } from './MessageManagerButton'
+import { Card, InjuryFlag, PosPill, ScreenHead, Segmented, OpponentRankChip, PlayerAvatar, PlayerNameButton, WeatherChip, useNativePlayerCard } from './NativeScreenParts'
 import { TournamentBracketCard } from './TournamentBracketCard'
 import { slotGameState } from '@/lib/league-media/redraftScreens'
+import { buildSurvivorMatchupView, type SurvivorMatchupInput } from '@/lib/survivor/survivorMatchupModel'
 import { RedraftScoreBug, RedraftScreen, useRedraftScreen, useRedraftScreenContext } from './RedraftScreenParts'
 
 /**
@@ -48,11 +52,15 @@ function sideLine(rec: MatchupCenterPayload['left']['record'], remaining: number
 function slotGameLine(p: MatchupPlayerSlot): string {
   const label = p.gameLabel || (p.gameStatus === 'final' ? 'Final' : '—')
   if (String(p.opponent ?? '').toUpperCase() === 'BYE') return 'Bye week'
-  if (!p.opponent) return label
+  // A daily sport: a club with no game in the week says so, and one with several says how many.
+  if (!p.opponent) return p.outlook?.gamesThisWeek === 0 ? 'No games this week' : label
+  const games = p.outlook?.gamesThisWeek != null && p.outlook.gamesThisWeek > 1 ? ` · ${p.outlook.gamesThisWeek} games` : ''
   const vs = `${p.outlook?.homeAway === 'away' ? '@' : 'vs'} ${p.opponent}`
-  if (p.gameStatus !== 'upcoming') return `${vs} · ${label}`
+  // The clock or kickoff first, then the opponent: a phone cuts the end of the line, and the game state is the part
+  // that matters (polish pass, 2026-12-01: "vs SF · Q…" lost the clock).
+  if (p.gameStatus !== 'upcoming') return `${label} · ${vs}${games}`
   const k = p.outlook?.kickoffTimeIso ? new Date(p.outlook.kickoffTimeIso) : null
-  return k && Number.isFinite(k.getTime()) ? `${vs} · ${k.toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : vs
+  return k && Number.isFinite(k.getTime()) ? `${k.toLocaleString(undefined, { weekday: 'short', month: games ? 'numeric' : undefined, day: games ? 'numeric' : undefined, hour: 'numeric', minute: '2-digit' })} · ${vs}${games}` : `${vs}${games}`
 }
 
 function SlotCell({ p, side, sport }: { p: MatchupPlayerSlot | null; side: 'left' | 'right'; sport: string | null | undefined }) {
@@ -61,9 +69,12 @@ function SlotCell({ p, side, sport }: { p: MatchupPlayerSlot | null; side: 'left
   const rd = useRedraftScreenContext()
   if (!p) return <div className="nls-player" data-side={side}><strong className="nls-muted">Empty</strong></div>
   const status = slotGameLine(p)
-  const team = p.team ? <span data-long>{p.team} · </span> : null
   const o = p.outlook ?? null
-  const media = Boolean(p.headshotUrl || o?.teamLogoUrl)
+  // Every sport: the crest comes from the outlook (NFL / NBA) or the team registry, with the
+  // abbreviation as the corner chip when neither has an image; initials stand in for a missing photo.
+  const media = Boolean(p.headshotUrl || o?.teamLogoUrl || p.team || p.name)
+  // The photo's corner badge already names the club, so the line does not say it twice (polish pass, 2026-12-01).
+  const team = p.team && !media ? <span data-long>{p.team} · </span> : null
   const meta = o && p.gameStatus !== 'final' && (o.opponentRank || o.weather) ? (
     <span className="nls-pl-meta">
       <OpponentRankChip id={p.playerId} opponent={p.opponent} rank={o.opponentRank} testIdPrefix="matchup" />
@@ -73,16 +84,21 @@ function SlotCell({ p, side, sport }: { p: MatchupPlayerSlot | null; side: 'left
   return (
     <div className="nls-player" data-side={side}>
       <span className="nls-pl" data-media={media || undefined}>
-        {media ? <span className="nls-mavatar"><PlayerAvatar name={p.name} headshotUrl={p.headshotUrl} teamLogoUrl={o?.teamLogoUrl} /></span> : null}
+        {media ? <span className="nls-mavatar"><PlayerAvatar name={p.name} headshotUrl={p.headshotUrl} teamLogoUrl={o?.teamLogoUrl} team={p.team} sport={sport} /></span> : null}
         <span className="nls-pl-text">
           <strong title={p.name}>
-            <PlayerNameButton name={p.name} onOpen={() => openCard({ id: p.playerId, name: p.name, position: p.position, team: p.team, imageUrl: p.headshotUrl })}>
+            <PlayerNameButton
+              name={p.name}
+              refAttrs={openCard.refAttrs({ id: p.playerId, name: p.name, position: p.position, team: p.team, imageUrl: p.headshotUrl })}
+              onOpen={(el) => openCard({ id: p.playerId, name: p.name, position: p.position, team: p.team, imageUrl: p.headshotUrl }, el)}
+            >
               <span className="nls-long">{p.name}</span>
               <span className="nls-short">{shortPlayerName(p.name)}</span>
             </PlayerNameButton>
+            <InjuryFlag status={p.injuryStatus} />
           </strong>
           <small data-live={p.gameStatus === 'live' || undefined} data-game={rd ? slotGameState(p.gameStatus) ?? undefined : undefined}>
-            {side === 'left' ? <>{team}{status}</> : <>{status}{p.team ? <span data-long> · {p.team}</span> : null}</>}
+            {side === 'left' ? <>{team}{status}</> : <>{status}{p.team && !media ? <span data-long> · {p.team}</span> : null}</>}
           </small>
           {meta}
         </span>
@@ -101,7 +117,8 @@ function SlotPoints({ p, other, side, show }: { p: MatchupPlayerSlot | null; oth
   const proj = p && show && p.gameStatus !== 'final' ? af ?? sleeper?.points ?? null : null
   return (
     <span className="nls-pts" data-side={side} data-pts={rowPointTone(mine, theirs, p?.gameStatus === 'final')}>
-      {p && show ? (p.gameStatus === 'upcoming' && proj != null ? '—' : mine.toFixed(1)) : '—'}
+      {/* A game not started reads "—", projection or not: "0.0" read as "scored zero" (polish pass, 2026-12-01). */}
+      {p && show ? (p.gameStatus === 'upcoming' ? '—' : mine.toFixed(1)) : '—'}
       {proj != null ? (
         <small data-testid={`matchup-proj-${p!.playerId}`} data-source={sleeper ? 'sleeper' : 'allfantasy'} title={sleeper ? SLEEPER_PROJECTION_TITLE : "AF projection in this league's scoring"}>
           {proj.toFixed(1)}{sleeper ? <span className="nls-proj-src"> Sleeper</span> : null}
@@ -125,9 +142,159 @@ export function NativeMatchupScreen(props: ScreenProps) {
       </Card>
     </div></RedraftScreen>
   }
+  // Survivor has no opponent either: the week is the tribe race, then individual immunity after the merge.
+  if (isSurvivorMatchupLeague(props.league)) return <RedraftScreen identity={rd}><SurvivorMatchupScreen {...props} /></RedraftScreen>
   // Guillotine has no opponent: the tab is the week's scores against the chop line.
   if (isNativeGuillotineLeague(props.league)) return <RedraftScreen identity={rd}><GuillotineMatchupScreen {...props} /></RedraftScreen>
   return <RedraftScreen identity={rd}>{isRotisserieLeagueSettings(props.league.settings) ? <RotisserieMatchupScreen {...props} /> : <HeadToHeadMatchupScreen {...props} />}</RedraftScreen>
+}
+
+function isSurvivorMatchupLeague(league: UserLeague): boolean {
+  const v = String(league.leagueVariant ?? league.leagueType ?? '').toLowerCase()
+  return v === 'survivor'
+}
+
+/**
+ * The Matchup tab of a Survivor league (lib/survivor/survivorMatchupModel.ts): where the viewer's tribe
+ * stands in the week's race (or the viewer against the island after the merge), every castaway's week
+ * score, who holds immunity, and the viewer's starters with their games. The week's scores are the
+ * Survivor summary's — the same numbers the Island tab shows.
+ */
+function SurvivorMatchupScreen({ league, onSelectTab }: ScreenProps) {
+  const rd = useRedraftScreenContext()
+  const maxWeek = maxWeekForSport(String(league.sport ?? 'NFL'))
+  const [pickedWeek, setPickedWeek] = useState<number | null>(null)
+  const [summary, setSummary] = useState<SurvivorMatchupInput | null>(null)
+  const [mine, setMine] = useState<MatchupPlayerSlot[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const season = Number(league.season) > 0 ? Number(league.season) : new Date().getFullYear()
+
+  useEffect(() => {
+    let cancelled = false
+    setLoading(true)
+    setError(null)
+    const weekQuery = pickedWeek != null ? `week=${pickedWeek}` : ''
+    void Promise.all([
+      // `live=1`: the unofficial live totals for an NBA week not final yet (lib/survivor/survivorLiveTribeScores.ts).
+      fetch(`/api/leagues/${encodeURIComponent(league.id)}/survivor/summary?live=1${weekQuery ? `&${weekQuery}` : ''}`, { credentials: 'include', cache: 'no-store' }),
+      fetch(`/api/leagues/${encodeURIComponent(league.id)}/matchup-center?season=${season}${weekQuery ? `&${weekQuery}` : ''}`, { credentials: 'include', cache: 'no-store' }),
+    ])
+      .then(async ([s, m]) => {
+        if (cancelled) return
+        if (!s.ok) throw new Error('summary')
+        setSummary((await s.json()) as SurvivorMatchupInput)
+        const body = m.ok ? ((await m.json().catch(() => null)) as { payload?: MatchupCenterPayload } | null) : null
+        setMine(body?.payload?.left?.starters ?? [])
+      })
+      .catch(() => { if (!cancelled) setError('The island scores could not be loaded. Try again in a moment.') })
+      .finally(() => { if (!cancelled) setLoading(false) })
+    return () => { cancelled = true }
+  }, [league.id, pickedWeek, season])
+
+  const view = summary ? buildSurvivorMatchupView(summary) : null
+  const week = pickedWeek ?? view?.week ?? Math.max(1, league.currentWeek ?? 1)
+  const goToWeek = (n: number) => setPickedWeek(Math.min(maxWeek, Math.max(1, n)))
+  const fmtScore = (n: number | null) => (n == null ? '—' : fmt1(n))
+
+  return (
+    <div className="nls" data-testid="native-matchup-screen" data-survivor-matchup="true" data-rd-screen={rd ? 'matchup' : undefined}>
+      <ScreenHead
+        eyebrow={view?.merged ? 'Survivor · Individual immunity' : 'Survivor · Tribe race'}
+        title={`Week ${week}`}
+      >
+          <>
+            <button type="button" className="nls-iconbtn" aria-label="Previous week" disabled={week <= 1 || loading} onClick={() => goToWeek(week - 1)}>
+              <ChevronLeft size={18} aria-hidden />
+            </button>
+            <select className="nls-weeksel" aria-label="Choose a week" data-testid="matchup-week-select" value={week} disabled={loading} onChange={(e) => goToWeek(Number(e.target.value))}>
+              {Array.from({ length: maxWeek }, (_, i) => i + 1).map((w) => (
+                <option key={w} value={w}>{`Week ${w}${league.currentWeek != null && w === league.currentWeek ? ' (now)' : ''}`}</option>
+              ))}
+            </select>
+            <button type="button" className="nls-iconbtn" aria-label="Next week" disabled={week >= maxWeek || loading} onClick={() => goToWeek(week + 1)}>
+              <ChevronRight size={18} aria-hidden />
+            </button>
+          </>
+      </ScreenHead>
+      {error ? <Card label="Island scores" tone="warn"><p>{error}</p></Card> : null}
+      {view ? (
+        <>
+          <Card label="Your week" tone="accent">
+            <div className="nls-board-line" data-lead="true" data-testid="survivor-my-score">
+              <span>Your score{view.myImmune ? ' · Immune' : ''}</span>
+              <span>{fmtScore(view.myScore)}</span>
+            </div>
+            {view.live ? (
+              <div className="nls-board-line" data-testid="survivor-my-live-score">
+                <span>Live so far</span>
+                <span>{fmtScore(view.myLiveScore)}</span>
+              </div>
+            ) : null}
+            {view.myRank ? (
+              <div className="nls-board-line">
+                <span>{view.merged ? 'Your place on the island' : 'Your tribe’s place'}</span>
+                <span>{`${view.myRank.rank} of ${view.myRank.of}`}</span>
+              </div>
+            ) : null}
+            <p data-testid="survivor-status">{view.status}</p>
+            <p className="nls-muted">
+              {view.final
+                ? 'Final scores.'
+                : view.live
+                  ? 'Live totals are unofficial and order the race until the week ends. The official score counts each starter once his NBA week is final.'
+                  : 'Provisional: scores update as games finish.'}
+            </p>
+          </Card>
+          <Card label={view.merged ? 'The island' : 'Tribe race'}>
+            <div data-testid="survivor-tribe-race">
+              {view.tribes.map((t) => (
+                <div key={t.id} className="nls-survivor-tribe" data-mine={t.mine || undefined} data-attending={t.attending || undefined}>
+                  <div className="nls-board-line" data-lead={t.rank === 1}>
+                    <span>{view.merged ? t.name : `${t.rank}. ${t.name}`}{t.attending ? ' · Elimination Council' : ''}</span>
+                    {view.live ? (
+                      <span data-testid="survivor-tribe-live">
+                        {fmtScore(t.liveScore)} <small className="nls-muted">live</small>
+                      </span>
+                    ) : (
+                      <span>{fmtScore(t.score)}</span>
+                    )}
+                  </div>
+                  <ul className="nls-survivor-members">
+                    {t.members.map((m) => (
+                      <li key={m.rosterId} data-mine={m.mine || undefined}>
+                        <span>{m.name}{m.mine ? ' (you)' : ''}{m.immune ? ' · Immune' : ''}</span>
+                        <span>{fmtScore(view.live ? m.liveScore : m.score)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </Card>
+          {mine.length > 0 ? (
+            <Card label="Your starters" right={<button type="button" className="nls-btn" data-size="sm" onClick={() => onSelectTab('roster')}>Edit my lineup</button>}>
+              <div className="nls-survivor-starters">
+                {mine.map((p) => (
+                  <div key={p.playerId} className="nls-survivor-starter">
+                    <SlotCell p={p} side="left" sport={league.sport} />
+                    <span className="nls-survivor-pts" data-testid="survivor-starter-points" data-state={p.gameStatus}>
+                      {/* Survivor's own points for him this week: final once counted, live as his games land. */}
+                      <strong>{p.gameStatus === 'upcoming' ? '—' : fmt1(p.currentPoints)}</strong>
+                      <small className="nls-muted">
+                        {p.gameStatus === 'final' ? 'Final' : p.gameStatus === 'live' ? 'Live' : ''}
+                        {p.afProjectedPoints != null ? `${p.gameStatus === 'upcoming' ? '' : ' · '}Proj ${fmt1(p.afProjectedPoints)}` : ''}
+                      </small>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          ) : null}
+        </>
+      ) : loading ? <p className="nls-muted">Loading the island…</p> : null}
+    </div>
+  )
 }
 
 /**
@@ -150,6 +317,34 @@ function RotisserieMatchupScreen({ onSelectTab }: ScreenProps) {
           <button type="button" className="nls-btn" onClick={() => onSelectTab('roster')}>Edit my lineup</button>
         </div>
       </Card>
+    </div>
+  )
+}
+
+/**
+ * One team in a scoreboard game, Sleeper-style: name and score on top, its AF projection and win chance
+ * beneath. A game not started shows a dash for the score, never 0.0, and leads with the projection.
+ */
+function BoardSide({ side, other, winPct, categories }: { side: NativeBoardSide; other: NativeBoardSide | null; winPct: number | null; categories: boolean }) {
+  const pts = side.totalPoints
+  const theirs = other?.totalPoints ?? null
+  const lead = pts != null && theirs != null && pts > theirs
+  const proj = side.projectedPoints
+  return (
+    <div className="nls-board-side" data-lead={lead || undefined}>
+      <div className="nls-board-line" data-lead={lead}>
+        <span>{side.teamName}</span>
+        <span className="nls-board-score">{pts == null ? '—' : categories ? String(Math.round(pts)) : fmt1(pts)}</span>
+      </div>
+      {proj != null || winPct != null ? (
+        <div className="nls-board-sub">
+          <span>
+            {proj != null ? <span data-testid="native-scoreboard-proj">Proj {fmt1(proj)}</span> : null}
+            {proj != null && winPct != null ? ' · ' : null}
+            {winPct != null ? <span data-win={winPct >= 50 || undefined}>{winPct}% win</span> : null}
+          </span>
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -228,7 +423,13 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
     const ms = payload?.refreshIntervalMs
     if (!ms || !Number.isFinite(ms) || ms <= 0) return
     const t = window.setInterval(() => void load(true), ms)
-    return () => window.clearInterval(t)
+    // While this screen polls its own scores, the league page's 30-second server re-render stands
+    // down (LeagueShell, routeRefreshClaim): the two used to run side by side on every tick.
+    const release = claimRouteRefresh()
+    return () => {
+      window.clearInterval(t)
+      release()
+    }
   }, [payload?.refreshIntervalMs, load])
 
   const rows = useMemo(() => {
@@ -252,15 +453,33 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
   const prob = payload?.winProbabilityLeft
   const left = payload?.left
   const right = payload?.right
+  // Your opponent's manager, to message from the matchup. Your own team is never in the contacts.
+  const contactFor = useLeagueManagerContacts(league.id)
+  const opponentContact = left && right ? contactFor(right.rosterId) ?? contactFor(left.rosterId) : null
   const leftLeads = left && right ? left.totalPoints >= right.totalPoints : true
   const insight = payload ? (payload.insights.startSit || payload.insights.matchupEdge || '').trim() : ''
 
   const weekControls = (
     <>
-      <Segmented label="Matchup view" value={view} onChange={setView} options={[{ id: 'mine', label: 'My matchup' }, { id: 'league', label: 'League scoreboard' }]} />
+      {/* Sleeper pass 3 (owner, 2026-11-28): one matchup, yours. Every game of the week is on the League tab. */}
       <button type="button" className="nls-iconbtn" aria-label="Previous week" disabled={week <= 1 || loading} onClick={() => goToWeek(week - 1)}>
         <ChevronLeft size={18} aria-hidden />
       </button>
+      {/* Any week at once: past weeks to review, later weeks for their projections. */}
+      <select
+        className="nls-weeksel"
+        aria-label="Choose a week"
+        data-testid="matchup-week-select"
+        value={week}
+        disabled={loading}
+        onChange={(e) => goToWeek(Number(e.target.value))}
+      >
+        {Array.from({ length: maxWeek }, (_, i) => i + 1).map((w) => (
+          <option key={w} value={w}>
+            {`Week ${w}${league.currentWeek != null && w === league.currentWeek ? ' (now)' : ''}`}
+          </option>
+        ))}
+      </select>
       <button type="button" className="nls-iconbtn" aria-label="Next week" disabled={week >= maxWeek || loading} onClick={() => goToWeek(week + 1)}>
         <ChevronRight size={18} aria-hidden />
       </button>
@@ -278,6 +497,20 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
    * that plays five games a week has 90 games, which pushed the page to nine screens (seen on a real
    * league, 2026-11-19). It shows the first few, the viewer's own first, and a way to the full list.
    */
+  // Two teams meeting more than once in a week (a league that plays several games a week) look like
+  // the same line repeated; numbering them says why.
+  const gameOrdinals = useMemo(() => {
+    const out = new Map<string, { n: number; of: number }>()
+    if (!games) return out
+    const byPair = new Map<string, string[]>()
+    for (const g of games) {
+      if (!g.away) continue
+      const key = [g.home.rosterId, g.away.rosterId].sort().join('|')
+      byPair.set(key, [...(byPair.get(key) ?? []), g.id])
+    }
+    for (const ids of byPair.values()) if (ids.length > 1) ids.forEach((id, i) => out.set(id, { n: i + 1, of: ids.length }))
+    return out
+  }, [games])
   const boardCard = (limit: number | null) => {
     const shown = games && limit != null && games.length > limit ? games.slice(0, limit) : games
     return (
@@ -286,15 +519,24 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
         games.length ? (
           // One line per game, from the league's own schedule and bracket.
           <>
-          <ul className="nls-board" data-testid="native-scoreboard">
+          <ul className="nls-board" data-testid="native-scoreboard" data-cards="true">
             {shown.map((g) => {
               const hp = g.home.totalPoints
               const ap = g.away?.totalPoints ?? null
+              const repeat = gameOrdinals.get(g.id)
+              const label = [g.label, repeat ? `Game ${repeat.n} of ${repeat.of}` : null].filter(Boolean).join(' · ')
+              const wp = formatWinProbabilityPercents(g.homeWinProbability ?? null)
               return (
                 <li key={g.id} data-mine={g.mine || undefined} data-state={g.status}>
-                  {g.label ? <div className="nls-board-line"><span className="nls-muted">{g.label}</span><span /></div> : null}
-                  {boardLine(g.home.teamName, hp, hp != null && ap != null && hp > ap)}
-                  {g.away ? boardLine(g.away.teamName, ap, hp != null && ap != null && ap > hp) : <div className="nls-board-line"><span className="nls-muted">Bye</span><span /></div>}
+                  {label ? <div className="nls-board-label nls-muted">{label}{g.status === 'live' ? <span className="nls-board-live">Live</span> : null}</div> : g.status === 'live' ? <div className="nls-board-label"><span className="nls-board-live">Live</span></div> : null}
+                  <BoardSide side={g.home} other={g.away} winPct={wp?.leftPct ?? null} categories={categories} />
+                  {wp && g.status !== 'final' ? (
+                    <div className="nls-board-wp" role="img" aria-label={`Win chance ${wp.leftPct}% to ${wp.rightPct}%`} data-testid="native-scoreboard-winprob">
+                      <span style={{ width: `${wp.leftPct}%` }} data-lead={wp.leftPct >= wp.rightPct || undefined} />
+                      <span style={{ width: `${wp.rightPct}%` }} data-lead={wp.rightPct > wp.leftPct || undefined} />
+                    </div>
+                  ) : null}
+                  {g.away ? <BoardSide side={g.away} other={g.home} winPct={wp?.rightPct ?? null} categories={categories} /> : <div className="nls-board-line"><span className="nls-muted">Bye</span><span /></div>}
                 </li>
               )
             })}
@@ -371,6 +613,11 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
 
       {/* Redraft: the broadcast score bug (same payload, same numbers). Every other format: the score card. */}
       {payload && left && right && rd && !noGame ? <RedraftScoreBug payload={payload} week={week} /> : null}
+      {payload && left && right && !noGame && opponentContact ? (
+        <div className="nls-msg-row" data-testid="matchup-message-opponent">
+          <MessageManagerButton contact={opponentContact} variant="label" />
+        </div>
+      ) : null}
       {payload && left && right && !rd && !noGame ? (
         <section className="nls-card nls-card-flush" aria-label="Score">
           {payload.conceptOverlay ? <p className="nls-overlay">{payload.conceptOverlay}</p> : null}
@@ -420,7 +667,7 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
       <TournamentBracketCard leagueId={league.id} settings={league.settings} week={week} />
 
       {payload ? (
-        <div className="nls-cols">
+        <div>
           {view === 'mine' ? (
             <section className="nls-card nls-card-flush" aria-label="Starters">
               <h3 className="nls-label nls-card-head">Starters</h3>
@@ -449,16 +696,54 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
           ) : (
             scoreboard
           )}
-          <aside className="nls-aside" aria-label="Matchup insight">
-            <Card label="Chimmy · AF edge" tone="accent">
-              <p>{insight || 'No edge to report for this week yet.'}</p>
-              <button type="button" className="nls-btn" data-variant="primary" data-block="true" onClick={() => onSelectTab('roster')}>Review lineup</button>
-            </Card>
-            {otherGames}
-            {view === 'mine' ? scoreboardGlance : null}
-          </aside>
+          {view === 'mine' && !categories && (left?.bench?.players.length || right?.bench?.players.length) ? (
+            <BenchSection left={left?.bench ?? null} right={right?.bench ?? null} />
+          ) : null}
+          {/*
+            The Chimmy edge card and the scoreboard glance went in Sleeper pass 3 (every game is on the League tab).
+            Your other games stay: in a league that plays more than once a week, they are how you open game 2.
+          */}
+          {otherGames}
         </div>
       ) : null}
     </div>
   )
 }
+
+type BenchSide = NonNullable<MatchupCenterPayload['left']['bench']>
+
+/**
+ * Each team's bench this week, beside the starters: the points every bench player scored, and their
+ * total, which is shown and never counted (owner 2026-11-30: "Bench points are recorded and shown, but
+ * do not count toward weekly or daily scoring"). Hosted points leagues only.
+ */
+function BenchSection({ left, right }: { left: BenchSide | null; right: BenchSide | null }) {
+  const n = Math.max(left?.players.length ?? 0, right?.players.length ?? 0)
+  const pts = (v: number | null | undefined) => (v == null ? '—' : v.toFixed(1))
+  return (
+    <section className="nls-card nls-card-flush" aria-label="Bench" data-testid="matchup-bench">
+      <h3 className="nls-label nls-card-head">
+        <span>Bench</span>
+        <span className="nls-muted" title="Bench points are shown, never counted toward the score">
+          {pts(left?.total ?? 0)} · {pts(right?.total ?? 0)} pts, not counted
+        </span>
+      </h3>
+      <ul className="nls-rows">
+        {Array.from({ length: n }, (_, i) => {
+          const l = left?.players[i] ?? null
+          const r = right?.players[i] ?? null
+          return (
+            <li key={`bench-${i}`} className="nls-mrow" data-bench="true">
+              <span className="nls-player" style={{ opacity: 0.7 }}>{l ? <><strong>{l.name}</strong><small>{l.position}{l.team ? ` · ${l.team}` : ''}</small></> : null}</span>
+              <span className="nls-mono" style={{ opacity: 0.7 }} data-testid={l ? `bench-points-${l.playerId}` : undefined}>{l ? pts(l.points) : ''}</span>
+              <span className="nls-muted nls-mono">BN</span>
+              <span className="nls-mono" style={{ opacity: 0.7, textAlign: 'right' }}>{r ? pts(r.points) : ''}</span>
+              <span className="nls-player" style={{ opacity: 0.7, textAlign: 'right' }}>{r ? <><strong>{r.name}</strong><small>{r.position}{r.team ? ` · ${r.team}` : ''}</small></> : null}</span>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
+

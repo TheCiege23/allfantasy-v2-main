@@ -1,6 +1,7 @@
 'use client'
 
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { idPart, useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 
 /**
  * The landing page's "See it before you sign up" tabs.
@@ -18,7 +19,7 @@ export function LandingDemoTabs({
   tabs: { id: string; label: string; panel: ReactNode }[]
 }) {
   const [active, setActive] = useState(tabs[0]?.id ?? '')
-  const base = useId()
+  const base = useHydrationSafeId()
   const refs = useRef<(HTMLButtonElement | null)[]>([])
 
   const onKey = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
@@ -43,9 +44,9 @@ export function LandingDemoTabs({
               }}
               type="button"
               role="tab"
-              id={`${base}-tab-${t.id}`}
+              id={idPart(base, `tab-${t.id}`)}
               aria-selected={selected}
-              aria-controls={`${base}-panel-${t.id}`}
+              aria-controls={idPart(base, `panel-${t.id}`)}
               tabIndex={selected ? 0 : -1}
               className="af-lp-demo-tab"
               data-active={selected ? 'true' : undefined}
@@ -62,8 +63,8 @@ export function LandingDemoTabs({
         <div
           key={t.id}
           role="tabpanel"
-          id={`${base}-panel-${t.id}`}
-          aria-labelledby={`${base}-tab-${t.id}`}
+          id={idPart(base, `panel-${t.id}`)}
+          aria-labelledby={idPart(base, `tab-${t.id}`)}
           hidden={t.id !== active}
           className="af-lp-demo-panel"
           data-testid={`landing-demo-panel-${t.id}`}

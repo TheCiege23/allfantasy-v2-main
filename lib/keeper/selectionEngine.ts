@@ -4,9 +4,10 @@ import { withKeeperSessionLock } from './keeperSessionLock'
 import { computeKeeperEligibility } from './eligibilityEngine'
 import { executeSeasonCarryover } from './carryoverEngine'
 import type { ConflictReport, SubmitKeeperResult } from './types'
-import { placeTeamKeepers, placedKeeperLabel, resolveKeeperRules } from './keeperRules'
-import { KEEPER_SUBMITTED_NONE, applyMissedDeadlineRule } from './missedDeadlineService'
+import { isWaiverCostLabel, placeTeamKeepers, placedKeeperLabel, readWaiverStack, resolveKeeperRules, stackWaiverKeeperCosts } from './keeperRules'
+import { KEEPER_SUBMITTED_NONE, applyMissedDeadlineRule, preloadMissedDeadlineRanks, type MissedDeadlinePreload } from './missedDeadlineService'
 import { resolveKeeperSourceRoster } from './keeperSourceRoster'
+import { resolveOriginalDrafts } from './originalDraft'
 
 export async function openKeeperSelectionPhase(
   leagueId: string,
@@ -155,10 +156,15 @@ async function submitKeeperSelectionsLocked(
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     select: { rounds: true },
   })
+  const totalRounds = latestDraft?.rounds ?? Math.max(15, ...candidates.map((c) => c.e.projectedCostRound ?? 1))
+  // Several undrafted pickups stack: last round, the round before, … in the order the manager listed them.
+  const priced = candidates.flatMap(({ pid, e }) =>
+    e.projectedCostRound != null ? [{ playerId: pid, costRound: e.projectedCostRound, waiver: isWaiverCostLabel(e.projectedCost) }] : [])
+  const stacked = readWaiverStack(league.settings) ? stackWaiverKeeperCosts(priced, { totalRounds }) : priced
   const placement = placeTeamKeepers(
     rules,
-    candidates.flatMap(({ pid, e }) => (e.projectedCostRound != null ? [{ playerId: pid, costRound: e.projectedCostRound }] : [])),
-    { totalRounds: latestDraft?.rounds ?? Math.max(15, ...candidates.map((c) => c.e.projectedCostRound ?? 1)) },
+    stacked.map(({ playerId, costRound }) => ({ playerId, costRound })),
+    { totalRounds },
   )
   const placedById = new Map(placement.placed.map((p) => [p.playerId, p]))
   const refusedById = new Map(placement.refused.map((r) => [r.playerId, r]))
@@ -176,6 +182,13 @@ async function submitKeeperSelectionsLocked(
     conflicted.push({ playerIds: ids, reason: `duplicate_round_${round}` })
   }
 
+  // Where each keeper originally came from: round and season (lib/keeper/originalDraft.ts). It was null and the calendar year.
+  const originals = await resolveOriginalDrafts(db, {
+    leagueId,
+    sourceSeasonId: source.seasonId,
+    players: candidates.map(({ pid }) => sourcePlayers.find((p) => p.playerId === pid && !p.droppedAt) ?? { playerId: pid }),
+  })
+
   for (const { pid, e } of candidates) {
     if (refusedById.has(pid)) {
       if (rules.sameRoundRule === 'reject_both') {
@@ -187,6 +200,7 @@ async function submitKeeperSelectionsLocked(
     }
 
     const spot = placedById.get(pid)
+    const original = originals.get(pid)
     const costRound = spot ? spot.round : e.projectedCostRound
     const costLabel = spot ? placedKeeperLabel(spot) : e.projectedCost
     if (spot && spot.round !== spot.costRound) warnings.push(`${pid}: ${costLabel}`)
@@ -216,7 +230,8 @@ async function submitKeeperSelectionsLocked(
         position: player.position,
         team: player.team,
         sport: player.sport,
-        originalDraftYear: new Date().getFullYear(),
+        originalDraftRound: original?.round ?? null,
+        originalDraftYear: original?.year ?? new Date().getFullYear(),
         yearsKept,
         costRound,
         costAuctionValue: e.projectedCostAuction,
@@ -316,6 +331,13 @@ export async function lockKeeperSelections(leagueId: string, sessionId: string):
   const initial = await prisma.keeperSelectionSession.findFirst({ where: { id: sessionId, leagueId } })
   if (!initial) throw new Error('Session not found')
 
+  // 🛑 The missed-deadline rule's market ranks (a board sport's league value board, or the NFL chart)
+  // are loaded HERE, before the lock's transaction opens — never inside it, where a slow board build
+  // would hold the advisory lock and the transaction open. A failed load is `rankOf: null`: no defaults.
+  const preload: MissedDeadlinePreload = initial.status === 'locked'
+    ? { rankOf: null }
+    : await preloadMissedDeadlineRanks(leagueId, initial.seasonId).catch(() => ({ rankOf: null }))
+
   const session = await withKeeperSessionLock(leagueId, initial.seasonId, async (db) => {
     // Re-read after the lock: another deadline runner may have completed while we waited.
     const current = await db.keeperSelectionSession.findFirst({ where: { id: sessionId, leagueId } })
@@ -326,7 +348,7 @@ export async function lockKeeperSelections(leagueId: string, sessionId: string):
     // partially created defaults before locking the manager selections already on file.
     await db.$executeRaw`SAVEPOINT keeper_defaults`
     try {
-      await applyMissedDeadlineRule(leagueId, current.seasonId, db)
+      await applyMissedDeadlineRule(leagueId, current.seasonId, db, preload)
       await db.$executeRaw`RELEASE SAVEPOINT keeper_defaults`
     } catch (error) {
       await db.$executeRaw`ROLLBACK TO SAVEPOINT keeper_defaults`
@@ -363,6 +385,11 @@ export async function lockKeeperSelections(leagueId: string, sessionId: string):
       console.error('[keeper] executeSeasonCarryover failed after lock', { leagueId, sessionId, incomingSeasonId: session.seasonId, outgoingSeasonId: outgoing.id, error })
     }
   }
+
+  // AF Commissioner: the locked keepers go straight onto a draft board that is already waiting
+  // (./keeperAutoBoard). Off, unentitled or no pre-draft board → nothing happens; never throws.
+  const { autoPlaceKeepersIfEnabled } = await import('./keeperAutoBoard')
+  await autoPlaceKeepersIfEnabled(leagueId)
 }
 
 /** Cron: lock sessions past deadline */

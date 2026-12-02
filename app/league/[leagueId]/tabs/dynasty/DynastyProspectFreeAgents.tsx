@@ -12,17 +12,21 @@ import type { DynastyWaiverProspect } from '@/lib/dynasty-war-room/dynastyWaiver
 export function DynastyProspectFreeAgents({
   prospects,
   list,
+  sport,
 }: {
   prospects: readonly DynastyWaiverProspect[] | undefined
   list: { total: number; listed: number } | undefined
+  /** SOCCER lists academy youth (Premier League 2) and says so; every other sport keeps the NHL copy. */
+  sport?: string | null
 }) {
   const { t, tInterpolate } = useOptionalLanguage()
   if (!prospects || prospects.length === 0) return null
+  const soccer = String(sport ?? '').toUpperCase() === 'SOCCER'
   return (
     <div className="mt-2 border-t border-white/[0.06] pt-2" data-testid="dynasty-war-room-prospects">
-      <p className="mb-1 font-semibold text-white/80">{t('dynastyWarRoom.prospects.title')}</p>
+      <p className="mb-1 font-semibold text-white/80">{t(soccer ? 'dynastyWarRoom.prospects.titleSoccer' : 'dynastyWarRoom.prospects.title')}</p>
       <p className="mb-1 text-[11px] text-white/45" data-testid="dynasty-war-room-prospects-note">
-        {t('dynastyWarRoom.prospects.note')}
+        {t(soccer ? 'dynastyWarRoom.prospects.noteSoccer' : 'dynastyWarRoom.prospects.note')}
       </p>
       <ul className="space-y-0.5">
         {prospects.map((p) => (
@@ -38,7 +42,7 @@ export function DynastyProspectFreeAgents({
             </span>
             <span
               className="rounded border border-sky-300/35 bg-sky-500/12 px-1 py-px text-[11px] font-semibold uppercase tracking-[0.06em] text-sky-100"
-              title={t('draftRoom.pool.prospectTooltip')}
+              title={t(soccer ? 'draftRoom.pool.prospectTooltipSoccer' : 'draftRoom.pool.prospectTooltip')}
               data-testid={`dynasty-war-room-prospect-badge-${p.playerId}`}
             >
               {t('draftRoom.pool.prospectBadge')}

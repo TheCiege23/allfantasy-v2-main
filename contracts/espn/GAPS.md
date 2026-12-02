@@ -42,6 +42,7 @@ Append here instead of probing. Status: `UNVERIFIED · PROBE_PENDING · RESOLVED
 | `E-04` | Rate limits. ESPN documents none. A full roster sweep is 362 requests. | UNVERIFIED — spread the sweep across cron ticks; do not burst |
 | `E-05` | Image rights for hotlinking ESPN headshots. Precedent exists (college football devy headshots already use this CDN), but TheSportsDB's contract restricts headshots to CC-licensed images. | **RESOLVED 2026-10-01 — owner decision:** use them for NCAAB on the same basis as college football. |
 | `E-06` | Scope of ESPN roster use given `M-02` (current players with no RI row). | **Updated 2026-10-30:** owner confirmed permission to investigate and use ESPN rosters for college eligibility. The earlier photos-only scope is superseded; roster snapshots retain unmatched athletes, but do not themselves create draftable players or enable scoring. |
+| `E-08` | Current-team player headshots for NBA, NHL and MLB. TheSportsDB's cutouts are not updated after a trade (Darius Garland, traded CLE → LAC, still shows a Cavaliers jersey), and no fresher source is stored: `sports_core_player_images` for NBA is 100% TheSportsDB, and `PlayerIdentityMap` has 0 ESPN ids for NBA/NHL/MLB (measured 2026-11-27). | **RESOLVED 2026-11-27 — owner decision** ("Add ESPN photos"): use ESPN roster headshots for NBA, NHL and MLB on the same basis as `E-05`, TheSportsDB kept as the fallback. Rosters captured: `fixtures/roster.{NBA.team12,NHL.team13,MLB.team10}.json`. |
 | `E-07` | College basketball game and player box scores for fantasy scoring. | **Updated 2026-10-30:** owner confirmed permission to use ESPN box scores. One final-game summary and its daily scoreboard returned HTTP 200; a 403 must still stop the ingest pass. Scoring integration, schedule coverage, rate limits, and historical transfer handling remain to be verified. |
 
 **NCAAB contract captures, 2026-10-31:** `summary.NCAAB.event401825532.json` and
@@ -226,7 +227,7 @@ no spoofed headers or bypass retry was attempted. It is not a runtime source.
 
 ## Pending trade offers, 2026-11-23 — recorded without probing
 
-- `T-03` OPEN: no committed endpoint or fixture lists ESPN trade offers that are PROPOSED and not yet
+- `T-03` WAS OPEN (captured 2026-11-27, below): no committed endpoint or fixture lists ESPN trade offers that are PROPOSED and not yet
   accepted, so the provider-offer ledger (`lib/provider-trades/providerTradeOfferLedger.ts`) and Chimmy's
   pending-trade block stay Sleeper-only for ESPN. `fantasy-league.NFL.2026.json`'s `mTransactions2` held 8
   executed roster moves and no trade. `kona_league_communication` answers 401 without cookies even for a
@@ -236,3 +237,122 @@ no spoofed headers or bypass retry was attempted. It is not a runtime source.
 - **Needed:** which view (or `mTransactions2` filter) returns pending offers and with whose cookies; then one
   capture via `scripts/probe.sh` from a league the owner chooses, with an offer open, redacted with
   `scripts/redact-fantasy.mjs`, committed with the ledger mapping. Not probed.
+- `T-03` DECISION (owner, 2026-11-25) — **whose offers:** AllFantasy may read pending trade offers but
+  must keep and show ONLY offers the signed-in user sent or received. An offer between two other teams
+  is never shown to or kept for anyone else. The same ruling answers Yahoo (`contracts/yahoo/GAPS.md`)
+  and Fleaflicker `G-07`'s "whose" question.
+- `T-03` CAPTURE PATH BUILT 2026-11-25, AWAITING OWNER CAPTURE: the owner-only admin button
+  (Admin → Data & reliability → Provider contract capture; `lib/league-import/espn/espnContractCapture.ts`)
+  reads the owner's own league with his own stored cookies: `mTeam`+`mTransactions2` (contract-named) and
+  ONE labelled candidate, `mPendingTransactions`, recording each request's HTTP status. The body is
+  redacted server-side (`lib/admin/contractCapture/redactContractCapture.ts`, the TS sibling of
+  `scripts/redact-fantasy.mjs`, same refuse-if-anything-survives rule) and downloaded; nothing is stored.
+  Open until that file is reviewed and committed. ⚠ If it shows offers between two OTHER teams, that is a
+  finding about ESPN's visibility — record it here and drop those entries before committing.
+- `T-03` CAPTURED 2026-11-27 — `fixtures/fantasy-pending.NFL.2026.json` (owner's admin capture, redacted
+  server-side, 29 synthetic values, 3 credential values verified absent; committed unmodified). Settled:
+  - `view=mPendingTransactions` is a REAL view (no longer a candidate): HTTP 200 and a top-level
+    `pendingTransactions` array, beside `draftDetail`/`status` only.
+  - Request 1 (`mTeam`+`mTransactions2`) carries the same offer in `teams[].pendingTransactions` of BOTH
+    teams involved (2 and 7, and no other team) and in the top-level `transactions` list as
+    `type: 'TRADE_PROPOSAL', status: 'PENDING'`.
+  - Offer: `{id (uuid), type, status, isPending, teamId (proposer team), memberId (proposer member),
+    proposedDate ms, expirationDate ms, teamActions {"<teamId>": "ACCEPTED"}, scoringPeriodId, items[]}`;
+    item `{type: 'TRADE' | 'DROP', playerId (ESPN id), fromTeamId, toTeamId, fromLineupSlotId,
+    toLineupSlotId}`. A `DROP` has `toTeamId: 0`: the proposing side's conditional drop.
+  - The real offer: team 7 gives 4360761 (Michael Wilson) to team 2, gets 4426515 (Puka Nacua), drops
+    4432708 (Marvin Harrison Jr.); team 7 has accepted; expires 2026-11-28 22:43:50 UTC.
+  - Wired: `lib/provider-trades/syncEspnTradeOffers.ts` (scheduled, cookies of the league's connected user
+    only, writes `provider_trade_offers` with `provider: 'espn'`, a `drop` asset type and `expiresAt`).
+- `T-03a` NOT OBSERVABLE: whether a member sees offers between two OTHER teams. The captured league had one
+  pending offer (teams 7 and 2), and the capture records no owner team (`ownerTeam: null`), so it cannot say
+  whether the reading account was a party to it. The owner rule stands regardless: the sweep keeps only
+  offers the connected user's team sent or received, and its test plants a third-party offer to prove it.
+- `T-03b` UNVERIFIED: whether ESPN omits `pendingTransactions` or sends `[]` when nothing is pending. Only a
+  body that carries the array counts as a complete read (an absent offer is then retired as `vanished`);
+  without it nothing is retired, and an offer still leaves "pending" at its stated `expirationDate`.
+- `T-03c` UNVERIFIED: statuses other than `PENDING` (accepted, declined, cancelled, countered) and whether
+  they ever appear in this list. Mapped to `unknown`, never guessed. A countered offer's shape is not known.
+- `T-03d` NOT CAPTURED, READ-ONLY: accept, decline and counter. AllFantasy shows the offer and links to ESPN.
+- `T-03e` OPEN 2026-11-28 — **the write capture accept / decline / counter needs, and why the admin capture
+  cannot take it.** The owner asked for these inside AllFantasy. Nothing committed shows the shape of ANY
+  ESPN fantasy write, and this file's rule forbids probing for one. The owner-only admin capture
+  (`lib/admin/contractCapture/`, Admin → Data & reliability → Provider contract capture) only ever sends
+  READS, and capturing a write means performing it — so it was deliberately NOT extended. Built instead,
+  with no ESPN request in it: `lib/provider-trades/espnOfferActions.ts` (vocabulary, the flag
+  `ESPN_TRADE_OFFER_ACTIONS` — off unless `on` — AND a second lock `ESPN_OFFER_WRITE_CONTRACT_CAPTURED =
+  false`, plus the ledger transition each action makes once ESPN confirms it),
+  `app/api/league/espn-trade-offers/action/route.ts` (POST; answers 501 "not available yet — act on it in
+  ESPN" every time), and Trade Inbox buttons that render only from the server's empty `actions` list.
+  - **Needed, per action, from ONE real request each:** method; full URL path and query (league id, season,
+    team id placement, any `view`/`platformVersion` params); request headers that are not cookies
+    (`Content-Type`, `x-fantasy-*`, `x-fantasy-platform`, `x-fantasy-source`, origin/referer if required);
+    the JSON body exactly (how the offer id, the acting team, the action and — for a counter — the new item
+    list and any drop are expressed); the response status and body for success; and one refusal (an offer
+    already answered, or expired) so a failure can be told from a success.
+    - accept: the request ESPN sends when the RECEIVING team accepts an offer.
+    - decline: the request when the receiving team declines one.
+    - counter: the request when the receiving team counters, and whether the original offer is then
+      cancelled by ESPN or must be declined separately (`T-03c`: a countered offer's shape is unknown).
+    - Then, after each, one `scripts/probe.sh`-style READ of `view=mPendingTransactions` so the follow-up
+      status (`T-03c`) is captured in the same change.
+  - **How the owner can supply it, without anyone probing:** in his own browser, signed in on
+    fantasy.espn.com, in a league he controls with a throwaway offer between two teams he can act for (or
+    with a willing league-mate): open DevTools → Network, tick "Preserve log", accept (then on a second
+    throwaway offer decline, and on a third counter), and "Save all as HAR with content". 🛑 A HAR carries
+    `espn_s2`, `SWID` and other cookies in plain text: it must be redacted before it is committed or
+    shared — strip every `Cookie` / `Set-Cookie` header and any `SWID`/`espn_s2` value, the same rule as
+    `scripts/redact-fantasy.mjs` — and only the redacted request/response pairs for the trade calls go into
+    `fixtures/` (e.g. `fantasy-trade-accept.NFL.2026.json`), with this entry updated to CAPTURED.
+  - Wiring once captured is one step: implement the request inside `performEspnOfferAction` through the
+    existing ESPN adapter (no new host literal), apply `espnOfferStatusAfter` to the ledger only on a
+    confirmed response, and flip `ESPN_OFFER_WRITE_CONTRACT_CAPTURED` in that same change.
+
+## Per-player weekly fantasy points, 2026-11-23 — recorded without probing
+
+- `PS-01` WRITER BUILT 2026-11-24 (current week only). `lib/league-import/espn/espnPlayerWeekScores.ts` (pure
+  parser + crosswalk step, tested against the week-11 fixture in `__tests__/league-import/espn-player-week-scores.test.ts`)
+  and `espnPlayerWeekScoresWriter.ts` (crosswalk to the canonical Sleeper id via `crosswalkToSleeperIds` +
+  `withTeamDefenseIds`, upsert, source `espn`). Hooked into `fetchEspnLeagueForImport` behind the opt-in
+  `recordPlayerWeekScores`, which only the import pipeline passes — so the Fantasy OS collector's scheduled ESPN
+  sync writes from the response it already reads; `mMatchupScore` was added to that request's view list (one view,
+  no extra request). Fire and forget, count-only warnings; `ESPN_PLAYER_WEEK_SCORES=off` disables it.
+  - Rows are keyed `espn:<platformLeagueId>`, NOT the bare id: they hold Sleeper ids, and readers that look a
+    league's rows up by the ids its ESPN roster holds would otherwise match ESPN 12483 (Stafford) to Sleeper
+    12483 (Bech). The bench ledger (`ledgerGrading.ts loadBenchRows`) joins the prefixed key; nothing else reads it.
+  - My Team's bench check now records ESPN NFL calls (`benchLedgerWeek`).
+  - STILL OPEN: past weeks (`S-01`, never requested) — a week is stored only if the sync read it while current,
+    and only players whose game had started (`lineupLocked`) by the last in-week read; post-week stat
+    corrections are not seen; a playoff matchup spanning two NFL weeks (`currentMatchupPeriod` !=
+    `scoringPeriodId`) is skipped, because no capture shows which week its block describes. That the import's
+    view list WITHOUT `scoringPeriodId` returns the block is shown by `fixtures/fantasy-league.NFL.2026.json`
+    (same views plus more, no `scoringPeriodId`), not by a capture of the exact list.
+- `PS-01` SHAPE RESOLVED 2026-11-24: `scripts/probe.sh fantasy-matchup NFL`
+  captured week 11 of the owner-chosen public league, with his explicit approval, as
+  `fixtures/fantasy-matchup.NFL.2026.week11.json` (see `fantasy_nfl_matchup` in ENDPOINTS.yaml). Do not
+  re-probe for shape. Established from the full body: `rosterForCurrentScoringPeriod` carries EVERY
+  rostered player with his real slot and own week points, bench included (36 of 70 bench entries scored);
+  non-bench points sum exactly to the side's total on all 10 sides; `lineupLocked: false` means the game
+  has not started (0 is not a score); `rosterForMatchupPeriod` reports slot 0 for everyone and must not
+  be read for slots. Still open: a PAST week by `scoringPeriodId` (`S-01`), and post-week stat corrections.
+  The text below is the original 2026-11-23 record.
+- `PS-01` WAS OPEN: nothing in production reads an ESPN player's fantasy points for a week, so
+  `league_player_weekly_scores` has no ESPN writer and the bench-check ledger
+  (`lib/core-app/benchCheckLedger.ts`) does not record ESPN calls — they could never be graded.
+  `EspnLeagueFetchService` requests `mMatchup`/`mScoreboard` but parses only team totals
+  (`schedule[].home|away.totalPoints`); `parseEspnRosterEntries` reads ids, slots and names, no points.
+  - What the committed fixture shows, and why it is not enough: `fixtures/fantasy-league.NFL.2026.json`
+    carries `schedule[].home|away.rosterForMatchupPeriod` / `rosterForCurrentScoringPeriod`, each
+    `{ appliedStatTotal, entries[] }` with a per-entry `playerPoolEntry.appliedStatTotal`, on the
+    CURRENT week's sides only. In the trimmed capture (week 9, in progress, `winner: UNDECIDED`) one
+    side keeps 3 entries, all in starting slots, and they sum to the side's `appliedStatTotal` (46.7).
+    Not established: that a BENCH entry is present with its own week points (the bench check grades a
+    benched player — no bench entry survived the trim); that the value is the league's own scoring for
+    that matchup period rather than a single scoring period; and a PAST week's values (`S-01`, declined
+    2026-11-09). `ENDPOINTS.yaml` documents none of these fields.
+  - **Needed:** an untrimmed side of `rosterForMatchupPeriod` from a FINISHED week (bench included),
+    captured via `scripts/probe.sh` from the owner-chosen public league, documented in `ENDPOINTS.yaml`,
+    committed with the writer. A writer must store Sleeper ids (`crosswalkToSleeperIds` +
+    `withTeamDefenseIds`), not ESPN ids: the ledger records the CANONICAL Sleeper id, and ESPN 12483
+    (Matthew Stafford) is Sleeper 12483 (Jack Bech) — see `sleeperLookupId` — so an ESPN-keyed row could
+    grade the wrong player. Not probed.

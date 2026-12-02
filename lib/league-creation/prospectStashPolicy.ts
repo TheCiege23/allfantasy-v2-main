@@ -33,11 +33,19 @@
  * prospect from an unsigned veteran. Open it for MLB only when those exist.
  */
 
+/*
+ * ⚠ 2026-11-30 (owner): TAXI IS NO LONGER A STASH SLOT HERE. Every dynasty roster starts with 4 taxi
+ * spots in all 7 sports, NHL and MLB included. A taxi squad needs no prospect pool: it holds players the
+ * manager drafted (rookie-draft picks, Fantrax prospects), and the taxi rookie / years rules already pass a
+ * player whose experience is unknown (`validateTaxiSectionAgainstLeague`). Devy rounds and PROSPECT /
+ * RIGHTS / MINORS slots stay closed for NHL and MLB for the reasons above.
+ */
+
 /** Sports with no committed prospect / minor-league player pool. */
 const SPORTS_WITHOUT_PROSPECT_POOL = ['NHL', 'MLB'] as const
 
 /** Roster slots whose only purpose is stashing prospects. */
-export const PROSPECT_STASH_SLOT_KEYS = ['TAXI', 'PROSPECT', 'RIGHTS', 'MINORS'] as const
+export const PROSPECT_STASH_SLOT_KEYS = ['PROSPECT', 'RIGHTS', 'MINORS'] as const
 
 /** Roster templates that exist only to carry a prospect stash (MLB `devy`, NHL `prospect`). */
 const PROSPECT_ONLY_TEMPLATE_KEYS = new Set(['devy', 'prospect'])
@@ -45,7 +53,7 @@ const PROSPECT_ONLY_TEMPLATE_KEYS = new Set(['devy', 'prospect'])
 const STASH_KEYS = new Set<string>(PROSPECT_STASH_SLOT_KEYS)
 
 export const PROSPECT_STASH_UNAVAILABLE_MESSAGE =
-  'Taxi squads and devy / prospect slots are not available for NHL or MLB leagues: we have no minor-league or prospect player pool for those sports.'
+  'Devy rounds and prospect / minors slots are not available for NHL or MLB leagues: we have no minor-league or prospect player pool for those sports.'
 
 export const PROSPECT_STASH_UNAVAILABLE_CODE = 'PROSPECT_STASH_UNAVAILABLE_FOR_SPORT'
 
@@ -89,11 +97,6 @@ export function findAddedProspectStashSlots(
   return added
 }
 
-/** True when a taxi-slot count change is not allowed: growing taxi for an NHL/MLB league. */
-export function isTaxiIncreaseRefused(sport: string | null | undefined, next: number, previous: number): boolean {
-  if (sportSupportsProspectStash(sport)) return false
-  return Number.isFinite(next) && next > 0 && next > (Number.isFinite(previous) ? previous : 0)
-}
 
 /** Roster templates a commissioner may pick, with stash slots removed for NHL / MLB. */
 export function filterRosterTemplatesForProspectPolicy<T extends { key: string; slots: Record<string, number> }>(
@@ -116,4 +119,17 @@ export function leagueSupportsTaxiDevy(input: { leagueType?: string | null; leag
 
 export function isTaxiDevySlot(key: string): boolean {
   return ['TAXI', 'DEVY'].includes(String(key).trim().toUpperCase())
+}
+
+/**
+ * Rows a one-season (redraft) roster editor does not offer unless the league already uses them:
+ * stash rows that only mean something when players carry over (taxi, devy, prospects, rights,
+ * minors, youth/academy, a generic RESERVE), and NHL's IR+ — a second injured row that read as
+ * "IR shown twice" next to IR (owner, 2026-12-01). MLB's IL+ is a real redraft slot and stays.
+ */
+const LONG_TERM_ONLY_SLOTS = new Set([
+  'TAXI', 'DEVY', 'CAMPUS', 'PROSPECT', 'RIGHTS', 'MINORS', 'RESERVE', 'YOUTH', 'DEVELOPMENT', 'ACADEMY', 'IR_PLUS',
+])
+export function isLongTermOnlySlot(key: string): boolean {
+  return LONG_TERM_ONLY_SLOTS.has(String(key).trim().toUpperCase())
 }
