@@ -245,6 +245,7 @@ export function rollingInsightsIdOfPoolRow(
 type SeasonStatsDb = {
   playerSeasonStats: {
     findMany(args: unknown): Promise<unknown[]>
+    groupBy(args: unknown): Promise<unknown[]>
   }
 }
 
@@ -280,10 +281,14 @@ export async function loadSeasonStatsRookieVerdicts(
 
   const coveredSeasons = new Set<number>()
   if (args.sport === 'MLB') {
-    const seasons = (await db.playerSeasonStats.findMany({
+    /*
+     * groupBy, not findMany({ distinct }): Prisma dedupes `distinct` in Node AFTER selecting every row, so
+     * the old read pulled every MLB regular-season row (~10,600) to learn a handful of season labels on
+     * each draft-pool build (Neon egress, 2026-12-02). groupBy makes Postgres return one row per season.
+     */
+    const seasons = (await db.playerSeasonStats.groupBy({
+      by: ['season'],
       where: { sport: args.sport, source: ROOKIE_STATS_SOURCE, seasonType: 'regular' },
-      distinct: ['season'],
-      select: { season: true },
     })) as Array<{ season: string }>
     for (const row of seasons) {
       const year = seasonYear(row.season)

@@ -9,6 +9,7 @@
 
 import type { PrismaClient } from '@prisma/client'
 import { prisma as defaultPrisma } from '@/lib/prisma'
+import { sharedRead } from '@/lib/af-projections/sharedReadCache'
 import { normalizeSeasonType } from '@/lib/scores/gameScoreProviders'
 import { mapSportWeekToLeagueWeek } from './leagueSeasonWeek'
 import {
@@ -51,6 +52,16 @@ function requiresExplicitSeasonType(scheduleSport: string): boolean {
 const LOOKAHEAD_MS = 21 * 24 * 60 * 60 * 1000
 /** How far back to read. Enough to keep the whole played season in view. */
 const LOOKBACK_MS = 200 * 24 * 60 * 60 * 1000
+/**
+ * How long one process reuses a sport's schedule window (2026-12-01).
+ *
+ * This read ran ~1.35M times returning ~1,280 rows each — the largest single source of
+ * Neon egress, which billed $443 in November. Every league and every request asked the
+ * same question about the same sport. The answer moves when a game starts or a week
+ * rolls, so two minutes is well inside the precision callers already accept; the
+ * window edges (200 days back, 21 ahead) shifting by two minutes changes nothing.
+ */
+const SCHEDULE_ROWS_TTL_MS = 2 * 60 * 1000
 
 export type SeasonWeekDeps = {
   prisma?: PrismaClient
@@ -103,24 +114,32 @@ export async function resolveSportWeek(
     return { ok: false, reason: 'NO_WEEK_SIGNAL' }
   }
 
-  const rows = (await db.sportsGame.findMany({
-    where: {
-      sport: scheduleSport,
-      season: seasonYear,
-      startTime: {
-        gte: new Date(now.getTime() - LOOKBACK_MS),
-        lte: new Date(now.getTime() + LOOKAHEAD_MS),
+  const readRows = async (): Promise<ScheduleRow[]> =>
+    (await db.sportsGame.findMany({
+      where: {
+        sport: scheduleSport,
+        season: seasonYear,
+        startTime: {
+          gte: new Date(now.getTime() - LOOKBACK_MS),
+          lte: new Date(now.getTime() + LOOKAHEAD_MS),
+        },
       },
-    },
-    select: {
-      week: true,
-      seasonType: true,
-      startTime: true,
-      status: true,
-      source: true,
-      fetchedAt: true,
-    },
-  })) as ScheduleRow[]
+      select: {
+        week: true,
+        seasonType: true,
+        startTime: true,
+        status: true,
+        source: true,
+        fetchedAt: true,
+      },
+    })) as ScheduleRow[]
+
+  // Only the production path is cached: a caller that injects its own prisma or clock
+  // (tests, replays) must see exactly the rows its own window selects.
+  const rows =
+    deps.prisma || deps.now
+      ? await readRows()
+      : await sharedRead('sport-week-schedule', `${scheduleSport}:${seasonYear}`, SCHEDULE_ROWS_TTL_MS, readRows)
 
   // The daily path derives its own weeks and its own season type from the
   // anchor, so it bypasses the feed's `week` and `seasonType` entirely — both

@@ -143,20 +143,21 @@ describe('rollingInsightsIdOfPoolRow', () => {
 
 describe('loadSeasonStatsRookieVerdicts (DB-first)', () => {
   it('reads only regular-season Rolling Insights rows, and answers unknown for ids with none', async () => {
-    const findMany = vi.fn(async (args: { where: Record<string, unknown>; distinct?: string[] }) => {
-      if (args.distinct) return [{ season: '2025' }, { season: '2026' }, { season: '2025-2026' }]
+    const groupBy = vi.fn(async () => [{ season: '2025' }, { season: '2026' }, { season: '2025-2026' }])
+    const findMany = vi.fn(async (_args: { where: Record<string, unknown> }) => {
       return [
         { playerId: '1', season: '2025', gamesPlayed: 70, stats: { games_played: 70 } },
         { playerId: '2', season: '2026', gamesPlayed: 10, stats: { games_played: 10 } },
       ]
     })
-    const verdicts = await loadSeasonStatsRookieVerdicts({ playerSeasonStats: { findMany } } as never, {
+    const verdicts = await loadSeasonStatsRookieVerdicts({ playerSeasonStats: { findMany, groupBy } } as never, {
       sport: 'NBA',
       season: 2026,
       players: [{ riId: '1' }, { riId: '2' }, { riId: '3' }, { riId: '1' }],
     })
     expect(Object.fromEntries(verdicts)).toEqual({ 1: 'not_rookie', 2: 'unknown', 3: 'unknown' })
-    expect(findMany).toHaveBeenCalledTimes(1) // the covered-seasons read is MLB only
+    expect(findMany).toHaveBeenCalledTimes(1)
+    expect(groupBy).not.toHaveBeenCalled() // the covered-seasons read is MLB only
     expect(findMany.mock.calls[0]![0].where).toMatchObject({
       sport: 'NBA',
       source: 'rolling_insights',
@@ -166,12 +167,11 @@ describe('loadSeasonStatsRookieVerdicts (DB-first)', () => {
   })
 
   it('MLB reads which seasons are stored, ignoring labels that are not a year', async () => {
-    const findMany = vi.fn(async (args: { distinct?: string[] }) =>
-      args.distinct
-        ? Array.from({ length: 12 }, (_, i) => ({ season: String(2015 + i) })).concat([{ season: '2014-2015' }])
-        : [],
+    const findMany = vi.fn(async () => [])
+    const groupBy = vi.fn(async () =>
+      Array.from({ length: 12 }, (_, i) => ({ season: String(2015 + i) })).concat([{ season: '2014-2015' }]),
     )
-    const verdicts = await loadSeasonStatsRookieVerdicts({ playerSeasonStats: { findMany } } as never, {
+    const verdicts = await loadSeasonStatsRookieVerdicts({ playerSeasonStats: { findMany, groupBy } } as never, {
       sport: 'MLB',
       season: 2027,
       players: [{ riId: '7', age: 22 }, { riId: '8', age: 30 }],
@@ -179,7 +179,13 @@ describe('loadSeasonStatsRookieVerdicts (DB-first)', () => {
     // Age 22 needs 2021-2026, all stored; age 30 needs 2013-2026 and 2013/2014 are not.
     expect(verdicts.get('7')).toBe('rookie')
     expect(verdicts.get('8')).toBe('unknown')
-    expect(findMany).toHaveBeenCalledTimes(2)
+    expect(findMany).toHaveBeenCalledTimes(1)
+    // Postgres dedupes the seasons (groupBy), rather than Prisma pulling every MLB row (findMany distinct).
+    expect(groupBy).toHaveBeenCalledOnce()
+    expect(groupBy.mock.calls[0]![0]).toMatchObject({
+      by: ['season'],
+      where: { sport: 'MLB', source: 'rolling_insights', seasonType: 'regular' },
+    })
   })
 
   it('does not query at all for a pool with no Rolling Insights ids', async () => {

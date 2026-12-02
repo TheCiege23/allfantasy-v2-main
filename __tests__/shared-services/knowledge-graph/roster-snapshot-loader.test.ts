@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { mockRosterFindMany } = vi.hoisted(() => ({ mockRosterFindMany: vi.fn() }))
+const { mockRosterFindMany, mockRosterGroupBy } = vi.hoisted(() => ({ mockRosterFindMany: vi.fn(), mockRosterGroupBy: vi.fn() }))
 
 vi.mock('@/lib/prisma', () => ({
-  prisma: { roster: { findMany: mockRosterFindMany } },
+  prisma: { roster: { findMany: mockRosterFindMany, groupBy: mockRosterGroupBy } },
 }))
 
 import { countDistinctLeaguesWithRosterData, loadManagerRosterSnapshots } from '@/lib/shared-services/knowledge-graph/RosterSnapshotLoader'
@@ -39,11 +39,13 @@ describe('countDistinctLeaguesWithRosterData', () => {
   beforeEach(() => vi.clearAllMocks())
 
   it('queries distinct leagueIds across all roster data, independent of any one manager', async () => {
-    mockRosterFindMany.mockResolvedValue([{ leagueId: 'league-1' }, { leagueId: 'league-2' }])
+    mockRosterGroupBy.mockResolvedValue([{ leagueId: 'league-1' }, { leagueId: 'league-2' }])
 
     const count = await countDistinctLeaguesWithRosterData()
 
-    expect(mockRosterFindMany).toHaveBeenCalledWith({ distinct: ['leagueId'], select: { leagueId: true } })
+    // Postgres dedupes (groupBy); a findMany({ distinct }) would pull every roster row first.
+    expect(mockRosterGroupBy).toHaveBeenCalledWith({ by: ['leagueId'] })
+    expect(mockRosterFindMany).not.toHaveBeenCalled()
     expect(count).toBe(2)
   })
 })

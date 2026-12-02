@@ -74,6 +74,7 @@ import {
 import { upsertLeagueWaiverSettings } from '@/lib/waiver-wire/settings-service'
 import { WAIVER_EXTRAS_SETTINGS_KEY, anyWaiverExtraOn, parseWaiverExtras, readWaiverExtras, type WaiverExtras } from '@/lib/waivers/waiverExtras'
 import { syncTaxiSlotsToDynastyConfig } from '@/lib/taxi/taxiSlotsSync'
+import { syncTaxiEligibilityToDynastyConfig } from '@/lib/taxi/taxiEligibilitySync'
 import { parseWaiverEngineConfig } from '@/lib/waiver-wire/waiver-engine-config'
 import {
   HUB_WAIVER_OPTION_KEYS,
@@ -1507,6 +1508,8 @@ export async function executeLeagueSettingsPatch(
   ])
   // One taxi squad size: roster legality reads the column just saved, taxi moves read the dynasty config.
   if (leagueKeys.includes('taxiSlots')) await syncTaxiSlotsToDynastyConfig(leagueId, body.taxiSlots)
+  // And the eligibility the dynasty settings page shows (lib/taxi/taxiEligibilitySync.ts).
+  if (leagueKeys.includes('taxiAllowNonRookies') || leagueKeys.includes('taxiYearsLimit')) await syncTaxiEligibilityToDynastyConfig(leagueId)
 
   if (playoffStartSyncPlan.kind === 'apply') {
     try {

@@ -9,7 +9,7 @@ import {
   MAX_PROFILE_IMAGE_BYTES,
   persistProfileImageBytes,
 } from '@/lib/avatar/ProfileImageUploadStorageService'
-import { getBlobReadWriteToken } from '@/lib/blob/readWriteToken'
+import { profileImageStorageConfigured } from '@/lib/avatar/profileImageStorageConfigured'
 import { PROFILE_IMAGE_BAD_TYPE_MESSAGE, PROFILE_IMAGE_TOO_LARGE_MESSAGE } from '@/lib/avatar/profileImageLimits'
 
 export const dynamic = 'force-dynamic'
@@ -86,7 +86,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
   }
 
   if (file) {
-    if (!getBlobReadWriteToken()) return NextResponse.json({ error: 'Storage not configured' }, { status: 503 })
+    if (!profileImageStorageConfigured()) return NextResponse.json({ error: 'Storage not configured' }, { status: 503 })
     if (!isAllowedProfileImageType(file.type)) {
       return NextResponse.json({ error: PROFILE_IMAGE_BAD_TYPE_MESSAGE }, { status: 400 })
     }
