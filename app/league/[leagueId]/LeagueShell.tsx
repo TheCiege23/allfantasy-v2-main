@@ -3105,12 +3105,20 @@ function LeagueTabRouter({
                       sourceLeagueId={importedWhatsNext.sourceLeagueId}
                       season={importedWhatsNext.season ?? null}
                       isOwner={isOwner}
+                      onOpenTab={onSelectTab}
                     />
                   ),
                 }
               : {
                   nativeUndo: <NativeCommissionerExtras leagueId={leagueId} />,
-                  leagueHealth: <NativeLeagueHealth league={selectedLeague} leagueId={leagueId} onOpenTab={onSelectTab} />,
+                  leagueHealth: (
+                    <NativeLeagueHealth
+                      league={selectedLeague}
+                      leagueId={leagueId}
+                      onOpenTab={onSelectTab}
+                      onOpenSettings={(panel) => onOpenLeagueSettingsModal(panel)}
+                    />
+                  ),
                 }
           }
           allSettings={importedWhatsNext ? { onOpen: () => onOpenLeagueSettingsModal(null) } : undefined}

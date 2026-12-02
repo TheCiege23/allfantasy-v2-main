@@ -8,7 +8,7 @@ import { resolveWriteAuthority } from '@/lib/league/write-authority'
 import { getCommissionerHubHealthForUser } from '@/lib/commissioner-hub/commissionerHubHealth'
 import { getLeagueManagerHealth } from '@/lib/commissioner-hub/managerHealth'
 import { resolveHubHealthScore } from '@/lib/core-app/commissioner/healthScore'
-import { managersToCheck, type CommishHealthSummary } from '@/lib/league-media/redraftDeck'
+import { managersToCheck, type CommishHealthSource, type CommishHealthSummary } from '@/lib/league-media/redraftDeck'
 
 export const dynamic = 'force-dynamic'
 
@@ -23,8 +23,12 @@ export const dynamic = 'force-dynamic'
  *   managers  getLeagueManagerHealth — the per-manager read the hub's member activity uses for a
  *             native league — minus empty seats and the viewer's own team (as quietManagerNames)
  *
- * Native leagues only: the stale-import rule the hub applies to imported leagues lives in its loader,
- * and an imported league's tab does not render this panel. Commissioners and co-commissioners.
+ * Every league, native or imported (2026-12-02). It was native-only, so ESPN, Yahoo, Fantrax, MFL and
+ * Fleaflicker leagues had no meter at all and Sleeper ones got a different, live-fetched one. The
+ * snapshot already scores an imported league from its synced rosters and activity, and its loader
+ * lowers confidence as the sync ages (resolveHubHealthScore then withholds the score and says why), so
+ * the same score serves both; `source` tells the panel which it is reading. Commissioners and
+ * co-commissioners.
  */
 export async function GET(_req: NextRequest, ctx: { params: Promise<{ leagueId: string }> }) {
   const session = (await getServerSession(authOptions as never)) as { user?: { id?: string } } | null
@@ -40,10 +44,10 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ leagueId: 
     select: { id: true, name: true, platform: true, settings: true, sport: true, season: true, status: true, lastSyncedAt: true },
   })
   if (!league) return NextResponse.json({ error: 'League not found' }, { status: 404 })
-  if (resolveWriteAuthority(league) !== 'NATIVE') {
-    const body: CommishHealthSummary = { score: { available: false, reason: 'Shown for leagues AllFantasy runs.' }, managers: [], managersRead: false }
-    return NextResponse.json(body)
-  }
+  const source: CommishHealthSource =
+    resolveWriteAuthority(league) === 'NATIVE'
+      ? { kind: 'native' }
+      : { kind: 'imported', platform: String(league.platform ?? ''), syncedAt: league.lastSyncedAt ? league.lastSyncedAt.toISOString() : null }
 
   const [snapshots, managerHealth, teams] = await Promise.all([
     getCommissionerHubHealthForUser(userId, [
@@ -73,6 +77,7 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ leagueId: 
     .flatMap((t) => [t.teamName ?? '', t.ownerName ?? ''])
 
   const body: CommishHealthSummary = {
+    source,
     score:
       resolved.available && snapshot
         ? {
