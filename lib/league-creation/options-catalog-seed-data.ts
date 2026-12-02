@@ -174,7 +174,7 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
      */
     guillotine: ALL_SPORTS,
     // The Survivor Guilly engine schedules NFL weeks and NBA scoring periods only.
-    survivor_guillotine: ['NFL', 'NBA', 'MLB', 'NHL'],
+    survivor_guillotine: ['NFL', 'NBA', 'MLB', 'NHL', 'NCAAB', 'SOCCER', 'NCAAF'],
     zombie: [...ALL_SPORTS],
     survivor: SURVIVOR_ALLOWED_SPORTS,
     tournament: ALL_SPORTS,
@@ -283,6 +283,9 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
       NBA: ['nba_points'],
       MLB: ['mlb_points'],
       NHL: ['nhl_points'],
+      NCAAB: ['ncaab_points'],
+      SOCCER: ['soc_points'],
+      NCAAF: ['ncaaf_half_ppr'],
     },
     zombie: {
       NFL: ['fb_half_ppr'],
@@ -407,7 +410,7 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
     guillotine: Object.fromEntries(ALL_SPORTS.map((sport) => [sport, guillotineTeamCountOptions()])),
     // Every size whose season the create transaction can fit to exactly three finalists — the
     // same function that fits it, so the catalog cannot offer a size the server then refuses.
-    survivor_guillotine: { NFL: sgCreateTeamCounts('NFL'), NBA: sgCreateTeamCounts('NBA'), MLB: sgCreateTeamCounts('MLB'), NHL: sgCreateTeamCounts('NHL') },
+    survivor_guillotine: Object.fromEntries((['NFL', 'NBA', 'MLB', 'NHL', 'NCAAB', 'SOCCER', 'NCAAF'] as const).map((s) => [s, sgCreateTeamCounts(s)])),
     zombie: Object.fromEntries(ALL_SPORTS.map(sport => [sport, getZombieCreationTeamCounts(sport)])),
     // `SURVIVOR_CAST_SIZE_OPTIONS` is what `POST /api/league/create` clamps a submitted cast
     // size to, so anything this catalog offers that is not in that list gets silently rewritten

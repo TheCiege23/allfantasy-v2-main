@@ -91,7 +91,7 @@ describe('Survivor Guilly create transaction', () => {
   })
 
   it.each([
-    ['an unsupported sport', { sport: 'NCAAF', scoringPreset: 'ncaaf_half_ppr' }, 'sport'],
+    ['an unsupported sport', { sport: 'CRICKET', scoringPreset: 'fb_half_ppr' }, 'sport'],
     ['a size no schedule can finish', { teamCount: 40 }, 'teamCount'],
     ['an out-of-range tribe count', { conceptSetup: { survivorGuillotineTribeCount: 6 } }, 'conceptSetup.survivorGuillotineTribeCount'],
   ])('refuses %s before opening a transaction', async (_label, overrides, path) => {
