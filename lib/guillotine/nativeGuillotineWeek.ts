@@ -390,11 +390,19 @@ async function runNativeGuillotineWeekOnce(
         rosterId,
         periodPoints,
         seasonPointsCumul: Math.round(((cumulBefore.get(rosterId) ?? 0) + periodPoints) * 100) / 100,
-        ...(benchPoints.has(r.id) ? { benchPoints: benchPoints.get(r.id) } : {}),
+        // A roto chop has no bench in its own unit: bench FANTASY points would break a tie between roto totals.
+        ...(!rotoCategories && benchPoints.has(r.id) ? { benchPoints: benchPoints.get(r.id) } : {}),
         ...(lastWeek.has(rosterId) ? { previousPeriodPoints: lastWeek.get(rosterId) } : {}),
       }
     })
     await savePeriodScores({ leagueId: season.leagueId, weekOrPeriod: week, season: season.season, scores: periodScores })
+    /*
+     * 🛑 A ROTO SEASON TOTAL IS NOT A SUM OF ROTO TOTALS (2026-12-02). A period's roto total is out of the field
+     * that period (12 teams rank 1-12, eight teams 1-8), so a plain sum rewards having survived bigger weeks,
+     * not having played better. For the tiebreak each period counts as its total over that period's field
+     * size, which puts every period on one scale. What is saved and shown stays the plain sum.
+     */
+    const tiebreakScores = rotoCategories ? withRotoSeasonTiebreak(periodScores, previous, week) : periodScores
     /*
      * The stat-correction baseline (./statCorrectionHandler.ts): the exact numbers this chop is decided
      * on, per player, while every roster — the one about to be chopped included — still holds them. A
@@ -443,7 +451,7 @@ async function runNativeGuillotineWeekOnce(
       weekOrPeriod: week,
       season: season.season,
       periodEndedAt,
-      periodScores,
+      periodScores: tiebreakScores,
       skipChat: !owner?.userId,
       systemUserId: owner?.userId ?? undefined,
     })
@@ -501,4 +509,24 @@ async function lastKickoff(
   if (!WEEK_KEYED_SPORTS.includes(sport)) return null
   const slate = await readWeekSlate(prisma as never, { sport, season: season.season, week, seasonType: 'regular', now })
   return slate.lastStartTime
+}
+
+/**
+ * Roto period scores with `seasonPointsCumul` on one scale for the `season_points` tiebreak: each period's roto
+ * total divided by the number of teams ranked that period (see the note where it is called). Exported for tests.
+ */
+export function withRotoSeasonTiebreak<T extends { rosterId: string; periodPoints: number; seasonPointsCumul: number }>(
+  scores: readonly T[],
+  previous: ReadonlyArray<{ rosterId: string; periodPoints: number; weekOrPeriod: number }>,
+  week: number,
+): T[] {
+  const fieldSize = new Map<number, number>()
+  for (const p of previous) fieldSize.set(p.weekOrPeriod, (fieldSize.get(p.weekOrPeriod) ?? 0) + 1)
+  const before = new Map<string, number>()
+  for (const p of previous) {
+    if (p.weekOrPeriod >= week) continue
+    before.set(p.rosterId, (before.get(p.rosterId) ?? 0) + p.periodPoints / Math.max(1, fieldSize.get(p.weekOrPeriod) ?? 1))
+  }
+  const n = Math.max(1, scores.length)
+  return scores.map((s) => ({ ...s, seasonPointsCumul: Math.round(((before.get(s.rosterId) ?? 0) + s.periodPoints / n) * 10000) / 10000 }))
 }

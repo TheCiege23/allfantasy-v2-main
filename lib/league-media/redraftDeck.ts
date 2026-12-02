@@ -170,6 +170,12 @@ export type CommishHealthSummary = {
    * means "could not tell", not "everyone is active", and the panel must say which.
    */
   managersRead: boolean
+  /**
+   * Format-specific problems the score cannot carry, most urgent first: a Guilly league's stuck chop, an unpaid
+   * chopped team's FAAB, a chopped team still holding players (lib/guillotine/guillotineHealthSignals.ts). Absent or
+   * empty = nothing to flag.
+   */
+  alerts?: Array<{ id: string; text: string; detail: string; href?: string }>
 }
 
 /* ── Managers to check on ────────────────────────────────────────────────────────────────────────── */
