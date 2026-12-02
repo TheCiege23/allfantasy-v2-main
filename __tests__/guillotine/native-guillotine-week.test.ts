@@ -36,6 +36,13 @@ const m = vi.hoisted(() => ({
   recordBaseline: vi.fn(),
   retryFaab: vi.fn(async () => 0),
   trackStuck: vi.fn(async () => 'tracking'),
+  rotoCats: vi.fn((): string[] | null => null),
+  rotoTotals: vi.fn(),
+}))
+vi.mock('@/lib/guillotine/rotoChop', async (orig) => ({
+  ...(await orig<typeof import('@/lib/guillotine/rotoChop')>()),
+  rotoChopCategories: () => m.rotoCats(),
+  rotoPeriodTotals: (...a: unknown[]) => m.rotoTotals(...a),
 }))
 vi.mock('@/lib/guillotine/stuckChopEscalation', () => ({ trackStuckChop: m.trackStuck }))
 vi.mock('@/lib/guillotine/faabOnChopApply', () => ({ retryPendingFaabPayouts: m.retryFaab }))
@@ -136,7 +143,10 @@ function arrange(overrides: { lastChopWeek?: number | null; active?: typeof SEAS
 const run = (currentFantasyWeek = 4, deps = {}) =>
   runNativeGuillotineWeek({ seasonId: 's1', currentFantasyWeek }, { now: () => NOW, ...deps })
 
-beforeEach(() => vi.clearAllMocks())
+beforeEach(() => {
+  vi.clearAllMocks()
+  m.rotoCats.mockReturnValue(null)
+})
 
 describe('runNativeGuillotineWeek', () => {
   it('chops the lowest survivor of the next finished week, in the engine’s own id space', async () => {
@@ -207,6 +217,32 @@ describe('runNativeGuillotineWeek', () => {
     expect(rows.find((r) => r.rosterId === 'R-a')).toMatchObject({ benchPoints: 20, previousPeriodPoints: 100 })
     // No week-2 row for R-c: no previous-period figure rather than a made-up 0.
     expect(rows.find((r) => r.rosterId === 'R-c')).not.toHaveProperty('previousPeriodPoints')
+  })
+
+  it('🛑 a roto chop hands the tiebreak no bench FANTASY points, and season totals on one scale (2026-12-02)', async () => {
+    arrange()
+    m.rotoCats.mockReturnValue(['PTS', 'REB'])
+    m.rotoTotals.mockReturnValue(new Map([['rr-a', { total: 6 }], ['rr-b', { total: 3 }], ['rr-c', { total: 3 }]]))
+    // Week 2 ranked four teams; this week ranks three.
+    db.guillotinePeriodScore.findMany.mockResolvedValue([
+      { rosterId: 'R-a', periodPoints: 8, weekOrPeriod: 2 },
+      { rosterId: 'R-b', periodPoints: 4, weekOrPeriod: 2 },
+      { rosterId: 'R-c', periodPoints: 6, weekOrPeriod: 2 },
+      { rosterId: 'R-gone', periodPoints: 2, weekOrPeriod: 2 },
+    ])
+    m.scoreRosterForWeek.mockImplementation(async ({ rosterId }: { rosterId: string }) => ({ points: 90, benchPoints: rosterId === 'rr-b' ? 40 : 1, statTotals: {} }))
+
+    await run()
+
+    const rows = m.runElimination.mock.calls[0]![0].periodScores as Array<Record<string, number>>
+    for (const r of rows) expect(r).not.toHaveProperty('benchPoints')
+    const byId = Object.fromEntries(rows.map((r) => [r.rosterId, r]))
+    // R-b and R-c tie on this week's roto total (3); week 2 separates them on one scale: 4/4 + 3/3 vs 6/4 + 3/3.
+    expect(byId['R-b']!.seasonPointsCumul).toBe(2)
+    expect(byId['R-c']!.seasonPointsCumul).toBe(2.5)
+    // What is saved and shown stays the plain sum of roto totals.
+    const saved = m.savePeriodScores.mock.calls[0]![0].scores as Array<Record<string, number>>
+    expect(saved.find((r) => r.rosterId === 'R-b')!.seasonPointsCumul).toBe(7)
   })
 
   it('a league with no owner is chopped but not announced (a chat post needs a real author)', async () => {

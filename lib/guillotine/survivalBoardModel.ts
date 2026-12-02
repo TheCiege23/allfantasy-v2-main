@@ -497,7 +497,9 @@ export type NativeBoardSummary = {
    * The summary's `config`: the first chop week (with `calendarWeek`, whether the week being played counts), and
    * the league's list order (./chopListOrder.ts; absent = the default).
    */
-  config?: { eliminationStartWeek?: number | null; chopListOrder?: ChopListOrder | null; chopScoring?: string | null; dailyGames?: boolean | null } | null
+  config?: { eliminationStartWeek?: number | null; chopListOrder?: ChopListOrder | null; chopScoring?: string | null; teamsPerChop?: number | null; dailyGames?: boolean | null } | null
+  /** How many teams this week chops, whether or not anyone has scored (the summary's `chopPlan`). */
+  chopPlan?: { week: number; chopCount: number } | null
   /** Each chopped team's last words (the summary's `lastWords`, ./lastWordsStore.ts). */
   lastWords?: { entries?: ReadonlyArray<{ rosterId: string; text: string }> | null } | null
 }
@@ -519,7 +521,10 @@ export function boardFromNativeSummary(summary: NativeBoardSummary, opts: { orde
   return finish({
     source: 'native',
     week: summary.chopWatch?.week ?? summary.weekOrPeriod ?? null,
-    chopCount: summary.chopWatch?.chopCount ?? 1,
+    // The live line's count, else this week's scheduled count (0 in a no-chop week), else the base rule.
+    // It used to fall straight to 1: a no-chop week showed "the lowest score gets chopped", and a double
+    // chop showed one team on the block until someone scored (2026-12-02).
+    chopCount: summary.chopWatch?.chopCount ?? summary.chopPlan?.chopCount ?? summary.config?.teamsPerChop ?? 1,
     rows: line.rows.map((r) => ({ rosterId: r.rosterId, name: r.name, points: r.points, tier: r.tier, isMe: r.isMe, immune: r.immune })),
     myRosterId: me,
     graveyard: (summary.home?.chopped ?? []).map((c) => ({
@@ -564,6 +569,8 @@ export function boardFromHistoryWeek(
     records?: ReadonlyArray<ChopRecord> | null
     /** 2 in a two-week league: the tiebreak's "last week" reads "last period". */
     periodWeeks?: number | null
+    /** A roto league: the replayed week is roto totals, not points. */
+    roto?: boolean
   } = {},
 ): SurvivalBoard | null {
   if (!history) return null
@@ -590,6 +597,8 @@ export function boardFromHistoryWeek(
     chopLabel: null,
     order: opts.order,
     final: true,
+    // A past week of a roto league is roto totals too; it was labelled "pts" and "Lowest score" (2026-12-02).
+    roto: opts.roto === true,
   })
 }
 
