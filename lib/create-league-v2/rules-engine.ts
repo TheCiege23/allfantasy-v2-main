@@ -309,8 +309,9 @@ export function getDraftTypeOptions(leagueType: LeagueTypeId, sport: SupportedSp
       label: 'Auto',
       hint: 'CPU drafts for everyone',
     })
-    // A dynasty startup is often drafted in person; the commissioner enters the picks afterwards.
-    if (leagueType === 'dynasty' && !result.some((option) => option.id === 'offline')) {
+    // A dynasty startup is often drafted in person; the commissioner enters the picks afterwards. So is a Guilly
+    // draft, which the server already accepted as offline while the wizard left it out (2026-12-02).
+    if ((leagueType === 'dynasty' || leagueType === 'guillotine') && !result.some((option) => option.id === 'offline')) {
       result.push({ id: 'offline', label: 'Offline', hint: 'Commissioner records picks manually' })
     }
   }

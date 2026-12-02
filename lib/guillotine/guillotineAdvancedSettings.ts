@@ -1,7 +1,7 @@
 import 'server-only'
 
 import { prisma } from '@/lib/prisma'
-import { FeatureGateService } from '@/lib/subscription/FeatureGateService'
+import { leagueHasPaidGuillotineRules } from './guillotinePaidAccess'
 import { ADVANCED_KEY, isDefault, normalizeAdvanced, readAdvanced, type GuillotineAdvanced, type NormalizeError } from './chopSchedule'
 import { calendarFitMessage, guillotineCalendarFit } from './calendarFit'
 import { getGuillotineConfig } from './GuillotineLeagueConfig'
@@ -38,14 +38,14 @@ export async function saveGuillotineAdvanced(
     // else would save and never happen.
     const deadWeek = Object.keys(n.value.overrides).map(Number).find((w) => !isPeriodEndWeek(w, calendar.startWeek, calendar.periodWeeks))
     if (deadWeek != null) {
-      return { ok: false, error: 'bad_override', message: `This league chops every two weeks, so week ${deadWeek} cannot have its own chop count. Use the last week of a period (week ${periodEndWeek(deadWeek, calendar.startWeek, calendar.periodWeeks)}).` }
+      return { ok: false, error: 'bad_override', message: `This league chops every ${calendar.periodWeeks} weeks, so week ${deadWeek} cannot have its own chop count. Use the last week of a period (week ${periodEndWeek(deadWeek, calendar.startWeek, calendar.periodWeeks)}).` }
     }
     const fit = guillotineCalendarFit(calendar)
     if (!fit.fits) return { ok: false, error: 'calendar_too_short', message: calendarFitMessage(calendar, fit) }
   }
   if (!isDefault(n.value)) {
-    const access = await new FeatureGateService().evaluateUserFeatureAccess(userId, 'commissioner_automation').catch(() => null)
-    if (!access?.allowed) return { ok: false, error: 'not_entitled' }
+    // The league owner's plan, not the editor's (./guillotineRulesSave.ts `leagueHasPaidGuillotineRules`).
+    if (!(await leagueHasPaidGuillotineRules(leagueId))) return { ok: false, error: 'not_entitled' }
   }
   const written = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM leagues WHERE id = ${leagueId} FOR UPDATE`

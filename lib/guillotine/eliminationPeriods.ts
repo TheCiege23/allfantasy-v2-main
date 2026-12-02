@@ -26,7 +26,12 @@
 
 export const PERIOD_WEEKS_KEY = 'guillotine_period_weeks'
 
-type PeriodWeeks = 1 | 2
+/**
+ * One to four weeks (owner, 2026-12-02: "C. yes" — periods were one or two weeks). Every helper below takes the
+ * length as a number, so three and four weeks key, sum and chop exactly as two did.
+ */
+export const MAX_PERIOD_WEEKS = 4
+type PeriodWeeks = 1 | 2 | 3 | 4
 
 /** Sports whose Guilly leagues may use two-week elimination periods: every one (owner, 2026-11-25). */
 export function supportsTwoWeekPeriods(_sport?: string | null): boolean {
@@ -46,10 +51,11 @@ export function draftSlotTiebreakLastWeek(startWeek: number, periodWeeks: number
   return periodEndWeek(first, first, periodWeeks)
 }
 
-/** The league's period length. Anything but an explicit 2 reads as one week, so every existing league is unchanged. */
+/** The league's period length. Anything but an explicit 2, 3 or 4 reads as one week, so every existing league is unchanged. */
 export function readPeriodWeeks(settings: unknown): PeriodWeeks {
   const s = settings && typeof settings === 'object' ? (settings as Record<string, unknown>) : null
-  return s?.[PERIOD_WEEKS_KEY] === 2 ? 2 : 1
+  const n = s?.[PERIOD_WEEKS_KEY]
+  return n === 2 || n === 3 || n === 4 ? n : 1
 }
 
 /** The last week of the period `week` falls in. One-week periods: the week itself. */

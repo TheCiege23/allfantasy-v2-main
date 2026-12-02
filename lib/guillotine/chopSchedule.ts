@@ -21,7 +21,8 @@
 
 export const ADVANCED_KEY = 'guillotine_advanced'
 export const MAX_CHOPS_PER_WEEK = 4
-const MAX_WEEK = 30
+// 40, not 30: a soccer Guilly runs 38 matchweeks (sportConfig.ts), and weeks 31-38 could not be scheduled.
+const MAX_WEEK = 40
 
 type ImmunityRule = 'off' | 'top_scorer'
 export const MAX_FAAB_AMOUNT = 10_000

@@ -38,10 +38,12 @@ describe('Create wizard — Guilly tile', () => {
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ leagueType: 'guillotine' }))
   })
 
-  it('does not offer Guilly for a sport the server refuses it for (NCAAB)', () => {
-    render(<LeagueBasicsStep state={state({ sport: 'NCAAB', scoringPresetId: '' })} onChange={vi.fn()} fieldErrors={{}} />)
-    expect(screen.queryByTestId('g30-league-type-guillotine')).toBeNull()
-    expect(screen.getByTestId('g30-league-type-redraft')).toBeTruthy()
+  it('offers Guilly for the college sports and soccer too (all seven sports, 2026-12-02)', () => {
+    for (const sport of ['NCAAB', 'NCAAF', 'SOCCER'] as const) {
+      const { unmount } = render(<LeagueBasicsStep state={state({ sport, scoringPresetId: '' })} onChange={vi.fn()} fieldErrors={{}} />)
+      expect(screen.getByTestId('g30-league-type-guillotine'), sport).toBeTruthy()
+      unmount()
+    }
   })
 
   it('hides the median-game box for Guilly, and shows it for redraft', () => {
