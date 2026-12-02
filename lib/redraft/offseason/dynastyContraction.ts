@@ -34,55 +34,16 @@ import { MIN_DYNASTY_TEAMS } from '@/lib/league/teamCountLimits'
 import { releaseLeagueSeat } from '@/lib/league/leagueSeats'
 import { isOrphanPlatformUserId } from '@/lib/orphan-ai-manager/orphanRosterResolver'
 import { dynastyTeamCountWindow, rebuildSeasonSchedule } from './dynastyExpansion'
+import { recreateRookieDraft, undoRookieDraft } from './redoRookieDraft'
 
-/** `League.settings` key: every removal, oldest first. */
-export const DYNASTY_CONTRACTION_KEY = 'dynasty_contraction'
-
-export type DynastyContractionRecord = {
-  /** The season the teams were removed before. */
-  season: number
-  rosterIds: string[]
-  /** Each removed team's slot in a rookie draft, from where it finished its last season (1 = first pick). */
-  ghostSlots: Record<string, number>
-  dispersalDraftId: string | null
-  finalizedAt: string | null
-}
-
-/** Every removal recorded on the league, oldest first. Pure; malformed entries are dropped. */
-export function readDynastyContractions(settings: unknown): DynastyContractionRecord[] {
-  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return []
-  const raw = (settings as Record<string, unknown>)[DYNASTY_CONTRACTION_KEY]
-  if (!Array.isArray(raw)) return []
-  return raw.flatMap((r) => {
-    if (!r || typeof r !== 'object') return []
-    const o = r as Record<string, unknown>
-    const rosterIds = Array.isArray(o.rosterIds) ? o.rosterIds.filter((x): x is string => typeof x === 'string' && x.length > 0) : []
-    if (!Number.isInteger(Number(o.season)) || !rosterIds.length) return []
-    const slots: Record<string, number> = {}
-    if (o.ghostSlots && typeof o.ghostSlots === 'object' && !Array.isArray(o.ghostSlots)) {
-      for (const [id, n] of Object.entries(o.ghostSlots as Record<string, unknown>)) {
-        if (Number.isInteger(Number(n)) && Number(n) >= 1) slots[id] = Number(n)
-      }
-    }
-    return [{
-      season: Number(o.season),
-      rosterIds,
-      ghostSlots: slots,
-      dispersalDraftId: typeof o.dispersalDraftId === 'string' ? o.dispersalDraftId : null,
-      finalizedAt: typeof o.finalizedAt === 'string' ? o.finalizedAt : null,
-    }]
-  })
-}
-
-/** Every team ever removed from the league. Pure. */
-export function contractedRosterIds(settings: unknown): Set<string> {
-  return new Set(readDynastyContractions(settings).flatMap((r) => r.rosterIds))
-}
-
-/** The removal still waiting on its dispersal draft, if any. Pure. */
-export function pendingContraction(settings: unknown): DynastyContractionRecord | null {
-  return readDynastyContractions(settings).find((r) => !r.finalizedAt) ?? null
-}
+export {
+  DYNASTY_CONTRACTION_KEY,
+  contractedRosterIds,
+  pendingContraction,
+  readDynastyContractions,
+  type DynastyContractionRecord,
+} from './dynastyContractionRecord'
+import { DYNASTY_CONTRACTION_KEY, contractedRosterIds, pendingContraction, readDynastyContractions, type DynastyContractionRecord } from './dynastyContractionRecord'
 
 function withContractions(settings: unknown, records: DynastyContractionRecord[]): Record<string, unknown> {
   const base = settings && typeof settings === 'object' && !Array.isArray(settings) ? { ...(settings as Record<string, unknown>) } : {}
@@ -169,6 +130,8 @@ export async function contractDynastyLeague(input: {
       moves: input.divisionMoves,
     })
     if (!divisionChange.ok) throw new DynastyContractionError('DIVISIONS', divisionChange.error)
+    // Next season's rookie draft, created but not started: undone now, created again once the removal is finished.
+    if (window.redoDraftSessionId) await undoRookieDraft(tx, { leagueId, sessionId: window.redoDraftSessionId })
 
     // The ghost slot: where each removed team finished last season, in the rookie order's own sense (non-playoff
     // teams worst first, then the playoff field by finish). Read before the seats move.
@@ -203,7 +166,14 @@ export async function contractDynastyLeague(input: {
     }
 
     const records = readDynastyContractions(league.settings)
-    records.push({ season: window.setupSeason, rosterIds: removing, ghostSlots, dispersalDraftId: null, finalizedAt: null })
+    records.push({
+      season: window.setupSeason,
+      rosterIds: removing,
+      ghostSlots,
+      dispersalDraftId: null,
+      finalizedAt: null,
+      recreateDraftBy: window.redoDraftSessionId ? actorUserId : null,
+    })
     const settings = withContractions(divisionChange.settings ?? league.settings, records)
     await tx.league.update({ where: { id: leagueId }, data: { leagueSize: left.length, settings: settings as Prisma.InputJsonValue } })
     return { remaining: left, size: left.length }
@@ -254,7 +224,11 @@ async function updatePendingContraction(leagueId: string, change: (r: DynastyCon
  * Finish a removal once its dispersal draft is over (completed or cancelled) — or at once with `force`. Idempotent:
  * returns false when nothing was waiting, or its draft is still to run.
  */
-export async function finalizeDynastyContraction(leagueId: string, opts: { force?: boolean } = {}): Promise<boolean> {
+export async function finalizeDynastyContraction(
+  leagueId: string,
+  /** `fromDraftCreation`: called by createNextLeagueDraft, which is about to create the draft itself. */
+  opts: { force?: boolean; fromDraftCreation?: boolean } = {},
+): Promise<boolean> {
   const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true } })
   const pending = pendingContraction(league?.settings)
   if (!pending) return false
@@ -288,6 +262,11 @@ export async function finalizeDynastyContraction(leagueId: string, opts: { force
     )
     await tx.league.update({ where: { id: leagueId }, data: { settings: withContractions(fresh?.settings, records) as Prisma.InputJsonValue } })
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 })
+  // The rookie draft this removal undid, created again for the teams that remain.
+  if (pending.recreateDraftBy && !opts.fromDraftCreation) {
+    const again = await recreateRookieDraft(leagueId, pending.recreateDraftBy)
+    if (!again.ok) console.warn('[dynasty-contraction] rookie draft not recreated', { leagueId, message: again.message })
+  }
   return true
 }
 

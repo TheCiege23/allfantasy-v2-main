@@ -1188,7 +1188,7 @@ export async function executeLeagueSettingsPatch(
       }
     }
     try {
-      if (dynastyExpansion) await expandDynastyLeague(leagueId, Number(body.leagueSize), leaguePatch)
+      if (dynastyExpansion) await expandDynastyLeague(leagueId, Number(body.leagueSize), leaguePatch, { actorUserId })
       else await resizeNativeLeague(leagueId, Number(body.leagueSize), leaguePatch)
     } catch (error) {
       return jsonError(error instanceof Error ? error.message : 'Could not change league size', 409)

@@ -3888,7 +3888,7 @@ export const translationsEsParity: Record<string, string> = {
   "lsHub.gen.autosave": "Guardado automático",
   "lsHub.gen.teamCount": "Número de equipos",
   "lsHub.gen.teamCountRange": "Ingresa un número de equipos entre 2 y 32.",
-  "lsHub.gen.teamCountHint": "Cámbialo antes del draft. Solo se pueden quitar plazas vacías sin manager. Una liga dynasty puede añadir equipos cada offseason, antes de crear el draft de rookies.",
+  "lsHub.gen.teamCountHint": "Cámbialo antes del draft. Solo se pueden quitar plazas vacías sin manager. Una liga dynasty puede añadir o quitar equipos cada offseason, hasta que empiece el draft de rookies.",
   "lsHub.gen.expansionDraftLink": "Haz el draft de expansión para los equipos nuevos →",
   "lsHub.gen.expansionOneTeam": "Tu equipo nuevo arma su roster con agentes libres y elige primero en el draft de rookies.",
   "lsHub.gen.removeTeams": "Quitar equipos…",
