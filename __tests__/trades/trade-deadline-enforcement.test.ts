@@ -328,3 +328,25 @@ describe('the roster limit binds at acceptance and at execution, not only at the
     expect(h.applyAssets).not.toHaveBeenCalled()
   })
 })
+
+describe('a picks-only offer is marked so a dynasty startup may trade it (owner, 2026-12-02)', () => {
+  it('making and accepting it ask the lifecycle gate with picksOnly; a player offer does not', async () => {
+    const { assertLifecycleActionAllowed } = await import('@/server/services/leagueLifecycleService')
+    const gate = vi.mocked(assertLifecycleActionAllowed)
+    const picks = [
+      { itemType: 'future_pick' as const, itemReference: 'fdp:2027:1:rA', fromRosterId: 'rA', toRosterId: 'rB' },
+      { itemType: 'future_pick' as const, itemReference: 'fdp:2027:2:rB', fromRosterId: 'rB', toRosterId: 'rA' },
+    ]
+    await createAfLeagueTrade({ leagueId: L, proposedByUserId: 'uA', proposerRosterId: 'rA', receiverRosterId: 'rB', assets: picks }).catch(() => null)
+    expect(gate.mock.calls[0]?.[3]).toMatchObject({ picksOnly: true })
+
+    gate.mockClear()
+    await propose()
+    expect(gate.mock.calls[0]?.[3]).toMatchObject({ picksOnly: false })
+
+    gate.mockClear()
+    h.tradeFindFirst.mockResolvedValue(pendingTrade({ items: picks.map((p) => ({ ...p, faabAmount: null, metadata: {} })) }))
+    await acceptAfLeagueTrade({ tradeId: 't1', userId: 'uB', leagueId: L }).catch(() => null)
+    expect(gate.mock.calls[0]?.[3]).toMatchObject({ picksOnly: true })
+  })
+})
