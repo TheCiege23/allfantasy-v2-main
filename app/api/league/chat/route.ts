@@ -43,6 +43,7 @@ import { processSurvivorOfficialCommand } from '@/lib/survivor/SurvivorOfficialC
 import { handleChimmyPrivateMessage } from '@/lib/survivor/chimmyHandler'
 import { isSurvivorChimmyAsk } from '@/lib/survivor/survivorRulesAnswers'
 import { messageInLeagueChannel, parseLeagueChatChannel, withLeagueChannel } from '@/lib/league-chat/leagueChatChannels'
+import { canPostInGraveyard, GRAVEYARD_POST_REFUSAL } from '@/lib/guillotine/graveyardChat'
 
 function toStringValue(value: unknown, fallback = '') {
   return typeof value === 'string' ? value : fallback
@@ -355,6 +356,10 @@ export async function POST(req: NextRequest) {
 
   /* The league channel is server-stamped from a validated body field; a Big Brother room wins. */
   const leagueChannel = bigBrotherLeague ? null : parseLeagueChatChannel(body?.leagueChannel)
+  // #graveyard is a Guilly league's room for chopped managers (lib/guillotine/graveyardChat.ts).
+  if (leagueChannel === 'graveyard' && !(await canPostInGraveyard(leagueId, userId))) {
+    return NextResponse.json({ error: GRAVEYARD_POST_REFUSAL }, { status: 403 })
+  }
   const finalMetadata = selectedBbChannel
     ? { ...(metadata ?? {}), bbChannel: selectedBbChannel }
     : withLeagueChannel(metadata as Record<string, unknown> | undefined, leagueChannel)
