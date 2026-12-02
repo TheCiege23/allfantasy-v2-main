@@ -34,7 +34,9 @@ const m = vi.hoisted(() => ({
   finish: vi.fn(),
   recordReleases: vi.fn(),
   recordBaseline: vi.fn(),
+  retryFaab: vi.fn(async () => 0),
 }))
+vi.mock('@/lib/guillotine/faabOnChopApply', () => ({ retryPendingFaabPayouts: m.retryFaab }))
 vi.mock('@/lib/guillotine/finishGuillotineSeason', async (orig) => ({
   ...(await orig<typeof import('@/lib/guillotine/finishGuillotineSeason')>()),
   finishGuillotineSeason: m.finish,
@@ -468,6 +470,13 @@ describe('runNativeGuillotineWeek', () => {
     expect(result).toMatchObject({ outcome: 'chopped', week: 2, reason: 'recovered previously selected chop' })
     expect(m.scoreRosterForWeek).not.toHaveBeenCalled()
     expect(m.runElimination).toHaveBeenCalledWith(expect.objectContaining({ weekOrPeriod: 2, skipChat: true }))
+  })
+
+  it('🛑 retries a previous chop’s failed FAAB payout on every run, even a waiting one', async () => {
+    arrange()
+    const result = await run(3)
+    expect(result.outcome).toBe('waiting')
+    expect(m.retryFaab).toHaveBeenCalledWith('L1')
   })
 
   it('🛑 a recovered chop lists the chopped team’s released players before dropping them', async () => {

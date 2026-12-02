@@ -28,7 +28,7 @@ import { applyTopScorerBonus } from './faabBonus'
 import { effectiveReleaseTiming, readFreeAgencyFromWeek } from './freeAgencyFromWeek'
 import { draftSlotTiebreakLastWeek, previousPeriodEnd, readPeriodWeeks } from './eliminationPeriods'
 import { describeFaabPayout, movesChoppedFaab, readFaabOnChop, readFaabOnChopPercent } from './faabOnChop'
-import { redistributeChoppedFaab } from './faabOnChopApply'
+import { markFaabPayoutPending, redistributeChoppedFaab, retryPendingFaabPayouts } from './faabOnChopApply'
 import { createLeagueChatMessage } from '@/lib/league-chat/LeagueChatMessageService'
 import { readCommissionerTiebreak, tiebreakKey, tiebreakState } from './commissionerTiebreak'
 import { AWAITING_COMMISSIONER_TIEBREAK_REASON, holdChopForCommissioner } from './commissionerTiebreakStore'
@@ -520,15 +520,23 @@ async function runEliminationLocked(input: RunEliminationInput): Promise<Guillot
    */
   const faabPolicy = readFaabOnChop(endgameLeague?.settings)
   if (movesChoppedFaab(faabPolicy)) {
+    const payout = {
+      choppedRosterIds,
+      survivorRosterIds: evalResult.activeRosterIds.filter((id) => !chopSet.has(id)),
+      policy: faabPolicy,
+      percent: readFaabOnChopPercent(endgameLeague?.settings),
+      // The scores the chop itself ranked on, so "highest scorer" is the chop's own top score.
+      weekPoints: new Map(evalResult.scores.map((row) => [row.rosterId, row.periodPoints])),
+      key: `${seasonId ?? `season:${input.season ?? 'unknown'}`}:${input.weekOrPeriod}`,
+    }
     try {
       const split = await redistributeChoppedFaab({
-        choppedRosterIds,
-        survivorRosterIds: evalResult.activeRosterIds.filter((id) => !chopSet.has(id)),
-        policy: faabPolicy,
-        percent: readFaabOnChopPercent(endgameLeague?.settings),
-        // The scores the chop itself ranked on, so "highest scorer" is the chop's own top score.
-        weekPoints: new Map(evalResult.scores.map((row) => [row.rosterId, row.periodPoints])),
-        record: { leagueId: input.leagueId, key: `${seasonId ?? `season:${input.season ?? 'unknown'}`}:${input.weekOrPeriod}`, weekOrPeriod: input.weekOrPeriod },
+        choppedRosterIds: payout.choppedRosterIds,
+        survivorRosterIds: payout.survivorRosterIds,
+        policy: payout.policy,
+        percent: payout.percent,
+        weekPoints: payout.weekPoints,
+        record: { leagueId: input.leagueId, key: payout.key, weekOrPeriod: input.weekOrPeriod },
       })
       if (split) {
         const applied = split.applied ?? 'split'
@@ -562,9 +570,11 @@ async function runEliminationLocked(input: RunEliminationInput): Promise<Guillot
       }
     } catch (e) {
       console.warn(
-        '[guillotine] FAAB payout after chop failed; the chop itself stands',
+        '[guillotine] FAAB payout after chop failed; the chop itself stands, and the payout is queued for the next run',
         JSON.stringify({ leagueId: input.leagueId, week: input.weekOrPeriod, error: e instanceof Error ? e.message : String(e) }),
       )
+      // Retried by `retryPendingFaabPayouts` (settleFaabAfterChop below, and every native weekly run). Once per key.
+      await markFaabPayoutPending(input.leagueId, { ...payout, weekPoints: Object.fromEntries(payout.weekPoints), weekOrPeriod: input.weekOrPeriod })
     }
   }
 
@@ -665,6 +675,13 @@ async function settleFaabAfterChop(leagueId: string, seasonId: string | null, se
     await applyTopScorerBonus({ leagueId, seasonKey, season, weekOrPeriod })
   } catch (e) {
     console.warn('[guillotine] top scorer FAAB bonus not applied yet', JSON.stringify({ leagueId, weekOrPeriod, error: e instanceof Error ? e.message : String(e) }))
+  }
+  // A chop's FAAB payout that failed (this one, or an earlier week's) is made now: once per chop, and never for a
+  // chop that has since been undone (./faabOnChopApply.ts).
+  try {
+    await retryPendingFaabPayouts(leagueId)
+  } catch (e) {
+    console.warn('[guillotine] pending FAAB payouts not retried yet', JSON.stringify({ leagueId, weekOrPeriod, error: e instanceof Error ? e.message : String(e) }))
   }
   // Trades (./guillotineTrades.ts): the chopped teams' offers are cancelled, and trades close once few enough
   // teams are left. Idempotent, and finished by the same "period already processed" branch.

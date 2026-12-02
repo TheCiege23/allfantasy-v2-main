@@ -21,6 +21,7 @@
  * checked against `GuillotineRosterState.choppedInPeriod` before anything is written.
  */
 import { resumeAuditedRosterRelease } from './resumeAuditedRosterRelease'
+import { retryPendingFaabPayouts } from './faabOnChopApply'
 import { determineFinalChampion } from './endgameEngine'
 import { resolveGuillotineEndgame } from './endgameRules'
 import { prisma } from '@/lib/prisma'
@@ -125,6 +126,12 @@ export async function runNativeGuillotineWeek(
     select: { choppedInPeriod: true },
   })
   if (gSeason.ok && lastChop?.choppedInPeriod != null && (finalSeason?.currentScoringPeriod ?? 0) >= lastChop.choppedInPeriod) await resumeAuditedRosterRelease(season.leagueId, gSeason.seasonId, lastChop.choppedInPeriod)
+  // A chop's FAAB payout that failed is made on the next run, whatever this run then does (./faabOnChopApply.ts).
+  if (lastChop?.choppedInPeriod != null) {
+    await retryPendingFaabPayouts(season.leagueId).catch((error) =>
+      console.warn('[native-guillotine] pending FAAB payouts not retried yet', { leagueId: season.leagueId, error: error instanceof Error ? error.message : String(error) }),
+    )
+  }
   if (finalSeason?.status === 'complete') return completeSeason(season.id, gSeason, base)
   // Recover a failure after final scores were saved but before completion was marked.
   if (gSeason.ok && finalSeason?.status === 'final_stage' && await determineFinalChampion(gSeason.seasonId)) return completeSeason(season.id, gSeason, base)

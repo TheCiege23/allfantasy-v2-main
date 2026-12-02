@@ -103,8 +103,14 @@ vi.mock('@/lib/guillotine/GuillotineEventLog', () => ({
 }))
 vi.mock('@/lib/guillotine/weeklyRecap', () => ({ postAutomaticGuillotineRecap: postAutomaticGuillotineRecapMock }))
 const redistributeChoppedFaabMock = vi.hoisted(() => vi.fn())
+const markFaabPayoutPendingMock = vi.hoisted(() => vi.fn())
+const retryPendingFaabPayoutsMock = vi.hoisted(() => vi.fn(async () => 0))
 const createLeagueChatMessageMock = vi.hoisted(() => vi.fn())
-vi.mock('@/lib/guillotine/faabOnChopApply', () => ({ redistributeChoppedFaab: redistributeChoppedFaabMock }))
+vi.mock('@/lib/guillotine/faabOnChopApply', () => ({
+  redistributeChoppedFaab: redistributeChoppedFaabMock,
+  markFaabPayoutPending: markFaabPayoutPendingMock,
+  retryPendingFaabPayouts: retryPendingFaabPayoutsMock,
+}))
 vi.mock('@/lib/league-chat/LeagueChatMessageService', () => ({ createLeagueChatMessage: createLeagueChatMessageMock }))
 vi.mock('@/lib/guillotine/guillotineChat', () => ({
   postChopToLeagueChat: postChopToLeagueChatMock,
@@ -531,6 +537,24 @@ describe('Guilly full regression matrix', () => {
       const out = await runElimination({ leagueId: 'league-1', weekOrPeriod: 3, skipChat: true })
       expect(out?.choppedRosterIds).toEqual(['r-low'])
       expect(releaseChoppedRostersMock).toHaveBeenCalled()
+    })
+
+    it('🛑 a failed split is queued, and the queue is retried in the same settle step', async () => {
+      chopLowOfTwo()
+      prismaMock.league.findUnique.mockResolvedValue({ guillotineEndgame: 'last_team_standing', settings: { guillotineFaabOnChop: 'split' } })
+      redistributeChoppedFaabMock.mockRejectedValue(new Error('db down'))
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      await runElimination({ leagueId: 'league-1', weekOrPeriod: 3, season: 2026, skipChat: true })
+      expect(markFaabPayoutPendingMock).toHaveBeenCalledWith('league-1', {
+        key: 'season:2026:3',
+        weekOrPeriod: 3,
+        choppedRosterIds: ['r-low'],
+        survivorRosterIds: ['r-mid', 'r-top'],
+        policy: 'split',
+        percent: 100,
+        weekPoints: { 'r-low': 77, 'r-mid': 100, 'r-top': 120 },
+      })
+      expect(retryPendingFaabPayoutsMock).toHaveBeenCalledWith('league-1')
     })
   })
 

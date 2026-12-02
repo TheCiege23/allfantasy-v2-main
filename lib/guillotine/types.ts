@@ -119,6 +119,11 @@ export type GuillotineEventType =
   | 'roster_released'
   /** A chopped team's unspent FAAB was split among the survivors (./faabOnChop.ts). */
   | 'faab_split'
+  /**
+   * A chop's FAAB payout failed (./faabOnChopApply.ts): what it needs to be made, kept until a later run makes it
+   * (`retryPendingFaabPayouts`) or finds the chop undone. Removed once settled.
+   */
+  | 'faab_split_pending'
   | 'removal_request'
   /** Survivors' FAAB topped up or reset after a chop (./faabAfterChop.ts); once per season and week. */
   | 'faab_after_chop'
