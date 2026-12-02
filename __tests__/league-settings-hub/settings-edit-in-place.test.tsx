@@ -242,7 +242,7 @@ describe('Commissioner Tools, redraft (Sleeper layout, step 4a)', () => {
   const health = <section className="af-lsh-card" id="af-lsh-health" />
 
   it('every native format, with or without the in-place editor, draws the same cards in the same order', () => {
-    const base = ['needs', 'health', 'schedule', 'members', 'waiverrun', 'draftreset', 'afcommish', 'rivalry', 'storyline']
+    const base = ['health', 'needs', 'schedule', 'members', 'waiverrun', 'draftreset', 'afcommish', 'rivalry', 'storyline']
     for (const [kind, extra] of [['redraft', null], ['zombie', 'zombie'], ['survivor', 'survivor'], ['best_ball', null]] as const) {
       for (const inline of [true, false]) {
         const { container, unmount } = render(
@@ -260,12 +260,12 @@ describe('Commissioner Tools, redraft (Sleeper layout, step 4a)', () => {
     const { container } = render(
       <LeagueSettingsHubView data={makeData('guillotine', true)} cb={cb()} inlineEditor={editor().api} initialTab="hub" slots={{ leagueHealth: health }} />,
     )
-    expect(cardOrder(container)).toEqual(['needs', 'health', 'members', 'waiverrun', 'draftreset', 'afcommish', 'storyline'])
+    expect(cardOrder(container)).toEqual(['health', 'needs', 'members', 'waiverrun', 'draftreset', 'afcommish', 'storyline'])
     expect(screen.queryByTestId('hub-schedule-tools')).toBeNull()
     expect(screen.queryByTestId('hub-rivalry-open')).toBeNull()
   })
 
-  it('an imported league keeps that order: its one-off card, Needs you, health, its host and tabs, Commissioner OS', () => {
+  it('an imported league keeps that order: its one-off card, health, Needs you, its host and tabs, Commissioner OS', () => {
     const { container } = render(
       <LeagueSettingsHubView
         data={{ ...makeData('zombie', true), importedFrom: 'Sleeper' }}
@@ -283,7 +283,7 @@ describe('Commissioner Tools, redraft (Sleeper layout, step 4a)', () => {
     expect(hub.getAttribute('data-layout')).toBe('imported')
     expect(hub.firstElementChild?.getAttribute('data-testid')).toBe('switch')
     // No Zombie card: the outbreak is tracked by hand on the host, so there is nothing to run here.
-    expect(cardOrder(container)).toEqual(['needs', 'health', 'host', 'tools', 'afcommish'])
+    expect(cardOrder(container)).toEqual(['health', 'needs', 'host', 'tools', 'afcommish'])
     expect(screen.getByTestId('os')).toBeTruthy()
     // Nothing on the host's rules opens here.
     expect(screen.queryByTestId('hub-schedule-tools')).toBeNull()

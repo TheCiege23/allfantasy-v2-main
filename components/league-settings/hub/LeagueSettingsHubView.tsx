@@ -1239,8 +1239,8 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
    * order, for all of them:
    *
    *   1. one-off cards: connected leagues, undo the switch, waiting to join, the 5 setup decisions, switch to AllFantasy
-   *   2. Needs you — the one to-do list, this week's format jobs included (hub/WeeklyJobs)
-   *   3. League health
+   *   2. League health — the league's snapshot leads, as the owner set for every layout (2026-12-02)
+   *   3. Needs you — the one to-do list, this week's format jobs included (hub/WeeklyJobs)
    *   4. running the league: Schedule, Member Settings, Waivers, Draft in place — or, imported, its host and the
    *      league page's tabs, since those jobs happen on the host
    *   5. the format's own card (Survivor island, Zombie, Dynasty tools)
@@ -1285,6 +1285,8 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
       {slots?.nativeUndo ?? null}
       {slots?.joinRequests ?? null}
       {slots?.setupDecisions ?? null}
+      {/* League health leads (owner, 2026-12-02): the league's snapshot is the first thing a commissioner sees. */}
+      {slots?.leagueHealth ?? null}
       <Card id="needs" title={tasks && count ? `Needs you · ${count}` : 'Needs you'} sub="What needs you in this league, most urgent first.">
         {tasks === undefined ? (
           <Loading lines={2} />
@@ -1307,7 +1309,6 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
         )}
         {slots?.weeklyJobs ?? null}
       </Card>
-      {slots?.leagueHealth ?? null}
       {imported ? (
         <>
           {slots?.importedHost ?? null}
