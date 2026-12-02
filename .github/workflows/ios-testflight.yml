@@ -47,7 +47,7 @@ on:
         required: false
         default: false
       google_sign_in:
-        description: "Ship native Sign in with Google (people who signed up with Google on the website can sign in; the page shows the button only in a build with it). Reads the repository variable GOOGLE_IOS_CLIENT_ID (the iOS OAuth client from Google Cloud Console). Needs sign_in_with_apple ticked too: guideline 4.8."
+        description: "Ship native Sign in with Google (people who signed up with Google on the website can sign in; the page shows the button only in a build with it). Reads GOOGLE_IOS_CLIENT_ID (repository variable, or a secret of that name): the iOS OAuth client from Google Cloud Console. Needs sign_in_with_apple ticked too: guideline 4.8."
         type: boolean
         required: false
         default: false
@@ -182,7 +182,9 @@ jobs:
           SIWA: ${{ inputs.sign_in_with_apple }}
           PASSKEYS: ${{ inputs.passkeys }}
           GOOGLE: ${{ inputs.google_sign_in }}
-          GOOGLE_IOS_CLIENT_ID: ${{ vars.GOOGLE_IOS_CLIENT_ID }}
+          # A repository VARIABLE is the intended home (the id is public, it ships in the app), but a
+          # SECRET of the same name is accepted too: that is where it was first saved (2026-12-02).
+          GOOGLE_IOS_CLIENT_ID: ${{ vars.GOOGLE_IOS_CLIENT_ID || secrets.GOOGLE_IOS_CLIENT_ID }}
         run: |
           app="$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app"
           ent="$RUNNER_TEMP/App.entitlements"
@@ -217,7 +219,7 @@ jobs:
               echo "::error::google_sign_in needs sign_in_with_apple ticked too (App Store guideline 4.8)."; exit 1
             fi
             if ! [[ "$GOOGLE_IOS_CLIENT_ID" =~ ^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$ ]]; then
-              echo "::error::google_sign_in was requested but the repository variable GOOGLE_IOS_CLIENT_ID is missing or is not an OAuth client id (NNN-xxx.apps.googleusercontent.com)."; exit 1
+              echo "::error::google_sign_in was requested but GOOGLE_IOS_CLIENT_ID (repository variable or secret) is missing or is not an OAuth client id (NNN-xxx.apps.googleusercontent.com)."; exit 1
             fi
             /usr/libexec/PlistBuddy -c "Add :AFGoogleIOSClientID string $GOOGLE_IOS_CLIENT_ID" "$app/Info.plist" 2>/dev/null               || /usr/libexec/PlistBuddy -c "Set :AFGoogleIOSClientID $GOOGLE_IOS_CLIENT_ID" "$app/Info.plist"
           fi

@@ -99,7 +99,7 @@ describe('the iOS app wiring', () => {
     const wf = read('.github/workflows/ios-testflight.yml')
     expect(wf).toMatch(/google_sign_in:\s*\n\s*description:/)
     expect(wf).toMatch(/if \[ "\$SIWA" != "true" \]; then\s*\n\s*echo "::error::google_sign_in needs sign_in_with_apple/)
-    expect(wf).toContain('GOOGLE_IOS_CLIENT_ID: ${{ vars.GOOGLE_IOS_CLIENT_ID }}')
+    expect(wf).toContain('GOOGLE_IOS_CLIENT_ID: ${{ vars.GOOGLE_IOS_CLIENT_ID || secrets.GOOGLE_IOS_CLIENT_ID }}')
     expect(wf).toContain('Add :AFGoogleIOSClientID string $GOOGLE_IOS_CLIENT_ID')
     expect(wf).toMatch(/Print :AFGoogleIOSClientID/)
   })
