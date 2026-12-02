@@ -135,7 +135,7 @@ export type HubSlots = {
   leagueHealth?: ReactNode
   /**
    * Commissioners: "Waiting to join" (hub/JoinRequestsSlot): invite-link joins held by the Career Level gate and
-   * Find a League requests. Draws nothing when nobody is waiting. Top of Members and of the Commissioner Hub.
+   * Find a League requests. Draws nothing when nobody is waiting. Top of League Setup, Members and the Commissioner Hub.
    */
   joinRequests?: ReactNode
   /** Before the draft, for a commissioner: "Set up your league in 5 decisions" (home/HubSetupDecisions). */
@@ -487,6 +487,11 @@ export function LeagueSettingsHubView({
             </div>
           ) : null}
           {tab === 'my' ? <MyTab data={data} cb={viewCb} slots={slots} /> : null}
+          {/*
+            "Waiting to join" on League Setup too (2026-12-02): every join-request link sent before #4497, in the app and
+            by email, is `/league/:id/settings`, which opens this tab. The card draws nothing when nobody is waiting.
+          */}
+          {tab === 'setup' ? slots?.joinRequests ?? null : null}
           {tab === 'setup' ? <SetupTab data={data} cb={viewCb} busyField={busyField} /> : null}
           {tab === 'members' ? <MembersTab data={data} cb={viewCb} slots={slots} /> : null}
           {tab === 'hub' ? <CommissionerHubTab data={data} cb={viewCb} slots={slots} /> : null}

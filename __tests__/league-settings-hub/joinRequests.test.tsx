@@ -53,6 +53,14 @@ const cb = (): HubCallbacks => ({
 const slot = { joinRequests: <div data-testid="jr-slot" /> }
 
 describe('where "Waiting to join" sits', () => {
+  it('first on League Setup, where every link sent before the fix lands (`/league/:id/settings`)', () => {
+    render(<LeagueSettingsHubView data={makeData()} cb={cb()} slots={slot} initialTab="setup" />)
+    const card = screen.getByTestId('jr-slot')
+    const panel = document.getElementById('af-lsh-panel')!
+    const firstCard = panel.querySelector('section, [data-testid="jr-slot"]')
+    expect(firstCard).toBe(card)
+  })
+
   it('first on Members', () => {
     render(<LeagueSettingsHubView data={makeData()} cb={cb()} slots={slot} initialTab="members" />)
     const card = screen.getByTestId('jr-slot')
