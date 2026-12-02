@@ -147,6 +147,12 @@ export type CommishHealthSource = { kind: 'native' } | { kind: 'imported'; platf
 export type CommishHealthSummary = {
   score: CommishHealthScore
   source?: CommishHealthSource
+  /** AllFantasy league's format (lib/commissioner/weeklyChecklistService `checklistFormat`); null for imported/uncovered. */
+  format?: string | null
+  /** AllFantasy league: is the season running? Outside it the score is withheld and nobody is flagged as quiet. */
+  phase?: 'in_season' | 'not_in_season'
+  /** Not in season: teams still without a manager, to fill before next season. */
+  openTeams?: number
   /** Managers the commissioner should check on — already filtered by `managersToCheck`. */
   managers: CommishManagerCard[]
   /**
@@ -171,6 +177,9 @@ type CommishManagerCard = {
 
 const DAY_MS = 86_400_000
 
+/** Days of silence before a manager is "at risk" (managerHealth's status uses the same number). */
+export const MANAGER_AT_RISK_DAYS = 4
+
 export function initialsFor(name: string): string {
   const words = name.replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean)
   if (words.length === 0) return '?'
@@ -188,6 +197,11 @@ export function managersToCheck(
   rows: ReadonlyArray<CommishManagerRow>,
   excludeNames: ReadonlyArray<string>,
   now: Date,
+  /**
+   * Best ball, or a best-ball Guillotine (2026-12-02): the optimizer sets every lineup, so an empty starter is not
+   * the manager's to fix and is never listed, and a team flagged only for a thin lineup is not flagged at all.
+   */
+  opts: { lineupsSetThemselves?: boolean } = {},
 ): CommishManagerCard[] {
   const skip = new Set(excludeNames.map((n) => n.trim()).filter(Boolean))
   return rows
@@ -196,7 +210,7 @@ export function managersToCheck(
     .map((r) => {
       const issues: string[] = []
       let emptyStarters = 0
-      if (r.lineupsSet != null && r.expectedStarters != null && r.expectedStarters > r.lineupsSet) {
+      if (!opts.lineupsSetThemselves && r.lineupsSet != null && r.expectedStarters != null && r.expectedStarters > r.lineupsSet) {
         const empty = r.expectedStarters - r.lineupsSet
         emptyStarters = empty
         issues.push(`${empty} empty starter${empty === 1 ? '' : 's'}`)
@@ -204,10 +218,14 @@ export function managersToCheck(
       const last = r.lastActionAt ? Date.parse(r.lastActionAt) : NaN
       const idleDays = Number.isFinite(last) ? Math.floor((now.getTime() - last) / DAY_MS) : null
       if (idleDays != null && idleDays >= 1) issues.push(`No roster move in ${idleDays} day${idleDays === 1 ? '' : 's'}`)
+      // Self-setting lineups: an at-risk flag that is not the manager going quiet (MANAGER_AT_RISK_DAYS) was
+      // the lineup talking, and the optimizer owns the lineup.
+      if (opts.lineupsSetThemselves && r.status === 'at_risk' && (idleDays == null || idleDays < MANAGER_AT_RISK_DAYS)) return null
       if (issues.length === 0) issues.push(r.status === 'inactive' ? 'Inactive' : 'Slowing down')
       const name = (r.teamName || r.managerName || 'Unnamed team').trim()
       return { rosterId: r.rosterId, name, initials: initialsFor(name), status: r.status as 'at_risk' | 'inactive', issues, emptyStarters, idleDays }
     })
+    .filter((c): c is NonNullable<typeof c> => c != null)
     .sort((a, b) => (a.status === b.status ? (b.idleDays ?? -1) - (a.idleDays ?? -1) : a.status === 'inactive' ? -1 : 1))
     .map(({ idleDays: _idle, ...card }) => card)
 }

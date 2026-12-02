@@ -507,3 +507,4 @@
   .af-lsh-health-words { flex: 1 1 0; }
   .af-lsh-health-words strong { font-size: 18px; }
 }
+.af-lsh-health-section > .af-lsh-empty { padding-left: 0; padding-right: 0; }

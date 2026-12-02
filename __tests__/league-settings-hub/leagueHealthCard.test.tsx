@@ -109,6 +109,34 @@ describe('an AllFantasy league, any format', () => {
   })
 })
 
+describe('format and season', () => {
+  it('Guillotine: the meter says chopped teams are not counted', async () => {
+    routes['/health-summary'] = summary({ format: 'guillotine' })
+    routes['/weekly-checklist'] = checklist()
+    render(<LeagueHealthCard leagueId="lg1" />)
+    await waitFor(() => expect(screen.getByTestId('hub-health-source').textContent).toBe('Read from this league’s rosters, lineups and moves. Chopped teams are not counted.'))
+  })
+
+  it('between seasons: no number, nobody flagged as quiet, open teams with a way to fill them', async () => {
+    routes['/health-summary'] = {
+      source: { kind: 'native' }, format: 'dynasty', phase: 'not_in_season', openTeams: 2, managers: [], managersRead: false,
+      score: { available: false, reason: 'The league is between seasons, so there is no activity to score. The score comes back in week 1.' },
+    }
+    routes['/weekly-checklist'] = { applies: false, reason: 'not_in_season' }
+    const onOpenSettings = vi.fn()
+    render(<LeagueHealthCard leagueId="lg1" onOpenSettings={onOpenSettings} />)
+    await waitFor(() => expect(screen.getByTestId('hub-health-status').textContent).toBe('Not scored yet'))
+    expect(screen.getByText(/between seasons, so there is no activity to score/)).toBeTruthy()
+    expect(screen.getByTestId('hub-health-offseason')).toBeTruthy()
+    // No week to run, so no checklist (and no trade-deadline countdown read off last season's week).
+    expect(screen.queryByTestId('hub-health-checklist')).toBeNull()
+    expect(screen.queryByTestId('hub-health-manager')).toBeNull()
+    expect(screen.getByTestId('hub-health-open-teams').textContent).toMatch(/2 teams still need a manager/)
+    fireEvent.click(screen.getByTestId('hub-health-fill-teams'))
+    expect(onOpenSettings).toHaveBeenCalledWith('members')
+  })
+})
+
 describe('an imported league', () => {
   it('the same meter from its last sync: says how old, no weekly checklist, no lineup editor', async () => {
     const syncedAt = new Date(Date.now() - 3 * 3_600_000).toISOString()
@@ -136,12 +164,11 @@ describe('an imported league', () => {
 })
 
 describe('the data behind it', () => {
-  const route = readFileSync(resolve(process.cwd(), 'app/api/commissioner/leagues/[leagueId]/health-summary/route.ts'), 'utf8')
-  it('🛑 health-summary no longer refuses imported leagues; it says where the numbers came from', () => {
-    expect(route).not.toMatch(/Shown for leagues AllFantasy runs/)
-    expect(route).not.toMatch(/!== 'NATIVE'\) \{\s*const body/)
-    expect(route).toMatch(/kind: 'imported', platform:/)
-    expect(route).toMatch(/source,\n?\s*score:/)
+  // The read moved to lib/league-health/leagueHealthSummary.ts (behaviour: __tests__/league-health/leagueHealthSummary.test.ts).
+  const read = readFileSync(resolve(process.cwd(), 'lib/league-health/leagueHealthSummary.ts'), 'utf8')
+  it('🛑 the health read no longer refuses imported leagues; it says where the numbers came from', () => {
+    expect(read).not.toMatch(/Shown for leagues AllFantasy runs/)
+    expect(read).toMatch(/kind: 'imported', platform:/)
   })
   it('managersToCheck counts empty starters for the "Set their lineup" button', () => {
     const rows = [

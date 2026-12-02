@@ -8,7 +8,8 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const m = vi.hoisted(() => ({ health: vi.fn() }))
+const m = vi.hoisted(() => ({ health: vi.fn(), phase: vi.fn(async () => 'in_season') }))
+vi.mock('@/lib/commissioner/weeklyChecklistService', () => ({ nativeSeasonPhase: m.phase }))
 vi.mock('@/lib/core-app/currentWeek', () => ({ resolveCurrentWeek: vi.fn(async () => ({ seasonYear: 2026, week: 13 })) }))
 vi.mock('@/lib/prisma', () => ({ prisma: {
   sportsGame: { findMany: vi.fn(async () => []) },
@@ -22,6 +23,8 @@ import { getTodayStrip, leagueDataIsCurrent } from '@/lib/core-app/todayStrip'
 const NOW = new Date('2026-11-30T16:00:00Z')
 beforeEach(() => {
   m.health.mockReset()
+  m.phase.mockReset()
+  m.phase.mockImplementation(async () => 'in_season')
   m.health.mockImplementation(async (_u: string, leagues: Array<{ id: string }>) =>
     leagues.map((l) => ({ leagueId: l.id, source: 'database', dataConfidence: 'high', healthScore: 82, overallStatus: 'healthy' })))
 })
@@ -57,5 +60,22 @@ describe('the Health tile', () => {
     const calls = page.split('getTodayStrip(').slice(1).map((c) => c.slice(0, 900))
     expect(calls).toHaveLength(2)
     for (const c of calls) expect(c).toMatch(/platform: \(l as \{ platform\?: string \| null \}\)\.platform \?\? null,/)
+  })
+})
+
+describe('the same rule as each league’s own meter (2026-12-02)', () => {
+  it('a medium-confidence league counts, as it does on its Commissioner Hub', async () => {
+    m.health.mockImplementation(async (_u: string, leagues: Array<{ id: string }>) =>
+      leagues.map((l) => ({ leagueId: l.id, source: 'database', dataConfidence: 'medium', healthScore: 70, overallStatus: 'watch' })))
+    const strip = await getTodayStrip('U', [{ id: 'N', name: 'Built Here', sport: 'NFL', platform: 'manual', lastSyncedAt: null }], NOW)
+    expect(strip.health).toEqual({ available: true, data: { score: 70, label: 'watch', leaguesCounted: 1 } })
+  })
+  it('an AllFantasy league between seasons is left out of the average; a low-confidence one too', async () => {
+    m.health.mockImplementation(async (_u: string, leagues: Array<{ id: string }>) =>
+      leagues.map((l) => ({ leagueId: l.id, source: 'database', dataConfidence: l.id === 'LOW' ? 'low' : 'high', healthScore: l.id === 'OFF' ? 12 : 80, overallStatus: 'healthy' })))
+    m.phase.mockImplementation(async (id: string) => (id === 'OFF' ? 'not_in_season' : 'in_season'))
+    const leagues = ['ON', 'OFF', 'LOW'].map((id) => ({ id, name: id, sport: 'NFL', platform: 'manual', lastSyncedAt: null }))
+    const strip = await getTodayStrip('U', leagues, NOW)
+    expect(strip.health).toEqual({ available: true, data: { score: 80, label: 'healthy', leaguesCounted: 1 } })
   })
 })

@@ -117,7 +117,10 @@ export function LeagueHealthCard({ leagueId, imported = false, currentWeek, trad
   const scored = score && score.available ? score : null
   const tone = scored ? healthTone(scored.score) : 'none'
   const bars = scored ? healthSubScoreBars(scored.sub) : []
-  const sourceLine = healthSourceLine(summary?.source)
+  const sourceLine = [healthSourceLine(summary?.source), summary?.format === 'guillotine' ? 'Chopped teams are not counted.' : null]
+    .filter(Boolean)
+    .join(' ')
+  const offseason = summary?.phase === 'not_in_season'
   const week = checklist && checklist.applies ? checklist.week : currentWeek ?? null
 
   return (
@@ -181,7 +184,8 @@ export function LeagueHealthCard({ leagueId, imported = false, currentWeek, trad
         ) : null}
       </div>
 
-      {imported ? null : (
+      {/* No week to run between seasons: the trade-deadline countdown would read last season's week as this one. */}
+      {imported || offseason ? null : (
         <div className="af-lsh-health-section" data-testid="hub-health-checklist">
           <h3>{week ? `${t('Week')} ${week} · ${t('this week')}` : t('This week')}</h3>
           {checklist === undefined ? (
@@ -215,6 +219,29 @@ export function LeagueHealthCard({ leagueId, imported = false, currentWeek, trad
         <h3>{t('Managers to check on')}</h3>
         {summary === undefined ? (
           <div className="af-lsh-skeleton" />
+        ) : offseason ? (
+          <>
+            <p className="af-lsh-empty" data-testid="hub-health-offseason">
+              {t('Between seasons nobody is flagged for a quiet roster. Get the league ready for next season instead.')}
+            </p>
+            {(summary.openTeams ?? 0) > 0 ? (
+              <div className="af-lsh-list">
+                <div className="af-lsh-row af-lsh-health-mgr" data-testid="hub-health-open-teams">
+                  <span className="af-lsh-row-copy">
+                    <span>{summary.openTeams === 1 ? t('1 team still needs a manager') : `${summary.openTeams} ${t('teams still need a manager')}`}</span>
+                    <span>{t('Fill them before next season so nobody drafts against an empty team.')}</span>
+                  </span>
+                  {onOpenSettings ? (
+                    <span className="af-lsh-health-actions">
+                      <button type="button" className="af-lsh-btn" data-size="sm" data-variant="primary" onClick={() => onOpenSettings('members')} data-testid="hub-health-fill-teams">
+                        {t('Manage members')}
+                      </button>
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+          </>
         ) : !summary || !summary.managersRead ? (
           <p className="af-lsh-empty">{t('Manager activity could not be read for this league yet.')}</p>
         ) : summary.managers.length === 0 ? (
