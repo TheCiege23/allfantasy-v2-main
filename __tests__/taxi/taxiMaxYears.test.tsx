@@ -138,7 +138,8 @@ describe('the commissioner’s setting', () => {
     m.patch.mockResolvedValue(new Response('{}', { status: 200 }))
   })
   it('the read carries it, 2 by default', async () => {
-    expect(await readTaxiRulesView('L', { userId: 'boss', isCommissioner: true })).toMatchObject({ maxYears: 2, canEdit: false, isCommissioner: true })
+    // Every commissioner edits the taxi rules now (free since 2026-12-02).
+    expect(await readTaxiRulesView('L', { userId: 'boss', isCommissioner: true })).toMatchObject({ maxYears: 2, canEdit: true, isCommissioner: true })
   })
   it('any commissioner sets it, on any plan; no limit is stored as 0', async () => {
     expect(await saveTaxiRules('L', 'boss', { maxYears: 3 })).toEqual({ ok: true })
@@ -159,10 +160,10 @@ describe('the commissioner’s setting', () => {
     m.prisma.league.findUnique.mockResolvedValue({ ...LEAGUE, settings: { taxi_auto_place_rookies: false } })
     expect(await readTaxiRulesView('L', { userId: 'boss', isCommissioner: true })).toMatchObject({ autoPlaceRookies: false })
   })
-  it('refuses a choice that is not one, and the move rules still need the plan', async () => {
+  it('refuses a choice that is not one; the move rules no longer need a plan', async () => {
     expect(await saveTaxiRules('L', 'boss', { maxYears: 9 })).toMatchObject({ ok: false, status: 400 })
-    expect(await saveTaxiRules('L', 'boss', { maxYears: 3, enforced: true })).toMatchObject({ ok: false, status: 402 })
     expect(m.patch).not.toHaveBeenCalled()
+    expect(await saveTaxiRules('L', 'boss', { maxYears: 3, enforced: true })).toEqual({ ok: true })
   })
 })
 
