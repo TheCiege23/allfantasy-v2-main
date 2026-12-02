@@ -180,10 +180,12 @@ describe('POST /api/league/invite/claim', () => {
       isOrphan: true,
       platformUserId: 'open-slot-league-1-3',
     })
-  it('refuses a private invite for an open seat outside the range before writing', async () => {
+  // A league openly listed on Find a League prints its link on a public card, so the Career Level check applies there.
+  // A league that is not listed lets anyone with its link in (careerJoinGate `linkSkipsCareerGate`, owner 2026-12-02).
+  it('refuses an open seat outside the range in a league listed on Find a League, before writing', async () => {
     nativeLeague()
     openNativeTeam()
-    leagueFindUniqueMock.mockResolvedValue({ userId: 'owner', settings: { creatorRankLevel: 10, league_privacy_visibility: 'private' } })
+    leagueFindUniqueMock.mockResolvedValue({ userId: 'owner', settings: { creatorRankLevel: 10, league_privacy_visibility: 'public', inviteCode: 'CODE1' } })
     const response = await claim({ token: 'token-1', teamExternalId: 'roster-3' })
     expect(response.status).toBe(403)
     expect(await response.json()).toMatchObject({ code: 'CAREER_LEVEL_GATE_BLOCKED', band: [7, 13] })
