@@ -1,4 +1,5 @@
 import { ANNUAL_C2C_DRAFT, annualC2CDraftSeason } from './annualC2CDraft'
+import { readDynastyExpansion, withExpansionFirst } from '@/lib/redraft/offseason/dynastyExpansion'
 import { isC2CVariant } from '@/lib/c2c/campusLineup'
 import { getC2CConfig } from '@/lib/merged-devy-c2c/C2CLeagueConfig'
 import { getC2CPhaseConfig } from '@/lib/merged-devy-c2c/draft/C2CDraftOrchestration'
@@ -298,6 +299,23 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
     select: { id: true, platformUserId: true },
   })
 
+  /*
+   * Teams added for this season (lib/redraft/offseason/dynastyExpansion.ts) pick FIRST, whichever order seats the
+   * rest (owner, 2026-12-02). Without this a lottery, a saved order or last season's standings — none of which
+   * knows a new team — left it out of the draft entirely.
+   */
+  const expansionIds = kind === 'rookie' ? readDynastyExpansion(league.settings, incoming.season) : []
+  const expansion = expansionIds.length
+    ? await prisma.leagueTeam
+        .findMany({ where: { leagueId, externalId: { in: expansionIds } }, select: { externalId: true, teamName: true } })
+        .then((teams) =>
+          expansionIds
+            .filter((id) => draftRosters.some((r) => r.id === id))
+            .map((id) => ({ rosterId: id, displayName: teams.find((t) => t.externalId === id)?.teamName ?? 'Expansion team' })),
+        )
+    : []
+  const expansionFirst = <T extends SlotOrderEntry>(order: T[] | null): T[] | null => withExpansionFirst(order, expansion)
+
   let playersCarried = 0
   if (kind === 'rookie' && outgoingId) {
     playersCarried = (await carryDynastyRostersForward(leagueId, outgoingId, incoming.id)).playersCopied
@@ -344,7 +362,7 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
      * (`rookieDraftLottery.ts`). A league that has not chosen it is not touched.
      */
     const lotteryLeague = isWeightedRookieLottery(dynasty?.rookiePickOrderMethod)
-    const lottery = (
+    const lotteryDraw = (
       await ensureRookieDraftLottery({
         leagueId,
         season: incoming.season,
@@ -355,6 +373,7 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
         return null
       })
     )?.slotOrder ?? null
+    const lottery = expansionFirst(lotteryDraw)
     if (lotteryLeague && !seatsEveryRoster(lottery, draftRosters)) {
       return { ok: false, code: 'ROOKIE_LOTTERY_UNAVAILABLE', message: 'The weighted rookie lottery could not seat every team. Check the lottery settings and standings, then retry.' }
     }
@@ -362,7 +381,7 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
       slotOrder = lottery
       orderSource = 'lottery'
     } else {
-      const live = await resolveLiveRookieDraftSlots(leagueId).catch(() => null)
+      const live = expansionFirst(await resolveLiveRookieDraftSlots(leagueId).catch(() => null))
       if (seatsEveryRoster(live, draftRosters)) {
         slotOrder = live
         orderSource = 'live_rookie_order'
@@ -406,12 +425,15 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
         }
       })
       if (entries.length > 0 && entries.every((e) => e.rosterId)) {
-        slotOrder = entries as SlotOrderEntry[]
+        slotOrder = expansionFirst(entries as SlotOrderEntry[])
         orderSource = 'standings'
       }
     }
   }
-  if (!slotOrder) slotOrder = await buildSlotOrderForLeague(leagueId)
+  if (!slotOrder) {
+    const built = await buildSlotOrderForLeague(leagueId)
+    slotOrder = expansionFirst(built) ?? built
+  }
   if (combined && !seatsEveryRoster(slotOrder, draftRosters)) {
     return { ok: false, code: 'COMBINED_DRAFT_PICKS_UNRESOLVED', message: 'Seat every team before opening the combined annual draft.' }
   }
