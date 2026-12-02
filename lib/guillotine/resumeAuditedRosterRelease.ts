@@ -1,8 +1,16 @@
 import { prisma } from '@/lib/prisma'
 import { getRosterPlayerIds } from '@/lib/waiver-wire/roster-utils'
 import { releaseChoppedRosters } from './GuillotineRosterReleaseEngine'
+import { releaseNativeChoppedPlayers } from './nativeChopRelease'
 
-/** Resume a release that failed after the chop audit committed. Never select another chop. */
+/**
+ * Resume a release that failed after the chop audit committed. Never select another chop.
+ *
+ * `seasonId` is the GuillotineSeason id (the audit's own key). The redraft side goes through the same release as a
+ * first-time chop (./nativeChopRelease.ts): the chopped team's players are listed BEFORE they are dropped. It used to
+ * drop them directly, so a chop finished here had no release list — the home showed no Bid buttons and an undo
+ * refused for want of the list. The listing is idempotent per team and week, so a chop already listed is untouched.
+ */
 export async function resumeAuditedRosterRelease(leagueId: string, seasonId: string, scoringPeriod: number): Promise<void> {
   const audit = await prisma.guillotineElimination.findMany({
     where: { leagueId, seasonId, scoringPeriod }, select: { eliminatedRosterId: true },
@@ -14,5 +22,5 @@ export async function resumeAuditedRosterRelease(leagueId: string, seasonId: str
   })
   const pending = rosters.filter(row => getRosterPlayerIds(row.playerData).length > 0).map(row => row.id)
   if (pending.length) await releaseChoppedRosters({ leagueId, rosterIds: pending, releaseTiming: 'immediate' })
-  await prisma.redraftRosterPlayer.updateMany({ where: { rosterId: { in: redraftIds }, droppedAt: null }, data: { droppedAt: new Date() } })
+  await releaseNativeChoppedPlayers({ leagueId, guillotineSeasonId: seasonId, week: scoringPeriod, redraftRosterIds: redraftIds, now: new Date() })
 }

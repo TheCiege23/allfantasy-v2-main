@@ -219,7 +219,18 @@ export async function runNativeGuillotineWeek(
       const repair = await runElimination({ leagueId: season.leagueId, weekOrPeriod: week, season: season.season, periodEndedAt, skipChat: true })
       const repairedIds = repair?.eliminationFlagged?.marked ?? []
       if (!repairedIds.length) return { ...base, outcome: 'refused', week, reason: repair?.reason ?? 'audit recovery required' }
-      await prisma.redraftRosterPlayer.updateMany({ where: { rosterId: { in: repairedIds }, droppedAt: null }, data: { droppedAt: now } })
+      /*
+       * The same release as a first-time chop: list the chopped team's players (the home's chop moment, the war
+       * room, and what an undo restores) while the roster still holds them, then drop them. This used to drop them
+       * straight away, so a chop finished by recovery had no release list — no Bid buttons, and an undo refused.
+       */
+      await releaseNativeChoppedPlayers({
+        leagueId: season.leagueId,
+        guillotineSeasonId: gSeason.ok ? gSeason.seasonId : null,
+        week,
+        redraftRosterIds: repairedIds,
+        now,
+      })
       return { ...base, outcome: 'chopped', week, choppedRedraftRosterIds: repairedIds, reason: 'recovered previously selected chop' }
     }
 

@@ -470,6 +470,15 @@ describe('runNativeGuillotineWeek', () => {
     expect(m.runElimination).toHaveBeenCalledWith(expect.objectContaining({ weekOrPeriod: 2, skipChat: true }))
   })
 
+  it('🛑 a recovered chop lists the chopped team’s released players before dropping them', async () => {
+    arrange()
+    db.guillotineSeason.findUnique.mockResolvedValue({ currentScoringPeriod: 1, status: 'active' })
+    db.guillotineRosterState.findFirst.mockResolvedValue({ choppedInPeriod: 2, rosterId: 'R-b' })
+    await run()
+    expect(m.recordReleases).toHaveBeenCalledWith(expect.objectContaining({ leagueId: 'L1', guillotineSeasonId: 'g1', week: 2, redraftRosterIds: ['rr-b'] }))
+    expect(m.recordReleases.mock.invocationCallOrder[0]).toBeLessThan(db.redraftRosterPlayer.updateMany.mock.invocationCallOrder[0]!)
+  })
+
   describe('a league that drafted after week 1 (2026-10-29)', () => {
     // No chop yet, so no chopped team in the league.
     const FRESH_ROSTERS = LEAGUE_ROSTERS.filter((r) => r.id !== 'R-gone')
