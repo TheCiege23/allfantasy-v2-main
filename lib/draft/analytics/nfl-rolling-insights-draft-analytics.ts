@@ -4,6 +4,7 @@
  */
 
 import { prisma } from '@/lib/prisma'
+import { sharedRead } from '@/lib/af-projections/sharedReadCache'
 import { looksLikeSleeperExternalId } from '@/lib/draft-sports-models/player-asset-resolver'
 import { canonicalName } from '@/lib/draft-room/player-canonical-identity'
 
@@ -432,6 +433,47 @@ export async function loadRollingInsightsStatsDetailByPlayerIds(
  * Uses safe heuristics: exact ID match first, then name+position (only if unambiguous).
  * Returns both season slices and diagnostic counters.
  */
+/**
+ * Every Rolling Insights regular-season row for one sport — the phase-3 name match below.
+ *
+ * ⚠ THIS WAS THE #6 READ BY ROWS RETURNED (pg_stat_statements, 2026-12-02): ~10,800 rows of ~500 B
+ * (the `stats` JSON dominates) on every unmatched pool build, ~1,500 times a day — roughly 8 GB/day of
+ * Neon egress for a table the import crons rewrite a few times a day. Shared for 5 minutes per sport per
+ * process through `sharedRead`, so concurrent and back-to-back draft-pool builds read it once.
+ *
+ * Each caller gets its own shallow copy of the array and rows; the `stats` JSON is shared and is only
+ * ever read. A failed read is not cached (`sharedRead` drops it). Off under Vitest unless a test turns it
+ * on, so suites that mock `playerSeasonStats.findMany` per test keep seeing their own rows.
+ */
+const RI_ALL_SEASON_ROWS_TTL_MS = 5 * 60_000
+
+async function loadAllRiRegularSeasonRows(sport: string) {
+  const rows = await sharedRead('ri-season-stats-all-regular', sport, RI_ALL_SEASON_ROWS_TTL_MS, () => readAllRiRegularSeasonRows(sport))
+  return rows.map((row) => ({ ...row }))
+}
+
+async function readAllRiRegularSeasonRows(sport: string) {
+  return prisma.playerSeasonStats.findMany({
+    where: {
+      sport,
+      source: 'rolling_insights',
+      seasonType: 'regular',
+    },
+    select: {
+      playerId: true,
+      playerName: true,
+      position: true,
+      season: true,
+      fantasyPointsPerGame: true,
+      stats: true,
+      fantasyPoints: true,
+      gamesPlayed: true,
+      updatedAt: true,
+    },
+    orderBy: [{ playerId: 'asc' }, { season: 'desc' }, { updatedAt: 'desc' }],
+  })
+}
+
 export async function loadPlayerSeasonStatsFallback(options: {
   rows: Array<{
     poolKey: string
@@ -614,25 +656,7 @@ export async function loadPlayerSeasonStatsFallback(options: {
   // and matches unidentified pool rows by normalized name+position with ambiguity detection.
   const stillUnmatched = unidentifiedRows.filter((r) => !seasonByPoolKey.has(r.poolKey))
   if (stillUnmatched.length > 0) {
-    const allStatsRows = await prisma.playerSeasonStats.findMany({
-      where: {
-        sport,
-        source: 'rolling_insights',
-        seasonType: 'regular',
-      },
-      select: {
-        playerId: true,
-        playerName: true,
-        position: true,
-        season: true,
-        fantasyPointsPerGame: true,
-          stats: true,
-        fantasyPoints: true,
-        gamesPlayed: true,
-        updatedAt: true,
-      },
-      orderBy: [{ playerId: 'asc' }, { season: 'desc' }, { updatedAt: 'desc' }],
-    })
+    const allStatsRows = await loadAllRiRegularSeasonRows(sport)
 
     // Build canonical name+position → stats row map with ambiguity detection
     // Keep only the most recent row per playerId, then index by canonical key
