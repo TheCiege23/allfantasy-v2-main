@@ -43,6 +43,7 @@ import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { loadOwnerLastActions } from '@/lib/commissioner-hub/ownerLastAction'
 import { recordInactiveFlags } from '@/lib/commissioner-hub/inactiveFlagLedger'
 import { readEliminatedTeams } from '@/lib/guillotine/eliminatedTeams'
+import { MANAGER_AT_RISK_DAYS } from '@/lib/league-media/redraftDeck'
 
 export type ManagerHealthStatus = 'active' | 'at_risk' | 'inactive' | 'unknown'
 
@@ -90,7 +91,8 @@ const DAY_MS = 86_400_000
  * not abandonment. An empty lineup can now only raise a manager to `at_risk`,
  * and only when they are ALSO going quiet.
  */
-const AT_RISK_DAYS = 4
+// One threshold for the per-manager status and the hub's "managers to check" (lib/league-media/redraftDeck).
+const AT_RISK_DAYS = MANAGER_AT_RISK_DAYS
 /** Below this share of startable slots filled, the lineup is worth a look. */
 const AT_RISK_LINEUP_RATIO = 0.9
 

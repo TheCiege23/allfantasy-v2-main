@@ -464,3 +464,47 @@
 /* The pulse and the redraft health panel wear the Decide page's `.bdx` class for their colours; that class also sets
    min-height: 60vh, a phone-tall gap in a card. */
 .af-lsh .bdx { min-height: 0; }
+
+/* League health (hub/LeagueHealthCard, 2026-12-02): one meter for every league. Ring, four bars, this week's jobs and
+   the managers to check on, in the hub's own card style so it reads the same for every format and platform. */
+.af-lsh-health { --health: var(--lsh-accent); }
+.af-lsh-health[data-tone=good] { --health: #34d399; }
+.af-lsh-health[data-tone=warn] { --health: #fcd34d; }
+.af-lsh-health[data-tone=bad] { --health: #f87171; }
+.af-lsh-health-body { display: flex; flex-direction: column; gap: 16px; }
+.af-lsh-health-score { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.af-lsh-health-ring { flex: none; }
+.af-lsh-health-track { stroke: var(--lsh-card-2); }
+.af-lsh-health-value { stroke: var(--health); }
+.af-lsh-health-num { fill: var(--lsh-text); font-size: 40px; font-weight: 850; }
+.af-lsh-health-of { fill: var(--lsh-faint); font-size: 14px; font-weight: 600; }
+.af-lsh-health-words { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1 1 180px; }
+.af-lsh-health-words strong { font-size: 20px; font-weight: 850; color: var(--health); }
+.af-lsh-health-words span { color: var(--lsh-muted); font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.af-lsh-health-words small { color: var(--lsh-faint); font-size: 12px; }
+.af-lsh-health-bars { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 18px; }
+.af-lsh-health-bar-head { display: flex; justify-content: space-between; font-size: 13px; color: var(--lsh-muted); margin-bottom: 6px; }
+.af-lsh-health-bar-head b { color: var(--lsh-text); }
+.af-lsh-health-bar { display: block; height: 8px; border-radius: 4px; background: var(--lsh-card-2); overflow: hidden; }
+.af-lsh-health-bar > span { display: block; height: 100%; border-radius: 4px; background: var(--health); }
+.af-lsh-health-section { padding: 0 18px 18px; border-top: 1px solid var(--lsh-rule); }
+.af-lsh-health-section h3 { margin: 14px 0 6px; font-size: 13px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--lsh-faint); }
+.af-lsh-health-check, .af-lsh-health-mgr { gap: 12px; flex-wrap: wrap; }
+.af-lsh-health-mark { flex: none; width: 22px; height: 22px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; background: var(--lsh-card-2); color: var(--lsh-muted); }
+.af-lsh-health-check[data-status=todo] .af-lsh-health-mark { background: #2a1f08; color: #fcd34d; }
+.af-lsh-health-check[data-status=done] .af-lsh-health-mark { background: #0b2a20; color: #34d399; }
+.af-lsh-health-meta { color: var(--lsh-faint); font-size: 12px; }
+.af-lsh-health-mgr .af-lsh-row-copy { flex: 1 1 200px; min-width: 0; }
+.af-lsh-health-actions { display: flex; gap: 8px; flex: none; }
+@container (max-width: 520px) { .af-lsh-health-bars { grid-template-columns: minmax(0, 1fr); } }
+.af-lsh-health-section .af-lsh-row { padding-left: 0; padding-right: 0; }
+.af-lsh-health-section .af-lsh-list .af-lsh-row:last-child { border-bottom: 0; }
+.af-lsh-health-check { justify-content: flex-start; }
+.af-lsh-health-check .af-lsh-row-copy { flex: 1 1 auto; }
+@container (max-width: 520px) {
+  .af-lsh-health-score { flex-wrap: nowrap; gap: 14px; }
+  .af-lsh-health-ring { width: 88px; height: 88px; }
+  .af-lsh-health-words { flex: 1 1 0; }
+  .af-lsh-health-words strong { font-size: 18px; }
+}
+.af-lsh-health-section > .af-lsh-empty { padding-left: 0; padding-right: 0; }

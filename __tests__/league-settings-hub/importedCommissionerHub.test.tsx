@@ -23,7 +23,9 @@ import { buildDraftGroups, buildGeneralGroups, buildNotificationGroups, buildTyp
 vi.mock('@/components/league-home/SwitchingLeagueCard', () => ({ ImportedLeagueSwitchCard: () => <div data-testid="switch-card" /> }))
 vi.mock('@/components/league-home/NativeReadinessCard', () => ({ NativeReadinessCard: () => null }))
 vi.mock('@/components/league-home/NativeUndoCard', () => ({ NativeUndoCard: () => <div data-testid="undo-card" /> }))
-vi.mock('@/components/decide/CommissionerPulse', () => ({ CommissionerPulse: () => <div data-testid="pulse" /> }))
+vi.mock('@/components/league-settings/hub/LeagueHealthCard', () => ({
+  LeagueHealthCard: (p: { imported?: boolean }) => <div data-testid="health-card" data-imported={String(Boolean(p.imported))} />,
+}))
 
 afterEach(cleanup)
 
@@ -113,7 +115,8 @@ describe('the imported extras', () => {
     expect(host.getAttribute('href')).toBe(resolveSourceLink(props)!.href)
     expect(host.getAttribute('target')).toBe('_blank')
     expect(host.getAttribute('rel')).toBe('noopener noreferrer')
-    expect(screen.getByTestId('pulse')).toBeTruthy()
+    // The same health meter as an AllFantasy league, in its imported mode (2026-12-02); not the Sleeper-only pulse.
+    expect(screen.getByTestId('health-card').getAttribute('data-imported')).toBe('true')
     expect(screen.queryByText('Commissioner OS')).toBeNull()
   })
 
@@ -128,9 +131,9 @@ describe('the league page', () => {
   it('🛑 no longer draws the old imported-league Commissioner screen', () => {
     expect(src).not.toMatch(/<CommissionerOperationsWorkspace/)
   })
-  it('gives a native league the undo card and redraft health, and an imported league its extras', () => {
+  it('gives a native league the undo card and league health, and an imported league its extras', () => {
     expect(src).toMatch(/nativeUndo: <NativeCommissionerExtras leagueId=\{leagueId\} \/>,/)
-    expect(src).toMatch(/leagueHealth: <NativeLeagueHealth league=\{selectedLeague\} leagueId=\{leagueId\} onOpenTab=\{onSelectTab\} \/>,/)
+    expect(src).toMatch(/leagueHealth: \(\s*<NativeLeagueHealth\s+league=\{selectedLeague\}\s+leagueId=\{leagueId\}\s+onOpenTab=\{onSelectTab\}\s+onOpenSettings=/)
     expect(src).toMatch(/importedCommish: \(\s*<ImportedCommissionerExtras/)
   })
   it('native leagues show the undo card first on the Commissioner Hub', () => {
