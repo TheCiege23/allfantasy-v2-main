@@ -140,7 +140,7 @@ type ChangeContext = Pick<RuleSnapshot, 'sport'> & Partial<Pick<RuleSnapshot, 'c
 
 /** The copy key for one tiebreak step: the previous-period step says "last period" in a two-week league. */
 function tiebreakKey(step: string, chopPeriodWeeks: number | null | undefined): string {
-  return step === 'previous_period' && chopPeriodWeeks === 2 ? 'tiebreak.previous_period_twoWeek' : `tiebreak.${step}`
+  return step === 'previous_period' && (chopPeriodWeeks ?? 1) > 1 ? 'tiebreak.previous_period_twoWeek' : `tiebreak.${step}`
 }
 
 function describeValue(key: RuleKey, value: unknown, snapshot: ChangeContext): RuleText | null {
@@ -519,9 +519,9 @@ function guillotineLines(s: RuleSnapshot): RuleLine[] {
   const endgame = s.endgame && ENDGAMES.has(s.endgame) ? s.endgame : null
   const firstTiebreak = Array.isArray(s.tiebreakers) ? s.tiebreakers.find((t) => typeof t === 'string' && TIEBREAKS.has(t)) : undefined
   // An MLB two-week league (lib/guillotine/eliminationPeriods.ts): "last week" means the last PERIOD.
-  const twoWeek = s.chopPeriodWeeks === 2
+  const twoWeek = isPosInt(s.chopPeriodWeeks) && s.chopPeriodWeeks > 1
   return compact([
-    line('guillotine-period', twoWeek ? text('guillotine.periodWeeks') : null),
+    line('guillotine-period', twoWeek ? (s.chopPeriodWeeks === 2 ? text('guillotine.periodWeeks') : text('guillotine.periodWeeksN', { n: s.chopPeriodWeeks as number })) : null),
     line(
       'guillotine-chop',
       isPosInt(s.chopStartWeek) && isPosInt(s.chopEndWeek)

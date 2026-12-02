@@ -169,8 +169,10 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
     /*
      * Only sports whose weekly finalizer can run. A guillotine league needs a completed week
      * before it can eliminate a roster. This list controls both the wizard and create API.
+     * All seven since 2026-12-02 (owner: "make sure this works for all 7 sports"): NCAAF is week-keyed and
+     * NCAAB / SOCCER are date-windowed in the finalizer (lib/redraft/weekFinalizer.ts, weekGames.ts).
      */
-    guillotine: ['NFL', 'NBA', 'NHL', 'MLB'],
+    guillotine: ALL_SPORTS,
     // The Survivor Guilly engine schedules NFL weeks and NBA scoring periods only.
     survivor_guillotine: ['NFL', 'NBA'],
     zombie: [...ALL_SPORTS],
@@ -191,7 +193,8 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
     salary_cap: ['auction'],
     devy: ['snake', 'linear', 'auction', 'offline', 'auto'],
     c2c: ['snake', 'linear', 'auction', 'offline', 'auto'],
-    guillotine: ['snake', 'linear', 'auction', 'offline', 'auto'],
+    // No linear for Guilly (owner, 2026-12-02): every redraft type except linear.
+    guillotine: ['snake', 'auction', 'offline', 'auto'],
     survivor_guillotine: ['snake', 'linear', 'auction', 'offline', 'auto'],
     zombie: ['snake', 'offline', 'auto'],
     survivor: ['snake', 'linear', 'auction', 'offline', 'auto'],
@@ -271,6 +274,8 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
       NBA: ['nba_points'],
       NHL: ['nhl_points'],
       MLB: ['mlb_points'],
+      NCAAB: ['ncaab_points'],
+      SOCCER: ['soc_points'],
     },
     // Weekly totals decide every chop, so NBA is points only (categories have no single total).
     survivor_guillotine: {

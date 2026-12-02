@@ -72,7 +72,8 @@ export const DRAFT_TYPES_BY_LEAGUE_FORMAT: Record<DraftMatrixLeagueFormatId, rea
   dynasty: DRAFT_TYPES_STANDARD,
   keeper: DRAFT_TYPES_KEEPER,
   best_ball: DRAFT_TYPES_STANDARD,
-  guillotine: ['snake', 'linear', 'auction'],
+  // No linear for Guilly (owner, 2026-12-02).
+  guillotine: ['snake', 'auction'],
   pirate: DRAFT_TYPES_REDRAFT,
   survivor: DRAFT_TYPES_SURVIVOR,
   tournament: DRAFT_TYPES_STANDARD,
@@ -596,7 +597,8 @@ export function getSettingsTabDraftTypesForFormat(leagueFormat: string | null | 
     // survivor, tournament, zombie, salary_cap, big_brother) ensure both
     // linear and auction are reachable from the settings tab so commissioners
     // can switch pick-order algorithms post-create or on year 2+.
-    merged.add('linear')
+    // Except Guilly, which has no linear draft (owner, 2026-12-02).
+    if (formatKey !== 'guillotine') merged.add('linear')
     if (formatKey !== 'salary_cap') {
       // salary_cap already has auction as its only create-time type; don't
       // double-add or change its canonical identity.

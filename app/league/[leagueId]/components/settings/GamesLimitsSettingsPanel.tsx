@@ -7,7 +7,7 @@ import { gamesLimitsCopy } from '@/lib/redraft/gamesLimitsCopy'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { SettingsSectionLabel, SettingsHelper, controlClassSm } from './settings-ui'
 
-type Draft = { caps: Record<string, string>; goalieMin: string; inningsMin: string; inningsMax: string }
+type Draft = { caps: Record<string, string>; goalieMin: string; inningsMin: string; inningsMax: string; startsMax: string }
 
 function toDraft(limits: GamesLimits | null | undefined): Draft {
   return {
@@ -15,6 +15,7 @@ function toDraft(limits: GamesLimits | null | undefined): Draft {
     goalieMin: limits?.goalieMinStarts != null ? String(limits.goalieMinStarts) : '',
     inningsMin: limits?.inningsMin != null ? String(limits.inningsMin) : '',
     inningsMax: limits?.inningsMax != null ? String(limits.inningsMax) : '',
+    startsMax: limits?.pitcherStartsMax != null ? String(limits.pitcherStartsMax) : '',
   }
 }
 
@@ -30,6 +31,7 @@ function toBody(draft: Draft, sport: string): GamesLimits | null {
   if (sport === 'NHL' && draft.goalieMin.trim()) out.goalieMinStarts = Number(draft.goalieMin)
   if (sport === 'MLB' && draft.inningsMin.trim()) out.inningsMin = Number(draft.inningsMin)
   if (sport === 'MLB' && draft.inningsMax.trim()) out.inningsMax = Number(draft.inningsMax)
+  if (sport === 'MLB' && draft.startsMax.trim()) out.pitcherStartsMax = Number(draft.startsMax)
   return Object.keys(out).length ? out : null
 }
 
@@ -66,7 +68,8 @@ export function GamesLimitsSettingsPanel({
     setDraft(next)
     debouncedSave({ gamesLimits: toBody(next, sp) })
   }
-  const numberInput = (value: string, onChange: (v: string) => void, max: number, label: string, testId: string) => (
+  // The pitcher starts maximum also works with weekly lineups (lib/redraft/gamesLimits.ts, rule 4); the rest need daily.
+  const numberInput = (value: string, onChange: (v: string) => void, max: number, label: string, testId: string, inputDisabled = disabled) => (
     <input
       type="number"
       inputMode="numeric"
@@ -76,7 +79,7 @@ export function GamesLimitsSettingsPanel({
       aria-label={label}
       data-testid={testId}
       className={`${controlClassSm} w-24`}
-      disabled={disabled}
+      disabled={inputDisabled}
       placeholder={copy.off}
       value={value}
       onChange={(e) => onChange(e.target.value)}
@@ -135,6 +138,11 @@ export function GamesLimitsSettingsPanel({
             <SettingsSectionLabel>{copy.inningsMaxLabel}</SettingsSectionLabel>
             {numberInput(draft.inningsMax, (v) => update({ ...draft, inningsMax: v }), 200, copy.inningsMaxLabel, 'games-limits-innings-max')}
             <SettingsHelper>{copy.inningsMaxHelp}</SettingsHelper>
+          </div>
+          <div>
+            <SettingsSectionLabel>{copy.startsMaxLabel}</SettingsSectionLabel>
+            {numberInput(draft.startsMax, (v) => update({ ...draft, startsMax: v }), 20, copy.startsMaxLabel, 'games-limits-starts-max', !canEdit)}
+            <SettingsHelper>{copy.startsMaxHelp}</SettingsHelper>
           </div>
         </>
       ) : null}

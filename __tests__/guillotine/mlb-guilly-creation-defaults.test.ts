@@ -89,9 +89,16 @@ describe('the rule', () => {
     for (const sport of ['NFL', 'NBA', 'NHL', 'NCAAF']) expect(guillotineCreationDefaults(sport, {})).toEqual({ periodWeeks: 1, chopScoring: 'points' })
   })
   it('the wizard ticks both boxes for MLB until the creator unticks them', () => {
-    expect(guillotineWizardTicks('MLB', {})).toEqual({ twoWeekPeriods: true, rotoChops: true, rotoOffered: true })
+    expect(guillotineWizardTicks('MLB', {})).toEqual({ periodWeeks: 2, twoWeekPeriods: true, rotoChops: true, rotoOffered: true })
     expect(guillotineWizardTicks('MLB', { guillotineRotoChops: false })).toMatchObject({ rotoChops: false })
-    expect(guillotineWizardTicks('NFL', {})).toEqual({ twoWeekPeriods: false, rotoChops: false, rotoOffered: false })
+    expect(guillotineWizardTicks('NFL', {})).toEqual({ periodWeeks: 1, twoWeekPeriods: false, rotoChops: false, rotoOffered: false })
+  })
+
+  it('a three- or four-week choice is kept, on MLB and everywhere else (1-4 weeks, 2026-12-02)', () => {
+    expect(guillotineCreationDefaults('MLB', { guillotinePeriodWeeks: 3 })).toMatchObject({ periodWeeks: 3 })
+    expect(guillotineCreationDefaults('NFL', { guillotinePeriodWeeks: 4 })).toMatchObject({ periodWeeks: 4 })
+    expect(guillotineCreationDefaults('NFL', { guillotinePeriodWeeks: 5 })).toMatchObject({ periodWeeks: 1 })
+    expect(guillotineWizardTicks('MLB', { guillotinePeriodWeeks: 4 })).toMatchObject({ periodWeeks: 4, twoWeekPeriods: false })
   })
 })
 

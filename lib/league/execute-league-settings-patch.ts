@@ -121,7 +121,7 @@ import {
   type ConsolationPickGoesTo,
   type ConsolationPlaysFor,
 } from '@/lib/playoff-runtime/consolationPlaysFor'
-import { GAMES_LIMITS_SETTINGS_KEY, parseGamesLimits, readGamesLimits, type GamesLimits } from '@/lib/redraft/gamesLimits'
+import { GAMES_LIMITS_SETTINGS_KEY, parseGamesLimits, readGamesLimits, type GamesLimits, weeklyLineupCompatibleLimits } from '@/lib/redraft/gamesLimits'
 import {
   keepLineupModeFields,
   lineupModeSwitchRefusal,
@@ -827,7 +827,8 @@ export async function executeLeagueSettingsPatch(
       if (!parsed.ok) return jsonError(parsed.error, 400)
       // Daily or weekly is decided by the lineup switch above (a sportConfig blob cannot change it).
       const modeAfter = lineupModeToStore ?? readLineupMode(league.settings, league.sport)
-      if (parsed.value && modeAfter !== 'daily') {
+      // The pitcher starts maximum alone also works with weekly lineups (lib/redraft/gamesLimits.ts, rule 4).
+      if (parsed.value && modeAfter !== 'daily' && !weeklyLineupCompatibleLimits(parsed.value)) {
         return jsonError('Games-played caps, goalie minimums and innings limits need daily lineups to be on for this league.', 400)
       }
       gamesLimitsToStore = parsed.value

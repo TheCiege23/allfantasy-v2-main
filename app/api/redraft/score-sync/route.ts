@@ -506,8 +506,13 @@ async function runRedraftReconciliation() {
       const guillotine = await runNativeGuillotineWeek(
         { seasonId: season.id, currentFantasyWeek: resolved.fantasyWeek, currentWeekComplete: resolved.sportWeekComplete },
         {
+          // Reports what the provider returned, exactly as the sweep's callback above does: that count
+          // is what lets a Guilly week close when its only missing starters provably did not play.
           syncWeekStats: async ({ seasonId, week }) => {
-            await syncPlayerWeeklyScoresForRedraftSeason({ seasonId, week, actorId: 'system:score-sync-backfill' })
+            const { rateLimitManager } = await import('@/lib/workers/rate-limit-manager')
+            const canCall = await rateLimitManager.canCall('sleeper', 'stats/nfl/week').catch(() => true)
+            const synced = await syncPlayerWeeklyScoresForRedraftSeason({ seasonId, week, actorId: 'system:score-sync-backfill' })
+            return { rateLimited: !canCall, providerRows: synced?.weekStatsFromProvider ?? 0 }
           },
         },
       )

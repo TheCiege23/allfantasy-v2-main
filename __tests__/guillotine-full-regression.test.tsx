@@ -172,8 +172,8 @@ describe('Guilly full regression matrix', () => {
     }
   })
 
-  it('supports Guilly draft types for all sports (snake/linear/auction)', () => {
-    expect(DRAFT_TYPES_BY_LEAGUE_FORMAT.guillotine).toEqual(['snake', 'linear', 'auction'])
+  it('supports Guilly draft types for all sports (snake/auction; no linear, owner 2026-12-02)', () => {
+    expect(DRAFT_TYPES_BY_LEAGUE_FORMAT.guillotine).toEqual(['snake', 'auction'])
 
     for (const sport of SUPPORTED_SPORTS) {
       const options = getDraftTypeOptions('guillotine', sport)
