@@ -8,6 +8,7 @@ import { useSettingsSaveScope } from '@/components/league-settings/home/Settings
 import { useLeagueSettingsSectionAutosave } from '@/hooks/useLeagueSettingsSectionAutosave'
 import { RosterValidationBanner } from '@/components/league-settings/roster/RosterValidationBanner'
 import { savedOr } from '@/lib/league-settings/savedLeagueOverrides'
+import { readDynastyExpansion } from '@/lib/redraft/offseason/dynastyExpansionRecord'
 import type { LeagueSettingsTabProps } from '../league-settings-tabs-types'
 import { SETTINGS_CARD_CLASS, SETTINGS_INPUT_CLASS, SETTINGS_LABEL_CLASS, WaiversSection } from './WaiversTab'
 
@@ -44,6 +45,9 @@ export function GeneralTab({
   const { t } = useLanguage()
   const manual = useSettingsSaveScope() != null
   const leagueId = ctx.league.id
+  // Teams added this offseason (lib/redraft/offseason/dynastyExpansion.ts): two or more build their rosters in an
+  // expansion draft; a single new team signs free agents.
+  const expansionTeams = ctx.league.season != null ? readDynastyExpansion(ctx.league.settings, ctx.league.season).length : 0
   // Best ball: a new team count that saved but leaves the sport's player pool tight
   // (lib/bestball/poolCapacity.ts) comes back as plain-English warnings, shown under the field.
   const [poolWarnings, setPoolWarnings] = useState<string[]>([])
@@ -110,6 +114,13 @@ export function GeneralTab({
               }}
               className={SETTINGS_INPUT_CLASS} data-testid="league-settings-general-team-count" />
             <span className="mt-1 block text-xs text-white/60">{t('lsHub.gen.teamCountHint')}</span>
+            {expansionTeams >= 2 && canEdit ? (
+              <a href={`/league/${encodeURIComponent(leagueId)}/supplemental-draft/setup?kind=expansion`} className="mt-2 inline-block text-xs font-semibold text-cyan-300 hover:text-cyan-200" data-testid="league-settings-general-expansion-draft">
+                {t('lsHub.gen.expansionDraftLink')}
+              </a>
+            ) : expansionTeams === 1 ? (
+              <span className="mt-2 block text-xs text-white/60">{t('lsHub.gen.expansionOneTeam')}</span>
+            ) : null}
             {poolWarnings.length > 0 ? (
               <div className="mt-2" data-testid="league-settings-general-best-ball-pool-warning">
                 <RosterValidationBanner warnings={poolWarnings} />

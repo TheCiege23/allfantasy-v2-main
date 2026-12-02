@@ -1576,6 +1576,8 @@ export const translationsEn: Record<string, string> = {
   "lsHub.gen.teamCount": "Number of teams",
   "lsHub.gen.teamCountRange": "Enter a team count between 2 and 32.",
   "lsHub.gen.teamCountHint": "Change before drafting. Only empty, unclaimed seats can be removed. A dynasty league can add teams each offseason, before the rookie draft is created.",
+  "lsHub.gen.expansionDraftLink": "Run the expansion draft for the new teams →",
+  "lsHub.gen.expansionOneTeam": "Your new team builds its roster from free agents, and picks first in the rookie draft.",
   "lsHub.gen.leagueName": "League name",
   "lsHub.gen.timezone": "Timezone",
   "lsHub.gen.logoUrl": "Logo URL",
