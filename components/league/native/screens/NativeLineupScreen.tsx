@@ -453,9 +453,12 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
       const r = data?.lineupLock?.perPlayerReasons?.[id]
       if (r) return r
       if (isGameLocked(players[id], now)) return 'His game has started.'
-      return serverLocked.has(id) ? 'Locked for this scoring period.' : undefined
+      if (!serverLocked.has(id)) return undefined
+      // A daily league locks a started player for today only (lineupLockService's own wording), not the week
+      // (polish pass, 2026-12-02: NBA rows read "Until next week").
+      return daily ? "This player's game today has started; he is locked until tomorrow." : 'Locked for this scoring period.'
     },
-    [data, players, now, serverLocked],
+    [data, players, now, serverLocked, daily],
   )
   const canIr = useCallback((id: string) => isIrEligibleStatus(data?.irRules ?? STRICT_IR_RULES, players[id]?.injuryStatus), [data, players])
   const irCapacity = data?.slotLimits?.ir ?? null
@@ -1058,7 +1061,9 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
       <TeamWeekCard
         teamName={userTeam.teamName}
         avatarUrl={userTeam.avatarUrl}
-        line={`${record}${place ? ` · ${place}\u00a0place` : ''}\u00a0·\u00a0PF\u00a0${fmt1(userTeam.pointsFor)}`}
+        // "5–3 · 3rd · PF 1042.6", as the rail writes a record and place (polish pass, 2026-12-02): with "place" the
+        // line wrapped on a phone and left a dot hanging at the end of the first line.
+        line={`${record}${place ? `\u00a0·\u00a0${place}` : ''}\u00a0·\u00a0PF\u00a0${fmt1(userTeam.pointsFor)}`}
         week={teamWeek}
         actions={
           /*
