@@ -227,7 +227,6 @@
 }
 
 /* AllFantasy options (Phase C2): the AF-only tag and the value beside each rule. */
-.af-lsh-af-tag { display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; vertical-align: 1px; background: rgba(59, 130, 246, .16); color: #93c5fd; }
 .af-lsh-af-value { flex: 0 1 auto; max-width: 45%; text-align: right; font-size: 13px; font-weight: 700; color: var(--lsh-text); }
 /* Phone: the value drops under the description, left-aligned, with Open beside it (no 3-line value column). */
 @media (max-width: 560px) {
@@ -441,3 +440,13 @@
 .af-paid-badge { position: absolute; top: -4px; left: -4px; z-index: 1; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 999px; background: #16a34a; border: 2px solid var(--surface, #0b1020); color: #fff; font: 800 11px/1 system-ui, sans-serif; pointer-events: none; }
 .af-lsh-qr { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .af-lsh-qr-code { flex: none; display: inline-flex; padding: 8px; border-radius: 12px; background: #ffffff; }
+
+/* The pre-draft "5 decisions" card (home/HubSetupDecisions) inside the hub: its own af-core tokens, the hub's ground and spacing. */
+/* The hub is dark in every page mode, so the card takes the hub's tokens, not the page mode's (light mode made it a white box). */
+.af-lsh .af-core.af-lsh-setup-host {
+  background: transparent; color: var(--lsh-text);
+  --surface: var(--lsh-card); --chip: var(--lsh-card-2); --line: var(--lsh-rule); --line2: rgba(255, 255, 255, .16);
+  --text: var(--lsh-text); --muted: var(--lsh-muted); --faint: var(--lsh-faint);
+  --accent: var(--lsh-accent); --accent-ink: var(--lsh-on-accent); --accent-line: var(--lsh-line); --accent-soft: var(--lsh-soft);
+}
+.af-lsh .af-core.af-lsh-setup-host .lsh-setup { margin: 0; }

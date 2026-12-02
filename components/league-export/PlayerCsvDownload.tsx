@@ -16,8 +16,11 @@ function filenameFrom(disposition: string | null): string {
   return m?.[1] ?? 'league-players.csv'
 }
 
-export function PlayerCsvDownload({ leagueId }: { leagueId: string }) {
-  const [state, setState] = useState<{ k: 'idle' } | { k: 'busy' } | { k: 'error'; message: string }>({ k: 'idle' })
+export type PlayerCsvState = { k: 'idle' } | { k: 'busy' } | { k: 'error'; message: string }
+
+/** The download itself, for a page that draws its own button (the Settings hub's Record Book, 2026-12-01). */
+export function usePlayerCsvDownload(leagueId: string): { state: PlayerCsvState; download: () => Promise<void> } {
+  const [state, setState] = useState<PlayerCsvState>({ k: 'idle' })
 
   async function download() {
     setState({ k: 'busy' })
@@ -43,6 +46,11 @@ export function PlayerCsvDownload({ leagueId }: { leagueId: string }) {
     }
   }
 
+  return { state, download }
+}
+
+export function PlayerCsvDownload({ leagueId }: { leagueId: string }) {
+  const { state, download } = usePlayerCsvDownload(leagueId)
   return (
     <section className="af-pcsv" data-testid="player-csv-download" aria-labelledby="af-pcsv-title">
       <h2 id="af-pcsv-title" className="af-pcsv-title">
