@@ -70,7 +70,8 @@ import { decideClassException, getClassGateSummary, requestClassException } from
 import { isClassGateBlocked } from '@/components/league-join/ClassGateNotice'
 
 beforeEach(() => {
-  s.settings = { inviteCode: 'CODE1', creatorRankLevel: 10 }
+  // Listed on Find a League, so the Career Level check applies; a league that is not listed never holds anyone.
+  s.settings = { inviteCode: 'CODE1', creatorRankLevel: 10, league_privacy_visibility: 'public' }
   s.careerLevel = 10
   s.users = [{ id: 'newbie', username: 'rookie_rae', displayName: null }]
   s.locked = []
