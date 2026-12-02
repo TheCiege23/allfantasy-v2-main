@@ -30,9 +30,9 @@ describe('survival board (native)', () => {
     expect(b.headline).toBe('Safe by 14.2')
     expect(b.above?.name).toBe('Alpha')
     expect(b.below?.name).toBe('Bravo')
-    // The default order (Sleeper's and Yahoo's): the chop zone leads the list, the safest team closes it.
-    expect(b.order).toBe('chop_top')
-    expect(b.rows.map((r) => r.rosterId)).toEqual(['z', 'b', 'me', 'a'])
+    // The default order (owner, 2026-12-02): the safest team leads the list and the lowest closes it.
+    expect(b.order).toBe('chop_bottom')
+    expect(b.rows.map((r) => r.rosterId)).toEqual(['a', 'me', 'b', 'z'])
     expect(b.rows.find((r) => r.cutAbove)?.rosterId).toBe('z')
     expect(b.graveyard).toEqual([{ rosterId: 'x', name: 'Xray', week: 3, isMe: false }])
   })
@@ -85,17 +85,17 @@ describe('survival board (native)', () => {
 })
 
 describe('the order of the list (lib/guillotine/chopListOrder.ts)', () => {
-  it('🛑 chop zone on top is the default; a league that never chose reads it', () => {
-    expect(DEFAULT_CHOP_LIST_ORDER).toBe('chop_top')
-    expect(readChopListOrder(null)).toBe('chop_top')
-    expect(readChopListOrder({})).toBe('chop_top')
-    expect(readChopListOrder({ guillotineChopListOrder: 'sideways' })).toBe('chop_top')
-    expect(readChopListOrder({ guillotineChopListOrder: 'chop_bottom' })).toBe('chop_bottom')
+  it('🛑 lowest at the bottom is the default (owner, 2026-12-02); a league that never chose reads it', () => {
+    expect(DEFAULT_CHOP_LIST_ORDER).toBe('chop_bottom')
+    expect(readChopListOrder(null)).toBe('chop_bottom')
+    expect(readChopListOrder({})).toBe('chop_bottom')
+    expect(readChopListOrder({ guillotineChopListOrder: 'sideways' })).toBe('chop_bottom')
+    expect(readChopListOrder({ guillotineChopListOrder: 'chop_top' })).toBe('chop_top')
   })
 
-  it('the commissioner can put the chop zone at the bottom: the same rows, reversed', () => {
-    const top = boardFromNativeSummary(native())
-    const bottom = boardFromNativeSummary(native({ config: { chopListOrder: 'chop_bottom' } }))
+  it('the commissioner can put the chop zone on top: the same rows, reversed', () => {
+    const top = boardFromNativeSummary(native({ config: { chopListOrder: 'chop_top' } }))
+    const bottom = boardFromNativeSummary(native())
     expect(bottom.order).toBe('chop_bottom')
     expect(bottom.rows.map((r) => r.rosterId)).toEqual(['a', 'me', 'b', 'z'])
     expect(bottom.rows.map((r) => r.rosterId)).toEqual([...top.rows.map((r) => r.rosterId)].reverse())
@@ -121,7 +121,7 @@ describe('the order of the list (lib/guillotine/chopListOrder.ts)', () => {
 
   it('each zone is named once, above its first row', () => {
     const zones = (b: ReturnType<typeof boardFromNativeSummary>) => b.rows.map((r) => r.zoneStart)
-    expect(zones(boardFromNativeSummary(native()))).toEqual(['chop_zone', 'danger', 'safe', null])
+    expect(zones(boardFromNativeSummary(native({ config: { chopListOrder: 'chop_top' } })))).toEqual(['chop_zone', 'danger', 'safe', null])
     expect(zones(boardFromNativeSummary(native({ config: { chopListOrder: 'chop_bottom' } })))).toEqual(['safe', null, 'danger', 'chop_zone'])
   })
 })
@@ -142,7 +142,7 @@ describe('before anyone scores, the list is the projection (never a blank card)'
     const b = boardFromNativeSummary(pre())
     expect(b.scored).toBe(false)
     expect(b.projected).toBe(true)
-    expect(b.rows.map((r) => r.rosterId)).toEqual(['z', 'b', 'me', 'a'])
+    expect(b.rows.map((r) => r.rosterId)).toEqual(['a', 'me', 'b', 'z'])
     expect(b.rows.find((r) => r.rosterId === 'z')).toMatchObject({ tier: 'chop_zone', cutAbove: true, rank: 4, points: null })
     expect(b.rows.every((r) => r.safePct != null)).toBe(true)
     // It is a forecast: no chop line score, no gap, and the viewer is still told there are no scores.
@@ -199,7 +199,7 @@ describe('a week already chopped, replayed from the season history', () => {
     const b = boardFromHistoryWeek(history, 2, { myRosterId: 'me', dangerMargin: 10 })!
     expect(b.final).toBe(true)
     expect(b.week).toBe(2)
-    expect(b.rows.map((r) => [r.rosterId, r.points, r.tier])).toEqual([['b', 70, 'chop_zone'], ['me', 72, 'danger'], ['z', 95, 'safe'], ['a', 110, 'safe']])
+    expect(b.rows.map((r) => [r.rosterId, r.points, r.tier])).toEqual([['a', 110, 'safe'], ['z', 95, 'safe'], ['me', 72, 'danger'], ['b', 70, 'chop_zone']])
     expect(b.headline).toBe('You survived by 2.0')
     expect(b.detail).toBe('Week 2, final. Chop line: 70.0. Bravo was chopped.')
     // The graveyard as it stood once that week was chopped.
@@ -279,5 +279,56 @@ describe('a calendar week before the first chop week', () => {
   })
   it('without a calendar week (an older payload) nothing changes', () => {
     expect(boardFromNativeSummary(base).notCountingWeek).toBeNull()
+  })
+})
+
+/*
+ * The chopping block (owner, 2026-12-02): "the lowest 4 scoring teams by projected points, a list with the lowest on
+ * the bottom".
+ */
+describe('the chopping block', () => {
+  const outlook = (proj: Record<string, number>) => Object.fromEntries(Object.entries(proj).map(([id, p]) => [id, { playersLeft: 2, starters: 9, gamesLeft: 2, remainingProjection: p, partial: false }]))
+  const six = (over: Partial<NativeBoardSummary> = {}): NativeBoardSummary => native({
+    dangerTiers: tiers([['a', 'Alpha', 'safe', 40], ['me', 'Mine', 'safe', 14], ['b', 'Bravo', 'danger', 4], ['c', 'Charlie', 'danger', 3], ['d', 'Delta', 'danger', 2], ['z', 'Zulu', 'chop_zone', 0]]),
+    home: { scores: { a: 120, me: 94, b: 84, c: 83, d: 82, z: 80 } },
+    // Projected finish: a 140, me 100, b 90, c 120, d 85, z 95 → the lowest four are d 85, b 90, z 95, me 100.
+    outlook: outlook({ a: 20, me: 6, b: 6, c: 37, d: 3, z: 15 }),
+    ...over,
+  })
+
+  it('🛑 the four lowest PROJECTED finishers, the lowest last, and the chop count marks who would go', () => {
+    const b = boardFromNativeSummary(six())
+    expect(b.choppingBlockBasis).toBe('projected')
+    expect(b.choppingBlock.map((r) => r.rosterId)).toEqual(['me', 'z', 'b', 'd'])
+    expect(b.choppingBlock.map((r) => r.value)).toEqual([100, 95, 90, 85])
+    expect(b.choppingBlock.map((r) => r.onTheBlade)).toEqual([false, false, false, true])
+    expect(b.choppingBlock.at(-1)!.fromBottom).toBe(1)
+    // The engine's chop zone (Zulu, lowest score now) is NOT what the block ranks by: projection beats the score so far.
+    expect(b.rows.at(-1)!.rosterId).toBe('z')
+  })
+
+  it('a double chop marks the bottom two; an immune team is never on the block', () => {
+    const b = boardFromNativeSummary(six({ dangerTiers: tiers([['a', 'Alpha', 'safe', 40], ['me', 'Mine', 'safe', 14], ['b', 'Bravo', 'danger', 4], ['c', 'Charlie', 'danger', 3], ['d', 'Delta', 'chop_zone', 2], ['z', 'Zulu', 'chop_zone', 0]]), chopCount: 2 } as Partial<NativeBoardSummary>))
+    expect(b.choppingBlock.filter((r) => r.onTheBlade).length).toBe(b.chopCount)
+  })
+
+  it('without a projection it ranks by the score so far, and says so', () => {
+    const b = boardFromNativeSummary(six({ outlook: null }))
+    expect(b.choppingBlockBasis).toBe('score')
+    expect(b.choppingBlock.map((r) => r.rosterId)).toEqual(['b', 'c', 'd', 'z'])
+  })
+
+  it('never the whole field, and nothing for a small field, a no-chop week or a week already chopped', () => {
+    const four = boardFromNativeSummary(native({ outlook: outlook({ a: 1, me: 1, b: 1, z: 1 }) }))
+    expect(four.choppingBlock).toHaveLength(3)
+    const history = buildSurvivalHistory({
+      scores: [{ rosterId: 'a', week: 1, points: 90 }, { rosterId: 'b', week: 1, points: 80 }, { rosterId: 'z', week: 1, points: 60 }],
+      chopped: [{ rosterId: 'z', week: 1 }],
+      names: { a: 'Alpha', b: 'Bravo', z: 'Zulu' },
+      closeCallMargin: 10,
+    })
+    const past = boardFromHistoryWeek(history, 1, { myRosterId: 'a' })!
+    expect(past.final).toBe(true)
+    expect(past.choppingBlock).toEqual([])
   })
 })

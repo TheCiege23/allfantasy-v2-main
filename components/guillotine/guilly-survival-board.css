@@ -158,3 +158,41 @@ a.gsb-btn { display: inline-flex; align-items: center; text-decoration: none; }
   .gsb-clock i { display: none; }
   .gsb-zone { padding: 10px 14px 4px; }
 }
+
+/* 2b — the chopping block: the four lowest projected finishers, the lowest last and hottest */
+.gsb-block { border-color: color-mix(in srgb, var(--gsb-bad) 30%, var(--gsb-line)); background: linear-gradient(180deg, var(--gsb-card), color-mix(in srgb, var(--gsb-bad) 7%, var(--gsb-card))); }
+.gsb-block-title { display: inline-flex; align-items: center; gap: 8px; color: var(--gsb-text); }
+.gsb-block-axe { width: 16px; height: 16px; color: var(--gsb-bad); }
+.gsb-block-rows { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.gsb-block-row {
+  --heat: var(--gsb-warn);
+  display: grid; grid-template-columns: 32px minmax(0, 1fr) auto auto; align-items: center; gap: 10px;
+  padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--heat) 28%, transparent); border-radius: 10px;
+  background: color-mix(in srgb, var(--heat) 7%, transparent);
+}
+.gsb-block-row[data-heat="3"], .gsb-block-row[data-heat="4"] { --heat: color-mix(in srgb, var(--gsb-warn) 70%, var(--gsb-muted)); }
+.gsb-block-row[data-heat="2"] { --heat: color-mix(in srgb, var(--gsb-warn) 55%, var(--gsb-bad)); }
+.gsb-block-row[data-blade] {
+  --heat: var(--gsb-bad);
+  border-color: var(--gsb-bad); background: color-mix(in srgb, var(--gsb-bad) 16%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--gsb-bad) 30%, transparent), 0 8px 24px -12px color-mix(in srgb, var(--gsb-bad) 70%, transparent);
+}
+.gsb-block-row[data-me] { outline: 2px solid var(--gsb-accent); outline-offset: -2px; }
+.gsb-block-pos { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: color-mix(in srgb, var(--heat) 18%, transparent); color: var(--heat); font: 700 12px var(--gsb-mono); }
+.gsb-block-pos svg { width: 16px; height: 16px; }
+.gsb-block-name { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
+.gsb-block-name strong { overflow: hidden; color: var(--gsb-text); font-size: 15px; text-overflow: ellipsis; white-space: nowrap; }
+.gsb-block-name em { margin-left: 6px; padding: 1px 6px; border-radius: 6px; background: var(--gsb-accent); color: #10131a; font: 700 10px var(--gsb-mono); font-style: normal; letter-spacing: .06em; text-transform: uppercase; vertical-align: 2px; }
+.gsb-block-name small { color: var(--gsb-muted); font-size: 12px; }
+.gsb-block-row[data-blade] .gsb-block-name small { color: var(--gsb-bad); font-weight: 600; }
+.gsb-block-pts { display: flex; flex-direction: column; align-items: flex-end; }
+.gsb-block-pts b { color: var(--heat); font: 800 18px var(--gsb-mono); font-variant-numeric: tabular-nums; }
+.gsb-block-pts small { color: var(--gsb-faint); font: 600 10px var(--gsb-mono); letter-spacing: .06em; text-transform: uppercase; }
+.gsb-block-odds { display: flex; flex-direction: column; align-items: center; min-width: 44px; color: var(--gsb-text); font: 700 13px var(--gsb-mono); }
+.gsb-block-odds small { color: var(--gsb-faint); font: 600 9px var(--gsb-mono); letter-spacing: .08em; text-transform: uppercase; }
+.gsb-block-odds[data-band=chop_zone] { color: var(--gsb-bad); }
+.gsb-block-odds[data-band=danger] { color: var(--gsb-warn); }
+@media (max-width: 420px) {
+  .gsb-block-row { grid-template-columns: 28px minmax(0, 1fr) auto; }
+  .gsb-block-odds { display: none; }
+}
