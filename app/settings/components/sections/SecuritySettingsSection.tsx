@@ -178,6 +178,8 @@ export function SecuritySettingsSection({
         return t("settings.security.phoneError.invalidPhone")
       case "PHONE_REGION_NOT_SUPPORTED":
         return t("settings.security.phoneError.regionNotSupported")
+      case "PHONE_INTERNATIONAL_NEEDS_SUBSCRIPTION":
+        return t("settings.security.phoneError.internationalNeedsSubscription")
       case "UNAUTHENTICATED":
         return t("settings.security.phoneError.unauthenticated")
       case "SEND_FAILED":

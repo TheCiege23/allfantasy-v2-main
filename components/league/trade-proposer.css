@@ -158,3 +158,15 @@
 .af-tp-whole-spot[aria-pressed=true] { border-style: solid; border-color: var(--accent, #22d3ee); color: var(--accent, #22d3ee); }
 /* An open seat in step 1: shown so an empty list explains itself, never choosable. */
 .af-tp-manager:disabled { opacity: .5; cursor: not-allowed; }
+
+/*
+ * Trade builder on a phone (polish pass, 2026-12-02).
+ * - No team code text on the photo: the tile's own line names the club ("RH / DAL" overlapped the initials).
+ * - Buttons in sentence case: "SEND TRADE OFFER" did not fit its half of the footer.
+ * - A two-team trade shows the viewer's Gets / Gives only; the partner's block is the same trade mirrored.
+ */
+.af-tp .nls-pavatar-crest-text { display: none; }
+.af-tp-btn { text-transform: none; letter-spacing: 0; font-size: 14px; }
+@media (max-width: 600px) {
+  .af-tp-sum-team[data-mirror] { display: none; }
+}

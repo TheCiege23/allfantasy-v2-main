@@ -42,4 +42,9 @@ export type CreateLeagueTradeInput = {
    * routes never set it.
    */
   chimmyForRosterId?: string | null
+  /**
+   * Players the PROPOSER drops as part of this trade, when it would put the proposer over the roster limit
+   * (./tradeDrops.ts). Dropped when the trade executes, never before.
+   */
+  proposerDrops?: string[]
 }

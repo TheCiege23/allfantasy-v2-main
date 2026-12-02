@@ -726,7 +726,8 @@ function DraftBoardInner({
                   }
                   setViewMode((prev) => (prev === 'all' ? 'single' : 'all'))
                 }}
-                className="rounded-lg border border-cyan-400/40 bg-cyan-500/12 px-2.5 py-1 text-[11px] font-medium text-cyan-100 shadow-[0_0_14px_rgba(34,211,238,0.1)] transition duration-150 hover:bg-cyan-500/22 active:scale-95"
+                // Not on a phone (polish pass, 2026-12-02): the phone board scrolls every round, and the arrows move it.
+                className="rounded-lg border border-cyan-400/40 bg-cyan-500/12 px-2.5 py-1 text-[11px] font-medium text-cyan-100 shadow-[0_0_14px_rgba(34,211,238,0.1)] transition duration-150 hover:bg-cyan-500/22 active:scale-95 max-md:hidden"
               >
                 {viewMode === 'all' ? 'Focus round' : 'All rounds'}
               </button>
@@ -1166,13 +1167,15 @@ function DraftBoardInner({
           </div>
         </div>
       )}
-      {/* Fixed, not absolute: the board is taller than the screen, so its own bottom edge is off-screen. */}
+      {/* Fixed, not absolute: the board is taller than the screen, so its own bottom edge is off-screen.
+          Hidden below lg while the "You're up" alert is showing (polish pass, 2026-12-02): both sat at the bottom of a
+          phone and overlapped, and the alert already offers the next step. */}
       {!followLive && draftType !== 'auction' && currentOverallPick != null ? (
         <button
           type="button"
           data-testid="draft-board-follow-live"
           onClick={resumeFollowing}
-          className="fixed bottom-[calc(env(safe-area-inset-bottom)+112px)] left-1/2 z-[60] min-h-[44px] -translate-x-1/2 rounded-full border border-cyan-300/50 bg-[#06263a] px-4 text-[12px] font-semibold text-cyan-50 shadow-[0_8px_24px_rgba(0,0,0,0.5)] transition hover:bg-[#0a3550] active:scale-95"
+          className="max-lg:[html:has([data-testid=draft-youre-up-alert])_&]:hidden fixed bottom-[calc(env(safe-area-inset-bottom)+112px)] left-1/2 z-[60] min-h-[44px] -translate-x-1/2 rounded-full border border-cyan-300/50 bg-[#06263a] px-4 text-[12px] font-semibold text-cyan-50 shadow-[0_8px_24px_rgba(0,0,0,0.5)] transition hover:bg-[#0a3550] active:scale-95"
         >
           Back to live pick · #{currentOverallPick}
         </button>

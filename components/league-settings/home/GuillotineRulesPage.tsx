@@ -30,7 +30,6 @@ import {
   type RosterChangeKind,
   type RosterScheduleView,
 } from '@/lib/guillotine/rosterSchedule'
-import { SettingsSubPageFooter } from './LeagueSettingsHome'
 
 /**
  * Guilly rules: the ONE settings page of a guillotine league (owner's decision, 2026-11-25 — "settings looks
@@ -82,6 +81,11 @@ const inputClass = 'w-full min-w-0 rounded-lg border border-white/15 bg-[#0d1526
 const ghostBtn = 'rounded-lg border border-white/15 px-3 py-2 text-[12px] font-semibold text-white/85 disabled:opacity-40'
 const CHOPS = Array.from({ length: MAX_CHOPS_PER_WEEK }, (_, i) => i + 1)
 const teams = (n: number) => (n === 1 ? '1 team' : `${n} teams`)
+
+/** Sticky footer for the Save button (it lived in the old settings list's file, removed 2026-12-02). */
+function SettingsSubPageFooter({ children }: { children: ReactNode }) {
+  return <div className="lsh-footer">{children}</div>
+}
 
 export function GuillotineRulesPage({
   leagueId,

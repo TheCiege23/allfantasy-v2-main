@@ -20,9 +20,9 @@ describe('native matchup rows on a phone', () => {
     expect(base).not.toMatch(/\.nls-pl\[data-media=true\] \{ flex-direction: column/)
   })
 
-  it('gives the names the width: 40px middle columns in both sheets', () => {
-    expect(base).toMatch(/\.nls-mrow \{ grid-template-columns: minmax\(0, 1fr\) 40px 40px 40px minmax\(0, 1fr\); gap: 4px; \}/)
-    expect(redraft).toMatch(/\.nls-mrow \{ grid-template-columns: minmax\(0, 1fr\) 40px 40px 40px minmax\(0, 1fr\); gap: 4px;/)
+  it('gives the names the width: 40 / 34 / 40px middle columns in both sheets (2026-12-02)', () => {
+    expect(base).toMatch(/\.nls-mrow \{ grid-template-columns: minmax\(0, 1fr\) 40px 34px 40px minmax\(0, 1fr\); gap: 2px; \}/)
+    expect(redraft).toMatch(/\.nls-mrow \{ grid-template-columns: minmax\(0, 1fr\) 40px 34px 40px minmax\(0, 1fr\); gap: 2px;/)
   })
 
   it('trades: the four counts are one row on a phone, and an open offer\'s sentence takes the full width', () => {

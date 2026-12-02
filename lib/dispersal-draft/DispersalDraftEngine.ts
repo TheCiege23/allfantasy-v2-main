@@ -13,7 +13,7 @@ import { isOrphanPlatformUserId } from '@/lib/orphan-ai-manager/orphanRosterReso
 
 import { buildAssetPoolFromRosters } from './assetPoolBuilder'
 import { applyNativeDispersal, isNativeDispersalLeague, settleNativeClaimAtPick, worstFirstDispersalOrder } from './nativeDispersal'
-import { DispersalPickError, type DispersalAsset, type DispersalDraftConfig, type DispersalDraftState } from './types'
+import { DispersalPickError, EXPANSION_DRAFT_MAX_ROUNDS, type DispersalAsset, type DispersalDraftConfig, type DispersalDraftState } from './types'
 
 /**
  * The dispersal draft's own delegates. These were `any` while the models were missing from
@@ -384,7 +384,7 @@ export class DispersalDraftEngine {
 
     // A supplemental draft runs the rounds the commissioner chose; a dispersal runs until its pool is gone.
     const { totalRounds, picksPerRound } = supplemental
-      ? { totalRounds: Math.max(1, Math.min(10, Math.floor(config.rounds ?? 2))), picksPerRound: baseOrder.length }
+      ? { totalRounds: Math.max(1, Math.min(config.expansion ? EXPANSION_DRAFT_MAX_ROUNDS : 10, Math.floor(config.rounds ?? 2))), picksPerRound: baseOrder.length }
       : computeRoundsPicksPerRound(assets, baseOrder.length)
     const draftOrder = buildLinearDraftOrder(baseOrder, totalRounds)
     const draftTypeStored =
@@ -1162,6 +1162,14 @@ export class DispersalDraftEngine {
         data: { dispersalDraftPasses: false },
       })
     })
+
+    // Teams removed from a dynasty league (lib/redraft/offseason/dynastyContraction.ts) leave next season once
+    // their dispersal draft is over. Never fails a completed draft; the rookie draft finishes it otherwise.
+    if (row.scenario === 'league_downsizing') {
+      await import('@/lib/redraft/offseason/dynastyContraction')
+        .then((m) => m.finalizeDynastyContraction(row.leagueId))
+        .catch((e) => console.error('[dispersal] dynasty contraction not finalized', { leagueId: row.leagueId, error: e instanceof Error ? e.message : String(e) }))
+    }
   }
 
   static async getDraftState(draftId: string): Promise<DispersalDraftState | null> {

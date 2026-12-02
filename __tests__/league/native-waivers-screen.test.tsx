@@ -114,6 +114,24 @@ describe('NativeWaiversScreen', () => {
   })
 })
 
+describe('phone rows, polish pass 2026-12-02', () => {
+  it('a row with no stats carries its rostered share under the projection, not on a second row of its own', async () => {
+    const bare = { ...player('p1', 'Tank Bigsby', 'RB', 11.2), ownershipPercent: 61 }
+    const withStats = { ...player('p2', "Wan'Dale Robinson", 'RB', 10.6), ownershipPercent: 40, sport: 'NFL', normalizedStats: { cacheStats: { rushing_yards: 766, rushing_touchdowns: 7, games_played: 17 } } }
+    stubFetch({ ...base({ waiverType: 'fcfs' }), '/players': { players: [bare, withStats] } })
+    render(<NativeWaiversScreen league={league} />)
+    await screen.findByText('Tank Bigsby')
+    expect(screen.getByTestId('native-waivers-rost-p1').textContent).toBe('61% rost')
+    expect(screen.queryByTestId('native-waivers-stats-p1')).toBeNull()
+    // With stats, the strip stays and carries the share; nothing under the projection.
+    expect(screen.queryByTestId('native-waivers-rost-p2')).toBeNull()
+    expect(screen.getByTestId('native-waivers-stats-p2').textContent).toContain('Rost %40')
+    // Short name for a phone beside the full one; the sort reads as a sort.
+    expect(screen.getByText('T. Bigsby')).toBeTruthy()
+    expect((screen.getByTestId('players-sort') as HTMLSelectElement).selectedOptions[0]?.textContent).toBe('Sort: Projection')
+  })
+})
+
 describe('a locked instant add becomes a claim (owner report, 2026-11-28)', () => {
   function stubWithLockedAdd(settings: Record<string, unknown>) {
     const routes = base(settings) as Record<string, unknown>
