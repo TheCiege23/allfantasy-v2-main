@@ -138,7 +138,8 @@ describe('Canonical native league creation pipeline', () => {
   })
 
   it.each([
-    ['MLB', 22, 'mlb_points', 'sport'],
+    // MLB runs Survivor Guilly since 2026-12-02; 31 is past its 30-club ceiling.
+    ['MLB', 31, 'mlb_points', 'teamCount'],
     ['NBA', 31, 'nba_points', 'teamCount'],
     ['NFL', 7, 'fb_half_ppr', 'teamCount'],
     ['NBA', 22, 'nba_9cat', 'scoringPreset'],

@@ -47,7 +47,13 @@ export function SurvivorGuillotineSetup() {
   }
   function selectField<K extends keyof SGConfig>(key: K, label: string, options: [SGConfig[K], string][]) {
     return <label className={styles.field}>{label}<select value={String(config[key] ?? (key === 'gauntletIdolMode' ? 'sealed_auction' : ''))} onChange={event => {
-      if (key === 'sport') { setConfig(event.currentTarget.value === 'NBA' ? defaultSGConfig('NBA') : allStarsSGConfig()); setScoringPreset(event.currentTarget.value === 'NBA' ? 'nba_points' : 'fb_half_ppr') }
+      if (key === 'sport') {
+        // NBA, MLB and NHL start from the standard rules on their own calendar; NFL from the All-Stars preset.
+        const sport = event.currentTarget.value
+        const daily = sport === 'NBA' || sport === 'MLB' || sport === 'NHL'
+        setConfig(daily ? defaultSGConfig(sport) : allStarsSGConfig())
+        setScoringPreset(sport === 'NBA' ? 'nba_points' : sport === 'MLB' ? 'mlb_points' : sport === 'NHL' ? 'nhl_points' : 'fb_half_ppr')
+      }
       else update(key, event.currentTarget.value as SGConfig[K])
     }}>{options.map(([value, text]) => <option key={String(value)} value={String(value)}>{text}</option>)}</select></label>
   }
@@ -109,7 +115,7 @@ export function SurvivorGuillotineSetup() {
       <div><span className={styles.eyebrow}>ALLFANTASY · COMMISSIONER WORKSHOP</span><h1><Image src="/survivor-guillotine/emblem.svg" alt="" width={52} height={52} className={styles.emblem} />Survivor Guilly</h1><p>Build your island. Set the rules. Leave three standing.</p></div>
       <span className={styles.badge}>{leagueId ? 'Live league setup' : 'Setup preview'}</span>
     </header>
-    <p className={styles.preview}>{leagueId ? 'Configure the league rules, then save them to this league. Tribes and each live scoring period are managed after rosters are ready.' : 'Choose your rules and create a private NFL or NBA league. The invite link appears after Survivor Guilly is configured.'}</p>
+    <p className={styles.preview}>{leagueId ? 'Configure the league rules, then save them to this league. Tribes and each live scoring period are managed after rosters are ready.' : 'Choose your rules and create a private NFL, NBA, MLB or NHL league. The invite link appears after Survivor Guilly is configured.'}</p>
     <label className={styles.field}>Season<input type="number" min={new Date().getFullYear()} max={new Date().getFullYear() + 1} value={seasonYear} disabled={!!leagueId} onChange={event => setSeasonYear(Number(event.target.value))} /></label>{config.sport === 'NFL' && <p>Choose next season if this season is already underway. Your draft must precede the games your league will score.</p>}
     <div className={styles.stats}>
       <article><strong>{Number.isFinite(config.teamCount) ? config.teamCount : '—'}</strong><span>Starting teams</span></article>
@@ -121,7 +127,7 @@ export function SurvivorGuillotineSetup() {
       <div>
         {!leagueId && <section className={styles.card}><h2>Draft format</h2><label className={styles.field}>Draft format<select value={draftType} onChange={event => setDraftType(event.currentTarget.value)}><option value="snake">Snake</option><option value="linear">Linear</option><option value="auction">Auction</option><option value="offline">Offline</option><option value="auto">Auto</option></select></label></section>}
         <section className={styles.card}><h2>Your season</h2><div className={styles.fields}>
-          {selectField('sport', 'Sport', [['NFL', 'Football'], ['NBA', 'Basketball']])}
+          {selectField('sport', 'Sport', [['NFL', 'Football'], ['NBA', 'Basketball'], ['MLB', 'Baseball'], ['NHL', 'Hockey']])}
           {numberField('teamCount', 'Starting managers', 4, 64)}
           {numberField('tribeCount', 'Starting tribes', 2, 4)}
           {numberField('championshipPeriod', 'Championship scoring period', 2, 60)}
@@ -130,10 +136,10 @@ export function SurvivorGuillotineSetup() {
           {numberField('faabBudget', 'Season FAAB budget', 0, 100000)}<label className={styles.field}>Post-chop FAAB bidding window (hours)<input type="number" min={0} max={168} value={config.waiverDelayHours ?? 0} onChange={e => update('waiverDelayHours', Number(e.target.value))} /></label>
           {selectField('tribeFormation', 'Form tribes', [['commissioner', 'Commissioner assigns'], ['random', 'Random draw'], ['captain_draft', 'Captain draft'], ['manager_choice', 'Manager choice']])}
         </div><p className={styles.hint}>The last three elimination periods are individual by default. The Gauntlet sits immediately before them. Change the lengths or individual periods below.</p>
-        {config.sport === 'NBA' && <div className={styles.inset}><h3>NBA scoring calendar</h3><p>Use your league’s actual weekly scoring periods, including combined weeks. Choose your championship period; football’s Week 14 merge does not apply.</p><div className={styles.fields}>
+        {config.sport !== 'NFL' && <div className={styles.inset}><h3>{config.sport} scoring calendar</h3><p>Use your league’s actual weekly scoring periods, including combined weeks. Choose your championship period; football’s Week 14 merge does not apply.</p>{config.sport === 'NBA' && <div className={styles.fields}>
           {selectField('nbaScoring', 'Weekly scoring', [['total_points', 'Total weekly fantasy points'], ['capped_games', 'Cap player games']])}
           {config.nbaScoring === 'capped_games' && numberField('nbaGameCap', 'Player games per team / period', 1, 200)}
-        </div><p className={styles.hint}>For an All-Star or shortened period, choose the elimination format or “No elimination” in the schedule.</p></div>}
+        </div>}<p className={styles.hint}>For an All-Star or shortened period, choose the elimination format or “No elimination” in the schedule.</p></div>}
         </section>
         {config.sport === 'NFL' && <section className={styles.card}><h2>Roster expansion</h2>
           <button type="button" className={styles.secondary} onClick={() => { setConfig(allStarsSGConfig()); setNotice('All-Stars preset loaded. Review the season calendar before saving.') }}>Load updated NFL All-Stars preset</button>
@@ -147,7 +153,7 @@ export function SurvivorGuillotineSetup() {
           </div>)}</>}
         </section>}
         <section className={styles.card}><h2>Public reward challenges</h2><p>These announced challenges are separate from concealed random rewards.</p>
-          {(config.rewardChallenges ?? []).map((reward, index) => <div className={styles.fields} key={index}><label className={styles.field}>Reward period<input type="number" min={1} max={config.championshipPeriod - 1} value={reward.period} onChange={e => update('rewardChallenges', config.rewardChallenges!.map((row, i) => i === index ? { ...row, period: Number(e.target.value) } : row))} /></label><label className={styles.field}>Challenge<select value={reward.kind} onChange={e => update('rewardChallenges', config.rewardChallenges!.map((row, i) => i === index ? { ...row, kind: e.target.value as typeof reward.kind } : row))}><option value="tribe_blowout_faab">Biggest matchup blowout: tribe FAAB</option><option value="highest_score_idol">Highest weekly score: immunity idol</option><option value="highest_score_swap">Highest weekly score: swap token</option></select></label>{reward.kind === 'tribe_blowout_faab' && <label className={styles.field}>FAAB per tribe member<input type="number" min={0} value={reward.amount} onChange={e => update('rewardChallenges', config.rewardChallenges!.map((row, i) => i === index ? { ...row, amount: Number(e.target.value) } : row))} /></label>}<button type="button" onClick={() => update('rewardChallenges', config.rewardChallenges!.filter((_, i) => i !== index))}>Remove challenge</button></div>)}
+          {(config.rewardChallenges ?? []).map((reward, index) => <div className={styles.fields} key={index}><label className={styles.field}>Reward period<input type="number" min={1} max={config.championshipPeriod - 1} value={reward.period} onChange={e => update('rewardChallenges', config.rewardChallenges!.map((row, i) => i === index ? { ...row, period: Number(e.target.value) } : row))} /></label><label className={styles.field}>Challenge<select value={reward.kind} onChange={e => update('rewardChallenges', config.rewardChallenges!.map((row, i) => i === index ? { ...row, kind: e.target.value as typeof reward.kind } : row))}><option value="tribe_blowout_faab">Biggest matchup blowout: tribe FAAB</option><option value="highest_score_idol">Highest weekly score: immunity idol</option><option value="highest_score_swap">Highest weekly score: swap token</option><option value="tribe_top_scorer_faab">Top scorer on each tribe: FAAB</option></select></label>{(reward.kind === 'tribe_blowout_faab' || reward.kind === 'tribe_top_scorer_faab') && <label className={styles.field}>{reward.kind === 'tribe_top_scorer_faab' ? 'FAAB per tribe winner' : 'FAAB per tribe member'}<input type="number" min={0} value={reward.amount} onChange={e => update('rewardChallenges', config.rewardChallenges!.map((row, i) => i === index ? { ...row, amount: Number(e.target.value) } : row))} /></label>}<button type="button" onClick={() => update('rewardChallenges', config.rewardChallenges!.filter((_, i) => i !== index))}>Remove challenge</button></div>)}
           <button type="button" onClick={() => update('rewardChallenges', [...(config.rewardChallenges ?? []), { period: 1, kind: 'highest_score_idol', amount: 0 }])}>Add public challenge</button>
           <label className={styles.check}><input type="checkbox" checked={config.championRotation ?? false} onChange={e => update('championRotation', e.target.checked)} />Everyone serves as champion before repeat nominations</label>
           <label className={styles.field}>Shuffle before periods (comma separated)<input value={config.shufflePeriods.join(', ')} onChange={e => update('shufflePeriods', e.target.value.split(',').map(value => Number(value.trim())).filter(Boolean))} /></label>
