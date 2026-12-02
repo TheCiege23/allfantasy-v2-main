@@ -38,6 +38,8 @@ import { releaseNativeChoppedPlayers } from '@/lib/guillotine/nativeChopRelease'
 import { firstChopWeekAfterDraft } from '@/lib/guillotine/draftWeekFloor'
 import { recordGuillotineCorrectionBaseline } from '@/lib/guillotine/statCorrectionHandler'
 import { periodEndWeek, previousPeriodEnd, readPeriodWeeks, weeksInPeriod } from '@/lib/guillotine/eliminationPeriods'
+import { rotoChopCategories, rotoPeriodTotals } from '@/lib/guillotine/rotoChop'
+import { accumulateTeamTotals, type TeamStatTotals } from '@/lib/category-scoring'
 
 export type NativeGuillotineOutcome =
   | 'not_guillotine'
@@ -112,6 +114,8 @@ export async function runNativeGuillotineWeek(
   // One week, or two (MLB, ./eliminationPeriods.ts). A period is keyed by its last week, so `week` below
   // is always a period's last week and everything keyed by it is unchanged for a one-week league.
   const periodWeeks = readPeriodWeeks(endgameLeague?.settings)
+  // Roto chops (./rotoChop.ts): null = the chop is decided by fantasy points, as it always was.
+  const rotoCategories = rotoChopCategories(endgameLeague?.settings, seasonSportToLeagueSport(season.sport))
 
   const finalSeason = gSeason.ok ? await prisma.guillotineSeason.findUnique({ where: { id: gSeason.seasonId }, select: { currentScoringPeriod: true, status: true } }) : null
   const lastChop = await prisma.guillotineRosterState.findFirst({
@@ -246,9 +250,12 @@ export async function runNativeGuillotineWeek(
       if (!detail) return
       dailyWeeks.set(rosterId, [...(dailyWeeks.get(rosterId) ?? []), { week: w, ...detail }])
     }
+    // Each team's category totals over the period: what a roto chop ranks. Bench/IR never count, as for points.
+    const periodStats = new Map<string, TeamStatTotals>()
     for (const r of active) {
       if (periodWeeks === 1) {
         const s = await scoreRosterForWeek({ leagueId: season.leagueId, rosterId: r.id, week, seasonYear: season.season, includeBench: true, collectPlayerPoints: true, collectDailyBestBallDetail: true })
+        periodStats.set(r.id, s.statTotals ?? {})
         points.set(r.id, s.points)
         if (typeof s.benchPoints === 'number') benchPoints.set(r.id, s.benchPoints)
         playerPoints.set(r.id, s.playerPoints ?? [])
@@ -258,8 +265,10 @@ export async function runNativeGuillotineWeek(
       let total = 0
       let bench: number | null = null
       const perWeek: Array<{ week: number; playerPoints: Array<{ playerId: string; points: number; isStarter: boolean }> }> = []
+      const weekStats: TeamStatTotals[] = []
       for (const w of periodWeekList) {
         const s = await scoreRosterForWeek({ leagueId: season.leagueId, rosterId: r.id, week: w, seasonYear: season.season, includeBench: true, collectPlayerPoints: true, collectDailyBestBallDetail: true })
+        weekStats.push(s.statTotals ?? {})
         keepDaily(r.id, w, s.dailyBestBall)
         total += s.points
         if (typeof s.benchPoints === 'number') bench = (bench ?? 0) + s.benchPoints
@@ -268,6 +277,15 @@ export async function runNativeGuillotineWeek(
       points.set(r.id, Math.round(total * 100) / 100)
       if (bench !== null) benchPoints.set(r.id, Math.round(bench * 100) / 100)
       weekPlayerPoints.set(r.id, perWeek)
+      // Two weeks of stats added BEFORE ranking: rates (FG%, ERA) are recomputed from the summed parts.
+      periodStats.set(r.id, accumulateTeamTotals(weekStats))
+    }
+    /*
+     * A roto chop: the surviving teams ranked category by category over the period, and that roto total is the
+     * team's score for the chop — lowest is chopped, ties go to the league's tiebreak order as for points.
+     */
+    if (rotoCategories) {
+      for (const [id, row] of rotoPeriodTotals(periodStats, rotoCategories)) points.set(id, row.total)
     }
 
     // Into the engine's id space. A team that cannot be placed would silently escape the chop.
@@ -334,7 +352,12 @@ export async function runNativeGuillotineWeek(
      * else: the handler re-scores and re-seats each week on its own and adds both deltas to the period
      * score the chop used, so a correction to either week moves the period total.
      */
-    try {
+    /*
+     * ⚠ NOT FOR A ROTO CHOP. The correction handler adds each corrected player's FANTASY-POINT delta to the
+     * period score, which on a roto total would mix two units. A roto period is decided on the stats as they
+     * stand past the correction window (the pre-chop refresh above), and is not corrected after it.
+     */
+    if (!rotoCategories) try {
       await recordGuillotineCorrectionBaseline({
         seasonId: season.id,
         leagueId: season.leagueId,

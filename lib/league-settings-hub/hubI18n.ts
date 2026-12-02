@@ -982,6 +982,8 @@ const ES: Record<string, string> = {
   'Best record is the top seed; points for breaks ties': 'El mejor récord es el primer sembrado; los puntos a favor desempatan',
   'Points for only': 'Solo puntos a favor',
   'Most points scored is the top seed, whatever the record': 'Quien más puntos anota es el primer sembrado, sea cual sea su récord',
+  'Cumulative points': 'Puntos acumulados',
+  'Total points scored decides the standings and the seeds, whatever the record': 'El total de puntos anotados decide la clasificación y los sembrados, sea cual sea el récord',
   'Division winners first': 'Ganadores de división primero',
   'Each division winner is seeded ahead of the wild cards': 'Cada ganador de división va por delante de los comodines',
   'Consolation bracket': 'Cuadro de consolación',

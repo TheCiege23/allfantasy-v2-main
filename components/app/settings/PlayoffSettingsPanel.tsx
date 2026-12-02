@@ -57,7 +57,7 @@ type EditablePlayoffForm = {
  */
 export const SEEDING_RULES = [
   { value: 'standard_standings', label: 'Record, then points for' },
-  { value: 'points_only', label: 'Points for only' },
+  { value: 'points_only', label: 'Cumulative points (season total)' },
   { value: 'division_winners_first', label: 'Division winners first' },
 ] as const
 

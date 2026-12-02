@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma'
 import { SCORING_STAT_LABELS } from '@/lib/commissioner-settings/scoringStatLabels'
+import { leagueHasNoPlayoffs } from '@/lib/playoff-settings/noPlayoffFormats'
 import type {
   LeagueScoringRule,
   LeagueSettingEntry,
@@ -97,7 +98,7 @@ export async function readLeagueSettingsSnapshot(leagueId: string): Promise<Leag
    */
   const league = await prisma.league.findFirst({
     where: { id: leagueId },
-    select: { name: true, settings: true, platform: true, platformLeagueId: true, sport: true },
+    select: { name: true, settings: true, platform: true, platformLeagueId: true, sport: true, leagueType: true, leagueVariant: true, guillotineMode: true, isDynasty: true },
   })
   if (!league) return null
 
@@ -142,11 +143,17 @@ export async function readLeagueSettingsSnapshot(leagueId: string): Promise<Leag
       { label: 'Waiver type', value: titleize(waivers?.waiverType) },
       { label: 'FAAB budget', value: fmtMoney(waivers?.faabBudget ?? s?.faab_budget) },
     ]),
-    group('playoffs', 'Playoffs', 'How the season ends.', [
-      { label: 'Playoff teams', value: fmtNum(playoffs?.playoffTeams ?? s?.playoff_team_count) },
-      { label: 'Playoffs start', value: fmtNum(playoffs?.playoffStartWeek, '') , note: 'Week' },
-      { label: 'Trade deadline', value: fmtNum(commish?.tradeDeadlineWeek), note: 'Week' },
-    ]),
+    // Guillotine, Survivor and Big Brother end when one team is left; a stored playoff count is a leftover default.
+    leagueHasNoPlayoffs(league)
+      ? group('playoffs', 'How it ends', 'This league has no playoffs.', [
+          { label: 'Playoffs', value: 'None', note: 'The last team standing wins' },
+          { label: 'Trade deadline', value: fmtNum(commish?.tradeDeadlineWeek), note: 'Week' },
+        ])
+      : group('playoffs', 'Playoffs', 'How the season ends.', [
+          { label: 'Playoff teams', value: fmtNum(playoffs?.playoffTeams ?? s?.playoff_team_count) },
+          { label: 'Playoffs start', value: fmtNum(playoffs?.playoffStartWeek, '') , note: 'Week' },
+          { label: 'Trade deadline', value: fmtNum(commish?.tradeDeadlineWeek), note: 'Week' },
+        ]),
     group('draft', 'Draft', 'How this league drafts.', [
       { label: 'Draft type', value: titleize(draft?.draftType) },
     ]),

@@ -17,6 +17,7 @@
  *   faabOnChop            GuillotineEliminationEngine → redistributeChoppedFaab (./faabOnChop.ts)
  *   bestBall              scoringEngine.leagueIsBestBall → each team's best lineup (./guillotineBestBall.ts)
  *   periodWeeks           nativeGuillotineWeek → which weeks chop and how many weeks a score adds (./eliminationPeriods.ts)
+ *   chopScoring           nativeGuillotineWeek → a chop decided by fantasy points or by roto over the period (./rotoChop.ts)
  *
  * components/league/GuillotineFormatTab.tsx used to list ~25 settings, most of which nothing read
  * (AI toggles, "Chop Clock", "FAAB visible"…) and whose save always failed. It was deleted rather
@@ -30,6 +31,7 @@ import { DEFAULT_FAAB_ON_CHOP_PERCENT, FAAB_ON_CHOP_OPTIONS, isFaabOnChopPercent
 import { isChopListOrder, type ChopListOrder } from './chopListOrder'
 import { isFreeAgencyFromWeek } from './freeAgencyFromWeek'
 import { isTradesCloseAt } from './guillotineTradeRules'
+import type { ChopScoring } from './rotoChop'
 
 export type GuillotineRules = {
   teamsPerChop: number
@@ -73,6 +75,11 @@ export type GuillotineRules = {
    * every commissioner. Stored in League.settings (CHOP_LIST_ORDER_KEY); absent = chop zone on top.
    */
   chopListOrder: ChopListOrder
+  /**
+   * How a chop is decided: the period's fantasy points, or roto over the period's categories (NBA, MLB, NHL;
+   * ./rotoChop.ts). Stored as League.settings.guillotine_chop_scoring; absent = points. Fixed once a chop has happened.
+   */
+  chopScoring: ChopScoring
 }
 
 /** League.settings key for `aiRecapAuto`. Absent = on. */
@@ -265,6 +272,10 @@ export function normalizeGuillotineRulesPatch(
     const n = int(r.periodWeeks)
     if (n !== 1 && n !== 2) return { ok: false, error: { field: 'periodWeeks', message: 'An elimination period is one week or two.' } }
     out.periodWeeks = n
+  }
+  if ('chopScoring' in r) {
+    if (r.chopScoring !== 'points' && r.chopScoring !== 'roto') return { ok: false, error: { field: 'chopScoring', message: 'A chop is decided by points or by roto.' } }
+    out.chopScoring = r.chopScoring
   }
   if (Object.keys(out).length === 0) return { ok: false, error: { field: null, message: 'Nothing to save.' } }
   return { ok: true, value: out }

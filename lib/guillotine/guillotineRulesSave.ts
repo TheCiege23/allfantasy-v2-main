@@ -17,6 +17,7 @@ import { hasGuillotineAiRecapPlan } from './weeklyRecap'
 import { canChangeGuillotineBestBall, GUILLOTINE_BEST_BALL_KEY, readGuillotineBestBall } from './guillotineBestBall'
 import { checkLeagueBestBallPool } from '@/lib/bestball/leaguePoolCheck'
 import { isPeriodEndWeek, PERIOD_WEEKS_KEY, readPeriodWeeks, supportsTwoWeekPeriods } from './eliminationPeriods'
+import { CHOP_SCORING_KEY, readChopScoring, ROTO_PRESET_KEY, rotoChopCategoryLabels, supportsRotoChops } from './rotoChop'
 import { CHOP_LIST_ORDER_KEY, DEFAULT_CHOP_LIST_ORDER, readChopListOrder } from './chopListOrder'
 import { FREE_AGENCY_FROM_WEEK_KEY, readFreeAgencyFromWeek } from './freeAgencyFromWeek'
 import { readGuillotineTrades, syncGuillotineTradeClose, writeGuillotineTradeRules } from './guillotineTrades'
@@ -46,6 +47,10 @@ export type GuillotineRulesView = {
   bestBallLocked: boolean
   /** Two-week elimination periods can be chosen (MLB only, ./eliminationPeriods.ts). */
   periodWeeksAvailable: boolean
+  /** Roto chops can be chosen: the sport has a category engine (NBA, MLB, NHL; ./rotoChop.ts). */
+  rotoChopAvailable: boolean
+  /** The categories a roto chop ranks by, for the page to list ("PTS · REB · AST …"). */
+  rotoChopCategories: string[]
   /** The viewer can change the AF Commissioner fields — the same check the save enforces. */
   canEditPaid: boolean
   /** The viewer's plan includes Chimmy recaps (AF Pro or AF Commissioner), so `aiRecapAuto` takes effect. */
@@ -99,12 +104,16 @@ export async function readGuillotineRules(leagueId: string, userId: string): Pro
       freeAgencyFromWeek: readFreeAgencyFromWeek(settings),
       tradesAllowed: readGuillotineTrades(settings).tradesAllowed,
       tradesCloseAtTeamsLeft: readGuillotineTrades(settings).tradesCloseAtTeamsLeft,
+      chopScoring: readChopScoring(settings),
     },
     startWeek: config.eliminationStartWeek,
     seasonWeeks,
     endgameLocked,
     // A league already on two weeks keeps the control, so it can always be put back to one.
     periodWeeksAvailable: supportsTwoWeekPeriods(sport) || readPeriodWeeks(settings) === 2,
+    // A league already on roto keeps the control, so it can always be put back to points.
+    rotoChopAvailable: supportsRotoChops(sport) || readChopScoring(settings) === 'roto',
+    rotoChopCategories: rotoChopCategoryLabels({ [CHOP_SCORING_KEY]: 'roto', [ROTO_PRESET_KEY]: settings[ROTO_PRESET_KEY] }, sport),
     bestBallLocked: !canChangeGuillotineBestBall(league),
     canEditPaid,
     aiRecapAvailable,
@@ -151,6 +160,18 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
     }
   }
 
+  /*
+   * Roto chops (./rotoChop.ts): only where the sport has categories, and fixed once a chop has happened — a
+   * season chopped half on points and half on roto has no single standing to explain.
+   */
+  if (patch.chopScoring !== undefined && patch.chopScoring !== current.rules.chopScoring) {
+    if (current.endgameLocked) {
+      return { ok: false, status: 409, error: 'The first chop has happened, so how chops are decided is fixed for this season.', field: 'chopScoring' }
+    }
+    if (patch.chopScoring === 'roto' && !current.rotoChopAvailable) {
+      return { ok: false, status: 400, error: 'Roto chops are available for basketball, baseball and hockey leagues.', field: 'chopScoring' }
+    }
+  }
   if (patch.bestBall !== undefined && patch.bestBall !== current.rules.bestBall && current.bestBallLocked) {
     return {
       ok: false,
@@ -200,7 +221,7 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
     }
   }
 
-  const { endgame, aiRecapAuto, faabOnChop, faabOnChopPercent, bestBall, periodWeeks, chopListOrder, freeAgencyFromWeek, tradesAllowed, tradesCloseAtTeamsLeft, ...configPatch } = patch
+  const { endgame, aiRecapAuto, faabOnChop, faabOnChopPercent, bestBall, periodWeeks, chopListOrder, freeAgencyFromWeek, tradesAllowed, tradesCloseAtTeamsLeft, chopScoring, ...configPatch } = patch
   if (Object.keys(configPatch).length > 0) {
     const row = await prisma.guillotineLeagueConfig.findUnique({ where: { leagueId }, select: { id: true } })
     if (row) {
@@ -230,13 +251,14 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
   const faabChanged = faabOnChop !== undefined && faabOnChop !== current.rules.faabOnChop
   const bestBallChanged = bestBall !== undefined && bestBall !== current.rules.bestBall
   const periodChanged = periodWeeks !== undefined && periodWeeks !== current.rules.periodWeeks
+  const chopScoringChanged = chopScoring !== undefined && chopScoring !== current.rules.chopScoring
   const listOrderChanged = chopListOrder !== undefined && chopListOrder !== current.rules.chopListOrder
   const faabPercentChanged = faabOnChopPercent !== undefined && faabOnChopPercent !== current.rules.faabOnChopPercent
   const freeAgencyChanged = freeAgencyFromWeek !== undefined && freeAgencyFromWeek !== current.rules.freeAgencyFromWeek
   const tradesChanged =
     (tradesAllowed !== undefined && tradesAllowed !== current.rules.tradesAllowed) ||
     (tradesCloseAtTeamsLeft !== undefined && tradesCloseAtTeamsLeft !== current.rules.tradesCloseAtTeamsLeft)
-  if (endgameChanged || recapChanged || faabChanged || faabPercentChanged || bestBallChanged || periodChanged || listOrderChanged || freeAgencyChanged || tradesChanged) {
+  if (endgameChanged || recapChanged || faabChanged || faabPercentChanged || bestBallChanged || periodChanged || listOrderChanged || freeAgencyChanged || tradesChanged || chopScoringChanged) {
     // League.settings is shared by every settings writer: take the row lock (as chop rules do).
     const conflict = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM leagues WHERE id = ${leagueId} FOR UPDATE`
@@ -268,6 +290,11 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
       if (periodChanged) {
         if (periodWeeks === 2) settings[PERIOD_WEEKS_KEY] = 2
         else delete settings[PERIOD_WEEKS_KEY]
+      }
+      // Points is the default: the key is removed rather than stored.
+      if (chopScoringChanged) {
+        if (chopScoring === 'roto') settings[CHOP_SCORING_KEY] = 'roto'
+        else delete settings[CHOP_SCORING_KEY]
       }
       await tx.league.update({
         where: { id: leagueId },
