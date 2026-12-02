@@ -28,12 +28,16 @@ const ticked = (testId: string) => {
   return el.querySelector('[aria-checked]')?.getAttribute('aria-checked') === 'true'
 }
 
+// The period is a 1-4 week picker since 2026-12-02: the pressed button is the chosen length.
+const periodPressed = (n: number) => screen.getByTestId(`g30-guillotine-period-${n}`).getAttribute('aria-pressed') === 'true'
+
 afterEach(cleanup)
 
 describe('Guilly sport defaults in the wizard', () => {
-  it('MLB: both boxes start ticked', () => {
+  it('MLB: starts on two-week periods with roto chops ticked', () => {
     render(<LeagueBasicsStep state={guilly({ sport: 'MLB' })} onChange={vi.fn()} fieldErrors={null} />)
-    expect(ticked('g30-guillotine-two-week-periods')).toBe(true)
+    expect(periodPressed(2)).toBe(true)
+    expect(periodPressed(1)).toBe(false)
     expect(ticked('g30-guillotine-roto-chops')).toBe(true)
   })
 
@@ -44,9 +48,10 @@ describe('Guilly sport defaults in the wizard', () => {
     expect(onChange).toHaveBeenCalledWith({ guillotineRotoChops: false })
   })
 
-  it('[control] NFL: two-week periods unticked, and no roto box (no categories)', () => {
+  it('[control] NFL: one-week periods, and no roto box (no categories)', () => {
     render(<LeagueBasicsStep state={guilly({ sport: 'NFL' })} onChange={vi.fn()} fieldErrors={null} />)
-    expect(ticked('g30-guillotine-two-week-periods')).toBe(false)
+    expect(periodPressed(1)).toBe(true)
+    expect(periodPressed(2)).toBe(false)
     expect(screen.queryByTestId('g30-guillotine-roto-chops')).toBeNull()
   })
 

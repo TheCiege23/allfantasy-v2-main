@@ -118,7 +118,7 @@ export async function readGuillotineRules(leagueId: string, userId: string): Pro
     seasonWeeks,
     endgameLocked,
     // A league already on two weeks keeps the control, so it can always be put back to one.
-    periodWeeksAvailable: supportsTwoWeekPeriods(sport) || readPeriodWeeks(settings) === 2,
+    periodWeeksAvailable: supportsTwoWeekPeriods(sport) || readPeriodWeeks(settings) > 1,
     byeDayAvailable: supportsByeDay(sport),
     // A league already on roto keeps the control, so it can always be put back to points.
     rotoChopAvailable: supportsRotoChops(sport) || readChopScoring(settings) === 'roto',
@@ -166,8 +166,8 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
     if (current.endgameLocked) {
       return { ok: false, status: 409, error: 'The first chop has happened, so the elimination period is fixed for this season.', field: 'periodWeeks' }
     }
-    if (patch.periodWeeks === 2 && !current.periodWeeksAvailable) {
-      return { ok: false, status: 400, error: 'Two-week elimination periods are not available for this league.', field: 'periodWeeks' }
+    if (patch.periodWeeks != null && patch.periodWeeks > 1 && !current.periodWeeksAvailable) {
+      return { ok: false, status: 400, error: 'Multi-week elimination periods are not available for this league.', field: 'periodWeeks' }
     }
   }
 
@@ -259,7 +259,7 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
     }
     const deadWeek = Object.keys(calendar.advanced.overrides).map(Number).find((w) => !isPeriodEndWeek(w, calendar.startWeek, calendar.periodWeeks))
     if (deadWeek != null) {
-      return { ok: false, status: 400, error: `Week ${deadWeek} has its own chop count under Chop rules, and with two-week periods only the second week of a period can chop. Move or clear it first.`, field: 'periodWeeks' }
+      return { ok: false, status: 400, error: `Week ${deadWeek} has its own chop count under Chop rules, and with multi-week periods only the last week of a period can chop. Move or clear it first.`, field: 'periodWeeks' }
     }
     const fit = teamCount > 0 ? guillotineCalendarFit(calendar) : null
     if (fit && !fit.fits) {
@@ -336,7 +336,7 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
       }
       // One week is the default: the key is removed rather than stored, so the league reads as before.
       if (periodChanged) {
-        if (periodWeeks === 2) settings[PERIOD_WEEKS_KEY] = 2
+        if (periodWeeks > 1) settings[PERIOD_WEEKS_KEY] = periodWeeks
         else delete settings[PERIOD_WEEKS_KEY]
       }
       // Stored either way (off is a choice, not the absence of one): ./byeDay.ts.
