@@ -319,4 +319,4 @@
 
 /* Players list (polish pass, 2026-12-02): the AF badge beside a projection kept the workspace's 44px minimum width
    and was cut off at the list's right edge on a phone. It keeps the 44px tap height. */
-.nl-workspace .rdp-pts-cell button[data-testid=af-crest-button] { min-width: 28px; }
+.nl-workspace[data-format=redraft] .rdp-pts-cell button[data-testid=af-crest-button] { min-width: 28px; }
