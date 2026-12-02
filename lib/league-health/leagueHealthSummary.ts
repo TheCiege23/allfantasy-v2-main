@@ -8,6 +8,7 @@ import { getLeagueManagerHealth } from '@/lib/commissioner-hub/managerHealth'
 import { resolveHubHealthScore } from '@/lib/core-app/commissioner/healthScore'
 import { checklistFormat, nativeSeasonPhase } from '@/lib/commissioner/weeklyChecklistService'
 import { lineupSetsItself } from '@/lib/guillotine/guillotineBestBall'
+import { guillotineHealthAlerts, loadGuillotineHealthSignals } from '@/lib/guillotine/guillotineHealthSignals'
 import { readOrphanTeamCounts } from '@/lib/commissioner-workspace/rosterReads'
 import { managersToCheck, type CommishHealthSource, type CommishHealthSummary } from '@/lib/league-media/redraftDeck'
 
@@ -63,7 +64,9 @@ export async function buildLeagueHealthSummary(leagueId: string, viewerUserId: s
     }
   }
 
-  const [snapshots, managerHealth, teams] = await Promise.all([
+  // A Guilly league's own problems (2026-12-02): a stuck chop, unpaid FAAB, chopped teams still holding players.
+  const guillotine = native && (league.leagueType === 'guillotine' || league.guillotineMode === true)
+  const [snapshots, managerHealth, teams, guillotineSignals] = await Promise.all([
     getCommissionerHubHealthForUser(viewerUserId, [
       {
         id: league.id,
@@ -80,7 +83,9 @@ export async function buildLeagueHealthSummary(leagueId: string, viewerUserId: s
     prisma.leagueTeam
       .findMany({ where: { leagueId }, select: { teamName: true, ownerName: true, claimedByUserId: true } })
       .catch(() => [] as Array<{ teamName: string | null; ownerName: string | null; claimedByUserId: string | null }>),
+    guillotine ? loadGuillotineHealthSignals(leagueId) : Promise.resolve(null),
   ])
+  const alerts = guillotineSignals ? guillotineHealthAlerts(leagueId, guillotineSignals) : []
 
   const snapshot = snapshots.find((s) => s.leagueId === leagueId) ?? null
   const resolved = resolveHubHealthScore({ snapshot, unread: false, activityStale: false, staleDays: 0 })
@@ -116,5 +121,6 @@ export async function buildLeagueHealthSummary(leagueId: string, viewerUserId: s
         : { available: false, reason: resolved.available ? 'Not enough data to score this league yet.' : resolved.reason },
     managers: managerHealth ? managersToCheck(managerHealth.rows, excludeNames, new Date(), { lineupsSetThemselves }) : [],
     managersRead: Boolean(managerHealth && managerHealth.rows.length > 0),
+    ...(alerts.length ? { alerts } : {}),
   }
 }

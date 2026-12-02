@@ -215,6 +215,28 @@ export function LeagueHealthCard({ leagueId, imported = false, currentWeek, trad
         </div>
       )}
 
+      {summary?.alerts?.length ? (
+        <div className="af-lsh-health-section" data-testid="hub-health-alerts">
+          <h3>{t('Needs attention')}</h3>
+          <div className="af-lsh-list">
+            {summary.alerts.map((a) => (
+              <div className="af-lsh-row af-lsh-health-check" key={a.id} data-status="todo" data-testid={`hub-health-alert-${a.id}`}>
+                <span className="af-lsh-health-mark" aria-hidden>!</span>
+                <span className="af-lsh-row-copy">
+                  <span>{t(a.text)}</span>
+                  <span>{t(a.detail)}</span>
+                </span>
+                {a.href ? (
+                  <a className="af-lsh-btn" data-size="sm" href={a.href} aria-label={`${t('Open')}: ${a.text}`}>
+                    <ArrowRight size={15} aria-hidden />
+                  </a>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
       <div className="af-lsh-health-section" data-testid="hub-health-managers">
         <h3>{t('Managers to check on')}</h3>
         {summary === undefined ? (

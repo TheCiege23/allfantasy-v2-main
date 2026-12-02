@@ -1,4 +1,6 @@
 import type { UserLeague } from '@/app/dashboard/types'
+import { isBestBallSettings } from '@/lib/core-app/lineupMode'
+import { readGuillotineTrades } from '@/lib/guillotine/guillotineTradeRules'
 import { prisma } from '@/lib/prisma'
 import { isSeatPlaceholderUserId } from '@/lib/orphan-ai-manager/orphan-platform-ids'
 import { readEliminatedTeamsByLeague } from '@/lib/guillotine/eliminatedTeams'
@@ -619,10 +621,17 @@ export function buildCommissionerHealthSnapshot(
   const liveRosters = eliminated?.size ? rosters.filter((roster) => !(roster.id && eliminated.has(roster.id))) : rosters
   const liveTeamCount = Math.max(0, teamCount - (rosters.length - liveRosters.length))
   const requiredStarters = readRequiredStarterCount(league)
-  const missedLineups = countMissedLineups(liveRosters, requiredStarters)
+  const guillotine = String(league.leagueType ?? '').toLowerCase() === 'guillotine'
+  /*
+   * ⚠ BEST BALL SETS EVERY LINEUP ITSELF (2026-12-02), so a lineup nobody submitted is not a missed one — the
+   * manager list already said so (leagueHealthSummary.ts), while the score underneath still counted them.
+   */
+  const lineupsSetThemselves = isBestBallSettings(league.settings)
+  const missedLineups = lineupsSetThemselves ? 0 : countMissedLineups(liveRosters, requiredStarters)
   const inactiveTeams = liveRosters.filter((roster) => isRosterInactive(roster, now)).length
-  const injuredStarters = countInjuredStarters(rosters)
-  const projectionSignals = countProjectionSignals(rosters)
+  // The live teams only: a chopped team's injured starters are not the league's problem (2026-12-02).
+  const injuredStarters = countInjuredStarters(liveRosters)
+  const projectionSignals = countProjectionSignals(liveRosters)
   const activeManagers = Math.max(0, liveTeamCount - inactiveTeams)
   const lineupSubmissionRate = clampPct(liveTeamCount > 0 ? (liveTeamCount - missedLineups) / liveTeamCount : 1)
   const projectionCoveragePct = projectionSignals.starters > 0
@@ -664,6 +673,8 @@ export function buildCommissionerHealthSnapshot(
     collusionComplaints: disputes.collusionComplaints,
     departureSignals: disputes.departureSignals,
     playoffTeams: positiveInt(league.playoffTeams, Math.ceil(teamCount / 2)),
+    // A Guilly league trades only when its commissioner turns trades on (lib/guillotine/guillotineTrades.ts).
+    ...(guillotine && !readGuillotineTrades(league.settings).tradesAllowed ? { tradesDisabled: true } : {}),
     waiverType: String(league.waiverType ?? settings.waiverType ?? settings.waiver_type ?? 'rolling'),
     tradeReviewProcess,
   }
