@@ -4,9 +4,9 @@ import 'server-only'
  * The taxi move rules (./taxiMoveRules.ts) against the league's rows: the settings panel's read and
  * save, the check both lineup saves run, and the promotion log "once promoted cannot return" reads.
  *
- * WHERE IT APPLIES: native dynasty-family leagues whose commissioner switched enforcement on while
- * the league owner holds AF Commissioner (`ownerHasAfCommissionerPlan`). A lapsed plan stops the
- * enforcement; the rules stay stored. A commissioner override is never refused.
+ * WHERE IT APPLIES: every native dynasty-family league, unless its commissioner switched enforcement off
+ * (owner's decision, 2026-12-02: free, and on by default — ./taxiMoveRules.ts). A commissioner override is
+ * never refused.
  *
  * THE PROMOTION LOG is a `RedraftRosterMoveHistory` row per save that promoted anyone, with
  * `moveSummary = 'taxi_promotion'` and the player ids in `metadata.playerIds`: an existing table, so
@@ -19,8 +19,6 @@ import { getEffectiveTaxiSettings } from './TaxiSettingsService'
 import { upsertDynastyConfig } from '@/lib/dynasty-core/DynastySettingsService'
 import { isDynastyFamilyLeague } from '@/lib/redraft/offseason/carryDynastyRosters'
 import { resolveWriteAuthority } from '@/lib/league/write-authority'
-import { hasAfCommissionerPlan } from '@/lib/entitlements/afCommissionerPlan'
-import { ownerHasAfCommissionerPlan } from '@/lib/stat-corrections/applyStatCorrections'
 import { readTaxiAutoPlaceRookies, TAXI_AUTO_PLACE_ROOKIES_KEY } from '@/lib/redraft/offseason/placeDraftedRookiesOnTaxi'
 import { executeLeagueSettingsPatch } from '@/lib/league/execute-league-settings-patch'
 import { diffRuleSnapshots } from '@/lib/league-rules-explainer/changeKeys'
@@ -34,6 +32,8 @@ import {
   diffTaxiSquad,
   normalizeTaxiLockBehavior,
   readTaxiRulesEnforced,
+  readTaxiRulesExplicit,
+  effectiveTaxiMoveRules,
   taxiMoveIssues,
   taxiSeasonPhase,
   TAXI_RULES_ENFORCED_KEY,
@@ -104,22 +104,17 @@ export async function readTaxiRulesView(
   const league = await loadLeague(leagueId)
   if (!league) return null
   if (!applies(league)) return { applies: false }
-  const [rules, season, ownerEntitled, viewerEntitled] = await Promise.all([
-    loadRules(leagueId),
-    currentSeason(leagueId),
-    ownerHasAfCommissionerPlan(league.userId),
-    viewer.isCommissioner
-      ? prisma.appUser.findUnique({ where: { id: viewer.userId }, select: { id: true, email: true, username: true } }).then(hasAfCommissionerPlan)
-      : Promise.resolve(false),
-  ])
-  if (!rules) return { applies: false }
+  const [stored, season] = await Promise.all([loadRules(leagueId), currentSeason(leagueId)])
+  if (!stored) return { applies: false }
   const week = Math.max(1, season?.currentWeek ?? 1)
   return {
     applies: true,
-    rules,
+    // What is enforced: a league that never chose sees the open in-season / postseason switches it is held to.
+    rules: effectiveTaxiMoveRules(stored, league.settings),
     enforced: readTaxiRulesEnforced(league.settings),
-    ownerEntitled,
-    canEdit: viewer.isCommissioner && viewerEntitled,
+    // Free since 2026-12-02: kept for the panel's shape, always true.
+    ownerEntitled: true,
+    canEdit: viewer.isCommissioner,
     isCommissioner: viewer.isCommissioner,
     maxYears: readTaxiMaxYears(league.settings),
     autoPlaceRookies: readTaxiAutoPlaceRookies(league.settings),
@@ -135,9 +130,8 @@ export async function readTaxiRulesView(
 export async function loadTaxiEnforcement(leagueId: string): Promise<{ rules: TaxiMoveRules; season: NonNullable<Awaited<ReturnType<typeof currentSeason>>> | null } | null> {
   const league = await loadLeague(leagueId)
   if (!league || !applies(league) || !readTaxiRulesEnforced(league.settings)) return null
-  if (!(await ownerHasAfCommissionerPlan(league.userId))) return null
   const [rules, season] = await Promise.all([loadRules(leagueId), currentSeason(leagueId)])
-  return rules ? { rules, season } : null
+  return rules ? { rules: effectiveTaxiMoveRules(rules, league.settings), season } : null
 }
 
 /** Players this owner has promoted off a taxi squad in this league, in any season. */
@@ -266,8 +260,6 @@ export type TaxiRulesSaveBody = {
   startupTaxiRounds?: unknown
 }
 
-const PLAN_FIELDS = ['enforced', 'lockAfterWeek', 'promotionDeadlineWeek', 'lockBehavior', 'inSeasonMoves', 'postseasonMoves'] as const
-
 const weekOrNull = (v: unknown): number | null | undefined | 'bad' => {
   if (v === undefined) return undefined
   if (v === null || v === '') return null
@@ -276,8 +268,7 @@ const weekOrNull = (v: unknown): number | null | undefined | 'bad' => {
 }
 
 /**
- * Commissioner only (the caller checks the role). The move rules are AF Commissioner; max seasons
- * on taxi is not, because it applies to every league by default.
+ * Commissioner only (the caller checks the role). Every rule is free since 2026-12-02 (taxiMoveRules.ts).
  */
 export async function saveTaxiRules(
   leagueId: string,
@@ -289,10 +280,6 @@ export async function saveTaxiRules(
   if (!applies(league)) return { ok: false, status: 400, error: 'Taxi rules apply to dynasty leagues that play on AllFantasy.' }
   if (body.maxYears !== undefined && body.maxYears !== null && !(TAXI_MAX_YEARS_CHOICES as readonly unknown[]).includes(body.maxYears)) {
     return { ok: false, status: 400, error: 'Seasons on the taxi squad is 1 to 5, or no limit.' }
-  }
-  if (PLAN_FIELDS.some((k) => body[k] !== undefined)) {
-    const user = await prisma.appUser.findUnique({ where: { id: userId }, select: { id: true, email: true, username: true } })
-    if (!hasAfCommissionerPlan(user)) return { ok: false, status: 402, error: 'Taxi move rules are part of AF Commissioner.' }
   }
 
   const lockAfterWeek = weekOrNull(body.lockAfterWeek)
@@ -329,7 +316,11 @@ export async function saveTaxiRules(
   }
 
   const merge: Record<string, unknown> = {}
-  if (typeof body.enforced === 'boolean' && body.enforced !== readTaxiRulesEnforced(league.settings)) merge[TAXI_RULES_ENFORCED_KEY] = body.enforced
+  // Written whenever it is sent and not yet stored, too: a commissioner who saves the rules has chosen them, so
+  // every rule they saw is then enforced as saved (taxiMoveRules.ts, `effectiveTaxiMoveRules`).
+  if (typeof body.enforced === 'boolean' && (body.enforced !== readTaxiRulesEnforced(league.settings) || readTaxiRulesExplicit(league.settings) === null)) {
+    merge[TAXI_RULES_ENFORCED_KEY] = body.enforced
+  }
   if (body.maxYears !== undefined) {
     const choice = body.maxYears as number | null
     if (choice !== readTaxiMaxYears(league.settings)) merge[TAXI_MAX_YEARS_KEY] = storedTaxiMaxYears(choice)
