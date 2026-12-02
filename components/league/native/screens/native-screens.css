@@ -818,3 +818,15 @@ li[data-row-swap] > .nls-lrow:hover { background: var(--raised); }
 .nls-offer-status[data-tone=good] { color: var(--good); }
 .nls-offer-status[data-tone=bad] { color: var(--bad); }
 .nls-offer-status[data-tone=warn] { color: var(--warn); }
+
+/*
+ * Team screen rows on a phone (polish pass, 2026-12-02). The Locked pill drew as a 98x44 button at 14px and squeezed
+ * names to "Avery Li…": it is a small label now, and a name wraps to a second line instead of being cut off. The
+ * "Bye 13" tag wrapped every row with a game to a third line; the bye week itself still shows its BYE badge.
+ */
+@container (max-width: 560px) {
+  /* A disabled label, not a control: the workspace's 44px touch target (native-league.css) does not apply. */
+  .nl-workspace .nls-lrow .nls-lock-pill, .nls-lrow .nls-lock-pill { min-height: 0; min-width: 0; height: 24px; padding: 0 8px; font-size: 11px; }
+  .nls-lrow .nls-namebtn { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
+  .nls-lrow .nls-bye { display: none; }
+}
