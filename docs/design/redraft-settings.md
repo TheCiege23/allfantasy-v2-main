@@ -1,5 +1,10 @@
 # Redraft League Settings — "how your season works" (wave-2 A5)
 
+> **Retired 2026-12-02.** The League Settings list and Commissioner center this note styles were removed: every
+> setting now lives in the Settings hub (`components/league-settings/hub/`), which has one dark look in every
+> format. `redraft-settings.css`, `lib/league-media/redraftSettings.ts` and the `/e2e/redraft-league/settings`
+> harness went with them. Kept for the record.
+
 The League Settings page of a **native redraft** league on `/league/[id]`, restyled on the redraft identity
 tokens ([`redraft-identity.md`](./redraft-identity.md)). Approved mock: `Settings.dc.html` (with
 `Main.dc.html` for the overall language). Every other league type renders the page unchanged.

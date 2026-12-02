@@ -136,17 +136,6 @@ export type BuildSettingsHomeInput = {
 
 const LOADING = '…'
 
-/**
- * Values longer than this sit UNDER their label on a phone instead of beside it (the row renders
- * `data-layout="stacked"`; league-settings-home.css applies it below 480px). Short values stay
- * right-aligned like Sleeper. Nothing is ever truncated: a long value wraps.
- */
-const LONG_SETTINGS_VALUE_CHARS = 24
-
-export function isLongSettingsValue(value: string | null | undefined): boolean {
-  return String(value ?? '').length > LONG_SETTINGS_VALUE_CHARS
-}
-
 function settingsRecord(settings: unknown): Record<string, unknown> {
   return settings && typeof settings === 'object' && !Array.isArray(settings) ? (settings as Record<string, unknown>) : {}
 }
