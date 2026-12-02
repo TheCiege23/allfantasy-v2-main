@@ -21,6 +21,7 @@ import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { resolveLeagueMembership } from '@/lib/league-access'
 import {
+  draftFormatKeyForLeague,
   getSettingsTabDraftTypesForFormat,
   getSettingsTabExecutionModes,
   getRookiePickOrderMethods,
@@ -74,6 +75,7 @@ export async function GET(
       id: true,
       userId: true,
       leagueType: true,
+      leagueVariant: true,
       isDynasty: true,
       settings: true,
     },
@@ -121,7 +123,7 @@ export async function GET(
       rookiePickOrderMethod: rookieMethod,
     },
     options: {
-      draftTypes: getSettingsTabDraftTypesForFormat(league.leagueType),
+      draftTypes: getSettingsTabDraftTypesForFormat(draftFormatKeyForLeague(league)),
       executionModes: getSettingsTabExecutionModes(),
       rookiePickOrderMethods: getRookiePickOrderMethods(),
     },
@@ -139,7 +141,7 @@ export async function PATCH(
 
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { id: true, userId: true, leagueType: true, isDynasty: true, settings: true },
+    select: { id: true, userId: true, leagueType: true, leagueVariant: true, isDynasty: true, settings: true },
   })
   if (!league) return NextResponse.json({ error: 'League not found' }, { status: 404 })
   if (!(await canCommissionerAct(leagueId, userId, 'league'))) {
@@ -163,11 +165,11 @@ export async function PATCH(
 
   if (typeof body.draftType === 'string' && body.draftType.trim().length > 0) {
     const next = body.draftType.trim().toLowerCase()
-    if (!isDraftTypeAllowedOnSettingsTab(league.leagueType, next)) {
+    if (!isDraftTypeAllowedOnSettingsTab(draftFormatKeyForLeague(league), next)) {
       return NextResponse.json(
         {
           error: `Draft type "${next}" is not available for ${league.leagueType} leagues.`,
-          allowed: getSettingsTabDraftTypesForFormat(league.leagueType),
+          allowed: getSettingsTabDraftTypesForFormat(draftFormatKeyForLeague(league)),
         },
         { status: 400 },
       )

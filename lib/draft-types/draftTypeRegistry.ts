@@ -83,7 +83,8 @@ export const DRAFT_TYPES_BY_LEAGUE_FORMAT: Record<DraftMatrixLeagueFormatId, rea
   salary_cap: ['auction'],
   big_brother: DRAFT_TYPES_BIG_BROTHER,
   // A redraft shell (lib/survivor-guillotine/createFit.ts), so redraft's matrix — the format engine
-  // resolves it the same way. The create catalog narrows what the wizard offers.
+  // resolves it the same way. The create catalog narrows what the wizard offers, and the settings tab
+  // drops linear (getSettingsTabDraftTypesForFormat): no Guilly league has one (owner, 2026-12-02).
   survivor_guillotine: DRAFT_TYPES_REDRAFT,
 }
 
@@ -576,6 +577,17 @@ export type RookiePickOrderMethod =
   | 'reverse_finish'
   | 'random'
 
+/**
+ * The format key the settings tab reads for a league row. A Survivor Guilly league is a redraft SHELL
+ * (`leagueType: 'redraft'`, `leagueVariant: 'survivor_guillotine'`), so its type alone would offer redraft's
+ * linear draft, which no Guilly league has (owner, 2026-12-02).
+ */
+export function draftFormatKeyForLeague(league: { leagueType?: string | null; leagueVariant?: string | null } | null | undefined): string | null {
+  if (!league) return null
+  if (String(league.leagueVariant ?? '').toLowerCase() === 'survivor_guillotine') return 'survivor_guillotine'
+  return league.leagueType ?? null
+}
+
 /** Concrete draft types that commissioners may select post-create for any format. */
 export function getSettingsTabDraftTypesForFormat(leagueFormat: string | null | undefined): DraftTypeId[] {
   const formatKey = String(leagueFormat ?? 'redraft').trim().toLowerCase() as DraftMatrixLeagueFormatId
@@ -598,7 +610,9 @@ export function getSettingsTabDraftTypesForFormat(leagueFormat: string | null | 
     // linear and auction are reachable from the settings tab so commissioners
     // can switch pick-order algorithms post-create or on year 2+.
     // Except Guilly, which has no linear draft (owner, 2026-12-02).
-    if (formatKey !== 'guillotine') merged.add('linear')
+    if (formatKey !== 'guillotine' && formatKey !== 'survivor_guillotine') merged.add('linear')
+    // Survivor Guilly's matrix is redraft's (a shell), so linear arrives from the registry: take it back out.
+    if (formatKey === 'survivor_guillotine') merged.delete('linear')
     if (formatKey !== 'salary_cap') {
       // salary_cap already has auction as its only create-time type; don't
       // double-add or change its canonical identity.

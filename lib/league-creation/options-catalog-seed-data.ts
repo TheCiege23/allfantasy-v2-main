@@ -195,7 +195,7 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
     c2c: ['snake', 'linear', 'auction', 'offline', 'auto'],
     // No linear for Guilly (owner, 2026-12-02): every redraft type except linear.
     guillotine: ['snake', 'auction', 'offline', 'auto'],
-    survivor_guillotine: ['snake', 'linear', 'auction', 'offline', 'auto'],
+    survivor_guillotine: ['snake', 'auction', 'offline', 'auto'],
     zombie: ['snake', 'offline', 'auto'],
     survivor: ['snake', 'linear', 'auction', 'offline', 'auto'],
     tournament: ['snake', 'linear', 'auction', 'offline', 'auto'],
