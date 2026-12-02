@@ -121,6 +121,12 @@ const VISIBLE_PLAYER_TABS = PLAYERS_TABS.filter((t) => t.id === 'trending' || t.
 
 type SortKey = 'projection' | 'adp' | 'stats'
 
+/** "Kenneth Walker III" → "K. Walker III"; one word stays whole. */
+function shortWireName(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  return parts.length < 2 ? name.trim() : `${parts[0]![0]}. ${parts.slice(1).join(' ')}`
+}
+
 /** Projection and stats sort high to low, ADP low to high; a player without the figure goes last. */
 export function sortPlayerRows<T extends { projectedPoints?: number | null; adp?: number | null; fantasyPointsPerGame?: number | null }>(rows: readonly T[], key: SortKey): T[] {
   const val = (p: T): number | null => {
@@ -555,7 +561,8 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
     settings && !faabLine ? waiverClaimTypeLabel(settings.waiverType) : null,
     faabLine,
     roster.priority != null ? `Priority ${roster.priority} of ${league.teamCount}` : null,
-    runLabel ? `Waivers run ${runLabel}` : null,
+    // The run time stays on one line: "Waivers run Wed 8:00 AM" wrapped "AM" to its own line on a phone (2026-12-02).
+    runLabel ? `Waivers run ${runLabel.replace(/ /g, '\u00a0')}` : null,
   ].filter(Boolean).join(' · ')
   const activeFilters = (experience !== 'all' ? 1 : 0) + (listTab === 'watchlist' ? 1 : 0)
   const lastRunOthers = history.filter((t) => !(roster.id && t.roster?.id === roster.id)).length
@@ -590,10 +597,11 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
       <div className="nls-toolbar" data-testid="players-toolbar">
         <Segmented label="Player list" value={listTab === 'watchlist' || listTab === 'claims' ? 'available' : listTab} onChange={setTab} options={VISIBLE_PLAYER_TABS} />
         {tab !== 'trending' ? (
+          // "Sort: …" so the control reads as a sort, not a heading beside "Claims" (polish pass, 2026-12-02).
           <select className="nls-weeksel" aria-label="Sort players by" value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)} data-testid="players-sort">
-            <option value="projection">Projection</option>
-            <option value="adp">ADP</option>
-            <option value="stats">Stats</option>
+            <option value="projection">Sort: Projection</option>
+            <option value="adp">Sort: ADP</option>
+            <option value="stats">Sort: Stats</option>
           </select>
         ) : (
           <Segmented label="Trend direction" value={trendDir} onChange={setTrendDir} options={[{ id: 'up', label: '↑ Adds' }, { id: 'down', label: '↓ Drops' }]} />
@@ -621,7 +629,8 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
       {/* The daily-sport week planner folds away (Sleeper pass 2): useful for streaming, not needed on every visit. */}
       {planner ? (
         <details className="nls-card" data-testid="players-week-planner">
-          <summary className="nls-label">Games this week</summary>
+          {/* The arrow says it opens: folded, it read as an empty box (polish pass, 2026-12-02). */}
+          <summary className="nls-label nls-fold-summary">Games this week</summary>
           <WeekPlannerCard planner={planner} offset={plannerOffset} onOffset={setPlannerOffset} />
         </details>
       ) : null}
@@ -700,7 +709,11 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
                                 name={p.name}
                                 refAttrs={openCard.refAttrs({ id: p.id, name: p.name, position: p.position, team: p.team, imageUrl: a.displayHeadshotUrl })}
                                 onOpen={(el) => openCard({ id: p.id, name: p.name, position: p.position, team: p.team, imageUrl: a.displayHeadshotUrl }, el)}
-                              >{p.name}</PlayerNameButton>
+                              >
+                                {/* Short on a phone, as the Matchup rows (polish pass, 2026-12-02: "Avery Lindq…"). */}
+                                <span className="nls-long">{p.name}</span>
+                                <span className="nls-short">{shortWireName(p.name)}</span>
+                              </PlayerNameButton>
                               <InjuryFlag status={p.injuryStatus} />
                             </strong>
                             <small>
@@ -734,7 +747,9 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
                         </div>
                         {/* The season's figures, each under its own label. On a phone the strip takes the row's full
                             width under the player; the rostered share joins it there, where its column is hidden. */}
-                        {strip.length || pct != null || lastWeekStat ? (
+                        {/* No stats to show: the rostered share goes under the projection instead of taking a second row
+                            to itself (polish pass, 2026-12-02: every row was ~140px on a phone for one number). */}
+                        {strip.length || lastWeekStat ? (
                           <span className="nls-pstats-wide" data-stats data-testid={`native-waivers-stats-${p.id}`}>
                             {lastWeekStat ? (
                               <span className="nls-pstat" data-last-week data-testid={`native-waivers-lastweek-${p.id}`}>
@@ -758,7 +773,10 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
                         ) : null}
                       </td>
                       <td data-hide="phone">{pct != null ? `${Math.round(pct)}%` : '—'}</td>
-                      <td data-proj>{fmt1(p.projectedPoints)}</td>
+                      <td data-proj>
+                        {fmt1(p.projectedPoints)}
+                        {pct != null && !(strip.length || lastWeekStat) ? <small className="nls-proj-rost" data-testid={`native-waivers-rost-${p.id}`}>{Math.round(pct)}% rost</small> : null}
+                      </td>
                       <td data-align="left" data-hide="phone">
                         {heldBy ? <span className="nls-chip">{heldBy}</span> : rowImmediate ? <span className="nls-chip" data-tone="good">Free agent</span> : <span className="nls-chip" data-tone="warn">Waivers{waiverDay ? ` · ${waiverDay}` : ''}</span>}
                       </td>
