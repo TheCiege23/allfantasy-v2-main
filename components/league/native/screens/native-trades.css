@@ -17,7 +17,9 @@
 
 .nls-trades-block { position: sticky; top: 12px; display: flex; flex-direction: column; gap: 12px; min-width: 0; padding-left: 20px; border-left: 1px solid var(--line2); }
 .nls-trades-block-empty { margin: 0; color: var(--muted); font-size: 13px; }
-.nls-block-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+/* Flex rather than grid (polish pass, 2026-12-02): an odd last tile grows into the row instead of leaving a hole. */
+.nls-block-tiles { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.nls-block-tiles > li { flex: 1 1 calc(50% - 4px); min-width: 0; }
 .nls-block-tile {
   --tile-tint: var(--line2);
   display: flex; flex-direction: column; width: 100%; min-height: 76px; overflow: hidden; padding: 0;
@@ -53,5 +55,23 @@
 @container (max-width: 720px) {
   .nls-trades-split { grid-template-columns: minmax(0, 1fr); }
   .nls-trades-block { position: static; padding-left: 0; padding-top: 16px; border-left: 0; border-top: 1px solid var(--line2); }
-  .nls-block-tiles { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .nls-block-tiles > li { flex-basis: 150px; }
 }
+
+/* Trade rows with faces (polish pass, 2026-12-02): open offers, pending and history draw both sides as the offer card does. */
+.nls-trade-row { display: block; padding: 0 0 12px; border-bottom: 1px solid var(--line); }
+.nls-trade-row:last-child { border-bottom: 0; }
+.nls-trade-row-head { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; }
+.nls-trade-row-head > span:first-child { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nls-trade-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.nls-trade-sides > div { min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface2); }
+.nls-trade-side-label { display: block; margin-bottom: 6px; color: var(--muted); font: 700 11px/1.25 var(--nl-mono, inherit); letter-spacing: .04em; text-transform: uppercase; overflow-wrap: anywhere; }
+.nls-trade-faces { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.nls-trade-faces > li { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; font-weight: 600; }
+.nls-trade-faces > li > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nls-trade-faces .nls-pavatar { flex: none; width: 26px; height: 26px; font-size: 11px; }
+.nls-trade-faces .nls-pavatar-crest-text { display: none; }
+.nls-trade-faces-more { color: var(--muted); font-size: 12px; }
+.nls-trade-faces .nls-pavatar-crest { width: 13px; height: 13px; right: -4px; bottom: -3px; padding: 1px; }
+.nls-trade-row-head > .nls-trade-row-who { white-space: normal; }
+.nls-trade-row-who > .nls-offer-status { display: block; margin-top: 2px; }
