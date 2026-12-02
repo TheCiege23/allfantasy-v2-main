@@ -197,7 +197,12 @@ async function writeRosterConfig(
       settings: toPrismaJsonInput({
         // Every older copy of the layout the league carries is rewritten to this save, so no reader can
         // prefer a stale one over the commissioner's edit (syncSavedLayoutCopies.ts).
-        ...syncSavedLayoutCopies(sport, currentSettings, latest.slots),
+        // 🛑 EXCEPT AN IMPORT, whose slots were READ FROM those copies: rewriting them changes nothing a
+        // reader needs and replaces the provider's own spelling. The in-place switch saves its layout this
+        // way before its undo snapshot, and its undo leaves the layout on the promise that only `roster` and
+        // the sport's config were written — so a rewrite here outlived the undo (2026-12-02,
+        // __tests__/league/convert-in-place-db.test.ts).
+        ...(actor.auditAction === 'import' ? currentSettings : syncSavedLayoutCopies(sport, currentSettings, latest.slots)),
         roster: {
           sport,
           leagueType,

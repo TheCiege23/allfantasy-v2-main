@@ -13,6 +13,11 @@ on:
       - 'lib/league/nativeConversionLookup.ts'
       - 'lib/league/leagueSeats.ts'
       - 'lib/league-creation/canonical/importedIdentityPlan.ts'
+      # The switch saves its roster layout through these, and readiness reads it back. #4394 changed the writer
+      # without running this check, and it went red on main unnoticed (2026-12-02).
+      - 'lib/roster-engine/UnifiedRosterConfigService.ts'
+      - 'lib/roster-engine/syncSavedLayoutCopies.ts'
+      - 'lib/league/importedLineupTemplate.ts'
       - 'prisma/schema.prisma'
       - '__tests__/league/convert-in-place-db.test.ts'
       - '.github/workflows/native-conversion-db.yml'
