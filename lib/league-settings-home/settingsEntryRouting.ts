@@ -37,6 +37,9 @@ export const SETTINGS_SUB_PAGE_IDS: readonly SettingsSubPageId[] = [
   'settings-lock',
   'score-adjustments',
   'survivor-tribes',
+  // Zombie (2026-12-02): its rules on League Setup, its week-to-week tools on the Commissioner Hub.
+  'zombie-rules',
+  'zombie-tools',
   'delete-league',
 ]
 

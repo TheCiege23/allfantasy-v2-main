@@ -527,6 +527,7 @@ export function rulesEditorFor(kind: HubKind): string {
   if (kind === 'guillotine') return 'guillotine-rules'
   if (kind === 'pirate') return 'pirate-rules'
   if (kind === 'survivor') return 'survivor-tribes'
+  if (kind === 'zombie') return 'zombie-rules'
   return 'format'
 }
 
@@ -956,6 +957,23 @@ export function dynastyToolLinks(leagueId: string): HubLink[] {
   ]
 }
 
+/**
+ * A Zombie league's game, run from the one Commissioner Hub (2026-12-02): each row opens its tool in place
+ * (`zombie-tools:<view>`). They lived in the Zombie app's "Commissioner" pop-up, /zombie/[id]/settings and
+ * /league/[id]/zombie-commissioner. Its rules are League Setup's "Zombie Rules" card.
+ */
+export function zombieToolLinks(inUniverse: boolean): HubLink[] {
+  return [
+    { label: 'Weekly status', description: 'Who turned, what settled, and anything held for you.', panel: 'zombie-tools:status', testid: 'hub-zombie-status' },
+    { label: 'Weekly updates', description: 'The week\u2019s story, posted to the league.', panel: 'zombie-tools:updates', testid: 'hub-zombie-updates' },
+    { label: 'Automation', description: 'What runs on its own, and when.', panel: 'zombie-tools:automation', testid: 'hub-zombie-automation' },
+    { label: 'Overrides', description: 'Pause the league, fix an infection, or release a held week.', panel: 'zombie-tools:overrides', testid: 'hub-zombie-overrides' },
+    { label: 'Audit log', description: 'Every infection, item and override, in order.', panel: 'zombie-tools:audit', testid: 'hub-zombie-audit' },
+    { label: 'Paid or free', description: 'Whether this league plays for money.', panel: 'zombie-tools:paid', testid: 'hub-zombie-paid' },
+    ...(inUniverse ? [{ label: 'Universe', description: 'The Zombie universe this league plays in.', panel: 'zombie-tools:universe', testid: 'hub-zombie-universe' }] : []),
+  ]
+}
+
 /** An imported league's Commissioner Hub: the league page's own tabs, and the Intelligence Hub. */
 export function IMPORTED_TOOL_LINKS(leagueId: string): HubLink[] {
   const id = encodeURIComponent(leagueId)
@@ -1237,6 +1255,11 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
       </div>
     )
   }
+  const zombieCard = data.kind === 'zombie' ? (
+    <Card id="zombie" title="Zombie" sub="Run the outbreak: the weekly status, updates, overrides and the audit log.">
+      <HubLinks links={zombieToolLinks(data.connected?.kind === 'zombie')} cb={cb} />
+    </Card>
+  ) : null
   const dynastyCard = data.dynastyTools ? (
     <Card id="dynasty" fold={sleeperLayout ? undefined : 'closed'} title="Dynasty tools" sub="Extra drafts, the War Room and league health.">
       <HubLinks links={dynastyToolLinks(data.leagueId)} cb={cb} />
@@ -1295,6 +1318,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
           <HubLinks links={SCHEDULE_LINKS.filter((l) => l.testid !== 'hub-edit-schedule')} cb={cb} />
           <HubLinks links={[activityLink(data.leagueId)]} cb={cb} />
         </Card>
+        {zombieCard}
         {dynastyCard}
         <Card id="rivalry" title="Rivalry Week" sub="Pick a week and pair each team with its biggest rival.">
           {slots?.rivalryWeek ?? null}
@@ -1345,6 +1369,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
       <Card id="season" title="Season controls" sub="Lineups, locks, members and points, for any team.">
         <HubLinks links={[...SEASON_LINKS, activityLink(data.leagueId)]} cb={cb} />
       </Card>
+      {zombieCard}
       {dynastyCard}
       {/*
         Below Season controls, one closed row each (2026-11-25, the simplify pass), as in League Setup:
