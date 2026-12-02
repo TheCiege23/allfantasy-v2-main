@@ -4,6 +4,7 @@ import '@/components/core-app/af-core.css'
 import './league-settings-home.css'
 
 import { useMemo, useState } from 'react'
+import { SettingsSaveScope, confirmDiscardIfDirty, useSaveScopeHandleRef } from './SettingsSaveScope'
 import type { SubPanelContext } from '@/app/league/[leagueId]/components/LeagueSettingsSubPanels'
 import type { SettingsSubPageId } from '@/lib/league-settings-home/buildLeagueSettingsHome'
 import { buildSetupDecisions } from '@/lib/league-settings-home/setupDecisions'
@@ -25,12 +26,18 @@ export function HubSetupDecisions({ ctx }: { ctx: SubPanelContext }) {
   const { sections, reload } = useLeagueSettingsHomeSections(ctx)
   const decisions = useMemo(() => buildSetupDecisions(sections), [sections])
   const [editing, setEditing] = useState<SettingsSubPageId | null>(null)
+  // The editor's save scope: Done, or "Change it" on another decision, asks before unsaved edits are dropped.
+  const scope = useSaveScopeHandleRef()
+  const leave = () => !editing || confirmDiscardIfDirty(scope.ref.current)
   const { language } = useOptionalLanguage()
   const t = (s: string) => hubText(language, s, null)
   return (
     <div className="af-lsh-setup-stack" data-testid="hub-setup-decisions">
       <div className="af-core af-lsh-setup-host">
-        <SetupDecisionsCard leagueId={ctx.league.id} decisions={decisions} onOpen={(target) => setEditing((cur) => (cur === target ? null : target))} />
+        <SetupDecisionsCard leagueId={ctx.league.id} decisions={decisions} onOpen={(target) => {
+            if (!leave()) return
+            setEditing((cur) => (cur === target ? null : target))
+          }} />
       </div>
       {editing ? (
         <div className="af-lsh-editor" data-testid="hub-setup-editor" data-panel={editing}>
@@ -42,6 +49,7 @@ export function HubSetupDecisions({ ctx }: { ctx: SubPanelContext }) {
               data-size="sm"
               data-variant="primary"
               onClick={() => {
+                if (!leave()) return
                 setEditing(null)
                 reload()
               }}
@@ -51,7 +59,11 @@ export function HubSetupDecisions({ ctx }: { ctx: SubPanelContext }) {
             </button>
           </div>
           <div className="af-lsh-editor-body">
-            <InlineSettingsEditor ctx={ctx} panel={editing} />
+            <div className="af-core af-lsh-core-host">
+              <SettingsSaveScope key={editing} onReady={scope.onReady}>
+                <InlineSettingsEditor ctx={ctx} panel={editing} />
+              </SettingsSaveScope>
+            </div>
           </div>
         </div>
       ) : null}

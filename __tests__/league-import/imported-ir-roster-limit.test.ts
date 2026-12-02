@@ -35,7 +35,7 @@ vi.mock('@/lib/waiver-wire/settings-service', () => ({
 
 import { countTowardRosterLimit, importedIrOverflow, leagueRosterLimit, uncountedPlayerIds } from '@/lib/league/rosterLimit'
 import { assertWaiverClaimEligibility } from '@/lib/waiver-wire/transaction-eligibility'
-import { validateTradeAssets } from '@/lib/league-trade-engine/tradeValidationService'
+import { tradeRosterLimitCheck, validateTradeAssets } from '@/lib/league-trade-engine/tradeValidationService'
 import { resolveLeagueTradeSettings } from '@/lib/league-trade-engine/tradeSettingsResolver'
 import { buildEngineTestLeague, buildEngineTestRoster } from '@/lib/engine-testing/fixtures/enginePayloadBuilders'
 
@@ -190,23 +190,18 @@ describe('trade — the same count as the claim', () => {
     const receiver = buildEngineTestRoster('r2', league.id, 'u2', sleeperRoster(['a', 'b'], ['hurt']))
     const ok = validateTradeAssets({ league, settings: resolveLeagueTradeSettings(league), proposer, receiver, assets: [move('r1', 'r2', 'x1')], currentWeek: 3 })
     expect(ok.ok).toBe(true)
-    const refused = validateTradeAssets({ league: native, settings: resolveLeagueTradeSettings(native), proposer, receiver, assets: [move('r1', 'r2', 'x1')], currentWeek: 3 })
-    expect(refused).toMatchObject({ ok: false, code: 'ROSTER_ILLEGAL' })
+    // The same roster in a native league counts the IR player, so the receiver goes over (checked where it
+    // acts: at acceptance, where it can name a drop — lib/league-trade-engine/tradeDrops.ts).
+    expect(tradeRosterLimitCheck(league, [proposer, receiver], [move('r1', 'r2', 'x1')])).toBeNull()
+    expect(tradeRosterLimitCheck(native, [proposer, receiver], [move('r1', 'r2', 'x1')])).toMatchObject({ overRosterIds: ['r2'] })
   })
 
   it('sending away an imported IR player frees no counted spot', () => {
     // r2: three healthy + one IR (3 counted). Gives the IR player, takes one healthy: 3 + 1 = 4 > 3.
     const proposer = buildEngineTestRoster('r1', league.id, 'u1', sleeperRoster(['x1']))
     const receiver = buildEngineTestRoster('r2', league.id, 'u2', sleeperRoster(['a', 'b', 'c'], ['hurt']))
-    const v = validateTradeAssets({
-      league,
-      settings: resolveLeagueTradeSettings(league),
-      proposer,
-      receiver,
-      assets: [move('r1', 'r2', 'x1'), move('r2', 'r1', 'hurt')],
-      currentWeek: 3,
-    })
-    expect(v).toMatchObject({ ok: false, code: 'ROSTER_ILLEGAL' })
+    expect(tradeRosterLimitCheck(league, [proposer, receiver], [move('r1', 'r2', 'x1'), move('r2', 'r1', 'hurt')]))
+      .toMatchObject({ overRosterIds: ['r2'], overBy: { r2: 1 } })
   })
 
   it('claim and trade agree on every roster shape', () => {

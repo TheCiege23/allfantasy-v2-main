@@ -20,6 +20,8 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { TradeDropsPicker } from '@/components/trades/TradeDropsPicker'
+import { readTradeDropsNeeded, type TradeDropsNeeded } from '@/lib/league-trade-engine/tradeDropsClient'
 import type { LeagueTradeAsset, LeagueTradeHistoryItem } from '@/components/league/types'
 import type { TradeRecord } from '@/lib/core-app/trades'
 import type { PickedAsset } from '@/components/core-app/screens/TradeAssetPicker'
@@ -242,6 +244,7 @@ export function TradeCenterPanel(props: {
     onChanged?.()
   }, [onChanged])
 
+  const [dropsFor, setDropsFor] = useState<{ tradeId: string; needed: TradeDropsNeeded } | null>(null)
   const post = useCallback(async (tradeId: string, action: 'accept' | 'reject' | 'cancel' | 'vote' | 'commissioner', body?: unknown) => {
     setBusy({ tradeId, action })
     setActionError(null)
@@ -252,6 +255,13 @@ export function TradeCenterPanel(props: {
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       })
       const j = (await r.json().catch(() => ({}))) as { error?: string }
+      // Accepting would put this team over the roster limit: it chooses drops, then accepts again.
+      const needed = action === 'accept' && r.status === 409 ? readTradeDropsNeeded(j) : null
+      if (needed) {
+        setDropsFor({ tradeId, needed })
+        return
+      }
+      if (action === 'accept') setDropsFor(null)
       if (!r.ok) {
         // The engine's own refusal (deadline, lifecycle, veto window) is the message worth reading.
         setActionError({ tradeId, message: j.error || m.actionFailed })
@@ -547,6 +557,15 @@ export function TradeCenterPanel(props: {
         {st === 'commissioner' && !t.viewerIsCommissioner ? <p className="af-tcp-note">{m.commissionerDecides}</p> : null}
 
         {err ? <p className="af-tcp-error" role="alert">{err}</p> : null}
+        {dropsFor?.tradeId === t.id ? (
+          <TradeDropsPicker
+            needed={dropsFor.needed}
+            busy={isBusy}
+            confirmLabel={m.accept}
+            onConfirm={(ids) => void post(t.id, 'accept', { drops: ids })}
+            onCancel={() => setDropsFor(null)}
+          />
+        ) : null}
 
         <div className="af-tcp-actions">
           {pending && t.viewerIsReceiver ? (

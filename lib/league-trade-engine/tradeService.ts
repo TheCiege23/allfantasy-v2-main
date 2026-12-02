@@ -12,6 +12,17 @@ import { prisma } from '@/lib/prisma'
 import { assertLifecycleActionAllowed } from '@/server/services/leagueLifecycleService'
 import { isElevatedCommissioner } from '@/server/services/permissionService'
 import { tradeRosterLimitCheck, validateTradeAssets } from '@/lib/league-trade-engine/tradeValidationService'
+import {
+  TRADE_DROPS_KEY,
+  TradeDropsNeededError,
+  applyTradeDropsInTransaction,
+  normalizeDropIds,
+  readTradeDrops,
+  tradeDropCandidateIds,
+  tradeDropsRefusal,
+  withRosterDrops,
+  type TradeDrops,
+} from '@/lib/league-trade-engine/tradeDrops'
 import { resolveLeagueTradeSettings } from '@/lib/league-trade-engine/tradeSettingsResolver'
 import { resolveTradeDeadlineStatus, tradeDeadlinePassedMessage } from '@/lib/trade-deadline/tradeDeadlineWindow'
 import { applyTradeAssetsInTransaction } from '@/lib/league-trade-engine/tradeProcessor'
@@ -628,6 +639,10 @@ export async function createAfLeagueTrade(input: CreateLeagueTradeInput & {
   // A redraft league's current-draft picks; a failed read leaves the book null, which refuses them.
   const offersRedraftPick = isRedraftPickLeague(league) && input.assets.some((a) => parseRedraftPickId(String(a.itemReference ?? '')) != null)
   const redraftPicks = offersRedraftPick ? await loadRedraftPickBook(input.leagueId, undefined, league).catch(() => null) : null
+  // The proposer's own drops (./tradeDrops.ts): on its roster now, and not players it is sending anyway.
+  const proposerDrops = normalizeDropIds(input.proposerDrops)
+  const dropsRefusal = tradeDropsRefusal({ rosterId: proposer.id, playerData: proposer.playerData, dropIds: proposerDrops, items: input.assets })
+  if (dropsRefusal) throw new CodedTradeError('INVALID_TRADE_DROPS', dropsRefusal)
   const v = validateTradeAssets({
     league,
     settings,
@@ -638,7 +653,12 @@ export async function createAfLeagueTrade(input: CreateLeagueTradeInput & {
     currentWeek: deadline.scope === 'picks' || !deadline.window?.inSeason ? null : deadline.window.week,
     nativeFuturePickOwners: nativePicks?.ownerByPickId ?? null,
     redraftDraftPicks: redraftPicks,
+    drops: { [proposer.id]: proposerDrops },
   })
+  // Over the roster limit: the proposer names its drops (the trade screens show the picker on this error).
+  if (!v.ok && v.code === 'ROSTER_ILLEGAL' && v.overBy != null && v.limit != null) {
+    throw new TradeDropsNeededError(proposer.id, v.overBy, v.limit, tradeDropCandidateIds(proposer.id, proposer.playerData, input.assets).filter((id) => !proposerDrops.includes(id)))
+  }
   // The code rides on the error so the route can return it (e.g. `future_picks_not_allowed_in_redraft`).
   if (!v.ok) throw new CodedTradeError(v.code, v.message)
   if (isPirateLeague(league)) await assertPirateTradeAllowed(input.leagueId, input.assets.map((asset) => ({
@@ -695,7 +715,9 @@ export async function createAfLeagueTrade(input: CreateLeagueTradeInput & {
       vetoThresholdPercent: settings.vetoThresholdPercent,
       expiresAt,
       metadata: {
-        ...(input.metadata ?? {}),
+        // `tradeDrops` is never taken from the client's metadata: only the proposer's validated drops.
+        ...Object.fromEntries(Object.entries(input.metadata ?? {}).filter(([k]) => k !== TRADE_DROPS_KEY)),
+        ...(proposerDrops.length ? { [TRADE_DROPS_KEY]: { [proposer.id]: proposerDrops } } : {}),
         participantRosterIds,
         acceptedRosterIds: [],
         multiTeam: participantRosterIds.length > 2,
@@ -922,22 +944,36 @@ export async function createAfLeagueTrade(input: CreateLeagueTradeInput & {
 
 /**
  * Refuse a trade that would put a team over the league's roster limit, read against the rosters as they are now
- * (`tradeRosterLimitCheck`). `actingRosterId` is the team accepting: its message says what to do about it.
+ * (`tradeRosterLimitCheck`) and credited with the drops each team named (./tradeDrops.ts).
+ *
+ * `actingRosterId` is the team acting (accepting): when IT is over, the refusal is `TradeDropsNeededError`, so its
+ * screen asks it to choose drops. `stillToAccept` are teams that have not accepted yet and will name their own
+ * drops when they do — their overage is not a refusal yet.
  */
 export function assertTradeFitsRosters(
   league: Parameters<typeof tradeRosterLimitCheck>[0],
   rosters: Parameters<typeof tradeRosterLimitCheck>[1],
   items: ReadonlyArray<{ itemType: string; itemReference: string | null; fromRosterId: string; toRosterId: string }>,
   actingRosterId?: string,
+  drops: TradeDrops = {},
+  stillToAccept: ReadonlySet<string> = new Set(),
 ): void {
-  const over = tradeRosterLimitCheck(league, rosters, items as Parameters<typeof tradeRosterLimitCheck>[2])
+  const over = tradeRosterLimitCheck(league, rosters, items as Parameters<typeof tradeRosterLimitCheck>[2], drops)
   if (!over) return
-  const yours = actingRosterId != null && over.overRosterIds.includes(actingRosterId)
+  if (actingRosterId != null && over.overRosterIds.includes(actingRosterId)) {
+    const acting = rosters.find((r) => r.id === actingRosterId)
+    const named = drops[actingRosterId] ?? []
+    throw new TradeDropsNeededError(
+      actingRosterId,
+      over.overBy[actingRosterId] ?? 1,
+      over.limit,
+      tradeDropCandidateIds(actingRosterId, acting?.playerData ?? null, items).filter((id) => !named.includes(id)),
+    )
+  }
+  if (over.overRosterIds.every((id) => stillToAccept.has(id))) return
   throw new CodedTradeError(
     'ROSTER_ILLEGAL',
-    yours
-      ? `This trade would put your team over the league's roster limit (${over.limit}). Drop a player, then accept.`
-      : `This trade would put a team over the league's roster limit (${over.limit}). That team has to make room first.`,
+    `This trade would put a team over the league's roster limit (${over.limit}). That team has to make room first.`,
   )
 }
 
@@ -955,6 +991,11 @@ export async function acceptAfLeagueTrade(input: {
   leagueId: string
   /** SERVER-ONLY: Chimmy accepts for this team, which it runs (./chimmyActor.ts). Routes never set it. */
   chimmyForRosterId?: string | null
+  /**
+   * Players the accepting team drops as part of the trade (./tradeDrops.ts). Undefined keeps what it named
+   * before; an array replaces it.
+   */
+  drops?: string[]
 }): Promise<{ status: string }> {
   const trade = await prisma.afLeagueTrade.findFirst({
     where: { id: input.tradeId, leagueId: input.leagueId },
@@ -1000,13 +1041,27 @@ export async function acceptAfLeagueTrade(input: {
    */
   const deadline = await resolveTradeDeadlineStatus(league, resolveLeagueTradeSettings(league).tradeDeadlineWeek, {}, { items: trade.items })
   if (deadline.passed) throw new CodedTradeError('TRADE_DEADLINE', tradeDeadlinePassedMessage(deadline))
-  // The roster limit, against the rosters as they are now — not only as they were when the offer was made.
-  assertTradeFitsRosters(league, participants, trade.items, acceptingRoster.id)
-
-  const metadata = trade.metadata && typeof trade.metadata === 'object' && !Array.isArray(trade.metadata)
+  const storedMetadata = trade.metadata && typeof trade.metadata === 'object' && !Array.isArray(trade.metadata)
     ? trade.metadata as Record<string, unknown>
     : {}
-  const accepted = new Set(Array.isArray(metadata.acceptedRosterIds) ? metadata.acceptedRosterIds.map(String) : [])
+  const alreadyAccepted = new Set(Array.isArray(storedMetadata.acceptedRosterIds) ? storedMetadata.acceptedRosterIds.map(String) : [])
+  // The accepting team's drops: its own entry only, checked against its roster now.
+  let drops = readTradeDrops(storedMetadata)
+  if (input.drops !== undefined) {
+    const own = normalizeDropIds(input.drops)
+    const refusal = tradeDropsRefusal({ rosterId: acceptingRoster.id, playerData: acceptingRoster.playerData, dropIds: own, items: trade.items })
+    if (refusal) throw new CodedTradeError('INVALID_TRADE_DROPS', refusal)
+    drops = withRosterDrops(drops, acceptingRoster.id, own)
+  }
+  // The roster limit, against the rosters as they are now — not only as they were when the offer was made. A team
+  // still to accept in a multi-team trade names its own drops when it does.
+  const stillToAccept = new Set(participantRosterIds.filter((id) => id !== trade.proposerRosterId && id !== acceptingRoster.id && !alreadyAccepted.has(id)))
+  assertTradeFitsRosters(league, participants, trade.items, acceptingRoster.id, drops, stillToAccept)
+
+  const metadata: Record<string, unknown> = { ...storedMetadata }
+  if (Object.keys(drops).length) metadata[TRADE_DROPS_KEY] = drops
+  else delete metadata[TRADE_DROPS_KEY]
+  const accepted = new Set(alreadyAccepted)
   accepted.add(acceptingRoster.id)
   const requiredAcceptances = participantRosterIds.filter((id) => id !== trade.proposerRosterId)
   if (!requiredAcceptances.every((id) => accepted.has(id))) {
@@ -1288,10 +1343,13 @@ export async function finalizeAfLeagueTradeProcessing(input: {
   // The roster limit at execution: a review period or a processing delay can end days after the offer, and the
   // rosters may have changed since. Refused before anything moves; the trade keeps its status, so it goes through
   // once the team has made room (a scheduled one is retried by its sweep, which records each refusal).
+  const tradeDrops = readTradeDrops(trade.metadata)
   assertTradeFitsRosters(
     league,
     await prisma.roster.findMany({ where: { id: { in: participantRosterIds }, leagueId: trade.leagueId }, select: { id: true, playerData: true } }),
     trade.items,
+    undefined,
+    tradeDrops,
   )
 
   // An unlinked team (a league drafted before draft finalization linked every team) would skip the
@@ -1334,6 +1392,9 @@ export async function finalizeAfLeagueTradeProcessing(input: {
       assets,
       tradeId: trade.id,
     })
+    // The drops each team named (./tradeDrops.ts), after the assets moved and in the same transaction: a trade
+    // that does not execute never costs anybody a player.
+    const droppedInTrade = await applyTradeDropsInTransaction(tx, { leagueId: trade.leagueId, drops: tradeDrops })
 
     // IMMUTABLE EVIDENCE FOR THE GENERIC PATH. The native redraft route got this first; this side
     // was left explicitly uncovered, with `TradeExecutionSnapshot.genericTradeId` and its relation
@@ -1354,7 +1415,7 @@ export async function finalizeAfLeagueTradeProcessing(input: {
         scheduledProcessAt: trade.scheduledProcessAt?.toISOString() ?? null,
       },
       validations: { rosterTransactionGate: 'ok' },
-      assetSummary: { items: assets.length, assets },
+      assetSummary: { items: assets.length, assets, ...(Object.keys(droppedInTrade).length ? { drops: droppedInTrade } : {}) },
       beforeState,
       salaryEvidence,
       afterState: await captureGenericRosterState(tx, participantRosterIds),
