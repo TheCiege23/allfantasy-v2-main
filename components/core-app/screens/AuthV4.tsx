@@ -24,6 +24,7 @@ import { safeRedirectPath } from '@/lib/auth/auth-intent-resolver'
 import AndroidBracketAppOption from '@/components/brackets/AndroidBracketAppOption'
 import IosBracketAppOption from '@/components/brackets/IosBracketAppOption'
 import AppleNativeSignInButton from '@/components/auth/AppleNativeSignInButton'
+import GoogleNativeSignInButton from '@/components/auth/GoogleNativeSignInButton'
 import PasskeySignInButton from '@/components/auth/PasskeySignInButton'
 import PasskeyOffer, { shouldOfferPasskey } from '@/components/auth/PasskeyOffer'
 import { LandingStoreBadges } from '@/components/core-app/screens/LandingStoreBadges'
@@ -449,6 +450,8 @@ function SignIn({ callbackUrl }: { callbackUrl: string }) {
       </header>
 
       {/* iOS app only: the social grid is hidden there, so this is the one-tap way in. */}
+      {/* iOS app only, and only beside Apple (guideline 4.8): accounts made with Google on the website. */}
+      <GoogleNativeSignInButton callbackUrl={callbackUrl} />
       <AppleNativeSignInButton callbackUrl={callbackUrl} />
 
       {/* Face ID / fingerprint / Windows Hello, on a device that can (not the iOS app yet). */}
@@ -924,6 +927,7 @@ function SignUp({ callbackUrl }: { callbackUrl: string }) {
       )}
 
       {/* iOS app only: one tap, no username or password (the social grid is hidden there). */}
+      <GoogleNativeSignInButton callbackUrl={callbackUrl} beforeSignIn={rememberPartnerCode} />
       <AppleNativeSignInButton callbackUrl={callbackUrl} showTerms beforeSignIn={rememberPartnerCode} />
 
       <OAuthGrid
