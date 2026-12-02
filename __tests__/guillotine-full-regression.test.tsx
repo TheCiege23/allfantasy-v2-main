@@ -246,6 +246,24 @@ describe('Guilly full regression matrix', () => {
     expect(releaseEliminationLockMock).toHaveBeenCalled()
   })
 
+  it('🛑 a recovered chop keeps the original chop time and reason', async () => {
+    const choppedAt = new Date('2026-10-05T12:00:00Z')
+    getGuillotineConfigMock.mockResolvedValue({ eliminationStartWeek: 1, eliminationEndWeek: 18, teamsPerChop: 1, tiebreakerOrder: ['season_points'], rosterReleaseTiming: 'immediate' })
+    prismaMock.guillotineSeason.findFirst.mockResolvedValue({ id: 'gs1' })
+    // The chop was written, the audit was not: the recovery branch.
+    prismaMock.guillotineRosterState.findMany.mockResolvedValue([{ rosterId: 'a', choppedAt, choppedReason: 'lowest score' }])
+    const saved = ['a', 'b', 'c', 'd'].map((rosterId, index) => ({ rosterId, periodPoints: 10 + index, seasonPointsCumul: 10 + index }))
+    prismaMock.guillotinePeriodScore.findMany.mockResolvedValue(saved)
+    evaluateWeekMock.mockResolvedValue({ pastCutoff: true, activeRosterIds: ['b', 'c', 'd'], scores: saved.slice(1) })
+    getDraftSlotByRosterMock.mockResolvedValue(new Map())
+    prismaMock.roster.findMany.mockResolvedValue([])
+    await runElimination({ leagueId: 'league-1', weekOrPeriod: 3, season: 2026, skipChat: true }).catch(() => null)
+    expect(resolveTiebreakMock).not.toHaveBeenCalled()
+    expect(prismaMock.guillotineRosterState.upsert).toHaveBeenCalledTimes(1)
+    const call = prismaMock.guillotineRosterState.upsert.mock.calls[0]![0]
+    expect(call.update).toMatchObject({ choppedAt, choppedInPeriod: 3, choppedReason: 'lowest score' })
+  })
+
   it('protects a completed legacy period without a season shell', async () => {
     getGuillotineConfigMock.mockResolvedValue({ eliminationStartWeek: 1, eliminationEndWeek: 18 })
     prismaMock.guillotineRosterState.findMany.mockResolvedValue([{ rosterId: 'already-chopped' }])

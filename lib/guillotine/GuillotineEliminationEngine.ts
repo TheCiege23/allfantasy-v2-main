@@ -160,7 +160,7 @@ async function runEliminationLocked(input: RunEliminationInput): Promise<Guillot
       leagueId: input.leagueId, choppedInPeriod: input.weekOrPeriod,
       choppedAt: { not: null, ...(seasonRow ? { gte: seasonRow.createdAt } : {}) },
     },
-    select: { rosterId: true },
+    select: { rosterId: true, choppedAt: true, choppedReason: true },
   })
   let recoveryScores: PeriodScoreRow[] | null = null
   if (started.length > 0) {
@@ -299,20 +299,30 @@ async function runEliminationLocked(input: RunEliminationInput): Promise<Guillot
   // Save the original field before any elimination so audit recovery never reselects survivors.
   if (!recoveryScores) await savePeriodScores({ leagueId: input.leagueId, weekOrPeriod: input.weekOrPeriod, season: input.season ?? null, scores: evalResult.scores })
   const now = new Date()
+  /*
+   * 🛑 A RECOVERED CHOP KEEPS ITS ORIGINAL TIME AND REASON. This wrote `now` (and the recovery's placeholder reason)
+   * over the chop a previous run had already recorded, so every recovery moved the chop: the blind-waiver hold
+   * (./blindWaiverCutoff.ts) and the chop-pick window are measured from `choppedAt`, and the undo finds the chop's
+   * FAAB payout by a window around it (./chopUndoService.ts) — after a late recovery it found nothing to give back.
+   */
+  const recordedChop = new Map(started.map((row) => [row.rosterId, row]))
   for (const rosterId of choppedRosterIds) {
+    const prior = recordedChop.get(rosterId)
+    const choppedAt = prior?.choppedAt ?? now
+    const choppedReason = prior?.choppedReason ?? reason
     await prisma.guillotineRosterState.upsert({
       where: { rosterId },
       create: {
         leagueId: input.leagueId,
         rosterId,
-        choppedAt: now,
+        choppedAt,
         choppedInPeriod: input.weekOrPeriod,
-        choppedReason: reason,
+        choppedReason,
       },
       update: {
-        choppedAt: now,
+        choppedAt,
         choppedInPeriod: input.weekOrPeriod,
-        choppedReason: reason,
+        choppedReason,
       },
     })
   }
