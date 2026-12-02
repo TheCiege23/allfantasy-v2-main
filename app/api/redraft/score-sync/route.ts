@@ -30,6 +30,8 @@ import { maintainPirateClaims, queuePirateProtectionReminders, seedPirateClaims 
 import { capturePirateLineupEvidence } from '@/lib/pirate/lineupEvidence'
 import { isPirateLeague } from '@/lib/pirate/rules'
 import { sendChopZoneWarningsForSeason } from '@/lib/guillotine/chopAlerts'
+import { DAILY_LINEUP_LOCK_SPORTS } from '@/lib/redraft/lineupLock'
+import { seasonSportToLeagueSport } from '@/lib/season-week/standardSeasonScope'
 import { GUILLOTINE_ARCHIVE_RETRY_MS, GUILLOTINE_UNARCHIVED_LIFECYCLE_STATES } from '@/lib/guillotine/finishGuillotineSeason'
 import { scoreActivePlayoffRound } from '@/lib/playoff-runtime/playoffRoundScoring'
 import { runPlannedSurvivorSeasonBatch } from '@/lib/survivor/survivorPlannedSeasonRunner'
@@ -537,6 +539,37 @@ async function runRedraftReconciliation() {
           if (alert.outcome === 'sent') guillotineOutcomes.survival_alert = (guillotineOutcomes.survival_alert ?? 0) + 1
         } catch {
           guillotineOutcomes.survival_alert_failed = (guillotineOutcomes.survival_alert_failed ?? 0) + 1
+        }
+        /*
+         * The live chop-line alert (lib/guillotine/chopLineAlerts.ts): a team that crosses into the chop zone or
+         * the bottom two while the week is being played is told once, and once more when it climbs back above the
+         * line. Reads Chop Watch, the board every member's Chop page draws. Throttled and recorded inside.
+         */
+        try {
+          const { sendChopLineAlertsForSeason } = await import('@/lib/guillotine/chopLineAlerts')
+          const alert = await sendChopLineAlertsForSeason({ seasonId: season.id, week: guillotine.week })
+          if (alert.outcome === 'sent') guillotineOutcomes.chop_line_alert = (guillotineOutcomes.chop_line_alert ?? 0) + 1
+        } catch {
+          guillotineOutcomes.chop_line_alert_failed = (guillotineOutcomes.chop_line_alert_failed ?? 0) + 1
+        }
+      }
+      /*
+       * The daily start reminder (lib/guillotine/dailyStartReminder.ts): in a daily-lineup Guilly league, once a
+       * day before the first game, a team still alive with starters off tonight and bench players playing is told
+       * to set its lineup. Gated on the sport here so a weekly league pays nothing; the league's own daily-lineup
+       * switch, the window and the once-a-day record are checked inside.
+       */
+      if (
+        guillotine.outcome !== 'not_guillotine' &&
+        guillotine.outcome !== 'season_complete' &&
+        DAILY_LINEUP_LOCK_SPORTS.includes(seasonSportToLeagueSport(season.sport))
+      ) {
+        try {
+          const { sendDailyStartRemindersForSeason } = await import('@/lib/guillotine/dailyStartReminder')
+          const reminder = await sendDailyStartRemindersForSeason({ seasonId: season.id, week: resolved.fantasyWeek })
+          if (reminder.outcome === 'sent') guillotineOutcomes.daily_start_reminder = (guillotineOutcomes.daily_start_reminder ?? 0) + 1
+        } catch {
+          guillotineOutcomes.daily_start_reminder_failed = (guillotineOutcomes.daily_start_reminder_failed ?? 0) + 1
         }
       }
     } catch {
