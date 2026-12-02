@@ -470,6 +470,14 @@ describe('Guilly full regression matrix', () => {
       displayNames: { 'r-low': 'Lowest Team' },
       rosterReleaseTiming: 'next_waiver_run',
     }))
+    /*
+     * Chop night (2026-12-02): the post and every alert name how close it was — 77 against r-mid's 100 — and the
+     * post carries the season so a second post for the same chop is a no-op. r-mid has no name on file, so it is
+     * never announced as "Unknown manager".
+     */
+    const line = { margin: 23, survivorName: 'the lowest team left' }
+    expect(postChopToLeagueChatMock.mock.calls[0][0]).toMatchObject({ line })
+    expect(sendChopResultAlertsMock).toHaveBeenCalledWith(expect.objectContaining({ line }))
   })
 
   describe("a chopped team's unspent FAAB (lib/guillotine/faabOnChop.ts)", () => {

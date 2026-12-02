@@ -12,6 +12,9 @@ import { GuillotineChopExtras } from './GuillotineSpecialtyHome'
 import { GuillySurvivalBoard, type BoardAction, type BoardWeekPicker } from './GuillySurvivalBoard'
 import { GuillotineSurvivalHistory } from './GuillotineSurvivalHistory'
 import { GuillotineNextChopPick } from './GuillotineNextChopPick'
+import { GuillotineGhostLeague } from './GuillotineGhostLeague'
+import { GuillotineRedemptionCard } from './GuillotineRedemptionCard'
+import type { RedemptionView } from '@/lib/guillotine/redemptionLoad'
 import { GuillotineLastWords } from './GuillotineLastWords'
 import type { LastWordsState } from '@/lib/guillotine/lastWordsStore'
 import type { NextChopPickState } from '@/lib/guillotine/nextChopPickStore'
@@ -70,6 +73,8 @@ type Summary = {
   nextChopPick?: NextChopPickState | null
   /** Chopped managers' last words (lib/guillotine/lastWords.ts). `canRemove`: the viewer is the commissioner. */
   lastWords?: (LastWordsState & { canRemove?: boolean }) | null
+  /** Redemption (lib/guillotine/redemption.ts): who is in line to come back. Null when the league has it off. */
+  redemption?: RedemptionView | null
   config?: {
     eliminationStartWeek: number
     eliminationEndWeek: number | null
@@ -85,7 +90,17 @@ type Summary = {
     freeAgencyFromWeek?: number | null
     /** Which end of the list the chop zone sits at (lib/guillotine/chopListOrder.ts). */
     chopListOrder?: ChopListOrder | null
+    /** 'roto': the scores are roto totals (lib/guillotine/rotoChop.ts). */
+    chopScoring?: string | null
+    /** Double-chop, no-chop and stepped weeks, in words (lib/guillotine/chopSchedule.ts `describeSchedule`). */
+    scheduleLines?: string[] | null
+    /** Best ball: every lineup sets itself (lib/guillotine/guillotineBestBall.ts). */
+    bestBall?: boolean
+    /** Players play several games a week (lib/guillotine/sportConfig.ts): the board flags games-left edges. */
+    dailyGames?: boolean | null
   } | null
+  /** How many teams this week chops, before anyone scores too (lib/guillotine/chopWatchLoad.ts `loadChopPlan`). */
+  chopPlan?: { week: number; chopCount: number } | null
 }
 
 interface GuillotineHomeProps {
@@ -94,6 +109,9 @@ interface GuillotineHomeProps {
   sport: string
   leagueName?: string | null
 }
+
+/** How often the Chop page re-reads the live chop line while it is open. */
+export const GUILLOTINE_HOME_REFRESH_MS = 60_000
 
 export function GuillotineHome({ leagueId }: GuillotineHomeProps) {
   const [summary, setSummary] = useState<Summary | null>(null)
@@ -129,6 +147,20 @@ export function GuillotineHome({ leagueId }: GuillotineHomeProps) {
   useEffect(() => {
     setPastWeek(null)
     load()
+  }, [load])
+
+  // Live scores move all week: refresh every minute while the page is open and on view, and on coming back to
+  // it. It fetched once and froze until a reload (2026-12-02). The server caches the chop line for a minute.
+  useEffect(() => {
+    const refresh = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') void load()
+    }
+    const timer = setInterval(refresh, GUILLOTINE_HOME_REFRESH_MS)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
   }, [load])
 
   const liveBoard = useMemo(() => (summary ? boardFromNativeSummary(summary) : null), [summary])
@@ -171,6 +203,10 @@ export function GuillotineHome({ leagueId }: GuillotineHomeProps) {
         myRosterId: summary.myRosterId,
         order: liveBoard?.order,
         dangerMargin: summary.config?.dangerMarginPoints ?? null,
+        roto: summary.config?.chopScoring === 'roto',
+        // The receipt: what the chop stored about itself (lib/guillotine/chopReceipt.ts).
+        records: summary.home?.chopRecords ?? null,
+        periodWeeks: summary.config?.periodWeeks ?? null,
       }) ?? liveBoard
     )
   }, [pastWeek, summary, history, liveBoard])
@@ -215,11 +251,17 @@ export function GuillotineHome({ leagueId }: GuillotineHomeProps) {
       : null
   // A chopped manager has no roster to set and cannot bid, and a member with no team has neither: no buttons.
   const playing = liveBoard != null && liveBoard.status !== 'chopped' && liveBoard.status !== 'spectator'
+  // A best ball lineup sets itself, so there is no "Set lineup" to press (2026-12-02): waivers lead instead.
   const actions: BoardAction[] = playing && pastWeek == null
-    ? [
-        { label: 'Set lineup', href: leagueQueryPath(leagueId, { view: 'team' }), primary: true },
-        { label: 'Waivers', href: leagueQueryPath(leagueId, { view: 'players' }) },
-      ]
+    ? summary?.config?.bestBall
+      ? [
+          { label: 'Waivers', href: leagueQueryPath(leagueId, { view: 'players' }), primary: true },
+          { label: 'My team', href: leagueQueryPath(leagueId, { view: 'team' }) },
+        ]
+      : [
+          { label: 'Set lineup', href: leagueQueryPath(leagueId, { view: 'team' }), primary: true },
+          { label: 'Waivers', href: leagueQueryPath(leagueId, { view: 'players' }) },
+        ]
     : []
   const hasHistory = (history?.weeks ?? []).some((w) => w.chopLine != null) || (summary?.recentChopEvents?.length ?? 0) > 0
 
@@ -242,6 +284,15 @@ export function GuillotineHome({ leagueId }: GuillotineHomeProps) {
         // The latest chop's moment sits with this week's list, not with a replayed one.
         extra={pastWeek == null ? <GuillotineChopExtras leagueId={leagueId} home={summary?.home} lastWords={summary?.lastWords?.entries} boardHasOdds={liveBoard?.hasOdds} /> : null}
         onRemoveLastWords={summary?.lastWords?.canRemove ? removeLastWords : undefined}
+        // The Ghost league: chopped managers' season of "Who's next?" calls, for everyone, under the graveyard.
+        afterGraveyard={
+          pastWeek == null ? (
+            <>
+              {summary?.nextChopPick ? <GuillotineGhostLeague state={summary.nextChopPick} /> : null}
+              <GuillotineRedemptionCard view={summary?.redemption} calendarWeek={summary?.calendarWeek} />
+            </>
+          ) : null
+        }
       />
 
       {/* When trades close (lib/guillotine/guillotineTrades.ts): said before a manager makes an offer. */}
@@ -300,7 +351,7 @@ export function GuillotineHome({ leagueId }: GuillotineHomeProps) {
       {/* A chopped manager's own box. Everyone reads the messages on the chop moment and in the Graveyard. */}
       {summary?.lastWords?.mine ? <GuillotineLastWords leagueId={leagueId} state={summary.lastWords} onSaved={keepLastWords} /> : null}
 
-      {summary?.nextChopPick ? <GuillotineNextChopPick leagueId={leagueId} state={summary.nextChopPick} /> : null}
+      {summary?.nextChopPick ? <GuillotineNextChopPick leagueId={leagueId} state={summary.nextChopPick} onSaved={(next) => setSummary((s) => (s ? { ...s, nextChopPick: next } : s))} /> : null}
 
       {/* The season so far: each chop and every team's path (lib/guillotine/survivalHistory.ts). A closed row, and
           absent until a chop has happened — it was an open card reading "No chops yet" on every visit before one. */}

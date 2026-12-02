@@ -1,4 +1,6 @@
 import type { UserLeague } from '@/app/dashboard/types'
+import { isBestBallSettings } from '@/lib/core-app/lineupMode'
+import { readGuillotineTrades } from '@/lib/guillotine/guillotineTradeRules'
 import { prisma } from '@/lib/prisma'
 import { isSeatPlaceholderUserId } from '@/lib/orphan-ai-manager/orphan-platform-ids'
 import { readEliminatedTeamsByLeague } from '@/lib/guillotine/eliminatedTeams'
@@ -113,6 +115,18 @@ export type CommissionerLeagueHealthSnapshot = {
    * it would repoint every one of those dashboards at a different question.
    */
   engagementScore: number
+  /**
+   * The inputs the fairness and sustainability scores were computed from (2026-12-02), so the league-health meter's
+   * "why" can name them instead of re-deriving them (a second derivation is how two numbers drift apart).
+   */
+  scoreInputs?: {
+    waiverType: string
+    tradeReviewProcess: string
+    abandonedTeams: number
+    disputeCount: number
+    unresolvedDisputes: number
+    departureSignals: number
+  }
   /**
    * PARTICIPATION — how many managers are still playing, and how deeply (6.1 step A).
    *
@@ -619,10 +633,17 @@ export function buildCommissionerHealthSnapshot(
   const liveRosters = eliminated?.size ? rosters.filter((roster) => !(roster.id && eliminated.has(roster.id))) : rosters
   const liveTeamCount = Math.max(0, teamCount - (rosters.length - liveRosters.length))
   const requiredStarters = readRequiredStarterCount(league)
-  const missedLineups = countMissedLineups(liveRosters, requiredStarters)
+  const guillotine = String(league.leagueType ?? '').toLowerCase() === 'guillotine'
+  /*
+   * ⚠ BEST BALL SETS EVERY LINEUP ITSELF (2026-12-02), so a lineup nobody submitted is not a missed one — the
+   * manager list already said so (leagueHealthSummary.ts), while the score underneath still counted them.
+   */
+  const lineupsSetThemselves = isBestBallSettings(league.settings)
+  const missedLineups = lineupsSetThemselves ? 0 : countMissedLineups(liveRosters, requiredStarters)
   const inactiveTeams = liveRosters.filter((roster) => isRosterInactive(roster, now)).length
-  const injuredStarters = countInjuredStarters(rosters)
-  const projectionSignals = countProjectionSignals(rosters)
+  // The live teams only: a chopped team's injured starters are not the league's problem (2026-12-02).
+  const injuredStarters = countInjuredStarters(liveRosters)
+  const projectionSignals = countProjectionSignals(liveRosters)
   const activeManagers = Math.max(0, liveTeamCount - inactiveTeams)
   const lineupSubmissionRate = clampPct(liveTeamCount > 0 ? (liveTeamCount - missedLineups) / liveTeamCount : 1)
   const projectionCoveragePct = projectionSignals.starters > 0
@@ -664,6 +685,8 @@ export function buildCommissionerHealthSnapshot(
     collusionComplaints: disputes.collusionComplaints,
     departureSignals: disputes.departureSignals,
     playoffTeams: positiveInt(league.playoffTeams, Math.ceil(teamCount / 2)),
+    // A Guilly league trades only when its commissioner turns trades on (lib/guillotine/guillotineTrades.ts).
+    ...(guillotine && !readGuillotineTrades(league.settings).tradesAllowed ? { tradesDisabled: true } : {}),
     waiverType: String(league.waiverType ?? settings.waiverType ?? settings.waiver_type ?? 'rolling'),
     tradeReviewProcess,
   }
@@ -760,6 +783,14 @@ export function buildCommissionerHealthSnapshot(
      * file inventing a number it has no source for.
      */
     participation: null,
+    scoreInputs: {
+      waiverType: String(healthInput.waiverType),
+      tradeReviewProcess: String(healthInput.tradeReviewProcess),
+      abandonedTeams: healthInput.abandonedTeams,
+      disputeCount: healthInput.disputeCount,
+      unresolvedDisputes: healthInput.unresolvedDisputes,
+      departureSignals: healthInput.departureSignals ?? 0,
+    },
     fairnessScore: health.fairnessScore,
     sustainabilityScore: health.sustainabilityScore,
     overallStatus: health.overallStatus,
