@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import type { SubPanelContext } from '@/app/league/[leagueId]/components/LeagueSettingsSubPanels'
+import { SettingsSubPanelBody, type SubPanelContext } from '@/app/league/[leagueId]/components/LeagueSettingsSubPanels'
 import { readSavedLeagueOverrides } from '@/lib/league-settings/savedLeagueOverrides'
 import { resolveLegacySettingsPanel, settingsPanelView } from '@/lib/league-settings-home/settingsEntryRouting'
 import type { SettingsSubPageId } from '@/lib/league-settings-home/buildLeagueSettingsHome'
@@ -56,7 +56,12 @@ const INLINE_SUB_PAGES: ReadonlySet<SettingsSubPageId> = new Set<SettingsSubPage
   'guillotine-chop-rules',
   'pirate-rules',
   'survivor-tribes',
+  'my-team',
+  'invite',
 ])
+
+/** Sub-pages a member who is not a commissioner may open. */
+const MEMBER_SUB_PAGES: ReadonlySet<SettingsSubPageId> = new Set<SettingsSubPageId>(['previous-leagues', 'my-team', 'invite'])
 
 /** The sub-page a hub panel id opens in place, or null when it keeps its old route (a modal, a format page). */
 export function inlineSubPageFor(panel: string): SettingsSubPageId | null {
@@ -103,7 +108,8 @@ export function InlineSettingsEditor({ ctx, panel: rawPanel }: { ctx: SubPanelCo
     [ctx, leagueId, hasAfCommissionerSub, panel],
   )
 
-  if (!id || (!ctx.isCommissioner && id !== 'previous-leagues')) return null
+  // Every member's own: the league's history, their team, and the invite (anyone may bring in a friend).
+  if (!id || (!ctx.isCommissioner && !MEMBER_SUB_PAGES.has(id))) return null
   const view = settingsPanelView(panel)
   let body: ReactNode
   if (id === 'settings-lock') body = <SettingsLockPanel leagueId={leagueId} />
@@ -113,7 +119,10 @@ export function InlineSettingsEditor({ ctx, panel: rawPanel }: { ctx: SubPanelCo
     const profile = getGuillotineSportConfig(String(ctx.league.sport ?? 'NFL'))
     body = <GuillotineRulesPage leagueId={leagueId} chopLabel={profile?.chopLabel ?? null} waiverLabel={profile?.waiverLabel ?? null} />
   } else if (id === 'pirate-rules') body = <PirateRulesEditor leagueId={leagueId} />
-  else if (id === 'survivor-tribes') body = <SurvivorTribesPanel leagueId={leagueId} canEdit={ctx.isCommissioner} hasAfCommissionerSub={hasAfCommissionerSub} />
+  else if (id === 'my-team' || id === 'invite') {
+    // The same panels the old settings pop-up drew (team name and avatar; link, QR, email and per-team invites).
+    body = <SettingsSubPanelBody panelId={id} ctx={subCtx} />
+  } else if (id === 'survivor-tribes') body = <SurvivorTribesPanel leagueId={leagueId} canEdit={ctx.isCommissioner} hasAfCommissionerSub={hasAfCommissionerSub} />
   else if (id === 'commissioner-tools' && teamId && (view === 'add-players' || view === 'drop-players')) {
     body = <CommissionerRosterMovesEditor leagueId={leagueId} teamId={teamId} mode={view === 'add-players' ? 'add' : 'drop'} />
   } else if (id === 'commissioner-tools') {

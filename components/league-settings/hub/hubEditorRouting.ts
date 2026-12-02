@@ -9,9 +9,12 @@ import type { HubTabId } from './LeagueSettingsHubView'
  */
 export function hubTabForSubPage(id: SettingsSubPageId | null): HubTabId {
   switch (id) {
+    case 'my-team':
+      return 'my'
     case 'members':
     case 'team-settings':
     case 'co-commissioners':
+    case 'invite':
       return 'members'
     case 'previous-leagues':
       return 'record'
