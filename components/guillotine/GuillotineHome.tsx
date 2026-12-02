@@ -5,6 +5,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import Link from 'next/link'
 import { Skull, Settings } from 'lucide-react'
 import { GuillotineChopAnimation } from './GuillotineChopAnimation'
+import { ChoppedReveal } from './ChoppedReveal'
 import { GuillotineAIPanel } from './GuillotineAIPanel'
 import { shareCardImage } from '@/components/decide/shareCard'
 import { GuillotineChopExtras } from './GuillotineSpecialtyHome'
@@ -224,6 +225,8 @@ export function GuillotineHome({ leagueId }: GuillotineHomeProps) {
 
   return (
     <div className="gl space-y-6">
+      {/* The chopped manager's own moment, once (./ChoppedReveal.tsx); the replay below is on demand. */}
+      {!replayChop.play ? <ChoppedReveal leagueId={leagueId} board={liveBoard} /> : null}
       <GuillotineChopAnimation
         play={replayChop.play}
         displayName={replayChop.name}

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { UserLeague } from '@/app/dashboard/types'
 import type { DangerTierRow } from '@/components/guillotine/guillotineHomeModel'
 import { GuillySurvivalBoard } from '@/components/guillotine/GuillySurvivalBoard'
+import { ChoppedReveal } from '@/components/guillotine/ChoppedReveal'
 import { boardFromNativeSummary } from '@/lib/guillotine/survivalBoardModel'
 import { buildSurvivalTable } from '@/lib/guillotine/nativeGuillotineScreens'
 import type { ChopListOrder } from '@/lib/guillotine/chopListOrder'
@@ -65,6 +66,7 @@ export function GuillotineMatchupScreen({ league, onSelectTab }: { league: UserL
   const alive = board?.status !== 'chopped' && board?.status !== 'spectator'
   return (
     <div className="nls" data-testid="native-guillotine-matchup">
+      <ChoppedReveal leagueId={league.id} board={board} />
       <GuillySurvivalBoard
         board={board}
         loading={loading}

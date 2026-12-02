@@ -51,6 +51,13 @@ export type BoardRow = {
   projectedFinish: number | null
   /** Chance of surviving this week's chop, 0–100; null when the odds cannot be made honestly. */
   safePct: number | null
+  /**
+   * One of the bottom CHOPPING_BLOCK_SIZE teams of the list as it stands (owner, 2026-12-02: "a blue AF colored bar
+   * above the 4 teams at the bottom so everyone knows they are on the chopping block").
+   */
+  onBlock?: boolean
+  /** Draw the blue chopping-block bar directly above this row: the first of those teams as the list is ordered. */
+  blockAbove?: boolean
 }
 
 export type BoardStatus = 'pre_scores' | 'safe' | 'danger' | 'chop_zone' | 'immune' | 'chopped' | 'spectator'
@@ -238,6 +245,16 @@ function finish(s: Shared): SurvivalBoard {
 
   // The list as it is drawn. Zone names open each zone; the chop zone's is the marker (`cutAbove`).
   const rows = order === 'chop_top' ? [...best].reverse() : best
+  /*
+   * The bottom four of the list as it stands, under one blue bar. Only for a week still being played with an order
+   * to show (scores, or the projection before them), and only when at least one team is above the block.
+   */
+  if (zoned && !final && s.chopCount > 0 && best.length > CHOPPING_BLOCK_SIZE) {
+    const bottom = new Set(best.slice(-CHOPPING_BLOCK_SIZE).map((r) => r.rosterId))
+    for (const r of rows) r.onBlock = bottom.has(r.rosterId)
+    const first = rows.find((r) => r.onBlock)
+    if (first) first.blockAbove = true
+  }
   if (zoned) {
     let prev: BoardTier | null = null
     for (const r of rows) {

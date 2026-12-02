@@ -332,3 +332,29 @@ describe('the chopping block', () => {
     expect(past.choppingBlock).toEqual([])
   })
 })
+
+/* The blue chopping-block bar over the bottom four of the list (owner, 2026-12-02). */
+describe('the chopping-block bar in the list', () => {
+  const six = (over: Partial<NativeBoardSummary> = {}): NativeBoardSummary => native({
+    dangerTiers: tiers([['a', 'Alpha', 'safe', 40], ['me', 'Mine', 'safe', 14], ['b', 'Bravo', 'danger', 4], ['c', 'Charlie', 'danger', 3], ['d', 'Delta', 'danger', 2], ['z', 'Zulu', 'chop_zone', 0]]),
+    home: { scores: { a: 120, me: 94, b: 84, c: 83, d: 82, z: 80 } },
+    ...over,
+  })
+
+  it('marks the bottom four of the list, with the bar above the first of them', () => {
+    const b = boardFromNativeSummary(six())
+    expect(b.rows.filter((r) => r.onBlock).map((r) => r.rosterId)).toEqual(['b', 'c', 'd', 'z'])
+    expect(b.rows.filter((r) => r.blockAbove).map((r) => r.rosterId)).toEqual(['b'])
+  })
+
+  it('[control] the same four when the chop zone is on top, the bar above the list', () => {
+    const b = boardFromNativeSummary(six({ config: { chopListOrder: 'chop_top' } }))
+    expect(b.rows.filter((r) => r.onBlock).map((r) => r.rosterId).sort()).toEqual(['b', 'c', 'd', 'z'])
+    expect(b.rows[0]!.blockAbove).toBe(true)
+  })
+
+  it('no bar when four or fewer teams are alive: everyone would be on it', () => {
+    const b = boardFromNativeSummary(native())
+    expect(b.rows.some((r) => r.onBlock || r.blockAbove)).toBe(false)
+  })
+})

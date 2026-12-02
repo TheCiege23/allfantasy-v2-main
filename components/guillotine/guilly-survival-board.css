@@ -196,3 +196,18 @@ a.gsb-btn { display: inline-flex; align-items: center; text-decoration: none; }
   .gsb-block-row { grid-template-columns: 28px minmax(0, 1fr) auto; }
   .gsb-block-odds { display: none; }
 }
+
+/* The chopping-block bar: AllFantasy blue (the logo's #00c4ff on navy #002865) over the bottom four of the list */
+.gsb { --gsb-af-blue: #00c4ff; --gsb-af-navy: #002865; }
+.gsb-blockbar {
+  display: flex; align-items: center; gap: 8px; margin: 8px 10px 2px; padding: 8px 14px;
+  border: 1px solid var(--gsb-af-blue); border-radius: 10px;
+  background: linear-gradient(90deg, var(--gsb-af-navy), color-mix(in srgb, var(--gsb-af-navy) 70%, var(--gsb-af-blue)));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--gsb-af-blue) 25%, transparent), 0 6px 18px -8px color-mix(in srgb, var(--gsb-af-blue) 80%, transparent);
+  color: #fff; font: 800 12px var(--gsb-mono); letter-spacing: .14em; text-transform: uppercase;
+}
+.gsb-blockbar svg { width: 16px; height: 16px; flex: none; color: var(--gsb-af-blue); }
+.gsb-blockbar span { flex: 1; }
+.gsb-blockbar small { color: var(--gsb-af-blue); font: 700 11px var(--gsb-mono); letter-spacing: .1em; }
+.gsb-rows > li[data-on-block] .gsb-row { box-shadow: inset 3px 0 0 var(--gsb-af-blue); background: color-mix(in srgb, var(--gsb-af-blue) 5%, transparent); }
+.gsb-rows > li[data-on-block] .gsb-row[data-tier=chop_zone] { box-shadow: inset 3px 0 0 var(--gsb-bad); }

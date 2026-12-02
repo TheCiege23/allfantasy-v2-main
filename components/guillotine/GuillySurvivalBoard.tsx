@@ -287,7 +287,14 @@ export function GuillySurvivalBoard({ board, actions = [], sourceNote, loading, 
         ) : (
           <ol className="gsb-rows" data-testid="gsb-rows">
             {b.rows.map((r) => (
-              <li key={r.rosterId}>
+              <li key={r.rosterId} data-on-block={r.onBlock || undefined}>
+                {r.blockAbove ? (
+                  <div className="gsb-blockbar" data-testid="gsb-block-bar">
+                    <Axe aria-hidden />
+                    <span>On the chopping block</span>
+                    <small>{b.order === 'chop_top' ? 'Top' : 'Bottom'} {b.rows.filter((x) => x.onBlock).length}</small>
+                  </div>
+                ) : null}
                 {r.cutAbove ? (
                   <div className="gsb-cut" data-testid="gsb-chop-line"><span>{b.projected ? 'Projected chop zone' : 'Chop zone'}</span></div>
                 ) : r.zoneStart ? (
