@@ -685,8 +685,11 @@ export default function PlayerCardSheet({
                 <h2 className="af-pc-name">{name}</h2>
                 {team && !isNoTeam(team) ? (
                   <span className="af-pc-hero-club" data-testid="player-card-team-logo">
-                    <TeamLogo teamAbbr={team} sport={sport} size={18} />
-                    {p?.number != null ? <span className="af-num">#{p.number}</span> : <span>{team}</span>}
+                    {/* The club's code always shows; a crest that does not load draws nothing rather than a broken
+                        image, and the chip still says the team (polish pass, 2026-12-02: "□ #17"). */}
+                    <TeamLogo teamAbbr={team} sport={sport} size={18} hideWhenMissing />
+                    <span>{team}</span>
+                    {p?.number != null ? <span className="af-num">#{p.number}</span> : null}
                   </span>
                 ) : null}
                 <span className="af-pc-meta">
