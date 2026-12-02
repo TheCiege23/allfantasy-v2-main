@@ -57,7 +57,8 @@ vi.mock('@/lib/league-trade-engine/tradeLearningCapture', () => ({ captureLiveTr
 vi.mock('@/lib/events', () => ({ EVENT: { TRADE_PROCESSED: 'p' }, getPlatformEvents: () => ({ emitInTx: vi.fn(async () => ({ eventId: 'e' })) }) }))
 vi.mock('@/server/services/leagueLifecycleService', () => ({ assertLifecycleActionAllowed: vi.fn().mockResolvedValue({ ok: true }) }))
 vi.mock('@/server/services/permissionService', () => ({ isElevatedCommissioner: vi.fn().mockResolvedValue(true) }))
-vi.mock('@/lib/league-trade-engine/tradeValidationService', () => ({ validateTradeAssets: vi.fn().mockReturnValue({ ok: true }) }))
+// The roster-limit check at acceptance and execution (tradeRosterLimitCheck): every roster fits here.
+vi.mock('@/lib/league-trade-engine/tradeValidationService', () => ({ validateTradeAssets: vi.fn().mockReturnValue({ ok: true }), tradeRosterLimitCheck: vi.fn().mockReturnValue(null) }))
 vi.mock('@/lib/league-trade-engine/tradeSettingsResolver', () => ({
   resolveLeagueTradeSettings: vi.fn().mockReturnValue({ tradeReviewMode: 'instant', tradeDeadlineWeek: null, tradeReviewHours: 48, vetoThresholdPercent: 50, processingDelayHours: 0, tradesAllowed: true }),
 }))

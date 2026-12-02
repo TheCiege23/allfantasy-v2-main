@@ -58,7 +58,8 @@ vi.mock('@/lib/league-trade-engine/tradeLearningCapture', () => ({
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     league: { findUnique: mockLeagueFindUnique, findUniqueOrThrow: mockLeagueFindUnique },
-    roster: { findFirst: mockRosterFindFirst, findUnique: mockRosterFindUnique, count: mockRosterCount },
+    // findMany: the roster-limit check at execution reads the participants' rosters (tradeRosterLimitCheck).
+    roster: { findFirst: mockRosterFindFirst, findUnique: mockRosterFindUnique, count: mockRosterCount, findMany: vi.fn(async () => []) },
     afLeagueTrade: {
       create: mockAfLeagueTradeCreate,
       findFirst: mockAfLeagueTradeFindFirst,
@@ -91,6 +92,8 @@ vi.mock('@/server/services/permissionService', () => ({
 
 vi.mock('@/lib/league-trade-engine/tradeValidationService', () => ({
   validateTradeAssets: vi.fn().mockReturnValue({ ok: true }),
+  // The roster-limit check at acceptance and execution: every roster fits here.
+  tradeRosterLimitCheck: vi.fn().mockReturnValue(null),
 }))
 
 vi.mock('@/lib/league-trade-engine/tradeSettingsResolver', () => ({
