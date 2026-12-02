@@ -4651,7 +4651,9 @@ export function DraftRoomPageClient({
 
   // Product decision (Phase 3 Slice 4): mobile draft clock/header stays visible
   // across Board, Players, Queue, Roster, and Chat tabs at all times.
-  const showMobileStickyBar = true
+  // Except while you are on the clock (polish pass, 2026-12-02): then the bar held only "2.04 #14", which the
+  // "You're up · 2.04" alert and the board's own tile already say. An auto draft keeps it (no alert there).
+  const showMobileStickyBar = !(isCurrentUserOnClock && !isAutoDraft)
 
   const mobileStickyBar =
     showMobileStickyBar ? (

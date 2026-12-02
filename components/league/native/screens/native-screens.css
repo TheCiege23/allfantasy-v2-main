@@ -866,3 +866,23 @@ details[open] > .nls-fold-summary::after { content: 'Hide ▴'; }
   /* The week picker right under it says the week. */
   [data-testid=native-matchup-screen] > .nls-head .nls-title { display: none; }
 }
+
+/*
+ * League page matchup cards on a phone (polish pass, 2026-12-02): ~105px each pushed Standings below the first
+ * screen. Smaller crest and score, 13px names, and no "Live" repeated on every card of a live week.
+ */
+@media (max-width: 560px) {
+  .nls-lp-card { padding: 10px 12px; }
+  .nls-lp-side { gap: 4px; }
+  .nls-lp-avatar { width: 28px; height: 28px; font-size: 11px; }
+  .nls-lp-score strong { font-size: 18px; }
+  .nls-lp-name > span { font-size: 13px; }
+  .nls-lp-vs [data-status=live] { display: none; }
+  /* Projection beside the score and record beside the name: two lines a side instead of four. */
+  .nls-lp-score { display: flex; align-items: baseline; gap: 6px; }
+  .nls-lp-side[data-align=right] .nls-lp-score { flex-direction: row-reverse; }
+  .nls-lp-name { display: flex; align-items: baseline; gap: 6px; }
+  .nls-lp-side[data-align=right] .nls-lp-name { flex-direction: row-reverse; }
+  .nls-lp-name > span { min-width: 0; }
+  .nls-lp-name small { flex: none; }
+}
