@@ -153,8 +153,12 @@ async function runNativeWeek(leagueId: string, seasonYear: number | null | undef
   const run = await runNativeGuillotineWeek(
     { seasonId: season.id, currentFantasyWeek: resolved.fantasyWeek, currentWeekComplete: resolved.sportWeekComplete },
     {
+      // Reports what the provider returned (see `freshFetchProvesNonAppearance` in nativeGuillotineWeek.ts).
       syncWeekStats: async ({ seasonId, week }) => {
-        await syncPlayerWeeklyScoresForRedraftSeason({ seasonId, week, actorId: 'system:guillotine-manual-run' })
+        const { rateLimitManager } = await import('@/lib/workers/rate-limit-manager')
+        const canCall = await rateLimitManager.canCall('sleeper', 'stats/nfl/week').catch(() => true)
+        const synced = await syncPlayerWeeklyScoresForRedraftSeason({ seasonId, week, actorId: 'system:guillotine-manual-run' })
+        return { rateLimited: !canCall, providerRows: synced?.weekStatsFromProvider ?? 0 }
       },
     },
   )
