@@ -1,7 +1,7 @@
 'use client'
 
 import dynamic from 'next/dynamic'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { SubPanelContext } from '@/app/league/[leagueId]/components/LeagueSettingsSubPanels'
 import { readSavedLeagueOverrides } from '@/lib/league-settings/savedLeagueOverrides'
 import { resolveLegacySettingsPanel, settingsPanelView } from '@/lib/league-settings-home/settingsEntryRouting'
@@ -10,6 +10,14 @@ import { CommissionerControlPanel } from '@/components/league-settings/Commissio
 import { SettingsLockPanel } from '@/components/league-settings/home/SettingsLockPanel'
 import { ScoreAdjustmentsWithCorrections } from '@/components/league-settings/home/StatCorrectionsCard'
 import { CommissionerRosterMovesEditor } from '@/components/league-settings/hub/CommissionerRosterMovesEditor'
+import { GuillotineRulesPage } from '@/components/league-settings/home/GuillotineRulesPage'
+import { PirateRulesEditor } from '@/components/league-settings/home/PirateRulesEditor'
+import { SurvivorTribesPanel } from '@/app/league/[leagueId]/components/settings/survivor/SurvivorTribesPanel'
+import { getGuillotineSportConfig } from '@/lib/guillotine/sportConfig'
+// Every editor here is styled by the old settings page's `af-core` / `af-league-admin` sheets; the hub maps their tokens.
+import '@/components/core-app/af-core.css'
+import '@/components/league-settings/home/league-settings-home.css'
+import '@/components/league/league-admin.css'
 
 const LeagueSettingsSubPageBody = dynamic(() => import('@/components/league-settings/home/LeagueSettingsSubPageBody'), {
   ssr: false,
@@ -17,10 +25,10 @@ const LeagueSettingsSubPageBody = dynamic(() => import('@/components/league-sett
 })
 
 /**
- * Sub-pages a redraft league's Settings page edits IN PLACE (owner, 2026-11-28: "when I clicked the edit button
- * I was sent to another page. it should be done on that page"). Each is the existing editor, unchanged: every save
- * still goes through the route it already calls. Format-only pages (guillotine, pirate, survivor) are not here —
- * those leagues keep the separate editor until their own pass.
+ * Sub-pages the Settings page edits IN PLACE (owner, 2026-11-28: "when I clicked the edit button I was sent to
+ * another page. it should be done on that page"). Each is the existing editor, unchanged: every save still goes
+ * through the route it already calls. Redraft first; every AllFantasy league since 2026-12-01, with the format
+ * pages (Guilly, Pirate, Survivor) added so no Edit button leaves the hub.
  */
 const INLINE_SUB_PAGES: ReadonlySet<SettingsSubPageId> = new Set<SettingsSubPageId>([
   'general',
@@ -43,6 +51,11 @@ const INLINE_SUB_PAGES: ReadonlySet<SettingsSubPageId> = new Set<SettingsSubPage
   'settings-lock',
   'score-adjustments',
   'delete-league',
+  'guillotine-rules',
+  'guillotine-first-chop',
+  'guillotine-chop-rules',
+  'pirate-rules',
+  'survivor-tribes',
 ])
 
 /** The sub-page a hub panel id opens in place, or null when it keeps its old route (a modal, a format page). */
@@ -91,19 +104,26 @@ export function InlineSettingsEditor({ ctx, panel: rawPanel }: { ctx: SubPanelCo
   )
 
   if (!id || (!ctx.isCommissioner && id !== 'previous-leagues')) return null
-  if (id === 'settings-lock') return <SettingsLockPanel leagueId={leagueId} />
-  if (id === 'score-adjustments') return <ScoreAdjustmentsWithCorrections leagueId={leagueId} />
   const view = settingsPanelView(panel)
-  if (id === 'commissioner-tools' && teamId && (view === 'add-players' || view === 'drop-players')) {
-    return <CommissionerRosterMovesEditor leagueId={leagueId} teamId={teamId} mode={view === 'add-players' ? 'add' : 'drop'} />
-  }
-  if (id === 'commissioner-tools') {
+  let body: ReactNode
+  if (id === 'settings-lock') body = <SettingsLockPanel leagueId={leagueId} />
+  else if (id === 'score-adjustments') body = <ScoreAdjustmentsWithCorrections leagueId={leagueId} />
+  else if (id === 'guillotine-rules' || id === 'guillotine-first-chop' || id === 'guillotine-chop-rules') {
+    // The format pages, as the full settings page drew them. Their saves refresh the hub when the editor closes.
+    const profile = getGuillotineSportConfig(String(ctx.league.sport ?? 'NFL'))
+    body = <GuillotineRulesPage leagueId={leagueId} chopLabel={profile?.chopLabel ?? null} waiverLabel={profile?.waiverLabel ?? null} />
+  } else if (id === 'pirate-rules') body = <PirateRulesEditor leagueId={leagueId} />
+  else if (id === 'survivor-tribes') body = <SurvivorTribesPanel leagueId={leagueId} canEdit={ctx.isCommissioner} hasAfCommissionerSub={hasAfCommissionerSub} />
+  else if (id === 'commissioner-tools' && teamId && (view === 'add-players' || view === 'drop-players')) {
+    body = <CommissionerRosterMovesEditor leagueId={leagueId} teamId={teamId} mode={view === 'add-players' ? 'add' : 'drop'} />
+  } else if (id === 'commissioner-tools') {
     // Just the tool asked for: the full page also stacks the league history under it, which the Record Book shows.
-    return (
-      <div className="af-league-admin min-w-0">
-        <CommissionerControlPanel key={panel} leagueId={leagueId} initialView={subCtx.commissionerToolsView ?? null} />
-      </div>
-    )
-  }
-  return <LeagueSettingsSubPageBody id={id} ctx={subCtx} hasAfCommissionerSub={hasAfCommissionerSub} />
+    body = <CommissionerControlPanel key={panel} leagueId={leagueId} initialView={subCtx.commissionerToolsView ?? null} />
+  } else body = <LeagueSettingsSubPageBody id={id} ctx={subCtx} hasAfCommissionerSub={hasAfCommissionerSub} />
+  /*
+   * The editors were written for the old settings page, which wrapped each in `af-core` + `af-league-admin`: those
+   * map their fixed Tailwind colours (text-white/40, border-white/10…) onto theme tokens. Without them the hub showed
+   * dark-grey text on a dark card. `af-lsh-core-host` pins the tokens to the hub's, whatever the page mode.
+   */
+  return <div className="af-core af-lsh-core-host af-league-admin min-w-0">{body}</div>
 }

@@ -443,10 +443,15 @@
 
 /* The pre-draft "5 decisions" card (home/HubSetupDecisions) inside the hub: its own af-core tokens, the hub's ground and spacing. */
 /* The hub is dark in every page mode, so the card takes the hub's tokens, not the page mode's (light mode made it a white box). */
-.af-lsh .af-core.af-lsh-setup-host {
+.af-lsh .af-core.af-lsh-setup-host,
+.af-lsh .af-core.af-lsh-core-host {
   background: transparent; color: var(--lsh-text);
   --surface: var(--lsh-card); --chip: var(--lsh-card-2); --line: var(--lsh-rule); --line2: rgba(255, 255, 255, .16);
   --text: var(--lsh-text); --muted: var(--lsh-muted); --faint: var(--lsh-faint);
   --accent: var(--lsh-accent); --accent-ink: var(--lsh-on-accent); --accent-line: var(--lsh-line); --accent-soft: var(--lsh-soft);
+  --bg: transparent; --surface2: var(--lsh-card-2); --text2: #c3cfe4;
 }
 .af-lsh .af-core.af-lsh-setup-host .lsh-setup { margin: 0; }
+/* The 5-decisions card with its editor open under it (2026-12-01). */
+.af-lsh-setup-stack { display: flex; flex-direction: column; gap: 10px; }
+.af-lsh-setup-stack > .af-lsh-editor { margin: 0; }

@@ -55,7 +55,7 @@ import type { CorrectionWeek } from '@/lib/league-settings-hub/recordBookModel'
 import { MyDraftMusicPanel, MyLineupHelpPanel } from './MyLeaguePreferences'
 import { usePaidTeamIds } from '@/components/league/dues/PaidBadge'
 import { defaultDailyWaiverSchedule, readDailyWaiverScheduleFromSettings } from '@/lib/waivers/dailyWaiverSchedule'
-import { LeagueSettingsHubView, type HubInlineEditor, type HubTabId, type HubViewData } from './LeagueSettingsHubView'
+import { LeagueSettingsHubView, type HubDirectEditor, type HubInlineEditor, type HubTabId, type HubViewData } from './LeagueSettingsHubView'
 import { isLeagueEligibleForDispersalDraft } from '@/lib/league/dispersal-draft-eligibility'
 import type { ReactNode } from 'react'
 
@@ -135,7 +135,13 @@ export function LeagueSettingsHub({
   inlineEditor,
   setupDecisions,
   onTabChange,
+  sleeperLayout,
+  directEditor,
 }: {
+  /** Redraft's Sleeper layout (see the view). */
+  sleeperLayout?: boolean
+  /** An editor asked for from outside the hub, opened in a card at the top of its tab. */
+  directEditor?: HubDirectEditor | null
   /** Before the draft, for a commissioner: the "5 decisions" card the league page supplies (home/HubSetupDecisions). */
   setupDecisions?: ReactNode
   /** Told when the viewer picks a tab, so a page that remounts the hub can reopen it on the same one. */
@@ -589,6 +595,8 @@ export function LeagueSettingsHub({
       advanced={advanced}
       slots={slots}
       onTabChange={onTabChange}
+      sleeperLayout={sleeperLayout}
+      directEditor={directEditor}
       inlineEditor={pageEditor}
       cb={{
         onToggleSetting: (f, n) => void onToggleSetting(f, n),
