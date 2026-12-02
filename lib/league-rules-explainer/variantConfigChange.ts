@@ -19,6 +19,8 @@
  */
 import { prisma } from '@/lib/prisma'
 import { upsertDynastyConfig } from '@/lib/dynasty-core/DynastySettingsService'
+import { rookieRoundsReductionRefusal } from '@/lib/dynasty-core/rookieDraftSettings'
+import { resolveRookieDraftRounds } from '@/lib/league-trade-engine/nativeFuturePicks'
 import { getEffectiveTaxiSettings } from '@/lib/taxi/TaxiSettingsService'
 import { diffRuleSnapshots } from './changeKeys'
 import { publishRuleChangesEvent } from './publishRuleChanges'
@@ -32,6 +34,21 @@ export function rookieDraftMirrorFields(body: Record<string, unknown>): { rookie
   if (body.rookieDraftRounds != null && Number.isInteger(rounds) && rounds >= 1 && rounds <= 20) out.rookieDraftRounds = rounds
   if (body.rookieDraftType === 'snake' || body.rookieDraftType === 'linear' || body.rookieDraftType === 'auction') out.rookieDraftType = body.rookieDraftType
   return out
+}
+
+/**
+ * 🛑 THE TRADED-PICK GUARD THE DYNASTY SETTINGS SAVE HAS, FOR THESE PANELS TOO. Fewer rookie rounds removes every
+ * pick in the removed rounds from the future-pick inventory — including one a manager traded for, which would
+ * vanish from their team with no trade undone (lib/dynasty-core/rookieDraftSettings.ts). The dynasty settings save
+ * refuses that; these panels write the same rounds through `mirrorRookieDraftToDynasty` and did not (dynasty
+ * walkthrough, 2026-12-01). The refusal message, or null when the save may go ahead. Read before any write.
+ */
+export async function variantRookieRoundsRefusal(leagueId: string, body: Record<string, unknown>): Promise<string | null> {
+  const { rookieDraftRounds } = rookieDraftMirrorFields(body)
+  if (rookieDraftRounds == null) return null
+  const current = await prisma.dynastyLeagueConfig.findUnique({ where: { leagueId }, select: { rookieDraftRounds: true } })
+  if (rookieDraftRounds >= resolveRookieDraftRounds(current?.rookieDraftRounds)) return null
+  return rookieRoundsReductionRefusal(leagueId, rookieDraftRounds)
 }
 
 /** Write the rookie draft's rounds and type to the dynasty config the draft is built from. */

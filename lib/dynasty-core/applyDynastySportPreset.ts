@@ -19,6 +19,8 @@ import { toPrismaJsonInput } from '@/lib/prisma-json'
 import { getRosterEngineRegistry, updateLeagueRosterConfig } from '@/lib/roster-engine'
 import { resolveLeagueStage } from '@/lib/league-stage/leagueStage'
 import { upsertDynastyConfig } from './DynastySettingsService'
+import { syncTaxiSlotsToLeague } from '@/lib/taxi/taxiSlotsSync'
+import { syncTaxiEligibilityToLeague } from '@/lib/taxi/taxiEligibilitySync'
 import { getEffectiveTaxiSettings } from '@/lib/taxi/TaxiSettingsService'
 import { diffRuleSnapshots } from '@/lib/league-rules-explainer/changeKeys'
 import { normalizeRosterSlots, taxiRulesFromEffective } from '@/lib/league-rules-explainer/snapshot'
@@ -47,7 +49,7 @@ export async function applyDynastySportPresetToLeague(
 
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { sport: true, status: true, lifecycleState: true, settings: true },
+    select: { sport: true, status: true, lifecycleState: true, settings: true, leagueType: true },
   })
   if (!league) return { ok: false, status: 404, error: 'League not found' }
   if (String(league.sport).toUpperCase() !== preset.sport) {
@@ -74,6 +76,16 @@ export async function applyDynastySportPresetToLeague(
     taxiSlots,
     taxiEligibilityYears: preset.taxiEligibilityYears,
   })
+  /*
+   * 🛑 AND THE LEAGUE COLUMNS THE TAXI CHECKS READ. The squad size and the eligibility each have two stores
+   * (lib/taxi/taxiSlotsSync.ts, lib/taxi/taxiEligibilitySync.ts); every other save writes both, and a preset wrote
+   * only the config — so an NBA "Rookies + 2nd year, 4 spots" preset left the league enforcing whatever it had
+   * before (dynasty walkthrough, 2026-12-02). Plain dynasty only: devy and C2C keep their own taxi rules.
+   */
+  if (String(league.leagueType ?? '').toLowerCase() === 'dynasty') {
+    await syncTaxiSlotsToLeague(leagueId, taxiSlots)
+    await syncTaxiEligibilityToLeague(leagueId, preset.taxiEligibilityYears)
+  }
 
   // Re-read: updateLeagueRosterConfig rewrote League.settings, and spreading the copy read above
   // would put its old roster block back.

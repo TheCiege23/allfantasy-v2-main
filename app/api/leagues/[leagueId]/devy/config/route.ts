@@ -9,7 +9,8 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { canAccessLeagueDraft } from '@/lib/live-draft-engine/auth'
 import { isDevyLeague, getDevyConfig, upsertDevyConfig } from '@/lib/devy/DevyLeagueConfig'
-import { mirrorRookieDraftToDynasty, publishVariantConfigChange, readVariantConfigRules } from '@/lib/league-rules-explainer/variantConfigChange'
+import { mirrorRookieDraftToDynasty,
+  variantRookieRoundsRefusal, publishVariantConfigChange, readVariantConfigRules } from '@/lib/league-rules-explainer/variantConfigChange'
 import { formatRulesLockedResponse, logFormatRulesChange } from '@/lib/league/formatRulesGuard'
 
 export const dynamic = 'force-dynamic'
@@ -96,6 +97,9 @@ export async function PUT(
   if (formatLocked) return formatLocked
 
   const body = await req.json().catch(() => ({}))
+  // Fewer rookie rounds may not delete a pick someone traded for (variantRookieRoundsRefusal).
+  const roundsRefusal = await variantRookieRoundsRefusal(leagueId, body)
+  if (roundsRefusal) return NextResponse.json({ error: roundsRefusal, code: 'TRADED_PICKS_IN_REMOVED_ROUNDS' }, { status: 409 })
   // The popup's rookie-draft and taxi rules, before the write, for the "What changed" card.
   const rulesBefore = await readVariantConfigRules(leagueId)
   const updated = await upsertDevyConfig(leagueId, {

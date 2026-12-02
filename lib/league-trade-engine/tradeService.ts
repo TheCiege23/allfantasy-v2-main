@@ -11,7 +11,7 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { assertLifecycleActionAllowed } from '@/server/services/leagueLifecycleService'
 import { isElevatedCommissioner } from '@/server/services/permissionService'
-import { validateTradeAssets } from '@/lib/league-trade-engine/tradeValidationService'
+import { tradeRosterLimitCheck, validateTradeAssets } from '@/lib/league-trade-engine/tradeValidationService'
 import { resolveLeagueTradeSettings } from '@/lib/league-trade-engine/tradeSettingsResolver'
 import { resolveTradeDeadlineStatus, tradeDeadlinePassedMessage } from '@/lib/trade-deadline/tradeDeadlineWindow'
 import { applyTradeAssetsInTransaction } from '@/lib/league-trade-engine/tradeProcessor'
@@ -919,6 +919,27 @@ export async function createAfLeagueTrade(input: CreateLeagueTradeInput & {
   return { id: trade.id }
 }
 
+/**
+ * Refuse a trade that would put a team over the league's roster limit, read against the rosters as they are now
+ * (`tradeRosterLimitCheck`). `actingRosterId` is the team accepting: its message says what to do about it.
+ */
+export function assertTradeFitsRosters(
+  league: Parameters<typeof tradeRosterLimitCheck>[0],
+  rosters: Parameters<typeof tradeRosterLimitCheck>[1],
+  items: ReadonlyArray<{ itemType: string; itemReference: string | null; fromRosterId: string; toRosterId: string }>,
+  actingRosterId?: string,
+): void {
+  const over = tradeRosterLimitCheck(league, rosters, items as Parameters<typeof tradeRosterLimitCheck>[2])
+  if (!over) return
+  const yours = actingRosterId != null && over.overRosterIds.includes(actingRosterId)
+  throw new CodedTradeError(
+    'ROSTER_ILLEGAL',
+    yours
+      ? `This trade would put your team over the league's roster limit (${over.limit}). Drop a player, then accept.`
+      : `This trade would put a team over the league's roster limit (${over.limit}). That team has to make room first.`,
+  )
+}
+
 export async function acceptAfLeagueTrade(input: {
   tradeId: string
   userId: string
@@ -970,6 +991,8 @@ export async function acceptAfLeagueTrade(input: {
    */
   const deadline = await resolveTradeDeadlineStatus(league, resolveLeagueTradeSettings(league).tradeDeadlineWeek, {}, { items: trade.items })
   if (deadline.passed) throw new CodedTradeError('TRADE_DEADLINE', tradeDeadlinePassedMessage(deadline))
+  // The roster limit, against the rosters as they are now — not only as they were when the offer was made.
+  assertTradeFitsRosters(league, participants, trade.items, acceptingRoster.id)
 
   const metadata = trade.metadata && typeof trade.metadata === 'object' && !Array.isArray(trade.metadata)
     ? trade.metadata as Record<string, unknown>
@@ -1251,6 +1274,15 @@ export async function finalizeAfLeagueTradeProcessing(input: {
     faabAmount: i.faabAmount,
     metadata: (i.metadata as Record<string, unknown>) ?? {},
   }))
+
+  // The roster limit at execution: a review period or a processing delay can end days after the offer, and the
+  // rosters may have changed since. Refused before anything moves; the trade keeps its status, so it goes through
+  // once the team has made room (a scheduled one is retried by its sweep, which records each refusal).
+  assertTradeFitsRosters(
+    league,
+    await prisma.roster.findMany({ where: { id: { in: participantRosterIds }, leagueId: trade.leagueId }, select: { id: true, playerData: true } }),
+    trade.items,
+  )
 
   // An unlinked team (a league drafted before draft finalization linked every team) would skip the
   // season-roster move inside the transaction below — the traded player kept scoring for his old team.
