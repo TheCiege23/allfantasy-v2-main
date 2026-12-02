@@ -64,6 +64,8 @@ type RulesView = {
   endgameLocked: boolean
   bestBallLocked?: boolean
   periodWeeksAvailable?: boolean
+  rotoChopAvailable?: boolean
+  rotoChopCategories?: string[]
   canEditPaid: boolean
   aiRecapAvailable: boolean
   /** Absent from an older server: the schedule then reads as the standard one and is not sent back. */
@@ -392,6 +394,31 @@ export function GuillotineRulesPage({
             >
               <option value={1}>One week</option>
               <option value={2}>Two weeks</option>
+            </select>
+          </Field>
+        )}
+
+        {/* NBA, MLB, NHL (lib/guillotine/rotoChop.ts): the period ranked category by category; lowest roto total is chopped. */}
+        {view.rotoChopAvailable === true && (
+          <Field
+            label="Chops decided by"
+            help={
+              view.endgameLocked
+                ? 'Fixed for this season: the first chop has happened.'
+                : (rules.chopScoring ?? 'points') === 'roto'
+                  ? `Roto: each ${rules.periodWeeks === 2 ? 'period' : 'week'}, the teams still alive are ranked in every category${view.rotoChopCategories?.length ? ` (${view.rotoChopCategories.join(' · ')})` : ''}. Best in a category earns the most points; the lowest roto total is chopped.`
+                  : 'Fantasy points: the lowest score is chopped.'
+            }
+          >
+            <select
+              className={inputClass}
+              value={rules.chopScoring ?? 'points'}
+              disabled={view.endgameLocked}
+              onChange={(e) => update({ chopScoring: e.target.value === 'roto' ? 'roto' : 'points' })}
+              data-testid="guillotine-rules-chop-scoring"
+            >
+              <option value="points">Fantasy points</option>
+              <option value="roto">Roto (categories)</option>
             </select>
           </Field>
         )}
