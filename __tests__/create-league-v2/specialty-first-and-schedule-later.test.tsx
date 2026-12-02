@@ -115,12 +115,13 @@ describe('a fresh NBA create starts on Survivor', () => {
     }
   })
 
-  it('a sport without Survivor starts on Guilly, and one without either on Big Brother', () => {
+  it('a sport without Survivor starts on Guilly, which every sport has since 2026-12-02', () => {
     expect(freshCreateLeagueState({ ...DEFAULT_V2_STATE, sport: 'NFL' }).leagueType).toBe('guillotine')
     expect(freshCreateLeagueState({ ...DEFAULT_V2_STATE, sport: 'NHL' }).leagueType).toBe('guillotine')
     expect(freshCreateLeagueState({ ...DEFAULT_V2_STATE, sport: 'MLB' }).leagueType).toBe('guillotine')
-    expect(freshCreateLeagueState({ ...DEFAULT_V2_STATE, sport: 'NCAAB' }).leagueType).toBe('big_brother')
-    expect(freshCreateLeagueState({ ...DEFAULT_V2_STATE, sport: 'SOCCER' }).leagueType).toBe('big_brother')
+    expect(freshCreateLeagueState({ ...DEFAULT_V2_STATE, sport: 'NCAAB' }).leagueType).toBe('guillotine')
+    expect(freshCreateLeagueState({ ...DEFAULT_V2_STATE, sport: 'SOCCER' }).leagueType).toBe('guillotine')
+    expect(freshCreateLeagueState({ ...DEFAULT_V2_STATE, sport: 'NCAAF' }).leagueType).toBe('guillotine')
   })
 })
 
