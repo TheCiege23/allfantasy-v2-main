@@ -12,6 +12,9 @@ import { GuillotineChopExtras } from './GuillotineSpecialtyHome'
 import { GuillySurvivalBoard, type BoardAction, type BoardWeekPicker } from './GuillySurvivalBoard'
 import { GuillotineSurvivalHistory } from './GuillotineSurvivalHistory'
 import { GuillotineNextChopPick } from './GuillotineNextChopPick'
+import { GuillotineGhostLeague } from './GuillotineGhostLeague'
+import { GuillotineRedemptionCard } from './GuillotineRedemptionCard'
+import type { RedemptionView } from '@/lib/guillotine/redemptionLoad'
 import { GuillotineLastWords } from './GuillotineLastWords'
 import type { LastWordsState } from '@/lib/guillotine/lastWordsStore'
 import type { NextChopPickState } from '@/lib/guillotine/nextChopPickStore'
@@ -70,6 +73,8 @@ type Summary = {
   nextChopPick?: NextChopPickState | null
   /** Chopped managers' last words (lib/guillotine/lastWords.ts). `canRemove`: the viewer is the commissioner. */
   lastWords?: (LastWordsState & { canRemove?: boolean }) | null
+  /** Redemption (lib/guillotine/redemption.ts): who is in line to come back. Null when the league has it off. */
+  redemption?: RedemptionView | null
   config?: {
     eliminationStartWeek: number
     eliminationEndWeek: number | null
@@ -91,6 +96,8 @@ type Summary = {
     scheduleLines?: string[] | null
     /** Best ball: every lineup sets itself (lib/guillotine/guillotineBestBall.ts). */
     bestBall?: boolean
+    /** Players play several games a week (lib/guillotine/sportConfig.ts): the board flags games-left edges. */
+    dailyGames?: boolean | null
   } | null
   /** How many teams this week chops, before anyone scores too (lib/guillotine/chopWatchLoad.ts `loadChopPlan`). */
   chopPlan?: { week: number; chopCount: number } | null
@@ -197,6 +204,9 @@ export function GuillotineHome({ leagueId }: GuillotineHomeProps) {
         order: liveBoard?.order,
         dangerMargin: summary.config?.dangerMarginPoints ?? null,
         roto: summary.config?.chopScoring === 'roto',
+        // The receipt: what the chop stored about itself (lib/guillotine/chopReceipt.ts).
+        records: summary.home?.chopRecords ?? null,
+        periodWeeks: summary.config?.periodWeeks ?? null,
       }) ?? liveBoard
     )
   }, [pastWeek, summary, history, liveBoard])
@@ -274,6 +284,15 @@ export function GuillotineHome({ leagueId }: GuillotineHomeProps) {
         // The latest chop's moment sits with this week's list, not with a replayed one.
         extra={pastWeek == null ? <GuillotineChopExtras leagueId={leagueId} home={summary?.home} lastWords={summary?.lastWords?.entries} boardHasOdds={liveBoard?.hasOdds} /> : null}
         onRemoveLastWords={summary?.lastWords?.canRemove ? removeLastWords : undefined}
+        // The Ghost league: chopped managers' season of "Who's next?" calls, for everyone, under the graveyard.
+        afterGraveyard={
+          pastWeek == null ? (
+            <>
+              {summary?.nextChopPick ? <GuillotineGhostLeague state={summary.nextChopPick} /> : null}
+              <GuillotineRedemptionCard view={summary?.redemption} calendarWeek={summary?.calendarWeek} />
+            </>
+          ) : null
+        }
       />
 
       {/* When trades close (lib/guillotine/guillotineTrades.ts): said before a manager makes an offer. */}
@@ -332,7 +351,7 @@ export function GuillotineHome({ leagueId }: GuillotineHomeProps) {
       {/* A chopped manager's own box. Everyone reads the messages on the chop moment and in the Graveyard. */}
       {summary?.lastWords?.mine ? <GuillotineLastWords leagueId={leagueId} state={summary.lastWords} onSaved={keepLastWords} /> : null}
 
-      {summary?.nextChopPick ? <GuillotineNextChopPick leagueId={leagueId} state={summary.nextChopPick} /> : null}
+      {summary?.nextChopPick ? <GuillotineNextChopPick leagueId={leagueId} state={summary.nextChopPick} onSaved={(next) => setSummary((s) => (s ? { ...s, nextChopPick: next } : s))} /> : null}
 
       {/* The season so far: each chop and every team's path (lib/guillotine/survivalHistory.ts). A closed row, and
           absent until a chop has happened — it was an open card reading "No chops yet" on every visit before one. */}

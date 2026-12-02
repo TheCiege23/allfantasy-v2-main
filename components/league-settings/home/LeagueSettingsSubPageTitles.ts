@@ -27,6 +27,8 @@ export const SUB_PAGE_TITLES: Record<SettingsSubPageId, string> = {
   'settings-lock': 'Settings lock',
   'score-adjustments': 'Score adjustments',
   'survivor-tribes': 'Survivor tribes',
+  'my-team': 'My team',
+  'invite': 'Invite to league',
   'survivor-rules': 'Survivor rules',
   'delete-league': 'Delete league',
 }

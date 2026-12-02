@@ -148,3 +148,9 @@ export type GuillotineEventType =
   | 'last_words'
   /** A live danger alert went out (./survivalAlerts.ts): which teams, which kind; its presence stops a resend. */
   | 'survival_odds_alert'
+  /** A chop's result alerts went out (./chopAlerts.ts), keyed by the chop; its presence stops a resend. */
+  | 'chop_result_alerts'
+  /** A live chop-line crossing alert went out (./chopLineAlerts.ts): which teams, which direction. */
+  | 'chop_line_alert'
+  /** A daily-sport start reminder went out (./dailyStartReminder.ts): which teams, which day. */
+  | 'daily_start_reminder'

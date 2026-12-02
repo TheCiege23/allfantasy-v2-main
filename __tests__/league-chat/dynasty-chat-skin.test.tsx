@@ -1,6 +1,6 @@
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 
 /*
  * Dynasty Era step 2 — the dynasty league chat look. Dynasty leagues get the ink room, the season
@@ -239,5 +239,17 @@ describe('LeagueChatPanel', () => {
     expect(screen.queryByTestId('dynasty-pick-chip')).toBeNull()
     expect(screen.queryByTestId('dynasty-draft-order-card')).toBeNull()
     expect(within(row('trade1')).getByText(/2 picks/)).toBeTruthy()
+  })
+
+  it('🛑 a Guilly league adds #graveyard, the chopped managers’ room, and says who posts there', async () => {
+    const { unmount } = render(<LeagueChatPanel leagueId="L1" leagueName="Chop Shop" channels guillotine />)
+    await screen.findByText('Taxi call-ups are due Sunday')
+    expect(screen.queryByTestId('league-chat-graveyard-note')).toBeNull()
+    fireEvent.click(screen.getByTestId('league-chat-channel-graveyard'))
+    expect(screen.getByTestId('league-chat-graveyard-note').textContent).toContain('only a manager whose team has been chopped can post')
+    unmount()
+    render(<LeagueChatPanel leagueId="L1" leagueName="Sunday Squad" channels />)
+    await screen.findByText('Taxi call-ups are due Sunday')
+    expect(screen.queryByTestId('league-chat-channel-graveyard')).toBeNull()
   })
 })
