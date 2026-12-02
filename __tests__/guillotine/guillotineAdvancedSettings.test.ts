@@ -21,6 +21,8 @@ const db = vi.hoisted(() => {
 vi.mock('@/lib/prisma', () => ({ prisma: db.prisma }))
 const access = vi.hoisted(() => vi.fn(async () => ({ allowed: true })))
 vi.mock('@/lib/subscription/FeatureGateService', () => ({ FeatureGateService: class { evaluateUserFeatureAccess = access } }))
+// The league OWNER's plan decides (lib/guillotine/guillotinePaidAccess.ts, tested on its own); here the same gate answers.
+vi.mock('@/lib/guillotine/guillotinePaidAccess', () => ({ leagueHasPaidGuillotineRules: async () => Boolean((await (access as unknown as (u: string, f: string) => Promise<{ allowed: boolean } | null>)('owner', 'commissioner_automation'))?.allowed) }))
 
 import { saveGuillotineAdvanced } from '@/lib/guillotine/guillotineAdvancedSettings'
 
