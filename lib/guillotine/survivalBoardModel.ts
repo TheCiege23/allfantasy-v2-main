@@ -111,6 +111,10 @@ export type SurvivalBoard = {
   choppingBlock: ChoppingBlockRow[]
   /** What the block is ranked by: the projection (score so far + games left), or the score alone without one. */
   choppingBlockBasis: 'projected' | 'score' | null
+  /** This week's bye day (./byeDay.ts), or null: the page says so on the day itself. */
+  byeDay: { date: string; awardAt: string } | null
+  /** The scores are roto totals for the period (./rotoChop.ts), not fantasy points. */
+  roto: boolean
 }
 
 /** How many teams the chopping block shows. */
@@ -181,6 +185,9 @@ type Shared = {
   final?: boolean
   /** The calendar week is before the first chop week (./guillotineCurrentWeek.ts): it does not count. */
   notCounting?: { calendarWeek: number; startWeek: number } | null
+  byeDay?: { date: string; awardAt: string } | null
+  /** The chop ranks roto totals (./rotoChop.ts): the scores are roto points, and the copy says so. */
+  roto?: boolean
 }
 
 function finish(s: Shared): SurvivalBoard {
@@ -280,7 +287,7 @@ function finish(s: Shared): SurvivalBoard {
   }
 
   const alive = best.length
-  const chopWord = s.chopCount === 0 ? 'No chop this week' : s.chopCount > 1 ? `${s.chopCount} teams get chopped this week` : 'The lowest score gets chopped'
+  const chopWord = s.chopCount === 0 ? 'No chop this week' : s.chopCount > 1 ? `${s.chopCount} teams get chopped this week` : s.roto ? 'The lowest roto total gets chopped' : 'The lowest score gets chopped'
   const wk = s.week != null ? `Week ${s.week}` : 'This week'
   let headline: string
   let detail: string
@@ -371,6 +378,8 @@ function finish(s: Shared): SurvivalBoard {
       return { choppingBlock: block.rows, choppingBlockBasis: block.basis }
     })(),
     chopLabel: s.chopLabel,
+    byeDay: final ? null : s.byeDay ?? null,
+    roto: s.roto === true,
     hasOdds: best.some((r) => r.safePct != null),
     hasPlayersLeft: best.some((r) => r.playersLeft != null),
     notCountingWeek,
@@ -388,6 +397,8 @@ export type NativeBoardSummary = {
   outlook?: Record<string, TeamOutlook> | null
   /** The league's calendar week (the summary's `calendarWeek`); behind `weekOrPeriod` before chops start. */
   calendarWeek?: number | null
+  /** This calendar week's bye day (./byeDay.ts): 'YYYY-MM-DD' Eastern, and when its claims are awarded. */
+  byeDay?: { date: string; awardAt: string } | null
   home?: {
     scores?: Record<string, number> | null
     chopLabel?: string | null
@@ -397,7 +408,7 @@ export type NativeBoardSummary = {
    * The summary's `config`: the first chop week (with `calendarWeek`, whether the week being played counts), and
    * the league's list order (./chopListOrder.ts; absent = the default).
    */
-  config?: { eliminationStartWeek?: number | null; chopListOrder?: ChopListOrder | null } | null
+  config?: { eliminationStartWeek?: number | null; chopListOrder?: ChopListOrder | null; chopScoring?: string | null } | null
   /** Each chopped team's last words (the summary's `lastWords`, ./lastWordsStore.ts). */
   lastWords?: { entries?: ReadonlyArray<{ rosterId: string; text: string }> | null } | null
 }
@@ -436,6 +447,8 @@ export function boardFromNativeSummary(summary: NativeBoardSummary, opts: { orde
       summary.calendarWeek != null && summary.config?.eliminationStartWeek != null && summary.calendarWeek < summary.config.eliminationStartWeek
         ? { calendarWeek: summary.calendarWeek, startWeek: summary.config.eliminationStartWeek }
         : null,
+    byeDay: summary.byeDay ?? null,
+    roto: summary.config?.chopScoring === 'roto',
   })
 }
 

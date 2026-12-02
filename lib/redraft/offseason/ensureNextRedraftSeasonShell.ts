@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma'
 import { generateSchedule } from '@/lib/redraft/scheduleEngine'
 import { seasonScheduleOrder } from './seasonScheduleOrder'
 import { scheduleDivisionsForRosters } from '@/lib/league/divisions/leagueDivisions'
+import { isGuillotineLeague } from '@/lib/guillotine/GuillotineLeagueConfig'
 
 export type NextRedraftSeasonShell = { id: string; season: number }
 
@@ -86,6 +87,17 @@ export async function ensureNextRedraftSeasonShell(
 
   const nextSeasonYear = completedSeason.season + 1
 
+  /*
+   * 🛑 A GUILLOTINE SEASON HAS NO OPPONENTS AND NO PLAYOFFS — THE RENEWAL MUST BUILD IT THE WAY THE
+   * FIRST SEASON IS BUILT. `ensureScheduleForNewSeason` (finalizeDraftToRedraftSeason.ts) writes no
+   * head-to-head schedule for a Guilly or Survivor league, and the first season's playoff week is
+   * `totalWeeks + 1`. This renewal used to generate a round-robin for every league, so year two of a
+   * Guilly league carried matchups pairing survivors with chopped, emptied teams — matchups that can
+   * never go final, which in a daily sport (NBA/NHL/MLB) can hold the week open and stall the chop.
+   */
+  const isGuillotine = await isGuillotineLeague(leagueId).catch(() => false)
+  const noHeadToHead = isGuillotine || league.survivorMode === true
+
   const write = async (tx: ShellDb): Promise<NextRedraftSeasonShell> => {
     const rs = await tx.redraftSeason.create({
       data: {
@@ -94,7 +106,7 @@ export async function ensureNextRedraftSeasonShell(
         season: nextSeasonYear,
         status: 'setup',
         totalWeeks: completedSeason.totalWeeks,
-        playoffStartWeek: completedSeason.playoffStartWeek,
+        playoffStartWeek: isGuillotine ? completedSeason.totalWeeks + 1 : completedSeason.playoffStartWeek,
         currentWeek: 0,
         medianGame: completedSeason.medianGame,
       },
@@ -116,6 +128,11 @@ export async function ensureNextRedraftSeasonShell(
       rosters.push({ id: r.id })
       // An orphan team's owner id is `roster:<externalId or team id>`; either form names its team.
       rosterTeam.push({ rosterId: r.id, ids: [t.ownerId, t.ownerId.startsWith('roster:') ? t.ownerId.slice('roster:'.length) : null].filter((v): v is string => Boolean(v)) })
+    }
+
+    if (noHeadToHead) {
+      await tx.league.update({ where: { id: leagueId }, data: { season: nextSeasonYear } })
+      return { id: rs.id, season: nextSeasonYear }
     }
 
     const divisions = scheduleDivisionsForRosters(league.settings, league.teams, rosterTeam)

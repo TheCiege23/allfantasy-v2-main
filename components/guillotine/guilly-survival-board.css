@@ -211,3 +211,14 @@ a.gsb-btn { display: inline-flex; align-items: center; text-decoration: none; }
 .gsb-blockbar small { color: var(--gsb-af-blue); font: 700 11px var(--gsb-mono); letter-spacing: .1em; }
 .gsb-rows > li[data-on-block] .gsb-row { box-shadow: inset 3px 0 0 var(--gsb-af-blue); background: color-mix(in srgb, var(--gsb-af-blue) 5%, transparent); }
 .gsb-rows > li[data-on-block] .gsb-row[data-tier=chop_zone] { box-shadow: inset 3px 0 0 var(--gsb-bad); }
+
+/* The bye day (lib/guillotine/byeDay.ts): AllFantasy blue, like the chopping-block bar */
+.gsb-bye {
+  display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px;
+  border: 1px solid var(--gsb-af-blue); border-radius: 12px;
+  background: linear-gradient(90deg, var(--gsb-af-navy), color-mix(in srgb, var(--gsb-af-navy) 75%, var(--gsb-af-blue)));
+  color: #fff;
+}
+.gsb-bye-tag { flex: none; padding: 4px 10px; border-radius: 999px; background: var(--gsb-af-blue); color: #001a40; font: 800 11px var(--gsb-mono); letter-spacing: .12em; text-transform: uppercase; }
+.gsb-bye strong { font-size: 15px; }
+.gsb-bye p { margin: 4px 0 0; color: color-mix(in srgb, #fff 80%, var(--gsb-af-blue)); font-size: 13px; line-height: 1.45; }

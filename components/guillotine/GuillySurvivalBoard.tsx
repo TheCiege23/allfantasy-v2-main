@@ -45,7 +45,7 @@ function rowOutlook(r: BoardRow): string {
 function rowNote(b: SurvivalBoard, r: BoardRow): string {
   if (r.immune) return 'Immune this week'
   if (b.scored) {
-    if (r.tier === 'chop_zone') return b.final ? 'Chopped' : 'Lowest score'
+    if (r.tier === 'chop_zone') return b.final ? 'Chopped' : b.roto ? 'Lowest roto total' : 'Lowest score'
     return b.cutScore != null && r.points != null ? `+${fmtPts(r.points - b.cutScore)} over the line` : ''
   }
   if (b.projected) return ''
@@ -98,6 +98,31 @@ function Strip({ board }: { board: SurvivalBoard }) {
   )
 }
 
+/** Today's US Eastern date, 'YYYY-MM-DD'. */
+function easternToday(now: Date): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
+}
+
+/**
+ * The bye day (lib/guillotine/byeDay.ts), said on the day: no game counts, bids on the chopped team are open, and
+ * when they are settled. Rendered after mount only, so server and client markup agree on "today".
+ */
+function ByeDayBanner({ byeDay }: { byeDay: SurvivalBoard['byeDay'] }) {
+  const [today, setToday] = useState<string | null>(null)
+  useEffect(() => setToday(easternToday(new Date())), [])
+  if (!byeDay || today !== byeDay.date) return null
+  const award = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'long', hour: 'numeric', minute: '2-digit' }).format(new Date(byeDay.awardAt))
+  return (
+    <section className="gsb-bye" data-testid="gsb-bye-day" aria-label="Bye day">
+      <span className="gsb-bye-tag">Bye day</span>
+      <div>
+        <strong>No games count today.</strong>
+        <p>Bid on the chopped team&apos;s players now. Every claim is settled together {award} ET, before the next game that counts.</p>
+      </div>
+    </section>
+  )
+}
+
 /**
  * The chopping block: the lowest projected finishers this week, the highest of them first and the team the chop
  * would take last, each row hotter than the one above it. A projection, and it says so.
@@ -112,7 +137,7 @@ function ChoppingBlock({ board }: { board: SurvivalBoard }) {
     <section className="gsb-card gsb-block" aria-label="The chopping block" data-testid="gsb-chopping-block">
       <h3 className="gsb-card-head">
         <span className="gsb-block-title"><Axe aria-hidden className="gsb-block-axe" />On the chopping block</span>
-        <span>{projected ? 'Lowest projected' : 'Lowest scores so far'}</span>
+        <span>{projected ? 'Lowest projected' : board.roto ? 'Lowest roto totals' : 'Lowest scores so far'}</span>
       </h3>
       <ol className="gsb-block-rows">
         {rows.map((r: ChoppingBlockRow) => (
@@ -136,7 +161,7 @@ function ChoppingBlock({ board }: { board: SurvivalBoard }) {
             </span>
             <span className="gsb-block-pts">
               <b>{fmtPts(r.value)}</b>
-              <small>{projected ? (r.points != null && r.points > 0 ? `${fmtPts(r.points)} now` : 'proj') : 'pts'}</small>
+              <small>{projected ? (r.points != null && r.points > 0 ? `${fmtPts(r.points)} now` : 'proj') : board.roto ? 'roto' : 'pts'}</small>
             </span>
             {r.safePct != null ? <span className="gsb-block-odds" data-band={oddsBand(r.safePct)}>{r.safePct}%<small>safe</small></span> : null}
           </li>
@@ -145,7 +170,9 @@ function ChoppingBlock({ board }: { board: SurvivalBoard }) {
       <p className="gsb-foot">
         {projected
           ? `Score so far plus the projection for the games left.${lead != null ? ` ${lowest.name} is ${fmtPts(lead)} from climbing off the bottom.` : ''}`
-          : 'No projection for this week, so the block is ranked by score so far.'}
+          : board.roto
+            ? 'Ranked by roto total for the period: each category ranks every team still alive, best earns the most points.'
+            : 'No projection for this week, so the block is ranked by score so far.'}
       </p>
     </section>
   )
@@ -212,9 +239,10 @@ export function GuillySurvivalBoard({ board, actions = [], sourceNote, loading, 
         ? 'Projected · no scores yet'
         : b.chopCount > 1
           ? `${b.chopCount} chopped this week`
-          : 'Lowest score is chopped'
+          : b.roto ? 'Lowest roto total is chopped' : 'Lowest score is chopped'
   return (
     <div className="gsb" data-testid="guilly-survival-board" data-status={b.status} data-source={b.source} data-order={b.order}>
+      <ByeDayBanner byeDay={b.byeDay} />
       <section className="gsb-hero" data-status={b.status}>
         <div className="gsb-hero-top">
           <span className="gsb-eyebrow" data-testid="gsb-eyebrow">

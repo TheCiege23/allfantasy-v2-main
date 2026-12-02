@@ -34,7 +34,11 @@ const m = vi.hoisted(() => ({
   finish: vi.fn(),
   recordReleases: vi.fn(),
   recordBaseline: vi.fn(),
+  retryFaab: vi.fn(async () => 0),
+  trackStuck: vi.fn(async () => 'tracking'),
 }))
+vi.mock('@/lib/guillotine/stuckChopEscalation', () => ({ trackStuckChop: m.trackStuck }))
+vi.mock('@/lib/guillotine/faabOnChopApply', () => ({ retryPendingFaabPayouts: m.retryFaab }))
 vi.mock('@/lib/guillotine/finishGuillotineSeason', async (orig) => ({
   ...(await orig<typeof import('@/lib/guillotine/finishGuillotineSeason')>()),
   finishGuillotineSeason: m.finish,
@@ -397,6 +401,16 @@ describe('runNativeGuillotineWeek', () => {
     expect(m.runElimination).not.toHaveBeenCalled()
   })
 
+  it('🛑 a refused chop goes to the stuck-chop watch; a chop that ran does not', async () => {
+    arrange({ rosters: LEAGUE_ROSTERS.filter((r) => r.id !== 'R-c') })
+    await run()
+    expect(m.trackStuck).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'refused', reason: 'roster_mapping_incomplete' }), expect.anything())
+    m.trackStuck.mockClear()
+    arrange()
+    expect((await run()).outcome).toBe('chopped')
+    expect(m.trackStuck).not.toHaveBeenCalled()
+  })
+
   it('does no work while another run holds the week', async () => {
     arrange()
     m.acquire.mockResolvedValue({ ok: false, reason: 'Lock held (postgres)' })
@@ -468,6 +482,22 @@ describe('runNativeGuillotineWeek', () => {
     expect(result).toMatchObject({ outcome: 'chopped', week: 2, reason: 'recovered previously selected chop' })
     expect(m.scoreRosterForWeek).not.toHaveBeenCalled()
     expect(m.runElimination).toHaveBeenCalledWith(expect.objectContaining({ weekOrPeriod: 2, skipChat: true }))
+  })
+
+  it('🛑 retries a previous chop’s failed FAAB payout on every run, even a waiting one', async () => {
+    arrange()
+    const result = await run(3)
+    expect(result.outcome).toBe('waiting')
+    expect(m.retryFaab).toHaveBeenCalledWith('L1')
+  })
+
+  it('🛑 a recovered chop lists the chopped team’s released players before dropping them', async () => {
+    arrange()
+    db.guillotineSeason.findUnique.mockResolvedValue({ currentScoringPeriod: 1, status: 'active' })
+    db.guillotineRosterState.findFirst.mockResolvedValue({ choppedInPeriod: 2, rosterId: 'R-b' })
+    await run()
+    expect(m.recordReleases).toHaveBeenCalledWith(expect.objectContaining({ leagueId: 'L1', guillotineSeasonId: 'g1', week: 2, redraftRosterIds: ['rr-b'] }))
+    expect(m.recordReleases.mock.invocationCallOrder[0]).toBeLessThan(db.redraftRosterPlayer.updateMany.mock.invocationCallOrder[0]!)
   })
 
   describe('a league that drafted after week 1 (2026-10-29)', () => {

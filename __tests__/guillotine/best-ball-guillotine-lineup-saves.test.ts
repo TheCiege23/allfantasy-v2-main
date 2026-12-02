@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMockNextRequest } from '../helpers/createMockNextRequest'
 
 const h = vi.hoisted(() => {
-  const state = { settings: { best_ball: true } as unknown }
+  const state = { settings: { best_ball: true } as unknown, isEliminated: false, choppedAt: null as Date | null }
   const tx = {
     roster: { update: vi.fn(async () => ({})) },
     redraftRosterPlayer: { findMany: vi.fn(async () => []), updateMany: vi.fn(async () => ({ count: 1 })) },
@@ -28,7 +28,7 @@ const h = vi.hoisted(() => {
     },
     redraftRoster: {
       findFirst: vi.fn(async () => ({
-        id: 'rr-1', leagueId: 'L', ownerId: 'user-1',
+        id: 'rr-1', leagueId: 'L', ownerId: 'user-1', isEliminated: state.isEliminated,
         players: [
           { playerId: 'p1', playerName: 'P1', position: 'PG', team: 'BOS', sport: 'NBA', slotType: 'PG', isLocked: false, injuryStatus: null, byeWeek: null },
           { playerId: 'p2', playerName: 'P2', position: 'PG', team: 'NYK', sport: 'NBA', slotType: 'BN', isLocked: false, injuryStatus: null, byeWeek: null },
@@ -37,6 +37,7 @@ const h = vi.hoisted(() => {
         season: { season: 2026, sport: 'NBA', currentWeek: 1, totalWeeks: 20 },
       })),
     },
+    guillotineRosterState: { findUnique: vi.fn(async () => ({ leagueId: 'L', choppedAt: state.choppedAt })) },
     sportsInjury: { findMany: vi.fn(async () => []) },
     sportsGame: { findMany: vi.fn(async () => []) },
     sportsPlayer: { findMany: vi.fn(async () => []) },
@@ -100,6 +101,8 @@ const routeSave = (moves: Array<{ playerId: string; toSlot: string }>) =>
 beforeEach(() => {
   vi.clearAllMocks()
   h.state.settings = { best_ball: true }
+  h.state.isEliminated = false
+  h.state.choppedAt = null
 })
 
 describe('the lineup screen save (persistRosterLineupWithEngine)', () => {
@@ -138,6 +141,31 @@ describe('the redraft PATCH save', () => {
 
   it('a Guilly league that is not best ball saves the move as before', async () => {
     h.state.settings = {}
+    expect((await routeSave([{ playerId: 'p2', toSlot: 'PG' }])).status).toBe(200)
+  })
+})
+
+describe('a chopped team (the redraft PATCH save)', () => {
+  beforeEach(() => {
+    h.state.settings = {}
+  })
+
+  it('🛑 is refused when its season roster is marked eliminated, and nothing is written', async () => {
+    h.state.isEliminated = true
+    const res = await routeSave([{ playerId: 'p2', toSlot: 'PG' }])
+    expect(res.status).toBe(403)
+    expect(await res.json()).toMatchObject({ code: 'ROSTER_ELIMINATED' })
+    expect(h.tx.redraftRosterPlayer.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('🛑 is refused when only the league roster carries the chop record', async () => {
+    h.state.choppedAt = new Date('2026-10-01T00:00:00Z')
+    const res = await routeSave([{ playerId: 'p2', toSlot: 'PG' }])
+    expect(res.status).toBe(403)
+    expect(h.tx.redraftRosterPlayer.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('[control] a team still alive saves', async () => {
     expect((await routeSave([{ playerId: 'p2', toSlot: 'PG' }])).status).toBe(200)
   })
 })

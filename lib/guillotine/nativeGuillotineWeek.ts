@@ -21,6 +21,8 @@
  * checked against `GuillotineRosterState.choppedInPeriod` before anything is written.
  */
 import { resumeAuditedRosterRelease } from './resumeAuditedRosterRelease'
+import { retryPendingFaabPayouts } from './faabOnChopApply'
+import { trackStuckChop } from './stuckChopEscalation'
 import { determineFinalChampion } from './endgameEngine'
 import { resolveGuillotineEndgame } from './endgameRules'
 import { prisma } from '@/lib/prisma'
@@ -73,7 +75,23 @@ export type NativeGuillotineDeps = {
 
 const LOCK_TTL_MS = 5 * 60 * 1000
 
+/**
+ * One week of a native Guilly league (see `runNativeGuillotineWeekOnce`), then the stuck-chop watch
+ * (./stuckChopEscalation.ts): a finished week whose chop keeps not happening alerts the commissioners once, after
+ * CHOP_STUCK_ESCALATE_MS. Best-effort; it never changes the result.
+ */
 export async function runNativeGuillotineWeek(
+  input: Parameters<typeof runNativeGuillotineWeekOnce>[0],
+  deps: NativeGuillotineDeps = {},
+): Promise<NativeGuillotineResult> {
+  const result = await runNativeGuillotineWeekOnce(input, deps)
+  if (result.outcome === 'refused' || result.outcome === 'waiting') {
+    await trackStuckChop(result, { now: deps.now?.() }).catch(() => undefined)
+  }
+  return result
+}
+
+async function runNativeGuillotineWeekOnce(
   input: {
     seasonId: string
     currentFantasyWeek: number
@@ -125,6 +143,12 @@ export async function runNativeGuillotineWeek(
     select: { choppedInPeriod: true },
   })
   if (gSeason.ok && lastChop?.choppedInPeriod != null && (finalSeason?.currentScoringPeriod ?? 0) >= lastChop.choppedInPeriod) await resumeAuditedRosterRelease(season.leagueId, gSeason.seasonId, lastChop.choppedInPeriod)
+  // A chop's FAAB payout that failed is made on the next run, whatever this run then does (./faabOnChopApply.ts).
+  if (lastChop?.choppedInPeriod != null) {
+    await retryPendingFaabPayouts(season.leagueId).catch((error) =>
+      console.warn('[native-guillotine] pending FAAB payouts not retried yet', { leagueId: season.leagueId, error: error instanceof Error ? error.message : String(error) }),
+    )
+  }
   if (finalSeason?.status === 'complete') return completeSeason(season.id, gSeason, base)
   // Recover a failure after final scores were saved but before completion was marked.
   if (gSeason.ok && finalSeason?.status === 'final_stage' && await determineFinalChampion(gSeason.seasonId)) return completeSeason(season.id, gSeason, base)
@@ -219,7 +243,18 @@ export async function runNativeGuillotineWeek(
       const repair = await runElimination({ leagueId: season.leagueId, weekOrPeriod: week, season: season.season, periodEndedAt, skipChat: true })
       const repairedIds = repair?.eliminationFlagged?.marked ?? []
       if (!repairedIds.length) return { ...base, outcome: 'refused', week, reason: repair?.reason ?? 'audit recovery required' }
-      await prisma.redraftRosterPlayer.updateMany({ where: { rosterId: { in: repairedIds }, droppedAt: null }, data: { droppedAt: now } })
+      /*
+       * The same release as a first-time chop: list the chopped team's players (the home's chop moment, the war
+       * room, and what an undo restores) while the roster still holds them, then drop them. This used to drop them
+       * straight away, so a chop finished by recovery had no release list — no Bid buttons, and an undo refused.
+       */
+      await releaseNativeChoppedPlayers({
+        leagueId: season.leagueId,
+        guillotineSeasonId: gSeason.ok ? gSeason.seasonId : null,
+        week,
+        redraftRosterIds: repairedIds,
+        now,
+      })
       return { ...base, outcome: 'chopped', week, choppedRedraftRosterIds: repairedIds, reason: 'recovered previously selected chop' }
     }
 

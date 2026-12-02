@@ -58,7 +58,7 @@ vi.mock('@/lib/guillotine/GuillotineWeekEvaluator', () => ({
 vi.mock('@/lib/guillotine/GuillotineRosterReleaseEngine', () => ({ releaseChoppedRosters: vi.fn(async () => ({})) }))
 vi.mock('@/lib/guillotine/GuillotineEventLog', () => ({ appendEvent: vi.fn(), getRecentEvents: vi.fn() }))
 vi.mock('@/lib/guillotine/weeklyRecap', () => ({ postAutomaticGuillotineRecap: vi.fn() }))
-vi.mock('@/lib/guillotine/faabOnChopApply', () => ({ redistributeChoppedFaab: vi.fn() }))
+vi.mock('@/lib/guillotine/faabOnChopApply', () => ({ redistributeChoppedFaab: vi.fn(), markFaabPayoutPending: vi.fn(), retryPendingFaabPayouts: vi.fn(async () => 0) }))
 vi.mock('@/lib/league-chat/LeagueChatMessageService', () => ({ createLeagueChatMessage: vi.fn() }))
 vi.mock('@/lib/guillotine/guillotineChat', () => ({ postChopToLeagueChat: vi.fn() }))
 vi.mock('@/lib/guillotine/chopAlerts', () => ({ sendChopResultAlerts: vi.fn() }))
