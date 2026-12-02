@@ -8,8 +8,9 @@ import { hubText } from '@/lib/league-settings-hub/hubI18n'
  * "Waiting to join" (2026-12-02): everyone who asked for a seat and is waiting on the commissioner, in one card on
  * the Settings hub (top of Members, and top of the Commissioner Hub). Two kinds of request reach a commissioner:
  *
- * - CAREER LEVEL — an invite-link join from a manager more than 3 Career Levels from the league's level is held for
- *   approval (lib/league-join/classRequests.ts). Read and answered on `/api/commissioner/leagues/:id/invite`
+ * - CAREER LEVEL — in a league openly listed on Find a League (whose link is public), a join from a manager more
+ *   than 3 Career Levels from the league's level is held for approval (lib/league-join/classRequests.ts). A league
+ *   that is not listed lets anyone with its link straight in (careerJoinGate `linkSkipsCareerGate`). Read and answered on `/api/commissioner/leagues/:id/invite`
  *   (GET `managerClass.requests`; PATCH `{ action: 'approve' | 'decline', userId }`).
  * - FIND A LEAGUE — "Ask to join" on a private listed league (`/api/find-league/leagues/:id/request`;
  *   PATCH `{ requestId, action }`).
@@ -131,7 +132,7 @@ export function JoinRequestsSlot({ leagueId }: { leagueId: string }) {
           <h2 id="af-lsh-join-title">{people.length ? `${t('Waiting to join')} · ${people.length}` : t('Waiting to join')}</h2>
           <p>
             {people.some((p) => p.source === 'level') && band
-              ? t(`Invite links let levels ${band[0]}–${band[1]} straight in. Everyone else waits for you here.`)
+              ? t(`This league is open on Find a League, so its link is public: levels ${band[0]}–${band[1]} join straight in, everyone else waits for you here.`)
               : t('These managers asked for a seat. Let them in or decline.')}
           </p>
         </div>
