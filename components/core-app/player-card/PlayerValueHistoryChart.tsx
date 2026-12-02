@@ -3,6 +3,9 @@ import { useTradeVisualCopy } from "../screens/useTradeVisualCopy"
 import { useEffect, useMemo, useState } from 'react'
 import { valueHistoryBuckets, type ValueCapture } from '@/lib/decision-os/trade/visualHistory'
 import styles from '../screens/TradeVisuals.module.css'
+
+/** An error whose message is meant for the card (the route's own words). */
+class ShownError extends Error {}
 type History = {points:ValueCapture[];description:string;note:string;scope:string}
 export function PlayerValueHistoryChart({sleeperId,sport,leagueId,unlocked}:{sleeperId?:string|null;sport?:string|null;leagueId?:string|null;unlocked:boolean}) {
   const {copy,locale}=useTradeVisualCopy()
@@ -20,9 +23,11 @@ export function PlayerValueHistoryChart({sleeperId,sport,leagueId,unlocked}:{sle
     const params = new URLSearchParams({sleeperId,sport:'NFL',...(leagueId ? {leagueId}: {})})
     void fetch(`/api/core/player-value-history?${params}`,{signal:controller.signal}).then(async response => {
       const body = await response.json()
-      if (!response.ok) throw new Error(body.error ?? 'History unavailable')
+      if (!response.ok) throw new ShownError(typeof body.error === 'string' && body.error ? body.error : 'History unavailable')
       if (!controller.signal.aborted) setHistory(body)
-    }).catch(e => {if (!controller.signal.aborted) setError(e.message)})
+    // Only the route's own words reach the card, never a parser's (polish pass, 2026-12-02: "Unexpected token '<',
+    // "<!DOCTYPE"… is not valid JSON" when the route answered with an HTML error page).
+    }).catch(e => {if (!controller.signal.aborted) setError(e instanceof ShownError ? e.message : 'Value history is not available right now.')})
     return () => controller.abort()
   },[sleeperId,sport,leagueId,unlocked])
   const buckets = useMemo(()=>{

@@ -750,7 +750,8 @@ export function ProposeTradeModal({
               >
                 <span className="af-tp-pick-icon" aria-hidden>PICK</span>
                 <span className="af-tp-tile-text">
-                  <span className="af-tp-tile-meta">{p.fromTeam ? `From ${p.fromTeam}` : 'Draft pick'}</span>
+                  {/* "Own pick", not "Draft pick": the PICK badge says it, and "Draft pi…" was cut off on a phone (2026-12-02). */}
+                  <span className="af-tp-tile-meta">{p.fromTeam ? `From ${p.fromTeam}` : 'Own pick'}</span>
                   <span className="af-tp-tile-name">{p.label}</span>
                   {multiTeam && dest ? <span className="af-tp-tile-to">To {dest}</span> : null}
                 </span>
@@ -811,15 +812,17 @@ export function ProposeTradeModal({
             </li>
           )
           return (
-            <section key={r.rosterId} className="af-tp-sum-team" data-testid="propose-trade-review-team">
+            // In a two-team trade the partner's block is the viewer's mirrored; a phone hides it (polish pass, 2026-12-02).
+            <section key={r.rosterId} className="af-tp-sum-team" data-testid="propose-trade-review-team" data-mirror={participants.length === 2 && r.rosterId !== (viewerTeamRosterId ?? viewerRosterId) ? true : undefined}>
               <header>{teamBadge(r)}<strong>{nameOf(r.rosterId)}</strong></header>
               <div className="af-tp-sum-cols">
                 <div>
-                  <p className="af-tp-sum-label" data-dir="in">Receives</p>
+                  {/* "Gets" / "Gives": "You Receives" read wrong (2026-12-02). */}
+                  <p className="af-tp-sum-label" data-dir="in">Gets</p>
                   {receives.length ? <ul>{receives.map((l) => item(l, 'from'))}</ul> : <p className="af-tp-empty">Nothing yet</p>}
                 </div>
                 <div>
-                  <p className="af-tp-sum-label" data-dir="out">Sends</p>
+                  <p className="af-tp-sum-label" data-dir="out">Gives</p>
                   {sends.length ? <ul>{sends.map((l) => item(l, 'to'))}</ul> : <p className="af-tp-empty">Nothing yet</p>}
                 </div>
               </div>
