@@ -57,6 +57,6 @@ export function SurvivorCommissionerChecklist({ leagueId, draftScheduled, inSeas
         <div><strong>{item.label}</strong><span className="svh-sub svh-sm">{item.detail}</span></div>
       </li>
     })}</ul>
-    <Link className="svh-link" href={`/survivor/${encodeURIComponent(leagueId)}/commissioner`}>Open the commissioner hub</Link>
+    <Link className="svh-link" href={`/league/${encodeURIComponent(leagueId)}?view=commissioner`}>Open the commissioner hub</Link>
   </section>
 }

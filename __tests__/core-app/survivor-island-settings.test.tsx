@@ -123,7 +123,7 @@ describe('Island control editors', () => {
     const { fn, posts } = stubFetch(state())
     render(<SurvivorIslandControl leagueId="L1" />)
     await waitFor(() => expect(screen.getByTestId('survivor-rules-editor')).toBeTruthy())
-    expect(screen.getByText('Everything else is in the full settings →').getAttribute('href')).toBe('/survivor/L1/settings')
+    expect(screen.getByText('Everything else is in the full settings →').getAttribute('href')).toBe('/league/L1?view=settings&settingsPanel=survivor-rules')
     fireEvent.click(screen.getByText('Edit here'))
     const save = screen.getByText('Save rules') as HTMLButtonElement
     expect(save.disabled).toBe(true)

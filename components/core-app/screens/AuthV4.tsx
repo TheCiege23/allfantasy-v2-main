@@ -460,6 +460,16 @@ function SignIn({ callbackUrl }: { callbackUrl: string }) {
         <PasswordSignIn callbackUrl={callbackUrl} onUseCode={() => setMethod('code')} onSignedIn={afterSignIn} />
       )}
 
+      {/*
+        iOS app only (globals.css `data-only-in-ios-app`). The Google button is hidden in the app (see
+        OAuthGrid), and a Google-created account carries a random password nobody knows — half of new
+        sign-ups as of 2026-12-02. "Forgot password?" works for those accounts and sets a real one.
+        Remove when the app has its own Google sign-in.
+      */}
+      <p className="af-au-oauth-note" data-only-in-ios-app data-testid="signin-google-ios-hint">
+        Signed up with Google? <Link href="/forgot-password">Set a password</Link> with the same email, then sign in here.
+      </p>
+
       <DevBypassSignIn callbackUrl={callbackUrl} />
 
       <OAuthGrid callbackUrl={callbackUrl} />

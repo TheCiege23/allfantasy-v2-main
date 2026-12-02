@@ -29,5 +29,6 @@ export const SUB_PAGE_TITLES: Record<SettingsSubPageId, string> = {
   'survivor-tribes': 'Survivor tribes',
   'zombie-rules': 'Zombie rules',
   'zombie-tools': 'Zombie tools',
+  'survivor-rules': 'Survivor rules',
   'delete-league': 'Delete league',
 }

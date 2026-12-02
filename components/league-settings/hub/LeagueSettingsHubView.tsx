@@ -526,7 +526,7 @@ export function LeagueSettingsHubView({
 export function rulesEditorFor(kind: HubKind): string {
   if (kind === 'guillotine') return 'guillotine-rules'
   if (kind === 'pirate') return 'pirate-rules'
-  if (kind === 'survivor') return 'survivor-tribes'
+  if (kind === 'survivor') return 'survivor-rules'
   if (kind === 'zombie') return 'zombie-rules'
   return 'format'
 }
@@ -922,7 +922,7 @@ export function leagueRuleLinks(kind: HubKind, leagueId: string): HubLink[] {
   }
   out.push({ label: 'Divisions', description: 'How many, their names, who is in each, and division rivals twice.', panel: 'divisions', testid: 'hub-divisions' })
   if (kind === 'survivor') {
-    out.push({ label: 'Idols', description: 'How many idols, their powers, and when they expire.', href: `/survivor/${encodeURIComponent(leagueId)}/settings`, testid: 'hub-survivor-idols' })
+    out.push({ label: 'Idols', description: 'How many idols, their powers, and when they expire.', panel: 'survivor-rules:idols', testid: 'hub-survivor-idols' })
   }
   return out
 }
@@ -953,7 +953,22 @@ export function dynastyToolLinks(leagueId: string): HubLink[] {
     { label: 'Supplemental draft', description: 'An extra draft from free agents: rookies and prospects by default.', href: `/league/${id}/supplemental-draft/setup`, testid: 'hub-dynasty-supplemental' },
     { label: 'Dispersal draft', description: 'An orphaned team’s players and picks, drafted by the other teams.', href: `/league/${id}/dispersal-draft/setup`, testid: 'hub-dynasty-dispersal' },
     { label: 'Dynasty War Room', description: 'Contend or rebuild, trade targets, aging risk and your picks.', href: `/league/${id}?view=war_room`, testid: 'hub-dynasty-war-room' },
-    { label: 'League health', description: 'Activity, competitive balance and who needs a nudge.', href: `/core/commissioner?league=${id}&workspace=activity#ch-health`, testid: 'hub-dynasty-health' },
+  ]
+}
+
+/**
+ * A Survivor league's game, run from the one Commissioner Hub (2026-12-02): the Survivor home's "Commissioner hub"
+ * button opens this tab now, and these rows lead into the island's own tools. Its rules are League Setup's
+ * "Survivor Rules" card; these are the live game: councils, challenges, exile and the jury.
+ */
+export function survivorToolLinks(leagueId: string): HubLink[] {
+  const id = encodeURIComponent(leagueId)
+  return [
+    { label: 'Command center', description: 'Run the season: tribes, rewards, conduct, idols and fixes.', href: `/survivor/${id}/commissioner`, testid: 'hub-survivor-command' },
+    { label: 'Tribal Council', description: 'Votes, deadlines and results.', href: `/survivor/${id}/tribal`, testid: 'hub-survivor-tribal' },
+    { label: 'Challenges', description: 'This week\u2019s challenges and immunity.', href: `/survivor/${id}/challenges`, testid: 'hub-survivor-challenges' },
+    { label: 'Exile Island', description: 'The side competition for voted-out managers.', href: `/survivor/${id}/exile`, testid: 'hub-survivor-exile' },
+    { label: 'Jury & finale', description: 'The jury phase and the final vote.', href: `/survivor/${id}/jury`, testid: 'hub-survivor-jury' },
   ]
 }
 
@@ -1260,6 +1275,11 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
       <HubLinks links={zombieToolLinks(data.connected?.kind === 'zombie')} cb={cb} />
     </Card>
   ) : null
+  const survivorCard = data.kind === 'survivor' ? (
+    <Card id="survivor" title="Survivor island" sub="Run the game: councils, challenges, exile and the jury.">
+      <HubLinks links={survivorToolLinks(data.leagueId)} cb={cb} />
+    </Card>
+  ) : null
   const dynastyCard = data.dynastyTools ? (
     <Card id="dynasty" fold={sleeperLayout ? undefined : 'closed'} title="Dynasty tools" sub="Extra drafts, the War Room and league health.">
       <HubLinks links={dynastyToolLinks(data.leagueId)} cb={cb} />
@@ -1318,6 +1338,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
           <HubLinks links={SCHEDULE_LINKS.filter((l) => l.testid !== 'hub-edit-schedule')} cb={cb} />
           <HubLinks links={[activityLink(data.leagueId)]} cb={cb} />
         </Card>
+        {survivorCard}
         {zombieCard}
         {dynastyCard}
         <Card id="rivalry" title="Rivalry Week" sub="Pick a week and pair each team with its biggest rival.">
@@ -1369,6 +1390,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
       <Card id="season" title="Season controls" sub="Lineups, locks, members and points, for any team.">
         <HubLinks links={[...SEASON_LINKS, activityLink(data.leagueId)]} cb={cb} />
       </Card>
+      {survivorCard}
       {zombieCard}
       {dynastyCard}
       {/*
