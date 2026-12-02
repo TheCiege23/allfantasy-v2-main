@@ -86,6 +86,8 @@ describe('finding the group', () => {
     const boss = await readConnectedGroup('a', 'boss')
     expect(boss?.leagues.map((l) => l.name)).toEqual(['Group A', 'Group B'])
     expect(boss?.draftSchedule).toEqual({ kind: 'tournament', tournamentId: 'T1', roundNumber: 1 })
+    // A shell's board is /tournament-hub/[id]; /tournament/[id] resolves only legacy tournaments and 404s a shell id.
+    expect(boss?.hubHref).toBe('/tournament-hub/T1')
     const other = await readConnectedGroup('a', 'someone')
     expect(other?.isGroupOwner).toBe(false)
     expect(other?.draftSchedule).toBeNull()
@@ -99,6 +101,7 @@ describe('finding the group', () => {
     expect(g?.leagues.map((l) => l.name)).toEqual(['Alpha', 'Bravo'])
     expect(g?.isGroupOwner).toBe(true)
     expect(g?.draftSchedule).toBeNull()
+    expect(g?.hubHref).toBe('/tournament/L1')
   })
 
   it('a Zombie universe, top level first; the owner is commissionedBy, else createdBy', async () => {

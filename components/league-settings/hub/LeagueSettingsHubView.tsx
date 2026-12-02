@@ -15,6 +15,7 @@ import { QRCodeSVG } from 'qrcode.react'
 import { PaidBadge } from '@/components/league/dues/PaidBadge'
 import { CommissionerMemberTools, ResetDraftAction } from './CommissionerMemberTools'
 import { ScheduleToolsCard } from '@/components/league-settings/ScheduleToolsCard'
+import { LeagueOpsList } from './LeagueOpsList'
 import { timeZoneShortName, utcToWallClock, wallClockToUtc } from '@/lib/timezone'
 import './league-settings-hub.css'
 import {
@@ -1262,6 +1263,19 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
       <HubLinks links={survivorToolLinks(data.leagueId)} cb={cb} />
     </Card>
   ) : null
+  // A league of a tournament (2026-12-02): the tournament's rules in place, and its board. The rules belong to the
+  // tournament, so only its commissioner edits them; the editor says so to anyone else.
+  const tournamentCard = data.connected?.kind === 'tournament' && !imported ? (
+    <Card id="tournament" title="Tournament" sub={`Run ${data.connected.name}: who advances, the bubble and the conferences.`}>
+      <HubLinks
+        links={[
+          { label: 'Tournament rules', description: 'Who advances from each league and conference, and the bubble round.', panel: 'tournament-rules', testid: 'hub-tournament-rules' },
+          { label: 'Tournament board', description: 'Every league’s standings and the line, in one place.', href: data.connected.hubHref, testid: 'hub-tournament-board' },
+        ]}
+        cb={cb}
+      />
+    </Card>
+  ) : null
   const dynastyCard = data.dynastyTools ? (
     <Card id="dynasty" title="Dynasty tools" sub="Extra drafts, the War Room and league health.">
       <HubLinks links={dynastyToolLinks(data.leagueId)} cb={cb} />
@@ -1339,7 +1353,16 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
       )}
       {survivorCard}
       {zombieCard}
+      {tournamentCard}
       {dynastyCard}
+      {/*
+        League care (2026-12-02): the tools that lived only on the old /core/commissioner screen — autopilot, deadline
+        reminders, lineup integrity, the weekly recap, open-seat listings, disputes, next season — opening in place,
+        for native and imported leagues alike (hub/LeagueOpsList).
+      */}
+      <Card id="ops" title="League care" sub="Autopilot, reminders, disputes and open seats, so the league runs itself.">
+        <LeagueOpsList leagueId={data.leagueId} importedFrom={data.importedFrom ?? null} />
+      </Card>
       {imported ? (
         slots?.commissionerOs ? (
           <Card id="afcommish" title="AllFantasy Commissioner" sub="Tools only AllFantasy has.">
