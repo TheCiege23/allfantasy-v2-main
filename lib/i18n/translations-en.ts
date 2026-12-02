@@ -1580,6 +1580,7 @@ export const translationsEn: Record<string, string> = {
   "lsHub.gen.expansionOneTeam": "Your new team builds its roster from free agents, and picks first in the rookie draft.",
   "lsHub.gen.removeTeams": "Remove teams…",
   "lsHub.gen.removeTeamsHelp": "Choose the teams to remove. Their players and the picks they hold go into a dispersal draft for the remaining teams. Their own future picks that other teams hold stay with those teams.",
+  "lsHub.gen.removeTeamsDivisions": "Divisions must stay within one team of each other. Move teams between divisions here if removing these teams unbalances them.",
   "lsHub.gen.removeTeamsOpenSeat": "Open seat",
   "lsHub.gen.removeTeamsTooFew": "A dynasty league needs at least 4 teams.",
   "lsHub.gen.removeTeamsCancel": "Cancel",

@@ -9,8 +9,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createInMemoryPrisma } from '../redraft-season-simulation/inMemoryPrisma'
 
-const h = vi.hoisted(() => ({ db: null as any }))
+const h = vi.hoisted(() => ({ db: null as any, schedule: null as any }))
 vi.mock('server-only', () => ({}))
+// The real schedule engine, watched: what it is handed is what decides whether rivals are kept together.
+vi.mock('@/lib/redraft/scheduleEngine', async (load) => {
+  const real = await load<typeof import('@/lib/redraft/scheduleEngine')>()
+  h.schedule = vi.fn(real.generateSchedule)
+  return { ...real, generateSchedule: h.schedule }
+})
 vi.mock('@/lib/prisma', () => ({ get prisma() { return h.db }, get default() { return h.db } }))
 vi.mock('@/lib/rookie-order/liveRookieOrderService', async (load) => ({
   ...(await load<typeof import('@/lib/rookie-order/liveRookieOrderService')>()),
@@ -167,14 +173,35 @@ describe('when the team count cannot change', () => {
     expect(await dynastyTeamCountWindow({ ...(await league()), leagueType: 'dynasty', isDynasty: true, platform: 'sleeper' })).toMatchObject({ ok: false })
   })
 
-  it('fewer or the same number of teams, or a league with divisions: refused', async () => {
+  it('fewer or the same number of teams: refused', async () => {
     await seed()
     await expect(expandDynastyLeague(L, 4)).rejects.toThrow(/Choose more to add teams/)
+  })
+
+  it('🛑 a league with divisions: each new team joins the smallest division, and the schedule keeps rivals together', async () => {
+    await seed()
+    // East holds three teams, West one: the next two new teams both go West.
     await h.db.league.update({
       where: { id: L },
-      data: { settings: { division_config: { enabled: true, count: 2, names: ['East', 'West'], teamAssignments: { 'lt-t1': 0, 'lt-t2': 0, 'lt-t3': 1, 'lt-t4': 1 } } } },
+      data: { settings: { division_config: { count: 2, names: ['East', 'West'], teamAssignments: { 'lt-t1': 0, 'lt-t2': 0, 'lt-t3': 1, 'lt-t4': 1 }, rivalsTwice: true } } },
     })
-    await expect(expandDynastyLeague(L, 6)).rejects.toThrow(/uses divisions/)
+    const { addedRosterIds } = await expandDynastyLeague(L, 6)
+    const teams = await h.db.leagueTeam.findMany({ where: { externalId: { in: addedRosterIds } } })
+    const assignments = (await league()).settings.division_config.teamAssignments
+    expect(teams.map((t: any) => assignments[t.id]).sort()).toEqual([0, 1])
+    expect(Object.values(assignments).filter((v) => v === 0)).toHaveLength(3)
+    expect(Object.values(assignments).filter((v) => v === 1)).toHaveLength(3)
+    // Next season's schedule is rebuilt with the divisions: all six play every regular-season week.
+    const games = await h.db.redraftMatchup.findMany({ where: { seasonId: 's2027' } })
+    for (let week = 1; week < 15; week++) {
+      expect(new Set(games.filter((g: any) => g.week === week).flatMap((g: any) => [g.homeRosterId, g.awayRosterId])).size, `week ${week}`).toBe(6)
+    }
+    // …built WITH the divisions: the schedule engine is handed every one of the six teams' divisions, rivals twice.
+    const call = h.schedule.mock.calls.at(-1) as unknown as [unknown, unknown, unknown, unknown, { divisionByRoster: Map<string, { index: number }> | null; divisionRivalsTwice: boolean }]
+    const opts = call[4]
+    expect(opts.divisionRivalsTwice).toBe(true)
+    expect(opts.divisionByRoster?.size).toBe(6)
+    expect([...(opts.divisionByRoster?.values() ?? [])].map((d) => d.index).sort()).toEqual([0, 0, 0, 1, 1, 1])
   })
 
   it('the window is open in the offseason, and reports the current team count', async () => {

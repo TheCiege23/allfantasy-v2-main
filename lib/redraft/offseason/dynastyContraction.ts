@@ -28,7 +28,8 @@
  */
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
-import { parseActiveLeagueDivisions } from '@/lib/league/divisions/leagueDivisions'
+import { CURRENT_TEAMS } from '@/lib/leagues/leagueTeamLifecycle'
+import { divisionsAfterTeamCountChange } from './teamCountDivisions'
 import { MIN_DYNASTY_TEAMS } from '@/lib/league/teamCountLimits'
 import { releaseLeagueSeat } from '@/lib/league/leagueSeats'
 import { isOrphanPlatformUserId } from '@/lib/orphan-ai-manager/orphanRosterResolver'
@@ -122,6 +123,11 @@ export async function contractDynastyLeague(input: {
   leagueId: string
   rosterIds: readonly string[]
   actorUserId: string
+  /**
+   * A league with divisions: teams the commissioner moves (`LeagueTeam.id` → division index) so the divisions stay
+   * within one team of each other once the removed teams leave (./teamCountDivisions.ts).
+   */
+  divisionMoves?: Readonly<Record<string, number>>
 }): Promise<ContractDynastyLeagueResult> {
   const { leagueId, actorUserId } = input
   const removing = [...new Set(input.rosterIds.map(String).filter(Boolean))]
@@ -144,9 +150,6 @@ export async function contractDynastyLeague(input: {
     if (pendingContraction(league.settings)) {
       throw new DynastyContractionError('PENDING', 'Teams removed earlier are still waiting on their dispersal draft. Finish it first.')
     }
-    if (parseActiveLeagueDivisions(league.settings)) {
-      throw new DynastyContractionError('DIVISIONS', 'This league uses divisions. Turn divisions off before removing teams, then set them up again for the new team count.')
-    }
     const gone = contractedRosterIds(league.settings)
     const rosters = (await tx.roster.findMany({ where: { leagueId }, select: { id: true, platformUserId: true } })).filter((r) => !gone.has(r.id))
     const active = new Set(rosters.map((r) => r.id))
@@ -156,6 +159,16 @@ export async function contractDynastyLeague(input: {
     if (left.length < MIN_DYNASTY_TEAMS) {
       throw new DynastyContractionError('TOO_FEW', `A dynasty league needs at least ${MIN_DYNASTY_TEAMS} teams.`)
     }
+    // Divisions: the removed teams leave theirs; the commissioner's moves keep the rest within one of each other.
+    const leagueTeams = await tx.leagueTeam.findMany({ where: { leagueId, ...CURRENT_TEAMS }, select: { id: true, externalId: true } })
+    const removedTeamIds = leagueTeams.filter((t) => t.externalId && removing.includes(t.externalId)).map((t) => t.id)
+    const divisionChange = divisionsAfterTeamCountChange({
+      settings: league.settings,
+      teamIds: leagueTeams.filter((t) => !removedTeamIds.includes(t.id)).map((t) => t.id),
+      removed: removedTeamIds,
+      moves: input.divisionMoves,
+    })
+    if (!divisionChange.ok) throw new DynastyContractionError('DIVISIONS', divisionChange.error)
 
     // The ghost slot: where each removed team finished last season, in the rookie order's own sense (non-playoff
     // teams worst first, then the playoff field by finish). Read before the seats move.
@@ -191,7 +204,7 @@ export async function contractDynastyLeague(input: {
 
     const records = readDynastyContractions(league.settings)
     records.push({ season: window.setupSeason, rosterIds: removing, ghostSlots, dispersalDraftId: null, finalizedAt: null })
-    const settings = withContractions(league.settings, records)
+    const settings = withContractions(divisionChange.settings ?? league.settings, records)
     await tx.league.update({ where: { id: leagueId }, data: { leagueSize: left.length, settings: settings as Prisma.InputJsonValue } })
     return { remaining: left, size: left.length }
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 })

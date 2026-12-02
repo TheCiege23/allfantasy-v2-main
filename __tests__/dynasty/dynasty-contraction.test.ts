@@ -195,4 +195,17 @@ describe('when teams cannot be removed', () => {
     await contractDynastyLeague({ leagueId: L, rosterIds: ['t5'], actorUserId: 'u-t1' })
     await expect(contractDynastyLeague({ leagueId: L, rosterIds: ['t6'], actorUserId: 'u-t1' })).rejects.toMatchObject({ code: 'DRAFT_RUNNING' })
   })
+
+  it('🛑 divisions: a removal that unbalances them is refused until the commissioner moves a team, then it goes through', async () => {
+    await seed()
+    await h.db.league.update({
+      where: { id: L },
+      data: { settings: { division_config: { count: 2, names: ['East', 'West'], teamAssignments: { 'lt-t1': 0, 'lt-t2': 0, 'lt-t3': 0, 'lt-t4': 1, 'lt-t5': 1, 'lt-t6': 1 } } } },
+    })
+    // Removing t5 and t6 (both West) leaves East 3, West 1.
+    await expect(contractDynastyLeague({ leagueId: L, rosterIds: ['t5', 't6'], actorUserId: 'u-t1' })).rejects.toMatchObject({ code: 'DIVISIONS' })
+    expect((await h.db.roster.findUnique({ where: { id: 't5' } })).platformUserId).toBe('u-t5')
+    await contractDynastyLeague({ leagueId: L, rosterIds: ['t5', 't6'], actorUserId: 'u-t1', divisionMoves: { 'lt-t3': 1 } })
+    expect((await league()).settings.division_config.teamAssignments).toEqual({ 'lt-t1': 0, 'lt-t2': 0, 'lt-t3': 1, 'lt-t4': 1 })
+  })
 })
