@@ -31,6 +31,7 @@ import { getGuillotineEscapesForUser } from '@/lib/share/guillotineEscape'
 import { findViewerRosterId, resolveGuillotineCalendarWeek, resolveGuillotineLiveWeek } from '@/lib/guillotine/guillotineCurrentWeek'
 import { updateGuillotineFirstChopWeek } from '@/lib/guillotine/guillotineFirstChopWeek'
 import { buildGuillotineHomeExtras } from '@/lib/league-specialty/guillotineHome'
+import { getGuillotineSportConfig } from '@/lib/guillotine/sportConfig'
 import { readGuillotineAdvanced, saveGuillotineAdvanced } from '@/lib/guillotine/guillotineAdvancedSettings'
 import { readRosterScheduleView, saveRosterSchedule } from '@/lib/guillotine/rosterScheduleSave'
 import { loadLastWordsState, removeLastWords, saveLastWords } from '@/lib/guillotine/lastWordsStore'
@@ -230,6 +231,9 @@ export async function GET(
           chopListOrder: readChopListOrder(leagueSettings),
           // 'roto': the scores on the Chop page are roto totals for the period (lib/guillotine/rotoChop.ts).
           chopScoring: readChopScoring(leagueSettings),
+          // A sport whose players play several games a week (lib/guillotine/sportConfig.ts): the Chop page then
+          // flags rivals near the line with more games left than the viewer.
+          dailyGames: getGuillotineSportConfig(String(config.sport))?.dailyGames === true,
         }
       : null,
   })

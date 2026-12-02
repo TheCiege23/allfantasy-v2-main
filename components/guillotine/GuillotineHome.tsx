@@ -85,6 +85,8 @@ type Summary = {
     freeAgencyFromWeek?: number | null
     /** Which end of the list the chop zone sits at (lib/guillotine/chopListOrder.ts). */
     chopListOrder?: ChopListOrder | null
+    /** Players play several games a week (lib/guillotine/sportConfig.ts): the board flags games-left edges. */
+    dailyGames?: boolean | null
   } | null
 }
 
@@ -171,6 +173,9 @@ export function GuillotineHome({ leagueId }: GuillotineHomeProps) {
         myRosterId: summary.myRosterId,
         order: liveBoard?.order,
         dangerMargin: summary.config?.dangerMarginPoints ?? null,
+        // The receipt: what the chop stored about itself (lib/guillotine/chopReceipt.ts).
+        records: summary.home?.chopRecords ?? null,
+        periodWeeks: summary.config?.periodWeeks ?? null,
       }) ?? liveBoard
     )
   }, [pastWeek, summary, history, liveBoard])
