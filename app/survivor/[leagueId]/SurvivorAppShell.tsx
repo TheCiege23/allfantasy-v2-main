@@ -12,10 +12,6 @@ import { NotificationBell } from '@/app/survivor/components/NotificationBell'
 import { SurvivorStatusBadge, type SurvivorStatusBadgeVariant } from '@/app/survivor/components/SurvivorStatusBadge'
 import { SimulateLeagueButton } from '@/components/admin/SimulateLeagueButton'
 import { LeagueIntroVideoModal } from '@/components/league/LeagueIntroVideoModal'
-import { LeagueSettingsShell } from '@/components/league/LeagueSettingsShell'
-import { LeagueSettingsTab } from '@/components/league/LeagueSettingsTab'
-import { CommissionerToolsTab } from '@/components/league/CommissionerToolsTab'
-import { SurvivorFormatTab } from '@/components/league/SurvivorFormatTab'
 import { getLeagueTypeMedia } from '@/lib/league-media/leagueTypeMedia'
 import { legacyBackdropScene } from '@/lib/survivor/survivorLegacyIsland'
 import { islandSeasonLabel } from '@/lib/survivor/survivorIslandView'
@@ -60,7 +56,6 @@ function SurvivorAppShellInner({
     if (typeof window !== 'undefined' && window.matchMedia?.('(min-width: 1280px)').matches) setExpanded(true)
   }, [])
   const [moreOpen, setMoreOpen] = useState(false)
-  const [settingsOpen, setSettingsOpen] = useState(false)
 
   const base = `/survivor/${leagueId}`
   const tribalHot = ctx.season?.activeCouncil?.status === 'voting_open'
@@ -74,9 +69,6 @@ function SurvivorAppShellInner({
     ctx.leaguePhase === 'finale' ||
     ctx.playerState === 'jury' ||
     ctx.playerState === 'finalist'
-  // From /api/league/settings (the shared AF Commissioner check). This used to read a field the
-  // season payload never carries, so the paid commissioner tools stayed locked for every subscriber.
-  const hasAfCommissionerSub = ctx.hasAfCommissionerSub
 
   type NavItem = {
     href: string
@@ -116,14 +108,17 @@ function SurvivorAppShellInner({
     { href: `${base}/episodes`, label: 'Episodes', icon: '📜', show: true, dot: false, home: false },
     { href: `${base}/intel`, label: 'Intel', icon: '🔎', show: true, dot: false, home: false },
     { href: `${base}/rules`, label: 'Rules', icon: '📖', show: true, dot: false, home: false },
+    /*
+     * Settings is the league's Settings page (2026-12-02), the one every format shares: League Setup holds the
+     * Survivor rules (tribes, Tribal Council, idols, exile, swap & merge) in their own card. It opened a separate
+     * three-tab settings pop-up here, which looked and worked nothing like any other league's settings.
+     */
     {
-      href: '#settings',
+      href: `/league/${encodeURIComponent(leagueId)}?view=settings`,
       label: 'Settings',
       icon: '⚙️',
       show: ctx.isCommissioner,
       dot: ctx.isCommissioner && ctx.canEditLeagueSettings,
-      onClick: () => setSettingsOpen(true),
-      actionOnly: true,
       home: false,
     },
   ].filter((x) => x.show)
@@ -220,10 +215,9 @@ function SurvivorAppShellInner({
                   key={item.href}
                   type="button"
                   onClick={() => item.onClick?.()}
-                  data-active={settingsOpen ? 'true' : undefined}
                   className={clsx(
                     'sv-nav-item relative flex items-center gap-3 rounded-lg px-2 py-2.5 text-[13px] transition-colors',
-                    !settingsOpen && 'text-white/55 hover:bg-white/[0.05] hover:text-white/90',
+                    'text-white/55 hover:bg-white/[0.05] hover:text-white/90',
                   )}
                 >
                   <span className="sv-nav-glyph flex w-8 justify-center text-lg">{item.icon}</span>
@@ -399,25 +393,6 @@ function SurvivorAppShellInner({
       {ctx.error ? (
         <div className="mx-auto max-w-lg px-4 py-3 text-center text-[12px] text-amber-200/90">{ctx.error}</div>
       ) : null}
-
-      {/* 3-Tab Settings Modal */}
-      <LeagueSettingsShell
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        isCommissioner={ctx.isCommissioner}
-        isCoCommissioner={false}
-        formatLabel="Survivor"
-        hasAfCommissionerSub={hasAfCommissionerSub}
-        leagueTabContent={
-          <LeagueSettingsTab leagueId={leagueId} canEdit={ctx.isCommissioner} />
-        }
-        commissionerTabContent={
-          <CommissionerToolsTab leagueId={leagueId} hasAfCommissionerSub={hasAfCommissionerSub} />
-        }
-        formatTabContent={
-          <SurvivorFormatTab leagueId={leagueId} hasAfCommissionerSub={hasAfCommissionerSub} />
-        }
-      />
       </div>
     </>
   )

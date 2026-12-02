@@ -80,8 +80,9 @@ describe('rookie order, keeper cost, idols', () => {
     expect(k({ keeperCostSystem: 'free' })?.value).toBe('Free: keepers cost no pick')
   })
 
-  it('Survivor idols link to Survivor’s own settings page', () => {
-    expect(byKey(buildAfOptions(payload({}), 'survivor', 'L 1')).idols?.href).toBe('/survivor/L%201/settings')
+  it('Survivor idols open Survivor’s rules at the idols, in their card on the Settings page', () => {
+    expect(byKey(buildAfOptions(payload({}), 'survivor', 'L 1')).idols).toMatchObject({ panel: 'survivor-rules:idols' })
+    expect(byKey(buildAfOptions(payload({}), 'survivor', 'L 1')).idols?.href).toBeUndefined()
   })
 
   it('every value and description has Spanish', () => {

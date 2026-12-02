@@ -89,8 +89,8 @@ export function SurvivorIslandControl({ leagueId }: { leagueId: string }) {
         </div>
         {actions > 0 ? <span className="sv-sr">{m.open(actions)}</span> : null}
       </section>
-      <SurvivorRulebook config={facts.config} editHref={`/survivor/${encodeURIComponent(leagueId)}/settings`} />
-      {settings.state ? <SurvivorRulesEditor state={settings.state} save={settings.save} settingsHref={`/survivor/${encodeURIComponent(leagueId)}/settings`} /> : null}
+      <SurvivorRulebook config={facts.config} editHref={`/league/${encodeURIComponent(leagueId)}?view=settings&settingsPanel=survivor-rules`} />
+      {settings.state ? <SurvivorRulesEditor state={settings.state} save={settings.save} settingsHref={`/league/${encodeURIComponent(leagueId)}?view=settings&settingsPanel=survivor-rules`} /> : null}
       {settings.state ? <SurvivorScenePicker state={settings.state} save={settings.save} /> : null}
     </div>
   )
