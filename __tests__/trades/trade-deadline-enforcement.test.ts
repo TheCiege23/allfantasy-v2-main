@@ -285,3 +285,68 @@ describe('execution: a trade ACCEPTED before the deadline still finishes its rev
     expect(h.applyAssets).toHaveBeenCalledTimes(1)
   })
 })
+
+/**
+ * The roster limit at every step (dynasty walkthrough, 2026-12-01). It was checked only when the offer was made, so
+ * a team that filled its roster afterwards (a waiver add) could still accept, and the trade settled with that team
+ * over the limit. The league limit here is 20.
+ */
+describe('the roster limit binds at acceptance and at execution, not only at the offer', () => {
+  const full = (id: string, platformUserId: string, prefix: string, n: number) =>
+    roster(id, platformUserId, Array.from({ length: n }, (_, i) => `${prefix}${i + 1}`))
+  // A gives two players for one of B's: B ends one player up.
+  const twoForOne = (over: Record<string, unknown> = {}) => pendingTrade({
+    items: [
+      { itemType: 'player', itemReference: 'a1', fromRosterId: 'rA', toRosterId: 'rB', faabAmount: null, metadata: {} },
+      { itemType: 'player', itemReference: 'a2', fromRosterId: 'rA', toRosterId: 'rB', faabAmount: null, metadata: {} },
+      { itemType: 'player', itemReference: 'b1', fromRosterId: 'rB', toRosterId: 'rA', faabAmount: null, metadata: {} },
+    ],
+    ...over,
+  })
+
+  it('B has room (19 of 20): the acceptance goes through', async () => {
+    h.rosterFindMany.mockResolvedValue([full('rA', 'uA', 'a', 10), full('rB', 'uB', 'b', 19)])
+    h.tradeFindFirst.mockResolvedValue(twoForOne())
+    await expect(acceptAfLeagueTrade({ tradeId: 't1', userId: 'uB', leagueId: L })).resolves.toEqual({ status: 'awaiting_commissioner' })
+  })
+
+  it('🛑 B filled its roster after the offer (20 of 20): accepting is refused, B is told to drop first, nothing is written', async () => {
+    h.rosterFindMany.mockResolvedValue([full('rA', 'uA', 'a', 10), full('rB', 'uB', 'b', 20)])
+    h.tradeFindFirst.mockResolvedValue(twoForOne())
+    await expect(acceptAfLeagueTrade({ tradeId: 't1', userId: 'uB', leagueId: L })).rejects.toThrow(
+      "This trade would put your team over the league's roster limit (20). Drop a player, then accept.",
+    )
+    expect(h.tradeUpdate).not.toHaveBeenCalled()
+  })
+
+  it('🛑 at execution (after review), a team that filled up since is refused before anything moves', async () => {
+    h.rosterFindMany.mockResolvedValue([full('rA', 'uA', 'a', 10), full('rB', 'uB', 'b', 20)])
+    h.tradeFindUniqueOrThrow.mockResolvedValue(twoForOne({ status: 'awaiting_commissioner', acceptedAt: new Date() }))
+    await expect(finalizeAfLeagueTradeProcessing({ tradeId: 't1', actorUserId: 'commish', commissionerApproved: true })).rejects.toThrow(
+      "This trade would put a team over the league's roster limit (20). That team has to make room first.",
+    )
+    expect(h.applyAssets).not.toHaveBeenCalled()
+  })
+})
+
+describe('a picks-only offer is marked so a dynasty startup may trade it (owner, 2026-12-02)', () => {
+  it('making and accepting it ask the lifecycle gate with picksOnly; a player offer does not', async () => {
+    const { assertLifecycleActionAllowed } = await import('@/server/services/leagueLifecycleService')
+    const gate = vi.mocked(assertLifecycleActionAllowed)
+    const picks = [
+      { itemType: 'future_pick' as const, itemReference: 'fdp:2027:1:rA', fromRosterId: 'rA', toRosterId: 'rB' },
+      { itemType: 'future_pick' as const, itemReference: 'fdp:2027:2:rB', fromRosterId: 'rB', toRosterId: 'rA' },
+    ]
+    await createAfLeagueTrade({ leagueId: L, proposedByUserId: 'uA', proposerRosterId: 'rA', receiverRosterId: 'rB', assets: picks }).catch(() => null)
+    expect(gate.mock.calls[0]?.[3]).toMatchObject({ picksOnly: true })
+
+    gate.mockClear()
+    await propose()
+    expect(gate.mock.calls[0]?.[3]).toMatchObject({ picksOnly: false })
+
+    gate.mockClear()
+    h.tradeFindFirst.mockResolvedValue(pendingTrade({ items: picks.map((p) => ({ ...p, faabAmount: null, metadata: {} })) }))
+    await acceptAfLeagueTrade({ tradeId: 't1', userId: 'uB', leagueId: L }).catch(() => null)
+    expect(gate.mock.calls[0]?.[3]).toMatchObject({ picksOnly: true })
+  })
+})

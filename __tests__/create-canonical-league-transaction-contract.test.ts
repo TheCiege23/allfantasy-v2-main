@@ -717,3 +717,29 @@ describe('the invite link fits the league', () => {
     expect(inviteMaxUsesFor(Number.NaN)).toBe(50)
   })
 })
+
+describe('a new dynasty league starts with a trade deadline (owner, 2026-12-02)', () => {
+  const create = async (body: Record<string, unknown>, formatId: string) => {
+    const tx = buildTx()
+    await createCanonicalLeagueInTransaction(tx as any, 'app-user-1', buildBody(body), buildEngine({ leagueFormatId: formatId }))
+    return tx.league.create.mock.calls[0]?.[0].data as { tradeDeadlineWeek?: number | null; playoffStartWeek?: number | null }
+  }
+
+  it.each([
+    ['NFL', 'dynasty'],
+    ['NBA', 'dynasty'],
+    ['NHL', 'dynasty'],
+    ['MLB', 'dynasty'],
+    ['NFL', 'devy'],
+    ['NFL', 'c2c'],
+  ])('%s %s: three weeks before its own playoffs, as a redraft league', async (sport, formatId) => {
+    const data = await create({ concept: formatId, sport, scoringPreset: undefined }, formatId)
+    expect(data.playoffStartWeek).toBeGreaterThan(3)
+    expect(data.tradeDeadlineWeek).toBe((data.playoffStartWeek as number) - 3)
+  })
+
+  it('a roto dynasty league has no playoffs, so no deadline', async () => {
+    const data = await create({ concept: 'dynasty', sport: 'NHL', scoringPreset: 'nhl_cats_roto' }, 'dynasty')
+    expect(data.tradeDeadlineWeek).toBeUndefined()
+  })
+})

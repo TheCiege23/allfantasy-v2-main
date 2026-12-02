@@ -76,7 +76,7 @@ describe('NativeLineupScreen', () => {
     })
     render(<NativeLineupScreen league={league} userTeam={team} onSelectTab={() => {}} />)
     expect(await screen.findByText('Jalen Hurts')).toBeTruthy()
-    expect(screen.getByText('3–1 · 2nd place · PF 478.6')).toBeTruthy()
+    expect(screen.getByText('3–1 · 2nd · PF 478.6')).toBeTruthy()
     await waitFor(() => expect((screen.getByRole('button', { name: 'Optimize lineup' }) as HTMLButtonElement).disabled).toBe(false))
     fireEvent.click(screen.getByRole('button', { name: 'Optimize lineup' }))
     await waitFor(() => expect(calls.some((c) => c.url === '/api/leagues/roster/save')).toBe(true))
@@ -142,6 +142,8 @@ describe('NativeLineupScreen', () => {
     expect(spears.slice(0, 2)).toEqual(['0.0', '4.0'])
     // The server's per-player lock wins: Spears' game today has started.
     expect((screen.getByRole('button', { name: 'Locked' }) as HTMLButtonElement).disabled).toBe(true)
+    // With no reason from the server, a daily league's lock lasts until tomorrow, not the week (2026-12-02).
+    expect(screen.getByTestId('lineup-lock-rb1').textContent).toContain('Until tomorrow')
 
     fireEvent.click(screen.getByRole('button', { name: /Tue/ }))
     expect(await screen.findByText(/is over/)).toBeTruthy()
@@ -534,7 +536,7 @@ describe('the Team tab, Sleeper pass (2026-11-28)', () => {
     expect(within(card).getByText('Team ChuiMVP')).toBeTruthy()
     expect(within(card).getByTestId('team-week-win').textContent).toBe('21% win')
     expect(within(card).queryByRole('button', { name: 'Optimize lineup' }) ?? within(card).queryByTestId('lineup-optimal')).toBeTruthy()
-    expect(within(card).getByText('3–1 · 2nd place · PF 478.6')).toBeTruthy()
+    expect(within(card).getByText('3–1 · 2nd · PF 478.6')).toBeTruthy()
   })
 
   it("shows a starter's points this week over his projection once his game has started, and only then", async () => {

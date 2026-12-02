@@ -9,6 +9,7 @@ import {
 } from "@/lib/monetization/catalog"
 import { verifyClientReferenceSkuPurchase } from "@/lib/monetization/clientReferencePurchaseGuard"
 import { parseStripeCheckoutClientReferenceId } from "@/lib/monetization/StripeCheckoutLinkRegistry"
+import { foreignStripeAppForEvent } from "@/lib/monetization/foreignStripeAppEvent"
 import { TokenSpendService } from "@/lib/tokens/TokenSpendService"
 import { syncUserProfileFromSubscriptions } from "@/lib/subscription/syncBridge"
 import {
@@ -622,6 +623,23 @@ export async function POST(req: NextRequest) {
         { error: `Webhook signature verification failed: ${err.message}` },
         { status: 400 }
       )
+    }
+
+    /*
+     * The Stripe account is shared with the owner's other apps, so their events land here
+     * too. Skip one only on positive evidence it is theirs and carries no AF marker
+     * (lib/monetization/foreignStripeAppEvent.ts) — 200 so Stripe does not retry it, and
+     * nothing written, so it never shows up as an AF event. Anything unplaceable falls
+     * through to the normal path below, unchanged.
+     */
+    const foreignApp = foreignStripeAppForEvent(event)
+    if (foreignApp) {
+      console.info("[stripe webhook] skipped another app's event", {
+        eventId: event.id,
+        type: event.type,
+        app: foreignApp,
+      })
+      return NextResponse.json({ received: true, skipped: "other_app", app: foreignApp })
     }
 
     const events = (prisma as any).stripeWebhookEvent

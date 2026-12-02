@@ -41,7 +41,8 @@ describe('resolveLegacySettingsPanel: old settings entries → the League Settin
     ['members-commish', 'members'],
     ['division-settings', 'divisions'],
     ['commish-controls', 'commissioner-tools'],
-    ['league-dues', 'commissioner-tools'],
+    ['league-dues', 'dues'],
+    ['dues', 'dues'],
     ['league-history-commish', 'commissioner-tools'],
     ['commissioner', 'commissioner-tools'],
     ['permissions', 'commissioner-tools'],
@@ -128,7 +129,9 @@ describe('links and redirects', () => {
     const src = read('app/league/[leagueId]/LeagueShell.tsx')
     const open = src.slice(src.indexOf('const openLeagueSettingsModal = useCallback'), src.indexOf('const inviteAutoOpenedForLeague'))
     expect(open).toMatch(/^\s*if \(nativeWorkspace\) \{\s*\n\s*const target = resolveLegacySettingsPanel\(initialPanel\)/m)
-    expect(open).toMatch(/^\s*setActiveTab\('settings'\)/m)
+    // Lands on the settings page, except from the Commissioner tab, which is the same hub and keeps the
+    // editor there so closing it returns to the Commissioner Hub (2026-12-01).
+    expect(open).toMatch(/^\s*setActiveTab\(\(prev\) => \(prev === 'commissioner' \? prev : 'settings'\)\)/m)
     // Imported leagues: unchanged — the modal opens with the panel.
     expect(open).toMatch(/^\s*setSettingsInitialPanel\(initialPanel\)\s*\n\s*setSettingsOpen\(true\)/m)
   })

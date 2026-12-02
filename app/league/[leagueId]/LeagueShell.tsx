@@ -110,8 +110,11 @@ import type { LeagueDashboardView } from '@/app/league/[leagueId]/league-dashboa
 import { NativeLeagueWorkspace } from '@/components/league/native/NativeLeagueWorkspace'
 import { ActiveTeamSwitcher } from '@/components/league/ActiveTeamSwitcher'
 import type { LeagueRailData } from '@/components/league/native/LeagueRail'
-import { LeagueSettingsHomeContainer } from '@/components/league-settings/home/LeagueSettingsHomeContainer'
-import { resolveLegacySettingsPanel, settingsPanelView } from '@/lib/league-settings-home/settingsEntryRouting'
+import { HubSetupDecisions } from '@/components/league-settings/home/HubSetupDecisions'
+import type { HubDirectEditor, HubTabId } from '@/components/league-settings/hub/LeagueSettingsHubView'
+import { hubTabForSubPage } from '@/components/league-settings/hub/hubEditorRouting'
+import { SUB_PAGE_TITLES } from '@/components/league-settings/home/LeagueSettingsSubPageTitles'
+import { resolveLegacySettingsPanel } from '@/lib/league-settings-home/settingsEntryRouting'
 import type { SettingsSubPageId } from '@/lib/league-settings-home/buildLeagueSettingsHome'
 import { LeagueRulesHomeHost } from '@/components/league/native/LeagueRulesHomeHost'
 import { LeagueStakesCard, stakesFormatFor } from '@/components/league/native/LeagueStakesCard'
@@ -1125,34 +1128,31 @@ export function LeagueShell({
   const [selectedPlayer, setSelectedPlayer] = useState<string | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsInitialPanel, setSettingsInitialPanel] = useState<string | null>(null)
-  /** Native leagues: which League Settings sub-page an old settings entry asked for (nonce remounts). */
-  const [settingsHomeRequest, setSettingsHomeRequest] = useState<{ subPage: SettingsSubPageId | null; nonce: number; view?: string | null }>({
-    subPage: null,
-    nonce: 0,
-  })
   /*
-   * Native leagues' Settings tab opens the four-tab hub (LeagueSettingsHubTab). The existing settings
-   * container still owns every EDITOR: a sub-page request (a hub Edit button, an old `?settingsPanel=`
-   * link, the header gear) opens it on that editor, and closing the editor comes back to the hub.
-   * "Advanced settings" opens the container's full list (`settingsCenterOpen`). Leaving the tab resets
-   * both, so the next visit lands on the hub again.
+   * Native leagues' Settings tab is the hub (LeagueSettingsHubTab), and every editor opens INSIDE it
+   * (2026-12-01): a hub Edit button opens its editor in its own card; a request from outside the hub (the
+   * header gear, an old `?settingsPanel=` link, the draft room's fix button, the settings modal) opens it in
+   * a card at the top of the tab it belongs on (`hubDirectEditor`). The old full-screen settings center is
+   * no longer mounted here.
+   *
+   * The Commissioner tab is the SAME hub opened on its Commissioner Hub tab (owner, 2026-12-01: the two
+   * looked like different apps and repeated each other), so it shares all of this. `hubTabMemory` keeps
+   * the hub tab each screen was on; leaving both screens resets it, so the next visit starts fresh.
    */
-  const [settingsCenterOpen, setSettingsCenterOpen] = useState(false)
+  const [hubTabMemory, setHubTabMemory] = useState<{ settings?: HubTabId; commissioner?: HubTabId }>({})
+  const [hubDirectEditor, setHubDirectEditor] = useState<{ screen: 'settings' | 'commissioner'; editor: HubDirectEditor } | null>(null)
+  const hubEditorNonce = useRef(0)
+  const activeTabNow = useRef(activeTab)
+  activeTabNow.current = activeTab
   useEffect(() => {
-    if (activeTab === 'settings') return
-    setSettingsCenterOpen(false)
-    if (activeTab !== 'commissioner') {
-      setSettingsHomeRequest((prev) => (prev.subPage ? { subPage: null, nonce: prev.nonce + 1 } : prev))
+    if (activeTab === 'settings' || activeTab === 'commissioner') {
+      // A direct editor belongs to the screen that asked for it; switching screens closes it.
+      setHubDirectEditor((cur) => (cur && cur.screen !== activeTab ? null : cur))
+      return
     }
+    setHubTabMemory({})
+    setHubDirectEditor(null)
   }, [activeTab])
-  const backToSettingsHub = useCallback(() => {
-    setSettingsCenterOpen(false)
-    setSettingsHomeRequest((prev) => ({ subPage: null, nonce: prev.nonce + 1 }))
-  }, [])
-  const openSettingsCenter = useCallback(() => {
-    setSettingsHomeRequest((prev) => ({ subPage: null, nonce: prev.nonce + 1 }))
-    setSettingsCenterOpen(true)
-  }, [])
   /*
    * The settings modal mounts on FIRST open and then stays mounted, so its code is fetched only
    * when someone asks for settings and its close animation still plays afterwards. Set during
@@ -1351,12 +1351,13 @@ export function LeagueShell({
     [league, draftDateIso, redraftCurrentWeek],
   )
   /**
-   * Redraft leagues edit settings IN PLACE (owner, 2026-11-28): the hub draws each editor inside the card whose Edit
-   * was pressed, with the same context the separate editor page gets. Other formats keep that page for now.
+   * Settings edits IN PLACE (redraft 2026-11-28, every AllFantasy league 2026-12-01): the hub draws each editor
+   * inside the card whose Edit was pressed, with the same context the separate editor page got. Redraft alone also
+   * keeps its Sleeper layout (`settingsSleeperLayout`).
    */
+  const settingsSleeperLayout = nativeWorkspace && isRedraftFormatUserLeague(selectedLeague) && guillyTabKind(selectedLeague, true) == null
   const settingsInlineCtx = useMemo<SubPanelContext | undefined>(() => {
     if (!nativeWorkspace || !selectedLeague) return undefined
-    if (!isRedraftFormatUserLeague(selectedLeague) || guillyTabKind(selectedLeague, true) != null) return undefined
     return {
       league,
       displayLeague: selectedLeague,
@@ -1371,6 +1372,33 @@ export function LeagueShell({
       commissionerToolsView: null,
     }
   }, [nativeWorkspace, selectedLeague, league, userId, userTeam, isCommissioner, isHeadCommissioner, sleeperUsersByPlatformId])
+  /*
+   * "Set up your league in 5 decisions" (2026-12-01): before the draft, the top of the Commissioner Hub.
+   * It lived in the full settings list behind "Advanced settings", which the hub replaced. Built only in the
+   * Setup phase, because it reads the settings it asks about.
+   */
+  const hubSetupPhase = nativeWorkspace && isCommissioner && nativeLeaguePhase(selectedLeague) === 'Setup'
+  const hubSetupDecisions = useMemo(
+    () =>
+      hubSetupPhase ? (
+        <HubSetupDecisions
+          ctx={{
+            league,
+            displayLeague: selectedLeague,
+            userId,
+            userTeam,
+            sleeperLeagueId: null,
+            platformLeagueId: league.platformLeagueId,
+            isCommissioner,
+            isHeadCommissioner,
+            sleeperMemberMap: sleeperUsersByPlatformId,
+            onGoToDraftTab: () => setActiveTab('draft'),
+            commissionerToolsView: null,
+          }}
+        />
+      ) : null,
+    [hubSetupPhase, league, selectedLeague, userId, userTeam, isCommissioner, isHeadCommissioner, sleeperUsersByPlatformId],
+  )
   /** An imported league's "What's next?" source: where it is hosted, so the panel can send you there. Null when native. */
   const importedWhatsNext = nativeWorkspace
     ? null
@@ -1474,6 +1502,22 @@ export function LeagueShell({
   const handlePlayerClick = (playerId: string) => setSelectedPlayer(playerId)
   const closePlayerCard = () => setSelectedPlayer(null)
 
+  /**
+   * An editor asked for from outside the hub: shown in a card at the top of the hub tab it belongs on. `panel` keeps
+   * any `:<view>` suffix (`commissioner-tools:edit-schedule`). A viewer who cannot edit it gets that tab, read-only.
+   */
+  const openHubEditor = useCallback((target: SettingsSubPageId | null, panel: string | null) => {
+    const screen = activeTabNow.current === 'commissioner' ? 'commissioner' : 'settings'
+    const tab = hubTabForSubPage(target)
+    setHubTabMemory((m) => ({ ...m, [screen]: tab }))
+    if (!target || (!isCommissioner && target !== 'previous-leagues')) {
+      setHubDirectEditor(null)
+      return
+    }
+    hubEditorNonce.current += 1
+    setHubDirectEditor({ screen, editor: { panel: panel ?? target, title: SUB_PAGE_TITLES[target], tab, nonce: hubEditorNonce.current } })
+  }, [isCommissioner])
+
   const openLeagueSettingsModal = useCallback((initialPanel: string | null = null) => {
     setCommissionerSettingsOpen(false)
     // Native leagues: every settings entry (header gear, commissioner workspace, setup checklist,
@@ -1483,16 +1527,15 @@ export function LeagueShell({
       const target = resolveLegacySettingsPanel(initialPanel)
       if (target !== undefined) {
         setSettingsOpen(false)
-        // `<sub-page>:<view>` (the Commissioner Hub's cards) opens that sub-page on one of its views.
-        const view = target ? settingsPanelView(initialPanel) : null
-        setSettingsHomeRequest((prev) => ({ subPage: target, nonce: prev.nonce + 1, view }))
-        setActiveTab('settings')
+        openHubEditor(target, initialPanel)
+        // An editor opened from the Commissioner tab stays on it, not on League Setup.
+        setActiveTab((prev) => (prev === 'commissioner' ? prev : 'settings'))
         return
       }
     }
     setSettingsInitialPanel(initialPanel)
     setSettingsOpen(true)
-  }, [nativeWorkspace])
+  }, [nativeWorkspace, openHubEditor])
 
   const inviteAutoOpenedForLeague = useRef<string | null>(null)
   useEffect(() => {
@@ -2095,33 +2138,6 @@ export function LeagueShell({
               platform={league.platform}
             />
 
-            {nativeWorkspace && (activeTab === 'commissioner' || (activeTab === 'settings' && (settingsHomeRequest.subPage !== null || settingsCenterOpen))) ? (
-              <LeagueSettingsHomeContainer
-                key={`settings-home-${settingsHomeRequest.nonce}`}
-                initialSubPage={settingsHomeRequest.subPage}
-                // Opened from the Settings hub straight onto an editor: closing it returns to the hub.
-                onSubPageReturn={activeTab === 'settings' && !settingsCenterOpen ? backToSettingsHub : undefined}
-                ctx={{
-                  league,
-                  displayLeague: selectedLeague,
-                  userId,
-                  userTeam,
-                  sleeperLeagueId: null,
-                  platformLeagueId: league.platformLeagueId,
-                  isCommissioner,
-                  isHeadCommissioner,
-                  sleeperMemberMap: sleeperUsersByPlatformId,
-                  onGoToDraftTab: () => setActiveTab('draft'),
-                  commissionerToolsView: settingsHomeRequest.view ?? null,
-                }}
-                onExit={
-                  activeTab === 'settings'
-                    ? backToSettingsHub
-                    : () => handleUserTabChange(tabDefs.some((tab) => tab.id === 'native_home') ? 'native_home' : tabDefs[0]?.id ?? 'home')
-                }
-                exitTo={activeTab === 'settings' ? 'settings' : 'home'}
-              />
-            ) : (
             <LeagueTabRouter
               activeTab={activeTab}
               tabDefs={tabDefs}
@@ -2153,12 +2169,16 @@ export function LeagueShell({
               hasActiveRedraftSeason={hasActiveRedraftSeason}
               viewerUserId={userId}
               onLeaveLeague={() => setLeaveLeagueHintOpen(true)}
-              onOpenSettingsCenter={nativeWorkspace ? openSettingsCenter : undefined}
+              commissionerIsSettingsHub={nativeWorkspace}
+              hubTabMemory={hubTabMemory}
+              onHubTabChange={(screen, tab) => setHubTabMemory((m) => ({ ...m, [screen]: tab }))}
+              hubSetupDecisions={hubSetupDecisions}
+              hubDirectEditor={hubDirectEditor}
+              settingsSleeperLayout={settingsSleeperLayout}
               settingsInlineCtx={settingsInlineCtx}
               // After the welcome sheet and any format intro, so the walkthrough never stacks on them.
               autoOpenFormatWalkthrough={isCommissioner && createdFromLeagueCreate && welcomeStage === 'done'}
             />
-            )}
           </div>
         </main>
         </NativeLeagueWorkspace>
@@ -2373,7 +2393,7 @@ export function LeagueShell({
                 nativeWorkspace
                   ? (subPage) => {
                       closeLeagueSettingsModal()
-                      setSettingsHomeRequest((prev) => ({ subPage, nonce: prev.nonce + 1 }))
+                      openHubEditor(subPage, subPage)
                       setActiveTab('settings')
                     }
                   : undefined
@@ -2487,11 +2507,20 @@ function LeagueTabRouter({
   viewerUserId,
   autoOpenFormatWalkthrough,
   onLeaveLeague,
-  onOpenSettingsCenter,
+  commissionerIsSettingsHub = false,
+  hubTabMemory,
+  onHubTabChange,
+  hubSetupDecisions,
+  hubDirectEditor,
+  settingsSleeperLayout = false,
   settingsInlineCtx,
 }: {
-  /** Redraft leagues: Settings edits in place with this context (see settingsInlineCtx in the shell). */
+  /** Native leagues: Settings edits in place with this context (see settingsInlineCtx in the shell). */
   settingsInlineCtx?: SubPanelContext
+  /** An editor asked for from outside the hub, for the screen (Settings or Commissioner) that asked. */
+  hubDirectEditor?: { screen: 'settings' | 'commissioner'; editor: HubDirectEditor } | null
+  /** Redraft's Sleeper layout of the hub. */
+  settingsSleeperLayout?: boolean
   activeTab: string
   tabDefs: TabDef[]
   leagueId: string
@@ -2531,8 +2560,17 @@ function LeagueTabRouter({
   autoOpenFormatWalkthrough: boolean
   /** Opens the shell's leave-league dialog (Settings › My Settings › Leave League). */
   onLeaveLeague?: () => void
-  /** Native leagues: opens the full settings list (the container) from the hub's "Advanced settings". */
-  onOpenSettingsCenter?: () => void
+  /** The hub tab each screen was last on, so closing an editor reopens it there (see `hubTabMemory` in the shell). */
+  hubTabMemory?: { settings?: HubTabId; commissioner?: HubTabId }
+  onHubTabChange?: (screen: 'settings' | 'commissioner', tab: HubTabId) => void
+  /** Before the draft, for a commissioner: the "5 decisions" card at the top of the Commissioner Hub. */
+  hubSetupDecisions?: ReactNode
+  /**
+   * Native leagues: the Commissioner tab is the Settings hub opened on its Commissioner Hub tab, so
+   * ?view=commissioner and ?view=settings are one page (owner, 2026-12-01). Imported leagues keep the
+   * commissioner workspace.
+   */
+  commissionerIsSettingsHub?: boolean
 }) {
   const router = useRouter()
   const tab = tabDefs.find((t) => t.id === activeTab)
@@ -3041,6 +3079,26 @@ function LeagueTabRouter({
       )
     }
     case 'commissioner':
+      if (commissionerIsSettingsHub) {
+        return (
+          <LeagueSettingsHubTab
+            // Keyed apart from Settings so switching between the two lands on each one's own tab.
+            key="hub-commissioner"
+            initialTab={hubTabMemory?.commissioner ?? 'hub'}
+            onTabChange={(tab) => onHubTabChange?.('commissioner', tab)}
+            setupDecisions={hubSetupDecisions}
+            sleeperLayout={settingsSleeperLayout}
+            directEditor={hubDirectEditor?.screen === 'commissioner' ? hubDirectEditor.editor : null}
+            league={selectedLeague}
+            viewerUserId={viewerUserId}
+            isCommissioner={isCommissioner}
+            isHeadCommissioner={isHeadCommissioner}
+            onOpenEditor={(panelId) => onOpenLeagueSettingsModal(panelId)}
+            onLeaveLeague={onLeaveLeague}
+            inlineCtx={settingsInlineCtx}
+          />
+        )
+      }
       return (
         <CommissionerOperationsWorkspace
           league={selectedLeague}
@@ -3079,13 +3137,18 @@ function LeagueTabRouter({
     case 'settings':
       return (
         <LeagueSettingsHubTab
+          key="hub-settings"
+          initialTab={hubTabMemory?.settings}
+          onTabChange={(tab) => onHubTabChange?.('settings', tab)}
+          setupDecisions={hubSetupDecisions}
+          sleeperLayout={settingsSleeperLayout}
+          directEditor={hubDirectEditor?.screen === 'settings' ? hubDirectEditor.editor : null}
           league={selectedLeague}
           viewerUserId={viewerUserId}
           isCommissioner={isCommissioner}
           isHeadCommissioner={isHeadCommissioner}
           onOpenEditor={(panelId) => onOpenLeagueSettingsModal(panelId)}
           onLeaveLeague={onLeaveLeague}
-          onAdvanced={onOpenSettingsCenter}
           inlineCtx={settingsInlineCtx}
         />
       )

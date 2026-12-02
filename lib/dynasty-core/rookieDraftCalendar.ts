@@ -19,18 +19,28 @@
  * the window falls in the seeded season's own year.
  *
  * A commissioner may turn auto-open on or off and set a custom open date; both live in
- * `League.settings[ROOKIE_DRAFT_CALENDAR_SETTINGS_KEY]` — no schema change. Unset, auto-open follows
- * the league's plan: on for AF Commissioner, off otherwise ({@link resolveRookieDraftAutoOpen}).
+ * `League.settings[ROOKIE_DRAFT_CALENDAR_SETTINGS_KEY]` — no schema change. Unset, auto-open is ON for every
+ * league (owner's decision, 2026-12-02; until then free leagues were off), except an offseason that was already
+ * under way when its default shipped ({@link resolveRookieDraftAutoOpen}).
  */
 import { DYNASTY_SPORT_CONFIGS, type DynastySportConfig } from './dynastySportConfig'
 
 export const ROOKIE_DRAFT_CALENDAR_SETTINGS_KEY = 'dynasty_rookie_draft_calendar'
 
 /**
- * The default for a league whose commissioner does NOT hold AF Commissioner, and the value read
- * when nothing else is known. Free leagues create the next draft with the button.
+ * The value for an offseason that predates its league's default (below). Every league whose offseason began
+ * later opens its rookie draft automatically unless the commissioner switched it off.
  */
 export const ROOKIE_DRAFT_AUTO_OPEN_DEFAULT = false
+
+/**
+ * 🛑 FREE LEAGUES OPEN THEIR ROOKIE DRAFT AUTOMATICALLY TOO (owner's decision, 2026-12-02). They were off, so a free
+ * league whose commissioner never pressed "Create next draft" reached kickoff with no rookie draft: the season
+ * started without one, and every future pick traded for that year was lost — no draft ever consumed it (dynasty
+ * walkthrough, 2026-12-01). Only for an offseason that began on or after this instant, for the reason the plan
+ * default below gives: an offseason already under way is not moved to `pre_draft` under its commissioner.
+ */
+export const ROOKIE_DRAFT_FREE_DEFAULT_FROM = new Date('2026-12-03T00:00:00Z')
 
 /**
  * Leagues whose commissioner holds AF Commissioner open their rookie draft automatically unless the
@@ -52,7 +62,7 @@ export type RookieDraftAutoOpenDecision = {
     | 'plan_default'
     /** AF Commissioner, but this offseason was already under way: off, and the commissioner is told. */
     | 'plan_default_predates'
-    /** No AF Commissioner. */
+    /** No AF Commissioner: on, unless this offseason began before free leagues defaulted on. */
     | 'free_default'
 }
 
@@ -67,7 +77,10 @@ export function resolveRookieDraftAutoOpen(input: {
 }): RookieDraftAutoOpenDecision {
   const explicit = readExplicitAutoOpen(input.settings)
   if (explicit !== null) return { autoOpen: explicit, source: 'commissioner' }
-  if (!input.commissionerPlan) return { autoOpen: ROOKIE_DRAFT_AUTO_OPEN_DEFAULT, source: 'free_default' }
+  if (!input.commissionerPlan) {
+    const predates = input.offseasonStartedAt.getTime() < ROOKIE_DRAFT_FREE_DEFAULT_FROM.getTime()
+    return { autoOpen: predates ? ROOKIE_DRAFT_AUTO_OPEN_DEFAULT : true, source: 'free_default' }
+  }
   if (input.offseasonStartedAt.getTime() < ROOKIE_DRAFT_PLAN_DEFAULT_FROM.getTime()) {
     return { autoOpen: false, source: 'plan_default_predates' }
   }

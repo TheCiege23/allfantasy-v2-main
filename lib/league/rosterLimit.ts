@@ -43,7 +43,7 @@ type RosterLimit = {
   irSlots?: number | null
 }
 
-type LimitLeague = {
+export type LimitLeague = {
   sport?: string | null
   settings?: unknown
   rosterSize?: number | null

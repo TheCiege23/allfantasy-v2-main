@@ -5,7 +5,7 @@
 import type { League, Roster } from '@prisma/client'
 import { extractDraftPicksFromPlayerData } from '@/lib/dispersal-draft/assetPoolBuilder'
 import { getRosterPlayerIds } from '@/lib/waiver-wire/roster-utils'
-import { countTowardRosterLimit, leagueRosterLimit, uncountedPlayerIds } from '@/lib/league/rosterLimit'
+import { countTowardRosterLimit, leagueRosterLimit, uncountedPlayerIds, type LimitLeague } from '@/lib/league/rosterLimit'
 import { isPastTradeDeadline, type ResolvedLeagueTradeSettings } from '@/lib/league-trade-engine/tradeSettingsResolver'
 import type { TradeAssetInput } from '@/lib/league-trade-engine/types'
 import { TRADE_ITEM_TYPES, type TradeItemType } from '@/lib/league-trade-engine/types'
@@ -272,9 +272,28 @@ export function validateTradeAssets(params: {
     }
   }
 
-  // The same limit waivers and the draft use (lib/league/rosterLimit.ts): a player in an uncounted
-  // spot (IR / taxi; IR too on an import) is not counted — he arrives on the bench, and leaving from
-  // one of those spots frees nothing, so the sender's count only drops for a player who counted.
+  const over = tradeRosterLimitCheck(league, participants, assets)
+  if (over) return { ok: false, code: 'ROSTER_ILLEGAL', message: `Roster would exceed league limit (${over.limit}).` }
+
+  return { ok: true, settings }
+}
+
+/**
+ * The teams this trade would put over the league's roster limit, or null when none.
+ *
+ * The same limit waivers and the draft use (lib/league/rosterLimit.ts): a player in an uncounted spot (IR / taxi;
+ * IR too on an import) is not counted — he arrives on the bench, and leaving from one of those spots frees nothing,
+ * so the sender's count only drops for a player who counted.
+ *
+ * 🛑 READ AGAINST THE ROSTERS AS THEY ARE NOW, AT EVERY STEP. This ran only when the offer was made. A team that
+ * then added a player from waivers could still accept, and the trade settled with that team over the limit
+ * (dynasty walkthrough, 2026-12-01). It now also runs at acceptance and at execution (tradeService.ts).
+ */
+export function tradeRosterLimitCheck(
+  league: LimitLeague,
+  participants: ReadonlyArray<Pick<Roster, 'id' | 'playerData'>>,
+  assets: ReadonlyArray<Pick<TradeAssetInput, 'itemType' | 'itemReference' | 'fromRosterId' | 'toRosterId'>>,
+): { limit: number; overRosterIds: string[] } | null {
   const { limit: max, counts: rosterCounts } = leagueRosterLimit(league, 999)
   const counts = new Map(participants.map((r) => [r.id, countTowardRosterLimit(r.playerData, rosterCounts)]))
   const uncountedByRoster = new Map(participants.map((r) => [r.id, uncountedPlayerIds(r.playerData, rosterCounts)]))
@@ -285,9 +304,6 @@ export function validateTradeAssets(params: {
       counts.set(a.toRosterId, (counts.get(a.toRosterId) ?? 0) + 1)
     }
   }
-  if ([...counts.values()].some((count) => count > max)) {
-    return { ok: false, code: 'ROSTER_ILLEGAL', message: `Roster would exceed league limit (${max}).` }
-  }
-
-  return { ok: true, settings }
+  const overRosterIds = [...counts.entries()].filter(([, count]) => count > max).map(([id]) => id)
+  return overRosterIds.length ? { limit: max, overRosterIds } : null
 }

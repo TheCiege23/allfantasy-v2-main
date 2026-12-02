@@ -126,12 +126,12 @@ function cb(): HubCallbacks {
   }
 }
 
-describe('League Setup and the Hub show the same rows', () => {
-  it('League Setup: tagged "Also in Hub", each opening its editor', () => {
+describe('AllFantasy options live in League Setup only (2026-12-01)', () => {
+  it('League Setup: each row opens its editor, with no "Also in Hub" tag', () => {
     const c = cb()
     render(<LeagueSettingsHubView data={viewData('keeper', true)} cb={c} initialTab="setup" />)
     const card = screen.getByTestId('af-options')
-    expect(within(card).getAllByText('Also in Hub')).toHaveLength(3)
+    expect(within(card).queryByText('Also in Hub')).toBeNull()
     expect(within(screen.getByTestId('af-option-keeperCost')).getByText('1 round earlier than last season')).toBeTruthy()
     fireEvent.click(screen.getByTestId('af-option-open-keeperCost'))
     expect(c.onOpenEditor).toHaveBeenCalledWith('af-options')
@@ -145,12 +145,18 @@ describe('League Setup and the Hub show the same rows', () => {
     expect(screen.queryByTestId('af-option-open-oddTeams')).toBeNull()
   })
 
-  it('the Hub’s League options show the same rows, and do not list an editor twice', () => {
+  it('the Commissioner Hub does not repeat them; League Chimmy stays there', () => {
     render(<LeagueSettingsHubView data={viewData('redraft', true)} cb={cb()} initialTab="hub" />)
-    expect(screen.getByTestId('af-option-byes')).toBeTruthy()
-    expect(screen.getByTestId('af-option-oddTeams')).toBeTruthy()
-    // The byes row opens Playoffs, so the separate Playoffs link is gone.
-    expect(screen.queryByTestId('hub-playoffs')).toBeNull()
+    expect(screen.queryByTestId('af-option-byes')).toBeNull()
+    expect(screen.queryByTestId('af-option-oddTeams')).toBeNull()
+    expect(document.getElementById('af-lsh-options')).toBeNull()
     expect(screen.getByTestId('hub-league-chimmy')).toBeTruthy()
+  })
+
+  it('League Setup does not list an editor twice: the byes row opens Playoffs, so no separate Playoffs link', () => {
+    render(<LeagueSettingsHubView data={viewData('redraft', true)} cb={cb()} initialTab="setup" />)
+    expect(screen.getByTestId('af-option-byes')).toBeTruthy()
+    expect(screen.queryByTestId('hub-playoffs')).toBeNull()
+    expect(screen.getByTestId('hub-divisions')).toBeTruthy()
   })
 })

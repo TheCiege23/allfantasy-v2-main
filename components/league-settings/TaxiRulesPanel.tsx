@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { idPart, useHydrationSafeId } from '@/hooks/useHydrationSafeId'
-import { Sparkles } from 'lucide-react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { SettingsSwitch } from '@/components/league-settings/SettingsSwitch'
 import type { TaxiMoveRules } from '@/lib/taxi/taxiMoveRules'
@@ -68,7 +67,7 @@ export function TaxiRulesPanel({ leagueId }: { leagueId: string }) {
       const res = await fetch(url, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        // Max seasons on taxi and rookie placement are any commissioner's; the move rules are AF Commissioner.
+        // Every rule is any commissioner's (free since 2026-12-02, lib/taxi/taxiMoveRules.ts).
         body: JSON.stringify({
           maxYears: draft.maxYears === 'none' ? null : Number(draft.maxYears),
           autoPlaceRookies: draft.autoPlaceRookies,
@@ -188,16 +187,8 @@ export function TaxiRulesPanel({ leagueId }: { leagueId: string }) {
         <div className="min-w-0 flex-1">
           <p id={idPart(ids.enforce, 'label')} className="flex flex-wrap items-center gap-2 text-[13px] font-semibold text-white/90">
             {t('lsTaxiRules.enforce')}
-            <span className="inline-flex items-center gap-1 rounded-full bg-violet-500/15 px-2 py-0.5 text-[11px] font-bold text-violet-300">
-              <Sparkles className="h-3 w-3" aria-hidden />AF Commissioner
-            </span>
           </p>
           <p id={idPart(ids.enforce, 'desc')} className="mt-0.5 text-[11px] leading-snug text-white/40">{t('lsTaxiRules.enforceDesc')}</p>
-          {view.isCommissioner && !view.canEdit ? (
-            <a href="/upgrade?plan=commissioner" className="mt-1 inline-block text-[11px] font-semibold text-violet-300 underline" data-testid="taxi-rules-upgrade">
-              {t('lsTaxiRules.upgrade')}
-            </a>
-          ) : null}
         </div>
         <SettingsSwitch
           checked={draft.enforced}
