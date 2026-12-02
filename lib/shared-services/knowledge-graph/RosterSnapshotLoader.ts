@@ -30,9 +30,8 @@ export async function loadManagerRosterSnapshots(managerKey: string): Promise<Ma
  * on (a platform can have plenty of roster data with zero trade signals yet).
  */
 export async function countDistinctLeaguesWithRosterData(): Promise<number> {
-  const rows = await prisma.roster.findMany({
-    distinct: ['leagueId'],
-    select: { leagueId: true },
-  })
+  // groupBy, not findMany({ distinct }): Prisma dedupes `distinct` in Node after reading every roster
+  // row on the platform; groupBy has Postgres return one row per league (2026-12-02, Neon egress).
+  const rows = await prisma.roster.groupBy({ by: ['leagueId'] })
   return rows.length
 }

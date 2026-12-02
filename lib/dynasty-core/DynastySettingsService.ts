@@ -1,3 +1,4 @@
+import { eligibilityYearsFromLeagueTaxiRules } from '@/lib/taxi/taxiEligibilitySync'
 import { readRookieAuctionSettings } from '@/lib/live-draft-engine/auction/rookieAuctionSettings'
 import { normalizeRookieOrderMethod } from '@/lib/draft-lottery/rookieOrderMethod'
 /**
@@ -72,6 +73,9 @@ export async function getEffectiveDynastySettings(
       dynastyConfig: true,
       userId: true,
       tradeDeadlineWeek: true,
+      taxiAllowNonRookies: true,
+      taxiYearsLimit: true,
+      leagueType: true,
     },
   })
   if (!league) return null
@@ -148,7 +152,12 @@ export async function getEffectiveDynastySettings(
     rosterSummary,
     scoringPresetName,
     taxiSlots: config?.taxiSlots ?? 4,
-    taxiEligibilityYears: config?.taxiEligibilityYears ?? 1,
+    // What the taxi checks enforce (the league's columns), where the page has a choice for it. Devy and C2C set
+    // their taxi rules on their own config, so only a plain dynasty league reads the columns.
+    taxiEligibilityYears:
+      (String(league.leagueType ?? '').toLowerCase() === 'dynasty' ? eligibilityYearsFromLeagueTaxiRules(league) : null) ??
+      config?.taxiEligibilityYears ??
+      1,
     taxiLockBehavior: config?.taxiLockBehavior ?? 'once_promoted_no_return',
     taxiInSeasonMoves: config?.taxiInSeasonMoves ?? true,
     taxiPostseasonMoves: config?.taxiPostseasonMoves ?? false,

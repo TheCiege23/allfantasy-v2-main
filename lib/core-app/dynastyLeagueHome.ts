@@ -73,6 +73,12 @@ export type DynastyOffseasonInput = {
   rolledOverAt: Date | null
   /** First regular-season game of the next season on file (SportsGame), when one is stored. */
   nextSeasonStartAt: Date | null
+  /**
+   * The season just played, when the loader could tell from stored rows. A native league's year moves to the
+   * next season at the championship (its `setup` shell), so the league's own season is not it. Absent: the
+   * league's season while it is over, the one before it once the next draft is on.
+   */
+  completedSeason?: number | null
 }
 
 /** A league whose own status says its season is over. */
@@ -203,7 +209,7 @@ function buildOffseason(
   let completedSeason: number
   if (isSeasonOverStage(i.stage)) {
     phase = 'season_complete'
-    completedSeason = season
+    completedSeason = i.completedSeason ?? season
   } else if (isPreDraftOrDrafting({ status: i.stage }) && firstSeasonOnFile != null && firstSeasonOnFile < season) {
     phase = 'next_season'
     completedSeason = season - 1

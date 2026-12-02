@@ -9,7 +9,8 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { canAccessLeagueDraft } from '@/lib/live-draft-engine/auth'
 import { isC2CLeague, getC2CConfig, upsertC2CConfig } from '@/lib/merged-devy-c2c/C2CLeagueConfig'
-import { mirrorRookieDraftToDynasty, publishVariantConfigChange, readVariantConfigRules } from '@/lib/league-rules-explainer/variantConfigChange'
+import { mirrorRookieDraftToDynasty,
+  variantRookieRoundsRefusal, publishVariantConfigChange, readVariantConfigRules } from '@/lib/league-rules-explainer/variantConfigChange'
 import { formatRulesLockedResponse, logFormatRulesChange } from '@/lib/league/formatRulesGuard'
 import { prisma } from '@/lib/prisma'
 import { campusSport } from '@/lib/c2c/campusLineup'
@@ -117,6 +118,9 @@ export async function PATCH(
   if (leagueRow && campusSport(leagueRow) === 'basketball' && basketballC2CConflicts(body).length) {
     return NextResponse.json({ error: BASKETBALL_C2C_RULE, fields: basketballC2CConflicts(body) }, { status: 400 })
   }
+  // Fewer rookie rounds may not delete a pick someone traded for (variantRookieRoundsRefusal).
+  const roundsRefusal = await variantRookieRoundsRefusal(leagueId, body)
+  if (roundsRefusal) return NextResponse.json({ error: roundsRefusal, code: 'TRADED_PICKS_IN_REMOVED_ROUNDS' }, { status: 409 })
   // The popup's rookie-draft and taxi rules, before the write, for the "What changed" card.
   const rulesBefore = await readVariantConfigRules(leagueId)
   const updated = await upsertC2CConfig(leagueId, {

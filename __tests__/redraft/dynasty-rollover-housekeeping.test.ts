@@ -1,10 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 /**
- * Carried rosters are re-checked when year two starts: last year's rookie is no longer a rookie,
- * a healed player is no longer IR-eligible, and the rookie draft can take a team over its roster
- * size. Ineligible players go to the BENCH — never dropped — and over-limit teams are FLAGGED,
+ * Carried rosters are re-checked when year two starts: a healed player is no longer IR-eligible, a taxi
+ * player may have used the league's max seasons on taxi, and the rookie draft can take a team over its
+ * roster size. Ineligible players go to the BENCH — never dropped — and over-limit teams are FLAGGED,
  * never cut.
+ *
+ * Experience is NOT re-judged (dynasty walkthrough, 2026-12-01): last year's rookie is a year older at
+ * every rollover, so re-running the rookie rule emptied every rookies-only taxi squad after one season
+ * and the max-seasons setting could never be reached. Eligibility is checked when a player goes on.
  */
 
 const m = vi.hoisted(() => ({
@@ -18,11 +22,13 @@ const m = vi.hoisted(() => ({
   playerFindMany: vi.fn(async () => []),
   playerDelete: vi.fn(),
   sportsPlayerFindMany: vi.fn(),
+  leagueTeamUpdateMany: vi.fn(async (_a: unknown) => ({ count: 4 })),
 }))
 
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     league: { findUnique: m.leagueFindUnique, update: m.leagueUpdate },
+    leagueTeam: { updateMany: m.leagueTeamUpdateMany },
     redraftSeason: { findUnique: m.seasonFindUnique, findFirst: m.seasonFindFirst },
     redraftRoster: { findMany: m.rosterFindMany },
     redraftRosterPlayer: { findMany: m.playerFindMany, updateMany: m.playerUpdateMany, delete: m.playerDelete, deleteMany: m.playerDelete },
@@ -75,22 +81,16 @@ const plan = (players: HousekeepingPlayer[], years: Record<string, number>, leag
   })
 
 describe('planRolloverHousekeeping — taxi', () => {
-  it('moves a second-year player off a rookie-only taxi squad, and keeps a rookie there', () => {
+  it('last year\'s rookie stays on a rookies-only taxi squad into his second season', () => {
     const out = plan([p('soph', 'taxi'), p('rook', 'TAXI')], { soph: 1, rook: 0 })
-    expect(out.moves).toEqual([
-      expect.objectContaining({ playerId: 'soph', from: 'taxi', to: 'bench', reason: 'taxi_non_rookie_disallowed' }),
-    ])
-  })
-
-  it('applies the years limit when non-rookies are allowed', () => {
-    const out = plan([p('y2', 'taxi'), p('y3', 'taxi')], { y2: 2, y3: 3 }, { ...LEAGUE, taxiAllowNonRookies: true, taxiYearsLimit: 2 })
-    expect(out.moves.map((x) => [x.playerId, x.reason])).toEqual([['y3', 'taxi_too_experienced']])
-  })
-
-  it('leaves a player whose experience is unknown where he is, and counts him', () => {
-    const out = plan([p('mystery', 'taxi')], {})
     expect(out.moves).toEqual([])
-    expect(out.taxiUnverified).toBe(1)
+  })
+
+  it('nor is anyone moved for experience where non-rookies are allowed, or where it is unknown', () => {
+    expect(plan([p('y3', 'taxi')], { y3: 3 }, { ...LEAGUE, taxiAllowNonRookies: true, taxiYearsLimit: 2 }).moves).toEqual([])
+    const unknown = plan([p('mystery', 'taxi')], {})
+    expect(unknown.moves).toEqual([])
+    expect(unknown.taxiUnverified).toBe(0)
   })
 
   it('moves every taxi player when the league has no taxi squad', () => {
@@ -146,18 +146,27 @@ describe('runDynastyRolloverHousekeeping', () => {
   it('moves to the bench guarded on the slot it read, never deletes, and records the outcome', async () => {
     const out = await runDynastyRolloverHousekeeping('L', 'y2', new Date('2026-09-01T00:00:00Z'))
     expect(m.playerUpdateMany).toHaveBeenCalledWith({
-      where: { id: 'row-soph', droppedAt: null, slotType: 'taxi' },
-      data: { slotType: 'bench' },
-    })
-    expect(m.playerUpdateMany).toHaveBeenCalledWith({
       where: { id: 'row-healed', droppedAt: null, slotType: 'IR' },
       data: { slotType: 'bench' },
     })
+    // The second-year taxi player stays: one season used of the default two.
+    expect(m.playerUpdateMany).toHaveBeenCalledTimes(1)
     expect(m.playerDelete).not.toHaveBeenCalled()
-    expect(out?.movedToBench).toHaveLength(2)
+    expect(out?.movedToBench).toHaveLength(1)
     const written = m.leagueUpdate.mock.calls[0][0].data.lifecycleMetadata.dynastyRollover
     expect(written).toMatchObject({ seasonId: 'y2', needsCutDown: [] })
-    expect(written.movedToBench).toHaveLength(2)
+    expect(written.movedToBench).toHaveLength(1)
+  })
+
+  it('a rookies-only league\'s taxi player comes off when his seasons on taxi are used, not a year after he went on', async () => {
+    m.rosterFindMany.mockResolvedValue([{ id: 'R1', ownerId: 'u1', teamName: 'Aces', players: [p('soph', 'taxi')] }])
+    m.playerFindMany.mockResolvedValueOnce([{ playerId: 'soph', roster: { seasonId: 'y1' } }])
+    expect((await runDynastyRolloverHousekeeping('L', 'y2'))?.movedToBench).toEqual([])
+    m.playerFindMany.mockResolvedValueOnce([
+      { playerId: 'soph', roster: { seasonId: 'y1' } },
+      { playerId: 'soph', roster: { seasonId: 'y2' } },
+    ])
+    expect((await runDynastyRolloverHousekeeping('L', 'y3'))?.movedToBench).toEqual([expect.objectContaining({ playerId: 'soph', reason: 'taxi_max_years' })])
   })
 
   it('moves a taxi player who has used the league’s seasons on taxi (2 by default), counted over finished seasons', async () => {
@@ -178,27 +187,9 @@ describe('runDynastyRolloverHousekeeping', () => {
     expect(out?.movedToBench).toEqual([])
   })
 
-  it('treats two sources that disagree about experience as unknown', async () => {
-    m.sportsPlayerFindMany.mockResolvedValue([
-      { id: 'a', sleeperId: 'soph', yearsExp: 1 },
-      { id: 'b', sleeperId: 'soph', yearsExp: 0 },
-    ])
-    m.rosterFindMany.mockResolvedValue([{ id: 'R1', ownerId: 'u1', teamName: 'Aces', players: [p('soph', 'taxi')] }])
-    const out = await runDynastyRolloverHousekeeping('L', 'y2')
-    expect(out?.movedToBench).toEqual([])
-    expect(out?.taxiUnverified).toBe(1)
-  })
-
-  it('never matches a roster id against a bare externalId, where it names a different player', async () => {
-    // Sleeper's own rows store `sleeper:<id>`; a bare externalId is another provider's number.
-    m.sportsPlayerFindMany.mockResolvedValue([{ id: 'ri-row', externalId: 'soph', sleeperId: null, yearsExp: 9 }])
-    m.rosterFindMany.mockResolvedValue([{ id: 'R1', ownerId: 'u1', teamName: 'Aces', players: [p('soph', 'taxi')] }])
-    const out = await runDynastyRolloverHousekeeping('L', 'y2')
-    expect(out?.movedToBench).toEqual([])
-    expect(out?.taxiUnverified).toBe(1)
-    const where = JSON.stringify(m.sportsPlayerFindMany.mock.calls[0][0].where)
-    expect(where).not.toContain('"externalId":{"in":["soph"')
-    expect(where).toContain('sleeper:soph')
+  it('reads no player experience at all', async () => {
+    await runDynastyRolloverHousekeeping('L', 'y2')
+    expect(m.sportsPlayerFindMany).not.toHaveBeenCalled()
   })
 })
 
@@ -218,6 +209,7 @@ describe('afterDynastyNewSeasonActivated', () => {
     }
     expect(m.leagueUpdate).not.toHaveBeenCalled()
     expect(m.rosterFindMany).not.toHaveBeenCalled()
+    expect(m.leagueTeamUpdateMany).not.toHaveBeenCalled()
   })
 
   it('is a no-op for a dynasty league in its first season', async () => {
@@ -225,6 +217,7 @@ describe('afterDynastyNewSeasonActivated', () => {
     m.seasonFindFirst.mockResolvedValueOnce(null)
     expect(await afterDynastyNewSeasonActivated('L', 'y1')).toBeNull()
     expect(m.leagueUpdate).not.toHaveBeenCalled()
+    expect(m.leagueTeamUpdateMany).not.toHaveBeenCalled()
   })
 
   it('runs for a dynasty season that follows a completed one, and ends the offseason phase', async () => {
@@ -233,5 +226,15 @@ describe('afterDynastyNewSeasonActivated', () => {
     const out = await afterDynastyNewSeasonActivated('L', 'y2')
     expect(out).not.toBeNull()
     expect(m.leagueUpdate).toHaveBeenCalledWith({ where: { id: 'L' }, data: { dynastySeasonPhase: 'regular' } })
+  })
+
+  it('starts every team\'s record again, so Home does not show last season\'s as this one\'s', async () => {
+    m.leagueFindUnique.mockResolvedValueOnce({ leagueType: 'dynasty', isDynasty: true }).mockResolvedValue(LEAGUE)
+    m.seasonFindFirst.mockResolvedValueOnce({ id: 'y1' })
+    await afterDynastyNewSeasonActivated('L', 'y2')
+    expect(m.leagueTeamUpdateMany).toHaveBeenCalledWith({
+      where: { leagueId: 'L' },
+      data: { wins: 0, losses: 0, ties: 0, pointsFor: 0, pointsAgainst: 0, currentRank: null, aiPowerScore: null, projectedWins: null },
+    })
   })
 })

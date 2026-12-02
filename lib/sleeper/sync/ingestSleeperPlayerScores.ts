@@ -11,7 +11,9 @@
  * all nine tests passed with the import present. `npx tsx` is the honest control
  * for whether a lib module is script-importable.
  */
+import { createHash } from 'node:crypto'
 import { prisma } from '@/lib/prisma'
+import { sharedReadCacheActive } from '@/lib/af-projections/sharedReadCache'
 import { getLeagueMatchups } from '@/lib/sleeper-client'
 import { changeAwareWritesEnabled } from '@/lib/league-import/changeAwareWrites'
 
@@ -76,6 +78,69 @@ export type IngestSleeperPlayerScoresResult = {
  * already documents. Borrowed from the replay framework's
  * `ingestSleeperLineupsForLeague`, which hit this first.
  */
+/*
+ * ── SAME-PAYLOAD SKIP (2026-12-02) ────────────────────────────────────────────────────────────
+ *
+ * ⚠ THE STORED-WEEK READ BELOW WAS THE #5 QUERY BY ROWS RETURNED: ~1.1M calls in 18 days, ~284 rows
+ * each (pg_stat_statements on the production Neon project). The active sync lane re-syncs FINISHED weeks
+ * every five minutes per league and the live tick re-reads every two, so almost every call fetched a
+ * Sleeper payload identical to the last one, read the whole stored week, and wrote nothing.
+ *
+ * So: once a league-week has been fully applied (read, compared, written, no error), its payload's hash
+ * is remembered in this process. A later call whose payload hashes the same returns before the read,
+ * reporting every row as unchanged. The entry is NOT refreshed by a skip, so a full read-and-compare
+ * still happens at least every SAME_PAYLOAD_SKIP_MS — that bounds the one thing a skip cannot see: a row
+ * another writer changed to DIFFERENT values in the meantime (the old path would have re-asserted
+ * Sleeper's values on the next call; now it does so within 15 minutes).
+ *
+ * Per process, never shared: a skip is a claim about what THIS process last wrote. Off under Vitest
+ * unless a test turns the shared-read cache on, so suites keep exercising the read on every call.
+ */
+const SAME_PAYLOAD_SKIP_MS = 15 * 60_000
+const SAME_PAYLOAD_MAX_ENTRIES = 5_000
+
+type AppliedPayload = { at: number; hash: string; unchanged: number; rostersSkippedUnscored: number; rostersMalformed: number }
+const appliedPayloads = new Map<string, AppliedPayload>()
+
+function payloadHash(matchups: unknown): string | null {
+  try {
+    return createHash('sha256').update(JSON.stringify(matchups)).digest('hex')
+  } catch {
+    return null
+  }
+}
+
+function recallAppliedPayload(key: string, hash: string | null, now: number): AppliedPayload | null {
+  if (!hash || !sharedReadCacheActive()) return null
+  const hit = appliedPayloads.get(key)
+  if (!hit) return null
+  if (now - hit.at > SAME_PAYLOAD_SKIP_MS) {
+    appliedPayloads.delete(key)
+    return null
+  }
+  return hit.hash === hash ? hit : null
+}
+
+function rememberAppliedPayload(key: string, hash: string | null, now: number, result: IngestSleeperPlayerScoresResult, rows: number): void {
+  if (!hash || result.error || !sharedReadCacheActive()) return
+  if (appliedPayloads.size >= SAME_PAYLOAD_MAX_ENTRIES) {
+    for (const [k, v] of appliedPayloads) if (now - v.at > SAME_PAYLOAD_SKIP_MS) appliedPayloads.delete(k)
+    if (appliedPayloads.size >= SAME_PAYLOAD_MAX_ENTRIES) appliedPayloads.clear()
+  }
+  appliedPayloads.set(key, {
+    at: now,
+    hash,
+    unchanged: rows,
+    rostersSkippedUnscored: result.rostersSkippedUnscored,
+    rostersMalformed: result.rostersMalformed,
+  })
+}
+
+/** Tests only: forget every remembered payload. */
+export function resetAppliedSleeperPayloadsForTests(): void {
+  appliedPayloads.clear()
+}
+
 function scoreNumber(value: unknown): number | null {
   if (typeof value !== 'number' && typeof value !== 'string') return null
   if (typeof value === 'string' && value.trim() === '') return null
@@ -190,6 +255,18 @@ export async function ingestSleeperPlayerScoresForWeek(
     return result
   }
 
+  const payloadKey = `${platformLeagueId}|${season}|${week}`
+  const hash = payloadHash(matchups)
+  const applied = recallAppliedPayload(payloadKey, hash, observedAt.getTime())
+  if (applied) {
+    return {
+      ...result,
+      scoresUnchanged: applied.unchanged,
+      rostersSkippedUnscored: applied.rostersSkippedUnscored,
+      rostersMalformed: applied.rostersMalformed,
+    }
+  }
+
   let stored: StoredScore[]
   try {
     stored = await prisma.leaguePlayerWeeklyScore.findMany({
@@ -288,7 +365,10 @@ export async function ingestSleeperPlayerScoresForWeek(
     else if (sameScore(prior, row)) result.scoresUnchanged += 1
     else updates.push(row)
   }
-  if (inserts.length === 0 && updates.length === 0) return result
+  if (inserts.length === 0 && updates.length === 0) {
+    rememberAppliedPayload(payloadKey, hash, observedAt.getTime(), result, incoming.size)
+    return result
+  }
 
   try {
     /*
@@ -357,6 +437,7 @@ export async function ingestSleeperPlayerScoresForWeek(
     result.error = e instanceof Error ? e.message : String(e)
   }
 
+  rememberAppliedPayload(payloadKey, hash, observedAt.getTime(), result, incoming.size)
   return result
 }
 
