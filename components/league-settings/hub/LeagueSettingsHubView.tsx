@@ -1271,6 +1271,9 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
         {slots?.nativeUndo ?? null}
         {slots?.joinRequests ?? null}
         {slots?.setupDecisions ?? null}
+        {/* League health leads, as in every other format (owner, 2026-12-02): the league's snapshot is the first thing a
+            commissioner sees, before the tools. */}
+        {slots?.leagueHealth ?? null}
         <Card id="schedule" title="Schedule and Line-ups" sub="Randomize the season, or set who plays whom in any week.">
           <div className="af-lsh-card-body" data-testid="hub-schedule-tools">
             <ScheduleToolsCard leagueId={data.leagueId} />
@@ -1287,7 +1290,6 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
         <Card id="draftreset" title="Draft">
           <ResetDraftAction leagueId={data.leagueId} />
         </Card>
-        {slots?.leagueHealth ?? null}
         {needsCard}
         <Card id="afcommish" title="AllFantasy Commissioner" sub="Tools only AllFantasy has.">
           {/* Lock a roster stays listed here too: inside Member Settings it was not found (owner, 2026-12-01). */}
