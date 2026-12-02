@@ -1,4 +1,5 @@
 import { ANNUAL_C2C_DRAFT, annualC2CDraftSeason } from './annualC2CDraft'
+import { contractedRosterIds, finalizeDynastyContraction, forfeitGhostRounds, ghostSlotsForDraft, pendingContraction, readDynastyContractions, withGhostSlots } from '@/lib/redraft/offseason/dynastyContraction'
 import { readDynastyExpansion, withExpansionFirst } from '@/lib/redraft/offseason/dynastyExpansion'
 import { isC2CVariant } from '@/lib/c2c/campusLineup'
 import { getC2CConfig } from '@/lib/merged-devy-c2c/C2CLeagueConfig'
@@ -113,6 +114,7 @@ export type CreateNextDraftResult =
         | 'ROOKIE_AUCTION_PICKS_UNRESOLVED'
         | 'COMBINED_DRAFT_UNAVAILABLE'
         | 'COMBINED_DRAFT_PICKS_UNRESOLVED'
+        | 'CONTRACTION_PENDING'
       message: string
     }
 
@@ -294,10 +296,27 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
     return { ok: false, code: 'SEASON_IN_PROGRESS', message: 'This season’s combined draft has already been held.' }
   }
   const kind: NextDraftKind = isDynastyFamilyLeague(league) ? 'rookie' : 'standard'
+  /*
+   * Teams removed in the offseason (lib/redraft/offseason/dynastyContraction.ts): a removal whose dispersal draft
+   * is over is finished first; one still waiting on it holds the draft, since the removed teams' players are
+   * still being drafted. A removed team is seated only at its ghost slot, and only when another team holds one of
+   * its picks — so no other order may seat it, and "seats every team" means every team still in the league.
+   */
+  let leagueSettings: unknown = league.settings
+  if (kind === 'rookie' && readDynastyContractions(leagueSettings).length) {
+    if (await finalizeDynastyContraction(leagueId)) {
+      leagueSettings = (await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true } }))?.settings ?? leagueSettings
+    }
+    if (pendingContraction(leagueSettings)) {
+      return { ok: false, code: 'CONTRACTION_PENDING', message: 'Teams removed this offseason are still in their dispersal draft. Finish it before creating the rookie draft.' }
+    }
+  }
+  const removedTeams = kind === 'rookie' ? contractedRosterIds(leagueSettings) : new Set<string>()
   const draftRosters = await prisma.roster.findMany({
     where: { leagueId },
     select: { id: true, platformUserId: true },
   })
+  const activeDraftRosters = draftRosters.filter((r) => !removedTeams.has(r.id))
 
   /*
    * Teams added for this season (lib/redraft/offseason/dynastyExpansion.ts) pick FIRST, whichever order seats the
@@ -314,7 +333,8 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
             .map((id) => ({ rosterId: id, displayName: teams.find((t) => t.externalId === id)?.teamName ?? 'Expansion team' })),
         )
     : []
-  const expansionFirst = <T extends SlotOrderEntry>(order: T[] | null): T[] | null => withExpansionFirst(order, expansion)
+  const expansionFirst = <T extends SlotOrderEntry>(order: T[] | null): T[] | null =>
+    withExpansionFirst(order ? order.filter((o) => !removedTeams.has(o.rosterId)).map((o, i) => ({ ...o, slot: i + 1 })) : null, expansion)
 
   let playersCarried = 0
   if (kind === 'rookie' && outgoingId) {
@@ -374,15 +394,15 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
       })
     )?.slotOrder ?? null
     const lottery = expansionFirst(lotteryDraw)
-    if (lotteryLeague && !seatsEveryRoster(lottery, draftRosters)) {
+    if (lotteryLeague && !seatsEveryRoster(lottery, activeDraftRosters)) {
       return { ok: false, code: 'ROOKIE_LOTTERY_UNAVAILABLE', message: 'The weighted rookie lottery could not seat every team. Check the lottery settings and standings, then retry.' }
     }
-    if (seatsEveryRoster(lottery, draftRosters)) {
+    if (seatsEveryRoster(lottery, activeDraftRosters)) {
       slotOrder = lottery
       orderSource = 'lottery'
     } else {
       const live = expansionFirst(await resolveLiveRookieDraftSlots(leagueId).catch(() => null))
-      if (seatsEveryRoster(live, draftRosters)) {
+      if (seatsEveryRoster(live, activeDraftRosters)) {
         slotOrder = live
         orderSource = 'live_rookie_order'
       }
@@ -434,9 +454,15 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
     const built = await buildSlotOrderForLeague(leagueId)
     slotOrder = expansionFirst(built) ?? built
   }
-  if (combined && !seatsEveryRoster(slotOrder, draftRosters)) {
+  if (combined && !seatsEveryRoster(slotOrder, activeDraftRosters)) {
     return { ok: false, code: 'COMBINED_DRAFT_PICKS_UNRESOLVED', message: 'Seat every team before opening the combined annual draft.' }
   }
+  // A removed team's ghost slot, where another team holds one of its picks this season (see above).
+  const ghostPlan = kind === 'rookie' && removedTeams.size
+    ? await ghostSlotsForDraft(prisma, { leagueId, settings: leagueSettings, season: incoming.season })
+    : null
+  if (ghostPlan) slotOrder = withGhostSlots(slotOrder, ghostPlan.ghosts, ghostPlan.heldBy)
+  const ghostRosterIds = slotOrder.filter((e) => removedTeams.has(e.rosterId)).map((e) => e.rosterId)
   const teamCount = slotOrder.length || previous.teamCount
 
   // Locked keepers go on the board in the round they cost.
@@ -542,6 +568,10 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
         if (rows.some(row => row.status === 'forfeited' || (row.currentOwnerId !== row.originalRosterId && (row.round > rounds || !seated.has(row.originalRosterId) || !seated.has(row.currentOwnerId))))) {
           throw new RookieAuctionPickError('Resolve forfeited, unseated, or out-of-range rookie picks before creating this auction.')
         }
+      }
+      // A ghost slot's rounds nobody else holds are forfeited, so the draft skips them.
+      if (native && ghostRosterIds.length) {
+        await forfeitGhostRounds(tx, { leagueId, season: incoming.season, rounds, ghostRosterIds, removedRosterIds: removedTeams })
       }
       // Only a native league's rows are in Roster.id space; an import's are provider team ids.
       const tradedPicks = native

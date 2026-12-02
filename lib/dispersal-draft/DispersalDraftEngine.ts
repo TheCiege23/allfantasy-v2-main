@@ -1162,6 +1162,14 @@ export class DispersalDraftEngine {
         data: { dispersalDraftPasses: false },
       })
     })
+
+    // Teams removed from a dynasty league (lib/redraft/offseason/dynastyContraction.ts) leave next season once
+    // their dispersal draft is over. Never fails a completed draft; the rookie draft finishes it otherwise.
+    if (row.scenario === 'league_downsizing') {
+      await import('@/lib/redraft/offseason/dynastyContraction')
+        .then((m) => m.finalizeDynastyContraction(row.leagueId))
+        .catch((e) => console.error('[dispersal] dynasty contraction not finalized', { leagueId: row.leagueId, error: e instanceof Error ? e.message : String(e) }))
+    }
   }
 
   static async getDraftState(draftId: string): Promise<DispersalDraftState | null> {

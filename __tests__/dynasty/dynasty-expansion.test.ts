@@ -198,11 +198,11 @@ describe('the team count setting (League settings › General)', () => {
     expect(await h.db.redraftRoster.count({ where: { seasonId: 's2027' } })).toBe(6)
   })
 
-  it('lowering it is refused for now, and says adding is what is available', async () => {
+  it('lowering it is refused here, and points to Remove teams, which asks which teams', async () => {
     await seed()
     const out = await save(3)
     expect(out.status).toBe(409)
-    expect(String(out.body.error)).toMatch(/Removing teams after the first season is not available yet/)
+    expect(String(out.body.error)).toMatch(/To remove teams, choose which ones under Team count › Remove teams/)
     expect((await league()).leagueSize).toBe(4)
   })
 

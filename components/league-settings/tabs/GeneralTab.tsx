@@ -9,6 +9,8 @@ import { useLeagueSettingsSectionAutosave } from '@/hooks/useLeagueSettingsSecti
 import { RosterValidationBanner } from '@/components/league-settings/roster/RosterValidationBanner'
 import { savedOr } from '@/lib/league-settings/savedLeagueOverrides'
 import { readDynastyExpansion } from '@/lib/redraft/offseason/dynastyExpansionRecord'
+import { isDynastyFamilyLeague } from '@/lib/redraft/offseason/dynastyFamily'
+import { RemoveDynastyTeamsPanel } from '@/components/league-settings/RemoveDynastyTeamsPanel'
 import type { LeagueSettingsTabProps } from '../league-settings-tabs-types'
 import { SETTINGS_CARD_CLASS, SETTINGS_INPUT_CLASS, SETTINGS_LABEL_CLASS, WaiversSection } from './WaiversTab'
 
@@ -121,6 +123,7 @@ export function GeneralTab({
             ) : expansionTeams === 1 ? (
               <span className="mt-2 block text-xs text-white/60">{t('lsHub.gen.expansionOneTeam')}</span>
             ) : null}
+            {canEdit && isDynastyFamilyLeague(ctx.league) ? <RemoveDynastyTeamsPanel leagueId={leagueId} /> : null}
             {poolWarnings.length > 0 ? (
               <div className="mt-2" data-testid="league-settings-general-best-ball-pool-warning">
                 <RosterValidationBanner warnings={poolWarnings} />
