@@ -1,6 +1,8 @@
 'use client'
 
 import { useCallback, useMemo, useState } from 'react'
+import { TradeDropsPicker } from '@/components/trades/TradeDropsPicker'
+import { readTradeDropsNeeded, type TradeDropsNeeded } from '@/lib/league-trade-engine/tradeDropsClient'
 import type { PickedAsset } from '@/components/core-app/screens/TradeAssetPicker'
 import type { LeagueRoster, RosterPlayer } from '@/components/core-app/screens/useLeagueRosters'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
@@ -188,6 +190,7 @@ export function TradeProposePanel(props: {
 
   const [sending, setSending] = useState(false)
   const [outcome, setOutcome] = useState<{ ok: boolean; message: string } | null>(null)
+  const [dropsNeeded, setDropsNeeded] = useState<TradeDropsNeeded | null>(null)
   const [offerMessage, setOfferMessage] = useState('')
   const [pickTerms, setPickTerms] = useState<Record<string, PickTerms | undefined>>({})
   const pickTermsView = usePickTermsView(leagueId)
@@ -226,7 +229,7 @@ export function TradeProposePanel(props: {
     })
   }, [reconciled, give, get])
 
-  const propose = useCallback(async () => {
+  const propose = useCallback(async (proposerDrops?: string[]) => {
     if (!leagueId || !mine || !partner || !reconciled || reconciled.blocked.length > 0) return
     setSending(true)
     setOutcome(null)
@@ -250,9 +253,17 @@ export function TradeProposePanel(props: {
             return terms ? { ...a, metadata: { ...(a.metadata ?? {}), pickTerms: terms } } : a
           }),
           metadata: offerMessage.trim() ? { offerMessage: offerMessage.trim() } : undefined,
+          ...(proposerDrops?.length ? { proposerDrops } : {}),
         }),
       })
       const j = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string }
+      // Over the roster limit: choose who to drop, then send it again (lib/league-trade-engine/tradeDrops.ts).
+      const needed = r.status === 409 ? readTradeDropsNeeded(j) : null
+      if (needed) {
+        setDropsNeeded(needed)
+        return
+      }
+      setDropsNeeded(null)
       if (!r.ok || !j.ok) {
         /*
          * The engine's own message, verbatim. It says things like "Trade
@@ -441,11 +452,20 @@ export function TradeProposePanel(props: {
           {outcome ? (
             <p className={outcome.ok ? 'af-tc-row-sub' : 'af-tc-nosignal'}>{outcome.message}</p>
           ) : null}
+          {dropsNeeded ? (
+            <TradeDropsPicker
+              needed={dropsNeeded}
+              busy={sending}
+              confirmLabel={copy(counteringTradeId ? 'Send counter' : 'Send offer')}
+              onConfirm={(ids) => void propose(ids)}
+              onCancel={() => setDropsNeeded(null)}
+            />
+          ) : null}
 
           <button
             type="button"
             className="af-btn"
-            onClick={propose}
+            onClick={() => void propose()}
             disabled={
               sending ||
               !partner ||

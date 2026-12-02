@@ -368,3 +368,33 @@ describe('roto chops on the rules page (lib/guillotine/rotoChop.ts)', () => {
     expect(leagueUpdate).not.toHaveBeenCalled()
   })
 })
+
+describe('the bye day on the rules page (lib/guillotine/byeDay.ts)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    getGuillotineConfig.mockResolvedValue({ ...CONFIG, sport: 'NBA', eliminationStartWeek: 1, eliminationEndWeek: 24 })
+    configFindUnique.mockResolvedValue({ id: 'cfg1' })
+    hasFirstChopHappened.mockResolvedValue(false)
+    evaluateUserFeatureAccess.mockResolvedValue({ allowed: false })
+  })
+  const league = (over: Record<string, unknown> = {}) => ({ sport: 'NBA', settings: {}, guillotineEndgame: 'last_team_standing', status: 'pre_draft', lifecycleState: null, ...over })
+
+  it('an NBA commissioner turns it on (free) and off; off is stored, not removed', async () => {
+    leagueFindUnique.mockResolvedValue(league())
+    expect(await saveGuillotineRules('L1', 'u1', { byeDay: true })).toMatchObject({ ok: true })
+    expect(leagueUpdate.mock.calls[0]![0].data.settings.guillotine_bye_day).toEqual({ enabled: true, fromWeek: 1 })
+    leagueUpdate.mockClear()
+    leagueFindUnique.mockResolvedValue(league({ settings: { guillotine_bye_day: { enabled: true, fromWeek: 1 } } }))
+    expect(await saveGuillotineRules('L1', 'u1', { byeDay: false })).toMatchObject({ ok: true })
+    expect(leagueUpdate.mock.calls[0]![0].data.settings.guillotine_bye_day).toEqual({ enabled: false, fromWeek: 1 })
+  })
+
+  it('refused for a football league (400) and after the first chop (409); nothing written', async () => {
+    leagueFindUnique.mockResolvedValue(league({ sport: 'NFL' }))
+    expect(await saveGuillotineRules('L1', 'u1', { byeDay: true })).toMatchObject({ ok: false, status: 400, field: 'byeDay' })
+    leagueFindUnique.mockResolvedValue(league())
+    hasFirstChopHappened.mockResolvedValue(true)
+    expect(await saveGuillotineRules('L1', 'u1', { byeDay: true })).toMatchObject({ ok: false, status: 409, field: 'byeDay' })
+    expect(leagueUpdate).not.toHaveBeenCalled()
+  })
+})

@@ -74,6 +74,8 @@ export type DispersalDraftConfig = {
   /** Supplemental only: the free-agent pool the route built, and the rounds the commissioner chose. */
   assets?: DispersalAsset[]
   rounds?: number
+  /** Supplemental only: an expansion draft (lib/redraft/offseason/dynastyExpansion.ts), which may run up to 30 rounds. */
+  expansion?: boolean
 }
 
 export type DispersalDraftState = {
@@ -114,3 +116,6 @@ export type DispersalDraftState = {
    */
   pickDeadlineAt: string | null
 }
+
+/** An expansion draft fills a whole roster from free agents, so it may run longer than a supplemental draft's 10 rounds. */
+export const EXPANSION_DRAFT_MAX_ROUNDS = 30

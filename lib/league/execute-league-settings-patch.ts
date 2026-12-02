@@ -43,7 +43,8 @@ import { checkByePlan, isNaturalByePlan } from '@/lib/playoff-brackets/byePlan'
 import { nativeFormatPatch } from '@/lib/league/nativeFormatPatch'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { resizeNativeLeague } from '@/lib/league/resizeNativeLeague'
-import { structuralPatchRefusal } from '@/lib/league/structuralSettingsLock'
+import { changedStructuralKeys, structuralPatchRefusal } from '@/lib/league/structuralSettingsLock'
+import { dynastyTeamCountWindow, expandDynastyLeague } from '@/lib/redraft/offseason/dynastyExpansion'
 import { leagueChatThreadLinkRefusalInPatch } from '@/lib/league/leagueChatThreadLink'
 import { parseDeadlineAtInput, TRADE_DEADLINE_AT_KEY } from '@/lib/trade-deadline/tradeDeadlineTime'
 import { parsePickTradeDeadline, PICK_TRADE_DEADLINE_KEY } from '@/lib/trade-deadline/pickTradeDeadline'
@@ -368,7 +369,25 @@ export async function executeLeagueSettingsPatch(
   // Sport, season, team count, format and dynasty are fixed once the draft has started —
   // regardless of which door (sectioned or not) the request came through.
   const structuralRefusal = await structuralPatchRefusal(leagueId, body, league)
-  if (structuralRefusal) return jsonError(structuralRefusal, 409)
+  /*
+   * A dynasty league's team count, after year one (lib/redraft/offseason/dynastyExpansion.ts): in the offseason,
+   * before next season's rookie draft is created, it can grow. Only the team count gets this — every other
+   * structural key stays locked, and a save that changes one of them is refused as before.
+   */
+  let dynastyExpansion = false
+  if (structuralRefusal) {
+    const changed = changedStructuralKeys(body, league)
+    if (changed.length === 1 && changed[0] === 'leagueSize' && isDynastyFamilyLeague(league) && isNativePlatform(league.platform)) {
+      const window = await dynastyTeamCountWindow(league)
+      if (!window.ok) return jsonError(window.reason, 409)
+      if (Number(body.leagueSize) < window.teamCount) {
+        return jsonError('To remove teams, choose which ones under Team count › Remove teams.', 409)
+      }
+      dynastyExpansion = true
+    } else {
+      return jsonError(structuralRefusal, 409)
+    }
+  }
 
   // Guillotine, Survivor and Big Brother have no playoffs (lib/playoff-settings/noPlayoffFormats.ts). A playoff
   // start week saved here used to cut the guillotine season to that week; any CHANGE to a playoff field is refused.
@@ -1169,7 +1188,8 @@ export async function executeLeagueSettingsPatch(
       }
     }
     try {
-      await resizeNativeLeague(leagueId, Number(body.leagueSize), leaguePatch)
+      if (dynastyExpansion) await expandDynastyLeague(leagueId, Number(body.leagueSize), leaguePatch)
+      else await resizeNativeLeague(leagueId, Number(body.leagueSize), leaguePatch)
     } catch (error) {
       return jsonError(error instanceof Error ? error.message : 'Could not change league size', 409)
     }

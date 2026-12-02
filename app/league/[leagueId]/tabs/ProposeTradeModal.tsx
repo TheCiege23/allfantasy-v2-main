@@ -1,6 +1,8 @@
 'use client'
 
 import '@/components/core-app/af-core.css'
+import { TradeDropsPicker } from '@/components/trades/TradeDropsPicker'
+import { readTradeDropsNeeded, type TradeDropsNeeded } from '@/lib/league-trade-engine/tradeDropsClient'
 import '@/components/league/league-transactions.css'
 import '@/components/league/trade-proposer.css'
 
@@ -162,6 +164,7 @@ export function ProposeTradeModal({
   const [counterReady, setCounterReady] = useState(false)
   const [counterLoading, setCounterLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [dropsNeeded, setDropsNeeded] = useState<TradeDropsNeeded | null>(null)
 
   const loadTradeData = useCallback(async () => {
     setError(null)
@@ -475,7 +478,7 @@ export function ProposeTradeModal({
     setFirst(new Set(first).add(id))
   }
 
-  async function handleSubmit() {
+  async function handleSubmit(proposerDrops?: string[]) {
     if (!myRoster || !partnerRoster) return
     setSubmitting(true)
     setError(null)
@@ -547,6 +550,7 @@ export function ProposeTradeModal({
           assets,
           decisionEvidenceToken: selectedPackage?.decisionEvidenceToken ?? selectedMultiPackage?.decisionEvidenceToken ?? null,
           expiresInHours,
+          ...(proposerDrops?.length ? { proposerDrops } : {}),
           metadata: {
             sendDirectMessage,
             multiTeam: Boolean(multiTeam && secondPartnerRoster),
@@ -565,6 +569,13 @@ export function ProposeTradeModal({
         error?: string
         writeAuthority?: { copy?: { title?: string; detail?: string } }
       }
+      // Over the roster limit: choose who to drop, then send it again (lib/league-trade-engine/tradeDrops.ts).
+      const needed = res.status === 409 ? readTradeDropsNeeded(data) : null
+      if (needed) {
+        setDropsNeeded(needed)
+        return
+      }
+      setDropsNeeded(null)
       if (!res.ok) {
         setError(data.error ?? 'Failed to submit trade.')
         return
@@ -907,6 +918,15 @@ export function ProposeTradeModal({
           </p>
         ) : null}
         {error ? <p className="af-tp-error" role="alert">{error}</p> : null}
+        {dropsNeeded ? (
+          <TradeDropsPicker
+            needed={dropsNeeded}
+            busy={submitting}
+            confirmLabel={counterTradeId ? 'Send counter' : 'Send offer'}
+            onConfirm={(ids) => void handleSubmit(ids)}
+            onCancel={() => setDropsNeeded(null)}
+          />
+        ) : null}
         {loading || rosters === null ? (
           <p className="af-tp-empty" role="status">Loading rosters…</p>
         ) : step === 'partner' ? (

@@ -14,20 +14,40 @@ import type { DispersalAsset } from './types'
 
 export const SUPPLEMENTAL_POOL_LIMIT = 300
 
+/**
+ * `pool`:
+ *   'rookies'     (default) rookies and prospects only, as above;
+ *   'expansion'   every free agent EXCEPT this year's rookies — an expansion draft (lib/redraft/offseason/
+ *                 dynastyExpansion.ts) fills new teams from veterans nobody holds, and the rookies are the
+ *                 rookie draft's, where the new teams already pick first. A rookie is anyone on the strict
+ *                 rookie board, so a player of unknown status the rookie draft would take is held back too.
+ */
 export async function buildSupplementalPool(
   leagueId: string,
-  opts: { positions?: readonly string[] | null; limit?: number } = {},
+  opts: { positions?: readonly string[] | null; limit?: number; pool?: 'rookies' | 'expansion' } = {},
 ): Promise<DispersalAsset[]> {
+  const limit = opts.limit ?? SUPPLEMENTAL_POOL_LIMIT
+  const expansion = opts.pool === 'expansion'
   const pool = await getResolvedDraftPoolForLeague(leagueId, {
-    limit: opts.limit ?? SUPPLEMENTAL_POOL_LIMIT,
-    modeOverride: { draftModeLabel: 'supplemental', playerPool: 'rookies_only' },
+    limit: expansion ? limit * 2 : limit,
+    modeOverride: { draftModeLabel: 'supplemental', playerPool: expansion ? 'veterans_only' : 'rookies_only' },
   })
+  const rookieIds = expansion
+    ? new Set(
+        (
+          await getResolvedDraftPoolForLeague(leagueId, {
+            limit: limit * 2,
+            modeOverride: { draftModeLabel: 'supplemental', playerPool: 'rookies_only' },
+          })
+        ).entries.map((e) => e.playerId?.trim()).filter((id): id is string => Boolean(id)),
+      )
+    : null
   const positions = opts.positions?.length ? new Set(opts.positions.map((p) => p.toUpperCase())) : null
   const seen = new Set<string>()
   const assets: DispersalAsset[] = []
   for (const entry of pool.entries) {
     const playerId = entry.playerId?.trim()
-    if (!playerId || seen.has(playerId)) continue
+    if (!playerId || seen.has(playerId) || rookieIds?.has(playerId)) continue
     if (positions && !positions.has(String(entry.position ?? '').toUpperCase())) continue
     seen.add(playerId)
     assets.push({
@@ -42,5 +62,5 @@ export async function buildSupplementalPool(
       isAvailable: true,
     })
   }
-  return assets
+  return expansion ? assets.slice(0, limit) : assets
 }

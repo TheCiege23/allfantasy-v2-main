@@ -6,6 +6,7 @@ import type { ImportedGuillyTabData } from '@/lib/guillotine/importedGuillyHealt
 import type { TeamOutlook } from '@/lib/guillotine/survivalOutlook'
 import { boardFromImportedView } from '@/lib/guillotine/survivalBoardModel'
 import { GuillySurvivalBoard } from '@/components/guillotine/GuillySurvivalBoard'
+import { ChoppedReveal } from '@/components/guillotine/ChoppedReveal'
 
 /**
  * The Chop tab of an IMPORTED Guilly league: the same survival board a league hosted here shows
@@ -63,6 +64,7 @@ export function ImportedGuillyTab({ leagueId }: { leagueId: string }) {
           We recognised this as a Guilly league from its name or settings. <Link href={syncHref} className="underline">Confirm it on the Sync screen</Link>.
         </p>
       ) : null}
+      <ChoppedReveal leagueId={leagueId} board={board} />
       <GuillySurvivalBoard
         board={board}
         loading={!data && !error}
