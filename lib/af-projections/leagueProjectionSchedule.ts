@@ -3,6 +3,7 @@ import 'server-only'
 import { collegeLogoNameCandidates, looseTeamKey } from '@/lib/sports-data/collegeTeamNames'
 import { readRiScheduleWindow } from '@/lib/sports-data/riScheduleCache'
 import { prisma } from '@/lib/prisma'
+import { sharedRead } from '@/lib/af-projections/sharedReadCache'
 import { dailyTeamCode } from '@/lib/core-app/dailyNextGames'
 import { proTeamCode } from '@/lib/player-identity/proFantraxIdentityPlan'
 import { resolveDailySportSeasonStart, resolveDailySportWeekWindow } from '@/lib/season-week/dailySportSeasonStarts'
@@ -149,6 +150,9 @@ export function buildProjectionSchedule(args: {
   return result
 }
 
+/** Fixtures change when a schedule import lands, a few times a day at most. */
+const FIXTURES_TTL_MS = 5 * 60 * 1000
+
 export async function loadProjectionSchedule(args: {
   sport: string
   season: number
@@ -159,13 +163,17 @@ export async function loadProjectionSchedule(args: {
   const { sport, season, now } = args
   const daily = DAILY_SPORTS.has(sport)
   const [fixtures, teamRows, college, cachedGames] = await Promise.all([
-    prisma.sportsGame.findMany({
-      where: { sport, season, startTime: { not: null } },
-      select: {
-        startTime: true, week: true, homeTeam: true, awayTeam: true,
-        status: true, seasonType: true, source: true,
-      },
-    }),
+    // Every league of a sport reads the same season of fixtures, ~217K times in a month at
+    // ~1,770 rows each (Neon egress, 2026-12-01). One read per sport-season per process.
+    sharedRead('projection-schedule-fixtures', `${sport}:${season}`, FIXTURES_TTL_MS, () =>
+      prisma.sportsGame.findMany({
+        where: { sport, season, startTime: { not: null } },
+        select: {
+          startTime: true, week: true, homeTeam: true, awayTeam: true,
+          status: true, seasonType: true, source: true,
+        },
+      // A copy per caller: the soccer/NCAAB branch below pushes into this array.
+      })).then((rows) => rows.slice()),
     sport === 'NCAAF' || sport === 'NCAAB' || sport === 'SOCCER'
       ? prisma.sportsTeam.findMany({ where: { sport }, select: { name: true, shortName: true } })
       : Promise.resolve([]),

@@ -28,7 +28,7 @@ function fakePrisma(
   const forecastFindMany = vi.fn(async () => forecast)
   return {
     prisma: {
-      rankingsSnapshot: { findMany: rankedFindMany },
+      rankingsSnapshot: { groupBy: rankedFindMany },
       seasonForecastSnapshot: { findMany: forecastFindMany },
     },
     rankedFindMany,
@@ -237,7 +237,7 @@ describe('bounds', () => {
 
   it('a due query that throws is reported, not swallowed', async () => {
     const prisma = {
-      rankingsSnapshot: { findMany: vi.fn(async () => { throw new Error('db down') }) },
+      rankingsSnapshot: { groupBy: vi.fn(async () => { throw new Error('db down') }) },
       seasonForecastSnapshot: { findMany: vi.fn(async () => []) },
     }
     const out = await runForecastSweep({ prisma: prisma as never, budget: budget() })
