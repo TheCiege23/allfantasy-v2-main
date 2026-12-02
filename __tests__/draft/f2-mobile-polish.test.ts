@@ -91,10 +91,11 @@ describe('F.2 — DraftRoomShell mobile structure', () => {
    * "Clock" chip in this sticky bar; it now comes from the header's live timer, which
    * sits outside the mobile scroll root and so never scrolls away. Guard both halves.
    */
-  // 2026-12-02: the bar steps aside only while YOU are on the clock (then it held just the pick number the
-  // "You're up" alert already says); an auto draft keeps it. The clock itself is the header's, as below.
-  it('mobile sticky bar shows except while you are on the clock; the live clock stays visible on phones via the header', () => {
-    expect(pageSrc).toMatch(/const showMobileStickyBar = !\(isCurrentUserOnClock && !isAutoDraft\)/)
+  // 2026-12-02: the bar steps aside only while the "You're up" alert is showing (it held just the pick number the
+  // alert already says); dismissed, it is back. The clock itself is the header's, as below.
+  it('mobile sticky bar shows except while the You\'re-up alert does; the live clock stays visible on phones via the header', () => {
+    expect(pageSrc).toMatch(/const showMobileStickyBar = !youreUpAlertShown/)
+    expect(pageSrc).toMatch(/\{youreUpAlertShown && currentPick\?\.overall != null \? \(\s*<YoureUpAlert/)
     expect(pageSrc).toMatch(/showMobileStickyBar \? \(/)
     expect(pageSrc).toMatch(/data-testid="draft-mobile-current-pick"/)
 

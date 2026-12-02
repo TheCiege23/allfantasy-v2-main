@@ -4651,9 +4651,16 @@ export function DraftRoomPageClient({
 
   // Product decision (Phase 3 Slice 4): mobile draft clock/header stays visible
   // across Board, Players, Queue, Roster, and Chat tabs at all times.
-  // Except while you are on the clock (polish pass, 2026-12-02): then the bar held only "2.04 #14", which the
-  // "You're up · 2.04" alert and the board's own tile already say. An auto draft keeps it (no alert there).
-  const showMobileStickyBar = !(isCurrentUserOnClock && !isAutoDraft)
+  // Except while the "You're up · 2.04" alert is showing (polish pass, 2026-12-02): then the bar held only the pick
+  // number the alert already says. Dismiss the alert and the bar comes back, so the pick is always on screen.
+  const youreUpAlertShown =
+    isCurrentUserOnClock &&
+    !isAutoDraft &&
+    !draftRoomState.isAuction &&
+    session?.status === 'in_progress' &&
+    currentPick?.overall != null &&
+    youreUpDismissedOverall !== currentPick.overall
+  const showMobileStickyBar = !youreUpAlertShown
 
   const mobileStickyBar =
     showMobileStickyBar ? (
@@ -5107,12 +5114,7 @@ export function DraftRoomPageClient({
         }
       />
     ) : null}
-    {isCurrentUserOnClock &&
-    !isAutoDraft &&
-    !draftRoomState.isAuction &&
-    session.status === 'in_progress' &&
-    currentPick?.overall != null &&
-    youreUpDismissedOverall !== currentPick.overall ? (
+    {youreUpAlertShown && currentPick?.overall != null ? (
       <YoureUpAlert
         pickLabel={formatPickLabel(currentPick.overall, Math.max(1, session.teamCount ?? 1))}
         timed={session.timer?.status === 'running'}
