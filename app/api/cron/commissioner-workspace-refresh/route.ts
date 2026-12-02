@@ -9,6 +9,7 @@ import { runCommissionerRecipesBatch } from '@/lib/automation/jobs/commissioner/
 import { postUntouchedRecapDrafts } from '@/lib/recap-review/recapReviewService'
 import { withSyncJobRun } from '@/lib/production-health/syncJobRunTelemetry'
 import { runScheduledAiCommissionerAlerts } from '@/lib/ai-commissioner/scheduledAlertsBatch'
+import { runLeagueHealthAlerts } from '@/lib/league-health/healthAlerts'
 import { scanImportedLeaguesForTanking } from '@/lib/integrity/scanImportedTanking'
 import { runWeeklyCommishDigests } from '@/lib/commissioner-workspace/weeklyDigest'
 
@@ -157,6 +158,16 @@ export async function GET(request: Request) {
         return { discovered: 0, scanned: 0, flagged: 0, failed: 1 }
       })
       /*
+       * League-health alerts (lib/league-health/healthAlerts.ts, 2026-12-02): each AllFantasy league in season is
+       * read through the league-health meter, and its commissioners are told when the score drops a band or a
+       * manager newly goes quiet for 14 days. Only changes alert; the first run per league only records. The
+       * read also keeps the meter's weekly trend filled in.
+       */
+      const healthAlerts = await runLeagueHealthAlerts({ leagueId }).catch((e) => {
+        console.error('[cron-commissioner] league health alerts failed:', toErrorMessage(e))
+        return { discovered: 0, checked: 0, alerted: 0, skipped: 0, failed: 1 }
+      })
+      /*
        * The weekly commissioner digest (lib/commissioner-workspace/weeklyDigest.ts): Tuesday, with
        * Wednesday as catch-up; a no-op the other five days. LAST on purpose, so it counts the cases
        * the tanking scan above has just opened.
@@ -165,7 +176,7 @@ export async function GET(request: Request) {
         console.error('[cron-commissioner] weekly digest failed:', toErrorMessage(e))
         return { day: true, weekKey: '', candidates: 0, sent: 0, quiet: 0, alreadySent: 0, failed: 1 }
       })
-      return { ...workspace, reports, recipes, recapDrafts, aiAlerts, importedTanking, digest }
+      return { ...workspace, reports, recipes, recapDrafts, aiAlerts, importedTanking, healthAlerts, digest }
     },
     (r) => ({
       rowsRead: r.discovered,
@@ -198,6 +209,9 @@ export async function GET(request: Request) {
         importedTankingScanned: r.importedTanking.scanned,
         importedTankingFlagged: r.importedTanking.flagged,
         importedTankingFailed: r.importedTanking.failed,
+        healthAlertsChecked: r.healthAlerts.checked,
+        healthAlertsSent: r.healthAlerts.alerted,
+        healthAlertsFailed: r.healthAlerts.failed,
         digestDay: r.digest.day,
         digestSent: r.digest.sent,
         digestQuiet: r.digest.quiet,
