@@ -642,13 +642,15 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
       afterState: { lifecycleState: 'pre_draft', kind, season: incoming.season, rounds, orderSource },
     }).catch(() => null)
 
-    // AF Commissioner leagues with automatic keeper placement re-place the locked keepers on the new
-    // board under the league's own rules (same-round direction, traded picks, flags) —
-    // lib/keeper/keeperAutoBoard.ts. Otherwise the placement above stands.
+    // Every keeper league: the locked keepers are re-placed on the new board under the league's own
+    // rules (same-round direction, traded picks, flags; an auction's keepers and prices) —
+    // lib/keeper/keeperAutoBoard.ts. A keeper window that is STILL OPEN has nothing locked yet: this
+    // places nothing, and the same placement runs when the window locks (lib/keeper/selectionEngine.ts),
+    // so a draft created early still ends up with every keeper on the board and his pick used.
     let keepersPlaced = keeperSelections.length
-    if (kind === 'standard' && keeperSelections.length > 0) {
+    if (kind === 'standard') {
       const { autoPlaceKeepersIfEnabled } = await import('@/lib/keeper/keeperAutoBoard')
-      const auto = await autoPlaceKeepersIfEnabled(leagueId)
+      const auto = await autoPlaceKeepersIfEnabled(leagueId, { seasonId: incoming.id })
       if (auto?.ok) keepersPlaced = auto.summary.placed
     }
 

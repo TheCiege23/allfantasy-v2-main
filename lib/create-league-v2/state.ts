@@ -124,7 +124,10 @@ export interface DynastySetupState {
 export interface KeeperSetupState {
   keeperMaxKeepers: number
   keeperMaxYears: number
+  /** Rounds EARLIER than the round he was drafted in: 1 = one round earlier, 0 = same round, -1 = one round later. */
   keeperRoundPenalty: number
+  /** "Same round" only: which way the second of two same-round keepers moves. Absent = earlier. */
+  keeperTieDirection?: 'earlier' | 'later'
   keeperWaiverAllowed: boolean
   /** Maps to League.keeperEligibilityRule */
   keeperEligibilityRule: 'any' | 'drafted_only' | 'no_waivers'

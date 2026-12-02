@@ -15,6 +15,7 @@ import { resolveLeagueConceptIntroKey } from '@/lib/league-media/leagueTypeMedia
 import { ODD_TEAM_MEDIAN_LEAGUE_TYPES, isOddTeamCount } from '@/lib/league/oddTeamLeagues'
 import { readExtraMatchupSettings } from '@/lib/redraft/oddTeamExtraMatchupRules'
 import { copyLeagueAvailable, readCopyLeague } from '@/lib/league/copyLeague'
+import { keeperCostOption, resolveKeeperRules } from '@/lib/keeper/keeperRules'
 import { describeByePlan, isNaturalByePlan, naturalByePlan, parseStoredByePlan } from '@/lib/playoff-brackets/byePlan'
 import { maxPlayoffStartWeekForSport } from '@/lib/redraft/regularSeasonCap'
 import { defaultDailyWaiverSchedule, readDailyWaiverScheduleFromSettings, type DailyWaiverSchedule } from '@/lib/waivers/dailyWaiverSchedule'
@@ -715,10 +716,10 @@ export function buildTypeRuleGroups(p: HubSettingsPayload, kind: HubKind): HubGr
       rows: [
         { key: 'count', label: 'Max Keepers', value: num(l.keeperCount) != null ? `${l.keeperCount} per team` : DASH },
         { key: 'years', label: 'Max Years Kept', value: num(l.keeperMaxYears) != null ? String(l.keeperMaxYears) : DASH },
-        { key: 'cost', label: 'Cost System', value: str(l.keeperCostSystem) ? humanize(String(l.keeperCostSystem)) : DASH },
+        { key: 'cost', label: 'Keeper Cost', value: keeperCostRowValue(l) },
         // The round shift is said once, in words, by the AllFantasy options' "Keeper cost" row (buildAfOptions).
         { key: 'waiver', label: 'Waiver Pickups Keepable', value: yesNo(l.keeperWaiverAllowed) },
-        { key: 'conflict', label: 'Conflicts', value: str(l.keeperConflictRule) ? humanize(String(l.keeperConflictRule)) : DASH },
+        { key: 'conflict', label: 'Two In One Round', value: keeperTieRowValue(l) },
         { key: 'missed', label: 'Missed Deadline', value: str(l.keeperMissedDeadlineRule) ? humanize(String(l.keeperMissedDeadlineRule)) : DASH },
         { key: 'deadline', label: 'Selection Deadline', value: formatDate(l.keeperSelectionDeadline) },
       ],
@@ -784,6 +785,27 @@ function nextPowerOfTwo(n: number): number {
   let p = 1
   while (p < n) p *= 2
   return p
+}
+
+/** The league's keeper cost as one of the three options (lib/keeper/keeperRules.ts); an older stored cost reads as before. */
+function keeperCostRowValue(l: Record<string, unknown>): string {
+  const system = str(l.keeperCostSystem)
+  const option = keeperCostOption({ keeperCostSystem: system ?? null, keeperRoundPenalty: num(l.keeperRoundPenalty) })
+  if (option) return option === 'same' ? 'Same round' : option === 'earlier' ? 'One round earlier' : 'One round later'
+  if (system === 'auction_value') return 'Auction price'
+  return system ? humanize(system) : DASH
+}
+
+/** Which way the second keeper moves, as the league actually runs it. */
+function keeperTieRowValue(l: Record<string, unknown>): string {
+  const system = str(l.keeperCostSystem)
+  if (system === 'auction_value' || system === 'free') return DASH
+  const rule = resolveKeeperRules({
+    keeperCostSystem: system ?? null,
+    keeperRoundPenalty: num(l.keeperRoundPenalty),
+    keeperConflictRule: str(l.keeperConflictRule) ?? null,
+  }).sameRoundRule
+  return rule === 'lose_round_before' ? 'One moves a round earlier' : rule === 'lose_round_after' ? 'One moves a round later' : 'Not allowed'
 }
 
 function keeperShiftText(n: number): string {
