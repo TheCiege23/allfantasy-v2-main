@@ -14,6 +14,10 @@ describe('readablePositionRank', () => {
     ['QB12', '#12 QB'],
     ['SP3', '#3 SP'],
     ['MID7', '#7 MID'],
+    // MLB infield positions start with a digit (2026-12-02: shown raw as "1B19").
+    ['1B19', '#19 1B'],
+    ['2B15', '#15 2B'],
+    ['3B18', '#18 3B'],
     ['qb2', '#2 QB'],
   ])('%s reads %s', (raw, want) => {
     expect(readablePositionRank(raw)).toBe(want)

@@ -266,7 +266,8 @@
 .af-lsh-row.af-lsh-nav:hover, .af-lsh-row.af-lsh-nav:focus-visible { background: rgba(255,255,255,.04); }
 .af-lsh-row.af-lsh-nav:active { background: rgba(255,255,255,.07); }
 .af-lsh-row.af-lsh-nav > .af-lsh-row-copy { flex: 1 1 auto; }
-.af-lsh-row.af-lsh-nav > .af-lsh-row-copy > span + span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Two lines, not one (polish pass, 2026-12-02): "Stop a team from adding, dropping or trad…" on a phone. */
+.af-lsh-row.af-lsh-nav > .af-lsh-row-copy > span + span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .af-lsh-nav-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 10px; background: color-mix(in srgb, var(--lsh-accent) 14%, transparent); color: var(--lsh-accent); }
 .af-lsh-nav-chevron { flex: none; color: var(--lsh-muted); }
 

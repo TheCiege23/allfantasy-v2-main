@@ -3367,7 +3367,7 @@ export const translationsEn: Record<string, string> = {
   "nativeLeague.heading.redraft": "Redraft",
   "nativeLeague.heading.native": "Native on AllFantasy",
   "nativeLeague.heading.commissioner": "Commissioner",
-  "nativeLeague.heading.teams": "{{count}} teams",
+  "nativeLeague.heading.teams": "{{count}}\u00a0teams",
   "nativeLeague.heading.leagueSettings": "League settings",
   "nativeLeague.section.label": "Section",
   "nativeLeague.section.aria": "League section",

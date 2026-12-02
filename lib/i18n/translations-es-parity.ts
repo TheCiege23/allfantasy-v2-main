@@ -841,7 +841,7 @@ export const translationsEsParity: Record<string, string> = {
   "nativeLeague.heading.redraft": "Redraft",
   "nativeLeague.heading.native": "Nativa de AllFantasy",
   "nativeLeague.heading.commissioner": "Comisionado",
-  "nativeLeague.heading.teams": "{{count}} equipos",
+  "nativeLeague.heading.teams": "{{count}}\u00a0equipos",
   "nativeLeague.heading.leagueSettings": "Ajustes de la liga",
   "nativeLeague.section.label": "Sección",
   "nativeLeague.section.aria": "Sección de la liga",

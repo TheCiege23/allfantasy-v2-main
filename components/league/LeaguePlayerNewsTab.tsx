@@ -250,7 +250,9 @@ export function LeaguePlayerNewsTab({ leagueId, sport }: { leagueId: string; spo
               <span className="min-w-0 flex-1">
                 <span className="block text-[15px] font-bold" style={{ color: T.text }}>{n.playerName ?? KIND_LABEL[n.kind ?? 'other']}</span>
                 <span className="block text-[13px]" style={{ color: T.muted }}>
-                  {n.kind && n.kind !== 'other' ? `${KIND_LABEL[n.kind]} · ` : ''}
+                  {/* The kind leads the line only under a player's name; a story with no player already shows it as its
+                      title ("Trade" then "Trade · Sample story" read twice, polish pass 2026-12-02). */}
+                  {n.playerName && n.kind && n.kind !== 'other' ? `${KIND_LABEL[n.kind]} · ` : ''}
                   {n.source}
                   {n.publishedAt ? ` · ${ago(n.publishedAt)}` : ''}
                 </span>
@@ -261,11 +263,12 @@ export function LeaguePlayerNewsTab({ leagueId, sport }: { leagueId: string; spo
                 aria-expanded={openId === n.id}
                 aria-haspopup="menu"
                 onClick={() => setOpenId(openId === n.id ? null : n.id)}
-                className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full border px-3 text-[13px] font-bold"
+                // Icon only on a phone: the labelled pill took the line's width and wrapped the source and time.
+                className="inline-flex min-h-[36px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-full border px-3 text-[13px] font-bold max-sm:px-2.5"
                 style={{ borderColor: 'var(--af-blue, #3b82f6)', background: 'rgba(59,130,246,.12)', color: '#8db8ff' }}
                 data-testid="league-news-share"
               >
-                <Share2 className="h-4 w-4" aria-hidden /> Share
+                <Share2 className="h-4 w-4" aria-hidden /> <span className="max-sm:sr-only">Share</span>
               </button>
             </div>
             <h3 className="m-0 text-[18px] font-extrabold" style={{ color: T.text }}>

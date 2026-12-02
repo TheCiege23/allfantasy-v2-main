@@ -1682,7 +1682,8 @@ function MyTeamGuide({
   if (projected) {
     chips.push({
       key: 'projected',
-      value: projected.them != null ? `${projected.you.toFixed(1)} vs ${projected.them.toFixed(1)}` : projected.you.toFixed(1),
+      // One line on a phone (2026-12-02: "97.3 vs / 90.5").
+      value: projected.them != null ? `${projected.you.toFixed(1)}\u00a0vs\u00a0${projected.them.toFixed(1)}` : projected.you.toFixed(1),
       label: winPct != null ? g.projectedWin(winPct) : g.chipProjected,
       href: `/core/matchup?league=${encodeURIComponent(leagueId)}`,
       tone: projected.them != null && projected.you < projected.them ? 'warn' : 'ok',

@@ -2139,7 +2139,8 @@ function RecordTab({ data, cb, slots }: { data: HubViewData; cb: HubCallbacks; s
   const note = statCorrectionNote(data.kind)
   const copy = sportCopy(data.sport)
   const seasonsText = (s: number[]) => hubSeasons(lang, seasonsLabel(s))
-  const wk = (season: number | null | undefined, week: number | null | undefined) => `${season ?? ''}${week ? ` ${t('Wk')} ${week}` : ''}`
+  // Non-breaking spaces: "2026 Wk 6" stays on one line (polish pass, 2026-12-02: "2026 Wk / 6" on a phone).
+  const wk = (season: number | null | undefined, week: number | null | undefined) => `${season ?? ''}${week ? `\u00a0${t('Wk')}\u00a0${week}` : ''}`
   return (
     <>
       {/*
