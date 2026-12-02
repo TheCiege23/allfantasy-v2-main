@@ -8,6 +8,7 @@ import { resolveSportVariantContext } from '@/lib/league-defaults-orchestrator/S
 import { getPlayerPoolForLeague } from '@/lib/sport-teams/SportPlayerPoolResolver';
 import { z } from 'zod';
 import { requireFeatureEntitlement } from '@/lib/subscription/entitlement-middleware';
+import { chimmyHelperOffResponse } from '@/lib/league/chimmyHelperSwitches'
 
 const requestSchema = z.object({
   leagueId: z.string().min(1),
@@ -66,6 +67,8 @@ export async function POST(req: Request) {
     if (!league) {
       return NextResponse.json({ error: 'League not found' }, { status: 404 });
     }
+    const helperOff = await chimmyHelperOffResponse(league.id, 'waiver')
+    if (helperOff) return helperOff
 
     const variantContext = resolveSportVariantContext(league.sport ?? 'NFL', league.leagueVariant ?? null);
     const userTeam = league.teams?.find((t: any) => t.isUserTeam) || league.teams?.[0];

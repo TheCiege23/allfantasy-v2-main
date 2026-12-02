@@ -64,7 +64,6 @@ const JOB_PATHS = new Set([
   '/api/redraft/waiver-process',
   '/api/keeper/session',
   '/api/redraft/ai/power-rankings',
-  '/api/guillotine/ai/storyline',
   '/api/tournament/automation',
   '/api/weather/refresh-cron',
 ])

@@ -25,6 +25,7 @@ import type {
   TradePartnerSuggestion,
   SuggestedTradePackage,
 } from '@/lib/league-trade-engine/proposalSuggestions'
+import { CHIMMY_HELPER_OFF_MESSAGE } from '@/lib/league/chimmyHelperSwitches'
 import type { SuggestionGrade } from '@/lib/trade-intel/partnerRanking'
 import type { ComposerAsset } from '@/lib/league-trade-engine/proposalPackageGrades'
 import { ComposerGradeLine } from './ComposerGradeLine'
@@ -140,6 +141,8 @@ export function ProposeTradeModal({
   const [viewerTeamRosterId, setViewerTeamRosterId] = useState<string | null>(null)
   const [suggestions, setSuggestions] = useState<TradePartnerSuggestion[]>([])
   const [multiTeamSuggestions, setMultiTeamSuggestions] = useState<MultiTeamTradeSuggestion[]>([])
+  /** The commissioner turned Chimmy's trade advice off in this league; the composer says so once. */
+  const [chimmyTradeOff, setChimmyTradeOff] = useState(false)
   const [tradeContext, setTradeContext] = useState<TradeContext | null>(null)
   const [savingStrategy, setSavingStrategy] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -179,6 +182,7 @@ export function ProposeTradeModal({
       setSuggestions(Array.isArray(data.suggestions) ? data.suggestions : [])
       setMultiTeamSuggestions(Array.isArray(data.multiTeamSuggestions) ? data.multiTeamSuggestions : [])
       setTradeContext(data.tradeContext ?? null)
+      setChimmyTradeOff((data as { chimmyTradeHelp?: boolean }).chimmyTradeHelp === false)
     } catch {
       setError('Could not load rosters for this league.')
     } finally {
@@ -931,6 +935,11 @@ export function ProposeTradeModal({
           <p className="af-tp-empty" role="status">Loading rosters…</p>
         ) : step === 'partner' ? (
           <>
+            {!counterTradeId && chimmyTradeOff ? (
+              <p className="af-tp-empty" role="note" data-testid="chimmy-trade-help-off">
+                Chimmy&apos;s trade ideas: {CHIMMY_HELPER_OFF_MESSAGE}
+              </p>
+            ) : null}
             {!counterTradeId && visibleSuggestions.length > 0 ? (
               <section aria-label="Chimmy's suggested partners">
                 <div className="af-tp-section-head">

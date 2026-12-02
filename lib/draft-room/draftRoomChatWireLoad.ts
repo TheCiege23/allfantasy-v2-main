@@ -56,17 +56,17 @@ export async function loadDraftChatWireMessages(leagueId: string, userId: string
 
   let rows: PlatformChatMessage[]
   if (syncOn) {
-    const [leagueMsgs, pickMsgs] = await Promise.all([
+    /*
+     * League chat PLUS everything said in the draft room, not only its pick and event cards. Before
+     * the draft and while it is paused this loader shows the draft-room messages alone (the branch
+     * below), so reading only the cards here made each status change hide what the room had just
+     * been showing: start the draft and the pre-draft talk vanished, pause it and it came back.
+     */
+    const [leagueMsgs, draftMsgs] = await Promise.all([
       getLeagueChatMessages(leagueId, baseOpts),
-      getLeagueChatMessages(leagueId, {
-        ...baseOpts,
-        limit: Math.min(limit, 80),
-        source: 'draft',
-        // Pick cards, plus the trade / commissioner-change cards (lib/draft-room/postDraftRoomEventChat).
-        messageTypeIn: ['draft_pick', 'draft_event'],
-      }),
+      getLeagueChatMessages(leagueId, { ...baseOpts, source: 'draft' }),
     ])
-    rows = mergeDraftRoomChatStreams(leagueMsgs, pickMsgs, limit)
+    rows = mergeDraftRoomChatStreams(leagueMsgs, draftMsgs, limit)
   } else {
     rows = await getLeagueChatMessages(leagueId, {
       ...baseOpts,

@@ -11,6 +11,7 @@ import { executeSerperWebSearch, executeSerperNewsSearch } from '@/lib/serper';
 import { getPlayerValuesContext } from '@/lib/player-values/playerValuesLoader';
 import { normalizeToSupportedSport } from '@/lib/sport-scope';
 import { assertAiSpendAllowed, AiSpendDisabledError } from '@/lib/ai/aiSpendGuard';
+import { chimmyHelperOffResponse } from '@/lib/league/chimmyHelperSwitches'
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
@@ -340,6 +341,8 @@ export async function POST(req: NextRequest) {
       } catch {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
       }
+      const helperOff = await chimmyHelperOffResponse(leagueId, 'waiver')
+      if (helperOff) return helperOff
 
       const league = await (prisma as any).league.findUnique({
         where: { id: leagueId },

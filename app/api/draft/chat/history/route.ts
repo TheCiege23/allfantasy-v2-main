@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { parseSessionKey } from '@/lib/draft/session-key'
 import { canAccessLeague } from '@/lib/draft/access'
+import { canAccessMockRoom } from '@/lib/draft/mockRoomAccess'
 import { BlockListUnavailableError, getBlockedSenderSetForRead } from '@/lib/moderation/BlockUserService'
 
 export const dynamic = 'force-dynamic'
@@ -27,10 +28,10 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid sessionId' }, { status: 400 })
   }
 
-  if (parsed.mode === 'live') {
-    const ok = await canAccessLeague(parsed.id, userId)
-    if (!ok) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-  }
+  // A live key needs a team in the league; a mock key needs a place in that mock room (its owner, a
+  // seat, or someone who joined with the invite code). Knowing a room id is not enough.
+  const ok = parsed.mode === 'live' ? await canAccessLeague(parsed.id, userId) : await canAccessMockRoom(parsed.id, userId)
+  if (!ok) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
   /*
    * People this viewer blocked are not shown (App Store guideline 1.2), and a failed block-list read

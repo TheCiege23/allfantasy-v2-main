@@ -203,7 +203,9 @@ describe('wiring', () => {
   })
 
   it('the rosters route grades the composer’s packages only when it sends them, bounded', () => {
-    expect(rosters).toMatch(/if \(depthOpen && suggestions\.length > 0\)[\s\S]{0,200}gradeProposalPackages\(/)
+    // `adviceOpen` is `depthOpen` AND the commissioner's "trade advice" switch (chimmyHelperSwitches.ts).
+    expect(rosters).toMatch(/const adviceOpen = depthOpen && chimmyTradeHelp/)
+    expect(rosters).toMatch(/if \(adviceOpen && suggestions\.length > 0\)[\s\S]{0,200}gradeProposalPackages\(/)
     expect(rosters).toMatch(/limit: GRADED_COMPOSER_PACKAGES/)
   })
 })
