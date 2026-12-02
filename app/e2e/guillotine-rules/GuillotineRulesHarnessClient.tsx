@@ -35,6 +35,7 @@ const RULES: GuillotineRules = {
   freeAgencyFromWeek: null,
   tradesAllowed: false,
   tradesCloseAtTeamsLeft: null,
+  redemption: { enabled: false, week: null, lookbackWeeks: 3 },
 }
 
 const LAYOUT = { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, K: 1, DEF: 1, BN: 6, IR: 1 }

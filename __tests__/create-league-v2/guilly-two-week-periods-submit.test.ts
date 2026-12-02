@@ -49,8 +49,13 @@ describe('two-week periods in the create payload', () => {
   })
 
   it('unticked, or another format, sends nothing', async () => {
-    expect(await submitted(base({ guillotineTwoWeekPeriods: false }))).not.toHaveProperty('guillotinePeriodWeeks')
+    expect(await submitted(base({ sport: 'NBA', guillotineTwoWeekPeriods: false }))).not.toHaveProperty('guillotinePeriodWeeks')
     expect(await submitted(base({ leagueType: 'redraft', guillotineTwoWeekPeriods: true }))).not.toHaveProperty('guillotinePeriodWeeks')
+  })
+
+  it('MLB defaults to two weeks (lib/guillotine/sportCreationDefaults.ts): untouched sends 2, unticked sends the opt-out 1', async () => {
+    expect((await submitted(base({}))).guillotinePeriodWeeks).toBe(2)
+    expect((await submitted(base({ guillotineTwoWeekPeriods: false }))).guillotinePeriodWeeks).toBe(1)
   })
 })
 
@@ -60,7 +65,11 @@ describe('one to four weeks (owner, 2026-12-02: "C. yes")', () => {
     expect((await submitted(base({ sport: 'NFL', guillotinePeriodWeeks: 4 }))).guillotinePeriodWeeks).toBe(4)
   })
 
-  it('one week sends nothing, whatever the old box says', async () => {
-    expect(await submitted(base({ guillotinePeriodWeeks: 1, guillotineTwoWeekPeriods: true }))).not.toHaveProperty('guillotinePeriodWeeks')
+  it('one week sends nothing outside MLB, whatever the old box says', async () => {
+    expect(await submitted(base({ sport: 'NFL', guillotinePeriodWeeks: 1, guillotineTwoWeekPeriods: true }))).not.toHaveProperty('guillotinePeriodWeeks')
+  })
+
+  it('MLB starts on two weeks, so one week there is sent as the explicit opt-out (lib/guillotine/sportCreationDefaults.ts)', async () => {
+    expect((await submitted(base({ guillotinePeriodWeeks: 1 }))).guillotinePeriodWeeks).toBe(1)
   })
 })

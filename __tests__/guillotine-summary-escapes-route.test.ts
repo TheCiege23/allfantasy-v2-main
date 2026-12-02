@@ -30,7 +30,7 @@ vi.mock('@/lib/guillotine/guillotineFirstChopWeek', () => ({ updateGuillotineFir
 vi.mock('@/lib/guillotine/guillotineAdvancedSettings', () => ({ readGuillotineAdvanced: extra.advanced, saveGuillotineAdvanced: vi.fn() }))
 vi.mock('@/lib/guillotine/guillotineRulesSave', () => ({ readGuillotineRules: vi.fn(), saveGuillotineRules: vi.fn(), viewerCanEditPaidGuillotineRules: extra.canEditPaid }))
 vi.mock('@/lib/guillotine/chopPreviewLoad', () => ({ loadChopPreview: vi.fn() }))
-vi.mock('@/lib/guillotine/chopWatchLoad', () => ({ loadChopWatch: extra.watch }))
+vi.mock('@/lib/guillotine/chopWatchLoad', () => ({ loadChopWatch: extra.watch, loadChopPlan: vi.fn(async () => null) }))
 vi.mock('@/lib/guillotine/nextChopPickStore', () => ({ loadNextChopPickState: extra.pick, saveNextChopPick: vi.fn() }))
 vi.mock('@/lib/league-rules-explainer/snapshot', () => ({ guillotineAdvancedSnapshot: vi.fn(), guillotineRulesSnapshot: vi.fn() }))
 vi.mock('@/lib/league-rules-explainer/changeKeys', () => ({ diffRuleSnapshots: vi.fn() }))
@@ -133,6 +133,13 @@ describe('GET /api/leagues/[leagueId]/guillotine/summary — specialty home extr
     const res = await call()
     expect(res.status).toBe(200)
     expect((await res.json()).home).toBeNull()
+  })
+
+  it('says whether the sport plays several games a week (the Chop page’s games-left edge)', async () => {
+    h.config.mockResolvedValue(cfg)
+    expect((await (await call()).json()).config.dailyGames).toBe(false)
+    h.config.mockResolvedValue({ ...cfg, sport: 'NBA' })
+    expect((await (await call()).json()).config.dailyGames).toBe(true)
   })
 
   it('no config, no extras read', async () => {

@@ -189,10 +189,15 @@ export interface CreateLeagueV2State {
   medianGame: boolean
   /** Guilly only: lineups set themselves — every team plays its best lineup (lib/guillotine/guillotineBestBall.ts). */
   guillotineBestBall: boolean
-  /** MLB Guilly only: two-week elimination periods (lib/guillotine/eliminationPeriods.ts). Absent = one week. */
+  /**
+   * Guilly: two-week elimination periods (lib/guillotine/eliminationPeriods.ts). Absent = the sport's default
+   * (MLB two weeks, everything else one; lib/guillotine/sportCreationDefaults.ts).
+   */
   guillotineTwoWeekPeriods?: boolean
-  /** Guilly elimination period, 1 to 4 weeks (lib/guillotine/eliminationPeriods.ts). Absent = one week. */
+  /** Guilly elimination period, 1 to 4 weeks (lib/guillotine/eliminationPeriods.ts). Absent = the sport's default. */
   guillotinePeriodWeeks?: 1 | 2 | 3 | 4
+  /** Guilly in NBA / MLB / NHL: chops decided by roto (lib/guillotine/rotoChop.ts). Absent = the sport's default (MLB on). */
+  guillotineRotoChops?: boolean
   draftDate: string
   draftTime: string
   /**

@@ -9,9 +9,12 @@ import type { HubTabId } from './LeagueSettingsHubView'
  */
 export function hubTabForSubPage(id: SettingsSubPageId | null): HubTabId {
   switch (id) {
+    case 'my-team':
+      return 'my'
     case 'members':
     case 'team-settings':
     case 'co-commissioners':
+    case 'invite':
       return 'members'
     case 'previous-leagues':
       return 'record'
@@ -20,6 +23,7 @@ export function hubTabForSubPage(id: SettingsSubPageId | null): HubTabId {
     case 'dues':
     case 'settings-lock':
     case 'score-adjustments':
+    case 'zombie-tools':
       return 'hub'
     default:
       // general, format, roster, scoring, draft, waivers, trades, af-options, playoffs, divisions, the format

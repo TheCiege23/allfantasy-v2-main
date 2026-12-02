@@ -19,6 +19,7 @@ import { trackMetaEventsFromResponse } from '@/lib/meta-client'
 import { getEnabledPremiumAdvancedSettings } from '@/lib/create-league-v2/simple-create'
 import { parseSurvivorDuesUsd } from '@/lib/survivor/survivorCreationAvailability'
 import { sportOffersTePremium } from '@/lib/nfl-scoring/nflScoringSeedForCreate'
+import { guillotineWizardConceptSetup } from '@/lib/guillotine/sportCreationDefaults'
 
 /** Execution modes must stay verbatim on the wire so persistence keeps isOffline / isAuto flags. */
 const EXECUTION_DRAFT_IDS = new Set(['offline', 'auto', 'team'])
@@ -102,10 +103,10 @@ function buildCanonicalPayload(state: CreateLeagueV2State): Record<string, unkno
   }
   if (lt === 'zombie') conceptSetup.zombieLeagueCount = state.zombieLeagueCount ?? 1
   // Two-week elimination periods: Guilly, any sport (owner, 2026-11-25). Sent only when chosen, so every other league's body is unchanged.
-  // One to four weeks since 2026-12-02; the older two-week toggle still reads as 2.
+  // MLB defaults both on (lib/guillotine/sportCreationDefaults.ts); an unticked MLB box is sent as the opt-out.
+  // The period is one to four weeks since 2026-12-02; the older two-week toggle still reads as 2.
   if (lt === 'guillotine') {
-    const periodWeeks = state.guillotinePeriodWeeks ?? (state.guillotineTwoWeekPeriods === true ? 2 : 1)
-    if (periodWeeks > 1) conceptSetup.guillotinePeriodWeeks = periodWeeks
+    Object.assign(conceptSetup, guillotineWizardConceptSetup(state.sport, state))
   }
   // The server fits the season schedule to the team count; the tribe count is the one rule chosen here.
   if (lt === 'survivor_guillotine') conceptSetup.survivorGuillotineTribeCount = state.survivorGuillotineTribeCount ?? 2

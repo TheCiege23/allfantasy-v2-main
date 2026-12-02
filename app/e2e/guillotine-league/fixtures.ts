@@ -5,6 +5,7 @@
  * answered in the browser so no request reaches a database. Labelled fixture data, not real teams.
  */
 import { buildSurvivalHistory } from '@/lib/guillotine/survivalHistory'
+import { buildChopRecords } from '@/lib/guillotine/chopReceipt'
 import { evaluateUserSurvivalRisk } from '@/lib/guillotine-war-room/guillotineSurvivalRiskEngine'
 import { buildWeeklyPlan } from '@/lib/guillotine-war-room/guillotineWeeklyPlanEngine'
 import type { GuillotinePlayerFact, GuillotineWarRoomContext } from '@/lib/guillotine-war-room/types'
@@ -28,7 +29,8 @@ const CHOPPED: Record<string, number> = { r12: 1, r11: 2, r10: 3 }
 /** Points by week, rosters in NAMES order. A chopped team stops scoring after its chop week. */
 const WEEK_POINTS: number[][] = [
   [128.4, 121.0, 117.6, 112.2, 109.8, 104.5, 101.3, 99.0, 97.4, 95.1, 92.6, 84.3],
-  [119.2, 131.7, 108.4, 115.0, 102.6, 111.9, 98.8, 106.1, 101.2, 94.0, 88.7],
+  // Week 2: Taco Tuesday FC and Bench Mob tie on 88.7; fewer season points chops Bench Mob (the receipt's tiebreak).
+  [119.2, 131.7, 108.4, 115.0, 102.6, 111.9, 98.8, 106.1, 101.2, 88.7, 88.7],
   [134.1, 118.3, 121.9, 99.4, 113.7, 107.2, 96.5, 104.8, 102.3, 93.9],
   // Week 4, in progress: the live chop line.
   [96.2, 91.8, 88.4, 86.9, 84.1, 82.7, 79.3, 78.6, 74.0],
@@ -43,18 +45,42 @@ const scoreRows = WEEK_POINTS.flatMap((pts, i) => pts.map((points, j) => ({ rost
  * bottom of the list (lib/guillotine/chopListOrder.ts); `?order=top` the other way. Neither given: scores in, lowest
  * team at the bottom (the default since 2026-12-02).
  */
-export type GuillotineHarnessView = { scores: 'live' | 'none'; order: 'chop_top' | 'chop_bottom' }
+export type GuillotineHarnessView = { scores: 'live' | 'none'; order: 'chop_top' | 'chop_bottom'; daily?: boolean }
 const DEFAULT_VIEW: GuillotineHarnessView = { scores: 'live', order: 'chop_bottom' }
 
+/** `?daily=1`: the league plays a daily sport, so games left differ from players left and the edge is flagged. */
 export function readGuillotineHarnessView(search: string): GuillotineHarnessView {
   const q = new URLSearchParams(search)
-  return { scores: q.get('scores') === 'none' ? 'none' : 'live', order: q.get('order') === 'top' ? 'chop_top' : 'chop_bottom' }
+  return { scores: q.get('scores') === 'none' ? 'none' : 'live', order: q.get('order') === 'top' ? 'chop_top' : 'chop_bottom', daily: q.get('daily') === '1' }
 }
 
 /** Projected points, in NAMES order (only the teams alive are read): the rest of the week, and a whole week. */
 const REMAINING_PROJECTION = [22.4, 31.0, 18.6, 27.3, 12.9, 24.1, 20.5, 9.8, 15.2]
 const FULL_WEEK_PROJECTION = [121.8, 118.2, 112.5, 110.9, 104.6, 108.3, 101.7, 97.4, 93.1]
 const PLAYERS_LEFT = [2, 3, 2, 3, 1, 2, 2, 1, 2]
+/** `?daily=1`: games those players still have (a daily sport plays several each). The viewer (r07) has 3. */
+const GAMES_LEFT_DAILY = [4, 7, 3, 6, 2, 5, 3, 2, 6]
+
+/** When each week's chop ran, and the one stat correction after a chop (week 3: two teams moved, the chop stood). */
+function chopRecordsFor(now: number, season: number) {
+  const ranAt = (w: number) => new Date(now - (GUILLOTINE_WEEK - w) * 7 * 86_400_000 + 3_600_000).toISOString()
+  return buildChopRecords({
+    season,
+    states: Object.entries(CHOPPED).map(([rosterId, w]) => ({ rosterId, choppedInPeriod: w, choppedAt: ranAt(w) })),
+    events: [
+      ...Object.entries(CHOPPED).map(([rosterId, w]) => ({
+        eventType: 'chop',
+        createdAt: ranAt(w),
+        metadata: { weekOrPeriod: w, choppedRosterIds: [rosterId], tiebreakStepUsed: w === 2 ? 'season_points' : null, commissionerOverride: false },
+      })),
+      {
+        eventType: 'stat_correction',
+        createdAt: new Date(Date.parse(ranAt(3)) + 2 * 86_400_000).toISOString(),
+        metadata: { season, week: 3, changes: [{ engineRosterId: 'r10', before: 92.1, after: 93.9 }, { engineRosterId: 'r07', before: 97.4, after: 96.5 }], wouldHaveChoppedRosterIds: ['r10'], chopDisputed: false },
+      },
+    ],
+  })
+}
 
 /** What this visit's eliminated viewer has written, so a save in the harness shows on the page. */
 let harnessLastWords: string | null = null
@@ -79,7 +105,7 @@ export function guillotineSummary(mood: GuillotineHarnessMood, view: GuillotineH
       id,
       preScores
         ? { playersLeft: 9, starters: 9, gamesLeft: 9, remainingProjection: FULL_WEEK_PROJECTION[i]!, partial: false }
-        : { playersLeft: PLAYERS_LEFT[i]!, starters: 9, gamesLeft: PLAYERS_LEFT[i]!, remainingProjection: REMAINING_PROJECTION[i]!, partial: false },
+        : { playersLeft: PLAYERS_LEFT[i]!, starters: 9, gamesLeft: view.daily ? GAMES_LEFT_DAILY[i]! : PLAYERS_LEFT[i]!, remainingProjection: REMAINING_PROJECTION[i]!, partial: false },
     ]),
   )
   const history = buildSurvivalHistory({
@@ -132,6 +158,13 @@ export function guillotineSummary(mood: GuillotineHarnessMood, view: GuillotineH
             { rosterId: 'r10', name: NAMES.r10!, correct: 0, settled: 0, isMe: true },
           ],
           lastResult: null,
+          ghost: {
+            rows: [
+              { rosterId: 'r12', name: NAMES.r12!, correct: 2, settled: 2, rank: 1, streak: 2, bestStreak: 2, isMe: false },
+              { rosterId: 'r10', name: NAMES.r10!, correct: 0, settled: 0, rank: 2, streak: 0, bestStreak: 0, isMe: true },
+            ],
+            me: { rank: 2, of: 2, streak: 0, bestStreak: 0 },
+          },
         }
       : null,
     config: {
@@ -142,6 +175,7 @@ export function guillotineSummary(mood: GuillotineHarnessMood, view: GuillotineH
       dangerMarginPoints: 12,
       rosterReleaseTiming: 'next_waiver_run',
       chopListOrder: view.order,
+      dailyGames: view.daily === true,
     },
     chopWatch: mood === 'chop_week' && !preScores ? { live: true, week, chopCount: 1, chopLine: cut } : null,
     home: {
@@ -172,6 +206,7 @@ export function guillotineSummary(mood: GuillotineHarnessMood, view: GuillotineH
         ],
       },
       history,
+      chopRecords: chopRecordsFor(now, 2026),
     },
   }
 }
