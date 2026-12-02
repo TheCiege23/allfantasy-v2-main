@@ -37,7 +37,8 @@ import { loadLastWordsState, removeLastWords, saveLastWords } from '@/lib/guillo
 import { MAX_FAAB_AMOUNT, describeSchedule } from '@/lib/guillotine/chopSchedule'
 import { readGuillotineRules, saveGuillotineRules, viewerCanEditPaidGuillotineRules } from '@/lib/guillotine/guillotineRulesSave'
 import { loadChopPreview } from '@/lib/guillotine/chopPreviewLoad'
-import { loadChopWatch } from '@/lib/guillotine/chopWatchLoad'
+import { readGuillotineBestBall } from '@/lib/guillotine/guillotineBestBall'
+import { loadChopPlan, loadChopWatch } from '@/lib/guillotine/chopWatchLoad'
 import { loadGuillotineField } from '@/lib/guillotine/guillotineField'
 import { loadSurvivalOutlook } from '@/lib/guillotine/survivalOutlookLoad'
 import { loadNextChopPickState, saveNextChopPick } from '@/lib/guillotine/nextChopPickStore'
@@ -143,7 +144,7 @@ export async function GET(
   // `?outlook=1` (the Matchup tab's survival board only): players and games left and the projection for
   // them, per team (lib/guillotine/survivalOutlookLoad.ts). The current week only. Never fails the summary.
   const wantOutlook = !weekParam && req.nextUrl.searchParams?.get('outlook') === '1'
-  const [summary, myEscapes, myRosterId, home, advanced, watch, outlook, calendarWeek] = await Promise.all([
+  const [summary, myEscapes, myRosterId, home, advanced, watch, outlook, calendarWeek, chopPlan] = await Promise.all([
     buildWeeklySummary({ leagueId, weekOrPeriod, includeDanger: true }),
     // Your escapes from chops that happened — shareable moments (2026-09-14). Never fails the summary.
     getGuillotineEscapesForUser(leagueId, userId).catch(() => []),
@@ -164,7 +165,13 @@ export async function GET(
     // `weekOrPeriod` before chops start: a league that drafted mid-week, or whose commissioner set a later
     // first chop, plays weeks that do not count, and a surface must be able to say so.
     resolveGuillotineCalendarWeek(leagueId).catch(() => null),
+    // How many teams this week chops, before anyone scores and in a no-chop week too (chopWatchLoad.ts).
+    weekParam ? Promise.resolve(null) : loadChopPlan(leagueId, weekOrPeriod).catch(() => null),
   ])
+  // 🛑 The week being played with no live line (before the first score, or a no-chop week): the summary's
+  // own tiers rank LAST week's season totals with one team always in the chop zone (getLiveDangerTiers), so
+  // they would tell a team it is on the block in a week nobody can be chopped. List the field level instead.
+  if (!weekParam && !watch && summary) (summary as { dangerTiers?: unknown[] }).dangerTiers = []
   // For the commissioner only: may they change the AF Commissioner guillotine rules? The SAME check
   // the chop-rules and league-rules saves enforce, so no page shows an editor the save will refuse.
   const canEditPaidRules = (await canCommissionerAct(leagueId, userId, 'view').catch(() => false))
@@ -176,7 +183,7 @@ export async function GET(
   // Who is in the field when there is no chop line yet (lib/guillotine/guillotineField.ts): after the draft
   // and before anyone scores, so no surface reads "no chop line" as "no season". Empty before the draft.
   const noLine = !(watch?.dangerTiers?.length) && !((summary as { dangerTiers?: unknown[] }).dangerTiers?.length)
-  const field = noLine ? await loadGuillotineField(leagueId) : null
+  const field = noLine ? await loadGuillotineField(leagueId).catch(() => null) : null
 
   // "Who's next?" for chopped managers. Never fails the summary.
   const nextChopPick = await loadNextChopPickState(leagueId, myRosterId).catch(() => null)
@@ -203,6 +210,7 @@ export async function GET(
     lastWords: lastWords ? { ...lastWords, canRemove: canEditPaidRules !== null } : null,
     ...(watch ? { dangerTiers: watch.dangerTiers } : {}),
     chopWatch: watch ? { live: true, week: watch.week, chopCount: watch.chopCount, chopLine: watch.chopLine } : null,
+    chopPlan,
     myEscapes,
     myRosterId,
     ...(field ? { field } : {}),
@@ -230,6 +238,8 @@ export async function GET(
           chopListOrder: readChopListOrder(leagueSettings),
           // 'roto': the scores on the Chop page are roto totals for the period (lib/guillotine/rotoChop.ts).
           chopScoring: readChopScoring(leagueSettings),
+          // Best ball: lineups set themselves, so the Chop page offers no "Set lineup" (guillotineBestBall.ts).
+          bestBall: readGuillotineBestBall(leagueSettings),
         }
       : null,
   })

@@ -30,7 +30,7 @@ vi.mock('@/lib/guillotine/guillotineFirstChopWeek', () => ({ updateGuillotineFir
 vi.mock('@/lib/guillotine/guillotineAdvancedSettings', () => ({ readGuillotineAdvanced: extra.advanced, saveGuillotineAdvanced: vi.fn() }))
 vi.mock('@/lib/guillotine/guillotineRulesSave', () => ({ readGuillotineRules: vi.fn(), saveGuillotineRules: vi.fn(), viewerCanEditPaidGuillotineRules: extra.canEditPaid }))
 vi.mock('@/lib/guillotine/chopPreviewLoad', () => ({ loadChopPreview: vi.fn() }))
-vi.mock('@/lib/guillotine/chopWatchLoad', () => ({ loadChopWatch: extra.watch }))
+vi.mock('@/lib/guillotine/chopWatchLoad', () => ({ loadChopWatch: extra.watch, loadChopPlan: vi.fn(async () => null) }))
 vi.mock('@/lib/guillotine/nextChopPickStore', () => ({ loadNextChopPickState: extra.pick, saveNextChopPick: vi.fn() }))
 vi.mock('@/lib/league-rules-explainer/snapshot', () => ({ guillotineAdvancedSnapshot: vi.fn(), guillotineRulesSnapshot: vi.fn() }))
 vi.mock('@/lib/league-rules-explainer/changeKeys', () => ({ diffRuleSnapshots: vi.fn() }))

@@ -85,7 +85,15 @@ type Summary = {
     freeAgencyFromWeek?: number | null
     /** Which end of the list the chop zone sits at (lib/guillotine/chopListOrder.ts). */
     chopListOrder?: ChopListOrder | null
+    /** 'roto': the scores are roto totals (lib/guillotine/rotoChop.ts). */
+    chopScoring?: string | null
+    /** Double-chop, no-chop and stepped weeks, in words (lib/guillotine/chopSchedule.ts `describeSchedule`). */
+    scheduleLines?: string[] | null
+    /** Best ball: every lineup sets itself (lib/guillotine/guillotineBestBall.ts). */
+    bestBall?: boolean
   } | null
+  /** How many teams this week chops, before anyone scores too (lib/guillotine/chopWatchLoad.ts `loadChopPlan`). */
+  chopPlan?: { week: number; chopCount: number } | null
 }
 
 interface GuillotineHomeProps {
@@ -94,6 +102,9 @@ interface GuillotineHomeProps {
   sport: string
   leagueName?: string | null
 }
+
+/** How often the Chop page re-reads the live chop line while it is open. */
+export const GUILLOTINE_HOME_REFRESH_MS = 60_000
 
 export function GuillotineHome({ leagueId }: GuillotineHomeProps) {
   const [summary, setSummary] = useState<Summary | null>(null)
@@ -129,6 +140,20 @@ export function GuillotineHome({ leagueId }: GuillotineHomeProps) {
   useEffect(() => {
     setPastWeek(null)
     load()
+  }, [load])
+
+  // Live scores move all week: refresh every minute while the page is open and on view, and on coming back to
+  // it. It fetched once and froze until a reload (2026-12-02). The server caches the chop line for a minute.
+  useEffect(() => {
+    const refresh = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') void load()
+    }
+    const timer = setInterval(refresh, GUILLOTINE_HOME_REFRESH_MS)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
   }, [load])
 
   const liveBoard = useMemo(() => (summary ? boardFromNativeSummary(summary) : null), [summary])
@@ -171,6 +196,7 @@ export function GuillotineHome({ leagueId }: GuillotineHomeProps) {
         myRosterId: summary.myRosterId,
         order: liveBoard?.order,
         dangerMargin: summary.config?.dangerMarginPoints ?? null,
+        roto: summary.config?.chopScoring === 'roto',
       }) ?? liveBoard
     )
   }, [pastWeek, summary, history, liveBoard])
@@ -215,11 +241,17 @@ export function GuillotineHome({ leagueId }: GuillotineHomeProps) {
       : null
   // A chopped manager has no roster to set and cannot bid, and a member with no team has neither: no buttons.
   const playing = liveBoard != null && liveBoard.status !== 'chopped' && liveBoard.status !== 'spectator'
+  // A best ball lineup sets itself, so there is no "Set lineup" to press (2026-12-02): waivers lead instead.
   const actions: BoardAction[] = playing && pastWeek == null
-    ? [
-        { label: 'Set lineup', href: leagueQueryPath(leagueId, { view: 'team' }), primary: true },
-        { label: 'Waivers', href: leagueQueryPath(leagueId, { view: 'players' }) },
-      ]
+    ? summary?.config?.bestBall
+      ? [
+          { label: 'Waivers', href: leagueQueryPath(leagueId, { view: 'players' }), primary: true },
+          { label: 'My team', href: leagueQueryPath(leagueId, { view: 'team' }) },
+        ]
+      : [
+          { label: 'Set lineup', href: leagueQueryPath(leagueId, { view: 'team' }), primary: true },
+          { label: 'Waivers', href: leagueQueryPath(leagueId, { view: 'players' }) },
+        ]
     : []
   const hasHistory = (history?.weeks ?? []).some((w) => w.chopLine != null) || (summary?.recentChopEvents?.length ?? 0) > 0
 
