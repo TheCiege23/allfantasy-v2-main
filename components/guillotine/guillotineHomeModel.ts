@@ -156,6 +156,8 @@ export function guillotineTradeWindowLine(t: GuillotineTradeWindow | null | unde
   return `Trades close once ${t.tradesCloseAtTeamsLeft} teams are left.${now}`
 }
 
+const PERIOD_WORD: Record<number, string> = { 2: 'two', 3: 'three', 4: 'four' }
+
 export function guillotineRuleRows(config: {
   eliminationStartWeek: number
   eliminationEndWeek: number | null
@@ -172,7 +174,7 @@ export function guillotineRuleRows(config: {
   return [
     { label: 'First chop', value: `Week ${config.eliminationStartWeek}` },
     { label: 'Last chop', value: config.eliminationEndWeek != null ? `Week ${config.eliminationEndWeek}` : 'No last week set' },
-    { label: (config.periodWeeks ?? 1) > 1 ? 'Chopped each two-week period' : 'Chopped each week', value: `${config.teamsPerChop} ${config.teamsPerChop === 1 ? 'team' : 'teams'}` },
+    { label: (config.periodWeeks ?? 1) > 1 ? `Chopped each ${PERIOD_WORD[config.periodWeeks ?? 2] ?? config.periodWeeks}-week period` : 'Chopped each week', value: `${config.teamsPerChop} ${config.teamsPerChop === 1 ? 'team' : 'teams'}` },
     {
       label: 'Danger tier',
       value: config.dangerMarginPoints != null ? `Within ${config.dangerMarginPoints} points of the cut` : 'Not set',

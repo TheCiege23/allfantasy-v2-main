@@ -591,7 +591,11 @@ export async function createCanonicalLeagueInTransaction(
   if (isGuillotine && body.conceptSetup?.guillotineBestBall === true) mergedSettings[GUILLOTINE_BEST_BALL_KEY] = true
   // Guilly: two-week elimination periods (lib/guillotine/eliminationPeriods.ts), any sport. Anything else is
   // refused by validateCreateLeague; the default (no key) is one week.
-  if (isGuillotine && supportsTwoWeekPeriods(sport) && body.conceptSetup?.guillotinePeriodWeeks === 2) mergedSettings[PERIOD_WEEKS_KEY] = 2
+  {
+    // One to four weeks (lib/guillotine/eliminationPeriods.ts); one week is the default and is not stored.
+    const pw = body.conceptSetup?.guillotinePeriodWeeks
+    if (isGuillotine && supportsTwoWeekPeriods(sport) && (pw === 2 || pw === 3 || pw === 4)) mergedSettings[PERIOD_WEEKS_KEY] = pw
+  }
   // The bye day (lib/guillotine/byeDay.ts): on by default for a Guilly league in a sport with several games a week,
   // so the chop lands on a day that counts for no one and the chopped players are claimed before the next game.
   // The setup may turn it off; the commissioner can change it on the League rules page until the first chop.
@@ -620,7 +624,7 @@ export async function createCanonicalLeagueInTransaction(
       const planned = planGuillotineChopSchedule(calendar)
       if (!planned) {
         throw new Error(
-          `A ${managerCount}-team Guilly league cannot reach a champion in ${calendar.endWeek} weeks, even with four chops every ${calendar.periodWeeks === 2 ? 'two-week period' : 'week'}. Choose fewer teams.`,
+          `A ${managerCount}-team Guilly league cannot reach a champion in ${calendar.endWeek} weeks, even with four chops every ${calendar.periodWeeks > 1 ? `${calendar.periodWeeks}-week period` : 'week'}. Choose fewer teams.`,
         )
       }
       mergedSettings[ADVANCED_KEY] = planned

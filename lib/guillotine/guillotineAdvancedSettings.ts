@@ -38,7 +38,7 @@ export async function saveGuillotineAdvanced(
     // else would save and never happen.
     const deadWeek = Object.keys(n.value.overrides).map(Number).find((w) => !isPeriodEndWeek(w, calendar.startWeek, calendar.periodWeeks))
     if (deadWeek != null) {
-      return { ok: false, error: 'bad_override', message: `This league chops every two weeks, so week ${deadWeek} cannot have its own chop count. Use the last week of a period (week ${periodEndWeek(deadWeek, calendar.startWeek, calendar.periodWeeks)}).` }
+      return { ok: false, error: 'bad_override', message: `This league chops every ${calendar.periodWeeks} weeks, so week ${deadWeek} cannot have its own chop count. Use the last week of a period (week ${periodEndWeek(deadWeek, calendar.startWeek, calendar.periodWeeks)}).` }
     }
     const fit = guillotineCalendarFit(calendar)
     if (!fit.fits) return { ok: false, error: 'calendar_too_short', message: calendarFitMessage(calendar, fit) }

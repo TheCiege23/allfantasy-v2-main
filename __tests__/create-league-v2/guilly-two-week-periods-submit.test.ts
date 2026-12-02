@@ -53,3 +53,14 @@ describe('two-week periods in the create payload', () => {
     expect(await submitted(base({ leagueType: 'redraft', guillotineTwoWeekPeriods: true }))).not.toHaveProperty('guillotinePeriodWeeks')
   })
 })
+
+describe('one to four weeks (owner, 2026-12-02: "C. yes")', () => {
+  it('🛑 a three- or four-week period reaches the server', async () => {
+    expect((await submitted(base({ guillotinePeriodWeeks: 3 }))).guillotinePeriodWeeks).toBe(3)
+    expect((await submitted(base({ sport: 'NFL', guillotinePeriodWeeks: 4 }))).guillotinePeriodWeeks).toBe(4)
+  })
+
+  it('one week sends nothing, whatever the old box says', async () => {
+    expect(await submitted(base({ guillotinePeriodWeeks: 1, guillotineTwoWeekPeriods: true }))).not.toHaveProperty('guillotinePeriodWeeks')
+  })
+})

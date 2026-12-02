@@ -191,6 +191,8 @@ export interface CreateLeagueV2State {
   guillotineBestBall: boolean
   /** MLB Guilly only: two-week elimination periods (lib/guillotine/eliminationPeriods.ts). Absent = one week. */
   guillotineTwoWeekPeriods?: boolean
+  /** Guilly elimination period, 1 to 4 weeks (lib/guillotine/eliminationPeriods.ts). Absent = one week. */
+  guillotinePeriodWeeks?: 1 | 2 | 3 | 4
   draftDate: string
   draftTime: string
   /**
