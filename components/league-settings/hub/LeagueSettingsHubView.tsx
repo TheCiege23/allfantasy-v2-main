@@ -18,7 +18,7 @@ import { ScheduleToolsCard } from '@/components/league-settings/ScheduleToolsCar
 import { timeZoneShortName, utcToWallClock, wallClockToUtc } from '@/lib/timezone'
 import './league-settings-hub.css'
 import {
-  CalendarDays, ChevronRight, ClipboardList, Coins, Crown, Flame, Lock, LockKeyhole, Network, Scale, Settings2, Sparkles, Trophy, UserCog, Users, type LucideIcon,
+  Activity, ArrowLeftRight, CalendarDays, ChevronRight, ClipboardList, Coins, Crown, Flame, HeartPulse, History, Lock, LockKeyhole, Network, Palette, Scale, Settings2, Shuffle, Sparkles, Swords, Trophy, UserCog, UserPlus, Users, type LucideIcon,
 } from 'lucide-react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { hubLocale, hubScheduleMode, hubSeasons, hubText } from '@/lib/league-settings-hub/hubI18n'
@@ -108,10 +108,12 @@ export type HubViewData = {
    */
   commissionerTasks?: { cards: TaskCard[]; overflow: TaskCard[] } | null
   /**
-   * AllFantasy-only rules (lib/league-settings-hub/hubModel `buildAfOptions`), shown in League Setup and
-   * again in the Commissioner Hub. Absent or `undefined` while loading.
+   * AllFantasy-only rules (lib/league-settings-hub/hubModel `buildAfOptions`), shown in League Setup.
+   * Absent or `undefined` while loading.
    */
   afOptions?: HubAfOption[]
+  /** Dynasty-family league (lib/league/dispersal-draft-eligibility): the Commissioner Hub lists its draft tools. */
+  dynastyTools?: boolean
   /**
    * The Survivor islands, tournament round or Zombie universe this league belongs to
    * (lib/league/connectedLeagues.ts); `null` when it stands alone, absent or `undefined` while loading.
@@ -121,6 +123,10 @@ export type HubViewData = {
 
 /** Live panels the Commissioner Hub embeds; the fetching owner supplies them, a fixture preview may not. */
 export type HubSlots = {
+  /** Before the draft, for a commissioner: "Set up your league in 5 decisions" (home/HubSetupDecisions). */
+  setupDecisions?: ReactNode
+  /** Record Book: the league's player pool as a CSV (league-export/PlayerCsvDownload). */
+  exportCsv?: ReactNode
   rivalryWeek?: ReactNode
   storyline?: ReactNode
   copyLeague?: ReactNode
@@ -260,9 +266,12 @@ export function LeagueSettingsHubView({
   advanced,
   slots,
   inlineEditor,
+  onTabChange,
 }: {
   data: HubViewData
   cb: HubCallbacks
+  /** Told when the viewer picks a tab (the league page reopens the hub on it after an editor closes). */
+  onTabChange?: (tab: HubTabId) => void
   /** Edit in place (redraft leagues): see HubInlineEditor. */
   inlineEditor?: HubInlineEditor
   initialTab?: HubTabId
@@ -361,7 +370,7 @@ export function LeagueSettingsHubView({
             aria-selected={tab === tb.id}
             aria-controls="af-lsh-panel"
             className="af-lsh-tab"
-            onClick={() => setTab(tb.id)}
+            onClick={() => { setTab(tb.id); onTabChange?.(tb.id) }}
             data-testid={`league-settings-hub-tab-${tb.id}`}
             aria-label={t(tb.label)}
           >
@@ -394,7 +403,7 @@ export function LeagueSettingsHubView({
           {tab === 'setup' ? <SetupTab data={data} cb={viewCb} busyField={busyField} /> : null}
           {tab === 'members' ? <MembersTab data={data} cb={viewCb} /> : null}
           {tab === 'hub' ? <CommissionerHubTab data={data} cb={viewCb} slots={slots} /> : null}
-          {tab === 'record' ? <RecordTab data={data} /> : null}
+          {tab === 'record' ? <RecordTab data={data} cb={viewCb} slots={slots} /> : null}
           {/*
             The full editor, last and as one row (2026-11-28): beside the tabs it took a row of its own
             above every setting on a phone, and a manager's first tap was often the escape hatch.
@@ -830,6 +839,28 @@ export function leagueRulesTitle(links: Pick<HubLink, 'label'>[]): string {
 }
 
 /** Chimmy is a commissioner tool, not a league rule: it heads the hub's League Chimmy card. */
+/*
+ * What "Advanced settings" used to be the only way to reach (2026-12-01). That row opened the full settings
+ * list; every editor and tool on it now has a place in the hub, so the row is gone from the league page.
+ */
+const MORE_TRADE_RULES_LINK: HubLink = { label: 'More trade rules', description: 'An exact closing time, and pick-trade rules.', panel: 'trades', testid: 'hub-more-trade-rules' }
+const TEAM_SETTINGS_LINK: HubLink = { label: 'Team names & logos', description: 'Rename any team, change its logo, or move its manager.', panel: 'team-settings', testid: 'hub-team-settings' }
+const PREVIOUS_LEAGUES_LINK: HubLink = { label: 'Previous Leagues', description: 'Every past season of this league, each one opened in full.', panel: 'previous-leagues', testid: 'hub-previous-leagues' }
+
+export function activityLink(leagueId: string): HubLink {
+  return { label: 'Activity & league reports', description: 'Everything that happened in the league, and its health reports.', href: `/core/commissioner?league=${encodeURIComponent(leagueId)}&workspace=activity`, testid: 'hub-activity' }
+}
+
+export function dynastyToolLinks(leagueId: string): HubLink[] {
+  const id = encodeURIComponent(leagueId)
+  return [
+    { label: 'Supplemental draft', description: 'An extra draft from free agents: rookies and prospects by default.', href: `/league/${id}/supplemental-draft/setup`, testid: 'hub-dynasty-supplemental' },
+    { label: 'Dispersal draft', description: 'An orphaned team’s players and picks, drafted by the other teams.', href: `/league/${id}/dispersal-draft/setup`, testid: 'hub-dynasty-dispersal' },
+    { label: 'Dynasty War Room', description: 'Contend or rebuild, trade targets, aging risk and your picks.', href: `/league/${id}?view=war_room`, testid: 'hub-dynasty-war-room' },
+    { label: 'League health', description: 'Activity, competitive balance and who needs a nudge.', href: `/core/commissioner?league=${id}&workspace=activity#ch-health`, testid: 'hub-dynasty-health' },
+  ]
+}
+
 const LEAGUE_CHIMMY_LINK: HubLink = { label: 'Chimmy helpers', description: 'Chimmy’s helpers for managers, and what Chimmy watches for you.', panel: 'ai', testid: 'hub-league-chimmy' }
 
 /** A link the AllFantasy option rows already open (same editor) is not listed twice. */
@@ -882,6 +913,14 @@ const HUB_LINK_ICON: Record<string, LucideIcon> = {
   'hub-playoffs': Trophy,
   'hub-league-chimmy': Sparkles,
   'hub-draft': Users,
+  'hub-more-trade-rules': ArrowLeftRight,
+  'hub-team-settings': Palette,
+  'hub-previous-leagues': History,
+  'hub-activity': Activity,
+  'hub-dynasty-supplemental': UserPlus,
+  'hub-dynasty-dispersal': Shuffle,
+  'hub-dynasty-war-room': Swords,
+  'hub-dynasty-health': HeartPulse,
 }
 
 /**
@@ -1069,6 +1108,11 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
   // Redraft's Sleeper layout (owner, 2026-11-28, step 4a): the tools themselves, in Sleeper's order, rather than a
   // list of links to them — Schedule and Line-ups, Member Settings, Draft — then everything only AllFantasy has.
   const sleeperLayout = useContext(HubInline) != null && !data.importedFrom
+  const dynastyCard = data.dynastyTools ? (
+    <Card id="dynasty" fold={sleeperLayout ? undefined : 'closed'} title="Dynasty tools" sub="Extra drafts, the War Room and league health.">
+      <HubLinks links={dynastyToolLinks(data.leagueId)} cb={cb} />
+    </Card>
+  ) : null
   const needsCard = (
     <Card id="needs" title={tasks && count ? `Needs you · ${count}` : 'Needs you'} sub="What needs you in this league, most urgent first.">
       {tasks === undefined ? (
@@ -1095,6 +1139,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
   if (sleeperLayout) {
     return (
       <div data-testid="league-settings-hub-commissioner" data-layout="sleeper" style={{ display: 'contents' }}>
+        {slots?.setupDecisions ?? null}
         <Card id="schedule" title="Schedule and Line-ups" sub="Randomize the season, or set who plays whom in any week.">
           <div className="af-lsh-card-body" data-testid="hub-schedule-tools">
             <ScheduleToolsCard leagueId={data.leagueId} />
@@ -1116,7 +1161,9 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
           {/* Lock a roster stays listed here too: inside Member Settings it was not found (owner, 2026-12-01). */}
           <HubLinks links={SEASON_LINKS.filter((l) => l.testid !== 'hub-edit-lineups')} cb={cb} />
           <HubLinks links={SCHEDULE_LINKS.filter((l) => l.testid !== 'hub-edit-schedule')} cb={cb} />
+          <HubLinks links={[activityLink(data.leagueId)]} cb={cb} />
         </Card>
+        {dynastyCard}
         <Card id="rivalry" title="Rivalry Week" sub="Pick a week and pair each team with its biggest rival.">
           {slots?.rivalryWeek ?? null}
         </Card>
@@ -1138,6 +1185,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
         </Card>
       ) : null}
       {groupOpen && data.connected ? <ConnectedLeaguesDialog group={data.connected} cb={cb} onClose={() => setGroupOpen(false)} /> : null}
+      {slots?.setupDecisions ?? null}
       <Card id="needs" title={tasks && count ? `Needs you · ${count}` : 'Needs you'} sub="What needs you in this league, most urgent first.">
         {tasks === undefined ? (
           <Loading lines={2} />
@@ -1160,8 +1208,9 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
         )}
       </Card>
       <Card id="season" title="Season controls" sub="Lineups, locks, members and points, for any team.">
-        <HubLinks links={SEASON_LINKS} cb={cb} />
+        <HubLinks links={[...SEASON_LINKS, activityLink(data.leagueId)]} cb={cb} />
       </Card>
+      {dynastyCard}
       {/*
         Below Season controls, one closed row each (2026-11-25, the simplify pass), as in League Setup:
         open, the tab was ~2,700px on a phone. "Needs you" and Season controls — the queue and the tools
@@ -1402,6 +1451,7 @@ function SetupTab({ data, cb, busyField }: { data: HubViewData; cb: HubCallbacks
           </div>
         </div>
         {data.general === undefined ? <Loading lines={5} /> : <GroupGrid groups={data.general} canEdit={edit} busyField={busyField} onToggle={cb.onToggleSetting} onSet={cb.onSetSetting} />}
+        {edit ? <HubLinks links={[MORE_TRADE_RULES_LINK]} cb={cb} /> : null}
       </Card>
 
       <Card id="waivers" fold="closed" title={data.kind === 'zombie' ? 'Free Agency' : 'Waiver Settings'} action={<EditButton show={edit} onClick={() => cb.onOpenEditor('waivers')} />}>
@@ -1878,6 +1928,7 @@ function MembersTab({ data, cb }: { data: HubViewData; cb: HubCallbacks }) {
             </div>
           )}
         </div>
+        {edit ? <HubLinks links={[TEAM_SETTINGS_LINK]} cb={cb} /> : null}
       </Card>
 
       <Card id="invite" title="Invite to League" sub="Invite friends to fill the league">
@@ -2012,7 +2063,7 @@ function CorrectionChanges({ changes }: { changes: NonNullable<CorrectionWeek['c
   )
 }
 
-function RecordTab({ data }: { data: HubViewData }) {
+function RecordTab({ data, cb, slots }: { data: HubViewData; cb: HubCallbacks; slots?: HubSlots }) {
   const { t, lang } = useT()
   const note = statCorrectionNote(data.kind)
   const copy = sportCopy(data.sport)
@@ -2055,6 +2106,8 @@ function RecordTab({ data }: { data: HubViewData }) {
             </div>
           </div>
         </div>
+        {/* Every member can open it; an imported league's past seasons live on its host. */}
+        {!data.importedFrom ? <HubLinks links={[PREVIOUS_LEAGUES_LINK]} cb={cb} /> : null}
       </Card>
 
       <Card id="standings" fold="closed" title="All-Time Standings" sub="Every season this league has played, added up">
@@ -2161,6 +2214,12 @@ function RecordTab({ data }: { data: HubViewData }) {
           </div>
         </div>
       </Card>
+
+      {slots?.exportCsv ? (
+        <Card id="export" title="Export league" sub="Every player as a spreadsheet: IDs, team, position, who has them, and ADP.">
+          <div className="af-lsh-card-body">{slots.exportCsv}</div>
+        </Card>
+      ) : null}
     </>
   )
 }
