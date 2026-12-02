@@ -17,6 +17,7 @@ import { attachTeamDefenseStats, loadNflTeamDefenseSeason, type TeamDefenseByTea
 
 import { toImageUrl } from '@/lib/media/imageUrl'
 import { prisma } from '@/lib/prisma'
+import { sharedRead } from '@/lib/af-projections/sharedReadCache'
 import { listInjuryFacts } from '@/lib/injuries/injuryReadPort'
 import { classifyAvatarSource } from '@/lib/draft-room/classify-avatar-source'
 import { getPlayerPoolForLeague } from '@/lib/sport-teams/SportPlayerPoolResolver'
@@ -374,6 +375,37 @@ const POSITION_FULL_TO_ABBREV: Record<string, string> = {
 }
 
 /** True when the league's lineup starts two quarterbacks — a superflex slot or two QB slots. */
+
+/**
+ * Every SportsPlayer row for a sport that carries a headshot or a Sleeper id — the draft pool's image and
+ * id-bridge source.
+ *
+ * ⚠ THIS WAS THE #4 READ BY ROWS RETURNED (pg_stat_statements, 2026-12-02): ~7,800 rows per call, ~2,500
+ * calls a day, re-read on every pool build for data the headshot backfill and player syncs change a few
+ * times a day. Shared for 10 minutes per sport per process through `sharedRead`, so the pool builds that
+ * arrive together (a draft room, its prewarm cron, the mock lobby) read it once. A failed read is not
+ * cached; each caller gets its own array (the rows are only read). Off under Vitest unless a test turns
+ * the cache on, so a suite mocking `sportsPlayer.findMany` per test still sees its own rows.
+ */
+const SPORTS_PLAYER_IMAGE_ROWS_TTL_MS = 10 * 60_000
+
+async function loadSportsPlayerImageRows(sport: string) {
+  const rows = await sharedRead('draft-pool-sportsplayer-images', sport, SPORTS_PLAYER_IMAGE_ROWS_TTL_MS, () =>
+    prisma.sportsPlayer.findMany({
+      where: {
+        sport: sport as any,
+        OR: [{ imageUrl: { not: null } }, { sleeperId: { not: null } }],
+      },
+      select: { name: true, position: true, team: true, imageUrl: true, source: true, sleeperId: true },
+      take: 10000,
+      orderBy: [{ source: 'desc' }],
+      // Source priority (desc alphabetical, first-wins): thesportsdb > sleeper > rolling_insights > backfill
+      // TheSportsDB transparent-cutout images are highest quality; Sleeper CDN fills gaps.
+    }),
+  )
+  return [...rows]
+}
+
 export async function leagueStartsTwoQuarterbacks(leagueId: string): Promise<boolean> {
   const payload = await getLeagueDraftTemplatePayload(leagueId).catch(() => null)
   const slots = payload?.template?.slots ?? []
@@ -2111,17 +2143,7 @@ async function buildResolvedDraftPoolForLeague(
        *      they can never poison the map.
        */
       const perfSportsPlayer = perfStart(`6. sportsPlayer.findMany sport=${sport} (take=10000)`)
-      const csPlayers = await prisma.sportsPlayer.findMany({
-        where: {
-          sport: sport as any,
-          OR: [{ imageUrl: { not: null } }, { sleeperId: { not: null } }],
-        },
-        select: { name: true, position: true, team: true, imageUrl: true, source: true, sleeperId: true },
-        take: 10000,
-        orderBy: [{ source: 'desc' }],
-        // Source priority (desc alphabetical, first-wins): thesportsdb > sleeper > rolling_insights > backfill
-        // TheSportsDB transparent-cutout images are highest quality; Sleeper CDN fills gaps.
-      })
+      const csPlayers = await loadSportsPlayerImageRows(sport)
       perfSportsPlayer()
       for (const row of csPlayers) {
         const nk = normalizeDraftPoolNameForDedupe(row.name ?? '')

@@ -35,7 +35,8 @@ vi.mock('@/lib/prisma', () => ({
   },
 }))
 
-import { ingestSleeperPlayerScoresForWeek } from '@/lib/sleeper/sync/ingestSleeperPlayerScores'
+import { ingestSleeperPlayerScoresForWeek, resetAppliedSleeperPayloadsForTests } from '@/lib/sleeper/sync/ingestSleeperPlayerScores'
+import { setSharedReadCacheForTests } from '@/lib/af-projections/sharedReadCache'
 
 type SentRow = { playerId: string; rosterId: number | null; points: number; isStarter: boolean; isFinalized?: boolean; source?: string }
 
@@ -383,6 +384,92 @@ describe('ingestSleeperPlayerScoresForWeek', () => {
       expect(r.scoresUpserted).toBe(0)
     })
   })
+  /*
+   * The same-payload skip (2026-12-02). Off by default under Vitest, so every case above still reads the
+   * stored week on every call; these turn it on. Each "skips" assertion is paired with one proving the
+   * read DOES happen, so a skip that never fires — or one that always fires — goes red.
+   */
+  describe('same-payload skip', () => {
+    const week = [
+      {
+        matchup_id: 1, roster_id: 7, points: 32.9,
+        starters: ['p1', 'p2'], starters_points: [20.5, 12.4],
+        players: ['p1', 'p2', 'p3'], players_points: { p1: 20.5, p2: 12.4, p3: 3.1 },
+      },
+    ]
+    const storedWeek = [
+      stored('p1', { points: 20.5, isStarter: true }),
+      stored('p2', { points: 12.4, isStarter: true }),
+      stored('p3', { points: 3.1, isStarter: false }),
+    ]
+    beforeEach(() => {
+      setSharedReadCacheForTests(true)
+      resetAppliedSleeperPayloadsForTests()
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+      setSharedReadCacheForTests(false)
+      resetAppliedSleeperPayloadsForTests()
+    })
+
+    it('does not re-read the stored week for a payload it has just applied', async () => {
+      getLeagueMatchups.mockResolvedValue(week)
+      findMany.mockResolvedValue(storedWeek)
+      await ingestSleeperPlayerScoresForWeek('L1', 2026, 12)
+      const second = await ingestSleeperPlayerScoresForWeek('L1', 2026, 12)
+      expect(findMany).toHaveBeenCalledOnce()
+      expect(anyWrite()).toBe(0)
+      expect(second).toMatchObject({ scoresUpserted: 0, scoresUnchanged: 3, rostersSkippedUnscored: 0, error: null })
+    })
+
+    it('reads again as soon as the payload changes', async () => {
+      getLeagueMatchups.mockResolvedValueOnce(week).mockResolvedValueOnce([
+        { ...week[0], players_points: { p1: 22.5, p2: 12.4, p3: 3.1 }, starters_points: [22.5, 12.4] },
+      ])
+      findMany.mockResolvedValue(storedWeek)
+      await ingestSleeperPlayerScoresForWeek('L1', 2026, 12)
+      const r = await ingestSleeperPlayerScoresForWeek('L1', 2026, 12)
+      expect(findMany).toHaveBeenCalledTimes(2)
+      expect(written()).toEqual(['p1'])
+      expect(r.scoresUpserted).toBe(1)
+    })
+
+    it('keys on the league-week: another week is read even with the same payload', async () => {
+      getLeagueMatchups.mockResolvedValue(week)
+      findMany.mockResolvedValue(storedWeek)
+      await ingestSleeperPlayerScoresForWeek('L1', 2026, 12)
+      await ingestSleeperPlayerScoresForWeek('L1', 2026, 13)
+      await ingestSleeperPlayerScoresForWeek('L2', 2026, 12)
+      expect(findMany).toHaveBeenCalledTimes(3)
+    })
+
+    it('never remembers a failed write, so the next call reads and writes again', async () => {
+      getLeagueMatchups.mockResolvedValue(week)
+      findMany.mockResolvedValue([])
+      createMany.mockRejectedValueOnce(new Error('connection reset'))
+      const first = await ingestSleeperPlayerScoresForWeek('L1', 2026, 12)
+      expect(first.error).toContain('connection reset')
+      const second = await ingestSleeperPlayerScoresForWeek('L1', 2026, 12)
+      expect(findMany).toHaveBeenCalledTimes(2)
+      expect(second).toMatchObject({ scoresUpserted: 3, error: null })
+    })
+
+    it('still re-reads and re-compares at least every 15 minutes, even for an unchanged payload', async () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date('2026-12-06T18:00:00Z'))
+      getLeagueMatchups.mockResolvedValue(week)
+      findMany.mockResolvedValue(storedWeek)
+      await ingestSleeperPlayerScoresForWeek('L1', 2026, 12)
+      vi.setSystemTime(new Date('2026-12-06T18:14:00Z'))
+      await ingestSleeperPlayerScoresForWeek('L1', 2026, 12)
+      expect(findMany).toHaveBeenCalledOnce()
+      // A skip does not extend the window: the entry is still the 18:00 one.
+      vi.setSystemTime(new Date('2026-12-06T18:15:01Z'))
+      await ingestSleeperPlayerScoresForWeek('L1', 2026, 12)
+      expect(findMany).toHaveBeenCalledTimes(2)
+    })
+  })
+
   describe('kill switch: AF_CHANGE_AWARE_WRITES_OFF', () => {
     const week = [{
       matchup_id: 1, roster_id: 7, points: 32.9,

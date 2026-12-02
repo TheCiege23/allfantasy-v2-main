@@ -81,7 +81,7 @@ export interface BuildNewsPlayerIndexDeps {
 }
 
 /**
- * The registry is re-read at most every 10 minutes per sport, per process. "Once per ingestion
+ * The registry is re-read at most every 30 minutes per sport (10 until 2026-12-02), per process. "Once per ingestion
  * run" held for each caller, but three callers run on schedules and on demand, and together they
  * re-pulled every identity row for the sport ~860 times a day (13,799 reads in 16 days,
  * pg_stat_statements 2026-09-21).
@@ -90,8 +90,13 @@ export interface BuildNewsPlayerIndexDeps {
  * 10 minutes resolves as `unresolved` (general news, playerId null) until the next read. It can
  * never produce a wrong attribution — only a missing one, which the contract above already treats
  * as the safe outcome. An empty read is not memoised, so an outage is not held for 10 minutes.
+ *
+ * Raised to 30 minutes on 2026-12-02. At 10 minutes the read still ran ~650 times a day across the
+ * web process and both worker replicas, ~16,300 rows each — #8 by rows returned in pg_stat_statements,
+ * paid for in Neon egress. The trade is the same one-directional one: a player added in the last half
+ * hour is filed as general news until the next read, never attributed to the wrong player.
  */
-const REGISTRY_TTL_MS = 10 * 60 * 1000
+const REGISTRY_TTL_MS = 30 * 60 * 1000
 const registryMemo = createTtlMemo<RegistryRow[]>({ ttlMs: REGISTRY_TTL_MS, maxEntries: 16 })
 
 const defaultDeps: BuildNewsPlayerIndexDeps = {
