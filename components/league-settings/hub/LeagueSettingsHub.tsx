@@ -55,7 +55,9 @@ import type { CorrectionWeek } from '@/lib/league-settings-hub/recordBookModel'
 import { MyDraftMusicPanel, MyLineupHelpPanel } from './MyLeaguePreferences'
 import { usePaidTeamIds } from '@/components/league/dues/PaidBadge'
 import { defaultDailyWaiverSchedule, readDailyWaiverScheduleFromSettings } from '@/lib/waivers/dailyWaiverSchedule'
-import { LeagueSettingsHubView, type HubInlineEditor, type HubTabId, type HubViewData } from './LeagueSettingsHubView'
+import { LeagueSettingsHubView, type HubDirectEditor, type HubInlineEditor, type HubTabId, type HubViewData } from './LeagueSettingsHubView'
+import { isLeagueEligibleForDispersalDraft } from '@/lib/league/dispersal-draft-eligibility'
+import type { ReactNode } from 'react'
 
 const COMMISSIONER_NOTES_KEY = 'commissioner_notes'
 
@@ -81,6 +83,7 @@ type Loadable<T> = T | null | undefined
 /* The Commissioner Hub's live panels load only when a commissioner opens that tab. */
 const RivalryWeekCard = dynamic(() => import('@/components/league-settings/RivalryWeekCard').then((m) => m.RivalryWeekCard), { ssr: false })
 const StorylineStudio = dynamic(() => import('@/components/core-app/commissioner/StorylineStudio').then((m) => m.StorylineStudio), { ssr: false })
+const HubCsvDownload = dynamic(() => import('./HubCsvDownload').then((m) => m.HubCsvDownload), { ssr: false })
 const CopyLeaguePanel = dynamic(() => import('@/components/league-settings/CopyLeaguePanel').then((m) => m.CopyLeaguePanel), { ssr: false })
 
 type HighScoresPayload = {
@@ -130,7 +133,19 @@ export function LeagueSettingsHub({
   onLeaveLeague,
   advanced,
   inlineEditor,
+  setupDecisions,
+  onTabChange,
+  sleeperLayout,
+  directEditor,
 }: {
+  /** Redraft's Sleeper layout (see the view). */
+  sleeperLayout?: boolean
+  /** An editor asked for from outside the hub, opened in a card at the top of its tab. */
+  directEditor?: HubDirectEditor | null
+  /** Before the draft, for a commissioner: the "5 decisions" card the league page supplies (home/HubSetupDecisions). */
+  setupDecisions?: ReactNode
+  /** Told when the viewer picks a tab, so a page that remounts the hub can reopen it on the same one. */
+  onTabChange?: (tab: HubTabId) => void
   /** Edit in place (redraft leagues): each Edit opens its editor inside its own card. */
   inlineEditor?: HubInlineEditor
   league: LeagueSettingsHubLeague
@@ -278,6 +293,15 @@ export function LeagueSettingsHub({
     },
     [league, payload],
   )
+  // Supplemental and dispersal drafts: the same eligibility the draft setup pages use.
+  const dynastyTools = useMemo(() => {
+    const pl = (payload?.league ?? {}) as Record<string, unknown>
+    return isLeagueEligibleForDispersalDraft({
+      isDynasty: Boolean(league.isDynasty ?? pl.isDynasty),
+      leagueType: (league.leagueType ?? (pl.leagueType as string | undefined)) ?? null,
+      leagueVariant: (league.leagueVariant ?? (pl.leagueVariant as string | null | undefined)) ?? null,
+    })
+  }, [league, payload])
 
   /* ---------------------------------------------------------- actions */
 
@@ -540,12 +564,16 @@ export function LeagueSettingsHub({
       commissionerTasks: tasks,
       afOptions: p ? buildAfOptions(p, kind, leagueId) : p === null ? [] : undefined,
       connected,
+      dynastyTools: canEdit && native && dynastyTools,
     }
-  }, [payload, league, kind, canEdit, isHeadCommissioner, native, myTeam, prefs, roster, order, orderStatus, teams, userId, coOwners, invite, history, records, playerHighs, corrections, leagueId, tasks, connected, paidIds])
+  }, [payload, league, kind, canEdit, isHeadCommissioner, native, myTeam, prefs, roster, order, orderStatus, teams, userId, coOwners, invite, history, records, playerHighs, corrections, leagueId, tasks, connected, paidIds, dynastyTools])
 
   const slots = useMemo(
     () => ({
       ...(canEdit && native ? { rivalryWeek: <RivalryWeekCard leagueId={leagueId} />, storyline: <StorylineStudio leagueId={leagueId} /> } : {}),
+      ...(canEdit && native && setupDecisions ? { setupDecisions } : {}),
+      // Any member, native or imported (the export reads the league's pool either way).
+      exportCsv: <HubCsvDownload leagueId={leagueId} />,
       // Copy league: the panel decides for itself (on, AllFantasy-hosted, NFL, you have a team).
       ...(native ? { copyLeague: <CopyLeaguePanel leagueId={leagueId} mode="mine" /> } : {}),
       // My Settings' own choices (redraft's Sleeper layout, 2026-11-28; the view shows them only there).
@@ -556,7 +584,7 @@ export function LeagueSettingsHub({
           }
         : {}),
     }),
-    [canEdit, native, leagueId, myTeam, kind],
+    [canEdit, native, leagueId, myTeam, kind, setupDecisions],
   )
 
   return (
@@ -566,6 +594,9 @@ export function LeagueSettingsHub({
       busyField={busyField}
       advanced={advanced}
       slots={slots}
+      onTabChange={onTabChange}
+      sleeperLayout={sleeperLayout}
+      directEditor={directEditor}
       inlineEditor={pageEditor}
       cb={{
         onToggleSetting: (f, n) => void onToggleSetting(f, n),

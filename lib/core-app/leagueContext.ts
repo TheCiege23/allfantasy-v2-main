@@ -62,6 +62,8 @@ export const LEAGUE_CONTEXT_SELECT = {
   settings: true,
   // A native league's playoff field (readPlayoffFormat reads it for native leagues only).
   playoffTeams: true,
+  // Cumulative-points leagues (`points_only` seeding) are ranked by points on the standings screen.
+  playoffSeedingRule: true,
   status: true,
   lifecycleState: true,
   guillotineMode: true,

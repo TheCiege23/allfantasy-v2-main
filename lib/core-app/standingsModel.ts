@@ -44,6 +44,7 @@ import { readPlayoffFormat } from './outlookFormat'
 import { standardByes } from './outlookSim'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { coinFlipDraw, readTiebreakerOrder, TIEBREAKER_LABELS, type TiebreakerKey } from '@/lib/standings/tiebreakerOrder'
+import { isPointsOnlySeeding, resolveConfiguredPlayoffSeedingRule } from '@/lib/playoff-defaults/seedingRule'
 import { standingsModelMessages } from '@/lib/core-app/messages/standingsModel'
 import { messagesFor } from '@/lib/i18n/messages'
 
@@ -97,6 +98,11 @@ export type StandingsRules = {
   rankIsOfficial: boolean
   /** "Sleeper", "ESPN" … — used in copy only. */
   platformLabel: string
+  /**
+   * Total points decide the order, not the record (a cumulative-points league). Records are still shown, but
+   * win %, games back, magic numbers and projected records stop deciding anything.
+   */
+  ordersByPoints?: boolean
 }
 
 // ── Weekly snapshots ───────────────────────────────────────────────────────
@@ -374,6 +380,8 @@ export function readStandingsRules(
   coinSeed = '',
   /** `League.playoffTeams` — read only when the league is native (readPlayoffFormat). */
   playoffTeamsColumn?: number | null,
+  /** `League.playoffSeedingRule` — `points_only` makes a native league a cumulative-points league. */
+  playoffSeedingRuleColumn?: string | null,
 ): StandingsRules {
   /*
    * Field size, byes (the bracket gap, lowered never raised by a stated `first_round_byes`) and the
@@ -397,6 +405,12 @@ export function readStandingsRules(
     coinSeed,
     rankIsOfficial: OFFICIAL_RANK_PLATFORMS.has(key),
     platformLabel: PLATFORM_LABEL[key] ?? 'the platform',
+    /*
+     * A cumulative-points league: its commissioner chose `points_only` ("Cumulative points"), which the season
+     * standings (lib/redraft/standingsEngine.ts) and the bracket already rank by. This screen ranked by record
+     * regardless, so it showed one order while the league seeded another. Native only, like the tiebreakers.
+     */
+    ordersByPoints: isNativePlatform(platform) && isPointsOnlySeeding(resolveConfiguredPlayoffSeedingRule({ settings, playoffSeedingRule: playoffSeedingRuleColumn })),
   }
 }
 
@@ -814,6 +828,8 @@ export function buildStandingsBoard(input: BoardInput): StandingsBoard {
   const nameOf = (id: string) => meta.get(id)?.name?.trim() || `Team ${id}`
 
   const hasHeadToHead = all.some((s) => s.teams.some((t) => t.res != null))
+  // Whether the RECORD decides the order. False in a cumulative-points league, where records are shown only.
+  const ranksByRecord = hasHeadToHead && rules.ordersByPoints !== true
   const confirmed = hasHeadToHead ? confirmAgainstPlatform(all, teams) : null
 
   /*
@@ -870,7 +886,7 @@ export function buildStandingsBoard(input: BoardInput): StandingsBoard {
   })
   const rowOf = new Map(orderRows.map((r) => [r.rosterId, r]))
 
-  const orderCtx: OrderCtx = { h2h, hasHeadToHead, tiebreakers: rules.tiebreakers, coinSeed: rules.coinSeed }
+  const orderCtx: OrderCtx = { h2h, hasHeadToHead: ranksByRecord, tiebreakers: rules.tiebreakers, coinSeed: rules.coinSeed }
   const reportedRanks = ids.map((id) => meta.get(id)?.reported?.rank ?? null)
   const platformOrder =
     usePlatform &&
@@ -931,8 +947,8 @@ export function buildStandingsBoard(input: BoardInput): StandingsBoard {
   }
   const medianLeft = (id: string) => (medianGames ? remainingWeeks.get(id)?.size ?? 0 : 0)
 
-  const zones = computeZones(ordered, rules, hasHeadToHead, remaining, medianLeft)
-  const paths = computePaths(ordered, rules, hasHeadToHead, remaining, medianLeft, zones)
+  const zones = computeZones(ordered, rules, ranksByRecord, remaining, medianLeft)
+  const paths = computePaths(ordered, rules, ranksByRecord, remaining, medianLeft, zones)
   const pendingSet = new Set(pending.map((s) => s.week))
   const nextGame = (id: string): NextGame | null => {
     const g = remaining
@@ -942,7 +958,7 @@ export function buildStandingsBoard(input: BoardInput): StandingsBoard {
     const opp = g.a === id ? g.b : g.a
     return { week: g.week, opponentId: opp, opponentName: nameOf(opp), inProgress: pendingSet.has(g.week) }
   }
-  const projection = projectRecords({ ids, snapshots, remaining, medianGames, rowOf, hasHeadToHead, rules })
+  const projection = projectRecords({ ids, snapshots, remaining, medianGames, rowOf, hasHeadToHead: ranksByRecord, rules })
 
   // Divisions.
   const divisionNames = new Map<string, string>()
@@ -966,7 +982,7 @@ export function buildStandingsBoard(input: BoardInput): StandingsBoard {
     const s = snapTeam(latest, id)
     const m = meta.get(id)
     const above = i > 0 ? ordered[i - 1] : null
-    const tied = hasHeadToHead && above != null && winPct(above.record) === winPct(row.record)
+    const tied = ranksByRecord && above != null && winPct(above.record) === winPct(row.record)
     return {
       rosterId: id,
       name: row.name,
@@ -978,7 +994,7 @@ export function buildStandingsBoard(input: BoardInput): StandingsBoard {
       record: row.record,
       winPct: hasHeadToHead ? winPct(row.record) : null,
       gamesBack:
-        hasHeadToHead && cutRow
+        ranksByRecord && cutRow
           ? (cutRow.record.wins - row.record.wins + (row.record.losses - cutRow.record.losses)) / 2
           : null,
       pointsFor: row.pointsFor,
@@ -1031,6 +1047,8 @@ export function buildStandingsBoard(input: BoardInput): StandingsBoard {
 
   const orderBasis = platformOrder
     ? `Order is ${P}'s reported standings.`
+    : hasHeadToHead && !ranksByRecord
+      ? 'Order is total points for: this is a cumulative-points league, so records are shown but do not decide anything.'
     : hasHeadToHead && rules.tiebreakerSource === 'league'
       ? `Order is winning percentage, then the commissioner's tiebreakers: ${rules.tiebreakers.map((tb) => TIEBREAKER_LABELS[tb].en.toLowerCase()).join(', ')}.`
       : hasHeadToHead
@@ -1070,7 +1088,7 @@ export function buildStandingsBoard(input: BoardInput): StandingsBoard {
     rules,
     gamesRemaining: remaining.length,
     showPaths: showMagicNumbers({
-      hasHeadToHead,
+      hasHeadToHead: ranksByRecord,
       playedWeeks: snapshots.length,
       remainingWeeks: new Set(remaining.map((g) => g.week)).size,
       anySettled: boardTeams.some((t) => t.clinched != null || t.zone === 'eliminated'),

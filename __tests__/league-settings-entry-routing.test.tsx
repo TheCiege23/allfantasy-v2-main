@@ -2,12 +2,11 @@
  * League Settings, part 2 (2026-10-18): one place for every setting on a native league.
  * Every old entry (settings-modal panel ids, ?settingsPanel= deep links, /league/:id/settings,
  * the commissioner workspace buttons) resolves to the League Settings page or one of its
- * sub-pages; long row values wrap instead of being cut off with an ellipsis.
+ * sub-pages. (The list's own row-layout tests went with the list, removed 2026-12-02.)
  */
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
 import {
   LEGACY_SETTINGS_PANEL_TO_SUB_PAGE,
   SETTINGS_SUB_PAGE_IDS,
@@ -15,13 +14,8 @@ import {
   legacySettingsRouteQuery,
   resolveLegacySettingsPanel,
 } from '@/lib/league-settings-home/settingsEntryRouting'
-import {
-  buildLeagueSettingsHome,
-  isLongSettingsValue,
-  type BuildSettingsHomeInput,
-} from '@/lib/league-settings-home/buildLeagueSettingsHome'
+import { buildLeagueSettingsHome, type BuildSettingsHomeInput } from '@/lib/league-settings-home/buildLeagueSettingsHome'
 import { SUB_PAGE_TITLES } from '@/components/league-settings/home/LeagueSettingsSubPageTitles'
-import { LeagueSettingsHome } from '@/components/league-settings/home/LeagueSettingsHome'
 
 const redirect = vi.hoisted(() => vi.fn())
 vi.mock('next/navigation', () => ({ redirect }))
@@ -41,7 +35,8 @@ describe('resolveLegacySettingsPanel: old settings entries → the League Settin
     ['members-commish', 'members'],
     ['division-settings', 'divisions'],
     ['commish-controls', 'commissioner-tools'],
-    ['league-dues', 'commissioner-tools'],
+    ['league-dues', 'dues'],
+    ['dues', 'dues'],
     ['league-history-commish', 'commissioner-tools'],
     ['commissioner', 'commissioner-tools'],
     ['permissions', 'commissioner-tools'],
@@ -128,7 +123,9 @@ describe('links and redirects', () => {
     const src = read('app/league/[leagueId]/LeagueShell.tsx')
     const open = src.slice(src.indexOf('const openLeagueSettingsModal = useCallback'), src.indexOf('const inviteAutoOpenedForLeague'))
     expect(open).toMatch(/^\s*if \(nativeWorkspace\) \{\s*\n\s*const target = resolveLegacySettingsPanel\(initialPanel\)/m)
-    expect(open).toMatch(/^\s*setActiveTab\('settings'\)/m)
+    // Lands on the settings page, except from the Commissioner tab, which is the same hub and keeps the
+    // editor there so closing it returns to the Commissioner Hub (2026-12-01).
+    expect(open).toMatch(/^\s*setActiveTab\(\(prev\) => \(prev === 'commissioner' \? prev : 'settings'\)\)/m)
     // Imported leagues: unchanged — the modal opens with the panel.
     expect(open).toMatch(/^\s*setSettingsInitialPanel\(initialPanel\)\s*\n\s*setSettingsOpen\(true\)/m)
   })
@@ -165,30 +162,6 @@ function input(canEdit: boolean): BuildSettingsHomeInput {
     inviteUrl: 'https://allfantasy.ai/join?code=ABC123',
   }
 }
-
-describe('long values wrap instead of truncating', () => {
-  it('isLongSettingsValue splits Sleeper-short values from the long ones', () => {
-    expect(isLongSettingsValue('Week 10')).toBe(false)
-    expect(isLongSettingsValue('FAAB · $1,000')).toBe(false)
-    expect(isLongSettingsValue('Chop by lowest weekly score · Waivers after each chop')).toBe(true)
-  })
-
-  it('a long row is stacked, a short row stays inline', () => {
-    render(<LeagueSettingsHome sections={buildLeagueSettingsHome(input(true))} canEdit renderSubPage={() => null} />)
-    expect(screen.getByTestId('lsh-row-chop-schedule').getAttribute('data-layout')).toBe('stacked')
-    expect(screen.getByTestId('lsh-row-invite').getAttribute('data-layout')).toBe('stacked')
-    expect(screen.getByTestId('lsh-row-teams').getAttribute('data-layout')).toBe('inline')
-  })
-
-  it('the stylesheet wraps values and no longer ellipsizes them', () => {
-    const css = read('components/league-settings/home/league-settings-home.css')
-    const valueRule = css.slice(css.indexOf('.af-core .lsh-value {'), css.indexOf('}', css.indexOf('.af-core .lsh-value {')))
-    expect(valueRule).not.toMatch(/text-overflow:\s*ellipsis/)
-    expect(valueRule).not.toMatch(/white-space:\s*nowrap/)
-    expect(valueRule).toMatch(/overflow-wrap:\s*anywhere/)
-    expect(css).toMatch(/@media \(max-width: 479\.98px\) \{\s*\n\s*\.af-core \.lsh-row\[data-layout='stacked'\]/)
-  })
-})
 
 describe('League AI is one of the settings now (it was only in the old control center)', () => {
   it('commissioners get a League AI row; members do not', () => {

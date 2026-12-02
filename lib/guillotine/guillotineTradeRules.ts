@@ -8,6 +8,7 @@ export const MAX_TRADES_CLOSE_AT = 32
 export type GuillotineTradeRules = { tradesAllowed: boolean; tradesCloseAtTeamsLeft: number | null; tradesClosed: boolean }
 
 export const CHOPPED_TEAM_TRADE_MESSAGE = 'A chopped team can’t trade.'
+export const TRADES_OFF_MESSAGE = 'Trades are turned off in this league.'
 export function tradesClosedMessage(teamsLeft: number | null): string {
   return teamsLeft != null ? `Trades closed once ${teamsLeft} teams were left.` : 'Trades are closed in this league.'
 }

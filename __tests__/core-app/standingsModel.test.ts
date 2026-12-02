@@ -744,3 +744,34 @@ describe('one playoff-format rule for standings and Season Outlook', () => {
     expect(rules.playoffTeamsSource).toBe(format.playoffTeamsSource === 'league' ? 'league' : 'assumed')
   })
 })
+
+/*
+ * Cumulative-points leagues (owner, 2026-12-02): a native league whose commissioner chose "Cumulative points"
+ * (`points_only`) is ranked by total points on this screen, as its season standings and bracket already are.
+ */
+describe('cumulative-points league', () => {
+  // c is 2-0 on 230 points; d is 1-1 on 240. By record c leads; by points d does.
+  const week1 = [...game(1, 1, ['a', 100], ['b', 90]), ...game(1, 2, ['c', 120], ['d', 70])]
+  const week2 = [...game(2, 1, ['a', 95], ['c', 110]), ...game(2, 2, ['b', 105], ['d', 170])]
+  const board = (rules: StandingsRules) =>
+    buildStandingsBoard({ season: 2026, snapshots: fold([week1, week2], IDS), unplayed: [], teams: IDS.map((id) => meta(id)), rules })
+
+  it('orders by total points and says so; records are still shown', () => {
+    const b = board({ ...RULES, ordersByPoints: true })
+    expect(b.teams.map((t) => t.rosterId)).toEqual(['d', 'c', 'a', 'b'])
+    expect(b.teams.find((t) => t.rosterId === 'c')!.record).toEqual({ wins: 2, losses: 0, ties: 0 })
+    expect(b.teams.every((t) => t.gamesBack === null)).toBe(true)
+    expect(b.orderBasis).toMatch(/cumulative-points league/)
+  })
+
+  it('[control] the same results in a record league put the 2-0 team first', () => {
+    expect(board(RULES).teams.map((t) => t.rosterId)).toEqual(['c', 'd', 'a', 'b'])
+  })
+
+  it('read from the commissioner’s seeding choice, for AllFantasy leagues only', () => {
+    expect(readStandingsRules({}, 4, 'manual', '', 4, 'points_only').ordersByPoints).toBe(true)
+    expect(readStandingsRules({ playoff_structure: { seeding_rules: 'points_only' } }, 4, 'manual').ordersByPoints).toBe(true)
+    expect(readStandingsRules({}, 4, 'manual', '', 4, 'standard_standings').ordersByPoints).toBe(false)
+    expect(readStandingsRules({}, 4, 'sleeper', '', 4, 'points_only').ordersByPoints).toBe(false)
+  })
+})

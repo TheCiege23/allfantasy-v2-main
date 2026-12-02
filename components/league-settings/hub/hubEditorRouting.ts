@@ -1,0 +1,29 @@
+import type { SettingsSubPageId } from '@/lib/league-settings-home/buildLeagueSettingsHome'
+import type { HubTabId } from './LeagueSettingsHubView'
+
+/**
+ * Which hub tab an editor belongs on, for an editor asked for from OUTSIDE the hub (the header gear, an old
+ * `?settingsPanel=` link, the draft room's "fix it" button). Since 2026-12-01 those open the editor in a card at the
+ * top of this tab instead of the old full-screen settings center. Rules are League Setup, people are Members, the
+ * league's past is the Record Book, and running the league is the Commissioner Hub.
+ */
+export function hubTabForSubPage(id: SettingsSubPageId | null): HubTabId {
+  switch (id) {
+    case 'members':
+    case 'team-settings':
+    case 'co-commissioners':
+      return 'members'
+    case 'previous-leagues':
+      return 'record'
+    case 'ai':
+    case 'commissioner-tools':
+    case 'dues':
+    case 'settings-lock':
+    case 'score-adjustments':
+      return 'hub'
+    default:
+      // general, format, roster, scoring, draft, waivers, trades, af-options, playoffs, divisions, the format
+      // pages, delete-league — and null (open Settings with no editor).
+      return 'setup'
+  }
+}

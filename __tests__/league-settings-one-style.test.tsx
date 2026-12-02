@@ -9,22 +9,11 @@
 import React from 'react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
 
-import { LeagueSettingsHome } from '@/components/league-settings/home/LeagueSettingsHome'
-import { CommissionerCenter } from '@/components/league-settings/home/CommissionerCenter'
-import type { SettingsHomeSection } from '@/lib/league-settings-home/buildLeagueSettingsHome'
-
-afterEach(() => cleanup())
 
 const css = readFileSync(join(process.cwd(), 'components/league/league-admin.css'), 'utf8')
 const block = css.slice(css.indexOf('One visual style across League Settings'))
-
-const sections: SettingsHomeSection[] = [
-  { id: 'draft', title: 'Draft', rows: [{ id: 'draft-shape', label: 'Draft', value: 'Snake', target: 'draft' }] },
-]
-const renderSubPage = () => ({ title: 'Draft', content: <p>editor</p> })
 
 describe('one visual style across League Settings', () => {
   it('maps the status colours and the main button onto theme tokens', () => {
@@ -41,20 +30,10 @@ describe('one visual style across League Settings', () => {
     expect(unanchored).toEqual([])
   })
 
-  it('wraps the phone sub-page and the desktop pane in the theme bridge', () => {
-    render(<LeagueSettingsHome sections={sections} canEdit renderSubPage={renderSubPage} />)
-    fireEvent.click(screen.getByTestId('lsh-row-draft-shape'))
-    expect(screen.getByText('editor').closest('.af-league-admin')).not.toBeNull()
-    cleanup()
-
-    render(
-      <CommissionerCenter
-        sections={sections}
-        renderSubPage={renderSubPage}
-        inSeason={false}
-        managers={{ joined: 0, total: 4, inviteUrl: null }}
-      />,
-    )
-    expect(screen.getByText('editor').closest('.af-league-admin')).not.toBeNull()
+  it('wraps every editor the Settings hub draws in the theme bridge, pinned to the hub', () => {
+    // The old list and center that used to wrap them are gone (2026-12-02); the hub's in-card editor does it now.
+    const src = readFileSync(join(process.cwd(), 'components/league-settings/hub/InlineSettingsEditor.tsx'), 'utf8')
+    expect(src).toMatch(/return <div className="af-core af-lsh-core-host af-league-admin min-w-0">\{body\}<\/div>/)
+    expect(src).toMatch(/^import '@\/components\/league\/league-admin\.css'$/m)
   })
 })

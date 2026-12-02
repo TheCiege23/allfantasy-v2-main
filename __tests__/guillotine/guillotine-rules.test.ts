@@ -338,3 +338,33 @@ describe('two-week elimination periods (lib/guillotine/eliminationPeriods.ts)', 
     expect(leagueUpdate).not.toHaveBeenCalled()
   })
 })
+
+describe('roto chops on the rules page (lib/guillotine/rotoChop.ts)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    getGuillotineConfig.mockResolvedValue({ ...CONFIG, sport: 'NBA', eliminationStartWeek: 1, eliminationEndWeek: 24 })
+    configFindUnique.mockResolvedValue({ id: 'cfg1' })
+    hasFirstChopHappened.mockResolvedValue(false)
+    evaluateUserFeatureAccess.mockResolvedValue({ allowed: false })
+  })
+  const league = (over: Record<string, unknown> = {}) => ({ sport: 'NBA', settings: {}, guillotineEndgame: 'last_team_standing', status: 'pre_draft', lifecycleState: null, ...over })
+
+  it('an NBA commissioner turns roto on (free); back to points removes the key', async () => {
+    leagueFindUnique.mockResolvedValue(league())
+    expect(await saveGuillotineRules('L1', 'u1', { chopScoring: 'roto' })).toMatchObject({ ok: true })
+    expect(leagueUpdate.mock.calls[0]![0].data.settings.guillotine_chop_scoring).toBe('roto')
+    leagueUpdate.mockClear()
+    leagueFindUnique.mockResolvedValue(league({ settings: { guillotine_chop_scoring: 'roto' } }))
+    expect(await saveGuillotineRules('L1', 'u1', { chopScoring: 'points' })).toMatchObject({ ok: true })
+    expect(leagueUpdate.mock.calls[0]![0].data.settings).not.toHaveProperty('guillotine_chop_scoring')
+  })
+
+  it('refused for a football league (400) and after the first chop (409); nothing written', async () => {
+    leagueFindUnique.mockResolvedValue(league({ sport: 'NFL' }))
+    expect(await saveGuillotineRules('L1', 'u1', { chopScoring: 'roto' })).toMatchObject({ ok: false, status: 400, field: 'chopScoring' })
+    leagueFindUnique.mockResolvedValue(league())
+    hasFirstChopHappened.mockResolvedValue(true)
+    expect(await saveGuillotineRules('L1', 'u1', { chopScoring: 'roto' })).toMatchObject({ ok: false, status: 409, field: 'chopScoring' })
+    expect(leagueUpdate).not.toHaveBeenCalled()
+  })
+})

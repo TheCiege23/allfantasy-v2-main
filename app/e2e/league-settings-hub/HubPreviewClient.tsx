@@ -19,6 +19,8 @@ import { buildAfOptions,
   type HubSettingsPayload,
 } from '@/lib/league-settings-hub/hubModel'
 import { LeagueSettingsHubView, type HubTabId, type HubViewData } from '@/components/league-settings/hub/LeagueSettingsHubView'
+import { HubCsvDownload } from '@/components/league-settings/hub/HubCsvDownload'
+import { HubSetupDecisions } from '@/components/league-settings/home/HubSetupDecisions'
 import { getAfDefaultMlbScoring } from '@/lib/mlb-scoring/MlbScoringPresets'
 import { getAfDefaultNbaScoring } from '@/lib/nba-scoring/NbaScoringPresets'
 import { getAfDefaultNhlScoring } from '@/lib/nhl-scoring/NhlScoringPresets'
@@ -112,9 +114,12 @@ export function HubPreviewClient({
   importedFrom = null,
   embedded = false,
   inline = false,
+  setup = false,
 }: {
   /** `?inline=1`: edit in place, as a redraft league's Settings tab does, with the real editors. */
   inline?: boolean
+  /** `?setup=1`: before the draft (the 5-decisions card heads the Commissioner Hub). */
+  setup?: boolean
   type: string
   role: 'commish' | 'manager'
   tab: string
@@ -131,16 +136,20 @@ export function HubPreviewClient({
   const [co, setCo] = useState<Record<string, boolean>>({ t10: true })
   const [note, setNote] = useState<string | null>(null)
   // The real editors, fed a fixture league. Their reads and saves go to the dev server (stubbed by the e2e spec).
-  const inlineEditor = useMemo<HubInlineEditor | undefined>(() => {
-    if (!inline) return undefined
+  const editorCtx = useMemo(() => {
     const fixture = fixturePayload('redraft', native).league as Record<string, unknown>
     const league = { ...fixture, id: 'kn-2026', name: 'Kingdom North', sport, platform: 'allfantasy', platformLeagueId: 'kn-2026', leagueSize: 12, userId: 'u-commish', settings: {}, teams: [] }
-    const ctx = {
+    return {
       league, displayLeague: league, userId: 'u-commish', userTeam: null, sleeperLeagueId: null, platformLeagueId: 'kn-2026',
       isCommissioner: commish, isHeadCommissioner: commish, sleeperMemberMap: {}, onGoToDraftTab: () => {}, commissionerToolsView: null,
     } as unknown as SubPanelContext
-    return { canInline: (panel) => inlineSubPageFor(panel) != null, render: (panel) => <InlineSettingsEditor ctx={ctx} panel={panel} /> }
-  }, [inline, native, sport, commish])
+  }, [native, sport, commish])
+  const inlineEditor = useMemo<HubInlineEditor | undefined>(() => {
+    if (!inline) return undefined
+    return { canInline: (panel) => inlineSubPageFor(panel) != null, render: (panel) => <InlineSettingsEditor ctx={editorCtx} panel={panel} /> }
+  }, [inline, editorCtx])
+  // `&setup=1`: the pre-draft "5 decisions" card at the top of the Commissioner Hub, as the league page shows it.
+  const setupDecisions = setup && commish ? <HubSetupDecisions ctx={editorCtx} /> : undefined
 
   const data: HubViewData = useMemo(() => {
     const p = fixturePayload(kind, native)
@@ -180,6 +189,8 @@ export function HubPreviewClient({
       // Week 10 is open with three changed players; week 9 was checked and nothing moved; earlier
       // weeks were never checked (no `changes`), so all three states of the card are one click apart.
       afOptions: buildAfOptions(p, kind, 'kn-2026'),
+      // Commissioner Hub › Dynasty tools, as LeagueSettingsHub sets it (dispersal-draft eligibility).
+      dynastyTools: commish && HUB_KIND_META[kind].carriesOver,
       // Connected leagues (Phase C4), sample: a Zombie universe, a tournament round, Survivor's two islands.
       connected: kind === 'zombie'
         ? { kind: 'zombie', name: 'The Outbreak', hubHref: '#', isGroupOwner: true, draftSchedule: { kind: 'zombie', universeId: 'u1' }, leagues: [
@@ -233,9 +244,9 @@ export function HubPreviewClient({
       key={kind + String(commish)}
       data={data}
       initialTab={(['my', 'setup', 'members', 'hub', 'record'].includes(tab) ? tab : 'setup') as HubTabId}
-      advanced={commish ? { label: 'Advanced settings', onOpen: () => {} } : undefined}
       inlineEditor={inlineEditor}
-      slots={inline ? { myDraftMusic: <MyDraftMusicPanel leagueId="kn-2026" />, myLineupHelp: <MyLineupHelpPanel leagueId="kn-2026" /> } : undefined}
+      sleeperLayout={kind === 'redraft'}
+      slots={{ exportCsv: <HubCsvDownload leagueId="kn-2026" />, setupDecisions, ...(inline ? { myDraftMusic: <MyDraftMusicPanel leagueId="kn-2026" />, myLineupHelp: <MyLineupHelpPanel leagueId="kn-2026" /> } : {}) }}
       cb={{
         onToggleSetting: () => {},
         onSetSetting: async () => null,
@@ -269,9 +280,9 @@ export function HubPreviewClient({
           key={kind + String(commish)}
           data={data}
           initialTab={(['my', 'setup', 'members', 'hub', 'record'].includes(tab) ? tab : 'setup') as HubTabId}
-          advanced={commish ? { label: 'Advanced settings', onOpen: () => {} } : undefined}
-          inlineEditor={inlineEditor}
-          slots={inline ? { myDraftMusic: <MyDraftMusicPanel leagueId="kn-2026" />, myLineupHelp: <MyLineupHelpPanel leagueId="kn-2026" /> } : undefined}
+              inlineEditor={inlineEditor}
+      sleeperLayout={kind === 'redraft'}
+          slots={{ exportCsv: <HubCsvDownload leagueId="kn-2026" />, setupDecisions, ...(inline ? { myDraftMusic: <MyDraftMusicPanel leagueId="kn-2026" />, myLineupHelp: <MyLineupHelpPanel leagueId="kn-2026" /> } : {}) }}
           cb={{
             onToggleSetting: () => {},
             onSaveTeamName: async () => null,

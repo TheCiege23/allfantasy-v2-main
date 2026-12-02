@@ -305,3 +305,44 @@ describe('the draft-slot tiebreak in a two-week league (owner, 2026-11-25)', () 
     expect(resolveTiebreak(args).stepUsed).not.toBe('draft_slot')
   })
 })
+
+/*
+ * Roto chops (lib/guillotine/rotoChop.ts, owner 2026-12-02). Team A outscores B in fantasy points, but B wins
+ * 9 of 10 categories over the two weeks, so A is the team on the block.
+ */
+describe('runNativeGuillotineWeek with a roto chop', () => {
+  // Two weeks each; only the SUM decides AVG/ERA/WHIP, which is the point of adding stats before ranking.
+  const STATS: Record<string, Record<number, Record<string, number>>> = {
+    'rr-a': { 3: { r: 5, hr: 1, rbi: 4, sb: 0, h: 8, ab: 40, w: 0, sv: 0, so: 10, er: 10, outs: 45, p_h: 15, p_bb: 5 }, 4: { r: 4, hr: 1, rbi: 3, sb: 1, h: 7, ab: 35, w: 1, sv: 0, so: 8, er: 8, outs: 36, p_h: 12, p_bb: 4 } },
+    'rr-b': { 3: { r: 8, hr: 3, rbi: 9, sb: 2, h: 12, ab: 38, w: 1, sv: 2, so: 14, er: 3, outs: 54, p_h: 9, p_bb: 2 }, 4: { r: 7, hr: 2, rbi: 6, sb: 1, h: 11, ab: 36, w: 1, sv: 1, so: 12, er: 2, outs: 45, p_h: 8, p_bb: 2 } },
+  }
+  const arrangeRoto = (settings: Record<string, unknown>) => {
+    arrange({ guillotine_period_weeks: 2, ...settings })
+    m.scoreRosterForWeek.mockImplementation(async ({ rosterId, week }: { rosterId: string; week: number }) => ({
+      points: POINTS[rosterId]?.[week] ?? 0,
+      benchPoints: 1,
+      playerPoints: [],
+      statTotals: STATS[rosterId]?.[week] ?? {},
+    }))
+  }
+
+  it('scores the period by roto over both weeks: B wins 9 of 10 categories, so A has the lowest score', async () => {
+    arrangeRoto({ guillotine_chop_scoring: 'roto' })
+    expect(await run(5)).toMatchObject({ outcome: 'chopped', week: 4 })
+    const scores = m.savePeriodScores.mock.calls[0]![0].scores as Array<{ rosterId: string; periodPoints: number }>
+    // Two teams: a category win is 2 points, a loss 1.
+    const by = Object.fromEntries(scores.map((s) => [s.rosterId, s.periodPoints]))
+    expect(by['R-b']).toBeGreaterThan(by['R-a']!)
+    expect(by['R-a']! + by['R-b']!).toBe(30) // 10 categories x (2 + 1)
+    // A roto period is never corrected afterwards with fantasy-point deltas.
+    expect(m.recordBaseline).not.toHaveBeenCalled()
+  })
+
+  it('[control] the same league on points chops B (60 < 70), as before', async () => {
+    arrangeRoto({})
+    await run(5)
+    const scores = m.savePeriodScores.mock.calls[0]![0].scores as Array<{ rosterId: string; periodPoints: number }>
+    expect(Object.fromEntries(scores.map((s) => [s.rosterId, s.periodPoints]))).toEqual({ 'R-a': 70, 'R-b': 60 })
+    expect(m.recordBaseline).toHaveBeenCalledTimes(1)
+  })
+})

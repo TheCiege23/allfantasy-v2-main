@@ -102,6 +102,7 @@ import { PRE_LEAGUE_WEEKS_COUNT_SETTINGS_KEY, readPreLeagueWeeksCount } from '@/
 import { playoffFitOverflow, playoffFitOverflowMessage, type PlayoffFitChange } from '@/lib/playoff-runtime/championshipLengthFit'
 import { MAX_PLAYOFF_TEAMS } from '@/lib/playoff-runtime/playoffFit'
 import { playoffStartWeekCapRefusal, regularSeasonCapApplies, settingsMergeCapRefusal } from '@/lib/redraft/regularSeasonCap'
+import { noPlayoffsPatchRefusal } from '@/lib/playoff-settings/noPlayoffFormats'
 import { planSeasonPlayoffStartSync, type PlayoffStartSyncPlan } from '@/lib/schedule-runtime/seasonPlayoffStartSync'
 import { applySeasonPlayoffStartSync, loadCurrentSeasonForPlayoffSync } from '@/lib/schedule-runtime/seasonPlayoffStartSyncApply'
 import { MID_SEASON_CONFIRMATION_CODE, hasMidSeasonConfirmation } from '@/lib/league/midSeasonConfirmation'
@@ -368,6 +369,11 @@ export async function executeLeagueSettingsPatch(
   // regardless of which door (sectioned or not) the request came through.
   const structuralRefusal = await structuralPatchRefusal(leagueId, body, league)
   if (structuralRefusal) return jsonError(structuralRefusal, 409)
+
+  // Guillotine, Survivor and Big Brother have no playoffs (lib/playoff-settings/noPlayoffFormats.ts). A playoff
+  // start week saved here used to cut the guillotine season to that week; any CHANGE to a playoff field is refused.
+  const noPlayoffsRefusal = noPlayoffsPatchRefusal(league, body as Record<string, unknown>)
+  if (noPlayoffsRefusal) return jsonError(noPlayoffsRefusal, 400)
 
   // The hub's waiver options (lib/waiver-wire/hub-waiver-options.ts): the minimum bid is checked
   // against the budget this save leaves in place; the option keys are written after the columns.

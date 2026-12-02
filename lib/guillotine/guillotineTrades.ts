@@ -2,6 +2,7 @@ import { prisma } from '@/lib/prisma'
 import {
   GUILLOTINE_SETTINGS_KEY,
   CHOPPED_TEAM_TRADE_MESSAGE,
+  TRADES_OFF_MESSAGE,
   guillotineSettingsBag as bag,
   readGuillotineTrades,
   tradesClosedMessage,
@@ -94,6 +95,10 @@ export async function guillotineTradeRefusal(
     if (chopped > 0) return CHOPPED_TEAM_TRADE_MESSAGE
   }
   const rules = readGuillotineTrades(league.settings)
+  // The commissioner's trading switch (off unless set on). It refused nothing before 2026-12-02: only the trade
+  // settings read honoured it, so an offer made around that read could still be sent and accepted. A commissioner's
+  // approval does not reopen it; the commissioner turns the switch on instead.
+  if (!rules.tradesAllowed) return TRADES_OFF_MESSAGE
   if (!opts.ignoreClosed && rules.tradesClosed) return tradesClosedMessage(rules.tradesCloseAtTeamsLeft)
   return null
 }

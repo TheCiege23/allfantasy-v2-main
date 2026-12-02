@@ -29,6 +29,7 @@ const RULES: GuillotineRules = {
   faabOnChopPercent: 100,
   bestBall: false,
   periodWeeks: 1,
+  chopScoring: 'points',
   chopListOrder: 'chop_top',
   freeAgencyFromWeek: null,
   tradesAllowed: false,
