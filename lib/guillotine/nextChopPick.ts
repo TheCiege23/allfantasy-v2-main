@@ -85,3 +85,55 @@ export function openPickWeek(args: { calendarWeek: number; eliminationStartWeek:
 export function pickLockWeek(week: number, periodWeeks?: number): number {
   return week - Math.max(1, periodWeeks ?? 1) + 1
 }
+
+/**
+ * The Ghost league (2026-12-02): the season-long table of "Who's next?" picks, on the Chop page under the
+ * graveyard for everyone. Same picks, same scoring as `nextChopLeaderboard` (one point a call), plus streaks.
+ *
+ *  - `rank`: by calls, then fewer settled picks — managers level on both share a rank (1, 2, 2, 4).
+ *  - `streak`: chops called in a row up to now; `bestStreak`: the longest run this season.
+ *  - A chop week the manager let pass without a pick, once they have started picking, ends a streak — a
+ *    streak means calling chop after chop, not two lucky calls a month apart. Weeks before their first pick
+ *    never count against them (they were alive, or had just been chopped and could not pick yet).
+ *
+ * Scored from the chop records (GuillotineRosterState.choppedInPeriod → `choppedWeekByRoster`), never from
+ * anything the page holds.
+ */
+export type GhostLeagueRow = NextChopLeaderRow & { rank: number; streak: number; bestStreak: number }
+
+export function ghostLeagueStandings(
+  picks: readonly NextChopPick[],
+  choppedWeekByRoster: ReadonlyMap<string, number>,
+): GhostLeagueRow[] {
+  const choppedInWeek = new Map<number, Set<string>>()
+  for (const [rosterId, week] of choppedWeekByRoster) {
+    choppedInWeek.set(week, (choppedInWeek.get(week) ?? new Set()).add(rosterId))
+  }
+  const chopWeeks = [...choppedInWeek.keys()].sort((a, b) => a - b)
+  const byPicker = new Map<string, Map<number, string>>()
+  for (const p of latestPicks(picks)) {
+    const m = byPicker.get(p.pickerRosterId) ?? new Map<number, string>()
+    m.set(p.week, p.pickedRosterId)
+    byPicker.set(p.pickerRosterId, m)
+  }
+  const streaks = new Map<string, { streak: number; bestStreak: number }>()
+  for (const [picker, weeks] of byPicker) {
+    const first = Math.min(...weeks.keys())
+    let streak = 0
+    let bestStreak = 0
+    for (const w of chopWeeks) {
+      if (w < first) continue
+      const picked = weeks.get(w)
+      streak = picked != null && choppedInWeek.get(w)!.has(picked) ? streak + 1 : 0
+      bestStreak = Math.max(bestStreak, streak)
+    }
+    streaks.set(picker, { streak, bestStreak })
+  }
+  const board = nextChopLeaderboard(picks, choppedWeekByRoster)
+  let rank = 0
+  return board.map((r, i) => {
+    const prev = board[i - 1]
+    if (!prev || prev.correct !== r.correct || prev.settled !== r.settled) rank = i + 1
+    return { ...r, rank, ...(streaks.get(r.rosterId) ?? { streak: 0, bestStreak: 0 }) }
+  })
+}

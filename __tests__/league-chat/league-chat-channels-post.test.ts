@@ -9,6 +9,7 @@ import { createMockNextRequest } from '../helpers/createMockNextRequest'
 
 const h = vi.hoisted(() => ({
   created: [] as Array<{ body: string; opts: Record<string, unknown> }>,
+  chopped: false,
 }))
 
 vi.mock('next-auth', () => ({ getServerSession: async () => ({ user: { id: 'member-1' } }) }))
@@ -36,6 +37,10 @@ vi.mock('@/lib/prisma', () => ({
     appUser: { findUnique: async () => ({ displayName: 'Casey', username: 'casey' }) },
     league: { findUnique: async () => ({ userId: 'owner' }) },
   },
+}))
+vi.mock('@/lib/guillotine/graveyardChat', () => ({
+  GRAVEYARD_POST_REFUSAL: 'Only managers whose team has been chopped post in #graveyard.',
+  canPostInGraveyard: async () => h.chopped,
 }))
 vi.mock('@/lib/platform/current-user', () => ({ resolvePlatformUser: async () => ({ appUserId: 'member-1' }) }))
 vi.mock('@/lib/live-draft-engine/auth', () => ({ canAccessLeagueDraft: async () => true }))
@@ -71,6 +76,7 @@ function storedMetadata(): Record<string, unknown> | null {
 
 beforeEach(() => {
   h.created = []
+  h.chopped = false
 })
 
 describe('league chat channels — POST', () => {
@@ -91,5 +97,21 @@ describe('league chat channels — POST', () => {
   it('a client cannot set the room through metadata; only the validated field counts', async () => {
     await postLeagueChat({ leagueId: 'L1', message: 'hi', metadata: { leagueChannel: 'trades' } })
     expect(storedMetadata()?.leagueChannel).toBeUndefined()
+  })
+})
+
+describe('#graveyard — a Guilly league room for chopped managers', () => {
+  it('🛑 a manager still alive is refused and nothing is stored', async () => {
+    const res = await postLeagueChat({ leagueId: 'L1', message: 'let me in', leagueChannel: 'graveyard' })
+    expect(res.status).toBe(403)
+    expect((await res.json()).error).toContain('#graveyard')
+    expect(h.created).toHaveLength(0)
+  })
+
+  it('a chopped manager posts there, stamped into the room', async () => {
+    h.chopped = true
+    const res = await postLeagueChat({ leagueId: 'L1', message: 'see you all soon', leagueChannel: 'graveyard' })
+    expect(res.status).toBe(200)
+    expect(storedMetadata()).toEqual({ leagueChannel: 'graveyard' })
   })
 })

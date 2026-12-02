@@ -12,8 +12,9 @@ import { prisma } from '@/lib/prisma'
 import { isOrphanPlatformUserId } from '@/lib/orphan-ai-manager/orphanRosterResolver'
 
 import { buildAssetPoolFromRosters } from './assetPoolBuilder'
+import { orderReentryAutoPicks } from './reentryAutoPick'
 import { applyNativeDispersal, isNativeDispersalLeague, settleNativeClaimAtPick, worstFirstDispersalOrder } from './nativeDispersal'
-import { DispersalPickError, EXPANSION_DRAFT_MAX_ROUNDS, type DispersalAsset, type DispersalDraftConfig, type DispersalDraftState } from './types'
+import { DispersalPickError, EXPANSION_DRAFT_MAX_ROUNDS, isFreeAgentDraftScenario, type DispersalAsset, type DispersalDraftConfig, type DispersalDraftState } from './types'
 
 /**
  * The dispersal draft's own delegates. These were `any` while the models were missing from
@@ -348,7 +349,9 @@ export class DispersalDraftEngine {
     config: DispersalDraftConfig,
     commissionerUserId: string
   ): Promise<DispersalDraftState> {
-    const supplemental = config.scenario === 'supplemental'
+    const supplemental = isFreeAgentDraftScenario(config.scenario)
+    // A re-entry draft (lib/guillotine/reentryDraftRun.ts) rebuilds whole rosters, and may be one returning team.
+    const reentry = config.scenario === 'reentry'
     // A supplemental draft brings its own free-agent pool (supplementalPool.ts); a dispersal reads the orphans'.
     const assets = supplemental
       ? (config.assets ?? [])
@@ -364,7 +367,7 @@ export class DispersalDraftEngine {
     if (participants.length === 0) {
       throw new Error('Dispersal draft requires at least one participant roster')
     }
-    if (participants.length < 2) {
+    if (participants.length < 2 && !reentry) {
       throw new Error('Dispersal draft requires at least two participating teams')
     }
 
@@ -384,7 +387,7 @@ export class DispersalDraftEngine {
 
     // A supplemental draft runs the rounds the commissioner chose; a dispersal runs until its pool is gone.
     const { totalRounds, picksPerRound } = supplemental
-      ? { totalRounds: Math.max(1, Math.min(config.expansion ? EXPANSION_DRAFT_MAX_ROUNDS : 10, Math.floor(config.rounds ?? 2))), picksPerRound: baseOrder.length }
+      ? { totalRounds: Math.max(1, Math.min(config.expansion || reentry ? EXPANSION_DRAFT_MAX_ROUNDS : 10, Math.floor(config.rounds ?? 2))), picksPerRound: baseOrder.length }
       : computeRoundsPicksPerRound(assets, baseOrder.length)
     const draftOrder = buildLinearDraftOrder(baseOrder, totalRounds)
     const draftTypeStored =
@@ -663,11 +666,15 @@ export class DispersalDraftEngine {
     if (row.passedRosterIds.includes(rosterId)) throw new Error('You have passed out of this dispersal draft')
 
     const assets = parseAssetPool(row.assetPool)
+    // A re-entry draft builds a whole roster, so the clock takes the best player at a position the team still
+    // needs rather than the best player left (./reentryAutoPick.ts).
+    const availablePlayers = assets.filter((a) => a.isAvailable && a.assetType === 'player')
+    const players = row.scenario === 'reentry' ? await orderReentryAutoPicks(row.leagueId, rosterId, availablePlayers) : availablePlayers
     // Players first, then picks, then FAAB. A team whose roster is full never has a player dropped for it by
     // the clock (owner, 2026-11-30): a refused player is passed over for a pick or FAAB, and a turn with
     // nothing it can take is skipped below — the team stays in the draft.
     const ordered = [
-      ...assets.filter((a) => a.isAvailable && a.assetType === 'player'),
+      ...players,
       ...assets.filter((a) => a.isAvailable && a.assetType === 'draft_pick'),
       ...assets.filter((a) => a.isAvailable && a.assetType !== 'player' && a.assetType !== 'draft_pick'),
     ]

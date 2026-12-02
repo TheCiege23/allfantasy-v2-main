@@ -41,7 +41,18 @@ describe('buildChopPreview', () => {
     // Season points ride along, for the live danger tiers (lib/guillotine/chopWatch.ts).
     expect(p.rows.find((r) => r.rosterId === 'b')!.seasonPoints).toBe(95)
     expect(p.release).toEqual({ players: 9, when: 'At the next waiver run' })
-    expect(p.announcement).toBe(chopAnnouncementText(3, ['C']))
+    // The post names how close it was: C's 90 against B's 95, the lowest team that survived.
+    expect(p.announcement).toBe(chopAnnouncementText(3, ['C'], { margin: 5, survivorName: 'B' }))
+    expect(p.announcement).toBe('Week 3 — C has been chopped, 5 points behind B. Their roster has been released to waivers.')
+  })
+
+  it('a tie on the line is named as a tiebreak, not as "0 points behind"', () => {
+    expect(chopAnnouncementText(3, ['C'], { margin: 0, survivorName: 'B' })).toBe(
+      'Week 3 — C has been chopped, tied with B and out on the tiebreak. Their roster has been released to waivers.',
+    )
+    expect(chopAnnouncementText(3, ['C', 'E'], { margin: 1.25, survivorName: 'B' })).toBe(
+      'Week 3 — Chopped: C, E (the closest 1.3 points behind B). Their rosters have been released to waivers.',
+    )
   })
 
   it('splits the chopped team\'s FAAB the way the chop does, and says where it goes', () => {
