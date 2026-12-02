@@ -61,6 +61,27 @@ export interface FillAutoDraftBoardOptions {
   maxPicks?: number
   /** Epoch ms after which no further pick is started. */
   deadlineAt?: number
+  /**
+   * Fill a draft that is not an "auto" draft. Only the week roller passes this, for a dynasty rookie
+   * draft still unfinished at the sport's week 1 (lib/redraft/offseason/finishRookieDraftAtKickoff.ts).
+   */
+  force?: boolean
+}
+
+/**
+ * A dynasty rookie draft the week roller claimed at kickoff because nobody finished it. The claim is
+ * a marker on the league naming that draft, so the minute tick keeps filling the board between the
+ * roller's hourly runs. Read only for an in-progress draft that is not an auto draft.
+ */
+async function claimedForKickoffFinish(leagueId: string): Promise<boolean> {
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { lifecycleMetadata: true } })
+  const meta = league?.lifecycleMetadata
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return false
+  const claim = (meta as Record<string, unknown>).rookieDraftAutoFinishAtKickoff
+  if (!claim || typeof claim !== 'object') return false
+  // Only the draft that was claimed: a later draft in the same league is its commissioner's again.
+  const session = await prisma.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER, select: { id: true } })
+  return Boolean(session && (claim as Record<string, unknown>).sessionId === session.id)
 }
 
 /** Fill one league's auto draft until the board is full, a budget is spent, or something refuses. */
@@ -71,7 +92,7 @@ export async function fillAutoDraftBoard(leagueId: string, opts: FillAutoDraftBo
   const stop = (stopped: AutoDraftFillOutcome['stopped'], completed = false): AutoDraftFillOutcome => ({ leagueId, picks, completed, stopped })
 
   const ui = await getDraftUISettingsForLeague(leagueId)
-  if (ui.executionMode !== 'auto') return stop('not_auto')
+  if (ui.executionMode !== 'auto' && !opts.force && !(await claimedForKickoffFinish(leagueId).catch(() => false))) return stop('not_auto')
   if (!(await isLeagueRosterDraftReady(leagueId))) return stop('roster_configuration_incomplete')
   // Which queue belongs to which team, looked up once per team and only if anyone queued a player.
   const queueUserIdByRoster = new Map<string, string | null>()

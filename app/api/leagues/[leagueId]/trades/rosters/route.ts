@@ -43,9 +43,10 @@ import { loadImportedFuturePicks, type RosterFuturePick } from '@/lib/league-tra
 import { inventoryPickId, roundOrdinal, type InventoryPick } from '@/lib/league-trade-engine/futurePickInventory'
 import { isNativeFuturePickLeague, loadNativeFuturePicks } from '@/lib/league-trade-engine/nativeFuturePicks'
 import { isDraftPickTradingAllowed } from '@/lib/league-trade-engine/tradeSettingsResolver'
+import { isCurrentDraftPickLeague } from '@/lib/league/keeper-policy'
+import { isDynastyFamilyLeague } from '@/lib/redraft/offseason/dynastyFamily'
 import {
-  FUTURE_PICKS_REDRAFT_REASON,
-  isRedraftPickLeague,
+  futurePicksReasonFor,
   loadRedraftPickBook,
   type RedraftDraftPick,
 } from '@/lib/league-trade-engine/redraftDraftPicks'
@@ -481,7 +482,13 @@ export async function GET(
    * A REDRAFT league trades only its current draft's picks (`redraftDraftPicks.ts`): the picker lists
    * every unmade pick in this season's draft for both sides, and no future pick at all.
    */
-  const redraftLeague = Boolean(league) && isRedraftPickLeague({ leagueType: league?.leagueType, isDynasty: league?.isDynasty })
+  const redraftLeague = Boolean(league) && isCurrentDraftPickLeague({ leagueType: league?.leagueType, isDynasty: league?.isDynasty })
+  /*
+   * A KEEPER league trades the same way (lib/league/keeper-policy.ts). A dynasty-family league keeps its
+   * future inventory and ALSO lists its open draft's picks from the same book: once a rookie or startup
+   * draft exists, its picks have left the future inventory, and they trade from the day it is created.
+   */
+  const listsOpenDraftPicks = redraftLeague || (Boolean(league) && isDynastyFamilyLeague({ leagueType: league?.leagueType, isDynasty: league?.isDynasty }))
   const [accounts, byeByTeam, importedPicks, nativePicks, resolvedForLeague, probabilityByTeam, redraftBook] = await Promise.all([
     prisma.appUser
       .findMany({
@@ -536,7 +543,7 @@ export async function GET(
         ? resolveNativeRosterPlayers(allRosterPlayerIds, String(league?.sport ?? 'NFL'))
         : resolveProviderRosterPlayers(platform, allRosterPlayerIds, String(league?.sport ?? 'NFL')),
     loadPlayoffProbabilities(leagueId, currentSeason, proposalMode),
-    league && redraftLeague && isDraftPickTradingAllowed(league)
+    league && listsOpenDraftPicks && isDraftPickTradingAllowed(league)
       ? loadRedraftPickBook(leagueId, undefined, league).catch(() => null)
       : Promise.resolve(null),
   ])
@@ -1161,7 +1168,7 @@ export async function GET(
           mode: 'redraft_current_draft' as const,
           season: redraftBook?.season ?? currentSeason,
           futurePicksAllowed: false,
-          futurePicksReason: FUTURE_PICKS_REDRAFT_REASON,
+          futurePicksReason: futurePicksReasonFor({ leagueType: league?.leagueType }),
           draftClosedReason:
             league && !isDraftPickTradingAllowed(league)
               ? 'Draft pick trading is turned off in this league’s settings.'

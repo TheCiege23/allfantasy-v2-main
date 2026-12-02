@@ -29,7 +29,6 @@ import { applyTradeAssetsInTransaction } from '@/lib/league-trade-engine/tradePr
 import { loadNativeFuturePicks, parseInventoryPickId } from '@/lib/league-trade-engine/nativeFuturePicks'
 import {
   CodedTradeError,
-  isRedraftPickLeague,
   loadRedraftPickBook,
   parseRedraftPickId,
 } from '@/lib/league-trade-engine/redraftDraftPicks'
@@ -637,7 +636,8 @@ export async function createAfLeagueTrade(input: CreateLeagueTradeInput & {
   const offersNativePick = input.assets.some((a) => parseInventoryPickId(String(a.itemReference ?? '')) != null)
   const nativePicks = offersNativePick ? await loadNativeFuturePicks(input.leagueId).catch(() => null) : null
   // A redraft league's current-draft picks; a failed read leaves the book null, which refuses them.
-  const offersRedraftPick = isRedraftPickLeague(league) && input.assets.some((a) => parseRedraftPickId(String(a.itemReference ?? '')) != null)
+  // Also a keeper league's, and a dynasty-family league's open draft: the loader returns null for any league without a book.
+  const offersRedraftPick = input.assets.some((a) => parseRedraftPickId(String(a.itemReference ?? '')) != null)
   const redraftPicks = offersRedraftPick ? await loadRedraftPickBook(input.leagueId, undefined, league).catch(() => null) : null
   // The proposer's own drops (./tradeDrops.ts): on its roster now, and not players it is sending anyway.
   const proposerDrops = normalizeDropIds(input.proposerDrops)

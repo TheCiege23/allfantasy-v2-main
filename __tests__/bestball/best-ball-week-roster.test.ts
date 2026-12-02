@@ -31,6 +31,7 @@ vi.mock('@/lib/sports-evidence/gates', () => ({ isSportsDataEnabled: () => false
 import {
   clearBestBallKickoffCache,
   heldAtLock,
+  heldFromSeasonStart,
   loadBestBallWeekRosterRows,
   selectBestBallWeekRows,
   type BestBallRosterRow,
@@ -69,6 +70,21 @@ describe('who held the player at his lock', () => {
     const lateWrite = T('2026-10-04T18:00:00Z')
     expect(heldAtLock(row({ playerId: 'd', acquisitionType: 'drafted', addedAt: lateWrite }), SUN)).toBe(true)
     expect(heldAtLock(row({ playerId: 'k', acquisitionType: 'waiver', isKept: true, addedAt: lateWrite }), SUN)).toBe(true)
+  })
+
+  // Audit 2026-12-02: a trade copies `isKept` onto the receiver's new row. Read as "held all season", a
+  // kept player traded after his kickoff counted for the receiver too, and for every earlier week.
+  it('a kept player traded after his game started stays the sender\'s for that week', () => {
+    const traded = T('2026-10-05T12:00:00Z') // Monday, after his Sunday game
+    const sender = row({ playerId: 'k', acquisitionType: 'keeper', isKept: true, droppedAt: traded })
+    const receiver = row({ playerId: 'k', acquisitionType: 'trade', isKept: true, addedAt: traded })
+    expect(heldFromSeasonStart(receiver)).toBe(false)
+    expect(heldAtLock(sender, SUN)).toBe(true)
+    expect(heldAtLock(receiver, SUN)).toBe(false)
+    // Traded before his lock: the receiver's, and only the receiver's.
+    const early = T('2026-10-03T12:00:00Z')
+    expect(heldAtLock({ ...sender, droppedAt: early }, SUN)).toBe(false)
+    expect(heldAtLock({ ...receiver, addedAt: early }, SUN)).toBe(true)
   })
 
   it('a player moved between teams around his lock scores for exactly one of them', () => {

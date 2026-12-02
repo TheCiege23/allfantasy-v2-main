@@ -73,6 +73,24 @@ async function run(options: { dryRun: boolean; limit?: number }) {
   return { ok: true as const, dryRun: options.dryRun, ...regular, postseason, nbaCampusCarryover, bestBallDraftUnfinished }
 }
 
+/** Counts per hold reason, plus the leagues held on an open rookie draft (the stall worth seeing). */
+function summarizeDynastyKickoff(outcomes: Array<{ leagueId: string; action: string; detail: string }>) {
+  const holds: Record<string, number> = {}
+  const draftHeldLeagues: string[] = []
+  let activated = 0
+  for (const o of outcomes) {
+    if (o.action === 'activated') {
+      activated++
+      continue
+    }
+    // Drop the variable tail (a timestamp, a pick count, an error message) so reasons group.
+    const reason = o.detail.split(':')[0]
+    holds[reason] = (holds[reason] ?? 0) + 1
+    if (reason.startsWith('ROOKIE_DRAFT') && draftHeldLeagues.length < 25) draftHeldLeagues.push(`${o.leagueId}:${o.detail}`.slice(0, 160))
+  }
+  return { activated, held: outcomes.length - activated, holds, draftHeldLeagues }
+}
+
 function readOptions(request: Request): { dryRun: boolean; limit?: number } {
   const url = new URL(request.url)
   const limitRaw = Number(url.searchParams.get('limit'))
@@ -126,6 +144,9 @@ export async function GET(request: Request) {
           finalized: r.postseason.finalized,
           held: r.postseason.held,
         },
+        // A dynasty season waiting in `setup` is outside `considered`; without this a stalled one is invisible.
+        dynastyKickoff: summarizeDynastyKickoff(r.dynastyKickoff ?? []),
+        rookieDraftsOpened: (r.rookieDraftsOpened ?? []).filter((o) => o.action === 'opened').length,
         holdReasons: r.outcomes.reduce<Record<string, number>>((acc, o) => {
           if (o.plan.action === 'hold') acc[o.plan.reason] = (acc[o.plan.reason] ?? 0) + 1
           return acc

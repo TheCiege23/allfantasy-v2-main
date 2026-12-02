@@ -9,7 +9,8 @@
  *
  * So when a season reaches kickoff with no rookie draft AND some team holds another team's pick for that year, the
  * draft is created then — exactly as the button does — and, like any open draft, it holds the season until it is
- * run. The commissioner is told. A league with no traded pick for that year starts on time, as before. Once per
+ * run — for two days, after which the roller finishes it by Auto-pick (finishRookieDraftAtKickoff.ts). The
+ * commissioner is told. A league with no traded pick for that year starts on time, as before. Once per
  * season: a draft the commissioner deletes is not re-created, and the season then starts as it always did.
  *
  * Free leagues also open their rookie draft automatically from 2026-12-03 (rookieDraftCalendar.ts), so this is the
@@ -90,10 +91,11 @@ export async function createRookieDraftForTradedPicksAtKickoff(input: {
       userIds: [league.userId],
       category: 'commissioner_alerts',
       type: 'rookie_draft_created_at_kickoff',
-      title: `${name}: the ${input.season.season} rookie draft is open — run it to start the season`,
+      title: `${name}: the ${input.season.season} rookie draft is open. Run it to start the season`,
       body:
         `The season reached week 1 with no rookie draft, and ${traded} traded pick${traded === 1 ? '' : 's'} for it would have been lost. ` +
-        'AllFantasy opened the draft so they count. The season starts once the draft is done.',
+        'AllFantasy opened the draft so they count. The season starts once the draft is done. ' +
+        'If it is not run within 2 days, Auto-pick completes it so the season is not held up.',
       actionHref: `/league/${input.leagueId}?tab=draft`,
       actionLabel: 'Open the draft',
       leagueId: input.leagueId,

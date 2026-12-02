@@ -17,6 +17,7 @@ import {
   type BestBallModeId,
 } from '@/lib/bestball/rules'
 import type { PremiumAdvancedCreateState } from '@/lib/create-league-v2/simple-create'
+import { dynastyDefaultRegularSeasonWeeksFor } from '@/lib/dynasty-core/constants'
 
 /** Wizard-level draft type — superset of Prisma's DraftTypeId to accommodate execution modes. */
 export type WizardDraftType = DraftTypeId | 'team' | 'auto' | 'offline'
@@ -228,24 +229,32 @@ export interface CreateLeagueV2State {
 
 /*
  * NCAAF is 11 regular-season weeks: with its four-team playoff the final lands on week 13, not on
- * conference-championship week 14 (lib/league-defaults/ncaafPlayoffWindow.ts). NBA 20 and NHL/MLB 21 stay as they
- * are on purpose; when those fantasy playoffs should end is an open owner decision.
+ * conference-championship week 14 (lib/league-defaults/ncaafPlayoffWindow.ts).
+ *
+ * NBA, MLB and NHL read the server's own table (`dynastyDefaultRegularSeasonWeeksFor`, from
+ * dailySportSeasonShape.ts: 22 / 23 / 24). The wizard used to say 20 / 21 / 21, so a wizard-made dynasty
+ * league crowned its champion two or three weeks before the sport's regular season ended (owner
+ * delegated the decision 2026-12-02: one source of truth, playoffs finish with the real season).
+ *
+ * SOCCER is 36, not 34: with the wizard's four-team, two-round bracket a 34-week regular season ended in
+ * gameweek 36 and left the last two gameweeks of a 38-gameweek season unplayed. 36 + 2 ends on 38, where
+ * redraft's fitted bracket and the server's own dynasty fallback (35 + a three-round bracket) also end.
  */
 function defaultDynastyBySport(sport: SupportedSport): Pick<DynastySetupState, 'benchCount' | 'irCount' | 'taxiSlotCount' | 'regularSeasonLength' | 'playoffTeamCount' | 'playoffByeCount' | 'startupRosterDepth'> {
   switch (sport) {
     case 'NBA':
-      return { benchCount: 8, irCount: 3, taxiSlotCount: 4, regularSeasonLength: 20, playoffTeamCount: 6, playoffByeCount: 2, startupRosterDepth: 24 }
+      return { benchCount: 8, irCount: 3, taxiSlotCount: 4, regularSeasonLength: dynastyDefaultRegularSeasonWeeksFor('NBA'), playoffTeamCount: 6, playoffByeCount: 2, startupRosterDepth: 24 }
     // 4 taxi spots in every sport (owner 2026-11-30). MLB / NHL keep the deeper bench they got when they had none.
     case 'MLB':
-      return { benchCount: 18, irCount: 4, taxiSlotCount: 4, regularSeasonLength: 21, playoffTeamCount: 6, playoffByeCount: 2, startupRosterDepth: 34 }
+      return { benchCount: 18, irCount: 4, taxiSlotCount: 4, regularSeasonLength: dynastyDefaultRegularSeasonWeeksFor('MLB'), playoffTeamCount: 6, playoffByeCount: 2, startupRosterDepth: 34 }
     case 'NHL':
-      return { benchCount: 13, irCount: 3, taxiSlotCount: 4, regularSeasonLength: 21, playoffTeamCount: 6, playoffByeCount: 2, startupRosterDepth: 26 }
+      return { benchCount: 13, irCount: 3, taxiSlotCount: 4, regularSeasonLength: dynastyDefaultRegularSeasonWeeksFor('NHL'), playoffTeamCount: 6, playoffByeCount: 2, startupRosterDepth: 26 }
     case 'NCAAF':
       return { benchCount: 10, irCount: 2, taxiSlotCount: 4, regularSeasonLength: 11, playoffTeamCount: 4, playoffByeCount: 0, startupRosterDepth: 24 }
     case 'NCAAB':
       return { benchCount: 8, irCount: 2, taxiSlotCount: 4, regularSeasonLength: 16, playoffTeamCount: 4, playoffByeCount: 0, startupRosterDepth: 20 }
     case 'SOCCER':
-      return { benchCount: 9, irCount: 2, taxiSlotCount: 4, regularSeasonLength: 34, playoffTeamCount: 4, playoffByeCount: 0, startupRosterDepth: 24 }
+      return { benchCount: 9, irCount: 2, taxiSlotCount: 4, regularSeasonLength: 36, playoffTeamCount: 4, playoffByeCount: 0, startupRosterDepth: 24 }
     case 'NFL':
     default:
       return { benchCount: 14, irCount: 3, taxiSlotCount: 4, regularSeasonLength: 14, playoffTeamCount: 6, playoffByeCount: 2, startupRosterDepth: 28 }
