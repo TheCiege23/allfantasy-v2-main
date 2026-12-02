@@ -19,7 +19,7 @@ vi.mock('@/lib/prisma', () => ({
         db.events.filter((e) => e.leagueId === where.leagueId && e.eventType === where.eventType && e.metadata.key === where.metadata.equals)),
       create: vi.fn(async ({ data }: { data: (typeof db.events)[number] }) => { db.events.push(data); return data }),
     },
-    roster: { findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) => db.rosters.filter((r) => where.id.in.includes(r.id))) },
+    roster: { findMany: vi.fn(async ({ where }: { where: { id?: { in: string[] } } }) => db.rosters.filter((r) => !where.id || where.id.in.includes(r.id))) },
     league: { findUnique: vi.fn(async () => ({ name: 'Ciege NBA Guilly' })) },
     redraftSeason: { findUnique: vi.fn(async () => ({ leagueId: 'lg1', sport: 'NBA', season: 2026 })) },
   },
@@ -216,25 +216,68 @@ describe('the chop', () => {
     displayNames: { 'r-last': 'Bricklayers' },
     rosterReleaseTiming: 'next_waiver_run',
   }
+  // Everyone takes matchup results unless a test says otherwise.
+  const everyoneOn = vi.fn(async () => ({ notificationPreferences: null }))
 
-  it('tells the chopped team it is out and this week\'s survivors who went — not teams chopped earlier', async () => {
-    expect(await sendChopResultAlerts(chop, { dispatch })).toEqual({ chopped: 1, survived: 3 })
-    const [out, survived] = dispatch.mock.calls.map(([p]) => p)
+  it('tells the chopped team it is out, this week\'s survivors who went, and teams chopped earlier — each once', async () => {
+    expect(await sendChopResultAlerts(chop, { dispatch, loadProfile: everyoneOn })).toEqual({ chopped: 1, survived: 3, spectators: 1 })
+    const [out, survived, reveal] = dispatch.mock.calls.map(([p]) => p)
     expect(out).toMatchObject({ userIds: ['u-last'], type: 'guillotine_chopped', severity: 'high', title: "🪓 You've been chopped — Ciege NBA Guilly" })
     expect(survived.userIds).toEqual(['u-top', 'u-mid', 'u-close'])
     expect(survived.title).toBe('You survived week 5 — Ciege NBA Guilly')
     expect(survived.body).toBe('Bricklayers was chopped. Their players hit waivers at the next waiver run.')
-    expect(survived.userIds).not.toContain('u-gone')
     expect(out.dedupePrefix).toBe('guillotine-chop:lg1:2026:w5:guillotine_chopped')
     expect(survived.dedupePrefix).toBe('guillotine-chop:lg1:2026:w5:guillotine_survived')
-    // Survivors go straight to the released players on the league home; the chopped team to the league.
-    expect(survived).toMatchObject({ actionHref: '/league/lg1#guillotine-chop', actionLabel: 'See the players' })
-    expect(out).toMatchObject({ actionHref: '/league/lg1', actionLabel: 'Open league' })
+    // r-gone was chopped in an earlier week: it still follows the league, so it hears who went — quietly.
+    expect(reveal).toMatchObject({ userIds: ['u-gone'], type: 'guillotine_chop_reveal', severity: 'low', dedupePrefix: 'guillotine-chop:lg1:2026:w5:guillotine_chop_reveal' })
+    // Every one of them links to the Chop page; survivors land on the released players there.
+    expect(survived).toMatchObject({ actionHref: '/league/lg1?tab=guillotine#guillotine-chop', actionLabel: 'See the players' })
+    expect(out).toMatchObject({ actionHref: '/league/lg1?tab=guillotine#guillotine-chop', actionLabel: 'See the chop' })
+    expect(reveal.actionHref).toBe('/league/lg1?tab=guillotine#guillotine-chop')
+  })
+
+  it('names who was chopped and by how much, in every version', async () => {
+    await sendChopResultAlerts({ ...chop, line: { margin: 4.5, survivorName: 'Close Calls' } }, { dispatch, loadProfile: everyoneOn })
+    const [out, survived, reveal] = dispatch.mock.calls.map(([p]) => p)
+    expect(out.body).toBe('Your team had the lowest score in week 5 and is out — 4.5 points behind Close Calls. You can still follow the league to the end.')
+    expect(survived.body).toBe('Bricklayers was chopped, 4.5 points behind Close Calls. Their players hit waivers at the next waiver run.')
+    expect(reveal).toMatchObject({ title: '🪓 Chop night in Ciege NBA Guilly — week 5', body: 'Bricklayers was chopped, 4.5 points behind Close Calls.' })
+    expect(out.meta).toMatchObject({ chopMargin: 4.5 })
+  })
+
+  it('🛑 once per chop: a second call for the same chop sends nothing at all', async () => {
+    await sendChopResultAlerts(chop, { dispatch, loadProfile: everyoneOn })
+    expect(dispatch).toHaveBeenCalledTimes(3)
+    dispatch.mockClear()
+    expect(await sendChopResultAlerts(chop, { dispatch, loadProfile: everyoneOn })).toEqual({ chopped: 0, survived: 0, already: true })
+    expect(dispatch).not.toHaveBeenCalled()
+    // A different chop of the same week (undone and re-run on another team) is told again.
+    expect(await sendChopResultAlerts({ ...chop, choppedRosterIds: ['r-close'] }, { dispatch, loadProfile: everyoneOn })).toMatchObject({ chopped: 1 })
+  })
+
+  it('a manager who switched matchup results off, or muted this league, is not told', async () => {
+    const loadProfile = vi.fn(async (userId: string) => ({
+      notificationPreferences:
+        userId === 'u-mid' ? { categories: { matchup_results: { enabled: false, inApp: true, email: true, sms: false } } }
+          : userId === 'u-gone' ? { leagues: { lg1: { mutedCategories: ['matchup_results'] } } }
+            : null,
+    }))
+    await sendChopResultAlerts(chop, { dispatch, loadProfile })
+    const sentTo = dispatch.mock.calls.flatMap(([p]) => p.userIds)
+    expect(sentTo).toEqual(['u-last', 'u-top', 'u-close'])
+    expect(sentTo).not.toContain('u-mid')
+    expect(sentTo).not.toContain('u-gone')
+  })
+
+  it('control: a league where nobody can be reached sends nothing', async () => {
+    db.rosters = db.rosters.map((r) => ({ ...r, platformUserId: null }))
+    expect(await sendChopResultAlerts(chop, { dispatch, loadProfile: everyoneOn })).toEqual({ chopped: 0, survived: 0, spectators: 0 })
+    expect(dispatch).not.toHaveBeenCalled()
   })
 
   it('a manager chopped with one team and alive with another is told about the chop only', async () => {
     db.rosters.find((r) => r.id === 'r-top')!.platformUserId = 'p-last'
-    await sendChopResultAlerts(chop, { dispatch })
+    await sendChopResultAlerts(chop, { dispatch, loadProfile: everyoneOn })
     expect(dispatch.mock.calls[1][0].userIds).toEqual(['u-mid', 'u-close'])
   })
 })

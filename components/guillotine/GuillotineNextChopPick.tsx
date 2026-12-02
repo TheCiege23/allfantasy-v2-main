@@ -5,19 +5,23 @@ import type { NextChopPickState } from '@/lib/guillotine/nextChopPickStore'
 
 /**
  * "Who's next?" (lib/guillotine/nextChopPick.ts): a chopped manager picks the team the next chop
- * takes; everyone sees the leaderboard. Saved through POST /api/leagues/[id]/guillotine/summary.
+ * takes. Saved through POST /api/leagues/[id]/guillotine/summary. Only a chopped manager sees this card; the
+ * leaderboard is the Ghost league card under the graveyard (./GuillotineGhostLeague.tsx), for everyone.
  */
 export function GuillotineNextChopPick({
   leagueId,
   state: initial,
+  onSaved,
 }: {
   leagueId: string
   state: NextChopPickState | null | undefined
+  /** The saved state, so the Ghost league card under the graveyard shows the new pick too. */
+  onSaved?: (next: NextChopPickState) => void
 }) {
   const [state, setState] = useState(initial ?? null)
   const [choice, setChoice] = useState<string>(initial?.myPick ?? '')
   const [status, setStatus] = useState<{ kind: 'idle' | 'saving' | 'saved' } | { kind: 'error'; message: string }>({ kind: 'idle' })
-  if (!state || (!state.canPick && state.leaderboard.length === 0)) return null
+  if (!state || !state.canPick) return null
 
   const save = async () => {
     if (!state.week || !choice) return
@@ -34,7 +38,10 @@ export function GuillotineNextChopPick({
         setStatus({ kind: 'error', message: d.error ?? 'Could not save your pick. Try again.' })
         return
       }
-      if (d.nextChopPick) setState(d.nextChopPick)
+      if (d.nextChopPick) {
+        setState(d.nextChopPick)
+        onSaved?.(d.nextChopPick)
+      }
       setStatus({ kind: 'saved' })
     } catch {
       setStatus({ kind: 'error', message: 'Could not reach the server. Try again.' })
@@ -94,25 +101,7 @@ export function GuillotineNextChopPick({
         </p>
       ) : null}
 
-      {state.leaderboard.length ? (
-        <table className="mt-4 w-full text-[13px]" data-testid="guillotine-next-chop-board">
-          <caption className="gl-muted mb-2 text-left text-[11px] uppercase tracking-wide">Leaderboard</caption>
-          <thead>
-            <tr className="gl-muted text-left text-[11px] uppercase tracking-wide">
-              <th scope="col" className="py-1 font-semibold">Manager</th>
-              <th scope="col" className="py-1 text-right font-semibold">Called</th>
-            </tr>
-          </thead>
-          <tbody>
-            {state.leaderboard.map((r) => (
-              <tr key={r.rosterId} className={`gl-line border-t ${r.isMe ? 'gl-me' : ''}`} data-testid={`guillotine-next-chop-row-${r.rosterId}`}>
-                <td className="gl-text py-1.5">{r.isMe ? `You · ${r.name}` : r.name}</td>
-                <td className="py-1.5 text-right tabular-nums">{r.correct} of {r.settled}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : null}
+      <p className="gl-muted mt-3 text-[12px]">Your calls and streak are in the Ghost league, under the graveyard.</p>
     </section>
   )
 }
