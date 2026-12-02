@@ -26,9 +26,9 @@ describe('skip waivers from week N', () => {
     expect(at(12)).toContain('are free agents now')
   })
 
-  it('read from the league settings; anything but a whole week from 1 to 30 reads as off', () => {
+  it('read from the league settings; anything but a whole week from 1 to 40 reads as off (a soccer season is 38 weeks)', () => {
     expect(readFreeAgencyFromWeek({ guillotineFreeAgencyFromWeek: 12 })).toBe(12)
-    for (const bad of [0, 31, 2.5, '12', null]) expect(readFreeAgencyFromWeek({ guillotineFreeAgencyFromWeek: bad })).toBeNull()
+    for (const bad of [0, 41, 2.5, '12', null]) expect(readFreeAgencyFromWeek({ guillotineFreeAgencyFromWeek: bad })).toBeNull()
     expect(readFreeAgencyFromWeek(null)).toBeNull()
   })
 

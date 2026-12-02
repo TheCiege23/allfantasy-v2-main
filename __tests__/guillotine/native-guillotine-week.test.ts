@@ -334,6 +334,30 @@ describe('runNativeGuillotineWeek', () => {
     const syncWeekStats = vi.fn(async () => undefined)
     expect((await run(4, { syncWeekStats })).outcome).toBe('chopped')
     expect(syncWeekStats).toHaveBeenCalledWith({ seasonId: 's1', week: 3 })
+    // A fetch that reported nothing proves nothing: the floor stays absolute.
+    expect(m.finalizeRedraftWeek).toHaveBeenNthCalledWith(2, { seasonId: 's1', week: 3, allowProvenNonAppearanceBelowFloor: false })
+  })
+
+  it('🛑 a fresh fetch that returned lines lets the retry excuse starters who provably did not play', async () => {
+    arrange()
+    m.finalizeRedraftWeek
+      .mockResolvedValueOnce({ refusal: 'stat_coverage_below_floor', slate: null })
+      .mockResolvedValueOnce({ refusal: null, finalized: true, slate: { lastStartTime: LAST_KICKOFF } })
+    const syncWeekStats = vi.fn(async () => ({ providerRows: 41, rateLimited: false }))
+    expect((await run(4, { syncWeekStats })).outcome).toBe('chopped')
+    expect(m.finalizeRedraftWeek).toHaveBeenNthCalledWith(2, { seasonId: 's1', week: 3, allowProvenNonAppearanceBelowFloor: true })
+  })
+
+  it('a rate-limited or empty fetch never excuses a missing starter', async () => {
+    for (const reply of [{ providerRows: 41, rateLimited: true }, { providerRows: 0 }]) {
+      arrange()
+      m.finalizeRedraftWeek.mockReset()
+      m.finalizeRedraftWeek.mockResolvedValue({ refusal: 'stat_coverage_below_floor', slate: null })
+      const r = await run(4, { syncWeekStats: vi.fn(async () => reply) })
+      expect(r).toMatchObject({ outcome: 'waiting', week: 3, reason: 'stat_coverage_below_floor' })
+      expect(m.finalizeRedraftWeek).toHaveBeenNthCalledWith(2, { seasonId: 's1', week: 3, allowProvenNonAppearanceBelowFloor: false })
+      expect(m.runElimination).not.toHaveBeenCalled()
+    }
   })
 
   it('🛑 a game missing its box score is backfilled once, and while it stays missing nobody is chopped', async () => {
@@ -410,6 +434,13 @@ describe('runNativeGuillotineWeek', () => {
       expect((await run(4, { syncWeekStats })).outcome).toBe('chopped')
       expect(syncWeekStats).toHaveBeenCalledWith({ seasonId: 's1', week: 3 })
       expect(order.slice(0, 4)).toEqual(['seal', 'sync', 'seal', 'score'])
+    })
+
+    it('the re-seal after a refresh that returned lines may excuse proven non-appearances', async () => {
+      arrange()
+      const r = await run(4, { syncWeekStats: vi.fn(async () => ({ providerRows: 12 })) })
+      expect(r.outcome).toBe('chopped')
+      expect(m.finalizeRedraftWeek).toHaveBeenNthCalledWith(2, { seasonId: 's1', week: 3, allowProvenNonAppearanceBelowFloor: true })
     })
 
     it('waits instead of chopping when the refreshed week will not re-seal', async () => {

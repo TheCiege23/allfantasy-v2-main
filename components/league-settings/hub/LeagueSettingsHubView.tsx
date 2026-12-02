@@ -125,13 +125,19 @@ export type HubViewData = {
 /** Live panels the Commissioner Hub embeds; the fetching owner supplies them, a fixture preview may not. */
 export type HubSlots = {
   /**
-   * Imported league, Commissioner tab (2026-12-02): the switch to AllFantasy, the host link, league health and
-   * Commissioner OS (hub/CommissionerHubExtras). Its presence is what gives an imported league a Commissioner Hub tab.
+   * Imported league, Commissioner tab: "Switch to AllFantasy", at the top where a native league's one-off cards go
+   * (hub/CommissionerHubExtras ImportedSwitchSlot). Its presence is what gives an imported league a Commissioner Hub tab.
    */
   importedCommish?: ReactNode
+  /** Imported league: "Run it on <host>", first of the cards that run the league (hub/CommissionerHubExtras). */
+  importedHost?: ReactNode
+  /** The league's owner: Commissioner OS, a row of the AllFantasy card (hub/CommissionerHubExtras CommissionerOsRow). */
+  commissionerOs?: ReactNode
+  /** AllFantasy league: this week's jobs, inside "Needs you" (hub/WeeklyJobs). One to-do list, not two. */
+  weeklyJobs?: ReactNode
   /** Native league: "Undo the switch to AllFantasy" while that is open (hub/CommissionerHubExtras). */
   nativeUndo?: ReactNode
-  /** Native redraft league: the league-health panel, just before "Needs you" (hub/CommissionerHubExtras). */
+  /** Every league, native or imported: League health, just after "Needs you" (hub/LeagueHealthCard). */
   leagueHealth?: ReactNode
   /**
    * Commissioners: "Waiting to join" (hub/JoinRequestsSlot): invite-link joins held by the Career Level gate and
@@ -354,7 +360,6 @@ export function LeagueSettingsHubView({
   const { t } = tr
   const meta = HUB_KIND_META[data.kind]
   const locked = !data.canEdit
-  const sections = useMemo(() => sectionsFor(tab, data), [tab, data])
   const sportName = sportDisplayName(data.sport)
 
   // Which card a button was pressed in: read on the way down (capture), before the button's own onClick asks
@@ -535,28 +540,6 @@ export function rulesEditorFor(kind: HubKind): string {
 export function seasonsLabel(seasons: number[]): string {
   if (seasons.length <= 2) return seasons.join(' & ')
   return `${Math.min(...seasons)}–${Math.max(...seasons)}`
-}
-
-function sectionsFor(tab: HubTabId, data: HubViewData): Array<{ id: string; label: string }> {
-  const meta = HUB_KIND_META[data.kind]
-  /* An imported league is left on its host platform, so "Leave League" is not offered for one. */
-  if (tab === 'my') {
-    const out = [{ id: 'team', label: 'My Team' }, { id: 'notifications', label: 'Notifications' }]
-    if (!data.importedFrom) out.push({ id: 'leave', label: 'Leave League' })
-    return out
-  }
-  if (tab === 'setup') {
-    const out = [{ id: 'general', label: 'General' }, { id: 'waivers', label: 'Waivers' }]
-    if (data.typeRules === undefined || data.typeRules.length) out.push({ id: 'rules', label: meta.rulesTitle })
-    if (data.afOptions === undefined || data.afOptions.length) out.push({ id: 'afoptions', label: 'AllFantasy options' })
-    out.push({ id: 'notes', label: 'Commish Notes' }, { id: 'roster', label: 'Roster' }, { id: 'scoring', label: 'Scoring' }, { id: 'draft', label: 'Draft' })
-    if (data.canEdit && !data.importedFrom) out.push({ id: 'leaguerules', label: 'Playoffs & divisions' })
-    if (data.isHeadCommissioner && !data.importedFrom) out.push({ id: 'delete', label: 'Delete League' })
-    return out
-  }
-  if (tab === 'members') return [{ id: 'commissioners', label: 'Commissioners' }, { id: 'coowners', label: 'Co-Owners' }, { id: 'managers', label: 'Managers' }, { id: 'invite', label: 'Invite' }]
-  if (tab === 'hub') return [...(data.connected ? [{ id: 'connected', label: 'Connected leagues' }] : []), ...HUB_SECTIONS.map((s) => ({ id: s.id, label: s.label }))]
-  return [{ id: 'history', label: 'League History' }, { id: 'standings', label: 'All-Time Standings' }, { id: 'highs', label: 'High Scores' }, { id: 'corrections', label: 'Stat Corrections' }, { id: 'legend', label: 'League Legend' }]
 }
 
 /* ------------------------------------------------------------ primitives */
@@ -879,19 +862,10 @@ function GroupGrid({ groups, canEdit, busyField, onToggle, onSet }: { groups: Hu
 /* ---------------------------------------------------- Commissioner Hub tab */
 
 /**
- * The Commissioner Hub (owner's page review #16): it replaces the "Commissioner tools" entry. What
- * needs the commissioner comes first; then one card per job, each opening the editor that already
- * does it. Panel ids are League Settings sub-pages (lib/league-settings-home); `commissioner-tools:<view>`
- * opens that sub-page on one of CommissionerControlPanel's views.
+ * The Commissioner Hub (owner's page review #16): it replaces the "Commissioner tools" entry. What needs the
+ * commissioner comes first; then one card per job. Panel ids are League Settings sub-pages (lib/league-settings-home);
+ * `commissioner-tools:<view>` opens that sub-page on one of CommissionerControlPanel's views.
  */
-const HUB_SECTIONS = [
-  { id: 'needs', label: 'Needs you' },
-  { id: 'season', label: 'Season controls' },
-  { id: 'schedule', label: 'Schedule' },
-  { id: 'rivalry', label: 'Rivalry Week' },
-  { id: 'storyline', label: 'League Chimmy' },
-] as const
-
 type HubLink = { label: string; description: string; panel?: string; href?: string; tab?: string; testid: string }
 
 const SEASON_LINKS: HubLink[] = [
@@ -908,6 +882,8 @@ const SCHEDULE_LINKS: HubLink[] = [
 ]
 
 const NO_PLAYOFF_KINDS: ReadonlySet<HubKind> = new Set<HubKind>(['survivor', 'big_brother', 'guillotine'])
+/** Formats with no weekly head-to-head games: the Commissioner Hub draws no schedule or Rivalry Week for them. */
+const NO_MATCHUP_KINDS: ReadonlySet<HubKind> = new Set<HubKind>(['guillotine'])
 const ROOKIE_ORDER_KINDS: ReadonlySet<HubKind> = new Set<HubKind>(['dynasty', 'devy', 'c2c'])
 
 /**
@@ -1256,103 +1232,44 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
   const [groupOpen, setGroupOpen] = useState(false)
   const tasks = data.commissionerTasks
   const count = tasks ? tasks.cards.length + tasks.overflow.length : 0
-  // Redraft's Sleeper layout (owner, 2026-11-28, step 4a): the tools themselves, in Sleeper's order, rather than a
-  // list of links to them — Schedule and Line-ups, Member Settings, Draft — then everything only AllFantasy has.
-  const sleeperLayout = useContext(HubSleeperLayout) && !data.importedFrom
-  // Imported league (2026-12-02): its own extras, then the league page's tabs as rows. Rules stay on the host.
-  if (data.importedFrom) {
-    return (
-      <div data-testid="league-settings-hub-commissioner" data-layout="imported" style={{ display: 'contents' }}>
-        {slots?.importedCommish ?? null}
-        <Card id="tools" title="League tools" sub="Review trades and waivers, run the draft and talk to the league.">
-          <HubLinks links={IMPORTED_TOOL_LINKS(data.leagueId)} cb={cb} />
-        </Card>
-      </div>
-    )
-  }
-  const zombieCard = data.kind === 'zombie' ? (
+  /*
+   * ONE layout for every league (2026-12-02, owner: "all league settings should look exactly the same outside of league
+   * specific changes"). Redraft, Zombie, Survivor, Guillotine and an imported league used to get three different tabs
+   * — tools in place for redraft, rows of links for every other format, a block of its own for an import. Now, in this
+   * order, for all of them:
+   *
+   *   1. one-off cards: connected leagues, undo the switch, waiting to join, the 5 setup decisions, switch to AllFantasy
+   *   2. League health — the league's snapshot leads, as the owner set for every layout (2026-12-02)
+   *   3. Needs you — the one to-do list, this week's format jobs included (hub/WeeklyJobs)
+   *   4. running the league: Schedule, Member Settings, Waivers, Draft in place — or, imported, its host and the
+   *      league page's tabs, since those jobs happen on the host
+   *   5. the format's own card (Survivor island, Zombie, Dynasty tools)
+   *   6. AllFantasy Commissioner, Rivalry Week, League Chimmy
+   *
+   * Only what the league type changes differs; the order and the look do not. Every card is open, as redraft's were.
+   */
+  const imported = Boolean(data.importedFrom)
+  // Guillotine has no head-to-head games — the lowest score is chopped — so there is no schedule to randomize or edit
+  // and no week to pair rivals in (owner, 2026-12-02). Every other format plays matchups.
+  const headToHead = !NO_MATCHUP_KINDS.has(data.kind)
+  const zombieCard = data.kind === 'zombie' && !imported ? (
     <Card id="zombie" title="Zombie" sub="Run the outbreak: the weekly status, updates, overrides and the audit log.">
       <HubLinks links={zombieToolLinks(data.connected?.kind === 'zombie')} cb={cb} />
     </Card>
   ) : null
-  const survivorCard = data.kind === 'survivor' ? (
+  const survivorCard = data.kind === 'survivor' && !imported ? (
     <Card id="survivor" title="Survivor island" sub="Run the game: councils, challenges, exile and the jury.">
       <HubLinks links={survivorToolLinks(data.leagueId)} cb={cb} />
     </Card>
   ) : null
   const dynastyCard = data.dynastyTools ? (
-    <Card id="dynasty" fold={sleeperLayout ? undefined : 'closed'} title="Dynasty tools" sub="Extra drafts, the War Room and league health.">
+    <Card id="dynasty" title="Dynasty tools" sub="Extra drafts, the War Room and league health.">
       <HubLinks links={dynastyToolLinks(data.leagueId)} cb={cb} />
     </Card>
   ) : null
-  const needsCard = (
-    <Card id="needs" title={tasks && count ? `Needs you · ${count}` : 'Needs you'} sub="What needs you in this league, most urgent first.">
-      {tasks === undefined ? (
-        <Loading lines={2} />
-      ) : tasks === null ? (
-        <p className="af-lsh-empty">{t('Could not load what needs you. Try again in a minute.')}</p>
-      ) : count === 0 ? (
-        <p className="af-lsh-empty" data-testid="hub-tasks-empty">{t('Nothing needs you right now.')}</p>
-      ) : (
-        <div className="af-lsh-list">
-          {tasks.cards.map((c) => <TaskRow key={c.id} card={c} />)}
-          {showAll ? tasks.overflow.map((c) => <TaskRow key={c.id} card={c} />) : null}
-          {tasks.overflow.length && !showAll ? (
-            <div className="af-lsh-row">
-              <button type="button" className="af-lsh-btn" data-size="sm" data-variant="ghost" onClick={() => setShowAll(true)}>
-                {t(`Show ${tasks.overflow.length} more`)}
-              </button>
-            </div>
-          ) : null}
-        </div>
-      )}
-    </Card>
-  )
-  if (sleeperLayout) {
-    return (
-      <div data-testid="league-settings-hub-commissioner" data-layout="sleeper" style={{ display: 'contents' }}>
-        {slots?.nativeUndo ?? null}
-        {slots?.joinRequests ?? null}
-        {slots?.setupDecisions ?? null}
-        {/* League health leads, as in every other format (owner, 2026-12-02): the league's snapshot is the first thing a
-            commissioner sees, before the tools. */}
-        {slots?.leagueHealth ?? null}
-        <Card id="schedule" title="Schedule and Line-ups" sub="Randomize the season, or set who plays whom in any week.">
-          <div className="af-lsh-card-body" data-testid="hub-schedule-tools">
-            <ScheduleToolsCard leagueId={data.leagueId} />
-          </div>
-        </Card>
-        <Card id="members" title="Member Settings" sub="Pick a team: lock its roster, edit its lineup and record, add or drop players.">
-          <CommissionerMemberTools leagueId={data.leagueId} onOpenEditor={cb.onOpenEditor} />
-        </Card>
-        <Card id="waiverrun" title="Waivers" sub="Run the waiver pass now instead of waiting for the next scheduled run, or pause claims.">
-          <div className="af-lsh-card-body" data-testid="hub-waiver-run">
-            <CommissionerWaiverControls leagueId={data.leagueId} />
-          </div>
-        </Card>
-        <Card id="draftreset" title="Draft">
-          <ResetDraftAction leagueId={data.leagueId} />
-        </Card>
-        {needsCard}
-        <Card id="afcommish" title="AllFantasy Commissioner" sub="Tools only AllFantasy has.">
-          {/* Lock a roster stays listed here too: inside Member Settings it was not found (owner, 2026-12-01). */}
-          <HubLinks links={SEASON_LINKS.filter((l) => l.testid !== 'hub-edit-lineups')} cb={cb} />
-          <HubLinks links={SCHEDULE_LINKS.filter((l) => l.testid !== 'hub-edit-schedule')} cb={cb} />
-          <HubLinks links={[activityLink(data.leagueId)]} cb={cb} />
-        </Card>
-        {survivorCard}
-        {zombieCard}
-        {dynastyCard}
-        <Card id="rivalry" title="Rivalry Week" sub="Pick a week and pair each team with its biggest rival.">
-          {slots?.rivalryWeek ?? null}
-        </Card>
-        <LeagueChimmyCard cb={cb} slots={slots} />
-      </div>
-    )
-  }
   return (
     // `display: contents` keeps the cards direct items of `.af-lsh-stack`, so they get its gap.
-    <div data-testid="league-settings-hub-commissioner" style={{ display: 'contents' }}>
+    <div data-testid="league-settings-hub-commissioner" data-layout={imported ? 'imported' : 'native'} style={{ display: 'contents' }}>
       {data.connected ? (
         <Card
           id="connected"
@@ -1364,9 +1281,11 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
         </Card>
       ) : null}
       {groupOpen && data.connected ? <ConnectedLeaguesDialog group={data.connected} cb={cb} onClose={() => setGroupOpen(false)} /> : null}
+      {slots?.importedCommish ?? null}
       {slots?.nativeUndo ?? null}
       {slots?.joinRequests ?? null}
       {slots?.setupDecisions ?? null}
+      {/* League health leads (owner, 2026-12-02): the league's snapshot is the first thing a commissioner sees. */}
       {slots?.leagueHealth ?? null}
       <Card id="needs" title={tasks && count ? `Needs you · ${count}` : 'Needs you'} sub="What needs you in this league, most urgent first.">
         {tasks === undefined ? (
@@ -1388,25 +1307,65 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
             ) : null}
           </div>
         )}
+        {slots?.weeklyJobs ?? null}
       </Card>
-      <Card id="season" title="Season controls" sub="Lineups, locks, members and points, for any team.">
-        <HubLinks links={[...SEASON_LINKS, activityLink(data.leagueId)]} cb={cb} />
-      </Card>
+      {imported ? (
+        <>
+          {slots?.importedHost ?? null}
+          <Card id="tools" title="League tools" sub="Review trades and waivers, run the draft and talk to the league.">
+            <HubLinks links={IMPORTED_TOOL_LINKS(data.leagueId)} cb={cb} />
+          </Card>
+        </>
+      ) : (
+        <>
+          {headToHead ? (
+            <Card id="schedule" title="Schedule and Line-ups" sub="Randomize the season, or set who plays whom in any week.">
+              <div className="af-lsh-card-body" data-testid="hub-schedule-tools">
+                <ScheduleToolsCard leagueId={data.leagueId} />
+              </div>
+            </Card>
+          ) : null}
+          <Card id="members" title="Member Settings" sub="Pick a team: lock its roster, edit its lineup and record, add or drop players.">
+            <CommissionerMemberTools leagueId={data.leagueId} onOpenEditor={cb.onOpenEditor} />
+          </Card>
+          <Card id="waiverrun" title="Waivers" sub="Run the waiver pass now instead of waiting for the next scheduled run, or pause claims.">
+            <div className="af-lsh-card-body" data-testid="hub-waiver-run">
+              <CommissionerWaiverControls leagueId={data.leagueId} />
+            </div>
+          </Card>
+          <Card id="draftreset" title="Draft">
+            <ResetDraftAction leagueId={data.leagueId} />
+          </Card>
+        </>
+      )}
       {survivorCard}
       {zombieCard}
       {dynastyCard}
-      {/*
-        Below Season controls, one closed row each (2026-11-25, the simplify pass), as in League Setup:
-        open, the tab was ~2,700px on a phone. "Needs you" and Season controls — the queue and the tools
-        used week to week — stay open; the section chips open what they jump to.
-      */}
-      <Card id="schedule" fold="closed" title="Schedule" sub="Who plays whom each week.">
-        <HubLinks links={SCHEDULE_LINKS} cb={cb} />
-      </Card>
-      <Card id="rivalry" fold="closed" title="Rivalry Week" sub="Pick a week and pair each team with its biggest rival.">
-        {slots?.rivalryWeek ?? <HubLinks links={[{ label: 'Set up Rivalry Week', description: 'Preview the pairs, then apply them to that week.', panel: 'commissioner-tools:edit-schedule', testid: 'hub-rivalry-open' }]} cb={cb} />}
-      </Card>
-      <LeagueChimmyCard cb={cb} slots={slots} fold="closed" />
+      {imported ? (
+        slots?.commissionerOs ? (
+          <Card id="afcommish" title="AllFantasy Commissioner" sub="Tools only AllFantasy has.">
+            {slots.commissionerOs}
+          </Card>
+        ) : null
+      ) : (
+        <Card id="afcommish" title="AllFantasy Commissioner" sub="Tools only AllFantasy has.">
+          {/* Lock a roster stays listed here too: inside Member Settings it was not found (owner, 2026-12-01). */}
+          <HubLinks links={SEASON_LINKS.filter((l) => l.testid !== 'hub-edit-lineups')} cb={cb} />
+          <HubLinks links={SCHEDULE_LINKS.filter((l) => l.testid !== 'hub-edit-schedule')} cb={cb} />
+          <HubLinks links={[activityLink(data.leagueId)]} cb={cb} />
+          {slots?.commissionerOs ?? null}
+        </Card>
+      )}
+      {imported ? null : (
+        <>
+          {headToHead ? (
+            <Card id="rivalry" title="Rivalry Week" sub="Pick a week and pair each team with its biggest rival.">
+              {slots?.rivalryWeek ?? <HubLinks links={[{ label: 'Set up Rivalry Week', description: 'Preview the pairs, then apply them to that week.', panel: 'commissioner-tools:edit-schedule', testid: 'hub-rivalry-open' }]} cb={cb} />}
+            </Card>
+          ) : null}
+          <LeagueChimmyCard cb={cb} slots={slots} />
+        </>
+      )}
     </div>
   )
 }

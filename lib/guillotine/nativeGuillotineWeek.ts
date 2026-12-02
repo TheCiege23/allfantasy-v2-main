@@ -73,13 +73,30 @@ export type NativeGuillotineResult = {
 
 export type NativeGuillotineDeps = {
   now?: () => Date
-  /** Refills a past week's stats when the finalizer refuses it for coverage (same as the sweep). */
+  /**
+   * Refills a past week's stats when the finalizer refuses it for coverage (same as the sweep).
+   * Return what the provider sent, as the sweep's callback does: `providerRows > 0` (and not rate
+   * limited) is what lets the finalizer close a week whose only missing starters provably did not play.
+   */
   syncWeekStats?: (args: { seasonId: string; week: number }) => Promise<unknown>
   /** The week after the league's draft (./draftWeekFloor.ts); injectable for tests. */
   firstChopWeekAfterDraft?: typeof firstChopWeekAfterDraft
 }
 
 const LOCK_TTL_MS = 5 * 60 * 1000
+
+/**
+ * 🛑 THE SAME GATE `finalizeWeekWithRefresh` USES FOR A HEAD-TO-HEAD WEEK, AND THE GUILLOTINE PATH
+ * HAD LEFT IT OUT. Without it the 80% coverage floor is absolute here: a league where more than a
+ * fifth of the starters sit out (injured, inactive, an eliminated-in-spirit manager's stale lineup)
+ * refuses that week forever and nobody is ever chopped. The finalizer still checks each missing
+ * starter against `weekStatEvidence.ts` before writing a zero, so a game the feed never sent keeps
+ * the week open — only a fresh fetch that actually returned lines for this league may unlock it.
+ */
+function freshFetchProvesNonAppearance(sync: unknown): boolean {
+  const s = sync as { providerRows?: unknown; rateLimited?: unknown } | null | undefined
+  return typeof s?.providerRows === 'number' && s.providerRows > 0 && s.rateLimited !== true
+}
 
 /**
  * One week of a native Guilly league (see `runNativeGuillotineWeekOnce`), then the stuck-chop watch
@@ -198,8 +215,12 @@ async function runNativeGuillotineWeekOnce(
     sealed = await finalizeRedraftWeek({ seasonId: season.id, week: w })
     const backfillable = ['stat_coverage_below_floor', 'game_stats_missing', 'game_stats_missing_escalated'].includes(String(sealed.refusal))
     if (backfillable && deps.syncWeekStats) {
-      await deps.syncWeekStats({ seasonId: season.id, week: w })
-      sealed = await finalizeRedraftWeek({ seasonId: season.id, week: w })
+      const backfill = await deps.syncWeekStats({ seasonId: season.id, week: w })
+      sealed = await finalizeRedraftWeek({
+        seasonId: season.id,
+        week: w,
+        allowProvenNonAppearanceBelowFloor: freshFetchProvesNonAppearance(backfill),
+      })
     }
     if (sealed.refusal) return { ...base, outcome: 'waiting', week, reason: sealed.refusal }
   }
@@ -276,14 +297,19 @@ async function runNativeGuillotineWeekOnce(
     if (config.correctionWindow !== 'immediate' && deps.syncWeekStats) {
       for (const w of periodWeekList) {
         let refreshed = false
+        let refresh: unknown
         try {
-          await deps.syncWeekStats({ seasonId: season.id, week: w })
+          refresh = await deps.syncWeekStats({ seasonId: season.id, week: w })
           refreshed = true
         } catch (error) {
           console.error('[native-guillotine] pre-chop stat refresh failed; chopping on the sealed stats', { seasonId: season.id, week: w, error })
         }
         if (refreshed) {
-          const resealed = await finalizeRedraftWeek({ seasonId: season.id, week: w })
+          const resealed = await finalizeRedraftWeek({
+            seasonId: season.id,
+            week: w,
+            allowProvenNonAppearanceBelowFloor: freshFetchProvesNonAppearance(refresh),
+          })
           if (resealed.refusal) return { ...base, outcome: 'waiting', week, reason: `pre_chop_refresh:${resealed.refusal}` }
         }
       }

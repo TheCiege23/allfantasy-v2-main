@@ -65,7 +65,7 @@ const PITCHING: Readonly<Record<string, string>> = {
  * (ip, outs, qs). The games-limits step (lib/redraft/gamesLimits.ts) strips exactly these when an
  * innings limit takes a day's pitching away, so a two-way player keeps his batting line.
  */
-export const MLB_PITCHING_STAT_KEYS: ReadonlySet<string> = new Set([...Object.values(PITCHING), 'ip', 'outs', 'qs'])
+export const MLB_PITCHING_STAT_KEYS: ReadonlySet<string> = new Set([...Object.values(PITCHING), 'ip', 'outs', 'qs', 'gs'])
 /** Pitching fields that score nothing. `IP` is handled separately (converted, then ip + outs). */
 // `player_id` rides in the stored stats as a number (measured on production's 2026 rows) — an id, not a stat.
 const PITCHING_NON_SCORING = new Set(['IBB', 'SB', 'CS', '1B', '2B', '3B', 'E', 'PO', 'pitches', 'strikes', 'player_id'])
@@ -128,6 +128,13 @@ export function normalizeMlbGameStats(raw: unknown): NormalizedGameStats {
       stats.outs = Math.round(ip * 3)
       stats.qs = ip >= 6 && (stats.er ?? 0) <= 3 ? 1 : 0
     }
+    /*
+     * A START, from the provider's own position on the line: `POS: 'S'` is the game's starting pitcher, `'R'` a
+     * reliever — every team-game in the committed live capture carries exactly one 'S' (30 of 30). It scores
+     * nothing by itself; the weekly pitcher-starts limit counts it (lib/redraft/gamesLimits.ts).
+     */
+    const pos = String(source.POS ?? source.position_category ?? '').trim().toUpperCase()
+    if (pos === 'S' || pos === 'R') stats.gs = pos === 'S' ? 1 : 0
   }
 
   return { stats, unmappedKeys }

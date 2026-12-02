@@ -1,7 +1,6 @@
 import 'server-only'
 
 import { prisma } from '@/lib/prisma'
-import { FeatureGateService } from '@/lib/subscription/FeatureGateService'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
 import type { LeagueSport } from '@prisma/client'
 import { DEFAULT_END_WEEK_BY_SPORT, getGuillotineConfig, upsertGuillotineConfig } from './GuillotineLeagueConfig'
@@ -9,6 +8,7 @@ import { resolveGuillotineEndgame } from './endgameRules'
 import { calendarFitMessage, guillotineCalendarFit } from './calendarFit'
 import { DAILY_WAIVER_DAYS, GUILLOTINE_MODE_KEY, readGuillotineMode } from './wipeout'
 import { readGuillotineAdvanced } from './guillotineAdvancedSettings'
+import { leagueHasPaidGuillotineRules } from './guillotinePaidAccess'
 import { DEFAULT_ADVANCED, type GuillotineAdvanced } from './chopSchedule'
 import { hasFirstChopHappened } from './guillotineFirstChopWeek'
 import { normalizeGuillotineRulesPatch, paidFieldsChanged, RULE_DEFAULTS, AI_RECAP_AUTO_KEY, type GuillotineRuleField, type GuillotineRules } from './guillotineRules'
@@ -74,10 +74,7 @@ export type GuillotineRulesView = {
   redemptionLocked?: boolean
 }
 
-export async function viewerCanEditPaidGuillotineRules(userId: string): Promise<boolean> {
-  const access = await new FeatureGateService().evaluateUserFeatureAccess(userId, 'commissioner_automation').catch(() => null)
-  return Boolean(access?.allowed)
-}
+export { leagueHasPaidGuillotineRules } from './guillotinePaidAccess'
 
 export async function readGuillotineRules(leagueId: string, userId: string): Promise<GuillotineRulesView | null> {
   const [config, league] = await Promise.all([
@@ -89,7 +86,7 @@ export async function readGuillotineRules(leagueId: string, userId: string): Pro
   const seasonWeeks = DEFAULT_END_WEEK_BY_SPORT[sport] ?? 18
   const [endgameLocked, canEditPaid, aiRecapAvailable, teamCount] = await Promise.all([
     hasFirstChopHappened(leagueId).catch(() => false),
-    viewerCanEditPaidGuillotineRules(userId),
+    leagueHasPaidGuillotineRules(leagueId),
     hasGuillotineAiRecapPlan(userId).catch(() => false),
     // The same count the calendar check below uses. Never fails the page: 0 simply draws no preview.
     Promise.resolve().then(() => prisma.roster.count({ where: { leagueId } })).then((n) => n ?? 0).catch(() => 0),

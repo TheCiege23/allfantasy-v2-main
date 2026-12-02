@@ -1,6 +1,7 @@
 /**
- * Each sport starts on a specialty format: Survivor during the NBA-only creation pilot,
- * else Guillotine (MLB), else Big Brother (NCAAB, Soccer). Changing sport follows that default
+ * Each sport starts on a specialty format: Survivor during the NBA-only creation pilot, else
+ * Guillotine. Since Guilly opened to all seven sports (2026-12-02) no sport falls through to
+ * Big Brother. Changing sport follows that default
  * until the manager picks a format themselves; after that their pick is kept whenever the new
  * sport allows it.
  */
@@ -20,8 +21,8 @@ import { submitCreateLeagueV2 } from '@/lib/create-league-v2/submit'
 import { validateCreatePayload } from '@/lib/league-creation/canonical/validateCreateLeague'
 
 const EXPECTED: Record<string, string> = {
-  NFL: 'guillotine', NCAAF: 'big_brother', NBA: 'survivor', NHL: 'guillotine',
-  MLB: 'guillotine', NCAAB: 'big_brother', SOCCER: 'big_brother',
+  NFL: 'guillotine', NCAAF: 'guillotine', NBA: 'survivor', NHL: 'guillotine',
+  MLB: 'guillotine', NCAAB: 'guillotine', SOCCER: 'guillotine',
 }
 
 const named = (s: CreateLeagueV2State): CreateLeagueV2State => ({ ...s, name: 'Default League', nameTouched: true, draftScheduleLater: true })
@@ -82,7 +83,7 @@ describe('every sport starts on its specialty default', () => {
     const fresh = freshCreateLeagueState(DEFAULT_V2_STATE)
     const devy = { ...fresh, ...nextStateForLeagueType(fresh, 'devy'), leagueTypeTouched: true }
     expect({ ...devy, ...nextStateForSport(devy, 'NBA') }.leagueType).toBe('survivor')
-    expect({ ...devy, ...nextStateForSport(devy, 'SOCCER') }.leagueType).toBe('big_brother')
+    expect({ ...devy, ...nextStateForSport(devy, 'SOCCER') }.leagueType).toBe('guillotine')
   })
 })
 

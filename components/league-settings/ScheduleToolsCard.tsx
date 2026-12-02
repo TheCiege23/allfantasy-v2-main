@@ -9,7 +9,7 @@
  * is shown as it comes back.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useLanguage } from '@/components/i18n/LanguageProviderClient'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { editableWeeks } from '@/components/league-settings/ScheduleSwapForm'
 import { MAX_SCHEDULE_RANDOMIZATIONS, checkCustomPairs, type CustomPair } from '@/lib/schedule-runtime/customWeeks'
 
@@ -38,7 +38,8 @@ const button = 'min-h-[40px] rounded-lg px-4 text-[12px] font-bold uppercase tra
 const select = 'min-h-[40px] w-full rounded-lg border border-white/10 bg-[#0a1220] px-3 text-[13px] text-white'
 
 export function ScheduleToolsCard({ leagueId, onChanged }: { leagueId: string; onChanged?: () => void }) {
-  const { t } = useLanguage()
+  // Optional: the Commissioner Hub draws this for every league now, and a bare render (a test, a preview) has no provider.
+  const { t } = useOptionalLanguage()
   const [state, setState] = useState<ScheduleState | null>(null)
   const [customWeeks, setCustomWeeks] = useState<number[]>([])
   const [times, setTimes] = useState(5)

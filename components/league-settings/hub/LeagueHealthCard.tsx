@@ -1,22 +1,20 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowRight, ChevronDown } from 'lucide-react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { hubText } from '@/lib/league-settings-hub/hubI18n'
 import { healthSparkline } from '@/lib/league-health/healthMeter'
 import {
   HEALTH_RING_RADIUS,
-  buildCommishChecklist,
-  checklistEmptyReason,
   healthRingDash,
   healthStatusLabel,
   healthSubScoreBars,
   healthTone,
   type CommishHealthSource,
   type CommishHealthSummary,
-  type WeeklyChecklistResponse,
 } from '@/lib/league-media/redraftDeck'
+import { readHealthSummary } from './hubHealthFetch'
 
 /**
  * League health on the Commissioner Hub (2026-12-02) — ONE meter for every league, AllFantasy or imported, every
@@ -26,32 +24,23 @@ import {
  *
  * Same reads, same score as the Decide tab's RedraftCommishHealth, so the two cannot disagree:
  *   /api/commissioner/leagues/:id/health-summary   score, sub-scores, managers to check, `source`
- *   /api/commissioner/leagues/:id/weekly-checklist  this week's jobs (AllFantasy leagues; imported run on the host)
+ *
+ * This week's jobs moved to the hub's "Needs you" card (hub/WeeklyJobs, 2026-12-02), so there is one to-do list;
+ * this card only measures the league.
  *
  * Every problem has somewhere to go: a manager with empty starters gets "Set their lineup" (the hub's own lineup
- * editor, `commissioner-tools:edit-lineups`), every manager gets "Message" (League chat), and each checklist job
- * keeps its link. On an imported league the score says how old its sync is.
+ * editor, `commissioner-tools:edit-lineups`) and every manager gets "Message" (League chat). On an imported league
+ * the score says how old its sync is.
  */
 
 type Props = {
   leagueId: string
-  /** Imported league: no weekly checklist (its jobs happen on the host) and no lineup editor here. */
+  /** Imported league: no lineup editor here (its lineups are set on the host). */
   imported?: boolean
-  currentWeek?: number | null
-  tradeDeadlineWeek?: number | null
   /** Switch the league page to a tab (`league_chat`). */
   onOpenTab?: (tab: string) => void
   /** Open a settings editor by panel id (`commissioner-tools:edit-lineups`). */
   onOpenSettings?: (panel: string) => void
-}
-
-async function getJson<T>(url: string): Promise<T | null> {
-  try {
-    const res = await fetch(url, { cache: 'no-store', credentials: 'same-origin' })
-    return res.ok ? ((await res.json()) as T) : null
-  } catch {
-    return null
-  }
 }
 
 const PLATFORM_LABEL: Record<string, string> = {
@@ -85,13 +74,10 @@ export function healthSourceLine(source: CommishHealthSource | undefined, now: D
   return age ? `Based on your last ${host} sync, ${age}.` : `Based on what we have synced from ${host}.`
 }
 
-const MARK: Record<string, string> = { done: '✓', todo: '!', heads_up: '•' }
-
-export function LeagueHealthCard({ leagueId, imported = false, currentWeek, tradeDeadlineWeek, onOpenTab, onOpenSettings }: Props) {
+export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpenSettings }: Props) {
   const { language } = useOptionalLanguage()
   const t = (s: string) => hubText(language, s, null)
   const [summary, setSummary] = useState<CommishHealthSummary | null | undefined>(undefined)
-  const [checklist, setChecklist] = useState<WeeklyChecklistResponse | null | undefined>(imported ? null : undefined)
   /** The bar whose "why" is open. */
   const [openBar, setOpenBar] = useState<string | null>(null)
   /** Rosters nudged from this card since it loaded (the server's own `nudge: 'sent'` covers earlier ones). */
@@ -101,24 +87,13 @@ export function LeagueHealthCard({ leagueId, imported = false, currentWeek, trad
 
   useEffect(() => {
     let live = true
-    const id = encodeURIComponent(leagueId)
-    void getJson<CommishHealthSummary>(`/api/commissioner/leagues/${id}/health-summary`).then((v) => {
+    void readHealthSummary(leagueId).then((v) => {
       if (live) setSummary(v)
     })
-    if (!imported) {
-      void getJson<WeeklyChecklistResponse>(`/api/commissioner/leagues/${id}/weekly-checklist`).then((v) => {
-        if (live) setChecklist(v)
-      })
-    }
     return () => {
       live = false
     }
-  }, [leagueId, imported])
-
-  const checks = useMemo(
-    () => (imported || checklist === undefined ? [] : buildCommishChecklist({ checklist, currentWeek, tradeDeadlineWeek, language })),
-    [imported, checklist, currentWeek, tradeDeadlineWeek, language],
-  )
+  }, [leagueId])
 
   const score = summary?.score ?? null
   const scored = score && score.available ? score : null
@@ -161,7 +136,6 @@ export function LeagueHealthCard({ leagueId, imported = false, currentWeek, trad
       setNudgeBusy(null)
     }
   }
-  const week = checklist && checklist.applies ? checklist.week : currentWeek ?? null
 
   return (
     <section className="af-lsh-card af-lsh-health" aria-labelledby="af-lsh-health-title" id="af-lsh-health" data-testid="hub-league-health" data-tone={tone}>
@@ -268,37 +242,6 @@ export function LeagueHealthCard({ leagueId, imported = false, currentWeek, trad
           </ul>
         ) : null}
       </div>
-
-      {/* No week to run between seasons: the trade-deadline countdown would read last season's week as this one. */}
-      {imported || offseason ? null : (
-        <div className="af-lsh-health-section" data-testid="hub-health-checklist">
-          <h3>{week ? `${t('Week')} ${week} · ${t('this week')}` : t('This week')}</h3>
-          {checklist === undefined ? (
-            <div className="af-lsh-skeleton" />
-          ) : checks.length === 0 ? (
-            <p className="af-lsh-empty">{t(checklistEmptyReason(checklist))}</p>
-          ) : (
-            <div className="af-lsh-list">
-              {checks.map((c) => (
-                <div className="af-lsh-row af-lsh-health-check" key={c.id} data-status={c.status}>
-                  <span className="af-lsh-health-mark" aria-hidden>{MARK[c.status] ?? '•'}</span>
-                  <span className="af-lsh-row-copy">
-                    <span>{c.title}</span>
-                    {c.detail ? <span>{c.detail}</span> : null}
-                  </span>
-                  {c.href && c.status === 'todo' ? (
-                    <a className="af-lsh-btn" data-size="sm" href={c.href} aria-label={`${t('Open')}: ${c.title}`}>
-                      <ArrowRight size={15} aria-hidden />
-                    </a>
-                  ) : c.meta ? (
-                    <span className="af-lsh-health-meta">{c.meta}</span>
-                  ) : null}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
 
       {summary?.alerts?.length ? (
         <div className="af-lsh-health-section" data-testid="hub-health-alerts">

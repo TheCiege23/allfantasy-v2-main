@@ -42,7 +42,11 @@ vi.mock('@/lib/prisma', () => {
   }
 })
 vi.mock('@/server/services/auditService', () => ({ logAction: async () => ({}) }))
-vi.mock('@/components/i18n/LanguageProviderClient', () => ({ useLanguage: () => ({ t: (k: string) => k, language: 'en' }) }))
+vi.mock('@/components/i18n/LanguageProviderClient', () => ({
+  useLanguage: () => ({ t: (k: string) => k, language: 'en' }),
+  // ScheduleToolsCard reads the optional hook (2026-12-02): the Commissioner Hub draws it for every league.
+  useOptionalLanguage: () => ({ t: (k: string) => k, language: 'en' }),
+}))
 
 import { nflDivisionOf, pairWeek, planRealSchedule, realWeeksFromGames, weekIsLoaded, type GameRow } from '@/lib/league/copyLeagueSchedule'
 import { applyRealSchedule, previewRealSchedule } from '@/lib/league/copyLeagueScheduleService'
