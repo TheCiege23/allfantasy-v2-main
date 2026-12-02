@@ -10,6 +10,16 @@ import { checklistFormat, nativeSeasonPhase } from '@/lib/commissioner/weeklyChe
 import { lineupSetsItself } from '@/lib/guillotine/guillotineBestBall'
 import { readOrphanTeamCounts } from '@/lib/commissioner-workspace/rosterReads'
 import { managersToCheck, type CommishHealthSource, type CommishHealthSummary } from '@/lib/league-media/redraftDeck'
+import type { Prisma } from '@prisma/client'
+import {
+  HEALTH_NUDGES_KEY,
+  healthBarFacts,
+  healthChange,
+  readHealthHistory,
+  readNudges,
+  recentlyNudged,
+  withHealthPoint,
+} from '@/lib/league-health/healthMeter'
 
 /**
  * THE league-health read (2026-12-02): one function behind every place a commissioner sees a league's health —
@@ -84,6 +94,10 @@ export async function buildLeagueHealthSummary(leagueId: string, viewerUserId: s
 
   const snapshot = snapshots.find((s) => s.leagueId === leagueId) ?? null
   const resolved = resolveHubHealthScore({ snapshot, unread: false, activityStale: false, staleDays: 0 })
+  const now = new Date()
+  const history = readHealthHistory(league.settings)
+  // Save this week's point (at most one every 6 days), under the league row lock like every settings writer.
+  if (resolved.available) await saveHealthPoint(leagueId, resolved.data.score, now).catch(() => undefined)
 
   // An unclaimed team is an empty seat, not a quiet manager; the viewer is never told to message themselves.
   const excludeNames = teams
@@ -110,11 +124,146 @@ export async function buildLeagueHealthSummary(leagueId: string, viewerUserId: s
               fairness: snapshot.fairnessScore,
               sustainability: snapshot.sustainabilityScore,
             },
-            // Nothing stores past scores yet; the panel draws no trend line without at least two.
-            history: [],
+            history: history.map((h) => h.score),
+            change: healthChange(history, resolved.data.score, now),
+            why: healthBarFacts(snapshot, { lineupsSetThemselves }),
           }
         : { available: false, reason: resolved.available ? 'Not enough data to score this league yet.' : resolved.reason },
-    managers: managerHealth ? managersToCheck(managerHealth.rows, excludeNames, new Date(), { lineupsSetThemselves }) : [],
+    managers: await withNudgeState(
+      leagueId,
+      native,
+      league.settings,
+      viewerUserId,
+      managerHealth ? managersToCheck(managerHealth.rows, excludeNames, now, { lineupsSetThemselves }) : [],
+      now,
+    ),
     managersRead: Boolean(managerHealth && managerHealth.rows.length > 0),
   }
+}
+
+/* ── Weekly history ───────────────────────────────────────────────────────────────────────────── */
+
+async function updateSettingsLocked(leagueId: string, mutate: (settings: unknown) => Record<string, unknown> | null): Promise<boolean> {
+  return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    await tx.$queryRaw`SELECT id FROM leagues WHERE id = ${leagueId} FOR UPDATE`
+    const row = await tx.league.findUnique({ where: { id: leagueId }, select: { settings: true } })
+    if (!row) return false
+    const next = mutate(row.settings)
+    if (!next) return false
+    await tx.league.update({ where: { id: leagueId }, data: { settings: next as Prisma.InputJsonValue } })
+    return true
+  })
+}
+
+/** Append this week's score when the last stored point is at least 6 days old; otherwise write nothing. */
+export async function saveHealthPoint(leagueId: string, score: number, now: Date): Promise<boolean> {
+  return updateSettingsLocked(leagueId, (settings) => withHealthPoint(settings, score, now))
+}
+
+/* ── Nudges ─────────────────────────────────────────────────────────────────────────────────────── */
+
+/** Roster id → the AllFantasy account that plays it (its manager, or the native roster's own user). */
+async function rosterAccounts(leagueId: string, rosterIds: string[]): Promise<Map<string, string>> {
+  if (rosterIds.length === 0) return new Map()
+  const rosters = await prisma.roster.findMany({
+    where: { leagueId, id: { in: rosterIds } },
+    select: { id: true, managerUserId: true, platformUserId: true },
+  })
+  const candidates = rosters
+    .map((r: { id: string; managerUserId: string | null; platformUserId: string | null }) => ({ id: r.id, userId: r.managerUserId || r.platformUserId || '' }))
+    .filter((r: { userId: string }) => r.userId)
+  const real = await prisma.appUser.findMany({ where: { id: { in: candidates.map((c: { userId: string }) => c.userId) } }, select: { id: true } })
+  const known = new Set(real.map((u: { id: string }) => u.id))
+  return new Map(candidates.filter((c: { userId: string }) => known.has(c.userId)).map((c: { id: string; userId: string }) => [c.id, c.userId]))
+}
+
+async function withNudgeState<T extends { rosterId: string }>(
+  leagueId: string,
+  native: boolean,
+  settings: unknown,
+  viewerUserId: string,
+  cards: T[],
+  now: Date,
+): Promise<Array<T & { nudge?: 'available' | 'sent' | 'unavailable' }>> {
+  // Imported leagues' managers play on the host; "Message" is the action there.
+  if (!native || cards.length === 0) return cards
+  const accounts = await rosterAccounts(leagueId, cards.map((c) => c.rosterId)).catch(() => new Map<string, string>())
+  const nudges = readNudges(settings)
+  return cards.map((c) => {
+    const userId = accounts.get(c.rosterId)
+    if (!userId || userId === viewerUserId) return { ...c, nudge: 'unavailable' as const }
+    return { ...c, nudge: recentlyNudged(nudges, userId, now) ? ('sent' as const) : ('available' as const) }
+  })
+}
+
+export type NudgeResult = { sent: number; alreadyNudged: number; unreachable: number }
+
+/**
+ * "Nudge" from the league-health meter: a notification to each named team's manager that their commissioner is
+ * checking in, with what they are missing (empty starters, or a quiet roster). AllFantasy leagues only, at most
+ * once a day per manager whoever presses it, and never to the commissioner themself. The send is recorded under
+ * the league row lock BEFORE any notification goes out, so two presses cannot both send.
+ */
+export async function nudgeManagers(leagueId: string, viewerUserId: string, rosterIds: string[], now = new Date()): Promise<NudgeResult | null> {
+  const league = await prisma.league.findUnique({
+    where: { id: leagueId },
+    select: { id: true, name: true, platform: true, settings: true, leagueType: true, leagueVariant: true, isDynasty: true, bestBallMode: true, guillotineMode: true },
+  })
+  if (!league || resolveWriteAuthority(league) !== 'NATIVE') return null
+  const ids = [...new Set(rosterIds.filter((id) => typeof id === 'string' && id))].slice(0, 30)
+  const accounts = await rosterAccounts(leagueId, ids)
+  const unreachable = ids.filter((id) => !accounts.get(id) || accounts.get(id) === viewerUserId).length
+
+  let toSend: Array<{ rosterId: string; userId: string }> = []
+  let already = 0
+  await updateSettingsLocked(leagueId, (settings) => {
+    const nudges = readNudges(settings)
+    toSend = []
+    already = 0
+    for (const id of ids) {
+      const userId = accounts.get(id)
+      if (!userId || userId === viewerUserId) continue
+      if (recentlyNudged(nudges, userId, now)) already++
+      else toSend.push({ rosterId: id, userId })
+    }
+    if (toSend.length === 0) return null
+    const next = { ...nudges }
+    for (const t of toSend) next[t.userId] = now.toISOString()
+    const base = settings && typeof settings === 'object' && !Array.isArray(settings) ? (settings as Record<string, unknown>) : {}
+    return { ...base, [HEALTH_NUDGES_KEY]: next }
+  })
+
+  if (toSend.length) {
+    const health = await getLeagueManagerHealth(leagueId).catch(() => null)
+    const lineupsSetThemselves = lineupSetsItself(league)
+    const { dispatchNotification } = await import('@/lib/notifications/NotificationDispatcher')
+    const name = league.name?.trim() || 'your league'
+    await Promise.all(
+      toSend.map(async ({ rosterId, userId }) => {
+        const row = health?.rows.find((r) => r.rosterId === rosterId)
+        const empty =
+          !lineupsSetThemselves && row && row.lineupsSet != null && row.expectedStarters != null ? Math.max(0, row.expectedStarters - row.lineupsSet) : 0
+        try {
+          await dispatchNotification({
+            userIds: [userId],
+            category: 'league_announcements',
+            type: 'league_health_nudge',
+            title: `Your commissioner in ${name} is checking in`,
+            body:
+              empty > 0
+                ? `You have ${empty} empty starter${empty === 1 ? '' : 's'}. Set your lineup so your team scores this week.`
+                : 'It has been a while since your last move. Check your roster, or say hi in league chat.',
+            actionHref: `/league/${leagueId}`,
+            actionLabel: empty > 0 ? 'Set lineup' : 'Open league',
+            leagueId,
+            severity: 'low',
+          })
+        } catch (e) {
+          // The nudge is recorded; a failed send is logged, never retried into a second notification.
+          console.warn('[league-health] nudge failed', e instanceof Error ? e.message : e)
+        }
+      }),
+    )
+  }
+  return { sent: toSend.length, alreadyNudged: already, unreachable }
 }

@@ -1,8 +1,10 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { ChevronDown } from 'lucide-react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { hubText } from '@/lib/league-settings-hub/hubI18n'
+import { healthSparkline } from '@/lib/league-health/healthMeter'
 import {
   HEALTH_RING_RADIUS,
   healthRingDash,
@@ -76,6 +78,12 @@ export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpen
   const { language } = useOptionalLanguage()
   const t = (s: string) => hubText(language, s, null)
   const [summary, setSummary] = useState<CommishHealthSummary | null | undefined>(undefined)
+  /** The bar whose "why" is open. */
+  const [openBar, setOpenBar] = useState<string | null>(null)
+  /** Rosters nudged from this card since it loaded (the server's own `nudge: 'sent'` covers earlier ones). */
+  const [nudged, setNudged] = useState<Set<string>>(() => new Set())
+  const [nudgeBusy, setNudgeBusy] = useState<string | null>(null)
+  const [nudgeNote, setNudgeNote] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
 
   useEffect(() => {
     let live = true
@@ -95,6 +103,39 @@ export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpen
     .filter(Boolean)
     .join(' ')
   const offseason = summary?.phase === 'not_in_season'
+  const trend = scored ? healthSparkline([...(scored.history ?? []), scored.score], 240, 44) : null
+  const change = scored?.change ?? null
+  const nudgeState = (m: { rosterId: string; nudge?: 'available' | 'sent' | 'unavailable' }) =>
+    nudged.has(m.rosterId) ? 'sent' : m.nudge
+  const nudgeable = (summary?.managers ?? []).slice(0, 6).filter((m) => nudgeState(m) === 'available')
+
+  const nudge = async (rosterIds: string[], key: string) => {
+    setNudgeBusy(key)
+    setNudgeNote(null)
+    try {
+      const res = await fetch(`/api/commissioner/leagues/${encodeURIComponent(leagueId)}/health-summary`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rosterIds }),
+      })
+      const body = (await res.json().catch(() => ({}))) as { sent?: number; alreadyNudged?: number; error?: string }
+      if (!res.ok) {
+        setNudgeNote({ tone: 'error', text: body.error || t('That nudge did not send. Try again.') })
+        return
+      }
+      setNudged((prev) => new Set([...prev, ...rosterIds]))
+      const sent = body.sent ?? 0
+      setNudgeNote({
+        tone: 'ok',
+        text: sent > 0 ? (sent === 1 ? t('Nudged 1 manager. They got a notification.') : `${t('Nudged')} ${sent} ${t('managers. They got a notification.')}`) : t('Already nudged today.'),
+      })
+    } catch {
+      setNudgeNote({ tone: 'error', text: t('That nudge did not send. Try again.') })
+    } finally {
+      setNudgeBusy(null)
+    }
+  }
 
   return (
     <section className="af-lsh-card af-lsh-health" aria-labelledby="af-lsh-health-title" id="af-lsh-health" data-testid="hub-league-health" data-tone={tone}>
@@ -108,6 +149,7 @@ export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpen
         {summary === undefined ? (
           <div className="af-lsh-skeleton" style={{ height: 120 }} />
         ) : (
+          <>
           <div className="af-lsh-health-score" data-testid="hub-health-score">
             <svg className="af-lsh-health-ring" width="120" height="120" viewBox="0 0 150 150" role="img" aria-label={scored ? `Health score ${Math.round(scored.score)} out of 100` : 'Health score not available'}>
               <circle className="af-lsh-health-track" cx="75" cy="75" r={HEALTH_RING_RADIUS} fill="none" strokeWidth="14" />
@@ -141,24 +183,82 @@ export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpen
               {sourceLine ? <small data-testid="hub-health-source">{t(sourceLine)}</small> : null}
             </div>
           </div>
+            {scored && (trend || change) ? (
+              <div className="af-lsh-health-trend" data-testid="hub-health-trend">
+                {change && change.change !== 0 ? (
+                  <span className="af-lsh-health-change" data-dir={change.change > 0 ? 'up' : 'down'} data-testid="hub-health-change">
+                    {change.change > 0 ? '↑' : '↓'}
+                    {Math.abs(change.change)} {change.days <= 9 ? t('since last week') : `${t('in')} ${change.days} ${t('days')}`}
+                  </span>
+                ) : change ? (
+                  <span className="af-lsh-health-change" data-dir="flat" data-testid="hub-health-change">{t('No change since last week')}</span>
+                ) : null}
+                {trend ? (
+                  <svg width="240" height="44" viewBox="0 0 240 44" role="img" aria-label={`${t('Health trend from')} ${trend.first} ${t('to')} ${trend.latest}`}>
+                    <polyline className="af-lsh-health-trendline" points={trend.points} fill="none" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />
+                    <circle className="af-lsh-health-trenddot" cx={trend.last.x} cy={trend.last.y} r="4" />
+                  </svg>
+                ) : null}
+              </div>
+            ) : scored ? (
+              <small className="af-lsh-health-firstweek" data-testid="hub-health-trend-soon">{t('The trend line starts next week.')}</small>
+            ) : null}
+          </>
         )}
 
         {bars.length ? (
           <ul className="af-lsh-health-bars" aria-label={t('Sub-scores')} data-testid="hub-health-bars">
-            {bars.map((b) => (
-              <li key={b.key}>
-                <span className="af-lsh-health-bar-head"><span>{t(b.label)}</span><b>{b.value}</b></span>
-                <span className="af-lsh-health-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={b.value} aria-label={b.label}>
-                  <span style={{ width: `${b.value}%` }} />
-                </span>
-              </li>
-            ))}
+            {bars.map((b) => {
+              const facts = scored?.why?.[b.key] ?? []
+              const open = openBar === b.key
+              return (
+                <li key={b.key} data-open={open || undefined}>
+                  <button
+                    type="button"
+                    className="af-lsh-health-bar-btn"
+                    aria-expanded={facts.length ? open : undefined}
+                    disabled={!facts.length}
+                    onClick={() => setOpenBar(open ? null : b.key)}
+                    data-testid={`hub-health-why-${b.key}`}
+                  >
+                    <span className="af-lsh-health-bar-head">
+                      <span>{t(b.label)}{facts.length ? <ChevronDown size={14} aria-hidden className="af-lsh-health-chev" /> : null}</span>
+                      <b>{b.value}</b>
+                    </span>
+                    <span className="af-lsh-health-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={b.value} aria-label={b.label}>
+                      <span style={{ width: `${b.value}%` }} />
+                    </span>
+                  </button>
+                  {open && facts.length ? (
+                    <ul className="af-lsh-health-facts" data-testid={`hub-health-facts-${b.key}`}>
+                      {facts.map((f) => (
+                        <li key={f.text} data-tone={f.tone}>{f.text}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </li>
+              )
+            })}
           </ul>
         ) : null}
       </div>
 
       <div className="af-lsh-health-section" data-testid="hub-health-managers">
-        <h3>{t('Managers to check on')}</h3>
+        <div className="af-lsh-health-section-head">
+          <h3>{t('Managers to check on')}</h3>
+          {!offseason && nudgeable.length >= 2 ? (
+            <button
+              type="button"
+              className="af-lsh-btn"
+              data-size="sm"
+              disabled={nudgeBusy !== null}
+              onClick={() => void nudge(nudgeable.map((m) => m.rosterId), 'all')}
+              data-testid="hub-health-nudge-all"
+            >
+              {nudgeBusy === 'all' ? t('Nudging…') : `${t('Nudge all')} (${nudgeable.length})`}
+            </button>
+          ) : null}
+        </div>
         {summary === undefined ? (
           <div className="af-lsh-skeleton" />
         ) : offseason ? (
@@ -202,7 +302,20 @@ export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpen
                       {t('Set their lineup')}
                     </button>
                   ) : null}
-                  {onOpenTab ? (
+                  {nudgeState(m) === 'available' ? (
+                    <button
+                      type="button"
+                      className="af-lsh-btn"
+                      data-size="sm"
+                      disabled={nudgeBusy !== null}
+                      onClick={() => void nudge([m.rosterId], m.rosterId)}
+                      data-testid="hub-health-nudge"
+                    >
+                      {nudgeBusy === m.rosterId ? t('Nudging…') : t('Nudge')}
+                    </button>
+                  ) : nudgeState(m) === 'sent' ? (
+                    <span className="af-lsh-health-meta" data-testid="hub-health-nudged">{t('Nudged today')}</span>
+                  ) : onOpenTab ? (
                     <button type="button" className="af-lsh-btn" data-size="sm" onClick={() => onOpenTab('league_chat')} data-testid="hub-health-message">
                       {t('Message')}
                     </button>
@@ -210,6 +323,11 @@ export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpen
                 </span>
               </div>
             ))}
+            {nudgeNote ? (
+              <p className="af-lsh-empty" role="status" data-testid="hub-health-nudge-note" style={{ color: nudgeNote.tone === 'error' ? '#fca5a5' : undefined }}>
+                {nudgeNote.text}
+              </p>
+            ) : null}
           </div>
         )}
       </div>
