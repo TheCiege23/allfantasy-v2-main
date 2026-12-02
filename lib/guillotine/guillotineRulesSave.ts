@@ -23,6 +23,7 @@ import { CHOP_LIST_ORDER_KEY, DEFAULT_CHOP_LIST_ORDER, readChopListOrder } from 
 import { FREE_AGENCY_FROM_WEEK_KEY, readFreeAgencyFromWeek } from './freeAgencyFromWeek'
 import { readGuillotineTrades, syncGuillotineTradeClose, writeGuillotineTradeRules } from './guillotineTrades'
 import { readRedemption, REDEMPTION_KEY } from './redemption'
+import { redemptionLocked } from './reentryDraft'
 
 /**
  * Read and save the "League rules" page (rules and tiers in ./guillotineRules.ts).
@@ -68,6 +69,8 @@ export type GuillotineRulesView = {
   teamCount: number
   /** The league's sport: the page's sport-specific suggestions (NFL bye weeks, a college chaos week; ./doubleChopSuggestions.ts). */
   sport: string
+  /** Redemption's re-entry draft has run for its week (./reentryDraft.ts), so the rule is fixed. */
+  redemptionLocked?: boolean
 }
 
 export async function viewerCanEditPaidGuillotineRules(userId: string): Promise<boolean> {
@@ -129,6 +132,7 @@ export async function readGuillotineRules(leagueId: string, userId: string): Pro
     advanced: readAdvanced(settings),
     teamCount,
     sport,
+    redemptionLocked: redemptionLocked(settings, readRedemption(settings)),
   }
 }
 
@@ -192,6 +196,20 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
     }
     if (patch.chopScoring === 'roto' && !current.rotoChopAvailable) {
       return { ok: false, status: 400, error: 'Roto chops are available for basketball, baseball and hockey leagues.', field: 'chopScoring' }
+    }
+  }
+  // Redemption (./redemption.ts) is fixed once its re-entry draft has run (./reentryDraft.ts), and a new comeback week
+  // must be one the chop engine has not already scored — that week's draft could never open.
+  if (patch.redemption !== undefined && JSON.stringify(patch.redemption) !== JSON.stringify(current.rules.redemption)) {
+    const leagueRow = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true } })
+    if (redemptionLocked(leagueRow?.settings, current.rules.redemption)) {
+      return { ok: false, status: 409, error: 'The re-entry draft has already run for this season, so Redemption is fixed.', field: 'redemption' }
+    }
+    if (patch.redemption.enabled && patch.redemption.week != null) {
+      const g = await prisma.guillotineSeason.findFirst({ where: { leagueId }, orderBy: { createdAt: 'desc' }, select: { currentScoringPeriod: true } })
+      if (g && patch.redemption.week <= g.currentScoringPeriod) {
+        return { ok: false, status: 400, error: `Week ${patch.redemption.week} has already been chopped. Choose a later week for Redemption.`, field: 'redemption' }
+      }
     }
   }
   // Redemption (./redemption.ts): the comeback week must sit inside the chop window this league ends up with.
@@ -328,7 +346,7 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
       if (byeDayChanged && byeDay !== undefined) settings[BYE_DAY_KEY] = byeDaySettingFor(byeDay, 1)
       // Off is the default: the key is removed rather than stored (./redemption.ts).
       if (redemptionChanged && redemption) {
-        if (redemption.enabled) settings[REDEMPTION_KEY] = { enabled: true, week: redemption.week, lookbackWeeks: redemption.lookbackWeeks }
+        if (redemption.enabled) settings[REDEMPTION_KEY] = { enabled: true, week: redemption.week, lookbackWeeks: redemption.lookbackWeeks, returningTeams: redemption.returningTeams, pickSeconds: redemption.pickSeconds }
         else delete settings[REDEMPTION_KEY]
       }
       // Points is the default: the key is removed rather than stored.

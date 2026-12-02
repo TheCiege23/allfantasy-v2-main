@@ -23,6 +23,7 @@ import { isRedraftWeekSealed } from '@/lib/redraft/weekSealed'
 import { checkStatCorrectionsForSeason } from '@/lib/stat-corrections/statCorrectionDetector'
 import { rotatingBatch, SCORE_SYNC_BATCH } from '@/lib/redraft/scoreSyncBatch'
 import { runNativeGuillotineWeek } from '@/lib/guillotine/nativeGuillotineWeek'
+import { hasRedemptionSetting } from '@/lib/guillotine/redemption'
 import { applyDueRosterChanges } from '@/lib/guillotine/rosterScheduleApply'
 import { ROSTER_SCHEDULE_KEY } from '@/lib/guillotine/rosterSchedule'
 import { checkGuillotineStatCorrectionsForSeason } from '@/lib/guillotine/statCorrectionHandler'
@@ -515,6 +516,17 @@ async function runRedraftReconciliation() {
       }
       if (guillotine.outcome === 'chopped') guillotineChops += 1
       if (guillotine.outcome !== 'not_guillotine') await checkGuillotineCorrections(season.id)
+      /*
+       * Redemption's re-entry draft (lib/guillotine/reentryDraftRun.ts): once the chop before the redemption week has
+       * landed, the returning team(s) are back in and draft free agents. Only a league with Redemption on pays a read.
+       */
+      if (guillotine.outcome !== 'not_guillotine' && hasRedemptionSetting(season.league?.settings)) {
+        const { runReentryDraftForSeason } = await import('@/lib/guillotine/reentryDraftRun')
+        const reentry = await runReentryDraftForSeason({ seasonId: season.id })
+        if (reentry.outcome === 'opened' || reentry.outcome === 'failed' || reentry.outcome === 'missed') {
+          guillotineOutcomes[`reentry_${reentry.outcome}`] = (guillotineOutcomes[`reentry_${reentry.outcome}`] ?? 0) + 1
+        }
+      }
       /*
        * The chop-zone warning (lib/guillotine/chopAlerts.ts): the week being played is the next one to
        * chop, so about a day before its last game the teams at the bottom are told. Once a week, claimed

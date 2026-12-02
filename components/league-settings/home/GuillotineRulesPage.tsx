@@ -19,7 +19,7 @@ import { calendarFitMessage, guillotineSeasonPreview, type CalendarFitInput } fr
 import { resolveGuillotineEndgame } from '@/lib/guillotine/endgameRules'
 import { RULES_PRESETS, applyRulesPreset, type PresetResult, type RulesPresetId } from '@/lib/guillotine/rulesPresets'
 import { NFL_BYE_HEAVY_WEEKS, applyChaosWeek, applyDoubleChopWeeks, isCollegeSport, suggestDoubleChopWeeks, type ChaosWeekMode } from '@/lib/guillotine/doubleChopSuggestions'
-import { DEFAULT_REDEMPTION, REDEMPTION_LOOKBACK_CHOICES, describeRedemption } from '@/lib/guillotine/redemption'
+import { DEFAULT_REDEMPTION, REDEMPTION_LOOKBACK_CHOICES, REDEMPTION_RETURNING_CHOICES, REENTRY_PICK_SECONDS_CHOICES, describeRedemption } from '@/lib/guillotine/redemption'
 import {
   MAX_ROSTER_CHANGES,
   MAX_SPOTS_PER_CHANGE,
@@ -78,6 +78,8 @@ type RulesView = {
   roster?: RosterScheduleView | null
   /** The league's sport (NFL bye-week suggestion, college chaos week). Absent from an older server: no sport extras. */
   sport?: string
+  /** Redemption's re-entry draft has run (lib/guillotine/reentryDraft.ts): the rule is fixed. */
+  redemptionLocked?: boolean
 }
 
 type SavedParts = { rules: GuillotineRules; advanced: GuillotineAdvanced; firstChopWeek: number; scheduleLines?: string[] }
@@ -835,58 +837,91 @@ export function GuillotineRulesPage({
           </div>
         </Field>
 
-        {/* lib/guillotine/redemption.ts: a second chance for one chopped team. Off by default; free. */}
-        <Field
-          label="Redemption (second chance)"
-          help={`${describeRedemption(redemption)}${redemption.enabled ? ' The Chop page shows who is in line. Bringing the team back is not automatic yet.' : ''}`}
-        >
-          <div className="grid items-end gap-2 sm:grid-cols-3">
-            <select
-              className={inputClass}
-              value={redemption.enabled ? 'on' : 'off'}
-              onChange={(e) =>
-                update({
-                  redemption: e.target.value === 'on'
-                    ? { enabled: true, week: redemptionWeeks.includes(redemption.week ?? -1) ? redemption.week : (redemptionWeeks[Math.floor(redemptionWeeks.length / 2)] ?? null), lookbackWeeks: redemption.lookbackWeeks }
-                    : { ...DEFAULT_REDEMPTION },
-                })
-              }
-              disabled={!redemption.enabled && redemptionWeeks.length === 0}
-              data-testid="guillotine-rules-redemption"
-            >
-              <option value="off">Off</option>
-              <option value="on">On</option>
-            </select>
-            {redemption.enabled ? (
-              <>
-                <label className="text-[11px] text-white/50">Comeback in
-                  <select
-                    className={inputClass}
-                    value={redemption.week ?? ''}
-                    onChange={(e) => update({ redemption: { ...redemption, week: Number(e.target.value) } })}
-                    data-testid="guillotine-rules-redemption-week"
-                  >
-                    {[...new Set([...redemptionWeeks, ...(redemption.week != null ? [redemption.week] : [])])].sort((a, b) => a - b).map((w) => (
-                      <option key={w} value={w}>Week {w}</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="text-[11px] text-white/50">Best total over
-                  <select
-                    className={inputClass}
-                    value={redemption.lookbackWeeks}
-                    onChange={(e) => update({ redemption: { ...redemption, lookbackWeeks: Number(e.target.value) } })}
-                    data-testid="guillotine-rules-redemption-lookback"
-                  >
-                    {REDEMPTION_LOOKBACK_CHOICES.map((n) => (
-                      <option key={n} value={n}>{n === 1 ? 'Its last week' : `Its last ${n} weeks`}</option>
-                    ))}
-                  </select>
-                </label>
-              </>
-            ) : null}
+        {/*
+          lib/guillotine/redemption.ts + reentryDraftRun.ts: Redemption with a re-entry draft. Off by default; free.
+          The best chopped team(s) come back after the chop before the chosen week and draft free agents.
+        */}
+        <Toggle
+          label="Redemption: re-entry draft"
+          help={
+            view.redemptionLocked
+              ? `Fixed for this season: the re-entry draft has run. ${describeRedemption(redemption)}`
+              : redemption.enabled
+                ? `${describeRedemption(redemption)} They pick in the re-entry draft room; when the pick clock runs out, the best player for the roster is picked for them.`
+                : 'Off. A chopped team stays chopped. On: chopped teams get a second chance through a re-entry draft of free agents.'
+          }
+          helpTestId="guillotine-rules-redemption-help"
+          checked={redemption.enabled}
+          disabled={view.redemptionLocked === true || (!redemption.enabled && redemptionWeeks.length === 0)}
+          onChange={(on) =>
+            update({
+              redemption: on
+                ? {
+                    ...redemption,
+                    enabled: true,
+                    week: redemptionWeeks.includes(redemption.week ?? -1) ? redemption.week : (redemptionWeeks[Math.floor(redemptionWeeks.length / 2)] ?? null),
+                  }
+                : { ...DEFAULT_REDEMPTION },
+            })
+          }
+          testId="guillotine-rules-redemption"
+        />
+        {redemption.enabled ? (
+          <div className="grid items-end gap-2 sm:grid-cols-2 lg:grid-cols-4" data-testid="guillotine-rules-redemption-options">
+            <label className="text-[11px] text-white/50">Comeback in
+              <select
+                className={inputClass}
+                value={redemption.week ?? ''}
+                disabled={view.redemptionLocked === true}
+                onChange={(e) => update({ redemption: { ...redemption, week: Number(e.target.value) } })}
+                data-testid="guillotine-rules-redemption-week"
+              >
+                {[...new Set([...redemptionWeeks, ...(redemption.week != null ? [redemption.week] : [])])].sort((a, b) => a - b).map((w) => (
+                  <option key={w} value={w}>Week {w}</option>
+                ))}
+              </select>
+            </label>
+            <label className="text-[11px] text-white/50">Teams coming back
+              <select
+                className={inputClass}
+                value={redemption.returningTeams}
+                disabled={view.redemptionLocked === true}
+                onChange={(e) => update({ redemption: { ...redemption, returningTeams: Number(e.target.value) } })}
+                data-testid="guillotine-rules-redemption-returning"
+              >
+                {REDEMPTION_RETURNING_CHOICES.map((n) => (
+                  <option key={n} value={n}>{n === 1 ? '1 team' : `${n} teams`}</option>
+                ))}
+              </select>
+            </label>
+            <label className="text-[11px] text-white/50">Best total over
+              <select
+                className={inputClass}
+                value={redemption.lookbackWeeks}
+                disabled={view.redemptionLocked === true}
+                onChange={(e) => update({ redemption: { ...redemption, lookbackWeeks: Number(e.target.value) } })}
+                data-testid="guillotine-rules-redemption-lookback"
+              >
+                {REDEMPTION_LOOKBACK_CHOICES.map((n) => (
+                  <option key={n} value={n}>{n === 1 ? 'Its last week' : `Its last ${n} weeks`}</option>
+                ))}
+              </select>
+            </label>
+            <label className="text-[11px] text-white/50">Pick clock
+              <select
+                className={inputClass}
+                value={redemption.pickSeconds}
+                disabled={view.redemptionLocked === true}
+                onChange={(e) => update({ redemption: { ...redemption, pickSeconds: Number(e.target.value) } })}
+                data-testid="guillotine-rules-redemption-clock"
+              >
+                {REENTRY_PICK_SECONDS_CHOICES.map((sec) => (
+                  <option key={sec} value={sec}>{sec < 120 ? '1 minute' : `${sec / 60} minutes`}</option>
+                ))}
+              </select>
+            </label>
           </div>
-        </Field>
+        ) : null}
 
         {/* lib/guillotine/freeAgencyFromWeek.ts: only matters while chops go to waivers. */}
         {rules.rosterReleaseTiming !== 'immediate' ? (

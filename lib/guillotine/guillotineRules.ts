@@ -19,8 +19,8 @@
  *   periodWeeks           nativeGuillotineWeek → which weeks chop and how many weeks a score adds (./eliminationPeriods.ts)
  *   chopScoring           nativeGuillotineWeek → a chop decided by fantasy points or by roto over the period (./rotoChop.ts)
  *   byeDay                scoringEngine + nativeGuillotineWeek + the waiver hold → a day after each chop that counts for no one (./byeDay.ts)
- *   redemption            ⚠ NOT yet read by the engine: only the planner (./redemption.ts) and the Chop page, which say who
- *                         would return. Both pages say plainly that the comeback itself is not automatic yet.
+ *   redemption            score-sync → the re-entry draft (./reentryDraftRun.ts): after the chop before the redemption week,
+ *                         the chopped team(s) with the best last-N totals (./redemption.ts) return and draft free agents
  *
  * components/league/GuillotineFormatTab.tsx used to list ~25 settings, most of which nothing read
  * (AI toggles, "Chop Clock", "FAAB visible"…) and whose save always failed. It was deleted rather
