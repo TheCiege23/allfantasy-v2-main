@@ -65,7 +65,12 @@ const WEEK_ICON: Record<string, string> = {
 }
 
 /** Commissioner Survivor settings (survivor-core handoff §2, SurvivorSettings). English and Spanish. */
-export function SurvivorSettingsScreen({ leagueId, backHref }: { leagueId: string; backHref: string }) {
+/**
+ * `embedded` (2026-12-02): drawn inside its card on the league's Settings page (hub/InlineSettingsEditor
+ * `survivor-rules`), the one settings page every format shares, so no back link and no full-page height. `section`
+ * (`idols`, `tribal`…) scrolls to that part once loaded, for links like League Setup's "Idols".
+ */
+export function SurvivorSettingsScreen({ leagueId, backHref, embedded = false, section = null }: { leagueId: string; backHref?: string; embedded?: boolean; section?: string | null }) {
   const [state, setState] = useState<ScreenState | null>(null)
   const [draft, setDraft] = useState<SurvivorSettingsForm | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -92,6 +97,12 @@ export function SurvivorSettingsScreen({ leagueId, backHref }: { leagueId: strin
   }, [leagueId, t.loadFailed])
 
   useEffect(() => { void load() }, [load])
+  // A link to one part (League Setup's "Idols" opens `survivor-rules:idols`): scroll there once it has loaded.
+  const loaded = state != null
+  useEffect(() => {
+    if (!loaded || !section) return
+    document.getElementById(`svt-${section}`)?.scrollIntoView({ block: 'start' })
+  }, [loaded, section])
 
   const changed = useMemo(() => (state && draft ? changedSettingsKeys(state.form, draft) : []), [state, draft])
   // Validation errors follow League.language (the API's `language`), like the server's 422 message.
@@ -157,9 +168,9 @@ export function SurvivorSettingsScreen({ leagueId, backHref }: { leagueId: strin
   ]
   const navLabel = (s: (typeof SECTIONS)[number]) => s.id === 'svt-prizes' ? extrasText.prizesHeading : s.id === 'svt-rules' ? extrasText.rulesHeading : s.id === 'svt-side-games' ? sideText.cardTitle : s.nav ? t[s.nav] : s.id
 
-  return <div className="svk" style={{ minHeight: '100vh' }} data-testid="survivor-settings-screen">
+  return <div className="svk" style={embedded ? undefined : { minHeight: '100vh' }} data-testid="survivor-settings-screen" data-embedded={embedded || undefined}>
     <header className="svk-head">
-      <Link href={backHref} className="svk-btn svk-btn-icon" aria-label={t.back}><ChevronLeft size={18} aria-hidden /></Link>
+      {embedded || !backHref ? null : <Link href={backHref} className="svk-btn svk-btn-icon" aria-label={t.back}><ChevronLeft size={18} aria-hidden /></Link>}
       <div className="svk-grow">
         <h1>{t.title}</h1>
         <p className="svk-head-sub">{state.leagueName} · {t.commissioner} · {state.locks.draftStarted ? t.subLocked : t.subOpen}</p>

@@ -13,6 +13,7 @@ import { CommissionerRosterMovesEditor } from '@/components/league-settings/hub/
 import { GuillotineRulesPage } from '@/components/league-settings/home/GuillotineRulesPage'
 import { PirateRulesEditor } from '@/components/league-settings/home/PirateRulesEditor'
 import { SurvivorTribesPanel } from '@/app/league/[leagueId]/components/settings/survivor/SurvivorTribesPanel'
+import { SurvivorSettingsScreen } from '@/components/survivor/SurvivorSettingsScreen'
 import { getGuillotineSportConfig } from '@/lib/guillotine/sportConfig'
 // Every editor here is styled by the old settings page's `af-core` / `af-league-admin` sheets; the hub maps their tokens.
 import '@/components/core-app/af-core.css'
@@ -56,6 +57,7 @@ const INLINE_SUB_PAGES: ReadonlySet<SettingsSubPageId> = new Set<SettingsSubPage
   'guillotine-chop-rules',
   'pirate-rules',
   'survivor-tribes',
+  'survivor-rules',
 ])
 
 /** The sub-page a hub panel id opens in place, or null when it keeps its old route (a modal, a format page). */
@@ -113,7 +115,10 @@ export function InlineSettingsEditor({ ctx, panel: rawPanel }: { ctx: SubPanelCo
     const profile = getGuillotineSportConfig(String(ctx.league.sport ?? 'NFL'))
     body = <GuillotineRulesPage leagueId={leagueId} chopLabel={profile?.chopLabel ?? null} waiverLabel={profile?.waiverLabel ?? null} />
   } else if (id === 'pirate-rules') body = <PirateRulesEditor leagueId={leagueId} />
-  else if (id === 'survivor-tribes') body = <SurvivorTribesPanel leagueId={leagueId} canEdit={ctx.isCommissioner} hasAfCommissionerSub={hasAfCommissionerSub} />
+  else if (id === 'survivor-rules') {
+    // Survivor's whole rule set (2026-12-02), the screen that lived at /survivor/[id]/settings, drawn in its card.
+    body = <SurvivorSettingsScreen leagueId={leagueId} embedded section={view} />
+  } else if (id === 'survivor-tribes') body = <SurvivorTribesPanel leagueId={leagueId} canEdit={ctx.isCommissioner} hasAfCommissionerSub={hasAfCommissionerSub} />
   else if (id === 'commissioner-tools' && teamId && (view === 'add-players' || view === 'drop-players')) {
     body = <CommissionerRosterMovesEditor leagueId={leagueId} teamId={teamId} mode={view === 'add-players' ? 'add' : 'drop'} />
   } else if (id === 'commissioner-tools') {

@@ -59,7 +59,7 @@ describe('no editor is left to the old settings screen', () => {
   })
 
   it('the format pages are among them, and old ids and views still resolve', () => {
-    for (const id of ['guillotine-rules', 'guillotine-first-chop', 'guillotine-chop-rules', 'pirate-rules', 'survivor-tribes']) {
+    for (const id of ['guillotine-rules', 'guillotine-first-chop', 'guillotine-chop-rules', 'pirate-rules', 'survivor-tribes', 'survivor-rules']) {
       expect(inlineSubPageFor(id)).toBe(id)
     }
     expect(inlineSubPageFor('commissioner-tools:edit-schedule')).toBe('commissioner-tools')
