@@ -60,6 +60,30 @@ describe('the pool', () => {
   })
 })
 
+describe('the expansion pool (lib/redraft/offseason/dynastyExpansion.ts)', () => {
+  it('🛑 every free agent but this year\'s rookies: the rookies are the rookie draft\'s', async () => {
+    m.pool.mockImplementation(async (_id: string, opts: { modeOverride: { playerPool: string } }) =>
+      opts.modeOverride.playerPool === 'rookies_only'
+        ? { entries: [{ playerId: 'rook', name: 'Rook', position: 'WR', team: null }] }
+        : { entries: [
+            { playerId: 'vet1', name: 'Vet One', position: 'RB', team: 'DAL' },
+            { playerId: 'rook', name: 'Rook', position: 'WR', team: null },
+            { playerId: 'vet2', name: 'Vet Two', position: 'QB', team: 'KC' },
+          ] })
+    const assets = await buildSupplementalPool('L', { pool: 'expansion' })
+    expect(assets.map((a) => a.playerId)).toEqual(['vet1', 'vet2'])
+    expect(m.pool).toHaveBeenCalledWith('L', expect.objectContaining({ modeOverride: { draftModeLabel: 'supplemental', playerPool: 'veterans_only' } }))
+  })
+
+  it('keeps to the limit after the rookies come off', async () => {
+    m.pool.mockImplementation(async (_id: string, opts: { modeOverride: { playerPool: string } }) =>
+      opts.modeOverride.playerPool === 'rookies_only'
+        ? { entries: [] }
+        : { entries: Array.from({ length: 8 }, (_, i) => ({ playerId: `v${i}`, name: `V${i}`, position: 'RB', team: null })) })
+    expect(await buildSupplementalPool('L', { pool: 'expansion', limit: 3 })).toHaveLength(3)
+  })
+})
+
 describe('a pick adds the free agent to the team at once', () => {
   it('creates the roster row on the bench, marked as a supplemental pick', async () => {
     const out = await settleNativeClaimAtPick(db, { leagueId: 'L', asset: fa('r1'), claimerRosterId: 'aces' })
@@ -94,26 +118,39 @@ describe('completion', () => {
 })
 
 describe('POST /api/leagues/[leagueId]/supplemental-draft', () => {
-  async function loadRoute(opts: { native?: boolean } = {}) {
+  async function loadRoute(opts: { native?: boolean; entitled?: boolean; expansion?: string[]; rosters?: Array<{ id: string; platformUserId: string }> } = {}) {
     vi.resetModules()
     const create = vi.fn(async () => ({ id: 'D' }))
-    vi.doMock('@/lib/subscription/requireEntitlement', () => ({ requireEntitlement: vi.fn(async () => 'commish') }))
+    const pool = vi.fn(async () => [fa('r1'), fa('r2')])
+    const { NextResponse } = await import('next/server')
+    vi.doMock('@/lib/subscription/requireEntitlement', () => ({
+      requireEntitlement: vi.fn(async () => (opts.entitled === false ? NextResponse.json({ error: 'AF Commissioner' }, { status: 402 }) : 'commish')),
+    }))
+    vi.doMock('next-auth', () => ({ getServerSession: vi.fn(async () => ({ user: { id: 'commish' } })) }))
+    vi.doMock('@/lib/auth', () => ({ authOptions: {} }))
     vi.doMock('@/lib/league/commissionerAccess', () => ({ canCommissionerAct: vi.fn(async () => true) }))
     vi.doMock('@/lib/dispersal-draft/dynastyEligibility', () => ({ isDispersalDraftDynastyEligible: () => true }))
     vi.doMock('@/lib/dispersal-draft/nativeDispersal', () => ({ isNativeDispersalLeague: vi.fn(async () => opts.native !== false) }))
-    vi.doMock('@/lib/dispersal-draft/supplementalPool', () => ({ buildSupplementalPool: vi.fn(async () => [fa('r1'), fa('r2')]) }))
+    vi.doMock('@/lib/dispersal-draft/supplementalPool', () => ({ buildSupplementalPool: pool }))
     vi.doMock('@/lib/dispersal-draft/DispersalDraftEngine', () => ({
       DispersalDraftEngine: { getActiveDraftForLeague: vi.fn(async () => null), createDraft: create },
     }))
     vi.doMock('@/lib/prisma', () => ({
       prisma: {
-        league: { findUnique: vi.fn(async () => ({ id: 'L', isDynasty: true, leagueVariant: null, leagueType: 'dynasty', settings: {} })) },
-        roster: { findMany: vi.fn(async () => [{ id: 'a', platformUserId: 'u-a' }, { id: 'b', platformUserId: 'u-b' }, { id: 'o', platformUserId: 'orphan-o' }]) },
+        league: { findUnique: vi.fn(async () => ({
+          id: 'L', isDynasty: true, leagueVariant: null, leagueType: 'dynasty', season: 2027,
+          settings: opts.expansion ? { dynasty_expansion: { season: 2027, rosterIds: opts.expansion } } : {},
+        })) },
+        roster: { findMany: vi.fn(async (args?: { where?: { id?: { in?: string[] } } }) => {
+          const all = opts.rosters ?? [{ id: 'a', platformUserId: 'u-a' }, { id: 'b', platformUserId: 'u-b' }, { id: 'o', platformUserId: 'orphan-o' }]
+          const only = args?.where?.id?.in
+          return only ? all.filter((r) => only.includes(r.id)) : all
+        }) },
       },
     }))
     const { POST } = await import('@/app/api/leagues/[leagueId]/supplemental-draft/route')
     const post = (body: unknown) => POST(new Request('http://x', { method: 'POST', body: JSON.stringify(body) }) as never, { params: Promise.resolve({ leagueId: 'L' }) })
-    return { post, create }
+    return { post, create, pool }
   }
 
   it('creates a supplemental draft: worst record first, the chosen rounds, every managed team, the free-agent pool', async () => {
@@ -130,5 +167,41 @@ describe('POST /api/leagues/[leagueId]/supplemental-draft', () => {
     const imported = await loadRoute({ native: false })
     expect((await imported.post({ rounds: 2 })).status).toBe(400)
     expect(imported.create).not.toHaveBeenCalled()
+  })
+
+  describe('kind: expansion', () => {
+    const NEW = [{ id: 'x1', platformUserId: 'u-x1' }, { id: 'x2', platformUserId: 'u-x2' }]
+    const OLD = [{ id: 'a', platformUserId: 'u-a' }, { id: 'b', platformUserId: 'u-b' }]
+
+    it('🛑 only the new teams draft, random order, up to 30 rounds, the expansion pool — and it is free', async () => {
+      const { post, create, pool } = await loadRoute({ entitled: false, expansion: ['x1', 'x2'], rosters: [...OLD, ...NEW] })
+      const res = await post({ kind: 'expansion', rounds: 20 })
+      expect(res.status, await res.clone().text()).toBe(200)
+      expect(create).toHaveBeenCalledWith(expect.objectContaining({
+        scenario: 'supplemental', orderMode: 'randomized', rounds: 20, participantRosterIds: ['x1', 'x2'], expansion: true,
+      }), 'commish')
+      expect(pool).toHaveBeenCalledWith('L', expect.objectContaining({ pool: 'expansion' }))
+    })
+
+    it('a supplemental draft still needs AF Commissioner', async () => {
+      const { post, create } = await loadRoute({ entitled: false })
+      expect((await post({ rounds: 2 })).status).toBe(402)
+      expect(create).not.toHaveBeenCalled()
+    })
+
+    it('every new team needs a manager first; one new team signs free agents; past 30 rounds is refused', async () => {
+      const open = await loadRoute({ expansion: ['x1', 'x2'], rosters: [...OLD, NEW[0]!, { id: 'x2', platformUserId: 'open-slot-L-6' }] })
+      const res = await open.post({ kind: 'expansion', rounds: 10 })
+      expect(res.status).toBe(400)
+      expect((await res.json()).error).toMatch(/1 of the 2 new teams has no manager yet/)
+      expect(open.create).not.toHaveBeenCalled()
+
+      const one = await loadRoute({ expansion: ['x1'], rosters: [...OLD, NEW[0]!] })
+      const single = await one.post({ kind: 'expansion', rounds: 10 })
+      expect(single.status).toBe(400)
+      expect((await single.json()).error).toMatch(/single new team adds its players from free agency/)
+
+      expect((await (await loadRoute({ expansion: ['x1', 'x2'], rosters: [...OLD, ...NEW] })).post({ kind: 'expansion', rounds: 31 })).status).toBe(400)
+    })
   })
 })

@@ -13,7 +13,7 @@ import { isOrphanPlatformUserId } from '@/lib/orphan-ai-manager/orphanRosterReso
 
 import { buildAssetPoolFromRosters } from './assetPoolBuilder'
 import { applyNativeDispersal, isNativeDispersalLeague, settleNativeClaimAtPick, worstFirstDispersalOrder } from './nativeDispersal'
-import { DispersalPickError, type DispersalAsset, type DispersalDraftConfig, type DispersalDraftState } from './types'
+import { DispersalPickError, EXPANSION_DRAFT_MAX_ROUNDS, type DispersalAsset, type DispersalDraftConfig, type DispersalDraftState } from './types'
 
 /**
  * The dispersal draft's own delegates. These were `any` while the models were missing from
@@ -384,7 +384,7 @@ export class DispersalDraftEngine {
 
     // A supplemental draft runs the rounds the commissioner chose; a dispersal runs until its pool is gone.
     const { totalRounds, picksPerRound } = supplemental
-      ? { totalRounds: Math.max(1, Math.min(10, Math.floor(config.rounds ?? 2))), picksPerRound: baseOrder.length }
+      ? { totalRounds: Math.max(1, Math.min(config.expansion ? EXPANSION_DRAFT_MAX_ROUNDS : 10, Math.floor(config.rounds ?? 2))), picksPerRound: baseOrder.length }
       : computeRoundsPicksPerRound(assets, baseOrder.length)
     const draftOrder = buildLinearDraftOrder(baseOrder, totalRounds)
     const draftTypeStored =
