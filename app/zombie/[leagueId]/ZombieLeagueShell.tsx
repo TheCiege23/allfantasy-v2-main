@@ -7,7 +7,6 @@ import { usePathname } from 'next/navigation'
 import { useEffect, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { AlertTriangle, Bell, RadioTower, ShieldAlert, Skull, Sparkles } from 'lucide-react'
-import { CommissionerSettingsModal } from '@/app/league/[leagueId]/components/CommissionerSettingsModal'
 import { useLanguage } from '@/components/i18n/LanguageProviderClient'
 
 type ZombiePendingSitOutResponse = {
@@ -61,7 +60,6 @@ export default function ZombieLeagueShell({
   const currentPath = pathname ?? ''
   const [meta, setMeta] = useState<ZMeta | null>(null)
   const [moreOpen, setMoreOpen] = useState(false)
-  const [opsOpen, setOpsOpen] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [submittingDecision, setSubmittingDecision] = useState<'yes' | 'no' | null>(null)
   const [notificationError, setNotificationError] = useState<string | null>(null)
@@ -144,11 +142,14 @@ export default function ZombieLeagueShell({
         : t('zombie.shell.ready')
   const dangerStateLabel = hordeCount > survivorCount ? t('zombie.shell.escalating') : t('zombie.shell.contained')
 
-  function openOps(event?: { currentTarget: HTMLElement }) {
+  /*
+   * "Commissioner" is the league's Commissioner Hub (2026-12-02), the one every format shares: its Zombie card runs
+   * the week (status, updates, overrides, audit) and League Setup holds the Zombie rules. It opened a separate
+   * settings pop-up here (CommissionerSettingsModal), which looked like no other league's settings.
+   */
+  function openOps() {
     if (!showComm) return
-    // Safari does not focus a clicked button; the modal needs its trigger to restore focus on close.
-    event?.currentTarget.focus()
-    setOpsOpen(true)
+    window.location.assign(`/league/${encodeURIComponent(leagueId)}?view=commissioner`)
   }
 
   async function refreshMeta() {
@@ -312,7 +313,7 @@ export default function ZombieLeagueShell({
                 onClick={openOps}
                 className={clsx(
                   'flex items-center justify-between rounded-xl px-3 py-2.5 text-[13px] transition-colors',
-                  opsOpen ? 'bg-amber-500/15 text-amber-100' : 'text-white/55 hover:bg-white/[0.06] hover:text-white/90',
+                  'text-white/55 hover:bg-white/[0.06] hover:text-white/90',
                 )}
                 data-testid={`zombie-nav-${n.key}`}
               >
@@ -546,7 +547,6 @@ export default function ZombieLeagueShell({
           {children}
         </main>
       </div>
-      {showComm ? <CommissionerSettingsModal leagueId={leagueId} isOpen={opsOpen} onClose={() => setOpsOpen(false)} /> : null}
     </div>
   )
 }
