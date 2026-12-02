@@ -127,8 +127,10 @@ export function buildWeeklyStoryline(input: {
   }
 }
 
-const teamName = (r: { teamName: string | null; ownerName: string | null } | null | undefined) =>
+/** The name a story calls a team by: its team name, else its manager's. Shared with the playoff story. */
+export const storyTeamName = (r: { teamName: string | null; ownerName: string | null } | null | undefined) =>
   r?.teamName?.trim() || r?.ownerName?.trim() || 'A team'
+const teamName = storyTeamName
 
 /**
  * Write the storyline for one finalized week of a native season. Idempotent per (league, season, week): a re-run of

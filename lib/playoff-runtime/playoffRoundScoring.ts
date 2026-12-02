@@ -101,6 +101,17 @@ type PlayoffRoundScoreDeps = {
   scoreRoster?: typeof scoreRosterForWeek
   finalizeWeek?: typeof finalizeWeekWithRefresh
   syncWeekStats?: WeekFinalizerDeps['syncWeekStats']
+  /**
+   * Tells the round's story once its scores are sealed (lib/redraft/playoffStoryline.ts); injected for tests.
+   * `postToChat` is false when the scorer was handed its own database client, because the chat post speaks
+   * through the app's.
+   */
+  publishRoundStory?: (
+    prisma: PrismaClient,
+    seasonId: string,
+    roundNumber: number,
+    options: { onlyIfMissing: boolean; postToChat: boolean },
+  ) => Promise<unknown>
 }
 
 type PlayoffMatchupRow = {
@@ -435,6 +446,26 @@ export async function scoreActivePlayoffRound(
 
   // The title bracket: the round being played, with the third-place game that shares the final's row.
   const title = await scoreGroup(activeRoundOf(rounds), (r) => r.roundNumber)
+
+  /*
+   * The round's story, the moment its scores are sealed: a `LeagueStoryline` row for the League page and one
+   * post in the league chat (lib/redraft/playoffStoryline.ts). When the sealed round is the final this is the
+   * CHAMPIONSHIP story: the title game's winner is decided by these scores, the same way the advance reads them.
+   * `already_scored` (the round is waiting on the roller) only fills in a story that is missing, so a failed
+   * write is retried and a told round is left alone. Never throws: a story must not fail a round's scores.
+   */
+  if (title.roundNumber != null && (title.outcome === 'scored' || title.outcome === 'already_scored')) {
+    try {
+      const publish = deps.publishRoundStory ?? (await import('@/lib/redraft/playoffStoryline')).publishPlayoffRoundStorySafely
+      await publish(db, season.id, title.roundNumber, { onlyIfMissing: title.outcome === 'already_scored', postToChat: !deps.prisma })
+    } catch (error) {
+      console.error('[playoffRoundScoring] Unable to publish the playoff story', {
+        seasonId: season.id,
+        roundNumber: title.roundNumber,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
 
   /*
    * ⚠ THE LOWER BRACKET IS SEALED AND SCORED SEPARATELY, AFTER THE TITLE BRACKET. Its teams missed the
