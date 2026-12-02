@@ -16,6 +16,22 @@ import { resolveHubSport, sportFamily, type SportFamily } from './sportProfile'
 
 /** English → Spanish, exact string. */
 const ES: Record<string, string> = {
+  // Zombie card on the Commissioner Hub (2026-12-02).
+  'Run the outbreak: the weekly status, updates, overrides and the audit log.': 'Dirige el brote: el estado semanal, las actualizaciones, los ajustes manuales y el registro.',
+  'Weekly status': 'Estado semanal',
+  'Who turned, what settled, and anything held for you.': 'Quién se convirtió, qué se liquidó y lo que espera tu revisión.',
+  'Weekly updates': 'Actualizaciones semanales',
+  'The week’s story, posted to the league.': 'La historia de la semana, publicada en la liga.',
+  'Automation': 'Automatización',
+  'What runs on its own, and when.': 'Lo que se ejecuta solo, y cuándo.',
+  'Overrides': 'Ajustes manuales',
+  'Pause the league, fix an infection, or release a held week.': 'Pausa la liga, corrige una infección o libera una semana retenida.',
+  'Audit log': 'Registro de auditoría',
+  'Every infection, item and override, in order.': 'Cada infección, objeto y ajuste manual, en orden.',
+  'Paid or free': 'De pago o gratis',
+  'Whether this league plays for money.': 'Si esta liga juega por dinero.',
+  'Universe': 'Universo',
+  'The Zombie universe this league plays in.': 'El universo Zombie en el que juega esta liga.',
   /* ------------------------------------------------------------- shell */
   'My Settings': 'Mis ajustes',
   'League Setup': 'Configuración de la liga',

@@ -25,7 +25,8 @@ export type ZombieChecklistInput = {
 
 export function buildZombieWeeklyChecklist(input: ZombieChecklistInput): ChecklistItem[] {
   const id = encodeURIComponent(input.leagueId)
-  const tools = `/zombie/${id}/settings`
+  // The Commissioner Hub's Zombie overrides, in place (2026-12-02); /zombie/[id]/settings forwards there too.
+  const tools = `/league/${id}?view=commissioner&settingsPanel=zombie-tools:overrides`
   const items: ChecklistItem[] = []
 
   if (input.paused) {

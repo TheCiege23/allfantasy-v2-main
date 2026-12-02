@@ -3,7 +3,6 @@ import { getServerSession } from 'next-auth'
 import { notFound, redirect } from 'next/navigation'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
-import { ZombieSetupPanel } from '@/app/zombie/components/commissioner/ZombieSetupPanel'
 import { ZombieUniversePanel } from '@/app/zombie/components/commissioner/ZombieUniversePanel'
 import { ArrowLeft, LayoutDashboard } from 'lucide-react'
 import { ZombieStatusBoardCard } from '@/app/zombie/components/commissioner/ZombieStatusBoardCard'
@@ -49,7 +48,18 @@ export default async function ZombieCommissionerDashboardPage(props: { params: P
           Use <span className="text-white/70">Settings → Zombie</span> for Whisperers, combat, items,
           payments and weekly automation. Survivors and Whisperers may trade; Zombies cannot.
         </div>
-        <ZombieSetupPanel leagueId={leagueId} canEdit={leagueOwner} />
+        {/* The league's Zombie rules live on its Settings page now (League Setup → Zombie Rules, 2026-12-02), edited
+            in one place; this page keeps the universe controls and the weekly status board. */}
+        {leagueOwner ? (
+          <Link
+            href={`/league/${encodeURIComponent(leagueId)}?view=settings&settingsPanel=zombie-rules`}
+            className="flex min-h-[44px] items-center justify-between rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm text-white/85 hover:bg-white/[0.08]"
+            data-testid="zombie-commissioner-rules-link"
+          >
+            <span>Zombie rules: setup, the Whisperer, combat and items, on the league's Settings page</span>
+            <span aria-hidden>→</span>
+          </Link>
+        ) : null}
         {league.zombieLeague.universeId && <ZombieUniversePanel leagueId={leagueId} canEdit={universeOwner} />}
         <section className="space-y-2">
           <h2 className="text-[13px] font-bold uppercase tracking-wider text-white/55">Weekly status board</h2>
