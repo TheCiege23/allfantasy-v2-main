@@ -48,6 +48,7 @@ export type SettingsSubPageId =
   | 'survivor-tribes'
   | 'zombie-rules'
   | 'zombie-tools'
+  | 'tournament-rules'
   | 'my-team'
   | 'invite'
   | 'survivor-rules'
