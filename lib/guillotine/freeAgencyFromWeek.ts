@@ -11,9 +11,9 @@
 
 export const FREE_AGENCY_FROM_WEEK_KEY = 'guillotineFreeAgencyFromWeek'
 
-/** A week a commissioner can pick: 1 to 30, whole. */
+/** A week a commissioner can pick: 1 to 40, whole (a soccer season is 38 matchweeks). */
 export function isFreeAgencyFromWeek(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 30
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 40
 }
 
 export function readFreeAgencyFromWeek(settings: unknown): number | null {
