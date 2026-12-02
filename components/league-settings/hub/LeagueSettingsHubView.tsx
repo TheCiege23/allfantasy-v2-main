@@ -177,8 +177,9 @@ const useT = () => useContext(HubT)
 
 /**
  * Editing in place (owner, 2026-11-28: "when I clicked the edit button I was sent to another page. it should be
- * done on that page"). A page that passes `inlineEditor` gets every section drawn open and each Edit / Open opens
- * its editor INSIDE the card it was pressed in, one at a time; a panel the page cannot draw keeps its old route.
+ * done on that page"). A page that passes `inlineEditor` gets each Edit / Open opening its editor INSIDE the card it
+ * was pressed in, one at a time; a panel the page cannot draw keeps its old route. Since 2026-12-01 every AllFantasy
+ * league does this, not only redraft; whether every card is drawn open is `sleeperLayout`'s job.
  */
 export type HubInlineEditor = {
   canInline: (panel: string) => boolean
@@ -186,8 +187,19 @@ export type HubInlineEditor = {
   /** The editor was closed: the page reloads what it shows, since the editor may have saved. */
   onClosed?: () => void
 }
-type InlineState = { editor: HubInlineEditor; open: { panel: string; card: string } | null; close: () => void }
+type InlineOpen = { panel: string; card: string; tab?: HubTabId }
+type InlineState = { editor: HubInlineEditor; open: InlineOpen | null; close: () => void }
 const HubInline = createContext<InlineState | null>(null)
+/**
+ * Redraft's Sleeper layout (2026-11-28): Commissioner Hub in Sleeper's order, every card open, the league-ending
+ * actions in My Settings. It used to be implied by editing in place; since 2026-12-01 every AllFantasy league edits
+ * in place, so the layout is its own flag and the other formats keep theirs.
+ */
+const HubSleeperLayout = createContext(false)
+
+/** An editor asked for from outside the hub (header gear, an old `?settingsPanel=` link): opened in a card of its own. */
+export type HubDirectEditor = { panel: string; title: string; tab: HubTabId; nonce: number }
+const DIRECT_CARD = 'direct-editor'
 
 /**
  * One editor failing must not take the Settings page with it: on its own page a crash cost that page, here it
@@ -267,9 +279,15 @@ export function LeagueSettingsHubView({
   slots,
   inlineEditor,
   onTabChange,
+  sleeperLayout,
+  directEditor,
 }: {
   data: HubViewData
   cb: HubCallbacks
+  /** Redraft's Sleeper layout. Defaults to on whenever `inlineEditor` is passed, as before it was its own flag. */
+  sleeperLayout?: boolean
+  /** Open this editor in a card at the top of `tab` (each new `nonce` opens it again). Needs `inlineEditor`. */
+  directEditor?: HubDirectEditor | null
   /** Told when the viewer picks a tab (the league page reopens the hub on it after an editor closes). */
   onTabChange?: (tab: HubTabId) => void
   /** Edit in place (redraft leagues): see HubInlineEditor. */
@@ -306,8 +324,16 @@ export function LeagueSettingsHubView({
   // Which card a button was pressed in: read on the way down (capture), before the button's own onClick asks
   // to open an editor, so every existing Edit / Open button opens in its own card without being rewired.
   const pressedIn = useRef<HTMLElement | null>(null)
-  const [inlineOpen, setInlineOpen] = useState<{ panel: string; card: string } | null>(null)
-  useEffect(() => setInlineOpen(null), [tab])
+  const [inlineOpen, setInlineOpen] = useState<InlineOpen | null>(null)
+  useEffect(() => setInlineOpen((cur) => (cur && cur.card === DIRECT_CARD && cur.tab === tab ? cur : null)), [tab])
+  // After the effect above, so the direct editor's own tab switch does not close it.
+  useEffect(() => {
+    if (!directEditor || !inlineEditor?.canInline(directEditor.panel)) return
+    setTab(directEditor.tab)
+    setInlineOpen({ panel: directEditor.panel, card: DIRECT_CARD, tab: directEditor.tab })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [directEditor?.nonce])
+  const sleeper = sleeperLayout ?? inlineEditor != null
   const onClosedRef = useRef(inlineEditor?.onClosed)
   onClosedRef.current = inlineEditor?.onClosed
   const closeInline = useMemo(() => () => {
@@ -336,8 +362,11 @@ export function LeagueSettingsHubView({
   return (
     <HubT.Provider value={tr}>
     <HubInline.Provider value={inlineState}>
+    <HubSleeperLayout.Provider value={sleeper}>
     <div
-      className="af-lsh af-league-surface"
+      // Dark in every page mode. `af-draft-dark` is the app's always-dark opt-out (the draft room, the Survivor island,
+      // Salary Cap use it too): it keeps the light-mode colour remap in app/globals.css off the editors in the cards.
+      className="af-lsh af-league-surface af-draft-dark"
       data-league-art={data.leagueArt ?? undefined}
       data-testid="league-settings-hub"
       data-edit-in-place={inlineEditor ? 'true' : undefined}
@@ -383,6 +412,9 @@ export function LeagueSettingsHubView({
 
       <div className="af-lsh-body" id="af-lsh-panel" role="tabpanel" aria-labelledby={`af-lsh-tab-${tab}`}>
         <div className="af-lsh-stack">
+          {inlineOpen?.card === DIRECT_CARD && directEditor ? (
+            <Card id={DIRECT_CARD} title={directEditor.title}>{null}</Card>
+          ) : null}
           {/* Sleeper pass 4 (owner, 2026-11-28): the tabs are the navigation; no jump list, section chips or Format box. */}
           {data.importedFrom && tab === 'setup' ? (
             <div className="af-lsh-banner" data-tone="info">
@@ -424,6 +456,7 @@ export function LeagueSettingsHubView({
         </div>
       </div>
     </div>
+    </HubSleeperLayout.Provider>
     </HubInline.Provider>
     </HubT.Provider>
   )
@@ -475,8 +508,10 @@ function sectionsFor(tab: HubTabId, data: HubViewData): Array<{ id: string; labe
  */
 function Card({ id, title, sub, action, children, fold: askedFold }: { id: string; title: string; sub?: string; action?: ReactNode; children: ReactNode; fold?: 'open' | 'closed' }) {
   const { t } = useT()
-  // Editing in place shows every section open: nothing to unfold before you can see or change a setting.
-  const fold = useContext(HubInline) ? undefined : askedFold
+  // Redraft's Sleeper layout shows every section open. Elsewhere a folded card opens while its own editor is open in
+  // it, since an Edit button in the head works without unfolding the card.
+  const fold = useContext(HubSleeperLayout) ? undefined : askedFold
+  const editingHere = useContext(HubInline)?.open?.card === id
   const head = (
     <>
       <div>
@@ -489,7 +524,7 @@ function Card({ id, title, sub, action, children, fold: askedFold }: { id: strin
   if (fold) {
     return (
       <section className="af-lsh-card" id={`af-lsh-${id}`} aria-labelledby={`af-lsh-${id}-title`} data-fold="true">
-        <details className="af-lsh-fold" open={fold === 'open' || undefined} data-testid={`league-settings-fold-${id}`}>
+        <details className="af-lsh-fold" open={fold === 'open' || editingHere || undefined} data-testid={`league-settings-fold-${id}`}>
           <summary className="af-lsh-card-head">{head}</summary>
           {children}
           <InlineSlot card={id} />
@@ -1107,7 +1142,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
   const count = tasks ? tasks.cards.length + tasks.overflow.length : 0
   // Redraft's Sleeper layout (owner, 2026-11-28, step 4a): the tools themselves, in Sleeper's order, rather than a
   // list of links to them — Schedule and Line-ups, Member Settings, Draft — then everything only AllFantasy has.
-  const sleeperLayout = useContext(HubInline) != null && !data.importedFrom
+  const sleeperLayout = useContext(HubSleeperLayout) && !data.importedFrom
   const dynastyCard = data.dynastyTools ? (
     <Card id="dynasty" fold={sleeperLayout ? undefined : 'closed'} title="Dynasty tools" sub="Extra drafts, the War Room and league health.">
       <HubLinks links={dynastyToolLinks(data.leagueId)} cb={cb} />
@@ -1247,7 +1282,7 @@ function MyTab({ data, cb, slots }: { data: HubViewData; cb: HubCallbacks; slots
   const { t } = useT()
   // Redraft's Sleeper layout (owner, 2026-11-28): every notification in view, the manager's own AF choices, and the
   // league-ending actions together at the bottom of My Settings, as Sleeper places them.
-  const sleeperLayout = useContext(HubInline) != null
+  const sleeperLayout = useContext(HubSleeperLayout)
   const [name, setName] = useState<string | null>(null)
   const [status, setStatus] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
   const [saving, setSaving] = useState(false)
@@ -1426,7 +1461,7 @@ function DeleteLeagueCard({ cb }: { cb: HubCallbacks }) {
 
 function SetupTab({ data, cb, busyField }: { data: HubViewData; cb: HubCallbacks; busyField: string | null }) {
   const { t } = useT()
-  const inlineLayout = useContext(HubInline) != null
+  const inlineLayout = useContext(HubSleeperLayout)
   const meta = HUB_KIND_META[data.kind]
   const edit = data.canEdit && !data.importedFrom
   const [cat, setCat] = useState<string | null>(null)
@@ -1845,6 +1880,7 @@ function RosterSlotSheet({ item, onSave, onClose }: { item: HubRosterItem; onSav
 
 function MembersTab({ data, cb }: { data: HubViewData; cb: HubCallbacks }) {
   const { t } = useT()
+  // Editing in place: the Invite card holds the whole invite, so the separate invite sheet is not offered.
   const inline = useContext(HubInline) != null
   const edit = data.canEdit && !data.importedFrom
   const [username, setUsername] = useState('')

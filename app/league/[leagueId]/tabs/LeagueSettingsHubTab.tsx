@@ -2,7 +2,7 @@
 
 import { useMemo, type ReactNode } from 'react'
 import type { SubPanelContext } from '@/app/league/[leagueId]/components/LeagueSettingsSubPanels'
-import type { HubInlineEditor, HubTabId } from '@/components/league-settings/hub/LeagueSettingsHubView'
+import type { HubDirectEditor, HubInlineEditor, HubTabId } from '@/components/league-settings/hub/LeagueSettingsHubView'
 import { InlineSettingsEditor, inlineSubPageFor } from '@/components/league-settings/hub/InlineSettingsEditor'
 import type { UserLeague } from '@/app/dashboard/types'
 import { LeagueSettingsHub } from '@/components/league-settings/hub/LeagueSettingsHub'
@@ -23,12 +23,18 @@ export function LeagueSettingsHubTab({
   onTabChange,
   inlineCtx,
   initialTab,
+  sleeperLayout,
+  directEditor,
 }: {
+  /** Redraft's Sleeper layout; every other AllFantasy league still edits in place, with its own layout. */
+  sleeperLayout?: boolean
+  /** An editor asked for from outside the hub (header gear, old links), opened in a card at the top of its tab. */
+  directEditor?: HubDirectEditor | null
   /** Which hub tab opens first: the Commissioner tab opens this same page on its Commissioner Hub. */
   initialTab?: HubTabId
   /**
-   * Redraft leagues (owner, 2026-11-28): the editors' context, so each Edit opens its editor inside the card on
-   * this page instead of replacing the page. Without it the Edit buttons keep opening the separate editor.
+   * The editors' context, so each Edit opens its editor inside the card on this page instead of replacing the page
+   * (redraft 2026-11-28, every AllFantasy league 2026-12-01). Without it the Edit buttons keep the separate route.
    */
   inlineCtx?: SubPanelContext
   league: UserLeague
@@ -77,6 +83,8 @@ export function LeagueSettingsHubTab({
         onLeaveLeague={onLeaveLeague}
         setupDecisions={setupDecisions}
         onTabChange={onTabChange}
+        sleeperLayout={sleeperLayout}
+        directEditor={directEditor}
       />
     </div>
   )

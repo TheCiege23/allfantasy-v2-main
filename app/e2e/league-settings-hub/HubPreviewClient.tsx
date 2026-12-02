@@ -149,7 +149,7 @@ export function HubPreviewClient({
     return { canInline: (panel) => inlineSubPageFor(panel) != null, render: (panel) => <InlineSettingsEditor ctx={editorCtx} panel={panel} /> }
   }, [inline, editorCtx])
   // `&setup=1`: the pre-draft "5 decisions" card at the top of the Commissioner Hub, as the league page shows it.
-  const setupDecisions = setup && commish ? <HubSetupDecisions ctx={editorCtx} onOpen={() => {}} /> : undefined
+  const setupDecisions = setup && commish ? <HubSetupDecisions ctx={editorCtx} /> : undefined
 
   const data: HubViewData = useMemo(() => {
     const p = fixturePayload(kind, native)
@@ -245,6 +245,7 @@ export function HubPreviewClient({
       data={data}
       initialTab={(['my', 'setup', 'members', 'hub', 'record'].includes(tab) ? tab : 'setup') as HubTabId}
       inlineEditor={inlineEditor}
+      sleeperLayout={kind === 'redraft'}
       slots={{ exportCsv: <HubCsvDownload leagueId="kn-2026" />, setupDecisions, ...(inline ? { myDraftMusic: <MyDraftMusicPanel leagueId="kn-2026" />, myLineupHelp: <MyLineupHelpPanel leagueId="kn-2026" /> } : {}) }}
       cb={{
         onToggleSetting: () => {},
@@ -280,6 +281,7 @@ export function HubPreviewClient({
           data={data}
           initialTab={(['my', 'setup', 'members', 'hub', 'record'].includes(tab) ? tab : 'setup') as HubTabId}
               inlineEditor={inlineEditor}
+      sleeperLayout={kind === 'redraft'}
           slots={{ exportCsv: <HubCsvDownload leagueId="kn-2026" />, setupDecisions, ...(inline ? { myDraftMusic: <MyDraftMusicPanel leagueId="kn-2026" />, myLineupHelp: <MyLineupHelpPanel leagueId="kn-2026" /> } : {}) }}
           cb={{
             onToggleSetting: () => {},

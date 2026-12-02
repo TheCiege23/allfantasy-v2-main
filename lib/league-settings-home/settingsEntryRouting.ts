@@ -32,6 +32,8 @@ export const SETTINGS_SUB_PAGE_IDS: readonly SettingsSubPageId[] = [
   'divisions',
   'ai',
   'commissioner-tools',
+  // Missing until 2026-12-01, so `dues` fell through to the old alias and the Dues row opened Commissioner tools.
+  'dues',
   'settings-lock',
   'score-adjustments',
   'survivor-tribes',
@@ -66,8 +68,8 @@ export const LEGACY_SETTINGS_PANEL_TO_SUB_PAGE: Readonly<Record<string, Settings
   commissioner: 'commissioner-tools',
   permissions: 'commissioner-tools',
   'commish-controls': 'commissioner-tools',
-  'league-dues': 'commissioner-tools',
-  dues: 'commissioner-tools',
+  // Dues has its own sub-page (it was inside Commissioner tools).
+  'league-dues': 'dues',
   'league-history-commish': 'commissioner-tools',
   tribes: 'survivor-tribes',
   'tribe-setup': 'survivor-tribes',
