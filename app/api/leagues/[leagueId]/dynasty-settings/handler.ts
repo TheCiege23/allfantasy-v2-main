@@ -35,6 +35,7 @@ import {
   rookieRoundsReductionRefusal,
 } from '@/lib/dynasty-core/rookieDraftSettings'
 import { syncTaxiSlotsToLeague } from '@/lib/taxi/taxiSlotsSync'
+import { syncTaxiEligibilityToLeague } from '@/lib/taxi/taxiEligibilitySync'
 import { toPrismaJsonInput } from '@/lib/prisma-json'
 import {
   DYNASTY_ROSTER_PRESETS,
@@ -348,6 +349,11 @@ export async function PUT(
 
   const config = await upsertDynastyConfig(leagueId, dynastyPayload)
   if (dynastyPayload.taxiSlots != null) await syncTaxiSlotsToLeague(leagueId, dynastyPayload.taxiSlots)
+  // The eligibility too: the taxi checks read the league's columns, not this config (lib/taxi/taxiEligibilitySync.ts).
+  // Plain dynasty only: devy and C2C set their taxi rules on their own config.
+  if (dynastyPayload.taxiEligibilityYears != null && String(league.leagueType ?? '').toLowerCase() === 'dynasty') {
+    await syncTaxiEligibilityToLeague(leagueId, dynastyPayload.taxiEligibilityYears)
+  }
 
   const taxiAfter = taxiBefore ? await getEffectiveTaxiSettings(leagueId).catch(() => null) : null
   const taxiChange = taxiBefore && taxiAfter ? [taxiRulesFromEffective(taxiBefore), taxiRulesFromEffective(taxiAfter)] : [{}, {}]

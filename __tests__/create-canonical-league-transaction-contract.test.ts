@@ -522,7 +522,20 @@ describe('dynasty regular-season fallback is sport-aware', () => {
       buildEngine({ leagueFormatId: 'dynasty' }),
     )
     expect(tx.dynastyLeagueConfig.upsert.mock.calls[0]?.[0].create.taxiSlots).toBe(slots)
-    expect(tx.league.update).toHaveBeenCalledWith({ where: { id: 'league-1' }, data: { taxiSlots: slots } })
+    // With nothing chosen, eligibility 1: rookies only, in the columns the taxi checks read (lib/taxi/taxiEligibilitySync.ts).
+    expect(tx.league.update).toHaveBeenCalledWith({ where: { id: 'league-1' }, data: { taxiSlots: slots, taxiAllowNonRookies: false } })
+  })
+
+  it('the taxi eligibility the league chose reaches the columns the taxi checks read', async () => {
+    const tx = buildTx()
+    await createCanonicalLeagueInTransaction(
+      tx as any,
+      'app-user-1',
+      buildBody({ concept: 'dynasty', sport: 'NHL', scoringPreset: undefined, conceptSetup: { taxiSlots: 4, taxiEligibilityYears: 2 } }),
+      buildEngine({ leagueFormatId: 'dynasty' }),
+    )
+    expect(tx.dynastyLeagueConfig.upsert.mock.calls[0]?.[0].create.taxiEligibilityYears).toBe(2)
+    expect(tx.league.update).toHaveBeenCalledWith({ where: { id: 'league-1' }, data: { taxiSlots: 4, taxiAllowNonRookies: true, taxiYearsLimit: 1 } })
   })
 
   it('[control] a commissioner-chosen length still wins', async () => {

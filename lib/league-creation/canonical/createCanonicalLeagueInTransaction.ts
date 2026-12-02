@@ -46,6 +46,7 @@ import { applyPlayoffShapeToSettings, redraftPlayoffShapeFor } from '@/lib/leagu
 import { readChampionshipLength } from '@/lib/playoff-runtime/playoffRoundWeeks'
 import { dynastyDefaultRegularSeasonWeeksFor } from '@/lib/dynasty-core/constants'
 import { defaultProcessingDaysList } from '@/lib/waiver-wire/free-agent-unlock'
+import { leagueTaxiRulesForEligibilityYears } from '@/lib/taxi/taxiEligibilitySync'
 import { defaultTradeDeadlineWeek } from '@/lib/trade-deadline/tradeDeadlineDefaults'
 import { maxPlayoffStartWeekFor } from '@/lib/redraft/regularSeasonCap'
 import { planStartupDrafts, STARTUP_COLLEGE_DRAFT_SETTINGS_KEY, supportsSeparateStartupDrafts } from '@/lib/draft-defaults/startupCollegeDraft'
@@ -1081,7 +1082,9 @@ export async function createCanonicalLeagueInTransaction(
      * dynasty league, 2026-11-19). Plain dynasty only: devy and C2C size theirs on their own config.
      */
     if (formatId === 'dynasty') {
-      await tx.league.update({ where: { id: league.id }, data: { taxiSlots: taxiSlotsForCreate } })
+      // And the eligibility the league chose, in the columns the taxi checks read (lib/taxi/taxiEligibilitySync.ts).
+      const taxiRules = leagueTaxiRulesForEligibilityYears(num(ds.taxiEligibilityYears, 1))
+      await tx.league.update({ where: { id: league.id }, data: { taxiSlots: taxiSlotsForCreate, ...(taxiRules ?? {}) } })
     }
   }
 
