@@ -65,6 +65,7 @@ type RulesView = {
   bestBallLocked?: boolean
   periodWeeksAvailable?: boolean
   rotoChopAvailable?: boolean
+  byeDayAvailable?: boolean
   rotoChopCategories?: string[]
   canEditPaid: boolean
   aiRecapAvailable: boolean
@@ -395,6 +396,31 @@ export function GuillotineRulesPage({
               <option value={1}>One week</option>
               <option value={2}>Two weeks</option>
             </select>
+          </Field>
+        )}
+
+        {/* Daily sports (lib/guillotine/byeDay.ts): the first day after a chop counts for no one, so claims land before the next game. */}
+        {view.byeDayAvailable === true && (
+          <Field
+            label="Bye day after each chop"
+            help={
+              view.endgameLocked
+                ? 'Fixed for this season: the first chop has happened.'
+                : rules.byeDay
+                  ? "The day after a chop week counts for no one. The chop lands that morning, everyone bids on the chopped team's players all day, and the claims are settled before the next day's games."
+                  : "Off: the next week starts straight away, so the chopped team's players are claimed a few days into it and miss those games."
+            }
+          >
+            <label className="flex items-center gap-2 text-[13px] text-white/80">
+              <input
+                type="checkbox"
+                checked={rules.byeDay === true}
+                disabled={view.endgameLocked}
+                onChange={(e) => update({ byeDay: e.target.checked })}
+                data-testid="guillotine-rules-bye-day"
+              />
+              No games count the day after a chop
+            </label>
           </Field>
         )}
 

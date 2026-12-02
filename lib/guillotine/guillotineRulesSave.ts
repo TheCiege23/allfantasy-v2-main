@@ -18,6 +18,7 @@ import { canChangeGuillotineBestBall, GUILLOTINE_BEST_BALL_KEY, readGuillotineBe
 import { checkLeagueBestBallPool } from '@/lib/bestball/leaguePoolCheck'
 import { isPeriodEndWeek, PERIOD_WEEKS_KEY, readPeriodWeeks, supportsTwoWeekPeriods } from './eliminationPeriods'
 import { CHOP_SCORING_KEY, readChopScoring, ROTO_PRESET_KEY, rotoChopCategoryLabels, supportsRotoChops } from './rotoChop'
+import { BYE_DAY_KEY, byeDayEnabled, byeDaySettingFor, supportsByeDay } from './byeDay'
 import { CHOP_LIST_ORDER_KEY, DEFAULT_CHOP_LIST_ORDER, readChopListOrder } from './chopListOrder'
 import { FREE_AGENCY_FROM_WEEK_KEY, readFreeAgencyFromWeek } from './freeAgencyFromWeek'
 import { readGuillotineTrades, syncGuillotineTradeClose, writeGuillotineTradeRules } from './guillotineTrades'
@@ -47,6 +48,8 @@ export type GuillotineRulesView = {
   bestBallLocked: boolean
   /** Two-week elimination periods can be chosen (MLB only, ./eliminationPeriods.ts). */
   periodWeeksAvailable: boolean
+  /** The bye day can be chosen: a sport with games most days (./byeDay.ts). */
+  byeDayAvailable: boolean
   /** Roto chops can be chosen: the sport has a category engine (NBA, MLB, NHL; ./rotoChop.ts). */
   rotoChopAvailable: boolean
   /** The categories a roto chop ranks by, for the page to list ("PTS · REB · AST …"). */
@@ -105,12 +108,14 @@ export async function readGuillotineRules(leagueId: string, userId: string): Pro
       tradesAllowed: readGuillotineTrades(settings).tradesAllowed,
       tradesCloseAtTeamsLeft: readGuillotineTrades(settings).tradesCloseAtTeamsLeft,
       chopScoring: readChopScoring(settings),
+      byeDay: byeDayEnabled(settings, sport),
     },
     startWeek: config.eliminationStartWeek,
     seasonWeeks,
     endgameLocked,
     // A league already on two weeks keeps the control, so it can always be put back to one.
     periodWeeksAvailable: supportsTwoWeekPeriods(sport) || readPeriodWeeks(settings) === 2,
+    byeDayAvailable: supportsByeDay(sport),
     // A league already on roto keeps the control, so it can always be put back to points.
     rotoChopAvailable: supportsRotoChops(sport) || readChopScoring(settings) === 'roto',
     rotoChopCategories: rotoChopCategoryLabels({ [CHOP_SCORING_KEY]: 'roto', [ROTO_PRESET_KEY]: settings[ROTO_PRESET_KEY] }, sport),
@@ -164,6 +169,18 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
    * Roto chops (./rotoChop.ts): only where the sport has categories, and fixed once a chop has happened — a
    * season chopped half on points and half on roto has no single standing to explain.
    */
+  /*
+   * The bye day (./byeDay.ts): daily sports only, and fixed once a chop has happened, so no week already followed by a
+   * bye day is ever scored again without one (or with one it never had).
+   */
+  if (patch.byeDay !== undefined && patch.byeDay !== current.rules.byeDay) {
+    if (current.endgameLocked) {
+      return { ok: false, status: 409, error: 'The first chop has happened, so the bye day is fixed for this season.', field: 'byeDay' }
+    }
+    if (!current.byeDayAvailable) {
+      return { ok: false, status: 400, error: 'A bye day is for sports with games most days: basketball, baseball and hockey.', field: 'byeDay' }
+    }
+  }
   if (patch.chopScoring !== undefined && patch.chopScoring !== current.rules.chopScoring) {
     if (current.endgameLocked) {
       return { ok: false, status: 409, error: 'The first chop has happened, so how chops are decided is fixed for this season.', field: 'chopScoring' }
@@ -221,7 +238,7 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
     }
   }
 
-  const { endgame, aiRecapAuto, faabOnChop, faabOnChopPercent, bestBall, periodWeeks, chopListOrder, freeAgencyFromWeek, tradesAllowed, tradesCloseAtTeamsLeft, chopScoring, ...configPatch } = patch
+  const { endgame, aiRecapAuto, faabOnChop, faabOnChopPercent, bestBall, periodWeeks, chopListOrder, freeAgencyFromWeek, tradesAllowed, tradesCloseAtTeamsLeft, chopScoring, byeDay, ...configPatch } = patch
   if (Object.keys(configPatch).length > 0) {
     const row = await prisma.guillotineLeagueConfig.findUnique({ where: { leagueId }, select: { id: true } })
     if (row) {
@@ -252,13 +269,14 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
   const bestBallChanged = bestBall !== undefined && bestBall !== current.rules.bestBall
   const periodChanged = periodWeeks !== undefined && periodWeeks !== current.rules.periodWeeks
   const chopScoringChanged = chopScoring !== undefined && chopScoring !== current.rules.chopScoring
+  const byeDayChanged = byeDay !== undefined && byeDay !== current.rules.byeDay
   const listOrderChanged = chopListOrder !== undefined && chopListOrder !== current.rules.chopListOrder
   const faabPercentChanged = faabOnChopPercent !== undefined && faabOnChopPercent !== current.rules.faabOnChopPercent
   const freeAgencyChanged = freeAgencyFromWeek !== undefined && freeAgencyFromWeek !== current.rules.freeAgencyFromWeek
   const tradesChanged =
     (tradesAllowed !== undefined && tradesAllowed !== current.rules.tradesAllowed) ||
     (tradesCloseAtTeamsLeft !== undefined && tradesCloseAtTeamsLeft !== current.rules.tradesCloseAtTeamsLeft)
-  if (endgameChanged || recapChanged || faabChanged || faabPercentChanged || bestBallChanged || periodChanged || listOrderChanged || freeAgencyChanged || tradesChanged || chopScoringChanged) {
+  if (endgameChanged || recapChanged || faabChanged || faabPercentChanged || bestBallChanged || periodChanged || listOrderChanged || freeAgencyChanged || tradesChanged || chopScoringChanged || byeDayChanged) {
     // League.settings is shared by every settings writer: take the row lock (as chop rules do).
     const conflict = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM leagues WHERE id = ${leagueId} FOR UPDATE`
@@ -291,6 +309,8 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
         if (periodWeeks === 2) settings[PERIOD_WEEKS_KEY] = 2
         else delete settings[PERIOD_WEEKS_KEY]
       }
+      // Stored either way (off is a choice, not the absence of one): ./byeDay.ts.
+      if (byeDayChanged && byeDay !== undefined) settings[BYE_DAY_KEY] = byeDaySettingFor(byeDay, 1)
       // Points is the default: the key is removed rather than stored.
       if (chopScoringChanged) {
         if (chopScoring === 'roto') settings[CHOP_SCORING_KEY] = 'roto'

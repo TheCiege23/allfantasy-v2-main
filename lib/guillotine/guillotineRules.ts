@@ -18,6 +18,7 @@
  *   bestBall              scoringEngine.leagueIsBestBall → each team's best lineup (./guillotineBestBall.ts)
  *   periodWeeks           nativeGuillotineWeek → which weeks chop and how many weeks a score adds (./eliminationPeriods.ts)
  *   chopScoring           nativeGuillotineWeek → a chop decided by fantasy points or by roto over the period (./rotoChop.ts)
+ *   byeDay                scoringEngine + nativeGuillotineWeek + the waiver hold → a day after each chop that counts for no one (./byeDay.ts)
  *
  * components/league/GuillotineFormatTab.tsx used to list ~25 settings, most of which nothing read
  * (AI toggles, "Chop Clock", "FAAB visible"…) and whose save always failed. It was deleted rather
@@ -80,6 +81,11 @@ export type GuillotineRules = {
    * ./rotoChop.ts). Stored as League.settings.guillotine_chop_scoring; absent = points. Fixed once a chop has happened.
    */
   chopScoring: ChopScoring
+  /**
+   * The bye day (./byeDay.ts): the first day of the week after a chop counts for no one, so the chopped team's
+   * players are claimed before the next counting game. Daily sports only; fixed once a chop has happened.
+   */
+  byeDay: boolean
 }
 
 /** League.settings key for `aiRecapAuto`. Absent = on. */
@@ -272,6 +278,10 @@ export function normalizeGuillotineRulesPatch(
     const n = int(r.periodWeeks)
     if (n !== 1 && n !== 2) return { ok: false, error: { field: 'periodWeeks', message: 'An elimination period is one week or two.' } }
     out.periodWeeks = n
+  }
+  if ('byeDay' in r) {
+    if (typeof r.byeDay !== 'boolean') return { ok: false, error: { field: 'byeDay', message: 'Turn the bye day on or off.' } }
+    out.byeDay = r.byeDay
   }
   if ('chopScoring' in r) {
     if (r.chopScoring !== 'points' && r.chopScoring !== 'roto') return { ok: false, error: { field: 'chopScoring', message: 'A chop is decided by points or by roto.' } }
