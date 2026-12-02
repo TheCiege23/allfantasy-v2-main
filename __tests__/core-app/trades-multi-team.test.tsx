@@ -232,11 +232,14 @@ describe('the 3–4 team builder', () => {
     expect((screen.getByLabelText('Who gets Dallas Goedert') as HTMLSelectElement).value).toBe('r3')
   })
 
-  it('a team that leaves takes its assets with it; a fifth team is refused', () => {
-    render(<MultiTeamTradeBuilder rosters={[...ROSTERS, roster('r5', 'Extra', [])]} viewerRosterId="r1" initial={initial} />)
+  // Changed 2026-12-02: the limit moved from four teams to five (owner: "i would say up to 5 teams").
+  it('a team that leaves takes its assets with it; a sixth team is refused', () => {
+    render(<MultiTeamTradeBuilder rosters={[...ROSTERS, roster('r5', 'Extra', []), roster('r6', 'Sixth', [])]} viewerRosterId="r1" initial={initial} />)
     fireEvent.click(screen.getByRole('button', { name: 'Fitzy37' }))
     fireEvent.click(screen.getByRole('button', { name: 'Extra' }))
-    expect(screen.getByText('A trade here has at most 4 teams.')).toBeTruthy()
+    expect(screen.queryByText('A trade here has at most 5 teams.')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Sixth' }))
+    expect(screen.getByText('A trade here has at most 5 teams.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'RhhNiner' }))
     const left = screen.getAllByTestId('multi-team-asset').map((li) => li.textContent)
     expect(left).not.toContainEqual(expect.stringContaining('Rico Dowdle'))

@@ -19,6 +19,8 @@ export type PublicTradeDecisionReceipt = {
   lineupBasis?: 'historical_points_per_game' | null
   lineupCoverage?: Array<{ rosterId: string; rosterPlayers: number | null;
     linkedPlayers: number | null; scoredPlayers: number | null; status: 'verified' | 'blocked'; reason: string | null }>
+  /** A 3 to 5 team trade: whether the deal is even across every team, in one line. Absent on a two-team receipt. */
+  fairness?: { kind: 'fair' | 'uneven' | 'lopsided'; label: string; spreadPct: number | null }
   participantDecisions: Array<{
     rosterId: string
     grade: string | null
@@ -100,6 +102,12 @@ export function publicTradeDecisionReceipt(row: DecisionSnapshotRow): PublicTrad
         scoredPlayers: numberOrNull(item.scoredPlayers), status: item.status === 'verified' ? 'verified' as const : 'blocked' as const,
         reason: typeof item.reason === 'string' ? item.reason : null }] : []
     }) : [],
+    ...(() => {
+      const f = decisionResult.fairness && typeof decisionResult.fairness === 'object' && !Array.isArray(decisionResult.fairness)
+        ? decisionResult.fairness as Record<string, unknown> : null
+      const kind = f?.kind === 'fair' || f?.kind === 'uneven' || f?.kind === 'lopsided' ? f.kind : null
+      return kind && typeof f?.label === 'string' ? { fairness: { kind, label: f.label, spreadPct: numberOrNull(f.spreadPct) } } : {}
+    })(),
     contextualGradeAllowed: readiness.contextualGradeAllowed === true,
     missingEvidence: Array.isArray(readiness.missingRequired) ? readiness.missingRequired.map(String) : [],
     reason: typeof readiness.reason === 'string' ? readiness.reason : null,

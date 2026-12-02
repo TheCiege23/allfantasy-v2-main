@@ -126,9 +126,14 @@ describe('an NBA devy league', () => {
     expect(devy).toEqual(dynasty)
   })
 
-  it('opens only NBA devy: other daily sports keep the season-only refusal', () => {
+  // Changed 2026-12-02: this pinned "only NBA devy is graded", the gap the owner asked to close.
+  it('devy and C2C are graded in every daily sport; salary cap keeps the season-only refusal', () => {
     expect(multiSeasonFormatReason('devy', 'NBA')).toBeNull()
-    for (const sport of ['NCAAB', 'NHL', 'MLB', 'SOCCER'] as const) expect(multiSeasonFormatReason('devy', sport)).toMatch(/count this season only/)
+    for (const sport of ['NCAAB', 'NHL', 'MLB', 'SOCCER'] as const) {
+      expect(multiSeasonFormatReason('devy', sport)).toBeNull()
+      expect(multiSeasonFormatReason('c2c', sport)).toBeNull()
+      expect(multiSeasonFormatReason('salary_cap', sport)).toMatch(/count this season only/)
+    }
     // Keeper is no longer refused here (owner, 2026-11-30): the grader adds a keeper option or withholds on missing costs.
     expect(multiSeasonFormatReason('keeper', 'NBA')).toBeNull()
     expect(resolveConceptGrading({ type: 'devy', sport: 'NBA' }).rule.grader).toBe('sport_points')

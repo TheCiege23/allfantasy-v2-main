@@ -7,7 +7,6 @@ import type {
 // Type-only: the grade is computed by the caller, never here. This module renders.
 import type { TradeGradeLine, TradeGradeView, TradeRosterSpot } from '@/lib/decision-os/trade/tradeGrade'
 import { assetValues, type DisplayedAsset } from '@/lib/decision-os/trade/gradeLineValues'
-import { giveawaySide } from '@/lib/trade-intel/tradeGiveaway'
 import { gradeMoment } from '@/lib/decision-os/trade/gradeMoment'
 import {
   LEAGUE_TYPE_DECIDES_GRADES,
@@ -310,16 +309,23 @@ function sideColumn(view: SideView): string {
     view.letter && view.pct != null
       ? `<div style="font-size:18px;font-weight:800;color:${GRADE_COLORS[view.letter].fg};white-space:nowrap">${escapeHtml(gapShort(view.pct))}</div>` +
         `<div style="font-size:11px;color:${MUTED};margin-top:2px">${escapeHtml(LETTER_WORDS[view.letter])}</div>`
-      : `<div style="font-size:13px;font-weight:700;color:${MUTED}">Not graded</div>`
+      : ''
+  /*
+   * 🛑 A SIDE WITH NO LETTER SHOWS NO GRADE ROW AT ALL (owner, 2026-12-02: "cant send 'not able to grade' in
+   * an email"). The email is still the news of the trade: who got what.
+   */
+  const gradeRow = verdict
+    ? `<table role="presentation" cellspacing="0" cellpadding="0" style="margin-top:12px"><tr>` +
+      `<td valign="middle">${chip(view.letter)}</td>` +
+      `<td valign="middle" style="padding-left:12px">${verdict}</td>` +
+      `</tr></table>`
+    : ''
   return (
     `<div style="font-size:14px;font-weight:800;color:${TEXT};line-height:1.3">${escapeHtml(side.managerName)}${view.isViewer ? youPill() : ''}</div>` +
     (side.teamName && side.teamName !== side.managerName
       ? `<div style="font-size:11px;color:${FAINT};margin-top:1px">${escapeHtml(side.teamName)}</div>`
       : '') +
-    `<table role="presentation" cellspacing="0" cellpadding="0" style="margin-top:12px"><tr>` +
-    `<td valign="middle">${chip(view.letter)}</td>` +
-    `<td valign="middle" style="padding-left:12px">${verdict}</td>` +
-    `</tr></table>` +
+    gradeRow +
     `<div style="margin-top:16px">${eyebrow('Receives', GOT_ACCENT)}</div>` +
     assetTable(view.lines, view.total)
   )
@@ -529,7 +535,8 @@ function dealNames(trade: GradedTrade): string {
  *
  * ⚠ THE GRADE IS SIDE ONE'S VIEW OF THE DEAL (`oneGradeForCompletedTrade`): side one holds `letter`
  * and receives the `get` lines, side two holds `partnerLetter` — the exact mirror — and receives
- * `give`. A null or withheld grade prints no letter at all and says why, never a neutral one.
+ * `give`. A null or withheld grade prints no letter and no grade line at all, never a neutral one and
+ * never a sentence saying the trade could not be graded (owner, 2026-12-02).
  */
 export function buildTradeGradeEmail(params: {
   leagueName: string
@@ -577,45 +584,43 @@ export function buildTradeGradeEmail(params: {
   const namePart = names ? ` — ${names}` : ''
   const letters = graded
     ? ordered.map((v) => `${v.isViewer ? 'you' : v.side.managerName} ${v.letter}`).join(', ')
-    : 'not graded'
+    : null
   const verb = params.status === 'pending' ? 'offered' : 'completed'
   /*
    * A Pirate steal is the league's steal rule, not a trade (`lib/trade-intel/pirateSteal.ts`) — the
-   * email says so in its subject and eyebrow instead of "Trade completed … not graded".
+   * email says so in its subject and eyebrow instead of "Trade completed".
    */
   const steal = !!grade && !grade.graded && grade.kind === 'pirate_steal'
+  /*
+   * 🛑 NO GRADE, NO GRADE LINE (owner, 2026-12-02: "cant send 'not able to grade' in an email"). The subject
+   * is also the push body. A trade with no letter is announced as the trade it is: who traded, and what
+   * moved. Nothing in the message says a grade is missing, or why.
+   */
   const subject = steal
     ? `Pirate steal in ${leagueName}${namePart}`
-    : `Trade ${verb} in ${leagueName} — ${letters}${namePart}`
+    : `Trade ${verb} in ${leagueName}${letters ? ` — ${letters}` : ''}${namePart}`
 
-  const withheldReason = graded
-    ? null
-    : grade && !grade.graded
-      ? grade.reason
-      : trade.sides.length !== 2
-        ? 'We only grade trades between two teams.'
-        : 'We couldn’t load this league’s values right now.'
-  const basis = (graded?.basis || grade?.basis || '').trim()
+  const basis = (graded?.basis || '').trim()
+  const movedSummary = ordered
+    .map((v) => `${v.isViewer ? 'You get' : `${v.side.managerName} gets`} ${v.lines.slice(0, 2).map((l) => l.name).join(', ') || 'nothing'}${v.lines.length > 2 ? ` +${v.lines.length - 2}` : ''}`)
+    .join(' · ')
   const summary = graded
     ? ordered.map((v) => `${v.isViewer ? 'You' : v.side.managerName}: ${v.letter} (${gapText(v.pct ?? 0)})`).join(' · ')
-    : `Not graded: ${withheldReason}`
+    : movedSummary
 
   const hasPicks = trade.sides.some((s) => s.picksIn.length > 0)
   const how = graded
     ? `Each side is graded on what it got compared with what it gave, using ${basis ? `${basis} ` : 'this league’s '}values ${gradeMoment(graded)}. Values change over time, so grading the same trade later can give a different result. How it fits your roster is shown separately and doesn’t change this grade.` +
       (hasPicks ? ' Future picks use the average value for their year and round, unless the trade said whether the pick is early, mid or late.' : '')
-    : steal || (grade && !grade.graded && giveawaySide(trade))
-      // A giveaway has no "part of the deal" a letter could be drawn from — the reason says it all.
-      ? `${withheldReason}`
-      : `${withheldReason} We don’t show a grade based on only part of the trade.`
+    : null
 
   const rows =
     `<tr><td>${sidesCard(ordered)}</td></tr><tr><td style="height:12px"></td></tr>` +
     (graded ? whyCard(ordered) : '') +
-    card(`${eyebrow(graded ? 'How this is graded' : 'Why there is no grade')}<div style="font-size:13px;line-height:1.6;color:${MUTED};margin-top:6px">${escapeHtml(how)}</div>`) +
+    (how ? card(`${eyebrow('How this is graded')}<div style="font-size:13px;line-height:1.6;color:${MUTED};margin-top:6px">${escapeHtml(how)}</div>`) : '') +
     leagueTypeCard(leagueType, params.confirmUrl ?? null) +
     (params.receiptUrl ? cta(params.receiptUrl, 'See the original grade', 'The grade and values from this email, saved so you can compare later.') : '') +
-    cta(ledgerUrl, 'See the trade in AllFantasy', escapeHtml('Every asset, and the value behind each letter.'))
+    cta(ledgerUrl, 'See the trade in AllFantasy', escapeHtml(graded ? 'Every asset, and the value behind each letter.' : 'Every asset in the deal, and how each roster looks now.'))
 
   const weekPart = Number.isFinite(trade.week) && trade.week > 0 ? ` · week ${trade.week}` : ''
   const html = shell({
@@ -711,9 +716,8 @@ export function buildPendingTradeOfferEmail(params: {
       `<div style="font-size:13px;line-height:1.6;color:${MUTED};margin-top:12px">${escapeHtml(g.recommendation)}</div>` +
       `<div style="font-size:11px;line-height:1.5;color:${FAINT};margin-top:6px">${escapeHtml(`On ${g.basis ? `${g.basis} ` : 'this league’s '}values as of today${g.needApplied ? ', counting how it fits your roster' : ''}; values at email time. The site uses the same evaluator with the latest data. Realized fantasy points after a completed trade are a separate result.`)}</div>` +
       `</td></tr><tr><td style="height:12px"></td></tr>`
-    : params.grade && !params.grade.graded
-      ? card(`${eyebrow('Not graded')}<div style="font-size:13px;line-height:1.6;color:${MUTED};margin-top:6px">${escapeHtml(params.grade.reason)}</div>`)
-      : ''
+    // No letter: no grade card. The offer email is still the offer (owner, 2026-12-02).
+    : ''
 
   const leagueType = params.leagueType ?? params.grade?.leagueType ?? null
   const providerName = params.provider === 'espn' ? 'ESPN' : 'Sleeper'

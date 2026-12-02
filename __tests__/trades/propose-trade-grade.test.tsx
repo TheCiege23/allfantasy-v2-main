@@ -52,6 +52,23 @@ describe('composer grade inputs', () => {
     })
   })
 
+  // Owner, 2026-12-02: a redraft league's current-draft pick is graded on the trade screens, found by its id.
+  it('a redraft current-draft pick carries its id, even with no season on the picker row', () => {
+    expect(
+      composerGradeInputs([
+        { kind: 'pick', season: null, round: null, label: 'Round 2, Pick 5', id: 'rdp:sess1:2:rB' },
+        { kind: 'pick', season: 2026, round: 1, label: '2026 Round 1, Pick 3', id: 'rdp:sess1:1:rA' },
+        { kind: 'pick', season: null, round: 2, label: 'a 2nd', id: 'fdp-row-9' },
+      ]),
+    ).toEqual({
+      assets: [
+        { kind: 'pick', year: 0, round: 2, label: 'Round 2, Pick 5', redraftPickId: 'rdp:sess1:2:rB' },
+        { kind: 'pick', year: 2026, round: 1, label: '2026 Round 1, Pick 3', redraftPickId: 'rdp:sess1:1:rA' },
+      ],
+      unpriceable: ['a 2nd'],
+    })
+  })
+
   it('a suggested package side reads its picks from the rosters by pickId', () => {
     const picks = new Map([['p1', { season: 2027, round: 1, label: '2027 1st (own)' }]])
     expect(
@@ -63,7 +80,8 @@ describe('composer grade inputs', () => {
         picks,
       ),
     ).toEqual([
-      { kind: 'pick', season: 2027, round: 1, label: '2027 1st (own)' },
+      // `id` added 2026-12-02: a redraft league's current-draft pick is found by its id.
+      { kind: 'pick', season: 2027, round: 1, label: '2027 1st (own)', id: 'p1' },
       { kind: 'faab', amount: 10 },
     ])
   })
@@ -116,7 +134,7 @@ describe('composer helpers', () => {
     } as never
     expect(composerSide(roster, new Set(['6813']), new Set(['p1']), '12')).toEqual([
       { kind: 'player', id: '6813', name: 'Travis Kelce' },
-      { kind: 'pick', season: 2027, round: 1, label: '2027 1st' },
+      { kind: 'pick', season: 2027, round: 1, label: '2027 1st', id: 'p1' },
       { kind: 'faab', amount: 12 },
     ])
   })
@@ -199,7 +217,10 @@ describe('wiring', () => {
   it('the composer asks for the composed deal’s grade and shows "% value match" only without one', () => {
     expect(modal).toMatch(/\/trades\/grade-preview/)
     expect(modal).toMatch(/proposal\.grade \? reasonWithoutValueGap\(proposal\.reason\) : `\$\{proposal\.fairness\}% value match/)
-    expect(modal).toMatch(/Three-team trades aren&apos;t graded\./)
+    // Changed 2026-12-02: three-team deals are graded now (every team, plus one fairness line).
+    expect(modal).not.toMatch(/Three-team trades aren&apos;t graded\./)
+    expect(modal).toMatch(/<ComposerMultiGrade grade=\{composedMulti\}/)
+    expect(modal).toMatch(/body: JSON\.stringify\(\{ teams: \[myRoster\.rosterId, partnerRoster\.rosterId, secondPartnerRoster\.rosterId\], moves \}\)/)
   })
 
   it('the rosters route grades the composer’s packages only when it sends them, bounded', () => {

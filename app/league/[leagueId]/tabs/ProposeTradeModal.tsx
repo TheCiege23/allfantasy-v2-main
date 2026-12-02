@@ -28,7 +28,7 @@ import type {
 import { CHIMMY_HELPER_OFF_MESSAGE } from '@/lib/league/chimmyHelperSwitches'
 import type { SuggestionGrade } from '@/lib/trade-intel/partnerRanking'
 import type { ComposerAsset } from '@/lib/league-trade-engine/proposalPackageGrades'
-import { ComposerGradeLine } from './ComposerGradeLine'
+import { ComposerGradeLine, ComposerMultiGrade } from './ComposerGradeLine'
 
 /** One side of the composed deal, in the grade preview's shape. Picks carry their season and round. */
 export function composerSide(
@@ -40,10 +40,18 @@ export function composerSide(
   const players = [...playerIds].map((id): ComposerAsset => ({ kind: 'player', id, name: roster.players.find((p) => p.id === id)?.name ?? id }))
   const picks = [...pickIds].map((id): ComposerAsset => {
     const pick = roster.picks.find((p) => p.pickId === id)
-    return { kind: 'pick', season: pick?.season ?? null, round: pick?.round ?? null, label: pick?.label ?? id }
+    // The id rides along: a redraft league's current-draft pick is found by it (`composerGradeInputs`).
+    return { kind: 'pick', season: pick?.season ?? null, round: pick?.round ?? null, label: pick?.label ?? id, id }
   })
   const amount = Math.floor(Number(faab))
   return [...players, ...picks, ...(amount > 0 ? [{ kind: 'faab' as const, amount }] : [])]
+}
+
+/** A 3 to 5 team deal's preview: every team's grade, and one line on whether it is even across them. */
+export type ComposedMultiGrade = {
+  teams: Array<{ rosterId: string; grade: SuggestionGrade }>
+  fairness: { kind: 'fair' | 'uneven' | 'lopsided'; label: string } | null
+  reason?: string
 }
 
 /**
@@ -369,10 +377,61 @@ export function ProposeTradeModal({
   const [composedGrade, setComposedGrade] = useState<SuggestionGrade | null>(null)
   const [composedGradeLoading, setComposedGradeLoading] = useState(false)
   const composedSeq = useRef(0)
-  const composedKey = JSON.stringify([partnerRosterId, [...givePlayerIds], [...getPlayerIds], [...givePickIds], [...getPickIds], giveFaab, getFaab, multiTeam])
+  const [composedMulti, setComposedMulti] = useState<ComposedMultiGrade | null>(null)
+  const composedKey = JSON.stringify([
+    partnerRosterId, [...givePlayerIds], [...getPlayerIds], [...givePickIds], [...getPickIds], giveFaab, getFaab, multiTeam,
+    secondPartnerRosterId, [...secondGivePlayerIds], [...secondGetPlayerIds], [...secondGivePickIds], [...secondGetPickIds], secondGiveFaab, secondGetFaab,
+    directPartnerLegs.map((leg) => `${leg.fromRosterId}>${leg.toRosterId}:${leg.asset.id}`),
+  ])
   useEffect(() => {
     const seq = ++composedSeq.current
     setComposedGrade(null)
+    setComposedMulti(null)
+    if (open && multiTeam && myRoster && partnerRoster && secondPartnerRoster && firstHasAssets && secondHasAssets) {
+      /*
+       * Three teams (2026-12-02): every team is graded on what it sends against what it gets, by the same
+       * grader as a two-team deal (`/trades/grade-preview` with `teams` and `moves`).
+       */
+      const leg = (from: TradeableRoster, to: TradeableRoster, assets: ComposerAsset[]) =>
+        assets.map((asset) => ({ from: from.rosterId, to: to.rosterId, asset }))
+      const moves = [
+        ...leg(myRoster, partnerRoster, composerSide(myRoster, givePlayerIds, givePickIds, giveFaab)),
+        ...leg(partnerRoster, myRoster, composerSide(partnerRoster, getPlayerIds, getPickIds, getFaab)),
+        ...leg(myRoster, secondPartnerRoster, composerSide(myRoster, secondGivePlayerIds, secondGivePickIds, secondGiveFaab)),
+        ...leg(secondPartnerRoster, myRoster, composerSide(secondPartnerRoster, secondGetPlayerIds, secondGetPickIds, secondGetFaab)),
+        ...directPartnerLegs.map((direct) => ({
+          from: direct.fromRosterId,
+          to: direct.toRosterId,
+          asset: (direct.asset.kind === 'player'
+            ? { kind: 'player', id: direct.asset.id, name: direct.asset.name }
+            : direct.asset.kind === 'faab'
+              ? { kind: 'faab', amount: direct.asset.amount ?? 0 }
+              : (() => {
+                  const pick = rosters?.find((r) => r.rosterId === direct.fromRosterId)?.picks.find((p) => p.pickId === direct.asset.id)
+                  return { kind: 'pick', season: pick?.season ?? null, round: pick?.round ?? null, label: pick?.label ?? direct.asset.name, id: direct.asset.id }
+                })()) as ComposerAsset,
+        })),
+      ]
+      setComposedGradeLoading(true)
+      const timer = window.setTimeout(async () => {
+        const failed: ComposedMultiGrade = { teams: [], fairness: null, reason: 'This trade could not be graded just now.' }
+        try {
+          const res = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/trades/grade-preview`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ teams: [myRoster.rosterId, partnerRoster.rosterId, secondPartnerRoster.rosterId], moves }),
+          })
+          const data = (await res.json().catch(() => null)) as { multi?: ComposedMultiGrade } | null
+          if (seq !== composedSeq.current) return
+          setComposedMulti(res.ok && data?.multi ? data.multi : failed)
+        } catch {
+          if (seq === composedSeq.current) setComposedMulti(failed)
+        } finally {
+          if (seq === composedSeq.current) setComposedGradeLoading(false)
+        }
+      }, 450)
+      return () => window.clearTimeout(timer)
+    }
     if (!open || multiTeam || !myRoster || !partnerRoster || !firstHasAssets) {
       setComposedGradeLoading(false)
       return
@@ -404,7 +463,7 @@ export function ProposeTradeModal({
     return () => window.clearTimeout(timer)
     // `composedKey` stands for every input the grade depends on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, composedKey, myRoster, partnerRoster, leagueId])
+  }, [open, composedKey, myRoster, partnerRoster, secondPartnerRoster, leagueId])
 
   function applySuggestion(partnerId: string, proposal: SuggestedTradePackage) {
     setMultiTeam(false)
@@ -1110,7 +1169,11 @@ export function ProposeTradeModal({
             <div className="af-tp-grade" data-testid="composer-deal-grade-box">
               <p className="af-tp-sum-label">How this trade grades</p>
               {multiTeam ? (
-                <span className="af-tp-hint">Three-team trades aren&apos;t graded.</span>
+                composedGradeLoading && !composedMulti ? (
+                  <span className="af-tp-hint">Grading…</span>
+                ) : (
+                  <ComposerMultiGrade grade={composedMulti} viewerRosterId={myRoster?.rosterId ?? null} nameOf={(id) => rosters?.find((r) => r.rosterId === id)?.ownerName ?? 'Team'} />
+                )
               ) : composedGradeLoading && !composedGrade ? (
                 <span className="af-tp-hint">Grading…</span>
               ) : (

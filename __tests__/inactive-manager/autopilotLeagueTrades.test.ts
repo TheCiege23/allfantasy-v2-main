@@ -73,7 +73,8 @@ describe('runAutopilotLeagueTradeAnswers', () => {
     expect(await runAutopilotLeagueTradeAnswers()).toMatchObject({ accepted: 0, rejected: 1, countered: 0 })
     expect(m.grade).toHaveBeenCalledWith(expect.objectContaining({ proposerRosterId: 'rC' }))
     expect(computeRedraftTradeValueSnapshot).not.toHaveBeenCalled()
-    expect(m.reject).toHaveBeenCalledWith(expect.objectContaining({ note: expect.stringMatching(/not part of a redraft league/) }))
+    // The note reaches the proposer's notification, which never says the deal could not be graded (2026-12-02).
+    expect(m.reject).toHaveBeenCalledWith(expect.objectContaining({ note: 'Chimmy passed on this deal.' }))
     expect(m.create).not.toHaveBeenCalled()
   })
 
@@ -136,11 +137,11 @@ describe('runAutopilotLeagueTradeAnswers', () => {
     m.state.eliminated = []
     m.state.season = false
     await runAutopilotLeagueTradeAnswers()
-    expect(m.reject).toHaveBeenLastCalledWith(expect.objectContaining({ note: 'Chimmy could not put a value on this deal, so it passed.' }))
+    expect(m.reject).toHaveBeenLastCalledWith(expect.objectContaining({ note: 'Chimmy passed on this deal.' }))
     m.state.season = true
     m.state.trades = [trade([item('b1', 'rC', 'rA'), { itemType: 'specialty_asset', itemReference: 'idol', fromRosterId: 'rA', toRosterId: 'rC', faabAmount: null, metadata: {} }])]
     await runAutopilotLeagueTradeAnswers()
-    expect(m.reject).toHaveBeenLastCalledWith(expect.objectContaining({ note: 'Chimmy could not put a value on this deal, so it passed.' }))
+    expect(m.reject).toHaveBeenLastCalledWith(expect.objectContaining({ note: 'Chimmy passed on this deal.' }))
     expect(m.accept).not.toHaveBeenCalled()
   })
 

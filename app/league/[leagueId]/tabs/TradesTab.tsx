@@ -1003,6 +1003,11 @@ export function PendingTradeCard(props: {
             ))}
           </div>
         ) : null}
+        {t.decisionReceipt?.fairness ? (
+          <p className="mb-2 text-[12px] font-semibold text-[var(--text2)]" data-testid="trade-receipt-fairness">
+            {t.decisionReceipt.fairness.label} at proposal
+          </p>
+        ) : null}
         {t.decisionReceipt?.participantDecisions.length ? (
           <div className="mb-2 space-y-1.5">
             {t.decisionReceipt.participantDecisions.map((participant, index) => (
