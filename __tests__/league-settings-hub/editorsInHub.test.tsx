@@ -112,9 +112,9 @@ describe('an editor asked for from outside the hub opens on the tab it belongs o
 })
 
 describe('every format edits in place; only redraft takes the Sleeper layout', () => {
-  it('a dynasty league keeps its own Commissioner Hub and folded cards', () => {
+  it('a dynasty league gets the same Commissioner Hub as redraft (2026-12-02), and keeps League Setup\u2019s folds', () => {
     const { unmount } = render(<LeagueSettingsHubView data={makeData('dynasty', true)} cb={cb()} inlineEditor={editor} sleeperLayout={false} initialTab="hub" />)
-    expect(screen.getByTestId('league-settings-hub-commissioner').getAttribute('data-layout')).toBeNull()
+    expect(screen.getByTestId('league-settings-hub-commissioner').getAttribute('data-layout')).toBe('native')
     unmount()
     render(<LeagueSettingsHubView data={makeData('dynasty', true)} cb={cb()} inlineEditor={editor} sleeperLayout={false} initialTab="setup" />)
     const fold = document.querySelector<HTMLDetailsElement>('[data-testid="league-settings-fold-waivers"]')!

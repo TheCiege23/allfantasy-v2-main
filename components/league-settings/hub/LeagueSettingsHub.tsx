@@ -142,7 +142,7 @@ export function LeagueSettingsHub({
   onOpenTab,
 }: {
   /** Slots the league page supplies (imported extras, the native undo card); merged into the hub's own. */
-  extraSlots?: Pick<HubSlots, 'importedCommish' | 'nativeUndo' | 'leagueHealth'>
+  extraSlots?: Pick<HubSlots, 'importedCommish' | 'importedHost' | 'commissionerOs' | 'weeklyJobs' | 'nativeUndo' | 'leagueHealth'>
   /** Switch the league page to one of its tabs (an imported league's League tools rows). */
   onOpenTab?: (tab: string) => void
   /** Redraft's Sleeper layout (see the view). */
@@ -243,10 +243,11 @@ export function LeagueSettingsHub({
     return () => { live = false }
   }, [payload, canEdit, native, leagueId, myTeam?.externalId])
 
-  // Commissioner Hub "Needs you" (commissioners of an AllFantasy league only — the tab's own rule).
+  // Commissioner Hub "Needs you": every league's commissioner (2026-12-02). An imported league's queue was built all
+  // along (lib/core-app/commissioner/tasks.ts: the stale-sync re-sync, host issues, deadlines) and never asked for.
   useEffect(() => {
     if (payload === undefined) return
-    if (!(payload && canEdit && native)) {
+    if (!(payload && canEdit)) {
       setTasks(null)
       return
     }
@@ -580,8 +581,12 @@ export function LeagueSettingsHub({
       ...(canEdit && native ? { rivalryWeek: <RivalryWeekCard leagueId={leagueId} />, storyline: <StorylineStudio leagueId={leagueId} /> } : {}),
       ...(canEdit && native && setupDecisions ? { setupDecisions } : {}),
       ...(canEdit && !native && extraSlots?.importedCommish ? { importedCommish: extraSlots.importedCommish } : {}),
+      ...(canEdit && !native && extraSlots?.importedHost ? { importedHost: extraSlots.importedHost } : {}),
       ...(canEdit && native && extraSlots?.nativeUndo ? { nativeUndo: extraSlots.nativeUndo } : {}),
-      ...(canEdit && native && extraSlots?.leagueHealth ? { leagueHealth: extraSlots.leagueHealth } : {}),
+      ...(canEdit && native && extraSlots?.weeklyJobs ? { weeklyJobs: extraSlots.weeklyJobs } : {}),
+      // Native or imported: the same meter, and Commissioner OS for the owner (2026-12-02, one layout).
+      ...(canEdit && extraSlots?.leagueHealth ? { leagueHealth: extraSlots.leagueHealth } : {}),
+      ...(canEdit && extraSlots?.commissionerOs ? { commissionerOs: extraSlots.commissionerOs } : {}),
       // Who is waiting on the commissioner for a seat (native leagues: joins happen here, not on a host).
       ...(canEdit && native ? { joinRequests: <JoinRequestsSlot leagueId={leagueId} /> } : {}),
       // Any member, native or imported (the export reads the league's pool either way).
