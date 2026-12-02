@@ -1,4 +1,6 @@
 import React from 'react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LeagueSettingsHubView, type HubCallbacks, type HubViewData } from '@/components/league-settings/hub/LeagueSettingsHubView'
@@ -108,5 +110,67 @@ describe('the tournament rules editor', () => {
     render(<TournamentRulesEditor leagueId="L1" />)
     await waitFor(() => expect(screen.getByTestId('tournament-rules-frozen')).toBeTruthy())
     expect((screen.getByTestId('tournament-rules-save') as HTMLButtonElement).disabled).toBe(true)
+  })
+})
+
+describe('a Create League → Tournament tournament (LegacyTournament, 2026-12-02: its leagues use the shared Settings page)', () => {
+  let calls: Array<{ url: string; init?: RequestInit }>
+  let read: unknown
+  beforeEach(() => {
+    calls = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url: String(url), init })
+      if (init?.method === 'PATCH') return { ok: true, json: async () => ({ changed: ['advancementPerLeague'] }) }
+      return { ok: true, json: async () => read }
+    }))
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  const legacy = (over: Record<string, unknown> = {}) => ({
+    inTournament: true, system: 'legacy', tournamentId: 'LT1', name: 'Old Cup', hubHref: '/tournament/LT1', owner: true, locked: false, live: false,
+    rules: { name: 'Old Cup', description: 'Fall fun', advancementPerLeague: 4, benchSpotsElimination: 2, faabBudgetDefault: 100, faabResetByRound: true, bubbleEnabled: false, bubbleSize: 0, draftType: 'snake' },
+    ...over,
+  })
+
+  it('its creator edits the tournament rules in place, and only what changed is sent', async () => {
+    read = legacy()
+    render(<TournamentRulesEditor leagueId="L1" />)
+    await waitFor(() => expect(screen.getByTestId('tournament-rules-editor').getAttribute('data-system')).toBe('legacy'))
+    fireEvent.change(screen.getByTestId('tournament-rules-advancementPerLeague'), { target: { value: '6' } })
+    fireEvent.click(screen.getByTestId('tournament-rules-save'))
+    await waitFor(() => expect(calls.some((c) => c.init?.method === 'PATCH')).toBe(true))
+    const patch = calls.find((c) => c.init?.method === 'PATCH')!
+    expect(patch.url).toBe('/api/tournament/LT1/settings/update')
+    // The route refuses ANY draft type or bubble field once elimination is live, so unchanged ones are never sent.
+    expect(JSON.parse(String(patch.init!.body))).toEqual({ advancementPerLeague: 6 })
+  })
+
+  it('once elimination is live, the draft type and bubble are shown but cannot change; locked, the name cannot', async () => {
+    read = legacy({ live: true, locked: true })
+    render(<TournamentRulesEditor leagueId="L1" />)
+    await waitFor(() => expect(screen.getByTestId('tournament-rules-live')).toBeTruthy())
+    expect((screen.getByTestId('tournament-rules-draftType') as HTMLSelectElement).disabled).toBe(true)
+    expect((screen.getByTestId('tournament-rules-bubbleEnabled') as HTMLInputElement).disabled).toBe(true)
+    expect((screen.getByTestId('tournament-rules-name') as HTMLInputElement).disabled).toBe(true)
+    expect((screen.getByTestId('tournament-rules-advancementPerLeague') as HTMLInputElement).disabled).toBe(false)
+  })
+
+  it('the read answers for both systems, and only a legacy tournament\u2019s creator sees its values', () => {
+    const route = readFileSync(resolve(process.cwd(), 'app/api/leagues/[leagueId]/tournament-settings/route.ts'), 'utf8')
+    expect(route).toMatch(/prisma\.legacyTournamentLeague\.findUnique/)
+    expect(route).toMatch(/if \(t\.creatorId !== userId\) return \{ \.\.\.base, owner: false \}/)
+    expect(route).toMatch(/system: 'shell' as const/)
+  })
+
+  it('its leagues open their own league page; only the tournament\u2019s hub row opens the tournament home', () => {
+    const page = readFileSync(resolve(process.cwd(), 'app/league/[leagueId]/page.tsx'), 'utf8')
+    expect(page).toMatch(/if \(tournamentHref && String\(leagueSettings\.league_type \?\? ''\)\.trim\(\)\.toLowerCase\(\) === 'tournament_hub' && !createdFromLeagueCreate\) \{\s*redirect\(tournamentHref\)/)
+  })
+
+  it('its pop-up no longer edits a league\u2019s scoring, roster, waivers or trades; it links each league\u2019s Settings page', () => {
+    const modal = readFileSync(resolve(process.cwd(), 'app/tournament/[tournamentId]/components/TournamentSettingsModalEditable.tsx'), 'utf8')
+    for (const tab of ['scoring', 'roster', 'waivers', 'trades']) expect(modal).not.toMatch(new RegExp(`id: '${tab}'`))
+    expect(modal).not.toMatch(/feeder-league\/settings/)
+    expect(modal).toMatch(/href=\{`\/league\/\$\{encodeURIComponent\(league\.leagueId\)\}\?view=settings`\}/)
   })
 })
