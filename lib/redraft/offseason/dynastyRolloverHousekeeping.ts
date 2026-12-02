@@ -316,5 +316,15 @@ export async function afterDynastyNewSeasonActivated(
 
   // The offseason flag `triggerKeeperOffseason` set; left at `offseason` the renewal prompt stays up.
   await prisma.league.update({ where: { id: leagueId }, data: { dynastySeasonPhase: 'regular' } })
+  /*
+   * 🛑 THE LEAGUE'S TEAM RECORDS START AGAIN. Home reads `LeagueTeam` wins / losses / points / rank, which only the
+   * weekly standings mirror writes. A redraft renewal zeroes them (renewNativeRedraft.ts); nothing on the dynasty
+   * path did, so the new season's Home showed last season's final record and rank as this year's until week one was
+   * scored (dynasty walkthrough, 2026-12-01). Last season's standings stay on its own `RedraftRoster` rows.
+   */
+  await prisma.leagueTeam.updateMany({
+    where: { leagueId },
+    data: { wins: 0, losses: 0, ties: 0, pointsFor: 0, pointsAgainst: 0, currentRank: null, aiPowerScore: null, projectedWins: null },
+  })
   return runDynastyRolloverHousekeeping(leagueId, seasonId, now)
 }
