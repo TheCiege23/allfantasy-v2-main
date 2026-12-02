@@ -381,7 +381,7 @@ export async function executeLeagueSettingsPatch(
       const window = await dynastyTeamCountWindow(league)
       if (!window.ok) return jsonError(window.reason, 409)
       if (Number(body.leagueSize) < window.teamCount) {
-        return jsonError('Removing teams after the first season is not available yet. Teams can be added in the offseason.', 409)
+        return jsonError('To remove teams, choose which ones under Team count › Remove teams.', 409)
       }
       dynastyExpansion = true
     } else {
