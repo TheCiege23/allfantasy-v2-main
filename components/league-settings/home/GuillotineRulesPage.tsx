@@ -17,6 +17,8 @@ import { CHOP_LIST_ORDER_OPTIONS, DEFAULT_CHOP_LIST_ORDER, type ChopListOrder } 
 import { CHOP_PATTERN_OPTIONS, applyChopPattern, chopPatternWeeks, describeWeeks, type ChopPatternKind } from '@/lib/guillotine/chopPatterns'
 import { calendarFitMessage, guillotineSeasonPreview, type CalendarFitInput } from '@/lib/guillotine/calendarFit'
 import { resolveGuillotineEndgame } from '@/lib/guillotine/endgameRules'
+import { RULES_PRESETS, applyRulesPreset, type PresetResult, type RulesPresetId } from '@/lib/guillotine/rulesPresets'
+import { NFL_BYE_HEAVY_WEEKS, applyChaosWeek, applyDoubleChopWeeks, isCollegeSport, suggestDoubleChopWeeks, type ChaosWeekMode } from '@/lib/guillotine/doubleChopSuggestions'
 import {
   MAX_ROSTER_CHANGES,
   MAX_SPOTS_PER_CHANGE,
@@ -73,6 +75,8 @@ type RulesView = {
   teamCount?: number
   /** Scheduled roster changes. Absent or null (an older server, a failed read): the section is hidden. */
   roster?: RosterScheduleView | null
+  /** The league's sport (NFL bye-week suggestion, college chaos week). Absent from an older server: no sport extras. */
+  sport?: string
 }
 
 type SavedParts = { rules: GuillotineRules; advanced: GuillotineAdvanced; firstChopWeek: number; scheduleLines?: string[] }
@@ -114,6 +118,9 @@ export function GuillotineRulesPage({
   // Scheduled roster changes that have not run yet. The ones that have are history and are only shown.
   const [rosterChanges, setRosterChanges] = useState<RosterChange[]>([])
   const [savedRoster, setSavedRoster] = useState('[]')
+  // A preset's edits, shown before they fill the form (lib/guillotine/rulesPresets.ts). Nothing is saved until Save.
+  const [presetPreview, setPresetPreview] = useState<{ id: RulesPresetId; result: PresetResult } | null>(null)
+  const [chaos, setChaos] = useState<{ week: number | null; mode: ChaosWeekMode }>({ week: null, mode: 'pause' })
 
   useEffect(() => {
     let cancelled = false
@@ -169,6 +176,7 @@ export function GuillotineRulesPage({
   const touch = () => {
     setOk(false)
     setError(null)
+    setPresetPreview(null)
   }
   const update = (next: Partial<GuillotineRules>) => {
     touch()
@@ -242,6 +250,33 @@ export function GuillotineRulesPage({
     const id = `rc_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
     updateRoster([...rosterChanges, { id, week: rosterWeeks[0]!, kind: 'add_starter', slot: defaultStarterSpot(roster), count: 1 }])
   }
+
+  const showPreset = (id: RulesPresetId) =>
+    setPresetPreview({
+      id,
+      result: applyRulesPreset(id, rules, advanced, {
+        canEditPaid: paid,
+        savedRules: view.rules,
+        savedAdvanced: JSON.parse(savedAdvanced) as GuillotineAdvanced,
+        seasonLocked: view.endgameLocked,
+        sport: view.sport,
+        calendar,
+      }),
+    })
+  const applyPreset = () => {
+    if (!presetPreview) return
+    const { result } = presetPreview
+    touch()
+    setRules(result.rules)
+    setAdvanced(result.advanced)
+  }
+  // NFL (lib/guillotine/doubleChopSuggestions.ts): double chops in the bye-heavy middle, suggested and never applied by itself.
+  const isNfl = (view.sport ?? '').toUpperCase() === 'NFL'
+  const byeDoubles = isNfl ? NFL_BYE_HEAVY_WEEKS.filter((w) => (advanced.overrides[w] ?? 0) >= 2) : []
+  const byeSuggestion = isNfl && calendar && byeDoubles.length === 0 ? suggestDoubleChopWeeks('NFL', calendar) : null
+  // College: one "chaos week" paused or doubled, written as a special week.
+  const college = isCollegeSport(view.sport)
+  const chaosWeek = chaos.week != null && weeks.includes(chaos.week) ? chaos.week : weeks[Math.floor(weeks.length / 2)]!
 
   const patch = async (body: unknown): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; error: string }> => {
     try {
@@ -331,6 +366,64 @@ export function GuillotineRulesPage({
           <a href="/upgrade?plan=commissioner" className="font-semibold underline">Upgrade</a>
         </p>
       )}
+
+      {/* Presets (lib/guillotine/rulesPresets.ts): fill existing settings in one click, shown before they apply. */}
+      <section className="space-y-2" data-testid="guillotine-presets" aria-labelledby="guillotine-presets-title">
+        <h2 id="guillotine-presets-title" className="text-[13px] font-semibold text-white">Presets</h2>
+        <div className="flex flex-wrap gap-2">
+          {RULES_PRESETS.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              title={p.blurb}
+              aria-pressed={presetPreview?.id === p.id}
+              className={`${ghostBtn} ${presetPreview?.id === p.id ? 'border-violet-400/60 bg-violet-500/15' : ''}`}
+              onClick={() => showPreset(p.id)}
+              data-testid={`guillotine-preset-${p.id}`}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+        {presetPreview ? (
+          <div className="space-y-2 rounded-lg border border-white/10 bg-white/[0.03] p-3" data-testid="guillotine-preset-preview">
+            <p className="text-[12px] text-white/70">{RULES_PRESETS.find((p) => p.id === presetPreview.id)?.blurb}</p>
+            {presetPreview.result.edits.length === 0 ? (
+              <p className="text-[12px] text-white/60" data-testid="guillotine-preset-nothing">Your rules already match this preset.</p>
+            ) : (
+              <ul className="space-y-1 text-[12px]">
+                {presetPreview.result.edits.map((e) => (
+                  <li key={e.label} className={e.status === 'apply' ? 'text-white/85' : 'text-white/45'} data-testid="guillotine-preset-edit" data-status={e.status}>
+                    {e.status === 'paid' ? <Lock className="mr-1 inline h-3 w-3 text-violet-300" aria-label="AF Commissioner" /> : null}
+                    {e.label}
+                    {e.status === 'paid' ? (
+                      <>
+                        {' '}· part of AF Commissioner.{' '}
+                        <a href="/upgrade?plan=commissioner" className="font-semibold text-violet-200 underline">Upgrade</a>
+                      </>
+                    ) : e.status === 'fixed' ? ' · fixed for this season: the first chop has happened.' : ''}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className={ghostBtn}
+                disabled={!presetPreview.result.edits.some((e) => e.status === 'apply')}
+                onClick={applyPreset}
+                data-testid="guillotine-preset-apply"
+              >
+                Use these settings
+              </button>
+              <button type="button" className={ghostBtn} onClick={() => setPresetPreview(null)} data-testid="guillotine-preset-cancel">
+                Cancel
+              </button>
+            </div>
+            <p className="text-[11px] text-white/45">Nothing is saved until you press Save.</p>
+          </div>
+        ) : null}
+      </section>
 
       {/* ---------- 1. When teams get chopped ---------- */}
       <Group id="chops" title="When teams get chopped" sub="The weeks the chop runs, and how many teams go each time.">
@@ -604,6 +697,50 @@ export function GuillotineRulesPage({
             ) : null}
           </div>
         </Field>
+
+        {byeSuggestion || byeDoubles.length > 0 ? (
+          <Field label="NFL bye weeks" paid={scheduleLocked}>
+            <div className="space-y-2 rounded-lg border border-white/10 p-3" data-testid="guillotine-bye-suggestion">
+              {byeDoubles.length > 0 ? (
+                <p className="text-[12px] text-white/60">Double chops are set in bye week{byeDoubles.length > 1 ? 's' : ''} {byeDoubles.join(', ')}.</p>
+              ) : (
+                <>
+                  <p className="text-[12px] text-white/70">Suggestion: {byeSuggestion!.text}</p>
+                  <button
+                    type="button"
+                    className={ghostBtn}
+                    disabled={scheduleLocked || byeSuggestion!.weeks.length === 0}
+                    onClick={() => updateAdvanced(applyDoubleChopWeeks(advanced, byeSuggestion!.weeks))}
+                    data-testid="guillotine-bye-suggestion-apply"
+                  >
+                    Add these double chops
+                  </button>
+                </>
+              )}
+            </div>
+          </Field>
+        ) : null}
+
+        {college ? (
+          <Field label="Chaos week" paid={scheduleLocked} help="Rivalry week, a bowl or tournament week: pick one week to pause the chop or chop two teams. It is saved as a special week above.">
+            <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-2" data-testid="guillotine-chaos-week">
+              <label className="text-[11px] text-white/50">Week
+                <select className={inputClass} value={chaosWeek} disabled={scheduleLocked} onChange={(e) => setChaos({ ...chaos, week: Number(e.target.value) })} data-testid="guillotine-chaos-week-week">
+                  {weeks.map((w) => <option key={w} value={w}>{w}</option>)}
+                </select>
+              </label>
+              <label className="text-[11px] text-white/50">That week
+                <select className={inputClass} value={chaos.mode} disabled={scheduleLocked} onChange={(e) => setChaos({ ...chaos, mode: e.target.value === 'double' ? 'double' : 'pause' })} data-testid="guillotine-chaos-week-mode">
+                  <option value="pause">Pause: no chop</option>
+                  <option value="double">Double chop</option>
+                </select>
+              </label>
+              <button type="button" className={ghostBtn} disabled={scheduleLocked} onClick={() => updateAdvanced(applyChaosWeek(advanced, chaosWeek, chaos.mode))} data-testid="guillotine-chaos-week-apply">
+                Set chaos week
+              </button>
+            </div>
+          </Field>
+        ) : null}
 
         {/* A league left on a schedule by a lapsed plan can always go back to the standard one. */}
         {scheduleLocked && !isDefault(advanced) ? (
@@ -883,7 +1020,7 @@ export function GuillotineRulesPage({
 
         <Toggle
           label="Top-scorer immunity"
-          help="Each week's top scorer cannot be chopped the next week. Skipped in a week it would leave too few teams to chop."
+          help="A reward for the week's best team: it cannot be chopped the next week, so a big week buys a safe one. Skipped in a week it would leave too few teams to chop."
           paid={scheduleLocked}
           checked={advanced.immunity === 'top_scorer'}
           disabled={scheduleLocked}
@@ -893,7 +1030,13 @@ export function GuillotineRulesPage({
       </Group>
 
       {/* ---------- 4. How the season ends ---------- */}
-      <Group id="ending" title="How the season ends">
+      <Group id="ending" title="How the season ends" sub="Last team standing, or stop the chops early and play a final.">
+        {/* Discoverability only (owner's list, 2026-12-02): the Final N already exists; nothing here changes it. */}
+        {rules.endgame === 'last_team_standing' && !view.endgameLocked ? (
+          <p className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-100" data-testid="guillotine-endgame-promo">
+            Want a bigger finish? With a <strong>Final 3</strong> or <strong>Final 4</strong>, chops stop when that many teams are left and the best total over the next three weeks wins. Pick it under Endgame.
+          </p>
+        ) : null}
         <Field label="Endgame" help={view.endgameLocked ? 'Fixed for this season: the first chop has happened.' : endgameHelp}>
           <select className={inputClass} value={rules.endgame} disabled={view.endgameLocked} onChange={(e) => update({ endgame: e.target.value as GuillotineRules['endgame'] })} data-testid="guillotine-rules-endgame">
             {ENDGAME_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}

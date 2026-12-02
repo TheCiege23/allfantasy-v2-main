@@ -65,6 +65,8 @@ export type GuillotineRulesView = {
   advanced: GuillotineAdvanced
   /** Teams in the league: what the rules page's season preview walks (./calendarFit.ts), as the save's check does. */
   teamCount: number
+  /** The league's sport: the page's sport-specific suggestions (NFL bye weeks, a college chaos week; ./doubleChopSuggestions.ts). */
+  sport: string
 }
 
 export async function viewerCanEditPaidGuillotineRules(userId: string): Promise<boolean> {
@@ -124,6 +126,7 @@ export async function readGuillotineRules(leagueId: string, userId: string): Pro
     aiRecapAvailable,
     advanced: readAdvanced(settings),
     teamCount,
+    sport,
   }
 }
 
