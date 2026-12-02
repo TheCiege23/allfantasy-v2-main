@@ -400,7 +400,13 @@ export async function processKeeperDeadlines(): Promise<{ locked: string[] }> {
   })
   const locked: string[] = []
   for (const s of open) {
-    await lockKeeperSelections(s.leagueId, s.id)
+    // One league that throws must not stop the sweep for every league after it.
+    try {
+      await lockKeeperSelections(s.leagueId, s.id)
+    } catch (error) {
+      console.error('[keeper] could not lock a keeper window', { leagueId: s.leagueId, error: error instanceof Error ? error.message : String(error) })
+      continue
+    }
     locked.push(s.id)
   }
   return { locked }

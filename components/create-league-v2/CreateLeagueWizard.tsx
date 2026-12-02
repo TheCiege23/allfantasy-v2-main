@@ -333,7 +333,7 @@ export function nextStateForSport(state: CreateLeagueV2State, sport: SupportedSp
       state.survivorTribeCount,
     ) } : {}),
     dynasty: fitDynastySetupToTeamCount(getDefaultDynastySetup(sport, state.draftType), getTeamCountOptions(sport, leagueType, state.soccerPipeline).includes(state.teamCount) ? state.teamCount : getDefaultTeamCount(sport, leagueType, state.soccerPipeline)),
-    keeper: getDefaultKeeperSetup(),
+    keeper: getDefaultKeeperSetup(sport),
     bestBall: bestBallSetupForTeamCount(sport, state.draftType, getTeamCountOptions(sport, leagueType, state.soccerPipeline).includes(state.teamCount) ? state.teamCount : getDefaultTeamCount(sport, leagueType, state.soccerPipeline)),
   }
 }
@@ -383,7 +383,7 @@ export function nextStateForLeagueType(state: CreateLeagueV2State, leagueType: L
       state.survivorTribeCount,
     ) } : {}),
     dynasty: fitDynastySetupToTeamCount(getDefaultDynastySetup(state.sport, draftType), getTeamCountOptions(state.sport, leagueType, state.soccerPipeline).includes(state.teamCount) ? state.teamCount : getDefaultTeamCount(state.sport, leagueType, state.soccerPipeline)),
-    keeper: getDefaultKeeperSetup(),
+    keeper: getDefaultKeeperSetup(state.sport),
     bestBall: bestBallSetupForTeamCount(state.sport, draftType, getTeamCountOptions(state.sport, leagueType, state.soccerPipeline).includes(state.teamCount) ? state.teamCount : getDefaultTeamCount(state.sport, leagueType, state.soccerPipeline)),
   }
 }

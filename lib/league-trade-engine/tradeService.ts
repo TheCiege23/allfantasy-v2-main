@@ -1247,6 +1247,12 @@ export async function finalizeAfLeagueTradeProcessing(input: {
    * rules were waived by the commissioner, so a held free-trade token is not spent.
    */
   commissionerApproved?: boolean
+  /**
+   * The league-vote window ran out without enough vetoes (the sweep in
+   * lib/automation/jobs/trades/processDueScheduledTrades.ts). The trade then goes through on its own, so
+   * no commissioner is needed to finish it. Only ever set by that sweep, never from a request.
+   */
+  vetoWindowElapsed?: boolean
 }): Promise<void> {
   const trade = await prisma.afLeagueTrade.findUniqueOrThrow({
     where: { id: input.tradeId },
@@ -1264,7 +1270,7 @@ export async function finalizeAfLeagueTradeProcessing(input: {
   if (!processable.has(trade.status)) {
     throw new Error('Trade cannot be processed in this state')
   }
-  if (trade.status === 'awaiting_votes') {
+  if (trade.status === 'awaiting_votes' && !input.vetoWindowElapsed) {
     const ok = await isElevatedCommissioner(trade.leagueId, input.actorUserId)
     if (!ok) throw new Error('Commissioner must finalize trades after the veto window')
   }
@@ -1493,10 +1499,13 @@ export async function commissionerAfTradeDecision(input: {
   if (trade.status !== 'awaiting_commissioner') throw new Error('Trade is not awaiting commissioner')
 
   if (input.decision === 'reject') {
-    await prisma.afLeagueTrade.update({
-      where: { id: trade.id },
+    // Claimed on the status that was read (as cancel does): a reject that lost a race with settlement
+    // must not write `rejected` over `processed` after the rosters moved.
+    const claimed = await prisma.afLeagueTrade.updateMany({
+      where: { id: trade.id, status: trade.status },
       data: { status: 'rejected', rejectedAt: new Date() },
     })
+    if (claimed.count === 0) throw new Error('Trade changed state before it could be rejected')
     await appendAfTradeStatusHistory({
       tradeId: trade.id,
       fromStatus: trade.status,
@@ -1567,10 +1576,13 @@ export async function rejectAfLeagueTrade(input: {
   if (!isRecv && !isCoOwnerReceiver && !isComm) throw new Error('Only the receiving manager or commissioner can reject')
   isRecv ||= isCoOwnerReceiver
 
-  await prisma.afLeagueTrade.update({
-    where: { id: trade.id },
+  // Claimed on the status that was read (as cancel does): a decline that lost a race with an accept
+  // must not write `rejected` over `processed` after the rosters moved.
+  const claimed = await prisma.afLeagueTrade.updateMany({
+    where: { id: trade.id, status: trade.status },
     data: { status: 'rejected', rejectedAt: new Date() },
   })
+  if (claimed.count === 0) throw new Error('Trade changed state before it could be declined')
   await appendAfTradeStatusHistory({
     tradeId: trade.id,
     fromStatus: trade.status,
@@ -1765,10 +1777,12 @@ export async function castAfTradeVetoVote(input: {
   const needed = vetoVotesNeeded(rule, { teamCount: allRosters, tradingTeams: tradingParties.size })
 
   if (input.vote === 'veto' && vetoCount >= needed) {
-    await prisma.afLeagueTrade.update({
-      where: { id: trade.id },
+    const claimed = await prisma.afLeagueTrade.updateMany({
+      where: { id: trade.id, status: 'awaiting_votes' },
       data: { status: 'vetoed', rejectedAt: new Date() },
     })
+    // Another vote, or the end of the vote window, settled it first.
+    if (claimed.count === 0) return
     await appendAfTradeStatusHistory({
       tradeId: trade.id,
       fromStatus: trade.status,

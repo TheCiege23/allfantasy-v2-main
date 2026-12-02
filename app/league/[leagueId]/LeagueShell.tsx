@@ -2151,6 +2151,7 @@ export function LeagueShell({
               userTeam={userTeam}
               teamSlots={teamSlots}
               inviteToken={inviteToken}
+              inviteLinksDisabled={league.disableInviteLinks === true}
               isOwner={isOwner}
               isCommissioner={isCommissioner}
               isHeadCommissioner={isHeadCommissioner}
@@ -2484,6 +2485,7 @@ function LeagueTabRouter({
   userTeam,
   teamSlots,
   inviteToken,
+  inviteLinksDisabled,
   isOwner,
   isCommissioner,
   isHeadCommissioner,
@@ -2530,6 +2532,8 @@ function LeagueTabRouter({
   userTeam: LeagueTeam | null
   teamSlots: UserLeagueTeam[]
   inviteToken: string | undefined
+  /** "Disable League Invite Links" is on (the League column the join route also refuses on). */
+  inviteLinksDisabled?: boolean
   isOwner: boolean
   isCommissioner: boolean
   isHeadCommissioner: boolean
@@ -2624,7 +2628,9 @@ function LeagueTabRouter({
           ? settings.allow_invite_link
           : true
     const inviteCode = (typeof settings.inviteCode === 'string' && settings.inviteCode.trim()) || inviteToken?.trim() || ''
-    const canInvite = (isOwner || isCommissioner) && allowInviteLink && inviteCode.length > 0
+    // "Disable League Invite Links" in settings writes the League column, which the join route also refuses on.
+    // Reading only the settings key left the Draft tab offering a link that answers "disabled".
+    const canInvite = (isOwner || isCommissioner) && allowInviteLink && !inviteLinksDisabled && inviteCode.length > 0
     const scoringMode = formatScoringMode(settings)
     const scoringName = typeof selectedLeague.scoring === 'string' ? selectedLeague.scoring.trim() : ''
     const scoringLabel =

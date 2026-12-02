@@ -22,7 +22,7 @@ export function teamInitials(name: string): string {
   return (words[0] ?? '?').slice(0, 2).toUpperCase()
 }
 
-type Team = { id: string; name: string; owner: string; avatarUrl: string | null; record: string }
+type Team = { id: string; /** Roster.id (LeagueTeam.externalId); the Chimmy card keys on it. */ rosterId: string; name: string; owner: string; avatarUrl: string | null; record: string }
 
 function useTr() {
   const { language } = useOptionalLanguage()
@@ -60,6 +60,7 @@ export function CommissionerMemberTools({ leagueId, onOpenEditor }: { leagueId: 
       }
       const list = (t.teams ?? []).map((row) => ({
         id: String(row.id),
+        rosterId: typeof row.externalId === 'string' && row.externalId ? row.externalId : String(row.id),
         name: String(row.teamName ?? row.ownerName ?? 'Team'),
         owner: String(row.ownerName ?? ''),
         avatarUrl: typeof row.avatarUrl === 'string' ? row.avatarUrl : null,
@@ -174,7 +175,7 @@ export function CommissionerMemberTools({ leagueId, onOpenEditor }: { leagueId: 
             </button>
           ))}
           {note ? <p className="af-lsh-note" data-tone={note.tone} role="status">{note.text}</p> : null}
-          <ChimmySeatCard leagueId={leagueId} rosterId={team.id} teamName={team.name} />
+          <ChimmySeatCard leagueId={leagueId} rosterId={team.rosterId} teamName={team.name} />
         </div>
       ) : null}
     </div>

@@ -5,12 +5,22 @@ import { leagueSwitchHref } from '@/lib/league/leagueSwitchHref'
 export type WorkspaceTab = { id: string; label: string }
 type WorkspaceNavItem = WorkspaceTab & { icon: string }
 
-export function nativeLeaguePhase(league: Pick<UserLeague, 'lifecycleState' | 'status'>) {
-  const phase = String(league.lifecycleState || league.status || 'setup').toLowerCase()
+const PRE_DRAFT_STATUSES = new Set(['setup', 'pre_draft', 'predraft', 'drafting', 'draft'])
+const HOSTED_PLATFORMS = new Set(['', 'allfantasy', 'manual', 'native', 'af'])
+
+export function nativeLeaguePhase(league: Pick<UserLeague, 'lifecycleState' | 'status'> & { platform?: string | null }) {
+  /*
+   * An imported league never writes `lifecycleState`, so it sits at the column default `in_season` from the
+   * day it is imported. Read first, that made a Sleeper league that has not drafted a "Regular season" league:
+   * no Draft tab, and it opened on an empty Matchup. For an import, a status that says the draft is not done wins.
+   */
+  const status = String(league.status || '').toLowerCase()
+  const imported = league.platform != null && !HOSTED_PLATFORMS.has(String(league.platform).trim().toLowerCase())
+  const phase = imported && PRE_DRAFT_STATUSES.has(status) ? status : String(league.lifecycleState || league.status || 'setup').toLowerCase()
   if (['completed', 'complete', 'offseason', 'archived', 'renewal_pending'].includes(phase)) return 'Offseason'
   if (phase === 'playoffs') return 'Playoffs'
   if (['in_season', 'in season', 'post_draft', 'active'].includes(phase)) return 'Regular season'
-  if (['drafting', 'in_progress'].includes(phase)) return 'Draft'
+  if (['drafting', 'in_progress', 'draft'].includes(phase)) return 'Draft'
   return 'Setup'
 }
 
@@ -384,8 +394,8 @@ export function nativeLeagueLandingTab(input: {
   firstTopTabId: string | null
   draftDone: boolean
 }): string | null {
-  if (input.draftDone) return input.firstTopTabId
-  const remembered = input.remembered?.trim() || null
-  const stale = !remembered || remembered === 'native_home' || remembered === 'home' || remembered === 'decide'
-  return stale ? input.firstTopTabId : remembered
+  // Before the draft the Draft tab wins too (owner, 2026-12-02: "all leagues before the draft land on the draft
+  // page and after land on the matchup page"). A remembered tab used to win here, so one look at Team before the
+  // draft, or last season's Matchup in a renewed league, became where the league opened from then on.
+  return input.firstTopTabId
 }

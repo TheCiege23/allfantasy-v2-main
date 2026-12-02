@@ -351,13 +351,26 @@ export async function linkSocialAccountToAppUser(
         void (async () => {
           try {
             const { cookies } = await import("next/headers");
-            const code = (await cookies()).get("af_ref")?.value?.trim();
-            if (!code) return;
-            const { attributeSignup } = await import("@/lib/referral");
-            const attribution = await attributeSignup(user.id, code);
-            if (attribution?.referrerId) {
+            const store = await cookies();
+            const code = store.get("af_ref")?.value?.trim();
+            if (code) {
+              const { attributeSignup } = await import("@/lib/referral");
+              const attribution = await attributeSignup(user.id, code);
+              if (attribution?.referrerId) {
+                const { recordAttribution } = await import("@/lib/viral-loop");
+                await recordAttribution(user.id, "referral", { sourceId: attribution.referrerId, metadata: { authMethod: `oauth:${input.provider}` } });
+                return;
+              }
+            }
+            // A friend who followed a league invite and chose Google or Apple: recorded as a league invite, as
+            // the email sign-up already does (`af_league_invite`, set by /join). It was dropped on this path.
+            const leagueInviteCode = store.get("af_league_invite")?.value?.trim();
+            if (!leagueInviteCode) return;
+            const { validateLeagueJoin } = await import("@/lib/league-privacy");
+            const join = await validateLeagueJoin(leagueInviteCode).catch(() => ({ valid: false as const }));
+            if (join.valid) {
               const { recordAttribution } = await import("@/lib/viral-loop");
-              await recordAttribution(user.id, "referral", { sourceId: attribution.referrerId, metadata: { authMethod: `oauth:${input.provider}` } });
+              await recordAttribution(user.id, "league_invite", { sourceId: join.leagueId, metadata: { inviteCode: leagueInviteCode, authMethod: `oauth:${input.provider}` } });
             }
           } catch (referralErr) {
             console.warn("[social-link] referral attribution failed (non-blocking):", referralErr);

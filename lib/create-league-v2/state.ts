@@ -5,6 +5,7 @@
  * On submit, translates into `POST /api/leagues` (canonical) or `POST /api/tournament/create`.
  */
 
+import { defaultMaxKeepers } from '@/lib/keeper/keeperSportDefaults'
 import { SURVIVOR_TWIST_PRESET_DEFAULT, type SurvivorTwistPresetId } from '@/lib/survivor/survivorTwistPresets'
 import type { LeagueTypeId, DraftTypeId } from '@/lib/league-creation-wizard/types'
 import { analyzeCreateLeagueCompletion } from '@/lib/create-league-v2/form-completion'
@@ -132,9 +133,10 @@ export interface KeeperSetupState {
 
 export interface BestBallSetupState extends BestBallCreateSettings {}
 
-export function getDefaultKeeperSetup(): KeeperSetupState {
+/** The sport's own keeper count (lib/keeper/keeperSportDefaults.ts): baseball and hockey keep 8, not 3. */
+export function getDefaultKeeperSetup(sport?: string | null): KeeperSetupState {
   return {
-    keeperMaxKeepers: 3,
+    keeperMaxKeepers: defaultMaxKeepers(sport),
     keeperMaxYears: 3,
     keeperRoundPenalty: 1,
     keeperWaiverAllowed: true,
@@ -219,6 +221,11 @@ export interface CreateLeagueV2State {
   pprMode: PprMode
 }
 
+/*
+ * NCAAF is 11 regular-season weeks: with its four-team playoff the final lands on week 13, not on
+ * conference-championship week 14 (lib/league-defaults/ncaafPlayoffWindow.ts). NBA 20 and NHL/MLB 21 stay as they
+ * are on purpose; when those fantasy playoffs should end is an open owner decision.
+ */
 function defaultDynastyBySport(sport: SupportedSport): Pick<DynastySetupState, 'benchCount' | 'irCount' | 'taxiSlotCount' | 'regularSeasonLength' | 'playoffTeamCount' | 'playoffByeCount' | 'startupRosterDepth'> {
   switch (sport) {
     case 'NBA':
@@ -229,7 +236,7 @@ function defaultDynastyBySport(sport: SupportedSport): Pick<DynastySetupState, '
     case 'NHL':
       return { benchCount: 13, irCount: 3, taxiSlotCount: 4, regularSeasonLength: 21, playoffTeamCount: 6, playoffByeCount: 2, startupRosterDepth: 26 }
     case 'NCAAF':
-      return { benchCount: 10, irCount: 2, taxiSlotCount: 4, regularSeasonLength: 12, playoffTeamCount: 4, playoffByeCount: 0, startupRosterDepth: 24 }
+      return { benchCount: 10, irCount: 2, taxiSlotCount: 4, regularSeasonLength: 11, playoffTeamCount: 4, playoffByeCount: 0, startupRosterDepth: 24 }
     case 'NCAAB':
       return { benchCount: 8, irCount: 2, taxiSlotCount: 4, regularSeasonLength: 16, playoffTeamCount: 4, playoffByeCount: 0, startupRosterDepth: 20 }
     case 'SOCCER':

@@ -300,7 +300,9 @@ export async function processExpiredDraftPickForLeague(
     // it into both submitPick (skip) and the BPA autopick helper so the
     // Commit-M stale-overall guard fires when another writer beats us
     // to the commit.
-    const expectedOverall = session.picks.length + 1
+    // The slot actually on the clock. `picks.length + 1` is wrong once a commissioner has cleared an
+    // earlier slot: every autopick was then refused as stale and the draft sat until a person picked.
+    const expectedOverall = current.overall ?? session.picks.length + 1
 
     // A team that asked for a pick is never skipped (../instantAutopick.ts).
     if (autoPickBehavior === 'skip' && !instant) {

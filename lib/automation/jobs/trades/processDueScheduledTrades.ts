@@ -22,6 +22,7 @@
 import { prisma } from '@/lib/prisma'
 import { finalizeAfLeagueTradeProcessing } from '@/lib/league-trade-engine/tradeService'
 import { appendAfTradeProcessingEvent } from '@/lib/league-trade-engine/tradeAudit'
+import { resolveLeagueTradeSettings } from '@/lib/league-trade-engine/tradeSettingsResolver'
 
 /** Default cap per run. The host route is shared, so the sweep must not eat its budget. */
 export const DEFAULT_SCHEDULED_TRADE_LIMIT = 25
@@ -95,5 +96,52 @@ export async function processDueScheduledTrades(opts?: {
     }
   }
 
+  return result
+}
+
+export type VoteWindowSweepResult = {
+  /** Trades still in a league vote when the run started (bounded by `limit`). */
+  waiting: number
+  /** Trades whose window had run out and that reached the next step (processed, or scheduled by a delay). */
+  finished: number
+  failures: { tradeId: string; error: string }[]
+}
+
+/**
+ * The sweep that ends a LEAGUE VOTE.
+ *
+ * An accepted trade in a "League vote" league waits in `awaiting_votes`. Enough vetoes stop it
+ * (`castAfTradeVetoVote`). Nothing ended the wait the other way: with too few vetoes the trade sat there
+ * until a commissioner pressed Process, and the league's review time (`tradeReviewHours`, 48 by default)
+ * was read by nobody. This finishes each trade whose review time has passed. A trade that reached the
+ * veto count is already `vetoed`, so every trade still found here passed its vote.
+ */
+export async function processElapsedVoteTrades(opts?: { limit?: number; now?: Date }): Promise<VoteWindowSweepResult> {
+  const now = opts?.now ?? new Date()
+  const limit = Math.max(1, Math.min(opts?.limit ?? DEFAULT_SCHEDULED_TRADE_LIMIT, 200))
+  const waiting = await prisma.afLeagueTrade.findMany({
+    where: { status: 'awaiting_votes', acceptedAt: { not: null } },
+    orderBy: { acceptedAt: 'asc' },
+    take: limit,
+    select: { id: true, acceptedAt: true, proposedByUserId: true, league: true },
+  })
+  const result: VoteWindowSweepResult = { waiting: waiting.length, finished: 0, failures: [] }
+  for (const trade of waiting) {
+    if (!trade.acceptedAt) continue
+    const hours = resolveLeagueTradeSettings(trade.league).tradeReviewHours
+    if (trade.acceptedAt.getTime() + hours * 3_600_000 > now.getTime()) continue
+    try {
+      await finalizeAfLeagueTradeProcessing({ tradeId: trade.id, actorUserId: trade.proposedByUserId, vetoWindowElapsed: true })
+      result.finished += 1
+    } catch (e) {
+      const error = e instanceof Error ? e.message : String(e)
+      result.failures.push({ tradeId: trade.id, error })
+      await appendAfTradeProcessingEvent({
+        tradeId: trade.id,
+        eventType: 'trade_vote_window_processing_failed',
+        payload: { error, attemptedAt: now.toISOString() },
+      }).catch((auditError) => console.error('[vote-window-trades] could not record the failure', trade.id, auditError))
+    }
+  }
   return result
 }

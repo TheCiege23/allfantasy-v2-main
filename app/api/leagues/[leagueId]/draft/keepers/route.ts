@@ -102,6 +102,12 @@ export async function POST(
   if (rosterId !== currentUserRosterId && !isCommissioner) {
     return NextResponse.json({ error: 'You can only set keepers for your own roster' }, { status: 403 })
   }
+  // A league whose keepers were locked through the Keepers page has its costs decided by the league's rule.
+  // A manager changing the board entry here could re-price a Round 2 keeper to Round 15, or drop the entry and
+  // keep both the player and the pick. From then on only the commissioner edits the board.
+  if (!isCommissioner && (await prisma.keeperRecord.count({ where: { leagueId, status: 'locked' } })) > 0) {
+    return NextResponse.json({ error: 'Keepers are locked for this league. Only the commissioner can change them on the board.' }, { status: 403 })
+  }
   if (commissionerOverride && !isCommissioner) {
     return NextResponse.json({ error: 'Only commissioner can apply override' }, { status: 403 })
   }

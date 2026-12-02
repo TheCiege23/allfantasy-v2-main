@@ -502,6 +502,10 @@ export function rulesEditorFor(kind: HubKind): string {
   if (kind === 'guillotine') return 'guillotine-rules'
   if (kind === 'pirate') return 'pirate-rules'
   if (kind === 'survivor') return 'survivor-tribes'
+  // Keeper rules (count, cost, deadline) are edited on the AllFantasy options page; taxi rules on Roster. Both
+  // cards used to open the league-type page, which has neither.
+  if (kind === 'keeper') return 'af-options'
+  if (kind === 'dynasty' || kind === 'devy' || kind === 'c2c') return 'roster'
   return 'format'
 }
 
@@ -529,7 +533,7 @@ function sectionsFor(tab: HubTabId, data: HubViewData): Array<{ id: string; labe
     return out
   }
   if (tab === 'members') return [{ id: 'commissioners', label: 'Commissioners' }, { id: 'coowners', label: 'Co-Owners' }, { id: 'managers', label: 'Managers' }, { id: 'invite', label: 'Invite' }]
-  if (tab === 'hub') return [...(data.connected ? [{ id: 'connected', label: 'Connected leagues' }] : []), ...HUB_SECTIONS.map((s) => ({ id: s.id, label: s.label }))]
+  if (tab === 'hub') return [...(data.connected ? [{ id: 'connected', label: 'Connected leagues' }] : []), ...HUB_SECTIONS.filter((s) => !(data.kind === 'guillotine' && (s.id === 'schedule' || s.id === 'rivalry'))).map((s) => ({ id: s.id, label: s.label }))]
   return [{ id: 'history', label: 'League History' }, { id: 'standings', label: 'All-Time Standings' }, { id: 'highs', label: 'High Scores' }, { id: 'corrections', label: 'Stat Corrections' }, { id: 'legend', label: 'League Legend' }]
 }
 
@@ -894,7 +898,8 @@ export function leagueRuleLinks(kind: HubKind, leagueId: string): HubLink[] {
   if (!NO_PLAYOFF_KINDS.has(kind)) {
     out.push({ label: 'Playoffs', description: 'Playoff teams, byes, and the median game.', panel: 'playoffs', testid: 'hub-playoffs' })
   }
-  out.push({ label: 'Divisions', description: 'How many, their names, who is in each, and division rivals twice.', panel: 'divisions', testid: 'hub-divisions' })
+  // A Guilly league has no matchups, so no divisions (they only decide a schedule and playoff seeds).
+  if (kind !== 'guillotine') out.push({ label: 'Divisions', description: 'How many, their names, who is in each, and division rivals twice.', panel: 'divisions', testid: 'hub-divisions' })
   if (kind === 'survivor') {
     out.push({ label: 'Idols', description: 'How many idols, their powers, and when they expire.', href: `/survivor/${encodeURIComponent(leagueId)}/settings`, testid: 'hub-survivor-idols' })
   }
@@ -1229,14 +1234,17 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
         {needsCard}
         <Card id="afcommish" title="AllFantasy Commissioner" sub="Tools only AllFantasy has.">
           {/* Lock a roster stays listed here too: inside Member Settings it was not found (owner, 2026-12-01). */}
-          <HubLinks links={SEASON_LINKS.filter((l) => l.testid !== 'hub-edit-lineups')} cb={cb} />
+          <HubLinks links={SEASON_LINKS.filter((l) => l.testid !== 'hub-edit-lineups' && !(data.kind === 'guillotine' && l.testid === 'hub-score-adjustments'))} cb={cb} />
           <HubLinks links={SCHEDULE_LINKS.filter((l) => l.testid !== 'hub-edit-schedule')} cb={cb} />
           <HubLinks links={[activityLink(data.leagueId)]} cb={cb} />
         </Card>
         {dynastyCard}
+        {/* No matchups in a Guilly league, so no rivalry week to pair. */}
+        {data.kind === 'guillotine' ? null : (
         <Card id="rivalry" title="Rivalry Week" sub="Pick a week and pair each team with its biggest rival.">
           {slots?.rivalryWeek ?? null}
         </Card>
+        )}
         <LeagueChimmyCard cb={cb} slots={slots} />
       </div>
     )
@@ -1286,12 +1294,17 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
         open, the tab was ~2,700px on a phone. "Needs you" and Season controls — the queue and the tools
         used week to week — stay open; the section chips open what they jump to.
       */}
+      {/* A Guilly league has no matchups: no schedule to edit and no rivalry week to pair. */}
+      {data.kind === 'guillotine' ? null : (
+      <>
       <Card id="schedule" fold="closed" title="Schedule" sub="Who plays whom each week.">
         <HubLinks links={SCHEDULE_LINKS} cb={cb} />
       </Card>
       <Card id="rivalry" fold="closed" title="Rivalry Week" sub="Pick a week and pair each team with its biggest rival.">
         {slots?.rivalryWeek ?? <HubLinks links={[{ label: 'Set up Rivalry Week', description: 'Preview the pairs, then apply them to that week.', panel: 'commissioner-tools:edit-schedule', testid: 'hub-rivalry-open' }]} cb={cb} />}
       </Card>
+      </>
+      )}
       <LeagueChimmyCard cb={cb} slots={slots} fold="closed" />
     </div>
   )

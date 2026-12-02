@@ -71,6 +71,7 @@ export default function JoinByCodePage() {
             survivor: data.survivor ?? null,
             zombie: data.zombie ?? null,
             guillotineSeats: data.guillotineSeats ?? null,
+            card: data.card ?? null,
           })
           setPreviewError(typeof data.error === 'string' ? data.error : null)
           setPreviewErrorCode(typeof data.errorCode === 'string' ? data.errorCode : null)
@@ -281,7 +282,7 @@ export default function JoinByCodePage() {
             </h1>
           )}
           <p className="text-sm mb-4" style={{ color: 'var(--muted)' }}>
-            Sign in or create a free account to join the league chat and get each week’s recap.
+            Sign in or create a free account to join.
           </p>
           <div className="grid gap-2">
             <Link

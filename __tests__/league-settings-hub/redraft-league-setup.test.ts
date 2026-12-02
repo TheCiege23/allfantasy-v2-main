@@ -40,7 +40,7 @@ describe('Miscellaneous: the league time zone, median game and invite rules', ()
   const g = buildGeneralGroups({ league: { timezone: 'America/Chicago', medianGame: true, overrideInviteCapacity: false, disableInviteLinks: true } }, 'redraft')
 
   it('is its own group, with the time zone first', () => {
-    expect(g.find((x) => x.key === 'misc')?.rows.map((r) => r.key)).toEqual(['timezone', 'median', 'inviteCap', 'inviteLinks'])
+    expect(g.find((x) => x.key === 'misc')?.rows.map((r) => r.key)).toEqual(['timezone', 'median', 'inviteLinks'])
     // The median moved here from League Setup, as Sleeper places it.
     expect(g.find((x) => x.key === 'setup')?.rows.some((r) => r.key === 'median')).toBe(false)
   })
@@ -54,7 +54,8 @@ describe('Miscellaneous: the league time zone, median game and invite rules', ()
 
   it('median and invite rules are switches on their own league columns', () => {
     expect(row(g, 'median')?.toggle).toEqual({ field: 'medianGame', on: true })
-    expect(row(g, 'inviteCap')?.toggle).toEqual({ field: 'overrideInviteCapacity', on: false })
+    // "Override League Invite Capacity" saved and nothing obeyed it, so it is not offered.
+    expect(row(g, 'inviteCap')).toBeUndefined()
     expect(row(g, 'inviteLinks')?.toggle).toEqual({ field: 'disableInviteLinks', on: true })
   })
 

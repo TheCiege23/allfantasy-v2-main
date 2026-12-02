@@ -159,8 +159,8 @@ describe('League Setup’s rules card follows the league type (2026-12-01)', () 
   it('playoffs where the format has them; the draft and format rules keep their own Setup cards', () => {
     expect(ids('redraft')).toEqual(['hub-playoffs', 'hub-divisions'])
     expect(leagueRulesTitle(leagueRuleLinks('redraft', 'L1'))).toBe('Playoffs & divisions')
-    expect(ids('guillotine')).toEqual(['hub-divisions'])
-    expect(leagueRulesTitle(leagueRuleLinks('guillotine', 'L1'))).toBe('Divisions')
+    // A Guilly league has no matchups: no playoffs and no divisions, so the card has nothing to list.
+    expect(ids('guillotine')).toEqual([])
     for (const k of ['redraft', 'dynasty', 'survivor'] as HubKind[]) {
       expect(ids(k)).not.toContain('hub-draft')
       expect(ids(k)).not.toContain('hub-format-rules')

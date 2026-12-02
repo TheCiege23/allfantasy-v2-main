@@ -3,10 +3,12 @@
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
-import { CalendarClock, Check, Copy, LayoutGrid, Mail, MessageSquare, Plus, QrCode, Settings2, Share2, Timer, Trophy, UserRound, Users, X } from 'lucide-react'
+import { CalendarClock, Check, Copy, LayoutGrid, Mail, MessageSquare, Plus, Settings2, Share2, Timer, Trophy, UserRound, Users, X } from 'lucide-react'
 import { copyInviteText } from '@/components/league/invite/LeagueInviteShare'
 import { inviteShareMessage, smsInviteHref, whatsAppInviteHref } from '@/lib/league/league-invite-link'
 import { LeagueInviteCard } from '@/components/invite/LeagueInviteCard'
+import { useMyReferralLink } from '@/lib/referral/myReferralLink'
+import { referralCodeOf, withReferralCode } from '@/lib/referral/referralShareLink'
 import type { InviteLeagueCard as InviteLeagueCardData } from '@/lib/league-join/inviteLeagueCard'
 import { formatRosterSummary } from '@/lib/league-settings-home/buildLeagueSettingsHome'
 import { usePaidTeamIds } from '@/components/league/dues/PaidBadge'
@@ -82,7 +84,6 @@ const editLink = 'min-h-11 touch-manipulation px-1 text-sm font-bold text-[#ff8f
 function InviteBlock({ url, leagueName, filled, total, sport, card }: { url: string; leagueName: string; filled: number; total: number; sport: string; card: InviteLeagueCardData }) {
   const [canShare, setCanShare] = useState(false)
   const [copied, setCopied] = useState<'idle' | 'copied' | 'failed'>('idle')
-  const [showQr, setShowQr] = useState(false)
   const timer = useRef<number | null>(null)
   useEffect(() => {
     setCanShare(typeof navigator !== 'undefined' && typeof navigator.share === 'function')
@@ -145,38 +146,10 @@ function InviteBlock({ url, leagueName, filled, total, sport, card }: { url: str
             <span className="min-w-0 flex-1 truncate font-mono text-[13px] text-white/80">{display}</span>
             {copied === 'copied' ? <Check className="h-4 w-4 shrink-0 text-emerald-300" aria-hidden /> : <Copy className="h-4 w-4 shrink-0 text-white/60" aria-hidden />}
           </button>
-          {canShare ? (
-            <button
-              type="button"
-              onClick={() => void systemShare()}
-              className="grid h-11 w-11 shrink-0 touch-manipulation place-items-center rounded-full bg-[#ff3d81]/15 text-[#ffb8d1]"
-              aria-label="Share invite link"
-              data-testid="predraft-invite-share"
-            >
-              <Share2 className="h-5 w-5" aria-hidden />
-            </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => setShowQr((v) => !v)}
-            aria-expanded={showQr}
-            className="grid h-11 w-11 shrink-0 touch-manipulation place-items-center rounded-full bg-[#ff3d81]/15 text-[#ffb8d1]"
-            aria-label={showQr ? 'Hide QR code' : 'Show QR code'}
-            data-testid="predraft-invite-qr-toggle"
-          >
-            <QrCode className="h-5 w-5" aria-hidden />
-          </button>
         </div>
         <p aria-live="polite" className="min-h-0 text-xs text-white/55 empty:hidden" data-testid="predraft-invite-status">
           {copied === 'copied' ? 'Invite link copied.' : copied === 'failed' ? 'Couldn’t copy. Press and hold the link to copy it.' : ''}
         </p>
-        {showQr ? (
-          <div className="flex justify-center" data-testid="predraft-invite-qr">
-            <div className="rounded-xl bg-[#ffffff] p-3">
-              <QRCodeSVG value={url} size={160} level="M" aria-label="QR code for the invite link" />
-            </div>
-          </div>
-        ) : null}
       </div>
       {sheetOpen ? (
         <InviteSheet
@@ -433,6 +406,9 @@ export function PredraftDraftHome(props: PredraftDraftHomeProps) {
   const { leagueId, leagueName, sport, teamCount, teams, isCommissioner, onOpenSettings } = props
   const filled = teams.filter((t) => t.filled).length
   const openSeats = Math.max(0, teamCount - filled)
+  // The inviter's referral code rides on the link, so a friend who signs up through it is credited
+  // (as the league home's invite panel already did). Unchanged for a manager with no code.
+  const inviteUrl = withReferralCode(props.inviteUrl, referralCodeOf(useMyReferralLink(Boolean(props.inviteUrl))))
   const date = draftDateLabel(props.draftDateIso)
   const mockHref = `/mock-draft?leagueId=${encodeURIComponent(leagueId)}&sport=${encodeURIComponent(String(sport).toLowerCase())}`
 
@@ -478,7 +454,7 @@ export function PredraftDraftHome(props: PredraftDraftHomeProps) {
       <div className="min-w-0 space-y-7" data-testid="predraft-col-draft">
       {props.inviteUrl && openSeats > 0 ? (
         <InviteBlock
-          url={props.inviteUrl}
+          url={inviteUrl}
           leagueName={leagueName}
           filled={filled}
           total={teamCount}

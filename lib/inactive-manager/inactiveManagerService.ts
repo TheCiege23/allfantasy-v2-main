@@ -3,6 +3,7 @@ import 'server-only'
 import type { Prisma } from '@prisma/client'
 import { isSiteAdminLeagueOwner } from './siteAdminLeague'
 import { prisma } from '@/lib/prisma'
+import { isDynastyFamilyLeague } from '@/lib/redraft/offseason/dynastyFamily'
 import { resolveWriteAuthority } from '@/lib/league/write-authority'
 import { isElevatedCommissioner } from '@/server/services/permissionService'
 import { logAction } from '@/server/services/auditService'
@@ -130,8 +131,8 @@ function chimmyViewFor(rosterId: string, entry: ManagedLineup | undefined): Inac
 
 export async function readInactiveManagerView(
   leagueId: string,
-): Promise<{ native: boolean; autopilotEntitled: boolean; draftAsMe: boolean; autoHandover: AutoHandoverRule | null; chimmyLimit: number; chimmyFreeTeams: number; chimmyReports: ChimmyReportEntry[]; chimmyPersonalities: ReadonlyArray<{ id: string; label: string }>; teams: InactiveManagerTeam[] }> {
-  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true, settings: true, userId: true } })
+): Promise<{ native: boolean; autopilotEntitled: boolean; draftAsMe: boolean; autoHandover: AutoHandoverRule | null; chimmyLimit: number; chimmyFreeTeams: number; chimmyReports: ChimmyReportEntry[]; chimmyPersonalities: ReadonlyArray<{ id: string; label: string }>; /** Dynasty, devy, C2C: Chimmy plays the long game there, not win-now. */ keepsRosters?: boolean; teams: InactiveManagerTeam[] }> {
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true, settings: true, userId: true, leagueType: true, isDynasty: true } })
   if (!league || resolveWriteAuthority(league) !== 'NATIVE') return { native: false, autopilotEntitled: false, draftAsMe: false, autoHandover: null, chimmyLimit: CHIMMY_MANAGER_LIMIT, chimmyFreeTeams: CHIMMY_FREE_TEAMS, chimmyReports: [], chimmyPersonalities: [], teams: [] }
   const managed = readManagedLineups(league.settings)
   const health = await getLeagueManagerHealth(leagueId)
@@ -141,6 +142,7 @@ export async function readInactiveManagerView(
   const suggested = new Set(suggestInactiveTeams(health.rows, managed))
   return {
     native: true,
+    keepsRosters: isDynastyFamilyLeague(league),
     autopilotEntitled: await autopilotEntitled(league.userId),
     draftAsMe: settingsObject(league.settings)[DRAFT_AS_ME_SETTING] !== false,
     autoHandover: readAutoHandover(league.settings),
@@ -742,6 +744,17 @@ export type InactiveLineupRunResult = {
 }
 
 const DEFAULT_LEAGUE_LIMIT = 20
+
+/**
+ * Which managed leagues this run takes. It was the first 20 by id, every hour: once more than 20 leagues had ever
+ * handed a team to Chimmy (finished ones count), every later league never got a lineup set or a claim made. Each
+ * hour now starts one window further along and wraps, so every league is reached.
+ */
+export function leaguesForThisRun<T>(all: T[], limit: number, now: number = Date.now()): T[] {
+  if (all.length <= limit) return all
+  const start = (Math.floor(now / 3_600_000) * limit) % all.length
+  return [...all.slice(start), ...all.slice(0, start)].slice(0, limit)
+}
 /** A Survivor forced-bench player's projection for Chimmy's lineup: below any real one. */
 const FORCED_BENCH_PROJECTION = -1_000_000
 
@@ -754,10 +767,13 @@ export async function runInactiveManagerLineups(opts?: { limit?: number; deadlin
   const deadline = opts?.deadline ?? Date.now() + 25_000
   const result: InactiveLineupRunResult = { leagues: 0, teams: 0, set: 0, unchanged: 0, skipped: {}, failures: [] }
   const skip = (reason: string) => (result.skipped[reason] = (result.skipped[reason] ?? 0) + 1)
-  const ids = await prisma.$queryRaw<Array<{ id: string }>>`
-    SELECT id FROM leagues
-    WHERE settings ? ${AF_MANAGED_LINEUPS_KEY} AND settings -> ${AF_MANAGED_LINEUPS_KEY} <> '{}'::jsonb
-    ORDER BY id LIMIT ${Math.max(1, Math.min(opts?.limit ?? DEFAULT_LEAGUE_LIMIT, 100))}`
+  const ids = leaguesForThisRun(
+    await prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM leagues
+      WHERE settings ? ${AF_MANAGED_LINEUPS_KEY} AND settings -> ${AF_MANAGED_LINEUPS_KEY} <> '{}'::jsonb
+      ORDER BY id`,
+    Math.max(1, Math.min(opts?.limit ?? DEFAULT_LEAGUE_LIMIT, 100)),
+  )
 
   for (const { id: leagueId } of ids) {
     if (Date.now() >= deadline) break
@@ -929,10 +945,13 @@ export async function runAutopilotWaivers(opts?: { limit?: number; deadline?: nu
   const deadline = opts?.deadline ?? Date.now() + 25_000
   const result: AutopilotWaiverRunResult = { leagues: 0, teams: 0, claims: 0, skipped: {}, failures: [] }
   const skip = (reason: string, n = 1) => (result.skipped[reason] = (result.skipped[reason] ?? 0) + n)
-  const ids = await prisma.$queryRaw<Array<{ id: string }>>`
-    SELECT id FROM leagues
-    WHERE settings ? ${AF_MANAGED_LINEUPS_KEY} AND settings -> ${AF_MANAGED_LINEUPS_KEY} <> '{}'::jsonb
-    ORDER BY id LIMIT ${Math.max(1, Math.min(opts?.limit ?? DEFAULT_LEAGUE_LIMIT, 100))}`
+  const ids = leaguesForThisRun(
+    await prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM leagues
+      WHERE settings ? ${AF_MANAGED_LINEUPS_KEY} AND settings -> ${AF_MANAGED_LINEUPS_KEY} <> '{}'::jsonb
+      ORDER BY id`,
+    Math.max(1, Math.min(opts?.limit ?? DEFAULT_LEAGUE_LIMIT, 100)),
+  )
 
   const { planAutopilotWaivers, planUpgradePickup, autopilotFaabBid, UPGRADE_SLOT } = await import('./autopilotWaivers')
   const { getEffectiveLeagueWaiverSettings } = await import('@/lib/waiver-wire/settings-service')
