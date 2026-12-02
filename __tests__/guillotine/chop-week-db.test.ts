@@ -679,6 +679,17 @@ describe.runIf(enabled)('a Guilly chop week against a real database', () => {
       expect(readGuillotineTrades((await prisma.league.findUniqueOrThrow({ where: { id: lg.leagueId } })).settings)).toEqual({ tradesAllowed: false, tradesCloseAtTeamsLeft: 3, tradesClosed: false })
     })
 
+    it('trades switched off: every offer and accept is refused, a commissioner approval included', async () => {
+      const lg = await league(TEAMS, { settings: {} })
+      const { guillotineTradeRefusal, TRADES_OFF_MESSAGE } = await import('@/lib/guillotine/guillotineTrades')
+      const ids = async (...names: string[]) => {
+        const teams = await prisma.roster.findMany({ where: { leagueId: lg.leagueId }, select: { redraftRosterId: true } })
+        return teams.slice(0, names.length).map((t) => t.redraftRosterId as string)
+      }
+      expect(await guillotineTradeRefusal(lg.leagueId, await ids('a', 'b'))).toBe(TRADES_OFF_MESSAGE)
+      expect(await guillotineTradeRefusal(lg.leagueId, await ids('a', 'b'), { ignoreClosed: true })).toBe(TRADES_OFF_MESSAGE)
+    })
+
     it('refuses once a waiver run has processed claims since the chop, and changes nothing', async () => {
       const lg = await league()
       await sync(lg, 2, afterWeek(1))

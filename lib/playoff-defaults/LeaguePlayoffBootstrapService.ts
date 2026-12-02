@@ -9,6 +9,7 @@ import { getDefaultLeagueSettingsForVariant } from '@/lib/sport-defaults/LeagueD
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { firstRoundByesForTeams, playoffRoundsForTeams } from '@/lib/playoff-runtime/playoffFit'
 import { CONSOLATION_PLAYS_FOR_DRAFT_ORDER_KEY, CONSOLATION_PLAYS_FOR_SETTINGS_KEY } from '@/lib/playoff-runtime/consolationPlaysFor'
+import { leagueHasNoPlayoffs } from '@/lib/playoff-settings/noPlayoffFormats'
 
 export interface LeaguePlayoffBootstrapResult {
   leagueId: string
@@ -23,10 +24,18 @@ export interface LeaguePlayoffBootstrapResult {
 export async function bootstrapLeaguePlayoffConfig(leagueId: string): Promise<LeaguePlayoffBootstrapResult> {
   const league = await (prisma as any).league.findUnique({
     where: { id: leagueId },
-    select: { id: true, sport: true, leagueVariant: true, settings: true, playoffSeedingRule: true, playoffTeams: true, playoffStartWeek: true, platform: true },
+    select: { id: true, sport: true, leagueType: true, leagueVariant: true, guillotineMode: true, isDynasty: true, settings: true, playoffSeedingRule: true, playoffTeams: true, playoffStartWeek: true, platform: true },
   })
   if (!league) {
     return { leagueId, playoffConfigApplied: false, sport: '', variant: null }
+  }
+  /*
+   * 🛑 NOTHING TO FILL IN FOR A LEAGUE WITH NO PLAYOFFS (2026-12-02). Creation clears the playoff fields of a
+   * guillotine, Survivor or Big Brother league; this ran right after and filled the registry's "6 teams, week 15"
+   * back in, so every native guillotine league in production carried a playoff field it can never use.
+   */
+  if (leagueHasNoPlayoffs(league)) {
+    return { leagueId, playoffConfigApplied: false, sport: (league.sport as string) || DEFAULT_SPORT, variant: league.leagueVariant ?? null }
   }
 
   const settings = (league.settings as Record<string, unknown>) ?? {}

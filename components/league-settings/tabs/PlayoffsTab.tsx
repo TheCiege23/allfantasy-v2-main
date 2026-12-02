@@ -31,6 +31,7 @@ import {
 import type { LeagueSettingsTabProps } from '../league-settings-tabs-types'
 import { TournamentPlayoffsNote, tournamentRunsPlayoffs } from '../TournamentLeagueNotes'
 import { TiebreakerOrderEditor } from '../TiebreakerOrderEditor'
+import { leagueHasNoPlayoffs, type NoPlayoffLeagueShape } from '@/lib/playoff-settings/noPlayoffFormats'
 
 /** `League.playoffLowerBracket` — the values the bracket generator reads. */
 const LOWER_BRACKET_VALUES = ['consolation', 'toilet', 'none'] as const
@@ -142,6 +143,14 @@ export function PlayoffsTab({ ctx, canEdit, hasAfCommissionerSub }: LeagueSettin
 
   // A tournament conference league has no league playoffs; its fields would do nothing.
   if (tournamentRunsPlayoffs(ctx.league.settings)) return <TournamentPlayoffsNote settings={ctx.league.settings} />
+  // Guillotine, Survivor and Big Brother have no playoffs, and the server refuses a change to these fields.
+  if (leagueHasNoPlayoffs(ctx.league as NoPlayoffLeagueShape)) {
+    return (
+      <div className="rounded-2xl border border-white/[0.08] bg-[#0a1228]/90 p-4 text-sm text-white/70" data-testid="playoffs-none-note">
+        This league has no playoffs. Teams are knocked out through the season, and the last team standing wins.
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-8">

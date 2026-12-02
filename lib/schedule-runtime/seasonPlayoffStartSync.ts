@@ -38,6 +38,9 @@ export function planSeasonPlayoffStartSync(
 ): PlayoffStartSyncPlan {
   if (!season || !RUNNING.has(season.status) || !Number.isInteger(newStart) || newStart < 2) return { kind: 'none' }
   if (season.playoffStartWeek === newStart) return { kind: 'none' }
+  // A season with no playoff weeks (a guillotine season is stored with its playoff start AFTER its last week) has no
+  // playoffs to move. Applying a start here would cut the season itself to that week.
+  if (season.playoffStartWeek > season.totalWeeks) return { kind: 'none' }
   const started = season.currentWeek > 0
   if (started && newStart <= season.currentWeek) {
     return {
