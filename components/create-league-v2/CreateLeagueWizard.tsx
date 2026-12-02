@@ -1205,7 +1205,9 @@ export function LeagueBasicsStep({
           ) : null}
           {getEffectiveLeagueType(state) === 'guillotine' && guillotineNeedsDoubleElimination(state.teamCount) ? (
             <span className="block text-xs text-amber-300" data-testid="g30-guilly-double-elimination-note">
-              {tx(t, 'createLeague.g30.teamCount.guillyDouble', `Over ${GUILLOTINE_SINGLE_ELIMINATION_MAX_TEAMS} teams needs double-elimination weeks — add them in league settings after creating.`)}
+              {/* Creation plans these itself (createCanonicalLeagueInTransaction: planGuillotineChopSchedule); this used to tell the
+                  commissioner to add them after creating, which they then could not do without AF Commissioner (2026-12-02). */}
+              {tx(t, 'createLeague.g30.teamCount.guillyDoubleAuto', `Over ${GUILLOTINE_SINGLE_ELIMINATION_MAX_TEAMS} teams: AllFantasy adds double-chop weeks so the season still crowns a champion. You'll see them in league settings.`)}
             </span>
           ) : null}
         </div>
