@@ -40,6 +40,8 @@ import { releaseNativeChoppedPlayers } from '@/lib/guillotine/nativeChopRelease'
 import { firstChopWeekAfterDraft } from '@/lib/guillotine/draftWeekFloor'
 import { recordGuillotineCorrectionBaseline } from '@/lib/guillotine/statCorrectionHandler'
 import { periodEndWeek, previousPeriodEnd, readPeriodWeeks, weeksInPeriod } from '@/lib/guillotine/eliminationPeriods'
+import { readGuillotineMode } from './wipeout'
+import { runWipeoutPeriod } from './wipeoutRun'
 import { rotoChopCategories, rotoPeriodTotals } from '@/lib/guillotine/rotoChop'
 import { BYE_DAY_MAX_CORRECTION_HOURS, weekHasByeDay } from '@/lib/guillotine/byeDay'
 import { accumulateTeamTotals, type TeamStatTotals } from '@/lib/category-scoring'
@@ -56,6 +58,8 @@ export type NativeGuillotineOutcome =
   | 'final_stage_scored'
   /** The commissioner's schedule skips this week (lib/guillotine/chopSchedule.ts); the season moved past it. */
   | 'no_chop'
+  /** A Wipeout league (./wipeout.ts): the period's lowest teams lost their rosters and stay in the league. */
+  | 'wiped'
 
 export type NativeGuillotineResult = {
   seasonId: string
@@ -63,6 +67,8 @@ export type NativeGuillotineResult = {
   week?: number
   reason?: string
   choppedRedraftRosterIds?: string[]
+  /** Wipeout: the teams whose rosters went to waivers this period (season redraft roster ids). */
+  wipedRedraftRosterIds?: string[]
 }
 
 export type NativeGuillotineDeps = {
@@ -441,6 +447,28 @@ async function runNativeGuillotineWeekOnce(
         week,
         error: error instanceof Error ? error.message : String(error),
       })
+    }
+
+    /*
+     * WIPEOUT (./wipeout.ts): the period's lowest teams lose their rosters and stay in the league. Same scoring, same
+     * weeks, same lock; the chop engine (which eliminates) is not run at all.
+     */
+    if (readGuillotineMode(endgameLeague?.settings) === 'wipeout') {
+      const engineToRedraft = new Map([...rosterForRedraft.entries()].map(([redraftId, engineId]) => [engineId, redraftId]))
+      const wiped = await runWipeoutPeriod({
+        leagueId: season.leagueId,
+        season: season.season,
+        week,
+        startWeek,
+        periodWeeks,
+        tiebreakerOrder: config.tiebreakerOrder,
+        guillotineSeasonId: gSeason.ok ? gSeason.seasonId : null,
+        periodScores: tiebreakScores,
+        redraftIdForEngine: engineToRedraft,
+        now,
+      })
+      if (!wiped.ok) return { ...base, outcome: 'refused', week, reason: wiped.reason }
+      return { ...base, outcome: 'wiped', week, wipedRedraftRosterIds: wiped.wipedRedraftRosterIds }
     }
 
     // The chop is announced in league chat, authored by the league owner (there is no system user);

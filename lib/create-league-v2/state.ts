@@ -193,6 +193,8 @@ export interface CreateLeagueV2State {
   guillotineTwoWeekPeriods?: boolean
   /** Guilly elimination period, 1 to 4 weeks (lib/guillotine/eliminationPeriods.ts). Absent = one week. */
   guillotinePeriodWeeks?: 1 | 2 | 3 | 4
+  /** Guilly format: chop teams (default) or Wipeout, where the lowest teams lose their rosters and stay (lib/guillotine/wipeout.ts). */
+  guillotineMode?: 'chop' | 'wipeout'
   draftDate: string
   draftTime: string
   /**

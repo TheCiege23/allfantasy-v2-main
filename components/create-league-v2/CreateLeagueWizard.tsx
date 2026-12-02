@@ -1370,6 +1370,41 @@ export function LeagueBasicsStep({
       </label>
       ) : null}
 
+      {/* Guilly format (lib/guillotine/wipeout.ts): chop teams, or wipe the lowest teams' rosters and keep them in. */}
+      {getEffectiveLeagueType(state) === 'guillotine' ? (
+      <div
+        className="space-y-2 rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)] px-4 py-3 text-sm"
+        data-testid="g30-guillotine-mode"
+      >
+        <span className="block font-bold">{tx(t, 'createLeague.g30.guillotineMode.label', 'Format')}</span>
+        <div className="grid grid-cols-2 gap-2" role="group" aria-label={tx(t, 'createLeague.g30.guillotineMode.label', 'Format')}>
+          {(['chop', 'wipeout'] as const).map((m) => {
+            const selected = (state.guillotineMode ?? 'chop') === m
+            return (
+              <button
+                key={m}
+                type="button"
+                aria-pressed={selected}
+                data-testid={`g30-guillotine-mode-${m}`}
+                onClick={() => onChange({ guillotineMode: m })}
+                className={cx(
+                  'min-h-11 rounded-lg border px-2 py-2 text-xs font-bold transition',
+                  selected ? 'border-violet-500 bg-violet-600/10' : 'border-[color:var(--border-subtle)]',
+                )}
+              >
+                {m === 'chop' ? tx(t, 'createLeague.g30.guillotineMode.chop', 'Chop') : tx(t, 'createLeague.g30.guillotineMode.wipeout', 'Wipeout')}
+              </button>
+            )
+          })}
+        </div>
+        <span className="block text-xs leading-5 text-[color:var(--text-secondary)]">
+          {(state.guillotineMode ?? 'chop') === 'wipeout'
+            ? tx(t, 'createLeague.g30.guillotineMode.wipeoutBody', 'Nobody leaves. Each period the lowest teams lose every player to waivers and rebuild from the pool: one team the first period, two the next, and so on. Waivers run every day. Most points over the season wins.')
+            : tx(t, 'createLeague.g30.guillotineMode.chopBody', 'The lowest team each period is out of the league, and its players go to waivers. Last team standing wins.')}
+        </span>
+      </div>
+      ) : null}
+
       {/* Guilly, every sport: elimination periods of one to four weeks (lib/guillotine/eliminationPeriods.ts). */}
       {getEffectiveLeagueType(state) === 'guillotine' ? (
       <div

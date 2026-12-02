@@ -19,6 +19,7 @@
  * `POST { action: 'undo_chop', week, chopInstead? }` undoes it. Commissioner only.
  */
 
+import { readGuillotineMode, wipeoutPeriodIndex, wipesForPeriod } from '@/lib/guillotine/wipeout'
 import { assertCommissionerAccess, canCommissionerAct } from '@/lib/league/commissionerAccess'
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
@@ -190,6 +191,12 @@ export async function GET(
     ? await guillotineByeDayKey({ leagueId, sport: leagueRow.sport, settings: leagueSettings, season: leagueRow.season, week: calendarWeek }).catch(() => null)
     : null
   const periodWeeks = readPeriodWeeks(leagueSettings)
+  // Wipeout (lib/guillotine/wipeout.ts): no team leaves, and the bottom N lose their rosters, N growing each period.
+  const mode = readGuillotineMode(leagueSettings)
+  const wipeCount =
+    mode === 'wipeout' && watch && config
+      ? wipesForPeriod(Math.max(1, wipeoutPeriodIndex(watch.week, config.eliminationStartWeek, periodWeeks)), watch.dangerTiers.length)
+      : null
   // Trades (lib/guillotine/guillotineTrades.ts): shown on the home so a manager knows before making an offer.
   const tradeRules = readGuillotineTrades(leagueSettings)
   const trades = tradeRules.tradesAllowed
@@ -202,7 +209,7 @@ export async function GET(
     // `canRemove`: the commissioner can take one down. The POST checks again; this only draws the button.
     lastWords: lastWords ? { ...lastWords, canRemove: canEditPaidRules !== null } : null,
     ...(watch ? { dangerTiers: watch.dangerTiers } : {}),
-    chopWatch: watch ? { live: true, week: watch.week, chopCount: watch.chopCount, chopLine: watch.chopLine } : null,
+    chopWatch: watch ? { live: true, week: watch.week, chopCount: wipeCount ?? watch.chopCount, chopLine: watch.chopLine } : null,
     myEscapes,
     myRosterId,
     ...(field ? { field } : {}),
@@ -230,6 +237,8 @@ export async function GET(
           chopListOrder: readChopListOrder(leagueSettings),
           // 'roto': the scores on the Chop page are roto totals for the period (lib/guillotine/rotoChop.ts).
           chopScoring: readChopScoring(leagueSettings),
+          // 'wipeout': the bottom teams lose their rosters but stay in (lib/guillotine/wipeout.ts).
+          mode,
         }
       : null,
   })

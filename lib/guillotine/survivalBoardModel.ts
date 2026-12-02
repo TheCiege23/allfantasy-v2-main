@@ -188,6 +188,8 @@ type Shared = {
   byeDay?: { date: string; awardAt: string } | null
   /** The chop ranks roto totals (./rotoChop.ts): the scores are roto points, and the copy says so. */
   roto?: boolean
+  /** Wipeout: the bottom teams lose their rosters but stay in (./wipeout.ts). */
+  wipeout?: boolean
 }
 
 function finish(s: Shared): SurvivalBoard {
@@ -287,7 +289,15 @@ function finish(s: Shared): SurvivalBoard {
   }
 
   const alive = best.length
-  const chopWord = s.chopCount === 0 ? 'No chop this week' : s.chopCount > 1 ? `${s.chopCount} teams get chopped this week` : s.roto ? 'The lowest roto total gets chopped' : 'The lowest score gets chopped'
+  const chopWord = s.wipeout
+    ? s.chopCount === 0
+      ? 'No roster wipe this week'
+      : s.chopCount > 1
+        ? `${s.chopCount} teams lose their rosters this week`
+        : s.roto
+          ? 'The lowest roto total loses its roster'
+          : 'The lowest team loses its roster'
+    : s.chopCount === 0 ? 'No chop this week' : s.chopCount > 1 ? `${s.chopCount} teams get chopped this week` : s.roto ? 'The lowest roto total gets chopped' : 'The lowest score gets chopped'
   const wk = s.week != null ? `Week ${s.week}` : 'This week'
   let headline: string
   let detail: string
@@ -408,7 +418,7 @@ export type NativeBoardSummary = {
    * The summary's `config`: the first chop week (with `calendarWeek`, whether the week being played counts), and
    * the league's list order (./chopListOrder.ts; absent = the default).
    */
-  config?: { eliminationStartWeek?: number | null; chopListOrder?: ChopListOrder | null; chopScoring?: string | null } | null
+  config?: { eliminationStartWeek?: number | null; chopListOrder?: ChopListOrder | null; chopScoring?: string | null; mode?: string | null } | null
   /** Each chopped team's last words (the summary's `lastWords`, ./lastWordsStore.ts). */
   lastWords?: { entries?: ReadonlyArray<{ rosterId: string; text: string }> | null } | null
 }
@@ -449,6 +459,7 @@ export function boardFromNativeSummary(summary: NativeBoardSummary, opts: { orde
         : null,
     byeDay: summary.byeDay ?? null,
     roto: summary.config?.chopScoring === 'roto',
+    wipeout: summary.config?.mode === 'wipeout',
   })
 }
 

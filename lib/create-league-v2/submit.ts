@@ -106,6 +106,8 @@ function buildCanonicalPayload(state: CreateLeagueV2State): Record<string, unkno
   if (lt === 'guillotine') {
     const periodWeeks = state.guillotinePeriodWeeks ?? (state.guillotineTwoWeekPeriods === true ? 2 : 1)
     if (periodWeeks > 1) conceptSetup.guillotinePeriodWeeks = periodWeeks
+    // Wipeout: sent only when chosen, so every chop league's body is unchanged.
+    if (state.guillotineMode === 'wipeout') conceptSetup.guillotineMode = 'wipeout'
   }
   // The server fits the season schedule to the team count; the tribe count is the one rule chosen here.
   if (lt === 'survivor_guillotine') conceptSetup.survivorGuillotineTribeCount = state.survivorGuillotineTribeCount ?? 2

@@ -519,6 +519,16 @@ export function validateCreatePayload(
     if (message) return { ok: false, status: 400, error: message, errors: [{ path: 'conceptSetup.guillotinePeriodWeeks', message }] }
   }
 
+  // Wipeout (lib/guillotine/wipeout.ts): Guilly only, and only the two names.
+  if (schedule.guillotineMode !== undefined && schedule.guillotineMode !== 'chop') {
+    const message = schedule.guillotineMode !== 'wipeout'
+      ? 'A Guilly league chops teams or wipes rosters.'
+      : formatId !== 'guillotine'
+        ? 'Wipeout is a Guilly league format.'
+        : null
+    if (message) return { ok: false, status: 400, error: message, errors: [{ path: 'conceptSetup.guillotineMode', message }] }
+  }
+
   if (formatId === 'survivor' && schedule.survivorTribeSlots !== undefined) {
     const count = Number(schedule.survivorTribeCount ?? 4)
     const message = validateTribeSlots(schedule.survivorTribeSlots, data.teamCount, count)

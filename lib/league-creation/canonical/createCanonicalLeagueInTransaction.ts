@@ -30,6 +30,7 @@ import { soccerPipelineToPrismaVariant } from '@/lib/redraft-creation/create-red
 import { getGuillotineSportConfig } from '@/lib/guillotine/sportConfig'
 import { guillotineCalendarFit, planGuillotineChopSchedule } from '@/lib/guillotine/calendarFit'
 import { PERIOD_WEEKS_KEY, readPeriodWeeks, supportsTwoWeekPeriods } from '@/lib/guillotine/eliminationPeriods'
+import { DAILY_WAIVER_DAYS, GUILLOTINE_MODE_KEY } from '@/lib/guillotine/wipeout'
 import { BYE_DAY_KEY, byeDaySettingFor, supportsByeDay } from '@/lib/guillotine/byeDay'
 import { ADVANCED_KEY, readAdvanced } from '@/lib/guillotine/chopSchedule'
 import type { PresetEngineOutput } from '@/lib/league-creation/canonical/types'
@@ -610,7 +611,11 @@ export async function createCanonicalLeagueInTransaction(
    * double-chop weeks that can (lib/guillotine/calendarFit.ts) — the "double-elimination weeks" the
    * team-count limits already promise. Refuse only when even four chops every week cannot finish.
    */
-  if (isGuillotine && guillotineProfile?.regularSeasonWeeks) {
+  // Wipeout (lib/guillotine/wipeout.ts): the lowest teams lose their rosters and stay, so nobody has to be eliminated
+  // by the end of the season and there is no chop schedule to plan.
+  const guillotineWipeout = isGuillotine && body.conceptSetup?.guillotineMode === 'wipeout'
+  if (guillotineWipeout) mergedSettings[GUILLOTINE_MODE_KEY] = 'wipeout'
+  if (isGuillotine && !guillotineWipeout && guillotineProfile?.regularSeasonWeeks) {
     const calendar = {
       teamCount: managerCount,
       startWeek: 1,
@@ -1169,7 +1174,10 @@ export async function createCanonicalLeagueInTransaction(
       lockType: (waiverDefaults.game_lock_behavior as string) ?? null,
       instantFaAfterClear: waiverDefaults.free_agent_unlock_behavior === 'instant',
       // Daily sports run on every default day; single-day sports (NFL) write no list — unchanged.
-      ...(localEngine && localEngine.processingDays.length > 1
+      // A Wipeout league runs every day, so a wiped team can rebuild before its next lineup lock.
+      ...(guillotineWipeout
+        ? { processingDays: [...DAILY_WAIVER_DAYS] }
+        : localEngine && localEngine.processingDays.length > 1
         ? { processingDays: localEngine.processingDays }
         : !localEngine && defaultWaiverDaysList
           ? { processingDays: defaultWaiverDaysList }

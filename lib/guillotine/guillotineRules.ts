@@ -1,3 +1,4 @@
+import type { GuillotineMode } from './wipeout'
 /**
  * The guillotine league rules a commissioner can edit after creation, on one settings page
  * ("League rules"). Pure: validation and the paid/free split. Persistence is in
@@ -86,6 +87,11 @@ export type GuillotineRules = {
    * players are claimed before the next counting game. Daily sports only; fixed once a chop has happened.
    */
   byeDay: boolean
+  /**
+   * Chop (teams are eliminated) or Wipeout (the lowest teams lose their rosters and stay; ./wipeout.ts). Stored as
+   * League.settings.guillotine_mode; absent = chop. Fixed once a chop period has run.
+   */
+  mode: GuillotineMode
 }
 
 /** League.settings key for `aiRecapAuto`. Absent = on. */
@@ -286,6 +292,10 @@ export function normalizeGuillotineRulesPatch(
   if ('chopScoring' in r) {
     if (r.chopScoring !== 'points' && r.chopScoring !== 'roto') return { ok: false, error: { field: 'chopScoring', message: 'A chop is decided by points or by roto.' } }
     out.chopScoring = r.chopScoring
+  }
+  if ('mode' in r) {
+    if (r.mode !== 'chop' && r.mode !== 'wipeout') return { ok: false, error: { field: 'mode', message: 'A Guilly league chops teams or wipes rosters.' } }
+    out.mode = r.mode
   }
   if (Object.keys(out).length === 0) return { ok: false, error: { field: null, message: 'Nothing to save.' } }
   return { ok: true, value: out }
