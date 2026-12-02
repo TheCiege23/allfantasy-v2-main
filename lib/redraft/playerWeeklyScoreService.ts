@@ -51,6 +51,7 @@ import { readExileRoster } from '@/lib/survivor/exileRosterRules'
 import { isDailyLineupScoringEnabled } from '@/lib/redraft/dailyLineups'
 import { isDailyBestBallLeague } from '@/lib/bestball/scoringPeriod'
 import { addDatedGameRow, buildPlayerDailyStatLines, type DatedGameRows } from '@/lib/redraft/playerDailyStatLines'
+import { readGamesLimits } from '@/lib/redraft/gamesLimits'
 import { gamesCountActive } from '@/lib/redraft/gamesCount'
 import { byeDayEnabled } from '@/lib/guillotine/byeDay'
 import {
@@ -311,7 +312,10 @@ export async function syncPlayerWeeklyScoresForRedraftSeason(params: {
       isDailyBestBallLeague(survivorLeague ? { sport, settings: survivorLeague.settings, bestBallMode: survivorLeague.bestBallMode } : null) ||
       // A Guilly bye day (lib/guillotine/byeDay.ts) is taken out of each weekly line by subtracting that day's line,
       // so the league needs the per-day lines too. Without them the scorer reports the player missing.
-      byeDayEnabled(survivorLeague?.settings ?? null, sport))
+      byeDayEnabled(survivorLeague?.settings ?? null, sport) ||
+      // A weekly MLB league with a pitcher starts maximum (lib/redraft/gamesLimits.ts, rule 4): the scorer takes the
+      // capped days' pitching out of the week, so it needs each pitcher's day lines too.
+      readGamesLimits(survivorLeague?.settings ?? null, sport)?.pitcherStartsMax != null)
   // A league that counts only some games (best-N / lock-in, lib/redraft/gamesCount.ts) is scored per
   // GAME, so its sync also keeps each player's per-game stats. Off for every other league.
   let gamesCountScoring = isDailySport && gamesCountActive(survivorLeague?.settings ?? null, sport)
