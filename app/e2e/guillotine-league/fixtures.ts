@@ -158,6 +158,13 @@ export function guillotineSummary(mood: GuillotineHarnessMood, view: GuillotineH
             { rosterId: 'r10', name: NAMES.r10!, correct: 0, settled: 0, isMe: true },
           ],
           lastResult: null,
+          ghost: {
+            rows: [
+              { rosterId: 'r12', name: NAMES.r12!, correct: 2, settled: 2, rank: 1, streak: 2, bestStreak: 2, isMe: false },
+              { rosterId: 'r10', name: NAMES.r10!, correct: 0, settled: 0, rank: 2, streak: 0, bestStreak: 0, isMe: true },
+            ],
+            me: { rank: 2, of: 2, streak: 0, bestStreak: 0 },
+          },
         }
       : null,
     config: {

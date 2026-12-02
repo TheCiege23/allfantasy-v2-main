@@ -22,6 +22,7 @@ import './guilly-survival-board.css'
  *   4. The list: every team alive, in zones, with the chop zone on top or at the bottom as the league
  *      chose (lib/guillotine/chopListOrder.ts). Before anyone scores the zones are the projection's, and say so.
  *   5. The graveyard: who has been chopped, week by week.
+ *   6. Under it, `afterGraveyard`: the Ghost league (components/guillotine/GuillotineGhostLeague.tsx).
  */
 
 /** A button under the headline: `href` for a page of its own (a link), `onClick` for a tab of this workspace. */
@@ -318,7 +319,7 @@ function WeekPicker({ picker }: { picker: BoardWeekPicker }) {
   )
 }
 
-export function GuillySurvivalBoard({ board, actions = [], sourceNote, loading, error, weekLabel, chopAt, weekPicker, extra, onRemoveLastWords }: {
+export function GuillySurvivalBoard({ board, actions = [], sourceNote, loading, error, weekLabel, chopAt, weekPicker, extra, afterGraveyard, onRemoveLastWords }: {
   board: SurvivalBoard | null
   actions?: BoardAction[]
   /** Imported leagues: "Scores from Sleeper" — the provider runs the chop. */
@@ -332,6 +333,8 @@ export function GuillySurvivalBoard({ board, actions = [], sourceNote, loading, 
   weekPicker?: BoardWeekPicker | null
   /** Drawn under the list and above the graveyard: this week's chop moment, on the page that has one. */
   extra?: ReactNode
+  /** Drawn under the graveyard (or where it would be): the Ghost league, chopped managers' season of calls. */
+  afterGraveyard?: ReactNode
   /** The commissioner taking a chopped team's last words down. Absent for everyone else: no button is drawn. */
   onRemoveLastWords?: (rosterId: string) => void
 }) {
@@ -495,6 +498,8 @@ export function GuillySurvivalBoard({ board, actions = [], sourceNote, loading, 
           ) : null}
         </section>
       ) : null}
+
+      {afterGraveyard}
     </div>
   )
 }

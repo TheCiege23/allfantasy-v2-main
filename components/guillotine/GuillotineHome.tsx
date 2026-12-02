@@ -12,6 +12,7 @@ import { GuillotineChopExtras } from './GuillotineSpecialtyHome'
 import { GuillySurvivalBoard, type BoardAction, type BoardWeekPicker } from './GuillySurvivalBoard'
 import { GuillotineSurvivalHistory } from './GuillotineSurvivalHistory'
 import { GuillotineNextChopPick } from './GuillotineNextChopPick'
+import { GuillotineGhostLeague } from './GuillotineGhostLeague'
 import { GuillotineLastWords } from './GuillotineLastWords'
 import type { LastWordsState } from '@/lib/guillotine/lastWordsStore'
 import type { NextChopPickState } from '@/lib/guillotine/nextChopPickStore'
@@ -247,6 +248,8 @@ export function GuillotineHome({ leagueId }: GuillotineHomeProps) {
         // The latest chop's moment sits with this week's list, not with a replayed one.
         extra={pastWeek == null ? <GuillotineChopExtras leagueId={leagueId} home={summary?.home} lastWords={summary?.lastWords?.entries} boardHasOdds={liveBoard?.hasOdds} /> : null}
         onRemoveLastWords={summary?.lastWords?.canRemove ? removeLastWords : undefined}
+        // The Ghost league: chopped managers' season of "Who's next?" calls, for everyone, under the graveyard.
+        afterGraveyard={pastWeek == null && summary?.nextChopPick ? <GuillotineGhostLeague state={summary.nextChopPick} /> : null}
       />
 
       {/* When trades close (lib/guillotine/guillotineTrades.ts): said before a manager makes an offer. */}
@@ -305,7 +308,7 @@ export function GuillotineHome({ leagueId }: GuillotineHomeProps) {
       {/* A chopped manager's own box. Everyone reads the messages on the chop moment and in the Graveyard. */}
       {summary?.lastWords?.mine ? <GuillotineLastWords leagueId={leagueId} state={summary.lastWords} onSaved={keepLastWords} /> : null}
 
-      {summary?.nextChopPick ? <GuillotineNextChopPick leagueId={leagueId} state={summary.nextChopPick} /> : null}
+      {summary?.nextChopPick ? <GuillotineNextChopPick leagueId={leagueId} state={summary.nextChopPick} onSaved={(next) => setSummary((s) => (s ? { ...s, nextChopPick: next } : s))} /> : null}
 
       {/* The season so far: each chop and every team's path (lib/guillotine/survivalHistory.ts). A closed row, and
           absent until a chop has happened — it was an open card reading "No chops yet" on every visit before one. */}
