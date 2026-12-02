@@ -43,6 +43,7 @@ export const SETTINGS_SUB_PAGE_IDS: readonly SettingsSubPageId[] = [
    */
   'my-team',
   'invite',
+  'survivor-rules',
   'delete-league',
 ]
 
@@ -78,6 +79,9 @@ export const LEGACY_SETTINGS_PANEL_TO_SUB_PAGE: Readonly<Record<string, Settings
   'league-dues': 'dues',
   'league-history-commish': 'commissioner-tools',
   tribes: 'survivor-tribes',
+  // Survivor's own settings screen (2026-12-02): tribes, Tribal Council, idols, exile, swap & merge, side games.
+  'survivor-settings': 'survivor-rules',
+  idols: 'survivor-rules',
   'tribe-setup': 'survivor-tribes',
   ...Object.fromEntries(SETTINGS_SUB_PAGE_IDS.map((id) => [id, id])),
 }

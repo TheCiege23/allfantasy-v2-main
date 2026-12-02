@@ -13,6 +13,7 @@ import { CommissionerRosterMovesEditor } from '@/components/league-settings/hub/
 import { GuillotineRulesPage } from '@/components/league-settings/home/GuillotineRulesPage'
 import { PirateRulesEditor } from '@/components/league-settings/home/PirateRulesEditor'
 import { SurvivorTribesPanel } from '@/app/league/[leagueId]/components/settings/survivor/SurvivorTribesPanel'
+import { SurvivorSettingsScreen } from '@/components/survivor/SurvivorSettingsScreen'
 import { getGuillotineSportConfig } from '@/lib/guillotine/sportConfig'
 // Every editor here is styled by the old settings page's `af-core` / `af-league-admin` sheets; the hub maps their tokens.
 import '@/components/core-app/af-core.css'
@@ -58,6 +59,7 @@ const INLINE_SUB_PAGES: ReadonlySet<SettingsSubPageId> = new Set<SettingsSubPage
   'survivor-tribes',
   'my-team',
   'invite',
+  'survivor-rules',
 ])
 
 /** Sub-pages a member who is not a commissioner may open. */
@@ -122,6 +124,10 @@ export function InlineSettingsEditor({ ctx, panel: rawPanel }: { ctx: SubPanelCo
   else if (id === 'my-team' || id === 'invite') {
     // The same panels the old settings pop-up drew (team name and avatar; link, QR, email and per-team invites).
     body = <SettingsSubPanelBody panelId={id} ctx={subCtx} />
+  }
+  else if (id === 'survivor-rules') {
+    // Survivor's whole rule set (2026-12-02), the screen that lived at /survivor/[id]/settings, drawn in its card.
+    body = <SurvivorSettingsScreen leagueId={leagueId} embedded section={view} />
   } else if (id === 'survivor-tribes') body = <SurvivorTribesPanel leagueId={leagueId} canEdit={ctx.isCommissioner} hasAfCommissionerSub={hasAfCommissionerSub} />
   else if (id === 'commissioner-tools' && teamId && (view === 'add-players' || view === 'drop-players')) {
     body = <CommissionerRosterMovesEditor leagueId={leagueId} teamId={teamId} mode={view === 'add-players' ? 'add' : 'drop'} />
