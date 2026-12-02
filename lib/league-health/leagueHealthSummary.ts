@@ -143,7 +143,8 @@ export async function buildLeagueHealthSummary(leagueId: string, viewerUserId: s
 
 /* ── Weekly history ───────────────────────────────────────────────────────────────────────────── */
 
-async function updateSettingsLocked(leagueId: string, mutate: (settings: unknown) => Record<string, unknown> | null): Promise<boolean> {
+/** Read-modify-write of League.settings under the row lock; `mutate` returning null writes nothing. Shared with ./returnPoll. */
+export async function updateSettingsLocked(leagueId: string, mutate: (settings: unknown) => Record<string, unknown> | null): Promise<boolean> {
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     await tx.$queryRaw`SELECT id FROM leagues WHERE id = ${leagueId} FOR UPDATE`
     const row = await tx.league.findUnique({ where: { id: leagueId }, select: { settings: true } })

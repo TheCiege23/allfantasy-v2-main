@@ -745,6 +745,20 @@ function LeagueCard({
           </span>
         ) : null}
         {league.isCommissioner ? <span className="af-ml-role">COMMISH</span> : null}
+        {/* League health, for a league you run (2026-12-02): the meter's latest weekly score, tapping into its hub. */}
+        {league.health ? (
+          <Link
+            href={`/league/${encodeURIComponent(league.id)}?view=commissioner`}
+            className="af-ml-health"
+            data-tone={league.health.tone}
+            data-testid="ml-league-health"
+            title={coreUiCopy('League health', language)}
+          >
+            <span aria-hidden>♥</span> {league.health.score}
+            {league.health.change ? <small>{league.health.change > 0 ? `↑${league.health.change}` : `↓${-league.health.change}`}</small> : null}
+            <span className="sr-only"> {coreUiCopy('League health', language)}</span>
+          </Link>
+        ) : null}
       </div>
 
       {league.hub ? <div className="af-ml-hub-members">{league.hub.members.map((member) => <Link key={member.id} href={member.href}><span>{member.name}</span><small>{platformLabel(member.platform)} ↗</small></Link>)}</div> : null}

@@ -1,0 +1,55 @@
+import { describe, expect, it, vi } from 'vitest'
+
+/**
+ * League health on My Leagues (2026-12-02): the meter's latest weekly score on each league you run, read from the points
+ * the meter already saves — never recomputed, never shown once it has gone stale.
+ */
+const rows: Array<{ id: string; settings: unknown }> = []
+const findMany = vi.fn(async ({ where }: { where: { id: { in: string[] } } }) => rows.filter((r) => where.id.in.includes(r.id)))
+vi.mock('@/lib/prisma', () => ({ prisma: { league: { findMany: (a: { where: { id: { in: string[] } } }) => findMany(a) } } }))
+
+import { attachLeagueHealth, leagueHealthChip } from '@/lib/core-app/attachLeagueHealth'
+
+const NOW = new Date('2026-12-02T12:00:00Z')
+const daysAgo = (d: number) => new Date(NOW.getTime() - d * 86_400_000).toISOString()
+
+describe('leagueHealthChip', () => {
+  it('the latest point, its tone, and the change from the point before', () => {
+    expect(leagueHealthChip({ health_history: [{ at: daysAgo(9), score: 70 }, { at: daysAgo(2), score: 76 }] }, NOW)).toEqual({ score: 76, tone: 'good', change: 6 })
+    expect(leagueHealthChip({ health_history: [{ at: daysAgo(3), score: 50 }] }, NOW)).toEqual({ score: 50, tone: 'warn', change: null })
+    expect(leagueHealthChip({ health_history: [{ at: daysAgo(10), score: 60 }, { at: daysAgo(3), score: 40 }] }, NOW)).toEqual({ score: 40, tone: 'bad', change: -20 })
+  })
+
+  it('no chip without a point, or once the newest is over two weeks old', () => {
+    expect(leagueHealthChip({}, NOW)).toBeNull()
+    expect(leagueHealthChip(null, NOW)).toBeNull()
+    expect(leagueHealthChip({ health_history: [{ at: daysAgo(15), score: 80 }] }, NOW)).toBeNull()
+    expect(leagueHealthChip({ health_history: [{ at: daysAgo(13), score: 80 }] }, NOW)?.score).toBe(80)
+  })
+})
+
+describe('attachLeagueHealth', () => {
+  it('fills only the leagues you commission, in one query', async () => {
+    rows.length = 0
+    rows.push({ id: 'a', settings: { health_history: [{ at: daysAgo(1), score: 88 }] } }, { id: 'b', settings: { health_history: [{ at: daysAgo(1), score: 30 }] } })
+    findMany.mockClear()
+    const leagues: Array<{ id: string; isCommissioner: boolean; health?: unknown }> = [
+      { id: 'a', isCommissioner: true },
+      { id: 'b', isCommissioner: false },
+      { id: 'c', isCommissioner: true },
+    ]
+    await attachLeagueHealth(leagues, NOW)
+    expect(findMany).toHaveBeenCalledTimes(1)
+    expect(findMany.mock.calls[0][0].where.id.in).toEqual(['a', 'c'])
+    expect(leagues.map((l) => l.health)).toEqual([{ score: 88, tone: 'good', change: null }, null, null])
+  })
+
+  it('a failed read leaves every league without a chip, and does not throw', async () => {
+    findMany.mockImplementationOnce(async () => {
+      throw new Error('db down')
+    })
+    const leagues: Array<{ id: string; isCommissioner: boolean; health?: unknown }> = [{ id: 'a', isCommissioner: true }]
+    await expect(attachLeagueHealth(leagues, NOW)).resolves.toBeUndefined()
+    expect(leagues[0].health).toBeNull()
+  })
+})

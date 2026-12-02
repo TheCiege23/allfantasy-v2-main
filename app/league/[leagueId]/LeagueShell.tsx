@@ -3109,7 +3109,14 @@ function LeagueTabRouter({
                       season={importedWhatsNext.season ?? null}
                     />
                   ),
-                  leagueHealth: <ImportedLeagueHealth leagueId={leagueId} onOpenTab={onSelectTab} />,
+                  leagueHealth: (
+                    <ImportedLeagueHealth
+                      leagueId={leagueId}
+                      onOpenTab={onSelectTab}
+                      platform={importedWhatsNext.platform}
+                      sourceLeagueId={importedWhatsNext.sourceLeagueId}
+                    />
+                  ),
                   ...(isOwner ? { commissionerOs: <CommissionerOsRow leagueId={leagueId} /> } : {}),
                 }
               : {
