@@ -24,7 +24,7 @@ describe('playoff seeding picker', () => {
     const seeding = rows({ playoffSeedingRule: 'points_only' }).find((r) => r.key === 'seeding')!
     expect(seeding.edit?.field).toBe('playoffSeedingRule')
     expect(seeding.edit?.current).toBe('points_only')
-    expect(seeding.value).toBe('Points for only')
+    expect(seeding.value).toBe('Cumulative points')
   })
 
   it('keeps a stored value outside the choices listed as current', () => {

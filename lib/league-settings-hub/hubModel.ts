@@ -325,7 +325,7 @@ function tradeReviewChoice(snapshot: Record<string, unknown>): 'commissioner' | 
  */
 export const PLAYOFF_SEEDING_CHOICES: HubRowChoice[] = [
   { value: 'standard_standings', label: 'Record, then points for', note: 'Best record is the top seed; points for breaks ties' },
-  { value: 'points_only', label: 'Points for only', note: 'Most points scored is the top seed, whatever the record' },
+  { value: 'points_only', label: 'Cumulative points', note: 'Total points scored decides the standings and the seeds, whatever the record' },
   { value: 'division_winners_first', label: 'Division winners first', note: 'Each division winner is seeded ahead of the wild cards' },
 ]
 /** `playoffLowerBracket`: the settings sync derives the toilet-bowl and consolation flags from it. */

@@ -440,7 +440,7 @@ export async function getLeagueStandings(
   }
 
   const teamCount = new Set(leagueTeams.map((t) => t.externalId)).size || seasonWeeks[0].rows
-  const rules = readStandingsRules(league.settings, teamCount, league.platform, `${league.id}:${season}`, league.playoffTeams)
+  const rules = readStandingsRules(league.settings, teamCount, league.platform, `${league.id}:${season}`, league.playoffTeams, league.playoffSeedingRule)
   // Over only when the league's last regular-season week is on file and scored (standingsModel.ts).
   const seasonComplete = standingsSeasonComplete(seasonWeeks, rules.regularSeasonEnd)
   /*
