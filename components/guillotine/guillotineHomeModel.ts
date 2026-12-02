@@ -166,16 +166,22 @@ export function guillotineRuleRows(config: {
   freeAgencyFromWeek?: number | null
   /** 2 in a two-week league: a chop ends each two-week period, not each week. */
   periodWeeks?: number | null
+  /** The summary's `scheduleLines` (chopSchedule.ts `describeSchedule`): double-chop, no-chop and stepped weeks. */
+  scheduleLines?: readonly string[] | null
+  /** 'roto': the cut is ranked on roto totals, so the danger margin is roto points, not fantasy points. */
+  chopScoring?: string | null
 }): { label: string; value: string | string[] }[] {
   const ties = tiebreakLabels(config.tiebreakerOrder)
   const t = config.trades
   return [
     { label: 'First chop', value: `Week ${config.eliminationStartWeek}` },
     { label: 'Last chop', value: config.eliminationEndWeek != null ? `Week ${config.eliminationEndWeek}` : 'No last week set' },
-    { label: (config.periodWeeks ?? 1) > 1 ? 'Chopped each two-week period' : 'Chopped each week', value: `${config.teamsPerChop} ${config.teamsPerChop === 1 ? 'team' : 'teams'}` },
+    // A schedule with double-chop, no-chop or stepped weeks reads it in full: "1 team each week" was shown
+    // over a schedule that chopped two in week 10 (2026-12-02).
+    { label: (config.periodWeeks ?? 1) > 1 ? 'Chopped each two-week period' : 'Chopped each week', value: chopScheduleValue(config) },
     {
       label: 'Danger tier',
-      value: config.dangerMarginPoints != null ? `Within ${config.dangerMarginPoints} points of the cut` : 'Not set',
+      value: config.dangerMarginPoints != null ? `Within ${config.dangerMarginPoints} ${config.chopScoring === 'roto' ? 'roto points' : 'points'} of the cut` : 'Not set',
     },
     { label: 'Ties are broken by', value: ties.length > 0 ? ties : 'Not set' },
     ...(t
@@ -186,6 +192,13 @@ export function guillotineRuleRows(config: {
       : []),
     ...(config.freeAgencyFromWeek != null ? [{ label: 'Chopped players skip waivers', value: `From week ${config.freeAgencyFromWeek}` }] : []),
   ]
+}
+
+/** The chop count, or every line of the schedule when it is more than one rule (FAAB and immunity lines left out). */
+function chopScheduleValue(config: { teamsPerChop: number; scheduleLines?: readonly string[] | null }): string | string[] {
+  const base = `${config.teamsPerChop} ${config.teamsPerChop === 1 ? 'team' : 'teams'}`
+  const chopLines = (config.scheduleLines ?? []).filter((l) => /^(From week|Week \d|Once )/.test(l))
+  return chopLines.length > 1 ? chopLines : base
 }
 
 /** Tier → the spec's words. Colour is never the only signal; this text always renders. */
