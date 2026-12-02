@@ -1081,7 +1081,7 @@ const ES: Record<string, string> = {
   'Close': 'Cerrar',
   'AllFantasy options': 'Opciones de AllFantasy',
   'Rules only AllFantasy has. Each one is also in the Commissioner Hub.': 'Reglas que solo tiene AllFantasy. Cada una está también en el Centro del comisionado.',
-  'Also in Hub': 'También en el Centro',
+  'Rules only AllFantasy has.': 'Reglas que solo tiene AllFantasy.',
   'Odd number of teams': 'Número impar de equipos',
   'Plays the league median': 'Juega contra la mediana de la liga',
   'One team rests each week': 'Un equipo descansa cada semana',
@@ -1108,6 +1108,10 @@ const ES: Record<string, string> = {
   'Settings lock': 'Bloqueo de ajustes',
   'Lock the rules for the season.': 'Bloquea las reglas para la temporada.',
   'League Chimmy': 'Chimmy de la liga',
+  'Chimmy helpers': 'Ayudas de Chimmy',
+  'What Chimmy does for your managers, and how it tells your season.': 'Lo que Chimmy hace por tus mánagers y cómo cuenta tu temporada.',
+  'Playoffs & divisions': 'Playoffs y divisiones',
+  'Divisions & idols': 'Divisiones e ídolos',
   'Chimmy’s helpers for managers, and what Chimmy watches for you.': 'Las ayudas de Chimmy para los mánagers y lo que Chimmy vigila por ti.',
 }
 

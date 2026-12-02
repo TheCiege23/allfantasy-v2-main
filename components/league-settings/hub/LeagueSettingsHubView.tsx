@@ -447,6 +447,7 @@ function sectionsFor(tab: HubTabId, data: HubViewData): Array<{ id: string; labe
     if (data.typeRules === undefined || data.typeRules.length) out.push({ id: 'rules', label: meta.rulesTitle })
     if (data.afOptions === undefined || data.afOptions.length) out.push({ id: 'afoptions', label: 'AllFantasy options' })
     out.push({ id: 'notes', label: 'Commish Notes' }, { id: 'roster', label: 'Roster' }, { id: 'scoring', label: 'Scoring' }, { id: 'draft', label: 'Draft' })
+    if (data.canEdit && !data.importedFrom) out.push({ id: 'leaguerules', label: 'Playoffs & divisions' })
     if (data.isHeadCommissioner && !data.importedFrom) out.push({ id: 'delete', label: 'Delete League' })
     return out
   }
@@ -783,8 +784,7 @@ const HUB_SECTIONS = [
   { id: 'season', label: 'Season controls' },
   { id: 'schedule', label: 'Schedule' },
   { id: 'rivalry', label: 'Rivalry Week' },
-  { id: 'options', label: 'League options' },
-  { id: 'storyline', label: 'Storyline' },
+  { id: 'storyline', label: 'League Chimmy' },
 ] as const
 
 type HubLink = { label: string; description: string; panel?: string; href?: string; testid: string }
@@ -793,7 +793,6 @@ const SEASON_LINKS: HubLink[] = [
   { label: 'Edit lineups and records', description: 'Set any team’s lineup, then rescore the week.', panel: 'commissioner-tools:edit-lineups', testid: 'hub-edit-lineups' },
   { label: 'Lock a roster', description: 'Stop a team from adding, dropping or trading.', panel: 'commissioner-tools:lock-roster', testid: 'hub-lock-roster' },
   { label: 'Member settings', description: 'Chimmy lineup and auto-switch injured starters, team by team.', panel: 'commissioner-tools:member-settings', testid: 'hub-member-settings' },
-  { label: 'Co-commissioners', description: 'Who can run the league with you.', panel: 'commissioner-tools:update-commissioners', testid: 'hub-co-commissioners' },
   { label: 'Score adjustments', description: 'Add or take away points for a team in a week.', panel: 'score-adjustments', testid: 'hub-score-adjustments' },
   { label: 'Dues & payouts', description: 'Track who has paid. AllFantasy never holds the money.', panel: 'dues', testid: 'hub-dues' },
   { label: 'Settings lock', description: 'Lock the rules for the season.', panel: 'settings-lock', testid: 'hub-settings-lock' },
@@ -801,28 +800,37 @@ const SEASON_LINKS: HubLink[] = [
 
 const SCHEDULE_LINKS: HubLink[] = [
   { label: 'Edit the schedule', description: 'Randomize it up to 25 times in the league chat, set a week by hand, rebuild it, or swap two teams.', panel: 'commissioner-tools:edit-schedule', testid: 'hub-edit-schedule' },
-  { label: 'Divisions', description: 'How many, their names, who is in each, and division rivals twice.', panel: 'divisions', testid: 'hub-divisions' },
 ]
 
 const NO_PLAYOFF_KINDS: ReadonlySet<HubKind> = new Set<HubKind>(['survivor', 'big_brother', 'guillotine'])
 const ROOKIE_ORDER_KINDS: ReadonlySet<HubKind> = new Set<HubKind>(['dynasty', 'devy', 'c2c'])
 
-export function leagueOptionLinks(kind: HubKind, leagueId: string): HubLink[] {
-  const out: HubLink[] = [{ label: `${HUB_KIND_META[kind].label} rules`, description: 'The rules only this league type has.', panel: rulesEditorFor(kind), testid: 'hub-format-rules' }]
-  if (kind === 'survivor') {
-    out.push({ label: 'Idols', description: 'How many idols, their powers, and when they expire.', href: `/survivor/${encodeURIComponent(leagueId)}/settings`, testid: 'hub-survivor-idols' })
-  }
+/**
+ * The league rules League Setup had no card for (2026-12-01): playoffs, divisions and Survivor's idols. They
+ * used to sit in the Commissioner Hub's "League options", which repeated League Setup; format rules and the
+ * draft already have their own Setup cards, so they are not listed again.
+ */
+export function leagueRuleLinks(kind: HubKind, leagueId: string): HubLink[] {
+  const out: HubLink[] = []
   if (!NO_PLAYOFF_KINDS.has(kind)) {
     out.push({ label: 'Playoffs', description: 'Playoff teams, byes, and the median game.', panel: 'playoffs', testid: 'hub-playoffs' })
   }
-  out.push({ label: 'League Chimmy', description: 'Chimmy’s helpers for managers, and what Chimmy watches for you.', panel: 'ai', testid: 'hub-league-chimmy' })
-  out.push(
-    ROOKIE_ORDER_KINDS.has(kind)
-      ? { label: 'Draft and rookie order', description: 'Draft settings, and how next season’s rookie order is set.', panel: 'draft', testid: 'hub-draft' }
-      : { label: 'Draft', description: 'Draft type, clock, rounds and order.', panel: 'draft', testid: 'hub-draft' },
-  )
+  out.push({ label: 'Divisions', description: 'How many, their names, who is in each, and division rivals twice.', panel: 'divisions', testid: 'hub-divisions' })
+  if (kind === 'survivor') {
+    out.push({ label: 'Idols', description: 'How many idols, their powers, and when they expire.', href: `/survivor/${encodeURIComponent(leagueId)}/settings`, testid: 'hub-survivor-idols' })
+  }
   return out
 }
+
+/** The card is named for what is in it: "Playoffs & divisions", "Divisions & idols", or one name alone. */
+export function leagueRulesTitle(links: Pick<HubLink, 'label'>[]): string {
+  if (links.length === 1) return links[0].label
+  const names = links.map((l, i) => (i === 0 ? l.label : l.label.toLowerCase()))
+  return `${names.slice(0, -1).join(', ')} & ${names[names.length - 1]}`
+}
+
+/** Chimmy is a commissioner tool, not a league rule: it heads the hub's League Chimmy card. */
+const LEAGUE_CHIMMY_LINK: HubLink = { label: 'Chimmy helpers', description: 'Chimmy’s helpers for managers, and what Chimmy watches for you.', panel: 'ai', testid: 'hub-league-chimmy' }
 
 /** A link the AllFantasy option rows already open (same editor) is not listed twice. */
 export function withoutAfDuplicates(links: HubLink[], options: HubAfOption[] | undefined): HubLink[] {
@@ -834,20 +842,17 @@ export function withoutAfDuplicates(links: HubLink[], options: HubAfOption[] | u
 const TASK_DOT: Record<TaskCard['severity'], string> = { bad: '#ef4444', warn: '#f59e0b', info: '#3b82f6' }
 
 /**
- * AllFantasy options as rows: the value, what it means, and the editor that changes it. `tagged` adds
- * "Also in Hub" (League Setup); `canOpen` hides the editor for a viewer who cannot change it.
+ * AllFantasy options as rows: the value, what it means, and the editor that changes it. `canOpen` hides
+ * the editor for a viewer who cannot change it. Listed in League Setup only (2026-12-01).
  */
-function AfOptionRows({ options, cb, canOpen, tagged = false }: { options: HubAfOption[]; cb: HubCallbacks; canOpen: boolean; tagged?: boolean }) {
+function AfOptionRows({ options, cb, canOpen }: { options: HubAfOption[]; cb: HubCallbacks; canOpen: boolean }) {
   const { t } = useT()
   return (
     <div className="af-lsh-list" data-testid="af-options">
       {options.map((o) => (
         <div key={o.key} className="af-lsh-row" data-af-option="" data-testid={`af-option-${o.key}`}>
           <div className="af-lsh-row-copy" style={{ flex: '1 1 auto' }}>
-            <span>
-              {t(o.label)}
-              {tagged ? <span className="af-lsh-af-tag">{t('Also in Hub')}</span> : null}
-            </span>
+            <span>{t(o.label)}</span>
             <span>{t(o.description)}</span>
           </div>
           <strong className="af-lsh-af-value">{t(o.value)}</strong>
@@ -1112,16 +1117,10 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
           <HubLinks links={SEASON_LINKS.filter((l) => l.testid !== 'hub-edit-lineups')} cb={cb} />
           <HubLinks links={SCHEDULE_LINKS.filter((l) => l.testid !== 'hub-edit-schedule')} cb={cb} />
         </Card>
-        <Card id="options" title="League options" sub="The same settings as League Setup, with the editors that change them.">
-          {data.afOptions === undefined ? <Loading lines={2} /> : data.afOptions.length ? <AfOptionRows options={data.afOptions} cb={cb} canOpen /> : null}
-          <HubLinks links={withoutAfDuplicates(leagueOptionLinks(data.kind, data.leagueId), data.afOptions)} cb={cb} />
-        </Card>
         <Card id="rivalry" title="Rivalry Week" sub="Pick a week and pair each team with its biggest rival.">
           {slots?.rivalryWeek ?? null}
         </Card>
-        <Card id="storyline" title="Storyline" sub="How Chimmy tells your season in the league chat.">
-          {slots?.storyline ?? <p className="af-lsh-empty">{t('Storyline loads here on the league page.')}</p>}
-        </Card>
+        <LeagueChimmyCard cb={cb} slots={slots} />
       </div>
     )
   }
@@ -1174,14 +1173,22 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
       <Card id="rivalry" fold="closed" title="Rivalry Week" sub="Pick a week and pair each team with its biggest rival.">
         {slots?.rivalryWeek ?? <HubLinks links={[{ label: 'Set up Rivalry Week', description: 'Preview the pairs, then apply them to that week.', panel: 'commissioner-tools:edit-schedule', testid: 'hub-rivalry-open' }]} cb={cb} />}
       </Card>
-      <Card id="options" fold="closed" title="League options" sub="The same settings as League Setup, with the editors that change them.">
-        {data.afOptions === undefined ? <Loading lines={2} /> : data.afOptions.length ? <AfOptionRows options={data.afOptions} cb={cb} canOpen /> : null}
-        <HubLinks links={withoutAfDuplicates(leagueOptionLinks(data.kind, data.leagueId), data.afOptions)} cb={cb} />
-      </Card>
-      <Card id="storyline" fold="closed" title="Storyline" sub="How Chimmy tells your season in the league chat.">
-        {slots?.storyline ?? <p className="af-lsh-empty">{t('Storyline loads here on the league page.')}</p>}
-      </Card>
+      <LeagueChimmyCard cb={cb} slots={slots} fold="closed" />
     </div>
+  )
+}
+
+/**
+ * League Chimmy (2026-12-01): the helpers link that sat in "League options", and the Storyline panel, as one
+ * card. It keeps the `storyline` id so old jump links still land on it.
+ */
+function LeagueChimmyCard({ cb, slots, fold }: { cb: HubCallbacks; slots?: HubSlots; fold?: 'open' | 'closed' }) {
+  const { t } = useT()
+  return (
+    <Card id="storyline" fold={fold} title="League Chimmy" sub="What Chimmy does for your managers, and how it tells your season.">
+      <HubLinks links={[LEAGUE_CHIMMY_LINK]} cb={cb} />
+      {slots?.storyline ?? <p className="af-lsh-empty">{t('Storyline loads here on the league page.')}</p>}
+    </Card>
   )
 }
 
@@ -1376,6 +1383,9 @@ function SetupTab({ data, cb, busyField }: { data: HubViewData; cb: HubCallbacks
   const [cat, setCat] = useState<string | null>(null)
   const scoring = data.scoring
   const activeCat = scoring?.categories.find((c) => c.key === cat) ?? scoring?.categories[0] ?? null
+  // Editors only: these rows only open editors. An editor an AllFantasy option row already opens
+  // (byes -> Playoffs) is not listed twice.
+  const ruleLinks = edit ? withoutAfDuplicates(leagueRuleLinks(data.kind, data.leagueId), data.afOptions) : []
 
   return (
     <>
@@ -1405,8 +1415,8 @@ function SetupTab({ data, cb, busyField }: { data: HubViewData; cb: HubCallbacks
       ) : null}
 
       {data.afOptions === undefined || data.afOptions.length ? (
-        <Card id="afoptions" fold="closed" title="AllFantasy options" sub="Rules only AllFantasy has. Each one is also in the Commissioner Hub.">
-          {data.afOptions === undefined ? <Loading lines={2} /> : <AfOptionRows options={data.afOptions} cb={cb} canOpen={edit} tagged />}
+        <Card id="afoptions" fold="closed" title="AllFantasy options" sub="Rules only AllFantasy has.">
+          {data.afOptions === undefined ? <Loading lines={2} /> : <AfOptionRows options={data.afOptions} cb={cb} canOpen={edit} />}
         </Card>
       ) : null}
 
@@ -1462,6 +1472,26 @@ function SetupTab({ data, cb, busyField }: { data: HubViewData; cb: HubCallbacks
           )}
         </div>
       </Card>
+
+      {/* One rule reads like every other Setup card (title, one line, Edit); two or more list a row each. */}
+      {ruleLinks.length === 1 && ruleLinks[0].panel ? (
+        <Card
+          id="leaguerules"
+          title={ruleLinks[0].label}
+          sub={ruleLinks[0].description}
+          action={
+            <button type="button" className="af-lsh-btn" data-size="sm" onClick={() => cb.onOpenEditor(ruleLinks[0].panel as string)} data-testid={ruleLinks[0].testid}>
+              {t('Edit')}
+            </button>
+          }
+        >
+          {null}
+        </Card>
+      ) : ruleLinks.length ? (
+        <Card id="leaguerules" fold="closed" title={leagueRulesTitle(ruleLinks)}>
+          <HubLinks links={ruleLinks} cb={cb} />
+        </Card>
+      ) : null}
 
       {/* Head commissioner only. Redraft's Sleeper layout keeps it at the bottom of My Settings instead (2026-11-28). */}
       {data.isHeadCommissioner && !data.importedFrom && !inlineLayout ? <DeleteLeagueCard cb={cb} /> : null}

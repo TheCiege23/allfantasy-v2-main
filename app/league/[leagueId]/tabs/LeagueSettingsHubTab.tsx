@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import type { SubPanelContext } from '@/app/league/[leagueId]/components/LeagueSettingsSubPanels'
-import type { HubInlineEditor } from '@/components/league-settings/hub/LeagueSettingsHubView'
+import type { HubInlineEditor, HubTabId } from '@/components/league-settings/hub/LeagueSettingsHubView'
 import { InlineSettingsEditor, inlineSubPageFor } from '@/components/league-settings/hub/InlineSettingsEditor'
 import type { UserLeague } from '@/app/dashboard/types'
 import { LeagueSettingsHub } from '@/components/league-settings/hub/LeagueSettingsHub'
@@ -22,7 +22,10 @@ export function LeagueSettingsHubTab({
   onLeaveLeague,
   onAdvanced,
   inlineCtx,
+  initialTab,
 }: {
+  /** Which hub tab opens first: the Commissioner tab opens this same page on its Commissioner Hub. */
+  initialTab?: HubTabId
   /**
    * Redraft leagues (owner, 2026-11-28): the editors' context, so each Edit opens its editor inside the card on
    * this page instead of replacing the page. Without it the Edit buttons keep opening the separate editor.
@@ -87,6 +90,7 @@ export function LeagueSettingsHubTab({
           settings: league.settings,
         }}
         userId={viewerUserId}
+        initialTab={initialTab}
         isHeadCommissioner={isHeadCommissioner}
         onOpenEditor={onOpenEditor}
         inlineEditor={inlineEditor}
