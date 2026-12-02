@@ -21,7 +21,7 @@
 .nls-block-tile {
   --tile-tint: var(--line2);
   display: flex; flex-direction: column; width: 100%; min-height: 76px; overflow: hidden; padding: 0;
-  border-radius: 12px; border: 1px solid color-mix(in srgb, var(--tile-tint) 65%, var(--line2));
+  border-radius: 12px; border: 1px solid var(--line2);
   background: var(--surface2); color: var(--text); text-align: left; cursor: pointer; transition: border-color 0.12s, transform 0.12s;
 }
 .nls-block-tile:hover { border-color: var(--accent); }
@@ -44,7 +44,11 @@
 .nls-block-tile-text strong { font-size: 13px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nls-block-tile .nls-pavatar { width: 34px; height: 34px; font-size: 11px; }
 .nls-block-tile .nls-pavatar-crest { width: 16px; height: 16px; right: -4px; bottom: -3px; }
-.nls-block-owner { margin-top: auto; padding: 4px 8px; background: color-mix(in srgb, var(--tile-tint) 22%, var(--surface)); color: var(--text); font-size: 11px; font-weight: 700; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* No letters badge on a 34px photo: it covered the initials, and the label above already says the club. */
+.nls-block-tile .nls-pavatar-crest-text { display: none; }
+/* One neutral footer: tinted by position, the tiles read as random colours (polish pass, 2026-12-01). The position
+   keeps its colour in the small label above the name. */
+.nls-block-owner { margin-top: auto; padding: 4px 8px; background: var(--surface); color: var(--text); font-size: 11px; font-weight: 700; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 @container (max-width: 720px) {
   .nls-trades-split { grid-template-columns: minmax(0, 1fr); }

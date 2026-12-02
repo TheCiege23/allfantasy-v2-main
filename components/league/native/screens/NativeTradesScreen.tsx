@@ -261,11 +261,11 @@ export function NativeTradesScreen({ league, teams }: { league: UserLeague; team
               {g && !isReview && rd ? (
                 <>
                   <span className="nls-rd-grade" data-pts={gradeTone(g.letter)}><span className="nls-sr">AF grade for you · </span>{g.letter}</span>
-                  <span className="nls-rd-grade-label" aria-hidden>AF grade<br />for you</span>
+                  <span className="nls-rd-grade-label" aria-hidden>AF grade for you</span>
                 </>
               ) : null}
             </div>
-            <div className="nls-givegets">
+            <div className="nls-givegets" data-neutral={isReview || undefined}>
               <div>
                 <h4 className="nls-label">{isReview ? `${t.proposerName ?? 'Proposer'} gives` : 'You give'}</h4>
                 <AssetList assets={t.sent} dynasty={dynasty} teamName={teamName} sport={league.sport} />
@@ -283,11 +283,21 @@ export function NativeTradesScreen({ league, teams }: { league: UserLeague; team
                   <button type="button" className="nls-btn" disabled={busy === t.id} onClick={() => void review(t.id, 'reject')}>Veto</button>
                 </>
               ) : (
+                /*
+                 * One row, as Sleeper's offer card (polish pass, 2026-12-01: four buttons in a 2x2 grid made the card
+                 * about a screen and a half on a phone). Accept and Decline are the decision; Counter and Ask Chimmy
+                 * sit behind More.
+                 */
                 <>
                   <button type="button" className="nls-btn" data-variant="primary" disabled={busy === t.id} onClick={() => void act(t.id, 'accept')}>Accept</button>
-                  <button type="button" className="nls-btn" disabled={busy === t.id} onClick={() => { setBlockPlayerId(null); setCounterTradeId(isNativePlatform(league.platform) ? t.id : null); setBuilderOpen(true) }}>{isNativePlatform(league.platform) ? 'Counter' : 'Build new offer'}</button>
                   <button type="button" className="nls-btn" disabled={busy === t.id} onClick={() => void act(t.id, 'reject')}>Decline</button>
-                  <button type="button" className="nls-btn" onClick={() => askChimmy(t)}>Ask Chimmy</button>
+                  <details className="nls-offer-more" data-testid="trade-offer-more">
+                    <summary className="nls-btn" aria-label="More options for this offer">More</summary>
+                    <div className="nls-offer-menu" role="group" aria-label="More options">
+                      <button type="button" className="nls-btn" disabled={busy === t.id} onClick={() => { setBlockPlayerId(null); setCounterTradeId(isNativePlatform(league.platform) ? t.id : null); setBuilderOpen(true) }}>{isNativePlatform(league.platform) ? 'Counter' : 'Build new offer'}</button>
+                      <button type="button" className="nls-btn" onClick={() => askChimmy(t)}>Ask Chimmy</button>
+                    </div>
+                  </details>
                 </>
               )}
             </div>
@@ -328,7 +338,8 @@ export function NativeTradesScreen({ league, teams }: { league: UserLeague; team
                       <span className="nls-grow">
                         To <b>{t.partnerName}</b>: {t.sent.map((a) => a.label).join(', ') || 'nothing'} for {t.received.map((a) => a.label).join(', ') || 'nothing'}
                       </span>
-                      {state ? <span className="nls-chip" data-tone={state.tone}>{state.label}</span> : null}
+                      {/* A status reads as text, not a pill the size of the Cancel button beside it (polish pass, 2026-12-01). */}
+                      {state ? <small className="nls-offer-status" data-tone={state.tone}>{state.label}</small> : null}
                       <button type="button" className="nls-btn" data-size="sm" disabled={busy === t.id} onClick={() => void act(t.id, 'cancel')}>Cancel</button>
                     </li>
                     )

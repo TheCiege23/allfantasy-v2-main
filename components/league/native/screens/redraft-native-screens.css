@@ -170,7 +170,7 @@
 .nls-rd-grade[data-pts=good] { border-color: color-mix(in srgb, var(--good) 45%, transparent); color: var(--good); background: var(--good-soft); }
 .nls-rd-grade[data-pts=warn] { border-color: color-mix(in srgb, var(--warn) 45%, transparent); color: var(--warn); background: var(--warn-soft); }
 .nls-rd-grade[data-pts=bad] { border-color: color-mix(in srgb, var(--bad) 45%, transparent); color: var(--bad); background: var(--bad-soft); }
-.nls-rd-grade-label { color: var(--muted); font: 700 11px/1.2 var(--nl-mono); letter-spacing: .08em; text-align: right; text-transform: uppercase; }
+.nls-rd-grade-label { color: var(--muted); font: 700 11px/1.2 var(--nl-mono); letter-spacing: .04em; text-align: right; text-transform: uppercase; white-space: nowrap; }
 .nl-workspace[data-format=redraft] .nls-givegets > div { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 .nl-workspace[data-format=redraft] .nls-givegets > div:last-child { border-color: var(--rd-accent-line); }
 .nl-workspace[data-format=redraft] .nls-givegets > div:last-child .nls-label { color: var(--rd-accent-text); }
