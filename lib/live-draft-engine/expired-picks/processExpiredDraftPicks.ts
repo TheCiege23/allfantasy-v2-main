@@ -450,7 +450,10 @@ export async function processExpiredDraftPicks(
   const running = await prisma.draftSession.findMany({
     where: {
       status: 'in_progress',
-      draftType: { in: ['snake', 'linear'] },
+      // An auction whose clock is still running is here for the teams Chimmy runs: they nominate on
+      // their turn and bid on the open lot (auction/AuctionAutomationService.ts), which an expired-only
+      // scan never reaches. With no Chimmy team in the room the tick does nothing.
+      draftType: { in: ['snake', 'linear', 'auction'] },
       sleeperDraftId: null,
       OR: [{ timerEndAt: null }, { timerEndAt: { gt: now } }],
     },

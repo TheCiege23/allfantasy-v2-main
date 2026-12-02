@@ -18,6 +18,18 @@ import { DEFAULT_SPORT, normalizeToSupportedSport } from '@/lib/sport-scope'
 import { getDraftUISettingsForLeague } from '@/lib/draft-defaults/DraftUISettingsResolver'
 import { getOrphanRosterIdsForLeague } from '@/lib/orphan-ai-manager/orphanRosterResolver'
 import { isChimmyRunning } from '@/lib/inactive-manager/inactiveManagerMode'
+import { resolveManagerProfile, type ManagerProfile } from '@/lib/inactive-manager/managerProfile'
+import { getEffectiveLeagueRosterTemplate } from '@/lib/league/getEffectiveLeagueRosterTemplate'
+import { marketPrices } from '@/lib/draft-helper/auctionAdvice'
+import {
+  auctionRosterSlots,
+  chooseChimmyNomination,
+  marketTier,
+  planChimmyBidRound,
+  rosterRoomFor,
+  type AuctionRosterSlot,
+  type ChimmyAuctionTeam,
+} from './chimmyAuctionBidding'
 import { readPlayableChimmyLineups } from '@/lib/inactive-manager/chimmyPlayable'
 import { getLiveADP } from '@/lib/adp-data'
 import { getPlayerPoolForLeague } from '@/lib/sport-teams/SportPlayerPoolResolver'
@@ -29,7 +41,9 @@ import {
   getAuctionNominationOrder,
   getBudgetsFromSession,
   nominatePlayer,
+  placeBid,
   resolveAuctionWin,
+  type AuctionConfig,
 } from './AuctionEngine'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { isEligibleForPlayerPool, isRookieRestrictedPlayerPool, loadServerRookieStatusResolver } from '@/lib/live-draft-engine/serverRookieStatus'
@@ -186,6 +200,224 @@ async function chimmyRunsRoster(leagueId: string, rosterId: string): Promise<boo
   return isChimmyRunning(await readPlayableChimmyLineups(league), rosterId, roster.platformUserId ?? null)
 }
 
+/**
+ * The teams Chimmy bids and nominates for, with the manager identity each one plays as. Same rule as a
+ * snake-draft Chimmy pick (lib/inactive-manager/chimmyDraftPersonality.ts): a team Chimmy PLAYS, still
+ * owned by whoever it was switched on for. A team with Chimmy off, or one a manager has since taken,
+ * is not in the map, so nothing is ever bid for it.
+ */
+async function loadChimmyProfiles(leagueId: string, rosterIds: readonly string[]): Promise<Map<string, ManagerProfile>> {
+  const out = new Map<string, ManagerProfile>()
+  if (rosterIds.length === 0) return out
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true, userId: true } })
+  if (!league) return out
+  const playable = await readPlayableChimmyLineups(league)
+  for (const rosterId of rosterIds) {
+    const autopilot = playable[rosterId]?.autopilot
+    if (!autopilot) continue
+    const roster = await prisma.roster.findFirst({ where: { id: rosterId, leagueId }, select: { platformUserId: true } })
+    if (!roster || !isChimmyRunning(playable, rosterId, roster.platformUserId ?? null)) continue
+    out.set(rosterId, resolveManagerProfile({ rosterId, style: autopilot.style, savedPersonality: autopilot.personality }))
+  }
+  return out
+}
+
+/** The league's draftable roster seats, or null when the roster cannot be read (then Chimmy does not bid). */
+async function loadAuctionRosterSlots(leagueId: string): Promise<AuctionRosterSlot[] | null> {
+  try {
+    const slots = auctionRosterSlots((await getEffectiveLeagueRosterTemplate(leagueId)).template.slots)
+    return slots.length > 0 ? slots : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The player pool in market (ADP) order, kept for a minute per league: bidding runs on every room
+ * poll, and the order does not move during a draft. Drafted players are removed by the caller.
+ */
+const MARKET_POOL_TTL_MS = 60_000
+const MARKET_POOL_MAX_LEAGUES = 200
+const marketPoolMemo = new Map<string, { at: number; pool: AuctionNomination[] }>()
+
+/** Tests only. */
+export function resetAuctionMarketPoolCache(): void {
+  marketPoolMemo.clear()
+}
+
+async function loadMarketPool(leagueId: string, sport: LeagueSport): Promise<AuctionNomination[]> {
+  const key = `${leagueId}|${sport}`
+  const hit = marketPoolMemo.get(key)
+  if (hit && Date.now() - hit.at < MARKET_POOL_TTL_MS) return hit.pool
+  const pool = await loadAutoNominationCandidates(leagueId, sport, new Set())
+  if (pool.length > 0) {
+    if (marketPoolMemo.size >= MARKET_POOL_MAX_LEAGUES) marketPoolMemo.clear()
+    marketPoolMemo.set(key, { at: Date.now(), pool })
+  }
+  return pool
+}
+
+type AuctionSessionView = {
+  rounds: number
+  picks: ReadonlyArray<{ rosterId: string; playerName: string; position: string }>
+}
+
+/**
+ * The room's price for each available player (lib/draft-helper/auctionAdvice.ts `marketPrices`, the
+ * model the draft room's auction advice shows): the money the room can still spend, shared across the
+ * players it still has to buy, in market order.
+ */
+function priceMarket(args: {
+  pool: readonly AuctionNomination[]
+  session: AuctionSessionView
+  slotOrder: readonly SlotOrderEntry[]
+  budgets: Record<string, number>
+  minBid: number
+}): { value: (playerName: string) => number; rank: (playerName: string) => number | null } {
+  const seen = new Set<string>()
+  const order: Array<{ name: string }> = []
+  for (const player of args.pool) {
+    const name = normalizeName(player.playerName)
+    if (!name || seen.has(name)) continue
+    seen.add(name)
+    order.push({ name })
+  }
+  const ranks = new Map(order.map((p, index) => [p.name, index]))
+  const prices = marketPrices(order, {
+    minBid: args.minBid,
+    teams: args.slotOrder.map((entry) => ({
+      budget: Number(args.budgets[entry.rosterId] ?? 0),
+      openSlots: openSpotsFor(args.session, entry.rosterId),
+    })),
+  })
+  return {
+    value: (playerName) => prices.get(normalizeName(playerName)) ?? args.minBid,
+    rank: (playerName) => ranks.get(normalizeName(playerName)) ?? null,
+  }
+}
+
+/** Roster spots a team still has to fill: the bid engine's own rule (rounds minus its picks). */
+function openSpotsFor(session: AuctionSessionView, rosterId: string): number {
+  return Math.max(0, session.rounds - session.picks.filter((pick) => pick.rosterId === rosterId).length)
+}
+
+function chimmyTeam(session: AuctionSessionView, budgets: Record<string, number>, rosterId: string, profile: ManagerProfile): ChimmyAuctionTeam {
+  return {
+    rosterId,
+    budget: Number(budgets[rosterId] ?? 0),
+    openSpots: openSpotsFor(session, rosterId),
+    // Every player on the team's board counts toward its positions: auction wins and keepers alike.
+    ownPositions: session.picks.filter((pick) => pick.rosterId === rosterId && pick.playerName.trim()).map((pick) => pick.position),
+    profile,
+    enabled: true,
+  }
+}
+
+/** Whether a player can still be bought in this auction: the same roster check a nomination passes. */
+async function loadAuctionAvailability(leagueId: string, session: { draftModeLabel?: string | null }): Promise<(player: AuctionNomination) => boolean> {
+  const isDispersal = session.draftModeLabel === 'dispersal' || (session as { dispersalPoolConfig?: unknown }).dispersalPoolConfig != null
+  if (session.draftModeLabel === 'rookie') return loadRookieAuctionAvailability(leagueId)
+  const rostered = isDispersal ? null : await loadLeagueRosteredPlayers(leagueId)
+  return (candidate) => !rostered || !rosteredHolder(rostered, candidate)
+}
+
+/**
+ * One round of Chimmy bids on the open lot (./chimmyAuctionBidding.ts decides; this only reads the room
+ * and sends the bids). Every bid goes through `placeBid`, the function a manager's bid uses, which
+ * re-reads the auction under its lock: a bid the room has moved past is refused there, and the round
+ * stops. Each team bids at most once, and the team holding the high bid is left out.
+ */
+async function runChimmyBidRound(args: {
+  leagueId: string
+  session: AuctionSessionView & { draftModeLabel?: string | null }
+  sport: LeagueSport
+  lot: AuctionNomination
+  currentBid: number
+  currentBidderRosterId: string | null
+  config: Pick<AuctionConfig, 'minBid' | 'minBidIncrement'>
+  budgets: Record<string, number>
+  slotOrder: readonly SlotOrderEntry[]
+}): Promise<AuctionAutomationAction[]> {
+  const { leagueId, session, lot } = args
+  const bidders = [...new Set(args.slotOrder.map((entry) => entry.rosterId))].filter((id) => id !== args.currentBidderRosterId)
+  const profiles = await loadChimmyProfiles(leagueId, bidders)
+  if (profiles.size === 0) return []
+  const slots = await loadAuctionRosterSlots(leagueId)
+  if (!slots) return []
+
+  const drafted = new Set(session.picks.map((pick) => normalizeName(pick.playerName)))
+  const available = await loadAuctionAvailability(leagueId, session)
+  const pool = (await loadMarketPool(leagueId, args.sport)).filter((player) => !drafted.has(normalizeName(player.playerName)))
+  const minBid = Number(args.config.minBid) || 1
+  const market = priceMarket({ pool, session, slotOrder: args.slotOrder, budgets: args.budgets, minBid })
+  const plan = planChimmyBidRound({
+    teams: [...profiles].map(([rosterId, profile]) => chimmyTeam(session, args.budgets, rosterId, profile)),
+    lot: {
+      playerName: lot.playerName,
+      position: lot.position,
+      value: market.value(lot.playerName),
+      tier: marketTier(market.rank(lot.playerName), args.slotOrder.length),
+      unavailable: drafted.has(normalizeName(lot.playerName)) || !available(lot),
+    },
+    slots,
+    currentBid: args.currentBid,
+    currentBidderRosterId: args.currentBidderRosterId,
+    minBid,
+    minIncrement: Number(args.config.minBidIncrement) || 1,
+  })
+
+  const actions: AuctionAutomationAction[] = []
+  for (const bid of plan) {
+    const placed = await placeBid(leagueId, bid.rosterId, bid.amount)
+    if (!placed.success) break
+    actions.push({ type: 'auto_bid', rosterId: bid.rosterId, amount: bid.amount })
+  }
+  return actions
+}
+
+/** How far down the market a Chimmy nomination looks. */
+const NOMINATION_LOOKAHEAD = 80
+
+/**
+ * A Chimmy team's nomination, by roster need and manager identity (./chimmyAuctionBidding.ts). The
+ * absent manager's own queue still comes first, for a player the roster can hold. Null when the roster
+ * or the identity cannot be read, and the caller keeps the first available player.
+ */
+async function chooseChimmyAuctionNomination(args: {
+  leagueId: string
+  session: AuctionSessionView
+  rosterId: string
+  queue: readonly AuctionNomination[]
+  pool: readonly AuctionNomination[]
+  eligible: (candidate: AuctionNomination) => boolean
+  config: Pick<AuctionConfig, 'minBid'>
+  budgets: Record<string, number>
+  slotOrder: readonly SlotOrderEntry[]
+}): Promise<AuctionNomination | null> {
+  const profile = (await loadChimmyProfiles(args.leagueId, [args.rosterId])).get(args.rosterId)
+  if (!profile) return null
+  const slots = await loadAuctionRosterSlots(args.leagueId)
+  if (!slots) return null
+  const team = chimmyTeam(args.session, args.budgets, args.rosterId, profile)
+  const queued = args.queue.find((candidate) => args.eligible(candidate) && rosterRoomFor(candidate.position, slots, team.ownPositions) !== 'none')
+  if (queued) return queued
+  const pool = args.pool.filter(args.eligible)
+  const minBid = Number(args.config.minBid) || 1
+  const market = priceMarket({ pool, session: args.session, slotOrder: args.slotOrder, budgets: args.budgets, minBid })
+  const chosen = chooseChimmyNomination({
+    team,
+    slots,
+    minBid,
+    candidates: pool.slice(0, NOMINATION_LOOKAHEAD).map((player) => ({
+      player,
+      position: player.position,
+      value: market.value(player.playerName),
+      tier: marketTier(market.rank(player.playerName), args.slotOrder.length),
+    })),
+  })
+  return chosen?.player ?? null
+}
+
 export async function runAuctionAutomationTick(leagueId: string): Promise<AuctionAutomationTickResult> {
   const actions: AuctionAutomationAction[] = []
   const now = new Date()
@@ -246,15 +478,34 @@ export async function runAuctionAutomationTick(leagueId: string): Promise<Auctio
     return { changed: actions.length > 0, actions }
   }
 
+  const sport = normalizeToSupportedSport(
+    (session.league?.sport as string | null | undefined) ?? session.sportType ?? DEFAULT_SPORT
+  ) as LeagueSport
+
+  /*
+   * A player is up and the clock is running: each team Chimmy runs decides whether to raise, as the
+   * manager identity it plays as. Not in a published tournament, whose auction follows its own frozen
+   * rules. A failure here never stops the tick: the lot simply goes on without a Chimmy bid.
+   */
+  if (state.currentNomination) {
+    // Only while the bid clock is running: a frozen or untimed lot is not restarted by a Chimmy bid.
+    if (!season && session.timerEndAt && !isExpired(session.timerEndAt, now)) {
+      const bids = await runChimmyBidRound({
+        leagueId, session, sport, lot: state.currentNomination, currentBid: state.currentBid,
+        currentBidderRosterId: state.currentBidderRosterId, config, budgets, slotOrder,
+      }).catch(() => [])
+      actions.push(...bids)
+    }
+    return { changed: actions.length > 0, actions }
+  }
+
   // No active nomination: optional auto-nomination when nomination clock expires.
   const autoNominationAllowed =
     Boolean(season) || uiSettings.auctionAutoNominationEnabled || nominatorIsChimmy ||
     (uiSettings.orphanTeamAiManagerEnabled && nominatorIsOrphan)
   const nominateNow = isExpired(session.timerEndAt, now) || nominatorIsChimmy
   if (!state.currentNomination && autoNominationAllowed && nominateNow && currentNominator) {
-    const normalizedSport = normalizeToSupportedSport(
-      (session.league?.sport as string | null | undefined) ?? session.sportType ?? DEFAULT_SPORT
-    ) as LeagueSport
+    const normalizedSport = sport
     const draftedNames = new Set(session.picks.map((pick) => normalizeName(pick.playerName)))
     let first: AuctionNomination | undefined
     if (season) {
@@ -271,18 +522,19 @@ export async function runAuctionAutomationTick(leagueId: string): Promise<Auctio
       } : undefined
     } else {
       // The nominator's own draft queue first, in their order; then the player pool.
-      const candidates = [
-        ...(await loadNominatorQueue(session.id, currentNominator.rosterId, draftedNames)),
-        ...(await loadAutoNominationCandidates(leagueId, normalizedSport, draftedNames)),
-      ]
+      const queue = await loadNominatorQueue(session.id, currentNominator.rosterId, draftedNames)
+      const pool = await loadAutoNominationCandidates(leagueId, normalizedSport, draftedNames)
       const resolve = isRookieRestrictedPlayerPool(session.playerPool) ? await loadServerRookieStatusResolver(leagueId) : null
       // Mirrors nominatePlayer's roster check, so an automatic nomination is never one it would refuse.
-      const isDispersal = session.draftModeLabel === 'dispersal' || (session as { dispersalPoolConfig?: unknown }).dispersalPoolConfig != null
-      const rostered = session.draftModeLabel === 'rookie' || isDispersal ? null : await loadLeagueRosteredPlayers(leagueId)
-      const available = session.draftModeLabel === 'rookie'
-        ? await loadRookieAuctionAvailability(leagueId)
-        : (candidate: AuctionNomination) => !rostered || !rosteredHolder(rostered, candidate)
-      first = candidates.find(candidate => available(candidate) && isEligibleForPlayerPool(session.playerPool, resolve?.({ playerId: candidate.playerId, playerName: candidate.playerName }) ?? null))
+      const available = await loadAuctionAvailability(leagueId, session)
+      const eligible = (candidate: AuctionNomination) => available(candidate) && isEligibleForPlayerPool(session.playerPool, resolve?.({ playerId: candidate.playerId, playerName: candidate.playerName }) ?? null)
+      first = [...queue, ...pool].find(eligible)
+      // A Chimmy team names a player by its roster need and manager identity, not just the first by ADP.
+      if (first && nominatorIsChimmy) {
+        first = (await chooseChimmyAuctionNomination({
+          leagueId, session, rosterId: currentNominator.rosterId, queue, pool, eligible, config, budgets, slotOrder,
+        }).catch(() => null)) ?? first
+      }
     }
     if (!first) return { changed: false, actions }
 
@@ -294,6 +546,26 @@ export async function runAuctionAutomationTick(leagueId: string): Promise<Auctio
         playerName: first.playerName,
         position: first.position,
       })
+      /*
+       * The other Chimmy teams answer the new lot in this same tick. With nobody in the draft room the
+       * tick only runs from the cron, about once a minute, and a bid clock is usually shorter than that:
+       * without this round an unattended lot would close before any Chimmy team could bid on it.
+       */
+      if (!season) {
+        const opened = await prisma.draftSession.findFirst({
+          where: { leagueId },
+          orderBy: CURRENT_DRAFT_SESSION_ORDER,
+          include: { picks: { orderBy: { overall: 'asc' } } },
+        }).catch(() => null)
+        const openedState = opened ? getAuctionStateFromSession(opened) : null
+        if (opened && opened.id === session.id && openedState?.currentNomination && opened.timerEndAt && !isExpired(opened.timerEndAt, new Date())) {
+          const bids = await runChimmyBidRound({
+            leagueId, session: opened, sport, lot: openedState.currentNomination, currentBid: openedState.currentBid,
+            currentBidderRosterId: openedState.currentBidderRosterId, config, budgets: getBudgetsFromSession(opened), slotOrder,
+          }).catch(() => [])
+          actions.push(...bids)
+        }
+      }
     }
   }
 
