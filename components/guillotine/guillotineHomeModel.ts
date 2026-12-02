@@ -156,6 +156,8 @@ export function guillotineTradeWindowLine(t: GuillotineTradeWindow | null | unde
   return `Trades close once ${t.tradesCloseAtTeamsLeft} teams are left.${now}`
 }
 
+const PERIOD_WORD: Record<number, string> = { 2: 'two', 3: 'three', 4: 'four' }
+
 export function guillotineRuleRows(config: {
   eliminationStartWeek: number
   eliminationEndWeek: number | null
@@ -178,7 +180,7 @@ export function guillotineRuleRows(config: {
     { label: 'Last chop', value: config.eliminationEndWeek != null ? `Week ${config.eliminationEndWeek}` : 'No last week set' },
     // A schedule with double-chop, no-chop or stepped weeks reads it in full: "1 team each week" was shown
     // over a schedule that chopped two in week 10 (2026-12-02).
-    { label: (config.periodWeeks ?? 1) > 1 ? 'Chopped each two-week period' : 'Chopped each week', value: chopScheduleValue(config) },
+    { label: (config.periodWeeks ?? 1) > 1 ? `Chopped each ${PERIOD_WORD[config.periodWeeks ?? 2] ?? config.periodWeeks}-week period` : 'Chopped each week', value: chopScheduleValue(config) },
     {
       label: 'Danger tier',
       value: config.dangerMarginPoints != null ? `Within ${config.dangerMarginPoints} ${config.chopScoring === 'roto' ? 'roto points' : 'points'} of the cut` : 'Not set',

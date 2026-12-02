@@ -37,7 +37,8 @@ export const ROSTER_SCHEDULE_STATE_KEY = 'guillotineRosterScheduleState'
 
 export const MAX_ROSTER_CHANGES = 12
 export const MAX_SPOTS_PER_CHANGE = 3
-const MAX_WEEK = 30
+// 40, not 30: a soccer Guilly runs 38 matchweeks (sportConfig.ts), and weeks 31-38 could not be scheduled.
+const MAX_WEEK = 40
 
 export type RosterChangeKind = 'add_starter' | 'add_bench' | 'bench_to_starter' | 'starter_to_bench'
 

@@ -104,6 +104,7 @@ function buildCanonicalPayload(state: CreateLeagueV2State): Record<string, unkno
   if (lt === 'zombie') conceptSetup.zombieLeagueCount = state.zombieLeagueCount ?? 1
   // Two-week elimination periods: Guilly, any sport (owner, 2026-11-25). Sent only when chosen, so every other league's body is unchanged.
   // MLB defaults both on (lib/guillotine/sportCreationDefaults.ts); an unticked MLB box is sent as the opt-out.
+  // The period is one to four weeks since 2026-12-02; the older two-week toggle still reads as 2.
   if (lt === 'guillotine') {
     Object.assign(conceptSetup, guillotineWizardConceptSetup(state.sport, state))
   }

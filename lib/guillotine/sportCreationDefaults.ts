@@ -26,29 +26,44 @@ export function guillotineSportDefaultsApply(sport: string | null | undefined): 
   return TWO_WEEK_ROTO_DEFAULT_SPORTS.has(String(sport ?? '').toUpperCase())
 }
 
+export type PeriodWeeks = 1 | 2 | 3 | 4
+
+function chosenPeriodWeeks(v: unknown): PeriodWeeks | null {
+  return v === 1 || v === 2 || v === 3 || v === 4 ? v : null
+}
+
 export function guillotineCreationDefaults(
   sport: string | null | undefined,
   choices: GuillotineCreationChoices | null | undefined,
-): { periodWeeks: 1 | 2; chopScoring: ChopScoring } {
+): { periodWeeks: PeriodWeeks; chopScoring: ChopScoring } {
   const c = choices ?? {}
   const sportDefault = guillotineSportDefaultsApply(sport)
-  const periodWeeks: 1 | 2 =
-    !supportsTwoWeekPeriods(sport) ? 1 : c.guillotinePeriodWeeks === 2 ? 2 : c.guillotinePeriodWeeks === 1 ? 1 : sportDefault ? 2 : 1
+  // One to four weeks since 2026-12-02 (./eliminationPeriods.ts); an explicit choice always wins.
+  const periodWeeks: PeriodWeeks = !supportsTwoWeekPeriods(sport) ? 1 : chosenPeriodWeeks(c.guillotinePeriodWeeks) ?? (sportDefault ? 2 : 1)
   const roto = supportsRotoChops(sport)
   const chopScoring: ChopScoring =
     !roto ? 'points' : c.guillotineChopScoring === 'roto' ? 'roto' : c.guillotineChopScoring === 'points' ? 'points' : sportDefault ? 'roto' : 'points'
   return { periodWeeks, chopScoring }
 }
 
-/** The wizard's two Guilly boxes: ticked as the creator left them, else the sport's default. */
+type WizardGuillyState = { guillotinePeriodWeeks?: PeriodWeeks; guillotineTwoWeekPeriods?: boolean; guillotineRotoChops?: boolean }
+
+/**
+ * The wizard's Guilly choices: as the creator left them, else the sport's default. `periodWeeks` is the 1-4 week
+ * picker; the older two-week box (`guillotineTwoWeekPeriods`) still reads as 2 when ticked and 1 when unticked.
+ */
 export function guillotineWizardTicks(
   sport: string | null | undefined,
-  state: { guillotineTwoWeekPeriods?: boolean; guillotineRotoChops?: boolean },
-): { twoWeekPeriods: boolean; rotoChops: boolean; rotoOffered: boolean } {
+  state: WizardGuillyState,
+): { periodWeeks: PeriodWeeks; twoWeekPeriods: boolean; rotoChops: boolean; rotoOffered: boolean } {
   const sportDefault = guillotineSportDefaultsApply(sport)
   const rotoOffered = supportsRotoChops(sport)
+  const periodWeeks: PeriodWeeks =
+    chosenPeriodWeeks(state.guillotinePeriodWeeks) ??
+    (state.guillotineTwoWeekPeriods === true ? 2 : state.guillotineTwoWeekPeriods === false ? 1 : sportDefault ? 2 : 1)
   return {
-    twoWeekPeriods: state.guillotineTwoWeekPeriods ?? sportDefault,
+    periodWeeks,
+    twoWeekPeriods: periodWeeks === 2,
     rotoChops: rotoOffered && (state.guillotineRotoChops ?? sportDefault),
     rotoOffered,
   }
@@ -60,12 +75,12 @@ export function guillotineWizardTicks(
  */
 export function guillotineWizardConceptSetup(
   sport: string | null | undefined,
-  state: { guillotineTwoWeekPeriods?: boolean; guillotineRotoChops?: boolean },
-): { guillotinePeriodWeeks?: 1 | 2; guillotineChopScoring?: ChopScoring } {
+  state: WizardGuillyState,
+): { guillotinePeriodWeeks?: PeriodWeeks; guillotineChopScoring?: ChopScoring } {
   const ticks = guillotineWizardTicks(sport, state)
   const sportDefault = guillotineSportDefaultsApply(sport)
-  const out: { guillotinePeriodWeeks?: 1 | 2; guillotineChopScoring?: ChopScoring } = {}
-  if (ticks.twoWeekPeriods) out.guillotinePeriodWeeks = 2
+  const out: { guillotinePeriodWeeks?: PeriodWeeks; guillotineChopScoring?: ChopScoring } = {}
+  if (ticks.periodWeeks > 1) out.guillotinePeriodWeeks = ticks.periodWeeks
   else if (sportDefault) out.guillotinePeriodWeeks = 1
   if (ticks.rotoOffered) {
     if (ticks.rotoChops) out.guillotineChopScoring = 'roto'

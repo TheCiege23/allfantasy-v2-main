@@ -11,6 +11,11 @@ import { resolveRedraftRosterConfig } from '@/lib/redraft/rosterConfigResolver'
  *      (82 for a PG seat) and multiplied by the league's seat count for that slot (two G seats → 164).
  *   2. Goalie minimum (NHL): a weekly minimum of goalie games from starting goalies.
  *   3. Innings limits (MLB): a weekly minimum and/or maximum of innings pitched by starting pitchers.
+ *   4. Pitcher starts maximum (MLB, owner 2026-12-02): a weekly cap on games STARTED by the pitchers in the lineup.
+ *      Starts past it score nothing for pitching; relief appearances are not starts and always count. Unlike the
+ *      rules above it also works with WEEKLY lineups (a Fantrax-style points league with weekly roster locks):
+ *      the stat sync keeps each pitcher's daily lines for such a league, and the weekly scorer takes the capped
+ *      days' pitching out of the week (`pitcherStartsOverCap`).
  *
  * Rules chosen (no repo doc describes ESPN's behaviour; these follow ESPN's published practice):
  *   - THE DAY THAT REACHES A LIMIT COUNTS IN FULL. A slot or the innings total is checked at the START
@@ -44,10 +49,17 @@ export type GamesLimits = {
   inningsMin?: number
   /** MLB: maximum innings pitched per week (whole innings). */
   inningsMax?: number
+  /** MLB: maximum games started by lineup pitchers per week. */
+  pitcherStartsMax?: number
+}
+
+/** The one rule that also works with weekly lineups (see the header). */
+export function weeklyLineupCompatibleLimits(limits: GamesLimits | null | undefined): boolean {
+  return !!limits && Object.keys(limits).every((k) => k === 'pitcherStartsMax')
 }
 
 const CAP_SPORTS = new Set(['NBA', 'NHL', 'MLB'])
-const KNOWN_KEYS = new Set(['gamesPlayedCaps', 'goalieMinStarts', 'inningsMin', 'inningsMax'])
+const KNOWN_KEYS = new Set(['gamesPlayedCaps', 'goalieMinStarts', 'inningsMin', 'inningsMax', 'pitcherStartsMax'])
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -127,6 +139,13 @@ export function parseGamesLimits(raw: unknown, sport: string, leagueSettings: un
     return { ok: false, error: 'inningsMin cannot be greater than inningsMax' }
   }
 
+  if (raw.pitcherStartsMax != null && raw.pitcherStartsMax !== '') {
+    if (sp !== 'MLB') return { ok: false, error: 'The pitcher starts maximum is available for MLB leagues only' }
+    const n = wholeNumberIn(raw.pitcherStartsMax, 1, 20)
+    if (n == null) return { ok: false, error: 'pitcherStartsMax must be a whole number of starts from 1 to 20' }
+    out.pitcherStartsMax = n
+  }
+
   return { ok: true, value: Object.keys(out).length > 0 ? out : null }
 }
 
@@ -159,6 +178,32 @@ export type GamesLimitsSummary = {
   goalieStarts?: { count: number; min: number; met: boolean }
   /** Innings as outs (exact thirds). */
   innings?: { outs: number; minOuts?: number; maxOuts?: number; minMet?: boolean; maxReached?: boolean }
+  /** Starts by lineup pitchers that counted this week, against the maximum. */
+  starts?: { used: number; max: number; maxReached: boolean }
+}
+
+/**
+ * The weekly pitcher-starts maximum, pure. `lines` are the week's lineup-pitcher days (one per player per Eastern
+ * day, any order); returns the indexes whose PITCHING must be taken out, and the starts that counted.
+ * The day that reaches the cap counts in full, as every limit here does: at the start of each day, if the cap is
+ * already reached, that day's starts are dropped; otherwise all of them count. A relief day (`gs` 0) never drops.
+ */
+export function pitcherStartsOverCap(
+  lines: ReadonlyArray<{ day: string; stats: Record<string, number> }>,
+  max: number,
+): { drop: Set<number>; used: number; maxReached: boolean } {
+  const drop = new Set<number>()
+  let used = 0
+  for (const [, idxs] of byDay(lines)) {
+    const over = used >= max
+    for (const i of idxs) {
+      const gs = lines[i].stats.gs
+      if (!(typeof gs === 'number' && gs > 0)) continue
+      if (over) drop.add(i)
+      else used += gs
+    }
+  }
+  return { drop, used, maxReached: used >= max }
 }
 
 const PITCHING_RATIO_INPUTS = ['er', 'p_h', 'p_bb', 'outs', 'ip']
@@ -232,8 +277,18 @@ export function applyGamesLimits(args: {
     })
   }
 
-  // 2. MLB innings maximum — weekly, chronological; the day that reaches it counts in full.
   const pitching = (k: string) => MLB_PITCHING_STAT_KEYS.has(k)
+
+  // 1b. MLB pitcher starts maximum — weekly, chronological; the day that reaches it counts in full. Before the
+  // innings rules, so innings from a start that did not count do not count toward them either.
+  if (sport === 'MLB' && args.limits.pitcherStartsMax != null) {
+    const live = args.week.map((e, i) => ({ day: e.day, stats: capped[i] ? {} : stats[i] }))
+    const r = pitcherStartsOverCap(live, args.limits.pitcherStartsMax)
+    for (const i of r.drop) stats[i] = without(stats[i], pitching)
+    summary.starts = { used: r.used, max: args.limits.pitcherStartsMax, maxReached: r.maxReached }
+  }
+
+  // 2. MLB innings maximum — weekly, chronological; the day that reaches it counts in full.
   if (sport === 'MLB' && (args.limits.inningsMax != null || args.limits.inningsMin != null)) {
     const maxOuts = args.limits.inningsMax != null ? args.limits.inningsMax * 3 : null
     let outs = 0

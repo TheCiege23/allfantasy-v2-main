@@ -38,7 +38,8 @@ describe('standalone league setup from an import', () => {
     const state = createStateFromImportedLeague({
       name: 'College League',
       sport: 'NCAAB',
-      leagueType: 'guillotine',
+      // Guilly is offered for every sport now (2026-12-02); Survivor is still NBA-only.
+      leagueType: 'survivor',
       leagueVariant: null,
       leagueSize: 300,
       scoringPresetId: 'unknown-provider-preset',
