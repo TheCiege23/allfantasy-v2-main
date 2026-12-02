@@ -22,14 +22,16 @@
  * key an unclaimed team carries; `assignLeagueSeat` re-keys it when a manager claims the seat). Next season's
  * schedule is then built again for the new team count.
  *
- * ⚠ Divisions: a league with divisions on is refused — the new teams belong to no division and the schedule would
- * not know where to put them. The commissioner turns divisions off or sets them again after the change.
+ * Divisions: each new team joins the division with the fewest teams (./teamCountDivisions.ts), and next season's
+ * schedule is built with the divisions, as the shell built it.
  */
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { generateSchedule } from '@/lib/redraft/scheduleEngine'
 import { readGamesPerWeek } from '@/lib/schedule-runtime/gamesPerWeek'
-import { parseActiveLeagueDivisions } from '@/lib/league/divisions/leagueDivisions'
+import { scheduleDivisionsForRosters } from '@/lib/league/divisions/leagueDivisions'
+import { CURRENT_TEAMS } from '@/lib/leagues/leagueTeamLifecycle'
+import { divisionsAfterTeamCountChange } from './teamCountDivisions'
 import { MAX_NATIVE_TEAMS } from '@/lib/league/teamCountLimits'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { isDynastyFamilyLeague } from './dynastyFamily'
@@ -81,18 +83,30 @@ export async function dynastyTeamCountWindow(league: WindowLeague, db: Pick<Pris
 
 /** Delete a season's schedule and build it again for the teams it has now — the way the shell built it. */
 export async function rebuildSeasonSchedule(tx: Prisma.TransactionClient, leagueId: string, seasonId: string): Promise<number> {
-  const [season, league, rosters] = await Promise.all([
+  const [season, league, rosters, teams] = await Promise.all([
     tx.redraftSeason.findUniqueOrThrow({ where: { id: seasonId }, select: { sport: true, season: true, totalWeeks: true, playoffStartWeek: true, medianGame: true } }),
     tx.league.findUniqueOrThrow({ where: { id: leagueId }, select: { settings: true } }),
-    tx.redraftRoster.findMany({ where: { seasonId }, orderBy: { id: 'asc' }, select: { id: true } }),
+    tx.redraftRoster.findMany({ where: { seasonId }, orderBy: { id: 'asc' }, select: { id: true, ownerId: true } }),
+    tx.leagueTeam.findMany({ where: { leagueId, ...CURRENT_TEAMS }, select: { id: true, externalId: true, claimedByUserId: true, platformUserId: true } }),
   ])
   await tx.redraftMatchup.deleteMany({ where: { seasonId } })
+  // The divisions, matched to each team exactly as ensureNextRedraftSeasonShell.ts matches them.
+  const divisions = scheduleDivisionsForRosters(
+    league.settings,
+    teams,
+    rosters.map((r) => ({ rosterId: r.id, ids: [r.ownerId, r.ownerId.startsWith('roster:') ? r.ownerId.slice('roster:'.length) : null] })),
+  )
   const slots = generateSchedule(
     seasonScheduleOrder(rosters, leagueId, season.season),
     season.totalWeeks,
     season.playoffStartWeek,
     season.sport,
-    { medianGame: season.medianGame, divisionByRoster: null, divisionRivalsTwice: false, gamesPerWeek: readGamesPerWeek(league.settings) },
+    {
+      medianGame: season.medianGame,
+      divisionByRoster: divisions?.byRoster ?? null,
+      divisionRivalsTwice: divisions?.rivalsTwice === true,
+      gamesPerWeek: readGamesPerWeek(league.settings),
+    },
   )
   let created = 0
   for (const s of slots) {
@@ -126,13 +140,11 @@ export async function expandDynastyLeague(
     const window = await dynastyTeamCountWindow(league, tx)
     if (!window.ok) throw new Error(window.reason)
     if (newSize <= window.teamCount) throw new Error(`The league has ${window.teamCount} teams. Choose more to add teams.`)
-    if (parseActiveLeagueDivisions(league.settings)) {
-      throw new Error('This league uses divisions. Turn divisions off before adding teams, then set them up again for the new team count.')
-    }
 
     const slots = await tx.leagueEntrySlot.findMany({ where: { leagueId }, orderBy: { slotNumber: 'asc' }, select: { slotNumber: true } })
     let nextSlot = Math.max(window.teamCount, slots.at(-1)?.slotNumber ?? 0)
     const added: string[] = []
+    const addedTeamIds: string[] = []
     for (let i = window.teamCount; i < newSize; i++) {
       nextSlot += 1
       const name = `Open Team ${nextSlot}`
@@ -144,9 +156,10 @@ export async function expandDynastyLeague(
           settings: { openSlot: true, aiManaged: false, expansionSeason: window.setupSeason },
         },
       })
-      await tx.leagueTeam.create({
+      const team = await tx.leagueTeam.create({
         data: { leagueId, externalId: roster.id, platformUserId: roster.platformUserId, ownerName: name, teamName: name, isOrphan: true, claimedByUserId: null, role: 'member' },
       })
+      addedTeamIds.push(team.id)
       await tx.leagueEntrySlot.create({ data: { leagueId, slotNumber: nextSlot, rosterId: roster.id, status: 'OPEN' } })
       await tx.redraftRoster.create({
         data: { seasonId: window.setupSeasonId, leagueId, ownerId: `roster:${roster.id}`, ownerName: name, teamName: name },
@@ -154,7 +167,12 @@ export async function expandDynastyLeague(
       added.push(roster.id)
     }
 
-    const settings = league.settings && typeof league.settings === 'object' && !Array.isArray(league.settings) ? { ...(league.settings as Record<string, unknown>) } : {}
+    // Divisions: the new teams join the smallest divisions.
+    const currentTeams = await tx.leagueTeam.findMany({ where: { leagueId, ...CURRENT_TEAMS }, select: { id: true } })
+    const divisionChange = divisionsAfterTeamCountChange({ settings: league.settings, teamIds: currentTeams.map((t) => t.id), added: addedTeamIds })
+    if (!divisionChange.ok) throw new Error(divisionChange.error)
+    const startFrom = divisionChange.settings ?? league.settings
+    const settings = startFrom && typeof startFrom === 'object' && !Array.isArray(startFrom) ? { ...(startFrom as Record<string, unknown>) } : {}
     const record: DynastyExpansionRecord = {
       season: window.setupSeason,
       rosterIds: [...readDynastyExpansion(settings, window.setupSeason), ...added],

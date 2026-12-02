@@ -5,7 +5,7 @@
  *
  *   GET   whether the team count can change now, the teams that could be removed, and a removal still waiting on
  *         its dispersal draft
- *   POST  { rosterIds: string[] } — remove those teams: their seats are released, a dispersal draft of their
+ *   POST  { rosterIds: string[], divisionMoves?: { [leagueTeamId]: divisionIndex } } — remove those teams: their seats are released, a dispersal draft of their
  *         players and picks is created for the remaining teams, and they leave next season when it ends
  *
  * Commissioner or co-commissioner; free.
@@ -16,6 +16,7 @@ import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { canCommissionerAct } from '@/lib/league/commissionerAccess'
 import { dynastyTeamCountWindow } from '@/lib/redraft/offseason/dynastyExpansion'
+import { readDivisionConfig } from '@/lib/league/divisions/leagueDivisions'
 import {
   DynastyContractionError,
   contractDynastyLeague,
@@ -48,10 +49,15 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ leagueId: 
   const removed = contractedRosterIds(league.settings)
   const [rosters, teams] = await Promise.all([
     prisma.roster.findMany({ where: { leagueId }, select: { id: true, platformUserId: true } }),
-    prisma.leagueTeam.findMany({ where: { leagueId }, select: { externalId: true, teamName: true, ownerName: true, claimedByUserId: true } }),
+    prisma.leagueTeam.findMany({ where: { leagueId }, select: { id: true, externalId: true, teamName: true, ownerName: true, claimedByUserId: true } }),
   ])
   const pending = pendingContraction(league.settings)
+  const divisions = readDivisionConfig(league.settings)
   return NextResponse.json({
+    // A league with divisions: the names, so the screen can offer moves when removing teams unbalances them.
+    divisionNames: divisions.count >= 2 && Object.keys(divisions.teamAssignments).length
+      ? Array.from({ length: divisions.count }, (_, i) => divisions.names[i]?.trim() || `Division ${i + 1}`)
+      : [],
     canChange: window.ok,
     reason: window.ok ? null : window.reason,
     teamCount: window.ok ? window.teamCount : league.leagueSize,
@@ -59,7 +65,14 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ leagueId: 
       .filter((r) => !removed.has(r.id))
       .map((r) => {
         const t = teams.find((x) => x.externalId === r.id)
-        return { rosterId: r.id, teamName: t?.teamName ?? 'Team', ownerName: t?.ownerName ?? null, hasManager: Boolean(t?.claimedByUserId) }
+        return {
+          rosterId: r.id,
+          teamId: t?.id ?? null,
+          teamName: t?.teamName ?? 'Team',
+          ownerName: t?.ownerName ?? null,
+          hasManager: Boolean(t?.claimedByUserId),
+          division: t ? divisions.teamAssignments[t.id] ?? null : null,
+        }
       }),
     pending: pending ? { rosterIds: pending.rosterIds, dispersalDraftId: pending.dispersalDraftId } : null,
   })
@@ -69,10 +82,16 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ leagueId: 
   const { leagueId } = await ctx.params
   const gate = await commissioner(leagueId)
   if (!gate.ok) return gate.response
-  const body = (await req.json().catch(() => ({}))) as { rosterIds?: unknown }
+  const body = (await req.json().catch(() => ({}))) as { rosterIds?: unknown; divisionMoves?: unknown }
   const rosterIds = Array.isArray(body.rosterIds) ? body.rosterIds.filter((x): x is string => typeof x === 'string') : []
+  const divisionMoves: Record<string, number> = {}
+  if (body.divisionMoves && typeof body.divisionMoves === 'object' && !Array.isArray(body.divisionMoves)) {
+    for (const [teamId, idx] of Object.entries(body.divisionMoves as Record<string, unknown>)) {
+      if (Number.isInteger(idx)) divisionMoves[teamId] = idx as number
+    }
+  }
   try {
-    const out = await contractDynastyLeague({ leagueId, rosterIds, actorUserId: gate.userId })
+    const out = await contractDynastyLeague({ leagueId, rosterIds, actorUserId: gate.userId, ...(Object.keys(divisionMoves).length ? { divisionMoves } : {}) })
     return NextResponse.json({ ok: true, ...out })
   } catch (e) {
     if (e instanceof DynastyContractionError) return NextResponse.json({ error: e.message, code: e.code }, { status: 409 })
