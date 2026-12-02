@@ -68,7 +68,8 @@ export function detectInboxConditions(input: InboxConditionInput, now: Date): Wo
   for (const f of input.integrity) add(`operational:integrity:${f.id}:v1`, 'Integrity flag to review', f.summary ?? `An open ${f.flagType.replace(/_/g, ' ')} flag needs a commissioner decision.`, settingsHref, level(f.severity))
 
   const joins = readClassJoinRequests(input.settings)
-  if (joins.length > 0) add('operational:join-requests:v1', 'Join requests are waiting', `${plural(joins.length, 'manager')} asked to join outside the league's division. Approve or decline each request.`, settingsHref)
+  // Answered on the Commissioner Hub's "Waiting to join" card (hub/JoinRequestsSlot), the top of the same tab.
+  if (joins.length > 0) add('operational:join-requests:v1', 'Join requests are waiting', `${plural(joins.length, 'manager')} used your invite link and need${joins.length === 1 ? 's' : ''} you to let them in. Approve or decline each one.`, `/league/${id}?view=commissioner`)
 
   const adoptions = getOrphanAdoptionRequests(input.settings).filter((r) => r.status === 'pending')
   for (const r of adoptions) add(`operational:adoption:${r.id}:v1`, 'Orphan team adoption request', `${r.requesterName} asked to take over an open team. Approve or reject the request.`, settingsHref)

@@ -131,6 +131,11 @@ export type HubSlots = {
   importedCommish?: ReactNode
   /** Native league: "Undo the switch to AllFantasy" while that is open (hub/CommissionerHubExtras). */
   nativeUndo?: ReactNode
+  /**
+   * Commissioners: "Waiting to join" (hub/JoinRequestsSlot): invite-link joins held by the Career Level gate and
+   * Find a League requests. Draws nothing when nobody is waiting. Top of Members and of the Commissioner Hub.
+   */
+  joinRequests?: ReactNode
   /** Before the draft, for a commissioner: "Set up your league in 5 decisions" (home/HubSetupDecisions). */
   setupDecisions?: ReactNode
   /** Record Book: the league's player pool as a CSV (league-export/PlayerCsvDownload). */
@@ -481,7 +486,7 @@ export function LeagueSettingsHubView({
           ) : null}
           {tab === 'my' ? <MyTab data={data} cb={viewCb} slots={slots} /> : null}
           {tab === 'setup' ? <SetupTab data={data} cb={viewCb} busyField={busyField} /> : null}
-          {tab === 'members' ? <MembersTab data={data} cb={viewCb} /> : null}
+          {tab === 'members' ? <MembersTab data={data} cb={viewCb} slots={slots} /> : null}
           {tab === 'hub' ? <CommissionerHubTab data={data} cb={viewCb} slots={slots} /> : null}
           {tab === 'record' ? <RecordTab data={data} cb={viewCb} slots={slots} /> : null}
           {/*
@@ -1257,6 +1262,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
     return (
       <div data-testid="league-settings-hub-commissioner" data-layout="sleeper" style={{ display: 'contents' }}>
         {slots?.nativeUndo ?? null}
+        {slots?.joinRequests ?? null}
         {slots?.setupDecisions ?? null}
         <Card id="schedule" title="Schedule and Line-ups" sub="Randomize the season, or set who plays whom in any week.">
           <div className="af-lsh-card-body" data-testid="hub-schedule-tools">
@@ -1304,6 +1310,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
       ) : null}
       {groupOpen && data.connected ? <ConnectedLeaguesDialog group={data.connected} cb={cb} onClose={() => setGroupOpen(false)} /> : null}
       {slots?.nativeUndo ?? null}
+      {slots?.joinRequests ?? null}
       {slots?.setupDecisions ?? null}
       <Card id="needs" title={tasks && count ? `Needs you · ${count}` : 'Needs you'} sub="What needs you in this league, most urgent first.">
         {tasks === undefined ? (
@@ -1962,7 +1969,7 @@ function RosterSlotSheet({ item, onSave, onClose }: { item: HubRosterItem; onSav
 
 /* ----------------------------------------------------------- Members tab */
 
-function MembersTab({ data, cb }: { data: HubViewData; cb: HubCallbacks }) {
+function MembersTab({ data, cb, slots }: { data: HubViewData; cb: HubCallbacks; slots?: HubSlots }) {
   const { t } = useT()
   // Editing in place: the Invite card holds the whole invite, so the separate invite sheet is not offered.
   const inline = useContext(HubInline) != null
@@ -1983,6 +1990,7 @@ function MembersTab({ data, cb }: { data: HubViewData; cb: HubCallbacks }) {
   const members = data.members
   return (
     <>
+      {slots?.joinRequests ?? null}
       {/*
         Folded (2026-11-25, the simplify pass): it listed every manager with a switch, and "Manage Members"
         right below lists them again with their role. Only the head commissioner changes it.

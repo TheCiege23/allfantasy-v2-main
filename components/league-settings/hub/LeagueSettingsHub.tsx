@@ -83,6 +83,7 @@ type Loadable<T> = T | null | undefined
 /* The Commissioner Hub's live panels load only when a commissioner opens that tab. */
 const RivalryWeekCard = dynamic(() => import('@/components/league-settings/RivalryWeekCard').then((m) => m.RivalryWeekCard), { ssr: false })
 const StorylineStudio = dynamic(() => import('@/components/core-app/commissioner/StorylineStudio').then((m) => m.StorylineStudio), { ssr: false })
+const JoinRequestsSlot = dynamic(() => import('./JoinRequestsSlot').then((m) => m.JoinRequestsSlot), { ssr: false })
 const HubCsvDownload = dynamic(() => import('./HubCsvDownload').then((m) => m.HubCsvDownload), { ssr: false })
 const CopyLeaguePanel = dynamic(() => import('@/components/league-settings/CopyLeaguePanel').then((m) => m.CopyLeaguePanel), { ssr: false })
 
@@ -580,6 +581,8 @@ export function LeagueSettingsHub({
       ...(canEdit && native && setupDecisions ? { setupDecisions } : {}),
       ...(canEdit && !native && extraSlots?.importedCommish ? { importedCommish: extraSlots.importedCommish } : {}),
       ...(canEdit && native && extraSlots?.nativeUndo ? { nativeUndo: extraSlots.nativeUndo } : {}),
+      // Who is waiting on the commissioner for a seat (native leagues: joins happen here, not on a host).
+      ...(canEdit && native ? { joinRequests: <JoinRequestsSlot leagueId={leagueId} /> } : {}),
       // Any member, native or imported (the export reads the league's pool either way).
       exportCsv: <HubCsvDownload leagueId={leagueId} />,
       // Copy league: the panel decides for itself (on, AllFantasy-hosted, NFL, you have a team).

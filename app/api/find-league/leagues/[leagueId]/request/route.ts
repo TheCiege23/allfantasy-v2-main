@@ -126,7 +126,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     title: `${who} wants a spot in ${league.name?.trim() || "your league"}`,
     body: message || `They found it in Find a League. Answer from the Commissioner Hub with your ${platformLabel(league.platform)} invite.`,
     severity: "medium",
-    meta: { actionHref: `/league/${leagueId}`, requestId: request.id },
+    meta: { actionHref: `/league/${leagueId}?view=commissioner`, requestId: request.id },
     sourceKey: `find-league-spot:${request.id}:${Date.now()}`,
   }).catch(() => false)
 

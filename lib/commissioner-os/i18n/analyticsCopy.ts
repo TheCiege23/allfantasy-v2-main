@@ -814,8 +814,10 @@ const TASK_PATTERNS_ES: Array<[RegExp, (...m: string[]) => string]> = [
     (n) => `${n} ${n === '1' ? 'equipo guardó' : 'equipos guardaron'} dos jugadores que cuestan la misma ronda. Resuélvelo antes de que se bloqueen los keepers.`,
   ],
   [
-    /^(\d+) managers? asked to join outside the league's division\. Approve or decline each request\.$/,
-    (n) => `${n} ${n === '1' ? 'mánager pidió' : 'mánagers pidieron'} unirse fuera de la división de la liga. Aprueba o rechaza cada solicitud.`,
+    /^(\d+) managers? used your invite link and needs? you to let them in\. Approve or decline each one\.$/,
+    (n) => n === '1'
+      ? '1 mánager usó tu enlace de invitación y necesita que lo dejes entrar. Aprueba o rechaza la solicitud.'
+      : `${n} mánagers usaron tu enlace de invitación y necesitan que los dejes entrar. Aprueba o rechaza cada solicitud.`,
   ],
   [/^(.+) filed “(.+)”\. Rule on it from the dispute desk\.$/, (name, subject) => `${name} presentó «${subject}». Resuélvela desde la mesa de disputas.`],
   [/^(.+) asked to take over an open team\. Approve or reject the request\.$/, (name) => `${name} pidió hacerse cargo de un equipo sin dueño. Aprueba o rechaza la solicitud.`],
