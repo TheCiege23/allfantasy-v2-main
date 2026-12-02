@@ -13,6 +13,7 @@ import { CommissionerRosterMovesEditor } from '@/components/league-settings/hub/
 import { GuillotineRulesPage } from '@/components/league-settings/home/GuillotineRulesPage'
 import { PirateRulesEditor } from '@/components/league-settings/home/PirateRulesEditor'
 import { SurvivorTribesPanel } from '@/app/league/[leagueId]/components/settings/survivor/SurvivorTribesPanel'
+import { ZombieRulesEditor, ZombieToolsEditor } from '@/components/league-settings/hub/ZombieEditors'
 import { SurvivorSettingsScreen } from '@/components/survivor/SurvivorSettingsScreen'
 import { getGuillotineSportConfig } from '@/lib/guillotine/sportConfig'
 // Every editor here is styled by the old settings page's `af-core` / `af-league-admin` sheets; the hub maps their tokens.
@@ -57,6 +58,8 @@ const INLINE_SUB_PAGES: ReadonlySet<SettingsSubPageId> = new Set<SettingsSubPage
   'guillotine-chop-rules',
   'pirate-rules',
   'survivor-tribes',
+  'zombie-rules',
+  'zombie-tools',
   'my-team',
   'invite',
   'survivor-rules',
@@ -121,6 +124,8 @@ export function InlineSettingsEditor({ ctx, panel: rawPanel }: { ctx: SubPanelCo
     const profile = getGuillotineSportConfig(String(ctx.league.sport ?? 'NFL'))
     body = <GuillotineRulesPage leagueId={leagueId} chopLabel={profile?.chopLabel ?? null} waiverLabel={profile?.waiverLabel ?? null} />
   } else if (id === 'pirate-rules') body = <PirateRulesEditor leagueId={leagueId} />
+  else if (id === 'zombie-rules') body = <ZombieRulesEditor leagueId={leagueId} canEdit={ctx.isCommissioner} />
+  else if (id === 'zombie-tools') body = <ZombieToolsEditor leagueId={leagueId} canEdit={ctx.isCommissioner} view={view} />
   else if (id === 'my-team' || id === 'invite') {
     // The same panels the old settings pop-up drew (team name and avatar; link, QR, email and per-team invites).
     body = <SettingsSubPanelBody panelId={id} ctx={subCtx} />
