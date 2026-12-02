@@ -31,6 +31,7 @@ import { prisma } from '@/lib/prisma'
 import { seasonSetupBlocked } from '@/lib/tournament/seasonNativeContract'
 import { OPEN_DRAFT_SESSION_STATUSES, CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { ensureNextRedraftSeasonShell } from './ensureNextRedraftSeasonShell'
+import { createRookieDraftForTradedPicksAtKickoff } from './kickoffRookieDraftGuard'
 import { carryDynastyRostersForward, isDynastyFamilyLeague } from './carryDynastyRosters'
 import {
   afterDynastyNewSeasonActivated,
@@ -340,7 +341,9 @@ export type KickoffActivationOutcome = {
  *   - no draft is open — an unfinished rookie draft always holds the season;
  *   - the season follows a completed one in a native dynasty-family league.
  * A finished rookie draft activates through its own path; otherwise the season starts with the
- * carried rosters, exactly as if the commissioner had skipped the draft.
+ * carried rosters, exactly as if the commissioner had skipped the draft — unless a team holds a traded
+ * pick for this year's rookie draft, which only a draft can honour: then the draft is created now and
+ * holds the season like any open draft (kickoffRookieDraftGuard.ts, once per season).
  */
 export async function activateDynastyNewSeasonsAtKickoff(options: {
   now: Date
@@ -405,6 +408,17 @@ export async function activateDynastyNewSeasonsAtKickoff(options: {
       if (draft === 'complete') {
         await syncCompletedDraftToRedraftSeason(c.leagueId)
         outcomes.push({ seasonId: c.id, leagueId: c.leagueId, action: 'activated', detail: 'rookie_draft' })
+        continue
+      }
+      // A traded pick for this year has to go through a rookie draft, or it is lost (kickoffRookieDraftGuard.ts).
+      // A failure here never holds the season: it starts as it always did.
+      const guard = await createRookieDraftForTradedPicksAtKickoff({ leagueId: c.leagueId, season: c, actorUserId: options.actorUserId, now: options.now })
+        .catch((error) => {
+          console.warn('[dynasty-kickoff] traded-pick draft guard failed', { leagueId: c.leagueId, error: String(error) })
+          return { action: 'failed' as const, code: 'error' }
+        })
+      if (guard.action === 'created') {
+        held('ROOKIE_DRAFT_CREATED_FOR_TRADED_PICKS')
         continue
       }
       const done = await activateDynastySeasonWithoutDraft({

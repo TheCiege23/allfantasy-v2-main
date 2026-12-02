@@ -3,6 +3,7 @@ import {
   ROOKIE_DRAFT_AUTO_OPEN_DEFAULT,
   ROOKIE_DRAFT_CALENDAR_SETTINGS_KEY,
   ROOKIE_DRAFT_PLAN_DEFAULT_FROM,
+  ROOKIE_DRAFT_FREE_DEFAULT_FROM,
   defaultRookieDraftWindow,
   describeRookieDraftWindow,
   normalizeCustomOpenDate,
@@ -152,9 +153,14 @@ describe('resolveRookieDraftAutoOpen', () => {
     }
   })
 
-  it('unset: on for AF Commissioner, off for free', () => {
+  it('unset: on for every league (owner, 2026-12-02 — free leagues were off until then)', () => {
     expect(resolveRookieDraftAutoOpen({ settings: {}, commissionerPlan: true, offseasonStartedAt: after })).toEqual({ autoOpen: true, source: 'plan_default' })
-    expect(resolveRookieDraftAutoOpen({ settings: {}, commissionerPlan: false, offseasonStartedAt: after })).toEqual({ autoOpen: false, source: 'free_default' })
+    expect(resolveRookieDraftAutoOpen({ settings: {}, commissionerPlan: false, offseasonStartedAt: after })).toEqual({ autoOpen: true, source: 'free_default' })
+  })
+
+  it('unset, free league, offseason under way before free leagues defaulted on: off', () => {
+    expect(resolveRookieDraftAutoOpen({ settings: {}, commissionerPlan: false, offseasonStartedAt: new Date('2026-12-02T23:59:59Z') })).toEqual({ autoOpen: false, source: 'free_default' })
+    expect(resolveRookieDraftAutoOpen({ settings: {}, commissionerPlan: false, offseasonStartedAt: ROOKIE_DRAFT_FREE_DEFAULT_FROM })).toEqual({ autoOpen: true, source: 'free_default' })
   })
 
   it('unset, AF Commissioner, offseason under way before the default shipped: off', () => {
