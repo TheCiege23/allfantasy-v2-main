@@ -214,14 +214,15 @@ describe('Guilly full regression matrix', () => {
   })
 
   it('resumes an audited chop release without selecting another survivor', async () => {
-    getGuillotineConfigMock.mockResolvedValue({ eliminationStartWeek: 1, eliminationEndWeek: 18 })
+    getGuillotineConfigMock.mockResolvedValue({ eliminationStartWeek: 1, eliminationEndWeek: 18, rosterReleaseTiming: 'next_waiver_run' })
     prismaMock.guillotineSeason.findFirst.mockResolvedValue({ id: 'gs1' })
     prismaMock.guillotineElimination.findFirst.mockResolvedValue({ id: 'completed-audit' })
     prismaMock.guillotineElimination.findMany.mockResolvedValue([{ eliminatedRosterId: 'rr-low' }])
     prismaMock.roster.findMany.mockResolvedValue([{ id: 'r-low', playerData: { players: ['p-low'] } }])
     const result = await runElimination({ leagueId: 'league-1', weekOrPeriod: 3, season: 2026 })
     expect(result?.reason).toBe('period already processed')
-    expect(releaseChoppedRostersMock).toHaveBeenCalledWith({ leagueId: 'league-1', rosterIds: ['r-low'], releaseTiming: 'immediate' })
+    // 🛑 The league's own timing, not a hardcoded 'immediate'.
+    expect(releaseChoppedRostersMock).toHaveBeenCalledWith({ leagueId: 'league-1', rosterIds: ['r-low'], releaseTiming: 'next_waiver_run' })
     expect(prismaMock.redraftRosterPlayer.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { rosterId: { in: ['rr-low'] }, droppedAt: null } }))
     expect(evaluateWeekMock).not.toHaveBeenCalled()
     expect(resolveTiebreakMock).not.toHaveBeenCalled()
@@ -528,6 +529,13 @@ describe('Guilly full regression matrix', () => {
       chopLowOfTwo()
       await runElimination({ leagueId: 'league-1', weekOrPeriod: 3, systemUserId: 'system' })
       expect(redistributeChoppedFaabMock).not.toHaveBeenCalled()
+    })
+
+    it('🛑 a "free agents from week N" chop releases with immediate timing, as its alert says', async () => {
+      chopLowOfTwo()
+      prismaMock.league.findUnique.mockResolvedValue({ guillotineEndgame: 'last_team_standing', settings: { guillotineFreeAgencyFromWeek: 3 } })
+      await runElimination({ leagueId: 'league-1', weekOrPeriod: 3, skipChat: true })
+      expect(releaseChoppedRostersMock).toHaveBeenCalledWith({ leagueId: 'league-1', rosterIds: ['r-low'], releaseTiming: 'immediate' })
     })
 
     it('a failed split does not fail the chop', async () => {

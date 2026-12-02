@@ -582,7 +582,8 @@ async function runEliminationLocked(input: RunEliminationInput): Promise<Guillot
     await releaseChoppedRosters({
       leagueId: input.leagueId,
       rosterIds: choppedRosterIds,
-      releaseTiming: config.rosterReleaseTiming,
+      // The timing the chop actually has (a "free agents from week N" rule makes it immediate), as the alert says.
+      releaseTiming: effectiveReleaseTiming(config.rosterReleaseTiming, readFreeAgencyFromWeek(endgameLeague?.settings), input.weekOrPeriod),
     })
   }
 
