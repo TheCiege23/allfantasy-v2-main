@@ -271,3 +271,33 @@ describe('add/drop gate — imported Sleeper 2QB / superflex league', () => {
     expect(notices.some((m) => /Not enough starters \(9\/10\)/.test(m))).toBe(true)
   })
 })
+
+/**
+ * Saving a layout rewrites `roster_positions` in AllFantasy's own spellings (FLX, SF, IDP —
+ * lib/roster-engine/syncSavedLayoutCopies.ts). The reader must read them back, or the in-place
+ * switch refuses the league it has just saved a layout for (`roster_unreadable`, 2026-12-02).
+ */
+describe('importedLineupTemplateSlots — reads back a layout AllFantasy saved', () => {
+  it('a Sleeper superflex + IDP lineup survives a save unchanged', async () => {
+    const { syncSavedLayoutCopies } = await import('@/lib/roster-engine/syncSavedLayoutCopies')
+    const before = { roster_positions: ['QB', 'RB', 'RB', 'WR', 'WR', 'TE', 'FLEX', 'SUPER_FLEX', 'IDP_FLEX', 'K', 'DEF', 'BN', 'BN', 'BN'], reserve_slots: 1 }
+    const read = importedLineupTemplateSlots({ sport: 'NFL', settings: before })!
+    const saved = syncSavedLayoutCopies('NFL', before, { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, SUPERFLEX: 1, IDP_FLEX: 1, K: 1, DEF: 1, BN: 3, IR: 1 })
+    expect(saved.roster_positions).toEqual(expect.arrayContaining(['FLX', 'SF', 'IDP']))
+    const reread = importedLineupTemplateSlots({ sport: 'NFL', settings: saved })
+    expect(reread).not.toBeNull()
+    expect(starters(reread!)).toEqual(starters(read))
+    expect(limits(reread!)).toEqual(limits(read))
+  })
+  it('an ESPN SLOT:COUNT list survives a save unchanged and stays pairs', async () => {
+    const { syncSavedLayoutCopies } = await import('@/lib/roster-engine/syncSavedLayoutCopies')
+    const before = { roster_positions: ['QB:1', 'RB:2', 'WR:2', 'TE:1', 'FLEX:1', 'SUPER_FLEX:1', 'D/ST:1', 'K:1', 'BE:7', 'IR:2'] }
+    const read = importedLineupTemplateSlots({ sport: 'NFL', settings: before })!
+    const saved = syncSavedLayoutCopies('NFL', before, { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, SUPERFLEX: 1, DEF: 1, K: 1, BN: 7, IR: 2 })
+    expect((saved.roster_positions as string[]).every((t) => /:\d+$/.test(t))).toBe(true)
+    const reread = importedLineupTemplateSlots({ sport: 'NFL', settings: saved })
+    expect(reread).not.toBeNull()
+    expect(starters(reread!)).toEqual(starters(read))
+    expect(limits(reread!)).toEqual(limits(read))
+  })
+})

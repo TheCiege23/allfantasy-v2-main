@@ -211,6 +211,27 @@ function syncBlock(sport: string, block: JsonRecord, c: LayoutCounts): JsonRecor
 }
 
 /**
+ * The provider-shaped `settings.roster_positions`, rewritten in the shape it was stored in: `SLOT:COUNT`
+ * pairs (ESPN, Yahoo, MFL, Fantrax) stay pairs, and a Sleeper list stays one entry per seat.
+ *
+ * 🛑 IT USED TO BE WRITTEN AS ONE ENTRY PER SLOT KIND (`…, 'BN', 'IR'`), so a five-spot bench read back as
+ * one (lib/league/importedLineupTemplate.ts reads this list seat by seat). Found 2026-12-02 when the
+ * in-place switch saved a Sleeper league's layout and could not read it back.
+ */
+function providerPositions(raw: unknown[], c: LayoutCounts): string[] {
+  const pairs = raw.some((v) => /^.+:\d+$/.test(String(v ?? '').trim()))
+  if (pairs) {
+    return [
+      ...c.starters.map(([k, n]) => `${k}:${n}`),
+      `BN:${c.bench}`,
+      ...reserveEntries(c).map(([k, n]) => `${k}:${n}`),
+      ...(c.taxi > 0 ? [`TAXI:${c.taxi}`] : []),
+    ]
+  }
+  return [...starterOrder(c), ...times('BN', c.bench), ...reserveTokens(c), ...times('TAXI', c.taxi)]
+}
+
+/**
  * `settings` with every existing copy of the roster layout rewritten from the editor's saved `slots`.
  * Returns a new object; keys the league does not carry are left absent.
  */
@@ -225,7 +246,7 @@ export function syncSavedLayoutCopies(sport: string, settings: JsonRecord, slots
   if (Array.isArray(settings.starter_slot_order)) next.starter_slot_order = [...order]
   if (Array.isArray(settings.roster_slot_order)) next.roster_slot_order = [...withReserves]
   if (Array.isArray(settings.compact_roster_slot_order)) next.compact_roster_slot_order = [...compact]
-  if (Array.isArray(settings.roster_positions)) next.roster_positions = [...positions]
+  if (Array.isArray(settings.roster_positions)) next.roster_positions = providerPositions(settings.roster_positions, c)
   if (Array.isArray(settings.rosterPositions)) next.rosterPositions = [...positions]
   if (num(settings.bench_slots) != null) next.bench_slots = c.bench
   if (num(settings.ir_slots) != null) next.ir_slots = c.ir
