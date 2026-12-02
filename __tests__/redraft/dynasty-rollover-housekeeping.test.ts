@@ -22,11 +22,13 @@ const m = vi.hoisted(() => ({
   playerFindMany: vi.fn(async () => []),
   playerDelete: vi.fn(),
   sportsPlayerFindMany: vi.fn(),
+  leagueTeamUpdateMany: vi.fn(async (_a: unknown) => ({ count: 4 })),
 }))
 
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     league: { findUnique: m.leagueFindUnique, update: m.leagueUpdate },
+    leagueTeam: { updateMany: m.leagueTeamUpdateMany },
     redraftSeason: { findUnique: m.seasonFindUnique, findFirst: m.seasonFindFirst },
     redraftRoster: { findMany: m.rosterFindMany },
     redraftRosterPlayer: { findMany: m.playerFindMany, updateMany: m.playerUpdateMany, delete: m.playerDelete, deleteMany: m.playerDelete },
@@ -207,6 +209,7 @@ describe('afterDynastyNewSeasonActivated', () => {
     }
     expect(m.leagueUpdate).not.toHaveBeenCalled()
     expect(m.rosterFindMany).not.toHaveBeenCalled()
+    expect(m.leagueTeamUpdateMany).not.toHaveBeenCalled()
   })
 
   it('is a no-op for a dynasty league in its first season', async () => {
@@ -214,6 +217,7 @@ describe('afterDynastyNewSeasonActivated', () => {
     m.seasonFindFirst.mockResolvedValueOnce(null)
     expect(await afterDynastyNewSeasonActivated('L', 'y1')).toBeNull()
     expect(m.leagueUpdate).not.toHaveBeenCalled()
+    expect(m.leagueTeamUpdateMany).not.toHaveBeenCalled()
   })
 
   it('runs for a dynasty season that follows a completed one, and ends the offseason phase', async () => {
@@ -222,5 +226,15 @@ describe('afterDynastyNewSeasonActivated', () => {
     const out = await afterDynastyNewSeasonActivated('L', 'y2')
     expect(out).not.toBeNull()
     expect(m.leagueUpdate).toHaveBeenCalledWith({ where: { id: 'L' }, data: { dynastySeasonPhase: 'regular' } })
+  })
+
+  it('starts every team\'s record again, so Home does not show last season\'s as this one\'s', async () => {
+    m.leagueFindUnique.mockResolvedValueOnce({ leagueType: 'dynasty', isDynasty: true }).mockResolvedValue(LEAGUE)
+    m.seasonFindFirst.mockResolvedValueOnce({ id: 'y1' })
+    await afterDynastyNewSeasonActivated('L', 'y2')
+    expect(m.leagueTeamUpdateMany).toHaveBeenCalledWith({
+      where: { leagueId: 'L' },
+      data: { wins: 0, losses: 0, ties: 0, pointsFor: 0, pointsAgainst: 0, currentRank: null, aiPowerScore: null, projectedWins: null },
+    })
   })
 })
