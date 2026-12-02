@@ -68,7 +68,11 @@ function SlotCell({ p, side, sport }: { p: MatchupPlayerSlot | null; side: 'left
   // Redraft: a live / final dot from the feed's own game state (none for an unknown state).
   const rd = useRedraftScreenContext()
   if (!p) return <div className="nls-player" data-side={side}><strong className="nls-muted">Empty</strong></div>
-  const status = slotGameLine(p)
+  const line = slotGameLine(p)
+  // On a phone only the clock / kickoff / "Final" shows: "Sun 6:00 PM · @ MIA" did not fit an 84px column, so the
+  // left side was cut to "Sun 6:00 …" and the right one ran into the points (polish pass, 2026-12-02).
+  const cut = line.indexOf(' · ')
+  const status = cut > 0 ? <><span data-clock>{line.slice(0, cut)}</span><span data-vs>{line.slice(cut)}</span></> : line
   const o = p.outlook ?? null
   // Every sport: the crest comes from the outlook (NFL / NBA) or the team registry, with the
   // abbreviation as the corner chip when neither has an image; initials stand in for a missing photo.
@@ -596,6 +600,7 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
 
   return (
     <div className="nls" data-testid="native-matchup-screen" data-rd-screen={rd ? 'matchup' : undefined}>
+      {/* On a phone the "Week 9" title is hidden: the week picker right under it says the same (2026-12-02). */}
       <ScreenHead eyebrow="Matchup" title={`Week ${week}`}>
         {weekControls}
       </ScreenHead>
@@ -689,7 +694,8 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
                 <p className="nls-empty">No starters yet for week {payload.week}. Set your lineup, or check back once the week is scored.</p>
               )}
               <div className="nls-card-foot">
-                <span className="nls-muted nls-mono">{payload.matchupStatus === 'final' ? 'Final' : payload.matchupStatus === 'live' ? 'Live' : 'Upcoming'}</span>
+                {/* The redraft score card already says Live / Final; beside the button the word stood alone (2026-12-02). */}
+                {rd ? <span /> : <span className="nls-muted nls-mono">{payload.matchupStatus === 'final' ? 'Final' : payload.matchupStatus === 'live' ? 'Live' : 'Upcoming'}</span>}
                 <button type="button" className="nls-btn" onClick={() => onSelectTab('roster')}>Edit my lineup</button>
               </div>
             </section>
@@ -734,11 +740,12 @@ function BenchSection({ left, right }: { left: BenchSide | null; right: BenchSid
           const r = right?.players[i] ?? null
           return (
             <li key={`bench-${i}`} className="nls-mrow" data-bench="true">
-              <span className="nls-player" style={{ opacity: 0.7 }}>{l ? <><strong>{l.name}</strong><small>{l.position}{l.team ? ` · ${l.team}` : ''}</small></> : null}</span>
+              {/* Short names on a phone, as the starters above (polish pass, 2026-12-02: "Reese Call…"). */}
+              <span className="nls-player" style={{ opacity: 0.7 }}>{l ? <><strong><span className="nls-long">{l.name}</span><span className="nls-short">{shortPlayerName(l.name)}</span></strong><small>{l.position}{l.team ? ` · ${l.team}` : ''}</small></> : null}</span>
               <span className="nls-mono" style={{ opacity: 0.7 }} data-testid={l ? `bench-points-${l.playerId}` : undefined}>{l ? pts(l.points) : ''}</span>
               <span className="nls-muted nls-mono">BN</span>
               <span className="nls-mono" style={{ opacity: 0.7, textAlign: 'right' }}>{r ? pts(r.points) : ''}</span>
-              <span className="nls-player" style={{ opacity: 0.7, textAlign: 'right' }}>{r ? <><strong>{r.name}</strong><small>{r.position}{r.team ? ` · ${r.team}` : ''}</small></> : null}</span>
+              <span className="nls-player" style={{ opacity: 0.7, textAlign: 'right' }}>{r ? <><strong><span className="nls-long">{r.name}</span><span className="nls-short">{shortPlayerName(r.name)}</span></strong><small>{r.position}{r.team ? ` · ${r.team}` : ''}</small></> : null}</span>
             </li>
           )
         })}

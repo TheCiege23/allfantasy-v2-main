@@ -386,6 +386,17 @@ const nextConfig = {
       ...(process.env.CLOUDINARY_CLOUD_NAME
         ? [{ protocol: "https", hostname: "res.cloudinary.com", pathname: `/${process.env.CLOUDINARY_CLOUD_NAME}/**` }]
         : [{ protocol: "https", hostname: "res.cloudinary.com" }]),
+      // Cloudflare R2, the picture store (2026-12-02): only THIS bucket's public host, read from R2_PUBLIC_BASE_URL.
+      // Never a *.r2.dev wildcard: anyone can make an r2.dev bucket, so that would be an open host.
+      ...(() => {
+        try {
+          const raw = process.env.R2_PUBLIC_BASE_URL?.trim()
+          const u = raw ? new URL(raw) : null
+          return u && u.protocol === "https:" ? [{ protocol: "https", hostname: u.hostname }] : []
+        } catch {
+          return []
+        }
+      })(),
       { protocol: "https", hostname: "media.giphy.com" },
       { protocol: "https", hostname: "i.giphy.com" },
       { protocol: "https", hostname: "media.tenor.com" },

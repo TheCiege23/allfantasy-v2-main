@@ -1,4 +1,5 @@
 import { getBlobReadWriteToken } from "@/lib/blob/readWriteToken"
+import { r2PublicStorageConfigured } from "@/lib/storage/r2PublicStorage"
 
 /**
  * Whether a public picture can be stored at all — the ONE gate every picture route uses
@@ -17,5 +18,6 @@ import { getBlobReadWriteToken } from "@/lib/blob/readWriteToken"
  * Not for the chat uploads: those go to private storage and have their own check.
  */
 export function profileImageStorageConfigured(): boolean {
-  return Boolean(getBlobReadWriteToken() || process.env.UPLOADTHING_TOKEN?.trim())
+  // Cloudflare R2 first (owner's choice, 2026-12-02); Blob and UploadThing remain fallbacks.
+  return Boolean(r2PublicStorageConfigured() || getBlobReadWriteToken() || process.env.UPLOADTHING_TOKEN?.trim())
 }

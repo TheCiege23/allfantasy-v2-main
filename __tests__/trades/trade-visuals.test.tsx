@@ -22,4 +22,16 @@ describe('trade graphs and optional reactions',()=>{
     view.rerender(<PlayerValueHistoryChart sleeperId="1" sport="NFL" unlocked/>);await waitFor(()=>expect(screen.getByText(/capture week; these are calendar/)).toBeTruthy())
     expect(screen.getByText('Unavailable')).toBeTruthy();fireEvent.change(screen.getByRole('slider',{name:'Inspect capture period'}),{target:{value:'1'}});expect(screen.getByText(/No recorded quote/)).toBeTruthy();fireEvent.click(screen.getByRole('button',{name:'By season'}));expect(screen.getByText(/Current season is incomplete/)).toBeTruthy()
   })
+  // Polish pass, 2026-12-02: an HTML error page used to put the JSON parser's own message on the card.
+  it('never shows a parser message when the history route answers with HTML',async()=>{
+    vi.stubGlobal('fetch',vi.fn(async()=>new Response('<!DOCTYPE html><p>404</p>',{status:404,headers:{'content-type':'text/html'}})))
+    render(<PlayerValueHistoryChart sleeperId="1" sport="NFL" unlocked/>)
+    await waitFor(()=>expect(screen.getByText('Value history is not available right now.')).toBeTruthy())
+    expect(screen.queryByText(/Unexpected token|not valid JSON/)).toBeNull()
+  })
+  it('keeps the route\'s own words when it gives a reason',async()=>{
+    vi.stubGlobal('fetch',vi.fn(async()=>new Response(JSON.stringify({error:'Upgrade to see value history'}),{status:403})))
+    render(<PlayerValueHistoryChart sleeperId="1" sport="NFL" unlocked/>)
+    await waitFor(()=>expect(screen.getByText('Upgrade to see value history')).toBeTruthy())
+  })
 })

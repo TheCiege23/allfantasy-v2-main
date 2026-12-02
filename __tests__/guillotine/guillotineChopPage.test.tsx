@@ -114,7 +114,7 @@ describe('one list, full all week', () => {
     expect(screen.queryByText(/appears once this week has scores/i)).toBeNull()
     expect(screen.queryByTestId('gsb-empty')).toBeNull()
     // The lowest projection is the PROJECTED chop zone, and says so; it leads the list by default.
-    expect(names()).toEqual(['Zulu', 'Bravo', 'Mine', 'Alpha'])
+    expect(names()).toEqual(['Alpha', 'Mine', 'Bravo', 'Zulu'])
     expect(screen.getByTestId('gsb-chop-line').textContent).toBe('Projected chop zone')
     expect(screen.getByTestId('gsb-list-note').textContent).toBe('Projected · no scores yet')
     expect(screen.getByTestId('gsb-odds-z').textContent).toMatch(/^\d+% safe$/)
@@ -144,14 +144,14 @@ describe('one list, full all week', () => {
     mount(live())
     await screen.findByTestId('guilly-survival-board')
     expect(screen.getByTestId('gsb-headline').textContent).toBe('Safe by 14.2')
-    expect(names()).toEqual(['Zulu', 'Bravo', 'Mine', 'Alpha'])
+    expect(names()).toEqual(['Alpha', 'Mine', 'Bravo', 'Zulu'])
     expect(screen.getByTestId('gsb-chop-line').textContent).toBe('Chop zone')
     expect(screen.getByTestId('gsb-zone-danger').textContent).toBe('Danger')
     expect(screen.getByTestId('gsb-zone-safe').textContent).toBe('Safe')
     expect(document.querySelectorAll('[data-testid^="gsb-zone-"]').length).toBe(2)
     expect(screen.getByTestId('gsb-list-note').textContent).toBe('Lowest score is chopped')
     // The rank is the place in the race, whichever way the list is drawn.
-    expect([...document.querySelectorAll('.gsb-rank')].map((e) => e.textContent)).toEqual(['4', '3', '2', '1'])
+    expect([...document.querySelectorAll('.gsb-rank')].map((e) => e.textContent)).toEqual(['1', '2', '3', '4'])
     expect(screen.getByRole('link', { name: 'Set lineup' }).getAttribute('href')).toBe('/league/L?view=team')
     expect(screen.getByRole('link', { name: 'Waivers' }).getAttribute('href')).toBe('/league/L?view=players')
   })
@@ -200,10 +200,10 @@ describe('the commissioner’s list order (lib/guillotine/chopListOrder.ts)', ()
     expect(screen.getByTestId('gsb-headline').textContent).toBe('Safe by 14.2')
   })
 
-  it('[control] a league that never chose gets the chop zone on top', async () => {
+  it('[control] a league that never chose gets the lowest team at the bottom', async () => {
     mount(live())
     await screen.findByTestId('guilly-survival-board')
-    expect(screen.getByTestId('guilly-survival-board').getAttribute('data-order')).toBe('chop_top')
+    expect(screen.getByTestId('guilly-survival-board').getAttribute('data-order')).toBe('chop_bottom')
   })
 
   it('is a rule the page can save, validated, and free for every commissioner', () => {
@@ -234,7 +234,7 @@ describe('the weeks already chopped are one step back', () => {
 
     fireEvent.click(screen.getByTestId('gsb-week-prev'))
     expect(screen.getByTestId('gsb-week-picker').textContent).toBe('Week 6 of 24')
-    expect(names()).toEqual(['Xray', 'Bravo', 'Mine', 'Zulu', 'Alpha'])
+    expect(names()).toEqual(['Alpha', 'Zulu', 'Mine', 'Bravo', 'Xray'])
     expect(screen.getByTestId('gsb-headline').textContent).toBe('You survived by 10.0')
     expect(screen.getByTestId('gsb-list-note').textContent).toBe('Final')
     // A finished week has no countdown and no lineup to set.
@@ -244,7 +244,7 @@ describe('the weeks already chopped are one step back', () => {
 
     fireEvent.click(screen.getByTestId('gsb-week-next'))
     expect(screen.getByTestId('gsb-week-picker').textContent).toBe('Week 7 of 24')
-    expect(names()).toEqual(['Zulu', 'Bravo', 'Mine', 'Alpha'])
+    expect(names()).toEqual(['Alpha', 'Mine', 'Bravo', 'Zulu'])
     expect(screen.getByTestId('gsb-clock')).toBeTruthy()
   })
 

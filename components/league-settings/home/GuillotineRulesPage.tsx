@@ -30,7 +30,6 @@ import {
   type RosterChangeKind,
   type RosterScheduleView,
 } from '@/lib/guillotine/rosterSchedule'
-import { SettingsSubPageFooter } from './LeagueSettingsHome'
 
 /**
  * Guilly rules: the ONE settings page of a guillotine league (owner's decision, 2026-11-25 — "settings looks
@@ -65,6 +64,7 @@ type RulesView = {
   bestBallLocked?: boolean
   periodWeeksAvailable?: boolean
   rotoChopAvailable?: boolean
+  byeDayAvailable?: boolean
   rotoChopCategories?: string[]
   canEditPaid: boolean
   aiRecapAvailable: boolean
@@ -81,6 +81,11 @@ const inputClass = 'w-full min-w-0 rounded-lg border border-white/15 bg-[#0d1526
 const ghostBtn = 'rounded-lg border border-white/15 px-3 py-2 text-[12px] font-semibold text-white/85 disabled:opacity-40'
 const CHOPS = Array.from({ length: MAX_CHOPS_PER_WEEK }, (_, i) => i + 1)
 const teams = (n: number) => (n === 1 ? '1 team' : `${n} teams`)
+
+/** Sticky footer for the Save button (it lived in the old settings list's file, removed 2026-12-02). */
+function SettingsSubPageFooter({ children }: { children: ReactNode }) {
+  return <div className="lsh-footer">{children}</div>
+}
 
 export function GuillotineRulesPage({
   leagueId,
@@ -395,6 +400,31 @@ export function GuillotineRulesPage({
               <option value={1}>One week</option>
               <option value={2}>Two weeks</option>
             </select>
+          </Field>
+        )}
+
+        {/* Daily sports (lib/guillotine/byeDay.ts): the first day after a chop counts for no one, so claims land before the next game. */}
+        {view.byeDayAvailable === true && (
+          <Field
+            label="Bye day after each chop"
+            help={
+              view.endgameLocked
+                ? 'Fixed for this season: the first chop has happened.'
+                : rules.byeDay
+                  ? "The day after a chop week counts for no one. The chop lands that morning, everyone bids on the chopped team's players all day, and the claims are settled before the next day's games."
+                  : "Off: the next week starts straight away, so the chopped team's players are claimed a few days into it and miss those games."
+            }
+          >
+            <label className="flex items-center gap-2 text-[13px] text-white/80">
+              <input
+                type="checkbox"
+                checked={rules.byeDay === true}
+                disabled={view.endgameLocked}
+                onChange={(e) => update({ byeDay: e.target.checked })}
+                data-testid="guillotine-rules-bye-day"
+              />
+              No games count the day after a chop
+            </label>
           </Field>
         )}
 

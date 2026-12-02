@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { assertLeagueMember } from '@/lib/league/league-access'
 import { createAfLeagueTrade, listAfLeagueTrades } from '@/lib/league-trade-engine/tradeService'
+import { dropsNeededResponseBody, normalizeDropIds } from '@/lib/league-trade-engine/tradeDrops'
 import { resolveWriteAuthorityEnvelope } from '@/lib/league/write-authority-server'
 import type { TradeAssetInput } from '@/lib/league-trade-engine/types'
 import { prisma } from '@/lib/prisma'
@@ -69,6 +70,8 @@ export async function POST(
     expiresInHours?: number
     metadata?: Record<string, unknown>
     decisionEvidenceToken?: string | null
+    /** Players the proposer drops as part of the trade (lib/league-trade-engine/tradeDrops.ts). */
+    proposerDrops?: unknown
     vetoMode?: unknown
     vetoThreshold?: unknown
     reviewWindow?: unknown
@@ -143,6 +146,7 @@ export async function POST(
       parentTradeId: body.parentTradeId ?? null,
       expiresInHours: body.expiresInHours,
       metadata: body.metadata,
+      proposerDrops: normalizeDropIds(body.proposerDrops),
       verifiedProposalEvidence,
     })
     // An imported league's trade lives only in AllFantasy — the counterparty on ESPN/Yahoo/Sleeper
@@ -152,6 +156,9 @@ export async function POST(
   } catch (e) {
     const locked = postDraftLockErrorResponse(e)
     if (locked) return NextResponse.json(locked.body, { status: locked.status })
+    // Over the roster limit: the proposer chooses drops and sends the offer again.
+    const drops = await dropsNeededResponseBody(e, leagueId)
+    if (drops) return NextResponse.json(drops, { status: 409 })
     const msg = e instanceof Error ? e.message : String(e)
     // A validation refusal carries a machine-readable code (e.g. `future_picks_not_allowed_in_redraft`).
     const rawCode = e instanceof Error ? (e as Error & { code?: unknown }).code : undefined

@@ -41,8 +41,8 @@ describe('imported Guilly Chop tab', () => {
     expect(calls).toEqual(['/api/leagues/L1/guillotine/imported?outlook=1'])
     expect(screen.getByTestId('gsb-chop-line').parentElement?.textContent).toContain('HoldtheDoor')
     expect(screen.getByText(/Scores from Sleeper, which runs the chop\. AllFantasy never chops a team here\./)).toBeTruthy()
-    // One list: the chop zone leads it, each team once.
-    expect([...document.querySelectorAll('.gsb-row strong')].map((e) => e.textContent)).toEqual(['HoldtheDoor', 'Team TheCiege24You', 'Chop till you drop'])
+    // One list: the chop zone closes it (lowest at the bottom), each team once.
+    expect([...document.querySelectorAll('.gsb-row strong')].map((e) => e.textContent)).toEqual(['Chop till you drop', 'Team TheCiege24You', 'HoldtheDoor'])
     expect(screen.queryByTestId('imported-guilly-standings')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Guilly details' })).toBeNull()
     // % safe and players left, from the provider-scores outlook.

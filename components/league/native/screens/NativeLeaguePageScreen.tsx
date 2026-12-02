@@ -104,7 +104,15 @@ function LeagueStories({ leagueId }: { leagueId: string }) {
           ) : null}
         </article>
       ) : null}
-      {data.draftRecap ? (
+      {/* Once the season has a weekly story, the draft recap folds away (polish pass, 2026-12-02: it still filled a
+          card in Week 9). Before the first story it stays open: then it is the league's news. */}
+      {data.draftRecap && data.weekly ? (
+        <details className="nls-card" data-testid="league-page-draft-recap">
+          <summary className="nls-label nls-fold-summary">Draft recap</summary>
+          <h3 className="nls-lp-story-title">{data.draftRecap.title}</h3>
+          <p>{data.draftRecap.summary}</p>
+        </details>
+      ) : data.draftRecap ? (
         <article className="nls-card" data-testid="league-page-draft-recap">
           <div className="nls-label">Draft recap</div>
           <h3 className="nls-lp-story-title">{data.draftRecap.title}</h3>
@@ -236,7 +244,8 @@ function MatchupCard({ card }: { card: LeagueWeekCard }) {
       <div className="nls-lp-row">
         <Side team={card.home} pct={homePct} status={card.status} won={homeWon} align="left" />
         <span className="nls-lp-vs">
-          <span aria-hidden>{final ? 'Final' : card.status === 'live' ? 'Live' : 'vs'}</span>
+          {/* data-status: a phone hides "Live" on every card of a live week (polish pass, 2026-12-02). */}
+          <span aria-hidden data-status={card.status}>{final ? 'Final' : card.status === 'live' ? 'Live' : 'vs'}</span>
           {card.games > 1 ? <small data-testid={`league-page-games-${card.id}`}>{card.games} games</small> : null}
         </span>
         {card.away ? (

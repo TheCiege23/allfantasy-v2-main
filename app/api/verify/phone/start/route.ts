@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma"
 import { getClientIp, rateLimit } from "@/lib/rate-limit"
 import { SMS_CONSENT_TEXT, SMS_CONSENT_VERSION } from "@/lib/legal/smsProgram"
 import { normalizePhoneE164 } from "@/lib/phone/e164"
-import { SMS_REGION_ERROR, SMS_REGION_MESSAGE, isSmsAllowedNumber } from "@/lib/phone/smsRegion"
+import { SMS_INTERNATIONAL_NEEDS_PLAN_ERROR, decideSmsNumberForSignedInUser } from "@/lib/phone/smsRegion"
 import { maskPhonesInText } from "@/lib/sms/maskPhone"
 
 export const runtime = "nodejs"
@@ -26,9 +26,17 @@ export async function POST(req: Request) {
   if (!/^\+\d{10,15}$/.test(phone)) {
     return NextResponse.json({ error: "INVALID_PHONE", message: "Please enter a valid phone number with country code." }, { status: 400 })
   }
-  // US and Canada only — checked before the number is written to the profile or texted.
-  if (!isSmsAllowedNumber(phone)) {
-    return NextResponse.json({ error: SMS_REGION_ERROR, message: SMS_REGION_MESSAGE }, { status: 400 })
+  // US and Canada always; a country in SMS_INTERNATIONAL_COUNTRY_CODES only for an active paid
+  // subscriber (lib/phone/smsRegion). Checked before the number is written to the profile or texted.
+  const region = await decideSmsNumberForSignedInUser(phone, {
+    isPaid: async () => {
+      const { EntitlementResolver } = await import("@/lib/subscription/EntitlementResolver")
+      return (await new EntitlementResolver().resolveForUser(userId)).hasAccess
+    },
+  })
+  if (!region.allowed) {
+    const status = region.error === SMS_INTERNATIONAL_NEEDS_PLAN_ERROR ? 403 : 400
+    return NextResponse.json({ error: region.error, message: region.message }, { status })
   }
 
   // Guard: reject if the normalised phone already belongs to a *different* user.

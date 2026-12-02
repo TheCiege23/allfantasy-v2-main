@@ -26,6 +26,7 @@ const RULES: GuillotineRules = {
   bestBall: false,
   periodWeeks: 1,
   chopScoring: 'points',
+  byeDay: false,
   chopListOrder: 'chop_top',
   freeAgencyFromWeek: null,
   tradesAllowed: false,

@@ -2,7 +2,7 @@
 /**
  * Before the draft, League Settings opens with "Set up your league in 5 decisions": teams, roster,
  * scoring, draft and waivers, one at a time, each with the league's current answer. "Keep this"
- * moves on, "Change it" opens the same editor the settings row opens.
+ * moves on, "Change it" opens that decision's editor right under the card, in the Settings hub.
  */
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -11,7 +11,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { buildLeagueSettingsHome, type SettingsHomeSection } from '@/lib/league-settings-home/buildLeagueSettingsHome'
 import { buildSetupDecisions, nextSetupDecision, readSetupProgress } from '@/lib/league-settings-home/setupDecisions'
 import { SetupDecisionsCard } from '@/components/league-settings/home/SetupDecisionsCard'
-import { LeagueSettingsHome } from '@/components/league-settings/home/LeagueSettingsHome'
+import { HubSetupDecisions } from '@/components/league-settings/home/HubSetupDecisions'
 
 function sections(canEdit = true, over: { rosterSlots?: Record<string, number> | null } = {}): SettingsHomeSection[] {
   return buildLeagueSettingsHome({
@@ -34,6 +34,14 @@ function sections(canEdit = true, over: { rosterSlots?: Record<string, number> |
     inviteUrl: null,
   } as never)
 }
+
+const hookSections = vi.hoisted(() => ({ current: [] as unknown[] }))
+vi.mock('@/components/league-settings/home/useLeagueSettingsHomeSections', () => ({
+  useLeagueSettingsHomeSections: () => ({ sections: hookSections.current, reload: () => {} }),
+}))
+vi.mock('@/components/league-settings/hub/InlineSettingsEditor', () => ({
+  InlineSettingsEditor: ({ panel }: { panel: string }) => <p data-testid="setup-editor-body">editor {panel}</p>,
+}))
 
 beforeEach(() => window.localStorage.clear())
 afterEach(() => cleanup())
@@ -117,18 +125,14 @@ describe('SetupDecisionsCard', () => {
   })
 })
 
-describe('on the League Settings list', () => {
-  it('"Change it" opens the same sub-page the settings row opens', () => {
-    const s = sections()
-    render(
-      <LeagueSettingsHome
-        sections={s}
-        canEdit
-        renderSubPage={(id) => ({ title: `Editor ${id}`, content: <p>editor body {id}</p> })}
-        header={(open) => <SetupDecisionsCard leagueId="L1" decisions={buildSetupDecisions(s)} onOpen={open} />}
-      />,
-    )
+describe('in the Settings hub (2026-12-02)', () => {
+  it('"Change it" opens that decision\'s editor right under the card, and Done closes it', () => {
+    hookSections.current = sections()
+    render(<HubSetupDecisions ctx={{ league: { id: 'L1' } } as never} />)
     fireEvent.click(screen.getByTestId('lsh-setup-change'))
-    expect(screen.getByTestId('league-settings-subpage').getAttribute('data-subpage')).toBe('general')
+    expect(screen.getByTestId('hub-setup-editor').getAttribute('data-panel')).toBe('general')
+    expect(screen.getByTestId('setup-editor-body').textContent).toBe('editor general')
+    fireEvent.click(screen.getByTestId('hub-setup-editor-done'))
+    expect(screen.queryByTestId('hub-setup-editor')).toBeNull()
   })
 })

@@ -30,6 +30,7 @@ import { soccerPipelineToPrismaVariant } from '@/lib/redraft-creation/create-red
 import { getGuillotineSportConfig } from '@/lib/guillotine/sportConfig'
 import { guillotineCalendarFit, planGuillotineChopSchedule } from '@/lib/guillotine/calendarFit'
 import { PERIOD_WEEKS_KEY, readPeriodWeeks, supportsTwoWeekPeriods } from '@/lib/guillotine/eliminationPeriods'
+import { BYE_DAY_KEY, byeDaySettingFor, supportsByeDay } from '@/lib/guillotine/byeDay'
 import { ADVANCED_KEY, readAdvanced } from '@/lib/guillotine/chopSchedule'
 import type { PresetEngineOutput } from '@/lib/league-creation/canonical/types'
 import type { ValidatedCreateLeagueBody } from '@/lib/league-creation/canonical/validateCreateLeague'
@@ -591,6 +592,12 @@ export async function createCanonicalLeagueInTransaction(
   // Guilly: two-week elimination periods (lib/guillotine/eliminationPeriods.ts), any sport. Anything else is
   // refused by validateCreateLeague; the default (no key) is one week.
   if (isGuillotine && supportsTwoWeekPeriods(sport) && body.conceptSetup?.guillotinePeriodWeeks === 2) mergedSettings[PERIOD_WEEKS_KEY] = 2
+  // The bye day (lib/guillotine/byeDay.ts): on by default for a Guilly league in a sport with several games a week,
+  // so the chop lands on a day that counts for no one and the chopped players are claimed before the next game.
+  // The setup may turn it off; the commissioner can change it on the League rules page until the first chop.
+  if (isGuillotine && supportsByeDay(sport)) {
+    mergedSettings[BYE_DAY_KEY] = byeDaySettingFor(body.conceptSetup?.guillotineByeDay !== false, 1)
+  }
   const guillotineProfile = isGuillotine ? getGuillotineSportConfig(sport) : undefined
   /*
    * 🛑 A LARGE GUILLY COULD NOT FINISH. The config below is one chop a week from week 1 to the sport's

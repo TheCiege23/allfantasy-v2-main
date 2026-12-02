@@ -39,6 +39,7 @@ import {
 import type { NotificationCategoryId } from '@/lib/notification-settings/types'
 import type { TaskCard } from '@/lib/core-app/commissioner/tasks'
 import type { ConnectedGroup } from '@/lib/league/connectedLeagues'
+import { SettingsSaveScope, confirmDiscardIfDirty, useSaveScopeHandleRef } from '@/components/league-settings/home/SettingsSaveScope'
 import type { CorrectionWeek } from '@/lib/league-settings-hub/recordBookModel'
 import { sportCopy, sportDisplayName } from '@/lib/league-settings-hub/sportProfile'
 
@@ -188,7 +189,13 @@ export type HubInlineEditor = {
   onClosed?: () => void
 }
 type InlineOpen = { panel: string; card: string; tab?: HubTabId }
-type InlineState = { editor: HubInlineEditor; open: InlineOpen | null; close: () => void }
+type InlineState = {
+  editor: HubInlineEditor
+  open: InlineOpen | null
+  close: () => void
+  /** The open editor's save scope reports in here, so Done / another Edit / a tab switch can ask about unsaved edits. */
+  onScopeReady: ReturnType<typeof useSaveScopeHandleRef>['onReady']
+}
 const HubInline = createContext<InlineState | null>(null)
 /**
  * Redraft's Sleeper layout (2026-11-28): Commissioner Hub in Sleeper's order, every card open, the league-ending
@@ -241,9 +248,18 @@ function InlineSlot({ card }: { card: string }) {
         </button>
       </div>
       <div className="af-lsh-editor-body">
-        <InlineEditorBoundary key={open.panel} message={t('This editor could not load. Close it and try again.')}>
-          {inline.editor.render(open.panel)}
-        </InlineEditorBoundary>
+        {/*
+          One save scope per open editor (2026-12-02), as the old settings page had: edits collect in the shared
+          "Unsaved changes · Discard · Save changes" bar, the browser asks before a reload drops them, and Done asks
+          too. `af-core` styles the bar; `af-lsh-core-host` gives it the hub's colours.
+        */}
+        <div className="af-core af-lsh-core-host">
+          <SettingsSaveScope key={`${open.card}:${open.panel}`} onReady={inline.onScopeReady}>
+            <InlineEditorBoundary key={open.panel} message={t('This editor could not load. Close it and try again.')}>
+              {inline.editor.render(open.panel)}
+            </InlineEditorBoundary>
+          </SettingsSaveScope>
+        </div>
       </div>
     </div>
   )
@@ -336,10 +352,17 @@ export function LeagueSettingsHubView({
   const sleeper = sleeperLayout ?? inlineEditor != null
   const onClosedRef = useRef(inlineEditor?.onClosed)
   onClosedRef.current = inlineEditor?.onClosed
+  // The open editor's save scope, and whether leaving it may drop edits ("You have unsaved changes…").
+  const editorScope = useSaveScopeHandleRef()
+  const inlineOpenRef = useRef(inlineOpen)
+  inlineOpenRef.current = inlineOpen
+  const mayLeaveEditor = useMemo(() => () => !inlineOpenRef.current || confirmDiscardIfDirty(editorScope.ref.current), [editorScope.ref])
   const closeInline = useMemo(() => () => {
+    if (!mayLeaveEditor()) return
+    editorScope.ref.current = null
     setInlineOpen(null)
     onClosedRef.current?.()
-  }, [])
+  }, [mayLeaveEditor, editorScope.ref])
   const viewCb = useMemo<HubCallbacks>(() => {
     if (!inlineEditor) return cb
     return {
@@ -347,16 +370,23 @@ export function LeagueSettingsHubView({
       onOpenEditor: (panel: string) => {
         const card = pressedIn.current?.closest?.('section.af-lsh-card')?.id?.replace(/^af-lsh-/, '') ?? null
         if (card && inlineEditor.canInline(panel)) {
-          setInlineOpen((cur) => (cur && cur.panel === panel && cur.card === card ? null : { panel, card }))
+          const cur = inlineOpenRef.current
+          if (cur && cur.panel === panel && cur.card === card) {
+            closeInline()
+            return
+          }
+          if (!mayLeaveEditor()) return
+          editorScope.ref.current = null
+          setInlineOpen({ panel, card })
           return
         }
         cb.onOpenEditor(panel)
       },
     }
-  }, [cb, inlineEditor])
+  }, [cb, inlineEditor, closeInline, mayLeaveEditor, editorScope.ref])
   const inlineState = useMemo<InlineState | null>(
-    () => (inlineEditor ? { editor: inlineEditor, open: inlineOpen, close: closeInline } : null),
-    [inlineEditor, inlineOpen, closeInline],
+    () => (inlineEditor ? { editor: inlineEditor, open: inlineOpen, close: closeInline, onScopeReady: editorScope.onReady } : null),
+    [inlineEditor, inlineOpen, closeInline, editorScope.onReady],
   )
 
   return (
@@ -399,7 +429,12 @@ export function LeagueSettingsHubView({
             aria-selected={tab === tb.id}
             aria-controls="af-lsh-panel"
             className="af-lsh-tab"
-            onClick={() => { setTab(tb.id); onTabChange?.(tb.id) }}
+            onClick={() => {
+              // Switching tabs closes the open editor: ask first if it has unsaved edits.
+              if (tb.id !== tab && !mayLeaveEditor()) return
+              setTab(tb.id)
+              onTabChange?.(tb.id)
+            }}
             data-testid={`league-settings-hub-tab-${tb.id}`}
             aria-label={t(tb.label)}
           >

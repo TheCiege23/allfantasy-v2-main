@@ -86,11 +86,13 @@ function TradeSides({ move }: { move: LeagueMove }) {
     sides.set(key, [...(sides.get(key) ?? []), a])
   }
   return (
-    <div className="grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))' }}>
+    // Side by side on a phone too, as the Trades screen draws a trade (polish pass, 2026-12-02: two stacked boxes made
+    // one trade ~280px tall).
+    <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}>
       {[...sides.entries()].map(([team, players]) => (
-        <div key={team} className="flex flex-col gap-2 rounded-xl p-3" style={{ background: T.surface2 }}>
-          <span className="text-[12px] font-bold uppercase tracking-[0.08em]" style={{ color: T.muted }}>
-            {team === 'Moved' ? 'Moved' : `${team} receives`}
+        <div key={team} className="flex min-w-0 flex-col gap-1.5 rounded-xl p-2.5" style={{ background: T.surface2 }}>
+          <span className="text-[11px] font-bold uppercase tracking-[0.06em] [overflow-wrap:anywhere]" style={{ color: T.muted }}>
+            {team === 'Moved' ? 'Moved' : `${team} gets`}
           </span>
           {players.map((p) => (
             <div key={p.id} className="flex items-center gap-2.5">
@@ -239,7 +241,8 @@ export function LeagueActivityTab({ leagueId }: { leagueId: string }) {
                       </span>
                     )}
                     <span className="min-w-0">
-                      <span className="block truncate text-[15px] font-bold" style={{ color: T.text }}>{who}</span>
+                      {/* A trade's two team names wrap rather than cut ("Second Half Surge ⇄ Late R…"). */}
+                      <span className={`block text-[15px] font-bold ${m.kind === 'trade' ? '' : 'truncate'}`} style={{ color: T.text }}>{who}</span>
                       <span className="block text-[13px]" style={{ color: T.muted }}>
                         {paired && m.league ? <span data-testid="league-activity-item-league">{m.league.label} · {m.league.name} · </span> : null}
                         {when(m.occurredAt)}

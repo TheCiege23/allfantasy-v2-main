@@ -39,6 +39,7 @@ import { firstChopWeekAfterDraft } from '@/lib/guillotine/draftWeekFloor'
 import { recordGuillotineCorrectionBaseline } from '@/lib/guillotine/statCorrectionHandler'
 import { periodEndWeek, previousPeriodEnd, readPeriodWeeks, weeksInPeriod } from '@/lib/guillotine/eliminationPeriods'
 import { rotoChopCategories, rotoPeriodTotals } from '@/lib/guillotine/rotoChop'
+import { BYE_DAY_MAX_CORRECTION_HOURS, weekHasByeDay } from '@/lib/guillotine/byeDay'
 import { accumulateTeamTotals, type TeamStatTotals } from '@/lib/category-scoring'
 
 export type NativeGuillotineOutcome =
@@ -176,10 +177,28 @@ export async function runNativeGuillotineWeek(
   const lastStart = sealed.slate?.lastStartTime ?? (await lastKickoff(season, week, now))
   if (!lastStart) return { ...base, outcome: 'waiting', week, reason: 'period_end_unknown' }
   const periodEndedAt = new Date(lastStart)
+  /*
+   * 🛑 A BYE DAY FOLLOWS THIS CHOP (./byeDay.ts): the chop must land ON the bye day, so managers can bid on the
+   * chopped players all day and the claims settle the next morning. The week seals ~12h after its last start; the
+   * stat-correction wait is capped to that, so the chop lands the morning of the bye day instead of that night.
+   * A correction after the chop still updates the scores (./statCorrectionHandler.ts); it never reverses the chop.
+   */
+  const byeNext =
+    config.correctionWindow !== 'immediate' &&
+    weekHasByeDay({
+      settings: endgameLeague?.settings,
+      sport: seasonSportToLeagueSport(season.sport),
+      week: week + 1,
+      startWeek,
+      endWeek: config.eliminationEndWeek ?? null,
+      periodWeeks,
+    })
   const pastCutoff = isPastCorrectionCutoff({
-    correctionWindow: config.correctionWindow,
+    correctionWindow: byeNext ? 'after_stat_corrections' : config.correctionWindow,
     periodEndedAt,
-    statCorrectionHours: config.statCorrectionHours,
+    statCorrectionHours: byeNext
+      ? Math.min(config.statCorrectionHours ?? BYE_DAY_MAX_CORRECTION_HOURS, BYE_DAY_MAX_CORRECTION_HOURS)
+      : config.statCorrectionHours,
     customCutoffDayOfWeek: config.customCutoffDayOfWeek,
     customCutoffTimeUtc: config.customCutoffTimeUtc,
     now,

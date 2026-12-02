@@ -1,7 +1,7 @@
 /**
  * The native trade builder is three steps, the shape of Sleeper's (owner ask, 2026-11-26):
  *   1. pick a partner — Chimmy's suggested partners on top, then every manager as a tappable row;
- *   2. add assets — both rosters side by side as player and pick tiles, with a live Receives / Sends
+ *   2. add assets — both rosters side by side as player and pick tiles, with a live Gets / Gives
  *      summary that can take an asset back out;
  *   3. review — the same summary, the grade, an expiry and a "send a DM" switch, then send.
  * The submit body is the one the trades route has always taken; nothing about the server changed.
@@ -132,8 +132,11 @@ describe('step 2 — add assets', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Jahmyr Gibbs/ }))
     fireEvent.click(screen.getByRole('button', { name: /^Puka Nacua/ }))
     const [you, goons] = screen.getAllByTestId('propose-trade-review-team')
-    expect(you!.textContent).toMatch(/Receives.*Puka Nacua.*From Gridiron Goons.*Sends.*Jahmyr Gibbs.*To Gridiron Goons/)
-    expect(goons!.textContent).toMatch(/Receives.*Jahmyr Gibbs.*From You/)
+    // Two teams: the partner's block is the viewer's mirrored, so a phone hides it (2026-12-02).
+    expect(you!.hasAttribute('data-mirror')).toBe(false)
+    expect(goons!.getAttribute('data-mirror')).toBe('true')
+    expect(you!.textContent).toMatch(/Gets.*Puka Nacua.*From Gridiron Goons.*Gives.*Jahmyr Gibbs.*To Gridiron Goons/)
+    expect(goons!.textContent).toMatch(/Gets.*Jahmyr Gibbs.*From You/)
     expect(note()).toBe('You send 1 · You get 1')
     expect(next().disabled).toBe(false)
     fireEvent.click(within(you!).getByRole('button', { name: 'Remove Jahmyr Gibbs' }))
@@ -164,8 +167,8 @@ describe('step 2 — add assets', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Puka Nacua/ }))
     expect(next().disabled).toBe(false)
     const [, goons, taco] = screen.getAllByTestId('propose-trade-review-team')
-    expect(goons!.textContent).toMatch(/Sends.*Puka Nacua.*To You/)
-    expect(taco!.textContent).toMatch(/Receives.*Jahmyr Gibbs.*From You/)
+    expect(goons!.textContent).toMatch(/Gives.*Puka Nacua.*To You/)
+    expect(taco!.textContent).toMatch(/Gets.*Jahmyr Gibbs.*From You/)
     fireEvent.click(gibbs())
     expect(gibbs().getAttribute('aria-pressed')).toBe('false')
   })
