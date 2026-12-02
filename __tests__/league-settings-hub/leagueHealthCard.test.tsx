@@ -36,13 +36,20 @@ function summary(over: Partial<CommishHealthSummary> = {}): CommishHealthSummary
 
 let routes: Record<string, unknown>
 const calls: string[] = []
+const posts: Array<{ url: string; rosterIds: string[] }> = []
 
 beforeEach(() => {
   calls.length = 0
+  posts.length = 0
   routes = {}
-  vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+  vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const url = String(input)
     calls.push(url)
+    if (init?.method === 'POST') {
+      const ids = (JSON.parse(String(init.body)) as { rosterIds: string[] }).rosterIds
+      posts.push({ url, rosterIds: ids })
+      return { ok: true, status: 200, json: async () => ({ sent: ids.length, alreadyNudged: 0, unreachable: 0 }) }
+    }
     const hit = Object.keys(routes).find((k) => url.split('?')[0].endsWith(k))
     if (!hit) return { ok: false, status: 404, json: async () => ({}) }
     return { ok: true, status: 200, json: async () => routes[hit] }
@@ -242,5 +249,93 @@ describe('the data behind it', () => {
     const extras = readFileSync(resolve(process.cwd(), 'components/league-settings/hub/CommissionerHubExtras.tsx'), 'utf8')
     expect(extras).toMatch(/<LeagueHealthCard leagueId=\{leagueId\} imported onOpenTab=\{onOpenTab\} \/>/)
     expect(extras).not.toMatch(/<CommissionerPulse/)
+  })
+})
+
+describe('trend, why and nudges (2026-12-02)', () => {
+  const withExtras = (over: Record<string, unknown> = {}) => {
+    const base = summary()
+    return {
+      ...base,
+      score: {
+        ...(base.score as object),
+        history: [58, 61, 66],
+        change: { change: 6, days: 7 },
+        why: {
+          activity: [{ text: '10 of 12 managers active.', tone: 'info' }, { text: '0 chat messages in the last 7 days.', tone: 'info' }],
+          fairness: [{ text: 'Trades go through without a review.', tone: 'info' }],
+        },
+      },
+      managers: [
+        { rosterId: 'r1', name: 'Taco Tuesday', initials: 'TT', status: 'inactive', issues: ['No roster move in 19 days'], emptyStarters: 0, nudge: 'available' },
+        { rosterId: 'r2', name: 'Slow Joe', initials: 'SJ', status: 'at_risk', issues: ['No roster move in 9 days'], emptyStarters: 0, nudge: 'available' },
+        { rosterId: 'r3', name: 'Done Today', initials: 'DT', status: 'at_risk', issues: ['No roster move in 5 days'], emptyStarters: 0, nudge: 'sent' },
+      ],
+      ...over,
+    }
+  }
+
+  it('the trend line and "↑6 since last week"', async () => {
+    routes['/health-summary'] = withExtras()
+    routes['/weekly-checklist'] = checklist()
+    render(<LeagueHealthCard leagueId="lg1" />)
+    await waitFor(() => expect(screen.getByTestId('hub-health-change').textContent).toBe('↑6 since last week'))
+    expect(screen.getByTestId('hub-health-change').getAttribute('data-dir')).toBe('up')
+    expect(screen.getByRole('img', { name: 'Health trend from 58 to 82' })).toBeTruthy()
+  })
+
+  it('the first week says the trend starts next week, instead of drawing nothing', async () => {
+    routes['/health-summary'] = summary()
+    routes['/weekly-checklist'] = checklist()
+    render(<LeagueHealthCard leagueId="lg1" />)
+    await waitFor(() => expect(screen.getByTestId('hub-health-trend-soon')).toBeTruthy())
+  })
+
+  it('tapping a bar shows why; a bar with no facts is not a button you can open', async () => {
+    routes['/health-summary'] = withExtras()
+    routes['/weekly-checklist'] = checklist()
+    render(<LeagueHealthCard leagueId="lg1" />)
+    const activity = await screen.findByTestId('hub-health-why-activity')
+    expect(activity.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(activity)
+    expect(activity.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByTestId('hub-health-facts-activity').textContent).toContain('0 chat messages in the last 7 days.')
+    fireEvent.click(screen.getByTestId('hub-health-why-fairness'))
+    expect(screen.queryByTestId('hub-health-facts-activity')).toBeNull()
+    expect(screen.getByTestId('hub-health-facts-fairness')).toBeTruthy()
+    expect((screen.getByTestId('hub-health-why-sustainability') as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('Nudge one manager; it then reads "Nudged today"', async () => {
+    routes['/health-summary'] = withExtras()
+    routes['/weekly-checklist'] = checklist()
+    render(<LeagueHealthCard leagueId="lg1" />)
+    await waitFor(() => expect(screen.getAllByTestId('hub-health-manager').length).toBe(3))
+    fireEvent.click(screen.getAllByTestId('hub-health-nudge')[0])
+    await waitFor(() => expect(posts).toEqual([{ url: '/api/commissioner/leagues/lg1/health-summary', rosterIds: ['r1'] }]))
+    await waitFor(() => expect(screen.getByTestId('hub-health-nudge-note').textContent).toBe('Nudged 1 manager. They got a notification.'))
+    const [taco, , done] = screen.getAllByTestId('hub-health-manager')
+    expect(taco.querySelector('[data-testid=hub-health-nudged]')).toBeTruthy()
+    expect(done.querySelector('[data-testid=hub-health-nudged]')).toBeTruthy()
+  })
+
+  it('Nudge all sends every manager who can still be nudged, in one request', async () => {
+    routes['/health-summary'] = withExtras()
+    routes['/weekly-checklist'] = checklist()
+    render(<LeagueHealthCard leagueId="lg1" />)
+    const all = await screen.findByTestId('hub-health-nudge-all')
+    expect(all.textContent).toBe('Nudge all (2)')
+    fireEvent.click(all)
+    await waitFor(() => expect(posts).toEqual([{ url: '/api/commissioner/leagues/lg1/health-summary', rosterIds: ['r1', 'r2'] }]))
+    await waitFor(() => expect(screen.queryByTestId('hub-health-nudge-all')).toBeNull())
+  })
+
+  it('an imported league has no nudges: Message instead', async () => {
+    routes['/health-summary'] = summary({ source: { kind: 'imported', platform: 'sleeper', syncedAt: null } })
+    render(<LeagueHealthCard leagueId="lg1" imported onOpenTab={() => {}} />)
+    await waitFor(() => expect(screen.getAllByTestId('hub-health-manager').length).toBe(2))
+    expect(screen.queryByTestId('hub-health-nudge')).toBeNull()
+    expect(screen.queryByTestId('hub-health-nudge-all')).toBeNull()
+    expect(screen.getAllByTestId('hub-health-message').length).toBe(2)
   })
 })

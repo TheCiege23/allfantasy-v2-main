@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
   session: vi.fn(), access: vi.fn(), isG: vi.fn(), config: vi.fn(), summary: vi.fn(), escapes: vi.fn(),
-  week: vi.fn(), roster: vi.fn(), home: vi.fn(), watch: vi.fn(), commish: vi.fn(),
+  week: vi.fn(), roster: vi.fn(), home: vi.fn(), watch: vi.fn(), commish: vi.fn(), plan: vi.fn(), field: vi.fn(),
 }))
 
 vi.mock('next-auth', () => ({ getServerSession: h.session }))
@@ -19,7 +19,8 @@ vi.mock('@/lib/guillotine/GuillotineWeeklySummaryService', () => ({ buildWeeklyS
 vi.mock('@/lib/share/guillotineEscape', () => ({ getGuillotineEscapesForUser: h.escapes }))
 vi.mock('@/lib/league-specialty/guillotineHome', () => ({ buildGuillotineHomeExtras: h.home }))
 vi.mock('@/lib/guillotine/guillotineCurrentWeek', () => ({ resolveGuillotineCurrentWeek: h.week, resolveGuillotineLiveWeek: h.week, resolveGuillotineCalendarWeek: vi.fn(async () => null), findViewerRosterId: h.roster }))
-vi.mock('@/lib/guillotine/chopWatchLoad', () => ({ loadChopWatch: h.watch }))
+vi.mock('@/lib/guillotine/chopWatchLoad', () => ({ loadChopWatch: h.watch, loadChopPlan: h.plan }))
+vi.mock('@/lib/guillotine/guillotineField', () => ({ loadGuillotineField: h.field }))
 vi.mock('@/lib/commissioner/permissions', () => ({ isCommissioner: h.commish, assertCommissioner: vi.fn() }))
 vi.mock('@/lib/guillotine/guillotineAdvancedSettings', () => ({ readGuillotineAdvanced: vi.fn(async () => null), saveGuillotineAdvanced: vi.fn() }))
 // Last words are read by the summary too (lib/guillotine/lastWordsStore.ts); not what this file tests.
@@ -53,6 +54,8 @@ beforeEach(() => {
   h.roster.mockResolvedValue('a')
   h.home.mockResolvedValue({ scores: { a: 999 }, chopped: [], aliveCount: 2 })
   h.commish.mockResolvedValue(false)
+  h.plan.mockResolvedValue(null)
+  h.field.mockResolvedValue([{ rosterId: 'a', displayName: 'A' }, { rosterId: 'b', displayName: 'B' }])
 })
 
 describe('GET summary — Chop Watch', () => {
@@ -66,17 +69,31 @@ describe('GET summary — Chop Watch', () => {
     expect(body.chopWatch).toEqual({ live: true, week: 7, chopCount: 2, chopLine: 71.4 })
   })
 
-  it('no watch: the summary is exactly as before', async () => {
+  it('🛑 no watch in the week being played: last week\'s tiers are NOT served, the field is listed level', async () => {
+    // The summary's own tiers rank last week's season totals with one team always in the chop zone; served
+    // in a no-chop week or before the first score, they told a team it was on the block when nobody could be.
     h.watch.mockResolvedValue(null)
+    h.plan.mockResolvedValue({ week: 7, chopCount: 0 })
     const body = await (await call()).json()
-    expect(body.dangerTiers).toEqual(OLD_TIERS)
+    expect(body.dangerTiers).toEqual([])
+    expect(body.field).toEqual([{ rosterId: 'a', displayName: 'A' }, { rosterId: 'b', displayName: 'B' }])
     expect(body.home.scores).toEqual({ a: 999 })
     expect(body.chopWatch).toBeNull()
+    expect(body.chopPlan).toEqual({ week: 7, chopCount: 0 })
+  })
+
+  it('a double-chop week before the first score says two teams go, from the schedule', async () => {
+    h.watch.mockResolvedValue(null)
+    h.plan.mockResolvedValue({ week: 7, chopCount: 2 })
+    const body = await (await call()).json()
+    expect(h.plan).toHaveBeenCalledWith('lg1', 7)
+    expect(body.chopPlan).toEqual({ week: 7, chopCount: 2 })
   })
 
   it('a past week is not rebuilt: its chop already settled it', async () => {
     const body = await (await call('?week=5')).json()
     expect(h.watch).not.toHaveBeenCalled()
+    expect(h.plan).not.toHaveBeenCalled()
     expect(body.dangerTiers).toEqual(OLD_TIERS)
   })
 
