@@ -8,12 +8,11 @@
  */
 import React from 'react'
 import { readFileSync } from 'node:fs'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { buildNativeLeagueNavigation, nativeNavLeafIds, nativeNavTabFor } from '@/lib/league/nativeLeagueNavigation'
 import { dynastyFormatCard } from '@/lib/core-app/commissioner/formatCards'
-import { buildLeagueSettingsHome, type BuildSettingsHomeInput } from '@/lib/league-settings-home/buildLeagueSettingsHome'
-import { CommissionerCenter } from '@/components/league-settings/home/CommissionerCenter'
+import { dynastyToolLinks } from '@/components/league-settings/hub/LeagueSettingsHubView'
 
 const tabsOf = (ids: string[]) => ids.map((id) => ({ id, label: id === 'war_room' ? 'AF Legacy' : id }))
 const BASE = ['native_home', 'draft', 'roster', 'matchups', 'players', 'trades', 'standings', 'war_room', 'settings', 'commissioner']
@@ -59,47 +58,21 @@ describe('Commissioner Hub: the dynasty card links the tools', () => {
   })
 })
 
-describe('Commissioner tools (what a native commissioner actually reaches)', () => {
-  const input: BuildSettingsHomeInput = {
-    league: { id: 'lg1', name: 'Dyn', sport: 'NHL', leagueSize: 4, leagueVariant: null, settings: {} },
-    teams: [],
-    canEdit: true,
-    formatLabel: 'Dynasty',
-    scoringLabel: 'Points',
-    rosterSlots: { C: 2 },
-    draft: { dateIso: null, type: 'snake', rounds: 27, timerSeconds: 90, autostart: false },
-    guillotine: null,
-    inviteUrl: null,
-  }
-  const renderCenter = (dynastyTools: boolean) =>
-    render(
-      <CommissionerCenter
-        leagueId="lg1"
-        leagueName="Dyn"
-        sections={buildLeagueSettingsHome(input)}
-        renderSubPage={vi.fn(() => null) as never}
-        inSeason={false}
-        managers={{ joined: 4, total: 4, inviteUrl: null }}
-        dynastyTools={dynastyTools}
-      />,
-    )
-
-  it('a dynasty league gets the four tools', () => {
-    renderCenter(true)
-    expect(screen.getByTestId('cc-dynasty-tool-supplemental').getAttribute('href')).toBe('/league/lg1/supplemental-draft/setup')
-    expect(screen.getByTestId('cc-dynasty-tool-dispersal').getAttribute('href')).toBe('/league/lg1/dispersal-draft/setup')
-    expect(screen.getByTestId('cc-dynasty-tool-warRoom').getAttribute('href')).toBe('/league/lg1?view=war_room')
-    expect(screen.getByTestId('cc-dynasty-tool-health').getAttribute('href')).toBe('/core/commissioner?league=lg1&workspace=activity#ch-health')
+describe('Settings › Commissioner Hub › Dynasty tools (what a native commissioner actually reaches)', () => {
+  // The old Commissioner center carried these until 2026-12-02; the hub's Dynasty tools card does now.
+  it('links the four tools', () => {
+    expect(dynastyToolLinks('lg1').map((l) => [l.testid, l.href])).toEqual([
+      ['hub-dynasty-supplemental', '/league/lg1/supplemental-draft/setup'],
+      ['hub-dynasty-dispersal', '/league/lg1/dispersal-draft/setup'],
+      ['hub-dynasty-war-room', '/league/lg1?view=war_room'],
+      ['hub-dynasty-health', '/core/commissioner?league=lg1&workspace=activity#ch-health'],
+    ])
   })
 
-  it('any other league does not', () => {
-    renderCenter(false)
-    expect(screen.queryByTestId('cc-dynasty-tools')).toBeNull()
-  })
-
-  it('the settings page passes it for a dynasty-family league', () => {
-    const src = readFileSync('components/league-settings/home/LeagueSettingsHomeContainer.tsx', 'utf8')
-    expect(src).toMatch(/^\s*dynastyTools=\{isLeagueEligibleForDispersalDraft\(/m)
+  it('the hub turns the card on for a dynasty-family league, by the dispersal-draft rule', () => {
+    const src = readFileSync('components/league-settings/hub/LeagueSettingsHub.tsx', 'utf8')
+    expect(src).toMatch(/return isLeagueEligibleForDispersalDraft\(\{/)
+    expect(src).toMatch(/dynastyTools: canEdit && native && dynastyTools,/)
   })
 })
 
