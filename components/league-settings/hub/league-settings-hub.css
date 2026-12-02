@@ -455,3 +455,5 @@
 /* The 5-decisions card with its editor open under it (2026-12-01). */
 .af-lsh-setup-stack { display: flex; flex-direction: column; gap: 10px; }
 .af-lsh-setup-stack > .af-lsh-editor { margin: 0; }
+/* The Save bar sticks to the screen bottom over the editor, so it needs an opaque ground (the bridge makes --bg transparent). */
+.af-lsh .af-core.af-lsh-core-host .lsh-footer { background: var(--lsh-card); }
