@@ -34,16 +34,17 @@ describe('SurvivorNativeHome', () => {
     expect(screen.getAllByText(/Monday, Oct 19, 8:00 PM ET/).length).toBeGreaterThan(0)
     expect(screen.getByTestId('seat-tracker')).toBeTruthy()
     expect(screen.getByTestId('setup-checklist')).toBeTruthy()
-    expect(screen.getByTestId('survivor-home-commissioner-hub').getAttribute('href')).toBe('/survivor/L1/commissioner')
+    // The one Commissioner Hub every format shares (2026-12-02); its Survivor card leads into the island's tools.
+    expect(screen.getByTestId('survivor-home-commissioner-hub').getAttribute('href')).toBe('/league/L1?view=commissioner')
     expect(screen.getByRole('link', { name: /Enter the draft room/ }).getAttribute('href')).toBe('/league/L1/draft')
   })
 
-  it('in season links the season story, and sends the commissioner to the Survivor settings screen', async () => {
+  it('in season links the season story, and sends the commissioner to the Survivor rules on the league Settings page', async () => {
     mockSummary({ ...base, currentWeek: 3, tribes: [{ id: 'a', name: 'Koa', slotIndex: 0, members: [{ rosterId: 'r0', isLeader: true }] }], council: null, rosterDisplayNames: { r0: 'Me' } })
     const { unmount } = render(<SurvivorNativeHome {...props} isCommissioner />)
     await waitFor(() => expect(screen.getByTestId('survivor-home-season-story')).toBeTruthy())
     expect(screen.getByTestId('survivor-home-season-story').getAttribute('href')).toBe('/survivor/L1/story')
-    expect(screen.getByTestId('survivor-home-settings').getAttribute('href')).toBe('/survivor/L1/settings')
+    expect(screen.getByTestId('survivor-home-settings').getAttribute('href')).toBe('/league/L1?view=settings&settingsPanel=survivor-rules')
     unmount()
     render(<SurvivorNativeHome {...props} isCommissioner={false} />)
     await waitFor(() => expect(screen.getByTestId('survivor-home-season-story')).toBeTruthy())

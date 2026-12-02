@@ -60,12 +60,12 @@ describe('Commissioner Hub: the dynasty card links the tools', () => {
 
 describe('Settings › Commissioner Hub › Dynasty tools (what a native commissioner actually reaches)', () => {
   // The old Commissioner center carried these until 2026-12-02; the hub's Dynasty tools card does now.
-  it('links the four tools', () => {
+  // "League health" left this card 2026-12-02: the meter leads the same Commissioner Hub tab.
+  it('links the three tools', () => {
     expect(dynastyToolLinks('lg1').map((l) => [l.testid, l.href])).toEqual([
       ['hub-dynasty-supplemental', '/league/lg1/supplemental-draft/setup'],
       ['hub-dynasty-dispersal', '/league/lg1/dispersal-draft/setup'],
       ['hub-dynasty-war-room', '/league/lg1?view=war_room'],
-      ['hub-dynasty-health', '/core/commissioner?league=lg1&workspace=activity#ch-health'],
     ])
   })
 

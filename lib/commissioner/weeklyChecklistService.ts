@@ -48,6 +48,21 @@ export function checklistFormat(league: FormatFields): ChecklistFormat | null {
   return 'redraft'
 }
 
+/**
+ * Is this AllFantasy league's season running (2026-12-02, league health)? The same test the checklist applies
+ * below: the latest `RedraftSeason` is active / in season / in playoffs and past week 0. Anything else, a league
+ * before its first draft or between seasons, is `not_in_season`: no lineups to set and no moves expected, so a
+ * manager's quiet roster is normal and the health score's activity reading means nothing.
+ */
+export async function nativeSeasonPhase(leagueId: string): Promise<'in_season' | 'not_in_season'> {
+  const season = await prisma.redraftSeason.findFirst({
+    where: { leagueId },
+    orderBy: { season: 'desc' },
+    select: { status: true, currentWeek: true },
+  })
+  return season && RUNNING_SEASON.has(String(season.status).toLowerCase()) && season.currentWeek >= 1 ? 'in_season' : 'not_in_season'
+}
+
 export function isPlainRedraft(league: FormatFields): boolean {
   return checklistFormat(league) === 'redraft'
 }

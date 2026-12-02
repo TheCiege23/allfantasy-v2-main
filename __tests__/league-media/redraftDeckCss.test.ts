@@ -109,7 +109,7 @@ describe('deck TSX carries no hex colour', () => {
     'components/decide/LegacyHome.tsx',
     'components/decide/RedraftCommishHealth.tsx',
     'components/decide/redraftDeck.tsx',
-    'components/league-home/CommissionerOperationsWorkspace.tsx',
+    'components/league-settings/hub/CommissionerHubExtras.tsx',
   ])('%s', (p) => {
     expect(read(p).match(/#[0-9a-fA-F]{3,8}\b/g) ?? []).toEqual([])
   })

@@ -303,9 +303,23 @@ async function resolveHealth(
     synced as unknown as Parameters<typeof getCommissionerHubHealthForUser>[1],
   ).catch(() => [])
 
-  const usable = snapshots.filter(
-    (s) => syncedIds.has(s.leagueId) && s.source === 'database' && s.dataConfidence === 'high',
+  /*
+   * 🛑 THE SAME RULE AS EACH LEAGUE'S OWN METER (2026-12-02). This required `dataConfidence === 'high'` where the
+   * league's meter (lib/league-health/leagueHealthSummary.ts) publishes on resolveHubHealthScore's `!== 'low'`,
+   * so a league scored on its Commissioner Hub could be left out of this average. An AllFantasy league between
+   * seasons is left out too: its meter shows no score then (no activity to read), and averaging its near-zero
+   * activity in would drag a healthy set of leagues down every offseason.
+   */
+  const { resolveHubHealthScore } = await import('@/lib/core-app/commissioner/healthScore')
+  const { nativeSeasonPhase } = await import('@/lib/commissioner/weeklyChecklistService')
+  const nativeIds = new Set(synced.filter((l) => isNativePlatform(String(l.platform ?? ''))).map((l) => l.id))
+  const scored = snapshots.filter(
+    (s) => syncedIds.has(s.leagueId) && resolveHubHealthScore({ snapshot: s, unread: false, activityStale: false, staleDays: 0 }).available,
   )
+  const phases = await Promise.all(
+    scored.map((s) => (nativeIds.has(s.leagueId) ? nativeSeasonPhase(s.leagueId).catch(() => 'in_season' as const) : 'in_season' as const)),
+  )
+  const usable = scored.filter((_s, i) => phases[i] === 'in_season')
 
   if (usable.length === 0) {
     return {

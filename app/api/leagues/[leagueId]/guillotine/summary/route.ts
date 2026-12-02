@@ -31,6 +31,7 @@ import { getGuillotineEscapesForUser } from '@/lib/share/guillotineEscape'
 import { findViewerRosterId, resolveGuillotineCalendarWeek, resolveGuillotineLiveWeek } from '@/lib/guillotine/guillotineCurrentWeek'
 import { updateGuillotineFirstChopWeek } from '@/lib/guillotine/guillotineFirstChopWeek'
 import { buildGuillotineHomeExtras } from '@/lib/league-specialty/guillotineHome'
+import { getGuillotineSportConfig } from '@/lib/guillotine/sportConfig'
 import { readGuillotineAdvanced, saveGuillotineAdvanced } from '@/lib/guillotine/guillotineAdvancedSettings'
 import { readRosterScheduleView, saveRosterSchedule } from '@/lib/guillotine/rosterScheduleSave'
 import { loadLastWordsState, removeLastWords, saveLastWords } from '@/lib/guillotine/lastWordsStore'
@@ -41,6 +42,7 @@ import { loadChopWatch } from '@/lib/guillotine/chopWatchLoad'
 import { loadGuillotineField } from '@/lib/guillotine/guillotineField'
 import { loadSurvivalOutlook } from '@/lib/guillotine/survivalOutlookLoad'
 import { loadNextChopPickState, saveNextChopPick } from '@/lib/guillotine/nextChopPickStore'
+import { loadRedemptionView } from '@/lib/guillotine/redemptionLoad'
 import { decideCommissionerTiebreak, loadCommissionerTiebreaks } from '@/lib/guillotine/commissionerTiebreakLoad'
 import { loadChopUndoState, undoLatestChop } from '@/lib/guillotine/chopUndoService'
 import { guillotineAdvancedSnapshot, guillotineRulesSnapshot } from '@/lib/league-rules-explainer/snapshot'
@@ -53,6 +55,9 @@ import { readPeriodWeeks } from '@/lib/guillotine/eliminationPeriods'
 import { readChopListOrder } from '@/lib/guillotine/chopListOrder'
 import { countAliveTeams, readGuillotineTrades } from '@/lib/guillotine/guillotineTrades'
 import { readFreeAgencyFromWeek } from '@/lib/guillotine/freeAgencyFromWeek'
+import { guillotineByeDayKey } from '@/lib/guillotine/byeDayLoad'
+import { byeDayAwardAt } from '@/lib/guillotine/byeDay'
+import { readChopScoring } from '@/lib/guillotine/rotoChop'
 import { formatRulesLockedResponse, logFormatRulesChange } from '@/lib/league/formatRulesGuard'
 
 export const dynamic = 'force-dynamic'
@@ -179,8 +184,15 @@ export async function GET(
   const nextChopPick = await loadNextChopPickState(leagueId, myRosterId).catch(() => null)
   // Chopped managers' last words (lib/guillotine/lastWords.ts). Never fails the summary either.
   const lastWords = await loadLastWordsState(leagueId, myRosterId).catch(() => null)
+  // Redemption (lib/guillotine/redemption.ts): who is in line to come back. Null when off. Never fails the summary.
+  const redemption = await loadRedemptionView(leagueId, myRosterId).catch(() => null)
   // 2 in an MLB two-week league (lib/guillotine/eliminationPeriods.ts): the home's tiebreak copy says "last period".
-  const leagueSettings = (await (async () => prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true } }))().catch(() => null))?.settings
+  const leagueRow = await (async () => prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true, sport: true, season: true } }))().catch(() => null)
+  const leagueSettings = leagueRow?.settings
+  // This calendar week's bye day, if it opens with one (lib/guillotine/byeDay.ts): the Chop page says so on the day.
+  const byeDayKey = leagueRow?.season && calendarWeek
+    ? await guillotineByeDayKey({ leagueId, sport: leagueRow.sport, settings: leagueSettings, season: leagueRow.season, week: calendarWeek }).catch(() => null)
+    : null
   const periodWeeks = readPeriodWeeks(leagueSettings)
   // Trades (lib/guillotine/guillotineTrades.ts): shown on the home so a manager knows before making an offer.
   const tradeRules = readGuillotineTrades(leagueSettings)
@@ -191,6 +203,7 @@ export async function GET(
   return NextResponse.json({
     ...summary,
     nextChopPick,
+    redemption,
     // `canRemove`: the commissioner can take one down. The POST checks again; this only draws the button.
     lastWords: lastWords ? { ...lastWords, canRemove: canEditPaidRules !== null } : null,
     ...(watch ? { dangerTiers: watch.dangerTiers } : {}),
@@ -199,7 +212,9 @@ export async function GET(
     myRosterId,
     ...(field ? { field } : {}),
     calendarWeek,
-    ...(wantOutlook ? { outlook } : {}),
+    byeDay: byeDayKey ? { date: byeDayKey, awardAt: byeDayAwardAt(byeDayKey).toISOString() } : null,
+    // A roto chop ranks categories, not points: a fantasy-point projection would forecast the wrong race (./rotoChop.ts).
+    ...(wantOutlook ? { outlook: readChopScoring(leagueSettings) === 'roto' ? null : outlook } : {}),
     home: home && watch ? { ...home, scores: watch.scores } : home,
     config: config
       ? {
@@ -218,6 +233,11 @@ export async function GET(
           freeAgencyFromWeek: readFreeAgencyFromWeek(leagueSettings),
           // Which end of the Chop page's list the chop zone sits at (lib/guillotine/chopListOrder.ts).
           chopListOrder: readChopListOrder(leagueSettings),
+          // 'roto': the scores on the Chop page are roto totals for the period (lib/guillotine/rotoChop.ts).
+          chopScoring: readChopScoring(leagueSettings),
+          // A sport whose players play several games a week (lib/guillotine/sportConfig.ts): the Chop page then
+          // flags rivals near the line with more games left than the viewer.
+          dailyGames: getGuillotineSportConfig(String(config.sport))?.dailyGames === true,
         }
       : null,
   })

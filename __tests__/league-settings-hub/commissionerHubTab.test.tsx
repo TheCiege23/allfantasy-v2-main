@@ -152,7 +152,8 @@ describe('League Setup’s rules card follows the league type (2026-12-01)', () 
 
   it('Survivor: divisions and idols, and no playoffs', () => {
     expect(ids('survivor')).toEqual(['hub-divisions', 'hub-survivor-idols'])
-    expect(leagueRuleLinks('survivor', 'L 1').find((l) => l.testid === 'hub-survivor-idols')?.href).toBe('/survivor/L%201/settings')
+    // Opens Survivor's rules at the idols, in their card on this page (2026-12-02), instead of leaving it.
+    expect(leagueRuleLinks('survivor', 'L 1').find((l) => l.testid === 'hub-survivor-idols')).toMatchObject({ panel: 'survivor-rules:idols' })
     expect(leagueRulesTitle(leagueRuleLinks('survivor', 'L1'))).toBe('Divisions & idols')
   })
 

@@ -167,3 +167,95 @@ export async function paidInTurnSoFar(db: EventReader, leagueId: string): Promis
   }
   return counts
 }
+
+/** The event a failed payout leaves behind, until a later run makes it. */
+export const FAAB_SPLIT_PENDING_EVENT = 'faab_split_pending'
+
+export type PendingFaabPayout = {
+  key: string
+  weekOrPeriod: number
+  choppedRosterIds: string[]
+  survivorRosterIds: string[]
+  policy: FaabOnChop
+  percent: number
+  weekPoints: Record<string, number>
+}
+
+/**
+ * 🛑 A FAILED PAYOUT WAS NEVER MADE. The chop engine catches a payout failure so the chop stands, and nothing came
+ * back for it: the chopped team's FAAB simply never reached the survivors. Record what the payout needs (once per
+ * chop key), so `retryPendingFaabPayouts` can make it on a later run. Never throws: it is called from a catch.
+ */
+export async function markFaabPayoutPending(leagueId: string, pending: PendingFaabPayout): Promise<void> {
+  try {
+    const existing = await prisma.guillotineEventLog.findFirst({
+      where: { leagueId, eventType: FAAB_SPLIT_PENDING_EVENT, metadata: { path: ['key'], equals: pending.key } },
+      select: { id: true },
+    })
+    if (existing) return
+    await prisma.guillotineEventLog.create({ data: { leagueId, eventType: FAAB_SPLIT_PENDING_EVENT, metadata: pending as unknown as object } })
+  } catch (error) {
+    console.error('[guillotine] FAAB payout failed AND could not be queued for retry', JSON.stringify({ leagueId, key: pending.key, error: error instanceof Error ? error.message : String(error) }))
+  }
+}
+
+function readPending(metadata: unknown): PendingFaabPayout | null {
+  const m = metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? (metadata as Record<string, unknown>) : null
+  if (!m || typeof m.key !== 'string' || typeof m.weekOrPeriod !== 'number') return null
+  const ids = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
+  const points = m.weekPoints && typeof m.weekPoints === 'object' && !Array.isArray(m.weekPoints) ? (m.weekPoints as Record<string, number>) : {}
+  return {
+    key: m.key,
+    weekOrPeriod: m.weekOrPeriod,
+    choppedRosterIds: ids(m.choppedRosterIds),
+    survivorRosterIds: ids(m.survivorRosterIds),
+    policy: (typeof m.policy === 'string' ? m.policy : 'split') as FaabOnChop,
+    percent: typeof m.percent === 'number' ? m.percent : DEFAULT_FAAB_ON_CHOP_PERCENT,
+    weekPoints: points,
+  }
+}
+
+/**
+ * Make every payout a previous run failed to make. Idempotent: the payout itself is once per chop key (its
+ * `faab_split` marker), so a payout that did land before the failure was reported pays nothing more. A chop that has
+ * since been undone (its teams are no longer chopped in that week) is dropped unpaid, and a survivor chopped since is
+ * not paid. Each pending payout is settled on its own; one that fails again stays queued for the next run.
+ * Returns how many were settled.
+ */
+export async function retryPendingFaabPayouts(leagueId: string): Promise<number> {
+  const rows = await prisma.guillotineEventLog.findMany({
+    where: { leagueId, eventType: FAAB_SPLIT_PENDING_EVENT },
+    orderBy: { createdAt: 'asc' },
+    select: { id: true, metadata: true },
+  })
+  let settled = 0
+  for (const row of rows) {
+    const pending = readPending(row.metadata)
+    try {
+      if (pending && pending.choppedRosterIds.length) {
+        const states = await prisma.guillotineRosterState.findMany({
+          where: { leagueId, rosterId: { in: [...pending.choppedRosterIds, ...pending.survivorRosterIds] }, choppedAt: { not: null } },
+          select: { rosterId: true, choppedInPeriod: true },
+        })
+        const choppedThisWeek = new Set(states.filter((s) => s.choppedInPeriod === pending.weekOrPeriod).map((s) => s.rosterId))
+        const stillChopped = pending.choppedRosterIds.filter((id) => choppedThisWeek.has(id))
+        if (stillChopped.length === pending.choppedRosterIds.length) {
+          const choppedSince = new Set(states.map((s) => s.rosterId))
+          await redistributeChoppedFaab({
+            choppedRosterIds: pending.choppedRosterIds,
+            survivorRosterIds: pending.survivorRosterIds.filter((id) => !choppedSince.has(id)),
+            policy: pending.policy,
+            percent: pending.percent,
+            weekPoints: pending.weekPoints,
+            record: { leagueId, key: pending.key, weekOrPeriod: pending.weekOrPeriod },
+          })
+        }
+      }
+      await prisma.guillotineEventLog.delete({ where: { id: row.id } })
+      settled++
+    } catch (error) {
+      console.warn('[guillotine] pending FAAB payout still failing; kept for the next run', JSON.stringify({ leagueId, key: pending?.key ?? null, error: error instanceof Error ? error.message : String(error) }))
+    }
+  }
+  return settled
+}

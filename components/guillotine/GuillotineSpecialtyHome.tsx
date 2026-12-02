@@ -22,6 +22,7 @@ import {
 import type { GuillotineHomeExtras } from '@/lib/league-specialty/guillotineHome'
 import { censorProfanity } from '@/lib/chat-core/censorProfanity'
 import gl from './guillotine-specialty.module.css'
+import { shareChopCard, type ChopShareResult } from './shareChopCard'
 
 const asset = (f: string) => specialtyAsset('guillotine', f)
 const fmt = (n: number | null | undefined) => (typeof n === 'number' && Number.isFinite(n) ? n.toFixed(1) : '—')
@@ -142,6 +143,18 @@ export function GuillotineChopMoment({
     rememberChopSeen(leagueId, lastChop.week)
   }
   const done = dropped || reduced
+  // Share this chop (./shareChopCard.ts): the card image through the share sheet, or the Chop page's link copied.
+  const [share, setShare] = useState<'idle' | 'working' | ChopShareResult>('idle')
+  const onShare = () => {
+    setShare('working')
+    const origin = typeof window !== 'undefined' ? window.location.origin : ''
+    void shareChopCard({
+      imageUrl: `/api/share/rivalry-card?kind=chop&leagueId=${encodeURIComponent(leagueId)}&week=${lastChop.week}`,
+      filename: `guillotine-chop-week-${lastChop.week}.png`,
+      title: `The chop · week ${lastChop.week}`,
+      link: `${origin}/league/${encodeURIComponent(leagueId)}#guillotine-chop`,
+    }).then(setShare)
+  }
   const chopped = new Set(lastChop.choppedRosterIds)
   const cut = lastChop.bottom.find((b) => chopped.has(b.rosterId)) ?? lastChop.bottom[lastChop.bottom.length - 1] ?? null
   const cutName = cut?.name ?? 'The lowest score'
@@ -161,7 +174,29 @@ export function GuillotineChopMoment({
           The chop · week {lastChop.week}
         </h2>
         {done ? (
-          <SpecialtyReplayButton onReplay={() => setDropped(false)} />
+          <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <button
+              type="button"
+              className={sp.btn}
+              onClick={onShare}
+              disabled={share === 'working'}
+              data-testid="guillotine-chop-share"
+              data-state={share}
+            >
+              {share === 'working'
+                ? 'Building card…'
+                : share === 'shared'
+                  ? 'Shared ✓'
+                  : share === 'copied'
+                    ? 'Link copied ✓'
+                    : share === 'downloaded'
+                      ? 'Card saved ✓'
+                      : share === 'failed'
+                        ? 'Retry share'
+                        : 'Share'}
+            </button>
+            <SpecialtyReplayButton onReplay={() => setDropped(false)} />
+          </span>
         ) : (
           <button type="button" className={`${sp.btn} ${sp.btnP}`} onClick={drop} data-testid="guillotine-drop-blade">
             Drop the blade

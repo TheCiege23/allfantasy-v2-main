@@ -102,7 +102,6 @@ describe('the Commissioner Hub carries the full list’s extras', () => {
       '/league/L%201/supplemental-draft/setup',
       '/league/L%201/dispersal-draft/setup',
       '/league/L%201?view=war_room',
-      '/core/commissioner?league=L%201&workspace=activity#ch-health',
     ])
     unmount()
     render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} initialTab="hub" />)

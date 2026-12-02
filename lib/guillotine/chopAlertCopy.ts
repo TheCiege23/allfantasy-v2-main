@@ -9,7 +9,9 @@
  *    out, the rest are told who went and when those players reach waivers.
  */
 
-type ChopAlert = { title: string; body: string; severity: 'medium' | 'high' }
+import { chopMarginPhrase, type ChopLineMargin } from './chopAnnouncement'
+
+type ChopAlert = { title: string; body: string; severity: 'low' | 'medium' | 'high' }
 
 const points = (n: number) => {
   const r = Math.round(n * 10) / 10
@@ -70,7 +72,13 @@ export function chopZoneWarning(args: {
   }
 }
 
-/** The chop. `choppedNames` are the teams chopped this week; `youWereChopped` picks the version. */
+/**
+ * The chop. `choppedNames` are the teams chopped this week; `youWereChopped` picks the version.
+ *
+ * `audience: 'spectator'` (chop night, 2026-12-02) is a manager chopped in an EARLIER week, who still follows
+ * the league: told who went and by how much, quietly — it is news, not something to act on. `line` names the
+ * margin (./chopAnnouncement.ts), the same words the chat post uses.
+ */
 export function chopResultAlert(args: {
   leagueName: string
   week: number
@@ -79,19 +87,26 @@ export function chopResultAlert(args: {
   rosterReleaseTiming: string | null | undefined
   /** Weeks per elimination period; `week` is the period's last week. Absent = 1. */
   periodWeeks?: number
+  line?: ChopLineMargin | null
+  audience?: 'spectator'
 }): ChopAlert {
   const when = span(args.week, args.periodWeeks)
+  const by = chopMarginPhrase(args.line)
   if (args.youWereChopped) {
     return {
       title: `🪓 You've been chopped — ${args.leagueName}`,
-      body: `Your team had the lowest score ${(args.periodWeeks ?? 1) > 1 ? `over ${when}` : `in ${when}`} and is out. You can still follow the league to the end.`,
+      body: `Your team had the lowest score ${(args.periodWeeks ?? 1) > 1 ? `over ${when}` : `in ${when}`} and is out${by ? ` — ${by}` : ''}. You can still follow the league to the end.`,
       severity: 'high',
     }
   }
   const one = args.choppedNames.length === 1
+  const who = `${names(args.choppedNames)} ${one ? 'was' : 'were'} chopped${by ? `, ${one ? '' : 'the closest '}${by}` : ''}.`
+  if (args.audience === 'spectator') {
+    return { title: `🪓 Chop night in ${args.leagueName} — ${when}`, body: who, severity: 'low' }
+  }
   return {
     title: `You survived ${when} — ${args.leagueName}`,
-    body: `${names(args.choppedNames)} ${one ? 'was' : 'were'} chopped. Their players ${releaseWhen(args.rosterReleaseTiming)}.`,
+    body: `${who} Their players ${releaseWhen(args.rosterReleaseTiming)}.`,
     severity: 'medium',
   }
 }

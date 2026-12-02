@@ -124,7 +124,7 @@ describe('native editor routing helpers', () => {
   it('sends each league type to the editor that owns its rules', () => {
     expect(rulesEditorFor('guillotine')).toBe('guillotine-rules')
     expect(rulesEditorFor('pirate')).toBe('pirate-rules')
-    expect(rulesEditorFor('survivor')).toBe('survivor-tribes')
+    expect(rulesEditorFor('survivor')).toBe('survivor-rules')
     expect(rulesEditorFor('redraft')).toBe('format')
     expect(rulesEditorFor('keeper')).toBe('af-options')
     expect(rulesEditorFor('dynasty')).toBe('roster')

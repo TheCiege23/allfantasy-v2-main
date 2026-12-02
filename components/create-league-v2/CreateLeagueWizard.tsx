@@ -5,6 +5,7 @@ import { supportsSeparateStartupDrafts } from '@/lib/draft-defaults/startupColle
 import { upgradePathForPlan } from '@/lib/monetization/upgradeDestination'
 
 import { GUILLOTINE_SINGLE_ELIMINATION_MAX_TEAMS, guillotineNeedsDoubleElimination } from '@/lib/guillotine/teamCountLimits'
+import { guillotineWizardTicks } from '@/lib/guillotine/sportCreationDefaults'
 import { SurvivorSeasonPreview } from './SurvivorSeasonPreview'
 import { ZombieCreationOptions } from './ZombieCreationOptions'
 import { BestBallRulesSummary, BestBallSetupPanel } from './BestBallSetupPanel'
@@ -984,6 +985,7 @@ export function LeagueBasicsStep({
   hasCommissioner = false,
 }: Pick<WizardProps, 'state' | 'onChange' | 'fieldErrors'> & { hasCommissioner?: boolean }) {
   const { t } = useLanguage()
+  const guillyTicks = guillotineWizardTicks(state.sport, state)
   // Odd keeper sizes are an AF Commissioner option: without the plan they leave the stepper and are
   // shown locked below instead (lib/league/oddTeamLeagues.ts).
   const teamCountOptionsFor = (leagueType: LeagueTypeId) =>
@@ -1370,12 +1372,12 @@ export function LeagueBasicsStep({
       </label>
       ) : null}
 
-      {/* Guilly, every sport: two-week elimination periods (lib/guillotine/eliminationPeriods.ts). */}
+      {/* Guilly, every sport: two-week elimination periods (lib/guillotine/eliminationPeriods.ts). MLB ticks it by default. */}
       {getEffectiveLeagueType(state) === 'guillotine' ? (
       <label
         className={cx(
           'flex min-h-12 cursor-pointer touch-manipulation items-start gap-3 rounded-xl border px-4 py-3 text-sm transition',
-          state.guillotineTwoWeekPeriods === true
+          guillyTicks.twoWeekPeriods
             ? 'border-violet-500 bg-violet-600/10'
             : 'border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)]',
         )}
@@ -1383,7 +1385,7 @@ export function LeagueBasicsStep({
       >
         <CheckBox
           className="mt-0.5"
-          checked={state.guillotineTwoWeekPeriods === true}
+          checked={guillyTicks.twoWeekPeriods}
           onChange={(checked) => onChange({ guillotineTwoWeekPeriods: checked })}
         />
         <span>
@@ -1393,6 +1395,42 @@ export function LeagueBasicsStep({
           </span>
         </span>
       </label>
+      ) : null}
+
+      {/* Guilly in NBA / MLB / NHL: roto chops (lib/guillotine/rotoChop.ts). MLB ticks it by default. */}
+      {getEffectiveLeagueType(state) === 'guillotine' && guillyTicks.rotoOffered ? (
+      <label
+        className={cx(
+          'flex min-h-12 cursor-pointer touch-manipulation items-start gap-3 rounded-xl border px-4 py-3 text-sm transition',
+          guillyTicks.rotoChops
+            ? 'border-violet-500 bg-violet-600/10'
+            : 'border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)]',
+        )}
+        data-testid="g30-guillotine-roto-chops"
+      >
+        <CheckBox
+          className="mt-0.5"
+          checked={guillyTicks.rotoChops}
+          onChange={(checked) => onChange({ guillotineRotoChops: checked })}
+        />
+        <span>
+          <span className="block font-bold">{tx(t, 'createLeague.g30.guillotineRotoChops.label', 'Roto chops')}</span>
+          <span className="block text-xs leading-5 text-[color:var(--text-secondary)]">
+            {tx(t, 'createLeague.g30.guillotineRotoChops.body', 'Each chop ranks the teams still alive category by category, and the lowest roto total is chopped. Off: the lowest fantasy-point score is chopped. You can change this until the first chop.')}
+          </span>
+        </span>
+      </label>
+      ) : null}
+
+      {/* Discoverability only: the Final N endgame and top-scorer immunity exist on the Guilly rules page. */}
+      {getEffectiveLeagueType(state) === 'guillotine' ? (
+        <p className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)] px-4 py-3 text-xs leading-5 text-[color:var(--text-secondary)]" data-testid="g30-guillotine-twists">
+          {tx(
+            t,
+            'createLeague.g30.guillotineTwists',
+            'Twists to try after creating, on the Guilly rules page: a Final 3 or Final 4 (chops stop and the best three-week total wins), and top-scorer immunity (the week\'s best team cannot be chopped the next week).',
+          )}
+        </p>
       ) : null}
 
       <BestBallPoolNote state={state} t={t} />

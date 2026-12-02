@@ -67,6 +67,11 @@ const FOOTBALL_SLOTS: Record<string, SlotSpec> = {
   DST: starter('DST', ['DEF', 'DST', 'D/ST']),
   'D/ST': starter('DST', ['DEF', 'DST', 'D/ST']),
   FLEX: starter('FLEX', SKILL),
+  // AllFantasy's own canonical spellings (normalizeRedraftRosterSlotKey). Saving a layout rewrites
+  // `roster_positions` in them (lib/roster-engine/syncSavedLayoutCopies.ts), so without these the
+  // in-place switch could not read back the layout it had just saved, and refused the league
+  // as `roster_unreadable` (2026-12-02).
+  FLX: starter('FLEX', SKILL),
   'W/R/T': starter('FLEX', SKILL),
   RWT: starter('FLEX', SKILL),
   WRRB_WRT: starter('FLEX', SKILL),
@@ -81,6 +86,7 @@ const FOOTBALL_SLOTS: Record<string, SlotSpec> = {
   'Q/W/R/T': starter('SUPERFLEX', [...QB, ...SKILL]),
   OP: starter('SUPERFLEX', [...QB, ...SKILL]),
   SFX: starter('SUPERFLEX', [...QB, ...SKILL]),
+  SF: starter('SUPERFLEX', [...QB, ...SKILL]),
   DL: starter('DL', DL),
   DE: starter('DE', ['DE']),
   DT: starter('DT', ['DT']),
@@ -91,6 +97,7 @@ const FOOTBALL_SLOTS: Record<string, SlotSpec> = {
   IDP_FLEX: starter('IDP_FLEX', IDP),
   DP: starter('IDP_FLEX', IDP),
   D: starter('IDP_FLEX', IDP),
+  IDP: starter('IDP_FLEX', IDP),
   BN: BENCH,
   BE: BENCH,
   BENCH: BENCH,

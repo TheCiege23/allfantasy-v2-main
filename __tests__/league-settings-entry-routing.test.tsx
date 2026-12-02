@@ -43,7 +43,7 @@ describe('resolveLegacySettingsPanel: old settings entries → the League Settin
     ['conceptRules', 'format'],
     ['devy-command-center', 'format'],
     ['ai', 'ai'],
-    // CommissionerOperationsWorkspace "Trade Settings" passes the singular
+    // The old imported-league Commissioner screen's "Trade Settings" passed the singular; old links still do
     ['trade', 'trades'],
     ['waivers', 'waivers'],
     ['pirate-rules', 'pirate-rules'],
@@ -71,7 +71,13 @@ describe('resolveLegacySettingsPanel: old settings entries → the League Settin
     for (const id of SETTINGS_SUB_PAGE_IDS) expect(resolveLegacySettingsPanel(id)).toBe(id)
   })
 
-  it.each(['my-team', 'invite', 'notifications', 'co-owners', 'commish-note', 'draft-results', 'audit-log', 'ai-trade', 'idp_roster', 'discord-sync'])(
+  // Your team and the invite sheet open on the Settings page now, in their cards (2026-12-02).
+  it('my-team and invite open on the Settings page: My Settings and Members', () => {
+    expect(resolveLegacySettingsPanel('my-team')).toBe('my-team')
+    expect(resolveLegacySettingsPanel('invite')).toBe('invite')
+  })
+
+  it.each(['notifications', 'co-owners', 'commish-note', 'draft-results', 'audit-log', 'ai-trade', 'idp_roster', 'discord-sync'])(
     '%s is not a league setting: undefined keeps the old panel',
     (panel) => {
       expect(resolveLegacySettingsPanel(panel)).toBeUndefined()
@@ -84,15 +90,6 @@ describe('resolveLegacySettingsPanel: old settings entries → the League Settin
       expect(SETTINGS_SUB_PAGE_IDS).toContain(target)
       expect(SUB_PAGE_TITLES[target]).toBeTruthy()
     }
-  })
-
-  it('every League Settings button in the commissioner workspace lands on the settings page', () => {
-    const src = read('components/league-home/CommissionerOperationsWorkspace.tsx')
-    const panels = [...src.matchAll(/onOpenSettings\('([^']+)'\)/g)].map((m) => m[1])
-    expect(panels.length).toBeGreaterThan(5)
-    // Only the invite sheet and the commissioner note are not settings — they keep their panels.
-    const unrouted = panels.filter((p) => resolveLegacySettingsPanel(p) === undefined)
-    expect(unrouted.sort()).toEqual(['commish-note', 'invite'])
   })
 })
 

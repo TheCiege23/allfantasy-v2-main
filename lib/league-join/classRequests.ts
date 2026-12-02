@@ -135,8 +135,10 @@ export async function requestClassException(input: { leagueId: string; userId: s
     leagueId: input.leagueId,
     type: 'class_join_request',
     title: `${handle} asked to join ${league.name ?? 'your league'}`,
-    body: `${handle} is Career Level ${gate.userLevel}. This league allows direct joins from levels ${lo}–${hi}. ${summary} Review the request in league settings.`,
-    actionHref: `/league/${input.leagueId}/settings`,
+    body: `${handle} is Career Level ${gate.userLevel}. This league allows direct joins from levels ${lo}–${hi}. ${summary} Let them in or decline from the Commissioner Hub.`,
+    // The Commissioner Hub's "Waiting to join" card (hub/JoinRequestsSlot) is where this is answered. League settings
+    // had no list of these requests for a native league, so the old link led nowhere a commissioner could act.
+    actionHref: `/league/${input.leagueId}?view=commissioner`,
     actionLabel: 'Review request',
   })
   return { ok: true, status: 'requested' }

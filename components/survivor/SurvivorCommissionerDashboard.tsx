@@ -686,12 +686,12 @@ export function SurvivorCommissionerDashboard({ leagueId }: { leagueId: string }
           )}
 
           {tab === 'settings' && (
-            <WarRoomPanel title="Survivor settings" subtitle="Use league settings — Survivor panels are under the specialty format.">
+            <WarRoomPanel title="Survivor settings" subtitle="Tribes, Tribal Council, idols, exile, swap and merge, on the league's Settings page.">
               <Link
-                href={`/league/${leagueId}?tab=settings`}
+                href={`/league/${encodeURIComponent(leagueId)}?view=settings&settingsPanel=survivor-rules`}
                 className="inline-flex rounded-xl border border-white/15 bg-white/[0.04] px-4 py-3 text-sm text-white/85 hover:bg-white/[0.08]"
               >
-                Open full league settings
+                Open Survivor rules
               </Link>
             </WarRoomPanel>
           )}

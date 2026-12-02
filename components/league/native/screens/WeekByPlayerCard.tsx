@@ -101,3 +101,47 @@ export function WeekByPlayerCard({
     </section>
   )
 }
+
+/*
+ * The week, on the lineup row itself (owner, 2026-12-02: "combine these 2 views … like a combination of sleeper,
+ * fantrax and AF"). Each starter and bench row carries its own strip — the week total, then one cell per day — and
+ * the section's header row carries the day labels, so the lineup and the week read as one table, as on Fantrax.
+ * Same cells as the table above: a counted day plain, a bench day dimmed with BN, a day off the roster blank.
+ */
+export function WeekStripHead({ days }: { days: WeekByPlayer['days'] }) {
+  return (
+    <span className="nls-wk nls-wk-head" aria-hidden="true">
+      <span className="nls-wk-total">Week</span>
+      {days.map((d) => {
+        const h = dayHead(d.day)
+        return (
+          <span key={d.day} className="nls-wk-day" data-today={d.status === 'today' || undefined}>
+            <b>{h.dow}</b>
+            <i>{h.date}</i>
+          </span>
+        )
+      })}
+    </span>
+  )
+}
+
+export function WeekStripCells({ row, days }: { row: WeekByPlayer['rows'][number] | undefined; days: WeekByPlayer['days'] }) {
+  const byDay = new Map((row?.cells ?? []).map((c) => [c.day, c]))
+  return (
+    <span className="nls-wk" data-testid={row ? `week-strip-${row.playerId}` : undefined} aria-label={row ? `This week: ${fmt1(row.week)} points` : undefined}>
+      <span className="nls-wk-total">{row ? fmt1(row.week) : '–'}</span>
+      {days.map((d) => {
+        const c = byDay.get(d.day)
+        const h = dayHead(d.day)
+        const label = <span className="nls-wk-lbl" aria-hidden="true">{h.dow}</span>
+        if (!c || !c.onRoster) return <span key={d.day} className="nls-wk-day" data-state="off" data-today={d.status === 'today' || undefined}>{label}</span>
+        if (c.pts == null) return <span key={d.day} className="nls-wk-day" data-state="none" data-today={d.status === 'today' || undefined}>{label}·</span>
+        return c.counted ? (
+          <span key={d.day} className="nls-wk-day" data-state="counted" data-today={d.status === 'today' || undefined}>{label}{fmt1(c.pts)}</span>
+        ) : (
+          <span key={d.day} className="nls-wk-day" data-state="bench" data-today={d.status === 'today' || undefined} title="Scored on your bench — did not count">{label}{fmt1(c.pts)}<small>BN</small></span>
+        )
+      })}
+    </span>
+  )
+}

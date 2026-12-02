@@ -304,7 +304,7 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
    */
   let leagueSettings: unknown = league.settings
   if (kind === 'rookie' && readDynastyContractions(leagueSettings).length) {
-    if (await finalizeDynastyContraction(leagueId)) {
+    if (await finalizeDynastyContraction(leagueId, { fromDraftCreation: true })) {
       leagueSettings = (await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true } }))?.settings ?? leagueSettings
     }
     if (pendingContraction(leagueSettings)) {

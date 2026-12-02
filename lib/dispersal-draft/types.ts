@@ -2,8 +2,17 @@
  * Dispersal draft — orphaned / dissolved team asset pool and live draft state.
  */
 
-/** `supplemental` (owner, 2026-11-30): an extra draft from free agents, rookies and prospects by default, at any time. */
-export type DispersalScenario = 'orphan_teams' | 'league_downsizing' | 'supplemental'
+/**
+ * `supplemental` (owner, 2026-11-30): an extra draft from free agents, rookies and prospects by default, at any time.
+ * `reentry` (owner, 2026-12-02): a Guilly league's Redemption — the returning chopped team(s) draft a new roster from
+ * free agents (lib/guillotine/reentryDraftRun.ts). Runs exactly like a supplemental draft, and may have ONE team.
+ */
+export type DispersalScenario = 'orphan_teams' | 'league_downsizing' | 'supplemental' | 'reentry'
+
+/** A draft whose pool is free agents the route built (not an orphaned team's assets). */
+export function isFreeAgentDraftScenario(scenario: string | null | undefined): boolean {
+  return scenario === 'supplemental' || scenario === 'reentry'
+}
 
 export const DISPERSAL_ORDER_MODES = ['worst_first', 'randomized', 'commissioner_set'] as const
 export type DispersalOrderMode = (typeof DISPERSAL_ORDER_MODES)[number]

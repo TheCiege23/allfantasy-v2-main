@@ -28,7 +28,7 @@ import { applyTopScorerBonus } from './faabBonus'
 import { effectiveReleaseTiming, readFreeAgencyFromWeek } from './freeAgencyFromWeek'
 import { draftSlotTiebreakLastWeek, previousPeriodEnd, readPeriodWeeks } from './eliminationPeriods'
 import { describeFaabPayout, movesChoppedFaab, readFaabOnChop, readFaabOnChopPercent } from './faabOnChop'
-import { redistributeChoppedFaab } from './faabOnChopApply'
+import { markFaabPayoutPending, redistributeChoppedFaab, retryPendingFaabPayouts } from './faabOnChopApply'
 import { createLeagueChatMessage } from '@/lib/league-chat/LeagueChatMessageService'
 import { readCommissionerTiebreak, tiebreakKey, tiebreakState } from './commissionerTiebreak'
 import { AWAITING_COMMISSIONER_TIEBREAK_REASON, holdChopForCommissioner } from './commissionerTiebreakStore'
@@ -160,7 +160,7 @@ async function runEliminationLocked(input: RunEliminationInput): Promise<Guillot
       leagueId: input.leagueId, choppedInPeriod: input.weekOrPeriod,
       choppedAt: { not: null, ...(seasonRow ? { gte: seasonRow.createdAt } : {}) },
     },
-    select: { rosterId: true },
+    select: { rosterId: true, choppedAt: true, choppedReason: true },
   })
   let recoveryScores: PeriodScoreRow[] | null = null
   if (started.length > 0) {
@@ -299,20 +299,30 @@ async function runEliminationLocked(input: RunEliminationInput): Promise<Guillot
   // Save the original field before any elimination so audit recovery never reselects survivors.
   if (!recoveryScores) await savePeriodScores({ leagueId: input.leagueId, weekOrPeriod: input.weekOrPeriod, season: input.season ?? null, scores: evalResult.scores })
   const now = new Date()
+  /*
+   * 🛑 A RECOVERED CHOP KEEPS ITS ORIGINAL TIME AND REASON. This wrote `now` (and the recovery's placeholder reason)
+   * over the chop a previous run had already recorded, so every recovery moved the chop: the blind-waiver hold
+   * (./blindWaiverCutoff.ts) and the chop-pick window are measured from `choppedAt`, and the undo finds the chop's
+   * FAAB payout by a window around it (./chopUndoService.ts) — after a late recovery it found nothing to give back.
+   */
+  const recordedChop = new Map(started.map((row) => [row.rosterId, row]))
   for (const rosterId of choppedRosterIds) {
+    const prior = recordedChop.get(rosterId)
+    const choppedAt = prior?.choppedAt ?? now
+    const choppedReason = prior?.choppedReason ?? reason
     await prisma.guillotineRosterState.upsert({
       where: { rosterId },
       create: {
         leagueId: input.leagueId,
         rosterId,
-        choppedAt: now,
+        choppedAt,
         choppedInPeriod: input.weekOrPeriod,
-        choppedReason: reason,
+        choppedReason,
       },
       update: {
-        choppedAt: now,
+        choppedAt,
         choppedInPeriod: input.weekOrPeriod,
-        choppedReason: reason,
+        choppedReason,
       },
     })
   }
@@ -510,15 +520,23 @@ async function runEliminationLocked(input: RunEliminationInput): Promise<Guillot
    */
   const faabPolicy = readFaabOnChop(endgameLeague?.settings)
   if (movesChoppedFaab(faabPolicy)) {
+    const payout = {
+      choppedRosterIds,
+      survivorRosterIds: evalResult.activeRosterIds.filter((id) => !chopSet.has(id)),
+      policy: faabPolicy,
+      percent: readFaabOnChopPercent(endgameLeague?.settings),
+      // The scores the chop itself ranked on, so "highest scorer" is the chop's own top score.
+      weekPoints: new Map(evalResult.scores.map((row) => [row.rosterId, row.periodPoints])),
+      key: `${seasonId ?? `season:${input.season ?? 'unknown'}`}:${input.weekOrPeriod}`,
+    }
     try {
       const split = await redistributeChoppedFaab({
-        choppedRosterIds,
-        survivorRosterIds: evalResult.activeRosterIds.filter((id) => !chopSet.has(id)),
-        policy: faabPolicy,
-        percent: readFaabOnChopPercent(endgameLeague?.settings),
-        // The scores the chop itself ranked on, so "highest scorer" is the chop's own top score.
-        weekPoints: new Map(evalResult.scores.map((row) => [row.rosterId, row.periodPoints])),
-        record: { leagueId: input.leagueId, key: `${seasonId ?? `season:${input.season ?? 'unknown'}`}:${input.weekOrPeriod}`, weekOrPeriod: input.weekOrPeriod },
+        choppedRosterIds: payout.choppedRosterIds,
+        survivorRosterIds: payout.survivorRosterIds,
+        policy: payout.policy,
+        percent: payout.percent,
+        weekPoints: payout.weekPoints,
+        record: { leagueId: input.leagueId, key: payout.key, weekOrPeriod: input.weekOrPeriod },
       })
       if (split) {
         const applied = split.applied ?? 'split'
@@ -552,9 +570,11 @@ async function runEliminationLocked(input: RunEliminationInput): Promise<Guillot
       }
     } catch (e) {
       console.warn(
-        '[guillotine] FAAB payout after chop failed; the chop itself stands',
+        '[guillotine] FAAB payout after chop failed; the chop itself stands, and the payout is queued for the next run',
         JSON.stringify({ leagueId: input.leagueId, week: input.weekOrPeriod, error: e instanceof Error ? e.message : String(e) }),
       )
+      // Retried by `retryPendingFaabPayouts` (settleFaabAfterChop below, and every native weekly run). Once per key.
+      await markFaabPayoutPending(input.leagueId, { ...payout, weekPoints: Object.fromEntries(payout.weekPoints), weekOrPeriod: input.weekOrPeriod })
     }
   }
 
@@ -562,11 +582,31 @@ async function runEliminationLocked(input: RunEliminationInput): Promise<Guillot
     await releaseChoppedRosters({
       leagueId: input.leagueId,
       rosterIds: choppedRosterIds,
-      releaseTiming: config.rosterReleaseTiming,
+      // The timing the chop actually has (a "free agents from week N" rule makes it immediate), as the alert says.
+      releaseTiming: effectiveReleaseTiming(config.rosterReleaseTiming, readFreeAgencyFromWeek(endgameLeague?.settings), input.weekOrPeriod),
     })
   }
 
   await settleFaabAfterChop(input.leagueId, seasonId, input.season, input.weekOrPeriod)
+
+  /*
+   * Chop night (2026-12-02): how close it was — the chopped team nearest the line against the lowest team that
+   * survived, the same pair the audit's `marginBelowSafe` measures — for the chat post and every member's alert.
+   */
+  const lineRosterId = [...evalResult.scores].sort((a, b) => a.periodPoints - b.periodPoints).find((s) => !chopSet.has(s.rosterId))?.rosterId ?? null
+  const closestChopped = Math.max(...evalResult.scores.filter((s) => chopSet.has(s.rosterId)).map((s) => s.periodPoints))
+  const revealNames = await Promise.resolve()
+    .then(() => getDisplayNamesForRosters(input.leagueId, lineRosterId ? [...choppedRosterIds, lineRosterId] : choppedRosterIds))
+    .catch(() => ({}) as Record<string, string>)
+  // A survivor with no name on file is not announced as "Unknown manager" to the whole league.
+  const lineName = lineRosterId ? revealNames?.[lineRosterId] : undefined
+  const chopLine =
+    lineRosterId && Number.isFinite(closestChopped)
+      ? {
+          margin: Math.round((chopLineScore - closestChopped) * 10) / 10,
+          survivorName: lineName && lineName !== UNKNOWN_MANAGER_NAME ? lineName : 'the lowest team left',
+        }
+      : null
 
   if (!input.skipChat && input.systemUserId) {
     // Best-effort. The chop is already recorded; an announcement that fails must not turn a completed
@@ -578,6 +618,8 @@ async function runEliminationLocked(input: RunEliminationInput): Promise<Guillot
         choppedRosterIds,
         displayNames: await getDisplayNamesForRosters(input.leagueId, choppedRosterIds),
         userId: input.systemUserId,
+        season: input.season,
+        line: chopLine,
       })
     } catch {
       /* the league goes unannounced this week; the chop stands */
@@ -616,6 +658,7 @@ async function runEliminationLocked(input: RunEliminationInput): Promise<Guillot
       // From week N on, chopped players are free agents at once (./freeAgencyFromWeek.ts): the alert says so.
       rosterReleaseTiming: effectiveReleaseTiming(config.rosterReleaseTiming, readFreeAgencyFromWeek(endgameLeague?.settings), input.weekOrPeriod),
       periodWeeks: readPeriodWeeks(endgameLeague?.settings),
+      line: chopLine,
     })
   } catch (e) {
     console.warn('[guillotine] chop alerts not sent; the chop stands', e instanceof Error ? e.message : 'unknown error')
@@ -655,6 +698,13 @@ async function settleFaabAfterChop(leagueId: string, seasonId: string | null, se
     await applyTopScorerBonus({ leagueId, seasonKey, season, weekOrPeriod })
   } catch (e) {
     console.warn('[guillotine] top scorer FAAB bonus not applied yet', JSON.stringify({ leagueId, weekOrPeriod, error: e instanceof Error ? e.message : String(e) }))
+  }
+  // A chop's FAAB payout that failed (this one, or an earlier week's) is made now: once per chop, and never for a
+  // chop that has since been undone (./faabOnChopApply.ts).
+  try {
+    await retryPendingFaabPayouts(leagueId)
+  } catch (e) {
+    console.warn('[guillotine] pending FAAB payouts not retried yet', JSON.stringify({ leagueId, weekOrPeriod, error: e instanceof Error ? e.message : String(e) }))
   }
   // Trades (./guillotineTrades.ts): the chopped teams' offers are cancelled, and trades close once few enough
   // teams are left. Idempotent, and finished by the same "period already processed" branch.

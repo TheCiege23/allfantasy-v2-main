@@ -42,7 +42,7 @@ const DISABLE_BASE = [
 const DISABLE_NEW = [
   'app/admin','app/api/admin',
   'app/api/meta/logs','app/api/intelligence/snapshot','app/api/providers/status','app/api/chaos-detector',
-  'app/api/league-health','app/api/league-meta','app/api/platform/service-map',
+  'app/api/league-meta','app/api/platform/service-map',
   'app/api/ai/decision-log','app/api/ai/validation','app/api/ai/memory/quality',
   'app/api/health/fantasycalc','app/api/health/player-valuations','app/api/system/health',
 ]

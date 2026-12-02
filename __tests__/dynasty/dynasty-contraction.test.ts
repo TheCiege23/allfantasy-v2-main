@@ -52,7 +52,7 @@ async function seed(over: Record<string, unknown> = {}) {
   })
   await db.redraftSeason.create({ data: { id: 's2026', leagueId: L, sport: 'NFL', season: 2026, status: 'complete', totalWeeks: 17, playoffStartWeek: 15, createdAt: new Date('2026-08-01') } })
   await db.draftSession.create({ data: { id: 'startup', leagueId: L, sportType: 'NFL', status: 'completed', draftModeLabel: 'startup', draftType: 'snake', rounds: 15, teamCount: 6, createdAt: new Date('2026-08-15') } })
-  await db.redraftSeason.create({ data: { id: 's2027', leagueId: L, sport: 'NFL', season: 2027, status: 'setup', totalWeeks: 17, playoffStartWeek: 15, createdAt: new Date('2027-01-10') } })
+  await db.redraftSeason.create({ data: { id: 's2027', leagueId: L, sport: 'NFL', season: 2027, status: 'setup', totalWeeks: 17, playoffStartWeek: 15, createdAt: new Date('2026-11-01') } })
   for (const [i, t] of TEAMS.entries()) {
     await db.appUser.create({ data: { id: `u-${t}`, email: `${t}@test.allfantasy`, username: t } })
     await db.roster.create({ data: { id: t, leagueId: L, platformUserId: `u-${t}`, playerData: { players: [`${t}-p1`, `${t}-p2`] } } })
@@ -184,15 +184,51 @@ describe('when teams cannot be removed', () => {
     expect((await h.db.roster.findUnique({ where: { id: 't3' } })).platformUserId).toBe('u-t3')
   })
 
-  it('in season, or once the rookie draft exists: refused', async () => {
+  it('a rookie draft that has started: refused', async () => {
     await seed()
-    await h.db.draftSession.create({ data: { id: 'rookie', leagueId: L, sportType: 'NFL', status: 'pre_draft', draftModeLabel: 'rookie', rounds: 4, teamCount: 6, createdAt: new Date('2027-02-01') } })
-    await expect(contractDynastyLeague({ leagueId: L, rosterIds: ['t5'], actorUserId: 'u-t1' })).rejects.toMatchObject({ code: 'OUT_OF_WINDOW' })
+    await h.db.draftSession.create({ data: { id: 'rookie', leagueId: L, sportType: 'NFL', status: 'in_progress', draftModeLabel: 'rookie', rounds: 4, teamCount: 6, createdAt: new Date('2027-02-01') } })
+    await expect(contractDynastyLeague({ leagueId: L, rosterIds: ['t5'], actorUserId: 'u-t1' })).rejects.toMatchObject({ code: 'OUT_OF_WINDOW', message: expect.stringMatching(/has started/) })
+  })
+
+  it('🛑 a rookie draft not started yet is undone, and created again — ghost slot and all — once the removal finishes', async () => {
+    await seed()
+    const { createNextLeagueDraft } = await import('@/lib/live-draft-engine/createNextLeagueDraft')
+    const first = await createNextLeagueDraft(L, 'u-t1')
+    if (!first.ok) throw new Error(first.message)
+    expect((await league()).lifecycleState).toBe('pre_draft')
+
+    const { dispersalDraftId } = await contractDynastyLeague({ leagueId: L, rosterIds: ['t5'], actorUserId: 'u-t1' })
+    expect(await h.db.draftSession.findUnique({ where: { id: first.sessionId } })).toBeNull()
+    // Back to where the draft found it, and t5's traded 1st is live again for the redo.
+    expect((await league()).lifecycleState).toBe('offseason')
+    expect((await h.db.futureDraftPick.findUnique({ where: { id: 't5-2027-1' } })).status).toBe('active')
+
+    const { DispersalDraftEngine } = await import('@/lib/dispersal-draft/DispersalDraftEngine')
+    await DispersalDraftEngine.startDraft(dispersalDraftId!, 'u-t1')
+    await DispersalDraftEngine.forceComplete(dispersalDraftId!, L)
+
+    const sessions = await h.db.draftSession.findMany({ where: { leagueId: L, draftModeLabel: 'rookie' } })
+    expect(sessions).toHaveLength(1)
+    expect((sessions[0].slotOrder as Array<{ rosterId: string }>).map((e) => e.rosterId)).toEqual(['t6', 't5', 't4', 't3', 't2', 't1'])
+    expect(sessions[0].tradedPicks).toEqual([expect.objectContaining({ round: 1, originalRosterId: 't5', newRosterId: 't1' })])
   })
 
   it('a second removal while the first is still in its dispersal draft: refused', async () => {
     await seed()
     await contractDynastyLeague({ leagueId: L, rosterIds: ['t5'], actorUserId: 'u-t1' })
     await expect(contractDynastyLeague({ leagueId: L, rosterIds: ['t6'], actorUserId: 'u-t1' })).rejects.toMatchObject({ code: 'DRAFT_RUNNING' })
+  })
+
+  it('🛑 divisions: a removal that unbalances them is refused until the commissioner moves a team, then it goes through', async () => {
+    await seed()
+    await h.db.league.update({
+      where: { id: L },
+      data: { settings: { division_config: { count: 2, names: ['East', 'West'], teamAssignments: { 'lt-t1': 0, 'lt-t2': 0, 'lt-t3': 0, 'lt-t4': 1, 'lt-t5': 1, 'lt-t6': 1 } } } },
+    })
+    // Removing t5 and t6 (both West) leaves East 3, West 1.
+    await expect(contractDynastyLeague({ leagueId: L, rosterIds: ['t5', 't6'], actorUserId: 'u-t1' })).rejects.toMatchObject({ code: 'DIVISIONS' })
+    expect((await h.db.roster.findUnique({ where: { id: 't5' } })).platformUserId).toBe('u-t5')
+    await contractDynastyLeague({ leagueId: L, rosterIds: ['t5', 't6'], actorUserId: 'u-t1', divisionMoves: { 'lt-t3': 1 } })
+    expect((await league()).settings.division_config.teamAssignments).toEqual({ 'lt-t1': 0, 'lt-t2': 0, 'lt-t3': 1, 'lt-t4': 1 })
   })
 })

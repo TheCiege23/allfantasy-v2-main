@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma'
 import { hasClassException } from '@/lib/class-rating/exceptions'
 import { getLevelFromXp, RANK_LEVELS } from '@/lib/rank/levels'
+import { isFantasyLeagueDiscoverable } from '@/lib/public-discovery/DiscoveryQueryLayer'
 
 export const CAREER_JOIN_DISTANCE = 3
 
@@ -54,6 +55,22 @@ export function leagueCareerLevel(league: LeagueRank, levels: ReadonlyMap<string
   return savedLeagueCareerLevel(league.settings) ?? levels.get(league.userId) ?? 1
 }
 
+/**
+ * Whether a link into this league reached the joiner because the commissioner shared it (owner, 2026-12-02).
+ *
+ * Every caller of `evaluateCareerJoinGate` is a join by invite code, invite token or seat invite. A league that
+ * is NOT openly listed on Find a League publishes no join link, so whoever holds one was handed it, and the
+ * Career Level check does not apply: "anyone I share my link with joins straight away". ADR F2.10a already
+ * said a commissioner's invite is "allowed and flagged, not blocked"; the level gate (#3420) held them anyway,
+ * and with the league's level taken from a veteran commissioner's, nearly every new player was held.
+ *
+ * An openly listed league prints the same `/join?code=` on its public card (DiscoveryQueryLayer), so there the
+ * link proves nothing about who was invited and the check stays. Per-manager exceptions still work there.
+ */
+export function linkSkipsCareerGate(settings: unknown): boolean {
+  return !isFantasyLeagueDiscoverable(settingsOf(settings))
+}
+
 export async function evaluateCareerJoinGate(
   userId: string,
   leagueId: string,
@@ -64,7 +81,7 @@ export async function evaluateCareerJoinGate(
   if (!target) return null
   const levels = await loadCareerXpLevels(savedLeagueCareerLevel(target.settings) == null ? [userId, target.userId] : [userId], db)
   return decideCareerJoin(levels.get(userId) ?? 1, leagueCareerLevel(target, levels),
-    target.userId === userId || hasClassException(target.settings, userId))
+    target.userId === userId || hasClassException(target.settings, userId) || linkSkipsCareerGate(target.settings))
 }
 
 export function careerJoinRefusal(gate: CareerJoinDecision, leagueId: string) {

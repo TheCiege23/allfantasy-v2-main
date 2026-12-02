@@ -46,6 +46,9 @@ export type SettingsSubPageId =
   | 'score-adjustments'
   /** Survivor leagues only: tribe count, identities and the pre-draft tribe plan (handoff §5.4). */
   | 'survivor-tribes'
+  | 'my-team'
+  | 'invite'
+  | 'survivor-rules'
   /** Head commissioner only: delete the league for everyone (name confirmation). Was buried under Lineups, locks & schedule. */
   | 'delete-league'
 
