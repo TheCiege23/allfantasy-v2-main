@@ -5,7 +5,7 @@ import { prisma } from '@/lib/prisma'
 import { requireCommissionerRole } from '@/lib/league/permissions'
 import { isAllowedProfileImageType, MAX_PROFILE_IMAGE_BYTES, persistProfileImageBytes } from '@/lib/avatar/ProfileImageUploadStorageService'
 import { PROFILE_IMAGE_BAD_TYPE_MESSAGE, PROFILE_IMAGE_TOO_LARGE_MESSAGE } from '@/lib/avatar/profileImageLimits'
-import { getBlobReadWriteToken } from '@/lib/blob/readWriteToken'
+import { profileImageStorageConfigured } from '@/lib/avatar/profileImageStorageConfigured'
 
 export const dynamic = 'force-dynamic'
 
@@ -43,7 +43,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   if (!file || typeof file === 'string') return NextResponse.json({ error: 'No file' }, { status: 400 })
   if (!isAllowedProfileImageType(file.type)) return NextResponse.json({ error: PROFILE_IMAGE_BAD_TYPE_MESSAGE }, { status: 400 })
   if (file.size > MAX_PROFILE_IMAGE_BYTES) return NextResponse.json({ error: PROFILE_IMAGE_TOO_LARGE_MESSAGE }, { status: 400 })
-  if (!getBlobReadWriteToken()) return NextResponse.json({ error: 'Storage not configured' }, { status: 503 })
+  if (!profileImageStorageConfigured()) return NextResponse.json({ error: 'Storage not configured' }, { status: 503 })
 
   const bytes = new Uint8Array(await file.arrayBuffer())
   const { url } = await persistProfileImageBytes({ bytes, mimeType: file.type, originalFilename: file.name, keyPrefix: 'league-logos' })

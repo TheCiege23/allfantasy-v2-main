@@ -134,7 +134,7 @@ describe('public Blob upload paths use the resolver', () => {
    */
   it.each([
     'lib/avatar/ProfileImageUploadStorageService.ts',
-    'app/api/user/profile/avatar/route.ts',
+    'lib/avatar/profileImageStorageConfigured.ts',
     // `app/api/shared/chat/upload` and `app/api/bracket/chat-upload` are no longer PUBLIC Blob
     // paths: /messages and bracket-pool photos are stored privately, like the drawer's (see
     // __tests__/shared-chat-upload-private.test.ts and __tests__/bracket-chat-upload-private.test.ts).
@@ -143,6 +143,26 @@ describe('public Blob upload paths use the resolver', () => {
     const { join } = await import('node:path')
     const src = readFileSync(join(process.cwd(), file), 'utf8')
     expect(src).toContain('getBlobReadWriteToken')
+    expect(src).not.toContain('process.env.BLOB_READ_WRITE_TOKEN')
+  })
+
+  /*
+   * 🛑 EVERY PUBLIC PICTURE ROUTE GATES ON THE ONE SHARED RULE (2026-12-02). Three of these kept a
+   * Blob-only copy of the gate after the profile-picture route learned the UploadThing fallback,
+   * so on Railway (UploadThing, no Blob token) the team picture, league logo and tribe logo all
+   * answered "Storage not configured". A route that checks the Blob token itself drifts again.
+   */
+  it.each([
+    'app/api/user/profile/avatar/route.ts',
+    'app/api/leagues/[leagueId]/my-team/handler.ts',
+    'app/api/commissioner/leagues/[leagueId]/logo/route.ts',
+    'app/api/leagues/[leagueId]/survivor-tribes/[tribeId]/route.ts',
+  ])('%s gates on profileImageStorageConfigured, not the Blob token alone', async (file) => {
+    const { readFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const src = readFileSync(join(process.cwd(), file), 'utf8')
+    expect(src).toContain('profileImageStorageConfigured()')
+    expect(src).not.toMatch(/^\s*if \(!getBlobReadWriteToken\(\)\)/m)
     expect(src).not.toContain('process.env.BLOB_READ_WRITE_TOKEN')
   })
 })

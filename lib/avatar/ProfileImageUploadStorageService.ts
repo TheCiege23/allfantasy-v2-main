@@ -2,6 +2,7 @@ import { randomUUID } from "crypto"
 import { put } from "@vercel/blob"
 import { UTApi, UTFile } from "uploadthing/server"
 import { getBlobReadWriteToken } from "@/lib/blob/readWriteToken"
+import { profileImageStorageConfigured } from "./profileImageStorageConfigured"
 import {
   ALLOWED_PROFILE_IMAGE_TYPES,
   MAX_PROFILE_IMAGE_BYTES,
@@ -67,7 +68,7 @@ export async function persistProfileImageBytes(params: {
 
   const blobToken = getBlobReadWriteToken()
   const uploadThingToken = process.env.UPLOADTHING_TOKEN?.trim()
-  if (!blobToken && !uploadThingToken) {
+  if (!profileImageStorageConfigured()) {
     throw new Error("Storage not configured")
   }
 

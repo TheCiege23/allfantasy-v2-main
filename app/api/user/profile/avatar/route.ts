@@ -6,7 +6,7 @@ import {
   MAX_PROFILE_IMAGE_BYTES,
   persistProfileImageBytes,
 } from "@/lib/avatar/ProfileImageUploadStorageService"
-import { getBlobReadWriteToken } from "@/lib/blob/readWriteToken"
+import { profileImageStorageConfigured } from "@/lib/avatar/profileImageStorageConfigured"
 import {
   PROFILE_IMAGE_BAD_TYPE_MESSAGE,
   PROFILE_IMAGE_TOO_LARGE_MESSAGE,
@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
   if (!auth.ok) return auth.response
   const userId = auth.userId
 
-  if (!getBlobReadWriteToken() && !process.env.UPLOADTHING_TOKEN?.trim()) {
+  if (!profileImageStorageConfigured()) {
     return NextResponse.json({ error: "Storage not configured" }, { status: 503 })
   }
 
