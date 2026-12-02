@@ -22,6 +22,7 @@
  */
 import { resumeAuditedRosterRelease } from './resumeAuditedRosterRelease'
 import { retryPendingFaabPayouts } from './faabOnChopApply'
+import { trackStuckChop } from './stuckChopEscalation'
 import { determineFinalChampion } from './endgameEngine'
 import { resolveGuillotineEndgame } from './endgameRules'
 import { prisma } from '@/lib/prisma'
@@ -74,7 +75,23 @@ export type NativeGuillotineDeps = {
 
 const LOCK_TTL_MS = 5 * 60 * 1000
 
+/**
+ * One week of a native Guilly league (see `runNativeGuillotineWeekOnce`), then the stuck-chop watch
+ * (./stuckChopEscalation.ts): a finished week whose chop keeps not happening alerts the commissioners once, after
+ * CHOP_STUCK_ESCALATE_MS. Best-effort; it never changes the result.
+ */
 export async function runNativeGuillotineWeek(
+  input: Parameters<typeof runNativeGuillotineWeekOnce>[0],
+  deps: NativeGuillotineDeps = {},
+): Promise<NativeGuillotineResult> {
+  const result = await runNativeGuillotineWeekOnce(input, deps)
+  if (result.outcome === 'refused' || result.outcome === 'waiting') {
+    await trackStuckChop(result, { now: deps.now?.() }).catch(() => undefined)
+  }
+  return result
+}
+
+async function runNativeGuillotineWeekOnce(
   input: {
     seasonId: string
     currentFantasyWeek: number

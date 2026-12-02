@@ -35,7 +35,9 @@ const m = vi.hoisted(() => ({
   recordReleases: vi.fn(),
   recordBaseline: vi.fn(),
   retryFaab: vi.fn(async () => 0),
+  trackStuck: vi.fn(async () => 'tracking'),
 }))
+vi.mock('@/lib/guillotine/stuckChopEscalation', () => ({ trackStuckChop: m.trackStuck }))
 vi.mock('@/lib/guillotine/faabOnChopApply', () => ({ retryPendingFaabPayouts: m.retryFaab }))
 vi.mock('@/lib/guillotine/finishGuillotineSeason', async (orig) => ({
   ...(await orig<typeof import('@/lib/guillotine/finishGuillotineSeason')>()),
@@ -397,6 +399,16 @@ describe('runNativeGuillotineWeek', () => {
     const r = await run()
     expect(r).toMatchObject({ outcome: 'refused', reason: 'roster_mapping_incomplete' })
     expect(m.runElimination).not.toHaveBeenCalled()
+  })
+
+  it('🛑 a refused chop goes to the stuck-chop watch; a chop that ran does not', async () => {
+    arrange({ rosters: LEAGUE_ROSTERS.filter((r) => r.id !== 'R-c') })
+    await run()
+    expect(m.trackStuck).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'refused', reason: 'roster_mapping_incomplete' }), expect.anything())
+    m.trackStuck.mockClear()
+    arrange()
+    expect((await run()).outcome).toBe('chopped')
+    expect(m.trackStuck).not.toHaveBeenCalled()
   })
 
   it('does no work while another run holds the week', async () => {
