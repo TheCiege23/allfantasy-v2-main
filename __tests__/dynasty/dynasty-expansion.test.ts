@@ -60,7 +60,7 @@ async function seed(over: Record<string, unknown> = {}) {
   })
   await db.redraftSeason.create({ data: { id: 's2026', leagueId: L, sport: 'NFL', season: 2026, status: 'complete', totalWeeks: 17, playoffStartWeek: 15, createdAt: new Date('2026-08-01') } })
   await db.draftSession.create({ data: { id: 'startup', leagueId: L, sportType: 'NFL', status: 'completed', draftModeLabel: 'startup', draftType: 'snake', rounds: 15, teamCount: 4, createdAt: new Date('2026-08-15') } })
-  await db.redraftSeason.create({ data: { id: 's2027', leagueId: L, sport: 'NFL', season: 2027, status: 'setup', totalWeeks: 17, playoffStartWeek: 15, createdAt: new Date('2027-01-10') } })
+  await db.redraftSeason.create({ data: { id: 's2027', leagueId: L, sport: 'NFL', season: 2027, status: 'setup', totalWeeks: 17, playoffStartWeek: 15, createdAt: new Date('2026-11-01') } })
   for (const [i, t] of TEAMS.entries()) {
     await db.roster.create({ data: { id: t, leagueId: L, platformUserId: `u-${t}`, playerData: {} } })
     await db.leagueTeam.create({ data: { id: `lt-${t}`, leagueId: L, externalId: t, platformUserId: `u-${t}`, ownerName: t, teamName: `Team ${t}`, claimedByUserId: `u-${t}` } })
@@ -153,11 +153,35 @@ describe('adding teams in the offseason', () => {
 })
 
 describe('when the team count cannot change', () => {
-  it('🛑 once next season’s rookie draft exists, it seats every team: refused, nothing written', async () => {
+  it('🛑 a rookie draft already created but not started is redone: the new teams pick first, traded picks still apply', async () => {
     await seed()
-    await h.db.draftSession.create({ data: { id: 'rookie', leagueId: L, sportType: 'NFL', status: 'pre_draft', draftModeLabel: 'rookie', rounds: 4, teamCount: 4, createdAt: new Date('2027-02-01') } })
-    await expect(expandDynastyLeague(L, 6)).rejects.toThrow(/rookie draft has already been created/)
+    // t4 traded its 2027 1st to t1; the rookie draft opens (as the calendar would) and applies it.
+    await h.db.futureDraftPick.create({ data: { id: 't4-2027-1', leagueId: L, pickSeason: 2027, round: 1, originalRosterId: 't4', currentOwnerId: 't1', traded: true, status: 'active' } })
+    const { createNextLeagueDraft } = await import('@/lib/live-draft-engine/createNextLeagueDraft')
+    const first = await createNextLeagueDraft(L, 'u-t1')
+    if (!first.ok) throw new Error(first.message)
+    expect((await h.db.futureDraftPick.findUnique({ where: { id: 't4-2027-1' } })).status).toBe('used')
+
+    const out = await expandDynastyLeague(L, 6, {}, { actorUserId: 'u-t1' })
+    expect(out.rookieDraftRecreated).toBe(true)
+    expect(await h.db.draftSession.findUnique({ where: { id: first.sessionId } })).toBeNull()
+    const sessions = await h.db.draftSession.findMany({ where: { leagueId: L, draftModeLabel: 'rookie' } })
+    expect(sessions).toHaveLength(1)
+    const order = (sessions[0].slotOrder as Array<{ rosterId: string }>).map((e) => e.rosterId)
+    expect(order).toEqual([...out.addedRosterIds, 't4', 't3', 't2', 't1'])
+    expect(sessions[0].tradedPicks).toEqual([expect.objectContaining({ round: 1, originalRosterId: 't4', newRosterId: 't1' })])
+    expect((await h.db.futureDraftPick.findUnique({ where: { id: 't4-2027-1' } })).usedInDraftSessionId).toBe(sessions[0].id)
+  })
+
+  it('🛑 a rookie draft with a pick on its board: refused, nothing written', async () => {
+    await seed()
+    const { createNextLeagueDraft } = await import('@/lib/live-draft-engine/createNextLeagueDraft')
+    const first = await createNextLeagueDraft(L, 'u-t1')
+    if (!first.ok) throw new Error(first.message)
+    await h.db.draftPick.create({ data: { sessionId: first.sessionId, overall: 1, round: 1, slot: 1, rosterId: 't4', displayName: 'Team t4', playerName: 'Rook', position: 'WR', sportType: 'NFL' } })
+    await expect(expandDynastyLeague(L, 6)).rejects.toThrow(/already has a pick on its board/)
     expect(await h.db.roster.count({ where: { leagueId: L } })).toBe(4)
+    expect(await h.db.draftSession.findUnique({ where: { id: first.sessionId } })).toBeTruthy()
   })
 
   it('in season (no setup season after a completed one): refused', async () => {
@@ -206,7 +230,7 @@ describe('when the team count cannot change', () => {
 
   it('the window is open in the offseason, and reports the current team count', async () => {
     await seed()
-    expect(await dynastyTeamCountWindow(await league())).toEqual({ ok: true, setupSeasonId: 's2027', setupSeason: 2027, teamCount: 4 })
+    expect(await dynastyTeamCountWindow(await league())).toEqual({ ok: true, setupSeasonId: 's2027', setupSeason: 2027, teamCount: 4, redoDraftSessionId: null })
   })
 })
 
