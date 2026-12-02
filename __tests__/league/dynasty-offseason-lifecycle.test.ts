@@ -50,7 +50,9 @@ import {
   assertLifecycleActionAllowed,
   getAllowedActions,
   isActionAllowed,
+  isStartupPickTradeAllowed,
 } from '@/server/services/leagueLifecycleService'
+import { isNativePicksOnlyTrade } from '@/lib/league-trade-engine/tradeService'
 import { POST as addDrop } from '@/app/api/waiver-wire/leagues/[leagueId]/add-drop/route'
 
 const DYNASTY = { dynastyFamily: true, hasPriorSeason: true }
@@ -186,5 +188,44 @@ describe('POST /api/waiver-wire/leagues/[leagueId]/add-drop — through the real
     expect(r.body.code).toBe('LEAGUE_NOT_ACTIVE')
     expect(r.body.error).toMatch(/not allowed in lifecycle state "offseason"/)
     expect(m.executeAdd).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * Future picks trade during a dynasty startup (owner, 2026-12-02): before and during the startup draft a dynasty
+ * league may make a trade of native future picks only. Players and FAAB still wait for the draft.
+ */
+describe('a dynasty startup trades future picks', () => {
+  it.each(['setup', 'pre_draft', 'drafting'] as const)('%s: a picks-only trade is allowed for a brand-new dynasty league', async (state) => {
+    m.prisma.draftSession.count.mockResolvedValue(0)
+    m.prisma.redraftSeason.count.mockResolvedValue(0)
+    m.prisma.league.findUnique.mockResolvedValueOnce(leagueRow(state, 'dynasty'))
+    expect(await assertLifecycleActionAllowed('L', 'trade_act', 'u1', { picksOnly: true })).toEqual({ ok: true })
+  })
+
+  it.each(['setup', 'pre_draft', 'drafting'] as const)('%s: a trade with a player or FAAB in it still waits for the draft', async (state) => {
+    m.prisma.draftSession.count.mockResolvedValue(0)
+    m.prisma.redraftSeason.count.mockResolvedValue(0)
+    m.prisma.league.findUnique.mockResolvedValueOnce(leagueRow(state, 'dynasty'))
+    expect(await assertLifecycleActionAllowed('L', 'trade_act', 'u1', { picksOnly: false })).toMatchObject({ ok: false, err: { code: 'LIFECYCLE_BLOCKED' } })
+  })
+
+  it('a redraft or keeper league gets nothing from it', async () => {
+    m.prisma.league.findUnique.mockResolvedValueOnce(leagueRow('pre_draft', 'redraft'))
+    expect(await assertLifecycleActionAllowed('L', 'trade_act', 'u1', { picksOnly: true })).toMatchObject({ ok: false, err: { code: 'LIFECYCLE_BLOCKED' } })
+  })
+
+  it('it is a trade grant only, and only in the startup phases', () => {
+    expect(isStartupPickTradeAllowed('trade_act', 'drafting', STARTUP, true)).toBe(true)
+    expect(isStartupPickTradeAllowed('roster_edit', 'drafting', STARTUP, true)).toBe(false)
+    expect(isStartupPickTradeAllowed('trade_act', 'playoffs' as never, STARTUP, true)).toBe(false)
+    expect(isStartupPickTradeAllowed('trade_act', 'drafting', REDRAFT, true)).toBe(false)
+  })
+
+  it('the trade engine calls it picks-only when every item is a native future pick', () => {
+    expect(isNativePicksOnlyTrade([{ itemType: 'future_pick', itemReference: 'fdp:2027:1:R1' }, { itemType: 'future_pick', itemReference: 'fdp:2028:2:R2' }])).toBe(true)
+    expect(isNativePicksOnlyTrade([{ itemType: 'future_pick', itemReference: 'fdp:2027:1:R1' }, { itemType: 'player', itemReference: 'p9' }])).toBe(false)
+    expect(isNativePicksOnlyTrade([{ itemType: 'faab', itemReference: null }])).toBe(false)
+    expect(isNativePicksOnlyTrade([])).toBe(false)
   })
 })
