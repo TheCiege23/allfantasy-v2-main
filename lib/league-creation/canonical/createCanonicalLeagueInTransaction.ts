@@ -194,6 +194,9 @@ function c2cStandingsModelFor(sport: string, requested: unknown): string {
   return requested === 'unified' || requested === 'hybrid' ? requested : 'separate'
 }
 
+/** The formats whose new leagues start with the dynasty trade-deadline default (below). */
+const DYNASTY_FAMILY_FORMATS: ReadonlySet<string> = new Set(['dynasty', 'devy', 'c2c'])
+
 export async function createCanonicalLeagueInTransaction(
   tx: Tx,
   appUserId: string,
@@ -814,6 +817,15 @@ export async function createCanonicalLeagueInTransaction(
        * changes or clears it in settings; roto and other formats keep no default.
        */
       ...(redraftShape ? { tradeDeadlineWeek: defaultTradeDeadlineWeek(redraftShape.playoffStartWeek) } : {}),
+      /*
+       * And a dynasty league (owner's decision, 2026-12-02): the same three weeks before its own playoffs. Every
+       * dynasty league was created with no trade deadline — all 4 created here (measured 2026-12-01) — so its trades
+       * stayed open through the playoffs, while every redraft and keeper league closed them. Devy and C2C are
+       * dynasty leagues too. Roto has no playoffs and keeps none; the commissioner changes or clears it in settings.
+       */
+      ...(!redraftShape && DYNASTY_FAMILY_FORMATS.has(formatId) && scoringMode !== 'roto'
+        ? { tradeDeadlineWeek: defaultTradeDeadlineWeek(playoffStartWeekColumn) }
+        : {}),
       // `keeperCount` defaults to 3 in the schema, so a league that says nothing reads as a
       // three-keeper league to every consumer that trusts the column. A league created here
       // without keepers has decided: none.
