@@ -561,6 +561,7 @@ export async function createAfLeagueTrade(input: CreateLeagueTradeInput & {
 
   const life = await assertLifecycleActionAllowed(input.leagueId, 'trade_act', input.proposedByUserId, {
     isElevatedCommissioner: chimmyActing ? false : await isElevatedCommissioner(input.leagueId, input.proposedByUserId),
+    picksOnly: isNativePicksOnlyTrade(input.assets),
   })
   if (!life.ok) throw lifecycleGateThrowable(life.err)
 
@@ -940,6 +941,14 @@ export function assertTradeFitsRosters(
   )
 }
 
+/**
+ * A trade made only of a native dynasty league's future picks (`fdp:` refs) — the one kind a dynasty startup may
+ * make before and during its draft (`isStartupPickTradeAllowed`, leagueLifecycleService.ts).
+ */
+export function isNativePicksOnlyTrade(items: ReadonlyArray<{ itemType: string; itemReference?: string | null }>): boolean {
+  return items.length > 0 && items.every((i) => parseInventoryPickId(String(i.itemReference ?? '')) != null)
+}
+
 export async function acceptAfLeagueTrade(input: {
   tradeId: string
   userId: string
@@ -1035,6 +1044,7 @@ export async function acceptAfLeagueTrade(input: {
 
   const life = await assertLifecycleActionAllowed(input.leagueId, 'trade_act', input.userId, {
     isElevatedCommissioner: chimmy ? false : await isElevatedCommissioner(input.leagueId, input.userId),
+    picksOnly: isNativePicksOnlyTrade(trade.items),
   })
   if (!life.ok) throw lifecycleGateThrowable(life.err)
 

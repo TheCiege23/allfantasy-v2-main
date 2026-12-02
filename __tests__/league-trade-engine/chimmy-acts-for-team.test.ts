@@ -117,7 +117,8 @@ describe('Chimmy making an offer for its team', () => {
     h.actor.mockResolvedValue(asChimmy)
     await expect(chimmyOffer()).resolves.toEqual({ id: 'new-trade' })
     expect(h.actor).toHaveBeenCalledWith(L, 'rC', 'commish')
-    expect(h.lifecycle).toHaveBeenCalledWith(L, 'trade_act', 'commish', { isElevatedCommissioner: false })
+    // `picksOnly`: this offer has a player in it, so the dynasty startup's pick-trade grant does not apply.
+    expect(h.lifecycle).toHaveBeenCalledWith(L, 'trade_act', 'commish', { isElevatedCommissioner: false, picksOnly: false })
   })
 
   it('is refused when Chimmy does not run the team, or names a team other than the proposer', async () => {

@@ -40,6 +40,7 @@ const m = vi.hoisted(() => ({
   leagueUpdate: vi.fn(),
   gate: vi.fn(),
   session: vi.fn(),
+  guard: vi.fn(async (_input: unknown): Promise<unknown> => ({ action: 'none', reason: 'no_traded_picks' })),
 }))
 
 function newestFirst<T extends { createdAt: Date }>(rows: T[]): T[] {
@@ -86,6 +87,7 @@ vi.mock('@/lib/prisma', () => ({
   },
 }))
 vi.mock('@/lib/redraft/offseason/ensureNextRedraftSeasonShell', () => ({ ensureNextRedraftSeasonShell: m.ensureShell }))
+vi.mock('@/lib/redraft/offseason/kickoffRookieDraftGuard', () => ({ createRookieDraftForTradedPicksAtKickoff: m.guard }))
 vi.mock('@/lib/redraft/offseason/carryDynastyRosters', async (orig) => ({
   ...(await orig<typeof import('@/lib/redraft/offseason/carryDynastyRosters')>()),
   carryDynastyRostersForward: m.carry,
@@ -308,5 +310,33 @@ describe('activateDynastyNewSeasonsAtKickoff (week roller)', () => {
     const out = await run(async () => ({ ok: true, phase: 'regular' }))
     expect(out[0]).toMatchObject({ action: 'held', detail: 'not_dynasty' })
     expect(y2().status).toBe('setup')
+  })
+})
+
+describe('kickoff with a traded pick for this year and no rookie draft (dynasty walkthrough, 2026-12-01)', () => {
+  const run = () =>
+    activateDynastyNewSeasonsAtKickoff({ now: new Date('2026-09-11T00:00:00Z'), limit: 50, actorUserId: 'system:week-roller', resolveWeek: async () => ({ ok: true, phase: 'regular' }), nativePlatforms: ['allfantasy'] })
+
+  beforeEach(() => {
+    seed({})
+    m.guard.mockResolvedValue({ action: 'none', reason: 'no_traded_picks' })
+  })
+
+  it('the draft is created instead, and the season waits for it', async () => {
+    m.guard.mockResolvedValue({ action: 'created', sessionId: 'rookie-2027', tradedPicks: 2 })
+    const out = await run()
+    expect(out[0]).toMatchObject({ action: 'held', detail: 'ROOKIE_DRAFT_CREATED_FOR_TRADED_PICKS' })
+    expect(y2().status).toBe('setup')
+    expect(m.guard).toHaveBeenCalledWith(expect.objectContaining({ leagueId: 'L', season: expect.objectContaining({ id: 'y2' }) }))
+  })
+
+  it('no traded pick (or already created once): the season starts on time, as before', async () => {
+    expect((await run())[0]).toMatchObject({ action: 'activated', detail: 'kickoff' })
+    expect(y2().status).toBe('active')
+  })
+
+  it('a guard that fails or throws never holds the season', async () => {
+    m.guard.mockRejectedValueOnce(new Error('db down'))
+    expect((await run())[0]).toMatchObject({ action: 'activated', detail: 'kickoff' })
   })
 })
