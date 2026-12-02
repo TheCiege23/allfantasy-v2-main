@@ -359,7 +359,8 @@ function DraftReminderText({ leagueId }: { leagueId: string }) {
       <label className="flex min-h-11 cursor-pointer items-center gap-3 text-[15px] text-white/85">
         <input
           type="checkbox"
-          className="h-5 w-5 rounded-full border-white/30"
+          // A real checkbox (polish pass, 2026-12-02): rounded-full drew a bare white dot that read as nothing.
+          className="h-5 w-5 shrink-0 rounded border-white/30 accent-[#ff3d81]"
           checked={state.enabled}
           disabled={saving}
           onChange={(e) => void toggle(e.target.checked)}
@@ -437,6 +438,9 @@ export function PredraftDraftHome(props: PredraftDraftHomeProps) {
 
   // Roster positions come from the commissioner route; a member who cannot read it just doesn't see the row.
   const [roster, setRoster] = useState<string | null>(null)
+  // Scoring opens on the commissioner's changes only (polish pass, 2026-12-02: every value open made the page
+  // roughly twice as long on a phone). "Show all" lists the rest; with no changes it is one tap to open.
+  const [allScoring, setAllScoring] = useState(false)
   const leagueSettings = useDraftHomeSettings(leagueId, teamCount)
   const paidIds = usePaidTeamIds(leagueId)
   useEffect(() => {
@@ -641,7 +645,10 @@ export function PredraftDraftHome(props: PredraftDraftHomeProps) {
             ) : null}
           </div>
           <div className="mt-3 grid gap-3 md:grid-cols-2 lg:grid-cols-1 min-[1700px]:grid-cols-2 [&>*]:self-start">
-            {leagueSettings.scoring.map((cat) => (
+            {leagueSettings.scoring
+              .map((cat) => ({ ...cat, rows: allScoring ? cat.rows : cat.rows.filter((row) => leagueSettings.changed.has(row.key)) }))
+              .filter((cat) => cat.rows.length)
+              .map((cat) => (
               <div key={cat.key} className={`${card} overflow-hidden`}>
                 <h3 className="border-b border-white/[0.06] bg-white/[0.03] px-4 py-2 text-[11px] font-bold uppercase tracking-[0.14em] text-white/60">{cat.label}</h3>
                 <dl className="divide-y divide-white/[0.06]">
@@ -661,6 +668,19 @@ export function PredraftDraftHome(props: PredraftDraftHomeProps) {
               </div>
             ))}
           </div>
+          <button
+            type="button"
+            onClick={() => setAllScoring((v) => !v)}
+            aria-expanded={allScoring}
+            className="mt-3 min-h-11 rounded-xl border border-white/10 bg-white/[0.03] px-4 text-[14px] font-semibold text-white/85 hover:border-white/25"
+            data-testid="predraft-scoring-toggle"
+          >
+            {allScoring
+              ? 'Show fewer'
+              : leagueSettings.changed.size
+                ? `Show all ${leagueSettings.scoring.reduce((n, c) => n + c.rows.length, 0)} scoring values`
+                : 'Show scoring values'}
+          </button>
         </section>
       ) : null}
       </div>

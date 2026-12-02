@@ -502,8 +502,9 @@ function DraftBoardCellInner({
         </span>
       ) : null}
       {isEmpty && viewerUpcomingLabel && !isCurrentPick ? (
+        // Below the corner pick number, not on it (polish pass, 2026-12-02: "Your pick" sat over "2.7" on a phone).
         <span
-          className="mt-0.5 block truncate text-center text-[11px] font-bold leading-tight text-white"
+          className="mt-3.5 block truncate text-center text-[11px] font-bold leading-tight text-white"
           data-testid={`draft-board-cell-your-pick-${pick.overall}`}
         >
           {viewerUpcomingLabel}

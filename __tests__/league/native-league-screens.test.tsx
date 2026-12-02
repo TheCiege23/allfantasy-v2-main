@@ -104,7 +104,7 @@ describe('NativeMatchupScreen', () => {
   const payload = {
     leagueId: 'lg1', season: 2026, week: 5, sport: 'NFL', matchupStatus: 'live', conceptOverlay: null,
     left: side('r2', "TheCiege26's Team", 112.4, [slot('Jalen Hurts', 'QB', 24.6, 'final', 'Final'), slot('Kyren Williams', 'RB', 0, 'upcoming', 'Sun 8:20 PM')]),
-    right: side('r9', 'Sunday Scaries', 98.7, [slot('Josh Allen', 'QB', 21.3, 'final', 'Final'), slot('Derrick Henry', 'RB', 11.6, 'live', 'Q3 9:14')]),
+    right: side('r9', 'Sunday Scaries', 98.7, [slot('Josh Allen', 'QB', 21.3, 'final', 'Final'), { ...slot('Derrick Henry', 'RB', 11.6, 'live', 'Q3 9:14'), opponent: 'KC' }]),
     winProbabilityLeft: 0.71,
     insights: { matchupEdge: 'edge', startSit: 'Start Rashid Shaheed if Nacua sits.', weather: '', injuryNews: '', swingPlayers: [], riskLevel: 'low', floorVsCeiling: '' },
     partialData: false, refreshIntervalMs: 0,
@@ -131,6 +131,10 @@ describe('NativeMatchupScreen', () => {
     expect(screen.queryByText('0.0')).toBeNull()
     expect(document.querySelector('.nls-board')).toBeNull()
     expect(screen.queryByRole('button', { name: 'League scoreboard' })).toBeNull()
+    // The clock and the opponent are separate pieces, so a phone can show the clock alone (2026-12-02).
+    const henryLine = screen.getByText('Q3 9:14').parentElement!
+    expect(screen.getByText('Q3 9:14').hasAttribute('data-clock')).toBe(true)
+    expect(henryLine.querySelector('[data-vs]')?.textContent).toBe(' · vs KC')
     fireEvent.click(screen.getByRole('button', { name: 'Edit my lineup' }))
     expect(onSelectTab).toHaveBeenCalledWith('roster')
     fireEvent.click(screen.getByRole('button', { name: 'Previous week' }))
