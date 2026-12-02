@@ -15,6 +15,8 @@ import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { tradeCardState, tradeDeadlineState } from '@/lib/league-media/redraftScreens'
 import { RedraftDeadlineBar, RedraftScreen, useRedraftScreen } from './RedraftScreenParts'
 import { DynastyPickChip } from '@/components/dynasty/DynastyPickChip'
+import { TradeDropsPicker } from '@/components/trades/TradeDropsPicker'
+import { readTradeDropsNeeded, type TradeDropsNeeded } from '@/lib/league-trade-engine/tradeDropsClient'
 import { usesDynastyBackground } from '@/lib/league-media/dynastyBackground'
 
 /**
@@ -259,11 +261,24 @@ export function NativeTradesScreen({ league, teams }: { league: UserLeague; team
   }, [panel, historyFilter])
   const block = panel?.tradeBlock ?? []
 
-  const act = async (tradeId: string, path: 'accept' | 'reject' | 'cancel') => {
+  // Accepting would put this team over the roster limit: it chooses drops, then accepts again.
+  const [dropsFor, setDropsFor] = useState<{ tradeId: string; needed: TradeDropsNeeded } | null>(null)
+  const act = async (tradeId: string, path: 'accept' | 'reject' | 'cancel', drops?: string[]) => {
     setBusy(tradeId)
     setActionErr(null)
     try {
-      const res = await fetch(`/api/leagues/${encodeURIComponent(league.id)}/trades/${encodeURIComponent(tradeId)}/${path}`, { method: 'POST' })
+      const res = await fetch(`/api/leagues/${encodeURIComponent(league.id)}/trades/${encodeURIComponent(tradeId)}/${path}`, {
+        method: 'POST',
+        ...(drops ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ drops }) } : {}),
+      })
+      if (path === 'accept' && res.status === 409) {
+        const needed = readTradeDropsNeeded(await res.json().catch(() => null))
+        if (needed) {
+          setDropsFor({ tradeId, needed })
+          return
+        }
+      }
+      setDropsFor(null)
       if (!res.ok) {
         setActionErr(`We could not ${path === 'reject' ? 'decline' : path} this trade. Nothing was changed.`)
         return
@@ -357,6 +372,15 @@ export function NativeTradesScreen({ league, teams }: { league: UserLeague; team
                 </>
               )}
             </div>
+            {dropsFor?.tradeId === t.id ? (
+              <TradeDropsPicker
+                needed={dropsFor.needed}
+                busy={busy === t.id}
+                confirmLabel="Accept"
+                onConfirm={(ids) => void act(t.id, 'accept', ids)}
+                onCancel={() => setDropsFor(null)}
+              />
+            ) : null}
           </section>
         )
       })
