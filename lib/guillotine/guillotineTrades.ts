@@ -11,6 +11,10 @@ import {
 
 export * from './guillotineTradeRules'
 
+/** A trade refused because a finished week's chop has not run yet (./chopBeforeWaivers.ts decides "pending"). */
+export const chopPendingTradeMessage = (week: number) =>
+  `Trades are paused until week ${week}'s chop lands. The team about to be chopped must not move players out first.`
+
 /**
  * Trades in a Guilly league (owner's list, 2026-11-25: "trades close when N teams remain").
  *
@@ -84,7 +88,10 @@ export async function guillotineTradeRefusal(
   redraftRosterIds: readonly string[],
   opts: { ignoreClosed?: boolean } = {},
 ): Promise<string | null> {
-  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { guillotineMode: true, settings: true } })
+  const league = await prisma.league.findUnique({
+    where: { id: leagueId },
+    select: { guillotineMode: true, settings: true, platform: true, leagueType: true, leagueVariant: true },
+  })
   if (!league?.guillotineMode) return null
   const ids = [...new Set(redraftRosterIds.filter(Boolean))]
   if (ids.length) {
@@ -100,5 +107,16 @@ export async function guillotineTradeRefusal(
   // approval does not reopen it; the commissioner turns the switch on instead.
   if (!rules.tradesAllowed) return TRADES_OFF_MESSAGE
   if (!opts.ignoreClosed && rules.tradesClosed) return tradesClosedMessage(rules.tradesCloseAtTeamsLeft)
+  /*
+   * 🛑 A FINISHED WEEK WHOSE CHOP HAS NOT RUN YET. The team that is about to be chopped is still "alive" until the
+   * engine writes its chop, so without this it could trade its players away (or take a lopsided deal) in the window
+   * between the week sealing and the chop landing — the same window waivers and free-agent adds are already held for
+   * (chopBeforeWaivers.ts, immediateAddGate.ts). A commissioner's approval does NOT bypass it: the hold protects the
+   * chop's outcome, it is short (it releases when the chop lands, and on its own once the chop is a week overdue),
+   * and approving later loses nothing. Fails open, like the waiver gate: an unreadable chop state refuses nothing.
+   */
+  const { guillotineChopPendingForWaivers } = await import('./chopBeforeWaivers')
+  const pending = await guillotineChopPendingForWaivers(leagueId, league)
+  if (pending.hold) return chopPendingTradeMessage(pending.week)
   return null
 }
