@@ -288,8 +288,11 @@ describe('the draft-slot tiebreak in a two-week league (owner, 2026-11-25)', () 
     const { draftSlotTiebreakLastWeek } = await import('@/lib/guillotine/eliminationPeriods')
     expect(draftSlotTiebreakLastWeek(1, 2)).toBe(2)
     expect(draftSlotTiebreakLastWeek(1, 1)).toBe(1)
-    // A league that starts later has season points to tell teams apart: unchanged.
-    expect(draftSlotTiebreakLastWeek(3, 2)).toBe(1)
+    // A league whose first chop is later applies it at THAT chop (2026-12-02). It used to stop at week 1 on the
+    // belief that season points tell teams apart by then, but period scores are saved from the first chop on,
+    // so at the first chop every team's season total IS its period score: a tie there is a tie on both.
+    expect(draftSlotTiebreakLastWeek(3, 2)).toBe(4)
+    expect(draftSlotTiebreakLastWeek(5, 1)).toBe(5)
   })
 
   it('so a tie at the first two-week chop goes to the later draft slot', async () => {
