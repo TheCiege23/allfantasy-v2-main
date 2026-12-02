@@ -2,6 +2,7 @@ import { readGamesPerWeek } from '@/lib/schedule-runtime/gamesPerWeek'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { generateSchedule } from '@/lib/redraft/scheduleEngine'
+import { seasonScheduleOrder } from './seasonScheduleOrder'
 import { scheduleDivisionsForRosters } from '@/lib/league/divisions/leagueDivisions'
 
 export type NextRedraftSeasonShell = { id: string; season: number }
@@ -119,7 +120,8 @@ export async function ensureNextRedraftSeasonShell(
 
     const divisions = scheduleDivisionsForRosters(league.settings, league.teams, rosterTeam)
     const slots = generateSchedule(
-      rosters,
+      // A new order each season (seasonScheduleOrder.ts): the same order made the same schedule every year.
+      seasonScheduleOrder(rosters, leagueId, nextSeasonYear),
       completedSeason.totalWeeks,
       completedSeason.playoffStartWeek,
       completedSeason.sport,
