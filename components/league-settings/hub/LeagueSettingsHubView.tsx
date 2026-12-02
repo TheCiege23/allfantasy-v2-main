@@ -882,6 +882,8 @@ const SCHEDULE_LINKS: HubLink[] = [
 ]
 
 const NO_PLAYOFF_KINDS: ReadonlySet<HubKind> = new Set<HubKind>(['survivor', 'big_brother', 'guillotine'])
+/** Formats with no weekly head-to-head games: the Commissioner Hub draws no schedule or Rivalry Week for them. */
+const NO_MATCHUP_KINDS: ReadonlySet<HubKind> = new Set<HubKind>(['guillotine'])
 const ROOKIE_ORDER_KINDS: ReadonlySet<HubKind> = new Set<HubKind>(['dynasty', 'devy', 'c2c'])
 
 /**
@@ -1247,6 +1249,9 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
    * Only what the league type changes differs; the order and the look do not. Every card is open, as redraft's were.
    */
   const imported = Boolean(data.importedFrom)
+  // Guillotine has no head-to-head games — the lowest score is chopped — so there is no schedule to randomize or edit
+  // and no week to pair rivals in (owner, 2026-12-02). Every other format plays matchups.
+  const headToHead = !NO_MATCHUP_KINDS.has(data.kind)
   const zombieCard = data.kind === 'zombie' && !imported ? (
     <Card id="zombie" title="Zombie" sub="Run the outbreak: the weekly status, updates, overrides and the audit log.">
       <HubLinks links={zombieToolLinks(data.connected?.kind === 'zombie')} cb={cb} />
@@ -1312,11 +1317,13 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
         </>
       ) : (
         <>
-          <Card id="schedule" title="Schedule and Line-ups" sub="Randomize the season, or set who plays whom in any week.">
-            <div className="af-lsh-card-body" data-testid="hub-schedule-tools">
-              <ScheduleToolsCard leagueId={data.leagueId} />
-            </div>
-          </Card>
+          {headToHead ? (
+            <Card id="schedule" title="Schedule and Line-ups" sub="Randomize the season, or set who plays whom in any week.">
+              <div className="af-lsh-card-body" data-testid="hub-schedule-tools">
+                <ScheduleToolsCard leagueId={data.leagueId} />
+              </div>
+            </Card>
+          ) : null}
           <Card id="members" title="Member Settings" sub="Pick a team: lock its roster, edit its lineup and record, add or drop players.">
             <CommissionerMemberTools leagueId={data.leagueId} onOpenEditor={cb.onOpenEditor} />
           </Card>
@@ -1350,9 +1357,11 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
       )}
       {imported ? null : (
         <>
-          <Card id="rivalry" title="Rivalry Week" sub="Pick a week and pair each team with its biggest rival.">
-            {slots?.rivalryWeek ?? <HubLinks links={[{ label: 'Set up Rivalry Week', description: 'Preview the pairs, then apply them to that week.', panel: 'commissioner-tools:edit-schedule', testid: 'hub-rivalry-open' }]} cb={cb} />}
-          </Card>
+          {headToHead ? (
+            <Card id="rivalry" title="Rivalry Week" sub="Pick a week and pair each team with its biggest rival.">
+              {slots?.rivalryWeek ?? <HubLinks links={[{ label: 'Set up Rivalry Week', description: 'Preview the pairs, then apply them to that week.', panel: 'commissioner-tools:edit-schedule', testid: 'hub-rivalry-open' }]} cb={cb} />}
+            </Card>
+          ) : null}
           <LeagueChimmyCard cb={cb} slots={slots} />
         </>
       )}

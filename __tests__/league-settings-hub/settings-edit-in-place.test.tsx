@@ -243,7 +243,7 @@ describe('Commissioner Tools, redraft (Sleeper layout, step 4a)', () => {
 
   it('every native format, with or without the in-place editor, draws the same cards in the same order', () => {
     const base = ['needs', 'health', 'schedule', 'members', 'waiverrun', 'draftreset', 'afcommish', 'rivalry', 'storyline']
-    for (const [kind, extra] of [['redraft', null], ['zombie', 'zombie'], ['survivor', 'survivor'], ['guillotine', null], ['best_ball', null]] as const) {
+    for (const [kind, extra] of [['redraft', null], ['zombie', 'zombie'], ['survivor', 'survivor'], ['best_ball', null]] as const) {
       for (const inline of [true, false]) {
         const { container, unmount } = render(
           <LeagueSettingsHubView data={makeData(kind, true)} cb={cb()} inlineEditor={inline ? editor().api : undefined} initialTab="hub" slots={{ leagueHealth: health }} />,
@@ -254,6 +254,15 @@ describe('Commissioner Tools, redraft (Sleeper layout, step 4a)', () => {
         unmount()
       }
     }
+  })
+
+  it('Guillotine has no head-to-head games, so no schedule tools and no Rivalry Week; the rest in the same order', () => {
+    const { container } = render(
+      <LeagueSettingsHubView data={makeData('guillotine', true)} cb={cb()} inlineEditor={editor().api} initialTab="hub" slots={{ leagueHealth: health }} />,
+    )
+    expect(cardOrder(container)).toEqual(['needs', 'health', 'members', 'waiverrun', 'draftreset', 'afcommish', 'storyline'])
+    expect(screen.queryByTestId('hub-schedule-tools')).toBeNull()
+    expect(screen.queryByTestId('hub-rivalry-open')).toBeNull()
   })
 
   it('an imported league keeps that order: its one-off card, Needs you, health, its host and tabs, Commissioner OS', () => {

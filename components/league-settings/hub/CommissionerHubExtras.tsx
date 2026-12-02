@@ -3,7 +3,7 @@
 import '@/components/core-app/af-core.css'
 import '@/components/league/league-admin.css'
 
-import { ExternalLink } from 'lucide-react'
+import { ChevronRight, ExternalLink, LayoutDashboard } from 'lucide-react'
 import { CommissionerOsLink } from '@/components/core-app/hubs/CommissionerOsLink'
 import { NativeReadinessCard } from '@/components/league-home/NativeReadinessCard'
 import { ImportedLeagueSwitchCard } from '@/components/league-home/SwitchingLeagueCard'
@@ -83,11 +83,14 @@ export function CommissionerOsRow({ leagueId }: { leagueId: string }) {
   const t = (s: string) => hubText(language, s, null)
   return (
     <div className="af-lsh-list" data-variant="nav" data-testid="hub-commissioner-os">
+      {/* Drawn like the hub's other rows (icon, copy, chevron), since it sits among them in the AllFantasy card. */}
       <CommissionerOsLink href="/commissioner-os" leagueId={leagueId} className="af-lsh-row af-lsh-nav">
+        <span className="af-lsh-nav-icon" aria-hidden><LayoutDashboard size={18} strokeWidth={2} /></span>
         <span className="af-lsh-row-copy">
           <span>{t('Commissioner OS')}</span>
           <span>{t('Every league you run, in one place.')}</span>
         </span>
+        <ChevronRight className="af-lsh-nav-chevron" size={18} aria-hidden />
       </CommissionerOsLink>
     </div>
   )
