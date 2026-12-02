@@ -2,7 +2,7 @@ import 'server-only'
 import sharp from 'sharp'
 import { prisma } from '@/lib/prisma'
 import { persistProfileImageBytes } from '@/lib/avatar/ProfileImageUploadStorageService'
-import { getBlobReadWriteToken } from '@/lib/blob/readWriteToken'
+import { profileImageStorageConfigured } from '@/lib/avatar/profileImageStorageConfigured'
 
 /**
  * Commissioner Partner Codes — a commissioner's own logo on their share image.
@@ -85,7 +85,8 @@ export async function uploadPartnerLogo(args: { userId: string; bytes: Uint8Arra
   } catch (error) {
     return { ok: false, error: (typeof error === 'string' ? error : 'unreadable') as LogoError }
   }
-  if (!getBlobReadWriteToken() && !process.env.UPLOADTHING_TOKEN?.trim()) return { ok: false, error: 'storage' }
+  // The one shared gate (it knows R2, Blob and UploadThing), not a copy that drifts.
+  if (!profileImageStorageConfigured()) return { ok: false, error: 'storage' }
   let url: string
   try {
     url = (await persistProfileImageBytes({ bytes: new Uint8Array(png), mimeType: 'image/png', originalFilename: 'logo.png', keyPrefix: 'partner-logos' })).url
