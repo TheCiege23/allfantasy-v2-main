@@ -19,6 +19,8 @@
  *   periodWeeks           nativeGuillotineWeek → which weeks chop and how many weeks a score adds (./eliminationPeriods.ts)
  *   chopScoring           nativeGuillotineWeek → a chop decided by fantasy points or by roto over the period (./rotoChop.ts)
  *   byeDay                scoringEngine + nativeGuillotineWeek + the waiver hold → a day after each chop that counts for no one (./byeDay.ts)
+ *   redemption            ⚠ NOT yet read by the engine: only the planner (./redemption.ts) and the Chop page, which say who
+ *                         would return. Both pages say plainly that the comeback itself is not automatic yet.
  *
  * components/league/GuillotineFormatTab.tsx used to list ~25 settings, most of which nothing read
  * (AI toggles, "Chop Clock", "FAAB visible"…) and whose save always failed. It was deleted rather
@@ -33,6 +35,7 @@ import { isChopListOrder, type ChopListOrder } from './chopListOrder'
 import { isFreeAgencyFromWeek } from './freeAgencyFromWeek'
 import { isTradesCloseAt } from './guillotineTradeRules'
 import type { ChopScoring } from './rotoChop'
+import { normalizeRedemption, type GuillotineRedemption } from './redemption'
 
 export type GuillotineRules = {
   teamsPerChop: number
@@ -86,6 +89,11 @@ export type GuillotineRules = {
    * players are claimed before the next counting game. Daily sports only; fixed once a chop has happened.
    */
   byeDay: boolean
+  /**
+   * Redemption (./redemption.ts): at a chosen week, the chopped team with the best total over its last N weeks
+   * comes back. Off by default; free. Stored in League.settings (REDEMPTION_KEY).
+   */
+  redemption: GuillotineRedemption
 }
 
 /** League.settings key for `aiRecapAuto`. Absent = on. */
@@ -286,6 +294,12 @@ export function normalizeGuillotineRulesPatch(
   if ('chopScoring' in r) {
     if (r.chopScoring !== 'points' && r.chopScoring !== 'roto') return { ok: false, error: { field: 'chopScoring', message: 'A chop is decided by points or by roto.' } }
     out.chopScoring = r.chopScoring
+  }
+  if ('redemption' in r) {
+    // The upper bound here is the season; the save checks it against the league's last chop week.
+    const red = normalizeRedemption(r.redemption, { startWeek: bounds.startWeek, endWeek: bounds.seasonWeeks })
+    if (!red.ok) return { ok: false, error: { field: 'redemption', message: red.message } }
+    out.redemption = red.value
   }
   if (Object.keys(out).length === 0) return { ok: false, error: { field: null, message: 'Nothing to save.' } }
   return { ok: true, value: out }

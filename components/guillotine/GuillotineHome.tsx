@@ -13,6 +13,8 @@ import { GuillySurvivalBoard, type BoardAction, type BoardWeekPicker } from './G
 import { GuillotineSurvivalHistory } from './GuillotineSurvivalHistory'
 import { GuillotineNextChopPick } from './GuillotineNextChopPick'
 import { GuillotineGhostLeague } from './GuillotineGhostLeague'
+import { GuillotineRedemptionCard } from './GuillotineRedemptionCard'
+import type { RedemptionView } from '@/lib/guillotine/redemptionLoad'
 import { GuillotineLastWords } from './GuillotineLastWords'
 import type { LastWordsState } from '@/lib/guillotine/lastWordsStore'
 import type { NextChopPickState } from '@/lib/guillotine/nextChopPickStore'
@@ -71,6 +73,8 @@ type Summary = {
   nextChopPick?: NextChopPickState | null
   /** Chopped managers' last words (lib/guillotine/lastWords.ts). `canRemove`: the viewer is the commissioner. */
   lastWords?: (LastWordsState & { canRemove?: boolean }) | null
+  /** Redemption (lib/guillotine/redemption.ts): who is in line to come back. Null when the league has it off. */
+  redemption?: RedemptionView | null
   config?: {
     eliminationStartWeek: number
     eliminationEndWeek: number | null
@@ -249,7 +253,14 @@ export function GuillotineHome({ leagueId }: GuillotineHomeProps) {
         extra={pastWeek == null ? <GuillotineChopExtras leagueId={leagueId} home={summary?.home} lastWords={summary?.lastWords?.entries} boardHasOdds={liveBoard?.hasOdds} /> : null}
         onRemoveLastWords={summary?.lastWords?.canRemove ? removeLastWords : undefined}
         // The Ghost league: chopped managers' season of "Who's next?" calls, for everyone, under the graveyard.
-        afterGraveyard={pastWeek == null && summary?.nextChopPick ? <GuillotineGhostLeague state={summary.nextChopPick} /> : null}
+        afterGraveyard={
+          pastWeek == null ? (
+            <>
+              {summary?.nextChopPick ? <GuillotineGhostLeague state={summary.nextChopPick} /> : null}
+              <GuillotineRedemptionCard view={summary?.redemption} calendarWeek={summary?.calendarWeek} />
+            </>
+          ) : null
+        }
       />
 
       {/* When trades close (lib/guillotine/guillotineTrades.ts): said before a manager makes an offer. */}

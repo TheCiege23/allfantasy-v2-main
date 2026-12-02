@@ -42,6 +42,7 @@ import { loadChopWatch } from '@/lib/guillotine/chopWatchLoad'
 import { loadGuillotineField } from '@/lib/guillotine/guillotineField'
 import { loadSurvivalOutlook } from '@/lib/guillotine/survivalOutlookLoad'
 import { loadNextChopPickState, saveNextChopPick } from '@/lib/guillotine/nextChopPickStore'
+import { loadRedemptionView } from '@/lib/guillotine/redemptionLoad'
 import { decideCommissionerTiebreak, loadCommissionerTiebreaks } from '@/lib/guillotine/commissionerTiebreakLoad'
 import { loadChopUndoState, undoLatestChop } from '@/lib/guillotine/chopUndoService'
 import { guillotineAdvancedSnapshot, guillotineRulesSnapshot } from '@/lib/league-rules-explainer/snapshot'
@@ -183,6 +184,8 @@ export async function GET(
   const nextChopPick = await loadNextChopPickState(leagueId, myRosterId).catch(() => null)
   // Chopped managers' last words (lib/guillotine/lastWords.ts). Never fails the summary either.
   const lastWords = await loadLastWordsState(leagueId, myRosterId).catch(() => null)
+  // Redemption (lib/guillotine/redemption.ts): who is in line to come back. Null when off. Never fails the summary.
+  const redemption = await loadRedemptionView(leagueId, myRosterId).catch(() => null)
   // 2 in an MLB two-week league (lib/guillotine/eliminationPeriods.ts): the home's tiebreak copy says "last period".
   const leagueRow = await (async () => prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true, sport: true, season: true } }))().catch(() => null)
   const leagueSettings = leagueRow?.settings
@@ -200,6 +203,7 @@ export async function GET(
   return NextResponse.json({
     ...summary,
     nextChopPick,
+    redemption,
     // `canRemove`: the commissioner can take one down. The POST checks again; this only draws the button.
     lastWords: lastWords ? { ...lastWords, canRemove: canEditPaidRules !== null } : null,
     ...(watch ? { dangerTiers: watch.dangerTiers } : {}),
