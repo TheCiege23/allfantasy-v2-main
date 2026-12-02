@@ -38,7 +38,9 @@ const m = vi.hoisted(() => ({
   trackStuck: vi.fn(async () => 'tracking'),
   rotoCats: vi.fn((): string[] | null => null),
   rotoTotals: vi.fn(),
+  wipeout: vi.fn(),
 }))
+vi.mock('@/lib/guillotine/wipeoutRun', () => ({ runWipeoutPeriod: (...a: unknown[]) => m.wipeout(...a) }))
 vi.mock('@/lib/guillotine/rotoChop', async (orig) => ({
   ...(await orig<typeof import('@/lib/guillotine/rotoChop')>()),
   rotoChopCategories: () => m.rotoCats(),
@@ -149,6 +151,34 @@ beforeEach(() => {
 })
 
 describe('runNativeGuillotineWeek', () => {
+  /*
+   * WIPEOUT (lib/guillotine/wipeout.ts): the period's lowest teams lose their rosters and stay in. The chop engine,
+   * which removes a team, must not run at all.
+   */
+  it('a Wipeout league wipes rosters instead of chopping a team', async () => {
+    arrange()
+    db.league.findUnique.mockResolvedValue({ userId: 'owner-1', settings: { guillotine_mode: 'wipeout' } })
+    m.wipeout.mockResolvedValue({ ok: true, week: 3, wipedRedraftRosterIds: ['rr-b'], count: 1, already: false })
+
+    const r = await run()
+
+    expect(r).toMatchObject({ outcome: 'wiped', week: 3, wipedRedraftRosterIds: ['rr-b'] })
+    expect(m.runElimination).not.toHaveBeenCalled()
+    const call = m.wipeout.mock.calls[0]![0]
+    expect(call).toMatchObject({ leagueId: 'L1', season: 2026, week: 3, startWeek: 1, periodWeeks: 1, guillotineSeasonId: 'g1' })
+    // Every team's period score, in the engine's id space, mapped back to the season's rosters.
+    expect(call.periodScores.map((s: { rosterId: string }) => s.rosterId)).toEqual(['R-a', 'R-b', 'R-c'])
+    expect([...call.redraftIdForEngine.entries()]).toEqual(expect.arrayContaining([['R-a', 'rr-a'], ['R-b', 'rr-b'], ['R-c', 'rr-c']]))
+  })
+
+  it('a Wipeout that cannot run is refused, never turned into a chop', async () => {
+    arrange()
+    db.league.findUnique.mockResolvedValue({ userId: 'owner-1', settings: { guillotine_mode: 'wipeout' } })
+    m.wipeout.mockResolvedValue({ ok: false, reason: 'roster_mapping_incomplete' })
+    expect(await run()).toMatchObject({ outcome: 'refused', week: 3, reason: 'roster_mapping_incomplete' })
+    expect(m.runElimination).not.toHaveBeenCalled()
+  })
+
   it('chops the lowest survivor of the next finished week, in the engine’s own id space', async () => {
     arrange()
 
