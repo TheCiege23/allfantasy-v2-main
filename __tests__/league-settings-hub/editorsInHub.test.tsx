@@ -59,11 +59,14 @@ describe('no editor is left to the old settings screen', () => {
   })
 
   it('the format pages are among them, and old ids and views still resolve', () => {
-    for (const id of ['guillotine-rules', 'guillotine-first-chop', 'guillotine-chop-rules', 'pirate-rules', 'survivor-tribes']) {
+    for (const id of ['guillotine-rules', 'guillotine-first-chop', 'guillotine-chop-rules', 'pirate-rules', 'survivor-tribes', 'survivor-rules']) {
       expect(inlineSubPageFor(id)).toBe(id)
     }
     expect(inlineSubPageFor('commissioner-tools:edit-schedule')).toBe('commissioner-tools')
-    expect(inlineSubPageFor('invite')).toBeNull()
+    // Your team and the invite sheet open in place too (2026-12-02); a panel that is not a setting still does not.
+    expect(inlineSubPageFor('invite')).toBe('invite')
+    expect(inlineSubPageFor('my-team')).toBe('my-team')
+    expect(inlineSubPageFor('notifications')).toBeNull()
   })
 
   it('🛑 the league page no longer mounts the old settings container', () => {

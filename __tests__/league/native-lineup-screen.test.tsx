@@ -133,13 +133,16 @@ describe('NativeLineupScreen', () => {
       '/settings': {},
     })
     render(<NativeLineupScreen league={league} userTeam={team} onSelectTab={() => {}} />)
-    // Each name shows on its lineup row AND in the week-by-player table below the day picker.
+    // The week lives on each lineup row now (owner, 2026-12-02: one combined view).
     await screen.findAllByText('Jalen Hurts')
     expect(screen.getByTestId('daily-day-picker')).toBeTruthy()
     expect(screen.getByText(/Changes apply today/)).toBeTruthy()
-    // Week by player: Spears scored 4 on Tuesday from the bench — his bench total, not his week total.
-    const spears = within(screen.getByTestId('week-by-player-rb1')).getAllByRole('cell').map((c) => c.textContent)
-    expect(spears.slice(0, 2)).toEqual(['0.0', '4.0'])
+    // The week on his own lineup row: Spears scored 4 on Tuesday from the bench — not his week total.
+    const spears = screen.getByTestId('week-strip-rb1')
+    expect(spears.querySelector('.nls-wk-total')?.textContent).toBe('0.0')
+    expect(spears.querySelector('[data-state=bench]')?.textContent).toContain('4.0')
+    // Every player on the roster is on a lineup row, so the separate table has nobody left to list.
+    expect(screen.queryByTestId('week-by-player-fold')).toBeNull()
     // The server's per-player lock wins: Spears' game today has started.
     expect((screen.getByRole('button', { name: 'Locked' }) as HTMLButtonElement).disabled).toBe(true)
     // With no reason from the server, a daily league's lock lasts until tomorrow, not the week (2026-12-02).

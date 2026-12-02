@@ -18,7 +18,7 @@ import { buildChimmyToolDisplayContext } from "@/lib/chimmy-interface"
 import { useAIAssistantAvailability } from "@/hooks/useAIAssistantAvailability"
 import "@/components/core-app/af-comms.css"
 import "./league-chat-channels.css"
-import { LEAGUE_CHAT_CHANNELS, type LeagueChatChannelId } from "@/lib/league-chat/leagueChatChannels"
+import { leagueChatChannelsFor, type LeagueChatChannelId } from "@/lib/league-chat/leagueChatChannels"
 import type { ChatListMessage } from "@/components/core-app/comms/ChatMessageList"
 import type { RedraftSportTheme } from "@/lib/league-media/redraftIdentity"
 import { readRedraftChatEvent, type PinnedMatchupInput } from "@/lib/league-chat/redraftChatEvents"
@@ -65,6 +65,8 @@ type Props = {
    * gold #chimmy that opens the Chimmy thread). Opt-in so the dock and harnesses are unchanged.
    */
   channels?: boolean
+  /** A native Guilly league: the strip adds #graveyard, the chopped managers' room (lib/guillotine/graveyardChat.ts). */
+  guillotine?: boolean
   /**
    * A native redraft league's sport theme (lib/league-media/redraftIdentity.ts). Set, the league's
    * events — trades, claims, scores, recaps — draw as event cards and the tab row follows the sport;
@@ -110,6 +112,7 @@ export default function LeagueChatPanel({
   onClose,
   className = "",
   channels = false,
+  guillotine = false,
   redraftSport = null,
   pinnedMatchup = null,
 }: Props) {
@@ -298,7 +301,7 @@ export default function LeagueChatPanel({
 
       {channels && !tribeSource && (activeTab === "league" || activeTab === "ai") ? (
         <nav className="lcc-strip" aria-label="Chat channels" data-testid="league-chat-channels">
-          {LEAGUE_CHAT_CHANNELS.map((c) => (
+          {leagueChatChannelsFor({ guillotine }).map((c) => (
             <button
               key={c.id}
               type="button"
@@ -311,7 +314,7 @@ export default function LeagueChatPanel({
               }}
               data-testid={`league-chat-channel-${c.id}`}
             >
-              {dynastyBackground ? (
+              {dynastyBackground && c.id !== "graveyard" ? (
                 t(`dynastyChat.channel.${c.id}`)
               ) : (
                 <>
@@ -331,6 +334,11 @@ export default function LeagueChatPanel({
             <span aria-hidden>#</span> chimmy
           </button>
         </nav>
+      ) : null}
+      {channels && guillotine && !tribeSource && activeTab === "league" && channel === "graveyard" ? (
+        <p className="px-3 pt-1 text-[12px]" style={{ color: "var(--muted2)" }} data-testid="league-chat-graveyard-note">
+          The chopped managers&rsquo; room. Everyone can read it; only a manager whose team has been chopped can post.
+        </p>
       ) : null}
 
       {activeTab === "league" ? (

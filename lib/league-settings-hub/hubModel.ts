@@ -876,7 +876,7 @@ export function buildAfOptions(p: HubSettingsPayload, kind: HubKind, leagueId: s
       label: 'Survivor idols',
       description: 'An idol moves only with its player. Drop that player and the idol goes back to the waiver pool with them.',
       value: 'Hidden in the player pool',
-      href: `/survivor/${encodeURIComponent(leagueId)}/settings`,
+      panel: 'survivor-rules:idols',
     })
   }
   return out

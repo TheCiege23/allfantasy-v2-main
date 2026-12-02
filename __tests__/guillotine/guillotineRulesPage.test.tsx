@@ -31,6 +31,7 @@ const RULES: GuillotineRules = {
   freeAgencyFromWeek: null,
   tradesAllowed: false,
   tradesCloseAtTeamsLeft: null,
+  redemption: { enabled: false, week: null, lookbackWeeks: 3 },
 }
 
 const view = (over: Record<string, unknown> = {}) => ({

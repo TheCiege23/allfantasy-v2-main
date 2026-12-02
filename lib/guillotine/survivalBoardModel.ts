@@ -24,6 +24,8 @@ import { DEFAULT_CHOP_LIST_ORDER, type ChopListOrder } from './chopListOrder'
 import type { ImportedGuillyViewData } from './importedGuillyView'
 import type { SurvivalHistory } from './survivalHistory'
 import { survivalOdds, type TeamOutlook } from './survivalOutlook'
+import type { ChopRecord } from './chopReceipt'
+import { tiebreakLabel } from './guillotineRules'
 
 export type BoardTier = 'safe' | 'danger' | 'chop_zone'
 
@@ -115,7 +117,61 @@ export type SurvivalBoard = {
   byeDay: { date: string; awardAt: string } | null
   /** The scores are roto totals for the period (./rotoChop.ts), not fantasy points. */
   roto: boolean
+  /**
+   * "What I need" (2026-12-02): the points the viewer's players still to play must score to finish above the
+   * projected chop line. Null when it cannot be said honestly: no projection for every team, a roto chop, a week
+   * already chopped or not counting, no chop, or a viewer who is chopped, immune or not in the league.
+   */
+  need: BoardNeed | null
+  /**
+   * Daily sports (2026-12-02): rivals near the line with more games left this week than the viewer, most first.
+   * Empty for a weekly sport, a week already chopped, or a viewer not playing.
+   */
+  gamesEdge: GamesEdgeRow[]
+  /** A week already chopped: its receipt (final scores at the bottom, the line, the tiebreak, corrections). */
+  receipt: ChopReceipt | null
 }
+
+export type BoardNeed = {
+  /** The projected chop line: the finish the viewer must beat (the chopCount-th lowest projected rival). */
+  cutLine: number
+  /** The viewer's score so far. */
+  current: number
+  /** Points still needed to pass the line; 0 or less = already above it with nothing more. */
+  required: number
+  /** What the viewer's players left are projected to add. */
+  projected: number
+  /** projected − required: positive = projected to clear by this much, negative = projected short. */
+  margin: number
+  playersLeft: number | null
+  /** The viewer's chance of surviving (the board's own % safe); null without odds. */
+  safePct: number | null
+}
+
+export type GamesEdgeRow = { rosterId: string; name: string; gamesLeft: number; myGamesLeft: number; more: number }
+
+export type ChopReceipt = {
+  week: number
+  /** The lowest finishers that week, the highest of them first and the lowest LAST; `chopped` marks who fell. */
+  bottom: Array<{ rosterId: string; name: string; points: number; chopped: boolean; isMe: boolean }>
+  /** The highest score that was chopped. */
+  chopLine: number | null
+  /** The tiebreak step that decided the chop, in the league's words; null when none was needed or none is stored. */
+  tiebreak: string | null
+  commissionerDecided: boolean
+  /** Stat corrections applied after the chop (the scores above are the corrected ones). */
+  corrections: Array<{ rosterId: string; name: string; before: number; after: number }>
+  correctedAt: string | null
+  /** The corrected scores would have chopped these teams instead; the chop stands. Empty unless disputed. */
+  wouldHaveChopped: string[]
+  /** When the chop ran (ISO); null when not stored. */
+  ranAt: string | null
+}
+
+/** How many of the lowest finishers a receipt lists (more on a week that chopped more). */
+export const RECEIPT_BOTTOM = 3
+/** How many games-left edges the page names. */
+export const GAMES_EDGE_MAX = 3
 
 /** How many teams the chopping block shows. */
 export const CHOPPING_BLOCK_SIZE = 4
@@ -188,6 +244,9 @@ type Shared = {
   byeDay?: { date: string; awardAt: string } | null
   /** The chop ranks roto totals (./rotoChop.ts): the scores are roto points, and the copy says so. */
   roto?: boolean
+  /** Players play several games a week (./sportConfig.ts `dailyGames`): games left is a race of its own. */
+  dailyGames?: boolean
+  receipt?: ChopReceipt | null
 }
 
 function finish(s: Shared): SurvivalBoard {
@@ -352,6 +411,33 @@ function finish(s: Shared): SurvivalBoard {
     detail = `${wk}, final.${fell.length ? ` Chop line: ${fmtPts(cutScore)}.` : ''}${me && !mine && fell.length ? ` ${fellNames} ${fell.length === 1 ? 'was' : 'were'} chopped.` : ''}`
   }
 
+  /*
+   * What I need: the finish the viewer must beat is the chopCount-th lowest projected finish among the rivals the
+   * chop can take; whatever the viewer has not scored yet must come from the players still to play.
+   */
+  let need: BoardNeed | null = null
+  const playing = me != null && (status === 'pre_scores' || status === 'safe' || status === 'danger' || status === 'chop_zone')
+  if (playing && me && !final && !s.roto && s.chopCount > 0 && notCountingWeek == null && me.projectedFinish != null) {
+    const rivals = best.filter((r) => !r.isMe && !r.immune)
+    if (rivals.length >= s.chopCount && rivals.every((r) => r.projectedFinish != null)) {
+      const cutLine = [...rivals].map((r) => r.projectedFinish as number).sort((a, b) => a - b)[s.chopCount - 1]!
+      const current = me.points ?? 0
+      const projectedAdd = round1(me.projectedFinish - current)
+      const required = round1(cutLine - current)
+      need = { cutLine, current, required, projected: projectedAdd, margin: round1(projectedAdd - required), playersLeft: me.playersLeft, safePct: me.safePct }
+    }
+  }
+
+  // Games-left edge: in a daily sport, a rival near the line with more games to play can still pass the viewer.
+  const gamesEdge: GamesEdgeRow[] =
+    s.dailyGames && playing && me && !final && me.gamesLeft != null
+      ? best
+          .filter((r) => !r.isMe && (r.onBlock || r.tier !== 'safe') && r.gamesLeft != null && r.gamesLeft > (me.gamesLeft as number))
+          .map((r) => ({ rosterId: r.rosterId, name: r.name, gamesLeft: r.gamesLeft as number, myGamesLeft: me.gamesLeft as number, more: (r.gamesLeft as number) - (me.gamesLeft as number) }))
+          .sort((a, b) => b.more - a.more || a.name.localeCompare(b.name))
+          .slice(0, GAMES_EDGE_MAX)
+      : []
+
   return {
     source: s.source,
     week: s.week,
@@ -383,6 +469,9 @@ function finish(s: Shared): SurvivalBoard {
     hasOdds: best.some((r) => r.safePct != null),
     hasPlayersLeft: best.some((r) => r.playersLeft != null),
     notCountingWeek,
+    need,
+    gamesEdge,
+    receipt: final ? s.receipt ?? null : null,
   }
 }
 
@@ -408,7 +497,7 @@ export type NativeBoardSummary = {
    * The summary's `config`: the first chop week (with `calendarWeek`, whether the week being played counts), and
    * the league's list order (./chopListOrder.ts; absent = the default).
    */
-  config?: { eliminationStartWeek?: number | null; chopListOrder?: ChopListOrder | null; chopScoring?: string | null } | null
+  config?: { eliminationStartWeek?: number | null; chopListOrder?: ChopListOrder | null; chopScoring?: string | null; dailyGames?: boolean | null } | null
   /** Each chopped team's last words (the summary's `lastWords`, ./lastWordsStore.ts). */
   lastWords?: { entries?: ReadonlyArray<{ rosterId: string; text: string }> | null } | null
 }
@@ -449,6 +538,7 @@ export function boardFromNativeSummary(summary: NativeBoardSummary, opts: { orde
         : null,
     byeDay: summary.byeDay ?? null,
     roto: summary.config?.chopScoring === 'roto',
+    dailyGames: summary.config?.dailyGames === true,
   })
 }
 
@@ -465,7 +555,16 @@ export function historyWeeks(history: SurvivalHistory | null | undefined): numbe
 export function boardFromHistoryWeek(
   history: SurvivalHistory | null | undefined,
   week: number,
-  opts: { myRosterId?: string | null; order?: ChopListOrder; dangerMargin?: number | null; source?: SurvivalBoard['source'] } = {},
+  opts: {
+    myRosterId?: string | null
+    order?: ChopListOrder
+    dangerMargin?: number | null
+    source?: SurvivalBoard['source']
+    /** What the chop stored about itself (./chopReceipt.ts), for the receipt; the season's records, any week. */
+    records?: ReadonlyArray<ChopRecord> | null
+    /** 2 in a two-week league: the tiebreak's "last week" reads "last period". */
+    periodWeeks?: number | null
+  } = {},
 ): SurvivalBoard | null {
   if (!history) return null
   const me = opts.myRosterId ?? null
@@ -481,6 +580,7 @@ export function boardFromHistoryWeek(
   return finish({
     source: opts.source ?? 'native',
     week,
+    receipt: chopReceiptOf(history, week, rows, opts.records?.find((r) => r.week === week) ?? null, opts.periodWeeks ?? undefined),
     chopCount: rows.filter((r) => r.tier === 'chop_zone').length,
     rows,
     myRosterId: me,
@@ -491,6 +591,41 @@ export function boardFromHistoryWeek(
     order: opts.order,
     final: true,
   })
+}
+
+/**
+ * The receipt for a week already chopped: the lowest finishers and the line from the season's history, and only
+ * what the chop stored about itself on top (./chopReceipt.ts) — no record, no tiebreak, time or corrections line.
+ * Null for a week that chopped nobody.
+ */
+export function chopReceiptOf(
+  history: SurvivalHistory,
+  week: number,
+  rows: ReadonlyArray<Pick<BoardRow, 'rosterId' | 'name' | 'points' | 'tier' | 'isMe'>>,
+  record: ChopRecord | null,
+  periodWeeks?: number,
+): ChopReceipt | null {
+  const fell = rows.filter((r) => r.tier === 'chop_zone')
+  if (!fell.length) return null
+  const scored = rows.filter((r): r is typeof r & { points: number } => r.points != null)
+  const take = Math.max(RECEIPT_BOTTOM, fell.length + 1)
+  const bottom = [...scored]
+    .sort((a, b) => a.points - b.points || (a.tier === 'chop_zone' ? -1 : 0) - (b.tier === 'chop_zone' ? -1 : 0))
+    .slice(0, take)
+    .reverse()
+    .map((r) => ({ rosterId: r.rosterId, name: r.name, points: r.points, chopped: r.tier === 'chop_zone', isMe: r.isMe }))
+  const nameOf = (id: string) => history.teams.find((t) => t.rosterId === id)?.name ?? 'A team'
+  return {
+    week,
+    bottom,
+    chopLine: history.weeks.find((w) => w.week === week)?.chopLine ?? null,
+    tiebreak: record?.tiebreakStepUsed ? tiebreakLabel(record.tiebreakStepUsed, periodWeeks) : null,
+    commissionerDecided: record?.commissionerDecided === true,
+    corrections: (record?.corrections ?? []).map((c) => ({ ...c, name: nameOf(c.rosterId) })),
+    correctedAt: record?.correctedAt ?? null,
+    wouldHaveChopped: record?.chopDisputed ? record.wouldHaveChoppedRosterIds.map(nameOf) : [],
+    ranAt: record?.ranAt ?? null,
+  }
 }
 
 export function boardFromImportedView(
