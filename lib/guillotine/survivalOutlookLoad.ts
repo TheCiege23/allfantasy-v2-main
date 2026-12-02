@@ -29,6 +29,8 @@ import { resolveRostersForTeams } from '@/lib/leagues/rosterTeamIdentity'
 import { rosterIdForOwner } from './finishGuillotineSeason'
 import { periodStarterGames, teamOutlook, type StarterGames, type TeamOutlook } from './survivalOutlook'
 import { readPeriodWeeks, weeksInPeriod } from './eliminationPeriods'
+import { guillotineByeDayKey } from './byeDayLoad'
+import { easternDayKey } from '@/lib/redraft/lineupLock'
 
 const DAILY = new Set(['NBA', 'NHL', 'MLB', 'NCAAB', 'SOCCER'])
 
@@ -37,6 +39,13 @@ type Lineup = { playerId: string; team?: string | null }
 /** One week's slate and board: games per club (and how many are not over), each player's projection and club. */
 async function readWeek(args: { leagueId: string; sport: string; season: number; week: number; ids: string[]; now: Date }) {
   const window = DAILY.has(args.sport) ? resolveDailySportWeekWindow(args.sport, args.season, args.week) : null
+  // A bye day's games count for no one (./byeDay.ts): they are never "left to play", even before they are over.
+  const byeLeague = DAILY.has(args.sport)
+    ? await prisma.league.findUnique({ where: { id: args.leagueId }, select: { settings: true } }).catch(() => null)
+    : null
+  const byeDay = byeLeague
+    ? await guillotineByeDayKey({ leagueId: args.leagueId, sport: args.sport, settings: byeLeague.settings, season: args.season, week: args.week }).catch(() => null)
+    : null
   const [games, board] = await Promise.all([
     readWeekGames(prisma, { sport: args.sport, season: args.season, week: args.week, seasonType: 'regular', dateWindow: window, now: args.now }),
     args.ids.length
@@ -60,7 +69,7 @@ async function readWeek(args: { leagueId: string; sport: string; season: number;
       if (!key) continue
       const cur = byClub.get(key) ?? { total: 0, left: 0 }
       cur.total += 1
-      if (state !== 'final') cur.left += 1
+      if (state !== 'final' && !(byeDay && g.startTime && easternDayKey(g.startTime) === byeDay)) cur.left += 1
       byClub.set(key, cur)
     }
   }

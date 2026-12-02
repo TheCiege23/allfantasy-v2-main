@@ -51,6 +51,13 @@ export type BoardRow = {
   projectedFinish: number | null
   /** Chance of surviving this week's chop, 0–100; null when the odds cannot be made honestly. */
   safePct: number | null
+  /**
+   * One of the bottom CHOPPING_BLOCK_SIZE teams of the list as it stands (owner, 2026-12-02: "a blue AF colored bar
+   * above the 4 teams at the bottom so everyone knows they are on the chopping block").
+   */
+  onBlock?: boolean
+  /** Draw the blue chopping-block bar directly above this row: the first of those teams as the list is ordered. */
+  blockAbove?: boolean
 }
 
 export type BoardStatus = 'pre_scores' | 'safe' | 'danger' | 'chop_zone' | 'immune' | 'chopped' | 'spectator'
@@ -96,6 +103,59 @@ export type SurvivalBoard = {
   hasPlayersLeft: boolean
   /** The calendar week being played when it does not count toward a chop (chops start later); else null. */
   notCountingWeek: number | null
+  /**
+   * The chopping block (owner, 2026-12-02): the lowest projected finishers this week, at most
+   * CHOPPING_BLOCK_SIZE, the HIGHEST of them first and the lowest LAST. Empty for a week already chopped, a week
+   * with no chop, or a field with no projection and no score to rank by.
+   */
+  choppingBlock: ChoppingBlockRow[]
+  /** What the block is ranked by: the projection (score so far + games left), or the score alone without one. */
+  choppingBlockBasis: 'projected' | 'score' | null
+}
+
+/** How many teams the chopping block shows. */
+export const CHOPPING_BLOCK_SIZE = 4
+
+export type ChoppingBlockRow = Pick<BoardRow, 'rosterId' | 'name' | 'isMe' | 'points' | 'projectedFinish' | 'playersLeft' | 'safePct'> & {
+  /** What the block ranks by: the projected finish, else the score so far. */
+  value: number
+  /** 1 = the lowest on the block. */
+  fromBottom: number
+  /** Among the teams this week's chop would take if the week ended as projected. */
+  onTheBlade: boolean
+}
+
+/**
+ * The lowest projected finishers, highest first and lowest last. Immune teams are left off: the chop cannot take
+ * them. Ranked by projected finish when every team alive has one, else by the score so far, else nothing — a
+ * half-projected field would compare a projection against a bare score.
+ */
+export function choppingBlockOf(
+  rows: readonly BoardRow[],
+  chopCount: number,
+  size = CHOPPING_BLOCK_SIZE,
+): { rows: ChoppingBlockRow[]; basis: 'projected' | 'score' | null } {
+  const field = rows.filter((r) => !r.immune)
+  if (chopCount <= 0 || field.length < 2) return { rows: [], basis: null }
+  const basis = field.every((r) => r.projectedFinish != null) ? 'projected' : field.some((r) => r.points != null && r.points > 0) ? 'score' : null
+  if (!basis) return { rows: [], basis: null }
+  const valueOf = (r: BoardRow) => (basis === 'projected' ? (r.projectedFinish as number) : r.points ?? 0)
+  const lowestFirst = [...field].sort((a, b) => valueOf(a) - valueOf(b) || b.name.localeCompare(a.name))
+  // Never the whole field: someone has to be above the block.
+  const take = Math.min(size, field.length - 1)
+  const block = lowestFirst.slice(0, take).map((r, i) => ({
+    rosterId: r.rosterId,
+    name: r.name,
+    isMe: r.isMe,
+    points: r.points,
+    projectedFinish: r.projectedFinish,
+    playersLeft: r.playersLeft,
+    safePct: r.safePct,
+    value: valueOf(r),
+    fromBottom: i + 1,
+    onTheBlade: i < chopCount,
+  }))
+  return { rows: block.reverse(), basis }
 }
 
 const round1 = (n: number) => Math.round(n * 10) / 10
@@ -185,6 +245,16 @@ function finish(s: Shared): SurvivalBoard {
 
   // The list as it is drawn. Zone names open each zone; the chop zone's is the marker (`cutAbove`).
   const rows = order === 'chop_top' ? [...best].reverse() : best
+  /*
+   * The bottom four of the list as it stands, under one blue bar. Only for a week still being played with an order
+   * to show (scores, or the projection before them), and only when at least one team is above the block.
+   */
+  if (zoned && !final && s.chopCount > 0 && best.length > CHOPPING_BLOCK_SIZE) {
+    const bottom = new Set(best.slice(-CHOPPING_BLOCK_SIZE).map((r) => r.rosterId))
+    for (const r of rows) r.onBlock = bottom.has(r.rosterId)
+    const first = rows.find((r) => r.onBlock)
+    if (first) first.blockAbove = true
+  }
   if (zoned) {
     let prev: BoardTier | null = null
     for (const r of rows) {
@@ -296,6 +366,10 @@ function finish(s: Shared): SurvivalBoard {
     above,
     below,
     graveyard: [...s.graveyard].sort((a, b) => (a.week ?? 0) - (b.week ?? 0) || a.name.localeCompare(b.name)),
+    ...(() => {
+      const block = final ? { rows: [], basis: null } : choppingBlockOf(best, s.chopCount)
+      return { choppingBlock: block.rows, choppingBlockBasis: block.basis }
+    })(),
     chopLabel: s.chopLabel,
     hasOdds: best.some((r) => r.safePct != null),
     hasPlayersLeft: best.some((r) => r.playersLeft != null),

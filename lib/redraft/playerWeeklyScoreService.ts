@@ -52,6 +52,7 @@ import { isDailyLineupScoringEnabled } from '@/lib/redraft/dailyLineups'
 import { isDailyBestBallLeague } from '@/lib/bestball/scoringPeriod'
 import { addDatedGameRow, buildPlayerDailyStatLines, type DatedGameRows } from '@/lib/redraft/playerDailyStatLines'
 import { gamesCountActive } from '@/lib/redraft/gamesCount'
+import { byeDayEnabled } from '@/lib/guillotine/byeDay'
 import {
   gamesCountDb,
   gamesCountTablesExist,
@@ -307,7 +308,10 @@ export async function syncPlayerWeeklyScoresForRedraftSeason(params: {
   const dailyLineupScoring =
     isDailySport &&
     (isDailyLineupScoringEnabled(survivorLeague?.settings ?? null, sport) ||
-      isDailyBestBallLeague(survivorLeague ? { sport, settings: survivorLeague.settings, bestBallMode: survivorLeague.bestBallMode } : null))
+      isDailyBestBallLeague(survivorLeague ? { sport, settings: survivorLeague.settings, bestBallMode: survivorLeague.bestBallMode } : null) ||
+      // A Guilly bye day (lib/guillotine/byeDay.ts) is taken out of each weekly line by subtracting that day's line,
+      // so the league needs the per-day lines too. Without them the scorer reports the player missing.
+      byeDayEnabled(survivorLeague?.settings ?? null, sport))
   // A league that counts only some games (best-N / lock-in, lib/redraft/gamesCount.ts) is scored per
   // GAME, so its sync also keeps each player's per-game stats. Off for every other league.
   let gamesCountScoring = isDailySport && gamesCountActive(survivorLeague?.settings ?? null, sport)

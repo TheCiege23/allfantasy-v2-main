@@ -2,10 +2,10 @@
 
 import { useEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
-import { ChevronLeft, ChevronRight, Skull, Shield } from 'lucide-react'
+import { Axe, ChevronLeft, ChevronRight, Skull, Shield } from 'lucide-react'
 import { formatSpecialtyCountdown } from '@/components/league/specialty/theme'
 import { censorProfanity } from '@/lib/chat-core/censorProfanity'
-import { fmtPts, type BoardRow, type BoardTier, type SurvivalBoard } from '@/lib/guillotine/survivalBoardModel'
+import { fmtPts, type BoardRow, type BoardTier, type ChoppingBlockRow, type SurvivalBoard } from '@/lib/guillotine/survivalBoardModel'
 import './guilly-survival-board.css'
 
 /**
@@ -14,6 +14,7 @@ import './guilly-survival-board.css'
  *
  *   1. One number — your gap to the chop line — one clock and one action.
  *   2. The blade: every team placed on a single score strip, the chop line drawn across it, you ringed.
+ *   2b. The chopping block: the four lowest projected finishers, the lowest LAST (owner, 2026-12-02).
  *   3. The race either side of you: the team you must pass, and the team chasing you.
  *   4. The list: every team alive, in zones, with the chop zone on top or at the bottom as the league
  *      chose (lib/guillotine/chopListOrder.ts). Before anyone scores the zones are the projection's, and say so.
@@ -94,6 +95,59 @@ function Strip({ board }: { board: SurvivalBoard }) {
       </div>
       <div className="gsb-strip-scale"><span>Lowest</span><span>Highest</span></div>
     </div>
+  )
+}
+
+/**
+ * The chopping block: the lowest projected finishers this week, the highest of them first and the team the chop
+ * would take last, each row hotter than the one above it. A projection, and it says so.
+ */
+function ChoppingBlock({ board }: { board: SurvivalBoard }) {
+  const rows = board.choppingBlock
+  if (!rows.length) return null
+  const projected = board.choppingBlockBasis === 'projected'
+  const lowest = rows[rows.length - 1]!
+  const lead = rows.length > 1 ? rows[rows.length - 2]!.value - lowest.value : null
+  return (
+    <section className="gsb-card gsb-block" aria-label="The chopping block" data-testid="gsb-chopping-block">
+      <h3 className="gsb-card-head">
+        <span className="gsb-block-title"><Axe aria-hidden className="gsb-block-axe" />On the chopping block</span>
+        <span>{projected ? 'Lowest projected' : 'Lowest scores so far'}</span>
+      </h3>
+      <ol className="gsb-block-rows">
+        {rows.map((r: ChoppingBlockRow) => (
+          <li
+            key={r.rosterId}
+            className="gsb-block-row"
+            data-heat={r.fromBottom}
+            data-blade={r.onTheBlade || undefined}
+            data-me={r.isMe || undefined}
+            data-testid={`gsb-block-${r.rosterId}`}
+          >
+            <span className="gsb-block-pos">{r.onTheBlade ? <Skull aria-hidden /> : r.fromBottom}</span>
+            <span className="gsb-block-name">
+              <strong>{r.name}{r.isMe ? <em>You</em> : null}</strong>
+              <small>
+                {r.onTheBlade
+                  ? projected ? 'Projected to be chopped' : 'Chopped if it ended now'
+                  : `${fmtPts(r.value - lowest.value)} above the bottom`}
+                {r.playersLeft != null ? ` · ${r.playersLeft === 0 ? 'done' : `${r.playersLeft} to play`}` : ''}
+              </small>
+            </span>
+            <span className="gsb-block-pts">
+              <b>{fmtPts(r.value)}</b>
+              <small>{projected ? (r.points != null && r.points > 0 ? `${fmtPts(r.points)} now` : 'proj') : 'pts'}</small>
+            </span>
+            {r.safePct != null ? <span className="gsb-block-odds" data-band={oddsBand(r.safePct)}>{r.safePct}%<small>safe</small></span> : null}
+          </li>
+        ))}
+      </ol>
+      <p className="gsb-foot">
+        {projected
+          ? `Score so far plus the projection for the games left.${lead != null ? ` ${lowest.name} is ${fmtPts(lead)} from climbing off the bottom.` : ''}`
+          : 'No projection for this week, so the block is ranked by score so far.'}
+      </p>
+    </section>
   )
 }
 
@@ -213,6 +267,8 @@ export function GuillySurvivalBoard({ board, actions = [], sourceNote, loading, 
         ) : null}
       </section>
 
+      <ChoppingBlock board={b} />
+
       {b.me && b.scored && !b.final && (b.above || b.below) ? (
         <section className="gsb-race" aria-label="The race around you">
           <Rival label="To pass" row={b.above} me={b.me} />
@@ -231,7 +287,14 @@ export function GuillySurvivalBoard({ board, actions = [], sourceNote, loading, 
         ) : (
           <ol className="gsb-rows" data-testid="gsb-rows">
             {b.rows.map((r) => (
-              <li key={r.rosterId}>
+              <li key={r.rosterId} data-on-block={r.onBlock || undefined}>
+                {r.blockAbove ? (
+                  <div className="gsb-blockbar" data-testid="gsb-block-bar">
+                    <Axe aria-hidden />
+                    <span>On the chopping block</span>
+                    <small>{b.order === 'chop_top' ? 'Top' : 'Bottom'} {b.rows.filter((x) => x.onBlock).length}</small>
+                  </div>
+                ) : null}
                 {r.cutAbove ? (
                   <div className="gsb-cut" data-testid="gsb-chop-line"><span>{b.projected ? 'Projected chop zone' : 'Chop zone'}</span></div>
                 ) : r.zoneStart ? (
