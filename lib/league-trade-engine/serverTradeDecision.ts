@@ -234,7 +234,10 @@ export async function evaluateServerTradeDecision(input: {
     return {
       modelVersion: 'multi-team-one-grade-v1', capturedAt, scope: 'market',
       evaluatorSupported: true,
-      reason: anyGraded ? null : multi?.teams.find((t) => !t.grade.graded)?.grade.reason ?? 'The grade could not be computed when this offer was sent.',
+      reason: anyGraded ? null : (() => {
+        const g = multi?.teams.find((t) => !t.grade.graded)?.grade
+        return (g && !g.graded ? g.reason : null) ?? 'The grade could not be computed when this offer was sent.'
+      })(),
       ...(multi ? { fairness: multi.fairness } : {}),
       participants: input.participantRosterIds.map((rosterId): ServerTradeParticipantDecision => {
         const g = multi?.teams.find((t) => t.rosterId === rosterId)?.grade

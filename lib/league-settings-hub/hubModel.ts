@@ -788,7 +788,7 @@ function nextPowerOfTwo(n: number): number {
 }
 
 /** The league's keeper cost as one of the three options (lib/keeper/keeperRules.ts); an older stored cost reads as before. */
-function keeperCostRowValue(l: Record<string, unknown>): string {
+function keeperCostRowValue(l: Record<string, unknown>): string | null {
   const system = str(l.keeperCostSystem)
   const option = keeperCostOption({ keeperCostSystem: system ?? null, keeperRoundPenalty: num(l.keeperRoundPenalty) })
   if (option) return option === 'same' ? 'Same round' : option === 'earlier' ? 'One round earlier' : 'One round later'
@@ -797,7 +797,7 @@ function keeperCostRowValue(l: Record<string, unknown>): string {
 }
 
 /** Which way the second keeper moves, as the league actually runs it. */
-function keeperTieRowValue(l: Record<string, unknown>): string {
+function keeperTieRowValue(l: Record<string, unknown>): string | null {
   const system = str(l.keeperCostSystem)
   if (system === 'auction_value' || system === 'free') return DASH
   const rule = resolveKeeperRules({
