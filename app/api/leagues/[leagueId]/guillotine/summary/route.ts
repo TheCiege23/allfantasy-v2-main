@@ -19,6 +19,7 @@
  * `POST { action: 'undo_chop', week, chopInstead? }` undoes it. Commissioner only.
  */
 
+import { readGuillotineMode, wipeoutPeriodIndex, wipesForPeriod } from '@/lib/guillotine/wipeout'
 import { assertCommissionerAccess, canCommissionerAct } from '@/lib/league/commissionerAccess'
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
@@ -36,7 +37,7 @@ import { readGuillotineAdvanced, saveGuillotineAdvanced } from '@/lib/guillotine
 import { readRosterScheduleView, saveRosterSchedule } from '@/lib/guillotine/rosterScheduleSave'
 import { loadLastWordsState, removeLastWords, saveLastWords } from '@/lib/guillotine/lastWordsStore'
 import { MAX_FAAB_AMOUNT, describeSchedule } from '@/lib/guillotine/chopSchedule'
-import { readGuillotineRules, saveGuillotineRules, viewerCanEditPaidGuillotineRules } from '@/lib/guillotine/guillotineRulesSave'
+import { readGuillotineRules, saveGuillotineRules, leagueHasPaidGuillotineRules } from '@/lib/guillotine/guillotineRulesSave'
 import { loadChopPreview } from '@/lib/guillotine/chopPreviewLoad'
 import { readGuillotineBestBall } from '@/lib/guillotine/guillotineBestBall'
 import { loadChopPlan, loadChopWatch } from '@/lib/guillotine/chopWatchLoad'
@@ -128,7 +129,7 @@ export async function GET(
     } catch {
       return NextResponse.json({ error: 'Only the commissioner can preview the chop.' }, { status: 403 })
     }
-    if (!(await viewerCanEditPaidGuillotineRules(userId))) {
+    if (!(await leagueHasPaidGuillotineRules(leagueId))) {
       return NextResponse.json({ error: 'The chop preview is part of AF Commissioner.', code: 'feature_not_entitled', upgradePath: '/commissioner-upgrade' }, { status: 402 })
     }
     const preview = await loadChopPreview(leagueId)
@@ -177,7 +178,7 @@ export async function GET(
   // For the commissioner only: may they change the AF Commissioner guillotine rules? The SAME check
   // the chop-rules and league-rules saves enforce, so no page shows an editor the save will refuse.
   const canEditPaidRules = (await canCommissionerAct(leagueId, userId, 'view').catch(() => false))
-    ? await viewerCanEditPaidGuillotineRules(userId)
+    ? await leagueHasPaidGuillotineRules(leagueId)
     : null
 
   if (!summary) return NextResponse.json({ error: 'Summary not available' }, { status: 500 })
@@ -201,6 +202,18 @@ export async function GET(
     ? await guillotineByeDayKey({ leagueId, sport: leagueRow.sport, settings: leagueSettings, season: leagueRow.season, week: calendarWeek }).catch(() => null)
     : null
   const periodWeeks = readPeriodWeeks(leagueSettings)
+  // Wipeout (lib/guillotine/wipeout.ts): no team leaves, and the bottom N lose their rosters, N growing each period.
+  const mode = readGuillotineMode(leagueSettings)
+  // The week comes from the live line, else from this week's plan (before anyone scores). Nobody leaves a Wipeout
+  // league, so the field is every team in it.
+  const wipeWeek = watch?.week ?? chopPlan?.week ?? null
+  const wipeCount =
+    mode === 'wipeout' && wipeWeek != null && config
+      ? wipesForPeriod(
+          Math.max(1, wipeoutPeriodIndex(wipeWeek, config.eliminationStartWeek, periodWeeks)),
+          watch?.dangerTiers.length ?? (await countAliveTeams(leagueId).catch(() => 0)) ?? 0,
+        )
+      : null
   // Trades (lib/guillotine/guillotineTrades.ts): shown on the home so a manager knows before making an offer.
   const tradeRules = readGuillotineTrades(leagueSettings)
   const trades = tradeRules.tradesAllowed
@@ -214,8 +227,8 @@ export async function GET(
     // `canRemove`: the commissioner can take one down. The POST checks again; this only draws the button.
     lastWords: lastWords ? { ...lastWords, canRemove: canEditPaidRules !== null } : null,
     ...(watch ? { dangerTiers: watch.dangerTiers } : {}),
-    chopWatch: watch ? { live: true, week: watch.week, chopCount: watch.chopCount, chopLine: watch.chopLine } : null,
-    chopPlan,
+    chopWatch: watch ? { live: true, week: watch.week, chopCount: wipeCount ?? watch.chopCount, chopLine: watch.chopLine } : null,
+    chopPlan: chopPlan && wipeCount != null ? { ...chopPlan, chopCount: wipeCount } : chopPlan,
     myEscapes,
     myRosterId,
     ...(field ? { field } : {}),
@@ -243,6 +256,8 @@ export async function GET(
           chopListOrder: readChopListOrder(leagueSettings),
           // 'roto': the scores on the Chop page are roto totals for the period (lib/guillotine/rotoChop.ts).
           chopScoring: readChopScoring(leagueSettings),
+          // 'wipeout': the bottom teams lose their rosters but stay in (lib/guillotine/wipeout.ts).
+          mode,
           // Best ball: lineups set themselves, so the Chop page offers no "Set lineup" (guillotineBestBall.ts).
           bestBall: readGuillotineBestBall(leagueSettings),
           // A sport whose players play several games a week (lib/guillotine/sportConfig.ts): the Chop page then

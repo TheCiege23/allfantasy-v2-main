@@ -22,7 +22,8 @@ import { LeagueSettingsHubView, type HubTabId, type HubViewData } from '@/compon
 import { JoinRequestsSlot } from '@/components/league-settings/hub/JoinRequestsSlot'
 import { HubCsvDownload } from '@/components/league-settings/hub/HubCsvDownload'
 import { HubSetupDecisions } from '@/components/league-settings/home/HubSetupDecisions'
-import { ImportedCommissionerExtras, NativeLeagueHealth } from '@/components/league-settings/hub/CommissionerHubExtras'
+import { CommissionerOsRow, ImportedHostCard, ImportedLeagueHealth, ImportedSwitchSlot, NativeLeagueHealth } from '@/components/league-settings/hub/CommissionerHubExtras'
+import { WeeklyJobs } from '@/components/league-settings/hub/WeeklyJobs'
 import { getAfDefaultMlbScoring } from '@/lib/mlb-scoring/MlbScoringPresets'
 import { getAfDefaultNbaScoring } from '@/lib/nba-scoring/NbaScoringPresets'
 import { getAfDefaultNhlScoring } from '@/lib/nhl-scoring/NhlScoringPresets'
@@ -248,7 +249,7 @@ export function HubPreviewClient({
       initialTab={(['my', 'setup', 'members', 'hub', 'record'].includes(tab) ? tab : 'setup') as HubTabId}
       inlineEditor={inlineEditor}
       sleeperLayout={kind === 'redraft'}
-      slots={{ exportCsv: <HubCsvDownload leagueId="kn-2026" />, setupDecisions, ...(!importedFrom && commish ? { joinRequests: <JoinRequestsSlot leagueId="kn-2026" />, leagueHealth: <NativeLeagueHealth league={{ currentWeek: 9, tradeDeadlineWeek: 11 }} leagueId="kn-2026" onOpenTab={() => {}} onOpenSettings={() => {}} /> } : {}), ...(importedFrom && commish ? { importedCommish: <ImportedCommissionerExtras leagueId="kn-2026" leagueName="Kingdom North" platform={importedFrom.toLowerCase()} sourceLeagueId="1180000000000000000" season={2026} isOwner /> } : {}), ...(inline ? { myDraftMusic: <MyDraftMusicPanel leagueId="kn-2026" />, myLineupHelp: <MyLineupHelpPanel leagueId="kn-2026" /> } : {}) }}
+      slots={{ exportCsv: <HubCsvDownload leagueId="kn-2026" />, setupDecisions, ...(!importedFrom && commish ? { joinRequests: <JoinRequestsSlot leagueId="kn-2026" />, weeklyJobs: <WeeklyJobs leagueId="kn-2026" currentWeek={9} />, leagueHealth: <NativeLeagueHealth leagueId="kn-2026" onOpenTab={() => {}} onOpenSettings={() => {}} />, commissionerOs: <CommissionerOsRow leagueId="kn-2026" /> } : {}), ...(importedFrom && commish ? { importedCommish: <ImportedSwitchSlot leagueId="kn-2026" />, importedHost: <ImportedHostCard leagueName="Kingdom North" platform={importedFrom.toLowerCase()} sourceLeagueId="1180000000000000000" season={2026} />, leagueHealth: <ImportedLeagueHealth leagueId="kn-2026" />, commissionerOs: <CommissionerOsRow leagueId="kn-2026" /> } : {}), ...(inline ? { myDraftMusic: <MyDraftMusicPanel leagueId="kn-2026" />, myLineupHelp: <MyLineupHelpPanel leagueId="kn-2026" /> } : {}) }}
       cb={{
         onToggleSetting: () => {},
         onSetSetting: async () => null,
@@ -284,7 +285,7 @@ export function HubPreviewClient({
           initialTab={(['my', 'setup', 'members', 'hub', 'record'].includes(tab) ? tab : 'setup') as HubTabId}
               inlineEditor={inlineEditor}
       sleeperLayout={kind === 'redraft'}
-          slots={{ exportCsv: <HubCsvDownload leagueId="kn-2026" />, setupDecisions, ...(!importedFrom && commish ? { joinRequests: <JoinRequestsSlot leagueId="kn-2026" />, leagueHealth: <NativeLeagueHealth league={{ currentWeek: 9, tradeDeadlineWeek: 11 }} leagueId="kn-2026" onOpenTab={() => {}} onOpenSettings={() => {}} /> } : {}), ...(importedFrom && commish ? { importedCommish: <ImportedCommissionerExtras leagueId="kn-2026" leagueName="Kingdom North" platform={importedFrom.toLowerCase()} sourceLeagueId="1180000000000000000" season={2026} isOwner /> } : {}), ...(inline ? { myDraftMusic: <MyDraftMusicPanel leagueId="kn-2026" />, myLineupHelp: <MyLineupHelpPanel leagueId="kn-2026" /> } : {}) }}
+          slots={{ exportCsv: <HubCsvDownload leagueId="kn-2026" />, setupDecisions, ...(!importedFrom && commish ? { joinRequests: <JoinRequestsSlot leagueId="kn-2026" />, weeklyJobs: <WeeklyJobs leagueId="kn-2026" currentWeek={9} />, leagueHealth: <NativeLeagueHealth leagueId="kn-2026" onOpenTab={() => {}} onOpenSettings={() => {}} />, commissionerOs: <CommissionerOsRow leagueId="kn-2026" /> } : {}), ...(importedFrom && commish ? { importedCommish: <ImportedSwitchSlot leagueId="kn-2026" />, importedHost: <ImportedHostCard leagueName="Kingdom North" platform={importedFrom.toLowerCase()} sourceLeagueId="1180000000000000000" season={2026} />, leagueHealth: <ImportedLeagueHealth leagueId="kn-2026" />, commissionerOs: <CommissionerOsRow leagueId="kn-2026" /> } : {}), ...(inline ? { myDraftMusic: <MyDraftMusicPanel leagueId="kn-2026" />, myLineupHelp: <MyLineupHelpPanel leagueId="kn-2026" /> } : {}) }}
           cb={{
             onToggleSetting: () => {},
             onSaveTeamName: async () => null,

@@ -1,3 +1,4 @@
+import type { GuillotineMode } from './wipeout'
 /**
  * The guillotine league rules a commissioner can edit after creation, on one settings page
  * ("League rules"). Pure: validation and the paid/free split. Persistence is in
@@ -73,7 +74,7 @@ export type GuillotineRules = {
    * every sport. Stored as League.settings.guillotine_period_weeks (./eliminationPeriods.ts); fixed once the
    * first chop has happened.
    */
-  periodWeeks: 1 | 2
+  periodWeeks: 1 | 2 | 3 | 4
   /**
    * Which end of the Chop page's list the chop zone sits at (./chopListOrder.ts). A display choice, free for
    * every commissioner. Stored in League.settings (CHOP_LIST_ORDER_KEY); absent = chop zone on top.
@@ -89,6 +90,11 @@ export type GuillotineRules = {
    * players are claimed before the next counting game. Daily sports only; fixed once a chop has happened.
    */
   byeDay: boolean
+  /**
+   * Chop (teams are eliminated) or Wipeout (the lowest teams lose their rosters and stay; ./wipeout.ts). Stored as
+   * League.settings.guillotine_mode; absent = chop. Fixed once a chop period has run.
+   */
+  mode: GuillotineMode
   /**
    * Redemption (./redemption.ts): at a chosen week, the chopped team with the best total over its last N weeks
    * comes back. Off by default; free. Stored in League.settings (REDEMPTION_KEY).
@@ -284,7 +290,7 @@ export function normalizeGuillotineRulesPatch(
   }
   if ('periodWeeks' in r) {
     const n = int(r.periodWeeks)
-    if (n !== 1 && n !== 2) return { ok: false, error: { field: 'periodWeeks', message: 'An elimination period is one week or two.' } }
+    if (n !== 1 && n !== 2 && n !== 3 && n !== 4) return { ok: false, error: { field: 'periodWeeks', message: 'An elimination period is one to four weeks.' } }
     out.periodWeeks = n
   }
   if ('byeDay' in r) {
@@ -294,6 +300,10 @@ export function normalizeGuillotineRulesPatch(
   if ('chopScoring' in r) {
     if (r.chopScoring !== 'points' && r.chopScoring !== 'roto') return { ok: false, error: { field: 'chopScoring', message: 'A chop is decided by points or by roto.' } }
     out.chopScoring = r.chopScoring
+  }
+  if ('mode' in r) {
+    if (r.mode !== 'chop' && r.mode !== 'wipeout') return { ok: false, error: { field: 'mode', message: 'A Guilly league chops teams or wipes rosters.' } }
+    out.mode = r.mode
   }
   if ('redemption' in r) {
     // The upper bound here is the season; the save checks it against the league's last chop week.

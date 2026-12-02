@@ -30,6 +30,7 @@ import { soccerPipelineToPrismaVariant } from '@/lib/redraft-creation/create-red
 import { getGuillotineSportConfig } from '@/lib/guillotine/sportConfig'
 import { guillotineCalendarFit, planGuillotineChopSchedule } from '@/lib/guillotine/calendarFit'
 import { PERIOD_WEEKS_KEY, readPeriodWeeks, supportsTwoWeekPeriods } from '@/lib/guillotine/eliminationPeriods'
+import { DAILY_WAIVER_DAYS, GUILLOTINE_MODE_KEY } from '@/lib/guillotine/wipeout'
 import { BYE_DAY_KEY, byeDaySettingFor, supportsByeDay } from '@/lib/guillotine/byeDay'
 import { ADVANCED_KEY, readAdvanced } from '@/lib/guillotine/chopSchedule'
 import { guillotineCreationDefaults, type GuillotineCreationChoices } from '@/lib/guillotine/sportCreationDefaults'
@@ -594,10 +595,11 @@ export async function createCanonicalLeagueInTransaction(
   // Guilly: two-week elimination periods (lib/guillotine/eliminationPeriods.ts), any sport. Anything else is
   // refused by validateCreateLeague; the default (no key) is one week.
   // MLB (lib/guillotine/sportCreationDefaults.ts): two-week periods and roto chops unless the creator chose
-  // otherwise; every other sport keeps one week and points unless asked.
+  // otherwise; every other sport keeps one week and points unless asked. A period is one to four weeks
+  // (lib/guillotine/eliminationPeriods.ts); one week is the default and is not stored.
   if (isGuillotine) {
     const guillyDefaults = guillotineCreationDefaults(sport, body.conceptSetup as GuillotineCreationChoices | undefined)
-    if (supportsTwoWeekPeriods(sport) && guillyDefaults.periodWeeks === 2) mergedSettings[PERIOD_WEEKS_KEY] = 2
+    if (supportsTwoWeekPeriods(sport) && guillyDefaults.periodWeeks > 1) mergedSettings[PERIOD_WEEKS_KEY] = guillyDefaults.periodWeeks
     if (guillyDefaults.chopScoring === 'roto') mergedSettings[CHOP_SCORING_KEY] = 'roto'
   }
   // The bye day (lib/guillotine/byeDay.ts): on by default for a Guilly league in a sport with several games a week,
@@ -614,7 +616,11 @@ export async function createCanonicalLeagueInTransaction(
    * double-chop weeks that can (lib/guillotine/calendarFit.ts) — the "double-elimination weeks" the
    * team-count limits already promise. Refuse only when even four chops every week cannot finish.
    */
-  if (isGuillotine && guillotineProfile?.regularSeasonWeeks) {
+  // Wipeout (lib/guillotine/wipeout.ts): the lowest teams lose their rosters and stay, so nobody has to be eliminated
+  // by the end of the season and there is no chop schedule to plan.
+  const guillotineWipeout = isGuillotine && body.conceptSetup?.guillotineMode === 'wipeout'
+  if (guillotineWipeout) mergedSettings[GUILLOTINE_MODE_KEY] = 'wipeout'
+  if (isGuillotine && !guillotineWipeout && guillotineProfile?.regularSeasonWeeks) {
     const calendar = {
       teamCount: managerCount,
       startWeek: 1,
@@ -628,7 +634,7 @@ export async function createCanonicalLeagueInTransaction(
       const planned = planGuillotineChopSchedule(calendar)
       if (!planned) {
         throw new Error(
-          `A ${managerCount}-team Guilly league cannot reach a champion in ${calendar.endWeek} weeks, even with four chops every ${calendar.periodWeeks === 2 ? 'two-week period' : 'week'}. Choose fewer teams.`,
+          `A ${managerCount}-team Guilly league cannot reach a champion in ${calendar.endWeek} weeks, even with four chops every ${calendar.periodWeeks > 1 ? `${calendar.periodWeeks}-week period` : 'week'}. Choose fewer teams.`,
         )
       }
       mergedSettings[ADVANCED_KEY] = planned
@@ -1173,7 +1179,10 @@ export async function createCanonicalLeagueInTransaction(
       lockType: (waiverDefaults.game_lock_behavior as string) ?? null,
       instantFaAfterClear: waiverDefaults.free_agent_unlock_behavior === 'instant',
       // Daily sports run on every default day; single-day sports (NFL) write no list — unchanged.
-      ...(localEngine && localEngine.processingDays.length > 1
+      // A Wipeout league runs every day, so a wiped team can rebuild before its next lineup lock.
+      ...(guillotineWipeout
+        ? { processingDays: [...DAILY_WAIVER_DAYS] }
+        : localEngine && localEngine.processingDays.length > 1
         ? { processingDays: localEngine.processingDays }
         : !localEngine && defaultWaiverDaysList
           ? { processingDays: defaultWaiverDaysList }

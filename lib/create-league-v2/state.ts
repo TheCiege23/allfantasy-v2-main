@@ -194,6 +194,10 @@ export interface CreateLeagueV2State {
    * (MLB two weeks, everything else one; lib/guillotine/sportCreationDefaults.ts).
    */
   guillotineTwoWeekPeriods?: boolean
+  /** Guilly elimination period, 1 to 4 weeks (lib/guillotine/eliminationPeriods.ts). Absent = the sport's default. */
+  guillotinePeriodWeeks?: 1 | 2 | 3 | 4
+  /** Guilly format: chop teams (default) or Wipeout, where the lowest teams lose their rosters and stay (lib/guillotine/wipeout.ts). */
+  guillotineMode?: 'chop' | 'wipeout'
   /** Guilly in NBA / MLB / NHL: chops decided by roto (lib/guillotine/rotoChop.ts). Absent = the sport's default (MLB on). */
   guillotineRotoChops?: boolean
   draftDate: string

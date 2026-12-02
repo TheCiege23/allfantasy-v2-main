@@ -1374,29 +1374,72 @@ export function LeagueBasicsStep({
       </label>
       ) : null}
 
-      {/* Guilly, every sport: two-week elimination periods (lib/guillotine/eliminationPeriods.ts). MLB ticks it by default. */}
+      {/* Guilly format (lib/guillotine/wipeout.ts): chop teams, or wipe the lowest teams' rosters and keep them in. */}
       {getEffectiveLeagueType(state) === 'guillotine' ? (
-      <label
-        className={cx(
-          'flex min-h-12 cursor-pointer touch-manipulation items-start gap-3 rounded-xl border px-4 py-3 text-sm transition',
-          guillyTicks.twoWeekPeriods
-            ? 'border-violet-500 bg-violet-600/10'
-            : 'border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)]',
-        )}
+      <div
+        className="space-y-2 rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)] px-4 py-3 text-sm"
+        data-testid="g30-guillotine-mode"
+      >
+        <span className="block font-bold">{tx(t, 'createLeague.g30.guillotineMode.label', 'Format')}</span>
+        <div className="grid grid-cols-2 gap-2" role="group" aria-label={tx(t, 'createLeague.g30.guillotineMode.label', 'Format')}>
+          {(['chop', 'wipeout'] as const).map((m) => {
+            const selected = (state.guillotineMode ?? 'chop') === m
+            return (
+              <button
+                key={m}
+                type="button"
+                aria-pressed={selected}
+                data-testid={`g30-guillotine-mode-${m}`}
+                onClick={() => onChange({ guillotineMode: m })}
+                className={cx(
+                  'min-h-11 rounded-lg border px-2 py-2 text-xs font-bold transition',
+                  selected ? 'border-violet-500 bg-violet-600/10' : 'border-[color:var(--border-subtle)]',
+                )}
+              >
+                {m === 'chop' ? tx(t, 'createLeague.g30.guillotineMode.chop', 'Chop') : tx(t, 'createLeague.g30.guillotineMode.wipeout', 'Wipeout')}
+              </button>
+            )
+          })}
+        </div>
+        <span className="block text-xs leading-5 text-[color:var(--text-secondary)]">
+          {(state.guillotineMode ?? 'chop') === 'wipeout'
+            ? tx(t, 'createLeague.g30.guillotineMode.wipeoutBody', 'Nobody leaves. Each period the lowest teams lose every player to waivers and rebuild from the pool: one team the first period, two the next, and so on. Waivers run every day. Most points over the season wins.')
+            : tx(t, 'createLeague.g30.guillotineMode.chopBody', 'The lowest team each period is out of the league, and its players go to waivers. Last team standing wins.')}
+        </span>
+      </div>
+      ) : null}
+
+      {/* Guilly, every sport: elimination periods of one to four weeks (lib/guillotine/eliminationPeriods.ts). MLB starts on two. */}
+      {getEffectiveLeagueType(state) === 'guillotine' ? (
+      <div
+        className="space-y-2 rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)] px-4 py-3 text-sm"
         data-testid="g30-guillotine-two-week-periods"
       >
-        <CheckBox
-          className="mt-0.5"
-          checked={guillyTicks.twoWeekPeriods}
-          onChange={(checked) => onChange({ guillotineTwoWeekPeriods: checked })}
-        />
-        <span>
-          <span className="block font-bold">{t('createLeague.g30.guillotineTwoWeekPeriods.label')}</span>
-          <span className="block text-xs leading-5 text-[color:var(--text-secondary)]">
-            {t('createLeague.g30.guillotineTwoWeekPeriods.body')}
-          </span>
+        <span className="block font-bold">{tx(t, 'createLeague.g30.guillotinePeriodWeeks.label', 'Elimination period')}</span>
+        <span className="block text-xs leading-5 text-[color:var(--text-secondary)]">
+          {tx(t, 'createLeague.g30.guillotinePeriodWeeks.body', "Every week's score in a period is added and the lowest total is chopped at the end of it, so longer periods spread the chops across more of the season. You can change this until the first chop.")}
         </span>
-      </label>
+        <div className="grid grid-cols-4 gap-2" role="group" aria-label={tx(t, 'createLeague.g30.guillotinePeriodWeeks.label', 'Elimination period')}>
+          {([1, 2, 3, 4] as const).map((n) => {
+            const selected = guillyTicks.periodWeeks === n
+            return (
+              <button
+                key={n}
+                type="button"
+                aria-pressed={selected}
+                data-testid={`g30-guillotine-period-${n}`}
+                onClick={() => onChange({ guillotinePeriodWeeks: n, guillotineTwoWeekPeriods: n === 2 })}
+                className={cx(
+                  'min-h-11 rounded-lg border px-2 py-2 text-xs font-bold transition',
+                  selected ? 'border-violet-500 bg-violet-600/10' : 'border-[color:var(--border-subtle)]',
+                )}
+              >
+                {n === 1 ? tx(t, 'createLeague.g30.guillotinePeriodWeeks.one', '1 week') : `${n} ${tx(t, 'createLeague.g30.guillotinePeriodWeeks.weeks', 'weeks')}`}
+              </button>
+            )
+          })}
+        </div>
+      </div>
       ) : null}
 
       {/* Guilly in NBA / MLB / NHL: roto chops (lib/guillotine/rotoChop.ts). MLB ticks it by default. */}

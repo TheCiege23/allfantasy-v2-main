@@ -40,6 +40,8 @@ export const SETTINGS_SUB_PAGE_IDS: readonly SettingsSubPageId[] = [
   // Zombie (2026-12-02): its rules on League Setup, its week-to-week tools on the Commissioner Hub.
   'zombie-rules',
   'zombie-tools',
+  // A tournament league's rules belong to the tournament; its commissioner edits them from the Commissioner Hub (2026-12-02).
+  'tournament-rules',
   /*
    * Your team (name, avatar) and the invite sheet (2026-12-02). They opened the old settings pop-up, which looked
    * like no other part of the Settings page; they open in their cards now (My Settings, Members), for every member.

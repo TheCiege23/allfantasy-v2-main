@@ -24,6 +24,7 @@ export function hubTabForSubPage(id: SettingsSubPageId | null): HubTabId {
     case 'settings-lock':
     case 'score-adjustments':
     case 'zombie-tools':
+    case 'tournament-rules':
       return 'hub'
     default:
       // general, format, roster, scoring, draft, waivers, trades, af-options, playoffs, divisions, the format

@@ -512,12 +512,22 @@ export function validateCreatePayload(
   // than dropped, so a league is never created on a period length it did not ask for.
   if (schedule.guillotinePeriodWeeks !== undefined && schedule.guillotinePeriodWeeks !== 1) {
     const message =
-      schedule.guillotinePeriodWeeks !== 2
-        ? 'An elimination period is one week or two.'
+      schedule.guillotinePeriodWeeks !== 2 && schedule.guillotinePeriodWeeks !== 3 && schedule.guillotinePeriodWeeks !== 4
+        ? 'An elimination period is one to four weeks.'
         : formatId !== 'guillotine' || !supportsTwoWeekPeriods(sport)
-          ? 'Two-week elimination periods are for Guilly leagues.'
+          ? 'Multi-week elimination periods are for Guilly leagues.'
           : null
     if (message) return { ok: false, status: 400, error: message, errors: [{ path: 'conceptSetup.guillotinePeriodWeeks', message }] }
+  }
+
+  // Wipeout (lib/guillotine/wipeout.ts): Guilly only, and only the two names.
+  if (schedule.guillotineMode !== undefined && schedule.guillotineMode !== 'chop') {
+    const message = schedule.guillotineMode !== 'wipeout'
+      ? 'A Guilly league chops teams or wipes rosters.'
+      : formatId !== 'guillotine'
+        ? 'Wipeout is a Guilly league format.'
+        : null
+    if (message) return { ok: false, status: 400, error: message, errors: [{ path: 'conceptSetup.guillotineMode', message }] }
   }
 
   // Roto chops (lib/guillotine/rotoChop.ts): Guilly in a sport with categories. 'points' is always accepted —
