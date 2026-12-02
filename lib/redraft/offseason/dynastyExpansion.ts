@@ -22,14 +22,18 @@
  * key an unclaimed team carries; `assignLeagueSeat` re-keys it when a manager claims the seat). Next season's
  * schedule is then built again for the new team count.
  *
- * ⚠ Divisions: a league with divisions on is refused — the new teams belong to no division and the schedule would
- * not know where to put them. The commissioner turns divisions off or sets them again after the change.
+ * Divisions: each new team joins the division with the fewest teams (./teamCountDivisions.ts), and next season's
+ * schedule is built with the divisions, as the shell built it.
  */
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { generateSchedule } from '@/lib/redraft/scheduleEngine'
 import { readGamesPerWeek } from '@/lib/schedule-runtime/gamesPerWeek'
-import { parseActiveLeagueDivisions } from '@/lib/league/divisions/leagueDivisions'
+import { scheduleDivisionsForRosters } from '@/lib/league/divisions/leagueDivisions'
+import { CURRENT_TEAMS } from '@/lib/leagues/leagueTeamLifecycle'
+import { divisionsAfterTeamCountChange } from './teamCountDivisions'
+import { recreateRookieDraft, rookieDraftRedoCheck, undoRookieDraft } from './redoRookieDraft'
+import { contractedRosterIds } from './dynastyContractionRecord'
 import { MAX_NATIVE_TEAMS } from '@/lib/league/teamCountLimits'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { isDynastyFamilyLeague } from './dynastyFamily'
@@ -39,7 +43,14 @@ export { DYNASTY_EXPANSION_KEY, readDynastyExpansion, withExpansionFirst, type D
 import { DYNASTY_EXPANSION_KEY, readDynastyExpansion, type DynastyExpansionRecord } from './dynastyExpansionRecord'
 
 export type DynastyTeamCountWindow =
-  | { ok: true; setupSeasonId: string; setupSeason: number; teamCount: number }
+  | {
+      ok: true
+      setupSeasonId: string
+      setupSeason: number
+      teamCount: number
+      /** Next season's rookie draft, created but not started: the change undoes it and creates it again (./redoRookieDraft.ts). */
+      redoDraftSessionId: string | null
+    }
   | { ok: false; reason: string }
 
 type WindowLeague = {
@@ -55,7 +66,10 @@ type WindowLeague = {
  * Whether this league's team count can change now: a native dynasty-family league, between its championship and
  * next season's rookie draft. Reads only.
  */
-export async function dynastyTeamCountWindow(league: WindowLeague, db: Pick<Prisma.TransactionClient, 'redraftSeason' | 'draftSession' | 'roster'> = prisma): Promise<DynastyTeamCountWindow> {
+export async function dynastyTeamCountWindow(
+  league: WindowLeague,
+  db: Pick<Prisma.TransactionClient, 'redraftSeason' | 'draftSession' | 'roster' | 'draftPick' | 'futureDraftPick' | 'league'> = prisma,
+): Promise<DynastyTeamCountWindow> {
   if (!isDynastyFamilyLeague(league) || !isNativePlatform(league.platform)) {
     return { ok: false, reason: 'Only a dynasty league run on AllFantasy can change its team count after the first season.' }
   }
@@ -66,33 +80,49 @@ export async function dynastyTeamCountWindow(league: WindowLeague, db: Pick<Pris
   })
   const newest = seasons[0]
   if (!newest || newest.status !== 'setup' || !seasons.some((s) => s.status === 'complete' && s.season < newest.season)) {
-    return { ok: false, reason: 'Team count can change in the offseason: after the championship, before next season’s rookie draft is created.' }
+    return { ok: false, reason: 'Team count can change in the offseason: after the championship, until next season’s rookie draft starts.' }
   }
-  const draftSinceRollover = await db.draftSession.findFirst({
-    where: { leagueId: league.id, createdAt: { gte: newest.createdAt } },
-    select: { id: true },
-  })
-  if (draftSinceRollover) {
-    return { ok: false, reason: 'Next season’s rookie draft has already been created, and it seats every team. Team count can change only before it is created.' }
+  // A rookie draft created since the championship seats every team. Not started and nothing on its board, it is
+  // undone and created again with the change (./redoRookieDraft.ts); otherwise the team count is fixed now.
+  const redo = await rookieDraftRedoCheck(db, { leagueId: league.id, since: newest.createdAt, season: newest.season, settings: league.settings })
+  if (redo && !redo.ok) return { ok: false, reason: redo.reason }
+  const removed = contractedRosterIds(league.settings)
+  const rosterCount = (await db.roster.findMany({ where: { leagueId: league.id }, select: { id: true } })).filter((r) => !removed.has(r.id)).length
+  return {
+    ok: true,
+    setupSeasonId: newest.id,
+    setupSeason: newest.season,
+    teamCount: Math.max(removed.size ? 0 : league.leagueSize ?? 0, rosterCount),
+    redoDraftSessionId: redo?.sessionId ?? null,
   }
-  const rosterCount = await db.roster.count({ where: { leagueId: league.id } })
-  return { ok: true, setupSeasonId: newest.id, setupSeason: newest.season, teamCount: Math.max(league.leagueSize ?? 0, rosterCount) }
 }
 
 /** Delete a season's schedule and build it again for the teams it has now — the way the shell built it. */
 export async function rebuildSeasonSchedule(tx: Prisma.TransactionClient, leagueId: string, seasonId: string): Promise<number> {
-  const [season, league, rosters] = await Promise.all([
+  const [season, league, rosters, teams] = await Promise.all([
     tx.redraftSeason.findUniqueOrThrow({ where: { id: seasonId }, select: { sport: true, season: true, totalWeeks: true, playoffStartWeek: true, medianGame: true } }),
     tx.league.findUniqueOrThrow({ where: { id: leagueId }, select: { settings: true } }),
-    tx.redraftRoster.findMany({ where: { seasonId }, orderBy: { id: 'asc' }, select: { id: true } }),
+    tx.redraftRoster.findMany({ where: { seasonId }, orderBy: { id: 'asc' }, select: { id: true, ownerId: true } }),
+    tx.leagueTeam.findMany({ where: { leagueId, ...CURRENT_TEAMS }, select: { id: true, externalId: true, claimedByUserId: true, platformUserId: true } }),
   ])
   await tx.redraftMatchup.deleteMany({ where: { seasonId } })
+  // The divisions, matched to each team exactly as ensureNextRedraftSeasonShell.ts matches them.
+  const divisions = scheduleDivisionsForRosters(
+    league.settings,
+    teams,
+    rosters.map((r) => ({ rosterId: r.id, ids: [r.ownerId, r.ownerId.startsWith('roster:') ? r.ownerId.slice('roster:'.length) : null] })),
+  )
   const slots = generateSchedule(
     seasonScheduleOrder(rosters, leagueId, season.season),
     season.totalWeeks,
     season.playoffStartWeek,
     season.sport,
-    { medianGame: season.medianGame, divisionByRoster: null, divisionRivalsTwice: false, gamesPerWeek: readGamesPerWeek(league.settings) },
+    {
+      medianGame: season.medianGame,
+      divisionByRoster: divisions?.byRoster ?? null,
+      divisionRivalsTwice: divisions?.rivalsTwice === true,
+      gamesPerWeek: readGamesPerWeek(league.settings),
+    },
   )
   let created = 0
   for (const s of slots) {
@@ -105,7 +135,14 @@ export async function rebuildSeasonSchedule(tx: Prisma.TransactionClient, league
   return created
 }
 
-export type ExpandDynastyLeagueResult = { addedRosterIds: string[]; leagueSize: number; matchups: number }
+export type ExpandDynastyLeagueResult = {
+  addedRosterIds: string[]
+  leagueSize: number
+  matchups: number
+  /** Present when a not-started rookie draft was undone: whether it was created again, and why not. */
+  rookieDraftRecreated?: boolean
+  rookieDraftMessage?: string
+}
 
 /**
  * Add teams to a dynasty league in the offseason (see the header). `patch` is the rest of the settings save (playoff
@@ -116,23 +153,24 @@ export async function expandDynastyLeague(
   leagueId: string,
   newSize: number,
   patch: Prisma.LeagueUpdateInput = {},
+  /** Who made the change: the rookie draft, when one is redone, is created again in their name. */
+  opts: { actorUserId?: string } = {},
 ): Promise<ExpandDynastyLeagueResult> {
   if (!Number.isInteger(newSize) || newSize > MAX_NATIVE_TEAMS) throw new Error(`Team count must be at most ${MAX_NATIVE_TEAMS}.`)
-  return prisma.$transaction(async (tx) => {
+  const out = await prisma.$transaction(async (tx) => {
     const league = await tx.league.findUniqueOrThrow({
       where: { id: leagueId },
-      select: { id: true, platform: true, leagueType: true, isDynasty: true, leagueSize: true, settings: true },
+      select: { id: true, platform: true, leagueType: true, isDynasty: true, leagueSize: true, settings: true, userId: true },
     })
     const window = await dynastyTeamCountWindow(league, tx)
     if (!window.ok) throw new Error(window.reason)
     if (newSize <= window.teamCount) throw new Error(`The league has ${window.teamCount} teams. Choose more to add teams.`)
-    if (parseActiveLeagueDivisions(league.settings)) {
-      throw new Error('This league uses divisions. Turn divisions off before adding teams, then set them up again for the new team count.')
-    }
+    if (window.redoDraftSessionId) await undoRookieDraft(tx, { leagueId, sessionId: window.redoDraftSessionId })
 
     const slots = await tx.leagueEntrySlot.findMany({ where: { leagueId }, orderBy: { slotNumber: 'asc' }, select: { slotNumber: true } })
     let nextSlot = Math.max(window.teamCount, slots.at(-1)?.slotNumber ?? 0)
     const added: string[] = []
+    const addedTeamIds: string[] = []
     for (let i = window.teamCount; i < newSize; i++) {
       nextSlot += 1
       const name = `Open Team ${nextSlot}`
@@ -144,9 +182,10 @@ export async function expandDynastyLeague(
           settings: { openSlot: true, aiManaged: false, expansionSeason: window.setupSeason },
         },
       })
-      await tx.leagueTeam.create({
+      const team = await tx.leagueTeam.create({
         data: { leagueId, externalId: roster.id, platformUserId: roster.platformUserId, ownerName: name, teamName: name, isOrphan: true, claimedByUserId: null, role: 'member' },
       })
+      addedTeamIds.push(team.id)
       await tx.leagueEntrySlot.create({ data: { leagueId, slotNumber: nextSlot, rosterId: roster.id, status: 'OPEN' } })
       await tx.redraftRoster.create({
         data: { seasonId: window.setupSeasonId, leagueId, ownerId: `roster:${roster.id}`, ownerName: name, teamName: name },
@@ -154,7 +193,12 @@ export async function expandDynastyLeague(
       added.push(roster.id)
     }
 
-    const settings = league.settings && typeof league.settings === 'object' && !Array.isArray(league.settings) ? { ...(league.settings as Record<string, unknown>) } : {}
+    // Divisions: the new teams join the smallest divisions.
+    const currentTeams = await tx.leagueTeam.findMany({ where: { leagueId, ...CURRENT_TEAMS }, select: { id: true } })
+    const divisionChange = divisionsAfterTeamCountChange({ settings: league.settings, teamIds: currentTeams.map((t) => t.id), added: addedTeamIds })
+    if (!divisionChange.ok) throw new Error(divisionChange.error)
+    const startFrom = divisionChange.settings ?? league.settings
+    const settings = startFrom && typeof startFrom === 'object' && !Array.isArray(startFrom) ? { ...(startFrom as Record<string, unknown>) } : {}
     const record: DynastyExpansionRecord = {
       season: window.setupSeason,
       rosterIds: [...readDynastyExpansion(settings, window.setupSeason), ...added],
@@ -174,6 +218,14 @@ export async function expandDynastyLeague(
       },
     })
     const matchups = await rebuildSeasonSchedule(tx, leagueId, window.setupSeasonId)
-    return { addedRosterIds: added, leagueSize: newSize, matchups }
+    return { addedRosterIds: added, leagueSize: newSize, matchups, redoneDraft: Boolean(window.redoDraftSessionId), userId: league.userId }
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 })
+  // The rookie draft the change undid, created again with the new teams in it (first).
+  const recreated = out.redoneDraft ? await recreateRookieDraft(leagueId, opts.actorUserId ?? out.userId ?? 'system') : null
+  return {
+    addedRosterIds: out.addedRosterIds,
+    leagueSize: out.leagueSize,
+    matchups: out.matchups,
+    ...(recreated ? { rookieDraftRecreated: recreated.ok, ...(recreated.message ? { rookieDraftMessage: recreated.message } : {}) } : {}),
+  }
 }

@@ -111,6 +111,7 @@ import { NativeLeagueWorkspace } from '@/components/league/native/NativeLeagueWo
 import { ActiveTeamSwitcher } from '@/components/league/ActiveTeamSwitcher'
 import type { LeagueRailData } from '@/components/league/native/LeagueRail'
 import { HubSetupDecisions } from '@/components/league-settings/home/HubSetupDecisions'
+import { ImportedCommissionerExtras, NativeCommissionerExtras, NativeLeagueHealth } from '@/components/league-settings/hub/CommissionerHubExtras'
 import type { HubDirectEditor, HubTabId } from '@/components/league-settings/hub/LeagueSettingsHubView'
 import { hubTabForSubPage } from '@/components/league-settings/hub/hubEditorRouting'
 import { SUB_PAGE_TITLES } from '@/components/league-settings/home/LeagueSettingsSubPageTitles'
@@ -252,7 +253,6 @@ import {
   type TournamentHeroContext,
 } from '@/components/league-home/SpecialtyLeagueHomeHero'
 import { NflRedraftLeagueHomeDashboard } from '@/components/league-home/NflRedraftLeagueHomeDashboard'
-import { CommissionerOperationsWorkspace } from '@/components/league-home/CommissionerOperationsWorkspace'
 import { DevyLeagueHomeHero } from '@/components/devy/DevyLeagueHomeHero'
 import { applyMatchupPrimaryTab, shouldUseMatchupInsteadOfDraft } from '@/lib/matchup-center/tabTransition'
 import { MatchupTabContainer } from '@/components/matchup-center/MatchupTabContainer'
@@ -2169,7 +2169,6 @@ export function LeagueShell({
               hasActiveRedraftSeason={hasActiveRedraftSeason}
               viewerUserId={userId}
               onLeaveLeague={() => setLeaveLeagueHintOpen(true)}
-              commissionerIsSettingsHub={nativeWorkspace}
               hubTabMemory={hubTabMemory}
               onHubTabChange={(screen, tab) => setHubTabMemory((m) => ({ ...m, [screen]: tab }))}
               hubSetupDecisions={hubSetupDecisions}
@@ -2507,7 +2506,6 @@ function LeagueTabRouter({
   viewerUserId,
   autoOpenFormatWalkthrough,
   onLeaveLeague,
-  commissionerIsSettingsHub = false,
   hubTabMemory,
   onHubTabChange,
   hubSetupDecisions,
@@ -2565,12 +2563,6 @@ function LeagueTabRouter({
   onHubTabChange?: (screen: 'settings' | 'commissioner', tab: HubTabId) => void
   /** Before the draft, for a commissioner: the "5 decisions" card at the top of the Commissioner Hub. */
   hubSetupDecisions?: ReactNode
-  /**
-   * Native leagues: the Commissioner tab is the Settings hub opened on its Commissioner Hub tab, so
-   * ?view=commissioner and ?view=settings are one page (owner, 2026-12-01). Imported leagues keep the
-   * commissioner workspace.
-   */
-  commissionerIsSettingsHub?: boolean
 }) {
   const router = useRouter()
   const tab = tabDefs.find((t) => t.id === activeTab)
@@ -3079,35 +3071,49 @@ function LeagueTabRouter({
       )
     }
     case 'commissioner':
-      if (commissionerIsSettingsHub) {
-        return (
-          <LeagueSettingsHubTab
-            // Keyed apart from Settings so switching between the two lands on each one's own tab.
-            key="hub-commissioner"
-            initialTab={hubTabMemory?.commissioner ?? 'hub'}
-            onTabChange={(tab) => onHubTabChange?.('commissioner', tab)}
-            setupDecisions={hubSetupDecisions}
-            sleeperLayout={settingsSleeperLayout}
-            directEditor={hubDirectEditor?.screen === 'commissioner' ? hubDirectEditor.editor : null}
-            league={selectedLeague}
-            viewerUserId={viewerUserId}
-            isCommissioner={isCommissioner}
-            isHeadCommissioner={isHeadCommissioner}
-            onOpenEditor={(panelId) => onOpenLeagueSettingsModal(panelId)}
-            onLeaveLeague={onLeaveLeague}
-            inlineCtx={settingsInlineCtx}
-          />
-        )
-      }
+      /*
+       * Every league's Commissioner tab is the Settings hub opened on Commissioner Hub (native 2026-12-01, imported
+       * 2026-12-02). An imported league's hub is read-only for its rules (they live on the host) and adds what its
+       * old Commissioner screen had: the switch to AllFantasy, the host link, league health, Commissioner OS, the
+       * league's tabs as rows, and "All settings" for the modal it keeps on the AllFantasy side.
+       */
       return (
-        <CommissionerOperationsWorkspace
+        <LeagueSettingsHubTab
+          // Keyed apart from Settings so switching between the two lands on each one's own tab.
+          key="hub-commissioner"
+          initialTab={hubTabMemory?.commissioner ?? 'hub'}
+          onTabChange={(tab) => onHubTabChange?.('commissioner', tab)}
+          setupDecisions={hubSetupDecisions}
+          sleeperLayout={settingsSleeperLayout}
+          directEditor={hubDirectEditor?.screen === 'commissioner' ? hubDirectEditor.editor : null}
           league={selectedLeague}
-          leagueId={leagueId}
+          viewerUserId={viewerUserId}
           isCommissioner={isCommissioner}
-          isOwner={isOwner}
-          hasActiveRedraftSeason={hasActiveRedraftSeason}
-          onOpenSettings={onOpenLeagueSettingsModal}
+          isHeadCommissioner={isHeadCommissioner}
+          onOpenEditor={(panelId) => onOpenLeagueSettingsModal(panelId)}
+          onLeaveLeague={onLeaveLeague}
+          inlineCtx={settingsInlineCtx}
           onOpenTab={onSelectTab}
+          extraSlots={
+            importedWhatsNext
+              ? {
+                  importedCommish: (
+                    <ImportedCommissionerExtras
+                      leagueId={leagueId}
+                      leagueName={importedWhatsNext.name ?? null}
+                      platform={importedWhatsNext.platform}
+                      sourceLeagueId={importedWhatsNext.sourceLeagueId}
+                      season={importedWhatsNext.season ?? null}
+                      isOwner={isOwner}
+                    />
+                  ),
+                }
+              : {
+                  nativeUndo: <NativeCommissionerExtras leagueId={leagueId} />,
+                  leagueHealth: <NativeLeagueHealth league={selectedLeague} leagueId={leagueId} onOpenTab={onSelectTab} />,
+                }
+          }
+          allSettings={importedWhatsNext ? { onOpen: () => onOpenLeagueSettingsModal(null) } : undefined}
         />
       )
     case 'players':

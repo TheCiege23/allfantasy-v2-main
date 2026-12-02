@@ -7,7 +7,7 @@
 import React from 'react'
 import { render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { CommissionerOperationsWorkspace } from '@/components/league-home/CommissionerOperationsWorkspace'
+import { NativeLeagueHealth } from '@/components/league-settings/hub/CommissionerHubExtras'
 import { LegacyHome } from '@/components/decide/LegacyHome'
 import { DraftIntelHome } from '@/components/decide/DraftIntelHome'
 import { DecideHome } from '@/components/decide/DecideHome'
@@ -52,11 +52,8 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-const mountCommish = (lg = league()) =>
-  render(
-    <CommissionerOperationsWorkspace league={lg} leagueId="lg1" isCommissioner isOwner={false} hasActiveRedraftSeason
-      onOpenSettings={() => {}} onOpenTab={() => {}} />,
-  )
+// The Commissioner tab's redraft health panel: since 2026-12-02 on the Settings hub's Commissioner Hub.
+const mountCommish = (lg = league()) => render(<NativeLeagueHealth league={lg as never} leagueId="lg1" onOpenTab={() => {}} />)
 
 describe('Commissioner tab', () => {
   it('a native redraft league gets the health panel: ring without a trend (no past scores), bars, checklist, managers', async () => {
@@ -71,7 +68,7 @@ describe('Commissioner tab', () => {
       ),
     }
     const { container } = mountCommish()
-    const root = container.querySelector('[data-testid=commissioner-operations-workspace]')!
+    const root = container.querySelector('[data-testid=hub-league-health]')!
     expect(root.getAttribute('data-rd-deck')).toBe('nba')
     await waitFor(() => expect(screen.getByTestId('redraft-health-status').textContent).toBe('Healthy'))
     expect(screen.getByRole('img', { name: 'Health score 82 out of 100' })).toBeTruthy()
@@ -109,11 +106,11 @@ describe('Commissioner tab', () => {
     ['dynasty', { leagueType: 'dynasty', isDynasty: true }],
     ['imported', { platform: 'sleeper' }],
     ['best ball', { bestBallMode: true }],
-  ])('a %s league keeps the commissioner pulse and gets no health panel', async (_n, over) => {
+  ])('a %s league gets no redraft health panel', async (_n, over) => {
+    // An imported league's pulse lives in its own Commissioner Hub extras (importedCommissionerHub.test.tsx).
     const { container } = mountCommish(league(over))
-    expect(container.querySelector('[data-testid=commissioner-operations-workspace]')!.hasAttribute('data-rd-deck')).toBe(false)
+    expect(container.querySelector('[data-testid=hub-league-health]')).toBeNull()
     expect(screen.queryByTestId('redraft-commish-health')).toBeNull()
-    await waitFor(() => expect(calls.some((u) => u.includes('/api/league/commissioner-pulse'))).toBe(true))
     expect(calls.some((u) => u.includes('/health-summary'))).toBe(false)
   })
 })

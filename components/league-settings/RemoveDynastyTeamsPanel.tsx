@@ -9,12 +9,14 @@
 import { useEffect, useState } from 'react'
 import { useLanguage } from '@/components/i18n/LanguageProviderClient'
 
-type Team = { rosterId: string; teamName: string; ownerName: string | null; hasManager: boolean }
+type Team = { rosterId: string; teamId: string | null; teamName: string; ownerName: string | null; hasManager: boolean; division: number | null }
 type State = {
   canChange: boolean
   reason: string | null
   teamCount: number | null
   teams: Team[]
+  /** Empty when the league has no divisions. */
+  divisionNames: string[]
   pending: { rosterIds: string[]; dispersalDraftId: string | null } | null
 }
 
@@ -29,6 +31,8 @@ export function RemoveDynastyTeamsPanel({ leagueId, onChanged }: { leagueId: str
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [draftId, setDraftId] = useState<string | null>(null)
+  // Divisions: where the commissioner moved a remaining team (`LeagueTeam.id` → division index).
+  const [moves, setMoves] = useState<Record<string, number>>({})
 
   useEffect(() => {
     let live = true
@@ -52,6 +56,7 @@ export function RemoveDynastyTeamsPanel({ leagueId, onChanged }: { leagueId: str
   }
   if (!state?.canChange) return null
 
+  const divisions = state.divisionNames ?? []
   const remaining = state.teams.length - chosen.length
   const tooFew = remaining < MIN_TEAMS
   const submit = async () => {
@@ -61,7 +66,7 @@ export function RemoveDynastyTeamsPanel({ leagueId, onChanged }: { leagueId: str
       const res = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/dynasty-teams`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rosterIds: chosen }),
+        body: JSON.stringify({ rosterIds: chosen, ...(Object.keys(moves).length ? { divisionMoves: moves } : {}) }),
       })
       const json = (await res.json().catch(() => ({}))) as { error?: string; dispersalDraftId?: string | null }
       if (!res.ok) {
@@ -69,6 +74,7 @@ export function RemoveDynastyTeamsPanel({ leagueId, onChanged }: { leagueId: str
         return
       }
       setChosen([])
+      setMoves({})
       setOpen(false)
       setDraftId(json.dispersalDraftId ?? 'done')
       onChanged?.()
@@ -89,6 +95,7 @@ export function RemoveDynastyTeamsPanel({ leagueId, onChanged }: { leagueId: str
   return (
     <div className="mt-3 rounded-lg border border-white/15 bg-white/[0.03] p-3 text-sm" data-testid="remove-teams-panel">
       <p className="text-xs text-white/70">{t('lsHub.gen.removeTeamsHelp')}</p>
+      {divisions.length ? <p className="mt-1 text-xs text-white/60">{t('lsHub.gen.removeTeamsDivisions')}</p> : null}
       <ul className="mt-2 max-h-64 space-y-1 overflow-y-auto">
         {state.teams.map((team) => {
           const on = chosen.includes(team.rosterId)
@@ -103,6 +110,26 @@ export function RemoveDynastyTeamsPanel({ leagueId, onChanged }: { leagueId: str
                 <span className="min-w-0 flex-1 truncate">{team.teamName}</span>
                 <span className="text-xs text-white/50">{team.hasManager ? team.ownerName ?? '' : t('lsHub.gen.removeTeamsOpenSeat')}</span>
               </label>
+              {divisions.length && team.teamId && !on ? (
+                <select
+                  className="mb-1 ml-8 rounded border border-white/20 bg-[#0d1117] px-2 py-1 text-xs"
+                  aria-label={`${team.teamName} division`}
+                  value={moves[team.teamId] ?? team.division ?? ''}
+                  onChange={(e) => {
+                    const idx = Number(e.target.value)
+                    const id = team.teamId as string
+                    setMoves((cur) => {
+                      const next = { ...cur }
+                      if (idx === team.division) delete next[id]
+                      else next[id] = idx
+                      return next
+                    })
+                  }}
+                  data-testid="remove-teams-division"
+                >
+                  {divisions.map((name, i) => <option key={name + i} value={i}>{name}</option>)}
+                </select>
+              ) : null}
             </li>
           )
         })}
@@ -110,7 +137,7 @@ export function RemoveDynastyTeamsPanel({ leagueId, onChanged }: { leagueId: str
       {error ? <p role="alert" className="mt-2 text-xs text-red-300">{error}</p> : null}
       {tooFew && chosen.length > 0 ? <p className="mt-2 text-xs text-amber-300">{t('lsHub.gen.removeTeamsTooFew')}</p> : null}
       <div className="mt-3 flex flex-wrap gap-2">
-        <button type="button" className="min-h-[44px] rounded-lg border border-white/20 px-3 text-xs font-semibold" onClick={() => { setOpen(false); setChosen([]); setError(null) }} disabled={busy}>
+        <button type="button" className="min-h-[44px] rounded-lg border border-white/20 px-3 text-xs font-semibold" onClick={() => { setOpen(false); setChosen([]); setMoves({}); setError(null) }} disabled={busy}>
           {t('lsHub.gen.removeTeamsCancel')}
         </button>
         <button

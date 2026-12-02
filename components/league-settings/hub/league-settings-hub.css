@@ -457,3 +457,10 @@
 .af-lsh-setup-stack > .af-lsh-editor { margin: 0; }
 /* The Save bar sticks to the screen bottom over the editor, so it needs an opaque ground (the bridge makes --bg transparent). */
 .af-lsh .af-core.af-lsh-core-host .lsh-footer { background: var(--lsh-card); }
+/* An imported league's Commissioner Hub extras (hub/CommissionerHubExtras): its cards join the stack's gap; a card that
+   chose to show nothing (the switch card outside its window) leaves no empty slot. */
+.af-lsh-extras { display: contents; }
+.af-lsh-extras > div:empty { display: none; }
+/* The pulse and the redraft health panel wear the Decide page's `.bdx` class for their colours; that class also sets
+   min-height: 60vh, a phone-tall gap in a card. */
+.af-lsh .bdx { min-height: 0; }

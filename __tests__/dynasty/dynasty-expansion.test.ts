@@ -9,8 +9,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createInMemoryPrisma } from '../redraft-season-simulation/inMemoryPrisma'
 
-const h = vi.hoisted(() => ({ db: null as any }))
+const h = vi.hoisted(() => ({ db: null as any, schedule: null as any }))
 vi.mock('server-only', () => ({}))
+// The real schedule engine, watched: what it is handed is what decides whether rivals are kept together.
+vi.mock('@/lib/redraft/scheduleEngine', async (load) => {
+  const real = await load<typeof import('@/lib/redraft/scheduleEngine')>()
+  h.schedule = vi.fn(real.generateSchedule)
+  return { ...real, generateSchedule: h.schedule }
+})
 vi.mock('@/lib/prisma', () => ({ get prisma() { return h.db }, get default() { return h.db } }))
 vi.mock('@/lib/rookie-order/liveRookieOrderService', async (load) => ({
   ...(await load<typeof import('@/lib/rookie-order/liveRookieOrderService')>()),
@@ -54,7 +60,7 @@ async function seed(over: Record<string, unknown> = {}) {
   })
   await db.redraftSeason.create({ data: { id: 's2026', leagueId: L, sport: 'NFL', season: 2026, status: 'complete', totalWeeks: 17, playoffStartWeek: 15, createdAt: new Date('2026-08-01') } })
   await db.draftSession.create({ data: { id: 'startup', leagueId: L, sportType: 'NFL', status: 'completed', draftModeLabel: 'startup', draftType: 'snake', rounds: 15, teamCount: 4, createdAt: new Date('2026-08-15') } })
-  await db.redraftSeason.create({ data: { id: 's2027', leagueId: L, sport: 'NFL', season: 2027, status: 'setup', totalWeeks: 17, playoffStartWeek: 15, createdAt: new Date('2027-01-10') } })
+  await db.redraftSeason.create({ data: { id: 's2027', leagueId: L, sport: 'NFL', season: 2027, status: 'setup', totalWeeks: 17, playoffStartWeek: 15, createdAt: new Date('2026-11-01') } })
   for (const [i, t] of TEAMS.entries()) {
     await db.roster.create({ data: { id: t, leagueId: L, platformUserId: `u-${t}`, playerData: {} } })
     await db.leagueTeam.create({ data: { id: `lt-${t}`, leagueId: L, externalId: t, platformUserId: `u-${t}`, ownerName: t, teamName: `Team ${t}`, claimedByUserId: `u-${t}` } })
@@ -147,11 +153,35 @@ describe('adding teams in the offseason', () => {
 })
 
 describe('when the team count cannot change', () => {
-  it('🛑 once next season’s rookie draft exists, it seats every team: refused, nothing written', async () => {
+  it('🛑 a rookie draft already created but not started is redone: the new teams pick first, traded picks still apply', async () => {
     await seed()
-    await h.db.draftSession.create({ data: { id: 'rookie', leagueId: L, sportType: 'NFL', status: 'pre_draft', draftModeLabel: 'rookie', rounds: 4, teamCount: 4, createdAt: new Date('2027-02-01') } })
-    await expect(expandDynastyLeague(L, 6)).rejects.toThrow(/rookie draft has already been created/)
+    // t4 traded its 2027 1st to t1; the rookie draft opens (as the calendar would) and applies it.
+    await h.db.futureDraftPick.create({ data: { id: 't4-2027-1', leagueId: L, pickSeason: 2027, round: 1, originalRosterId: 't4', currentOwnerId: 't1', traded: true, status: 'active' } })
+    const { createNextLeagueDraft } = await import('@/lib/live-draft-engine/createNextLeagueDraft')
+    const first = await createNextLeagueDraft(L, 'u-t1')
+    if (!first.ok) throw new Error(first.message)
+    expect((await h.db.futureDraftPick.findUnique({ where: { id: 't4-2027-1' } })).status).toBe('used')
+
+    const out = await expandDynastyLeague(L, 6, {}, { actorUserId: 'u-t1' })
+    expect(out.rookieDraftRecreated).toBe(true)
+    expect(await h.db.draftSession.findUnique({ where: { id: first.sessionId } })).toBeNull()
+    const sessions = await h.db.draftSession.findMany({ where: { leagueId: L, draftModeLabel: 'rookie' } })
+    expect(sessions).toHaveLength(1)
+    const order = (sessions[0].slotOrder as Array<{ rosterId: string }>).map((e) => e.rosterId)
+    expect(order).toEqual([...out.addedRosterIds, 't4', 't3', 't2', 't1'])
+    expect(sessions[0].tradedPicks).toEqual([expect.objectContaining({ round: 1, originalRosterId: 't4', newRosterId: 't1' })])
+    expect((await h.db.futureDraftPick.findUnique({ where: { id: 't4-2027-1' } })).usedInDraftSessionId).toBe(sessions[0].id)
+  })
+
+  it('🛑 a rookie draft with a pick on its board: refused, nothing written', async () => {
+    await seed()
+    const { createNextLeagueDraft } = await import('@/lib/live-draft-engine/createNextLeagueDraft')
+    const first = await createNextLeagueDraft(L, 'u-t1')
+    if (!first.ok) throw new Error(first.message)
+    await h.db.draftPick.create({ data: { sessionId: first.sessionId, overall: 1, round: 1, slot: 1, rosterId: 't4', displayName: 'Team t4', playerName: 'Rook', position: 'WR', sportType: 'NFL' } })
+    await expect(expandDynastyLeague(L, 6)).rejects.toThrow(/already has a pick on its board/)
     expect(await h.db.roster.count({ where: { leagueId: L } })).toBe(4)
+    expect(await h.db.draftSession.findUnique({ where: { id: first.sessionId } })).toBeTruthy()
   })
 
   it('in season (no setup season after a completed one): refused', async () => {
@@ -167,19 +197,40 @@ describe('when the team count cannot change', () => {
     expect(await dynastyTeamCountWindow({ ...(await league()), leagueType: 'dynasty', isDynasty: true, platform: 'sleeper' })).toMatchObject({ ok: false })
   })
 
-  it('fewer or the same number of teams, or a league with divisions: refused', async () => {
+  it('fewer or the same number of teams: refused', async () => {
     await seed()
     await expect(expandDynastyLeague(L, 4)).rejects.toThrow(/Choose more to add teams/)
+  })
+
+  it('🛑 a league with divisions: each new team joins the smallest division, and the schedule keeps rivals together', async () => {
+    await seed()
+    // East holds three teams, West one: the next two new teams both go West.
     await h.db.league.update({
       where: { id: L },
-      data: { settings: { division_config: { enabled: true, count: 2, names: ['East', 'West'], teamAssignments: { 'lt-t1': 0, 'lt-t2': 0, 'lt-t3': 1, 'lt-t4': 1 } } } },
+      data: { settings: { division_config: { count: 2, names: ['East', 'West'], teamAssignments: { 'lt-t1': 0, 'lt-t2': 0, 'lt-t3': 1, 'lt-t4': 1 }, rivalsTwice: true } } },
     })
-    await expect(expandDynastyLeague(L, 6)).rejects.toThrow(/uses divisions/)
+    const { addedRosterIds } = await expandDynastyLeague(L, 6)
+    const teams = await h.db.leagueTeam.findMany({ where: { externalId: { in: addedRosterIds } } })
+    const assignments = (await league()).settings.division_config.teamAssignments
+    expect(teams.map((t: any) => assignments[t.id]).sort()).toEqual([0, 1])
+    expect(Object.values(assignments).filter((v) => v === 0)).toHaveLength(3)
+    expect(Object.values(assignments).filter((v) => v === 1)).toHaveLength(3)
+    // Next season's schedule is rebuilt with the divisions: all six play every regular-season week.
+    const games = await h.db.redraftMatchup.findMany({ where: { seasonId: 's2027' } })
+    for (let week = 1; week < 15; week++) {
+      expect(new Set(games.filter((g: any) => g.week === week).flatMap((g: any) => [g.homeRosterId, g.awayRosterId])).size, `week ${week}`).toBe(6)
+    }
+    // …built WITH the divisions: the schedule engine is handed every one of the six teams' divisions, rivals twice.
+    const call = h.schedule.mock.calls.at(-1) as unknown as [unknown, unknown, unknown, unknown, { divisionByRoster: Map<string, { index: number }> | null; divisionRivalsTwice: boolean }]
+    const opts = call[4]
+    expect(opts.divisionRivalsTwice).toBe(true)
+    expect(opts.divisionByRoster?.size).toBe(6)
+    expect([...(opts.divisionByRoster?.values() ?? [])].map((d) => d.index).sort()).toEqual([0, 0, 0, 1, 1, 1])
   })
 
   it('the window is open in the offseason, and reports the current team count', async () => {
     await seed()
-    expect(await dynastyTeamCountWindow(await league())).toEqual({ ok: true, setupSeasonId: 's2027', setupSeason: 2027, teamCount: 4 })
+    expect(await dynastyTeamCountWindow(await league())).toEqual({ ok: true, setupSeasonId: 's2027', setupSeason: 2027, teamCount: 4, redoDraftSessionId: null })
   })
 })
 

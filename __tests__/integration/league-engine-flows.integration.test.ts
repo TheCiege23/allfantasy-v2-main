@@ -2,7 +2,7 @@
  * Integration-style tests: composed engines without DB (preset → draft plan → validation → import bundle).
  */
 
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { generateFullPickOrder } from '@/lib/draft-engine/order/generateFullPickOrder'
 import { LEAGUE_ENGINE_SCENARIO_FIXTURES } from '@/lib/engine-testing/fixtures/leagueScenarioFixtures'
 import { runExtendedLeagueEngineSimulation } from '@/lib/engine-testing/simulation/extendedLeagueSimulation'
@@ -68,7 +68,19 @@ describe('league engine integration (no DB)', () => {
     expect(bundle.meta.provider).toBe('sleeper')
   })
 
+  /*
+   * ⚠ THE CALENDAR MUST NOT DECIDE THESE TWO (2026-12-02). Survivor creation refuses a cast the rest of the
+   * season cannot finish, and `survivor_nfl` asks for 16: from late November no NFL Survivor cast fits, so
+   * both went red on main with no code change. __tests__/engine/league-engine-extended-simulation.test.ts
+   * already pins its own run of every fixture to an early-season date (and tests the late-season gate on its
+   * own); these pin the same date.
+   */
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it('extended simulation: all fixtures stay green end-to-end (no DB)', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-09-02T16:00:00Z') })
     for (const fx of LEAGUE_ENGINE_SCENARIO_FIXTURES) {
       const r = runExtendedLeagueEngineSimulation(fx)
       expect(r.ok, fx.id).toBe(true)
@@ -77,6 +89,7 @@ describe('league engine integration (no DB)', () => {
   })
 
   it('full dry-run + consistency probe: all fixtures (no DB)', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-09-02T16:00:00Z') })
     for (const fx of LEAGUE_ENGINE_SCENARIO_FIXTURES) {
       const r = runFullLeagueEngineDryRun(fx)
       expect(r.fullOk, fx.id).toBe(true)
