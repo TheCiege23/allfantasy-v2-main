@@ -7,9 +7,8 @@ import { computeCommissionerPulse } from '@/lib/league-intel/commissionerPulseSe
 export const dynamic = 'force-dynamic'
 
 /**
- * Commissioner pulse for ONE league — thin wrapper over the shared
- * commissionerPulseService (also used by the dashboard's league-health
- * leaderboard, so both surfaces always agree).
+ * Commissioner pulse for ONE Sleeper league, for the Decide tab — thin wrapper over commissionerPulseService.
+ * The Commissioner Hub's meter is hub/LeagueHealthCard (every league), not this.
  */
 export async function GET(req: NextRequest) {
   const session = (await getServerSession(authOptions as never)) as { user?: { id?: string } } | null

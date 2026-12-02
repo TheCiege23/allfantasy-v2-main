@@ -4,13 +4,11 @@ import '@/components/core-app/af-core.css'
 import '@/components/league/league-admin.css'
 
 import { ExternalLink } from 'lucide-react'
-import { CommissionerPulse } from '@/components/decide/CommissionerPulse'
 import { CommissionerOsLink } from '@/components/core-app/hubs/CommissionerOsLink'
 import { NativeReadinessCard } from '@/components/league-home/NativeReadinessCard'
 import { ImportedLeagueSwitchCard } from '@/components/league-home/SwitchingLeagueCard'
 import { NativeUndoCard } from '@/components/league-home/NativeUndoCard'
-import { RedraftCommishHealth } from '@/components/decide/RedraftCommishHealth'
-import { rdDeckAttrs, useRedraftDeck } from '@/components/decide/redraftDeck'
+import { LeagueHealthCard } from './LeagueHealthCard'
 import type { UserLeague } from '@/app/dashboard/types'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { hubText } from '@/lib/league-settings-hub/hubI18n'
@@ -23,7 +21,7 @@ import { resolveSourceLink, sourceLinkLabel } from '@/lib/league-links/sourceLin
  *
  * - "Switch to AllFantasy" — the in-place switch and its readiness check (each card decides for itself when to show);
  * - "Run it on <host>" — the league's rules, rosters and moves are changed on the host platform;
- * - league health (CommissionerPulse: managers gone quiet, empty starters, orphan rosters);
+ * - league health (hub/LeagueHealthCard, the same meter every league gets, read from the last sync);
  * - Commissioner OS, for the owner.
  *
  * Drawn inside the hub, so it borrows the hub's token bridge (`af-core af-lsh-core-host af-league-admin`).
@@ -35,6 +33,7 @@ export function ImportedCommissionerExtras({
   sourceLeagueId,
   season,
   isOwner,
+  onOpenTab,
 }: {
   leagueId: string
   leagueName: string | null
@@ -42,6 +41,8 @@ export function ImportedCommissionerExtras({
   sourceLeagueId: string | null
   season: string | number | null
   isOwner: boolean
+  /** Switch the league page to a tab (League chat, from the health meter). */
+  onOpenTab?: (tab: string) => void
 }) {
   const { language } = useOptionalLanguage()
   const t = (s: string) => hubText(language, s, null)
@@ -70,14 +71,11 @@ export function ImportedCommissionerExtras({
           </div>
         </section>
       ) : null}
-      {/* The pulse carries its own heading ("Commissioner pulse"), so the card adds none. */}
-      <section className="af-lsh-card" aria-label={t('League health')} id="af-lsh-health">
-        <div className="af-lsh-card-body" style={{ paddingTop: 18 }}>
-          <div className="af-core af-lsh-core-host af-league-admin bdx af-admin-pulse min-w-0">
-            <CommissionerPulse leagueId={leagueId} />
-          </div>
-        </div>
-      </section>
+      {/*
+        The same meter as an AllFantasy league (2026-12-02), scored from what we synced. It replaced the Sleeper-only
+        pulse, which drew nothing for ESPN, Yahoo, Fantrax, MFL or Fleaflicker and fetched Sleeper live on every view.
+      */}
+      <LeagueHealthCard leagueId={leagueId} imported onOpenTab={onOpenTab} />
       {isOwner ? (
         <section className="af-lsh-card" aria-label={t('Commissioner OS')}>
           <div className="af-lsh-list" data-variant="nav">
@@ -108,30 +106,30 @@ export function NativeCommissionerExtras({ leagueId }: { leagueId: string }) {
 }
 
 /**
- * Redraft league health (from the approved Commish mock): score ring, bars, the weekly checklist and quiet managers.
- * Like the undo card it was drawn only on the old imported-league Commissioner screen, for native redraft leagues,
- * which never reached it; since 2026-12-02 it sits just before "Needs you" on the native Commissioner Hub. Other
- * formats get nothing here (the Sleeper-fed pulse shows nothing for a league AllFantasy runs).
+ * League health on the native Commissioner Hub, for EVERY format (2026-12-02): the ring, four bars, this week's
+ * jobs and the managers to check on, each with somewhere to go (hub/LeagueHealthCard). It drew only for a native
+ * redraft league before, so Guillotine, dynasty, best ball and keeper commissioners had no meter. The Decide tab
+ * keeps its own redraft panel (RedraftCommishHealth); both read the same score.
  */
 export function NativeLeagueHealth({
   league,
   leagueId,
   onOpenTab,
+  onOpenSettings,
 }: {
-  league: UserLeague
+  league: Pick<UserLeague, 'currentWeek' | 'tradeDeadlineWeek'>
   leagueId: string
   onOpenTab: (tab: string) => void
+  /** Open a settings editor by panel id: "Set their lineup" opens `commissioner-tools:edit-lineups`. */
+  onOpenSettings?: (panel: string) => void
 }) {
-  const rd = useRedraftDeck(league)
-  if (!rd) return null
   return (
-    <div className="af-core af-lsh-core-host af-league-admin min-w-0" data-testid="hub-league-health" {...rdDeckAttrs(rd)}>
-      <RedraftCommishHealth
-        leagueId={leagueId}
-        currentWeek={league.currentWeek ?? null}
-        tradeDeadlineWeek={league.tradeDeadlineWeek ?? null}
-        onOpenTab={onOpenTab}
-      />
-    </div>
+    <LeagueHealthCard
+      leagueId={leagueId}
+      currentWeek={league.currentWeek ?? null}
+      tradeDeadlineWeek={league.tradeDeadlineWeek ?? null}
+      onOpenTab={onOpenTab}
+      onOpenSettings={onOpenSettings}
+    />
   )
 }

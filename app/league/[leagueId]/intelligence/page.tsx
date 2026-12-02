@@ -38,6 +38,7 @@ import { loadOwnerLastActions } from '@/lib/commissioner-hub/ownerLastAction'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { getLeagueManagerHealth } from '@/lib/commissioner-hub/managerHealth'
 import { getRivalryBoard } from '@/lib/rivalry-engine/rivalryBoard'
+import { buildLeagueHealthSummary } from '@/lib/league-health/leagueHealthSummary'
 import { CommissionerIntelligenceHub } from '@/components/commissioner-intelligence/CommissionerIntelligenceHub'
 import CommissionerConsole from './CommissionerConsole'
 import type { FlaggedSignal, Intervention } from '@/components/commish/HealthScoreCard'
@@ -152,7 +153,14 @@ export default async function LeagueIntelligencePage({ params }: PageProps) {
        * including one that has never synced. Showing its computed score anyway
        * would be exactly the "guessed score" 11a and 11b both forbid.
        */
-      const withhold = snapshot.dataConfidence === 'low' || !league.lastSyncedAt
+      //
+      // 🛑 THE SCORE IS THE ONE EVERY SURFACE SHOWS (2026-12-02): lib/league-health/leagueHealthSummary.ts, the read
+      // behind the Settings hub's meter. This page withheld it whenever `lastSyncedAt` was empty, which is every
+      // AllFantasy league (they never sync), so a league scored on the hub was blank here. It also applies the
+      // between-seasons rule, so an offseason league is not called abandoned.
+      const health = await buildLeagueHealthSummary(leagueId, userId).catch(() => null)
+      const shown = health?.score.available ? health.score : null
+      const withhold = !shown
 
 
       /*
@@ -274,21 +282,21 @@ export default async function LeagueIntelligencePage({ params }: PageProps) {
           leagueName={snapshot.leagueName}
           lastSyncedAt={league.lastSyncedAt ? league.lastSyncedAt.toISOString() : null}
           score={{
-            score: withhold ? null : snapshot.healthScore,
+            score: shown ? shown.score : null,
             status: snapshot.overallStatus,
             trend: snapshot.healthTrend,
-            engagement: withhold ? null : snapshot.engagementScore,
-            fairness: withhold ? null : snapshot.fairnessScore,
-            sustainability: withhold ? null : snapshot.sustainabilityScore,
-            confidencePct: withhold ? null : snapshot.confidencePct,
+            engagement: shown ? shown.sub.activity ?? null : null,
+            fairness: shown ? shown.sub.fairness ?? null : null,
+            sustainability: shown ? shown.sub.sustainability ?? null : null,
+            confidencePct: shown ? shown.confidencePct : null,
             teamCount: snapshot.teamCount || null,
             currentWeek: snapshot.currentWeek || null,
             totalWeeks: null,
-            unavailableReason: withhold
-              ? league.lastSyncedAt
-                ? 'Not enough synced data to score this league yet — no score is shown rather than a guessed one.'
-                : 'This league has never synced, so no score is shown rather than a guessed one.'
-              : null,
+            unavailableReason: shown
+              ? null
+              : health && !health.score.available
+                ? health.score.reason
+                : 'The health score could not be read right now.',
           }}
           riskTiles={riskTiles}
           signals={signals}

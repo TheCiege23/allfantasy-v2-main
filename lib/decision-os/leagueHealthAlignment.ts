@@ -6,7 +6,7 @@
  * Audit finding (docs/os/COMMISSIONER_OS_SURFACE_ALIGNMENT.md): `monitorLeagueHealth`
  * (`lib/league-health/league-health-engine.ts`) is a PURE, already-deterministic scoring
  * function over an explicit input struct — it performs no data access of its own. Its route
- * (`/api/league-health`) has **no live UI caller anywhere in the codebase** (the "League Health
+ * (`/api/league-health`, deleted 2026-12-02 for having no caller) had **no live UI caller anywhere in the codebase** (the "League Health
  * Check" card on the AI Tools page links to a Chimmy chat prompt, not this route) and **no
  * existing tests** — so there is no live behavior to break, and no reason to redesign a working,
  * tested scoring algorithm. The lowest-risk path is to feed it REAL Decision OS numbers instead
