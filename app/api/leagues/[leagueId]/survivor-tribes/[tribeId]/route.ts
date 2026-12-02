@@ -9,7 +9,7 @@ import { readTribeSlots, resolveTribeEmblem, tribeCatalogIdFor, tribeCrestUrl } 
 import { normalizeSurvivorTribeName } from '@/lib/survivor/survivorTribeName'
 import { isAllowedProfileImageType, MAX_PROFILE_IMAGE_BYTES, persistProfileImageBytes } from '@/lib/avatar/ProfileImageUploadStorageService'
 import { PROFILE_IMAGE_BAD_TYPE_MESSAGE, PROFILE_IMAGE_TOO_LARGE_MESSAGE } from '@/lib/avatar/profileImageLimits'
-import { getBlobReadWriteToken } from '@/lib/blob/readWriteToken'
+import { profileImageStorageConfigured } from '@/lib/avatar/profileImageStorageConfigured'
 
 export const dynamic = 'force-dynamic'
 type Context = { params: Promise<{ leagueId: string; tribeId: string }> }
@@ -74,7 +74,7 @@ export async function PATCH(req: NextRequest, ctx: Context) {
   if (body.file) {
     if (!isAllowedProfileImageType(body.file.type)) return NextResponse.json({ error: PROFILE_IMAGE_BAD_TYPE_MESSAGE }, { status: 400 })
     if (body.file.size > MAX_PROFILE_IMAGE_BYTES) return NextResponse.json({ error: PROFILE_IMAGE_TOO_LARGE_MESSAGE }, { status: 400 })
-    if (!getBlobReadWriteToken()) return NextResponse.json({ error: 'Storage not configured' }, { status: 503 })
+    if (!profileImageStorageConfigured()) return NextResponse.json({ error: 'Storage not configured' }, { status: 503 })
     const bytes = new Uint8Array(await body.file.arrayBuffer())
     const { url } = await persistProfileImageBytes({ bytes, mimeType: body.file.type, originalFilename: body.file.name, keyPrefix: 'survivor-tribes' })
     data.logoUrl = url

@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   teamFindFirst: vi.fn(),
   transaction: vi.fn(async (ops: unknown[]) => ops),
   persist: vi.fn(async () => ({ url: 'https://blob.example/avatars/x.png' })),
+  blobToken: 'token' as string | undefined,
 }))
 
 vi.mock('@/lib/team-coowners/access', () => ({ acceptedCoOwnerRosterId: vi.fn(async () => mocks.coOwnerRosterId) }))
@@ -51,7 +52,7 @@ vi.mock('@/lib/prisma', () => ({
     $transaction: mocks.transaction,
   },
 }))
-vi.mock('@/lib/blob/readWriteToken', () => ({ getBlobReadWriteToken: () => 'token' }))
+vi.mock('@/lib/blob/readWriteToken', () => ({ getBlobReadWriteToken: () => mocks.blobToken }))
 vi.mock('@/lib/avatar/ProfileImageUploadStorageService', () => ({
   isAllowedProfileImageType: (t: string) => ['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(t),
   MAX_PROFILE_IMAGE_BYTES: 5 * 1024 * 1024,
@@ -79,6 +80,8 @@ beforeEach(() => {
   mocks.redraftRosterUpdateMany.mockClear()
   mocks.transaction.mockClear()
   mocks.persist.mockClear()
+  mocks.blobToken = 'token'
+  delete process.env.UPLOADTHING_TOKEN
 })
 
 describe('checkTeamName', () => {
@@ -168,6 +171,33 @@ describe('POST /api/leagues/[leagueId]/my-team', () => {
       where: { id: 'team-1' },
       data: { avatarUrl: 'https://blob.example/avatars/x.png' },
     })
+  })
+
+  /*
+   * 🛑 THE PRODUCTION SHAPE (2026-12-02): no Vercel Blob token, an UploadThing token. The storage
+   * layer falls back to UploadThing there, but this route checked the Blob token alone and said
+   * "Storage not configured" to every manager trying to change their team picture.
+   */
+  it('stores a picture when only UploadThing is configured (no Blob token)', async () => {
+    mocks.blobToken = undefined
+    process.env.UPLOADTHING_TOKEN = 'ut-token'
+    const form = new FormData()
+    form.set('file', new File([new Uint8Array([1, 2, 3])], 'me.png', { type: 'image/png' }))
+    const req = new NextRequest('http://localhost/api/leagues/league-1/my-team', { method: 'POST', body: form })
+    const res = await POST(req, ctx)
+    expect(res.status).toBe(200)
+    expect(mocks.persist).toHaveBeenCalledTimes(1)
+  })
+
+  it('says storage is not configured only when NEITHER store is', async () => {
+    mocks.blobToken = undefined
+    const form = new FormData()
+    form.set('file', new File([new Uint8Array([1, 2, 3])], 'me.png', { type: 'image/png' }))
+    const req = new NextRequest('http://localhost/api/leagues/league-1/my-team', { method: 'POST', body: form })
+    const res = await POST(req, ctx)
+    expect(res.status).toBe(503)
+    expect((await res.json()).error).toBe('Storage not configured')
+    expect(mocks.persist).not.toHaveBeenCalled()
   })
 
   it('refuses a non-image upload', async () => {
