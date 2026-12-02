@@ -33,6 +33,8 @@ import { PERIOD_WEEKS_KEY, readPeriodWeeks, supportsTwoWeekPeriods } from '@/lib
 import { DAILY_WAIVER_DAYS, GUILLOTINE_MODE_KEY } from '@/lib/guillotine/wipeout'
 import { BYE_DAY_KEY, byeDaySettingFor, supportsByeDay } from '@/lib/guillotine/byeDay'
 import { ADVANCED_KEY, readAdvanced } from '@/lib/guillotine/chopSchedule'
+import { guillotineCreationDefaults, type GuillotineCreationChoices } from '@/lib/guillotine/sportCreationDefaults'
+import { CHOP_SCORING_KEY } from '@/lib/guillotine/rotoChop'
 import type { PresetEngineOutput } from '@/lib/league-creation/canonical/types'
 import type { ValidatedCreateLeagueBody } from '@/lib/league-creation/canonical/validateCreateLeague'
 import { mapCanonicalDraftTypeToEngineCore } from '@/lib/draft-types/draftTypeRegistry'
@@ -592,10 +594,13 @@ export async function createCanonicalLeagueInTransaction(
   if (isGuillotine && body.conceptSetup?.guillotineBestBall === true) mergedSettings[GUILLOTINE_BEST_BALL_KEY] = true
   // Guilly: two-week elimination periods (lib/guillotine/eliminationPeriods.ts), any sport. Anything else is
   // refused by validateCreateLeague; the default (no key) is one week.
-  {
-    // One to four weeks (lib/guillotine/eliminationPeriods.ts); one week is the default and is not stored.
-    const pw = body.conceptSetup?.guillotinePeriodWeeks
-    if (isGuillotine && supportsTwoWeekPeriods(sport) && (pw === 2 || pw === 3 || pw === 4)) mergedSettings[PERIOD_WEEKS_KEY] = pw
+  // MLB (lib/guillotine/sportCreationDefaults.ts): two-week periods and roto chops unless the creator chose
+  // otherwise; every other sport keeps one week and points unless asked. A period is one to four weeks
+  // (lib/guillotine/eliminationPeriods.ts); one week is the default and is not stored.
+  if (isGuillotine) {
+    const guillyDefaults = guillotineCreationDefaults(sport, body.conceptSetup as GuillotineCreationChoices | undefined)
+    if (supportsTwoWeekPeriods(sport) && guillyDefaults.periodWeeks > 1) mergedSettings[PERIOD_WEEKS_KEY] = guillyDefaults.periodWeeks
+    if (guillyDefaults.chopScoring === 'roto') mergedSettings[CHOP_SCORING_KEY] = 'roto'
   }
   // The bye day (lib/guillotine/byeDay.ts): on by default for a Guilly league in a sport with several games a week,
   // so the chop lands on a day that counts for no one and the chopped players are claimed before the next game.

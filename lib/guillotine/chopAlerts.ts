@@ -26,6 +26,8 @@ import { appendEvent } from './GuillotineEventLog'
 import { loadChopPreview } from './chopPreviewLoad'
 import type { ChopPreview } from './chopPreview'
 import { chopResultAlert, chopZoneWarning } from './chopAlertCopy'
+import type { ChopLineMargin } from './chopAnnouncement'
+import { usersAcceptingCategory, type LoadNotificationProfile } from './alertPreferences'
 import { readGuillotineBestBall } from './guillotineBestBall'
 
 /** The warning goes out inside the last day before the week's final game starts. */
@@ -74,48 +76,110 @@ export type ChopResultAlertInput = {
   season: number | null | undefined
   week: number
   choppedRosterIds: readonly string[]
-  /** Every team scored this week, chopped ones included. Teams chopped in earlier weeks are not told. */
+  /** Every team scored this week, chopped ones included. */
   aliveRosterIds: readonly string[]
   displayNames: Record<string, string>
   rosterReleaseTiming: string | null | undefined
   /** Weeks per elimination period (./eliminationPeriods.ts); `week` is the period's last week. Absent = 1. */
   periodWeeks?: number
+  /** How close the chop was (./chopAnnouncement.ts): named in every alert when given. */
+  line?: ChopLineMargin | null
 }
 
-/** Tell this week's teams how the chop went. Best effort: the caller's chop stands whatever happens here. */
+export type ChopResultAlertDeps = {
+  dispatch?: Dispatch
+  /** Notification preferences (./alertPreferences.ts); injectable for tests. */
+  loadProfile?: LoadNotificationProfile
+}
+
+/** The record that this chop's alerts went out: league event, keyed by the chop itself. */
+export const CHOP_RESULT_ALERT_EVENT = 'chop_result_alerts' as const
+
+/** The Chop page, at the chop moment (the released players and their Bid buttons). */
+export function chopPageHref(leagueId: string): string {
+  return `/league/${leagueId}?tab=guillotine#guillotine-chop`
+}
+
+/**
+ * Tell every league member how the chop went (chop night, 2026-12-02): the chopped team that it is out, this
+ * week's survivors who went and when those players can be claimed, and — new — the managers chopped in EARLIER
+ * weeks, who still follow the league, who went and by how much. Every alert names the margin and links to the
+ * Chop page. Best effort: the caller's chop stands whatever happens here.
+ *
+ * ONCE PER CHOP. A league event keyed by the chop (season, week, the teams chopped) is written BEFORE anything is
+ * sent, and a second call for the same chop — a retry, a recovery run of the engine — sends nothing. The
+ * dispatcher's dedupe key stays underneath as the second guard. Managers who switched the category off, or muted
+ * the league, are left out before anything is built (./alertPreferences.ts); the dispatcher checks again.
+ */
 export async function sendChopResultAlerts(
   input: ChopResultAlertInput,
-  deps: { dispatch?: Dispatch } = {},
-): Promise<{ chopped: number; survived: number }> {
+  deps: ChopResultAlertDeps = {},
+): Promise<{ chopped: number; survived: number; spectators?: number; already?: true }> {
   const dispatch = deps.dispatch ?? defaultDispatch
   const choppedSet = new Set(input.choppedRosterIds)
-  const owners = await usersByRoster(input.leagueId, input.aliveRosterIds)
+  const aliveSet = new Set(input.aliveRosterIds)
+  const chopKey = `${input.season ?? 'na'}:w${input.week}:${[...input.choppedRosterIds].sort().join(',')}`
+  const prior = await prisma.guillotineEventLog.findMany({
+    where: { leagueId: input.leagueId, eventType: CHOP_RESULT_ALERT_EVENT, metadata: { path: ['key'], equals: chopKey } },
+    select: { metadata: true },
+  })
+  if (prior.length > 0) return { chopped: 0, survived: 0, already: true }
+
+  // Every team in the league: the ones chopped in earlier weeks follow along as spectators.
+  const leagueRosters = await prisma.roster.findMany({ where: { leagueId: input.leagueId }, select: { id: true } })
+  const spectatorRosterIds = leagueRosters.map((r) => r.id).filter((id) => !aliveSet.has(id))
+  const owners = await usersByRoster(input.leagueId, [...input.aliveRosterIds, ...spectatorRosterIds])
   const name = await leagueName(input.leagueId)
-  const choppedUsers = new Set(input.choppedRosterIds.flatMap((id) => (owners.has(id) ? [owners.get(id)!] : [])))
-  const survivors = [...new Set(
-    input.aliveRosterIds.filter((id) => !choppedSet.has(id)).flatMap((id) => (owners.has(id) ? [owners.get(id)!] : [])),
-  )].filter((userId) => !choppedUsers.has(userId))
+  const usersOf = (ids: readonly string[]) => [...new Set(ids.flatMap((id) => (owners.has(id) ? [owners.get(id)!] : [])))]
+  const choppedUsers = usersOf(input.choppedRosterIds)
+  const survivors = usersOf(input.aliveRosterIds.filter((id) => !choppedSet.has(id))).filter((userId) => !choppedUsers.includes(userId))
+  const spectators = usersOf(spectatorRosterIds).filter((userId) => !choppedUsers.includes(userId) && !survivors.includes(userId))
+
+  const wanting = await usersAcceptingCategory([...choppedUsers, ...survivors, ...spectators], 'matchup_results', input.leagueId, { loadProfile: deps.loadProfile })
+  const groups = [
+    [true, choppedUsers.filter((u) => wanting.has(u)), 'guillotine_chopped'],
+    [false, survivors.filter((u) => wanting.has(u)), 'guillotine_survived'],
+    [false, spectators.filter((u) => wanting.has(u)), 'guillotine_chop_reveal'],
+  ] as const
+
+  // Recorded before sending: a second call for this chop (a retry, a recovery run) must not send it again.
+  await appendEvent(input.leagueId, CHOP_RESULT_ALERT_EVENT, {
+    key: chopKey,
+    week: input.week,
+    season: input.season ?? null,
+    choppedRosterIds: [...input.choppedRosterIds],
+    ...(input.line ? { margin: input.line.margin, lineTeam: input.line.survivorName } : {}),
+  })
+
   const choppedNames = input.choppedRosterIds.map((id) => input.displayNames[id] ?? 'A team')
   const key = `guillotine-chop:${input.leagueId}:${input.season ?? 'na'}:w${input.week}`
   const common = {
     category: 'matchup_results' as const,
-    actionHref: `/league/${input.leagueId}`,
-    actionLabel: 'Open league',
+    actionHref: chopPageHref(input.leagueId),
     leagueId: input.leagueId,
-    meta: { guillotineWeek: input.week, choppedRosterIds: [...input.choppedRosterIds] },
+    meta: {
+      guillotineWeek: input.week,
+      choppedRosterIds: [...input.choppedRosterIds],
+      ...(input.line ? { chopMargin: input.line.margin } : {}),
+    },
   }
-
-  for (const [youWereChopped, userIds, type] of [
-    [true, [...choppedUsers], 'guillotine_chopped'],
-    [false, survivors, 'guillotine_survived'],
-  ] as const) {
+  for (const [youWereChopped, userIds, type] of groups) {
     if (userIds.length === 0) continue
-    const alert = chopResultAlert({ leagueName: name, week: input.week, choppedNames, youWereChopped, rosterReleaseTiming: input.rosterReleaseTiming, periodWeeks: input.periodWeeks })
-    // A survivor goes straight to the released players (the home's chop moment), where the bids are.
-    const link = youWereChopped ? {} : { actionHref: `/league/${input.leagueId}#guillotine-chop`, actionLabel: 'See the players' }
-    await dispatch({ ...common, ...link, userIds: [...userIds], type, title: alert.title, body: alert.body, severity: alert.severity, dedupePrefix: `${key}:${type}` })
+    const alert = chopResultAlert({
+      leagueName: name,
+      week: input.week,
+      choppedNames,
+      youWereChopped,
+      rosterReleaseTiming: input.rosterReleaseTiming,
+      periodWeeks: input.periodWeeks,
+      line: input.line,
+      ...(type === 'guillotine_chop_reveal' ? { audience: 'spectator' as const } : {}),
+    })
+    // A survivor goes to the released players, where the bids are; the others to the chop itself.
+    const actionLabel = type === 'guillotine_survived' ? 'See the players' : 'See the chop'
+    await dispatch({ ...common, actionLabel, userIds: [...userIds], type, title: alert.title, body: alert.body, severity: alert.severity, dedupePrefix: `${key}:${type}` })
   }
-  return { chopped: choppedUsers.size, survived: survivors.length }
+  return { chopped: groups[0][1].length, survived: groups[1][1].length, spectators: groups[2][1].length }
 }
 
 // ─── The warning ─────────────────────────────────────────────────────────────────────────────────

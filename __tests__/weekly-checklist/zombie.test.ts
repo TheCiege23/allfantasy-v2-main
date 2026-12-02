@@ -38,7 +38,7 @@ describe('buildZombieWeeklyChecklist', () => {
   it('each waiting state is a to-do that links to where it is fixed', () => {
     const items = buildZombieWeeklyChecklist({ ...quiet, paused: true, hold: { week: 5, reasonText: "A team's status needs fixing." }, correctionFromWeek: 4, whispererReviewNeeded: true })
     expect(items.map((i) => [i.id, i.status])).toEqual([['zombie_paused', 'todo'], ['zombie_hold', 'todo'], ['zombie_correction', 'todo'], ['zombie_whisperer', 'todo']])
-    expect(items[1]).toMatchObject({ href: '/zombie/L%201/settings', title: { en: 'Week 5 settlement is on hold' }, detail: { en: "A team's status needs fixing. Open Automation to retry it." } })
+    expect(items[1]).toMatchObject({ href: '/league/L%201?view=commissioner&settingsPanel=zombie-tools:overrides', title: { en: 'Week 5 settlement is on hold' }, detail: { en: "A team's status needs fixing. Open Automation to retry it." } })
     expect(items[3].href).toBe('/zombie/L%201')
     // Bilingual like the rest of the checklist: every item has Spanish too.
     expect(items.every((i) => i.title.es && i.detail.es)).toBe(true)

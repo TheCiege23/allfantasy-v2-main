@@ -50,6 +50,11 @@ export const LeagueHealthInputSchema = z.object({
    */
   collusionComplaints: z.number().optional(),
   departureSignals: z.number().optional(),
+  /**
+   * The league does not allow trades (a Guilly league unless the commissioner turns them on). Zero trades is then
+   * the rule, not a stagnant market: trades leave the activity score and its warnings. Absent = trades allowed.
+   */
+  tradesDisabled: z.boolean().optional(),
   // Settings quality
   playoffTeams: z.number().default(6),
   waiverType: z.string().default('FAAB'),
@@ -152,7 +157,7 @@ function computeEngagement(input: LeagueHealthInput): number {
   return computeActivityScore({
     activeManagers: input.activeManagers,
     numTeams: input.numTeams,
-    totalTrades: input.totalTradesThisSeason,
+    totalTrades: input.tradesDisabled ? null : input.totalTradesThisSeason,
     totalWaiverClaims: input.totalWaiverClaims,
     chatMessageCount: input.chatMessageCount,
     lineupSubmissionRate: input.lineupSubmissionRate,
@@ -236,7 +241,7 @@ export function monitorLeagueHealth(input: LeagueHealthInput): LeagueHealthResul
 
   const earlyWarnings: string[] = []
   if (input.lineupSubmissionRate < 0.85 && input.lineupSubmissionRate >= 0.7) earlyWarnings.push('Lineup submission dipping — some managers may be losing interest')
-  if (input.totalTradesThisSeason === 0 && input.currentWeek >= 4) earlyWarnings.push('Zero trades through week ' + input.currentWeek + ' — trade market may be stagnant')
+  if (!input.tradesDisabled && input.totalTradesThisSeason === 0 && input.currentWeek >= 4) earlyWarnings.push('Zero trades through week ' + input.currentWeek + ' — trade market may be stagnant')
   if (input.chatMessageCount < 5 && input.currentWeek >= 3) earlyWarnings.push('Very low chat activity — community engagement is weak')
 
   const churnRisk = clamp(Math.round(100 - sustainability), 0, 100)
@@ -253,7 +258,7 @@ export function monitorLeagueHealth(input: LeagueHealthInput): LeagueHealthResul
   if ((input.collusionComplaints ?? 0) >= 2) interventions.push('Post the trade history review for the teams named, so the league sees each trade’s value at the time')
   if ((input.departureSignals ?? 0) > 0) interventions.push('Reach out to the managers who said they might leave')
   if (engagement < 50) interventions.push('Post weekly recaps, power rankings, or trash talk threads to boost engagement')
-  if (input.totalTradesThisSeason < input.numTeams / 2 && input.currentWeek >= 4) interventions.push('Consider extending trade deadline or brokering deals to stimulate trade activity')
+  if (!input.tradesDisabled && input.totalTradesThisSeason < input.numTeams / 2 && input.currentWeek >= 4) interventions.push('Consider extending trade deadline or brokering deals to stimulate trade activity')
 
   const confidence = clamp(40 + (input.currentWeek >= 3 ? 15 : 0) + (input.numTeams >= 8 ? 15 : 0) + (problems.length > 0 || strengths.length > 0 ? 10 : 0), 25, 90)
 

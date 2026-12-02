@@ -39,7 +39,7 @@ export default function DispersalDraftLivePage() {
   const [tab, setTab] = useState<'all' | 'player' | 'draft_pick' | 'faab'>('all')
   const [pickBusy, setPickBusy] = useState(false)
   /** The same room runs a supplemental draft (free agents, owner 2026-11-30); it says which it is. */
-  const draftName = state?.scenario === 'supplemental' ? 'supplemental draft' : 'dispersal draft'
+  const draftName = state?.scenario === 'supplemental' ? 'supplemental draft' : state?.scenario === 'reentry' ? 're-entry draft' : 'dispersal draft'
   /** A claim refused because the roster is full: which asset, and the players the team may release. */
   const [dropPrompt, setDropPrompt] = useState<{ assetId: string; options: Array<{ playerId: string; name: string; position: string | null }> } | null>(null)
   const [dropChoice, setDropChoice] = useState('')

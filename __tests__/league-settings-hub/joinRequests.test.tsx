@@ -141,3 +141,21 @@ describe('the links that announce a request open the Commissioner Hub', () => {
     expect(src('app/api/find-league/leagues/[leagueId]/request/route.ts')).toMatch(/actionHref: `\/league\/\$\{leagueId\}\?view=commissioner`, requestId/)
   })
 })
+
+describe('league health leads the Commissioner Hub in every layout (owner, 2026-12-02)', () => {
+  it('redraft (Sleeper layout) and every other format: the meter comes before the tools and "Needs you"', () => {
+    for (const sleeperLayout of [true, false]) {
+      const { unmount } = render(
+        <LeagueSettingsHubView data={makeData()} cb={cb()} initialTab="hub" sleeperLayout={sleeperLayout} slots={{ leagueHealth: <div data-testid="health-slot" /> }} />,
+      )
+      const health = screen.getByTestId('health-slot')
+      const needs = screen.getByText(/^Needs you/)
+      expect(health.compareDocumentPosition(needs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      if (sleeperLayout) {
+        const schedule = screen.getByText('Schedule and Line-ups')
+        expect(health.compareDocumentPosition(schedule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      }
+      unmount()
+    }
+  })
+})

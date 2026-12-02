@@ -9,6 +9,7 @@ import { tournamentRoundEnds } from '@/lib/bestball/tournamentCalendar'
 import { checkNewBestBallLeaguePool } from '@/lib/bestball/poolCapacity'
 import { checkNewLeaguePlayerSupply } from '@/lib/league-creation/playerSupply'
 import { supportsTwoWeekPeriods } from '@/lib/guillotine/eliminationPeriods'
+import { supportsRotoChops } from '@/lib/guillotine/rotoChop'
 /**
  * Create League (canonical) — request validation before preset engine + transaction.
  */
@@ -527,6 +528,18 @@ export function validateCreatePayload(
         ? 'Wipeout is a Guilly league format.'
         : null
     if (message) return { ok: false, status: 400, error: message, errors: [{ path: 'conceptSetup.guillotineMode', message }] }
+  }
+
+  // Roto chops (lib/guillotine/rotoChop.ts): Guilly in a sport with categories. 'points' is always accepted —
+  // it is how a creator opts out of a sport's roto default (lib/guillotine/sportCreationDefaults.ts).
+  if (schedule.guillotineChopScoring !== undefined && schedule.guillotineChopScoring !== 'points') {
+    const message =
+      schedule.guillotineChopScoring !== 'roto'
+        ? 'A chop is decided by points or by roto.'
+        : formatId !== 'guillotine' || !supportsRotoChops(sport)
+          ? 'Roto chops are for Guilly leagues in basketball, baseball and hockey.'
+          : null
+    if (message) return { ok: false, status: 400, error: message, errors: [{ path: 'conceptSetup.guillotineChopScoring', message }] }
   }
 
   if (formatId === 'survivor' && schedule.survivorTribeSlots !== undefined) {

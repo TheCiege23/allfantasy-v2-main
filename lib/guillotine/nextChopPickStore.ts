@@ -9,7 +9,7 @@ import { getGuillotineConfig } from './GuillotineLeagueConfig'
 import { guillotineFantasyWeekAt } from './lateStartSeats'
 import { resolveRosterDisplayNames } from './rosterDisplayNames'
 import { appendEvent } from './GuillotineEventLog'
-import { latestPicks, nextChopLeaderboard, openPickWeek, pickLockWeek, type NextChopPick } from './nextChopPick'
+import { ghostLeagueStandings, latestPicks, nextChopLeaderboard, openPickWeek, pickLockWeek, type NextChopPick } from './nextChopPick'
 import { readPeriodWeeks } from './eliminationPeriods'
 
 export const NEXT_CHOP_PICK_EVENT = 'next_chop_pick' as const
@@ -31,6 +31,14 @@ export type NextChopPickState = {
   leaderboard: Array<{ rosterId: string; name: string; correct: number; settled: number; isMe: boolean }>
   /** The viewer's last settled pick, so the page can say whether it landed. */
   lastResult: { week: number; pickedName: string; correct: boolean } | null
+  /**
+   * The Ghost league (./nextChopPick.ts `ghostLeagueStandings`): the season's table with ranks and streaks, shown
+   * to everyone on the Chop page under the graveyard. `me` is the viewer's own row when they are on it.
+   */
+  ghost: {
+    rows: Array<{ rosterId: string; name: string; correct: number; settled: number; rank: number; streak: number; bestStreak: number; isMe: boolean }>
+    me: { rank: number; of: number; streak: number; bestStreak: number } | null
+  }
 }
 
 type Deps = { now?: () => Date; calendarWeek?: (sport: string, season: number, at: Date) => Promise<number | null> }
@@ -89,6 +97,11 @@ export async function loadNextChopPickState(leagueId: string, viewerRosterId: st
       myPick: week == null ? null : mine.find((p) => p.week === week)?.pickedRosterId ?? null,
       candidates: basics.alive.map((rosterId) => ({ rosterId, name: nameOf(rosterId) })).sort((a, b) => a.name.localeCompare(b.name)),
       leaderboard: board.map((r) => ({ ...r, name: nameOf(r.rosterId), isMe: r.rosterId === viewerRosterId })),
+      ghost: (() => {
+        const rows = ghostLeagueStandings(picks, basics.choppedWeek).map((r) => ({ ...r, name: nameOf(r.rosterId), isMe: r.rosterId === viewerRosterId }))
+        const mineRow = rows.find((r) => r.isMe)
+        return { rows, me: mineRow ? { rank: mineRow.rank, of: rows.length, streak: mineRow.streak, bestStreak: mineRow.bestStreak } : null }
+      })(),
       lastResult: settled ? { week: settled.week, pickedName: nameOf(settled.pickedRosterId), correct: basics.choppedWeek.get(settled.pickedRosterId) === settled.week } : null,
     }
   } catch {

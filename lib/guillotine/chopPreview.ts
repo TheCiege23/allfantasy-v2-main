@@ -16,7 +16,7 @@ import { applyImmunity, immuneRosterIds, scheduledChops, type GuillotineAdvanced
 import { resolveTiebreak, type DraftSlotByRoster } from './GuillotineTiebreakResolver'
 import { draftSlotTiebreakLastWeek } from './eliminationPeriods'
 import { DEFAULT_FAAB_ON_CHOP_PERCENT, distributeChoppedFaab, faabTakenFromChopped, movesChoppedFaab, type FaabOnChop } from './faabOnChop'
-import { chopAnnouncementText } from './chopAnnouncement'
+import { chopAnnouncementText, type ChopLineMargin } from './chopAnnouncement'
 import { RELEASE_OPTIONS, tiebreakLabel, type GuillotineRules } from './guillotineRules'
 import type { TiebreakStep } from './types'
 
@@ -235,7 +235,19 @@ export function buildChopPreview(input: ChopPreviewInput): ChopPreview {
       players: choppedRosterIds.reduce((sum, id) => sum + byId.get(id)!.playerCount, 0),
       when: RELEASE_OPTIONS.find((o) => o.value === input.rosterReleaseTiming)?.label ?? RELEASE_OPTIONS[0].label,
     },
-    announcement: chopAnnouncementText(input.week, names),
+    announcement: chopAnnouncementText(input.week, names, previewChopLineMargin(rows)),
     notes,
   }
+}
+
+/**
+ * The margin the chat post will name (./chopAnnouncement.ts), from the same rows: the lowest team that is not
+ * chopped against the chopped team nearest it — the same pair `runElimination` measures.
+ */
+export function previewChopLineMargin(rows: readonly ChopPreviewRow[]): ChopLineMargin | null {
+  const survivor = rows.find((r) => r.status !== 'chopped')
+  const chopped = rows.filter((r) => r.status === 'chopped')
+  if (!survivor || chopped.length === 0) return null
+  const closest = Math.max(...chopped.map((r) => r.points))
+  return { margin: Math.round((survivor.points - closest) * 10) / 10, survivorName: survivor.name }
 }

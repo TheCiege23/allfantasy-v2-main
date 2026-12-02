@@ -58,6 +58,8 @@ type LeagueChatSurfaceProps = {
    * `data-format=redraft`, so this alone never restyles anything outside a redraft workspace.
    */
   redraftSport?: RedraftSportTheme | null
+  /** A native Guilly league: the chat adds #graveyard for chopped managers (lib/guillotine/graveyardChat.ts). */
+  guillotine?: boolean
   /** Redraft only: the viewer's matchup from the league rail's snapshot (`leagueRail.matchups[leagueId]`). */
   matchup?: PinnedMatchupInput | null
 }
@@ -125,6 +127,7 @@ export default function LeagueChatSurface({
   onSendEveryone,
   redraftSport = null,
   matchup = null,
+  guillotine = false,
 }: LeagueChatSurfaceProps) {
   const [showHostedHelp, setShowHostedHelp] = useState(false)
   const afHosted = isAfHostedPlatform(platform)
@@ -225,6 +228,7 @@ export default function LeagueChatSurface({
             isCommissioner={isCommissioner}
             defaultOpen
             channels
+            guillotine={guillotine}
             className="h-full min-h-[520px]"
             redraftSport={redraftSport}
             pinnedMatchup={matchup}

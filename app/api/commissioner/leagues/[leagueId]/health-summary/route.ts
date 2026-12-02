@@ -2,7 +2,7 @@ import { commissionerAccessResponse } from '@/lib/league/commissionerAccess'
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
-import { buildLeagueHealthSummary } from '@/lib/league-health/leagueHealthSummary'
+import { buildLeagueHealthSummary, nudgeManagers } from '@/lib/league-health/leagueHealthSummary'
 
 export const dynamic = 'force-dynamic'
 
@@ -25,4 +25,28 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ leagueId: 
   const body = await buildLeagueHealthSummary(leagueId, userId)
   if (!body) return NextResponse.json({ error: 'League not found' }, { status: 404 })
   return NextResponse.json(body)
+}
+
+/**
+ * POST { rosterIds: string[] } — "Nudge" from the meter: tell those teams' managers their commissioner is checking in
+ * (lib/league-health/leagueHealthSummary `nudgeManagers`). AllFantasy leagues only; once a day per manager. On this
+ * path rather than a new route because the app sits at its route ceiling. Commissioners and co-commissioners with
+ * the chat area (a nudge is a message to managers).
+ */
+export async function POST(req: NextRequest, ctx: { params: Promise<{ leagueId: string }> }) {
+  const session = (await getServerSession(authOptions as never)) as { user?: { id?: string } } | null
+  const userId = session?.user?.id
+  if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  const { leagueId } = await ctx.params
+
+  const refused = await commissionerAccessResponse(leagueId, userId, 'chat')
+  if (refused) return refused
+
+  const body = (await req.json().catch(() => null)) as { rosterIds?: unknown } | null
+  const rosterIds = Array.isArray(body?.rosterIds) ? body!.rosterIds.filter((v): v is string => typeof v === 'string') : []
+  if (rosterIds.length === 0) return NextResponse.json({ error: 'Pick at least one team to nudge.' }, { status: 400 })
+
+  const result = await nudgeManagers(leagueId, userId, rosterIds)
+  if (!result) return NextResponse.json({ error: 'Nudges are for leagues AllFantasy runs.' }, { status: 400 })
+  return NextResponse.json(result)
 }
