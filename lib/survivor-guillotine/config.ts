@@ -11,7 +11,7 @@ export function parseSGLiveConfig(value: unknown): SGConfig {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('A rules object is required.')
   const input = value as Record<string, unknown>
   const sport = input.sport
-  if (sport !== 'NFL' && sport !== 'NBA') throw new Error('Choose NFL or NBA.')
+  if (!isSGSport(sport)) throw new Error('Choose NFL, NBA, MLB or NHL.')
   const base = defaultSGConfig(sport)
   for (const key of Object.keys(base)) if (!(key in input)) throw new Error(`Missing rule: ${key}.`)
   const optional = ['rosterExpansion', 'rewardChallenges', 'gauntletIdolMode', 'championRotation', 'waiverDelayHours']
@@ -40,7 +40,13 @@ export function parseSGLiveConfig(value: unknown): SGConfig {
   return parsed
 }
 
-/** NBA championship period must be selected from the league's actual scoring calendar. */
+export const SG_SPORTS: readonly SGSport[] = ['NFL', 'NBA', 'MLB', 'NHL']
+
+export function isSGSport(sport: unknown): sport is SGSport {
+  return (SG_SPORTS as readonly unknown[]).includes(sport)
+}
+
+/** NBA, MLB and NHL championship periods must be selected from the league's actual scoring calendar. */
 export function defaultSGConfig(sport: SGSport = 'NFL', championshipPeriod = 17): SGConfig {
   return {
     sport, teamCount: 22, tribeCount: 2, championshipPeriod,
@@ -68,13 +74,16 @@ export function allStarsSGConfig(): SGConfig {
         { period: 11, slot: 'FLEX', count: 1 }, { period: 14, slot: 'FLEX', count: 1 }] },
     rewardChallenges: [{ period: 5, kind: 'tribe_blowout_faab', amount: 25 },
       { period: 6, kind: 'highest_score_idol', amount: 0 }, { period: 8, kind: 'highest_score_swap', amount: 0 },
-      { period: 9, kind: 'tribe_blowout_faab', amount: 25 }] }
+      { period: 9, kind: 'tribe_blowout_faab', amount: 25 },
+      // The All-Stars Gauntlet's reward challenge: each tribe's top scorer wins $20 FAAB.
+      { period: 12, kind: 'tribe_top_scorer_faab', amount: 20 }] }
 }
 
 /** Counts scoring periods, not calendar weeks. All-Star breaks are explicit overrides. */
 export function buildSGSchedule(config: SGConfig): { periods: SGPeriod[]; errors: string[] } {
   const errors: string[] = validateSGExtensions(config)
-  if (!['NFL', 'NBA'].includes(config.sport)) errors.push('Choose NFL or NBA.')
+  if (!isSGSport(config.sport)) errors.push('Choose NFL, NBA, MLB or NHL.')
+  if (config.nbaScoring === 'capped_games' && config.sport !== 'NBA') errors.push('Capped player-games scoring is for NBA leagues.')
   if (!Number.isInteger(config.teamCount) || config.teamCount < 4 || config.teamCount > 64) errors.push('Choose 4–64 starting teams.')
   if (!Number.isInteger(config.tribeCount) || config.tribeCount < 2 || config.tribeCount > 4 || config.tribeCount > config.teamCount) errors.push('Choose 2–4 tribes with at least one team each.')
   if (!Number.isInteger(config.championshipPeriod) || config.championshipPeriod < 2 || config.championshipPeriod > 60) errors.push('Choose a championship scoring period between 2 and 60.')
@@ -129,8 +138,10 @@ export function buildSGSchedule(config: SGConfig): { periods: SGPeriod[]; errors
   for (const reward of config.rewardChallenges ?? []) {
     const row = periods.find(p => p.period === reward.period)
     if (reward.kind === 'tribe_blowout_faab' && row?.mode !== 'match_play') errors.push('A biggest-blowout reward requires a Match Play period.')
+    if (reward.kind === 'tribe_top_scorer_faab' && !['match_play', 'tribe_champion', 'gauntlet'].includes(row?.mode ?? '')) errors.push('A tribe top-scorer reward requires a tribal or Gauntlet period.')
     const merge = periods.find(p => p.mode === 'merged')?.period ?? config.championshipPeriod
-    if (reward.kind !== 'tribe_blowout_faab' && (row?.mode === 'off' || reward.period >= merge - 1)) errors.push('Power rewards must leave an active period before merge to use them.')
+    const faabReward = reward.kind === 'tribe_blowout_faab' || reward.kind === 'tribe_top_scorer_faab'
+    if (!faabReward && (row?.mode === 'off' || reward.period >= merge - 1)) errors.push('Power rewards must leave an active period before merge to use them.')
   }
   return { periods, errors: [...new Set(errors)] }
 }

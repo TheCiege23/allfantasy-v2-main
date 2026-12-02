@@ -4,6 +4,12 @@ import type { SGChallenge, SGConfig, SGSelectionStage, SGTeam } from './types'
 export function resolveSGChallenge(challenge: SGChallenge, teams: SGTeam[],
   matchups: { team1: string; team2: string }[], tieWinnerId?: string) {
   if (!teams.length || teams.some(t => !Number.isFinite(t.points))) throw new Error('Final challenge scores are required.')
+  if (challenge.kind === 'tribe_top_scorer_faab') {
+    // Each tribe's top score wins; a tie pays everyone on it (no commissioner call for a FAAB reward).
+    const best = new Map<string, number>()
+    for (const t of teams) best.set(t.tribeId, Math.max(best.get(t.tribeId) ?? -Infinity, t.points))
+    return { kind: challenge.kind, rosterIds: teams.filter(t => t.points === best.get(t.tribeId)).map(t => t.id), amount: challenge.amount }
+  }
   if (challenge.kind === 'highest_score_idol' || challenge.kind === 'highest_score_swap') {
     const ranked = [...teams].sort((a, b) => b.points - a.points ||
       (a.previousPoints !== null && b.previousPoints !== null ? b.previousPoints - a.previousPoints : 0))
@@ -90,7 +96,7 @@ export function validateSGExtensions(config: SGConfig): string[] {
       const periods = new Set<number>()
       for (const challenge of config.rewardChallenges) {
         if (!challenge || !Number.isInteger(challenge.period) || challenge.period < 1 || challenge.period >= config.championshipPeriod ||
-            periods.has(challenge.period) || !['tribe_blowout_faab', 'highest_score_idol', 'highest_score_swap'].includes(challenge.kind) ||
+            periods.has(challenge.period) || !['tribe_blowout_faab', 'highest_score_idol', 'highest_score_swap', 'tribe_top_scorer_faab'].includes(challenge.kind) ||
             !Number.isInteger(challenge.amount) || challenge.amount < 0 || challenge.amount > 100000) errors.push('Invalid or duplicate reward challenge period.')
         periods.add(challenge?.period)
         if (challenge?.kind === 'highest_score_swap' && !config.enabledPowers.includes('tribe_swap')) errors.push('Enable tribe-swap powers before scheduling a swap-token challenge.')

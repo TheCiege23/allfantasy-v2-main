@@ -395,7 +395,7 @@ export async function activateSGLivePower(leagueId: string, userId: string, mess
   if (targetRoster && await prisma.survivorGuillotineChop.count({ where: { leagueId, rosterId: targetRoster.id, reversedAt: null } })) throw new Error('An eliminated roster cannot be targeted.')
   let targetLocked = false
   const gameWindow = sgGameWindow(config.sport, state.period, state.scoringStartsAt, state.scoringEndsAt)
-  const teamNames = config.sport === 'NBA' ? await readDailyTeamNames(prisma, config.sport) : undefined
+  const teamNames = config.sport !== 'NFL' ? await readDailyTeamNames(prisma, config.sport) : undefined
   const teamCode = (team: string) => config.sport === 'NFL' ? normalizeNflTeam(team) : dailyTeamCode(config.sport, team, teamNames)
   let deadline = config.playerPowerDeadline === 'custom' ? state.playerPowerDeadlineAt ?? null : null
   if (row.binding === 'manager') deadline = state.ceremonyAt
