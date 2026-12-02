@@ -114,6 +114,18 @@ export type CommissionerLeagueHealthSnapshot = {
    */
   engagementScore: number
   /**
+   * The inputs the fairness and sustainability scores were computed from (2026-12-02), so the league-health meter's
+   * "why" can name them instead of re-deriving them (a second derivation is how two numbers drift apart).
+   */
+  scoreInputs?: {
+    waiverType: string
+    tradeReviewProcess: string
+    abandonedTeams: number
+    disputeCount: number
+    unresolvedDisputes: number
+    departureSignals: number
+  }
+  /**
    * PARTICIPATION — how many managers are still playing, and how deeply (6.1 step A).
    *
    * The other question. `engagementScore` above measures throughput; this measures people, from
@@ -760,6 +772,14 @@ export function buildCommissionerHealthSnapshot(
      * file inventing a number it has no source for.
      */
     participation: null,
+    scoreInputs: {
+      waiverType: String(healthInput.waiverType),
+      tradeReviewProcess: String(healthInput.tradeReviewProcess),
+      abandonedTeams: healthInput.abandonedTeams,
+      disputeCount: healthInput.disputeCount,
+      unresolvedDisputes: healthInput.unresolvedDisputes,
+      departureSignals: healthInput.departureSignals ?? 0,
+    },
     fairnessScore: health.fairnessScore,
     sustainabilityScore: health.sustainabilityScore,
     overallStatus: health.overallStatus,

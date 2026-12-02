@@ -16,10 +16,33 @@ const m = vi.hoisted(() => ({
   hub: vi.fn(),
   managers: vi.fn(),
   orphans: vi.fn(async () => ({ totalTeams: 12, orphanCount: 2, ownedTeamNames: [], eliminatedTeamNames: [] })),
+  // The league row the locked settings writes read and write (lib/league-health/leagueHealthSummary updateSettingsLocked).
+  stored: { settings: {} as Record<string, unknown> },
+  rosters: vi.fn(async () => [] as unknown[]),
+  users: vi.fn(async () => [] as unknown[]),
+  dispatch: vi.fn(async () => undefined),
 }))
 
 vi.mock('server-only', () => ({}))
-vi.mock('@/lib/prisma', () => ({ prisma: { league: { findUnique: m.league }, leagueTeam: { findMany: m.teams } } }))
+vi.mock('@/lib/prisma', () => {
+  const tx = {
+    $queryRaw: vi.fn(async () => []),
+    league: {
+      findUnique: vi.fn(async () => ({ settings: m.stored.settings })),
+      update: vi.fn(async ({ data }: { data: { settings: Record<string, unknown> } }) => { m.stored.settings = data.settings }),
+    },
+  }
+  return {
+    prisma: {
+      league: { findUnique: m.league },
+      leagueTeam: { findMany: m.teams },
+      roster: { findMany: m.rosters },
+      appUser: { findMany: m.users },
+      $transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
+    },
+  }
+})
+vi.mock('@/lib/notifications/NotificationDispatcher', () => ({ dispatchNotification: m.dispatch }))
 vi.mock('@/lib/commissioner/weeklyChecklistService', async () => {
   const real = await vi.importActual<Record<string, unknown>>('@/lib/commissioner/weeklyChecklistService')
   return { ...real, nativeSeasonPhase: m.phase }
@@ -28,18 +51,24 @@ vi.mock('@/lib/commissioner-hub/commissionerHubHealth', () => ({ getCommissioner
 vi.mock('@/lib/commissioner-hub/managerHealth', () => ({ getLeagueManagerHealth: m.managers }))
 vi.mock('@/lib/commissioner-workspace/rosterReads', () => ({ readOrphanTeamCounts: m.orphans }))
 
-import { buildLeagueHealthSummary } from '@/lib/league-health/leagueHealthSummary'
+import { buildLeagueHealthSummary, nudgeManagers } from '@/lib/league-health/leagueHealthSummary'
 
 const NATIVE = { id: 'L', name: 'Kingdom North', platform: 'allfantasy', settings: {}, sport: 'NFL', season: 2026, status: 'active', lastSyncedAt: null,
   leagueType: 'redraft', leagueVariant: null, isDynasty: false, bestBallMode: false, guillotineMode: false }
 
 const snapshot = { leagueId: 'L', source: 'database', dataConfidence: 'high', healthScore: 76, overallStatus: 'healthy', engagementScore: 70, fairnessScore: 80,
-  sustainabilityScore: 75, confidencePct: 90, summary: 'Lineups are set.', participation: { activeManagers: 11, totalManagers: 12, score: 88 } }
+  sustainabilityScore: 75, confidencePct: 90, summary: 'Lineups are set.', participation: { activeManagers: 11, totalManagers: 12, score: 88 },
+  teamCount: 12,
+  metrics: { activeManagers: 11, inactiveTeams: 1, lineupSubmissionRate: 0.92, tradeActivity: 2, waiverActivity: 9, chatMessagesLast7Days: 30 },
+  scoreInputs: { waiverType: 'FAAB', tradeReviewProcess: 'commissioner', abandonedTeams: 0, disputeCount: 0, unresolvedDisputes: 0, departureSignals: 0 } }
 
 const row = (over: Record<string, unknown>) => ({ rosterId: 'r', managerName: null, teamName: 'Team', lineupsSet: 7, expectedStarters: 9, lastActionAt: null, status: 'at_risk', ...over })
 
 beforeEach(() => {
   vi.clearAllMocks()
+  m.stored.settings = {}
+  m.rosters.mockResolvedValue([])
+  m.users.mockResolvedValue([])
   m.league.mockResolvedValue(NATIVE)
   m.phase.mockResolvedValue('in_season')
   m.hub.mockResolvedValue([snapshot])
@@ -101,5 +130,98 @@ describe('one read for every surface', () => {
     expect(page).toMatch(/buildLeagueHealthSummary\(leagueId, userId\)/)
     // 🛑 The rule that blanked every AllFantasy league's score on that page.
     expect(page).not.toMatch(/withhold = snapshot\.dataConfidence === 'low' \|\| !league\.lastSyncedAt/)
+  })
+})
+
+describe('trend, why and nudges (2026-12-02)', () => {
+  const NOWISH = Date.now()
+  const ago = (d: number) => new Date(NOWISH - d * 86_400_000).toISOString()
+
+  it('saves this week’s point under the row lock, and reports the change from last week', async () => {
+    m.league.mockResolvedValue({ ...NATIVE, settings: { health_history: [{ at: ago(14), score: 60 }, { at: ago(7), score: 66 }] } })
+    m.stored.settings = { keep: 'me', health_history: [{ at: ago(14), score: 60 }, { at: ago(7), score: 66 }] }
+    const out = await buildLeagueHealthSummary('L', 'viewer')
+    const score = (out!.score as { score: number }).score
+    expect(out!.score).toMatchObject({ available: true, history: [60, 66], change: { change: score - 66, days: 7 } })
+    // Appended, other settings untouched.
+    expect(m.stored.settings.keep).toBe('me')
+    expect((m.stored.settings.health_history as unknown[]).length).toBe(3)
+  })
+
+  it('no second point inside the week', async () => {
+    m.league.mockResolvedValue({ ...NATIVE, settings: { health_history: [{ at: ago(2), score: 70 }] } })
+    m.stored.settings = { health_history: [{ at: ago(2), score: 70 }] }
+    await buildLeagueHealthSummary('L', 'viewer')
+    expect((m.stored.settings.health_history as unknown[]).length).toBe(1)
+  })
+
+  it('each bar carries its facts', async () => {
+    const out = await buildLeagueHealthSummary('L', 'viewer')
+    const why = (out!.score as { why: Record<string, Array<{ text: string }>> }).why
+    expect(why.activity.map((f) => f.text)).toContain('2 trades and 9 waiver claims in the last 7 days.')
+    expect(why.fairness.map((f) => f.text)).toContain('Trades are reviewed before they go through.')
+  })
+
+  it('managers carry a nudge state: available, sent today, or unreachable (no AllFantasy account, or the viewer)', async () => {
+    m.managers.mockResolvedValue({ rows: [
+      row({ rosterId: 'a', lastActionAt: ago(9) }),
+      row({ rosterId: 'b', lastActionAt: ago(10) }),
+      row({ rosterId: 'c', lastActionAt: ago(11) }),
+      row({ rosterId: 'd', lastActionAt: ago(12) }),
+    ] })
+    m.rosters.mockResolvedValue([
+      { id: 'a', managerUserId: 'ua', platformUserId: 'x' },
+      { id: 'b', managerUserId: null, platformUserId: 'ub' },
+      { id: 'c', managerUserId: null, platformUserId: 'ghost' },
+      { id: 'd', managerUserId: 'viewer', platformUserId: 'viewer' },
+    ])
+    m.users.mockResolvedValue([{ id: 'ua' }, { id: 'ub' }, { id: 'viewer' }])
+    m.league.mockResolvedValue({ ...NATIVE, settings: { health_nudges: { ub: ago(0.2) } } })
+    const out = await buildLeagueHealthSummary('L', 'viewer')
+    expect(Object.fromEntries(out!.managers.map((c) => [c.rosterId, c.nudge]))).toEqual({ a: 'available', b: 'sent', c: 'unavailable', d: 'unavailable' })
+  })
+
+  it('an imported league offers no nudges', async () => {
+    m.league.mockResolvedValue({ ...NATIVE, platform: 'sleeper', lastSyncedAt: new Date() })
+    const out = await buildLeagueHealthSummary('L', 'viewer')
+    expect(out!.managers.every((c) => c.nudge === undefined)).toBe(true)
+  })
+})
+
+describe('nudgeManagers', () => {
+  beforeEach(() => {
+    m.league.mockResolvedValue({ ...NATIVE, name: 'Kingdom North' })
+    m.rosters.mockResolvedValue([
+      { id: 'a', managerUserId: 'ua', platformUserId: 'x' },
+      { id: 'b', managerUserId: 'ub', platformUserId: 'y' },
+      { id: 'me', managerUserId: 'viewer', platformUserId: 'viewer' },
+    ])
+    m.users.mockResolvedValue([{ id: 'ua' }, { id: 'ub' }, { id: 'viewer' }])
+    m.managers.mockResolvedValue({ rows: [row({ rosterId: 'a', lineupsSet: 7, expectedStarters: 9 }), row({ rosterId: 'b', lineupsSet: 9, expectedStarters: 9 })] })
+  })
+
+  it('records then notifies each manager once, with what they are missing; never the commissioner', async () => {
+    const out = await nudgeManagers('L', 'viewer', ['a', 'b', 'me'])
+    expect(out).toEqual({ sent: 2, alreadyNudged: 0, unreachable: 1 })
+    expect(Object.keys(m.stored.settings.health_nudges as object).sort()).toEqual(['ua', 'ub'])
+    expect(m.dispatch).toHaveBeenCalledTimes(2)
+    const toA = m.dispatch.mock.calls.find((c) => (c[0] as { userIds: string[] }).userIds[0] === 'ua')![0] as Record<string, unknown>
+    expect(toA).toMatchObject({ category: 'league_announcements', type: 'league_health_nudge', title: 'Your commissioner in Kingdom North is checking in', actionLabel: 'Set lineup' })
+    expect(String(toA.body)).toMatch(/2 empty starters/)
+    const toB = m.dispatch.mock.calls.find((c) => (c[0] as { userIds: string[] }).userIds[0] === 'ub')![0] as Record<string, unknown>
+    expect(String(toB.body)).toMatch(/since your last move/)
+  })
+
+  it('🛑 a second press the same day sends nothing', async () => {
+    await nudgeManagers('L', 'viewer', ['a'])
+    m.dispatch.mockClear()
+    expect(await nudgeManagers('L', 'viewer', ['a'])).toEqual({ sent: 0, alreadyNudged: 1, unreachable: 0 })
+    expect(m.dispatch).not.toHaveBeenCalled()
+  })
+
+  it('imported leagues: refused', async () => {
+    m.league.mockResolvedValue({ ...NATIVE, platform: 'sleeper' })
+    expect(await nudgeManagers('L', 'viewer', ['a'])).toBeNull()
+    expect(m.dispatch).not.toHaveBeenCalled()
   })
 })
