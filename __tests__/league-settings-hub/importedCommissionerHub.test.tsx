@@ -128,8 +128,9 @@ describe('the league page', () => {
   it('🛑 no longer draws the old imported-league Commissioner screen', () => {
     expect(src).not.toMatch(/<CommissionerOperationsWorkspace/)
   })
-  it('gives a native league the undo card and an imported league its extras', () => {
-    expect(src).toMatch(/: \{ nativeUndo: <NativeCommissionerExtras leagueId=\{leagueId\} \/> \}/)
+  it('gives a native league the undo card and redraft health, and an imported league its extras', () => {
+    expect(src).toMatch(/nativeUndo: <NativeCommissionerExtras leagueId=\{leagueId\} \/>,/)
+    expect(src).toMatch(/leagueHealth: <NativeLeagueHealth league=\{selectedLeague\} leagueId=\{leagueId\} onOpenTab=\{onSelectTab\} \/>,/)
     expect(src).toMatch(/importedCommish: \(\s*<ImportedCommissionerExtras/)
   })
   it('native leagues show the undo card first on the Commissioner Hub', () => {

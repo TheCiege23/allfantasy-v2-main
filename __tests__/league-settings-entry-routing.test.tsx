@@ -43,7 +43,7 @@ describe('resolveLegacySettingsPanel: old settings entries → the League Settin
     ['conceptRules', 'format'],
     ['devy-command-center', 'format'],
     ['ai', 'ai'],
-    // CommissionerOperationsWorkspace "Trade Settings" passes the singular
+    // The old imported-league Commissioner screen's "Trade Settings" passed the singular; old links still do
     ['trade', 'trades'],
     ['waivers', 'waivers'],
     ['pirate-rules', 'pirate-rules'],
@@ -84,15 +84,6 @@ describe('resolveLegacySettingsPanel: old settings entries → the League Settin
       expect(SETTINGS_SUB_PAGE_IDS).toContain(target)
       expect(SUB_PAGE_TITLES[target]).toBeTruthy()
     }
-  })
-
-  it('every League Settings button in the commissioner workspace lands on the settings page', () => {
-    const src = read('components/league-home/CommissionerOperationsWorkspace.tsx')
-    const panels = [...src.matchAll(/onOpenSettings\('([^']+)'\)/g)].map((m) => m[1])
-    expect(panels.length).toBeGreaterThan(5)
-    // Only the invite sheet and the commissioner note are not settings — they keep their panels.
-    const unrouted = panels.filter((p) => resolveLegacySettingsPanel(p) === undefined)
-    expect(unrouted.sort()).toEqual(['commish-note', 'invite'])
   })
 })
 

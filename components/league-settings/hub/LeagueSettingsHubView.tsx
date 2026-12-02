@@ -131,6 +131,8 @@ export type HubSlots = {
   importedCommish?: ReactNode
   /** Native league: "Undo the switch to AllFantasy" while that is open (hub/CommissionerHubExtras). */
   nativeUndo?: ReactNode
+  /** Native redraft league: the league-health panel, just before "Needs you" (hub/CommissionerHubExtras). */
+  leagueHealth?: ReactNode
   /**
    * Commissioners: "Waiting to join" (hub/JoinRequestsSlot): invite-link joins held by the Career Level gate and
    * Find a League requests. Draws nothing when nobody is waiting. Top of Members and of the Commissioner Hub.
@@ -1280,6 +1282,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
         <Card id="draftreset" title="Draft">
           <ResetDraftAction leagueId={data.leagueId} />
         </Card>
+        {slots?.leagueHealth ?? null}
         {needsCard}
         <Card id="afcommish" title="AllFantasy Commissioner" sub="Tools only AllFantasy has.">
           {/* Lock a roster stays listed here too: inside Member Settings it was not found (owner, 2026-12-01). */}
@@ -1312,6 +1315,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
       {slots?.nativeUndo ?? null}
       {slots?.joinRequests ?? null}
       {slots?.setupDecisions ?? null}
+      {slots?.leagueHealth ?? null}
       <Card id="needs" title={tasks && count ? `Needs you · ${count}` : 'Needs you'} sub="What needs you in this league, most urgent first.">
         {tasks === undefined ? (
           <Loading lines={2} />

@@ -9,6 +9,9 @@ import { CommissionerOsLink } from '@/components/core-app/hubs/CommissionerOsLin
 import { NativeReadinessCard } from '@/components/league-home/NativeReadinessCard'
 import { ImportedLeagueSwitchCard } from '@/components/league-home/SwitchingLeagueCard'
 import { NativeUndoCard } from '@/components/league-home/NativeUndoCard'
+import { RedraftCommishHealth } from '@/components/decide/RedraftCommishHealth'
+import { rdDeckAttrs, useRedraftDeck } from '@/components/decide/redraftDeck'
+import type { UserLeague } from '@/app/dashboard/types'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { hubText } from '@/lib/league-settings-hub/hubI18n'
 import { resolveSourceLink, sourceLinkLabel } from '@/lib/league-links/sourceLinkResolver'
@@ -100,6 +103,35 @@ export function NativeCommissionerExtras({ leagueId }: { leagueId: string }) {
   return (
     <div className="af-core af-lsh-core-host af-league-admin min-w-0" data-testid="hub-native-undo">
       <NativeUndoCard leagueId={leagueId} />
+    </div>
+  )
+}
+
+/**
+ * Redraft league health (from the approved Commish mock): score ring, bars, the weekly checklist and quiet managers.
+ * Like the undo card it was drawn only on the old imported-league Commissioner screen, for native redraft leagues,
+ * which never reached it; since 2026-12-02 it sits just before "Needs you" on the native Commissioner Hub. Other
+ * formats get nothing here (the Sleeper-fed pulse shows nothing for a league AllFantasy runs).
+ */
+export function NativeLeagueHealth({
+  league,
+  leagueId,
+  onOpenTab,
+}: {
+  league: UserLeague
+  leagueId: string
+  onOpenTab: (tab: string) => void
+}) {
+  const rd = useRedraftDeck(league)
+  if (!rd) return null
+  return (
+    <div className="af-core af-lsh-core-host af-league-admin min-w-0" data-testid="hub-league-health" {...rdDeckAttrs(rd)}>
+      <RedraftCommishHealth
+        leagueId={leagueId}
+        currentWeek={league.currentWeek ?? null}
+        tradeDeadlineWeek={league.tradeDeadlineWeek ?? null}
+        onOpenTab={onOpenTab}
+      />
     </div>
   )
 }
