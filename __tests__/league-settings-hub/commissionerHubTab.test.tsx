@@ -230,9 +230,9 @@ describe('league settings on a phone (2026-11-28)', () => {
     expect(hub.querySelector('.af-lsh-tab-long')?.textContent).toBe('Commissioner Hub')
   })
 
-  it('Advanced settings is the last row of the page, not a button beside the tabs', () => {
+  it('the /core "All settings" link is the last row of the page, not a button beside the tabs', () => {
     const onOpen = vi.fn()
-    render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} advanced={{ label: 'Advanced settings', onOpen }} />)
+    render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} advanced={{ label: 'All settings', onOpen }} />)
     const adv = screen.getByTestId('league-settings-hub-advanced')
     expect(adv.closest('.af-lsh-tabbar')).toBeNull()
     const stack = document.querySelector('.af-lsh-stack')!

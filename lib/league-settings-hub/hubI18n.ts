@@ -1008,6 +1008,8 @@ const ES: Record<string, string> = {
   Setup: 'Ajustes',
   History: 'Historial',
   'Every setting in one long editor.': 'Todos los ajustes en un solo editor.',
+  'All settings': 'Todos los ajustes',
+  'This league’s full Settings page.': 'La página completa de ajustes de esta liga.',
   Soon: 'Pronto',
   Suggestion: 'Sugerencia',
   'Show more': 'Ver más',

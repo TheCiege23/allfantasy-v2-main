@@ -277,7 +277,7 @@ export function LeagueSettingsHubView({
   initialTab?: HubTabId
   /** Field currently saving — its switch is disabled until the PATCH returns. */
   busyField?: string | null
-  /** Optional "Advanced settings" escape hatch to the full legacy editor. */
+  /** /core only: "All settings", a link to the league's full Settings page (the league page itself has none). */
   advanced?: { label: string; onOpen: () => void }
   /** Live panels for the Commissioner Hub tab (Rivalry Week, Storyline). */
   slots?: HubSlots
@@ -415,7 +415,7 @@ export function LeagueSettingsHubView({
                 <span className="af-lsh-nav-icon" aria-hidden><Settings2 size={18} strokeWidth={2} /></span>
                 <span className="af-lsh-row-copy">
                   <span>{t(advanced.label)}</span>
-                  <span>{t('Every setting in one long editor.')}</span>
+                  <span>{t('This league’s full Settings page.')}</span>
                 </span>
                 <ChevronRight className="af-lsh-nav-chevron" size={18} aria-hidden />
               </button>
