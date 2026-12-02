@@ -107,6 +107,9 @@ describe('Draft tab settings', () => {
     render(<PredraftDraftHome {...props()} />)
     await waitFor(() => expect(screen.getByTestId('predraft-scoring')).toBeTruthy())
     expect(screen.getByTestId('predraft-score-home_run').getAttribute('data-custom')).toBe('true')
+    // Only the commissioner's changes until "Show all" (polish pass, 2026-12-02).
+    expect(screen.queryByTestId('predraft-score-single')).toBeNull()
+    fireEvent.click(screen.getByTestId('predraft-scoring-toggle'))
     expect(screen.getByTestId('predraft-score-single').getAttribute('data-custom')).toBeNull()
     expect(screen.getByText('Highlighted values were changed by the commissioner.')).toBeTruthy()
   })

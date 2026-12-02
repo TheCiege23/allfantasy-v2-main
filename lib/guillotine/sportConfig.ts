@@ -8,9 +8,9 @@ export type GuillotineSportProfile = {
   scoringPeriod: 'weekly'
 
   // ===== SCHEDULE =====
-  /** Weeks in the regular season before playoffs start */
+  /** Weeks in the sport's regular season. A Guilly league has no playoffs: the chops run through the regular season. */
   regularSeasonWeeks: number
-  /** Default team count = regularSeasonWeeks - 1 (one chop per week, last team standing at playoffs) */
+  /** Default team count = regularSeasonWeeks - 1 (one chop per week; the lone survivor at the end of the regular season wins) */
   defaultTeamCount: number
   /** Min/max team limits — the same for every sport (./teamCountLimits.ts). */
   minTeams: number
@@ -57,8 +57,8 @@ export type GuillotineSportProfile = {
  * Sport-specific guillotine schedules.
  *
  * KEY RULE: defaultTeamCount = regularSeasonWeeks - 1
- * This ensures exactly 1 chop per week with the last team standing
- * at the start of playoffs.
+ * This ensures exactly 1 chop per week, with the last team standing
+ * crowned at the end of the regular season. There are no playoffs in any sport.
  *
  * CHOP DAY is the same day every week for consistency.
  * WAIVER DAY is always the day after chop day.

@@ -86,9 +86,9 @@ describe('Matchup tab of a guillotine league', () => {
     expect(screen.queryByTestId('native-matchup-no-game')).toBeNull()
     const rows = [...document.querySelectorAll('.gsb-row')]
     // Chop zone on top, the league default (lib/guillotine/chopListOrder.ts).
-    expect(rows.map((r) => r.querySelector('strong')?.textContent)).toEqual(['Cubs', 'BearsYou', 'Aces'])
-    expect(rows.map((r) => r.querySelector('.gsb-pts')?.textContent)).toEqual(['80.0', '86.2', '120.5'])
-    expect(rows.map((r) => r.querySelector('.gsb-rank')?.textContent)).toEqual(['3', '2', '1'])
+    expect(rows.map((r) => r.querySelector('strong')?.textContent)).toEqual(['Aces', 'BearsYou', 'Cubs'])
+    expect(rows.map((r) => r.querySelector('.gsb-pts')?.textContent)).toEqual(['120.5', '86.2', '80.0'])
+    expect(rows.map((r) => r.querySelector('.gsb-rank')?.textContent)).toEqual(['1', '2', '3'])
     // The chop-zone marker sits above the first team it takes.
     expect(screen.getByTestId('gsb-chop-line').parentElement?.querySelector('strong')?.textContent).toBe('Cubs')
     // The race either side of you, and the graveyard.

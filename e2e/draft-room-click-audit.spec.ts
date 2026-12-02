@@ -2041,7 +2041,8 @@ test.describe('@draft-room click audit', () => {
     // Photos are a composer button now (and drop / paste); the old "+" menu is gone.
     await expect(mobile.getByTestId('draft-chat-media-image')).toBeVisible()
     await mobileTabClick('draft-mobile-tab-board')
-    await expect(page.getByTestId('draft-mobile-current-pick')).toBeVisible()
+    // The pick is always on screen: in the clock bar, or (2026-12-02) in the You're-up alert while it shows.
+    await expect(page.getByTestId('draft-mobile-current-pick').or(page.getByTestId('draft-youre-up-alert'))).toBeVisible()
     // Room v2: the clock bar's quick chips are gone; the tray tabs reach the same panels.
     await expect(page.getByTestId('draft-mobile-quick-actions')).toHaveCount(0)
     await mobileTabClick('draft-mobile-tab-players')

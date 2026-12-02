@@ -32,7 +32,7 @@ vi.mock('@/lib/waiver-wire/settings-service', () => ({
 
 import { countTowardRosterLimit, leagueRosterLimit } from '@/lib/league/rosterLimit'
 import { assertWaiverClaimEligibility } from '@/lib/waiver-wire/transaction-eligibility'
-import { validateTradeAssets } from '@/lib/league-trade-engine/tradeValidationService'
+import { tradeRosterLimitCheck, validateTradeAssets } from '@/lib/league-trade-engine/tradeValidationService'
 import { resolveLeagueTradeSettings } from '@/lib/league-trade-engine/tradeSettingsResolver'
 import { buildEngineTestLeague, buildEngineTestRoster } from '@/lib/engine-testing/fixtures/enginePayloadBuilders'
 
@@ -89,11 +89,14 @@ describe('trade', () => {
     { itemType: 'player' as const, itemReference: player, fromRosterId: from, toRosterId: to, metadata: {} },
   ]
 
-  it('🛑 refuses sending a 10th healthy player to a team whose 9 active spots are full', () => {
+  it('🛑 a 10th healthy player puts a team whose 9 active spots are full over the limit', () => {
     const proposer = buildEngineTestRoster('r1', league.id, 'u1', playerData(players(5, 'a')))
     const receiver = buildEngineTestRoster('r2', league.id, 'u2', playerData(players(9, 'b')))
-    const v = validateTradeAssets({ league, settings, proposer, receiver, assets: oneForNothing('r1', 'r2', 'a1'), currentWeek: 3 })
-    expect(v).toMatchObject({ ok: false, code: 'ROSTER_ILLEGAL' })
+    // Checked where the receiver acts — at acceptance, where it can name a drop (lib/league-trade-engine/tradeDrops.ts).
+    expect(tradeRosterLimitCheck(league, [proposer, receiver], oneForNothing('r1', 'r2', 'a1'))).toEqual({ limit: 9, overRosterIds: ['r2'], overBy: { r2: 1 } })
+    // The PROPOSER going over is still refused at the offer.
+    const v = validateTradeAssets({ league, settings, proposer: receiver, receiver: proposer, assets: oneForNothing('r1', 'r2', 'a1'), currentWeek: 3 })
+    expect(v).toMatchObject({ ok: false, code: 'ROSTER_ILLEGAL', overBy: 1, limit: 9 })
   })
 
   it('allows it when the receiver has an active spot open (its 9th player is on IR)', () => {
@@ -115,6 +118,9 @@ describe('trade', () => {
       assets: [...oneForNothing('r1', 'r2', 'a1'), ...oneForNothing('r1', 'r2', 'a2'), ...oneForNothing('r2', 'r1', 'hurt')],
       currentWeek: 3,
     })
-    expect(v).toMatchObject({ ok: false, code: 'ROSTER_ILLEGAL' })
+    // Not the proposer's problem at the offer; the receiver is over by one and names a drop when it accepts.
+    expect(v.ok).toBe(true)
+    expect(tradeRosterLimitCheck(league, [proposer, receiver], [...oneForNothing('r1', 'r2', 'a1'), ...oneForNothing('r1', 'r2', 'a2'), ...oneForNothing('r2', 'r1', 'hurt')]))
+      .toMatchObject({ overRosterIds: ['r2'], overBy: { r2: 1 } })
   })
 })

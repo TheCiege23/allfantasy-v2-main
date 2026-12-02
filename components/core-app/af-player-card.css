@@ -1449,3 +1449,8 @@ a.af-pc-news-t:hover {
 .af-pc-hero .af-pc-keeper .af-pc-faint {
   color: rgba(255, 255, 255, 0.7);
 }
+
+/* Card tabs on a phone (polish pass, 2026-12-02): tighter, so "Depth chart" is not cut to "DEPTH C". */
+@media (max-width: 480px) {
+  .af-pc-tab { padding: 0 8px; letter-spacing: 0.02em; font-size: 11px; }
+}

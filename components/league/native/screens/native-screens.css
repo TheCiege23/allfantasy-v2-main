@@ -390,8 +390,9 @@
   .nls-mrow .nls-pl { width: 100%; }
   .nls-mrow .nls-pl-text { flex: 1 1 auto; }
   /* With the photo gone the names get the width back: 40px point and position columns, 4px gaps (84px a side at 390px). */
-  .nls-mrow { grid-template-columns: minmax(0, 1fr) 40px 40px 40px minmax(0, 1fr); gap: 4px; }
-  .nls-mrow .nls-pos { min-width: 40px; }
+  /* Narrower middle (2026-12-02): each name column gains ~7px, so a short name with an injury badge fits. */
+  .nls-mrow { grid-template-columns: minmax(0, 1fr) 40px 34px 40px minmax(0, 1fr); gap: 2px; }
+  .nls-mrow .nls-pos { min-width: 34px; padding-inline: 2px; }
   /* The scoreboard glance under the insight card: on a phone "League scoreboard" is the tab at the top. */
   .nls-aside .nls-glance { display: none; }
   /* One line of status a side, so both sides line up (polish pass, 2026-12-01): it wrapped to two on one side
@@ -829,4 +830,59 @@ li[data-row-swap] > .nls-lrow:hover { background: var(--raised); }
   .nl-workspace .nls-lrow .nls-lock-pill, .nls-lrow .nls-lock-pill { min-height: 0; min-width: 0; height: 24px; padding: 0 8px; font-size: 11px; }
   .nls-lrow .nls-namebtn { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
   .nls-lrow .nls-bye { display: none; }
+}
+
+/*
+ * Players & waivers on a phone (polish pass, 2026-12-02): one compact row per player, as Sleeper lays it out.
+ * Add | photo, name, position · team | projection (with the rostered share under it when there are no stats) | star.
+ * The boxed PROJ tile took the name's width ("Sawyer Sutherl…"), and the star and "ROST %" took a second row each.
+ * A row that has season stats still shows them on a second line under the name.
+ */
+@media (max-width: 767px) {
+  .nls-table-players tr { grid-template-columns: 60px minmax(0, 1fr) auto 32px; column-gap: 8px; row-gap: 4px; padding: 10px 12px; }
+  .nls-table-players .nls-prow > [data-watch] { grid-column: 4; grid-row: 1; min-width: 32px; min-height: 44px; }
+  .nls-table-players td[data-action] .nls-btn { min-height: 36px; font-size: 12px; }
+  .nls-table-players td[data-proj] { min-height: 0; border: 0; border-radius: 0; background: none; align-items: flex-end; font: 700 16px/1.15 var(--nl-mono); text-align: right; }
+  .nls-table-players td[data-proj]::before { content: none; }
+  .nls-table-players .nls-proj-rost { display: block; color: var(--faint); font: 600 11px/1.3 var(--nl-mono); white-space: nowrap; }
+  .nls-table-players .nls-pstats-wide { grid-column: 2 / -1; }
+  /* Position · team · games left wraps rather than cutting the chip to "4 l…". */
+  .nls-table-players .nls-player small { flex-wrap: wrap; row-gap: 4px; }
+}
+.nls-proj-rost { display: none; }
+/* A folded section says it opens (polish pass, 2026-12-02: "Games this week" read as an empty box). */
+.nls-fold-summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; list-style: none; }
+.nls-fold-summary::-webkit-details-marker { display: none; }
+.nls-fold-summary::after { content: 'Show ▾'; color: var(--accent); font-size: 12px; font-weight: 700; letter-spacing: 0; text-transform: none; }
+details[open] > .nls-fold-summary::after { content: 'Hide ▴'; }
+
+/* Matchup on a phone (polish pass, 2026-12-02). */
+@media (max-width: 767px) {
+  /* The clock, kickoff or "Final" only; the opponent is on the player card. */
+  .nls-mrow .nls-player small [data-vs] { display: none; }
+  .nls-mrow .nls-player small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* 13px names: a short name and its injury badge fit the column instead of "R. Valdez…". */
+  .nls-mrow .nls-player strong { font-size: 13px; }
+  /* The week picker right under it says the week. */
+  [data-testid=native-matchup-screen] > .nls-head .nls-title { display: none; }
+}
+
+/*
+ * League page matchup cards on a phone (polish pass, 2026-12-02): ~105px each pushed Standings below the first
+ * screen. Smaller crest and score, 13px names, and no "Live" repeated on every card of a live week.
+ */
+@media (max-width: 560px) {
+  .nls-lp-card { padding: 10px 12px; }
+  .nls-lp-side { gap: 4px; }
+  .nls-lp-avatar { width: 28px; height: 28px; font-size: 11px; }
+  .nls-lp-score strong { font-size: 18px; }
+  .nls-lp-name > span { font-size: 13px; }
+  .nls-lp-vs [data-status=live] { display: none; }
+  /* Projection beside the score and record beside the name: two lines a side instead of four. */
+  .nls-lp-score { display: flex; align-items: baseline; gap: 6px; }
+  .nls-lp-side[data-align=right] .nls-lp-score { flex-direction: row-reverse; }
+  .nls-lp-name { display: flex; align-items: baseline; gap: 6px; }
+  .nls-lp-side[data-align=right] .nls-lp-name { flex-direction: row-reverse; }
+  .nls-lp-name > span { min-width: 0; }
+  .nls-lp-name small { flex: none; }
 }

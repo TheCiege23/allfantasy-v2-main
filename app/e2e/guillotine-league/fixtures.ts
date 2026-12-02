@@ -40,14 +40,15 @@ const scoreRows = WEEK_POINTS.flatMap((pts, i) => pts.map((points, j) => ({ rost
 /**
  * What the URL can ask the Chop page for (2026-11-25): `?scores=none` is the week before anyone has scored (the
  * list is then the projection), and `?order=bottom` is a league whose commissioner put the chop zone at the
- * bottom of the list (lib/guillotine/chopListOrder.ts). Neither given: scores in, chop zone on top.
+ * bottom of the list (lib/guillotine/chopListOrder.ts); `?order=top` the other way. Neither given: scores in, lowest
+ * team at the bottom (the default since 2026-12-02).
  */
 export type GuillotineHarnessView = { scores: 'live' | 'none'; order: 'chop_top' | 'chop_bottom' }
-const DEFAULT_VIEW: GuillotineHarnessView = { scores: 'live', order: 'chop_top' }
+const DEFAULT_VIEW: GuillotineHarnessView = { scores: 'live', order: 'chop_bottom' }
 
 export function readGuillotineHarnessView(search: string): GuillotineHarnessView {
   const q = new URLSearchParams(search)
-  return { scores: q.get('scores') === 'none' ? 'none' : 'live', order: q.get('order') === 'bottom' ? 'chop_bottom' : 'chop_top' }
+  return { scores: q.get('scores') === 'none' ? 'none' : 'live', order: q.get('order') === 'top' ? 'chop_top' : 'chop_bottom' }
 }
 
 /** Projected points, in NAMES order (only the teams alive are read): the rest of the week, and a whole week. */

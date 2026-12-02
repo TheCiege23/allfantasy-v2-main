@@ -1,3 +1,4 @@
+import { withByeDayAwardRun } from '@/lib/guillotine/byeDayLoad'
 import { prisma } from "@/lib/prisma"
 import { DEFAULT_SPORT } from "@/lib/sport-scope"
 import { getWaiverDefaults } from "@/lib/sport-defaults/SportDefaultsRegistry"
@@ -133,7 +134,7 @@ export async function getEffectiveLeagueWaiverSettings(leagueId: string): Promis
   const [league, row] = await Promise.all([
     (prisma as any).league.findUnique({
       where: { id: leagueId },
-      select: { id: true, sport: true, leagueVariant: true, settings: true },
+      select: { id: true, sport: true, leagueVariant: true, settings: true, season: true, guillotineMode: true },
     }),
     (prisma as any).leagueWaiverSettings.findUnique({ where: { leagueId } }),
   ])
@@ -175,7 +176,8 @@ export async function getEffectiveLeagueWaiverSettings(leagueId: string): Promis
       faabResetType: row.faabResetType ?? null,
       waiverOrderResetPolicy: row.waiverOrderResetPolicy ?? null,
       postGameWaiverBehavior: row.postGameWaiverBehavior ?? null,
-      processingDays: dailyRunDays ?? row.processingDays ?? null,
+      // A Guilly bye-day league also runs the morning after its bye day (lib/guillotine/byeDay.ts).
+      processingDays: withByeDayAwardRun(league, dailyRunDays ?? row.processingDays ?? null, row.processingDayOfWeek ?? null) as unknown,
       freeAgentWindowRules: row.freeAgentWindowRules ?? null,
       tiebreakRule: row.tiebreakRule ?? engineConfig.faab_tiebreaker ?? null,
       lockType: row.lockType ?? null,
