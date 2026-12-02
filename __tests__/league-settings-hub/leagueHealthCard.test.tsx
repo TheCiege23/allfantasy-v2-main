@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LeagueHealthCard, healthSourceLine, syncAge } from '@/components/league-settings/hub/LeagueHealthCard'
 import { NativeLeagueHealth } from '@/components/league-settings/hub/CommissionerHubExtras'
+import { WeeklyJobs } from '@/components/league-settings/hub/WeeklyJobs'
 import { buildWeeklyChecklist } from '@/lib/commissioner/weeklyChecklist'
 import { managersToCheck, type CommishHealthSummary } from '@/lib/league-media/redraftDeck'
 
@@ -63,7 +64,7 @@ const checklist = () => ({
 })
 
 describe('an AllFantasy league, any format', () => {
-  it.each(['redraft', 'guillotine', 'dynasty', 'best ball', 'keeper'])('%s: the ring, the bars, this week and the managers', async () => {
+  it.each(['redraft', 'guillotine', 'dynasty', 'best ball', 'keeper'])('%s: the ring, the bars and the managers', async () => {
     routes['/health-summary'] = summary()
     routes['/weekly-checklist'] = checklist()
     // NativeLeagueHealth no longer asks what format the league is: every native league gets the meter.
@@ -74,7 +75,9 @@ describe('an AllFantasy league, any format', () => {
     // Participation is null: dropped, never drawn at zero.
     expect(screen.getAllByRole('meter').map((m) => m.getAttribute('aria-label'))).toEqual(['Activity', 'Fairness', 'Sustainability'])
     expect(screen.getByTestId('hub-health-source').textContent).toBe('Read from this league’s rosters, lineups and moves.')
-    await waitFor(() => expect(screen.getByTestId('hub-health-checklist').textContent).toMatch(/Week 4/))
+    // This week's jobs are in "Needs you" now (hub/WeeklyJobs): the meter only measures the league.
+    expect(screen.queryByTestId('hub-health-checklist')).toBeNull()
+    expect(calls.some((u) => u.includes('/weekly-checklist'))).toBe(false)
     expect(screen.getAllByTestId('hub-health-manager').map((m) => m.textContent)).toEqual([
       expect.stringContaining('Taco Tuesday'),
       expect.stringContaining('Slow Joe'),
@@ -134,6 +137,64 @@ describe('format and season', () => {
     expect(screen.getByTestId('hub-health-open-teams').textContent).toMatch(/2 teams still need a manager/)
     fireEvent.click(screen.getByTestId('hub-health-fill-teams'))
     expect(onOpenSettings).toHaveBeenCalledWith('members')
+  })
+})
+
+describe('this week\u2019s jobs, in Needs you (2026-12-02: one to-do list)', () => {
+  it('lists the week\u2019s jobs, without the trade-deadline countdown that Needs you already carries', async () => {
+    routes['/health-summary'] = summary()
+    routes['/weekly-checklist'] = checklist()
+    const { container } = render(<WeeklyJobs leagueId="lg1" currentWeek={4} />)
+    await waitFor(() => expect(screen.getByTestId('hub-weekly-jobs').textContent).toMatch(/Week 4/))
+    expect(container.querySelectorAll('.af-lsh-health-check').length).toBeGreaterThan(0)
+    expect(screen.getByTestId('hub-weekly-jobs').textContent).not.toMatch(/Trade deadline in/)
+  })
+
+  it('leaves out the checklist\u2019s own deadline-week item too: Needs you already lists the deadline', async () => {
+    routes['/health-summary'] = summary()
+    routes['/weekly-checklist'] = {
+      applies: true,
+      week: 4,
+      items: buildWeeklyChecklist(
+        { leagueId: 'lg1', week: 4, totalWeeks: 21, playoffStartWeek: 19, lastWeekMatchups: [], pendingClaims: [], processedClaimsLast7Days: 3,
+          lineups: [], tradesAwaitingReview: 0, tradeDeadlineWeek: 4, dues: null },
+        NOW,
+      ),
+    }
+    // Control: the checklist does carry it this week.
+    expect((routes['/weekly-checklist'] as { items: Array<{ id: string }> }).items.some((i) => i.id === 'trade_deadline')).toBe(true)
+    render(<WeeklyJobs leagueId="lg1" currentWeek={4} />)
+    await waitFor(() => expect(screen.getByTestId('hub-weekly-jobs').textContent).toMatch(/Week 4/))
+    expect(screen.getByTestId('hub-weekly-jobs').textContent).not.toMatch(/trade deadline/i)
+  })
+
+  it('draws nothing between seasons, or when the league has no checklist', async () => {
+    routes['/health-summary'] = { ...summary(), phase: 'not_in_season' }
+    routes['/weekly-checklist'] = checklist()
+    const off = render(<WeeklyJobs leagueId="lg1" currentWeek={4} />)
+    await waitFor(() => expect(calls.filter((u) => u.includes('/health-summary')).length).toBe(1))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(off.container.innerHTML).toBe('')
+    off.unmount()
+    routes['/health-summary'] = summary()
+    routes['/weekly-checklist'] = { applies: false, reason: 'not_redraft' }
+    const none = render(<WeeklyJobs leagueId="lg1" currentWeek={4} />)
+    await waitFor(() => expect(calls.filter((u) => u.includes('/weekly-checklist')).length).toBe(2))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(none.container.innerHTML).toBe('')
+  })
+
+  it('the health card and the jobs share one health read while it is in flight', async () => {
+    routes['/health-summary'] = summary()
+    routes['/weekly-checklist'] = checklist()
+    render(
+      <>
+        <LeagueHealthCard leagueId="lg1" />
+        <WeeklyJobs leagueId="lg1" currentWeek={4} />
+      </>,
+    )
+    await waitFor(() => expect(screen.getByTestId('hub-weekly-jobs')).toBeTruthy())
+    expect(calls.filter((u) => u.includes('/health-summary')).length).toBe(1)
   })
 })
 

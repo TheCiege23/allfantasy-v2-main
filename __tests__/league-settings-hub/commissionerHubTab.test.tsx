@@ -99,11 +99,19 @@ describe('Needs you', () => {
 })
 
 describe('the cards open the editors that already exist', () => {
+  // Lineups and the schedule are edited in place now, in Member Settings and Schedule and Line-ups (2026-12-02, one
+  // layout), so their rows are not listed again in the AllFantasy card.
+  it('lineups and the schedule are edited in place, not behind a row', () => {
+    render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} initialTab="hub" />)
+    expect(document.getElementById('af-lsh-members')).toBeTruthy()
+    expect(screen.getByTestId('hub-schedule-tools')).toBeTruthy()
+    expect(screen.queryByTestId('hub-edit-lineups')).toBeNull()
+    expect(screen.queryByTestId('hub-edit-schedule')).toBeNull()
+  })
+
   it.each([
-    ['hub-edit-lineups', 'commissioner-tools:edit-lineups'],
     ['hub-lock-roster', 'commissioner-tools:lock-roster'],
     ['hub-member-settings', 'commissioner-tools:member-settings'],
-    ['hub-edit-schedule', 'commissioner-tools:edit-schedule'],
     ['hub-dues', 'dues'],
     ['hub-settings-lock', 'settings-lock'],
     ['hub-league-chimmy', 'ai'],
@@ -198,13 +206,13 @@ describe('the hub reads like an app (2026-11-28)', () => {
   it('each tool is one tappable row with an icon and a chevron, not a sentence beside an "Open" pill', () => {
     const onOpenEditor = vi.fn()
     render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={{ ...cb(), onOpenEditor }} initialTab="hub" />)
-    const row = screen.getByTestId('hub-edit-lineups')
+    const row = screen.getByTestId('hub-lock-roster')
     expect(row.tagName).toBe('BUTTON')
-    expect(row.textContent).toContain('Edit lineups and records')
+    expect(row.textContent).toContain('Lock a roster')
     expect(row.querySelector('.af-lsh-nav-icon svg')).toBeTruthy()
     expect(row.querySelector('.af-lsh-nav-chevron')).toBeTruthy()
     fireEvent.click(row)
-    expect(onOpenEditor).toHaveBeenCalledWith('commissioner-tools:edit-lineups')
+    expect(onOpenEditor).toHaveBeenCalledWith('commissioner-tools:lock-roster')
   })
 
   it('folds a long task detail to two lines with Show more', () => {
