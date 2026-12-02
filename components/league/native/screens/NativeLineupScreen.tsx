@@ -39,7 +39,7 @@ import { slotCategory } from '@/lib/league-runtime/redraftSlotType'
 import type { DailyLineupDay, DailyLineupView } from '@/lib/redraft/dailyLineupView'
 import { lockRowLabel } from '@/lib/league/native/lockRowLabel'
 import { Card, InjuryFlag, PosPill, ScreenHead, Segmented, OpponentRankChip, PlayerAvatar, PlayerNameButton, WeatherChip, useNativePlayerCard } from './NativeScreenParts'
-import { WeekByPlayerCard } from './WeekByPlayerCard'
+import { WeekByPlayerCard, WeekStripCells, WeekStripHead } from './WeekByPlayerCard'
 import { GoalieStartChip, useGoalieStarts } from './GoalieStartChip'
 import { weekByPlayer } from '@/lib/league/native/weekByPlayer'
 import { AutoBenchByeToggle } from './AutoBenchByeToggle'
@@ -420,6 +420,15 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
   const slots = useMemo(() => data?.starterSlots ?? [], [data])
   const daily = data?.dailyLineups ?? null
   const weekRows = useMemo(() => weekByPlayer(daily), [daily])
+  /*
+   * The week on each lineup row (owner, 2026-12-02: one view, "a combination of sleeper, fantrax and AF"): the days of
+   * this week for the strip, even before anyone has a stat line (the cells are then blank), and each player's row.
+   */
+  const stripDays = useMemo(
+    () => weekRows?.days ?? daily?.days.map((d) => ({ day: d.day, status: d.status, starterPoints: d.starterPoints })) ?? null,
+    [weekRows, daily],
+  )
+  const weekRowById = useMemo(() => new Map((weekRows?.rows ?? []).map((r) => [r.playerId, r])), [weekRows])
   const weekLock = useMemo(
     () =>
       data?.leagueWeek
@@ -802,6 +811,9 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
           (move.kind === 'bench' && kind === 'bench' && move.playerId === id)),
     )
     const pill = kind === 'starter' ? slot?.label ?? '—' : kind === 'ir' ? 'IR' : kind === 'taxi' ? 'TX' : 'BN'
+    // The week's day strip on a starter or bench row of a daily-lineup league (WeekStripCells).
+    const withStrip = Boolean(stripDays && (kind === 'starter' || kind === 'bench'))
+    const rowClass = withStrip ? 'nls-lrow nls-lrow-week' : 'nls-lrow'
     // Redraft: a bench / IR / taxi row shows the player's own position chip (the section already says where he is).
     const rdPill = rd && kind !== 'starter' && p?.position ? p.position : null
     const tap: LineupTap = kind === 'starter' ? { kind: 'slot', slotIndex: slotIndex ?? 0 } : { kind: 'player', playerId: id }
@@ -884,6 +896,7 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
             {t('dynasty.lineup.promote')}
           </button>
         ) : null}
+        {withStrip ? <WeekStripCells row={id ? weekRowById.get(id) : undefined} days={stripDays!} /> : null}
         {(() => {
           // Sleeper's column: this week's points on top once his game has started, the projection beneath.
           const wk = kind === 'starter' && id && !daily ? teamWeek?.points.get(id) : undefined
@@ -936,11 +949,11 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
     return (
       <li key={`${kind}-${slotIndex ?? id}`} onClick={onRowClick} data-row-swap={rowOpensSwap || undefined} data-testid={rowOpensSwap ? 'lineup-row' : undefined}>
         {kind === 'starter' && editable ? (
-          <DropZone id={`slot:${slotIndex}`} className="nls-lrow" row moving={moving || isPicked} state={dragId ? dropState({ kind: 'starter', slotIndex: slotIndex ?? 0 }) : tapTarget}>
+          <DropZone id={`slot:${slotIndex}`} className={rowClass} row moving={moving || isPicked} state={dragId ? dropState({ kind: 'starter', slotIndex: slotIndex ?? 0 }) : tapTarget}>
             {cells}
           </DropZone>
         ) : (
-          <div className="nls-lrow" data-moving={moving || isPicked || undefined} data-dnd={editable || undefined} data-drop={tapTarget}>
+          <div className={rowClass} data-moving={moving || isPicked || undefined} data-dnd={editable || undefined} data-drop={tapTarget}>
             {cells}
           </div>
         )}
@@ -948,6 +961,21 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
       </li>
     )
   }
+
+  /** The day labels above a section's rows, in the same columns as each row's strip (wide screens only). */
+  const renderStripHead = (label: string) =>
+    stripDays ? (
+      <li key="strip-head" aria-hidden="true">
+        <div className="nls-lrow nls-lrow-week nls-lrow-head" data-dnd={editable || undefined}>
+          {editable ? <span /> : null}
+          <span />
+          <span>{label}</span>
+          <WeekStripHead days={stripDays} />
+          <span className="nls-proj-h">Proj</span>
+          <span />
+        </div>
+      </li>
+    ) : null
 
   /** Bench / IR moves for the open row, below its swap list. Every one goes through `doMove`. */
   const renderSectionMoves = (id: string, kind: 'starter' | 'bench') => {
@@ -1219,12 +1247,13 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
                   {data?.rosterId ? <WelcomeBackCard leagueId={league.id} /> : null}
                   <section className="nls-card nls-card-flush" aria-label="Starters">
                     <h3 className="nls-label nls-card-head"><span>Starters</span><span>{startersProj != null ? `Proj ${fmt1(startersProj)}` : ''}</span></h3>
-                    <ul className="nls-rows">{slots.map((s, i) => renderRow(lists.starters[i] ?? '', s, 'starter', i))}</ul>
+                    <ul className="nls-rows">{renderStripHead('Player')}{slots.map((s, i) => renderRow(lists.starters[i] ?? '', s, 'starter', i))}</ul>
                     {afFormProjected ? <p className="nls-muted" data-testid="lineup-af-projection-note">{AF_FORM_PROJECTION_EXPLAINER}{daily && viewDay ? ` Projections are for ${viewDay.status === 'today' ? 'today' : dayLabel(viewDay.day)}.` : ''}</p> : null}
                   </section>
                   <DropZone as="section" id="bench" className="nls-card nls-card-flush nls-dropzone" label="Bench" state={dragId ? dropState({ kind: 'bench' }) : tapState({ kind: 'section', section: 'bench' })}>
                     <h3 className="nls-label nls-card-head"><span>Bench{!daily && teamWeek?.benchPoints && teamWeek.benchPoints.size > 0 ? <small className="nls-muted" data-testid="lineup-bench-total" title="Bench points are shown, never counted toward your score"> · {fmt1([...teamWeek.benchPoints.values()].reduce((a, b) => a + b, 0))} pts, not counted</small> : null}</span>{dragId ? <span>Drop to bench</span> : sectionTap('bench', 'bench') ?? (benchCapacity != null ? <span>{lists.bench.filter(Boolean).length} / {benchCapacity}</span> : null)}</h3>
                     <ul className="nls-rows">
+                      {lists.bench.some(Boolean) ? renderStripHead('Bench') : null}
                       {lists.bench.filter(Boolean).map((id) => renderRow(id, null, 'bench'))}
                       {benchCapacity != null
                         ? Array.from({ length: Math.max(0, benchCapacity - lists.bench.filter(Boolean).length) }, (_, i) => (
@@ -1305,15 +1334,22 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
                 <Card><p>Your league has no starting lineup template yet, so there is nothing to set. Your commissioner can set roster slots in league settings.</p></Card>
               )
             )}
-            {weekRows && weekRows.rows.length ? (
+            {(() => {
               /*
-               * Below the lineup and folded (polish pass, 2026-12-01): the day's lineup is what a manager opens My Team
-               * for, as on Sleeper; the week's per-player table is a tap away and no longer scrolls sideways first.
+               * The week now lives on each lineup row (WeekStripCells, owner 2026-12-02). What is left for this table is a
+               * player who scored for the team earlier this week and is no longer on the roster (dropped, traded) — or, on a
+               * past day's view, the whole week, since the past-day rows carry no strip.
                */
+              if (!weekRows || !weekRows.rows.length) return null
+              const onRoster = new Set(lists ? [...lists.starters, ...lists.bench, ...lists.ir, ...lists.taxi].filter(Boolean) : [])
+              const showAll = viewDay?.status === 'past' || !lists
+              const rows = showAll ? weekRows.rows : weekRows.rows.filter((r) => !onRoster.has(r.playerId))
+              if (!rows.length) return null
+              return (
               <details className="nls-card nls-wbp-fold" data-testid="week-by-player-fold">
-                <summary className="nls-label">Week {weekRows.week} totals by player</summary>
+                <summary className="nls-label">{showAll ? `Week ${weekRows.week} totals by player` : `Earlier this week · ${rows.length === 1 ? 'a player no longer on your roster' : `${rows.length} players no longer on your roster`}`}</summary>
               <WeekByPlayerCard
-                data={weekRows}
+                data={{ ...weekRows, rows }}
                 renderName={(id) => {
                   const p = players[id]
                   if (!p?.name) return <span>Unknown player</span>
@@ -1326,7 +1362,8 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
                 }}
               />
               </details>
-            ) : null}
+              )
+            })()}
           </div>
 
           {/* The Roster moves card (FAAB, pending claims) went in Sleeper pass 2: both live on the Players tab. */}

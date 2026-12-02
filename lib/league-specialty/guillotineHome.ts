@@ -11,6 +11,8 @@
  *   lastChop                 the signature moment: bottom three of the latest chopped week, who
  *                            was chopped, and the released players with their availability
  *   history                  the season so far, week by week and team by team (survivalHistory.ts)
+ *   chopRecords              per chopped week, what the chop stored about itself: when it ran, the tiebreak
+ *                            step, corrections after it (lib/guillotine/chopReceipt.ts) — the Chop page's receipt
  */
 import { prisma } from '@/lib/prisma'
 import { resolveRosterDisplayNames } from '@/lib/guillotine/rosterDisplayNames'
@@ -20,6 +22,7 @@ import { getGuillotineConfig } from '@/lib/guillotine/GuillotineLeagueConfig'
 import { DEFAULT_DANGER_MARGIN_POINTS } from '@/lib/guillotine/constants'
 import { buildSurvivalHistory, type SurvivalHistory } from '@/lib/guillotine/survivalHistory'
 import { claimedPlayerIds } from '@/lib/guillotine/choppedReleases'
+import { buildChopRecords, CHOP_EVENT, CORRECTION_EVENT, type ChopRecord } from '@/lib/guillotine/chopReceipt'
 
 export interface GuillotineHomeChopped {
   rosterId: string
@@ -63,6 +66,8 @@ export interface GuillotineHomeExtras {
   lastChop: GuillotineHomeLastChop | null
   /** The season so far: each week's chop and every team's path (lib/guillotine/survivalHistory.ts). */
   history: SurvivalHistory
+  /** Per chopped week of this season, what the chop stored about itself (lib/guillotine/chopReceipt.ts). */
+  chopRecords?: ChopRecord[]
 }
 
 const NAME_FALLBACK = 'A team'
@@ -146,11 +151,22 @@ export async function buildGuillotineHomeExtras(
    * weeks are in it too. Every team's name, not only the chopped ones the chips above need.
    */
   const season = typeof league?.season === 'number' ? league.season : null
-  const [seasonScores, config] = await Promise.all([
+  const [seasonScores, config, chopEvents] = await Promise.all([
     prisma.guillotinePeriodScore
       .findMany({ where: { leagueId, ...(season != null ? { season } : {}) }, select: { rosterId: true, weekOrPeriod: true, periodPoints: true } })
       .catch(() => [] as Array<{ rosterId: string; weekOrPeriod: number; periodPoints: number }>),
     getGuillotineConfig(leagueId).catch(() => null),
+    // The chop's own record and the corrections after it, for the receipt. Never fails the home.
+    states.length
+      ? Promise.resolve()
+          .then(() => prisma.guillotineEventLog.findMany({
+            where: { leagueId, eventType: { in: [CHOP_EVENT, CORRECTION_EVENT] } },
+            select: { eventType: true, createdAt: true, metadata: true },
+            orderBy: { createdAt: 'desc' },
+            take: 500,
+          }))
+          .catch(() => [] as Array<{ eventType: string; createdAt: Date; metadata: unknown }>)
+      : Promise.resolve([] as Array<{ eventType: string; createdAt: Date; metadata: unknown }>),
   ])
   const allNames = await resolveRosterDisplayNames(leagueId, [...new Set([...rosters.map((r) => r.id), ...seasonScores.map((r) => r.rosterId)])]).catch(() => new Map<string, string>())
   const history = buildSurvivalHistory({
@@ -174,5 +190,6 @@ export async function buildGuillotineHomeExtras(
     waiverLabel: profile?.waiverLabel ?? null,
     lastChop,
     history,
+    chopRecords: buildChopRecords({ season, states, events: Array.isArray(chopEvents) ? chopEvents : [] }),
   }
 }

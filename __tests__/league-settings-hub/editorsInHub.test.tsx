@@ -63,7 +63,10 @@ describe('no editor is left to the old settings screen', () => {
       expect(inlineSubPageFor(id)).toBe(id)
     }
     expect(inlineSubPageFor('commissioner-tools:edit-schedule')).toBe('commissioner-tools')
-    expect(inlineSubPageFor('invite')).toBeNull()
+    // Your team and the invite sheet open in place too (2026-12-02); a panel that is not a setting still does not.
+    expect(inlineSubPageFor('invite')).toBe('invite')
+    expect(inlineSubPageFor('my-team')).toBe('my-team')
+    expect(inlineSubPageFor('notifications')).toBeNull()
   })
 
   it('🛑 the league page no longer mounts the old settings container', () => {

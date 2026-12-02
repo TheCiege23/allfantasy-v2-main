@@ -2,10 +2,10 @@
 
 import { useEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
-import { Axe, ChevronLeft, ChevronRight, Skull, Shield } from 'lucide-react'
+import { Axe, ChevronLeft, ChevronRight, Receipt, Skull, Shield, Target } from 'lucide-react'
 import { formatSpecialtyCountdown } from '@/components/league/specialty/theme'
 import { censorProfanity } from '@/lib/chat-core/censorProfanity'
-import { fmtPts, type BoardRow, type BoardTier, type ChoppingBlockRow, type SurvivalBoard } from '@/lib/guillotine/survivalBoardModel'
+import { fmtPts, type BoardRow, type BoardTier, type ChopReceipt, type ChoppingBlockRow, type SurvivalBoard } from '@/lib/guillotine/survivalBoardModel'
 import './guilly-survival-board.css'
 
 /**
@@ -14,11 +14,15 @@ import './guilly-survival-board.css'
  *
  *   1. One number — your gap to the chop line — one clock and one action.
  *   2. The blade: every team placed on a single score strip, the chop line drawn across it, you ringed.
+ *   1b. What you need: the points your players left must score to clear the projected chop line, and, in a
+ *       daily sport, the rivals near the line with more games left than you (2026-12-02).
+ *   1c. A week already chopped: its receipt — the bottom scores, the line, the tiebreak, corrections, when it ran.
  *   2b. The chopping block: the four lowest projected finishers, the lowest LAST (owner, 2026-12-02).
  *   3. The race either side of you: the team you must pass, and the team chasing you.
  *   4. The list: every team alive, in zones, with the chop zone on top or at the bottom as the league
  *      chose (lib/guillotine/chopListOrder.ts). Before anyone scores the zones are the projection's, and say so.
  *   5. The graveyard: who has been chopped, week by week.
+ *   6. Under it, `afterGraveyard`: the Ghost league (components/guillotine/GuillotineGhostLeague.tsx).
  */
 
 /** A button under the headline: `href` for a page of its own (a link), `onClick` for a tab of this workspace. */
@@ -178,6 +182,111 @@ function ChoppingBlock({ board }: { board: SurvivalBoard }) {
   )
 }
 
+/**
+ * What you need: the points still to come from your players left that clear the projected chop line, the chance
+ * that they do, and — in a daily sport — the rivals near the line who have more games left than you.
+ */
+function NeedCard({ board }: { board: SurvivalBoard }) {
+  const need = board.need
+  const edges = board.gamesEdge
+  if (!need && !edges.length) return null
+  const players = need?.playersLeft
+  const from = players != null ? `from your ${players} ${players === 1 ? 'player' : 'players'} left` : 'from your players left'
+  return (
+    <section className="gsb-card gsb-need" aria-label="What you need" data-testid="gsb-need">
+      <h3 className="gsb-card-head">
+        <span className="gsb-block-title"><Target aria-hidden className="gsb-need-icon" />What you need</span>
+        {need ? <span>Projected chop line {fmtPts(need.cutLine)}</span> : <span>Games left</span>}
+      </h3>
+      {need ? (
+        <div className="gsb-need-body">
+          <p className="gsb-need-line" data-testid="gsb-need-line">
+            {need.required > 0 ? (
+              <><b>{fmtPts(need.required)} pts</b> {from} to clear the line.</>
+            ) : (
+              <><b>Already clear.</b> You finish above the projected line even if your players score nothing more.</>
+            )}
+          </p>
+          <div className="gsb-need-figs">
+            <span><small>You have</small><b>{fmtPts(need.current)}</b></span>
+            <span><small>Projected to add</small><b>{fmtPts(need.projected)}</b></span>
+            {need.required > 0 ? (
+              <span data-band={need.margin >= 0 ? 'safe' : 'chop_zone'} data-testid="gsb-need-margin">
+                <small>{need.margin >= 0 ? 'Projected to clear by' : 'Projected short by'}</small><b>{fmtPts(Math.abs(need.margin))}</b>
+              </span>
+            ) : null}
+            {need.safePct != null ? (
+              <span data-band={oddsBand(need.safePct)} data-testid="gsb-need-odds"><small>Chance you do</small><b>{need.safePct}%</b></span>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+      {edges.length ? (
+        <ul className="gsb-edges" data-testid="gsb-games-edge">
+          {edges.map((e) => (
+            <li key={e.rosterId} data-testid={`gsb-edge-${e.rosterId}`}>
+              <strong>{e.name}</strong> has {e.more} more {e.more === 1 ? 'game' : 'games'} left than you
+              <small>{e.gamesLeft} to your {e.myGamesLeft}</small>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  )
+}
+
+/** "Tue, Oct 1, 9:02 AM ET": a stored time, in the league's clock. */
+function easternStamp(iso: string): string {
+  const d = new Date(iso)
+  if (!Number.isFinite(d.getTime())) return '—'
+  return `${new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(d)} ET`
+}
+
+/** A week already chopped, as a receipt: only what the chop stored, nothing inferred. */
+function ReceiptCard({ receipt, roto }: { receipt: ChopReceipt; roto: boolean }) {
+  return (
+    <section className="gsb-card gsb-receipt" aria-label={`Chop receipt, week ${receipt.week}`} data-testid="gsb-receipt">
+      <h3 className="gsb-card-head">
+        <span className="gsb-block-title"><Receipt aria-hidden className="gsb-need-icon" />Chop receipt</span>
+        <span>Week {receipt.week}</span>
+      </h3>
+      <ol className="gsb-receipt-rows">
+        {receipt.bottom.map((r) => (
+          <li key={r.rosterId} data-chopped={r.chopped || undefined} data-me={r.isMe || undefined} data-testid={`gsb-receipt-${r.rosterId}`}>
+            <span className="gsb-receipt-name">{r.chopped ? <Skull aria-hidden /> : null}{r.name}{r.isMe ? <em>You</em> : null}</span>
+            <span className="gsb-receipt-dots" aria-hidden />
+            <b>{fmtPts(r.points)}</b>
+          </li>
+        ))}
+      </ol>
+      <dl className="gsb-receipt-facts">
+        <div><dt>Chop line</dt><dd data-testid="gsb-receipt-line">{fmtPts(receipt.chopLine)}{roto ? ' roto' : ''}</dd></div>
+        {receipt.tiebreak ? <div data-testid="gsb-receipt-tiebreak"><dt>Tiebreak</dt><dd>{receipt.tiebreak}</dd></div> : null}
+        {receipt.commissionerDecided ? <div data-testid="gsb-receipt-commish"><dt>Decided by</dt><dd>The commissioner</dd></div> : null}
+        {receipt.ranAt ? <div data-testid="gsb-receipt-ran"><dt>Chop ran</dt><dd>{easternStamp(receipt.ranAt)}</dd></div> : null}
+      </dl>
+      {receipt.corrections.length ? (
+        <div className="gsb-receipt-corr" data-testid="gsb-receipt-corrections">
+          <p>Stat corrections after the chop{receipt.correctedAt ? ` · ${easternStamp(receipt.correctedAt)}` : ''}</p>
+          <ul>
+            {receipt.corrections.map((c) => (
+              <li key={c.rosterId}>
+                <span>{c.name}</span>
+                <span>{fmtPts(c.before)} → <b>{fmtPts(c.after)}</b></span>
+              </li>
+            ))}
+          </ul>
+          <small>
+            {receipt.wouldHaveChopped.length
+              ? `The corrected scores would have chopped ${receipt.wouldHaveChopped.join(' and ')}. The chop stands.`
+              : 'The scores above are corrected. The chop stands.'}
+          </small>
+        </div>
+      ) : null}
+    </section>
+  )
+}
+
 function Rival({ label, row, me }: { label: string; row: BoardRow | null; me: BoardRow | null }) {
   if (!row || !me) return null
   const diff = row.points != null && me.points != null ? row.points - me.points : null
@@ -210,7 +319,7 @@ function WeekPicker({ picker }: { picker: BoardWeekPicker }) {
   )
 }
 
-export function GuillySurvivalBoard({ board, actions = [], sourceNote, loading, error, weekLabel, chopAt, weekPicker, extra, onRemoveLastWords }: {
+export function GuillySurvivalBoard({ board, actions = [], sourceNote, loading, error, weekLabel, chopAt, weekPicker, extra, afterGraveyard, onRemoveLastWords }: {
   board: SurvivalBoard | null
   actions?: BoardAction[]
   /** Imported leagues: "Scores from Sleeper" — the provider runs the chop. */
@@ -224,6 +333,8 @@ export function GuillySurvivalBoard({ board, actions = [], sourceNote, loading, 
   weekPicker?: BoardWeekPicker | null
   /** Drawn under the list and above the graveyard: this week's chop moment, on the page that has one. */
   extra?: ReactNode
+  /** Drawn under the graveyard (or where it would be): the Ghost league, chopped managers' season of calls. */
+  afterGraveyard?: ReactNode
   /** The commissioner taking a chopped team's last words down. Absent for everyone else: no button is drawn. */
   onRemoveLastWords?: (rosterId: string) => void
 }) {
@@ -295,6 +406,8 @@ export function GuillySurvivalBoard({ board, actions = [], sourceNote, loading, 
         ) : null}
       </section>
 
+      {b.receipt ? <ReceiptCard receipt={b.receipt} roto={b.roto} /> : null}
+      <NeedCard board={b} />
       <ChoppingBlock board={b} />
 
       {b.me && b.scored && !b.final && (b.above || b.below) ? (
@@ -385,6 +498,8 @@ export function GuillySurvivalBoard({ board, actions = [], sourceNote, loading, 
           ) : null}
         </section>
       ) : null}
+
+      {afterGraveyard}
     </div>
   )
 }

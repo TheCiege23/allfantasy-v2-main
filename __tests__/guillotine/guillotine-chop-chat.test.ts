@@ -28,6 +28,7 @@ describe('postChopToLeagueChat', () => {
       'Week 3 — Bravo has been chopped. Their roster has been released to waivers.',
       {
         type: 'host_announcement',
+        idempotencyKey: 'guillotine-chop-post:L1:na:w3:R-b',
         metadata: expect.objectContaining({
           senderIsHost: true,
           guillotineChop: true,
@@ -47,5 +48,31 @@ describe('postChopToLeagueChat', () => {
       userId: 'owner-1',
     })
     expect(create.mock.calls[0]![2]).toBe('Week 9 — Chopped: Bravo, Charlie. Their rosters have been released to waivers.')
+  })
+
+  it('names the margin and links the Chop page when the engine passes the line', async () => {
+    await postChopToLeagueChat({
+      leagueId: 'L1',
+      weekOrPeriod: 5,
+      season: 2026,
+      choppedRosterIds: ['R-b'],
+      displayNames: { 'R-b': 'Bravo' },
+      userId: 'owner-1',
+      line: { margin: 3.45, survivorName: 'Charlie' },
+    })
+    expect(create.mock.calls[0]![2]).toBe('Week 5 — Bravo has been chopped, 3.5 points behind Charlie. Their roster has been released to waivers.')
+    expect(create.mock.calls[0]![3].metadata).toMatchObject({ chopMargin: 3.5, chopLineTeam: 'Charlie', chopPageHref: '/league/L1?tab=guillotine' })
+  })
+
+  it('🛑 one post per chop: the same chop twice writes under the same message id, so the second is a no-op', async () => {
+    const args = { leagueId: 'L1', weekOrPeriod: 5, season: 2026, choppedRosterIds: ['R-c', 'R-b'], displayNames: {}, userId: 'owner-1' }
+    await postChopToLeagueChat(args)
+    await postChopToLeagueChat({ ...args, choppedRosterIds: ['R-b', 'R-c'] })
+    const keys = create.mock.calls.map((c) => c[3].idempotencyKey)
+    expect(keys[0]).toBe('guillotine-chop-post:L1:2026:w5:R-b,R-c')
+    expect(keys[1]).toBe(keys[0])
+    // A different chop of the same week (undone and re-run on another team) is its own post.
+    await postChopToLeagueChat({ ...args, choppedRosterIds: ['R-d'] })
+    expect(create.mock.calls[2]![3].idempotencyKey).not.toBe(keys[0])
   })
 })
