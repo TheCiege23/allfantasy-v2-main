@@ -339,3 +339,20 @@ describe('releaseLeagueSeat', () => {
     expect(db.redraftRoster.rows.find((r: Row) => r.id === 'rr2').ownerId).toBe('ben')
   })
 })
+
+describe('a finished season keeps the names it was played under (dynasty walkthrough, 2026-12-01)', () => {
+  it('a takeover moves the team on every season, but last season still shows who played it', async () => {
+    const db = nativeLeague()
+    db.redraftRoster.rows.push({
+      id: 'rr2-2025', leagueId: 'L', seasonId: 'S2025', ownerId: 'open-slot-L-2', ownerName: 'Dana', teamName: 'Dana Dynasty', season: { status: 'complete' },
+    })
+    await assignLeagueSeat(db, { leagueId: 'L', rosterId: 'r2', userId: 'amy' })
+    // The team is still one team across seasons: the id moves.
+    expect(db.redraftRoster.rows.find((r: Row) => r.id === 'rr2-2025')).toMatchObject({ ownerId: 'amy', ownerName: 'Dana', teamName: 'Dana Dynasty' })
+    expect(db.redraftRoster.rows.find((r: Row) => r.id === 'rr2')).toMatchObject({ ownerId: 'amy', ownerName: 'Amy' })
+
+    // Released: the open seat's label goes on the current season only.
+    await releaseLeagueSeat(db, { leagueId: 'L', rosterId: 'r2' })
+    expect(db.redraftRoster.rows.find((r: Row) => r.id === 'rr2-2025')).toMatchObject({ ownerId: 'roster:r2', ownerName: 'Dana', teamName: 'Dana Dynasty' })
+  })
+})
