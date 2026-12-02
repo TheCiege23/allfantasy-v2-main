@@ -508,4 +508,26 @@
   .af-lsh-health-words { flex: 1 1 0; }
   .af-lsh-health-words strong { font-size: 18px; }
 }
-.af-lsh-health-section > .af-lsh-empty { padding-left: 0; padding-right: 0; }
+.af-lsh-health-section .af-lsh-empty { padding-left: 0; padding-right: 0; }
+/* Trend, "why" and nudges (2026-12-02). */
+.af-lsh-health-trend { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; flex-basis: 100%; }
+.af-lsh-health-trendline { stroke: var(--health); }
+.af-lsh-health-trenddot { fill: var(--health); }
+.af-lsh-health-change { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 10px; border-radius: 13px; font-size: 12px; font-weight: 800; background: var(--lsh-card-2); color: var(--lsh-muted); }
+.af-lsh-health-change[data-dir=up] { background: #0b2a20; color: #34d399; }
+.af-lsh-health-change[data-dir=down] { background: #2a0f12; color: #f87171; }
+.af-lsh-health-firstweek { flex-basis: 100%; color: var(--lsh-faint); font-size: 12px; }
+.af-lsh-health-bar-btn { display: block; width: calc(100% + 16px); padding: 6px 8px; margin: -6px -8px; border: 0; border-radius: 10px; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.af-lsh-health-bar-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.03); }
+.af-lsh-health-bar-btn:disabled { cursor: default; }
+.af-lsh-health-bar-head > span:first-child { display: inline-flex; align-items: center; gap: 4px; }
+.af-lsh-health-chev { transition: transform 0.15s ease; opacity: 0.7; }
+.af-lsh-health-bars li[data-open] .af-lsh-health-chev { transform: rotate(180deg); }
+.af-lsh-health-facts { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.4; color: var(--lsh-muted); }
+.af-lsh-health-facts li { position: relative; padding-left: 16px; }
+.af-lsh-health-facts li::before { content: ''; position: absolute; left: 2px; top: 7px; width: 7px; height: 7px; border-radius: 4px; background: var(--lsh-faint); }
+.af-lsh-health-facts li[data-tone=good]::before { background: #34d399; }
+.af-lsh-health-facts li[data-tone=bad]::before { background: #f87171; }
+.af-lsh-health-section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.af-lsh-health-section-head h3 { margin-bottom: 10px; }
+@media (prefers-reduced-motion: reduce) { .af-lsh-health-chev { transition: none; } }

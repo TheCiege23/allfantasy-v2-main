@@ -14,7 +14,7 @@ import { sgGameWindow } from '@/lib/survivor-guillotine/gameWindow'
 import type { SGCalendarEntry } from '@/lib/survivor-guillotine/operations'
 import type { SGTribeMember } from '@/lib/survivor-guillotine/live'
 import { FAAB_ON_CHOP_KEY, readFaabOnChop } from '@/lib/guillotine/faabOnChop'
-import { viewerCanEditPaidGuillotineRules } from '@/lib/guillotine/guillotineRulesSave'
+import { leagueHasPaidGuillotineRules } from '@/lib/guillotine/guillotineRulesSave'
 
 export const dynamic = 'force-dynamic'
 type Context = { params: Promise<{ leagueId: string }> }
@@ -29,7 +29,7 @@ export async function GET(_req: NextRequest, context: Context) {
     prisma.survivorGuillotineLeague.findUnique({ where: { leagueId },
       select: { periodCalendar: true, currentPeriod: true, captainElectionDeadlineAt: true } }),
     prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true } }),
-    viewerCanEditPaidGuillotineRules(userId),
+    leagueHasPaidGuillotineRules(leagueId),
   ])
   if (!season) return NextResponse.json({ error: 'Season not configured' }, { status: 404 })
   return NextResponse.json({ calendar: season.periodCalendar, currentPeriod: season.currentPeriod,
@@ -139,7 +139,7 @@ export async function POST(req: NextRequest, context: Context) {
     } else if (body.action === 'set_faab_on_chop') {
       // The Guilly rule (lib/guillotine/faabOnChop.ts): "split" is AF Commissioner, "keep" is always allowed.
       if (body.value !== 'keep' && body.value !== 'split') throw new Error("Pick what happens to a chopped team's FAAB.")
-      if (body.value === 'split' && !(await viewerCanEditPaidGuillotineRules(userId))) {
+      if (body.value === 'split' && !(await leagueHasPaidGuillotineRules(leagueId))) {
         return NextResponse.json({ error: "Splitting a chopped team's FAAB is part of AF Commissioner." }, { status: 402 })
       }
       const value = body.value

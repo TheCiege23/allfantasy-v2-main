@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LeagueHealthCard, healthSourceLine, syncAge } from '@/components/league-settings/hub/LeagueHealthCard'
 import { NativeLeagueHealth } from '@/components/league-settings/hub/CommissionerHubExtras'
+import { WeeklyJobs } from '@/components/league-settings/hub/WeeklyJobs'
 import { buildWeeklyChecklist } from '@/lib/commissioner/weeklyChecklist'
 import { managersToCheck, type CommishHealthSummary } from '@/lib/league-media/redraftDeck'
 
@@ -35,13 +36,20 @@ function summary(over: Partial<CommishHealthSummary> = {}): CommishHealthSummary
 
 let routes: Record<string, unknown>
 const calls: string[] = []
+const posts: Array<{ url: string; rosterIds: string[] }> = []
 
 beforeEach(() => {
   calls.length = 0
+  posts.length = 0
   routes = {}
-  vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+  vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const url = String(input)
     calls.push(url)
+    if (init?.method === 'POST') {
+      const ids = (JSON.parse(String(init.body)) as { rosterIds: string[] }).rosterIds
+      posts.push({ url, rosterIds: ids })
+      return { ok: true, status: 200, json: async () => ({ sent: ids.length, alreadyNudged: 0, unreachable: 0 }) }
+    }
     const hit = Object.keys(routes).find((k) => url.split('?')[0].endsWith(k))
     if (!hit) return { ok: false, status: 404, json: async () => ({}) }
     return { ok: true, status: 200, json: async () => routes[hit] }
@@ -63,7 +71,7 @@ const checklist = () => ({
 })
 
 describe('an AllFantasy league, any format', () => {
-  it.each(['redraft', 'guillotine', 'dynasty', 'best ball', 'keeper'])('%s: the ring, the bars, this week and the managers', async () => {
+  it.each(['redraft', 'guillotine', 'dynasty', 'best ball', 'keeper'])('%s: the ring, the bars and the managers', async () => {
     routes['/health-summary'] = summary()
     routes['/weekly-checklist'] = checklist()
     // NativeLeagueHealth no longer asks what format the league is: every native league gets the meter.
@@ -74,7 +82,9 @@ describe('an AllFantasy league, any format', () => {
     // Participation is null: dropped, never drawn at zero.
     expect(screen.getAllByRole('meter').map((m) => m.getAttribute('aria-label'))).toEqual(['Activity', 'Fairness', 'Sustainability'])
     expect(screen.getByTestId('hub-health-source').textContent).toBe('Read from this league’s rosters, lineups and moves.')
-    await waitFor(() => expect(screen.getByTestId('hub-health-checklist').textContent).toMatch(/Week 4/))
+    // This week's jobs are in "Needs you" now (hub/WeeklyJobs): the meter only measures the league.
+    expect(screen.queryByTestId('hub-health-checklist')).toBeNull()
+    expect(calls.some((u) => u.includes('/weekly-checklist'))).toBe(false)
     expect(screen.getAllByTestId('hub-health-manager').map((m) => m.textContent)).toEqual([
       expect.stringContaining('Taco Tuesday'),
       expect.stringContaining('Slow Joe'),
@@ -137,6 +147,64 @@ describe('format and season', () => {
   })
 })
 
+describe('this week\u2019s jobs, in Needs you (2026-12-02: one to-do list)', () => {
+  it('lists the week\u2019s jobs, without the trade-deadline countdown that Needs you already carries', async () => {
+    routes['/health-summary'] = summary()
+    routes['/weekly-checklist'] = checklist()
+    const { container } = render(<WeeklyJobs leagueId="lg1" currentWeek={4} />)
+    await waitFor(() => expect(screen.getByTestId('hub-weekly-jobs').textContent).toMatch(/Week 4/))
+    expect(container.querySelectorAll('.af-lsh-health-check').length).toBeGreaterThan(0)
+    expect(screen.getByTestId('hub-weekly-jobs').textContent).not.toMatch(/Trade deadline in/)
+  })
+
+  it('leaves out the checklist\u2019s own deadline-week item too: Needs you already lists the deadline', async () => {
+    routes['/health-summary'] = summary()
+    routes['/weekly-checklist'] = {
+      applies: true,
+      week: 4,
+      items: buildWeeklyChecklist(
+        { leagueId: 'lg1', week: 4, totalWeeks: 21, playoffStartWeek: 19, lastWeekMatchups: [], pendingClaims: [], processedClaimsLast7Days: 3,
+          lineups: [], tradesAwaitingReview: 0, tradeDeadlineWeek: 4, dues: null },
+        NOW,
+      ),
+    }
+    // Control: the checklist does carry it this week.
+    expect((routes['/weekly-checklist'] as { items: Array<{ id: string }> }).items.some((i) => i.id === 'trade_deadline')).toBe(true)
+    render(<WeeklyJobs leagueId="lg1" currentWeek={4} />)
+    await waitFor(() => expect(screen.getByTestId('hub-weekly-jobs').textContent).toMatch(/Week 4/))
+    expect(screen.getByTestId('hub-weekly-jobs').textContent).not.toMatch(/trade deadline/i)
+  })
+
+  it('draws nothing between seasons, or when the league has no checklist', async () => {
+    routes['/health-summary'] = { ...summary(), phase: 'not_in_season' }
+    routes['/weekly-checklist'] = checklist()
+    const off = render(<WeeklyJobs leagueId="lg1" currentWeek={4} />)
+    await waitFor(() => expect(calls.filter((u) => u.includes('/health-summary')).length).toBe(1))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(off.container.innerHTML).toBe('')
+    off.unmount()
+    routes['/health-summary'] = summary()
+    routes['/weekly-checklist'] = { applies: false, reason: 'not_redraft' }
+    const none = render(<WeeklyJobs leagueId="lg1" currentWeek={4} />)
+    await waitFor(() => expect(calls.filter((u) => u.includes('/weekly-checklist')).length).toBe(2))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(none.container.innerHTML).toBe('')
+  })
+
+  it('the health card and the jobs share one health read while it is in flight', async () => {
+    routes['/health-summary'] = summary()
+    routes['/weekly-checklist'] = checklist()
+    render(
+      <>
+        <LeagueHealthCard leagueId="lg1" />
+        <WeeklyJobs leagueId="lg1" currentWeek={4} />
+      </>,
+    )
+    await waitFor(() => expect(screen.getByTestId('hub-weekly-jobs')).toBeTruthy())
+    expect(calls.filter((u) => u.includes('/health-summary')).length).toBe(1)
+  })
+})
+
 describe('an imported league', () => {
   it('the same meter from its last sync: says how old, no weekly checklist, no lineup editor', async () => {
     const syncedAt = new Date(Date.now() - 3 * 3_600_000).toISOString()
@@ -181,5 +249,93 @@ describe('the data behind it', () => {
     const extras = readFileSync(resolve(process.cwd(), 'components/league-settings/hub/CommissionerHubExtras.tsx'), 'utf8')
     expect(extras).toMatch(/<LeagueHealthCard leagueId=\{leagueId\} imported onOpenTab=\{onOpenTab\} \/>/)
     expect(extras).not.toMatch(/<CommissionerPulse/)
+  })
+})
+
+describe('trend, why and nudges (2026-12-02)', () => {
+  const withExtras = (over: Record<string, unknown> = {}) => {
+    const base = summary()
+    return {
+      ...base,
+      score: {
+        ...(base.score as object),
+        history: [58, 61, 66],
+        change: { change: 6, days: 7 },
+        why: {
+          activity: [{ text: '10 of 12 managers active.', tone: 'info' }, { text: '0 chat messages in the last 7 days.', tone: 'info' }],
+          fairness: [{ text: 'Trades go through without a review.', tone: 'info' }],
+        },
+      },
+      managers: [
+        { rosterId: 'r1', name: 'Taco Tuesday', initials: 'TT', status: 'inactive', issues: ['No roster move in 19 days'], emptyStarters: 0, nudge: 'available' },
+        { rosterId: 'r2', name: 'Slow Joe', initials: 'SJ', status: 'at_risk', issues: ['No roster move in 9 days'], emptyStarters: 0, nudge: 'available' },
+        { rosterId: 'r3', name: 'Done Today', initials: 'DT', status: 'at_risk', issues: ['No roster move in 5 days'], emptyStarters: 0, nudge: 'sent' },
+      ],
+      ...over,
+    }
+  }
+
+  it('the trend line and "↑6 since last week"', async () => {
+    routes['/health-summary'] = withExtras()
+    routes['/weekly-checklist'] = checklist()
+    render(<LeagueHealthCard leagueId="lg1" />)
+    await waitFor(() => expect(screen.getByTestId('hub-health-change').textContent).toBe('↑6 since last week'))
+    expect(screen.getByTestId('hub-health-change').getAttribute('data-dir')).toBe('up')
+    expect(screen.getByRole('img', { name: 'Health trend from 58 to 82' })).toBeTruthy()
+  })
+
+  it('the first week says the trend starts next week, instead of drawing nothing', async () => {
+    routes['/health-summary'] = summary()
+    routes['/weekly-checklist'] = checklist()
+    render(<LeagueHealthCard leagueId="lg1" />)
+    await waitFor(() => expect(screen.getByTestId('hub-health-trend-soon')).toBeTruthy())
+  })
+
+  it('tapping a bar shows why; a bar with no facts is not a button you can open', async () => {
+    routes['/health-summary'] = withExtras()
+    routes['/weekly-checklist'] = checklist()
+    render(<LeagueHealthCard leagueId="lg1" />)
+    const activity = await screen.findByTestId('hub-health-why-activity')
+    expect(activity.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(activity)
+    expect(activity.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByTestId('hub-health-facts-activity').textContent).toContain('0 chat messages in the last 7 days.')
+    fireEvent.click(screen.getByTestId('hub-health-why-fairness'))
+    expect(screen.queryByTestId('hub-health-facts-activity')).toBeNull()
+    expect(screen.getByTestId('hub-health-facts-fairness')).toBeTruthy()
+    expect((screen.getByTestId('hub-health-why-sustainability') as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('Nudge one manager; it then reads "Nudged today"', async () => {
+    routes['/health-summary'] = withExtras()
+    routes['/weekly-checklist'] = checklist()
+    render(<LeagueHealthCard leagueId="lg1" />)
+    await waitFor(() => expect(screen.getAllByTestId('hub-health-manager').length).toBe(3))
+    fireEvent.click(screen.getAllByTestId('hub-health-nudge')[0])
+    await waitFor(() => expect(posts).toEqual([{ url: '/api/commissioner/leagues/lg1/health-summary', rosterIds: ['r1'] }]))
+    await waitFor(() => expect(screen.getByTestId('hub-health-nudge-note').textContent).toBe('Nudged 1 manager. They got a notification.'))
+    const [taco, , done] = screen.getAllByTestId('hub-health-manager')
+    expect(taco.querySelector('[data-testid=hub-health-nudged]')).toBeTruthy()
+    expect(done.querySelector('[data-testid=hub-health-nudged]')).toBeTruthy()
+  })
+
+  it('Nudge all sends every manager who can still be nudged, in one request', async () => {
+    routes['/health-summary'] = withExtras()
+    routes['/weekly-checklist'] = checklist()
+    render(<LeagueHealthCard leagueId="lg1" />)
+    const all = await screen.findByTestId('hub-health-nudge-all')
+    expect(all.textContent).toBe('Nudge all (2)')
+    fireEvent.click(all)
+    await waitFor(() => expect(posts).toEqual([{ url: '/api/commissioner/leagues/lg1/health-summary', rosterIds: ['r1', 'r2'] }]))
+    await waitFor(() => expect(screen.queryByTestId('hub-health-nudge-all')).toBeNull())
+  })
+
+  it('an imported league has no nudges: Message instead', async () => {
+    routes['/health-summary'] = summary({ source: { kind: 'imported', platform: 'sleeper', syncedAt: null } })
+    render(<LeagueHealthCard leagueId="lg1" imported onOpenTab={() => {}} />)
+    await waitFor(() => expect(screen.getAllByTestId('hub-health-manager').length).toBe(2))
+    expect(screen.queryByTestId('hub-health-nudge')).toBeNull()
+    expect(screen.queryByTestId('hub-health-nudge-all')).toBeNull()
+    expect(screen.getAllByTestId('hub-health-message').length).toBe(2)
   })
 })

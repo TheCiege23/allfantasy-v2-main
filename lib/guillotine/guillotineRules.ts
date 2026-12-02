@@ -73,7 +73,7 @@ export type GuillotineRules = {
    * every sport. Stored as League.settings.guillotine_period_weeks (./eliminationPeriods.ts); fixed once the
    * first chop has happened.
    */
-  periodWeeks: 1 | 2
+  periodWeeks: 1 | 2 | 3 | 4
   /**
    * Which end of the Chop page's list the chop zone sits at (./chopListOrder.ts). A display choice, free for
    * every commissioner. Stored in League.settings (CHOP_LIST_ORDER_KEY); absent = chop zone on top.
@@ -284,7 +284,7 @@ export function normalizeGuillotineRulesPatch(
   }
   if ('periodWeeks' in r) {
     const n = int(r.periodWeeks)
-    if (n !== 1 && n !== 2) return { ok: false, error: { field: 'periodWeeks', message: 'An elimination period is one week or two.' } }
+    if (n !== 1 && n !== 2 && n !== 3 && n !== 4) return { ok: false, error: { field: 'periodWeeks', message: 'An elimination period is one to four weeks.' } }
     out.periodWeeks = n
   }
   if ('byeDay' in r) {

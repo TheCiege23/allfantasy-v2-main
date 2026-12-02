@@ -49,7 +49,9 @@ describe('league creation concept choices', () => {
 
     expect(screen.getByTestId('g30-league-type-redraft')).toBeTruthy()
     expect(screen.queryByTestId('g30-league-type-idp')).toBeNull()
-    expect(screen.queryByTestId('g30-league-type-guillotine')).toBeNull()
+    // Guilly runs in all seven sports since 2026-12-02; Pirate (NFL/NBA/MLB/NHL) is still not offered for Soccer.
+    expect(screen.getByTestId('g30-league-type-guillotine')).toBeTruthy()
+    expect(screen.queryByTestId('g30-league-type-pirate')).toBeNull()
   })
 
   it('offers Pirate creation for each supported sport and hides it elsewhere', () => {

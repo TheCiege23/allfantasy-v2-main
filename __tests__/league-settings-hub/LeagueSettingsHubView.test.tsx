@@ -219,15 +219,20 @@ describe('Record Book, Members and My Settings folds', () => {
   })
 })
 
-describe('Commissioner Hub folds (2026-11-25)', () => {
+describe('Commissioner Hub cards (2026-12-02: one layout, every card open)', () => {
   const fold = (id: string) => document.querySelector<HTMLDetailsElement>(`[data-testid="league-settings-fold-${id}"]`)
-  it('keeps Needs you and Season controls open, and folds Schedule, Rivalry Week and League Chimmy', () => {
-    render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} initialTab="hub" />)
-    expect(screen.getByTestId('league-settings-hub-commissioner')).toBeTruthy()
-    expect(fold('needs')).toBeNull()
-    expect(fold('season')).toBeNull()
-    for (const id of ['schedule', 'rivalry', 'storyline']) expect(fold(id)!.open).toBe(false)
-    // League options repeated League Setup (2026-12-01).
-    expect(fold('options')).toBeNull()
+  it('draws every card open, for redraft and every other format alike', () => {
+    for (const kind of ['redraft', 'zombie', 'dynasty'] as const) {
+      const { unmount } = render(<LeagueSettingsHubView data={makeData(kind, true)} cb={cb()} initialTab="hub" />)
+      expect(screen.getByTestId('league-settings-hub-commissioner')).toBeTruthy()
+      for (const id of ['needs', 'schedule', 'members', 'afcommish', 'rivalry', 'storyline']) {
+        expect(document.getElementById(`af-lsh-${id}`), `${kind} ${id}`).toBeTruthy()
+        expect(fold(id), `${kind} ${id}`).toBeNull()
+      }
+      // League options repeated League Setup (2026-12-01); Season controls became the AllFantasy card.
+      expect(fold('options')).toBeNull()
+      expect(document.getElementById('af-lsh-season')).toBeNull()
+      unmount()
+    }
   })
 })

@@ -44,7 +44,8 @@ import { gamesCountActive } from './gamesCount'
 import { resolveDailySportSeasonStart, resolveDailySportWeekWindow } from '@/lib/season-week/dailySportSeasonStarts'
 import { ensureDailySportSeasonStart } from '@/lib/season-week/deriveDailySportSeasonStart'
 import { warnDailyBestBallWaitingForSchedule } from '@/lib/bestball/dailyScheduleStatus'
-import { applyGamesLimits, readGamesLimits, slotSeats, type GamesLimitsSummary, type LimitLedgerEntry } from './gamesLimits'
+import { applyGamesLimits, pitcherStartsOverCap, readGamesLimits, slotSeats, type GamesLimitsSummary, type LimitLedgerEntry } from './gamesLimits'
+import { MLB_PITCHING_STAT_KEYS } from '@/lib/scoring-runtime/mlbStatNormalization'
 import { capSlotKey, loadDailyGamesPlayed, loadPriorSeasonLedger, positionTokens } from './gamesLimitsScoring'
 import { loadGamesCountScoring, scoreCountedGames, type GamesCountScoring } from './gamesCountStore'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
@@ -546,9 +547,19 @@ async function scoreRosterStarters(args: {
   const byeDay = await leagueByeDayKey(args.leagueId, args.seasonYear, args.week)
   const rowFor = await loadRosterWeekScoreRows(withBench ? starters : activeStarters, args.week, args.seasonYear, byeDay)
   const scoreStats = await leagueStatScorerFor(args.leagueId)
+  // MLB pitcher starts maximum with WEEKLY lineups (lib/redraft/gamesLimits.ts, rule 4). Null for every other league.
+  const startsCap = await loadWeeklyPitcherStartsCap({ leagueId: args.leagueId, season: args.seasonYear, week: args.week, starters: activeStarters, byeDay })
 
   for (const p of activeStarters) {
-    const row = await rowFor(p)
+    const rawRow = await rowFor(p)
+    // A pitcher who started this week but has no day lines yet cannot be capped: missing until the sync covers him,
+    // never scored with starts the cap would have taken away.
+    if (rawRow && startsCap && startsCap.needsDaily(p, rawRow.stats as Record<string, number>)) {
+      missingPlayerIds.push(p.playerId)
+      allFinal = false
+      continue
+    }
+    const row = rawRow && startsCap ? startsCap.apply(p, rawRow) : rawRow
     if (!row) {
       missingPlayerIds.push(p.playerId)
       allFinal = false
@@ -605,6 +616,60 @@ async function scoreRosterStarters(args: {
     missingPlayerIds,
     allFinal,
     ...(args.collectPlayerPoints ? { playerPoints } : {}),
+  }
+}
+
+/**
+ * The weekly pitcher-starts maximum for a WEEKLY-lineup MLB roster (lib/redraft/gamesLimits.ts, rule 4), or null when
+ * the league has none. Reads the lineup pitchers' day lines (kept by the stat sync for such a league), finds the
+ * starts past the cap with the same day-counts-in-full rule as every other limit, and takes those days' PITCHING out
+ * of each player's week — a two-way player keeps his batting. The bye day, already taken out, is left out here too.
+ */
+async function loadWeeklyPitcherStartsCap(args: {
+  leagueId: string
+  season: number
+  week: number
+  starters: ReadonlyArray<{ playerId: string; sport: string }>
+  byeDay: string | null
+}): Promise<{
+  needsDaily: (p: { playerId: string; sport: string }, weekStats: Record<string, number>) => boolean
+  apply: <R extends { stats: unknown }>(p: { playerId: string; sport: string }, row: R) => R
+} | null> {
+  if (args.starters.length === 0) return null
+  // A read that fails (or a test double without this delegate) means no cap: score the week as before.
+  let league: { sport: string | null; settings: unknown } | null = null
+  try {
+    league = await prisma.league.findUnique({ where: { id: args.leagueId }, select: { sport: true, settings: true } })
+  } catch {
+    league = null
+  }
+  if (String(league?.sport ?? '').toUpperCase() !== 'MLB') return null
+  const max = readGamesLimits(league?.settings ?? null, 'MLB')?.pitcherStartsMax
+  if (max == null) return null
+  const key = (p: { playerId: string; sport: string }) => `${p.sport}|${p.playerId}`
+  const ids = [...new Set(args.starters.map((p) => p.playerId))]
+  const rows = await prisma.playerDailyScore.findMany({
+    where: { playerId: { in: ids }, season: args.season, week: args.week },
+    select: { playerId: true, sport: true, scoringDay: true, stats: true },
+  })
+  const lines = rows
+    .map((r: (typeof rows)[number]) => ({ key: `${r.sport}|${r.playerId}`, day: r.scoringDay.toISOString().slice(0, 10), stats: (r.stats ?? {}) as Record<string, number> }))
+    .filter((l: { day: string }) => l.day !== args.byeDay)
+  const hasDaily = new Set(lines.map((l: { key: string }) => l.key))
+  const { drop } = pitcherStartsOverCap(lines, max)
+  const takeOut = new Map<string, Record<string, number>>()
+  for (const i of drop) {
+    const l = lines[i]
+    const acc = takeOut.get(l.key) ?? {}
+    for (const [k, v] of Object.entries(l.stats)) if (MLB_PITCHING_STAT_KEYS.has(k) && typeof v === 'number') acc[k] = (acc[k] ?? 0) + v
+    takeOut.set(l.key, acc)
+  }
+  return {
+    needsDaily: (p, weekStats) => typeof weekStats.gs === 'number' && weekStats.gs > 0 && !hasDaily.has(key(p)),
+    apply: (p, row) => {
+      const out = takeOut.get(key(p))
+      return out ? { ...row, stats: subtractDayLine((row.stats ?? {}) as Record<string, number>, out) } : row
+    },
   }
 }
 

@@ -355,7 +355,7 @@ export function GuillotineRulesPage({
   const endgameHelp = ENDGAME_OPTIONS.find((o) => o.value === rules.endgame)?.help
   const releaseHelp = RELEASE_OPTIONS.find((o) => o.value === rules.rosterReleaseTiming)?.help
   const faabHelp = `${FAAB_ON_CHOP_OPTIONS.find((o) => o.value === rules.faabOnChop)?.help ?? ''}${movesChoppedFaab(rules.faabOnChop) && faabPercent < 100 ? ` ${100 - faabPercent}% of it leaves with the chopped team.` : ''} Only matters if your league uses FAAB bidding.`
-  const week = rules.periodWeeks === 2 ? 'period' : 'week'
+  const week = (rules.periodWeeks ?? 1) > 1 ? 'period' : 'week'
   // Absent from an older server = off. A comeback needs at least one chop before it, so it starts the week after the first.
   const redemption = rules.redemption ?? DEFAULT_REDEMPTION
   const redemptionWeeks = weeks.filter((w) => w > firstWeek)
@@ -484,8 +484,8 @@ export function GuillotineRulesPage({
             help={
               view.endgameLocked
                 ? 'Fixed for this season: the first chop has happened.'
-                : rules.periodWeeks === 2
-                  ? `Each period is two weeks: both weeks' scores are added and the lowest total is chopped at the end of the second week (weeks ${firstWeek + 1}, ${firstWeek + 3}, ${firstWeek + 5}…).`
+                : (rules.periodWeeks ?? 1) > 1
+                  ? periodHelp(rules.periodWeeks ?? 1, firstWeek)
                   : 'One chop at the end of every week.'
             }
           >
@@ -493,11 +493,16 @@ export function GuillotineRulesPage({
               className={inputClass}
               value={rules.periodWeeks ?? 1}
               disabled={view.endgameLocked}
-              onChange={(e) => update({ periodWeeks: Number(e.target.value) === 2 ? 2 : 1 })}
+              onChange={(e) => {
+                const n = Number(e.target.value)
+                update({ periodWeeks: n === 2 || n === 3 || n === 4 ? n : 1 })
+              }}
               data-testid="guillotine-rules-period-weeks"
             >
               <option value={1}>One week</option>
               <option value={2}>Two weeks</option>
+              <option value={3}>Three weeks</option>
+              <option value={4}>Four weeks</option>
             </select>
           </Field>
         )}
@@ -535,7 +540,7 @@ export function GuillotineRulesPage({
               view.endgameLocked
                 ? 'Fixed for this season: the first chop has happened.'
                 : (rules.chopScoring ?? 'points') === 'roto'
-                  ? `Roto: each ${rules.periodWeeks === 2 ? 'period' : 'week'}, the teams still alive are ranked in every category${view.rotoChopCategories?.length ? ` (${view.rotoChopCategories.join(' · ')})` : ''}. Best in a category earns the most points; the lowest roto total is chopped.`
+                  ? `Roto: each ${(rules.periodWeeks ?? 1) > 1 ? 'period' : 'week'}, the teams still alive are ranked in every category${view.rotoChopCategories?.length ? ` (${view.rotoChopCategories.join(' · ')})` : ''}. Best in a category earns the most points; the lowest roto total is chopped.`
                   : 'Fantasy points: the lowest score is chopped.'
             }
           >
@@ -1248,4 +1253,13 @@ function Toggle({ label, help, helpTestId, paid, checked, disabled, onChange, te
       <input type="checkbox" className="h-5 w-5" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} data-testid={testId} />
     </label>
   )
+}
+
+const PERIOD_WORD: Record<number, string> = { 2: 'two', 3: 'three', 4: 'four' }
+
+/** "Each period is three weeks: … chopped at the end of the last week (weeks 3, 6, 9…)." */
+export function periodHelp(periodWeeks: number, firstWeek: number): string {
+  const n = Math.max(2, periodWeeks)
+  const chopWeeks = [0, 1, 2].map((i) => firstWeek + n - 1 + i * n).join(', ')
+  return `Each period is ${PERIOD_WORD[n] ?? n} weeks: every week's score is added and the lowest total is chopped at the end of the last week (weeks ${chopWeeks}…).`
 }

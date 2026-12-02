@@ -36,6 +36,13 @@ const m = vi.hoisted(() => ({
   recordBaseline: vi.fn(),
   retryFaab: vi.fn(async () => 0),
   trackStuck: vi.fn(async () => 'tracking'),
+  rotoCats: vi.fn((): string[] | null => null),
+  rotoTotals: vi.fn(),
+}))
+vi.mock('@/lib/guillotine/rotoChop', async (orig) => ({
+  ...(await orig<typeof import('@/lib/guillotine/rotoChop')>()),
+  rotoChopCategories: () => m.rotoCats(),
+  rotoPeriodTotals: (...a: unknown[]) => m.rotoTotals(...a),
 }))
 vi.mock('@/lib/guillotine/stuckChopEscalation', () => ({ trackStuckChop: m.trackStuck }))
 vi.mock('@/lib/guillotine/faabOnChopApply', () => ({ retryPendingFaabPayouts: m.retryFaab }))
@@ -136,7 +143,10 @@ function arrange(overrides: { lastChopWeek?: number | null; active?: typeof SEAS
 const run = (currentFantasyWeek = 4, deps = {}) =>
   runNativeGuillotineWeek({ seasonId: 's1', currentFantasyWeek }, { now: () => NOW, ...deps })
 
-beforeEach(() => vi.clearAllMocks())
+beforeEach(() => {
+  vi.clearAllMocks()
+  m.rotoCats.mockReturnValue(null)
+})
 
 describe('runNativeGuillotineWeek', () => {
   it('chops the lowest survivor of the next finished week, in the engine’s own id space', async () => {
@@ -209,6 +219,32 @@ describe('runNativeGuillotineWeek', () => {
     expect(rows.find((r) => r.rosterId === 'R-c')).not.toHaveProperty('previousPeriodPoints')
   })
 
+  it('🛑 a roto chop hands the tiebreak no bench FANTASY points, and season totals on one scale (2026-12-02)', async () => {
+    arrange()
+    m.rotoCats.mockReturnValue(['PTS', 'REB'])
+    m.rotoTotals.mockReturnValue(new Map([['rr-a', { total: 6 }], ['rr-b', { total: 3 }], ['rr-c', { total: 3 }]]))
+    // Week 2 ranked four teams; this week ranks three.
+    db.guillotinePeriodScore.findMany.mockResolvedValue([
+      { rosterId: 'R-a', periodPoints: 8, weekOrPeriod: 2 },
+      { rosterId: 'R-b', periodPoints: 4, weekOrPeriod: 2 },
+      { rosterId: 'R-c', periodPoints: 6, weekOrPeriod: 2 },
+      { rosterId: 'R-gone', periodPoints: 2, weekOrPeriod: 2 },
+    ])
+    m.scoreRosterForWeek.mockImplementation(async ({ rosterId }: { rosterId: string }) => ({ points: 90, benchPoints: rosterId === 'rr-b' ? 40 : 1, statTotals: {} }))
+
+    await run()
+
+    const rows = m.runElimination.mock.calls[0]![0].periodScores as Array<Record<string, number>>
+    for (const r of rows) expect(r).not.toHaveProperty('benchPoints')
+    const byId = Object.fromEntries(rows.map((r) => [r.rosterId, r]))
+    // R-b and R-c tie on this week's roto total (3); week 2 separates them on one scale: 4/4 + 3/3 vs 6/4 + 3/3.
+    expect(byId['R-b']!.seasonPointsCumul).toBe(2)
+    expect(byId['R-c']!.seasonPointsCumul).toBe(2.5)
+    // What is saved and shown stays the plain sum of roto totals.
+    const saved = m.savePeriodScores.mock.calls[0]![0].scores as Array<Record<string, number>>
+    expect(saved.find((r) => r.rosterId === 'R-b')!.seasonPointsCumul).toBe(7)
+  })
+
   it('a league with no owner is chopped but not announced (a chat post needs a real author)', async () => {
     arrange()
     db.league.findUnique.mockResolvedValue({ userId: null })
@@ -268,6 +304,30 @@ describe('runNativeGuillotineWeek', () => {
     const syncWeekStats = vi.fn(async () => undefined)
     expect((await run(4, { syncWeekStats })).outcome).toBe('chopped')
     expect(syncWeekStats).toHaveBeenCalledWith({ seasonId: 's1', week: 3 })
+    // A fetch that reported nothing proves nothing: the floor stays absolute.
+    expect(m.finalizeRedraftWeek).toHaveBeenNthCalledWith(2, { seasonId: 's1', week: 3, allowProvenNonAppearanceBelowFloor: false })
+  })
+
+  it('🛑 a fresh fetch that returned lines lets the retry excuse starters who provably did not play', async () => {
+    arrange()
+    m.finalizeRedraftWeek
+      .mockResolvedValueOnce({ refusal: 'stat_coverage_below_floor', slate: null })
+      .mockResolvedValueOnce({ refusal: null, finalized: true, slate: { lastStartTime: LAST_KICKOFF } })
+    const syncWeekStats = vi.fn(async () => ({ providerRows: 41, rateLimited: false }))
+    expect((await run(4, { syncWeekStats })).outcome).toBe('chopped')
+    expect(m.finalizeRedraftWeek).toHaveBeenNthCalledWith(2, { seasonId: 's1', week: 3, allowProvenNonAppearanceBelowFloor: true })
+  })
+
+  it('a rate-limited or empty fetch never excuses a missing starter', async () => {
+    for (const reply of [{ providerRows: 41, rateLimited: true }, { providerRows: 0 }]) {
+      arrange()
+      m.finalizeRedraftWeek.mockReset()
+      m.finalizeRedraftWeek.mockResolvedValue({ refusal: 'stat_coverage_below_floor', slate: null })
+      const r = await run(4, { syncWeekStats: vi.fn(async () => reply) })
+      expect(r).toMatchObject({ outcome: 'waiting', week: 3, reason: 'stat_coverage_below_floor' })
+      expect(m.finalizeRedraftWeek).toHaveBeenNthCalledWith(2, { seasonId: 's1', week: 3, allowProvenNonAppearanceBelowFloor: false })
+      expect(m.runElimination).not.toHaveBeenCalled()
+    }
   })
 
   it('🛑 a game missing its box score is backfilled once, and while it stays missing nobody is chopped', async () => {
@@ -344,6 +404,13 @@ describe('runNativeGuillotineWeek', () => {
       expect((await run(4, { syncWeekStats })).outcome).toBe('chopped')
       expect(syncWeekStats).toHaveBeenCalledWith({ seasonId: 's1', week: 3 })
       expect(order.slice(0, 4)).toEqual(['seal', 'sync', 'seal', 'score'])
+    })
+
+    it('the re-seal after a refresh that returned lines may excuse proven non-appearances', async () => {
+      arrange()
+      const r = await run(4, { syncWeekStats: vi.fn(async () => ({ providerRows: 12 })) })
+      expect(r.outcome).toBe('chopped')
+      expect(m.finalizeRedraftWeek).toHaveBeenNthCalledWith(2, { seasonId: 's1', week: 3, allowProvenNonAppearanceBelowFloor: true })
     })
 
     it('waits instead of chopping when the refreshed week will not re-seal', async () => {

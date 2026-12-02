@@ -221,10 +221,10 @@ describe('League Setup, redraft: a setting whose parent is off is shown but cann
 })
 
 describe('Commissioner Tools, redraft (Sleeper layout, step 4a)', () => {
-  it('shows the tools in Sleeper’s order, then what only AllFantasy has', () => {
+  it('Needs you first, then the tools in Sleeper’s order, then what only AllFantasy has', () => {
     const { container } = render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} inlineEditor={editor().api} initialTab="hub" />)
     const order = Array.from(container.querySelectorAll('section.af-lsh-card[id]')).map((el) => el.id.replace('af-lsh-', ''))
-    expect(order.slice(0, 6)).toEqual(['schedule', 'members', 'waiverrun', 'draftreset', 'needs', 'afcommish'])
+    expect(order.slice(0, 6)).toEqual(['needs', 'schedule', 'members', 'waiverrun', 'draftreset', 'afcommish'])
     // The matchup editor and the member tools are ON the page, not links to them.
     expect(screen.getByTestId('hub-schedule-tools')).toBeTruthy()
     expect(screen.getByTestId('cmt-reset-draft')).toBeTruthy()
@@ -236,10 +236,58 @@ describe('Commissioner Tools, redraft (Sleeper layout, step 4a)', () => {
     expect(container.querySelector('[data-testid="hub-dues"]')).toBeTruthy()
   })
 
-  it('other formats keep their Commissioner Hub', () => {
-    render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} initialTab="hub" />)
-    expect(screen.getByTestId('hub-edit-lineups')).toBeTruthy()
-    expect(screen.getByTestId('league-settings-hub-commissioner').getAttribute('data-layout')).toBeNull()
+  // One layout for every league (2026-12-02): only the format's own card differs, never the order or the look.
+  const cardOrder = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll('section.af-lsh-card[id]')).map((el) => el.id.replace('af-lsh-', ''))
+  const health = <section className="af-lsh-card" id="af-lsh-health" />
+
+  it('every native format, with or without the in-place editor, draws the same cards in the same order', () => {
+    const base = ['health', 'needs', 'schedule', 'members', 'waiverrun', 'draftreset', 'afcommish', 'rivalry', 'storyline']
+    for (const [kind, extra] of [['redraft', null], ['zombie', 'zombie'], ['survivor', 'survivor'], ['best_ball', null]] as const) {
+      for (const inline of [true, false]) {
+        const { container, unmount } = render(
+          <LeagueSettingsHubView data={makeData(kind, true)} cb={cb()} inlineEditor={inline ? editor().api : undefined} initialTab="hub" slots={{ leagueHealth: health }} />,
+        )
+        expect(screen.getByTestId('league-settings-hub-commissioner').getAttribute('data-layout')).toBe('native')
+        const want = extra ? [...base.slice(0, 6), extra, ...base.slice(6)] : base
+        expect(cardOrder(container), `${kind} inline=${inline}`).toEqual(want)
+        unmount()
+      }
+    }
+  })
+
+  it('Guillotine has no head-to-head games, so no schedule tools and no Rivalry Week; the rest in the same order', () => {
+    const { container } = render(
+      <LeagueSettingsHubView data={makeData('guillotine', true)} cb={cb()} inlineEditor={editor().api} initialTab="hub" slots={{ leagueHealth: health }} />,
+    )
+    expect(cardOrder(container)).toEqual(['health', 'needs', 'members', 'waiverrun', 'draftreset', 'afcommish', 'storyline'])
+    expect(screen.queryByTestId('hub-schedule-tools')).toBeNull()
+    expect(screen.queryByTestId('hub-rivalry-open')).toBeNull()
+  })
+
+  it('an imported league keeps that order: its one-off card, health, Needs you, its host and tabs, Commissioner OS', () => {
+    const { container } = render(
+      <LeagueSettingsHubView
+        data={{ ...makeData('zombie', true), importedFrom: 'Sleeper' }}
+        cb={cb()}
+        initialTab="hub"
+        slots={{
+          importedCommish: <div data-testid="switch" />,
+          leagueHealth: health,
+          importedHost: <section className="af-lsh-card" id="af-lsh-host" />,
+          commissionerOs: <div data-testid="os" />,
+        }}
+      />,
+    )
+    const hub = screen.getByTestId('league-settings-hub-commissioner')
+    expect(hub.getAttribute('data-layout')).toBe('imported')
+    expect(hub.firstElementChild?.getAttribute('data-testid')).toBe('switch')
+    // No Zombie card: the outbreak is tracked by hand on the host, so there is nothing to run here.
+    expect(cardOrder(container)).toEqual(['health', 'needs', 'host', 'tools', 'afcommish'])
+    expect(screen.getByTestId('os')).toBeTruthy()
+    // Nothing on the host's rules opens here.
+    expect(screen.queryByTestId('hub-schedule-tools')).toBeNull()
+    expect(screen.queryByTestId('hub-lock-roster')).toBeNull()
   })
 
   it('Reset Draft runs only once RESET DRAFT is typed', () => {

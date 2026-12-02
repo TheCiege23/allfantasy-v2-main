@@ -1,3 +1,4 @@
+import type { HealthWhy } from '@/lib/league-health/healthMeter'
 /**
  * Redraft broadcast deck (batch A3): the pure mappings behind the redraft Commissioner tab's health
  * panel — score ring, sub-score bars, the season-aware checklist and the managers to check on.
@@ -123,8 +124,12 @@ type CommishHealthScore =
       activeManagers: number | null
       totalManagers: number | null
       sub: HealthSubScores
-      /** Past scores, oldest first. Empty today — nothing stores a score history yet. */
+      /** Past weekly scores, oldest first (lib/league-health/healthMeter `health_history`). */
       history: number[]
+      /** "↑6 since last week": the change from the newest stored point at least 5 days old. */
+      change?: { change: number; days: number } | null
+      /** Each bar's facts (lib/league-health/healthMeter `healthBarFacts`), for its "why". */
+      why?: HealthWhy
     }
   | { available: false; reason: string }
 
@@ -160,6 +165,12 @@ export type CommishHealthSummary = {
    * means "could not tell", not "everyone is active", and the panel must say which.
    */
   managersRead: boolean
+  /**
+   * Format-specific problems the score cannot carry, most urgent first: a Guilly league's stuck chop, an unpaid
+   * chopped team's FAAB, a chopped team still holding players (lib/guillotine/guillotineHealthSignals.ts). Absent or
+   * empty = nothing to flag.
+   */
+  alerts?: Array<{ id: string; text: string; detail: string; href?: string }>
 }
 
 /* ── Managers to check on ────────────────────────────────────────────────────────────────────────── */
@@ -173,6 +184,11 @@ type CommishManagerCard = {
   issues: string[]
   /** Starters left empty (0 when the lineup is full or could not be read): the Settings hub offers "Set their lineup". */
   emptyStarters: number
+  /**
+   * Nudge (AllFantasy leagues): `available` to send one, `sent` within the last day, `unavailable` when the team has
+   * no AllFantasy account to reach. Absent where nudges do not apply (imported leagues).
+   */
+  nudge?: 'available' | 'sent' | 'unavailable'
 }
 
 const DAY_MS = 86_400_000

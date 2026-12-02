@@ -35,6 +35,8 @@ vi.mock('@/lib/guillotine/GuillotineLeagueConfig', () => ({
   upsertGuillotineConfig: (...a: unknown[]) => upsertGuillotineConfig(...a),
 }))
 vi.mock('@/lib/guillotine/guillotineFirstChopWeek', () => ({ hasFirstChopHappened: (...a: unknown[]) => hasFirstChopHappened(...a) }))
+// The league OWNER's plan decides (lib/guillotine/guillotinePaidAccess.ts, tested on its own); here the same gate answers.
+vi.mock('@/lib/guillotine/guillotinePaidAccess', () => ({ leagueHasPaidGuillotineRules: async () => Boolean((await evaluateUserFeatureAccess('owner', 'commissioner_automation'))?.allowed) }))
 vi.mock('@/lib/subscription/FeatureGateService', () => ({
   FeatureGateService: class {
     evaluateUserFeatureAccess = (...a: unknown[]) => evaluateUserFeatureAccess(...a)

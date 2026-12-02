@@ -1042,6 +1042,12 @@ const ES: Record<string, string> = {
   'Show more': 'Ver más',
   'Show less': 'Ver menos',
   'Season controls': 'Controles de la temporada',
+  // The Commissioner Hub's tools in place, for every league since the one-layout pass (2026-12-02).
+  'Schedule and Line-ups': 'Calendario y alineaciones',
+  'Randomize the season, or set who plays whom in any week.': 'Sortea la temporada o decide quién juega contra quién en cualquier semana.',
+  'Member Settings': 'Ajustes de miembros',
+  'Pick a team: lock its roster, edit its lineup and record, add or drop players.': 'Elige un equipo: bloquea su plantilla, edita su alineación y su récord, agrega o suelta jugadores.',
+  'Tools only AllFantasy has.': 'Herramientas que solo tiene AllFantasy.',
   'Lineups, locks, members and points, for any team.': 'Alineaciones, bloqueos, miembros y puntos, para cualquier equipo.',
   'Edit lineups and records': 'Editar alineaciones y récords',
   'Set any team’s lineup, then rescore the week.': 'Pon la alineación de cualquier equipo y vuelve a puntuar la semana.',

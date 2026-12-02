@@ -67,13 +67,30 @@ export type NativeGuillotineResult = {
 
 export type NativeGuillotineDeps = {
   now?: () => Date
-  /** Refills a past week's stats when the finalizer refuses it for coverage (same as the sweep). */
+  /**
+   * Refills a past week's stats when the finalizer refuses it for coverage (same as the sweep).
+   * Return what the provider sent, as the sweep's callback does: `providerRows > 0` (and not rate
+   * limited) is what lets the finalizer close a week whose only missing starters provably did not play.
+   */
   syncWeekStats?: (args: { seasonId: string; week: number }) => Promise<unknown>
   /** The week after the league's draft (./draftWeekFloor.ts); injectable for tests. */
   firstChopWeekAfterDraft?: typeof firstChopWeekAfterDraft
 }
 
 const LOCK_TTL_MS = 5 * 60 * 1000
+
+/**
+ * 🛑 THE SAME GATE `finalizeWeekWithRefresh` USES FOR A HEAD-TO-HEAD WEEK, AND THE GUILLOTINE PATH
+ * HAD LEFT IT OUT. Without it the 80% coverage floor is absolute here: a league where more than a
+ * fifth of the starters sit out (injured, inactive, an eliminated-in-spirit manager's stale lineup)
+ * refuses that week forever and nobody is ever chopped. The finalizer still checks each missing
+ * starter against `weekStatEvidence.ts` before writing a zero, so a game the feed never sent keeps
+ * the week open — only a fresh fetch that actually returned lines for this league may unlock it.
+ */
+function freshFetchProvesNonAppearance(sync: unknown): boolean {
+  const s = sync as { providerRows?: unknown; rateLimited?: unknown } | null | undefined
+  return typeof s?.providerRows === 'number' && s.providerRows > 0 && s.rateLimited !== true
+}
 
 /**
  * One week of a native Guilly league (see `runNativeGuillotineWeekOnce`), then the stuck-chop watch
@@ -192,8 +209,12 @@ async function runNativeGuillotineWeekOnce(
     sealed = await finalizeRedraftWeek({ seasonId: season.id, week: w })
     const backfillable = ['stat_coverage_below_floor', 'game_stats_missing', 'game_stats_missing_escalated'].includes(String(sealed.refusal))
     if (backfillable && deps.syncWeekStats) {
-      await deps.syncWeekStats({ seasonId: season.id, week: w })
-      sealed = await finalizeRedraftWeek({ seasonId: season.id, week: w })
+      const backfill = await deps.syncWeekStats({ seasonId: season.id, week: w })
+      sealed = await finalizeRedraftWeek({
+        seasonId: season.id,
+        week: w,
+        allowProvenNonAppearanceBelowFloor: freshFetchProvesNonAppearance(backfill),
+      })
     }
     if (sealed.refusal) return { ...base, outcome: 'waiting', week, reason: sealed.refusal }
   }
@@ -270,14 +291,19 @@ async function runNativeGuillotineWeekOnce(
     if (config.correctionWindow !== 'immediate' && deps.syncWeekStats) {
       for (const w of periodWeekList) {
         let refreshed = false
+        let refresh: unknown
         try {
-          await deps.syncWeekStats({ seasonId: season.id, week: w })
+          refresh = await deps.syncWeekStats({ seasonId: season.id, week: w })
           refreshed = true
         } catch (error) {
           console.error('[native-guillotine] pre-chop stat refresh failed; chopping on the sealed stats', { seasonId: season.id, week: w, error })
         }
         if (refreshed) {
-          const resealed = await finalizeRedraftWeek({ seasonId: season.id, week: w })
+          const resealed = await finalizeRedraftWeek({
+            seasonId: season.id,
+            week: w,
+            allowProvenNonAppearanceBelowFloor: freshFetchProvesNonAppearance(refresh),
+          })
           if (resealed.refusal) return { ...base, outcome: 'waiting', week, reason: `pre_chop_refresh:${resealed.refusal}` }
         }
       }
@@ -390,11 +416,19 @@ async function runNativeGuillotineWeekOnce(
         rosterId,
         periodPoints,
         seasonPointsCumul: Math.round(((cumulBefore.get(rosterId) ?? 0) + periodPoints) * 100) / 100,
-        ...(benchPoints.has(r.id) ? { benchPoints: benchPoints.get(r.id) } : {}),
+        // A roto chop has no bench in its own unit: bench FANTASY points would break a tie between roto totals.
+        ...(!rotoCategories && benchPoints.has(r.id) ? { benchPoints: benchPoints.get(r.id) } : {}),
         ...(lastWeek.has(rosterId) ? { previousPeriodPoints: lastWeek.get(rosterId) } : {}),
       }
     })
     await savePeriodScores({ leagueId: season.leagueId, weekOrPeriod: week, season: season.season, scores: periodScores })
+    /*
+     * 🛑 A ROTO SEASON TOTAL IS NOT A SUM OF ROTO TOTALS (2026-12-02). A period's roto total is out of the field
+     * that period (12 teams rank 1-12, eight teams 1-8), so a plain sum rewards having survived bigger weeks,
+     * not having played better. For the tiebreak each period counts as its total over that period's field
+     * size, which puts every period on one scale. What is saved and shown stays the plain sum.
+     */
+    const tiebreakScores = rotoCategories ? withRotoSeasonTiebreak(periodScores, previous, week) : periodScores
     /*
      * The stat-correction baseline (./statCorrectionHandler.ts): the exact numbers this chop is decided
      * on, per player, while every roster — the one about to be chopped included — still holds them. A
@@ -443,7 +477,7 @@ async function runNativeGuillotineWeekOnce(
       weekOrPeriod: week,
       season: season.season,
       periodEndedAt,
-      periodScores,
+      periodScores: tiebreakScores,
       skipChat: !owner?.userId,
       systemUserId: owner?.userId ?? undefined,
     })
@@ -501,4 +535,24 @@ async function lastKickoff(
   if (!WEEK_KEYED_SPORTS.includes(sport)) return null
   const slate = await readWeekSlate(prisma as never, { sport, season: season.season, week, seasonType: 'regular', now })
   return slate.lastStartTime
+}
+
+/**
+ * Roto period scores with `seasonPointsCumul` on one scale for the `season_points` tiebreak: each period's roto
+ * total divided by the number of teams ranked that period (see the note where it is called). Exported for tests.
+ */
+export function withRotoSeasonTiebreak<T extends { rosterId: string; periodPoints: number; seasonPointsCumul: number }>(
+  scores: readonly T[],
+  previous: ReadonlyArray<{ rosterId: string; periodPoints: number; weekOrPeriod: number }>,
+  week: number,
+): T[] {
+  const fieldSize = new Map<number, number>()
+  for (const p of previous) fieldSize.set(p.weekOrPeriod, (fieldSize.get(p.weekOrPeriod) ?? 0) + 1)
+  const before = new Map<string, number>()
+  for (const p of previous) {
+    if (p.weekOrPeriod >= week) continue
+    before.set(p.rosterId, (before.get(p.rosterId) ?? 0) + p.periodPoints / Math.max(1, fieldSize.get(p.weekOrPeriod) ?? 1))
+  }
+  const n = Math.max(1, scores.length)
+  return scores.map((s) => ({ ...s, seasonPointsCumul: Math.round(((before.get(s.rosterId) ?? 0) + s.periodPoints / n) * 10000) / 10000 }))
 }

@@ -1280,14 +1280,15 @@ describe('POST /api/league/create sport defaults integration', () => {
     }
   }, 60000)
 
-  it('supports next paths: guillotine+linear and survivor+auction', async () => {
+  // Guilly has every redraft draft type except linear (owner, 2026-12-02), so its path here is auction.
+  it('supports next paths: guillotine+auction and survivor+auction', async () => {
     const { POST } = await import('@/app/api/league/create/route')
 
     const cases = [
       {
         sport: 'NFL',
         leagueType: 'guillotine',
-        draftType: 'linear',
+        draftType: 'auction',
         isDynasty: false,
         assert: (payload: any) => {
           expect(payload.isDynasty).toBe(false)
@@ -1296,8 +1297,8 @@ describe('POST /api/league/create sport defaults integration', () => {
             expect.objectContaining({
               league_type: 'guillotine',
               format_id: 'guillotine',
-              draft_type: 'linear',
-              requested_draft_type: 'linear',
+              draft_type: 'auction',
+              requested_draft_type: 'auction',
             })
           )
         },

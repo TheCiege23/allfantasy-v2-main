@@ -10,7 +10,7 @@ import {
   type HubCallbacks,
   type HubViewData,
 } from '@/components/league-settings/hub/LeagueSettingsHubView'
-import { ImportedCommissionerExtras } from '@/components/league-settings/hub/CommissionerHubExtras'
+import { CommissionerOsRow, ImportedHostCard, ImportedLeagueHealth, ImportedSwitchSlot } from '@/components/league-settings/hub/CommissionerHubExtras'
 import { resolveSourceLink } from '@/lib/league-links/sourceLinkResolver'
 import { buildDraftGroups, buildGeneralGroups, buildNotificationGroups, buildTypeRuleGroups, buildWaiverGroups } from '@/lib/league-settings-hub/hubModel'
 
@@ -105,24 +105,43 @@ describe('an imported league gets a Commissioner Hub tab when the league page br
   })
 })
 
-describe('the imported extras', () => {
-  const props = { leagueId: 'L1', leagueName: 'AFC Dreaming!', platform: 'sleeper', sourceLeagueId: '1180000000000000000', season: 2026 }
+describe('the imported pieces (2026-12-02: each in the same place as a native league\u2019s)', () => {
+  const props = { leagueName: 'AFC Dreaming!', platform: 'sleeper', sourceLeagueId: '1180000000000000000', season: 2026 }
 
-  it('the switch to AllFantasy, the host league in a new tab, and league health', () => {
-    render(<ImportedCommissionerExtras {...props} isOwner={false} />)
+  it('the switch to AllFantasy', () => {
+    render(<ImportedSwitchSlot leagueId="L1" />)
     expect(screen.getByTestId('switch-card')).toBeTruthy()
+  })
+
+  it('the host league, in a new tab', () => {
+    render(<ImportedHostCard {...props} />)
     const host = screen.getByTestId('hub-open-host')
     expect(host.getAttribute('href')).toBe(resolveSourceLink(props)!.href)
     expect(host.getAttribute('target')).toBe('_blank')
     expect(host.getAttribute('rel')).toBe('noopener noreferrer')
-    // The same health meter as an AllFantasy league, in its imported mode (2026-12-02); not the Sleeper-only pulse.
-    expect(screen.getByTestId('health-card').getAttribute('data-imported')).toBe('true')
-    expect(screen.queryByText('Commissioner OS')).toBeNull()
   })
 
-  it('Commissioner OS for the owner', () => {
-    render(<ImportedCommissionerExtras {...props} isOwner />)
+  it('the same health meter as an AllFantasy league, in its imported mode; not the Sleeper-only pulse', () => {
+    render(<ImportedLeagueHealth leagueId="L1" />)
+    expect(screen.getByTestId('health-card').getAttribute('data-imported')).toBe('true')
+  })
+
+  it('Commissioner OS, as a row', () => {
+    render(<CommissionerOsRow leagueId="L1" />)
     expect(screen.getByText('Commissioner OS')).toBeTruthy()
+  })
+})
+
+describe('Needs you, for an imported league too (2026-12-02)', () => {
+  const hub = readFileSync(resolve(__dirname, '../../components/league-settings/hub/LeagueSettingsHub.tsx'), 'utf8')
+  it('asks for the queue for every commissioner, not only an AllFantasy league\u2019s', () => {
+    // The queue (lib/core-app/commissioner/tasks.ts) was built for imported leagues all along — the stale-sync
+    // re-sync, host issues, deadlines — and the hub never asked for it, so the card said it could not load.
+    const at = hub.indexOf('/commissioner-hub?lang=')
+    expect(at).toBeGreaterThan(0)
+    const gate = hub.slice(hub.lastIndexOf('useEffect(() => {', at), at)
+    expect(gate).toMatch(/if \(!\(payload && canEdit\)\) \{/)
+    expect(gate).not.toMatch(/canEdit && native\)\)/)
   })
 })
 
@@ -131,10 +150,15 @@ describe('the league page', () => {
   it('🛑 no longer draws the old imported-league Commissioner screen', () => {
     expect(src).not.toMatch(/<CommissionerOperationsWorkspace/)
   })
-  it('gives a native league the undo card and league health, and an imported league its extras', () => {
+  it('gives a native league the undo card, its week\u2019s jobs and league health, and an imported league its pieces', () => {
     expect(src).toMatch(/nativeUndo: <NativeCommissionerExtras leagueId=\{leagueId\} \/>,/)
+    expect(src).toMatch(/weeklyJobs: <WeeklyJobs leagueId=\{leagueId\}/)
     expect(src).toMatch(/leagueHealth: \(\s*<NativeLeagueHealth\s+league=\{selectedLeague\}\s+leagueId=\{leagueId\}\s+onOpenTab=\{onSelectTab\}\s+onOpenSettings=/)
-    expect(src).toMatch(/importedCommish: \(\s*<ImportedCommissionerExtras/)
+    expect(src).toMatch(/importedCommish: <ImportedSwitchSlot leagueId=\{leagueId\} \/>,/)
+    expect(src).toMatch(/importedHost: \(\s*<ImportedHostCard/)
+    expect(src).toMatch(/leagueHealth: <ImportedLeagueHealth leagueId=\{leagueId\}/)
+    // Commissioner OS for the owner, native or imported.
+    expect(src.match(/\.\.\.\(isOwner \? \{ commissionerOs: <CommissionerOsRow leagueId=\{leagueId\} \/> \} : \{\}\)/g)?.length).toBe(2)
   })
   it('native leagues show the undo card first on the Commissioner Hub', () => {
     render(<LeagueSettingsHubView data={makeData(null)} cb={cb()} initialTab="hub" slots={{ nativeUndo: <div data-testid="native-undo" /> }} />)
