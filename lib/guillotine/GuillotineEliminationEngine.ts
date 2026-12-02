@@ -589,6 +589,25 @@ async function runEliminationLocked(input: RunEliminationInput): Promise<Guillot
 
   await settleFaabAfterChop(input.leagueId, seasonId, input.season, input.weekOrPeriod)
 
+  /*
+   * Chop night (2026-12-02): how close it was — the chopped team nearest the line against the lowest team that
+   * survived, the same pair the audit's `marginBelowSafe` measures — for the chat post and every member's alert.
+   */
+  const lineRosterId = [...evalResult.scores].sort((a, b) => a.periodPoints - b.periodPoints).find((s) => !chopSet.has(s.rosterId))?.rosterId ?? null
+  const closestChopped = Math.max(...evalResult.scores.filter((s) => chopSet.has(s.rosterId)).map((s) => s.periodPoints))
+  const revealNames = await Promise.resolve()
+    .then(() => getDisplayNamesForRosters(input.leagueId, lineRosterId ? [...choppedRosterIds, lineRosterId] : choppedRosterIds))
+    .catch(() => ({}) as Record<string, string>)
+  // A survivor with no name on file is not announced as "Unknown manager" to the whole league.
+  const lineName = lineRosterId ? revealNames?.[lineRosterId] : undefined
+  const chopLine =
+    lineRosterId && Number.isFinite(closestChopped)
+      ? {
+          margin: Math.round((chopLineScore - closestChopped) * 10) / 10,
+          survivorName: lineName && lineName !== UNKNOWN_MANAGER_NAME ? lineName : 'the lowest team left',
+        }
+      : null
+
   if (!input.skipChat && input.systemUserId) {
     // Best-effort. The chop is already recorded; an announcement that fails must not turn a completed
     // elimination into a failed one — the caller would retry a week that has already been chopped.
@@ -599,6 +618,8 @@ async function runEliminationLocked(input: RunEliminationInput): Promise<Guillot
         choppedRosterIds,
         displayNames: await getDisplayNamesForRosters(input.leagueId, choppedRosterIds),
         userId: input.systemUserId,
+        season: input.season,
+        line: chopLine,
       })
     } catch {
       /* the league goes unannounced this week; the chop stands */
@@ -637,6 +658,7 @@ async function runEliminationLocked(input: RunEliminationInput): Promise<Guillot
       // From week N on, chopped players are free agents at once (./freeAgencyFromWeek.ts): the alert says so.
       rosterReleaseTiming: effectiveReleaseTiming(config.rosterReleaseTiming, readFreeAgencyFromWeek(endgameLeague?.settings), input.weekOrPeriod),
       periodWeeks: readPeriodWeeks(endgameLeague?.settings),
+      line: chopLine,
     })
   } catch (e) {
     console.warn('[guillotine] chop alerts not sent; the chop stands', e instanceof Error ? e.message : 'unknown error')

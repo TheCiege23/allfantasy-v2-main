@@ -48,6 +48,8 @@ export type SettingsSubPageId =
   | 'survivor-tribes'
   | 'zombie-rules'
   | 'zombie-tools'
+  | 'my-team'
+  | 'invite'
   | 'survivor-rules'
   /** Head commissioner only: delete the league for everyone (name confirmation). Was buried under Lineups, locks & schedule. */
   | 'delete-league'

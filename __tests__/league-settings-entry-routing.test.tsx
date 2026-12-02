@@ -71,7 +71,13 @@ describe('resolveLegacySettingsPanel: old settings entries → the League Settin
     for (const id of SETTINGS_SUB_PAGE_IDS) expect(resolveLegacySettingsPanel(id)).toBe(id)
   })
 
-  it.each(['my-team', 'invite', 'notifications', 'co-owners', 'commish-note', 'draft-results', 'audit-log', 'ai-trade', 'idp_roster', 'discord-sync'])(
+  // Your team and the invite sheet open on the Settings page now, in their cards (2026-12-02).
+  it('my-team and invite open on the Settings page: My Settings and Members', () => {
+    expect(resolveLegacySettingsPanel('my-team')).toBe('my-team')
+    expect(resolveLegacySettingsPanel('invite')).toBe('invite')
+  })
+
+  it.each(['notifications', 'co-owners', 'commish-note', 'draft-results', 'audit-log', 'ai-trade', 'idp_roster', 'discord-sync'])(
     '%s is not a league setting: undefined keeps the old panel',
     (panel) => {
       expect(resolveLegacySettingsPanel(panel)).toBeUndefined()

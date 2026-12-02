@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import type { SubPanelContext } from '@/app/league/[leagueId]/components/LeagueSettingsSubPanels'
+import { SettingsSubPanelBody, type SubPanelContext } from '@/app/league/[leagueId]/components/LeagueSettingsSubPanels'
 import { readSavedLeagueOverrides } from '@/lib/league-settings/savedLeagueOverrides'
 import { resolveLegacySettingsPanel, settingsPanelView } from '@/lib/league-settings-home/settingsEntryRouting'
 import type { SettingsSubPageId } from '@/lib/league-settings-home/buildLeagueSettingsHome'
@@ -60,8 +60,13 @@ const INLINE_SUB_PAGES: ReadonlySet<SettingsSubPageId> = new Set<SettingsSubPage
   'survivor-tribes',
   'zombie-rules',
   'zombie-tools',
+  'my-team',
+  'invite',
   'survivor-rules',
 ])
+
+/** Sub-pages a member who is not a commissioner may open. */
+const MEMBER_SUB_PAGES: ReadonlySet<SettingsSubPageId> = new Set<SettingsSubPageId>(['previous-leagues', 'my-team', 'invite'])
 
 /** The sub-page a hub panel id opens in place, or null when it keeps its old route (a modal, a format page). */
 export function inlineSubPageFor(panel: string): SettingsSubPageId | null {
@@ -108,7 +113,8 @@ export function InlineSettingsEditor({ ctx, panel: rawPanel }: { ctx: SubPanelCo
     [ctx, leagueId, hasAfCommissionerSub, panel],
   )
 
-  if (!id || (!ctx.isCommissioner && id !== 'previous-leagues')) return null
+  // Every member's own: the league's history, their team, and the invite (anyone may bring in a friend).
+  if (!id || (!ctx.isCommissioner && !MEMBER_SUB_PAGES.has(id))) return null
   const view = settingsPanelView(panel)
   let body: ReactNode
   if (id === 'settings-lock') body = <SettingsLockPanel leagueId={leagueId} />
@@ -120,6 +126,10 @@ export function InlineSettingsEditor({ ctx, panel: rawPanel }: { ctx: SubPanelCo
   } else if (id === 'pirate-rules') body = <PirateRulesEditor leagueId={leagueId} />
   else if (id === 'zombie-rules') body = <ZombieRulesEditor leagueId={leagueId} canEdit={ctx.isCommissioner} />
   else if (id === 'zombie-tools') body = <ZombieToolsEditor leagueId={leagueId} canEdit={ctx.isCommissioner} view={view} />
+  else if (id === 'my-team' || id === 'invite') {
+    // The same panels the old settings pop-up drew (team name and avatar; link, QR, email and per-team invites).
+    body = <SettingsSubPanelBody panelId={id} ctx={subCtx} />
+  }
   else if (id === 'survivor-rules') {
     // Survivor's whole rule set (2026-12-02), the screen that lived at /survivor/[id]/settings, drawn in its card.
     body = <SurvivorSettingsScreen leagueId={leagueId} embedded section={view} />

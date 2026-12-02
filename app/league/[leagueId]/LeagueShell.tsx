@@ -3062,6 +3062,8 @@ function LeagueTabRouter({
           importedLeagueCount={importedLeagueCount}
           redraftSport={resolveRedraftIdentity(selectedLeague)?.sport ?? null}
           matchup={leagueRail?.matchups?.[leagueId] ?? null}
+          // A native Guilly league adds #graveyard, the chopped managers' room.
+          guillotine={Boolean(selectedLeague.guillotineMode)}
         />
       )
       return (

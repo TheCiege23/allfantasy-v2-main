@@ -135,6 +135,13 @@ describe('GET /api/leagues/[leagueId]/guillotine/summary — specialty home extr
     expect((await res.json()).home).toBeNull()
   })
 
+  it('says whether the sport plays several games a week (the Chop page’s games-left edge)', async () => {
+    h.config.mockResolvedValue(cfg)
+    expect((await (await call()).json()).config.dailyGames).toBe(false)
+    h.config.mockResolvedValue({ ...cfg, sport: 'NBA' })
+    expect((await (await call()).json()).config.dailyGames).toBe(true)
+  })
+
   it('no config, no extras read', async () => {
     const body = await (await call()).json()
     expect(body.home).toBeNull()
