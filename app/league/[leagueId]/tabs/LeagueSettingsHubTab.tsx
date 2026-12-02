@@ -2,7 +2,7 @@
 
 import { useMemo, type ReactNode } from 'react'
 import type { SubPanelContext } from '@/app/league/[leagueId]/components/LeagueSettingsSubPanels'
-import type { HubDirectEditor, HubInlineEditor, HubTabId } from '@/components/league-settings/hub/LeagueSettingsHubView'
+import type { HubDirectEditor, HubInlineEditor, HubSlots, HubTabId } from '@/components/league-settings/hub/LeagueSettingsHubView'
 import { InlineSettingsEditor, inlineSubPageFor } from '@/components/league-settings/hub/InlineSettingsEditor'
 import type { UserLeague } from '@/app/dashboard/types'
 import { LeagueSettingsHub } from '@/components/league-settings/hub/LeagueSettingsHub'
@@ -25,7 +25,15 @@ export function LeagueSettingsHubTab({
   initialTab,
   sleeperLayout,
   directEditor,
+  extraSlots,
+  onOpenTab,
+  allSettings,
 }: {
+  /** Imported extras / the native undo card, from the league page. */
+  extraSlots?: Pick<HubSlots, 'importedCommish' | 'nativeUndo'>
+  onOpenTab?: (tab: string) => void
+  /** Imported leagues: "All settings" opens the settings modal they keep for the AllFantasy side. */
+  allSettings?: { onOpen: () => void }
   /** Redraft's Sleeper layout; every other AllFantasy league still edits in place, with its own layout. */
   sleeperLayout?: boolean
   /** An editor asked for from outside the hub (header gear, old links), opened in a card at the top of its tab. */
@@ -85,6 +93,9 @@ export function LeagueSettingsHubTab({
         onTabChange={onTabChange}
         sleeperLayout={sleeperLayout}
         directEditor={directEditor}
+        extraSlots={extraSlots}
+        onOpenTab={onOpenTab}
+        advanced={allSettings ? { label: 'All settings', description: 'Discord, dues, the commissioner note, Chimmy and the rest AllFantasy keeps for this league.', onOpen: allSettings.onOpen } : undefined}
       />
     </div>
   )

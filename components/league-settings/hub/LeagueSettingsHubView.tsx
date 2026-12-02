@@ -124,6 +124,13 @@ export type HubViewData = {
 
 /** Live panels the Commissioner Hub embeds; the fetching owner supplies them, a fixture preview may not. */
 export type HubSlots = {
+  /**
+   * Imported league, Commissioner tab (2026-12-02): the switch to AllFantasy, the host link, league health and
+   * Commissioner OS (hub/CommissionerHubExtras). Its presence is what gives an imported league a Commissioner Hub tab.
+   */
+  importedCommish?: ReactNode
+  /** Native league: "Undo the switch to AllFantasy" while that is open (hub/CommissionerHubExtras). */
+  nativeUndo?: ReactNode
   /** Before the draft, for a commissioner: "Set up your league in 5 decisions" (home/HubSetupDecisions). */
   setupDecisions?: ReactNode
   /** Record Book: the league's player pool as a CSV (league-export/PlayerCsvDownload). */
@@ -138,6 +145,8 @@ export type HubSlots = {
 
 export type HubCallbacks = {
   onToggleSetting: (field: string, next: boolean) => void
+  /** Switch the league page to one of its tabs (`trades`, `waivers`…). Optional: without it those rows are links. */
+  onOpenTab?: (tab: string) => void
   /**
    * One setting chosen from its picker (a row's `edit`): saves that one field. Resolves to the
    * server's refusal, or null once saved. Optional: without it the rows stay read-only values.
@@ -279,11 +288,12 @@ const TABS: Array<{ id: HubTabId; label: string; short: string }> = [
 ]
 
 /**
- * The Commissioner Hub tab: commissioners and co-commissioners of an AllFantasy league. An imported
- * league's commissioner tools live on its host platform, and a manager has nothing to run here.
+ * The Commissioner Hub tab: commissioners and co-commissioners. An AllFantasy league always; an imported league
+ * when the page brings its imported extras (the league page does since 2026-12-02: switch to AllFantasy, the host
+ * link, league health). Its rules and rosters still live on the host. A manager has nothing to run here.
  */
-export function showsCommissionerHub(data: Pick<HubViewData, 'canEdit' | 'importedFrom'>): boolean {
-  return data.canEdit && !data.importedFrom
+export function showsCommissionerHub(data: Pick<HubViewData, 'canEdit' | 'importedFrom'>, importedHub = false): boolean {
+  return data.canEdit && (!data.importedFrom || importedHub)
 }
 
 export function LeagueSettingsHubView({
@@ -311,12 +321,15 @@ export function LeagueSettingsHubView({
   initialTab?: HubTabId
   /** Field currently saving — its switch is disabled until the PATCH returns. */
   busyField?: string | null
-  /** /core only: "All settings", a link to the league's full Settings page (the league page itself has none). */
-  advanced?: { label: string; onOpen: () => void }
+  /**
+   * "All settings": /core links to the league's full Settings page; an imported league's page opens the settings
+   * modal it keeps for the AllFantasy side. `description` is the line under it.
+   */
+  advanced?: { label: string; onOpen: () => void; description?: string }
   /** Live panels for the Commissioner Hub tab (Rivalry Week, Storyline). */
   slots?: HubSlots
 }) {
-  const hubAllowed = showsCommissionerHub(data)
+  const hubAllowed = showsCommissionerHub(data, slots?.importedCommish != null)
   const [picked, setTab] = useState<HubTabId>(initialTab)
   // The payload arrives after the first render, so `canEdit` can flip: a hub tab asked for before it
   // is known lands on League Setup until it is.
@@ -482,7 +495,7 @@ export function LeagueSettingsHubView({
                 <span className="af-lsh-nav-icon" aria-hidden><Settings2 size={18} strokeWidth={2} /></span>
                 <span className="af-lsh-row-copy">
                   <span>{t(advanced.label)}</span>
-                  <span>{t('This league’s full Settings page.')}</span>
+                  <span>{t(advanced.description ?? 'This league’s full Settings page.')}</span>
                 </span>
                 <ChevronRight className="af-lsh-nav-chevron" size={18} aria-hidden />
               </button>
@@ -866,7 +879,7 @@ const HUB_SECTIONS = [
   { id: 'storyline', label: 'League Chimmy' },
 ] as const
 
-type HubLink = { label: string; description: string; panel?: string; href?: string; testid: string }
+type HubLink = { label: string; description: string; panel?: string; href?: string; tab?: string; testid: string }
 
 const SEASON_LINKS: HubLink[] = [
   { label: 'Edit lineups and records', description: 'Set any team’s lineup, then rescore the week.', panel: 'commissioner-tools:edit-lineups', testid: 'hub-edit-lineups' },
@@ -931,6 +944,19 @@ export function dynastyToolLinks(leagueId: string): HubLink[] {
   ]
 }
 
+/** An imported league's Commissioner Hub: the league page's own tabs, and the Intelligence Hub. */
+export function IMPORTED_TOOL_LINKS(leagueId: string): HubLink[] {
+  const id = encodeURIComponent(leagueId)
+  return [
+    { label: 'Trade review', description: 'Approve or reject pending trades.', tab: 'trades', href: `/league/${id}?view=trades`, testid: 'hub-tool-trades' },
+    { label: 'Waivers', description: 'Claims, free agents and the waiver order.', tab: 'waivers', href: `/league/${id}?view=waivers`, testid: 'hub-tool-waivers' },
+    { label: 'Draft room', description: 'The draft, and its controls while it runs.', tab: 'draft', href: `/league/${id}?view=draft`, testid: 'hub-tool-draft' },
+    { label: 'Standings & playoffs', description: 'Seeds and the bracket.', tab: 'standings', href: `/league/${id}?view=standings`, testid: 'hub-tool-standings' },
+    { label: 'League chat', description: 'Announcements and messages to the league.', tab: 'league_chat', href: `/league/${id}?view=league_chat`, testid: 'hub-tool-chat' },
+    { label: 'League Intelligence Hub', description: 'How every team is built, and where the league is heading.', href: `/league/${id}/intelligence`, testid: 'hub-tool-intelligence' },
+  ]
+}
+
 const LEAGUE_CHIMMY_LINK: HubLink = { label: 'Chimmy helpers', description: 'Chimmy’s helpers for managers, and what Chimmy watches for you.', panel: 'ai', testid: 'hub-league-chimmy' }
 
 /** A link the AllFantasy option rows already open (same editor) is not listed twice. */
@@ -991,6 +1017,12 @@ const HUB_LINK_ICON: Record<string, LucideIcon> = {
   'hub-dynasty-dispersal': Shuffle,
   'hub-dynasty-war-room': Swords,
   'hub-dynasty-health': HeartPulse,
+  'hub-tool-trades': ArrowLeftRight,
+  'hub-tool-waivers': Users,
+  'hub-tool-draft': ClipboardList,
+  'hub-tool-standings': Trophy,
+  'hub-tool-chat': Sparkles,
+  'hub-tool-intelligence': Activity,
 }
 
 /**
@@ -1015,6 +1047,10 @@ function HubLinks({ links, cb }: { links: HubLink[]; cb: HubCallbacks }) {
             <ChevronRight className="af-lsh-nav-chevron" size={18} aria-hidden />
           </>
         )
+        if (l.tab && cb.onOpenTab) {
+          const tab = l.tab
+          return <button key={l.testid} type="button" className="af-lsh-row af-lsh-nav" onClick={() => cb.onOpenTab?.(tab)} data-testid={l.testid}>{body}</button>
+        }
         return l.href ? (
           <a key={l.testid} className="af-lsh-row af-lsh-nav" href={l.href} data-testid={l.testid}>{body}</a>
         ) : (
@@ -1178,6 +1214,17 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
   // Redraft's Sleeper layout (owner, 2026-11-28, step 4a): the tools themselves, in Sleeper's order, rather than a
   // list of links to them — Schedule and Line-ups, Member Settings, Draft — then everything only AllFantasy has.
   const sleeperLayout = useContext(HubSleeperLayout) && !data.importedFrom
+  // Imported league (2026-12-02): its own extras, then the league page's tabs as rows. Rules stay on the host.
+  if (data.importedFrom) {
+    return (
+      <div data-testid="league-settings-hub-commissioner" data-layout="imported" style={{ display: 'contents' }}>
+        {slots?.importedCommish ?? null}
+        <Card id="tools" title="League tools" sub="Review trades and waivers, run the draft and talk to the league.">
+          <HubLinks links={IMPORTED_TOOL_LINKS(data.leagueId)} cb={cb} />
+        </Card>
+      </div>
+    )
+  }
   const dynastyCard = data.dynastyTools ? (
     <Card id="dynasty" fold={sleeperLayout ? undefined : 'closed'} title="Dynasty tools" sub="Extra drafts, the War Room and league health.">
       <HubLinks links={dynastyToolLinks(data.leagueId)} cb={cb} />
@@ -1209,6 +1256,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
   if (sleeperLayout) {
     return (
       <div data-testid="league-settings-hub-commissioner" data-layout="sleeper" style={{ display: 'contents' }}>
+        {slots?.nativeUndo ?? null}
         {slots?.setupDecisions ?? null}
         <Card id="schedule" title="Schedule and Line-ups" sub="Randomize the season, or set who plays whom in any week.">
           <div className="af-lsh-card-body" data-testid="hub-schedule-tools">
@@ -1255,6 +1303,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
         </Card>
       ) : null}
       {groupOpen && data.connected ? <ConnectedLeaguesDialog group={data.connected} cb={cb} onClose={() => setGroupOpen(false)} /> : null}
+      {slots?.nativeUndo ?? null}
       {slots?.setupDecisions ?? null}
       <Card id="needs" title={tasks && count ? `Needs you · ${count}` : 'Needs you'} sub="What needs you in this league, most urgent first.">
         {tasks === undefined ? (

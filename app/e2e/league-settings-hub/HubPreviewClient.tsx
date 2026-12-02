@@ -21,6 +21,7 @@ import { buildAfOptions,
 import { LeagueSettingsHubView, type HubTabId, type HubViewData } from '@/components/league-settings/hub/LeagueSettingsHubView'
 import { HubCsvDownload } from '@/components/league-settings/hub/HubCsvDownload'
 import { HubSetupDecisions } from '@/components/league-settings/home/HubSetupDecisions'
+import { ImportedCommissionerExtras } from '@/components/league-settings/hub/CommissionerHubExtras'
 import { getAfDefaultMlbScoring } from '@/lib/mlb-scoring/MlbScoringPresets'
 import { getAfDefaultNbaScoring } from '@/lib/nba-scoring/NbaScoringPresets'
 import { getAfDefaultNhlScoring } from '@/lib/nhl-scoring/NhlScoringPresets'
@@ -246,7 +247,7 @@ export function HubPreviewClient({
       initialTab={(['my', 'setup', 'members', 'hub', 'record'].includes(tab) ? tab : 'setup') as HubTabId}
       inlineEditor={inlineEditor}
       sleeperLayout={kind === 'redraft'}
-      slots={{ exportCsv: <HubCsvDownload leagueId="kn-2026" />, setupDecisions, ...(inline ? { myDraftMusic: <MyDraftMusicPanel leagueId="kn-2026" />, myLineupHelp: <MyLineupHelpPanel leagueId="kn-2026" /> } : {}) }}
+      slots={{ exportCsv: <HubCsvDownload leagueId="kn-2026" />, setupDecisions, ...(importedFrom && commish ? { importedCommish: <ImportedCommissionerExtras leagueId="kn-2026" leagueName="Kingdom North" platform={importedFrom.toLowerCase()} sourceLeagueId="1180000000000000000" season={2026} isOwner /> } : {}), ...(inline ? { myDraftMusic: <MyDraftMusicPanel leagueId="kn-2026" />, myLineupHelp: <MyLineupHelpPanel leagueId="kn-2026" /> } : {}) }}
       cb={{
         onToggleSetting: () => {},
         onSetSetting: async () => null,
@@ -282,7 +283,7 @@ export function HubPreviewClient({
           initialTab={(['my', 'setup', 'members', 'hub', 'record'].includes(tab) ? tab : 'setup') as HubTabId}
               inlineEditor={inlineEditor}
       sleeperLayout={kind === 'redraft'}
-          slots={{ exportCsv: <HubCsvDownload leagueId="kn-2026" />, setupDecisions, ...(inline ? { myDraftMusic: <MyDraftMusicPanel leagueId="kn-2026" />, myLineupHelp: <MyLineupHelpPanel leagueId="kn-2026" /> } : {}) }}
+          slots={{ exportCsv: <HubCsvDownload leagueId="kn-2026" />, setupDecisions, ...(importedFrom && commish ? { importedCommish: <ImportedCommissionerExtras leagueId="kn-2026" leagueName="Kingdom North" platform={importedFrom.toLowerCase()} sourceLeagueId="1180000000000000000" season={2026} isOwner /> } : {}), ...(inline ? { myDraftMusic: <MyDraftMusicPanel leagueId="kn-2026" />, myLineupHelp: <MyLineupHelpPanel leagueId="kn-2026" /> } : {}) }}
           cb={{
             onToggleSetting: () => {},
             onSaveTeamName: async () => null,

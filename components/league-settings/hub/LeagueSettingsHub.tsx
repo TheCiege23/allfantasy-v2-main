@@ -55,7 +55,7 @@ import type { CorrectionWeek } from '@/lib/league-settings-hub/recordBookModel'
 import { MyDraftMusicPanel, MyLineupHelpPanel } from './MyLeaguePreferences'
 import { usePaidTeamIds } from '@/components/league/dues/PaidBadge'
 import { defaultDailyWaiverSchedule, readDailyWaiverScheduleFromSettings } from '@/lib/waivers/dailyWaiverSchedule'
-import { LeagueSettingsHubView, type HubDirectEditor, type HubInlineEditor, type HubTabId, type HubViewData } from './LeagueSettingsHubView'
+import { LeagueSettingsHubView, type HubDirectEditor, type HubInlineEditor, type HubSlots, type HubTabId, type HubViewData } from './LeagueSettingsHubView'
 import { isLeagueEligibleForDispersalDraft } from '@/lib/league/dispersal-draft-eligibility'
 import type { ReactNode } from 'react'
 
@@ -137,7 +137,13 @@ export function LeagueSettingsHub({
   onTabChange,
   sleeperLayout,
   directEditor,
+  extraSlots,
+  onOpenTab,
 }: {
+  /** Slots the league page supplies (imported extras, the native undo card); merged into the hub's own. */
+  extraSlots?: Pick<HubSlots, 'importedCommish' | 'nativeUndo'>
+  /** Switch the league page to one of its tabs (an imported league's League tools rows). */
+  onOpenTab?: (tab: string) => void
   /** Redraft's Sleeper layout (see the view). */
   sleeperLayout?: boolean
   /** An editor asked for from outside the hub, opened in a card at the top of its tab. */
@@ -154,7 +160,7 @@ export function LeagueSettingsHub({
   initialTab?: HubTabId
   onOpenEditor: (panelId: string) => void
   onLeaveLeague?: () => void
-  advanced?: { label: string; onOpen: () => void }
+  advanced?: { label: string; onOpen: () => void; description?: string }
 }) {
   const leagueId = league.id
   const { language } = useOptionalLanguage()
@@ -572,6 +578,8 @@ export function LeagueSettingsHub({
     () => ({
       ...(canEdit && native ? { rivalryWeek: <RivalryWeekCard leagueId={leagueId} />, storyline: <StorylineStudio leagueId={leagueId} /> } : {}),
       ...(canEdit && native && setupDecisions ? { setupDecisions } : {}),
+      ...(canEdit && !native && extraSlots?.importedCommish ? { importedCommish: extraSlots.importedCommish } : {}),
+      ...(canEdit && native && extraSlots?.nativeUndo ? { nativeUndo: extraSlots.nativeUndo } : {}),
       // Any member, native or imported (the export reads the league's pool either way).
       exportCsv: <HubCsvDownload leagueId={leagueId} />,
       // Copy league: the panel decides for itself (on, AllFantasy-hosted, NFL, you have a team).
@@ -584,7 +592,7 @@ export function LeagueSettingsHub({
           }
         : {}),
     }),
-    [canEdit, native, leagueId, myTeam, kind, setupDecisions],
+    [canEdit, native, leagueId, myTeam, kind, setupDecisions, extraSlots],
   )
 
   return (
@@ -612,6 +620,7 @@ export function LeagueSettingsHub({
         onOpenEditor,
         onLeaveLeague,
         onCopy,
+        onOpenTab,
         onShare,
         onScheduleConnectedDrafts,
       }}
