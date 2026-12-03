@@ -20,7 +20,7 @@ import {
   getSurvivorTribeOptions,
 } from './rules-engine'
 import { isUniversalTeamCount } from '@/lib/create-league-v2/simple-create'
-import { buildSurvivorFullSeasonPlan } from '@/lib/survivor/survivorFullSeasonPlan'
+import { buildSurvivorFullSeasonPlan, survivorSeasonDatesOnFile } from '@/lib/survivor/survivorFullSeasonPlan'
 import { isSurvivorPlanSport } from '@/lib/survivor/survivorPlanCalendar'
 import { normalizeSurvivorFoundationSettings } from '@/lib/survivor/survivorSettings'
 import { readSurvivorLateSeasonSettings } from '@/lib/survivor/lateSeasonSettings'
@@ -56,11 +56,15 @@ function survivorPlanRefusal(state: CreateLeagueV2State, castSize: number, draft
 }
 
 /**
- * A refusal that is NOT about the season running out: the calendar for that season is not on file.
- * Every other refusal of a cast that no size fixes (too few voting weeks, or no room left for the
- * Exile return) comes down to the season being nearly over, and is said that way.
+ * A refusal that is NOT about the season running out: that season's dates are not on file. Every
+ * other refusal of a cast that no size fixes (too few voting weeks, or no room left for the Exile
+ * return) comes down to the season being nearly over, and is said that way. Asked of the calendar
+ * itself, not read out of the message, so rewording the message cannot change which one is shown.
  */
-const isCalendarUnknown = (message: string) => /season calendar has not been verified/.test(message)
+function survivorScheduleMissing(state: CreateLeagueV2State): boolean {
+  const sport = state.sport.toUpperCase()
+  return isSurvivorPlanSport(sport) && !survivorSeasonDatesOnFile(sport, resolveLeagueCreationSeason(state.sport))
+}
 
 function shiftDay(day: string, days: number): string {
   const [y, m, d] = day.split('-').map(Number)
@@ -138,7 +142,7 @@ function survivorSeasonIssue(state: CreateLeagueV2State): CreateLeagueCompletion
   const message = todayRefusal ?? 'Not enough season remains for this cast.'
   return {
     code: 'survivor_cast_too_large',
-    message: isCalendarUnknown(message) ? message : `There is not enough of the ${sport} season left to start a Survivor league.`,
+    message: survivorScheduleMissing(state) ? message : `There is not enough of the ${sport} season left to start a Survivor league.`,
   }
 }
 

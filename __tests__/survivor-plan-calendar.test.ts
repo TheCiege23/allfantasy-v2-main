@@ -107,6 +107,6 @@ describe('MLB planned season', () => {
   })
 
   it('an unverified MLB season is refused rather than guessed', () => {
-    expect(() => buildSurvivorFullSeasonPlan({ sport: 'MLB', season: 2028, castSize: 20, now: new Date('2028-03-01T12:00:00Z') })).toThrow('has not been verified')
+    expect(() => buildSurvivorFullSeasonPlan({ sport: 'MLB', season: 2028, castSize: 20, now: new Date('2028-03-01T12:00:00Z') })).toThrow("don't have the 2028 MLB schedule")
   })
 })
