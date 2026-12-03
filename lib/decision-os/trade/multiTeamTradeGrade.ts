@@ -22,6 +22,8 @@ export const MIN_TRADE_TEAMS = 2
 export const MAX_TRADE_TEAMS = 5
 
 export const TOO_MANY_TEAMS_REASON = `A trade can include up to ${MAX_TRADE_TEAMS} teams. Remove a team to see the grade.`
+/** The same cap, where an offer is SENT (both trade engines refuse a sixth team with this). */
+export const TOO_MANY_TEAMS_TO_SEND = `A trade can include up to ${MAX_TRADE_TEAMS} teams. Remove a team to send it.`
 
 /** One team's side of the deal: everything it sends (to anyone) and everything it gets (from anyone). */
 export type MultiTeamSide = { rosterId: string; give: GradeInputs; get: GradeInputs }

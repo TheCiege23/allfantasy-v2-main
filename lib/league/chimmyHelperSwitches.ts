@@ -174,9 +174,65 @@ export async function chimmyHelperOffResponse(
   return NextResponse.json(chimmyHelperOffBody(helper), { status: 403 })
 }
 
+/**
+ * Our League row for a league id that may be a PLATFORM id (a Sleeper league id), as this viewer
+ * sees it: the copy the viewer owns or holds a claimed team in, newest season first. That query is
+ * the membership proof the gate needs. Null when there is none (a league never imported here, or a
+ * viewer with no copy of it), and then the caller stays ungated: the switches live on our League
+ * row, and without one no commissioner here has chosen anything.
+ */
+export async function viewerLeagueIdForAnyLeagueId(
+  anyLeagueId: string | null | undefined,
+  viewerUserId: string | null | undefined,
+): Promise<string | null> {
+  const id = typeof anyLeagueId === 'string' ? anyLeagueId.trim() : ''
+  const viewer = typeof viewerUserId === 'string' ? viewerUserId.trim() : ''
+  if (!id || !viewer) return null
+  try {
+    const { prisma } = await import('@/lib/prisma')
+    const row = await prisma.league.findFirst({
+      where: {
+        AND: [
+          { OR: [{ id }, { platformLeagueId: id }] },
+          { OR: [{ userId: viewer }, { teams: { some: { claimedByUserId: viewer } } }] },
+        ],
+      },
+      orderBy: [{ season: 'desc' }, { updatedAt: 'desc' }],
+      select: { id: true },
+    })
+    return row?.id ?? null
+  } catch {
+    return null
+  }
+}
+
+/** The gate for a route keyed by a platform (Sleeper) league id. Ungated when the viewer has no copy here. */
+export async function chimmyHelperOffResponseForAnyLeagueId(
+  anyLeagueId: string | null | undefined,
+  viewerUserId: string | null | undefined,
+  helper: ChimmyHelper,
+): Promise<NextResponse | null> {
+  const leagueId = await viewerLeagueIdForAnyLeagueId(anyLeagueId, viewerUserId)
+  if (!leagueId) return null
+  return chimmyHelperOffResponse(leagueId, helper)
+}
+
 /** True when a failed response body is this gate's refusal (for clients choosing what to show). */
 export function isChimmyHelperOffPayload(body: unknown): boolean {
   return Boolean(body && typeof body === 'object' && (body as { code?: unknown }).code === CHIMMY_HELPER_OFF_CODE)
+}
+
+/**
+ * The one line a screen shows in place of a feature the commissioner turned off, or null when the body
+ * is not this refusal. Spanish when the screen's language is Spanish.
+ */
+export function chimmyHelperOffLine(body: unknown, language?: string | null): string | null {
+  if (!isChimmyHelperOffPayload(body)) return null
+  if (String(language ?? '').toLowerCase().startsWith('es')) {
+    const es = (body as { messageEs?: unknown }).messageEs
+    return typeof es === 'string' && es.trim() ? es : CHIMMY_HELPER_OFF_MESSAGE_ES
+  }
+  return CHIMMY_HELPER_OFF_MESSAGE
 }
 
 /**

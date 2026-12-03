@@ -39,6 +39,8 @@
 .af-tp-manager-text { display: flex; flex-direction: column; min-width: 0; }
 .af-tp-manager-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .af-tp-manager-text small { color: var(--muted); font-size: 11px; }
+/* "Add a team" / "Cancel": a plain text action beside the heading, with a phone-sized tap area. */
+.af-tp-link { min-height: 36px; padding: 0 4px; border: 0; background: none; color: var(--accent); font-size: 13px; font-weight: 800; cursor: pointer; }
 .af-tp-switch { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: var(--text); cursor: pointer; }
 .af-tp-switch input, .af-tp-toggle { appearance: none; position: relative; flex: none; width: 40px; height: 22px; margin: 0; border-radius: 999px; background: var(--line2); cursor: pointer; transition: background 0.15s; }
 .af-tp-switch input::after, .af-tp-toggle::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 999px; background: var(--text); transition: transform 0.15s; }
@@ -58,6 +60,8 @@
 .af-tp-assets { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); gap: 16px; align-items: start; }
 .af-tp-board { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; min-width: 0; }
 .af-tp-board[data-teams='3'] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* Four or five teams: as many columns as fit, then they wrap (2026-12-03). */
+.af-tp-board[data-teams='4'], .af-tp-board[data-teams='5'] { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
 .af-tp-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .af-tp-col-head { position: sticky; top: -16px; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 0 8px; background: var(--surface, var(--bg)); text-align: center; }
 .af-tp-col-head strong { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
@@ -136,7 +140,7 @@
   .af-tp-aside { position: static; }
 }
 @container af-tp (max-width: 560px) {
-  .af-tp-board, .af-tp-board[data-teams='3'] { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .af-tp-board, .af-tp-board[data-teams='3'], .af-tp-board[data-teams='4'], .af-tp-board[data-teams='5'] { grid-template-columns: minmax(0, 1fr); gap: 18px; }
   .af-tp-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .af-tp-col-head { flex-direction: row; justify-content: flex-start; top: -16px; }
   .af-tp-col-head .af-tp-team-avatar { width: 28px; height: 28px; }

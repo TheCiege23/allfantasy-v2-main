@@ -36,8 +36,6 @@
     "../app/api/leagues/[leagueId]/draft-lottery/run/route.ts",
     "../app/api/leagues/[leagueId]/fill-empty-slots/handler.ts",
     "../app/api/leagues/[leagueId]/draft/keepers/route.ts",
-    "../app/api/leagues/[leagueId]/draft/keepers/remove/route.ts",
-    "../app/api/leagues/[leagueId]/draft/keepers/config/route.ts",
     "../app/api/leagues/[leagueId]/draft/c2c/config/route.ts",
     "../app/api/leagues/[leagueId]/settings/draft/route.ts",
     "../app/api/leagues/[leagueId]/draft/settings/route.ts",

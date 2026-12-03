@@ -41,7 +41,7 @@ import { createFootballCampusDraftGrader } from './footballCampusDraftGrade'
 import { createGuillotineGrader } from './guillotineGrader'
 import { createZombieGrader } from './zombieGrader'
 import { createLeagueAssetPolicy } from './leagueAssetPolicy'
-import { chartRankedDraftBoard, DEVY_BASIS_NOTE, KEEPER_PICK_SEASON_SHARE, redraftSeasonPickOverall } from './leagueAssetRules'
+import { chartRankedDraftBoard, DEVY_BASIS_NOTE, devyFloorNote, KEEPER_PICK_SEASON_SHARE, redraftSeasonPickOverall } from './leagueAssetRules'
 import { belowChartFloorNote } from '@/lib/trade-value/belowChartFloor'
 import { projectedPicksNote } from '@/lib/trade-value/pickSlotProjection'
 import { isPirateLeague } from '@/lib/trade-intel/pirateSteal'
@@ -772,6 +772,7 @@ export async function createLeagueTradeGrader(args: {
         learnedPicks: marketOverlay?.learnedPicks ?? null,
         basisNotes: [
           ...(gd.devyPriced + td.devyPriced > 0 ? [DEVY_BASIS_NOTE] : []),
+          ...((gd.floored ?? []).length + (td.floored ?? []).length > 0 ? [devyFloorNote([...(gd.floored ?? []), ...(td.floored ?? [])])] : []),
           ...(floorNote ? [floorNote] : []),
           ...(pickNote ? [pickNote] : []),
           ...(boardNote ? [boardNote] : []),

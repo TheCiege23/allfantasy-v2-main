@@ -4,6 +4,7 @@ import { getLiveDraftRecommendation } from '@/lib/bestball/ai/draftAssistant'
 import { requireAfSub } from '@/lib/redraft/ai/requireAfSub'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
 import { assertLeagueMember } from '@/lib/league/league-access'
+import { chimmyHelperOffResponse } from '@/lib/league/chimmyHelperSwitches'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 15
@@ -35,6 +36,9 @@ export async function POST(req: NextRequest) {
   if (body.leagueId) {
     const leagueGate = await assertLeagueMember(body.leagueId, userId)
     if (!leagueGate.ok) return NextResponse.json({ error: 'Forbidden' }, { status: leagueGate.status })
+    // The commissioner's draft suggestions switch (lib/league/chimmyHelperSwitches.ts).
+    const helperOff = await chimmyHelperOffResponse(body.leagueId, 'draft')
+    if (helperOff) return helperOff
   }
   if (body.entryId) {
     const entry = await prisma.bestBallEntry.findFirst({

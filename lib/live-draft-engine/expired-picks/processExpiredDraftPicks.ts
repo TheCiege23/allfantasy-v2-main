@@ -398,7 +398,8 @@ export async function processExpiredAuctionForLeague(leagueId: string): Promise<
     if (!(await isLeagueRosterDraftReady(leagueId))) {
       return { leagueId, outcome: 'skipped', reason: 'roster_configuration_incomplete' }
     }
-    const tick = await runAuctionAutomationTick(leagueId)
+    // The cron is all an unattended room gets: Chimmy bids on the open lot until nobody raises (bounded).
+    const tick = await runAuctionAutomationTick(leagueId, { settleChimmyBids: true })
     if (!tick.changed) return { leagueId, outcome: 'skipped', reason: 'auction_no_action' }
     void invalidateLeagueDraftCaches(leagueId)
     return { leagueId, outcome: 'processed_auction', actions: tick.actions.map((a) => a.type) }

@@ -753,9 +753,11 @@ async function publishAdvancedRoundStory(
     const wasOpen = new Set(before.filter((round) => round.status !== 'completed').map((round) => round.roundNumber))
     const closed = after.filter((round) => round.status === 'completed' && wasOpen.has(round.roundNumber))
     if (closed.length === 0) return
-    const { publishPlayoffRoundStorySafely } = await import('@/lib/redraft/playoffStoryline')
+    const { publishLowerBracketStorySafely, publishPlayoffRoundStorySafely } = await import('@/lib/redraft/playoffStoryline')
     for (const round of closed) {
       await publishPlayoffRoundStorySafely(prisma as never, seasonId, round.roundNumber, { onlyIfMissing: true })
+      // Then the lower bracket's story of the same round, which waits for the one above (owner, 2026-12-03).
+      await publishLowerBracketStorySafely(prisma as never, seasonId, round.roundNumber, { onlyIfMissing: true })
     }
   } catch (error) {
     console.error('[playoffs] playoff story not published', {

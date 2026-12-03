@@ -65,13 +65,14 @@ describe('applyAutomationPreset', () => {
   })
 
   /*
-   * The free rookie-draft default is DATED (lib/dynasty-core/rookieDraftCalendar.ts, #4470): an offseason that begins on
-   * or after ROOKIE_DRAFT_FREE_DEFAULT_FROM (2026-12-03) opens itself by default, so the preset has nothing to write
-   * for it. This test read the real clock and went red on that date; it pins the clock on each side instead.
+   * Every league's rookie draft opens itself for an offseason that begins on or after
+   * ROOKIE_DRAFT_FREE_DEFAULT_FROM (2026-12-03, #4470). Before it a free league's draft stayed closed, so the preset
+   * wrote `autoOpen: true`; from it the default is already on and only the start is written. This test read the
+   * real clock and went red on the day the default changed: both sides of the date are pinned now.
    */
-  it('without the plan, writes only the free changes (an offseason before the free default)', async () => {
+  it('without the plan, writes only the free changes (offseason before the free default)', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date('2026-11-15T12:00:00Z'))
+    vi.setSystemTime(new Date('2026-12-02T12:00:00Z'))
     try {
       m.state.plan = false
       await applyAutomationPreset('L', 'commish', 'recommended')
@@ -85,14 +86,14 @@ describe('applyAutomationPreset', () => {
     }
   })
 
-  it('without the plan, from the free default on: the draft already opens itself, so only the start is written', async () => {
+  it('without the plan, from the free default the draft already opens itself: only the start is written', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date('2026-12-10T12:00:00Z'))
+    vi.setSystemTime(new Date('2026-12-03T12:00:00Z'))
     try {
       m.state.plan = false
       await applyAutomationPreset('L', 'commish', 'recommended')
+      expect(m.state.settings.ir_auto_move).toBeUndefined()
       expect(m.state.settings.dynasty_rookie_draft_calendar).toEqual({ customOpenDate: '2027-05-01', autoStartDays: 7 })
-      expect(m.state.settings.eliminated_lineup_minimum).toBeUndefined()
     } finally {
       vi.useRealTimers()
     }

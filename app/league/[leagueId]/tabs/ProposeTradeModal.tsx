@@ -28,7 +28,31 @@ import type {
 import { CHIMMY_HELPER_OFF_MESSAGE } from '@/lib/league/chimmyHelperSwitches'
 import type { SuggestionGrade } from '@/lib/trade-intel/partnerRanking'
 import type { ComposerAsset } from '@/lib/league-trade-engine/proposalPackageGrades'
+import { MAX_MULTI_TEAMS } from '@/lib/trade-intel/multiTeamGrade'
 import { ComposerGradeLine, ComposerMultiGrade } from './ComposerGradeLine'
+
+/**
+ * The most teams one trade can hold, the server's cap (`MAX_TRADE_TEAMS`, owner 2026-12-02: "up to 5 teams").
+ * The builder holds you plus up to four partners; "Add a team" is hidden once five are in.
+ */
+export const MAX_BUILDER_TEAMS = MAX_MULTI_TEAMS
+
+/** What the viewer sends to, or gets from, ONE partner: players, picks and FAAB. */
+export type TradeBundle = { players: ReadonlySet<string>; picks: ReadonlySet<string>; faab: string }
+const EMPTY_BUNDLE: TradeBundle = { players: new Set(), picks: new Set(), faab: '' }
+
+/** True when the bundle moves anything. */
+export function bundleHasAssets(b: TradeBundle | undefined): boolean {
+  return Boolean(b && (b.players.size + b.picks.size > 0 || Number(b.faab) > 0))
+}
+
+/** "third" / "fourth" / "fifth": the team a still-open seat will be. */
+export function seatWord(teamNumber: number): string {
+  return ({ 3: 'third', 4: 'fourth', 5: 'fifth' } as Record<number, string>)[teamNumber] ?? `${teamNumber}th`
+}
+
+/** `data-side` of a partner's column, by seat: the first partner keeps 'first' (and 'second' the next). */
+const PARTNER_SIDES = ['first', 'second', 'third', 'fourth'] as const
 
 /** One side of the composed deal, in the grade preview's shape. Picks carry their season and round. */
 export function composerSide(
@@ -154,21 +178,17 @@ export function ProposeTradeModal({
   const [tradeContext, setTradeContext] = useState<TradeContext | null>(null)
   const [savingStrategy, setSavingStrategy] = useState(false)
   const [loading, setLoading] = useState(false)
-  const [partnerRosterId, setPartnerRosterId] = useState<string | null>(null)
-  const [secondPartnerRosterId, setSecondPartnerRosterId] = useState<string | null>(null)
-  const [multiTeam, setMultiTeam] = useState(false)
-  const [givePlayerIds, setGivePlayerIds] = useState<Set<string>>(new Set())
-  const [getPlayerIds, setGetPlayerIds] = useState<Set<string>>(new Set())
-  const [givePickIds, setGivePickIds] = useState<Set<string>>(new Set())
-  const [getPickIds, setGetPickIds] = useState<Set<string>>(new Set())
-  const [giveFaab, setGiveFaab] = useState('')
-  const [getFaab, setGetFaab] = useState('')
-  const [secondGivePlayerIds, setSecondGivePlayerIds] = useState<Set<string>>(new Set())
-  const [secondGetPlayerIds, setSecondGetPlayerIds] = useState<Set<string>>(new Set())
-  const [secondGivePickIds, setSecondGivePickIds] = useState<Set<string>>(new Set())
-  const [secondGetPickIds, setSecondGetPickIds] = useState<Set<string>>(new Set())
-  const [secondGiveFaab, setSecondGiveFaab] = useState('')
-  const [secondGetFaab, setSecondGetFaab] = useState('')
+  /*
+   * Up to four partners (five teams, the server's cap). `seats` is how many partners the deal is meant to have:
+   * "Add a team" opens one more seat, and the next manager tapped fills it. What the viewer sends to and gets
+   * from each partner is kept by that partner's roster id, so freeing one seat never moves another's assets.
+   */
+  const [partnerIds, setPartnerIds] = useState<string[]>([])
+  const [seats, setSeats] = useState(1)
+  const [giveTo, setGiveTo] = useState<Record<string, TradeBundle>>({})
+  const [getFrom, setGetFrom] = useState<Record<string, TradeBundle>>({})
+  const multiTeam = seats > 1
+  const partnerRosterId = partnerIds[0] ?? null
   const [directPartnerLegs, setDirectPartnerLegs] = useState<SuggestedMultiTeamLeg[]>([])
   const [selectedSuggestionId, setSelectedSuggestionId] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -225,21 +245,10 @@ export function ProposeTradeModal({
 
   useEffect(() => {
     if (!open) {
-      setPartnerRosterId(null)
-      setSecondPartnerRosterId(null)
-      setMultiTeam(false)
-      setGivePlayerIds(new Set())
-      setGetPlayerIds(new Set())
-      setGivePickIds(new Set())
-      setGetPickIds(new Set())
-      setGiveFaab('')
-      setGetFaab('')
-      setSecondGivePlayerIds(new Set())
-      setSecondGetPlayerIds(new Set())
-      setSecondGivePickIds(new Set())
-      setSecondGetPickIds(new Set())
-      setSecondGiveFaab('')
-      setSecondGetFaab('')
+      setPartnerIds([])
+      setSeats(1)
+      setGiveTo({})
+      setGetFrom({})
       setDirectPartnerLegs([])
       setSelectedSuggestionId(null)
       setError(null)
@@ -268,8 +277,10 @@ export function ProposeTradeModal({
       (initialGetPlayerId ? rosters.find((r) => r.rosterId !== mine && r.players.some((p) => p.id === initialGetPlayerId)) : undefined)
     if (!partner) return
     preselectApplied.current = true
-    setPartnerRosterId(partner.rosterId)
-    if (initialGetPlayerId && partner.players.some((p) => p.id === initialGetPlayerId)) setGetPlayerIds(new Set([initialGetPlayerId]))
+    setPartnerIds([partner.rosterId])
+    if (initialGetPlayerId && partner.players.some((p) => p.id === initialGetPlayerId)) {
+      setGetFrom({ [partner.rosterId]: { ...EMPTY_BUNDLE, players: new Set([initialGetPlayerId]) } })
+    }
     setStep('assets')
   }, [open, counterTradeId, rosters, initialPartnerRosterId, initialGetPlayerId, viewerTeamRosterId, viewerRosterId])
 
@@ -306,9 +317,10 @@ export function ProposeTradeModal({
           else throw new Error('An original asset is unavailable or cannot be edited. Review the offer before building a new trade.')
         }
         if (!active) return
-        setPartnerRosterId(partner.rosterId)
-        setGivePlayerIds(givePlayers); setGetPlayerIds(getPlayers); setGivePickIds(givePicks); setGetPickIds(getPicks)
-        setGiveFaab(giveBudget ? String(giveBudget) : ''); setGetFaab(getBudget ? String(getBudget) : '')
+        setPartnerIds([partner.rosterId])
+        setSeats(1)
+        setGiveTo({ [partner.rosterId]: { players: givePlayers, picks: givePicks, faab: giveBudget ? String(giveBudget) : '' } })
+        setGetFrom({ [partner.rosterId]: { players: getPlayers, picks: getPicks, faab: getBudget ? String(getBudget) : '' } })
         setCounterLoading(false)
         setCounterReady(true)
       })
@@ -321,9 +333,10 @@ export function ProposeTradeModal({
     () => (partnerRosterId ? (rosters?.find((r) => r.rosterId === partnerRosterId) ?? null) : null),
     [rosters, partnerRosterId],
   )
-  const secondPartnerRoster = useMemo(
-    () => (secondPartnerRosterId ? (rosters?.find((r) => r.rosterId === secondPartnerRosterId) ?? null) : null),
-    [rosters, secondPartnerRosterId],
+  /** Every partner chosen so far, in seat order. */
+  const chosenPartners = useMemo(
+    () => partnerIds.map((id) => rosters?.find((r) => r.rosterId === id) ?? null).filter((r): r is TradeableRoster => Boolean(r)),
+    [rosters, partnerIds],
   )
   const partnerRosters = useMemo(
     () => (rosters ?? []).filter((r) => r.rosterId !== myRoster?.rosterId && (Boolean(shadowNotice) || r.canReceiveProposal)),
@@ -357,17 +370,34 @@ export function ProposeTradeModal({
     setDirectPartnerLegs([])
   }
 
-  function toggle(set: Set<string>, setSet: (next: Set<string>) => void, id: string) {
-    markCustomChange()
-    const next = new Set(set)
-    if (next.has(id)) next.delete(id)
-    else next.add(id)
-    setSet(next)
+  /** Change one partner's bundle (what the viewer sends it, or gets from it). */
+  function patchBundle(which: 'give' | 'get', rosterId: string, change: (b: TradeBundle) => TradeBundle) {
+    const setter = which === 'give' ? setGiveTo : setGetFrom
+    setter((prev) => ({ ...prev, [rosterId]: change(prev[rosterId] ?? EMPTY_BUNDLE) }))
   }
 
-  const firstHasAssets = givePlayerIds.size + getPlayerIds.size + givePickIds.size + getPickIds.size > 0 || Number(giveFaab) > 0 || Number(getFaab) > 0
-  const secondHasAssets = secondGivePlayerIds.size + secondGetPlayerIds.size + secondGivePickIds.size + secondGetPickIds.size > 0 || Number(secondGiveFaab) > 0 || Number(secondGetFaab) > 0
-  const canSubmit = Boolean(myRoster && partnerRoster && firstHasAssets && (!multiTeam || (secondPartnerRoster && secondHasAssets)) && !submitting && (!counterTradeId || counterReady) && !counterLoading)
+  /** Toggle a player or pick in one partner's bundle. */
+  function toggleIn(which: 'give' | 'get', rosterId: string, kind: 'player' | 'pick', id: string) {
+    markCustomChange()
+    patchBundle(which, rosterId, (b) => {
+      const key = kind === 'player' ? 'players' : 'picks'
+      const next = new Set(b[key])
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return { ...b, [key]: next }
+    })
+  }
+
+  const giveBundle = (rosterId: string | null | undefined) => (rosterId ? giveTo[rosterId] ?? EMPTY_BUNDLE : EMPTY_BUNDLE)
+  const getBundle = (rosterId: string | null | undefined) => (rosterId ? getFrom[rosterId] ?? EMPTY_BUNDLE : EMPTY_BUNDLE)
+  /** A partner is in the deal once something moves between it and anyone. */
+  const partnerHasAssets = (rosterId: string) =>
+    bundleHasAssets(giveTo[rosterId]) || bundleHasAssets(getFrom[rosterId]) ||
+    directPartnerLegs.some((leg) => leg.fromRosterId === rosterId || leg.toRosterId === rosterId)
+  const firstHasAssets = Boolean(partnerRosterId) && (bundleHasAssets(giveTo[partnerRosterId!]) || bundleHasAssets(getFrom[partnerRosterId!]))
+  /** Every seat filled, and every partner moving something. */
+  const everyPartnerIn = Boolean(partnerRosterId) && firstHasAssets && partnerIds.length === seats && chosenPartners.length === seats && partnerIds.every(partnerHasAssets)
+  const canSubmit = Boolean(myRoster && partnerRoster && everyPartnerIn && !submitting && (!counterTradeId || counterReady) && !counterLoading)
 
   /*
    * THE grade for the deal as composed (2026-09-28): re-asked 450 ms after the last change, two-team
@@ -378,27 +408,33 @@ export function ProposeTradeModal({
   const [composedGradeLoading, setComposedGradeLoading] = useState(false)
   const composedSeq = useRef(0)
   const [composedMulti, setComposedMulti] = useState<ComposedMultiGrade | null>(null)
+  const bundleKey = (bundles: Record<string, TradeBundle>) =>
+    Object.entries(bundles).map(([id, b]) => [id, [...b.players], [...b.picks], b.faab])
   const composedKey = JSON.stringify([
-    partnerRosterId, [...givePlayerIds], [...getPlayerIds], [...givePickIds], [...getPickIds], giveFaab, getFaab, multiTeam,
-    secondPartnerRosterId, [...secondGivePlayerIds], [...secondGetPlayerIds], [...secondGivePickIds], [...secondGetPickIds], secondGiveFaab, secondGetFaab,
+    partnerIds, seats, bundleKey(giveTo), bundleKey(getFrom),
     directPartnerLegs.map((leg) => `${leg.fromRosterId}>${leg.toRosterId}:${leg.asset.id}`),
   ])
   useEffect(() => {
     const seq = ++composedSeq.current
     setComposedGrade(null)
     setComposedMulti(null)
-    if (open && multiTeam && myRoster && partnerRoster && secondPartnerRoster && firstHasAssets && secondHasAssets) {
+    if (open && multiTeam && myRoster && partnerRoster && everyPartnerIn) {
       /*
-       * Three teams (2026-12-02): every team is graded on what it sends against what it gets, by the same
-       * grader as a two-team deal (`/trades/grade-preview` with `teams` and `moves`).
+       * Three to five teams (2026-12-02; five since 2026-12-03): every team is graded on what it sends against
+       * what it gets, by the same grader as a two-team deal (`/trades/grade-preview` with `teams` and `moves`).
        */
       const leg = (from: TradeableRoster, to: TradeableRoster, assets: ComposerAsset[]) =>
         assets.map((asset) => ({ from: from.rosterId, to: to.rosterId, asset }))
+      const teams = [myRoster.rosterId, ...chosenPartners.map((r) => r.rosterId)]
       const moves = [
-        ...leg(myRoster, partnerRoster, composerSide(myRoster, givePlayerIds, givePickIds, giveFaab)),
-        ...leg(partnerRoster, myRoster, composerSide(partnerRoster, getPlayerIds, getPickIds, getFaab)),
-        ...leg(myRoster, secondPartnerRoster, composerSide(myRoster, secondGivePlayerIds, secondGivePickIds, secondGiveFaab)),
-        ...leg(secondPartnerRoster, myRoster, composerSide(secondPartnerRoster, secondGetPlayerIds, secondGetPickIds, secondGetFaab)),
+        ...chosenPartners.flatMap((partner) => {
+          const give = giveBundle(partner.rosterId)
+          const get = getBundle(partner.rosterId)
+          return [
+            ...leg(myRoster, partner, composerSide(myRoster, give.players, give.picks, give.faab)),
+            ...leg(partner, myRoster, composerSide(partner, get.players, get.picks, get.faab)),
+          ]
+        }),
         ...directPartnerLegs.map((direct) => ({
           from: direct.fromRosterId,
           to: direct.toRosterId,
@@ -419,7 +455,7 @@ export function ProposeTradeModal({
           const res = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/trades/grade-preview`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ teams: [myRoster.rosterId, partnerRoster.rosterId, secondPartnerRoster.rosterId], moves }),
+            body: JSON.stringify({ teams, moves }),
           })
           const data = (await res.json().catch(() => null)) as { multi?: ComposedMultiGrade } | null
           if (seq !== composedSeq.current) return
@@ -436,8 +472,8 @@ export function ProposeTradeModal({
       setComposedGradeLoading(false)
       return
     }
-    const give = composerSide(myRoster, givePlayerIds, givePickIds, giveFaab)
-    const get = composerSide(partnerRoster, getPlayerIds, getPickIds, getFaab)
+    const give = composerSide(myRoster, giveBundle(partnerRoster.rosterId).players, giveBundle(partnerRoster.rosterId).picks, giveBundle(partnerRoster.rosterId).faab)
+    const get = composerSide(partnerRoster, getBundle(partnerRoster.rosterId).players, getBundle(partnerRoster.rosterId).picks, getBundle(partnerRoster.rosterId).faab)
     if (give.length === 0 || get.length === 0) {
       setComposedGrade({ graded: false, reason: 'Add something to both sides to see the grade.' })
       setComposedGradeLoading(false)
@@ -463,82 +499,99 @@ export function ProposeTradeModal({
     return () => window.clearTimeout(timer)
     // `composedKey` stands for every input the grade depends on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, composedKey, myRoster, partnerRoster, secondPartnerRoster, leagueId])
+  }, [open, composedKey, myRoster, partnerRoster, chosenPartners, leagueId])
 
   function applySuggestion(partnerId: string, proposal: SuggestedTradePackage) {
-    setMultiTeam(false)
-    setSecondPartnerRosterId(null)
+    setSeats(1)
     setDirectPartnerLegs([])
     setSelectedSuggestionId(proposal.id)
-    setPartnerRosterId(partnerId)
-    setGivePlayerIds(new Set(proposal.send.filter((a) => a.kind === 'player').map((a) => a.id)))
-    setGetPlayerIds(new Set(proposal.receive.filter((a) => a.kind === 'player').map((a) => a.id)))
-    setGivePickIds(new Set(proposal.send.filter((a) => a.kind === 'pick').map((a) => a.id)))
-    setGetPickIds(new Set(proposal.receive.filter((a) => a.kind === 'pick').map((a) => a.id)))
-    setGiveFaab(String(proposal.send.find((a) => a.kind === 'faab')?.amount ?? ''))
-    setGetFaab(String(proposal.receive.find((a) => a.kind === 'faab')?.amount ?? ''))
+    setPartnerIds([partnerId])
+    setGiveTo({ [partnerId]: {
+      players: new Set(proposal.send.filter((a) => a.kind === 'player').map((a) => a.id)),
+      picks: new Set(proposal.send.filter((a) => a.kind === 'pick').map((a) => a.id)),
+      faab: String(proposal.send.find((a) => a.kind === 'faab')?.amount ?? ''),
+    } })
+    setGetFrom({ [partnerId]: {
+      players: new Set(proposal.receive.filter((a) => a.kind === 'player').map((a) => a.id)),
+      picks: new Set(proposal.receive.filter((a) => a.kind === 'pick').map((a) => a.id)),
+      faab: String(proposal.receive.find((a) => a.kind === 'faab')?.amount ?? ''),
+    } })
     setStep('assets')
   }
 
   function applyMultiTeamSuggestion(suggestion: MultiTeamTradeSuggestion) {
-    const [, firstPartnerId, secondPartnerId] = suggestion.rosterIds
+    const partners = suggestion.rosterIds.slice(1, MAX_BUILDER_TEAMS)
     const viewerId = myRoster?.rosterId
-    if (!viewerId) return
-    setMultiTeam(true)
-    setPartnerRosterId(firstPartnerId)
-    setSecondPartnerRosterId(secondPartnerId)
+    if (!viewerId || partners.length === 0) return
+    setSeats(partners.length)
+    setPartnerIds(partners)
     setSelectedSuggestionId(suggestion.id)
-    setGivePlayerIds(new Set(suggestion.legs.filter((leg) => leg.fromRosterId === viewerId && leg.toRosterId === firstPartnerId && leg.asset.kind === 'player').map((leg) => leg.asset.id)))
-    setGetPlayerIds(new Set(suggestion.legs.filter((leg) => leg.fromRosterId === firstPartnerId && leg.toRosterId === viewerId && leg.asset.kind === 'player').map((leg) => leg.asset.id)))
-    setSecondGivePlayerIds(new Set(suggestion.legs.filter((leg) => leg.fromRosterId === viewerId && leg.toRosterId === secondPartnerId && leg.asset.kind === 'player').map((leg) => leg.asset.id)))
-    setSecondGetPlayerIds(new Set(suggestion.legs.filter((leg) => leg.fromRosterId === secondPartnerId && leg.toRosterId === viewerId && leg.asset.kind === 'player').map((leg) => leg.asset.id)))
-    setGivePickIds(new Set()); setGetPickIds(new Set()); setSecondGivePickIds(new Set()); setSecondGetPickIds(new Set())
-    setGiveFaab(''); setGetFaab(''); setSecondGiveFaab(''); setSecondGetFaab('')
+    const playersBetween = (from: string, to: string) =>
+      new Set(suggestion.legs.filter((leg) => leg.fromRosterId === from && leg.toRosterId === to && leg.asset.kind === 'player').map((leg) => leg.asset.id))
+    setGiveTo(Object.fromEntries(partners.map((id) => [id, { ...EMPTY_BUNDLE, players: playersBetween(viewerId, id) }])))
+    setGetFrom(Object.fromEntries(partners.map((id) => [id, { ...EMPTY_BUNDLE, players: playersBetween(id, viewerId) }])))
     setDirectPartnerLegs(suggestion.legs.filter((leg) => leg.fromRosterId !== viewerId && leg.toRosterId !== viewerId))
     setStep('assets')
   }
 
-  /** Step 1: tap a manager. With a third team on, the second tap fills the third seat; a tap on a chosen one frees it. */
+  /**
+   * Step 1: tap a manager. The tap fills the next open seat; a tap on a chosen one frees its seat (and what
+   * moved with it). With every seat full, a tap swaps the last seat's manager: what you were sending goes with
+   * the seat, what you were getting is cleared.
+   */
   function choosePartner(rosterId: string) {
     markCustomChange()
-    if (rosterId === partnerRosterId) {
-      setPartnerRosterId(secondPartnerRosterId)
-      setSecondPartnerRosterId(null)
-      setGetPlayerIds(new Set(secondGetPlayerIds)); setGetPickIds(new Set(secondGetPickIds)); setGetFaab(secondGetFaab)
-      setSecondGetPlayerIds(new Set()); setSecondGetPickIds(new Set()); setSecondGetFaab('')
+    const without = (rec: Record<string, TradeBundle>, id: string) => Object.fromEntries(Object.entries(rec).filter(([k]) => k !== id))
+    const forget = (id: string) => {
+      setGiveTo((prev) => without(prev, id))
+      setGetFrom((prev) => without(prev, id))
+    }
+    if (partnerIds.includes(rosterId)) {
+      setPartnerIds(partnerIds.filter((id) => id !== rosterId))
+      forget(rosterId)
       return
     }
-    if (rosterId === secondPartnerRosterId) {
-      setSecondPartnerRosterId(null)
-      setSecondGetPlayerIds(new Set()); setSecondGetPickIds(new Set()); setSecondGetFaab('')
+    if (partnerIds.length < seats) {
+      setPartnerIds([...partnerIds, rosterId])
       return
     }
-    if (multiTeam && partnerRosterId) {
-      setSecondPartnerRosterId(rosterId)
-      setSecondGetPlayerIds(new Set()); setSecondGetPickIds(new Set()); setSecondGetFaab('')
-      return
+    const replaced = partnerIds[partnerIds.length - 1]
+    setPartnerIds([...partnerIds.slice(0, -1), rosterId])
+    if (replaced) {
+      const sending = giveTo[replaced]
+      setGetFrom((prev) => without(prev, replaced))
+      setGiveTo((prev) => (sending ? { ...without(prev, replaced), [rosterId]: sending } : without(prev, replaced)))
     }
-    setPartnerRosterId(rosterId)
-    setGetPlayerIds(new Set()); setGetPickIds(new Set()); setGetFaab('')
+  }
+
+  /** "Add a team": one more seat, up to five teams. Hidden at five, and while a seat is still open. */
+  const canAddTeam = !counterTradeId && seats < MAX_BUILDER_TEAMS - 1 && partnerIds.length === seats && partnerRosters.length > seats
+  function addTeam() {
+    markCustomChange()
+    setSeats((n) => Math.min(MAX_BUILDER_TEAMS - 1, n + 1))
+  }
+  /** Close the open seat "Add a team" made, before a manager fills it. */
+  function cancelAddTeam() {
+    setSeats(Math.max(1, partnerIds.length))
   }
 
   /**
-   * Step 2, a tile on YOUR roster. Two teams: in or out. Three teams: each tap moves it on —
-   * out → to the first partner → to the second → out — and the tile says where it is going.
+   * Step 2, a tile on YOUR roster. Two teams: in or out. Three or more: each tap moves it on, out → to the
+   * first partner → to the next → … → out, and the tile says where it is going.
    */
   function cycleMine(kind: 'player' | 'pick', id: string) {
     markCustomChange()
-    const [first, setFirst, second, setSecond] = kind === 'player'
-      ? [givePlayerIds, setGivePlayerIds, secondGivePlayerIds, setSecondGivePlayerIds] as const
-      : [givePickIds, setGivePickIds, secondGivePickIds, setSecondGivePickIds] as const
-    const without = (s: Set<string>) => { const n = new Set(s); n.delete(id); return n }
-    if (first.has(id)) {
-      setFirst(without(first))
-      if (multiTeam && secondPartnerRoster) setSecond(new Set(second).add(id))
+    const key = kind === 'player' ? 'players' : 'picks'
+    const at = partnerIds.findIndex((pid) => giveTo[pid]?.[key].has(id))
+    const remove = (b: TradeBundle) => { const n = new Set(b[key]); n.delete(id); return { ...b, [key]: n } }
+    const add = (b: TradeBundle) => ({ ...b, [key]: new Set(b[key]).add(id) })
+    if (at < 0) {
+      if (partnerIds[0]) patchBundle('give', partnerIds[0], add)
       return
     }
-    if (second.has(id)) { setSecond(without(second)); return }
-    setFirst(new Set(first).add(id))
+    patchBundle('give', partnerIds[at]!, remove)
+    const nextPartner = multiTeam ? partnerIds[at + 1] : undefined
+    if (nextPartner) patchBundle('give', nextPartner, add)
   }
 
   async function handleSubmit(proposerDrops?: string[]) {
@@ -549,7 +602,7 @@ export function ProposeTradeModal({
       const findPlayer = (roster: TradeableRoster, id: string): TradeableRosterPlayer | undefined =>
         roster.players.find((p) => p.id === id)
       const legAssets = (partner: TradeableRoster, state: {
-        givePlayers: Set<string>; getPlayers: Set<string>; givePicks: Set<string>; getPicks: Set<string>; giveFaab: string; getFaab: string
+        givePlayers: ReadonlySet<string>; getPlayers: ReadonlySet<string>; givePicks: ReadonlySet<string>; getPicks: ReadonlySet<string>; giveFaab: string; getFaab: string
       }) => [
         ...[...state.givePlayers].map((id) => {
           const player = findPlayer(myRoster, id)
@@ -582,13 +635,16 @@ export function ProposeTradeModal({
         ...(Number(state.giveFaab) > 0 ? [{ itemType: 'faab' as const, fromRosterId: myRoster.rosterId, toRosterId: partner.rosterId, faabAmount: Math.floor(Number(state.giveFaab)), metadata: { amount: Math.floor(Number(state.giveFaab)) } }] : []),
         ...(Number(state.getFaab) > 0 ? [{ itemType: 'faab' as const, fromRosterId: partner.rosterId, toRosterId: myRoster.rosterId, faabAmount: Math.floor(Number(state.getFaab)), metadata: { amount: Math.floor(Number(state.getFaab)) } }] : []),
       ]
+      // Every team and every asset: what you send each partner and get from it, then legs between partners.
+      const dealPartners = multiTeam ? chosenPartners : [partnerRoster]
       const assets = [
-        ...legAssets(partnerRoster, { givePlayers: givePlayerIds, getPlayers: getPlayerIds, givePicks: givePickIds, getPicks: getPickIds, giveFaab, getFaab }),
-        ...(multiTeam && secondPartnerRoster ? legAssets(secondPartnerRoster, {
-          givePlayers: secondGivePlayerIds, getPlayers: secondGetPlayerIds, givePicks: secondGivePickIds, getPicks: secondGetPickIds, giveFaab: secondGiveFaab, getFaab: secondGetFaab,
-        }) : []),
+        ...dealPartners.flatMap((partner) => {
+          const give = giveBundle(partner.rosterId)
+          const get = getBundle(partner.rosterId)
+          return legAssets(partner, { givePlayers: give.players, getPlayers: get.players, givePicks: give.picks, getPicks: get.picks, giveFaab: give.faab, getFaab: get.faab })
+        }),
         ...directPartnerLegs.map((leg) => {
-          const sourceRoster = [myRoster, partnerRoster, secondPartnerRoster].find((roster) => roster?.rosterId === leg.fromRosterId)
+          const sourceRoster = [myRoster, ...dealPartners].find((roster) => roster?.rosterId === leg.fromRosterId)
           const player = leg.asset.kind === 'player' ? sourceRoster?.players.find((row) => row.id === leg.asset.id) : null
           return {
             itemType: leg.asset.itemType,
@@ -616,8 +672,8 @@ export function ProposeTradeModal({
           ...(proposerDrops?.length ? { proposerDrops } : {}),
           metadata: {
             sendDirectMessage,
-            multiTeam: Boolean(multiTeam && secondPartnerRoster),
-            participantRosterIds: [myRoster.rosterId, partnerRoster.rosterId, ...(secondPartnerRoster ? [secondPartnerRoster.rosterId] : [])],
+            multiTeam: dealPartners.length > 1,
+            participantRosterIds: [myRoster.rosterId, ...dealPartners.map((r) => r.rosterId)],
             acceptedRosterIds: [],
             proposalSource: 'league_partner_suggestions',
             gradeScope: 'league-specific-context-pending',
@@ -657,7 +713,7 @@ export function ProposeTradeModal({
     }
   }
 
-  const participants = [myRoster, partnerRoster, ...(multiTeam && secondPartnerRoster ? [secondPartnerRoster] : [])].filter(
+  const participants = [myRoster, ...(multiTeam ? chosenPartners : partnerRoster ? [partnerRoster] : [])].filter(
     (r): r is TradeableRoster => Boolean(r),
   )
   const nameOf = (id: string) => (id === myRoster?.rosterId ? 'You' : rosters?.find((r) => r.rosterId === id)?.ownerName ?? 'Manager')
@@ -666,39 +722,28 @@ export function ProposeTradeModal({
   /** Every asset moving, one leg each, with the way to take it back out. Feeds the summary and the review. */
   const legs: TradeLeg[] = []
   if (myRoster && partnerRoster) {
-    const add = (
-      from: TradeableRoster,
-      to: TradeableRoster,
-      players: Set<string>,
-      setPlayers: (next: Set<string>) => void,
-      picks: Set<string>,
-      setPicks: (next: Set<string>) => void,
-      faab: string,
-      setFaab: (next: string) => void,
-    ) => {
-      const drop = (set: Set<string>, setSet: (next: Set<string>) => void, id: string) => () => {
+    /** One bundle's legs; `which`/`partnerId` say which bundle a × takes the asset back out of. */
+    const add = (from: TradeableRoster, to: TradeableRoster, which: 'give' | 'get', partnerId: string) => {
+      const bundle = which === 'give' ? giveBundle(partnerId) : getBundle(partnerId)
+      const drop = (key: 'players' | 'picks', id: string) => () => {
         markCustomChange()
-        const next = new Set(set)
-        next.delete(id)
-        setSet(next)
+        patchBundle(which, partnerId, (b) => { const next = new Set(b[key]); next.delete(id); return { ...b, [key]: next } })
       }
-      for (const id of players) {
+      for (const id of bundle.players) {
         const p = from.players.find((x) => x.id === id)
-        legs.push({ key: `p:${from.rosterId}:${to.rosterId}:${id}`, from: from.rosterId, to: to.rosterId, kind: 'player', label: p?.name ?? id, position: p?.position ?? null, team: p?.team ?? null, headshotUrl: p?.imageUrl ?? null, remove: drop(players, setPlayers, id) })
+        legs.push({ key: `p:${from.rosterId}:${to.rosterId}:${id}`, from: from.rosterId, to: to.rosterId, kind: 'player', label: p?.name ?? id, position: p?.position ?? null, team: p?.team ?? null, headshotUrl: p?.imageUrl ?? null, remove: drop('players', id) })
       }
-      for (const id of picks) {
-        legs.push({ key: `k:${from.rosterId}:${to.rosterId}:${id}`, from: from.rosterId, to: to.rosterId, kind: 'pick', label: from.picks.find((x) => x.pickId === id)?.label ?? id, position: null, team: null, headshotUrl: null, remove: drop(picks, setPicks, id) })
+      for (const id of bundle.picks) {
+        legs.push({ key: `k:${from.rosterId}:${to.rosterId}:${id}`, from: from.rosterId, to: to.rosterId, kind: 'pick', label: from.picks.find((x) => x.pickId === id)?.label ?? id, position: null, team: null, headshotUrl: null, remove: drop('picks', id) })
       }
-      const amount = Math.floor(Number(faab))
+      const amount = Math.floor(Number(bundle.faab))
       if (amount > 0) {
-        legs.push({ key: `f:${from.rosterId}:${to.rosterId}`, from: from.rosterId, to: to.rosterId, kind: 'faab', label: `$${amount} FAAB`, position: null, team: null, headshotUrl: null, remove: () => { markCustomChange(); setFaab('') } })
+        legs.push({ key: `f:${from.rosterId}:${to.rosterId}`, from: from.rosterId, to: to.rosterId, kind: 'faab', label: `$${amount} FAAB`, position: null, team: null, headshotUrl: null, remove: () => { markCustomChange(); patchBundle(which, partnerId, (b) => ({ ...b, faab: '' })) } })
       }
     }
-    add(myRoster, partnerRoster, givePlayerIds, setGivePlayerIds, givePickIds, setGivePickIds, giveFaab, setGiveFaab)
-    add(partnerRoster, myRoster, getPlayerIds, setGetPlayerIds, getPickIds, setGetPickIds, getFaab, setGetFaab)
-    if (multiTeam && secondPartnerRoster) {
-      add(myRoster, secondPartnerRoster, secondGivePlayerIds, setSecondGivePlayerIds, secondGivePickIds, setSecondGivePickIds, secondGiveFaab, setSecondGiveFaab)
-      add(secondPartnerRoster, myRoster, secondGetPlayerIds, setSecondGetPlayerIds, secondGetPickIds, setSecondGetPickIds, secondGetFaab, setSecondGetFaab)
+    for (const partner of multiTeam ? chosenPartners : [partnerRoster]) {
+      add(myRoster, partner, 'give', partner.rosterId)
+      add(partner, myRoster, 'get', partner.rosterId)
     }
     for (const leg of directPartnerLegs) {
       const source = rosters?.find((r) => r.rosterId === leg.fromRosterId)
@@ -707,8 +752,8 @@ export function ProposeTradeModal({
     }
   }
 
-  const partnersReady = Boolean(partnerRoster) && (!multiTeam || Boolean(secondPartnerRoster))
-  const assetsReady = Boolean(myRoster && partnerRoster && firstHasAssets && (!multiTeam || (secondPartnerRoster && secondHasAssets)))
+  const partnersReady = Boolean(partnerRoster) && partnerIds.length === seats && chosenPartners.length === seats
+  const assetsReady = Boolean(myRoster && partnerRoster && everyPartnerIn)
   const title = counterTradeId
     ? 'Counter offer'
     : step === 'partner'
@@ -730,18 +775,18 @@ export function ProposeTradeModal({
     )
   }
 
-  function rosterColumn(roster: TradeableRoster, side: 'mine' | 'first' | 'second') {
-    const mine = side === 'mine'
-    const players = side === 'first' ? getPlayerIds : side === 'second' ? secondGetPlayerIds : null
-    const picks = side === 'first' ? getPickIds : side === 'second' ? secondGetPickIds : null
+  /** One roster's column. `seat` is the partner's place in the deal (0 = the first partner); absent for yours. */
+  function rosterColumn(roster: TradeableRoster, seat?: number) {
+    const mine = seat == null
+    const side = mine ? 'mine' : PARTNER_SIDES[seat] ?? 'first'
+    const get = mine ? null : getBundle(roster.rosterId)
+    /** Which partner one of your assets is going to, by name. */
     const destination = (id: string, kind: 'player' | 'pick'): string | null => {
-      const [a, b] = kind === 'player' ? [givePlayerIds, secondGivePlayerIds] : [givePickIds, secondGivePickIds]
-      if (a.has(id)) return partnerRoster ? nameOf(partnerRoster.rosterId) : null
-      if (b.has(id)) return secondPartnerRoster ? nameOf(secondPartnerRoster.rosterId) : null
-      return null
+      const key = kind === 'player' ? 'players' : 'picks'
+      const to = partnerIds.find((pid) => giveTo[pid]?.[key].has(id))
+      return to ? nameOf(to) : null
     }
-    const faab = side === 'mine' ? giveFaab : side === 'first' ? getFaab : secondGetFaab
-    const setFaab = side === 'mine' ? setGiveFaab : side === 'first' ? setGetFaab : setSecondGetFaab
+    const sentPicks = new Set(partnerIds.flatMap((pid) => [...(giveTo[pid]?.picks ?? [])]))
     return (
       <section key={roster.rosterId} className="af-tp-col" data-side={side} aria-label={mine ? 'Your roster' : `${nameOf(roster.rosterId)} roster`}>
         <header className="af-tp-col-head">
@@ -758,12 +803,11 @@ export function ProposeTradeModal({
           /*
            * A whole draft spot (owner, 2026-11-28: "trade single draft picks, multiple draft picks or whole draft
            * spots"): every pick this team holds, in one tap. The engine trades picks one by one, so a spot is all of
-           * them; tapping again clears them.
+           * them; tapping again clears them. Yours go to the first partner; a tap on a pick sends it on.
            */
           const tradable = roster.picks.filter((p) => p.proposable !== false).map((p) => p.pickId)
           if (tradable.length < 2) return null
-          const [set, setter] = mine ? [givePickIds, setGivePickIds] as const : side === 'first' ? [getPickIds, setGetPickIds] as const : [secondGetPickIds, setSecondGetPickIds] as const
-          const all = tradable.every((id) => set.has(id) || (mine && secondGivePickIds.has(id)))
+          const all = tradable.every((id) => (mine ? sentPicks.has(id) : Boolean(get?.picks.has(id))))
           return (
             <button
               type="button"
@@ -771,10 +815,13 @@ export function ProposeTradeModal({
               aria-pressed={all}
               onClick={() => {
                 markCustomChange()
-                if (all) {
-                  setter(new Set([...set].filter((id) => !tradable.includes(id))))
-                  if (mine) setSecondGivePickIds(new Set([...secondGivePickIds].filter((id) => !tradable.includes(id))))
-                } else setter(new Set([...set, ...tradable]))
+                const strip = (b: TradeBundle) => ({ ...b, picks: new Set([...b.picks].filter((id) => !tradable.includes(id))) })
+                if (mine) {
+                  if (all) for (const pid of partnerIds) patchBundle('give', pid, strip)
+                  else if (partnerIds[0]) patchBundle('give', partnerIds[0], (b) => ({ ...b, picks: new Set([...b.picks, ...tradable.filter((id) => !sentPicks.has(id))]) }))
+                } else {
+                  patchBundle('get', roster.rosterId, (b) => (all ? strip(b) : { ...b, picks: new Set([...b.picks, ...tradable]) }))
+                }
               }}
               data-testid={`propose-trade-whole-spot-${side}`}
             >
@@ -785,7 +832,7 @@ export function ProposeTradeModal({
         <div className="af-tp-tiles">
           {roster.players.map((p) => {
             const dest = mine ? destination(p.id, 'player') : null
-            const on = mine ? Boolean(dest) || givePlayerIds.has(p.id) || secondGivePlayerIds.has(p.id) : Boolean(players?.has(p.id))
+            const on = mine ? Boolean(dest) : Boolean(get?.players.has(p.id))
             return (
               <button
                 key={p.id}
@@ -794,7 +841,7 @@ export function ProposeTradeModal({
                 data-pos={(p.position ?? '').toLowerCase() || undefined}
                 aria-pressed={on}
                 aria-label={`${p.name}${p.position ? `, ${p.position}` : ''}${p.team ? `, ${p.team}` : ''}${multiTeam && dest ? `, to ${dest}` : ''}`}
-                onClick={() => (mine ? cycleMine('player', p.id) : toggle(players!, side === 'first' ? setGetPlayerIds : setSecondGetPlayerIds, p.id))}
+                onClick={() => (mine ? cycleMine('player', p.id) : toggleIn('get', roster.rosterId, 'player', p.id))}
               >
                 <PlayerAvatar name={p.name} headshotUrl={p.imageUrl} team={p.team} sport={sport} />
                 <span className="af-tp-tile-text">
@@ -808,7 +855,7 @@ export function ProposeTradeModal({
           })}
           {roster.picks.map((p) => {
             const dest = mine ? destination(p.pickId, 'pick') : null
-            const on = mine ? Boolean(dest) || givePickIds.has(p.pickId) || secondGivePickIds.has(p.pickId) : Boolean(picks?.has(p.pickId))
+            const on = mine ? Boolean(dest) : Boolean(get?.picks.has(p.pickId))
             const locked = p.proposable === false
             return (
               <button
@@ -820,7 +867,7 @@ export function ProposeTradeModal({
                 disabled={locked && !on}
                 title={locked ? 'This pick can only be traded on its own platform.' : undefined}
                 aria-label={`${p.label}${multiTeam && dest ? `, to ${dest}` : ''}`}
-                onClick={() => (mine ? cycleMine('pick', p.pickId) : toggle(picks!, side === 'first' ? setGetPickIds : setSecondGetPickIds, p.pickId))}
+                onClick={() => (mine ? cycleMine('pick', p.pickId) : toggleIn('get', roster.rosterId, 'pick', p.pickId))}
               >
                 <span className="af-tp-pick-icon" aria-hidden>PICK</span>
                 <span className="af-tp-tile-text">
@@ -834,7 +881,7 @@ export function ProposeTradeModal({
             )
           })}
         </div>
-        {roster.faabRemaining != null ? (
+        {roster.faabRemaining != null && (!mine || !multiTeam || partnerIds.length <= 1) ? (
           <label className="af-tp-faab">
             <span>{mine ? 'FAAB you send' : 'FAAB you get'}</span>
             <input
@@ -842,20 +889,29 @@ export function ProposeTradeModal({
               inputMode="numeric"
               min="0"
               max={roster.faabRemaining}
-              value={faab}
+              value={mine ? giveBundle(partnerRosterId).faab : get?.faab ?? ''}
               placeholder="0"
               aria-label={`FAAB — ${nameOf(roster.rosterId)}`}
-              onChange={(e) => { markCustomChange(); setFaab(e.target.value) }}
+              onChange={(e) => {
+                markCustomChange()
+                const target = mine ? partnerRosterId : roster.rosterId
+                if (target) patchBundle(mine ? 'give' : 'get', target, (b) => ({ ...b, faab: e.target.value }))
+              }}
             />
             <small>of ${roster.faabRemaining}</small>
           </label>
         ) : null}
-        {mine && multiTeam && secondPartnerRoster && myRoster?.faabRemaining != null ? (
-          <label className="af-tp-faab">
-            <span>FAAB to {nameOf(secondPartnerRoster.rosterId)}</span>
-            <input type="number" inputMode="numeric" min="0" max={Math.max(0, myRoster.faabRemaining - Number(giveFaab || 0))} value={secondGiveFaab} placeholder="0" aria-label={`FAAB to ${nameOf(secondPartnerRoster.rosterId)}`} onChange={(e) => { markCustomChange(); setSecondGiveFaab(e.target.value) }} />
-          </label>
-        ) : null}
+        {mine && multiTeam && partnerIds.length > 1 && myRoster?.faabRemaining != null
+          ? chosenPartners.map((partner) => {
+              const othersSent = chosenPartners.filter((x) => x.rosterId !== partner.rosterId).reduce((sum, x) => sum + Number(giveBundle(x.rosterId).faab || 0), 0)
+              return (
+                <label key={partner.rosterId} className="af-tp-faab">
+                  <span>FAAB to {nameOf(partner.rosterId)}</span>
+                  <input type="number" inputMode="numeric" min="0" max={Math.max(0, (myRoster?.faabRemaining ?? 0) - othersSent)} value={giveBundle(partner.rosterId).faab} placeholder="0" aria-label={`FAAB to ${nameOf(partner.rosterId)}`} onChange={(e) => { markCustomChange(); patchBundle('give', partner.rosterId, (b) => ({ ...b, faab: e.target.value })) }} />
+                </label>
+              )
+            })
+          : null}
       </section>
     )
   }
@@ -910,16 +966,19 @@ export function ProposeTradeModal({
   const footNote =
     step === 'partner'
       ? partnerRoster
-        ? multiTeam && !secondPartnerRoster
-          ? 'Pick the third team'
+        ? partnerIds.length < seats
+          ? `Pick the ${seatWord(partnerIds.length + 2)} team`
           : dealLine
         : 'Choose who you are trading with'
       : step === 'assets'
         ? !firstHasAssets
           ? 'Tap players or picks to add them'
-          : multiTeam && secondPartnerRoster && !secondHasAssets
-            ? `${nameOf(secondPartnerRoster.rosterId)} isn’t in the deal yet`
-            : `You send ${legs.filter((l) => l.from === myRoster?.rosterId).length} · You get ${legs.filter((l) => l.to === myRoster?.rosterId).length}`
+          : (() => {
+              const waiting = multiTeam ? chosenPartners.slice(1).find((r) => !partnerHasAssets(r.rosterId)) : undefined
+              return waiting
+                ? `${nameOf(waiting.rosterId)} isn’t in the deal yet`
+                : `You send ${legs.filter((l) => l.from === myRoster?.rosterId).length} · You get ${legs.filter((l) => l.to === myRoster?.rosterId).length}`
+            })()
         : dealLine
 
   const footer = (
@@ -1040,8 +1099,8 @@ export function ProposeTradeModal({
               </section>
             ) : null}
             {!counterTradeId && visibleMultiTeamSuggestions.length > 0 ? (
-              <section aria-label="Three-team ideas">
-                <div className="af-tp-section-head"><h3>Three-team ideas</h3></div>
+              <section aria-label="Multi-team ideas">
+                <div className="af-tp-section-head"><h3>Multi-team ideas</h3></div>
                 <div className="af-tp-suggest">
                   {visibleMultiTeamSuggestions.map((suggestion) => (
                     <button key={suggestion.id} type="button" className="af-tp-card" data-tone="violet" onClick={() => applyMultiTeamSuggestion(suggestion)}>
@@ -1055,22 +1114,15 @@ export function ProposeTradeModal({
             ) : null}
             <section aria-label="Managers">
               <div className="af-tp-section-head">
-                <h3>{multiTeam ? 'Pick two managers' : 'Pick a manager'}</h3>
-                {partnerRosters.length >= 2 ? (
-                  <label className="af-tp-switch">
-                    <input
-                      type="checkbox"
-                      role="switch"
-                      checked={multiTeam}
-                      onChange={(e) => {
-                        markCustomChange()
-                        setMultiTeam(e.target.checked)
-                        if (!e.target.checked) setSecondPartnerRosterId(null)
-                      }}
-                      data-testid="propose-trade-third-team"
-                    />
-                    Add a third team
-                  </label>
+                <h3>{seats === 1 ? 'Pick a manager' : `Pick ${({ 2: 'two', 3: 'three', 4: 'four' } as Record<number, string>)[seats] ?? seats} managers`}</h3>
+                {/*
+                  One action, "Add a team" (2026-12-03: up to five teams, the server's cap). It opens one more seat and
+                  the next manager tapped fills it; hidden at five teams. While a seat is open it reads "Cancel".
+                */}
+                {partnerIds.length < seats && seats > 1 ? (
+                  <button type="button" className="af-tp-link" onClick={cancelAddTeam} data-testid="propose-trade-cancel-team">Cancel</button>
+                ) : canAddTeam ? (
+                  <button type="button" className="af-tp-link" onClick={addTeam} data-testid="propose-trade-add-team">Add a team</button>
                 ) : null}
               </div>
               {partnerRosters.length === 0 ? (
@@ -1080,7 +1132,7 @@ export function ProposeTradeModal({
               ) : null}
               <div className="af-tp-managers">
                 {partnerRosters.map((r) => {
-                  const seat = r.rosterId === partnerRosterId ? 1 : r.rosterId === secondPartnerRosterId ? 2 : 0
+                  const seat = partnerIds.indexOf(r.rosterId) + 1
                   return (
                     <button
                       key={r.rosterId}
@@ -1140,13 +1192,12 @@ export function ProposeTradeModal({
             {myRoster && partnerRoster ? (
               <div className="af-tp-assets">
                 <div className="af-tp-board" data-teams={participants.length}>
-                  {rosterColumn(myRoster, 'mine')}
-                  {rosterColumn(partnerRoster, 'first')}
-                  {multiTeam && secondPartnerRoster ? rosterColumn(secondPartnerRoster, 'second') : null}
+                  {rosterColumn(myRoster)}
+                  {(multiTeam ? chosenPartners : [partnerRoster]).map((r, i) => rosterColumn(r, i))}
                 </div>
                 <aside className="af-tp-aside" aria-label="Trade summary">
                   <h3>Trade summary</h3>
-                  {multiTeam ? <p className="af-tp-hint">Tap your player again to send him to the other team.</p> : null}
+                  {multiTeam ? <p className="af-tp-hint">Tap your player again to send him to the next team.</p> : null}
                   {summary(true)}
                 </aside>
               </div>
