@@ -44,7 +44,7 @@ afterEach(() => {
 
 function renderCheck() {
   render(
-    <LandingPlayerCheck copy={copy} signupHref="/signup?from=alerts" signedInHref="/core/players" signedIn={false} lang="en" />,
+    <LandingPlayerCheck copy={copy} signupHref="/signup?from=alerts" signedInHref="/core/players" signedIn={false} lang="en" coveredSports={['NFL', 'NBA', 'NHL', 'MLB']} />,
   )
 }
 
@@ -80,5 +80,21 @@ describe('guest player check', () => {
     await screen.findByTestId('landing-player-check-result')
     fireEvent.change(input, { target: { value: 'valdez' } })
     await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeNull())
+  })
+
+  it('lists the player we can answer for first, once (production "lebron", 2026-12-03)', async () => {
+    const lebron = [
+      { id: 'a', name: 'Jordan-Lebron Downey', sport: 'NCAAF', position: 'DL', team: 'New Mexico State University', source: 'rolling_insights' },
+      { id: 'b', name: 'LeBron Bond', sport: 'NCAAF', position: 'WR', team: 'Indiana University', source: 'rolling_insights' },
+      { id: 'c', name: 'LeBron James', sport: 'NBA', position: 'SF', team: 'Philadelphia 76ers', source: 'thesportsdb' },
+      { id: 'd', name: 'LeBron James', sport: 'NBA', position: 'PF', team: 'PHI', source: 'sleeper' },
+    ]
+    fetchMock.mockImplementationOnce(async () => ({ ok: true, status: 200, json: async () => lebron }))
+    renderCheck()
+    fireEvent.change(screen.getByTestId('landing-player-check-input'), { target: { value: 'lebron' } })
+    const options = await screen.findAllByRole('option')
+    expect(options.map((o) => o.querySelector('strong')?.textContent)).toEqual(['LeBron James', 'LeBron Bond', 'Jordan-Lebron Downey'])
+    // A pool wider than the six shown, so a covered player sorted past five college names still arrives.
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('limit=25')
   })
 })
