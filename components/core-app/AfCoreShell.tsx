@@ -56,6 +56,7 @@ import { ScopeResetLink, ScopeSwitcher, type ScopeSwitcherField, type ScopeSwitc
 import { applyLeagueOrder, withoutHidden } from '@/lib/core-app/leaguePreferences'
 import {
   FAVORITES_SECTION,
+  NEEDS_SECTION,
   RAIL_FILTERS,
   RAIL_FILTER_MIN_LEAGUES,
   moveInOrder,
@@ -1783,7 +1784,8 @@ function AfCoreShell(incoming: AfCoreShellProps) {
   /* Where the league list was scrolled to survives the remount a screen change causes. */
   const railScrollRef = useRef<HTMLDivElement>(null)
   const railLayout: RailLayout | null = !layoutKnown ? null : phoneLayout ? 'tray' : railOpen ? 'open' : 'collapsed'
-  useRailScrollMemory(railScrollRef, railLayout, props.selectedLeagueId ?? null)
+  /* The phone tray opens on its "Needs you" block when there is one (railArrange.ts). */
+  useRailScrollMemory(railScrollRef, railLayout, props.selectedLeagueId ?? null, railLayout === 'tray' && railAttention.size > 0)
 
   /*
    * The phone tray covers the screen, so it is modal: focus and scrolling stay
@@ -1912,7 +1914,12 @@ function AfCoreShell(incoming: AfCoreShellProps) {
    * One section per sport, each headed by its sport, once the account plays two or more. Within a
    * section the rail keeps the account's own order; only the grouping is new.
    */
-  const railSections = useMemo(() => arrangeRailSections(railRows, favoriteSet), [railRows, favoriteSet])
+  /* Every league with something to fix heads the list in its own "Needs you" block (railArrange.ts). */
+  const railNeedsIds = useMemo(() => new Set(railAttention.keys()), [railAttention])
+  const railSections = useMemo(
+    () => arrangeRailSections(railRows, favoriteSet, railNeedsIds),
+    [railRows, favoriteSet, railNeedsIds],
+  )
   const railLabels = useMemo(() => distinctLeagueLabels(railRows.filter((l) => !l.hub)), [railRows])
 
   /* One league's live state and what needs you in it — read by the filter chips and by the row itself. */
@@ -2228,13 +2235,15 @@ function AfCoreShell(incoming: AfCoreShellProps) {
           {railSections.map((section) => {
             const sectionKey = section.key ?? 'other'
             const favorites = section.key === FAVORITES_SECTION
+            const needsBlock = section.key === NEEDS_SECTION
+            const sectionName = needsBlock ? railMsg.needsHeading : favorites ? railMsg.favoritesHeading : leagueSportLabel(section.key)
             /* A filter shows every match, folded or not; folding is for browsing the whole list. */
             const folded = activeRailFilter === 'all' && foldedSports.includes(sectionKey)
             const rows = section.rows.filter((r) => passesRailFilter(activeRailFilter, r.hub ? null : railFacts.get(r.id) ?? null))
             if (rows.length === 0) return null
             // Islands joined to their Survivor league in THIS section: favorites or a filter can part a pair.
             const sectionExile = pairedExileIds(rows)
-            const headed = railSections.length > 1 || favorites
+            const headed = railSections.length > 1 || favorites || needsBlock
             return [
             /*
              * The sport heading. Short form ("NFL", "CBB") so it fits the 42px collapsed rail as well
@@ -2254,19 +2263,21 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                 type="button"
                 key={`sport-${sectionKey}`}
                 className="af-rail-sport"
-                title={favorites ? railMsg.favoritesHeading : leagueSportLabel(section.key)}
+                title={sectionName}
                 aria-expanded={!folded}
-                aria-label={railMsg.sectionToggleAria(favorites ? railMsg.favoritesHeading : leagueSportLabel(section.key), rows.length, folded)}
+                aria-label={railMsg.sectionToggleAria(sectionName, rows.length, folded)}
                 data-testid="rail-sport-heading"
                 data-section={sectionKey}
                 onClick={() => toggleSportFold(sectionKey)}
               >
-                {favorites ? (
+                {needsBlock ? (
+                  <span className="af-rail-sport-icon af-rail-needs-icon" aria-hidden />
+                ) : favorites ? (
                   <span className="af-rail-sport-icon" aria-hidden>★</span>
                 ) : leagueSportIcon(section.key) ? (
                   <span className="af-rail-sport-icon" aria-hidden>{leagueSportIcon(section.key)}</span>
                 ) : null}
-                <span className="af-rail-sport-label">{favorites ? railMsg.favoritesShort : leagueSportLabel(section.key, { short: true })}</span>
+                <span className="af-rail-sport-label">{needsBlock ? railMsg.needsShort : favorites ? railMsg.favoritesShort : leagueSportLabel(section.key, { short: true })}</span>
                 <span className="af-rail-sport-count af-num" aria-hidden>{rows.length}</span>
                 <span className="af-rail-sport-chevron" aria-hidden>{folded ? '▸' : '▾'}</span>
               </button>
@@ -3036,6 +3047,9 @@ function AfCoreShell(incoming: AfCoreShellProps) {
             <LeagueSwipe
               leagues={leagues.map((l) => ({ id: l.id, name: l.name, imageUrl: l.imageUrl ?? null, mark: l.mark }))}
               selectedLeagueId={props.selectedLeagueId}
+              /* Swipe right (or the middle of the pager) opens the full list, "Needs you" on top (owner, 2026-12-03). */
+              onOpenList={() => setRailChoice('open')}
+              needsCount={railCounts.needs}
             />
           ) : null}
           {activeLeagueTab && activeLeagueTab.children.length > 1 ? (

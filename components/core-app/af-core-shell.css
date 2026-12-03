@@ -170,9 +170,22 @@
 }
 .af-rail-dot[data-tone='bad'] {
   background: var(--bad);
+  /* A steady glow, no pulse (owner, 2026-12-03): red is "fix this now", findable at a glance in a long list. */
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--bad) 30%, transparent), 0 0 10px color-mix(in srgb, var(--bad) 75%, transparent);
 }
 .af-rail-dot[data-tone='warn'] {
   background: var(--warn);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn) 25%, transparent);
+}
+
+/* The "Needs you" section heading's mark: the same red dot the rows carry. */
+.af-rail-needs-icon {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--bad);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--bad) 70%, transparent);
 }
 
 .af-rail-add,
@@ -4388,8 +4401,10 @@ html[data-mode='light'] .af-core {
 
 /* The crest's dot sits on a 42px crest that clips its corners, so it moves inside the corner. */
 .af-core .af-rail-tile-art .af-rail-dot {
-  top: 3px;
-  right: 3px;
+  top: 2px;
+  right: 2px;
+  width: 12px;
+  height: 12px;
   z-index: 1;
 }
 

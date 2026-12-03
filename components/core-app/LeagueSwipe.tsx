@@ -53,10 +53,21 @@ export function LeagueSwipe({
   leagues,
   selectedLeagueId,
   targetId = 'af-content',
+  onOpenList,
+  needsCount = 0,
 }: {
   leagues: SwipeLeague[]
   selectedLeagueId: string
   targetId?: string
+  /**
+   * Opens the full league list over the page (owner, 2026-12-03, the way Sleeper's league list slides
+   * in). When given, a RIGHT swipe opens the list instead of stepping back one league — the list reaches
+   * the previous league and every other one — and the pager's middle becomes the same button. A left
+   * swipe still moves to the next league.
+   */
+  onOpenList?: () => void
+  /** Leagues with something to fix, drawn as a red count on the pager's middle. */
+  needsCount?: number
 }) {
   const router = useRouter()
   const pathname = usePathname() ?? '/core'
@@ -76,6 +87,8 @@ export function LeagueSwipe({
    */
   const routerRef = useRef(router)
   routerRef.current = router
+  const openListRef = useRef(onOpenList)
+  openListRef.current = onOpenList
 
   useEffect(() => {
     const target = document.getElementById(targetId)
@@ -105,6 +118,8 @@ export function LeagueSwipe({
       axis = axis ?? lockAxis(dx, dy)
       if (axis !== 'x') return
       const dir = dx < 0 ? 'next' : 'prev'
+      // Swipe right opens the list when the shell offers one: the peek names the list, not a league.
+      if (dir === 'prev' && openListRef.current) return setPeek({ dir, progress: Math.min(1, Math.abs(dx) / SWIPE_MIN_PX) })
       const to = dir === 'next' ? navRef.current?.next : navRef.current?.prev
       if (!to) return setPeek(null)
       // A head start on the page the swipe is heading for, once per gesture, and never on Save-Data.
@@ -119,6 +134,11 @@ export function LeagueSwipe({
       if (!start) return reset()
       const t = e.changedTouches[0]
       const verdict = t && axis === 'x' ? classifySwipe({ dx: t.clientX - start.x, dy: t.clientY - start.y, ms: Date.now() - start.t }) : null
+      if (verdict === 'prev' && openListRef.current) {
+        reset()
+        openListRef.current()
+        return
+      }
       const to = verdict === 'next' ? navRef.current?.next : verdict === 'prev' ? navRef.current?.prev : null
       reset()
       if (!to) return
@@ -143,7 +163,8 @@ export function LeagueSwipe({
   }, [targetId])
 
   if (!nav) return null
-  const peekTo = peek ? (peek.dir === 'next' ? nav.next : nav.prev) : null
+  const listPeek = Boolean(peek && peek.dir === 'prev' && onOpenList)
+  const peekTo = peek && !listPeek ? (peek.dir === 'next' ? nav.next : nav.prev) : null
 
   return (
     <>
@@ -156,9 +177,23 @@ export function LeagueSwipe({
         ) : (
           <span className="af-lswipe-btn" data-dir="prev" aria-hidden />
         )}
-        <span className="af-lswipe-count af-num" aria-live="polite">
-          {nav.index + 1} / {nav.total}
-        </span>
+        {onOpenList ? (
+          <button
+            type="button"
+            className="af-lswipe-count af-lswipe-all af-num"
+            data-testid="lswipe-all-leagues"
+            aria-label={m.allLeaguesAria(needsCount)}
+            onClick={onOpenList}
+          >
+            <span aria-hidden>☰</span>
+            <span aria-live="polite">{nav.index + 1} / {nav.total}</span>
+            {needsCount > 0 ? <span className="af-lswipe-needs" aria-hidden>{needsCount}</span> : null}
+          </button>
+        ) : (
+          <span className="af-lswipe-count af-num" aria-live="polite">
+            {nav.index + 1} / {nav.total}
+          </span>
+        )}
         {nav.next ? (
           <Link className="af-lswipe-btn" href={leagueSwipeHref(pathname, nav.next.id)} data-dir="next">
             <span className="af-lswipe-name">{nav.next.name}</span>
@@ -168,6 +203,20 @@ export function LeagueSwipe({
           <span className="af-lswipe-btn" data-dir="next" aria-hidden />
         )}
       </nav>
+      {peek && listPeek ? (
+        <div
+          className="af-lswipe-peek"
+          data-dir="prev"
+          data-list="true"
+          data-ready={peek.progress >= 1 ? 'true' : undefined}
+          style={{ opacity: 0.35 + peek.progress * 0.65 }}
+          aria-hidden
+        >
+          {'‹ '}
+          <span>{m.allLeaguesPeek}</span>
+          {needsCount > 0 ? <span className="af-lswipe-needs">{needsCount}</span> : null}
+        </div>
+      ) : null}
       {peek && peekTo ? (
         <div
           className="af-lswipe-peek"
