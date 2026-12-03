@@ -83,6 +83,7 @@ const spanish: Record<string, string> = {
   'Dynasty league': 'Liga dinastía',
   PUBLIC: 'PÚBLICA',
   PRIVATE: 'PRIVADA',
+  'League health': 'Salud de la liga',
   'Exile Island for': 'Isla del Exilio de',
   'Find a league': 'Buscar una liga',
   'Import a league': 'Importar una liga',

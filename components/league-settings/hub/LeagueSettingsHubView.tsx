@@ -16,6 +16,7 @@ import { PaidBadge } from '@/components/league/dues/PaidBadge'
 import { CommissionerMemberTools, ResetDraftAction } from './CommissionerMemberTools'
 import { ScheduleToolsCard } from '@/components/league-settings/ScheduleToolsCard'
 import { LeagueOpsList } from './LeagueOpsList'
+import type { LeagueOpsData } from '@/lib/league-settings-home/leagueOpsViews'
 import { timeZoneShortName, utcToWallClock, wallClockToUtc } from '@/lib/timezone'
 import './league-settings-hub.css'
 import {
@@ -109,6 +110,8 @@ export type HubViewData = {
    * could not be read.
    */
   commissionerTasks?: { cards: TaskCard[]; overflow: TaskCard[] } | null
+  /** League care's editors that need server data (recipes, public standings, format template, waiver budget). */
+  opsData?: LeagueOpsData | null
   /**
    * AllFantasy-only rules (lib/league-settings-hub/hubModel `buildAfOptions`), shown in League Setup.
    * Absent or `undefined` while loading.
@@ -1362,7 +1365,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
         for native and imported leagues alike (hub/LeagueOpsList).
       */}
       <Card id="ops" title="League care" sub="Autopilot, reminders, disputes and open seats, so the league runs itself.">
-        <LeagueOpsList leagueId={data.leagueId} importedFrom={data.importedFrom ?? null} />
+        <LeagueOpsList leagueId={data.leagueId} importedFrom={data.importedFrom ?? null} data={data.opsData ?? null} />
       </Card>
       {imported ? (
         slots?.commissionerOs ? (
