@@ -520,6 +520,16 @@ export function validateCreatePayload(
     if (message) return { ok: false, status: 400, error: message, errors: [{ path: 'conceptSetup.guillotinePeriodWeeks', message }] }
   }
 
+  // Wipeout (lib/guillotine/wipeout.ts): Guilly only, and only the two names.
+  if (schedule.guillotineMode !== undefined && schedule.guillotineMode !== 'chop') {
+    const message = schedule.guillotineMode !== 'wipeout'
+      ? 'A Guilly league chops teams or wipes rosters.'
+      : formatId !== 'guillotine'
+        ? 'Wipeout is a Guilly league format.'
+        : null
+    if (message) return { ok: false, status: 400, error: message, errors: [{ path: 'conceptSetup.guillotineMode', message }] }
+  }
+
   // Roto chops (lib/guillotine/rotoChop.ts): Guilly in a sport with categories. 'points' is always accepted —
   // it is how a creator opts out of a sport's roto default (lib/guillotine/sportCreationDefaults.ts).
   if (schedule.guillotineChopScoring !== undefined && schedule.guillotineChopScoring !== 'points') {

@@ -1,11 +1,17 @@
 /** Confirmed Survivor Guillotine rules. Separate from vote-based Survivor. */
-export type SGSport = 'NFL' | 'NBA'
+/** MLB and NHL since 2026-12-02: weekly periods on the league's saved dates, like NBA. */
+export type SGSport = 'NFL' | 'NBA' | 'MLB' | 'NHL'
 export type SGMode = 'match_play' | 'tribe_champion' | 'gauntlet' | 'merged' | 'final_three' | 'off'
 export type SGPowerKind = 'personal_immunity' | 'ally_immunity' | 'steal_player' | 'tribe_swap' | 'faab_bonus'
 
 export type SGExpansion = { enabled: boolean; openingBenchSlots: number | null; benchPerExpansion: number;
   steps: { period: number; slot: 'FLEX' | 'SUPERFLEX'; count: number }[] }
-export type SGChallenge = { period: number; kind: 'tribe_blowout_faab' | 'highest_score_idol' | 'highest_score_swap'; amount: number }
+/**
+ * `tribe_top_scorer_faab` (2026-12-02, from the All-Stars league): the highest scorer on EACH tribe wins `amount` FAAB.
+ * Runs in any tribal period, the Gauntlet included; everyone tied for a tribe's top score is paid.
+ */
+export type SGChallengeKind = 'tribe_blowout_faab' | 'highest_score_idol' | 'highest_score_swap' | 'tribe_top_scorer_faab'
+export type SGChallenge = { period: number; kind: SGChallengeKind; amount: number }
 export type SGSelectionStage = { tribeId: string; count: number; deadlineAt: string }
 export type SGOrderChoice = { tribeId: string; deadlineAt: string; counts: [number, number, number];
   deadlines: [string, string, string]; selected?: 'bookends' | 'middle' }

@@ -60,7 +60,8 @@ export function validateFirstChopWeek(raw: unknown, endWeek: number): FirstChopV
 /** True once any chop has been recorded for this league, by either chop engine. */
 export async function hasFirstChopHappened(leagueId: string, db: FirstChopDb = defaultDeps().db): Promise<boolean> {
   const [events, states, eliminations] = await Promise.all([
-    db.guillotineEventLog.count({ where: { leagueId, eventType: 'chop' } }),
+    // A Wipeout period (./wipeoutRun.ts) removes no team, so it leaves only its event: it locks the rules all the same.
+    db.guillotineEventLog.count({ where: { leagueId, eventType: { in: ['chop', 'wipeout'] } } }),
     db.guillotineRosterState.count({ where: { leagueId, OR: [{ choppedAt: { not: null } }, { choppedInPeriod: { not: null } }] } }),
     db.guillotineElimination.count({ where: { leagueId } }),
   ])

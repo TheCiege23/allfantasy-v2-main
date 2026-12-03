@@ -477,6 +477,29 @@ export function GuillotineRulesPage({
           </select>
         </Field>
 
+        {/* Chop or Wipeout (lib/guillotine/wipeout.ts): every sport, fixed once the first period has run. */}
+        <Field
+          label="Format"
+          help={
+            view.endgameLocked
+              ? 'Fixed for this season: the first chop period has run.'
+              : rules.mode === 'wipeout'
+                ? 'Wipeout: nobody leaves. Each period the lowest teams lose every player to waivers and rebuild from the pool — one team the first period, two the next, and so on. Waivers run every day. Most points over the season wins.'
+                : 'Chop: the lowest team each period is out of the league and its players go to waivers. Last team standing wins.'
+          }
+        >
+          <select
+            className={inputClass}
+            value={rules.mode ?? 'chop'}
+            disabled={view.endgameLocked}
+            onChange={(e) => update({ mode: e.target.value === 'wipeout' ? 'wipeout' : 'chop' })}
+            data-testid="guillotine-rules-mode"
+          >
+            <option value="chop">Chop</option>
+            <option value="wipeout">Wipeout</option>
+          </select>
+        </Field>
+
         {/* Every sport (lib/guillotine/eliminationPeriods.ts): two weeks' scores added, one chop per pair. */}
         {view.periodWeeksAvailable === true && (
           <Field
