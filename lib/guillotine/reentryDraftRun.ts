@@ -95,6 +95,15 @@ export async function buildReentryPool(leagueId: string, seasonId: string, limit
       const released = await prisma.guillotineWaiverRelease.findMany({ where: { leagueId, playerId: { in: ids } }, select: { playerId: true } })
       for (const r of released) excluded.add(r.playerId)
     }
+    // In a live chop-night auction (./chopAuctionHold.ts): the survivors are bidding on him right now.
+    try {
+      const { loadChopAuctionHeldPlayerIds } = await import('./chopAuctionHold')
+      const row = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true } })
+      for (const id of await loadChopAuctionHeldPlayerIds(leagueId, row?.settings)) excluded.add(id)
+    } catch {
+      const released = await prisma.guillotineWaiverRelease.findMany({ where: { leagueId, playerId: { in: ids } }, select: { playerId: true } })
+      for (const r of released) excluded.add(r.playerId)
+    }
   }
   return filterReentryPool(board.entries, excluded).map((e) => ({
     id: randomUUID(),

@@ -21,6 +21,10 @@
  *
  * Undo a chop (lib/guillotine/chopUndo.ts): `GET ?view=undo` says whether the latest chop can be undone, and
  * `POST { action: 'undo_chop', week, chopInstead? }` undoes it. Commissioner only.
+ *
+ * The chop-night auction (lib/guillotine/chopAuctionRun.ts): `GET ?view=chop_auction` is the auction room's state
+ * (polled; it also moves the clock), and `POST { action: 'chop_auction_bid', playerId, amount, dropPlayerId? }` bids.
+ * Any member may watch; only a manager of a team still alive may bid.
  */
 
 import { readGuillotineMode, wipeoutPeriodIndex, wipesForPeriod } from '@/lib/guillotine/wipeout'
@@ -52,6 +56,7 @@ import { loadRedemptionView } from '@/lib/guillotine/redemptionLoad'
 import { loadHallOfFame } from '@/lib/guillotine/hallOfFameLoad'
 import { decideCommissionerTiebreak, loadCommissionerTiebreaks } from '@/lib/guillotine/commissionerTiebreakLoad'
 import { loadChopUndoState, undoLatestChop } from '@/lib/guillotine/chopUndoService'
+import { readChopAuctionRule } from '@/lib/guillotine/chopAuction'
 import { guillotineAdvancedSnapshot, guillotineRulesSnapshot } from '@/lib/league-rules-explainer/snapshot'
 import { diffRuleSnapshots } from '@/lib/league-rules-explainer/changeKeys'
 import { publishRuleChangesEvent } from '@/lib/league-rules-explainer/publishRuleChanges'
@@ -142,6 +147,15 @@ export async function GET(
     }
   }
 
+  // `?view=chop_auction`: the chop-night auction room (lib/guillotine/chopAuctionRun.ts). Any member; reading it moves
+  // the auction's clock when a lot is due, so the room never waits for the cron.
+  if (req.nextUrl.searchParams?.get('view') === 'chop_auction') {
+    const { loadChopAuctionView } = await import('@/lib/guillotine/chopAuctionRun')
+    const view = await loadChopAuctionView(leagueId, userId)
+    if (!view) return NextResponse.json({ error: 'No chop-night auction in this league yet.' }, { status: 404 })
+    return NextResponse.json(view, { headers: { 'Cache-Control': 'no-store' } })
+  }
+
   // `?view=preview`: the commissioner's chop-week preview (lib/guillotine/chopPreview.ts). AF Commissioner,
   // by the same check as the paid league rules. Reads only — nothing is chopped, moved or posted.
   if (req.nextUrl.searchParams?.get('view') === 'preview') {
@@ -225,6 +239,10 @@ export async function GET(
   // 2 in an MLB two-week league (lib/guillotine/eliminationPeriods.ts): the home's tiebreak copy says "last period".
   const leagueRow = await (async () => prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true, sport: true, season: true, guillotineEndgame: true } }))().catch(() => null)
   const leagueSettings = leagueRow?.settings
+  // The chop-night auction (lib/guillotine/chopAuctionRun.ts): a card while one runs, or for a day after. Null when off.
+  const chopAuction = readChopAuctionRule(leagueSettings).enabled
+    ? await import('@/lib/guillotine/chopAuctionRun').then((m) => m.loadChopAuctionCard(leagueId, leagueSettings)).catch(() => null)
+    : null
   // This calendar week's bye day, if it opens with one (lib/guillotine/byeDay.ts): the Chop page says so on the day.
   const byeDayKey = leagueRow?.season && calendarWeek
     ? await guillotineByeDayKey({ leagueId, sport: leagueRow.sport, settings: leagueSettings, season: leagueRow.season, week: calendarWeek }).catch(() => null)
@@ -252,6 +270,7 @@ export async function GET(
     ...summary,
     nextChopPick,
     redemption,
+    chopAuction,
     // `canRemove`: the commissioner can take one down. The POST checks again; this only draws the button.
     lastWords: lastWords ? { ...lastWords, canRemove: canEditPaidRules !== null } : null,
     ...(watch ? { dangerTiers: watch.dangerTiers } : {}),
@@ -339,6 +358,14 @@ export async function POST(
     const removed = await removeLastWords({ leagueId, rosterId: body.rosterId, userId })
     if (!removed.ok) return NextResponse.json({ error: removed.error }, { status: removed.status })
     return NextResponse.json({ ok: true, lastWords: await loadLastWordsState(leagueId, await findViewerRosterId(leagueId, userId).catch(() => null)) })
+  }
+  // A bid in the chop-night auction (`{ action: 'chop_auction_bid', playerId, amount, dropPlayerId? }`).
+  if (body?.action === 'chop_auction_bid') {
+    const b = body as { playerId?: unknown; amount?: unknown; dropPlayerId?: unknown }
+    const { placeChopAuctionBid } = await import('@/lib/guillotine/chopAuctionRun')
+    const placed = await placeChopAuctionBid({ leagueId, userId, playerId: b.playerId, amount: b.amount, dropPlayerId: b.dropPlayerId })
+    if (!placed.ok) return NextResponse.json({ error: placed.error, code: placed.code }, { status: placed.status })
+    return NextResponse.json({ ok: true, auction: placed.view })
   }
   // The commissioner picks who goes in a tied chop (`{ action: 'commissioner_tiebreak', key, rosterIds }`).
   if (body?.action === 'commissioner_tiebreak') {

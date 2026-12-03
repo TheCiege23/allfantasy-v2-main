@@ -23,6 +23,7 @@ import { isRedraftWeekSealed } from '@/lib/redraft/weekSealed'
 import { checkStatCorrectionsForSeason } from '@/lib/stat-corrections/statCorrectionDetector'
 import { rotatingBatch, SCORE_SYNC_BATCH } from '@/lib/redraft/scoreSyncBatch'
 import { runNativeGuillotineWeek } from '@/lib/guillotine/nativeGuillotineWeek'
+import { readChopAuctionRule } from '@/lib/guillotine/chopAuction'
 import { hasRedemptionSetting } from '@/lib/guillotine/redemption'
 import { applyDueRosterChanges } from '@/lib/guillotine/rosterScheduleApply'
 import { ROSTER_SCHEDULE_KEY } from '@/lib/guillotine/rosterSchedule'
@@ -530,6 +531,17 @@ async function runRedraftReconciliation() {
         const reentry = await runReentryDraftForSeason({ seasonId: season.id })
         if (reentry.outcome === 'opened' || reentry.outcome === 'failed' || reentry.outcome === 'missed') {
           guillotineOutcomes[`reentry_${reentry.outcome}`] = (guillotineOutcomes[`reentry_${reentry.outcome}`] ?? 0) + 1
+        }
+      }
+      /*
+       * The chop-night auction (lib/guillotine/chopAuctionRun.ts): right after a chop lands, its released players go
+       * up for live FAAB bids. Opened once per chop week; only a league with the rule on pays a read.
+       */
+      if (guillotine.outcome !== 'not_guillotine' && readChopAuctionRule(season.league?.settings).enabled) {
+        const { openChopAuctionForSeason } = await import('@/lib/guillotine/chopAuctionRun')
+        const auction = await openChopAuctionForSeason({ seasonId: season.id })
+        if (auction.outcome === 'opened' || auction.outcome === 'failed' || auction.outcome === 'skipped') {
+          guillotineOutcomes[`chop_auction_${auction.outcome}`] = (guillotineOutcomes[`chop_auction_${auction.outcome}`] ?? 0) + 1
         }
       }
       /*

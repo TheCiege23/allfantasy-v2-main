@@ -15,6 +15,8 @@ import { GuillotineNextChopPick } from './GuillotineNextChopPick'
 import { GuillotineGhostLeague } from './GuillotineGhostLeague'
 import { GuillotineRedemptionCard } from './GuillotineRedemptionCard'
 import { GuillotineHallOfFame } from './GuillotineHallOfFame'
+import { GuillotineChopAuctionCard } from './GuillotineChopAuctionCard'
+import type { ChopAuctionCard } from '@/lib/guillotine/chopAuctionRun'
 import type { RedemptionView } from '@/lib/guillotine/redemptionLoad'
 import { GuillotineLastWords } from './GuillotineLastWords'
 import type { LastWordsState } from '@/lib/guillotine/lastWordsStore'
@@ -81,6 +83,8 @@ type Summary = {
   lastWords?: (LastWordsState & { canRemove?: boolean }) | null
   /** Redemption (lib/guillotine/redemption.ts): who is in line to come back. Null when the league has it off. */
   redemption?: RedemptionView | null
+  /** The chop-night auction (lib/guillotine/chopAuction.ts): running, or ended in the last day. Null when none. */
+  chopAuction?: ChopAuctionCard | null
   config?: {
     eliminationStartWeek: number
     eliminationEndWeek: number | null
@@ -308,6 +312,9 @@ export function GuillotineHome({ leagueId, leagueName }: GuillotineHomeProps) {
         displayName={replayChop.name}
         onComplete={() => setReplayChop({ play: false })}
       />
+
+      {/* The chop-night auction: the room's link while it runs, above the board, because it is happening now. */}
+      {pastWeek == null ? <GuillotineChopAuctionCard card={summary?.chopAuction} /> : null}
 
       <GuillySurvivalBoard
         board={board}

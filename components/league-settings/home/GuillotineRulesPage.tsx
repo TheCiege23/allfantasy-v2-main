@@ -20,6 +20,7 @@ import { resolveGuillotineEndgame } from '@/lib/guillotine/endgameRules'
 import { RULES_PRESETS, applyRulesPreset, type PresetResult, type RulesPresetId } from '@/lib/guillotine/rulesPresets'
 import { NFL_BYE_HEAVY_WEEKS, applyChaosWeek, applyDoubleChopWeeks, isCollegeSport, suggestDoubleChopWeeks, type ChaosWeekMode } from '@/lib/guillotine/doubleChopSuggestions'
 import { DEFAULT_REDEMPTION, REDEMPTION_LOOKBACK_CHOICES, REDEMPTION_RETURNING_CHOICES, REENTRY_PICK_SECONDS_CHOICES, describeRedemption } from '@/lib/guillotine/redemption'
+import { CHOP_AUCTION_DELAY_CHOICES, CHOP_AUCTION_MINUTES_CHOICES, DEFAULT_CHOP_AUCTION, describeChopAuction } from '@/lib/guillotine/chopAuction'
 import {
   MAX_ROSTER_CHANGES,
   MAX_SPOTS_PER_CHANGE,
@@ -358,6 +359,8 @@ export function GuillotineRulesPage({
   const week = (rules.periodWeeks ?? 1) > 1 ? 'period' : 'week'
   // Absent from an older server = off. A comeback needs at least one chop before it, so it starts the week after the first.
   const redemption = rules.redemption ?? DEFAULT_REDEMPTION
+  // Absent from an older server: off, and not sent back unless changed.
+  const chopAuction = rules.chopAuction ?? DEFAULT_CHOP_AUCTION
   const redemptionWeeks = weeks.filter((w) => w > firstWeek)
 
   return (
@@ -945,6 +948,56 @@ export function GuillotineRulesPage({
               >
                 {REENTRY_PICK_SECONDS_CHOICES.map((sec) => (
                   <option key={sec} value={sec}>{sec < 120 ? '1 minute' : `${sec / 60} minutes`}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+        ) : null}
+
+        {/*
+          lib/guillotine/chopAuction.ts: the chop-night auction. Off by default; free; fixed once a chop has happened.
+          The chopped team's players are auctioned live for FAAB right after each chop instead of going to blind claims.
+        */}
+        <Toggle
+          label="Chop-night auction"
+          help={
+            view.endgameLocked
+              ? `Fixed for this season: the first chop has happened. ${describeChopAuction(chopAuction)}`
+              : chopAuction.enabled
+                ? `${describeChopAuction(chopAuction)} Until a player's turn ends nobody can claim him on waivers; a player nobody bids on goes to waivers. A full roster names a player to drop with its bid. FAAB leagues only.`
+                : describeChopAuction(chopAuction)
+          }
+          helpTestId="guillotine-rules-chop-auction-help"
+          checked={chopAuction.enabled}
+          disabled={view.endgameLocked}
+          onChange={(on) => update({ chopAuction: on ? { ...chopAuction, enabled: true } : { ...DEFAULT_CHOP_AUCTION } })}
+          testId="guillotine-rules-chop-auction"
+        />
+        {chopAuction.enabled ? (
+          <div className="grid items-end gap-2 sm:grid-cols-2" data-testid="guillotine-rules-chop-auction-options">
+            <label className="text-[11px] text-white/50">Time per player
+              <select
+                className={inputClass}
+                value={chopAuction.minutesPerPlayer}
+                disabled={view.endgameLocked}
+                onChange={(e) => update({ chopAuction: { ...chopAuction, minutesPerPlayer: Number(e.target.value) } })}
+                data-testid="guillotine-rules-chop-auction-minutes"
+              >
+                {CHOP_AUCTION_MINUTES_CHOICES.map((m) => (
+                  <option key={m} value={m}>{m === 1 ? '1 minute' : `${m} minutes`}</option>
+                ))}
+              </select>
+            </label>
+            <label className="text-[11px] text-white/50">Starts
+              <select
+                className={inputClass}
+                value={chopAuction.startDelayMinutes}
+                disabled={view.endgameLocked}
+                onChange={(e) => update({ chopAuction: { ...chopAuction, startDelayMinutes: Number(e.target.value) } })}
+                data-testid="guillotine-rules-chop-auction-delay"
+              >
+                {CHOP_AUCTION_DELAY_CHOICES.map((m) => (
+                  <option key={m} value={m}>{m === 0 ? 'Right after the chop' : `${m} minutes after the chop`}</option>
                 ))}
               </select>
             </label>
