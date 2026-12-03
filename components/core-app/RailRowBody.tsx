@@ -292,6 +292,11 @@ type RailRowBodyProps = {
   isCommissioner?: boolean
   syncPaused?: boolean
   delayed?: boolean
+  /**
+   * The list says "Updates delayed" once above its rows, so this row does not repeat it (the /core
+   * shell, 2026-12-03). A paused sync is about one league and is still drawn on its row.
+   */
+  delayedShownAbove?: boolean
   /** Minutes since `m.freshAt` by the client clock; null before mount or with no stamp. */
   freshMinutes?: number | null
   /** Drawn only while the rail is expanded — a collapsed rail has nowhere to put it. */
@@ -339,6 +344,7 @@ export function RailRowBody({
   isCommissioner,
   syncPaused,
   delayed,
+  delayedShownAbove,
   showScoreStatus,
   swing,
   careerLine,
@@ -392,7 +398,7 @@ export function RailRowBody({
             {record.rank != null ? ` · ${msg.rank(record.rank)}` : ''}
           </span>
         ) : null}
-        {showScoreStatus && (syncPaused || delayed) ? <span className="af-rail-delayed">{syncPaused ? msg.syncPaused : msg.updatesDelayed}</span> : null}
+        {showScoreStatus && (syncPaused || (delayed && !delayedShownAbove)) ? <span className="af-rail-delayed">{syncPaused ? msg.syncPaused : msg.updatesDelayed}</span> : null}
         {!delayed && m?.source === 'history_fallback' ? <span>{msg.lastResult}</span> : null}
         {attention?.includes('lineup') ? (
           <span className="af-rail-row-flag" data-tone="bad">{msg.fixLineup}</span>

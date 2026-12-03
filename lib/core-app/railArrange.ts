@@ -21,7 +21,12 @@ export const FAVORITES_SECTION = 'favorites'
 export const NEEDS_SECTION = 'needs'
 
 export type RailFilter = 'all' | 'live' | 'commissioner' | 'needs'
-export const RAIL_FILTERS: readonly RailFilter[] = ['all', 'live', 'commissioner', 'needs']
+/*
+ * The chips drawn. No "Needs action" chip since 2026-12-03 (owner): the "Needs you" block heads the
+ * list and already gathers every league that needs you, so a chip for it was a second way to the
+ * same rows. 'needs' stays a RailFilter so the counts and passesRailFilter still answer for it.
+ */
+export const RAIL_FILTERS: readonly RailFilter[] = ['all', 'live', 'commissioner']
 
 /** The list shows filter chips from this many leagues up; below it there is nothing to narrow. */
 export const RAIL_FILTER_MIN_LEAGUES = 6

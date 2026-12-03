@@ -42,6 +42,7 @@ import {
   passesRailFilter,
   railFilterCounts,
   railSections,
+  NEEDS_SECTION,
   toggleFavorite,
   type RailFilter,
   type RailRowFacts,
@@ -287,7 +288,12 @@ export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importAct
   }, [leagues, hiddenKey, league.id])
   const hiddenCount = leagues.length - shownLeagues.length
   const orderedLeagues = useMemo(() => applyLeagueOrder(shownLeagues, savedOrder), [shownLeagues, savedOrder])
-  const sections = useMemo(() => railSections(orderedLeagues, favoriteSet), [orderedLeagues, favoriteSet])
+  /* Every league that needs you heads the list in a "Needs you" block, as on /core (2026-12-03). */
+  const needsKey = orderedLeagues.filter(row => railView(row).attention?.length).map(row => row.id).join('|')
+  const sections = useMemo(
+    () => railSections(orderedLeagues, favoriteSet, new Set(needsKey ? needsKey.split('|') : [])),
+    [orderedLeagues, favoriteSet, needsKey],
+  )
   const [railFilter, setRailFilter] = useState<RailFilter>('all')
   const [foldedSports, setFoldedSports] = useState<string[]>([])
   useEffect(() => {
@@ -402,15 +408,16 @@ export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importAct
     {sections.map(section => {
       const key = section.key ?? 'other'
       const favorites = section.key === FAVORITES_SECTION
+      const needsBlock = section.key === NEEDS_SECTION
       const folded = activeRailFilter === 'all' && foldedSports.includes(key)
       const rows = section.rows.filter(r => passesRailFilter(activeRailFilter, railFacts.get(r.id) ?? null))
       if (rows.length === 0) return null
-      const headed = sections.length > 1 || favorites
-      const label = favorites ? railMsg.favoritesHeading : leagueSportLabel(section.key)
+      const headed = sections.length > 1 || favorites || needsBlock
+      const label = needsBlock ? railMsg.needsHeading : favorites ? railMsg.favoritesHeading : leagueSportLabel(section.key)
       return [
         headed ? <button key={`sport-${key}`} type="button" className="af-rail-sport nl-rail-sport" data-section={key} aria-expanded={!folded} aria-label={railMsg.sectionToggleAria(label, rows.length, folded)} title={label} onClick={() => toggleFold(key)}>
-          {favorites ? <span className="af-rail-sport-icon" aria-hidden>★</span> : leagueSportIcon(section.key) ? <span className="af-rail-sport-icon" aria-hidden>{leagueSportIcon(section.key)}</span> : null}
-          <span className="af-rail-sport-label">{favorites ? railMsg.favoritesShort : leagueSportLabel(section.key, { short: true })}</span>
+          {needsBlock ? <span className="af-rail-sport-icon af-rail-needs-icon" aria-hidden /> : favorites ? <span className="af-rail-sport-icon" aria-hidden>★</span> : leagueSportIcon(section.key) ? <span className="af-rail-sport-icon" aria-hidden>{leagueSportIcon(section.key)}</span> : null}
+          <span className="af-rail-sport-label">{needsBlock ? railMsg.needsShort : favorites ? railMsg.favoritesShort : leagueSportLabel(section.key, { short: true })}</span>
           <span className="af-rail-sport-count af-num" aria-hidden>{rows.length}</span>
           <span className="af-rail-sport-chevron" aria-hidden>{folded ? '▸' : '▾'}</span>
         </button> : null,
