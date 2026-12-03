@@ -97,17 +97,22 @@ describe('sign-up', () => {
   })
 })
 
-describe('sign-in is unchanged', () => {
-  it('social buttons stay below the form, with no notice and no counting', async () => {
+describe('sign-in leads the same way (2026-12-03)', () => {
+  it('Google first, the rest folded, no "soon" tiles, then "Or use your email" over the fields', async () => {
     render(<AuthV4 mode="signin" />)
-    // Sign-in's grid labels the tile plainly, under "Or continue with".
-    const google = await screen.findByRole('button', { name: 'Google' })
+    const google = await screen.findByRole('button', { name: 'Continue with Google' })
     const submit = screen.getByRole('button', { name: 'Sign in' })
-    expect(submit.compareDocumentPosition(google) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(screen.getByText('Or continue with')).toBeTruthy()
-    expect(screen.queryByTestId('signup-oauth-lead')).toBeNull()
-    // Sign-in still names the providers that are coming, as before.
-    expect(document.querySelectorAll('.af-au-oauth-btn')).toHaveLength(5)
+    // DOCUMENT_POSITION_FOLLOWING: the form comes after Google now.
+    expect(google.compareDocumentPosition(submit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByText('Or use your email')).toBeTruthy()
+    expect(screen.queryByText('Or continue with')).toBeNull()
+    // Only working providers: Google leads, Discord waits under "More ways to sign in".
+    const lead = screen.getByTestId('signin-oauth-lead')
+    expect([...lead.querySelectorAll('button')].map((b) => b.getAttribute('data-provider'))).toEqual(['google', 'discord'])
+    expect(screen.getByTestId('signin-oauth-more').textContent).toContain('More ways to sign in')
+    expect(document.querySelector('.af-au-soon')).toBeNull()
+    // Sign-in carries no sign-up notice and counts no sign-up choice.
+    expect(lead.textContent).not.toContain('adults 18+')
     fireEvent.click(google)
     await waitFor(() => expect(signIn).toHaveBeenCalledWith('google', expect.anything()))
     expect(tracked()).toEqual([])

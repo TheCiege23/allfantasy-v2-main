@@ -28,7 +28,10 @@ test.describe('@auth Spotify sign-in wiring', () => {
     test.skip(!spotifyConfigured, 'Spotify provider is not configured in this environment.')
 
     await page.goto('/login')
-    const spotifyButton = page.getByRole('button', { name: /continue with spotify/i })
+    // Since 2026-12-03 Spotify sits under "More ways to sign in" on /login, like on /signup.
+    const more = page.getByTestId('signin-oauth-more')
+    if (await more.isVisible().catch(() => false)) await more.locator('summary').click()
+    const spotifyButton = page.getByRole('button', { name: /spotify/i })
     await expect(spotifyButton).toBeVisible()
 
     const signInResponsePromise = page.waitForResponse(

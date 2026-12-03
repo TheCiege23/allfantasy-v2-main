@@ -177,7 +177,12 @@ function trackSignupMethod(method: SocialProvider | 'email' | 'phone'): void {
  * The owner approved a sign-up page that is two buttons and a link: "Continue with Google",
  * "Continue with Apple", "Use email instead". Every other working provider is still one tap away
  * under "More ways to sign up" — folded, not removed, so nobody who signs in with Discord is
- * stranded. Sign-in is unchanged: all five, below its fields.
+ * stranded.
+ *
+ * ⚠ SIGN-IN NOW LEADS THE SAME WAY (2026-12-03). It kept the old grid — Windows Hello, then the
+ * fields, then "Or continue with" over five tiles, two of them dimmed "SOON" — and the owner, looking
+ * at it on a PC, asked for the same cleaner page. "Continue with Google / Apple", the rest under "More
+ * ways to sign in", then "Or use your email" over the fields. No "soon" tile on either page.
  */
 const LEAD_PROVIDERS: readonly SocialProvider[] = ['google', 'apple']
 
@@ -187,7 +192,8 @@ function OAuthGrid({
   beforeSignIn,
 }: {
   callbackUrl: string
-  lead?: boolean
+  /** Which page it leads: sign-up counts the choice and carries the 18+ note; sign-in ends in "Or use your email". */
+  lead?: boolean | 'signin'
   /** Runs before the provider opens; `false` stays on the page (a Partner Code that did not check out). */
   beforeSignIn?: () => Promise<boolean>
 }) {
@@ -207,7 +213,7 @@ function OAuthGrid({
         title={enabled ? `Continue with ${p.label}` : `${p.label} — coming soon`}
         onClick={async () => {
           if (!enabled) return
-          if (lead) trackSignupMethod(p.id)
+          if (lead === true) trackSignupMethod(p.id)
           setPending(p.id)
           try {
             if (beforeSignIn && !(await beforeSignIn())) return
@@ -225,41 +231,39 @@ function OAuthGrid({
     )
   }
 
-  if (lead) {
-    /* Leading the page, a "soon" tile is clutter between the visitor and the form. */
-    const working = PROVIDERS.filter((p) => isSocialProviderEnabled(p.id))
-    const first = working.filter((p) => LEAD_PROVIDERS.includes(p.id))
-    const more = working.filter((p) => !LEAD_PROVIDERS.includes(p.id))
-    return (
-      <div className="af-au-oauth af-au-oauth--lead" data-hide-in-ios-app data-testid="signup-oauth-lead">
-        <div className="af-au-oauth-stack">{first.map((p) => providerButton(p, true))}</div>
-        {more.length > 0 ? (
-          <details className="af-au-more" data-testid="signup-oauth-more">
-            <summary>More ways to sign up</summary>
-            <div className="af-au-oauth-grid">{more.map((p) => providerButton(p, false))}</div>
-          </details>
-        ) : null}
+  /* Leading the page, a "soon" tile is clutter between the visitor and the form. */
+  const working = PROVIDERS.filter((p) => isSocialProviderEnabled(p.id))
+  const signin = lead === 'signin'
+  // Nothing working on sign-in: no buttons, and no "Or use your email" over nothing.
+  if (signin && working.length === 0) return null
+  const first = working.filter((p) => LEAD_PROVIDERS.includes(p.id))
+  const more = working.filter((p) => !LEAD_PROVIDERS.includes(p.id))
+  return (
+    /*
+     * Hidden inside the iOS app (globals.css, html[data-ios-app]): App Store guideline 4.8
+     * requires Sign in with Apple beside any third-party sign-in, and Google refuses OAuth in
+     * an embedded WebView anyway. /login and /signup render THIS block, not NocturneOAuthGrid —
+     * marking only the older components let every social button through to App Review.
+     */
+    <div className="af-au-oauth af-au-oauth--lead" data-hide-in-ios-app data-testid={signin ? 'signin-oauth-lead' : 'signup-oauth-lead'}>
+      <div className="af-au-oauth-stack">{first.map((p) => providerButton(p, true))}</div>
+      {more.length > 0 ? (
+        <details className="af-au-more" data-testid={signin ? 'signin-oauth-more' : 'signup-oauth-more'}>
+          <summary>{signin ? 'More ways to sign in' : 'More ways to sign up'}</summary>
+          <div className="af-au-oauth-grid">{more.map((p) => providerButton(p, false))}</div>
+        </details>
+      ) : null}
+      {signin ? (
+        <div className="af-au-divider">
+          <span className="af-label">Or use your email</span>
+        </div>
+      ) : (
         <p className="af-au-oauth-note">
           Season-long fantasy for adults 18+ — no gambling or daily fantasy. Not available in WA.{' '}
           <Link href="/disclaimer?from=signup">State notice</Link> · <Link href="/terms">Terms</Link> ·{' '}
           <Link href="/privacy">Privacy</Link>
         </p>
-      </div>
-    )
-  }
-
-  return (
-    /*
-     * Hidden inside the iOS app (globals.css, html[data-ios-app]): App Store guideline 4.8
-     * requires Sign in with Apple beside any third-party sign-in, and Google refuses OAuth in
-     * an embedded WebView anyway. /login and /signup render THIS grid, not NocturneOAuthGrid —
-     * marking only the older components let every social button through to App Review.
-     */
-    <div className="af-au-oauth" data-hide-in-ios-app>
-      <div className="af-au-divider">
-        <span className="af-label">Or continue with</span>
-      </div>
-      <div className="af-au-oauth-grid">{PROVIDERS.map((p) => providerButton(p, false))}</div>
+      )}
     </div>
   )
 }
@@ -461,8 +465,8 @@ function SignIn({ callbackUrl }: { callbackUrl: string }) {
       <GoogleNativeSignInButton callbackUrl={callbackUrl} />
       <AppleNativeSignInButton callbackUrl={callbackUrl} />
 
-      {/* Face ID / fingerprint / Windows Hello, on a device that can (not the iOS app yet). */}
-      <PasskeySignInButton callbackUrl={callbackUrl} />
+      {/* The website: Google and Apple first, as on sign-up, then "Or use your email". */}
+      <OAuthGrid callbackUrl={callbackUrl} lead="signin" />
 
       {method === 'code' ? (
         <PhoneCodeSignIn callbackUrl={callbackUrl} onUsePassword={() => setMethod('password')} onSignedIn={afterSignIn} />
@@ -480,9 +484,11 @@ function SignIn({ callbackUrl }: { callbackUrl: string }) {
         Signed up with Google? <Link href="/forgot-password">Set a password</Link> with the same email, then sign in here.
       </p>
 
-      <DevBypassSignIn callbackUrl={callbackUrl} />
+      {/* Face ID / fingerprint / Windows Hello, on a device that can (not the iOS app yet). Under the
+          form: it is for a returning device, and at the top it was the first thing every PC saw. */}
+      <PasskeySignInButton callbackUrl={callbackUrl} />
 
-      <OAuthGrid callbackUrl={callbackUrl} />
+      <DevBypassSignIn callbackUrl={callbackUrl} />
     </div>
   )
 }
@@ -1132,29 +1138,14 @@ function AuthModeSwitch({ mode }: { mode: AuthMode }) {
   if (/^[A-Za-z0-9]{4,16}$/.test(ref)) qs.set('ref', ref)
   const href = qs.toString() ? `${destination}?${qs.toString()}` : destination
   /*
-   * The landing page's header pair, minus the half you are already on: /signup offers
-   * Sign in (outlined), /login offers Sign up (filled). The other links sit behind the
-   * menu so the row fits a 320px phone. `details` keeps the menu working without JS.
+   * The other mode, as one small outlined button (2026-12-03). It was a filled "Sign up" beside a
+   * menu button: on /login the brightest thing above the card was the way OUT of signing in, and the
+   * pair ran past the card's right edge. The menu's only way back, Home, is now its own link on the left.
    */
   return <div className="af-au-nav">
-    {mode === 'signup' ? (
-      <Link href={href} className="af-btn af-btn--ghost af-au-switch" data-testid="auth-switch">Sign in</Link>
-    ) : (
-      <Link href={href} className="af-btn af-au-switch" data-testid="auth-switch">Sign up</Link>
-    )}
-    <details className="af-au-menu">
-      <summary aria-label="Open navigation menu">
-        <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden focusable="false">
-          <path d="M3 5h14M3 10h14M3 15h14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-        </svg>
-      </summary>
-      <div className="af-au-menu-panel">
-        <Link href="/">Home</Link>
-        <Link href="/demo" data-testid="signup-try-demo">Try the demo</Link>
-        <Link href="/pricing" data-hide-in-ios-app>Pricing</Link>
-        <Link href="/commissioners">For commissioners</Link>
-      </div>
-    </details>
+    <Link href={href} className="af-btn af-btn--ghost af-au-switch" data-testid="auth-switch">
+      {mode === 'signup' ? 'Sign in' : 'Sign up'}
+    </Link>
   </div>
 }
 
@@ -1185,12 +1176,23 @@ export function AuthV4({ mode }: { mode: AuthMode }) {
         place for it — it is reachable before the reader has scrolled or started
         filling anything in, and it stays put as the card grows.
       */}
+      {/*
+        2026-12-03: three columns, the card's width. "Home" on the left says in words how to get back —
+        the owner found no way back, though the crest was a link — the brand in the middle, the other
+        mode on the right. It was brand + filled button + menu, 20px wider than the card.
+      */}
       <div className="af-au-brand">
+        <Link href="/" className="af-au-back" data-testid="auth-home">
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden focusable="false">
+            <path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          Home
+        </Link>
         <Link href="/" className="af-au-home" aria-label="AllFantasy — back to home">
           <Shield />
           <span className="af-au-wordmark">AllFantasy</span>
         </Link>
-        <Suspense fallback={null}><AuthModeSwitch mode={mode} /></Suspense>
+        <Suspense fallback={<span />}><AuthModeSwitch mode={mode} /></Suspense>
       </div>
       {/*
         ⚠ THE SUSPENSE BOUNDARY IS NOT DECORATION — IT KEEPS THE FORM USABLE.
