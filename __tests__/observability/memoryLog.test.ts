@@ -15,7 +15,7 @@ describe('startMemoryLog', () => {
     await startMemoryLog(60_000)
     const lines = spy.mock.calls.map((c) => String(c[0])).filter((l) => l.startsWith('[mem]'))
     expect(lines).toHaveLength(1)
-    for (const field of ['rssMb=', 'heapUsedMb=', 'externalMb=', 'arrayBuffersMb=', 'heapLimitMb=']) {
+    for (const field of ['rssMb=', 'heapUsedMb=', 'externalMb=', 'arrayBuffersMb=']) {
       expect(lines[0]).toContain(field)
     }
   })

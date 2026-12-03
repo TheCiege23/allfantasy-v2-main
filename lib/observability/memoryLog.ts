@@ -23,19 +23,19 @@ const g = globalThis as typeof globalThis & { __afMemoryLogTimer?: ReturnType<ty
 
 const mb = (bytes: number): number => Math.round(bytes / 1024 / 1024)
 
+// 🛑 NO `node:*` IMPORTS IN THIS FILE. instrumentation.ts is bundled by webpack, which cannot resolve the
+// `node:` scheme there ("UnhandledSchemeError: Reading from \"node:v8\""), and the dev server then never
+// becomes ready — every Playwright job timed out on that. `process.memoryUsage()` needs no import.
 export async function startMemoryLog(intervalMs: number = DEFAULT_INTERVAL_MS): Promise<void> {
   if (g.__afMemoryLogTimer) return
-  const v8 = await import('node:v8')
   const startedAt = Date.now()
 
   const log = () => {
     const m = process.memoryUsage()
-    const heap = v8.getHeapStatistics()
     console.log(
       `[mem] uptimeMin=${Math.round((Date.now() - startedAt) / 60000)}` +
         ` rssMb=${mb(m.rss)} heapUsedMb=${mb(m.heapUsed)} heapTotalMb=${mb(m.heapTotal)}` +
-        ` externalMb=${mb(m.external)} arrayBuffersMb=${mb(m.arrayBuffers)}` +
-        ` heapLimitMb=${mb(heap.heap_size_limit)}`,
+        ` externalMb=${mb(m.external)} arrayBuffersMb=${mb(m.arrayBuffers)}`,
     )
   }
 
