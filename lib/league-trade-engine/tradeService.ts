@@ -1,4 +1,5 @@
 import { isSeatPlaceholderUserId } from '@/lib/orphan-ai-manager/orphan-platform-ids'
+import { MAX_TRADE_TEAMS, TOO_MANY_TEAMS_TO_SEND } from '@/lib/decision-os/trade/multiTeamTradeGrade'
 import { isRosterManagedBy } from '@/lib/league/rosterManager'
 import { assertNotOwnTeamTrade } from '@/lib/league-trade-engine/ownTeamTrade'
 import { acceptedCoOwnerRosterId, isAcceptedCoOwnerForRoster } from '@/lib/team-coowners/access'
@@ -214,6 +215,16 @@ export function gradeNoticeLine(
 }
 
 /**
+ * The one extra line a 3, 4 or 5 team offer's notice carries: the team count and the deal's fairness read
+ * ("A 3-team trade. Favors 1 team, costs 1 team."). PURE. Null for a two-team offer, and the team count
+ * alone when some team has no letter: a notice never says a trade could not be graded.
+ */
+export function multiTeamNoticeLine(multi: { teamCount: number; fairnessLabel: string | null } | null | undefined): string | null {
+  if (!multi || multi.teamCount < 3) return null
+  return multi.fairnessLabel ? `A ${multi.teamCount}-team trade. ${multi.fairnessLabel}.` : `A ${multi.teamCount}-team trade.`
+}
+
+/**
  * The proposer's side of a trade's FROZEN receipt — the letter shown at proposal. Never throws: a
  * receipt table that is missing or unreadable, or a test double without it, means "no grade line",
  * never a failed notice.
@@ -353,12 +364,16 @@ async function notifyOnTradeCreated(input: {
   counteredProposerUserId: string | null
   /** Each recipient's side of THE grade for the NEW offer, keyed by user id. Absent: no grade line. */
   gradeByUserId?: ReadonlyMap<string, NoticeGrade>
+  /** A 3, 4 or 5 team offer: how many teams, and the deal's one-line fairness read (null when incomplete). */
+  multiTeam?: { teamCount: number; fairnessLabel: string | null } | null
 }) {
   const planned: PlannedTradeNotice[] = []
   // The recipient's letter for the new offer, appended to the title and body every channel renders.
   const withGrade = (userId: string, title: string, body: string) => {
     const line = gradeNoticeLine(input.gradeByUserId?.get(userId), 'offer')
-    return line ? { title: `${title}${line.titleSuffix}`, body: `${body} ${line.bodyLine}` } : { title, body }
+    const multi = multiTeamNoticeLine(input.multiTeam)
+    const graded = line ? { title: `${title}${line.titleSuffix}`, body: `${body} ${line.bodyLine}` } : { title, body }
+    return multi ? { ...graded, body: `${graded.body} ${multi}` } : graded
   }
   // Who sent it, by name and face — "Someone in your league" was all the push ever said.
   const actor = await managerFace(input.actorUserId)
@@ -580,6 +595,8 @@ export async function createAfLeagueTrade(input: CreateLeagueTradeInput & {
     input.receiverRosterId,
     ...input.assets.flatMap((a) => [a.fromRosterId, a.toRosterId]),
   ])]
+  // Up to five teams, the grader's cap (lib/decision-os/trade/multiTeamTradeGrade.ts). A sixth is refused in plain words.
+  if (participantRosterIds.length > MAX_TRADE_TEAMS) throw new CodedTradeError('TOO_MANY_TEAMS', TOO_MANY_TEAMS_TO_SEND)
   const participants = participantRosterIds.length === 2
     ? (await Promise.all([
         prisma.roster.findFirst({ where: { id: input.proposerRosterId, leagueId: input.leagueId } }),
@@ -910,6 +927,9 @@ export async function createAfLeagueTrade(input: CreateLeagueTradeInput & {
         return uid ? [[uid, d] as const] : []
       }),
     ),
+    multiTeam: participantRosterIds.length >= 3
+      ? { teamCount: participantRosterIds.length, fairnessLabel: serverDecisionResult?.fairness?.label ?? null }
+      : null,
   })
 
   /*

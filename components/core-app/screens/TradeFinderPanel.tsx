@@ -1,5 +1,6 @@
 'use client'
 import { useTradeVisualCopy } from "./useTradeVisualCopy"
+import { chimmyHelperOffLine } from '@/lib/league/chimmyHelperSwitches'
 import { TradeTranslationStatus } from './TradeTranslationStatus'
 import { TopicTip } from '@/components/core-app/TopicTip'
 
@@ -110,7 +111,9 @@ export function TradeFinderPanel(props: { leagueId: string | null }) {
 
       {data?.error ? (
         <p className="af-tc-nosignal">
-          {copy(readableApiError(data, 'The trade finder could not load for this league. Try again in a moment.'))}
+          {/* The commissioner's switch off: the server's one line, in the screen's language. */}
+          {chimmyHelperOffLine(data, language) ??
+            copy(readableApiError(data, 'The trade finder could not load for this league. Try again in a moment.'))}
         </p>
       ) : null}
 

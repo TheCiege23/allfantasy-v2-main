@@ -227,6 +227,23 @@ it('prices a verified pre-draft prospect by exact ESPN college ID', async () => 
   })!
   expect(await ranked.grade([{ kind: 'player', playerId: campusId(0), name: 'College 0' }], [p(0)]))
     .toMatchObject({ graded: true, basis: expect.stringContaining('verified pre-draft NBA rank') })
+  // Changed 2026-12-03: an unranked college prospect no longer withholds; he prices at the generic-prospect floor.
   expect(await ranked.grade([{ kind: 'player', playerId: campusId(99), name: 'Pro 0' }], [p(0)]))
-    .toMatchObject({ graded: false, reason: expect.stringContaining('verified NBA prospect rank') })
+    .toMatchObject({ graded: true, basis: expect.stringContaining('Estimate: Pro 0') })
+})
+
+// Added 2026-12-03: the generic-prospect floor reaches the native NBA C2C Canton option too.
+it('prices an unranked campus player’s Canton option at the generic-prospect floor, never above a ranked one', async () => {
+  const unranked = new Map(nba.dynasty!.nbaProspectRanks!)
+  unranked.delete(campusId(1))
+  const nbaNoRank: SportPointsContext = { ...nba, dynasty: { ...nba.dynasty!, nbaProspectRanks: unranked } }
+  const graded = await createSportPointsGrader({ league: native, sport: 'NBA' }, {
+    loadBase: async ({ sport }) => ({ ok: true, ctx: sport === 'NBA' ? nbaNoRank : campus }),
+  })!.grade([c(1)], [c(2)])
+  expect(graded, JSON.stringify(graded)).toMatchObject({ graded: true, basis: expect.stringContaining('Estimate: College 1') })
+  if (!graded.graded) return
+  const floored = graded.lines.find((l) => l.name === 'College 1')!
+  const ranked = graded.lines.find((l) => l.name === 'College 2')!
+  expect(floored.marketValue).toBeGreaterThan(0)
+  expect(floored.marketValue!).toBeLessThanOrEqual(ranked.marketValue!)
 })

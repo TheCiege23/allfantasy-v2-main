@@ -178,6 +178,35 @@ export function heldDevyOptionValue(held: HeldDevyPlayer, currentSeason: number)
 export const DEVY_BASIS_NOTE =
   'College prospects are priced as options on an NFL career — the chance a player like him is drafted, times the dynasty value such a player carries on arrival, discounted for the wait — on the FantasyCalc Superflex 12-team board.'
 
+/*
+ * ── THE GENERIC-PROSPECT FLOOR, NFL DEVY AND C2C (owner, 2026-12-03) ────────────────────────────────
+ *
+ * A prospect this league holds whom `devyOptionValue` cannot measure (no draft-eligible year, no recruiting
+ * grade, no production) used to leave the whole deal withheld. Now he is priced as a generic prospect at his
+ * position, conservatively: the LOWEST option value this league's own held prospects at the same position are
+ * measured at. That is from the league's own board, on the same FantasyCalc scale, never zero (only positive
+ * measured values count) and by construction never above an evidence-backed prospect at his position. With no
+ * measured held prospect at his position (or no position on file) he still withholds: there is nothing to
+ * stand the estimate on. The grade carries `devyFloorNote`.
+ */
+export function devyProspectFloor(target: HeldDevyPlayer, held: readonly HeldDevyPlayer[], currentSeason: number): number | null {
+  const pos = String(target.position ?? '').trim().toUpperCase()
+  if (!pos) return null
+  let lowest: number | null = null
+  for (const h of held) {
+    if (h.devyPlayerId === target.devyPlayerId || String(h.position ?? '').trim().toUpperCase() !== pos) continue
+    const v = heldDevyOptionValue(h, currentSeason).value
+    if (v != null && Number.isFinite(v) && v > 0 && (lowest == null || v < lowest)) lowest = v
+  }
+  return lowest
+}
+
+/** The one "Estimate:" sentence for a grade that priced a prospect at the floor. */
+export function devyFloorNote(names: readonly string[]): string {
+  const one = names.length === 1
+  return `Estimate: ${names.join(', ')} ${one ? 'has' : 'have'} no measured prospect value on file, so ${one ? 'he is' : 'they are'} priced as a generic prospect at ${one ? 'his' : 'their'} position (the lowest value this league's held prospects there are measured at). Read this grade as softer.`
+}
+
 function devyPricedAsset(name: string, position: string | null, value: number): PricedAsset {
   return {
     name,
@@ -204,24 +233,30 @@ export function priceHeldDevyAssets(args: {
   prices: readonly PricedAsset[]
   held: readonly HeldDevyPlayer[]
   currentSeason: number
-}): { prices: PricedAsset[]; devyPriced: string[]; unmeasured: string[] } {
+  /** Price an unmeasured held prospect at `devyProspectFloor` (a league grade). Off: he stays unpriced. */
+  prospectFloor?: boolean
+}): { prices: PricedAsset[]; devyPriced: string[]; unmeasured: string[]; floored: string[] } {
   const prices = [...args.prices]
   const devyPriced: string[] = []
   const unmeasured: string[] = []
+  const floored: string[] = []
   const nflHeld = args.held.filter(onNflDevyBoard)
   prices.forEach((p, i) => {
     if (!p.unpriced || p.type === 'pick') return
     const held = matchHeldDevy(undefined, p.name, nflHeld)
     if (!held) return
     const option = heldDevyOptionValue(held, args.currentSeason)
-    if (option.value == null) {
+    const floor = option.value == null && args.prospectFloor ? devyProspectFloor(held, nflHeld, args.currentSeason) : null
+    const value = option.value ?? floor
+    if (value == null) {
       unmeasured.push(option.basis)
       return
     }
-    prices[i] = devyPricedAsset(held.name, held.position, option.value)
+    prices[i] = devyPricedAsset(held.name, held.position, value)
     devyPriced.push(held.name)
+    if (option.value == null) floored.push(held.name)
   })
-  return { prices, devyPriced, unmeasured }
+  return { prices, devyPriced, unmeasured, floored }
 }
 
 /**
@@ -237,11 +272,14 @@ export function applyDevyPricing(args: {
   priced: readonly PricedAsset[]
   held: readonly HeldDevyPlayer[]
   currentSeason: number
-}): { lines: TradeConsolePlayerLine[]; priced: PricedAsset[]; devyPriced: number; unmeasured: string[] } {
+  /** Price an unmeasured held prospect at `devyProspectFloor` (a league grade). Off: he stays unpriced. */
+  prospectFloor?: boolean
+}): { lines: TradeConsolePlayerLine[]; priced: PricedAsset[]; devyPriced: number; unmeasured: string[]; floored: string[] } {
   const lines = [...args.lines]
   const priced = [...args.priced]
   let devyPriced = 0
   const unmeasured: string[] = []
+  const floored: string[] = []
   // Inputs line up with lines only when nothing was skipped; otherwise match by name alone.
   const aligned = args.inputs.length === args.lines.length
   const nflHeld = args.held.filter(onNflDevyBoard)
@@ -251,24 +289,27 @@ export function applyDevyPricing(args: {
     const held = matchHeldDevy(input && input.kind === 'player' ? input : undefined, line.name, nflHeld)
     if (!held) return
     const option = heldDevyOptionValue(held, args.currentSeason)
-    if (option.value == null) {
+    const floor = option.value == null && args.prospectFloor ? devyProspectFloor(held, nflHeld, args.currentSeason) : null
+    const value = option.value ?? floor
+    if (value == null) {
       unmeasured.push(option.basis)
       return
     }
-    const pa = devyPricedAsset(held.name, held.position, option.value)
+    const pa = devyPricedAsset(held.name, held.position, value)
     priced[i] = pa
     const { unpriced: _u, unpricedReason: _r, ...rest } = line
     lines[i] = {
       ...rest,
       name: held.name,
       position: held.position ?? line.position,
-      marketValue: option.value,
+      marketValue: value,
       dataSource: 'devy-option',
       pricedSource: 'unknown',
     }
     devyPriced += 1
+    if (option.value == null) floored.push(held.name)
   })
-  return { lines, priced, devyPriced, unmeasured }
+  return { lines, priced, devyPriced, unmeasured, floored }
 }
 
 /*

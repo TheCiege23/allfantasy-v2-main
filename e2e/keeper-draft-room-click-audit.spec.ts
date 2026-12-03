@@ -12,10 +12,6 @@ type KeeperSelection = {
   commissionerOverride?: boolean
 }
 
-function normalizeName(value: string): string {
-  return value.trim().toLowerCase()
-}
-
 function getRoundSlotForRoster(
   round: number,
   rosterSlot: number,
@@ -271,130 +267,18 @@ async function mockKeeperDraftRoomApis(page: Page, leagueId: string) {
       return
     }
 
-    const payload = route.request().postDataJSON() as Record<string, unknown>
-    requests.keeperAdd.push(payload)
-    const rosterId = String(payload.rosterId ?? '')
-    const roundCost = Math.round(Number(payload.roundCost))
-    const playerName = String(payload.playerName ?? '').trim()
-    const position = String(payload.position ?? '—').trim().toUpperCase() || '—'
-    const team = payload.team ? String(payload.team) : null
-    const commissionerOverride = Boolean(payload.commissionerOverride)
-
-    if (!rosterId || !playerName || !Number.isFinite(roundCost)) {
-      await route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'Invalid keeper payload' }) })
-      return
-    }
-    if (roundCost < 1 || roundCost > rounds) {
-      await route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'Round cost out of range' }) })
-      return
-    }
-
-    const rosterSelections = state.keeperSelections.filter((entry) => entry.rosterId === rosterId)
-    const filtered = state.keeperSelections.filter((entry) => {
-      if (entry.rosterId !== rosterId) return true
-      return normalizeName(entry.playerName) !== normalizeName(playerName) && entry.roundCost !== roundCost
-    })
-    const carryoverForRoster = carryoverByRoster[rosterId] ?? []
-    if (!commissionerOverride && carryoverForRoster.length > 0 && !carryoverForRoster.includes(normalizeName(playerName))) {
-      await route.fulfill({
-        status: 400,
-        contentType: 'application/json',
-        body: JSON.stringify({ error: 'Player is not eligible for keeper carryover on this roster.' }),
-      })
-      return
-    }
-    if (!commissionerOverride && rosterSelections.length >= state.keeperConfig.maxKeepers) {
-      await route.fulfill({
-        status: 400,
-        contentType: 'application/json',
-        body: JSON.stringify({ error: `Maximum ${state.keeperConfig.maxKeepers} keepers per team` }),
-      })
-      return
-    }
-    if (!commissionerOverride && rosterSelections.some((entry) => entry.roundCost === roundCost)) {
-      await route.fulfill({
-        status: 400,
-        contentType: 'application/json',
-        body: JSON.stringify({ error: `You already have a keeper for round ${roundCost}` }),
-      })
-      return
-    }
-    if (!commissionerOverride && filtered.some((entry) => normalizeName(entry.playerName) === normalizeName(playerName))) {
-      await route.fulfill({
-        status: 400,
-        contentType: 'application/json',
-        body: JSON.stringify({ error: 'Player is already protected by another roster' }),
-      })
-      return
-    }
-
-    state.keeperSelections = [
-      ...filtered,
-      {
-        rosterId,
-        roundCost,
-        playerName,
-        position,
-        team,
-        playerId: null,
-        commissionerOverride,
-      },
-    ]
-    touch()
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        ok: true,
-        keeper: {
-          config: state.keeperConfig,
-          selections: state.keeperSelections,
-          locks: keeperLocks(),
-        },
-        session: buildSession(),
-      }),
-    })
+    // The hand-entry POST is gone (2026-12-03): the panel only reads. A write is recorded and refused.
+    requests.keeperAdd.push({ method })
+    await route.fulfill({ status: 405, contentType: 'application/json', body: JSON.stringify({ error: 'Method not allowed' }) })
   })
 
+  /*
+   * `keepers/remove` and `keepers/config` were deleted with the hand-entry form. Answered here only so a
+   * stray call is COUNTED (the last assertion expects none) instead of falling through to the dev server.
+   */
   await page.route(`**/api/leagues/${leagueId}/draft/keepers/remove`, async (route) => {
-    const payload = route.request().postDataJSON() as Record<string, unknown>
-    requests.keeperRemove.push(payload)
-    const rosterId = String(payload.rosterId ?? '')
-    const playerName = payload.playerName != null ? String(payload.playerName) : null
-    const roundCost = payload.roundCost != null ? Math.round(Number(payload.roundCost)) : null
-    const before = state.keeperSelections.length
-    state.keeperSelections = state.keeperSelections.filter((entry) => {
-      if (entry.rosterId !== rosterId) return true
-      if (playerName && normalizeName(entry.playerName) === normalizeName(playerName)) return false
-      if (roundCost != null && entry.roundCost === roundCost) return false
-      return true
-    })
-    if (state.keeperSelections.length === before) {
-      await route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'No matching keeper to remove' }) })
-      return
-    }
-    touch()
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      // Shape must match app/api/leagues/[leagueId]/draft/keepers/route.ts, which
-      // returns these fields at the TOP level. The mock previously nested them
-      // under `keeper`, so KeeperPanel read json.config as undefined and fell back
-      // to { maxKeepers: 0 } — which makes canEdit false and hides the entire add
-      // form. The keepers tab still rendered, so the failure looked like a missing
-      // button rather than a mock that answered the wrong shape.
-      body: JSON.stringify({
-        config: state.keeperConfig,
-        deadlineLocked: false,
-        sessionStatus: state.status,
-        selections: state.keeperSelections,
-        locks: keeperLocks(),
-        mySelections: state.keeperSelections.filter((s) => s.rosterId === 'roster-1'),
-        carryoverByRoster: {},
-        myCarryover: [],
-        currentUserRosterId: 'roster-1',
-      }),
-    })
+    requests.keeperRemove.push({ method: route.request().method() })
+    await route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'Not found' }) })
   })
 
   /*
@@ -423,23 +307,8 @@ async function mockKeeperDraftRoomApis(page: Page, leagueId: string) {
   })
 
   await page.route(`**/api/leagues/${leagueId}/draft/keepers/config`, async (route) => {
-    const payload = route.request().postDataJSON() as Record<string, unknown>
-    requests.keeperConfig.push(payload)
-    if (typeof payload.maxKeepers === 'number') {
-      state.keeperConfig.maxKeepers = Math.max(0, Math.min(50, Math.round(payload.maxKeepers)))
-    }
-    if (payload.deadline !== undefined) {
-      state.keeperConfig.deadline = payload.deadline ? String(payload.deadline) : null
-    }
-    if (payload.maxKeepersPerPosition && typeof payload.maxKeepersPerPosition === 'object') {
-      state.keeperConfig.maxKeepersPerPosition = payload.maxKeepersPerPosition as Record<string, number>
-    }
-    touch()
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ ok: true, config: state.keeperConfig, session: buildSession() }),
-    })
+    requests.keeperConfig.push({ method: route.request().method() })
+    await route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'Not found' }) })
   })
 
   await page.route('**/api/commissioner/leagues', async (route) => {

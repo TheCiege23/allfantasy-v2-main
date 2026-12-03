@@ -108,11 +108,20 @@ describe('the NBA dynasty grade', () => {
     expect(out.basis).toContain('recruiting cohort')
   })
 
-  it('withholds the same deal when the cell is under its minimum n, or the table is empty', () => {
-    injected.rates = [{ ...MEASURED, recruits: 49 }]
-    expect(deal(dynasty())).toMatchObject({ graded: false, reason: expect.stringContaining('verified NBA prospect rank') })
-    injected.rates = []
-    expect(deal(dynasty())).toMatchObject({ graded: false })
+  // Changed 2026-12-03: this pinned "withholds the deal" for an unmeasured cohort. The owner now wants it graded at the
+  // generic-prospect floor: his class (2029) late round-3 pick, flagged as an estimate.
+  it('prices the same deal at the generic-prospect floor when the cell is under its minimum n, or the table is empty', () => {
+    for (const rates of [[{ ...MEASURED, recruits: 49 }], []]) {
+      injected.rates = rates
+      const out = deal(dynasty())
+      expect(out, JSON.stringify(out)).toMatchObject({ graded: true })
+      if (!out.graded) continue
+      const line = out.lines.find((l) => l.name === 'Freshman Guard')!
+      const floor = at(9, 2029)
+      expect(line.marketValue).toBeCloseTo(Math.round(floor * 10) / 10, 6)
+      expect(line.marketValue).toBeGreaterThan(0)
+      expect(out.basis).toContain('Estimate: Freshman Guard')
+    }
   })
 
   it('keeps the rank → slot pricing for a prospect ranked for the next draft, even with a measured cohort', () => {

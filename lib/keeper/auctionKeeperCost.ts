@@ -70,3 +70,24 @@ export function readAuctionKeepers(keeperConfig: unknown): AuctionKeeper[] {
     }]
   })
 }
+
+/**
+ * Roster spots each team's auction keepers already fill. An auction keeper holds no pick (it lives on
+ * `keeperConfig.auctionKeepers`), so the auction's "rounds minus picks" count used to leave his spot
+ * open: the max-bid rule reserved $1 too few, the room showed one spot too many, and a team could
+ * buy past its roster. A rookie auction has no keepers (its budgets ignore them too).
+ */
+export function auctionKeeperSpotsByRoster(session: { keeperConfig?: unknown; draftModeLabel?: string | null }): Record<string, number> {
+  if (session.draftModeLabel === 'rookie') return {}
+  const out: Record<string, number> = {}
+  for (const k of readAuctionKeepers(session.keeperConfig)) out[k.rosterId] = (out[k.rosterId] ?? 0) + 1
+  return out
+}
+
+/** The positions of each team's auction keepers, for roster-need decisions. Same rule as above. */
+export function auctionKeeperPositionsByRoster(session: { keeperConfig?: unknown; draftModeLabel?: string | null }): Record<string, string[]> {
+  if (session.draftModeLabel === 'rookie') return {}
+  const out: Record<string, string[]> = {}
+  for (const k of readAuctionKeepers(session.keeperConfig)) (out[k.rosterId] ??= []).push(k.position)
+  return out
+}

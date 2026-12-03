@@ -21,7 +21,15 @@
  *
  * The claim is a marker on the league naming the draft. The minute draft tick reads it
  * (`fillAutoDraftBoard`), so a board bigger than one run's budget finishes in minutes, not hours.
- * Auction drafts cannot be auto-filled and are reported as held.
+ *
+ * An AUCTION rookie draft is finished too (it used to be held for the commissioner, so a league whose
+ * commissioner never ran it never started its season). It is run lot by lot through the auction engine
+ * itself (lib/live-draft-engine/auction/auctionAutoComplete.ts), without waiting on its clocks: the team
+ * on the clock nominates (its queue first), every team bids by the Chimmy bid rule as its manager
+ * identity (a neutral value manager for a team a person runs), and each lot closes to the high bid. The
+ * engine's rules all apply: minimum raise, $1 kept for every other open spot, roster limits, rookies
+ * only. A run is bounded by the same budget; the next hourly run continues from where the room is, and
+ * its progress (lots, spots filled of total) is the hold detail the dynasty kickoff job reports.
  */
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
@@ -38,6 +46,8 @@ export const KICKOFF_DRAFT_GRACE_MS = 48 * 60 * 60 * 1000
 export const KICKOFF_DRAFT_IDLE_MS = 24 * 60 * 60 * 1000
 /** Wall clock the roller spends filling one board per run; the minute draft tick continues it. */
 const FILL_BUDGET_MS = 12_000
+/** An auction runs only on the roller (the draft tick does not continue it), so it gets a longer run. */
+const AUCTION_BUDGET_MS = 20_000
 
 export type KickoffDraftSession = {
   id: string
@@ -55,7 +65,6 @@ export type KickoffDraftDecision = { action: 'finish' } | { action: 'wait'; deta
 /** Pure: should the roller finish this open draft now that week 1 has arrived? */
 export function decideKickoffDraftFinish(session: KickoffDraftSession, now: Date, claimed: boolean): KickoffDraftDecision {
   if (session.mirrored) return { action: 'wait', detail: 'ROOKIE_DRAFT_MIRRORED' }
-  if (session.draftType === 'auction') return { action: 'wait', detail: 'ROOKIE_DRAFT_AUCTION_NEEDS_COMMISSIONER' }
   if (session.status === 'pre_draft') {
     if (claimed) return { action: 'finish' }
     const graceEnds = session.createdAt.getTime() + KICKOFF_DRAFT_GRACE_MS
@@ -82,6 +91,8 @@ export type FinishRookieDraftDeps = {
   startDraft: (leagueId: string, now: Date) => Promise<{ started: boolean; reason: string | null }>
   resumeDraft: (leagueId: string) => Promise<boolean>
   fillBoard: (leagueId: string, opts: { force: true; deadlineAt: number }) => Promise<{ picks: number; completed: boolean; stopped: string }>
+  /** An auction: run it to the end through the engine, within the deadline. */
+  runAuction: (leagueId: string, opts: { deadlineAt: number }) => Promise<{ completed: boolean; lots: number; filled: number; total: number; stopped: string }>
   notify: (input: Record<string, unknown>) => Promise<unknown>
   announce: (input: Record<string, unknown>) => Promise<unknown>
 }
@@ -91,6 +102,7 @@ async function defaultDeps(): Promise<FinishRookieDraftDeps> {
     startDraft: async (leagueId, now) => (await import('@/lib/draft/startScheduledRedraftDrafts')).startWaitingDraftNow(leagueId, now),
     resumeDraft: async (leagueId) => (await import('@/lib/live-draft-engine/DraftSessionService')).resumeDraftSession(leagueId),
     fillBoard: async (leagueId, opts) => (await import('@/lib/live-draft-engine/autoDraftFill')).fillAutoDraftBoard(leagueId, opts),
+    runAuction: async (leagueId, opts) => (await import('@/lib/live-draft-engine/auction/AuctionAutomationService')).completeAuctionDraftNow(leagueId, opts),
     notify: async (input) => (await import('@/lib/notifications/NotificationDispatcher')).dispatchNotification(input as never),
     announce: async (input) => (await import('@/lib/league-events/publisher')).publishLeagueFanoutEvent(input as never),
   }
@@ -165,6 +177,10 @@ export async function finishOpenRookieDraftAtKickoff(
       claimedAt: now.toISOString(),
     })
     const name = league?.name?.trim() || 'your league'
+    const auction = session.draftType === 'auction'
+    const how = auction
+      ? 'Each team nominates from its queue first, and every team bids up to what the player is worth to its roster and budget.'
+      : 'Each team gets the players in its queue first, then the best available.'
     await deps
       .announce({
         leagueId,
@@ -172,7 +188,7 @@ export async function finishOpenRookieDraftAtKickoff(
         title: `The ${season.season} rookie draft is being finished by Auto-pick`,
         message:
           `Week 1 has started and the ${season.season} rookie draft was not finished, so AllFantasy is completing it now. ` +
-          'Each team gets the players in its queue first, then the best available. The season starts as soon as the draft is done.',
+          `${how} The season starts as soon as the draft is done.`,
         category: 'league_announcements',
         visibility: 'all_members',
         meta: { seasonId: season.id, draftSessionId: session.id },
@@ -208,6 +224,12 @@ export async function finishOpenRookieDraftAtKickoff(
     }
   } else if (session.status === 'paused') {
     if (!(await deps.resumeDraft(leagueId))) return { completed: false, detail: 'ROOKIE_DRAFT_RESUME_REFUSED' }
+  }
+
+  if (session.draftType === 'auction') {
+    const run = await deps.runAuction(leagueId, { deadlineAt: Date.now() + AUCTION_BUDGET_MS })
+    if (run.completed) return { completed: true, detail: 'rookie_draft_auction_autocompleted' }
+    return { completed: false, detail: `ROOKIE_DRAFT_AUCTION:${run.stopped}:${run.lots}:${run.filled}/${run.total}` }
   }
 
   const fill = await deps.fillBoard(leagueId, { force: true, deadlineAt: Date.now() + FILL_BUDGET_MS })

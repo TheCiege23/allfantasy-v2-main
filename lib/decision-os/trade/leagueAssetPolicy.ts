@@ -32,6 +32,8 @@ type DevyPricedSide = {
   priced: PricedAsset[]
   devyPriced: number
   unmeasured: string[]
+  /** Held prospects priced at the generic-prospect floor (`devyProspectFloor`): the grade notes the estimate. */
+  floored: string[]
 }
 
 type LeagueAssetPolicy = {
@@ -128,15 +130,15 @@ export async function priceEvaluatorDevy(
       return row ? { sport: String(row.sport), season: row.season } : null
     },
   },
-): Promise<{ prices: PricedAsset[]; devyPriced: string[]; unmeasured: string[] }> {
-  const unchanged = { prices: [...args.prices], devyPriced: [] as string[], unmeasured: [] as string[] }
+): Promise<{ prices: PricedAsset[]; devyPriced: string[]; unmeasured: string[]; floored: string[] }> {
+  const unchanged = { prices: [...args.prices], devyPriced: [] as string[], unmeasured: [] as string[], floored: [] as string[] }
   try {
     if (!args.prices.some((p) => p.unpriced)) return unchanged
     const league = await deps.loadLeague(args.leagueId)
     if (!league || String(league.sport ?? '').toUpperCase() !== 'NFL' || league.season == null) return unchanged
     const held = await deps.loadHeld(args.leagueId).catch(() => [] as HeldDevyPlayer[])
     if (held.length === 0) return unchanged
-    return priceHeldDevyAssets({ prices: args.prices, held, currentSeason: league.season })
+    return priceHeldDevyAssets({ prices: args.prices, held, currentSeason: league.season, prospectFloor: true })
   } catch {
     return unchanged
   }
@@ -189,7 +191,7 @@ export function createLeagueAssetPolicy(
       nextDraftYear: season != null ? nextDraftYearFor(season, league.status) : 0,
       refusal,
     })
-    return { lines: out.lines, priced: out.priced, devyPriced: side.devyPriced, unmeasured: [...side.unmeasured, ...out.refused] }
+    return { lines: out.lines, priced: out.priced, devyPriced: side.devyPriced, unmeasured: [...side.unmeasured, ...out.refused], floored: side.floored }
   }
 
   return {
@@ -204,12 +206,12 @@ export function createLeagueAssetPolicy(
     },
     async priceDevy(side) {
       const players = await (async (): Promise<DevyPricedSide> => {
-        const unchanged: DevyPricedSide = { lines: side.lines, priced: side.priced, devyPriced: 0, unmeasured: [] }
+        const unchanged: DevyPricedSide = { lines: side.lines, priced: side.priced, devyPriced: 0, unmeasured: [], floored: [] }
         // Nothing the chart missed, or no season to measure the wait from: nothing to read.
         if (!isNfl || league.season == null || !side.lines.some((l) => l.unpriced)) return unchanged
         const list = await heldOnce()
         if (list.length === 0) return unchanged
-        return applyDevyPricing({ inputs: side.inputs, lines: side.lines, priced: side.priced, held: list, currentSeason: league.season })
+        return applyDevyPricing({ inputs: side.inputs, lines: side.lines, priced: side.priced, held: list, currentSeason: league.season, prospectFloor: true })
       })()
       return priceDevyPicks({ ...players, inputs: side.inputs })
     },

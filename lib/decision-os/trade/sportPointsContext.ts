@@ -351,7 +351,7 @@ export async function loadSportPointsBase(args: {
       const year = classes.get(espnId)
       if (year != null) classYears.set(id, year)
     }
-    return { ok: true, ctx: { ...finished.ctx, dynasty: { ages: new Map(), classYears, nextDraftYear } } }
+    return { ok: true, ctx: { ...finished.ctx, dynasty: { ages: new Map(), classYears, nextDraftYear, prospectLeague: isProspectLeagueType(league.leagueType) } } }
   }
   const [ages, rookieDraftEvidence, prospectAdp, nbaProspectRanks] = await Promise.all([
     loadBoardAges(sport, boardIds, now),
@@ -362,7 +362,7 @@ export async function loadSportPointsBase(args: {
     sport === 'NBA' && (isNativePlatform(league.platform) || isProspectLeagueType(league.leagueType)) ? readNbaProspectRanks(nextDraftYear, now) : undefined,
   ])
   if (!ages) return { ok: false, reason: `The ${sport} players’ ages could not be read just now, so this dynasty deal cannot be graded.` }
-  return { ok: true, ctx: { ...finished.ctx, dynasty: { ages, nextDraftYear, rookieDraftEvidence, prospectAdp, nbaProspectRanks } } }
+  return { ok: true, ctx: { ...finished.ctx, dynasty: { ages, nextDraftYear, rookieDraftEvidence, prospectAdp, nbaProspectRanks, prospectLeague: isProspectLeagueType(league.leagueType) } } }
 }
 
 /** League statuses that mean this season's rookie draft has been held. */

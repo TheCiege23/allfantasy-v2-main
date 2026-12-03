@@ -9,7 +9,7 @@ import { combinedDraftPickValue } from './combinedC2CDraftValue'
 import { getC2CPhaseConfig } from '@/lib/merged-devy-c2c/draft/C2CDraftOrchestration'
 import { campusPointsToMarket } from './footballCampusTradeValue'
 import type { loadSportPointsBase, SportPointsLeague } from './sportPointsContext'
-import { gradeSportDynastyDeal, FULL_SEASON_GAMES, nbaProspectValue, pickDynastyValue, pickLabel, playerDynastyValue, priceSportDynastySides, youngPlayerPool } from './sportDynastyValue'
+import { gradeSportDynastyDeal, FULL_SEASON_GAMES, genericProspectFloor, genericProspectFloorNote, lowestEvidencedProspectValue, nbaProspectValue, pickDynastyValue, pickLabel, playerDynastyValue, priceSportDynastySides, youngPlayerPool } from './sportDynastyValue'
 import { meetsSampleBar, type SportPointsContext } from './sportPointsValue'
 import { gradeTrade, separateStandingsTradeGrade, type TradeGradeLine, type TradeGradeView } from './tradeGrade'
 
@@ -113,6 +113,9 @@ export function createNbaCampusTradeGrader(league: SportPointsLeague, loadBase: 
     const proGet = proGrade?.graded ? proGrade.getTotal : 0
     let giveValue = 0
     let getValue = 0
+    // A college player with no verified rank gets the generic-prospect floor for his Canton option (owner, 2026-12-03).
+    const floored: string[] = []
+    let evidencedLowest: number | null | undefined
     for (const [side, items] of [['give', give], ['get', get]] as const) {
       for (const asset of items.filter((asset) => !onProBoard(asset))) {
         if (asset.kind === 'pick' && asset.draftSide === 'combined') {
@@ -139,8 +142,16 @@ export function createNbaCampusTradeGrader(league: SportPointsLeague, loadBase: 
         const college = production.get(id)
         if (!college) return withheld(`A verified Campus projection and replacement level are required for ${asset.kind === 'player' ? asset.name ?? 'this player' : 'this pick'}.`)
         const rank = dynasty?.nbaProspectRanks?.get(id)
-        const option = separate ? 0 : rank && dynasty && proContext
+        let option = separate ? 0 : rank && dynasty && proContext
           ? nbaProspectValue(rank, { pool, teams: proContext.teams, season: proContext.window.season, nextDraftYear: dynasty.nextDraftYear }) : null
+        if (option == null && !separate && dynasty && proContext) {
+          evidencedLowest ??= lowestEvidencedProspectValue({ sport: 'NBA', pool, teams: proContext.teams, season: proContext.window.season, dynasty })
+          const floor = genericProspectFloor({ sport: 'NBA', pool, teams: proContext.teams, nextDraftYear: dynasty.nextDraftYear, draftYear: rank?.draftYear ?? null, evidencedLowest })
+          if (floor) {
+            option = floor.value
+            floored.push(college.name)
+          }
+        }
         if (option == null) return withheld(`${college.name} needs a verified NBA pre-draft rank to price the Canton option.`)
         const value = separate ? college.dynasty : college.perGame * campus.ctx.window.gamesRemaining * rate * weight + option
         if (value == null) return withheld(`${college.name} needs a verified college class year for the Campus dynasty horizon.`)
@@ -159,9 +170,10 @@ export function createNbaCampusTradeGrader(league: SportPointsLeague, loadBase: 
     giveValue += proGive
     getValue += proGet
     if (giveValue <= 0 && getValue <= 0) return withheld('The assets on both sides are at replacement level.')
-    const basis = separate
+    const basisText = separate
       ? 'Campus division estimate from college points over replacement for the remaining eligibility years, with future seasons discounted.' + (campusPicks ? ' Picks use current freshmen as a proxy for future entrants and discount later drafts.' : '')
       : 'Campus-to-Canton estimate. Converts the remaining college production above replacement using the observed college and young NBA boards, applies the league standings weights, and includes the discounted pro option from verified NBA draft ranks.' + (combined.length ? ' Combined picks use the ranked union of projected freshmen with verified NBA ranks and young NBA players as proxies for draft entrants. Later drafts are discounted.' : '')
+    const basis = floored.length ? `${basisText} ${genericProspectFloorNote(floored)}` : basisText
     return gradeTrade({
       giveValue: Math.max(0.01, giveValue), getValue: Math.max(0.01, getValue),
       giveMarket: giveValue, getMarket: getValue, unpriced: 0, giveCount: give.length, getCount: get.length,

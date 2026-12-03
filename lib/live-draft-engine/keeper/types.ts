@@ -5,7 +5,10 @@
 export interface KeeperConfig {
   /** Max number of keepers per roster. */
   maxKeepers: number
-  /** Optional deadline (ISO string) after which keepers are locked. */
+  /**
+   * Retired (2026-12-03): the league has one keeper deadline (lib/keeper/keeperDeadline.ts). Older draft
+   * sessions may still store one here; nothing reads it. The keepers GET fills it from the league's.
+   */
   deadline?: string | null
   /** Optional max keepers per position, e.g. { QB: 1, RB: 2 }. */
   maxKeepersPerPosition?: Record<string, number>
