@@ -1,0 +1,216 @@
+'use client'
+
+import Link from 'next/link'
+import { useEffect, useRef, useState } from 'react'
+import type { LandingPlayerCheckCopy } from '@/lib/i18n/landing-copy'
+import type { GuestPlayerStatus } from '@/lib/landing/guestPlayerStatus'
+
+/**
+ * The hero's guest player check: "Is he playing tonight?" answered before any signup.
+ *
+ * Type a name → suggestions from the public `/api/players/search` → pick one → the latest word on
+ * him from `/api/players/status`. The answer is free; "which of MY leagues is he in, and who do I
+ * start instead" is what an account adds, so the result ends with that one button.
+ *
+ * Works without JavaScript as a plain link to the signup (the form's `action`), so a crawler or a
+ * no-JS reader still reaches the next step.
+ */
+type Suggestion = { id: string; name: string; sport: string; position: string | null; team: string | null }
+
+const DEBOUNCE_MS = 250
+
+export function LandingPlayerCheck({
+  copy,
+  signupHref,
+  signedInHref,
+  signedIn,
+  lang,
+}: {
+  copy: LandingPlayerCheckCopy
+  signupHref: string
+  signedInHref: string
+  signedIn: boolean
+  lang: string
+}) {
+  const [q, setQ] = useState('')
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([])
+  const [open, setOpen] = useState(false)
+  const [active, setActive] = useState(-1)
+  const [loading, setLoading] = useState(false)
+  const [result, setResult] = useState<GuestPlayerStatus | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
+  const searchSeq = useRef(0)
+
+  useEffect(() => {
+    const term = q.trim()
+    if (term.length < 2) {
+      setSuggestions([])
+      return
+    }
+    const seq = ++searchSeq.current
+    const t = window.setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/players/search?q=${encodeURIComponent(term)}&limit=6`)
+        if (seq !== searchSeq.current) return
+        if (res.status === 429) return setMessage(copy.tooMany)
+        const rows = res.ok ? ((await res.json()) as Suggestion[]) : []
+        setSuggestions(Array.isArray(rows) ? rows : [])
+        setActive(-1)
+        setOpen(true)
+      } catch {
+        /* a failed suggestion fetch is silent; Check still reports the error */
+      }
+    }, DEBOUNCE_MS)
+    return () => window.clearTimeout(t)
+  }, [q, copy.tooMany])
+
+  async function check(player: Suggestion | undefined) {
+    setOpen(false)
+    setMessage(null)
+    if (!player) {
+      setResult(null)
+      setMessage(q.trim().length >= 2 ? copy.noMatch : null)
+      return
+    }
+    setQ(player.name)
+    setLoading(true)
+    try {
+      const res = await fetch(`/api/players/status?id=${encodeURIComponent(player.id)}`)
+      if (res.status === 429) {
+        setResult(null)
+        setMessage(copy.tooMany)
+      } else if (!res.ok) {
+        setResult(null)
+        setMessage(copy.error)
+      } else {
+        setResult((await res.json()) as GuestPlayerStatus)
+      }
+    } catch {
+      setResult(null)
+      setMessage(copy.error)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  function onSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    void check(suggestions[active >= 0 ? active : 0])
+  }
+
+  function onKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (!open || suggestions.length === 0) return
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      setActive((i) => Math.min(suggestions.length - 1, i + 1))
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      setActive((i) => Math.max(0, i - 1))
+    } else if (e.key === 'Escape') {
+      setOpen(false)
+    }
+  }
+
+  const listId = 'af-lp-check-list'
+  const status = result?.status
+  const tone = status?.kind === 'questionable' ? 'warn' : status?.kind === 'none' || status?.kind === 'unknown' ? 'good' : 'bad'
+  const label =
+    status?.kind === 'out' ? copy.out : status?.kind === 'ir' ? copy.ir : status?.kind === 'questionable' ? copy.questionable : copy.none
+  const reported =
+    status?.reportedAt != null
+      ? copy.reported.replace(
+          '{time}',
+          new Intl.DateTimeFormat(lang, { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(status.reportedAt)),
+        )
+      : null
+
+  return (
+    <div className="af-lp-check">
+      {/* No-JS fallback: a GET form drops any query string in `action`, so the ad tag rides as fields. */}
+      <form className="af-lp-check-form" onSubmit={onSubmit} action="/signup" method="get" role="search">
+        <input type="hidden" name="from" value="alerts" />
+        <input type="hidden" name="next" value="/core/players" />
+        <input
+          className="af-lp-check-input"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={onKeyDown}
+          onFocus={() => suggestions.length > 0 && setOpen(true)}
+          placeholder={copy.placeholder}
+          aria-label={copy.placeholder}
+          autoComplete="off"
+          role="combobox"
+          aria-expanded={open && suggestions.length > 0}
+          aria-controls={listId}
+          aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
+          data-testid="landing-player-check-input"
+        />
+        <button type="submit" className="af-btn af-lp-check-btn" disabled={loading} data-testid="landing-player-check-submit">
+          {loading ? copy.searching : copy.button}
+        </button>
+        {open && suggestions.length > 0 ? (
+          <ul id={listId} role="listbox" className="af-lp-check-list">
+            {suggestions.map((s, i) => (
+              <li
+                key={s.id}
+                id={`${listId}-${i}`}
+                role="option"
+                aria-selected={i === active}
+                className="af-lp-check-option"
+                data-active={i === active ? 'true' : undefined}
+                onMouseDown={(e) => {
+                  e.preventDefault()
+                  void check(s)
+                }}
+              >
+                <strong>{s.name}</strong>
+                <span>{[s.position, s.team, s.sport].filter(Boolean).join(' · ')}</span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </form>
+
+      {message ? (
+        <p className="af-lp-check-message" role="status">
+          {message}
+        </p>
+      ) : null}
+
+      {result && status ? (
+        <div className="af-lp-check-result" role="status" data-testid="landing-player-check-result">
+          <div className="af-lp-check-row">
+            <span className="af-lp-check-who">
+              <strong>{result.player.name}</strong>
+              <span>{[result.player.position, result.player.team, result.player.sport].filter(Boolean).join(' · ')}</span>
+            </span>
+            {status.kind === 'unknown' ? null : (
+              <span className="af-lp-card-tag" data-tone={tone}>
+                {label}
+              </span>
+            )}
+          </div>
+          <p className="af-lp-check-detail">
+            {status.kind === 'unknown'
+              ? copy.unknown.replace('{sport}', result.player.sport)
+              : status.kind === 'none'
+                ? copy.noneBody
+                : [status.designation && status.designation.toUpperCase() !== label ? status.designation : null, status.detail, reported]
+                    .filter(Boolean)
+                    .join(' · ')}
+          </p>
+          <div className="af-lp-check-gate">
+            <strong>{copy.gate}</strong>
+            <Link
+              href={signedIn ? signedInHref : signupHref}
+              className="af-btn af-lp-check-gate-btn"
+              data-testid="landing-player-check-gate"
+            >
+              {signedIn ? copy.gateCtaSignedIn : copy.gateCta}
+            </Link>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  )
+}

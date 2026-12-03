@@ -49,7 +49,6 @@ const bodyOf = (url: string) => {
 
 function fillPhoneForm() {
   fireEvent.click(screen.getByTestId('signup-use-phone'))
-  fireEvent.change(screen.getByPlaceholderText('Your name'), { target: { value: 'Pat' } })
   fireEvent.change(screen.getByLabelText('Phone number'), { target: { value: '(201) 555-0123' } })
   fireEvent.change(screen.getByPlaceholderText('8+ characters'), { target: { value: 'goodpass1' } })
   for (const box of screen.getAllByRole('checkbox')) fireEvent.click(box)
@@ -76,10 +75,14 @@ describe('sign up with a phone number', () => {
       verificationMethod: 'PHONE',
       phone: '(201) 555-0123',
       phoneVerificationCode: '123456',
-      displayName: 'Pat',
       password: 'goodpass1',
+      ageConfirmed: true,
+      disclaimerAgreed: true,
+      termsAgreed: true,
     })
     expect('email' in reg).toBe(false)
+    // No name at the door (2026-12-03): the server generates a handle, onboarding asks for the name.
+    expect('displayName' in reg).toBe(false)
     expect(signIn.mock.calls[0][0]).toBe('credentials')
     expect(signIn.mock.calls[0][1]).toMatchObject({ login: '(201) 555-0123', password: 'goodpass1' })
     await waitFor(() => expect(replace).toHaveBeenCalled())

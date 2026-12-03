@@ -16,6 +16,7 @@ import { ClassGateNotice, isClassGateBlocked, type ClassGateBlocked } from '@/co
 import { ENGAGEMENT } from '@/lib/analytics/eventNames'
 import { sendProductAnalyticsBeacon } from '@/lib/analytics/client'
 import { ZombieHowItWorks, ZombieJoinHero, type ZombieJoinPreview } from '@/components/zombie/ZombieJoin'
+import { InviteJoinWelcome } from '@/components/league-join/InviteJoinWelcome'
 
 type TeamOption = {
   id: string
@@ -34,6 +35,8 @@ type InvitePayload = {
   leagueName: string | null
   sport: string
   teamCount: number | null
+  /** The invite creator's team owner name, else the commissioner's; null when neither is known. */
+  inviterName?: string | null
   careerBlocked?: ClassGateBlocked | null
   teams: TeamOption[]
   /** Present for a Zombie league: the page wears its hero and how-it-works around the team picker. */
@@ -228,33 +231,20 @@ export default function JoinLeagueInvitePage() {
               </Link>
             </div>
           ) : status === 'unauthenticated' ? (
-            <div className="mx-auto max-w-xl text-center">
-              {zombie ? null : (
-                <>
-                  <div className="inline-flex rounded-full border border-cyan-400/25 bg-cyan-400/10 px-3 py-1 text-[11px] font-black uppercase tracking-[0.28em] text-cyan-200">
-                    League Invite
-                  </div>
-                  <h1 className="mt-5 text-3xl font-black text-white sm:text-4xl">{invite.leagueName ?? 'Join this league'}</h1>
-                </>
-              )}
-              <p className={zombie ? 'text-sm text-slate-300' : 'mt-3 text-sm text-slate-300'}>
-                {sportDisplayName(invite.sport) ?? invite.sport} league with {invite.teamCount ?? invite.teams.length} teams. Sign in or create your account to claim your team.
-              </p>
-              <div className="mt-8 grid gap-3 sm:grid-cols-2">
-                <Link
-                  href={`/login?callbackUrl=${encodeURIComponent(callbackUrl)}`}
-                  className="inline-flex items-center justify-center rounded-2xl border border-white/10 bg-white/5 px-5 py-3 text-sm font-semibold text-white transition hover:border-white/20 hover:bg-white/10"
-                >
-                  Sign In to Join
-                </Link>
-                <Link
-                  href={`/signup?callbackUrl=${encodeURIComponent(callbackUrl)}`}
-                  className="inline-flex items-center justify-center rounded-2xl border border-cyan-400/40 bg-cyan-400/15 px-5 py-3 text-sm font-semibold text-cyan-100 transition hover:border-cyan-300/60 hover:bg-cyan-400/20"
-                >
-                  Create Account &amp; Join
-                </Link>
-              </div>
-            </div>
+            /*
+             * Signed out: the inviter, the league and one tap to join (docs/simplify/PLAN.md, Phase 1).
+             * Open teams are counted before sign-in, when nobody's linked accounts are known yet, so
+             * imported placeholders that only a matching account can claim ('locked') are left out.
+             */
+            <InviteJoinWelcome
+              leagueName={invite.leagueName ?? 'this league'}
+              sportLabel={sportDisplayName(invite.sport) ?? invite.sport}
+              teamCount={invite.teamCount ?? invite.teams.length}
+              openTeams={invite.teams.filter((t) => !t.isClaimed && t.claimEligibility !== 'locked').length}
+              inviterName={invite.inviterName ?? null}
+              callbackUrl={callbackUrl}
+              showTitle={!zombie}
+            />
           ) : availableTeams.length === 0 ? (
             <div className="mx-auto flex min-h-[360px] max-w-xl flex-col items-center justify-center text-center">
               <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-2 text-xs font-black uppercase tracking-[0.24em] text-slate-200">
@@ -285,7 +275,7 @@ export default function JoinLeagueInvitePage() {
                   <h1 className="mt-5 text-3xl font-black text-white sm:text-4xl">{invite.leagueName ?? 'Join this league'}</h1>
                 )}
                 <p className="mt-3 text-sm text-slate-300">
-                  Pick the team that belongs to you in this {sportDisplayName(invite.sport) ?? invite.sport} league. Imported placeholders are matched against your linked platform identity first.
+                  Pick your team, then tap the button below. Teams that match your linked account are shown first.
                 </p>
               </div>
 

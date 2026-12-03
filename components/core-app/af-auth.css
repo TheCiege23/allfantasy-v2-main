@@ -267,6 +267,44 @@
   color: var(--text);
 }
 
+/* 2026-12-03 (docs/simplify/PLAN.md, Phase 1): Google and Apple stacked full-width, the rest folded. */
+.af-au-oauth-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.af-au-oauth-btn--wide {
+  width: 100%;
+  min-height: 48px;
+  font-size: 14px;
+}
+.af-au-more > summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+.af-au-more[open] > summary {
+  margin-bottom: 8px;
+}
+.af-core .af-au-email-open {
+  align-self: center;
+}
+/* The ad-matching line above the headline: says again what the visitor just clicked. */
+.af-au-strip {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
 .af-au-oauth-note {
   margin: 0;
   font-size: 11.5px;

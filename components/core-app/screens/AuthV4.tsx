@@ -45,12 +45,10 @@ import { BrandShield } from '@/components/brand/BrandShield'
  * handoff simply did not know about. Availability still comes from
  * isSocialProviderEnabled rather than from this list.
  *
- * ⚠ THE 18+ CONFIRMATION IS FOLDED INTO THE DISCLAIMER CHECKBOX. /api/auth/register
- * rejects the request outright without `ageConfirmed`, and the handoff only draws
- * two boxes. Folding it into the fantasy-sports disclaimer keeps the two-checkbox
- * design while still capturing the age consent the endpoint requires — the box
- * says "I am 18 or older" in as many words, so the user is agreeing to something
- * stated, not something implied.
+ * ⚠ ONE BOX CARRIES 18+, THE DISCLAIMER AND THE TERMS (2026-12-03; it was two). /api/auth/register
+ * rejects the request outright without `ageConfirmed`. The box says "I am 18 or older", that this
+ * is fantasy sports only and not available in WA, and names the Terms, Privacy Policy and State
+ * Notice in as many words, so the user is agreeing to something stated, not something implied.
  */
 
 type AuthMode = 'signin' | 'signup'
@@ -174,19 +172,81 @@ function trackSignupMethod(method: SocialProvider | 'email' | 'phone'): void {
  * same facts with the same links; it records nothing — the buttons' consent handling is
  * unchanged by this (see signupConsentCookie.ts for the separate, pre-existing gap there).
  */
+/*
+ * ⚠ AND LEADING, ONLY GOOGLE AND APPLE ARE FULL-WIDTH (2026-12-03, docs/simplify/PLAN.md Phase 1).
+ * The owner approved a sign-up page that is two buttons and a link: "Continue with Google",
+ * "Continue with Apple", "Use email instead". Every other working provider is still one tap away
+ * under "More ways to sign up" — folded, not removed, so nobody who signs in with Discord is
+ * stranded. Sign-in is unchanged: all five, below its fields.
+ */
+const LEAD_PROVIDERS: readonly SocialProvider[] = ['google', 'apple']
+
 function OAuthGrid({
   callbackUrl,
   lead = false,
-  leadDivider = 'Or sign up with email',
   beforeSignIn,
 }: {
   callbackUrl: string
   lead?: boolean
-  leadDivider?: string
   /** Runs before the provider opens; `false` stays on the page (a Partner Code that did not check out). */
   beforeSignIn?: () => Promise<boolean>
 }) {
   const [pending, setPending] = useState<SocialProvider | null>(null)
+
+  function providerButton(p: { id: SocialProvider; label: string }, fullLabel: boolean) {
+    const enabled = isSocialProviderEnabled(p.id)
+    const busy = pending === p.id
+    return (
+      <button
+        key={p.id}
+        type="button"
+        data-provider={p.id}
+        className={fullLabel ? 'af-au-oauth-btn af-au-oauth-btn--wide' : 'af-au-oauth-btn'}
+        disabled={!enabled || pending !== null}
+        aria-disabled={!enabled}
+        title={enabled ? `Continue with ${p.label}` : `${p.label} — coming soon`}
+        onClick={async () => {
+          if (!enabled) return
+          if (lead) trackSignupMethod(p.id)
+          setPending(p.id)
+          try {
+            if (beforeSignIn && !(await beforeSignIn())) return
+            await signIn(p.id, { callbackUrl })
+          } finally {
+            setPending(null)
+          }
+        }}
+      >
+        <span className="af-au-oauth-label">{busy ? 'Opening…' : fullLabel ? `Continue with ${p.label}` : p.label}</span>
+        {/* Naming the state matters: a dimmed button with no label reads as
+            loading rather than as an unavailable provider. */}
+        {!enabled ? <span className="af-au-soon af-num">soon</span> : null}
+      </button>
+    )
+  }
+
+  if (lead) {
+    /* Leading the page, a "soon" tile is clutter between the visitor and the form. */
+    const working = PROVIDERS.filter((p) => isSocialProviderEnabled(p.id))
+    const first = working.filter((p) => LEAD_PROVIDERS.includes(p.id))
+    const more = working.filter((p) => !LEAD_PROVIDERS.includes(p.id))
+    return (
+      <div className="af-au-oauth af-au-oauth--lead" data-hide-in-ios-app data-testid="signup-oauth-lead">
+        <div className="af-au-oauth-stack">{first.map((p) => providerButton(p, true))}</div>
+        {more.length > 0 ? (
+          <details className="af-au-more" data-testid="signup-oauth-more">
+            <summary>More ways to sign up</summary>
+            <div className="af-au-oauth-grid">{more.map((p) => providerButton(p, false))}</div>
+          </details>
+        ) : null}
+        <p className="af-au-oauth-note">
+          Season-long fantasy for adults 18+ — no gambling or daily fantasy. Not available in WA.{' '}
+          <Link href="/disclaimer?from=signup">State notice</Link> · <Link href="/terms">Terms</Link> ·{' '}
+          <Link href="/privacy">Privacy</Link>
+        </p>
+      </div>
+    )
+  }
 
   return (
     /*
@@ -195,64 +255,11 @@ function OAuthGrid({
      * an embedded WebView anyway. /login and /signup render THIS grid, not NocturneOAuthGrid —
      * marking only the older components let every social button through to App Review.
      */
-    <div className={lead ? 'af-au-oauth af-au-oauth--lead' : 'af-au-oauth'} data-hide-in-ios-app data-testid={lead ? 'signup-oauth-lead' : undefined}>
-      {lead ? null : (
-        <div className="af-au-divider">
-          <span className="af-label">Or continue with</span>
-        </div>
-      )}
-      <div className="af-au-oauth-grid">
-        {PROVIDERS.map((p) => {
-          const enabled = isSocialProviderEnabled(p.id)
-          const busy = pending === p.id
-          /* Leading the page, a "soon" tile is clutter between the visitor and the form. */
-          if (lead && !enabled) return null
-          return (
-            <button
-              key={p.id}
-              type="button"
-              data-provider={p.id}
-              className="af-au-oauth-btn"
-              disabled={!enabled || pending !== null}
-              aria-disabled={!enabled}
-              title={enabled ? `Continue with ${p.label}` : `${p.label} — coming soon`}
-              onClick={async () => {
-                if (!enabled) return
-                if (lead) trackSignupMethod(p.id)
-                setPending(p.id)
-                try {
-                  if (beforeSignIn && !(await beforeSignIn())) return
-                  await signIn(p.id, { callbackUrl })
-                } finally {
-                  setPending(null)
-                }
-              }}
-            >
-              <span className="af-au-oauth-label">
-                {busy ? 'Opening…' : lead && p.id === 'google' ? 'Continue with Google' : p.label}
-              </span>
-              {/* Naming the state matters: a dimmed button with no label reads as
-                  loading rather than as an unavailable provider. */}
-              {!enabled ? <span className="af-au-soon af-num">soon</span> : null}
-            </button>
-          )
-        })}
+    <div className="af-au-oauth" data-hide-in-ios-app>
+      <div className="af-au-divider">
+        <span className="af-label">Or continue with</span>
       </div>
-      {lead ? (
-        <>
-          <p className="af-au-oauth-note">
-            Season-long fantasy for adults 18+ — no gambling or daily fantasy. Not available in WA.{' '}
-            <Link href="/disclaimer?from=signup">State notice</Link> · <Link href="/terms">Terms</Link> ·{' '}
-            <Link href="/privacy">Privacy</Link>
-          </p>
-          {/* Only when a provider button is actually shown above it; otherwise "Or" divides nothing. */}
-          {PROVIDERS.some((p) => isSocialProviderEnabled(p.id)) ? (
-            <div className="af-au-divider">
-              <span className="af-label">{leadDivider}</span>
-            </div>
-          ) : null}
-        </>
-      ) : null}
+      <div className="af-au-oauth-grid">{PROVIDERS.map((p) => providerButton(p, false))}</div>
     </div>
   )
 }
@@ -659,22 +666,50 @@ function useReferralClickFromUrl(): void {
   }, [])
 }
 
-function SignUp({ callbackUrl }: { callbackUrl: string }) {
+/**
+ * The sign-up headline matches what the visitor clicked (docs/simplify/PLAN.md, Phase 1). Ads and
+ * the landing page tag the link `?from=alerts` or `?from=commish`; a league invite arrives with a
+ * `/join/…` callback. Anything else gets the plain version. People were leaving on this page
+ * because it did not say the thing the ad had just said.
+ */
+type SignupVariant = { key: 'alerts' | 'commish' | 'join' | 'plain'; title: string; sub: string; strip: string | null }
+
+export function signupVariant(from: string | null | undefined, callbackUrl: string): SignupVariant {
+  if (callbackUrl.startsWith('/join/')) {
+    return { key: 'join', title: 'Create your account to join', sub: 'Free. Then claim your team.', strip: null }
+  }
+  if (from === 'alerts') {
+    return {
+      key: 'alerts',
+      title: 'Every lineup alert, one place.',
+      sub: 'Free. Takes 10 seconds. Then pick the leagues you want alerts for.',
+      strip: 'When a starter is ruled out, you hear which leagues he starts in and who to swap in.',
+    }
+  }
+  if (from === 'commish') {
+    return {
+      key: 'commish',
+      title: 'Your league runs itself.',
+      sub: 'Free to start. Bring your league or start a new one right after.',
+      strip: 'Built by a long-time commissioner, for commissioners.',
+    }
+  }
+  return { key: 'plain', title: 'Create your free account', sub: 'Free to create or connect leagues.', strip: null }
+}
+
+function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | null }) {
   const router = useRouter()
   const proWeekDays = useReferralProWeekLine()
-  const [displayName, setDisplayName] = useState('')
+  const variant = signupVariant(from, callbackUrl)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   /*
-   * ⚠ THE SLEEPER HANDLE IS THE IMPORT KEY, COLLECTED AT THE DOOR. The
-   * commissioner gate on Sleeper imports requires a linked Sleeper account
-   * (sleeperUserId or sleeperUsername on the profile), and before this field
-   * existed NO surface wrote either — a direct signup could never import the
-   * league they came here to import. /api/auth/register already resolves and
-   * stores the handle when present; this just finally sends it. Optional on
-   * purpose: not everyone plays on Sleeper.
+   * ⚠ NO NAME AND NO SLEEPER HANDLE AT THE DOOR (2026-12-03). /api/auth/register generates a handle
+   * when no display name is sent (lib/signup/AutoUsernameGenerator — "manager" plus digits) and
+   * onboarding collects the real one. The Sleeper handle was collected here because once nothing else
+   * wrote it; the import routes now save it themselves (app/api/leagues/import/discover, /import,
+   * app/api/import-sleeper), and the import screen asks for it at the moment it is needed.
    */
-  const [sleeperHandle, setSleeperHandle] = useState('')
   /*
    * A commissioner's Partner Code, typed (2026-11-24). /with/CODE lands here as ?code=CODE and also
    * sets a cookie, but someone who saw the code on a share image and installed the app has neither —
@@ -716,8 +751,18 @@ function SignUp({ callbackUrl }: { callbackUrl: string }) {
       setPartnerOpen(true)
     }
   }, [])
-  const [disclaimer, setDisclaimer] = useState(false)
-  const [terms, setTerms] = useState(false)
+  /*
+   * ONE box carries all three agreement flags (age, fantasy-sports disclaimer, terms) — the same
+   * contract the previous sign-up page used (lib/signup/AgreementAcceptanceService). Two boxes made
+   * "which one did I miss?" the commonest error on a form that should take ten seconds.
+   */
+  const [agree, setAgree] = useState(false)
+  /*
+   * The email form is folded behind "Use email instead" while a social button leads the page —
+   * Google sign-ups confirmed their email 32 of 32, email sign-ups 33 of 71 (the measurement
+   * beside OAuthGrid). With no working provider (a local build) it is simply open.
+   */
+  const [emailOpen, setEmailOpen] = useState(() => !PROVIDERS.some((p) => isSocialProviderEnabled(p.id)))
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   /*
@@ -738,31 +783,25 @@ function SignUp({ callbackUrl }: { callbackUrl: string }) {
     setError(null)
   }
 
-  // Names the missing agreement rather than failing generically — with two
-  // boxes, "please accept the terms" does not say which one was skipped.
-  const missing: string[] = []
-  if (!disclaimer) missing.push('the age and fantasy-sports confirmation')
-  if (!terms) missing.push('the Terms and Privacy Policy')
-
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
     setError(null)
 
-    if (missing.length > 0) {
-      setError(`Please accept ${missing.join(' and ')} to continue.`)
+    if (!agree) {
+      setError('Please confirm you are 18 or older and agree to the Terms to continue.')
       return
     }
     if (method === 'phone') {
-      if (!displayName.trim() || !password) {
-        setError('Fill in your name, phone number and a password.')
+      if (!password) {
+        setError('Fill in your phone number and a password.')
         return
       }
       if (phone.replace(/\D/g, '').length < 10) {
         setError('Enter your phone number, including the area code.')
         return
       }
-    } else if (!email.trim() || !password || !displayName.trim()) {
-      setError('Fill in your name, email and a password.')
+    } else if (!email.trim() || !password) {
+      setError('Fill in your email and a password.')
       return
     }
     if (password.length < 8) {
@@ -806,17 +845,15 @@ function SignUp({ callbackUrl }: { callbackUrl: string }) {
         body: JSON.stringify({
           ...(email.trim() ? { email: email.trim() } : {}),
           password,
-          displayName: displayName.trim(),
-          // The disclaimer box states 18+ explicitly, so it carries both flags.
+          // The one box states 18+, the fantasy-sports disclaimer and the terms, so it carries all three.
           // register() rejects outright without ageConfirmed.
-          ageConfirmed: disclaimer,
-          disclaimerAgreed: disclaimer,
-          termsAgreed: terms,
+          ageConfirmed: agree,
+          disclaimerAgreed: agree,
+          termsAgreed: agree,
           verificationMethod: method === 'phone' ? 'PHONE' : 'EMAIL',
           ...(method === 'phone'
             ? { phone: codeSentTo ?? phone.trim(), phoneVerificationCode: code.replace(/\s/g, '') }
             : {}),
-          ...(sleeperHandle.trim() ? { sleeperUsername: sleeperHandle.trim() } : {}),
           ...(partnerCode ? { partnerCode } : {}),
           /*
            * A friend's code in this page's own URL (`/signup?ref=CODE`, 2026-11-15). The auth pages do not
@@ -886,12 +923,13 @@ function SignUp({ callbackUrl }: { callbackUrl: string }) {
       <StepBar current={1} total={3} />
       <header className="af-au-head">
         <div>
-          <h1 className="af-au-title">Create your account</h1>
-          <p className="af-au-sub">
-            {method === 'phone'
-              ? 'Free to create or connect leagues. We’ll text you a code to confirm your number.'
-              : 'Free to create or connect leagues. Next: bring in your league. We’ll email you a link to confirm your address.'}
-          </p>
+          {variant.strip ? (
+            <p className="af-au-strip" data-testid="signup-ad-strip" data-variant={variant.key}>
+              {variant.strip}
+            </p>
+          ) : null}
+          <h1 className="af-au-title" data-testid="signup-title">{variant.title}</h1>
+          <p className="af-au-sub">{variant.sub}</p>
           {proWeekDays > 0 ? (
             <p className="af-au-sub" data-testid="signup-pro-week-offer">
               <strong>You were invited.</strong> Bring your league and you and your friend both get {proWeekDays} days of AF Pro, free.
@@ -940,24 +978,26 @@ function SignUp({ callbackUrl }: { callbackUrl: string }) {
       <GoogleNativeSignInButton callbackUrl={callbackUrl} beforeSignIn={rememberPartnerCode} />
       <AppleNativeSignInButton callbackUrl={callbackUrl} showTerms beforeSignIn={rememberPartnerCode} />
 
-      <OAuthGrid
-        callbackUrl={callbackUrl}
-        lead
-        leadDivider={method === 'phone' ? 'Or sign up with your phone' : 'Or sign up with email'}
-        beforeSignIn={rememberPartnerCode}
-      />
+      <OAuthGrid callbackUrl={callbackUrl} lead beforeSignIn={rememberPartnerCode} />
 
-      <form className="af-au-form" onSubmit={onSubmit}>
-        <label className="af-au-field">
-          <span className="af-label">Display name</span>
-          <input
-            type="text"
-            autoComplete="nickname"
-            placeholder="Your name"
-            value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
-          />
-        </label>
+      {emailOpen ? null : (
+        <button
+          type="button"
+          className="af-au-link-btn af-au-email-open"
+          data-testid="signup-use-email-open"
+          onClick={() => setEmailOpen(true)}
+        >
+          Use email instead
+        </button>
+      )}
+
+      {emailOpen ? (
+      <form className="af-au-form" onSubmit={onSubmit} data-testid="signup-email-form">
+        <p className="af-au-hint">
+          {method === 'phone'
+            ? 'We’ll text you a code to confirm your number.'
+            : 'Next: bring in your league. We’ll email you a link to confirm your address.'}
+        </p>
 
         {method === 'phone' ? (
           <label className="af-au-field">
@@ -998,41 +1038,13 @@ function SignUp({ callbackUrl }: { callbackUrl: string }) {
           />
         </div>
 
-        <label className="af-au-field">
-          <span className="af-label">Sleeper username (optional)</span>
-          <input
-            type="text"
-            autoComplete="off"
-            placeholder="your_sleeper_username"
-            value={sleeperHandle}
-            onChange={(e) => setSleeperHandle(e.target.value)}
-          />
-          <span className="af-au-hint">
-            {method === 'phone'
-              ? 'Link it now and your Sleeper leagues import in one click.'
-              : 'Link it now and your Sleeper leagues import in one click, right after you sign up.'}
-          </span>
-        </label>
-
         <label className="af-au-check">
-          <input
-            type="checkbox"
-            checked={disclaimer}
-            onChange={(e) => setDisclaimer(e.target.checked)}
-          />
+          <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
           <span>
-            I am <strong>18 or older</strong> and understand AllFantasy is{' '}
-            <strong>season-long fantasy sports only</strong> — no gambling, no daily fantasy. Not
-            available in WA. See the{' '}
-            <Link href="/disclaimer?from=signup">Fantasy Sports &amp; State Notice</Link>.
-          </span>
-        </label>
-
-        <label className="af-au-check">
-          <input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} />
-          <span>
-            I agree to the <Link href="/terms">Terms</Link> and{' '}
-            <Link href="/privacy">Privacy Policy</Link>.
+            I am <strong>18 or older</strong>, AllFantasy is season-long fantasy sports only (no gambling,
+            not available in WA), and I agree to the <Link href="/terms">Terms</Link>,{' '}
+            <Link href="/privacy">Privacy Policy</Link> and{' '}
+            <Link href="/disclaimer?from=signup">State Notice</Link>.
           </span>
         </label>
 
@@ -1088,6 +1100,7 @@ function SignUp({ callbackUrl }: { callbackUrl: string }) {
           )}
         </p>
       </form>
+      ) : null}
     </div>
   )
 }
@@ -1099,10 +1112,11 @@ function AuthInner({ mode }: { mode: AuthMode }) {
   // ⚠ It reaches router.replace after a credentials sign-in with redirect: false, so next-auth's
   // redirect callback never sees it — this is the only guard between the query string and navigation.
   const callbackUrl = safeRedirectPath(params?.get('callbackUrl'))
+  const from = params?.get('from') ?? null
 
   return <>
     {callbackUrl.startsWith('/brackets/leagues/') ? <><AndroidBracketAppOption /><IosBracketAppOption /></> : null}
-    {mode === 'signin' ? <SignIn callbackUrl={callbackUrl} /> : <SignUp callbackUrl={callbackUrl} />}
+    {mode === 'signin' ? <SignIn callbackUrl={callbackUrl} /> : <SignUp callbackUrl={callbackUrl} from={from} />}
   </>
 }
 

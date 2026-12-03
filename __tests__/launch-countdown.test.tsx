@@ -226,7 +226,9 @@ describe('landing banner', () => {
     // half of a phone's first screen, so a stranger read "Pro analysis is free until Oct 15"
     // before learning what AllFantasy is. The hero says what it is; the countdown follows.
     expect(withBanner.indexOf('launch-banner')).toBeGreaterThan(withBanner.indexOf('landing-hero-headline'))
-    expect(withBanner.indexOf('launch-banner')).toBeLessThan(withBanner.indexOf('af-lp-connects'))
+    // …and before the next section (the commissioner band since 2026-12-03, when the connects strip went).
+    expect(withBanner.indexOf('af-lp-commish')).toBeGreaterThan(-1)
+    expect(withBanner.indexOf('launch-banner')).toBeLessThan(withBanner.indexOf('af-lp-commish'))
   })
 })
 
