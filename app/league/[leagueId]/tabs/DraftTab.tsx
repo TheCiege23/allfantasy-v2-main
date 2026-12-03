@@ -23,6 +23,7 @@ import { DraftPremiumShells } from '@/components/redraft-premium'
 import { resolveRedraftIdentity } from '@/lib/league-media/redraftIdentity'
 import { RedraftDraftBoard } from '@/components/league/native/redraft/RedraftDraftBoard'
 import { RedraftDraftGrades } from '@/components/league/native/redraft/RedraftDraftGrades'
+import { FineTuneDoor } from '@/components/league-settings/fine-tune/FineTuneDoor'
 import '@/components/league/native/redraft-home.css'
 
 type DraftTabProps = {
@@ -43,6 +44,8 @@ type DraftTabProps = {
   mode?: 'draft' | 'league'
   /** Opens full league settings modal (replaces `?view=settings` tab on NFL redraft). */
   onOpenLeagueSettings?: (initialPanel?: string | null) => void
+  /** Opens the one-topic-at-a-time "Fine-tune your league" journey (components/league-settings/fine-tune). */
+  onOpenFineTune?: () => void
   /** Dashboard iframe hub — ask parent window to open full-screen draft overlay instead of navigating inside iframe. */
   dashboardEmbed?: boolean
 }
@@ -247,6 +250,7 @@ export function DraftTab({
   standingsPresentation = { mode: 'standard' },
   mode = 'draft',
   onOpenLeagueSettings,
+  onOpenFineTune,
   dashboardEmbed = false,
 }: DraftTabProps) {
   const isLeagueHome = mode === 'league'
@@ -578,27 +582,13 @@ export function DraftTab({
         (the post-create sheet was removed 2026-11-28 as "that big rectangle").
       */}
       {canManageInvite && preDraft && !liveDraft && !draftCompleted ? (
-        <section
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-white/[0.12] px-4 py-3"
-          aria-label="Fine-tune your league"
-          data-testid="league-fine-tune-door"
-        >
-          <div className="min-w-0">
-            <h2 className="text-sm font-semibold text-white">Want to fine-tune it?</h2>
-            <p className="mt-0.5 text-[11px] text-white/45">Scoring, rosters and the draft. Any time before the draft.</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              if (onOpenLeagueSettings) onOpenLeagueSettings(null)
-              else router.push(`/league/${league.id}?view=settings`)
-            }}
-            className="shrink-0 rounded-xl border border-white/15 px-3 py-2 text-[12px] font-bold text-white/85 transition hover:bg-white/[0.06]"
-            data-testid="league-fine-tune-open"
-          >
-            Yes, show me
-          </button>
-        </section>
+        <FineTuneDoor
+          onOpen={() => {
+            if (onOpenFineTune) onOpenFineTune()
+            else if (onOpenLeagueSettings) onOpenLeagueSettings(null)
+            else router.push(`/league/${league.id}?view=settings`)
+          }}
+        />
       ) : null}
 
       {redraft ? (
