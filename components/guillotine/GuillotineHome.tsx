@@ -129,7 +129,7 @@ interface GuillotineHomeProps {
 /** How often the Chop page re-reads the live chop line while it is open. */
 export const GUILLOTINE_HOME_REFRESH_MS = 60_000
 
-export function GuillotineHome({ leagueId }: GuillotineHomeProps) {
+export function GuillotineHome({ leagueId, leagueName }: GuillotineHomeProps) {
   const [summary, setSummary] = useState<Summary | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -316,7 +316,7 @@ export function GuillotineHome({ leagueId }: GuillotineHomeProps) {
         chopAt={pastWeek == null ? summary?.home?.nextChopAt ?? null : null}
         weekPicker={weekPicker}
         // The latest chop's moment sits with this week's list, not with a replayed one.
-        extra={pastWeek == null ? <GuillotineChopExtras leagueId={leagueId} home={summary?.home} lastWords={summary?.lastWords?.entries} boardHasOdds={liveBoard?.hasOdds} /> : null}
+        extra={pastWeek == null ? <GuillotineChopExtras leagueId={leagueId} leagueName={leagueName} home={summary?.home} lastWords={summary?.lastWords?.entries} boardHasOdds={liveBoard?.hasOdds} /> : null}
         onRemoveLastWords={summary?.lastWords?.canRemove ? removeLastWords : undefined}
         // The Ghost league: chopped managers' season of "Who's next?" calls, for everyone, under the graveyard.
         afterGraveyard={
