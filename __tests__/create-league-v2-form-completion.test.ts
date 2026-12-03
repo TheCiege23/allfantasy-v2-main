@@ -208,7 +208,9 @@ describe('payload normalization unchanged after form layer', () => {
       expect(codes({ ...nbaSurvivor(24, '2026-11-15'), draftScheduleLater: true }).filter((c) => c.startsWith('survivor_'))).toEqual([])
       // …but with the season nearly over, no draft date can rescue it, and the wizard says so on
       // Basics instead of leaving the refusal to the Create button (2026-12-03).
-      vi.setSystemTime(new Date('2027-03-20T12:00:00Z'))
+      // 5 March: still the 2026-27 season (new NBA leagues move to 2027-28 from 8 March, see
+      // lib/season-week/leagueCreationSeason.ts), with too few weeks left for any cast.
+      vi.setSystemTime(new Date('2027-03-05T12:00:00Z'))
       const late = analyzeCreateLeagueCompletion({ ...nbaSurvivor(12, ''), draftScheduleLater: true })
       const issue = late.find((i) => i.code === 'survivor_cast_too_large')
       expect(issue?.message).toBe('There is not enough of the NBA season left to start a Survivor league.')

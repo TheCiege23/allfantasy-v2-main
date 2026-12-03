@@ -105,8 +105,8 @@ are the cheapest simplification there is (four League Health views; `commissione
 | Phase | State |
 |---|---|
 | 0 Census | not started |
-| 1 Front door | **built, in review** — mockups approved 2026-12-03 |
-| 2 League creation | not started |
+| 1 Front door | **live** — 2026-12-03 (#4536, search order #4537) |
+| 2 League creation | **built, in review** — mockup approved 2026-12-03 (artifacts/simplify-phase2: classics first, out-of-season greyed, late-season leagues start next season). Next/Survivor fixes live (#4538). Left: the one-topic-per-screen fine-tune journey (the door opens League Settings for now) |
 | 3 Commissioner | not started |
 | 4 Everyday screens | not started |
 | 5 Formats and settings | not started |

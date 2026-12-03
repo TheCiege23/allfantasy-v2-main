@@ -34,7 +34,7 @@ for (const sport of ['NFL', 'NBA', 'NHL', 'MLB', 'NCAAF', 'NCAAB', 'SOCCER'] as 
       expect((await (await page.request.get('/api/auth/session')).json()).user.id).toBe(userId)
       if (uiJourney) {
         expect((await (await page.request.get('/api/auth/confirm-age')).json()).confirmed).toBe(true)
-        await page.goto('/create-league', { waitUntil: 'domcontentloaded' })
+        await page.goto('/create-league?flow=wizard', { waitUntil: 'domcontentloaded' })
         await expect(page.getByTestId('g30-create-league-wizard')).toBeVisible({ timeout: 120000 })
         await page.getByTestId('g30-sport-' + sport).click()
         await page.getByTestId('g30-step-basics').click()

@@ -571,6 +571,36 @@ export function DraftTab({
         </section>
       ) : null}
 
+      {/*
+        The door to customizing (owner's decision 2026-12-03, artifacts/simplify-phase2): a new league
+        is created on defaults in three questions, and every setting stays changeable until the draft.
+        One quiet line, only for whoever can change them, only before the draft — not another panel
+        (the post-create sheet was removed 2026-11-28 as "that big rectangle").
+      */}
+      {canManageInvite && preDraft && !liveDraft && !draftCompleted ? (
+        <section
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-white/[0.12] px-4 py-3"
+          aria-label="Fine-tune your league"
+          data-testid="league-fine-tune-door"
+        >
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold text-white">Want to fine-tune it?</h2>
+            <p className="mt-0.5 text-[11px] text-white/45">Scoring, rosters and the draft. Any time before the draft.</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (onOpenLeagueSettings) onOpenLeagueSettings(null)
+              else router.push(`/league/${league.id}?view=settings`)
+            }}
+            className="shrink-0 rounded-xl border border-white/15 px-3 py-2 text-[12px] font-bold text-white/85 transition hover:bg-white/[0.06]"
+            data-testid="league-fine-tune-open"
+          >
+            Yes, show me
+          </button>
+        </section>
+      ) : null}
+
       {redraft ? (
         <RedraftDraftBoard
           phase={draftCompleted ? 'done' : liveDraft ? 'live' : 'pre'}

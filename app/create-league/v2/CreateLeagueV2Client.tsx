@@ -25,6 +25,9 @@ import { getSurvivorTribeOptions } from '@/lib/create-league-v2/rules-engine'
 import { CREATE_LEAGUE } from '@/lib/analytics/eventNames'
 import { sendProductAnalyticsBeacon } from '@/lib/analytics/client'
 import { applyRequestedFormat, type RequestableFormat } from '@/lib/create-league-v2/requestedFormat'
+import { QuickCreate } from '@/components/create-league-v2/QuickCreate'
+
+type FullWizardStep = 'sport' | 'basics' | 'draft' | 'review'
 
 interface CreateLeagueV2ClientProps {
   userId: string
@@ -35,6 +38,8 @@ interface CreateLeagueV2ClientProps {
   /** A rule template's settings (lib/rule-templates) to start from. Nothing of its source league carries over. */
   importTemplate?: CreateLeagueV2State
   importedLeagues?: ImportedLeagueSummary[]
+  /** `?flow=wizard`: open the full wizard rather than the three questions. */
+  startInWizard?: boolean
 }
 
 function normalizeInitialState(state: CreateLeagueV2State): CreateLeagueV2State {
@@ -70,7 +75,7 @@ function normalizeInitialState(state: CreateLeagueV2State): CreateLeagueV2State 
   }
 }
 
-export function CreateLeagueV2Client({ userId: _userId, importTemplate, importedLeagues, fromDemo, requestedFormat }: CreateLeagueV2ClientProps) {
+export function CreateLeagueV2Client({ userId: _userId, importTemplate, importedLeagues, fromDemo, requestedFormat, startInWizard }: CreateLeagueV2ClientProps) {
   const { t } = useLanguage()
   const router = useRouter()
   // A rule template carries its own format; a fresh create starts on the sport's default format
@@ -88,6 +93,17 @@ export function CreateLeagueV2Client({ userId: _userId, importTemplate, imported
   /** When a saved draft was restored on arrival (ms), for the "we kept your progress" notice. */
   const [restoredAt, setRestoredAt] = useState<number | null>(null)
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null)
+  /*
+   * Which flow is on screen. Most people get the three-question flow (QuickCreate). The full wizard
+   * opens for a rule template, a `?type=` format link, a saved draft being resumed, a specialty format,
+   * "Set everything up now", or a rule only the wizard's steps can fix.
+   */
+  const [mode, setMode] = useState<'quick' | 'wizard'>(importTemplate || requestedFormat || startInWizard ? 'wizard' : 'quick')
+  const [wizardStep, setWizardStep] = useState<FullWizardStep>('sport')
+  const openWizard = useCallback((step: FullWizardStep) => {
+    setWizardStep(step)
+    setMode('wizard')
+  }, [])
 
   useEffect(() => {
     if (importTemplate) {
@@ -97,6 +113,8 @@ export function CreateLeagueV2Client({ userId: _userId, importTemplate, imported
     }
     const persisted = loadPersistedV2State()
     if (persisted) {
+      // A wizard left half-way on this device reopens where it was: the full wizard, with its notice.
+      setMode('wizard')
       // A requested format is applied ON TOP of the restored draft: the manager keeps their
       // name and choices, only the format changes to the one the link asked for.
       setState((current) => {
@@ -122,10 +140,12 @@ export function CreateLeagueV2Client({ userId: _userId, importTemplate, imported
   }, [importTemplate, requestedFormat])
 
   useEffect(() => {
-    if (!hydrated) return
+    // Only the full wizard saves progress. The three questions take a minute; saving them would reopen
+    // a half-answered quick create as the full wizard next time.
+    if (!hydrated || mode !== 'wizard') return
     persistV2State(state)
     setLastSavedAt(Date.now())
-  }, [hydrated, state])
+  }, [hydrated, mode, state])
 
   const handleStartOver = useCallback(() => {
     clearPersistedV2State()
@@ -209,10 +229,30 @@ export function CreateLeagueV2Client({ userId: _userId, importTemplate, imported
     }
   }, [router, state, t, testLeague])
 
+  if (mode === 'quick') {
+    return (
+      <QuickCreate
+        state={state}
+        onChange={onChange}
+        completionIssues={completionIssues}
+        submitting={submitting}
+        submitError={submitError}
+        fieldErrors={fieldErrors}
+        onSubmit={handleSubmit}
+        onOpenWizard={openWizard}
+        importedLeagues={importedLeagues}
+        // Testers arriving from the demo still get the test-league switch; everyone else finds it in the full wizard.
+        nameExtras={fromDemo ? <div className="mt-5 -mx-4 sm:-mx-6"><TestLeagueToggle checked={testLeague} onChange={setTestLeague} fromDemo /></div> : null}
+      />
+    )
+  }
+
   return (
     <>
     <TestLeagueToggle checked={testLeague} onChange={setTestLeague} fromDemo={fromDemo === true} />
     <CreateLeagueWizard
+      key={`wizard-${wizardStep}`}
+      initialStep={wizardStep}
       state={state}
       onChange={onChange}
       completionIssues={completionIssues}
