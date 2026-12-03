@@ -33,6 +33,8 @@ export default async function CreateLeaguePage(
   const fromDemo = firstStringParam(sp.from) === 'demo'
   // `?type=<format>` from a format demo: open the wizard on that format.
   const requestedFormat = parseRequestedFormat(firstStringParam(sp.type))
+  // `?flow=wizard` opens the full wizard instead of the three questions (power users, deep links, e2e).
+  const startInWizard = firstStringParam(sp.flow) === 'wizard'
   const allowE2EBypass = process.env.NODE_ENV !== 'production' && e2eAuth === '1'
 
   const session = (await getServerSession(authOptions as never)) as {
@@ -92,5 +94,5 @@ export default async function CreateLeaguePage(
   const imports = candidates
     .filter(league => !isNativePlatform(league.platform))
     .map(league => ({ id: league.id, name: league.name ?? '', sport: String(league.sport) }))
-  return <CreateLeaguePageClient userId={userId} importedLeagues={imports} fromDemo={fromDemo} requestedFormat={requestedFormat ?? undefined} />
+  return <CreateLeaguePageClient userId={userId} importedLeagues={imports} fromDemo={fromDemo} requestedFormat={requestedFormat ?? undefined} startInWizard={startInWizard} />
 }

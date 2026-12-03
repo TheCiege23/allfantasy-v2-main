@@ -99,6 +99,8 @@ type WizardProps = {
   /** When a saved draft was restored on arrival (ms). */
   restoredAt?: number | null
   onStartOver?: () => void
+  /** The step to open on. The three-question flow (QuickCreate) hands over on the step that needs the manager. */
+  initialStep?: WizardStep
 }
 
 function formatSavedAgo(ts: number, now: number): string {
@@ -493,7 +495,7 @@ export function CreateLeagueWizard(props: WizardProps) {
   const { t, language } = useLanguage()
   const [interactive, setInteractive] = useState(false)
   useEffect(() => setInteractive(true), [])
-  const [activeStep, setActiveStep] = useState<WizardStep>('sport')
+  const [activeStep, setActiveStep] = useState<WizardStep>(props.initialStep ?? 'sport')
   const [importOpen, setImportOpen] = useState(false)
   const entitlements = useEntitlements()
   const isCommissioner = entitlements.hasCommissioner

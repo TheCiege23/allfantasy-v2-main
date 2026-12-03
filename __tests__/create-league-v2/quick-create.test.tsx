@@ -1,0 +1,162 @@
+/**
+ * The three-question create flow (owner's decision 2026-12-03, artifacts/simplify-phase2):
+ * "What do you want to do?", then sport → format → name → Create. Classics first, specialty formats
+ * behind "Try something different", and a format that cannot fit this season greyed out with when it
+ * is back. Anything these screens cannot fix opens the full wizard on the step that can.
+ */
+import React, { useState } from 'react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const beacon = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/analytics/client', () => ({ sendProductAnalyticsBeacon: beacon }))
+vi.mock('@/components/i18n/LanguageProviderClient', () => ({ useLanguage: () => ({ t: (k: string) => k, language: 'en' }) }))
+vi.mock('@/hooks/useEntitlements', () => ({ useEntitlements: () => ({ hasCommissioner: false, loading: false }) }))
+// eslint-disable-next-line @next/next/no-img-element
+vi.mock('next/image', () => ({ default: (props: { alt: string }) => <img alt={props.alt} /> }))
+vi.mock('@/components/create-league-v2/CreateLeagueVideoTile', () => ({
+  CreateLeagueVideoTile: ({ title, onSelect, testId }: { title: string; onSelect: () => void; testId: string }) => (
+    <button type="button" onClick={onSelect} data-testid={testId}>{title}</button>
+  ),
+}))
+
+import { QuickCreate } from '@/components/create-league-v2/QuickCreate'
+import { freshCreateLeagueState } from '@/components/create-league-v2/CreateLeagueWizard'
+import { DEFAULT_V2_STATE, type CreateLeagueV2State } from '@/lib/create-league-v2/state'
+import { analyzeCreateLeagueCompletion } from '@/lib/create-league-v2/form-completion'
+
+let latest: CreateLeagueV2State
+const onSubmit = vi.fn()
+const onOpenWizard = vi.fn()
+
+function Harness({ initial }: { initial?: Partial<CreateLeagueV2State> }) {
+  const [state, setState] = useState<CreateLeagueV2State>({
+    ...freshCreateLeagueState(DEFAULT_V2_STATE),
+    timezone: 'America/New_York',
+    ...initial,
+  })
+  latest = state
+  return (
+    <QuickCreate
+      state={state}
+      onChange={(patch) => setState((s) => ({ ...s, ...patch }))}
+      completionIssues={analyzeCreateLeagueCompletion(state)}
+      submitting={false}
+      submitError={null}
+      fieldErrors={null}
+      onSubmit={onSubmit}
+      onOpenWizard={onOpenWizard}
+      importedLeagues={[{ id: 'imp-1', name: 'Old Sleeper League', sport: 'NFL' }]}
+    />
+  )
+}
+
+const click = (id: string) => fireEvent.click(screen.getByTestId(id))
+
+beforeEach(() => {
+  onSubmit.mockClear()
+  onOpenWizard.mockClear()
+  beacon.mockClear()
+})
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
+
+describe('quick create', () => {
+  it('opens on one question with three answers', () => {
+    render(<Harness />)
+    expect(screen.getByRole('heading', { name: 'What do you want to do?' })).toBeTruthy()
+    expect(screen.getByTestId('quick-create-join').getAttribute('href')).toBe('/join')
+    expect(screen.getByTestId('quick-create-bring')).toBeTruthy()
+    expect(screen.getByTestId('quick-create-new')).toBeTruthy()
+  })
+
+  it('Bring my league lists the providers that work, and leagues already imported', () => {
+    render(<Harness />)
+    click('quick-create-bring')
+    expect(screen.getByTestId('quick-create-import-sleeper').getAttribute('href')).toBe('/import?provider=sleeper')
+    expect(screen.getByTestId('quick-create-import-espn').getAttribute('href')).toBe('/import?provider=espn')
+    expect(screen.queryByTestId('quick-create-import-yahoo')).toBeNull()
+    expect(screen.getByTestId('quick-create-imported')).toHaveTextContent('Old Sleeper League')
+  })
+
+  it('creates a classic league in three answers, draft date later', () => {
+    render(<Harness />)
+    click('quick-create-new')
+    click('quick-create-sport-NBA')
+    // Classics first; specialty formats one tap further.
+    expect(screen.getByTestId('quick-create-format-redraft')).toBeTruthy()
+    expect(screen.queryByTestId('quick-create-format-survivor')).toBeNull()
+    click('quick-create-format-redraft')
+
+    fireEvent.change(screen.getByTestId('quick-create-name'), { target: { value: 'Hoop Dreams' } })
+    expect(screen.getByTestId('quick-create-defaults')).toHaveTextContent(/teams, .+ scoring/)
+    click('quick-create-submit')
+
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    expect(onOpenWizard).not.toHaveBeenCalled()
+    expect(latest).toMatchObject({ sport: 'NBA', leagueType: 'redraft', name: 'Hoop Dreams', draftScheduleLater: true, draftDate: '', draftTime: '' })
+    expect(analyzeCreateLeagueCompletion(latest)).toEqual([])
+  })
+
+  it('Create with no name says so beside the box and does not submit', () => {
+    render(<Harness />)
+    click('quick-create-new')
+    click('quick-create-sport-NFL')
+    click('quick-create-format-keeper')
+    expect(screen.queryByTestId('quick-create-name-error')).toBeNull() // not red before trying
+    click('quick-create-submit')
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(screen.getByTestId('quick-create-name-error')).toHaveTextContent('Give your league a name.')
+    expect(document.activeElement).toBe(screen.getByTestId('quick-create-name'))
+  })
+
+  it('a specialty format opens the full wizard on Basics with the format chosen', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-10-20T17:00:00Z'))
+    render(<Harness />)
+    click('quick-create-new')
+    click('quick-create-sport-NFL')
+    click('quick-create-more')
+    click('quick-create-format-guillotine')
+    expect(onOpenWizard).toHaveBeenCalledWith('basics')
+    expect(latest.leagueType).toBe('guillotine')
+    expect(latest.leagueTypeTouched).toBe(true)
+  })
+
+  it('greys out a format that cannot fit this season, with the season it is back for', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    // NBA, 1 March 2027: no Survivor cast can finish the 2026-27 season.
+    vi.setSystemTime(new Date('2027-03-01T17:00:00Z'))
+    render(<Harness />)
+    click('quick-create-new')
+    click('quick-create-sport-NBA')
+    click('quick-create-more')
+    const survivor = screen.getByTestId('quick-create-format-survivor')
+    expect(survivor.getAttribute('aria-disabled')).toBe('true')
+    expect(screen.getByTestId('quick-create-back-survivor')).toHaveTextContent('Back for 2027-28')
+    fireEvent.click(survivor)
+    expect(onOpenWizard).not.toHaveBeenCalled()
+  })
+
+  it('a rule the three screens cannot fix opens the wizard where it can be fixed, never submits around it', () => {
+    // Something only the wizard edits is wrong: no timezone (a Draft-step field).
+    render(<Harness initial={{ name: 'Sunday Funday', timezone: '' }} />)
+    click('quick-create-new')
+    click('quick-create-sport-NFL')
+    click('quick-create-format-redraft')
+    click('quick-create-submit')
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(onOpenWizard).toHaveBeenCalledWith('draft')
+  })
+
+  it('"Set everything up now instead" opens the full wizard', () => {
+    render(<Harness />)
+    click('quick-create-new')
+    click('quick-create-sport-NFL')
+    click('quick-create-format-dynasty')
+    click('quick-create-all-settings')
+    expect(onOpenWizard).toHaveBeenCalledWith('basics')
+  })
+})
