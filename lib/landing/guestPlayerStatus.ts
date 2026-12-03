@@ -4,10 +4,13 @@
  * A signed-out visitor searches a player and sees ONE thing: the latest word on him. Seeing which of
  * their leagues he is in is what signing up unlocks (docs/simplify/PLAN.md, Phase 1).
  *
- * ⚠ THREE DIFFERENT ANSWERS THAT MUST NOT COLLAPSE INTO EACH OTHER:
+ * ⚠ FOUR DIFFERENT ANSWERS THAT MUST NOT COLLAPSE INTO EACH OTHER:
  *  - `unknown` — no feed we carry publishes injuries for this sport (`injuryCoverageFor`). College
  *    sports and soccer. Saying "no injury report" here would claim "nobody is hurt" about a sport we
  *    cannot see at all.
+ *  - `unclear` — the sport IS covered, but the report names more than one player with this name and
+ *    his team and position could not tell them apart (`resolveInjuryFacts` refused the match). Saying
+ *    "no injury report" here would claim he is fine when one of his namesakes, possibly him, is not.
  *  - `none`    — the sport IS covered and the player has no current, fresh designation.
  *  - a status  — `out` / `questionable` / `ir` from the shared badge vocabulary
  *    (`rosterBadgeStatus`), so the landing words a status exactly the way the roster board does.
@@ -17,7 +20,7 @@
  */
 import { rosterBadgeStatus } from '@/lib/injuries/injuryStatusDisplay'
 
-export type GuestStatusKind = 'out' | 'ir' | 'questionable' | 'none' | 'unknown'
+export type GuestStatusKind = 'out' | 'ir' | 'questionable' | 'none' | 'unknown' | 'unclear'
 
 export interface GuestPlayerStatus {
   player: { id: string; name: string; sport: string; position: string | null; team: string | null }
@@ -44,11 +47,14 @@ export function toGuestPlayerStatus(args: {
   player: GuestPlayerStatus['player']
   sourceAvailable: boolean
   fact: GuestInjuryFact | null | undefined
+  /** The injury report has same-name players this one could not be told apart from. */
+  ambiguous?: boolean
 }): GuestPlayerStatus {
   const { player, sourceAvailable, fact } = args
   const empty = { designation: null, detail: null, reportedAt: null }
 
   if (!sourceAvailable) return { player, status: { kind: 'unknown', ...empty } }
+  if (args.ambiguous && !fact) return { player, status: { kind: 'unclear', ...empty } }
   if (!fact || fact.stale || !fact.status) return { player, status: { kind: 'none', ...empty } }
 
   const badge = rosterBadgeStatus(fact.status)

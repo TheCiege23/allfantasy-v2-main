@@ -15,6 +15,18 @@ describe('guest "Is he playing?" answer', () => {
     expect(r.status.designation).toBeNull()
   })
 
+  it('namesakes on the report that his team and position cannot split are "unclear", never "none"', () => {
+    // "None" would say he is fine when one of the namesakes, possibly him, is not.
+    expect(toGuestPlayerStatus({ player, sourceAvailable: true, fact: undefined, ambiguous: true }).status).toEqual({
+      kind: 'unclear',
+      designation: null,
+      detail: null,
+      reportedAt: null,
+    })
+    // No feed for the sport still says that first: there is nothing to be unclear about.
+    expect(toGuestPlayerStatus({ player, sourceAvailable: false, fact: undefined, ambiguous: true }).status.kind).toBe('unknown')
+  })
+
   it('a covered sport with no row is "none"', () => {
     expect(toGuestPlayerStatus({ player, sourceAvailable: true, fact: undefined }).status.kind).toBe('none')
   })
