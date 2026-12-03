@@ -15,6 +15,8 @@
  * Commissioner decides (lib/guillotine/commissionerTiebreak.ts): `GET ?view=tiebreak` lists chop ties left to the
  * commissioner, and `POST { action: 'commissioner_tiebreak', key, rosterIds }` picks who goes. Commissioner only.
  *
+ * Hall of Fame (lib/guillotine/hallOfFame.ts): `GET ?view=hall_of_fame` — records across every season. Any member.
+ *
  * Undo a chop (lib/guillotine/chopUndo.ts): `GET ?view=undo` says whether the latest chop can be undone, and
  * `POST { action: 'undo_chop', week, chopInstead? }` undoes it. Commissioner only.
  */
@@ -45,6 +47,7 @@ import { loadGuillotineField } from '@/lib/guillotine/guillotineField'
 import { loadSurvivalOutlook } from '@/lib/guillotine/survivalOutlookLoad'
 import { loadNextChopPickState, saveNextChopPick } from '@/lib/guillotine/nextChopPickStore'
 import { loadRedemptionView } from '@/lib/guillotine/redemptionLoad'
+import { loadHallOfFame } from '@/lib/guillotine/hallOfFameLoad'
 import { decideCommissionerTiebreak, loadCommissionerTiebreaks } from '@/lib/guillotine/commissionerTiebreakLoad'
 import { loadChopUndoState, undoLatestChop } from '@/lib/guillotine/chopUndoService'
 import { guillotineAdvancedSnapshot, guillotineRulesSnapshot } from '@/lib/league-rules-explainer/snapshot'
@@ -125,6 +128,16 @@ export async function GET(
       return NextResponse.json({ error: 'Only the commissioner can undo a chop.' }, { status: 403 })
     }
     return NextResponse.json(await loadChopUndoState(leagueId))
+  }
+
+  // `?view=hall_of_fame`: the league's records across every season (lib/guillotine/hallOfFame.ts). Any member.
+  // Computed at read time from stored rows; reads only.
+  if (req.nextUrl.searchParams?.get('view') === 'hall_of_fame') {
+    try {
+      return NextResponse.json({ hallOfFame: await loadHallOfFame(leagueId) })
+    } catch {
+      return NextResponse.json({ error: 'Hall of Fame not available' }, { status: 500 })
+    }
   }
 
   // `?view=preview`: the commissioner's chop-week preview (lib/guillotine/chopPreview.ts). AF Commissioner,

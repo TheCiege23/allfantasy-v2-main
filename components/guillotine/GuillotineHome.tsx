@@ -14,6 +14,7 @@ import { GuillotineSurvivalHistory } from './GuillotineSurvivalHistory'
 import { GuillotineNextChopPick } from './GuillotineNextChopPick'
 import { GuillotineGhostLeague } from './GuillotineGhostLeague'
 import { GuillotineRedemptionCard } from './GuillotineRedemptionCard'
+import { GuillotineHallOfFame } from './GuillotineHallOfFame'
 import type { RedemptionView } from '@/lib/guillotine/redemptionLoad'
 import { GuillotineLastWords } from './GuillotineLastWords'
 import type { LastWordsState } from '@/lib/guillotine/lastWordsStore'
@@ -42,7 +43,7 @@ import './guillotine-identity.css'
  *      full all week (projected before anyone scores), with the weeks already chopped one step back;
  *   2. the latest chop's moment, and the graveyard, inside that board;
  *   3. only what is true for this viewer: their escape to share, their "who's next" pick once chopped;
- *   4. three closed rows for reference: the season so far, Guilly Chimmy, the rules.
+ *   4. closed rows for reference: the season so far, the Hall of Fame, Guilly Chimmy, the rules.
  *
  * Every number is the engine's, from /api/leagues/[leagueId]/guillotine/summary.
  */
@@ -440,6 +441,9 @@ export function GuillotineHome({ leagueId }: GuillotineHomeProps) {
           </div>
         </details>
       ) : null}
+
+      {/* The Hall of Fame: records across every season (lib/guillotine/hallOfFame.ts). A closed row; it loads when opened. */}
+      <GuillotineHallOfFame leagueId={leagueId} />
 
       {/* Guilly Chimmy: deterministic data first, then the gated strategy. A closed row. */}
       <div id="guillotine-ai">
