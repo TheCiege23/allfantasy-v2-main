@@ -69,6 +69,7 @@ export const railRowMessages = defineMessages({
     /* RailRowBody */
     syncPaused: 'Sync paused',
     updatesDelayed: 'Updates delayed',
+    delayedNote: (n: number) => `Updates delayed in ${n} ${n === 1 ? 'league' : 'leagues'}`,
     lastResult: 'Last result',
     /* Between the two managers of a head-to-head. */
     vs: 'VS',
@@ -169,6 +170,7 @@ export const railRowMessages = defineMessages({
     knockedOutWeek: (week) => `Eliminado · semana ${week}`,
     syncPaused: 'Sincronización en pausa',
     updatesDelayed: 'Actualizaciones retrasadas',
+    delayedNote: (n) => `Actualizaciones retrasadas en ${n} ${n === 1 ? 'liga' : 'ligas'}`,
     lastResult: 'Último resultado',
     vs: 'VS',
     live: 'EN VIVO',

@@ -1942,9 +1942,12 @@ function AfCoreShell(incoming: AfCoreShellProps) {
    */
   const [railFilter, setRailFilter] = useState<RailFilter>('all')
   const railFacts = new Map<string, RailRowFacts>()
+  /* Leagues whose scores are behind — said once above the list rather than on every row. */
+  let railDelayedCount = 0
   for (const row of railRows) {
     if (row.hub) continue
     const st = railRowState(row)
+    if (st.delayed && !row.syncPaused) railDelayedCount++
     railFacts.set(row.id, { live: st.isLive, commissioner: Boolean(row.isCommissioner), needs: Boolean(st.attention?.length) })
   }
   const railCounts = railFilterCounts([...railFacts.values()])
@@ -2232,6 +2235,11 @@ function AfCoreShell(incoming: AfCoreShellProps) {
               ))}
             </div>
           ) : null}
+          {railOpen && railDelayedCount > 0 ? (
+            <p className="af-rail-delayed af-rail-delayed-note" role="status" data-testid="rail-delayed-note">
+              {railMsg.delayedNote(railDelayedCount)}
+            </p>
+          ) : null}
           {railSections.map((section) => {
             const sectionKey = section.key ?? 'other'
             const favorites = section.key === FAVORITES_SECTION
@@ -2410,6 +2418,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                   isCommissioner={l.isCommissioner}
                   syncPaused={l.syncPaused}
                   delayed={delayed}
+                  delayedShownAbove
                   showScoreStatus={railOpen}
                   swing={railSwings[l.id]}
                   careerLine={careerLine}

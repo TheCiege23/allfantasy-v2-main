@@ -84,6 +84,14 @@ describe('RailRowBody — live, leader, odds, what needs you', () => {
     expect(leaders(h2h({ scored: false, yourScore: 90, opponentScore: 0 }))).toEqual([null, null])
   })
 
+  it('"Updates delayed" stays off the row when the list says it once above; a paused sync still shows', () => {
+    const row = (props: Record<string, unknown>) =>
+      render(<RailRowBody name="L" platform="sleeper" m={h2h()} showScoreStatus {...props} />).container.querySelector('.af-rail-delayed')?.textContent ?? null
+    expect(row({ delayed: true })).toBe('Updates delayed')
+    expect(row({ delayed: true, delayedShownAbove: true })).toBeNull()
+    expect(row({ syncPaused: true, delayed: true, delayedShownAbove: true })).toBe('Sync paused')
+  })
+
   it('the odds bar shows your chance and theirs, and only for a live probability on a head-to-head', () => {
     const el = body({ pWin: 0.62 })
     // One number, said once, in the middle pill where VS was; no VS beside it.

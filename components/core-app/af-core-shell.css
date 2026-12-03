@@ -5122,3 +5122,41 @@ button.af-rail-sport:focus-visible {
   }
   .af-core .af-mobile-more-group + .af-mobile-more-group:not(:has(> .af-label)) { margin-top: 8px; }
 }
+
+/* ── League list tidy-up (2026-12-03, owner) ─────────────────────────────────────────────────────
+ * "Updates delayed", said once above the rows instead of on each one.
+ */
+.af-core .af-rail-delayed-note {
+  display: none;
+  margin: 2px 4px 8px;
+  font: 600 12px/1.3 var(--font-archivo, 'Archivo', system-ui, sans-serif);
+  text-align: center;
+}
+.af-shell[data-rail-open='true'] .af-rail-delayed-note {
+  display: block;
+}
+/*
+ * The phone list's header is a title with a ✕, not a field. Focus lands on it when the list opens
+ * (it is the way out), and the site-wide focus ring drawn round the whole row made "8 LEAGUES" look
+ * like a search box. The ring goes round the ✕ instead, which is the control; the words read as a
+ * plain heading.
+ */
+@media (max-width: 720px) {
+  .af-core.af-shell[data-rail-open='true'] .af-rail-toggle {
+    padding-left: 2px;
+    color: var(--text);
+    font: 800 17px/1.2 var(--font-archivo, 'Archivo', system-ui, sans-serif);
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  .af-core.af-shell[data-rail-open='true'] .af-rail-toggle:hover {
+    background: none;
+  }
+  .af-core.af-shell[data-rail-open='true'] .af-rail-toggle:focus-visible {
+    outline: none;
+  }
+  .af-core.af-shell[data-rail-open='true'] .af-rail-toggle:focus-visible .af-rail-toggle-icon {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
