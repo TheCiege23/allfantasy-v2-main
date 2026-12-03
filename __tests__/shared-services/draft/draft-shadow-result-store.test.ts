@@ -71,4 +71,10 @@ describe('InMemoryDraftShadowResultStore', () => {
     expect(await store.all()).toEqual([])
     expect(await store.findDiverging()).toEqual([])
   })
+
+  it('keeps only the newest evaluations once the cap is reached', async () => {
+    const capped = new InMemoryDraftShadowResultStore(3)
+    for (let i = 1; i <= 10; i++) await capped.append(makeEvaluation({ evaluationId: `eval-${i}` }))
+    expect((await capped.all()).map((e) => e.evaluationId)).toEqual(['eval-8', 'eval-9', 'eval-10'])
+  })
 })

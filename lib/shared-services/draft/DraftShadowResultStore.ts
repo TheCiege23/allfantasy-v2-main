@@ -14,11 +14,23 @@ export interface DraftShadowResultStore {
   findDiverging(): Promise<DraftEvaluation[]>
 }
 
+/**
+ * `defaultDraftShadowResultStore` is a process-lifetime singleton fed from
+ * `/api/draft/recommend` whenever DECISION_OS_DRAFT_SHADOW is on, so it must not
+ * grow without limit: only the newest MAX_DRAFT_SHADOW_EVALUATIONS are kept.
+ */
+export const MAX_DRAFT_SHADOW_EVALUATIONS = 500
+
 export class InMemoryDraftShadowResultStore implements DraftShadowResultStore {
   private evaluations: DraftEvaluation[] = []
 
+  constructor(private readonly maxEvaluations: number = MAX_DRAFT_SHADOW_EVALUATIONS) {}
+
   async append(evaluation: DraftEvaluation): Promise<void> {
     this.evaluations.push(evaluation)
+    if (this.evaluations.length > this.maxEvaluations) {
+      this.evaluations.splice(0, this.evaluations.length - this.maxEvaluations)
+    }
   }
 
   async all(): Promise<DraftEvaluation[]> {
