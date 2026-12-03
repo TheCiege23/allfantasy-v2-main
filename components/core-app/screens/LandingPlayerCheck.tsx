@@ -40,9 +40,16 @@ export function LandingPlayerCheck({
   const [result, setResult] = useState<GuestPlayerStatus | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const searchSeq = useRef(0)
+  /*
+   * Picking a player writes his name into the box. Without this, that write re-ran the search and
+   * reopened the list ON TOP of his answer — caught on a phone screenshot, where the list covered it.
+   */
+  const pickedName = useRef<string | null>(null)
 
   useEffect(() => {
     const term = q.trim()
+    if (pickedName.current !== null && q === pickedName.current) return
+    pickedName.current = null
     if (term.length < 2) {
       setSuggestions([])
       return
@@ -72,6 +79,9 @@ export function LandingPlayerCheck({
       setMessage(q.trim().length >= 2 ? copy.noMatch : null)
       return
     }
+    // Any search still in flight must not land after the pick and reopen the list either.
+    searchSeq.current += 1
+    pickedName.current = player.name
     setQ(player.name)
     setLoading(true)
     try {
