@@ -220,7 +220,9 @@ describe('wiring', () => {
     // Changed 2026-12-02: three-team deals are graded now (every team, plus one fairness line).
     expect(modal).not.toMatch(/Three-team trades aren&apos;t graded\./)
     expect(modal).toMatch(/<ComposerMultiGrade grade=\{composedMulti\}/)
-    expect(modal).toMatch(/body: JSON\.stringify\(\{ teams: \[myRoster\.rosterId, partnerRoster\.rosterId, secondPartnerRoster\.rosterId\], moves \}\)/)
+    // Changed 2026-12-03: up to five teams, so the preview posts every team in the deal, not a fixed three.
+    expect(modal).toMatch(/const teams = \[myRoster\.rosterId, \.\.\.chosenPartners\.map\(\(r\) => r\.rosterId\)\]/)
+    expect(modal).toMatch(/body: JSON\.stringify\(\{ teams, moves \}\)/)
   })
 
   it('the rosters route grades the composer’s packages only when it sends them, bounded', () => {

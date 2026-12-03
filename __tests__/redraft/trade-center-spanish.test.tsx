@@ -262,7 +262,8 @@ describe('redraft Trade Center modal — Spanish, every step', () => {
     // The shared modal's close (X) button is named in Spanish too.
     expect(screen.getByTestId('app-modal-close').getAttribute('aria-label')).toBe('Cerrar')
     fireEvent.click(screen.getByTestId('trade-partner-card-r2'))
-    expect(document.body.textContent).toContain('agrega hasta 2 equipos más')
+    // Changed 2026-12-03: up to five teams, so three more beyond the receiver (was two).
+    expect(document.body.textContent).toContain('agrega hasta 3 equipos más')
     // The chosen partner draws a tick, not only a pink tint.
     expect(screen.getByTestId('trade-partner-card-r2').getAttribute('aria-pressed')).toBe('true')
     expect(screen.getByTestId('trade-partner-check-r2').getAttribute('data-selection-check')).toBe('on')
