@@ -71,7 +71,9 @@ describe('applyAutomationPreset', () => {
     expect(m.state.settings.ir_auto_move).toBeUndefined()
     expect(m.state.integrity).toBeNull()
     expect(m.saveLive).not.toHaveBeenCalled()
-    expect(m.state.settings.dynasty_rookie_draft_calendar).toMatchObject({ autoOpen: true, autoStartDays: 7 })
+    // Since #4470 (2026-12-02) every league's rookie draft opens itself by default, free ones too, so the
+    // preset has no `autoOpen` to write and writes only the start.
+    expect(m.state.settings.dynasty_rookie_draft_calendar).toEqual({ customOpenDate: '2027-05-01', autoStartDays: 7 })
   })
 
   it('is the commissioner’s only', async () => {
