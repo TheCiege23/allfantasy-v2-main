@@ -6,7 +6,7 @@ import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { getLeaguePrivacySettings } from "@/lib/league-privacy"
-import { buildFantasyInviteLink, generateInviteToken, getDefaultFantasyInviteExpiry } from "@/lib/league-invite"
+import { buildFantasyInviteLink, generateInviteToken } from "@/lib/league-invite"
 import { buildEmailIdempotencyKey } from "@/lib/email/idempotency"
 import { rateLimit } from "@/lib/rate-limit"
 import { dispatchNotification } from '@/lib/notifications/NotificationDispatcher'
@@ -96,12 +96,13 @@ export async function POST(
   const settings = (league.settings as Record<string, unknown>) || {}
   let inviteCode = (settings.inviteCode as string) ?? null
   let inviteExpiresAt = settings.inviteExpiresAt as string | null | undefined
-  if (!inviteCode || !inviteExpiresAt) {
-    inviteCode = inviteCode || generateInviteToken(8)
-    inviteExpiresAt = inviteExpiresAt || getDefaultFantasyInviteExpiry()
+  // Sending an invite never starts an expiry clock on the league's link (see InviteValidationResolver).
+  if (settings.inviteExpiryChosen !== true) inviteExpiresAt = null
+  if (!inviteCode) {
+    inviteCode = generateInviteToken(8)
     await prisma.league.update({
       where: { id: league.id },
-      data: { settings: { ...settings, inviteCode, inviteExpiresAt } },
+      data: { settings: { ...settings, inviteCode } },
     })
   }
 

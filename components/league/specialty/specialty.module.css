@@ -143,7 +143,8 @@
 
 /* ---------- phone (narrow container) ---------- */
 @container (max-width: 640px) {
-  .page { padding: 16px; gap: 16px; }
+  /* 4px sides on a phone (2026-12-02): inside the workspace's own padding, 16px left the devy cards ~30px in from each edge. */
+  .page { padding: 12px 4px; gap: 16px; }
   .hero>.heroIn { padding: 20px 16px; gap: 16px; min-height: 0; }
   .emblem { width: 72px; }
   .heroText { flex-basis: 100%; }

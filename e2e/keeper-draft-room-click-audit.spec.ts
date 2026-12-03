@@ -82,6 +82,7 @@ async function mockKeeperDraftRoomApis(page: Page, leagueId: string) {
     keeperAdd: [] as Array<Record<string, unknown>>,
     keeperRemove: [] as Array<Record<string, unknown>>,
     keeperConfig: [] as Array<Record<string, unknown>>,
+    autoPlace: [] as Array<Record<string, unknown>>,
   }
 
   const touch = () => {
@@ -396,6 +397,31 @@ async function mockKeeperDraftRoomApis(page: Page, leagueId: string) {
     })
   })
 
+  /*
+   * The commissioner's one keeper action (2026-12-02): "Place keepers on the board". It puts each LOCKED
+   * keeper on his team's pick under the league's cost rule; managers no longer type keepers in by hand.
+   * The mock places one locked keeper, roster-1's Legacy Runner, at his round-2 cost.
+   */
+  await page.route(`**/api/leagues/${leagueId}/draft/keepers/auto-place`, async (route) => {
+    requests.autoPlace.push({ method: route.request().method() })
+    if (!state.keeperSelections.some((s) => s.playerName === 'Legacy Runner')) {
+      state.keeperSelections.push({
+        rosterId: 'roster-1',
+        roundCost: 2,
+        playerName: 'Legacy Runner',
+        position: 'RB',
+        team: 'NYJ',
+        playerId: 'legacy-runner',
+      } as KeeperSelection)
+      touch()
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: true, summary: { placed: 1, flagged: [] }, session: buildSession() }),
+    })
+  })
+
   await page.route(`**/api/leagues/${leagueId}/draft/keepers/config`, async (route) => {
     const payload = route.request().postDataJSON() as Record<string, unknown>
     requests.keeperConfig.push(payload)
@@ -484,7 +510,7 @@ async function openDraftRoomHarness(page: Page) {
 }
 
 test.describe('@keeper-draft-room click audit', () => {
-  test('keeper selection, validation, round-cost lock mapping, override, and remove are wired', async ({ page }) => {
+  test('locked keepers are placed by the commissioner, listed by team, and lock their round-cost pick on the board', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     const leagueId = `e2e-keeper-draft-${Date.now()}`
     const requests = await mockKeeperDraftRoomApis(page, leagueId)
@@ -512,54 +538,29 @@ test.describe('@keeper-draft-room click audit', () => {
      * form was satisfied — the mock returns `config.maxKeepers: 1`, `pre_draft`, and
      * `deadlineLocked: false`, so `canEdit` (KeeperPanel.tsx:212) is true.
      */
-    await expect(mobile.getByTestId('draft-keeper-add-submit')).toBeVisible({ timeout: 60_000 })
-    await mobile.getByTestId('draft-keeper-select-roster').selectOption('roster-1')
+    await expect(mobile.getByTestId('draft-keeper-panel')).toBeVisible({ timeout: 60_000 })
+    // Nothing is placed until keepers lock: the panel says so in one line.
+    await expect(mobile.getByTestId('draft-keeper-summary')).toContainText('No keepers on the board yet')
 
-    await mobile.getByTestId('draft-keeper-config-max-keepers').fill('1')
-    await mobile.getByTestId('draft-keeper-config-position-caps').fill('{"QB":1,"RB":1}')
-    await mobile.getByTestId('draft-keeper-config-save').click()
-    await expect.poll(() => requests.keeperConfig.length).toBeGreaterThan(0)
+    // The commissioner's one action places the locked keepers.
+    await mobile.getByTestId('draft-keeper-auto-place-button').click()
+    await expect.poll(() => requests.autoPlace.length).toBeGreaterThan(0)
+    const row = mobile.getByTestId('draft-keeper-team-roster-1').getByTestId('draft-keeper-row').first()
+    await expect(row).toContainText('Legacy Runner')
+    await expect(row).toContainText('Round 2')
+    await expect(mobile.getByTestId('draft-keeper-summary')).toContainText('1 kept player')
 
-    // Select keeper works.
-    await mobile.getByTestId('draft-keeper-add-player-name').fill('Legacy Runner')
-    await mobile.getByTestId('draft-keeper-add-position').fill('RB')
-    await mobile.getByTestId('draft-keeper-add-team').fill('NYJ')
-    await mobile.getByTestId('draft-keeper-add-round-cost').selectOption('2')
-    await mobile.getByTestId('draft-keeper-add-submit').click()
-    await expect(mobile.getByTestId('draft-keeper-row-0')).toContainText('Legacy Runner')
-    await expect.poll(() => requests.keeperAdd.length).toBeGreaterThan(0)
-
-    // Round-cost mapping and board lock rendering.
+    // Round-cost mapping and board lock rendering: his round-2 pick is used.
     await page.getByTestId('draft-mobile-tab-board').click()
     await expect(mobile.getByTestId('draft-board-cell-8')).toContainText('Legacy Runner')
     await expect(mobile.getByTestId('draft-board-cell-8')).toContainText('K')
 
+    // Managers no longer type keepers in or edit the keeper config here: no hand-entry form, no JSON box.
     await page.getByTestId('draft-mobile-more').click()
     await page.getByTestId('draft-mobile-tab-keepers').click()
-
-    // Validate eligibility rules (carryover + max keepers).
-    await mobile.getByTestId('draft-keeper-add-player-name').fill('Random Outsider')
-    await mobile.getByTestId('draft-keeper-add-position').fill('WR')
-    await mobile.getByTestId('draft-keeper-add-team').fill('LAR')
-    await mobile.getByTestId('draft-keeper-add-round-cost').selectOption('3')
-    await mobile.getByTestId('draft-keeper-commissioner-override').uncheck()
-    await mobile.getByTestId('draft-keeper-add-submit').click()
-    await expect(page.getByText(/not eligible for keeper carryover/i)).toBeVisible()
-
-    // Commissioner override works (bypass eligibility / max keeper cap).
-    await mobile.getByTestId('draft-keeper-commissioner-override').check()
-    await mobile.getByTestId('draft-keeper-add-submit').click()
-    await expect(mobile.getByTestId('draft-keeper-row-1')).toContainText('Random Outsider')
-
-    await page.getByTestId('draft-mobile-tab-board').click()
-    await expect(mobile.getByTestId('draft-board-cell-9')).toContainText('Random Outsider')
-
-    // No dead keeper actions: remove updates list and board lock.
-    await page.getByTestId('draft-mobile-more').click()
-    await page.getByTestId('draft-mobile-tab-keepers').click()
-    await mobile.getByTestId('draft-keeper-remove-0').click()
-    await expect.poll(() => requests.keeperRemove.length).toBeGreaterThan(0)
-    await page.getByTestId('draft-mobile-tab-board').click()
-    await expect(mobile.getByTestId('draft-board-cell-8')).not.toContainText('Legacy Runner')
+    await expect(mobile.getByTestId('draft-keeper-panel')).toBeVisible()
+    await expect(mobile.getByTestId('draft-keeper-add-submit')).toHaveCount(0)
+    await expect(mobile.getByTestId('draft-keeper-config-position-caps')).toHaveCount(0)
+    expect(requests.keeperAdd.length + requests.keeperRemove.length + requests.keeperConfig.length).toBe(0)
   })
 })

@@ -12,6 +12,7 @@ import {
 import { withSyncJobRun } from '@/lib/production-health/syncJobRunTelemetry'
 import {
   processDueScheduledTrades,
+  processElapsedVoteTrades,
   type ScheduledTradeSweepResult,
 } from '@/lib/automation/jobs/trades/processDueScheduledTrades'
 import { remindPendingTrades } from '@/lib/automation/jobs/trades/remindPendingTrades'
@@ -84,6 +85,17 @@ export async function GET(req: NextRequest) {
       console.error('[cron/trade-grade-notify] scheduled trade sweep failed', e)
       scheduledTrades = { due: 0, processed: 0, failures: [], error }
     }
+
+    // LEAGUE VOTES THAT RAN OUT. A "League vote" trade with too few vetoes used to wait for a commissioner
+    // forever; this ends the vote once the league's review time has passed. Guarded like the sweep above.
+    const voteTrades = await withSyncJobRun(
+      { jobName: 'cron-vote-window-trade-processor', trigger: 'cron' },
+      () => processElapsedVoteTrades(),
+      (r) => ({ rowsRead: r.waiting, rowsWritten: r.finished, errors: r.failures.map((f) => `${f.tradeId}: ${f.error}`) }),
+    ).catch((e) => {
+      console.error('[cron/trade-grade-notify] vote window sweep failed', e)
+      return { waiting: 0, finished: 0, failures: [], error: e instanceof Error ? e.message : String(e) }
+    })
 
     // A small database-only pass gives native offers a single day-later or expiry reminder.
     // It reuses this scheduled route and never blocks provider offer detection on failure.
@@ -295,6 +307,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       mode: 'cron' as const,
       scheduledTrades,
+      voteTrades,
       pendingReminders,
       providerTradeAlerts,
       offerSweep,

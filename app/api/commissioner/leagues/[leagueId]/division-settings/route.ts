@@ -81,6 +81,8 @@ export async function GET(
       teams: {
         select: {
           id: true,
+          // The team's Roster.id: what the Chimmy Intelligence card and the inactive-manager service key on.
+          externalId: true,
           teamName: true,
           ownerName: true,
           avatarUrl: true,

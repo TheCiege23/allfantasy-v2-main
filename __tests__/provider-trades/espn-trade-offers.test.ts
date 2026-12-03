@@ -308,6 +308,16 @@ describe('lifecycle', () => {
 })
 
 describe('notice', () => {
+  // Owner, 2026-12-02: "cant send 'not able to grade' in an email". The notice used to append "Not graded: <reason>".
+  it('with no letter it says nothing about grading and is still the offer', () => {
+    const [view] = buildEspnOfferViews({ rows: [ledgerRow(realOffer())], viewerTeamId: '2', found, teamNameOf: () => 'Fixture Team 7' })
+    const n = espnOfferNotice({ leagueName: 'Fixture League', view: view!, grade: { graded: false, reason: 'Michael Wilson has no value on this league’s chart.', basis: null } })
+    expect(n.title).toBe('Trade offer in Fixture League')
+    expect(n.body).toBe('Fixture Team 7 offers Michael Wilson for your Puka Nacua and they drop Marvin Harrison Jr. Answer it on ESPN.')
+    expect(`${n.title} ${n.body}`).not.toMatch(/graded|no value/i)
+  })
+
+
   it('names both sides, the drop and the letter', () => {
     const [view] = buildEspnOfferViews({ rows: [ledgerRow(realOffer())], viewerTeamId: '2', found, teamNameOf: () => 'Fixture Team 7' })
     const n = espnOfferNotice({ leagueName: 'Fixture League', view: view!, grade: { graded: true, letter: 'F' } as never })

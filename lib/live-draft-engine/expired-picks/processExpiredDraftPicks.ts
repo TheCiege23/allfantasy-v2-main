@@ -300,7 +300,9 @@ export async function processExpiredDraftPickForLeague(
     // it into both submitPick (skip) and the BPA autopick helper so the
     // Commit-M stale-overall guard fires when another writer beats us
     // to the commit.
-    const expectedOverall = session.picks.length + 1
+    // The slot actually on the clock. `picks.length + 1` is wrong once a commissioner has cleared an
+    // earlier slot: every autopick was then refused as stale and the draft sat until a person picked.
+    const expectedOverall = current.overall ?? session.picks.length + 1
 
     // A team that asked for a pick is never skipped (../instantAutopick.ts).
     if (autoPickBehavior === 'skip' && !instant) {
@@ -448,7 +450,10 @@ export async function processExpiredDraftPicks(
   const running = await prisma.draftSession.findMany({
     where: {
       status: 'in_progress',
-      draftType: { in: ['snake', 'linear'] },
+      // An auction whose clock is still running is here for the teams Chimmy runs: they nominate on
+      // their turn and bid on the open lot (auction/AuctionAutomationService.ts), which an expired-only
+      // scan never reaches. With no Chimmy team in the room the tick does nothing.
+      draftType: { in: ['snake', 'linear', 'auction'] },
       sleeperDraftId: null,
       OR: [{ timerEndAt: null }, { timerEndAt: { gt: now } }],
     },

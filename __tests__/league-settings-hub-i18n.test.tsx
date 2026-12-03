@@ -138,7 +138,8 @@ describe('🛑 the hub reads Spanish in Spanish', () => {
     ['commissioner', ['Registro de auditoría', 'Aquí aparecerá el historial de cambios del comisionado.', 'Quitar de AllFantasy', 'es solo para el comisionado principal.']],
     // The raw-JSON "concept notes" box is gone (nothing read it); the format reads as a name.
     ['conceptRules', ['Formato de la liga', 'Guilly: Activado', 'Survivor: Desactivado', 'Best ball: Activado', 'Formato: —', 'Ajustes de Best Ball', 'tienen sus propias páginas en los Ajustes de la liga']],
-    ['ai', ['Controla los ajustes del Asistente de la liga.', 'Asistente de la liga', 'Lista de seguimiento de agentes libres', 'Salud de trades', 'Participación de los managers', 'Preparación para el draft']],
+    // The five rows were renamed to say what each switch does once the server started obeying them.
+    ['ai', ['Controla los ajustes del Asistente de la liga.', 'Asistente Chimmy', 'Sugerencias de agentes libres', 'Consejos de trades', 'Ayuda con la alineación', 'Sugerencias de draft', 'La selección automática no cambia.']],
   ])('%s', (tab, expected) => {
     lang.language = 'es'
     const r = render(<LeagueSettingsControlCenter ctx={ctx()} />)

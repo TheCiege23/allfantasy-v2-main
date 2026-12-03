@@ -266,7 +266,8 @@ export function espnOfferNotice(args: {
     lead,
     // A name such as "Marvin Harrison Jr." already ends the sentence.
     lead.endsWith('.') ? '' : '.',
-    letter ? ` AllFantasy grades it ${letter} for you.` : args.grade && !args.grade.graded ? ` Not graded: ${args.grade.reason}` : '',
+    // No letter, no grade line: a notice never says the offer could not be graded (owner, 2026-12-02).
+    letter ? ` AllFantasy grades it ${letter} for you.` : '',
     ' Answer it on ESPN.',
   ].join('')
   return { title: `Trade offer in ${name}${letter ? ` — ${letter} for you` : ''}`, body }

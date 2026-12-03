@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { withKeeperSessionLock } from './keeperSessionLock'
 import { computeKeeperEligibility } from './eligibilityEngine'
-import { executeSeasonCarryover } from './carryoverEngine'
+import { executeSeasonCarryover, isSeasonCarryoverComplete } from './carryoverEngine'
 import type { ConflictReport, SubmitKeeperResult } from './types'
 import { isWaiverCostLabel, placeTeamKeepers, placedKeeperLabel, readWaiverStack, resolveKeeperRules, stackWaiverKeeperCosts } from './keeperRules'
 import { KEEPER_SUBMITTED_NONE, applyMissedDeadlineRule, preloadMissedDeadlineRanks, type MissedDeadlinePreload } from './missedDeadlineService'
@@ -373,24 +373,37 @@ export async function lockKeeperSelections(leagueId: string, sessionId: string):
 
   // Only the transaction that changed open -> locked materializes the season carryover.
   if (!session) return
-  const outgoing = await prisma.redraftSeason.findFirst({
-    where: { leagueId, NOT: { id: session.seasonId } },
-    orderBy: { createdAt: 'desc' },
-    select: { id: true },
-  })
-  if (outgoing) {
-    try {
-      await executeSeasonCarryover(leagueId, outgoing.id, session.seasonId)
-    } catch (error) {
-      console.error('[keeper] executeSeasonCarryover failed after lock', { leagueId, sessionId, incomingSeasonId: session.seasonId, outgoingSeasonId: outgoing.id, error })
+  await finishLockedKeeperWindow(leagueId, session.seasonId)
+}
+
+/**
+ * What must be true once a window is locked: every kept player is on next season's roster with his
+ * pick forfeited (./carryoverEngine, one transaction, idempotent), and the keepers sit on the draft
+ * board that is waiting (./keeperAutoBoard: EVERY keeper league, not only AF Commissioner ones).
+ * Never throws: a failure is logged and the hourly sweep (`processKeeperDeadlines`) runs it again.
+ */
+async function finishLockedKeeperWindow(leagueId: string, incomingSeasonId: string, options: { repair?: boolean } = {}): Promise<void> {
+  try {
+    // The lock itself always runs the carryover; the sweep only where the completion row is missing.
+    if (!options.repair || !(await isSeasonCarryoverComplete(leagueId, incomingSeasonId))) {
+      const outgoing = await prisma.redraftSeason.findFirst({
+        where: { leagueId, NOT: { id: incomingSeasonId } },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true },
+      })
+      if (outgoing) await executeSeasonCarryover(leagueId, outgoing.id, incomingSeasonId)
     }
+  } catch (error) {
+    console.error('[keeper] executeSeasonCarryover failed after lock; the hourly sweep retries it', { leagueId, incomingSeasonId, error })
   }
 
-  // AF Commissioner: the locked keepers go straight onto a draft board that is already waiting
-  // (./keeperAutoBoard). Off, unentitled or no pre-draft board → nothing happens; never throws.
+  // A board created while the window was still open has no keepers on it yet: they land here, at lock.
   const { autoPlaceKeepersIfEnabled } = await import('./keeperAutoBoard')
-  await autoPlaceKeepersIfEnabled(leagueId)
+  await autoPlaceKeepersIfEnabled(leagueId, { seasonId: incomingSeasonId, onlyIfNeverPlaced: options.repair === true })
 }
+
+/** How long after the lock the sweep keeps checking a window for a carryover or board placement that failed. */
+const LOCKED_WINDOW_REPAIR_DAYS = 30
 
 /** Cron: lock sessions past deadline */
 export async function processKeeperDeadlines(): Promise<{ locked: string[] }> {
@@ -400,8 +413,27 @@ export async function processKeeperDeadlines(): Promise<{ locked: string[] }> {
   })
   const locked: string[] = []
   for (const s of open) {
-    await lockKeeperSelections(s.leagueId, s.id)
+    // One league that throws must not stop the sweep for every league after it.
+    try {
+      await lockKeeperSelections(s.leagueId, s.id)
+    } catch (error) {
+      console.error('[keeper] could not lock a keeper window', { leagueId: s.leagueId, error: error instanceof Error ? error.message : String(error) })
+      continue
+    }
     locked.push(s.id)
+  }
+
+  // Re-run what a lock could not finish: a carryover that failed part way, or keepers that never
+  // reached the board. Both are idempotent; a board that already has its keepers is left alone.
+  const recent = await prisma.keeperSelectionSession.findMany({
+    where: { status: 'locked', lockedAt: { gte: new Date(now.getTime() - LOCKED_WINDOW_REPAIR_DAYS * 86_400_000) } },
+    select: { id: true, leagueId: true, seasonId: true },
+  }).catch(() => [])
+  for (const s of recent ?? []) {
+    if (locked.includes(s.id)) continue
+    await finishLockedKeeperWindow(s.leagueId, s.seasonId, { repair: true }).catch((error) => {
+      console.error('[keeper] could not repair a locked keeper window', { leagueId: s.leagueId, error: error instanceof Error ? error.message : String(error) })
+    })
   }
   return { locked }
 }

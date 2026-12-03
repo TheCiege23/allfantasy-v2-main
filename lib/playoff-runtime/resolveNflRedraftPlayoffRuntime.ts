@@ -733,7 +733,36 @@ export async function advanceNflRedraftPlayoffRuntimeRound(input: {
     winnerRosterId: decidedTitleWinnerRosterId(result.state.bracket),
     actorUserId: input.actorUserId,
   })
+  await publishAdvancedRoundStory(input.seasonId, resolved.state.bracket.rounds, result.state.bracket.rounds)
   return result
+}
+
+/**
+ * The story of the round this advance just closed (lib/redraft/playoffStoryline.ts), when it has none yet.
+ *
+ * The scorer tells a round the moment its scores are sealed, so this normally finds the story already there and
+ * does nothing. It is what covers a round the scorer could not name a winner for (a level score between equal
+ * seeds, settled by the commissioner) and a write that failed the first time. Best-effort: the round is saved.
+ */
+async function publishAdvancedRoundStory(
+  seasonId: string,
+  before: ReadonlyArray<{ roundNumber: number; status: string }>,
+  after: ReadonlyArray<{ roundNumber: number; status: string }>,
+): Promise<void> {
+  try {
+    const wasOpen = new Set(before.filter((round) => round.status !== 'completed').map((round) => round.roundNumber))
+    const closed = after.filter((round) => round.status === 'completed' && wasOpen.has(round.roundNumber))
+    if (closed.length === 0) return
+    const { publishPlayoffRoundStorySafely } = await import('@/lib/redraft/playoffStoryline')
+    for (const round of closed) {
+      await publishPlayoffRoundStorySafely(prisma as never, seasonId, round.roundNumber, { onlyIfMissing: true })
+    }
+  } catch (error) {
+    console.error('[playoffs] playoff story not published', {
+      seasonId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+  }
 }
 
 export async function finalizeNflRedraftPlayoffRuntimeSeason(input: {

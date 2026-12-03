@@ -533,6 +533,10 @@ export function rulesEditorFor(kind: HubKind): string {
   if (kind === 'guillotine') return 'guillotine-rules'
   if (kind === 'pirate') return 'pirate-rules'
   if (kind === 'survivor') return 'survivor-rules'
+  // Keeper rules (count, cost, deadline) are edited on the AllFantasy options page; taxi rules on Roster. Both
+  // cards used to open the league-type page, which has neither.
+  if (kind === 'keeper') return 'af-options'
+  if (kind === 'dynasty' || kind === 'devy' || kind === 'c2c') return 'roster'
   if (kind === 'zombie') return 'zombie-rules'
   return 'format'
 }
@@ -897,7 +901,8 @@ export function leagueRuleLinks(kind: HubKind, leagueId: string): HubLink[] {
   if (!NO_PLAYOFF_KINDS.has(kind)) {
     out.push({ label: 'Playoffs', description: 'Playoff teams, byes, and the median game.', panel: 'playoffs', testid: 'hub-playoffs' })
   }
-  out.push({ label: 'Divisions', description: 'How many, their names, who is in each, and division rivals twice.', panel: 'divisions', testid: 'hub-divisions' })
+  // A Guilly league has no matchups, so no divisions (they only decide a schedule and playoff seeds).
+  if (kind !== 'guillotine') out.push({ label: 'Divisions', description: 'How many, their names, who is in each, and division rivals twice.', panel: 'divisions', testid: 'hub-divisions' })
   if (kind === 'survivor') {
     out.push({ label: 'Idols', description: 'How many idols, their powers, and when they expire.', panel: 'survivor-rules:idols', testid: 'hub-survivor-idols' })
   }
@@ -1373,7 +1378,8 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
       ) : (
         <Card id="afcommish" title="AllFantasy Commissioner" sub="Tools only AllFantasy has.">
           {/* Lock a roster stays listed here too: inside Member Settings it was not found (owner, 2026-12-01). */}
-          <HubLinks links={SEASON_LINKS.filter((l) => l.testid !== 'hub-edit-lineups')} cb={cb} />
+          {/* Score adjustments are per matchup, and a Guilly league has none. */}
+          <HubLinks links={SEASON_LINKS.filter((l) => l.testid !== 'hub-edit-lineups' && (headToHead || l.testid !== 'hub-score-adjustments'))} cb={cb} />
           <HubLinks links={SCHEDULE_LINKS.filter((l) => l.testid !== 'hub-edit-schedule')} cb={cb} />
           <HubLinks links={[activityLink(data.leagueId)]} cb={cb} />
           {slots?.commissionerOs ?? null}
@@ -2236,7 +2242,8 @@ function RecordTab({ data, cb, slots }: { data: HubViewData; cb: HubCallbacks; s
   const note = statCorrectionNote(data.kind)
   const copy = sportCopy(data.sport)
   const seasonsText = (s: number[]) => hubSeasons(lang, seasonsLabel(s))
-  const wk = (season: number | null | undefined, week: number | null | undefined) => `${season ?? ''}${week ? ` ${t('Wk')} ${week}` : ''}`
+  // Non-breaking spaces: "2026 Wk 6" stays on one line (polish pass, 2026-12-02: "2026 Wk / 6" on a phone).
+  const wk = (season: number | null | undefined, week: number | null | undefined) => `${season ?? ''}${week ? `\u00a0${t('Wk')}\u00a0${week}` : ''}`
   return (
     <>
       {/*

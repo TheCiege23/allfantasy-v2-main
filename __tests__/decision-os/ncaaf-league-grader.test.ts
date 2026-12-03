@@ -23,7 +23,7 @@ import { createNcaafLeagueGrader } from '@/lib/decision-os/trade/ncaafLeagueGrad
 import { loadNcaafRedraftBase, ncaafTradeScoringRules, rosteredIdsOf, type NcaafRedraftBaseResult } from '@/lib/decision-os/trade/ncaafRedraftContext'
 import { resolveLeagueScoringRules } from '@/lib/redraft/leagueScoringRules'
 import { NCAAF_C2C_PICK_REASON, NCAAF_SEASON_ONLY_PICKS_REASON } from '@/lib/decision-os/trade/ncaafRedraftValue'
-import { NCAAF_KEEPER_REASON, NCAAF_SALARY_CAP_REASON, NCAAF_UNCONFIRMED_REASON } from '@/lib/decision-os/trade/conceptGradingRegistry'
+import { NCAAF_SALARY_CAP_REASON, NCAAF_UNCONFIRMED_REASON } from '@/lib/decision-os/trade/conceptGradingRegistry'
 import type { LeagueTypeBasis } from '@/lib/league/leagueTypeGrading'
 import type { TradeAssetInput } from '@/lib/trade-value-console/types'
 
@@ -241,6 +241,36 @@ describe('createNcaafLeagueGrader', () => {
     expect(await grader.grade([p('Arch Manning')], [{ kind: 'pick', year: 2027, round: 1 }])).toEqual({ graded: false, reason: NCAAF_SEASON_ONLY_PICKS_REASON, basis: null })
   })
 
+  /*
+   * Owner, 2026-12-02: a college keeper league was withheld entirely (`NCAAF_KEEPER_REASON`), and FAAB withheld
+   * every college deal. Both are graded now, on the college rest-of-season basis and never the NFL chart.
+   */
+  it('a college KEEPER league is graded: players like college redraft, its picks and FAAB priced on the same scale', async () => {
+    const loadFaab = vi.fn(async () => ({ budget: 100, balances: [100, 100] }))
+    const grader = createNcaafLeagueGrader({ id: 'L1', platform: null, settings: RULES.settings, leagueType: { ...redraft, type: 'keeper' }, leagueSize: 2 }, { loadBase: loadNcaafRedraftBase, loadFaab })
+    // The same players, the same numbers as college redraft; the basis says keeper costs are not counted.
+    const players = await grader.grade([p('Arch Manning')], [p('Jeremiah Smith', '102')])
+    expect(players).toMatchObject({ graded: true, giveValue: 40, getValue: 66, letter: 'A', basis: expect.stringContaining('Keeper costs are not counted yet') })
+    expect(loadFaab).not.toHaveBeenCalled()
+    // A later draft's pick: 85% of the rostered player ranked at its slot, on the same points scale.
+    const pick = await grader.grade([p('Arch Manning')], [{ kind: 'pick', year: 2027, round: 1 }])
+    if (!pick?.graded) throw new Error(JSON.stringify(pick))
+    expect(pick.lines.find((l) => l.side === 'get')).toMatchObject({ valueSource: 'pick_curve', assetKind: 'pick' })
+    expect(pick.getValue).toBeGreaterThan(0)
+    // FAAB: read once, priced by the NFL rule on this board.
+    const faab = await grader.grade([p('Arch Manning')], [{ kind: 'faab', amount: 50 }])
+    if (!faab?.graded) throw new Error(JSON.stringify(faab))
+    expect(loadFaab).toHaveBeenCalledWith('L1')
+    expect(faab.lines.find((l) => l.side === 'get')).toMatchObject({ name: '$50 FAAB', valueSource: 'faab_formula' })
+    expect(faab.basis).toMatch(/the FAAB this league still holds/)
+  })
+
+  it('FAAB is graded in a college redraft league too, where a pick is still refused', async () => {
+    const grader = createNcaafLeagueGrader({ id: 'L1', platform: null, settings: RULES.settings, leagueType: redraft }, { loadBase: loadNcaafRedraftBase, loadFaab: async () => null })
+    expect(await grader.grade([p('Arch Manning')], [{ kind: 'faab', amount: 50 }])).toMatchObject({ graded: true, basis: expect.stringContaining('one season budget') })
+    expect(await grader.grade([p('Arch Manning')], [{ kind: 'pick', year: 2027, round: 1 }])).toMatchObject({ graded: false })
+  })
+
   it.each(['best_ball', 'survivor', 'tournament', 'big_brother', 'guillotine', 'survivor_guillotine'])(
     '%s is graded on the college rest-of-season basis — the same numbers as college redraft',
     async (type) => {
@@ -279,7 +309,6 @@ describe('createNcaafLeagueGrader', () => {
   })
 
   it.each([
-    ['keeper', () => NCAAF_KEEPER_REASON],
     ['salary_cap', () => NCAAF_SALARY_CAP_REASON],
     ['imported', () => NCAAF_UNCONFIRMED_REASON],
   ])('%s has no college form of its format adjustment: withheld with the reason, nothing loaded, never the chart', async (type, reason) => {

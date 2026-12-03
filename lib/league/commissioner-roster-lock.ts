@@ -40,3 +40,22 @@ export async function isCommissionerRosterLocked(leagueId: string, rosterId: str
   })
   return teams.some((team) => locks[team.id] === true)
 }
+
+export const LOCKED_ROSTER_TRADE_MESSAGE = 'The commissioner has locked a team in this trade. It cannot trade until the lock is lifted.'
+
+/**
+ * The Trade Center's offers (the redraft trade path) name teams by their season-roster id. "Lock Roster" says it
+ * stops a team "adding, dropping or trading", and that path never looked: a locked manager still proposed and
+ * accepted there. One settings read and out for a league with no lock.
+ */
+export async function commissionerLockedTradeRefusal(leagueId: string, redraftRosterIds: ReadonlyArray<string | null | undefined>): Promise<string | null> {
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true } })
+  if (!league || !Object.keys(readCommissionerRosterLocks(league.settings)).length) return null
+  const ids = [...new Set(redraftRosterIds.filter((id): id is string => Boolean(id)))]
+  if (!ids.length) return null
+  const rosters = await prisma.roster.findMany({ where: { leagueId, redraftRosterId: { in: ids } }, select: { id: true } })
+  for (const roster of rosters) {
+    if (await isCommissionerRosterLocked(leagueId, roster.id)) return LOCKED_ROSTER_TRADE_MESSAGE
+  }
+  return null
+}

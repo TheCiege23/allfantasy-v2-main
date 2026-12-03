@@ -4,8 +4,9 @@
  * PURE. The loader (`./leagueAssetPolicy.ts`) reads the league's held devy rights; this module decides.
  *
  * Guap's decisions (2026-09-27):
- *   - Draft picks are REFUSED where nothing prices them honestly: in a redraft league (the design's
- *     rule — no next season to use them in), in any sport but the NFL (the pick data is the NFL's),
+ *   - Draft picks are REFUSED where nothing prices them honestly: a LATER season's pick in a redraft league
+ *     (no next season to use it in; this season's own pick is graded since 2026-12-02, see
+ *     `redraftSeasonPickOverall`), in any sport but the NFL (the pick data is the NFL's),
  *     and for a draft that has already been held (that pick is a player now). NFL dynasty picks are
  *     priced as before. College leagues keep their own refusal (`./ncaafRedraftValue.ts`).
  *   - A college player held in an NFL devy or C2C league is priced by `devyOptionValue` —
@@ -55,6 +56,59 @@ export function pickPolicyRefusal(args: {
   const used = picks.find((p) => p.year < season || (p.year === season && seasonUnderWay))
   if (!used) return null
   return `The ${used.year} draft has already been held, so that pick is a player now. Trade the player drafted with it — this deal is not graded as it stands.`
+}
+
+/**
+ * 🛑 A REDRAFT LEAGUE'S OWN CURRENT-SEASON PICK IS GRADED (owner, 2026-12-02). Such a pick can be traded
+ * (`lib/league-trade-engine/redraftDraftPicks.ts`), but every trade screen refused it with `REDRAFT_PICKS_REASON`
+ * while the draft room priced the very same pick from the draft's board (`draftBoardPickPricing.ts`). Now the
+ * trade screens price it the same way: this returns the pick's overall number, and the grader reads the board
+ * there (the live draft's board when it is handed one, else this league's chart ranked by value).
+ *
+ * Null (the pick keeps the policy's refusal) unless ALL hold: an NFL redraft league whose season is on file, a
+ * pick for THAT season, and no evidence the draft has been held. A later season's pick is still refused:
+ * nothing carries into it. The slot is the pick's own overall when it has one inside its round, else the
+ * middle of the round, the same convention a keeper round is costed by (`roundCostOnChart`).
+ *
+ * A KEEPER league on the redraft book is covered too (`chartIsDynasty: false`): that book has no pick rows, so
+ * its picks had no price at all. There a LATER draft's pick is allowed as well, because the rosters do carry
+ * into it; the grader counts it at `KEEPER_PICK_SEASON_SHARE` a season, the keeper option's own discount.
+ */
+export const KEEPER_PICK_SEASON_SHARE = 0.85
+
+export function redraftSeasonPickOverall(args: {
+  pick: Extract<TradeAssetInput, { kind: 'pick' }>
+  sport: string | null | undefined
+  leagueType: string | null | undefined
+  leagueSeason?: number | null
+  leagueStatus?: string | null
+  teams?: number | null
+  /** The chart's book. Only read for a keeper league: one on the dynasty book already has pick rows. */
+  chartIsDynasty?: boolean | null
+}): number | null {
+  const { pick, teams } = args
+  if (pick.liveBoardOverall != null || pick.pool === 'devy' || pick.draftSide) return null
+  if (String(args.sport ?? '').trim().toUpperCase() !== 'NFL') return null
+  const type = String(args.leagueType ?? '').trim().toLowerCase()
+  const keeper = type === 'keeper' && args.chartIsDynasty === false
+  if (type !== 'redraft' && !keeper) return null
+  const season = args.leagueSeason
+  if (season == null || !Number.isFinite(season) || !Number.isInteger(pick.year)) return null
+  if (keeper ? pick.year < season : pick.year !== season) return null
+  if (pick.year === season && POST_DRAFT_STATUSES.has(String(args.leagueStatus ?? '').trim().toLowerCase())) return null
+  if (teams == null || !Number.isInteger(teams) || teams < 2 || !Number.isInteger(pick.round) || pick.round < 1) return null
+  const before = (pick.round - 1) * teams
+  if (pick.overall != null && Number.isInteger(pick.overall) && pick.overall > before && pick.overall <= before + teams) return pick.overall
+  return Math.round(before + (teams + 1) / 2)
+}
+
+/** The board when no draft is being run: every pick open, nobody taken, the league chart's own rank. */
+export function chartRankedDraftBoard(lastOverall: number): { openOveralls: number[]; expected: null; drafted: { names: string[]; playerIds: string[] } } {
+  return {
+    openOveralls: Array.from({ length: Math.max(0, Math.floor(lastOverall)) }, (_, i) => i + 1),
+    expected: null,
+    drafted: { names: [], playerIds: [] },
+  }
 }
 
 /** The first draft this league has not yet held — the same evidence `pickPolicyRefusal` reads. */

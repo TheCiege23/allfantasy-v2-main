@@ -32,6 +32,8 @@ type InviteInfo = {
   managersHere: Array<{ name: string; teamName: string | null; you: boolean }>
   /** Native guillotine only: seats the remaining season supports and what a not-full draft does. */
   guillotineSeats: GuillotineSeatSummary | null
+  /** False for an import where the link only admits a friend to the league chat (no team to claim). */
+  claimsTeam: boolean
 }
 
 export function LeagueInvitePanel({
@@ -73,6 +75,7 @@ export function LeagueInvitePanel({
             claimedCount: Number(d.claim?.claimedCount ?? 0),
             managersHere: Array.isArray(d.claim?.managersHere) ? d.claim.managersHere.filter((m: unknown) => m && typeof (m as { name?: unknown }).name === 'string') : [],
             guillotineSeats: d.guillotineSeats && typeof d.guillotineSeats === 'object' ? (d.guillotineSeats as GuillotineSeatSummary) : null,
+            claimsTeam: d.claimsTeam !== false,
           })
         } else {
           setFailed(true)
@@ -101,10 +104,11 @@ export function LeagueInvitePanel({
   const inviteLink = withReferralCode(info.inviteLink, referralCode)
   const pct = info.teamCount > 0 ? Math.round((info.claimedCount / info.teamCount) * 100) : 0
   const unclaimed = Math.max(0, info.teamCount - info.claimedCount)
-  if (hideWhenFull && (info.teamCount === 0 || unclaimed === 0)) return null
+  if (hideWhenFull && info.claimsTeam && (info.teamCount === 0 || unclaimed === 0)) return null
+  const inviteAsk = info.claimsTeam ? 'open this to claim your team:' : 'open this to join the league chat:'
   const inviteMessage = leagueName
-    ? `Join our league "${leagueName}" on AllFantasy — open this to claim your team:`
-    : 'Join our league on AllFantasy — open this to claim your team:'
+    ? `Join our league "${leagueName}" on AllFantasy — ${inviteAsk}`
+    : `Join our league on AllFantasy — ${inviteAsk}`
 
   async function copy() {
     if (!info) return
@@ -124,7 +128,7 @@ export function LeagueInvitePanel({
 
   return (
     <div className="af-inv" data-compact={compact}>
-      {info.teamCount > 0 ? (
+      {info.teamCount > 0 && info.claimsTeam ? (
         <div className="af-inv-progress-wrap">
           <div className="af-inv-progress-head">
             <span>

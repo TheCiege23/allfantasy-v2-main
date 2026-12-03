@@ -170,6 +170,7 @@ function buildCanonicalPayload(state: CreateLeagueV2State): Record<string, unkno
     conceptSetup.keeperMaxKeepers = k.keeperMaxKeepers
     conceptSetup.keeper_max_years = k.keeperMaxYears
     conceptSetup.keeper_round_penalty = k.keeperRoundPenalty
+    if (k.keeperRoundPenalty === 0 && k.keeperTieDirection) conceptSetup.keeper_tie_direction = k.keeperTieDirection
     conceptSetup.keeper_waiver_allowed = k.keeperWaiverAllowed
     conceptSetup.keeper_eligibility_rule = k.keeperEligibilityRule
     if (k.introVideoUrl?.trim()) conceptSetup.introVideoUrl = k.introVideoUrl.trim()

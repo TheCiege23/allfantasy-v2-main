@@ -1,7 +1,7 @@
 import { projectedLetterFor, signedGapPct, type GradeLetter } from '@/lib/trade-intel/gradeScale'
 
 /**
- * A grade for every team in a 3- or 4-team trade (2026-11-14).
+ * A grade for every team in a 3-, 4- or 5-team trade (2026-11-14; five teams since 2026-12-02).
  *
  * WHAT IT IS: each team's league value received against its league value sent, through the SAME
  * gap (`signedGapPct`) and the SAME letter bands (`projectedLetterFor`) as the two-team grade and the
@@ -58,7 +58,8 @@ export type MultiVerdict =
   | { kind: 'ahead'; rosterIds: string[] }
 
 export const MIN_MULTI_TEAMS = 3
-export const MAX_MULTI_TEAMS = 4
+/** Five since 2026-12-02 (owner: "up to 5 teams"); the server grade has the same ceiling (`multiTeamTradeGrade.ts`). */
+export const MAX_MULTI_TEAMS = 5
 
 /** Only assets that move between two different teams in the deal count. */
 export function validMoves(teamIds: readonly string[], assets: readonly MultiAsset[]): MultiAsset[] {

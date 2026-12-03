@@ -111,7 +111,9 @@ const INTENDED_CHANGES = {
   /** 1. NCAAF multi-season concepts with no format adjustment of their own → the college dynasty basis. */
   ncaafMultiSeason: ['devy', 'c2c'],
   /** 1. NCAAF concepts whose format adjustment has no college form (and the unconfirmed import) → withheld. */
-  ncaafWithheld: ['keeper', 'salary_cap', 'imported'],
+  ncaafWithheld: ['salary_cap', 'imported'],
+  /** 4 (owner, 2026-12-02). NCAAF keeper is graded: the college rest-of-season basis, its picks priced. It was withheld under fix 1. */
+  ncaafKeeper: ['keeper'],
   /** 2. Pirate and EFL outside football → the league's book decides the seasons. */
   leagueBook: { concepts: ['pirate', 'efl'], sports: POINTS_SPORTS },
   /** 3. Guillotine — the concept, or a guillotine variant on any base but Zombie — in these sports. */
@@ -126,6 +128,7 @@ function expectedDecision(type: string, variant: string | null, sport: string, o
     if (INTENDED_CHANGES.ncaafLeagueBook.includes(type)) return changed('1', { core: 'ncaaf_college', basis: 'league_book' })
     if (INTENDED_CHANGES.ncaafMultiSeason.includes(type)) return changed('1', { core: 'ncaaf_college', basis: 'dynasty' })
     if (INTENDED_CHANGES.ncaafWithheld.includes(type)) return changed('1', { core: 'withheld', basis: null })
+    if (INTENDED_CHANGES.ncaafKeeper.includes(type)) return changed('1', { core: 'ncaaf_college', basis: 'rest_of_season' })
   }
   if (INTENDED_CHANGES.guillotine.sports.includes(sport) && type !== 'zombie' && (type === 'guillotine' || variant === 'guillotine')) {
     return changed('3', { core: 'guillotine', basis: null })
@@ -204,7 +207,7 @@ describe('(b) the registry picks the same sub-grader as the old if-chain, except
     // Fix 1: 13 NCAAF rows (6 this-season, 2 on the league's book, 2 multi-season, 3 withheld). Fix 2: pirate + efl × 5 sports.
     const ncaafBasis = (basis: string) => registeredGradedConcepts().filter((c) => resolveConceptGrading({ type: c, sport: 'NCAAF' }).rule.college === basis)
     expect(ncaafBasis('league_book')).toEqual(['pirate', 'efl'])
-    expect(ncaafBasis('rest_of_season')).toHaveLength(1 + INTENDED_CHANGES.ncaafThisSeason.length) // + redraft
+    expect(ncaafBasis('rest_of_season')).toHaveLength(1 + INTENDED_CHANGES.ncaafThisSeason.length + INTENDED_CHANGES.ncaafKeeper.length) // + redraft, + keeper (2026-12-02)
     expect(ncaafBasis('dynasty')).toHaveLength(1 + INTENDED_CHANGES.ncaafMultiSeason.length) // + dynasty
     // Fix 3: guillotine × NCAAB/SOCCER, plus a guillotine variant on every other non-Zombie base there.
     const nonZombieBases = registeredGradedConcepts().length + 3 - 2 // + legacy types, − zombie, − guillotine itself

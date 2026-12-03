@@ -7,6 +7,7 @@ import { getDraftEligiblePositionsFromPayload, getLeagueDraftTemplatePayload } f
 import { getDraftAdvisorContext } from '@/lib/sports-reporting/DraftAdvisorContextService'
 import { requireFeatureEntitlement } from '@/lib/subscription/entitlement-middleware'
 import { sharedDraftPickForUser } from '@/lib/shared-services/draft/pickDecision'
+import { chimmyHelperOffResponse } from '@/lib/league/chimmyHelperSwitches'
 
 export const dynamic = 'force-dynamic'
 
@@ -38,6 +39,8 @@ export async function POST(req: Request) {
     if (!league) {
       return NextResponse.json({ ok: false, error: 'League not found or forbidden' }, { status: 403 })
     }
+    const helperOff = await chimmyHelperOffResponse(leagueId, 'draft')
+    if (helperOff) return helperOff
     const payload = await getLeagueDraftTemplatePayload(leagueId).catch(() => null)
     authoritativeSport = league.sport
     authoritativeSeason = league.season

@@ -26,7 +26,9 @@
  * Picking starts by itself only when the commissioner chose "start it N days after it opens"
  * (`autoStartDays`, phase 6 2026-10-29): the draft's date is set to that evening and Autostart is
  * switched on, so the minute draft tick (`startScheduledDynastyDrafts`) starts it then, and the
- * announcement names the time. Otherwise the commissioner still starts the draft.
+ * announcement names the time. Otherwise the commissioner still starts the draft — and if nobody has
+ * finished it when the sport's week 1 arrives, the roller finishes it by Auto-pick so the season is
+ * not stranded (finishRookieDraftAtKickoff.ts). The announcement says so.
  */
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
@@ -271,9 +273,9 @@ export async function openDynastyRookieDraftsOnCalendar(options: {
             : `The ${created.season} rookie draft has been created.`
         } ${
           startsAt
-            ? `It starts by itself on ${describeRookieDraftStart(startsAt)} — set your queue before then, or Auto-pick picks for you when your clock runs out.`
-            : 'Your commissioner will start it — check the draft room for the order and settings.'
-        }`,
+            ? `It starts by itself on ${describeRookieDraftStart(startsAt)}. Set your queue before then, or Auto-pick picks for you when your clock runs out.`
+            : 'Your commissioner will start it. Check the draft room for the order and settings.'
+        } If the draft is not finished when week 1 starts, Auto-pick completes it so the season starts on time.`,
         category: 'league_announcements',
         visibility: 'all_members',
         actorUserId: options.actorUserId,

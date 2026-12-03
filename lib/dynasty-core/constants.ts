@@ -3,6 +3,8 @@
  * Dynasty roster, scoring, playoff constants. Shared base for standard Dynasty, Devy, C2C.
  */
 import { DAILY_SPORT_SEASON_SHAPE, regularSeasonWeeksFor, type DailySeasonSport } from '@/lib/sportConfig/dailySportSeasonShape'
+import { resolveDefaultPlayoffConfig } from '@/lib/sport-defaults/DefaultPlayoffConfigResolver'
+import type { SportType } from '@/lib/sport-defaults/types'
 
 /** Supported league team sizes for dynasty. */
 export const DYNASTY_SUPPORTED_TEAM_SIZES = [4, 6, 8, 10, 12, 14, 16, 18, 20, 24, 32] as const
@@ -60,13 +62,24 @@ const DYNASTY_DEFAULT_REGULAR_SEASON_WEEKS = 14
  * sizes the season from this value (14 + 3 playoff rounds = 17 weeks — mid-February for the NBA)
  * while `League.playoffStartWeek` came from the sport default (NBA 23), so the playoff start lay
  * past the season's end. The daily sports read `dailySportSeasonShape.ts`, the one table their
- * season length lives in; football and the sports that table does not list keep 14.
+ * season length lives in.
+ *
+ * 🛑 AND 14 WAS WRONG FOR SOCCER AND NCAAB TOO (audit, 2026-12-02). A dynasty league created without a
+ * season length stores the sport's default playoff start (soccer 36, NCAAB 16) on `League.playoffStartWeek`,
+ * so 14 regular weeks gave soccer a 17-week season whose playoffs "start" in week 36, and NCAAB a
+ * bracket two weeks after its regular season ended. Those sports now take the weeks before that same
+ * default playoff start (soccer 35, NCAAB 15), so the stored length and the stored start always agree
+ * and the default bracket ends in the sport's last week. Football keeps 14 (NCAAF's bracket window is
+ * placed by creation itself, lib/league-defaults/ncaafPlayoffWindow.ts).
  */
 export function dynastyDefaultRegularSeasonWeeksFor(sport: string | null | undefined): number {
   const key = String(sport ?? '').trim().toUpperCase()
-  return key in DAILY_SPORT_SEASON_SHAPE
-    ? regularSeasonWeeksFor(key as DailySeasonSport)
-    : DYNASTY_DEFAULT_REGULAR_SEASON_WEEKS
+  if (key in DAILY_SPORT_SEASON_SHAPE) return regularSeasonWeeksFor(key as DailySeasonSport)
+  if (key === 'SOCCER' || key === 'NCAAB') {
+    const start = Number(resolveDefaultPlayoffConfig(key as SportType).playoff_start_week)
+    if (Number.isInteger(start) && start >= 2) return start - 1
+  }
+  return DYNASTY_DEFAULT_REGULAR_SEASON_WEEKS
 }
 
 /** Rookie draft order methods. */

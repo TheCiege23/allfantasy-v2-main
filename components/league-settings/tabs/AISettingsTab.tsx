@@ -94,7 +94,7 @@ export function AISettingsTab({ ctx, canEdit, hasAfCommissionerSub }: LeagueSett
         label={t('lsHub.ai.waiver')}
         hint={t('lsHub.ai.waiverHint')}
         checked={waiver}
-        disabled={!canEdit}
+        disabled={!canEdit || !chimmy}
         locked={premiumLocked}
         onChange={(v) => {
           setWaiver(v)
@@ -105,7 +105,7 @@ export function AISettingsTab({ ctx, canEdit, hasAfCommissionerSub }: LeagueSett
         label={t('lsHub.ai.trade')}
         hint={t('lsHub.ai.tradeHint')}
         checked={trade}
-        disabled={!canEdit}
+        disabled={!canEdit || !chimmy}
         locked={premiumLocked}
         onChange={(v) => {
           setTrade(v)
@@ -116,7 +116,7 @@ export function AISettingsTab({ ctx, canEdit, hasAfCommissionerSub }: LeagueSett
         label={t('lsHub.ai.engagement')}
         hint={t('lsHub.ai.engagementHint')}
         checked={lineup}
-        disabled={!canEdit}
+        disabled={!canEdit || !chimmy}
         locked={premiumLocked}
         onChange={(v) => {
           setLineup(v)
@@ -127,7 +127,7 @@ export function AISettingsTab({ ctx, canEdit, hasAfCommissionerSub }: LeagueSett
         label={t('lsHub.ai.draft')}
         hint={t('lsHub.ai.draftHint')}
         checked={draftRecs}
-        disabled={!canEdit}
+        disabled={!canEdit || !chimmy}
         locked={premiumLocked}
         onChange={(v) => {
           setDraftRecs(v)

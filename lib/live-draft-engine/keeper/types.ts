@@ -22,6 +22,11 @@ export interface KeeperConfig {
   draftRoundAdjustmentsEnabled?: boolean
   keptPlayerBudgetDeductionsEnabled?: boolean
   rosterNeedsAccountForKeepers?: boolean
+  /**
+   * AUCTION drafts: the locked keepers and what each costs (lib/keeper/auctionKeeperCost.ts). They are
+   * out of the player pool and their prices come off each team's starting budget.
+   */
+  auctionKeepers?: import('@/lib/keeper/auctionKeeperCost').AuctionKeeper[]
   /** Written by AF's automatic keeper placement (lib/keeper/keeperAutoBoard.ts). */
   autoPlacement?: import('../types').KeeperAutoPlacementSummary
 }

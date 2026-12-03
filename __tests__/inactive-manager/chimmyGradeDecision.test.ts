@@ -24,10 +24,12 @@ describe('decideOnLeagueGrade', () => {
     expect(decide(graded(100, 103)).code).toBe('not_enough')
   })
 
-  it('declines with the screen\'s own reason when the screen cannot grade it', () => {
+  // Changed 2026-12-02: the note reaches the proposer's notification, which never says a trade could not be
+  // graded or why (owner: "cant send 'not able to grade' in an email"). The code still records the fact.
+  it('declines in plain words when the screen cannot grade it', () => {
     const answer = decide({ graded: false, reason: 'A verified Campus projection and replacement level are required for Cooper Flagg.', basis: null } as TradeGradeView)
     expect(answer.code).toBe('cannot_value')
-    expect(answer.reason).toContain('Cooper Flagg')
+    expect(answer.reason).toBe('Chimmy passed on this deal.')
   })
 
   it('separate standings: a gain in one division never pays for a loss in the other', () => {

@@ -19,6 +19,7 @@ import {
   writeAiResultCache,
 } from '@/lib/ai-result-cache'
 import { getUserAfProStatus, AfProRequiredError } from '@/lib/entitlements/afAccess'
+import { chimmyHelperOffResponse } from '@/lib/league/chimmyHelperSwitches'
 
 export const dynamic = 'force-dynamic'
 
@@ -56,6 +57,8 @@ export async function POST(req: Request) {
   if (targetUserId !== sessionUserId && league.userId !== sessionUserId) {
     return NextResponse.json({ error: 'Cannot run waivers for another user' }, { status: 403 })
   }
+  const helperOff = await chimmyHelperOffResponse(leagueId, 'waiver')
+  if (helperOff) return helperOff
 
   const sleeperId = requireSleeper(league)
   if (!sleeperId) {

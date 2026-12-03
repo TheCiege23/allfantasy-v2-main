@@ -7,6 +7,7 @@ vi.mock('@/lib/prisma', () => ({ prisma: {} }))
 
 import { evaluateServerTradeDecision } from '@/lib/league-trade-engine/serverTradeDecision'
 import { gradeTrade, type TradeGradeView } from '@/lib/decision-os/trade/tradeGrade'
+import { multiTeamFairness } from '@/lib/decision-os/trade/multiTeamTradeGrade'
 
 /* THE grade for the proposer: 5,000 out, 6,000 in on league value — +17%, a B. */
 const PROPOSER_GRADE: TradeGradeView = gradeTrade({
@@ -101,13 +102,41 @@ describe('server trade decision capture', () => {
     expect(result.participants[0]?.grade).toBeNull()
   })
 
-  it('withholds a multi-team market letter explicitly', async () => {
+  // Changed 2026-12-02: this pinned "a 3-team proposal is withheld", the gap the owner asked to close.
+  it('grades every team in a 3 to 5 team proposal on what it sends against what it gets', async () => {
+    const letters: Record<string, TradeGradeView> = {
+      r1: { ...PROPOSER_GRADE, letter: 'B', partnerLetter: 'D', percentDiff: 20, giveValue: 5000, getValue: 6000 },
+      r2: { ...PROPOSER_GRADE, letter: 'C', partnerLetter: 'C', percentDiff: 0, label: 'Even', giveValue: 4000, getValue: 4000 },
+      r3: { graded: false, reason: 'Jo Doe has no value on this league’s chart.', basis: null },
+    }
+    const gradeMultiTeam = vi.fn(async (input: { participantRosterIds: string[] }) => {
+      const teams = input.participantRosterIds.map((rosterId) => ({ rosterId, grade: letters[rosterId]! }))
+      return { teams, fairness: multiTeamFairness(teams) }
+    })
     const result = await evaluateServerTradeDecision({
       leagueId: 'l1', proposerRosterId: 'r1', receiverRosterId: 'r2', participantRosterIds: ['r1', 'r2', 'r3'], season: 2026, assets: [],
+      proposedByUserId: 'u1', gradeMultiTeam, historicalNhl: async () => null,
     })
-    expect(result.evaluatorSupported).toBe(false)
-    expect(result.participants).toEqual([])
-    expect(result.reason).toContain('3-team')
+    expect(gradeMultiTeam).toHaveBeenCalledWith(expect.objectContaining({ proposerRosterId: 'r1', participantRosterIds: ['r1', 'r2', 'r3'], proposedByUserId: 'u1' }))
+    expect(result).toMatchObject({ evaluatorSupported: true, reason: null, modelVersion: 'multi-team-one-grade-v1' })
+    expect(result.participants.map((p) => [p.rosterId, p.grade, p.valueGiven, p.valueReceived, p.coverageStatus])).toEqual([
+      ['r1', 'B', 5000, 6000, 'complete'],
+      ['r2', 'C', 4000, 4000, 'complete'],
+      ['r3', null, null, null, 'blocked'],
+    ])
+    expect(result.participants[2]).toMatchObject({ gradeWithheld: 'Jo Doe has no value on this league’s chart.', action: 'review' })
+    // One team has no letter, so nothing is claimed about the whole deal.
+    expect(result.fairness).toMatchObject({ kind: 'incomplete' })
+  })
+
+  it('refuses more than five teams in plain words, without grading anything', async () => {
+    const gradeMultiTeam = vi.fn()
+    const result = await evaluateServerTradeDecision({
+      leagueId: 'l1', proposerRosterId: 'r1', receiverRosterId: 'r2', participantRosterIds: ['r1', 'r2', 'r3', 'r4', 'r5', 'r6'], season: 2026, assets: [],
+      gradeMultiTeam, historicalNhl: async () => null,
+    })
+    expect(result).toMatchObject({ evaluatorSupported: false, participants: [], reason: 'A trade can include up to 5 teams. Remove a team to see the grade.' })
+    expect(gradeMultiTeam).not.toHaveBeenCalled()
   })
 })
 

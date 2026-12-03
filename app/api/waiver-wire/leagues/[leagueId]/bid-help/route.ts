@@ -6,6 +6,7 @@ import { requestedRosterIdFrom, resolveActingRoster } from '@/lib/league/viewerT
 import { getUserAfProStatus } from '@/lib/entitlements/afAccess'
 import { upgradePathForPlan } from '@/lib/monetization/upgradeDestination'
 import { suggestBidRange } from '@/lib/waivers/chimmyBidHelp'
+import { chimmyHelperOffResponse } from '@/lib/league/chimmyHelperSwitches'
 
 /**
  * Chimmy bid help (AF Pro): a suggested FAAB range for the manager's next claim, read from this league's
@@ -19,6 +20,8 @@ export async function GET(req: NextRequest, props: { params: Promise<{ leagueId:
 
   const acting = await resolveActingRoster(leagueId, userId, requestedRosterIdFrom(req))
   if (!acting.ok) return NextResponse.json({ error: 'Join this league to get bid help.' }, { status: 403 })
+  const helperOff = await chimmyHelperOffResponse(leagueId, 'waiver')
+  if (helperOff) return helperOff
 
   if (!(await getUserAfProStatus(userId).catch(() => false))) {
     return NextResponse.json(

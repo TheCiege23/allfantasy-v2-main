@@ -24,15 +24,15 @@ import {
 } from './settings-ui'
 import { ImportedKeeperGrid } from '@/components/import-assist/ImportedKeeperGrid'
 import LeaguePrivacyAndInvitesPanel from '@/components/app/settings/LeaguePrivacyAndInvitesPanel'
-import { KEEPER_AUTO_BOARD_SETTING, readKeeperAutoBoard } from '@/lib/keeper/keeperAutoBoardSetting'
+import { keeperCostOption, keeperCostOptionPatch } from '@/lib/keeper/keeperRules'
 
-/** `League.keeperRoundPenalty`: rounds EARLIER than last season; 0 = same round, negative = later. */
-const KEEPER_ROUND_SHIFTS = [5, 4, 3, 2, 1, 0, -1, -2, -3]
 
-function roundShiftLabel(n: number): string {
-  if (n === 0) return 'Same round as last season'
-  const rounds = Math.abs(n) === 1 ? '1 round' : `${Math.abs(n)} rounds`
-  return n > 0 ? `${rounds} up (earlier)` : `${rounds} down (later)`
+/** A keeper cost a league stored before the three options (lib/keeper/keeperRules.ts): said plainly, kept working. */
+function legacyCostLabel(system: string, penalty: number): string {
+  if (system === 'free') return 'Free: keepers cost no pick'
+  const rounds = Math.abs(penalty) === 1 ? '1 round' : `${Math.abs(penalty)} rounds`
+  const shift = penalty === 0 ? 'Same round' : penalty > 0 ? `${rounds} earlier` : `${rounds} later`
+  return system === 'inflation' ? `${shift}, growing each year` : shift
 }
 
 function roundOrNull(value: unknown): number | null {
@@ -92,11 +92,10 @@ export function LeagueSettingsPanel({
   const [keeperMaxYears, setKeeperMaxYears] = useState(initialData.keeperMaxYears ?? 3)
   const [keeperWaiverAllowed, setKeeperWaiverAllowed] = useState(initialData.keeperWaiverAllowed ?? true)
   const [keeperDeadlineLocal, setKeeperDeadlineLocal] = useState('')
-  const [keeperConflictRule, setKeeperConflictRule] = useState(initialData.keeperConflictRule ?? 'lose_round_after')
+  const [keeperConflictRule, setKeeperConflictRule] = useState(initialData.keeperConflictRule ?? 'lose_round_before')
   const [keeperMissedDeadlineRule, setKeeperMissedDeadlineRule] = useState(initialData.keeperMissedDeadlineRule ?? 'auto_no_keepers')
   const [keeperWaiverRound, setKeeperWaiverRound] = useState<number | null>(roundOrNull(settingsSnapshot.keeper_waiver_cost_round))
   const [keeperMinCostRound, setKeeperMinCostRound] = useState<number | null>(roundOrNull(settingsSnapshot.keeper_min_cost_round))
-  const [keeperAutoBoard, setKeeperAutoBoard] = useState(readKeeperAutoBoard(settingsSnapshot))
 
   useEffect(() => {
     setName(initialData.name ?? '')
@@ -123,11 +122,10 @@ export function LeagueSettingsPanel({
     setKeeperAuctionPct(initialData.keeperAuctionPctIncrease != null ? initialData.keeperAuctionPctIncrease * 100 : 20)
     setKeeperMaxYears(initialData.keeperMaxYears ?? 3)
     setKeeperWaiverAllowed(initialData.keeperWaiverAllowed ?? true)
-    setKeeperConflictRule(initialData.keeperConflictRule ?? 'lose_round_after')
+    setKeeperConflictRule(initialData.keeperConflictRule ?? 'lose_round_before')
     setKeeperMissedDeadlineRule(initialData.keeperMissedDeadlineRule ?? 'auto_no_keepers')
     setKeeperWaiverRound(roundOrNull(settingsSnapshot.keeper_waiver_cost_round))
     setKeeperMinCostRound(roundOrNull(settingsSnapshot.keeper_min_cost_round))
-    setKeeperAutoBoard(readKeeperAutoBoard(settingsSnapshot))
     if (initialData.keeperSelectionDeadline) {
       const d = new Date(initialData.keeperSelectionDeadline)
       setKeeperDeadlineLocal(d.toISOString().slice(0, 16))
@@ -140,6 +138,10 @@ export function LeagueSettingsPanel({
   /** Show upgrade hints when user lacks commissioner access (resolver + profile). */
   const subHint = !hasCommissionerAccess
   const showKeeper = leagueType === 'keeper'
+  // The owner's three keeper cost options, read off the existing columns; null = an older stored cost.
+  const costOption = keeperCostOption({ keeperCostSystem, keeperRoundPenalty })
+  const tieDirection = keeperConflictRule === 'lose_round_after' ? 'later' as const : 'earlier' as const
+  const tieRefusing = keeperConflictRule === 'player_chooses' || keeperConflictRule === 'reject_both'
   const subscriptionGate = useSubscriptionGateOptional()
 
   const extraMatchupSection =
@@ -184,47 +186,39 @@ export function LeagueSettingsPanel({
             </p>
           </div>
 
-          <div>
-            <label className="mb-1 block text-[11px] text-white/45">Keeper cost system</label>
-            <select
-              className="w-full max-w-md rounded-lg border border-white/[0.12] bg-[#0a1220] px-3 py-2 text-white disabled:opacity-50"
-              disabled={disabled}
-              value={keeperCostSystem}
-              onChange={(e) => {
-                const v = e.target.value
-                setKeeperCostSystem(v)
-                debouncedSave({ keeperCostSystem: v })
-              }}
-            >
-              <option value="round_based">Round-based (draft round penalty)</option>
-              <option value="inflation">Inflation (penalty grows yearly)</option>
-              <option value="auction_value">Auction value carryover</option>
-              <option value="free">Free (no pick cost)</option>
-            </select>
-          </div>
-
-          {(keeperCostSystem === 'round_based' || keeperCostSystem === 'inflation') && (
+          {keeperCostSystem === 'auction_value' ? (
+            <p className="text-[12px] text-white/70" data-testid="kp-cost-auction">
+              Keeper cost: what the player was won for at auction, plus the yearly raise below. It comes off the team&apos;s auction budget.
+            </p>
+          ) : (
             <div>
-              <label className="mb-1 block text-[11px] text-white/45" htmlFor="kp-penalty">Keeper cost vs. last season</label>
+              <label className="mb-1 block text-[11px] text-white/45" htmlFor="kp-cost">Keeper cost</label>
               <select
-                id="kp-penalty"
-                className="rounded-lg border border-white/[0.12] bg-[#0a1220] px-3 py-2 text-white disabled:opacity-50"
+                id="kp-cost"
+                data-testid="kp-cost"
+                className="w-full max-w-md rounded-lg border border-white/[0.12] bg-[#0a1220] px-3 py-2 text-white disabled:opacity-50"
                 disabled={disabled}
-                value={keeperRoundPenalty}
+                value={costOption ?? 'legacy'}
                 onChange={(e) => {
-                  const n = Number(e.target.value)
-                  setKeeperRoundPenalty(n)
-                  debouncedSave({ keeperRoundPenalty: n })
+                  const v = e.target.value
+                  if (v !== 'same' && v !== 'earlier' && v !== 'later') return
+                  const patch = keeperCostOptionPatch(v, tieDirection)
+                  setKeeperCostSystem(patch.keeperCostSystem)
+                  setKeeperRoundPenalty(patch.keeperRoundPenalty)
+                  setKeeperConflictRule(patch.keeperConflictRule)
+                  void save(patch)
                 }}
               >
-                {KEEPER_ROUND_SHIFTS.map((n) => (
-                  <option key={n} value={n}>
-                    {roundShiftLabel(n)}
-                  </option>
-                ))}
+                {costOption == null ? <option value="legacy">{legacyCostLabel(keeperCostSystem, keeperRoundPenalty)} (current)</option> : null}
+                <option value="same">Same round</option>
+                <option value="earlier">One round earlier</option>
+                <option value="later">One round later</option>
               </select>
-              <p className="mt-1 text-[11px] text-white/40">
-                Up = an earlier, pricier round (drafted R5 → R4). Down = a later, cheaper round (R5 → R6).
+              <p className="mt-1 text-[11px] text-white/40" data-testid="kp-cost-help">
+                {costOption === 'same' ? 'A player drafted in Round 5 costs your Round 5 pick.'
+                  : costOption === 'earlier' ? 'A player drafted in Round 5 costs your Round 4 pick.'
+                    : costOption === 'later' ? 'A player drafted in Round 5 costs your Round 6 pick.'
+                      : 'This league uses an older keeper cost. It keeps working until you pick one of the three options.'}
               </p>
             </div>
           )}
@@ -253,7 +247,7 @@ export function LeagueSettingsPanel({
 
           {keeperCostSystem === 'auction_value' && (
             <div>
-              <label className="mb-1 block text-[11px] text-white/45">Auction inflation %</label>
+              <label className="mb-1 block text-[11px] text-white/45">Yearly raise %</label>
               <input
                 type="number"
                 min={0}
@@ -305,7 +299,14 @@ export function LeagueSettingsPanel({
             Allow waiver pickups as keepers
           </label>
 
-          {keeperWaiverAllowed && keeperCostSystem !== 'free' && keeperCostSystem !== 'auction_value' && (
+          {keeperWaiverAllowed && keeperCostSystem !== 'free' && keeperCostSystem !== 'auction_value' && keeperWaiverRound == null && (
+            <p className="text-[11px] text-white/40" data-testid="kp-waiver-note">
+              A pickup costs the last round. Keep two and the second costs the round before it, and so on.
+            </p>
+          )}
+
+          {/* A fixed pickup round is not one of the three options: only a league that already stored one sees it. */}
+          {keeperWaiverAllowed && keeperCostSystem !== 'free' && keeperCostSystem !== 'auction_value' && keeperWaiverRound != null && (
             <div>
               <label className="mb-1 block text-[11px] text-white/45" htmlFor="kp-waiver-round">Waiver pickups cost</label>
               <select
@@ -356,40 +357,36 @@ export function LeagueSettingsPanel({
 
               <div>
                 <label className="mb-1 block text-[11px] text-white/45" htmlFor="kp-same-round">Two keepers that cost the same round</label>
-                <select
-                  id="kp-same-round"
-                  className="w-full max-w-md rounded-lg border border-white/[0.12] bg-[#0a1220] px-3 py-2 text-white disabled:opacity-50"
-                  disabled={disabled}
-                  value={keeperConflictRule}
-                  onChange={(e) => {
-                    const v = e.target.value
-                    setKeeperConflictRule(v)
-                    void save({ keeperConflictRule: v })
-                  }}
-                >
-                  <option value="player_chooses">Not allowed: the manager picks one</option>
-                  <option value="reject_both">Not allowed: neither is kept</option>
-                  <option value="lose_round_before" disabled={!hasAfCommissionerSub && keeperConflictRule !== 'lose_round_before'}>
-                    Lose that round plus the round before{hasAfCommissionerSub ? '' : ' · AF Commissioner'}
-                  </option>
-                  {/* Free and the default since 2026-11-30 (owner): only the round-before rule needs AF Commissioner. */}
-                  <option value="lose_round_after">Lose that round plus the round after (default)</option>
-                </select>
+                {costOption === 'same' || costOption == null || tieRefusing ? (
+                  <select
+                    id="kp-same-round"
+                    data-testid="kp-same-round"
+                    className="w-full max-w-md rounded-lg border border-white/[0.12] bg-[#0a1220] px-3 py-2 text-white disabled:opacity-50"
+                    disabled={disabled}
+                    value={keeperConflictRule}
+                    onChange={(e) => {
+                      const v = e.target.value
+                      setKeeperConflictRule(v)
+                      void save({ keeperConflictRule: v })
+                    }}
+                  >
+                    {tieRefusing ? <option value={keeperConflictRule}>Not allowed (current)</option> : null}
+                    {costOption !== 'later' ? <option value="lose_round_before">One moves a round earlier</option> : null}
+                    {costOption !== 'earlier' ? <option value="lose_round_after">One moves a round later</option> : null}
+                  </select>
+                ) : (
+                  <p className="text-[12px] text-white/70" data-testid="kp-same-round-fixed">
+                    {costOption === 'earlier' ? 'One keeps the round. The other moves a round earlier.' : 'One keeps the round. The other moves a round later.'}
+                  </p>
+                )}
                 <p className="mt-1 text-[11px] text-white/40">
-                  A pick a team traded away is handled the same way: the keeper moves to the next pick the team still owns.
+                  A pick a team traded away works the same way: the keeper moves to the next pick the team still owns.
                 </p>
               </div>
 
-              <KeeperAutoBoardSetting
-                enabled={keeperAutoBoard}
-                disabled={disabled}
-                hasAccess={hasAfCommissionerSub}
-                onUpgrade={() => subscriptionGate?.gate('commissioner_automation')}
-                onChange={(v) => {
-                  setKeeperAutoBoard(v)
-                  void save({ settingsMerge: { [KEEPER_AUTO_BOARD_SETTING]: v } })
-                }}
-              />
+              <p className="text-[11px] text-white/40" data-testid="kp-auto-board-note">
+                When keepers lock, each one goes on the draft board in the round he costs. Nothing to do by hand.
+              </p>
             </>
           )}
 

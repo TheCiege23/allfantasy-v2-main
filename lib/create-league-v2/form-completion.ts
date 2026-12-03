@@ -39,7 +39,7 @@ export type CreateLeagueCompletionIssue = {
 function isKeeperSetupValid(k: ReturnType<typeof getDefaultKeeperSetup>): boolean {
   if (k.keeperMaxKeepers < 1 || k.keeperMaxKeepers > 32) return false
   if (k.keeperMaxYears < 0 || k.keeperMaxYears > 20) return false
-  if (k.keeperRoundPenalty < 0 || k.keeperRoundPenalty > 10) return false
+  if (k.keeperRoundPenalty < -1 || k.keeperRoundPenalty > 10) return false
   return true
 }
 
@@ -237,7 +237,7 @@ export function analyzeCreateLeagueCompletion(state: CreateLeagueV2State): Creat
     if (!isKeeperSetupValid(k)) {
       issues.push({
         code: 'keeper_settings',
-        message: 'Adjust keeper counts and penalties (keepers 1–32, years 0–20, round penalty 0–10).',
+        message: 'Adjust the keeper rules (keepers 1–32, years 0–20).',
       })
     }
   }

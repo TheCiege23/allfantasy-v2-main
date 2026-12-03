@@ -1,6 +1,6 @@
 import type { KeeperConfig } from '@/lib/live-draft-engine/keeper/types'
 import type { Prisma } from '@prisma/client'
-import { DEFAULT_KEEPER_CONFLICT_RULE } from './keeperRules'
+import { keeperCostOption, sameRoundRuleForOption } from './keeperRules'
 import { defaultMaxKeepers } from './keeperSportDefaults'
 
 function num(v: unknown, fallback: number): number {
@@ -77,7 +77,12 @@ export function mapKeeperCreationFromWizard(args: {
   )
 
   const maxYears = Math.max(0, Math.min(20, num(merged.keeper_max_years ?? merged.keeperMaxYears, 3)))
-  const roundPenalty = Math.max(0, Math.min(10, num(merged.keeper_round_penalty ?? merged.keeperRoundPenalty, 1)))
+  // Rounds EARLIER than the round he was drafted in: 1 = one round earlier, 0 = same round, -1 = one round later.
+  const roundPenalty = Math.max(-5, Math.min(10, Math.trunc(num(merged.keeper_round_penalty ?? merged.keeperRoundPenalty, 1))))
+  // Which way a same-round tie moves follows the cost option; "same round" takes the commissioner's choice.
+  const option = keeperCostOption({ keeperCostSystem: costSystem, keeperRoundPenalty: roundPenalty })
+  const tie = String(merged.keeper_tie_direction ?? merged.keeperTieDirection ?? '') === 'later' ? 'later' : 'earlier'
+  const defaultConflictRule = sameRoundRuleForOption(option ?? 'same', tie)
   const auctionPct = num(merged.keeper_auction_pct_increase ?? merged.keeperAuctionPctIncrease, 0.2)
 
   let deadline: Date | undefined
@@ -109,7 +114,7 @@ export function mapKeeperCreationFromWizard(args: {
     keeperEligibilityRule: eligibilityRule,
     keeperRoundPenalty: roundPenalty,
     keeperAuctionPctIncrease: auctionPct,
-    keeperConflictRule: str(merged.keeper_conflict_rule ?? merged.keeperConflictRule, DEFAULT_KEEPER_CONFLICT_RULE),
+    keeperConflictRule: str(merged.keeper_conflict_rule ?? merged.keeperConflictRule, defaultConflictRule),
     keeperMissedDeadlineRule: str(
       merged.keeper_missed_deadline_rule ?? merged.keeperMissedDeadlineRule,
       'auto_no_keepers',
@@ -127,7 +132,7 @@ export function mapKeeperCreationFromWizard(args: {
     auctionPctIncrease: auctionPct,
     waiverAllowed,
     eligibilityRule,
-    conflictRule: String(league.keeperConflictRule ?? DEFAULT_KEEPER_CONFLICT_RULE),
+    conflictRule: String(league.keeperConflictRule ?? defaultConflictRule),
     missedDeadlineRule: String(league.keeperMissedDeadlineRule ?? 'auto_no_keepers'),
     keptPlayersRemovedFromPool:
       merged.kept_players_removed_from_pool === false || merged.keptPlayersRemovedFromPool === false ? false : true,

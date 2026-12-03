@@ -844,7 +844,9 @@ export async function createCanonicalLeagueInTransaction(
        * stayed open through the playoffs, while every redraft and keeper league closed them. Devy and C2C are
        * dynasty leagues too. Roto has no playoffs and keeps none; the commissioner changes or clears it in settings.
        */
-      ...(!redraftShape && DYNASTY_FAMILY_FORMATS.has(formatId) && scoringMode !== 'roto'
+      // And an NCAAF redraft or keeper league: college football has its own playoff window, so it has no
+      // `redraftShape` and was created with no deadline while its settings said week 9.
+      ...(!redraftShape && (DYNASTY_FAMILY_FORMATS.has(formatId) || ['redraft', 'keeper'].includes(String(formatId))) && scoringMode !== 'roto'
         ? { tradeDeadlineWeek: defaultTradeDeadlineWeek(playoffStartWeekColumn) }
         : {}),
       // `keeperCount` defaults to 3 in the schema, so a league that says nothing reads as a

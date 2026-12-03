@@ -15,6 +15,7 @@ import { buildLeagueScoringContextForAi } from '@/lib/scoring-defaults/LeagueSco
 import { isSportsDataEnabled } from '@/lib/sports-evidence/gates'
 import { CertifiedLineupIntegrationService, extractPlayerRefs, type CertifiedScheduleDescription } from '@/lib/sports-evidence/lineupIntegration'
 import { weekFromLeagueSettingsForLineup } from '@/lib/roster/buildPersistedRosterDataFromRosterState'
+import { chimmyHelperOffResponse } from '@/lib/league/chimmyHelperSwitches'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -49,6 +50,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
   if (!access?.isMember) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
+  const helperOff = await chimmyHelperOffResponse(leagueId, 'lineup')
+  if (helperOff) return helperOff
 
   let body: {
     sport?: string

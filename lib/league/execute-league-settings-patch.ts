@@ -15,6 +15,7 @@ import { hasAfCommissionerPlan } from '@/lib/entitlements/afCommissionerPlan'
 import {
   buildLeagueUpdateFromBody,
 } from '@/lib/league/commissioner-league-patch'
+import { CHIMMY_HELPER_OPT_OUT_COLUMNS, withChimmyHelperChoices } from '@/lib/league/chimmyHelperSwitches'
 import { keeperProvenanceFromCommissionerSave } from '@/lib/league-contract/keeperProvenance'
 import { CO_COMMISSIONER_SCOPES_KEY, scopesForSettingsPatch } from '@/lib/league/coCommissionerScopes'
 import { requireCommissionerRole } from '@/lib/league/permissions'
@@ -1201,6 +1202,19 @@ export async function executeLeagueSettingsPatch(
       data: leaguePatch,
     })
     updatedFieldNames.push(...leagueKeys)
+  }
+  /*
+   * The four Chimmy helper columns are NOT NULL DEFAULT false, so a stored `false` cannot tell "the
+   * commissioner turned it off" from "nobody chose". Sending the field is the evidence: record it,
+   * and only then does a `false` switch the helper off (lib/league/chimmyHelperSwitches.ts).
+   */
+  const chimmyHelperChoices = CHIMMY_HELPER_OPT_OUT_COLUMNS.filter((column) => typeof body[column] === 'boolean')
+  if (chimmyHelperChoices.length > 0) {
+    const prev = await readCurrentLeagueSettings(leagueId)
+    await prisma.league.update({
+      where: { id: leagueId },
+      data: { settings: withChimmyHelperChoices(prev, chimmyHelperChoices) as Prisma.InputJsonValue },
+    })
   }
   // A changed keeper deadline moves an open keeper window with it; the lock reads only the window
   // (lib/keeper/keeperDeadline.ts). Only a future date moves it.

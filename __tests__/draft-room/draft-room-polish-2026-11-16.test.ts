@@ -145,7 +145,12 @@ describe('Draft chat cards for trades, commissioner changes and mirrored picks',
     expect(wire.draftRoomEvent?.detail).toMatch(/Round 2 pick/)
   })
 
-  it('the loader pulls event rows alongside pick rows', () => {
-    expect(read('lib/draft-room/draftRoomChatWireLoad.ts')).toMatch(/messageTypeIn: \['draft_pick', 'draft_event'\]/)
+  // Was `messageTypeIn: ['draft_pick', 'draft_event']`. The synced read now takes every draft-room
+  // row (cards AND what people typed there), so starting or pausing the draft no longer swaps the
+  // transcript; event and pick rows still arrive because nothing narrows the type.
+  it('the loader pulls every draft-room row, event and pick cards included', () => {
+    const src = read('lib/draft-room/draftRoomChatWireLoad.ts')
+    expect(src).toMatch(/getLeagueChatMessages\(leagueId, \{ \.\.\.baseOpts, source: 'draft' \}\)/)
+    expect(src).not.toMatch(/messageTypeIn:/)
   })
 })

@@ -248,7 +248,7 @@ const HELP = {
   medianGame: ['createLeague.g30.help.medianGame', 'Each week every team also plays the league median score. Beat it for an extra win, so a high score in a bad matchup still counts.'],
   devy: ['createLeague.g30.help.devy', 'Extra draft rounds for college players. You hold their rights until they reach the NFL.'],
   keeperMax: ['createLeague.g30.help.keeperMax', 'How many players each team may carry over into next season. Everyone else goes back into the draft pool.'],
-  keeperCost: ['createLeague.g30.help.keeperCost', 'What it costs to keep a player next season. With a round cost of 1, a player drafted in round 5 costs your round 4 pick to keep.'],
+  keeperCost: ['createLeague.g30.help.keeperCost', 'The draft pick you give up to keep a player. Same round: a player drafted in round 5 costs your round 5 pick. One round earlier: your round 4 pick. One round later: your round 6 pick.'],
   keeperYears: ['createLeague.g30.help.keeperYears', 'How many seasons in a row the same player can be kept before he goes back into the draft. "No limit" means forever.'],
   advanced: ['createLeague.g30.help.advanced', 'Optional extras that come with an AF Commissioner plan: Commissioner Intelligence tools, automatic trade approval and league health monitoring. Every format and setting above is free.'],
 } as const
@@ -334,7 +334,7 @@ export function nextStateForSport(state: CreateLeagueV2State, sport: SupportedSp
       state.survivorTribeCount,
     ) } : {}),
     dynasty: fitDynastySetupToTeamCount(getDefaultDynastySetup(sport, state.draftType), getTeamCountOptions(sport, leagueType, state.soccerPipeline).includes(state.teamCount) ? state.teamCount : getDefaultTeamCount(sport, leagueType, state.soccerPipeline)),
-    keeper: getDefaultKeeperSetup(),
+    keeper: getDefaultKeeperSetup(sport),
     bestBall: bestBallSetupForTeamCount(sport, state.draftType, getTeamCountOptions(sport, leagueType, state.soccerPipeline).includes(state.teamCount) ? state.teamCount : getDefaultTeamCount(sport, leagueType, state.soccerPipeline)),
   }
 }
@@ -384,7 +384,7 @@ export function nextStateForLeagueType(state: CreateLeagueV2State, leagueType: L
       state.survivorTribeCount,
     ) } : {}),
     dynasty: fitDynastySetupToTeamCount(getDefaultDynastySetup(state.sport, draftType), getTeamCountOptions(state.sport, leagueType, state.soccerPipeline).includes(state.teamCount) ? state.teamCount : getDefaultTeamCount(state.sport, leagueType, state.soccerPipeline)),
-    keeper: getDefaultKeeperSetup(),
+    keeper: getDefaultKeeperSetup(state.sport),
     bestBall: bestBallSetupForTeamCount(state.sport, draftType, getTeamCountOptions(state.sport, leagueType, state.soccerPipeline).includes(state.teamCount) ? state.teamCount : getDefaultTeamCount(state.sport, leagueType, state.soccerPipeline)),
   }
 }
@@ -1873,11 +1873,13 @@ export function DraftStep({
                 className={fieldClass()}
                 data-testid="g30-keeper-round-penalty"
               >
-                {[0, 1, 2, 3].map((rounds) => (
-                  <option key={rounds} value={rounds}>
-                    {rounds === 0 ? t('createLeague.g30.keeper.roundPenaltyNone') : rounds}
-                  </option>
-                ))}
+                {/* The owner's three options (lib/keeper/keeperRules.ts): stored as rounds earlier, 1 / 0 / -1. */}
+                <option value={0}>{t('createLeague.g30.keeper.costSame')}</option>
+                <option value={1}>{t('createLeague.g30.keeper.costEarlier')}</option>
+                <option value={-1}>{t('createLeague.g30.keeper.costLater')}</option>
+                {[0, 1, -1].includes(state.keeper.keeperRoundPenalty) ? null : (
+                  <option value={state.keeper.keeperRoundPenalty}>{state.keeper.keeperRoundPenalty}</option>
+                )}
               </select>
             </label>
             <label className="space-y-2">
@@ -1902,6 +1904,27 @@ export function DraftStep({
               </select>
             </label>
           </div>
+          {state.keeper.keeperRoundPenalty === 0 ? (
+            <label className="mt-4 block space-y-2">
+              <span className="text-xs font-black uppercase tracking-wide text-[color:var(--text-tertiary)]">
+                {t('createLeague.g30.keeper.tie')}
+              </span>
+              <select
+                value={state.keeper.keeperTieDirection ?? 'earlier'}
+                onChange={(event) =>
+                  onChange({ keeper: { ...state.keeper, keeperTieDirection: event.target.value === 'later' ? 'later' : 'earlier' } })
+                }
+                className={fieldClass()}
+                data-testid="g30-keeper-tie-direction"
+              >
+                <option value="earlier">{t('createLeague.g30.keeper.tieEarlier')}</option>
+                <option value="later">{t('createLeague.g30.keeper.tieLater')}</option>
+              </select>
+            </label>
+          ) : null}
+          <p className="mt-3 text-xs leading-5 text-[color:var(--text-secondary)]" data-testid="g30-keeper-cost-note">
+            {t(state.keeper.keeperRoundPenalty === 0 ? 'createLeague.g30.keeper.noteSame' : state.keeper.keeperRoundPenalty < 0 ? 'createLeague.g30.keeper.noteLater' : 'createLeague.g30.keeper.noteEarlier')}
+          </p>
         </div>
       ) : null}
 

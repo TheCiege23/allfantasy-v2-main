@@ -80,9 +80,20 @@ describe('the grade', () => {
     expect(view).toMatchObject({ graded: false, reason: expect.stringMatching(/keeper cost is missing for Second Center/) })
   })
 
-  it('a pick in a keeper deal is withheld with a keeper reason', () => {
-    const pick = { kind: 'pick' as const, season: 2027, round: 1 }
-    expect(gradeSportPointsDeal({ give: [pick as never], get: [player('200', 'SGA')], ctx, keeperCosts: costs })).toMatchObject({ graded: false, reason: expect.stringMatching(/keeper option scale/) })
+  // Changed 2026-12-02: this pinned "a keeper pick is withheld", the gap the owner asked to close.
+  it('a keeper league’s pick is priced at what its round buys on the board, 85% a season, and FAAB by the NFL rule', () => {
+    // Two teams: round 1's middle pick is #2 on the full-season chart (32 × 82), the same number a round-1 keeper costs.
+    const next = gradeSportPointsDeal({ give: [{ kind: 'pick', year: 2027, round: 1 }], get: [player('200', 'Shai Gilgeous-Alexander')], ctx, keeperCosts: costs })
+    if (!next.graded) throw new Error(next.reason)
+    expect(next.lines.find((l) => l.side === 'give')).toMatchObject({ valueSource: 'pick_curve', assetKind: 'pick', leagueValue: Math.round(KEEPER_OPTION_SHARE * 32 * 82 * 10) / 10 })
+    expect(next.basis).toMatch(/A draft pick is worth/)
+    const later = gradeSportPointsDeal({ give: [{ kind: 'pick', year: 2028, round: 1 }], get: [player('200', 'Shai Gilgeous-Alexander')], ctx, keeperCosts: costs })
+    expect(later.graded && later.giveValue).toBe(Math.round(KEEPER_OPTION_SHARE ** 2 * 32 * 82))
+    const faab = gradeSportPointsDeal({ give: [{ kind: 'faab', amount: 50 }], get: [player('200', 'Shai Gilgeous-Alexander')], ctx, keeperCosts: costs })
+    expect(faab.graded && faab.giveValue).toBe(Math.round((900 * (79 / 82) / 10000) * 43 * 82))
+    // A pick with no season on file is refused, never priced.
+    expect(gradeSportPointsDeal({ give: [{ kind: 'pick', season: 2027, round: 1 } as never], get: [player('200', 'Shai Gilgeous-Alexander')], ctx, keeperCosts: costs }))
+      .toMatchObject({ graded: false, reason: expect.stringMatching(/no season or round on file/) })
   })
 })
 

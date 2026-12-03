@@ -217,8 +217,8 @@ describe('submitBestAvailableAutopickForExpiredTimer — Commit Q signature', ()
 describe('processExpiredDraftPicks — race-aware cron', () => {
   const src = read('lib/live-draft-engine/expired-picks/processExpiredDraftPicks.ts')
 
-  it('computes expectedOverall = session.picks.length + 1 once per league tick', () => {
-    expect(src).toMatch(/const expectedOverall = session\.picks\.length \+ 1/)
+  it('targets the slot on the clock (a cleared earlier slot is not picks.length + 1), once per league tick', () => {
+    expect(src).toMatch(/const expectedOverall = current\.overall \?\? session\.picks\.length \+ 1/)
   })
 
   it('forwards expectedOverall through the skip path', () => {

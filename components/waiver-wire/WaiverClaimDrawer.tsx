@@ -226,7 +226,7 @@ export default function WaiverClaimDrawer({
                       const res = await fetch(`/api/waiver-wire/leagues/${encodeURIComponent(bidHelpLeagueId)}/bid-help`, { cache: 'no-store' }).catch(() => null)
                       const j = res ? await res.json().catch(() => ({})) : {}
                       if (res?.status === 402) return setBidHelp({ kind: 'locked', href: String(j?.upgradeHref ?? '/upgrade?plan=pro') })
-                      setBidHelp({ kind: 'shown', note: String(j?.note ?? 'Bid help is unavailable right now.'), typical: j?.ok ? Number(j.typical) : null })
+                      setBidHelp({ kind: 'shown', note: String(j?.note ?? (j?.code === 'chimmy_helper_off' ? j?.error : null) ?? 'Bid help is unavailable right now.'), typical: j?.ok ? Number(j.typical) : null })
                     }}
                     className="font-semibold text-[var(--accent)] underline disabled:opacity-60"
                   >

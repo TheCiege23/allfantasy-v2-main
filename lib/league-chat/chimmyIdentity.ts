@@ -43,6 +43,8 @@ export const CHIMMY_SERVER_KEYS = ['chimmy', 'chimmyMoment', 'chimmyPrivateReply
  * posted today; `close_finish`, `upset` and `starter_injury` are reserved for the moments built on
  * `postChimmyMoment` next.
  *
+ *   - `playoff_story`        — the story of a sealed playoff round, and of the championship
+ *                              (lib/redraft/playoffStoryline.ts). Once per round, so it skips the cap.
  *   - `commissioner_notice`  — a governance notice the COMMISSIONER chose to send ("Send notice" in
  *                              the AI Commissioner panel). A person asked for it, so it skips the cap.
  *   - `commissioner_alerts`  — the automatic governance cycle's summary, when the commissioner set
@@ -50,6 +52,7 @@ export const CHIMMY_SERVER_KEYS = ['chimmy', 'chimmyMoment', 'chimmyPrivateReply
  */
 const CHIMMY_MOMENT_KINDS = [
   'weekly_awards',
+  'playoff_story',
   'trade',
   'close_finish',
   'upset',
@@ -62,6 +65,7 @@ export type ChimmyMomentKind = (typeof CHIMMY_MOMENT_KINDS)[number]
 /** A short label drawn beside Chimmy's name. Never "AI" — the post is Chimmy's. */
 const CHIMMY_MOMENT_LABELS: Record<ChimmyMomentKind, string> = {
   weekly_awards: 'Weekly awards',
+  playoff_story: 'Playoff story',
   trade: 'Trade take',
   close_finish: 'Close finish',
   upset: 'Upset',

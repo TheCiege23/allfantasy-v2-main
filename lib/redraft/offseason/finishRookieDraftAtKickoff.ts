@@ -1,0 +1,251 @@
+/**
+ * A dynasty rookie draft nobody finished does not strand the season.
+ *
+ * 🛑 AN OPEN DRAFT HELD KICKOFF FOREVER (audit, 2026-12-02). The week roller opens the rookie draft itself
+ * (openRookieDraftsOnCalendar.ts, kickoffRookieDraftGuard.ts) and leaves it `pre_draft`; picking starts
+ * by itself only when the commissioner set `autoStartDays`, which defaults to off. Any open draft holds
+ * the season (`ROOKIE_DRAFT_IN_PROGRESS`), with no time limit. A commissioner who was away left the
+ * league in `setup`, never scored, and nothing reported it.
+ *
+ * So once the sport's week 1 has arrived, an open rookie draft is finished here:
+ *
+ *   - not started (`pre_draft`): started through the scheduled starter's own checks, then every pick
+ *     still to make is made by the engine's auto draft (a manager's queue first, then best available),
+ *     and the draft completes through `completeDraftSession` like any other;
+ *   - started but nobody has picked for a day, or paused that long: resumed if paused, then filled the
+ *     same way. A draft people are actively picking in is left to finish on its own clocks.
+ *
+ * A draft the commissioner scheduled is respected up to kickoff and never past it. A draft created in
+ * the last two days gets that long first: the kickoff guard creates one AT week 1 for traded picks, and
+ * its commissioner must have a chance to run it.
+ *
+ * The claim is a marker on the league naming the draft. The minute draft tick reads it
+ * (`fillAutoDraftBoard`), so a board bigger than one run's budget finishes in minutes, not hours.
+ * Auction drafts cannot be auto-filled and are reported as held.
+ */
+import type { Prisma } from '@prisma/client'
+import { prisma } from '@/lib/prisma'
+import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
+
+/** `League.lifecycleMetadata` key: the rookie draft the roller is finishing. Read by autoDraftFill.ts. */
+export const ROOKIE_DRAFT_KICKOFF_AUTOFINISH_METADATA_KEY = 'rookieDraftAutoFinishAtKickoff'
+/** `League.lifecycleMetadata` key: the season whose commissioner was warned before kickoff. */
+export const ROOKIE_DRAFT_KICKOFF_WARNING_METADATA_KEY = 'rookieDraftKickoffWarning'
+
+/** A draft younger than this is left for its commissioner even after week 1 has arrived. */
+export const KICKOFF_DRAFT_GRACE_MS = 48 * 60 * 60 * 1000
+/** A started draft with no pick for this long is stuck. */
+export const KICKOFF_DRAFT_IDLE_MS = 24 * 60 * 60 * 1000
+/** Wall clock the roller spends filling one board per run; the minute draft tick continues it. */
+const FILL_BUDGET_MS = 12_000
+
+export type KickoffDraftSession = {
+  id: string
+  status: string
+  draftType: string
+  createdAt: Date
+  startedAt: Date | null
+  updatedAt: Date
+  lastPickAt: Date | null
+  mirrored: boolean
+}
+
+export type KickoffDraftDecision = { action: 'finish' } | { action: 'wait'; detail: string }
+
+/** Pure: should the roller finish this open draft now that week 1 has arrived? */
+export function decideKickoffDraftFinish(session: KickoffDraftSession, now: Date, claimed: boolean): KickoffDraftDecision {
+  if (session.mirrored) return { action: 'wait', detail: 'ROOKIE_DRAFT_MIRRORED' }
+  if (session.draftType === 'auction') return { action: 'wait', detail: 'ROOKIE_DRAFT_AUCTION_NEEDS_COMMISSIONER' }
+  if (session.status === 'pre_draft') {
+    if (claimed) return { action: 'finish' }
+    const graceEnds = session.createdAt.getTime() + KICKOFF_DRAFT_GRACE_MS
+    return now.getTime() >= graceEnds
+      ? { action: 'finish' }
+      : { action: 'wait', detail: `ROOKIE_DRAFT_GRACE_UNTIL:${new Date(graceEnds).toISOString()}` }
+  }
+  if (session.status === 'in_progress' || session.status === 'paused') {
+    if (claimed) return { action: 'finish' }
+    const lastActivity = Math.max(
+      session.lastPickAt?.getTime() ?? 0,
+      session.startedAt?.getTime() ?? 0,
+      session.status === 'paused' ? session.updatedAt.getTime() : 0,
+      session.createdAt.getTime(),
+    )
+    return now.getTime() - lastActivity >= KICKOFF_DRAFT_IDLE_MS
+      ? { action: 'finish' }
+      : { action: 'wait', detail: session.status === 'paused' ? 'ROOKIE_DRAFT_PAUSED' : 'ROOKIE_DRAFT_IN_PROGRESS' }
+  }
+  return { action: 'wait', detail: `ROOKIE_DRAFT_STATUS:${session.status}` }
+}
+
+export type FinishRookieDraftDeps = {
+  startDraft: (leagueId: string, now: Date) => Promise<{ started: boolean; reason: string | null }>
+  resumeDraft: (leagueId: string) => Promise<boolean>
+  fillBoard: (leagueId: string, opts: { force: true; deadlineAt: number }) => Promise<{ picks: number; completed: boolean; stopped: string }>
+  notify: (input: Record<string, unknown>) => Promise<unknown>
+  announce: (input: Record<string, unknown>) => Promise<unknown>
+}
+
+async function defaultDeps(): Promise<FinishRookieDraftDeps> {
+  return {
+    startDraft: async (leagueId, now) => (await import('@/lib/draft/startScheduledRedraftDrafts')).startWaitingDraftNow(leagueId, now),
+    resumeDraft: async (leagueId) => (await import('@/lib/live-draft-engine/DraftSessionService')).resumeDraftSession(leagueId),
+    fillBoard: async (leagueId, opts) => (await import('@/lib/live-draft-engine/autoDraftFill')).fillAutoDraftBoard(leagueId, opts),
+    notify: async (input) => (await import('@/lib/notifications/NotificationDispatcher')).dispatchNotification(input as never),
+    announce: async (input) => (await import('@/lib/league-events/publisher')).publishLeagueFanoutEvent(input as never),
+  }
+}
+
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
+}
+
+async function writeMarker(leagueId: string, key: string, value: Record<string, unknown>): Promise<void> {
+  const fresh = await prisma.league.findUnique({ where: { id: leagueId }, select: { lifecycleMetadata: true } })
+  await prisma.league.update({
+    where: { id: leagueId },
+    data: { lifecycleMetadata: { ...record(fresh?.lifecycleMetadata), [key]: value } as Prisma.InputJsonValue },
+  })
+}
+
+async function loadOpenSession(leagueId: string): Promise<KickoffDraftSession | null> {
+  const s = await prisma.draftSession.findFirst({
+    where: { leagueId },
+    orderBy: CURRENT_DRAFT_SESSION_ORDER,
+    select: { id: true, status: true, draftType: true, createdAt: true, startedAt: true, updatedAt: true, sleeperDraftId: true, sessionKind: true },
+  })
+  if (!s) return null
+  const lastPick = await prisma.draftPick.findFirst({ where: { sessionId: s.id }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } })
+  return {
+    id: s.id,
+    status: s.status,
+    draftType: s.draftType,
+    createdAt: s.createdAt,
+    startedAt: s.startedAt ?? null,
+    updatedAt: s.updatedAt,
+    lastPickAt: lastPick?.createdAt ?? null,
+    mirrored: Boolean(s.sleeperDraftId) || s.sessionKind === 'mock',
+  }
+}
+
+export type FinishRookieDraftResult = {
+  /** The draft is complete: the caller activates the season through the draft path. */
+  completed: boolean
+  /** Why the season is still held, for the cron's telemetry. */
+  detail: string
+}
+
+/**
+ * Week 1 has arrived and this season's rookie draft is still open. Finish it if the rule above says
+ * so. Never throws for a refusal: every outcome that leaves the draft open is a `detail` the roller
+ * reports, and the next run tries again.
+ */
+export async function finishOpenRookieDraftAtKickoff(
+  input: { leagueId: string; season: { id: string; season: number }; now: Date },
+  injected?: FinishRookieDraftDeps,
+): Promise<FinishRookieDraftResult> {
+  const { leagueId, season, now } = input
+  const session = await loadOpenSession(leagueId)
+  if (!session) return { completed: false, detail: 'ROOKIE_DRAFT_IN_PROGRESS' }
+  if (session.status === 'completed') return { completed: true, detail: 'rookie_draft' }
+
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { lifecycleMetadata: true, userId: true, name: true } })
+  const claim = record(record(league?.lifecycleMetadata)[ROOKIE_DRAFT_KICKOFF_AUTOFINISH_METADATA_KEY])
+  const claimed = claim.sessionId === session.id
+  const decision = decideKickoffDraftFinish(session, now, claimed)
+  if (decision.action === 'wait') return { completed: false, detail: decision.detail }
+
+  const deps = injected ?? (await defaultDeps())
+  if (!claimed) {
+    await writeMarker(leagueId, ROOKIE_DRAFT_KICKOFF_AUTOFINISH_METADATA_KEY, {
+      seasonId: season.id,
+      season: season.season,
+      sessionId: session.id,
+      fromStatus: session.status,
+      claimedAt: now.toISOString(),
+    })
+    const name = league?.name?.trim() || 'your league'
+    await deps
+      .announce({
+        leagueId,
+        eventType: 'rookie_draft_autopicked_at_kickoff',
+        title: `The ${season.season} rookie draft is being finished by Auto-pick`,
+        message:
+          `Week 1 has started and the ${season.season} rookie draft was not finished, so AllFantasy is completing it now. ` +
+          'Each team gets the players in its queue first, then the best available. The season starts as soon as the draft is done.',
+        category: 'league_announcements',
+        visibility: 'all_members',
+        meta: { seasonId: season.id, draftSessionId: session.id },
+        dedupeKey: `rookie-draft-autopicked:${season.id}:${session.id}`,
+        actionHref: `/league/${leagueId}/draft`,
+        actionLabel: 'Open draft room',
+      })
+      .catch(() => {})
+    if (league?.userId) {
+      await deps
+        .notify({
+          userIds: [league.userId],
+          category: 'commissioner_alerts',
+          type: 'rookie_draft_autopicked_at_kickoff',
+          title: `${name}: the ${season.season} rookie draft is being finished by Auto-pick`,
+          body: 'Week 1 has started and the rookie draft was still open, so AllFantasy is completing it and will start the season when it is done.',
+          actionHref: `/league/${leagueId}/draft`,
+          actionLabel: 'Open draft room',
+          leagueId,
+          meta: { seasonId: season.id, season: season.season, sessionId: session.id },
+          severity: 'high',
+          dedupePrefix: `rookie_draft_autopicked_at_kickoff:${season.id}:${session.id}`,
+        })
+        .catch(() => {})
+    }
+  }
+
+  if (session.status === 'pre_draft') {
+    const start = await deps.startDraft(leagueId, now)
+    if (!start.started) {
+      // An empty reason is "nothing to start": another writer started it. Fall through and fill.
+      if (start.reason) return { completed: false, detail: `ROOKIE_DRAFT_AUTOSTART_REFUSED:${start.reason}` }
+    }
+  } else if (session.status === 'paused') {
+    if (!(await deps.resumeDraft(leagueId))) return { completed: false, detail: 'ROOKIE_DRAFT_RESUME_REFUSED' }
+  }
+
+  const fill = await deps.fillBoard(leagueId, { force: true, deadlineAt: Date.now() + FILL_BUDGET_MS })
+  if (fill.completed) return { completed: true, detail: 'rookie_draft_autopicked' }
+  return { completed: false, detail: `ROOKIE_DRAFT_AUTOPICK:${fill.stopped}:${fill.picks}` }
+}
+
+/**
+ * Before week 1: tell the commissioner once per season that an open rookie draft will be finished by
+ * Auto-pick at kickoff. A league whose draft the calendar opened was already told in that
+ * announcement. Best-effort.
+ */
+export async function warnOpenRookieDraftBeforeKickoff(
+  input: { leagueId: string; season: { id: string; season: number }; now: Date },
+  injected?: Pick<FinishRookieDraftDeps, 'notify'>,
+): Promise<boolean> {
+  const league = await prisma.league.findUnique({ where: { id: input.leagueId }, select: { lifecycleMetadata: true, userId: true, name: true } })
+  if (!league?.userId) return false
+  const meta = record(league.lifecycleMetadata)
+  if (record(meta[ROOKIE_DRAFT_KICKOFF_WARNING_METADATA_KEY]).seasonId === input.season.id) return false
+  if (record(meta.rookieDraftAutoOpened).seasonId === input.season.id) return false
+  const notify = injected?.notify ?? (await defaultDeps()).notify
+  const name = league.name?.trim() || 'your league'
+  await writeMarker(input.leagueId, ROOKIE_DRAFT_KICKOFF_WARNING_METADATA_KEY, { seasonId: input.season.id, sentAt: input.now.toISOString() })
+  await notify({
+    userIds: [league.userId],
+    category: 'commissioner_alerts',
+    type: 'rookie_draft_kickoff_warning',
+    title: `${name}: finish the ${input.season.season} rookie draft before week 1`,
+    body:
+      'The season cannot start while the rookie draft is open. If it is not finished when week 1 starts, ' +
+      'AllFantasy completes it with Auto-pick (each queue first, then best available) so the season starts on time.',
+    actionHref: `/league/${input.leagueId}/draft`,
+    actionLabel: 'Open draft room',
+    leagueId: input.leagueId,
+    meta: { seasonId: input.season.id, season: input.season.season },
+    severity: 'medium',
+    dedupePrefix: `rookie_draft_kickoff_warning:${input.season.id}`,
+  })
+  return true
+}

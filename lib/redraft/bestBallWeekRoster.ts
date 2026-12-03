@@ -23,8 +23,9 @@
  * draft ends. Reading it as an acquisition time would take a team's own draft picks off a week.
  * What happens to a draft that finishes after games start is a separate, unpublished policy.
  *
- * ⚠ A TRADE MOVES THE ROW and keeps `addedAt` (lib/league-runtime/redraftRosterMoveSync.ts), so a
- * traded player is not split by this rule. Native best ball refuses trades on both trade paths.
+ * ⚠ A TRADE CLOSES THE SENDER'S ROW AND OPENS THE RECEIVER'S at the same instant
+ * (lib/league-runtime/redraftRosterMoveSync.ts), so a player traded after his game has started stays
+ * the sender's for that week and is the receiver's from the next. Native best ball refuses trades.
  *
  * Fails toward the old behaviour, never toward losing points: an imported league (its rows are
  * materialised whenever the importer runs) or a week whose schedule cannot be read scores the current
@@ -47,7 +48,17 @@ const HELD_FROM_SEASON_START = new Set(['drafted', 'keeper', 'kept'])
 
 /** A drafted or kept row: held from before the season, whatever its `addedAt` says (see above). Pure. */
 export function heldFromSeasonStart(row: Pick<BestBallRosterRow, 'isKept' | 'acquisitionType'>): boolean {
-  return row.isKept === true || HELD_FROM_SEASON_START.has(String(row.acquisitionType ?? '').toLowerCase())
+  const how = String(row.acquisitionType ?? '').toLowerCase()
+  /*
+   * 🛑 A TRADED KEEPER IS NOT HELD FROM THE SEASON'S START BY HIS NEW TEAM (audit, 2026-12-02). A trade
+   * closes the sender's row and opens the receiver's at the same instant, and the new row carries
+   * `isKept` (his keeper cost follows him). Read as "held all season", the receiving team passed
+   * `heldAtLock` for a game that had already kicked off, and for every week before the trade, while the
+   * sender's row still held those weeks too: one player counting for two teams. The receiver holds
+   * him from `addedAt`, like any other acquisition.
+   */
+  if (how === 'trade') return false
+  return row.isKept === true || HELD_FROM_SEASON_START.has(how)
 }
 
 /** True when the row's team held the player at `lock`. Pure. */

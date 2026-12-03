@@ -31,8 +31,9 @@
  * the young pool only holds players good enough to have a projection — which flatters a pick. Every
  * choice is a named constant below so it can be tuned in one place.
  *
- * Refusals, never guesses: a pick for a draft already held, a pick when there is no young pool at all,
- * and FAAB withhold the grade with the reason.
+ * Refusals, never guesses: a pick for a draft already held and a pick when there is no young pool at all
+ * withhold the grade with the reason. FAAB is priced since 2026-12-02 (`./boardFaabValue.ts`): the NFL rule on
+ * this board's unit, for THIS season only, because that is all it buys.
  *
  * ── Tuned 2026-10-29 (phase 7) — two refusals that hid most grades now price, and say how ─────────
  * • A player with no age on file is valued as if he were at the END of his position's peak
@@ -50,10 +51,11 @@ import { gradeTrade, type TradeGradeLine, type TradeGradeView } from './tradeGra
 import {
   indexBoard,
   isNbaDevyLeague,
+  isProspectLeagueType,
   meetsSampleBar,
   MIN_SAMPLE_GAMES,
   resolveBoardPlayer,
-  SPORT_FAAB_REASON,
+  sportFaabValue,
   sportPointsBasis,
   type BoardPlayer,
   type SportPointsContext,
@@ -63,6 +65,8 @@ import type { RookieDraftEvidence } from './rookieDraftEvidence'
 import type { NbaProspectRank } from '@/lib/adp/nbaProspectRanks'
 import { LARGE_LEAGUE_PICK_THRESHOLD } from '@/lib/fantasycalc-profile-capture'
 import { basketballDraftRateFor, type BasketballDraftRateCell } from '@/lib/devy/basketballDraftRates'
+import { boardFaabBasis, faabLineName } from './boardFaabValue'
+import { playerNamesAgree } from '@/lib/player-identity/externalIdNamespace'
 
 export type DynastyGradedSport = 'NBA' | 'NHL' | 'MLB' | 'SOCCER' | 'NCAAF' | 'NCAAB'
 type DynastyGradeContext = Omit<SportPointsContext, 'sport'> & { sport: DynastyGradedSport }
@@ -79,7 +83,8 @@ export function isDynastyLeagueType(leagueType: string | null | undefined): bool
 
 /** `isDynastyLeagueType` for the points loader in one sport: an NBA devy league is graded as dynasty too (`isNbaDevyLeague`). */
 export function gradesFiveSeasons(leagueType: string | null | undefined, sport: string | null | undefined): boolean {
-  return isDynastyLeagueType(leagueType) || isNbaDevyLeague(leagueType, sport)
+  // Devy and C2C in every sport this grade covers since 2026-12-02 (`isProspectLeagueType`).
+  return isDynastyLeagueType(leagueType) || isNbaDevyLeague(leagueType, sport) || (isDynastyGradedSport(sport) && isProspectLeagueType(leagueType))
 }
 
 /** This season and the next four. */
@@ -326,7 +331,7 @@ function sportDynastyBasis(ctx: DynastyGradeContext): string {
   )
 }
 
-type Priced = { name: string; value: number; kind: 'player' | 'pick'; prospectBasis?: 'draft' | 'adp' | 'nba_rank' | 'nba_measured'; asOf?: string }
+type Priced = { name: string; value: number; kind: 'player' | 'pick' | 'faab'; prospectBasis?: 'draft' | 'adp' | 'nba_rank' | 'nba_measured'; asOf?: string }
 
 /**
  * The dynasty grade for one deal. `give` is what the graded side sends. Withheld, with the reason,
@@ -352,6 +357,19 @@ export function soccerYouthUnpricedReason(name: string | null): string {
   return `${who} is an academy (U21) prospect with no rookie-draft evidence yet, so this deal isn’t graded — a prospect is never counted as worthless.`
 }
 
+/** The one entry whose name agrees with `name`, or none: two prospects sharing a name answer to neither. */
+function uniqueByName<T extends { name: string }>(evidence: ReadonlyMap<string, T> | undefined, name: string | null | undefined): T | undefined {
+  const wanted = String(name ?? '').trim()
+  if (!evidence || !wanted) return undefined
+  let hit: T | undefined
+  for (const row of evidence.values()) {
+    if (!playerNamesAgree(row.name, wanted)) continue
+    if (hit && hit !== row) return undefined
+    hit = row
+  }
+  return hit
+}
+
 export function priceSportDynastySides(args: DynastyDeal) {
   const { ctx, dynasty } = args
   const basis = sportDynastyBasis(ctx)
@@ -364,7 +382,10 @@ export function priceSportDynastySides(args: DynastyDeal) {
   const priceSide = (assets: readonly TradeAssetInput[]): { priced: Priced[] } | { withheld: string; valuationGap?: 'unresolved_player' | 'missing_projections' } => {
     const priced: Priced[] = []
     for (const asset of assets) {
-      if (asset.kind === 'faab') return { withheld: SPORT_FAAB_REASON }
+      if (asset.kind === 'faab') {
+        priced.push({ name: faabLineName(asset.amount), value: sportFaabValue(asset.amount, ctx, FULL_SEASON_GAMES[ctx.sport]), kind: 'faab' })
+        continue
+      }
       if (asset.kind === 'pick') {
         pool ??= youngPlayerPool(ctx, dynasty)
         const p = pickDynastyValue({ sport: ctx.sport, pick: asset, pool, teams: ctx.teams, nextDraftYear: dynasty.nextDraftYear })
@@ -381,8 +402,16 @@ export function priceSportDynastySides(args: DynastyDeal) {
       const rosterId = asset.rosterPlayerId ?? (nbaCollege || assetId?.startsWith('fantrax:') || assetId?.startsWith('apifootball:') ? assetId : null)
       const drafted = rosterId && dynasty.rookieDraftEvidence?.get(rosterId)
       const marketId = rosterId && ctx.rosterProvider === 'fantrax' && !rosterId.startsWith('fantrax:') ? 'fantrax:' + rosterId : rosterId
-      const adp = marketId && dynasty.prospectAdp?.get(marketId)
-      const ranked = rosterId && ctx.sport === 'NBA' ? dynasty.nbaProspectRanks?.get(rosterId) : undefined
+      /*
+       * An id first; otherwise a name carried by EXACTLY ONE prospect in that evidence (2026-12-02). A league on
+       * another platform holds the same prospect under an id this evidence does not use, and he must still land
+       * on the pro board beside the players he is traded for.
+       */
+      const unresolved = !found.ok
+      const adp = (marketId && dynasty.prospectAdp?.get(marketId)) || (unresolved ? uniqueByName(dynasty.prospectAdp, asset.name) : undefined)
+      const ranked = ctx.sport === 'NBA'
+        ? (rosterId && dynasty.nbaProspectRanks?.get(rosterId)) || (unresolved ? uniqueByName(dynasty.nbaProspectRanks, asset.name) : undefined)
+        : undefined
       if ((!found.ok || !meetsSampleBar(found.player)) && ranked && !drafted) {
         pool ??= youngPlayerPool(ctx, dynasty)
         const value = nbaProspectValue(ranked, { pool, teams: ctx.teams, season: ctx.window.season, nextDraftYear: dynasty.nextDraftYear })
@@ -481,6 +510,7 @@ export function priceSportDynastySides(args: DynastyDeal) {
   if ([...give.priced, ...get.priced].some((p) => p.prospectBasis === 'nba_measured')) {
     notes.push('A college prospect with no pre-draft rank is priced from his recruiting cohort: the measured share of recruits like him who were drafted, times the average value of the picks they went at on this league’s rookie pick curve, discounted until his draft year.')
   }
+  if ([...give.priced, ...get.priced].some((p) => p.kind === 'faab')) notes.push(boardFaabBasis(ctx.faab).trim())
   const dealBasis = notes.length ? `${basis} ${notes.join(' ')}` : basis
   const source = `${ctx.sport.toLowerCase()}-${ctx.valueKind === 'categories' ? 'category' : 'points'}-dynasty`
   const line = (side: 'give' | 'get') => (p: Priced): TradeGradeLine => ({
@@ -489,7 +519,7 @@ export function priceSportDynastySides(args: DynastyDeal) {
     marketValue: round1(p.value),
     leagueValue: round1(p.value),
     source,
-    valueSource: p.kind === 'pick' || p.prospectBasis ? 'pick_curve' : 'sport_projection',
+    valueSource: p.kind === 'faab' ? 'faab_formula' : p.kind === 'pick' || p.prospectBasis ? 'pick_curve' : 'sport_projection',
     valueAsOf: p.asOf ?? null,
   })
   return { graded: true as const, giveTotal, getTotal, basis: dealBasis, lines: [...give.priced.map(line('give')), ...get.priced.map(line('get'))] }

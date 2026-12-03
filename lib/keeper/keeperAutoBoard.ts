@@ -1,17 +1,22 @@
 /**
- * AF places the league's LOCKED keepers on its draft board — AF Commissioner / AF Supreme.
+ * AF places the league's LOCKED keepers on its draft board, for EVERY keeper league (owner, 2026-12-02).
  *
- * Without it the commissioner enters each keeper on the board by hand (POST
- * /api/leagues/[leagueId]/draft/keepers), as on most apps. With `keeper_auto_place_board` on, every
- * locked `KeeperRecord` of the latest locked keeper window takes his team's own pick in the round he
- * costs (./keeperBoardPlacement), on the league's current PRE-DRAFT board:
+ * It used to run only for AF Commissioner leagues that switched it on. Every other league's keepers
+ * reached the board only if the draft happened to be created AFTER the window locked, so a draft
+ * created while keepers were still open left each team with both the player and the pick.
+ *
+ * Every locked `KeeperRecord` of the keeper window takes his team's own pick in the round he costs
+ * (./keeperBoardPlacement), on the league's current PRE-DRAFT board:
  *
  *   - when keepers lock (./selectionEngine `lockKeeperSelections`, deadline cron included)
- *   - when the next season's draft is created (lib/live-draft-engine/createNextLeagueDraft.ts)
+ *   - when the next season's draft is created (lib/live-draft-engine/createNextLeagueDraft.ts);
+ *     a window that is still open places nothing yet, and the lock above finishes the job
+ *   - on the hourly sweep, for a locked window whose keepers never reached the board
  *   - on demand, from the commissioner (POST …/draft/keepers/auto-place)
  *
- * The plan that unlocks it is the COMMISSIONER's (`League.userId`), checked on every run — a league
- * whose plan lapsed keeps its board as it is and goes back to the manual flow.
+ * An AUCTION board has no round picks: its keepers are written to `keeperConfig.auctionKeepers`
+ * (player + price), which keeps them out of the player pool and is what the auction's starting
+ * budgets subtract (./auctionKeeperCost, lib/live-draft-engine/auction/AuctionEngine.ts).
  *
  * Writes only `DraftSession.keeperSelections` / `keeperConfig` (JSON), never a schema change. A keeper
  * the commissioner placed by hand with an override stays, and his round is not reused.
@@ -26,7 +31,7 @@ import type { KeeperConfig, KeeperSelection } from '@/lib/live-draft-engine/keep
 import type { KeeperAutoPlacementSummary, SlotOrderEntry, TradedPickRecord } from '@/lib/live-draft-engine/types'
 import { resolveKeeperRules } from './keeperRules'
 import { pickKey, placeKeepersOnBoard, type KeeperForBoard } from './keeperBoardPlacement'
-import { readKeeperAutoBoard } from './keeperAutoBoardSetting'
+import type { AuctionKeeper } from './auctionKeeperCost'
 
 export { commissionerHasKeeperAutomation }
 
@@ -36,47 +41,52 @@ export type KeeperAutoBoardOutcome =
 
 const norm = (s: string) => s.trim().toLowerCase()
 
-/**
- * Place the locked keepers. `requireSetting: false` is the commissioner's explicit "place them now";
- * the automatic hooks pass true. The plan is checked either way.
- */
+export type KeeperPlacementOptions = {
+  /** Kept for callers written when placement was a paid switch; it no longer changes anything. */
+  requireSetting?: boolean
+  /** Only this window's keepers (the season the draft is for). Omitted: the league's latest window. */
+  seasonId?: string
+  /** The sweep's mode: leave a board alone once a placement has run on it (a commissioner may have edited it since). */
+  onlyIfNeverPlaced?: boolean
+}
+
+/** Place the locked keepers on the pre-draft board. Free for every keeper league. */
 export async function placeLockedKeepersOnDraftBoard(
   leagueId: string,
-  options: { requireSetting: boolean },
+  options: KeeperPlacementOptions = {},
 ): Promise<KeeperAutoBoardOutcome> {
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
     select: { id: true, userId: true, settings: true, keeperCostSystem: true, keeperRoundPenalty: true, keeperInflationRate: true, keeperConflictRule: true, keeperCount: true },
   })
   if (!league) return { ok: false, code: 'LEAGUE_NOT_FOUND', message: 'League not found' }
-  if (options.requireSetting && !readKeeperAutoBoard(league.settings)) {
-    return { ok: false, code: 'NOT_ENABLED', message: 'Automatic keeper placement is off for this league.' }
-  }
-  if (!(await commissionerHasKeeperAutomation(league.userId))) {
-    return { ok: false, code: 'NOT_ENTITLED', message: 'Placing keepers on the draft board automatically requires AF Commissioner or AF Supreme.' }
-  }
 
   const draft = await prisma.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER })
   if (!draft || draft.status !== 'pre_draft') {
     return { ok: false, code: 'NO_PRE_DRAFT_BOARD', message: 'Keepers go on the board before the draft starts. There is no draft waiting to start.' }
   }
-  if (draft.draftType === 'auction') {
-    return { ok: false, code: 'AUCTION_DRAFT', message: 'An auction draft has no round picks for keepers to occupy.' }
+  const isAuction = draft.draftType === 'auction'
+  const current = (draft.keeperConfig && typeof draft.keeperConfig === 'object' ? draft.keeperConfig : {}) as unknown as KeeperConfig
+  if (options.onlyIfNeverPlaced && current.autoPlacement) {
+    return { ok: true, draftSessionId: draft.id, summary: current.autoPlacement }
   }
 
+  // The window these keepers belong to. A window that is still OPEN has nothing locked to place: its
+  // keepers land when it locks, never last season's in their place.
   const window = await prisma.keeperSelectionSession.findFirst({
-    where: { leagueId, status: 'locked' },
-    orderBy: [{ lockedAt: 'desc' }, { openedAt: 'desc' }],
-    select: { seasonId: true },
+    where: { leagueId, ...(options.seasonId ? { seasonId: options.seasonId } : {}) },
+    orderBy: [{ openedAt: 'desc' }],
+    select: { seasonId: true, status: true },
   })
-  const locked = window
+  const windowLocked = window != null && ((window as { status?: string | null }).status ?? 'locked') === 'locked'
+  const locked = window && windowLocked
     ? await prisma.keeperRecord.findMany({
-        where: { leagueId, seasonId: window.seasonId, status: 'locked', costRound: { not: null } },
+        where: { leagueId, seasonId: window.seasonId, status: 'locked', ...(isAuction ? {} : { costRound: { not: null } }) },
         orderBy: [{ costRound: 'asc' }, { playerName: 'asc' }],
-        select: { rosterId: true, playerId: true, playerName: true, position: true, team: true, costRound: true },
+        select: { rosterId: true, playerId: true, playerName: true, position: true, team: true, costRound: true, costAuctionValue: true },
       })
     : []
-  if (!window || locked.length === 0) {
+  if (!window || !windowLocked || locked.length === 0) {
     return { ok: false, code: 'NO_LOCKED_KEEPERS', message: 'No locked keepers to place yet. Keepers are placed once they lock.' }
   }
 
@@ -88,11 +98,16 @@ export async function placeLockedKeepersOnDraftBoard(
   const ownerBySeasonRoster = new Map(seasonRosters.map((r) => [r.id, r.ownerId]))
   const unmapped: KeeperAutoPlacementSummary['flagged'] = []
   const keepers: KeeperForBoard[] = []
+  const auctionKeepers: AuctionKeeper[] = []
   for (const k of locked) {
     const ownerId = ownerBySeasonRoster.get(k.rosterId)
     const rosterId = ownerId ? draftRosterIdForOwner(ownerId, draftRosters) : null
     if (!rosterId) {
-      unmapped.push({ rosterId: k.rosterId, playerId: k.playerId, playerName: k.playerName, costRound: k.costRound!, message: `${k.playerName}'s team could not be matched to a team on the draft board. The commissioner needs to place him.` })
+      unmapped.push({ rosterId: k.rosterId, playerId: k.playerId, playerName: k.playerName, costRound: k.costRound ?? 0, message: `${k.playerName}'s team could not be matched to a team on the draft board. The commissioner needs to place him.` })
+      continue
+    }
+    if (isAuction) {
+      auctionKeepers.push({ rosterId, playerId: k.playerId, playerName: k.playerName, position: k.position, team: k.team ?? null, cost: Math.max(0, Math.round(k.costAuctionValue ?? 0)) })
       continue
     }
     keepers.push({ rosterId, playerId: k.playerId, playerName: k.playerName, position: k.position, team: k.team ?? null, costRound: k.costRound! })
@@ -124,11 +139,27 @@ export async function placeLockedKeepersOnDraftBoard(
     moved: placement.selections.filter((s) => s.placementNote).length,
     flagged: [...unmapped, ...placement.flagged.map(({ rosterId, playerId, playerName, costRound, message }) => ({ rosterId, playerId, playerName, costRound, message }))],
   }
-  const current = (draft.keeperConfig && typeof draft.keeperConfig === 'object' ? draft.keeperConfig : {}) as unknown as KeeperConfig
+  if (isAuction) {
+    summary.placed = auctionKeepers.length
+    for (const k of auctionKeepers) perRoster.set(k.rosterId, (perRoster.get(k.rosterId) ?? 0) + 1)
+  }
   const config: KeeperConfig = {
     ...current,
     maxKeepers: Math.max(current.maxKeepers ?? 0, league.keeperCount ?? 0, ...perRoster.values(), 0),
+    ...(isAuction ? { auctionKeepers } : {}),
     autoPlacement: summary,
+  }
+
+  // Nothing to change (a repeat run): no write, so the board's version does not move.
+  const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+  if (
+    current.autoPlacement &&
+    same(existing, selections) &&
+    same(current.auctionKeepers, config.auctionKeepers) &&
+    same(current.autoPlacement.flagged, summary.flagged) &&
+    current.maxKeepers === config.maxKeepers
+  ) {
+    return { ok: true, draftSessionId: draft.id, summary: current.autoPlacement }
   }
 
   // Optimistic on `version`: a commissioner edit that lands mid-run is not overwritten.
@@ -147,10 +178,13 @@ export async function placeLockedKeepersOnDraftBoard(
   return { ok: true, draftSessionId: draft.id, summary }
 }
 
-/** The automatic hooks: never throws, never blocks the lock or the draft it runs after. */
-export async function autoPlaceKeepersIfEnabled(leagueId: string): Promise<KeeperAutoBoardOutcome | null> {
+/**
+ * The automatic hooks: never throws, never blocks the lock or the draft it runs after. The name is
+ * from when this was a paid switch; it now runs for every keeper league.
+ */
+export async function autoPlaceKeepersIfEnabled(leagueId: string, options: KeeperPlacementOptions = {}): Promise<KeeperAutoBoardOutcome | null> {
   try {
-    return await placeLockedKeepersOnDraftBoard(leagueId, { requireSetting: true })
+    return await placeLockedKeepersOnDraftBoard(leagueId, options)
   } catch (error) {
     console.error('[keeper] automatic keeper placement failed', { leagueId, error: error instanceof Error ? error.message : error })
     return null

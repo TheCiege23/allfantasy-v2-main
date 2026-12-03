@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { CHIMMY_HELPER_OFF_MESSAGE, isChimmyHelperOffPayload } from '@/lib/league/chimmyHelperSwitches'
 import { RefreshCw, ShieldCheck } from 'lucide-react'
 import { EvidenceLine } from '@/components/core-app/primitives/EvidenceLine'
 
@@ -100,6 +101,8 @@ export function DraftDecisionOsCard({ leagueId, refreshKey }: { leagueId: string
       if (request !== requestRef.current) return
       if (res.ok && body.auction) setState({ kind: 'auction', auction: body.auction })
       else if (res.ok && body.decision) setState({ kind: 'ready', decision: body.decision })
+      // The commissioner turned Chimmy's draft suggestions off here: say so, rather than vanish.
+      else if (isChimmyHelperOffPayload(body)) setState({ kind: 'error', message: CHIMMY_HELPER_OFF_MESSAGE })
       else if (res.status === 401 || res.status === 403 || (body.reason && SILENT_REASONS.has(body.reason))) {
         setState({ kind: 'hidden' })
       }

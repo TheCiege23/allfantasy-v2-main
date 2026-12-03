@@ -1,3 +1,4 @@
+import { applyKeeperBudgetDeductions, readAuctionKeepers } from '@/lib/keeper/auctionKeeperCost'
 import { loadRookieAuctionAvailability } from './rookieAuctionAvailability'
 import { syncDraftProgressPointer } from '@/lib/live-draft-engine/draftProgressPointer'
 import { planRookieAuction, type RookieAuctionTrade } from './rookieAuctionPickPolicy'
@@ -742,11 +743,17 @@ export async function buildInitialAuctionSessionUpdate(leagueId: string, session
   rounds?: number
   auctionState?: unknown
   draftModeLabel?: string | null
+  keeperConfig?: unknown
 }) {
   const slotOrder = (session.slotOrder as unknown as SlotOrderEntry[]) ?? []
   const config = await getAuctionConfigForLeague(leagueId, session)
-  const budgets: AuctionBudgets = {}
+  let budgets: AuctionBudgets = {}
   for (const entry of slotOrder) budgets[entry.rosterId] = config.budgetPerTeam
+  // A keeper is paid for: each team starts with its budget less its locked keepers' prices
+  // (lib/keeper/auctionKeeperCost.ts). Every team used to start with the full budget.
+  if (session.draftModeLabel !== 'rookie') {
+    budgets = applyKeeperBudgetDeductions(budgets, readAuctionKeepers(session.keeperConfig))
+  }
   const saved = session.auctionState && typeof session.auctionState === 'object' ? (session.auctionState as Record<string, unknown>).rookieAuction : null
   if (session.draftModeLabel === 'rookie' && (!saved || typeof saved !== 'object' || Array.isArray(saved))) {
     throw new Error('The rookie auction pick plan is missing. Recreate the draft after resolving its settings.')

@@ -207,7 +207,11 @@ export async function validateFantasyInviteCode(
       : typeof inviteExpiresRaw === "string" && inviteExpiresRaw.trim()
         ? new Date(inviteExpiresRaw)
         : null
+  // Only an expiry the commissioner asked for ends a link. Opening League Settings (and emailing an invite)
+  // used to stamp a 14-day expiry nobody chose, so a league made in July refused its own Draft-tab link in
+  // August. Those stamps carry no `inviteExpiryChosen` and are ignored.
   const expired = Boolean(
+    settings.inviteExpiryChosen === true &&
     inviteExpiresAt && !Number.isNaN(inviteExpiresAt.getTime()) && inviteExpiresAt.getTime() < Date.now()
   )
 

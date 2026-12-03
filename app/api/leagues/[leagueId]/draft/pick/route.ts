@@ -108,10 +108,12 @@ export const POST = withTimedRoute('draft_pick', async (
   const expectedRosterId = preSubmitSnapshot.currentPick.rosterId
 
   const rawSource = String(body.source ?? 'user').toLowerCase()
-  const source: 'user' | 'auto' | 'commissioner' | 'keeper' | 'devy' | 'college' | 'promoted_devy' =
+  // `keeper` is never taken from a request: the engine sets it itself when it places keepers, and it skips
+  // the already-rostered, rookies-only and taxi-round checks. A manager who posted `source: "keeper"` could
+  // draft a veteran off another team in a rookie draft.
+  const source: 'user' | 'auto' | 'commissioner' | 'devy' | 'college' | 'promoted_devy' =
     rawSource === 'auto' ||
     rawSource === 'commissioner' ||
-    rawSource === 'keeper' ||
     rawSource === 'devy' ||
     rawSource === 'college' ||
     rawSource === 'promoted_devy'
