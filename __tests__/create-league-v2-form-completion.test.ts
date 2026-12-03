@@ -1,3 +1,4 @@
+import { placeIssue } from '@/lib/create-league-v2/step-validation'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { analyzeCreateLeagueCompletion, getConceptDefaultNotes, isFormComplete } from '@/lib/create-league-v2/form-completion'
 import { DEFAULT_V2_STATE, getDefaultDynastySetup } from '@/lib/create-league-v2/state'
@@ -196,17 +197,53 @@ describe('payload normalization unchanged after form layer', () => {
       expect(codes(nbaSurvivor(24, '2027-03-01'))).toContain('survivor_season_too_short')
     })
 
-    it('does not run for sports without a verified full-season calendar, or when the draft is scheduled later', () => {
+    it('does not run for sports without a verified full-season calendar', () => {
       vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-18T12:00:00Z') })
       expect(codes({ ...nbaSurvivor(24, '2026-11-15'), sport: 'MLB' as const })).not.toContain('survivor_season_too_short')
-      expect(codes({ ...nbaSurvivor(24, '2026-11-15'), draftScheduleLater: true })).not.toContain('survivor_season_too_short')
+    })
+
+    it('with the draft scheduled later it checks against today, as the server does', () => {
+      // A cast that fits a draft today passes…
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-18T12:00:00Z') })
+      expect(codes({ ...nbaSurvivor(24, '2026-11-15'), draftScheduleLater: true }).filter((c) => c.startsWith('survivor_'))).toEqual([])
+      // …but with the season nearly over, no draft date can rescue it, and the wizard says so on
+      // Basics instead of leaving the refusal to the Create button (2026-12-03).
+      vi.setSystemTime(new Date('2027-03-20T12:00:00Z'))
+      const late = analyzeCreateLeagueCompletion({ ...nbaSurvivor(12, ''), draftScheduleLater: true })
+      const issue = late.find((i) => i.code === 'survivor_cast_too_large')
+      expect(issue?.message).toBe('There is not enough of the NBA season left to start a Survivor league.')
+      expect(placeIssue(issue!, { ...nbaSurvivor(12, ''), draftScheduleLater: true } as never)).toMatchObject({ step: 'basics', field: 'teamCount' })
+    })
+
+    it('a draft date that leaves too little season is fixed on the Draft step, with the last day that fits', () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-18T12:00:00Z') })
+      const state = nbaSurvivor(24, '2027-03-01')
+      const issue = analyzeCreateLeagueCompletion(state).find((i) => i.code === 'survivor_season_too_short')
+      expect(issue?.message).toMatch(/^24 managers need more of the NBA season than a Mon, Mar 1 draft leaves\. Draft by \w{3}, \w{3} \d{1,2}, or pick a smaller cast\.$/)
+      expect(placeIssue(issue!, state as never)).toMatchObject({ step: 'draft', field: 'draftDate' })
+      // The day it names really is the last one: it fits, and the day after does not.
+      const named = issue!.message.match(/Draft by \w{3}, (\w{3} \d{1,2})/)![1]
+      const day = new Date(`${named}, 2026 12:00 UTC`).getTime() < Date.parse('2026-10-18') ? `${named}, 2027` : `${named}, 2026`
+      const iso = new Date(`${day} 12:00 UTC`).toISOString().slice(0, 10)
+      const next = new Date(Date.parse(`${iso}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
+      expect(codes(nbaSurvivor(24, iso))).not.toContain('survivor_season_too_short')
+      expect(codes(nbaSurvivor(24, next))).toContain('survivor_season_too_short')
+    })
+
+    it('a draft date already passed is caught on the Draft step, as the server refuses it', () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-18T12:00:00Z') })
+      expect(codes(nbaSurvivor(12, '2026-10-01'))).toContain('survivor_draft_in_past')
     })
 
     it('NFL has a verified calendar now: a mid-November 24-player cast is refused, a 12-player one fits', () => {
       vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-18T12:00:00Z') })
       const nfl = (teamCount: number) => ({ ...nbaSurvivor(teamCount, '2026-11-15'), sport: 'NFL' as const, scoringPresetId: 'fb_half_ppr' })
-      expect(codes(nfl(24))).toContain('survivor_season_too_short')
-      expect(codes(nfl(12))).not.toContain('survivor_season_too_short')
+      // 24 no longer fits even a draft today, so the team-count options leave it out and say which
+      // sizes do: ONE message on the team count, not a second Survivor one repeating it.
+      const big = codes(nfl(24))
+      expect(big).toContain('team_count_invalid')
+      expect(big.filter((c) => c.startsWith('survivor_'))).toEqual([])
+      expect(codes(nfl(12)).filter((c) => c.startsWith('survivor_'))).toEqual([])
     })
   })
 
