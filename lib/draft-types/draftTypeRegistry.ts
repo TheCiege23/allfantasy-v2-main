@@ -103,8 +103,8 @@ export const SUPPORTED_SPORTS_BY_LEAGUE_FORMAT: Record<DraftMatrixLeagueFormatId
   zombie: ZOMBIE_ELIGIBLE_LEAGUE_SPORTS,
   salary_cap: ALL_SPORTS,
   big_brother: ALL_SPORTS,
-  // The Survivor Guilly engine schedules NFL weeks, and NBA, MLB and NHL scoring periods on the league's saved dates.
-  survivor_guillotine: ['NFL', 'NBA', 'MLB', 'NHL'],
+  // The Survivor Guilly engine schedules NFL weeks, and every other sport's periods on the league's saved dates.
+  survivor_guillotine: ['NFL', 'NBA', 'MLB', 'NHL', 'NCAAB', 'SOCCER', 'NCAAF'],
 }
 
 /**
