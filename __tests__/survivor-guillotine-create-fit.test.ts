@@ -22,10 +22,13 @@ describe('Survivor Guilly create fit', () => {
     expect(fitSGConfigForCreate('NBA', 22)).toEqual(defaultSGConfig('NBA'))
   })
 
-  it('offers every count 8–32 for NFL and 8–30 for NBA, each finishing with three finalists', () => {
+  it('offers every count 8–32 for NFL and NHL and 8–30 for NBA and MLB, each finishing with three finalists', () => {
     expect(sgCreateTeamCounts('NFL')).toEqual(Array.from({ length: 25 }, (_, i) => i + 8))
     expect(sgCreateTeamCounts('NBA')).toEqual(Array.from({ length: 23 }, (_, i) => i + 8))
-    for (const sport of ['NFL', 'NBA'] as const) {
+    // MLB and NHL since 2026-12-02 (owner: "do 1"), capped at their club counts like NBA.
+    expect(sgCreateTeamCounts('MLB')).toEqual(Array.from({ length: 23 }, (_, i) => i + 8))
+    expect(sgCreateTeamCounts('NHL')).toEqual(Array.from({ length: 25 }, (_, i) => i + 8))
+    for (const sport of ['NFL', 'NBA', 'MLB', 'NHL'] as const) {
       for (const teamCount of sgCreateTeamCounts(sport)) {
         const config = fitSGConfigForCreate(sport, teamCount)!
         expect(config.teamCount).toBe(teamCount)
@@ -79,7 +82,8 @@ describe('Survivor Guilly create request', () => {
   })
 
   it('refuses before any write: wrong sport, size or tribe count', () => {
-    expect(resolveSGCreateConfig({ ...body, sport: 'MLB' })).toMatchObject({ kind: 'invalid', path: 'sport' })
+    // Still four sports: a college or soccer request is refused before any write.
+    for (const sport of ['NCAAF', 'NCAAB', 'SOCCER']) expect(resolveSGCreateConfig({ ...body, sport })).toMatchObject({ kind: 'invalid', path: 'sport' })
     expect(resolveSGCreateConfig({ ...body, teamCount: 7 })).toMatchObject({ kind: 'invalid', path: 'teamCount' })
     expect(resolveSGCreateConfig({ ...body, teamCount: 33 })).toMatchObject({ kind: 'invalid', path: 'teamCount' })
     expect(resolveSGCreateConfig({ ...body, sport: 'NBA', teamCount: 31 })).toMatchObject({ kind: 'invalid', path: 'teamCount' })
@@ -90,13 +94,35 @@ describe('Survivor Guilly create request', () => {
   it('is listed in the create catalog with the same sports and sizes the server accepts', () => {
     const catalog = LEAGUE_CREATE_OPTIONS_CATALOG_V1
     expect(catalog.concepts.some((concept) => concept.id === 'survivor_guillotine')).toBe(true)
-    expect(catalog.allowedSportsByConcept.survivor_guillotine).toEqual(['NFL', 'NBA'])
-    expect(catalog.teamCountOptionsByConceptSport.survivor_guillotine?.NFL).toEqual(sgCreateTeamCounts('NFL'))
-    expect(catalog.teamCountOptionsByConceptSport.survivor_guillotine?.NBA).toEqual(sgCreateTeamCounts('NBA'))
-    for (const sport of ['NFL', 'NBA'] as const) {
+    expect(catalog.allowedSportsByConcept.survivor_guillotine).toEqual(['NFL', 'NBA', 'MLB', 'NHL'])
+    for (const sport of ['NFL', 'NBA', 'MLB', 'NHL'] as const) {
+      expect(catalog.teamCountOptionsByConceptSport.survivor_guillotine?.[sport]).toEqual(sgCreateTeamCounts(sport))
+      // Points only: a weekly chop needs one total.
+      expect(catalog.allowedScoringPresetsByConceptSport.survivor_guillotine?.[sport]).toEqual([`${sport === 'NFL' ? 'fb_half_ppr' : `${sport.toLowerCase()}_points`}`, ...(sport === 'NFL' ? ['fb_ppr', 'fb_espn_ppr', 'fb_sleeper_ppr', 'fb_standard'] : [])])
+    }
+    for (const sport of ['NFL', 'NBA', 'MLB', 'NHL'] as const) {
       for (const teamCount of catalog.teamCountOptionsByConceptSport.survivor_guillotine![sport]!) {
         expect(resolveSGCreateConfig({ ...body, sport, teamCount }).kind).toBe('ok')
       }
     }
+  })
+})
+
+describe('Survivor Guilly in MLB and NHL (owner, 2026-12-02: "do 1")', () => {
+  it('🛑 a 22-team baseball or hockey league gets the full format: tribes, a three-period Gauntlet, a three-period merge', () => {
+    for (const sport of ['MLB', 'NHL'] as const) {
+      const config = fitSGConfigForCreate(sport, 22)!
+      expect(config).toEqual(defaultSGConfig(sport))
+      const modes = buildSGSchedule(config).periods.map((p) => p.mode)
+      expect(modes.filter((m) => m === 'gauntlet')).toHaveLength(3)
+      expect(modes.filter((m) => m === 'merged')).toHaveLength(3)
+      expect(modes.at(-1)).toBe('final_three')
+      expect(() => parseSGLiveConfig(JSON.parse(JSON.stringify(config)))).not.toThrow()
+    }
+  })
+
+  it('capped player-games scoring stays a basketball rule', () => {
+    expect(buildSGSchedule({ ...defaultSGConfig('MLB'), nbaScoring: 'capped_games' }).errors).toContain('Capped player-games scoring is for NBA leagues.')
+    expect(buildSGSchedule({ ...defaultSGConfig('NBA'), nbaScoring: 'capped_games' }).errors).toEqual([])
   })
 })

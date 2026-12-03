@@ -6,6 +6,7 @@ import type { LeagueSport } from '@prisma/client'
 import { DEFAULT_END_WEEK_BY_SPORT, getGuillotineConfig, upsertGuillotineConfig } from './GuillotineLeagueConfig'
 import { resolveGuillotineEndgame } from './endgameRules'
 import { calendarFitMessage, guillotineCalendarFit } from './calendarFit'
+import { DAILY_WAIVER_DAYS, GUILLOTINE_MODE_KEY, readGuillotineMode } from './wipeout'
 import { readGuillotineAdvanced } from './guillotineAdvancedSettings'
 import { leagueHasPaidGuillotineRules } from './guillotinePaidAccess'
 import { DEFAULT_ADVANCED, type GuillotineAdvanced } from './chopSchedule'
@@ -111,6 +112,7 @@ export async function readGuillotineRules(leagueId: string, userId: string): Pro
       tradesAllowed: readGuillotineTrades(settings).tradesAllowed,
       tradesCloseAtTeamsLeft: readGuillotineTrades(settings).tradesCloseAtTeamsLeft,
       chopScoring: readChopScoring(settings),
+      mode: readGuillotineMode(settings),
       byeDay: byeDayEnabled(settings, sport),
       redemption: readRedemption(settings),
     },
@@ -187,6 +189,9 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
       return { ok: false, status: 400, error: 'A bye day is for sports with games most days: basketball, baseball and hockey.', field: 'byeDay' }
     }
   }
+  if (patch.mode !== undefined && patch.mode !== current.rules.mode && current.endgameLocked) {
+    return { ok: false, status: 409, error: 'The first chop period has run, so Chop or Wipeout is fixed for this season.', field: 'mode' }
+  }
   if (patch.chopScoring !== undefined && patch.chopScoring !== current.rules.chopScoring) {
     if (current.endgameLocked) {
       return { ok: false, status: 409, error: 'The first chop has happened, so how chops are decided is fixed for this season.', field: 'chopScoring' }
@@ -241,7 +246,9 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
 
   // The calendar must still reach a champion with the patched end week, chops a week and endgame
   // (lib/guillotine/calendarFit.ts). Checked against the league's chop schedule and team count.
-  if (patch.eliminationEndWeek !== undefined || patch.teamsPerChop !== undefined || patch.endgame !== undefined || patch.periodWeeks !== undefined) {
+  // A Wipeout league eliminates nobody, so there is no field to shrink and nothing for the calendar to fit.
+  const wipeoutAfter = (patch.mode ?? current.rules.mode) === 'wipeout'
+  if (!wipeoutAfter && (patch.eliminationEndWeek !== undefined || patch.teamsPerChop !== undefined || patch.endgame !== undefined || patch.periodWeeks !== undefined || patch.mode !== undefined)) {
     const nextEndgame = resolveGuillotineEndgame({ settings: { guillotineEndgame: patch.endgame ?? current.rules.endgame } })
     // The count `readGuillotineRules` took above. It reads 0 when that count failed, and then this asks again, so
     // a count that cannot be made still fails the save rather than skipping the check.
@@ -267,7 +274,7 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
     }
   }
 
-  const { endgame, aiRecapAuto, faabOnChop, faabOnChopPercent, bestBall, periodWeeks, chopListOrder, freeAgencyFromWeek, tradesAllowed, tradesCloseAtTeamsLeft, chopScoring, byeDay, redemption, ...configPatch } = patch
+  const { endgame, aiRecapAuto, faabOnChop, faabOnChopPercent, bestBall, periodWeeks, chopListOrder, freeAgencyFromWeek, tradesAllowed, tradesCloseAtTeamsLeft, chopScoring, byeDay, redemption, mode, ...configPatch } = patch
   if (Object.keys(configPatch).length > 0) {
     const row = await prisma.guillotineLeagueConfig.findUnique({ where: { leagueId }, select: { id: true } })
     if (row) {
@@ -299,6 +306,7 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
   const periodChanged = periodWeeks !== undefined && periodWeeks !== current.rules.periodWeeks
   const chopScoringChanged = chopScoring !== undefined && chopScoring !== current.rules.chopScoring
   const byeDayChanged = byeDay !== undefined && byeDay !== current.rules.byeDay
+  const modeChanged = mode !== undefined && mode !== current.rules.mode
   const listOrderChanged = chopListOrder !== undefined && chopListOrder !== current.rules.chopListOrder
   const faabPercentChanged = faabOnChopPercent !== undefined && faabOnChopPercent !== current.rules.faabOnChopPercent
   const freeAgencyChanged = freeAgencyFromWeek !== undefined && freeAgencyFromWeek !== current.rules.freeAgencyFromWeek
@@ -306,7 +314,7 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
   const tradesChanged =
     (tradesAllowed !== undefined && tradesAllowed !== current.rules.tradesAllowed) ||
     (tradesCloseAtTeamsLeft !== undefined && tradesCloseAtTeamsLeft !== current.rules.tradesCloseAtTeamsLeft)
-  if (endgameChanged || recapChanged || faabChanged || faabPercentChanged || bestBallChanged || periodChanged || listOrderChanged || freeAgencyChanged || tradesChanged || chopScoringChanged || byeDayChanged || redemptionChanged) {
+  if (endgameChanged || recapChanged || faabChanged || faabPercentChanged || bestBallChanged || periodChanged || listOrderChanged || freeAgencyChanged || tradesChanged || chopScoringChanged || byeDayChanged || redemptionChanged || modeChanged) {
     // League.settings is shared by every settings writer: take the row lock (as chop rules do).
     const conflict = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM leagues WHERE id = ${leagueId} FOR UPDATE`
@@ -341,6 +349,11 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
       }
       // Stored either way (off is a choice, not the absence of one): ./byeDay.ts.
       if (byeDayChanged && byeDay !== undefined) settings[BYE_DAY_KEY] = byeDaySettingFor(byeDay, 1)
+      // Chop is the default: the key is removed rather than stored (./wipeout.ts).
+      if (modeChanged) {
+        if (mode === 'wipeout') settings[GUILLOTINE_MODE_KEY] = 'wipeout'
+        else delete settings[GUILLOTINE_MODE_KEY]
+      }
       // Off is the default: the key is removed rather than stored (./redemption.ts).
       if (redemptionChanged && redemption) {
         if (redemption.enabled) settings[REDEMPTION_KEY] = { enabled: true, week: redemption.week, lookbackWeeks: redemption.lookbackWeeks, returningTeams: redemption.returningTeams, pickSeconds: redemption.pickSeconds }
@@ -361,6 +374,10 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
       return false
     })
     if (conflict) return { ok: false, status: 409, error: FAAB_RULES_CONFLICT_MESSAGE, field: 'faabOnChop' }
+    // Wipeout runs waivers every day, so a wiped team can rebuild before its next lineup lock (./wipeout.ts).
+    if (modeChanged && mode === 'wipeout') {
+      await prisma.leagueWaiverSettings.updateMany({ where: { leagueId }, data: { processingDays: [...DAILY_WAIVER_DAYS] } })
+    }
     // A new line, or trades switched on with few teams left, takes effect now (./guillotineTrades.ts).
     if (tradesChanged) await syncGuillotineTradeClose(leagueId)
   }

@@ -149,13 +149,31 @@ The app appends `AllFantasyiOS/1.1 AFIAP/1` to its User-Agent (1.0 builds sent
   server `lib/auth/appleNativeSignIn.ts`). A build gets it only when
   `ios-testflight.yml` runs with **`sign_in_with_apple` ticked** — the App ID
   `ai.allfantasy.app` has the capability enabled; an unticked build has no button
-  rather than a broken one. The Google/Facebook/X/Discord/Spotify buttons stay
-  hidden in the app (Google refuses sign-in inside embedded WebViews anyway), and
-  email/password sign-in remains, which the demo account uses. Verified on a real
+  rather than a broken one. The WEB social grid (Google/Facebook/X/Discord/Spotify) stays
+  hidden in the app (Google refuses sign-in inside embedded WebViews anyway; native Google
+  is below), and email/password sign-in remains, which the demo account uses. Verified on a real
   iPhone 2026-11-23: an account created with Continue with Apple on build 20.
   ⚠ Every new build must keep `sign_in_with_apple` ticked (with `push_notifications`,
   `universal_links`, `career_widget`, `notification_images` and, from 1.3, `passkeys`) —
   a build without it silently drops the button, and the review notes below say it exists.
+- **Sign in with Google (next build after 2026-12-02).** Half of new accounts are made with
+  Google on the website, and their password is random, so before this they could not get into
+  the app. A white "Continue with Google" button now sits beside the Apple one on /login and
+  /signup, rendered only when the app carries the `google-signin` handler
+  (`ios-app/ios/App/App/GoogleSignInHandler.swift`; page side
+  `components/auth/GoogleNativeSignInButton.tsx`; server `lib/auth/googleNativeSignIn.ts`,
+  provider `google-native`). Google's page opens in the system sign-in sheet
+  (ASWebAuthenticationSession — Google refuses the embedded WebView, and the sheet is what its
+  native-app policy asks for), OAuth code + PKCE against an **iOS** OAuth client, and the server
+  verifies Google's ID token (signature, `aud` = that client, issuer, age, nonce, verified email)
+  before linking exactly as the web Google button does — same account. No entitlement and no
+  Info.plist URL scheme: the sheet catches the redirect itself. A build gets it only when
+  `ios-testflight.yml` runs with **`google_sign_in` ticked**, which reads the repository variable
+  `GOOGLE_IOS_CLIENT_ID` into Info.plist `AFGoogleIOSClientID` and **refuses to run without
+  `sign_in_with_apple`** (4.8). The app also registers the Google handler only inside the Apple
+  block, and the page shows Google only when the Apple handler is there too. Railway needs the
+  same `GOOGLE_IOS_CLIENT_ID` on `allfantasy-v2-main`, or every Google sign-in in the app is
+  refused. Facebook/X/Discord/Spotify stay hidden in the app.
 - **Face ID passkeys (from 1.3).** The `passkeys` input adds
   `webcredentials:www.allfantasy.ai` to Associated Domains and the `AFPasskeys` switch
   `AppBridgeViewController` reads to register `PasskeyHandler.swift`; it refuses to run

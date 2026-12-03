@@ -244,6 +244,8 @@ type Shared = {
   byeDay?: { date: string; awardAt: string } | null
   /** The chop ranks roto totals (./rotoChop.ts): the scores are roto points, and the copy says so. */
   roto?: boolean
+  /** Wipeout: the bottom teams lose their rosters but stay in (./wipeout.ts). */
+  wipeout?: boolean
   /** Players play several games a week (./sportConfig.ts `dailyGames`): games left is a race of its own. */
   dailyGames?: boolean
   receipt?: ChopReceipt | null
@@ -346,7 +348,15 @@ function finish(s: Shared): SurvivalBoard {
   }
 
   const alive = best.length
-  const chopWord = s.chopCount === 0 ? 'No chop this week' : s.chopCount > 1 ? `${s.chopCount} teams get chopped this week` : s.roto ? 'The lowest roto total gets chopped' : 'The lowest score gets chopped'
+  const chopWord = s.wipeout
+    ? s.chopCount === 0
+      ? 'No roster wipe this week'
+      : s.chopCount > 1
+        ? `${s.chopCount} teams lose their rosters this week`
+        : s.roto
+          ? 'The lowest roto total loses its roster'
+          : 'The lowest team loses its roster'
+    : s.chopCount === 0 ? 'No chop this week' : s.chopCount > 1 ? `${s.chopCount} teams get chopped this week` : s.roto ? 'The lowest roto total gets chopped' : 'The lowest score gets chopped'
   const wk = s.week != null ? `Week ${s.week}` : 'This week'
   let headline: string
   let detail: string
@@ -497,7 +507,7 @@ export type NativeBoardSummary = {
    * The summary's `config`: the first chop week (with `calendarWeek`, whether the week being played counts), and
    * the league's list order (./chopListOrder.ts; absent = the default).
    */
-  config?: { eliminationStartWeek?: number | null; chopListOrder?: ChopListOrder | null; chopScoring?: string | null; teamsPerChop?: number | null; dailyGames?: boolean | null } | null
+  config?: { eliminationStartWeek?: number | null; chopListOrder?: ChopListOrder | null; chopScoring?: string | null; teamsPerChop?: number | null; dailyGames?: boolean | null; mode?: string | null } | null
   /** How many teams this week chops, whether or not anyone has scored (the summary's `chopPlan`). */
   chopPlan?: { week: number; chopCount: number } | null
   /** Each chopped team's last words (the summary's `lastWords`, ./lastWordsStore.ts). */
@@ -543,6 +553,7 @@ export function boardFromNativeSummary(summary: NativeBoardSummary, opts: { orde
         : null,
     byeDay: summary.byeDay ?? null,
     roto: summary.config?.chopScoring === 'roto',
+    wipeout: summary.config?.mode === 'wipeout',
     dailyGames: summary.config?.dailyGames === true,
   })
 }
