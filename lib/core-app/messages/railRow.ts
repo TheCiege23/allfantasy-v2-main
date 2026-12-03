@@ -89,6 +89,9 @@ export const railRowMessages = defineMessages({
     /* The favorites section at the top of the list (pinned leagues). */
     favoritesHeading: 'Favorites',
     favoritesShort: 'Favorites',
+    /* The "Needs you" section at the very top: leagues with a lineup to fix or an offer waiting. */
+    needsHeading: 'Needs you',
+    needsShort: 'Needs you',
     sectionToggleAria: (name: string, count: number, folded: boolean) =>
       `${name}, ${count} ${count === 1 ? 'league' : 'leagues'} — ${folded ? 'show' : 'hide'}`,
     /* Filter chips above the list. */
@@ -178,6 +181,8 @@ export const railRowMessages = defineMessages({
     unreadAria: (count) => `, ${count} ${count === '1' ? 'mensaje' : 'mensajes'} de chat sin leer`,
     favoritesHeading: 'Favoritas',
     favoritesShort: 'Favoritas',
+    needsHeading: 'Te necesitan',
+    needsShort: 'Te necesitan',
     sectionToggleAria: (name, count, folded) =>
       `${name}, ${count} ${count === 1 ? 'liga' : 'ligas'} — ${folded ? 'mostrar' : 'ocultar'}`,
     filterGroupAria: 'Filtrar ligas',

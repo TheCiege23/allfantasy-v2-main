@@ -196,7 +196,8 @@ describe('filter chips', () => {
     const chips = Array.from(c.querySelectorAll('.af-rail-filter')).map((b) => b.getAttribute('data-filter'))
     expect(chips).toEqual(['all', 'commissioner', 'needs'])
     fireEvent.click(c.querySelector('.af-rail-filter[data-filter="needs"]')!)
-    expect(order(c)).toEqual(['# NBA', 'b3'])
+    // Since 2026-12-03 a league that needs you sits in the "Needs you" block, not under its sport.
+    expect(order(c)).toEqual(['# needs', 'b3'])
     fireEvent.click(c.querySelector('.af-rail-filter[data-filter="commissioner"]')!)
     expect(order(c)).toEqual(['# NFL', 'f1'])
   })

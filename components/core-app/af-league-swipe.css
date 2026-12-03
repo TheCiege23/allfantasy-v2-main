@@ -91,3 +91,31 @@
     transform: none;
   }
 }
+
+/* The pager's middle opens the full league list (2026-12-03); a red count says how many need you. */
+.af-lswipe-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  border: 1px solid var(--line2);
+  cursor: pointer;
+  font-family: inherit;
+}
+.af-lswipe-all > span[aria-hidden]:first-child {
+  color: var(--accent);
+  font-size: 12px;
+}
+.af-lswipe-needs {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 800;
+  color: #fff;
+  background: var(--bad);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--bad) 70%, transparent);
+}

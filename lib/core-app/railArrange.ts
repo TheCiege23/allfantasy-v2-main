@@ -13,6 +13,13 @@ import { leagueSportSections, type LeagueSportSection } from './leagueSports'
 /** The section key the favorites block uses. Never a sport key (those are upper-case codes or null). */
 export const FAVORITES_SECTION = 'favorites'
 
+/**
+ * The section key of the "Needs you" block: every league with something to fix (an empty or ruled-out
+ * starter, an offer waiting), above favorites and sports (owner, 2026-12-03). With many leagues the
+ * alerts elsewhere stop at the top five; this block shows all of them, so none is out of sight.
+ */
+export const NEEDS_SECTION = 'needs'
+
 export type RailFilter = 'all' | 'live' | 'commissioner' | 'needs'
 export const RAIL_FILTERS: readonly RailFilter[] = ['all', 'live', 'commissioner', 'needs']
 
@@ -22,17 +29,26 @@ export const RAIL_FILTER_MIN_LEAGUES = 6
 export type RailRowFacts = { live: boolean; commissioner: boolean; needs: boolean }
 
 /**
- * Favorites first, in the account's own order, then one section per sport. A hub (a connected
- * group drawn as one card) is never pinned on its own and stays in its sport.
+ * "Needs you" first, then favorites, both in the account's own order, then one section per sport.
+ * A league sits in exactly one section: one that needs you leaves its favorites or sport block while
+ * it does, and goes back on its own once it is fixed. A hub (a connected group drawn as one card) is
+ * never pulled out on its own and stays in its sport.
  */
 export function railSections<T extends { id: string; sport?: string | null; hub?: unknown }>(
   rows: readonly T[],
   favoriteIds: ReadonlySet<string>,
+  needsIds: ReadonlySet<string> = new Set(),
 ): Array<LeagueSportSection<T>> {
-  const favorites = rows.filter((r) => !r.hub && favoriteIds.has(r.id))
-  const rest = favorites.length ? rows.filter((r) => r.hub || !favoriteIds.has(r.id)) : [...rows]
+  const needs = rows.filter((r) => !r.hub && needsIds.has(r.id))
+  const afterNeeds = needs.length ? rows.filter((r) => r.hub || !needsIds.has(r.id)) : [...rows]
+  const favorites = afterNeeds.filter((r) => !r.hub && favoriteIds.has(r.id))
+  const rest = favorites.length ? afterNeeds.filter((r) => r.hub || !favoriteIds.has(r.id)) : afterNeeds
   const sports = leagueSportSections(rest)
-  return favorites.length ? [{ key: FAVORITES_SECTION, rows: favorites }, ...sports] : sports
+  return [
+    ...(needs.length ? [{ key: NEEDS_SECTION, rows: needs }] : []),
+    ...(favorites.length ? [{ key: FAVORITES_SECTION, rows: favorites }] : []),
+    ...sports,
+  ]
 }
 
 /** Does a row pass the filter? A hub card has no single league's facts, so only "all" keeps it. */

@@ -62,6 +62,9 @@ export const coreTriageMessages = defineMessages({
 
     // LeagueSwipe
     swipeAria: 'Switch league',
+    /* The pager's middle: opens the full league list (swipe right does the same). */
+    allLeaguesAria: (needs: number) => `All leagues${needs ? `, ${needs} need you` : ''}`,
+    allLeaguesPeek: 'All leagues',
 
     // LineupVerification
     verifySection: 'Lineup verification',
@@ -148,6 +151,8 @@ export const coreTriageMessages = defineMessages({
     infoTipClose: 'Cerrar',
 
     swipeAria: 'Cambiar de liga',
+    allLeaguesAria: (needs) => `Todas las ligas${needs ? `, ${needs} te necesitan` : ''}`,
+    allLeaguesPeek: 'Todas las ligas',
 
     verifySection: 'Verificación de la alineación',
     verifyWeek: 'Semana',

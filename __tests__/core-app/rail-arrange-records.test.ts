@@ -5,6 +5,7 @@ import {
   passesRailFilter,
   railFilterCounts,
   railSections,
+  NEEDS_SECTION,
   reorderWithinSection,
   toggleFavorite,
 } from '@/lib/core-app/railArrange'
@@ -31,6 +32,27 @@ describe('railSections — favorites on top, then by sport', () => {
   it('no favorites, no favorites section; a hub is never pinned on its own', () => {
     expect(railSections(rows, new Set()).map((s) => s.key)).toEqual(['NFL', 'NBA'])
     expect(railSections(rows, new Set(['h'])).map((s) => s.key)).toEqual(['NFL', 'NBA'])
+  })
+})
+
+describe('railSections — "Needs you" heads the list (2026-12-03)', () => {
+  it('every league that needs you comes first, once, above favorites and sports', () => {
+    const out = railSections(rows, new Set(['d', 'a']), new Set(['d', 'b']))
+    expect(out.map((s) => [s.key, s.rows.map((r) => r.id)])).toEqual([
+      [NEEDS_SECTION, ['b', 'd']],
+      [FAVORITES_SECTION, ['a']],
+      ['NFL', ['c', 'h']],
+    ])
+    // Each league sits in exactly one section.
+    const ids = out.flatMap((s) => s.rows.map((r) => r.id))
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  it('nothing to fix, no "Needs you" block; a hub never leaves its sport', () => {
+    expect(railSections(rows, new Set(), new Set()).map((s) => s.key)).toEqual(['NFL', 'NBA'])
+    expect(railSections(rows, new Set(), new Set(['h'])).map((s) => s.key)).toEqual(['NFL', 'NBA'])
+    // An id the rail does not show draws no empty block.
+    expect(railSections(rows, new Set(), new Set(['zz'])).map((s) => s.key)).toEqual(['NFL', 'NBA'])
   })
 })
 
