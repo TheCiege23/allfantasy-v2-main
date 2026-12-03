@@ -495,9 +495,15 @@ export function MyLeaguesV4({
               Create a league
             </Link>
             {counts.live === 0 ? (
-              <Link href={importHref} className="af-ml-btn">
-                {copy('Import a league')}
-              </Link>
+              <>
+                <Link href={importHref} className="af-ml-btn">
+                  {copy('Import a league')}
+                </Link>
+                {/* No league yet: a free public chopped league that fills and starts by itself. */}
+                <Link href="/find-league#open-chopped" className="af-ml-btn af-ml-btn--ghost" data-testid="my-leagues-join-chopped">
+                  Join a chopped league
+                </Link>
+              </>
             ) : (
               <button
                 type="button"
