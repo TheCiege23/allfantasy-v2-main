@@ -36,6 +36,7 @@ const RULES: GuillotineRules = {
   tradesAllowed: false,
   tradesCloseAtTeamsLeft: null,
   redemption: { enabled: false, week: null, lookbackWeeks: 3 },
+  chopAuction: { enabled: false, minutesPerPlayer: 2, startDelayMinutes: 0 },
 }
 
 const LAYOUT = { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, K: 1, DEF: 1, BN: 6, IR: 1 }

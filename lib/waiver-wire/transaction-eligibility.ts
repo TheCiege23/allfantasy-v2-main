@@ -3,6 +3,7 @@
  * Integrates roster legality engine, size limits, FAAB min bid, and undroppable list.
  */
 
+import { assertNotInChopAuction } from '@/lib/guillotine/chopAuctionHold'
 import { prisma } from '@/lib/prisma'
 import { activeFaLockWindow, faLockMessage, readWaiverExtras } from '@/lib/waivers/waiverExtras'
 import { evaluateLegalityForProjectedRoster } from '@/lib/roster-legality/loadLegalityEvaluationContext'
@@ -253,6 +254,9 @@ async function checkWaiverEligibility(input: WaiverClaimEligibilityInput, projec
   if (takenBy) {
     throw new Error('This player is already on another roster in this league.')
   }
+  // A Guilly chop-night auction holds its players off waivers and free agency while it runs
+  // (lib/guillotine/chopAuctionHold.ts): the auction room is the only way to get them until their turn ends.
+  await assertNotInChopAuction(leagueId, addId, league.settings)
   // NHL dynasty: a `fantrax:<id>` prospect must be on the stored Fantrax universe; elsewhere it is
   // refused. Every other id in every other league returns untouched (lib/waiver-wire/nhlProspectFreeAgency.ts).
   await assertNhlProspectFreeAgencyAdd(

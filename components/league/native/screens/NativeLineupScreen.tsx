@@ -38,6 +38,8 @@ import { fmt1, formatRecord, optimalLineupListsRespectingLocks, ordinal, project
 import { slotCategory } from '@/lib/league-runtime/redraftSlotType'
 import type { DailyLineupDay, DailyLineupView } from '@/lib/redraft/dailyLineupView'
 import { lockRowLabel } from '@/lib/league/native/lockRowLabel'
+import { isGuillotineAtmosphereLeague } from '@/lib/guillotine/guillotineAtmosphere'
+import { planSafeLineup } from '@/lib/guillotine/safeLineup'
 import { Card, InjuryFlag, PosPill, ScreenHead, Segmented, OpponentRankChip, PlayerAvatar, PlayerNameButton, WeatherChip, useNativePlayerCard } from './NativeScreenParts'
 import { WeekByPlayerCard, WeekStripCells, WeekStripHead } from './WeekByPlayerCard'
 import { GoalieStartChip, useGoalieStarts } from './GoalieStartChip'
@@ -67,6 +69,8 @@ import { RedraftBadge, RedraftScreen, useRedraftScreen } from './RedraftScreenPa
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { usesDynastyBackground } from '@/lib/league-media/dynastyBackground'
 import { isRookieByExperience, taxiSeasonOf } from '@/lib/dynasty-core/dynastyDetails'
+import { GuillotineTonightCard, useGuillyTonight } from '@/components/guillotine/GuillotineTonightCard'
+import { isNativeGuillotineLeague } from '@/lib/guillotine/nativeGuillotineScreens'
 import '@/components/dynasty/dynasty-details.css'
 
 /**
@@ -85,6 +89,11 @@ import '@/components/dynasty/dynasty-details.css'
  * the bench leaves his slot empty; IR takes only an IR-eligible designation under the league's flags.
  * Each saved starter carries his slot index (lib/league/lineupSlotPositions.ts), so the empty slot is
  * still where he left it after a reload.
+ *
+ * Guilly leagues only (2026-12-03): "Safe lineup" beside Optimize. In a chopped league avoiding last place matters
+ * more than the most points, so it proposes the lineup with the highest FLOOR (lib/guillotine/safeLineup.ts — the
+ * same lock-respecting optimiser, scored on projection less a position and injury volatility penalty). It shows the
+ * swaps first and applies them through the same `save` as every other move; nothing new writes a lineup.
  */
 type DbRoster = {
   source?: string
@@ -274,7 +283,7 @@ function untilLabel(ms: number): string {
 export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: UserLeague; userTeam: LeagueTeam | null; onSelectTab: (id: string) => void }) {
   const [data, setData] = useState<DbRoster | null>(null)
   const [lists, setLists] = useState<RosterLineupLists | null>(null)
-  const { t, tInterpolate } = useOptionalLanguage()
+  const { t, tInterpolate, language } = useOptionalLanguage()
   const dynasty = usesDynastyBackground(league)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -415,6 +424,9 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
   const players: DisplayPlayerMap = useMemo(() => buildDisplayPlayerMap(data?.nativePlayerFallback, data?.unifiedRoster ?? []), [data])
   // Redraft (lib/league-media/redraftIdentity.ts): sport position chips and the bye / off-day badge.
   const rd = useRedraftScreen(league)
+  // A Guilly league with daily lineups: "What you need tonight" on game days (lib/guillotine/tonightNeed.ts). The
+  // server answers null on a day with no games, so the card is simply absent then.
+  const guillyTonight = useGuillyTonight(league.id, isNativeGuillotineLeague(league) && Boolean(data?.dailyLineups))
   // Daily leagues: players whose team has no game on the day shown — only when the day's schedule was read.
   const offDay = useMemo(() => (rd && data?.dailyLineups ? dailyOffDayIds(data.unifiedRoster as Array<{ id: string; periodOpponent?: string | null }> | undefined) : new Set<string>()), [rd, data])
   const slots = useMemo(() => data?.starterSlots ?? [], [data])
@@ -682,6 +694,13 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
     ) : null
 
   const optimal = useMemo(() => (lists && editable ? optimalLineupListsRespectingLocks(slots, lists, players, locked) : null), [lists, editable, slots, players, locked])
+  // Guilly: the safest legal lineup (lib/guillotine/safeLineup.ts). Never in a best ball league, which sets nothing.
+  const guilly = isGuillotineAtmosphereLeague(league) && !league.bestBallMode
+  const safePlan = useMemo(
+    () => (guilly && lists && editable ? planSafeLineup({ slots, lists, players, isLocked: locked, offDay }) : null),
+    [guilly, lists, editable, slots, players, locked, offDay],
+  )
+  const [safeOpen, setSafeOpen] = useState(false)
 
   // Keep the device's offline copy current. Only the live lineup is saved — a past or future day in a
   // daily league is a view of another day, not what the reader would want to see with no signal.
@@ -1110,10 +1129,57 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
                   ✓ Lineup is optimal
                 </span>
               )}
+              {guilly && lists && editable ? (
+                <button
+                  type="button"
+                  className="nls-btn"
+                  data-size="sm"
+                  aria-expanded={safeOpen}
+                  disabled={!safePlan || saving}
+                  title={safePlan ? 'Start the lineup with the highest floor: the safest way to stay off the bottom' : 'Your lineup already has the highest floor'}
+                  onClick={() => setSafeOpen((o) => !o)}
+                  data-testid="lineup-safe-button"
+                >
+                  {safePlan ? 'Safe lineup' : '✓ Lineup is safest'}
+                </button>
+              ) : null}
             </>
           )
         }
       />
+
+      {!predraft ? <GuillotineTonightCard need={guillyTonight} lang={language} variant="lineup" /> : null}
+      {safeOpen && safePlan && !predraft ? (
+        <div className="nls-card" data-tone="accent" role="region" aria-label="Safe lineup" data-testid="lineup-safe-preview">
+          <p>
+            Play it safe: the lineup with the highest floor, so a bad week is less likely to be the bottom score. Floor{' '}
+            {fmt1(safePlan.floorBefore)} → {fmt1(safePlan.floorAfter)}; projected {fmt1(safePlan.projectedBefore)} → {fmt1(safePlan.projectedAfter)}.
+          </p>
+          <ul style={{ margin: '12px 0 0', paddingLeft: 18 }}>
+            {safePlan.swaps.map((sw) => (
+              <li key={sw.slotIndex} data-testid={`lineup-safe-swap-${sw.slotIndex}`}>
+                <b>{sw.slotLabel}</b>: {sw.outId ? players[sw.outId]?.name ?? 'Player' : 'Empty'} → {sw.inId ? players[sw.inId]?.name ?? 'Player' : 'Empty'}{' '}
+                <span className="nls-player-pos">(floor {fmt1(sw.outFloor)} → {fmt1(sw.inFloor)})</span>
+              </li>
+            ))}
+          </ul>
+          <div className="nls-actions" style={{ marginTop: 16 }}>
+            <button
+              type="button"
+              className="nls-btn"
+              data-variant="primary"
+              disabled={saving}
+              onClick={() => void save(safePlan.next).then((ok) => ok && setSafeOpen(false))}
+              data-testid="lineup-safe-apply"
+            >
+              Apply safe lineup
+            </button>
+            <button type="button" className="nls-btn" onClick={() => setSafeOpen(false)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {predraft ? (
         <div className="nls-card" data-testid="lineup-predraft">
