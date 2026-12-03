@@ -3,9 +3,12 @@ import { randomUUID } from 'node:crypto'
 import { Prisma } from '@prisma/client'
 import { resolveSGChallenge } from './seasonRules'
 import { buildSGSchedule } from './config'
-import type { SGConfig, SGTeam, SGMatchup } from './types'
+import type { SGChallengeKind, SGConfig, SGTeam, SGMatchup } from './types'
 
-export type SGChallengeReceipt = { kind: 'tribe_blowout_faab' | 'highest_score_idol' | 'highest_score_swap'; rosterIds: string[];
+/** Rewards paid in FAAB; the others award a power. */
+const FAAB_REWARDS: ReadonlySet<SGChallengeKind> = new Set(['tribe_blowout_faab', 'tribe_top_scorer_faab'])
+
+export type SGChallengeReceipt = { kind: SGChallengeKind; rosterIds: string[];
   amount: number; powerId?: string }
 
 /** Idempotency belongs to the enclosing revision-checked chop transaction and its receipt. */
@@ -16,7 +19,7 @@ export async function settleSGChallenge(tx: Prisma.TransactionClient, leagueId: 
   const result = resolveSGChallenge(challenge, teams, matchups, tieWinnerId)
   if (previous && previous.kind === result.kind && previous.amount === result.amount &&
       [...previous.rosterIds].sort().join('\0') === [...result.rosterIds].sort().join('\0')) return previous
-  if (previous?.kind === 'tribe_blowout_faab') {
+  if (previous && FAAB_REWARDS.has(previous.kind)) {
     for (const rosterId of previous.rosterIds) {
       const roster = await tx.roster.findUniqueOrThrow({ where: { id: rosterId }, select: { redraftRosterId: true } })
       const debit = await tx.roster.updateMany({ where: { id: rosterId, faabRemaining: { gte: previous.amount } },
@@ -33,7 +36,7 @@ export async function settleSGChallenge(tx: Prisma.TransactionClient, leagueId: 
       data: { status: 'expired' } })
     if (removed.count !== 1) throw new Error('The corrected reward idol was already played; commissioner reconciliation is required.')
   }
-  if (result.kind === 'tribe_blowout_faab') {
+  if (FAAB_REWARDS.has(result.kind)) {
     for (const rosterId of result.rosterIds) {
       const roster = await tx.roster.findUniqueOrThrow({ where: { id: rosterId }, select: { redraftRosterId: true } })
       await tx.roster.update({ where: { id: rosterId }, data: { faabRemaining: { increment: result.amount } } })

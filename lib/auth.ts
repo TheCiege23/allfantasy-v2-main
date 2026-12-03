@@ -384,6 +384,26 @@ const providers: NextAuthOptions["providers"] = [
     },
   }),
   /*
+   * Sign in with Google from the iOS app (lib/auth/googleNativeSignIn). Google refuses OAuth in
+   * the app's WebView, so the app runs Google's page in the system sign-in sheet and hands back
+   * Google's signed ID token. This verifies it (our iOS client id, this page's nonce, a verified
+   * email) and links exactly as the web Google callback does, so an account made with Google on
+   * the website is the same account in the app. Refuses everything while GOOGLE_IOS_CLIENT_ID is
+   * unset.
+   */
+  CredentialsProvider({
+    id: "google-native",
+    name: "Sign in with Google (app)",
+    credentials: {
+      idToken: { label: "ID token", type: "text" },
+      nonce: { label: "Nonce", type: "text" },
+    },
+    async authorize(credentials) {
+      const { authorizeGoogleNative } = await import("@/lib/auth/googleNativeSignIn");
+      return authorizeGoogleNative(credentials as Record<string, unknown> | undefined);
+    },
+  }),
+  /*
    * Sign in with a passkey — Face ID, Touch ID, a fingerprint, Windows Hello. `response` is the
    * browser's signed answer to a challenge from /api/auth/passkey/signin/options; it is checked
    * against the public key saved when the person added the passkey (lib/auth/passkeys.ts).
