@@ -19,10 +19,11 @@ export type AuctionTeamLine = {
 
 /**
  * Budget, max bid and open spots per team, in nomination order. Max bid is the server's own rule
- * (`getAuctionMaxBid`): keep the minimum bid in reserve for every open spot after this one.
+ * (`getAuctionMaxBid`): keep the minimum bid in reserve for every open spot after this one. A team's
+ * auction keepers count as filled spots, as they do on the server.
  */
 export function buildAuctionTeamLines(input: {
-  auction: Pick<AuctionSessionSnapshot, 'nominationOrder' | 'budgets' | 'budgetPerTeam'>
+  auction: Pick<AuctionSessionSnapshot, 'nominationOrder' | 'budgets' | 'budgetPerTeam'> & Partial<Pick<AuctionSessionSnapshot, 'keeperSpots'>>
   rosterSize?: number | null
   picks?: Pick<DraftPickSnapshot, 'rosterId' | 'playerName'>[] | null
   minimumBid?: number
@@ -31,6 +32,10 @@ export function buildAuctionTeamLines(input: {
   for (const pick of input.picks ?? []) {
     if (!pick.playerName?.trim()) continue
     filled.set(pick.rosterId, (filled.get(pick.rosterId) ?? 0) + 1)
+  }
+  // An auction keeper holds no pick but fills a roster spot (lib/keeper/auctionKeeperCost.ts).
+  for (const [rosterId, kept] of Object.entries(input.auction.keeperSpots ?? {})) {
+    if (kept > 0) filled.set(rosterId, (filled.get(rosterId) ?? 0) + kept)
   }
   const total = input.auction.budgetPerTeam > 0 ? input.auction.budgetPerTeam : 1
   return input.auction.nominationOrder.map((entry) => {
