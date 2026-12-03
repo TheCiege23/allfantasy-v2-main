@@ -46,6 +46,11 @@ on:
         type: boolean
         required: false
         default: false
+      google_sign_in:
+        description: "Ship native Sign in with Google (people who signed up with Google on the website can sign in; the page shows the button only in a build with it). Reads GOOGLE_IOS_CLIENT_ID (repository variable, or a secret of that name): the iOS OAuth client from Google Cloud Console. Needs sign_in_with_apple ticked too: guideline 4.8."
+        type: boolean
+        required: false
+        default: false
       passkeys:
         description: "Ship Face ID passkeys (sign in with the same passkeys as www.allfantasy.ai; the page shows Face ID only in a build with it). Adds webcredentials:www.allfantasy.ai to Associated Domains, so it needs universal_links ticked too."
         type: boolean
@@ -168,7 +173,7 @@ jobs:
       # shipped only when its input is ticked: a push-only run must not start carrying
       # associated-domains (added 2026-09-29) and fail on a capability nobody enabled.
       - name: Embed requested entitlements in the archive
-        if: ${{ inputs.push_notifications || inputs.universal_links || inputs.career_widget || inputs.notification_images || inputs.sign_in_with_apple || inputs.passkeys }}
+        if: ${{ inputs.push_notifications || inputs.universal_links || inputs.career_widget || inputs.notification_images || inputs.sign_in_with_apple || inputs.passkeys || inputs.google_sign_in }}
         env:
           PUSH: ${{ inputs.push_notifications }}
           LINKS: ${{ inputs.universal_links }}
@@ -176,6 +181,10 @@ jobs:
           IMAGES: ${{ inputs.notification_images }}
           SIWA: ${{ inputs.sign_in_with_apple }}
           PASSKEYS: ${{ inputs.passkeys }}
+          GOOGLE: ${{ inputs.google_sign_in }}
+          # A repository VARIABLE is the intended home (the id is public, it ships in the app), but a
+          # SECRET of the same name is accepted too: that is where it was first saved (2026-12-02).
+          GOOGLE_IOS_CLIENT_ID: ${{ vars.GOOGLE_IOS_CLIENT_ID || secrets.GOOGLE_IOS_CLIENT_ID }}
         run: |
           app="$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app"
           ent="$RUNNER_TEMP/App.entitlements"
@@ -200,6 +209,19 @@ jobs:
             /usr/libexec/PlistBuddy -c "Add :com.apple.developer.applesignin array" "$ent"
             /usr/libexec/PlistBuddy -c "Add :com.apple.developer.applesignin:0 string Default" "$ent"
             /usr/libexec/PlistBuddy -c "Add :AFSignInWithApple bool true" "$app/Info.plist" 2>/dev/null               || /usr/libexec/PlistBuddy -c "Set :AFSignInWithApple true" "$app/Info.plist"
+          fi
+          if [ "$GOOGLE" = "true" ]; then
+            # No entitlement: Google sign-in runs in ASWebAuthenticationSession, which needs none and
+            # no URL scheme in Info.plist. What the app needs is our iOS OAuth client id, which
+            # AppBridgeViewController reads to register GoogleSignInHandler — and only inside the
+            # Apple block, so guideline 4.8 holds. Refuse a build that would silently drop it.
+            if [ "$SIWA" != "true" ]; then
+              echo "::error::google_sign_in needs sign_in_with_apple ticked too (App Store guideline 4.8)."; exit 1
+            fi
+            if ! [[ "$GOOGLE_IOS_CLIENT_ID" =~ ^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$ ]]; then
+              echo "::error::google_sign_in was requested but GOOGLE_IOS_CLIENT_ID (repository variable or secret) is missing or is not an OAuth client id (NNN-xxx.apps.googleusercontent.com)."; exit 1
+            fi
+            /usr/libexec/PlistBuddy -c "Add :AFGoogleIOSClientID string $GOOGLE_IOS_CLIENT_ID" "$app/Info.plist" 2>/dev/null               || /usr/libexec/PlistBuddy -c "Set :AFGoogleIOSClientID $GOOGLE_IOS_CLIENT_ID" "$app/Info.plist"
           fi
           if [ "$PASSKEYS" = "true" ]; then
             # webcredentials rides the associated-domains entitlement universal_links ships, so a
@@ -254,6 +276,7 @@ jobs:
           IMAGES: ${{ inputs.notification_images }}
           SIWA: ${{ inputs.sign_in_with_apple }}
           PASSKEYS: ${{ inputs.passkeys }}
+          GOOGLE: ${{ inputs.google_sign_in }}
         run: |
           run_export() {
             cat > "$RUNNER_TEMP/ExportOptions-$1.plist" <<PLIST
@@ -312,6 +335,13 @@ jobs:
             fi
             if [ "$(/usr/libexec/PlistBuddy -c "Print :AFPasskeys" "$RUNNER_TEMP/ipa/Payload/App.app/Info.plist" 2>/dev/null)" != "true" ]; then
               echo "::error::passkeys was requested but the signed build's Info.plist has no AFPasskeys switch, so the app would never offer Face ID."
+              exit 1
+            fi
+          fi
+          if [ "$GOOGLE" = "true" ]; then
+            gid="$(/usr/libexec/PlistBuddy -c "Print :AFGoogleIOSClientID" "$RUNNER_TEMP/ipa/Payload/App.app/Info.plist" 2>/dev/null || true)"
+            if [ -z "$gid" ]; then
+              echo "::error::google_sign_in was requested but the signed build's Info.plist has no AFGoogleIOSClientID, so the app would never offer Google."
               exit 1
             fi
           fi

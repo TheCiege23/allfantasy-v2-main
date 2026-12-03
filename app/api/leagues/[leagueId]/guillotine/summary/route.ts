@@ -19,6 +19,7 @@
  * `POST { action: 'undo_chop', week, chopInstead? }` undoes it. Commissioner only.
  */
 
+import { readGuillotineMode, wipeoutPeriodIndex, wipesForPeriod } from '@/lib/guillotine/wipeout'
 import { assertCommissionerAccess, canCommissionerAct } from '@/lib/league/commissionerAccess'
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
@@ -201,6 +202,18 @@ export async function GET(
     ? await guillotineByeDayKey({ leagueId, sport: leagueRow.sport, settings: leagueSettings, season: leagueRow.season, week: calendarWeek }).catch(() => null)
     : null
   const periodWeeks = readPeriodWeeks(leagueSettings)
+  // Wipeout (lib/guillotine/wipeout.ts): no team leaves, and the bottom N lose their rosters, N growing each period.
+  const mode = readGuillotineMode(leagueSettings)
+  // The week comes from the live line, else from this week's plan (before anyone scores). Nobody leaves a Wipeout
+  // league, so the field is every team in it.
+  const wipeWeek = watch?.week ?? chopPlan?.week ?? null
+  const wipeCount =
+    mode === 'wipeout' && wipeWeek != null && config
+      ? wipesForPeriod(
+          Math.max(1, wipeoutPeriodIndex(wipeWeek, config.eliminationStartWeek, periodWeeks)),
+          watch?.dangerTiers.length ?? (await countAliveTeams(leagueId).catch(() => 0)) ?? 0,
+        )
+      : null
   // Trades (lib/guillotine/guillotineTrades.ts): shown on the home so a manager knows before making an offer.
   const tradeRules = readGuillotineTrades(leagueSettings)
   const trades = tradeRules.tradesAllowed
@@ -214,8 +227,8 @@ export async function GET(
     // `canRemove`: the commissioner can take one down. The POST checks again; this only draws the button.
     lastWords: lastWords ? { ...lastWords, canRemove: canEditPaidRules !== null } : null,
     ...(watch ? { dangerTiers: watch.dangerTiers } : {}),
-    chopWatch: watch ? { live: true, week: watch.week, chopCount: watch.chopCount, chopLine: watch.chopLine } : null,
-    chopPlan,
+    chopWatch: watch ? { live: true, week: watch.week, chopCount: wipeCount ?? watch.chopCount, chopLine: watch.chopLine } : null,
+    chopPlan: chopPlan && wipeCount != null ? { ...chopPlan, chopCount: wipeCount } : chopPlan,
     myEscapes,
     myRosterId,
     ...(field ? { field } : {}),
@@ -243,6 +256,8 @@ export async function GET(
           chopListOrder: readChopListOrder(leagueSettings),
           // 'roto': the scores on the Chop page are roto totals for the period (lib/guillotine/rotoChop.ts).
           chopScoring: readChopScoring(leagueSettings),
+          // 'wipeout': the bottom teams lose their rosters but stay in (lib/guillotine/wipeout.ts).
+          mode,
           // Best ball: lineups set themselves, so the Chop page offers no "Set lineup" (guillotineBestBall.ts).
           bestBall: readGuillotineBestBall(leagueSettings),
           // A sport whose players play several games a week (lib/guillotine/sportConfig.ts): the Chop page then

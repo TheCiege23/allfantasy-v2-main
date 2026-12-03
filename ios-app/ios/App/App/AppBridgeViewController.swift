@@ -26,6 +26,17 @@ class AppBridgeViewController: CAPBridgeViewController {
                     self?.view.window?.windowScene
                 }
                 webView.configuration.userContentController.add(appleSignIn, name: AppleSignInHandler.messageName)
+
+                // Native Sign in with Google, only in a build that carries our Google iOS client id
+                // (GoogleSignInHandler.swift), and only INSIDE this block: App Store guideline 4.8
+                // requires Sign in with Apple beside any third-party sign-in, so a build without
+                // Apple never offers Google.
+                if let googleClientId = GoogleSignInHandler.clientIdInThisBuild {
+                    let googleSignIn = GoogleSignInHandler(webView: webView, clientId: googleClientId) { [weak self] in
+                        self?.view.window?.windowScene
+                    }
+                    webView.configuration.userContentController.add(googleSignIn, name: GoogleSignInHandler.messageName)
+                }
             }
 
             // Face ID passkeys for www.allfantasy.ai, only in a build signed with

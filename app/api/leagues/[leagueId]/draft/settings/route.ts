@@ -16,7 +16,7 @@ import { prisma } from '@/lib/prisma'
 import { validateDraftRoundsFitRoster } from '@/lib/live-draft-engine/RosterFitValidation'
 import { getDraftVariantSettings, updateDraftVariantSettings } from '@/lib/draft-defaults/DraftVariantSettingsHub'
 import { sanitizeRoundList } from '@/lib/draft-defaults/draftRoundList'
-import { isDraftTypeAllowedOnSettingsTab, leagueSettingsDraftTypeFor } from '@/lib/draft-types/draftTypeRegistry'
+import { draftFormatKeyForLeague, isDraftTypeAllowedOnSettingsTab, leagueSettingsDraftTypeFor } from '@/lib/draft-types/draftTypeRegistry'
 import { CURRENT_TEAMS } from '@/lib/leagues/leagueTeamLifecycle'
 import { validateLeagueSettings } from '@/lib/league-settings-validation'
 import { getDraftOrderModeAndLotteryConfig, setDraftOrderModeAndLotteryConfig } from '@/lib/draft-lottery/lotteryConfigStorage'
@@ -311,7 +311,7 @@ export async function PATCH(
   // the same way they are on the dedicated settings/draft endpoint.
   const leagueForFormat = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { leagueType: true, timezone: true, leagueSize: true },
+    select: { leagueType: true, leagueVariant: true, timezone: true, leagueSize: true },
   })
 
   // AF Commissioner gates: custom pick timers, a manual round count. Resolved once, lazily.
@@ -324,7 +324,7 @@ export async function PATCH(
   let roundsManual: boolean | null = null
   if (typeof body.draft_type === 'string' && body.draft_type.trim().length > 0) {
     const normalizedDraftType = body.draft_type.trim().toLowerCase()
-    if (isDraftTypeAllowedOnSettingsTab(leagueForFormat?.leagueType ?? null, normalizedDraftType)) {
+    if (isDraftTypeAllowedOnSettingsTab(draftFormatKeyForLeague(leagueForFormat), normalizedDraftType)) {
       configPatch.draft_type = normalizedDraftType
     }
   }

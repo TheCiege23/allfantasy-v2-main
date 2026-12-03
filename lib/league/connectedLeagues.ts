@@ -93,7 +93,8 @@ async function tournamentShellGroup(leagueId: string, userId: string): Promise<C
   return {
     kind: 'tournament',
     name: shell.name,
-    hubHref: `/tournament/${encodeURIComponent(shell.id)}`,
+    // A shell tournament's board is /tournament-hub/[id]; /tournament/[id] serves only legacy tournaments and 404s here.
+    hubHref: `/tournament-hub/${encodeURIComponent(shell.id)}`,
     isGroupOwner: owner,
     leagues: rows.map((r) => ({ leagueId: r.leagueId, name: r.name, role: roundLabel, status: r.status, draftAt: iso(r.draftScheduledAt), current: r.leagueId === leagueId })),
     draftSchedule: owner && round ? { kind: 'tournament', tournamentId: shell.id, roundNumber: round.roundNumber } : null,

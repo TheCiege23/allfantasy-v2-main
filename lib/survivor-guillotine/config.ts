@@ -11,7 +11,7 @@ export function parseSGLiveConfig(value: unknown): SGConfig {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('A rules object is required.')
   const input = value as Record<string, unknown>
   const sport = input.sport
-  if (sport !== 'NFL' && sport !== 'NBA') throw new Error('Choose NFL or NBA.')
+  if (!isSGSport(sport)) throw new Error('Choose a Survivor Guilly sport.')
   const base = defaultSGConfig(sport)
   for (const key of Object.keys(base)) if (!(key in input)) throw new Error(`Missing rule: ${key}.`)
   const optional = ['rosterExpansion', 'rewardChallenges', 'gauntletIdolMode', 'championRotation', 'waiverDelayHours']
@@ -40,11 +40,26 @@ export function parseSGLiveConfig(value: unknown): SGConfig {
   return parsed
 }
 
-/** NBA championship period must be selected from the league's actual scoring calendar. */
-export function defaultSGConfig(sport: SGSport = 'NFL', championshipPeriod = 17): SGConfig {
+export const SG_SPORTS: readonly SGSport[] = ['NFL', 'NBA', 'MLB', 'NHL', 'NCAAB', 'SOCCER', 'NCAAF']
+
+/**
+ * The championship period a new season starts from. Seventeen weekly periods fit inside every long season; college
+ * football has about fourteen regular weeks, so its season is shorter and leans on the Gauntlet (measured 2026-12-02:
+ * a 22-team NCAAF league fits as 4 tribal, 6 Gauntlet and 3 merged periods; owner: "add it with the shorter season").
+ */
+export const SG_DEFAULT_CHAMPIONSHIP_PERIOD: Record<SGSport, number> = { NFL: 17, NBA: 17, MLB: 17, NHL: 17, NCAAB: 17, SOCCER: 17, NCAAF: 14 }
+
+export function isSGSport(sport: unknown): sport is SGSport {
+  return (SG_SPORTS as readonly unknown[]).includes(sport)
+}
+
+/** NBA, MLB and NHL championship periods must be selected from the league's actual scoring calendar. */
+export function defaultSGConfig(sport: SGSport = 'NFL', championshipPeriod = SG_DEFAULT_CHAMPIONSHIP_PERIOD[sport] ?? 17): SGConfig {
+  // Twenty-two teams finish with three in 17 periods on a 3-period Gauntlet; in 14 they need a 6-period one.
+  const gauntletPeriods = championshipPeriod === 14 ? 6 : 3
   return {
     sport, teamCount: 22, tribeCount: 2, championshipPeriod,
-    gauntletPeriods: 3, mergedChopPeriods: 3, periodOverrides: {},
+    gauntletPeriods, mergedChopPeriods: 3, periodOverrides: {},
     tribeFormation: 'commissioner', submissionMode: 'first_valid',
     matchupOrder: 'alternating', matchupBatchSize: 3,
     gauntletDraft: 'snake', gauntletCaptains: 'previous_period_top_two',
@@ -68,17 +83,21 @@ export function allStarsSGConfig(): SGConfig {
         { period: 11, slot: 'FLEX', count: 1 }, { period: 14, slot: 'FLEX', count: 1 }] },
     rewardChallenges: [{ period: 5, kind: 'tribe_blowout_faab', amount: 25 },
       { period: 6, kind: 'highest_score_idol', amount: 0 }, { period: 8, kind: 'highest_score_swap', amount: 0 },
-      { period: 9, kind: 'tribe_blowout_faab', amount: 25 }] }
+      { period: 9, kind: 'tribe_blowout_faab', amount: 25 },
+      // The All-Stars Gauntlet's reward challenge: each tribe's top scorer wins $20 FAAB.
+      { period: 12, kind: 'tribe_top_scorer_faab', amount: 20 }] }
 }
 
 /** Counts scoring periods, not calendar weeks. All-Star breaks are explicit overrides. */
 export function buildSGSchedule(config: SGConfig): { periods: SGPeriod[]; errors: string[] } {
   const errors: string[] = validateSGExtensions(config)
-  if (!['NFL', 'NBA'].includes(config.sport)) errors.push('Choose NFL or NBA.')
+  if (!isSGSport(config.sport)) errors.push('Choose a Survivor Guilly sport.')
+  if (config.nbaScoring === 'capped_games' && config.sport !== 'NBA') errors.push('Capped player-games scoring is for NBA leagues.')
   if (!Number.isInteger(config.teamCount) || config.teamCount < 4 || config.teamCount > 64) errors.push('Choose 4–64 starting teams.')
   if (!Number.isInteger(config.tribeCount) || config.tribeCount < 2 || config.tribeCount > 4 || config.tribeCount > config.teamCount) errors.push('Choose 2–4 tribes with at least one team each.')
   if (!Number.isInteger(config.championshipPeriod) || config.championshipPeriod < 2 || config.championshipPeriod > 60) errors.push('Choose a championship scoring period between 2 and 60.')
   if (config.sport === 'NFL' && config.championshipPeriod > 18) errors.push('NFL scoring periods must finish within the 18-week regular season.')
+  if (config.sport === 'NCAAF' && config.championshipPeriod > 15) errors.push('College football scoring periods must finish within the 15-week season.')
   if (!Number.isInteger(config.gauntletPeriods) || config.gauntletPeriods < 0 || config.gauntletPeriods > 20) errors.push('Gauntlet length must be 0–20 scoring periods.')
   if (config.gauntletIdolAuction && config.gauntletPeriods === 0) errors.push('Gauntlet idol bidding needs at least one Gauntlet period.')
   if (!Number.isInteger(config.mergedChopPeriods) || config.mergedChopPeriods < 1 || config.mergedChopPeriods > 20) errors.push('Choose 1–20 individual elimination periods.')
@@ -129,8 +148,10 @@ export function buildSGSchedule(config: SGConfig): { periods: SGPeriod[]; errors
   for (const reward of config.rewardChallenges ?? []) {
     const row = periods.find(p => p.period === reward.period)
     if (reward.kind === 'tribe_blowout_faab' && row?.mode !== 'match_play') errors.push('A biggest-blowout reward requires a Match Play period.')
+    if (reward.kind === 'tribe_top_scorer_faab' && !['match_play', 'tribe_champion', 'gauntlet'].includes(row?.mode ?? '')) errors.push('A tribe top-scorer reward requires a tribal or Gauntlet period.')
     const merge = periods.find(p => p.mode === 'merged')?.period ?? config.championshipPeriod
-    if (reward.kind !== 'tribe_blowout_faab' && (row?.mode === 'off' || reward.period >= merge - 1)) errors.push('Power rewards must leave an active period before merge to use them.')
+    const faabReward = reward.kind === 'tribe_blowout_faab' || reward.kind === 'tribe_top_scorer_faab'
+    if (!faabReward && (row?.mode === 'off' || reward.period >= merge - 1)) errors.push('Power rewards must leave an active period before merge to use them.')
   }
   return { periods, errors: [...new Set(errors)] }
 }

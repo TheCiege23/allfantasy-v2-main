@@ -107,6 +107,8 @@ function buildCanonicalPayload(state: CreateLeagueV2State): Record<string, unkno
   // The period is one to four weeks since 2026-12-02; the older two-week toggle still reads as 2.
   if (lt === 'guillotine') {
     Object.assign(conceptSetup, guillotineWizardConceptSetup(state.sport, state))
+    // Wipeout: sent only when chosen, so every chop league's body is unchanged.
+    if (state.guillotineMode === 'wipeout') conceptSetup.guillotineMode = 'wipeout'
   }
   // The server fits the season schedule to the team count; the tribe count is the one rule chosen here.
   if (lt === 'survivor_guillotine') conceptSetup.survivorGuillotineTribeCount = state.survivorGuillotineTribeCount ?? 2
