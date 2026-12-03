@@ -9,6 +9,7 @@ import { prisma } from '@/lib/prisma'
 import { resolveRosterDisplayNames } from './rosterDisplayNames'
 import { describeRedemption, planRedemption, readRedemption } from './redemption'
 import { readReentryRun, type ReentryRunStatus } from './reentryDraft'
+import { loadPickemSeasonPoints } from './nextChopPickStore'
 
 export type ReentryView = {
   status: ReentryRunStatus
@@ -68,7 +69,9 @@ export async function loadRedemptionView(leagueId: string, viewerRosterId: strin
           select: { rosterId: true, weekOrPeriod: true, periodPoints: true },
         })
       : []
-    const plan = planRedemption({ redemption, chopped, scores: scores.map((s) => ({ rosterId: s.rosterId, week: s.weekOrPeriod, points: s.periodPoints })) })
+    // Pick'em season points: the first tie-break after total (./redemption.ts). Never throws; empty = no tie-break.
+    const pickemPoints = ids.length ? await loadPickemSeasonPoints(leagueId, typeof league.season === 'number' ? league.season : null) : new Map<string, number>()
+    const plan = planRedemption({ redemption, chopped, scores: scores.map((s) => ({ rosterId: s.rosterId, week: s.weekOrPeriod, points: s.periodPoints })), pickemPoints })
     if (!plan) return null
     const top = plan.standings.slice(0, 5)
     const names = top.length ? await resolveRosterDisplayNames(leagueId, top.map((c) => c.rosterId)) : new Map<string, string>()

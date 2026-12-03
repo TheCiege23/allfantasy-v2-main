@@ -7,8 +7,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('server-only', () => ({}))
 
-const { state, calls, rec, tx, createDraft, startDraft, getActiveDraftForLeague } = vi.hoisted(() => {
-const state: { settings: Record<string, unknown> } = { settings: {} }
+const { state, calls, rec, tx, createDraft, startDraft, getActiveDraftForLeague, pickem } = vi.hoisted(() => {
+const state: { settings: Record<string, unknown>; scores: Array<{ rosterId: string; weekOrPeriod: number; periodPoints: number }> | null } = { settings: {}, scores: null }
 const calls: Record<string, unknown[]> = {}
 const rec = (name: string) => (...a: unknown[]) => {
   ;(calls[name] ??= []).push(a[0])
@@ -50,7 +50,9 @@ const tx = {
 const createDraft = vi.fn()
 const startDraft = vi.fn(async () => undefined)
 const getActiveDraftForLeague = vi.fn(async () => null)
-  return { state, calls, rec, tx, createDraft, startDraft, getActiveDraftForLeague }
+// Pick'em season points (lib/guillotine/nextChopPickStore.ts): Redemption's first tie-break after total.
+const pickem = vi.fn(async () => new Map<string, number>())
+  return { state, calls, rec, tx, createDraft, startDraft, getActiveDraftForLeague, pickem }
 })
 
 vi.mock('@/lib/prisma', () => ({
@@ -74,7 +76,7 @@ vi.mock('@/lib/prisma', () => ({
         a.where.id?.in ? [{ id: 'a', platformUserId: 'u-a' }, { id: 'b', platformUserId: 'u-b' }, { id: 'orphan', platformUserId: 'orphan-xyz' }] : [],
     },
     guillotinePeriodScore: {
-      findMany: async () => [
+      findMany: async () => state.scores ?? [
         { rosterId: 'a', weekOrPeriod: 4, periodPoints: 100 },
         { rosterId: 'a', weekOrPeriod: 5, periodPoints: 90 },
         { rosterId: 'b', weekOrPeriod: 5, periodPoints: 60 },
@@ -115,6 +117,7 @@ vi.mock('@/lib/dispersal-draft/DispersalDraftEngine', () => ({
 vi.mock('@/lib/league-chat/LeagueChatMessageService', () => ({ createLeagueChatMessage: async (...a: unknown[]) => rec('chat')(a) }))
 vi.mock('@/lib/notifications/resolveAppUserIds', () => ({ resolveRecipients: async () => ({ userIds: ['app-a'] }) }))
 vi.mock('@/lib/notifications/NotificationDispatcher', () => ({ dispatchNotification: async (a: unknown) => rec('notify')(a) }))
+vi.mock('@/lib/guillotine/nextChopPickStore', () => ({ loadPickemSeasonPoints: pickem }))
 
 import { runReentryDraftForSeason } from '@/lib/guillotine/reentryDraftRun'
 import { readReentryRun } from '@/lib/guillotine/reentryDraft'
@@ -125,6 +128,9 @@ describe('the re-entry draft step', () => {
   beforeEach(() => {
     for (const k of Object.keys(calls)) delete calls[k]
     state.settings = { guillotineRedemption: ON }
+    state.scores = null
+    pickem.mockReset()
+    pickem.mockResolvedValue(new Map())
     createDraft.mockReset()
     createDraft.mockResolvedValue({ id: 'D1', status: 'configuring', scenario: 'reentry' })
     getActiveDraftForLeague.mockResolvedValue(null)
@@ -154,6 +160,30 @@ describe('the re-entry draft step', () => {
     expect(readReentryRun(state.settings)).toMatchObject({ week: 8, status: 'opened', draftId: 'D1', rosterIds: ['a'] })
     expect(String((calls.chat![0] as unknown[])[2])).toContain('Redemption! Axes is back from the chop for week 8')
     expect(calls.notify![0]).toMatchObject({ userIds: ['app-a'], actionHref: '/league/L1/dispersal-draft/D1' })
+  })
+
+  it('🛑 level on total, the team with more pick’em season points comes back — ahead of the more recent chop', async () => {
+    // a (chopped week 5) and b (chopped week 6) both total 130 over their last two weeks.
+    state.scores = [
+      { rosterId: 'a', weekOrPeriod: 4, periodPoints: 70 },
+      { rosterId: 'a', weekOrPeriod: 5, periodPoints: 60 },
+      { rosterId: 'b', weekOrPeriod: 5, periodPoints: 60 },
+      { rosterId: 'b', weekOrPeriod: 6, periodPoints: 70 },
+    ]
+    // Without pick'em the more recent chop (b) would return.
+    pickem.mockResolvedValue(new Map([['a', 3], ['b', 1]]))
+    expect(await runReentryDraftForSeason({ seasonId: 'S1' })).toEqual({ outcome: 'opened', week: 8, draftId: 'D1', rosterIds: ['a'] })
+    expect(pickem).toHaveBeenCalledWith('L1', 2026)
+  })
+
+  it('level on total with no pick’em points: the more recent chop returns, as before', async () => {
+    state.scores = [
+      { rosterId: 'a', weekOrPeriod: 4, periodPoints: 70 },
+      { rosterId: 'a', weekOrPeriod: 5, periodPoints: 60 },
+      { rosterId: 'b', weekOrPeriod: 5, periodPoints: 60 },
+      { rosterId: 'b', weekOrPeriod: 6, periodPoints: 70 },
+    ]
+    expect(await runReentryDraftForSeason({ seasonId: 'S1' })).toMatchObject({ outcome: 'opened', rosterIds: ['b'] })
   })
 
   it('once: the next tick finds it done and revives nobody', async () => {

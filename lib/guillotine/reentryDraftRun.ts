@@ -30,6 +30,7 @@ import { planRedemption, readRedemption, type GuillotineRedemption } from './red
 import { filterReentryPool, readReentryRun, REENTRY_RUN_KEY, reentryDraftDecision, reentryFaab, type ReentryRun } from './reentryDraft'
 import { isImportedLeague } from './importedLeagueGuard'
 import { resolveRosterDisplayNames } from './rosterDisplayNames'
+import { loadPickemSeasonPoints } from './nextChopPickStore'
 import type { DispersalAsset } from '@/lib/dispersal-draft/types'
 
 export type ReentryDraftOutcome =
@@ -108,7 +109,10 @@ export async function buildReentryPool(leagueId: string, seasonId: string, limit
   }))
 }
 
-/** Who returns, among chopped teams that still have a manager. */
+/**
+ * Who returns, among chopped teams that still have a manager. Ties on total go to the more pick'em season points
+ * (./redemption.ts); that read never throws, so a pick'em failure only drops the tie-break, never the comeback.
+ */
 async function returningTeams(leagueId: string, gSeasonCreatedAt: Date, season: number | null, redemption: GuillotineRedemption) {
   const chopped = await prisma.guillotineRosterState.findMany({
     where: { leagueId, choppedAt: { not: null, gte: gSeasonCreatedAt } },
@@ -124,7 +128,8 @@ async function returningTeams(leagueId: string, gSeasonCreatedAt: Date, season: 
         select: { rosterId: true, weekOrPeriod: true, periodPoints: true },
       })
     : []
-  const plan = planRedemption({ redemption, chopped: eligible, scores: scores.map((s) => ({ rosterId: s.rosterId, week: s.weekOrPeriod, points: s.periodPoints })) })
+  const pickemPoints = eligible.length ? await loadPickemSeasonPoints(leagueId, season) : new Map<string, number>()
+  const plan = planRedemption({ redemption, chopped: eligible, scores: scores.map((s) => ({ rosterId: s.rosterId, week: s.weekOrPeriod, points: s.periodPoints })), pickemPoints })
   return plan?.returningAll ?? []
 }
 

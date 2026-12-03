@@ -589,6 +589,21 @@ async function runRedraftReconciliation() {
           guillotineOutcomes.daily_start_reminder_failed = (guillotineOutcomes.daily_start_reminder_failed ?? 0) + 1
         }
       }
+      /*
+       * The pick'em reminder (lib/guillotine/pickemReminder.ts, 2026-12-03): the day before the week's picks lock, a
+       * chopped manager who has not made "Who's next?" and "Top scorer" is told, once a week. Only a native Guilly
+       * league reaches here; inside, the first read (its chopped teams) stops a league with nobody chopped, and the
+       * window, the lock and the once-a-week record are checked after it.
+       */
+      if (guillotine.outcome !== 'not_guillotine' && guillotine.outcome !== 'season_complete') {
+        try {
+          const { sendPickemRemindersForSeason } = await import('@/lib/guillotine/pickemReminder')
+          const reminder = await sendPickemRemindersForSeason({ seasonId: season.id })
+          if (reminder.outcome === 'sent') guillotineOutcomes.pickem_reminder = (guillotineOutcomes.pickem_reminder ?? 0) + 1
+        } catch {
+          guillotineOutcomes.pickem_reminder_failed = (guillotineOutcomes.pickem_reminder_failed ?? 0) + 1
+        }
+      }
     } catch {
       guillotineFailed += 1
     }

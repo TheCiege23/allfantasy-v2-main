@@ -152,18 +152,20 @@ export function guillotineSummary(mood: GuillotineHarnessMood, view: GuillotineH
           week,
           canPick: true,
           myPick: null,
+          myTopPick: null,
           candidates: alive.map((id) => ({ rosterId: id, name: NAMES[id]! })),
           leaderboard: [
             { rosterId: 'r12', name: NAMES.r12!, correct: 2, settled: 2, isMe: false },
             { rosterId: 'r10', name: NAMES.r10!, correct: 0, settled: 0, isMe: true },
           ],
           lastResult: null,
+          lastTopResult: null,
           ghost: {
             rows: [
-              { rosterId: 'r12', name: NAMES.r12!, correct: 2, settled: 2, rank: 1, streak: 2, bestStreak: 2, isMe: false },
-              { rosterId: 'r10', name: NAMES.r10!, correct: 0, settled: 0, rank: 2, streak: 0, bestStreak: 0, isMe: true },
+              { rosterId: 'r12', name: NAMES.r12!, correct: 2, settled: 2, topCorrect: 0, topSettled: 0, points: 2, rank: 1, streak: 2, bestStreak: 2, badges: ['sharpshooter'], isMe: false },
+              { rosterId: 'r10', name: NAMES.r10!, correct: 0, settled: 0, topCorrect: 0, topSettled: 0, points: 0, rank: 2, streak: 0, bestStreak: 0, badges: [], isMe: true },
             ],
-            me: { rank: 2, of: 2, streak: 0, bestStreak: 0 },
+            me: { rank: 2, of: 2, streak: 0, bestStreak: 0, points: 0, badges: [] },
           },
         }
       : null,

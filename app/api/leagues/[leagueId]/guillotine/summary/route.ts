@@ -10,7 +10,9 @@
  * (too_many_routes — see app/api/leagues/join/route.ts). Rules in lib/guillotine/guillotineFirstChopWeek.ts.
  *
  * POST: a chopped manager's "Who's next?" pick (`{ action: 'next_chop_pick', week, rosterId }`,
- * lib/guillotine/nextChopPick.ts). Any member; the store refuses a manager who is still alive.
+ * lib/guillotine/nextChopPick.ts). Any member; the store refuses a manager who is still alive. The second weekly
+ * pick, "Top scorer" (`{ action: 'top_scorer_pick', week, rosterId }`, lib/guillotine/pickem.ts, 2026-12-03), takes
+ * the same body and the same refusals.
  *
  * Commissioner decides (lib/guillotine/commissionerTiebreak.ts): `GET ?view=tiebreak` lists chop ties left to the
  * commissioner, and `POST { action: 'commissioner_tiebreak', key, rosterIds }` picks who goes. Commissioner only.
@@ -45,7 +47,7 @@ import { readGuillotineBestBall } from '@/lib/guillotine/guillotineBestBall'
 import { loadChopPlan, loadChopWatch } from '@/lib/guillotine/chopWatchLoad'
 import { loadGuillotineField } from '@/lib/guillotine/guillotineField'
 import { loadSurvivalOutlook } from '@/lib/guillotine/survivalOutlookLoad'
-import { loadNextChopPickState, saveNextChopPick } from '@/lib/guillotine/nextChopPickStore'
+import { loadNextChopPickState, saveNextChopPick, saveTopScorerPick } from '@/lib/guillotine/nextChopPickStore'
 import { loadRedemptionView } from '@/lib/guillotine/redemptionLoad'
 import { loadHallOfFame } from '@/lib/guillotine/hallOfFameLoad'
 import { decideCommissionerTiebreak, loadCommissionerTiebreaks } from '@/lib/guillotine/commissionerTiebreakLoad'
@@ -356,11 +358,13 @@ export async function POST(
     if (!undone.ok) return NextResponse.json({ error: undone.error, blockers: undone.blockers ?? [] }, { status: undone.status })
     return NextResponse.json({ ...undone, undo: await loadChopUndoState(leagueId) })
   }
-  if (body?.action !== 'next_chop_pick' || typeof body.rosterId !== 'string' || !body.rosterId || !Number.isInteger(body.week)) {
-    return NextResponse.json({ error: 'Send { action: "next_chop_pick", week, rosterId }.' }, { status: 400 })
+  const isPick = body?.action === 'next_chop_pick' || body?.action === 'top_scorer_pick'
+  if (!isPick || typeof body?.rosterId !== 'string' || !body.rosterId || !Number.isInteger(body.week)) {
+    return NextResponse.json({ error: 'Send { action: "next_chop_pick" or "top_scorer_pick", week, rosterId }.' }, { status: 400 })
   }
   const viewerRosterId = await findViewerRosterId(leagueId, userId).catch(() => null)
-  const saved = await saveNextChopPick({ leagueId, viewerRosterId, userId, week: body.week as number, pickedRosterId: body.rosterId })
+  const pickInput = { leagueId, viewerRosterId, userId, week: body.week as number, pickedRosterId: body.rosterId }
+  const saved = body.action === 'top_scorer_pick' ? await saveTopScorerPick(pickInput) : await saveNextChopPick(pickInput)
   if (!saved.ok) return NextResponse.json({ error: PICK_MESSAGES[saved.reason].error, code: saved.reason }, { status: PICK_MESSAGES[saved.reason].status })
   return NextResponse.json({ ok: true, nextChopPick: await loadNextChopPickState(leagueId, viewerRosterId) })
 }

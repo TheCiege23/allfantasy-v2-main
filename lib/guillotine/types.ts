@@ -154,3 +154,7 @@ export type GuillotineEventType =
   | 'chop_line_alert'
   /** A daily-sport start reminder went out (./dailyStartReminder.ts): which teams, which day. */
   | 'daily_start_reminder'
+  /** A chopped manager's "Top scorer" pick (./pickem.ts): the surviving team they think scores the most that week. */
+  | 'top_scorer_pick'
+  /** The once-a-week pick'em reminder went out (./pickemReminder.ts): which week, which chopped teams. */
+  | 'pickem_reminder'
