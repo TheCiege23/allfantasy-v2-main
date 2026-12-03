@@ -31,13 +31,14 @@ import { periodStarterGames, teamOutlook, type StarterGames, type TeamOutlook } 
 import { readPeriodWeeks, weeksInPeriod } from './eliminationPeriods'
 import { guillotineByeDayKey } from './byeDayLoad'
 import { easternDayKey } from '@/lib/redraft/lineupLock'
+import { isDailyLineupScoringEnabled } from '@/lib/redraft/dailyLineups'
 
 const DAILY = new Set(['NBA', 'NHL', 'MLB', 'NCAAB', 'SOCCER'])
 
 type Lineup = { playerId: string; team?: string | null }
 
 /** One week's slate and board: games per club (and how many are not over), each player's projection and club. */
-async function readWeek(args: { leagueId: string; sport: string; season: number; week: number; ids: string[]; now: Date }) {
+async function readWeek(args: { leagueId: string; sport: string; season: number; week: number; ids: string[]; now: Date; tonight?: boolean }) {
   const window = DAILY.has(args.sport) ? resolveDailySportWeekWindow(args.sport, args.season, args.week) : null
   // A bye day's games count for no one (./byeDay.ts): they are never "left to play", even before they are over.
   const byeLeague = DAILY.has(args.sport)
@@ -60,20 +61,26 @@ async function readWeek(args: { leagueId: string; sport: string; season: number;
     if (pointBoard && row.weekly != null && Number.isFinite(row.weekly)) projection.set(row.rosterPlayerId, row.weekly)
     if (row.team) clubOf.set(row.rosterPlayerId, row.team)
   }
-  const byClub = new Map<string, { total: number; left: number }>()
+  // Tonight: today's Eastern date, the key `game_date` and the lock use. Only counted when asked for.
+  const todayKey = args.tonight && DAILY.has(args.sport) ? easternDayKey(args.now) : null
+  const byClub = new Map<string, { total: number; left: number; leftToday: number }>()
   for (const g of games) {
     const state = normalizeGameStatus(g.status)
     if (state === 'postponed' || state === 'cancelled') continue
+    const day = g.startTime ? easternDayKey(g.startTime) : null
     for (const club of [g.homeTeam, g.awayTeam]) {
       const key = projectionTeamKey(args.sport, club)
       if (!key) continue
-      const cur = byClub.get(key) ?? { total: 0, left: 0 }
+      const cur = byClub.get(key) ?? { total: 0, left: 0, leftToday: 0 }
       cur.total += 1
-      if (state !== 'final' && !(byeDay && g.startTime && easternDayKey(g.startTime) === byeDay)) cur.left += 1
+      if (state !== 'final' && !(byeDay && day === byeDay)) {
+        cur.left += 1
+        if (todayKey && day === todayKey) cur.leftToday += 1
+      }
       byClub.set(key, cur)
     }
   }
-  return { gamesRead: games.length > 0, projection, clubOf, byClub }
+  return { gamesRead: games.length > 0, projection, clubOf, byClub, tonight: todayKey != null }
 }
 
 /**
@@ -87,10 +94,11 @@ async function outlookForLineups(args: {
   weeks: readonly number[]
   lineups: ReadonlyMap<string, readonly Lineup[]>
   now: Date
+  tonight?: boolean
 }): Promise<Record<string, TeamOutlook> | null> {
   const sport = args.sport.toUpperCase()
   const ids = [...new Set([...args.lineups.values()].flat().map((p) => p.playerId))]
-  const read = await Promise.all(args.weeks.map((week) => readWeek({ leagueId: args.leagueId, sport, season: args.season, week, ids, now: args.now })))
+  const read = await Promise.all(args.weeks.map((week) => readWeek({ leagueId: args.leagueId, sport, season: args.season, week, ids, now: args.now, tonight: args.tonight })))
   // A slate we cannot read would put every starter at "no games left" and every team at 100%.
   if (read.some((w) => !w.gamesRead)) return null
 
@@ -101,7 +109,12 @@ async function outlookForLineups(args: {
         read.map((w) => {
           const key = projectionTeamKey(sport, p.team ?? w.clubOf.get(p.playerId) ?? read.find((x) => x.clubOf.has(p.playerId))?.clubOf.get(p.playerId) ?? null)
           const sched = key ? w.byClub.get(key) : undefined
-          return { projection: w.projection.get(p.playerId) ?? null, games: sched?.total ?? 0, left: sched?.left ?? 0 }
+          return {
+            projection: w.projection.get(p.playerId) ?? null,
+            games: sched?.total ?? 0,
+            left: sched?.left ?? 0,
+            ...(w.tonight ? { leftToday: sched?.leftToday ?? 0 } : {}),
+          }
         }),
       ),
     )
@@ -111,10 +124,18 @@ async function outlookForLineups(args: {
 }
 
 /**
- * Native Guilly league: keyed by league roster id. `week` is the chop's key week; in a two-week league that is the
+ * Native Guilly league: keyed by league roster id. `opts.tonight` (a daily-lineup league's "What you need tonight",
+ * ./tonightNeed.ts) also counts each starter's games left on today's Eastern date.
+ *
+ * `week` is the chop's key week; in a two-week league that is the
  * period's last week, and the outlook covers both of its weeks, with the lineup of the week being played.
  */
-export async function loadSurvivalOutlook(leagueId: string, week: number, now: Date = new Date()): Promise<Record<string, TeamOutlook> | null> {
+export async function loadSurvivalOutlook(
+  leagueId: string,
+  week: number,
+  now: Date = new Date(),
+  opts: { tonight?: boolean } = {},
+): Promise<Record<string, TeamOutlook> | null> {
   try {
     const [league, season, rosters] = await Promise.all([
       prisma.league.findUnique({ where: { id: leagueId }, select: { sport: true, settings: true } }),
@@ -146,7 +167,10 @@ export async function loadSurvivalOutlook(leagueId: string, week: number, now: D
       if (!isNflRedraftScoringStarterSlot(weekSlotType(p, weekLineups))) continue
       lineups.get(leagueRosterOf.get(p.rosterId)!)?.push({ playerId: p.playerId, team: p.team })
     }
-    return await outlookForLineups({ leagueId, sport: String(league.sport ?? 'NFL'), season: season.season, weeks, lineups, now })
+    return await outlookForLineups({ leagueId, sport: String(league.sport ?? 'NFL'), season: season.season, weeks, lineups, now,
+      // Tonight is a daily-lineup league's question only: a weekly lineup has no "tonight" to set.
+      tonight: opts.tonight === true && isDailyLineupScoringEnabled(league.settings, league.sport),
+    })
   } catch {
     return null
   }

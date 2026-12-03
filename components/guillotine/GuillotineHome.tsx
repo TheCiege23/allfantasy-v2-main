@@ -24,6 +24,11 @@ import type { TeamOutlook } from '@/lib/guillotine/survivalOutlook'
 import { RELEASE_OPTIONS } from '@/lib/guillotine/guillotineRules'
 import { boardFromHistoryWeek, boardFromNativeSummary, historyWeeks } from '@/lib/guillotine/survivalBoardModel'
 import { choppedTeamNames, guillotineRuleRows, guillotineTradeWindowLine, guillotineWeekLabel, type GuillotineTradeWindow } from './guillotineHomeModel'
+import { tonightNeedFromSummary } from '@/lib/guillotine/tonightNeed'
+import { GuillotineTonightCard } from './GuillotineTonightCard'
+import { buildGuillotineWalkthrough } from '@/lib/guillotine/walkthroughModel'
+import { GuillotineWalkthrough, useGuillotineWalkthrough } from './GuillotineWalkthrough'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import './guillotine-identity.css'
 
 /**
@@ -98,6 +103,16 @@ type Summary = {
     bestBall?: boolean
     /** Players play several games a week (lib/guillotine/sportConfig.ts): the board flags games-left edges. */
     dailyGames?: boolean | null
+    /** Daily lineups (lib/redraft/dailyLineups.ts): "What you need tonight" shows on game days. */
+    dailyLineups?: boolean | null
+    /** The walkthrough's rules (lib/guillotine/walkthroughModel.ts). */
+    endgame?: string | null
+    faabOnChop?: string | null
+    faabOnChopPercent?: number | null
+    byeDay?: boolean | null
+    rotoCategories?: string[] | null
+    mode?: string | null
+    advanced?: { immunity?: string | null } | null
   } | null
   /** How many teams this week chops, before anyone scores too (lib/guillotine/chopWatchLoad.ts `loadChopPlan`). */
   chopPlan?: { week: number; chopCount: number } | null
@@ -121,6 +136,7 @@ export function GuillotineHome({ leagueId }: GuillotineHomeProps) {
   // null = the week being played; a number = a week already chopped, replayed from the season's history.
   const [pastWeek, setPastWeek] = useState<number | null>(null)
   const [escapeShare, setEscapeShare] = useState<'idle' | 'working' | 'shared' | 'downloaded' | 'failed'>('idle')
+  const { language } = useOptionalLanguage()
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -211,6 +227,21 @@ export function GuillotineHome({ leagueId }: GuillotineHomeProps) {
     )
   }, [pastWeek, summary, history, liveBoard])
 
+  // "What you need tonight" (lib/guillotine/tonightNeed.ts): daily-lineup leagues, game days, the week being played.
+  // From the same summary as the board, so it refreshes with the page's minute poll.
+  const tonight = useMemo(() => (pastWeek == null ? tonightNeedFromSummary(summary) : null), [summary, pastWeek])
+  // "How this league works": built from this league's rules, shown once per manager per season, reopened from the link.
+  const walkthroughCards = useMemo(
+    () => (summary?.config ? buildGuillotineWalkthrough({ ...summary.config, redemptionRule: summary.redemption?.rule ?? null }) : []),
+    [summary],
+  )
+  const walkthrough = useGuillotineWalkthrough({
+    leagueId,
+    season: summary?.home?.season ?? null,
+    rosterId: summary?.myRosterId ?? null,
+    ready: walkthroughCards.length > 0,
+  })
+
   const myEscape = summary?.myEscapes?.[0] ?? null
   const tradeWindow = guillotineTradeWindowLine(summary?.config?.trades)
   // The chop moment above already shows that week's scores and the cut, so the banner then keeps only the share.
@@ -269,6 +300,8 @@ export function GuillotineHome({ leagueId }: GuillotineHomeProps) {
     <div className="gl space-y-6">
       {/* The chopped manager's own moment, once (./ChoppedReveal.tsx); the replay below is on demand. */}
       {!replayChop.play ? <ChoppedReveal leagueId={leagueId} board={liveBoard} /> : null}
+      <GuillotineTonightCard need={tonight} lang={language === 'es' ? 'es' : 'en'} />
+      <GuillotineWalkthrough cards={walkthroughCards} open={walkthrough.open} onClose={walkthrough.close} />
       <GuillotineChopAnimation
         play={replayChop.play}
         displayName={replayChop.name}
@@ -294,6 +327,17 @@ export function GuillotineHome({ leagueId }: GuillotineHomeProps) {
           ) : null
         }
       />
+
+      {walkthroughCards.length > 0 ? (
+        <button
+          type="button"
+          onClick={walkthrough.show}
+          className="gl-accent-text -mt-3 min-h-[44px] text-sm font-medium hover:underline"
+          data-testid="guilly-walkthrough-open"
+        >
+          How this league works
+        </button>
+      ) : null}
 
       {/* When trades close (lib/guillotine/guillotineTrades.ts): said before a manager makes an offer. */}
       {pastWeek == null && tradeWindow ? (

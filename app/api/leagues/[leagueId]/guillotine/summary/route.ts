@@ -61,6 +61,12 @@ import { guillotineByeDayKey } from '@/lib/guillotine/byeDayLoad'
 import { byeDayAwardAt } from '@/lib/guillotine/byeDay'
 import { readChopScoring } from '@/lib/guillotine/rotoChop'
 import { formatRulesLockedResponse, logFormatRulesChange } from '@/lib/league/formatRulesGuard'
+import { loadTonightNeed } from '@/lib/guillotine/tonightNeedLoad'
+import { isDailyLineupScoringEnabled } from '@/lib/redraft/dailyLineups'
+import { resolveGuillotineEndgame } from '@/lib/guillotine/endgameRules'
+import { readFaabOnChop, readFaabOnChopPercent } from '@/lib/guillotine/faabOnChop'
+import { byeDayEnabled } from '@/lib/guillotine/byeDay'
+import { rotoChopCategoryLabels } from '@/lib/guillotine/rotoChop'
 
 export const dynamic = 'force-dynamic'
 
@@ -136,6 +142,12 @@ export async function GET(
     return 'error' in preview ? NextResponse.json(preview, { status: 409 }) : NextResponse.json(preview)
   }
 
+  // `?view=tonight`: "What you need tonight" for the viewer, in a daily-lineup league on a game day
+  // (lib/guillotine/tonightNeed.ts) — the lineup screen's card. `{ tonight: null }` whenever there is nothing to say.
+  if (req.nextUrl.searchParams?.get('view') === 'tonight') {
+    return NextResponse.json({ tonight: await loadTonightNeed(leagueId, userId) })
+  }
+
   // No `?week=` means the week being PLAYED: the one after the last settled chop (guillotineLiveWeek).
   // It used to mean week 1 all season, then the last chopped week all season.
   const config = await getGuillotineConfig(leagueId)
@@ -163,7 +175,8 @@ export async function GET(
     // Chop Watch (lib/guillotine/chopWatch.ts): this week's chop line, live, by the chop's own rules.
     // The current week only — a past week's line is the one its chop already settled.
     weekParam ? Promise.resolve(null) : loadChopWatch(leagueId, weekOrPeriod),
-    wantOutlook ? loadSurvivalOutlook(leagueId, weekOrPeriod).catch(() => null) : Promise.resolve(null),
+    // `tonight`: a daily-lineup league's outlook also counts today's games ("What you need tonight").
+    wantOutlook ? loadSurvivalOutlook(leagueId, weekOrPeriod, new Date(), { tonight: true }).catch(() => null) : Promise.resolve(null),
     // The league's calendar week (the native runner moves it with the sport). It differs from
     // `weekOrPeriod` before chops start: a league that drafted mid-week, or whose commissioner set a later
     // first chop, plays weeks that do not count, and a surface must be able to say so.
@@ -195,7 +208,7 @@ export async function GET(
   // Redemption (lib/guillotine/redemption.ts): who is in line to come back. Null when off. Never fails the summary.
   const redemption = await loadRedemptionView(leagueId, myRosterId).catch(() => null)
   // 2 in an MLB two-week league (lib/guillotine/eliminationPeriods.ts): the home's tiebreak copy says "last period".
-  const leagueRow = await (async () => prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true, sport: true, season: true } }))().catch(() => null)
+  const leagueRow = await (async () => prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true, sport: true, season: true, guillotineEndgame: true } }))().catch(() => null)
   const leagueSettings = leagueRow?.settings
   // This calendar week's bye day, if it opens with one (lib/guillotine/byeDay.ts): the Chop page says so on the day.
   const byeDayKey = leagueRow?.season && calendarWeek
@@ -263,6 +276,14 @@ export async function GET(
           // A sport whose players play several games a week (lib/guillotine/sportConfig.ts): the Chop page then
           // flags rivals near the line with more games left than the viewer.
           dailyGames: getGuillotineSportConfig(String(config.sport))?.dailyGames === true,
+          // Daily lineups (lib/redraft/dailyLineups.ts): the Chop page then shows "What you need tonight" on game days.
+          dailyLineups: isDailyLineupScoringEnabled(leagueSettings, leagueRow?.sport ?? config.sport),
+          // For the "How this league works" walkthrough (lib/guillotine/walkthroughModel.ts): the league's own rules.
+          endgame: leagueRow ? resolveGuillotineEndgame(leagueRow).format : null,
+          faabOnChop: readFaabOnChop(leagueSettings),
+          faabOnChopPercent: readFaabOnChopPercent(leagueSettings),
+          byeDay: byeDayEnabled(leagueSettings, leagueRow?.sport ?? config.sport),
+          rotoCategories: readChopScoring(leagueSettings) === 'roto' ? rotoChopCategoryLabels(leagueSettings, leagueRow?.sport ?? config.sport) : [],
         }
       : null,
   })

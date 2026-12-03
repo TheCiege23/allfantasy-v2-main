@@ -67,6 +67,8 @@ import { RedraftBadge, RedraftScreen, useRedraftScreen } from './RedraftScreenPa
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { usesDynastyBackground } from '@/lib/league-media/dynastyBackground'
 import { isRookieByExperience, taxiSeasonOf } from '@/lib/dynasty-core/dynastyDetails'
+import { GuillotineTonightCard, useGuillyTonight } from '@/components/guillotine/GuillotineTonightCard'
+import { isNativeGuillotineLeague } from '@/lib/guillotine/nativeGuillotineScreens'
 import '@/components/dynasty/dynasty-details.css'
 
 /**
@@ -274,7 +276,7 @@ function untilLabel(ms: number): string {
 export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: UserLeague; userTeam: LeagueTeam | null; onSelectTab: (id: string) => void }) {
   const [data, setData] = useState<DbRoster | null>(null)
   const [lists, setLists] = useState<RosterLineupLists | null>(null)
-  const { t, tInterpolate } = useOptionalLanguage()
+  const { t, tInterpolate, language } = useOptionalLanguage()
   const dynasty = usesDynastyBackground(league)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -415,6 +417,9 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
   const players: DisplayPlayerMap = useMemo(() => buildDisplayPlayerMap(data?.nativePlayerFallback, data?.unifiedRoster ?? []), [data])
   // Redraft (lib/league-media/redraftIdentity.ts): sport position chips and the bye / off-day badge.
   const rd = useRedraftScreen(league)
+  // A Guilly league with daily lineups: "What you need tonight" on game days (lib/guillotine/tonightNeed.ts). The
+  // server answers null on a day with no games, so the card is simply absent then.
+  const guillyTonight = useGuillyTonight(league.id, isNativeGuillotineLeague(league) && Boolean(data?.dailyLineups))
   // Daily leagues: players whose team has no game on the day shown — only when the day's schedule was read.
   const offDay = useMemo(() => (rd && data?.dailyLineups ? dailyOffDayIds(data.unifiedRoster as Array<{ id: string; periodOpponent?: string | null }> | undefined) : new Set<string>()), [rd, data])
   const slots = useMemo(() => data?.starterSlots ?? [], [data])
@@ -1114,6 +1119,8 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
           )
         }
       />
+
+      {!predraft ? <GuillotineTonightCard need={guillyTonight} lang={language === 'es' ? 'es' : 'en'} variant="lineup" /> : null}
 
       {predraft ? (
         <div className="nls-card" data-testid="lineup-predraft">
