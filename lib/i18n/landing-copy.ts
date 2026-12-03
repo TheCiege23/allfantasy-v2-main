@@ -104,6 +104,8 @@ export type LandingPlayerCheckCopy = {
   noneBody: string
   /** A sport no injury feed covers. `{sport}` is replaced. */
   unknown: string
+  /** Injury news names more than one player called this, and we cannot tell which is him. `{name}` is replaced. */
+  unclear: string
   /** `{time}` is replaced with the report time. */
   reported: string
   gate: string
@@ -239,6 +241,7 @@ const EN = (prices: MonthlyPriceRange | null): LandingCopy => {
         none: 'NO INJURY REPORT',
         noneBody: 'Nothing on the injury report for him right now.',
         unknown: '{sport} teams don’t publish injury reports, so we can’t say either way.',
+        unclear: 'There’s injury news for more than one {name}, and we can’t tell which one is him.',
         reported: 'Reported {time}',
         gate: "See which of your leagues he's in, and who to start instead.",
         gateCta: 'Get alerts for my leagues',
@@ -431,6 +434,7 @@ const ES = (prices: MonthlyPriceRange | null): LandingCopy => {
         none: 'SIN REPORTE DE LESIÓN',
         noneBody: 'Ahora mismo no aparece en el reporte de lesiones.',
         unknown: 'Los equipos de {sport} no publican reportes de lesiones, así que no podemos saberlo.',
+        unclear: 'Hay noticias de lesiones de más de un {name} y no podemos saber cuál es él.',
         reported: 'Reportado {time}',
         gate: 'Mira en cuáles de tus ligas lo tienes y a quién poner en su lugar.',
         gateCta: 'Recibe avisos para mis ligas',

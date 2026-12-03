@@ -56,6 +56,8 @@ export async function GET(req: Request) {
     player: { id: row.id, name: row.name, sport, position: row.position ?? null, team: row.team ?? null },
     sourceAvailable: resolution.coverage.sourceAvailable,
     fact: resolution.byPlayer.get(normalizeMatchName(row.name)),
+    // One lookup, so any refusal is this player's: several namesakes on the report, none provably him.
+    ambiguous: resolution.ambiguous.length > 0,
   })
 
   // A status can change minutes before a game; never let a shared cache answer for a later visitor.

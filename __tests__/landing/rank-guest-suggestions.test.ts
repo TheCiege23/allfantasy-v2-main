@@ -29,6 +29,32 @@ describe('rankGuestSuggestions', () => {
     expect(rankGuestSuggestions(rows, 'josh allen', COVERED).map((r) => r.id)).toEqual(['q', 'l'])
   })
 
+  it('keeps two same-name players on different teams apart, even from different providers', () => {
+    // Both teams written as codes: OKC and DEN are two people, and each gets his own injury answer.
+    const codes = [
+      { id: 'o', name: 'Jalen Williams', sport: 'NBA', position: 'G', team: 'OKC', source: 'sleeper' },
+      { id: 'd', name: 'Jalen Williams', sport: 'NBA', position: 'F', team: 'DEN', source: 'rolling_insights' },
+    ]
+    expect(rankGuestSuggestions(codes, 'jalen williams', COVERED).map((r) => r.id)).toEqual(['o', 'd'])
+    // Both written as full names, likewise.
+    const names = [
+      { id: 'o', name: 'Jalen Williams', sport: 'NBA', position: 'G', team: 'Oklahoma City Thunder', source: 'thesportsdb' },
+      { id: 'd', name: 'Jalen Williams', sport: 'NBA', position: 'F', team: 'Denver Nuggets', source: 'rolling_insights' },
+    ]
+    expect(rankGuestSuggestions(names, 'jalen williams', COVERED).map((r) => r.id)).toEqual(['o', 'd'])
+  })
+
+  it('still merges one player whose team is a code in one feed and a full name in the other', () => {
+    // "PHI" against "Philadelphia 76ers" cannot be compared without a team table, so it merges as before.
+    expect(rankGuestSuggestions(lebronRows.slice(2), 'lebron james', COVERED).map((r) => r.id)).toEqual(['c'])
+    // An alias of the same code is the same team.
+    const alias = [
+      { id: 'g', name: 'Stephen Curry', sport: 'NBA', position: 'G', team: 'GS', source: 'rolling_insights' },
+      { id: 'h', name: 'Stephen Curry', sport: 'NBA', position: 'PG', team: 'GSW', source: 'sleeper' },
+    ]
+    expect(rankGuestSuggestions(alias, 'curry', COVERED).map((r) => r.id)).toEqual(['g'])
+  })
+
   it('keeps same-name rows from ONE provider apart', () => {
     const rows = [
       { id: 'x', name: 'Will Smith', sport: 'MLB', position: 'C', team: 'LAD', source: 'sleeper' },

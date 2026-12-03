@@ -33,8 +33,10 @@ const fetchMock = vi.fn(async (url: unknown) => ({
   json: async () => (String(url).startsWith('/api/players/status') ? status : rows),
 }))
 
+const defaultFetch = fetchMock.getMockImplementation()!
 beforeEach(() => {
   fetchMock.mockClear()
+  fetchMock.mockImplementation(defaultFetch)
   vi.stubGlobal('fetch', fetchMock)
 })
 afterEach(() => {
@@ -61,6 +63,24 @@ describe('guest player check', () => {
     expect(screen.getByTestId('landing-player-check-result').textContent).toContain(copy.out)
     const searches = fetchMock.mock.calls.filter((c) => String(c[0]).startsWith('/api/players/search'))
     expect(searches).toHaveLength(1)
+  })
+
+  it('says plainly when the report has namesakes we cannot tell him apart from, with no status tag', async () => {
+    fetchMock.mockImplementation(async (url: unknown) => ({
+      ok: true,
+      status: 200,
+      json: async () =>
+        String(url).startsWith('/api/players/status')
+          ? { player: rows[0], status: { kind: 'unclear', designation: null, detail: null, reportedAt: null } }
+          : rows,
+    }))
+    renderCheck()
+    fireEvent.change(screen.getByTestId('landing-player-check-input'), { target: { value: 'vale' } })
+    fireEvent.mouseDown(await screen.findByRole('option', { name: /^Marcus Vale(?!z)/ }))
+    const result = await screen.findByTestId('landing-player-check-result')
+    expect(result.textContent).toContain('There’s injury news for more than one Marcus Vale, and we can’t tell which one is him.')
+    expect(result.textContent).not.toContain(copy.none)
+    expect(result.querySelector('.af-lp-card-tag')).toBeNull()
   })
 
   it('the answer ends with the sign-up button, tagged for alerts', async () => {

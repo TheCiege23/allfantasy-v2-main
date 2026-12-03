@@ -133,6 +133,8 @@ export function LandingPlayerCheck({
   const listId = 'af-lp-check-list'
   const status = result?.status
   const tone = status?.kind === 'questionable' ? 'warn' : status?.kind === 'none' || status?.kind === 'unknown' ? 'good' : 'bad'
+  // No answer to tag: the sport has no injury feed, or the report has namesakes we cannot tell apart.
+  const untagged = status?.kind === 'unknown' || status?.kind === 'unclear'
   const label =
     status?.kind === 'out' ? copy.out : status?.kind === 'ir' ? copy.ir : status?.kind === 'questionable' ? copy.questionable : copy.none
   const reported =
@@ -203,7 +205,7 @@ export function LandingPlayerCheck({
               <strong>{result.player.name}</strong>
               <span>{[result.player.position, result.player.team, result.player.sport].filter(Boolean).join(' · ')}</span>
             </span>
-            {status.kind === 'unknown' ? null : (
+            {untagged ? null : (
               <span className="af-lp-card-tag" data-tone={tone}>
                 {label}
               </span>
@@ -212,11 +214,13 @@ export function LandingPlayerCheck({
           <p className="af-lp-check-detail">
             {status.kind === 'unknown'
               ? copy.unknown.replace('{sport}', result.player.sport)
-              : status.kind === 'none'
-                ? copy.noneBody
-                : [status.designation && status.designation.toUpperCase() !== label ? status.designation : null, status.detail, reported]
-                    .filter(Boolean)
-                    .join(' · ')}
+              : status.kind === 'unclear'
+                ? copy.unclear.replace('{name}', result.player.name)
+                : status.kind === 'none'
+                  ? copy.noneBody
+                  : [status.designation && status.designation.toUpperCase() !== label ? status.designation : null, status.detail, reported]
+                      .filter(Boolean)
+                      .join(' · ')}
           </p>
           <div className="af-lp-check-gate">
             <strong>{copy.gate}</strong>
