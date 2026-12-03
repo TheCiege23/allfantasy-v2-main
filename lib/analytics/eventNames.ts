@@ -105,6 +105,17 @@ export const CREATE_LEAGUE = {
 } as const
 
 /**
+ * "Fine-tune your league", behind the Draft tab's door before the draft (components/league-settings/fine-tune).
+ * meta: leagueId, screen or topic. Never a setting's value.
+ */
+export const LEAGUE_FINE_TUNE = {
+  /** A fine-tune screen opened: the topic list, a topic, or a full editor ("more:<panel>"). */
+  SCREEN: 'product.league_fine_tune.screen',
+  /** A topic saved from its short form. */
+  SAVED: 'product.league_fine_tune.saved',
+} as const
+
+/**
  * "Review your import" screen. Meta carries warning CODES, counts and the provider id — never
  * league, team, owner or player names.
  */

@@ -14,6 +14,7 @@ import { formatRosterSummary } from '@/lib/league-settings-home/buildLeagueSetti
 import { usePaidTeamIds } from '@/components/league/dues/PaidBadge'
 import { buildGeneralGroups, buildWaiverGroups, groupScoringRules, resolveHubKind, type HubScoringCategory, type HubSettingsPayload } from '@/lib/league-settings-hub/hubModel'
 import { fitPlayoffFormatToLeague, readPlayoffFormat } from '@/lib/league/native/nativeScreenModels'
+import { FineTuneDoor } from '@/components/league-settings/fine-tune/FineTuneDoor'
 
 /**
  * THE pre-draft Draft tab, for every league that drafts on AllFantasy: every sport, team count and
@@ -58,6 +59,8 @@ export type PredraftDraftHomeProps = {
   inviteUrl: string
   isCommissioner: boolean
   onOpenSettings: (panel: string | null) => void
+  /** Commissioner, before the draft: opens "Fine-tune your league" (components/league-settings/fine-tune). Absent = no door. */
+  onFineTune?: () => void
   /** Format-specific links (Zombie rules, chat) under the draftboard. */
   extra?: React.ReactNode
 }
@@ -470,6 +473,9 @@ export function PredraftDraftHome(props: PredraftDraftHomeProps) {
           }}
         />
       ) : null}
+
+      {/* The door to customizing (owner, 2026-12-03, artifacts/simplify-phase2): a new league starts on defaults. */}
+      {isCommissioner && props.onFineTune ? <FineTuneDoor onOpen={props.onFineTune} /> : null}
 
       <section aria-label="Draft" data-testid="predraft-draft-facts">
         <div className={`${card} grid grid-cols-2 gap-x-3 gap-y-4 p-4 md:grid-cols-4 lg:grid-cols-2 min-[1700px]:grid-cols-4`}>

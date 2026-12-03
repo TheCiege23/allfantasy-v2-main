@@ -189,6 +189,11 @@ import { PlayerStatCard } from './components/PlayerStatCard'
 // 2026-09-26 at 136 s — the ChunkLoadError had no boundary nearer than the page and replaced the
 // WHOLE league page with "League temporarily unavailable", for a window nobody had opened.
 // It is now mounted on first open (see `settingsEverOpened`) inside its own ErrorBoundary.
+// Loaded when a commissioner opens it: it carries the settings editors.
+const FineTuneLeague = dynamic(
+  () => import('@/components/league-settings/fine-tune/FineTuneLeague').then((m) => m.FineTuneLeague),
+  { ssr: false },
+)
 const LeagueSettingsModal = dynamic(
   () => import('./components/LeagueSettingsModal').then((m) => m.LeagueSettingsModal),
   { ssr: false }
@@ -751,6 +756,11 @@ export function LeagueShell({
     t,
   ])
   const [activeTab, setActiveTab] = useState<string>(() => tabDefs[0]?.id ?? 'draft')
+  // "Fine-tune your league" (Simplify Phase 2): opened from the Draft tab's door, shown in the Draft tab's place.
+  const [fineTuneOpen, setFineTuneOpen] = useState(false)
+  useEffect(() => {
+    setFineTuneOpen(false)
+  }, [activeTab, league.id])
   const [rosterLegalityIssueCount, setRosterLegalityIssueCount] = useState(0)
   const guillotineLandingApplied = useRef(false)
   const survivorLandingApplied = useRef(false)
@@ -2177,6 +2187,8 @@ export function LeagueShell({
               hubDirectEditor={hubDirectEditor}
               settingsSleeperLayout={settingsSleeperLayout}
               settingsInlineCtx={settingsInlineCtx}
+              fineTuneOpen={fineTuneOpen}
+              onFineTune={setFineTuneOpen}
               // After the welcome sheet and any format intro, so the walkthrough never stacks on them.
               autoOpenFormatWalkthrough={isCommissioner && createdFromLeagueCreate && welcomeStage === 'done'}
             />
@@ -2515,7 +2527,12 @@ function LeagueTabRouter({
   hubDirectEditor,
   settingsSleeperLayout = false,
   settingsInlineCtx,
+  fineTuneOpen = false,
+  onFineTune,
 }: {
+  /** The "Fine-tune your league" journey is open (it takes the Draft tab's place until closed). */
+  fineTuneOpen?: boolean
+  onFineTune?: (open: boolean) => void
   /** Native leagues: Settings edits in place with this context (see settingsInlineCtx in the shell). */
   settingsInlineCtx?: SubPanelContext
   /** An editor asked for from outside the hub, for the screen (Settings or Commissioner) that asked. */
@@ -2575,6 +2592,8 @@ function LeagueTabRouter({
   const sport = selectedLeague.sport
   const isZombieLeague = isZombieLeagueLike(selectedLeague)
 
+  // Native leagues only (the journey edits through the settings context they carry), for a commissioner.
+  const canFineTune = Boolean(isCommissioner && settingsInlineCtx && onFineTune)
   const renderPredraftDraftSetup = () => {
     const teamCount = selectedLeague.teamCount ?? teamSlots.length
     const settings =
@@ -2655,6 +2674,7 @@ function LeagueTabRouter({
           inviteUrl={canInvite ? leagueJoinUrl(inviteCode) : ''}
           isCommissioner={isCommissioner}
           onOpenSettings={onOpenLeagueSettingsModal}
+          onFineTune={canFineTune ? () => onFineTune?.(true) : undefined}
           extra={
             isZombieLeague ? (
               <div className="nl-zombie-draft-links">
@@ -2826,6 +2846,13 @@ function LeagueTabRouter({
       }
       return <ScheduleTab league={selectedLeague} tabLabel={tabLabel} isCommissioner={isCommissioner} />
     case 'draft':
+      if (fineTuneOpen && canFineTune && settingsInlineCtx) {
+        return oneLeagueDraft(
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-5 lg:px-6">
+            <FineTuneLeague ctx={settingsInlineCtx} onClose={() => onFineTune?.(false)} />
+          </div>,
+        )
+      }
       if (isPredraftLifecycle) return oneLeagueDraft(renderPredraftDraftSetup())
       return oneLeagueDraft(
         <>
@@ -2840,6 +2867,7 @@ function LeagueTabRouter({
           seasonSnapshot={seasonSnapshot}
           standingsPresentation={leagueDashboard.standings}
           onOpenLeagueSettings={onOpenLeagueSettingsModal}
+          onOpenFineTune={canFineTune ? () => onFineTune?.(true) : undefined}
         />
         </>,
       )
