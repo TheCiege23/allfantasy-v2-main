@@ -18,7 +18,7 @@ Tournament markers remain permanent. Guards use marker presence, including malfo
 | postDraftFinalizeArtifacts: finalization and completion repair | Ordinary artifacts remain skipped; repair delegates to the tournament checkpoint |
 | AuctionEngine: last sale | Sale commits before checkpoint validation; valid boards complete without season activation. A failed checkpoint remains recoverable without repeating the sale |
 | draft/order PATCH | 409 before mutation |
-| draft/keepers POST; keepers/remove POST; keepers/config PATCH | 409 before mutation |
+| draft/keepers POST; keepers/remove POST; keepers/config PATCH | removed 2026-12-03 (no callers; keepers come from the Keepers tab via keepers/auto-place) |
 | draft/devy/config PATCH; draft/c2c/config PATCH | 409 before mutation |
 | settings/draft PATCH; draft/settings PATCH | 409 before mutation |
 | draft-lottery/run POST; draft/lottery/run POST | 409 before lottery/config writes |

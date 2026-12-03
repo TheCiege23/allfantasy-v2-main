@@ -1,6 +1,7 @@
 import { withApiUsage } from "@/lib/telemetry/usage"
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
+import { chimmyHelperOffResponseForAnyLeagueId } from '@/lib/league/chimmyHelperSwitches'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { z } from 'zod'
@@ -309,6 +310,11 @@ export const POST = withApiUsage({ endpoint: "/api/trade-finder", tool: "TradeFi
         { status: 429, headers: { 'Retry-After': String(rl.retryAfterSec) } }
       )
     }
+
+    // The commissioner's trade advice switch, on the viewer's AllFantasy copy of this Sleeper league
+    // (lib/league/chimmyHelperSwitches.ts). Before the cost gate, so a refused search spends nothing.
+    const helperOff = await chimmyHelperOffResponseForAnyLeagueId(data.league_id, session?.user?.id ?? null, 'trade')
+    if (helperOff) return helperOff
 
     // OpenAI per search, and sign-in was never required. Signed-out searches keep a small
     // daily allowance until paywall launch; after it, Trade Finder needs an account and the plan.

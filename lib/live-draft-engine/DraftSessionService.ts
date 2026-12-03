@@ -39,6 +39,7 @@ import {
 } from './auction/AuctionEngine'
 import type { DraftSessionSnapshot, DraftPickSnapshot, SlotOrderEntry, TradedPickRecord, AuctionSessionSnapshot, KeeperSessionSnapshot, DevySessionSnapshot, C2CSessionSnapshot } from './types'
 import { buildKeeperLocks } from './keeper/KeeperDraftOrder'
+import { auctionKeeperSpotsByRoster } from '@/lib/keeper/auctionKeeperCost'
 import type { KeeperConfig, KeeperSelection } from './keeper/types'
 import { buildRosterIdResolver, draftOrderSlotsToSlotOrder } from '@/lib/league/league-settings-draft-sync'
 import { pickTimerSecondsFromLeagueSettings } from '@/lib/league/league-settings-pick-timer'
@@ -653,6 +654,8 @@ export async function buildSessionSnapshot(
       auctionState,
       minBidIncrement: config.minBidIncrement,
       nominationOrder: auctionState.nominationOrder?.length ? auctionState.nominationOrder : slotOrder,
+      // Auction keepers hold no pick but fill a roster spot: the room counts them in spots left and max bid.
+      keeperSpots: auctionKeeperSpotsByRoster(session),
     }
     const nominationOrder = auction.nominationOrder
     const auctionNominator =
@@ -720,7 +723,8 @@ export async function buildSessionSnapshot(
     keeper = {
       config: {
         maxKeepers: config.maxKeepers ?? 0,
-        deadline: config.deadline ?? null,
+        // No deadline here: the league has one keeper deadline (lib/keeper/keeperDeadline.ts), and a
+        // draft session's own stored one is retired.
         maxKeepersPerPosition: config.maxKeepersPerPosition ?? undefined,
       },
       selections: selections.map((s) => ({

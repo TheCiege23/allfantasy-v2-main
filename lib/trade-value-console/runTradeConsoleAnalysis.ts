@@ -62,7 +62,7 @@ import { createFootballCampusDraftGrader } from '@/lib/decision-os/trade/footbal
 import { createGuillotineGrader } from '@/lib/decision-os/trade/guillotineGrader'
 import { createZombieGrader } from '@/lib/decision-os/trade/zombieGrader'
 import { createLeagueAssetPolicy } from '@/lib/decision-os/trade/leagueAssetPolicy'
-import { DEVY_BASIS_NOTE } from '@/lib/decision-os/trade/leagueAssetRules'
+import { DEVY_BASIS_NOTE, devyFloorNote } from '@/lib/decision-os/trade/leagueAssetRules'
 import { tradeGradeLabel } from '@/lib/decision-os/trade/tradeGrade'
 import {
   benchAssetsNotInGive,
@@ -363,6 +363,7 @@ export async function runTradeConsoleAnalysis(
         })
       : null
   let devyPricedCount = 0
+  const devyFloored: string[] = []
   if (assetPolicy) {
     const [gd, td] = await Promise.all([
       assetPolicy.priceDevy({ inputs: give, lines: giveLines, priced: givePriced }),
@@ -373,6 +374,7 @@ export async function runTradeConsoleAnalysis(
     getLines = td.lines
     getPriced = td.priced
     devyPricedCount = gd.devyPriced + td.devyPriced
+    devyFloored.push(...(gd.floored ?? []), ...(td.floored ?? []))
   }
   if (openMarketDevy) {
     const ids = [...giveInputs, ...getInputs].map(devyIdOf).filter((x): x is string => Boolean(x))
@@ -484,7 +486,7 @@ export async function runTradeConsoleAnalysis(
         : null,
     withheld: assetPolicy?.pickRefusal([...give, ...get]) ?? null,
     allowGenericMarketGrade: !input.leagueId?.trim(),
-    basisNotes: devyPricedCount > 0 ? [DEVY_BASIS_NOTE] : [],
+    basisNotes: [...(devyPricedCount > 0 ? [DEVY_BASIS_NOTE] : []), ...(devyFloored.length ? [devyFloorNote(devyFloored)] : [])],
     tradeMarket: marketOverlay?.tradeMarket ?? null,
     lineup: marketOverlay?.lineup ?? null,
     lineupNote: marketOverlay?.lineupNote ?? null,
@@ -932,11 +934,11 @@ export async function runTradeConsoleAnalysis(
             assetPolicy.priceDevy({ inputs: counterGive, lines: g.lines, priced: g.priced }),
             assetPolicy.priceDevy({ inputs: counterGet, lines: t.lines, priced: t.priced }),
           ])
-        : [{ ...g, devyPriced: 0 }, { ...t, devyPriced: 0 }]
+        : [{ ...g, devyPriced: 0, floored: [] as string[] }, { ...t, devyPriced: 0, floored: [] as string[] }]
       const { grade: counterGrade } = await gradePricedSides({
         chart, giveLines: gd.lines, getLines: td.lines,
         givePriced: applyChartTePremium(chart, gd.priced), getPriced: applyChartTePremium(chart, td.priced),
-        basisNotes: gd.devyPriced + td.devyPriced > 0 ? [DEVY_BASIS_NOTE] : [],
+        basisNotes: [...(gd.devyPriced + td.devyPriced > 0 ? [DEVY_BASIS_NOTE] : []), ...((gd.floored ?? []).length + (td.floored ?? []).length ? [devyFloorNote([...(gd.floored ?? []), ...(td.floored ?? [])])] : [])],
         need: marketCtx && leagueRow && input.leagueId && input.userId
           ? { leagueId: input.leagueId.trim(), userId: input.userId, sport: String(effectiveSport), starters: leagueRow.starters }
           : null,

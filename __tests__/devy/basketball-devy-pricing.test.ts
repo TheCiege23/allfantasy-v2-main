@@ -109,14 +109,22 @@ describe('an NBA devy league', () => {
     expect(out.basis).toContain('pre-draft NBA rank')
   })
 
-  it('withholds an unmeasured prospect rather than pricing him at zero', async () => {
-    const unranked = await gradeIn(devyLeague).grade([{ kind: 'player', rosterPlayerId: college(9), name: 'College 9' }], [{ kind: 'player', playerId: 'kid' }])
-    expect(unranked).toMatchObject({ graded: false, reason: expect.stringContaining('verified NBA prospect rank') })
-    // Ranked, but for a later draft than the next one: the board measures the next class only.
+  // Changed 2026-12-03: this pinned "an unmeasured prospect withholds the grade". The owner now wants those trades
+  // graded, so he prices at the generic-prospect floor (never zero, never above a ranked prospect) with an Estimate note.
+  it('prices an unmeasured prospect at the generic-prospect floor, never zero and never above a ranked one', async () => {
+    const unranked = await gradeIn(devyLeague).grade([{ kind: 'player', rosterPlayerId: college(9), name: 'College 9' }], [{ kind: 'player', rosterPlayerId: college(5), name: 'College 5' }])
+    expect(unranked, JSON.stringify(unranked)).toMatchObject({ graded: true })
+    if (!unranked.graded) return
+    const floored = unranked.lines!.find((l) => l.name === 'College 9')!
+    const ranked = unranked.lines!.find((l) => l.name === 'College 5')!
+    expect(floored.marketValue).toBeGreaterThan(0)
+    expect(floored.marketValue!).toBeLessThanOrEqual(ranked.marketValue!)
+    expect(unranked.basis).toContain('Estimate: College 9')
+    // Ranked, but for a later draft than the next one: the board measures the next class only, so he floors too.
     db.cache = []
     rankBoard([1, 2, 3, 4, 5].map((n) => ({ n, rank: n })), 2028)
     const later = await gradeIn(devyLeague).grade([{ kind: 'player', rosterPlayerId: college(1) }], [{ kind: 'player', playerId: 'kid' }])
-    expect(later).toMatchObject({ graded: false })
+    expect(later).toMatchObject({ graded: true, basis: expect.stringContaining('Estimate:') })
   })
 
   it('grades pro-for-pro deals over five seasons, as an NBA dynasty league does', async () => {

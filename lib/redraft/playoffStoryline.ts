@@ -20,11 +20,15 @@
 import type { PrismaClient } from '@prisma/client'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { parseTeamRecords } from '@/lib/league/history-aggregates'
-import { CHAMPIONSHIP_ROUND_WHERE, playoffRoundWeeks, readChampionshipLength } from '@/lib/playoff-runtime/playoffRoundWeeks'
+import { CHAMPIONSHIP_ROUND_WHERE, CONSOLATION_ROUND_OFFSET, playoffRoundWeeks, readChampionshipLength } from '@/lib/playoff-runtime/playoffRoundWeeks'
 import { readPlayoffSeriesLengths, readStoredPlayoffSeries, resolvePlayoffSeries } from '@/lib/playoff-runtime/playoffSeries'
+import { consolationPlaysForSetsDraftOrder, readConsolationPickGoesTo, readLowerBracketDraftResult } from '@/lib/playoff-runtime/consolationPlaysFor'
 import {
+  buildLowerBracketStory,
   buildPlayoffStory,
   CHAMPIONSHIP_STORY_TYPE,
+  CONSOLATION_STORY_TYPE,
+  type LowerBracketStoryInput,
   PLAYOFF_STORY_TYPE,
   type PlayoffStory,
   type PlayoffStoryGame,
@@ -34,6 +38,7 @@ import {
   type PriorSeasonFinish,
 } from './playoffStoryBuilder'
 import { storyTeamName } from './weeklyStoryline'
+import { matchArchivedOwners, type ManagerIdentityLinks } from './archivedOwnerMatch'
 
 type MatchupRow = {
   id: string
@@ -148,8 +153,44 @@ function bracketTopTwo(structure: unknown): { championRosterId: string; runnerUp
 
 type LeagueHistory = { byOwner: Map<string, PriorSeasonFinish[]>; lastCompletedSeason: number | null; inaugural: boolean }
 
-/** Every earlier season this league has on record, as one finish per manager per year. */
-export async function loadLeagueHistory(prisma: PrismaClient, leagueId: string, season: number): Promise<LeagueHistory> {
+/**
+ * The stored manager links an imported season's provider owner ids are matched through (`./archivedOwnerMatch.ts`).
+ * Each read is best-effort: a link that cannot be read is simply not used.
+ */
+async function loadManagerLinks(
+  prisma: PrismaClient,
+  leagueId: string,
+  providerIds: string[],
+  currentTeams: ManagerIdentityLinks['currentTeams'],
+): Promise<ManagerIdentityLinks> {
+  const ids = [...new Set(providerIds)]
+  const safe = async <T,>(read: () => Promise<T[]>): Promise<T[]> => {
+    try {
+      return (await read()) ?? []
+    } catch {
+      return []
+    }
+  }
+  if (ids.length === 0) return { currentTeams, leagueTeams: [], platformIdentities: [], profiles: [] }
+  const [leagueTeams, platformIdentities, profiles] = await Promise.all([
+    safe(() => prisma.leagueTeam.findMany({ where: { leagueId }, select: { platformUserId: true, claimedByUserId: true } })),
+    safe(() => prisma.platformIdentity.findMany({ where: { platformUserId: { in: ids } }, select: { platformUserId: true, userId: true } })),
+    safe(() => prisma.userProfile.findMany({ where: { sleeperUserId: { in: ids } }, select: { sleeperUserId: true, userId: true } })),
+  ])
+  return { currentTeams, leagueTeams, platformIdentities, profiles }
+}
+
+/**
+ * Every earlier season this league has on record, as one finish per manager per year. `currentTeams` (this
+ * season's teams by user id and name) lets an IMPORTED season's provider owner ids be matched to them
+ * (`matchArchivedOwners`); without it an archived row keeps the owner id it was stored with.
+ */
+export async function loadLeagueHistory(
+  prisma: PrismaClient,
+  leagueId: string,
+  season: number,
+  currentTeams?: ManagerIdentityLinks['currentTeams'],
+): Promise<LeagueHistory> {
   const byOwner = new Map<string, PriorSeasonFinish[]>()
   const years = new Set<number>()
   const push = (ownerId: string, finish: PriorSeasonFinish) => {
@@ -195,11 +236,21 @@ export async function loadLeagueHistory(prisma: PrismaClient, leagueId: string, 
     where: { leagueId, season: { lt: season } },
     select: { season: true, teamRecords: true },
   })
-  for (const row of archived) {
+  const archivedRecords = archived
+    .filter((row) => !years.has(row.season))
+    .map((row) => ({ season: row.season, records: parseTeamRecords(row.teamRecords) }))
+  const providerIds = archivedRecords.flatMap((a) => a.records.map((r) => (typeof r.ownerId === 'string' ? r.ownerId.trim() : '')).filter(Boolean))
+  const links = currentTeams?.length
+    ? await loadManagerLinks(prisma, leagueId, providerIds, currentTeams)
+    : null
+  for (const row of archivedRecords) {
     if (years.has(row.season)) continue
-    const records = parseTeamRecords(row.teamRecords).flatMap((r) =>
-      typeof r.ownerId === 'string' && r.ownerId ? [{ r, ownerId: r.ownerId }] : [],
-    )
+    // An imported season's provider owner id, matched to this season's manager where a stored link says who he is.
+    const matched = links ? matchArchivedOwners(row.records, links) : row.records.map(() => null)
+    const records = row.records.flatMap((r, i) => {
+      const ownerId = matched[i] ?? (typeof r.ownerId === 'string' && r.ownerId ? r.ownerId : null)
+      return ownerId ? [{ r, ownerId }] : []
+    })
     // An archive with no champion marked is not a finished season the story can lean on.
     if (!records.some((x) => x.r.isChampion === true)) continue
     years.add(row.season)
@@ -294,7 +345,7 @@ export async function loadPlayoffStoryContext(prisma: PrismaClient, seasonId: st
   }
   let history: LeagueHistory = { byOwner: new Map(), lastCompletedSeason: null, inaugural: false }
   try {
-    history = await loadLeagueHistory(prisma, season.leagueId, season.season)
+    history = await loadLeagueHistory(prisma, season.leagueId, season.season, rosters.map((r) => ({ ownerId: r.ownerId, teamName: r.teamName ?? null })))
   } catch (error) {
     console.warn('[playoffStoryline] league history unavailable', { error: error instanceof Error ? error.name : typeof error })
   }
@@ -473,6 +524,204 @@ export async function publishPlayoffRoundStorySafely(
       seasonId,
       roundNumber,
       error: error instanceof Error ? error.message : String(error),
+    })
+    return { written: false, posted: false, reason: 'error' }
+  }
+}
+
+/*
+ * ── THE LOWER BRACKET'S STORY (owner, 2026-12-03) ────────────────────────────────────────────────────
+ *
+ * One short `consolation_storyline` per championship round `n`: the lower bracket's round `100 + n` and the
+ * third-place game in round `n` (./playoffStoryBuilder.ts, `buildLowerBracketStory`). Same rules as the title
+ * story: Postgres only, native leagues only, one row per season and round, one chat post through
+ * `postChimmyMoment` (`consolation-story:<season>:<round>`).
+ *
+ * 🛑 IT NEVER GOES OUT BEFORE THE TITLE BRACKET'S STORY OF THE SAME ROUND. Nothing is written until round `n`'s
+ * playoff or championship story is stored, and nothing is posted until that story's chat post is settled. A
+ * lower story that waits is picked up on the scorer's next run (the round is `already_scored`) or by the advance.
+ */
+
+export type LowerBracketStoryContext = { leagueId: string; season: number; week: number; input: LowerBracketStoryInput }
+
+const ROUND_SELECT = {
+  roundNumber: true, roundName: true,
+  matchups: {
+    orderBy: { matchupNumber: 'asc' as const },
+    select: {
+      id: true, homeRosterId: true, awayRosterId: true, homeSeed: true, awaySeed: true, homeScore: true, awayScore: true,
+      winnerRosterId: true, nextMatchupId: true, status: true, metadata: true,
+    },
+  },
+}
+
+/** What the lower-bracket builder needs for championship round `n`, or null when there is nothing to tell. */
+export async function loadLowerBracketStoryContext(prisma: PrismaClient, seasonId: string, roundNumber: number): Promise<LowerBracketStoryContext | null> {
+  if (!Number.isInteger(roundNumber) || roundNumber < 1 || roundNumber >= CONSOLATION_ROUND_OFFSET) return null
+  const season = await prisma.redraftSeason.findUnique({
+    where: { id: seasonId },
+    select: {
+      leagueId: true, season: true, playoffStartWeek: true,
+      league: { select: { name: true, platform: true, playoffWeeksPerRound: true, settings: true, sport: true, leagueType: true, isDynasty: true } },
+      playoffBracket: { select: { structure: true } },
+    },
+  })
+  if (!season?.league || !isNativePlatform(season.league.platform)) return null
+
+  const rounds = (await prisma.redraftPlayoffRound.findMany({
+    where: { seasonId },
+    orderBy: { roundNumber: 'asc' },
+    select: ROUND_SELECT,
+  })) as RoundRow[]
+  const titleRounds = rounds.filter((r) => r.roundNumber < CONSOLATION_ROUND_OFFSET)
+  const lowerRounds = rounds.filter((r) => r.roundNumber >= CONSOLATION_ROUND_OFFSET)
+  const titleRound = titleRounds.find((r) => r.roundNumber === roundNumber)
+  if (!titleRound) return null
+  const lowerRound = lowerRounds.find((r) => r.roundNumber === CONSOLATION_ROUND_OFFSET + roundNumber)
+  const games = (lowerRound?.matchups ?? []).filter((m) => !isBye(m)).map(storyGameOf).filter((g): g is PlayoffStoryGame => g != null)
+  const thirdRow = titleRound.matchups.find(isThirdPlace)
+  const thirdPlace = thirdRow ? storyGameOf(thirdRow) : null
+  if (games.length === 0 && !thirdPlace) return null
+
+  const lastLower = lowerRounds.length ? lowerRounds[lowerRounds.length - 1].roundNumber : null
+  const isLowerFinal = lowerRound != null && lowerRound.roundNumber === lastLower
+  const mode = readLowerBracketDraftResult(season.playoffBracket?.structure, lowerRounds.length > 0)?.mode ?? null
+  const { settings, sport, leagueType, isDynasty } = season.league
+  // A No. 1 pick is named only when the league's own setting moves next season's draft order.
+  const firstPickTo = isLowerFinal && mode && consolationPlaysForSetsDraftOrder(settings, String(sport ?? 'NFL'), null, { leagueType, isDynasty })
+    ? (mode === 'toilet_bowl' ? readConsolationPickGoesTo(settings) : 'winner')
+    : null
+
+  const rosters = await prisma.redraftRoster.findMany({
+    where: { seasonId },
+    select: { id: true, ownerId: true, teamName: true, ownerName: true, wins: true, losses: true, ties: true, pointsFor: true, playoffSeed: true },
+  })
+  const seeds = await prisma.redraftPlayoffSeed.findMany({ where: { seasonId }, select: { rosterId: true, seed: true } })
+  const seedOf = new Map(seeds.map((s) => [s.rosterId, s.seed]))
+  // Only the TITLE bracket's seeds: a lower bracket's own seed numbers are not a playoff seed.
+  for (const r of titleRounds) for (const m of r.matchups) {
+    if (m.homeRosterId && m.homeSeed != null && !seedOf.has(m.homeRosterId)) seedOf.set(m.homeRosterId, m.homeSeed)
+    if (m.awayRosterId && m.awaySeed != null && !seedOf.has(m.awayRosterId)) seedOf.set(m.awayRosterId, m.awaySeed)
+  }
+  const teams: PlayoffStoryTeam[] = rosters.map((r) => ({
+    id: r.id, name: storyTeamName(r), seed: seedOf.get(r.id) ?? null,
+    wins: r.wins ?? 0, losses: r.losses ?? 0, ties: r.ties ?? 0, pointsFor: Number(r.pointsFor ?? 0),
+  }))
+
+  const finalRoundNumber = titleRounds[titleRounds.length - 1].roundNumber
+  const weeks = playoffRoundWeeks({
+    playoffStartWeek: season.playoffStartWeek,
+    roundNumber,
+    weeksPerRound: season.league.playoffWeeksPerRound,
+    finalRoundNumber,
+    championshipLength: readChampionshipLength(settings),
+    seriesLengths: readPlayoffSeriesLengths(settings),
+  })
+  return {
+    leagueId: season.leagueId,
+    season: season.season,
+    week: weeks[weeks.length - 1],
+    input: {
+      leagueName: season.league.name ?? 'the league',
+      season: season.season,
+      roundNumber,
+      roundName: lowerRound?.roundName ?? null,
+      mode,
+      games,
+      isLowerFinal,
+      thirdPlace,
+      teams,
+      firstPickTo,
+    },
+  }
+}
+
+export type PublishLowerBracketStoryOptions = Omit<PublishPlayoffStoryOptions, 'load'> & { load?: typeof loadLowerBracketStoryContext }
+export type PublishLowerBracketStoryResult = { written: boolean; posted: boolean; reason?: string }
+
+async function findLowerStory(prisma: PrismaClient, leagueId: string, season: number, roundNumber: number): Promise<StoredStory | null> {
+  const rows = await prisma.leagueStoryline.findMany({
+    where: { leagueId, season, storyType: CONSOLATION_STORY_TYPE },
+    select: { id: true, storyType: true, title: true, summary: true, body: true, metadata: true },
+  })
+  return (rows as StoredStory[]).find((r) => rec(r.metadata).round === roundNumber) ?? null
+}
+
+/**
+ * Write the lower bracket's story for championship round `n` and post it to the league chat once, after the title
+ * bracket's story of the same round. Idempotent per season and round, exactly as `publishPlayoffRoundStory`.
+ */
+export async function publishLowerBracketStory(
+  prisma: PrismaClient,
+  seasonId: string,
+  roundNumber: number,
+  options: PublishLowerBracketStoryOptions = {},
+): Promise<PublishLowerBracketStoryResult> {
+  if (options.onlyIfMissing) {
+    const season = await prisma.redraftSeason.findUnique({ where: { id: seasonId }, select: { leagueId: true, season: true } })
+    const told = season ? await findLowerStory(prisma, season.leagueId, season.season, roundNumber) : null
+    if (told && (rec(told.metadata).chatSettled === true || options.postToChat === false)) {
+      return { written: false, posted: false, reason: 'already_told' }
+    }
+  }
+  const context = await (options.load ?? loadLowerBracketStoryContext)(prisma, seasonId, roundNumber)
+  if (!context) return { written: false, posted: false, reason: 'no_story' }
+  // The headline goes first: no lower story before the title bracket's story of the same round.
+  const title = await findRoundStory(prisma, context.leagueId, context.season, roundNumber)
+  if (!title) return { written: false, posted: false, reason: 'waiting_for_title_story' }
+
+  const existing = await findLowerStory(prisma, context.leagueId, context.season, roundNumber)
+  let chatSettled = rec(existing?.metadata).chatSettled === true
+  let stored: { id: string; title: string; summary: string; body: string | null; metadata: Record<string, unknown> } | null =
+    existing ? { id: existing.id, title: existing.title, summary: existing.summary, body: existing.body, metadata: rec(existing.metadata) } : null
+  let written = false
+  if (!existing || !options.onlyIfMissing) {
+    const story = buildLowerBracketStory(context.input)
+    if (!story) return { written: false, posted: false, reason: 'no_story' }
+    const metadata = { ...story.metadata, ...(chatSettled ? { chatSettled: true } : {}) }
+    const data = { storyType: story.storyType, week: context.week, title: story.title, summary: story.summary, body: story.body, metadata: metadata as never, source: 'deterministic' }
+    if (existing) {
+      await prisma.leagueStoryline.update({ where: { id: existing.id }, data })
+      stored = { id: existing.id, title: story.title, summary: story.summary, body: story.body, metadata }
+    } else {
+      const created = await prisma.leagueStoryline.create({ data: { leagueId: context.leagueId, season: context.season, ...data } })
+      stored = { id: created.id, title: story.title, summary: story.summary, body: story.body, metadata }
+    }
+    written = true
+  }
+
+  if (!stored || chatSettled || options.postToChat === false) return { written, posted: false }
+  if (rec(title.metadata).chatSettled !== true) return { written, posted: false, reason: 'waiting_for_title_post' }
+  const post: PlayoffStoryPost = options.post ?? (await import('@/lib/league-chat/chimmyMoments')).postChimmyMoment
+  const result = await post({
+    leagueId: context.leagueId,
+    kind: 'playoff_story',
+    dedupeKey: `consolation-story:${context.season}:${roundNumber}`,
+    text: [stored.title, stored.summary, stored.body].filter(Boolean).join('\n'),
+  })
+  chatSettled = result.posted || SETTLED_POST_REASONS.has(String(result.reason ?? ''))
+  if (chatSettled && stored.id) {
+    await prisma.leagueStoryline
+      .update({ where: { id: stored.id }, data: { metadata: { ...stored.metadata, chatSettled: true } as never } })
+      .catch(() => undefined)
+  }
+  return { written, posted: result.posted }
+}
+
+/** The call the scorer and the advance make. Never throws, and logs a warning only: it is the minor story. */
+export async function publishLowerBracketStorySafely(
+  prisma: PrismaClient,
+  seasonId: string,
+  roundNumber: number,
+  options: PublishLowerBracketStoryOptions = {},
+): Promise<PublishLowerBracketStoryResult> {
+  try {
+    return await publishLowerBracketStory(prisma, seasonId, roundNumber, options)
+  } catch (error) {
+    console.warn('[playoffStoryline] Unable to publish the lower-bracket story', {
+      seasonId,
+      roundNumber,
+      error: error instanceof Error ? error.name : typeof error,
     })
     return { written: false, posted: false, reason: 'error' }
   }

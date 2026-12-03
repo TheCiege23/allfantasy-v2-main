@@ -3,6 +3,7 @@ import 'server-only'
 import type { GradedTrade } from '@/lib/trade-intel/sleeperTradeGradeService'
 import { createLeagueTradeGrader, gradeDeal, type LeagueTradeGrader } from './leagueTradeGrader'
 import type { TradeGradeView } from './tradeGrade'
+import { gradeMultiTeamDeal, type MultiTeamTradeGrade } from './multiTeamTradeGrade'
 import type { GradeInputs } from './tradeGradeInputs'
 import type { TradeAssetInput } from '@/lib/trade-value-console/types'
 import { giveawayReason } from '@/lib/trade-intel/tradeGiveaway'
@@ -110,6 +111,15 @@ export function sleeperPlayerInput(name: string, sleeperId?: string | null, posi
 export function completedTradeInputs(trade: GradedTrade, currentSeason: number): { give: GradeInputs; get: GradeInputs } | null {
   const [a] = trade.sides
   if (!a) return null
+  return completedSideInputs(a, currentSeason)
+}
+
+/**
+ * What ONE side of a completed trade sent (to anyone) and received (from anyone), in the one grader's
+ * terms. Side one of a two-team deal is `completedTradeInputs`; a 3, 4 or 5 team deal grades every side
+ * this way (`multiTeamGradeForCompletedTrade`).
+ */
+export function completedSideInputs(a: Side, currentSeason: number): { give: GradeInputs; get: GradeInputs } {
   const side = (players: Side['playersIn'], picks: Side['picksIn'], faab: number | undefined): GradeInputs => {
     const out: GradeInputs = { assets: players.map((p) => sleeperPlayerInput(p.name, p.playerId, p.position)), unpriceable: [] }
     for (const pick of picks) {
@@ -129,6 +139,29 @@ export function completedTradeInputs(trade: GradedTrade, currentSeason: number):
     return out
   }
   return { give: side(a.playersOut, a.picksOut, a.faabOut), get: side(a.playersIn, a.picksIn, a.faabIn) }
+}
+
+/**
+ * THE grade for a completed 3, 4 or 5 team ledger trade: every team graded on what it sent against what
+ * it received, by the league's one grader (`gradeMultiTeamDeal`), plus one fairness read. Null for a
+ * two-team deal (that is `oneGradeForCompletedTrade`). More than five teams comes back with every team
+ * refused (`TOO_MANY_TEAMS_REASON`), so a caller prints no letter rather than a guess.
+ *
+ * ⚠ TODAY'S VALUES, NOT A FROZEN ORIGINAL. The frozen-original table is keyed on one side's view of a
+ * two-team deal; a multi-team deal has no single view to freeze, so it is graded as the league values it now.
+ */
+export async function multiTeamGradeForCompletedTrade(
+  leagueId: string,
+  trade: GradedTrade,
+  currentSeason: number,
+  deps: { graderFor?: (leagueId: string) => Promise<LeagueTradeGrader | null> } = {},
+): Promise<MultiTeamTradeGrade | null> {
+  if (trade.sides.length < 3) return null
+  const grader = await (deps.graderFor ?? completedTradeGraderFor)(leagueId)
+  return gradeMultiTeamDeal({
+    sides: trade.sides.map((s) => ({ rosterId: String(s.rosterId), ...completedSideInputs(s, currentSeason) })),
+    grade: (side) => gradeDeal(grader, { give: side.give, get: side.get, viewerSide: false }),
+  })
 }
 
 /**

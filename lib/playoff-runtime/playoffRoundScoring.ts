@@ -112,6 +112,16 @@ type PlayoffRoundScoreDeps = {
     roundNumber: number,
     options: { onlyIfMissing: boolean; postToChat: boolean },
   ) => Promise<unknown>
+  /**
+   * Tells the lower bracket's (consolation / toilet bowl / third-place) story for championship round `n`
+   * (`publishLowerBracketStorySafely`); injected for tests. Called after the title story, which it waits for.
+   */
+  publishLowerBracketStory?: (
+    prisma: PrismaClient,
+    seasonId: string,
+    roundNumber: number,
+    options: { onlyIfMissing: boolean; postToChat: boolean },
+  ) => Promise<unknown>
 }
 
 type PlayoffMatchupRow = {
@@ -481,6 +491,31 @@ export async function scoreActivePlayoffRound(
   const lower = lowerRows.length
     ? await scoreGroup(activeRoundOf(lowerRows), (r) => r.roundNumber - CONSOLATION_ROUND_OFFSET)
     : null
+
+  /*
+   * The lower bracket's short story (consolation winner, last place, the third-place game), for each championship
+   * round whose title or lower games are sealed. AFTER the title story above: the publisher itself refuses to write
+   * or post before round n's title story is told, so the championship stays the headline. Never throws.
+   */
+  const lowerStoryRounds = new Map<number, boolean>()
+  const sealed = (g: GroupScore | null) => g != null && g.roundNumber != null && (g.outcome === 'scored' || g.outcome === 'already_scored')
+  if (sealed(title)) lowerStoryRounds.set(title.roundNumber!, title.outcome === 'already_scored')
+  if (sealed(lower)) {
+    const n = lower!.roundNumber! - CONSOLATION_ROUND_OFFSET
+    lowerStoryRounds.set(n, (lowerStoryRounds.get(n) ?? true) && lower!.outcome === 'already_scored')
+  }
+  for (const [n, onlyIfMissing] of lowerStoryRounds) {
+    try {
+      const publish = deps.publishLowerBracketStory ?? (await import('@/lib/redraft/playoffStoryline')).publishLowerBracketStorySafely
+      await publish(db, season.id, n, { onlyIfMissing, postToChat: !deps.prisma })
+    } catch (error) {
+      console.warn('[playoffRoundScoring] Unable to publish the lower-bracket story', {
+        seasonId: season.id,
+        roundNumber: n,
+        error: error instanceof Error ? error.name : typeof error,
+      })
+    }
+  }
 
   return {
     ...result,

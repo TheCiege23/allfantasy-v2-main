@@ -58,6 +58,7 @@ function deps(over: Partial<FinishRookieDraftDeps> = {}): FinishRookieDraftDeps 
     startDraft: vi.fn(async () => ({ started: true, reason: null })),
     resumeDraft: vi.fn(async () => true),
     fillBoard: vi.fn(async () => ({ picks: 48, completed: true, stopped: 'board_full' })),
+    runAuction: vi.fn(async () => ({ completed: true, lots: 36, filled: 36, total: 36, stopped: 'completed' })),
     notify: vi.fn(async () => ({})),
     announce: vi.fn(async () => ({})),
     ...over,
@@ -106,13 +107,38 @@ describe('decideKickoffDraftFinish', () => {
     expect(decideKickoffDraftFinish(justPicked, NOW, true)).toEqual({ action: 'finish' })
   })
 
-  it('never touches an auction or a mirrored draft', () => {
-    expect(decideKickoffDraftFinish({ ...base, status: 'pre_draft', draftType: 'auction' }, NOW, false)).toMatchObject({ action: 'wait', detail: 'ROOKIE_DRAFT_AUCTION_NEEDS_COMMISSIONER' })
+  // Changed 2026-12-03: an auction used to be held for its commissioner (ROOKIE_DRAFT_AUCTION_NEEDS_COMMISSIONER),
+  // which stalled the season forever if nobody ran it. It is now finished like any other draft.
+  it('finishes an auction like any other draft, and never touches a mirrored draft', () => {
+    expect(decideKickoffDraftFinish({ ...base, status: 'pre_draft', draftType: 'auction' }, NOW, false)).toEqual({ action: 'finish' })
     expect(decideKickoffDraftFinish({ ...base, status: 'pre_draft', mirrored: true }, NOW, true)).toMatchObject({ action: 'wait', detail: 'ROOKIE_DRAFT_MIRRORED' })
   })
 })
 
 describe('finishOpenRookieDraftAtKickoff', () => {
+  it('🛑 an auction rookie draft is started and run to the end through the auction engine, not held', async () => {
+    db.session = session({ draftType: 'auction' })
+    const d = deps()
+    expect(await finishOpenRookieDraftAtKickoff(input, d)).toEqual({ completed: true, detail: 'rookie_draft_auction_autocompleted' })
+    expect(d.startDraft).toHaveBeenCalledWith('L', NOW)
+    expect(d.runAuction).toHaveBeenCalledWith('L', expect.objectContaining({ deadlineAt: expect.any(Number) }))
+    expect(d.fillBoard).not.toHaveBeenCalled()
+    expect(JSON.stringify((d.announce as ReturnType<typeof vi.fn>).mock.calls)).toContain('bids')
+  })
+
+  it('an auction that does not finish in one run reports its progress, and the next run carries on', async () => {
+    db.session = session({ draftType: 'auction' })
+    const d = deps({ runAuction: vi.fn(async () => ({ completed: false, lots: 14, filled: 14, total: 36, stopped: 'time_budget' })) })
+    expect(await finishOpenRookieDraftAtKickoff(input, d)).toEqual({ completed: false, detail: 'ROOKIE_DRAFT_AUCTION:time_budget:14:14/36' })
+
+    db.session = session({ draftType: 'auction', status: 'in_progress', startedAt: NOW })
+    db.lastPick = { createdAt: NOW }
+    const again = deps()
+    expect(await finishOpenRookieDraftAtKickoff(input, again)).toEqual({ completed: true, detail: 'rookie_draft_auction_autocompleted' })
+    expect(again.startDraft).not.toHaveBeenCalled()
+    expect(again.runAuction).toHaveBeenCalledTimes(1)
+  })
+
   it('starts a draft nobody started, fills it, claims it and tells the league once', async () => {
     const d = deps()
     const out = await finishOpenRookieDraftAtKickoff(input, d)

@@ -93,7 +93,7 @@ describe('step 1 — pick a partner', () => {
   it('a third team needs a second manager before Next', async () => {
     setup()
     fireEvent.click(await screen.findByTestId('propose-trade-partner-r2'))
-    fireEvent.click(screen.getByTestId('propose-trade-third-team'))
+    fireEvent.click(screen.getByTestId('propose-trade-add-team'))
     expect(next().disabled).toBe(true)
     expect(note()).toBe('Pick the third team')
     fireEvent.click(screen.getByTestId('propose-trade-partner-r3'))
@@ -153,7 +153,7 @@ describe('step 2 — add assets', () => {
   it('in a three-team deal, a second tap sends your player to the other partner', async () => {
     setup()
     fireEvent.click(await screen.findByTestId('propose-trade-partner-r2'))
-    fireEvent.click(screen.getByTestId('propose-trade-third-team'))
+    fireEvent.click(screen.getByTestId('propose-trade-add-team'))
     fireEvent.click(screen.getByTestId('propose-trade-partner-r3'))
     fireEvent.click(next())
     expect(screen.getByRole('region', { name: 'Taco Tuesday roster' })).toBeTruthy()

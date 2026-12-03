@@ -9,8 +9,9 @@ import { decidePushForUser } from '@/lib/notifications/pushGate'
 import { sendTemplatedEmail } from '@/lib/resend-client'
 import { createEmailUnsubscribeToken } from '@/lib/email/marketing-email'
 import { getTradeGrades, type GradedTrade } from '@/lib/trade-intel/sleeperTradeGradeService'
-import { buildPendingTradeOfferEmail, buildTradeGradeEmail } from '@/lib/trade-intel/tradeGradeEmail'
-import { completedTradeGraderFor, completedTradeInputs, oneGradeForCompletedTrade } from '@/lib/decision-os/trade/completedTradeGrade'
+import { buildPendingTradeOfferEmail, buildTradeGradeEmail, type TeamGradeRow } from '@/lib/trade-intel/tradeGradeEmail'
+import { completedTradeGraderFor, completedTradeInputs, multiTeamGradeForCompletedTrade, oneGradeForCompletedTrade } from '@/lib/decision-os/trade/completedTradeGrade'
+import { gradeMultiTeamDeal, type MultiTeamTradeGrade } from '@/lib/decision-os/trade/multiTeamTradeGrade'
 import { receiptIdForGrade, storedTradeLink } from '@/lib/decision-os/trade/recordTradeGrade'
 import { createLeagueTradeGrader, gradeDeal, type LeagueTradeGrader } from '@/lib/decision-os/trade/leagueTradeGrader'
 import { gradeInputsFromPending } from '@/lib/decision-os/trade/tradeGradeInputs'
@@ -395,12 +396,17 @@ async function sleeperIdResolver(
  * One completed-trade grade per (league row, trade) in a sweep — several recipients can share a row.
  * The grader is read first so a withheld grade still carries the league type it would have used.
  */
-function completedGradeCache(): (
-  rowId: string,
-  trade: GradedTrade,
-) => Promise<{ grade: TradeGradeView | null; leagueType: LeagueTypeBasis | null; grader: LeagueTradeGrader | null }> {
+type CompletedGrade = {
+  grade: TradeGradeView | null
+  /** A 3, 4 or 5 team trade: every team's grade and the fairness read. Null for a two-team trade. */
+  teamGrades: MultiTeamTradeGrade | null
+  leagueType: LeagueTypeBasis | null
+  grader: LeagueTradeGrader | null
+}
+
+function completedGradeCache(): (rowId: string, trade: GradedTrade) => Promise<CompletedGrade> {
   const season = new Date().getUTCFullYear()
-  const memo = new Map<string, Promise<{ grade: TradeGradeView | null; leagueType: LeagueTypeBasis | null; grader: LeagueTradeGrader | null }>>()
+  const memo = new Map<string, Promise<CompletedGrade>>()
   return (rowId, trade) => {
     const key = `${rowId}|${trade.id}`
     let hit = memo.get(key)
@@ -408,6 +414,16 @@ function completedGradeCache(): (
       hit = (async () => {
         const grader: LeagueTradeGrader | null = await completedTradeGraderFor(rowId).catch(() => null)
         const grade = await oneGradeForCompletedTrade(rowId, trade, season, { graderFor: async () => grader }).catch(() => null)
+        // A 3, 4 or 5 team deal: each team on its own side, by the same grader (`multiTeamTradeGrade.ts`).
+        // A grade must never cost the alert: any failure here is simply no letters.
+        let teamGrades: MultiTeamTradeGrade | null = null
+        if (trade.sides.length >= 3) {
+          try {
+            teamGrades = await multiTeamGradeForCompletedTrade(rowId, trade, season, { graderFor: async () => grader })
+          } catch {
+            teamGrades = null
+          }
+        }
         /*
          * The emailed grade, on record (Trade OS): once per league row and trade, shared by every
          * recipient of it, so no single recipient is named on the receipt.
@@ -421,7 +437,7 @@ function completedGradeCache(): (
             // the alert goes regardless
           }
         }
-        return { grade, leagueType: grade?.leagueType ?? grader?.leagueType ?? null, grader }
+        return { grade, teamGrades, leagueType: grade?.leagueType ?? grader?.leagueType ?? null, grader }
       })()
       memo.set(key, hit)
     }
@@ -708,7 +724,7 @@ async function deliverPlan(args: {
            * settings, one band edge. Now each row is graded by `oneGradeForCompletedTrade`, which is
            * what /core Trades and the home band call for this trade, once per row.
            */
-          const { grade, leagueType, grader } = await gradeFor(row.id, trade)
+          const { grade, teamGrades, leagueType, grader } = await gradeFor(row.id, trade)
           const viewerOwnerId = sleeperIdOf(recipient.id)
           const saved = await captureCompletedEmailEvaluation({ userId: recipient.id, leagueId: row.id, leagueName,
             grader, grade, trade, viewerOwnerId }).catch(() => null)
@@ -718,6 +734,7 @@ async function deliverPlan(args: {
             trade,
             ledgerUrl: `${getBaseUrl()}${href}`,
             grade,
+            teamGrades,
             leagueType,
             viewerOwnerId,
             receiptUrl: saved ? `${getBaseUrl()}${saved.href}` : null,
@@ -946,8 +963,13 @@ async function notifyOffers(args: {
               youGive: assetsGiven,
               grade,
               isNfl,
+              teamCount: offer.rosterIds.length,
             }),
           )
+          // A 3, 4 or 5 team offer: every team's letter on league value, and the fairness read.
+          const teamGrades = offer.rosterIds.length >= 3
+            ? await offerTeamGrades({ offer, players, grader, rosters, users, viewerRosterId: rosterId })
+            : null
           const email = buildPendingTradeOfferEmail({
             leagueName,
             proposerName: proposerNameOf(offer.creator),
@@ -962,6 +984,7 @@ async function notifyOffers(args: {
             baseUrl: getBaseUrl(),
             leagueId: row.id,
             unsubscribeUrl: unsubscribeUrlFor(recipient.email),
+            teamGrades,
           })
           return { ...email, card }
         },
@@ -991,6 +1014,45 @@ async function notifyOffers(args: {
     })
   }
   return { emailsSent, delivered }
+}
+
+/**
+ * Every team's grade in a 3, 4 or 5 team Sleeper offer, for the offer email's list: each team on what it sends
+ * against what it gets (`gradeMultiTeamDeal`), on league value (`viewerSide: false`), named as the league names
+ * it. Never throws: a failure is no list, and the email is the two-sided offer it always was.
+ */
+async function offerTeamGrades(args: {
+  offer: FeedTrade
+  players: Record<string, SleeperPlayerRow>
+  grader: LeagueTradeGrader | null
+  rosters: SleeperRoster[]
+  users: SleeperUserRow[]
+  viewerRosterId: number
+}): Promise<{ teams: TeamGradeRow[]; fairnessLabel: string | null } | null> {
+  try {
+    const sides = args.offer.rosterIds.map((rid) => {
+      const { assetsGiven, assetsReceived } = buildTradeAssetsForRoster({ tx: args.offer.tx, userRosterId: rid, players: args.players })
+      return { rosterId: String(rid), give: gradeInputsFromPending(assetsGiven, 'sleeper'), get: gradeInputsFromPending(assetsReceived, 'sleeper') }
+    })
+    const graded = await gradeMultiTeamDeal({
+      sides,
+      grade: (side) => gradeDeal(args.grader, { give: side.give, get: side.get, viewerSide: false }),
+    })
+    const nameOf = (rid: number): string => {
+      const owner = args.rosters.find((r) => Number(r.roster_id) === rid)?.owner_id
+      const u = owner ? args.users.find((row) => row.user_id === String(owner)) : null
+      return u?.metadata?.team_name?.trim() || u?.display_name?.trim() || `Team ${rid}`
+    }
+    return {
+      teams: args.offer.rosterIds.map((rid) => {
+        const g = graded.teams.find((t) => t.rosterId === String(rid))?.grade
+        return { name: nameOf(rid), letter: g && g.graded ? g.letter : null, isViewer: rid === args.viewerRosterId }
+      }),
+      fairnessLabel: graded.fairness.label,
+    }
+  } catch {
+    return null
+  }
 }
 
 /**

@@ -18,6 +18,7 @@ import { buildOpenAIMetaContext, resolveAIMetaContextWithWindow } from '@/lib/me
 import { recordTrendSignalsByPlayerNames } from '@/lib/player-trend';
 import { getInsightBundle } from '@/lib/ai-simulation-integration';
 import { assertLeagueMember } from '@/lib/league-access';
+import { chimmyHelperOffResponseForAnyLeagueId } from '@/lib/league/chimmyHelperSwitches';
 import { getOpenAIConfig, openaiChatJson, parseJsonContentFromChatCompletion } from '@/lib/openai-client';
 import { logAiOutput } from '@/lib/ai/output-logger';
 import { isAIAssistantEnabled, isToolWaiverAIEnabled } from '@/lib/feature-toggle';
@@ -97,6 +98,9 @@ export const POST = withApiUsage({ endpoint: "/api/ai/waiver", tool: "AiWaiver" 
     } catch {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
+    // The commissioner's waiver suggestions switch (lib/league/chimmyHelperSwitches.ts), in either id space.
+    const helperOff = await chimmyHelperOffResponseForAnyLeagueId(waiverRequest.league.league_id, session.user.id, 'waiver')
+    if (helperOff) return helperOff
 
     const waiverUsername = waiverRequest.context_scope?.sleeper_username
     if (waiverUsername) {
