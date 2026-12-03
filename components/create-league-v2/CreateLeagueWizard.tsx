@@ -460,7 +460,10 @@ const ISSUE_STEP: Record<string, WizardStep> = {
   team_count_required: 'basics',
   team_count_invalid: 'basics',
   survivor_tribes_invalid: 'basics',
-  survivor_season_too_short: 'basics',
+  // Keep in step with CODE_PLACEMENT in lib/create-league-v2/step-validation.ts.
+  survivor_season_too_short: 'draft',
+  survivor_draft_in_past: 'draft',
+  survivor_cast_too_large: 'basics',
   survivor_dues_invalid: 'basics',
   league_name_invalid: 'basics',
   tournament_pool_invalid: 'basics',
@@ -518,6 +521,9 @@ export function CreateLeagueWizard(props: WizardProps) {
   const [touched, setTouched] = useState<ReadonlySet<CreateWizardField>>(() => new Set())
   const [attemptedSteps, setAttemptedSteps] = useState<ReadonlySet<WizardStep>>(() => new Set())
   const [stepNotice, setStepNotice] = useState<string | null>(null)
+  const stepAreaRef = useRef<HTMLElement | null>(null)
+  /** Bumped by every blocked Next, so a second tap scrolls again even when the errors did not change. */
+  const [revealTick, setRevealTick] = useState(0)
   const placed = useMemo(() => placeIssues(props.completionIssues, props.state), [props.completionIssues, props.state])
   const clientFieldErrors = useMemo(
     () => visibleFieldErrors(placed, { touched, attemptedSteps }),
@@ -613,6 +619,30 @@ export function CreateLeagueWizard(props: WizardProps) {
     }
   }, [activeStep, reducedMotion])
 
+  /*
+   * ⚠ A BLOCKED NEXT MUST SHOW WHAT BLOCKED IT. The red message renders under the step and the
+   * field error beside the field, and on a phone both can be a screen or more away from the Next
+   * bar: measured 2026-12-03 on Basics, the league name box sat 1,263px below the top and the
+   * message 2,282px, so tapping Next with no name looked like it did nothing. So bring the FIRST
+   * problem on the step into view and put the cursor in it. Runs after the render that drew the
+   * errors: goNext bumps `revealTick` in the same batch that draws them.
+   */
+  useEffect(() => {
+    if (revealTick === 0) return
+    const root = stepAreaRef.current
+    if (!root) return
+    const target =
+      root.querySelector<HTMLElement>('[aria-invalid="true"], [data-field-error]') ??
+      root.querySelector<HTMLElement>('[data-testid="g30-step-notice"]')
+    if (!target) return
+    if (typeof target.scrollIntoView === 'function') {
+      target.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'center' })
+    }
+    if (target.matches('input, select, textarea, button')) target.focus({ preventScroll: true })
+    // Only a blocked Next scrolls; editing a field must never yank the page.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revealTick])
+
   const activeIndex = STEP_ORDER.indexOf(activeStep)
   const nextStep = STEP_ORDER[Math.min(STEP_ORDER.length - 1, activeIndex + 1)] ?? 'review'
   const goToStep = (step: WizardStep) => {
@@ -628,6 +658,7 @@ export function CreateLeagueWizard(props: WizardProps) {
   const goNext = () => {
     const blocking = issuesForStep(placed, activeStep)
     if (blocking.length > 0) {
+      setRevealTick((n) => n + 1)
       setAttemptedSteps((prev) => new Set([...prev, activeStep]))
       setStepNotice(
         blocking.length === 1
@@ -650,7 +681,7 @@ export function CreateLeagueWizard(props: WizardProps) {
         landscape on iPhone.
       */}
       <main className="mx-auto grid max-w-7xl gap-5 pb-[calc(6.5rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-4 sm:gap-6 sm:px-6 sm:pb-10 sm:pt-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:py-10">
-        <section className="min-w-0 space-y-4 sm:space-y-5">
+        <section ref={stepAreaRef} className="min-w-0 space-y-4 sm:space-y-5">
           <header className="space-y-3">
             {/* The theme toggle is fixed to the top-right corner on this route; keep the logo row clear of it. */}
             <div className="flex min-h-11 items-center pr-16 lg:pr-0">
@@ -2406,7 +2437,7 @@ export function LockedAdvancedSetupPanel({
 function FieldError({ message }: { message?: string | null }) {
   if (!message) return null
   return (
-    <span role="alert" className="block text-xs font-semibold leading-5 text-rose-600 dark:text-rose-300">
+    <span role="alert" data-field-error="" className="block text-xs font-semibold leading-5 text-rose-600 dark:text-rose-300">
       {message}
     </span>
   )

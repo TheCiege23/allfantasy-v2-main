@@ -82,6 +82,42 @@ describe('create league wizard — guidance and validation', () => {
     expect(screen.getByTestId('g30-step-progress')).toHaveTextContent('Step 3 of 4')
   })
 
+  /*
+   * The test above proves the message EXISTS. On a phone it existed 2,282px below the top of
+   * Basics while the name box sat 1,263px down, so Next looked dead (measured 2026-12-03). jsdom
+   * has no layout, so assert the behaviour that fixes it: the first problem is scrolled to and
+   * focused, on every blocked tap, and never while typing.
+   */
+  it('a blocked Next scrolls to the first problem and puts the cursor in it, every time', () => {
+    const scrolled: Element[] = []
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this)
+    }
+    try {
+      render(<Harness />)
+      fireEvent.click(screen.getByTestId('g30-next')) // Sport → Basics
+      scrolled.length = 0
+
+      fireEvent.click(screen.getByTestId('g30-next'))
+      const name = screen.getByTestId('g30-league-name')
+      expect(scrolled).toEqual([name])
+      expect(document.activeElement).toBe(name)
+
+      // A second tap with nothing changed still shows the way.
+      ;(document.activeElement as HTMLElement).blur()
+      fireEvent.click(screen.getByTestId('g30-next'))
+      expect(scrolled).toEqual([name, name])
+      expect(document.activeElement).toBe(name)
+
+      // Typing never moves the page.
+      fireEvent.change(name, { target: { value: 'Su' } })
+      expect(scrolled).toHaveLength(2)
+    } finally {
+      Element.prototype.scrollIntoView = original
+    }
+  })
+
   it('shows a draft-date error beside the field once the manager tries to leave the step', () => {
     render(<Harness initial={{ name: 'Sunday Funday', draftScheduleLater: false, draftDate: '', draftTime: '' }} />)
     fireEvent.click(screen.getByTestId('g30-step-draft'))
