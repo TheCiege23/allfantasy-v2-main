@@ -18,11 +18,12 @@ export function GuillotineTonightCard({
   variant = 'chop',
 }: {
   need: TonightNeed | null
-  lang?: TonightLang
+  /** The app language as the host has it ('es', 'en', or anything else): Spanish only for 'es'. */
+  lang?: TonightLang | string | null
   variant?: 'chop' | 'lineup'
 }) {
   if (!need) return null
-  const text = tonightNeedText(need, lang)
+  const text = tonightNeedText(need, lang === 'es' ? 'es' : 'en')
   const tone = need.state === 'safe' ? 'good' : need.state === 'on_pace' ? 'warn' : 'bad'
   if (variant === 'lineup') {
     return (

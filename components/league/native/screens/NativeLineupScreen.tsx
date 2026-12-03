@@ -1148,7 +1148,7 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
         }
       />
 
-      {!predraft ? <GuillotineTonightCard need={guillyTonight} lang={language === 'es' ? 'es' : 'en'} variant="lineup" /> : null}
+      {!predraft ? <GuillotineTonightCard need={guillyTonight} lang={language} variant="lineup" /> : null}
       {safeOpen && safePlan && !predraft ? (
         <div className="nls-card" data-tone="accent" role="region" aria-label="Safe lineup" data-testid="lineup-safe-preview">
           <p>

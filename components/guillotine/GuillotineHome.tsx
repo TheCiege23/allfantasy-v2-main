@@ -305,7 +305,7 @@ export function GuillotineHome({ leagueId, leagueName }: GuillotineHomeProps) {
     <div className="gl space-y-6">
       {/* The chopped manager's own moment, once (./ChoppedReveal.tsx); the replay below is on demand. */}
       {!replayChop.play ? <ChoppedReveal leagueId={leagueId} board={liveBoard} /> : null}
-      <GuillotineTonightCard need={tonight} lang={language === 'es' ? 'es' : 'en'} />
+      <GuillotineTonightCard need={tonight} lang={language} />
       <GuillotineWalkthrough cards={walkthroughCards} open={walkthrough.open} onClose={walkthrough.close} />
       <GuillotineChopAnimation
         play={replayChop.play}
