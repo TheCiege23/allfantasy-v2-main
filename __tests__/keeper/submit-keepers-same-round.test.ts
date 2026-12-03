@@ -72,19 +72,20 @@ describe('submitKeeperSelections — two keepers costing the same round', () => 
     expect(stored).toEqual([['a', 5], ['b', 4], ['c', 9]])
   })
 
-  it('player chooses (the existing default): both are refused and reported, the rest are kept', async () => {
+  // Owner's rule (2026-12-02): two keepers in one round never cancel each other; the second moves a round.
+  it('a league that saved "player chooses" keeps both: the second moves a round earlier', async () => {
     setup('player_chooses')
     const out = await submitKeeperSelections('R', 'L', 'S', ['a', 'b', 'c'])
-
-    expect(out.conflicted).toEqual([{ playerIds: ['a', 'b'], reason: 'duplicate_round_5' }])
-    expect(out.cost.map((c) => c.playerId)).toEqual(['c'])
+    expect(out.conflicted).toEqual([])
+    expect(out.cost.map((c) => [c.playerId, c.costRound])).toEqual([['a', 5], ['b', 4], ['c', 9]])
     expect(clashRemovals()).toHaveLength(0)
   })
 
-  it('reject both: the clashing pair is removed from earlier submissions too', async () => {
+  it('a league that saved "reject both" keeps both too, and removes nothing', async () => {
     setup('reject_both')
-    await submitKeeperSelections('R', 'L', 'S', ['a', 'b', 'c'])
-    expect(clashRemovals()).toHaveLength(2)
+    const out = await submitKeeperSelections('R', 'L', 'S', ['a', 'b', 'c'])
+    expect(out.conflicted).toEqual([])
+    expect(clashRemovals()).toHaveLength(0)
   })
 })
 
@@ -197,12 +198,13 @@ describe('submitKeeperSelections — undrafted pickups stack from the last round
     expect(out.cost.map((c) => [c.playerId, c.costRound])).toEqual([['a', 15], ['b', 13], ['c', 14]])
   })
 
-  it('keeper_waiver_stack: false keeps the old behaviour (both cost 15 and clash)', async () => {
+  it('keeper_waiver_stack: false prices both at 15, and the second moves a round instead of clashing', async () => {
     setup('player_chooses')
     m.leagueFindFirst.mockResolvedValue({ id: 'L', keeperCount: 3, keeperConflictRule: 'player_chooses', keeperCostSystem: 'round_based', settings: { keeper_waiver_stack: false } })
     m.eligFindMany.mockResolvedValue([pickup('a'), pickup('b'), elig('c', 9)])
     const out = await submitKeeperSelections('R', 'L', 'S', ['a', 'b', 'c'])
-    expect(out.conflicted).toEqual([{ playerIds: ['a', 'b'], reason: 'duplicate_round_15' }])
+    expect(out.conflicted).toEqual([])
+    expect(out.cost.map((c) => [c.playerId, c.costRound])).toEqual([['a', 15], ['b', 14], ['c', 9]])
   })
 })
 

@@ -28,7 +28,7 @@
  *                    every keeper has a round of his own, and turns around when a direction runs out of rounds.
  *                      lose_round_before  the second takes the round before (free since 2026-12-02)
  *                      lose_round_after   the second takes the round after
- *                      player_chooses / reject_both  legacy, refused: a league that stored one keeps it
+ *                      player_chooses / reject_both  legacy: read as the option's direction (owner, 2026-12-02)
  *                    🛑 WHY THE DEFAULT MOVED (2026-11-30). With the old default (`player_chooses`) and the default cost
  *                    (one round earlier, floored at 1) a team could never keep its 1st- AND 2nd-round picks: both
  *                    cost a 1st, and the save kept NOBODY. Measured on the real engine by
@@ -112,15 +112,14 @@ export function resolveKeeperRules(league: {
   const costSystem = COST.includes(league.keeperCostSystem as KeeperCostSystem) ? (league.keeperCostSystem as KeeperCostSystem) : 'round_based'
   const roundsEarlier = Number.isInteger(league.keeperRoundPenalty) ? (league.keeperRoundPenalty as number) : 1
   const stored = SAME_ROUND.includes(league.keeperConflictRule as KeeperSameRoundRule) ? (league.keeperConflictRule as KeeperSameRoundRule) : null
-  // "One round earlier" / "One round later" decide the direction themselves. A refusing rule a league
-  // stored (player_chooses / reject_both) is not one of the three options and is left as it is.
+  // "One round earlier" / "One round later" decide the direction themselves. Owner's rule (2026-12-02): two
+  // keepers in one round never cancel each other; one moves a round earlier or later. So a refusing rule an older
+  // league stored (player_chooses / reject_both) now resolves too: by the option's direction, else the default.
   const option = keeperCostOption({ keeperCostSystem: costSystem, keeperRoundPenalty: roundsEarlier })
-  const refusing = stored != null && !SAME_ROUND_RESOLVING_RULES.includes(stored)
-  const sameRoundRule: KeeperSameRoundRule = refusing
-    ? stored!
-    : option === 'earlier' || option === 'later'
-      ? sameRoundRuleForOption(option)
-      : stored ?? DEFAULT_KEEPER_CONFLICT_RULE
+  const resolvingStored = stored != null && SAME_ROUND_RESOLVING_RULES.includes(stored) ? stored : null
+  const sameRoundRule: KeeperSameRoundRule = option === 'earlier' || option === 'later'
+    ? sameRoundRuleForOption(option)
+    : resolvingStored ?? DEFAULT_KEEPER_CONFLICT_RULE
   return {
     costSystem,
     roundsEarlier,

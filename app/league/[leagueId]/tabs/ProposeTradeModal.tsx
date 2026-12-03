@@ -159,6 +159,8 @@ export function ProposeTradeModal({
   const [step, setStep] = useState<ProposeStep>(counterTradeId ? 'assets' : 'partner')
   const [expiresInHours, setExpiresInHours] = useState(48)
   const [sendDirectMessage, setSendDirectMessage] = useState(true)
+  // A 3-to-5 team trade put one "FAAB to …" box per partner in your section: up to four empty boxes. They open on demand.
+  const [faabToOpen, setFaabToOpen] = useState(false)
   const preselectApplied = useRef(false)
   const { data: session } = useSession()
   const myUserId = session?.user?.id ?? null
@@ -901,7 +903,12 @@ export function ProposeTradeModal({
             <small>of ${roster.faabRemaining}</small>
           </label>
         ) : null}
-        {mine && multiTeam && partnerIds.length > 1 && myRoster?.faabRemaining != null
+        {mine && multiTeam && partnerIds.length > 1 && myRoster?.faabRemaining != null && !faabToOpen && !chosenPartners.some((x) => Number(giveBundle(x.rosterId).faab) > 0) ? (
+          <button type="button" className="af-tp-link" onClick={() => setFaabToOpen(true)} data-testid="propose-trade-send-faab">
+            Send FAAB
+          </button>
+        ) : null}
+        {mine && multiTeam && partnerIds.length > 1 && myRoster?.faabRemaining != null && (faabToOpen || chosenPartners.some((x) => Number(giveBundle(x.rosterId).faab) > 0))
           ? chosenPartners.map((partner) => {
               const othersSent = chosenPartners.filter((x) => x.rosterId !== partner.rosterId).reduce((sum, x) => sum + Number(giveBundle(x.rosterId).faab || 0), 0)
               return (

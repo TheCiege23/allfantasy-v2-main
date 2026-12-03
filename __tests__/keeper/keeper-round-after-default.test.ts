@@ -33,10 +33,13 @@ describe('the default same-round rule', () => {
     expect(placed.placed.map((p) => p.round).sort()).toEqual([1, 2])
   })
 
-  it('CONTROL: a league that saved "player chooses" keeps it — the clash is refused as before', () => {
+  // Owner's rule (2026-12-02): two keepers in one round never cancel each other, even in a league that saved the
+  // old "player chooses" rule. One keeps the round, the other moves the way the cost option says.
+  it('a league that saved "player chooses" now moves the second keeper too', () => {
     const rules = resolveKeeperRules({ keeperConflictRule: 'player_chooses' })
     const placed = placeTeamKeepers(rules, [{ playerId: 'r1', costRound: 1 }, { playerId: 'r2', costRound: 1 }], { totalRounds: 15 })
-    expect(placed.refused.length).toBeGreaterThan(0)
+    expect(placed.refused).toEqual([])
+    expect(placed.placed.map((p) => p.round).sort()).toEqual([1, 2])
   })
 
   it('a new keeper league is created with it', () => {

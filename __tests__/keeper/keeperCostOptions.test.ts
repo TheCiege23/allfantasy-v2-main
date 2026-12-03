@@ -184,12 +184,21 @@ describe('a league that stored something else keeps working as it did', () => {
     expect(rules.sameRoundRule).toBe('lose_round_after')
   })
 
-  it('a stored refusing rule is left alone, whatever the cost option', () => {
+  // Owner's rule (2026-12-02): a tie always moves one keeper, so an old refusing rule reads as the option's direction.
+  it('a stored refusing rule now moves the second keeper the way the cost option says', () => {
+    const expected: Record<number, { rule: string; rounds: number[] }> = {
+      1: { rule: 'lose_round_before', rounds: [4, 5] }, // one round earlier
+      0: { rule: 'lose_round_before', rounds: [4, 5] }, // same round: the default direction, earlier
+      [-1]: { rule: 'lose_round_after', rounds: [5, 6] }, // one round later
+    }
     for (const keeperRoundPenalty of [1, 0, -1]) {
-      const rules = resolveKeeperRules({ keeperRoundPenalty, keeperConflictRule: 'player_chooses' })
-      expect(rules.sameRoundRule).toBe('player_chooses')
-      const out = placeTeamKeepers(rules, [{ playerId: 'a', costRound: 5 }, { playerId: 'b', costRound: 5 }], { totalRounds: TOTAL })
-      expect(out.refused.map((r) => r.reason)).toEqual(['same_round', 'same_round'])
+      for (const keeperConflictRule of ['player_chooses', 'reject_both']) {
+        const rules = resolveKeeperRules({ keeperRoundPenalty, keeperConflictRule })
+        expect(rules.sameRoundRule).toBe(expected[keeperRoundPenalty].rule)
+        const out = placeTeamKeepers(rules, [{ playerId: 'a', costRound: 5 }, { playerId: 'b', costRound: 5 }], { totalRounds: TOTAL })
+        expect(out.refused).toEqual([])
+        expect(out.placed.map((p) => p.round).sort((x, y) => x - y)).toEqual(expected[keeperRoundPenalty].rounds)
+      }
     }
   })
 })
