@@ -1172,6 +1172,13 @@ export class DispersalDraftEngine {
 
     // Teams removed from a dynasty league (lib/redraft/offseason/dynastyContraction.ts) leave next season once
     // their dispersal draft is over. Never fails a completed draft; the rookie draft finishes it otherwise.
+    // A Guilly re-entry draft (lib/guillotine/reentryDraftRun.ts): every pick landed on the bench, so each returning
+    // team's lineup is filled from its new roster (lib/guillotine/reentryAutoLineup.ts). Never fails a completed draft.
+    if (row.scenario === 'reentry') {
+      await import('@/lib/guillotine/reentryAutoLineup')
+        .then((m) => m.onReentryDraftComplete(row.leagueId, row.participantRosterIds))
+        .catch((e) => console.error('[dispersal] re-entry lineups not set', { leagueId: row.leagueId, error: e instanceof Error ? e.message : String(e) }))
+    }
     if (row.scenario === 'league_downsizing') {
       await import('@/lib/redraft/offseason/dynastyContraction')
         .then((m) => m.finalizeDynastyContraction(row.leagueId))
