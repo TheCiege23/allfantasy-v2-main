@@ -527,3 +527,150 @@ export function buildPlayoffStory(input: PlayoffStoryInput): PlayoffStory | null
     },
   }
 }
+
+/*
+ * ── THE LOWER BRACKET (owner, 2026-12-03) ────────────────────────────────────────────────────────────
+ *
+ * The consolation bracket, the toilet bowl and the third-place game had no story: the reader above asks only for
+ * the title bracket. This is a SHORT story for them, one per championship round `n` (the lower bracket plays round
+ * `100 + n` over the same weeks, and the third-place game sits in the final's own row). Pure, like the title story,
+ * and told only from what is stored: the lower games' scores, the seeds, the bracket's mode and the league's own
+ * `consolation_plays_for` setting. A punishment is not a stored setting anywhere, so none is ever named.
+ *
+ * It is its own `storyType` and is NOT on `LEAGUE_PAGE_STORY_TYPES`: the League page shows one story, and the
+ * championship (or the round's own story) stays the headline. The chat post waits for that story's post.
+ */
+export const CONSOLATION_STORY_TYPE = 'consolation_storyline'
+
+export type LowerBracketStoryAngle = 'consolation_champion' | 'last_place' | 'third_place' | 'top_seed_fell' | 'lower_round'
+
+export type LowerBracketStoryInput = {
+  leagueName: string
+  season: number
+  /** The championship round `n` this lower round is played beside. */
+  roundNumber: number
+  /** The lower round's own name; a fallback is used when none is stored. */
+  roundName?: string | null
+  /** How the lower bracket advances: winners (`consolation`) or losers (`toilet_bowl`). Null when there is none. */
+  mode: 'consolation' | 'toilet_bowl' | null
+  /** The lower bracket's games in round `100 + n`. */
+  games: PlayoffStoryGame[]
+  /** True when that is the lower bracket's last round: its one game decides the consolation winner or last place. */
+  isLowerFinal: boolean
+  /** The third-place game, when it was played in round `n`. */
+  thirdPlace?: PlayoffStoryGame | null
+  teams: PlayoffStoryTeam[]
+  /**
+   * Who next season's No. 1 pick goes to, ONLY when the league's stored setting moves the draft order
+   * (`consolationPlaysForSetsDraftOrder`): the lower final's winner or loser. Null makes no claim.
+   */
+  firstPickTo?: 'winner' | 'loser' | null
+}
+
+export type LowerBracketStory = {
+  storyType: typeof CONSOLATION_STORY_TYPE
+  title: string
+  summary: string
+  body: string
+  metadata: Record<string, unknown>
+}
+
+/** A seed at or above this one is a "top seed" for the fell-to-the-lower-bracket angle. */
+const TOP_SEED = 2
+
+/**
+ * The lower bracket's story for one round, or null when nothing in it is decided. Shorter than the title story by
+ * design: a headline, one or two sentences, and the results.
+ */
+export function buildLowerBracketStory(input: LowerBracketStoryInput): LowerBracketStory | null {
+  const teams = new Map(input.teams.map((t) => [t.id, viewOf(t, null)]))
+  const view = (g: PlayoffStoryGame | null | undefined): GameView | null => {
+    if (!g || !g.winnerId || !Number.isFinite(g.homeScore) || !Number.isFinite(g.awayScore)) return null
+    if (g.winnerId !== g.homeId && g.winnerId !== g.awayId) return null
+    const winner = teams.get(g.winnerId)
+    const loser = teams.get(g.winnerId === g.homeId ? g.awayId : g.homeId)
+    if (!winner || !loser) return null
+    const winnerScore = g.winnerId === g.homeId ? g.homeScore : g.awayScore
+    const loserScore = g.winnerId === g.homeId ? g.awayScore : g.homeScore
+    return { ...g, winner, loser, winnerScore, loserScore, margin: Math.abs(winnerScore - loserScore) }
+  }
+  const lowerGames = input.games.filter((g) => !g.thirdPlace).map(view).filter((g): g is GameView => g != null)
+  const third = view(input.thirdPlace ? { ...input.thirdPlace, thirdPlace: true } : null)
+  if (lowerGames.length === 0 && !third) return null
+
+  const bracketName = input.mode === 'toilet_bowl' ? 'Toilet Bowl' : 'Consolation'
+  const roundName = input.roundName?.trim() || (lowerGames.length ? `${bracketName} round ${input.roundNumber}` : 'Third-place game')
+  const candidates: Array<{ angle: LowerBracketStoryAngle; team: TeamView; headline: string; line: string }> = []
+
+  const final = input.isLowerFinal && lowerGames.length === 1 ? lowerGames[0]! : null
+  if (final && input.mode === 'toilet_bowl') {
+    const pickNote = input.firstPickTo === 'loser' ? ' and takes next season’s No. 1 pick' : ''
+    candidates.push({
+      angle: 'last_place', team: final.loser,
+      headline: `${final.loser.name} finishes last`,
+      line: `${final.loser.name} lost the Toilet Bowl final to ${final.winner.name}, ${fmt(final.loserScore)}-${fmt(final.winnerScore)}, and finishes last${pickNote}.`,
+    })
+    if (input.firstPickTo === 'winner') {
+      candidates.push({ angle: 'last_place', team: final.winner, headline: '', line: `${final.winner.name} escapes last place and takes next season’s No. 1 pick.` })
+    }
+  } else if (final) {
+    const pickNote = input.firstPickTo === 'winner' ? ' and next season’s No. 1 pick' : ''
+    candidates.push({
+      angle: 'consolation_champion', team: final.winner,
+      headline: `${final.winner.name} wins the consolation bracket`,
+      line: `${final.winner.name} ${resultPhrase(final)} to win the consolation bracket${pickNote}.`,
+    })
+  }
+  if (third) {
+    candidates.push({
+      angle: 'third_place', team: third.winner,
+      headline: `${third.winner.name} takes third place`,
+      line: `${third.winner.name} ${resultPhrase(third)} to finish third.`,
+    })
+  }
+  const fallen = lowerGames
+    .flatMap((g) => [g.winner, g.loser])
+    .filter((t) => t.seed != null && t.seed <= TOP_SEED)
+    .sort((a, b) => a.seed! - b.seed! || a.name.localeCompare(b.name))[0]
+  if (fallen) {
+    candidates.push({
+      angle: 'top_seed_fell', team: fallen,
+      headline: `${seedTag(fallen)} drops to the ${bracketName.toLowerCase()} bracket`,
+      line: `${seedTag(fallen)} went in as a top seed and is playing in the ${bracketName.toLowerCase()} bracket.`,
+    })
+  }
+  if (lowerGames.length && !final) {
+    const lead = [...lowerGames].sort((a, b) => b.margin - a.margin || a.winner.name.localeCompare(b.winner.name))[0]!
+    candidates.push({
+      angle: 'lower_round', team: lead.winner,
+      headline: `${lead.winner.name} ${input.mode === 'toilet_bowl' ? 'stays out of the cellar' : 'moves on'}`,
+      line: `${lead.winner.name} ${resultPhrase(lead)}.`,
+    })
+  }
+
+  const order: LowerBracketStoryAngle[] = ['consolation_champion', 'last_place', 'third_place', 'top_seed_fell', 'lower_round']
+  const ordered = [...candidates].sort((a, b) => order.indexOf(a.angle) - order.indexOf(b.angle))
+  const lead = ordered.find((c) => c.headline) ?? ordered[0]!
+  const summary = ordered.slice(0, 2).map((c) => c.line).join(' ')
+
+  const resultLine = (g: GameView) => `${g.thirdPlace ? 'Third place' : roundName}: ${seedTag(g.winner)} ${resultPhrase(g)}`
+  const lines = [...lowerGames.map(resultLine), ...(third ? [resultLine(third)] : [])]
+
+  return {
+    storyType: CONSOLATION_STORY_TYPE,
+    title: clampTitle(`${roundName}: ${lead.headline}`),
+    summary,
+    body: lines.join('\n'),
+    metadata: {
+      source: 'deterministic',
+      kind: 'lower_bracket_round',
+      round: input.roundNumber,
+      mode: input.mode,
+      angle: lead.angle,
+      angles: ordered.map((c) => c.angle),
+      games: [...lowerGames, ...(third ? [third] : [])].map((g) => ({
+        winner: g.winner.name, loser: g.loser.name, winnerScore: g.winnerScore, loserScore: g.loserScore, thirdPlace: Boolean(g.thirdPlace),
+      })),
+    },
+  }
+}
