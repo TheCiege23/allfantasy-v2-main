@@ -1,7 +1,7 @@
 /**
  * Who is in a native redraft trade, and who still has to agree to it.
  *
- * A `RedraftTradeProposal` names one proposer and one receiver. A multi-team trade (3 or 4 teams)
+ * A `RedraftTradeProposal` names one proposer and one receiver. A multi-team trade (3, 4 or 5 teams)
  * adds the rest in `additionalRosterIds`; each `RedraftTradeAsset` already carries its own
  * `fromRosterId` / `toRosterId`, so the assets say who sends what to whom.
  *
@@ -12,9 +12,14 @@
  * The reference design is the generic engine (lib/league-trade-engine/tradeService.ts): every
  * non-proposer participant must accept, and acceptances are recorded per team.
  */
+// The client-safe copy of the cap (this module is imported by client screens); equal to `MAX_TRADE_TEAMS`.
+import { MAX_MULTI_TEAMS } from '@/lib/trade-intel/multiTeamGrade'
 
-/** Proposer plus up to three partners. */
-export const MAX_REDRAFT_TRADE_TEAMS = 4
+/**
+ * Proposer plus up to four partners: five teams, the grader's cap (`MAX_TRADE_TEAMS`,
+ * lib/decision-os/trade/multiTeamTradeGrade.ts; owner 2026-12-02: "up to 5 teams"). Four until 2026-12-03.
+ */
+export const MAX_REDRAFT_TRADE_TEAMS = MAX_MULTI_TEAMS
 
 /**
  * 🛑 THE IDP SALARY CAP IS A TWO-TEAM CALCULATION, SO A MULTI-TEAM TRADE IS REFUSED IN A CAP LEAGUE.
@@ -76,7 +81,7 @@ export function normalizeAdditionalRosterIds(
   const all = [proposerRosterId, receiverRosterId, ...ids]
   if (new Set(all).size !== all.length) return { ok: false, error: 'Each team can appear in a trade only once' }
   if (all.length > MAX_REDRAFT_TRADE_TEAMS) {
-    return { ok: false, error: `A trade can include at most ${MAX_REDRAFT_TRADE_TEAMS} teams` }
+    return { ok: false, error: `A trade can include up to ${MAX_REDRAFT_TRADE_TEAMS} teams. Remove a team to send it.` }
   }
   return { ok: true, ids }
 }

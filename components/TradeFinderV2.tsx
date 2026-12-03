@@ -20,6 +20,7 @@ type FinderCandidateGrade =
   | { graded: false; reason: string }
 import { getTradeAnalyzerAIChatUrl } from '@/lib/trade-analyzer/TradeToAIContextBridge'
 import { currentPathForReturn, readPlanRefusal, type PlanRefusal } from '@/lib/monetization/planRefusal'
+import { chimmyHelperOffLine } from '@/lib/league/chimmyHelperSwitches'
 import { PlanRefusalNotice } from '@/components/monetization/PlanRefusalNotice'
 
 type Objective = 'WIN_NOW' | 'REBUILD' | 'BALANCED'
@@ -985,7 +986,7 @@ export default function TradeFinderV2({
       const data = await res.json()
       if (!res.ok) {
         setMmRefusal(readPlanRefusal(res.status, data, { returnTo: currentPathForReturn() }))
-        setMmError(data.error || 'Failed to find trade partners')
+        setMmError(chimmyHelperOffLine(data) ?? (data.error || 'Failed to find trade partners'))
         return
       }
 
@@ -1034,7 +1035,7 @@ export default function TradeFinderV2({
       const data = await res.json()
       if (!res.ok) {
         setRefusal(readPlanRefusal(res.status, data, { returnTo: currentPathForReturn() }))
-        setError(data.error || 'Failed to find trades')
+        setError(chimmyHelperOffLine(data) ?? (data.error || 'Failed to find trades'))
         return
       }
 

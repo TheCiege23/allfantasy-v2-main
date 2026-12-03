@@ -163,6 +163,30 @@ describe('Chimmy sees native and Sleeper offers', () => {
     expect(out).toContain('Grade: NOT AVAILABLE — Trade gone. Do not grade it yourself.')
   })
 
+  /*
+   * A native 3, 4 or 5 team offer (2026-12-03). The evaluator grades two sides and refuses it; Chimmy now reports
+   * every team's grade from the offer's own receipt (the letters the offer card shows), never only the asker's.
+   */
+  it('a multi-team offer: every team’s letter and the fairness read, and the letters go to the answer check', async () => {
+    m.offers.mockResolvedValue([])
+    m.evaluate.mockResolvedValue({ ok: false, refusal: { code: 'multi_team', reason: 'This is a 3-team trade; trades are graded between two teams.', missingAssets: [] } })
+    const names: Record<string, string> = { 'R-me': 'My Team', 'R-b': 'Bee Team', 'R-c': 'Cee Team' }
+    const onGrade = vi.fn()
+    const out = (await buildPendingTradeDecisionContext('L', 'me', {
+      onGrade,
+      multiTeamReceipt: async () => ({ teams: [{ rosterId: 'R-me', letter: 'B' }, { rosterId: 'R-b', letter: 'C' }, { rosterId: 'R-c', letter: null }], fairnessLabel: 'Favors 1 team' }),
+      viewerRosterIds: async () => ['R-me'],
+      resolveWorld: async () => ({
+        rosters: Object.keys(names).map((rosterId) => ({ rosterId, teamId: `t-${rosterId}` })),
+        teams: Object.entries(names).map(([rosterId, displayName]) => ({ teamId: `t-${rosterId}`, displayName, ownerName: displayName })),
+      }) as never,
+    }))!
+    expect(out).toContain('you (My Team) B, Bee Team C, Cee Team no letter')
+    expect(out).toContain('Across all 3 teams: Favors 1 team.')
+    expect(out).not.toContain('NOT AVAILABLE')
+    expect(onGrade).toHaveBeenCalledWith(expect.objectContaining({ letters: ['B', 'C'] }))
+  })
+
   it('points Chimmy at the counter tool only for an offer where the user receives less', async () => {
     let out = (await buildPendingTradeDecisionContext('L', 'me'))!
     expect(out).not.toContain('suggest_counter_offer')

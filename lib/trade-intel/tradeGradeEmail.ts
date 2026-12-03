@@ -6,6 +6,7 @@ import type {
 } from '@/lib/trade-intel/sleeperTradeGradeService'
 // Type-only: the grade is computed by the caller, never here. This module renders.
 import type { TradeGradeLine, TradeGradeView, TradeRosterSpot } from '@/lib/decision-os/trade/tradeGrade'
+import type { MultiTeamTradeGrade } from '@/lib/decision-os/trade/multiTeamTradeGrade'
 import { assetValues, type DisplayedAsset } from '@/lib/decision-os/trade/gradeLineValues'
 import { gradeMoment } from '@/lib/decision-os/trade/gradeMoment'
 import {
@@ -286,9 +287,38 @@ export function completedSideLetter(trade: GradedTrade, grade: TradeGradeView | 
   return index === 0 ? g.letter : g.partnerLetter
 }
 
-function sideViews(trade: GradedTrade, grade: TradeGradeView | null, viewerOwnerId: string | null): SideView[] {
+/** One team's own grade in a 3, 4 or 5 team deal, or null when it has none (or the deal has two teams). */
+function teamGradeOf(trade: GradedTrade, teamGrades: MultiTeamTradeGrade | null | undefined, side: TradeSideGrade): Extract<TradeGradeView, { graded: true }> | null {
+  if (!teamGrades || trade.sides.length < 3) return null
+  const hit = teamGrades.teams.find((t) => t.rosterId === String(side.rosterId))?.grade
+  return hit && hit.graded ? hit : null
+}
+
+function isViewerSide(side: TradeSideGrade, viewerOwnerId: string | null): boolean {
+  return Boolean(viewerOwnerId) && side.ownerId != null && String(side.ownerId) === String(viewerOwnerId)
+}
+
+function sideViews(trade: GradedTrade, grade: TradeGradeView | null, viewerOwnerId: string | null, teamGrades: MultiTeamTradeGrade | null = null): SideView[] {
   const g = grade && grade.graded && trade.sides.length === 2 ? grade : null
   const owners = new Map(trade.sides.map((s) => [s.rosterId, s.managerName] as const))
+  if (trade.sides.length >= 3) {
+    /*
+     * A 3, 4 or 5 team deal: each team's own grade is from its own side (`viewerSide: false`, side one = the
+     * team), so its `get` lines are exactly what it received. The letter sits in the list above the sides
+     * (`teamGradesCard`), so the side rows show what moved and its value, not the letter a second time.
+     */
+    return trade.sides.map((side) => {
+      const own = teamGradeOf(trade, teamGrades, side)
+      return {
+        side,
+        letter: null,
+        pct: null,
+        lines: withRosterSpot(receivedLines(side, own ? own.lines : null, 'get', owners), own?.rosterSpot, 'get', 'received'),
+        total: own ? own.getValue : null,
+        isViewer: isViewerSide(side, viewerOwnerId),
+      }
+    })
+  }
   return trade.sides.map((side, i) => ({
     side,
     letter: completedSideLetter(trade, grade, i),
@@ -345,6 +375,65 @@ function sidesCard(views: SideView[]): string {
           )
           .join('')
   return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:${CARD};border:1px solid ${BORDER};border-radius:16px;border-collapse:separate;overflow:hidden">${body}</table>`
+}
+
+/** A team's name as the grade list prints it: the team name when the league has one, else the manager. */
+function teamLabel(side: TradeSideGrade): string {
+  return side.teamName?.trim() || side.managerName
+}
+
+/**
+ * A 3, 4 or 5 team deal's grades: one short line per team (name and letter), then the one-line fairness
+ * read. A team whose grade is withheld has its name and no letter, and nothing says why (owner,
+ * 2026-12-02: "cant send 'not able to grade' in an email"). Empty when no team has a letter.
+ */
+function teamGradesCard(views: SideView[], trade: GradedTrade, teamGrades: MultiTeamTradeGrade | null | undefined): string {
+  if (!teamGrades || views.length < 3) return ''
+  return gradesListCard(
+    views.map((v) => ({ name: teamLabel(v.side), letter: teamGradeOf(trade, teamGrades, v.side)?.letter ?? null, isViewer: v.isViewer })),
+    teamGrades.fairness.label,
+  )
+}
+
+/** One team's line in a 3, 4 or 5 team grade list: its name, its letter (null when withheld), and whether it is the reader's. */
+export type TeamGradeRow = { name: string; letter: GradeLetter | null; isViewer: boolean }
+
+/** The simple list: one line per team, name on the left and its letter on the right, then the fairness read. */
+function gradesListCard(rows: ReadonlyArray<TeamGradeRow>, fairnessLabel: string | null): string {
+  if (!rows.some((r) => r.letter)) return ''
+  const lines = rows
+    .map(
+      (r, i) =>
+        `<tr><td valign="middle" style="padding:6px 0;${i > 0 ? `border-top:1px solid ${BORDER};` : ''}font-size:14px;font-weight:700;color:${TEXT}">${escapeHtml(r.name)}${r.isViewer ? youPill() : ''}</td>` +
+        `<td align="right" valign="middle" style="padding:6px 0 6px 8px;${i > 0 ? `border-top:1px solid ${BORDER};` : ''}">${r.letter ? chip(r.letter, 28) : ''}</td></tr>`,
+    )
+    .join('')
+  const fairness = fairnessLabel
+    ? `<div style="font-size:13px;line-height:1.5;color:${MUTED};margin-top:10px">${escapeHtml(fairnessLabel)}</div>`
+    : ''
+  return card(`${eyebrow('Grades')}<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:6px">${lines}</table>${fairness}`)
+}
+
+/**
+ * The subject of a 3, 4 or 5 team trade, short and from the recipient's point of view (the email is per
+ * recipient): "3-team trade in L: Team Two got a B" when they are in it and have a letter, else the deal's
+ * fairness read, else the names of what moved. No em dash, no word about a missing grade.
+ */
+function multiTeamSubject(args: {
+  leagueName: string
+  trade: GradedTrade
+  views: SideView[]
+  teamGrades: MultiTeamTradeGrade | null | undefined
+  verb: string
+  names: string
+}): string {
+  const { trade, views, teamGrades } = args
+  const head = `${trade.sides.length}-team trade ${args.verb === 'offered' ? 'offered ' : ''}in ${args.leagueName}`
+  const viewer = views.find((v) => v.isViewer) ?? null
+  const own = viewer ? teamGradeOf(trade, teamGrades, viewer.side) : null
+  if (viewer && own) return `${head}: ${teamLabel(viewer.side)} got ${article(own.letter)} ${own.letter}`
+  if (teamGrades?.fairness.label) return `${head}: ${teamGrades.fairness.label}`
+  return args.names ? `${head}: ${args.names}` : head
 }
 
 function article(letter: GradeLetter): string {
@@ -564,8 +653,15 @@ export function buildTradeGradeEmail(params: {
   leagueId?: string | null
   /** Signed global unsubscribe URL. Omit and that link is left out. */
   unsubscribeUrl?: string | null
+  /**
+   * A 3, 4 or 5 team trade's grades (`multiTeamGradeForCompletedTrade`), one per team plus the fairness read.
+   * Ignored for a two-team trade, whose grade is `grade`.
+   */
+  teamGrades?: MultiTeamTradeGrade | null
 }): TradeGradeEmail {
   const { leagueName, trade, ledgerUrl, grade } = params
+  const multi = trade.sides.length >= 3
+  const teamGrades = multi ? params.teamGrades ?? null : null
   const baseUrl = params.baseUrl ?? (() => {
     try {
       return new URL(ledgerUrl).origin
@@ -574,7 +670,7 @@ export function buildTradeGradeEmail(params: {
     }
   })()
   const graded = grade && grade.graded && trade.sides.length === 2 ? grade : null
-  const views = sideViews(trade, grade, params.viewerOwnerId ?? null)
+  const views = sideViews(trade, grade, params.viewerOwnerId ?? null, teamGrades)
   // The reader's side first: the email is about their deal before it is about anyone else's.
   const ordered = [...views].sort((a, b) => Number(b.isViewer) - Number(a.isViewer))
   const viewer = views.find((v) => v.isViewer) ?? null
@@ -598,15 +694,23 @@ export function buildTradeGradeEmail(params: {
    */
   const subject = steal
     ? `Pirate steal in ${leagueName}${namePart}`
-    : `Trade ${verb} in ${leagueName}${letters ? ` — ${letters}` : ''}${namePart}`
+    : multi
+      ? multiTeamSubject({ leagueName, trade, views, teamGrades, verb, names })
+      : `Trade ${verb} in ${leagueName}${letters ? ` — ${letters}` : ''}${namePart}`
 
   const basis = (graded?.basis || '').trim()
   const movedSummary = ordered
     .map((v) => `${v.isViewer ? 'You get' : `${v.side.managerName} gets`} ${v.lines.slice(0, 2).map((l) => l.name).join(', ') || 'nothing'}${v.lines.length > 2 ? ` +${v.lines.length - 2}` : ''}`)
     .join(' · ')
+  const teamLetters = ordered.flatMap((v) => {
+    const own = teamGradeOf(trade, teamGrades, v.side)
+    return own ? [`${v.isViewer ? 'You' : teamLabel(v.side)}: ${own.letter}`] : []
+  })
   const summary = graded
     ? ordered.map((v) => `${v.isViewer ? 'You' : v.side.managerName}: ${v.letter} (${gapText(v.pct ?? 0)})`).join(' · ')
-    : movedSummary
+    : teamLetters.length
+      ? [...teamLetters, teamGrades?.fairness.label].filter(Boolean).join(' · ')
+      : movedSummary
 
   const hasPicks = trade.sides.some((s) => s.picksIn.length > 0)
   const how = graded
@@ -614,20 +718,32 @@ export function buildTradeGradeEmail(params: {
       (hasPicks ? ' Future picks use the average value for their year and round, unless the trade said whether the pick is early, mid or late.' : '')
     : null
 
+  const multiGraded = teamLetters.length > 0
+  const multiBasis = (ordered.map((v) => teamGradeOf(trade, teamGrades, v.side)?.basis).find((b) => b && b.trim()) || '').trim()
+  const multiHow = multiGraded
+    ? `Each team is graded on what it got compared with what it gave, using ${multiBasis ? `${multiBasis} ` : 'this league’s '}values as of today, on the same scale as a two-team trade. Values change over time, so grading the same trade later can give a different result.`
+    : null
   const rows =
+    teamGradesCard(ordered, trade, teamGrades) +
     `<tr><td>${sidesCard(ordered)}</td></tr><tr><td style="height:12px"></td></tr>` +
     (graded ? whyCard(ordered) : '') +
+    (multiHow ? card(`${eyebrow('How this is graded')}<div style="font-size:13px;line-height:1.6;color:${MUTED};margin-top:6px">${escapeHtml(multiHow)}</div>`) : '') +
     (how ? card(`${eyebrow('How this is graded')}<div style="font-size:13px;line-height:1.6;color:${MUTED};margin-top:6px">${escapeHtml(how)}</div>`) : '') +
     leagueTypeCard(leagueType, params.confirmUrl ?? null) +
     (params.receiptUrl ? cta(params.receiptUrl, 'See the original grade', 'The grade and values from this email, saved so you can compare later.') : '') +
-    cta(ledgerUrl, 'See the trade in AllFantasy', escapeHtml(graded ? 'Every asset, and the value behind each letter.' : 'Every asset in the deal, and how each roster looks now.'))
+    cta(ledgerUrl, 'See the trade in AllFantasy', escapeHtml(graded || multiGraded ? 'Every asset, and the value behind each letter.' : 'Every asset in the deal, and how each roster looks now.'))
 
   const weekPart = Number.isFinite(trade.week) && trade.week > 0 ? ` · week ${trade.week}` : ''
   const html = shell({
     preheader: summary,
     eyebrow: steal ? `Pirate steal · ${trade.season}${weekPart}` : `Trade ${verb} · ${trade.season}${weekPart}`,
     title: leagueName,
-    sub: viewer && viewer.letter ? `Your side graded ${viewer.letter} — ${LETTER_WORDS[viewer.letter].toLowerCase()}.` : null,
+    sub: viewer && viewer.letter
+      ? `Your side graded ${viewer.letter} — ${LETTER_WORDS[viewer.letter].toLowerCase()}.`
+      : (() => {
+          const own = viewer ? teamGradeOf(trade, teamGrades, viewer.side) : null
+          return own ? `Your side graded ${own.letter}: ${LETTER_WORDS[own.letter].toLowerCase()}.` : null
+        })(),
     rows,
     footer: emailFooter({ baseUrl, leagueName, leagueId: params.leagueId ?? null, unsubscribeUrl: params.unsubscribeUrl ?? null }),
   })
@@ -677,8 +793,14 @@ export function buildPendingTradeOfferEmail(params: {
   baseUrl: string
   leagueId?: string | null
   unsubscribeUrl?: string | null
+  /**
+   * A 3, 4 or 5 team offer: every team's letter on league value (one line each, the reader's marked) and the
+   * deal's fairness read. Absent or fewer than three rows: the two-team email, unchanged.
+   */
+  teamGrades?: { teams: ReadonlyArray<TeamGradeRow>; fairnessLabel: string | null } | null
 }): TradeGradeEmail {
   const { leagueName } = params
+  const multi = params.teamGrades && params.teamGrades.teams.length >= 3 ? params.teamGrades : null
   const names = (assets: PendingTradeAsset[]) => {
     const shown = assets.slice(0, 3).map((a) => a.playerName)
     const extra = assets.length - shown.length
@@ -686,7 +808,9 @@ export function buildPendingTradeOfferEmail(params: {
   }
   const who = params.proposerName?.trim() || 'Another manager'
   const g = params.grade && params.grade.graded ? params.grade : null
-  const subject = `Trade offer in ${leagueName} — ${g ? `${g.letter} for you: ` : ''}you get ${names(params.youGet)} for ${names(params.youGive)}`
+  const subject = multi
+    ? `${multi.teams.length}-team trade offer in ${leagueName}: ${g ? `${article(g.letter)} ${g.letter} for you` : `you get ${names(params.youGet)}`}`
+    : `Trade offer in ${leagueName} — ${g ? `${g.letter} for you: ` : ''}you get ${names(params.youGet)} for ${names(params.youGive)}`
 
   const linesOf = (assets: PendingTradeAsset[], side: 'give' | 'get'): Line[] => {
     const lines = assets.map((a) => ({
@@ -742,7 +866,7 @@ export function buildPendingTradeOfferEmail(params: {
     eyebrow: 'Trade offer · waiting on you',
     title: leagueName,
     sub: `${who} sent you an offer on ${providerName}.`,
-    rows: verdict + swap + dropRow + rosterFitCard(params.grade ?? null) + leagueTypeCard(leagueType, params.confirmUrl ?? null) +
+    rows: verdict + (multi ? gradesListCard(multi.teams, multi.fairnessLabel) : '') + swap + dropRow + rosterFitCard(params.grade ?? null) + leagueTypeCard(leagueType, params.confirmUrl ?? null) +
       (params.receiptUrl ? cta(params.receiptUrl, 'See the original grade', 'The grade and values from this email, saved so you can compare later.') : '') +
       cta(params.reviewUrl, 'See our read on this offer', sleeperNote),
     footer: emailFooter({ baseUrl: params.baseUrl, leagueName, leagueId: params.leagueId ?? null, unsubscribeUrl: params.unsubscribeUrl ?? null }),

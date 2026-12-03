@@ -311,4 +311,6 @@ export interface AuctionSessionSnapshot {
   minBidIncrement: number
   /** Nomination order (same as slotOrder for auction). */
   nominationOrder: SlotOrderEntry[]
+  /** Roster spots each team's auction keepers fill (they hold no pick). Absent: none. */
+  keeperSpots?: Record<string, number>
 }

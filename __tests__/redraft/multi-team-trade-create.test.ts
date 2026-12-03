@@ -128,10 +128,11 @@ describe('creating a three-team trade', () => {
     expect(h.created).toHaveLength(0)
   })
 
-  it('refuses a fifth team', async () => {
-    const r = await propose({ additionalRosterIds: ['r-3', 'r-4', 'r-5'], assets: ring3 })
+  // Changed 2026-12-03: the cap is five teams, so the sixth is the one refused, in plain words.
+  it('refuses a sixth team', async () => {
+    const r = await propose({ additionalRosterIds: ['r-3', 'r-4', 'r-5', 'r-6'], assets: ring3 })
     expect(r.status).toBe(400)
-    expect(String(r.json.error)).toMatch(/at most 4 teams/)
+    expect(r.json.error).toBe('A trade can include up to 5 teams. Remove a team to send it.')
     expect(h.created).toHaveLength(0)
   })
 

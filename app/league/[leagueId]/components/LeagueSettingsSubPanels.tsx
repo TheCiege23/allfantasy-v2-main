@@ -44,6 +44,7 @@ import { checkTeamName, MAX_TEAM_NAME_LENGTH } from '@/lib/league/myTeamEdit'
 import { importedPlatformLabel } from '@/lib/dashboard/platform-label'
 import { useRouter } from 'next/navigation'
 import { useLanguage } from '@/components/i18n/LanguageProviderClient'
+import { chimmyHelperOffLine } from '@/lib/league/chimmyHelperSwitches'
 import { NflScoringSettingsPanel } from '@/components/league-settings/NflScoringSettingsPanel'
 import { NbaScoringSettingsPanel } from '@/components/league-settings/NbaScoringSettingsPanel'
 import { NcaabScoringSettingsPanel } from '@/components/league-settings/NcaabScoringSettingsPanel'
@@ -1846,7 +1847,7 @@ function parseNameList(raw: string): { name: string }[] {
 }
 
 function AiFeaturePanel({ panelId, ctx }: { panelId: string; ctx: SubPanelContext }) {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
   const { handleApiResponse } = useAfSubGate('commissioner_ai_tools')
   /** Dictionary keys, resolved at render. */
   const titles: Record<string, string> = {
@@ -1937,7 +1938,10 @@ function AiFeaturePanel({ panelId, ctx }: { panelId: string; ctx: SubPanelContex
       const fk = LEAGUE_SETTINGS_AI_PANEL_FEATURE[panelId] ?? 'commissioner_ai_tools'
       if (!(await handleApiResponse(res, fk))) return
       const data = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error((data as { error?: string }).error ?? t('lsPanel.requestFailed'))
+      if (!res.ok) {
+        // The commissioner turned this Chimmy helper off: that one line, in this screen's language.
+        throw new Error(chimmyHelperOffLine(data, language) ?? (data as { error?: string }).error ?? t('lsPanel.requestFailed'))
+      }
       setResult(data)
     } catch (e) {
       setError(e instanceof Error ? e.message : t('lsPanel.failed'))
