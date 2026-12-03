@@ -107,11 +107,27 @@ describe('FineTuneLeague', () => {
     click('fine-tune-change-teams')
     // Two managers have joined: nothing below them is offered.
     expect(screen.queryByTestId('fine-tune-teams-2')).toBeNull()
+    // …but 4 is the smallest size anyway, so two managers are not what limits it.
+    expect(screen.getByTestId('fine-tune-teams-hint')).toHaveTextContent('2 managers have joined so far.')
     click('fine-tune-teams-10')
     click('fine-tune-save')
     await waitFor(() => expect(screen.getByTestId('fine-tune-topics')).toBeTruthy())
     expect(saves()).toEqual([{ url: '/api/leagues/L1/settings', method: 'PATCH', body: { section: 'general', updates: { leagueSize: 10 } } }])
     expect(beacon).toHaveBeenCalledWith('product.league_fine_tune.saved', { leagueId: 'L1', topic: 'teams' })
+  })
+
+  it('names the joined managers as the limit only when they are the limit', async () => {
+    const before = league.teams
+    league.teams = Array.from({ length: 7 }, (_, i) => ({ claimedByUserId: `u${i}` }))
+    try {
+      await open()
+      click('fine-tune-change-teams')
+      expect(screen.getByTestId('fine-tune-teams-hint')).toHaveTextContent('7 managers have joined, so the league cannot go smaller than that.')
+      expect(screen.queryByTestId('fine-tune-teams-6')).toBeNull()
+      expect(screen.getByTestId('fine-tune-teams-8')).toBeTruthy()
+    } finally {
+      league.teams = before
+    }
   })
 
   it("shows the server's refusal and stays on the screen", async () => {
