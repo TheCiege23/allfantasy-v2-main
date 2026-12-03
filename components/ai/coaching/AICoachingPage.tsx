@@ -74,7 +74,7 @@ export function AICoachingPage({
   // A redraft season is one year: Chimmy coaches to win now.
   const [strategyLens, setStrategyLens] = useState<StrategyLens>(identity ? 'win_now' : 'balanced')
 
-  const { plan, loading, error, usedFallback, refetch, aiModel } = useAICoachingPlan({
+  const { plan, loading, error, helperOff, usedFallback, refetch, aiModel } = useAICoachingPlan({
     leagueId: league.id,
     timelineYears,
     strategyLens,
@@ -171,7 +171,11 @@ export function AICoachingPage({
             </button>
           </div>
         </section>
-        {error ? (
+        {error && helperOff ? (
+          <p className="rounded-xl border rdt-line px-4 py-3 text-[13px] rdt-muted" role="note" data-testid="ai-coaching-helper-off">
+            {error}
+          </p>
+        ) : error ? (
           <p className="rounded-xl border rdt-bad-line rdt-bad-soft px-4 py-3 text-[13px] rdt-bad" role="alert">
             {error}
           </p>
@@ -338,7 +342,11 @@ export function AICoachingPage({
         </div>
       ) : null}
 
-      {error ? (
+      {error && helperOff ? (
+        <p className="rounded-xl border rdt-line px-4 py-3 text-[13px] rdt-muted" role="note" data-testid="ai-coaching-helper-off">
+          {error}
+        </p>
+      ) : error ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border rdt-bad-line rdt-bad-soft px-4 py-3 text-[13px] rdt-bad">
           <span>{error}</span>
           <button

@@ -723,7 +723,8 @@ export async function buildSessionSnapshot(
     keeper = {
       config: {
         maxKeepers: config.maxKeepers ?? 0,
-        deadline: config.deadline ?? null,
+        // No deadline here: the league has one keeper deadline (lib/keeper/keeperDeadline.ts), and a
+        // draft session's own stored one is retired.
         maxKeepersPerPosition: config.maxKeepersPerPosition ?? undefined,
       },
       selections: selections.map((s) => ({

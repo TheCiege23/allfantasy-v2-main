@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth'
 import { proxyToExisting } from '@/lib/api/proxy-adapter'
 import { prisma } from '@/lib/prisma'
 import { resolveLeagueMembership } from '@/lib/league-access'
+import { chimmyHelperOffResponse } from '@/lib/league/chimmyHelperSwitches'
 
 export async function POST(req: NextRequest, props: { params: Promise<{ leagueId: string }> }) {
   const params = await props.params
@@ -44,6 +45,9 @@ export async function POST(req: NextRequest, props: { params: Promise<{ leagueId
       { status: membership.status },
     )
   }
+  // The commissioner's waiver suggestions switch (lib/league/chimmyHelperSwitches.ts).
+  const helperOff = await chimmyHelperOffResponse(identified.id, 'waiver')
+  if (helperOff) return helperOff
 
   const incoming = await req.json().catch(() => ({}))
   const league = await prisma.league.findFirst({

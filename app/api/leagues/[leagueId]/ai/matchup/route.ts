@@ -9,6 +9,7 @@ import { normalizeToSupportedSport } from '@/lib/sport-scope'
 import { buildLeagueScoringContextForAi } from '@/lib/scoring-defaults/LeagueScoringConfigResolver'
 import { AI_USAGE } from '@/lib/analytics/eventNames'
 import { recordProductEvent } from '@/lib/analytics/recordAnalyticsEvent'
+import { chimmyHelperOffResponse } from '@/lib/league/chimmyHelperSwitches'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -65,6 +66,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
   if ('error' in payload) {
     return NextResponse.json({ error: payload.error }, { status: payload.status })
   }
+
+  // The commissioner's lineup help switch (lib/league/chimmyHelperSwitches.ts). After the payload,
+  // which proves the viewer belongs to the league, and before the model.
+  const helperOff = await chimmyHelperOffResponse(leagueId, 'lineup')
+  if (helperOff) return helperOff
 
   const hint = await leagueScoringHint(leagueId)
   const analysis = await runLeagueMatchupAiEngine({ payload, leagueScoringHint: hint })

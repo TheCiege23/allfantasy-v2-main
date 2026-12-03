@@ -2,6 +2,7 @@ import { withApiUsage } from "@/lib/telemetry/usage"
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { getServerSession } from 'next-auth'
+import { chimmyHelperOffResponseForAnyLeagueId } from '@/lib/league/chimmyHelperSwitches'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { createLeagueTradeGrader, gradeDeal, type LeagueTradeGrader } from '@/lib/decision-os/trade/leagueTradeGrader'
@@ -145,6 +146,12 @@ export const POST = withApiUsage({ endpoint: "/api/trade-finder/matchmaking", to
     if (goal === 'target_player' && !targetPlayerName && !targetPlayerId) {
       return NextResponse.json({ error: 'target_player goal requires targetPlayerName or targetPlayerId' }, { status: 400 })
     }
+
+    // The commissioner's trade advice switch, on the viewer's AllFantasy copy of this Sleeper league
+    // (lib/league/chimmyHelperSwitches.ts). No copy here, no switch to read: the search goes on.
+    const session = (await getServerSession(authOptions as never).catch(() => null)) as { user?: { id?: string } } | null
+    const helperOff = await chimmyHelperOffResponseForAnyLeagueId(leagueId, session?.user?.id ?? null, 'trade')
+    if (helperOff) return helperOff
 
     const [league, rosters, users] = await Promise.all([
       getLeagueInfo(leagueId),
