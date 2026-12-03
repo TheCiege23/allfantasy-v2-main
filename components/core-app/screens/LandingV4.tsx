@@ -25,6 +25,9 @@ import '@/components/core-app/af-core.css'
 import '@/components/core-app/af-landing.css'
 import '@/components/core-app/screens/landing-simplify.css'
 
+/** Every sport `/api/players/search` can return; the guest check lists the ones with an injury source first. */
+const GUEST_CHECK_SPORTS = ['NFL', 'NBA', 'NHL', 'MLB', 'NCAAF', 'NCAAB', 'SOCCER'] as const
+
 /**
  * Landing page — the "landing, auth & import" handoff.
  *
@@ -284,6 +287,7 @@ export function LandingV4({
             signedInHref="/core/players"
             signedIn={signedIn}
             lang={c.htmlLang}
+            coveredSports={GUEST_CHECK_SPORTS.filter((s) => injuryCoverageFor(s).covered)}
           />
           <div className="af-lp-hero-cta-line">
             {signedIn ? null : <span className="af-lp-hero-free">{c.hero.freeNote}</span>}

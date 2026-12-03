@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import type { LandingPlayerCheckCopy } from '@/lib/i18n/landing-copy'
 import type { GuestPlayerStatus } from '@/lib/landing/guestPlayerStatus'
+import { rankGuestSuggestions, type GuestSuggestion } from '@/lib/landing/rankGuestSuggestions'
 
 /**
  * The hero's guest player check: "Is he playing tonight?" answered before any signup.
@@ -15,9 +16,14 @@ import type { GuestPlayerStatus } from '@/lib/landing/guestPlayerStatus'
  * Works without JavaScript as a plain link to the signup (the form's `action`), so a crawler or a
  * no-JS reader still reaches the next step.
  */
-type Suggestion = { id: string; name: string; sport: string; position: string | null; team: string | null }
+type Suggestion = GuestSuggestion
 
 const DEBOUNCE_MS = 250
+/**
+ * Ask for more rows than we show. The API sorts by NAME, so with only 6 a covered player can sort below
+ * five college players and never arrive at all; `rankGuestSuggestions` then picks the 6 worth showing.
+ */
+const SEARCH_POOL = 25
 
 export function LandingPlayerCheck({
   copy,
@@ -25,12 +31,15 @@ export function LandingPlayerCheck({
   signedInHref,
   signedIn,
   lang,
+  coveredSports,
 }: {
   copy: LandingPlayerCheckCopy
   signupHref: string
   signedInHref: string
   signedIn: boolean
   lang: string
+  /** Sports with an injury source (`injuryCoverageFor`, server-only); their players are listed first. */
+  coveredSports: readonly string[]
 }) {
   const [q, setQ] = useState('')
   const [suggestions, setSuggestions] = useState<Suggestion[]>([])
@@ -57,11 +66,11 @@ export function LandingPlayerCheck({
     const seq = ++searchSeq.current
     const t = window.setTimeout(async () => {
       try {
-        const res = await fetch(`/api/players/search?q=${encodeURIComponent(term)}&limit=6`)
+        const res = await fetch(`/api/players/search?q=${encodeURIComponent(term)}&limit=${SEARCH_POOL}`)
         if (seq !== searchSeq.current) return
         if (res.status === 429) return setMessage(copy.tooMany)
         const rows = res.ok ? ((await res.json()) as Suggestion[]) : []
-        setSuggestions(Array.isArray(rows) ? rows : [])
+        setSuggestions(Array.isArray(rows) ? rankGuestSuggestions(rows, term, coveredSports) : [])
         setActive(-1)
         setOpen(true)
       } catch {
@@ -69,7 +78,7 @@ export function LandingPlayerCheck({
       }
     }, DEBOUNCE_MS)
     return () => window.clearTimeout(t)
-  }, [q, copy.tooMany])
+  }, [q, copy.tooMany, coveredSports])
 
   async function check(player: Suggestion | undefined) {
     setOpen(false)
