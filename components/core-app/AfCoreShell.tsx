@@ -43,6 +43,7 @@ import MiniPlayerImg from '@/components/MiniPlayerImg'
 import { useLiveRailScores } from './useLiveRailScores'
 import type { RailGuillotineLine } from '@/lib/core-app/railGuillotineLine'
 import { saveRailScroll, useRailScrollMemory, type RailLayout } from './useRailScrollMemory'
+import { useTrayDrag } from './useTrayDrag'
 import { useOverlayContainment } from '@/components/core-app/useOverlayContainment'
 import { CoreWelcomeTour } from '@/components/core-app/CoreWelcomeTour'
 import { ScreenGuide } from '@/components/core-app/ScreenGuide'
@@ -1992,6 +1993,8 @@ function AfCoreShell(incoming: AfCoreShellProps) {
     setOrderOverride(next)
     saveLeaguePreference('order', next, () => router.refresh())
   })
+  /* The phone list follows the finger in and out (useTrayDrag.ts); not while reordering. */
+  const trayDrag = useTrayDrag(railRef, mobileRailOpen, (open) => setRailChoice(open ? 'open' : 'closed'), mobileRailOpen && !railDrag.reorderMode)
   const pinLeague = (id: string) => {
     const next = toggleFavorite(favoriteIds, id)
     setFavoriteOverride(next)
@@ -3058,6 +3061,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
               selectedLeagueId={props.selectedLeagueId}
               /* Swipe right (or the middle of the pager) opens the full list, "Needs you" on top (owner, 2026-12-03). */
               onOpenList={() => setRailChoice('open')}
+              listDrag={trayDrag}
               needsCount={railCounts.needs}
             />
           ) : null}

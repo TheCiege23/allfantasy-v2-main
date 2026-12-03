@@ -119,3 +119,17 @@
   background: var(--bad);
   box-shadow: 0 0 8px color-mix(in srgb, var(--bad) 70%, transparent);
 }
+
+/*
+ * The league list follows the finger (useTrayDrag.ts, 2026-12-03). Half on screen, the tray's dark
+ * edge ran straight into the dark page; a soft shadow on its right edge shows where the list ends.
+ * Fully open or fully closed the edge is off screen, so the shadow is only ever seen mid-slide.
+ */
+@media (max-width: 720px) {
+  .af-core.af-shell .af-rail {
+    box-shadow: 10px 0 28px rgba(0, 0, 0, 0.35);
+  }
+  .af-core.af-shell .af-rail[data-dragging='true'] {
+    will-change: transform;
+  }
+}

@@ -11,10 +11,12 @@ import {
   lockAxis,
   neighborLeagues,
   swipeStartBlocked,
+  traySwipeCommits,
   SWIPE_MIN_PX,
   type SwipeLeague,
-  type SwipeTargetNode,
 } from '@/lib/core-app/leagueSwipe'
+import { swipeTargetNode as asNode } from '@/components/core-app/swipeTargetNode'
+import type { TrayDrag } from '@/components/core-app/useTrayDrag'
 import './af-league-swipe.css'
 
 /**
@@ -32,28 +34,12 @@ import './af-league-swipe.css'
  * anything that scrolls sideways (chip rows, tables) is ignored — those gestures belong to the OS
  * or to the element.
  */
-function asNode(el: Element | null, stop: Element | null): SwipeTargetNode | null {
-  if (!el || el === stop) return null
-  return {
-    tagName: el.tagName,
-    isContentEditable: (el as HTMLElement).isContentEditable,
-    getAttribute: (name) => el.getAttribute(name),
-    scrollWidth: el.scrollWidth,
-    clientWidth: el.clientWidth,
-    get overflowX() {
-      return window.getComputedStyle(el).overflowX
-    },
-    get parentElement() {
-      return asNode(el.parentElement, stop)
-    },
-  }
-}
-
 export function LeagueSwipe({
   leagues,
   selectedLeagueId,
   targetId = 'af-content',
   onOpenList,
+  listDrag,
   needsCount = 0,
 }: {
   leagues: SwipeLeague[]
@@ -66,6 +52,12 @@ export function LeagueSwipe({
    * swipe still moves to the next league.
    */
   onOpenList?: () => void
+  /**
+   * The list follows the finger (owner, 2026-12-03): with this, a right swipe drags the list in under the
+   * finger instead of showing a peek and opening on release (useTrayDrag.ts). `onOpenList` stays the
+   * pager button's action.
+   */
+  listDrag?: TrayDrag
   /** Leagues with something to fix, drawn as a red count on the pager's middle. */
   needsCount?: number
 }) {
@@ -89,6 +81,8 @@ export function LeagueSwipe({
   routerRef.current = router
   const openListRef = useRef(onOpenList)
   openListRef.current = onOpenList
+  const listDragRef = useRef(listDrag)
+  listDragRef.current = listDrag
 
   useEffect(() => {
     const target = document.getElementById(targetId)
@@ -96,12 +90,19 @@ export function LeagueSwipe({
     let start: { x: number; y: number; t: number } | null = null
     let axis: 'x' | 'y' | null = null
     let warmed = false
+    /* This gesture is dragging the league list in; it stays that way until the finger lifts. */
+    let listing = false
 
     const reset = () => {
       start = null
       axis = null
       warmed = false
+      listing = false
       setPeek(null)
+    }
+    const onCancel = () => {
+      if (listing) listDragRef.current?.end(false)
+      reset()
     }
     const onStart = (e: TouchEvent) => {
       if (e.touches.length !== 1) return reset()
@@ -117,7 +118,16 @@ export function LeagueSwipe({
       const dy = t.clientY - start.y
       axis = axis ?? lockAxis(dx, dy)
       if (axis !== 'x') return
+      // Already dragging the list: it follows the finger back and forth until release.
+      if (listing) return listDragRef.current?.move(dx)
       const dir = dx < 0 ? 'next' : 'prev'
+      if (dir === 'prev' && openListRef.current && listDragRef.current) {
+        listing = true
+        setPeek(null)
+        listDragRef.current.start()
+        listDragRef.current.move(dx)
+        return
+      }
       // Swipe right opens the list when the shell offers one: the peek names the list, not a league.
       if (dir === 'prev' && openListRef.current) return setPeek({ dir, progress: Math.min(1, Math.abs(dx) / SWIPE_MIN_PX) })
       const to = dir === 'next' ? navRef.current?.next : navRef.current?.prev
@@ -133,6 +143,12 @@ export function LeagueSwipe({
     const onEnd = (e: TouchEvent) => {
       if (!start) return reset()
       const t = e.changedTouches[0]
+      if (listing) {
+        const commit = Boolean(t && traySwipeCommits({ dx: t.clientX - start.x, dy: t.clientY - start.y, ms: Date.now() - start.t }, window.innerWidth, 'open'))
+        reset()
+        listDragRef.current?.end(commit)
+        return
+      }
       const verdict = t && axis === 'x' ? classifySwipe({ dx: t.clientX - start.x, dy: t.clientY - start.y, ms: Date.now() - start.t }) : null
       if (verdict === 'prev' && openListRef.current) {
         reset()
@@ -153,12 +169,12 @@ export function LeagueSwipe({
     target.addEventListener('touchstart', onStart, { passive: true })
     target.addEventListener('touchmove', onMove, { passive: true })
     target.addEventListener('touchend', onEnd, { passive: true })
-    target.addEventListener('touchcancel', reset, { passive: true })
+    target.addEventListener('touchcancel', onCancel, { passive: true })
     return () => {
       target.removeEventListener('touchstart', onStart)
       target.removeEventListener('touchmove', onMove)
       target.removeEventListener('touchend', onEnd)
-      target.removeEventListener('touchcancel', reset)
+      target.removeEventListener('touchcancel', onCancel)
     }
   }, [targetId])
 
