@@ -113,11 +113,22 @@ export async function GET(req: NextRequest) {
     userId ? evaluateCareerJoinGate(userId, invite.leagueId, invite.league) : null,
   ])
 
+  /*
+   * Who sent it, for "Mike invited you to join" (docs/simplify/PLAN.md, Phase 1). Read from the teams
+   * already loaded — the creator's own team, else the commissioner's — so it costs no query and names
+   * nobody this endpoint does not already list as a team owner.
+   */
+  const inviterTeam =
+    invite.league.teams.find((t) => t.claimedByUserId != null && t.claimedByUserId === invite.createdBy) ??
+    invite.league.teams.find((t) => t.role === 'commissioner')
+  const inviterName = inviterTeam?.ownerName?.trim() || null
+
   return NextResponse.json({
     leagueId: invite.leagueId,
     leagueName: invite.league.name,
     sport: invite.league.sport,
     teamCount: invite.league.leagueSize,
+    inviterName,
     zombie,
     careerBlocked: careerGate && !careerGate.canJoin ? careerJoinRefusal(careerGate, invite.leagueId) : null,
     teams: invite.league.teams.map((team) => ({

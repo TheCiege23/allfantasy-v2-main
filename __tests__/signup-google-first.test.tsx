@@ -42,13 +42,15 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('sign-up', () => {
-  it('Google comes BEFORE the form, full-labelled', async () => {
+  it('Google comes BEFORE the form, full-labelled, and the email form waits behind "Use email instead"', async () => {
     render(<AuthV4 mode="signup" />)
     const google = await screen.findByRole('button', { name: 'Continue with Google' })
+    // 2026-12-03 (docs/simplify/PLAN.md, Phase 1): with a working provider the form is folded.
+    expect(screen.queryByRole('button', { name: 'Create account' })).toBeNull()
+    fireEvent.click(screen.getByTestId('signup-use-email-open'))
     const createAccount = screen.getByRole('button', { name: 'Create account' })
     // DOCUMENT_POSITION_FOLLOWING: the submit button comes after Google in the page.
     expect(google.compareDocumentPosition(createAccount) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(screen.getByText('Or sign up with email')).toBeTruthy()
     expect(screen.queryByText('Or continue with')).toBeNull()
   })
 
@@ -58,6 +60,9 @@ describe('sign-up', () => {
     const names = [...lead.querySelectorAll('button')].map((b) => b.getAttribute('data-provider'))
     expect(names).toEqual(['google', 'discord'])
     expect(lead.querySelector("[data-provider='google']")).toBe(lead.querySelector('button'))
+    // Google (and Apple) lead full-width; every other working provider is one tap away, folded.
+    expect(screen.getByTestId('signup-oauth-more').querySelector("[data-provider='discord']")).not.toBeNull()
+    expect(screen.getByTestId('signup-oauth-more').querySelector("[data-provider='google']")).toBeNull()
   })
 
   it('the 18+ / not-in-WA facts sit with the buttons that skip the form', async () => {
@@ -78,10 +83,14 @@ describe('sign-up', () => {
 
   it('the email form still works on its own, and is counted as email', async () => {
     render(<AuthV4 mode="signup" />)
-    fireEvent.change(await screen.findByPlaceholderText('Your name'), { target: { value: 'Sam' } })
+    fireEvent.click(await screen.findByTestId('signup-use-email-open'))
+    // No name field since 2026-12-03: the server generates a handle and onboarding asks for the name.
+    expect(screen.queryByPlaceholderText('Your name')).toBeNull()
     fireEvent.change(screen.getByPlaceholderText('you@email.com'), { target: { value: 'sam@example.com' } })
     fireEvent.change(screen.getByPlaceholderText('8+ characters'), { target: { value: 'longenough1' } })
-    for (const box of screen.getAllByRole('checkbox')) fireEvent.click(box)
+    // ONE box carries age, disclaimer and terms.
+    expect(screen.getAllByRole('checkbox')).toHaveLength(1)
+    fireEvent.click(screen.getByRole('checkbox'))
     fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
     await waitFor(() => expect(fetchMock.mock.calls.some((c) => (c as unknown[])[0] === '/api/auth/register')).toBe(true))
     expect(tracked().map((e) => e.meta.method)).toEqual(['email'])

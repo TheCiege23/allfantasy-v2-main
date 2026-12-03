@@ -1,0 +1,67 @@
+/**
+ * The landing page's guest "Is he playing?" answer — pure, so it is tested without a database.
+ *
+ * A signed-out visitor searches a player and sees ONE thing: the latest word on him. Seeing which of
+ * their leagues he is in is what signing up unlocks (docs/simplify/PLAN.md, Phase 1).
+ *
+ * ⚠ THREE DIFFERENT ANSWERS THAT MUST NOT COLLAPSE INTO EACH OTHER:
+ *  - `unknown` — no feed we carry publishes injuries for this sport (`injuryCoverageFor`). College
+ *    sports and soccer. Saying "no injury report" here would claim "nobody is hurt" about a sport we
+ *    cannot see at all.
+ *  - `none`    — the sport IS covered and the player has no current, fresh designation.
+ *  - a status  — `out` / `questionable` / `ir` from the shared badge vocabulary
+ *    (`rosterBadgeStatus`), so the landing words a status exactly the way the roster board does.
+ *
+ * A STALE row is `none`, never its old word: a two-week-old "Out" shown as current is a confident
+ * false statement, which `InjuryFact.stale` exists to prevent.
+ */
+import { rosterBadgeStatus } from '@/lib/injuries/injuryStatusDisplay'
+
+export type GuestStatusKind = 'out' | 'ir' | 'questionable' | 'none' | 'unknown'
+
+export interface GuestPlayerStatus {
+  player: { id: string; name: string; sport: string; position: string | null; team: string | null }
+  status: {
+    kind: GuestStatusKind
+    /** The designation word as reported ("Out", "Day-To-Day"), only when kind is a status. */
+    designation: string | null
+    /** Body part or short reason ("Ankle"), only when kind is a status. */
+    detail: string | null
+    /** ISO time the provider reported it, only when kind is a status. */
+    reportedAt: string | null
+  }
+}
+
+/** The subset of `InjuryFact` this needs — kept structural so the test needs no server module. */
+export interface GuestInjuryFact {
+  status: string | null
+  type: string | null
+  reportedAt: Date
+  stale: boolean
+}
+
+export function toGuestPlayerStatus(args: {
+  player: GuestPlayerStatus['player']
+  sourceAvailable: boolean
+  fact: GuestInjuryFact | null | undefined
+}): GuestPlayerStatus {
+  const { player, sourceAvailable, fact } = args
+  const empty = { designation: null, detail: null, reportedAt: null }
+
+  if (!sourceAvailable) return { player, status: { kind: 'unknown', ...empty } }
+  if (!fact || fact.stale || !fact.status) return { player, status: { kind: 'none', ...empty } }
+
+  const badge = rosterBadgeStatus(fact.status)
+  // `healthy` covers Probable and anything unrecognised: expected to play, so not an alert.
+  if (badge === 'healthy') return { player, status: { kind: 'none', ...empty } }
+
+  return {
+    player,
+    status: {
+      kind: badge === 'q' ? 'questionable' : badge,
+      designation: fact.status,
+      detail: fact.type,
+      reportedAt: fact.reportedAt.toISOString(),
+    },
+  }
+}

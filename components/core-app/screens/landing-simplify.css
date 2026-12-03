@@ -1,0 +1,413 @@
+/*
+ * Landing, Phase 1 simplification (docs/simplify/PLAN.md). Styles for the three new pieces —
+ * the guest player check, the example alert card and the founder line — plus the collapsed FAQ.
+ * Everything reads the .af-core tokens, so light and dark follow the rest of the page.
+ *
+ * ⚠ NOTHING BELOW 11px: __tests__/core-app/type-floor.test.ts scans every stylesheet.
+ */
+
+/* ── Hero layout ─────────────────────────────────────────────── */
+.af-lp-hero--check {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 440px);
+  align-items: center;
+}
+
+.af-lp-sports-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 18px;
+  padding: 0;
+  list-style: none;
+}
+.af-lp-sports-chips li {
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line2);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+.af-lp-sports-chips li[data-first='true'] {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.af-lp-hero-cta-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin: 16px 0 18px;
+  font-size: 14px;
+}
+.af-lp-hero-free {
+  color: var(--muted);
+}
+.af-lp-hero-link {
+  color: var(--accent);
+  font-weight: 700;
+  text-decoration: none;
+  /* A text link that is the page's sign-up path still needs a thumb-sized target. */
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.af-lp-hero-link:hover {
+  text-decoration: underline;
+}
+
+/* ── Guest player check ──────────────────────────────────────── */
+.af-lp-check {
+  max-width: 540px;
+  margin-top: 22px;
+}
+.af-lp-check-form {
+  position: relative;
+  display: flex;
+  gap: 8px;
+}
+.af-lp-check-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 52px;
+  padding: 0 16px;
+  border-radius: 12px;
+  border: 1px solid var(--line2);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px; /* 16px keeps iOS Safari from zooming the page on focus */
+}
+.af-lp-check-input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.af-core .af-lp-check-btn {
+  min-height: 52px;
+  padding: 0 22px;
+}
+.af-lp-check-list {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 20;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.af-lp-check-option {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 14px;
+}
+.af-lp-check-option span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.af-lp-check-option[data-active='true'],
+.af-lp-check-option:hover {
+  background: var(--surface2);
+}
+.af-lp-check-message {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.af-lp-check-result {
+  margin-top: 14px;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.af-lp-check-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.af-lp-check-who {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin-right: auto;
+}
+.af-lp-check-who strong {
+  font-size: 16px;
+}
+.af-lp-check-who span,
+.af-lp-check-detail {
+  color: var(--muted);
+  font-size: 13px;
+}
+.af-lp-check-detail {
+  margin: 8px 0 0;
+  line-height: 1.5;
+}
+.af-lp-check-gate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+.af-lp-check-gate strong {
+  flex: 1 1 220px;
+}
+.af-core .af-lp-check-gate-btn {
+  min-height: 44px;
+}
+
+/* ── Example alert card ──────────────────────────────────────── */
+.af-lp-alert {
+  justify-self: center;
+  width: 100%;
+  max-width: 440px;
+  padding: 18px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.af-lp-alert-top {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.af-lp-alert-ping {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.af-lp-alert-ping::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--bad);
+  animation: af-lp-ping 1.6s infinite;
+}
+@keyframes af-lp-ping {
+  0% {
+    box-shadow: 0 0 0 0 var(--bad-soft);
+  }
+  70% {
+    box-shadow: 0 0 0 8px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+.af-lp-alert-player {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0 12px;
+}
+.af-lp-alert-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 800;
+}
+.af-lp-alert-name {
+  display: flex;
+  flex-direction: column;
+  margin-right: auto;
+}
+.af-lp-alert-name strong {
+  font-size: 17px;
+}
+.af-lp-alert-name span {
+  color: var(--muted);
+  font-size: 13px;
+}
+.af-lp-alert-lock {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface2);
+  color: var(--muted);
+  font-size: 13px;
+}
+.af-lp-alert-lock strong {
+  color: var(--text);
+}
+.af-lp-alert-leagues {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.af-lp-alert-league {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  transition:
+    opacity 0.35s,
+    transform 0.35s;
+}
+.af-lp-alert-league[data-shown='false'] {
+  opacity: 0;
+  transform: translateY(6px);
+}
+.af-lp-alert-league-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.af-lp-alert-league-name strong {
+  font-size: 14px;
+}
+.af-lp-alert-league-name span,
+.af-lp-alert-action span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.af-lp-alert-action {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  margin-left: auto;
+  text-align: right;
+  font-weight: 700;
+}
+.af-lp-alert-btn {
+  padding: 7px 12px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 13px;
+}
+.af-core .af-lp-alert-action .af-lp-alert-btn {
+  color: var(--accent-ink);
+  font-size: 13px;
+}
+.af-lp-alert-ok {
+  color: var(--good);
+}
+.af-core .af-lp-alert-action .af-lp-alert-ok {
+  color: var(--good);
+  font-size: 13px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .af-lp-alert-ping::before {
+    animation: none;
+  }
+  .af-lp-alert-league {
+    transition: none;
+  }
+}
+
+/* ── Founder line in the commissioner band (accent background) ─ */
+.af-lp-founder {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 680px;
+  margin: 22px 0 0;
+}
+.af-lp-founder-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  font-size: 13px;
+  font-weight: 800;
+}
+.af-lp-founder blockquote {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.5;
+}
+.af-lp-founder figcaption {
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 700;
+  opacity: 0.85;
+}
+
+/* ── Collapsed questions ─────────────────────────────────────── */
+.af-lp-faq-list {
+  max-width: 880px;
+  margin-top: 18px;
+}
+.af-lp-faq--simple .af-lp-faq-item {
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+}
+.af-lp-faq--simple .af-lp-faq-item:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.af-lp-faq--simple .af-lp-faq-q {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 56px;
+  margin: 0;
+  cursor: pointer;
+  list-style: none;
+}
+.af-lp-faq--simple .af-lp-faq-q::-webkit-details-marker {
+  display: none;
+}
+.af-lp-faq--simple .af-lp-faq-q::after {
+  content: '+';
+  color: var(--muted);
+  font-size: 20px;
+  font-weight: 400;
+}
+.af-lp-faq--simple .af-lp-faq-item[open] .af-lp-faq-q::after {
+  content: '–';
+}
+.af-lp-faq--simple .af-lp-faq-a {
+  margin: 0 0 18px;
+}
+
+/* ── Phone ───────────────────────────────────────────────────── */
+@media (max-width: 900px) {
+  .af-lp-hero--check {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+  /* Once a guest has an answer, it IS the example: the demo card steps aside so he shows once. */
+  .af-lp-hero--check:has(.af-lp-check-result) .af-lp-alert {
+    display: none;
+  }
+}

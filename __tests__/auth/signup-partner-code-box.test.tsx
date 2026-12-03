@@ -64,7 +64,6 @@ function registerBody() {
 }
 
 function fillAndSubmit() {
-  fireEvent.change(screen.getByPlaceholderText('Your name'), { target: { value: 'Pat' } })
   fireEvent.change(screen.getByPlaceholderText('you@email.com'), { target: { value: 'pat@example.com' } })
   fireEvent.change(screen.getByPlaceholderText('8+ characters'), { target: { value: 'goodpass1' } })
   for (const box of screen.getAllByRole('checkbox')) fireEvent.click(box)

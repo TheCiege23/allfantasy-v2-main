@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 /**
- * The landing page's clarity + trust pass (2026-09-29). A stranger should know what AllFantasy is
+ * The landing page's clarity + trust pass (2026-09-29), carried through the 2026-12-03
+ * simplification (docs/simplify/PLAN.md, Phase 1): guarantees that still apply to the three-section
+ * page are kept; those about removed sections (connects strip, "What you get", game day, the demo
+ * tabs) went with them. Originally: A stranger should know what AllFantasy is
  * within five seconds, and every promise on the page should be one the product keeps.
  *
  * The facts here are read from the config that decides them — never re-typed — so these tests
@@ -14,10 +17,9 @@ import { LandingV4 } from '@/components/core-app/screens/LandingV4'
 import { getLandingCopy, LANDING_LANGS } from '@/lib/i18n/landing-copy'
 import {
   getLandingConnectPlatforms,
-  getLandingImportSports,
   getLandingLivePlatformNames,
 } from '@/components/core-app/screens/landingConnectPlatforms'
-import { FREE_CHIMMY_QUESTIONS_PER_DAY } from '@/lib/tokens/freeChimmyQuestions'
+import { injuryCoverageFor } from '@/lib/injuries/injuryReadPort'
 
 const PRICES = { min: '$9.99', max: '$19.99' }
 const LIVE = getLandingLivePlatformNames()
@@ -33,30 +35,23 @@ function page(lang: 'en' | 'es') {
 }
 
 describe('what it is, in the first screen', () => {
-  it.each(LANDING_LANGS)('%s: the line above the headline identifies fantasy', (lang) => {
-    expect(getLandingCopy(lang, PRICES).hero.eyebrow).toMatch(/fantasy/i)
+  it.each(LANDING_LANGS)('%s: the line under the headline identifies fantasy', (lang) => {
+    // The headline is a question ("Is he playing tonight?"); the line under it says what for.
+    expect(getLandingCopy(lang, PRICES).hero.sub).toMatch(/fantasy/i)
   })
 
-  it('the countdown comes after the hero, not before it', () => {
+  it('the countdown comes after the hero, not before it, and the page is three sections', () => {
     const { doc } = page('en')
-    // 2026-11-13 order: the commissioner band right under the platform strip, then what you get,
-    // game day and the demo. (The "Every league + Chimmy" band folded into "What you get".)
-    const order = [
-      '.af-lp-hero',
-      '[data-testid="launch-banner"]',
-      '.af-lp-connects',
-      '.af-lp-commish',
-      '#how',
-      '#game-day',
-      '#demo',
-    ].map(
-      (sel) => {
-        const el = doc.querySelector(sel)
-        expect(el, sel).not.toBeNull()
-        return [...doc.querySelectorAll('*')].indexOf(el as Element)
-      },
-    )
+    const order = ['.af-lp-hero', '[data-testid="launch-banner"]', '.af-lp-commish', '#faq'].map((sel) => {
+      const el = doc.querySelector(sel)
+      expect(el, sel).not.toBeNull()
+      return [...doc.querySelectorAll('*')].indexOf(el as Element)
+    })
     expect(order).toEqual([...order].sort((a, b) => a - b))
+    // The sections the 2026-12-03 simplification removed stay removed.
+    for (const gone of ['.af-lp-connects', '#how', '#game-day', '#demo', '#pricing']) {
+      expect(doc.querySelector(gone), gone).toBeNull()
+    }
   })
 })
 
@@ -67,79 +62,64 @@ describe('platforms: every sentence reads the live list', () => {
     expect(SOON.length).toBeGreaterThan(0)
   })
 
-  it.each(LANDING_LANGS)('%s: detailed platform claims follow the live list, while first-screen copy stays concise', (lang) => {
+  it.each(LANDING_LANGS)('%s: platform claims follow the live list, and no "soon" platform is named', (lang) => {
     const c = getLandingCopy(lang, PRICES)
     for (const text of [c.meta.description, c.faq.items[0].a]) {
       for (const name of LIVE) expect(text, name).toContain(name)
       for (const name of SOON) expect(text, name).not.toContain(name)
     }
-    for (const text of [c.hero.sub, c.meta.ogDescription]) {
-      expect(text).toMatch(/creat|crea/i)
+    for (const text of [c.hero.sub, c.meta.ogDescription, c.meta.title]) {
       for (const name of SOON) expect(text, name).not.toContain(name)
     }
   })
 
-  it.each(LANDING_LANGS)('%s: the username-only promise is made for Sleeper alone', (lang) => {
+  it.each(LANDING_LANGS)('%s: a username-only promise, wherever it is made, names Sleeper', (lang) => {
+    // ESPN private leagues and MFL need more than a username, so the claim may only be Sleeper's.
     const c = getLandingCopy(lang, PRICES)
-    // ESPN private leagues and MFL need more than a username, so the claim must name Sleeper.
-    // The hero's reassurance line and the three steps were folded away on 2026-11-13; the FAQ
-    // answer is where the promise lives now.
-    for (const text of [c.faq.items[0].a]) {
-      expect(text).toMatch(/Sleeper/)
-      expect(text).toMatch(/username|usuario/i)
-    }
+    const sentences = [c.meta.description, c.hero.sub, ...c.faq.items.map((f) => f.a)]
+    for (const text of sentences.filter((t) => /username|usuario/i.test(t))) expect(text).toMatch(/Sleeper/)
   })
 })
 
-describe('sports: import and create are labelled separately', () => {
-  it('imports list only sports a LIVE platform supports', () => {
-    const sports = getLandingImportSports([
-      { available: true, supportedSports: ['NFL'] },
-      { available: false, supportedSports: ['NFL', 'NCAAF'] },
-    ])
-    expect(sports).toEqual(['NFL'])
+describe('the hero: one question, answered before signup', () => {
+  it('sport chips are only sports an injury feed covers', () => {
+    // Control: the coverage verdict really separates sports today.
+    expect(injuryCoverageFor('NBA').covered).toBe(true)
+    expect(injuryCoverageFor('NCAAB').covered).toBe(false)
+    // The copy lists college hoops on purpose, so the filter has something to remove today.
+    expect(getLandingCopy('en', PRICES).hero.sports.map((x) => x.code)).toContain('NCAAB')
+    const chips = [...page('en').doc.querySelectorAll('.af-lp-sports-chips li')].map((li) => li.getAttribute('data-sport'))
+    expect(chips.length).toBeGreaterThan(0)
+    for (const chip of chips) expect(injuryCoverageFor(chip ?? '').covered, chip ?? '').toBe(true)
+    for (const uncovered of ['NCAAB', 'NCAAF', 'SOCCER']) expect(chips).not.toContain(uncovered)
   })
 
-  it('the rendered strip puts the import list and the create list under their own labels', () => {
+  it('the hero link signs a stranger up tagged for alerts, and takes a member to the player finder', () => {
+    const out = page('en').doc.querySelector('[data-testid="landing-hero-primary"]')
+    expect(out?.getAttribute('href')).toBe('/signup?from=alerts&next=%2Fcore%2Fplayers')
+    const inDoc = new DOMParser().parseFromString(renderToStaticMarkup(<LandingV4 lang="en" signedIn launch={null} />), 'text/html')
+    expect(inDoc.querySelector('[data-testid="landing-hero-primary"]')?.getAttribute('href')).toBe('/core/players')
+  })
+
+  it('the player check is in the server HTML, and without JavaScript it still reaches signup tagged', () => {
     const { doc } = page('en')
-    const lines = [...doc.querySelectorAll('.af-lp-sports > span')].map((s) => s.textContent ?? '')
-    expect(lines).toHaveLength(2)
-    expect(lines[0]).toMatch(/^Imports /)
-    expect(lines[0]).toContain(getLandingImportSports().join(' · '))
-    expect(lines[1]).toMatch(/^Create a league /)
-    expect(lines[1]).toContain('NBA')
-  })
-})
-
-describe('what you get, game day and Chimmy', () => {
-  it('"What you get" carries the #how anchor, alone, with its four items', () => {
-    const { doc } = page('en')
-    expect(doc.querySelectorAll('#how')).toHaveLength(1)
-    expect(doc.querySelector('#how')?.classList.contains('af-lp-get')).toBe(true)
-    expect(doc.querySelectorAll('#how li')).toHaveLength(4)
+    const form = doc.querySelector('.af-lp-check-form')
+    expect(doc.querySelector('[data-testid="landing-player-check-input"]')).not.toBeNull()
+    expect(form?.getAttribute('action')).toBe('/signup')
+    expect(form?.getAttribute('method')).toBe('get')
+    const fields = Object.fromEntries([...(form?.querySelectorAll('input[type="hidden"]') ?? [])].map((i) => [i.getAttribute('name'), i.getAttribute('value')]))
+    expect(fields).toEqual({ from: 'alerts', next: '/core/players' })
   })
 
-  it.each(LANDING_LANGS)('%s: the Chimmy allowance is the enforced constant, and the game-day card is labelled an example', (lang) => {
+  it.each(LANDING_LANGS)('%s: the alert card is labelled an example and renders settled (OUT, every league)', (lang) => {
     const c = getLandingCopy(lang, PRICES)
-    const { doc } = page(lang)
-    expect(doc.querySelector('#how')?.textContent).toContain(String(FREE_CHIMMY_QUESTIONS_PER_DAY))
-    expect(doc.querySelector('.af-lp-gd-card')?.textContent).toContain(c.gameDay.exampleLabel)
-  })
-
-  it('the game-day button opens the player finder, through sign-up when signed out', () => {
-    const out = page('en').doc.querySelector('[data-testid="landing-game-day-cta"]')
-    expect(out?.getAttribute('href')).toBe('/signup?next=%2Fcore%2Fplayers')
-    const html = renderToStaticMarkup(<LandingV4 lang="en" signedIn launch={null} />)
-    const inDoc = new DOMParser().parseFromString(html, 'text/html')
-    expect(inDoc.querySelector('[data-testid="landing-game-day-cta"]')?.getAttribute('href')).toBe('/core/players')
-  })
-
-  it('every demo tab panel is in the server HTML, so crawlers and no-JS readers get all three', () => {
-    const { doc } = page('en')
-    for (const id of ['leagues', 'trade', 'types']) {
-      expect(doc.querySelector(`[data-testid="landing-demo-panel-${id}"]`), id).not.toBeNull()
-    }
-    expect(doc.querySelector('[data-testid="landing-demo-panel-trade"] [data-testid="landing-trade-market"]')).not.toBeNull()
+    const card = page(lang).doc.querySelector('[data-testid="landing-alert-card"]')
+    expect(card?.textContent).toContain(c.hero.exampleLabel)
+    expect(card?.textContent).toContain(c.hero.statusOut)
+    // The server paints the finished first example; the animation only starts after hydration.
+    const rows = [...(card?.querySelectorAll('.af-lp-alert-league') ?? [])]
+    expect(rows).toHaveLength(c.hero.examples[0].leagues.length)
+    for (const row of rows) expect(row.getAttribute('data-shown')).toBe('true')
   })
 })
 

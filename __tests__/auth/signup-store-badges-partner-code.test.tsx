@@ -39,7 +39,7 @@ describe('sign-up store badges and Partner Codes', () => {
   it('hides them when the friend arrived with a partner code', async () => {
     search = new URLSearchParams('code=TheCiege')
     render(<AuthV4 mode="signup" />)
-    await screen.findByPlaceholderText('Your name') // the form has rendered
+    await screen.findByTestId('signup-title') // the sign-up card has rendered
     expect(screen.queryByTestId('signup-store-badges')).toBeNull()
   })
 })
