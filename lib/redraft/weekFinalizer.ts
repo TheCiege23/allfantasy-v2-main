@@ -894,7 +894,7 @@ export async function finalizeRedraftWeek(
       const written = await write(prisma, season.id, params.week)
       // And to the league chat, once, the moment the week is final (./weeklyStoryline.ts). Not when a test
       // supplied its own writer and no poster: the real poster reads the database.
-      const post = deps.postStoryline ?? (deps.writeStoryline ? null : (await import('./weeklyStoryline')).postNativeWeeklyStorylineToChat)
+      const post = deps.postStoryline ?? (deps.writeStoryline ? null : (await import('./weeklyStorylineChat')).postNativeWeeklyStorylineToChat)
       if (written && post) await post(prisma, season.id, params.week)
     } catch (error) {
       console.error('[weekFinalizer] Unable to write the weekly storyline', {
