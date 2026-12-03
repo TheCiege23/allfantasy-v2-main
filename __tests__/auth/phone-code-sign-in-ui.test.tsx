@@ -82,19 +82,24 @@ describe('sign in with a text code', () => {
 })
 
 describe('auth header', () => {
-  it('/login offers Sign up as a button, /signup offers Sign in, and the menu reaches home, demo, pricing, commissioners', async () => {
+  it('/login offers Sign up, /signup offers Sign in, and both say "Home" in words (2026-12-03)', async () => {
     const { unmount } = render(<AuthV4 mode="signin" />)
     const up = await screen.findByTestId('auth-switch')
     expect(up.textContent).toBe('Sign up')
     expect(up.getAttribute('href')).toBe('/signup')
-    expect(up.closest('details')).toBeNull()
-    const menu = [...document.querySelectorAll('.af-au-menu a')].map((a) => a.getAttribute('href'))
-    expect(menu).toEqual(['/', '/demo', '/pricing', '/commissioners'])
+    // One quiet button: the way out of signing in is no longer the brightest thing above the card.
+    expect(up.className).toContain('af-btn--ghost')
+    const home = screen.getByTestId('auth-home')
+    expect(home.textContent).toBe('Home')
+    expect(home.getAttribute('href')).toBe('/')
+    // The menu is gone; Home was the only thing in it a person signing in needs.
+    expect(document.querySelector('.af-au-menu')).toBeNull()
     unmount()
     render(<AuthV4 mode="signup" />)
     const inn = await screen.findByTestId('auth-switch')
     expect(inn.textContent).toBe('Sign in')
     expect(inn.getAttribute('href')).toBe('/login')
+    expect(screen.getByTestId('auth-home').getAttribute('href')).toBe('/')
   })
 
   it('with no social provider enabled, sign-up shows no orphan "Or sign up with email" divider', async () => {
