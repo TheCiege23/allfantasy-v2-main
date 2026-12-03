@@ -64,14 +64,38 @@ describe('applyAutomationPreset', () => {
     expect(m.log).toHaveBeenCalledWith(expect.objectContaining({ actionType: AUTOMATION_PRESET_ACTION, metadata: expect.objectContaining({ preset: 'run_it' }) }))
   })
 
-  it('without the plan, writes only the free changes', async () => {
-    m.state.plan = false
-    await applyAutomationPreset('L', 'commish', 'recommended')
-    expect(m.state.settings.eliminated_lineup_minimum).toBeUndefined()
-    expect(m.state.settings.ir_auto_move).toBeUndefined()
-    expect(m.state.integrity).toBeNull()
-    expect(m.saveLive).not.toHaveBeenCalled()
-    expect(m.state.settings.dynasty_rookie_draft_calendar).toMatchObject({ autoOpen: true, autoStartDays: 7 })
+  /*
+   * The free rookie-draft default is DATED (lib/dynasty-core/rookieDraftCalendar.ts, #4470): an offseason that begins on
+   * or after ROOKIE_DRAFT_FREE_DEFAULT_FROM (2026-12-03) opens itself by default, so the preset has nothing to write
+   * for it. This test read the real clock and went red on that date; it pins the clock on each side instead.
+   */
+  it('without the plan, writes only the free changes (an offseason before the free default)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-15T12:00:00Z'))
+    try {
+      m.state.plan = false
+      await applyAutomationPreset('L', 'commish', 'recommended')
+      expect(m.state.settings.eliminated_lineup_minimum).toBeUndefined()
+      expect(m.state.settings.ir_auto_move).toBeUndefined()
+      expect(m.state.integrity).toBeNull()
+      expect(m.saveLive).not.toHaveBeenCalled()
+      expect(m.state.settings.dynasty_rookie_draft_calendar).toMatchObject({ autoOpen: true, autoStartDays: 7 })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('without the plan, from the free default on: the draft already opens itself, so only the start is written', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-10T12:00:00Z'))
+    try {
+      m.state.plan = false
+      await applyAutomationPreset('L', 'commish', 'recommended')
+      expect(m.state.settings.dynasty_rookie_draft_calendar).toEqual({ customOpenDate: '2027-05-01', autoStartDays: 7 })
+      expect(m.state.settings.eliminated_lineup_minimum).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('is the commissioner’s only', async () => {
