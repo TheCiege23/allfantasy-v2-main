@@ -4344,33 +4344,36 @@ html[data-mode='light'] .af-core {
 }
 
 /*
- * The odds bar: your chance on the left, theirs on the right, one bar between. It spans the whole
- * head-to-head on a phone (side by side) and sits under the stacked pair on the desktop rail.
+ * Your chance to win (2026-12-03, Sleeper's shape): the number sits in the middle pill where VS was,
+ * filled when you are favoured and outlined when you are not, and one thin bar runs under the whole
+ * pair — your share from the left in the accent colour.
  */
-.af-core .af-rail-row-odds {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  margin-top: 2px;
-}
-.af-core .af-rail-row-odds-pct {
-  flex: none;
-  min-width: 30px;
-  color: var(--accent);
-  font: 800 11px/1 var(--font-jetbrains-mono, 'JetBrains Mono', ui-monospace, monospace);
+.af-core .af-rail-row-vs[data-odds] {
+  min-width: 38px;
+  text-align: center;
+  letter-spacing: 0;
   font-variant-numeric: tabular-nums;
 }
-.af-core .af-rail-row-odds-pct[data-side='them'] {
+.af-core .af-rail-row-vs[data-odds][data-tone='up'] {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--bg, #07101c);
+}
+.af-core .af-rail-row-vs[data-odds][data-tone='down'] {
   color: var(--muted);
-  text-align: right;
+  border-color: var(--line);
+}
+.af-core .af-rail-row-odds {
+  grid-column: 1 / -1;
+  display: block;
+  min-width: 0;
+  margin-top: 0;
 }
 .af-core .af-rail-row-odds-bar {
   position: relative;
-  flex: 1 1 auto;
+  display: block;
   min-width: 0;
-  height: 6px;
+  height: 4px;
   border-radius: 999px;
   overflow: hidden;
   background: color-mix(in srgb, var(--muted) 30%, transparent);
@@ -4380,6 +4383,12 @@ html[data-mode='light'] .af-core {
   height: 100%;
   border-radius: inherit;
   background: var(--accent);
+  transition: width 0.4s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .af-core .af-rail-row-odds-fill {
+    transition: none;
+  }
 }
 
 /* What needs you: the same red and amber as the crest dot. */

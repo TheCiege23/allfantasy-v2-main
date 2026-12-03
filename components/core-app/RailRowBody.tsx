@@ -446,7 +446,17 @@ export function RailRowBody({
             <RailStanding standing={m.standing ?? null} />
           ) : (
             <>
-              <span className="af-rail-row-vs" aria-hidden>{msg.vs}</span>
+              {/*
+                Your chance sits where VS was, as on Sleeper's list: one number, said once. With no
+                odds yet the pill stays VS. The bar under the pair carries the same number.
+              */}
+              {odds != null ? (
+                <span className="af-rail-row-vs af-rail-row-odds-pct" data-odds="" data-tone={odds >= 50 ? 'up' : 'down'} aria-hidden>
+                  {odds}%
+                </span>
+              ) : (
+                <span className="af-rail-row-vs" aria-hidden>{msg.vs}</span>
+              )}
               <RailSide
                 them
                 name={m.opponentTeam ?? msg.opponentNotNamed}
@@ -461,11 +471,9 @@ export function RailRowBody({
               */}
               {odds != null ? (
                 <span className="af-rail-row-odds" role="img" aria-label={msg.winOdds(odds)}>
-                  <span className="af-rail-row-odds-pct">{odds}%</span>
                   <span className="af-rail-row-odds-bar" aria-hidden>
                     <span className="af-rail-row-odds-fill" style={{ width: `${odds}%` }} />
                   </span>
-                  <span className="af-rail-row-odds-pct" data-side="them">{100 - odds}%</span>
                 </span>
               ) : null}
             </>
