@@ -104,14 +104,15 @@ describe('missed-deadline keepers stack undrafted pickups like a manager’s sav
     expect(db.prisma.keeperRecord.create.mock.calls.map((c) => [c[0].data.playerId, c[0].data.costRound])).toEqual([['p1', 15], ['p3', 14]])
   })
 
-  it('keeper_waiver_stack: false leaves both at the last round, so the refusing rule keeps one', async () => {
+  // Owner's rule (2026-12-02): two keepers in one round never cancel each other; the second moves a round.
+  it('keeper_waiver_stack: false leaves both at the last round, and the second moves a round', async () => {
     db.state.league.settings = { keeper_waiver_stack: false }
     db.state.eligibility = [
       { rosterId: 'silent', playerId: 'p1', isEligible: true, projectedCostRound: 15, projectedCost: 'Round 15 (not drafted)' },
       { rosterId: 'silent', playerId: 'p3', isEligible: true, projectedCostRound: 15, projectedCost: 'Round 15 (not drafted)' },
     ]
     await applyMissedDeadlineRule('L', 'S')
-    expect(db.prisma.keeperRecord.create.mock.calls.map((c) => [c[0].data.playerId, c[0].data.costRound])).toEqual([['p1', 15]])
+    expect(db.prisma.keeperRecord.create.mock.calls.map((c) => [c[0].data.playerId, c[0].data.costRound])).toEqual([['p1', 15], ['p3', 14]])
   })
 })
 

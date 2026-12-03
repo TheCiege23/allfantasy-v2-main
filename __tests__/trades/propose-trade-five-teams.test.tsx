@@ -140,4 +140,21 @@ describe('five teams in the builder', () => {
       'b1:r2>r1', 'c1:r3>r1', 'd1:r4>r1', 'e1:r5>r1',
     ])
   })
+
+  // Up to four "FAAB to …" boxes in your own section were clutter on a phone (2026-12-03): they open on demand.
+  it('your FAAB boxes stay folded behind one "Send FAAB" link until you need them', async () => {
+    rosters[0].faabRemaining = 100 as never
+    try {
+      setup()
+      await fiveTeams()
+      fireEvent.click(next())
+      await screen.findByTestId('propose-trade-send-faab')
+      expect(screen.queryByLabelText('FAAB to Team 2')).toBeNull()
+      fireEvent.click(screen.getByTestId('propose-trade-send-faab'))
+      for (const n of [2, 3, 4, 5]) expect(screen.getByLabelText(`FAAB to Team ${n}`)).toBeTruthy()
+      expect(screen.queryByTestId('propose-trade-send-faab')).toBeNull()
+    } finally {
+      rosters[0].faabRemaining = null as never
+    }
+  })
 })

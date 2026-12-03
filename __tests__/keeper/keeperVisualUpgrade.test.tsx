@@ -72,11 +72,12 @@ describe('1. The Keepers tab follows the window', () => {
     expect(container.querySelector('h2')?.textContent).toBe('Keepers')
     expect(screen.queryByTestId('keeper-draft-room-note')).toBeNull()
   })
-  it('open: you pick, and the draft-room route is offered', async () => {
+  // The draft room's Keeper panel no longer takes picks (2026-12-03), so the Keepers tab no longer points there.
+  it('open: you pick here, and the draft room is not offered as another way to pick', async () => {
     const { container } = await keepersTab('open')
     expect(container.querySelector('h2')?.textContent).toBe('Pick your keepers')
     expect(container.querySelectorAll('[aria-pressed]').length).toBeGreaterThan(2)
-    expect(screen.getByTestId('keeper-draft-room-note')).toBeTruthy()
+    expect(screen.queryByTestId('keeper-draft-room-note')).toBeNull()
   })
 })
 

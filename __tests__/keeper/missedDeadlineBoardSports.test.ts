@@ -211,11 +211,12 @@ describe('waiver stacking applies in a board sport exactly as in the NFL', () =>
     expect(kept()).toEqual([['d10', 15]])
   })
 
-  it('keeper_waiver_stack: false prices both at the last round, so the refusing same-round rule keeps one', async () => {
+  // Owner's rule (2026-12-02): two keepers in one round never cancel each other; the second moves a round.
+  it('keeper_waiver_stack: false prices both at the last round, and the second moves a round', async () => {
     db.state.league = league('NBA', { keeper_waiver_stack: false })
     db.state.eligibility = [pickup('d10', 15), pickup('d20', 15)]
     await applyMissedDeadlineRule('L', 'S', db.prisma as never, await preloadMissedDeadlineRanks('L', 'S'))
-    expect(kept()).toEqual([['d10', 15]])
+    expect(kept()).toEqual([['d10', 15], ['d20', 14]])
   })
 })
 
