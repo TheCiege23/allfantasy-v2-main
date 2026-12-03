@@ -114,12 +114,15 @@ export function pickClockSteps(current: number | null | undefined): number[] {
 
 export const isStandardOrLegacyClock = (s: number) => STANDARD_TIMER_SECONDS.includes(s) || LEGACY_TIMER_SECONDS.includes(s)
 
+/** The smallest league the Teams screen offers, before anyone joins. */
+export const MIN_TEAMS_OFFERED = 4
+
 /**
  * Team counts on offer: even sizes from the joined managers up, so nobody is pushed out (the save refuses
  * removing a claimed seat anyway). The current size always stays on the list, odd or not.
  */
 export function teamCountChoices(current: number, joined: number): number[] {
-  const floor = Math.max(4, joined + (joined % 2))
+  const floor = Math.max(MIN_TEAMS_OFFERED, joined + (joined % 2))
   const top = Math.max(20, current)
   const out = new Set<number>()
   for (let n = floor; n <= top; n += 2) out.add(n)

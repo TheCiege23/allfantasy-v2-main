@@ -36,6 +36,7 @@ import {
   pickClockSteps,
   playoffTeamChoices,
   teamCountChoices,
+  MIN_TEAMS_OFFERED,
   type DraftOrderChoice,
   type FineTuneDraft,
   type FineTuneTopicId,
@@ -440,6 +441,16 @@ function DraftScreen({
   )
 }
 
+/**
+ * Name the joined managers as a limit only when they ARE the limit. Live on 2026-12-03 a league with one
+ * manager said "the league cannot go smaller than that" above a list starting at 4, which nobody had set.
+ */
+function teamsHint(joined: number): string {
+  if (joined === 0) return 'Easiest to change before anyone joins.'
+  const who = `${joined} ${joined === 1 ? 'manager has' : 'managers have'} joined`
+  return joined > MIN_TEAMS_OFFERED ? `${who}, so the league cannot go smaller than that.` : `${who} so far.`
+}
+
 function TeamsScreen({ leagueId, current, joined, onBack, onSaved, onMore }: { leagueId: string; current: number; joined: number; onBack: () => void; onSaved: () => void; onMore: () => void }) {
   const choices = useMemo(() => teamCountChoices(current, joined), [current, joined])
   const [n, setN] = useState(current)
@@ -465,8 +476,8 @@ function TeamsScreen({ leagueId, current, joined, onBack, onSaved, onMore }: { l
           </Choice>
         ))}
       </div>
-      <p className="mt-2 text-[13px] text-white/50">
-        {joined > 0 ? `${joined} ${joined === 1 ? 'manager has' : 'managers have'} joined, so the league cannot go smaller than that.` : 'Easiest to change before anyone joins.'}
+      <p className="mt-2 text-[13px] text-white/50" data-testid="fine-tune-teams-hint">
+        {teamsHint(joined)}
       </p>
       <SaveRow busy={busy} error={error} onSave={save} onMore={onMore} moreLabel="More league options" />
     </>
