@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { readableApiError } from '@/lib/http/readableApiError'
 import { useRouter, useSearchParams } from 'next/navigation'
+import { SignupStartBeacon } from '@/components/auth/SignupStartBeacon'
 import { signIn } from 'next-auth/react'
 import { Suspense, useEffect, useState } from 'react'
 import { isInIosAppClient } from '@/lib/platform/iosApp'
@@ -1356,6 +1357,10 @@ export function AuthV4({ mode }: { mode: AuthMode }) {
       {/* Sign-up only: someone arriving to create an account may rather do it in the app. */}
       {mode === 'signup' ? (
         <Suspense fallback={null}><SignupStoreBadges /></Suspense>
+      ) : null}
+      {/* Sign-up only: counts the screen being shown (acquisition.signup_started). Renders nothing. */}
+      {mode === 'signup' ? (
+        <Suspense fallback={null}><SignupStartBeacon /></Suspense>
       ) : null}
       <p className="af-au-legal">
         100% fantasy sports — no gambling, no DFS. Not available in WA.

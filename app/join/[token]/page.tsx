@@ -8,12 +8,12 @@
 import { sportDisplayName } from '@/lib/league-settings-hub/sportProfile'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSession } from 'next-auth/react'
 
 import { ManagerRoleBadge } from '@/components/ManagerRoleBadge'
 import { ClassGateNotice, isClassGateBlocked, type ClassGateBlocked } from '@/components/league-join/ClassGateNotice'
-import { ENGAGEMENT } from '@/lib/analytics/eventNames'
+import { ENGAGEMENT, RECAP_SHARE } from '@/lib/analytics/eventNames'
 import { sendProductAnalyticsBeacon } from '@/lib/analytics/client'
 import { ZombieHowItWorks, ZombieJoinHero, type ZombieJoinPreview } from '@/components/zombie/ZombieJoin'
 import { InviteJoinWelcome } from '@/components/league-join/InviteJoinWelcome'
@@ -111,6 +111,7 @@ export default function JoinLeagueInvitePage() {
   const [claiming, setClaiming] = useState(false)
   const [claimError, setClaimError] = useState<string | null>(null)
   const [classBlocked, setClassBlocked] = useState<ClassGateBlocked | null>(null)
+  const openCounted = useRef(false)
 
   const fetchInvite = useCallback(async () => {
     if (!token) {
@@ -168,6 +169,32 @@ export default function JoinLeagueInvitePage() {
   useEffect(() => {
     void fetchInvite()
   }, [fetchInvite])
+
+  /*
+   * One open per visit, once the league is known and we know whether they are signed in — the same
+   * `product.league_invite.open` the /join?code= page sends, with `src: 'token'` so the two pages can be
+   * told apart (2026-12-03: this page was redesigned in Simplify Phase 1 and recorded no open or join, so
+   * invite -> joined could not be measured for it). Coming back from Google/Apple reloads this page; the
+   * tab's sessionStorage remembers the first open, so that one counts as `returning`.
+   */
+  useEffect(() => {
+    if (openCounted.current || !invite?.leagueId || status === 'loading') return
+    openCounted.current = true
+    let returning = false
+    try {
+      const key = `af_invite_open_${token}`
+      returning = window.sessionStorage.getItem(key) === '1'
+      window.sessionStorage.setItem(key, '1')
+    } catch {
+      // Storage blocked: count it as a first open.
+    }
+    sendProductAnalyticsBeacon(RECAP_SHARE.INVITE_OPEN, {
+      leagueId: invite.leagueId,
+      src: 'token',
+      signedIn: status === 'authenticated',
+      returning,
+    })
+  }, [invite?.leagueId, status, token])
 
   const availableTeams = useMemo(
     () => {
@@ -234,6 +261,13 @@ export default function JoinLeagueInvitePage() {
       sendProductAnalyticsBeacon(ENGAGEMENT.JOIN_INVITE_TEAM_CLAIM, {
         leagueId: claimedLeagueId ?? null,
         teamExternalId: selectedTeam.externalId,
+      })
+      // The pair to the open above: invite -> joined, on the same event the /join?code= page sends.
+      sendProductAnalyticsBeacon(RECAP_SHARE.INVITE_JOINED, {
+        leagueId: claimedLeagueId ?? null,
+        src: 'token',
+        memberOnly: false,
+        alreadyMember: false,
       })
 
       router.push(
