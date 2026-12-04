@@ -3562,6 +3562,7 @@ export const translationsEn: Record<string, string> = {
   "theme.selectorTitle": "Theme",
   "theme.current": "Current theme: {{label}}",
   "theme.ariaSwitch": "Switch to {{label}} theme",
+  "theme.switchShort": "Switch to {{label}}",
   "theme.light": "Light",
   "theme.dark": "Dark",
   "theme.legacy": "AF Legacy",

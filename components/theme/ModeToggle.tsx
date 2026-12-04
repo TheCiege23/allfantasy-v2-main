@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useCallback } from "react"
+import React, { useCallback, useEffect, useState } from "react"
 import { useOptionalSession } from "@/components/auth/useOptionalSession"
 import { useOptionalThemeMode } from "./ThemeProvider"
 import { getNextTheme, THEME_IDS, type ThemeId } from "@/lib/theme"
@@ -17,6 +17,17 @@ import "./mode-toggle.css"
  * ⚠ BOTH NAME THE SETTING, NOT THE PAINT. The cycle button used to read <html data-mode>, so on System
  * it said "DARK" (or "LIGHT") — the mode System happened to resolve to — and nobody could tell System
  * was chosen. The label is the stored setting now; what System resolves to is the theme's business.
+ *
+ * 🛑 NOTHING SETTING-DEPENDENT RENDERS BEFORE MOUNT (2026-12-04). The server cannot read the stored
+ * setting, so it rendered the default ("Dark"); the browser's first render read the real one ("Light"),
+ * and `suppressHydrationWarning` told React to keep the server's text and attributes rather than fix
+ * them. React then believed the DOM said "Light", so nothing ever corrected it: with Light or AF Legacy
+ * chosen the pill read "Dark" (and data-mode-setting="dark") until the setting changed. System only
+ * looked right because its restore changes the state after mount. Both variants now render a neutral,
+ * identical first pass on server and client, and the real setting once mounted.
+ *
+ * The cycle button names what a tap does ("Switch to Dark"); its accessible name still leads with the
+ * current setting, so the setting is never lost — it is only no longer the visible word.
  */
 export function ModeToggle(props: { className?: string; variant?: "cycle" | "picker" }) {
   const { data: session } = useOptionalSession()
@@ -24,6 +35,8 @@ export function ModeToggle(props: { className?: string; variant?: "cycle" | "pic
   // (tests, isolated renders) it shows the document's mode instead of throwing.
   const { mode, setMode } = useOptionalThemeMode()
   const { t, tInterpolate } = useOptionalLanguage()
+  const [mounted, setMounted] = useState(false)
+  useEffect(() => setMounted(true), [])
 
   const choose = useCallback(
     (next: ThemeId) => {
@@ -52,16 +65,30 @@ export function ModeToggle(props: { className?: string; variant?: "cycle" | "pic
             key={id}
             type="button"
             role="radio"
-            aria-checked={mode === id}
+            aria-checked={mounted && mode === id}
             onClick={() => choose(id)}
             className="af-mode-picker-option"
             data-mode-option={id}
-            suppressHydrationWarning
           >
             {t(`theme.${id}`)}
           </button>
         ))}
       </div>
+    )
+  }
+
+  if (!mounted) {
+    // Server and first client render agree on this exactly; the real setting follows on mount.
+    return (
+      <button
+        type="button"
+        className={props.className ?? "rounded-xl border px-3 py-2 text-sm font-semibold active:scale-[0.98] transition"}
+        style={{ color: "var(--text)", borderColor: "var(--border)", background: "var(--panel)" }}
+        aria-label={t("theme.selectorTitle")}
+        disabled
+      >
+        {t("theme.selectorTitle")}
+      </button>
     )
   }
 
@@ -85,9 +112,8 @@ export function ModeToggle(props: { className?: string; variant?: "cycle" | "pic
       title={title}
       aria-label={title}
       data-mode-setting={mode}
-      suppressHydrationWarning
     >
-      {label}
+      {tInterpolate("theme.switchShort", { label: nextLabel })}
     </button>
   )
 }

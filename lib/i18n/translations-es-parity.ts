@@ -2097,6 +2097,7 @@ export const translationsEsParity: Record<string, string> = {
   "settings.sleeperConnect.usernamePlaceholder": "tu_usuario_de_sleeper",
   "settings.title": "Ajustes",
   "theme.ariaSwitch": "Cambiar a tema {{label}}",
+  "theme.switchShort": "Cambiar a {{label}}",
   "theme.current": "Tema actual: {{label}}",
   "theme.dark": "Oscuro",
   "theme.legacy": "AF Legacy",
