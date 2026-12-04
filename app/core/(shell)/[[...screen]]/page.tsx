@@ -252,8 +252,6 @@ import type { CoreDepthAccess } from '@/lib/core-app/coreDepthAccess'
 import { loadDailyStreak } from '@/lib/core-app/dailyStreakStore'
 import type { LaunchOfferView } from '@/lib/monetization/foundingMember'
 import { homeLaunchOfferFor } from '@/components/launch/homeLaunchOffer'
-import { LaunchOfferStrip } from '@/components/launch/LaunchOfferStrip'
-import { HolidaySaleStrip } from '@/components/launch/HolidaySaleStrip'
 import CommissionerOverview from '@/components/core-app/screens/CommissionerOverview'
 import { getCommissionerOverview } from '@/lib/core-app/commissionerOverview'
 import { parseStandingsView } from '@/lib/core-app/standingsView'
@@ -321,7 +319,9 @@ import {
 import { distinctLeagueLabels } from '@/lib/core-app/leagueNameCollision'
 import { leagueDataFreshness } from '@/lib/core-app/cardFreshness'
 import { CARD_USE_COOKIE, orderHomeCards, parseCardUsage, timeSensitiveCards } from '@/lib/core-app/homeCardOrder'
-import { resolveHiddenHomeSections, type HomeSectionId } from '@/lib/core-app/homeSections'
+import { readPinnedHomeSections, resolveHiddenHomeSections, type HomeSectionId } from '@/lib/core-app/homeSections'
+import { HomeUpgradeAsk } from '@/components/core-app/home/HomeUpgradeAsk'
+import { getMonetizationCatalogItemBySku } from '@/lib/monetization/catalog'
 import { shellLineupHandoff } from '@/lib/core-app/shellLineupHandoff'
 
 export const dynamic = 'force-dynamic'
@@ -1465,6 +1465,8 @@ export default async function AfCorePage({
    * Same row as the SMS nudge above, so it costs no query. A failed read hides nothing.
    */
   const hiddenHomeSections = resolveHiddenHomeSections(shellUser?.profile?.notificationPreferences)
+  // Cards kept on top instead of behind "Around your leagues" (Settings → Home page, 2026-12-03).
+  const pinnedHomeSections = readPinnedHomeSections(shellUser?.profile?.notificationPreferences)
   const hiddenLeagueSections = readHiddenLeagueSections(shellUser?.profile?.notificationPreferences)
 
   /*
@@ -1778,6 +1780,7 @@ export default async function AfCorePage({
           railMatchups ? { byLeague: railMatchups.byLeague, projectionWeek: railMatchups.projectionWeek } : null,
         ),
         hiddenHomeSections,
+        pinnedHomeSections,
         hiddenLeagueSections,
       }}
     />
@@ -2177,6 +2180,8 @@ type CoreScreenContext = {
   releaseRailAfter: (cards: Promise<unknown>) => void
   /** Home sections switched off in Settings → Home page — lib/core-app/homeSections.ts. */
   hiddenHomeSections: ReadonlySet<HomeSectionId>
+  /** Home sections pinned on top in Settings → Home page. */
+  pinnedHomeSections: ReadonlySet<HomeSectionId>
   hiddenLeagueSections: LeagueSectionId[]
 }
 
@@ -2254,6 +2259,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
     homeScope,
     favoriteIds,
     hiddenHomeSections,
+    pinnedHomeSections,
     hiddenLeagueSections,
   } = ctx
   /*
@@ -6180,14 +6186,24 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
             })}
             prefetch={{ unreadNotifications, gameDayActive: coreActivity.gameDayActive }}
             hiddenSections={hiddenHomeSections}
-            lead={
-              <>
-                {/* Pre-launch, no plan: "Everything's free until Oct 15" + countdown. Null otherwise. */}
-                {homeLaunchOffer ? <LaunchOfferStrip offer={homeLaunchOffer} surface="core" /> : null}
-                {/* Black Friday → Cyber Monday, viewers without a plan only (null outside the sale). */}
-                {homeShowsHolidaySale ? <HolidaySaleStrip surface="core" /> : null}
-                <ConnectLeagueCard userId={userId} leagueCount={playedLeagues.length} />
-              </>
+            pinnedSections={pinnedHomeSections}
+            lead={<ConnectLeagueCard userId={userId} leagueCount={playedLeagues.length} />}
+            /*
+             * The ONE upgrade ask (owner, 2026-12-03): the holiday sale while it runs, else the launch
+             * offer, else Pro — or the Commissioner plan for someone who runs a league. Only for a viewer
+             * we KNOW holds no plan (`homeShowsHolidaySale`); a failed plan read shows nothing. It replaced
+             * the launch and sale strips that stacked above the headline.
+             */
+            upgrade={
+              homeShowsHolidaySale ? (
+                <HomeUpgradeAsk
+                  launchOffer={homeLaunchOffer}
+                  commissioner={commissionerCount > 0}
+                  leagueCount={playedLeagues.length}
+                  runCount={commissionerCount}
+                  price={((usd) => (usd != null ? `$${usd.toFixed(2)}` : null))(getMonetizationCatalogItemBySku(commissionerCount > 0 ? 'af_commissioner_monthly' : 'af_pro_monthly')?.amountUsd)}
+                />
+              ) : null
             }
           />
         ) : (

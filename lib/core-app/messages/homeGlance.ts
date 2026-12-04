@@ -1,0 +1,76 @@
+import { defineMessages } from '@/lib/i18n/messages'
+
+/**
+ * The /core home at a glance (2026-12-03): the headline, the one button, the "Needs you" and "All set"
+ * lists, the single upgrade card and the "Around your leagues" fold. See lib/core-app/homeGlance.ts.
+ */
+export const homeGlanceMessages = defineMessages({
+  en: {
+    needYou: (n: number) => (n === 1 ? '1 league needs you' : `${n} leagues need you`),
+    allSetTitle: 'Every league is set',
+    noLeaguesTitle: 'Bring in your first league',
+    restSet: 'Everything else is set.',
+    allSetSub: 'Nothing to fix right now.',
+    noLeaguesSub: 'Import from Sleeper, ESPN, Yahoo and more, or start one on AllFantasy.',
+    fixLineupIn: (league: string) => `Fix lineup in ${league}`,
+    goToDraftIn: (league: string) => `Go to the draft in ${league}`,
+    needsYouList: 'Needs you',
+    allSetList: 'All set',
+    createOrImport: 'Create or import',
+    startersOut: (n: number) => (n === 1 ? '1 starter out' : `${n} starters out`),
+    emptySlots: (n: number) => (n === 1 ? '1 empty starter slot' : `${n} empty starter slots`),
+    drafting: 'Drafting now',
+    alive: 'Alive',
+    chopped: 'Chopped',
+    out: 'Out',
+    vs: (name: string) => `vs ${name}`,
+    exileIsland: 'Exile Island',
+    streak: (days: number) => `${days}-day streak`,
+    aroundTitle: 'Around your leagues',
+    aroundSub: 'Decisions, injuries, trades, matchups and more',
+    notNow: 'Not now',
+    proTitle: 'Know before Sunday',
+    proBody: (leagues: number) =>
+      `Pro adds Chimmy’s start/sit calls and deep player and trade analysis, across all ${leagues} of your leagues.`,
+    proCta: 'Try Pro',
+    commishTitle: 'Let Chimmy do the commissioner chores',
+    commishBody: (leagues: number) =>
+      `The Commissioner plan watches league health and integrity and writes the recaps, for the ${leagues === 1 ? 'league' : `${leagues} leagues`} you run.`,
+    commishCta: 'See Commissioner plan',
+    perMonth: (price: string) => `${price}/mo`,
+  },
+  es: {
+    needYou: (n) => (n === 1 ? '1 liga te necesita' : `${n} ligas te necesitan`),
+    allSetTitle: 'Todas tus ligas están listas',
+    noLeaguesTitle: 'Trae tu primera liga',
+    restSet: 'Todo lo demás está listo.',
+    allSetSub: 'Nada que corregir ahora mismo.',
+    noLeaguesSub: 'Importa desde Sleeper, ESPN, Yahoo y más, o crea una en AllFantasy.',
+    fixLineupIn: (league) => `Corregir alineación en ${league}`,
+    goToDraftIn: (league) => `Ir al draft de ${league}`,
+    needsYouList: 'Te necesitan',
+    allSetList: 'Listas',
+    createOrImport: 'Crear o importar',
+    startersOut: (n) => (n === 1 ? '1 titular fuera' : `${n} titulares fuera`),
+    emptySlots: (n) => (n === 1 ? '1 puesto titular vacío' : `${n} puestos titulares vacíos`),
+    drafting: 'Draft en curso',
+    alive: 'Vivo',
+    chopped: 'Eliminado',
+    out: 'Fuera',
+    vs: (name) => `vs ${name}`,
+    exileIsland: 'Isla del Exilio',
+    streak: (days) => `Racha de ${days} días`,
+    aroundTitle: 'Alrededor de tus ligas',
+    aroundSub: 'Decisiones, lesiones, intercambios, enfrentamientos y más',
+    notNow: 'Ahora no',
+    proTitle: 'Decide antes del domingo',
+    proBody: (leagues) =>
+      `Pro agrega las recomendaciones de titulares de Chimmy y el análisis a fondo de jugadores e intercambios, en tus ${leagues} ligas.`,
+    proCta: 'Probar Pro',
+    commishTitle: 'Deja que Chimmy haga las tareas de comisionado',
+    commishBody: (leagues) =>
+      `El plan Comisionado vigila la salud y la integridad de la liga y escribe los resúmenes, para ${leagues === 1 ? 'la liga' : `las ${leagues} ligas`} que diriges.`,
+    commishCta: 'Ver plan Comisionado',
+    perMonth: (price) => `${price}/mes`,
+  },
+})
