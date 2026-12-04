@@ -1,5 +1,6 @@
 'use client'
 
+import { confirmLeaveFineTune } from '@/lib/league-settings-home/fineTuneUnsaved'
 import { LeagueFormatFaqLink } from '@/components/league/LeagueFormatFaqLink'
 
 import { isZombieLeagueLike } from '@/lib/zombie/isZombieLeagueLike'
@@ -800,15 +801,17 @@ export function LeagueShell({
   const openLeagueChatBubble = useCallback(() => {
     window.dispatchEvent(new CustomEvent(COMMS_OPEN_EVENT, { detail: { tab: 'league', leagueId: league.id } }))
   }, [league.id])
+  // Another tab unmounts Fine-tune: with an unsaved change open, ask first, as its own Back does.
   const selectScreenTab = useCallback(
     (t: string) => {
       if (t === 'league_chat' && workspaceShell) {
         openLeagueChatBubble()
         return
       }
+      if (t !== activeTab && !confirmLeaveFineTune()) return
       setActiveTab(t)
     },
-    [workspaceShell, openLeagueChatBubble],
+    [workspaceShell, openLeagueChatBubble, activeTab],
   )
   const handleUserTabChange = useCallback(
     (t: string) => {
@@ -816,11 +819,12 @@ export function LeagueShell({
         openLeagueChatBubble()
         return
       }
+      if (t !== activeTab && !confirmLeaveFineTune()) return
       userPickedTabRef.current = true
       pendingIncomingTabRef.current = null
       setActiveTab(t)
     },
-    [workspaceShell, openLeagueChatBubble],
+    [workspaceShell, openLeagueChatBubble, activeTab],
   )
   // A `?view=league_chat` link (or a remembered tab) lands on League home with the bubble open.
   useEffect(() => {

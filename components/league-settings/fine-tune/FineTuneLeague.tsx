@@ -19,6 +19,7 @@ import type { SubPanelContext } from '@/app/league/[leagueId]/components/LeagueS
 import type { SettingsSubPageId } from '@/lib/league-settings-home/buildLeagueSettingsHome'
 import { useLeagueSettingsHomeSections } from '@/components/league-settings/home/useLeagueSettingsHomeSections'
 import { SettingsSaveScope, confirmDiscardIfDirty, useSaveScopeHandleRef } from '@/components/league-settings/home/SettingsSaveScope'
+import { LEAVE_WITHOUT_SAVING, clearFineTuneUnsavedCheck, setFineTuneUnsavedCheck } from '@/lib/league-settings-home/fineTuneUnsaved'
 import { InlineSettingsEditor } from '@/components/league-settings/hub/InlineSettingsEditor'
 import { recordSavedLeagueOverrides } from '@/lib/league-settings/savedLeagueOverrides'
 import { sendProductAnalyticsBeacon } from '@/lib/analytics/client'
@@ -126,6 +127,16 @@ export function FineTuneLeague({ ctx, onClose }: { ctx: SubPanelContext; onClose
   const [draftLoadFailed, setDraftLoadFailed] = useState(false)
   const [draftKey, setDraftKey] = useState(0)
   const rootRef = useRef<HTMLDivElement>(null)
+  /*
+   * The topic that was just saved. The list's value only changes once the reload lands, so for a moment the
+   * old value showed and read as "it did not save". Its row says Saved, and screen readers hear it.
+   */
+  const [justSaved, setJustSaved] = useState<FineTuneTopicId | null>(null)
+  useEffect(() => {
+    if (!justSaved) return
+    const t = window.setTimeout(() => setJustSaved(null), 6000)
+    return () => window.clearTimeout(t)
+  }, [justSaved])
 
   useEffect(() => {
     const ac = new AbortController()
@@ -173,7 +184,10 @@ export function FineTuneLeague({ ctx, onClose }: { ctx: SubPanelContext; onClose
     setScreen('list')
   }, [reload])
   const saved = useCallback(() => {
-    if (typeof screen === 'string' && screen !== 'list') sendProductAnalyticsBeacon(LEAGUE_FINE_TUNE.SAVED, { leagueId, topic: screen })
+    if (typeof screen === 'string' && screen !== 'list') {
+      sendProductAnalyticsBeacon(LEAGUE_FINE_TUNE.SAVED, { leagueId, topic: screen })
+      setJustSaved(screen)
+    }
     setDraftKey((k) => k + 1)
     backToList()
   }, [backToList, screen, leagueId])
@@ -189,11 +203,18 @@ export function FineTuneLeague({ ctx, onClose }: { ctx: SubPanelContext; onClose
     body = (
       <>
         <Header back={{ label: ctx.league.name?.trim() || 'League', onClick: onClose }} title="Fine-tune your league" sub="Change what you like. Everything else is ready to play." />
-        <ul className="divide-y divide-white/[0.08] rounded-2xl border border-white/[0.1] px-4" data-testid="fine-tune-topics">
+        <ul className="divide-y divide-[color:var(--border)] rounded-2xl border border-[color:var(--border-strong)] px-4" data-testid="fine-tune-topics">
           {topics.map((t) => (
             <li key={t.id} className="flex items-center justify-between gap-3 py-3.5" data-testid={`fine-tune-topic-${t.id}`}>
               <span className="min-w-0">
-                <span className="block text-[14px] font-bold text-white/90">{t.label}</span>
+                <span className="block text-[14px] font-bold text-white/90">
+                  {t.label}
+                  {justSaved === t.id ? (
+                    <span aria-hidden className="ml-2 text-[12px] font-bold text-[var(--accent,#22c55e)]" data-testid={`fine-tune-saved-${t.id}`}>
+                      ✓ Saved
+                    </span>
+                  ) : null}
+                </span>
                 <span className={`block truncate text-[13px] ${t.pending ? 'text-white/35' : 'text-white/55'}`} data-testid={`fine-tune-value-${t.id}`}>
                   {t.value}
                 </span>
@@ -201,7 +222,10 @@ export function FineTuneLeague({ ctx, onClose }: { ctx: SubPanelContext; onClose
               <button
                 type="button"
                 className="shrink-0 rounded-lg px-2 py-2 text-[14px] font-bold text-[var(--accent,#22c55e)] hover:underline"
-                onClick={() => setScreen(t.id)}
+                onClick={() => {
+                  setJustSaved(null)
+                  setScreen(t.id)
+                }}
                 aria-label={`Change ${t.label.toLowerCase()}`}
                 data-testid={`fine-tune-change-${t.id}`}
               >
@@ -280,9 +304,30 @@ export function FineTuneLeague({ ctx, onClose }: { ctx: SubPanelContext; onClose
 
   return (
     <div ref={rootRef} className="mx-auto w-full max-w-[560px] scroll-mt-20 py-2" data-testid="fine-tune" data-screen={screenKey}>
+      {/* Always mounted, so the announcement is a change to an existing live region (read reliably). */}
+      <p role="status" className="sr-only" data-testid="fine-tune-status">
+        {justSaved ? `${TITLE[justSaved]} saved` : ''}
+      </p>
       {body}
     </div>
   )
+}
+
+/**
+ * Registers this screen's unsaved edits (the league tabs ask before switching) and returns a guarded way out:
+ * Back and "More … options" ask before dropping a change, as the full editors already did.
+ */
+function useLeaveGuard(dirty: boolean) {
+  const latest = useRef(dirty)
+  latest.current = dirty
+  useEffect(() => {
+    const check = () => latest.current
+    setFineTuneUnsavedCheck(check)
+    return () => clearFineTuneUnsavedCheck(check)
+  }, [])
+  return useCallback((then: () => void) => {
+    if (!latest.current || window.confirm(LEAVE_WITHOUT_SAVING)) then()
+  }, [])
 }
 
 function Header({ back, title, sub }: { back: { label: string; onClick: () => void }; title: string; sub?: string }) {
@@ -306,7 +351,7 @@ function SaveRow({ busy, error, onSave, onMore, moreLabel, disabled }: { busy: b
         {busy ? 'Saving…' : 'Save'}
       </button>
       {error ? (
-        <p role="alert" className="mt-2 text-[13px] font-semibold text-red-400" data-testid="fine-tune-error">
+        <p role="alert" className="mt-2 text-[13px] font-semibold text-[color:var(--color-danger)]" data-testid="fine-tune-error">
           {error}
         </p>
       ) : null}
@@ -325,7 +370,7 @@ function Choice({ on, onClick, children, testId, className = '' }: { on: boolean
       onClick={onClick}
       data-testid={testId}
       className={`rounded-xl border px-3 py-2.5 text-[14px] font-bold transition ${
-        on ? 'border-[var(--accent,#22c55e)] bg-[var(--accent,#22c55e)]/10 text-white' : 'border-white/[0.12] text-white/70 hover:bg-white/[0.05]'
+        on ? 'border-[var(--accent,#22c55e)] bg-[var(--accent,#22c55e)]/10 text-white' : 'border-[color:var(--border-strong)] text-white/70 hover:bg-[color:var(--surface-hover)]'
       } ${className}`}
     >
       {children}
@@ -334,7 +379,8 @@ function Choice({ on, onClick, children, testId, className = '' }: { on: boolean
 }
 
 const fieldLabel = 'mb-2 block text-[13px] font-bold text-white/85'
-const inputClass = 'w-full rounded-xl border border-white/[0.12] bg-white/[0.04] px-3.5 py-3 text-[15px] text-white outline-none focus:border-[var(--accent,#22c55e)]'
+// Global tokens (set on <html> for both modes): a white outline vanishes on a light page.
+const inputClass = 'w-full rounded-xl border border-[color:var(--border-strong)] bg-[color:var(--surface-inset)] px-3.5 py-3 text-[15px] text-white outline-none focus:border-[var(--accent,#22c55e)]'
 
 function DraftScreen({
   leagueId,
@@ -371,6 +417,12 @@ function DraftScreen({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const zone = timeZoneShortName(league.timezone)
+  const dirty =
+    (typeEditable && type !== currentType) ||
+    (clockTouched && steps[clockIdx] !== draft.timerSeconds) ||
+    date !== (wall?.date ?? '') ||
+    time !== (wall?.time ?? '')
+  const leave = useLeaveGuard(dirty)
 
   const save = async () => {
     setError(null)
@@ -411,7 +463,7 @@ function DraftScreen({
 
   return (
     <>
-      <Header back={{ label: 'Fine-tune', onClick: onBack }} title="Draft" sub={SUB.draft} />
+      <Header back={{ label: 'Fine-tune', onClick: () => leave(onBack) }} title="Draft" sub={SUB.draft} />
       <div className="mb-5">
         <span className={fieldLabel}>Draft order</span>
         {typeEditable ? (
@@ -466,7 +518,7 @@ function DraftScreen({
         </div>
         <p className="mt-2 text-[13px] text-white/50">Short clocks finish in one sitting. Hours per pick let your league draft over a few days.</p>
       </div>
-      <SaveRow busy={busy} error={error} onSave={save} onMore={onMore} moreLabel="More draft options" />
+      <SaveRow busy={busy} error={error} onSave={save} onMore={() => leave(onMore)} moreLabel="More draft options" />
     </>
   )
 }
@@ -486,6 +538,7 @@ function TeamsScreen({ leagueId, current, joined, onBack, onSaved, onMore }: { l
   const [n, setN] = useState(current)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const leave = useLeaveGuard(n !== current)
   const save = async () => {
     if (n === current) return onBack()
     setBusy(true)
@@ -497,7 +550,7 @@ function TeamsScreen({ leagueId, current, joined, onBack, onSaved, onMore }: { l
   }
   return (
     <>
-      <Header back={{ label: 'Fine-tune', onClick: onBack }} title="Teams" sub={SUB.teams} />
+      <Header back={{ label: 'Fine-tune', onClick: () => leave(onBack) }} title="Teams" sub={SUB.teams} />
       <span className={fieldLabel}>How many teams?</span>
       <div className="grid grid-cols-4 gap-2" role="group" aria-label="Number of teams">
         {choices.map((c) => (
@@ -509,7 +562,7 @@ function TeamsScreen({ leagueId, current, joined, onBack, onSaved, onMore }: { l
       <p className="mt-2 text-[13px] text-white/50" data-testid="fine-tune-teams-hint">
         {teamsHint(joined)}
       </p>
-      <SaveRow busy={busy} error={error} onSave={save} onMore={onMore} moreLabel="More league options" />
+      <SaveRow busy={busy} error={error} onSave={save} onMore={() => leave(onMore)} moreLabel="More league options" />
     </>
   )
 }
@@ -517,9 +570,11 @@ function TeamsScreen({ leagueId, current, joined, onBack, onSaved, onMore }: { l
 function WaiversScreen({ leagueId, type, budget, onBack, onSaved, onMore }: { leagueId: string; type: string; budget: number; onBack: () => void; onSaved: () => void; onMore: () => void }) {
   const known = (WAIVER_CHOICES as readonly string[]).includes(type)
   const [choice, setChoice] = useState<string>(type)
-  const [amount, setAmount] = useState(String(Number.isFinite(budget) ? budget : 100))
+  const startAmount = String(Number.isFinite(budget) ? budget : 100)
+  const [amount, setAmount] = useState(startAmount)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const leave = useLeaveGuard(choice !== type || (choice === 'faab' && amount !== startAmount))
   const save = async () => {
     setError(null)
     const updates: Json = {}
@@ -541,7 +596,7 @@ function WaiversScreen({ leagueId, type, budget, onBack, onSaved, onMore }: { le
   }
   return (
     <>
-      <Header back={{ label: 'Fine-tune', onClick: onBack }} title="Waivers" sub={SUB.waivers} />
+      <Header back={{ label: 'Fine-tune', onClick: () => leave(onBack) }} title="Waivers" sub={SUB.waivers} />
       <div className="grid gap-2" role="radiogroup" aria-label="How free agents get claimed">
         {(known ? WAIVER_CHOICES : ([type, ...WAIVER_CHOICES] as string[])).map((c) => {
           const [label, hint] = WAIVER_LABEL[c as WaiverChoice] ?? [c.replace(/_/g, ' '), 'Your current setting.']
@@ -569,7 +624,7 @@ function WaiversScreen({ leagueId, type, budget, onBack, onSaved, onMore }: { le
           <span className="mt-2 block text-[13px] text-white/50">Pretend money for bidding. Nobody pays anything.</span>
         </label>
       ) : null}
-      <SaveRow busy={busy} error={error} onSave={save} onMore={onMore} moreLabel="More waiver options" />
+      <SaveRow busy={busy} error={error} onSave={save} onMore={() => leave(onMore)} moreLabel="More waiver options" />
     </>
   )
 }
@@ -579,6 +634,7 @@ function PlayoffsScreen({ leagueId, teamCount, current, onBack, onSaved, onMore 
   const [n, setN] = useState(current)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const leave = useLeaveGuard(n !== current)
   const save = async () => {
     if (n === current) return onBack()
     setBusy(true)
@@ -590,7 +646,7 @@ function PlayoffsScreen({ leagueId, teamCount, current, onBack, onSaved, onMore 
   }
   return (
     <>
-      <Header back={{ label: 'Fine-tune', onClick: onBack }} title="Playoffs" sub={SUB.playoffs} />
+      <Header back={{ label: 'Fine-tune', onClick: () => leave(onBack) }} title="Playoffs" sub={SUB.playoffs} />
       <span className={fieldLabel}>Teams in the playoffs</span>
       <div className="grid grid-cols-3 gap-2" role="group" aria-label="Teams in the playoffs">
         {choices.map((c) => (
@@ -602,7 +658,7 @@ function PlayoffsScreen({ leagueId, teamCount, current, onBack, onSaved, onMore 
       <p className="mt-2 text-[13px] text-white/50">
         {n} of {teamCount} teams make it.
       </p>
-      <SaveRow busy={busy} error={error} onSave={save} onMore={onMore} moreLabel="More playoff options" />
+      <SaveRow busy={busy} error={error} onSave={save} onMore={() => leave(onMore)} moreLabel="More playoff options" />
     </>
   )
 }
@@ -627,6 +683,11 @@ function EditorScreen({
 }) {
   // The editor's save scope: leaving with unsaved edits asks first, as the settings hub does.
   const scope = useSaveScopeHandleRef()
+  useEffect(() => {
+    const check = () => Boolean(scope.ref.current?.isDirty())
+    setFineTuneUnsavedCheck(check)
+    return () => clearFineTuneUnsavedCheck(check)
+  }, [scope.ref])
   const leave = (then: () => void) => {
     if (confirmDiscardIfDirty(scope.ref.current)) then()
   }

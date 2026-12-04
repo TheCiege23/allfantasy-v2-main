@@ -101,6 +101,10 @@ type WizardProps = {
   onStartOver?: () => void
   /** The step to open on. The three-question flow (QuickCreate) hands over on the step that needs the manager. */
   initialStep?: WizardStep
+  /** Why the three questions handed over (Create found something only this step can fix). Shown on open. */
+  initialNotice?: string | null
+  /** Back on the first step returns to the three questions. Absent: Back is off there, as before. */
+  onBackToQuick?: () => void
 }
 
 function formatSavedAgo(ts: number, now: number): string {
@@ -521,8 +525,11 @@ export function CreateLeagueWizard(props: WizardProps) {
   // A blank form does not open covered in red: a field's error shows once it is edited, and every
   // error on a step shows once the manager tries to leave that step with Next.
   const [touched, setTouched] = useState<ReadonlySet<CreateWizardField>>(() => new Set())
-  const [attemptedSteps, setAttemptedSteps] = useState<ReadonlySet<WizardStep>>(() => new Set())
-  const [stepNotice, setStepNotice] = useState<string | null>(null)
+  // A hand-off from Create opens with its step already attempted, so the problem is in red and named.
+  const [attemptedSteps, setAttemptedSteps] = useState<ReadonlySet<WizardStep>>(
+    () => new Set(props.initialNotice && props.initialStep ? [props.initialStep] : []),
+  )
+  const [stepNotice, setStepNotice] = useState<string | null>(props.initialNotice ?? null)
   const stepAreaRef = useRef<HTMLElement | null>(null)
   /** Bumped by every blocked Next, so a second tap scrolls again even when the errors did not change. */
   const [revealTick, setRevealTick] = useState(0)
@@ -846,8 +853,9 @@ export function CreateLeagueWizard(props: WizardProps) {
               <div className="flex flex-1 gap-3 sm:flex-none">
                 <button
                   type="button"
-                  onClick={goBack}
-                  disabled={activeStep === 'sport' || props.submitting}
+                  onClick={activeStep === 'sport' && props.onBackToQuick ? props.onBackToQuick : goBack}
+                  disabled={(activeStep === 'sport' && !props.onBackToQuick) || props.submitting}
+                  data-testid="g30-back"
                   className="inline-flex min-h-12 touch-manipulation items-center justify-center gap-1 rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card)] px-4 text-sm font-bold text-[color:var(--text-secondary)] transition hover:border-violet-400 disabled:opacity-50 sm:min-h-11 sm:bg-transparent"
                 >
                   <ChevronLeft aria-hidden="true" className="-ml-1 h-4 w-4" />

@@ -120,7 +120,8 @@ describe('quick create', () => {
     click('quick-create-sport-NFL')
     click('quick-create-more')
     click('quick-create-format-guillotine')
-    expect(onOpenWizard).toHaveBeenCalledWith('basics')
+    // Back from the wizard returns to the specialty list it came from.
+    expect(onOpenWizard).toHaveBeenCalledWith('basics', { step: 'more' })
     expect(latest.leagueType).toBe('guillotine')
     expect(latest.leagueTypeTouched).toBe(true)
   })
@@ -148,7 +149,11 @@ describe('quick create', () => {
     click('quick-create-format-redraft')
     click('quick-create-submit')
     expect(onSubmit).not.toHaveBeenCalled()
-    expect(onOpenWizard).toHaveBeenCalledWith('draft')
+    // With the reason, so the wizard can say why it opened instead of making the league.
+    expect(onOpenWizard).toHaveBeenCalledWith('draft', {
+      step: 'name',
+      notice: expect.stringMatching(/^One thing to fix before your league can be created: ./),
+    })
   })
 
   it('"Set everything up now instead" opens the full wizard', () => {
@@ -157,6 +162,6 @@ describe('quick create', () => {
     click('quick-create-sport-NFL')
     click('quick-create-format-dynasty')
     click('quick-create-all-settings')
-    expect(onOpenWizard).toHaveBeenCalledWith('basics')
+    expect(onOpenWizard).toHaveBeenCalledWith('basics', { step: 'name' })
   })
 })

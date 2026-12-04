@@ -8,7 +8,7 @@
 export function FineTuneDoor({ onOpen }: { onOpen: () => void }) {
   return (
     <section
-      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-white/[0.14] px-4 py-3.5"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-[color:var(--border-strong)] px-4 py-3.5"
       aria-label="Fine-tune your league"
       data-testid="league-fine-tune-door"
     >
@@ -19,7 +19,7 @@ export function FineTuneDoor({ onOpen }: { onOpen: () => void }) {
       <button
         type="button"
         onClick={onOpen}
-        className="shrink-0 rounded-xl border border-white/15 px-3.5 py-2 text-[13px] font-bold text-white/85 transition hover:bg-white/[0.06]"
+        className="shrink-0 rounded-xl border border-[color:var(--border-strong)] px-3.5 py-2 text-[13px] font-bold text-white/85 transition hover:bg-[color:var(--surface-hover)]"
         data-testid="league-fine-tune-open"
       >
         Yes, show me

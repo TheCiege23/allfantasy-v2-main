@@ -25,7 +25,7 @@ import { getSurvivorTribeOptions } from '@/lib/create-league-v2/rules-engine'
 import { CREATE_LEAGUE } from '@/lib/analytics/eventNames'
 import { sendProductAnalyticsBeacon } from '@/lib/analytics/client'
 import { applyRequestedFormat, type RequestableFormat } from '@/lib/create-league-v2/requestedFormat'
-import { QuickCreate } from '@/components/create-league-v2/QuickCreate'
+import { QuickCreate, isQuickCreateStep, type QuickCreateStep, type QuickHandoff } from '@/components/create-league-v2/QuickCreate'
 
 type FullWizardStep = 'sport' | 'basics' | 'draft' | 'review'
 
@@ -107,8 +107,22 @@ export function CreateLeagueV2Client({ userId: _userId, importTemplate, imported
    */
   const [mode, setMode] = useState<'quick' | 'wizard'>(importTemplate || requestedFormat || startInWizard ? 'wizard' : 'quick')
   const [wizardStep, setWizardStep] = useState<FullWizardStep>('sport')
-  const openWizard = useCallback((step: FullWizardStep) => {
+  const [wizardNotice, setWizardNotice] = useState<string | null>(null)
+  /*
+   * The three questions are not a one-way door. A template has no questions to return to; everything
+   * else can go back: wizard Back on its first step, Start over, or the phone's back gesture after a
+   * hand-off. `quickStep` is the screen they return to.
+   */
+  const quickAllowed = !importTemplate
+  const [quickStep, setQuickStep] = useState<QuickCreateStep>('start')
+  const openWizard = useCallback((step: FullWizardStep, from?: QuickHandoff) => {
     setWizardStep(step)
+    setWizardNotice(from?.notice ?? null)
+    if (from) {
+      setQuickStep(from.step)
+      // Its own history entry: the back gesture returns to the question it came from.
+      window.history.pushState({ ...window.history.state, afCreate: 'wizard' }, '')
+    }
     setMode('wizard')
   }, [])
 
@@ -162,7 +176,40 @@ export function CreateLeagueV2Client({ userId: _userId, importTemplate, imported
     const fresh = normalizeInitialState(freshCreateLeagueState(DEFAULT_V2_STATE))
     const deviceTimezone = readDeviceTimezone()
     setState(deviceTimezone ? { ...fresh, timezone: deviceTimezone } : fresh)
+    // Starting over starts at the beginning: the first question, not the full wizard.
+    if (quickAllowed) {
+      setWizardNotice(null)
+      setQuickStep('start')
+      setMode('quick')
+    }
+  }, [quickAllowed])
+
+  /** Back to the questions. Saved wizard progress goes, or the next visit would reopen the wizard. */
+  const returnToQuick = useCallback((step: QuickCreateStep) => {
+    clearPersistedV2State()
+    setRestoredAt(null)
+    setLastSavedAt(null)
+    setWizardNotice(null)
+    setQuickStep(step)
+    setMode('quick')
   }, [])
+  const backToQuick = useCallback(() => {
+    // Our own entry: step back through history, and the listener below does the switch.
+    if (window.history.state?.afCreate === 'wizard') window.history.back()
+    else returnToQuick(quickStep)
+  }, [quickStep, returnToQuick])
+  useEffect(() => {
+    if (!quickAllowed || mode !== 'wizard') return
+    const onPop = (event: PopStateEvent) => {
+      // Leaving /create-league is not "back to the questions", and must not drop saved progress.
+      if (!window.location.pathname.startsWith('/create-league')) return
+      if (event.state?.afCreate === 'wizard') return
+      const step = event.state?.afQuickStep
+      returnToQuick(isQuickCreateStep(step) ? step : 'start')
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [mode, quickAllowed, returnToQuick])
 
   useEffect(() => {
     let active = true
@@ -252,6 +299,7 @@ export function CreateLeagueV2Client({ userId: _userId, importTemplate, imported
         fieldErrors={fieldErrors}
         onSubmit={handleSubmit}
         onOpenWizard={openWizard}
+        initialStep={quickStep}
         importedLeagues={importedLeagues}
         // Testers arriving from the demo still get the test-league switch; everyone else finds it in the full wizard.
         nameExtras={fromDemo ? <div className="mt-5 -mx-4 sm:-mx-6"><TestLeagueToggle checked={testLeague} onChange={setTestLeague} fromDemo /></div> : null}
@@ -265,6 +313,8 @@ export function CreateLeagueV2Client({ userId: _userId, importTemplate, imported
     <CreateLeagueWizard
       key={`wizard-${wizardStep}`}
       initialStep={wizardStep}
+      initialNotice={wizardNotice}
+      onBackToQuick={quickAllowed ? backToQuick : undefined}
       state={state}
       onChange={onChange}
       completionIssues={completionIssues}
