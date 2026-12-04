@@ -137,7 +137,7 @@ screenshots, with every high, medium and low audit finding fixed.
 | 1 Front door | **done** 2026-12-04, except the light-mode invite page (backlog #1). Landing, sign-up, sign-in and the invite page (#4536, #4537, #4542, #4545, #4552, #4562). Sign-up and invite tracking live from 2026-12-04 (#4544). Left: measure against that baseline |
 | 2 League creation | **done** 2026-12-04. Three questions, classics first, out-of-season greyed, fine-tune one topic per screen, all audit findings fixed (#4538, #4539, #4540, #4541, #4543, #4555, #4559, #4560) |
 | 3 Commissioner | not started as a simplify pass. Other League Health and Hub work has shipped (#4499 to #4503, #4517, #4521), with #4523 and #4524 still open. None of it has been checked against the ten rules yet |
-| 4 Everyday screens | **League list done**: side list, phone tray and pager, `/leagues` (#4546, #4548, #4561, #4563, #4567). Audit item 13, which looks like the iOS back-swipe, was left as the audit suggested. **Core home not done**: #4547 was closed, not redone. Import, league page and players not started |
+| 4 Everyday screens | **League list done**: side list, phone tray and pager, `/leagues` (#4546, #4548, #4561, #4563, #4567). Audit item 13, which looks like the iOS back-swipe, was left as the audit suggested. **Core home not done**: #4547 was closed, not redone. **Import done** (this PR): "Where do you play?" first, then one field per platform with help behind doors, all ticked by default, and a "Your N leagues are in" screen. League page and players not started |
 | 5 Formats and settings | not started |
 
 ## Recommendations backlog: phone, tablet and PC
