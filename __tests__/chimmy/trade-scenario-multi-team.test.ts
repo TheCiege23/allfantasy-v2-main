@@ -17,13 +17,14 @@ const roster = (rosterId: string, teamId: string, playerIds: string[]) =>
 
 const WORLD = {
   league: { sport: 'NFL', season: 2026, isDynasty: true },
-  teams: [team('t1', 'viewer-1', 'My Team'), team('t2', 'u2', 'Rival'), team('t3', 'u3', 'Third'), team('t4', 'u4', 'Fourth'), team('t5', 'u5', 'Fifth')],
+  teams: [team('t1', 'viewer-1', 'My Team'), team('t2', 'u2', 'Rival'), team('t3', 'u3', 'Third'), team('t4', 'u4', 'Fourth'), team('t5', 'u5', 'Fifth'), team('t6', 'u6', 'Sixth')],
   rosters: [
     roster('r1', 't1', ['p-bijan', 'p-gw']),
     roster('r2', 't2', ['p-puka']),
     roster('r3', 't3', ['p-lamb']),
     roster('r4', 't4', ['p-hall']),
     roster('r5', 't5', ['p-kelce']),
+    roster('r6', 't6', ['p-allen']),
   ],
 } as unknown as CanonicalWorld
 
@@ -34,6 +35,7 @@ const NAMES = new Map([
   ['p-lamb', { name: 'CeeDee Lamb', position: 'WR' }],
   ['p-hall', { name: 'Breece Hall', position: 'RB' }],
   ['p-kelce', { name: 'Travis Kelce', position: 'TE' }],
+  ['p-allen', { name: 'Josh Allen', position: 'QB' }],
 ])
 
 const GRADE = gradeTrade({
@@ -99,10 +101,16 @@ describe('limits', () => {
     expect(s?.status === 'ready' && s.partners?.length).toBe(3)
   })
 
-  it('a 5-team trade is refused, saying four teams is the limit', async () => {
+  // Changed 2026-12-02: the limit moved from four teams to five (owner: "i would say up to 5 teams").
+  it('a 5-team trade is graded', async () => {
     const s = await run('Should I trade Bijan Robinson for Puka Nacua, CeeDee Lamb, Breece Hall and Travis Kelce?')
+    expect(s?.status === 'ready' && s.partners?.length).toBe(4)
+  })
+
+  it('a 6-team trade is refused, saying five teams is the limit', async () => {
+    const s = await run('Should I trade Bijan Robinson for Puka Nacua, CeeDee Lamb, Breece Hall, Travis Kelce and Josh Allen?')
     expect(s).toMatchObject({ status: 'unresolved', reason: 'multiple_partners' })
-    if (s?.status === 'unresolved') expect(s.detail).toContain('up to 4 teams')
+    if (s?.status === 'unresolved') expect(s.detail).toContain('up to 5 teams')
   })
 
   it('a received pick in a multi-team trade must name its team', async () => {

@@ -266,11 +266,41 @@ describe('activateDynastyNewSeasonsAtKickoff (week roller)', () => {
     expect(y2().status).toBe('setup')
   })
 
+  // Changed 2026-12-02: an open draft used to hold the season forever after kickoff. It now holds only
+  // while the finisher says the draft should be left alone, and the season never starts mid-draft.
+  const kickoffWith = (extra: Record<string, unknown>, phase = 'regular') =>
+    activateDynastyNewSeasonsAtKickoff({
+      now: new Date('2026-09-11T00:00:00Z'), limit: 50, actorUserId: 'system:week-roller', nativePlatforms: ['allfantasy'],
+      resolveWeek: async () => ({ ok: true, phase }),
+      ...extra,
+    })
+
   it('never activates while a rookie draft is open, even after kickoff', async () => {
     db.drafts.push({ leagueId: 'L', status: 'paused', createdAt: new Date('2026-08-01T00:00:00Z') })
-    const resolveWeek = vi.fn(async () => ({ ok: true, phase: 'regular' }))
-    const out = await run(resolveWeek)
+    const finish = vi.fn(async () => ({ completed: false, detail: 'ROOKIE_DRAFT_PAUSED' }))
+    const out = await kickoffWith({ finishOpenRookieDraft: finish, warnOpenRookieDraft: vi.fn() })
+    expect(finish).toHaveBeenCalledWith(expect.objectContaining({ leagueId: 'L', season: expect.objectContaining({ id: 'y2' }) }))
+    expect(out[0]).toMatchObject({ action: 'held', detail: 'ROOKIE_DRAFT_PAUSED' })
+    expect(y2().status).toBe('setup')
+    expect(m.syncDraft).not.toHaveBeenCalled()
+  })
+
+  it('an open rookie draft finished at kickoff activates through the draft path', async () => {
+    db.drafts.push({ leagueId: 'L', status: 'pre_draft', createdAt: new Date('2026-05-01T00:00:00Z') })
+    const finish = vi.fn(async () => ({ completed: true, detail: 'rookie_draft_autopicked' }))
+    const out = await kickoffWith({ finishOpenRookieDraft: finish, warnOpenRookieDraft: vi.fn() })
+    expect(out[0]).toMatchObject({ action: 'activated', detail: 'rookie_draft_autopicked' })
+    expect(m.syncDraft).toHaveBeenCalledWith('L')
+  })
+
+  it('before week 1 an open draft is left alone and its commissioner is warned', async () => {
+    db.drafts.push({ leagueId: 'L', status: 'pre_draft', createdAt: new Date('2026-05-01T00:00:00Z') })
+    const finish = vi.fn()
+    const warn = vi.fn(async () => true)
+    const out = await kickoffWith({ finishOpenRookieDraft: finish, warnOpenRookieDraft: warn }, 'preseason')
     expect(out[0]).toMatchObject({ action: 'held', detail: 'ROOKIE_DRAFT_IN_PROGRESS' })
+    expect(finish).not.toHaveBeenCalled()
+    expect(warn).toHaveBeenCalledWith(expect.objectContaining({ leagueId: 'L' }))
     expect(y2().status).toBe('setup')
   })
 

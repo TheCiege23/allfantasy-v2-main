@@ -9,7 +9,7 @@ import { guillotineWizardTicks } from '@/lib/guillotine/sportCreationDefaults'
 import { SurvivorSeasonPreview } from './SurvivorSeasonPreview'
 import { ZombieCreationOptions } from './ZombieCreationOptions'
 import { BestBallRulesSummary, BestBallSetupPanel } from './BestBallSetupPanel'
-import { fitBestBallToTeamCount } from '@/lib/create-league-v2/bestBallWizard'
+import { bestBallCompetitionOf, fitBestBallToTeamCount } from '@/lib/create-league-v2/bestBallWizard'
 import { bestBallPoolCheckForWizard, playerSupplyCheckForWizard } from '@/lib/create-league-v2/form-completion'
 import { isSurvivorDefaultFormatSport } from '@/lib/survivor/survivorCreationAvailability'
 import { SG_CREATE_TRIBE_COUNTS } from '@/lib/survivor-guillotine/createFit'
@@ -38,6 +38,7 @@ import {
   getDefaultDynastySetup,
   getDefaultKeeperSetup,
   getEffectiveLeagueType,
+  resolveBestBallSetupForWizard,
   type CreateLeagueV2State,
   type SupportedSport,
   type WizardDraftType,
@@ -50,6 +51,7 @@ import {
   getSurvivorTribeOptions,
   getScoringPresetOptionsForSelection,
   isSportAllowedForType,
+  isThirdRoundReversalAvailable,
   resolveValidScoringPresetIdForSelection,
 } from '@/lib/create-league-v2/rules-engine'
 import { ODD_TEAM_MEDIAN_LEAGUE_TYPES, isOddTeamCount, lockedOddTeamCounts, oddTeamGateLeagueWord, teamCountOptionsForPlan } from '@/lib/league/oddTeamLeagues'
@@ -99,6 +101,12 @@ type WizardProps = {
   /** When a saved draft was restored on arrival (ms). */
   restoredAt?: number | null
   onStartOver?: () => void
+  /** The step to open on. The three-question flow (QuickCreate) hands over on the step that needs the manager. */
+  initialStep?: WizardStep
+  /** Why the three questions handed over (Create found something only this step can fix). Shown on open. */
+  initialNotice?: string | null
+  /** Back on the first step returns to the three questions. Absent: Back is off there, as before. */
+  onBackToQuick?: () => void
 }
 
 function formatSavedAgo(ts: number, now: number): string {
@@ -248,7 +256,7 @@ const HELP = {
   medianGame: ['createLeague.g30.help.medianGame', 'Each week every team also plays the league median score. Beat it for an extra win, so a high score in a bad matchup still counts.'],
   devy: ['createLeague.g30.help.devy', 'Extra draft rounds for college players. You hold their rights until they reach the NFL.'],
   keeperMax: ['createLeague.g30.help.keeperMax', 'How many players each team may carry over into next season. Everyone else goes back into the draft pool.'],
-  keeperCost: ['createLeague.g30.help.keeperCost', 'What it costs to keep a player next season. With a round cost of 1, a player drafted in round 5 costs your round 4 pick to keep.'],
+  keeperCost: ['createLeague.g30.help.keeperCost', 'The draft pick you give up to keep a player. Same round: a player drafted in round 5 costs your round 5 pick. One round earlier: your round 4 pick. One round later: your round 6 pick.'],
   keeperYears: ['createLeague.g30.help.keeperYears', 'How many seasons in a row the same player can be kept before he goes back into the draft. "No limit" means forever.'],
   advanced: ['createLeague.g30.help.advanced', 'Optional extras that come with an AF Commissioner plan: Commissioner Intelligence tools, automatic trade approval and league health monitoring. Every format and setting above is free.'],
 } as const
@@ -334,7 +342,7 @@ export function nextStateForSport(state: CreateLeagueV2State, sport: SupportedSp
       state.survivorTribeCount,
     ) } : {}),
     dynasty: fitDynastySetupToTeamCount(getDefaultDynastySetup(sport, state.draftType), getTeamCountOptions(sport, leagueType, state.soccerPipeline).includes(state.teamCount) ? state.teamCount : getDefaultTeamCount(sport, leagueType, state.soccerPipeline)),
-    keeper: getDefaultKeeperSetup(),
+    keeper: getDefaultKeeperSetup(sport),
     bestBall: bestBallSetupForTeamCount(sport, state.draftType, getTeamCountOptions(sport, leagueType, state.soccerPipeline).includes(state.teamCount) ? state.teamCount : getDefaultTeamCount(sport, leagueType, state.soccerPipeline)),
   }
 }
@@ -384,7 +392,7 @@ export function nextStateForLeagueType(state: CreateLeagueV2State, leagueType: L
       state.survivorTribeCount,
     ) } : {}),
     dynasty: fitDynastySetupToTeamCount(getDefaultDynastySetup(state.sport, draftType), getTeamCountOptions(state.sport, leagueType, state.soccerPipeline).includes(state.teamCount) ? state.teamCount : getDefaultTeamCount(state.sport, leagueType, state.soccerPipeline)),
-    keeper: getDefaultKeeperSetup(),
+    keeper: getDefaultKeeperSetup(state.sport),
     bestBall: bestBallSetupForTeamCount(state.sport, draftType, getTeamCountOptions(state.sport, leagueType, state.soccerPipeline).includes(state.teamCount) ? state.teamCount : getDefaultTeamCount(state.sport, leagueType, state.soccerPipeline)),
   }
 }
@@ -460,7 +468,10 @@ const ISSUE_STEP: Record<string, WizardStep> = {
   team_count_required: 'basics',
   team_count_invalid: 'basics',
   survivor_tribes_invalid: 'basics',
-  survivor_season_too_short: 'basics',
+  // Keep in step with CODE_PLACEMENT in lib/create-league-v2/step-validation.ts.
+  survivor_season_too_short: 'draft',
+  survivor_draft_in_past: 'draft',
+  survivor_cast_too_large: 'basics',
   survivor_dues_invalid: 'basics',
   league_name_invalid: 'basics',
   tournament_pool_invalid: 'basics',
@@ -490,7 +501,7 @@ export function CreateLeagueWizard(props: WizardProps) {
   const { t, language } = useLanguage()
   const [interactive, setInteractive] = useState(false)
   useEffect(() => setInteractive(true), [])
-  const [activeStep, setActiveStep] = useState<WizardStep>('sport')
+  const [activeStep, setActiveStep] = useState<WizardStep>(props.initialStep ?? 'sport')
   const [importOpen, setImportOpen] = useState(false)
   const entitlements = useEntitlements()
   const isCommissioner = entitlements.hasCommissioner
@@ -516,8 +527,14 @@ export function CreateLeagueWizard(props: WizardProps) {
   // A blank form does not open covered in red: a field's error shows once it is edited, and every
   // error on a step shows once the manager tries to leave that step with Next.
   const [touched, setTouched] = useState<ReadonlySet<CreateWizardField>>(() => new Set())
-  const [attemptedSteps, setAttemptedSteps] = useState<ReadonlySet<WizardStep>>(() => new Set())
-  const [stepNotice, setStepNotice] = useState<string | null>(null)
+  // A hand-off from Create opens with its step already attempted, so the problem is in red and named.
+  const [attemptedSteps, setAttemptedSteps] = useState<ReadonlySet<WizardStep>>(
+    () => new Set(props.initialNotice && props.initialStep ? [props.initialStep] : []),
+  )
+  const [stepNotice, setStepNotice] = useState<string | null>(props.initialNotice ?? null)
+  const stepAreaRef = useRef<HTMLElement | null>(null)
+  /** Bumped by every blocked Next, so a second tap scrolls again even when the errors did not change. */
+  const [revealTick, setRevealTick] = useState(0)
   const placed = useMemo(() => placeIssues(props.completionIssues, props.state), [props.completionIssues, props.state])
   const clientFieldErrors = useMemo(
     () => visibleFieldErrors(placed, { touched, attemptedSteps }),
@@ -613,6 +630,30 @@ export function CreateLeagueWizard(props: WizardProps) {
     }
   }, [activeStep, reducedMotion])
 
+  /*
+   * ⚠ A BLOCKED NEXT MUST SHOW WHAT BLOCKED IT. The red message renders under the step and the
+   * field error beside the field, and on a phone both can be a screen or more away from the Next
+   * bar: measured 2026-12-03 on Basics, the league name box sat 1,263px below the top and the
+   * message 2,282px, so tapping Next with no name looked like it did nothing. So bring the FIRST
+   * problem on the step into view and put the cursor in it. Runs after the render that drew the
+   * errors: goNext bumps `revealTick` in the same batch that draws them.
+   */
+  useEffect(() => {
+    if (revealTick === 0) return
+    const root = stepAreaRef.current
+    if (!root) return
+    const target =
+      root.querySelector<HTMLElement>('[aria-invalid="true"], [data-field-error]') ??
+      root.querySelector<HTMLElement>('[data-testid="g30-step-notice"]')
+    if (!target) return
+    if (typeof target.scrollIntoView === 'function') {
+      target.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'center' })
+    }
+    if (target.matches('input, select, textarea, button')) target.focus({ preventScroll: true })
+    // Only a blocked Next scrolls; editing a field must never yank the page.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revealTick])
+
   const activeIndex = STEP_ORDER.indexOf(activeStep)
   const nextStep = STEP_ORDER[Math.min(STEP_ORDER.length - 1, activeIndex + 1)] ?? 'review'
   const goToStep = (step: WizardStep) => {
@@ -628,6 +669,7 @@ export function CreateLeagueWizard(props: WizardProps) {
   const goNext = () => {
     const blocking = issuesForStep(placed, activeStep)
     if (blocking.length > 0) {
+      setRevealTick((n) => n + 1)
       setAttemptedSteps((prev) => new Set([...prev, activeStep]))
       setStepNotice(
         blocking.length === 1
@@ -650,10 +692,9 @@ export function CreateLeagueWizard(props: WizardProps) {
         landscape on iPhone.
       */}
       <main className="mx-auto grid max-w-7xl gap-5 pb-[calc(6.5rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-4 sm:gap-6 sm:px-6 sm:pb-10 sm:pt-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:py-10">
-        <section className="min-w-0 space-y-4 sm:space-y-5">
+        <section ref={stepAreaRef} className="min-w-0 space-y-4 sm:space-y-5">
           <header className="space-y-3">
-            {/* The theme toggle is fixed to the top-right corner on this route; keep the logo row clear of it. */}
-            <div className="flex min-h-11 items-center pr-16 lg:pr-0">
+            <div className="flex min-h-11 items-center">
               <Image src="/brand/allfantasy-wordmark-transparent.png" alt="AllFantasy" width={1294} height={306} priority className="h-auto w-36 max-w-full sm:w-52" />
             </div>
             <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-violet-600 dark:text-violet-300 sm:text-xs">
@@ -721,8 +762,7 @@ export function CreateLeagueWizard(props: WizardProps) {
             ) : null}
           </div>
 
-          {/* scroll-mt clears the theme toggle fixed to the top-right corner on this route. */}
-          <nav ref={navRef} className="scroll-mt-[4.5rem] lg:scroll-mt-3" aria-label={t('createLeague.g30.steps.aria')}>
+          <nav ref={navRef} className="scroll-mt-3" aria-label={t('createLeague.g30.steps.aria')}>
             <ol className="grid grid-cols-4 gap-1 sm:gap-2">
               {STEP_ORDER.map((step, index) => {
                 const selected = activeStep === step
@@ -815,8 +855,9 @@ export function CreateLeagueWizard(props: WizardProps) {
               <div className="flex flex-1 gap-3 sm:flex-none">
                 <button
                   type="button"
-                  onClick={goBack}
-                  disabled={activeStep === 'sport' || props.submitting}
+                  onClick={activeStep === 'sport' && props.onBackToQuick ? props.onBackToQuick : goBack}
+                  disabled={(activeStep === 'sport' && !props.onBackToQuick) || props.submitting}
+                  data-testid="g30-back"
                   className="inline-flex min-h-12 touch-manipulation items-center justify-center gap-1 rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card)] px-4 text-sm font-bold text-[color:var(--text-secondary)] transition hover:border-violet-400 disabled:opacity-50 sm:min-h-11 sm:bg-transparent"
                 >
                   <ChevronLeft aria-hidden="true" className="-ml-1 h-4 w-4" />
@@ -1322,7 +1363,9 @@ export function LeagueBasicsStep({
 
       {/* A guillotine week has no opponent — every team plays the chop line — so there is no
           head-to-head game for a median game to double. Survivor Guilly chops the same way. */}
-      {getEffectiveLeagueType(state) === 'guillotine' || getEffectiveLeagueType(state) === 'survivor_guillotine' ? null : (
+      {/* A season-total or tournament Best Ball league has no head-to-head game either. */}
+      {getEffectiveLeagueType(state) === 'guillotine' || getEffectiveLeagueType(state) === 'survivor_guillotine' ||
+        (getEffectiveLeagueType(state) === 'best_ball' && bestBallCompetitionOf(resolveBestBallSetupForWizard(state)) !== 'h2h') ? null : (
       <label
         className={cx(
           'flex min-h-12 cursor-pointer touch-manipulation items-start gap-3 rounded-xl border px-4 py-3 text-sm transition',
@@ -1627,6 +1670,49 @@ export function DynastySportPresetPicker({
   )
 }
 
+/** Rounds a snake draft can reverse at from the create form (owner 2026-12-03: 3RR–7RR). */
+export const CREATE_REVERSAL_ROUND_OPTIONS = [3, 4, 5, 6, 7] as const
+
+/**
+ * Snake reversal at create: Off, or 3RR–7RR. Saved as the draft's `reversalRound`; the commissioner can still
+ * change it in Draft settings until the draft starts.
+ */
+export function ReversalRoundPicker({ state, onChange }: Pick<WizardProps, 'state' | 'onChange'>) {
+  const { t } = useLanguage()
+  const current = state.reversalRound ?? (state.thirdRoundReversal ? 3 : null)
+  const label = tx(t, 'createLeague.g30.reversal.label', 'Round reversal')
+  const chip = (active: boolean) =>
+    cx(
+      'min-h-11 rounded-lg border px-2 text-sm font-bold transition touch-manipulation',
+      active
+        ? 'border-violet-500 bg-violet-600 text-white'
+        : 'border-[color:var(--border-subtle)] bg-[color:var(--surface-card)] text-[color:var(--text-primary)] hover:border-violet-400',
+    )
+  const pick = (round: number | null) => onChange({ reversalRound: round, thirdRoundReversal: round != null })
+  return (
+    <div className="space-y-2" data-testid="g30-reversal-round">
+      <span className="block text-xs font-black uppercase tracking-wide text-[color:var(--text-tertiary)]">{label}</span>
+      <div className="grid grid-cols-3 gap-2 sm:grid-cols-6" role="group" aria-label={label}>
+        <button type="button" aria-pressed={current == null} className={chip(current == null)} onClick={() => pick(null)} data-testid="g30-reversal-off">
+          {tx(t, 'createLeague.g30.reversal.off', 'Off')}
+        </button>
+        {CREATE_REVERSAL_ROUND_OPTIONS.map((round) => (
+          <button key={round} type="button" aria-pressed={current === round} className={chip(current === round)} onClick={() => pick(round)} data-testid={`g30-reversal-${round}`}>
+            {round}RR
+          </button>
+        ))}
+      </div>
+      <p className="text-xs text-[color:var(--text-secondary)]" data-testid="g30-reversal-hint">
+        {current == null
+          ? tx(t, 'createLeague.g30.reversal.hintOff', 'Plain snake: the order flips every round.')
+          : tx(t, 'createLeague.g30.reversal.hintOn', 'Round {n} repeats round {prev}\'s order, then the snake carries on. It evens out an early or late draft slot.')
+              .replace('{n}', String(current))
+              .replace('{prev}', String(current - 1))}
+      </p>
+    </div>
+  )
+}
+
 export function DraftStep({
   state,
   onChange,
@@ -1682,6 +1768,7 @@ export function DraftStep({
           <p role="alert" className="text-xs font-semibold text-rose-600 dark:text-rose-300">{fieldErrors.draftType}</p>
         ) : null}
       </div>
+      {isThirdRoundReversalAvailable(state.draftType) ? <ReversalRoundPicker state={state} onChange={onChange} /> : null}
       <div className="grid gap-4 md:max-w-sm">
         <label className="space-y-2">
           <span className="text-xs font-black uppercase tracking-wide text-[color:var(--text-tertiary)]">
@@ -1873,11 +1960,13 @@ export function DraftStep({
                 className={fieldClass()}
                 data-testid="g30-keeper-round-penalty"
               >
-                {[0, 1, 2, 3].map((rounds) => (
-                  <option key={rounds} value={rounds}>
-                    {rounds === 0 ? t('createLeague.g30.keeper.roundPenaltyNone') : rounds}
-                  </option>
-                ))}
+                {/* The owner's three options (lib/keeper/keeperRules.ts): stored as rounds earlier, 1 / 0 / -1. */}
+                <option value={0}>{t('createLeague.g30.keeper.costSame')}</option>
+                <option value={1}>{t('createLeague.g30.keeper.costEarlier')}</option>
+                <option value={-1}>{t('createLeague.g30.keeper.costLater')}</option>
+                {[0, 1, -1].includes(state.keeper.keeperRoundPenalty) ? null : (
+                  <option value={state.keeper.keeperRoundPenalty}>{state.keeper.keeperRoundPenalty}</option>
+                )}
               </select>
             </label>
             <label className="space-y-2">
@@ -1902,6 +1991,27 @@ export function DraftStep({
               </select>
             </label>
           </div>
+          {state.keeper.keeperRoundPenalty === 0 ? (
+            <label className="mt-4 block space-y-2">
+              <span className="text-xs font-black uppercase tracking-wide text-[color:var(--text-tertiary)]">
+                {t('createLeague.g30.keeper.tie')}
+              </span>
+              <select
+                value={state.keeper.keeperTieDirection ?? 'earlier'}
+                onChange={(event) =>
+                  onChange({ keeper: { ...state.keeper, keeperTieDirection: event.target.value === 'later' ? 'later' : 'earlier' } })
+                }
+                className={fieldClass()}
+                data-testid="g30-keeper-tie-direction"
+              >
+                <option value="earlier">{t('createLeague.g30.keeper.tieEarlier')}</option>
+                <option value="later">{t('createLeague.g30.keeper.tieLater')}</option>
+              </select>
+            </label>
+          ) : null}
+          <p className="mt-3 text-xs leading-5 text-[color:var(--text-secondary)]" data-testid="g30-keeper-cost-note">
+            {t(state.keeper.keeperRoundPenalty === 0 ? 'createLeague.g30.keeper.noteSame' : state.keeper.keeperRoundPenalty < 0 ? 'createLeague.g30.keeper.noteLater' : 'createLeague.g30.keeper.noteEarlier')}
+          </p>
         </div>
       ) : null}
 
@@ -2383,7 +2493,7 @@ export function LockedAdvancedSetupPanel({
 function FieldError({ message }: { message?: string | null }) {
   if (!message) return null
   return (
-    <span role="alert" className="block text-xs font-semibold leading-5 text-rose-600 dark:text-rose-300">
+    <span role="alert" data-field-error="" className="block text-xs font-semibold leading-5 text-rose-600 dark:text-rose-300">
       {message}
     </span>
   )

@@ -13,6 +13,7 @@ import { buildDraftRecommendationContext } from '@/lib/ai/SportAwareRecommendati
 import { resolveSportVariantContext } from '@/lib/league-defaults-orchestrator/SportVariantContextResolver'
 import { assertLeagueMember } from '@/lib/league-access'
 import { logAiOutput } from '@/lib/ai/output-logger'
+import { chimmyHelperOffResponse } from '@/lib/league/chimmyHelperSwitches'
 
 export const dynamic = 'force-dynamic'
 
@@ -53,6 +54,8 @@ export async function POST(req: NextRequest) {
     } catch {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
+    const helperOff = await chimmyHelperOffResponse(leagueId, 'draft')
+    if (helperOff) return helperOff
   }
 
   const normalized = available.slice(0, 200).map((p: Record<string, unknown>) => ({

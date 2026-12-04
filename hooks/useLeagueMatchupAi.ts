@@ -4,11 +4,15 @@ import { useCallback, useState } from 'react'
 import type { LeagueMatchupAiResult, StartSitAiResult } from '@/lib/ai-matchup-engine/types'
 import type { MatchupPlayerSlot } from '@/lib/matchup-center/types'
 import { currentPathForReturn, PlanRefusalError, readPlanRefusal } from '@/lib/monetization/planRefusal'
+import { chimmyHelperOffLine } from '@/lib/league/chimmyHelperSwitches'
 
 /** A paywall answer becomes a PlanRefusalError (with its way forward); anything else a plain Error. */
 function failure(status: number, json: unknown, fallback: string): Error {
   const refusal = readPlanRefusal(status, json, { returnTo: currentPathForReturn() })
   if (refusal) return new PlanRefusalError(refusal)
+  // The commissioner turned this helper off: the screen shows that one line in place of the panel.
+  const helperOff = chimmyHelperOffLine(json)
+  if (helperOff) return new Error(helperOff)
   const msg = (json as { error?: unknown } | null)?.error
   return new Error(typeof msg === 'string' && msg ? msg : fallback)
 }

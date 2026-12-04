@@ -32,9 +32,18 @@ const port = process.env.PORT || '8080'
 const hostname = process.env.HOST || '0.0.0.0'
 const nextBin = path.join(process.cwd(), 'node_modules', 'next', 'dist', 'bin', 'next')
 
-console.log(`[railway-next-start] starting next on ${hostname}:${port}`)
+// Keep the JS heap well under the container's memory cap (8 GB since 2026-12-03, a cost
+// decision). Without a ceiling V8 sizes its heap from the host, grows past the cap during a
+// spike, and the container is SIGKILLed with no stack trace: users see a 502 and a ~2 min
+// restart. With one, V8 collects garbage hard as it nears the ceiling, and a true leak fails
+// as a logged "heap out of memory" instead of a silent kill. 5 GB leaves ~3 GB for buffers,
+// native memory and the image cache. A flag on argv wins over any value in NODE_OPTIONS.
+// Override with NEXT_MAX_HEAP_MB if the container cap changes.
+const heapMb = Number.parseInt(process.env.NEXT_MAX_HEAP_MB || '', 10) || 5120
 
-const child = spawn(process.execPath, [nextBin, 'start', '-p', String(port), '-H', hostname], {
+console.log(`[railway-next-start] starting next on ${hostname}:${port} (heap ceiling ${heapMb} MB)`)
+
+const child = spawn(process.execPath, [`--max-old-space-size=${heapMb}`, nextBin, 'start', '-p', String(port), '-H', hostname], {
   cwd: process.cwd(),
   env: process.env,
   stdio: 'inherit',

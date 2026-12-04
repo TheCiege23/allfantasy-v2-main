@@ -1,6 +1,8 @@
 import { leagueForbidsTrades, tradeBanReason } from '@/lib/league-rules/tradeLegality'
 import type { ChimmyDecisionKind } from './decisionAnswerContract'
 import { bestBallLineupSetsItself } from '@/lib/bestball/bestBallLeagueState'
+import { isBestBallLeague } from '@/lib/autocoach/bestBallShared'
+import { isNativePlatform } from '@/lib/league/isNativeLeague'
 
 /**
  * Decisions a league's FORMAT rules out, before any engine runs.
@@ -24,6 +26,12 @@ import { bestBallLineupSetsItself } from '@/lib/bestball/bestBallLeagueState'
  * entry only says "typically draft-and-hold". Refusing trades there would claim what no evidence
  * supports, so that one catalog entry is deliberately not honoured for trades.
  *
+ * ✅ NATIVE CLASSIC BEST BALL IS THE EXCEPTION, BECAUSE THERE THE PERMISSION IS VERIFIED. An
+ * AllFantasy-hosted Classic Best Ball league stores its own switches (`bbTradesEnabled`,
+ * `bbWaiversEnabled`, `bbFaEnabled`, all off by default). When the commissioner left trades or
+ * waivers off, a trade verdict or a waiver pick is advice about a move nobody can make, and it used
+ * to be charged. Imports and best ball Guilly (its own trade rules) are untouched.
+ *
  * 🛑 "NO TRADES" COMES FROM THE CONCEPT CATALOG, NOT FROM "IS IT A GUILLOTINE". The first version
  * of this gate copied the Player Finder's test (`concept === 'guillotine' || concept === 'survivor'`,
  * `lib/core-app/playerTradeVisual.ts`) and refused trades in every guillotine and survivor league.
@@ -41,10 +49,15 @@ type DecisionFormatInput = {
   bestBallMode: boolean | null
   leagueVariant?: string | null
   guillotineMode?: boolean | null
+  /** Native Classic Best Ball only: the league's own trade / waiver / free agent switches. */
+  platform?: string | null
+  bbTradesEnabled?: boolean | null
+  bbWaiversEnabled?: boolean | null
+  bbFaEnabled?: boolean | null
 }
 
 type DecisionFormatBlock = {
-  code: 'best_ball_auto_lineup' | 'trades_not_allowed'
+  code: 'best_ball_auto_lineup' | 'trades_not_allowed' | 'best_ball_trades_off' | 'best_ball_waivers_off'
   detail: string
   remedy: string
 }
@@ -55,7 +68,20 @@ type DecisionFormatBlock = {
  */
 export { leagueForbidsTrades }
 
+/** An AllFantasy-hosted Classic Best Ball league (not an import, not best ball Guilly): its switches are real. */
+function nativeClassicBestBall(league: DecisionFormatInput): boolean {
+  if (!isBestBallLeague(league.leagueVariant ?? null, league.bestBallMode ?? null)) return false
+  if (league.guillotineMode === true || String(league.leagueType ?? '').toLowerCase() === 'guillotine') return false
+  // Only a platform the caller actually read. `isNativePlatform(null)` is true (legacy rows), and a caller
+  // that did not select the column has not verified anything.
+  if (typeof league.platform !== 'string') return false
+  return isNativePlatform(league.platform)
+}
+
 export function decisionFormatBlock(league: DecisionFormatInput, kind: ChimmyDecisionKind): DecisionFormatBlock | null {
+  const classic = nativeClassicBestBall(league)
+  const tradesOff = classic && league.bbTradesEnabled !== true
+  const waiversOff = classic && league.bbWaiversEnabled !== true && league.bbFaEnabled !== true
   // Classic Best Ball (the column) OR best ball Guilly (`guillotineMode`/`leagueType: 'guillotine'` +
   // `settings.best_ball`). The column alone answered "start/sit is yours" in a Guilly league whose lineup
   // the optimizer picks and whose lineup saves are refused (lib/bestball/bestBallLeagueState.ts).
@@ -63,7 +89,23 @@ export function decisionFormatBlock(league: DecisionFormatInput, kind: ChimmyDec
     return {
       code: 'best_ball_auto_lineup',
       detail: 'This is a Best Ball league: your highest-scoring players count automatically each week, so there is no start/sit or lineup move to make.',
-      remedy: 'Ask about roster depth, waivers or trades instead. This answer is not charged.',
+      remedy: tradesOff && waiversOff
+        ? 'Ask about your roster depth or next season instead. This answer is not charged.'
+        : 'Ask about roster depth, waivers or trades instead. This answer is not charged.',
+    }
+  }
+  if (kind === 'trade' && tradesOff) {
+    return {
+      code: 'best_ball_trades_off',
+      detail: 'Trades are off in this Best Ball league: your team is the one you drafted.',
+      remedy: 'No trade verdict was computed, and this answer is not charged. The commissioner can turn trades on in league settings.',
+    }
+  }
+  if (kind === 'waiver' && waiversOff) {
+    return {
+      code: 'best_ball_waivers_off',
+      detail: 'Waivers and free agents are off in this Best Ball league: nobody can be added after the draft.',
+      remedy: 'No pickup was computed, and this answer is not charged. The commissioner can turn waivers on in league settings.',
     }
   }
   const banned = kind === 'trade' ? tradeBanReason(league) : null

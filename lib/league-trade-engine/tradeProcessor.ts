@@ -16,11 +16,11 @@ import { recordSettledPickTerms } from '@/lib/league-trade-engine/pickTermsServi
 import {
   CodedTradeError,
   checkRedraftPickAsset,
-  isRedraftPickLeague,
   parseRedraftPickId,
   transferRedraftDraftPick,
 } from '@/lib/league-trade-engine/redraftDraftPicks'
 import { settleTradeContracts, type SalarySettlementEvidence } from '@/lib/salary-cap/TradeContractSettlement'
+import { isCurrentDraftPickLeague } from '@/lib/league/keeper-policy'
 import { applyRedraftRosterMoves } from '@/lib/league-runtime/redraftRosterMoveSync'
 import { copyGenericFaabToRedraft } from '@/lib/league/faabMirror'
 
@@ -85,7 +85,8 @@ export async function applyTradeAssetsInTransaction(
     where: { id: input.leagueId },
     select: { settings: true, leagueType: true, isDynasty: true, season: true },
   })
-  const redraftLeague = Boolean(tournamentLeague) && isRedraftPickLeague(tournamentLeague ?? {})
+  // Redraft and keeper: this season's draft only, so a dated future pick never moves.
+  const redraftLeague = Boolean(tournamentLeague) && isCurrentDraftPickLeague(tournamentLeague ?? {})
   if (seasonSetupBlocked(tournamentLeague?.settings)) throw new Error('Tournament player moves remain locked until season activation.')
   const participantIds = [...new Set([
     input.proposerRosterId,
@@ -128,7 +129,7 @@ export async function applyTradeAssetsInTransaction(
     if (a.itemType === 'rookie_pick' || a.itemType === 'future_pick' || a.itemType === 'devy_pick') {
       const ref = String(a.itemReference ?? '')
       if (!ref) throw new Error('Pick ref required')
-      // A redraft league's current-draft pick lives in the draft session's `tradedPicks`.
+      // A current-draft pick (redraft, keeper, or a dynasty league's open draft) lives in the draft session's `tradedPicks`.
       if (parseRedraftPickId(ref)) {
         await transferRedraftDraftPick(tx, {
           leagueId: input.leagueId,

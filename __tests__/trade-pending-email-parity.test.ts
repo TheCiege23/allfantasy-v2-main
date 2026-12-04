@@ -49,11 +49,13 @@ describe('pending email uses the shared proposal grade', () => {
     expect(html).not.toContain('Market: ')
     expect(html).not.toMatch(/separate from the trade-value grade|does not change the headline letter/)
   })
-  it('shows a missing-value reason instead of inventing a letter', () => {
+  // Changed 2026-12-02 (owner: "cant send 'not able to grade' in an email"): no letter, and no reason printed either.
+  it('omits the grade instead of inventing a letter or saying it could not be graded', () => {
     const { html } = buildPendingTradeOfferEmail({ ...params,
       grade: { graded: false, reason: 'Missing defender projection', basis: null },
     })
-    expect(html).toContain('Missing defender projection')
+    expect(html).not.toMatch(/Missing defender projection|Not graded/)
     expect(html).not.toContain('Our read, from your side')
+    expect(html).toContain('You get')
   })
 })

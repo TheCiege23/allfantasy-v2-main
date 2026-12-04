@@ -40,11 +40,18 @@ describe('landing Connects-to strip', () => {
     expect(byProvider.fleaflicker).toEqual({ provider: 'fleaflicker', name: 'Fleaflicker', state: 'live' })
   })
 
-  it('LandingV4 renders the derived strip, not a list of its own', () => {
-    const src = readFileSync(resolve(__dirname, '../components/core-app/screens/LandingV4.tsx'), 'utf8')
-    // Positive control: this is the file that renders the strip.
-    expect(src).toContain('af-lp-connect')
-    expect(src).toContain('getLandingConnectPlatforms()')
-    expect(src).not.toMatch(/state:\s*'(live|soon)'\s+as const/)
+  /*
+   * The strip itself left the landing page on 2026-12-03 (docs/simplify/PLAN.md, Phase 1); the
+   * platform list now lives in sentences — the meta description and the first FAQ answer — and those
+   * must still read the derived list rather than keep one of their own.
+   */
+  it('the landing copy names platforms from the derived list, not a list of its own', () => {
+    const copy = readFileSync(resolve(__dirname, '../lib/i18n/landing-copy.ts'), 'utf8')
+    // Positive control: this is the module that writes the platform sentences.
+    expect(copy).toContain('getLandingLivePlatformNames()')
+    expect(copy).not.toMatch(/state:\s*'(live|soon)'\s+as const/)
+    expect(copy).not.toMatch(/Sleeper, ESPN|Fantrax, MFL/)
+    const page = readFileSync(resolve(__dirname, '../components/core-app/screens/LandingV4.tsx'), 'utf8')
+    expect(page).not.toMatch(/state:\s*'(live|soon)'\s+as const/)
   })
 })

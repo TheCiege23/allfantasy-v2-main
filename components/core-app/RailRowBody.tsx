@@ -292,6 +292,11 @@ type RailRowBodyProps = {
   isCommissioner?: boolean
   syncPaused?: boolean
   delayed?: boolean
+  /**
+   * The list says "Updates delayed" once above its rows, so this row does not repeat it (the /core
+   * shell, 2026-12-03). A paused sync is about one league and is still drawn on its row.
+   */
+  delayedShownAbove?: boolean
   /** Minutes since `m.freshAt` by the client clock; null before mount or with no stamp. */
   freshMinutes?: number | null
   /** Drawn only while the rail is expanded — a collapsed rail has nowhere to put it. */
@@ -318,7 +323,12 @@ type RailRowBodyProps = {
   exileStatus?: ExileRailStatus | null
 }
 
-export type RailAttention = 'lineup' | 'offer'
+/**
+ * What needs you in a league. `lineup` and `offer` are the My team and Trades tab facts; `drafting` and
+ * `check` are the rest of what /leagues gives a dot (leagueDot.ts): a draft under way (cyan), and a
+ * starter in doubt or a lineup we could not verify (amber).
+ */
+export type RailAttention = 'lineup' | 'offer' | 'drafting' | 'check'
 
 /**
  * The href a tap on a league row should open: the Matchup screen when the tap landed on the
@@ -339,6 +349,7 @@ export function RailRowBody({
   isCommissioner,
   syncPaused,
   delayed,
+  delayedShownAbove,
   showScoreStatus,
   swing,
   careerLine,
@@ -392,10 +403,16 @@ export function RailRowBody({
             {record.rank != null ? ` · ${msg.rank(record.rank)}` : ''}
           </span>
         ) : null}
-        {showScoreStatus && (syncPaused || delayed) ? <span className="af-rail-delayed">{syncPaused ? msg.syncPaused : msg.updatesDelayed}</span> : null}
+        {showScoreStatus && (syncPaused || (delayed && !delayedShownAbove)) ? <span className="af-rail-delayed">{syncPaused ? msg.syncPaused : msg.updatesDelayed}</span> : null}
         {!delayed && m?.source === 'history_fallback' ? <span>{msg.lastResult}</span> : null}
         {attention?.includes('lineup') ? (
           <span className="af-rail-row-flag" data-tone="bad">{msg.fixLineup}</span>
+        ) : null}
+        {attention?.includes('check') ? (
+          <span className="af-rail-row-flag" data-tone="warn">{msg.checkLineup}</span>
+        ) : null}
+        {attention?.includes('drafting') ? (
+          <span className="af-rail-row-flag" data-tone="draft">{msg.drafting}</span>
         ) : null}
         {attention?.includes('offer') ? (
           <span className="af-rail-row-flag" data-tone="warn">{msg.tradeOffer}</span>
@@ -446,7 +463,17 @@ export function RailRowBody({
             <RailStanding standing={m.standing ?? null} />
           ) : (
             <>
-              <span className="af-rail-row-vs" aria-hidden>{msg.vs}</span>
+              {/*
+                Your chance sits where VS was, as on Sleeper's list: one number, said once. With no
+                odds yet the pill stays VS. The bar under the pair carries the same number.
+              */}
+              {odds != null ? (
+                <span className="af-rail-row-vs af-rail-row-odds-pct" data-odds="" data-tone={odds >= 50 ? 'up' : 'down'} aria-hidden>
+                  {odds}%
+                </span>
+              ) : (
+                <span className="af-rail-row-vs" aria-hidden>{msg.vs}</span>
+              )}
               <RailSide
                 them
                 name={m.opponentTeam ?? msg.opponentNotNamed}
@@ -461,11 +488,9 @@ export function RailRowBody({
               */}
               {odds != null ? (
                 <span className="af-rail-row-odds" role="img" aria-label={msg.winOdds(odds)}>
-                  <span className="af-rail-row-odds-pct">{odds}%</span>
                   <span className="af-rail-row-odds-bar" aria-hidden>
                     <span className="af-rail-row-odds-fill" style={{ width: `${odds}%` }} />
                   </span>
-                  <span className="af-rail-row-odds-pct" data-side="them">{100 - odds}%</span>
                 </span>
               ) : null}
             </>

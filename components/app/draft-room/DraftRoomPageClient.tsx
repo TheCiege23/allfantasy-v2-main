@@ -155,6 +155,7 @@ import { PlayerDetailModal, type DraftAssistantRoomContext } from '@/components/
 import { readPlanRefusal } from '@/lib/monetization/planRefusal'
 import { AfAdpLockContext, afAdpLockOf } from './afAdpLock'
 import { isSameCachedDraftPool } from '@/lib/draft-room/draftPoolRenderHelpers'
+import type { BestBallDraftNotes } from '@/lib/bestball/ai/draftAssistant'
 
 type DraftRoomPageClientProps = {
   /** Draft session id from URL (`/draft/[draftId]/snake`) — used for telemetry / deep links only. */
@@ -529,6 +530,8 @@ export function DraftRoomPageClient({
     correlationInsight: string | null
     formatInsight: string | null
     byeNote: string | null
+    /** Best ball leagues only: depth targets still short, and a position that must be taken now (audit item F). */
+    bestBallNotes?: BestBallDraftNotes | null
     explanation: string
     evidence: string[]
     caveats: string[]
@@ -2047,6 +2050,7 @@ export function DraftRoomPageClient({
             round: currentPick.round,
             pick: currentPick.slot,
             totalTeams: session.teamCount,
+            totalRounds: session.rounds,
             sport: effectiveDraftSport,
             isDynasty,
             isSF: isSuperflexFormat,
@@ -2109,6 +2113,7 @@ export function DraftRoomPageClient({
           correlationInsight: data.correlationInsight ?? null,
           formatInsight: data.formatInsight ?? null,
           byeNote: data.byeNote ?? null,
+          bestBallNotes: data.bestBallNotes ?? null,
           explanation: data.explanation ?? '',
           evidence: Array.isArray(data.evidence) ? data.evidence : [],
           caveats: caveatsBase,
@@ -4900,6 +4905,7 @@ export function DraftRoomPageClient({
       correlationInsight={recommendationResult?.correlationInsight ?? null}
       formatInsight={recommendationResult?.formatInsight ?? null}
       byeNote={recommendationResult?.byeNote ?? null}
+      bestBallNotes={recommendationResult?.bestBallNotes ?? null}
       explanation={recommendationResult?.explanation ?? ''}
       evidence={recommendationResult?.evidence ?? []}
       caveats={recommendationResult?.caveats ?? []}

@@ -22,6 +22,8 @@ import type { GuillotineMode } from './wipeout'
  *   byeDay                scoringEngine + nativeGuillotineWeek + the waiver hold → a day after each chop that counts for no one (./byeDay.ts)
  *   redemption            score-sync → the re-entry draft (./reentryDraftRun.ts): after the chop before the redemption week,
  *                         the chopped team(s) with the best last-N totals (./redemption.ts) return and draft free agents
+ *   chopAuction           score-sync + the draft-tick cron → a live FAAB auction of the chopped team's players right after
+ *                         each chop (./chopAuction.ts, ./chopAuctionRun.ts), held off waivers while it runs (./chopAuctionHold.ts)
  *
  * components/league/GuillotineFormatTab.tsx used to list ~25 settings, most of which nothing read
  * (AI toggles, "Chop Clock", "FAAB visible"…) and whose save always failed. It was deleted rather
@@ -37,6 +39,7 @@ import { isFreeAgencyFromWeek } from './freeAgencyFromWeek'
 import { isTradesCloseAt } from './guillotineTradeRules'
 import type { ChopScoring } from './rotoChop'
 import { normalizeRedemption, type GuillotineRedemption } from './redemption'
+import { normalizeChopAuctionRule, type ChopAuctionRule } from './chopAuction'
 
 export type GuillotineRules = {
   teamsPerChop: number
@@ -100,6 +103,12 @@ export type GuillotineRules = {
    * comes back. Off by default; free. Stored in League.settings (REDEMPTION_KEY).
    */
   redemption: GuillotineRedemption
+  /**
+   * The chop-night auction (./chopAuction.ts): right after each chop, the chopped team's players are auctioned live for
+   * FAAB instead of going to blind waiver claims. Off by default; free. Stored in League.settings (CHOP_AUCTION_KEY);
+   * fixed once a chop has happened.
+   */
+  chopAuction: ChopAuctionRule
 }
 
 /** League.settings key for `aiRecapAuto`. Absent = on. */
@@ -310,6 +319,11 @@ export function normalizeGuillotineRulesPatch(
     const red = normalizeRedemption(r.redemption, { startWeek: bounds.startWeek, endWeek: bounds.seasonWeeks })
     if (!red.ok) return { ok: false, error: { field: 'redemption', message: red.message } }
     out.redemption = red.value
+  }
+  if ('chopAuction' in r) {
+    const auction = normalizeChopAuctionRule(r.chopAuction)
+    if (!auction.ok) return { ok: false, error: { field: 'chopAuction', message: auction.message } }
+    out.chopAuction = auction.value
   }
   if (Object.keys(out).length === 0) return { ok: false, error: { field: null, message: 'Nothing to save.' } }
   return { ok: true, value: out }

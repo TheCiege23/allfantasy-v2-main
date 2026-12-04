@@ -162,3 +162,32 @@ export function toggleHomeSection(
   else next.add(id)
   return HOME_SECTIONS.map((s) => s.id).filter((s) => next.has(s))
 }
+
+/**
+ * Sections the viewer pinned to the top of the home (owner, 2026-12-03). The home leads with the league
+ * lists and puts every other card behind "Around your leagues"; a pinned section's cards stay on top
+ * instead. Stored beside the hidden list, in the same `notificationPreferences` object. Nothing is
+ * pinned by default. Unknown ids are dropped, like the hidden list.
+ */
+export const PINNED_HOME_SECTIONS_KEY = 'pinnedHomeSections'
+
+export function readPinnedHomeSections(saved: unknown): Set<HomeSectionId> {
+  const out = new Set<HomeSectionId>()
+  if (!saved || typeof saved !== 'object') return out
+  const raw = (saved as Record<string, unknown>)[PINNED_HOME_SECTIONS_KEY]
+  if (!Array.isArray(raw)) return out
+  for (const id of raw) if (typeof id === 'string' && KNOWN.has(id)) out.add(id as HomeSectionId)
+  return out
+}
+
+/** The next stored pinned list after one pin flips, in `HOME_SECTIONS` order. */
+export function togglePinnedHomeSection(
+  pinned: ReadonlySet<HomeSectionId>,
+  id: HomeSectionId,
+  on: boolean,
+): HomeSectionId[] {
+  const next = new Set(pinned)
+  if (on) next.add(id)
+  else next.delete(id)
+  return HOME_SECTIONS.map((s) => s.id).filter((s) => next.has(s))
+}

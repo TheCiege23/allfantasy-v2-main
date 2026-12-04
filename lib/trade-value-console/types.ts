@@ -49,6 +49,12 @@ export type TradeAssetInput =
        * live draft room (`draftPickBoardAsset`).
        */
       liveBoardOverall?: number
+      /**
+       * A redraft league's current-draft pick, by its trade id (`rdp:<draftSessionId>:<round>:<originalRosterId>`,
+       * `lib/league-trade-engine/redraftDraftPicks.ts`). `gradeDeal` resolves it to the pick's exact slot and
+       * that draft's board, so a trade screen prices it as the draft room does.
+       */
+      redraftPickId?: string
       draftSide?: C2CDraftSide
       /**
        * A pick in this league's DEVY (college-player) draft, not its NFL rookie draft — a native

@@ -28,7 +28,10 @@ const season = {
   ],
 }
 const games = vi.fn()
-vi.mock('@/server/services/nativeMatchupCenter', () => ({
+vi.mock('@/server/services/nativeMatchupCenter', async () => ({
+  // The projected starters are the REAL read (the scoreboard's own), run over this file's faked roster,
+  // lineups and projections — a stub here would let the cards drift from the Matchup tab unseen.
+  loadWeekProjectedStarters: (await vi.importActual<typeof import('@/server/services/nativeMatchupCenter')>('@/server/services/nativeMatchupCenter')).loadWeekProjectedStarters,
   loadNativeMatchupSeason: vi.fn(async () => season),
   loadNativeScoreboard: vi.fn(async () => ({ season: 2026, week: 7, games: games() })),
   // The viewer's team, as the real helper finds it in a native league: the team they own.

@@ -94,7 +94,8 @@ describe('the Fantrax tile', () => {
     render(<ImportV4 />)
     const tile = fantraxTile()
     expect(tile.textContent).not.toMatch(/finds your leagues automatically/i)
-    expect(tile.textContent).toMatch(/League ID/i)
+    // Phase 4: the first screen's row says what the platform asks for, in two words.
+    expect(tile.textContent).toMatch(/League link/i)
   })
 
   /**
@@ -114,11 +115,10 @@ describe('the Fantrax tile', () => {
      * ⚠ AND THE CLASS IS NOT ENOUGH EITHER: the uploader's own <summary> also
      * carries `af-im-fx-link`. What identifies the POINTER is where it points.
      */
-    expect(document.querySelector('a[href="/import?provider=fantrax"]')).toBeTruthy()
+    /* Phase 4 removed the foot pointer from every other platform; the door opens on Fantrax's own screen. */
+    expect(document.querySelector('a[href="/import?provider=fantrax"]')).toBeNull()
     fireEvent.click(fantraxTile())
     await waitFor(() => expect(screen.queryByText(/Fantrax league ID/i)).toBeTruthy())
-    /* The pointer gives way to the uploader itself, rather than to nothing. */
-    expect(document.querySelector('a[href="/import?provider=fantrax"]')).toBeNull()
     expect(document.querySelector('input[type="file"]')).toBeTruthy()
   })
 
@@ -183,8 +183,9 @@ describe('picking a team, which is what Fantrax discovery returns', () => {
      */
     fireEvent.click(screen.getByRole('button', { name: /^Find my leagues$/i }))
     await waitFor(() => expect(screen.getByText('Ciege82')).toBeTruthy())
-    /* Still on Fantrax — see above. */
-    expect(screen.queryByText(/Fantrax league ID/i)).toBeTruthy()
+    /* Still on Fantrax — see above. Phase 4 folds the form once rows show, so the
+       Fantrax-only "which team" heading is the proof now. */
+    expect(screen.getByText(/Which team is yours/i)).toBeTruthy()
   }
 
   it('asks which team is yours, rather than calling them leagues', async () => {

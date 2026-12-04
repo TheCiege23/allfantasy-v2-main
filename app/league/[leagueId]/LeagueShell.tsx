@@ -1,5 +1,6 @@
 'use client'
 
+import { confirmLeaveFineTune } from '@/lib/league-settings-home/fineTuneUnsaved'
 import { LeagueFormatFaqLink } from '@/components/league/LeagueFormatFaqLink'
 
 import { isZombieLeagueLike } from '@/lib/zombie/isZombieLeagueLike'
@@ -151,6 +152,7 @@ import { DecideHome } from '@/components/decide/DecideHome'
 import { TradeIdeasScreen } from '@/components/league/native/screens/TradeIdeasScreen'
 import { LeagueRecordScreen } from '@/components/league/native/screens/LeagueRecordScreen'
 import { LeagueInfoRail } from '@/components/decide/LeagueInfoRail'
+import { bestBallTradesClosed, withoutClosedTradeTabs } from '@/lib/bestball/bestBallTradeTabs'
 import { ChimmyBubble } from '@/components/decide/ChimmyBubble'
 import { buildLeagueTabGroups, groupForLeagueTab } from '@/components/decide/leagueTabGroups'
 import { LegacyHome } from '@/components/decide/LegacyHome'
@@ -189,6 +191,11 @@ import { PlayerStatCard } from './components/PlayerStatCard'
 // 2026-09-26 at 136 s — the ChunkLoadError had no boundary nearer than the page and replaced the
 // WHOLE league page with "League temporarily unavailable", for a window nobody had opened.
 // It is now mounted on first open (see `settingsEverOpened`) inside its own ErrorBoundary.
+// Loaded when a commissioner opens it: it carries the settings editors.
+const FineTuneLeague = dynamic(
+  () => import('@/components/league-settings/fine-tune/FineTuneLeague').then((m) => m.FineTuneLeague),
+  { ssr: false },
+)
 const LeagueSettingsModal = dynamic(
   () => import('./components/LeagueSettingsModal').then((m) => m.LeagueSettingsModal),
   { ssr: false }
@@ -577,7 +584,10 @@ export function LeagueShell({
   // our chop engine. Most imports carry only `leagueType: 'guillotine'`, which the native gate below never read.
   const guillyTab = guillyTabKind(league, nativeWorkspace)
   const [nativeChimmyOpen, setNativeChimmyOpen] = useState(false)
-  const tabDefs = useMemo(() => {
+  // Best ball audit item A (2026-12-03): a league whose best ball rules forbid trades (native Classic) shows no
+  // Trades / Trade ideas tab — both opened onto a screen where nothing could be done. lib/bestball/bestBallTradeTabs.ts.
+  const bestBallNoTrades = useMemo(() => bestBallTradesClosed(league), [league])
+  const allTabDefs = useMemo(() => {
     if (nflRedraftCore) {
       const core: TabDef[] = [
         { id: 'home', label: 'Home' },
@@ -750,7 +760,14 @@ export function LeagueShell({
     shouldUseMatchupPrimary,
     t,
   ])
+  const tabDefs = useMemo(() => withoutClosedTradeTabs(allTabDefs, bestBallNoTrades), [allTabDefs, bestBallNoTrades])
+  const tabIdSet = useMemo(() => new Set(tabDefs.map((tab) => tab.id)), [tabDefs])
   const [activeTab, setActiveTab] = useState<string>(() => tabDefs[0]?.id ?? 'draft')
+  // "Fine-tune your league" (Simplify Phase 2): opened from the Draft tab's door, shown in the Draft tab's place.
+  const [fineTuneOpen, setFineTuneOpen] = useState(false)
+  useEffect(() => {
+    setFineTuneOpen(false)
+  }, [activeTab, league.id])
   const [rosterLegalityIssueCount, setRosterLegalityIssueCount] = useState(0)
   const guillotineLandingApplied = useRef(false)
   const survivorLandingApplied = useRef(false)
@@ -790,15 +807,17 @@ export function LeagueShell({
   const openLeagueChatBubble = useCallback(() => {
     window.dispatchEvent(new CustomEvent(COMMS_OPEN_EVENT, { detail: { tab: 'league', leagueId: league.id } }))
   }, [league.id])
+  // Another tab unmounts Fine-tune: with an unsaved change open, ask first, as its own Back does.
   const selectScreenTab = useCallback(
     (t: string) => {
       if (t === 'league_chat' && workspaceShell) {
         openLeagueChatBubble()
         return
       }
+      if (t !== activeTab && !confirmLeaveFineTune()) return
       setActiveTab(t)
     },
-    [workspaceShell, openLeagueChatBubble],
+    [workspaceShell, openLeagueChatBubble, activeTab],
   )
   const handleUserTabChange = useCallback(
     (t: string) => {
@@ -806,11 +825,12 @@ export function LeagueShell({
         openLeagueChatBubble()
         return
       }
+      if (t !== activeTab && !confirmLeaveFineTune()) return
       userPickedTabRef.current = true
       pendingIncomingTabRef.current = null
       setActiveTab(t)
     },
-    [workspaceShell, openLeagueChatBubble],
+    [workspaceShell, openLeagueChatBubble, activeTab],
   )
   // A `?view=league_chat` link (or a remembered tab) lands on League home with the bubble open.
   useEffect(() => {
@@ -1902,6 +1922,7 @@ export function LeagueShell({
             userTeamId={userTeam?.id ?? null}
             isCommissioner={Boolean(isCommissioner)}
             onOpenTab={handleUserTabChange}
+            tabIds={tabIdSet}
           />
         }
         rightPanel={
@@ -2152,6 +2173,7 @@ export function LeagueShell({
               userTeam={userTeam}
               teamSlots={teamSlots}
               inviteToken={inviteToken}
+              inviteLinksDisabled={league.disableInviteLinks === true}
               isOwner={isOwner}
               isCommissioner={isCommissioner}
               isHeadCommissioner={isHeadCommissioner}
@@ -2176,6 +2198,8 @@ export function LeagueShell({
               hubDirectEditor={hubDirectEditor}
               settingsSleeperLayout={settingsSleeperLayout}
               settingsInlineCtx={settingsInlineCtx}
+              fineTuneOpen={fineTuneOpen}
+              onFineTune={setFineTuneOpen}
               // After the welcome sheet and any format intro, so the walkthrough never stacks on them.
               autoOpenFormatWalkthrough={isCommissioner && createdFromLeagueCreate && welcomeStage === 'done'}
             />
@@ -2484,6 +2508,7 @@ function LeagueTabRouter({
   userTeam,
   teamSlots,
   inviteToken,
+  inviteLinksDisabled,
   isOwner,
   isCommissioner,
   isHeadCommissioner,
@@ -2513,7 +2538,12 @@ function LeagueTabRouter({
   hubDirectEditor,
   settingsSleeperLayout = false,
   settingsInlineCtx,
+  fineTuneOpen = false,
+  onFineTune,
 }: {
+  /** The "Fine-tune your league" journey is open (it takes the Draft tab's place until closed). */
+  fineTuneOpen?: boolean
+  onFineTune?: (open: boolean) => void
   /** Native leagues: Settings edits in place with this context (see settingsInlineCtx in the shell). */
   settingsInlineCtx?: SubPanelContext
   /** An editor asked for from outside the hub, for the screen (Settings or Commissioner) that asked. */
@@ -2529,6 +2559,8 @@ function LeagueTabRouter({
   userTeam: LeagueTeam | null
   teamSlots: UserLeagueTeam[]
   inviteToken: string | undefined
+  /** "Disable League Invite Links" is on (the League column the join route also refuses on). */
+  inviteLinksDisabled?: boolean
   isOwner: boolean
   isCommissioner: boolean
   isHeadCommissioner: boolean
@@ -2571,6 +2603,8 @@ function LeagueTabRouter({
   const sport = selectedLeague.sport
   const isZombieLeague = isZombieLeagueLike(selectedLeague)
 
+  // Native leagues only (the journey edits through the settings context they carry), for a commissioner.
+  const canFineTune = Boolean(isCommissioner && settingsInlineCtx && onFineTune)
   const renderPredraftDraftSetup = () => {
     const teamCount = selectedLeague.teamCount ?? teamSlots.length
     const settings =
@@ -2617,7 +2651,9 @@ function LeagueTabRouter({
           ? settings.allow_invite_link
           : true
     const inviteCode = (typeof settings.inviteCode === 'string' && settings.inviteCode.trim()) || inviteToken?.trim() || ''
-    const canInvite = (isOwner || isCommissioner) && allowInviteLink && inviteCode.length > 0
+    // "Disable League Invite Links" in settings writes the League column, which the join route also refuses on.
+    // Reading only the settings key left the Draft tab offering a link that answers "disabled".
+    const canInvite = (isOwner || isCommissioner) && allowInviteLink && !inviteLinksDisabled && inviteCode.length > 0
     const scoringMode = formatScoringMode(settings)
     const scoringName = typeof selectedLeague.scoring === 'string' ? selectedLeague.scoring.trim() : ''
     const scoringLabel =
@@ -2649,6 +2685,7 @@ function LeagueTabRouter({
           inviteUrl={canInvite ? leagueJoinUrl(inviteCode) : ''}
           isCommissioner={isCommissioner}
           onOpenSettings={onOpenLeagueSettingsModal}
+          onFineTune={canFineTune ? () => onFineTune?.(true) : undefined}
           extra={
             isZombieLeague ? (
               <div className="nl-zombie-draft-links">
@@ -2820,6 +2857,13 @@ function LeagueTabRouter({
       }
       return <ScheduleTab league={selectedLeague} tabLabel={tabLabel} isCommissioner={isCommissioner} />
     case 'draft':
+      if (fineTuneOpen && canFineTune && settingsInlineCtx) {
+        return oneLeagueDraft(
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-5 lg:px-6">
+            <FineTuneLeague ctx={settingsInlineCtx} onClose={() => onFineTune?.(false)} />
+          </div>,
+        )
+      }
       if (isPredraftLifecycle) return oneLeagueDraft(renderPredraftDraftSetup())
       return oneLeagueDraft(
         <>
@@ -2834,13 +2878,14 @@ function LeagueTabRouter({
           seasonSnapshot={seasonSnapshot}
           standingsPresentation={leagueDashboard.standings}
           onOpenLeagueSettings={onOpenLeagueSettingsModal}
+          onOpenFineTune={canFineTune ? () => onFineTune?.(true) : undefined}
         />
         </>,
       )
     case 'redraft':
       return <RedraftTab leagueId={leagueId} idpLeagueUi={idpLeagueActive} />
     case 'bestball':
-      return <BestBallTab leagueId={leagueId} sport={sport} />
+      return <BestBallTab leagueId={leagueId} sport={sport} onPlayerClick={onPlayerClick} />
     case 'guillotine':
       // An imported league is chopped by its provider: its tab reads the provider's scores, not our engine.
       if (guillyTabKind(selectedLeague, isNativePlatform(selectedLeague.platform)) === 'imported') return <ImportedGuillyTab leagueId={leagueId} />

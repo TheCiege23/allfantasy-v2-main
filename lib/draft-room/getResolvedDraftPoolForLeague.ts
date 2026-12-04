@@ -1,3 +1,4 @@
+import { readAuctionKeepers } from '@/lib/keeper/auctionKeeperCost'
 import { currentSGNflPool, enforceCurrentSGNflEntries } from '@/lib/survivor-guillotine/currentNflPool'
 import { ffcObservationIsFresh } from '@/lib/adp/ffcObservation'
 import { buildObservedAdpIdentityIndex, observedAdpCanonicalId, observedAdpForPlayer } from './observedAdpIdentity'
@@ -1288,6 +1289,9 @@ async function buildResolvedDraftPoolForLeague(
         scoring: true,
         isDynasty: true,
         leagueSize: true,
+        // Best ball signals for the AF ADP board key (lib/adp/draftContextKey.ts `bestBallBoardType`).
+        bestBallMode: true,
+        leagueType: true,
         leagueSettings: { select: { draftType: true } },
       },
     }),
@@ -1299,6 +1303,7 @@ async function buildResolvedDraftPoolForLeague(
         devyConfig: true,
         c2cConfig: true,
         keeperSelections: true,
+        keeperConfig: true,
         draftType: true,
         teamCount: true,
         rounds: true,
@@ -1313,6 +1318,7 @@ async function buildResolvedDraftPoolForLeague(
         devyConfig: storedDraftSession?.devyConfig ?? null,
         c2cConfig: storedDraftSession?.c2cConfig ?? null,
         keeperSelections: storedDraftSession?.keeperSelections ?? null,
+        keeperConfig: storedDraftSession?.keeperConfig ?? null,
         draftType: storedDraftSession?.draftType ?? null,
         teamCount: storedDraftSession?.teamCount ?? null,
         rounds: storedDraftSession?.rounds ?? null,
@@ -1878,7 +1884,12 @@ async function buildResolvedDraftPoolForLeague(
   let rawListFiltered = sgCurrentNfl ?? rawList
   // Type cast is widened to include `playerId` so keeper entries that carry an
   // external player-id (but no name) are also excluded from the pool.
-  const keeperSelections = draftSession?.keeperSelections as Array<{ playerName?: string; playerId?: string | null }> | null
+  // An auction's keepers hold no pick, so they live on `keeperConfig.auctionKeepers` (lib/keeper/keeperAutoBoard.ts);
+  // a kept player is out of the pool either way.
+  const keeperSelections = [
+    ...(Array.isArray(draftSession?.keeperSelections) ? (draftSession?.keeperSelections as Array<{ playerName?: string; playerId?: string | null }>) : []),
+    ...readAuctionKeepers((draftSession as { keeperConfig?: unknown } | null)?.keeperConfig),
+  ] as Array<{ playerName?: string; playerId?: string | null }>
   if (Array.isArray(keeperSelections) && keeperSelections.length > 0) {
     const keptNames = new Set(
       keeperSelections.map((k) => normalizeDraftPoolNameForDedupe(k.playerName ?? '')).filter(Boolean),
@@ -2257,6 +2268,8 @@ async function buildResolvedDraftPoolForLeague(
           leagueVariant: league?.leagueVariant ?? null,
           leagueSize: league?.leagueSize ?? null,
           settings: league?.settings ?? null,
+          bestBallMode: league?.bestBallMode ?? null,
+          leagueType: league?.leagueType ?? null,
         },
         session: draftSession
           ? { draftType: draftSession.draftType ?? null, teamCount: draftSession.teamCount ?? null, playerPool: draftSession.playerPool ?? null }

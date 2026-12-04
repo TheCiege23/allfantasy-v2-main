@@ -281,27 +281,39 @@ describe('the one grade, and only the one grade', () => {
     expect(html).not.toMatch(/net ≥ 100|Uncertainty|Projected on|MARKET GRADE|last season|121\.4/)
   })
 
-  it('a withheld grade prints no letter at all, and says why', () => {
+  /*
+   * Changed 2026-12-02 (owner: "cant send 'not able to grade' in an email"). These three pinned the email
+   * saying "not graded" and why. A trade with no letter is now announced as the trade it is, with no grade
+   * line, no reason and no letter. The subject is also the push body.
+   */
+  const NEVER_SAYS_UNGRADED = /not graded|no grade|could ?n[o’']t (be )?(grade|load)|couldn’t|only grade|cannot be priced|not able to grade/i
+
+  it('a withheld grade prints no letter, no grade line and no reason: the email is still the trade', () => {
     const g: TradeGradeView = { graded: false, reason: 'Sample Rookie could not be found in the NFL player database, so this deal is not graded.', basis: null, leagueType: DYNASTY_FROM_SLEEPER }
     const { subject, html } = buildTradeGradeEmail({ leagueName: 'L', trade: PRESEASON, ledgerUrl: URL, grade: g })
-    expect(subject).toContain('— not graded —')
-    expect(html).toContain('Sample Rookie could not be found')
-    expect(html).toContain('Not graded')
+    expect(subject).toMatch(/^Trade completed in L — /)
+    expect(subject).not.toMatch(NEVER_SAYS_UNGRADED)
+    expect(html).not.toContain('Sample Rookie could not be found')
+    expect(html).not.toMatch(NEVER_SAYS_UNGRADED)
     expect(html).not.toMatch(/Clear win|Clear overpay|Even on value/)
+    // Still a useful message: both managers, what each received, and the way to the trade.
+    for (const s of PRESEASON.sides) expect(html).toContain(s.managerName)
+    expect(html).toContain('Receives')
+    expect(html).toContain('See the trade in AllFantasy')
   })
 
-  it('no grade at all is not graded, never a neutral C', () => {
+  it('no grade at all is the same plain trade notice, never a neutral C', () => {
     const { subject, html } = buildTradeGradeEmail({ leagueName: 'L', trade: PRESEASON, ledgerUrl: URL, grade: null })
-    expect(subject).toContain('not graded')
-    expect(html).toContain('couldn’t load this league’s values')
+    expect(subject).not.toMatch(NEVER_SAYS_UNGRADED)
+    expect(html).not.toMatch(NEVER_SAYS_UNGRADED)
     expect(html).not.toContain('Even on value')
   })
 
-  it('a three-team trade is not graded even if a letter is supplied', () => {
+  it('a three-team trade lists all three sides and says nothing about grading', () => {
     const three = trade([...PRESEASON.sides, side({ rosterId: 3, ownerId: 'u3', managerName: 'managerThree', net: 0 })])
     const { subject, html } = buildTradeGradeEmail({ leagueName: 'L', trade: three, ledgerUrl: URL, grade: graded() })
-    expect(subject).toContain('not graded')
-    expect(html).toContain('We only grade trades between two teams.')
+    expect(subject).not.toMatch(NEVER_SAYS_UNGRADED)
+    expect(html).not.toMatch(NEVER_SAYS_UNGRADED)
     expect(html).toContain('managerThree')
   })
 })
@@ -445,10 +457,15 @@ describe('an open offer', () => {
     expect(html).not.toContain('Our read')
   })
 
-  it('a withheld offer grade says why and prints no letter', () => {
+  // Changed 2026-12-02: this pinned the offer email printing why it was not graded.
+  it('a withheld offer grade prints no letter and no grade card: the email is still the offer', () => {
     const { subject, html } = buildPendingTradeOfferEmail({ ...base, grade: { graded: false, reason: '2027 1st cannot be priced.', basis: null } })
     expect(subject).not.toContain('for you:')
-    expect(html).toContain('2027 1st cannot be priced.')
+    expect(subject).toMatch(/^Trade offer in .+ — you get /)
+    expect(html).not.toContain('2027 1st cannot be priced.')
+    expect(html).not.toMatch(/Not graded|Our read, /)
+    expect(html).toContain('You get')
+    expect(html).toContain('You give')
   })
 
   it('offers no accept button — Sleeper has no write API', () => {
@@ -530,15 +547,18 @@ describe('a giveaway explains itself without the partial-deal line', () => {
   ])
   const REASON = 'BigTzzy57 received nothing in return — no player, pick or FAAB on Sleeper’s record — so there is no value gap to grade.'
 
-  it('prints the giveaway reason and nothing after it', () => {
-    const { html } = buildTradeGradeEmail({ leagueName: 'L', trade: ZAY_GIVEAWAY, ledgerUrl: URL, grade: { graded: false, reason: REASON, basis: null } })
-    expect(html).toContain(`>${REASON}</div>`)
-    expect(html).not.toContain('part of the trade')
+  // Changed 2026-12-02: these two pinned the email explaining why there is no grade. It now says nothing about one.
+  it('a giveaway shows who received what, with no sentence about grading', () => {
+    const { subject, html } = buildTradeGradeEmail({ leagueName: 'L', trade: ZAY_GIVEAWAY, ledgerUrl: URL, grade: { graded: false, reason: REASON, basis: null } })
+    expect(html).not.toContain(REASON)
+    expect(`${subject} ${html}`).not.toMatch(/not graded|no value gap|part of the trade|Why there is no grade/i)
+    expect(html).toContain('cstanhope12')
+    expect(html).toContain('Zay Flowers')
   })
 
-  it('every other withheld grade keeps the partial-deal line', () => {
+  it('every other withheld grade is silent about grading too', () => {
     const g: TradeGradeView = { graded: false, reason: '1 asset has no value on this league’s chart.', basis: null }
     const { html } = buildTradeGradeEmail({ leagueName: 'L', trade: PRESEASON, ledgerUrl: URL, grade: g })
-    expect(html).toContain('We don’t show a grade based on only part of the trade.')
+    expect(html).not.toMatch(/We don’t show a grade|has no value on this league’s chart|Why there is no grade/)
   })
 })

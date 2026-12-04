@@ -18,6 +18,7 @@ import type { FinderTasteLock } from '@/lib/trade-finder/finderTaste'
 import { CoreDepthLock } from '@/components/core-app/CoreDepthLock'
 import { sleeperAvatarThumb, sleeperPlayerHeadshot } from '@/lib/sports-data/headshots'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { chimmyHelperOffLine } from '@/lib/league/chimmyHelperSwitches'
 import './broadcast-deck.css'
 
 type ApiResponse =
@@ -97,8 +98,10 @@ export function TradeFinder({
     }
   }, [leagueId])
 
+  // The commissioner turned Chimmy's trade advice off: the one line, in place of the finder.
+  const helperOff = chimmyHelperOffLine(data, language)
   // Non-sleeper leagues: render nothing rather than a dead panel.
-  if (data && !data.supported) return null
+  if (data && !helperOff && !data.supported) return null
 
   const finder = data && data.supported && 'finder' in data ? data.finder : null
 
@@ -115,6 +118,10 @@ export function TradeFinder({
 
       {loading ? (
         <div className="bdx-skel" />
+      ) : helperOff ? (
+        <div className="bdx-empty" data-testid="trade-finder-helper-off">
+          <div className="m">{helperOff}</div>
+        </div>
       ) : data && data.supported && 'linked' in data && data.linked === false ? (
         <div className="bdx-empty">
           <div className="t">{t('decide.finder.linkTitle')}</div>

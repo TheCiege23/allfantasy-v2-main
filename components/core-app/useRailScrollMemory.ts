@@ -66,15 +66,25 @@ export function useRailScrollMemory(
   scrollerRef: RefObject<HTMLElement | null>,
   layout: RailLayout | null,
   activeLeagueId: string | null,
+  /**
+   * Open at the very top instead of the remembered place or the current league (owner, 2026-12-03):
+   * the phone tray starts on its "Needs you" block whenever there is one, because that block is the
+   * reason to open the list.
+   */
+  startAtTop = false,
 ): void {
   useIsomorphicLayoutEffect(() => {
     const el = scrollerRef.current
     if (!el || !layout) return
+    if (startAtTop) {
+      el.scrollTop = 0
+      return
+    }
     const saved = readSaved(layout)
     if (saved != null) el.scrollTop = saved
     const active = el.querySelector<HTMLElement>('[data-active="true"]')
     if (active) keepTileInView(el, active)
-  }, [scrollerRef, layout, activeLeagueId])
+  }, [scrollerRef, layout, activeLeagueId, startAtTop])
 
   useEffect(() => {
     const el = scrollerRef.current

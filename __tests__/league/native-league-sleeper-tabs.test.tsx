@@ -151,15 +151,11 @@ describe('the sidebar and sub-tabs, rendered', () => {
 describe('coming back to a league reopens the last tab', () => {
   const memory = 'af:league-section:lg1'
 
-  it('before the draft: waits for a tab that arrives late, and does not save League home over it meanwhile', () => {
+  it('before the draft: opens on Draft, not the tab last open (owner, 2026-12-02)', () => {
     localStorage.setItem(memory, 'settings')
     const onSelectTab = vi.fn()
-    const early = CORE.filter(t => t.id !== 'settings' && t.id !== 'commissioner')
-    const { rerender } = render(workspace(early, 'native_home', onSelectTab, preDraftLeague))
-    expect(onSelectTab).not.toHaveBeenCalled()
-    expect(localStorage.getItem(memory)).toBe('settings')
-    rerender(workspace(CORE, 'native_home', onSelectTab, preDraftLeague))
-    expect(onSelectTab).toHaveBeenCalledWith('settings')
+    render(workspace(CORE, 'native_home', onSelectTab, preDraftLeague))
+    expect(onSelectTab).not.toHaveBeenCalledWith('settings')
   })
 
   it('after the draft: opens on the matchup, not the tab last open (owner, 2026-11-28)', () => {

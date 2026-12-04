@@ -38,7 +38,10 @@ describe('placing completion issues on wizard steps and fields', () => {
     ['best_ball_integrity', 'basics', 'bestBall'],
     ['best_ball_templates', 'draft', 'bestBall'],
     ['survivor_tribes_invalid', 'basics', 'survivor'],
-    ['survivor_season_too_short', 'basics', 'survivor'],
+    // The season check lives with its cause: the draft date on Draft, a cast too big for today on Basics.
+    ['survivor_season_too_short', 'draft', 'draftDate'],
+    ['survivor_draft_in_past', 'draft', 'draftDate'],
+    ['survivor_cast_too_large', 'basics', 'teamCount'],
     ['te_premium_points_required', 'draft', 'tePremium'],
   ])('%s → %s / %s', (code, step, field) => {
     expect(placeIssue({ code, message: 'm' }, state())).toMatchObject({ step, field })

@@ -6,6 +6,14 @@ import type { TradeGradeView } from '@/lib/decision-os/trade/tradeGrade'
 import { gradeInputsFromNativeItems, type NativeNameLookup } from '@/lib/decision-os/trade/tradeGradeInputs'
 import { resolveViewerLeagueRoster } from '@/lib/trade-intel/viewerLeagueRoster'
 import { loadNhlHistoricalLineups, type NhlHistoricalLineupCoverage } from './nhlHistoricalLineup'
+import {
+  gradeMultiTeamDeal,
+  MAX_TRADE_TEAMS,
+  multiTeamSides,
+  TOO_MANY_TEAMS_REASON,
+  type MultiTeamFairness,
+  type MultiTeamTradeGrade,
+} from '@/lib/decision-os/trade/multiTeamTradeGrade'
 
 export type ServerTradeParticipantDecision = {
   rosterId: string
@@ -43,6 +51,8 @@ export type ServerTradeDecisionResult = {
   evaluationReceipt?: TradeEvaluationReceipt | null
   lineupBasis?: 'historical_points_per_game'
   lineupCoverage?: NhlHistoricalLineupCoverage[]
+  /** A 3 to 5 team trade: whether the deal is even across every team (`multiTeamTradeGrade.ts`). */
+  fairness?: MultiTeamFairness
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -105,9 +115,41 @@ export async function proposalOneGrade(input: {
 }
 
 /**
- * Recompute a custom or suggested two-team package entirely on the server, through the one trade
- * engine (`evaluateTrade`). Multi-team market letters stay withheld until the canonical evaluator
- * supports more than two sides; their signed participant outcome evidence is still saved.
+ * Every team's grade in a 3 to 5 team proposal (2026-12-02): each on what it sends against what it gets, by the
+ * league's one grader. The proposing user's roster need is priced on the proposer's side only, as in a two-team
+ * proposal. One grader and one name lookup for the whole deal.
+ */
+export async function proposalMultiTeamGrades(input: {
+  leagueId: string
+  proposerRosterId: string
+  participantRosterIds: string[]
+  proposedByUserId?: string | null
+  assets: TradeAssetInput[]
+}): Promise<MultiTeamTradeGrade> {
+  const items = nativeItems(input.assets)
+  const [grader, nameForId, viewer] = await Promise.all([
+    createLeagueTradeGrader({ leagueId: input.leagueId, userId: input.proposedByUserId ?? null }).catch(() => null),
+    loadNativePlayerNames(items, input.leagueId).catch(() => (): string | null => null),
+    input.proposedByUserId
+      ? resolveViewerLeagueRoster(input.leagueId, input.proposedByUserId).catch(() => null)
+      : Promise.resolve(null),
+  ])
+  const viewerRosterId = viewer?.ok ? viewer.roster.id : null
+  return gradeMultiTeamDeal({
+    sides: multiTeamSides(input.participantRosterIds, items, (assets) => gradeInputsFromNativeItems(assets, nameForId)),
+    grade: (side) => gradeDeal(grader, {
+      give: side.give,
+      get: side.get,
+      viewerSide: side.rosterId === input.proposerRosterId && viewerRosterId === input.proposerRosterId,
+    }),
+  })
+}
+
+/**
+ * Recompute a custom or suggested package entirely on the server. A two-team package goes through the one
+ * trade engine (`evaluateTrade`). A 3 to 5 team package gives every team its own grade from what it sends and
+ * what it gets (`proposalMultiTeamGrades`) plus one fairness read; more than five teams is refused in plain
+ * words. The canonical evaluator (lineup effect, confidence) still covers two sides only.
  */
 export async function evaluateServerTradeDecision(input: {
   leagueId: string
@@ -125,6 +167,8 @@ export async function evaluateServerTradeDecision(input: {
   engineDeps?: Partial<EvaluateTradeDeps>
   /** Read-only stored NHL actuals; injectable for boundary tests. */
   historicalNhl?: typeof loadNhlHistoricalLineups
+  /** Injected in tests; defaults to `proposalMultiTeamGrades`. */
+  gradeMultiTeam?: typeof proposalMultiTeamGrades
 }): Promise<ServerTradeDecisionResult> {
   const capturedAt = input.capturedAt ?? new Date().toISOString()
   const historical = await (input.historicalNhl ?? loadNhlHistoricalLineups)({ ...input, capturedAt })
@@ -151,15 +195,76 @@ export async function evaluateServerTradeDecision(input: {
       }) }
   }
   const malformedHistoryRoster = historical?.some((row) => row.reason === 'Stored roster contains malformed player references.')
-  if (historical && (input.participantRosterIds.length !== 2 || malformedHistoryRoster)) return historicalResult()
-  const unavailableHistory = historical?.some((row) => row.reason === 'Stored NHL history is temporarily unavailable.')
-  if (input.participantRosterIds.length !== 2) {
+  const teamCount = input.participantRosterIds.length
+  if (teamCount < 2) {
+    return { modelVersion: 'canonical-trade-market-v1', capturedAt, scope: 'market', evaluatorSupported: false, reason: 'A trade needs at least two teams.', participants: [] }
+  }
+  if (teamCount > MAX_TRADE_TEAMS) {
     return {
-      modelVersion: 'canonical-trade-market-v1', capturedAt, scope: 'market', evaluatorSupported: false,
-      reason: `Market letter withheld: the canonical evaluator does not yet support ${input.participantRosterIds.length}-team trades.`,
-      participants: [],
+      modelVersion: 'multi-team-one-grade-v1', capturedAt, scope: 'market', evaluatorSupported: false,
+      reason: TOO_MANY_TEAMS_REASON, participants: [],
     }
   }
+  if (teamCount >= 3) {
+    const multi = await (input.gradeMultiTeam ?? proposalMultiTeamGrades)({
+      leagueId: input.leagueId,
+      proposerRosterId: input.proposerRosterId,
+      participantRosterIds: input.participantRosterIds,
+      proposedByUserId: input.proposedByUserId ?? null,
+      assets: input.assets,
+    }).catch((): MultiTeamTradeGrade | null => null)
+    const anyGraded = Boolean(multi?.teams.some((t) => t.grade.graded))
+    if (historical) {
+      // Stored NHL lineup evidence stays the receipt's base; each team's grade is laid over its row.
+      const base = historicalResult()
+      return {
+        ...base,
+        reason: anyGraded ? null : base.reason,
+        ...(multi ? { fairness: multi.fairness } : {}),
+        participants: base.participants.map((row) => {
+          const g = multi?.teams.find((t) => t.rosterId === row.rosterId)?.grade
+          return g?.graded
+            ? { ...row, grade: g.letter, gradeLabel: g.label, gradeWithheld: null, action: g.action, recommendation: g.recommendation,
+                valueGiven: g.giveValue, valueReceived: g.getValue, valueDelta: g.getValue - g.giveValue,
+                coverageStatus: 'complete' as const, coveragePct: 100 }
+            : row
+        }),
+      }
+    }
+    return {
+      modelVersion: 'multi-team-one-grade-v1', capturedAt, scope: 'market',
+      evaluatorSupported: true,
+      reason: anyGraded ? null : (() => {
+        const g = multi?.teams.find((t) => !t.grade.graded)?.grade
+        return (g && !g.graded ? g.reason : null) ?? 'The grade could not be computed when this offer was sent.'
+      })(),
+      ...(multi ? { fairness: multi.fairness } : {}),
+      participants: input.participantRosterIds.map((rosterId): ServerTradeParticipantDecision => {
+        const g = multi?.teams.find((t) => t.rosterId === rosterId)?.grade
+        const withheld = g && !g.graded ? g.reason : 'The grade could not be computed when this offer was sent.'
+        return {
+          rosterId,
+          grade: g?.graded ? g.letter : null,
+          action: g?.graded ? g.action : 'review',
+          recommendation: g?.graded ? g.recommendation : withheld,
+          valueGiven: g?.graded ? g.giveValue : null,
+          valueReceived: g?.graded ? g.getValue : null,
+          valueDelta: g?.graded ? g.getValue - g.giveValue : null,
+          fairnessScore: null,
+          confidenceScore: 0,
+          coverageStatus: g?.graded ? 'complete' : 'blocked',
+          coveragePct: g?.graded ? 100 : 0,
+          gradeLabel: g?.graded ? g.label : null,
+          gradeWithheld: g?.graded ? null : withheld,
+          lineupPointsBefore: null,
+          lineupPointsAfter: null,
+          lineupPointsDelta: null,
+        }
+      }),
+    }
+  }
+  if (historical && malformedHistoryRoster) return historicalResult()
+  const unavailableHistory = historical?.some((row) => row.reason === 'Stored NHL history is temporarily unavailable.')
   const items = nativeItems(input.assets)
   const nameForId = await loadNativePlayerNames(items, input.leagueId).catch(() => (): string | null => null)
   /*

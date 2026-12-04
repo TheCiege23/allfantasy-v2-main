@@ -8,6 +8,12 @@ import { SG_POWER_LABELS } from '@/lib/survivor-guillotine/powers'
 import type { SGConfig, SGMode, SGPowerKind } from '@/lib/survivor-guillotine/types'
 import styles from './setup.module.css'
 
+/** Points presets: a weekly chop needs one total (lib/league-creation/options-catalog-seed-data.ts). */
+const SG_SCORING_PRESET: Record<string, string> = {
+  NFL: 'fb_half_ppr', NBA: 'nba_points', MLB: 'mlb_points', NHL: 'nhl_points',
+  NCAAB: 'ncaab_points', SOCCER: 'soc_points', NCAAF: 'ncaaf_half_ppr',
+}
+
 export function SurvivorGuillotineSetup() {
   const [config, setConfig] = useState<SGConfig>(() => allStarsSGConfig())
   const [seasonYear, setSeasonYear] = useState(() => new Date().getFullYear())
@@ -50,9 +56,9 @@ export function SurvivorGuillotineSetup() {
       if (key === 'sport') {
         // NBA, MLB and NHL start from the standard rules on their own calendar; NFL from the All-Stars preset.
         const sport = event.currentTarget.value
-        const daily = sport === 'NBA' || sport === 'MLB' || sport === 'NHL'
-        setConfig(daily ? defaultSGConfig(sport) : allStarsSGConfig())
-        setScoringPreset(sport === 'NBA' ? 'nba_points' : sport === 'MLB' ? 'mlb_points' : sport === 'NHL' ? 'nhl_points' : 'fb_half_ppr')
+        // Every sport but NFL runs on its own saved calendar.
+        setConfig(sport === 'NFL' ? allStarsSGConfig() : defaultSGConfig(sport as SGConfig['sport']))
+        setScoringPreset(SG_SCORING_PRESET[sport] ?? 'fb_half_ppr')
       }
       else update(key, event.currentTarget.value as SGConfig[K])
     }}>{options.map(([value, text]) => <option key={String(value)} value={String(value)}>{text}</option>)}</select></label>
@@ -115,7 +121,7 @@ export function SurvivorGuillotineSetup() {
       <div><span className={styles.eyebrow}>ALLFANTASY · COMMISSIONER WORKSHOP</span><h1><Image src="/survivor-guillotine/emblem.svg" alt="" width={52} height={52} className={styles.emblem} />Survivor Guilly</h1><p>Build your island. Set the rules. Leave three standing.</p></div>
       <span className={styles.badge}>{leagueId ? 'Live league setup' : 'Setup preview'}</span>
     </header>
-    <p className={styles.preview}>{leagueId ? 'Configure the league rules, then save them to this league. Tribes and each live scoring period are managed after rosters are ready.' : 'Choose your rules and create a private NFL, NBA, MLB or NHL league. The invite link appears after Survivor Guilly is configured.'}</p>
+    <p className={styles.preview}>{leagueId ? 'Configure the league rules, then save them to this league. Tribes and each live scoring period are managed after rosters are ready.' : 'Choose your rules and create a private league in any of seven sports. The invite link appears after Survivor Guilly is configured.'}</p>
     <label className={styles.field}>Season<input type="number" min={new Date().getFullYear()} max={new Date().getFullYear() + 1} value={seasonYear} disabled={!!leagueId} onChange={event => setSeasonYear(Number(event.target.value))} /></label>{config.sport === 'NFL' && <p>Choose next season if this season is already underway. Your draft must precede the games your league will score.</p>}
     <div className={styles.stats}>
       <article><strong>{Number.isFinite(config.teamCount) ? config.teamCount : '—'}</strong><span>Starting teams</span></article>
@@ -127,7 +133,7 @@ export function SurvivorGuillotineSetup() {
       <div>
         {!leagueId && <section className={styles.card}><h2>Draft format</h2><label className={styles.field}>Draft format<select value={draftType} onChange={event => setDraftType(event.currentTarget.value)}><option value="snake">Snake</option><option value="linear">Linear</option><option value="auction">Auction</option><option value="offline">Offline</option><option value="auto">Auto</option></select></label></section>}
         <section className={styles.card}><h2>Your season</h2><div className={styles.fields}>
-          {selectField('sport', 'Sport', [['NFL', 'Football'], ['NBA', 'Basketball'], ['MLB', 'Baseball'], ['NHL', 'Hockey']])}
+          {selectField('sport', 'Sport', [['NFL', 'Football'], ['NBA', 'Basketball'], ['MLB', 'Baseball'], ['NHL', 'Hockey'], ['NCAAF', 'College football'], ['NCAAB', 'College basketball'], ['SOCCER', 'Soccer']])}
           {numberField('teamCount', 'Starting managers', 4, 64)}
           {numberField('tribeCount', 'Starting tribes', 2, 4)}
           {numberField('championshipPeriod', 'Championship scoring period', 2, 60)}
@@ -198,7 +204,7 @@ export function SurvivorGuillotineSetup() {
         {leagueId && <button className={styles.primary} type="button" disabled={schedule.errors.length > 0 || saving} onClick={saveRules}>{saving ? 'Saving…' : 'Save to league'}</button>}
         {leagueId && <a className={styles.primary} href={`/survivor-guillotine/${encodeURIComponent(leagueId)}`}>Open league island</a>}
         {leagueId && <a className={styles.secondary} href={`/app/league/${encodeURIComponent(leagueId)}`}>League hub, invites & player draft</a>}
-        {!leagueId && <div className={styles.inset}><h3>Create your league</h3><label className={styles.field}>League name<input value={leagueName} onChange={e => setLeagueName(e.target.value)} /></label><label className={styles.field}>Scoring<select value={scoringPreset} onChange={e => setScoringPreset(e.target.value)}>{config.sport === 'NFL' ? <><option value="fb_half_ppr">Half PPR</option><option value="fb_ppr">PPR</option><option value="fb_standard">Standard</option></> : <option value="nba_points">NBA points</option>}</select></label><button className={styles.primary} disabled={saving || schedule.errors.length > 0 || !leagueName.trim()} onClick={createLeague}>{saving ? 'Creating…' : 'Create Survivor Guilly league'}</button></div>}
+        {!leagueId && <div className={styles.inset}><h3>Create your league</h3><label className={styles.field}>League name<input value={leagueName} onChange={e => setLeagueName(e.target.value)} /></label><label className={styles.field}>Scoring<select value={scoringPreset} onChange={e => setScoringPreset(e.target.value)}>{config.sport === 'NFL' ? <><option value="fb_half_ppr">Half PPR</option><option value="fb_ppr">PPR</option><option value="fb_standard">Standard</option></> : <option value={SG_SCORING_PRESET[config.sport]}>{config.sport} points</option>}</select></label><button className={styles.primary} disabled={saving || schedule.errors.length > 0 || !leagueName.trim()} onClick={createLeague}>{saving ? 'Creating…' : 'Create Survivor Guilly league'}</button></div>}
         {inviteLink && <div className={styles.inset}><h3>Invite managers</h3><a href={inviteLink}>{inviteLink}</a><button className={styles.secondary} type="button" onClick={() => { void navigator.clipboard?.writeText(inviteLink).then(() => setNotice('Invite link copied.')) }}>Copy invite link</button></div>}
         <p role="status" className={styles.hint}>{notice}</p>
         <div className={styles.inset}><h3>Manager home</h3><ol><li>Your lineup</li><li>This week’s rules & actions</li><li>Tribe race & matchups</li><li>Elimination danger</li><li>Your private powers</li><li>League activity</li></ol><p>Chopped managers keep chat, spectating, recaps, and ceremony access.</p></div>

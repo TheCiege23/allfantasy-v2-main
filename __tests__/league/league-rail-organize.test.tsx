@@ -98,13 +98,13 @@ describe('the /league rail', () => {
     expect(posts()).toEqual([{ field: 'order', leagueIds: ['f2', 'f1', 'f3', 'b1', 'b2', 'b3'] }])
   })
 
-  it('flags what needs you and offers the Needs action chip, from the /core badge facts', () => {
+  it('flags what needs you and lists those leagues first under "Needs you", as /core does (2026-12-03)', () => {
     const c = draw({ lineupLeagueIds: ['f2'], offerLeagueIds: ['b1'] })
     expect([...tile(c, 'f2').querySelectorAll('.af-rail-row-flag')].map((f) => f.textContent)).toEqual(['Fix lineup'])
     expect([...tile(c, 'b1').querySelectorAll('.af-rail-row-flag')].map((f) => f.textContent)).toEqual(['Trade offer'])
-    expect(Array.from(list(c).querySelectorAll('.af-rail-filter')).map((b) => b.getAttribute('data-filter'))).toEqual(['all', 'commissioner', 'needs'])
-    fireEvent.click(list(c).querySelector('.af-rail-filter[data-filter="needs"]')!)
-    expect(order(c)).toEqual(['# NFL', 'f2', '# NBA', 'b1'])
+    // No "Needs action" chip: the "Needs you" block at the top already gathers them.
+    expect(Array.from(list(c).querySelectorAll('.af-rail-filter')).map((b) => b.getAttribute('data-filter'))).toEqual(['all', 'commissioner'])
+    expect(order(c).slice(0, 3)).toEqual(['# needs', 'f2', 'b1'])
   })
 
   it('Hide takes the league off the list, saves it hidden, and points to Settings', async () => {

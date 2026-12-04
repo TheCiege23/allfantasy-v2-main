@@ -1,6 +1,9 @@
 /** Confirmed Survivor Guillotine rules. Separate from vote-based Survivor. */
-/** MLB and NHL since 2026-12-02: weekly periods on the league's saved dates, like NBA. */
-export type SGSport = 'NFL' | 'NBA' | 'MLB' | 'NHL'
+/**
+ * MLB and NHL, then NCAAB, SOCCER and NCAAF, since 2026-12-02: weekly periods on the league's saved dates, like NBA.
+ * NCAAF has a 14-period season (./config.ts `SG_DEFAULT_CHAMPIONSHIP_PERIOD`).
+ */
+export type SGSport = 'NFL' | 'NBA' | 'MLB' | 'NHL' | 'NCAAB' | 'SOCCER' | 'NCAAF'
 export type SGMode = 'match_play' | 'tribe_champion' | 'gauntlet' | 'merged' | 'final_three' | 'off'
 export type SGPowerKind = 'personal_immunity' | 'ally_immunity' | 'steal_player' | 'tribe_swap' | 'faab_bonus'
 

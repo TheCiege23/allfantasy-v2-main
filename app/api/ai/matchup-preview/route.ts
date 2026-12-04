@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth'
 import { requireFeatureEntitlement } from '@/lib/subscription/entitlement-middleware'
 import { prisma } from '@/lib/prisma'
 import { assertLeagueAccess, requireSleeper } from '@/lib/ai/league-settings-ai/access'
+import { chimmyHelperOffResponse } from '@/lib/league/chimmyHelperSwitches'
 import { callClaudeJson } from '@/lib/ai/league-settings-ai/claude'
 import {
   fetchPlayersMap,
@@ -54,6 +55,11 @@ export async function POST(req: Request) {
   if (targetUserId !== sessionUserId && league.userId !== sessionUserId) {
     return NextResponse.json({ error: 'Cannot preview matchups for another user' }, { status: 403 })
   }
+
+  // The commissioner's lineup help switch (lib/league/chimmyHelperSwitches.ts): a matchup preview is
+  // Chimmy's start/sit read of the week.
+  const helperOff = await chimmyHelperOffResponse(league.id, 'lineup')
+  if (helperOff) return helperOff
 
   const sleeperId = requireSleeper(league)
   if (!sleeperId) {

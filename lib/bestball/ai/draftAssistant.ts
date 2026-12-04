@@ -309,3 +309,97 @@ export async function getLiveDraftRecommendation(
     pickContext: contextParts.join(' '),
   }
 }
+
+/**
+ * Best ball notes for a league draft room, said BESIDE the room's one pick and never as a second "take X".
+ *
+ * The room has one answer to "who do I take" (`lib/shared-services/draft/pickDecision.ts`): the pick card, the copilot
+ * and Chimmy all name that player. A best ball league still needs what that engine does not say: how far each
+ * position is from its best ball depth target (the bodies a lineup needs to survive byes and injuries with no lineup
+ * moves), and, late in the draft, that a position with nobody on it has to be taken now. Owner's decision for best
+ * ball audit item F, 2026-12-04.
+ *
+ * Depth targets come from the sport's template (`lib/bestball/sportTemplates.ts`). A target for a position the
+ * league has no seat for (a kicker in a league with no K slot) is dropped, read from the league's own roster slots.
+ */
+export type BestBallDraftNotes = {
+  /** Positions still short of their depth target, e.g. "RB 1 of 4, WR 2 of 5". Null when every target is met. */
+  short: string | null
+  /** Only when the picks left cannot cover every position that still has nobody. */
+  urgent: string | null
+}
+
+function slotTokens(rosterSlots: string[] | null | undefined): Set<string> {
+  const out = new Set<string>()
+  for (const s of Array.isArray(rosterSlots) ? rosterSlots : []) {
+    for (const t of String(s ?? '').toUpperCase().split(/[^A-Z0-9]+/)) if (t) out.add(t)
+  }
+  return out
+}
+
+/** Does the league seat this position: its own slot, or a slot the template says it is eligible for. */
+function leagueSeatsPosition(pos: string, tokens: Set<string>, template: BestBallSportTemplate): boolean {
+  if (tokens.has(pos)) return true
+  const lineup = Array.isArray(template.lineupSlots) ? (template.lineupSlots as unknown[]) : []
+  return lineup.some((raw) => {
+    const s = raw as { slot?: unknown; eligible?: unknown } | null
+    if (!s || !tokens.has(String(s.slot ?? '').toUpperCase())) return false
+    return Array.isArray(s.eligible) && s.eligible.some((e) => String(e).toUpperCase() === pos)
+  })
+}
+
+function orList(items: string[]): string {
+  if (items.length <= 1) return items[0] ?? ''
+  return `${items.slice(0, -1).join(', ')} or ${items[items.length - 1]}`
+}
+
+export function bestBallDraftNotes(input: {
+  roster: Array<{ pos: string }>
+  available: DraftPlayer[]
+  template: BestBallSportTemplate
+  /** The league's own roster size when known; the template's otherwise. */
+  rosterSize?: number | null
+  /** The league's roster slots. */
+  rosterSlots?: string[] | null
+}): BestBallDraftNotes {
+  const roster = (Array.isArray(input.roster) ? input.roster : []).filter((p) => p && typeof p.pos === 'string')
+  const tokens = slotTokens(input.rosterSlots)
+  const allDepth = readDepth(input.template)
+  const seated = Object.keys(allDepth).filter((pos) => leagueSeatsPosition(pos, tokens, input.template))
+  // No slot names we can read (or none that match): keep every target rather than drop them all.
+  const positions = tokens.size && seated.length ? seated : Object.keys(allDepth)
+  const needs = positions.map((pos) => {
+    const required = allDepth[pos]!
+    const have = roster.filter((p) => positionsOf(p.pos).includes(pos)).length
+    return { pos, required, have, deficit: Math.max(0, required - have) }
+  })
+
+  const shortList = needs.filter((n) => n.deficit > 0).map((n) => `${n.pos} ${n.have} of ${n.required}`)
+  const short = shortList.length ? shortList.join(', ') : null
+
+  const size = Number(input.rosterSize) > 0 ? Number(input.rosterSize) : Number(input.template.rosterSize) || 0
+  const picksLeft = Math.max(0, size - roster.length)
+  const empty = needs.filter((n) => n.have === 0)
+  let urgent: string | null = null
+  if (picksLeft > 0 && empty.length > 0 && picksLeft <= empty.length) {
+    const pool: Candidate[] = []
+    const seen = new Set<string>()
+    for (const p of Array.isArray(input.available) ? input.available : []) {
+      if (!p || typeof p.pos !== 'string' || !p.pos.trim()) continue
+      const id = typeof p.playerId === 'string' && p.playerId ? p.playerId : `${p.name}|${p.pos}`
+      if (seen.has(id)) continue
+      seen.add(id)
+      pool.push({ ...p, playerId: id, name: typeof p.name === 'string' && p.name ? p.name : id, adpValue: finiteAdp(p.adp), positions: positionsOf(p.pos) })
+    }
+    pool.sort(byAdp)
+    const lead = `Only ${picksLeft} pick${picksLeft === 1 ? '' : 's'} left and no ${orList(empty.map((n) => n.pos))} yet.`
+    const option = empty
+      .map((n) => ({ n, players: pool.filter((c) => c.positions.includes(n.pos)) }))
+      .filter((o) => o.players.length > 0)
+      .sort((a, b) => a.players.length - b.players.length || b.n.required - a.n.required || a.n.pos.localeCompare(b.n.pos))[0]
+    urgent = option
+      ? `${lead} Take a ${option.n.pos} now: ${option.players[0]!.name} is the top one left (${adpPhrase(option.players[0]!)}).`
+      : `${lead} None are left on the board.`
+  }
+  return { short, urgent }
+}

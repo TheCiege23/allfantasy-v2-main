@@ -29,8 +29,9 @@ describe('missed-deadline keepers: AF picks best value', () => {
     expect(pick([c('a', 10, 20), c('b', 10, 40), c('c', 12, 50), c('d', 14, 60)], { maxKeepers: 2 })).toEqual(['d', 'a']) // +102, +94 (c is +88)
   })
 
-  it('under a refusing same-round rule it skips the second player in a round rather than forcing him in', () => {
-    expect(pick([c('x', 8, 10), c('y', 8, 20), c('z', 11, 70)])).toEqual(['x', 'z'])
+  // Owner's rule (2026-12-02): a second player in the same round moves a round instead of being skipped.
+  it('keeps a second player in the same round, moved a round, instead of skipping him', () => {
+    expect(pick([c('x', 8, 10), c('y', 8, 20), c('z', 11, 70)])).toEqual(['x', 'y', 'z'])
   })
 
   it('under a moving same-round rule both are kept, the second taking the round before', () => {
@@ -73,7 +74,8 @@ describe('missed-deadline keepers: undrafted pickups stack like a manager’s sa
     expect(run([w('w1', 20, 10), w('w2', 30, 10)])).toEqual([['w1', 10], ['w2', 9]])
   })
 
-  it('keeper_waiver_stack: false prices both at the waiver round, so the refusing rule keeps only one', () => {
-    expect(run([w('w1', 100), w('w2', 120)], { waiverStack: false })).toEqual([['w1', 15]])
+  // Owner's rule (2026-12-02): two keepers in one round never cancel each other; the second moves a round.
+  it('keeper_waiver_stack: false prices both at the waiver round, and both are still kept', () => {
+    expect(run([w('w1', 100), w('w2', 120)], { waiverStack: false }).map(([id]) => id)).toEqual(['w1', 'w2'])
   })
 })

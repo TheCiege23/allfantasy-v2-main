@@ -15,6 +15,7 @@ import { getDecisionShadowScopeFilters } from '@/lib/decision-os/core/shadow'
 import { emitLiveTelemetry, emitFeedOutcomes } from '@/lib/decision-os/core/parity'
 import { createWaiverOsLoaders } from '@/lib/decision-os/waiver-os'
 import { prisma } from '@/lib/prisma'
+import { chimmyHelperOffResponse } from '@/lib/league/chimmyHelperSwitches'
 
 const SUPPORTED_SPORTS_ENUM = SUPPORTED_SPORTS as [
   (typeof SUPPORTED_SPORTS)[number],
@@ -192,6 +193,8 @@ const paidToolPost = withApiUsage({
       } catch {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
       }
+      const helperOff = await chimmyHelperOffResponse(input.leagueId, 'waiver')
+      if (helperOff) return helperOff
     }
 
     const gate = input.includeAIExplanation ? await requireFeatureEntitlement({

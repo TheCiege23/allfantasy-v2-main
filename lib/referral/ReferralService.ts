@@ -58,7 +58,7 @@ export async function getOrCreateReferralCode(userId: string): Promise<{ code: s
     return { code }
   }
 
-  const fallback = `${generateCode()}${Date.now().toString(36).slice(-4)}`.slice(0, 14)
+  const fallback = `${generateCode()}${Date.now().toString(36).slice(-4)}`.slice(0, 14).toUpperCase()
   await prisma.referralCode.create({
     data: {
       userId,

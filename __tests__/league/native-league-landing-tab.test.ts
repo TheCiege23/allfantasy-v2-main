@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildNativeLeagueNavigation, nativeLeagueLandingTab, type WorkspaceTab } from '@/lib/league/nativeLeagueNavigation'
+import { buildNativeLeagueNavigation, nativeLeagueLandingTab, nativeLeaguePhase, type WorkspaceTab } from '@/lib/league/nativeLeagueNavigation'
 
 const tab = (id: string): WorkspaceTab => ({ id, label: id }) as WorkspaceTab
 const redraftTabs = ['native_home', 'draft', 'roster', 'matchups', 'waivers', 'trades', 'standings', 'legacy', 'news', 'settings'].map(tab)
@@ -14,9 +14,19 @@ describe('which tab a league opens on (owner, 2026-11-25)', () => {
     expect(nativeLeagueLandingTab({ remembered: null, firstTopTabId: firstTop(true), draftDone: true })).toBe('matchups')
   })
 
-  it('before the draft, keeps the tab last open in this league', () => {
-    expect(nativeLeagueLandingTab({ remembered: 'draft', firstTopTabId: 'draft', draftDone: false })).toBe('draft')
-    expect(nativeLeagueLandingTab({ remembered: 'settings', firstTopTabId: 'draft', draftDone: false })).toBe('settings')
+  it('before the draft, always opens on Draft, whatever was open last (owner, 2026-12-02)', () => {
+    for (const remembered of ['draft', 'settings', 'roster', 'matchups', null]) {
+      expect(nativeLeagueLandingTab({ remembered, firstTopTabId: 'draft', draftDone: false }), String(remembered)).toBe('draft')
+    }
+  })
+
+  it('an imported league that has not drafted is not a regular-season league', () => {
+    // An import never writes lifecycleState; it sits at the column default.
+    expect(nativeLeaguePhase({ lifecycleState: 'in_season', status: 'pre_draft', platform: 'sleeper' })).toBe('Setup')
+    expect(nativeLeaguePhase({ lifecycleState: 'in_season', status: 'drafting', platform: 'sleeper' })).toBe('Draft')
+    expect(nativeLeaguePhase({ lifecycleState: 'in_season', status: 'in_season', platform: 'espn' })).toBe('Regular season')
+    // A league hosted here keeps reading its lifecycle first.
+    expect(nativeLeaguePhase({ lifecycleState: 'in_season', status: 'pre_draft', platform: 'allfantasy' })).toBe('Regular season')
   })
 
   it('after the draft, always opens on the matchup, whatever was open last (owner, 2026-11-28)', () => {

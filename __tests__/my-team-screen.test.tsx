@@ -364,7 +364,7 @@ describe('My Team — the reported problems', () => {
   it('says both league-scored totals once, as the top number, and no pricing reason', () => {
     const c = render(<MyTeam data={data()} />).container
     const m = data().nextMatchup as { available: true; data: { you: { projected: number }; opponent: { projected: number } } }
-    expect(c.querySelector('[data-chip=projected] b')?.textContent).toBe(`${m.data.you.projected.toFixed(1)} vs ${m.data.opponent.projected.toFixed(1)}`)
+    expect(c.querySelector('[data-chip=projected] b')?.textContent).toBe(`${m.data.you.projected.toFixed(1)}\u00a0vs\u00a0${m.data.opponent.projected.toFixed(1)}`)
     expect(c.textContent).not.toContain('No projected totals')
     expect(c.querySelector('.af-mt-matchup')).toBeNull()
   })

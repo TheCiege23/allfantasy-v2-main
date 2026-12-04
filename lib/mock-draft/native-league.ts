@@ -6,6 +6,7 @@ import { getDraftConfigForLeague } from '@/lib/draft-defaults/DraftRoomConfigRes
 import { getEffectiveLeagueRosterTemplate } from '@/lib/league/getEffectiveLeagueRosterTemplate'
 import { buildRosterIdResolver, draftOrderSlotsToSlotOrder } from '@/lib/league/league-settings-draft-sync'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
+import { reversalRoundFrom } from '@/lib/draft-order/pickOrder'
 
 type OrderSlot = { slot: number; rosterId: string; displayName: string }
 function completeOrder(value: unknown, count: number): OrderSlot[] | null {
@@ -39,7 +40,7 @@ export async function getNativeLeagueMock(leagueId: string, userId: string) {
         leagueSettings: { select: { draftOrderSlots: true } },
       },
     }),
-    prisma.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER, select: { teamCount: true, rounds: true, draftType: true, slotOrder: true } }),
+    prisma.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER, select: { teamCount: true, rounds: true, draftType: true, slotOrder: true, thirdRoundReversal: true, reversalRound: true } }),
     getDraftConfigForLeague(leagueId),
     getEffectiveLeagueRosterTemplate(leagueId),
   ])
@@ -86,13 +87,21 @@ export async function getNativeLeagueMock(leagueId: string, userId: string) {
   const scoring = (league.scoring ?? (league.sport === 'NFL' || league.sport === 'NCAAF' ? 'Standard' : 'Points')).toLowerCase()
   const scoringLabel = scoring.includes('half') ? 'Half PPR' : scoring.includes('ppr') ? 'PPR' : scoring.includes('categor') ? 'Categories' : scoring.includes('point') ? 'Points' : 'Standard'
   const draftType = draft?.draftType ?? config.draft_type
+  const roomDraftType = draftType === 'linear' || draftType === 'auction' ? draftType : 'snake'
+  // The league's reversal (3RR-7RR): the draft session's when one exists, else the saved settings.
+  // The mock room used to reverse every even round, so a 3RR league's mock had the wrong order from round 3.
+  const reversalRound = roomDraftType === 'snake'
+    ? reversalRoundFrom(draft
+      ? { reversalRound: draft.reversalRound, thirdRoundReversal: draft.thirdRoundReversal }
+      : { reversalRound: config.reversal_round ?? null, thirdRoundReversal: config.third_round_reversal })
+    : null
   return {
     status: 200,
     body: { league: {
       leagueId: league.id, platformLeagueId: league.platformLeagueId, leagueName: league.name,
       sport: normalizeToSupportedSport(league.sport), scoring: scoringLabel, isDynasty: league.isDynasty,
       teamCount, rounds: draft?.rounds ?? config.rounds,
-      draftType: draftType === 'linear' || draftType === 'auction' ? draftType : 'snake',
+      draftType: roomDraftType, reversalRound,
       superflex: roster.superflexSlotNames.length > 0, rosterSlots,
       managers, detectedUserSlot: managers.find(manager => manager.isUser)?.slot ?? 1,
       hasExplicitDraftOrder: Boolean(savedOrder),

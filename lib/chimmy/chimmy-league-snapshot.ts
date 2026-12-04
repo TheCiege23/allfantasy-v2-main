@@ -36,6 +36,10 @@ export type ChimmyLeagueSnapshot = {
   bestBallMode: boolean | null
   /** With `settings.best_ball`, a best ball Guilly league — its lineup sets itself too (decisionFormatGate). */
   guillotineMode?: boolean | null
+  /** Native Classic Best Ball's trade / waiver / free agent switches, read by `decisionFormatGate`. */
+  bbTradesEnabled?: boolean | null
+  bbWaiversEnabled?: boolean | null
+  bbFaEnabled?: boolean | null
 }
 
 /**
@@ -98,6 +102,10 @@ const SNAPSHOT_SELECT = {
   /* Same reasoning: a format fact, read on the query that already proved membership. */
   bestBallMode: true,
   guillotineMode: true,
+  // Native Classic Best Ball's own switches (lib/chimmy/decisionFormatGate.ts): trades / waivers off.
+  bbTradesEnabled: true,
+  bbWaiversEnabled: true,
+  bbFaEnabled: true,
 } as const
 
 /**

@@ -86,6 +86,10 @@ export type CampaignAttributionReport = {
   /** Each null when its denominator is 0, never 0 — a 0% would read as a real failure. */
   conversions: {
     visitorToSignup: number | null
+    /** Sign-up screens shown ÷ landing views — both gated beacons, so both floors (since 2026-12-03). */
+    landingToSignupStarted: number | null
+    /** Accounts created ÷ sign-up screens shown (since 2026-12-03). */
+    signupStartedToCompleted: number | null
     /** Accounts that confirmed their email ÷ accounts created (email sign-ups confirm; OAuth is born verified). */
     signupToEmailVerified: number | null
     /** Distinct users who started an import ÷ accounts created. */
@@ -112,6 +116,7 @@ export type CampaignAttributionReport = {
 /** Stages that have a real emitter today. Keep in sync with the emitters. */
 const IMPLEMENTED_EVENTS = [
   ACQUISITION.LANDING_VIEWED,
+  ACQUISITION.SIGNUP_STARTED,
   ACQUISITION.SIGNUP_COMPLETED,
   ACQUISITION.EMAIL_VERIFIED,
   ACQUISITION.IMPORT_STARTED,
@@ -127,7 +132,6 @@ const IMPLEMENTED_EVENTS = [
  */
 const UNIMPLEMENTED_STAGES: { stage: string; note: string }[] = [
   { stage: "start_clicked", note: "No emitter on the /start CTA." },
-  { stage: "signup_started", note: "No emitter; only completion is recorded." },
   { stage: "onboarding_started", note: "No emitter." },
   { stage: "onboarding_completed", note: "No emitter." },
   { stage: "returning_authenticated", note: "No emitter. attribution_linked is idempotent and is NOT a proxy." },
@@ -200,6 +204,7 @@ export async function getCampaignAttributionReport(
     unique_visitors: unknown
     events: unknown
     landing_views: unknown
+    signups_started: unknown
     signups: unknown
     email_verified: unknown
     imports_started: unknown
@@ -299,6 +304,7 @@ export async function getCampaignAttributionReport(
         unique_visitors: unknown
         events: unknown
         landing_views: unknown
+        signups_started: unknown
         signups: unknown
         email_verified: unknown
         imports_started: unknown
@@ -312,6 +318,7 @@ export async function getCampaignAttributionReport(
         COUNT(DISTINCT "sessionId")                                        AS unique_visitors,
         COUNT(*)                                                           AS events,
         COUNT(*) FILTER (WHERE event = ${ACQUISITION.LANDING_VIEWED})      AS landing_views,
+        COUNT(*) FILTER (WHERE event = ${ACQUISITION.SIGNUP_STARTED})      AS signups_started,
         COUNT(*) FILTER (WHERE event = ${ACQUISITION.SIGNUP_COMPLETED})    AS signups,
         COUNT(DISTINCT "userId") FILTER (WHERE event = ${ACQUISITION.EMAIL_VERIFIED})   AS email_verified,
         COUNT(DISTINCT "userId") FILTER (WHERE event = ${ACQUISITION.IMPORT_STARTED})   AS imports_started,
@@ -362,6 +369,7 @@ export async function getCampaignAttributionReport(
   const sampleSize = totals ? toNumber(totals.events) : 0
   const uniqueVisitors = totals ? toNumber(totals.unique_visitors) : 0
   const landingViews = totals ? toNumber(totals.landing_views) : 0
+  const signupsStarted = totals ? toNumber(totals.signups_started) : 0
   const signups = totals ? toNumber(totals.signups) : 0
   const emailVerified = totals ? toNumber(totals.email_verified) : 0
   const importsStarted = totals ? toNumber(totals.imports_started) : 0
@@ -397,6 +405,13 @@ export async function getCampaignAttributionReport(
       landingViews,
       "Client-fired, server-validated: requires the server-set anonymous id and is deduplicated to one per visitor per 30 minutes. A floor, not a census — ad-blockers can suppress it.",
       `AnalyticsEvent.${ACQUISITION.LANDING_VIEWED}`,
+    ),
+    countMetric(
+      "signup_started",
+      "Sign-up screens shown",
+      signupsStarted,
+      "The sign-up screen (/signup, or the app's sign-up screen) shown in a real browser. Gated like landing views: needs the server-set anonymous id, one per visitor per 30 minutes. A floor, not a census. Emitted since 2026-12-03; Google/Apple taps on a league invite page skip this screen.",
+      `AnalyticsEvent.${ACQUISITION.SIGNUP_STARTED}`,
     ),
     countMetric(
       "dashboard_activated",
@@ -476,6 +491,8 @@ export async function getCampaignAttributionReport(
     attributionGrouping: "first_touch",
     conversions: {
       visitorToSignup: rate(signups, uniqueVisitors),
+      landingToSignupStarted: rate(signupsStarted, landingViews),
+      signupStartedToCompleted: rate(signups, signupsStarted),
       signupToEmailVerified: rate(emailVerified, signups),
       signupToImportStarted: rate(importsStarted, signups),
       importStartedToCompleted: rate(importsCompleted, importsStarted),
@@ -484,6 +501,7 @@ export async function getCampaignAttributionReport(
     },
     stageInventory: [
       { stage: ACQUISITION.LANDING_VIEWED, status: "confirmed", note: "Client beacon, server-validated + deduplicated (30 min)." },
+      { stage: ACQUISITION.SIGNUP_STARTED, status: "confirmed", note: "Client beacon from the sign-up screen, server-validated + deduplicated (30 min), since 2026-12-03." },
       { stage: ACQUISITION.SIGNUP_COMPLETED, status: "confirmed", note: "Emitted at both email and OAuth signup paths." },
       { stage: ACQUISITION.EMAIL_VERIFIED, status: "confirmed", note: "Emitted on the first confirmation of an account's email (/verify/email), since 2026-11-15." },
       { stage: ACQUISITION.IMPORT_STARTED, status: "confirmed", note: "Emitted by import discover and preview on an accepted request, since 2026-11-15. Counted per distinct user." },

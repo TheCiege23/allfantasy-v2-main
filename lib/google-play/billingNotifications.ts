@@ -5,6 +5,19 @@ import { PlayBillingError, purchaseHash, validatePurchaseToken } from "./billing
 import { prisma } from "@/lib/prisma"
 import { reverseVoidedPlayPack, syncGooglePlayPurchase, refreshStoredGooglePlayPurchase } from "./billingPurchases"
 import { onPartnerPlayVoided } from "@/lib/partner-codes/storeLedger"
+import { notifySupportOfSubscription, planNameForSku, type SubscriptionAlertKind } from "@/lib/notifications/supportAlerts"
+
+/**
+ * Google Play RTDN subscription types that earn a support@ email
+ * (developer.android.com/google/play/billing/rtdn-reference). Renewals and holds do not.
+ */
+const PLAY_ALERT_KIND: Record<number, SubscriptionAlertKind> = {
+  4: "started", // SUBSCRIPTION_PURCHASED
+  3: "cancel_requested", // SUBSCRIPTION_CANCELED
+  7: "resumed", // SUBSCRIPTION_RESTARTED
+  13: "ended", // SUBSCRIPTION_EXPIRED
+  12: "refunded", // SUBSCRIPTION_REVOKED
+}
 
 const googleKeys = createRemoteJWKSet(new URL("https://www.googleapis.com/oauth2/v3/certs"))
 export async function authenticatePlayPush(request: Request) {
@@ -31,6 +44,18 @@ export async function applyPlayNotification(body: unknown) {
     const row = await prisma.googlePlayPurchase.findUnique({ where: { tokenHash: purchaseHash(token) } })
     // For an unclaimed subscription, the initial verification/restore will fetch current state.
     if (row) await refreshStoredGooglePlayPurchase(row.tokenHash)
+    // Only reached once the notification is applied; Pub/Sub retries a failed one, which mails then.
+    const kind = PLAY_ALERT_KIND[Number(event.subscriptionNotification.notificationType)]
+    if (kind) {
+      const productId = row?.productId ?? (typeof event.subscriptionNotification.subscriptionId === "string" ? event.subscriptionNotification.subscriptionId : null)
+      void notifySupportOfSubscription({
+        kind,
+        store: "google_play",
+        userId: row?.ownerId ?? null,
+        plan: planNameForSku(row?.sku ?? productId),
+        reference: row?.orderId ?? null,
+      })
+    }
     return
   }
   if (event.oneTimeProductNotification) {

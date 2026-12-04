@@ -17,6 +17,7 @@ import { claimsToPanelRecommendations } from "@/lib/decision-os/waiver/panelReco
 import { loadWaiverCalibrationForLeague } from "@/lib/decision-os/waiver/calibrationStore"
 import { prisma } from "@/lib/prisma"
 import { schedulePanelWaiverAdvice } from "@/lib/chimmy-advice/panelWaiverAdvice"
+import { chimmyHelperOffResponse } from '@/lib/league/chimmyHelperSwitches'
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -133,6 +134,9 @@ export async function POST(request: Request) {
     const facts = await loadWorldFacts(userId, leagueId)
     emitFeedOutcomes("waiver", drainOutcomes())
     if (!facts) return empty(["roster_not_found"])
+    // The commissioner's "waiver suggestions" switch, checked once the caller is known to have a team here.
+    const helperOff = await chimmyHelperOffResponse(leagueId, 'waiver')
+    if (helperOff) return helperOff
 
     const context = {
       waiverType: facts.settings.normalizedWaiverType || facts.settings.waiverType || "unknown",

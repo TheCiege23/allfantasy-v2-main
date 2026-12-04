@@ -15,6 +15,7 @@ import { resolveLeagueConceptIntroKey } from '@/lib/league-media/leagueTypeMedia
 import { ODD_TEAM_MEDIAN_LEAGUE_TYPES, isOddTeamCount } from '@/lib/league/oddTeamLeagues'
 import { readExtraMatchupSettings } from '@/lib/redraft/oddTeamExtraMatchupRules'
 import { copyLeagueAvailable, readCopyLeague } from '@/lib/league/copyLeague'
+import { keeperCostOption, resolveKeeperRules } from '@/lib/keeper/keeperRules'
 import { describeByePlan, isNaturalByePlan, naturalByePlan, parseStoredByePlan } from '@/lib/playoff-brackets/byePlan'
 import { maxPlayoffStartWeekForSport } from '@/lib/redraft/regularSeasonCap'
 import { defaultDailyWaiverSchedule, readDailyWaiverScheduleFromSettings, type DailyWaiverSchedule } from '@/lib/waivers/dailyWaiverSchedule'
@@ -208,6 +209,16 @@ function hoursEdit(field: string, current: number | null): HubRowEdit {
     choices: choicesWith(current, HOUR_CHOICES.map((h) => ({ value: h, label: hoursText(h) ?? String(h) })), (v) => hoursText(Number(v)) ?? String(v)),
   }
 }
+/**
+ * The latest week the hub offers for "Playoffs Start". The NFL plays 18 weeks, so a list running to week 25
+ * offered eight weeks that do not exist; the last possible start is week 17 (a one-week final in week 18).
+ * Other sports keep the cap the save route enforces.
+ */
+function hubMaxPlayoffStartWeek(sport: unknown): number {
+  const cap = maxPlayoffStartWeekForSport(sport)
+  return String(sport ?? '').trim().toUpperCase() === 'NFL' ? Math.min(cap, 17) : cap
+}
+
 function rangeEdit(field: string, current: number | null, from: number, to: number, label: (n: number) => string, extra: HubRowChoice[] = []): HubRowEdit {
   const choices: HubRowChoice[] = [...extra]
   for (let n = from; n <= to; n += 1) choices.push({ value: n, label: label(n) })
@@ -434,7 +445,7 @@ export function buildGeneralGroups(p: HubSettingsPayload, kind: HubKind): HubGro
   }
 
   const deadline = num(l.tradeDeadlineWeek)
-  const lastWeek = Math.max(1, (num(l.playoffStartWeek) ?? maxPlayoffStartWeekForSport(l.sport)) - 1)
+  const lastWeek = Math.max(1, (num(l.playoffStartWeek) ?? hubMaxPlayoffStartWeek(l.sport)) - 1)
   const reviewHours = num(l.tradeReviewHours)
   const trade: HubRow[] = [
     {
@@ -494,9 +505,8 @@ export function buildGeneralGroups(p: HubSettingsPayload, kind: HubKind): HubGro
          * draft, and adds and claims are closed until the draft completes whatever the column says
          * (lib/waiver-wire/season-phase-policy.ts, pre_draft_locked). Every format that carries rosters over keeps it.
          */
-        ...(kind === 'redraft'
-          ? []
-          : [{ key: 'preDraft', label: 'Allow Pre-Draft Moves', value: yesNo(l.allowPreDraftMoves), toggle: bool(l.allowPreDraftMoves) == null ? undefined : { field: 'allowPreDraftMoves', on: l.allowPreDraftMoves === true } }]),
+        // "Allow Pre-Draft Moves" is gone for every format (2026-12-02): it saved, and nothing obeyed it. The
+        // waiver policy refuses a claim before the draft whatever the switch said.
         { key: 'lockAll', label: 'Lock All Roster Moves', value: yesNo(l.lockAllMoves), toggle: bool(l.lockAllMoves) == null ? undefined : { field: 'lockAllMoves', on: l.lockAllMoves === true } },
       ]
 
@@ -527,7 +537,7 @@ export function buildGeneralGroups(p: HubSettingsPayload, kind: HubKind): HubGro
             key: 'playoffStart',
             label: 'Playoffs Start',
             value: playoffStart != null ? `Week ${playoffStart}` : DASH,
-            edit: rangeEdit('playoffStartWeek', playoffStart, 2, maxPlayoffStartWeekForSport(l.sport), (n) => `Week ${n}`),
+            edit: rangeEdit('playoffStartWeek', playoffStart, 2, hubMaxPlayoffStartWeek(l.sport), (n) => `Week ${n}`),
           },
           {
             key: 'perRound',
@@ -564,7 +574,7 @@ export function buildGeneralGroups(p: HubSettingsPayload, kind: HubKind): HubGro
       { key: 'timezone', label: 'League Time Zone', description: 'Draft time, waiver runs and locks all use it', value: tz ? timezoneLabel(tz) : DASH, edit: { field: 'timezone', current: tz, choices: choicesWith(tz, LEAGUE_TIMEZONE_CHOICES, timezoneLabel) } },
     ]
     if (l.medianGame != null) misc.push({ key: 'median', label: 'Extra Game Each Week vs League Median', description: 'Every team also plays the weekly median score', value: yesNo(l.medianGame), toggle: { field: 'medianGame', on: l.medianGame === true } })
-    if (bool(l.overrideInviteCapacity) != null) misc.push({ key: 'inviteCap', label: 'Override League Invite Capacity', description: 'Let more people accept invites than there are open teams', value: yesNo(l.overrideInviteCapacity), toggle: { field: 'overrideInviteCapacity', on: l.overrideInviteCapacity === true } })
+    // "Override League Invite Capacity" is gone (2026-12-02): it saved, and a full league still refused every join.
     if (bool(l.disableInviteLinks) != null) misc.push({ key: 'inviteLinks', label: 'Disable League Invite Links', description: 'Only people you invite by name can join', value: yesNo(l.disableInviteLinks), toggle: { field: 'disableInviteLinks', on: l.disableInviteLinks === true } })
     groups.push({ key: 'misc', label: 'Miscellaneous', rows: misc })
   }
@@ -612,7 +622,8 @@ export function buildWaiverGroups(p: HubSettingsPayload, kind: HubKind): HubGrou
     // league's schedule whatever it says — so it only ever described a rule that did not exist.
     { key: 'hours', label: 'Time on Waivers After Drop', value: hoursText(num(l.waiverHours)), edit: hoursEdit('waiverHours', num(l.waiverHours)) },
   )
-  if (kind === 'guillotine') left.push({ key: 'chopped', label: 'Chopped Rosters', value: 'Released at the next waiver run' })
+  // Said as the league's own rule, never as a fixed answer: a league can release chopped players right away.
+  if (kind === 'guillotine') left.push({ key: 'chopped', label: 'Chopped Rosters', value: 'Set in Guilly Rules' })
   if (kind === 'big_brother') left.push({ key: 'evicted', label: 'Evicted Rosters', value: 'Released at the next waiver run' })
 
   const custom = bool(l.customDailyWaivers)
@@ -705,10 +716,10 @@ export function buildTypeRuleGroups(p: HubSettingsPayload, kind: HubKind): HubGr
       rows: [
         { key: 'count', label: 'Max Keepers', value: num(l.keeperCount) != null ? `${l.keeperCount} per team` : DASH },
         { key: 'years', label: 'Max Years Kept', value: num(l.keeperMaxYears) != null ? String(l.keeperMaxYears) : DASH },
-        { key: 'cost', label: 'Cost System', value: str(l.keeperCostSystem) ? humanize(String(l.keeperCostSystem)) : DASH },
+        { key: 'cost', label: 'Keeper Cost', value: keeperCostRowValue(l) },
         // The round shift is said once, in words, by the AllFantasy options' "Keeper cost" row (buildAfOptions).
         { key: 'waiver', label: 'Waiver Pickups Keepable', value: yesNo(l.keeperWaiverAllowed) },
-        { key: 'conflict', label: 'Conflicts', value: str(l.keeperConflictRule) ? humanize(String(l.keeperConflictRule)) : DASH },
+        { key: 'conflict', label: 'Two In One Round', value: keeperTieRowValue(l) },
         { key: 'missed', label: 'Missed Deadline', value: str(l.keeperMissedDeadlineRule) ? humanize(String(l.keeperMissedDeadlineRule)) : DASH },
         { key: 'deadline', label: 'Selection Deadline', value: formatDate(l.keeperSelectionDeadline) },
       ],
@@ -716,6 +727,11 @@ export function buildTypeRuleGroups(p: HubSettingsPayload, kind: HubKind): HubGr
   }
   const setup = conceptSetupRows(p.settingsSnapshot)
   if (setup.length) groups.push({ key: 'concept', label: 'Format Setup', rows: setup })
+  // A Guilly league always gets its rules card. It showed only when the league carried a concept snapshot, which
+  // creation never writes for Guilly, so League Setup had no way to the chop rules at all.
+  if (kind === 'guillotine' && !groups.length) {
+    groups.push({ key: 'chop', label: 'The Chop', rows: [{ key: 'chopRules', label: 'Chop timing, tiebreak, released rosters and FAAB', value: 'Tap Edit' }] })
+  }
   return groups
 }
 
@@ -769,6 +785,27 @@ function nextPowerOfTwo(n: number): number {
   let p = 1
   while (p < n) p *= 2
   return p
+}
+
+/** The league's keeper cost as one of the three options (lib/keeper/keeperRules.ts); an older stored cost reads as before. */
+function keeperCostRowValue(l: Record<string, unknown>): string | null {
+  const system = str(l.keeperCostSystem)
+  const option = keeperCostOption({ keeperCostSystem: system ?? null, keeperRoundPenalty: num(l.keeperRoundPenalty) })
+  if (option) return option === 'same' ? 'Same round' : option === 'earlier' ? 'One round earlier' : 'One round later'
+  if (system === 'auction_value') return 'Auction price'
+  return system ? humanize(system) : DASH
+}
+
+/** Which way the second keeper moves, as the league actually runs it. */
+function keeperTieRowValue(l: Record<string, unknown>): string | null {
+  const system = str(l.keeperCostSystem)
+  if (system === 'auction_value' || system === 'free') return DASH
+  const rule = resolveKeeperRules({
+    keeperCostSystem: system ?? null,
+    keeperRoundPenalty: num(l.keeperRoundPenalty),
+    keeperConflictRule: str(l.keeperConflictRule) ?? null,
+  }).sameRoundRule
+  return rule === 'lose_round_before' ? 'One moves a round earlier' : rule === 'lose_round_after' ? 'One moves a round later' : 'Not allowed'
 }
 
 function keeperShiftText(n: number): string {

@@ -317,10 +317,12 @@ export function ResponsiveNavSystem({
       <div className={isAuthenticated && !hideHeader ? "pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-0" : undefined}>{children}</div>
       {isAuthenticated ? (
         <>
-          {/* Keyboard shortcuts only — `hidden lg:block` keeps it off phones, where
-              there is no "/" or Ctrl/Cmd+Shift+K to press. */}
+          {/* Keyboard shortcuts only, so only where there is a mouse and, by implication, a keyboard:
+              width alone put it on an iPad in landscape, which has neither "/" nor Ctrl/Cmd+Shift+K.
+              bottom-44 (176px) clears the support button's top edge (bottom-24 + 48px = 144px), which
+              covered this card on PC. */}
           {showShortcutHint && !suppressShortcutHintOnLaunchSurface ? (
-            <div className="fixed bottom-[8.2rem] right-4 z-40 hidden w-[13.5rem] rounded-lg border border-white/15 bg-slate-900/95 px-3 py-2 text-xs text-white shadow-2xl lg:bottom-20 lg:right-6 lg:block">
+            <div className="fixed bottom-[8.2rem] right-4 z-40 hidden w-[13.5rem] rounded-lg border border-white/15 bg-slate-900/95 px-3 py-2 text-xs text-white shadow-2xl lg:bottom-44 lg:right-6 [@media(hover:hover)_and_(pointer:fine)]:lg:block">
               <p className="font-semibold text-white/90">Chimmy shortcuts</p>
               <p className="mt-1 text-white/70">Press <span className="rounded border border-white/20 px-1 py-0.5">/</span> or <span className="rounded border border-white/20 px-1 py-0.5">Ctrl/Cmd+Shift+K</span></p>
               <button
@@ -333,7 +335,7 @@ export function ResponsiveNavSystem({
                     // Ignore storage failures.
                   }
                 }}
-                className="mt-2 text-[11px] font-medium text-cyan-300 hover:text-cyan-200"
+                className="mt-1 inline-flex min-h-6 items-center text-xs font-medium text-cyan-300 hover:text-cyan-200"
               >
                 Dismiss
               </button>

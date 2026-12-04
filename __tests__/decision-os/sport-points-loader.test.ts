@@ -264,9 +264,13 @@ describe('loadSportPointsBase', () => {
     const grade = createSportPointsGrader({ sport: 'NBA', league }, {
       loadBase: args => loadSportPointsBase({ ...args, now: NOW }),
     })
-    expect(await grade!.grade([], [])).toMatchObject({ graded: false, reason: expect.stringContaining('c2c league') })
-    expect(await loadSportPointsBase({ sport: 'NBA', league: { ...league, platform: 'sleeper' }, now: NOW, projectionOnly: true }))
-      .toMatchObject({ ok: false, reason: expect.stringContaining('c2c league') })
+    // Changed 2026-12-02: an imported C2C league is no longer refused as "this season only" (owner: grades must
+    // exist for native and imported leagues). An empty deal still has nothing to grade.
+    const empty = await grade!.grade([], [])
+    expect(empty.graded).toBe(false)
+    expect(empty.graded ? '' : empty.reason).not.toMatch(/c2c league|count this season only/)
+    const sleeper = await loadSportPointsBase({ sport: 'NBA', league: { ...league, platform: 'sleeper' }, now: NOW, projectionOnly: true })
+    expect(sleeper.ok ? '' : sleeper.reason).not.toMatch(/c2c league|count this season only/)
   })
 
   it('reads Fantrax college Campus-to-Canton projections from completed games without enabling trade grades', async () => {
@@ -286,9 +290,9 @@ describe('loadSportPointsBase', () => {
     if (!result.ok) throw new Error(result.reason)
     expect(result.ctx.rosterIndex?.get('ft-campus')).toMatchObject({ id: 'college-player', perGame: 48, sampleGames: 10 })
     expect(result.ctx.replacementByPosition.size).toBe(0)
-    expect(await loadSportPointsBase({ sport: 'NCAAB', league, now })).toMatchObject({
-      ok: false, reason: expect.stringContaining('c2c league'),
-    })
+    // Changed 2026-12-02: college basketball C2C is no longer refused as "this season only".
+    const graded = await loadSportPointsBase({ sport: 'NCAAB', league, now })
+    expect(graded.ok ? '' : graded.reason).not.toMatch(/c2c league|count this season only/)
   })
 
   it('loads an NBA dynasty league with each player’s age and the next rookie draft', async () => {

@@ -27,7 +27,7 @@ import {
 } from "@/lib/sports-reporting/SportsOperatingSystemReadinessService"
 import { probeAiProviders } from "@/lib/admin-dashboard/aiProviderEntitlementProbe"
 import {
-  getSportsIdentityHealthSnapshot,
+  readPersistedSportsIdentityHealthSnapshot,
   type SportsIdentityHealthSnapshot,
 } from "@/lib/sports-reporting/SportsIdentityHealthService"
 import {
@@ -825,7 +825,8 @@ export async function getAdminCommandCenterMetrics(searchQuery = ""): Promise<Ad
     getAdminPerSportDataReliabilityRows(),
     getAdminProductionReadiness(),
     getEmailCenterStatus(),
-    getSportsIdentityHealthSnapshot(),
+    // The STORED audit, written by the worker. Never run the audit here: see SportsIdentityHealthService.
+    readPersistedSportsIdentityHealthSnapshot(),
     getProviderTeamReconciliationSummaries().catch(() => ({ summaries: [], totalProblems: 0, generatedAt: new Date().toISOString() })),
     prisma.analyticsEvent.count({ where: { createdAt: { gte: today } } }),
     prisma.analyticsEvent.count({ where: { createdAt: { gte: sevenDaysAgo } } }),

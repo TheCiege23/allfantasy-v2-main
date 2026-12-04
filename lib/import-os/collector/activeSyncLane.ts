@@ -3,6 +3,7 @@ import { isInSeason, resolveSeasonState } from '@/lib/import-os/season'
 import { enumerateConnectedLeagues } from './enumerate'
 import { GAME_DAY_REFRESH_TARGET_MINUTES, isNflGameDayWindow } from './gameDayWindow'
 import { isInLeagueGoneBackoff } from './leagueGone'
+import { isAwaitingCredentialState } from './credentialSkip'
 import { runDueLeagues, type RunDueResult } from './runDueSleeperLeagues'
 import { SYNCABLE_PROVIDERS, type LeagueSyncConnection } from './types'
 
@@ -141,6 +142,8 @@ export async function selectActiveSyncConnections(input?: {
    * decline it. See ./leagueGone.
    */
   const goneBackoff = new Set(states.filter((row) => isInLeagueGoneBackoff(row, now)).map((row) => row.runKey))
+  /* Declined by a database read every tick, so it goes last rather than first. See ./credentialSkip. */
+  const awaitingCredential = new Set(states.filter((row) => isAwaitingCredentialState(row)).map((row) => row.runKey))
   const viewedAt = new Map<string, number>()
   for (const row of leagueRows) {
     const key = `${String(row.platform).toLowerCase()}:${row.platformLeagueId}:${row.season}:${ACTIVE_LANE_SUFFIX}`
@@ -165,8 +168,10 @@ export async function selectActiveSyncConnections(input?: {
         index,
         attemptedAt: attemptedAt.get(connection.runKey) ?? null,
         viewedAt: viewedAt.get(connection.runKey) ?? 0,
+        last: awaitingCredential.has(connection.runKey),
       }))
       .sort((a, b) => {
+        if (a.last !== b.last) return a.last ? 1 : -1
         // Hard freshness deadline outranks recently viewed accounts. Otherwise
         // a busy account can occupy every slot and starve the rest indefinitely.
         const overdue = (at: number | null) => at === null || now.getTime() - at >= ACTIVE_SYNC_CADENCE_MINUTES * 60_000

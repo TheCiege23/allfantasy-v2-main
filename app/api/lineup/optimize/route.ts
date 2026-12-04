@@ -19,6 +19,7 @@ import {
   loadUserLineupPreferenceProfile,
   mergeLearnedWithRequestPreferences,
 } from '@/lib/lineup-preference-learning/persistence'
+import { chimmyHelperOffResponse } from '@/lib/league/chimmyHelperSwitches'
 
 export const dynamic = 'force-dynamic'
 
@@ -142,6 +143,8 @@ export async function POST(req: Request) {
     } catch {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
+    const helperOff = await chimmyHelperOffResponse(body.leagueId, 'lineup')
+    if (helperOff) return helperOff
   }
 
   const premiumPlayers = normalizePremiumPlayers(body)

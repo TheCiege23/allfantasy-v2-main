@@ -8,6 +8,7 @@ import { getAICoachResponse, normalizeAdviceType } from '@/lib/ai-coach';
 import { isSportsDataEnabled } from '@/lib/sports-evidence/gates';
 import { CertifiedIntelligenceIntegrationService } from '@/lib/sports-evidence/intelligenceIntegration';
 import { requireFeatureEntitlement } from '@/lib/subscription/entitlement-middleware'
+import { chimmyHelperOffResponse } from '@/lib/league/chimmyHelperSwitches'
 
 export const dynamic = 'force-dynamic';
 
@@ -86,6 +87,12 @@ export async function POST(req: Request) {
     } catch {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
+    // Each kind of advice follows its own commissioner switch; start/sit and lineup share one.
+    const helperOff = await chimmyHelperOffResponse(
+      body.leagueId,
+      type === 'waiver' ? 'waiver' : type === 'trade' ? 'trade' : type === 'draft' ? 'draft' : 'lineup',
+    );
+    if (helperOff) return helperOff;
   }
 
   try {

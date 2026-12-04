@@ -410,6 +410,25 @@ export function buildAllFantasyProjection(input: AllFantasyProjectionInput): All
   }
 }
 
+/**
+ * The engine's own floor ratio for a position — the fraction of the weekly projection `buildAllFantasyProjection`
+ * calls the floor at high confidence (POSITION_RANGE above; anything it does not list gets the same 0.58 default).
+ * Exported for Guilly's Safe lineup (lib/guillotine/safeLineup.ts, 2026-12-03), so its volatility penalty is this
+ * table rather than a second copy of it.
+ */
+export function positionFloorRatio(position: string | null | undefined): number {
+  const key = String(position ?? '').trim().toUpperCase()
+  return (POSITION_RANGE[key] ?? { floor: 0.58 }).floor
+}
+
+/**
+ * The engine's weekly availability multiplier for an injury designation (1 healthy, 0.94 probable, 0.78 questionable,
+ * 0.35 doubtful, 0 out — `injuryProfile` above). Exported for the Safe lineup, for the same reason.
+ */
+export function injuryWeeklyMultiplier(status: string | null | undefined): number {
+  return injuryProfile(status).weeklyMultiplier
+}
+
 export function hasProjectionSignal(projection: AllFantasyProjection): boolean {
   return projection.source !== 'missing' && projection.weeklyProjection != null
 }

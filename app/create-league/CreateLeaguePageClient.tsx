@@ -15,12 +15,14 @@ export function CreateLeaguePageClient({
   importedLeagues,
   fromDemo,
   requestedFormat,
+  startInWizard,
 }: {
   userId: string
   importTemplate?: CreateLeagueV2State
   importedLeagues?: ImportedLeagueSummary[]
   fromDemo?: boolean
   requestedFormat?: RequestableFormat
+  startInWizard?: boolean
 }) {
-  return <CreateLeagueV2Client userId={userId} importTemplate={importTemplate} importedLeagues={importedLeagues} fromDemo={fromDemo} requestedFormat={requestedFormat} />
+  return <CreateLeagueV2Client userId={userId} importTemplate={importTemplate} importedLeagues={importedLeagues} fromDemo={fromDemo} requestedFormat={requestedFormat} startInWizard={startInWizard} />
 }

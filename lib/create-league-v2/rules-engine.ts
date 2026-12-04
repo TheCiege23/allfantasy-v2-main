@@ -32,10 +32,10 @@ import { UNIVERSAL_CREATE_TEAM_COUNTS } from '@/lib/create-league-v2/simple-crea
 import { isSurvivorCreationSportAvailable } from '@/lib/survivor/survivorCreationAvailability'
 import { survivorTribeCountOptions } from '@/lib/league-creation-wizard/sport-team-limits'
 import { buildSurvivorFullSeasonPlan } from '@/lib/survivor/survivorFullSeasonPlan'
-import { isSurvivorPlanSport } from '@/lib/survivor/survivorPlanCalendar'
+import { isSurvivorPlanSport, planRegularSeasonLastDay } from '@/lib/survivor/survivorPlanCalendar'
 import { normalizeSurvivorFoundationSettings } from '@/lib/survivor/survivorSettings'
 import { readSurvivorLateSeasonSettings } from '@/lib/survivor/lateSeasonSettings'
-import { resolveLeagueCreationSeason } from '@/lib/season-week/leagueCreationSeason'
+import { nextSeasonOpensOn, resolveLeagueCreationSeason } from '@/lib/season-week/leagueCreationSeason'
 import { SG_CREATE_DEFAULT_TEAMS } from '@/lib/survivor-guillotine/createFit'
 
 // ── Sport filtering ─────────────────────────────────────────────────
@@ -127,11 +127,17 @@ const BIG_BROTHER_SIZES = [12, 14, 16, 18] as const
  */
 function survivorCastSizesThatFitNow(sport: SupportedSport, sizes: readonly number[]): number[] {
   if (!isSurvivorPlanSport(sport)) return [...sizes]
+  const fits = survivorCastSizesThatFitAt(sport, sizes, new Date())
+  return fits.length > 0 ? fits : [...sizes]
+}
+
+/** The cast sizes a Survivor league created at `now` (and drafted then) could finish. Empty when none can. */
+function survivorCastSizesThatFitAt(sport: SupportedSport, sizes: readonly number[], now: Date): number[] {
+  if (!isSurvivorPlanSport(sport)) return [...sizes]
   const exile = normalizeSurvivorFoundationSettings({})
   const finalistCount = readSurvivorLateSeasonSettings({}).finalistCount
-  const season = resolveLeagueCreationSeason(sport)
-  const now = new Date()
-  const fits = sizes.filter((castSize) => {
+  const season = resolveLeagueCreationSeason(sport, now)
+  return sizes.filter((castSize) => {
     try {
       buildSurvivorFullSeasonPlan({ sport, season, castSize, now, exileEnabled: exile.exileIslandEnabled, finalistCount })
       return true
@@ -139,7 +145,51 @@ function survivorCastSizesThatFitNow(sport: SupportedSport, sizes: readonly numb
       return false
     }
   })
-  return fits.length > 0 ? fits : [...sizes]
+}
+
+function survivorListedCastSizes(sport: SupportedSport): readonly number[] {
+  const seeded = getClientLeagueCreateOptionsCatalog()?.teamCountOptionsByConceptSport?.survivor?.[sport]
+  return Array.isArray(seeded) && seeded.length > 0 ? seeded : SURVIVOR_CREATE_CAST_SIZES
+}
+
+export type FormatSeasonAvailability =
+  | { available: true }
+  /**
+   * `backOn`: the Eastern day (YYYY-MM-DD) it can be created again, or null when that is not known yet.
+   * `backForSeason`: the season it comes back for — always known, so there is always something to say.
+   */
+  | { available: false; backOn: string | null; backForSeason: number }
+
+/**
+ * Whether a format can be created for `sport` right now, or must wait for next season.
+ *
+ * ⚠ ONE RULEBOOK. A format is unavailable only where the rules that would refuse it at create already
+ * say so — never a new rule here. Today that is Survivor alone: a cast needs a full season of votes
+ * (`buildSurvivorFullSeasonPlan`, the check the wizard and `validateCreateLeague` run), so when no
+ * listed cast size fits, Survivor cannot be created until the next season. Guillotine is NOT here on
+ * purpose: by the owner's late-start rule (lib/guillotine/lateStartSeatMath.ts) it can start any week
+ * with fewer seats. Big Brother and Zombie have no season-length rule to read.
+ *
+ * `backOn` is the day new leagues roll to the next season (`nextSeasonOpensOn`), and only when a cast
+ * fits on that day — next season's calendar may not be verified yet, and a date that would still
+ * refuse is not a date to promise.
+ */
+export function getFormatSeasonAvailability(
+  sport: SupportedSport,
+  leagueType: LeagueTypeId,
+  now: Date = new Date(),
+): FormatSeasonAvailability {
+  if (leagueType !== 'survivor' || !isSurvivorPlanSport(sport)) return { available: true }
+  const sizes = survivorListedCastSizes(sport)
+  if (survivorCastSizesThatFitAt(sport, sizes, now).length > 0) return { available: true }
+  const season = resolveLeagueCreationSeason(sport, now)
+  // New leagues already join a season whose calendar is not verified (December's NFL leagues join
+  // next September's season): it is back for THAT season. Otherwise this one is too far along.
+  const backForSeason = planRegularSeasonLastDay(sport, season) == null ? season : season + 1
+  const rollover = nextSeasonOpensOn(sport, now)
+  // Noon Eastern on the rollover day: after midnight in New York whatever the offset.
+  const fitsThen = rollover != null && survivorCastSizesThatFitAt(sport, sizes, new Date(`${rollover}T17:00:00Z`)).length > 0
+  return { available: false, backOn: fitsThen ? rollover : null, backForSeason }
 }
 
 export function getTeamCountOptions(

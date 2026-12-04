@@ -44,6 +44,7 @@ import {
 } from '@/lib/live-draft-engine/draftQueueAiReorder'
 import { EntitlementResolver } from '@/lib/subscription/EntitlementResolver'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
+import { chimmyHelperOffResponse } from '@/lib/league/chimmyHelperSwitches'
 
 export const dynamic = 'force-dynamic'
 
@@ -60,6 +61,8 @@ export async function POST(
 
   const allowed = await canAccessLeagueDraft(leagueId, userId)
   if (!allowed) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  const helperOff = await chimmyHelperOffResponse(leagueId, 'draft')
+  if (helperOff) return helperOff
 
   const body = await req.json().catch(() => ({}))
   const uiSettings = await getDraftUISettingsForLeague(leagueId)

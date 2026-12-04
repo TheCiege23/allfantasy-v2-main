@@ -7,7 +7,15 @@
  *   - A pick for any later season is refused with `future_picks_not_allowed_in_redraft`.
  *   - A pick already made is refused with `redraft_pick_already_used`.
  *   - Once the draft completes there is nothing left to trade (`redraft_no_draft_picks_available`).
- * Dynasty, devy, C2C, salary-cap and keeper leagues are untouched: they keep `nativeFuturePicks.ts`.
+ * Salary-cap leagues are untouched.
+ *
+ * KEEPER leagues trade the same way (owner, 2026-12-02; `isCurrentDraftPickLeague`): this season's
+ * draft only. A pick that holds a keeper is not in the book and is refused by name.
+ *
+ * DYNASTY, DEVY AND C2C leagues keep `nativeFuturePicks.ts` for FUTURE seasons, and since 2026-12-02 also
+ * read this book for the draft that is OPEN: once a rookie (or startup) draft exists, its picks left
+ * the future inventory (the horizon moves on) and could be traded only in the draft room, and only
+ * once the draft was in progress. They now trade here from the moment the draft is created.
  *
  * ⚠ ONE OWNERSHIP MODEL, THE DRAFT ROOM'S. A current-draft pick is identified exactly the way the
  * draft room resolves an owner — `(round, originalRosterId)` against `DraftSession.slotOrder`, with
@@ -28,7 +36,8 @@ import { resolvePickOwner } from '@/lib/live-draft-engine/PickOwnershipResolver'
 import { resolveOverallForRoundSlot } from '@/lib/live-draft-engine/draftPickTradeInventory'
 import { isDraftPickRowEmpty } from '@/lib/live-draft-engine/draftPickEmpty'
 import type { SlotOrderEntry, TradedPickRecord } from '@/lib/live-draft-engine/types'
-import { isRedraftPickLeague } from '@/lib/league/keeper-policy'
+import { isCurrentDraftPickLeague, isRedraftPickLeague } from '@/lib/league/keeper-policy'
+import { isDynastyFamilyLeague } from '@/lib/redraft/offseason/dynastyFamily'
 import { seasonSetupBlocked } from '@/lib/tournament/seasonNativeContract'
 import { recordArchiveEvent } from '@/lib/draft-archive/events'
 import { parseInventoryPickId } from './nativeFuturePicks'
@@ -38,10 +47,19 @@ type Db = Prisma.TransactionClient
 export const FUTURE_PICKS_NOT_ALLOWED_IN_REDRAFT = 'future_picks_not_allowed_in_redraft'
 export const REDRAFT_PICK_ALREADY_USED = 'redraft_pick_already_used'
 export const REDRAFT_NO_DRAFT_PICKS = 'redraft_no_draft_picks_available'
+export const DRAFT_PICK_HOLDS_KEEPER = 'draft_pick_holds_keeper'
+export const DRAFT_PICK_HOLDS_KEEPER_REASON = 'That pick holds a keeper, so it cannot be traded.'
 const REDRAFT_PICK_RECEIVER_NOT_IN_DRAFT = 'redraft_pick_receiver_not_in_draft'
 
 export const FUTURE_PICKS_REDRAFT_REASON =
   'Future draft picks cannot be traded in a redraft league. Only picks in this season’s draft can be traded.'
+export const FUTURE_PICKS_KEEPER_REASON =
+  'Future draft picks cannot be traded in a keeper league. Only picks in this season’s draft can be traded.'
+
+/** The "no future picks" sentence for a league that trades only its current draft's picks. */
+export function futurePicksReasonFor(league: { leagueType?: string | null }): string {
+  return String(league.leagueType ?? '').trim().toLowerCase() === 'keeper' ? FUTURE_PICKS_KEEPER_REASON : FUTURE_PICKS_REDRAFT_REASON
+}
 
 /** A refusal that keeps its machine-readable code all the way to the route's JSON. */
 export class CodedTradeError extends Error {
@@ -52,7 +70,7 @@ export class CodedTradeError extends Error {
 }
 
 /** Lives in `lib/league/keeper-policy.ts` (no prisma) so client code can share it; re-exported for the trade engine. */
-export { isRedraftPickLeague }
+export { isRedraftPickLeague, isCurrentDraftPickLeague }
 
 /** The draft is run by AllFantasy itself, so a pick traded here is the pick the room drafts with. */
 function isNativeDraftPlatform(platform: string | null | undefined): boolean {
@@ -97,6 +115,8 @@ export type RedraftPickBook = {
   picks: RedraftDraftPick[]
   ownerByPickId: Map<string, string>
   usedPickIds: Set<string>
+  /** Unmade picks that hold a keeper: never tradable, never listed. Absent on a book built before this existed. */
+  keeperPickIds?: Set<string>
   slotOrder: SlotOrderEntry[]
   tradedPicks: TradedPickRecord[]
 }
@@ -112,6 +132,8 @@ export type RedraftSessionView = {
   version?: number | null
   slotOrder: unknown
   tradedPicks: unknown
+  /** `DraftSession.keeperSelections`: each keeper sits on the pick in the round he cost. */
+  keeperSelections?: unknown
   picks?: { overall: number; playerName?: string | null; position?: string | null; pickMetadata?: unknown }[]
 }
 
@@ -147,6 +169,18 @@ export function buildRedraftPickBook(session: RedraftSessionView | null, season:
     (session.picks ?? []).filter((p) => !isDraftPickRowEmpty(p)).map((p) => p.overall),
   )
 
+  // `round:originalRosterId` of every pick a keeper sits on — the draft room's own reading of a keeper's column.
+  const keepers = Array.isArray(session.keeperSelections)
+    ? (session.keeperSelections as Array<{ rosterId?: string; roundCost?: number; pickSlot?: number | null }>)
+    : []
+  const keeperPicks = new Set(
+    keepers.map((k) => {
+      const column = k.pickSlot != null ? slotOrder.find((e) => e.slot === k.pickSlot)?.rosterId ?? k.rosterId : k.rosterId
+      return `${Number(k.roundCost)}:${column}`
+    }),
+  )
+  const keeperPickIds = new Set<string>()
+
   const picks: RedraftDraftPick[] = []
   const ownerByPickId = new Map<string, string>()
   if (draftType !== 'auction') {
@@ -163,6 +197,12 @@ export function buildRedraftPickBook(session: RedraftSessionView | null, season:
         const pickId = redraftPickId({ sessionId: session.id, round, originalRosterId: entry.rosterId })
         if (made.has(overall)) {
           used.add(pickId)
+          continue
+        }
+        // A pick that holds a keeper does not trade: the keeper follows whoever owns the pick
+        // (lib/live-draft-engine/DraftPickTradeService.ts refuses the same pick in the draft room).
+        if (keeperPicks.has(`${round}:${entry.rosterId}`)) {
+          keeperPickIds.add(pickId)
           continue
         }
         const owner = resolvePickOwner(round, entry.slot, slotOrder, tradedPicks)
@@ -203,6 +243,7 @@ export function buildRedraftPickBook(session: RedraftSessionView | null, season:
     picks: closedReason ? [] : picks,
     ownerByPickId: closedReason ? new Map() : ownerByPickId,
     usedPickIds: used,
+    keeperPickIds,
     slotOrder,
     tradedPicks,
   }
@@ -217,8 +258,8 @@ type LeagueForBook = {
 }
 
 /**
- * The league's current-draft pick book, or null when the league is not a redraft league. Pass the
- * league row when the caller already holds it, to save a read.
+ * The league's current-draft pick book, or null when the league has none: redraft and keeper leagues,
+ * and a dynasty-family league's open draft. Pass the league row when the caller already holds it.
  */
 export async function loadRedraftPickBook(
   leagueId: string,
@@ -231,7 +272,7 @@ export async function loadRedraftPickBook(
       where: { id: leagueId },
       select: { leagueType: true, isDynasty: true, platform: true, season: true, settings: true },
     }))
-  if (!league || !isRedraftPickLeague(league)) return null
+  if (!league || !(isCurrentDraftPickLeague(league) || isDynastyFamilyLeague(league))) return null
   const season = Number(league.season) || null
   if (!isNativeDraftPlatform(league.platform)) {
     return closedBook(season, 'This league drafts on its own platform, so its picks cannot be traded here.')
@@ -253,6 +294,7 @@ export async function loadRedraftPickBook(
       version: true,
       slotOrder: true,
       tradedPicks: true,
+      keeperSelections: true,
       picks: { select: { overall: true, playerName: true, position: true, pickMetadata: true } },
     },
   })
@@ -270,10 +312,10 @@ type RedraftPickCheck =
  */
 export function checkRedraftPickAsset(
   asset: { itemType: string; itemReference?: string | null; fromRosterId: string; toRosterId: string; metadata?: Record<string, unknown> | null },
-  ctx: { book: RedraftPickBook | null; currentSeason: number | null; rosterPickSeason?: number | null },
+  ctx: { book: RedraftPickBook | null; currentSeason: number | null; rosterPickSeason?: number | null; futurePicksReason?: string },
 ): RedraftPickCheck {
   const ref = String(asset.itemReference ?? '').trim()
-  const future = (): RedraftPickCheck => ({ ok: false, code: FUTURE_PICKS_NOT_ALLOWED_IN_REDRAFT, message: FUTURE_PICKS_REDRAFT_REASON })
+  const future = (): RedraftPickCheck => ({ ok: false, code: FUTURE_PICKS_NOT_ALLOWED_IN_REDRAFT, message: ctx.futurePicksReason ?? FUTURE_PICKS_REDRAFT_REASON })
 
   const rdp = parseRedraftPickId(ref)
   if (rdp) {
@@ -283,6 +325,9 @@ export function checkRedraftPickAsset(
     }
     if (book.usedPickIds.has(ref)) {
       return { ok: false, code: REDRAFT_PICK_ALREADY_USED, message: 'That pick has already been made, so it cannot be traded.' }
+    }
+    if (book.keeperPickIds?.has(ref)) {
+      return { ok: false, code: DRAFT_PICK_HOLDS_KEEPER, message: DRAFT_PICK_HOLDS_KEEPER_REASON }
     }
     if (book.closed) {
       return { ok: false, code: REDRAFT_NO_DRAFT_PICKS, message: book.closedReason ?? COMPLETED_REASON }

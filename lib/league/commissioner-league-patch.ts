@@ -1,4 +1,5 @@
 import { readAllowMultiTeamManagers } from '@/lib/league/multiTeamManagers'
+import { readChimmyHelperSettings } from '@/lib/league/chimmyHelperSwitches'
 import type { League, LeagueSport, Prisma } from '@prisma/client'
 import { readChampionshipLength } from '@/lib/playoff-runtime/playoffRoundWeeks'
 import { readPlayoffSeriesLengths } from '@/lib/playoff-runtime/playoffSeries'
@@ -195,6 +196,7 @@ export function commissionerLeagueFieldsFromRow(
     | 'keeperMissedDeadlineRule'
   > & { settings?: unknown },
 ): CommissionerSettingsFormData {
+  const chimmyHelpers = readChimmyHelperSettings(league)
   return {
     name: league.name,
     sport: league.sport,
@@ -248,11 +250,13 @@ export function commissionerLeagueFieldsFromRow(
     taxiDeadlineWeek: league.taxiDeadlineWeek,
     overrideInviteCapacity: league.overrideInviteCapacity,
     disableInviteLinks: league.disableInviteLinks,
-    aiChimmyEnabled: league.aiChimmyEnabled,
-    aiWaiverSuggestions: league.aiWaiverSuggestions,
-    aiTradeAnalysis: league.aiTradeAnalysis,
-    aiLineupHelp: league.aiLineupHelp,
-    aiDraftRecs: league.aiDraftRecs,
+    // As the commissioner has them SET, not the raw columns: an untouched `false` in the four helper
+    // columns is the schema default and reads as on (lib/league/chimmyHelperSwitches.ts).
+    aiChimmyEnabled: chimmyHelpers.chimmy,
+    aiWaiverSuggestions: chimmyHelpers.waiver,
+    aiTradeAnalysis: chimmyHelpers.trade,
+    aiLineupHelp: chimmyHelpers.lineup,
+    aiDraftRecs: chimmyHelpers.draft,
     aiRecaps: league.aiRecaps,
     leagueAiCommissionerAlerts: league.leagueAiCommissionerAlerts,
     aiModeration: league.aiModeration,

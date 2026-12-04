@@ -74,6 +74,21 @@ export async function settleTradesAfterChop(leagueId: string, week: number): Pro
     const rosters = await prisma.roster.findMany({ where: { id: { in: chopped.map((c) => c.rosterId) } }, select: { redraftRosterId: true } })
     const { voidPendingRedraftTradesForRoster } = await import('@/lib/redraft/voidPendingTradesForElimination')
     for (const r of rosters) if (r.redraftRosterId) await voidPendingRedraftTradesForRoster(leagueId, r.redraftRosterId)
+    // The league Trades tab's own offers (AfLeagueTrade) too: left alone they stayed "pending" in every inbox
+    // and refused each click. Only offers nobody has accepted; claimed on that status so a settled trade is safe.
+    const ids = chopped.map((c) => c.rosterId)
+    await prisma.afLeagueTrade.updateMany({
+      where: {
+        leagueId,
+        status: 'pending',
+        OR: [
+          { proposerRosterId: { in: ids } },
+          { receiverRosterId: { in: ids } },
+          { items: { some: { OR: [{ fromRosterId: { in: ids } }, { toRosterId: { in: ids } }] } } },
+        ],
+      },
+      data: { status: 'cancelled', cancelledAt: new Date() },
+    })
   }
   await syncGuillotineTradeClose(leagueId)
 }

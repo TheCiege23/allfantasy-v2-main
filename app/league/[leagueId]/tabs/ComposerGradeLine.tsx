@@ -44,3 +44,46 @@ export function ComposerGradeLine({
     </span>
   )
 }
+
+/**
+ * THE grade for a 3 to 5 team deal (2026-12-02): one row per team, its letter and what it gets for what it
+ * sends, then one line on whether the deal is even across every team. A team with no letter says why.
+ */
+export function ComposerMultiGrade({
+  grade,
+  viewerRosterId,
+  nameOf,
+}: {
+  grade: { teams: Array<{ rosterId: string; grade: SuggestionGrade }>; fairness: { label: string } | null; reason?: string } | null | undefined
+  viewerRosterId: string | null
+  nameOf: (rosterId: string) => string
+}) {
+  if (!grade) return <span className="af-tp-hint">Add something for every team to see the grade.</span>
+  if (grade.teams.length === 0) {
+    return <span data-testid="composer-multi-grade-withheld" className="mt-1 block text-[11px] leading-snug text-amber-200/80">{grade.reason ?? 'This trade could not be graded just now.'}</span>
+  }
+  return (
+    <span data-testid="composer-multi-grade" className="mt-1 block">
+      {grade.teams.map((team) => {
+        const g = team.grade
+        const who = team.rosterId === viewerRosterId ? 'You' : nameOf(team.rosterId)
+        return (
+          <span key={team.rosterId} className="flex items-baseline justify-between gap-3 py-0.5">
+            <span className="min-w-0 truncate text-[13px] font-semibold text-white">{who}</span>
+            {g.graded ? (
+              <span className="shrink-0 text-[13px] font-bold text-white">
+                {g.leagueValueLetter ?? g.letter}
+                <span className="ml-2 text-[11px] font-normal text-white/50">
+                  gets {Math.round(g.getValue).toLocaleString()} for {Math.round(g.giveValue).toLocaleString()}
+                </span>
+              </span>
+            ) : (
+              <span className="min-w-0 text-right text-[11px] leading-snug text-amber-200/80">No grade: {g.reason}</span>
+            )}
+          </span>
+        )
+      })}
+      {grade.fairness ? <span className="mt-1 block text-[12px] text-white/70" data-testid="composer-multi-fairness">{grade.fairness.label}</span> : null}
+    </span>
+  )
+}

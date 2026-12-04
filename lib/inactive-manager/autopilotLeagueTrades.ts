@@ -255,10 +255,10 @@ async function decide(args: { ctx: LeagueCtx; leagueId: string; trade: { propose
       fairness: profile.fairness,
     })
   }
-  if (!ctx.season || !mine?.redraftId || !theirs?.redraftId) return reject('cannot_value', 'Chimmy could not put a value on this deal, so it passed.')
+  if (!ctx.season || !mine?.redraftId || !theirs?.redraftId) return reject('cannot_value', 'Chimmy passed on this deal.')
   const redraftIdOf = (id: string) => ctx.rosters.get(id)?.redraftId ?? undefined
   const assets = trade.items.map((i) => pricingAsset(i, redraftIdOf))
-  if (assets.some((a) => a == null)) return reject('cannot_value', 'Chimmy could not put a value on this deal, so it passed.')
+  if (assets.some((a) => a == null)) return reject('cannot_value', 'Chimmy passed on this deal.')
   const snapshot = (await priceDeal(ctx, args.leagueId, theirs.redraftId, mine.redraftId, assets as NonNullable<(typeof assets)[number]>[])) as TradeValueSnapshot
   return decideTradeOffer({
     profile,

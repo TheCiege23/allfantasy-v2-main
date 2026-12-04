@@ -36,6 +36,10 @@ import { applyMatchupCommandCenterMeta } from '@/lib/matchup-center/matchupAggre
 import { sanitizeStarterRow } from '@/lib/matchup-center/validateMatchupPayload'
 import { afSideTotal, loadMatchupAfProjections } from '@/lib/matchup-center/afProjections'
 import { loadNflRosterOutlook } from '@/lib/redraft/nflRosterOutlook'
+import { lineupSetsItself } from '@/lib/guillotine/guillotineBestBall'
+import { buildBestBallSlots } from '@/lib/bestball/productionLineup'
+import { bestBallMatchupSlot, bestBallWeekStarterIds } from '@/lib/bestball/matchupWeekLineup'
+import type { LineupSlotSpec } from '@/lib/lineup-optimizer/optimalLineup'
 import {
   buildNativeBoard,
   buildNativeBench,
@@ -63,6 +67,22 @@ type LeagueRow = {
   leagueVariant: string | null
   platform: string | null
   playoffWeeksPerRound?: number | null
+  /*
+   * Whether the lineup sets itself (best ball, or a best ball Guilly league: `lineupSetsItself`). Optional so
+   * an older caller still compiles; a caller that leaves them out is read as a lineup league, as before.
+   */
+  bestBallMode?: boolean | null
+  leagueType?: string | null
+  guillotineMode?: boolean | null
+}
+
+/**
+ * The best ball slots this league seats, or null when its lineup does not set itself (or the week is scored
+ * on categories, which best ball never is). The same test and slots scoring uses.
+ */
+function bestBallSlotsFor(league: LeagueRow, categories: boolean): LineupSlotSpec[] | null {
+  if (categories || !lineupSetsItself(league)) return null
+  return buildBestBallSlots(String(league.sport ?? 'NFL'), league.settings)
 }
 
 type SeasonRow = {
@@ -337,9 +357,46 @@ export async function buildNativeMatchupCenterPayload(params: {
     }),
   ])
 
+  /*
+   * A best ball team's starters are the lineup scoring counts, never the saved slots (best ball audit item C,
+   * lib/bestball/matchupWeekLineup.ts): the counted players once the week is scored for it, else the best
+   * lineup by this week's projections. Null for a lineup league, or when neither exists (the saved slots,
+   * as before).
+   */
+  const bestBallSlots = bestBallSlotsFor(league, categories)
+  const bestBallStarters = new Map<string, Set<string>>()
+  if (bestBallSlots) {
+    const unscored = sideRosterIds.filter((id) => !(scores.get(id) ?? []).some((s) => s.isStarter))
+    const candidateIds = players
+      .filter((p) => unscored.includes(p.rosterId) && p.droppedAt == null)
+      .map((p) => p.playerId)
+    const projections = candidateIds.length
+      ? await loadMatchupAfProjections({
+          leagueId: league.id,
+          playerIds: candidateIds,
+          season: season.season,
+          week,
+          sport: String(league.sport),
+          platform: league.platform ?? null,
+          leagueSettings: league.settings,
+        }).catch(() => new Map<string, number>())
+      : new Map<string, number>()
+    for (const rosterId of sideRosterIds) {
+      const picked = bestBallWeekStarterIds({
+        players: players
+          .filter((p) => p.rosterId === rosterId)
+          .map((p) => ({ playerId: p.playerId, position: p.position, playerName: p.playerName, droppedAt: p.droppedAt, slotType: weekSlotType(p, lineups) })),
+        scores: scores.get(rosterId) ?? null,
+        slots: bestBallSlots,
+        projections,
+      })
+      if (picked.source !== 'none') bestBallStarters.set(rosterId, picked.ids)
+    }
+  }
+
   const startersOf = (rosterId: string): NativeStarter[] => {
     const mineRows = players.filter((p) => p.rosterId === rosterId)
-    const current = new Set(
+    const current = bestBallStarters.get(rosterId) ?? new Set(
       mineRows
         .filter((p) => p.droppedAt == null && isNflRedraftScoringStarterSlot(weekSlotType(p, lineups)))
         .map((p) => p.playerId),
@@ -347,12 +404,19 @@ export async function buildNativeMatchupCenterPayload(params: {
     return buildNativeStarters({ players: mineRows, currentStarterIds: current, scores: scores.get(rosterId) ?? null })
   }
   // The bench, shown beside the starters and never counted (points leagues only: a category league
-  // records no per-player points).
-  const benchOf = (rosterId: string) => categories ? undefined : buildNativeBench({
-    players: players.filter((p) => p.rosterId === rosterId),
-    slotOf: (p) => weekSlotType({ ...p, rosterId }, lineups),
-    scores: scores.get(rosterId) ?? null,
-  })
+  // records no per-player points). Best ball: everyone who can count and is not in this week's lineup.
+  const benchOf = (rosterId: string) => {
+    if (categories) return undefined
+    const bb = bestBallStarters.get(rosterId)
+    return buildNativeBench({
+      players: players.filter((p) => p.rosterId === rosterId),
+      slotOf: (p) => {
+        const slot = weekSlotType({ ...p, rosterId }, lineups)
+        return bb ? bestBallMatchupSlot(slot, bb, p.playerId) : slot
+      },
+      scores: scores.get(rosterId) ?? null,
+    })
+  }
   const myStarters = startersOf(myRosterId)
   const oppStarters = oppRosterId ? startersOf(oppRosterId) : []
   /*
@@ -580,9 +644,72 @@ export async function loadNativeScoreboard(params: {
 }
 
 /**
- * Every playing team's AF projection for the week: its starters that week (the saved lineup), each
- * projected in this league's scoring by the same reader the matchup card uses — so the scoreboard's
- * number for the viewer's team matches the "Proj" on their own matchup. Three reads for the whole league.
+ * Each team's starters for a week's PROJECTION, with the AF projection per player: the saved lineup, or for
+ * a best ball league the best lineup by projection (lib/bestball/matchupWeekLineup.ts) — the lineup its
+ * Matchup tab draws before the week is scored. Shared by the scoreboard and the League page's week cards so
+ * every "Proj" for a team is the same number. Three reads for the whole league.
+ */
+export async function loadWeekProjectedStarters(params: {
+  league: LeagueRow
+  seasonYear: number
+  week: number
+  rosterIds: readonly string[]
+}): Promise<{ startersByRoster: Map<string, string[]>; af: Map<string, number> }> {
+  const { league, seasonYear, week, rosterIds } = params
+  if (rosterIds.length === 0) return { startersByRoster: new Map(), af: new Map() }
+  const [players, lineups] = await Promise.all([
+    prisma.redraftRosterPlayer.findMany({
+      where: { rosterId: { in: [...rosterIds] }, droppedAt: null },
+      select: { rosterId: true, playerId: true, slotType: true, position: true },
+    }),
+    loadWeekLineups(prisma, { redraftRosterIds: [...rosterIds], season: seasonYear, week }),
+  ])
+  const afFor = (playerIds: string[]) =>
+    playerIds.length === 0
+      ? Promise.resolve(new Map<string, number>())
+      : loadMatchupAfProjections({
+          leagueId: league.id,
+          playerIds,
+          season: seasonYear,
+          week,
+          sport: String(league.sport),
+          platform: league.platform ?? null,
+          leagueSettings: league.settings,
+        })
+  const startersByRoster = new Map<string, string[]>()
+  const bestBallSlots = bestBallSlotsFor(league, weekScoringMode(league.settings, seasonYear, week) !== 'points')
+  if (bestBallSlots) {
+    // Every player who could count is projected, then the optimizer seats each team's best projected lineup.
+    const af = await afFor([...new Set(players.map((p) => p.playerId))])
+    for (const rosterId of rosterIds) {
+      const mine = players.filter((p) => p.rosterId === rosterId)
+      const picked = bestBallWeekStarterIds({
+        players: mine.map((p) => ({ playerId: p.playerId, position: p.position, slotType: weekSlotType(p, lineups) })),
+        scores: null,
+        slots: bestBallSlots,
+        projections: af,
+      })
+      const ids = picked.source === 'none'
+        ? mine.filter((p) => isNflRedraftScoringStarterSlot(weekSlotType(p, lineups))).map((p) => p.playerId)
+        : [...picked.ids]
+      if (ids.length) startersByRoster.set(rosterId, ids)
+    }
+    return { startersByRoster, af }
+  }
+  for (const p of players) {
+    if (!isNflRedraftScoringStarterSlot(weekSlotType(p, lineups))) continue
+    const list = startersByRoster.get(p.rosterId) ?? []
+    list.push(p.playerId)
+    startersByRoster.set(p.rosterId, list)
+  }
+  const af = await afFor([...new Set([...startersByRoster.values()].flat())])
+  return { startersByRoster, af }
+}
+
+/**
+ * Every playing team's AF projection for the week: its starters that week (`loadWeekProjectedStarters`),
+ * each projected in this league's scoring by the same reader the matchup card uses — so the scoreboard's
+ * number for the viewer's team matches the "Proj" on their own matchup.
  */
 async function loadBoardTeamProjections(
   league: LeagueRow,
@@ -591,31 +718,8 @@ async function loadBoardTeamProjections(
   board: readonly NativeBoardGame[],
 ): Promise<Map<string, NativeTeamProjection>> {
   const rosterIds = [...new Set(board.flatMap((g) => [g.home.rosterId, ...(g.away ? [g.away.rosterId] : [])]))]
-  const [players, lineups] = await Promise.all([
-    prisma.redraftRosterPlayer.findMany({
-      where: { rosterId: { in: rosterIds }, droppedAt: null },
-      select: { rosterId: true, playerId: true, slotType: true, position: true },
-    }),
-    loadWeekLineups(prisma, { redraftRosterIds: rosterIds, season: season.season, week }),
-  ])
-  const startersByRoster = new Map<string, string[]>()
-  for (const p of players) {
-    if (!isNflRedraftScoringStarterSlot(weekSlotType(p, lineups))) continue
-    const list = startersByRoster.get(p.rosterId) ?? []
-    list.push(p.playerId)
-    startersByRoster.set(p.rosterId, list)
-  }
-  const allStarters = [...startersByRoster.values()].flat()
-  if (allStarters.length === 0) return new Map()
-  const af = await loadMatchupAfProjections({
-    leagueId: league.id,
-    playerIds: allStarters,
-    season: season.season,
-    week,
-    sport: String(league.sport),
-    platform: league.platform ?? null,
-    leagueSettings: league.settings,
-  })
+  const { startersByRoster, af } = await loadWeekProjectedStarters({ league, seasonYear: season.season, week, rosterIds })
+  if (startersByRoster.size === 0) return new Map()
   const out = new Map<string, NativeTeamProjection>()
   for (const [rosterId, ids] of startersByRoster) {
     const t = afSideTotal(ids.map((id) => ({ afProjectedPoints: af.get(id) ?? null })))

@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
   applyDevyPricing,
+  chartRankedDraftBoard,
+  KEEPER_PICK_SEASON_SHARE,
   matchHeldDevy,
   pickPolicyRefusal,
+  redraftSeasonPickOverall,
   REDRAFT_PICKS_REASON,
   type HeldDevyPlayer,
 } from '@/lib/decision-os/trade/leagueAssetRules'
@@ -127,5 +130,54 @@ describe('applyDevyPricing — the chart’s misses, priced as prospects when th
       currentSeason: 2026,
     })
     expect(out.lines[0]).toMatchObject({ name: 'Jeremiah Smith', position: 'WR' })
+  })
+})
+
+/*
+ * Owner, 2026-12-02: "grade current-year picks in redraft on the trade screens the same way" the draft room does.
+ * `redraftSeasonPickOverall` says WHICH picks the grader may price from the draft board, and at which slot.
+ */
+describe('redraftSeasonPickOverall — a redraft league’s own current-season pick', () => {
+  const p = (over: Partial<Extract<TradeAssetInput, { kind: 'pick' }>> = {}) => ({ kind: 'pick' as const, year: 2026, round: 1, ...over })
+  const redraft = { sport: 'NFL', leagueType: 'redraft', leagueSeason: 2026, leagueStatus: 'pre_draft', teams: 12 }
+
+  it('is the middle of its round, or its own overall when that sits inside the round', () => {
+    expect(redraftSeasonPickOverall({ ...redraft, pick: p() })).toBe(7) // round 1 of 12: picks 1..12
+    expect(redraftSeasonPickOverall({ ...redraft, pick: p({ round: 3 }) })).toBe(31) // picks 25..36
+    expect(redraftSeasonPickOverall({ ...redraft, pick: p({ round: 2, overall: 14 }) })).toBe(14)
+    // An overall outside the pick's own round is not trusted.
+    expect(redraftSeasonPickOverall({ ...redraft, pick: p({ round: 2, overall: 3 }) })).toBe(19)
+  })
+
+  it('is refused (null) for a later season, a draft already held, or a league that cannot place it', () => {
+    expect(redraftSeasonPickOverall({ ...redraft, pick: p({ year: 2027 }) })).toBeNull()
+    expect(redraftSeasonPickOverall({ ...redraft, pick: p({ year: 2025 }) })).toBeNull()
+    expect(redraftSeasonPickOverall({ ...redraft, leagueStatus: 'in_season', pick: p() })).toBeNull()
+    expect(redraftSeasonPickOverall({ ...redraft, leagueSeason: null, pick: p() })).toBeNull()
+    expect(redraftSeasonPickOverall({ ...redraft, teams: null, pick: p() })).toBeNull()
+    expect(redraftSeasonPickOverall({ ...redraft, sport: 'NBA', pick: p() })).toBeNull()
+    expect(redraftSeasonPickOverall({ ...redraft, leagueType: 'dynasty', pick: p() })).toBeNull()
+  })
+
+  it('leaves a live-draft pick, a devy pick and a C2C pick to their own rules', () => {
+    expect(redraftSeasonPickOverall({ ...redraft, pick: p({ liveBoardOverall: 4 }) })).toBeNull()
+    expect(redraftSeasonPickOverall({ ...redraft, pick: p({ pool: 'devy' }) })).toBeNull()
+    expect(redraftSeasonPickOverall({ ...redraft, pick: p({ draftSide: 'canton' }) })).toBeNull()
+  })
+
+  it('a KEEPER league on the redraft book: this season’s pick and later ones, never one on the dynasty book', () => {
+    const keeper = { ...redraft, leagueType: 'keeper', chartIsDynasty: false }
+    expect(redraftSeasonPickOverall({ ...keeper, pick: p() })).toBe(7)
+    expect(redraftSeasonPickOverall({ ...keeper, pick: p({ year: 2027, round: 2 }) })).toBe(19)
+    // Mid-season a later draft's pick still trades; this season's has been used.
+    expect(redraftSeasonPickOverall({ ...keeper, leagueStatus: 'in_season', pick: p({ year: 2027 }) })).toBe(7)
+    expect(redraftSeasonPickOverall({ ...keeper, leagueStatus: 'in_season', pick: p() })).toBeNull()
+    expect(redraftSeasonPickOverall({ ...keeper, chartIsDynasty: true, pick: p({ year: 2027 }) })).toBeNull()
+    expect(redraftSeasonPickOverall({ ...redraft, leagueType: 'keeper', pick: p({ year: 2027 }) })).toBeNull()
+    expect(KEEPER_PICK_SEASON_SHARE).toBe(0.85)
+  })
+
+  it('with no draft being run the board is every pick open and nobody taken', () => {
+    expect(chartRankedDraftBoard(3)).toEqual({ openOveralls: [1, 2, 3], expected: null, drafted: { names: [], playerIds: [] } })
   })
 })

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { InMemorySignalStore } from '@/lib/shared-services/knowledge-graph/SignalStore'
-import { InMemorySnapshotStore } from '@/lib/shared-services/knowledge-graph/SnapshotStore'
+import { InMemorySnapshotStore, MAX_VERSIONS_PER_KEY } from '@/lib/shared-services/knowledge-graph/SnapshotStore'
 import type { ManagerBehaviorProfile, Signal } from '@/lib/shared-services/knowledge-graph/types'
 
 function makeSignal(overrides: Partial<Signal> = {}): Signal {
@@ -110,5 +110,43 @@ describe('InMemorySnapshotStore — versioning', () => {
 
     const latest = await store.latestManagerBehaviorProfile('user-1')
     expect(latest?.computedAt).toEqual(newer.computedAt)
+  })
+
+  /*
+   * This store is a process-lifetime singleton that QueryService appends to on
+   * every read, from request paths. Unbounded, it grew forever in production.
+   */
+  it('keeps at most MAX_VERSIONS_PER_KEY versions per key, however many are appended', async () => {
+    const store = new InMemorySnapshotStore()
+    for (let i = 0; i < 1000; i++) {
+      await store.appendManagerBehaviorProfile('user-1', makeProfile(new Date(i * 1000), new Date(i * 1000)))
+    }
+    expect(store.__stats().managerVersions).toBe(MAX_VERSIONS_PER_KEY)
+    const latest = await store.latestManagerBehaviorProfile('user-1')
+    expect(latest?.computedAt).toEqual(new Date(999 * 1000))
+  })
+
+  it('never evicts the true latest when the newest version was appended first', async () => {
+    const store = new InMemorySnapshotStore()
+    const newest = makeProfile(new Date('2030-01-01'), new Date('2030-01-01'))
+    await store.appendManagerBehaviorProfile('user-1', newest)
+    for (let i = 0; i < 50; i++) {
+      await store.appendManagerBehaviorProfile('user-1', makeProfile(new Date(i * 1000), new Date(i * 1000)))
+    }
+    const latest = await store.latestManagerBehaviorProfile('user-1')
+    expect(latest?.computedAt).toEqual(newest.computedAt)
+  })
+
+  it('caps the number of keys, dropping the least recently written first', async () => {
+    const store = new InMemorySnapshotStore(3)
+    const at = new Date('2026-01-01')
+    for (const key of ['a', 'b', 'c']) await store.appendManagerBehaviorProfile(key, makeProfile(at, at))
+    await store.appendManagerBehaviorProfile('a', makeProfile(at, at)) // refresh 'a'
+    await store.appendManagerBehaviorProfile('d', makeProfile(at, at)) // evicts 'b'
+
+    expect(store.__stats().managerKeys).toBe(3)
+    expect(await store.latestManagerBehaviorProfile('b')).toBeNull()
+    expect(await store.latestManagerBehaviorProfile('a')).not.toBeNull()
+    expect(await store.latestManagerBehaviorProfile('d')).not.toBeNull()
   })
 })

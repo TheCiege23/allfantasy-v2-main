@@ -56,7 +56,9 @@ export const SLOW_TIER_EXCLUSIONS = {
     reason:
       'PRODUCT DIRECTION -- AI generation is on-demand and user-initiated only, never cron-seeded. ' +
       'The route would work (GET + requireCronAuth), but a scheduled generation spends a real ' +
-      'token balance for output nobody asked for.',
+      'token balance for output nobody asked for. Its cron-schedule.json entry was removed ' +
+      '2026-12-02: the GET only ever answered { ok: true } and the weekly recap already posts ' +
+      'from the chop. This entry stays so a re-declaration is still classified rather than dispatched.',
   },
   '/api/brackets/world-cup/cron/sync': {
     reason:

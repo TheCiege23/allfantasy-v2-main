@@ -126,6 +126,8 @@ describe('native editor routing helpers', () => {
     expect(rulesEditorFor('pirate')).toBe('pirate-rules')
     expect(rulesEditorFor('survivor')).toBe('survivor-rules')
     expect(rulesEditorFor('redraft')).toBe('format')
+    expect(rulesEditorFor('keeper')).toBe('af-options')
+    expect(rulesEditorFor('dynasty')).toBe('roster')
   })
 
   it('labels the seasons a record list covers', () => {

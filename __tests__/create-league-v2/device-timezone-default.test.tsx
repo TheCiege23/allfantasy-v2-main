@@ -19,6 +19,11 @@ vi.mock('@/components/create-league-v2/CreateLeagueWizard', async (importOrigina
   ...(await importOriginal<typeof import('@/components/create-league-v2/CreateLeagueWizard')>()),
   CreateLeagueWizard: ({ state }: { state: { timezone: string } }) => <output data-testid="tz">{state.timezone}</output>,
 }))
+// A fresh create opens on the three-question flow (2026-12-03); a restored form or an import opens the
+// wizard. Both read the same state, so both print its timezone.
+vi.mock('@/components/create-league-v2/QuickCreate', () => ({
+  QuickCreate: ({ state }: { state: { timezone: string } }) => <output data-testid="tz">{state.timezone}</output>,
+}))
 vi.mock('@/components/create-league-v2/CreateLeagueVideoTile', () => ({
   CreateLeagueVideoTile: ({ testId }: { testId: string }) => <button data-testid={testId} />,
 }))

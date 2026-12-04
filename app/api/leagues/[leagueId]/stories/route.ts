@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { resolveLeagueAccess } from '@/lib/league-access'
+import { LEAGUE_PAGE_STORY_TYPES } from '@/lib/redraft/playoffStoryBuilder'
 
 /**
  * GET /api/leagues/[leagueId]/stories — the League page's story section: the latest weekly storyline
@@ -18,7 +19,8 @@ export async function GET(_req: Request, props: { params: Promise<{ leagueId: st
 
   const [weekly, recap] = await Promise.all([
     prisma.leagueStoryline.findFirst({
-      where: { leagueId, storyType: 'weekly_storyline' },
+      // In the postseason the latest story is a playoff round's or the championship's (lib/redraft/playoffStoryline.ts).
+      where: { leagueId, storyType: { in: LEAGUE_PAGE_STORY_TYPES } },
       orderBy: [{ season: 'desc' }, { week: 'desc' }, { updatedAt: 'desc' }],
       select: { week: true, season: true, title: true, summary: true, body: true, updatedAt: true },
     }),

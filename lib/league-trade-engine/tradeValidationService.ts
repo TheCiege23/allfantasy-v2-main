@@ -11,9 +11,11 @@ import type { TradeAssetInput } from '@/lib/league-trade-engine/types'
 import { TRADE_ITEM_TYPES, type TradeItemType } from '@/lib/league-trade-engine/types'
 import {
   checkRedraftPickAsset,
-  isRedraftPickLeague,
+  futurePicksReasonFor,
+  parseRedraftPickId,
   type RedraftPickBook,
 } from '@/lib/league-trade-engine/redraftDraftPicks'
+import { isCurrentDraftPickLeague } from '@/lib/league/keeper-policy'
 
 export type TradeValidationResult =
   | { ok: true; settings: ResolvedLeagueTradeSettings }
@@ -228,7 +230,9 @@ export function validateTradeAssets(params: {
        * (`redraftDraftPicks.ts`). Checked before the C2C gate below so a future pick is refused with
        * the redraft code, which says why, rather than a cross-layer one, which does not apply.
        */
-      if (t !== 'devy_pick' && isRedraftPickLeague(league)) {
+      // A keeper league trades the same way, and a dynasty-family league's OPEN draft is read from the
+      // same book (an `rdp:` pick), so its picks trade before the draft starts as well as during it.
+      if (t !== 'devy_pick' && (isCurrentDraftPickLeague(league) || parseRedraftPickId(ref) != null)) {
         const rosterPickSeason =
           listProposablePicks(from.playerData).find((p) => p.pickId === ref)?.season ??
           extractDraftPicksFromPlayerData(from.playerData, from.id).find((p) => p.pickId === ref)?.pickYear ??
@@ -237,6 +241,7 @@ export function validateTradeAssets(params: {
           book: params.redraftDraftPicks ?? null,
           currentSeason: params.redraftDraftPicks?.season ?? (Number(league.season) || null),
           rosterPickSeason,
+          futurePicksReason: futurePicksReasonFor(league),
         })
         if (!redraft.ok) return { ok: false, code: redraft.code, message: redraft.message }
         if (redraft.kind === 'current_draft') {

@@ -8,11 +8,12 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/draft-room', () => ({ getManagerColorBySeed: () => '#ffffff' }))
-const db = vi.hoisted(() => ({ session: vi.fn(), claim: vi.fn(), start: vi.fn(), emit: vi.fn(), auctionInit: vi.fn() }))
+const db = vi.hoisted(() => ({ session: vi.fn(), claim: vi.fn(), start: vi.fn(), emit: vi.fn(), auctionInit: vi.fn(), keeperWindow: vi.fn() }))
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     draftSession: { findFirst: db.session, updateMany: db.claim },
     league: { findUnique: vi.fn(async () => null) },
+    keeperSelectionSession: { findFirst: db.keeperWindow },
     leagueSettings: { findUnique: vi.fn(async () => ({ aiAutoPick: false, cpuAutoPick: true, playerPool: 'all', alphabeticalSort: false })) },
   },
 }))
@@ -32,6 +33,7 @@ describe('startDraftSession conditional claim', () => {
     vi.clearAllMocks()
     db.session.mockResolvedValue(session)
     db.claim.mockResolvedValue({ count: 1 })
+    db.keeperWindow.mockResolvedValue(null)
     db.start.mockResolvedValue({})
     db.auctionInit.mockResolvedValue({ auctionBudgets: { a: 200, b: 200 }, auctionState: { nominationOrderIndex: 0 }, timerEndAt: new Date('2026-11-01') })
   })
@@ -58,6 +60,23 @@ describe('startDraftSession conditional claim', () => {
     db.session.mockResolvedValue({ ...session, draftModeLabel: 'rookie', playerPool: 'rookies_only' })
     expect(await startDraftSession('l')).toEqual({ ok: true })
     expect(db.claim.mock.calls[0][0].data.playerPool).toBe('rookies_only')
+  })
+
+  it('🛑 does not start while the keeper window is open: teams would keep both the player and the pick', async () => {
+    db.keeperWindow.mockResolvedValue({ id: 'window' })
+    expect(await startDraftSession('l')).toMatchObject({ ok: false, reason: 'KEEPERS_STILL_OPEN', error: expect.stringMatching(/Keepers are still open/) })
+    expect(db.keeperWindow.mock.calls[0][0].where).toEqual({ leagueId: 'l', status: 'open' })
+    expect(db.claim).not.toHaveBeenCalled()
+    expect(db.start).not.toHaveBeenCalled()
+  })
+
+  it('a keeper-window read that fails does not block the draft, and a rookie draft does not ask', async () => {
+    db.keeperWindow.mockRejectedValue(new Error('db down'))
+    expect(await startDraftSession('l')).toEqual({ ok: true })
+    db.keeperWindow.mockReset()
+    db.session.mockResolvedValue({ ...session, draftModeLabel: 'rookie', playerPool: 'rookies_only' })
+    expect(await startDraftSession('l')).toEqual({ ok: true })
+    expect(db.keeperWindow).not.toHaveBeenCalled()
   })
 
   it('does nothing when another caller claimed the session first', async () => {

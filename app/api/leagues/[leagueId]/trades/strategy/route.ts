@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth'
 
 import { authOptions } from '@/lib/auth'
 import { assertLeagueMember } from '@/lib/league/league-access'
+import { chimmyHelperOffResponse } from '@/lib/league/chimmyHelperSwitches'
 import {
   getTradeManagerStrategy,
   isTradeManagerStrategy,
@@ -18,6 +19,10 @@ async function authorize(leagueId: string) {
   if (!userId) return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) } as const
   const gate = await assertLeagueMember(leagueId, userId)
   if (!gate.ok) return { error: NextResponse.json({ error: 'Forbidden' }, { status: gate.status }) } as const
+  // The goal Chimmy's trade ideas are built around, so it follows the commissioner's trade advice
+  // switch (lib/league/chimmyHelperSwitches.ts), read once membership is proven.
+  const helperOff = await chimmyHelperOffResponse(leagueId, 'trade')
+  if (helperOff) return { error: helperOff } as const
   return { userId } as const
 }
 

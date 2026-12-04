@@ -69,18 +69,18 @@ describe('format demos', () => {
     }
   })
 
-  it('render the gallery and every format page without a database, labelled as example data', async () => {
+  it('render every format page without a database, labelled as example data', async () => {
     const Layout = (await import('@/app/demo/layout')).default
-    const Gallery = (await import('@/app/demo/formats/page')).default
     const FormatPage = (await import('@/app/demo/formats/[format]/page')).default
     const StandingsPage = (await import('@/app/demo/formats/[format]/standings/page')).default
     const { FORMAT_DEMO_META } = await import('@/lib/demo-league/formats/registry')
 
-    pathname = '/demo/formats'
-    const gallery = renderToStaticMarkup(React.createElement(Layout, null, Gallery()))
-    expect(gallery).toContain('Demo league — example data')
-    expect(gallery).not.toContain('live sample data')
-    for (const f of FORMAT_DEMO_META) expect(gallery).toContain(`/demo/formats/${f.id}`)
+    // The grid at /demo/formats was retired to /league-types (the /demo census, 2026-12-04). The rail
+    // is how the demo reaches every type now: all of them, with redraft as the redraft league itself.
+    const { demoRailItems } = await import('@/lib/demo-league/demoRail')
+    const railHrefs = demoRailItems().map((r) => r.href)
+    for (const f of FORMAT_DEMO_META) expect(railHrefs).toContain(f.id === 'redraft' ? '/demo/redraft' : `/demo/formats/${f.id}`)
+    expect(railHrefs).not.toContain('/demo/formats/redraft')
 
     for (const f of FORMAT_DEMO_META) {
       pathname = `/demo/formats/${f.id}`

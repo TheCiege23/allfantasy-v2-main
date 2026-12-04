@@ -270,7 +270,7 @@ export function CreateLeagueVideoTile({
         ) : null}
         <span className="block text-base font-black leading-tight sm:text-lg">{title}</span>
         {hint ? (
-          <span className={cx('mt-1.5 block text-[11px] leading-4 sm:mt-2 sm:text-xs sm:leading-5', selected ? 'text-[rgba(255,255,255,0.78)]' : 'text-[color:var(--text-tertiary)]')}>
+          <span className={cx('mt-1.5 block text-xs leading-4 sm:mt-2 sm:text-xs sm:leading-5', selected ? 'text-[rgba(255,255,255,0.78)]' : 'text-[color:var(--text-tertiary)]')}>
             {hint}
           </span>
         ) : null}

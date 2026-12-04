@@ -624,7 +624,7 @@ export async function GET(req: NextRequest) {
       id: leagueId,
       OR: [{ userId }, { teams: { some: { claimedByUserId: userId } } }],
     },
-    select: { id: true, name: true, settings: true },
+    select: { id: true, name: true, settings: true, platform: true },
   })
   if (!league) return NextResponse.json({ error: 'League not found' }, { status: 404 })
 
@@ -675,5 +675,8 @@ export async function GET(req: NextRequest) {
     inviteExpiresAt: result.inviteExpiresAt,
     claim: { teamCount, claimedCount, managersHere: managersHere(claimedTeams, nameById, userId) },
     guillotineSeats,
+    // Whether opening the link can put the friend on a team. A league imported from ESPN, Yahoo, MFL,
+    // Fleaflicker or Fantrax admits them to the chat only (see POST), so the invite must not promise a team.
+    claimsTeam: !isImportedPlatform(league.platform) || String(league.platform).toLowerCase() === 'sleeper',
   })
 }

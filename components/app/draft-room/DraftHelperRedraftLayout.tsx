@@ -13,6 +13,7 @@ import { WarRoomPanel } from '@/components/war-room/WarRoomPanel'
 import ChimmyChatPanel from '@/components/chimmy/ChimmyChatPanel'
 import { DraftWarRoom } from '@/components/draft/ai/DraftWarRoom'
 import type { DraftHelperPanelProps } from '@/components/app/draft-room/DraftHelperPanel'
+import { BestBallDraftNotesBlock } from '@/components/app/draft-room/BestBallDraftNotes'
 
 function truncate(s: string, n: number) {
   const t = s.trim()
@@ -34,6 +35,7 @@ export function DraftHelperRedraftLayout(props: DraftHelperPanelProps) {
     correlationInsight,
     formatInsight,
     byeNote,
+    bestBallNotes,
     explanation,
     evidence,
     caveats,
@@ -282,6 +284,7 @@ export function DraftHelperRedraftLayout(props: DraftHelperPanelProps) {
                     {byeNote && <p className="text-[11px] text-amber-300/90">{byeNote}</p>}
                   </div>
                 )}
+                <BestBallDraftNotesBlock notes={bestBallNotes} />
                 {evidence.length > 0 && (
                   <div>
                     <p className="text-[11px] font-medium uppercase tracking-wider text-white/50">{t('draftRoom.helper.evidence')}</p>

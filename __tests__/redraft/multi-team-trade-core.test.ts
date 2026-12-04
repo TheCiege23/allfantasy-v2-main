@@ -61,11 +61,13 @@ describe('tradeParticipants', () => {
     expect(allTradePartiesAccepted({ ...three, acceptedRosterIds: ['C', 'B'] })).toBe(true)
   })
 
-  it('caps a trade at four teams and refuses a team listed twice', () => {
-    expect(MAX_REDRAFT_TRADE_TEAMS).toBe(4)
+  // Changed 2026-12-03: the cap is five teams (the grader's), not four. A sixth is refused in plain words.
+  it('caps a trade at five teams and refuses a team listed twice', () => {
+    expect(MAX_REDRAFT_TRADE_TEAMS).toBe(5)
     expect(normalizeAdditionalRosterIds(undefined, 'A', 'B')).toEqual({ ok: true, ids: [] })
     expect(normalizeAdditionalRosterIds(['C', 'D'], 'A', 'B')).toEqual({ ok: true, ids: ['C', 'D'] })
-    expect(normalizeAdditionalRosterIds(['C', 'D', 'E'], 'A', 'B').ok).toBe(false)
+    expect(normalizeAdditionalRosterIds(['C', 'D', 'E'], 'A', 'B')).toEqual({ ok: true, ids: ['C', 'D', 'E'] })
+    expect(normalizeAdditionalRosterIds(['C', 'D', 'E', 'F'], 'A', 'B')).toEqual({ ok: false, error: 'A trade can include up to 5 teams. Remove a team to send it.' })
     expect(normalizeAdditionalRosterIds(['B'], 'A', 'B').ok).toBe(false)
     expect(normalizeAdditionalRosterIds(['C', 'C'], 'A', 'B').ok).toBe(false)
     expect(normalizeAdditionalRosterIds('C', 'A', 'B').ok).toBe(false)

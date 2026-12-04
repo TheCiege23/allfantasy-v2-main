@@ -38,6 +38,7 @@ const STATUS_STYLES: Record<MetricStatus, { chip: string; label: string }> = {
 
 const SHORT_METRIC_NOTES: Record<string, string> = {
   landing_viewed: "Tagged landing pages viewed.",
+  signup_started: "Sign-up screens shown.",
   signups_completed: "Accounts actually created.",
   dashboard_activated: "People who reached a usable dashboard.",
 }
@@ -136,7 +137,7 @@ export function CampaignAttributionPanel() {
     () => report?.summary.filter((m) => m.status !== "not_implemented") ?? [],
     [report],
   )
-  const headline = measured.filter((m) => ["landing_viewed", "signups_completed", "dashboard_activated"].includes(m.key))
+  const headline = measured.filter((m) => ["landing_viewed", "signup_started", "signups_completed", "dashboard_activated"].includes(m.key))
   const supporting = measured.filter((m) => !headline.includes(m))
 
   return (
@@ -219,7 +220,7 @@ export function CampaignAttributionPanel() {
               <p>{report.sampleSize === 0 ? "Try a longer window or check tagged links before judging campaign performance." : `${report.sampleSize.toLocaleString()} attributed events in this window.${unbuilt.length > 0 ? ` ${unbuilt.length} other funnel ${unbuilt.length === 1 ? "step has" : "steps have"} no emitter, so ${unbuilt.length === 1 ? "its result is" : "their results are"} unknown rather than zero.` : ""}`}</p>
             </div>
           </div>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {headline.map((m) => <MetricCard key={m.key} metric={m} />)}
           </div>
           {unbuilt.length > 0 ? (

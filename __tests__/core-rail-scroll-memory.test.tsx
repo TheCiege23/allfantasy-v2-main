@@ -128,6 +128,31 @@ describe('the league rail keeps where the user left it', () => {
     expect(scroller(phone.container).scrollTop).toBe(700)
   })
 
+  it('the phone list opens on "Needs you" when a league needs you; the desktop rail keeps its place (2026-12-03)', () => {
+    window.sessionStorage.setItem(`${RAIL_SCROLL_KEY_PREFIX}tray`, '700')
+    window.sessionStorage.setItem(`${RAIL_SCROLL_KEY_PREFIX}open`, '600')
+    const badges = { urgencyBadges: { lineupLeagueIds: ['l30'], offerLeagueIds: ['l12'] } }
+    setViewport(false)
+    const phone = render(shell(badges))
+    expect(scroller(phone.container).scrollTop).toBe(0)
+    const headings = [...scroller(phone.container).querySelectorAll('[data-testid="rail-sport-heading"]')]
+    expect(headings[0]?.getAttribute('data-section')).toBe('needs')
+    // Needs you, in the account's own order: League 12 before League 30.
+    const needsTiles = [...scroller(phone.container).querySelectorAll('a.af-rail-tile')].slice(0, 2)
+    expect(needsTiles.map((a) => a.getAttribute('href'))).toEqual(['/core/my-team?league=l12', '/core/my-team?league=l30'])
+    expect(needsTiles.map((a) => a.querySelector('.af-rail-dot')?.getAttribute('data-tone'))).toEqual(['warn', 'bad'])
+    phone.unmount()
+
+    // Nothing needs you: the phone list goes back to where it was left.
+    const calm = render(shell())
+    expect(scroller(calm.container).scrollTop).toBe(700)
+    calm.unmount()
+
+    setViewport(true)
+    const desktop = render(shell(badges))
+    expect(scroller(desktop.container).scrollTop).toBe(600)
+  })
+
   it('collapsed desktop is its own layout too', () => {
     window.localStorage.setItem('af-rail-open', '0')
     window.sessionStorage.setItem(`${RAIL_SCROLL_KEY_PREFIX}open`, '300')

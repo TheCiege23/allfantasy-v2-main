@@ -170,9 +170,22 @@
 }
 .af-rail-dot[data-tone='bad'] {
   background: var(--bad);
+  /* A steady glow, no pulse (owner, 2026-12-03): red is "fix this now", findable at a glance in a long list. */
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--bad) 30%, transparent), 0 0 10px color-mix(in srgb, var(--bad) 75%, transparent);
 }
 .af-rail-dot[data-tone='warn'] {
   background: var(--warn);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn) 25%, transparent);
+}
+
+/* The "Needs you" section heading's mark: the same red dot the rows carry. */
+.af-rail-needs-icon {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--bad);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--bad) 70%, transparent);
 }
 
 .af-rail-add,
@@ -4273,7 +4286,7 @@ html[data-mode='light'] .af-core {
   border: 1px solid var(--accent-line, var(--line));
   border-radius: 999px;
   color: var(--accent);
-  font: 800 11px/1 var(--font-jetbrains-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font: 800 12px/1 var(--font-jetbrains-mono, 'JetBrains Mono', ui-monospace, monospace);
   letter-spacing: 0.08em;
 }
 
@@ -4310,7 +4323,7 @@ html[data-mode='light'] .af-core {
   }
   .af-core .af-rail-row-team,
   .af-core .af-rail-row-side[data-side='them'] .af-rail-row-team {
-    font-size: 11.5px;
+    font-size: 12px;
   }
   .af-core .af-rail-row-vs {
     padding: 2px 4px;
@@ -4331,33 +4344,36 @@ html[data-mode='light'] .af-core {
 }
 
 /*
- * The odds bar: your chance on the left, theirs on the right, one bar between. It spans the whole
- * head-to-head on a phone (side by side) and sits under the stacked pair on the desktop rail.
+ * Your chance to win (2026-12-03, Sleeper's shape): the number sits in the middle pill where VS was,
+ * filled when you are favoured and outlined when you are not, and one thin bar runs under the whole
+ * pair — your share from the left in the accent colour.
  */
-.af-core .af-rail-row-odds {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  margin-top: 2px;
-}
-.af-core .af-rail-row-odds-pct {
-  flex: none;
-  min-width: 30px;
-  color: var(--accent);
-  font: 800 11px/1 var(--font-jetbrains-mono, 'JetBrains Mono', ui-monospace, monospace);
+.af-core .af-rail-row-vs[data-odds] {
+  min-width: 38px;
+  text-align: center;
+  letter-spacing: 0;
   font-variant-numeric: tabular-nums;
 }
-.af-core .af-rail-row-odds-pct[data-side='them'] {
+.af-core .af-rail-row-vs[data-odds][data-tone='up'] {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--bg, #07101c);
+}
+.af-core .af-rail-row-vs[data-odds][data-tone='down'] {
   color: var(--muted);
-  text-align: right;
+  border-color: var(--line);
+}
+.af-core .af-rail-row-odds {
+  grid-column: 1 / -1;
+  display: block;
+  min-width: 0;
+  margin-top: 0;
 }
 .af-core .af-rail-row-odds-bar {
   position: relative;
-  flex: 1 1 auto;
+  display: block;
   min-width: 0;
-  height: 6px;
+  height: 4px;
   border-radius: 999px;
   overflow: hidden;
   background: color-mix(in srgb, var(--muted) 30%, transparent);
@@ -4367,6 +4383,12 @@ html[data-mode='light'] .af-core {
   height: 100%;
   border-radius: inherit;
   background: var(--accent);
+  transition: width 0.4s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .af-core .af-rail-row-odds-fill {
+    transition: none;
+  }
 }
 
 /* What needs you: the same red and amber as the crest dot. */
@@ -4374,7 +4396,7 @@ html[data-mode='light'] .af-core {
   align-self: center;
   padding: 1px 7px;
   border-radius: 999px;
-  font: 700 11px/1.5 var(--font-archivo, 'Archivo', system-ui, sans-serif);
+  font: 700 12px/1.5 var(--font-archivo, 'Archivo', system-ui, sans-serif);
   white-space: nowrap;
 }
 .af-core .af-rail-row-flag[data-tone='bad'] {
@@ -4388,8 +4410,10 @@ html[data-mode='light'] .af-core {
 
 /* The crest's dot sits on a 42px crest that clips its corners, so it moves inside the corner. */
 .af-core .af-rail-tile-art .af-rail-dot {
-  top: 3px;
-  right: 3px;
+  top: 2px;
+  right: 2px;
+  width: 12px;
+  height: 12px;
   z-index: 1;
 }
 
@@ -5097,4 +5121,329 @@ button.af-rail-sport:focus-visible {
     color: var(--accent);
   }
   .af-core .af-mobile-more-group + .af-mobile-more-group:not(:has(> .af-label)) { margin-top: 8px; }
+}
+
+/* ── League list tidy-up (2026-12-03, owner) ─────────────────────────────────────────────────────
+ * "Updates delayed", said once above the rows instead of on each one.
+ */
+.af-core .af-rail-delayed-note {
+  display: none;
+  margin: 2px 4px 8px;
+  font: 600 12px/1.3 var(--font-archivo, 'Archivo', system-ui, sans-serif);
+  text-align: center;
+}
+.af-shell[data-rail-open='true'] .af-rail-delayed-note {
+  display: block;
+}
+/*
+ * The phone list's header is a title with a ✕, not a field. Focus lands on it when the list opens
+ * (it is the way out), and the site-wide focus ring drawn round the whole row made "8 LEAGUES" look
+ * like a search box. The ring goes round the ✕ instead, which is the control; the words read as a
+ * plain heading.
+ */
+@media (max-width: 720px) {
+  .af-core.af-shell[data-rail-open='true'] .af-rail-toggle {
+    padding-left: 2px;
+    color: var(--text);
+    font: 800 17px/1.2 var(--font-archivo, 'Archivo', system-ui, sans-serif);
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  .af-core.af-shell[data-rail-open='true'] .af-rail-toggle:hover {
+    background: none;
+  }
+  .af-core.af-shell[data-rail-open='true'] .af-rail-toggle:focus-visible {
+    outline: none;
+  }
+  .af-core.af-shell[data-rail-open='true'] .af-rail-toggle:focus-visible .af-rail-toggle-icon {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+/* ── League list: the audit fixes (2026-12-04) ──────────────────────────────────────────────────────
+ * Its own block at end of file, top level, per this stylesheet's convention.
+ */
+
+/* Cyan is a draft under way — the same colour /leagues gives it (af-my-leagues-rows.css, leagueDot.ts). */
+.af-rail-dot[data-tone='draft'] {
+  background: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+.af-core .af-rail-row-flag[data-tone='draft'] {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+}
+
+/*
+ * Say it once: in the open rail and the tray a flagged row's pill ("Fix lineup") already says what the
+ * dot means, under a "Needs you" heading that says it a third time. The collapsed rail keeps the dot —
+ * it has no room for the pill.
+ */
+.af-core.af-shell[data-rail-open='true'] .af-rail-dot[data-flagged='true'] {
+  display: none;
+}
+@media (min-width: 1281px) {
+  .af-core.af-shell:not([data-rail-open='false']) .af-rail-dot[data-flagged='true'] {
+    display: none;
+  }
+}
+/* The filter chips stick at the top of the open list, but the list has 8px of top padding, so a sticky
+ * `top: 0` left an 8px band where scrolled rows showed through above the chips. Stick into the padding. */
+.af-core.af-shell[data-rail-open='true'] .af-rail-scroll > .af-rail-filters {
+  top: -8px;
+}
+/* Nothing in the league list reads smaller than 12px (the device-fit rule). Scoped to the rail, so the
+ * platform chip elsewhere in the app keeps its own size. Exact selectors, never `.af-platform`: the whole
+ * row carries that class, and a floor on it shrank the 15px league letters. */
+.af-core.af-shell .af-rail .af-rail-row-plat,
+.af-core.af-shell .af-rail .af-rail-filter-count,
+.af-core.af-shell .af-rail .af-rail-sport-count,
+.af-core.af-shell .af-rail .af-rail-foot-copy > *,
+.af-core.af-shell .af-rail .af-rail-sport-chevron,
+.af-core.af-shell .af-rail .af-rail-hint,
+.af-core.af-shell .af-rail .af-rail-row-av,
+.af-core.af-shell .af-rail .af-rail-row-record,
+.af-core.af-shell .af-rail .af-rail-row-projected,
+.af-core.af-shell .af-rail .af-rail-row-proj-label {
+  font-size: 12px;
+}
+/* The section label and the rail's "8 leagues" title inherit their size (13px or more in the tray and
+ * the open rail, 11px in the desktop header): lift the small case only. */
+.af-core.af-shell .af-rail .af-rail-sport-label,
+.af-core.af-shell .af-rail .af-rail-toggle-text {
+  font-size: max(12px, 1em);
+}
+/* The narrowest covers (the 280px Fold): the letter avatars left each matchup name ~38px ("The…"). The
+ * names matter more than the initials, so the avatars step aside below 300px. */
+@media (max-width: 300px) {
+  .af-core.af-shell .af-rail .af-rail-row-av {
+    display: none;
+  }
+}
+
+/* A sport heading folds its section: on a touch screen it is a 44px target. */
+@media (pointer: coarse) {
+  .af-core.af-shell[data-rail-open='true'] button.af-rail-sport {
+    min-height: 44px;
+    margin-top: 6px;
+    margin-bottom: 0;
+  }
+}
+
+/* The "Needs you" block while the lineup check is still on its way. */
+.af-core.af-shell .af-rail .af-rail-sport.af-rail-needs-pending {
+  color: var(--muted);
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.af-core.af-shell .af-rail-needs-pending .af-rail-needs-icon {
+  opacity: 0.45;
+}
+
+/* A press shows on touch, where nothing else confirms the tap. Specific enough to beat the open row's fill. */
+.af-core.af-shell .af-rail .af-rail-scroll .af-rail-tile:active {
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface, transparent));
+}
+
+/* ── League list: the collapsed strip says what a dot means (2026-12-04) ─────────────────────────────
+ * Backlog #4 (docs/simplify/PLAN.md). On the collapsed strip a flagged league's status was the dot's
+ * colour alone; the words were in a hover tooltip a finger cannot open, and touch tablets default to
+ * this strip. A short word ("Fix", "Check", "Draft", "Offer") now sits under the crest. It shows only
+ * where the row is collapsed: 721px and up while the rail is not open, and never from 1281px unless the
+ * reader collapsed it (the same two expanded cases that hide the flagged dot above). Below 721px the
+ * rail is the tray, whose rows are always open and carry the pill.
+ * Its own top-level block at end of file, per this stylesheet's convention.
+ */
+.af-core .af-rail-tile-flag {
+  display: none;
+}
+@media (min-width: 721px) {
+  .af-core.af-shell:not([data-rail-open='true']) .af-rail-tile[data-flag] {
+    height: auto;
+    row-gap: 3px;
+  }
+  .af-core.af-shell:not([data-rail-open='true']) .af-rail-tile-flag {
+    display: block;
+    justify-self: center;
+    width: max-content;
+    max-width: 62px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 0 5px;
+    border-radius: 999px;
+    font: 700 12px/16px var(--font-archivo, 'Archivo', system-ui, sans-serif);
+    white-space: nowrap;
+  }
+  .af-core.af-shell .af-rail-tile-flag[data-tone='bad'] {
+    background: color-mix(in srgb, var(--bad) 14%, transparent);
+    color: var(--bad);
+  }
+  .af-core.af-shell .af-rail-tile-flag[data-tone='warn'] {
+    background: color-mix(in srgb, var(--warn) 14%, transparent);
+    color: var(--warn);
+  }
+  .af-core.af-shell .af-rail-tile-flag[data-tone='draft'] {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    color: var(--accent);
+  }
+}
+@media (min-width: 1281px) {
+  .af-core.af-shell:not([data-rail-open='false']) .af-rail-tile-flag {
+    display: none;
+  }
+}
+
+/*
+ * ── PC widths: the top bar stays one row, and the nav's count badges stay inside the nav (2026-12-04) ──
+ *
+ * From the signed-in device pass. With the league list open (280px) and the nav (188px), the page
+ * column at 1440 and 1536 is 972 and 1068px wide; the scope switcher grows to its full label there,
+ * and `.af-topbar-right` (Updates, How it works, the account button) WRAPPED: the account button
+ * dropped onto a second row and the top bar stood 119px tall instead of 65. At 1281, 1366, 1680 and
+ * 1920 it fitted, so it read as fine at the sizes people usually check. The buttons now keep their
+ * row and the search field, which already shrinks, gives up the room.
+ *
+ * The nav: "Commissioner" with its count badge needs 178px, and the 188px nav has 164px inside its
+ * padding, so the badge sat 6px past the nav's edge, cut by the column border. Trimming the
+ * nav's side padding and the item's gaps gives it the room. The label can also ellipsis now as the
+ * last resort for a longer translation, so a badge can never be pushed out of the column again.
+ */
+@media (min-width: 1081px) {
+  .af-core.af-shell .af-topbar-right {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
+  .af-core.af-shell .af-topbar .af-search-wrap {
+    min-width: 0;
+  }
+  .af-core.af-shell[data-rail-open='true'] .af-nav {
+    padding-inline: 8px;
+  }
+  .af-core.af-shell[data-rail-open='true'] .af-nav-item {
+    gap: 8px;
+    padding-inline: 8px;
+  }
+  .af-core.af-shell .af-nav-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .af-core.af-shell .af-nav-badge {
+    flex: none;
+  }
+}
+
+/* ── Tablet touch targets (backlog item 10, 2026-12-04) ──────────────────
+ * The phone layout (max-width: 720px) already lifts these to 44px. A tablet
+ * is wider than that but is still tapped with a thumb, so a coarse pointer
+ * gets the same floor at any width. Mouse and trackpad keep the compact sizes.
+ * Measured at 820x1180 before this rule: Connect a platform / Contact support
+ * 36px, the playoff promo buttons 32-38px, Sync now 28px, the plan "?" 15px.
+ */
+@media (pointer: coarse) {
+  .af-core .af-import-btn,
+  .af-nav-support,
+  .af-core .af-syncnow,
+  .af-core .af-core-bracket-promo-button,
+  .af-core .af-core-bracket-promo-browse {
+    min-height: 44px;
+  }
+  .af-core .af-core-bracket-promo-browse {
+    display: inline-flex;
+    align-items: center;
+  }
+  .af-core .af-help-dot {
+    position: relative;
+  }
+  .af-core .af-help-dot::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
+    background: transparent;
+  }
+}
+
+/*
+ * ── Dual-screen phones, spanned: menus on the left screen, the page on the right (2026-12-03) ──
+ *
+ * A Surface Duo / Duo 2 spanned across both screens reports a ~1114×720 viewport, so it gets the
+ * desktop shell: rail 68px + nav 232px + page. The physical hinge (34px on a Duo) sits at x≈540,
+ * which put the page's left edge on the left screen and every heading, card and number in it ran
+ * across the gap. Measured at 1114px from the stylesheet: page starts at x=300 (rail collapsed) or
+ * x=468 (rail open, 280 + 188), hinge spans 540–574 — so the page straddled it in every state
+ * (33 text boxes on the hinge collapsed, 80 with the rail open; 0 and 0 with this block).
+ *
+ * The CSS Viewport Segments API reports the two screens. Under it:
+ *
+ *   left screen    rail + nav, which together fill exactly `env(viewport-segment-right 0 0)`
+ *   hinge          `.af-main`'s left margin — nothing is drawn there
+ *   right screen   `.af-main` (top bar + page), exactly `env(viewport-segment-width 1 0)` wide
+ *
+ * The page's own track still runs from the end of the left screen to the viewport edge; the margin
+ * is what pulls `.af-main` off the hinge, so no extra grid track (and no auto-placement surprise —
+ * see the 721–1080 note far above, where a hidden nav sent the page into the wrong track).
+ *
+ * The rail widths repeat what this file already resolves at these widths: 68px collapsed, 280px
+ * explicitly opened (the min-width: 1081px block), and 300px when there is no saved preference at
+ * 1281px+ (the expanded-by-default block). They are restated because `grid-template-columns` is
+ * replaced whole; each selector here matches the specificity of the rule it supersedes, and this
+ * block is last in the file, so it wins by order and nothing else needs to change.
+ *
+ * ⚠ ONLY AT 1081px AND WIDER, ON PURPOSE. That is where the shell is in its full desktop layout
+ * (nav shown, no bottom bar), which is what every spanned Duo gets. A narrower segmented viewport —
+ * a foldable half-open like a book — falls into the 721–1080 bands, which hide or compress the nav
+ * and in portrait swap it for the bottom bar; splitting those around a fold is a different layout,
+ * not this one, and it keeps its current behaviour untouched.
+ *
+ * ⚠ NO DEVICE WITHOUT TWO SIDE-BY-SIDE SEGMENTS MATCHES THIS QUERY, so every single-screen phone,
+ * tablet, foldable and desktop computes exactly what it did before (measured at 20 sizes, 280–1440px:
+ * every element's box identical with this block deleted).
+ *
+ * To see the hinge: Chrome/Edge DevTools' Surface Duo device, spanned; or in Playwright, a CDP
+ * `Emulation.setDeviceMetricsOverride` with `displayFeature: { orientation: 'vertical', offset: 540,
+ * maskLength: 34 }` (Chromium 156). Take the screenshot through CDP `Page.captureScreenshot` —
+ * `page.screenshot()` re-sends the device metrics and silently drops the hinge.
+ *
+ * Its own top-level @media, appended — never nested inside an earlier block.
+ */
+@media (horizontal-viewport-segments: 2) and (min-width: 1081px) {
+  .af-core.af-shell {
+    /* The left screen's width, minus the shell's own notch padding (zero on a Duo). */
+    --af-seg-left: calc(env(viewport-segment-right 0 0, 0px) - env(safe-area-inset-left, 0px));
+    /* The hinge: from the left screen's right edge to the right screen's left edge. */
+    --af-seg-hinge: calc(env(viewport-segment-left 1 0, 0px) - env(viewport-segment-right 0 0, 0px));
+  }
+  .af-core.af-shell:not([data-rail-open='true']) {
+    grid-template-columns: 68px calc(var(--af-seg-left) - 68px) minmax(0, 1fr);
+  }
+  .af-core.af-shell[data-rail-open='true'] {
+    grid-template-columns: 280px calc(var(--af-seg-left) - 280px) minmax(0, 1fr);
+  }
+  .af-core.af-shell .af-main {
+    margin-left: var(--af-seg-hinge);
+  }
+  /*
+   * The page column is now one screen wide (540px on a Duo), which the desktop top bar was never
+   * sized for: the search clipped to "Search players o" and the account button dropped onto a row
+   * of its own. Give the search the full first row and the buttons the second, right-aligned.
+   */
+  .af-core.af-shell .af-topbar {
+    flex-wrap: wrap;
+  }
+  .af-core.af-shell .af-topbar .af-search-wrap {
+    flex: 1 1 100%;
+  }
+}
+
+@media (horizontal-viewport-segments: 2) and (min-width: 1281px) {
+  .af-core.af-shell:not([data-rail-open]) {
+    grid-template-columns: 300px calc(var(--af-seg-left) - 300px) minmax(0, 1fr);
+  }
 }

@@ -100,7 +100,7 @@ describe('NBA Survivor creation pilot and multi-sport season capabilities', () =
   })
   it('future draft timing can refuse a cast that no longer fits, instead of silently truncating', () => {
     expect(() => buildSurvivorFullSeasonPlan({ sport: 'NBA', season: 2026, castSize: 20, now, draftAt: new Date('2027-03-01T23:00:00Z') })).toThrow('Not enough season remains')
-    expect(() => buildSurvivorFullSeasonPlan({ sport: 'NBA', season: 2027, castSize: 16, now })).toThrow('has not been verified')
+    expect(() => buildSurvivorFullSeasonPlan({ sport: 'NBA', season: 2027, castSize: 16, now })).toThrow("don't have the 2027-28 NBA schedule")
     // 17 votes in 16 periods no longer refuses: one period holds two back-to-back councils.
     const tight = buildSurvivorFullSeasonPlan({ sport: 'NBA', season: 2026, castSize: 20, now, endWeek: 18 })
     expect(tight.eliminationWeeks).toHaveLength(17)

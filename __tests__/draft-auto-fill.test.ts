@@ -7,7 +7,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const m = vi.hoisted(() => ({
-  db: { draftSession: { findFirst: vi.fn(), findMany: vi.fn() }, draftPick: { findFirst: vi.fn() } },
+  db: { draftSession: { findFirst: vi.fn(), findMany: vi.fn() }, draftPick: { findFirst: vi.fn() }, league: { findUnique: vi.fn() } },
   queuePick: vi.fn(),
   queueKey: vi.fn(),
   ui: vi.fn(),
@@ -85,6 +85,22 @@ describe('fillAutoDraftBoard', () => {
     expect(await fillAutoDraftBoard('L1')).toEqual({ leagueId: 'L1', picks: 0, completed: false, stopped: 'not_auto' })
     expect(m.submit).not.toHaveBeenCalled()
     expect(m.db.draftSession.findFirst).not.toHaveBeenCalled()
+  })
+
+  // A dynasty rookie draft nobody finished by week 1 (lib/redraft/offseason/finishRookieDraftAtKickoff.ts).
+  it('fills a live draft the week roller forces, and one it claimed earlier, but never another draft', async () => {
+    arrange({ executionMode: 'live' })
+    expect(await fillAutoDraftBoard('L1', { force: true })).toMatchObject({ picks: 4, completed: true, stopped: 'board_full' })
+
+    arrange({ executionMode: 'live' })
+    m.db.league.findUnique.mockResolvedValue({ lifecycleMetadata: { rookieDraftAutoFinishAtKickoff: { sessionId: 'session' } } })
+    expect(await fillAutoDraftBoard('L1')).toMatchObject({ picks: 4, completed: true, stopped: 'board_full' })
+
+    arrange({ executionMode: 'live' })
+    m.db.league.findUnique.mockResolvedValue({ lifecycleMetadata: { rookieDraftAutoFinishAtKickoff: { sessionId: 'last-years-draft' } } })
+    expect(await fillAutoDraftBoard('L1')).toMatchObject({ picks: 0, stopped: 'not_auto' })
+    expect(m.submit).toHaveBeenCalledTimes(8)
+    m.db.league.findUnique.mockReset()
   })
 
   it('yields at its pick budget and lets the next tick continue', async () => {

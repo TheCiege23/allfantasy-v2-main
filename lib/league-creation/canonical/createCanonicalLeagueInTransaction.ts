@@ -308,8 +308,15 @@ export async function createCanonicalLeagueInTransaction(
   }
   const timerSeconds = readNumber(draftSettings, 'timerSeconds', draftDefaults.timer_seconds_default ?? 90)
   const pickTimerPreset = secondsToPickTimerPreset(timerSeconds)
+  // Reversal at any round, chosen at create (owner 2026-12-03: "snake with 3RR–7RR"). `reversalRound` 3 is 3RR,
+  // 7 is 7RR; the draft engine already reads it (lib/draft-order/pickOrder.ts). A round outside 2..rounds is ignored.
+  const requestedReversalRound = (() => {
+    const n = Number(body.conceptSetup?.reversalRound)
+    return Number.isInteger(n) && n >= 2 && n <= Math.max(2, draftRounds) ? n : null
+  })()
   const thirdRoundReversal = coreDraft === 'snake' &&
-    (bestBallSettings?.thirdRoundReversal ?? body.conceptSetup?.thirdRoundReversal === true)
+    (requestedReversalRound != null || (bestBallSettings?.thirdRoundReversal ?? body.conceptSetup?.thirdRoundReversal === true))
+  const reversalRound = thirdRoundReversal ? requestedReversalRound : null
 
   const tradeReview =
     bestBallSettings && !bestBallSettings.tradesEnabled
@@ -388,6 +395,7 @@ export async function createCanonicalLeagueInTransaction(
     canonical_draft_mode: body.draftType,
     third_round_reversal: thirdRoundReversal,
     draft_third_round_reversal: thirdRoundReversal,
+    draft_reversal_round: reversalRound,
     draftSettings: { ...engine.settingsSnapshot.draftSettings, rounds: draftRounds, thirdRoundReversal },
     // Owner's decision, 2026-11-24: a new NFL devy league's college lineup scores, as its own college season
     // (lib/c2c/collegeLineupLeague.ts). A league made before this stays stash-only until its commissioner opts in.
@@ -844,7 +852,9 @@ export async function createCanonicalLeagueInTransaction(
        * stayed open through the playoffs, while every redraft and keeper league closed them. Devy and C2C are
        * dynasty leagues too. Roto has no playoffs and keeps none; the commissioner changes or clears it in settings.
        */
-      ...(!redraftShape && DYNASTY_FAMILY_FORMATS.has(formatId) && scoringMode !== 'roto'
+      // And an NCAAF redraft or keeper league: college football has its own playoff window, so it has no
+      // `redraftShape` and was created with no deadline while its settings said week 9.
+      ...(!redraftShape && (DYNASTY_FAMILY_FORMATS.has(formatId) || ['redraft', 'keeper'].includes(String(formatId))) && scoringMode !== 'roto'
         ? { tradeDeadlineWeek: defaultTradeDeadlineWeek(playoffStartWeekColumn) }
         : {}),
       // `keeperCount` defaults to 3 in the schema, so a league that says nothing reads as a
@@ -1491,6 +1501,7 @@ export async function createCanonicalLeagueInTransaction(
       sportType: sport,
       sessionKind: 'live',
       thirdRoundReversal,
+      reversalRound,
       cpuAutoPick: true,
       aiAutoPick: isAuto,
       ...(firstDraftDevyConfig ? { devyConfig: firstDraftDevyConfig as Prisma.InputJsonValue } : {}),

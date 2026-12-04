@@ -110,6 +110,8 @@ function ncaafPreset(
         'keeper',
         'best_ball',
         'guillotine',
+        // Survivor Guilly in college football since 2026-12-02; without it the wizard fell back to NFL presets.
+        'survivor_guillotine',
         'survivor',
         'tournament',
         'devy',

@@ -77,7 +77,7 @@ function touch(target: Element, type: string, x: number, y: number) {
   })
 }
 
-function mount(selected = 'B') {
+function mount(selected = 'B', extra: { onOpenList?: () => void; needsCount?: number } = {}) {
   document.body.innerHTML = ''
   const main = document.createElement('main')
   main.id = 'af-content'
@@ -92,7 +92,7 @@ function mount(selected = 'B') {
   const slot = document.createElement('div')
   main.appendChild(slot)
   document.body.appendChild(main)
-  render(<LeagueSwipe leagues={LEAGUES} selectedLeagueId={selected} />, { container: slot })
+  render(<LeagueSwipe leagues={LEAGUES} selectedLeagueId={selected} {...extra} />, { container: slot })
   expect(content.isConnected).toBe(true)
   return content
 }
@@ -122,6 +122,38 @@ describe('league swipe — the gesture', () => {
     const el = mount('B')
     swipe(el, 100, 280)
     expect(nav.push).toHaveBeenCalledWith('/core/my-team?league=A')
+  })
+
+  it('with a league list to open, a right swipe opens it instead, even from the first league (2026-12-03)', () => {
+    const open = vi.fn()
+    const el = mount('B', { onOpenList: open, needsCount: 5 })
+    swipe(el, 100, 280)
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(nav.push).not.toHaveBeenCalled()
+    // The first league has no previous one, and the list still opens.
+    const first = mount('A', { onOpenList: open })
+    swipe(first, 100, 280)
+    expect(open).toHaveBeenCalledTimes(2)
+    // A left swipe still steps to the next league.
+    swipe(first, 300, 120)
+    expect(nav.push).toHaveBeenCalledWith('/core/my-team?league=B')
+    // An edge swipe stays the phone's own Back gesture.
+    swipe(first, 8, 200)
+    expect(open).toHaveBeenCalledTimes(2)
+  })
+
+  it('the pager middle opens the list and shows how many leagues need you', () => {
+    const open = vi.fn()
+    mount('B', { onOpenList: open, needsCount: 5 })
+    const all = screen.getByTestId('lswipe-all-leagues')
+    expect(all.getAttribute('aria-label')).toBe('All leagues — league 2 of 3, 5 need you')
+    expect(all.textContent).toContain('2 / 3')
+    expect(all.querySelector('.af-lswipe-needs')?.textContent).toBe('5')
+    act(() => all.click())
+    expect(open).toHaveBeenCalledTimes(1)
+    // Nothing to fix: no red count.
+    mount('B', { onOpenList: open, needsCount: 0 })
+    expect(screen.getByTestId('lswipe-all-leagues').querySelector('.af-lswipe-needs')).toBeNull()
   })
 
   it('a vertical scroll, an edge swipe, or a swipe past the last league does nothing', () => {

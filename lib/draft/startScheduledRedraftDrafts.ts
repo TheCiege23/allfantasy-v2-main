@@ -128,6 +128,23 @@ async function startDueDraft(
 }
 
 /**
+ * Start one league's waiting draft NOW through the scheduled starter's own checks (complete order,
+ * every seat filled, pool ready, control lock, the `startDraftSession` claim). For the week roller,
+ * which starts a dynasty rookie draft nobody started once the sport's week 1 has arrived
+ * (lib/redraft/offseason/finishRookieDraftAtKickoff.ts). `started` is false with the reason when it
+ * could not start; an empty reason means there was nothing to start (already running or finished).
+ */
+export async function startWaitingDraftNow(
+  leagueId: string,
+  now: Date = new Date(),
+): Promise<{ started: boolean; reason: string | null }> {
+  const summary: ScheduledRedraftDraftSummary = { scanned: 1, started: 0, skipped: 0, skips: [], errors: [] }
+  await startDueDraft(leagueId, now, now, summary, { event: 'kickoff_rookie_draft_start', sport: null })
+  if (summary.started > 0) return { started: true, reason: null }
+  return { started: false, reason: summary.errors[0]?.error ?? summary.skips[0]?.reason ?? null }
+}
+
+/**
  * Called by the minute draft tick (`/api/cron/draft-tick`). Starts native redraft and Classic Best Ball
  * drafts (every sport in SCHEDULED_REDRAFT_SPORTS) whose `LeagueSettings.draftDateUtc` has passed, through the same `startDraftSession` the
  * commissioner's Start button calls. A scheduled redraft draft starts at its time whether or not

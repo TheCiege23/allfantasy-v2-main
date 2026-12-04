@@ -240,6 +240,8 @@ interface DraftPickWithSession {
       isDynasty: boolean
       leagueVariant: string | null
       settings?: unknown
+      bestBallMode?: boolean | null
+      leagueType?: string | null
     } | null
   }
 }
@@ -278,6 +280,8 @@ function deriveContext(row: DraftPickWithSession) {
        * the session's draftType is a required column, and `buildDraftContext` prefers it.
        */
       settings: league?.settings ?? null,
+      bestBallMode: league?.bestBallMode ?? null,
+      leagueType: league?.leagueType ?? null,
     },
     session: { draftType: row.session.draftType, teamCount: row.session.teamCount, playerPool: row.session.playerPool ?? null },
   })
@@ -391,6 +395,8 @@ export async function recomputeAllFantasyAdp(
                 isDynasty: true,
                 leagueVariant: true,
                 settings: true,
+                bestBallMode: true,
+                leagueType: true,
               },
             },
           },

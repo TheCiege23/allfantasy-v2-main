@@ -113,9 +113,14 @@ const POINTS_MULTI_SEASON_REFUSED: ConceptGradingRule = {
   grader: 'sport_points',
   basis: 'Withheld inside the points grader (`multiSeasonFormatReason`): a season-only grade would ignore every later season.',
 }
+/** Devy and Campus-to-Canton outside football (2026-12-02): the dynasty grade, prospects on the pro board. */
+const POINTS_PROSPECT: ConceptGradingRule = {
+  grader: 'sport_points',
+  basis: 'Five seasons of points over replacement plus rookie-draft picks (sport dynasty grade). A held prospect is priced as an option on the pro board: the rookie pick his league draft slot, prospect rank or verified pre-draft rank implies. A prospect with no such evidence withholds the deal.',
+}
 const POINTS_KEEPER_OPTION: ConceptGradingRule = {
   grader: 'sport_points',
-  basis: 'This season over replacement plus a one-season keeper option at 85% of full-season surplus over the keeper round (`sportPointsKeeper.ts`); withheld when the keeper costs are not on file.',
+  basis: 'This season over replacement plus a one-season keeper option at 85% of full-season surplus over the keeper round (`sportPointsKeeper.ts`); picks priced at the board player ranked at that slot, FAAB by the NFL rule on this board; withheld when the keeper costs are not on file.',
 }
 const COLLEGE_REDRAFT: ConceptGradingRule = {
   grader: 'ncaaf_college',
@@ -147,8 +152,12 @@ const COLLEGE_LEAGUE_BOOK: ConceptGradingRule = {
   basis: 'On the dynasty book (EFL always; Pirate unless the commissioner confirmed a redraft base): five seasons of college points over replacement plus picks from freshman class estimates. On a redraft base: college points over replacement for the rest of the season; picks withheld.',
 }
 
-export const NCAAF_KEEPER_REASON =
-  'This college keeper league’s keeper costs have no college price yet — the keeper option is only modelled on NFL draft values — so this deal is not graded rather than priced on NFL values.'
+/** College keeper: this season's college points, picks priced on the rostered board. Never the NFL chart. */
+const COLLEGE_KEEPER: ConceptGradingRule = {
+  grader: 'ncaaf_college',
+  college: 'rest_of_season',
+  basis: 'College points over replacement for the rest of the season on the league’s stored projections; a draft pick is worth the rostered player ranked at that slot (a later draft at 85% a season). Keeper costs are not counted: the keeper option has no college form yet.',
+}
 export const NCAAF_SALARY_CAP_REASON =
   'This college salary-cap league’s contracts have no college price yet — cap surplus is only modelled against NFL auction values — so this deal is not graded rather than priced on NFL values.'
 export const NCAAF_UNCONFIRMED_REASON =
@@ -176,7 +185,8 @@ export const CONCEPT_GRADING_REGISTRY = {
   },
   keeper: {
     NFL: { grader: 'market_chart', format: 'keeper_option', basis: `${CHART_BASIS} Then a one-season keeper option at 85% of surplus over the verified keeper cost.` },
-    NCAAF: { grader: 'withheld', basis: 'Withheld: the keeper option is priced on NFL draft values, and no college form of it exists.', reason: NCAAF_KEEPER_REASON },
+    // Graded since 2026-12-02 (owner: a college keeper deal was withheld entirely). Keeper costs have no college form yet; the basis says so.
+    NCAAF: COLLEGE_KEEPER,
     ...pointsSports(POINTS_KEEPER_OPTION),
   },
   salary_cap: {
@@ -195,13 +205,13 @@ export const CONCEPT_GRADING_REGISTRY = {
       collegePicks: 'campus_only',
       basis: 'The Campus side of Campus-to-Canton: five seasons of college points over replacement plus Campus picks from freshman class estimates. A Canton or Combined pick (an NFL rookie pick) has no college price and is withheld.',
     },
-    ...pointsSports(POINTS_MULTI_SEASON_REFUSED),
-    NBA: { grader: 'sport_points', basis: 'Native leagues: the NBA Campus-to-Canton grade. Other platforms: withheld as multi-season.' },
+    ...pointsSports(POINTS_PROSPECT),
+    NBA: { grader: 'sport_points', basis: 'Native leagues: the NBA Campus-to-Canton grade. Other platforms: the NBA dynasty grade, prospects priced from a verified pre-draft rank.' },
   },
   devy: {
     NFL: { ...CHART, review: 'Devy NFL prices on the market chart with held prospects as devy options; the type itself adds nothing.' },
     NCAAF: COLLEGE_MULTI_SEASON,
-    ...pointsSports(POINTS_MULTI_SEASON_REFUSED),
+    ...pointsSports(POINTS_PROSPECT),
     NBA: {
       grader: 'sport_points',
       basis: 'The NBA dynasty grade (five seasons plus rookie picks). A college prospect prices only from a verified pre-draft NBA rank for the next draft, on the league’s own rookie pick curve; any other prospect withholds the deal (`isNbaDevyLeague`).',

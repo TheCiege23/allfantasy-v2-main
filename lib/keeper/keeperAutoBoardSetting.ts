@@ -1,9 +1,9 @@
 /**
- * The commissioner's "place keepers on the draft board automatically" switch. PURE, client-safe.
+ * The old "place keepers on the draft board automatically" switch. PURE, client-safe.
  *
- * Stored in `League.settings` (no column, no migration). AF Commissioner / AF Supreme to turn on
- * (./keeperRuleGate); the placement itself re-checks the commissioner's plan every run
- * (./keeperAutoBoard), so a lapsed plan falls back to the manual flow rather than keeping the feature.
+ * Stored in `League.settings`. Since 2026-12-02 (owner) every keeper league's locked keepers go on the
+ * board (./keeperAutoBoard), so nothing reads this to decide placement any more. The key and reader stay
+ * so a stored value, and an old client that still sends one, keep validating.
  */
 
 export const KEEPER_AUTO_BOARD_SETTING = 'keeper_auto_place_board'

@@ -82,8 +82,8 @@ describe('Survivor Guilly create request', () => {
   })
 
   it('refuses before any write: wrong sport, size or tribe count', () => {
-    // Still four sports: a college or soccer request is refused before any write.
-    for (const sport of ['NCAAF', 'NCAAB', 'SOCCER']) expect(resolveSGCreateConfig({ ...body, sport })).toMatchObject({ kind: 'invalid', path: 'sport' })
+    // Every sport the app has now runs Survivor Guilly; anything else is refused before any write.
+    expect(resolveSGCreateConfig({ ...body, sport: 'CRICKET' })).toMatchObject({ kind: 'invalid', path: 'sport' })
     expect(resolveSGCreateConfig({ ...body, teamCount: 7 })).toMatchObject({ kind: 'invalid', path: 'teamCount' })
     expect(resolveSGCreateConfig({ ...body, teamCount: 33 })).toMatchObject({ kind: 'invalid', path: 'teamCount' })
     expect(resolveSGCreateConfig({ ...body, sport: 'NBA', teamCount: 31 })).toMatchObject({ kind: 'invalid', path: 'teamCount' })
@@ -94,13 +94,18 @@ describe('Survivor Guilly create request', () => {
   it('is listed in the create catalog with the same sports and sizes the server accepts', () => {
     const catalog = LEAGUE_CREATE_OPTIONS_CATALOG_V1
     expect(catalog.concepts.some((concept) => concept.id === 'survivor_guillotine')).toBe(true)
-    expect(catalog.allowedSportsByConcept.survivor_guillotine).toEqual(['NFL', 'NBA', 'MLB', 'NHL'])
-    for (const sport of ['NFL', 'NBA', 'MLB', 'NHL'] as const) {
+    const sports = ['NFL', 'NBA', 'MLB', 'NHL', 'NCAAB', 'SOCCER', 'NCAAF'] as const
+    expect(catalog.allowedSportsByConcept.survivor_guillotine).toEqual([...sports])
+    const points: Record<string, string[]> = {
+      NFL: ['fb_half_ppr', 'fb_ppr', 'fb_espn_ppr', 'fb_sleeper_ppr', 'fb_standard'], NBA: ['nba_points'], MLB: ['mlb_points'],
+      NHL: ['nhl_points'], NCAAB: ['ncaab_points'], SOCCER: ['soc_points'], NCAAF: ['ncaaf_half_ppr'],
+    }
+    for (const sport of sports) {
       expect(catalog.teamCountOptionsByConceptSport.survivor_guillotine?.[sport]).toEqual(sgCreateTeamCounts(sport))
       // Points only: a weekly chop needs one total.
-      expect(catalog.allowedScoringPresetsByConceptSport.survivor_guillotine?.[sport]).toEqual([`${sport === 'NFL' ? 'fb_half_ppr' : `${sport.toLowerCase()}_points`}`, ...(sport === 'NFL' ? ['fb_ppr', 'fb_espn_ppr', 'fb_sleeper_ppr', 'fb_standard'] : [])])
+      expect(catalog.allowedScoringPresetsByConceptSport.survivor_guillotine?.[sport]).toEqual(points[sport])
     }
-    for (const sport of ['NFL', 'NBA', 'MLB', 'NHL'] as const) {
+    for (const sport of sports) {
       for (const teamCount of catalog.teamCountOptionsByConceptSport.survivor_guillotine![sport]!) {
         expect(resolveSGCreateConfig({ ...body, sport, teamCount }).kind).toBe('ok')
       }
@@ -124,5 +129,35 @@ describe('Survivor Guilly in MLB and NHL (owner, 2026-12-02: "do 1")', () => {
   it('capped player-games scoring stays a basketball rule', () => {
     expect(buildSGSchedule({ ...defaultSGConfig('MLB'), nbaScoring: 'capped_games' }).errors).toContain('Capped player-games scoring is for NBA leagues.')
     expect(buildSGSchedule({ ...defaultSGConfig('NBA'), nbaScoring: 'capped_games' }).errors).toEqual([])
+  })
+})
+
+describe('Survivor Guilly in NCAAB, Soccer and NCAAF (owner, 2026-12-02: "do all 3")', () => {
+  const body = { concept: 'survivor_guillotine', sport: 'NFL', teamCount: 22, conceptSetup: {} }
+  it('🛑 college basketball and soccer get the full 17-period format at every size 8–32', () => {
+    for (const sport of ['NCAAB', 'SOCCER'] as const) {
+      expect(sgCreateTeamCounts(sport)).toEqual(Array.from({ length: 25 }, (_, i) => i + 8))
+      expect(fitSGConfigForCreate(sport, 22)).toEqual(defaultSGConfig(sport))
+      const modes = buildSGSchedule(defaultSGConfig(sport)).periods.map((p) => p.mode)
+      expect([modes.length, modes.filter((m) => m === 'gauntlet').length, modes.filter((m) => m === 'merged').length]).toEqual([17, 3, 3])
+    }
+  })
+
+  it('🛑 college football runs a 14-period season: 8–28 teams, a 22-team league is 4 tribal, 6 Gauntlet, 3 merged', () => {
+    expect(sgCreateTeamCounts('NCAAF')).toEqual(Array.from({ length: 21 }, (_, i) => i + 8))
+    const config = fitSGConfigForCreate('NCAAF', 22)!
+    expect(config).toEqual(defaultSGConfig('NCAAF'))
+    const modes = buildSGSchedule(config).periods.map((p) => p.mode)
+    expect(modes).toHaveLength(14)
+    expect(modes.filter((m) => m === 'match_play' || m === 'tribe_champion')).toHaveLength(4)
+    expect(modes.filter((m) => m === 'gauntlet')).toHaveLength(6)
+    expect(modes.filter((m) => m === 'merged')).toHaveLength(3)
+    expect(modes.at(-1)).toBe('final_three')
+    expect(() => parseSGLiveConfig(JSON.parse(JSON.stringify(config)))).not.toThrow()
+  })
+
+  it('a college football season cannot run past week 15, and a too-big league is told the real ceiling', () => {
+    expect(buildSGSchedule({ ...defaultSGConfig('NCAAF'), championshipPeriod: 16 }).errors).toContain('College football scoring periods must finish within the 15-week season.')
+    expect(resolveSGCreateConfig({ ...body, sport: 'NCAAF', teamCount: 30 })).toMatchObject({ kind: 'invalid', path: 'teamCount', message: 'Survivor Guilly needs 8–28 managers for NCAAF.' })
   })
 })

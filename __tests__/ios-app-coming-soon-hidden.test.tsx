@@ -43,22 +43,25 @@ afterEach(() => cleanup())
 const read = (rel: string) => fs.readFileSync(path.join(process.cwd(), rel), 'utf8')
 const hidden = (el: Element | null | undefined) => Boolean(el?.closest('[data-hide-in-ios-app]'))
 
+/*
+ * Since 2026-12-03 (docs/simplify/PLAN.md, Phase 1) the landing has no "Connects to" strip, so it has
+ * no "soon" chip to hide: Yahoo is simply not named while the config keeps it off. The App Store 2.1
+ * concern this guarded — a placeholder visible in the app — is met by there being none at all.
+ */
 describe('the landing page — the app opens here signed out', () => {
   const doc = new DOMParser().parseFromString(renderToStaticMarkup(<LandingV4 lang="en" launch={null} />), 'text/html')
-  const chip = (name: string) =>
-    [...doc.querySelectorAll('.af-lp-connect')].find((el) => el.firstChild?.textContent === name)
+  const appsAnswer = doc.querySelector('#faq .af-lp-faq-item')
 
-  it('hides the Yahoo "soon" chip and its note in the app', () => {
-    expect(chip('Yahoo')?.getAttribute('data-state')).toBe('soon')
-    expect(hidden(chip('Yahoo'))).toBe(true)
-    expect(hidden(doc.querySelector('.af-lp-soon-note[data-provider="yahoo"]'))).toBe(true)
+  it('shows no "coming soon" platform anywhere, hidden or not', () => {
+    expect(doc.querySelector('.af-lp-connect, .af-lp-soon, .af-lp-soon-note')).toBeNull()
+    expect(doc.body.textContent).not.toMatch(/Yahoo/)
   })
 
-  it('keeps every live platform (control)', () => {
+  it('keeps every live platform visible in the app (control)', () => {
     for (const name of ['Sleeper', 'ESPN', 'Fantrax', 'MFL', 'Fleaflicker']) {
-      expect(chip(name)?.getAttribute('data-state')).toBe('live')
-      expect(hidden(chip(name))).toBe(false)
+      expect(appsAnswer?.textContent, name).toContain(name)
     }
+    expect(hidden(appsAnswer)).toBe(false)
   })
 })
 

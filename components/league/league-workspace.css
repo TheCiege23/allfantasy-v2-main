@@ -155,3 +155,26 @@
   .af-league-workspace :is(button,summary,a[aria-label]){min-height:44px;min-width:44px;touch-action:manipulation}
   .af-league-workspace :is(input:not([type=checkbox]):not([type=radio]),select,textarea){font-size:16px;min-height:44px}
 }
+
+/*
+ * Pre-draft league home (components/league/draft-home/PredraftDraftHome.tsx), from the 2026-12-04
+ * signed-in device pass.
+ *
+ * Draft facts: four across only when the column has room. A container query, not a screen width:
+ * the same component sits in a ~470px column on an iPad in portrait (cut to "90 sec…") and in a
+ * 664px+ column on a PC. Measured: "90 sec per pick" is 99px and four columns first cut it at 620px,
+ * so 660 keeps a few pixels for a longer label ("120 sec per pick") while 1920 still gets four across.
+ */
+.af-predraft-facts { container-type: inline-size; }
+@container (min-width: 660px) {
+  .af-predraft-facts > div { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/*
+ * Light mode: the page's pink text (#ff3d81, #ff8fb8, #ffb8d1) is tuned for the dark background
+ * and measured 1.5 to 3.1:1 on the light one — the "Invite friends to join" button, every "Edit"
+ * link, the 1/12 count, the share icons. One darker pink at 6.3:1 on the light card.
+ */
+html[data-mode='light'] .af-predraft :is(.text-\[\#ff3d81\], .text-\[\#ff8fb8\], .text-\[\#ffb8d1\]) {
+  color: #b0124f;
+}

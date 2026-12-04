@@ -1,14 +1,12 @@
 'use client'
 
 import Link from 'next/link'
-import { leagueEntryHref } from '@/lib/league/leagueEntryHref'
-import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useMessages } from '@/components/i18n/useMessages'
 import { MoreDetail } from '@/components/core-app/MoreDetail'
-import { coreWidgetsMessages } from '@/lib/core-app/messages/coreWidgets'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
+import { platformLabel } from '@/lib/core-app/platformLinks'
 import { groupLeagueHubs } from '@/lib/core-app/leagueHubGroups'
 import { leagueSportCounts, leagueSportKey, leagueSportLabel } from '@/lib/core-app/leagueSports'
 import { hasLeagueSortMetric, isLeagueSortMode, LEAGUE_SORT_OPTIONS, LEAGUE_SORT_STORAGE_KEY, sortLeagues, type LeagueSortMode } from '@/lib/league-list/sortLeagues'
@@ -29,7 +27,8 @@ import '@/components/core-app/af-my-leagues-redesign.css'
 import '@/components/core-app/af-my-leagues-guide.css'
 import '@/components/core-app/home/af-home-guide.css'
 import { myLeaguesGuideMessages } from '@/lib/core-app/messages/myLeaguesGuide'
-import { extraChips, myLeaguesHeadline, parseReason, type GuideReason } from '@/lib/core-app/myLeaguesGuide'
+import { myLeaguesHeadline } from '@/lib/core-app/myLeaguesGuide'
+import { MyLeaguesRow } from './MyLeaguesRow'
 
 /**
  * Screen 21a — "My Leagues, at 61 live".
@@ -69,10 +68,14 @@ export type MyLeaguesV4Props = MyLeaguesData & {
   /** The add-league / re-sync surface this screen replaced at /leagues. */
   /** Optional: the account-wide sync page is retired, so callers may omit it. */
   syncHref?: string | null
+  /**
+   * The read behind this page failed. Said plainly, with a retry — never the empty state, which would
+   * tell someone with 40 leagues that they have none and invite them to import them again.
+   */
+  readFailed?: boolean
 }
 
 type ChipKey = 'needs' | 'playing' | 'commissioner' | 'drafting' | 'dynasty' | 'quiet'
-type ViewMode = 'grid' | 'list'
 
 /** Each group's anchor. Titles and blurbs live in myLeaguesGuideMessages, in both languages. */
 const TIER_ANCHOR: Record<MyLeaguesTier, string> = {
@@ -86,27 +89,11 @@ const TIER_ANCHOR: Record<MyLeaguesTier, string> = {
   quiet: 'af-ml-quiet',
 }
 
-/** Grid caps per tier, mirroring the handoff's 3-up / 4-up / 6-up density. */
-const TIER_CAP: Record<MyLeaguesTier, number> = { needs: 6, playing: 8, predraft: 8, quiet: 12 }
-
-function platformLabel(p: string): string {
-  const key = p.toLowerCase()
-  if (key === 'allfantasy') return 'AllFantasy'
-  if (key === 'espn') return 'ESPN'
-  if (key === 'mfl') return 'MFL'
-  return key.charAt(0).toUpperCase() + key.slice(1)
-}
-
-/**
- * ⚠ ITERATE CODE POINTS, NOT UTF-16 UNITS. `name[0]` on "🪓 Elimination Station"
- * cuts a surrogate pair in half; the server and client then serialise the lone
- * surrogate differently and React replaces the whole document with client
- * content. That exact bug shipped on the 34a rail — same league names, same fix.
+/*
+ * 2026-12-03 — rows, not cards (owner: "the same rows and dots" as the home). Every league is listed:
+ * the old grid stopped each group at 6 / 8 / 8 / 12 behind a "+N more" tile, so a league needing you
+ * could sit one tap out of sight. The grid/list switch went with the grid. One row: MyLeaguesRow.
  */
-function initials(name: string): string {
-  const chars = Array.from(name.trim()).filter((ch) => /[a-z0-9]/i.test(ch))
-  return chars.slice(0, 2).join('').toUpperCase() || '—'
-}
 
 export function MyLeaguesV4({
   leagues,
@@ -118,6 +105,7 @@ export function MyLeaguesV4({
   importHref,
   syncHref,
   hiddenIds = [],
+  readFailed = false,
 }: MyLeaguesV4Props) {
   const { language } = useOptionalLanguage()
   const copy = (english: string) => coreUiCopy(english, language)
@@ -127,10 +115,8 @@ export function MyLeaguesV4({
   /** `undefined` = all sports; `null` = the leagues with no sport recorded ("Other"). */
   const [sport, setSport] = useState<string | null | undefined>(undefined)
   const [showHistory, setShowHistory] = useState(false)
-  const [view, setView] = useState<ViewMode>('grid')
   const [sortMode, setSortMode] = useState<LeagueSortMode>('default')
   const [chip, setChip] = useState<ChipKey | null>(null)
-  const [expanded, setExpanded] = useState<Partial<Record<MyLeaguesTier, boolean>>>({})
 
   useEffect(() => {
     try {
@@ -239,7 +225,7 @@ export function MyLeaguesV4({
         : head.lead === 'drafting' ? g.whyDrafting
           : head.lead === 'clear' ? g.whyClear
             : null
-  const filtersOn = [platform !== 'all', effectiveSort !== 'default', showHistory, view !== 'grid', chip !== null].filter(Boolean).length
+  const filtersOn = [platform !== 'all', effectiveSort !== 'default', showHistory, chip !== null].filter(Boolean).length
 
   const CHIPS: Array<{ key: ChipKey; label: string; count: number }> = [
     { key: 'needs', label: 'Needs you', count: counts.needs },
@@ -249,6 +235,23 @@ export function MyLeaguesV4({
     { key: 'dynasty', label: 'Dynasty', count: counts.dynasty },
     { key: 'quiet', label: 'Quiet', count: counts.quiet },
   ]
+
+  if (readFailed) {
+    return (
+      <div className="af-core af-ml">
+        <div className="af-ml-notice af-mlr-failed" role="alert" data-testid="my-leagues-read-failed">
+          <div>
+            <h1 className="af-ml-notice-t">{g.readFailedTitle}</h1>
+            <p className="af-ml-notice-p">{g.readFailedBody}</p>
+          </div>
+          {/* A full reload: the read runs on the server, so a client re-render would not retry it. */}
+          <a href="/core/leagues" className="af-ml-btn">
+            {g.tryAgain}
+          </a>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="af-core af-ml">
@@ -396,26 +399,6 @@ export function MyLeaguesV4({
           >
             {copy(showHistory ? 'Live + history' : '+ history')}
           </button>
-          <div className="af-ml-view" role="group" aria-label={copy('View mode')}>
-            <button
-              type="button"
-              className="af-ml-view-btn"
-              data-on={view === 'grid'}
-              onClick={() => setView('grid')}
-              aria-pressed={view === 'grid'}
-            >
-              {copy('Grid')}
-            </button>
-            <button
-              type="button"
-              className="af-ml-view-btn"
-              data-on={view === 'list'}
-              onClick={() => setView('list')}
-              aria-pressed={view === 'list'}
-            >
-              {copy('List')}
-            </button>
-          </div>
           </div>
           {/* Filter chips — counts are the whole account, so they stay stable as you filter. */}
           <div className="af-ml-chips">
@@ -495,9 +478,15 @@ export function MyLeaguesV4({
               Create a league
             </Link>
             {counts.live === 0 ? (
-              <Link href={importHref} className="af-ml-btn">
-                {copy('Import a league')}
-              </Link>
+              <>
+                <Link href={importHref} className="af-ml-btn">
+                  {copy('Import a league')}
+                </Link>
+                {/* No league yet: a free public chopped league that fills and starts by itself. */}
+                <Link href="/find-league#open-chopped" className="af-ml-btn af-ml-btn--ghost" data-testid="my-leagues-join-chopped">
+                  Join a chopped league
+                </Link>
+              </>
             ) : (
               <button
                 type="button"
@@ -517,116 +506,49 @@ export function MyLeaguesV4({
       ) : null}
 
       {effectiveSort !== 'default' && sortedCards.length > 0 ? (
-        <section className="af-ml-tier" id="af-ml-sorted" data-tier="quiet">
-          <div className="af-ml-tier-head">
-            <h2 className="af-ml-tier-title">
-              {copy('All leagues')} <span className="af-ml-tier-n af-num">{filtered.length}</span>
+        <section className="af-hgl-block af-mlr-tier" id="af-ml-sorted" data-tier="quiet">
+          <div className="af-hgl-block-head">
+            <h2>
+              {copy('All leagues')} <span className="af-num">{filtered.length}</span>
             </h2>
           </div>
-          <div className="af-ml-grid" data-tier="quiet" data-view={view}>
-            {sortedCards.map((league) => {
-              const islands = islandsOf.get(league.id)
-              if (!islands) return <LeagueCard key={league.id} league={league} tier={league.tier} view={view} />
-              return (
-                <div key={league.id} className="af-ml-exile-pair">
-                  <LeagueCard league={league} tier={league.tier} view={view} />
-                  {islands.map((island) => (
-                    <Fragment key={island.id}>
-                      <div className="af-ml-exile-link" title={`${copy('Exile Island for')} ${league.name}`} aria-hidden>↕</div>
-                      <LeagueCard league={island} tier={island.tier} view={view} exile />
-                    </Fragment>
-                  ))}
-                </div>
-              )
-            })}
-          </div>
+          <LeagueRows leagues={sortedCards} islandsOf={islandsOf} />
         </section>
       ) : null}
 
-      {/* ── The three urgency tiers remain the default view ─────────────── */}
+      {/* ── The urgency groups remain the default view, every league listed ─ */}
       {effectiveSort === 'default' ? tiers.map((tier) => {
         const all = byTier[tier]
         if (all.length === 0) return null
-        const cap = TIER_CAP[tier]
-        const isOpen = expanded[tier] === true
-        const shown = isOpen ? all : all.slice(0, cap)
-        const rest = all.length - shown.length
         const title = tier === 'needs' ? g.needsTitle : tier === 'playing' ? g.playingTitle : tier === 'predraft' ? g.predraftTitle : g.quietTitle
         const blurb = tier === 'needs' ? g.needsBlurb : tier === 'playing' ? g.playingBlurb : tier === 'predraft' ? g.predraftBlurb : g.quietBlurb
 
         return (
-          <section key={tier} className="af-ml-tier" id={TIER_ANCHOR[tier]} data-tier={tier}>
-            <div className="af-ml-tier-head">
-              <h2 className="af-ml-tier-title">
-                {title} <span className="af-ml-tier-n af-num">{all.reduce((n, l) => n + 1 + (islandsOf.get(l.id)?.length ?? 0), 0)}</span>
+          <section key={tier} className="af-hgl-block af-mlr-tier" id={TIER_ANCHOR[tier]} data-tier={tier}>
+            <div className="af-hgl-block-head af-mlr-tier-head">
+              <h2>
+                {title} <span className="af-num">{all.reduce((n, l) => n + 1 + (islandsOf.get(l.id)?.length ?? 0), 0)}</span>
               </h2>
-              <p className="af-ml-tier-blurb">{blurb}</p>
+              <p className="af-mlr-blurb">{blurb}</p>
             </div>
-
-            <div className="af-ml-grid" data-tier={tier} data-view={view}>
-              {shown.map((l) => {
-                const islands = islandsOf.get(l.id)
-                if (!islands) return <LeagueCard key={l.id} league={l} tier={tier} view={view} />
-                return (
-                  <div key={l.id} className="af-ml-exile-pair" data-testid="leagues-exile-pair">
-                    <LeagueCard league={l} tier={tier} view={view} />
-                    {islands.map((island) => (
-                      <Fragment key={island.id}>
-                        <div className="af-ml-exile-link" title={`${copy('Exile Island for')} ${l.name}`} aria-hidden>↕</div>
-                        <LeagueCard league={island} tier={tier} view={view} exile />
-                      </Fragment>
-                    ))}
-                  </div>
-                )
-              })}
-
-              {/*
-                ⚠ THE OVERFLOW TILE IS A BUTTON THAT EXPANDS, NOT A DEAD COUNT.
-                The handoff draws "4 more need you" and "+9 more" as links to the
-                full list; the full list is this same section, so expanding in
-                place is the honest equivalent and costs no route.
-              */}
-              {rest > 0 ? (
-                <button
-                  type="button"
-                  className="af-ml-more"
-                  onClick={() => setExpanded((e) => ({ ...e, [tier]: true }))}
-                >
-                  <span className="af-ml-more-l">{g.moreIn(rest, tier)}</span>
-                </button>
-              ) : null}
-            </div>
-
-            {isOpen && all.length > cap ? (
-              <button
-                type="button"
-                className="af-ml-collapse"
-                onClick={() => setExpanded((e) => ({ ...e, [tier]: false }))}
-              >
-                {copy('Show fewer')}
-              </button>
-            ) : null}
+            <LeagueRows leagues={all} islandsOf={islandsOf} />
           </section>
         )
       }) : null}
 
       {/* ── Hidden ─────────────────────────────────────────────────────────── */}
       {hiddenLeagues.length > 0 ? (
-        <details className="af-ml-tier" id="af-ml-hidden" data-testid="my-leagues-hidden">
-          <summary className="af-ml-tier-head">
-            <h2 className="af-ml-tier-title">
-              {copy('Hidden leagues')} <span className="af-ml-tier-n af-num">{hiddenLeagues.length}</span>
+        <details className="af-hgl-block af-mlr-tier af-mlr-hidden" id="af-ml-hidden" data-testid="my-leagues-hidden">
+          <summary className="af-hgl-block-head af-mlr-tier-head">
+            <h2>
+              {copy('Hidden leagues')} <span className="af-num">{hiddenLeagues.length}</span>
             </h2>
-            <p className="af-ml-tier-blurb">
+            <p className="af-mlr-blurb">
               Hidden from your lists, still counted in your totals.{' '}
               <Link href="/settings?tab=preferences&returnTo=%2Fleagues">Manage in Settings</Link>
             </p>
           </summary>
-          <div className="af-ml-grid" data-tier="quiet" data-view={view}>
-            {sortLeagues(hiddenLeagues, effectiveSort).map((l) => (
-              <LeagueCard key={l.id} league={l} tier={l.tier} view={view} />
-            ))}
-          </div>
+          <LeagueRows leagues={sortLeagues(hiddenLeagues, effectiveSort)} islandsOf={new Map()} />
         </details>
       ) : null}
 
@@ -688,143 +610,36 @@ export function MyLeaguesV4({
   )
 }
 
-function LeagueCard({
-  league,
-  tier,
-  view,
-  exile = false,
+/**
+ * One group's leagues as rows. An Exile Island rides directly under its Survivor league, indented, in
+ * that league's group — it is part of that game, not a league of its own.
+ */
+function LeagueRows({
+  leagues,
+  islandsOf,
 }: {
-  league: MyLeaguesLeague
-  tier: MyLeaguesTier
-  view: ViewMode
-  /** An Exile Island drawn under its Survivor league: named "Exile Island", full name in the title. */
-  exile?: boolean
+  leagues: MyLeaguesLeague[]
+  islandsOf: ReadonlyMap<string, MyLeaguesLeague[]>
 }) {
-  const m = useMessages(coreWidgetsMessages)
-  const g = useMessages(myLeaguesGuideMessages)
-  const { language } = useOptionalLanguage()
-  // The reason line says it once; the COMMISH badge says the other — neither repeats as a chip.
-  // The standing badge says in or out once; a grey ELIMINATED chip beside it would say it twice.
-  const chips = extraChips(league.chips, league.reason).filter((c) => !(league.standing && c.label === 'ELIMINATED'))
-  // Only a league in "Needs you" is tinted; a hurt bench player is a note, not a warning.
-  const tone = league.priority === 'urgent' ? 'bad' : league.reason && tier === 'needs' ? 'warn' : null
-  const reason = reasonText(parseReason(league.reason), g)
-  const matchupLine = league.matchup ? matchupText(league.matchup, g) : league.matchupNote ?? null
-  const dashboardLabel = league.actionLabel === 'See who is flagged'
-    ? g.seeWhoIsHurt
-    : league.actionLabel && league.actionLabel !== 'Open league'
-      ? league.actionLabel
-      : m.myLeaguesDashboard
-
   return (
-    <article className="af-ml-card" data-tier={tier} data-tone={tone ?? undefined} data-view={view} data-exile={exile ? 'true' : undefined}>
-      <div className="af-ml-card-top">
-        <span className="af-ml-tile" data-platform={String(league.platform).toLowerCase()} aria-hidden>
-          {initials(league.name)}
-        </span>
-        <div className="af-ml-card-id">
-          <h3 className="af-ml-card-name" title={league.name}>
-            {exile ? coreUiCopy('Exile Island', language) : league.hub?.name ?? league.name}
-          </h3>
-          <p className="af-ml-card-meta">
-            <span className="af-ml-sport">{leagueSportLabel(leagueSportKey(league.sport), { short: true })}</span>
-            {' · '}
-            {league.hub ?`${league.hub.members.length} connected leagues · shared hub` : platformLabel(String(league.platform))}
-            {league.formatLabel ? ` · ${league.formatLabel}` : null}
-          </p>
-        </div>
-        {league.audience ? (
-          <span className="af-ml-audience" data-audience={league.audience} data-testid="ml-league-audience">
-            {coreUiCopy(league.audience === 'public' ? 'PUBLIC' : 'PRIVATE', language)}
-          </span>
-        ) : null}
-        {/* On every tier, quiet included: in or out is the first thing a manager scans for. */}
-        {league.standing ? (
-          <span className="af-ml-standing" data-tone={league.standing.tone} data-kind={league.standing.kind} data-testid="ml-league-standing">
-            {league.standing.label}
-          </span>
-        ) : null}
-        {league.isCommissioner ? <span className="af-ml-role">COMMISH</span> : null}
-        {/* League health, for a league you run (2026-12-02): the meter's latest weekly score, tapping into its hub. */}
-        {league.health ? (
-          <Link
-            href={`/league/${encodeURIComponent(league.id)}?view=commissioner`}
-            className="af-ml-health"
-            data-tone={league.health.tone}
-            data-testid="ml-league-health"
-            title={coreUiCopy('League health', language)}
-          >
-            <span aria-hidden>♥</span> {league.health.score}
-            {league.health.change ? <small>{league.health.change > 0 ? `↑${league.health.change}` : `↓${-league.health.change}`}</small> : null}
-            <span className="sr-only"> {coreUiCopy('League health', language)}</span>
-          </Link>
-        ) : null}
-      </div>
-
-      {league.hub ? <div className="af-ml-hub-members">{league.hub.members.map((member) => <Link key={member.id} href={member.href}><span>{member.name}</span><small>{platformLabel(member.platform)} ↗</small></Link>)}</div> : null}
-      {/*
-        The specific blocking cause, never a generic label. Quiet tiles carry
-        nothing here on purpose — the handoff's third copy-contract line asks that
-        leagues needing no attention stay undecorated.
-      */}
-      {tier !== 'quiet' ? (
-        <div className="af-ml-card-body">
-          {reason ? (
-            <p className="af-ml-reason" data-tone={tone ?? undefined}>
-              {reason}
-            </p>
-          ) : null}
-          {chips.length > 0 ? (
-            <div className="af-ml-card-chips">
-              {chips.slice(0, 3).map((c) => (
-                <span key={c.label} className="af-ml-tag" data-tone={c.tone ?? undefined}>
-                  {c.label}
-                </span>
-              ))}
-            </div>
-          ) : null}
-          {/*
-            Where a score would go. `matchupNote` is the loader's honest stand-in
-            ("No scores read yet" / "No roster imported yet"), not a placeholder
-            number.
-          */}
-          {matchupLine && tier !== 'predraft' ? <p className="af-ml-note">{matchupLine}</p> : null}
-        </div>
-      ) : null}
-
-      <div className="af-ml-card-actions">
-        <Link href={league.hub?.href ?? (isNativePlatform(league.platform) ? leagueEntryHref(league) : league.href)} className="af-ml-open">
-          {league.hub ? m.myLeaguesOpenHub : isNativePlatform(league.platform) ? m.myLeaguesOpenLeague : dashboardLabel}
-        </Link>
-      </div>
-    </article>
+    <ul className="af-hgl-list af-mlr-list">
+      {leagues.map((l) => {
+        const islands = islandsOf.get(l.id)
+        return (
+          <Fragment key={l.id}>
+            <li data-testid={islands ? 'leagues-exile-pair' : undefined}>
+              <MyLeaguesRow league={l} />
+            </li>
+            {islands?.map((island) => (
+              <li key={island.id} data-exile="true">
+                <MyLeaguesRow league={island} exile />
+              </li>
+            ))}
+          </Fragment>
+        )
+      })}
+    </ul>
   )
-}
-
-type GuideCopy = (typeof myLeaguesGuideMessages)['en']
-
-/** A card's reason in plain words — "1 starter questionable", not "1 STARTER FLAGGED". */
-function reasonText(r: GuideReason | null, g: GuideCopy): string | null {
-  if (!r) return null
-  switch (r.key) {
-    case 'startersOut': return g.startersOut(r.n)
-    case 'startersQuestionable': return g.startersQuestionable(r.n)
-    case 'playersHurt': return g.playersHurt(r.n)
-    case 'drafting': return g.drafting
-    case 'preDraft': return g.preDraft
-    case 'lineupUnchecked': return g.lineupUnchecked
-    case 'bestBallGap': return g.bestBallGap
-    default: return r.label
-  }
-}
-
-/** "Week 10 · 20.3–18.1 vs Wounded Warriors", "Week 10 vs Hustead", or "Week 10 · 0.0 points" with no pairing. */
-function matchupText(mu: NonNullable<MyLeaguesLeague['matchup']>, g: GuideCopy): string {
-  if (mu.unpaired) return mu.scored ? g.weekPoints(mu.week, mu.yourScore.toFixed(1)) : g.weekOnly(mu.week)
-  const opponent = mu.opponent?.trim() || '—'
-  return mu.scored
-    ? g.weekScore(mu.week, mu.yourScore.toFixed(1), mu.opponentScore.toFixed(1), opponent)
-    : g.weekVs(mu.week, opponent)
 }
 
 export default MyLeaguesV4

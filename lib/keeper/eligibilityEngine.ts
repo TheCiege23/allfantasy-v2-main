@@ -3,6 +3,7 @@ import { countKeeperYears, keeperNameKey, keeperPlayerKeys } from '@/lib/keeper/
 import { prisma } from '@/lib/prisma'
 import type { KeeperEligibilityRow } from './types'
 import { keeperCostRound, resolveKeeperRules } from './keeperRules'
+import { auctionKeeperCost } from './auctionKeeperCost'
 
 function computeCost(
   league: Pick<
@@ -17,17 +18,17 @@ function computeCost(
   lastRound: number | null,
   yearsKept: number,
   totalRounds: number,
+  auction: { wonFor: number | null; lastKeeperCost: number | null } = { wonFor: null, lastKeeperCost: null },
 ): { costRound: number | null; costLabel: string | null; costAuction: number | null; ineligibleReason: string | null } {
   const rules = resolveKeeperRules(league)
-  const aucPct = league.keeperAuctionPctIncrease ?? 0.2
 
   if (rules.costSystem === 'free') {
     return { costRound: null, costLabel: 'Free', costAuction: null, ineligibleReason: null }
   }
 
   if (rules.costSystem === 'auction_value') {
-    const base = 40
-    const cost = base * (1 + aucPct) * (1 + yearsKept * 0.1)
+    // What he was won for (or cost as a keeper last season) plus the league's yearly raise: ./auctionKeeperCost.
+    const cost = auctionKeeperCost({ ...auction, pctIncrease: league.keeperAuctionPctIncrease })
     return { costRound: null, costLabel: `$${cost.toFixed(0)}`, costAuction: cost, ineligibleReason: null }
   }
 
@@ -58,12 +59,12 @@ export async function computeKeeperEligibility(
   const [picks, keeps, latestDraft] = await Promise.all([
     prisma.draftPick.findMany({
       where: { session: { leagueId } },
-      select: { playerId: true, playerName: true, position: true, round: true, createdAt: true },
+      select: { playerId: true, playerName: true, position: true, round: true, amount: true, createdAt: true },
       orderBy: { createdAt: 'desc' },
     }),
     prisma.keeperRecord.findMany({
       where: { leagueId, status: 'locked' },
-      select: { playerId: true, playerName: true, position: true, costRound: true, seasonId: true, lockedAt: true },
+      select: { playerId: true, playerName: true, position: true, costRound: true, costAuctionValue: true, seasonId: true, lockedAt: true },
       orderBy: { lockedAt: 'desc' },
     }),
     prisma.draftSession.findFirst({
@@ -75,16 +76,23 @@ export async function computeKeeperEligibility(
   // One key rule with the draft room's "Yr N" (lib/keeper/keeperPlayerKey).
   const nameKey = keeperNameKey
   const draftedRound = new Map<string, number>()
+  // His winning bid in the league's latest auction (`DraftPick.amount`); a snake pick has none.
+  const wonFor = new Map<string, number>()
   for (const pick of picks) {
     for (const key of [pick.playerId?.trim(), nameKey(pick.playerName, pick.position)]) {
-      if (key && !draftedRound.has(key)) draftedRound.set(key, pick.round)
+      if (key && !draftedRound.has(key)) {
+        draftedRound.set(key, pick.round)
+        if (typeof pick.amount === 'number' && pick.amount > 0) wonFor.set(key, pick.amount)
+      }
     }
   }
   const keptCount = countKeeperYears(keeps)
   const lastKeptCost = new Map<string, number>()
+  const lastKeptAuction = new Map<string, number>()
   for (const keep of keeps) {
     for (const key of keeperPlayerKeys(keep)) {
       if (keep.costRound != null && !lastKeptCost.has(key)) lastKeptCost.set(key, keep.costRound)
+      if (typeof keep.costAuctionValue === 'number' && keep.costAuctionValue > 0 && !lastKeptAuction.has(key)) lastKeptAuction.set(key, keep.costAuctionValue)
     }
   }
   // Rounds in the draft: the last draft's, else the deepest round anyone was drafted in.
@@ -122,7 +130,10 @@ export async function computeKeeperEligibility(
         (idKey ? draftedRound.get(idKey) : undefined) ??
         draftedRound.get(nKey) ??
         null
-      const { costRound, costLabel, costAuction, ineligibleReason: costRefusal } = computeCost(league, lastRound, yearsKept, totalRounds)
+      const { costRound, costLabel, costAuction, ineligibleReason: costRefusal } = computeCost(league, lastRound, yearsKept, totalRounds, {
+        wonFor: (idKey ? wonFor.get(idKey) : undefined) ?? wonFor.get(nKey) ?? null,
+        lastKeeperCost: (idKey ? lastKeptAuction.get(idKey) : undefined) ?? lastKeptAuction.get(nKey) ?? null,
+      })
 
       if (isEligible && costRefusal) {
         isEligible = false

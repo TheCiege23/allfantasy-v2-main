@@ -95,7 +95,7 @@ const POSITION_FILTER_BEHAVIOR_OPTIONS = [
 ] as const
 
 const DEFAULT_SESSION_VARIANT: SessionVariantPayload = {
-  keeperConfig: { maxKeepers: 0, deadline: null, maxKeepersPerPosition: {} },
+  keeperConfig: { maxKeepers: 0, maxKeepersPerPosition: {} },
   devyConfig: { enabled: false, devyRounds: [] },
   c2cConfig: { enabled: false, collegeRounds: [] },
   auctionBudgetPerTeam: 200,
@@ -141,7 +141,6 @@ function normalizeSessionVariant(input: SessionVariantPayload | null | undefined
   return {
     keeperConfig: {
       maxKeepers: Math.max(0, Math.min(50, Math.round(Number(input?.keeperConfig?.maxKeepers ?? 0) || 0))),
-      deadline: input?.keeperConfig?.deadline ?? null,
       maxKeepersPerPosition: input?.keeperConfig?.maxKeepersPerPosition ?? {},
     },
     devyConfig: {
@@ -940,21 +939,6 @@ export default function DraftSettingsPanel({ leagueId }: { leagueId: string }) {
                     />
                   ) : (
                     <span className="text-white/90">{effectiveSessionVariant.keeperConfig?.maxKeepers ?? 0}</span>
-                  )}
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-white/70">Keeper deadline (ISO)</span>
-                  {isCommissioner ? (
-                    <input
-                      type="text"
-                      value={effectiveSessionVariant.keeperConfig?.deadline ?? ''}
-                      onChange={(e) => setSessionVariantField({ keeperConfig: { ...(effectiveSessionVariant.keeperConfig ?? { maxKeepers: 0 }), deadline: e.target.value.trim() || null } })}
-                      className="w-64 rounded border border-white/20 bg-black/40 px-2 py-1 text-white"
-                      placeholder="2026-08-15T23:59:00.000Z"
-                      data-testid="commissioner-draft-keeper-deadline-input"
-                    />
-                  ) : (
-                    <span className="text-white/90">{effectiveSessionVariant.keeperConfig?.deadline ?? '—'}</span>
                   )}
                 </div>
                 <div className="flex items-center gap-2">

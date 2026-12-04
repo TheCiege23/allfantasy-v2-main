@@ -8,7 +8,10 @@
  * one of them never played). A team with fewer than N scored weeks is measured on what it has.
  *
  * Who is eligible: a team chopped in a week BEFORE the redemption week. Ties: the higher total, then the more
- * recent chop, then roster id, so the answer never reshuffles between loads.
+ * PICK'EM season points (2026-12-03, ./pickem.ts — chops and top scorers called while chopped), then the more recent
+ * chop, then roster id, so the answer never reshuffles between loads. Pick'em comes first among the tie-breaks
+ * because it is the one thing a chopped manager could still DO about their own comeback; a manager who never
+ * picked has 0 and falls through to the old order, so a league that ignores pick'em is decided exactly as before.
  *
  * HOW THE TEAM COMES BACK: the RE-ENTRY DRAFT (owner, 2026-12-02). By the redemption week the returning team's old
  * players are on other rosters, so it cannot simply be restored (./chopUndoService.ts restores only the most recent
@@ -130,12 +133,15 @@ export type RedemptionPlan = {
 
 /**
  * Who would return. `chopped`: each chopped team and the week it went (GuillotineRosterState.choppedInPeriod).
- * `scores`: weekly scores (GuillotinePeriodScore.weekOrPeriod / periodPoints). Null when redemption is off.
+ * `scores`: weekly scores (GuillotinePeriodScore.weekOrPeriod / periodPoints). `pickemPoints`: each roster's pick'em
+ * season points (./nextChopPickStore.ts `loadPickemSeasonPoints`), the first tie-break after total; absent or missing
+ * a roster = 0. Null when redemption is off.
  */
 export function planRedemption(args: {
   redemption: GuillotineRedemption
   chopped: ReadonlyArray<{ rosterId: string; choppedInPeriod: number | null }>
   scores: ReadonlyArray<{ rosterId: string; week: number; points: number }>
+  pickemPoints?: ReadonlyMap<string, number>
 }): RedemptionPlan | null {
   const { redemption } = args
   if (!redemption.enabled || redemption.week == null) return null
@@ -156,7 +162,10 @@ export function planRedemption(args: {
     const total = Math.round(lastWeeks.reduce((sum, s) => sum + s.points, 0) * 100) / 100
     standings.push({ rosterId: c.rosterId, choppedInPeriod: c.choppedInPeriod, total, weeksCounted: lastWeeks.length })
   }
-  standings.sort((a, b) => b.total - a.total || b.choppedInPeriod - a.choppedInPeriod || a.rosterId.localeCompare(b.rosterId))
+  const pickem = (rosterId: string) => args.pickemPoints?.get(rosterId) ?? 0
+  standings.sort(
+    (a, b) => b.total - a.total || pickem(b.rosterId) - pickem(a.rosterId) || b.choppedInPeriod - a.choppedInPeriod || a.rosterId.localeCompare(b.rosterId),
+  )
   const returningAll = standings.slice(0, Math.max(1, redemption.returningTeams ?? 1))
   return { week: redemption.week, lookbackWeeks: redemption.lookbackWeeks, standings, returning: standings[0] ?? null, returningAll }
 }
