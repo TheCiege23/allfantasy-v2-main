@@ -84,6 +84,20 @@ export function parseReason(label: string | null | undefined): GuideReason | nul
 }
 
 /**
+ * The specific cause a league leads with, as its chip's own label — never a generic "action needed".
+ * The first chip carrying a bad tone, else a warn tone, which is by construction the most specific
+ * thing known ("2 STARTERS OUT", "PRE DRAFT"); else DRAFTING. Shared by /leagues (myLeagues.ts) and
+ * the league list's dots (urgencyBadges.ts), so the two can never phrase one league differently.
+ */
+export function guideReasonLabel(chips: ReadonlyArray<{ label: string; tone?: string | null }> | null | undefined): string | null {
+  const all = chips ?? []
+  const flagged = all.find((c) => c.tone === 'bad') ?? all.find((c) => c.tone === 'warn')
+  if (flagged) return flagged.label
+  if (all.some((c) => c.label === 'DRAFTING')) return 'DRAFTING'
+  return null
+}
+
+/**
  * The chips a card still needs to show once the reason line and the COMMISH badge have said their part.
  * The live page printed "1 STARTER FLAGGED" twice on one card and "COMMISH" beside "YOU COMMISH".
  */
