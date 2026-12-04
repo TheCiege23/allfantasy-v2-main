@@ -25,6 +25,21 @@ const DEBOUNCE_MS = 250
  */
 const SEARCH_POOL = 25
 
+type SearchOutcome = { kind: 'rows'; rows: Suggestion[] } | { kind: 'limited' } | { kind: 'failed' }
+
+/** One search, with its failure said rather than turned into an empty list ("no player by that name"). */
+async function searchPlayers(term: string, coveredSports: readonly string[]): Promise<SearchOutcome> {
+  try {
+    const res = await fetch(`/api/players/search?q=${encodeURIComponent(term)}&limit=${SEARCH_POOL}`)
+    if (res.status === 429) return { kind: 'limited' }
+    if (!res.ok) return { kind: 'failed' }
+    const rows = (await res.json()) as Suggestion[]
+    return { kind: 'rows', rows: Array.isArray(rows) ? rankGuestSuggestions(rows, term, coveredSports) : [] }
+  } catch {
+    return { kind: 'failed' }
+  }
+}
+
 export function LandingPlayerCheck({
   copy,
   signupHref,
@@ -43,6 +58,13 @@ export function LandingPlayerCheck({
 }) {
   const [q, setQ] = useState('')
   const [suggestions, setSuggestions] = useState<Suggestion[]>([])
+  /*
+   * The text `suggestions` were found FOR. Check used to take `suggestions[0]` whatever it belonged to,
+   * so Enter inside the 250ms wait, or before the search came back, checked the PREVIOUS text's top
+   * player and wrote his name over what was typed — a confident wrong answer. Now Check uses the list
+   * only when it matches the box, and otherwise searches the box first.
+   */
+  const [suggestionsFor, setSuggestionsFor] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
   const [loading, setLoading] = useState(false)
@@ -61,21 +83,20 @@ export function LandingPlayerCheck({
     pickedName.current = null
     if (term.length < 2) {
       setSuggestions([])
+      setSuggestionsFor(null)
       return
     }
     const seq = ++searchSeq.current
     const t = window.setTimeout(async () => {
-      try {
-        const res = await fetch(`/api/players/search?q=${encodeURIComponent(term)}&limit=${SEARCH_POOL}`)
-        if (seq !== searchSeq.current) return
-        if (res.status === 429) return setMessage(copy.tooMany)
-        const rows = res.ok ? ((await res.json()) as Suggestion[]) : []
-        setSuggestions(Array.isArray(rows) ? rankGuestSuggestions(rows, term, coveredSports) : [])
-        setActive(-1)
-        setOpen(true)
-      } catch {
-        /* a failed suggestion fetch is silent; Check still reports the error */
-      }
+      const found = await searchPlayers(term, coveredSports)
+      if (seq !== searchSeq.current) return
+      if (found.kind === 'limited') return setMessage(copy.tooMany)
+      // A failed suggestion fetch stays quiet here (they are still typing); Check searches again and says so.
+      if (found.kind === 'failed') return
+      setSuggestions(found.rows)
+      setSuggestionsFor(term)
+      setActive(-1)
+      setOpen(true)
     }, DEBOUNCE_MS)
     return () => window.clearTimeout(t)
   }, [q, copy.tooMany, coveredSports])
@@ -112,9 +133,38 @@ export function LandingPlayerCheck({
     }
   }
 
+  async function submit() {
+    const term = q.trim()
+    // The list on screen is for what is in the box: the highlighted row, else the top one.
+    if (suggestionsFor !== null && suggestionsFor === term) {
+      return check(suggestions[active >= 0 ? active : 0])
+    }
+    if (term.length < 2) return check(undefined)
+    // The list is for older text, or has not arrived: search what is typed NOW, then answer for that.
+    const seq = ++searchSeq.current
+    setOpen(false)
+    setMessage(null)
+    setLoading(true)
+    const found = await searchPlayers(term, coveredSports)
+    setLoading(false)
+    if (seq !== searchSeq.current) return
+    if (found.kind === 'limited') {
+      setResult(null)
+      return setMessage(copy.tooMany)
+    }
+    if (found.kind === 'failed') {
+      setResult(null)
+      return setMessage(copy.error)
+    }
+    setSuggestions(found.rows)
+    setSuggestionsFor(term)
+    setActive(-1)
+    return check(found.rows[0])
+  }
+
   function onSubmit(e: React.FormEvent) {
     e.preventDefault()
-    void check(suggestions[active >= 0 ? active : 0])
+    void submit()
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {

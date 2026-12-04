@@ -78,6 +78,25 @@ export async function POST(req: NextRequest) {
   })
 }
 
+/** The viewer's seat in the league, if they already have one; null when they do not or it cannot be read. */
+async function viewerMembership(
+  userId: string,
+  leagueId: string,
+  teams: ReadonlyArray<{ claimedByUserId: string | null; teamName: string | null }>,
+): Promise<{ teamName: string | null } | null> {
+  const own = teams.find((t) => t.claimedByUserId === userId)
+  if (own) return { teamName: own.teamName?.trim() || null }
+  try {
+    const [claim, roster] = await Promise.all([
+      prisma.leagueManagerClaim.findFirst({ where: { leagueId, afUserId: userId }, select: { id: true } }),
+      prisma.roster.findFirst({ where: { leagueId, platformUserId: userId }, select: { id: true } }),
+    ])
+    return claim || roster ? { teamName: null } : null
+  } catch {
+    return null
+  }
+}
+
 export async function GET(req: NextRequest) {
   const token = req.nextUrl.searchParams?.get('token')?.trim()
   const session = await getServerSession(authOptions)
@@ -123,12 +142,22 @@ export async function GET(req: NextRequest) {
     invite.league.teams.find((t) => t.role === 'commissioner')
   const inviterName = inviterTeam?.ownerName?.trim() || null
 
+  /*
+   * Already in this league? The claim POST refuses such a viewer with 409 "You already have a team in
+   * this league" — by a claimed team, a manager claim, or a roster they hold — but this GET never said
+   * so, and the page drops claimed teams (the viewer's own included), so a member opening a leaguemate's
+   * link was told "League full". The same three checks the claim makes, so the two cannot disagree.
+   * Best-effort: a failed lookup leaves the page as it was rather than breaking the invite.
+   */
+  const you = userId ? await viewerMembership(userId, invite.leagueId, invite.league.teams) : null
+
   return NextResponse.json({
     leagueId: invite.leagueId,
     leagueName: invite.league.name,
     sport: invite.league.sport,
     teamCount: invite.league.leagueSize,
     inviterName,
+    you,
     zombie,
     careerBlocked: careerGate && !careerGate.canJoin ? careerJoinRefusal(careerGate, invite.leagueId) : null,
     teams: invite.league.teams.map((team) => ({
