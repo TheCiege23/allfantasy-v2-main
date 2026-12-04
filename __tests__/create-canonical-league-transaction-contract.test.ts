@@ -760,3 +760,39 @@ describe('a new dynasty league starts with a trade deadline (owner, 2026-12-02)'
     expect(data.tradeDeadlineWeek).toBeUndefined()
   })
 })
+
+/**
+ * Third-round reversal is OFF by default for a best ball league made through the API or an older path (owner,
+ * 2026-12-04, best ball audit section 4 item 4). `getDefaultBestBallSettings` used to switch it on for every NFL snake
+ * league, so the same league started reversed here and not in the wizard.
+ */
+describe('best ball third-round reversal: off unless asked', () => {
+  const bestBallBody = (bestBall: Record<string, unknown> = { mode: 'standard' }, extra: Record<string, unknown> = {}) =>
+    buildBody({ concept: 'best_ball', tradeReviewMode: 'none', draftType: 'snake', conceptSetup: { bestBall, ...extra } })
+  const session = (tx: ReturnType<typeof buildTx>) => tx.draftSession.create.mock.calls[0]?.[0].data
+  const settings = (tx: ReturnType<typeof buildTx>) => tx.league.create.mock.calls[0]?.[0].data.settings as Record<string, unknown>
+
+  it('an NFL snake best ball league with no reversal asked for drafts a plain snake', async () => {
+    const tx = buildTx()
+    await createCanonicalLeagueInTransaction(tx as any, 'app-user-1', bestBallBody(), buildEngine({ leagueFormatId: 'best_ball' }))
+    expect(session(tx)).toMatchObject({ thirdRoundReversal: false, reversalRound: null })
+    expect(settings(tx)).toMatchObject({ draft_third_round_reversal: false, third_round_reversal: false })
+  })
+
+  it('even when the preset snapshot still carries the old "on"', async () => {
+    const tx = buildTx()
+    const engine = buildEngine({ leagueFormatId: 'best_ball', settingsSnapshot: { draft_third_round_reversal: true, draftSettings: { thirdRoundReversal: true } } })
+    await createCanonicalLeagueInTransaction(tx as any, 'app-user-1', bestBallBody(), engine)
+    expect(session(tx).thirdRoundReversal).toBe(false)
+    expect((settings(tx).draftSettings as Record<string, unknown>).thirdRoundReversal).toBe(false)
+  })
+
+  it('a caller that asks gets it, in the best ball block or at the top level (positive control)', async () => {
+    const nested = buildTx()
+    await createCanonicalLeagueInTransaction(nested as any, 'app-user-1', bestBallBody({ mode: 'standard', thirdRoundReversal: true }), buildEngine({ leagueFormatId: 'best_ball' }))
+    expect(session(nested).thirdRoundReversal).toBe(true)
+    const round = buildTx()
+    await createCanonicalLeagueInTransaction(round as any, 'app-user-1', bestBallBody({ mode: 'standard' }, { reversalRound: 5 }), buildEngine({ leagueFormatId: 'best_ball' }))
+    expect(session(round)).toMatchObject({ thirdRoundReversal: true, reversalRound: 5 })
+  })
+})

@@ -374,7 +374,11 @@ export function getDefaultBestBallSettings(
     autoPickBehavior: 'queue_first',
     queueBehavior: 'adaptive',
     missedPickFallback: 'best_available',
-    thirdRoundReversal: draftMode === 'snake' && profile.sport === 'NFL',
+    // OFF by default for every sport and every caller (owner, 2026-12-04, best ball audit section 4 item 4). This
+    // used to switch 3RR on for every NFL snake league, so a league made through the API or an older path started
+    // reversed while the same league made in the wizard did not. A caller that wants it says so
+    // (`conceptSetup.thirdRoundReversal` / `reversalRound`).
+    thirdRoundReversal: false,
     orderMethod: 'randomize',
     allowCommissionerPause: true,
     allowCommissionerResume: true,

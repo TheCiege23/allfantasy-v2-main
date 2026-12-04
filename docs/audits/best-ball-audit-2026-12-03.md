@@ -57,13 +57,15 @@ then restored.
 1. **ADP for best ball.** AF ADP files best ball drafts under redraft ADP (`lib/adp/draftContextKey.ts`). A separate
    best ball board is more accurate (no K/DEF, deeper benches). But AF ADP never falls back to market ADP, so a new
    board shows blanks until enough best ball drafts exist. *Recommend:* split it, and show market ADP labelled
-   "Market" until the AF board has samples.
+   "Market" until the AF board has samples. **Decided 2026-12-04: split it — #4586.**
 2. **Pick trading in best ball drafts.** It is on by default (`DraftUISettingsResolver.ts:92`) while best ball
-   trades default off. *Recommend:* off by default, a commissioner toggle.
+   trades default off. *Recommend:* off by default, a commissioner toggle. **Decided 2026-12-04: off by default in
+   Classic Best Ball, the commissioner can switch it on — #4587.**
 3. **Reversal range.** The engine allows 2RR up to the last round; the create picker offers 3–7. *Recommend:* keep 3–7
-   in the UI, accept the wider range from the API.
+   in the UI, accept the wider range from the API. **Decided 2026-12-04: as recommended; no change needed.**
 4. **NFL 3RR default for API and legacy callers** (`lib/bestball/rules.ts:377`). The wizard now defaults off.
-   *Recommend:* off everywhere.
+   *Recommend:* off everywhere. **Decided 2026-12-04: off everywhere — this branch turns off both default sources,
+   `getDefaultBestBallSettings` and the preset contract in `lib/league-concepts/bestBallDefaults.ts`.**
 5. **Dynasty best ball** (you asked for it). Today it is blocked by eight guards, and a dynasty renewal of a best ball
    league leaves a half-state (`renew/route.ts:553-563` keeps `bestBallMode`). *Recommend:* build it the way best
    ball Guilly is built: a dynasty league plus a `best_ball` flag, not a new league type. Trades **on** by default

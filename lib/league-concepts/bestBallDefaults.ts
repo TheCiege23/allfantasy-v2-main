@@ -213,15 +213,16 @@ function buildScoringSettings(
 }
 
 function buildDraftSettings(
-  sport: BestBallEligibleSport,
+  _sport: BestBallEligibleSport,
   draftType: BestBallCanonicalDraftType,
   rosterTemplate: BestBallRosterTemplate,
 ): BestBallDraftSettings {
   const engineDraftType = normalizeEngineDraftType(draftType)
   const pickOrderRules = pickOrderForDraftType(draftType)
   const executionMode = executionModeForDraftType(draftType)
-  const isSnake = engineDraftType === 'snake'
-  const thirdRoundReversal = isSnake && sport === 'NFL'
+  // OFF by default, NFL included (owner, 2026-12-04, best ball audit section 4 item 4): the same default as
+  // lib/bestball/rules.ts `getDefaultBestBallSettings`, so no path starts a best ball draft reversed unasked.
+  const thirdRoundReversal = false
   return {
     draftType: engineDraftType,
     requestedDraftType: draftType,
