@@ -1,7 +1,8 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { SupportedSport } from '@/lib/sport-scope'
+import { PlayerHeadshot } from '@/components/league/PlayerHeadshot'
 import './best-ball/best-ball.css'
 
 type SubTab = 'lineup' | 'roster' | 'contest' | 'history'
@@ -88,12 +89,73 @@ export function settingWords(value: string | null | undefined): string {
 
 const RESULT_LABEL: Record<string, string> = { W: 'Won', L: 'Lost', T: 'Tied' }
 
+/**
+ * Points scored by the players who didn't count: the "Didn't count" list's own total. Players with no
+ * stats yet add nothing. Null when nobody on that list has scored, so no "0.00" for a week not yet played.
+ */
+export function benchPointsTotal(bench: ReadonlyArray<{ points: number | null }>): number | null {
+  const scored = bench.filter((p): p is { points: number } => typeof p.points === 'number' && Number.isFinite(p.points))
+  if (scored.length === 0) return null
+  return Math.round(scored.reduce((sum, p) => sum + p.points, 0) * 100) / 100
+}
+
+/**
+ * Whether a player row opens the league's player card. That card reads Sleeper's player map, which
+ * exists for NFL and NBA only and is keyed by the ids native leagues roster with. Anywhere else it
+ * would open on "Unknown player", so the row shows the photo and stays a plain row.
+ */
+export function bestBallRowsOpenCard(sport: string, source: BestBallApiResponse['source']): boolean {
+  const s = String(sport ?? '').trim().toUpperCase()
+  return source === 'native' && (s === 'NFL' || s === 'NBA')
+}
+
+type PlayerRowContext = { sport: string; openCard: ((playerId: string) => void) | null }
+const PlayerRows = createContext<PlayerRowContext>({ sport: 'NFL', openCard: null })
+
+function PlayerFace({ playerId, name, position, team, size = 28 }: { playerId: string; name: string; position: string; team: string | null; size?: number }) {
+  const { sport } = useContext(PlayerRows)
+  return (
+    <PlayerHeadshot
+      playerId={playerId}
+      sport={sport}
+      useResolver={sport.toUpperCase() === 'NFL'}
+      playerName={name}
+      position={position}
+      team={team}
+      size={size}
+      variant="round"
+    />
+  )
+}
+
+/**
+ * A player's row: the whole row opens his card where the card can show him; otherwise a plain row. The
+ * button keeps its own text as its name (points, and why he didn't count), plus a hidden "open" hint.
+ */
+function PlayerRow({ playerId, name, className, children }: { playerId: string; name: string; className: string; children: ReactNode }) {
+  const { openCard } = useContext(PlayerRows)
+  if (!openCard) return <div data-testid="bestball-player-row" className={className}>{children}</div>
+  return (
+    <button
+      type="button"
+      data-testid="bestball-player-row"
+      onClick={() => openCard(playerId)}
+      className={`${className} w-full text-left hover:bg-[var(--surface2)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]`}
+    >
+      {children}
+      <span className="sr-only"> Open {name}&apos;s player card.</span>
+    </button>
+  )
+}
+
 type BestBallTabProps = {
   leagueId: string
   sport: SupportedSport | string
+  /** Opens the league page's player card (the same one every other tab opens). */
+  onPlayerClick?: (playerId: string) => void
 }
 
-export function BestBallTab({ leagueId }: BestBallTabProps) {
+export function BestBallTab({ leagueId, sport, onPlayerClick }: BestBallTabProps) {
   const [sub, setSub] = useState<SubTab>('lineup')
   // null until the first answer: the tab opens on the latest scored week, which only the server knows.
   // It asked for week 1 first, so any league with a scored week 1 opened ten weeks in the past.
@@ -176,7 +238,14 @@ export function BestBallTab({ leagueId }: BestBallTabProps) {
   // The week only changes Lineups and Rosters; Standings and History are the whole season.
   const weekMatters = sub === 'lineup' || sub === 'roster'
 
+  const rowSport = String(data?.league.sport || sport || 'NFL')
+  const playerRows = useMemo<PlayerRowContext>(
+    () => ({ sport: rowSport, openCard: onPlayerClick && bestBallRowsOpenCard(rowSport, data?.source) ? onPlayerClick : null }),
+    [rowSport, onPlayerClick, data?.source],
+  )
+
   return (
+    <PlayerRows.Provider value={playerRows}>
     <div className="bb-tab flex min-h-0 flex-1 flex-col gap-4 p-4 text-[var(--text)]">
       <div className="flex flex-wrap items-center gap-2 border-b border-[var(--line)] pb-3">
         <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Best Ball views">
@@ -353,6 +422,7 @@ export function BestBallTab({ leagueId }: BestBallTabProps) {
         </section>
       ) : null}
     </div>
+    </PlayerRows.Provider>
   )
 }
 
@@ -371,6 +441,7 @@ function StatusChip({ status }: { status?: 'final' | 'provisional' }) {
 /** One team's week: who counted, any empty slot, and (folded) who did not count and why. */
 function LineupCard({ lineup, data, place, of, mine }: { lineup: Lineup; data: BestBallApiResponse; place: number; of: number; mine: boolean }) {
   const imported = data.source === 'imported'
+  const benchTotal = benchPointsTotal(lineup.bench)
   return (
     <article data-testid="bestball-lineup-card" className={`min-w-0 rounded-xl border p-4 ${mine ? 'bb-mine' : 'border-[var(--line)] bg-[var(--surface)]'}`}>
       <div className="flex items-start justify-between gap-3">
@@ -411,22 +482,23 @@ function LineupCard({ lineup, data, place, of, mine }: { lineup: Lineup; data: B
       </div>
       <div className="mt-1.5 space-y-1.5">
         {lineup.starters.map((starter) => (
-          <div key={`${starter.slot}-${starter.playerId}`} className="flex items-center justify-between gap-3 rounded-lg border border-[var(--line)] px-3 py-2 text-[13px]">
-            <div className="flex min-w-0 items-center gap-2">
+          <PlayerRow key={`${starter.slot}-${starter.playerId}`} playerId={starter.playerId} name={starter.name} className="flex min-h-[44px] items-center justify-between gap-3 rounded-lg border border-[var(--line)] px-3 py-2 text-[13px]">
+            <span className="flex min-w-0 items-center gap-2">
               <span className="bb-slot w-12 shrink-0 rounded px-1.5 py-0.5 text-center text-[11px] font-semibold">
                 {starter.slot ?? starter.position}
               </span>
-              <div className="min-w-0">
-                <div className="truncate font-medium text-[var(--text)]">{starter.name}</div>
-                <div className="truncate text-[12px] text-[var(--muted)]">
+              <PlayerFace playerId={starter.playerId} name={starter.name} position={starter.position} team={starter.team} />
+              <span className="block min-w-0">
+                <span className="block truncate font-medium text-[var(--text)]">{starter.name}</span>
+                <span className="block truncate text-[12px] text-[var(--muted)]">
                   {starter.position}
                   {starter.positionNow ? <span data-testid="bestball-position-now"> (now {starter.positionNow})</span> : null}
                   {starter.team ? ` · ${starter.team}` : ''}
-                </div>
-              </div>
-            </div>
-            <div className="shrink-0 font-semibold tabular-nums text-[var(--text)]">{starter.points.toFixed(2)}</div>
-          </div>
+                </span>
+              </span>
+            </span>
+            <span className="shrink-0 font-semibold tabular-nums text-[var(--text)]">{starter.points.toFixed(2)}</span>
+          </PlayerRow>
         ))}
         {(lineup.unfilledSlots ?? []).map((slot, i) => (
           <div key={`unfilled-${slot}-${i}`} className="flex items-center justify-between gap-3 rounded-lg border border-dashed border-[var(--bad)] px-3 py-2 text-[13px] text-[var(--bad)]">
@@ -440,24 +512,35 @@ function LineupCard({ lineup, data, place, of, mine }: { lineup: Lineup; data: B
       </div>
       {lineup.bench.length > 0 ? (
         <details className="group mt-3">
-          <summary className="cursor-pointer list-none text-[12px] font-semibold text-[var(--muted)] hover:text-[var(--text)]">
-            Didn&apos;t count ({lineup.bench.length}) <span className="font-normal group-open:hidden">· show why</span>
+          <summary className="flex min-h-[36px] cursor-pointer list-none flex-wrap items-center gap-x-1 text-[12px] font-semibold text-[var(--muted)] hover:text-[var(--text)]">
+            Didn&apos;t count ({lineup.bench.length})
+            {benchTotal != null ? (
+              <span data-testid="bestball-bench-total" className="font-normal">
+                · <span className="font-semibold tabular-nums text-[var(--text2)]">{benchTotal.toFixed(2)}</span> pts left on the bench
+              </span>
+            ) : null}
+            <span className="font-normal group-open:hidden">· show why</span>
           </summary>
           <div className="mt-1.5 space-y-1.5">
             {lineup.bench.map((player) => (
-              <div key={player.playerId} data-testid="bestball-bench-row" className="rounded-lg border border-[var(--line)] px-3 py-2 text-[13px]">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0 truncate text-[var(--text)]">
-                    {player.name}{' '}
-                    <span className="text-[var(--muted)]">
-                      {player.position}
-                      {player.positionNow ? <span data-testid="bestball-position-now"> (now {player.positionNow})</span> : null}
-                      {player.team ? ` · ${player.team}` : ''}
+              <div key={player.playerId} data-testid="bestball-bench-row">
+                <PlayerRow playerId={player.playerId} name={player.name} className="block rounded-lg border border-[var(--line)] px-3 py-2 text-[13px]">
+                  <span className="flex items-center justify-between gap-3">
+                    <span className="flex min-w-0 items-center gap-2">
+                      <PlayerFace playerId={player.playerId} name={player.name} position={player.position} team={player.team} size={24} />
+                      <span className="min-w-0 truncate text-[var(--text)]">
+                        {player.name}{' '}
+                        <span className="text-[var(--muted)]">
+                          {player.position}
+                          {player.positionNow ? <span data-testid="bestball-position-now"> (now {player.positionNow})</span> : null}
+                          {player.team ? ` · ${player.team}` : ''}
+                        </span>
+                      </span>
                     </span>
-                  </div>
-                  <div className="shrink-0 tabular-nums text-[var(--muted)]">{player.points == null ? '—' : player.points.toFixed(2)}</div>
-                </div>
-                {player.reason ? <div className="mt-0.5 text-[12px] text-[var(--muted)]">{player.reason}</div> : null}
+                    <span className="shrink-0 tabular-nums text-[var(--muted)]">{player.points == null ? '—' : player.points.toFixed(2)}</span>
+                  </span>
+                  {player.reason ? <span className="mt-0.5 block text-[12px] text-[var(--muted)]">{player.reason}</span> : null}
+                </PlayerRow>
               </div>
             ))}
           </div>
@@ -475,10 +558,13 @@ function RosterPlayers({ roster }: { roster: Roster }) {
   return (
     <ul className="mt-3 grid grid-cols-1 gap-1 sm:grid-cols-2">
       {[...roster.players].sort((a, b) => a.position.localeCompare(b.position) || a.name.localeCompare(b.name)).map((p) => (
-        <li key={p.playerId} className="flex items-center gap-2 text-[13px]">
-          <span className="bb-slot w-10 shrink-0 rounded px-1 py-0.5 text-center text-[11px] font-semibold">{p.position}</span>
-          <span className="min-w-0 truncate text-[var(--text)]">{p.name}</span>
-          <span className="shrink-0 text-[12px] text-[var(--muted)]">{p.team ?? ''}{p.reserve ? ' · IR' : ''}</span>
+        <li key={p.playerId}>
+          <PlayerRow playerId={p.playerId} name={p.name} className="flex min-h-[40px] items-center gap-2 rounded-md px-1 text-[13px]">
+            <span className="bb-slot w-10 shrink-0 rounded px-1 py-0.5 text-center text-[11px] font-semibold">{p.position}</span>
+            <PlayerFace playerId={p.playerId} name={p.name} position={p.position} team={p.team} size={24} />
+            <span className="min-w-0 truncate text-[var(--text)]">{p.name}</span>
+            <span className="shrink-0 text-[12px] text-[var(--muted)]">{p.team ?? ''}{p.reserve ? ' · IR' : ''}</span>
+          </PlayerRow>
         </li>
       ))}
     </ul>

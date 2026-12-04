@@ -2885,7 +2885,7 @@ function LeagueTabRouter({
     case 'redraft':
       return <RedraftTab leagueId={leagueId} idpLeagueUi={idpLeagueActive} />
     case 'bestball':
-      return <BestBallTab leagueId={leagueId} sport={sport} />
+      return <BestBallTab leagueId={leagueId} sport={sport} onPlayerClick={onPlayerClick} />
     case 'guillotine':
       // An imported league is chopped by its provider: its tab reads the provider's scores, not our engine.
       if (guillyTabKind(selectedLeague, isNativePlatform(selectedLeague.platform)) === 'imported') return <ImportedGuillyTab leagueId={leagueId} />
