@@ -11,6 +11,7 @@ import {
   lockAxis,
   neighborLeagues,
   swipeStartBlocked,
+  trayDragStarts,
   traySwipeCommits,
   SWIPE_MIN_PX,
   type SwipeLeague,
@@ -41,6 +42,7 @@ export function LeagueSwipe({
   onOpenList,
   listDrag,
   needsCount = 0,
+  listOpen = false,
 }: {
   leagues: SwipeLeague[]
   selectedLeagueId: string
@@ -60,6 +62,8 @@ export function LeagueSwipe({
   listDrag?: TrayDrag
   /** Leagues with something to fix, drawn as a red count on the pager's middle. */
   needsCount?: number
+  /** Is the league list (#af-rail) open? The pager's list button says so (aria-expanded). */
+  listOpen?: boolean
 }) {
   const router = useRouter()
   const pathname = usePathname() ?? '/core'
@@ -122,6 +126,8 @@ export function LeagueSwipe({
       if (listing) return listDragRef.current?.move(dx)
       const dir = dx < 0 ? 'next' : 'prev'
       if (dir === 'prev' && openListRef.current && listDragRef.current) {
+        // Not yet: a drifting scroll must not open the list (see trayDragStarts). No peek either.
+        if (!trayDragStarts(dx, dy)) return setPeek(null)
         listing = true
         setPeek(null)
         listDragRef.current.start()
@@ -185,7 +191,11 @@ export function LeagueSwipe({
   return (
     <>
       <nav className="af-lswipe" aria-label={m.swipeAria}>
-        {nav.prev ? (
+        {/*
+          With the list on offer, a right swipe opens the list, so a "‹ League A" link here contradicted
+          the gesture drawn beside it (audit, 2026-12-03). ‹ now means one thing: the list button does it.
+        */}
+        {nav.prev && !onOpenList ? (
           <Link className="af-lswipe-btn" href={leagueSwipeHref(pathname, nav.prev.id)} data-dir="prev">
             <span aria-hidden>‹</span>
             <span className="af-lswipe-name">{nav.prev.name}</span>
@@ -198,11 +208,13 @@ export function LeagueSwipe({
             type="button"
             className="af-lswipe-count af-lswipe-all af-num"
             data-testid="lswipe-all-leagues"
-            aria-label={m.allLeaguesAria(needsCount)}
+            aria-label={m.allLeaguesAria(needsCount, nav.index + 1, nav.total)}
+            aria-expanded={listOpen}
+            aria-controls="af-rail"
             onClick={onOpenList}
           >
             <span aria-hidden>☰</span>
-            <span aria-live="polite">{nav.index + 1} / {nav.total}</span>
+            <span aria-hidden>{nav.index + 1} / {nav.total}</span>
             {needsCount > 0 ? <span className="af-lswipe-needs" aria-hidden>{needsCount}</span> : null}
           </button>
         ) : (

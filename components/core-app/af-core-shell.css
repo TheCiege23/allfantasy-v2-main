@@ -4286,7 +4286,7 @@ html[data-mode='light'] .af-core {
   border: 1px solid var(--accent-line, var(--line));
   border-radius: 999px;
   color: var(--accent);
-  font: 800 11px/1 var(--font-jetbrains-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font: 800 12px/1 var(--font-jetbrains-mono, 'JetBrains Mono', ui-monospace, monospace);
   letter-spacing: 0.08em;
 }
 
@@ -4323,7 +4323,7 @@ html[data-mode='light'] .af-core {
   }
   .af-core .af-rail-row-team,
   .af-core .af-rail-row-side[data-side='them'] .af-rail-row-team {
-    font-size: 11.5px;
+    font-size: 12px;
   }
   .af-core .af-rail-row-vs {
     padding: 2px 4px;
@@ -4396,7 +4396,7 @@ html[data-mode='light'] .af-core {
   align-self: center;
   padding: 1px 7px;
   border-radius: 999px;
-  font: 700 11px/1.5 var(--font-archivo, 'Archivo', system-ui, sans-serif);
+  font: 700 12px/1.5 var(--font-archivo, 'Archivo', system-ui, sans-serif);
   white-space: nowrap;
 }
 .af-core .af-rail-row-flag[data-tone='bad'] {
@@ -5159,6 +5159,92 @@ button.af-rail-sport:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
+}
+
+/* ── League list: the audit fixes (2026-12-04) ──────────────────────────────────────────────────────
+ * Its own block at end of file, top level, per this stylesheet's convention.
+ */
+
+/* Cyan is a draft under way — the same colour /leagues gives it (af-my-leagues-rows.css, leagueDot.ts). */
+.af-rail-dot[data-tone='draft'] {
+  background: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+.af-core .af-rail-row-flag[data-tone='draft'] {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+}
+
+/*
+ * Say it once: in the open rail and the tray a flagged row's pill ("Fix lineup") already says what the
+ * dot means, under a "Needs you" heading that says it a third time. The collapsed rail keeps the dot —
+ * it has no room for the pill.
+ */
+.af-core.af-shell[data-rail-open='true'] .af-rail-dot[data-flagged='true'] {
+  display: none;
+}
+@media (min-width: 1281px) {
+  .af-core.af-shell:not([data-rail-open='false']) .af-rail-dot[data-flagged='true'] {
+    display: none;
+  }
+}
+/* The filter chips stick at the top of the open list, but the list has 8px of top padding, so a sticky
+ * `top: 0` left an 8px band where scrolled rows showed through above the chips. Stick into the padding. */
+.af-core.af-shell[data-rail-open='true'] .af-rail-scroll > .af-rail-filters {
+  top: -8px;
+}
+/* Nothing in the league list reads smaller than 12px (the device-fit rule). Scoped to the rail, so the
+ * platform chip elsewhere in the app keeps its own size. Exact selectors, never `.af-platform`: the whole
+ * row carries that class, and a floor on it shrank the 15px league letters. */
+.af-core.af-shell .af-rail .af-rail-row-plat,
+.af-core.af-shell .af-rail .af-rail-filter-count,
+.af-core.af-shell .af-rail .af-rail-sport-count,
+.af-core.af-shell .af-rail .af-rail-foot-copy > *,
+.af-core.af-shell .af-rail .af-rail-sport-chevron,
+.af-core.af-shell .af-rail .af-rail-hint,
+.af-core.af-shell .af-rail .af-rail-row-av,
+.af-core.af-shell .af-rail .af-rail-row-record,
+.af-core.af-shell .af-rail .af-rail-row-projected,
+.af-core.af-shell .af-rail .af-rail-row-proj-label {
+  font-size: 12px;
+}
+/* The section label and the rail's "8 leagues" title inherit their size (13px or more in the tray and
+ * the open rail, 11px in the desktop header): lift the small case only. */
+.af-core.af-shell .af-rail .af-rail-sport-label,
+.af-core.af-shell .af-rail .af-rail-toggle-text {
+  font-size: max(12px, 1em);
+}
+/* The narrowest covers (the 280px Fold): the letter avatars left each matchup name ~38px ("The…"). The
+ * names matter more than the initials, so the avatars step aside below 300px. */
+@media (max-width: 300px) {
+  .af-core.af-shell .af-rail .af-rail-row-av {
+    display: none;
+  }
+}
+
+/* A sport heading folds its section: on a touch screen it is a 44px target. */
+@media (pointer: coarse) {
+  .af-core.af-shell[data-rail-open='true'] button.af-rail-sport {
+    min-height: 44px;
+    margin-top: 6px;
+    margin-bottom: 0;
+  }
+}
+
+/* The "Needs you" block while the lineup check is still on its way. */
+.af-core.af-shell .af-rail .af-rail-sport.af-rail-needs-pending {
+  color: var(--muted);
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.af-core.af-shell .af-rail-needs-pending .af-rail-needs-icon {
+  opacity: 0.45;
+}
+
+/* A press shows on touch, where nothing else confirms the tap. Specific enough to beat the open row's fill. */
+.af-core.af-shell .af-rail .af-rail-scroll .af-rail-tile:active {
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface, transparent));
 }
 
 /*

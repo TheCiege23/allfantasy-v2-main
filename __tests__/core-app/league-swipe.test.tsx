@@ -146,7 +146,7 @@ describe('league swipe — the gesture', () => {
     const open = vi.fn()
     mount('B', { onOpenList: open, needsCount: 5 })
     const all = screen.getByTestId('lswipe-all-leagues')
-    expect(all.getAttribute('aria-label')).toBe('All leagues, 5 need you')
+    expect(all.getAttribute('aria-label')).toBe('All leagues — league 2 of 3, 5 need you')
     expect(all.textContent).toContain('2 / 3')
     expect(all.querySelector('.af-lswipe-needs')?.textContent).toBe('5')
     act(() => all.click())

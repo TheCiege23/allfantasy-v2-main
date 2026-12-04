@@ -323,7 +323,12 @@ type RailRowBodyProps = {
   exileStatus?: ExileRailStatus | null
 }
 
-export type RailAttention = 'lineup' | 'offer'
+/**
+ * What needs you in a league. `lineup` and `offer` are the My team and Trades tab facts; `drafting` and
+ * `check` are the rest of what /leagues gives a dot (leagueDot.ts): a draft under way (cyan), and a
+ * starter in doubt or a lineup we could not verify (amber).
+ */
+export type RailAttention = 'lineup' | 'offer' | 'drafting' | 'check'
 
 /**
  * The href a tap on a league row should open: the Matchup screen when the tap landed on the
@@ -402,6 +407,12 @@ export function RailRowBody({
         {!delayed && m?.source === 'history_fallback' ? <span>{msg.lastResult}</span> : null}
         {attention?.includes('lineup') ? (
           <span className="af-rail-row-flag" data-tone="bad">{msg.fixLineup}</span>
+        ) : null}
+        {attention?.includes('check') ? (
+          <span className="af-rail-row-flag" data-tone="warn">{msg.checkLineup}</span>
+        ) : null}
+        {attention?.includes('drafting') ? (
+          <span className="af-rail-row-flag" data-tone="draft">{msg.drafting}</span>
         ) : null}
         {attention?.includes('offer') ? (
           <span className="af-rail-row-flag" data-tone="warn">{msg.tradeOffer}</span>

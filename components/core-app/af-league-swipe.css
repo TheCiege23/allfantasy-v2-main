@@ -35,7 +35,7 @@
   white-space: nowrap;
 }
 .af-lswipe-count {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   color: var(--muted);
   padding: 3px 9px;
@@ -97,7 +97,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 32px;
+  /* 44px like the links beside it: this button is the only tap alternative to the gesture. */
+  min-height: 44px;
   border: 1px solid var(--line2);
   cursor: pointer;
   font-family: inherit;
@@ -113,7 +114,7 @@
   border-radius: 999px;
   display: inline-grid;
   place-items: center;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   color: #fff;
   background: var(--bad);
@@ -132,4 +133,11 @@
   .af-core.af-shell .af-rail[data-dragging='true'] {
     will-change: transform;
   }
+}
+
+/* A press shows on touch, where nothing else confirms the tap (audit, 2026-12-03). */
+.af-lswipe-btn:active,
+.af-core .af-lswipe-btn:active,
+.af-lswipe-all:active {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
 }

@@ -130,3 +130,29 @@ export function reorderWithinSection(
   })
   return next
 }
+
+/**
+ * The order a swipe walks: the list the swipe opens, top to bottom (audit, 2026-12-03). "Needs you",
+ * favorites, then each sport, with hidden leagues already gone from `sections`. A hub (one card for a
+ * connected group) stands for every league in it, taken from `leagues` in the account's own order.
+ * It used to walk the raw league prop, so "3 / 8" counted hidden leagues, a swipe could land on one,
+ * and "next" was not the next row the user had just seen.
+ */
+export function swipeLeagueOrder<T extends { id: string; hub?: { id: string } | null }>(
+  sections: ReadonlyArray<{ rows: readonly T[] }>,
+  leagues: readonly T[],
+): T[] {
+  const seen = new Set<string>()
+  const out: T[] = []
+  for (const section of sections) {
+    for (const row of section.rows) {
+      const group = row.hub ? leagues.filter((x) => x.hub?.id === row.hub!.id) : [row]
+      for (const x of group) {
+        if (seen.has(x.id)) continue
+        seen.add(x.id)
+        out.push(x)
+      }
+    }
+  }
+  return out
+}

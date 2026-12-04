@@ -78,13 +78,21 @@ export const railRowMessages = defineMessages({
     /* Flags on a league that needs you (urgencyBadges.ts). */
     fixLineup: 'Fix lineup',
     tradeOffer: 'Trade offer',
+    /* The same facts /leagues shows a dot for (leagueDot.ts): a draft under way, a starter in doubt. */
+    drafting: 'Drafting',
+    checkLineup: 'Check lineup',
     /* The head-to-head's tooltip: a tap there opens the Matchup screen. */
     openMatchup: 'Open matchup',
     /* The odds bar's accessible name. */
     winOdds: (pct: number) => `${pct}% chance to win`,
     /* Appended to a flagged league row's accessible name, which the visible flags sit inside. */
-    attentionAria: (lineup: boolean, offer: boolean) =>
-      `${lineup ? ', lineup needs fixing' : ''}${offer ? ', trade offer waiting' : ''}`,
+    attentionAria: (kinds: ReadonlyArray<string>) =>
+      `${kinds.includes('lineup') ? ', lineup needs fixing' : ''}${kinds.includes('check') ? ', check your lineup' : ''}${kinds.includes('drafting') ? ', draft under way' : ''}${kinds.includes('offer') ? ', trade offer waiting' : ''}`,
+    /* Appended to the collapsed rail's hover text, where colour alone was the only status signal. */
+    attentionTitle: (kinds: ReadonlyArray<string>) =>
+      [kinds.includes('lineup') ? 'Fix lineup' : '', kinds.includes('check') ? 'Check lineup' : '', kinds.includes('drafting') ? 'Drafting' : '', kinds.includes('offer') ? 'Trade offer' : '']
+        .filter(Boolean)
+        .join(' · '),
     /* Appended to a row's accessible name when its league chat has unread messages. */
     unreadAria: (count: string) => `, ${count} unread chat ${count === '1' ? 'message' : 'messages'}`,
     /* The favorites section at the top of the list (pinned leagues). */
@@ -93,6 +101,10 @@ export const railRowMessages = defineMessages({
     /* The "Needs you" section at the very top: leagues with a lineup to fix or an offer waiting. */
     needsHeading: 'Needs you',
     needsShort: 'Needs you',
+    /* While the lineup check is still on its way: the block it will fill, so rows do not appear from nowhere. */
+    needsChecking: 'Checking what needs you…',
+    /* The lineup check failed: an empty "Needs you" would read as "nothing to fix". */
+    needsUnknown: "Couldn't check lineups right now",
     sectionToggleAria: (name: string, count: number, folded: boolean) =>
       `${name}, ${count} ${count === 1 ? 'league' : 'leagues'} — ${folded ? 'show' : 'hide'}`,
     /* Filter chips above the list. */
@@ -176,15 +188,23 @@ export const railRowMessages = defineMessages({
     live: 'EN VIVO',
     fixLineup: 'Corregir la alineación',
     tradeOffer: 'Oferta de intercambio',
+    drafting: 'En el draft',
+    checkLineup: 'Revisar la alineación',
     openMatchup: 'Abrir el enfrentamiento',
     winOdds: (pct) => `${pct}% de probabilidad de ganar`,
-    attentionAria: (lineup, offer) =>
-      `${lineup ? ', hay que corregir la alineación' : ''}${offer ? ', oferta de intercambio pendiente' : ''}`,
+    attentionAria: (kinds) =>
+      `${kinds.includes('lineup') ? ', hay que corregir la alineación' : ''}${kinds.includes('check') ? ', revisa tu alineación' : ''}${kinds.includes('drafting') ? ', draft en curso' : ''}${kinds.includes('offer') ? ', oferta de intercambio pendiente' : ''}`,
+    attentionTitle: (kinds) =>
+      [kinds.includes('lineup') ? 'Corregir la alineación' : '', kinds.includes('check') ? 'Revisar la alineación' : '', kinds.includes('drafting') ? 'En el draft' : '', kinds.includes('offer') ? 'Oferta de intercambio' : '']
+        .filter(Boolean)
+        .join(' · '),
     unreadAria: (count) => `, ${count} ${count === '1' ? 'mensaje' : 'mensajes'} de chat sin leer`,
     favoritesHeading: 'Favoritas',
     favoritesShort: 'Favoritas',
     needsHeading: 'Te necesitan',
     needsShort: 'Te necesitan',
+    needsChecking: 'Revisando qué te necesita…',
+    needsUnknown: 'No pudimos revisar las alineaciones',
     sectionToggleAria: (name, count, folded) =>
       `${name}, ${count} ${count === 1 ? 'liga' : 'ligas'} — ${folded ? 'mostrar' : 'ocultar'}`,
     filterGroupAria: 'Filtrar ligas',
