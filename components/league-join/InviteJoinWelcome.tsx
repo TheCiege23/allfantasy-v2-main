@@ -26,6 +26,13 @@ const JOIN_PROVIDERS: { id: SocialProvider; label: string }[] = [
   { id: 'apple', label: 'Apple' },
 ]
 
+/**
+ * The legal links under the join buttons sit in a 12px sentence, so they are 16px tall: too small
+ * for a finger (measured on every touch screen, 2026-12-04). A coarse pointer makes each one a
+ * 44px box with the text centred; a mouse sees the sentence exactly as before.
+ */
+const LEGAL_LINK = 'underline [@media(pointer:coarse)]:inline-flex [@media(pointer:coarse)]:min-h-[44px] [@media(pointer:coarse)]:items-center'
+
 function refFromUrl(): string | null {
   if (typeof window === 'undefined') return null
   const ref = new URLSearchParams(window.location.search).get('ref')?.trim() ?? ''
@@ -143,15 +150,15 @@ export function InviteJoinWelcome({
         {providers.length > 0 ? (
           <p className="text-xs leading-5 text-slate-400">
             Season-long fantasy for adults 18+ — no gambling or daily fantasy. Not available in WA.{' '}
-            <Link href="/disclaimer?from=signup" className="underline">
+            <Link href="/disclaimer?from=signup" className={LEGAL_LINK}>
               State notice
             </Link>{' '}
             ·{' '}
-            <Link href="/terms" className="underline">
+            <Link href="/terms" className={LEGAL_LINK}>
               Terms
             </Link>{' '}
             ·{' '}
-            <Link href="/privacy" className="underline">
+            <Link href="/privacy" className={LEGAL_LINK}>
               Privacy
             </Link>
           </p>

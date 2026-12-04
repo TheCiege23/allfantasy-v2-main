@@ -90,7 +90,7 @@
   background: var(--accent-soft);
   border: 1px solid var(--accent-line);
   color: var(--accent);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.12em;
 }
@@ -123,7 +123,7 @@
   border: 1px solid var(--line2);
   background: var(--chip);
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -225,7 +225,7 @@
 /* Says "example" on purpose — this is an illustration, not a live reading. */
 .af-lp-card-week {
   margin-left: auto;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -265,7 +265,7 @@
   white-space: nowrap;
 }
 .af-lp-card-meta {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 
@@ -277,7 +277,7 @@
 }
 .af-lp-card-against {
   display: block;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--faint);
 }
@@ -286,7 +286,7 @@
   flex: 0 0 auto;
   padding: 3px 8px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -346,7 +346,7 @@
 }
 
 .af-lp-card-foot-meta {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 
@@ -406,7 +406,7 @@
   color: var(--faint);
 }
 .af-lp-soon {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -421,7 +421,7 @@
 
 .af-lp-sports {
   margin-left: auto;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.12em;
   color: var(--faint);
@@ -461,7 +461,7 @@
 }
 
 .af-lp-reason-n {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.14em;
   color: var(--accent);
@@ -603,7 +603,7 @@
   text-decoration: none;
 }
 .af-lp-b2b-note {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--faint);
   text-align: center;
 }
@@ -823,7 +823,7 @@
 
 .af-lp-footer-compliance {
   margin: 0;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.55;
   color: var(--faint);
   max-width: 720px;
@@ -1689,7 +1689,7 @@
   padding: 3px 7px;
   border-radius: 6px;
   border: 1px solid var(--line2);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -2067,6 +2067,24 @@
  */
 @media (pointer: coarse) {
   .af-core .af-lp-pricing-ctas .af-btn {
+    min-height: 44px;
+  }
+}
+
+/* ── Front-door floors: 12px text, 44px touch (2026-12-04) ─────────────
+ * The footer's "Built by" and "More from Brown Pig LLC" labels are the only bare `.af-label`
+ * on this page (app-wide 11px). Scoped to the footer on purpose: `.af-lp-chimmy-copy .af-label`
+ * is 15px, and a page-wide (0,3,0) floor would shrink it.
+ *
+ * Sign in and the primary CTA in the bar are `.af-btn` (36px). The phone bar already makes them
+ * 44px; on a touch tablet in landscape the desktop bar shows under a finger, so a coarse pointer
+ * gets 44px at every width. A mouse keeps the 36px bar.
+ */
+.af-core .af-lp-footer .af-label {
+  font-size: 12px;
+}
+@media (pointer: coarse) {
+  .af-core .af-lp-nav .af-btn {
     min-height: 44px;
   }
 }
