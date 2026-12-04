@@ -1,10 +1,10 @@
 'use client'
 
 import { useState } from 'react'
-import { CalendarClock, ChevronRight, Gavel, Megaphone, RefreshCw, ShieldCheck, UserPlus, Zap, type LucideIcon } from 'lucide-react'
+import { CalendarClock, ChevronRight, Coins, Gavel, Globe, LayoutTemplate, Megaphone, RefreshCw, ShieldCheck, Sparkles, UserPlus, Zap, type LucideIcon } from 'lucide-react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { hubText } from '@/lib/league-settings-hub/hubI18n'
-import { leagueOpsViewsFor, type LeagueOpsView } from '@/lib/league-settings-home/leagueOpsViews'
+import { leagueOpsViewsFor, opsExtrasOf, type LeagueOpsData, type LeagueOpsView } from '@/lib/league-settings-home/leagueOpsViews'
 import { LeagueOpsEditor } from './LeagueOpsEditor'
 
 /**
@@ -15,6 +15,10 @@ import { LeagueOpsEditor } from './LeagueOpsEditor'
  */
 const ROWS: Record<LeagueOpsView, { label: string; description: string; icon: LucideIcon }> = {
   autopilot: { label: 'Lineup and roster autopilot', description: 'Auto-subs, inactive managers, IR moves, empty starters and orphan teams.', icon: Zap },
+  automations: { label: 'Automations', description: 'Weekly posts and reminders AllFantasy sends for you.', icon: Sparkles },
+  budget: { label: 'Waiver budget', description: 'The FAAB budget trades are graded against; your host does not record it.', icon: Coins },
+  public: { label: 'Public standings', description: 'A public page of this league’s standings, to share.', icon: Globe },
+  template: { label: 'Format template', description: 'The format your settings follow, and what changing it would do.', icon: LayoutTemplate },
   deadlines: { label: 'Deadline autopilot', description: 'Reminders before lineups lock, waivers run and the trade deadline.', icon: CalendarClock },
   integrity: { label: 'Lineup integrity', description: 'Teams that started empty or injured players at kickoff.', icon: ShieldCheck },
   recap: { label: 'Weekly recap', description: 'Read and edit the league’s recap before it posts.', icon: Megaphone },
@@ -23,13 +27,13 @@ const ROWS: Record<LeagueOpsView, { label: string; description: string; icon: Lu
   rollover: { label: 'Next season', description: 'Roll the league over: keep the managers, settings and history.', icon: RefreshCw },
 }
 
-export function LeagueOpsList({ leagueId, importedFrom }: { leagueId: string; importedFrom: string | null }) {
+export function LeagueOpsList({ leagueId, importedFrom, data = null }: { leagueId: string; importedFrom: string | null; data?: LeagueOpsData | null }) {
   const { language } = useOptionalLanguage()
   const t = (s: string) => hubText(language, s, null)
   const [open, setOpen] = useState<LeagueOpsView | null>(null)
   return (
     <div className="af-lsh-list" data-variant="nav" data-testid="hub-league-ops">
-      {leagueOpsViewsFor(importedFrom).map((v) => {
+      {leagueOpsViewsFor(importedFrom, opsExtrasOf(data)).map((v) => {
         const row = ROWS[v]
         const Icon = row.icon
         const isOpen = open === v
@@ -51,7 +55,7 @@ export function LeagueOpsList({ leagueId, importedFrom }: { leagueId: string; im
             </button>
             {isOpen ? (
               <div style={{ padding: '4px 0 16px' }}>
-                <LeagueOpsEditor leagueId={leagueId} view={v} native={!importedFrom} />
+                <LeagueOpsEditor leagueId={leagueId} view={v} native={!importedFrom} data={data} />
               </div>
             ) : null}
           </div>
