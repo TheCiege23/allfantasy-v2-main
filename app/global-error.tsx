@@ -2,6 +2,7 @@
 
 import { useEffect } from "react"
 import { reportBoundaryError } from "@/lib/observability/reportBoundaryError"
+import { reloadIfNewVersion } from "@/components/core-app/reloadAfterDeploy"
 
 /**
  * Root-level global error boundary.
@@ -22,6 +23,8 @@ export default function GlobalError({
   useEffect(() => {
     // To Sentry and PostHog: this console line only ever reached the viewer's own browser.
     reportBoundaryError(error, "global")
+    // Usually this tab's old JavaScript meeting a new deploy; the new build is the fix.
+    reloadIfNewVersion()
     // eslint-disable-next-line no-console
     console.error("[app/global-error] root layout boundary caught", {
       message: error?.message,
