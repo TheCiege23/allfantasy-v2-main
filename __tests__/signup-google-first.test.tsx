@@ -10,10 +10,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 const signIn = vi.fn(async () => undefined)
+const nav = vi.hoisted(() => ({ query: '' }))
 vi.mock('next-auth/react', () => ({ signIn: (...a: unknown[]) => signIn(...(a as [])) }))
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn(), refresh: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(nav.query),
 }))
 vi.mock('next/link', () => ({
   default: ({ children, href, ...rest }: { children: React.ReactNode; href: string }) => (
@@ -29,12 +30,16 @@ vi.mock('@/lib/auth/SocialProviderResolver', () => ({
 import { AuthV4 } from '@/components/core-app/screens/AuthV4'
 
 const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) }))
-const tracked = () =>
+const allTracked = () =>
   fetchMock.mock.calls
     .filter((c) => (c as unknown[])[0] === '/api/analytics/track')
     .map((c) => JSON.parse(((c as unknown[])[1] as { body: string }).body))
+/** The method choices; the screen's own `acquisition.signup_started` is asserted on its own below. */
+const tracked = () => allTracked().filter((e) => e.event !== 'acquisition.signup_started')
+const started = () => allTracked().filter((e) => e.event === 'acquisition.signup_started')
 
 beforeEach(() => {
+  nav.query = ''
   signIn.mockClear()
   fetchMock.mockClear()
   vi.stubGlobal('fetch', fetchMock)
@@ -94,6 +99,30 @@ describe('sign-up', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
     await waitFor(() => expect(fetchMock.mock.calls.some((c) => (c as unknown[])[0] === '/api/auth/register')).toBe(true))
     expect(tracked().map((e) => e.meta.method)).toEqual(['email'])
+  })
+})
+
+describe('sign-up started (2026-12-03)', () => {
+  it('the screen counts itself once, with the ad tag and whether it is on the way into a league', async () => {
+    nav.query = `from=tiktok_a&callbackUrl=${encodeURIComponent('/join/TOK123')}`
+    render(<AuthV4 mode="signup" />)
+    await screen.findByRole('button', { name: 'Continue with Google' })
+    await waitFor(() => expect(started()).toHaveLength(1))
+    expect(started()[0].meta).toMatchObject({ from: 'tiktok_a', invite: '1' })
+    expect(started()[0].meta.signup_path).toBeTruthy()
+  })
+
+  it('a plain visit is not marked as an invite', async () => {
+    render(<AuthV4 mode="signup" />)
+    await waitFor(() => expect(started()).toHaveLength(1))
+    expect(started()[0].meta.invite).toBeUndefined()
+    expect(started()[0].meta.from).toBeNull()
+  })
+
+  it('sign-in never counts as a sign-up start', async () => {
+    render(<AuthV4 mode="signin" />)
+    await screen.findByRole('button', { name: 'Sign in' })
+    expect(started()).toEqual([])
   })
 })
 

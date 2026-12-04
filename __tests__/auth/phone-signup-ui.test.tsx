@@ -95,7 +95,8 @@ describe('sign up with a phone number', () => {
     fireEvent.change(screen.getByLabelText('Phone number'), { target: { value: '555' } })
     fireEvent.click(screen.getByRole('button', { name: 'Text me a code' }))
     expect((await screen.findByRole('alert')).textContent).toMatch(/area code/)
-    expect(fetchMock).not.toHaveBeenCalled()
+    // The only request is the sign-up-screen beacon (acquisition.signup_started); no text is sent.
+    expect(fetchMock.mock.calls.map((c) => c[0]).filter((u) => u !== '/api/analytics/track')).toEqual([])
   })
 
   it('switching back to email restores the required email field', async () => {
