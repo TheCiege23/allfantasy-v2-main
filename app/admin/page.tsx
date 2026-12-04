@@ -1010,6 +1010,11 @@ function SportsIdentityHealthPanel({ snapshot }: { snapshot: SportsIdentityHealt
   const notApplicableProviderCount = snapshot.providerRows.length - activeProviderRows.length
   return (
     <AccordionSection title="Sports OS Identity & Image Health" eyebrow="cached data quality">
+      <p className="mb-3 text-xs text-white/55">
+        {snapshot.generatedAt
+          ? `Audit last run ${new Date(snapshot.generatedAt).toLocaleString("en-US", { timeZone: "UTC" })} UTC. It runs on the worker every 6 hours.`
+          : "No audit has run yet. It runs on the worker every 6 hours; until the first run these numbers are empty, not zero problems."}
+      </p>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <MetricCard item={{ label: "Sports audited", value: snapshot.summary.sportsAudited, tracked: true }} />
         <MetricCard item={{ label: "Total players", value: snapshot.summary.totalPlayers, tracked: true }} />
