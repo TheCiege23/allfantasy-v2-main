@@ -453,7 +453,7 @@ export function PredraftDraftHome(props: PredraftDraftHomeProps) {
      * one column. Tablet (md): one wider column, facts on one row, teams in two columns. PC (lg): two columns,
      * draft and teams beside the league and scoring settings, up to a comfortable reading width.
      */
-    <div className="mx-auto w-full max-w-2xl pb-8 md:max-w-4xl lg:grid lg:max-w-[1400px] lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-start lg:gap-8 xl:gap-10" data-testid="predraft-draft-home">
+    <div className="af-predraft mx-auto w-full max-w-2xl pb-8 md:max-w-4xl lg:grid lg:max-w-[1400px] lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-start lg:gap-8 xl:gap-10" data-testid="predraft-draft-home">
       <div className="min-w-0 space-y-7" data-testid="predraft-col-draft">
       {props.inviteUrl && openSeats > 0 ? (
         <InviteBlock
@@ -477,8 +477,14 @@ export function PredraftDraftHome(props: PredraftDraftHomeProps) {
       {/* The door to customizing (owner, 2026-12-03, artifacts/simplify-phase2): a new league starts on defaults. */}
       {isCommissioner && props.onFineTune ? <FineTuneDoor onOpen={props.onFineTune} /> : null}
 
-      <section aria-label="Draft" data-testid="predraft-draft-facts">
-        <div className={`${card} grid grid-cols-2 gap-x-3 gap-y-4 p-4 md:grid-cols-4 lg:grid-cols-2 min-[1700px]:grid-cols-4`}>
+      {/*
+        Two columns, four once the COLUMN is wide enough (`.af-predraft-facts` in league-workspace.css).
+        It used to switch on the screen width (md:grid-cols-4), and on an iPad in portrait the page
+        column is ~470px beside the nav, so "90 sec per pick", "15 rounds" and "12 teams" were cut to
+        "90 sec…", "15 rou…", "12 tea…" (2026-12-04 device pass, 744 and 820px).
+      */}
+      <section aria-label="Draft" data-testid="predraft-draft-facts" className="af-predraft-facts">
+        <div className={`${card} grid grid-cols-2 gap-x-3 gap-y-4 p-4`}>
           {facts.map(({ icon: Icon, label }) => (
             <div key={label} className="flex min-w-0 items-center gap-2.5">
               <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/[0.08] text-white/80">
@@ -514,14 +520,19 @@ export function PredraftDraftHome(props: PredraftDraftHomeProps) {
               Set draft time
             </button>
           ) : null}
+          {/*
+            White on #d6105a is 5.2:1 in both modes. On the old #ff3d81 it was 3.4:1 at best, and
+            `.nl-workspace a { color: inherit }` outranks a plain text utility, so the label was really
+            the page's text colour — near-white in dark, navy in light. `!` keeps it white.
+          */}
           <Link
             href={`/league/${leagueId}/draft`}
-            className="flex min-h-14 w-full touch-manipulation items-center justify-center rounded-2xl bg-[#ff3d81] text-sm font-black uppercase tracking-[0.1em] text-[#ffffff] transition active:scale-[0.99]"
+            className="flex min-h-14 w-full touch-manipulation items-center justify-center rounded-2xl bg-[#d6105a] text-sm font-black uppercase tracking-[0.1em] !text-[#ffffff] transition active:scale-[0.99]"
             data-testid="predraft-open-draft-room"
           >
             Enter draft room
           </Link>
-          <Link href={mockHref} className="block py-1 text-center text-sm font-semibold text-white/60 hover:text-white" data-testid="predraft-start-mock-draft">
+          <Link href={mockHref} className="flex min-h-11 touch-manipulation items-center justify-center text-center text-sm font-semibold text-white/60 hover:text-white" data-testid="predraft-start-mock-draft">
             Practice with a mock draft
           </Link>
         </div>

@@ -172,9 +172,24 @@ harm to a real user.
 6. **The funnel cannot tell phone from tablet from PC.** Each tracked event stores the user agent,
    but the admin funnel never splits by it. Add a phone / tablet / PC split, so Phase 1 can be
    measured per device.
-7. **Signed-in screens have never been measured at tablet or PC sizes in a device pass.** Run this
-   pass on core home, the league list, create league and the league page with a signed-in local
-   server.
+7. **Done 2026-12-04: signed-in screens measured at tablet and PC sizes.** Core home, the league
+   list, create league and the league page, on a signed-in local server with its own database (never
+   production), at 744, 820, 1180 and 1366 (touch) and 1280, 1440, 1536 and 1920, dark and light.
+   Nothing scrolled sideways at any size. Fixed in this pass:
+   - **League page, iPad portrait:** the draft facts were cut to "90 sec…", "15 rou…", "12 tea…".
+     They switched to four columns on the screen width, but the page column is ~470px there. They
+     now follow the column's own width (four across from 660px).
+   - **League page, both modes:** "Enter draft room" was 3.4:1 at best, and in light mode its label
+     turned navy on pink. Now white on a deeper pink, 5.2:1.
+   - **League page, light mode:** the "Invite friends to join" button, every "Edit" link and the 1/12
+     count were pale pink on white (1.5 to 3.1:1). Now 6.4:1.
+   - **League page:** "Practice with a mock draft" was a 28px tap target; now 44px.
+   - **Core home and the league list, PC 1440 and 1536 with the list open:** the top bar wrapped and
+     the account button fell onto a second row (119px tall, not 65). It now stays one row at every
+     width.
+   - **The nav, PC with the list open:** the Commissioner count badge sat 6px past the nav's edge.
+
+   Left for item 10.
 8. **Done 2026-12-04: PC polish.** From 1281px the landing page runs edge to edge. The page
    background, the nav and its bottom rule, the hero glow and the coloured commissioners band now
    reach the window edges. Before, they stopped 80px short at 1440 and 320px short at 1920. All
@@ -184,6 +199,17 @@ harm to a real user.
    in a 1280px box that cut shows as a vertical seam.
 9. **Carried over:** core home (#4547 closed), the `/demo` pages (census: keep, merge or retire),
    Phase 3 checked against the ten rules once #4523 and #4524 land.
+10. **From the signed-in pass (item 7), not fixed yet:**
+    - **Two floating buttons on the league page.** Chimmy's bubble and the chat button sit on top of
+      the team list on a tablet, and Chimmy's bubble covers the "Chimmy shortcuts" hint, whose
+      Dismiss is 16px tall in 11px text.
+    - **Touch targets under 44px on tablets:** the league page's side nav and "Viewing" switcher
+      (40px), its rules and settings icons (40x40) and the "Edit" links (33px wide); core home's
+      "Connect a platform" and "Contact support" (36px), its "See all" links (21px), the "?" tips
+      (14px) and the playoff promo buttons (32 to 38px); the league list's "waiting on a draft" chip
+      (32px) and its two selects (37px).
+    - **11px labels** across core home and the league page (section kickers, chips, "Teams" and
+      "Scoring"). 11px is the app's set floor, so this is a design call, not a bug.
 
 What passed: nothing ran past the edge at any of the 12 sizes; the forms and the invite page stay a
 centred card on PC; and phone landscape keeps the main action in the header.
