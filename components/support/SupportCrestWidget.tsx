@@ -117,8 +117,12 @@ export function SupportCrestWidget({ defaultEmail = '' }: { defaultEmail?: strin
            mobile/tablet sits immediately LEFT of the Chimmy FAB (same bottom offset, right-4), which
            itself clears MobileBottomTabs — home indicator included, hence the env() term both share;
            desktop also clears the fixed theme pill in slot 1, which otherwise covers this button.
-           Both stay above the Chimmy FAB and the dashboard's communications pill. */
-        className="group fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] right-[4.75rem] z-40 inline-flex h-12 w-12 items-center justify-center rounded-full border border-cyan-400/30 bg-gradient-to-br from-cyan-500/25 to-violet-500/20 shadow-[0_8px_30px_-8px_rgba(34,211,238,0.6)] backdrop-blur-md transition hover:from-cyan-500/35 hover:to-violet-500/30 hover:shadow-[0_10px_36px_-8px_rgba(34,211,238,0.75)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/70 active:scale-95 lg:bottom-24 lg:right-28"
+           Both stay above the Chimmy FAB and the dashboard's communications pill.
+           Hidden wherever the chat dock is mounted (CommsDock sets data-af-comms-dock on <html>): there
+           the chat bubble already owns this corner and its drawer's footer link ("Need help? Message
+           us") reaches support, so a second floating button only covered the page — on a tablet's
+           league page, the team list. */
+        className="group [html[data-af-comms-dock]_&]:hidden fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] right-[4.75rem] z-40 inline-flex h-12 w-12 items-center justify-center rounded-full border border-cyan-400/30 bg-gradient-to-br from-cyan-500/25 to-violet-500/20 shadow-[0_8px_30px_-8px_rgba(34,211,238,0.6)] backdrop-blur-md transition hover:from-cyan-500/35 hover:to-violet-500/30 hover:shadow-[0_10px_36px_-8px_rgba(34,211,238,0.75)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/70 active:scale-95 lg:bottom-24 lg:right-28"
       >
         <span className="relative inline-flex h-7 w-7 items-center justify-center">
           {/* Plain <img>: matches GlobalTopNav's crest usage. /af-crest.svg is the

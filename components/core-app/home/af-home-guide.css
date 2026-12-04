@@ -310,3 +310,10 @@
 }
 .af-core .af-hg-cardfold > details[open] > summary { margin-bottom: 12px; }
 .af-core .af-hg-cardfold > details[open] > summary::after { transform: rotate(180deg); }
+
+/* Tablets: the phone rule above, for any touch screen. "See all"-style card
+   links measured 21px and the "Why it matters" folds 32px at 820x1180. */
+@media (pointer: coarse) {
+  .af-hg-more { display: inline-flex; align-items: center; min-height: 44px; }
+  .af-core .af-hg-whyfold > summary { min-height: 44px; }
+}

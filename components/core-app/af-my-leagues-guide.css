@@ -142,3 +142,12 @@
 .af-core.af-ml .af-mlg-whyfold {
   margin: 0 0 12px;
 }
+
+/* Touch screens (tablets included): the "waiting on a draft" chip and the two
+   filter selects reach the 44px tap floor. Mouse users keep the compact row. */
+@media (pointer: coarse) {
+  .af-core.af-ml .af-mlg-chip,
+  .af-core.af-ml .af-ml-select select {
+    min-height: 44px;
+  }
+}

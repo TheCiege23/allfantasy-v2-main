@@ -194,17 +194,25 @@ harm to a real user.
    so the coloured section stops short of the edge. Let section backgrounds run full width.
 9. **Carried over:** core home (#4547 closed), the `/demo` pages (census: keep, merge or retire),
    Phase 3 checked against the ten rules once #4523 and #4524 land.
-10. **From the signed-in pass (item 7), not fixed yet:**
-    - **Two floating buttons on the league page.** Chimmy's bubble and the chat button sit on top of
-      the team list on a tablet, and Chimmy's bubble covers the "Chimmy shortcuts" hint, whose
-      Dismiss is 16px tall in 11px text.
-    - **Touch targets under 44px on tablets:** the league page's side nav and "Viewing" switcher
-      (40px), its rules and settings icons (40x40) and the "Edit" links (33px wide); core home's
-      "Connect a platform" and "Contact support" (36px), its "See all" links (21px), the "?" tips
-      (14px) and the playoff promo buttons (32 to 38px); the league list's "waiting on a draft" chip
-      (32px) and its two selects (37px).
+10. **From the signed-in pass (item 7). Done 2026-12-04:**
+    - **Two floating buttons on the league page.** Fixed. The support crest now hides wherever the
+      chat bubble is mounted; the chat drawer's "Need help? Message us" link already reaches
+      support. The "Chimmy shortcuts" hint shows only with a mouse (an iPad in landscape has no
+      keyboard to use it), sits above where the crest was, and its Dismiss is 24px tall in 12px
+      text. Found on the way: when two chat docks were mounted at once, the first to unmount
+      cleared the "dock is here" flag, so the crest came back next to the bubble. That flag is now
+      counted (`markCommsDockMounted` in `components/core-app/comms/commsEvents.ts`).
+    - **Touch targets under 44px on tablets.** Fixed with `(pointer: coarse)` rules, so any touch
+      screen gets the phone's 44px floor and mouse users keep the compact sizes. Measured at
+      820x1180 with touch: the league page now has none under 44px; on core home and the league
+      list every item named here is 44px. The "?" tips were already 44px to a finger through an
+      invisible hit area (the plan-tokens "?" only on phones until now). Two full-width fold
+      headers on core home ("When things happen", "What Home doesn't track yet") are still 19-22px
+      tall; making them 44px adds empty space under card titles, so they are left for the core
+      home mockup (item 9).
     - **11px labels** across core home and the league page (section kickers, chips, "Teams" and
-      "Scoring"). 11px is the app's set floor, so this is a design call, not a bug.
+      "Scoring"). Left as they are: 11px is the app's set floor, so this is a design call, not a
+      bug.
 
 What passed: nothing ran past the edge at any of the 12 sizes; the forms and the invite page stay a
 centred card on PC; and phone landscape keeps the main action in the header.
