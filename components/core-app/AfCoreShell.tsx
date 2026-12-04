@@ -1822,34 +1822,6 @@ function AfCoreShell(incoming: AfCoreShellProps) {
   /* The phone tray opens on its "Needs you" block when there is one (railArrange.ts). */
   useRailScrollMemory(railScrollRef, railLayout, props.selectedLeagueId ?? null, railLayout === 'tray' && (railAttention.size > 0 || railMarks.size > 0))
 
-  /*
-   * The phone tray covers the screen, so it is modal: focus and scrolling stay
-   * inside it and the rest of the shell goes inert.
-   *
-   * 🛑 THIS USED TO BE ITS OWN IMPLEMENTATION, AND IT WAS THE ONE THAT BROKE THE
-   * OTHERS. It inerted every sibling of `.af-rail` — which is `.af-main` (the
-   * player card's mount point) and `CommsDock` (the Comms drawer's). Opening the
-   * tray over an already-open card or drawer left that dialog painted, modal and
-   * completely dead: inert removes hit testing and focusability from the whole
-   * subtree. It also held its own `document.body.style.overflow` value and its
-   * own `document` Escape listener, so it fought the other two overlays for both.
-   *
-   * The shared hook decides inertness from whichever overlay is TOPMOST, by
-   * walking that overlay's ancestor chain — so the tray still inerts the shell
-   * when the tray is on top, and stops doing so the moment a card opens above it.
-   *
-   * The tray no longer needs `keepInteractiveRefs`: its close control used to
-   * be the floating handle, a SIBLING of the tray kept out of the inert sweep.
-   * The handle is gone, and the ✕ header row inside the tray is the way out.
-   */
-  useOverlayContainment({
-    active: mobileRailOpen,
-    containerRef: railRef,
-    onClose: () => setRailChoice('closed'),
-    initialFocusRef: railToggleRef,
-    restoreFallbackRef: railToggleRef,
-  })
-
   // Only the desktop column is a saved preference. A phone overlay must
   // start closed on navigation and when resizing down from desktop.
   useEffect(() => {
@@ -2040,6 +2012,43 @@ function AfCoreShell(incoming: AfCoreShellProps) {
   })
   /* The phone list follows the finger in and out (useTrayDrag.ts); not while reordering. */
   const trayDrag = useTrayDrag(railRef, mobileRailOpen, (open) => setRailChoice(open ? 'open' : 'closed'), mobileRailOpen && !railDrag.reorderMode)
+  /* The tray is open AND chosen: what the modal containment and the list button's aria-expanded follow. */
+  const trayModal = mobileRailOpen && !trayDrag.opening
+
+  /*
+   * The phone tray covers the screen, so it is modal: focus and scrolling stay
+   * inside it and the rest of the shell goes inert.
+   *
+   * 🛑 THIS USED TO BE ITS OWN IMPLEMENTATION, AND IT WAS THE ONE THAT BROKE THE
+   * OTHERS. It inerted every sibling of `.af-rail` — which is `.af-main` (the
+   * player card's mount point) and `CommsDock` (the Comms drawer's). Opening the
+   * tray over an already-open card or drawer left that dialog painted, modal and
+   * completely dead: inert removes hit testing and focusability from the whole
+   * subtree. It also held its own `document.body.style.overflow` value and its
+   * own `document` Escape listener, so it fought the other two overlays for both.
+   *
+   * The shared hook decides inertness from whichever overlay is TOPMOST, by
+   * walking that overlay's ancestor chain — so the tray still inerts the shell
+   * when the tray is on top, and stops doing so the moment a card opens above it.
+   *
+   * ⚠ MODAL ONLY ONCE THE LIST IS CHOSEN (league-list audit item 3, 2026-12-04). A right swipe opens the
+   * tray at the START of the drag so the real list is under the finger, and most of those drags are let
+   * go short and slide back. Keyed on `mobileRailOpen` alone, every one of them inerted the page, locked
+   * scrolling and pulled focus to the ✕ and straight back out. `trayDrag.opening` is true until the drag
+   * commits, and the hook clears it in the same update as the close, so `trayModal` never flickers on.
+   * Opening from a button involves no drag, so it is modal at once, as before.
+   *
+   * The tray no longer needs `keepInteractiveRefs`: its close control used to
+   * be the floating handle, a SIBLING of the tray kept out of the inert sweep.
+   * The handle is gone, and the ✕ header row inside the tray is the way out.
+   */
+  useOverlayContainment({
+    active: trayModal,
+    containerRef: railRef,
+    onClose: () => setRailChoice('closed'),
+    initialFocusRef: railToggleRef,
+    restoreFallbackRef: railToggleRef,
+  })
   const pinLeague = (id: string) => {
     const next = toggleFavorite(favoriteIds, id)
     setFavoriteOverride(next)
@@ -3134,7 +3143,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
           {phoneLayout && props.selectedLeagueId && swipeLeagues.length > 1 && LEAGUE_SWIPE_SCREENS.has(active) ? (
             <LeagueSwipe
               leagues={swipeLeagues}
-              listOpen={mobileRailOpen}
+              listOpen={trayModal}
               selectedLeagueId={props.selectedLeagueId}
               /* Swipe right (or the middle of the pager) opens the full list, "Needs you" on top (owner, 2026-12-03). */
               onOpenList={() => setRailChoice('open')}
