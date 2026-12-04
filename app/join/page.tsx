@@ -324,13 +324,13 @@ export default function JoinByCodePage() {
           <div className="grid gap-2">
             <Link
               href={`/signup?callbackUrl=${encodeURIComponent(callbackUrl)}`}
-              className="w-full rounded-lg bg-cyan-600 px-4 py-2 text-center text-sm font-medium text-white hover:bg-cyan-500"
+              className="w-full rounded-lg inline-flex min-h-11 items-center justify-center bg-violet-600 px-4 text-center text-sm font-medium text-white hover:bg-violet-700 active:bg-violet-800"
             >
               Create account &amp; join
             </Link>
             <Link
               href={`/login?callbackUrl=${encodeURIComponent(callbackUrl)}`}
-              className="w-full rounded-lg border px-4 py-2 text-center text-sm font-medium"
+              className="inline-flex min-h-11 w-full items-center justify-center rounded-lg border px-4 text-center text-sm font-medium"
               style={{ borderColor: 'var(--border)', color: 'var(--text)' }}
             >
               Sign in
@@ -369,7 +369,7 @@ export default function JoinByCodePage() {
             type="button"
             onClick={() => join(codeFromUrl, '')}
             data-testid="league-join-button"
-            className="w-full rounded-lg bg-cyan-600 px-4 py-2 text-sm font-medium text-white hover:bg-cyan-500"
+            className="w-full rounded-lg inline-flex min-h-11 items-center justify-center bg-violet-600 px-4 text-sm font-medium text-white hover:bg-violet-700 active:bg-violet-800"
           >
             Join league
           </button>
@@ -403,17 +403,21 @@ export default function JoinByCodePage() {
             Enter the invite code from your commissioner.
           </p>
           <div className="space-y-2">
+            <label htmlFor="join-code" className="block text-sm font-semibold" style={{ color: 'var(--text)' }}>
+              Invite code
+            </label>
             <input
+              id="join-code"
               type="text"
               value={code}
               onChange={(e) => setCode(e.target.value)}
-              placeholder="Invite code"
-              aria-label="Invite code"
+              placeholder="e.g. AB12CD"
               aria-invalid={error ? true : undefined}
               aria-describedby={error ? 'join-code-error' : undefined}
               autoCapitalize="characters"
               autoComplete="off"
-              className="w-full rounded border border-white/20 bg-black/40 px-3 py-2 text-white"
+              enterKeyHint="go"
+              className="min-h-11 w-full rounded border border-white/20 bg-black/40 px-3 text-white"
               data-testid="league-join-code"
             />
             {error ? (
@@ -425,7 +429,7 @@ export default function JoinByCodePage() {
               type="submit"
               disabled={!typed}
               data-testid="league-join-continue"
-              className="w-full rounded-lg bg-cyan-600 px-4 py-2 text-sm font-medium text-white hover:bg-cyan-500 disabled:opacity-50"
+              className="w-full rounded-lg inline-flex min-h-11 items-center justify-center bg-violet-600 px-4 text-sm font-medium text-white hover:bg-violet-700 active:bg-violet-800 disabled:opacity-50"
             >
               Continue
             </button>
@@ -469,13 +473,13 @@ export default function JoinByCodePage() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="League password"
-            className="w-full rounded border border-white/20 bg-black/40 px-3 py-2 text-white mb-2"
+            className="mb-2 min-h-11 w-full rounded border border-white/20 bg-black/40 px-3 text-white"
           />
           <button
             type="button"
             onClick={() => join(effectiveCode, password)}
             data-testid="league-join-button"
-            className="w-full rounded-lg bg-cyan-600 px-4 py-2 text-sm font-medium text-white hover:bg-cyan-500"
+            className="w-full rounded-lg inline-flex min-h-11 items-center justify-center bg-violet-600 px-4 text-sm font-medium text-white hover:bg-violet-700 active:bg-violet-800"
           >
             Join
           </button>
@@ -562,7 +566,7 @@ export default function JoinByCodePage() {
           </p>
           <Link
             href={joinLandingHref({ leagueId: joinedLeagueId, memberOnly: true })}
-            className="block w-full rounded-lg bg-cyan-600 px-4 py-2 text-center text-sm font-medium text-white hover:bg-cyan-500 mb-4"
+            className="block w-full rounded-lg inline-flex min-h-11 items-center justify-center bg-violet-600 px-4 text-center text-sm font-medium text-white hover:bg-violet-700 active:bg-violet-800 mb-4"
           >
             Open the league chat
           </Link>
@@ -582,7 +586,7 @@ export default function JoinByCodePage() {
           {joinedLeagueId && (
             <Link
               href={`/league/${joinedLeagueId}`}
-              className="inline-block rounded-lg bg-cyan-600 px-4 py-2 text-sm font-medium text-white hover:bg-cyan-500"
+              className="inline-block rounded-lg inline-flex min-h-11 items-center justify-center bg-violet-600 px-4 text-sm font-medium text-white hover:bg-violet-700 active:bg-violet-800"
             >
               Open league
             </Link>

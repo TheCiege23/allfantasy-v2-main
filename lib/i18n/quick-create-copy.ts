@@ -16,6 +16,8 @@ export type QuickCreateCopy = {
   back: string
   /** The way out of the whole flow, on every screen (the page hides the app's header and tabs). */
   close: string
+  /** The progress dots, read aloud. Questions, not steps: the full wizard counts its own steps. `{{n}}` */
+  progress: string
   sport: { title: string; sub: string; names: Record<string, string>; hints: Record<string, string> }
   format: { title: string; sub: string; classics: Record<ClassicId, [string, string]>; more: [string, string] }
   more: { title: string; sub: string; laterLabel: string }
@@ -52,6 +54,7 @@ export const QUICK_CREATE_COPY: Record<QuickCreateLang, QuickCreateCopy> = {
     },
     back: 'Back',
     close: 'Close',
+    progress: 'Question {{n}} of 3',
     sport: {
       title: 'Which sport?',
       sub: 'Tap one to keep going.',
@@ -102,6 +105,7 @@ export const QUICK_CREATE_COPY: Record<QuickCreateLang, QuickCreateCopy> = {
     },
     back: 'Atrás',
     close: 'Cerrar',
+    progress: 'Pregunta {{n}} de 3',
     sport: {
       title: '¿Qué deporte?',
       sub: 'Toca uno para continuar.',

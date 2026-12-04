@@ -266,7 +266,7 @@ export function QuickCreate(props: Props) {
         ) : null}
 
         {step === 'sport' ? (
-          <Screen headingRef={headingRef} closeLabel={copy.close} title={copy.sport.title} sub={copy.sport.sub} back={{ label: copy.back, onClick: () => goBack('start') }} dots={1}>
+          <Screen headingRef={headingRef} closeLabel={copy.close} title={copy.sport.title} sub={copy.sport.sub} back={{ label: copy.back, onClick: () => goBack('start') }} dots={1} progressLabel={fillCopy(copy.progress, { n: 1 })}>
             <div className="grid grid-cols-2 gap-2.5">
               {SUPPORTED_SPORTS.map((s) => (
                 <button
@@ -274,7 +274,7 @@ export function QuickCreate(props: Props) {
                   type="button"
                   onClick={() => pickSport(s)}
                   data-testid={`quick-create-sport-${s}`}
-                  className="flex min-h-[6.5rem] touch-manipulation flex-col items-start rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card)] p-4 text-left transition hover:border-violet-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-500"
+                  className="flex min-h-[6.5rem] touch-manipulation flex-col items-start rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card)] p-4 text-left transition hover:border-violet-500 active:scale-[0.98] active:bg-[color:var(--surface-card-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-500"
                 >
                   <span aria-hidden="true" className="mb-2 text-2xl leading-none">{SPORT_ICON[s]}</span>
                   <span className="text-base font-bold leading-tight">{copy.sport.names[s] ?? s}</span>
@@ -286,7 +286,7 @@ export function QuickCreate(props: Props) {
         ) : null}
 
         {step === 'format' ? (
-          <Screen headingRef={headingRef} closeLabel={copy.close} title={copy.format.title} sub={copy.format.sub} back={{ label: sportName, onClick: () => goBack('sport') }} dots={2}>
+          <Screen headingRef={headingRef} closeLabel={copy.close} title={copy.format.title} sub={copy.format.sub} back={{ label: sportName, onClick: () => goBack('sport') }} dots={2} progressLabel={fillCopy(copy.progress, { n: 2 })}>
             <div className="flex flex-col gap-2.5">
               {classics.map((id) => (
                 <Row key={id} onClick={() => pickClassic(id)} title={copy.format.classics[id][0]} hint={copy.format.classics[id][1]} testId={`quick-create-format-${id}`} />
@@ -310,7 +310,7 @@ export function QuickCreate(props: Props) {
         ) : null}
 
         {step === 'more' ? (
-          <Screen headingRef={headingRef} closeLabel={copy.close} title={copy.more.title} sub={copy.more.sub} back={{ label: copy.back, onClick: () => goBack('format') }} dots={2}>
+          <Screen headingRef={headingRef} closeLabel={copy.close} title={copy.more.title} sub={copy.more.sub} back={{ label: copy.back, onClick: () => goBack('format') }} dots={2} progressLabel={fillCopy(copy.progress, { n: 2 })}>
             <div className="flex flex-col gap-2.5">
               {open.map((id) => (
                 <Row key={id} onClick={() => pickSpecialty(id)} title={formatTitle(id)} hint={formatHint(id)} testId={`quick-create-format-${id}`} />
@@ -321,20 +321,25 @@ export function QuickCreate(props: Props) {
                 <p className="mb-2 text-xs font-black uppercase tracking-[0.14em] text-[color:var(--text-tertiary)]">{copy.more.laterLabel}</p>
                 <div className="flex flex-col gap-2.5">
                   {later.map((id) => (
-                    <div
+                    // Reachable and read aloud with the season it is back for; dimmed by a dashed edge, not by
+                    // opacity, which took the hint text below readable contrast.
+                    <button
                       key={id}
+                      type="button"
                       aria-disabled="true"
+                      aria-describedby={`quick-create-back-${id}`}
+                      onClick={(event) => event.preventDefault()}
                       data-testid={`quick-create-format-${id}`}
-                      className="flex items-center gap-3 rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card)] px-4 py-3.5 opacity-60"
+                      className="flex w-full cursor-not-allowed items-center gap-3 rounded-2xl border border-dashed border-[color:var(--border-subtle)] bg-transparent px-4 py-3.5 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-500"
                     >
                       <span className="min-w-0">
-                        <span className="block font-bold">{formatTitle(id)}</span>
+                        <span className="block font-bold text-[color:var(--text-secondary)]">{formatTitle(id)}</span>
                         <span className="block text-sm text-[color:var(--text-secondary)]">{formatHint(id)}</span>
                       </span>
-                      <span className="ml-auto shrink-0 rounded-full bg-[color:var(--surface-card-soft)] px-2.5 py-1 text-xs font-bold text-[color:var(--text-secondary)]" data-testid={`quick-create-back-${id}`}>
+                      <span id={`quick-create-back-${id}`} className="ml-auto shrink-0 rounded-full bg-[color:var(--surface-card-soft)] px-2.5 py-1 text-xs font-bold text-[color:var(--text-secondary)]" data-testid={`quick-create-back-${id}`}>
                         {backLabel(availability.get(id)!)}
                       </span>
-                    </div>
+                    </button>
                   ))}
                 </div>
               </div>
@@ -343,7 +348,7 @@ export function QuickCreate(props: Props) {
         ) : null}
 
         {step === 'name' ? (
-          <Screen headingRef={headingRef} closeLabel={copy.close} title={copy.name.title} sub={copy.name.sub} back={{ label: classicName, onClick: () => goBack('format') }} dots={3}>
+          <Screen headingRef={headingRef} closeLabel={copy.close} title={copy.name.title} sub={copy.name.sub} back={{ label: classicName, onClick: () => goBack('format') }} dots={3} progressLabel={fillCopy(copy.progress, { n: 3 })}>
             <form
               noValidate
               onSubmit={(event) => {
@@ -360,10 +365,12 @@ export function QuickCreate(props: Props) {
                   placeholder={copy.name.placeholder}
                   maxLength={100}
                   autoComplete="off"
+                  autoCapitalize="words"
+                  enterKeyHint="go"
                   aria-invalid={nameError ? 'true' : undefined}
                   aria-describedby={nameError ? 'quick-create-name-error' : undefined}
                   data-testid="quick-create-name"
-                  className="min-h-[3.25rem] rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)] px-4 text-base font-medium text-[color:var(--text-primary)] outline-none focus:border-violet-500 sm:text-lg"
+                  className="min-h-[3.25rem] rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)] px-4 text-base font-medium text-[color:var(--text-primary)] outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-500/40 sm:text-lg"
                 />
                 {nameError ? (
                   <span id="quick-create-name-error" role="alert" className="text-sm font-semibold text-rose-600 dark:text-rose-300" data-testid="quick-create-name-error">
@@ -384,7 +391,7 @@ export function QuickCreate(props: Props) {
                 type="submit"
                 disabled={props.submitting}
                 data-testid="quick-create-submit"
-                className="min-h-[3.25rem] w-full touch-manipulation rounded-xl bg-violet-600 px-5 text-base font-bold text-white transition hover:bg-violet-700 disabled:opacity-60"
+                className="min-h-[3.25rem] w-full touch-manipulation rounded-xl bg-violet-600 px-5 text-base font-bold text-white transition hover:bg-violet-700 active:bg-violet-800 disabled:opacity-60"
               >
                 {props.submitting ? copy.name.creating : copy.name.create}
               </button>
@@ -415,6 +422,7 @@ function Screen({
   dots,
   headingRef,
   closeLabel,
+  progressLabel,
   children,
 }: {
   title: string
@@ -427,6 +435,8 @@ function Screen({
    */
   closeLabel: string
   dots?: number
+  /** The dots read aloud: "Question 2 of 3". */
+  progressLabel?: string
   headingRef: React.RefObject<HTMLHeadingElement | null>
   children: React.ReactNode
 }) {
@@ -441,7 +451,7 @@ function Screen({
         ) : <span />}
         <span className="flex items-center gap-3">
           {dots ? (
-            <span className="flex gap-1.5" aria-label={`${dots} / 3`} data-testid="quick-create-dots">
+            <span className="flex gap-1.5" role="img" aria-label={progressLabel} data-testid="quick-create-dots">
               {[1, 2, 3].map((n) => (
                 <i key={n} className={`block h-1.5 w-6 rounded-full ${n <= dots ? 'bg-violet-600' : 'bg-[color:var(--border-subtle)]'}`} />
               ))}
@@ -466,7 +476,7 @@ function Screen({
 }
 
 const rowClass = (primary?: boolean) =>
-  `flex w-full touch-manipulation items-center gap-3.5 rounded-2xl border bg-[color:var(--surface-card)] px-4 py-3.5 text-left transition hover:border-violet-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-500 ${
+  `flex w-full touch-manipulation items-center gap-3.5 rounded-2xl border bg-[color:var(--surface-card)] px-4 py-3.5 text-left transition hover:border-violet-500 active:scale-[0.99] active:bg-[color:var(--surface-card-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-500 ${
     primary ? 'border-violet-500 ring-1 ring-inset ring-violet-500' : 'border-[color:var(--border-subtle)]'
   }`
 

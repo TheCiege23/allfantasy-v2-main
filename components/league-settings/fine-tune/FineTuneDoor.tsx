@@ -19,7 +19,7 @@ export function FineTuneDoor({ onOpen }: { onOpen: () => void }) {
       <button
         type="button"
         onClick={onOpen}
-        className="shrink-0 rounded-xl border border-[color:var(--border-strong)] px-3.5 py-2 text-[13px] font-bold text-white/85 transition hover:bg-[color:var(--surface-hover)]"
+        className="min-h-11 shrink-0 rounded-xl border border-[color:var(--border-strong)] px-3.5 text-[13px] font-bold text-white/85 transition hover:bg-[color:var(--surface-hover)] active:bg-[color:var(--surface-hover)]"
         data-testid="league-fine-tune-open"
       >
         Yes, show me

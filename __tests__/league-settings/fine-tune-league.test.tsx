@@ -163,7 +163,11 @@ describe('FineTuneLeague', () => {
     fireEvent.change(screen.getByTestId('fine-tune-draft-date'), { target: { value: '2020-01-01' } })
     fireEvent.change(screen.getByTestId('fine-tune-draft-time'), { target: { value: '19:30' } })
     click('fine-tune-save')
-    expect(screen.getByTestId('fine-tune-error')).toHaveTextContent('Pick a time that has not happened yet.')
+    // Beside the date it is about, and tied to it, not under Save.
+    expect(screen.getByTestId('fine-tune-draft-date-error')).toHaveTextContent('Pick a time that has not happened yet.')
+    expect(screen.getByTestId('fine-tune-draft-date').getAttribute('aria-invalid')).toBe('true')
+    expect(screen.getByTestId('fine-tune-draft-date').getAttribute('aria-describedby')).toBe('fine-tune-draft-date-error')
+    expect(screen.queryByTestId('fine-tune-error')).toBeNull()
     expect(saves()).toEqual([])
   })
 
@@ -172,8 +176,11 @@ describe('FineTuneLeague', () => {
     click('fine-tune-change-waivers')
     fireEvent.change(screen.getByTestId('fine-tune-waivers-budget'), { target: { value: '0' } })
     click('fine-tune-save')
-    expect(screen.getByTestId('fine-tune-error')).toHaveTextContent('$1 to $10,000')
+    expect(screen.getByTestId('fine-tune-waivers-budget-error')).toHaveTextContent('$1 to $10,000')
+    expect(screen.getByTestId('fine-tune-waivers-budget').getAttribute('aria-invalid')).toBe('true')
     fireEvent.change(screen.getByTestId('fine-tune-waivers-budget'), { target: { value: '250' } })
+    // Typing a fix clears it.
+    expect(screen.queryByTestId('fine-tune-waivers-budget-error')).toBeNull()
     click('fine-tune-save')
     await waitFor(() => expect(saves()).toHaveLength(1))
     expect(saves()[0]!.body).toEqual({ section: 'waivers', updates: { waiverBudget: 250 } })
