@@ -272,3 +272,108 @@ export function entrySourceLabel(source: string): string {
   }
   return known[source] ?? source.replace(/[_-]+/g, ' ')
 }
+
+/*
+ * ── The path by device (2026-12-04, backlog #6 in docs/simplify/PLAN.md) ──────────────────────────────
+ * Phase 1 is judged per device, and the funnel could not tell a phone from a tablet from a PC.
+ *
+ * ⚠ ONLY THE VISIT CARRIED A USER AGENT. Measured on production 2026-12-04, 30 days: 350 of 350 visits had
+ * one, and 0 of 39 sign-ups, 0 of 733 imports. Sign-ups and imports are written by the server
+ * (recordFunnelEvent), which did not record it; payments come from Stripe's webhook, which never can. So a
+ * stage event's device is resolved in this order, first that names a device wins:
+ *   1. the event's own user agent (recorded from 2026-12-04 on, for stages a browser triggers);
+ *   2. the visit in the same browser session (the af_anon_id cookie both share);
+ *   3. that person's latest browser event of any kind (page views, app opens).
+ * Whatever is left is "unknown", shown as its own column rather than spread across the others.
+ *
+ * ⚠ AN iPad READS AS A PC. iPadOS sends a desktop Safari user agent, and the server cannot see touch
+ * points (see `classifyDevice`). The page says so.
+ */
+
+export type DeviceKey = 'phone' | 'tablet' | 'pc' | 'unknown'
+export const DEVICE_KEYS: readonly DeviceKey[] = ['phone', 'tablet', 'pc', 'unknown']
+export const DEVICE_LABELS: Record<DeviceKey, string> = { phone: 'Phone', tablet: 'Tablet', pc: 'PC', unknown: 'Unknown or bot' }
+
+/** `classifyDevice`'s answer in the page's words. A bot is not a device anyone joins from. */
+export function deviceKeyOf(cls: 'mobile' | 'tablet' | 'desktop' | 'bot' | 'unknown'): DeviceKey {
+  return cls === 'mobile' ? 'phone' : cls === 'tablet' ? 'tablet' : cls === 'desktop' ? 'pc' : 'unknown'
+}
+
+export type DeviceStage = { key: StageKey; label: string; count: number; fromPrevious: number | null }
+export type DeviceFunnel = {
+  device: DeviceKey
+  label: string
+  stages: DeviceStage[]
+}
+export type DeviceSplit = {
+  funnels: DeviceFunnel[]
+  /** People in a user stage whose device came from each source — so the page can say how much is inferred. */
+  resolvedBy: { own: number; visit: number; latest: number; none: number }
+}
+
+/**
+ * This window's path, split by device. PURE: `classify` maps a user agent to a device; `visits` are this
+ * window's visits (session + user agent); `latestUserAgent` is each person's latest browser user agent.
+ * A person is counted once per stage, on the device of their earliest event of that stage.
+ */
+export function summarizeByDevice(
+  events: readonly (GrowthEvent & { userAgent?: string | null })[],
+  names: GrowthEventNames,
+  window: { from: Date; to: Date },
+  input: {
+    visits: readonly { sessionId: string | null; userAgent: string | null }[]
+    sessionUserAgent: ReadonlyMap<string, string>
+    latestUserAgent: ReadonlyMap<string, string>
+    classify: (userAgent: string | null | undefined) => DeviceKey
+  },
+): DeviceSplit {
+  const people: Record<DeviceKey, Record<StageKey, Set<string>>> = Object.fromEntries(
+    DEVICE_KEYS.map((d) => [d, { visitors: new Set(), signups: new Set(), imported: new Set(), trials: new Set(), paid: new Set() }]),
+  ) as never
+  const resolvedBy = { own: 0, visit: 0, latest: 0, none: 0 }
+
+  const seenVisit = new Set<string>()
+  for (const v of input.visits) {
+    if (!v.sessionId || seenVisit.has(v.sessionId)) continue
+    seenVisit.add(v.sessionId)
+    people[input.classify(v.userAgent)].visitors.add(v.sessionId)
+  }
+
+  const stageOf: Partial<Record<string, StageKey>> = {
+    [names.signup]: 'signups', [names.importCompleted]: 'imported', [names.trialStarted]: 'trials', [names.paid]: 'paid',
+  }
+  const counted = new Set<string>()
+  const ordered = [...events].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+  for (const e of ordered) {
+    const stage = stageOf[e.event]
+    const t = e.createdAt.getTime()
+    if (!stage || !e.userId || t < window.from.getTime() || t >= window.to.getTime()) continue
+    const key = `${stage}:${e.userId}`
+    if (counted.has(key)) continue
+    counted.add(key)
+    let device = input.classify(e.userAgent)
+    if (device !== 'unknown') resolvedBy.own++
+    else {
+      const visitUa = e.sessionId ? input.sessionUserAgent.get(e.sessionId) : undefined
+      device = input.classify(visitUa)
+      if (device !== 'unknown') resolvedBy.visit++
+      else {
+        device = input.classify(input.latestUserAgent.get(e.userId))
+        if (device !== 'unknown') resolvedBy.latest++
+        else resolvedBy.none++
+      }
+    }
+    people[device][stage].add(e.userId)
+  }
+
+  const order: StageKey[] = ['visitors', 'signups', 'imported', 'trials', 'paid']
+  const funnels = DEVICE_KEYS.map((device) => ({
+    device,
+    label: DEVICE_LABELS[device],
+    stages: order.map((key, i) => {
+      const count = people[device][key].size
+      return { key, label: STAGE_LABELS[key], count, fromPrevious: i > 0 ? rateOf(count, people[device][order[i - 1]!].size) : null }
+    }),
+  }))
+  return { funnels, resolvedBy }
+}

@@ -107,6 +107,32 @@ export default async function GrowthRevenuePage(props: { searchParams?: Promise<
               </Section>
             ) : null}
 
+            {data.byDevice ? (() => {
+              const split = data.byDevice
+              const stages = split.funnels[0]!.stages
+              const r = split.resolvedBy
+              const people = r.own + r.visit + r.latest + r.none
+              return (
+                <Section
+                  title={`The path by device, last ${days} days`}
+                  hint={`Each step on phone, tablet and PC, and its share of the step before on that device. Of ${fmt(people)} people past the visit, the device came from the step itself for ${fmt(r.own)}, their visit for ${fmt(r.visit)}, their latest page view for ${fmt(r.latest)}, and was not known for ${fmt(r.none)}. An iPad reads as a PC: iPadOS sends a desktop browser's user agent.`}
+                >
+                  <div data-testid="admin-growth-by-device">
+                    <Table
+                      head={["Step", ...split.funnels.map((f) => f.label)]}
+                      rows={stages.map((st, i) => [
+                        st.label,
+                        ...split.funnels.map((f) => {
+                          const cell = f.stages[i]!
+                          return cell.fromPrevious === null ? fmt(cell.count) : `${fmt(cell.count)} (${formatRate(cell.fromPrevious)})`
+                        }),
+                      ])}
+                    />
+                  </div>
+                </Section>
+              )
+            })() : null}
+
             {data.growth ? (
               <Section title="What sells the plan" hint="Which surface sent people to checkout, and how many of them paid, this window. 'Not tagged yet' is a checkout from a surface that does not say where it came from.">
                 <Table

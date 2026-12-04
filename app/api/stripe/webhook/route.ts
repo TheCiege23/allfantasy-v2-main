@@ -380,6 +380,7 @@ async function recordPaidConversion(
     event: trialDays > 0 ? MONETIZATION.TRIAL_STARTED : MONETIZATION.PAID_CONVERSION_CONFIRMED,
     userId: context.userId,
     getCookie: () => undefined,
+    userAgent: null, // a webhook: Stripe's user agent says nothing about the person's device
     meta: {
       sku: context.sku,
       entry_source: normalizeEntrySource(metadata.entrySource) ?? "unknown",
@@ -422,6 +423,7 @@ async function recordTrialConversion(invoice: Stripe.Invoice, userId: string): P
     event: MONETIZATION.PAID_CONVERSION_CONFIRMED,
     userId,
     getCookie: () => undefined,
+    userAgent: null, // a webhook: Stripe's user agent says nothing about the person's device
     meta: { sku: sku || "unknown", entry_source: normalizeEntrySource(subMeta.entrySource) ?? "unknown", stripe_session_id: key, from_trial: true },
   })
   const item = sku ? getMonetizationCatalogItemBySku(sku as MonetizationSku) : null
@@ -529,6 +531,7 @@ async function routeCheckoutSessionCompleted(session: Stripe.Checkout.Session): 
           event: MONETIZATION.TOKEN_PURCHASE_CONFIRMED,
           userId: checkoutContext.userId,
           getCookie: () => undefined,
+          userAgent: null, // a webhook: Stripe's user agent says nothing about the person's device
           meta: {
             sku: checkoutContext.sku,
             entry_source: normalizeEntrySource(session.metadata?.entrySource) ?? "unknown",
