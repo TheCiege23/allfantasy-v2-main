@@ -54,7 +54,7 @@ import { normalizeTeamAbbrev } from '@/lib/team-abbrev'
 import { picksUntilNextTurn, type ScoringWindow } from '@/lib/draft-helper/draftContextSignals'
 import { ownDraftSlot, planOwnNextPick, poolAtPlannedPick, type OwnPickPlan } from './planForOwnPick'
 import { projectionKey, projectionsFromPoolEntries } from '@/lib/draft-room/poolProjections'
-import { slotForOverall } from '@/lib/draft-order/pickOrder'
+import { reversalRoundFrom, slotForOverall } from '@/lib/draft-order/pickOrder'
 
 /**
  * Real keeper-lock extraction (Phase 30) from DraftSession.keeperSelections
@@ -685,7 +685,7 @@ export async function buildDraftDecisionContext(input: BuildDraftDecisionContext
         ownSlot: ownDraftSlot({ slotOrder: session.slotOrder, ownIds: ownPickIds, picks }),
         totalTeams,
         rounds: session.rounds ?? null,
-        reversalRound: session.thirdRoundReversal ? 3 : null,
+        reversalRound: reversalRoundFrom(session),
       })
   const targetRound = plan?.round ?? round
   const targetPickInRound = plan?.pickInRound ?? pickInRound
@@ -705,7 +705,7 @@ export async function buildDraftDecisionContext(input: BuildDraftDecisionContext
       currentOverall: overallPick,
       totalTeams,
       snake: (session.draftType ?? 'snake') !== 'linear',
-      reversalRound: session.thirdRoundReversal ? 3 : null,
+      reversalRound: reversalRoundFrom(session),
     }),
     adpEntries: adpResult.entries,
     poolByKey,

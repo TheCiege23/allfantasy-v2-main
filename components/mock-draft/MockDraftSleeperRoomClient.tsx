@@ -63,6 +63,7 @@ import '@/components/core-app/af-core.css'
 import '@/components/app/draft-room/af-draft-room.css'
 import { AfAdpLockedHeader, afAdpLockedTitle, afAdpLockOf } from '@/components/app/draft-room/afAdpLock'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { isRoundReversed } from '@/lib/draft-order/pickOrder'
 
 type EntryStep = 'entry' | 'league' | 'open' | 'draft' | 'complete'
 type DraftMode = 'league' | 'open'
@@ -177,6 +178,8 @@ interface LeagueMockPayload {
     teamCount: number
     rounds: number
     draftType: DraftType
+    /** The league's snake reversal round (3 = 3RR); null for a plain snake, linear or auction. */
+    reversalRound?: number | null
     superflex: boolean
     rosterSlots?: string[]
     managers: LeagueManager[]
@@ -196,6 +199,8 @@ interface DraftSettings {
   teamCount: number
   rounds: number
   draftType: DraftType
+  /** Snake reversal round from a league mock (3 = 3RR). Absent for a standalone mock: plain snake. */
+  reversalRound?: number | null
   sport: SupportedSport
   scoring: DraftScoring
   superflex: boolean
@@ -656,8 +661,9 @@ function generatePickReason(player: AvailablePlayer, team: TeamSlot, needs: stri
   return `${team.managerName} stayed on value and grabbed best player available.`
 }
 
-function getRoundOrder(teams: TeamSlot[], round: number, draftType: DraftType): TeamSlot[] {
-  if (draftType === 'snake' && round % 2 === 0) {
+function getRoundOrder(teams: TeamSlot[], round: number, draftType: DraftType, reversalRound?: number | null): TeamSlot[] {
+  // The one rule (lib/draft-order/pickOrder.ts), so a 3RR-7RR league's mock runs the order its draft will.
+  if (isRoundReversed(round, { snake: draftType === 'snake', reversalRound: reversalRound ?? null })) {
     return [...teams].reverse()
   }
   return teams
@@ -666,7 +672,7 @@ function getRoundOrder(teams: TeamSlot[], round: number, draftType: DraftType): 
 function getOnTheClockSlot(teams: TeamSlot[], settings: DraftSettings, overallPick: number): number {
   const round = Math.ceil(overallPick / settings.teamCount)
   const pickIndex = ((overallPick - 1) % settings.teamCount) + 1
-  const orderedTeams = getRoundOrder(teams, round, settings.draftType)
+  const orderedTeams = getRoundOrder(teams, round, settings.draftType, settings.reversalRound)
   return orderedTeams[pickIndex - 1]?.slot ?? teams[0]?.slot ?? 1
 }
 
@@ -1568,6 +1574,7 @@ export default function MockDraftSleeperRoomClient({
         teamCount: payload.league.teamCount,
         rounds: payload.league.rounds,
         draftType: payload.league.draftType,
+        reversalRound: payload.league.reversalRound ?? null,
         sport: payload.league.sport,
         scoring: payload.league.scoring,
         superflex: payload.league.superflex,
@@ -2456,6 +2463,7 @@ export default function MockDraftSleeperRoomClient({
       picks={draftState.picks.map((pick) => ({ ...pick, rosterId: String(pick.slot), amount: pick.price ?? null }))}
       teamCount={draftState.settings.teamCount} rounds={draftState.settings.rounds}
       draftType={draftState.settings.draftType} sport={draftState.settings.sport}
+      reversalRound={draftState.settings.draftType === 'snake' ? draftState.settings.reversalRound ?? null : null}
       currentOverall={draftState.status === 'drafting' ? draftState.currentPick : null}
       slotSalaryByOverall={draftState.settings.draftType === 'auction' ? null : leaguePayload?.leagueFacts?.slotSalaryByOverall ?? null}
       signatureByOverall={signatureByOverall}

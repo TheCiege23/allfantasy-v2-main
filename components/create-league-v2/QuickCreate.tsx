@@ -31,6 +31,7 @@ import { getImportProviderSupportedSports } from '@/lib/league-import/provider-u
 import { placeIssue } from '@/lib/create-league-v2/step-validation'
 import { listScoringPresetOptions } from '@/lib/league-creation-preset/scoring-presets'
 import { makeNativeLeagueHref } from '@/lib/league/makeNativeLeague'
+import { BestBallRulesSummary } from '@/components/create-league-v2/BestBallSetupPanel'
 import { fillCopy, quickCreateCopy } from '@/lib/i18n/quick-create-copy'
 import type { LeagueTypeId } from '@/lib/league-creation-wizard/types'
 import {
@@ -345,6 +346,15 @@ export function QuickCreate(props: Props) {
                 <span className="mb-0.5 block text-xs font-black uppercase tracking-[0.12em] text-[color:var(--text-tertiary)]">{copy.name.defaultsLabel}</span>
                 {defaults}
               </div>
+              {/* Best Ball decides how the league competes. Say it before Create, as the full wizard's Review does. */}
+              {state.leagueType === 'best_ball' && !state.idpSelected ? (
+                <div className="mb-5 space-y-2" data-testid="quick-create-best-ball-rules">
+                  <BestBallRulesSummary state={state} />
+                  <button type="button" onClick={() => props.onOpenWizard('draft')} className="min-h-11 text-sm font-semibold text-violet-700 underline underline-offset-4 dark:text-violet-200" data-testid="quick-create-best-ball-adjust">
+                    {language === 'es' ? 'Cambiar las reglas de Best Ball' : 'Change the Best Ball rules'}
+                  </button>
+                </div>
+              ) : null}
               {props.submitError ? (
                 <p role="alert" className="mb-3 rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-sm font-semibold" data-testid="quick-create-submit-error">
                   {props.submitError}

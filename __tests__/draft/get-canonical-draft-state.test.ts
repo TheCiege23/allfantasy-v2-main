@@ -137,3 +137,26 @@ describe('getCanonicalDraftState current-pick parity', () => {
     expect(state?.currentTeamId).toBe('roster-3')
   })
 })
+
+describe('getCanonicalDraftState follows the chosen reversal round', () => {
+  it('5RR: pick 4.01 belongs to slot 4 (round 4 still runs backwards); 3RR would have said slot 1', async () => {
+    const session = (reversalRound: number | null) => ({
+      id: 's-rr', leagueId: 'league-rr', status: 'in_progress', draftType: 'snake', rounds: 8, teamCount: 4,
+      thirdRoundReversal: true, reversalRound, timerSeconds: 60, timerEndAt: null, pausedRemainingSeconds: null,
+      currentRoundNum: 4, slotOrder: buildSlotOrder(4),
+      startedAt: new Date('2026-04-27T12:00:00.000Z'), updatedAt: new Date('2026-04-27T12:00:00.000Z'),
+    })
+    // Rounds 1-3 are in (12 picks), so the next pick is 4.01 (overall 13).
+    hm.draftPickFindMany.mockResolvedValue(
+      Array.from({ length: 12 }, (_, i) => ({ overall: i + 1, playerName: `P${i + 1}`, position: 'RB', pickMetadata: null, round: Math.floor(i / 4) + 1, slot: 1, rosterId: 'roster-1' })),
+    )
+    const { getCanonicalDraftState } = await import('@/lib/draft/getCanonicalDraftState')
+    hm.draftSessionFindFirst.mockResolvedValue({ ...session(5) })
+    const fiveRR = await getCanonicalDraftState({ leagueId: 'league-rr' })
+    hm.draftSessionFindFirst.mockResolvedValue({ ...session(null) })
+    const threeRR = await getCanonicalDraftState({ leagueId: 'league-rr' })
+    expect(fiveRR?.nextPick.round).toBe(4)
+    expect(fiveRR?.nextPick.slot).toBe(4)
+    expect(threeRR?.nextPick.slot).toBe(1)
+  })
+})

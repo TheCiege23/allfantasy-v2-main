@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { gradeBestBallRoster } from '@/lib/bestball/ai/rosterGrader'
-import { requireAfSub } from '@/lib/redraft/ai/requireAfSub'
+// Member advice about their own roster is Chimmy intelligence (AF Pro and up), with the daily AI cap —
+// not AF Commissioner (owner 2026-11-28, lib/subscription/memberPlayerAiGate.ts).
+import { requireMemberPlayerAi } from '@/lib/subscription/memberPlayerAiGate'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
 import { assertLeagueMember } from '@/lib/league/league-access'
 
@@ -9,7 +11,7 @@ export const dynamic = 'force-dynamic'
 export const maxDuration = 30
 
 export async function POST(req: NextRequest) {
-  const gate = await requireAfSub()
+  const gate = await requireMemberPlayerAi(req)
   if (gate instanceof Response) return gate
   const userId = gate
 

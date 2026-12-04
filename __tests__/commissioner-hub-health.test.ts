@@ -285,3 +285,48 @@ describe('commissioner health: confidence reflects readership, not row count', (
     expect(snap.dataConfidence).toBe('low')
   })
 })
+
+/*
+ * 2026-12-03 best ball audit: a native Classic Best Ball league is `leagueType 'best_ball'` + `bestBallMode`, with no
+ * `settings.best_ball`, so the hub read every team as a missed lineup (measured 69 vs 78), and its trades and
+ * waivers — off by the format's rule — counted as a dead market.
+ */
+describe('a native Classic Best Ball league is judged as best ball', () => {
+  const bestBallLeague = (over: Record<string, unknown> = {}) => ({
+    id: 'bb-1',
+    name: 'Best Ball Main',
+    platform: 'allfantasy',
+    sport: 'NFL',
+    leagueType: 'best_ball',
+    bestBallMode: true,
+    bbTradesEnabled: false,
+    bbWaiversEnabled: false,
+    bbFaEnabled: false,
+    season: 2026,
+    leagueSize: 4,
+    starters: { QB: 1, RB: 1, WR: 1 },
+    settings: { current_week: 6 },
+    rosters: [1, 2, 3, 4].map((n) =>
+      roster({ id: `r${n}`, platformUserId: `o${n}`, playerData: { players: ['a', 'b'], lineup_sections: { starters: [], bench: [{ id: 'a' }, { id: 'b' }] } } })),
+    ...over,
+  })
+
+  it('counts no missed lineups — the lineup sets itself', () => {
+    const snap = buildCommissionerHealthSnapshot({ now: NOW, league: bestBallLeague() as never })
+    expect(snap.metrics.missedLineups).toBe(0)
+    expect(snap.metrics.lineupSubmissionRate).toBe(1)
+  })
+
+  it('scores higher than the same rosters read as a lineup league (positive control)', () => {
+    const bb = buildCommissionerHealthSnapshot({ now: NOW, league: bestBallLeague() as never })
+    const lineup = buildCommissionerHealthSnapshot({ now: NOW, league: bestBallLeague({ leagueType: 'redraft', bestBallMode: false }) as never })
+    expect(lineup.metrics.missedLineups).toBe(4)
+    expect(bb.healthScore).toBeGreaterThan(lineup.healthScore)
+  })
+
+  it('does not count trades and waivers it does not allow, but does once the commissioner turns them on', () => {
+    const off = buildCommissionerHealthSnapshot({ now: NOW, league: bestBallLeague() as never, counts: { tradeActivity: 0, waiverActivity: 0 } })
+    const on = buildCommissionerHealthSnapshot({ now: NOW, league: bestBallLeague({ bbTradesEnabled: true, bbWaiversEnabled: true }) as never, counts: { tradeActivity: 0, waiverActivity: 0 } })
+    expect(off.metrics.leagueEngagement).toBeGreaterThan(on.metrics.leagueEngagement)
+  })
+})

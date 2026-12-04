@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/prisma'
 import { resolveNextOpenPickOverall } from '@/lib/live-draft-engine/draftPickEmpty'
-import { slotForRoundPick } from '@/lib/draft-order/pickOrder'
+import { reversalRoundFrom, slotForRoundPick } from '@/lib/draft-order/pickOrder'
 
 export type CanonicalDraftStateStatus = 'scheduled' | 'live' | 'paused' | 'completed'
 export type CanonicalDraftType = 'snake' | 'linear' | 'auction'
@@ -97,9 +97,9 @@ function parseSlotOrder(value: unknown): SlotOrderEntry[] {
   return parsed
 }
 
-function deriveSnakeSlot(round: number, offset: number, teamCount: number, thirdRoundReversal: boolean): number {
+function deriveSnakeSlot(round: number, offset: number, teamCount: number, reversalRound: number | null): number {
   // The one rule (lib/draft-order/pickOrder.ts). `offset` is 0-based within the round.
-  return slotForRoundPick(round, offset + 1, teamCount, { snake: true, reversalRound: thirdRoundReversal ? 3 : null })
+  return slotForRoundPick(round, offset + 1, teamCount, { snake: true, reversalRound })
 }
 
 function deriveSlotFromOverall(input: {
@@ -121,7 +121,7 @@ function deriveSlotFromOverall(input: {
 
   if (input.draftType === 'linear') return offset + 1
   if (input.draftType === 'snake') {
-    return deriveSnakeSlot(round, offset, teamCount, input.thirdRoundReversal)
+    return deriveSnakeSlot(round, offset, teamCount, reversalRoundFrom(input))
   }
 
   // Auction drafts do not have deterministic snake/linear slot math.

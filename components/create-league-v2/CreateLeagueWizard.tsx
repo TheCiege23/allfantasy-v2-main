@@ -9,7 +9,7 @@ import { guillotineWizardTicks } from '@/lib/guillotine/sportCreationDefaults'
 import { SurvivorSeasonPreview } from './SurvivorSeasonPreview'
 import { ZombieCreationOptions } from './ZombieCreationOptions'
 import { BestBallRulesSummary, BestBallSetupPanel } from './BestBallSetupPanel'
-import { fitBestBallToTeamCount } from '@/lib/create-league-v2/bestBallWizard'
+import { bestBallCompetitionOf, fitBestBallToTeamCount } from '@/lib/create-league-v2/bestBallWizard'
 import { bestBallPoolCheckForWizard, playerSupplyCheckForWizard } from '@/lib/create-league-v2/form-completion'
 import { isSurvivorDefaultFormatSport } from '@/lib/survivor/survivorCreationAvailability'
 import { SG_CREATE_TRIBE_COUNTS } from '@/lib/survivor-guillotine/createFit'
@@ -38,6 +38,7 @@ import {
   getDefaultDynastySetup,
   getDefaultKeeperSetup,
   getEffectiveLeagueType,
+  resolveBestBallSetupForWizard,
   type CreateLeagueV2State,
   type SupportedSport,
   type WizardDraftType,
@@ -50,6 +51,7 @@ import {
   getSurvivorTribeOptions,
   getScoringPresetOptionsForSelection,
   isSportAllowedForType,
+  isThirdRoundReversalAvailable,
   resolveValidScoringPresetIdForSelection,
 } from '@/lib/create-league-v2/rules-engine'
 import { ODD_TEAM_MEDIAN_LEAGUE_TYPES, isOddTeamCount, lockedOddTeamCounts, oddTeamGateLeagueWord, teamCountOptionsForPlan } from '@/lib/league/oddTeamLeagues'
@@ -1355,7 +1357,9 @@ export function LeagueBasicsStep({
 
       {/* A guillotine week has no opponent — every team plays the chop line — so there is no
           head-to-head game for a median game to double. Survivor Guilly chops the same way. */}
-      {getEffectiveLeagueType(state) === 'guillotine' || getEffectiveLeagueType(state) === 'survivor_guillotine' ? null : (
+      {/* A season-total or tournament Best Ball league has no head-to-head game either. */}
+      {getEffectiveLeagueType(state) === 'guillotine' || getEffectiveLeagueType(state) === 'survivor_guillotine' ||
+        (getEffectiveLeagueType(state) === 'best_ball' && bestBallCompetitionOf(resolveBestBallSetupForWizard(state)) !== 'h2h') ? null : (
       <label
         className={cx(
           'flex min-h-12 cursor-pointer touch-manipulation items-start gap-3 rounded-xl border px-4 py-3 text-sm transition',
@@ -1660,6 +1664,49 @@ export function DynastySportPresetPicker({
   )
 }
 
+/** Rounds a snake draft can reverse at from the create form (owner 2026-12-03: 3RR–7RR). */
+export const CREATE_REVERSAL_ROUND_OPTIONS = [3, 4, 5, 6, 7] as const
+
+/**
+ * Snake reversal at create: Off, or 3RR–7RR. Saved as the draft's `reversalRound`; the commissioner can still
+ * change it in Draft settings until the draft starts.
+ */
+export function ReversalRoundPicker({ state, onChange }: Pick<WizardProps, 'state' | 'onChange'>) {
+  const { t } = useLanguage()
+  const current = state.reversalRound ?? (state.thirdRoundReversal ? 3 : null)
+  const label = tx(t, 'createLeague.g30.reversal.label', 'Round reversal')
+  const chip = (active: boolean) =>
+    cx(
+      'min-h-11 rounded-lg border px-2 text-sm font-bold transition touch-manipulation',
+      active
+        ? 'border-violet-500 bg-violet-600 text-white'
+        : 'border-[color:var(--border-subtle)] bg-[color:var(--surface-card)] text-[color:var(--text-primary)] hover:border-violet-400',
+    )
+  const pick = (round: number | null) => onChange({ reversalRound: round, thirdRoundReversal: round != null })
+  return (
+    <div className="space-y-2" data-testid="g30-reversal-round">
+      <span className="block text-xs font-black uppercase tracking-wide text-[color:var(--text-tertiary)]">{label}</span>
+      <div className="grid grid-cols-3 gap-2 sm:grid-cols-6" role="group" aria-label={label}>
+        <button type="button" aria-pressed={current == null} className={chip(current == null)} onClick={() => pick(null)} data-testid="g30-reversal-off">
+          {tx(t, 'createLeague.g30.reversal.off', 'Off')}
+        </button>
+        {CREATE_REVERSAL_ROUND_OPTIONS.map((round) => (
+          <button key={round} type="button" aria-pressed={current === round} className={chip(current === round)} onClick={() => pick(round)} data-testid={`g30-reversal-${round}`}>
+            {round}RR
+          </button>
+        ))}
+      </div>
+      <p className="text-xs text-[color:var(--text-secondary)]" data-testid="g30-reversal-hint">
+        {current == null
+          ? tx(t, 'createLeague.g30.reversal.hintOff', 'Plain snake: the order flips every round.')
+          : tx(t, 'createLeague.g30.reversal.hintOn', 'Round {n} repeats round {prev}\'s order, then the snake carries on. It evens out an early or late draft slot.')
+              .replace('{n}', String(current))
+              .replace('{prev}', String(current - 1))}
+      </p>
+    </div>
+  )
+}
+
 export function DraftStep({
   state,
   onChange,
@@ -1715,6 +1762,7 @@ export function DraftStep({
           <p role="alert" className="text-xs font-semibold text-rose-600 dark:text-rose-300">{fieldErrors.draftType}</p>
         ) : null}
       </div>
+      {isThirdRoundReversalAvailable(state.draftType) ? <ReversalRoundPicker state={state} onChange={onChange} /> : null}
       <div className="grid gap-4 md:max-w-sm">
         <label className="space-y-2">
           <span className="text-xs font-black uppercase tracking-wide text-[color:var(--text-tertiary)]">
