@@ -214,6 +214,21 @@ export function HubPreviewClient({
               ] }
             : null,
       // Commissioner Hub "Needs you" (sample; the live list comes from /api/leagues/[id]/commissioner-hub).
+      // League care's editors that need server data (sample; live from /api/leagues/[id]/commissioner-hub `extras`).
+      opsData: {
+        recipes: {
+          values: { lineupReminder: true, weeklyRecap: true, inactivityWarning: false, votingDeadline: false, playoffAnnouncement: true },
+          saved: true, updatedAt: null, sendEnabled: true, chimmySpeaksUp: true,
+          catalog: [
+            { key: 'lineupReminder', label: 'Lineup reminder', description: 'A nudge before lineups lock.', cadence: 'Weekly', unavailable: null },
+            { key: 'weeklyRecap', label: 'Weekly recap', description: 'The week’s story, posted to league chat.', cadence: 'Weekly', unavailable: null },
+          ],
+        },
+        publicStandings: { enabled: false, url: '/standings/kn-2026' },
+        formatTemplate: null,
+        waiverBudget: importedFrom ? { value: 100, settableHere: importedFrom.toLowerCase() === 'yahoo' } : null,
+        depth: null,
+      } as unknown as HubViewData['opsData'],
       commissionerTasks: {
         cards: [
           { id: 's1', severity: 'bad', source: 'review', title: 'A trade is waiting on your review', detail: 'Blitz Brigade sends Justin Jefferson for Bijan Robinson and a 2027 1st.', due: null, action: { label: 'Review', href: '#', external: false } },

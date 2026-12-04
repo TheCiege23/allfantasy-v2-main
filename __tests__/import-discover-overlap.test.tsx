@@ -50,6 +50,8 @@ beforeEach(() => {
 async function renderAndSettle() {
   render(<ImportV4 />)
   await waitFor(() => expect(discoverProviderLeagues).toHaveBeenCalledTimes(1))
+  // Phase 4: the screen opens on "Where do you play?"; tapping a platform opens its field.
+  fireEvent.click(screen.getByTestId('import-tab-sleeper'))
   return screen.getByTestId('import-discovery-account') as HTMLInputElement
 }
 
@@ -82,7 +84,10 @@ describe('/import discovery overlap', () => {
     fireEvent.keyDown(input, { key: 'Enter' })
     // Switching tabs resets the screen while the first lookup is still out, so a new one can start.
     const before = discoverProviderLeagues.mock.calls.length
+    // Phase 4: platforms are switched from the first screen, reached by the back link.
+    fireEvent.click(screen.getByTestId('import-back-to-platforms'))
     fireEvent.click(screen.getByTestId('import-tab-espn'))
+    fireEvent.click(screen.getByTestId('import-back-to-platforms'))
     fireEvent.click(screen.getByTestId('import-tab-sleeper'))
     await waitFor(() =>
       expect(discoverProviderLeagues.mock.calls.slice(before).some((c) => c[0] === 'sleeper' && c[1] === '')).toBe(true),

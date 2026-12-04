@@ -10,6 +10,7 @@ import { BestBallTab } from '@/app/league/[leagueId]/tabs/BestBallTab'
 // DATABASE_URL — and a harness server must have none. WarRoomTab mounts exactly this panel for a best ball league.
 import { BestBallWarRoomPanel } from '@/app/league/[leagueId]/tabs/best-ball/BestBallWarRoomPanel'
 import { bestBallTradesClosed, withoutClosedTradeTabs } from '@/lib/bestball/bestBallTradeTabs'
+import { NativeMatchupScreen } from '@/components/league/native/screens/NativeMatchupScreen'
 import { BEST_BALL_API, BEST_BALL_LEAGUE_ID, type BestBallHarnessScreen } from './fixtures'
 // LeagueShell loads /core's palette itself (the workspace does not), so the harness must too.
 import '@/components/core-app/af-core.css'
@@ -54,7 +55,7 @@ function bestBallTabs(league: Parameters<typeof bestBallTradesClosed>[0]) {
  */
 export default function BestBallHarnessClient({ screen }: { screen: BestBallHarnessScreen }) {
   useState(() => installBestBallHarnessFetch())
-  const [activeTab, setActiveTab] = useState(screen === 'war_room' ? 'war_room' : 'bestball')
+  const [activeTab, setActiveTab] = useState(screen === 'war_room' ? 'war_room' : screen === 'matchup' ? 'matchups' : 'bestball')
   const league = {
     id: BEST_BALL_LEAGUE_ID,
     name: 'Underdog Summer Best Ball',
@@ -71,11 +72,13 @@ export default function BestBallHarnessClient({ screen }: { screen: BestBallHarn
     isDynasty: false,
     bestBallMode: true,
     isCommissioner: false,
+    // What the league was created with (see ./fixtures.ts): most points wins, so the Matchup tab is season-total.
+    settings: { best_ball_settings: { contestStructure: 'season_long', matchupFormat: 'cumulative' } },
   } as unknown as UserLeague
 
   // Open the sub-tab the frame asks for, the way a manager would: by pressing it once the data is in.
   useEffect(() => {
-    if (screen === 'war_room' || screen === 'lineup') return
+    if (screen === 'war_room' || screen === 'lineup' || screen === 'matchup') return
     let tries = 0
     const id = window.setInterval(() => {
       const btn = document.querySelector<HTMLButtonElement>(`[data-testid="bestball-sub-${screen}"]`)
@@ -89,6 +92,8 @@ export default function BestBallHarnessClient({ screen }: { screen: BestBallHarn
 
   const body = activeTab === 'war_room'
     ? <div className="p-4"><BestBallWarRoomPanel leagueId={BEST_BALL_LEAGUE_ID} /></div>
+    : activeTab === 'matchups'
+      ? <NativeMatchupScreen league={league} onSelectTab={setActiveTab} />
     : activeTab === 'bestball'
       ? <BestBallTab leagueId={BEST_BALL_LEAGUE_ID} sport="NFL" />
       : <p data-testid="bb-harness-other-tab">Not part of this harness.</p>

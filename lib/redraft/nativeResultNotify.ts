@@ -2,6 +2,7 @@ import type { PrismaClient } from '@prisma/client'
 
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { describeExtraMatchupReason, extraMatchupResults, readExtraMatchupRecord } from '@/lib/redraft/oddTeamExtraMatchupRules'
+import { isSeasonTotalBestBall, seasonTotalResultMessages } from '@/lib/bestball/seasonTotalWeek'
 
 /**
  * "Week 4 final — you won" — the result push for a league AllFantasy scores itself (2026-10-02).
@@ -24,6 +25,10 @@ import { describeExtraMatchupReason, extraMatchupResults, readExtraMatchupRecord
  * read sends nothing — the finalizer re-runs on a schedule, and a repeated push is worse than a
  * missed one. Its own device tag per league and week, so it never REPLACES the weekly story push
  * (or another league's result) on the lock screen.
+ *
+ * ⚠ A SEASON-TOTAL BEST BALL LEAGUE HAS NO WINNERS TO ANNOUNCE (best ball audit item B, 2026-12-04). Its weekly
+ * pairings decide nothing — standings are points — so each person hears their points and their place that week
+ * (lib/bestball/seasonTotalWeek.ts), byes included, and no extra-matchup message: there is no record to move.
  *
  * ⚠ IT NEVER THROWS. It runs at the tail of a completed scoring week; nothing here may undo that.
  */
@@ -142,77 +147,109 @@ export async function notifyNativeWeekResults(args: {
     const { prisma, seasonId, week } = args
     const season = await prisma.redraftSeason.findUnique({
       where: { id: seasonId },
-      select: { leagueId: true, league: { select: { name: true, platform: true } } },
+      select: {
+        leagueId: true,
+        league: {
+          // What the best ball read model needs to tell a season-total league (lib/bestball/seasonTotalWeek.ts).
+          select: { name: true, platform: true, sport: true, settings: true, bestBallMode: true, leagueType: true, leagueVariant: true, guillotineMode: true, bestBallVariant: true, bbMatchupFormat: true },
+        },
+      },
     })
     // An import's results are its provider's to announce; a missing league is nothing to say.
     if (!season?.league || !isNativePlatform(season.league.platform)) return none
 
-    const rows = await prisma.redraftMatchup.findMany({
-      where: { seasonId, week, status: 'final', isMedianMatchup: false, awayRosterId: { not: null } },
-      select: {
-        homeScore: true,
-        awayScore: true,
-        homeRoster: { select: { ownerId: true, teamName: true, ownerName: true } },
-        awayRoster: { select: { ownerId: true, teamName: true, ownerName: true } },
-      },
-    })
     const team = (r: { teamName: string | null; ownerName: string } | null) => r?.teamName?.trim() || r?.ownerName?.trim() || 'your opponent'
-    const games: NativeResultGame[] = rows
-      .filter((r) => r.awayRoster)
-      .map((r) => ({
-        homeOwnerId: r.homeRoster.ownerId,
-        homeTeam: team(r.homeRoster),
-        homeScore: r.homeScore,
-        awayOwnerId: r.awayRoster!.ownerId,
-        awayTeam: team(r.awayRoster),
-        awayScore: r.awayScore,
-      }))
-    // An odd-team league's extra matchup: the leftover team's bye row carries the pick, and the game
-    // counts once both its bye row and the chosen team's own game are final.
-    const weekRows = await prisma.redraftMatchup.findMany({
-      where: { seasonId, week, isMedianMatchup: false },
-      select: { week: true, homeRosterId: true, awayRosterId: true, homeScore: true, awayScore: true, status: true, lineupSnapshots: true },
-    })
-    const extraResults = extraMatchupResults(weekRows)
-    const extraGames: NativeExtraResultGame[] = []
-    if (extraResults.length > 0) {
-      const rosters = await prisma.redraftRoster.findMany({
-        where: { seasonId },
-        select: { id: true, ownerId: true, teamName: true, ownerName: true },
-      })
-      const byId = new Map(rosters.map((r) => [r.id, r]))
-      for (const x of extraResults) {
-        const leftover = byId.get(x.leftoverRosterId)
-        const opponent = byId.get(x.opponentRosterId)
-        const record = readExtraMatchupRecord(weekRows.find((r) => !r.awayRosterId && r.homeRosterId === x.leftoverRosterId)?.lineupSnapshots)
-        if (!leftover || !opponent || !record) continue
-        extraGames.push({
-          leftoverOwnerId: leftover.ownerId,
-          leftoverTeam: team(leftover),
-          leftoverScore: x.leftoverScore,
-          opponentOwnerId: opponent.ownerId,
-          opponentTeam: team(opponent),
-          opponentScore: x.opponentScore,
-          reason: describeExtraMatchupReason(record.reason),
-          countsForOpponent: x.scoring === 'both',
-        })
-      }
-    }
-
-    const ownerIds = [...new Set([
-      ...games.flatMap((g) => [g.homeOwnerId, g.awayOwnerId]),
-      ...extraGames.flatMap((g) => [g.leftoverOwnerId, g.opponentOwnerId]),
-    ])]
-    if (ownerIds.length === 0) return none
-    const people = new Set(
-      (await prisma.appUser.findMany({ where: { id: { in: ownerIds } }, select: { id: true } })).map((u) => u.id),
-    )
-
+    const seasonTotal = isSeasonTotalBestBall(season.league)
+    let messages: NativeResultMessage[]
     const leagueName = season.league.name?.trim() || 'Your league'
-    const messages = [
-      ...nativeResultMessages({ games, people, leagueName, week }),
-      ...nativeExtraResultMessages({ games: extraGames, people, leagueName, week }),
-    ]
+    if (seasonTotal) {
+      // Every team's points this week, byes too: in a points league a bye week still scores.
+      const finals = await prisma.redraftMatchup.findMany({
+        where: { seasonId, week, status: 'final', isMedianMatchup: false },
+        select: {
+          homeRosterId: true,
+          awayRosterId: true,
+          homeScore: true,
+          awayScore: true,
+          homeRoster: { select: { ownerId: true } },
+          awayRoster: { select: { ownerId: true } },
+        },
+      })
+      const teams = finals.flatMap((r) => [
+        { ownerId: r.homeRoster.ownerId, rosterId: r.homeRosterId, score: r.homeScore },
+        ...(r.awayRoster && r.awayRosterId ? [{ ownerId: r.awayRoster.ownerId, rosterId: r.awayRosterId, score: r.awayScore }] : []),
+      ])
+      if (teams.length === 0) return none
+      const people = new Set(
+        (await prisma.appUser.findMany({ where: { id: { in: [...new Set(teams.map((t) => t.ownerId))] } }, select: { id: true } })).map((u) => u.id),
+      )
+      messages = seasonTotalResultMessages({ teams, people, leagueName, week })
+    } else {
+      const rows = await prisma.redraftMatchup.findMany({
+        where: { seasonId, week, status: 'final', isMedianMatchup: false, awayRosterId: { not: null } },
+        select: {
+          homeScore: true,
+          awayScore: true,
+          homeRoster: { select: { ownerId: true, teamName: true, ownerName: true } },
+          awayRoster: { select: { ownerId: true, teamName: true, ownerName: true } },
+        },
+      })
+      const games: NativeResultGame[] = rows
+        .filter((r) => r.awayRoster)
+        .map((r) => ({
+          homeOwnerId: r.homeRoster.ownerId,
+          homeTeam: team(r.homeRoster),
+          homeScore: r.homeScore,
+          awayOwnerId: r.awayRoster!.ownerId,
+          awayTeam: team(r.awayRoster),
+          awayScore: r.awayScore,
+        }))
+      // An odd-team league's extra matchup: the leftover team's bye row carries the pick, and the game
+      // counts once both its bye row and the chosen team's own game are final.
+      const weekRows = await prisma.redraftMatchup.findMany({
+        where: { seasonId, week, isMedianMatchup: false },
+        select: { week: true, homeRosterId: true, awayRosterId: true, homeScore: true, awayScore: true, status: true, lineupSnapshots: true },
+      })
+      const extraResults = extraMatchupResults(weekRows)
+      const extraGames: NativeExtraResultGame[] = []
+      if (extraResults.length > 0) {
+        const rosters = await prisma.redraftRoster.findMany({
+          where: { seasonId },
+          select: { id: true, ownerId: true, teamName: true, ownerName: true },
+        })
+        const byId = new Map(rosters.map((r) => [r.id, r]))
+        for (const x of extraResults) {
+          const leftover = byId.get(x.leftoverRosterId)
+          const opponent = byId.get(x.opponentRosterId)
+          const record = readExtraMatchupRecord(weekRows.find((r) => !r.awayRosterId && r.homeRosterId === x.leftoverRosterId)?.lineupSnapshots)
+          if (!leftover || !opponent || !record) continue
+          extraGames.push({
+            leftoverOwnerId: leftover.ownerId,
+            leftoverTeam: team(leftover),
+            leftoverScore: x.leftoverScore,
+            opponentOwnerId: opponent.ownerId,
+            opponentTeam: team(opponent),
+            opponentScore: x.opponentScore,
+            reason: describeExtraMatchupReason(record.reason),
+            countsForOpponent: x.scoring === 'both',
+          })
+        }
+      }
+
+      const ownerIds = [...new Set([
+        ...games.flatMap((g) => [g.homeOwnerId, g.awayOwnerId]),
+        ...extraGames.flatMap((g) => [g.leftoverOwnerId, g.opponentOwnerId]),
+      ])]
+      if (ownerIds.length === 0) return none
+      const people = new Set(
+        (await prisma.appUser.findMany({ where: { id: { in: ownerIds } }, select: { id: true } })).map((u) => u.id),
+      )
+
+      messages = [
+        ...nativeResultMessages({ games, people, leagueName, week }),
+        ...nativeExtraResultMessages({ games: extraGames, people, leagueName, week }),
+      ]
+    }
     if (messages.length === 0) return none
 
     const weekPrefix = `${NATIVE_RESULT_PREFIX}:${seasonId}:${week}`
@@ -236,7 +273,7 @@ export async function notifyNativeWeekResults(args: {
           title: m.title,
           body: m.body,
           actionHref: href,
-          actionLabel: 'See the game',
+          actionLabel: seasonTotal ? 'See your week' : 'See the game',
           severity: 'low',
           dedupePrefix: prefixOf(m),
           // A push and an in-app row — never an email or a text for one game.

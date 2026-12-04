@@ -117,8 +117,12 @@ export function SupportCrestWidget({ defaultEmail = '' }: { defaultEmail?: strin
            mobile/tablet sits immediately LEFT of the Chimmy FAB (same bottom offset, right-4), which
            itself clears MobileBottomTabs — home indicator included, hence the env() term both share;
            desktop also clears the fixed theme pill in slot 1, which otherwise covers this button.
-           Both stay above the Chimmy FAB and the dashboard's communications pill. */
-        className="group fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] right-[4.75rem] z-40 inline-flex h-12 w-12 items-center justify-center rounded-full border border-cyan-400/30 bg-gradient-to-br from-cyan-500/25 to-violet-500/20 shadow-[0_8px_30px_-8px_rgba(34,211,238,0.6)] backdrop-blur-md transition hover:from-cyan-500/35 hover:to-violet-500/30 hover:shadow-[0_10px_36px_-8px_rgba(34,211,238,0.75)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/70 active:scale-95 lg:bottom-24 lg:right-28"
+           Both stay above the Chimmy FAB and the dashboard's communications pill.
+           Hidden wherever the chat dock is mounted (CommsDock sets data-af-comms-dock on <html>): there
+           the chat bubble already owns this corner and its drawer's footer link ("Need help? Message
+           us") reaches support, so a second floating button only covered the page — on a tablet's
+           league page, the team list. */
+        className="group [html[data-af-comms-dock]_&]:hidden fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] right-[4.75rem] z-40 inline-flex h-12 w-12 items-center justify-center rounded-full border border-cyan-400/30 bg-gradient-to-br from-cyan-500/25 to-violet-500/20 shadow-[0_8px_30px_-8px_rgba(34,211,238,0.6)] backdrop-blur-md transition hover:from-cyan-500/35 hover:to-violet-500/30 hover:shadow-[0_10px_36px_-8px_rgba(34,211,238,0.75)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/70 active:scale-95 lg:bottom-24 lg:right-28"
       >
         <span className="relative inline-flex h-7 w-7 items-center justify-center">
           {/* Plain <img>: matches GlobalTopNav's crest usage. /af-crest.svg is the
@@ -132,12 +136,12 @@ export function SupportCrestWidget({ defaultEmail = '' }: { defaultEmail?: strin
           />
           <span
             aria-hidden
-            className="absolute -bottom-1 -right-1 inline-flex h-4 w-4 items-center justify-center rounded-full bg-gradient-to-br from-cyan-400 to-violet-500 text-[11px] font-black leading-none text-white ring-2 ring-[#0a0a1f]"
+            className="absolute -bottom-1 -right-1 inline-flex h-4 w-4 items-center justify-center rounded-full bg-gradient-to-br from-cyan-400 to-violet-500 text-xs font-black leading-none text-white ring-2 ring-[#0a0a1f]"
           >
             S
           </span>
         </span>
-        <span className="pointer-events-none absolute right-full mr-2 hidden whitespace-nowrap rounded-lg border border-cyan-400/25 bg-slate-900/95 px-2.5 py-1.5 text-[11px] font-semibold text-white opacity-0 shadow-xl transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 lg:block">
+        <span className="pointer-events-none absolute right-full mr-2 hidden whitespace-nowrap rounded-lg border border-cyan-400/25 bg-slate-900/95 px-2.5 py-1.5 text-xs font-semibold text-white opacity-0 shadow-xl transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 lg:block">
           Contact AllFantasy Support
         </span>
       </button>
@@ -222,7 +226,7 @@ export function SupportCrestWidget({ defaultEmail = '' }: { defaultEmail?: strin
                 <div>
                   <label
                     htmlFor="support-widget-email"
-                    className="mb-1.5 block text-[11px] font-bold uppercase tracking-[0.14em] text-white/50"
+                    className="mb-1.5 block text-xs font-bold uppercase tracking-[0.14em] text-white/50"
                   >
                     Your email
                   </label>
@@ -242,7 +246,7 @@ export function SupportCrestWidget({ defaultEmail = '' }: { defaultEmail?: strin
                 <div>
                   <label
                     htmlFor="support-widget-message"
-                    className="mb-1.5 block text-[11px] font-bold uppercase tracking-[0.14em] text-white/50"
+                    className="mb-1.5 block text-xs font-bold uppercase tracking-[0.14em] text-white/50"
                   >
                     Your message
                   </label>

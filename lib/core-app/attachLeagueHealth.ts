@@ -1,0 +1,43 @@
+import { prisma } from '@/lib/prisma'
+import { readHealthHistory } from '@/lib/league-health/healthMeter'
+import { healthTone } from '@/lib/league-media/redraftDeck'
+
+/**
+ * League health on My Leagues (2026-12-02): a commissioner sees each league's health at a glance, without opening it.
+ *
+ * Read from the weekly points the league's health meter already saves (`health_history` in League.settings,
+ * lib/league-health/healthMeter) — one query for the whole list, nothing scored here. So a chip is exactly the number
+ * the league's own Commissioner Hub showed, and a league whose meter has not run lately shows no chip rather than an
+ * old number dressed as current.
+ */
+export type LeagueHealthChip = { score: number; tone: 'good' | 'warn' | 'bad'; change: number | null }
+
+const DAY_MS = 86_400_000
+/** Older than this, the score is not "how the league is"; the meter saves a point at least weekly while it is read. */
+const STALE_AFTER_MS = 14 * DAY_MS
+
+export function leagueHealthChip(settings: unknown, now: Date): LeagueHealthChip | null {
+  const history = readHealthHistory(settings)
+  const last = history[history.length - 1]
+  if (!last || now.getTime() - Date.parse(last.at) > STALE_AFTER_MS) return null
+  const prev = history[history.length - 2]
+  return { score: last.score, tone: healthTone(last.score), change: prev ? last.score - prev.score : null }
+}
+
+/** Fills `health` on the leagues this user commissions; everyone else's stays null. Fails quiet: no chip, no error. */
+export async function attachLeagueHealth(
+  leagues: Array<{ id: string; isCommissioner?: boolean; health?: LeagueHealthChip | null }>,
+  now: Date = new Date(),
+): Promise<void> {
+  for (const l of leagues) l.health = null
+  const mine = leagues.filter((l) => l.isCommissioner)
+  if (mine.length === 0) return
+  let rows: Array<{ id: string; settings: unknown }>
+  try {
+    rows = await prisma.league.findMany({ where: { id: { in: mine.map((l) => l.id) } }, select: { id: true, settings: true } })
+  } catch {
+    return
+  }
+  const byId = new Map(rows.map((r) => [r.id, leagueHealthChip(r.settings, now)]))
+  for (const l of mine) l.health = byId.get(l.id) ?? null
+}

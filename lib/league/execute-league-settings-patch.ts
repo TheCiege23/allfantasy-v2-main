@@ -49,6 +49,7 @@ import { dynastyTeamCountWindow, expandDynastyLeague } from '@/lib/redraft/offse
 import { leagueChatThreadLinkRefusalInPatch } from '@/lib/league/leagueChatThreadLink'
 import { parseDeadlineAtInput, TRADE_DEADLINE_AT_KEY } from '@/lib/trade-deadline/tradeDeadlineTime'
 import { parsePickTradeDeadline, PICK_TRADE_DEADLINE_KEY } from '@/lib/trade-deadline/pickTradeDeadline'
+import { canChangeDynastyBestBall, DYNASTY_BEST_BALL_KEY, isProDynastyRow } from '@/lib/dynasty/dynastyBestBall'
 import { isDynastyFamilyLeague } from '@/lib/redraft/offseason/dynastyFamily'
 import { LEAGUE_LOG_VISIBILITY_KEY, parseLeagueLogVisibility } from '@/lib/league-log/leagueLog'
 import { ELIMINATED_LINEUP_RULE_KEY, parseEliminatedLineupRule } from '@/lib/eliminated-lineups/eliminatedLineups'
@@ -958,6 +959,20 @@ export async function executeLeagueSettingsPatch(
     if (!parsed.ok) return jsonError(parsed.error, 400)
     if (!isDynastyFamilyLeague(league)) return jsonError('A separate pick trade deadline is for dynasty leagues.', 400)
     ;(merge as Record<string, unknown>)[PICK_TRADE_DEADLINE_KEY] = parsed.value
+  }
+
+  // Dynasty best ball (lib/dynasty/dynastyBestBall.ts): a pro dynasty league AllFantasy runs, switched only before
+  // the startup draft (a team drafted for one way of scoring would be playing another). Both keys are written
+  // together, so the lineup readers (`best_ball`) and scoring (`dynasty_best_ball`) can never disagree. Free.
+  if (merge && typeof merge === 'object' && !Array.isArray(merge) && DYNASTY_BEST_BALL_KEY in merge) {
+    const m = merge as Record<string, unknown>
+    const on = m[DYNASTY_BEST_BALL_KEY]
+    if (typeof on !== 'boolean') return jsonError('Send true or false for best ball lineups.', 400)
+    if (!isProDynastyRow(league) || !isNativePlatform(league.platform)) {
+      return jsonError('Best ball lineups can be switched only in a dynasty league AllFantasy runs.', 400)
+    }
+    if (!canChangeDynastyBestBall(league)) return jsonError('Best ball lineups can be changed only before the draft starts.', 400)
+    m.best_ball = on
   }
 
   // The orphan auction (lib/orphan-auction) is state, not a setting: its assets, bids and result are

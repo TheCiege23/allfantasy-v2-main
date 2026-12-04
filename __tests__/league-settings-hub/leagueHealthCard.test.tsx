@@ -247,7 +247,8 @@ describe('the data behind it', () => {
   })
   it('imported leagues get the meter in place of the Sleeper-only pulse', () => {
     const extras = readFileSync(resolve(process.cwd(), 'components/league-settings/hub/CommissionerHubExtras.tsx'), 'utf8')
-    expect(extras).toMatch(/<LeagueHealthCard leagueId=\{leagueId\} imported onOpenTab=\{onOpenTab\} \/>/)
+    // With "Refresh from <host>" (2026-12-02): the host details ride along as `resync`.
+    expect(extras).toMatch(/<LeagueHealthCard leagueId=\{leagueId\} imported onOpenTab=\{onOpenTab\} resync=\{resync\} \/>/)
     expect(extras).not.toMatch(/<CommissionerPulse/)
   })
 })

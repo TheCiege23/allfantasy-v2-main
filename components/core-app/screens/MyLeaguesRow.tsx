@@ -90,7 +90,7 @@ export function MyLeaguesRow({ league, exile = false }: { league: MyLeaguesLeagu
               </Fragment>
             ))}
           </em>
-          {reason || league.standing ? (
+          {reason || league.standing || league.health ? (
             <span className="af-hgl-reasons">
               {reason ? (
                 <span className="af-hgl-reason af-ml-reason" data-tone={dot ? DOT_TONE[dot] : 'muted'}>
@@ -101,6 +101,17 @@ export function MyLeaguesRow({ league, exile = false }: { league: MyLeaguesLeagu
               {league.standing ? (
                 <span className="af-hgl-reason" data-tone={league.standing.tone === 'warn' ? 'warn' : league.standing.tone === 'good' ? 'good' : 'muted'} data-testid="ml-league-standing">
                   {league.standing.label}
+                </span>
+              ) : null}
+              {/*
+                League health, for a league you run (2026-12-02, #4523): the meter's latest weekly score.
+                It was its own link to the hub on the old card; the row is now one link, so it is a status
+                pill like the others and the row opens the league.
+              */}
+              {league.health ? (
+                <span className="af-hgl-reason" data-tone={league.health.tone === 'bad' ? undefined : league.health.tone} data-testid="ml-league-health">
+                  {coreUiCopy('League health', language)} {league.health.score}
+                  {league.health.change ? ` ${league.health.change > 0 ? `↑${league.health.change}` : `↓${-league.health.change}`}` : null}
                 </span>
               ) : null}
             </span>

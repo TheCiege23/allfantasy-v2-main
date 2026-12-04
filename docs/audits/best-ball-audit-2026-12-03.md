@@ -66,10 +66,9 @@ then restored.
 4. **NFL 3RR default for API and legacy callers** (`lib/bestball/rules.ts:377`). The wizard now defaults off.
    *Recommend:* off everywhere. **Decided 2026-12-04: off everywhere — this branch turns off both default sources,
    `getDefaultBestBallSettings` and the preset contract in `lib/league-concepts/bestBallDefaults.ts`.**
-5. **Dynasty best ball** (you asked for it). Today it is blocked by eight guards, and a dynasty renewal of a best ball
-   league leaves a half-state (`renew/route.ts:553-563` keeps `bestBallMode`). *Recommend:* build it the way best
-   ball Guilly is built: a dynasty league plus a `best_ball` flag, not a new league type. Trades **on** by default
-   in dynasty best ball (a dynasty with no trades is a keeper league). Rookie draft = linear, which already works.
+5. ~~**Dynasty best ball**~~ **Built (see section 8).** One piece left from this item: renewing a Classic Best Ball
+   league *into* dynasty still keeps `bestBallMode` (`renew/route.ts:553-563`), so it becomes a Best Ball league with
+   dynasty columns rather than a dynasty best ball league.
 
 Odd team sizes (Commissioner tier) apply to best ball the same as redraft; nothing to decide unless you want
 best ball to differ.
@@ -80,7 +79,7 @@ best ball to differ.
 |---|---|---|---|---|---|---|---|
 | Rounds (NFL) | 18 | league-set | league-set | 28 | league-set | 20 | **18** |
 | Reversal (3RR) | — | yes | — | — | yes | — | **3RR–7RR** (new) |
-| Dynasty best ball | — | — | — | yes | yes | — | not yet |
+| Dynasty best ball | — | — | — | yes | yes | — | **yes** (new) |
 | Season-total format | tournaments | — | yes | yes | yes | tournaments | yes |
 | Playoff weeks | 15–17 pods | league | league | yes | league | 15–17 | league |
 | Waivers / FAAB | none | none | none | Best Ball Plus | optional | none | optional (off) |
@@ -125,3 +124,18 @@ college side simple), and **playoff-only** leagues (draft in January, best ball 
 - Light mode, seen in the screenshots and not from this branch: in the harness the draft board's header and labels
   go dark-on-dark (the live room keeps its own dark theme, so this may be harness-only), and Quick Create's
   Create button has dark text on purple.
+
+## 8. Dynasty best ball (built)
+
+A dynasty league with a "Best ball lineups" switch. Built the way best ball Guilly is built: it stays a dynasty
+league (rookie drafts, taxi, future picks, trades) and only its lineups change.
+
+| Part | What it does | Where |
+|---|---|---|
+| Saved shape | A dynasty league plus `settings.best_ball` and `settings.dynasty_best_ball`. Never `bestBallMode`. The second key is what separates it from an imported Sleeper best ball league, whose provider sets the lineup. | `lib/dynasty/dynastyBestBall.ts` |
+| Create | A "Best ball lineups" box in the wizard for a pro dynasty league (not devy, C2C or IDP). | `CreateLeagueWizard.tsx`, `submit.ts`, `createCanonicalLeagueInTransaction.ts` |
+| Commissioner | The same switch on League Settings → General, under "Lineups". Changeable until the draft starts, then locked. | `GeneralTab.tsx`, `execute-league-settings-patch.ts` |
+| Season | Scoring, lineup saves and the Team tab's lineup editor follow the one test (`lineupSetsItself`); lineup alerts and lineup reminders read the `best_ball` flag. Both say best ball. Rookie draft order by max points works unchanged (best ball's points are already the max). | `guillotineBestBall.ts`, `bestBallLeagueState.ts` (new `dynasty` shape) |
+| Trades | On, as in any dynasty. Classic Best Ball refuses trades because one trade path moved the roster row whole. Dynasty trades go through the league trade engine, which closes the sender's row and opens the receiver's at the trade time, so each team is scored for the part of the week it held the player. A player whose game has started cannot be traded that week. | `tradeProcessor.ts` → `redraftRosterMoveSync.ts` |
+| Health meter | No missed lineups; trades and waivers still count, as in any dynasty league. | `commissionerHubHealth.ts` |
+| Renewal | Keeps all settings, so both keys carry into next season. | `renew/route.ts` (unchanged) |

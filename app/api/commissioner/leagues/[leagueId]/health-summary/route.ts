@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { buildLeagueHealthSummary, nudgeManagers } from '@/lib/league-health/leagueHealthSummary'
+import { readReturnPoll, startReturnPoll } from '@/lib/league-health/returnPoll'
+import { prisma } from '@/lib/prisma'
 
 export const dynamic = 'force-dynamic'
 
@@ -24,6 +26,12 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ leagueId: 
 
   const body = await buildLeagueHealthSummary(leagueId, userId)
   if (!body) return NextResponse.json({ error: 'League not found' }, { status: 404 })
+  // Between seasons, an AllFantasy league's "back next season?" poll (lib/league-health/returnPoll).
+  if (body.phase === 'not_in_season' && body.source?.kind === 'native') {
+    const row = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true } }).catch(() => null)
+    const returnPoll = row ? await readReturnPoll(leagueId, row.settings).catch(() => null) : null
+    return NextResponse.json({ ...body, returnPoll })
+  }
   return NextResponse.json(body)
 }
 
@@ -42,7 +50,14 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ leagueId: 
   const refused = await commissionerAccessResponse(leagueId, userId, 'chat')
   if (refused) return refused
 
-  const body = (await req.json().catch(() => null)) as { rosterIds?: unknown } | null
+  const body = (await req.json().catch(() => null)) as { rosterIds?: unknown; returnPoll?: unknown } | null
+  // { returnPoll: 'start' } — ask the league who is back next season (2026-12-02). Same path, same chat-area gate:
+  // it posts a poll to league chat. Reuses an open poll rather than posting a second.
+  if (body?.returnPoll === 'start') {
+    const started = await startReturnPoll(leagueId, userId)
+    if (!started.ok) return NextResponse.json({ error: started.error }, { status: started.status })
+    return NextResponse.json(started)
+  }
   const rosterIds = Array.isArray(body?.rosterIds) ? body!.rosterIds.filter((v): v is string => typeof v === 'string') : []
   if (rosterIds.length === 0) return NextResponse.json({ error: 'Pick at least one team to nudge.' }, { status: 400 })
 

@@ -3,6 +3,8 @@
  * Supports NFL, NHL, NBA, MLB, NCAAB, NCAAF, Soccer.
  */
 
+import type { BestBallDraftRecap } from './bestBallRecap'
+
 export interface PickLogEntry {
   id: string
   overall: number
@@ -67,6 +69,11 @@ export interface PostDraftRecapSections {
   bestWorstValueExplanation: string
   chimmyDraftDebrief: string
   teamGradeExplanations: TeamGradeExplanationEntry[]
+  /**
+   * Best ball leagues only (audit item H): each team's position counts, depth shortfalls, QB stacks and bye pile-ups,
+   * and one league line. Absent everywhere else, and on a recap saved before it.
+   */
+  bestBallRecap?: BestBallDraftRecap | null
 }
 
 export interface PostDraftSummary {

@@ -18,7 +18,14 @@ import { FindLeagueListingCard } from '@/components/core-app/commissioner/FindLe
 import { ExternalListingCard } from '@/components/core-app/commissioner/ExternalListingCard'
 import { RolloverWizard } from '@/components/core-app/commissioner/RolloverWizard'
 import { DisputeDesk } from '@/components/disputes/DisputeDesk'
-import { leagueOpsView } from '@/lib/league-settings-home/leagueOpsViews'
+import { AutomationRecipes } from '@/components/core-app/commissioner/AutomationRecipes'
+import { FormatTemplateControl } from '@/components/core-app/commissioner/FormatTemplateControl'
+import { WaiverBudgetControl } from '@/components/core-app/commissioner/WaiverBudgetControl'
+import { PublishStandingsToggle } from '@/components/core-app/PublishStandingsToggle'
+import { CoreDepthLock } from '@/components/core-app/CoreDepthLock'
+import { lockSubjectText } from '@/lib/core-app/coreDepthLockCopy'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { leagueOpsView, type LeagueOpsData } from '@/lib/league-settings-home/leagueOpsViews'
 
 /**
  * The tools that lived only on the old /core/commissioner?league=X screen, drawn in place on the Commissioner Hub
@@ -26,8 +33,11 @@ import { leagueOpsView } from '@/lib/league-settings-home/leagueOpsViews'
  * (`af-core af-lsh-core-host`) so their colours follow the hub. Which views a league gets is
  * lib/league-settings-home/leagueOpsViews; each component also checks the commissioner on the server.
  */
-export function LeagueOpsEditor({ leagueId, view, native }: { leagueId: string; view: string | null; native: boolean }) {
+export function LeagueOpsEditor({ leagueId, view, native, data = null }: { leagueId: string; view: string | null; native: boolean; data?: LeagueOpsData | null }) {
   const v = leagueOpsView(view)
+  const { language } = useOptionalLanguage()
+  // Automations sit behind the commissioner plan, as on the old screen (HubDepthGate there).
+  const locked = data?.depth && !data.depth.unlocked ? data.depth : null
   return (
     <div className="af-core af-lsh-core-host min-w-0" data-testid={`league-ops-${v}`} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       {v === 'autopilot' ? (
@@ -48,6 +58,12 @@ export function LeagueOpsEditor({ leagueId, view, native }: { leagueId: string; 
       {v === 'listing' ? (native ? <FindLeagueListingCard leagueId={leagueId} /> : <ExternalListingCard leagueId={leagueId} />) : null}
       {v === 'disputes' ? <DisputeDesk leagueId={leagueId} /> : null}
       {v === 'rollover' ? <RolloverWizard leagueId={leagueId} /> : null}
+      {v === 'automations' && data?.recipes ? (
+        locked ? <CoreDepthLock access={locked} what={lockSubjectText('Automations', language)} lang={language} /> : <AutomationRecipes leagueId={leagueId} recipes={data.recipes} />
+      ) : null}
+      {v === 'public' && data?.publicStandings ? <PublishStandingsToggle leagueId={leagueId} enabled={data.publicStandings.enabled} url={data.publicStandings.url} /> : null}
+      {v === 'template' && data?.formatTemplate ? <FormatTemplateControl leagueId={leagueId} template={data.formatTemplate} /> : null}
+      {v === 'budget' && data?.waiverBudget?.settableHere ? <WaiverBudgetControl leagueId={leagueId} initial={data.waiverBudget.value} /> : null}
     </div>
   )
 }

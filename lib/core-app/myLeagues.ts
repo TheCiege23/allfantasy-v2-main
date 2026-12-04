@@ -1,3 +1,4 @@
+import { attachLeagueHealth, type LeagueHealthChip } from '@/lib/core-app/attachLeagueHealth'
 import 'server-only'
 import { leagueStanding, type LeagueStanding } from '@/lib/core-app/leagueStanding'
 import { guideReasonLabel, leagueTier, type GuideMatchup, type GuideTier } from '@/lib/core-app/myLeaguesGuide'
@@ -94,6 +95,8 @@ export type MyLeaguesLeague = Dash34League & {
   audience?: LeagueAudience | null
   /** This week's game as parts, so the screen phrases it; null when nothing is on file. */
   matchup?: GuideMatchup | null
+  /** Leagues you commission: the health meter's latest weekly score (lib/core-app/attachLeagueHealth). */
+  health?: LeagueHealthChip | null
 }
 
 export type MyLeaguesData = {
@@ -268,7 +271,7 @@ export async function getMyLeaguesData(userId: string, now: Date = new Date()): 
   }))
 
   // Exile Island rows learn their Survivor league, so /leagues can draw each island under it.
-  await Promise.all([attachLeagueHubs(userId, leagues), attachSurvivorExileLinks(leagues), attachLeagueAudience(leagues)])
+  await Promise.all([attachLeagueHubs(userId, leagues), attachSurvivorExileLinks(leagues), attachLeagueAudience(leagues), attachLeagueHealth(leagues, now)])
 
   const platforms = Array.from(new Set(leagues.map((l) => String(l.platform).toLowerCase()))).sort()
 

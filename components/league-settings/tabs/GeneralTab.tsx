@@ -7,7 +7,8 @@ import { AutosaveStatus } from '@/components/league-settings/AutosaveStatus'
 import { useSettingsSaveScope } from '@/components/league-settings/home/SettingsSaveScope'
 import { useLeagueSettingsSectionAutosave } from '@/hooks/useLeagueSettingsSectionAutosave'
 import { RosterValidationBanner } from '@/components/league-settings/roster/RosterValidationBanner'
-import { savedOr } from '@/lib/league-settings/savedLeagueOverrides'
+import { readSavedLeagueOverrides, savedOr } from '@/lib/league-settings/savedLeagueOverrides'
+import { canChangeDynastyBestBall, DYNASTY_BEST_BALL_KEY, isProDynastyRow, readDynastyBestBall } from '@/lib/dynasty/dynastyBestBall'
 import { readDynastyExpansion } from '@/lib/redraft/offseason/dynastyExpansionRecord'
 import { isDynastyFamilyLeague } from '@/lib/redraft/offseason/dynastyFamily'
 import { RemoveDynastyTeamsPanel } from '@/components/league-settings/RemoveDynastyTeamsPanel'
@@ -79,6 +80,14 @@ export function GeneralTab({
     setLogoUrl(seedLogo())
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ctx.league.name, ctx.league.timezone, ctx.league.logoUrl, ctx.league.leagueSize])
+
+  // Dynasty best ball (lib/dynasty/dynastyBestBall.ts): a pro dynasty league only, switched before the startup draft.
+  const proDynasty = isProDynastyRow(ctx.league)
+  const bestBallChangeable = canEdit && canChangeDynastyBestBall(ctx.league)
+  const [bestBallOn, setBestBallOn] = useState(() => {
+    const saved = readSavedLeagueOverrides(leagueId).settingsMerge as Record<string, unknown> | undefined
+    return typeof saved?.[DYNASTY_BEST_BALL_KEY] === 'boolean' ? saved[DYNASTY_BEST_BALL_KEY] === true : readDynastyBestBall(ctx.league.settings)
+  })
 
   // A league saved with a zone outside the presets must still show (and keep) that zone.
   const tzOptions = useMemo(
@@ -194,6 +203,33 @@ export function GeneralTab({
           <p className="mt-3 text-[11px] text-amber-200/70">{t('lsHub.gen.commishOnly')}</p>
         ) : null}
       </section>
+
+      {proDynasty ? (
+        <section className={SETTINGS_CARD_CLASS} data-testid="league-settings-general-lineups">
+          <h3 className="mb-3 text-[13px] font-bold uppercase tracking-wide text-cyan-200/90">{t('lsHub.gen.lineups')}</h3>
+          <label className="flex min-h-11 cursor-pointer items-start gap-3">
+            <input
+              type="checkbox"
+              className="mt-1 h-5 w-5 shrink-0 accent-violet-500"
+              checked={bestBallOn}
+              disabled={!bestBallChangeable}
+              onChange={(e) => {
+                const on = e.target.checked
+                setBestBallOn(on)
+                queuePatch({ settingsMerge: { [DYNASTY_BEST_BALL_KEY]: on } })
+              }}
+              data-testid="league-settings-general-dynasty-best-ball"
+            />
+            <span>
+              <span className="block text-sm font-semibold text-white">{t('lsHub.gen.dynastyBestBall')}</span>
+              <span className="mt-1 block text-xs text-white/60">{t('lsHub.gen.dynastyBestBallHint')}</span>
+              {canEdit && !bestBallChangeable ? (
+                <span className="mt-1 block text-xs text-white/60">{t('lsHub.gen.dynastyBestBallLocked')}</span>
+              ) : null}
+            </span>
+          </label>
+        </section>
+      ) : null}
 
       {showWaivers ? <WaiversSection ctx={ctx} canEdit={canEdit} timezone={timezone} hasAfCommissionerSub={hasAfCommissionerSub} /> : null}
     </div>

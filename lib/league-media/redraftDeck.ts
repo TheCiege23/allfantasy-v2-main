@@ -149,7 +149,12 @@ export type CommishManagerRow = {
  */
 export type CommishHealthSource = { kind: 'native' } | { kind: 'imported'; platform: string; syncedAt: string | null }
 
+/** Between seasons, the "back next season?" poll's tally (lib/league-health/returnPoll). */
+export type CommishReturnPoll = { open: boolean; closesAt: string; back: number; maybe: number; out: number; waiting: number; messageId: string | null }
+
 export type CommishHealthSummary = {
+  /** AllFantasy leagues between seasons: the return poll, or null before one is asked. */
+  returnPoll?: CommishReturnPoll | null
   score: CommishHealthScore
   source?: CommishHealthSource
   /** AllFantasy league's format (lib/commissioner/weeklyChecklistService `checklistFormat`); null for imported/uncovered. */

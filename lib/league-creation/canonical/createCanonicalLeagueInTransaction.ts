@@ -44,6 +44,7 @@ import { isValidIanaTimeZone, toUtc } from '@/lib/timezone'
 import { normalizeBestBallSettings } from '@/lib/bestball/rules'
 import { bestBallSettingsHaveNoPlayoffs } from '@/lib/bestball/noPlayoffSeason'
 import { GUILLOTINE_BEST_BALL_KEY } from '@/lib/guillotine/guillotineBestBall'
+import { dynastyBestBallSettings } from '@/lib/dynasty/dynastyBestBall'
 import { getLeagueDefaults as getFoundationLeagueDefaults } from '@/lib/league-defaults/getLeagueDefaults'
 import { ncaafPlayoffWindow } from '@/lib/league-defaults/ncaafPlayoffWindow'
 import { applyPlayoffShapeToSettings, redraftPlayoffShapeFor } from '@/lib/league-defaults/redraftPlayoffFit'
@@ -600,6 +601,10 @@ export async function createCanonicalLeagueInTransaction(
   // Best ball Guilly: lineups set themselves (lib/guillotine/guillotineBestBall.ts). The settings flag,
   // never `bestBallMode`, which would make this a Best Ball league everywhere.
   if (isGuillotine && body.conceptSetup?.guillotineBestBall === true) mergedSettings[GUILLOTINE_BEST_BALL_KEY] = true
+  // Dynasty best ball (lib/dynasty/dynastyBestBall.ts): both keys, never `bestBallMode`, so it stays a dynasty
+  // league (rookie drafts, taxi, picks, trades) and only its lineups set themselves. Pro dynasty only: a
+  // devy or C2C league has a college side whose lineup is its own.
+  if (formatId === 'dynasty' && body.conceptSetup?.dynastyBestBall === true) Object.assign(mergedSettings, dynastyBestBallSettings())
   // Guilly: two-week elimination periods (lib/guillotine/eliminationPeriods.ts), any sport. Anything else is
   // refused by validateCreateLeague; the default (no key) is one week.
   // MLB (lib/guillotine/sportCreationDefaults.ts): two-week periods and roto chops unless the creator chose

@@ -4122,9 +4122,11 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
         }).catch(() => null)
       : null
 
-  // A native commissioner starts with the league's actual settings editors.
-  // The existing activity workspace remains reachable from that page.
-  if (commissionerHub?.allowed && commissionerHub.league.native && sp.workspace !== 'activity') {
+  // Every commissioner starts on the league's own Commissioner Hub, native or imported (2026-12-02: imported leagues
+  // too, once its League care card carried the editors that lived only here — automations, public standings, the
+  // format template, the waiver budget). This screen remains the activity and reports workspace, which the hub's
+  // "Activity & league reports" row opens with ?workspace=activity.
+  if (commissionerHub?.allowed && sp.workspace !== 'activity') {
     redirect(`/league/${encodeURIComponent(commissionerHub.league.id)}?view=commissioner`)
   }
 

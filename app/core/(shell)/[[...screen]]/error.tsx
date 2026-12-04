@@ -5,6 +5,7 @@ import { useEffect } from 'react'
 import * as Sentry from '@sentry/nextjs'
 import posthog from 'posthog-js'
 import { isNavigationSignal } from '@/components/core-app/CoreScreenErrorBoundary'
+import { reloadIfNewVersion } from '@/components/core-app/reloadAfterDeploy'
 
 /**
  * AF Core — the segment error boundary, for a failure BEFORE the shell streams.
@@ -42,6 +43,8 @@ export default function AfCoreError({
      * same reason.
      */
     if (isNavigationSignal(error)) return
+    // Usually this tab's old JavaScript meeting a new deploy; the new build is the fix.
+    reloadIfNewVersion()
     try {
       Sentry.captureException(error, {
         tags: { 'af.boundary': 'core-segment' },

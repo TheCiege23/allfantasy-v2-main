@@ -137,7 +137,7 @@
 
 .af-ml-select-label {
   color: var(--faint);
-  font-size: 11px;
+  font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   font-weight: 800;
@@ -152,6 +152,12 @@
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
+}
+/* The Platform and Sort selects measured 37px under a finger on tablets, the search field 40-42px
+   (2026-12-04). */
+@media (pointer: coarse) {
+  .af-ml-select select { min-height: 44px; }
+  .af-ml-search-input { min-height: 44px; }
 }
 
 /* The native dropdown paints its own list; give the options a readable ground
