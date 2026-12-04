@@ -14,6 +14,7 @@ import { resolveSportsWeek } from './sportsWeek'
 import { isEliminatedTeam } from './eliminatedTeam'
 import { isTranslatedSportLeague, translateSportRosters, type SportCatalogPlayer } from './sportRosterTranslate'
 import { rosterIdRouteFor } from './sportRosterKey'
+import { isNativePlatform } from '@/lib/league/isNativeLeague'
 
 /**
  * Your flagged starters across every league — the finder's game-day home.
@@ -247,7 +248,13 @@ export async function loadGameDayTriage(userId: string | null | undefined, leagu
      * stamp read "Lineups as of 101d ago" over a list of lineups synced minutes earlier (War Room, live,
      * 2026-10-03). The stamp describes the lineups READ, and only those.
      */
-    const at = r.updatedAt ? new Date(r.updatedAt).getTime() : NaN
+    /*
+     * 🛑 A LEAGUE HOSTED HERE HAS NO SYNC TO BE BEHIND (2026-12-04). Its roster row IS the lineup, so
+     * `updatedAt` is when the manager last changed it, not when we last read it. Aged like an import, a
+     * hosted league nobody had edited for three days was named under "Not synced in over 3 days" — next
+     * to Sleeper leagues synced minutes earlier, from a push notification. Its lineup is always current.
+     */
+    const at = r.updatedAt && !isNativePlatform(league.platform) ? new Date(r.updatedAt).getTime() : NaN
     if (Number.isFinite(at)) {
       if (oldestRosterMs === null || at < oldestRosterMs) oldestRosterMs = at
       rosterAges.push({ leagueId: r.leagueId, leagueName: league.name ?? 'League', asOf: new Date(at).toISOString() })
