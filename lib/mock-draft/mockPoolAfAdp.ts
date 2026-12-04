@@ -29,6 +29,8 @@ interface MockAfAdpContextInput {
   isDynasty: boolean
   teamCount?: number | null
   draftType?: string | null
+  /** A best ball mock (the mock's League type chip, or a best ball league's mock) reads the best ball board. */
+  bestBall?: boolean
 }
 
 /** Pure: blend every row that has a name and position. */
@@ -66,8 +68,9 @@ export function buildMockDraftContext(input: MockAfAdpContextInput): DraftContex
       isDynasty: input.isDynasty,
       leagueVariant: null,
       leagueSize: teamCount,
-      // A mock on main has no best ball option yet; it reads the redraft or dynasty board.
-      bestBallMode: null,
+      // A best ball mock reads the best ball board (lib/adp/draftContextKey.ts `bestBallBoardType`), the same one a
+      // best ball league's live draft room reads; any other mock reads the redraft or dynasty board as before.
+      bestBallMode: input.bestBall === true ? true : null,
       leagueType: null,
     },
     session: { draftType: input.draftType ?? null, teamCount },

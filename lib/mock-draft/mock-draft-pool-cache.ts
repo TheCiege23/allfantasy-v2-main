@@ -33,6 +33,8 @@ export type MockDraftPoolRequest = {
   scoring?: string | null
   teamCount?: number | null
   season?: string | null
+  /** A best ball mock: same players, but AF ADP from the best ball board, so it is cached apart. */
+  bestBall?: boolean
   forceRefresh?: boolean
 }
 
@@ -103,6 +105,7 @@ function buildSourceFingerprint(params: MockDraftPoolRequest): string {
     `score:${buildScoringHash(params.scoring)}`,
     `teams:${normalizeTeamCount(params.teamCount)}`,
     `season:${buildDateBucket(params.season)}`,
+    ...(params.bestBall === true ? ['best_ball'] : []),
   ].join('|')
 }
 
@@ -114,7 +117,7 @@ export function buildMockDraftPoolCacheKey(params: MockDraftPoolRequest): string
   const teamCount = normalizeTeamCount(params.teamCount)
   const season = buildDateBucket(params.season)
   const scoringHash = buildScoringHash(params.scoring)
-  return `mock:${buildScope(params)}:${sport}:${season}:${type}:${pool}:${draftType}:score:${scoringHash}:teams:${teamCount}:limit:${normalizeLimit(params.limit, params.sport)}${sport === 'nba' ? ':verified-roster-v2' : ''}`
+  return `mock:${buildScope(params)}:${sport}:${season}:${type}:${pool}:${draftType}:score:${scoringHash}:teams:${teamCount}:limit:${normalizeLimit(params.limit, params.sport)}${sport === 'nba' ? ':verified-roster-v2' : ''}${params.bestBall === true ? ':best_ball' : ''}`
 }
 
 function logMockPool(message: string, details: Record<string, unknown>): void {
@@ -455,6 +458,7 @@ export async function getCachedMockDraftPool(params: MockDraftPoolRequest): Prom
       isDynasty: params.type === 'dynasty',
       teamCount: normalizeTeamCount(params.teamCount) || null,
       draftType: params.draftType,
+      bestBall: params.bestBall === true,
     }),
   }
   logMockPool('rebuild complete', { cacheKey, durationMs: Date.now() - rebuildStartedAt })
