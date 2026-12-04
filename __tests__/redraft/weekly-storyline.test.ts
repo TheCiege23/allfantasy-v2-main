@@ -104,3 +104,46 @@ describe('writing it for a native season', () => {
     expect(imported.create).not.toHaveBeenCalled()
   })
 })
+
+describe('a season-total league (best ball "most points wins") is told by points', () => {
+  // Rally Caps have the most points; Bench Mob the best record. Only points count here.
+  const pts: StoryStanding[] = [
+    { team: 'Bench Mob', wins: 5, losses: 1, ties: 0, pointsFor: 900, streak: 'W4' },
+    { team: 'Rally Caps', wins: 2, losses: 4, ties: 0, pointsFor: 1010, streak: 'L3' },
+  ]
+  const games: StoryGame[] = [{ home: 'Rally Caps', away: 'Bench Mob', homeScore: 160, awayScore: 90, homeWinsBefore: 2, awayWinsBefore: 5 }]
+
+  it('names the points leader, with points, and no head-to-head story', () => {
+    const s = buildWeeklyStoryline({ leagueName: 'BB', week: 7, games, standings: pts, rankBy: 'points' })!
+    expect(s.summary).toContain('Rally Caps leads BB at 1010.0 points.')
+    expect(s.body).toContain('Points leader: Rally Caps, 1010.0 points')
+    expect(s.title).toBe('Week 7: Rally Caps owns the week')
+    expect(s.body).not.toMatch(/Upset|Biggest win|Closest game|Hottest|Coldest|Standings leader/)
+    expect(s.metadata.rankBy).toBe('points')
+  })
+
+  it('[control] the same week in a head-to-head league is still told by record', () => {
+    const s = buildWeeklyStoryline({ leagueName: 'BB', week: 7, games, standings: pts })!
+    expect(s.summary).toContain('Bench Mob leads BB at 5-1.')
+    expect(s.title).toBe('Week 7: Rally Caps stuns Bench Mob')
+  })
+
+  it('the writer reads points-only seeding off the league and ranks by points', async () => {
+    const create = vi.fn(async () => ({}))
+    const prisma = {
+      redraftSeason: { findUnique: vi.fn(async () => ({ leagueId: 'L1', season: 2026,
+        league: { name: 'BB', platform: 'manual', settings: { playoff_structure: { seeding_rules: 'points_only' } }, playoffSeedingRule: 'default' } })) },
+      redraftMatchup: { findMany: vi.fn(async () => [
+        { homeRosterId: 'r2', awayRosterId: 'r1', type: 'regular', homeScore: 160, awayScore: 90, homeWinPct: null, awayWinPct: null,
+          homeRoster: { teamName: 'Rally Caps', ownerName: 'b' }, awayRoster: { teamName: 'Bench Mob', ownerName: 'a' } },
+      ]) },
+      redraftRoster: { findMany: vi.fn(async () => [
+        { id: 'r1', teamName: 'Bench Mob', ownerName: 'a', wins: 5, losses: 1, ties: 0, pointsFor: 900, streak: 'W4' },
+        { id: 'r2', teamName: 'Rally Caps', ownerName: 'b', wins: 2, losses: 4, ties: 0, pointsFor: 1010, streak: 'L3' },
+      ]) },
+      leagueStoryline: { findFirst: vi.fn(async () => null), create, update: vi.fn() },
+    }
+    expect(await writeNativeWeeklyStoryline(prisma as never, 's1', 7)).toBe(true)
+    expect(create).toHaveBeenCalledWith({ data: expect.objectContaining({ summary: expect.stringContaining('Rally Caps leads BB at 1010.0 points.') }) })
+  })
+})

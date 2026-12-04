@@ -184,8 +184,13 @@ export interface CreateLeagueV2State {
   /** Survivor-only: optional dues per manager as typed (USD), shown in League Dues. */
   survivorDuesUsd: string
   draftType: WizardDraftType
-  /** Third-round reversal — snake drafts only. */
+  /** Third-round reversal — snake drafts only. True whenever `reversalRound` is set. */
   thirdRoundReversal: boolean
+  /**
+   * The round the snake reverses at (3 = 3RR … 7 = 7RR); null/undefined = no reversal, or plain 3RR when
+   * `thirdRoundReversal` is set by an older caller. Saved as `DraftSession.reversalRound`.
+   */
+  reversalRound?: number | null
   name: string
   /** When false, name updates from smart defaults when concept/sport/teams change. */
   nameTouched: boolean
@@ -387,6 +392,9 @@ export function resolveBestBallSetupForWizard(state: CreateLeagueV2State): BestB
           offlineEntryTracking: draftDerived.offlineEntryTracking,
         }
       : {}),
+    // The wizard's own reversal choice decides, as for every other league: Best Ball used to switch 3RR on
+    // for every NFL snake league with no control to see or clear it.
+    thirdRoundReversal: draftMode === 'snake' && (state.thirdRoundReversal === true || state.reversalRound != null),
     timezone: state.timezone?.trim() || bb.timezone,
     language: state.language || bb.language,
     visibility: state.privacy === 'public' ? 'public' : 'private',
@@ -413,6 +421,7 @@ export const DEFAULT_V2_STATE: CreateLeagueV2State = {
   survivorDuesUsd: '',
   draftType: 'snake',
   thirdRoundReversal: false,
+  reversalRound: null,
   name: '',
   nameTouched: false,
   description: '',

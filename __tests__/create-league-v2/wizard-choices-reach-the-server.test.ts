@@ -167,8 +167,58 @@ describe('Best Ball follows the draft type the manager picked', () => {
     expect(resolved.visibility).toBe('public')
   })
 
-  it('snake keeps its NFL third-round reversal', () => {
-    expect(resolveBestBallSetupForWizard(bestBall('snake')).thirdRoundReversal).toBe(true)
+  // Changed 2026-12-03: NFL Best Ball snake used to switch 3RR on with no control to see or clear it.
+  // The wizard's own reversal choice now decides, as for every other league.
+  it('snake follows the reversal the manager picked: off by default, on when chosen', () => {
+    expect(resolveBestBallSetupForWizard(bestBall('snake')).thirdRoundReversal).toBe(false)
+    expect(resolveBestBallSetupForWizard({ ...bestBall('snake'), reversalRound: 5, thirdRoundReversal: true }).thirdRoundReversal).toBe(true)
+    // Not on a linear draft, whatever is left in state.
+    expect(resolveBestBallSetupForWizard({ ...bestBall('linear'), reversalRound: 5, thirdRoundReversal: true }).thirdRoundReversal).toBe(false)
+  })
+})
+
+describe('the reversal round picked at create reaches the server (3RR–7RR)', () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ success: true, league: { id: 'l1' }, homepageUrl: '/league/l1' }),
+      } as Response),
+    )
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+  const sentBody = async (s: CreateLeagueV2State) => {
+    await submitCreateLeagueV2(s)
+    const init = vi.mocked(fetch).mock.calls.at(-1)?.[1] as RequestInit
+    return JSON.parse(String(init.body)) as { conceptSetup?: Record<string, unknown> }
+  }
+
+  it.each([3, 4, 5, 6, 7])('%sRR is sent as the reversal round, for any sport', async (round) => {
+    const nfl = await sentBody(state({ leagueType: 'best_ball', draftType: 'snake', bestBall: getDefaultBestBallSetup('NFL', 'standard', 'snake'), reversalRound: round, thirdRoundReversal: true }))
+    expect(nfl.conceptSetup?.reversalRound).toBe(round)
+    expect(nfl.conceptSetup?.thirdRoundReversal).toBe(true)
+    // NBA used to drop it (football only).
+    const nba = await sentBody(state({ sport: 'NBA', scoringPresetId: 'nba_points', leagueType: 'redraft', draftType: 'snake', reversalRound: round, thirdRoundReversal: true }))
+    expect(nba.conceptSetup?.reversalRound).toBe(round)
+  })
+
+  it('no reversal is sent when off, or when the draft is not snake', async () => {
+    const off = await sentBody(state({ leagueType: 'redraft', draftType: 'snake' }))
+    expect(off.conceptSetup?.reversalRound).toBeUndefined()
+    const linear = await sentBody(state({ leagueType: 'redraft', draftType: 'linear', reversalRound: 4, thirdRoundReversal: true }))
+    expect(linear.conceptSetup?.reversalRound).toBeUndefined()
+  })
+
+  it('a season-total Best Ball league does not save a median game', async () => {
+    const bb = getDefaultBestBallSetup('NFL', 'standard', 'snake')
+    const body = await sentBody(state({ leagueType: 'best_ball', draftType: 'snake', bestBall: { ...bb, matchupFormat: 'cumulative', cumulativeScoring: true }, medianGame: true }))
+    expect(body.conceptSetup?.medianGame).toBe(false)
+    const h2h = await sentBody(state({ leagueType: 'best_ball', draftType: 'snake', bestBall: { ...bb, matchupFormat: 'h2h', cumulativeScoring: false, tournamentEnabled: false, contestStructure: 'league' as typeof bb.contestStructure }, medianGame: true }))
+    expect(h2h.conceptSetup?.medianGame).toBe(true)
   })
 })
 

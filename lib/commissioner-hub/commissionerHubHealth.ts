@@ -1,5 +1,5 @@
 import type { UserLeague } from '@/app/dashboard/types'
-import { isBestBallSettings } from '@/lib/core-app/lineupMode'
+import { isBestBallLeagueRow } from '@/lib/core-app/leagueBestBall'
 import { readGuillotineTrades } from '@/lib/guillotine/guillotineTradeRules'
 import { prisma } from '@/lib/prisma'
 import { isSeatPlaceholderUserId } from '@/lib/orphan-ai-manager/orphan-platform-ids'
@@ -234,6 +234,12 @@ type LeagueHealthRow = {
   lifecycleState?: string | null
   leagueType?: string | null
   isDynasty?: boolean | null
+  /** Best ball columns: a native Classic Best Ball league carries these, never `settings.best_ball`. */
+  bestBallMode?: boolean | null
+  leagueVariant?: string | null
+  bbTradesEnabled?: boolean | null
+  bbWaiversEnabled?: boolean | null
+  bbFaEnabled?: boolean | null
   scoring?: string | null
   settings?: unknown
   starters?: unknown
@@ -638,7 +644,17 @@ export function buildCommissionerHealthSnapshot(
    * ⚠ BEST BALL SETS EVERY LINEUP ITSELF (2026-12-02), so a lineup nobody submitted is not a missed one — the
    * manager list already said so (leagueHealthSummary.ts), while the score underneath still counted them.
    */
-  const lineupsSetThemselves = isBestBallSettings(league.settings)
+  // 🛑 NOT `isBestBallSettings` (2026-12-03): a native Classic Best Ball league has no `settings.best_ball` — it is
+  // `leagueType 'best_ball'` + `bestBallMode` — so it scored every team as a missed lineup (health 69 vs 78).
+  const lineupsSetThemselves = isBestBallLeagueRow(league)
+  /*
+   * A native Classic Best Ball league runs with trades and waivers off unless its commissioner turned them on
+   * (`bbTradesEnabled`/`bbWaiversEnabled`/`bbFaEnabled`). Zero of something a league does not allow is the rule, not
+   * a dead market. Guilly + best ball is judged by the Guilly rule below; an import keeps its platform's rules.
+   */
+  const classicBestBall = lineupsSetThemselves && !guillotine && isNativePlatform(league.platform ?? null)
+  const bestBallTradesOff = classicBestBall && league.bbTradesEnabled !== true
+  const bestBallWaiversOff = classicBestBall && league.bbWaiversEnabled !== true && league.bbFaEnabled !== true
   const missedLineups = lineupsSetThemselves ? 0 : countMissedLineups(liveRosters, requiredStarters)
   const inactiveTeams = liveRosters.filter((roster) => isRosterInactive(roster, now)).length
   // The live teams only: a chopped team's injured starters are not the league's problem (2026-12-02).
@@ -686,7 +702,8 @@ export function buildCommissionerHealthSnapshot(
     departureSignals: disputes.departureSignals,
     playoffTeams: positiveInt(league.playoffTeams, Math.ceil(teamCount / 2)),
     // A Guilly league trades only when its commissioner turns trades on (lib/guillotine/guillotineTrades.ts).
-    ...(guillotine && !readGuillotineTrades(league.settings).tradesAllowed ? { tradesDisabled: true } : {}),
+    ...((guillotine && !readGuillotineTrades(league.settings).tradesAllowed) || bestBallTradesOff ? { tradesDisabled: true } : {}),
+    ...(bestBallWaiversOff ? { waiversDisabled: true } : {}),
     waiverType: String(league.waiverType ?? settings.waiverType ?? settings.waiver_type ?? 'rolling'),
     tradeReviewProcess,
   }
@@ -1169,6 +1186,11 @@ export async function getCommissionerHubHealthForUser(
           lifecycleState: true,
           leagueType: true,
           isDynasty: true,
+          bestBallMode: true,
+          leagueVariant: true,
+          bbTradesEnabled: true,
+          bbWaiversEnabled: true,
+          bbFaEnabled: true,
           scoring: true,
           settings: true,
           starters: true,

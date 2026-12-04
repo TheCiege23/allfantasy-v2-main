@@ -579,7 +579,7 @@ function DraftBoardInner({
       draftType,
       thirdRoundReversal, reversalRound,
     })
-  }, [draftType, currentOverallPick, teamCount, thirdRoundReversal])
+  }, [draftType, currentOverallPick, teamCount, thirdRoundReversal, reversalRound])
 
   return (
     <section
@@ -1030,7 +1030,7 @@ function DraftBoardInner({
                       style={{ gridTemplateColumns: `${ROUND_COLUMN} repeat(${teamCount}, ${BOARD_COLUMN})` }}
                     >
                     {(() => {
-                      const reversed = isSnakeRoundReversed(round, draftType, thirdRoundReversal)
+                      const reversed = isSnakeRoundReversed(round, draftType, thirdRoundReversal, reversalRound)
                       const isSnake = draftType === 'snake'
                       return (
                         <div
@@ -1081,7 +1081,7 @@ function DraftBoardInner({
                             : !String(pick.playerName ?? '').trim()
                       const isCurrentPick = currentOverallPick != null && overall === currentOverallPick
                       const emptyCellDirection =
-                        draftType === 'snake' && isSnakeRoundReversed(round, draftType, thirdRoundReversal)
+                        draftType === 'snake' && isSnakeRoundReversed(round, draftType, thirdRoundReversal, reversalRound)
                           ? 'reverse'
                           : 'forward'
 

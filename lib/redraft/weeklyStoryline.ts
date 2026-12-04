@@ -12,6 +12,7 @@
  */
 import type { PrismaClient } from '@prisma/client'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
+import { isPointsOnlySeeding, resolveConfiguredPlayoffSeedingRule } from '@/lib/playoff-defaults/seedingRule'
 import {
   buildWeeklyStoryline,
   storyTeamName,
@@ -32,7 +33,7 @@ const teamName = storyTeamName
 export async function writeNativeWeeklyStoryline(prisma: PrismaClient, seasonId: string, week: number): Promise<boolean> {
   const season = await prisma.redraftSeason.findUnique({
     where: { id: seasonId },
-    select: { leagueId: true, season: true, league: { select: { name: true, platform: true } } },
+    select: { leagueId: true, season: true, league: { select: { name: true, platform: true, settings: true, playoffSeedingRule: true } } },
   })
   // An import's results are its provider's story.
   if (!season?.league || !isNativePlatform(season.league.platform)) return false
@@ -72,7 +73,9 @@ export async function writeNativeWeeklyStoryline(prisma: PrismaClient, seasonId:
     team: teamName(r), wins: r.wins ?? 0, losses: r.losses ?? 0, ties: r.ties ?? 0, pointsFor: Number(r.pointsFor ?? 0), streak: r.streak,
   }))
 
-  const story = buildWeeklyStoryline({ leagueName: season.league.name ?? 'the league', week, games, standings })
+  // A season-total league (best ball "most points wins") is ranked by points, as the standings engine ranks it.
+  const rankBy = isPointsOnlySeeding(resolveConfiguredPlayoffSeedingRule(season.league)) ? 'points' as const : 'record' as const
+  const story = buildWeeklyStoryline({ leagueName: season.league.name ?? 'the league', week, games, standings, rankBy })
   if (!story) return false
 
   const where = { leagueId: season.leagueId, season: season.season, week, storyType: 'weekly_storyline' }

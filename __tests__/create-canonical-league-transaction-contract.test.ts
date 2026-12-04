@@ -400,6 +400,23 @@ describe('creation choices persist into runtime records', () => {
     expect(tx.draftSession.create.mock.calls[0]?.[0].data.thirdRoundReversal).toBe(enabled)
     expect(tx.league.create.mock.calls[0]?.[0].data.settings.third_round_reversal).toBe(enabled)
   })
+  // 3RR–7RR chosen at create (2026-12-03): the round reaches the draft session and the settings the
+  // draft config resolver reads (`draft_reversal_round`). Snake only; a round past the draft is ignored.
+  it.each([[3, 3], [5, 5], [7, 7], [99, null], [1, null]])('saves reversal round %s on a snake draft as %s', async (asked, saved) => {
+    const tx = buildTx()
+    await createCanonicalLeagueInTransaction(tx as any, 'app-user-1', buildBody({ draftType: 'snake', conceptSetup: { thirdRoundReversal: true, reversalRound: asked } }), buildEngine())
+    expect(tx.draftSession.create.mock.calls[0]?.[0].data.reversalRound).toBe(saved)
+    expect(tx.draftSession.create.mock.calls[0]?.[0].data.thirdRoundReversal).toBe(true)
+    expect(tx.league.create.mock.calls[0]?.[0].data.settings.draft_reversal_round).toBe(saved)
+  })
+  it('a reversal round alone turns reversal on, and is dropped for a linear draft', async () => {
+    const snake = buildTx()
+    await createCanonicalLeagueInTransaction(snake as any, 'app-user-1', buildBody({ draftType: 'snake', conceptSetup: { reversalRound: 6 } }), buildEngine())
+    expect(snake.draftSession.create.mock.calls[0]?.[0].data).toMatchObject({ thirdRoundReversal: true, reversalRound: 6 })
+    const linear = buildTx()
+    await createCanonicalLeagueInTransaction(linear as any, 'app-user-1', buildBody({ draftType: 'linear', conceptSetup: { reversalRound: 6 } }), buildEngine())
+    expect(linear.draftSession.create.mock.calls[0]?.[0].data).toMatchObject({ thirdRoundReversal: false, reversalRound: null })
+  })
   it.each([
     ['keeper', false],
     ['best_ball', false],
