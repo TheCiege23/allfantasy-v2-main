@@ -200,6 +200,8 @@ export interface CreateLeagueV2State {
   medianGame: boolean
   /** Guilly only: lineups set themselves — every team plays its best lineup (lib/guillotine/guillotineBestBall.ts). */
   guillotineBestBall: boolean
+  /** Dynasty only: lineups set themselves — every team plays its best lineup (lib/dynasty/dynastyBestBall.ts). */
+  dynastyBestBall: boolean
   /**
    * Guilly: two-week elimination periods (lib/guillotine/eliminationPeriods.ts). Absent = the sport's default
    * (MLB two weeks, everything else one; lib/guillotine/sportCreationDefaults.ts).
@@ -428,6 +430,7 @@ export const DEFAULT_V2_STATE: CreateLeagueV2State = {
   privacy: 'private',
   medianGame: false,
   guillotineBestBall: false,
+  dynastyBestBall: false,
   draftDate: '',
   draftTime: '',
   draftScheduleLater: false,

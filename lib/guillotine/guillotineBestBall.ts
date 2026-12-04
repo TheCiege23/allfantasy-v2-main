@@ -20,6 +20,7 @@
 
 import { isBestBallLeague } from '@/lib/autocoach/bestBallShared'
 import { isBestBallSettings } from '@/lib/core-app/lineupMode'
+import { isBestBallDynasty } from '@/lib/dynasty/dynastyBestBall'
 import { resolveLeagueStage } from '@/lib/league-stage/leagueStage'
 
 export const GUILLOTINE_BEST_BALL_KEY = 'best_ball'
@@ -45,8 +46,8 @@ export function isBestBallGuillotine(league: {
 }
 
 /**
- * Lineups set themselves: a Best Ball league (its `bestBallMode` column, its variant, or `leagueType`) or a
- * best ball Guilly league. This IS scoring's test (lib/redraft/scoringEngine.ts `leagueIsBestBall` delegates
+ * Lineups set themselves: a Best Ball league (its `bestBallMode` column, its variant, or `leagueType`), a
+ * best ball Guilly league, or a dynasty best ball league (lib/dynasty/dynastyBestBall.ts). This IS scoring's test (lib/redraft/scoringEngine.ts `leagueIsBestBall` delegates
  * here), so a lineup save is refused exactly where scoring would ignore the lineup. An imported league that
  * carries only the provider's `settings.best_ball` flag is not one: scoring reads its slots as before.
  */
@@ -63,7 +64,12 @@ export function lineupSetsItself(
     | undefined,
 ): boolean {
   if (!league) return false
-  return isBestBallLeague(league.leagueVariant, league.bestBallMode) || isBestBallLeague(league.leagueType) || isBestBallGuillotine(league)
+  return (
+    isBestBallLeague(league.leagueVariant, league.bestBallMode) ||
+    isBestBallLeague(league.leagueType) ||
+    isBestBallGuillotine(league) ||
+    isBestBallDynasty(league)
+  )
 }
 
 /** Stages before the first pick. `drafting` is not one: the teams are being built for a way of scoring. */

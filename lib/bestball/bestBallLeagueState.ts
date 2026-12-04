@@ -9,6 +9,10 @@
  *   Guilly + Best Ball `guillotineMode: true` (+ `leagueType: 'guillotine'`) + `settings.best_ball: true`.
  *                      `bestBallMode` is false ON PURPOSE (lib/guillotine/guillotineBestBall.ts) and it has
  *                      no `best_ball_settings` block and no `bb*` values.
+ *   Dynasty + Best Ball  a dynasty league (`isDynasty`, `leagueType: 'dynasty'`) + `settings.best_ball: true`
+ *                      + `settings.dynasty_best_ball: true` (lib/dynasty/dynastyBestBall.ts). Like Guilly,
+ *                      `bestBallMode` is false on purpose: it stays a dynasty league (rookie drafts, taxi,
+ *                      future picks, trades) and only its lineups change.
  *
  * Both run the same optimizer, and a lineup save is refused in both (`lineupSetsItself`). But a reader that
  * asked `bestBallMode` alone answered "manual lineup" for Guilly + Best Ball: it sent that manager start/sit
@@ -36,6 +40,7 @@
  */
 
 import { isBestBallLeague } from '@/lib/autocoach/bestBallShared'
+import { isBestBallDynasty } from '@/lib/dynasty/dynastyBestBall'
 import { isBestBallGuillotine, lineupSetsItself } from '@/lib/guillotine/guillotineBestBall'
 import { resolveWriteAuthority } from '@/lib/league/write-authority'
 import { resolveBestBallScoringPeriod, storedBestBallSettings, type BestBallScoringPeriodValue } from './scoringPeriod'
@@ -57,7 +62,7 @@ type BestBallLeagueStateInput = {
 }
 
 /** Which saved shape the league is: Classic Best Ball, Guilly + Best Ball, or neither. */
-type BestBallLeagueShape = 'classic' | 'guillotine' | null
+type BestBallLeagueShape = 'classic' | 'guillotine' | 'dynasty' | null
 
 type BestBallTransactionPolicy = {
   /** Waiver claims. null = best ball imposes nothing; the league's other rules decide. */
@@ -106,6 +111,17 @@ export function resolveBestBallLeagueState(league: BestBallLeagueStateInput | nu
   const setsItself = lineupSetsItself(league)
   if (isBestBallGuillotine(league)) {
     return { shape: 'guillotine', lineupSetsItself: setsItself, scoringPeriod: 'weekly', transactions: NO_POLICY, competition: 'guillotine' }
+  }
+  if (isBestBallDynasty(league) && !isClassicShape(league)) {
+    // Weekly (no `best_ball_settings` block can choose daily) and head-to-head like any dynasty league. No
+    // best ball restriction on moves: a dynasty league trades and claims by its own rules, trades on by
+    // default. Why Classic's "no trades" reason does not apply: Classic refused trades because one trade
+    // path moved the roster row whole, keeping its `addedAt`. Dynasty trades run through the league trade
+    // engine (lib/league-trade-engine/tradeProcessor.ts -> lib/league-runtime/redraftRosterMoveSync.ts),
+    // which closes the sender's row and opens the receiver's at the trade time, so best ball scoring reads
+    // each half of the week for the team that held him. The row-moving path refuses every non-redraft
+    // league (lib/trade-runtime/resolveNflRedraftTradeRuntime.ts).
+    return { shape: 'dynasty', lineupSetsItself: setsItself, scoringPeriod: 'weekly', transactions: NO_POLICY, competition: 'head_to_head' }
   }
   if (isClassicShape(league)) {
     const native = resolveWriteAuthority(league) === 'NATIVE'

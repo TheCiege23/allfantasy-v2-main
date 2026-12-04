@@ -1417,6 +1417,31 @@ export function LeagueBasicsStep({
       </label>
       ) : null}
 
+      {/* Dynasty only: lineups set themselves (lib/dynasty/dynastyBestBall.ts). Still a dynasty league: rookie drafts, taxi, picks, trades. */}
+      {getEffectiveLeagueType(state) === 'dynasty' ? (
+      <label
+        className={cx(
+          'flex min-h-12 cursor-pointer touch-manipulation items-start gap-3 rounded-xl border px-4 py-3 text-sm transition',
+          state.dynastyBestBall === true
+            ? 'border-violet-500 bg-violet-600/10'
+            : 'border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)]',
+        )}
+        data-testid="g30-dynasty-best-ball"
+      >
+        <CheckBox
+          className="mt-0.5"
+          checked={state.dynastyBestBall === true}
+          onChange={(checked) => onChange({ dynastyBestBall: checked })}
+        />
+        <span>
+          <span className="block font-bold">{tx(t, 'createLeague.g30.dynastyBestBall.label', 'Best ball lineups')}</span>
+          <span className="block text-xs leading-5 text-[color:var(--text-secondary)]">
+            {tx(t, 'createLeague.g30.dynastyBestBall.body', 'Nobody sets a lineup. Each week every team is scored on its best possible lineup from its players’ points. Trades, rookie drafts and taxi work as in any dynasty league. You can change this until the draft starts.')}
+          </span>
+        </span>
+      </label>
+      ) : null}
+
       {/* Guilly format (lib/guillotine/wipeout.ts): chop teams, or wipe the lowest teams' rosters and keep them in. */}
       {getEffectiveLeagueType(state) === 'guillotine' ? (
       <div
