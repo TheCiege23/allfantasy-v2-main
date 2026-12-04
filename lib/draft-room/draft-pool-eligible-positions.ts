@@ -17,6 +17,15 @@ export function normalizedPlayerPositionForDraftFilter(raw: string | undefined |
   return compact === 'DEF' || compact === 'D/ST' ? 'DST' : compact === 'GK' ? 'GKP' : compact
 }
 
+/** A feed's spelled-out position → the roster codes it can fill. */
+const FULL_POSITION_WORDS: Record<string, string[]> = {
+  GOALKEEPER: ['GKP', 'GK'],
+  DEFENDER: ['DEF'],
+  MIDFIELDER: ['MID'],
+  FORWARD: ['FWD', 'F'],
+  ATTACKER: ['FWD'],
+}
+
 export function draftPoolRowMatchesEligiblePositions(
   playerPositionRaw: string | undefined | null,
   eligible: Set<string> | null,
@@ -26,6 +35,17 @@ export function draftPoolRowMatchesEligiblePositions(
   const norm = normalizedPlayerPositionForDraftFilter(playerPositionRaw)
   if (!norm) return false
   if (eligible.has(norm)) return true
+  /*
+   * 🛑 SOCCER'S FEED SPELLS POSITIONS OUT, AND EVERY ONE WAS REFUSED (2026-11-29). Rolling Insights lists soccer
+   * players as "Goalkeeper", "Defender", "Midfielder", "Forward" — 4,334 of 5,071 production soccer rows with a
+   * position — and none matched a GKP/DEF/MID/FWD roster, so the pool filter, pick validation, autopick and the
+   * queue all treated them as ineligible. "Forward" is FWD in soccer and F in basketball; it matches whichever
+   * the roster takes.
+   */
+  // Football's DEF is a team defense, never a soccer defender.
+  const football = ['NFL', 'NCAAF', 'NCAAFB'].includes(String(sport ?? '').toUpperCase())
+  const word = football ? undefined : FULL_POSITION_WORDS[norm]
+  if (word?.some((code) => eligible.has(code))) return true
   if (['NBA', 'NCAAB'].includes(String(sport ?? '').toUpperCase())) {
     if (norm === 'G' && (eligible.has('PG') || eligible.has('SG'))) return true
     if (norm === 'F' && (eligible.has('SF') || eligible.has('PF'))) return true

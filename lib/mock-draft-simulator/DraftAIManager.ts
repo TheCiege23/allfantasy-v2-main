@@ -8,10 +8,22 @@ import { normalizeToSupportedSport } from '@/lib/sport-scope'
 
 type PositionTargets = Record<string, { starter: number; ideal: number }>
 
+/*
+ * 2026-11-29: targets follow each sport's default redraft roster (lib/sport-defaults). Measured on a 10-team
+ * mock of that roster: MLB filled a legal lineup on 7 of 10 teams (SP and RP were one "P" bucket, so a team
+ * could end with no relievers for the two RP slots), soccer on 6 of 10 (the old 4-4-2 targets, and the feed's
+ * spelled-out positions matched no target at all), college basketball looked for PG/SG/SF/PF though its
+ * players are G/F/C, and NHL aimed for 2 D and 1 G against a 4 D / 2 G lineup.
+ */
 function getPositionTargetsForSport(sport: string): PositionTargets {
   switch (normalizeToSupportedSport(sport)) {
-    case 'NBA':
     case 'NCAAB':
+      return {
+        G: { starter: 2, ideal: 5 },
+        F: { starter: 2, ideal: 5 },
+        C: { starter: 1, ideal: 3 },
+      }
+    case 'NBA':
       return {
         PG: { starter: 1, ideal: 2 },
         SG: { starter: 1, ideal: 2 },
@@ -27,22 +39,23 @@ function getPositionTargetsForSport(sport: string): PositionTargets {
         '3B': { starter: 1, ideal: 2 },
         SS: { starter: 1, ideal: 2 },
         OF: { starter: 3, ideal: 5 },
-        P: { starter: 3, ideal: 6 },
+        SP: { starter: 2, ideal: 6 },
+        RP: { starter: 2, ideal: 4 },
       }
     case 'NHL':
       return {
         C: { starter: 2, ideal: 3 },
         LW: { starter: 2, ideal: 3 },
         RW: { starter: 2, ideal: 3 },
-        D: { starter: 2, ideal: 4 },
-        G: { starter: 1, ideal: 2 },
+        D: { starter: 4, ideal: 5 },
+        G: { starter: 2, ideal: 3 },
       }
     case 'SOCCER':
       return {
-        GKP: { starter: 1, ideal: 1 },
-        DEF: { starter: 4, ideal: 6 },
+        GKP: { starter: 1, ideal: 2 },
+        DEF: { starter: 3, ideal: 5 },
         MID: { starter: 4, ideal: 6 },
-        FWD: { starter: 2, ideal: 4 },
+        FWD: { starter: 3, ideal: 5 },
       }
     case 'NCAAF':
     case 'NFL':
@@ -68,12 +81,20 @@ function normalizePositionForSport(position: string, sport: string): string {
   }
 
   if (normalizedSport === 'MLB') {
-    if (normalized === 'SP' || normalized === 'RP') return 'P'
+    // SP and RP fill separate lineup slots; a generic P counts as a starter.
+    if (normalized === 'P') return 'SP'
     if (normalized === 'LF' || normalized === 'CF' || normalized === 'RF') return 'OF'
   }
 
   if (normalizedSport === 'SOCCER') {
-    if (normalized === 'GK') return 'GKP'
+    // The feed spells soccer positions out.
+    const soccer: Record<string, string> = { GK: 'GKP', GOALKEEPER: 'GKP', DEFENDER: 'DEF', MIDFIELDER: 'MID', FORWARD: 'FWD', ATTACKER: 'FWD' }
+    return soccer[normalized] ?? normalized
+  }
+
+  if (normalizedSport === 'NCAAB') {
+    const college: Record<string, string> = { GUARD: 'G', PG: 'G', SG: 'G', FORWARD: 'F', SF: 'F', PF: 'F', CENTER: 'C' }
+    return college[normalized] ?? normalized
   }
 
   return normalized

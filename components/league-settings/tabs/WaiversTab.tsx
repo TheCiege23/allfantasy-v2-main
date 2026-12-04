@@ -1,5 +1,8 @@
 'use client'
 
+import { upgradePathForPlan } from '@/lib/monetization/upgradeDestination'
+import { WaiverExtrasCard } from '@/components/league-settings/WaiverExtrasCard'
+import { readWaiverExtras } from '@/lib/waivers/waiverExtras'
 import { useEffect, useRef, useState } from 'react'
 import { useLanguage } from '@/components/i18n/LanguageProviderClient'
 import { AutosaveStatus } from '@/components/league-settings/AutosaveStatus'
@@ -17,6 +20,7 @@ import {
   type WaiverDayKey,
 } from '@/lib/waivers/dailyWaiverSchedule'
 import {
+  DYNASTY_OFFSEASON_WAIVER_RULES,
   FAAB_ROLLOVER_RULES,
   FREE_AGENCY_MODES,
   FREE_AGENCY_ONLY_PRESET,
@@ -32,6 +36,9 @@ import {
   readWaiverOrderResetPolicy,
   readFaabRolloverRule,
   readFreeAgencyMode,
+  readDynastyOffseasonWaiverRule,
+  readDynastyWaiverOpenDate,
+  type DynastyOffseasonWaiverRule,
   type FaabRolloverRule,
   type FreeAgencyMode,
   type HubTiebreakRule,
@@ -44,6 +51,9 @@ import { isSurvivorSettingsLeague } from '@/lib/league-settings-home/buildLeague
 import { HOLD_HOURS_BY_POSITION_KEY, readHoldHoursByPosition } from '@/lib/waiver-wire/hold-by-position'
 import { WaiverHoldByPosition } from '@/components/league-settings/WaiverHoldByPosition'
 import type { LeagueSettingsTabProps } from '../league-settings-tabs-types'
+import { isDynastyFamilyLeague } from '@/lib/redraft/offseason/dynastyFamily'
+import { DYNASTY_OFFSEASON_WAIVER_COPY, dynastyFormatLang } from '@/lib/i18n/dynasty-format-copy'
+
 
 /**
  * Every type the waiver engine runs (`WAIVER_TYPES` in lib/waiver-wire/types). The settings route
@@ -93,6 +103,16 @@ const HUB_FAAB_ROLLOVER_OPTIONS: Array<{ value: FaabRolloverRule; labelKey: stri
 }))
 
 /** Which of the hub's extra waiver controls apply to a league. Pure, so tests can read it directly. */
+
+/** One plain line per waiver type, shown under the picker (translations: lsHub.wv.explain.*). */
+const WAIVER_TYPE_EXPLAIN_KEYS: Record<string, string> = {
+  faab: 'lsHub.wv.explain.faab',
+  rolling: 'lsHub.wv.explain.rolling',
+  reverse_standings: 'lsHub.wv.explain.reverse_standings',
+  standard: 'lsHub.wv.explain.standard',
+  fcfs: 'lsHub.wv.explain.fcfs',
+}
+
 export function hubWaiverControlsFor(input: { waiverType: string; showFaab: boolean }) {
   return {
     faabFields: input.showFaab,
@@ -143,8 +163,11 @@ export function WaiversSection({
   ctx,
   canEdit,
   timezone,
-}: Pick<LeagueSettingsTabProps, 'ctx' | 'canEdit'> & { timezone: string }) {
-  const { t } = useLanguage()
+  hasAfCommissionerSub = false,
+}: Pick<LeagueSettingsTabProps, 'ctx' | 'canEdit'> & { timezone: string; hasAfCommissionerSub?: boolean }) {
+  /** Custom daily waivers are AF Commissioner (owner, 2026-11-26): without it, a schedule can only be turned off. */
+  const dailyLocked = !hasAfCommissionerSub
+  const { t, language } = useLanguage()
   const leagueId = ctx.league.id
   const { queuePatch, saving, savedAt, lastError, manual } = useLeagueSettingsSectionAutosave(leagueId, 'waivers', { enabled: canEdit })
 
@@ -206,6 +229,16 @@ export function WaiversSection({
   const [benchDropsAfterLock, setBenchDropsAfterLock] = useState(() =>
     savedOr<boolean>(leagueId, 'waiverBenchDropsAfterLock', false) === true,
   )
+  const dynastyLeague = isDynastyFamilyLeague({
+    leagueType: ctx.league.leagueType ?? null,
+    isDynasty: (ctx.league as { isDynasty?: boolean | null }).isDynasty ?? null,
+  })
+  const [dynastyRule, setDynastyRule] = useState<DynastyOffseasonWaiverRule>(() =>
+    readDynastyOffseasonWaiverRule(savedOr<string | null>(leagueId, 'waiverDynastyOffseasonRule', null)),
+  )
+  const [dynastyOpenDate, setDynastyOpenDate] = useState<string | null>(() =>
+    readDynastyWaiverOpenDate(savedOr<string | null>(leagueId, 'waiverDynastyOpenDate', null)),
+  )
   const touchedRef = useRef(new Set<string>())
   useEffect(() => {
     let live = true
@@ -238,6 +271,10 @@ export function WaiversSection({
         }
         if (!touchedRef.current.has('benchDrops')) {
           setBenchDropsAfterLock(eff.waiverEngineConfig?.can_drop_bench_after_lock === true)
+        }
+        if (!touchedRef.current.has('dynastyOffseason')) {
+          setDynastyRule(readDynastyOffseasonWaiverRule(eff.waiverEngineConfig?.dynasty_offseason_waivers))
+          setDynastyOpenDate(readDynastyWaiverOpenDate(eff.waiverEngineConfig?.dynasty_waivers_open_date))
         }
       } catch {
         // The defaults stay; a save still writes what the commissioner picks.
@@ -343,6 +380,12 @@ export function WaiversSection({
             ))}
           </select>
           <span className="mt-1 block text-[11px] leading-snug text-white/40">{t('lsHub.wv.typeHint')}</span>
+          {/* What the chosen type actually does, in one line (owner, 2026-11-26: every waiver option explained). */}
+          {WAIVER_TYPE_EXPLAIN_KEYS[waiverType] ? (
+            <span className="mt-1 block text-[12px] leading-snug text-white/70" data-testid="league-settings-waiver-type-explain">
+              {t(WAIVER_TYPE_EXPLAIN_KEYS[waiverType]!)}
+            </span>
+          ) : null}
         </label>
 
         {waiverType !== 'fcfs' ? (
@@ -390,6 +433,7 @@ export function WaiversSection({
                 }}
                 className={SETTINGS_INPUT_CLASS}
               />
+              <span className="mt-1 block text-[11px] leading-snug text-white/40">{t('lsHub.wv.budgetHint')}</span>
             </label>
             <label className="block min-w-0">
               <span className={SETTINGS_LABEL_CLASS}>{t('lsHub.wv.minBid')}</span>
@@ -506,6 +550,27 @@ export function WaiversSection({
           </label>
         ) : null}
 
+        {dynastyLeague ? (
+          <DynastyOffseasonWaiverControl
+            lang={dynastyFormatLang(language)}
+            rule={dynastyRule}
+            openDate={dynastyOpenDate}
+            disabled={!canEdit}
+            onRule={(v) => {
+              touchedRef.current.add('dynastyOffseason')
+              setDynastyRule(v)
+              // Choosing a date with none saved starts at Aug 1, so the rule always has a day to open on.
+              const date = v === 'on_date' && !dynastyOpenDate ? '08-01' : null
+              if (date) setDynastyOpenDate(date)
+              queuePatch(date ? { waiverDynastyOffseasonRule: v, waiverDynastyOpenDate: date } : { waiverDynastyOffseasonRule: v })
+            }}
+            onDate={(v) => {
+              touchedRef.current.add('dynastyOffseason')
+              setDynastyOpenDate(v)
+              queuePatch({ waiverDynastyOpenDate: v })
+            }}
+          />
+        ) : (
         <label className="block">
           <span className={SETTINGS_LABEL_CLASS}>{t('lsHub.wv.offseason')}</span>
           <select
@@ -528,6 +593,7 @@ export function WaiversSection({
           </select>
           <span className="mt-1 block text-[11px] leading-snug text-white/40">{t('lsHub.wv.offseasonHint')}</span>
         </label>
+        )}
 
         <label className="block">
           <span className={SETTINGS_LABEL_CLASS}>{t('lsHub.wv.playoffs')}</span>
@@ -615,10 +681,18 @@ export function WaiversSection({
               id={`daily-waivers-toggle-${leagueId}`}
               checked={schedule.enabled}
               onChange={(next) => updateSchedule({ ...schedule, enabled: next })}
-              disabled={!canEdit}
+              disabled={!canEdit || (dailyLocked && !schedule.enabled)}
               labelledBy={`daily-waivers-label-${leagueId}`}
             />
           </div>
+          {dailyLocked ? (
+            <p className="mt-2 text-[11px] leading-snug text-amber-200" data-testid="league-settings-daily-waivers-locked">
+              {t('lsHub.wv.dailyLocked')}{' '}
+              <a href={upgradePathForPlan('af_commissioner', { feature: 'daily_waiver_schedule' })} className="font-bold underline">
+                {t('lsHub.wv.dailyUpgrade')}
+              </a>
+            </p>
+          ) : null}
 
           {schedule.enabled ? (
             <div className="mt-4 space-y-3">
@@ -626,7 +700,7 @@ export function WaiversSection({
                 <span className={SETTINGS_LABEL_CLASS}>{t('lsHub.wv.processAt')}</span>
                 <select
                   value={schedule.processHour}
-                  disabled={!canEdit}
+                  disabled={!canEdit || dailyLocked}
                   onChange={(e) => updateSchedule({ ...schedule, processHour: Number(e.target.value) })}
                   className={SETTINGS_INPUT_CLASS}
                   data-testid="league-settings-daily-waivers-hour"
@@ -651,7 +725,7 @@ export function WaiversSection({
                     <select
                       aria-labelledby={`waiver-day-${leagueId}-${day}`}
                       value={schedule.days[day]}
-                      disabled={!canEdit}
+                      disabled={!canEdit || dailyLocked}
                       onChange={(e) =>
                         updateSchedule({
                           ...schedule,
@@ -674,12 +748,107 @@ export function WaiversSection({
             </div>
           ) : null}
         </div>
+
+        {/* AF Commissioner waiver extras (lib/waivers/waiverExtras.ts). */}
+        <WaiverExtrasCard
+          leagueId={leagueId}
+          initial={readWaiverExtras(ctx.league.settings)}
+          canEdit={canEdit}
+          hasAfCommissionerSub={hasAfCommissionerSub}
+          timezoneLabel={timezone}
+          onSave={(extras) => queuePatch({ waiverExtras: extras })}
+        />
       </div>
     </section>
   )
 }
 
 /** Kept for any deep link that still names the old tab; renders the section on its own. */
-export function WaiversTab({ ctx, canEdit }: LeagueSettingsTabProps) {
-  return <WaiversSection ctx={ctx} canEdit={canEdit} timezone={ctx.league.timezone ?? 'America/New_York'} />
+export function WaiversTab({ ctx, canEdit, hasAfCommissionerSub }: LeagueSettingsTabProps) {
+  return <WaiversSection ctx={ctx} canEdit={canEdit} timezone={ctx.league.timezone ?? 'America/New_York'} hasAfCommissionerSub={hasAfCommissionerSub} />
+}
+
+const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+
+/** A dynasty league's offseason waiver rule: one of three, plus the opening day for `on_date`. */
+function DynastyOffseasonWaiverControl({
+  lang,
+  rule,
+  openDate,
+  disabled,
+  onRule,
+  onDate,
+}: {
+  lang: 'en' | 'es'
+  rule: DynastyOffseasonWaiverRule
+  openDate: string | null
+  disabled: boolean
+  onRule: (rule: DynastyOffseasonWaiverRule) => void
+  onDate: (monthDay: string) => void
+}) {
+  const copy = DYNASTY_OFFSEASON_WAIVER_COPY[lang]
+  const [mm, dd] = (openDate ?? '08-01').split('-').map(Number) as [number, number]
+  const monthName = (m: number) =>
+    new Date(Date.UTC(2024, m - 1, 1)).toLocaleDateString(lang === 'es' ? 'es' : 'en-US', { month: 'long', timeZone: 'UTC' })
+  const setDate = (month: number, day: number) =>
+    onDate(`${String(month).padStart(2, '0')}-${String(Math.min(day, MONTH_DAYS[month - 1]!)).padStart(2, '0')}`)
+  return (
+    <div className="block" data-testid="league-settings-dynasty-offseason-waivers">
+      <label className="block">
+        <span className={SETTINGS_LABEL_CLASS}>{copy.label}</span>
+        <select
+          value={rule}
+          disabled={disabled}
+          onChange={(e) => onRule(e.target.value as DynastyOffseasonWaiverRule)}
+          className={SETTINGS_INPUT_CLASS}
+          data-testid="league-settings-dynasty-offseason-rule"
+        >
+          {DYNASTY_OFFSEASON_WAIVER_RULES.map((value) => (
+            <option key={value} value={value} className="bg-[#0d1117]">
+              {copy.rules[value]}
+            </option>
+          ))}
+        </select>
+      </label>
+      {rule === 'on_date' ? (
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          <label className="block">
+            <span className={SETTINGS_LABEL_CLASS}>{copy.month}</span>
+            <select
+              value={mm}
+              disabled={disabled}
+              onChange={(e) => setDate(Number(e.target.value), dd)}
+              className={SETTINGS_INPUT_CLASS}
+              data-testid="league-settings-dynasty-open-month"
+            >
+              {MONTH_DAYS.map((_, i) => (
+                <option key={i + 1} value={i + 1} className="bg-[#0d1117]">
+                  {monthName(i + 1)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span className={SETTINGS_LABEL_CLASS}>{copy.day}</span>
+            <select
+              value={dd}
+              disabled={disabled}
+              onChange={(e) => setDate(mm, Number(e.target.value))}
+              className={SETTINGS_INPUT_CLASS}
+              data-testid="league-settings-dynasty-open-day"
+            >
+              {Array.from({ length: MONTH_DAYS[mm - 1] ?? 31 }, (_, i) => i + 1).map((d) => (
+                <option key={d} value={d} className="bg-[#0d1117]">
+                  {d}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      ) : null}
+      <span className="mt-1 block text-[11px] leading-snug text-white/40">
+        {copy.hint[rule]} {copy.always}
+      </span>
+    </div>
+  )
 }

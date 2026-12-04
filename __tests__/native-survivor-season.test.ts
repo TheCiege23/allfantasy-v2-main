@@ -100,7 +100,7 @@ describe('NBA Survivor creation pilot and multi-sport season capabilities', () =
   })
   it('future draft timing can refuse a cast that no longer fits, instead of silently truncating', () => {
     expect(() => buildSurvivorFullSeasonPlan({ sport: 'NBA', season: 2026, castSize: 20, now, draftAt: new Date('2027-03-01T23:00:00Z') })).toThrow('Not enough season remains')
-    expect(() => buildSurvivorFullSeasonPlan({ sport: 'NBA', season: 2027, castSize: 16, now })).toThrow('has not been verified')
+    expect(() => buildSurvivorFullSeasonPlan({ sport: 'NBA', season: 2027, castSize: 16, now })).toThrow("don't have the 2027-28 NBA schedule")
     // 17 votes in 16 periods no longer refuses: one period holds two back-to-back councils.
     const tight = buildSurvivorFullSeasonPlan({ sport: 'NBA', season: 2026, castSize: 20, now, endWeek: 18 })
     expect(tight.eliminationWeeks).toHaveLength(17)
@@ -153,7 +153,8 @@ describe('native workspace navigation', () => {
   const tabs = ['native_home', 'home', 'draft', 'roster', 'matchups', 'players', 'waivers', 'trades', 'standings', 'league_chat', 'survivor', 'survivor_tribal', 'commissioner', 'settings'].map(id => ({ id, label: id }))
   it('retains functional tools, gives home one entry, and keeps commissioner tools from members', () => {
     const ids = nativeNavLeafIds(buildNativeLeagueNavigation(tabs, false))
-    expect(ids).toContain('native_home'); expect(ids).toContain('draft'); expect(ids).toContain('survivor_tribal')
+    // League is one page (2026-11-27): the standings id carries it; the old overview is not a sub-tab.
+    expect(ids).toContain('standings'); expect(ids).not.toContain('native_home'); expect(ids).toContain('draft'); expect(ids).toContain('survivor_tribal')
     expect(ids).not.toContain('commissioner'); expect(ids).not.toContain('home')
     // A member reaches the read-only League settings page, as Sleeper's Settings tab does for everyone.
     expect(ids).toContain('settings')

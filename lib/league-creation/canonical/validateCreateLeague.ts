@@ -9,6 +9,7 @@ import { tournamentRoundEnds } from '@/lib/bestball/tournamentCalendar'
 import { checkNewBestBallLeaguePool } from '@/lib/bestball/poolCapacity'
 import { checkNewLeaguePlayerSupply } from '@/lib/league-creation/playerSupply'
 import { supportsTwoWeekPeriods } from '@/lib/guillotine/eliminationPeriods'
+import { supportsRotoChops } from '@/lib/guillotine/rotoChop'
 /**
  * Create League (canonical) — request validation before preset engine + transaction.
  */
@@ -16,7 +17,7 @@ import { supportsTwoWeekPeriods } from '@/lib/guillotine/eliminationPeriods'
 import { z } from 'zod'
 import { resolveDynastyCreationRoster } from './dynastyCreationRoster'
 import { isValidIanaTimeZone, toUtc } from '@/lib/timezone'
-import { TE_PREMIUM_POINT_OPTIONS, isValidTePremiumPoints } from '@/lib/nfl-scoring/nflScoringSeedForCreate'
+import { TE_PREMIUM_MAX_POINTS, isValidTePremiumPoints, sportOffersTePremium } from '@/lib/nfl-scoring/nflScoringSeedForCreate'
 import type { LeagueSport } from '@prisma/client'
 import { getSurvivorTribeOptions, getTeamCountOptions } from '@/lib/create-league-v2/rules-engine'
 import { isImportedTeamCountAllowed } from '@/lib/league-creation/importedTeamCount'
@@ -256,12 +257,10 @@ export function validateCreatePayload(
       return { ok: false, status: 400, error: message, errors: [{ path, message, code: 'TAXI_DEVY_NOT_AVAILABLE' }] }
     }
   }
-  // NHL / MLB have no prospect pool: refuse a taxi squad or devy rounds on any concept that carries them.
+  // NHL / MLB have no prospect pool: refuse devy rounds. A taxi squad is fine (owner 2026-11-30).
   if (!sportSupportsProspectStash(sport)) {
     const setup = data.conceptSetup ?? {}
-    const taxi = Number(setup.taxiSlots ?? setup.taxiSize ?? 0)
-    const path = Number.isFinite(taxi) && taxi > 0 ? 'conceptSetup.taxiSlots'
-      : setup.devyRoundsEnabled === true ? 'conceptSetup.devyRoundsEnabled' : null
+    const path = setup.devyRoundsEnabled === true ? 'conceptSetup.devyRoundsEnabled' : null
     if (path) {
       return { ok: false, status: 400, error: PROSPECT_STASH_UNAVAILABLE_MESSAGE,
         errors: [{ path, message: PROSPECT_STASH_UNAVAILABLE_MESSAGE, code: PROSPECT_STASH_UNAVAILABLE_CODE }] }
@@ -274,7 +273,7 @@ export function validateCreatePayload(
         errors: issuesFromZod(choices.error).map((issue) => ({ ...issue, path: 'conceptSetup.' + issue.path })) }
     }
     if (typeof choices.data.startupRosterDepth === 'number' &&
-        choices.data.startupRosterDepth > resolveDynastyCreationRoster(data.sport, choices.data).totalRosterSlots) {
+        choices.data.startupRosterDepth > resolveDynastyCreationRoster(data.sport, choices.data, data.scoringPreset).totalRosterSlots) {
       return { ok: false, error: 'Startup draft rounds exceed roster capacity', status: 400,
         errors: [{ path: 'conceptSetup.startupRosterDepth', message: 'Add roster slots or reduce startup draft rounds so the draft can finish' }] }
     }
@@ -294,7 +293,7 @@ export function validateCreatePayload(
       errors: [
         {
           path: 'draftType',
-          message: 'Choose snake, linear, auction, mock_draft, offline, or auto. Use a longer pick clock for a slow draft.',
+          message: 'Choose snake, linear, auction, offline, or auto. Use a longer pick clock for a slow draft.',
         },
       ],
     }
@@ -414,10 +413,10 @@ export function validateCreatePayload(
 
   const tePremiumPoints = data.conceptSetup?.tePremiumPoints
   if (tePremiumPoints !== undefined && tePremiumPoints !== null) {
-    if (sport !== 'NFL' || !isValidTePremiumPoints(tePremiumPoints)) {
-      const message = sport !== 'NFL'
-        ? 'TE premium is available for NFL leagues'
-        : `Choose a TE premium of ${TE_PREMIUM_POINT_OPTIONS.join(', ')} points per catch`
+    if (!sportOffersTePremium(sport) || !isValidTePremiumPoints(tePremiumPoints)) {
+      const message = !sportOffersTePremium(sport)
+        ? 'TE premium is available for NFL and college football leagues'
+        : `TE premium must be more than 0 and at most ${TE_PREMIUM_MAX_POINTS} points per catch, to two decimals`
       return { ok: false, status: 400, error: message, errors: [{ path: 'conceptSetup.tePremiumPoints', message }] }
     }
   }
@@ -509,16 +508,38 @@ export function validateCreatePayload(
     }
   }
 
-  // Two-week Guilly elimination periods (lib/guillotine/eliminationPeriods.ts): MLB only. Refused rather
+  // Two-week Guilly elimination periods (lib/guillotine/eliminationPeriods.ts): Guilly only. Refused rather
   // than dropped, so a league is never created on a period length it did not ask for.
   if (schedule.guillotinePeriodWeeks !== undefined && schedule.guillotinePeriodWeeks !== 1) {
     const message =
-      schedule.guillotinePeriodWeeks !== 2
-        ? 'An elimination period is one week or two.'
+      schedule.guillotinePeriodWeeks !== 2 && schedule.guillotinePeriodWeeks !== 3 && schedule.guillotinePeriodWeeks !== 4
+        ? 'An elimination period is one to four weeks.'
         : formatId !== 'guillotine' || !supportsTwoWeekPeriods(sport)
-          ? 'Two-week elimination periods are for MLB Guilly leagues.'
+          ? 'Multi-week elimination periods are for Guilly leagues.'
           : null
     if (message) return { ok: false, status: 400, error: message, errors: [{ path: 'conceptSetup.guillotinePeriodWeeks', message }] }
+  }
+
+  // Wipeout (lib/guillotine/wipeout.ts): Guilly only, and only the two names.
+  if (schedule.guillotineMode !== undefined && schedule.guillotineMode !== 'chop') {
+    const message = schedule.guillotineMode !== 'wipeout'
+      ? 'A Guilly league chops teams or wipes rosters.'
+      : formatId !== 'guillotine'
+        ? 'Wipeout is a Guilly league format.'
+        : null
+    if (message) return { ok: false, status: 400, error: message, errors: [{ path: 'conceptSetup.guillotineMode', message }] }
+  }
+
+  // Roto chops (lib/guillotine/rotoChop.ts): Guilly in a sport with categories. 'points' is always accepted —
+  // it is how a creator opts out of a sport's roto default (lib/guillotine/sportCreationDefaults.ts).
+  if (schedule.guillotineChopScoring !== undefined && schedule.guillotineChopScoring !== 'points') {
+    const message =
+      schedule.guillotineChopScoring !== 'roto'
+        ? 'A chop is decided by points or by roto.'
+        : formatId !== 'guillotine' || !supportsRotoChops(sport)
+          ? 'Roto chops are for Guilly leagues in basketball, baseball and hockey.'
+          : null
+    if (message) return { ok: false, status: 400, error: message, errors: [{ path: 'conceptSetup.guillotineChopScoring', message }] }
   }
 
   if (formatId === 'survivor' && schedule.survivorTribeSlots !== undefined) {

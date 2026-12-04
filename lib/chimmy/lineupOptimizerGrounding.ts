@@ -2,7 +2,7 @@ import 'server-only'
 
 import { resolveNames } from '@/lib/ai-payload/resolveAiTeamContext'
 import { FOREIGN_IDS_UNREADABLE } from '@/lib/core-app/foreignIdSpaceCopy'
-import { isForeignIdSpace } from '@/lib/core-app/rosterIdSpace'
+import { espnSportOf, isForeignIdSpace } from '@/lib/core-app/rosterIdSpace'
 import { bridgeColumnFor, isUnbridgedId } from '@/lib/core-app/bridgedRosterIds'
 import {
   defaultLeagueWeekPricingDeps,
@@ -77,6 +77,8 @@ export type OptimizerPlayer = {
    * the swap list are computed from `points` alone. Absent when the engine has no row for him.
    */
   af?: number | null
+  /** His team has no game this week. Set by My Team's load; absent from feeds that cannot tell. */
+  onBye?: boolean
 }
 
 export type LineupOptimizationUnresolvedReason =
@@ -191,8 +193,8 @@ export async function buildLineupOptimization(
    * someone to bench a player. One unidentified ACTIVE player refuses, with the count.
    */
   const provider = world.provenance?.provider
-  if (isForeignIdSpace(provider)) {
-    if (!bridgeColumnFor(provider) || roster.playerIds.length === 0) {
+  if (isForeignIdSpace(provider, espnSportOf(provider, world.league.sport))) {
+    if (!bridgeColumnFor(provider, world.league.sport) || roster.playerIds.length === 0) {
       return unresolved('roster_ids_unreadable', `${FOREIGN_IDS_UNREADABLE}, so your roster cannot be read to build a lineup.`)
     }
     const activeIds = activePlayerIds(roster)

@@ -78,6 +78,40 @@ export async function POST(req: NextRequest) {
   })
 }
 
+/** Why a link no longer works. Every one of these is a 404; the reason only changes the words. */
+type InviteDeadReason = 'not_found' | 'turned_off' | 'expired' | 'used_up'
+
+/** The invite creator's team owner, else the commissioner's; null when neither is known. */
+function inviterNameOf(invite: {
+  createdBy: string | null
+  league?: { teams?: ReadonlyArray<{ claimedByUserId: string | null; role: string | null; ownerName: string | null }> } | null
+}): string | null {
+  const teams = invite.league?.teams ?? []
+  const inviterTeam =
+    teams.find((t) => t.claimedByUserId != null && t.claimedByUserId === invite.createdBy) ??
+    teams.find((t) => t.role === 'commissioner')
+  return inviterTeam?.ownerName?.trim() || null
+}
+
+/** The viewer's seat in the league, if they already have one; null when they do not or it cannot be read. */
+async function viewerMembership(
+  userId: string,
+  leagueId: string,
+  teams: ReadonlyArray<{ claimedByUserId: string | null; teamName: string | null }>,
+): Promise<{ teamName: string | null } | null> {
+  const own = teams.find((t) => t.claimedByUserId === userId)
+  if (own) return { teamName: own.teamName?.trim() || null }
+  try {
+    const [claim, roster] = await Promise.all([
+      prisma.leagueManagerClaim.findFirst({ where: { leagueId, afUserId: userId }, select: { id: true } }),
+      prisma.roster.findFirst({ where: { leagueId, platformUserId: userId }, select: { id: true } }),
+    ])
+    return claim || roster ? { teamName: null } : null
+  } catch {
+    return null
+  }
+}
+
 export async function GET(req: NextRequest) {
   const token = req.nextUrl.searchParams?.get('token')?.trim()
   const session = await getServerSession(authOptions)
@@ -88,7 +122,7 @@ export async function GET(req: NextRequest) {
   }
 
   const invite = await prisma.leagueInvite.findFirst({
-    where: { token, isActive: true },
+    where: { token },
     include: {
       league: {
         include: {
@@ -100,8 +134,31 @@ export async function GET(req: NextRequest) {
     },
   })
 
-  if (!invite || isInviteExpired(invite.expiresAt) || invite.useCount >= invite.maxUses) {
-    return NextResponse.json({ error: 'Invite not found or expired' }, { status: 404 })
+  /*
+   * A dead link says WHY (UX audit, 2026-12-04): turned off, out of date, used up, or never a link at
+   * all. One "not found or expired" covered all four, so an invitee could not tell whether to ask for a
+   * new link or retype the one they had. Still a 404 in every case, so the page's dead-link state holds.
+   * The inviter is named only for a link that really was made, from the teams it already lists.
+   */
+  const deadReason: InviteDeadReason | null = !invite
+    ? 'not_found'
+    : invite.isActive === false
+      ? 'turned_off'
+      : isInviteExpired(invite.expiresAt)
+        ? 'expired'
+        : invite.useCount >= invite.maxUses
+          ? 'used_up'
+          : null
+  if (!invite || deadReason) {
+    return NextResponse.json(
+      {
+        error: 'Invite not found or expired',
+        reason: deadReason ?? 'not_found',
+        inviterName: invite ? inviterNameOf(invite) : null,
+        leagueName: invite?.league?.name ?? null,
+      },
+      { status: 404 },
+    )
   }
 
   const [linkedPlatformUserIds, zombie, careerGate] = await Promise.all([
@@ -113,11 +170,29 @@ export async function GET(req: NextRequest) {
     userId ? evaluateCareerJoinGate(userId, invite.leagueId, invite.league) : null,
   ])
 
+  /*
+   * Who sent it, for "Mike invited you to join" (docs/simplify/PLAN.md, Phase 1). Read from the teams
+   * already loaded — the creator's own team, else the commissioner's — so it costs no query and names
+   * nobody this endpoint does not already list as a team owner.
+   */
+  const inviterName = inviterNameOf(invite)
+
+  /*
+   * Already in this league? The claim POST refuses such a viewer with 409 "You already have a team in
+   * this league" — by a claimed team, a manager claim, or a roster they hold — but this GET never said
+   * so, and the page drops claimed teams (the viewer's own included), so a member opening a leaguemate's
+   * link was told "League full". The same three checks the claim makes, so the two cannot disagree.
+   * Best-effort: a failed lookup leaves the page as it was rather than breaking the invite.
+   */
+  const you = userId ? await viewerMembership(userId, invite.leagueId, invite.league.teams) : null
+
   return NextResponse.json({
     leagueId: invite.leagueId,
     leagueName: invite.league.name,
     sport: invite.league.sport,
     teamCount: invite.league.leagueSize,
+    inviterName,
+    you,
     zombie,
     careerBlocked: careerGate && !careerGate.canJoin ? careerJoinRefusal(careerGate, invite.leagueId) : null,
     teams: invite.league.teams.map((team) => ({

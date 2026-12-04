@@ -85,11 +85,17 @@ export function buildDynastyWarRoomPrompt(inputs: DynastyWarRoomPromptInputs): s
   if (prospectTotal > 0) {
     lines.push('')
     lines.push(
-      [
-        `NHL PROSPECTS: ${prospectTotal} Fantrax NHL prospects (AHL, junior or unsigned players who are on no NHL roster in our data) are also free in this league.`,
-        'They have no value, ADP, projection, age or draft year, so they are NOT ranked above and you must give no value- or projection-based advice about them.',
-        'If asked, say they are listed in the War Room waiver tool and in the free-agent list, each marked "Prospect", and that he scores zero until he plays NHL games.',
-      ].join(' '),
+      String(context.sport).toUpperCase() === 'SOCCER'
+        ? [
+            `ACADEMY PROSPECTS: ${prospectTotal} academy (U21) prospects from England's Premier League 2, 2024-25 season, are also free in this league.`,
+            'They have no value, ADP or projection, so they are NOT ranked above and you must give no value- or projection-based advice about them.',
+            'If asked, say they are listed in the War Room waiver tool and in the free-agent list, each marked "Prospect"; the club shown is his 2024-25 academy, and he scores zero until he plays for a pro side in our data.',
+          ].join(' ')
+        : [
+            `NHL PROSPECTS: ${prospectTotal} Fantrax NHL prospects (AHL, junior or unsigned players who are on no NHL roster in our data) are also free in this league.`,
+            'They have no value, ADP, projection, age or draft year, so they are NOT ranked above and you must give no value- or projection-based advice about them.',
+            'If asked, say they are listed in the War Room waiver tool and in the free-agent list, each marked "Prospect", and that he scores zero until he plays NHL games.',
+          ].join(' '),
     )
   }
 

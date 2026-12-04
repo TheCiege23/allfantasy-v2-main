@@ -48,7 +48,8 @@ describe('league artwork reaches the card', () => {
    */
   it('selects avatarUrl and routes it through the expander', () => {
     expect(LOADER).toContain('avatarUrl: true')
-    expect(LOADER).toContain('leagueArtUrl(')
+    // `leagueImageUrl` is `leagueArtUrl` with the league's AF crest as the fallback (2026-11-28).
+    expect(LOADER).toContain('leagueImageUrl(')
   })
 
   /*

@@ -1,31 +1,32 @@
 /**
- * A signed-out visitor can try AllFantasy before signing up: "Try the demo" in the hero (the
- * live, anonymized league), and the demo section's "League types" tab, which links to an example
- * of every league type (moved out of the hero on 2026-11-13). Both must render in every landing
- * language and point at public demo routes.
+ * A signed-out visitor can try AllFantasy before signing up. Since the 2026-12-03 simplification
+ * (docs/simplify/PLAN.md, Phase 1) the hero's own try-it is the guest player check, and the live,
+ * anonymized demo league is a nav link — in the desktop bar AND the phone menu, so no width loses
+ * it. Both must render in every landing language and point at the public demo route.
  */
 import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { LandingV4 } from '@/components/core-app/screens/LandingV4'
 import { getLandingCopy, LANDING_LANGS } from '@/lib/i18n/landing-copy'
 
-function hero(lang: 'en' | 'es') {
+function page(lang: 'en' | 'es') {
   const html = renderToStaticMarkup(<LandingV4 lang={lang} launch={{ startsAt: '2026-10-15T04:00:00.000Z', founding: null }} />)
   return new DOMParser().parseFromString(html, 'text/html')
 }
 
-describe('landing hero: try before you sign up', () => {
-  it.each(LANDING_LANGS)('%s: "Try the demo" opens the live demo league', (lang) => {
-    const a = hero(lang).querySelector('[data-testid="landing-try-demo"]')
-    expect(a?.getAttribute('href')).toBe('/demo')
-    expect(a?.textContent?.trim()).toBe(getLandingCopy(lang, { min: '$9.99', max: '$19.99' }).hero.ctaDemo)
+describe('landing: try before you sign up', () => {
+  it.each(LANDING_LANGS)('%s: the demo league is a link in the desktop bar and in the phone menu', (lang) => {
+    const label = getLandingCopy(lang, { min: '$9.99', max: '$19.99' }).nav.demo
+    const doc = page(lang)
+    for (const where of ['.af-lp-nav-links', '.af-lp-mobile-panel']) {
+      const a = [...doc.querySelectorAll(`${where} a[href="/demo"]`)]
+      expect(a, where).toHaveLength(1)
+      expect(a[0]?.textContent?.trim(), where).toBe(label)
+    }
   })
 
-  it.each(LANDING_LANGS)('%s: the demo section links to the example of every league type', (lang) => {
-    const a = hero(lang).querySelector('#demo [data-testid="landing-league-types-link"] a')
-    expect(a?.getAttribute('href')).toBe('/demo/formats')
-    const text = getLandingCopy(lang, { min: '$9.99', max: '$19.99' }).demo.typesCta
-    expect(text.length).toBeGreaterThan(10)
-    expect(a?.textContent?.trim()).toBe(text)
+  it.each(LANDING_LANGS)('%s: the hero offers the player check before any account', (lang) => {
+    const doc = page(lang)
+    expect(doc.querySelector('.af-lp-hero [data-testid="landing-player-check-input"]')).not.toBeNull()
   })
 })

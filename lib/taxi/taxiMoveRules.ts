@@ -4,11 +4,19 @@
  * 🛑 THESE WERE STORED AND NEVER ENFORCED. `DynastyLeagueConfig` has carried a lock week
  * (`taxiDeadlineWeek`), a promotion deadline (`taxiPromotionDeadlineWeek`), "once promoted cannot
  * return" (`taxiLockBehavior`) and in-season / postseason switches since the dynasty config was
- * built, and no save ever read them (`TAXI_DEADLINE_PASSED` was never produced). Every league holds
- * the defaults — including "no taxi moves in the playoffs" — whether or not anyone chose them, so
- * turning enforcement on for everyone would change rules nobody picked. Enforcement is therefore
- * the commissioner's explicit switch (`League.settings.taxi_rules_enforced`), part of AF
- * Commissioner, and the settings panel shows every rule beside it.
+ * built, and no save ever read them (`TAXI_DEADLINE_PASSED` was never produced).
+ *
+ * 🛑 ON FOR EVERY LEAGUE, FREE (owner's decision, 2026-12-02). This was an AF Commissioner switch, off unless a
+ * commissioner turned it on, so a free league showed a taxi deadline week in its settings and nothing held it —
+ * Sleeper enforces the taxi deadline for every league (dynasty walkthrough, 2026-12-01). Now `taxi_rules_enforced`
+ * unset reads as ON, and only an explicit `false` turns it off.
+ *
+ * ⚠ BUT A LEAGUE THAT NEVER CHOSE GETS ONLY WHAT IT WAS ASKED FOR. Every league holds the stored defaults —
+ * including "no taxi moves in the playoffs" (`postseasonMoves: false`) — whether or not anyone picked them. The
+ * owner's decision named the taxi deadline and "cannot return once promoted", not a playoff freeze, so while the
+ * switch is unset the in-season and postseason switches read as open ({@link defaultEnforcedRules}); the deadlines
+ * (none until a commissioner sets one) and "once promoted" apply. Once a commissioner saves the rules, every one
+ * they see is enforced as saved.
  *
  * The rules, judged on the week the save is for:
  *
@@ -51,8 +59,28 @@ type TaxiMoveIssueCode =
 
 export type TaxiMoveIssue = { code: TaxiMoveIssueCode; playerId: string; message: string }
 
+/** The commissioner's switch as stored: true / false, or null when nobody has set it. */
+export function readTaxiRulesExplicit(settings: unknown): boolean | null {
+  const raw = settings && typeof settings === 'object' ? (settings as Record<string, unknown>)[TAXI_RULES_ENFORCED_KEY] : undefined
+  return raw === true ? true : raw === false ? false : null
+}
+
+/** Enforced unless the commissioner switched it off (on for every league by default — see above). */
 export function readTaxiRulesEnforced(settings: unknown): boolean {
-  return Boolean(settings && typeof settings === 'object' && (settings as Record<string, unknown>)[TAXI_RULES_ENFORCED_KEY] === true)
+  return readTaxiRulesExplicit(settings) !== false
+}
+
+/**
+ * The rules a league is held to while its switch is unset: its stored deadlines and promotion rule, with the
+ * in-season and postseason switches open — stored defaults nobody chose (see the header). An explicit switch
+ * gets the rules exactly as stored.
+ */
+export function effectiveTaxiMoveRules(rules: TaxiMoveRules, settings: unknown): TaxiMoveRules {
+  return readTaxiRulesExplicit(settings) === null ? defaultEnforcedRules(rules) : rules
+}
+
+export function defaultEnforcedRules(rules: TaxiMoveRules): TaxiMoveRules {
+  return { ...rules, inSeasonMoves: true, postseasonMoves: true }
 }
 
 export function normalizeTaxiLockBehavior(value: unknown): TaxiLockBehavior {

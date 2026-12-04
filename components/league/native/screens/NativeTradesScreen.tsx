@@ -9,11 +9,14 @@ import { ProposeTradeModal } from '@/app/league/[leagueId]/tabs/ProposeTradeModa
 import { openChimmyWithPrompt } from '@/lib/dashboard/open-chimmy-with-prompt'
 import { reviewIdFor } from '@/lib/trade-review/reviewIdStore'
 import { useVisibleRefresh } from '@/hooks/useVisibleRefresh'
-import { Card, ScreenHead } from './NativeScreenParts'
+import { Card, PlayerAvatar, ScreenHead, Segmented } from './NativeScreenParts'
+import './native-trades.css'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { tradeCardState, tradeDeadlineState } from '@/lib/league-media/redraftScreens'
 import { RedraftDeadlineBar, RedraftScreen, useRedraftScreen } from './RedraftScreenParts'
 import { DynastyPickChip } from '@/components/dynasty/DynastyPickChip'
+import { TradeDropsPicker } from '@/components/trades/TradeDropsPicker'
+import { readTradeDropsNeeded, type TradeDropsNeeded } from '@/lib/league-trade-engine/tradeDropsClient'
 import { usesDynastyBackground } from '@/lib/league-media/dynastyBackground'
 
 /**
@@ -25,8 +28,14 @@ import { usesDynastyBackground } from '@/lib/league-media/dynastyBackground'
  * the Trades tab, and building or countering an offer opens the existing `ProposeTradeModal`, which
  * owns rosters, picks, FAAB and its own grade preview.
  */
+/**
+ * A block listing with its face and crest. The route adds `headshotUrl` / `teamLogoUrl` (the player-media
+ * round); read optionally so a response without them still draws initials and the registry crest.
+ */
+type BlockItem = LeagueTradeBlockPanelItem & { headshotUrl?: string | null; teamLogoUrl?: string | null }
+
 type Panel = {
-  tradeBlock?: LeagueTradeBlockPanelItem[]
+  tradeBlock?: BlockItem[]
   activeTrades?: LeagueTradeHistoryItem[]
   historyTrades?: LeagueTradeHistoryItem[]
 }
@@ -38,20 +47,137 @@ function gradeTone(letter: string | null | undefined): 'good' | 'warn' | 'bad' {
   return 'bad'
 }
 
-function AssetList({ assets, dynasty = false, teamName }: { assets: LeagueTradeAsset[]; dynasty?: boolean; teamName?: (rosterId: string) => string | null }) {
+function AssetList({ assets, dynasty = false, teamName, sport }: { assets: LeagueTradeAsset[]; dynasty?: boolean; teamName?: (rosterId: string) => string | null; sport?: string | null }) {
   if (!assets.length) return <p className="nls-muted">Nothing</p>
   return (
     <ul>
-      {assets.map((a) => (
-        <li key={a.id}>
-          {/* Dynasty only: a pick is drawn as its chip; everything else, and every other league, as before. */}
-          {dynasty && a.pick ? <DynastyPickChip pick={a.pick} teamName={teamName} /> : a.label}
-          {a.sublabel && !(dynasty && a.pick) ? <small>{a.sublabel}</small> : null}
-        </li>
-      ))}
+      {assets.map((a) => {
+        // A player carries his face and club; a pick or FAAB line stays text.
+        const isPlayer = !a.pick && Boolean(a.playerId || a.headshotUrl)
+        return (
+          <li key={a.id} data-media={isPlayer || undefined}>
+            {isPlayer ? <PlayerAvatar name={a.label} headshotUrl={a.headshotUrl} teamLogoUrl={a.teamLogoUrl} team={a.team} sport={sport} /> : null}
+            <span className="nls-asset-text">
+              {/* Dynasty only: a pick is drawn as its chip; everything else, and every other league, as before. */}
+              {dynasty && a.pick ? <DynastyPickChip pick={a.pick} teamName={teamName} /> : a.label}
+              {a.sublabel && !(dynasty && a.pick) ? <small>{a.sublabel}</small> : null}
+            </span>
+          </li>
+        )
+      })}
     </ul>
   )
 }
+
+/** "Kenneth Walker III" → "K. Walker III"; one word stays whole. */
+function shortPlayerName(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  return parts.length < 2 ? name.trim() : `${parts[0]![0]}. ${parts.slice(1).join(' ')}`
+}
+
+/** Which history filter a finished trade falls under. */
+export function historyKind(status: string | undefined): 'accepted' | 'declined' | 'other' {
+  if (status === 'processed' || status === 'accepted') return 'accepted'
+  if (status === 'rejected') return 'declined'
+  return 'other'
+}
+export function historyLabel(status: string | undefined): string {
+  switch (status) {
+    case 'processed':
+    case 'accepted':
+      return 'Accepted'
+    case 'rejected':
+      return 'Declined'
+    case 'cancelled':
+      return 'Cancelled'
+    case 'countered':
+      return 'Countered'
+    case 'expired':
+      return 'Expired'
+    case 'vetoed':
+      return 'Vetoed'
+    case 'reversed':
+      return 'Reversed'
+    default:
+      return 'Finished'
+  }
+}
+/** An active trade that is not an offer to you or your own open offer: what it is waiting on. */
+export function pendingLabel(t: Pick<LeagueTradeHistoryItem, 'status'>): string {
+  switch (t.status) {
+    case 'awaiting_votes':
+      return 'League vote'
+    case 'awaiting_commissioner':
+      return 'Commissioner review'
+    case 'accepted':
+    case 'scheduled':
+      return 'Accepted · processing'
+    default:
+      return 'Waiting on other teams'
+  }
+}
+/** "You gave X · You got Y" for your own trade; "A gets X · B gets Y" for anyone else's. */
+function tradeLine(t: LeagueTradeHistoryItem): string {
+  const list = (assets: LeagueTradeAsset[]) => assets.map((a) => a.label).join(', ') || 'nothing'
+  const mine = t.viewerIsParticipant || t.viewerIsProposer || t.viewerIsReceiver || t.direction !== 'complete'
+  if (mine) return `With ${t.partnerName}: you gave ${list(t.sent)} · you got ${list(t.received)}`
+  return `${t.proposerName ?? 'A team'} gets ${list(t.received)} · ${t.receiverName ?? t.partnerName} gets ${list(t.sent)}`
+}
+
+/** Whether the viewer is one side of this trade ("you gave / you got") or watching two other teams. */
+function viewerSide(t: LeagueTradeHistoryItem): boolean {
+  return Boolean(t.viewerIsParticipant || t.viewerIsProposer || t.viewerIsReceiver || t.direction !== 'complete')
+}
+
+/** Up to three assets as face + short name; the rest as "+N more". */
+function AssetFaces({ assets, sport }: { assets: LeagueTradeAsset[]; sport?: string | null }) {
+  if (!assets.length) return <span className="nls-muted">Nothing</span>
+  return (
+    <ul className="nls-trade-faces">
+      {assets.slice(0, 3).map((a) => {
+        const isPlayer = !a.pick && Boolean(a.playerId || a.headshotUrl)
+        return (
+          <li key={a.id} data-media={isPlayer || undefined}>
+            {isPlayer ? <PlayerAvatar name={a.label} headshotUrl={a.headshotUrl} teamLogoUrl={a.teamLogoUrl} team={a.team} sport={sport} /> : null}
+            <span>{isPlayer ? shortPlayerName(a.label) : a.label}</span>
+          </li>
+        )
+      })}
+      {assets.length > 3 ? <li className="nls-trade-faces-more">+{assets.length - 3} more</li> : null}
+    </ul>
+  )
+}
+
+/**
+ * A trade row as two short sides with faces, as the offer card draws them (polish pass, 2026-12-02: open offers,
+ * pending and history were one long sentence with no photos). `tense` picks "give / get" for an open offer and
+ * "gave / got" for one that has happened.
+ */
+function TradeSides({ t, sport, tense }: { t: LeagueTradeHistoryItem; sport?: string | null; tense: 'open' | 'done' }) {
+  const mine = viewerSide(t)
+  const sides = mine
+    ? [
+        { key: 'give', label: tense === 'open' ? 'You give' : 'You gave', assets: t.sent },
+        { key: 'get', label: tense === 'open' ? 'You get' : 'You got', assets: t.received },
+      ]
+    : [
+        { key: 'a', label: `${t.proposerName ?? 'A team'} gets`, assets: t.received },
+        { key: 'b', label: `${t.receiverName ?? t.partnerName} gets`, assets: t.sent },
+      ]
+  return (
+    <div className="nls-trade-sides">
+      {sides.map((side) => (
+        <div key={side.key}>
+          <small className="nls-trade-side-label">{side.label}</small>
+          <AssetFaces assets={side.assets} sport={sport} />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** Below this many finished trades the All / Accepted / Declined / Other filter is not drawn: there is nothing to sort. */
+export const HISTORY_FILTER_MIN = 6
 
 function ago(iso: string): string {
   const t = Date.parse(iso)
@@ -70,6 +196,13 @@ export function NativeTradesScreen({ league, teams }: { league: UserLeague; team
   const [actionErr, setActionErr] = useState<string | null>(null)
   const [builderOpen, setBuilderOpen] = useState(false)
   const [counterTradeId, setCounterTradeId] = useState<string | null>(null)
+  // A trade-block tile opens the builder on that player (the builder finds whose roster holds him).
+  const [blockPlayerId, setBlockPlayerId] = useState<string | null>(null)
+  const openBuilder = (playerId: string | null = null) => {
+    setCounterTradeId(null)
+    setBlockPlayerId(playerId)
+    setBuilderOpen(true)
+  }
   // Redraft (lib/league-media/redraftIdentity.ts): deadline bar from settings, proposal cards with their state.
   const rd = useRedraftScreen(league)
   const dynasty = usesDynastyBackground(league)
@@ -109,14 +242,43 @@ export function NativeTradesScreen({ league, teams }: { league: UserLeague; team
     [active],
   )
   const outgoing = useMemo(() => active.filter((t) => t.viewerIsProposer && t.status === 'pending'), [active])
-  const recent = useMemo(() => (panel?.historyTrades ?? []).filter((t) => t.status === 'accepted' || t.direction === 'complete').slice(0, 5), [panel])
+  /*
+   * Pending and history (owner, 2026-11-28: "missing the trade history so u can see what trades u said no to and
+   * the ones u accepted in the past. its missing pending trades as well"). The trades panel already returns both:
+   * every active trade the viewer is part of, and the terminal ones (a processed trade to every member; a declined,
+   * cancelled, countered, expired or vetoed one to its own managers and the commissioner). The old "Recent" list
+   * kept only `status === 'accepted'`, a status no history row ever has, so it showed nothing.
+   */
+  const pending = useMemo(() => {
+    const shown = new Set([...offers, ...outgoing].map((t) => t.id))
+    return active.filter((t) => !shown.has(t.id))
+  }, [active, offers, outgoing])
+  const [historyFilter, setHistoryFilter] = useState<'all' | 'accepted' | 'declined' | 'other'>('all')
+  const historyCount = panel?.historyTrades?.length ?? 0
+  const history = useMemo(() => {
+    const rows = [...(panel?.historyTrades ?? [])].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))
+    return rows.filter((t) => historyFilter === 'all' || historyKind(t.status) === historyFilter)
+  }, [panel, historyFilter])
   const block = panel?.tradeBlock ?? []
 
-  const act = async (tradeId: string, path: 'accept' | 'reject' | 'cancel') => {
+  // Accepting would put this team over the roster limit: it chooses drops, then accepts again.
+  const [dropsFor, setDropsFor] = useState<{ tradeId: string; needed: TradeDropsNeeded } | null>(null)
+  const act = async (tradeId: string, path: 'accept' | 'reject' | 'cancel', drops?: string[]) => {
     setBusy(tradeId)
     setActionErr(null)
     try {
-      const res = await fetch(`/api/leagues/${encodeURIComponent(league.id)}/trades/${encodeURIComponent(tradeId)}/${path}`, { method: 'POST' })
+      const res = await fetch(`/api/leagues/${encodeURIComponent(league.id)}/trades/${encodeURIComponent(tradeId)}/${path}`, {
+        method: 'POST',
+        ...(drops ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ drops }) } : {}),
+      })
+      if (path === 'accept' && res.status === 409) {
+        const needed = readTradeDropsNeeded(await res.json().catch(() => null))
+        if (needed) {
+          setDropsFor({ tradeId, needed })
+          return
+        }
+      }
+      setDropsFor(null)
       if (!res.ok) {
         setActionErr(`We could not ${path === 'reject' ? 'decline' : path} this trade. Nothing was changed.`)
         return
@@ -153,31 +315,7 @@ export function NativeTradesScreen({ league, teams }: { league: UserLeague; team
       prompt: `${t.partnerName} offered me ${t.received.map((a) => a.label).join(', ') || 'nothing'} for ${t.sent.map((a) => a.label).join(', ') || 'nothing'}. Should I accept, counter or decline?`,
     })
 
-  const deadline = league.tradeDeadlineWeek ? `Deadline · Wk ${league.tradeDeadlineWeek}` : 'Deadline · none'
-  const deadlineState = tradeDeadlineState(league.tradeDeadlineWeek, league.currentWeek)
-
-  return (
-    <RedraftScreen identity={rd}>
-    <div className="nls" data-testid="native-trades-screen" data-rd-screen={rd ? 'trades' : undefined}>
-      <ScreenHead eyebrow="Trades" title="Trade center">
-        {!rd ? <span className="nls-chip">{deadline}</span> : null}
-        <button type="button" className="nls-btn" data-variant="primary" onClick={() => { setCounterTradeId(null); setBuilderOpen(true) }}>Propose a trade</button>
-      </ScreenHead>
-
-      {panel ? <section className="nls-trade-overview" aria-label="Trade activity overview">
-        <div><span>Incoming</span><strong>{offers.length}</strong></div>
-        <div><span>Sent</span><strong>{outgoing.length}</strong></div>
-        <div><span>On the block</span><strong>{block.length}</strong></div>
-        <div><span>Recent trades</span><strong>{recent.length}</strong></div>
-      </section> : null}
-      {isZombieLeagueLike(league) ? <p className="nls-zombie-trade-note">Survivors and Whisperers may trade. Zombies cannot trade.</p> : null}
-      {rd ? <RedraftDeadlineBar state={deadlineState} currentWeek={league.currentWeek} /> : null}
-
-      {error ? <p className="nls-error" role="alert">{error}</p> : null}
-      {actionErr ? <p className="nls-error" role="alert">{actionErr}</p> : null}
-      {loading && !panel ? <p className="nls-empty" role="status">Loading trades…</p> : null}
-
-      {offers.map((t) => {
+  const offerCards = offers.map((t) => {
         const g = t.leagueGrade && t.leagueGrade.graded ? t.leagueGrade : null
         const isReview = t.status === 'awaiting_commissioner'
         return (
@@ -194,18 +332,18 @@ export function NativeTradesScreen({ league, teams }: { league: UserLeague; team
               {g && !isReview && rd ? (
                 <>
                   <span className="nls-rd-grade" data-pts={gradeTone(g.letter)}><span className="nls-sr">AF grade for you · </span>{g.letter}</span>
-                  <span className="nls-rd-grade-label" aria-hidden>AF grade<br />for you</span>
+                  <span className="nls-rd-grade-label" aria-hidden>AF grade for you</span>
                 </>
               ) : null}
             </div>
-            <div className="nls-givegets">
+            <div className="nls-givegets" data-neutral={isReview || undefined}>
               <div>
                 <h4 className="nls-label">{isReview ? `${t.proposerName ?? 'Proposer'} gives` : 'You give'}</h4>
-                <AssetList assets={t.sent} dynasty={dynasty} teamName={teamName} />
+                <AssetList assets={t.sent} dynasty={dynasty} teamName={teamName} sport={league.sport} />
               </div>
               <div>
                 <h4 className="nls-label">{isReview ? `${t.receiverName ?? 'Receiver'} gives` : 'You get'}</h4>
-                <AssetList assets={t.received} dynasty={dynasty} teamName={teamName} />
+                <AssetList assets={t.received} dynasty={dynasty} teamName={teamName} sport={league.sport} />
               </div>
             </div>
             {g && !isReview && g.recommendation ? <p className="nls-muted nls-offer-note">{g.recommendation}</p> : null}
@@ -216,73 +354,180 @@ export function NativeTradesScreen({ league, teams }: { league: UserLeague; team
                   <button type="button" className="nls-btn" disabled={busy === t.id} onClick={() => void review(t.id, 'reject')}>Veto</button>
                 </>
               ) : (
+                /*
+                 * One row, as Sleeper's offer card (polish pass, 2026-12-01: four buttons in a 2x2 grid made the card
+                 * about a screen and a half on a phone). Accept and Decline are the decision; Counter and Ask Chimmy
+                 * sit behind More.
+                 */
                 <>
                   <button type="button" className="nls-btn" data-variant="primary" disabled={busy === t.id} onClick={() => void act(t.id, 'accept')}>Accept</button>
-                  <button type="button" className="nls-btn" disabled={busy === t.id} onClick={() => { setCounterTradeId(isNativePlatform(league.platform) ? t.id : null); setBuilderOpen(true) }}>{isNativePlatform(league.platform) ? 'Counter' : 'Build new offer'}</button>
                   <button type="button" className="nls-btn" disabled={busy === t.id} onClick={() => void act(t.id, 'reject')}>Decline</button>
-                  <button type="button" className="nls-btn" onClick={() => askChimmy(t)}>Ask Chimmy</button>
+                  <details className="nls-offer-more" data-testid="trade-offer-more">
+                    <summary className="nls-btn" aria-label="More options for this offer">More</summary>
+                    <div className="nls-offer-menu" role="group" aria-label="More options">
+                      <button type="button" className="nls-btn" disabled={busy === t.id} onClick={() => { setBlockPlayerId(null); setCounterTradeId(isNativePlatform(league.platform) ? t.id : null); setBuilderOpen(true) }}>{isNativePlatform(league.platform) ? 'Counter' : 'Build new offer'}</button>
+                      <button type="button" className="nls-btn" onClick={() => askChimmy(t)}>Ask Chimmy</button>
+                    </div>
+                  </details>
                 </>
               )}
             </div>
+            {dropsFor?.tradeId === t.id ? (
+              <TradeDropsPicker
+                needed={dropsFor.needed}
+                busy={busy === t.id}
+                confirmLabel="Accept"
+                onConfirm={(ids) => void act(t.id, 'accept', ids)}
+                onCancel={() => setDropsFor(null)}
+              />
+            ) : null}
           </section>
         )
-      })}
+      })
+
+  const deadline = league.tradeDeadlineWeek ? `Deadline · Wk ${league.tradeDeadlineWeek}` : 'Deadline · none'
+  const deadlineState = tradeDeadlineState(league.tradeDeadlineWeek, league.currentWeek)
+
+  return (
+    <RedraftScreen identity={rd}>
+    <div className="nls" data-testid="native-trades-screen" data-rd-screen={rd ? 'trades' : undefined}>
+      <ScreenHead eyebrow="Trades" title="Trade center">
+        {!rd ? <span className="nls-chip">{deadline}</span> : null}
+        <button type="button" className="nls-btn" data-variant="primary" onClick={() => openBuilder()}>Propose a trade</button>
+      </ScreenHead>
+
+      {isZombieLeagueLike(league) ? <p className="nls-zombie-trade-note">Survivors and Whisperers may trade. Zombies cannot trade.</p> : null}
+      {rd ? <RedraftDeadlineBar state={deadlineState} currentWeek={league.currentWeek} /> : null}
+
+      {error ? <p className="nls-error" role="alert">{error}</p> : null}
+      {actionErr ? <p className="nls-error" role="alert">{actionErr}</p> : null}
+      {loading && !panel ? <p className="nls-empty" role="status">Loading trades…</p> : null}
 
       {panel ? (
-        <div className="nls-cols">
-          <div className="nls nls-stack">
-            {/* The "Build a trade" card went 2026-11-24 (the simplify pass): "Propose a trade" at the top opens the same builder. */}
-            <Card label="Your open offers">
-              {outgoing.length ? (
+        <div className="nls-trades-wrap"><div className="nls-trades-split">
+          <section className="nls-trades-active" aria-label="Active trades">
+            <h3 className="nls-trades-title">Active trades <span className="nls-trades-count">{offers.length + outgoing.length}</span></h3>
+            {offerCards}
+            {outgoing.length ? (
+              <Card label="Your open offers">
                 <ul className="nls-list">
                   {outgoing.map((t) => {
                     const state = rd ? tradeCardState(t.status) : null
                     return (
-                    <li key={t.id} className="nls-toolbar nls-offer-out">
-                      <span className="nls-grow">
-                        To <b>{t.partnerName}</b>: {t.sent.map((a) => a.label).join(', ') || 'nothing'} for {t.received.map((a) => a.label).join(', ') || 'nothing'}
-                      </span>
-                      {state ? <span className="nls-chip" data-tone={state.tone}>{state.label}</span> : null}
-                      <button type="button" className="nls-btn" data-size="sm" disabled={busy === t.id} onClick={() => void act(t.id, 'cancel')}>Cancel</button>
+                    <li key={t.id} className="nls-trade-row nls-offer-out" aria-label={`To ${t.partnerName}: ${t.sent.map((a) => a.label).join(', ') || 'nothing'} for ${t.received.map((a) => a.label).join(', ') || 'nothing'}`}>
+                      <div className="nls-grow">
+                        <div className="nls-trade-row-head">
+                          {/* The status sits under the name so a long team name is not cut off beside it (polish pass, 2026-12-02). */}
+                          <span className="nls-trade-row-who">
+                            To <b>{t.partnerName}</b>
+                            {state ? <small className="nls-offer-status" data-tone={state.tone}>{state.label}</small> : null}
+                          </span>
+                          <button type="button" className="nls-btn" data-size="sm" disabled={busy === t.id} onClick={() => void act(t.id, 'cancel')}>Cancel</button>
+                        </div>
+                        <TradeSides t={t} sport={league.sport} tense="open" />
+                      </div>
                     </li>
                     )
                   })}
                 </ul>
-              ) : (
-                <p>No offers waiting on other managers.</p>
-              )}
-            </Card>
-          </div>
-          <aside className="nls-aside" aria-label="League trades">
-            <Card label="League trade block">
-              {block.length ? (
-                <ul className="nls-list">
-                  {block.slice(0, 6).map((b) => (
-                    <li key={b.id}><b>{b.ownerName}</b> shopping {b.name} · {b.position}{b.team ? ` · ${b.team}` : ''}</li>
-                  ))}
-                </ul>
-              ) : (
-                <p>Nobody has listed a player yet.</p>
-              )}
-            </Card>
-            <Card label="Recent trades">
-              {recent.length ? (
-                <ul className="nls-list">
-                  {recent.map((t) => (
-                    <li key={t.id}>
-                      <b>{t.proposerName ?? 'You'}</b> gets {t.received.map((a) => a.label).join(', ') || '—'}; <b>{t.receiverName ?? t.partnerName}</b> gets {t.sent.map((a) => a.label).join(', ') || '—'}
+              </Card>
+            ) : null}
+            {offers.length + outgoing.length === 0 ? (
+              <div className="nls-trades-empty" data-testid="trades-empty">
+                <span className="nls-trades-empty-icon" aria-hidden>⇄</span>
+                <p>No active trades yet.</p>
+                <button type="button" className="nls-trades-link" onClick={() => openBuilder()}>Propose a trade</button>
+              </div>
+            ) : null}
+            {pending.length ? (
+              <Card label="Pending">
+                <ul className="nls-list" data-testid="trades-pending">
+                  {pending.map((t) => (
+                    <li key={t.id} className="nls-trade-row" aria-label={tradeLine(t)}>
+                      <div className="nls-grow">
+                        <div className="nls-trade-row-head">
+                          <span>{viewerSide(t) ? <>With <b>{t.partnerName}</b></> : <b>League trade</b>}</span>
+                          <small className="nls-offer-status" data-tone="warn">{pendingLabel(t)}</small>
+                        </div>
+                        <TradeSides t={t} sport={league.sport} tense="open" />
+                      </div>
                     </li>
                   ))}
                 </ul>
+              </Card>
+            ) : null}
+            <section aria-label="Trade history" data-testid="trades-history">
+              <h3 className="nls-trades-title">Trade history</h3>
+              {historyCount >= HISTORY_FILTER_MIN ? (
+              <Segmented
+                label="Show"
+                value={historyFilter}
+                onChange={setHistoryFilter}
+                options={[
+                  { id: 'all', label: 'All' },
+                  { id: 'accepted', label: 'Accepted' },
+                  { id: 'declined', label: 'Declined' },
+                  { id: 'other', label: 'Other' },
+                ]}
+              />
+              ) : null}
+              {history.length ? (
+                <ul className="nls-list">
+                  {history.slice(0, 30).map((t) => {
+                    const k = historyKind(t.status)
+                    return (
+                      <li key={t.id} className="nls-trade-row" data-testid="trade-history-row" data-kind={k} aria-label={tradeLine(t)}>
+                        <div className="nls-grow">
+                          <div className="nls-trade-row-head">
+                            <span>{viewerSide(t) ? <>With <b>{t.partnerName}</b></> : <b>League trade</b>} <small className="nls-muted">· {ago(t.timestamp)}</small></span>
+                            <small className="nls-offer-status" data-tone={k === 'accepted' ? 'good' : k === 'declined' ? 'bad' : undefined}>{historyLabel(t.status)}</small>
+                          </div>
+                          <TradeSides t={t} sport={league.sport} tense="done" />
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
               ) : (
-                <p>No trades yet this season.</p>
+                <p className="nls-muted" data-testid="trades-history-empty">
+                  {historyFilter === 'all' ? 'No finished trades yet. Accepted, declined, cancelled and expired trades show here.' : 'No trades here yet.'}
+                </p>
               )}
-            </Card>
+            </section>
+          </section>
+          <aside className="nls-trades-block" aria-label="Trade block">
+            <h3 className="nls-trades-title">Trade block</h3>
+            {block.length ? (
+              <ul className="nls-block-tiles" data-testid="trade-block-tiles">
+                {block.map((b) => (
+                  <li key={b.id}>
+                    <button
+                      type="button"
+                      className="nls-block-tile"
+                      data-pos={b.position.toLowerCase()}
+                      aria-label={`${b.name}, ${b.position}${b.team ? ` ${b.team}` : ''}, listed by ${b.ownerName}. Propose a trade`}
+                      onClick={() => openBuilder(b.playerId)}
+                    >
+                      <span className="nls-block-tile-top">
+                        <span className="nls-block-tile-text">
+                          <small><b>{b.position}</b>{b.team ? ` · ${b.team}` : ''}</small>
+                          <strong>{shortPlayerName(b.name)}</strong>
+                        </span>
+                        <PlayerAvatar name={b.name} headshotUrl={b.headshotUrl ?? null} teamLogoUrl={b.teamLogoUrl ?? null} team={b.team} sport={league.sport} />
+                      </span>
+                      <span className="nls-block-owner">{b.ownerName}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="nls-trades-block-empty">Nobody has listed a player yet.</p>
+            )}
           </aside>
-        </div>
+        </div></div>
       ) : null}
 
-      <ProposeTradeModal open={builderOpen} counterTradeId={counterTradeId} onClose={() => setBuilderOpen(false)} leagueId={league.id} teams={teams} platform={league.platform} sport={league.sport} onSubmitted={() => { setBuilderOpen(false); void load() }} />
+      <ProposeTradeModal open={builderOpen} counterTradeId={counterTradeId} initialGetPlayerId={blockPlayerId} onClose={() => setBuilderOpen(false)} leagueId={league.id} teams={teams} platform={league.platform} leagueSettings={league.settings} sport={league.sport} onSubmitted={() => { setBuilderOpen(false); void load() }} />
     </div>
     </RedraftScreen>
   )

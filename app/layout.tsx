@@ -13,6 +13,7 @@ import { IosAppPushRegistrar } from '@/components/notifications/IosAppPushRegist
 import { SignInPushSheet } from '@/components/notifications/SignInPushSheet';
 import { AppMusicDock } from '@/components/app-music/AppMusicDock';
 import { IosAppLinkHandler } from '@/components/platform/IosAppLinkHandler';
+import { AppSourceCookie } from '@/components/platform/AppSourceCookie';
 import { MetaPixelPageViewTracker } from '@/components/meta/MetaPixelPageViewTracker';
 import { PartnerActivityBeacon } from '@/components/partner-codes/PartnerActivityBeacon';
 import { ErrorBoundaryClient } from '@/components/error-handling/ErrorBoundaryClient';
@@ -536,6 +537,11 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;var n=d.currentSc
           {/* Links that open the iOS app go to the page they name (lib/platform/iosAppLinks). */}
           <ErrorBoundaryClient fallback={null}>
             <IosAppLinkHandler />
+          </ErrorBoundaryClient>
+
+          {/* Marks the Android app (Google Play) in a cookie so a signup there is labelled (lib/notifications/appSource). */}
+          <ErrorBoundaryClient fallback={null}>
+            <AppSourceCookie />
           </ErrorBoundaryClient>
 
           {/*

@@ -41,6 +41,7 @@ export function buildPrintBoard(args: {
   teamCount: number
   draftType: string
   thirdRoundReversal: boolean
+  reversalRound?: number | null
   slotOrder: readonly PrintSlot[]
   tradedPicks: readonly TradedPickRecord[]
   picks: readonly PrintPick[]
@@ -50,7 +51,7 @@ export function buildPrintBoard(args: {
   const managers = [...args.slotOrder].sort((a, b) => a.slot - b.slot)
   const byOverall = new Map(args.picks.filter((p) => p.playerName.trim()).map((p) => [p.overall, p]))
   const keeperAt = new Map(args.keepers.map((k) => [k.overall, k]))
-  const grid = buildDraftBoard({ rounds: args.rounds, teamCount: args.teamCount, kind, thirdRoundReversal: args.thirdRoundReversal })
+  const grid = buildDraftBoard({ rounds: args.rounds, teamCount: args.teamCount, kind, thirdRoundReversal: args.thirdRoundReversal, reversalRound: args?.reversalRound ?? null })
   const slotOrder = managers.map((m) => ({ slot: m.slot, rosterId: m.rosterId, displayName: m.displayName }))
   let picksMade = 0
   let keepers = 0

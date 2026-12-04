@@ -1,4 +1,5 @@
 import { isSeatPlaceholderUserId } from '@/lib/orphan-ai-manager/orphan-platform-ids'
+import { MAX_TRADE_TEAMS, TOO_MANY_TEAMS_TO_SEND } from '@/lib/decision-os/trade/multiTeamTradeGrade'
 import { isRosterManagedBy } from '@/lib/league/rosterManager'
 import { assertNotOwnTeamTrade } from '@/lib/league-trade-engine/ownTeamTrade'
 import { acceptedCoOwnerRosterId, isAcceptedCoOwnerForRoster } from '@/lib/team-coowners/access'
@@ -11,14 +12,24 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { assertLifecycleActionAllowed } from '@/server/services/leagueLifecycleService'
 import { isElevatedCommissioner } from '@/server/services/permissionService'
-import { validateTradeAssets } from '@/lib/league-trade-engine/tradeValidationService'
+import { tradeRosterLimitCheck, validateTradeAssets } from '@/lib/league-trade-engine/tradeValidationService'
+import {
+  TRADE_DROPS_KEY,
+  TradeDropsNeededError,
+  applyTradeDropsInTransaction,
+  normalizeDropIds,
+  readTradeDrops,
+  tradeDropCandidateIds,
+  tradeDropsRefusal,
+  withRosterDrops,
+  type TradeDrops,
+} from '@/lib/league-trade-engine/tradeDrops'
 import { resolveLeagueTradeSettings } from '@/lib/league-trade-engine/tradeSettingsResolver'
 import { resolveTradeDeadlineStatus, tradeDeadlinePassedMessage } from '@/lib/trade-deadline/tradeDeadlineWindow'
 import { applyTradeAssetsInTransaction } from '@/lib/league-trade-engine/tradeProcessor'
 import { loadNativeFuturePicks, parseInventoryPickId } from '@/lib/league-trade-engine/nativeFuturePicks'
 import {
   CodedTradeError,
-  isRedraftPickLeague,
   loadRedraftPickBook,
   parseRedraftPickId,
 } from '@/lib/league-trade-engine/redraftDraftPicks'
@@ -56,6 +67,9 @@ import { redeemSurvivorTradeBypass, survivorBypassSourceToRedeem } from '@/lib/s
 import { governanceCopy } from '@/lib/survivor/survivorGovernanceCopy'
 import { ensureSeasonRosterLinksBeforeMove } from '@/lib/league-runtime/reconcileRosterRedraftLinks'
 import { CHIMMY_TRADES_OFF_MESSAGE, CHIMMY_TWO_TEAM_MESSAGE, chimmyRunTeams, resolveChimmyActor } from './chimmyActor'
+import { leagueTradeTeamsNotOnAllFantasy } from '@/lib/league/switching/switchedTeamsServer'
+import { TRADE_TEAM_NOT_SWITCHED_CODE, tradeTeamNotSwitchedMessage } from '@/lib/league/switching/switchingLeague'
+import { sourcePlatformLabel } from '@/lib/league/write-authority'
 
 /**
  * Survivor trade rules (lib/survivor/survivorTradeRuleHook.ts) at proposal and at acceptance. One league
@@ -201,6 +215,16 @@ export function gradeNoticeLine(
 }
 
 /**
+ * The one extra line a 3, 4 or 5 team offer's notice carries: the team count and the deal's fairness read
+ * ("A 3-team trade. Favors 1 team, costs 1 team."). PURE. Null for a two-team offer, and the team count
+ * alone when some team has no letter: a notice never says a trade could not be graded.
+ */
+export function multiTeamNoticeLine(multi: { teamCount: number; fairnessLabel: string | null } | null | undefined): string | null {
+  if (!multi || multi.teamCount < 3) return null
+  return multi.fairnessLabel ? `A ${multi.teamCount}-team trade. ${multi.fairnessLabel}.` : `A ${multi.teamCount}-team trade.`
+}
+
+/**
  * The proposer's side of a trade's FROZEN receipt — the letter shown at proposal. Never throws: a
  * receipt table that is missing or unreadable, or a test double without it, means "no grade line",
  * never a failed notice.
@@ -340,12 +364,16 @@ async function notifyOnTradeCreated(input: {
   counteredProposerUserId: string | null
   /** Each recipient's side of THE grade for the NEW offer, keyed by user id. Absent: no grade line. */
   gradeByUserId?: ReadonlyMap<string, NoticeGrade>
+  /** A 3, 4 or 5 team offer: how many teams, and the deal's one-line fairness read (null when incomplete). */
+  multiTeam?: { teamCount: number; fairnessLabel: string | null } | null
 }) {
   const planned: PlannedTradeNotice[] = []
   // The recipient's letter for the new offer, appended to the title and body every channel renders.
   const withGrade = (userId: string, title: string, body: string) => {
     const line = gradeNoticeLine(input.gradeByUserId?.get(userId), 'offer')
-    return line ? { title: `${title}${line.titleSuffix}`, body: `${body} ${line.bodyLine}` } : { title, body }
+    const multi = multiTeamNoticeLine(input.multiTeam)
+    const graded = line ? { title: `${title}${line.titleSuffix}`, body: `${body} ${line.bodyLine}` } : { title, body }
+    return multi ? { ...graded, body: `${graded.body} ${multi}` } : graded
   }
   // Who sent it, by name and face — "Someone in your league" was all the push ever said.
   const actor = await managerFace(input.actorUserId)
@@ -527,6 +555,20 @@ function lifecycleGateThrowable(err: { error: string; code: string; status: numb
  * (deadline chosen by the requester). The week is resolved here, from the league's own season —
  * see lib/trade-deadline/tradeDeadlineWindow.ts.
  */
+/**
+ * A league made official on AllFantasy trades here only between teams that switched (lib/league/switching):
+ * a team still on the old platform has its roster copied in from there, so a trade made here would be undone
+ * by the next copy. Checked when the offer is made and again when it is processed.
+ */
+async function assertTradeTeamsSwitched(leagueId: string, platform: string | null | undefined, rosterIds: string[]): Promise<void> {
+  const notSwitched = await leagueTradeTeamsNotOnAllFantasy(leagueId, rosterIds)
+  if (notSwitched.length === 0) return
+  throw new CodedTradeError(
+    TRADE_TEAM_NOT_SWITCHED_CODE,
+    tradeTeamNotSwitchedMessage(notSwitched.map((t) => t.name), sourcePlatformLabel(platform)),
+  )
+}
+
 export async function createAfLeagueTrade(input: CreateLeagueTradeInput & {
   verifiedProposalEvidence?: VerifiedProposalEvidence | null
 }): Promise<{ id: string }> {
@@ -544,6 +586,7 @@ export async function createAfLeagueTrade(input: CreateLeagueTradeInput & {
 
   const life = await assertLifecycleActionAllowed(input.leagueId, 'trade_act', input.proposedByUserId, {
     isElevatedCommissioner: chimmyActing ? false : await isElevatedCommissioner(input.leagueId, input.proposedByUserId),
+    picksOnly: isNativePicksOnlyTrade(input.assets),
   })
   if (!life.ok) throw lifecycleGateThrowable(life.err)
 
@@ -552,6 +595,8 @@ export async function createAfLeagueTrade(input: CreateLeagueTradeInput & {
     input.receiverRosterId,
     ...input.assets.flatMap((a) => [a.fromRosterId, a.toRosterId]),
   ])]
+  // Up to five teams, the grader's cap (lib/decision-os/trade/multiTeamTradeGrade.ts). A sixth is refused in plain words.
+  if (participantRosterIds.length > MAX_TRADE_TEAMS) throw new CodedTradeError('TOO_MANY_TEAMS', TOO_MANY_TEAMS_TO_SEND)
   const participants = participantRosterIds.length === 2
     ? (await Promise.all([
         prisma.roster.findFirst({ where: { id: input.proposerRosterId, leagueId: input.leagueId } }),
@@ -571,6 +616,7 @@ export async function createAfLeagueTrade(input: CreateLeagueTradeInput & {
   }
   // One manager, several teams: no moving players between them (lib/league-trade-engine/ownTeamTrade.ts).
   await assertNotOwnTeamTrade(input.proposedByUserId, participants)
+  await assertTradeTeamsSwitched(input.leagueId, league.platform, participantRosterIds)
 
   /*
    * A team Chimmy runs takes offers only as its commissioner allows (lib/inactive-manager), and only in a
@@ -607,8 +653,13 @@ export async function createAfLeagueTrade(input: CreateLeagueTradeInput & {
   const offersNativePick = input.assets.some((a) => parseInventoryPickId(String(a.itemReference ?? '')) != null)
   const nativePicks = offersNativePick ? await loadNativeFuturePicks(input.leagueId).catch(() => null) : null
   // A redraft league's current-draft picks; a failed read leaves the book null, which refuses them.
-  const offersRedraftPick = isRedraftPickLeague(league) && input.assets.some((a) => parseRedraftPickId(String(a.itemReference ?? '')) != null)
+  // Also a keeper league's, and a dynasty-family league's open draft: the loader returns null for any league without a book.
+  const offersRedraftPick = input.assets.some((a) => parseRedraftPickId(String(a.itemReference ?? '')) != null)
   const redraftPicks = offersRedraftPick ? await loadRedraftPickBook(input.leagueId, undefined, league).catch(() => null) : null
+  // The proposer's own drops (./tradeDrops.ts): on its roster now, and not players it is sending anyway.
+  const proposerDrops = normalizeDropIds(input.proposerDrops)
+  const dropsRefusal = tradeDropsRefusal({ rosterId: proposer.id, playerData: proposer.playerData, dropIds: proposerDrops, items: input.assets })
+  if (dropsRefusal) throw new CodedTradeError('INVALID_TRADE_DROPS', dropsRefusal)
   const v = validateTradeAssets({
     league,
     settings,
@@ -619,7 +670,12 @@ export async function createAfLeagueTrade(input: CreateLeagueTradeInput & {
     currentWeek: deadline.scope === 'picks' || !deadline.window?.inSeason ? null : deadline.window.week,
     nativeFuturePickOwners: nativePicks?.ownerByPickId ?? null,
     redraftDraftPicks: redraftPicks,
+    drops: { [proposer.id]: proposerDrops },
   })
+  // Over the roster limit: the proposer names its drops (the trade screens show the picker on this error).
+  if (!v.ok && v.code === 'ROSTER_ILLEGAL' && v.overBy != null && v.limit != null) {
+    throw new TradeDropsNeededError(proposer.id, v.overBy, v.limit, tradeDropCandidateIds(proposer.id, proposer.playerData, input.assets).filter((id) => !proposerDrops.includes(id)))
+  }
   // The code rides on the error so the route can return it (e.g. `future_picks_not_allowed_in_redraft`).
   if (!v.ok) throw new CodedTradeError(v.code, v.message)
   if (isPirateLeague(league)) await assertPirateTradeAllowed(input.leagueId, input.assets.map((asset) => ({
@@ -676,7 +732,9 @@ export async function createAfLeagueTrade(input: CreateLeagueTradeInput & {
       vetoThresholdPercent: settings.vetoThresholdPercent,
       expiresAt,
       metadata: {
-        ...(input.metadata ?? {}),
+        // `tradeDrops` is never taken from the client's metadata: only the proposer's validated drops.
+        ...Object.fromEntries(Object.entries(input.metadata ?? {}).filter(([k]) => k !== TRADE_DROPS_KEY)),
+        ...(proposerDrops.length ? { [TRADE_DROPS_KEY]: { [proposer.id]: proposerDrops } } : {}),
         participantRosterIds,
         acceptedRosterIds: [],
         multiTeam: participantRosterIds.length > 2,
@@ -869,6 +927,9 @@ export async function createAfLeagueTrade(input: CreateLeagueTradeInput & {
         return uid ? [[uid, d] as const] : []
       }),
     ),
+    multiTeam: participantRosterIds.length >= 3
+      ? { teamCount: participantRosterIds.length, fairnessLabel: serverDecisionResult?.fairness?.label ?? null }
+      : null,
   })
 
   /*
@@ -901,12 +962,60 @@ export async function createAfLeagueTrade(input: CreateLeagueTradeInput & {
   return { id: trade.id }
 }
 
+/**
+ * Refuse a trade that would put a team over the league's roster limit, read against the rosters as they are now
+ * (`tradeRosterLimitCheck`) and credited with the drops each team named (./tradeDrops.ts).
+ *
+ * `actingRosterId` is the team acting (accepting): when IT is over, the refusal is `TradeDropsNeededError`, so its
+ * screen asks it to choose drops. `stillToAccept` are teams that have not accepted yet and will name their own
+ * drops when they do — their overage is not a refusal yet.
+ */
+export function assertTradeFitsRosters(
+  league: Parameters<typeof tradeRosterLimitCheck>[0],
+  rosters: Parameters<typeof tradeRosterLimitCheck>[1],
+  items: ReadonlyArray<{ itemType: string; itemReference: string | null; fromRosterId: string; toRosterId: string }>,
+  actingRosterId?: string,
+  drops: TradeDrops = {},
+  stillToAccept: ReadonlySet<string> = new Set(),
+): void {
+  const over = tradeRosterLimitCheck(league, rosters, items as Parameters<typeof tradeRosterLimitCheck>[2], drops)
+  if (!over) return
+  if (actingRosterId != null && over.overRosterIds.includes(actingRosterId)) {
+    const acting = rosters.find((r) => r.id === actingRosterId)
+    const named = drops[actingRosterId] ?? []
+    throw new TradeDropsNeededError(
+      actingRosterId,
+      over.overBy[actingRosterId] ?? 1,
+      over.limit,
+      tradeDropCandidateIds(actingRosterId, acting?.playerData ?? null, items).filter((id) => !named.includes(id)),
+    )
+  }
+  if (over.overRosterIds.every((id) => stillToAccept.has(id))) return
+  throw new CodedTradeError(
+    'ROSTER_ILLEGAL',
+    `This trade would put a team over the league's roster limit (${over.limit}). That team has to make room first.`,
+  )
+}
+
+/**
+ * A trade made only of a native dynasty league's future picks (`fdp:` refs) — the one kind a dynasty startup may
+ * make before and during its draft (`isStartupPickTradeAllowed`, leagueLifecycleService.ts).
+ */
+export function isNativePicksOnlyTrade(items: ReadonlyArray<{ itemType: string; itemReference?: string | null }>): boolean {
+  return items.length > 0 && items.every((i) => parseInventoryPickId(String(i.itemReference ?? '')) != null)
+}
+
 export async function acceptAfLeagueTrade(input: {
   tradeId: string
   userId: string
   leagueId: string
   /** SERVER-ONLY: Chimmy accepts for this team, which it runs (./chimmyActor.ts). Routes never set it. */
   chimmyForRosterId?: string | null
+  /**
+   * Players the accepting team drops as part of the trade (./tradeDrops.ts). Undefined keeps what it named
+   * before; an array replaces it.
+   */
+  drops?: string[]
 }): Promise<{ status: string }> {
   const trade = await prisma.afLeagueTrade.findFirst({
     where: { id: input.tradeId, leagueId: input.leagueId },
@@ -952,11 +1061,27 @@ export async function acceptAfLeagueTrade(input: {
    */
   const deadline = await resolveTradeDeadlineStatus(league, resolveLeagueTradeSettings(league).tradeDeadlineWeek, {}, { items: trade.items })
   if (deadline.passed) throw new CodedTradeError('TRADE_DEADLINE', tradeDeadlinePassedMessage(deadline))
-
-  const metadata = trade.metadata && typeof trade.metadata === 'object' && !Array.isArray(trade.metadata)
+  const storedMetadata = trade.metadata && typeof trade.metadata === 'object' && !Array.isArray(trade.metadata)
     ? trade.metadata as Record<string, unknown>
     : {}
-  const accepted = new Set(Array.isArray(metadata.acceptedRosterIds) ? metadata.acceptedRosterIds.map(String) : [])
+  const alreadyAccepted = new Set(Array.isArray(storedMetadata.acceptedRosterIds) ? storedMetadata.acceptedRosterIds.map(String) : [])
+  // The accepting team's drops: its own entry only, checked against its roster now.
+  let drops = readTradeDrops(storedMetadata)
+  if (input.drops !== undefined) {
+    const own = normalizeDropIds(input.drops)
+    const refusal = tradeDropsRefusal({ rosterId: acceptingRoster.id, playerData: acceptingRoster.playerData, dropIds: own, items: trade.items })
+    if (refusal) throw new CodedTradeError('INVALID_TRADE_DROPS', refusal)
+    drops = withRosterDrops(drops, acceptingRoster.id, own)
+  }
+  // The roster limit, against the rosters as they are now — not only as they were when the offer was made. A team
+  // still to accept in a multi-team trade names its own drops when it does.
+  const stillToAccept = new Set(participantRosterIds.filter((id) => id !== trade.proposerRosterId && id !== acceptingRoster.id && !alreadyAccepted.has(id)))
+  assertTradeFitsRosters(league, participants, trade.items, acceptingRoster.id, drops, stillToAccept)
+
+  const metadata: Record<string, unknown> = { ...storedMetadata }
+  if (Object.keys(drops).length) metadata[TRADE_DROPS_KEY] = drops
+  else delete metadata[TRADE_DROPS_KEY]
+  const accepted = new Set(alreadyAccepted)
   accepted.add(acceptingRoster.id)
   const requiredAcceptances = participantRosterIds.filter((id) => id !== trade.proposerRosterId)
   if (!requiredAcceptances.every((id) => accepted.has(id))) {
@@ -994,6 +1119,7 @@ export async function acceptAfLeagueTrade(input: {
 
   const life = await assertLifecycleActionAllowed(input.leagueId, 'trade_act', input.userId, {
     isElevatedCommissioner: chimmy ? false : await isElevatedCommissioner(input.leagueId, input.userId),
+    picksOnly: isNativePicksOnlyTrade(trade.items),
   })
   if (!life.ok) throw lifecycleGateThrowable(life.err)
 
@@ -1141,6 +1267,12 @@ export async function finalizeAfLeagueTradeProcessing(input: {
    * rules were waived by the commissioner, so a held free-trade token is not spent.
    */
   commissionerApproved?: boolean
+  /**
+   * The league-vote window ran out without enough vetoes (the sweep in
+   * lib/automation/jobs/trades/processDueScheduledTrades.ts). The trade then goes through on its own, so
+   * no commissioner is needed to finish it. Only ever set by that sweep, never from a request.
+   */
+  vetoWindowElapsed?: boolean
 }): Promise<void> {
   const trade = await prisma.afLeagueTrade.findUniqueOrThrow({
     where: { id: input.tradeId },
@@ -1158,12 +1290,13 @@ export async function finalizeAfLeagueTradeProcessing(input: {
   if (!processable.has(trade.status)) {
     throw new Error('Trade cannot be processed in this state')
   }
-  if (trade.status === 'awaiting_votes') {
+  if (trade.status === 'awaiting_votes' && !input.vetoWindowElapsed) {
     const ok = await isElevatedCommissioner(trade.leagueId, input.actorUserId)
     if (!ok) throw new Error('Commissioner must finalize trades after the veto window')
   }
 
   const league = await prisma.league.findUniqueOrThrow({ where: { id: trade.leagueId } })
+  await assertTradeTeamsSwitched(trade.leagueId, league.platform, participantRosterIds)
   // Survivor: a free-trade token this trade relies on is spent once the trade has executed (below).
   // Read BEFORE the assets move, while the played-player facts still describe the trade. Survivor only.
   const survivorBypass = league.survivorMode
@@ -1233,6 +1366,18 @@ export async function finalizeAfLeagueTradeProcessing(input: {
     metadata: (i.metadata as Record<string, unknown>) ?? {},
   }))
 
+  // The roster limit at execution: a review period or a processing delay can end days after the offer, and the
+  // rosters may have changed since. Refused before anything moves; the trade keeps its status, so it goes through
+  // once the team has made room (a scheduled one is retried by its sweep, which records each refusal).
+  const tradeDrops = readTradeDrops(trade.metadata)
+  assertTradeFitsRosters(
+    league,
+    await prisma.roster.findMany({ where: { id: { in: participantRosterIds }, leagueId: trade.leagueId }, select: { id: true, playerData: true } }),
+    trade.items,
+    undefined,
+    tradeDrops,
+  )
+
   // An unlinked team (a league drafted before draft finalization linked every team) would skip the
   // season-roster move inside the transaction below — the traded player kept scoring for his old team.
   await ensureSeasonRosterLinksBeforeMove(trade.leagueId)
@@ -1273,6 +1418,9 @@ export async function finalizeAfLeagueTradeProcessing(input: {
       assets,
       tradeId: trade.id,
     })
+    // The drops each team named (./tradeDrops.ts), after the assets moved and in the same transaction: a trade
+    // that does not execute never costs anybody a player.
+    const droppedInTrade = await applyTradeDropsInTransaction(tx, { leagueId: trade.leagueId, drops: tradeDrops })
 
     // IMMUTABLE EVIDENCE FOR THE GENERIC PATH. The native redraft route got this first; this side
     // was left explicitly uncovered, with `TradeExecutionSnapshot.genericTradeId` and its relation
@@ -1293,7 +1441,7 @@ export async function finalizeAfLeagueTradeProcessing(input: {
         scheduledProcessAt: trade.scheduledProcessAt?.toISOString() ?? null,
       },
       validations: { rosterTransactionGate: 'ok' },
-      assetSummary: { items: assets.length, assets },
+      assetSummary: { items: assets.length, assets, ...(Object.keys(droppedInTrade).length ? { drops: droppedInTrade } : {}) },
       beforeState,
       salaryEvidence,
       afterState: await captureGenericRosterState(tx, participantRosterIds),
@@ -1371,10 +1519,13 @@ export async function commissionerAfTradeDecision(input: {
   if (trade.status !== 'awaiting_commissioner') throw new Error('Trade is not awaiting commissioner')
 
   if (input.decision === 'reject') {
-    await prisma.afLeagueTrade.update({
-      where: { id: trade.id },
+    // Claimed on the status that was read (as cancel does): a reject that lost a race with settlement
+    // must not write `rejected` over `processed` after the rosters moved.
+    const claimed = await prisma.afLeagueTrade.updateMany({
+      where: { id: trade.id, status: trade.status },
       data: { status: 'rejected', rejectedAt: new Date() },
     })
+    if (claimed.count === 0) throw new Error('Trade changed state before it could be rejected')
     await appendAfTradeStatusHistory({
       tradeId: trade.id,
       fromStatus: trade.status,
@@ -1445,10 +1596,13 @@ export async function rejectAfLeagueTrade(input: {
   if (!isRecv && !isCoOwnerReceiver && !isComm) throw new Error('Only the receiving manager or commissioner can reject')
   isRecv ||= isCoOwnerReceiver
 
-  await prisma.afLeagueTrade.update({
-    where: { id: trade.id },
+  // Claimed on the status that was read (as cancel does): a decline that lost a race with an accept
+  // must not write `rejected` over `processed` after the rosters moved.
+  const claimed = await prisma.afLeagueTrade.updateMany({
+    where: { id: trade.id, status: trade.status },
     data: { status: 'rejected', rejectedAt: new Date() },
   })
+  if (claimed.count === 0) throw new Error('Trade changed state before it could be declined')
   await appendAfTradeStatusHistory({
     tradeId: trade.id,
     fromStatus: trade.status,
@@ -1643,10 +1797,12 @@ export async function castAfTradeVetoVote(input: {
   const needed = vetoVotesNeeded(rule, { teamCount: allRosters, tradingTeams: tradingParties.size })
 
   if (input.vote === 'veto' && vetoCount >= needed) {
-    await prisma.afLeagueTrade.update({
-      where: { id: trade.id },
+    const claimed = await prisma.afLeagueTrade.updateMany({
+      where: { id: trade.id, status: 'awaiting_votes' },
       data: { status: 'vetoed', rejectedAt: new Date() },
     })
+    // Another vote, or the end of the vote window, settled it first.
+    if (claimed.count === 0) return
     await appendAfTradeStatusHistory({
       tradeId: trade.id,
       fromStatus: trade.status,

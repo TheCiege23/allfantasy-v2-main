@@ -84,6 +84,19 @@ beforeEach(() => {
   )
 })
 
+describe('Chimmy sees ESPN offers from the same ledger (2026-11-27)', () => {
+  it('hands an ESPN offer waiting on the user to the evaluator as an espn ref, and drops one past its stated expiry', async () => {
+    m.offers.mockResolvedValue([
+      { provider: 'espn', providerTradeId: 'espn-open', proposedByRosterId: '5', consentedRosterIds: ['5'], expiresAt: new Date(Date.now() + 3_600_000) },
+      { provider: 'espn', providerTradeId: 'espn-lapsed', proposedByRosterId: '5', consentedRosterIds: ['5'], expiresAt: new Date(Date.now() - 60_000) },
+    ])
+    await buildPendingTradeDecisionContext('L', 'me')
+    const refs = m.evaluate.mock.calls.map((c) => c[0].ref)
+    expect(refs).toContainEqual({ kind: 'provider', provider: 'espn', providerTradeId: 'espn-open' })
+    expect(refs).not.toContainEqual(expect.objectContaining({ providerTradeId: 'espn-lapsed' }))
+  })
+})
+
 describe('Chimmy sees native and Sleeper offers', () => {
   it('reads native offers where one of the user\'s rosters is the receiver', async () => {
     await buildPendingTradeDecisionContext('L', 'me')
@@ -98,7 +111,7 @@ describe('Chimmy sees native and Sleeper offers', () => {
 
   it('reads Sleeper offers on the unpadded provider id and keeps only the ones that need the user', async () => {
     const out = (await buildPendingTradeDecisionContext('L', 'me'))!
-    expect(m.offers.mock.calls[0]![0].where).toEqual({ leagueId: 'L', provider: 'sleeper', status: 'pending', rosterIds: { has: '3' } })
+    expect(m.offers.mock.calls[0]![0].where).toEqual({ leagueId: 'L', provider: { in: ['sleeper', 'espn'] }, status: 'pending', rosterIds: { has: '3' } })
     expect(out).toContain('Sleeper offer sl-needs-me from Sleeper Sharks')
     expect(out).not.toContain('sl-i-sent')
     expect(out).not.toContain('sl-i-agreed')
@@ -148,6 +161,30 @@ describe('Chimmy sees native and Sleeper offers', () => {
     const out = (await buildPendingTradeDecisionContext('L', 'me'))!
     expect(out).toContain("- AllFantasy offer from Rival Ray. Expires 2026-11-20T00:00:00.000Z. Answer it in AllFantasy's Trade Center.")
     expect(out).toContain('Grade: NOT AVAILABLE — Trade gone. Do not grade it yourself.')
+  })
+
+  /*
+   * A native 3, 4 or 5 team offer (2026-12-03). The evaluator grades two sides and refuses it; Chimmy now reports
+   * every team's grade from the offer's own receipt (the letters the offer card shows), never only the asker's.
+   */
+  it('a multi-team offer: every team’s letter and the fairness read, and the letters go to the answer check', async () => {
+    m.offers.mockResolvedValue([])
+    m.evaluate.mockResolvedValue({ ok: false, refusal: { code: 'multi_team', reason: 'This is a 3-team trade; trades are graded between two teams.', missingAssets: [] } })
+    const names: Record<string, string> = { 'R-me': 'My Team', 'R-b': 'Bee Team', 'R-c': 'Cee Team' }
+    const onGrade = vi.fn()
+    const out = (await buildPendingTradeDecisionContext('L', 'me', {
+      onGrade,
+      multiTeamReceipt: async () => ({ teams: [{ rosterId: 'R-me', letter: 'B' }, { rosterId: 'R-b', letter: 'C' }, { rosterId: 'R-c', letter: null }], fairnessLabel: 'Favors 1 team' }),
+      viewerRosterIds: async () => ['R-me'],
+      resolveWorld: async () => ({
+        rosters: Object.keys(names).map((rosterId) => ({ rosterId, teamId: `t-${rosterId}` })),
+        teams: Object.entries(names).map(([rosterId, displayName]) => ({ teamId: `t-${rosterId}`, displayName, ownerName: displayName })),
+      }) as never,
+    }))!
+    expect(out).toContain('you (My Team) B, Bee Team C, Cee Team no letter')
+    expect(out).toContain('Across all 3 teams: Favors 1 team.')
+    expect(out).not.toContain('NOT AVAILABLE')
+    expect(onGrade).toHaveBeenCalledWith(expect.objectContaining({ letters: ['B', 'C'] }))
   })
 
   it('points Chimmy at the counter tool only for an offer where the user receives less', async () => {

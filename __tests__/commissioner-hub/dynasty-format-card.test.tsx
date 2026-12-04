@@ -40,6 +40,11 @@ describe('dynastyFormatCard', () => {
       '/league/L%201?view=settings&settingsPanel=draft',
       '/league/L%201?view=settings&settingsPanel=trades',
       '#ch-rollover',
+      // The dynasty tools (2026-12-01): supplemental and dispersal drafts, the Dynasty War Room, league health.
+      '/league/L%201/supplemental-draft/setup',
+      '/league/L%201/dispersal-draft/setup',
+      '/league/L%201?view=war_room',
+      '#ch-health',
     ])
     expect(card.href).toBe('/league/L%201?view=settings&settingsPanel=format')
     expect(card.rookieRounds).toBe(4)
@@ -48,7 +53,8 @@ describe('dynastyFormatCard', () => {
   it('never invents a value: an unsaved league shows an honest empty state and no rows', () => {
     const card = dynastyFormatCard('L1', none)
     expect(card.facts).toEqual([])
-    expect(card.links).toEqual([])
+    // No settings links without saved settings; only the dynasty tools, which need none.
+    expect(card.links!.map((l) => l.key)).toEqual(['supplemental', 'dispersal', 'war_room', 'health'])
     expect(card.rookieRounds).toBeUndefined()
     expect(card.detail).toMatch(/No dynasty settings are saved/)
   })
@@ -56,7 +62,7 @@ describe('dynastyFormatCard', () => {
   it('links the rollover only while one is due', () => {
     const started = dynastyFormatCard('L1', { ...none, rollover: { state: 'started', season: 2027 } })
     expect(started.facts!.map((f) => f.value)).toEqual(['Done · 2027 is under way'])
-    expect(started.links).toEqual([])
+    expect(started.links!.map((l) => l.key)).not.toContain('rollover')
   })
 
   it('writes Spanish without the word waiver', () => {

@@ -31,6 +31,12 @@ import { loadAnnualC2CPickPool } from './annualC2CPickEligibility'
 import { filterCandidatesForPlayerPool } from '@/lib/live-draft-engine/serverRookieStatus'
 import { guardCandidates, loadStarterGuard } from '@/lib/live-draft-engine/autopickStarterGuard'
 import { loadLeagueRosteredPlayers, rosteredHolder } from '@/lib/live-draft-engine/rosteredPlayerGuard'
+import { playerPoolForRound, startupTaxiRoundsForDraft } from '@/lib/taxi/startupTaxiRounds'
+
+/** A devy / C2C config that is switched on: its college rounds, not taxi rounds, own the end of the draft. */
+function collegeRoundsOn(config: unknown): boolean {
+  return Boolean(config && typeof config === 'object' && (config as { enabled?: unknown }).enabled === true)
+}
 
 export type AutopickFallbackPoolEntry = {
   playerName: string
@@ -51,6 +57,7 @@ export type AutopickDraftContext = {
     rounds: number
     teamCount: number
     thirdRoundReversal: boolean
+    reversalRound?: number | null
     sportType: string | null
     /** `live` | `mock` — from DraftSession.sessionKind */
     sessionKind: string
@@ -270,7 +277,7 @@ export async function loadAutopickDraftContextForOnClock(
     picks: progressPicks,
     teamCount,
     draftType: draftSession.draftType as 'snake' | 'linear' | 'auction',
-    thirdRoundReversal: draftSession.thirdRoundReversal,
+    thirdRoundReversal: draftSession.thirdRoundReversal, reversalRound: draftSession.reversalRound ?? null,
     slotOrder,
   })
   if (!current) return null
@@ -296,7 +303,7 @@ export async function loadAutopickDraftContextForOnClock(
 
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { sport: true, leagueVariant: true, isDynasty: true, settings: true },
+    select: { sport: true, leagueVariant: true, isDynasty: true, settings: true, leagueType: true, taxiSlots: true },
   })
   const sport = String(league?.sport ?? draftSession.sportType ?? 'NFL').toUpperCase()
   const isDynasty = Boolean(league?.isDynasty)
@@ -317,9 +324,23 @@ export async function loadAutopickDraftContextForOnClock(
       nbaSurvivorPlayerIdMatches(roster, candidate.playerName, candidate.playerId),
     )
   }
+  /*
+   * A taxi round is rookies-only (lib/taxi/startupTaxiRounds.ts). Pick validation refuses a non-eligible `auto` pick
+   * there, and a refused autopick retries the same player and stalls the clock — so the candidates are filtered by
+   * the round's pool, not the draft's.
+   */
+  const taxiRounds = startupTaxiRoundsForDraft({
+    settings: league?.settings,
+    leagueType: league?.leagueType,
+    isDynasty: league?.isDynasty,
+    taxiSlots: league?.taxiSlots,
+    draftModeLabel: draftSession.draftModeLabel,
+    rounds: draftSession.rounds,
+    collegeRoundsEnabled: collegeRoundsOn(draftSession.devyConfig) || collegeRoundsOn(draftSession.c2cConfig),
+  })
   const fallbackPool = await filterCandidatesForPlayerPool(
     leagueId,
-    annualCombined ? 'all' : draftSession.playerPool,
+    annualCombined ? 'all' : playerPoolForRound(draftSession.playerPool, current.round, taxiRounds),
     fallbackPoolRaw.filter((entry) => {
       if (!entry.playerName || !entry.position) return false
       if (draftedNames.has(normalizeName(entry.playerName))) return false
@@ -357,7 +378,7 @@ export async function loadAutopickDraftContextForOnClock(
       draftType: draftSession.draftType,
       rounds: draftSession.rounds,
       teamCount: draftSession.teamCount,
-      thirdRoundReversal: draftSession.thirdRoundReversal,
+      thirdRoundReversal: draftSession.thirdRoundReversal, reversalRound: draftSession?.reversalRound ?? null,
       sportType: draftSession.sportType,
       sessionKind: String(draftSession.sessionKind ?? 'live'),
       picks: draftSession.picks.map((p) => ({
@@ -397,7 +418,7 @@ export async function resolveBestAvailableAutopickCandidate(
     if (!session || session.status !== 'in_progress' || session.draftType !== 'snake' || session.rounds !== season.config.rosterSize) return null
     const order = session.slotOrder as Array<{ slot: number; rosterId: string; displayName: string }>
     if (!Array.isArray(order) || order.length !== season.rosterIds.length || order.some((s, i) => s.slot !== i + 1 || s.rosterId !== season.rosterIds[i]) || (Array.isArray(session.tradedPicks) && session.tradedPicks.length > 0)) return null
-    const current = resolveCurrentOnTheClock({ totalPicks: session.rounds * session.teamCount, picks: session.picks, teamCount: session.teamCount, draftType: 'snake', thirdRoundReversal: false, slotOrder: order })
+    const current = resolveCurrentOnTheClock({ totalPicks: session.rounds * session.teamCount, picks: session.picks, teamCount: session.teamCount, draftType: 'snake', thirdRoundReversal: false, reversalRound: null, slotOrder: order })
     if (current?.rosterId !== onClockRosterId) return null
     if (await prepareSeasonDraftPool(leagueId)) return null
     const pool = await loadSeasonDraftPlayers(leagueId, season.config.sport)

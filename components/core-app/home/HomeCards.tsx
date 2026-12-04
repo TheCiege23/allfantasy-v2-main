@@ -11,13 +11,14 @@ import { rankDecisions } from '@/lib/core-app/decisionQueue'
 import type { HomeCardOrder } from '@/lib/core-app/homeCardOrder'
 import { hiddenHomeCards, type HomeSectionId } from '@/lib/core-app/homeSections'
 import { homePrefetchTargets } from '@/lib/core-app/homePrefetchTargets'
-import { HomeCustomizeLink, HomeMoreDetail, HomeReadFailure, HomeScopeEmpty, HomeScopeNote } from '@/components/core-app/home/HomePanels'
+import { HomeCustomizeLink, HomeReadFailure, HomeScopeEmpty, HomeScopeNote } from '@/components/core-app/home/HomePanels'
+import { HomeAround, HomeGlance } from '@/components/core-app/home/HomeGlance'
+import { buildHomeGlance } from '@/lib/core-app/homeGlance'
 import Dashboard3A, {
   Dash3ACareer,
   Dash3AChimmy,
   Dash3AExposure,
   Dash3AFollowing,
-  Dash3ALeagues,
   Dash3AMatchups,
   Dash3APortfolioChart,
   Dash3AReceipts,
@@ -38,7 +39,6 @@ import type { CoreDepthAccess } from '@/lib/core-app/coreDepthAccess'
 import type { StreakSummary } from '@/lib/core-app/dailyStreak'
 import type { PortfolioSummaryMeta } from '@/lib/core-app/homePortfolioSummary'
 import { platformCountsOf } from '@/components/core-app/screens/dash3aPortfolio'
-import { HomeHeadline, type HeadlineChip } from '@/components/core-app/home/HomeHeadline'
 import { HomeSeasonPulse } from '@/components/core-app/home/HomeSeasonPulse'
 import { HomeCommishCard } from '@/components/core-app/home/HomeCommishCard'
 import { buildSeasonPulse, foldInjuredStarters, type PulseLeague } from '@/lib/core-app/homeGuide'
@@ -102,6 +102,11 @@ export type HomeLoads = {
   rivals: Promise<ComponentProps<typeof Dash3ARivals>['rivals']>
   following: Promise<ComponentProps<typeof Dash3AFollowing>['following']>
   receipts: Promise<ComponentProps<typeof Dash3AReceipts>['receipts']>
+  /**
+   * The /core/decisions lock (AF Pro, AF Supreme — `decision_history`) for the Receipts card's link to
+   * the full log (2026-11-28). Absent or null: the plain link; the screen still draws its own lock.
+   */
+  decisionLogDepth?: Promise<CoreDepthAccess | null>
   routine: Promise<ComponentProps<typeof Dash3ARoutine>['routine']>
   userOs: Promise<{
     snapshot: ComponentProps<typeof DashUserOs>['snapshot']
@@ -367,71 +372,35 @@ async function TriageCard({ dash34, playerDepth, now }: { dash34: HomeLoads['das
   )
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000
-
 /**
- * The headline (2026-11-12): what the page is, how many things need you, and the breakdown — said once.
- * See HomeHeadline.tsx for why it replaced four separate counts of the same queue.
+ * The top of the home (owner, 2026-12-03, the approved v1 mockup): how many leagues need you, one
+ * button for the first of them, and every league in "Needs you" and "All set" — uncapped. Built from
+ * `allLeagues`, every league in scope (lib/core-app/homeGlance.ts). It replaced the 2026-11-12 headline
+ * and its chips, and the five-league card further down.
+ *
+ * ⚠ IT CARRIES THE "COULD NOT READ YOUR LEAGUES" PANEL NOW. That panel used to come from the decision
+ * queue, the first card on the page; the queue moved behind "Around your leagues", so without this the
+ * top of a failed home would say nothing at all — or worse, "Every league is set".
  */
-async function HeadlineCard({
+async function GlanceCard({
   loads,
-  now,
   scope,
   showStreak,
-  injuryReportOn,
 }: {
   loads: HomeLoads
-  now: Date
   scope: HomeScopeInfo
   showStreak: boolean
-  injuryReportOn: boolean
 }) {
-  const [data, raw, recent, streak, commish] = await Promise.all([
+  const [data, streak] = await Promise.all([
     loads.dash34.catch(() => null),
-    loads.issues.catch(() => null),
-    loads.trades.catch(() => null),
     showStreak ? loads.streak.catch(() => null) : Promise.resolve(null),
-    (loads.commish ?? Promise.resolve(null)).catch(() => null),
   ])
-  const chips: HeadlineChip[] = []
-  let openCount: number | null = null
-  if (data) {
-    if (raw) openCount = foldInjuredStarters(raw, injuryReportOn && injuryReportRenders(data)).length
-    const leagues = data.allLeagues ?? data.leagues ?? []
-    const needs = leagues.filter((l) => (l.emptyStarters ?? 0) > 0 || (l.hurtStarters ?? 0) > 0)
-    chips.push({
-      key: 'lineups',
-      count: needs.length,
-      href: needs[0] ? `/core/my-team?league=${encodeURIComponent(needs[0].id)}` : '/core/my-team',
-    })
-    const flagged = ((data.book ?? []) as unknown as TriageBookRow[]).filter((p) => p.tone === 'bad' && p.startingIn > 0).length
-    chips.push({ key: 'injuries', count: flagged, href: flagged > 0 ? '#af-home-triage' : '/my-players' })
-  }
-  if (Array.isArray(recent)) {
-    const n = recent.filter((t) => {
-      const at = new Date(t.acceptedAt).getTime()
-      return Number.isFinite(at) && now.getTime() - at <= DAY_MS
-    }).length
-    chips.push({ key: 'trades', count: n, href: '/core/trades' })
-  }
-  if (commish && commish.runCount > 0) {
-    chips.push({ key: 'run', count: commish.queue.length, href: '/core/commissioner' })
-  }
+  if (!data) return <HomeReadFailure />
   return (
-    <HomeHeadline
-      /*
-       * ⚠ NO WEEK LABEL, AND THE SCOPE'S COUNT (measured on a real account, 2026-11-12). The summary's
-       * `weekLabel` names the next game in ANY sport played, so a mostly-NFL portfolio read "NHL WK 7"
-       * (the top bar already carries it), and `connectedLeagueCount` counts past seasons too — it said
-       * 574 for a person with 82 leagues. `scope.count` is the number the rail and switcher show.
-       */
-      weekLabel={null}
+    <HomeGlance
+      glance={buildHomeGlance(data.allLeagues ?? data.leagues ?? [])}
       leagueCount={scope.count}
-      openCount={openCount}
-      chips={chips}
       streakDays={streak?.current ?? null}
-      // A reader who has only just started gets the page explained in a sentence; after that, a line.
-      firstVisit={!streak || streak.best < 3}
     />
   )
 }
@@ -577,21 +546,9 @@ async function FollowingCardSlot({ following }: { following: HomeLoads['followin
   return <Dash3AFollowing following={await following} />
 }
 
-async function ReceiptsCardSlot({ receipts }: { receipts: HomeLoads['receipts'] }) {
-  return <Dash3AReceipts receipts={await receipts} />
-}
-
-async function LeaguesCard({ dash34, leagueStamp }: { dash34: HomeLoads['dash34'] } & LeagueStamp) {
-  const data = await dash34
-  if (!data) return null
-  return (
-    <Dash3ALeagues
-      leagues={data.leagues ?? []}
-      allLeagues={data.allLeagues}
-      totalLeagues={data.totalLeagues ?? null}
-      freshness={<Stamps stamps={[leagueStamp]} />}
-    />
-  )
+async function ReceiptsCardSlot({ receipts, decisionLogDepth }: { receipts: HomeLoads['receipts']; decisionLogDepth?: HomeLoads['decisionLogDepth'] }) {
+  const [data, depth] = await Promise.all([receipts, (decisionLogDepth ?? Promise.resolve(null)).catch(() => null)])
+  return <Dash3AReceipts receipts={data} fullLog={depth ? { unlocked: depth.unlocked, planName: depth.planName } : null} />
 }
 
 async function CoverageCard({ dash34 }: { dash34: HomeLoads['dash34'] }) {
@@ -617,7 +574,9 @@ export function CoreHomeCards({
   order,
   prefetch,
   lead,
+  upgrade,
   hiddenSections,
+  pinnedSections,
   tradeLeagues,
   viewerId,
 }: {
@@ -645,6 +604,16 @@ export function CoreHomeCards({
    */
   lead?: ReactNode
   /**
+   * The ONE upgrade ask (HomeUpgradeAsk), under the league lists — or nothing, for a viewer with a plan
+   * or whose plan could not be read. It replaced the sale and launch strips stacked above everything.
+   */
+  upgrade?: ReactNode
+  /**
+   * Sections the viewer pinned in Settings → Home page (lib/core-app/homeSections.ts). Their cards stay
+   * on top, under the league lists, instead of behind "Around your leagues".
+   */
+  pinnedSections?: ReadonlySet<HomeSectionId>
+  /**
    * Sections the viewer switched off in Settings → Home page (lib/core-app/homeSections.ts). Their
    * cards are not rendered at all — not drawn and collapsed — so they also stream nothing.
    */
@@ -658,6 +627,9 @@ export function CoreHomeCards({
 }) {
   const hidden = hiddenSections ? hiddenHomeCards(hiddenSections) : null
   const isHidden = (name: string) => hidden?.has(name) ?? false
+  // `hiddenHomeCards` maps any set of sections to its cards; here, the pinned ones.
+  const pinned = pinnedSections ? hiddenHomeCards(pinnedSections) : null
+  const isPinned = (name: string) => !isHidden(name) && (pinned?.has(name) ?? false)
   const card = (name: HomeCardName, content: ReactNode, placeholderHeight?: number) => {
     if (isHidden(name)) return null
     return (
@@ -714,6 +686,108 @@ export function CoreHomeCards({
     schedule: card('schedule', <ScheduleCard schedule={loads.schedule} syncLabel={syncLabel} />),
   }
 
+  /*
+   * Every card below the league lists, in page order. A pinned one is drawn on top instead of in the fold.
+   */
+  const slots: ComponentProps<typeof Dashboard3A>['slots'] = {
+    routine: card('routine', <RoutineCard routine={loads.routine} />, 150),
+    // Rendered at the top of the fold instead — `order.main` leaves it out.
+    issues: null,
+    matchups: card(
+      'matchups',
+      <MatchupsCard dash34={loads.dash34} week={loads.week} winProb={loads.winProb} now={now} />,
+      160,
+    ),
+    chimmy: card('chimmy', <ChimmyCard dash34={loads.dash34} issues={loads.issues} />, 140),
+    career: card('career', <CareerCard career={loads.career} leagueStamp={leagueStamp} />, 150),
+    rivals: card('rivals', <RivalsCard rivals={loads.rivals} leagueStamp={leagueStamp} />, 150),
+    portfolioChart: card(
+      'portfolio-chart',
+      <PortfolioChartCard dash34={loads.dash34} leagueStamp={leagueStamp} scope={scope} />,
+      200,
+    ),
+    exposure: card('exposure', <ExposureCard exposure={loads.exposure} leagueStamp={leagueStamp} />, 180),
+    following: card('following', <FollowingCardSlot following={loads.following} />),
+    receipts: card('receipts', <ReceiptsCardSlot receipts={loads.receipts} decisionLogDepth={loads.decisionLogDepth} />),
+    // The league lists at the top of the home replaced this card (2026-12-03).
+    leagues: null,
+  }
+  // The slot keys are camelCase where the card names are not.
+  const slotName = (key: string) => (key === 'portfolioChart' ? 'portfolio-chart' : key)
+  const inFold = <T extends string>(keys: T[]) => shown(keys).filter((k) => !isPinned(slotName(k)))
+  const dashOrder = { main: inFold(order.main), side: inFold(order.side), stack: inFold(order.stack) }
+  const slotOf = (k: string) => (slots as Record<string, ReactNode>)[k] ?? null
+  // The portfolio chart has a fixed place in 3a rather than a place in the order; it can be pinned too.
+  const dashKeys = [...new Set<string>([...order.main, ...order.side, ...order.stack, 'portfolioChart'])]
+  const pinnedKeys = dashKeys.filter((k) => isPinned(slotName(k)) && slotOf(k))
+  const pinnedDash = pinnedKeys.map((k) => slotOf(k))
+  // ⚠ The fold's 3a gets a copy with the pinned slots emptied — the same card must never render twice.
+  const foldSlots = { ...slots, ...Object.fromEntries(pinnedKeys.map((k) => [k, null])) } as typeof slots
+  const dashHasCards = [...dashOrder.main, ...dashOrder.side, ...dashOrder.stack, 'portfolioChart'].some((k) => (foldSlots as Record<string, ReactNode>)[k])
+
+  const ordered: Array<[string, ReactNode]> = [
+    [
+      'issues',
+      card(
+        'issues',
+        <DecisionsCard
+          dash34={loads.dash34}
+          issues={loads.issues}
+          trades={loads.trades}
+          now={now}
+          scope={scope}
+          rostersStamp={leagueStamp}
+          prefetch={prefetch}
+          injuryReportOn={!isHidden('triage')}
+        />,
+        220,
+      ),
+    ],
+    ...shown(order.bands).map((name) => [name, bands[name]] as [string, ReactNode]),
+    // The leagues you run — tasks, so first of the guide cards.
+    ['commish', card('commish', <CommishCard commish={loads.commish} />)],
+    /*
+     * 3a, mounted inside the fold. It ships its own rail/nav/topbar for the standalone render it was
+     * built for; af-core-shell.css suppresses that chrome under .af-content. Its cards arrive through slots.
+     */
+    [
+      'dashboard',
+      dashHasCards ? (
+        <Dashboard3A
+          key="dashboard"
+          planName={planName}
+          commissionerCount={commissionerCount}
+          nowLabel={syncLabel}
+          order={dashOrder}
+          slots={foldSlots}
+        />
+      ) : null,
+    ],
+    ['season-pulse', card('season-pulse', <SeasonPulseCard standings={loads.standings} />)],
+    // The teaching cards (2026-11-12): when things happen on each platform, and what each format means.
+    ['calendar', card('calendar', <CalendarCard calendar={loads.calendar} dash34={loads.dash34} />)],
+    ['formats', card('formats', <FormatsCard formats={loads.formats} />)],
+    /*
+     * The league trade evaluator, folded to one row (owner, 2026-11-06). A Settings switch, off by
+     * default, and never part of the per-viewer card ORDER — so no `data-home-card`.
+     */
+    [
+      'trade-evaluator',
+      isHidden('trade-evaluator') ? null : (
+        <CoreCardBoundary key="trade-evaluator" card="trade-evaluator" resetKey={resetKey}>
+          <Suspense fallback={null}><HomeTradeEvaluatorCard leagues={tradeLeagues ?? []} viewerId={viewerId} /></Suspense>
+        </CoreCardBoundary>
+      ),
+    ],
+    // The coverage disclosure, last, where a footnote belongs.
+    ['coverage', card('coverage', <CoverageCard dash34={loads.dash34} />)],
+  ]
+  const topCards: ReactNode[] = []
+  const foldCards: ReactNode[] = []
+  for (const [name, node] of ordered) if (node) (isPinned(name) ? topCards : foldCards).push(node)
+  // Pinned dashboard cards sit after the other pinned cards, in the dashboard's own order.
+  topCards.push(...pinnedDash)
+
   return (
     <HomeActivity>
       {scope.scoped ? <ScopeNote scope={scope} /> : null}
@@ -734,116 +808,30 @@ export function CoreHomeCards({
             </CoreCardBoundary>
           ) : null}
           {/*
-            The five most urgent decisions lead the home — the user's instruction (2026-09-16),
-            ahead of the news bands, because a decision is what the reader can act on. It replaced
-            the "Outstanding issues" section inside the dashboard below; see DecisionQueue.
+            The top of the home (owner, 2026-12-03, the approved v1 mockup): the headline, one button,
+            and every league in "Needs you" and "All set". It replaced the 2026-11-12 headline, whose
+            streak pill it keeps — turning the streak section off drops only the pill.
           */}
-          {/*
-            The headline (2026-11-12) leads in place of the daily streak strip (founder, 2026-10-08):
-            the page explained, the open count said once, and the streak — kept on, per the founder —
-            as a pill inside it. Turning the streak section off drops only the pill; the headline is
-            the page's own title, not a section.
-          */}
-          {card(
-            'headline',
-            <HeadlineCard
-              loads={loads}
-              now={now}
-              scope={scope}
-              showStreak={!isHidden('streak')}
-              injuryReportOn={!isHidden('triage')}
-            />,
-            150,
-          )}
-          {card(
-            'issues',
-            <DecisionsCard
-              dash34={loads.dash34}
-              issues={loads.issues}
-              trades={loads.trades}
-              now={now}
-              scope={scope}
-              rostersStamp={leagueStamp}
-              prefetch={prefetch}
-              injuryReportOn={!isHidden('triage')}
-            />,
-            220,
-          )}
+          {card('headline', <GlanceCard loads={loads} scope={scope} showStreak={!isHidden('streak')} />, 260)}
 
-          {shown(order.bands).map((name) => bands[name])}
+          {/* One upgrade ask, or none (HomeUpgradeAsk.tsx). No `data-home-card`: it is not part of the card ORDER. */}
+          {upgrade ? (
+            <CoreCardBoundary card="upgrade" resetKey={resetKey}>
+              <Suspense fallback={null}>{upgrade}</Suspense>
+            </CoreCardBoundary>
+          ) : null}
 
-          {/* The guide card (2026-11-12): the leagues you run — tasks, so it stays on top. */}
-          {card('commish', <CommishCard commish={loads.commish} />)}
+          {/* Cards the viewer pinned in Settings → Home page stay on top, in page order. */}
+          {topCards}
 
           {/*
-            3a mounted as the screen BODY. It ships its own rail/nav/topbar
-            for the standalone render it was built for; af-core-shell.css
-            suppresses that chrome under .af-content so the shell's own
-            rail, nav and topbar stand alone. Its cards arrive through slots.
+            "Around your leagues" (owner, 2026-12-03): every other card, unchanged, one tap away —
+            the decision queue, the news bands, the leagues you run, the dashboard, and what used to
+            be the "More detail" fold. Each keeps its own boundary, card name and Settings switch, and
+            a closed <details> still renders its children, so nothing streams differently. Not drawn
+            when every card in it is pinned or switched off.
           */}
-          <Dashboard3A
-            planName={planName}
-            commissionerCount={commissionerCount}
-            nowLabel={syncLabel}
-            order={{ main: shown(order.main), side: shown(order.side), stack: shown(order.stack) }}
-            slots={{
-              routine: card('routine', <RoutineCard routine={loads.routine} />, 150),
-              // Rendered at the top of the home instead — `order.main` leaves it out.
-              issues: null,
-              matchups: card(
-                'matchups',
-                <MatchupsCard dash34={loads.dash34} week={loads.week} winProb={loads.winProb} now={now} />,
-                160,
-              ),
-              chimmy: card('chimmy', <ChimmyCard dash34={loads.dash34} issues={loads.issues} />, 140),
-              career: card('career', <CareerCard career={loads.career} leagueStamp={leagueStamp} />, 150),
-              rivals: card('rivals', <RivalsCard rivals={loads.rivals} leagueStamp={leagueStamp} />, 150),
-              portfolioChart: card(
-                'portfolio-chart',
-                <PortfolioChartCard dash34={loads.dash34} leagueStamp={leagueStamp} scope={scope} />,
-                200,
-              ),
-              exposure: card('exposure', <ExposureCard exposure={loads.exposure} leagueStamp={leagueStamp} />, 180),
-              following: card('following', <FollowingCardSlot following={loads.following} />),
-              receipts: card('receipts', <ReceiptsCardSlot receipts={loads.receipts} />),
-              leagues: card('leagues', <LeaguesCard dash34={loads.dash34} leagueStamp={leagueStamp} />, 180),
-            }}
-          />
-          {/*
-            "More detail" (2026-11-20, owner: "the core site is confusing"). The home's job is what
-            needs you today — the headline, the decision queue, the news bands, the leagues you run and
-            the dashboard stay on top. Everything here is background or a tool, so it moved, unchanged,
-            into the ONE shared fold (components/core-app/MoreDetail.tsx): where you stand this season,
-            the platform calendar and format guide (teaching cards), the folded trade evaluator, and
-            the coverage disclosure. Each keeps its own boundary, card name and Settings switch; a
-            closed <details> still renders its children, so nothing streams differently. The fold is
-            not drawn when every card in it is switched off.
-          */}
-          {['season-pulse', 'calendar', 'formats', 'trade-evaluator', 'coverage'].every(isHidden) ? null : (
-            <HomeMoreDetail>
-              {card('season-pulse', <SeasonPulseCard standings={loads.standings} />)}
-              {/* The teaching cards (2026-11-12): when things happen on each platform, and what each format means. */}
-              {card('calendar', <CalendarCard calendar={loads.calendar} dash34={loads.dash34} />)}
-              {card('formats', <FormatsCard formats={loads.formats} />)}
-              {/*
-                The league trade evaluator, folded to one row (owner, 2026-11-06); it opens into the
-                Trades hub's own picker and builder, or the open-market grade with no trade league. A
-                Settings → Home page switch since 2026-11-12, off by default (lib/core-app/homeSections.ts).
-                Still no `data-home-card`: it was never part of the per-viewer card ORDER.
-              */}
-              {isHidden('trade-evaluator') ? null : (
-                <CoreCardBoundary card="trade-evaluator" resetKey={resetKey}>
-                  <Suspense fallback={null}><HomeTradeEvaluatorCard leagues={tradeLeagues ?? []} viewerId={viewerId} /></Suspense>
-                </CoreCardBoundary>
-              )}
-              {/*
-                The coverage disclosure, at the foot where a footnote belongs. It used to sit third on
-                the page: leading with everything we cannot see sets the tone to apology before the
-                reader has seen anything the product does know.
-              */}
-              {card('coverage', <CoverageCard dash34={loads.dash34} />)}
-            </HomeMoreDetail>
-          )}
+          {foldCards.length > 0 ? <HomeAround>{foldCards}</HomeAround> : null}
           {/*
             The way to a quieter home, from the home itself — a user found it "way too much
             information" (2026-10-24). Names how many sections are off so a hidden card is never a

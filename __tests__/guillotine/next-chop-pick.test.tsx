@@ -32,9 +32,12 @@ vi.mock('@/lib/guillotine/rosterDisplayNames', () => ({
   resolveRosterDisplayNames: vi.fn(async (_l: string, ids: string[]) => new Map(ids.map((id) => [id, `Team ${id.toUpperCase()}`]))),
 }))
 
-import { latestPicks, nextChopLeaderboard, openPickWeek, type NextChopPick } from '@/lib/guillotine/nextChopPick'
+import { ghostLeagueStandings, latestPicks, nextChopLeaderboard, openPickWeek, type NextChopPick } from '@/lib/guillotine/nextChopPick'
 import { loadNextChopPickState, saveNextChopPick } from '@/lib/guillotine/nextChopPickStore'
 import { GuillotineNextChopPick } from '@/components/guillotine/GuillotineNextChopPick'
+import { GuillotineGhostLeague } from '@/components/guillotine/GuillotineGhostLeague'
+import { GuillySurvivalBoard } from '@/components/guillotine/GuillySurvivalBoard'
+import { boardFromNativeSummary } from '@/lib/guillotine/survivalBoardModel'
 
 const pick = (pickerRosterId: string, week: number, pickedRosterId: string, at = '2026-11-01T00:00:00Z'): NextChopPick => ({ pickerRosterId, week, pickedRosterId, at })
 
@@ -114,13 +117,15 @@ describe('the page', () => {
   it('a chopped manager picks and locks it in; the saved pick shows', async () => {
     const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ ok: true, nextChopPick: state({ myPick: 'd' }) }) }))
     vi.stubGlobal('fetch', fetchMock)
-    render(<GuillotineNextChopPick leagueId="L1" state={state()} />)
+    const onSaved = vi.fn()
+    render(<GuillotineNextChopPick leagueId="L1" state={state()} onSaved={onSaved} />)
     expect(screen.getByTestId('guillotine-next-chop-last').textContent).toContain('Week 4: you picked Team B — called it.')
     fireEvent.change(screen.getByTestId('guillotine-next-chop-select'), { target: { value: 'd' } })
     fireEvent.click(screen.getByTestId('guillotine-next-chop-save'))
     await waitFor(() => expect(screen.getByTestId('guillotine-next-chop-mine').textContent).toBe('Your pick: Team D'))
     expect(JSON.parse(String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body))).toEqual({ action: 'next_chop_pick', week: 6, rosterId: 'd' })
-    expect(screen.getByTestId('guillotine-next-chop-row-a').textContent).toContain('You · Team A')
+    // The Chop page hears about it, so the Ghost league card under the graveyard shows the new pick too.
+    expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ myPick: 'd' }))
     vi.unstubAllGlobals()
   })
 
@@ -133,12 +138,105 @@ describe('the page', () => {
     vi.unstubAllGlobals()
   })
 
-  it('a survivor sees the leaderboard only; with nobody playing yet, the section is not shown at all', () => {
-    const { unmount } = render(<GuillotineNextChopPick leagueId="L1" state={state({ canPick: false })} />)
-    expect(screen.queryByTestId('guillotine-next-chop-select')).toBeNull()
-    expect(screen.getByTestId('guillotine-next-chop-board')).toBeTruthy()
-    unmount()
-    render(<GuillotineNextChopPick leagueId="L1" state={state({ canPick: false, leaderboard: [] })} />)
+  it('a survivor gets no pick card: the leaderboard is the Ghost league card, under the graveyard', () => {
+    render(<GuillotineNextChopPick leagueId="L1" state={state({ canPick: false })} />)
     expect(screen.queryByTestId('guillotine-next-chop-pick')).toBeNull()
+    expect(screen.queryByTestId('guillotine-next-chop-select')).toBeNull()
+  })
+})
+
+describe('the Ghost league', () => {
+  const chopped = new Map([['a', 3], ['b', 4], ['c', 5], ['d', 6]])
+
+  it('🛑 streaks: chops called in a row, and the best run this season', () => {
+    // x calls 4, 5 and 6; y calls 4, misses 5, calls 6.
+    const rows = ghostLeagueStandings([pick('x', 4, 'b'), pick('x', 5, 'c'), pick('x', 6, 'd'), pick('y', 4, 'b'), pick('y', 5, 'd'), pick('y', 6, 'd')], chopped)
+    expect(rows.map((r) => [r.rosterId, r.correct, r.settled, r.rank, r.streak, r.bestStreak])).toEqual([
+      ['x', 3, 3, 1, 3, 3],
+      ['y', 2, 3, 2, 1, 1],
+    ])
+  })
+
+  it('a wrong call ends a streak but keeps the best one', () => {
+    const [row] = ghostLeagueStandings([pick('x', 3, 'a'), pick('x', 4, 'b'), pick('x', 5, 'e'), pick('x', 6, 'd')], chopped)
+    expect(row).toMatchObject({ correct: 3, streak: 1, bestStreak: 2 })
+  })
+
+  it('a chop week skipped after the first pick ends the streak; the weeks before the first pick do not', () => {
+    // First pick week 5: weeks 3 and 4 never count against z. Week 6 skipped after week 5 resets it.
+    const [z] = ghostLeagueStandings([pick('z', 5, 'c')], chopped)
+    expect(z).toMatchObject({ correct: 1, settled: 1, streak: 0, bestStreak: 1 })
+    const [w] = ghostLeagueStandings([pick('w', 5, 'c'), pick('w', 6, 'd')], chopped)
+    expect(w).toMatchObject({ streak: 2, bestStreak: 2 })
+  })
+
+  it('a week not chopped yet neither builds nor breaks a streak; managers level on calls and picks share a rank', () => {
+    const rows = ghostLeagueStandings([pick('p', 6, 'd'), pick('p', 7, 'a'), pick('q', 6, 'd'), pick('r', 6, 'a')], chopped)
+    expect(rows.map((r) => [r.rosterId, r.rank, r.streak])).toEqual([['p', 1, 1], ['q', 1, 1], ['r', 3, 0]])
+  })
+
+  it('the store gives every viewer the table, and a chopped viewer their own rank', async () => {
+    db.events = []
+    db.chopped = [{ rosterId: 'a', choppedInPeriod: 3 }, { rosterId: 'b', choppedInPeriod: 4 }]
+    db.events.push({ leagueId: 'L1', eventType: 'next_chop_pick', metadata: { season: 2026, week: 4, pickerRosterId: 'a', pickedRosterId: 'b' }, createdAt: new Date('2026-10-20') })
+    const mine = await loadNextChopPickState('L1', 'a')
+    expect(mine!.ghost).toEqual({
+      // Pick'em (lib/guillotine/pickem.ts): season points are chop calls plus top-scorer calls; one point leads, so
+      // it carries the Sharpshooter badge.
+      rows: [{ rosterId: 'a', name: 'Team A', correct: 1, settled: 1, topCorrect: 0, topSettled: 0, points: 1, rank: 1, streak: 1, bestStreak: 1, badges: ['sharpshooter'], isMe: true }],
+      me: { rank: 1, of: 1, streak: 1, bestStreak: 1, points: 1, badges: ['sharpshooter'] },
+    })
+    const survivor = await loadNextChopPickState('L1', 'c')
+    expect(survivor!.ghost.me).toBeNull()
+    expect(survivor!.ghost.rows).toHaveLength(1)
+  })
+
+  type Me = { rank: number; of: number; streak: number; bestStreak: number } | null
+  const ghostState = (over = {}) => ({
+    week: 6, locksWeek: 6, canPick: false, myPick: null, candidates: [], leaderboard: [], lastResult: null,
+    ghost: {
+      rows: [
+        { rosterId: 'a', name: 'Team A', correct: 3, settled: 4, rank: 1, streak: 2, bestStreak: 2, isMe: false },
+        { rosterId: 'b', name: 'Team B', correct: 1, settled: 2, rank: 2, streak: 0, bestStreak: 1, isMe: true },
+      ],
+      me: { rank: 2, of: 2, streak: 0, bestStreak: 1 } as Me,
+    },
+    ...over,
+  })
+
+  it('the card shows ranks, calls and streaks; a chopped viewer sees their own rank', () => {
+    render(<GuillotineGhostLeague state={ghostState({ canPick: true })} />)
+    // Rank, name, chop calls, season points (an older payload without `points` shows the chop calls), streak.
+    expect(screen.getByTestId('guillotine-ghost-row-a').textContent).toBe('1Team A3 of 432')
+    expect(screen.getByTestId('guillotine-ghost-row-b').textContent).toBe('2You · Team B1 of 21—')
+    expect(screen.getByTestId('guillotine-ghost-me').textContent).toBe('You are #2 of 2 · best 1')
+  })
+
+  it('a survivor sees the table without a rank line; nothing shows until a chopped manager has picked', () => {
+    const first = render(<GuillotineGhostLeague state={ghostState({ ghost: { ...ghostState().ghost, me: null } })} />)
+    expect(screen.getByTestId('guillotine-ghost-board')).toBeTruthy()
+    expect(screen.queryByTestId('guillotine-ghost-me')).toBeNull()
+    first.unmount()
+    const second = render(<GuillotineGhostLeague state={ghostState({ ghost: { rows: [], me: null } })} />)
+    expect(screen.queryByTestId('guillotine-ghost-league')).toBeNull()
+    second.unmount()
+    // A chopped manager with no pick yet is told how to join.
+    render(<GuillotineGhostLeague state={ghostState({ canPick: true, ghost: { rows: [], me: null } })} />)
+    expect(screen.getByTestId('guillotine-ghost-me').textContent).toContain('Make a “Who’s next?” pick to join')
+  })
+
+  it('🛑 the Chop page draws it right under the graveyard', () => {
+    const summary = {
+      weekOrPeriod: 6,
+      myRosterId: 'r1',
+      dangerTiers: [
+        { rosterId: 'r1', displayName: 'Axes', tier: 'safe', pointsFromChopZone: 20 },
+        { rosterId: 'r2', displayName: 'Blades', tier: 'chop_zone', pointsFromChopZone: 0 },
+      ],
+      home: { scores: { r1: 100, r2: 80 }, chopped: [{ rosterId: 'r8', name: 'Cleavers', week: 4, points: 70 }] },
+    }
+    render(<GuillySurvivalBoard board={boardFromNativeSummary(summary as never)} afterGraveyard={<GuillotineGhostLeague state={ghostState()} />} />)
+    const graveCard = screen.getByTestId('gsb-graveyard').closest('section')!
+    expect(graveCard.nextElementSibling).toBe(screen.getByTestId('guillotine-ghost-league'))
   })
 })

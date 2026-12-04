@@ -93,6 +93,13 @@ export const UI_SCORING_STORES: Readonly<Record<string, Store>> = {
       free_throws_attempted: 'fta',
       double_double: 'dbl_dbl',
       triple_double: 'trpl_dbl',
+      // The engine and the stat feed carried these all along; the panel saved them and nothing read them.
+      personal_foul: 'pf',
+      minutes_played: 'min',
+      two_point_made: 'fg2m',
+      two_point_missed: 'fg2_miss',
+      three_point_missed: 'fg3_miss',
+      free_throws_missed: 'ft_miss',
     },
   },
   NCAAB: {
@@ -105,6 +112,17 @@ export const UI_SCORING_STORES: Readonly<Record<string, Store>> = {
       block: 'blk',
       turnover: 'to',
       three_point_made: 'threes',
+      // NCAAB's own engine categories (lib/sportConfig/configs/ncaab.ts). Its AF default scores a
+      // double-double +1, a triple-double +2 and a personal foul -0.5; all three used to score 0.
+      free_throws_made: 'ftm',
+      double_double: 'dbl_dbl',
+      triple_double: 'trpl_dbl',
+      personal_foul: 'pf',
+      minutes_played: 'min',
+      two_point_made: 'fg2m',
+      two_point_missed: 'fg2_miss',
+      three_point_missed: 'fg3_miss',
+      free_throws_missed: 'ft_miss',
     },
   },
   SOCCER: {
@@ -262,4 +280,16 @@ export function bridgeSportUiScoringStore(sport: string, settings: unknown): Rec
     }
   }
   return out
+}
+
+/**
+ * Whether a Settings scoring row can score at all — the engine has a category for it and the stat feed
+ * supplies it. A row that cannot (an NBA technical foul, a points bonus, a soccer key pass) is shown in
+ * Settings as not counted, rather than as a live rule that silently scores 0. Sports without a bridge
+ * (NFL) and NHL's gated rows answer true: they score through their own paths.
+ */
+export function uiScoringRowCounts(sport: string, key: string): boolean {
+  const store = UI_SCORING_STORES[String(sport ?? '').trim().toUpperCase()]
+  if (!store) return true
+  return key in store.keyMap || Boolean(store.gated && key in store.gated.keyMap)
 }

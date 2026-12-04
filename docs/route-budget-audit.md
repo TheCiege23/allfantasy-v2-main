@@ -68,7 +68,6 @@ cron target, and **no** Chimmy/AI tool‑router reference:
 - `app/api/intelligence/snapshot`
 - `app/api/providers/status`
 - `app/api/chaos-detector`
-- `app/api/league-health`
 - `app/api/league-meta`
 - `app/api/platform/service-map`
 - `app/api/ai/decision-log`

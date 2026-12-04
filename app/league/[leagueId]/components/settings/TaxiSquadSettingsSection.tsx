@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react'
 import type { CommissionerSettingsFormData } from '@/lib/league/commissioner-league-patch'
 import { useLanguage } from '@/components/i18n/LanguageProviderClient'
 import { TAXI_LOCK_BEHAVIOR_COPY, TAXI_SECTION_COPY, dynastyFormatLang } from '@/lib/i18n/dynasty-format-copy'
-import { sportSupportsProspectStash } from '@/lib/league-creation/prospectStashPolicy'
 import type { DynastySettingsSnapshot } from './useDynastySettingsSnapshot'
 import { usesDynastyBackground } from '@/lib/league-media/dynastyBackground'
 import { TAXI_SECTION_ANCHOR } from './SettingsNav'
@@ -19,9 +18,13 @@ import { SettingsSectionLabel, SettingsToggleRow, controlClassSm } from './setti
  *     the Roster tab's "Advanced reserve settings", same `debouncedSave` keys
  *     (PATCH /api/league/settings). These are what the roster validator reads.
  *   - Dynasty-config rules (`taxiLockBehavior`, `taxiInSeasonMoves`, `taxiPostseasonMoves`,
- *     `taxiScoringOn`, `taxiPromotionDeadlineWeek`) — previously editable only in
+ *     `taxiPromotionDeadlineWeek`) — previously editable only in
  *     `components/app/settings/DynastySettingsPanel`, same PUT /api/leagues/[id]/dynasty-settings.
  *     Shown for dynasty leagues only, once that route has answered.
+ *
+ * ⚠ NO "SCORING ON TAXI" SWITCH (owner 2026-11-30: taxi players score NO points; they count only once
+ * moved into the starting lineup). The switch saved `taxiScoringOn`, which no scoring code ever read,
+ * so turning it on changed nothing while telling the league (and Chimmy) that taxi players scored.
  *
  * ⚠ NO TAXI DEADLINE HERE. This section used to offer "Taxi deadline (week)", saved to
  * `League.taxiDeadlineWeek`, which no roster save reads. The deadline that is enforced is the lock
@@ -90,13 +93,8 @@ export function TaxiSquadSettingsSection({
   const isDynastyLeague = usesDynastyBackground(initialData)
   const taxiHeld = useTaxiHeld(leagueId, isDynastyLeague && canEdit)
 
-  // NHL / MLB: the saved count is the ceiling, so the choice can only keep or lower it.
-  const taxiAllowed = sportSupportsProspectStash(initialData.sport)
-  const savedTaxiSlots = Math.max(0, initialData.taxiSlots ?? 0)
-  const maxTaxiSlots = taxiAllowed ? 6 : savedTaxiSlots
-  const unavailableNote = taxiAllowed ? null : (
-    <p className="text-[12px] text-white/60" data-testid="taxi-unavailable-for-sport">{copy.unavailableForSport}</p>
-  )
+  // Every sport may have a taxi squad, NHL and MLB included (owner 2026-11-30).
+  const maxTaxiSlots = 6
 
   const header = (
     <header>
@@ -105,19 +103,6 @@ export function TaxiSquadSettingsSection({
     </header>
   )
 
-  if (!taxiAllowed && savedTaxiSlots === 0) {
-    return (
-      <section
-        className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.025] p-4"
-        data-testid="taxi-squad-settings-section"
-        id={isDynastyLeague ? TAXI_SECTION_ANCHOR : undefined}
-      >
-        {header}
-        {unavailableNote}
-      </section>
-    )
-  }
-
   return (
     <section
       className="space-y-6 rounded-2xl border border-white/10 bg-white/[0.025] p-4"
@@ -125,7 +110,6 @@ export function TaxiSquadSettingsSection({
       id={isDynastyLeague ? TAXI_SECTION_ANCHOR : undefined}
     >
       {header}
-      {unavailableNote}
 
       <div>
         <SettingsSectionLabel>{copy.slots}</SettingsSectionLabel>
@@ -220,12 +204,6 @@ export function TaxiSquadSettingsSection({
             checked={rules.taxiPostseasonMoves ?? false}
             disabled={disabled}
             onChange={(v) => void saveRule({ taxiPostseasonMoves: v })}
-          />
-          <SettingsToggleRow
-            label={copy.scoringOn}
-            checked={rules.taxiScoringOn ?? false}
-            disabled={disabled}
-            onChange={(v) => void saveRule({ taxiScoringOn: v })}
           />
           <div>
             <SettingsSectionLabel>{copy.promotionDeadline}</SettingsSectionLabel>

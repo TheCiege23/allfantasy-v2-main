@@ -38,7 +38,7 @@ describe('GuillotineChopPreview', () => {
     expect(screen.getByTestId('guillotine-chop-preview-row-b').textContent).toContain('FAAB +$20')
     expect(screen.getByTestId('guillotine-chop-preview-faab').textContent).toBe('$40 is shared by the 2 survivors.')
     expect(screen.getByText(/8 players go to waivers/)).toBeTruthy()
-    expect(screen.getByTestId('guillotine-chop-preview-announcement').textContent).toBe('Week 2 — Ice Cold has been chopped. Their roster has been released to waivers.')
+    expect(screen.getByTestId('guillotine-chop-preview-announcement').textContent).toBe('Week 2 — Ice Cold has been chopped, 5 points behind Bench Mob. Their roster has been released to waivers.')
     expect(screen.getByTestId('guillotine-chop-preview-blockers').textContent).toContain('Team Z')
   })
 

@@ -1,55 +1,68 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, type ReactNode } from 'react'
+import type { SubPanelContext } from '@/app/league/[leagueId]/components/LeagueSettingsSubPanels'
+import type { HubDirectEditor, HubInlineEditor, HubSlots, HubTabId } from '@/components/league-settings/hub/LeagueSettingsHubView'
+import { InlineSettingsEditor, inlineSubPageFor } from '@/components/league-settings/hub/InlineSettingsEditor'
 import type { UserLeague } from '@/app/dashboard/types'
 import { LeagueSettingsHub } from '@/components/league-settings/hub/LeagueSettingsHub'
-import { LeagueSettingsTab as LegacyLeagueSettingsTab } from './LeagueSettingsTab'
 
 /**
- * The league Settings tab: the Sleeper-parity hub by default. Commissioners keep one tap to
- * the full legacy editor ("Advanced settings") for the long tail it covers that the hub
- * links out to rather than duplicates — timezone, keeper slots, dispersal drafts, resets.
+ * The league Settings tab, and the Commissioner tab (the same hub opened on Commissioner Hub). Every editor
+ * opens from a card; there is no "Advanced settings" list any more (2026-12-01): what only it reached
+ * (the full trade editor, team names and logos, previous leagues, dynasty tools, the setup checklist, the
+ * player CSV) has a place in the hub.
  */
 export function LeagueSettingsHubTab({
   league,
   viewerUserId,
-  isCommissioner,
   isHeadCommissioner,
   onOpenEditor,
   onLeaveLeague,
-  onAdvanced,
+  setupDecisions,
+  onTabChange,
+  inlineCtx,
+  initialTab,
+  sleeperLayout,
+  directEditor,
+  extraSlots,
+  onOpenTab,
+  allSettings,
 }: {
+  /** Imported extras / the native undo card, from the league page. */
+  extraSlots?: Pick<HubSlots, 'importedCommish' | 'importedHost' | 'commissionerOs' | 'weeklyJobs' | 'nativeUndo' | 'leagueHealth'>
+  onOpenTab?: (tab: string) => void
+  /** Imported leagues: "All settings" opens the settings modal they keep for the AllFantasy side. */
+  allSettings?: { onOpen: () => void }
+  /** Redraft's Sleeper layout; every other AllFantasy league still edits in place, with its own layout. */
+  sleeperLayout?: boolean
+  /** An editor asked for from outside the hub (header gear, old links), opened in a card at the top of its tab. */
+  directEditor?: HubDirectEditor | null
+  /** Which hub tab opens first: the Commissioner tab opens this same page on its Commissioner Hub. */
+  initialTab?: HubTabId
+  /**
+   * The editors' context, so each Edit opens its editor inside the card on this page instead of replacing the page
+   * (redraft 2026-11-28, every AllFantasy league 2026-12-01). Without it the Edit buttons keep the separate route.
+   */
+  inlineCtx?: SubPanelContext
   league: UserLeague
   viewerUserId: string
-  isCommissioner: boolean
+  /** Kept for callers; the hub reads the viewer's role from the league's own settings read. */
+  isCommissioner?: boolean
   isHeadCommissioner: boolean
   onOpenEditor: (panelId: string) => void
   onLeaveLeague?: () => void
-  /**
-   * Native leagues: "Advanced settings" opens the shell's full settings list (the container with
-   * every editor) instead of the imported-league legacy tab below.
-   */
-  onAdvanced?: () => void
+  /** Before the draft, for a commissioner: the "5 decisions" card (components/league-settings/home/HubSetupDecisions). */
+  setupDecisions?: ReactNode
+  onTabChange?: (tab: HubTabId) => void
 }) {
-  const [advanced, setAdvanced] = useState(false)
-
-  if (advanced) {
-    return (
-      <div className="h-full overflow-y-auto">
-        <div className="px-4 pt-4">
-          <button
-            type="button"
-            onClick={() => setAdvanced(false)}
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-white/15 px-4 text-[12px] font-bold text-white/85 hover:border-[#22d3ee]/50"
-            data-testid="league-settings-hub-back"
-          >
-            ← Back to settings
-          </button>
-        </div>
-        <LegacyLeagueSettingsTab leagueId={league.id} isCommissioner={isCommissioner} isHeadCommissioner={isHeadCommissioner} />
-      </div>
-    )
-  }
+  const inlineEditor = useMemo<HubInlineEditor | undefined>(
+    () =>
+      inlineCtx
+        ? { canInline: (panel) => inlineSubPageFor(panel) != null, render: (panel) => <InlineSettingsEditor ctx={inlineCtx} panel={panel} /> }
+        : undefined,
+    [inlineCtx],
+  )
 
   return (
     <div className="h-full overflow-y-auto px-3 py-4 sm:px-5">
@@ -71,10 +84,18 @@ export function LeagueSettingsHubTab({
           settings: league.settings,
         }}
         userId={viewerUserId}
+        initialTab={initialTab}
         isHeadCommissioner={isHeadCommissioner}
         onOpenEditor={onOpenEditor}
+        inlineEditor={inlineEditor}
         onLeaveLeague={onLeaveLeague}
-        advanced={isCommissioner ? { label: 'Advanced settings', onOpen: onAdvanced ?? (() => setAdvanced(true)) } : undefined}
+        setupDecisions={setupDecisions}
+        onTabChange={onTabChange}
+        sleeperLayout={sleeperLayout}
+        directEditor={directEditor}
+        extraSlots={extraSlots}
+        onOpenTab={onOpenTab}
+        advanced={allSettings ? { label: 'All settings', description: 'Discord, dues, the commissioner note, Chimmy and the rest AllFantasy keeps for this league.', onOpen: allSettings.onOpen } : undefined}
       />
     </div>
   )

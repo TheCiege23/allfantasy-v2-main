@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { currentPathForReturn, readPlanRefusal, type PlanRefusal } from '@/lib/monetization/planRefusal';
 import { Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, Area, ComposedChart } from 'recharts';
 
 interface PortfolioPoint {
@@ -9,9 +10,11 @@ interface PortfolioPoint {
   deltaValue: number;
   cumulativeValue: number;
   tradeSummary: string;
+  /** THE one completed-trade grade, from your side (A–F). */
   grade: string;
+  result?: 'win' | 'loss' | 'even';
   volatility: string;
-  confidence: number;
+  confidence: number | null;
 }
 
 interface PortfolioData {
@@ -21,6 +24,8 @@ interface PortfolioData {
   worstTrade: PortfolioPoint | null;
   averageDelta: number;
   volatilityProfile: string;
+  /** Trades the grade withheld: not points, counted in no total. */
+  notGraded?: Array<{ tradeId: string; date: string; tradeSummary: string; reason: string }>;
 }
 
 interface PortfolioChartProps {
@@ -73,11 +78,13 @@ export default function PortfolioChart({ leagueId, userId, isSuperFlex = false, 
   const [data, setData] = useState<PortfolioData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [locked, setLocked] = useState<PlanRefusal | null>(null);
 
   useEffect(() => {
     const fetchData = async () => {
       setLoading(true);
       setError(null);
+      setLocked(null);
       
       try {
         const response = await fetch(
@@ -85,6 +92,13 @@ export default function PortfolioChart({ leagueId, userId, isSuperFlex = false, 
         );
         
         if (!response.ok) {
+          // Sign-in + AF Legacy since 2026-11-28 (`legacy_portfolio_history`): show the way forward, not a failure.
+          const body = await response.json().catch(() => null);
+          const refusal = readPlanRefusal(response.status, body, { returnTo: currentPathForReturn() });
+          if (refusal) {
+            setLocked(refusal);
+            return;
+          }
           throw new Error('Failed to fetch portfolio data');
         }
         
@@ -111,6 +125,20 @@ export default function PortfolioChart({ leagueId, userId, isSuperFlex = false, 
     );
   }
 
+  if (locked) {
+    return (
+      <div className="bg-gray-800 rounded-xl p-6 text-center" data-testid="portfolio-chart-locked">
+        <h3 className="text-lg font-semibold text-white mb-2">Portfolio Over Time</h3>
+        <p className="text-sm text-white/70">
+          {locked.message}{' '}
+          {locked.actionHref && locked.actionLabel ? (
+            <a href={locked.actionHref} className="text-blue-400 hover:text-blue-300 underline">{locked.actionLabel}</a>
+          ) : null}
+        </p>
+      </div>
+    );
+  }
+
   if (error) {
     return (
       <div className="bg-gray-800 rounded-xl p-6 text-center">
@@ -122,7 +150,9 @@ export default function PortfolioChart({ leagueId, userId, isSuperFlex = false, 
   if (!data || data.points.length === 0) {
     return (
       <div className="bg-gray-800 rounded-xl p-6 text-center">
-        <p className="text-gray-400">No trade history to display</p>
+        <p className="text-gray-400">
+          {data?.notGraded?.length ? `Not graded: ${data.notGraded[0].reason}` : 'No trade history to display'}
+        </p>
       </div>
     );
   }
@@ -145,7 +175,7 @@ export default function PortfolioChart({ leagueId, userId, isSuperFlex = false, 
             Total: {data.totalDelta >= 0 ? '+' : ''}{data.totalDelta.toFixed(0)}
           </span>
           <span className="text-gray-400">
-            {data.points.length} trades
+            {data.points.length} trades{data.notGraded?.length ? ` · ${data.notGraded.length} not graded` : ''}
           </span>
           <span className={`px-2 py-0.5 rounded text-xs ${
             data.volatilityProfile === 'Conservative' ? 'bg-green-600/30 text-green-400' :

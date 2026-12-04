@@ -5,17 +5,21 @@
 import type { League, Roster } from '@prisma/client'
 import { extractDraftPicksFromPlayerData } from '@/lib/dispersal-draft/assetPoolBuilder'
 import { getRosterPlayerIds } from '@/lib/waiver-wire/roster-utils'
-import { countTowardRosterLimit, leagueRosterLimit, uncountedPlayerIds } from '@/lib/league/rosterLimit'
+import { countTowardRosterLimit, leagueRosterLimit, uncountedPlayerIds, type LimitLeague } from '@/lib/league/rosterLimit'
 import { isPastTradeDeadline, type ResolvedLeagueTradeSettings } from '@/lib/league-trade-engine/tradeSettingsResolver'
 import type { TradeAssetInput } from '@/lib/league-trade-engine/types'
 import { TRADE_ITEM_TYPES, type TradeItemType } from '@/lib/league-trade-engine/types'
 import {
   checkRedraftPickAsset,
-  isRedraftPickLeague,
+  futurePicksReasonFor,
+  parseRedraftPickId,
   type RedraftPickBook,
 } from '@/lib/league-trade-engine/redraftDraftPicks'
+import { isCurrentDraftPickLeague } from '@/lib/league/keeper-policy'
 
-export type TradeValidationResult = { ok: true; settings: ResolvedLeagueTradeSettings } | { ok: false; code: string; message: string }
+export type TradeValidationResult =
+  | { ok: true; settings: ResolvedLeagueTradeSettings }
+  | { ok: false; code: string; message: string; /** ROSTER_ILLEGAL: how many players over the proposer would be, and the limit. */ overBy?: number; limit?: number }
 
 function asRecord(v: unknown): Record<string, unknown> | null {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null
@@ -112,6 +116,8 @@ export function validateTradeAssets(params: {
    * read from `league` itself, so the future-pick refusal holds even when no book was passed.
    */
   redraftDraftPicks?: RedraftPickBook | null
+  /** Players each team drops as part of the trade (./tradeDrops.ts); only the proposer's count at the offer. */
+  drops?: Readonly<Record<string, readonly string[]>>
 }): TradeValidationResult {
   const { league, settings, proposer, receiver, assets, currentWeek } = params
 
@@ -224,7 +230,9 @@ export function validateTradeAssets(params: {
        * (`redraftDraftPicks.ts`). Checked before the C2C gate below so a future pick is refused with
        * the redraft code, which says why, rather than a cross-layer one, which does not apply.
        */
-      if (t !== 'devy_pick' && isRedraftPickLeague(league)) {
+      // A keeper league trades the same way, and a dynasty-family league's OPEN draft is read from the
+      // same book (an `rdp:` pick), so its picks trade before the draft starts as well as during it.
+      if (t !== 'devy_pick' && (isCurrentDraftPickLeague(league) || parseRedraftPickId(ref) != null)) {
         const rosterPickSeason =
           listProposablePicks(from.playerData).find((p) => p.pickId === ref)?.season ??
           extractDraftPicksFromPlayerData(from.playerData, from.id).find((p) => p.pickId === ref)?.pickYear ??
@@ -233,6 +241,7 @@ export function validateTradeAssets(params: {
           book: params.redraftDraftPicks ?? null,
           currentSeason: params.redraftDraftPicks?.season ?? (Number(league.season) || null),
           rosterPickSeason,
+          futurePicksReason: futurePicksReasonFor(league),
         })
         if (!redraft.ok) return { ok: false, code: redraft.code, message: redraft.message }
         if (redraft.kind === 'current_draft') {
@@ -272,22 +281,61 @@ export function validateTradeAssets(params: {
     }
   }
 
-  // The same limit waivers and the draft use (lib/league/rosterLimit.ts): a player in an uncounted
-  // spot (IR / taxi; IR too on an import) is not counted — he arrives on the bench, and leaving from
-  // one of those spots frees nothing, so the sender's count only drops for a player who counted.
+  /*
+   * The roster limit, for the PROPOSER only. Every other team names its own drops when it accepts
+   * (./tradeDrops.ts), so an offer that would put the other team over is no longer refused here — it is
+   * checked at acceptance, against that team's drops, and again at execution.
+   */
+  const over = tradeRosterLimitCheck(league, participants, assets, params.drops ?? {})
+  if (over?.overRosterIds.includes(proposer.id)) {
+    return { ok: false, code: 'ROSTER_ILLEGAL', message: `Roster would exceed league limit (${over.limit}).`, overBy: over.overBy[proposer.id] ?? 1, limit: over.limit }
+  }
+
+  return { ok: true, settings }
+}
+
+/**
+ * The teams this trade would put over the league's roster limit, or null when none.
+ *
+ * The same limit waivers and the draft use (lib/league/rosterLimit.ts): a player in an uncounted spot (IR / taxi;
+ * IR too on an import) is not counted — he arrives on the bench, and leaving from one of those spots frees nothing,
+ * so the sender's count only drops for a player who counted.
+ *
+ * 🛑 READ AGAINST THE ROSTERS AS THEY ARE NOW, AT EVERY STEP. This ran only when the offer was made. A team that
+ * then added a player from waivers could still accept, and the trade settled with that team over the limit
+ * (dynasty walkthrough, 2026-12-01). It now also runs at acceptance and at execution (tradeService.ts).
+ */
+export function tradeRosterLimitCheck(
+  league: LimitLeague,
+  participants: ReadonlyArray<Pick<Roster, 'id' | 'playerData'>>,
+  assets: ReadonlyArray<Pick<TradeAssetInput, 'itemType' | 'itemReference' | 'fromRosterId' | 'toRosterId'>>,
+  /**
+   * Players each team drops as part of the trade (./tradeDrops.ts). A drop frees a spot only when the player is on
+   * that roster now, counts toward the limit, and is not one the team is sending anyway.
+   */
+  drops: Readonly<Record<string, readonly string[]>> = {},
+): { limit: number; overRosterIds: string[]; overBy: Record<string, number> } | null {
   const { limit: max, counts: rosterCounts } = leagueRosterLimit(league, 999)
   const counts = new Map(participants.map((r) => [r.id, countTowardRosterLimit(r.playerData, rosterCounts)]))
   const uncountedByRoster = new Map(participants.map((r) => [r.id, uncountedPlayerIds(r.playerData, rosterCounts)]))
+  const sending = new Set<string>()
   for (const a of assets) {
     if (a.itemType === 'player' && a.itemReference) {
+      sending.add(`${a.fromRosterId}:${String(a.itemReference)}`)
       const leavesUncounted = uncountedByRoster.get(a.fromRosterId)?.has(String(a.itemReference))
       if (!leavesUncounted) counts.set(a.fromRosterId, (counts.get(a.fromRosterId) ?? 0) - 1)
       counts.set(a.toRosterId, (counts.get(a.toRosterId) ?? 0) + 1)
     }
   }
-  if ([...counts.values()].some((count) => count > max)) {
-    return { ok: false, code: 'ROSTER_ILLEGAL', message: `Roster would exceed league limit (${max}).` }
+  for (const r of participants) {
+    const onRoster = new Set(getRosterPlayerIds(r.playerData))
+    for (const id of new Set(drops[r.id] ?? [])) {
+      if (!onRoster.has(id) || sending.has(`${r.id}:${id}`) || uncountedByRoster.get(r.id)?.has(id)) continue
+      counts.set(r.id, (counts.get(r.id) ?? 0) - 1)
+    }
   }
-
-  return { ok: true, settings }
+  const over = [...counts.entries()].filter(([, count]) => count > max)
+  return over.length
+    ? { limit: max, overRosterIds: over.map(([id]) => id), overBy: Object.fromEntries(over.map(([id, count]) => [id, count - max])) }
+    : null
 }

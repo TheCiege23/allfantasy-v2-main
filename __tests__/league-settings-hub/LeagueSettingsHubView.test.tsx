@@ -69,8 +69,9 @@ describe('LeagueSettingsHubView', () => {
 
   it('titles format rules and endgame by league type', () => {
     render(<LeagueSettingsHubView data={makeData('guillotine', true)} cb={cb()} />)
-    const jump = screen.getByRole('navigation', { name: 'On this page' })
-    expect(within(jump).getByText('Waivers')).toBeTruthy()
+    // Sleeper pass 4: no "On this page" jump list or section chips; the tabs are the navigation.
+    expect(screen.queryByRole('navigation', { name: 'On this page' })).toBeNull()
+    expect(document.querySelector('.af-lsh-chips')).toBeNull()
     expect(screen.getByText('Endgame')).toBeTruthy()
     expect(screen.getByText('Chopped Rosters')).toBeTruthy()
     expect(screen.queryByText('Playoff Teams')).toBeNull()
@@ -123,8 +124,10 @@ describe('native editor routing helpers', () => {
   it('sends each league type to the editor that owns its rules', () => {
     expect(rulesEditorFor('guillotine')).toBe('guillotine-rules')
     expect(rulesEditorFor('pirate')).toBe('pirate-rules')
-    expect(rulesEditorFor('survivor')).toBe('survivor-tribes')
+    expect(rulesEditorFor('survivor')).toBe('survivor-rules')
     expect(rulesEditorFor('redraft')).toBe('format')
+    expect(rulesEditorFor('keeper')).toBe('af-options')
+    expect(rulesEditorFor('dynasty')).toBe('roster')
   })
 
   it('labels the seasons a record list covers', () => {
@@ -184,12 +187,6 @@ describe('League Setup folds', () => {
     expect(fold('draft').open).toBe(false)
   })
 
-  it('a section chip opens the section it jumps to', () => {
-    render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} initialTab="setup" />)
-    expect(fold('scoring').open).toBe(false)
-    fireEvent.click(document.querySelector('.af-lsh-chips a[href="#af-lsh-scoring"]')!)
-    expect(fold('scoring').open).toBe(true)
-  })
 })
 
 /*
@@ -202,12 +199,6 @@ describe('Record Book, Members and My Settings folds', () => {
     render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} initialTab="record" />)
     expect(fold('history').open).toBe(true)
     for (const id of ['standings', 'highs', 'corrections', 'legend']) expect(fold(id).open).toBe(false)
-  })
-
-  it('a Record Book chip opens the section it jumps to', () => {
-    render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} initialTab="record" />)
-    fireEvent.click(document.querySelector('.af-lsh-chips a[href="#af-lsh-legend"]')!)
-    expect(fold('legend').open).toBe(true)
   })
 
   it('Members folds Set Commissioners and keeps Manage Members open', () => {
@@ -228,13 +219,20 @@ describe('Record Book, Members and My Settings folds', () => {
   })
 })
 
-describe('Commissioner Hub folds (2026-11-25)', () => {
+describe('Commissioner Hub cards (2026-12-02: one layout, every card open)', () => {
   const fold = (id: string) => document.querySelector<HTMLDetailsElement>(`[data-testid="league-settings-fold-${id}"]`)
-  it('keeps Needs you and Season controls open, and folds Schedule, Rivalry Week, League options and Storyline', () => {
-    render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} initialTab="hub" />)
-    expect(screen.getByTestId('league-settings-hub-commissioner')).toBeTruthy()
-    expect(fold('needs')).toBeNull()
-    expect(fold('season')).toBeNull()
-    for (const id of ['schedule', 'rivalry', 'options', 'storyline']) expect(fold(id)!.open).toBe(false)
+  it('draws every card open, for redraft and every other format alike', () => {
+    for (const kind of ['redraft', 'zombie', 'dynasty'] as const) {
+      const { unmount } = render(<LeagueSettingsHubView data={makeData(kind, true)} cb={cb()} initialTab="hub" />)
+      expect(screen.getByTestId('league-settings-hub-commissioner')).toBeTruthy()
+      for (const id of ['needs', 'schedule', 'members', 'afcommish', 'rivalry', 'storyline']) {
+        expect(document.getElementById(`af-lsh-${id}`), `${kind} ${id}`).toBeTruthy()
+        expect(fold(id), `${kind} ${id}`).toBeNull()
+      }
+      // League options repeated League Setup (2026-12-01); Season controls became the AllFantasy card.
+      expect(fold('options')).toBeNull()
+      expect(document.getElementById('af-lsh-season')).toBeNull()
+      unmount()
+    }
   })
 })

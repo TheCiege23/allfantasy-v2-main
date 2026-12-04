@@ -12,7 +12,7 @@ import { currentScheduledLeagueWeek, leagueWeekProgress } from './leagueWeekProg
 import { leagueWeekFromSettings } from './seasonTimeline'
 import { loadFinishedNflWeeks } from './finishedNflWeeks'
 import { readLeagueWeekMetadata } from './leagueWeekMetadata'
-import { leagueArtUrl, managerArtUrl } from './leagueArt'
+import { leagueImageUrl, managerArtUrl } from './leagueArt'
 import { MIN_WEEKS_FOR_PROJECTION } from './weekBoardRules'
 import type { EliminationSettle } from './eliminationSettle'
 import { loadEliminationSettle } from './eliminationSettleLoader'
@@ -101,7 +101,7 @@ export type WeekMatchup = {
   leagueId: string
   leagueName: string
   platform: string
-  /** League artwork via `leagueArtUrl`. Null renders the monogram crest. */
+  /** League artwork, else its AF crest, via `leagueImageUrl`. Null renders the monogram. */
   leagueImageUrl: string | null
   season: number
   week: number
@@ -574,7 +574,7 @@ export async function readWeeklyHistory(userId: string, leagues: LeagueInput[], 
       elimination: weeklyFormat(l) === 'elimination',
       format: weeklyFormat(l),
       platformLeagueId: l.platformLeagueId ?? null,
-      imageUrl: leagueArtUrl({ logoUrl: l.logoUrl, avatarUrl: l.avatarUrl, platform: l.platform }),
+      imageUrl: leagueImageUrl(l),
     })
   }
 

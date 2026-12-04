@@ -98,7 +98,8 @@ describe('getUrgencyBadges', () => {
     expect(badges.myTeam).toBe(2)
     expect(load).not.toHaveBeenCalled()
     const written = h.cacheUpsert.mock.calls[0]![0].update.data as UrgencyCache
-    expect(written.lineup).toEqual({ at: NOW.toISOString(), leagueIds: ['L1', 'L2'] })
+    // No 34a chips or priority on these rows, so no league has a /leagues dot: an empty map, not null.
+    expect(written.lineup).toEqual({ at: NOW.toISOString(), leagueIds: ['L1', 'L2'], marks: {} })
   })
 
   it('on another tab, reuses a fresh cache without recomputing', async () => {
@@ -142,7 +143,7 @@ describe('getUrgencyBadges', () => {
       leagues: LEAGUES.slice(0, 2),
       lineupLeagues: [{ id: 'L1', emptyStarters: 0 }],
     })
-    expect(badges).toEqual({ myTeam: null, trades: null, draftHq: null, sync: null, lineupLeagueIds: [], offerLeagueIds: [] })
+    expect(badges).toEqual({ myTeam: null, trades: null, draftHq: null, sync: null, lineupLeagueIds: [], offerLeagueIds: [], leagueMarks: {} })
   })
 
   it('names the leagues behind each count, for the league list — the same leagues the count is made of', async () => {

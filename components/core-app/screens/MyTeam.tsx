@@ -8,7 +8,8 @@ import TeamRosterWorkspace from '@/components/core-app/TeamRosterWorkspace'
 import { LineupVerification } from '@/components/core-app/LineupVerification'
 import PlayerName from '@/components/core-app/player-card/PlayerName'
 import { PlayerCardLeagueScope } from '@/components/core-app/player-card/PlayerCardProvider'
-import { createContext, Fragment, useContext, useEffect, useId, useState } from 'react'
+import { createContext, Fragment, useContext, useEffect, useState } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { DynastyAgeKey, DynastyMarkersScope, DynastyRowMarkers } from './DynastyRosterMarkers'
 import '@/components/core-app/af-my-team.css'
 /* After af-my-team.css: the redraft batch's rules apply only under the shell's redraft stamp. */
@@ -32,6 +33,8 @@ import { COMMS_OPEN_EVENT } from '@/components/core-app/comms/commsEvents'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 import { teamLogoUrl } from '@/lib/core-app/teamLogo'
+import { clubAbbr } from '@/components/core-app/boards/PlayerFace'
+import { initialsFor } from '@/lib/draft-room/classify-avatar-source'
 import { platformLabel } from '@/lib/core-app/platformLinks'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { PROJECTION_PROVIDER_LABEL } from '@/lib/core-app/projectionProvider'
@@ -438,7 +441,7 @@ function PlayerCell({ player }: { player: LineupPlayer }) {
           <img className="af-mt-avatar" src={imageUrl} alt="" width={36} height={36} onError={() => setFailedImageUrl(imageUrl)} />
         ) : (
           <span className="af-mt-avatar af-mt-avatar--none" aria-hidden>
-            {player.name.charAt(0)}
+            {initialsFor(player.name)}
           </span>
         )}
         {logoUrl ? (
@@ -452,6 +455,8 @@ function PlayerCell({ player }: { player: LineupPlayer }) {
             loading="lazy"
             onError={() => setFailedLogoUrls((urls) => [...urls, logoUrl])}
           />
+        ) : clubAbbr(player.team) ? (
+          <span className="af-mt-teamlogo af-crest-abbr" aria-hidden>{clubAbbr(player.team)}</span>
         ) : null}
       </span>
       {/*
@@ -1295,6 +1300,38 @@ function SlotRow({
   )
 }
 
+/**
+ * A taxi squad nobody is on yet. It vanished outright — before the draft, and whenever it was empty — so a
+ * dynasty league's taxi spots looked like they did not exist (owner's test, 2026-12-01: NHL, 4 taxi spots, none
+ * shown). One "Open taxi slot" row per spot, in the bench row's own shape.
+ */
+function EmptyTaxiSquad({ slots, preDraft }: { slots: number; preDraft: boolean }) {
+  const m = useMessages(myTeamScreenMessages)
+  if (slots <= 0) return null
+  return (
+    <section className="af-frame af-mt-section af-mt-taxi" data-testid="my-team-taxi-empty">
+      <header className="af-mt-section-head">
+        <h2 className="af-label">{m.taxiTitle}</h2>
+        <span className="af-mt-section-note">
+          {m.taxiOpenCount(slots)} · {preDraft ? m.taxiPreDraftNote : m.taxiEmptyNote}
+        </span>
+      </header>
+      <ul className="af-mt-list" data-look="h2h">
+        {Array.from({ length: slots }, (_, i) => (
+          <li key={i} className="af-mt-row" data-empty="true">
+            <span className="af-mt-slot af-num">TAXI</span>
+            <div className="af-mt-player af-mt-empty-text">
+              <div>
+                <div className="af-mt-player-name">{m.taxiOpenSlot}</div>
+              </div>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 /** A bench, IR or taxi row — every one priced, same as a starter. */
 function BenchRow({
   player,
@@ -1418,6 +1455,7 @@ function OffseasonView({ data }: MyTeamProps) {
       </section>
       <div className="af-mt-body">
         <div className="af-mt-main">
+          {phase === 'predraft' ? <EmptyTaxiSquad slots={data.taxiSlots ?? 0} preDraft /> : null}
           {data.dynasty ? <FutureDraftPicks outlook={data.dynasty} leagueId={data.league.id} /> : null}
           {data.dynasty ? <DynastyCard outlook={data.dynasty} /> : null}
           {showStrength && grade ? <PositionStrengthCard grade={grade} /> : null}
@@ -1497,8 +1535,8 @@ function ProjectionTiles({ proj, bestBall }: { proj: WeekProjection | null; best
       return !open
     })
   }
-  const engineId = useId()
-  const standardId = useId()
+  const engineId = useHydrationSafeId()
+  const standardId = useHydrationSafeId()
   const canCompare = !afProvider && proj != null && (proj.afEngineTotal != null || proj.standardComparable)
 
   return (
@@ -1524,7 +1562,7 @@ function ProjectionTiles({ proj, bestBall }: { proj: WeekProjection | null; best
             type="button"
             className="af-mt-compare-btn"
             aria-expanded={compare}
-            aria-controls={`${engineId} ${standardId}`}
+            aria-controls={engineId && standardId ? `${engineId} ${standardId}` : undefined}
             onClick={toggle}
           >
             {compare ? m.hideComparison : m.compareProjections}
@@ -1644,7 +1682,8 @@ function MyTeamGuide({
   if (projected) {
     chips.push({
       key: 'projected',
-      value: projected.them != null ? `${projected.you.toFixed(1)} vs ${projected.them.toFixed(1)}` : projected.you.toFixed(1),
+      // One line on a phone (2026-12-02: "97.3 vs / 90.5").
+      value: projected.them != null ? `${projected.you.toFixed(1)}\u00a0vs\u00a0${projected.them.toFixed(1)}` : projected.you.toFixed(1),
       label: winPct != null ? g.projectedWin(winPct) : g.chipProjected,
       href: `/core/matchup?league=${encodeURIComponent(leagueId)}`,
       tone: projected.them != null && projected.you < projected.them ? 'warn' : 'ok',
@@ -2359,7 +2398,9 @@ export function MyTeam({ data }: MyTeamProps) {
           </ul>
           <UnidentifiedNote count={data.unidentified?.taxi ?? 0} />
         </section>
-      ) : null}
+      ) : (
+        <EmptyTaxiSquad slots={data.taxiSlots ?? 0} preDraft={false} />
+      )}
 
       {data.dynasty ? <FutureDraftPicks outlook={data.dynasty} leagueId={data.league.id} /> : null}
 

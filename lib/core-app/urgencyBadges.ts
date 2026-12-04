@@ -2,6 +2,8 @@ import 'server-only'
 
 import { prisma } from '@/lib/prisma'
 import { lastSyncByLeagueFrom, staleLeagueIds } from './outstandingIssues'
+import { leagueDot, type LeagueDot } from './leagueDot'
+import { guideReasonLabel, leagueTier } from './myLeaguesGuide'
 
 /**
  * Urgency counts on the Core tabs — "how many of my leagues need me here".
@@ -38,12 +40,38 @@ export const URGENCY_TTL_MS = 10 * 60_000
 export const DRAFT_SOON_MS = 24 * 3_600_000
 const CACHE_ROW_TTL_MS = 60 * 60_000
 
-export type LineupLeague = { id: string; emptyStarters?: number | null; hurtStarters?: number | null }
+export type LineupLeague = {
+  id: string
+  emptyStarters?: number | null
+  hurtStarters?: number | null
+  /** The 34a ranker's own fields, when the caller has them: what /leagues sorts into "Needs you" by. */
+  priority?: 'urgent' | 'draft' | null
+  chips?: ReadonlyArray<{ label: string; tone?: string | null }> | null
+}
+
+/**
+ * A league's mark on the league list: the SAME dot /leagues draws (leagueDot.ts over myLeaguesGuide's
+ * tier), and the chip label it leads with. The rail and the pager used to decide "Needs you" from the
+ * lineup and offer lists alone, so a draft under way or a questionable starter had a dot on /leagues
+ * and nothing on the rail (audit, 2026-12-03).
+ */
+export type LeagueMark = { dot: LeagueDot; reason: string | null }
+
+/** Only leagues that have a dot — the rest need nothing, which is the common case. */
+export function leagueMarksOf(leagues: LineupLeague[]): Record<string, LeagueMark> {
+  const out: Record<string, LeagueMark> = {}
+  for (const l of leagues) {
+    const reason = guideReasonLabel(l.chips)
+    const dot = leagueDot({ tier: leagueTier(l), priority: l.priority ?? null, chips: l.chips ?? null, reason })
+    if (dot) out[l.id] = { dot, reason }
+  }
+  return out
+}
 
 export type UrgencyCache = {
   version: 1
   /** Whole-portfolio lineup read: leagues with an empty starting slot or a starter ruled out. */
-  lineup: { at: string; leagueIds: string[] } | null
+  lineup: { at: string; leagueIds: string[]; marks?: Record<string, LeagueMark> } | null
   /** Per league, from the last trade scan that answered for it. */
   offers: Record<string, { at: string; waiting: number }>
 }
@@ -60,6 +88,11 @@ export type UrgencyBadges = {
    */
   lineupLeagueIds?: string[] | null
   offerLeagueIds?: string[]
+  /**
+   * Each league's /leagues dot (leagueMarksOf). Null when the lineup facts are unknown OR the cached
+   * read predates marks — the shell then falls back to the lineup and offer lists, never to "nothing".
+   */
+  leagueMarks?: Record<string, LeagueMark> | null
 }
 
 export function lineupLeagueIds(leagues: LineupLeague[]): string[] {
@@ -184,17 +217,21 @@ export async function getUrgencyBadges(input: {
   if (lineupCache.lineup && isFresh(lineupCache.lineup.at, now)) cache.lineup = lineupCache.lineup
 
   let lineupIds: string[] | null = null
+  let marks: Record<string, LeagueMark> | null = null
   if (input.lineupLeagues) {
     lineupIds = lineupLeagueIds(input.lineupLeagues)
-    cache.lineup = { at: now.toISOString(), leagueIds: lineupIds }
+    marks = leagueMarksOf(input.lineupLeagues)
+    cache.lineup = { at: now.toISOString(), leagueIds: lineupIds, marks }
     await writeCache(userId, { version: 1, lineup: cache.lineup, offers: {} }, now, LINEUP_URGENCY_KEY_PREFIX)
   } else if (cache.lineup && isFresh(cache.lineup.at, now)) {
     lineupIds = cache.lineup.leagueIds
+    marks = cache.lineup.marks && typeof cache.lineup.marks === 'object' ? cache.lineup.marks : null
   } else {
     const loaded = await input.loadLineupLeagues().catch(() => null)
     if (loaded) {
       lineupIds = lineupLeagueIds(loaded)
-      cache.lineup = { at: now.toISOString(), leagueIds: lineupIds }
+      marks = leagueMarksOf(loaded)
+      cache.lineup = { at: now.toISOString(), leagueIds: lineupIds, marks }
       await writeCache(userId, { version: 1, lineup: cache.lineup, offers: {} }, now, LINEUP_URGENCY_KEY_PREFIX)
     }
   }
@@ -209,6 +246,7 @@ export async function getUrgencyBadges(input: {
     myTeam: lineupIds ? countOrNull(lineupIds.filter((id) => played.has(id)).length) : null,
     lineupLeagueIds: lineupIds ? lineupIds.filter((id) => played.has(id)) : null,
     offerLeagueIds,
+    leagueMarks: marks ? Object.fromEntries(Object.entries(marks).filter(([id]) => played.has(id))) : null,
     trades: countOrNull(offerCount),
     draftHq: countOrNull(draftLeagueIds(leagues, input.liveDraftLeagueIds, now).filter((id) => played.has(id)).length),
     sync: input.pausedSyncLeagueIds === null ? null : countOrNull(staleLeagueIds(

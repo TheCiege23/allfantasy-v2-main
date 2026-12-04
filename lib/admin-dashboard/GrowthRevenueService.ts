@@ -6,7 +6,8 @@ import { estimateMrr, type MrrEstimate } from '@/lib/monetization/mrrEstimate'
 import { loadRetentionStats } from '@/lib/billing/retentionStats'
 import type { RetentionStats } from '@/lib/billing/retention'
 import { loadProWeekStats, type ProWeekStats } from '@/lib/referral/proWeekStats'
-import { summarizeGrowth, type GrowthEvent, type GrowthEventNames, type GrowthSummary } from './growthRevenue'
+import { classifyDevice } from '@/lib/observability/requestContext'
+import { deviceKeyOf, summarizeByDevice, summarizeGrowth, type DeviceSplit, type GrowthEvent, type GrowthEventNames, type GrowthSummary } from './growthRevenue'
 import { EXCLUDE_STORE_TEST_SUBSCRIPTIONS } from '@/lib/monetization/storeTestSubscriptions'
 
 /**
@@ -39,6 +40,8 @@ export type GrowthRevenueReport = {
   days: number
   generatedAt: string
   growth: GrowthSummary | null
+  /** This window's path by phone, tablet and PC (growthRevenue.ts `summarizeByDevice`). Null when a read failed. */
+  byDevice: DeviceSplit | null
   /** True when the user-stage read hit MAX_EVENTS: the counts are a floor. */
   truncated: boolean
   mrr: MrrEstimate | null
@@ -57,14 +60,14 @@ export async function getGrowthRevenueReport(opts: { days?: number; now?: Date; 
   const prevFrom = new Date(now.getTime() - 2 * days * DAY)
   const errors: string[] = []
   const report: GrowthRevenueReport = {
-    days, generatedAt: now.toISOString(), growth: null, truncated: false, mrr: null, retention: null, proWeek: null, errors,
+    days, generatedAt: now.toISOString(), growth: null, byDevice: null, truncated: false, mrr: null, retention: null, proWeek: null, errors,
   }
 
   const userStages = Object.values(NAMES).filter((e) => e !== NAMES.landing)
   const [events, visitors, subs, retention, proWeek] = await Promise.allSettled([
     db.analyticsEvent.findMany({
       where: { event: { in: userStages }, createdAt: { gte: prevFrom, lt: now } },
-      select: { event: true, userId: true, sessionId: true, createdAt: true, meta: true },
+      select: { event: true, userId: true, sessionId: true, userAgent: true, createdAt: true, meta: true },
       take: MAX_EVENTS,
     }),
     /*
@@ -101,6 +104,15 @@ export async function getGrowthRevenueReport(opts: { days?: number; now?: Date; 
     errors.push('Could not read the funnel events')
   }
 
+  if (events.status === 'fulfilled') {
+    try {
+      report.byDevice = await readDeviceSplit(db, events.value as unknown as DeviceEvent[], { from, now })
+    } catch (err) {
+      console.warn('[admin/growth] device split failed', err)
+      errors.push('Could not split the path by device')
+    }
+  }
+
   if (subs.status === 'fulfilled') {
     report.mrr = estimateMrr(subs.value.map((s) => ({ status: s.status, source: s.source, sku: s.sku, planCode: s.plan?.code ?? null })))
   } else errors.push('Could not read subscriptions for MRR')
@@ -110,4 +122,47 @@ export async function getGrowthRevenueReport(opts: { days?: number; now?: Date; 
   else errors.push('Could not read referral weeks')
 
   return report
+}
+
+type DeviceEvent = GrowthEvent & { userAgent: string | null }
+
+/** Visits reach back this far to name the device of a sign-up that came from an earlier visit. */
+const VISIT_LOOKBACK_DAYS = 90
+const classify = (ua: string | null | undefined) => deviceKeyOf(classifyDevice(ua))
+
+/**
+ * The reads behind the device split: this window's visits, the visit behind each stage event's browser
+ * session, and each person's latest browser user agent. Counting is pure, in `summarizeByDevice`.
+ */
+async function readDeviceSplit(db: typeof prisma, events: readonly DeviceEvent[], w: { from: Date; now: Date }): Promise<DeviceSplit> {
+  const lookback = new Date(Math.min(w.from.getTime(), w.now.getTime() - VISIT_LOOKBACK_DAYS * DAY))
+  const inWindow = events.filter((e) => e.createdAt >= w.from && e.createdAt < w.now)
+  const userIds = [...new Set(inWindow.map((e) => e.userId).filter((u): u is string => Boolean(u)))]
+  const [visits, latest] = await Promise.all([
+    db.analyticsEvent.findMany({
+      where: { event: { in: [NAMES.landing] }, createdAt: { gte: lookback, lt: w.now }, sessionId: { not: null } },
+      select: { sessionId: true, userAgent: true, createdAt: true },
+      orderBy: { createdAt: 'asc' },
+      take: MAX_EVENTS,
+    }),
+    userIds.length
+      ? db.analyticsEvent.findMany({
+          // A browser's user agent; a webhook's ("Stripe/1.0") or a server's says nothing about the person.
+          where: { userId: { in: userIds }, userAgent: { startsWith: 'Mozilla/' } },
+          select: { userId: true, userAgent: true },
+          orderBy: { createdAt: 'desc' },
+          distinct: ['userId'],
+        })
+      : Promise.resolve([]),
+  ])
+  const sessionUserAgent = new Map<string, string>()
+  for (const v of visits) if (v.sessionId && v.userAgent && !sessionUserAgent.has(v.sessionId)) sessionUserAgent.set(v.sessionId, v.userAgent)
+  const latestUserAgent = new Map<string, string>()
+  for (const r of latest) if (r.userId && r.userAgent) latestUserAgent.set(r.userId, r.userAgent)
+  return summarizeByDevice(inWindow, NAMES, { from: w.from, to: w.now }, {
+    visits: visits.filter((v) => v.createdAt >= w.from),
+    sessionUserAgent,
+    latestUserAgent,
+    classify,
+  })
 }

@@ -136,7 +136,9 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
   const [campusLoading, setCampusLoading] = useState(campusPoolEnabled)
   const activeCampusBoard = campusBoard?.leagueId === league.id && (selectedWeek == null || campusBoard.week === selectedWeek)
     ? campusBoard : null
-  const weekNum = selectedWeek ?? (campusPoolEnabled ? activeCampusBoard?.week ?? league.currentWeek : null) ?? 1
+  // The league's current week, not Week 1 (polish pass, 2026-12-02: the picker read "Week 1" in Week 9).
+  const currentWeek = Number(league.currentWeek) > 0 ? Number(league.currentWeek) : 1
+  const weekNum = selectedWeek ?? (campusPoolEnabled ? activeCampusBoard?.week ?? currentWeek : null) ?? currentWeek
   const [pos, setPos] = useState<PosFilter>('ALL')
   const [projection, setProjection] = useState(true)
   const seasonSel = campusPoolEnabled && projection
@@ -146,6 +148,10 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
   const [rookies, setRookies] = useState(false)
   const [playerQuery, setPlayerQuery] = useState('')
   const [teamQuery, setTeamQuery] = useState('')
+  // Phone only: the team search, view, season, week, watchlist / rookies and Start A vs B fold behind "Filters", so
+  // the list starts near the top (polish pass, 2026-12-02: six rows of controls came first). From sm up all show.
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const phoneFold = filtersOpen ? '' : 'max-sm:hidden'
   const [faRows, setFaRows] = useState<FaRow[] | null>(null)
   const [faLoading, setFaLoading] = useState(false)
   const [wlIds, setWlIds] = useState<Set<string>>(() => readWatchlist(league.id))
@@ -504,7 +510,7 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
       ) : null}
       {/* Sticky from md up only (2026-11-24): on a phone the bar is ~600px, taller than the screen, and a sticky
           block that tall would leave the list scrolling behind it. */}
-      <div className="rdp-bar z-10 space-y-3 md:sticky md:top-0 border-b border-white/[0.07] bg-[#07071a] px-5 pb-3 pt-4">
+      <div className="rdp-bar z-10 space-y-3 md:sticky md:top-0 border-b border-white/[0.07] bg-[#07071a] px-1 pb-3 pt-4 sm:px-5">
         {/* One sideways-scrolling row on a phone, wrapping from sm up (2026-11-24): two rows of chips said nothing more. */}
         <div className="flex flex-nowrap gap-1.5 overflow-x-auto sm:flex-wrap sm:overflow-visible [scrollbar-width:none]" data-testid="players-tab-waiver-subnav">
           {PLAYER_SUBTABS.map((tab) => (
@@ -527,7 +533,7 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
         {!waiverSurfaceMode && (
           <>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[140px] flex-1">
+          <div className="relative min-w-[140px] flex-1 max-sm:min-w-0">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-white/30" />
             <input
               type="search"
@@ -538,7 +544,16 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
               data-testid="players-tab-search-name"
             />
           </div>
-          <div className="relative min-w-[120px] flex-1">
+          <button
+            type="button"
+            onClick={() => setFiltersOpen((v) => !v)}
+            aria-expanded={filtersOpen}
+            className="rdp-toggle shrink-0 rounded-full border px-3 py-1 text-[11px] font-semibold sm:hidden"
+            data-testid="players-tab-filters-toggle"
+          >
+            {filtersOpen ? 'Hide filters' : 'Filters'}
+          </button>
+          <div className={`relative min-w-[120px] flex-1 max-sm:basis-full ${phoneFold}`}>
             <input
               type="search"
               value={teamQuery}
@@ -569,7 +584,7 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className={`flex flex-wrap items-center gap-2 ${phoneFold}`} data-testid="players-tab-more-filters">
           <div className="rdp-seg inline-flex rounded-lg border border-white/[0.08] bg-white/[0.04] p-0.5">
             <button
               type="button"
@@ -657,14 +672,14 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
         </div>
         {/* What the list is, said once (2026-11-24, the simplify pass). The second sentence named the data
             pipeline ("the normalized redraft player foundation"), which tells a manager nothing. */}
-        <p className="rdp-note text-[11px] text-white/35">
+        <p className={`rdp-note text-[11px] text-white/35 ${phoneFold}`}>
           Showing top <span className="text-white/55">100</span> by projected points for this filter.
           {freeAgents ? ' Free agents are not on any roster in this league.' : null}
         </p>
 
         {/* Start A vs B, folded until asked for (2026-11-24) — as the Scores tab already does: open, its two empty
             name fields and hint were ~300px between the filters and the list. */}
-        <details className="rdp-compare rounded-xl border border-white/[0.08] bg-[#0a1228]/40 p-3" data-testid="players-tab-compare">
+        <details className={`rdp-compare ${phoneFold} rounded-xl border border-white/[0.08] bg-[#0a1228]/40 p-3`} data-testid="players-tab-compare">
           <summary className="cursor-pointer text-[11px] font-bold uppercase tracking-wide text-white/45">Start A vs B</summary>
           <div className="mt-2">
             <StartVsComparisonLauncher
@@ -680,7 +695,7 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
       </div>
 
       {waiverSurfaceMode ? (
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6 pt-4">
+        <div className="min-h-0 flex-1 overflow-y-auto px-1 pb-6 pt-4 sm:px-5">
           <WaiverWirePage
             leagueId={league.id}
             initialTab={activeSubtab === 'claims' ? 'pending' : 'available'}
@@ -689,26 +704,28 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
           />
         </div>
       ) : (
-      <div className="min-h-0 flex-1 overflow-x-auto overflow-y-auto px-5 pb-6">
-        <div className={footballStats ? 'min-w-[960px]' : 'min-w-0'}>
+      <div className="min-h-0 flex-1 overflow-x-auto overflow-y-auto px-1 pb-6 sm:px-5">
+        {/* On a phone the list is name + points; the 960px stat table starts at sm (polish pass, 2026-12-02: it
+            pushed the points off the right edge, so the PTS column read blank). */}
+        <div className={footballStats ? 'min-w-0 sm:min-w-[960px]' : 'min-w-0'}>
           <div className="rdp-thead sticky top-0 z-[1] border-b border-white/[0.07] bg-[#07071a]">
             <div className="flex py-1 text-[11px] font-semibold uppercase tracking-wide text-white/35">
               <div className="w-8 shrink-0" />
-              <div className={footballStats ? 'w-[200px] shrink-0' : 'min-w-0 flex-1'}>Player</div>
-              <div className="rdp-pts w-14 shrink-0 text-right text-[#ff9ec0]/90">{campusPoolEnabled && projection ? 'WK PROJ' : 'PTS'}</div>
+              <div className={footballStats ? 'min-w-0 flex-1 sm:w-[200px] sm:flex-none sm:shrink-0' : 'min-w-0 flex-1'}>Player</div>
+              <div className="rdp-pts w-16 shrink-0 text-right text-[#ff9ec0]/90">{campusPoolEnabled && projection ? 'WK PROJ' : 'PTS'}</div>
               {footballStats ? (
                 <>
-                  <div className="w-[120px] shrink-0 text-center">Rushing</div>
-                  <div className="w-[160px] shrink-0 text-center">Receiving</div>
-                  <div className="min-w-0 flex-1 text-center">Passing</div>
+                  <div className="hidden w-[120px] shrink-0 text-center sm:block">Rushing</div>
+                  <div className="hidden w-[160px] shrink-0 text-center sm:block">Receiving</div>
+                  <div className="hidden min-w-0 flex-1 text-center sm:block">Passing</div>
                 </>
               ) : null}
             </div>
             {footballStats ? (
-            <div className="flex border-t border-white/[0.04] py-1.5 text-[11px] font-semibold uppercase tracking-wide text-white/25">
+            <div className="hidden border-t border-white/[0.04] py-1.5 text-[11px] font-semibold uppercase tracking-wide text-white/25 sm:flex">
               <div className="w-8 shrink-0" />
               <div className="w-[200px] shrink-0" />
-              <div className="w-14 shrink-0 text-right">Fantasy</div>
+              <div className="w-16 shrink-0 text-right">Fantasy</div>
               <div className="flex w-[120px] shrink-0 justify-end gap-2 pr-1">
                 <span className="w-6 text-right">Att</span>
                 <span className="w-7 text-right">Yd</span>
@@ -735,20 +752,20 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
                 <div key={i} className="flex animate-pulse items-center gap-2 py-2">
                   <span className="h-7 w-7 shrink-0 rounded-full bg-white/10" />
                   <span className="h-7 w-7 shrink-0 rounded-full bg-white/10" />
-                  <div className="w-[200px] shrink-0 space-y-1.5">
+                  <div className="min-w-0 flex-1 space-y-1.5 sm:w-[200px] sm:flex-none sm:shrink-0">
                     <div className="h-3 w-28 rounded bg-white/10" />
                     <div className="h-2.5 w-20 rounded bg-white/[0.06]" />
                   </div>
-                  <div className="w-14 shrink-0 text-right">
+                  <div className="w-16 shrink-0 text-right">
                     <div className="ml-auto h-3 w-6 rounded bg-white/[0.06]" />
                   </div>
-                  <div className="w-[120px] shrink-0 text-right">
+                  <div className="hidden w-[120px] shrink-0 text-right sm:block">
                     <div className="ml-auto h-2.5 w-16 rounded bg-white/[0.05]" />
                   </div>
-                  <div className="w-[160px] shrink-0 text-right">
+                  <div className="hidden w-[160px] shrink-0 text-right sm:block">
                     <div className="ml-auto h-2.5 w-20 rounded bg-white/[0.05]" />
                   </div>
-                  <div className="min-w-0 flex-1 text-right">
+                  <div className="hidden min-w-0 flex-1 text-right sm:block">
                     <div className="ml-auto h-2.5 w-24 rounded bg-white/[0.05]" />
                   </div>
                 </div>
@@ -807,7 +824,7 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
                         size={28}
                         variant="round"
                       />
-                      <div className="w-[200px] shrink-0">
+                      <div className="min-w-0 flex-1 sm:w-[200px] sm:flex-none sm:shrink-0">
                         <p className="rdp-name flex items-center gap-1.5 text-xs font-semibold text-white">
                           <span className="min-w-0 truncate">{p.name}</span>
                           {injuryNeedsAttention(inj) ? (
@@ -818,7 +835,7 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
                             />
                           ) : null}
                         </p>
-                        <p className="rdp-meta flex flex-wrap items-center gap-1 text-[11px] text-white/40">
+                        <div className="rdp-meta flex flex-wrap items-center gap-1 text-[11px] text-white/40">
                           {rd ? (
                             <PosPill label={badgePosition(p)} />
                           ) : (
@@ -828,22 +845,24 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
                           )}
                           {p.team && p.team !== 'FA' ? (
                             <>
+                              {/* The abbreviation follows, so a club with no crest draws nothing rather than a clipped "BU". */}
                               <TeamLogo
                                 teamAbbr={p.team}
                                 sport={resolvedSport}
                                 logoUrl={p.teamLogoUrl ?? null}
                                 size={16}
+                                hideWhenMissing
                               />
                               <span className="text-white/45">{p.team}</span>
                             </>
                           ) : (
                             <span className="text-white/45">FA</span>
                           )}
-                        </p>
+                        </div>
                         <ProjectionFactorLine reasons={factorReasons} testId={`players-tab-factors-${p.id}`} />
                       </div>
                     </button>
-                    <div className="rdp-pts-cell w-14 shrink-0 text-right text-[11px] text-white/60">
+                    <div className="rdp-pts-cell w-16 shrink-0 text-right text-[11px] text-white/60">
                       {projection && projPts == null ? (
                         <ProjectionValue
                           projection={{ state: 'unavailable', value: null, source: null, reason: 'provider_missing' }}
@@ -873,11 +892,11 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
                       )}
                     </div>
                     {footballStats ? (
-                      <>
+                      <div className="hidden sm:contents">
                         <RushStatRow stats={normalizedStats ?? ri?.stats ?? null} />
                         <RecStatRow stats={normalizedStats ?? ri?.stats ?? null} />
                         <PassStatRow stats={normalizedStats ?? ri?.stats ?? null} />
-                      </>
+                      </div>
                     ) : null}
                   </div>
                 )

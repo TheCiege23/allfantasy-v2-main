@@ -1,0 +1,265 @@
+# Simplify AllFantasy — project plan
+
+Started 2026-12-03. Owner's goal: **simple, simple, simple.** Every page shows only what the person
+needs right now, and depth is a journey the person *chooses* to start — never one we start for them.
+
+Why now: ad traffic reaches the first signup page and leaves. A reviewer from another fantasy app put
+it plainly: too much information on each screen; commissioners and players are new to what we built;
+oversimplify until they are used to it, then add complexity.
+
+---
+
+## The rules every page must pass
+
+A page is not done until it passes all ten. Review each change against this list, with screenshots.
+
+1. **One job.** The headline says what the page is for, in plain words. If it needs two headlines, it is two pages.
+2. **One main button** the user can see without scrolling, on a phone. Everything else is visibly secondary.
+3. **Three decisions or fewer before the user gets something.** Everything else gets a sensible default.
+4. **More is opt-in.** Extra settings, charts, history and explanations sit behind a closed door that says
+   what is behind it ("Customize scoring, rosters and waivers"). Opening it is the user saying "yes, I want
+   the journey". It stays open for them next time.
+5. **Say each number once.** No repeated counts, no methodology on the main view, no internal terms.
+6. **Mistakes show where they are.** A blocked button scrolls to and focuses the field that needs fixing.
+7. **Never offer what cannot work now.** Out-of-season formats say when they return ("Back for the 2027
+   NFL season") instead of failing at the end.
+8. **Phone first.** One column, main action within thumb reach.
+9. **At most one upgrade ask per screen**, and only after the page has helped. Never in someone's first minute.
+10. **Shown, not claimed.** Before/after screenshots on desktop and phone, light and dark, for every change.
+
+## Every device: phone, tablet and PC
+
+"Phone first" (rule 8) is where a page starts, not the only screen it has to work on. Added 2026-12-04
+after the first tablet and PC pass found problems that phone-only checks cannot see.
+
+- **Measure every size class before calling a page done.** The 19 phone, foldable and Duo sizes
+  (memory: fit-every-device), plus:
+  - **Tablets, portrait:** iPad mini 744x1133, iPad Air 11" 820x1180, iPad Pro 13" 1032x1376,
+    Galaxy Tab S9 800x1280.
+  - **Tablets, landscape:** iPad Air 11" 1180x820, Galaxy Tab S9 1280x800.
+  - **PCs:** 1280x800, 1366x768, 1440x900, 1920x1080.
+  - **Phones in landscape:** iPhone 17 874x402, Galaxy S25 780x360.
+- **Check the whole page, not just the part you changed.** Every visible control is at least 44px on
+  a touch screen, all visible text is at least 12px, and nothing runs past the edge. The first
+  checks looked only at new elements, and that is how 11px sign-in labels were marked as passing.
+- **Touch is about the input, not the width.** An iPad in landscape is wide enough to get the
+  desktop layout, but it is still a finger. Touch rules apply on any touch screen at any width.
+- **Hover is never the only way to learn something.** A `title` tooltip cannot be opened by a
+  finger. If words matter, put them on screen.
+- **Light and dark, on every page.** Screenshot both. A page that keeps a dark background while its
+  text follows light mode is unreadable.
+- **PC gets a keyboard path.** Tab reaches every control in order, Enter submits, Esc closes,
+  and focus is visible. Hover effects only under `(hover: hover)`, so they don't stick after a tap.
+- **Use the width sensibly on PC.** Forms stay a narrow, centred card (the usual pattern). Lists and
+  dashboards may add a second column on PC instead of stretching one column across 1920px.
+
+## The journey pattern
+
+Every flow has a **simple path** that finishes fast, and a **door** to depth.
+
+```
+Simple path (default)                    Door (user opts in)
+---------------------------------        -----------------------------------------
+Answer 1-3 questions -> done            "Want to fine-tune it?  [Yes, show me]"
+Land on a page with ONE next step        -> one topic per screen, can stop any time
+Defaults are good enough to play         -> "Done" returns to the simple view
+```
+
+Examples:
+- **League creation:** sport -> format -> name -> **Create**. Customizing is offered on the new league's
+  home, any time before the draft, one topic at a time.
+- **League Health:** "2 managers need you" with one action each (copy the message). The score, charts and
+  history are behind "See the details".
+- **Signup:** Continue with Google / Apple. Email is behind "Use email instead".
+
+## Phases
+
+Each phase runs the same way: **mockup -> owner approves -> build -> screenshots -> ship -> measure.**
+Nothing is rebuilt before its mockup is approved.
+
+### Phase 1 — The front door (start here)
+- **Landing:** hero leads with "Is he playing?" for every sport an injury feed covers (NBA, NHL,
+  MLB, NFL — college sports and soccer publish no injury reports, so they get no chip), one
+  button. Guests can try a player search without an account. Seven sections become three: hero,
+  "for commissioners", FAQ (collapsed).
+- **Signup:** one headline matching the ad, Google/Apple first, email behind a link, no "confirm
+  password", name asked later. Ads pass `?from=` so the page matches what they clicked.
+- **League invite page:** league name, who invited them, one-tap Google/Apple join, league kept in view
+  through signup.
+- **Measure:** landing -> signup start, signup completion, invite -> joined. Take a baseline first.
+
+### Phase 2 — League creation
+- First question: **"What do you want to do?"** Join a league (code) / Bring my league (import) /
+  Start a new one.
+- Start new: sport -> format -> name -> Create. Redraft, dynasty, keeper and best ball first;
+  specialty formats behind "Try something different". Out-of-season formats greyed with their return date.
+- Fixes already found: Next that does nothing on a phone (no scroll to the empty name field,
+  `CreateLeagueWizard.tsx` `goNext`); Survivor's "not enough season" shown only after the draft date
+  (`form-completion.ts`).
+- Customizing moves to the league's home as an opt-in journey, available until the draft.
+
+### Phase 3 — Commissioner: League Health and the Hub
+- One League Health, not four (`commissioner-os/league-health`, `core-app/commissioner`, `dash-v2`,
+  `league/native` — confirm which are live first).
+- Main view: "N managers need you", each with the step (nudge / warn / find a replacement) and
+  the copy-ready message. Score and charts behind "See the details".
+- Hub: one "this week" list of what needs the commissioner; automations as plain on/off switches.
+
+### Phase 4 — Everyday screens
+Core home, import, league page, players. Align with work already planned, don't fork it: the league
+page Sleeper-tabs plan, the Guillotine and Redraft redesigns.
+
+### Phase 5 — Specialty formats and settings
+Survivor (18 pages), brackets (20), Zombie (9), tournaments (17), settings.
+
+### Phase 0 — Page census (runs alongside, read-only)
+377 user-facing pages today. Mark each **keep / merge / retire** with its traffic and links in. Duplicates
+are the cheapest simplification there is (four League Health views; `commissioner-os` 14 pages beside
+`commissioner-hub`; `demo` 10). Nothing is deleted without the owner's yes.
+
+#### `/demo` census, 2026-12-04, done the same day
+
+**Traffic is close to zero.** Over the last 30 days `AnalyticsEvent` shows these opens on any
+`/demo` page:
+- 34 on 2026-12-04 in one burst from two desktop browsers, one open per page (every team, every
+  format), which looks like a walk-through rather than visitors;
+- 5 from Google's ad crawler (`AdsBot-Google`);
+- 2 others.
+
+The 142 `meta.PageView` rows come from 4 signed-in accounts. For scale, the landing page had 138
+opens in the same window. The whole `/demo` tree is `noindex`, so search sends no one.
+
+**Links in:**
+- `/demo` is linked from the landing nav (top bar and phone menu), the import page ("Try the demo")
+  and pricing.
+- `/demo/formats/<type>` is linked from each of the 13 `/league-types/<type>` SEO pages.
+- Every other page is reached only from inside the demo.
+
+| Page | What it is | Recommendation |
+|---|---|---|
+| `/demo` | the live demo league's Home, on the real `LeagueHome` screen | **Keep.** It is the only one linked from outside |
+| `/demo/standings` | that league's standings | **Keep** |
+| `/demo/teams/[slot]` (12) | one team's roster | **Keep.** They open from team names on Home and Standings |
+| `/demo/trades` | the league's trade feed | **Keep** |
+| `/demo/formats/[type]` and `…/standings` (14 types; 13 have an SEO page) | a sample league per league type | **Keep.** These are the SEO pages' "see an example" target |
+| `/demo/redraft/[[...screen]]` | the redraft league's own screens: draft day, draft room, players, trades, news, dues | **Merge with `/demo/formats/redraft`.** The rail lists "Redraft league" and "Redraft example" as two separate leagues. Keep the richer `/demo/redraft` and point the other at it |
+| `/demo/formats` | a grid of every league type | **Merge into `/league-types`**, the public hub that already lists them. The demo rail lists every type too |
+| `/demo/players` | Player Finder against demo rosters | **Retire.** It is a tool, not the league; the public `/players` exists. Rule 1: the demo's one job is "see what a league looks like" |
+| `/demo/trade-evaluator` | what-if trade between demo teams | **Retire**, for the same reason; the public `/trade-evaluator` exists |
+| `/demo/chimmy` | Chimmy chat on demo data (calls `/api/demo/chimmy`) | **Retire**, for the same reason; the public `/chimmy` exists. It is also the one demo page that spends AI calls on anonymous visitors |
+
+**Done 2026-12-04, with the owner's yes.**
+- The demo menu is now Home, Standings and Trades, plus the rail. The rail lists one redraft
+  league.
+- Each retired or merged page redirects (temporary, exact paths in `next.config.js`):
+  - `/demo/chimmy` to `/chimmy`;
+  - `/demo/players` to `/players`;
+  - `/demo/trade-evaluator` to `/trade-evaluator`;
+  - `/demo/formats` to `/league-types`;
+  - `/demo/formats/redraft` to `/demo/redraft`, and its standings to `/demo/redraft/league`.
+- Removed with them: the `/api/demo/chimmy`, `/api/demo/players` and `/api/demo/trade`
+  routes; the components for those pages; the unused `DemoNav`; `lib/demo-league/chimmy.ts`
+  and `trade.ts`; and the three demo Chimmy test files.
+- `__tests__/demo-league/demo-census-retired.test.ts` pins the redirects and that no demo link
+  points at a retired page.
+
+## How it is worked
+
+- Each phase is its own branch and PR. Build worktrees on C:, not G: (exFAT).
+- Spanish copy changes with English (`lib/i18n/landing-copy.ts` and the other i18n files).
+- Tests that assert on copy will change with it; update them in the same PR.
+- Positioning to keep: "Is he playing?" is an all-sports alert hub; League Health saves commissioners
+  work; commissioner pitch = automation (specialty leagues, keepers on the board, auto rookie draft, the Hub)
+  plus the affiliate program.
+
+## Status
+
+Updated 2026-12-04. "Done" means: the ten rules, the UX-pattern list, the fit check above and
+screenshots, with every high, medium and low audit finding fixed.
+
+| Phase | State |
+|---|---|
+| 0 Census | **`/demo` done 2026-12-04**: keep 5, merge 2, retire 3, all applied (see the census under Phase 0). The four League Health views and the rest of the 377 pages are not started |
+| 1 Front door | **done** 2026-12-04, except the light-mode invite page (backlog #1). Landing, sign-up, sign-in and the invite page (#4536, #4537, #4542, #4545, #4552, #4562). Sign-up and invite tracking live from 2026-12-04 (#4544). Left: measure against that baseline |
+| 2 League creation | **done** 2026-12-04. Three questions, classics first, out-of-season greyed, fine-tune one topic per screen, all audit findings fixed (#4538, #4539, #4540, #4541, #4543, #4555, #4559, #4560) |
+| 3 Commissioner | not started as a simplify pass. Other League Health and Hub work has shipped (#4499 to #4503, #4517, #4521), with #4523 and #4524 still open. None of it has been checked against the ten rules yet |
+| 4 Everyday screens | **League list done**: side list, phone tray and pager, `/leagues` (#4546, #4548, #4561, #4563, #4567). Audit item 13, which looks like the iOS back-swipe, was left as the audit suggested. **Core home not done**: #4547 was closed, not redone. **Import done** (this PR): "Where do you play?" first, then one field per platform with help behind doors, all ticked by default, and a "Your N leagues are in" screen. League page and players not started |
+| 5 Formats and settings | not started |
+
+## Recommendations backlog: phone, tablet and PC
+
+From the 2026-12-04 device pass: 5 public pages at 12 tablet, PC and phone-landscape sizes, on
+production (read-only), plus code checks. Screenshots are in `artifacts/device-pass/`. Ranked by
+harm to a real user.
+
+1. **The invite page is unreadable in light mode, on every device.** `/join/[token]` keeps a dark
+   background while its text follows light mode. The league name, "Mike invited you to join",
+   "Have an account? Sign in", the step list and the Home link are near-black on navy. It affects
+   anyone who has chosen light mode (a first visit defaults to dark). This is the main sign-up path
+   for invited players.
+2. **Text under 12px on every device.**
+   - **Sign-in:** field labels ("Email, username or phone", "Password"), "Forgot password?",
+     "Show password" and "Or use your email" are 11px.
+   - **Sign-up:** the legal lines are 11 to 11.5px.
+   - **Landing:** the footer and two labels in the example card are 11 to 11.5px.
+
+   Fix once in the shared auth and legal styles.
+3. **Touch targets under 44px on touch screens:**
+   - the floating theme button (34px);
+   - the Terms, Privacy and State notice links (15 to 16px tall) on sign-up and the invite page;
+   - the landing's top Sign in and Sign up buttons in iPad landscape (36px), where the desktop nav
+     appears under a finger.
+4. **On a touch tablet, the collapsed league list shows status by colour alone.** The words ("Fix
+   lineup") are only in a hover tooltip (`AfCoreShell.tsx`, rail row `title`), and tablets default
+   to the collapsed list. Show a short word or icon, or open the list by default on touch tablets.
+5. **The theme button says "Dark" in both modes.** Its label is "Current theme: Dark · Switch to AF
+   Legacy theme" on a light page too, because it switches the colour family, not light/dark. Name it
+   for what a tap does.
+6. **The funnel cannot tell phone from tablet from PC.** Each tracked event stores the user agent,
+   but the admin funnel never splits by it. Add a phone / tablet / PC split, so Phase 1 can be
+   measured per device.
+7. **Done 2026-12-04: signed-in screens measured at tablet and PC sizes.** Core home, the league
+   list, create league and the league page, on a signed-in local server with its own database (never
+   production), at 744, 820, 1180 and 1366 (touch) and 1280, 1440, 1536 and 1920, dark and light.
+   Nothing scrolled sideways at any size. Fixed in this pass:
+   - **League page, iPad portrait:** the draft facts were cut to "90 sec…", "15 rou…", "12 tea…".
+     They switched to four columns on the screen width, but the page column is ~470px there. They
+     now follow the column's own width (four across from 660px).
+   - **League page, both modes:** "Enter draft room" was 3.4:1 at best, and in light mode its label
+     turned navy on pink. Now white on a deeper pink, 5.2:1.
+   - **League page, light mode:** the "Invite friends to join" button, every "Edit" link and the 1/12
+     count were pale pink on white (1.5 to 3.1:1). Now 6.4:1.
+   - **League page:** "Practice with a mock draft" was a 28px tap target; now 44px.
+   - **Core home and the league list, PC 1440 and 1536 with the list open:** the top bar wrapped and
+     the account button fell onto a second row (119px tall, not 65). It now stays one row at every
+     width.
+   - **The nav, PC with the list open:** the Commissioner count badge sat 6px past the nav's edge.
+
+   Left for item 10.
+8. **Done 2026-12-04: PC polish.** From 1281px the landing page runs edge to edge. The page
+   background, the nav and its bottom rule, the hero glow and the coloured commissioners band now
+   reach the window edges. Before, they stopped 80px short at 1440 and 320px short at 1920. All
+   content stays in the same 1280px column as before: at 1440 the text runs from 120 to 1320, and
+   at 1280 nothing changes. Nothing scrolls sideways at 1281, 1440, 1920 or 2560, in dark or light.
+   The hero had to go full width too, because its glow is cut off at the edge of its own box, and
+   in a 1280px box that cut shows as a vertical seam.
+9. **Carried over:**
+   - **The `/demo` census is done and applied 2026-12-04** (see under Phase 0): keep 5, merge 2,
+     retire 3.
+   - **Core home** (#4547 closed) waits for a mockup the owner approves, as every Phase 4 rebuild
+     does.
+   - **Phase 3** gets checked against the ten rules once #4523 and #4524 land; both are still open.
+10. **From the signed-in pass (item 7), not fixed yet:**
+    - **Two floating buttons on the league page.** Chimmy's bubble and the chat button sit on top of
+      the team list on a tablet, and Chimmy's bubble covers the "Chimmy shortcuts" hint, whose
+      Dismiss is 16px tall in 11px text.
+    - **Touch targets under 44px on tablets:** the league page's side nav and "Viewing" switcher
+      (40px), its rules and settings icons (40x40) and the "Edit" links (33px wide); core home's
+      "Connect a platform" and "Contact support" (36px), its "See all" links (21px), the "?" tips
+      (14px) and the playoff promo buttons (32 to 38px); the league list's "waiting on a draft" chip
+      (32px) and its two selects (37px).
+    - **11px labels** across core home and the league page (section kickers, chips, "Teams" and
+      "Scoring"). 11px is the app's set floor, so this is a design call, not a bug.
+
+What passed: nothing ran past the edge at any of the 12 sizes; the forms and the invite page stay a
+centred card on PC; and phone landscape keeps the main action in the header.

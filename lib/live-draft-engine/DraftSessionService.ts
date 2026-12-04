@@ -39,6 +39,7 @@ import {
 } from './auction/AuctionEngine'
 import type { DraftSessionSnapshot, DraftPickSnapshot, SlotOrderEntry, TradedPickRecord, AuctionSessionSnapshot, KeeperSessionSnapshot, DevySessionSnapshot, C2CSessionSnapshot } from './types'
 import { buildKeeperLocks } from './keeper/KeeperDraftOrder'
+import { auctionKeeperSpotsByRoster } from '@/lib/keeper/auctionKeeperCost'
 import type { KeeperConfig, KeeperSelection } from './keeper/types'
 import { buildRosterIdResolver, draftOrderSlotsToSlotOrder } from '@/lib/league/league-settings-draft-sync'
 import { pickTimerSecondsFromLeagueSettings } from '@/lib/league/league-settings-pick-timer'
@@ -46,6 +47,25 @@ import { resolveRookieDraftSlotOrderForLeague } from '@/lib/draft/resolveRookieD
 import { ENGAGEMENT } from '@/lib/analytics/eventNames'
 import { recordProductEvent } from '@/lib/analytics/recordAnalyticsEvent'
 import { withControlLock } from '@/lib/draft/draftLock'
+import { normalizePickTimerRules, pickClockSecondsForOverall, pickClockSecondsForRound } from '@/lib/draft-order/pickTimer'
+
+/**
+ * Seconds on the clock for the pick now due (step 4b: the clock can change by round, lib/draft-order/pickTimer.ts).
+ * A draft with no rules — every draft before this — returns the base clock without a query. An auction's clock is a
+ * bid timer, not a pick clock, so rules never touch it.
+ */
+async function clockForCurrentPick(
+  session: { id: string; draftType: string; teamCount: number; rounds: number; timerRules?: unknown },
+  baseSeconds: number | null,
+): Promise<number | null> {
+  if (session.draftType === 'auction' || normalizePickTimerRules(session.timerRules).length === 0) return baseSeconds
+  const picks = await prisma.draftPick.findMany({
+    where: { sessionId: session.id },
+    select: { overall: true, playerName: true, position: true, pickMetadata: true },
+  })
+  const overall = resolveNextOpenPickOverall(picks, session.teamCount * session.rounds) ?? 1
+  return pickClockSecondsForOverall(baseSeconds, session.timerRules, overall, session.teamCount)
+}
 import { logStructured } from '@/lib/logging/structured'
 import { resolveWeightedLotterySlotOrderForLeague } from '@/lib/draft/resolve-draft-context'
 import { parseDispersalPoolConfig } from '@/lib/live-draft-engine/SpecialtyDraftPoolValidation'
@@ -53,6 +73,8 @@ import { DRAFT_ROSTER_CONFIGURATION_CLIENT_MESSAGE } from '@/lib/league/roster-c
 import { getEffectiveLeagueRosterTemplate } from '@/lib/league/getEffectiveLeagueRosterTemplate'
 import { COMPLETED_DRAFT_SESSION_STATUS, CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { CUSTOM_TIMER_MAX_SECONDS } from '@/lib/draft/draftSettingsPolicy'
+import { isPlainStartupDraftLabel } from '@/lib/taxi/startupTaxiRounds'
+import { loadStartupTaxiRounds } from '@/lib/taxi/loadStartupTaxiRounds'
 import {
   buildSleeperUserToRosterIdMap,
   remapSleeperMirrorPickRosterIds,
@@ -397,7 +419,7 @@ export function sessionDraftTypeFromLeagueSettings(dt: string | null | undefined
 }
 
 export async function getOrCreateDraftSession(leagueId: string): Promise<{
-  session: { id: string; leagueId: string; status: string; slotOrder: unknown; teamCount: number; rounds: number; draftType: string; thirdRoundReversal: boolean; timerSeconds: number | null; timerEndAt: Date | null; pausedRemainingSeconds: number | null; version: number; updatedAt: Date }
+  session: { id: string; leagueId: string; status: string; slotOrder: unknown; teamCount: number; rounds: number; draftType: string; thirdRoundReversal: boolean; reversalRound?: number | null; timerSeconds: number | null; timerEndAt: Date | null; pausedRemainingSeconds: number | null; version: number; updatedAt: Date }
   created: boolean
 }> {
   let session = await prisma.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER })
@@ -452,7 +474,11 @@ export async function getOrCreateDraftSession(leagueId: string): Promise<{
       rounds,
       teamCount,
       thirdRoundReversal,
+      // Reversal at any round (step 4b): only meaningful on a snake with reversal on.
+      reversalRound: draftType === 'snake' && thirdRoundReversal ? (config?.reversal_round ?? null) : null,
       timerSeconds,
+      // The clock by round (step 4b): League.settings.draft_timer_rules; [] = the base clock every round.
+      timerRules: normalizePickTimerRules(config?.timer_rules, rounds) as unknown as Prisma.InputJsonValue,
       aiAutoPick,
       cpuAutoPick,
       playerPool,
@@ -519,7 +545,7 @@ export async function buildSessionSnapshot(
     picks: progressPicks,
     teamCount,
     draftType: session.draftType as 'snake' | 'linear' | 'auction',
-    thirdRoundReversal: session.thirdRoundReversal,
+    thirdRoundReversal: session.thirdRoundReversal, reversalRound: session.reversalRound ?? null,
     slotOrder,
   })
   currentPick = applyTradedOwnerToCurrentPick(currentPick, slotOrder, tradedPicks)
@@ -628,6 +654,8 @@ export async function buildSessionSnapshot(
       auctionState,
       minBidIncrement: config.minBidIncrement,
       nominationOrder: auctionState.nominationOrder?.length ? auctionState.nominationOrder : slotOrder,
+      // Auction keepers hold no pick but fill a roster spot: the room counts them in spots left and max bid.
+      keeperSpots: auctionKeeperSpotsByRoster(session),
     }
     const nominationOrder = auction.nominationOrder
     const auctionNominator =
@@ -666,6 +694,16 @@ export async function buildSessionSnapshot(
     }
   }
 
+  /*
+   * Startup taxi rounds (lib/taxi/startupTaxiRounds.ts): the room labels them and opens the pool on rookies. Read only
+   * for an unfinished plain startup draft, so every other room's snapshot pays nothing for it.
+   */
+  let taxiRounds: number[] | undefined
+  if (!devy && !c2c && session.status !== 'completed' && isPlainStartupDraftLabel(session.draftModeLabel)) {
+    const rounds = await loadStartupTaxiRounds(leagueId, session)
+    if (rounds.length > 0) taxiRounds = rounds
+  }
+
   let keeper: KeeperSessionSnapshot | undefined
   const rawKeeperConfig = session.keeperConfig ?? (session as any).keeperConfig
   const rawKeeperSelections = session.keeperSelections ?? (session as any).keeperSelections
@@ -679,12 +717,14 @@ export async function buildSessionSnapshot(
       session.teamCount,
       session.rounds,
       session.draftType as 'snake' | 'linear' | 'auction',
-      session.thirdRoundReversal
+      session.thirdRoundReversal,
+      session.reversalRound ?? null,
     )
     keeper = {
       config: {
         maxKeepers: config.maxKeepers ?? 0,
-        deadline: config.deadline ?? null,
+        // No deadline here: the league has one keeper deadline (lib/keeper/keeperDeadline.ts), and a
+        // draft session's own stored one is retired.
         maxKeepersPerPosition: config.maxKeepersPerPosition ?? undefined,
       },
       selections: selections.map((s) => ({
@@ -695,8 +735,12 @@ export async function buildSessionSnapshot(
         team: s.team ?? null,
         playerId: s.playerId ?? null,
         commissionerOverride: s.commissionerOverride,
+        ...(s.placementNote ? { placementNote: s.placementNote } : {}),
+        ...(s.autoPlaced ? { autoPlaced: true as const } : {}),
+        ...(s.pickSlot != null ? { pickSlot: s.pickSlot } : {}),
       })),
       locks,
+      ...(config.autoPlacement ? { autoPlacement: config.autoPlacement } : {}),
     }
   }
 
@@ -715,6 +759,7 @@ export async function buildSessionSnapshot(
     rounds: session.rounds,
     teamCount: session.teamCount,
     thirdRoundReversal: session.thirdRoundReversal,
+    reversalRound: (session as { reversalRound?: number | null }).reversalRound ?? null,
     onClockTradeTimerBehavior:
       (session as { onClockTradeTimerBehavior?: string }).onClockTradeTimerBehavior === 'reset_timer'
         ? 'reset_timer'
@@ -723,7 +768,13 @@ export async function buildSessionSnapshot(
       (session as { inDraftPlayerTradesEnabled?: boolean }).inDraftPlayerTradesEnabled !== false,
     customRankingsEnabled:
       (session as { customRankingsEnabled?: boolean }).customRankingsEnabled !== false,
-    timerSeconds: session.timerSeconds,
+    // The clock by round (step 4b): what the room counts down and Chimmy paces against is THIS pick's clock.
+    timerSeconds:
+      session.draftType === 'auction' || !currentPick
+        ? session.timerSeconds
+        : pickClockSecondsForOverall(session.timerSeconds, session.timerRules, currentPick.overall, teamCount),
+    baseTimerSeconds: session.timerSeconds,
+    timerRules: normalizePickTimerRules(session.timerRules),
     timerEndAt: session.timerEndAt?.toISOString() ?? null,
     pausedRemainingSeconds: session.pausedRemainingSeconds,
     slotOrder,
@@ -739,6 +790,7 @@ export async function buildSessionSnapshot(
     sleeperDraftId: session.sleeperDraftId ?? null,
     keeper,
     devy,
+    ...(taxiRounds ? { taxiRounds } : {}),
     commissionerAiDraft,
     c2c,
     draftModeLabel: (session as { draftModeLabel?: string | null }).draftModeLabel ?? null,
@@ -766,7 +818,7 @@ export async function buildSessionSnapshot(
 
 export type StartDraftSessionResult =
   | { ok: true }
-  | { ok: false; reason: 'session_not_ready' | 'ROSTER_CONFIGURATION_INCOMPLETE' | 'SURVIVOR_CAST_INCOMPLETE' | 'ZOMBIE_RENEWAL_SEATS_INCOMPLETE'; error?: string }
+  | { ok: false; reason: 'session_not_ready' | 'ROSTER_CONFIGURATION_INCOMPLETE' | 'SURVIVOR_CAST_INCOMPLETE' | 'ZOMBIE_RENEWAL_SEATS_INCOMPLETE' | 'KEEPERS_STILL_OPEN'; error?: string }
 
 export async function startDraftSession(leagueId: string): Promise<StartDraftSessionResult> {
   const started = await startDraftSessionCore(leagueId)
@@ -807,6 +859,18 @@ async function startDraftSessionCore(leagueId: string): Promise<StartDraftSessio
   const session = await prisma.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER })
   if (!session || session.status !== 'pre_draft') return { ok: false, reason: 'session_not_ready' }
 
+  // A draft that starts while the keeper window is open hands every team both the kept player and the
+  // pick he costs: keepers reach the board when the window LOCKS (lib/keeper/keeperAutoBoard.ts).
+  // A read that fails does not block the draft.
+  if (session.draftModeLabel !== 'rookie') {
+    const openKeeperWindow = await Promise.resolve()
+      .then(() => prisma.keeperSelectionSession.findFirst({ where: { leagueId, status: 'open' }, select: { id: true } }))
+      .catch(() => null)
+    if (openKeeperWindow) {
+      return { ok: false, reason: 'KEEPERS_STILL_OPEN', error: 'Keepers are still open. Lock keepers first, then start the draft.' }
+    }
+  }
+
   const renewalSeats=await zombieRenewalDraftReadiness(prisma,leagueId,session.teamCount,seasonSettings)
   if(!renewalSeats.ready) return {ok:false,reason:'ZOMBIE_RENEWAL_SEATS_INCOMPLETE',error:renewalSeats.error}
 
@@ -832,7 +896,7 @@ async function startDraftSessionCore(leagueId: string): Promise<StartDraftSessio
     where: { id: session.id, status: 'pre_draft', version: session.version },
     data: {
       ...(ls
-        ? { aiAutoPick: ls.aiAutoPick, cpuAutoPick: ls.cpuAutoPick, playerPool: session.draftModeLabel === 'rookie' || session.draftModeLabel === ANNUAL_C2C_DRAFT ? session.playerPool : ls.playerPool, alphabeticalSort: ls.alphabeticalSort }
+        ? { aiAutoPick: ls.aiAutoPick, cpuAutoPick: ls.cpuAutoPick, playerPool: session.draftModeLabel === 'rookie' || session.draftModeLabel === 'startup_veteran' || session.draftModeLabel === ANNUAL_C2C_DRAFT ? session.playerPool : ls.playerPool, alphabeticalSort: ls.alphabeticalSort }
         : {}),
       startedAt: startedAtNow,
       version: { increment: 1 },
@@ -882,7 +946,9 @@ async function startDraftSessionCore(leagueId: string): Promise<StartDraftSessio
   const timerSeconds = computeEffectivePickTimerSeconds(ls, config, uiSettings)
   // An offline draft runs no pick clock: the commissioner enters every pick (see PickSubmissionService).
   const timerEndAt =
-    uiSettings.executionMode !== 'offline' && timerSeconds != null && timerSeconds > 0 ? new Date(Date.now() + timerSeconds * 1000) : null
+    uiSettings.executionMode !== 'offline' && timerSeconds != null && timerSeconds > 0
+      ? new Date(Date.now() + (pickClockSecondsForRound(timerSeconds, (session as { timerRules?: unknown }).timerRules, 1) ?? timerSeconds) * 1000)
+      : null
   if (!(await startClaimedSession(session, {
     status: 'in_progress', timerSeconds, timerEndAt, pausedRemainingSeconds: null,
     overnightFrozenPickSeconds: null, startedAt: startedAtNow, completedAt: null,
@@ -961,7 +1027,7 @@ export async function resumeDraftSession(leagueId: string): Promise<boolean> {
     // already expired when the draft was paused, so restore the full configured clock.
     const hasUsableRemaining =
       typeof session.pausedRemainingSeconds === 'number' && session.pausedRemainingSeconds > 0
-    const sec = hasUsableRemaining ? Number(session.pausedRemainingSeconds) : (effectiveStored ?? 0)
+    const sec = hasUsableRemaining ? Number(session.pausedRemainingSeconds) : ((await clockForCurrentPick(session, effectiveStored)) ?? 0)
     // An offline draft resumes with no pick clock, as it started (the commissioner enters every pick).
     const timerEndAt =
       uiSettings.executionMode !== 'offline' && effectiveStored != null && effectiveStored > 0
@@ -1013,20 +1079,21 @@ export async function resetTimer(leagueId: string): Promise<boolean> {
       getDraftUISettingsForLeague(leagueId),
     ])
     const timerSeconds = computeEffectivePickTimerSeconds(ls, config, uiSettings)
+    const currentClock = await clockForCurrentPick(session, timerSeconds)
 
     /** Full clock refresh while commissioner-paused: stay paused; only refresh stored remainder (do not resume). */
     if (session.status === 'paused') {
       await updateSessionWithArchive(session, {
           timerSeconds,
           overnightFrozenPickSeconds: null,
-          pausedRemainingSeconds: timerSeconds ?? session.pausedRemainingSeconds,
+          pausedRemainingSeconds: currentClock ?? session.pausedRemainingSeconds,
           version: { increment: 1 },
       }, 'reset_timer')
       return true
     }
 
     const timerEndAt =
-      timerSeconds != null && timerSeconds > 0 ? new Date(Date.now() + timerSeconds * 1000) : null
+      currentClock != null && currentClock > 0 ? new Date(Date.now() + currentClock * 1000) : null
     const auctionState =
       session.draftType === 'auction' &&
       session.auctionState &&
@@ -1085,10 +1152,10 @@ export async function setTimerSeconds(
       // ?? effectiveStored ?? 0`). Leaving `timerEndAt` untouched keeps the clock
       // visibly frozen until the commissioner clicks Resume — at which point a
       // fresh countdown starts with the new value, NOT the old timer or 30s.
-      data.pausedRemainingSeconds = sec
+      data.pausedRemainingSeconds = (await clockForCurrentPick(session, sec)) ?? sec
     } else {
-      // Live (in_progress) — restart the current pick's countdown immediately.
-      data.timerEndAt = new Date(Date.now() + sec * 1000)
+      // Live (in_progress) — restart the current pick's countdown immediately, at this round's clock.
+      data.timerEndAt = new Date(Date.now() + ((await clockForCurrentPick(session, sec)) ?? sec) * 1000)
       data.pausedRemainingSeconds = null
       if (
         session.draftType === 'auction' &&
@@ -1168,7 +1235,7 @@ export async function undoLastPick(
   // Only reset when in_progress — if paused, leave pausedRemainingSeconds so resume still works.
   const freshTimerEndAt =
     session.status === 'in_progress' && session.timerSeconds != null && session.timerSeconds > 0 && !(await isOfflineDraft(leagueId))
-      ? new Date(Date.now() + session.timerSeconds * 1000)
+      ? new Date(Date.now() + (session.draftType === 'auction' ? session.timerSeconds : pickClockSecondsForOverall(session.timerSeconds, session.timerRules, last.overall, session.teamCount) ?? session.timerSeconds) * 1000)
       : null
 
   await prisma.$transaction(async (tx) => {
@@ -1431,7 +1498,11 @@ export async function completeDraftSession(leagueId: string): Promise<boolean> {
     // the season waits for the college draft, so the league's lifecycle does not move yet.
     const { openStartupCollegeDraftInTransaction } = await import('@/lib/draft-defaults/startupCollegeDraft')
     const collegeDraftId = await openStartupCollegeDraftInTransaction(tx as never, leagueId, session as never)
-    const lifecycle = collegeDraftId ? null : await applyPostDraftLifecycleInTransaction(tx as Prisma.TransactionClient, leagueId)
+    // A split dynasty startup's veteran draft opens its rookie draft (lib/draft-defaults/startupRookieDraft.ts);
+    // the season waits for the rookie draft.
+    const { openStartupRookieDraftInTransaction } = await import('@/lib/draft-defaults/startupRookieDraft')
+    const rookieDraftId = collegeDraftId ? null : await openStartupRookieDraftInTransaction(tx as never, leagueId, session as never)
+    const lifecycle = collegeDraftId || rookieDraftId ? null : await applyPostDraftLifecycleInTransaction(tx as Prisma.TransactionClient, leagueId)
     return { ok: true as const, transitioned: true as const, lifecycle, sessionId: session.id }
   })
 

@@ -1,13 +1,14 @@
 import 'server-only'
 
 import { prisma } from '@/lib/prisma'
-import { FeatureGateService } from '@/lib/subscription/FeatureGateService'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
 import type { LeagueSport } from '@prisma/client'
 import { DEFAULT_END_WEEK_BY_SPORT, getGuillotineConfig, upsertGuillotineConfig } from './GuillotineLeagueConfig'
 import { resolveGuillotineEndgame } from './endgameRules'
 import { calendarFitMessage, guillotineCalendarFit } from './calendarFit'
+import { DAILY_WAIVER_DAYS, GUILLOTINE_MODE_KEY, readGuillotineMode } from './wipeout'
 import { readGuillotineAdvanced } from './guillotineAdvancedSettings'
+import { leagueHasPaidGuillotineRules } from './guillotinePaidAccess'
 import { DEFAULT_ADVANCED, type GuillotineAdvanced } from './chopSchedule'
 import { hasFirstChopHappened } from './guillotineFirstChopWeek'
 import { normalizeGuillotineRulesPatch, paidFieldsChanged, RULE_DEFAULTS, AI_RECAP_AUTO_KEY, type GuillotineRuleField, type GuillotineRules } from './guillotineRules'
@@ -17,7 +18,14 @@ import { hasGuillotineAiRecapPlan } from './weeklyRecap'
 import { canChangeGuillotineBestBall, GUILLOTINE_BEST_BALL_KEY, readGuillotineBestBall } from './guillotineBestBall'
 import { checkLeagueBestBallPool } from '@/lib/bestball/leaguePoolCheck'
 import { isPeriodEndWeek, PERIOD_WEEKS_KEY, readPeriodWeeks, supportsTwoWeekPeriods } from './eliminationPeriods'
+import { CHOP_SCORING_KEY, readChopScoring, ROTO_PRESET_KEY, rotoChopCategoryLabels, supportsRotoChops } from './rotoChop'
+import { BYE_DAY_KEY, byeDayEnabled, byeDaySettingFor, supportsByeDay } from './byeDay'
 import { CHOP_LIST_ORDER_KEY, DEFAULT_CHOP_LIST_ORDER, readChopListOrder } from './chopListOrder'
+import { FREE_AGENCY_FROM_WEEK_KEY, readFreeAgencyFromWeek } from './freeAgencyFromWeek'
+import { readGuillotineTrades, syncGuillotineTradeClose, writeGuillotineTradeRules } from './guillotineTrades'
+import { readRedemption, REDEMPTION_KEY } from './redemption'
+import { redemptionLocked } from './reentryDraft'
+import { CHOP_AUCTION_KEY, readChopAuctionRule } from './chopAuction'
 
 /**
  * Read and save the "League rules" page (rules and tiers in ./guillotineRules.ts).
@@ -44,6 +52,12 @@ export type GuillotineRulesView = {
   bestBallLocked: boolean
   /** Two-week elimination periods can be chosen (MLB only, ./eliminationPeriods.ts). */
   periodWeeksAvailable: boolean
+  /** The bye day can be chosen: a sport with games most days (./byeDay.ts). */
+  byeDayAvailable: boolean
+  /** Roto chops can be chosen: the sport has a category engine (NBA, MLB, NHL; ./rotoChop.ts). */
+  rotoChopAvailable: boolean
+  /** The categories a roto chop ranks by, for the page to list ("PTS · REB · AST …"). */
+  rotoChopCategories: string[]
   /** The viewer can change the AF Commissioner fields — the same check the save enforces. */
   canEditPaid: boolean
   /** The viewer's plan includes Chimmy recaps (AF Pro or AF Commissioner), so `aiRecapAuto` takes effect. */
@@ -55,12 +69,13 @@ export type GuillotineRulesView = {
   advanced: GuillotineAdvanced
   /** Teams in the league: what the rules page's season preview walks (./calendarFit.ts), as the save's check does. */
   teamCount: number
+  /** The league's sport: the page's sport-specific suggestions (NFL bye weeks, a college chaos week; ./doubleChopSuggestions.ts). */
+  sport: string
+  /** Redemption's re-entry draft has run for its week (./reentryDraft.ts), so the rule is fixed. */
+  redemptionLocked?: boolean
 }
 
-export async function viewerCanEditPaidGuillotineRules(userId: string): Promise<boolean> {
-  const access = await new FeatureGateService().evaluateUserFeatureAccess(userId, 'commissioner_automation').catch(() => null)
-  return Boolean(access?.allowed)
-}
+export { leagueHasPaidGuillotineRules } from './guillotinePaidAccess'
 
 export async function readGuillotineRules(leagueId: string, userId: string): Promise<GuillotineRulesView | null> {
   const [config, league] = await Promise.all([
@@ -72,7 +87,7 @@ export async function readGuillotineRules(leagueId: string, userId: string): Pro
   const seasonWeeks = DEFAULT_END_WEEK_BY_SPORT[sport] ?? 18
   const [endgameLocked, canEditPaid, aiRecapAvailable, teamCount] = await Promise.all([
     hasFirstChopHappened(leagueId).catch(() => false),
-    viewerCanEditPaidGuillotineRules(userId),
+    leagueHasPaidGuillotineRules(leagueId),
     hasGuillotineAiRecapPlan(userId).catch(() => false),
     // The same count the calendar check below uses. Never fails the page: 0 simply draws no preview.
     Promise.resolve().then(() => prisma.roster.count({ where: { leagueId } })).then((n) => n ?? 0).catch(() => 0),
@@ -94,17 +109,31 @@ export async function readGuillotineRules(leagueId: string, userId: string): Pro
       bestBall: readGuillotineBestBall(settings),
       periodWeeks: readPeriodWeeks(settings),
       chopListOrder: readChopListOrder(settings),
+      freeAgencyFromWeek: readFreeAgencyFromWeek(settings),
+      tradesAllowed: readGuillotineTrades(settings).tradesAllowed,
+      tradesCloseAtTeamsLeft: readGuillotineTrades(settings).tradesCloseAtTeamsLeft,
+      chopScoring: readChopScoring(settings),
+      mode: readGuillotineMode(settings),
+      byeDay: byeDayEnabled(settings, sport),
+      redemption: readRedemption(settings),
+      chopAuction: readChopAuctionRule(settings),
     },
     startWeek: config.eliminationStartWeek,
     seasonWeeks,
     endgameLocked,
     // A league already on two weeks keeps the control, so it can always be put back to one.
-    periodWeeksAvailable: supportsTwoWeekPeriods(sport) || readPeriodWeeks(settings) === 2,
+    periodWeeksAvailable: supportsTwoWeekPeriods(sport) || readPeriodWeeks(settings) > 1,
+    byeDayAvailable: supportsByeDay(sport),
+    // A league already on roto keeps the control, so it can always be put back to points.
+    rotoChopAvailable: supportsRotoChops(sport) || readChopScoring(settings) === 'roto',
+    rotoChopCategories: rotoChopCategoryLabels({ [CHOP_SCORING_KEY]: 'roto', [ROTO_PRESET_KEY]: settings[ROTO_PRESET_KEY] }, sport),
     bestBallLocked: !canChangeGuillotineBestBall(league),
     canEditPaid,
     aiRecapAvailable,
     advanced: readAdvanced(settings),
     teamCount,
+    sport,
+    redemptionLocked: redemptionLocked(settings, readRedemption(settings)),
   }
 }
 
@@ -134,18 +163,84 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
   }
 
   /*
-   * Two-week periods (./eliminationPeriods.ts): MLB only, and fixed once a chop has happened — the
+   * Two-week periods (./eliminationPeriods.ts): every sport, and fixed once a chop has happened — the
    * periods are paired from the first chop week, so switching mid-season would re-pair weeks already scored.
    */
   if (patch.periodWeeks !== undefined && patch.periodWeeks !== current.rules.periodWeeks) {
     if (current.endgameLocked) {
       return { ok: false, status: 409, error: 'The first chop has happened, so the elimination period is fixed for this season.', field: 'periodWeeks' }
     }
-    if (patch.periodWeeks === 2 && !current.periodWeeksAvailable) {
-      return { ok: false, status: 400, error: 'Two-week elimination periods are for MLB leagues.', field: 'periodWeeks' }
+    if (patch.periodWeeks != null && patch.periodWeeks > 1 && !current.periodWeeksAvailable) {
+      return { ok: false, status: 400, error: 'Multi-week elimination periods are not available for this league.', field: 'periodWeeks' }
     }
   }
 
+  /*
+   * Roto chops (./rotoChop.ts): only where the sport has categories, and fixed once a chop has happened — a
+   * season chopped half on points and half on roto has no single standing to explain.
+   */
+  /*
+   * The bye day (./byeDay.ts): daily sports only, and fixed once a chop has happened, so no week already followed by a
+   * bye day is ever scored again without one (or with one it never had).
+   */
+  if (patch.byeDay !== undefined && patch.byeDay !== current.rules.byeDay) {
+    if (current.endgameLocked) {
+      return { ok: false, status: 409, error: 'The first chop has happened, so the bye day is fixed for this season.', field: 'byeDay' }
+    }
+    if (!current.byeDayAvailable) {
+      return { ok: false, status: 400, error: 'A bye day is for sports with games most days: basketball, baseball and hockey.', field: 'byeDay' }
+    }
+  }
+  if (patch.mode !== undefined && patch.mode !== current.rules.mode && current.endgameLocked) {
+    return { ok: false, status: 409, error: 'The first chop period has run, so Chop or Wipeout is fixed for this season.', field: 'mode' }
+  }
+  if (patch.chopScoring !== undefined && patch.chopScoring !== current.rules.chopScoring) {
+    if (current.endgameLocked) {
+      return { ok: false, status: 409, error: 'The first chop has happened, so how chops are decided is fixed for this season.', field: 'chopScoring' }
+    }
+    if (patch.chopScoring === 'roto' && !current.rotoChopAvailable) {
+      return { ok: false, status: 400, error: 'Roto chops are available for basketball, baseball and hockey leagues.', field: 'chopScoring' }
+    }
+  }
+  // Redemption (./redemption.ts) is fixed once its re-entry draft has run (./reentryDraft.ts), and a new comeback week
+  // must be one the chop engine has not already scored — that week's draft could never open.
+  if (patch.redemption !== undefined && JSON.stringify(patch.redemption) !== JSON.stringify(current.rules.redemption)) {
+    const leagueRow = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true } })
+    if (redemptionLocked(leagueRow?.settings, current.rules.redemption)) {
+      return { ok: false, status: 409, error: 'The re-entry draft has already run for this season, so Redemption is fixed.', field: 'redemption' }
+    }
+    if (patch.redemption.enabled && patch.redemption.week != null) {
+      const g = await prisma.guillotineSeason.findFirst({ where: { leagueId }, orderBy: { createdAt: 'desc' }, select: { currentScoringPeriod: true } })
+      if (g && patch.redemption.week <= g.currentScoringPeriod) {
+        return { ok: false, status: 400, error: `Week ${patch.redemption.week} has already been chopped. Choose a later week for Redemption.`, field: 'redemption' }
+      }
+    }
+  }
+  // Redemption (./redemption.ts): the comeback week must sit inside the chop window this league ends up with.
+  // Checked on either change, so moving the last chop week earlier cannot strand a comeback after it.
+  const nextRedemption = patch.redemption ?? current.rules.redemption
+  if ((patch.redemption !== undefined || patch.eliminationEndWeek !== undefined) && nextRedemption?.enabled && nextRedemption.week != null) {
+    const endWeek = patch.eliminationEndWeek ?? current.rules.eliminationEndWeek
+    if (nextRedemption.week > endWeek) {
+      return { ok: false, status: 400, error: `The redemption week must be on or before the last chop week (week ${endWeek}).`, field: 'redemption' }
+    }
+  }
+  /*
+   * The chop-night auction (./chopAuction.ts): fixed once a chop has happened, like the other chop rules — a season
+   * half auctioned and half claimed on waivers would treat the same release two ways. FAAB leagues only.
+   */
+  if (patch.chopAuction !== undefined && JSON.stringify(patch.chopAuction) !== JSON.stringify(current.rules.chopAuction)) {
+    if (current.endgameLocked) {
+      return { ok: false, status: 409, error: 'The first chop has happened, so the chop-night auction is fixed for this season.', field: 'chopAuction' }
+    }
+    if (patch.chopAuction.enabled) {
+      const { getEffectiveLeagueWaiverSettings } = await import('@/lib/waiver-wire/settings-service')
+      const eff = await getEffectiveLeagueWaiverSettings(leagueId).catch(() => null)
+      if (eff && eff.normalizedWaiverType !== 'faab') {
+        return { ok: false, status: 400, error: 'The chop-night auction is bid in FAAB, so it needs FAAB waivers. Switch the league to FAAB first.', field: 'chopAuction' }
+      }
+    }
+  }
   if (patch.bestBall !== undefined && patch.bestBall !== current.rules.bestBall && current.bestBallLocked) {
     return {
       ok: false,
@@ -169,7 +264,9 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
 
   // The calendar must still reach a champion with the patched end week, chops a week and endgame
   // (lib/guillotine/calendarFit.ts). Checked against the league's chop schedule and team count.
-  if (patch.eliminationEndWeek !== undefined || patch.teamsPerChop !== undefined || patch.endgame !== undefined || patch.periodWeeks !== undefined) {
+  // A Wipeout league eliminates nobody, so there is no field to shrink and nothing for the calendar to fit.
+  const wipeoutAfter = (patch.mode ?? current.rules.mode) === 'wipeout'
+  if (!wipeoutAfter && (patch.eliminationEndWeek !== undefined || patch.teamsPerChop !== undefined || patch.endgame !== undefined || patch.periodWeeks !== undefined || patch.mode !== undefined)) {
     const nextEndgame = resolveGuillotineEndgame({ settings: { guillotineEndgame: patch.endgame ?? current.rules.endgame } })
     // The count `readGuillotineRules` took above. It reads 0 when that count failed, and then this asks again, so
     // a count that cannot be made still fails the save rather than skipping the check.
@@ -187,7 +284,7 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
     }
     const deadWeek = Object.keys(calendar.advanced.overrides).map(Number).find((w) => !isPeriodEndWeek(w, calendar.startWeek, calendar.periodWeeks))
     if (deadWeek != null) {
-      return { ok: false, status: 400, error: `Week ${deadWeek} has its own chop count under Chop rules, and with two-week periods only the second week of a period can chop. Move or clear it first.`, field: 'periodWeeks' }
+      return { ok: false, status: 400, error: `Week ${deadWeek} has its own chop count under Chop rules, and with multi-week periods only the last week of a period can chop. Move or clear it first.`, field: 'periodWeeks' }
     }
     const fit = teamCount > 0 ? guillotineCalendarFit(calendar) : null
     if (fit && !fit.fits) {
@@ -195,7 +292,7 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
     }
   }
 
-  const { endgame, aiRecapAuto, faabOnChop, faabOnChopPercent, bestBall, periodWeeks, chopListOrder, ...configPatch } = patch
+  const { endgame, aiRecapAuto, faabOnChop, faabOnChopPercent, bestBall, periodWeeks, chopListOrder, freeAgencyFromWeek, tradesAllowed, tradesCloseAtTeamsLeft, chopScoring, byeDay, redemption, chopAuction, mode, ...configPatch } = patch
   if (Object.keys(configPatch).length > 0) {
     const row = await prisma.guillotineLeagueConfig.findUnique({ where: { leagueId }, select: { id: true } })
     if (row) {
@@ -225,16 +322,26 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
   const faabChanged = faabOnChop !== undefined && faabOnChop !== current.rules.faabOnChop
   const bestBallChanged = bestBall !== undefined && bestBall !== current.rules.bestBall
   const periodChanged = periodWeeks !== undefined && periodWeeks !== current.rules.periodWeeks
+  const chopScoringChanged = chopScoring !== undefined && chopScoring !== current.rules.chopScoring
+  const byeDayChanged = byeDay !== undefined && byeDay !== current.rules.byeDay
+  const modeChanged = mode !== undefined && mode !== current.rules.mode
   const listOrderChanged = chopListOrder !== undefined && chopListOrder !== current.rules.chopListOrder
   const faabPercentChanged = faabOnChopPercent !== undefined && faabOnChopPercent !== current.rules.faabOnChopPercent
-  if (endgameChanged || recapChanged || faabChanged || faabPercentChanged || bestBallChanged || periodChanged || listOrderChanged) {
+  const freeAgencyChanged = freeAgencyFromWeek !== undefined && freeAgencyFromWeek !== current.rules.freeAgencyFromWeek
+  const redemptionChanged = redemption !== undefined && JSON.stringify(redemption) !== JSON.stringify(current.rules.redemption)
+  const chopAuctionChanged = chopAuction !== undefined && JSON.stringify(chopAuction) !== JSON.stringify(current.rules.chopAuction)
+  const tradesChanged =
+    (tradesAllowed !== undefined && tradesAllowed !== current.rules.tradesAllowed) ||
+    (tradesCloseAtTeamsLeft !== undefined && tradesCloseAtTeamsLeft !== current.rules.tradesCloseAtTeamsLeft)
+  if (endgameChanged || recapChanged || faabChanged || faabPercentChanged || bestBallChanged || periodChanged || listOrderChanged || freeAgencyChanged || tradesChanged || chopScoringChanged || byeDayChanged || redemptionChanged || chopAuctionChanged || modeChanged) {
     // League.settings is shared by every settings writer: take the row lock (as chop rules do).
     const conflict = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM leagues WHERE id = ${leagueId} FOR UPDATE`
       const row = await tx.league.findUnique({ where: { id: leagueId }, select: { settings: true } })
       // Split and "FAAB after a chop" cannot be on together (faabOnChop.ts); checked under the lock.
       if (faabChanged && faabOnChop && movesChoppedFaab(faabOnChop) && readAdvanced(row?.settings).faab.mode !== 'unchanged') return true
-      const settings: Record<string, unknown> = { ...((row?.settings as Record<string, unknown> | null) ?? {}) }
+      let settings: Record<string, unknown> = { ...((row?.settings as Record<string, unknown> | null) ?? {}) }
+      if (tradesChanged) settings = writeGuillotineTradeRules(settings, { tradesAllowed, tradesCloseAtTeamsLeft })
       if (endgameChanged) settings.guillotineEndgame = endgame
       if (recapChanged) settings[AI_RECAP_AUTO_KEY] = aiRecapAuto
       if (faabChanged) settings[FAAB_ON_CHOP_KEY] = faabOnChop
@@ -249,10 +356,37 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
         if (chopListOrder === DEFAULT_CHOP_LIST_ORDER) delete settings[CHOP_LIST_ORDER_KEY]
         else settings[CHOP_LIST_ORDER_KEY] = chopListOrder
       }
+      // "Never" is the default and is removed rather than stored (./freeAgencyFromWeek.ts).
+      if (freeAgencyChanged) {
+        if (freeAgencyFromWeek == null) delete settings[FREE_AGENCY_FROM_WEEK_KEY]
+        else settings[FREE_AGENCY_FROM_WEEK_KEY] = freeAgencyFromWeek
+      }
       // One week is the default: the key is removed rather than stored, so the league reads as before.
       if (periodChanged) {
-        if (periodWeeks === 2) settings[PERIOD_WEEKS_KEY] = 2
+        if (periodWeeks > 1) settings[PERIOD_WEEKS_KEY] = periodWeeks
         else delete settings[PERIOD_WEEKS_KEY]
+      }
+      // Stored either way (off is a choice, not the absence of one): ./byeDay.ts.
+      if (byeDayChanged && byeDay !== undefined) settings[BYE_DAY_KEY] = byeDaySettingFor(byeDay, 1)
+      // Chop is the default: the key is removed rather than stored (./wipeout.ts).
+      if (modeChanged) {
+        if (mode === 'wipeout') settings[GUILLOTINE_MODE_KEY] = 'wipeout'
+        else delete settings[GUILLOTINE_MODE_KEY]
+      }
+      // Off is the default: the key is removed rather than stored (./redemption.ts).
+      if (redemptionChanged && redemption) {
+        if (redemption.enabled) settings[REDEMPTION_KEY] = { enabled: true, week: redemption.week, lookbackWeeks: redemption.lookbackWeeks, returningTeams: redemption.returningTeams, pickSeconds: redemption.pickSeconds }
+        else delete settings[REDEMPTION_KEY]
+      }
+      // Off is the default: the key is removed rather than stored (./chopAuction.ts).
+      if (chopAuctionChanged && chopAuction) {
+        if (chopAuction.enabled) settings[CHOP_AUCTION_KEY] = { enabled: true, minutesPerPlayer: chopAuction.minutesPerPlayer, startDelayMinutes: chopAuction.startDelayMinutes }
+        else delete settings[CHOP_AUCTION_KEY]
+      }
+      // Points is the default: the key is removed rather than stored.
+      if (chopScoringChanged) {
+        if (chopScoring === 'roto') settings[CHOP_SCORING_KEY] = 'roto'
+        else delete settings[CHOP_SCORING_KEY]
       }
       await tx.league.update({
         where: { id: leagueId },
@@ -264,6 +398,12 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
       return false
     })
     if (conflict) return { ok: false, status: 409, error: FAAB_RULES_CONFLICT_MESSAGE, field: 'faabOnChop' }
+    // Wipeout runs waivers every day, so a wiped team can rebuild before its next lineup lock (./wipeout.ts).
+    if (modeChanged && mode === 'wipeout') {
+      await prisma.leagueWaiverSettings.updateMany({ where: { leagueId }, data: { processingDays: [...DAILY_WAIVER_DAYS] } })
+    }
+    // A new line, or trades switched on with few teams left, takes effect now (./guillotineTrades.ts).
+    if (tradesChanged) await syncGuillotineTradeClose(leagueId)
   }
 
   const view = await readGuillotineRules(leagueId, userId)

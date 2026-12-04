@@ -2,10 +2,12 @@
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { Star, X } from 'lucide-react'
+import { useSearchParams } from 'next/navigation'
 import { toast } from 'sonner'
 import type { UserLeague } from '@/app/dashboard/types'
 import type { UnifiedPlayerWireDto } from '@/lib/player-data/serializeUnifiedPlayerForApi'
 import WaiverClaimDrawer from '@/components/waiver-wire/WaiverClaimDrawer'
+import CommissionerWaiverControls from '@/components/waivers/CommissionerWaiverControls'
 import { PlayerHeadshot } from '@/components/league/PlayerHeadshot'
 import { FallbackImg } from '@/components/core-app/FallbackImg'
 import { adaptWaiverWirePlayer } from '@/lib/player-data/adapters/waiverPlayerAdapter'
@@ -14,6 +16,7 @@ import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useNhlProspectSearch } from '@/components/waiver-wire/useNhlProspectSearch'
 import {
   isNhlProspectWireRow,
+  prospectCopyKeys,
   mergeProspectSearchRows,
   parseNhlProspectListMeta,
   placeProspectsAfterPlayers,
@@ -34,10 +37,12 @@ import { positionIsRosterable, rosterablePositions } from '@/lib/waiver-wire/ros
 import { PLAYERS_TABS, leagueScopeRows, rosteredByLabel, tabUsesLeagueScope, type PlayersTab } from '@/lib/waiver-wire/playersListTabs'
 import { ProposeTradeModal } from '@/app/league/[leagueId]/tabs/ProposeTradeModal'
 import { invalidateIntelligence } from '@/lib/dashboard/intelligence-events'
-import { fmt1, signed, waiverTrendByPlayer } from '@/lib/league/native/nativeScreenModels'
-import { Card, InjuryFlag, PlayerNameButton, PosPill, ScreenHead, Segmented, useNativePlayerCard } from './NativeScreenParts'
+import { fmt1, signed, waiverAddsDropsByPlayer, waiverTrendByPlayer } from '@/lib/league/native/nativeScreenModels'
+import { Card, InjuryFlag, PlayerAvatar, PlayerNameButton, PosPill, ScreenHead, Segmented, useNativePlayerCard } from './NativeScreenParts'
+import { GamesLeftChip, WeekPlannerCard, useWeekPlanner } from './WeekPlannerCard'
+import { GoalieStartChip, useGoalieStarts } from './GoalieStartChip'
 import { claimStatusLabel, faabMeter, waiverClaimTypeLabel } from '@/lib/league-media/redraftScreens'
-import { RedraftScreen, RedraftWaiverHeader, useRedraftScreen } from './RedraftScreenParts'
+import { RedraftScreen, useRedraftScreen } from './RedraftScreenParts'
 
 /**
  * Players & waivers — handoff §3, `Waivers.png` / `MobileWaivers.png`.
@@ -111,6 +116,40 @@ function rosteredPct(p: UnifiedPlayerWireDto): number | null {
   return null
 }
 
+/** The three list tabs on screen (Sleeper's Trend · Available · Leaders). Search is the top bar; Watchlist a filter; claims a button. */
+const VISIBLE_PLAYER_TABS = PLAYERS_TABS.filter((t) => t.id === 'trending' || t.id === 'available' || t.id === 'leaders')
+
+type SortKey = 'projection' | 'adp' | 'stats'
+
+/** "Kenneth Walker III" → "K. Walker III"; one word stays whole. */
+function shortWireName(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  return parts.length < 2 ? name.trim() : `${parts[0]![0]}. ${parts.slice(1).join(' ')}`
+}
+
+/** Projection and stats sort high to low, ADP low to high; a player without the figure goes last. */
+export function sortPlayerRows<T extends { projectedPoints?: number | null; adp?: number | null; fantasyPointsPerGame?: number | null }>(rows: readonly T[], key: SortKey): T[] {
+  const val = (p: T): number | null => {
+    const v = key === 'adp' ? p.adp : key === 'stats' ? p.fantasyPointsPerGame : p.projectedPoints
+    return typeof v === 'number' && Number.isFinite(v) ? v : null
+  }
+  return [...rows].sort((a, b) => {
+    const x = val(a)
+    const y = val(b)
+    if (x == null && y == null) return 0
+    if (x == null) return 1
+    if (y == null) return -1
+    return key === 'adp' ? x - y : y - x
+  })
+}
+
+/** Rookies = no prior season (yearsExp 0); veterans = one or more. Unknown experience matches neither filter. */
+export function matchesExperience(p: { product?: { yearsExp?: number | null } | null }, want: 'rookies' | 'veterans'): boolean {
+  const y = p.product?.yearsExp
+  if (y == null || !Number.isFinite(Number(y))) return false
+  return want === 'rookies' ? Number(y) === 0 : Number(y) > 0
+}
+
 export function NativeWaiversScreen({ league }: { league: UserLeague }) {
   const id = encodeURIComponent(league.id)
   const [settings, setSettings] = useState<Settings | null>(null)
@@ -130,15 +169,53 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
   const [roster, setRoster] = useState<{ id: string | null; ids: string[]; names: Array<{ id: string; name: string | null }>; faab: number | null; priority: number | null; capacity: number | null; starterPositions: string[] | null }>({ id: null, ids: [], names: [], faab: null, priority: null, capacity: null, starterPositions: null })
   const [watch, setWatch] = useState<string[]>([])
   const [nextRunAt, setNextRunAt] = useState<string | null>(null)
+  /** "Wed 3:00 AM PT" — when waivers clear in the league's own zone (the state route's label). */
+  const [leagueClearLabel, setLeagueClearLabel] = useState<string | null>(null)
+  /** The league turned on conditional claims (AF Commissioner waiver extra) — from the state route. */
+  const [conditionalClaims, setConditionalClaims] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [tab, setTab] = useState<Tab>('available')
+  const [listTab, setTab] = useState<Tab>('available')
   const [pos, setPos] = useState('ALL')
   const [query, setQuery] = useState('')
+  /*
+   * Sleeper pass 2 (owner, 2026-11-28): one search bar on top that searches every player while you type,
+   * three list tabs (Trend · Available · Leaders), a sort, and one Filters panel holding Watchlist and
+   * Rookies / Veterans. My claims opens from a header button; the Trade list is gone (trades start on the
+   * player card). Before the draft the list sorts by ADP.
+   */
+  // Only a league that SAYS it has not drafted: no lifecycle at all is not read as "before the draft".
+  const predraftPhase = ['setup', 'pre_draft', 'predraft', 'draft_setup', 'drafting', 'in_draft'].includes(String(league.lifecycleState ?? '').trim().toLowerCase())
+  const [sortKey, setSortKey] = useState<'projection' | 'adp' | 'stats'>(() => (predraftPhase ? 'adp' : 'projection'))
+  const [experience, setExperience] = useState<'all' | 'rookies' | 'veterans'>('all')
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const [claimsOpen, setClaimsOpen] = useState(false)
   const q = useDeferredValue(query)
-  const [drawer, setDrawer] = useState<{ player: UnifiedPlayerWireDto; immediate: boolean } | null>(null)
+  /** Typing in the top bar searches every player in the league (the old Search tab); clearing it returns to the tab. */
+  const tab: Tab = q.trim() && listTab !== 'watchlist' ? 'search' : listTab
+  /** `notice`: why this is a claim (an add refused by a lock); `dropId`: the drop that add had chosen, kept. */
+  const [drawer, setDrawer] = useState<{ player: UnifiedPlayerWireDto; immediate: boolean; notice?: string; dropId?: string | null } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [bidDrafts, setBidDrafts] = useState<Record<string, string>>({})
+  /*
+   * The player card's hand-off (lib/core-app/playerCardActions.ts): `?drop=<id>` names the player the
+   * manager chose to drop, `?add=<id>` a free agent to add, `?q=` his name for the search box. A drop
+   * is never made from here on its own — it rides along with the add or claim the manager picks next,
+   * through the same add/drop and claim routes and every rule they carry.
+   */
+  const params = useSearchParams()
+  const [handoffDrop, setHandoffDrop] = useState<string | null>(null)
+  const [handoffAdd, setHandoffAdd] = useState<string | null>(null)
+  const handoffKey = params?.toString() ?? ''
+  useEffect(() => {
+    const drop = params?.get('drop')?.trim() || null
+    const add = params?.get('add')?.trim() || null
+    const q0 = params?.get('q')?.trim() || ''
+    setHandoffDrop(drop)
+    setHandoffAdd(add)
+    if (q0) setQuery(q0)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [handoffKey])
 
   const applyRoster = useCallback((r: Record<string, unknown>) => {
     const raw = r.roster as unknown
@@ -199,6 +276,9 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
       if (!p.ok) setError('We could not load the player pool.')
       const nr = stj?.state?.nextRunAt
       setNextRunAt(typeof nr === 'string' ? nr : null)
+      const lcl = stj?.settings?.leagueClearLabel
+      setLeagueClearLabel(typeof lcl === 'string' && lcl ? lcl : null)
+      setConditionalClaims(stj?.settings?.conditionalClaims === true)
       setWatch(w.ok && Array.isArray(wj?.playerIds) ? wj.playerIds.map(String) : [])
       await refreshMine()
     } catch {
@@ -244,6 +324,9 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
   const phaseReason = phaseMoveBlockReason(settings)
   const movesClosed = !settings || Boolean(settings.phasePolicy?.code && !settings.phasePolicy.claimsAllowed && !settings.phasePolicy.immediateAddsAllowed)
   const trend = useMemo(() => waiverTrendByPlayer(history, claims), [history, claims])
+  const moves = useMemo(() => waiverAddsDropsByPlayer(history, claims), [history, claims])
+  // Trend up (most added) / down (most dropped), as Sleeper's toggle.
+  const [trendDir, setTrendDir] = useState<'up' | 'down'>('up')
   const claimedIds = useMemo(() => new Set(claims.map((c) => c.addPlayerId)), [claims])
   const rosterable = useMemo(() => rosterablePositions(roster.starterPositions), [roster.starterPositions])
   const positions = useMemo(() => {
@@ -258,6 +341,11 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
   }, [settings?.sport, league.sport, players, rosterable])
   const { language, t: tr, tInterpolate } = useOptionalLanguage()
   const openCard = useNativePlayerCard(settings?.sport ?? league.sport)
+  // Daily sports: each team's games this week, for the planner card and the "games left" chip.
+  const [plannerOffset, setPlannerOffset] = useState<0 | 1>(0)
+  const plannerTeams = useMemo(() => players.map((p) => p.team ?? '').filter(Boolean), [players])
+  const { planner, teamFor } = useWeekPlanner(league.id, settings?.sport ?? league.sport, plannerTeams, plannerOffset)
+  const goalieStart = useGoalieStarts(String(settings?.sport ?? league.sport ?? '').toUpperCase() === 'NHL')
   // NHL dynasty: a name search also asks the server for prospects beyond the ones the list carries.
   const prospectSearchRows = useNhlProspectSearch<UnifiedPlayerWireDto>(league.id, prospectMeta, q)
   const allPlayers = useMemo(() => mergeProspectSearchRows(players, prospectSearchRows), [players, prospectSearchRows])
@@ -268,6 +356,17 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
     },
     [players, roster.names],
   )
+  // A claimed / added player's face and club for the claims and last-run lists, from the same adapter as the wire rows.
+  const mediaOf = useCallback(
+    (pid: string | null) => {
+      const p = pid ? players.find((x) => x.id === pid) : undefined
+      if (!p) return null
+      const a = adaptWaiverWirePlayer(p)
+      return { headshotUrl: a.displayHeadshotUrl ?? null, teamLogoUrl: a.displayTeamLogoUrl ?? null, team: p.team ?? null }
+    },
+    [players],
+  )
+  const waiverSport = settings?.sport ?? league.sport
 
   const list = useMemo(() => {
     if (tabUsesLeagueScope(tab)) {
@@ -287,11 +386,15 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
       if (startable.length > 0 || rows.length === 0) rows = startable
     }
     if (needle) rows = rows.filter((p) => p.name.toLowerCase().includes(needle) || String(p.team ?? '').toLowerCase().includes(needle))
-    if (tab === 'trending') rows = [...rows].sort((a, b) => (trend.get(b.id) ?? 0) - (trend.get(a.id) ?? 0))
-    else rows = [...rows].sort((a, b) => (Number(b.projectedPoints ?? -1) || -1) - (Number(a.projectedPoints ?? -1) || -1))
+    if (experience !== 'all') rows = rows.filter((p) => matchesExperience(p, experience))
+    if (tab === 'trending') {
+      const key = (id: string) => (trendDir === 'up' ? moves.get(id)?.adds : moves.get(id)?.drops) ?? 0
+      rows = [...rows].sort((a, b) => key(b.id) - key(a.id) || (trend.get(b.id) ?? 0) - (trend.get(a.id) ?? 0))
+    }
+    else rows = sortPlayerRows(rows, sortKey)
     // Prospects have no projection: after every real player (lib/waiver-wire/prospectFreeAgentDisplay.ts).
     return (tab === 'trending' ? rows : placeProspectsAfterPlayers(rows, 'projection')).slice(0, 120)
-  }, [allPlayers, leaguePlayers, lastWeek, tab, watch, claimedIds, pos, q, trend, rosterable])
+  }, [allPlayers, leaguePlayers, lastWeek, tab, watch, claimedIds, pos, q, trend, moves, trendDir, rosterable, experience, sortKey])
   const listHasProspects = list.some((p) => isNhlProspectWireRow(p))
   // The waiver wire's own display adapter: canonical photo / crest, and the season stat line.
   const shown = useMemo(() => list.map((p) => ({ p, a: adaptWaiverWirePlayer(p) })), [list])
@@ -335,6 +438,7 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
       }
       if (res.ok && j?.ok) {
         setDrawer(null)
+        if (dropPlayerId && dropPlayerId === handoffDrop) setHandoffDrop(null)
         toast.success(dropPlayerId ? `Added ${player.name} and dropped a player.` : `Added ${player.name}.`, { description: j?.writeAuthority?.copy?.detail || undefined })
         await refreshMine()
         setPlayers((ps) => ps.filter((p) => p.id !== player.id))
@@ -351,6 +455,16 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
         toast.message('Your roster is full — choose a player to drop.')
         return
       }
+      /*
+       * A game has started (the add's drop, usually): no add tonight, but a claim settles at the next run,
+       * after the game. Offer that claim, with its bid and its run time, instead of a dead end
+       * (owner report, 2026-11-28). Only where a run exists to settle it.
+       */
+      if (j?.code === 'PLAYER_LOCKED' && nextRunAt) {
+        setDrawer({ player, immediate: false, dropId: dropPlayerId, notice: `${j?.error ?? 'A player in this move is locked.'} You can claim him instead: the claim goes through at the next waiver run.` })
+        toast.message('Locked for now. Claim him for the next waiver run instead.')
+        return
+      }
       toast.error(j?.error ?? 'Could not complete add/drop.')
     } catch {
       toast.error('Could not complete add/drop.')
@@ -359,7 +473,7 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
     }
   }
 
-  const submitClaim = async (player: UnifiedPlayerWireDto, opts: { dropPlayerId: string | null; faabBid: number | null; priorityOrder: number | null }) => {
+  const submitClaim = async (player: UnifiedPlayerWireDto, opts: { dropPlayerId: string | null; faabBid: number | null; priorityOrder: number | null; conditionalGroup?: string | null }) => {
     setBusy(player.id)
     try {
       const send = (confirmed: boolean) =>
@@ -391,10 +505,25 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
   const onAdd = (player: UnifiedPlayerWireDto) => {
     // A player still on waivers after a drop needs a claim even when free agents are instant adds.
     if (!immediate || playerWaiverHoldUntil(player, settings)) return setDrawer({ player, immediate: false })
+    // A drop chosen on the player card: the sheet opens with it picked, so the manager sees the swap.
+    if (handoffDrop && roster.ids.includes(handoffDrop)) return setDrawer({ player, immediate: true })
     const open = roster.capacity == null ? true : roster.ids.length < roster.capacity
     if (open) void addDrop(player, null)
     else setDrawer({ player, immediate: true })
   }
+
+  /*
+   * `?add=<id>` from the player card: open the add sheet on him once the pool has loaded. Never the
+   * one-tap add — a link must not make a roster move, so the sheet's own button is the confirmation.
+   */
+  useEffect(() => {
+    if (!handoffAdd || loading) return
+    const player = players.find((p) => p.id === handoffAdd)
+    setHandoffAdd(null)
+    if (!player) return
+    setDrawer({ player, immediate: Boolean(immediate) && !playerWaiverHoldUntil(player, settings) })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [handoffAdd, loading, players])
 
   const patchClaim = async (claimId: string, patch: Record<string, unknown>) => {
     const res = await fetch(`/api/waiver-wire/leagues/${id}/claims/${claimId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) })
@@ -413,42 +542,98 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
     await refreshMine()
   }
 
-  const runLabel = nextRunAt
-    ? new Date(nextRunAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
-    : settings?.processingDayOfWeek != null
-      ? DAYS[settings.processingDayOfWeek] ?? null
-      : null
+  // The league's own clear time first ("Wed 3:00 AM PT"), then — when the viewer's zone differs — their own
+  // clock for the next clear in brackets. Without a league-time clear, the viewer's clock alone, as before.
+  const viewerRun = nextRunAt
+    ? new Date(nextRunAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+    : null
+  const runLabel = leagueClearLabel
+    ? viewerRun && viewerRun.replace(/([A-Z])[SD]T$/, '$1T').split(' ').pop() !== leagueClearLabel.split(' ').pop()
+      ? `${leagueClearLabel} (${viewerRun} your time)`
+      : leagueClearLabel
+    : viewerRun
   const waiverDay = nextRunAt ? DAYS[new Date(nextRunAt).getDay()] : settings?.processingDayOfWeek != null ? DAYS[settings.processingDayOfWeek] : null
   const totalBid = claims.reduce((s, c) => s + (Number(c.faabBid) || 0), 0)
   const mine = history.filter((t) => roster.id && t.roster?.id === roster.id).slice(0, 4)
+  // A FAAB league says it once, with the money: "$64 of $100 FAAB" (polish pass, 2026-12-01: "FAAB bidding · FAAB $64 left").
+  const faabLine = faabMode && roster.faab != null ? '$' + roster.faab + (settings?.faabBudget ? ' of $' + settings.faabBudget : '') + ' FAAB' : null
+  const waiverLine = [
+    settings && !faabLine ? waiverClaimTypeLabel(settings.waiverType) : null,
+    faabLine,
+    roster.priority != null ? `Priority ${roster.priority} of ${league.teamCount}` : null,
+    // The run time stays on one line: "Waivers run Wed 8:00 AM" wrapped "AM" to its own line on a phone (2026-12-02).
+    runLabel ? `Waivers run ${runLabel.replace(/ /g, '\u00a0')}` : null,
+  ].filter(Boolean).join(' · ')
+  const activeFilters = (experience !== 'all' ? 1 : 0) + (listTab === 'watchlist' ? 1 : 0)
   const lastRunOthers = history.filter((t) => !(roster.id && t.roster?.id === roster.id)).length
 
   return (
     <RedraftScreen identity={rd}>
-    <div className="nls" data-testid="native-waivers-screen" data-rd-screen={rd ? 'waivers' : undefined}>
-      <ScreenHead eyebrow="Players" title="Players & waivers">
-        {/* Redraft carries these in the header strip below instead. */}
-        {!rd && runLabel ? <span className="nls-chip">Waivers run {runLabel}</span> : null}
-        {!rd && faabMode && roster.faab != null ? <span className="nls-chip" data-tone="accent">FAAB ${roster.faab} left</span> : null}
-        {!rd && roster.priority != null ? <span className="nls-chip">Priority {roster.priority} of {league.teamCount}</span> : null}
-      </ScreenHead>
+    <div className="nls nls-players" data-testid="native-waivers-screen" data-rd-screen={rd ? 'waivers' : undefined}>
+      {/*
+        Sleeper pass 2: the search bar leads; one thin line replaces the header chips and the redraft waiver strip.
+        Polish pass (2026-12-01): Filters sits beside the search and the controls sit closer, so the first player is
+        near the top of a phone, not two-thirds down it.
+      */}
+      <div className="nls-players-search">
+        <input ref={searchRef} className="nls-search" type="search" placeholder="Search players" aria-label="Search players" value={query} onChange={(e) => setQuery(e.target.value)} data-testid="players-search" />
+        <button type="button" className="nls-btn" data-size="sm" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((v) => !v)} data-testid="players-filters-toggle">
+          Filters{activeFilters ? ` (${activeFilters})` : ''}
+        </button>
+      </div>
+      {waiverLine && !predraftPhase ? <p className="nls-muted" data-testid="players-waiver-line">{waiverLine}</p> : null}
+      {/* Commissioners only (it hides itself otherwise): run the waiver pass now, or lock claims (owner, 2026-12-01). */}
+      {!predraftPhase ? <CommissionerWaiverControls leagueId={league.id} onAfterAction={() => void load()} /> : null}
 
-      {rd && settings ? (
-        <RedraftWaiverHeader
-          claimType={waiverClaimTypeLabel(settings.waiverType)}
-          faab={faabMode ? faabMeter(roster.faab, settings.faabBudget) : null}
-          faabRemaining={faabMode ? roster.faab : null}
-          runLabel={runLabel}
-          priority={roster.priority}
-          teamCount={league.teamCount}
-        />
+      {handoffDrop && roster.ids.includes(handoffDrop) ? (
+        <p className="nls-handoff" role="status" data-testid="native-waivers-drop-handoff">
+          <span>
+            Dropping <b>{roster.names.find((n) => n.id === handoffDrop)?.name ?? 'your player'}</b>. Pick the player to add in his place.
+          </span>
+          <button type="button" className="nls-btn" onClick={() => setHandoffDrop(null)}>Cancel</button>
+        </p>
       ) : null}
 
-      <div className="nls-toolbar">
-        <Segmented label="Player list" value={tab} onChange={setTab} options={[...PLAYERS_TABS]} />
-        <Segmented label="Position" value={pos} onChange={setPos} options={[{ id: 'ALL', label: 'ALL' }, ...positions.map((p) => ({ id: p, label: p }))]} />
-        <input ref={searchRef} className="nls-search" type="search" placeholder="Search players" aria-label="Search players" value={query} onChange={(e) => setQuery(e.target.value)} />
+      <div className="nls-toolbar" data-testid="players-toolbar">
+        <Segmented label="Player list" value={listTab === 'watchlist' || listTab === 'claims' ? 'available' : listTab} onChange={setTab} options={VISIBLE_PLAYER_TABS} />
+        {tab !== 'trending' ? (
+          // "Sort: …" so the control reads as a sort, not a heading beside "Claims" (polish pass, 2026-12-02).
+          <select className="nls-weeksel" aria-label="Sort players by" value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)} data-testid="players-sort">
+            <option value="projection">Sort: Projection</option>
+            <option value="adp">Sort: ADP</option>
+            <option value="stats">Sort: Stats</option>
+          </select>
+        ) : (
+          <Segmented label="Trend direction" value={trendDir} onChange={setTrendDir} options={[{ id: 'up', label: '↑ Adds' }, { id: 'down', label: '↓ Drops' }]} />
+        )}
+        {predraftPhase ? null : <button type="button" className="nls-btn" data-size="sm" aria-expanded={claimsOpen} onClick={() => setClaimsOpen((v) => !v)} data-testid="players-claims-toggle">
+          Claims{claims.length ? ` (${claims.length})` : ''}
+        </button>}
       </div>
+      {/* One row of positions; it scrolls sideways on a phone rather than wrapping into two. */}
+      <div className="nls-toolbar nls-players-pos">
+        <Segmented label="Position" value={pos} onChange={setPos} options={[{ id: 'ALL', label: 'ALL' }, ...positions.map((p) => ({ id: p, label: p }))]} />
+      </div>
+      {filtersOpen ? (
+        <div className="nls-card" data-testid="players-filters">
+          <Segmented label="Experience" value={experience} onChange={setExperience} options={[{ id: 'all', label: 'All' }, { id: 'rookies', label: 'Rookies' }, { id: 'veterans', label: 'Veterans' }]} />
+          <label className="nls-check">
+            <input type="checkbox" checked={listTab === 'watchlist'} onChange={(e) => setTab(e.target.checked ? 'watchlist' : 'available')} data-testid="players-filter-watchlist" /> Watchlist only
+          </label>
+          <div className="nls-actions nls-actions-top">
+            <button type="button" className="nls-btn" onClick={() => { setExperience('all'); setPos('ALL'); if (listTab === 'watchlist') setTab('available') }} data-testid="players-filters-reset">Reset</button>
+            <button type="button" className="nls-btn" data-variant="primary" onClick={() => setFiltersOpen(false)}>Apply</button>
+          </div>
+        </div>
+      ) : null}
+      {/* The daily-sport week planner folds away (Sleeper pass 2): useful for streaming, not needed on every visit. */}
+      {planner ? (
+        <details className="nls-card" data-testid="players-week-planner">
+          {/* The arrow says it opens: folded, it read as an empty box (polish pass, 2026-12-02). */}
+          <summary className="nls-label nls-fold-summary">Games this week</summary>
+          <WeekPlannerCard planner={planner} offset={plannerOffset} onOffset={setPlannerOffset} />
+        </details>
+      ) : null}
 
       {error ? <p className="nls-error" role="alert">{error}</p> : null}
       {phaseReason ? (
@@ -464,7 +649,7 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
         </p>
       ) : null}
       {listHasProspects ? (
-        <p className="nls-muted" data-testid="native-waivers-prospect-sort-note">{tr('waiverWire.prospects.sortNote')}</p>
+        <p className="nls-muted" data-testid="native-waivers-prospect-sort-note">{tr(prospectCopyKeys(waiverSport).sortNote)}</p>
       ) : null}
       {prospectMeta && prospectMeta.total > prospectMeta.listed ? (
         <p className="nls-muted" data-testid="native-waivers-prospect-search-hint">
@@ -472,7 +657,7 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
         </p>
       ) : null}
 
-      <div className="nls-cols">
+      <div className="nls-stack" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         <section className="nls-card nls-card-flush" aria-label="Players" aria-busy={loading}>
           {(loading && !players.length) || (tabUsesLeagueScope(tab) && leagueLoading && !leaguePlayers) ? (
             <p className="nls-empty" role="status">Loading players…</p>
@@ -487,14 +672,12 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
                     <span className="nls-long">{league.currentWeek ? `Wk ${league.currentWeek} proj` : 'Proj'}</span>
                     <span className="nls-short">Proj</span>
                   </th>
-                  <th scope="col" data-hide="phone">AF trend</th>
                   <th scope="col" data-align="left" data-hide="phone">Status</th>
                   <th scope="col"><span className="nls-sr">Action</span></th>
                 </tr>
               </thead>
               <tbody>
                 {shown.map(({ p, a }) => {
-                  const t = trend.get(p.id) ?? 0
                   const pct = rosteredPct(p)
                   const claimed = claimedIds.has(p.id)
                   const holdUntil = playerWaiverHoldUntil(p, settings)
@@ -522,7 +705,15 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
                           <PosPill label={p.position} />
                           <div className="nls-player">
                             <strong>
-                              <PlayerNameButton name={p.name} onOpen={() => openCard({ id: p.id, name: p.name, position: p.position, team: p.team, imageUrl: a.displayHeadshotUrl })}>{p.name}</PlayerNameButton>
+                              <PlayerNameButton
+                                name={p.name}
+                                refAttrs={openCard.refAttrs({ id: p.id, name: p.name, position: p.position, team: p.team, imageUrl: a.displayHeadshotUrl })}
+                                onOpen={(el) => openCard({ id: p.id, name: p.name, position: p.position, team: p.team, imageUrl: a.displayHeadshotUrl }, el)}
+                              >
+                                {/* Short on a phone, as the Matchup rows (polish pass, 2026-12-02: "Avery Lindq…"). */}
+                                <span className="nls-long">{p.name}</span>
+                                <span className="nls-short">{shortWireName(p.name)}</span>
+                              </PlayerNameButton>
                               <InjuryFlag status={p.injuryStatus} />
                             </strong>
                             <small>
@@ -530,12 +721,21 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
                               {/* Phone only: the position, in its colour, sits here; the wide badge beside the photo is dropped. */}
                               <span className="nls-pcell-pos"><PosPill label={p.position} /></span>
                               {p.team ?? (isNhlProspectWireRow(p) ? tr('draftRoom.pool.prospectUnsigned') : 'FA')}{a.displayByeWeek ? ` · Bye ${a.displayByeWeek}` : ''}
+                              <GamesLeftChip team={teamFor(p.team)} compact />
+                              {String(p.position ?? '').toUpperCase() === 'G' ? <GoalieStartChip entry={goalieStart(p.name)} /> : null}
                               {isNhlProspectWireRow(p) ? (
-                                <span className="nls-chip" data-tone="accent" title={tr('draftRoom.pool.prospectTooltip')} data-testid={`native-waivers-prospect-badge-${p.id}`}>
+                                <span className="nls-chip" data-tone="accent" title={tr(prospectCopyKeys(waiverSport).tooltip)} data-testid={`native-waivers-prospect-badge-${p.id}`}>
                                   {tr('draftRoom.pool.prospectBadge')}
                                 </span>
                               ) : null}
                             </small>
+                            {tab === 'trending' && ((trendDir === 'up' ? moves.get(p.id)?.adds : moves.get(p.id)?.drops) ?? 0) > 0 ? (
+                              <small data-trend={trendDir} data-testid={`native-waivers-trend-${p.id}`}>
+                                <span className="nls-chip" data-tone={trendDir === 'up' ? 'good' : 'warn'}>
+                                  {trendDir === 'up' ? `+${moves.get(p.id)?.adds} added` : `−${moves.get(p.id)?.drops} dropped`} in this league
+                                </span>
+                              </small>
+                            ) : null}
                             {gameLine ? <small data-game data-testid={`native-waivers-game-${p.id}`}>{gameLine}</small> : null}
                             {heldBy ? <small data-held data-testid={`native-waivers-held-${p.id}`}>{heldBy}</small> : null}
                             {holdUntil ? <small data-hold data-testid={`native-waivers-hold-${p.id}`}>{onWaiversUntilLabel(holdUntil, { tInterpolate, language })}</small> : null}
@@ -547,7 +747,9 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
                         </div>
                         {/* The season's figures, each under its own label. On a phone the strip takes the row's full
                             width under the player; the rostered share joins it there, where its column is hidden. */}
-                        {strip.length || pct != null || lastWeekStat ? (
+                        {/* No stats to show: the rostered share goes under the projection instead of taking a second row
+                            to itself (polish pass, 2026-12-02: every row was ~140px on a phone for one number). */}
+                        {strip.length || lastWeekStat ? (
                           <span className="nls-pstats-wide" data-stats data-testid={`native-waivers-stats-${p.id}`}>
                             {lastWeekStat ? (
                               <span className="nls-pstat" data-last-week data-testid={`native-waivers-lastweek-${p.id}`}>
@@ -571,18 +773,20 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
                         ) : null}
                       </td>
                       <td data-hide="phone">{pct != null ? `${Math.round(pct)}%` : '—'}</td>
-                      <td data-proj>{fmt1(p.projectedPoints)}</td>
-                      <td data-hide="phone" data-pts={t > 0 ? 'good' : t < 0 ? 'bad' : 'neutral'}>{signed(t)}</td>
+                      <td data-proj>
+                        {fmt1(p.projectedPoints)}
+                        {pct != null && !(strip.length || lastWeekStat) ? <small className="nls-proj-rost" data-testid={`native-waivers-rost-${p.id}`}>{Math.round(pct)}% rost</small> : null}
+                      </td>
                       <td data-align="left" data-hide="phone">
                         {heldBy ? <span className="nls-chip">{heldBy}</span> : rowImmediate ? <span className="nls-chip" data-tone="good">Free agent</span> : <span className="nls-chip" data-tone="warn">Waivers{waiverDay ? ` · ${waiverDay}` : ''}</span>}
                       </td>
                       <td data-action>
-                        {row.rosteredBy?.mine ? (
+                        {predraftPhase && !row.rosteredBy ? null : row.rosteredBy?.mine ? (
                           <span className="nls-chip">Yours</span>
                         ) : row.rosteredBy ? (
                           <button type="button" className="nls-btn" data-size="sm" aria-label={`Trade for ${p.name}`} onClick={() => setTradeFor({ playerId: p.id, rosterId: row.rosteredBy?.rosterId ?? null })} data-testid={`native-waivers-trade-${p.id}`}>Trade</button>
                         ) : claimed ? (
-                          <button type="button" className="nls-btn" data-size="sm" onClick={() => setTab('claims')}>Claimed</button>
+                          <button type="button" className="nls-btn" data-size="sm" onClick={() => setClaimsOpen(true)}>Claimed</button>
                         ) : (
                           <button type="button" className="nls-btn" data-size="sm" data-variant="primary" disabled={busy === p.id || movesClosed} title={movesClosed ? phaseReason ?? undefined : undefined} onClick={() => onAdd(p)}>
                             {rowImmediate ? 'Add' : 'Claim'}
@@ -607,6 +811,7 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
           leagueId={league.id}
           teams={[]}
           platform={league.platform}
+          leagueSettings={league.settings}
           sport={league.sport}
           initialPartnerRosterId={tradeFor?.rosterId ?? null}
           initialGetPlayerId={tradeFor?.playerId ?? null}
@@ -617,7 +822,7 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
         />
         ) : null}
 
-        <aside className="nls-aside" aria-label="Your claims">
+        <aside className="nls-aside" aria-label="Your claims" hidden={!claimsOpen} style={{ order: -1, display: claimsOpen ? undefined : 'none' }} data-testid="players-claims">
           <Card label="Your claims" right={faabMode && totalBid > 0 ? <span className="nls-mono">${totalBid} bid</span> : undefined}>
             {claims.length ? (
               <ol className="nls-claims">
@@ -631,6 +836,8 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
                   return (
                     <li key={c.id} className="nls-claim">
                       <span className="nls-claim-order">{i + 1}</span>
+                      <div className="nls-pl nls-claim-who">
+                      <PlayerAvatar name={addName} headshotUrl={mediaOf(c.addPlayerId)?.headshotUrl} teamLogoUrl={mediaOf(c.addPlayerId)?.teamLogoUrl} team={mediaOf(c.addPlayerId)?.team} sport={waiverSport} />
                       <div>
                         <strong>Add {addName}</strong>
                         <small>{dropName ? `Drop ${dropName}` : c.dropPlayerId ? 'Drop a rostered player' : 'No drop'}</small>
@@ -640,6 +847,7 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
                             {tInterpolate('waiverClaim.processesAfter', { date: claimProcessesAfterDate(holdUntil, language) })}
                           </small>
                         ) : null}
+                      </div>
                       </div>
                       <button type="button" className="nls-iconbtn" aria-label={`Cancel claim for ${addName}`} onClick={() => void cancelClaim(c.id)}>
                         <X size={16} aria-hidden />
@@ -678,7 +886,11 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
             <Card label={`Last waiver run${history[0]?.processedAt ? ` · ${DAYS[new Date(history[0].processedAt).getDay()]}` : ''}`}>
               <ul className="nls-feed">
                 {mine.map((t) => (
-                  <li key={t.id}>You added <b>{nameOf(t.addPlayerId) ?? 'a player'}</b>{t.faabSpent != null ? ` · $${t.faabSpent}` : ''}</li>
+                  <li key={t.id} className="nls-pl nls-feed-player">
+                    {/* An unnamed add (a player no longer in either list) would draw an empty circle: leave it text. */}
+                    {nameOf(t.addPlayerId) ? <PlayerAvatar name={nameOf(t.addPlayerId)} headshotUrl={mediaOf(t.addPlayerId)?.headshotUrl} teamLogoUrl={mediaOf(t.addPlayerId)?.teamLogoUrl} team={mediaOf(t.addPlayerId)?.team} sport={waiverSport} /> : null}
+                    <span>You added <b>{nameOf(t.addPlayerId) ?? 'a player'}</b>{t.faabSpent != null ? ` · $${t.faabSpent}` : ''}</span>
+                  </li>
                 ))}
                 {lastRunOthers ? <li>{lastRunOthers} {lastRunOthers === 1 ? 'move' : 'moves'} by other managers</li> : null}
               </ul>
@@ -690,13 +902,19 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
       <WaiverClaimDrawer
         open={drawer != null}
         onClose={() => setDrawer(null)}
-        player={drawer ? { id: drawer.player.id, name: drawer.player.name, position: drawer.player.position, team: drawer.player.team } : null}
+        player={drawer ? { id: drawer.player.id, name: drawer.player.name, position: drawer.player.position, team: drawer.player.team, headshotUrl: mediaOf(drawer.player.id)?.headshotUrl ?? null, teamLogoUrl: mediaOf(drawer.player.id)?.teamLogoUrl ?? null } : null}
         faabMode={drawer?.immediate ? false : faabMode}
         faabRemaining={roster.faab}
         hasOpenRosterSpot={drawer?.immediate ? false : roster.capacity == null || roster.ids.length < roster.capacity}
         rosterPlayerIds={roster.ids}
         rosterPlayers={roster.names}
+        initialDropId={(drawer?.dropId ?? null) || (handoffDrop && roster.ids.includes(handoffDrop) ? handoffDrop : null)}
         immediate={Boolean(drawer?.immediate)}
+        notice={drawer?.notice ?? null}
+        // A claim says when it settles; an instant add needs no run.
+        nextRunLabel={!drawer?.immediate && viewerRun ? viewerRun : null}
+        conditionalClaims={conditionalClaims}
+        bidHelpLeagueId={faabMode ? id : null}
         onSubmit={async (opts) => {
           if (!drawer) return
           if (drawer.immediate) await addDrop(drawer.player, opts.dropPlayerId)

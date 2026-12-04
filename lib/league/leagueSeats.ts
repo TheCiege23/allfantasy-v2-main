@@ -95,6 +95,12 @@ function seatOwnerKeys(rosterId: string, ...owners: Array<string | null | undefi
  * Move every season roster for this seat from its previous owner keys to `ownerId`. Skips a season
  * where `ownerId` already owns a season roster — `(seasonId, ownerId)` is unique, and a violation
  * inside a Postgres transaction aborts it, which a `.catch` cannot undo.
+ *
+ * 🛑 A FINISHED SEASON KEEPS THE NAMES IT WAS PLAYED UNDER. The owner id moves on every season, because it is
+ * how a team is matched from one season to the next (the dynasty roster carry, the rookie order's standings).
+ * But the names used to move too, so last year's matchups and bracket (nativeSeasonHistory.ts reads them from
+ * these rows) showed the new manager — or "Open team" after a release — instead of whoever played them
+ * (dynasty walkthrough, 2026-12-01). A completed season's `ownerName` / `teamName` are left alone.
  */
 async function moveSeasonOwnership(
   tx: Db,
@@ -104,7 +110,7 @@ async function moveSeasonOwnership(
   if (from.length === 0) return
   const seats = await tx.redraftRoster.findMany({
     where: { leagueId: args.leagueId, ownerId: { in: from } },
-    select: { id: true, seasonId: true },
+    select: { id: true, seasonId: true, season: { select: { status: true } } },
   })
   if (seats.length === 0) return
   const taken = await tx.redraftRoster.findMany({
@@ -120,8 +126,9 @@ async function moveSeasonOwnership(
         ownerId: args.ownerId,
         // Named when a person takes the seat; cleared when it is released.
         managerUserId: args.managerUserId ?? null,
-        ownerName: args.ownerName,
-        ...(args.teamName ? { teamName: args.teamName } : {}),
+        ...(seat.season?.status === 'complete'
+          ? {}
+          : { ownerName: args.ownerName, ...(args.teamName ? { teamName: args.teamName } : {}) }),
       },
     })
   }

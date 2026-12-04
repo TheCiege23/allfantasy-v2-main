@@ -136,7 +136,10 @@ describe('NFL redraft pre-draft Home regression lock', () => {
   it('keeps Enter Draft Room explicitly user-driven and gated on draft-room states', () => {
     expect(draftTabSrc).toMatch(/const canEnterDraftRoom = \(preDraft \|\| liveDraft \|\| draftCompleted\) && Boolean\(league\.id\)/)
     expect(draftTabSrc).toMatch(/disabled=\{!canEnterDraftRoom\}/)
-    expect(draftTabSrc).toContain('The live draft room only opens when you click Enter Draft Room.')
+    // The note names the button that exists ("Draft room"); the old copy pointed at an "Enter Draft Room" button that
+    // was never rendered. Entry stays a tap on that button, and a commissioner gets it too (beside Set time).
+    expect(draftTabSrc).toContain('The live draft room opens when you tap Draft room.')
+    expect(draftTabSrc).not.toMatch(/canSetDraftTime \? \(\s*<button[^]*?Set time[^]*?\) : \(/)
   })
 
   it('renders the required pre-draft Home setup copy and summary fields', () => {

@@ -7,7 +7,7 @@ import type { loadSeasonDraftContext } from './seasonDraftRuntime'
 
 type Context = NonNullable<Awaited<ReturnType<typeof loadSeasonDraftContext>>>
 type BoardPick = { overall: number; round: number; slot: number; rosterId: string; playerId?: string | null; playerName: string; position: string; team?: string | null; amount?: number | null; assetType?: string | null; pickMetadata?: unknown }
-type BoardSession = { id: string; leagueId: string; rounds: number; teamCount: number; draftType: string; sportType?: string | null; thirdRoundReversal?: boolean; timerSeconds?: number | null; aiAutoPick?: boolean; inDraftPlayerTradesEnabled?: boolean; playerPool?: string | null; slotOrder: unknown; tradedPicks?: unknown; keeperSelections?: unknown; keeperConfig?: unknown; devyConfig?: unknown; c2cConfig?: unknown; auctionState?: unknown; auctionBudgets?: unknown; auctionBudgetPerTeam?: number | null }
+type BoardSession = { id: string; leagueId: string; rounds: number; teamCount: number; draftType: string; sportType?: string | null; thirdRoundReversal?: boolean; reversalRound?: number | null; timerSeconds?: number | null; aiAutoPick?: boolean; inDraftPlayerTradesEnabled?: boolean; playerPool?: string | null; slotOrder: unknown; tradedPicks?: unknown; keeperSelections?: unknown; keeperConfig?: unknown; devyConfig?: unknown; c2cConfig?: unknown; auctionState?: unknown; auctionBudgets?: unknown; auctionBudgetPerTeam?: number | null }
 
 /** Shared frozen session check for picks and completion. Does not infer repaired assignments. */
 export function seasonDraftSessionError(context: Context, session: BoardSession): string | null {

@@ -84,7 +84,7 @@ export interface NormalizedLeagueSettings {
    * only thing that can, and it is otherwise discarded at import.
    */
   is_keeper?: boolean
-  /** Sleeper's raw `settings.type` (0 redraft, 1 keeper, 2 dynasty); absent when Sleeper sent none. */
+  /** Sleeper's raw `settings.type` (0 redraft, 1 keeper, 2 dynasty, 3 Chopped/guillotine); absent when Sleeper sent none. */
   sleeper_league_type?: number
   /**
    * The first NFL week the league scores (Sleeper `settings.start_week`). A league that starts after
@@ -178,6 +178,13 @@ export interface NormalizedRoster {
   taxi_ids?: string[]
   faab_remaining?: number | null
   waiver_priority?: number | null
+  /**
+   * The week the PROVIDER chopped this team in a chopped (guillotine) league — Sleeper's
+   * `roster.settings.eliminated`. Absent while the team is alive, and on every provider that does not
+   * report one. The sync mirrors it onto `RedraftRoster.isEliminated` (lib/import-os/collector/
+   * importedChops.ts); AllFantasy never decides an imported league's chop itself.
+   */
+  eliminated_week?: number | null
   /**
    * Whether this team's player lists are an OBSERVATION or a PLACEHOLDER — IMP-04.
    *

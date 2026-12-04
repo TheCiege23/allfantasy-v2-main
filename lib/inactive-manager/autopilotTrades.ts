@@ -55,7 +55,7 @@ const REASONS: Record<TradeAnswerCode, string> = {
   accepted: 'Chimmy likes this deal for the team.',
   not_enough: 'Chimmy would need a bit more coming back to do this deal.',
   multi_team: 'Chimmy only does two-team trades.',
-  cannot_value: 'Chimmy could not put a value on this deal, so it passed.',
+  cannot_value: 'Chimmy passed on this deal.',
   lineup_hole: 'This would leave the team short a starter, so Chimmy passed.',
   too_many_starters: 'That is too many starters to give up in one deal.',
   nothing_offered: 'Nothing was offered to the team.',

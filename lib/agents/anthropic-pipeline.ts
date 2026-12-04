@@ -1444,6 +1444,7 @@ async function buildStructuredFantasyContext(
         rosterSize: true,
         starters: true,
         settings: true,
+        tradeDeadlineWeek: true,
         waiverSettings: {
           select: {
             waiverType: true,
@@ -1699,7 +1700,9 @@ async function buildStructuredFantasyContext(
         }).catch(() => [])
       : []
 
+  // `League.tradeDeadlineWeek` is the deadline every trade gate enforces; the dynasty config's copy is a mirror.
   const tradeDeadlineWeek =
+    league.tradeDeadlineWeek ??
     league.dynastyConfig?.tradeDeadlineWeek ??
     readNumber(settings, ['trade_deadline_week', 'tradeDeadlineWeek'])
   const waiverType =
@@ -1765,6 +1768,7 @@ async function buildStructuredFantasyContext(
           freeAgentOptions: result.freeAgentOptions,
           claimTarget: result.claimTarget,
           limitation: result.limitation,
+          ...(result.unmatchedRostered != null ? { unmatchedRostered: result.unmatchedRostered } : {}),
         }
       }
     }

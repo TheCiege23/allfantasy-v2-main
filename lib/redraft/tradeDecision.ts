@@ -182,6 +182,27 @@ export async function acceptRedraftTrade(input: TradeDecisionInput): Promise<Tra
     )
   }
 
+  // Guilly (lib/guillotine/guillotineTrades.ts): a chopped team cannot accept or be traded with, and a closed
+  // trade window binds at acceptance like the deadline above. One league read and out for every other league.
+  const { guillotineTradeRefusal } = await import('@/lib/guillotine/guillotineTrades')
+  const guilly = await guillotineTradeRefusal(proposal.leagueId, [
+    proposal.proposerRosterId,
+    proposal.receiverRosterId,
+    ...(proposal.additionalRosterIds ?? []),
+    ...(proposal.assets ?? []).flatMap((a) => [a.fromRosterId, a.toRosterId]),
+  ])
+  if (guilly) return json({ error: guilly, code: 'GUILLOTINE_TRADE_CLOSED' }, { status: 409 })
+
+  // "Lock Roster" (Commissioner tools) binds at acceptance too: a team locked after the offer was sent.
+  const rosterLocked = await import('@/lib/league/commissioner-roster-lock')
+    .then((m) => m.commissionerLockedTradeRefusal(proposal.leagueId, [
+      proposal.proposerRosterId,
+      proposal.receiverRosterId,
+      ...(proposal.additionalRosterIds ?? []),
+    ]))
+    .catch(() => null)
+  if (rosterLocked) return json({ error: rosterLocked, code: 'ROSTER_LOCKED' }, { status: 409 })
+
   // Post-draft roster lock: an offer made before the draft ended cannot settle during it.
   // After the existing refusals (already accepted, deadline) so their behaviour is unchanged.
   const postDraftLock = await postDraftRosterMoveRefusal(proposal.leagueId, 'trade')

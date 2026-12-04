@@ -23,7 +23,10 @@ import { resolveLeagueSport } from '@/lib/ai-learning-system/resolveLeagueSport'
 import { captureRedraftTradeValueSnapshot } from '@/lib/trade-value/captureSnapshot'
 import { recordRedraftTradeMarketEvent } from '@/lib/trade-market/redraftTradeMarketEvents'
 import { safeDisplayName } from '@/lib/chat-notifications/displayName'
-import { tradeParticipantRosterIds, uninvolvedTradeParticipants } from '@/lib/redraft/tradeParticipants'
+import { MAX_REDRAFT_TRADE_TEAMS, tradeParticipantRosterIds, uninvolvedTradeParticipants } from '@/lib/redraft/tradeParticipants'
+import { tradeTeamsNotOnAllFantasy } from '@/lib/league/switching/switchedTeamsServer'
+import { TRADE_TEAM_NOT_SWITCHED_CODE, tradeTeamNotSwitchedMessage } from '@/lib/league/switching/switchingLeague'
+import { sourcePlatformLabel } from '@/lib/league/write-authority'
 
 /**
  * 🛑 THE RECEIVER OF A REDRAFT TRADE OFFER WAS NEVER TOLD. This route wrote the proposal, its value
@@ -182,6 +185,11 @@ export async function createRedraftTradeProposal(input: CreateRedraftTradePropos
   const allowedAssetTypes = new Set(['player', 'draft_pick', 'faab', 'future_consideration', 'zombie_item'])
   // Proposer and receiver for a two-team trade — exactly the pair this always checked.
   const participantRosterIds = tradeParticipantRosterIds({ proposerRosterId, receiverRosterId, additionalRosterIds })
+  // Up to five teams, the grader's cap. The route already refuses more (`normalizeAdditionalRosterIds`); this is the
+  // backstop for every other caller.
+  if (participantRosterIds.length > MAX_REDRAFT_TRADE_TEAMS) {
+    return refuse({ error: `A trade can include up to ${MAX_REDRAFT_TRADE_TEAMS} teams. Remove a team to send it.` }, { status: 400 })
+  }
   for (const asset of assets) {
     if (!allowedAssetTypes.has(asset.assetType!)) {
       return refuse({ error: `Invalid assetType: ${asset.assetType}` }, { status: 400 })
@@ -202,6 +210,22 @@ export async function createRedraftTradeProposal(input: CreateRedraftTradePropos
     return refuse(
       { error: 'Every team in a multi-team trade must send or receive at least one asset.', code: 'TEAM_NOT_IN_TRADE' },
       { status: 400 },
+    )
+  }
+
+  /*
+   * A league made official on AllFantasy trades here only between teams that switched. A team still on the
+   * old platform has its roster copied in from there, so a trade made here would be undone by the next copy.
+   */
+  const notSwitched = await tradeTeamsNotOnAllFantasy(leagueId, participantRosterIds)
+  if (notSwitched.length > 0) {
+    const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true } })
+    return refuse(
+      {
+        error: tradeTeamNotSwitchedMessage(notSwitched.map((t) => t.name), sourcePlatformLabel(league?.platform)),
+        code: TRADE_TEAM_NOT_SWITCHED_CODE,
+      },
+      { status: 409 },
     )
   }
 

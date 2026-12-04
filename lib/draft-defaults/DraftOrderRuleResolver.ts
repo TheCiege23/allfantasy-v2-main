@@ -13,6 +13,7 @@ interface DraftOrderRuleDescription {
 interface DraftOrderBehavior {
   rule: DraftOrderRule
   thirdRoundReversal: boolean
+  reversalRound?: number | null
   label: string
   description: string
 }

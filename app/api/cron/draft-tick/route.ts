@@ -27,10 +27,12 @@ import { withSyncJobRun } from '@/lib/production-health/syncJobRunTelemetry'
 import { processExpiredDraftPicks } from '@/lib/live-draft-engine/expired-picks/processExpiredDraftPicks'
 import { mirrorActiveSleeperDrafts } from '@/lib/draft/mirrorActiveSleeperDrafts'
 import { startScheduledSurvivorDrafts } from '@/lib/survivor/startScheduledSurvivorDrafts'
+import { runPublicQuickJoinTick } from '@/lib/public-quick-join/publicQuickJoinService'
 import { reportSurvivorAutomationError } from '@/lib/survivor/survivorAutomationReporting'
 import { startScheduledDynastyDrafts, startScheduledRedraftDrafts } from '@/lib/draft/startScheduledRedraftDrafts'
 import { fillAutoDraftBoards, type FillAutoDraftBoardsSummary } from '@/lib/live-draft-engine/autoDraftFill'
 import { processExpiredDispersalPicks, type ExpiredDispersalPicksSummary } from '@/lib/dispersal-draft/expiredDispersalPicks'
+import { advanceDueChopAuctions, type ChopAuctionTickSummary } from '@/lib/guillotine/chopAuctionRun'
 
 export const dynamic = 'force-dynamic'
 
@@ -106,6 +108,14 @@ export async function GET(request: NextRequest) {
           mirror = { error: message.slice(0, 200) }
         }
 
+        // Public chopped leagues (lib/public-quick-join): a full league, or one at its fill deadline, gets
+        // its draft time here; the guillotine starter below then starts it at that time. Before the
+        // starters, so nothing it schedules is missed by one tick. Contained: never stops a draft start.
+        const publicQuickJoin = await runPublicQuickJoinTick().catch((error) => ({
+          scanned: 0, scheduled: 0, extended: 0,
+          errors: [{ leagueId: '', error: error instanceof Error ? error.message : String(error) }],
+        }))
+
         // A scheduled Survivor draft is an explicit league setting. Start it on
         // the server even when browser-driven autopick is disabled.
         const survivorStarts = await startScheduledSurvivorDrafts().catch((error) => {
@@ -139,12 +149,17 @@ export async function GET(request: NextRequest) {
         const dispersal: ExpiredDispersalPicksSummary = await processExpiredDispersalPicks({ maxDrafts: 25 }).catch((error) => ({
           scanned: 0, advanced: 0, errors: [{ draftId: '', error: error instanceof Error ? error.message : String(error) }],
         }))
-        const startErrors = survivorStarts.errors.length + redraftStarts.errors.length + dynastyStarts.errors.length + autoDrafts.errors.length + dispersal.errors.length
+        // A Guilly chop-night auction's clock (lib/guillotine/chopAuctionRun.ts): the commissioner turned the auction on,
+        // so like a dispersal clock it runs whatever the autopick flag says. Each room's own reads move it too.
+        const chopAuctions: ChopAuctionTickSummary = await advanceDueChopAuctions({ maxLeagues: 25 }).catch((error) => ({
+          scanned: 0, advanced: 0, finished: 0, errors: [{ leagueId: '', error: error instanceof Error ? error.message : String(error) }],
+        }))
+        const startErrors = survivorStarts.errors.length + redraftStarts.errors.length + dynastyStarts.errors.length + autoDrafts.errors.length + dispersal.errors.length + chopAuctions.errors.length
 
         // Autopick is inert until deliberately enabled — see SAFETY above.
-        if (!isEnabled()) return { disabled: true as const, mirror, survivorStarts, redraftStarts, dynastyStarts, autoDrafts, dispersal, startErrors, summary: null }
+        if (!isEnabled()) return { disabled: true as const, mirror, publicQuickJoin, survivorStarts, redraftStarts, dynastyStarts, autoDrafts, dispersal, chopAuctions, startErrors, summary: null }
 
-        return { disabled: false as const, mirror, survivorStarts, redraftStarts, dynastyStarts, autoDrafts, dispersal, startErrors, summary: await processExpiredDraftPicks({ maxLeagues }) }
+        return { disabled: false as const, mirror, publicQuickJoin, survivorStarts, redraftStarts, dynastyStarts, autoDrafts, dispersal, chopAuctions, startErrors, summary: await processExpiredDraftPicks({ maxLeagues }) }
       },
       (r) =>
         r.summary
@@ -162,10 +177,12 @@ export async function GET(request: NextRequest) {
                 errorCount: r.summary.errors.length,
                 errors: r.summary.errors.slice(0, 10),
                 survivorStarts: r.survivorStarts,
+                publicQuickJoin: r.publicQuickJoin,
                 redraftStarts: { ...r.redraftStarts, skips: r.redraftStarts.skips.slice(0, 10) },
                 dynastyStarts: { ...r.dynastyStarts, skips: r.dynastyStarts.skips.slice(0, 10) },
                 autoDrafts: autoDraftsMeta(r.autoDrafts),
                 dispersal: dispersalMeta(r.dispersal),
+                chopAuctions: { ...r.chopAuctions, errors: r.chopAuctions.errors.slice(0, 10) },
               },
             }
           : // Deliberately inert, not broken. `success` keeps the run out of the failure
@@ -174,10 +191,12 @@ export async function GET(request: NextRequest) {
               metadata: {
                 autopickDisabled: true,
                 survivorStarts: r.survivorStarts,
+                publicQuickJoin: r.publicQuickJoin,
                 redraftStarts: { ...r.redraftStarts, skips: r.redraftStarts.skips.slice(0, 10) },
                 dynastyStarts: { ...r.dynastyStarts, skips: r.dynastyStarts.skips.slice(0, 10) },
                 autoDrafts: autoDraftsMeta(r.autoDrafts),
                 dispersal: dispersalMeta(r.dispersal),
+                chopAuctions: { ...r.chopAuctions, errors: r.chopAuctions.errors.slice(0, 10) },
               } },
     )
 

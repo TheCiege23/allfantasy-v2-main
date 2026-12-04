@@ -3,7 +3,9 @@
  * Integrates roster legality engine, size limits, FAAB min bid, and undroppable list.
  */
 
+import { assertNotInChopAuction } from '@/lib/guillotine/chopAuctionHold'
 import { prisma } from '@/lib/prisma'
+import { activeFaLockWindow, faLockMessage, readWaiverExtras } from '@/lib/waivers/waiverExtras'
 import { evaluateLegalityForProjectedRoster } from '@/lib/roster-legality/loadLegalityEvaluationContext'
 import { getNormalizedLineupSections, type RosterSectionKey } from '@/lib/roster/LineupTemplateValidation'
 import { computePerPlayerKickoffLocks, resolveScheduleLockedPlayerIds } from '@/lib/roster-lineup-engine/lineupLockService'
@@ -18,10 +20,11 @@ import { countTowardRosterLimit, importedIrOverflow, leagueRosterLimit } from '@
 import type { RosterLegalityBlockingReason } from '@/lib/roster-legality/types'
 import { getEffectiveLeagueWaiverSettings } from './settings-service'
 import { normalizeWaiverTypeForEngine, parseWaiverEngineConfig } from './waiver-engine-config'
-import { assertWeeklyDropLimit } from './waiver-validation'
+import { assertWeeklyDropLimit, startOfWeekUtc } from './waiver-validation'
 import { commissionerOverrideAllowed, getCommissionerOverrides } from './commissioner-claim-override'
 import { assertCurrentNbaWaiverPlayer } from './current-nba-player-pool'
 import { assertNhlProspectFreeAgencyAdd } from './nhlProspectFreeAgency'
+import { assertSoccerYouthFreeAgencyAdd } from './soccerYouthFreeAgency'
 import { isCommissionerRosterLocked } from '@/lib/league/commissioner-roster-lock'
 import { isImportedPlatform } from '@/lib/league/isNativeLeague'
 
@@ -100,6 +103,71 @@ function sectionForPlayerId(playerData: unknown, pid: string): RosterSectionKey 
 /**
  * Deterministic checks before creating a waiver claim. Throws `Error` with a user-facing message.
  */
+/**
+ * The drop rules, checked again WHEN THE CLAIM IS PROCESSED (2026-11-26). They were checked only when
+ * the claim was placed, so a claim filed on Tuesday could drop on Sunday a player whose game had
+ * started by then, a player the commissioner had since made undroppable, or — several claims each
+ * passing the weekly limit when filed — more players than the weekly limit allows.
+ *
+ * Returns the refusal message, or null when the drop is allowed. Read failures fail OPEN on the lock
+ * (as at claim time) and never block a run on infrastructure.
+ */
+export async function waiverRunDropRefusal(input: {
+  leagueId: string
+  rosterId: string
+  dropPlayerId: string | null | undefined
+  playerData: unknown
+  league: { sport?: string | null; leagueVariant?: string | null; leagueType?: string | null; settings?: unknown; season?: number | null; name?: string | null; bestBallMode?: boolean | null }
+  engineConfig: { undroppable_player_ids?: unknown; can_drop_starters_after_game_start?: unknown; can_drop_bench_after_lock?: unknown }
+  maxDropsPerWeek?: number | null
+  /** The claim's commissioner override allows passing the weekly drop limit. */
+  bypassWeeklyDropLimit?: boolean
+  now?: Date
+}): Promise<string | null> {
+  const dropId = input.dropPlayerId && String(input.dropPlayerId).trim() ? String(input.dropPlayerId).trim() : null
+  if (!dropId) return null
+  const undroppable = new Set(
+    (Array.isArray(input.engineConfig.undroppable_player_ids) ? input.engineConfig.undroppable_player_ids : []).map((x) => String(x).trim()),
+  )
+  if (undroppable.has(dropId)) return 'This player is on the commissioner undroppable list and cannot be dropped.'
+
+  if (input.maxDropsPerWeek != null && input.maxDropsPerWeek > 0 && !input.bypassWeeklyDropLimit) {
+    // At the run, only drops that HAPPENED count (this run's earlier awards are already written):
+    // other pending claims may still fail, so counting them here would refuse a legal drop.
+    const done = await (prisma as any).waiverTransaction
+      .count({ where: { leagueId: input.leagueId, rosterId: input.rosterId, dropPlayerId: { not: null }, processedAt: { gte: startOfWeekUtc(input.now ?? new Date()) } } })
+      .catch(() => 0)
+    if (done >= input.maxDropsPerWeek) return `Weekly drop limit reached (${input.maxDropsPerWeek} max).`
+  }
+
+  if (isBestBallLeagueRow(input.league)) return null
+  const now = input.now ?? new Date()
+  const kick = computePerPlayerKickoffLocks(input.playerData as never, now)
+  const scheduleLocked = await resolveScheduleLockedPlayerIds({
+    leagueId: input.leagueId,
+    rosterId: input.rosterId,
+    sport: String(input.league.sport ?? 'NFL'),
+    leagueVariant: input.league.leagueVariant ?? null,
+    settings: input.league.settings,
+    season: input.league.season ?? now.getFullYear(),
+    leagueWeek: leagueWeekFromSettings(input.league.settings) ?? 1,
+    now,
+  }).catch(() => null)
+  const locked = new Set([...kick.lockedPlayerIds, ...(scheduleLocked ?? [])])
+  if (!locked.has(dropId)) return null
+  const sec = sectionForPlayerId(input.playerData, dropId)
+  if (sec === 'starters' && input.engineConfig.can_drop_starters_after_game_start !== true) {
+    return 'This starter is locked because their game has started.'
+  }
+  if (sec === 'bench' && input.engineConfig.can_drop_bench_after_lock !== true) {
+    return 'This bench player is locked because their game has started.'
+  }
+  if ((sec === 'ir' || sec === 'taxi' || sec === 'devy') && input.engineConfig.can_drop_bench_after_lock === false) {
+    return 'You cannot drop this player while this slot is locked for the period.'
+  }
+  return null
+}
+
 export async function assertWaiverClaimEligibility(input: WaiverClaimEligibilityInput): Promise<void> {
   await checkWaiverEligibility(input)
 }
@@ -137,6 +205,7 @@ async function checkWaiverEligibility(input: WaiverClaimEligibilityInput, projec
         season: true,
         name: true,
         bestBallMode: true,
+        timezone: true,
       },
     }),
     prisma.roster.findFirst({
@@ -161,6 +230,12 @@ async function checkWaiverEligibility(input: WaiverClaimEligibilityInput, projec
   }
 
   if (league.leagueVariant === 'survivor_guillotine' && input.freeAgent) throw new Error('Survivor Guilly acquisitions use blind FAAB waivers; immediate free-agent adds are disabled.')
+  // AF Commissioner free-agent lock windows (lib/waivers/waiverExtras.ts): hours in league time when
+  // free-agent adds are locked league-wide. Waiver CLAIMS stay open — they settle at the next run.
+  if (input.freeAgent) {
+    const lockWindow = activeFaLockWindow(readWaiverExtras(league.settings), new Date(), (league as { timezone?: string | null }).timezone)
+    if (lockWindow) throw new Error(faLockMessage(lockWindow))
+  }
   await assertCurrentNbaWaiverPlayer(league, addId)
 
   const engineConfig = parseWaiverEngineConfig(settingsRow?.waiverEngineConfig ?? null)
@@ -179,9 +254,19 @@ async function checkWaiverEligibility(input: WaiverClaimEligibilityInput, projec
   if (takenBy) {
     throw new Error('This player is already on another roster in this league.')
   }
+  // A Guilly chop-night auction holds its players off waivers and free agency while it runs
+  // (lib/guillotine/chopAuctionHold.ts): the auction room is the only way to get them until their turn ends.
+  await assertNotInChopAuction(leagueId, addId, league.settings)
   // NHL dynasty: a `fantrax:<id>` prospect must be on the stored Fantrax universe; elsewhere it is
   // refused. Every other id in every other league returns untouched (lib/waiver-wire/nhlProspectFreeAgency.ts).
   await assertNhlProspectFreeAgencyAdd(
+    prisma as never,
+    league,
+    addId,
+    rosteredElsewhere.map((r) => r.playerData),
+  )
+  // SOCCER dynasty: the same for an `apifootball:<id>` academy prospect (lib/waiver-wire/soccerYouthFreeAgency.ts).
+  await assertSoccerYouthFreeAgencyAdd(
     prisma as never,
     league,
     addId,
@@ -251,7 +336,18 @@ async function checkWaiverEligibility(input: WaiverClaimEligibilityInput, projec
         })
       : null
   const dropLocked = new Set([...kick.lockedPlayerIds, ...(scheduleLocked ?? [])])
-  if (dropId && dropLocked.has(dropId)) {
+  /*
+   * 🛑 ONLY AN INSTANT ADD IS HELD TO TONIGHT'S LOCK (owner report, 2026-11-28: "I should be able to claim
+   * a player for tomorrow's games"). A waiver claim settles at the next run, and the run checks the drop
+   * again then (`waiverRunDropRefusal`, process-engine.ts), against the games of THAT moment. Checking it
+   * here too meant a manager whose drop had played tonight could not even file the claim that would have
+   * gone through tomorrow morning: the add-drop answered 423 and nothing offered a claim instead.
+   */
+  // An instant add is either the free-agent service (`freeAgent`) or a caller that says so in the claim's
+  // metadata (the redraft runtime's add and the pirate witness, `source: 'free_agent_immediate'`).
+  const meta = input.claimMetadata && typeof input.claimMetadata === 'object' ? (input.claimMetadata as Record<string, unknown>) : {}
+  const instantAdd = input.freeAgent === true || meta.source === 'free_agent_immediate'
+  if (dropId && instantAdd && dropLocked.has(dropId)) {
     const sec = sectionForPlayerId(roster.playerData, dropId)
     const canDropStarters = engineConfig.can_drop_starters_after_game_start === true
     /*

@@ -2,6 +2,8 @@ import { randomUUID } from "crypto"
 import { put } from "@vercel/blob"
 import { UTApi, UTFile } from "uploadthing/server"
 import { getBlobReadWriteToken } from "@/lib/blob/readWriteToken"
+import { putPublicR2Object, r2PublicStorageConfigured } from "@/lib/storage/r2PublicStorage"
+import { profileImageStorageConfigured } from "./profileImageStorageConfigured"
 import {
   ALLOWED_PROFILE_IMAGE_TYPES,
   MAX_PROFILE_IMAGE_BYTES,
@@ -67,7 +69,7 @@ export async function persistProfileImageBytes(params: {
 
   const blobToken = getBlobReadWriteToken()
   const uploadThingToken = process.env.UPLOADTHING_TOKEN?.trim()
-  if (!blobToken && !uploadThingToken) {
+  if (!profileImageStorageConfigured()) {
     throw new Error("Storage not configured")
   }
 
@@ -80,6 +82,12 @@ export async function persistProfileImageBytes(params: {
   const key = `${(params.keyPrefix ?? "avatars").replace(/^\/+|\/+$/g, "") || "avatars"}/${filename}`
 
   const body = Buffer.from(params.bytes)
+
+  // Cloudflare R2 is the store (owner's choice, 2026-12-02). Blob and UploadThing below stay as fallbacks while
+  // the R2 variables are being set, so uploads keep working throughout the switch.
+  if (r2PublicStorageConfigured()) {
+    return { url: await putPublicR2Object({ key, body, contentType: params.mimeType }) }
+  }
 
   if (blobToken) {
     const blob = await put(key, body, {

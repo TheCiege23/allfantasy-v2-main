@@ -12,8 +12,10 @@ import {
   computeDraftRoundsFromSlots,
   computeStartupDraftCapacity,
   formatCountsTaxiAndDevy,
+  startupTaxiSlotCount,
   type DraftRoundsBreakdown,
 } from '@/lib/draft/draftSettingsPolicy'
+import { startupTaxiExtraRounds } from '@/lib/taxi/startupTaxiRounds'
 
 export type ComputedDraftRounds = DraftRoundsBreakdown & { countsTaxiAndDevy: boolean }
 
@@ -49,8 +51,12 @@ export async function getComputedDraftRounds(leagueId: string): Promise<Computed
    * counted taxi — so adding ONE bench spot before the draft took a 12-team startup from 24 rounds to 35
    * (dynasty simulation, 2026-11-08). Same cap here, so both paths agree.
    */
+  // Plus one round per taxi spot when the commissioner counts taxi spots as startup rounds (lib/taxi/startupTaxiRounds.ts).
+  const taxiRounds = countsTaxiAndDevy
+    ? startupTaxiExtraRounds({ settings: league.settings, leagueType: league.leagueType, isDynasty: league.isDynasty, taxiSlots: startupTaxiSlotCount(payload.template.slots) })
+    : 0
   const rounds = countsTaxiAndDevy
-    ? Math.max(1, Math.min(breakdown.rounds, computeStartupDraftCapacity(payload.template.slots)))
+    ? Math.max(1, Math.min(breakdown.rounds, computeStartupDraftCapacity(payload.template.slots) + taxiRounds))
     : breakdown.rounds
   return { ...breakdown, rounds, countsTaxiAndDevy }
 }

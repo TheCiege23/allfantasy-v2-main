@@ -100,6 +100,8 @@ type DraftTopBarProps = {
   draftRoomPresentation?: 'default' | 'redraft_snake'
   /** Slice 2 — surface "3RR ON" badge in header meta line when commissioner enabled Third Round Reversal. */
   thirdRoundReversal?: boolean
+  /** Reversal at any round (step 4b): the session's round; a 7RR room read "Snake + 3RR" / "3RR On" before. */
+  reversalRound?: number | null
   /** When set, the overflow menu shows a "Big Screen / Cast Board" entry that opens this URL in a new tab. */
   bigScreenHref?: string | null
   /** Compact Chimmy recommendation overlay for current-pick strip. */
@@ -147,6 +149,11 @@ type DraftTopBarProps = {
   /** Extra rows at the end of the ⋯ menu's room section (the mock room's Reset and Export). */
   extraMenuItems?: Array<{ id: string; label: string; description?: string; testId: string; onSelect: () => void }>
   /**
+   * Redraft snake room, Sleeper pass 5 (owner, 2026-11-28): the bar keeps back, name, the clock and the "…" menu.
+   * The controls slot (music) and the settings gear are not drawn here; the room passes them as menu items.
+   */
+  simpleRoom?: boolean
+  /**
    * What the clock pill says when no clock is running, in place of the draft status and an empty
    * timer ("in progress –"). The mock room: "CPU picking" while a CPU manager is on the clock.
    */
@@ -191,11 +198,14 @@ export function resolveDraftFormatLabel(
   draftType: string,
   thirdRoundReversal: boolean,
   t: (key: string) => string,
+  reversalRound?: number | null,
 ): string {
   const norm = draftType.trim().toLowerCase()
   if (norm === 'auction') return t('draftRoom.draftType.auction')
   if (norm === 'linear') return t('draftRoom.draftType.linear')
-  if (norm === 'snake') return thirdRoundReversal ? t('draftRoom.topBar.format.snake3rr') : t('draftRoom.draftType.snake')
+  const rr = reversalRound ?? (thirdRoundReversal ? 3 : null)
+  if (norm === 'snake' && rr != null && rr !== 3) return t('draftRoom.topBar.format.snakeRr').split('{{n}}').join(String(rr))
+  if (norm === 'snake') return thirdRoundReversal || rr === 3 ? t('draftRoom.topBar.format.snake3rr') : t('draftRoom.draftType.snake')
   return draftType
 }
 
@@ -313,6 +323,7 @@ export function DraftTopBar({
   overnightResumeAtIso = null,
   quietWindow = null,
   thirdRoundReversal = false,
+  reversalRound = null,
   bigScreenHref = null,
   aiRecommendationOverlay = null,
   showAiOverlays = true,
@@ -327,6 +338,7 @@ export function DraftTopBar({
   showAutoPickPill = false,
   controlsSlot = null,
   extraMenuItems = [],
+  simpleRoom = false,
   idleClockLabel = null,
   showInvite = true,
   scheduledStartIso = null,
@@ -545,7 +557,8 @@ export function DraftTopBar({
     isCurrentUserOnClock
   const statusLabel = translateDraftStatus(draftStatus, t)
   const draftTypeLabel = translateDraftType(draftType, t)
-  const draftFormatLabel = resolveDraftFormatLabel(draftType, thirdRoundReversal, t)
+  const draftFormatLabel = resolveDraftFormatLabel(draftType, thirdRoundReversal, t, reversalRound)
+  const rrRound = reversalRound ?? (thirdRoundReversal ? 3 : null)
   const poolReadinessLabel = formatPoolReadinessLabel(sport, poolReadiness, t)
 
   /**
@@ -997,15 +1010,15 @@ export function DraftTopBar({
                     </span>
                   </>
                 ) : null}
-                {thirdRoundReversal ? (
+                {rrRound != null ? (
                   <>
                     <span className="text-white/24" aria-hidden>·</span>
                     <span
                       data-testid="draft-topbar-third-round-reversal-badge"
-                      title={t('draftRoom.topBar.thirdRoundReversalTitle')}
+                      title={rrRound === 3 ? t('draftRoom.topBar.thirdRoundReversalTitle') : t('draftRoom.topBar.reversalRoundTitle').split('{{n}}').join(String(rrRound)).split('{{prev}}').join(String(rrRound - 1))}
                       className="inline-flex items-center rounded-md border border-cyan-300/35 bg-cyan-500/14 px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-[0.12em] text-cyan-100"
                     >
-                      {t('draftRoom.topBar.thirdRoundReversalOn')}
+                      {rrRound === 3 ? t('draftRoom.topBar.thirdRoundReversalOn') : t('draftRoom.topBar.reversalRoundOn').split('{{n}}').join(String(rrRound))}
                     </span>
                   </>
                 ) : null}
@@ -1188,7 +1201,7 @@ export function DraftTopBar({
         </div>
 
         <div className="order-2 flex flex-wrap items-center justify-end gap-1 lg:order-none">
-          {controlsSlot}
+          {simpleRoom ? null : controlsSlot}
           {isCommissioner && (draftStatus === 'in_progress' || draftStatus === 'paused') && ((draftStatus === 'in_progress' && onPause) || (draftStatus === 'paused' && onResume)) ? (
             <button
               type="button"
@@ -1231,7 +1244,7 @@ export function DraftTopBar({
           </button>
           ) : null}
 
-          {onOpenDraftRoomSettings ? (
+          {onOpenDraftRoomSettings && !simpleRoom ? (
             /* Draft settings for everyone: commissioners and co-commissioners edit, everyone else reads,
                and after the draft nobody edits (DraftRoomSettingsModal enforces both). This replaced
                "Ask Chimmy" (Chimmy is a tab in the side dock). */

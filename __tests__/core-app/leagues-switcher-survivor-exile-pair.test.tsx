@@ -46,32 +46,33 @@ function renderPage(rows: Row[]) {
   )
 }
 
-/** A tier's cards top to bottom by full name, with the connector as "↕". */
+/** A group's rows top to bottom by full name, an island marked "↳" (it is drawn indented under its league). */
 function tierOrder(tier: string): string[] {
-  const grid = document.querySelector(`.af-ml-grid[data-tier="${tier}"]`)
-  if (!grid) return []
-  return Array.from(grid.querySelectorAll('.af-ml-exile-link, .af-ml-card-name')).map((el) =>
-    el.classList.contains('af-ml-exile-link') ? '↕' : el.getAttribute('title')!,
-  )
+  const list = document.querySelector(`section[data-tier="${tier}"] .af-mlr-list`)
+  if (!list) return []
+  return Array.from(list.querySelectorAll(':scope > li')).map((li) => {
+    const title = li.querySelector('.af-ml-card-name')!.getAttribute('title')!
+    return li.getAttribute('data-exile') === 'true' ? `↳ ${title}` : title
+  })
 }
 
 describe('Survivor and Exile Island on /leagues', () => {
-  it('draws each island under its Survivor league, in that league\'s tier, joined by ↕', () => {
+  it('draws each island directly under its Survivor league, in that league\'s group, indented', () => {
     renderPage(ROWS)
-    expect(tierOrder('needs')).toEqual(["TheCiege's Survivor", '↕', "Exile Island: TheCiege's Survivor"])
-    expect(tierOrder('playing')).toEqual(['The Ciege NBA Redraft', 'NBA Survivor', '↕', 'Exile Island: NBA Survivor'])
+    expect(tierOrder('needs')).toEqual(["TheCiege's Survivor", "↳ Exile Island: TheCiege's Survivor"])
+    expect(tierOrder('playing')).toEqual(['The Ciege NBA Redraft', 'NBA Survivor', '↳ Exile Island: NBA Survivor'])
     expect(tierOrder('quiet')).toEqual([])
     expect(document.querySelectorAll('[data-testid="leagues-exile-pair"]')).toHaveLength(2)
   })
 
   it('names a paired island "Exile Island" and keeps its full name in the title', () => {
     renderPage(ROWS)
-    const island = document.querySelector('.af-ml-card[data-exile="true"] .af-ml-card-name')!
+    const island = document.querySelector('li[data-exile="true"] .af-ml-card-name')!
     expect(island.textContent).toBe('Exile Island')
     expect(island.getAttribute('title')).toMatch(/^Exile Island: /)
   })
 
-  it('CONTROL: without the link each island is an ordinary card in its own tier', () => {
+  it('CONTROL: without the link each island is an ordinary row in its own group', () => {
     renderPage(strip(ROWS))
     expect(tierOrder('quiet')).toEqual(['Exile Island: NBA Survivor', "Exile Island: TheCiege's Survivor"])
     expect(document.querySelector('[data-exile="true"]')).toBeNull()

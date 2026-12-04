@@ -33,6 +33,12 @@ describe('Chimmy and the taxi rules', () => {
     m.prisma.league.findUnique.mockResolvedValue({ isDynasty: true, leagueVariant: null, settings: { taxi_max_years: 0 } })
     expect(await buildDynastyContextForChimmy('L', 'u')).toContain('no limit on how many seasons')
   })
+  it('does not claim an anti-tank Max PF switch that nothing reads (census 2026-11-30)', async () => {
+    m.enforcement.mockResolvedValue(null)
+    const text = await buildDynastyContextForChimmy('L', 'u')
+    expect(text).toContain('Rookie draft: 4 rounds, linear, order method: max_pf.')
+    expect(text).not.toMatch(/anti-tank|when enabled: true/)
+  })
   it('not enforced, or the read failed: nothing about them', async () => {
     m.enforcement.mockResolvedValue(null)
     expect(await buildDynastyContextForChimmy('L', 'u')).not.toContain('enforced on every lineup save')

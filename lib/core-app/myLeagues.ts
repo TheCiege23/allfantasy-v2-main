@@ -1,5 +1,6 @@
 import 'server-only'
-import { leagueTier, type GuideMatchup, type GuideTier } from '@/lib/core-app/myLeaguesGuide'
+import { leagueStanding, type LeagueStanding } from '@/lib/core-app/leagueStanding'
+import { guideReasonLabel, leagueTier, type GuideMatchup, type GuideTier } from '@/lib/core-app/myLeaguesGuide'
 import { attachLeagueHubs } from './attachLeagueHubs'
 import { attachSurvivorExileLinks } from '@/lib/core-app/attachSurvivorExileLinks'
 import { attachLeagueAudience } from './attachLeagueAudience'
@@ -85,6 +86,8 @@ export type MyLeaguesLeague = Dash34League & {
   viewerLosses?: number | null
   viewerTies?: number | null
   viewerPlayoffOdds?: number | null
+  /** Where you stand: alive/chopped, or your playoff race in one word. Null when nothing honest can be said. */
+  standing?: LeagueStanding | null
   /** The single most specific blocking cause, already phrased by the 34a chip builder. */
   reason: string | null
   /** Public or private for a league made here; null for a league on another platform. */
@@ -155,11 +158,7 @@ const tierOf = (l: Dash34League): MyLeaguesTier => leagueTier(l)
  * league ("2 STARTERS OUT", "PRE DRAFT"), not a category name.
  */
 function reasonOf(l: Dash34League): string | null {
-  const chips = l.chips ?? []
-  const flagged = chips.find((c) => c.tone === 'bad') ?? chips.find((c) => c.tone === 'warn')
-  if (flagged) return flagged.label
-  if (chips.some((c) => c.label === 'DRAFTING')) return 'DRAFTING'
-  return null
+  return guideReasonLabel(l.chips)
 }
 
 export async function getMyLeaguesData(userId: string, now: Date = new Date()): Promise<MyLeaguesData> {
@@ -249,6 +248,14 @@ export async function getMyLeaguesData(userId: string, now: Date = new Date()): 
       viewerTies: row?.viewerTies ?? null,
       viewerPlayoffOdds: typeof rawOdds === 'number' && Number.isFinite(rawOdds) && rawOdds >= 0 && rawOdds <= 100
         ? rawOdds : null,
+      standing: l.survival
+        ? leagueStanding({
+            guillotine: l.survival.guillotine,
+            eliminated: l.survival.eliminated,
+            inSeason: l.survival.inSeason,
+            playoffOdds: typeof rawOdds === 'number' ? rawOdds : null,
+          })
+        : null,
       reason: reasonOf(l),
     }
   })

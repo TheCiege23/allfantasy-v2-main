@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
   publish: vi.fn(),
   upsertDevy: vi.fn(),
   upsertC2C: vi.fn(),
+  refusal: vi.fn(async (_l: string, _b: unknown): Promise<string | null> => null),
   league: { leagueVariant: 'merged_devy_c2c', sport: 'NFL' } as { leagueVariant: string; sport: string },
 }))
 // The C2C route reads the league's sport: basketball refuses settings that stop it scoring (lib/c2c/basketballC2CRules.ts).
@@ -24,6 +25,7 @@ vi.mock('@/lib/league-rules-explainer/variantConfigChange', () => ({
   readVariantConfigRules: h.read,
   mirrorRookieDraftToDynasty: h.mirror,
   publishVariantConfigChange: h.publish,
+  variantRookieRoundsRefusal: h.refusal,
 }))
 // Routes ask lib/league/commissionerAccess.ts (2026-11-16); this defers to the old check this test mocks.
 vi.mock('@/lib/league/commissionerAccess', async () => (await import('../helpers/commissionerAccessMock')).accessFromLegacyMocks())
@@ -44,6 +46,7 @@ beforeEach(() => {
   h.publish.mockImplementation(async () => { h.order.push('publish') })
   h.upsertDevy.mockImplementation(async () => { h.order.push('write'); return { leagueId: 'L1' } })
   h.upsertC2C.mockImplementation(async () => { h.order.push('write'); return { leagueId: 'L1' } })
+  h.refusal.mockResolvedValue(null)
 })
 
 describe.each([
@@ -55,6 +58,15 @@ describe.each([
     expect(h.order).toEqual(['read', 'write', 'mirror', 'publish'])
     expect(h.mirror).toHaveBeenCalledWith('L1', expect.objectContaining({ rookieDraftRounds: 3, rookieDraftType: 'snake' }))
     expect(h.publish).toHaveBeenCalledWith({ leagueId: 'L1', actorUserId: 'U1', section, before: { rookieDraftRounds: 4 } })
+  })
+
+  it('refuses fewer rookie rounds that would delete a traded pick, before writing anything', async () => {
+    h.refusal.mockResolvedValue('1 traded pick in round 4 would disappear.')
+    const res = await call()
+    expect(res.status).toBe(409)
+    expect(await res.json()).toMatchObject({ code: 'TRADED_PICKS_IN_REMOVED_ROUNDS' })
+    expect(h.refusal).toHaveBeenCalledWith('L1', expect.objectContaining({ rookieDraftRounds: 3 }))
+    expect(h.order).toEqual([])
   })
 })
 

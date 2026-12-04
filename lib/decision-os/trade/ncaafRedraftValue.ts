@@ -18,7 +18,11 @@
  *   - A player with no league-scored projection is not priced as zero; the deal is not graded.
  *   - A position with no projected free agent has no replacement level, and a zero would silently
  *     price that position at full points against every other one. Not graded.
- *   - Draft picks are not part of a redraft league. FAAB has no price on a points scale. Both refuse.
+ *   - A LATER season's draft picks are not part of a redraft league and refuse. FAAB is priced since 2026-12-02
+ *     (`./boardFaabValue.ts`): the NFL rule on this league's own points-over-replacement unit.
+ *   - A college KEEPER league (2026-12-02) is graded on this same basis; its picks are worth the player the
+ *     league's rostered board ranks at that slot (`ncaafPickValue`). Keeper costs have no college form yet and
+ *     the basis says they are not counted.
  *
  * ⚠ WEEKS REMAINING DOES NOT MOVE THE LETTER. It is one multiplier on every player (college byes are
  * not on file per player, so nobody gets a bye discount), and the grade is a percentage gap. It sets
@@ -30,6 +34,13 @@ import { gradeTrade, type TradeGradeLine, type TradeGradeView } from './tradeGra
 import type { TradeAssetInput } from '@/lib/trade-value-console/types'
 import type { LeagueGrade } from '@/lib/trade-value-console/leagueGrade'
 import { playerNamesAgree } from '@/lib/player-identity/externalIdNamespace'
+import { roundCostOnChart } from '@/lib/keeper/roundCostOnChart'
+import { boardFaabBasis, boardFaabValue, faabLineName, type LeagueFaab } from './boardFaabValue'
+
+/** A college regular season, in weeks: what a whole FAAB budget and a draft pick are measured over. */
+export const NCAAF_SEASON_WEEKS = 12
+/** A later draft's pick counts at this share a season: the keeper option's own discount. */
+const NCAAF_FUTURE_PICK_SHARE = 0.85
 
 /** A rostered player in this league, in the league's own id space. */
 export type NcaafRosteredPlayer = {
@@ -53,14 +64,71 @@ export type NcaafRedraftContext = {
   /** Keyed by upper-cased position. */
   replacementByPosition: ReadonlyMap<string, NcaafReplacement>
   window: NcaafSeasonWindow
+  /** The league's FAAB budget and balances. Absent: FAAB prices on the standard $100 budget. */
+  faab?: LeagueFaab | null
+  /** A college keeper league: picks are priced, and the basis says keeper costs are not counted. */
+  keeper?: { teams: number | null }
 }
 
 export const NCAAF_REDRAFT_PICKS_REASON =
   'Draft picks are not part of a college redraft league — there is no next season for them to be used in — so a deal carrying one is not graded.'
+/** A college concept on the rest-of-season basis that is not redraft by name (best ball, Guilly, survivor, …). */
+export const NCAAF_SEASON_ONLY_PICKS_REASON =
+  'Draft picks have no value in this college league — it is graded on this season only, and its rosters do not carry into another — so a deal carrying one is not graded.'
+/** A college Campus-to-Canton league: only the Campus side has a college price. */
+export const NCAAF_C2C_PICK_REASON =
+  'Only Campus picks have a college price. Mark each pick as a Campus pick — a Canton or Combined pick is an NFL rookie pick — or this deal is not graded.'
 export const NCAAF_PICKS_UNPRICED_REASON =
   'College draft picks have no price yet, so a deal carrying one is not graded.'
-export const NCAAF_FAAB_REASON =
-  'FAAB has no price on the points-over-replacement scale this league is graded on, so a deal carrying it is not graded.'
+export const NCAAF_KEEPER_BASIS =
+  ' Keeper league: a draft pick is worth the full-season points over replacement of the rostered player ranked at that pick (the middle of its round when the slot is not set), a later draft at 85% a season. Keeper costs are not counted yet.'
+
+/** Every rostered player's points over replacement per game, best first: the board a college pick and FAAB are priced on. */
+function overReplacementPerGame(ctx: NcaafRedraftContext): number[] {
+  const out: number[] = []
+  for (const player of ctx.rostered) {
+    const line = ctx.perGameByRosterId.get(player.rosterPlayerId)
+    const position = String(line?.position ?? player.position ?? '').trim().toUpperCase()
+    const replacement = position ? ctx.replacementByPosition.get(position) : undefined
+    if (line && replacement) out.push(Math.max(0, line.perGame - replacement.perGame))
+  }
+  return out.sort((a, b) => b - a)
+}
+
+/** FAAB in a college league, by the NFL rule on this league's points-over-replacement unit. */
+export function ncaafFaabValue(amount: number, ctx: NcaafRedraftContext): number {
+  return boardFaabValue({
+    amount,
+    faab: ctx.faab ?? null,
+    topSeasonValue: (overReplacementPerGame(ctx)[0] ?? 0) * NCAAF_SEASON_WEEKS,
+    gamesRemaining: ctx.window.weeks,
+    fullSeasonGames: NCAAF_SEASON_WEEKS,
+  })
+}
+
+/** A pick in a college keeper league, or why it cannot be priced. */
+export function ncaafPickValue(
+  pick: Extract<TradeAssetInput, { kind: 'pick' }>,
+  ctx: NcaafRedraftContext,
+): { ok: true; value: number } | { ok: false; reason: string } {
+  const teams = ctx.keeper?.teams
+  if (teams == null || !Number.isInteger(teams) || teams < 2) {
+    return { ok: false, reason: 'The league’s team count is needed to price its college draft picks, so this deal is not graded.' }
+  }
+  if (!Number.isInteger(pick.year) || !Number.isInteger(pick.round)) {
+    return { ok: false, reason: 'A draft pick in this deal has no season or round on file, so this deal is not graded.' }
+  }
+  const years = pick.year - ctx.window.season
+  if (years < 0 || (years === 0 && ctx.window.weeks < NCAAF_SEASON_WEEKS)) {
+    return { ok: false, reason: `The ${pick.year} draft has already been held, so that pick is a player now. Trade the player drafted with it. This deal is not graded as it stands.` }
+  }
+  const chart = overReplacementPerGame(ctx).map((perGame) => perGame * NCAAF_SEASON_WEEKS)
+  const at = pick.overall != null && Number.isInteger(pick.overall) && pick.overall >= 1
+    ? chart[pick.overall - 1] ?? 0
+    : roundCostOnChart(pick.round, teams, chart) ?? (pick.round >= 1 ? 0 : null)
+  if (at == null) return { ok: false, reason: `The ${pick.year} round ${pick.round} pick cannot be placed on this league’s board, so this deal is not graded.` }
+  return { ok: true, value: at * (years === 0 ? ctx.window.weeks / NCAAF_SEASON_WEEKS : NCAAF_FUTURE_PICK_SHARE ** years) }
+}
 
 const round1 = (n: number) => Math.round(n * 10) / 10
 
@@ -96,7 +164,7 @@ export function resolveNcaafRosteredPlayer(
   return { ok: false, reason: `${name} matches ${matches.length} rostered players in this league, so it is not clear who is being traded.` }
 }
 
-type Priced = { name: string; value: number }
+type Priced = { name: string; value: number; kind?: 'pick' | 'faab' }
 
 function priceSide(
   assets: readonly TradeAssetInput[],
@@ -104,8 +172,17 @@ function priceSide(
 ): { priced: Priced[] } | { withheld: string; valuationGap?: 'unresolved_player' | 'missing_projections' } {
   const priced: Priced[] = []
   for (const asset of assets) {
-    if (asset.kind === 'pick') return { withheld: NCAAF_REDRAFT_PICKS_REASON }
-    if (asset.kind === 'faab') return { withheld: NCAAF_FAAB_REASON }
+    if (asset.kind === 'pick') {
+      if (!ctx.keeper) return { withheld: NCAAF_REDRAFT_PICKS_REASON }
+      const pick = ncaafPickValue(asset, ctx)
+      if (!pick.ok) return { withheld: pick.reason }
+      priced.push({ name: asset.label ?? `${asset.year} round ${asset.round} pick`, value: pick.value, kind: 'pick' })
+      continue
+    }
+    if (asset.kind === 'faab') {
+      priced.push({ name: faabLineName(asset.amount), value: ncaafFaabValue(asset.amount, ctx), kind: 'faab' })
+      continue
+    }
     const found = resolveNcaafRosteredPlayer(asset, ctx.rostered)
     if (!found.ok) return { withheld: `${found.reason} This deal is not graded.`, valuationGap: 'unresolved_player' }
     const { player } = found
@@ -139,7 +216,11 @@ export function gradeNcaafRedraftDeal(args: {
   ctx: NcaafRedraftContext
 }): TradeGradeView {
   const { ctx } = args
-  const basis = ncaafRedraftBasis(ctx.window)
+  const all = [...args.give, ...args.get]
+  const basis =
+    ncaafRedraftBasis(ctx.window) +
+    (ctx.keeper ? NCAAF_KEEPER_BASIS : '') +
+    (all.some((a) => a.kind === 'faab') ? boardFaabBasis(ctx.faab) : '')
   if (ctx.window.weeks <= 0) {
     return { graded: false, reason: `The ${ctx.window.season} college regular season has no weeks left to play, so there is nothing to grade this deal on.`, basis }
   }
@@ -159,11 +240,18 @@ export function gradeNcaafRedraftDeal(args: {
     }
   }
 
-  const lines: TradeGradeLine[] = [
-    // College points over replacement, computed at grading from projections — no market date (`./valueSource.ts`).
-    ...give.priced.map((p) => ({ side: 'give' as const, name: p.name, marketValue: round1(p.value), leagueValue: round1(p.value), source: 'ncaaf-redraft-vorp', valueSource: 'ncaaf_projection' as const, valueAsOf: null })),
-    ...get.priced.map((p) => ({ side: 'get' as const, name: p.name, marketValue: round1(p.value), leagueValue: round1(p.value), source: 'ncaaf-redraft-vorp', valueSource: 'ncaaf_projection' as const, valueAsOf: null })),
-  ]
+  // College points over replacement, computed at grading from projections — no market date (`./valueSource.ts`).
+  const line = (side: 'give' | 'get') => (p: Priced): TradeGradeLine => ({
+    side,
+    ...(p.kind ? { assetKind: p.kind } : {}),
+    name: p.name,
+    marketValue: round1(p.value),
+    leagueValue: round1(p.value),
+    source: 'ncaaf-redraft-vorp',
+    valueSource: p.kind === 'faab' ? 'faab_formula' : p.kind === 'pick' ? 'pick_curve' : 'ncaaf_projection',
+    valueAsOf: null,
+  })
+  const lines: TradeGradeLine[] = [...give.priced.map(line('give')), ...get.priced.map(line('get'))]
   /*
    * ⚠ A SIDE WORTH NOTHING OVER REPLACEMENT IS A REAL ANSWER, NOT A MISSING ONE. `gradeTrade` refuses
    * a side that is not above zero, because on a chart a zero means "unpriced". Here it means "every

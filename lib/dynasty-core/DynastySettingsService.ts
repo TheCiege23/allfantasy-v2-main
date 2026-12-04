@@ -1,3 +1,4 @@
+import { eligibilityYearsFromLeagueTaxiRules } from '@/lib/taxi/taxiEligibilitySync'
 import { readRookieAuctionSettings } from '@/lib/live-draft-engine/auction/rookieAuctionSettings'
 import { normalizeRookieOrderMethod } from '@/lib/draft-lottery/rookieOrderMethod'
 /**
@@ -71,6 +72,10 @@ export async function getEffectiveDynastySettings(
       settings: true,
       dynastyConfig: true,
       userId: true,
+      tradeDeadlineWeek: true,
+      taxiAllowNonRookies: true,
+      taxiYearsLimit: true,
+      leagueType: true,
     },
   })
   if (!league) return null
@@ -138,13 +143,21 @@ export async function getEffectiveDynastySettings(
     rookieDraftType: config?.rookieDraftType ?? DYNASTY_DEFAULT_ROOKIE_DRAFT_TYPE,
     rookieAuction: readRookieAuctionSettings(settings),
     divisionsEnabled: config?.divisionsEnabled ?? false,
-    tradeDeadlineWeek: config?.tradeDeadlineWeek ?? null,
+    // The deadline the trade checks enforce (lib/trade-deadline/tradeDeadlineWindow.ts) is the league's own
+    // column. The config's copy was the only one this page read and wrote, so a commissioner saw "no deadline"
+    // while trades closed at the league's week, and a week typed here closed nothing (owner's test, 2026-12-01).
+    tradeDeadlineWeek: league.tradeDeadlineWeek ?? null,
     waiverTypeRecommended: config?.waiverTypeRecommended ?? 'faab',
     futurePicksYearsOut: config?.futurePicksYearsOut ?? 3,
     rosterSummary,
     scoringPresetName,
     taxiSlots: config?.taxiSlots ?? 4,
-    taxiEligibilityYears: config?.taxiEligibilityYears ?? 1,
+    // What the taxi checks enforce (the league's columns), where the page has a choice for it. Devy and C2C set
+    // their taxi rules on their own config, so only a plain dynasty league reads the columns.
+    taxiEligibilityYears:
+      (String(league.leagueType ?? '').toLowerCase() === 'dynasty' ? eligibilityYearsFromLeagueTaxiRules(league) : null) ??
+      config?.taxiEligibilityYears ??
+      1,
     taxiLockBehavior: config?.taxiLockBehavior ?? 'once_promoted_no_return',
     taxiInSeasonMoves: config?.taxiInSeasonMoves ?? true,
     taxiPostseasonMoves: config?.taxiPostseasonMoves ?? false,
@@ -224,7 +237,8 @@ export async function upsertDynastyConfig(
     rookieDraftRounds: payload.rookieDraftRounds ?? existing?.rookieDraftRounds ?? DYNASTY_DEFAULT_ROOKIE_DRAFT_ROUNDS,
     rookieDraftType: payload.rookieDraftType ?? existing?.rookieDraftType ?? DYNASTY_DEFAULT_ROOKIE_DRAFT_TYPE,
     divisionsEnabled: payload.divisionsEnabled ?? existing?.divisionsEnabled ?? false,
-    tradeDeadlineWeek: payload.tradeDeadlineWeek ?? existing?.tradeDeadlineWeek ?? undefined,
+    // `null` clears it: `??` kept the old week, so "no deadline" could never be saved.
+    tradeDeadlineWeek: payload.tradeDeadlineWeek !== undefined ? payload.tradeDeadlineWeek : existing?.tradeDeadlineWeek ?? undefined,
     waiverTypeRecommended: payload.waiverTypeRecommended ?? existing?.waiverTypeRecommended ?? 'faab',
     futurePicksYearsOut: payload.futurePicksYearsOut ?? existing?.futurePicksYearsOut ?? 3,
     taxiSlots: payload.taxiSlots ?? existing?.taxiSlots ?? 4,
@@ -232,7 +246,8 @@ export async function upsertDynastyConfig(
     taxiLockBehavior: payload.taxiLockBehavior ?? existing?.taxiLockBehavior ?? 'once_promoted_no_return',
     taxiInSeasonMoves: payload.taxiInSeasonMoves ?? existing?.taxiInSeasonMoves ?? true,
     taxiPostseasonMoves: payload.taxiPostseasonMoves ?? existing?.taxiPostseasonMoves ?? false,
-    taxiScoringOn: payload.taxiScoringOn ?? existing?.taxiScoringOn ?? false,
+    // Taxi players never score (owner 2026-11-30): nothing turns this on.
+    taxiScoringOn: false,
     taxiDeadlineWeek: payload.taxiDeadlineWeek !== undefined ? payload.taxiDeadlineWeek : existing?.taxiDeadlineWeek ?? undefined,
     taxiPromotionDeadlineWeek: payload.taxiPromotionDeadlineWeek !== undefined ? payload.taxiPromotionDeadlineWeek : existing?.taxiPromotionDeadlineWeek ?? undefined,
   }

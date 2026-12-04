@@ -9,7 +9,8 @@
 import { isSurvivorTwistPresetId, SURVIVOR_TWIST_PRESET_DEFAULT } from '@/lib/survivor/survivorTwistPresets'
 import type { CreateLeagueV2State } from './state'
 import { getDefaultKeeperSetup } from './state'
-import { getEffectiveLeagueType, isFootballLike, isDynastyConcept, resolveBestBallSetupForWizard } from './state'
+import { getEffectiveLeagueType, isDynastyConcept, resolveBestBallSetupForWizard } from './state'
+import { bestBallCompetitionOf } from './bestBallWizard'
 import { finalizeCanonicalCreatePayload } from '@/lib/league-creation/normalizeCreateLeaguePayload'
 import { resolveEffectiveDraftType, isThirdRoundReversalAvailable } from '@/lib/create-league-v2/rules-engine'
 import { buildPostCreateLeagueHomeHref } from '@/lib/league/post-create-navigation'
@@ -17,8 +18,11 @@ import type { LeagueTypeId } from '@/lib/league-creation-wizard/types'
 import { normalizeBestBallSettings } from '@/lib/bestball/rules'
 import { trackMetaEventsFromResponse } from '@/lib/meta-client'
 import { getEnabledPremiumAdvancedSettings } from '@/lib/create-league-v2/simple-create'
-import { sportSupportsProspectStash } from '@/lib/league-creation/prospectStashPolicy'
 import { parseSurvivorDuesUsd } from '@/lib/survivor/survivorCreationAvailability'
+import { sportOffersTePremium } from '@/lib/nfl-scoring/nflScoringSeedForCreate'
+import { guillotineWizardConceptSetup } from '@/lib/guillotine/sportCreationDefaults'
+
+export const CREATE_NETWORK_ERROR = "Couldn't reach AllFantasy, so your league wasn't created. Check your connection and try again."
 
 /** Execution modes must stay verbatim on the wire so persistence keeps isOffline / isAuto flags. */
 const EXECUTION_DRAFT_IDS = new Set(['offline', 'auto', 'team'])
@@ -49,7 +53,6 @@ export interface CreateLeagueV2Result {
   error?: string
   redirectTo?: string
   fieldErrors?: CreateLeagueFieldErrors
-  warning?: string
 }
 
 // ── Endpoint routing ────────────────────────────────────────────────
@@ -75,9 +78,11 @@ function buildCanonicalPayload(state: CreateLeagueV2State): Record<string, unkno
     isPublic: state.privacy === 'public',
     // A guillotine week has no opponent, so there is no head-to-head game for a median game to
     // double. The wizard hides the box for guillotine; this drops a choice made before switching.
-    medianGame: state.medianGame === true && lt !== 'guillotine' && lt !== 'survivor_guillotine',
-    // TE premium: NFL only, and only once the commissioner has chosen the per-catch amount.
-    ...(state.sport === 'NFL' && state.tePremium === true && typeof state.tePremiumPoints === 'number'
+    // Season-total and tournament Best Ball have no head-to-head game either.
+    medianGame: state.medianGame === true && lt !== 'guillotine' && lt !== 'survivor_guillotine' &&
+      !(lt === 'best_ball' && state.bestBall && bestBallCompetitionOf(resolveBestBallSetupForWizard(state)) !== 'h2h'),
+    // TE premium: football only (NFL, NCAAF), and only once the commissioner has chosen the per-catch amount.
+    ...(sportOffersTePremium(state.sport) && state.tePremium === true && typeof state.tePremiumPoints === 'number'
       ? { tePremiumPoints: state.tePremiumPoints }
       : {}),
     draftTimezone: state.timezone,
@@ -102,9 +107,13 @@ function buildCanonicalPayload(state: CreateLeagueV2State): Record<string, unkno
     )
   }
   if (lt === 'zombie') conceptSetup.zombieLeagueCount = state.zombieLeagueCount ?? 1
-  // Two-week elimination periods: MLB Guilly only. Sent only when chosen, so every other league's body is unchanged.
-  if (lt === 'guillotine' && state.sport === 'MLB' && state.guillotineTwoWeekPeriods === true) {
-    conceptSetup.guillotinePeriodWeeks = 2
+  // Two-week elimination periods: Guilly, any sport (owner, 2026-11-25). Sent only when chosen, so every other league's body is unchanged.
+  // MLB defaults both on (lib/guillotine/sportCreationDefaults.ts); an unticked MLB box is sent as the opt-out.
+  // The period is one to four weeks since 2026-12-02; the older two-week toggle still reads as 2.
+  if (lt === 'guillotine') {
+    Object.assign(conceptSetup, guillotineWizardConceptSetup(state.sport, state))
+    // Wipeout: sent only when chosen, so every chop league's body is unchanged.
+    if (state.guillotineMode === 'wipeout') conceptSetup.guillotineMode = 'wipeout'
   }
   // The server fits the season schedule to the team count; the tribe count is the one rule chosen here.
   if (lt === 'survivor_guillotine') conceptSetup.survivorGuillotineTribeCount = state.survivorGuillotineTribeCount ?? 2
@@ -121,24 +130,22 @@ function buildCanonicalPayload(state: CreateLeagueV2State): Record<string, unkno
       if (typeof cents === 'number') conceptSetup.survivorEntryFeeAmountCents = cents
     }
   }
-  if (isFootballLike(state.sport) && state.thirdRoundReversal && isThirdRoundReversalAvailable(state.draftType)) {
+  // Every sport: the order is the same rule whatever the sport (lib/draft-order/pickOrder.ts).
+  if ((state.thirdRoundReversal || state.reversalRound != null) && isThirdRoundReversalAvailable(state.draftType)) {
     conceptSetup.thirdRoundReversal = true
+    conceptSetup.reversalRound = state.reversalRound ?? 3
   }
   if (isDynastyConcept(lt) && state.dynasty) {
     const d = state.dynasty
     conceptSetup.startupRosterDepth = d.startupRosterDepth
     conceptSetup.benchCount = d.benchCount
     conceptSetup.irCount = d.irCount
-    if (sportSupportsProspectStash(state.sport)) {
-      conceptSetup.taxiSlots = d.taxiSlotCount
-      conceptSetup.taxiEligibilityYears = d.taxiEligibilityYears
-      conceptSetup.taxiLockDeadlineWeek = d.taxiLockDeadlineWeek
-      conceptSetup.taxiAllowNonRookies = d.taxiAllowNonRookies
-      conceptSetup.taxiAllowMoveOutAfterDeadline = d.taxiAllowMoveOutAfterDeadline
-    } else {
-      // NHL / MLB: no taxi squad (no prospect pool). A hydrated session may still hold a count.
-      conceptSetup.taxiSlots = 0
-    }
+    // Every sport has a taxi squad, NHL and MLB included (owner 2026-11-30).
+    conceptSetup.taxiSlots = d.taxiSlotCount
+    conceptSetup.taxiEligibilityYears = d.taxiEligibilityYears
+    conceptSetup.taxiLockDeadlineWeek = d.taxiLockDeadlineWeek
+    conceptSetup.taxiAllowNonRookies = d.taxiAllowNonRookies
+    conceptSetup.taxiAllowMoveOutAfterDeadline = d.taxiAllowMoveOutAfterDeadline
     conceptSetup.rookieDraftRounds = d.rookieDraftRounds
     conceptSetup.rookieDraftType = d.rookieDraftType
     conceptSetup.rookieDraftOrderMethod = d.rookieDraftOrderMethod === 'lottery' ? 'weighted_lottery' : d.rookieDraftOrderMethod
@@ -154,6 +161,10 @@ function buildCanonicalPayload(state: CreateLeagueV2State): Record<string, unkno
     if (d.introVideoUrl) conceptSetup.introVideoUrl = d.introVideoUrl
     // Devy / C2C: two startup drafts unless one merged draft was chosen (lib/draft-defaults/startupCollegeDraft.ts).
     if ((lt === 'devy' || lt === 'c2c') && d.mergedCollegeDraft === true) conceptSetup.mergedCollegeDraft = true
+    // Plain dynasty: veterans draft first, then the rookie draft (owner 2026-11-30).
+    if (lt === 'dynasty' && d.splitStartupDraft === true && d.devyRoundsEnabled !== true) conceptSetup.splitStartupDraft = true
+    // Taxi spots as startup rounds (off by default, owner 2026-12-01): one combined startup only.
+    if (lt === 'dynasty' && d.startupTaxiRounds === true && d.splitStartupDraft !== true && d.devyRoundsEnabled !== true) conceptSetup.startupTaxiRounds = true
     if (lt === 'dynasty' && state.sport === 'NFL' && d.devyRoundsEnabled === true) {
       conceptSetup.devyRoundsEnabled = true
       conceptSetup.devyRoundCount = d.devyRoundCount ?? 2
@@ -166,6 +177,7 @@ function buildCanonicalPayload(state: CreateLeagueV2State): Record<string, unkno
     conceptSetup.keeperMaxKeepers = k.keeperMaxKeepers
     conceptSetup.keeper_max_years = k.keeperMaxYears
     conceptSetup.keeper_round_penalty = k.keeperRoundPenalty
+    if (k.keeperRoundPenalty === 0 && k.keeperTieDirection) conceptSetup.keeper_tie_direction = k.keeperTieDirection
     conceptSetup.keeper_waiver_allowed = k.keeperWaiverAllowed
     conceptSetup.keeper_eligibility_rule = k.keeperEligibilityRule
     if (k.introVideoUrl?.trim()) conceptSetup.introVideoUrl = k.introVideoUrl.trim()
@@ -386,8 +398,6 @@ function summarizeSubmittedPayload(payload: unknown): Record<string, unknown> {
 
 export async function submitCreateLeagueV2(
   state: CreateLeagueV2State,
-  sourceLeagueId?: string,
-  acceptWeeklyLineups = false,
   /** "Create a test league": the server fills open seats with placeholder AI managers. */
   testLeague = false,
 ): Promise<CreateLeagueV2Result> {
@@ -399,16 +409,12 @@ export async function submitCreateLeagueV2(
   }
 
   const endpoint = getEndpoint(state)
-  if (sourceLeagueId && endpoint !== '/api/leagues') {
-    return { ok: false, error: 'This league concept cannot carry over imported rosters yet.' }
-  }
-
   let payload: unknown
   if (endpoint === '/api/tournament/create') {
     payload = buildTournamentPayload(state)
   } else {
     const canonical = buildCanonicalPayload(state)
-    payload = { ...canonical, ...(testLeague && !sourceLeagueId ? { testLeague: true } : {}), ...(sourceLeagueId ? { sourceLeagueId, conceptSetup: { ...(canonical.conceptSetup as Record<string, unknown>), ...(getEffectiveLeagueType(state) === 'zombie' ? { zombieLeagueCount: 1 } : {}), acceptWeeklyLineups } } : {}) }
+    payload = { ...canonical, ...(testLeague ? { testLeague: true } : {}) }
   }
 
   if (process.env.NODE_ENV === 'development') {
@@ -431,7 +437,8 @@ export async function submitCreateLeagueV2(
       payloadSummary: summarizeSubmittedPayload(payload),
       error: err instanceof Error ? err.message : String(err),
     })
-    return { ok: false, error: err instanceof Error ? err.message : 'Network error' }
+    // The browser's own text ("Failed to fetch", "Load failed") says neither what failed nor that nothing was made.
+    return { ok: false, error: CREATE_NETWORK_ERROR }
   }
 
   let json: Record<string, unknown> = {}
@@ -471,10 +478,8 @@ export async function submitCreateLeagueV2(
 
   const leagueId = parseLeagueId(json)
   const redirectTo = parseRedirectUrl(state, json)
-  const warnings = Array.isArray(json.warnings) ? json.warnings as Array<{ code?: string; message?: string }> : []
-  const warning = warnings.find((item) => item.code === 'IMPORT_MATERIALIZATION_PENDING')?.message
   // A test league is not a lead; the server sends no metaEvent for one, and the client must not either.
   if (!testLeague) trackMetaEventsFromResponse(json)
 
-  return { ok: true, leagueId, redirectTo, warning }
+  return { ok: true, leagueId, redirectTo }
 }

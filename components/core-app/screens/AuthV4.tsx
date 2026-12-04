@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { readableApiError } from '@/lib/http/readableApiError'
 import { useRouter, useSearchParams } from 'next/navigation'
+import { SignupStartBeacon } from '@/components/auth/SignupStartBeacon'
 import { signIn } from 'next-auth/react'
 import { Suspense, useEffect, useState } from 'react'
 import { isInIosAppClient } from '@/lib/platform/iosApp'
@@ -19,14 +20,16 @@ import '@/components/core-app/af-core.css'
 import '@/components/core-app/af-auth.css'
 import { trackOnce } from '@/lib/analytics/dataLayer'
 import { isSocialProviderEnabled, type SocialProvider } from '@/lib/auth/SocialProviderResolver'
-import { resolveLoginErrorMessage } from '@/lib/auth/AuthErrorMessageResolver'
+import { resolveAuthRedirectError, resolveLoginErrorMessage } from '@/lib/auth/AuthErrorMessageResolver'
 import { safeRedirectPath } from '@/lib/auth/auth-intent-resolver'
 import AndroidBracketAppOption from '@/components/brackets/AndroidBracketAppOption'
 import IosBracketAppOption from '@/components/brackets/IosBracketAppOption'
 import AppleNativeSignInButton from '@/components/auth/AppleNativeSignInButton'
+import GoogleNativeSignInButton from '@/components/auth/GoogleNativeSignInButton'
 import PasskeySignInButton from '@/components/auth/PasskeySignInButton'
 import PasskeyOffer, { shouldOfferPasskey } from '@/components/auth/PasskeyOffer'
 import { LandingStoreBadges } from '@/components/core-app/screens/LandingStoreBadges'
+import { BrandShield } from '@/components/brand/BrandShield'
 
 /**
  * Auth — the "landing, auth & import" handoff, wired to the real endpoints.
@@ -43,37 +46,17 @@ import { LandingStoreBadges } from '@/components/core-app/screens/LandingStoreBa
  * handoff simply did not know about. Availability still comes from
  * isSocialProviderEnabled rather than from this list.
  *
- * ⚠ THE 18+ CONFIRMATION IS FOLDED INTO THE DISCLAIMER CHECKBOX. /api/auth/register
- * rejects the request outright without `ageConfirmed`, and the handoff only draws
- * two boxes. Folding it into the fantasy-sports disclaimer keeps the two-checkbox
- * design while still capturing the age consent the endpoint requires — the box
- * says "I am 18 or older" in as many words, so the user is agreeing to something
- * stated, not something implied.
+ * ⚠ ONE BOX CARRIES 18+, THE DISCLAIMER AND THE TERMS (2026-12-03; it was two). /api/auth/register
+ * rejects the request outright without `ageConfirmed`. The box says "I am 18 or older", that this
+ * is fantasy sports only and not available in WA, and names the Terms, Privacy Policy and State
+ * Notice in as many words, so the user is agreeing to something stated, not something implied.
  */
 
 type AuthMode = 'signin' | 'signup'
 
-/** Shared with the landing and pricing navs, so all three public surfaces match. */
+/** Shared with the landing and pricing navs, so all the public surfaces match. */
 function Shield() {
-  return (
-    <svg width="26" height="28" viewBox="0 0 28 30" aria-hidden focusable="false">
-      <path
-        d="M14 1.5 26 6v10.5c0 6.4-5 10.6-12 12.5-7-1.9-12-6.1-12-12.5V6l12-4.5Z"
-        fill="var(--accent-soft)"
-        stroke="var(--accent)"
-        strokeWidth="1.5"
-      />
-      <text
-        x="14"
-        y="19"
-        textAnchor="middle"
-        fill="var(--accent)"
-        style={{ font: '900 10px Archivo, sans-serif', letterSpacing: '0.02em' }}
-      >
-        AF
-      </text>
-    </svg>
-  )
+  return <BrandShield />
 }
 
 /**
@@ -117,6 +100,19 @@ function StepBar({ current, total }: { current: number; total: number }) {
  * defaults to type="submit", so revealing the password would submit the form —
  * on sign-up that means an attempted registration on a half-filled form.
  */
+/** The sign-up fields an error can belong to. */
+type SignupField = 'email' | 'phone' | 'password' | 'agree' | 'code'
+
+/** A field's own error, under it; `id` is what the field's aria-describedby points at. */
+function FieldError({ id, message }: { id: string; message: string | null }) {
+  if (!message) return null
+  return (
+    <span id={id} className="af-au-hint af-au-hint--error" role="alert" data-testid={id}>
+      {message}
+    </span>
+  )
+}
+
 function PasswordField({
   label,
   value,
@@ -124,6 +120,9 @@ function PasswordField({
   autoComplete,
   placeholder,
   minLength,
+  id,
+  invalid,
+  describedBy,
 }: {
   label: string
   value: string
@@ -131,11 +130,16 @@ function PasswordField({
   autoComplete: string
   placeholder: string
   minLength?: number
+  /** Set when a visible <label htmlFor> names the field; then it carries the name, not aria-label. */
+  id?: string
+  invalid?: boolean
+  describedBy?: string
 }) {
   const [shown, setShown] = useState(false)
   return (
     <div className="af-au-pw">
       <input
+        id={id}
         name="password"
         type={shown ? 'text' : 'password'}
         autoComplete={autoComplete}
@@ -143,7 +147,9 @@ function PasswordField({
         placeholder={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        aria-label={label}
+        aria-label={id ? undefined : label}
+        aria-invalid={invalid ? true : undefined}
+        aria-describedby={describedBy}
       />
       <button
         type="button"
@@ -190,85 +196,98 @@ function trackSignupMethod(method: SocialProvider | 'email' | 'phone'): void {
  * same facts with the same links; it records nothing — the buttons' consent handling is
  * unchanged by this (see signupConsentCookie.ts for the separate, pre-existing gap there).
  */
+/*
+ * ⚠ AND LEADING, ONLY GOOGLE AND APPLE ARE FULL-WIDTH (2026-12-03, docs/simplify/PLAN.md Phase 1).
+ * The owner approved a sign-up page that is two buttons and a link: "Continue with Google",
+ * "Continue with Apple", "Use email instead". Every other working provider is still one tap away
+ * under "More ways to sign up" — folded, not removed, so nobody who signs in with Discord is
+ * stranded.
+ *
+ * ⚠ SIGN-IN NOW LEADS THE SAME WAY (2026-12-03). It kept the old grid — Windows Hello, then the
+ * fields, then "Or continue with" over five tiles, two of them dimmed "SOON" — and the owner, looking
+ * at it on a PC, asked for the same cleaner page. "Continue with Google / Apple", the rest under "More
+ * ways to sign in", then "Or use your email" over the fields. No "soon" tile on either page.
+ */
+const LEAD_PROVIDERS: readonly SocialProvider[] = ['google', 'apple']
+
 function OAuthGrid({
   callbackUrl,
   lead = false,
-  leadDivider = 'Or sign up with email',
   beforeSignIn,
 }: {
   callbackUrl: string
-  lead?: boolean
-  leadDivider?: string
+  /** Which page it leads: sign-up counts the choice and carries the 18+ note; sign-in ends in "Or use your email". */
+  lead?: boolean | 'signin'
   /** Runs before the provider opens; `false` stays on the page (a Partner Code that did not check out). */
   beforeSignIn?: () => Promise<boolean>
 }) {
   const [pending, setPending] = useState<SocialProvider | null>(null)
 
+  function providerButton(p: { id: SocialProvider; label: string }, fullLabel: boolean) {
+    const enabled = isSocialProviderEnabled(p.id)
+    const busy = pending === p.id
+    return (
+      <button
+        key={p.id}
+        type="button"
+        data-provider={p.id}
+        className={fullLabel ? 'af-au-oauth-btn af-au-oauth-btn--wide' : 'af-au-oauth-btn'}
+        disabled={!enabled || pending !== null}
+        aria-disabled={!enabled}
+        title={enabled ? `Continue with ${p.label}` : `${p.label} — coming soon`}
+        onClick={async () => {
+          if (!enabled) return
+          if (lead === true) trackSignupMethod(p.id)
+          setPending(p.id)
+          try {
+            if (beforeSignIn && !(await beforeSignIn())) return
+            await signIn(p.id, { callbackUrl })
+          } finally {
+            setPending(null)
+          }
+        }}
+      >
+        <span className="af-au-oauth-label">{busy ? 'Opening…' : fullLabel ? `Continue with ${p.label}` : p.label}</span>
+        {/* Naming the state matters: a dimmed button with no label reads as
+            loading rather than as an unavailable provider. */}
+        {!enabled ? <span className="af-au-soon af-num">soon</span> : null}
+      </button>
+    )
+  }
+
+  /* Leading the page, a "soon" tile is clutter between the visitor and the form. */
+  const working = PROVIDERS.filter((p) => isSocialProviderEnabled(p.id))
+  const signin = lead === 'signin'
+  // Nothing working on sign-in: no buttons, and no "Or use your email" over nothing.
+  if (signin && working.length === 0) return null
+  const first = working.filter((p) => LEAD_PROVIDERS.includes(p.id))
+  const more = working.filter((p) => !LEAD_PROVIDERS.includes(p.id))
   return (
     /*
      * Hidden inside the iOS app (globals.css, html[data-ios-app]): App Store guideline 4.8
      * requires Sign in with Apple beside any third-party sign-in, and Google refuses OAuth in
-     * an embedded WebView anyway. /login and /signup render THIS grid, not NocturneOAuthGrid —
+     * an embedded WebView anyway. /login and /signup render THIS block, not NocturneOAuthGrid —
      * marking only the older components let every social button through to App Review.
      */
-    <div className={lead ? 'af-au-oauth af-au-oauth--lead' : 'af-au-oauth'} data-hide-in-ios-app data-testid={lead ? 'signup-oauth-lead' : undefined}>
-      {lead ? null : (
-        <div className="af-au-divider">
-          <span className="af-label">Or continue with</span>
-        </div>
-      )}
-      <div className="af-au-oauth-grid">
-        {PROVIDERS.map((p) => {
-          const enabled = isSocialProviderEnabled(p.id)
-          const busy = pending === p.id
-          /* Leading the page, a "soon" tile is clutter between the visitor and the form. */
-          if (lead && !enabled) return null
-          return (
-            <button
-              key={p.id}
-              type="button"
-              data-provider={p.id}
-              className="af-au-oauth-btn"
-              disabled={!enabled || pending !== null}
-              aria-disabled={!enabled}
-              title={enabled ? `Continue with ${p.label}` : `${p.label} — coming soon`}
-              onClick={async () => {
-                if (!enabled) return
-                if (lead) trackSignupMethod(p.id)
-                setPending(p.id)
-                try {
-                  if (beforeSignIn && !(await beforeSignIn())) return
-                  await signIn(p.id, { callbackUrl })
-                } finally {
-                  setPending(null)
-                }
-              }}
-            >
-              <span className="af-au-oauth-label">
-                {busy ? 'Opening…' : lead && p.id === 'google' ? 'Continue with Google' : p.label}
-              </span>
-              {/* Naming the state matters: a dimmed button with no label reads as
-                  loading rather than as an unavailable provider. */}
-              {!enabled ? <span className="af-au-soon af-num">soon</span> : null}
-            </button>
-          )
-        })}
-      </div>
-      {lead ? (
-        <>
-          <p className="af-au-oauth-note">
-            Season-long fantasy for adults 18+ — no gambling or daily fantasy. Not available in WA.{' '}
-            <Link href="/disclaimer?from=signup">State notice</Link> · <Link href="/terms">Terms</Link> ·{' '}
-            <Link href="/privacy">Privacy</Link>
-          </p>
-          {/* Only when a provider button is actually shown above it; otherwise "Or" divides nothing. */}
-          {PROVIDERS.some((p) => isSocialProviderEnabled(p.id)) ? (
-            <div className="af-au-divider">
-              <span className="af-label">{leadDivider}</span>
-            </div>
-          ) : null}
-        </>
+    <div className="af-au-oauth af-au-oauth--lead" data-hide-in-ios-app data-testid={signin ? 'signin-oauth-lead' : 'signup-oauth-lead'}>
+      <div className="af-au-oauth-stack">{first.map((p) => providerButton(p, true))}</div>
+      {more.length > 0 ? (
+        <details className="af-au-more" data-testid={signin ? 'signin-oauth-more' : 'signup-oauth-more'}>
+          <summary>{signin ? 'More ways to sign in' : 'More ways to sign up'}</summary>
+          <div className="af-au-oauth-grid">{more.map((p) => providerButton(p, false))}</div>
+        </details>
       ) : null}
+      {signin ? (
+        <div className="af-au-divider">
+          <span className="af-label">Or use your email</span>
+        </div>
+      ) : (
+        <p className="af-au-oauth-note">
+          Season-long fantasy for adults 18+ — no gambling or daily fantasy. Not available in WA.{' '}
+          <Link href="/disclaimer?from=signup">State notice</Link> · <Link href="/terms">Terms</Link> ·{' '}
+          <Link href="/privacy">Privacy</Link>
+        </p>
+      )}
     </div>
   )
 }
@@ -435,6 +454,23 @@ function PhoneCodeSignIn({
   )
 }
 
+/**
+ * A Google / Apple / Facebook sign-in that failed comes back here as `?error=<code>` (next-auth v4 sends
+ * OAuth failures to `pages.signIn`, which is /login). The AuthV4 cutover dropped the banner the old
+ * LoginContent showed, so someone who tapped Google landed on "Welcome back" with no idea it had failed.
+ * At the top of the card, beside the buttons they just used.
+ */
+function RedirectError() {
+  const params = useSearchParams()
+  const message = resolveAuthRedirectError(params?.get('error'))
+  if (!message) return null
+  return (
+    <p className="af-au-error af-au-redirect-error" role="alert" data-testid="auth-redirect-error">
+      {message}
+    </p>
+  )
+}
+
 function SignIn({ callbackUrl }: { callbackUrl: string }) {
   useReferralClickFromUrl()
   const router = useRouter()
@@ -465,11 +501,15 @@ function SignIn({ callbackUrl }: { callbackUrl: string }) {
         </div>
       </header>
 
+      <RedirectError />
+
       {/* iOS app only: the social grid is hidden there, so this is the one-tap way in. */}
+      {/* iOS app only, and only beside Apple (guideline 4.8): accounts made with Google on the website. */}
+      <GoogleNativeSignInButton callbackUrl={callbackUrl} />
       <AppleNativeSignInButton callbackUrl={callbackUrl} />
 
-      {/* Face ID / fingerprint / Windows Hello, on a device that can (not the iOS app yet). */}
-      <PasskeySignInButton callbackUrl={callbackUrl} />
+      {/* The website: Google and Apple first, as on sign-up, then "Or use your email". */}
+      <OAuthGrid callbackUrl={callbackUrl} lead="signin" />
 
       {method === 'code' ? (
         <PhoneCodeSignIn callbackUrl={callbackUrl} onUsePassword={() => setMethod('password')} onSignedIn={afterSignIn} />
@@ -477,9 +517,21 @@ function SignIn({ callbackUrl }: { callbackUrl: string }) {
         <PasswordSignIn callbackUrl={callbackUrl} onUseCode={() => setMethod('code')} onSignedIn={afterSignIn} />
       )}
 
-      <DevBypassSignIn callbackUrl={callbackUrl} />
+      {/*
+        iOS app only (globals.css `data-only-in-ios-app`). The Google button is hidden in the app (see
+        OAuthGrid), and a Google-created account carries a random password nobody knows — half of new
+        sign-ups as of 2026-12-02. "Forgot password?" works for those accounts and sets a real one.
+        Remove when the app has its own Google sign-in.
+      */}
+      <p className="af-au-oauth-note" data-only-in-ios-app data-testid="signin-google-ios-hint">
+        Signed up with Google? <Link href="/forgot-password">Set a password</Link> with the same email, then sign in here.
+      </p>
 
-      <OAuthGrid callbackUrl={callbackUrl} />
+      {/* Face ID / fingerprint / Windows Hello, on a device that can (not the iOS app yet). Under the
+          form: it is for a returning device, and at the top it was the first thing every PC saw. */}
+      <PasskeySignInButton callbackUrl={callbackUrl} />
+
+      <DevBypassSignIn callbackUrl={callbackUrl} />
     </div>
   )
 }
@@ -506,6 +558,11 @@ function PasswordSignIn({
       return
     }
     setLoading(true)
+    /*
+     * The button stays busy once sign-in succeeded: router.replace returns at once, and a `finally`
+     * reset handed the button back while the next page loaded, so a second tap signed in twice.
+     */
+    let leaving = false
     try {
       const result = await signIn('credentials', {
         login: login.trim(),
@@ -519,11 +576,12 @@ function PasswordSignIn({
         setError(resolveLoginErrorMessage(result.error))
       } else {
         await onSignedIn()
+        leaving = true
       }
     } catch {
       setError('Something went wrong signing in. Please try again.')
     } finally {
-      setLoading(false)
+      if (!leaving) setLoading(false)
     }
   }
 
@@ -538,28 +596,35 @@ function PasswordSignIn({
             autoComplete="username"
             placeholder="you@email.com"
             value={login}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? 'signin-error' : undefined}
             onChange={(e) => setLogin(e.target.value)}
           />
         </label>
 
         <div className="af-au-field">
           <span className="af-au-field-head">
-            <span className="af-label">Password</span>
+            {/* A real label: tapping "Password" focuses the box. */}
+            <label className="af-label" htmlFor="signin-password">Password</label>
             <Link href="/forgot-password" className="af-au-forgot">
               Forgot password?
             </Link>
           </span>
           <PasswordField
+            id="signin-password"
             label="Password"
             value={password}
             onChange={setPassword}
             autoComplete="current-password"
             placeholder="••••••••••"
+            invalid={Boolean(error)}
+            describedBy={error ? 'signin-error' : undefined}
           />
         </div>
 
+        {/* A sign-in error is about the pair (we never say which was wrong), so both fields point here. */}
         {error ? (
-          <p className="af-au-error" role="alert">
+          <p className="af-au-error" role="alert" id="signin-error">
             {error}
           </p>
         ) : null}
@@ -663,22 +728,50 @@ function useReferralClickFromUrl(): void {
   }, [])
 }
 
-function SignUp({ callbackUrl }: { callbackUrl: string }) {
+/**
+ * The sign-up headline matches what the visitor clicked (docs/simplify/PLAN.md, Phase 1). Ads and
+ * the landing page tag the link `?from=alerts` or `?from=commish`; a league invite arrives with a
+ * `/join/…` callback. Anything else gets the plain version. People were leaving on this page
+ * because it did not say the thing the ad had just said.
+ */
+type SignupVariant = { key: 'alerts' | 'commish' | 'join' | 'plain'; title: string; sub: string; strip: string | null }
+
+export function signupVariant(from: string | null | undefined, callbackUrl: string): SignupVariant {
+  if (callbackUrl.startsWith('/join/')) {
+    return { key: 'join', title: 'Create your account to join', sub: 'Free. Then claim your team.', strip: null }
+  }
+  if (from === 'alerts') {
+    return {
+      key: 'alerts',
+      title: 'Every lineup alert, one place.',
+      sub: 'Free. Takes 10 seconds. Then pick the leagues you want alerts for.',
+      strip: 'When a starter is ruled out, you hear which leagues he starts in and who to swap in.',
+    }
+  }
+  if (from === 'commish') {
+    return {
+      key: 'commish',
+      title: 'Your league runs itself.',
+      sub: 'Free to start. Bring your league or start a new one right after.',
+      strip: 'Built by a long-time commissioner, for commissioners.',
+    }
+  }
+  return { key: 'plain', title: 'Create your free account', sub: 'Free to create or connect leagues.', strip: null }
+}
+
+function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | null }) {
   const router = useRouter()
   const proWeekDays = useReferralProWeekLine()
-  const [displayName, setDisplayName] = useState('')
+  const variant = signupVariant(from, callbackUrl)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   /*
-   * ⚠ THE SLEEPER HANDLE IS THE IMPORT KEY, COLLECTED AT THE DOOR. The
-   * commissioner gate on Sleeper imports requires a linked Sleeper account
-   * (sleeperUserId or sleeperUsername on the profile), and before this field
-   * existed NO surface wrote either — a direct signup could never import the
-   * league they came here to import. /api/auth/register already resolves and
-   * stores the handle when present; this just finally sends it. Optional on
-   * purpose: not everyone plays on Sleeper.
+   * ⚠ NO NAME AND NO SLEEPER HANDLE AT THE DOOR (2026-12-03). /api/auth/register generates a handle
+   * when no display name is sent (lib/signup/AutoUsernameGenerator — "manager" plus digits) and
+   * onboarding collects the real one. The Sleeper handle was collected here because once nothing else
+   * wrote it; the import routes now save it themselves (app/api/leagues/import/discover, /import,
+   * app/api/import-sleeper), and the import screen asks for it at the moment it is needed.
    */
-  const [sleeperHandle, setSleeperHandle] = useState('')
   /*
    * A commissioner's Partner Code, typed (2026-11-24). /with/CODE lands here as ?code=CODE and also
    * sets a cookie, but someone who saw the code on a share image and installed the app has neither —
@@ -720,9 +813,30 @@ function SignUp({ callbackUrl }: { callbackUrl: string }) {
       setPartnerOpen(true)
     }
   }, [])
-  const [disclaimer, setDisclaimer] = useState(false)
-  const [terms, setTerms] = useState(false)
+  /*
+   * ONE box carries all three agreement flags (age, fantasy-sports disclaimer, terms) — the same
+   * contract the previous sign-up page used (lib/signup/AgreementAcceptanceService). Two boxes made
+   * "which one did I miss?" the commonest error on a form that should take ten seconds.
+   */
+  const [agree, setAgree] = useState(false)
+  /*
+   * The email form is folded behind "Use email instead" while a social button leads the page —
+   * Google sign-ups confirmed their email 32 of 32, email sign-ups 33 of 71 (the measurement
+   * beside OAuthGrid). With no working provider (a local build) it is simply open.
+   */
+  const [emailOpen, setEmailOpen] = useState(() => !PROVIDERS.some((p) => isSocialProviderEnabled(p.id)))
   const [error, setError] = useState<string | null>(null)
+  /*
+   * Which field the error is about (UX audit, 2026-12-04). It used to be one box above Create account,
+   * tied to nothing; now a field's error sits under that field and the field says it is invalid. A
+   * server reason that is about no one field (a taken email aside) still uses the box.
+   */
+  const [errorField, setErrorField] = useState<SignupField | null>(null)
+  /*
+   * The account exists but the automatic sign-in after it failed. The form is done — submitting again
+   * would only say "already registered" — so it locks and offers Sign in instead.
+   */
+  const [accountCreated, setAccountCreated] = useState(false)
   const [loading, setLoading] = useState(false)
   /*
    * Sign up with a phone number instead of an email (2026-11-14). The number is proven by a
@@ -740,37 +854,51 @@ function SignUp({ callbackUrl }: { callbackUrl: string }) {
     setCodeSentTo(null)
     setCode('')
     setError(null)
+    setErrorField(null)
   }
 
-  // Names the missing agreement rather than failing generically — with two
-  // boxes, "please accept the terms" does not say which one was skipped.
-  const missing: string[] = []
-  if (!disclaimer) missing.push('the age and fantasy-sports confirmation')
-  if (!terms) missing.push('the Terms and Privacy Policy')
+  /** Show `message` under `field`. */
+  function fieldError(field: SignupField, message: string) {
+    setError(message)
+    setErrorField(field)
+  }
+  /** Typing in the field an error is about clears it. */
+  function clearFieldError(field: SignupField) {
+    if (errorField === field) {
+      setError(null)
+      setErrorField(null)
+    }
+  }
+  const errorFor = (field: SignupField) => (errorField === field ? error : null)
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
+    if (accountCreated) return
     setError(null)
+    setErrorField(null)
 
-    if (missing.length > 0) {
-      setError(`Please accept ${missing.join(' and ')} to continue.`)
+    if (method === 'phone') {
+      if (phone.replace(/\D/g, '').length < 10) {
+        fieldError('phone', 'Enter your phone number, including the area code.')
+        return
+      }
+    } else if (!email.trim()) {
+      fieldError('email', 'Enter your email.')
+      return
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      fieldError('email', 'Enter a full email address, like you@email.com.')
       return
     }
-    if (method === 'phone') {
-      if (!displayName.trim() || !password) {
-        setError('Fill in your name, phone number and a password.')
-        return
-      }
-      if (phone.replace(/\D/g, '').length < 10) {
-        setError('Enter your phone number, including the area code.')
-        return
-      }
-    } else if (!email.trim() || !password || !displayName.trim()) {
-      setError('Fill in your name, email and a password.')
+    if (!password) {
+      fieldError('password', 'Choose a password.')
       return
     }
     if (password.length < 8) {
-      setError('Passwords need at least 8 characters.')
+      fieldError('password', 'Passwords need at least 8 characters.')
+      return
+    }
+    if (!agree) {
+      fieldError('agree', 'Please confirm you are 18 or older and agree to the Terms to continue.')
       return
     }
 
@@ -797,12 +925,15 @@ function SignUp({ callbackUrl }: { callbackUrl: string }) {
       return
     }
     if (method === 'phone' && !/^\d{4,10}$/.test(code.replace(/\s/g, ''))) {
-      setError('Enter the 6-digit code from the text.')
+      fieldError('code', 'Enter the 6-digit code from the text.')
       return
     }
 
     trackSignupMethod(method)
     setLoading(true)
+    // Busy until the next page is up: a reset in `finally` re-enabled Create account mid-navigation,
+    // and a second tap re-posted the registration ("already registered" flashed).
+    let leaving = false
     try {
       const res = await fetch('/api/auth/register', {
         method: 'POST',
@@ -810,17 +941,15 @@ function SignUp({ callbackUrl }: { callbackUrl: string }) {
         body: JSON.stringify({
           ...(email.trim() ? { email: email.trim() } : {}),
           password,
-          displayName: displayName.trim(),
-          // The disclaimer box states 18+ explicitly, so it carries both flags.
+          // The one box states 18+, the fantasy-sports disclaimer and the terms, so it carries all three.
           // register() rejects outright without ageConfirmed.
-          ageConfirmed: disclaimer,
-          disclaimerAgreed: disclaimer,
-          termsAgreed: terms,
+          ageConfirmed: agree,
+          disclaimerAgreed: agree,
+          termsAgreed: agree,
           verificationMethod: method === 'phone' ? 'PHONE' : 'EMAIL',
           ...(method === 'phone'
             ? { phone: codeSentTo ?? phone.trim(), phoneVerificationCode: code.replace(/\s/g, '') }
             : {}),
-          ...(sleeperHandle.trim() ? { sleeperUsername: sleeperHandle.trim() } : {}),
           ...(partnerCode ? { partnerCode } : {}),
           /*
            * A friend's code in this page's own URL (`/signup?ref=CODE`, 2026-11-15). The auth pages do not
@@ -872,17 +1001,19 @@ function SignUp({ callbackUrl }: { callbackUrl: string }) {
       })
       if (signedIn?.error) {
         // The account DOES exist at this point — say so, rather than implying
-        // signup failed and inviting a duplicate attempt.
-        setError('Account created, but sign-in failed. Try signing in.')
+        // signup failed and inviting a duplicate attempt. The form locks; the way on is Sign in.
+        setAccountCreated(true)
         return
       }
+      leaving = true
       router.replace(callbackUrl)
     } catch {
       setError('Something went wrong creating your account. Please try again.')
     } finally {
-      setLoading(false)
+      if (!leaving) setLoading(false)
     }
   }
+  const signInAfterCreate = `/login?callbackUrl=${encodeURIComponent(callbackUrl)}`
 
   return (
     <div className="af-au-card">
@@ -890,12 +1021,13 @@ function SignUp({ callbackUrl }: { callbackUrl: string }) {
       <StepBar current={1} total={3} />
       <header className="af-au-head">
         <div>
-          <h1 className="af-au-title">Create your account</h1>
-          <p className="af-au-sub">
-            {method === 'phone'
-              ? 'Free to create or connect leagues. We’ll text you a code to confirm your number.'
-              : 'Free to create or connect leagues. Next: bring in your league. We’ll email you a link to confirm your address.'}
-          </p>
+          {variant.strip ? (
+            <p className="af-au-strip" data-testid="signup-ad-strip" data-variant={variant.key}>
+              {variant.strip}
+            </p>
+          ) : null}
+          <h1 className="af-au-title" data-testid="signup-title">{variant.title}</h1>
+          <p className="af-au-sub">{variant.sub}</p>
           {proWeekDays > 0 ? (
             <p className="af-au-sub" data-testid="signup-pro-week-offer">
               <strong>You were invited.</strong> Bring your league and you and your friend both get {proWeekDays} days of AF Pro, free.
@@ -941,26 +1073,34 @@ function SignUp({ callbackUrl }: { callbackUrl: string }) {
       )}
 
       {/* iOS app only: one tap, no username or password (the social grid is hidden there). */}
+      <GoogleNativeSignInButton callbackUrl={callbackUrl} beforeSignIn={rememberPartnerCode} />
       <AppleNativeSignInButton callbackUrl={callbackUrl} showTerms beforeSignIn={rememberPartnerCode} />
 
-      <OAuthGrid
-        callbackUrl={callbackUrl}
-        lead
-        leadDivider={method === 'phone' ? 'Or sign up with your phone' : 'Or sign up with email'}
-        beforeSignIn={rememberPartnerCode}
-      />
+      <OAuthGrid callbackUrl={callbackUrl} lead beforeSignIn={rememberPartnerCode} />
 
-      <form className="af-au-form" onSubmit={onSubmit}>
-        <label className="af-au-field">
-          <span className="af-label">Display name</span>
-          <input
-            type="text"
-            autoComplete="nickname"
-            placeholder="Your name"
-            value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
-          />
-        </label>
+      {emailOpen ? null : (
+        <button
+          type="button"
+          className="af-au-link-btn af-au-email-open"
+          data-testid="signup-use-email-open"
+          onClick={() => setEmailOpen(true)}
+        >
+          Use email instead
+        </button>
+      )}
+
+      {emailOpen ? (
+      <form className="af-au-form" onSubmit={onSubmit} data-testid="signup-email-form" noValidate>
+        {/*
+          noValidate: the browser's own bubbles (minLength, type=email) fired BEFORE onSubmit, so a short
+          password got a tooltip that vanishes instead of the message under the field. The same rules run
+          in onSubmit, and each error stays under its field.
+        */}
+        <p className="af-au-hint">
+          {method === 'phone'
+            ? 'We’ll text you a code to confirm your number.'
+            : 'Next: bring in your league. We’ll email you a link to confirm your address.'}
+        </p>
 
         {method === 'phone' ? (
           <label className="af-au-field">
@@ -973,8 +1113,14 @@ function SignUp({ callbackUrl }: { callbackUrl: string }) {
               placeholder="(555) 123-4567"
               value={phone}
               readOnly={codeSentTo !== null}
-              onChange={(e) => setPhone(e.target.value)}
+              aria-invalid={errorFor('phone') ? true : undefined}
+              aria-describedby={errorFor('phone') ? 'signup-phone-error' : undefined}
+              onChange={(e) => {
+                setPhone(e.target.value)
+                clearFieldError('phone')
+              }}
             />
+            <FieldError id="signup-phone-error" message={errorFor('phone')} />
           </label>
         ) : null}
 
@@ -985,59 +1131,58 @@ function SignUp({ callbackUrl }: { callbackUrl: string }) {
             autoComplete="email"
             placeholder="you@email.com"
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            aria-invalid={errorFor('email') ? true : undefined}
+            aria-describedby={errorFor('email') ? 'signup-email-error' : undefined}
+            onChange={(e) => {
+              setEmail(e.target.value)
+              clearFieldError('email')
+            }}
           />
+          <FieldError id="signup-email-error" message={errorFor('email')} />
         </label>
 
         <div className="af-au-field">
-          <span className="af-label">Password</span>
+          <label className="af-label" htmlFor="signup-password">Password</label>
           <PasswordField
+            id="signup-password"
             label="Password"
             value={password}
-            onChange={setPassword}
+            onChange={(v) => {
+              setPassword(v)
+              clearFieldError('password')
+            }}
             autoComplete="new-password"
             minLength={8}
             placeholder="8+ characters"
+            invalid={Boolean(errorFor('password'))}
+            describedBy={errorFor('password') ? 'signup-password-error signup-password-hint' : 'signup-password-hint'}
           />
-        </div>
-
-        <label className="af-au-field">
-          <span className="af-label">Sleeper username (optional)</span>
-          <input
-            type="text"
-            autoComplete="off"
-            placeholder="your_sleeper_username"
-            value={sleeperHandle}
-            onChange={(e) => setSleeperHandle(e.target.value)}
-          />
-          <span className="af-au-hint">
-            {method === 'phone'
-              ? 'Link it now and your Sleeper leagues import in one click.'
-              : 'Link it now and your Sleeper leagues import in one click, right after you sign up.'}
+          {/* The rule stays on screen: as a placeholder it vanished at the first keystroke. */}
+          <span id="signup-password-hint" className="af-au-hint" data-testid="signup-password-hint">
+            At least 8 characters.
           </span>
-        </label>
+          <FieldError id="signup-password-error" message={errorFor('password')} />
+        </div>
 
         <label className="af-au-check">
           <input
             type="checkbox"
-            checked={disclaimer}
-            onChange={(e) => setDisclaimer(e.target.checked)}
+            checked={agree}
+            aria-invalid={errorFor('agree') ? true : undefined}
+            aria-describedby={errorFor('agree') ? 'signup-agree-error' : undefined}
+            onChange={(e) => {
+              setAgree(e.target.checked)
+              clearFieldError('agree')
+            }}
           />
           <span>
-            I am <strong>18 or older</strong> and understand AllFantasy is{' '}
-            <strong>season-long fantasy sports only</strong> — no gambling, no daily fantasy. Not
-            available in WA. See the{' '}
-            <Link href="/disclaimer?from=signup">Fantasy Sports &amp; State Notice</Link>.
+            I am <strong>18 or older</strong>, AllFantasy is season-long fantasy sports only (no gambling,
+            not available in WA), and I agree to the <Link href="/terms">Terms</Link>,{' '}
+            <Link href="/privacy">Privacy Policy</Link> and{' '}
+            <Link href="/disclaimer?from=signup">State Notice</Link>.
           </span>
         </label>
-
-        <label className="af-au-check">
-          <input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} />
-          <span>
-            I agree to the <Link href="/terms">Terms</Link> and{' '}
-            <Link href="/privacy">Privacy Policy</Link>.
-          </span>
-        </label>
+        <FieldError id="signup-agree-error" message={errorFor('agree')} />
 
         {method === 'phone' && codeSentTo !== null ? (
           <div className="af-au-field" data-testid="signup-code-step">
@@ -1059,18 +1204,28 @@ function SignUp({ callbackUrl }: { callbackUrl: string }) {
               placeholder="123456"
               maxLength={10}
               value={code}
-              onChange={(e) => setCode(e.target.value)}
+              aria-invalid={errorFor('code') ? true : undefined}
+              aria-describedby={errorFor('code') ? 'signup-code-error' : undefined}
+              onChange={(e) => {
+                setCode(e.target.value)
+                clearFieldError('code')
+              }}
             />
+            <FieldError id="signup-code-error" message={errorFor('code')} />
           </div>
         ) : null}
 
-        {error ? (
+        {accountCreated ? (
+          <p className="af-au-error" role="alert" data-testid="signup-created-signin-failed">
+            Your account is ready, but we couldn&apos;t sign you in. <Link href={signInAfterCreate}>Sign in</Link>
+          </p>
+        ) : error && !errorField ? (
           <p className="af-au-error" role="alert">
             {error}
           </p>
         ) : null}
 
-        <button type="submit" className="af-btn af-au-submit" disabled={loading}>
+        <button type="submit" className="af-btn af-au-submit" disabled={loading || accountCreated}>
           {loading
             ? method === 'phone' && codeSentTo === null
               ? 'Sending…'
@@ -1091,6 +1246,7 @@ function SignUp({ callbackUrl }: { callbackUrl: string }) {
           )}
         </p>
       </form>
+      ) : null}
     </div>
   )
 }
@@ -1102,10 +1258,11 @@ function AuthInner({ mode }: { mode: AuthMode }) {
   // ⚠ It reaches router.replace after a credentials sign-in with redirect: false, so next-auth's
   // redirect callback never sees it — this is the only guard between the query string and navigation.
   const callbackUrl = safeRedirectPath(params?.get('callbackUrl'))
+  const from = params?.get('from') ?? null
 
   return <>
     {callbackUrl.startsWith('/brackets/leagues/') ? <><AndroidBracketAppOption /><IosBracketAppOption /></> : null}
-    {mode === 'signin' ? <SignIn callbackUrl={callbackUrl} /> : <SignUp callbackUrl={callbackUrl} />}
+    {mode === 'signin' ? <SignIn callbackUrl={callbackUrl} /> : <SignUp callbackUrl={callbackUrl} from={from} />}
   </>
 }
 
@@ -1116,34 +1273,25 @@ function AuthModeSwitch({ mode }: { mode: AuthMode }) {
   const destination = mode === 'signup' ? '/login' : '/signup'
   // A leaguemate invite's referral code survives the switch between the two (2026-11-15).
   const ref = params?.get('ref')?.trim() ?? ''
+  // So do the ad's headline match (`from`) and a commissioner's partner code (`code`), 2026-12-04:
+  // sign in → sign up dropped both, and the partner code is what credits the commissioner.
+  const from = params?.get('from')?.trim() ?? ''
+  const code = params?.get('code')?.trim() ?? ''
   const qs = new URLSearchParams()
   if (callback) qs.set('callbackUrl', callback)
   if (/^[A-Za-z0-9]{4,16}$/.test(ref)) qs.set('ref', ref)
+  if (/^[A-Za-z0-9_-]{1,40}$/.test(from)) qs.set('from', from)
+  if (/^[A-Za-z0-9]{1,20}$/.test(code)) qs.set('code', code)
   const href = qs.toString() ? `${destination}?${qs.toString()}` : destination
   /*
-   * The landing page's header pair, minus the half you are already on: /signup offers
-   * Sign in (outlined), /login offers Sign up (filled). The other links sit behind the
-   * menu so the row fits a 320px phone. `details` keeps the menu working without JS.
+   * The other mode, as one small outlined button (2026-12-03). It was a filled "Sign up" beside a
+   * menu button: on /login the brightest thing above the card was the way OUT of signing in, and the
+   * pair ran past the card's right edge. The menu's only way back, Home, is now its own link on the left.
    */
   return <div className="af-au-nav">
-    {mode === 'signup' ? (
-      <Link href={href} className="af-btn af-btn--ghost af-au-switch" data-testid="auth-switch">Sign in</Link>
-    ) : (
-      <Link href={href} className="af-btn af-au-switch" data-testid="auth-switch">Sign up</Link>
-    )}
-    <details className="af-au-menu">
-      <summary aria-label="Open navigation menu">
-        <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden focusable="false">
-          <path d="M3 5h14M3 10h14M3 15h14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-        </svg>
-      </summary>
-      <div className="af-au-menu-panel">
-        <Link href="/">Home</Link>
-        <Link href="/demo" data-testid="signup-try-demo">Try the demo</Link>
-        <Link href="/pricing" data-hide-in-ios-app>Pricing</Link>
-        <Link href="/commissioners">For commissioners</Link>
-      </div>
-    </details>
+    <Link href={href} className="af-btn af-btn--ghost af-au-switch" data-testid="auth-switch">
+      {mode === 'signup' ? 'Sign in' : 'Sign up'}
+    </Link>
   </div>
 }
 
@@ -1174,12 +1322,23 @@ export function AuthV4({ mode }: { mode: AuthMode }) {
         place for it — it is reachable before the reader has scrolled or started
         filling anything in, and it stays put as the card grows.
       */}
+      {/*
+        2026-12-03: three columns, the card's width. "Home" on the left says in words how to get back —
+        the owner found no way back, though the crest was a link — the brand in the middle, the other
+        mode on the right. It was brand + filled button + menu, 20px wider than the card.
+      */}
       <div className="af-au-brand">
+        <Link href="/" className="af-au-back" data-testid="auth-home">
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden focusable="false">
+            <path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          Home
+        </Link>
         <Link href="/" className="af-au-home" aria-label="AllFantasy — back to home">
           <Shield />
           <span className="af-au-wordmark">AllFantasy</span>
         </Link>
-        <Suspense fallback={null}><AuthModeSwitch mode={mode} /></Suspense>
+        <Suspense fallback={<span />}><AuthModeSwitch mode={mode} /></Suspense>
       </div>
       {/*
         ⚠ THE SUSPENSE BOUNDARY IS NOT DECORATION — IT KEEPS THE FORM USABLE.
@@ -1198,6 +1357,10 @@ export function AuthV4({ mode }: { mode: AuthMode }) {
       {/* Sign-up only: someone arriving to create an account may rather do it in the app. */}
       {mode === 'signup' ? (
         <Suspense fallback={null}><SignupStoreBadges /></Suspense>
+      ) : null}
+      {/* Sign-up only: counts the screen being shown (acquisition.signup_started). Renders nothing. */}
+      {mode === 'signup' ? (
+        <Suspense fallback={null}><SignupStartBeacon /></Suspense>
       ) : null}
       <p className="af-au-legal">
         100% fantasy sports — no gambling, no DFS. Not available in WA.

@@ -1,3 +1,4 @@
+import type { HealthWhy } from '@/lib/league-health/healthMeter'
 /**
  * Redraft broadcast deck (batch A3): the pure mappings behind the redraft Commissioner tab's health
  * panel — score ring, sub-score bars, the season-aware checklist and the managers to check on.
@@ -123,8 +124,12 @@ type CommishHealthScore =
       activeManagers: number | null
       totalManagers: number | null
       sub: HealthSubScores
-      /** Past scores, oldest first. Empty today — nothing stores a score history yet. */
+      /** Past weekly scores, oldest first (lib/league-health/healthMeter `health_history`). */
       history: number[]
+      /** "↑6 since last week": the change from the newest stored point at least 5 days old. */
+      change?: { change: number; days: number } | null
+      /** Each bar's facts (lib/league-health/healthMeter `healthBarFacts`), for its "why". */
+      why?: HealthWhy
     }
   | { available: false; reason: string }
 
@@ -138,8 +143,21 @@ export type CommishManagerRow = {
   status: 'active' | 'at_risk' | 'inactive' | 'unknown'
 }
 
+/**
+ * Where the numbers come from (2026-12-02): an AllFantasy league is read from our own rosters, lineups and moves;
+ * an imported league from its last sync, so the meter says how old that is. Absent on older responses.
+ */
+export type CommishHealthSource = { kind: 'native' } | { kind: 'imported'; platform: string; syncedAt: string | null }
+
 export type CommishHealthSummary = {
   score: CommishHealthScore
+  source?: CommishHealthSource
+  /** AllFantasy league's format (lib/commissioner/weeklyChecklistService `checklistFormat`); null for imported/uncovered. */
+  format?: string | null
+  /** AllFantasy league: is the season running? Outside it the score is withheld and nobody is flagged as quiet. */
+  phase?: 'in_season' | 'not_in_season'
+  /** Not in season: teams still without a manager, to fill before next season. */
+  openTeams?: number
   /** Managers the commissioner should check on — already filtered by `managersToCheck`. */
   managers: CommishManagerCard[]
   /**
@@ -147,6 +165,12 @@ export type CommishHealthSummary = {
    * means "could not tell", not "everyone is active", and the panel must say which.
    */
   managersRead: boolean
+  /**
+   * Format-specific problems the score cannot carry, most urgent first: a Guilly league's stuck chop, an unpaid
+   * chopped team's FAAB, a chopped team still holding players (lib/guillotine/guillotineHealthSignals.ts). Absent or
+   * empty = nothing to flag.
+   */
+  alerts?: Array<{ id: string; text: string; detail: string; href?: string }>
 }
 
 /* ── Managers to check on ────────────────────────────────────────────────────────────────────────── */
@@ -158,9 +182,19 @@ type CommishManagerCard = {
   status: 'at_risk' | 'inactive'
   /** Each a counted fact; the card shows them joined. Never empty. */
   issues: string[]
+  /** Starters left empty (0 when the lineup is full or could not be read): the Settings hub offers "Set their lineup". */
+  emptyStarters: number
+  /**
+   * Nudge (AllFantasy leagues): `available` to send one, `sent` within the last day, `unavailable` when the team has
+   * no AllFantasy account to reach. Absent where nudges do not apply (imported leagues).
+   */
+  nudge?: 'available' | 'sent' | 'unavailable'
 }
 
 const DAY_MS = 86_400_000
+
+/** Days of silence before a manager is "at risk" (managerHealth's status uses the same number). */
+export const MANAGER_AT_RISK_DAYS = 4
 
 export function initialsFor(name: string): string {
   const words = name.replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean)
@@ -179,6 +213,11 @@ export function managersToCheck(
   rows: ReadonlyArray<CommishManagerRow>,
   excludeNames: ReadonlyArray<string>,
   now: Date,
+  /**
+   * Best ball, or a best-ball Guillotine (2026-12-02): the optimizer sets every lineup, so an empty starter is not
+   * the manager's to fix and is never listed, and a team flagged only for a thin lineup is not flagged at all.
+   */
+  opts: { lineupsSetThemselves?: boolean } = {},
 ): CommishManagerCard[] {
   const skip = new Set(excludeNames.map((n) => n.trim()).filter(Boolean))
   return rows
@@ -186,17 +225,23 @@ export function managersToCheck(
     .filter((r) => !(r.teamName && skip.has(r.teamName.trim())) && !(r.managerName && skip.has(r.managerName.trim())))
     .map((r) => {
       const issues: string[] = []
-      if (r.lineupsSet != null && r.expectedStarters != null && r.expectedStarters > r.lineupsSet) {
+      let emptyStarters = 0
+      if (!opts.lineupsSetThemselves && r.lineupsSet != null && r.expectedStarters != null && r.expectedStarters > r.lineupsSet) {
         const empty = r.expectedStarters - r.lineupsSet
+        emptyStarters = empty
         issues.push(`${empty} empty starter${empty === 1 ? '' : 's'}`)
       }
       const last = r.lastActionAt ? Date.parse(r.lastActionAt) : NaN
       const idleDays = Number.isFinite(last) ? Math.floor((now.getTime() - last) / DAY_MS) : null
       if (idleDays != null && idleDays >= 1) issues.push(`No roster move in ${idleDays} day${idleDays === 1 ? '' : 's'}`)
+      // Self-setting lineups: an at-risk flag that is not the manager going quiet (MANAGER_AT_RISK_DAYS) was
+      // the lineup talking, and the optimizer owns the lineup.
+      if (opts.lineupsSetThemselves && r.status === 'at_risk' && (idleDays == null || idleDays < MANAGER_AT_RISK_DAYS)) return null
       if (issues.length === 0) issues.push(r.status === 'inactive' ? 'Inactive' : 'Slowing down')
       const name = (r.teamName || r.managerName || 'Unnamed team').trim()
-      return { rosterId: r.rosterId, name, initials: initialsFor(name), status: r.status as 'at_risk' | 'inactive', issues, idleDays }
+      return { rosterId: r.rosterId, name, initials: initialsFor(name), status: r.status as 'at_risk' | 'inactive', issues, emptyStarters, idleDays }
     })
+    .filter((c): c is NonNullable<typeof c> => c != null)
     .sort((a, b) => (a.status === b.status ? (b.idleDays ?? -1) - (a.idleDays ?? -1) : a.status === 'inactive' ? -1 : 1))
     .map(({ idleDays: _idle, ...card }) => card)
 }

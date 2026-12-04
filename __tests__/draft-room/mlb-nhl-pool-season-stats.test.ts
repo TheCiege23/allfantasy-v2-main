@@ -128,8 +128,60 @@ describe('MLB / NHL Proj/G column', () => {
     expect(projFor('MLB', 'OF', 0)).toBeNull()
   })
 
-  it('is not attached for NBA', () => {
-    const entry = normalizeDraftPlayer({ name: 'Example', position: 'PG', team: 'BOS', afProjectionPerGame: 40 }, 'NBA')
+  it('is not attached for NFL, which carries its own projection splits', () => {
+    const entry = normalizeDraftPlayer({ name: 'Example', position: 'WR', team: 'BUF', afProjectionPerGame: 14 }, 'NFL')
     expect((entry.display.stats as Record<string, unknown>).projectedPointsPerGame).toBeUndefined()
+  })
+})
+
+/*
+ * 2026-11-29: NBA, soccer and college football Proj read the NFL season-total `projectedPoints`, which no
+ * non-NFL pool entry carries, so the column was "—" for every player while the AF number sat in
+ * `projectedPointsPerGame` (and NBA's was never loaded at all). Every non-NFL sport now shows Proj/G.
+ */
+describe('NBA, soccer and college football Proj/G column', () => {
+  const cases: Array<[string, string, number, number]> = [
+    ['NBA', 'PG', 41.237, 41.24],
+    ['SOCCER', 'FWD', 9.5, 9.5],
+    ['SOCCER', 'D', 6, 6],
+    ['SOCCER', 'GK', 7.25, 7.25],
+    ['NCAAF', 'QB', 22.1, 22.1],
+    ['NCAAF', 'K', 8, 8],
+  ]
+  it.each(cases)('%s %s shows the AF projection per game', (sport, position, afProjectionPerGame, want) => {
+    const entry = normalizeDraftPlayer({ name: 'Example', position, team: 'XYZ', afProjectionPerGame }, sport)
+    const col = getDraftStatColumnsForSport(sport, { position }).find((c) => c.key.endsWith('proj') || c.key === 'proj_pts')!
+    expect(col.label).toBe('Proj/G')
+    expect(getStatValueForDraftPlayer(entry as unknown as DraftStatPlayerSource, col)).toBe(want)
+  })
+  it.each(['NBA', 'SOCCER', 'NCAAF'])('%s stays empty without a projection', (sport) => {
+    const entry = normalizeDraftPlayer({ name: 'Example', position: sport === 'NBA' ? 'PG' : sport === 'SOCCER' ? 'FWD' : 'QB', team: 'XYZ' }, sport)
+    const col = getDraftStatColumnsForSport(sport, { position: sport === 'NBA' ? 'PG' : sport === 'SOCCER' ? 'FWD' : 'QB' }).find((c) => c.label === 'Proj/G')!
+    expect(getStatValueForDraftPlayer(entry as unknown as DraftStatPlayerSource, col)).toBeNull()
+  })
+})
+
+describe('NHL pool: GP, HIT, PPP and last season FP/G', () => {
+  it('carries hits and power-play points (summed from PPG + PPA when no total is stored)', () => {
+    const line = extractNhlDraftSeasonStats({ goals: 30, assists: 40, hits: 112, blocks: 41, power_play_goals: 9, power_play_assists: 17 })!
+    expect(line.hits).toBe(112)
+    expect(line.power_play_points).toBe(26)
+    expect(valuesFor('NHL', 'C', { ...line, gamesPlayed: 80, seasonFantasyPointsPerGame: 3.41 })).toMatchObject({
+      gp_nhl: 80,
+      fppg_nhl: 3.41,
+      hit_nhl: 112,
+      ppp_nhl: 26,
+      blk_nhl: 41,
+    })
+  })
+
+  it('a stored total wins over the PPG + PPA sum, and no PP stats means no PPP', () => {
+    expect(extractNhlDraftSeasonStats({ goals: 1, power_play_points: 12, power_play_goals: 1 })!.power_play_points).toBe(12)
+    expect(extractNhlDraftSeasonStats({ goals: 1 })!.power_play_points).toBeUndefined()
+  })
+
+  it('GP leads the skater and goalie columns, FP/G right after it', () => {
+    expect(getDraftStatColumnsForSport('NHL', { position: 'C' }).slice(0, 2).map((c) => c.label)).toEqual(['GP', 'FP/G'])
+    expect(getDraftStatColumnsForSport('NHL', { position: 'G' }).slice(0, 2).map((c) => c.label)).toEqual(['GP', 'FP/G'])
   })
 })

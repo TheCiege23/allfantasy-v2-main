@@ -9,15 +9,19 @@ import {
 } from "@/lib/monetization/catalog"
 import { verifyClientReferenceSkuPurchase } from "@/lib/monetization/clientReferencePurchaseGuard"
 import { parseStripeCheckoutClientReferenceId } from "@/lib/monetization/StripeCheckoutLinkRegistry"
+import { foreignStripeAppForEvent } from "@/lib/monetization/foreignStripeAppEvent"
 import { TokenSpendService } from "@/lib/tokens/TokenSpendService"
 import { syncUserProfileFromSubscriptions } from "@/lib/subscription/syncBridge"
 import {
   grantMonthlyCreditsFromInvoice,
+  invoiceServicePeriodEnd,
   invoiceSubscriptionId,
   markSubscriptionAsExpired,
   markSubscriptionPastDue,
   refreshSubscriptionPeriod,
+  resolveSubscriptionSkuFromStripe,
   resolveUserIdFromStripeCustomerId,
+  subscriptionPeriods,
   updateSubscriptionFromStripeEvent,
   upsertSubscriptionPlanForCatalogItem,
 } from "@/lib/subscription/webhookHandlers"
@@ -35,6 +39,7 @@ import { trackMetaServerEvent } from "@/lib/meta-capi"
 import { onPaymentFailed, onPaymentRecovered, onSubscriptionCanceled, wasPastDue } from "@/lib/billing/retentionWebhook"
 import { redeemCouponFromWebhook } from "@/lib/promotions/sponsorCoupon"
 import { assertLeagueEntryFeeProcessingEnabled } from "@/lib/monetization/leagueEntryFeeKillSwitch"
+import { formatUsdCents, notifySupportOfSubscription, planNameForSku, planNameForStripePrice, type SubscriptionAlert } from "@/lib/notifications/supportAlerts"
 
 export const runtime = "nodejs"
 
@@ -375,6 +380,7 @@ async function recordPaidConversion(
     event: trialDays > 0 ? MONETIZATION.TRIAL_STARTED : MONETIZATION.PAID_CONVERSION_CONFIRMED,
     userId: context.userId,
     getCookie: () => undefined,
+    userAgent: null, // a webhook: Stripe's user agent says nothing about the person's device
     meta: {
       sku: context.sku,
       entry_source: normalizeEntrySource(metadata.entrySource) ?? "unknown",
@@ -417,6 +423,7 @@ async function recordTrialConversion(invoice: Stripe.Invoice, userId: string): P
     event: MONETIZATION.PAID_CONVERSION_CONFIRMED,
     userId,
     getCookie: () => undefined,
+    userAgent: null, // a webhook: Stripe's user agent says nothing about the person's device
     meta: { sku: sku || "unknown", entry_source: normalizeEntrySource(subMeta.entrySource) ?? "unknown", stripe_session_id: key, from_trial: true },
   })
   const item = sku ? getMonetizationCatalogItemBySku(sku as MonetizationSku) : null
@@ -524,6 +531,7 @@ async function routeCheckoutSessionCompleted(session: Stripe.Checkout.Session): 
           event: MONETIZATION.TOKEN_PURCHASE_CONFIRMED,
           userId: checkoutContext.userId,
           getCookie: () => undefined,
+          userAgent: null, // a webhook: Stripe's user agent says nothing about the person's device
           meta: {
             sku: checkoutContext.sku,
             entry_source: normalizeEntrySource(session.metadata?.entrySource) ?? "unknown",
@@ -599,6 +607,40 @@ async function routeCheckoutSessionCompleted(session: Stripe.Checkout.Session): 
   return purchaseType
 }
 
+/** The plan an invoice bills, for the support@ email. Basil moved the price under `pricing`. */
+function invoicePlanName(invoice: Stripe.Invoice): string | null {
+  const raw = invoice as unknown as Record<string, any>
+  for (const line of (raw.lines?.data ?? []) as Array<Record<string, any>>) {
+    const priceId = line.price?.id ?? line.pricing?.price_details?.price ?? null
+    const name = planNameForStripePrice(typeof priceId === "string" ? priceId : null)
+    if (name) return name
+  }
+  return null
+}
+
+/** What a customer told Stripe when canceling (billing portal feedback and comment). */
+function cancellationReason(sub: Stripe.Subscription): string | null {
+  const d = (sub as unknown as { cancellation_details?: { feedback?: string | null; comment?: string | null; reason?: string | null } })
+    .cancellation_details
+  const parts = [d?.feedback?.replace(/_/g, " "), d?.comment?.trim()].filter(Boolean)
+  if (parts.length) return parts.join(": ")
+  return d?.reason === "payment_failed" ? "Payment failed" : d?.reason === "payment_disputed" ? "Payment disputed" : null
+}
+
+/** Did this update turn a scheduled cancellation on (true), off (false), or neither (null)? */
+function cancellationChange(sub: Stripe.Subscription, previous: Record<string, unknown> | undefined): boolean | null {
+  if (!previous) return null
+  const scheduledNow = Boolean(sub.cancel_at_period_end || sub.cancel_at)
+  const touched = "cancel_at_period_end" in previous || "cancel_at" in previous
+  if (!touched) return null
+  const scheduledBefore = Boolean(
+    ("cancel_at_period_end" in previous ? previous.cancel_at_period_end : sub.cancel_at_period_end) ||
+      ("cancel_at" in previous ? previous.cancel_at : sub.cancel_at)
+  )
+  if (scheduledNow === scheduledBefore) return null
+  return scheduledNow
+}
+
 export async function POST(req: NextRequest) {
   try {
     const signature = req.headers.get("stripe-signature")
@@ -622,6 +664,23 @@ export async function POST(req: NextRequest) {
         { error: `Webhook signature verification failed: ${err.message}` },
         { status: 400 }
       )
+    }
+
+    /*
+     * The Stripe account is shared with the owner's other apps, so their events land here
+     * too. Skip one only on positive evidence it is theirs and carries no AF marker
+     * (lib/monetization/foreignStripeAppEvent.ts) — 200 so Stripe does not retry it, and
+     * nothing written, so it never shows up as an AF event. Anything unplaceable falls
+     * through to the normal path below, unchanged.
+     */
+    const foreignApp = foreignStripeAppForEvent(event)
+    if (foreignApp) {
+      console.info("[stripe webhook] skipped another app's event", {
+        eventId: event.id,
+        type: event.type,
+        app: foreignApp,
+      })
+      return NextResponse.json({ received: true, skipped: "other_app", app: foreignApp })
     }
 
     const events = (prisma as any).stripeWebhookEvent
@@ -667,6 +726,8 @@ export async function POST(req: NextRequest) {
     }
 
     let purchaseType: string | null = null
+    // Sent to support@ only once the event is recorded as processed, so a retried event never mails twice.
+    let supportAlert: SubscriptionAlert | null = null
 
     try {
       switch (event.type) {
@@ -685,6 +746,21 @@ export async function POST(req: NextRequest) {
             await updateSubscriptionFromStripeEvent(updatedSub, userId)
             await syncUserProfileFromSubscriptions(userId)
           }
+          const change = cancellationChange(
+            updatedSub,
+            (event.data as { previous_attributes?: Record<string, unknown> }).previous_attributes
+          )
+          if (change !== null) {
+            supportAlert = {
+              kind: change ? "cancel_requested" : "resumed",
+              store: "stripe",
+              userId,
+              plan: planNameForSku(resolveSubscriptionSkuFromStripe(updatedSub)),
+              accessUntil: change ? subscriptionPeriods(updatedSub).end : null,
+              reason: change ? cancellationReason(updatedSub) : null,
+              reference: updatedSub.id,
+            }
+          }
           break
         }
         case "customer.subscription.deleted": {
@@ -697,6 +773,14 @@ export async function POST(req: NextRequest) {
             await syncUserProfileFromSubscriptions(userId)
             // Retention (lib/billing/retention.ts): recorded now; the win-back note follows in three days.
             await onSubscriptionCanceled(deletedSub, userId)
+          }
+          supportAlert = {
+            kind: "ended",
+            store: "stripe",
+            userId,
+            plan: planNameForSku(resolveSubscriptionSkuFromStripe(deletedSub)),
+            reason: cancellationReason(deletedSub),
+            reference: deletedSub.id,
           }
           break
         }
@@ -726,6 +810,17 @@ export async function POST(req: NextRequest) {
               await syncUserProfileFromSubscriptions(userId)
               await grantMonthlyCreditsFromInvoice(invoice, userId)
               await recordTrialConversion(invoice, userId)
+            }
+            if (reason === "subscription_create") {
+              supportAlert = {
+                kind: "started",
+                store: "stripe",
+                userId,
+                plan: invoicePlanName(invoice),
+                amount: formatUsdCents(invoice.amount_paid),
+                accessUntil: invoiceServicePeriodEnd(invoice),
+                reference: invoiceSubscriptionId(invoice) ?? invoice.id,
+              }
             }
           }
           break
@@ -788,6 +883,8 @@ export async function POST(req: NextRequest) {
           error: null,
         },
       })
+      // Fire-and-forget: never throws, and must not hold up the reply to Stripe.
+      if (supportAlert) void notifySupportOfSubscription(supportAlert)
     } catch (processingError) {
       await events
         .update({

@@ -209,7 +209,7 @@ export function dailySlotFor(lineups: DailyLineups, rosterId: string, playerId: 
  * an earned game off a score.
  */
 export function daysOnRoster(
-  player: { addedAt?: Date | null; droppedAt?: Date | null },
+  player: { addedAt?: Date | null; droppedAt?: Date | null; acquisitionType?: string | null },
   days: readonly Date[],
   lockStartOn?: (day: Date) => Date | null,
 ): Date[] {
@@ -221,6 +221,12 @@ export function daysOnRoster(
     const addDay = joined != null && d.getTime() === joined.getTime()
     const dropDay = left != null && d.getTime() === left.getTime()
     const lock = lockStartOn && (addDay || dropDay) ? lockStartOn(d) : null
+    /*
+     * A trade closes the sender's row and opens the receiver's at the same instant, so with no lock to
+     * split the day both rows hold it and the player would score twice. The day stays the sender's — the
+     * team that held him when the day began — and the receiver's first day is the next one.
+     */
+    if (!lock && addDay && String(player.acquisitionType ?? '').toLowerCase() === 'trade') return false
     if (!lock) return true
     if (addDay && player.addedAt!.getTime() >= lock.getTime()) return false
     if (dropDay && player.droppedAt!.getTime() < lock.getTime()) return false

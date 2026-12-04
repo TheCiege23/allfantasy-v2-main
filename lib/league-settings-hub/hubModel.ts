@@ -15,7 +15,10 @@ import { resolveLeagueConceptIntroKey } from '@/lib/league-media/leagueTypeMedia
 import { ODD_TEAM_MEDIAN_LEAGUE_TYPES, isOddTeamCount } from '@/lib/league/oddTeamLeagues'
 import { readExtraMatchupSettings } from '@/lib/redraft/oddTeamExtraMatchupRules'
 import { copyLeagueAvailable, readCopyLeague } from '@/lib/league/copyLeague'
+import { keeperCostOption, resolveKeeperRules } from '@/lib/keeper/keeperRules'
 import { describeByePlan, isNaturalByePlan, naturalByePlan, parseStoredByePlan } from '@/lib/playoff-brackets/byePlan'
+import { maxPlayoffStartWeekForSport } from '@/lib/redraft/regularSeasonCap'
+import { defaultDailyWaiverSchedule, readDailyWaiverScheduleFromSettings, type DailyWaiverSchedule } from '@/lib/waivers/dailyWaiverSchedule'
 import { resolveHubSport, scoringCategories, scoringCategoryFor, sportCopy, sportDisplayName, sportFamily, SPORT_SLOT_NAMES, statLabel } from './sportProfile'
 
 export type HubKind =
@@ -95,10 +98,140 @@ export type HubRow = {
   value: string | null
   /** Indented under the row above it (Sleeper's sub-settings). */
   indent?: boolean
+  /**
+   * The parent setting is off, so this one does nothing yet: drawn dimmed and not editable, as Sleeper shows
+   * "Votes Needed to Veto" under a vetoes switch that is off (redraft League Setup, 2026-11-28).
+   */
+  locked?: boolean
   /** When set, the row is an inline switch saved through PATCH /api/league/settings. */
   toggle?: { field: string; on: boolean }
+  /**
+   * When set, tapping the row opens a picker of these choices; choosing one saves that one field
+   * through PATCH /api/league/settings (Sleeper-style, owner request 2026-11-28). The server still
+   * validates every value: a refusal is shown in the picker, never applied.
+   */
+  edit?: HubRowEdit
+  /** A date and time, set in the league's own time zone and saved as UTC (Draft Time, 2026-11-28). */
+  dateTime?: { field: string; currentIso: string | null; timeZone: string | null }
   schedule?: HubScheduleDay[]
 }
+
+export type HubRowChoice = { value: string | number; label: string; note?: string }
+export type HubRowEdit = { field: string; current: string | number | null; choices: HubRowChoice[] }
+
+/** The choices with the stored value kept even when it is not one of them, so a picker never hides it. */
+function choicesWith(current: string | number | null, choices: HubRowChoice[], label: (v: string | number) => string): HubRowChoice[] {
+  if (current == null || choices.some((c) => c.value === current)) return choices
+  return [...choices, { value: current, label: label(current) }].sort((a, b) =>
+    typeof a.value === 'number' && typeof b.value === 'number' ? a.value - b.value : 0,
+  )
+}
+
+const HOUR_CHOICES = [0, 12, 24, 48, 72]
+
+/**
+ * The hub field for the custom daily waiver run's hour (Processing Time, 2026-11-28). Not a column: the
+ * container saves it as the whole `dailyWaiverSchedule` with only `processHour` changed, which is what
+ * the full editor sends, and the settings PATCH derives the UTC run time from it.
+ */
+export const DAILY_WAIVER_HOUR_FIELD = 'dailyWaiverProcessHour'
+
+/**
+ * The stored daily schedule with only its run hour changed, or null when there is no ENABLED schedule to
+ * change (the hour then means nothing, and saving a disabled schedule would not move the run).
+ */
+export function dailyScheduleWithHour(settingsSnapshot: unknown, hour: number): DailyWaiverSchedule | null {
+  if (!Number.isInteger(hour) || hour < 0 || hour > 23) return null
+  const schedule = readDailyWaiverScheduleFromSettings(settingsSnapshot)
+  return schedule?.enabled ? { ...schedule, days: { ...schedule.days }, processHour: hour } : null
+}
+
+/**
+ * One day of the custom daily waiver schedule (redraft League Setup, 2026-11-28: each day is its own picker, as in
+ * Sleeper). The hub saves it as the whole schedule with only that day changed — read FRESH, like the hour.
+ */
+export const DAILY_WAIVER_DAY_FIELD_PREFIX = '__dailyWaiverDay:'
+export const DAILY_WAIVER_DAY_CHOICES: HubRowChoice[] = [
+  { value: 'waivers', label: 'Waivers', note: 'Claims process at the processing time' },
+  { value: 'waivers_then_fa', label: 'Waivers to FA', note: 'Claims process, then players are free agents' },
+  { value: 'free_agents', label: 'Free Agency', note: 'No claims: first come, first served' },
+  { value: 'locked', label: 'Locked', note: 'No adds or drops that day' },
+]
+const DAILY_DAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const
+const DAILY_DAY_NAMES: Record<(typeof DAILY_DAY_KEYS)[number], string> = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' }
+export function dailyScheduleWithDay(settingsSnapshot: unknown, day: string, mode: string, customDailyOn = false): DailyWaiverSchedule | null {
+  if (!(DAILY_DAY_KEYS as readonly string[]).includes(day)) return null
+  if (!DAILY_WAIVER_DAY_CHOICES.some((c) => c.value === mode)) return null
+  const schedule = effectiveDailySchedule(settingsSnapshot, customDailyOn)
+  return schedule ? { ...schedule, days: { ...schedule.days, [day]: mode } as DailyWaiverSchedule['days'] } : null
+}
+
+/**
+ * The schedule League Setup shows and edits: the stored one when it is on; else, when the league's custom-daily
+ * flag is on without one (a league switched on before the switch wrote a schedule), the default schedule, so its
+ * days are live rather than dimmed under a switch that reads ON. Null when custom daily waivers are off.
+ */
+export function effectiveDailySchedule(settingsSnapshot: unknown, customDailyOn: boolean): DailyWaiverSchedule | null {
+  const stored = readDailyWaiverScheduleFromSettings(settingsSnapshot)
+  if (stored?.enabled) return stored
+  return customDailyOn ? { ...defaultDailyWaiverSchedule(), enabled: true } : null
+}
+const dailyModeLabel = (m: unknown): string =>
+  (DAILY_WAIVER_DAY_CHOICES.find((c) => c.value === m)?.label as string | undefined) ??
+  (m === 'faab' || m === 'rolling' || m === 'reverse_standings' ? 'Waivers' : humanize(String(m ?? '')))
+
+/** League time zones offered in League Setup; the stored one is always kept, so nothing is hidden. */
+export const LEAGUE_TIMEZONE_CHOICES: HubRowChoice[] = [
+  { value: 'America/New_York', label: 'Eastern (ET)' },
+  { value: 'America/Chicago', label: 'Central (CT)' },
+  { value: 'America/Denver', label: 'Mountain (MT)' },
+  { value: 'America/Phoenix', label: 'Arizona (MST)' },
+  { value: 'America/Los_Angeles', label: 'Pacific (PT)' },
+  { value: 'America/Anchorage', label: 'Alaska (AKT)' },
+  { value: 'Pacific/Honolulu', label: 'Hawaii (HT)' },
+  { value: 'America/Toronto', label: 'Toronto' },
+  { value: 'America/Mexico_City', label: 'Mexico City' },
+  { value: 'Europe/London', label: 'London' },
+  { value: 'Europe/Madrid', label: 'Madrid' },
+  { value: 'UTC', label: 'UTC' },
+]
+const timezoneLabel = (v: string | number): string => (LEAGUE_TIMEZONE_CHOICES.find((c) => c.value === v)?.label as string | undefined) ?? String(v)
+
+/** A local hour on a 12-hour clock: 0 → "12:00 AM", 14 → "2:00 PM". */
+export function clockHourLabel(h: number): string {
+  const hour = ((h % 24) + 24) % 24
+  return `${hour % 12 === 0 ? 12 : hour % 12}:00 ${hour < 12 ? 'AM' : 'PM'}`
+}
+function hoursEdit(field: string, current: number | null): HubRowEdit {
+  return {
+    field,
+    current,
+    choices: choicesWith(current, HOUR_CHOICES.map((h) => ({ value: h, label: hoursText(h) ?? String(h) })), (v) => hoursText(Number(v)) ?? String(v)),
+  }
+}
+/**
+ * The latest week the hub offers for "Playoffs Start". The NFL plays 18 weeks, so a list running to week 25
+ * offered eight weeks that do not exist; the last possible start is week 17 (a one-week final in week 18).
+ * Other sports keep the cap the save route enforces.
+ */
+function hubMaxPlayoffStartWeek(sport: unknown): number {
+  const cap = maxPlayoffStartWeekForSport(sport)
+  return String(sport ?? '').trim().toUpperCase() === 'NFL' ? Math.min(cap, 17) : cap
+}
+
+function rangeEdit(field: string, current: number | null, from: number, to: number, label: (n: number) => string, extra: HubRowChoice[] = []): HubRowEdit {
+  const choices: HubRowChoice[] = [...extra]
+  for (let n = from; n <= to; n += 1) choices.push({ value: n, label: label(n) })
+  return { field, current, choices: choicesWith(current, choices, (v) => label(Number(v))) }
+}
+
+/** The waiver systems the settings PATCH accepts (components/app/settings/WaiverSettingsPanel.tsx). */
+export const WAIVER_TYPE_CHOICES: HubRowChoice[] = [
+  { value: 'faab', label: 'FAAB Bidding', note: 'Managers bid from a season budget' },
+  { value: 'rolling', label: 'Rolling Priority', note: 'A successful claim sends you to the back' },
+  { value: 'reverse_standings', label: 'Reverse Standings', note: 'Worst record claims first' },
+  { value: 'fcfs', label: 'First Come, First Served', note: 'No waiver period: the first claim wins' },
+]
 
 export type HubGroup = { key: string; label: string; rows: HubRow[] }
 
@@ -176,13 +309,56 @@ function waiverTypeText(raw: unknown): string | null {
   if (s.includes('rolling')) return 'Rolling Priority'
   if (s.includes('reverse')) return 'Reverse Standings'
   if (s === 'none' || s.includes('free')) return 'None · free agency'
+  if (s === 'fcfs') return 'First Come, First Served'
   return humanize(s)
 }
+
+/**
+ * The stored trade review mode as the one of three it means (lib/league-trade-engine/leagueTradeReviewSetting.ts
+ * `normalizeTradeReviewChoice`): "No review" is STORED as `instant`, because the redraft runtime reads a
+ * stored `none` as "trades disabled" and falls back to commissioner review. Null for anything else.
+ */
+function tradeReviewChoice(snapshot: Record<string, unknown>): 'commissioner' | 'league_vote' | 'instant' | null {
+  const raw = (str(snapshot.trade_review_mode) ?? str(snapshot.tradeReviewMode))?.toLowerCase()
+  if (raw === 'commissioner') return 'commissioner'
+  if (raw === 'league_vote' || raw === 'league' || raw?.includes('vote')) return 'league_vote'
+  if (raw === 'instant' || raw === 'none' || raw === 'no_veto') return 'instant'
+  return null
+}
+
+/**
+ * The seeding behaviours the playoff engine actually has (lib/scoring-engine/scoringSettingsResolved.ts
+ * `getPlayoffSeedingRule`, lib/playoff-defaults/seedingRule.ts `isPointsOnlySeeding`): standard
+ * (record, then points for), points only, and division winners first. Any other stored value seeds as
+ * standard, so a picker offering one (the full editor's "Points-for then record", removed 2026-11-28) would promise an
+ * order the engine never applies. The settings PATCH mirrors the column into
+ * `playoff_structure.seeding_rules`, the copy the engine reads first.
+ */
+export const PLAYOFF_SEEDING_CHOICES: HubRowChoice[] = [
+  { value: 'standard_standings', label: 'Record, then points for', note: 'Best record is the top seed; points for breaks ties' },
+  { value: 'points_only', label: 'Cumulative points', note: 'Total points scored decides the standings and the seeds, whatever the record' },
+  { value: 'division_winners_first', label: 'Division winners first', note: 'Each division winner is seeded ahead of the wild cards' },
+]
+/** `playoffLowerBracket`: the settings sync derives the toilet-bowl and consolation flags from it. */
+export const LOWER_BRACKET_CHOICES: HubRowChoice[] = [
+  { value: 'consolation', label: 'Consolation bracket', note: 'Non-playoff teams play for the best finish' },
+  { value: 'toilet', label: 'Toilet bowl', note: 'Non-playoff teams play to avoid last place' },
+  { value: 'none', label: 'None', note: 'Non-playoff teams are done for the season' },
+]
+const seedingLabel = (v: string | number) => PLAYOFF_SEEDING_CHOICES.find((c) => c.value === v)?.label ?? humanize(String(v))
+const lowerBracketLabel = (v: string | number) => LOWER_BRACKET_CHOICES.find((c) => c.value === v)?.label ?? humanize(String(v))
+
+/** The three modes the commissioner PATCH writes to every trade runtime (`tradeReviewType`). */
+export const TRADE_REVIEW_CHOICES: HubRowChoice[] = [
+  { value: 'commissioner', label: 'Commissioner', note: 'You approve or veto each accepted trade' },
+  { value: 'league_vote', label: 'League vote', note: 'Managers vote; set the threshold in the full trade editor' },
+  { value: 'instant', label: 'No review', note: 'Accepted trades go through at once' },
+]
 
 function tradeReviewText(snapshot: Record<string, unknown>): string | null {
   const raw = str(snapshot.trade_review_mode) ?? str(snapshot.tradeReviewMode)
   if (!raw) return DASH
-  if (raw === 'none') return 'No review'
+  if (raw === 'none' || raw === 'instant' || raw === 'no_veto') return 'No review'
   if (raw === 'commissioner') return 'Commissioner'
   if (raw.includes('vote') || raw === 'league') return 'League vote'
   return humanize(raw)
@@ -252,7 +428,8 @@ export function buildGeneralGroups(p: HubSettingsPayload, kind: HubKind): HubGro
     { key: 'scoring', label: 'Scoring Format', value: str(l.scoring) },
   ]
   // A guillotine league has no matchups, so no median game to play: the row is not offered there.
-  if (l.medianGame != null && kind !== 'guillotine') {
+  const sleeperRedraft = kind === 'redraft'
+  if (l.medianGame != null && kind !== 'guillotine' && !sleeperRedraft) {
     setup.push({ key: 'median', label: 'League Median Game', description: 'Every team also plays the weekly median score', value: yesNo(l.medianGame), toggle: { field: 'medianGame', on: l.medianGame === true } })
   }
   // A league drafted mid-season: do the weeks played before the draft count? (lib/redraft/preLeagueWeeksRules.ts)
@@ -268,10 +445,23 @@ export function buildGeneralGroups(p: HubSettingsPayload, kind: HubKind): HubGro
   }
 
   const deadline = num(l.tradeDeadlineWeek)
+  const lastWeek = Math.max(1, (num(l.playoffStartWeek) ?? hubMaxPlayoffStartWeek(l.sport)) - 1)
+  const reviewHours = num(l.tradeReviewHours)
   const trade: HubRow[] = [
-    { key: 'deadline', label: 'Trade Deadline', value: deadline != null ? (deadline > 0 ? `Week ${deadline}` : 'None') : DASH },
-    { key: 'review', label: 'Trade Review', value: tradeReviewText(snap) },
-    { key: 'reviewTime', label: 'Time to Review Pending Trades', value: hoursText(num(l.tradeReviewHours)) },
+    {
+      key: 'deadline',
+      label: 'Trade Deadline',
+      value: deadline != null ? (deadline > 0 ? `Week ${deadline}` : 'None') : DASH,
+      edit: rangeEdit('tradeDeadlineWeek', deadline, 1, lastWeek, (n) => `Week ${n}`, [{ value: 0, label: 'None', note: 'Trades stay open all season' }]),
+    },
+    {
+      key: 'review',
+      label: 'Trade Review',
+      value: tradeReviewText(snap),
+      // Saved through PATCH /api/commissioner/leagues/[id], the one writer that reaches every trade runtime.
+      edit: { field: 'tradeReviewType', current: tradeReviewChoice(snap), choices: TRADE_REVIEW_CHOICES },
+    },
+    { key: 'reviewTime', label: 'Time to Review Pending Trades', value: hoursText(reviewHours), edit: hoursEdit('tradeReviewHours', reviewHours) },
     { key: 'pickTrading', label: 'Allow Draft Pick Trading', value: yesNo(l.draftPickTrading), toggle: bool(l.draftPickTrading) == null ? undefined : { field: 'draftPickTrading', on: l.draftPickTrading === true } },
     { key: 'benchDrops', label: 'Prevent Bench Players From Being Dropped After Game Starts', value: yesNo(l.preventBenchDrops), toggle: bool(l.preventBenchDrops) == null ? undefined : { field: 'preventBenchDrops', on: l.preventBenchDrops === true } },
   ]
@@ -287,16 +477,37 @@ export function buildGeneralGroups(p: HubSettingsPayload, kind: HubKind): HubGro
     l.irAllowCovid === true ? 'COVID' : null,
     l.irAllowDNR === true ? 'DNR' : null,
   ].filter(Boolean) as string[]
+  const irSpots = num(l.irSlots)
   const ir: HubRow[] = [
-    { key: 'irSlots', label: 'Injury Reserve Spots', value: num(l.irSlots) != null ? String(l.irSlots) : DASH },
-    { key: 'irAllow', label: 'Also Allowed in IR', value: irAllowed.length ? irAllowed.join(', ') : DASH },
+    { key: 'irSlots', label: 'Injury Reserve Spots', value: irSpots != null ? String(irSpots) : DASH, edit: rangeEdit('irSlots', irSpots, 0, 10, String) },
   ]
+  if (sleeperRedraft) {
+    // Sleeper's IR block: one switch per status, under the spots, dimmed while the league has no IR spots.
+    for (const [field, label] of [
+      ['irAllowOut', 'Allow Out Players on IR'],
+      ['irAllowSuspended', 'Allow Suspended Players on IR'],
+      ['irAllowNA', 'Allow NA Players on IR'],
+      ['irAllowDNR', 'Allow DNR / Holdout Players on IR'],
+      ['irAllowDoubtful', 'Allow Doubtful Players on IR'],
+    ] as const) {
+      const on = l[field] === true
+      ir.push({ key: field, label, value: yesNo(on), indent: true, locked: !irSpots, toggle: { field, on } })
+    }
+  } else {
+    ir.push({ key: 'irAllow', label: 'Also Allowed in IR', value: irAllowed.length ? irAllowed.join(', ') : DASH })
+  }
 
   const moves: HubRow[] = meta.autoLineups
     ? [{ key: 'lineups', label: 'Lineups', value: 'Auto-optimized every week' }]
     : [
-        { key: 'preDraft', label: 'Allow Pre-Draft Moves', value: yesNo(l.allowPreDraftMoves) },
-        { key: 'lockAll', label: 'Lock All Roster Moves', value: yesNo(l.lockAllMoves) },
+        /*
+         * "Allow Pre-Draft Moves" is not shown for redraft (owner, 2026-11-29): a redraft roster is empty before its
+         * draft, and adds and claims are closed until the draft completes whatever the column says
+         * (lib/waiver-wire/season-phase-policy.ts, pre_draft_locked). Every format that carries rosters over keeps it.
+         */
+        // "Allow Pre-Draft Moves" is gone for every format (2026-12-02): it saved, and nothing obeyed it. The
+        // waiver policy refuses a claim before the draft whatever the switch said.
+        { key: 'lockAll', label: 'Lock All Roster Moves', value: yesNo(l.lockAllMoves), toggle: bool(l.lockAllMoves) == null ? undefined : { field: 'lockAllMoves', on: l.lockAllMoves === true } },
       ]
 
   const playoffTeams = num(l.playoffTeams)
@@ -305,20 +516,69 @@ export function buildGeneralGroups(p: HubSettingsPayload, kind: HubKind): HubGro
     meta.endgameLabel === 'Endgame'
       ? [{ key: 'endgame', label: 'Format', value: kind === 'guillotine' ? 'Last team standing' : kind === 'zombie' ? 'Last human standing' : kind === 'king_of_the_hill' ? 'Hold the crown' : 'Jury vote finale' }]
       : [
-          { key: 'playoffTeams', label: 'Playoff Teams', value: playoffTeams != null ? String(playoffTeams) : DASH },
-          { key: 'playoffStart', label: 'Playoffs Start', value: playoffStart != null ? `Week ${playoffStart}` : DASH },
-          { key: 'perRound', label: 'Weeks per Round', value: num(l.playoffWeeksPerRound) != null ? String(l.playoffWeeksPerRound) : DASH },
-          { key: 'seeding', label: 'Seeding', value: str(l.playoffSeedingRule) ? humanize(String(l.playoffSeedingRule)) : DASH },
-          { key: 'lower', label: 'Consolation Bracket', value: str(l.playoffLowerBracket) ? humanize(String(l.playoffLowerBracket)) : DASH },
+          {
+            key: 'playoffTeams',
+            label: 'Playoff Teams',
+            value: playoffTeams != null ? String(playoffTeams) : DASH,
+            // Even fields only: an odd field is an AF Commissioner option, set from the full Playoffs editor.
+            edit: teamCount != null && teamCount >= 2
+              ? {
+                  field: 'playoffTeams',
+                  current: playoffTeams,
+                  choices: choicesWith(
+                    playoffTeams,
+                    Array.from({ length: Math.floor(Math.min(teamCount, 32) / 2) }, (_, i) => ({ value: (i + 1) * 2, label: `${(i + 1) * 2} teams` })),
+                    (v) => `${v} teams`,
+                  ),
+                }
+              : undefined,
+          },
+          {
+            key: 'playoffStart',
+            label: 'Playoffs Start',
+            value: playoffStart != null ? `Week ${playoffStart}` : DASH,
+            edit: rangeEdit('playoffStartWeek', playoffStart, 2, hubMaxPlayoffStartWeek(l.sport), (n) => `Week ${n}`),
+          },
+          {
+            key: 'perRound',
+            label: 'Weeks per Round',
+            value: num(l.playoffWeeksPerRound) != null ? String(l.playoffWeeksPerRound) : DASH,
+            edit: rangeEdit('playoffWeeksPerRound', num(l.playoffWeeksPerRound), 1, 2, (n) => (n === 1 ? '1 week' : `${n} weeks`)),
+          },
+          {
+            key: 'seeding',
+            label: 'Seeding',
+            value: str(l.playoffSeedingRule) ? seedingLabel(String(l.playoffSeedingRule)) : DASH,
+            edit: { field: 'playoffSeedingRule', current: str(l.playoffSeedingRule), choices: choicesWith(str(l.playoffSeedingRule), PLAYOFF_SEEDING_CHOICES, seedingLabel) },
+          },
+          {
+            key: 'lower',
+            label: 'Lower Bracket',
+            value: str(l.playoffLowerBracket) ? lowerBracketLabel(String(l.playoffLowerBracket)) : DASH,
+            edit: { field: 'playoffLowerBracket', current: str(l.playoffLowerBracket), choices: choicesWith(str(l.playoffLowerBracket), LOWER_BRACKET_CHOICES, lowerBracketLabel) },
+          },
         ]
 
-  return [
+  const groups: HubGroup[] = [
     { key: 'setup', label: 'League Setup', rows: setup },
     { key: 'trade', label: 'Trade Rules', rows: trade },
     { key: 'ir', label: 'Injury Reserve', rows: ir },
     { key: 'moves', label: meta.autoLineups ? 'Lineups' : 'Roster Moves', rows: moves },
     { key: 'playoffs', label: meta.endgameLabel, rows: playoffs },
   ]
+  if (sleeperRedraft) {
+    // Sleeper's Miscellaneous block, plus the league's one clock (owner, 2026-11-28: "setting the time zone for
+    // the entire league to follow including waivers"): the draft time, waiver runs and locks all read it.
+    const tz = str(l.timezone)
+    const misc: HubRow[] = [
+      { key: 'timezone', label: 'League Time Zone', description: 'Draft time, waiver runs and locks all use it', value: tz ? timezoneLabel(tz) : DASH, edit: { field: 'timezone', current: tz, choices: choicesWith(tz, LEAGUE_TIMEZONE_CHOICES, timezoneLabel) } },
+    ]
+    if (l.medianGame != null) misc.push({ key: 'median', label: 'Extra Game Each Week vs League Median', description: 'Every team also plays the weekly median score', value: yesNo(l.medianGame), toggle: { field: 'medianGame', on: l.medianGame === true } })
+    // "Override League Invite Capacity" is gone (2026-12-02): it saved, and a full league still refused every join.
+    if (bool(l.disableInviteLinks) != null) misc.push({ key: 'inviteLinks', label: 'Disable League Invite Links', description: 'Only people you invite by name can join', value: yesNo(l.disableInviteLinks), toggle: { field: 'disableInviteLinks', on: l.disableInviteLinks === true } })
+    groups.push({ key: 'misc', label: 'Miscellaneous', rows: misc })
+  }
+  return groups
 }
 
 export function buildWaiverGroups(p: HubSettingsPayload, kind: HubKind): HubGroup[] {
@@ -327,26 +587,94 @@ export function buildWaiverGroups(p: HubSettingsPayload, kind: HubKind): HubGrou
   const isFaab = type === 'FAAB Bidding'
   const budget = num(l.waiverBudget)
   const minBid = num(l.waiverMinBid)
-  const left: HubRow[] = [{ key: 'type', label: 'Waiver Type', value: type }]
-  if (isFaab) {
+  const rawType = str(l.waiverType)?.toLowerCase() ?? null
+  const money = (v: string | number) => `$${Number(v).toLocaleString('en-US')}`
+  const left: HubRow[] = [
+    {
+      key: 'type',
+      label: 'Waiver Type',
+      value: type,
+      edit: { field: 'waiverType', current: rawType, choices: choicesWith(rawType, WAIVER_TYPE_CHOICES, (v) => waiverTypeText(v) ?? String(v)) },
+    },
+  ]
+  if (isFaab || kind === 'redraft') {
     left.push(
-      { key: 'budget', label: 'Waiver Budget', value: budget != null ? `$${budget.toLocaleString('en-US')}` : DASH, indent: true },
-      { key: 'minBid', label: 'Min Bid', value: minBid != null ? `$${minBid}` : DASH, indent: true },
+      {
+        key: 'budget',
+        label: 'Waiver Budget',
+        value: budget != null ? money(budget) : DASH,
+        indent: true,
+        locked: !isFaab,
+        edit: { field: 'waiverBudget', current: budget, choices: choicesWith(budget, [50, 100, 200, 300, 500, 1000].map((v) => ({ value: v, label: money(v) })), money) },
+      },
+      {
+        key: 'minBid',
+        label: 'Min Bid',
+        value: minBid != null ? `$${minBid}` : DASH,
+        indent: true,
+        locked: !isFaab,
+        edit: { field: 'waiverMinBid', current: minBid, choices: choicesWith(minBid, [{ value: 0, label: '$0', note: '$0 bids allowed' }, { value: 1, label: '$1' }], (v) => `$${v}`) },
+      },
     )
   }
   left.push(
-    { key: 'clearAfter', label: 'Waivers Clear After Games', value: yesNo(l.waiverClearAfterGames) },
-    { key: 'hours', label: 'Time on Waivers After Drop', value: hoursText(num(l.waiverHours)) },
+    // "Waivers Clear After Games" is not shown (owner, 2026-11-29): no waiver code reads it — waivers run on the
+    // league's schedule whatever it says — so it only ever described a rule that did not exist.
+    { key: 'hours', label: 'Time on Waivers After Drop', value: hoursText(num(l.waiverHours)), edit: hoursEdit('waiverHours', num(l.waiverHours)) },
   )
-  if (kind === 'guillotine') left.push({ key: 'chopped', label: 'Chopped Rosters', value: 'Released at the next waiver run' })
+  // Said as the league's own rule, never as a fixed answer: a league can release chopped players right away.
+  if (kind === 'guillotine') left.push({ key: 'chopped', label: 'Chopped Rosters', value: 'Set in Guilly Rules' })
   if (kind === 'big_brother') left.push({ key: 'evicted', label: 'Evicted Rosters', value: 'Released at the next waiver run' })
 
   const custom = bool(l.customDailyWaivers)
   const right: HubRow[] = [
     { key: 'custom', label: 'Allow Custom Daily Waivers', description: 'Players lock on waivers when their game starts', value: yesNo(custom), toggle: custom == null ? undefined : { field: 'customDailyWaivers', on: custom } },
   ]
-  if (custom) {
-    right.push({ key: 'process', label: 'Processing Time', description: `Time shown in ${str(l.timezone) ?? 'league time'}`, value: str(l.waiverProcessTime), indent: true })
+  if (kind === 'redraft') {
+    // Sleeper's layout: the processing time and every day are always listed, dimmed until custom daily waivers
+    // are on, and each day is its own picker (owner, 2026-11-28: "everything should be shown").
+    const daily = custom === true ? effectiveDailySchedule(p.settingsSnapshot ?? null, true) : null
+    const live = daily != null
+    const hour = live ? daily!.processHour : null
+    right.push({
+      key: 'process',
+      label: 'Processing Time',
+      description: `Time shown in ${str(l.timezone) ?? 'league time'}`,
+      value: hour != null ? clockHourLabel(hour) : DASH,
+      indent: true,
+      locked: !live,
+      edit: { field: DAILY_WAIVER_HOUR_FIELD, current: hour, choices: Array.from({ length: 24 }, (_, h) => ({ value: h, label: clockHourLabel(h) })) },
+    })
+    right.push({ key: 'scheduleHead', label: 'Daily Waiver Schedule', value: '', indent: true, locked: !live })
+    for (const d of DAILY_DAY_KEYS) {
+      const mode = live ? daily!.days[d] : null
+      right.push({
+        key: `day-${d}`,
+        label: DAILY_DAY_NAMES[d],
+        value: mode ? dailyModeLabel(mode) : DASH,
+        indent: true,
+        locked: !live,
+        edit: { field: `${DAILY_WAIVER_DAY_FIELD_PREFIX}${d}`, current: mode, choices: choicesWith(mode, DAILY_WAIVER_DAY_CHOICES, dailyModeLabel) },
+      })
+    }
+  } else if (custom) {
+    /*
+     * The hour lives on the daily schedule, in LEAGUE time. `League.waiverProcessTime` is the UTC run time
+     * derived from it, so showing that column here under "Time shown in <zone>" printed 07:00 for a 2 AM
+     * Eastern run. It is only the fallback for a league whose schedule cannot be read, and is then not editable.
+     */
+    const daily = readDailyWaiverScheduleFromSettings(p.settingsSnapshot ?? null)
+    const hour = daily?.enabled ? daily.processHour : null
+    right.push({
+      key: 'process',
+      label: 'Processing Time',
+      description: `Time shown in ${str(l.timezone) ?? 'league time'}`,
+      value: hour != null ? clockHourLabel(hour) : str(l.waiverProcessTime),
+      indent: true,
+      edit: hour != null
+        ? { field: DAILY_WAIVER_HOUR_FIELD, current: hour, choices: Array.from({ length: 24 }, (_, h) => ({ value: h, label: clockHourLabel(h) })) }
+        : undefined,
+    })
     const schedule = readWaiverSchedule(l.waiverSchedule)
     right.push({ key: 'schedule', label: 'Daily Waiver Schedule', value: schedule.length ? null : 'Not set', indent: true, schedule: schedule.length ? schedule : undefined })
   }
@@ -388,10 +716,10 @@ export function buildTypeRuleGroups(p: HubSettingsPayload, kind: HubKind): HubGr
       rows: [
         { key: 'count', label: 'Max Keepers', value: num(l.keeperCount) != null ? `${l.keeperCount} per team` : DASH },
         { key: 'years', label: 'Max Years Kept', value: num(l.keeperMaxYears) != null ? String(l.keeperMaxYears) : DASH },
-        { key: 'cost', label: 'Cost System', value: str(l.keeperCostSystem) ? humanize(String(l.keeperCostSystem)) : DASH },
+        { key: 'cost', label: 'Keeper Cost', value: keeperCostRowValue(l) },
         // The round shift is said once, in words, by the AllFantasy options' "Keeper cost" row (buildAfOptions).
         { key: 'waiver', label: 'Waiver Pickups Keepable', value: yesNo(l.keeperWaiverAllowed) },
-        { key: 'conflict', label: 'Conflicts', value: str(l.keeperConflictRule) ? humanize(String(l.keeperConflictRule)) : DASH },
+        { key: 'conflict', label: 'Two In One Round', value: keeperTieRowValue(l) },
         { key: 'missed', label: 'Missed Deadline', value: str(l.keeperMissedDeadlineRule) ? humanize(String(l.keeperMissedDeadlineRule)) : DASH },
         { key: 'deadline', label: 'Selection Deadline', value: formatDate(l.keeperSelectionDeadline) },
       ],
@@ -399,6 +727,11 @@ export function buildTypeRuleGroups(p: HubSettingsPayload, kind: HubKind): HubGr
   }
   const setup = conceptSetupRows(p.settingsSnapshot)
   if (setup.length) groups.push({ key: 'concept', label: 'Format Setup', rows: setup })
+  // A Guilly league always gets its rules card. It showed only when the league carried a concept snapshot, which
+  // creation never writes for Guilly, so League Setup had no way to the chop rules at all.
+  if (kind === 'guillotine' && !groups.length) {
+    groups.push({ key: 'chop', label: 'The Chop', rows: [{ key: 'chopRules', label: 'Chop timing, tiebreak, released rosters and FAAB', value: 'Tap Edit' }] })
+  }
   return groups
 }
 
@@ -452,6 +785,27 @@ function nextPowerOfTwo(n: number): number {
   let p = 1
   while (p < n) p *= 2
   return p
+}
+
+/** The league's keeper cost as one of the three options (lib/keeper/keeperRules.ts); an older stored cost reads as before. */
+function keeperCostRowValue(l: Record<string, unknown>): string | null {
+  const system = str(l.keeperCostSystem)
+  const option = keeperCostOption({ keeperCostSystem: system ?? null, keeperRoundPenalty: num(l.keeperRoundPenalty) })
+  if (option) return option === 'same' ? 'Same round' : option === 'earlier' ? 'One round earlier' : 'One round later'
+  if (system === 'auction_value') return 'Auction price'
+  return system ? humanize(system) : DASH
+}
+
+/** Which way the second keeper moves, as the league actually runs it. */
+function keeperTieRowValue(l: Record<string, unknown>): string | null {
+  const system = str(l.keeperCostSystem)
+  if (system === 'auction_value' || system === 'free') return DASH
+  const rule = resolveKeeperRules({
+    keeperCostSystem: system ?? null,
+    keeperRoundPenalty: num(l.keeperRoundPenalty),
+    keeperConflictRule: str(l.keeperConflictRule) ?? null,
+  }).sameRoundRule
+  return rule === 'lose_round_before' ? 'One moves a round earlier' : rule === 'lose_round_after' ? 'One moves a round later' : 'Not allowed'
 }
 
 function keeperShiftText(n: number): string {
@@ -559,7 +913,7 @@ export function buildAfOptions(p: HubSettingsPayload, kind: HubKind, leagueId: s
       label: 'Survivor idols',
       description: 'An idol moves only with its player. Drop that player and the idol goes back to the waiver pool with them.',
       value: 'Hidden in the player pool',
-      href: `/survivor/${encodeURIComponent(leagueId)}/settings`,
+      panel: 'survivor-rules:idols',
     })
   }
   return out
@@ -582,20 +936,89 @@ export function pickTimerText(preset: unknown, custom: unknown): string | null {
   return humanize(p)
 }
 
-export function buildDraftGroups(p: HubSettingsPayload): HubGroup[] {
+/** The draft types the settings PATCH accepts (`DRAFT_TYPES` in lib/league/execute-league-settings-patch.ts). */
+export const DRAFT_TYPE_CHOICES: HubRowChoice[] = [
+  { value: 'snake', label: 'Snake', note: 'The order reverses every round' },
+  { value: 'linear', label: 'Linear', note: 'The same order every round' },
+  { value: '3rd_reversal', label: '3rd Round Reversal', note: 'Snake, with round 3 in round 2’s order' },
+  { value: 'auction', label: 'Auction', note: 'Managers bid on every player' },
+]
+/** Its `TIMER_PRESETS`, less `custom`, which needs a number of seconds and stays in the full editor. */
+export const PICK_TIMER_CHOICES = ['30s', '60s', '90s', '120s', '300s', '600s', '1800s', '3600s', '3h', '8h', '24h']
+/** Its `PLAYER_POOLS`. */
+export const PLAYER_POOL_CHOICES: HubRowChoice[] = [
+  { value: 'all', label: 'All players' },
+  { value: 'rookies_only', label: 'Rookies only' },
+  { value: 'veterans_only', label: 'Veterans only' },
+]
+
+/**
+ * `draftStarted`: the league's draft session is past `pre_draft` / `configuring` / `configured`. The
+ * settings PATCH does not freeze the draft type, rounds, timer or player pool once picks are being made
+ * (lib/league/structuralSettingsLock.ts freezes only sport, season, size, type and dynasty), so the
+ * pickers stand down here instead: changing the format of a draft in progress is never one tap.
+ */
+export function buildDraftGroups(p: HubSettingsPayload, opts: { draftStarted?: boolean } = {}): HubGroup[] {
   const s = p.settings ?? {}
   const tz = str(p.league?.timezone) ?? str(s.timezone)
+  const open = opts.draftStarted !== true
+  const type = str(s.draftType)
+  const pool = str(s.playerPool)
+  const timer = str(s.pickTimerPreset)
+  const rounds = num(s.rounds)
+  const typeLabel = (v: string | number) => DRAFT_TYPE_CHOICES.find((c) => c.value === v)?.label ?? humanize(String(v))
+  // Reversal at any round (step 4b) lives in the league's settings, not in the draft-type value: a 7RR league read
+  // "Snake" (or "3rd Round Reversal") here (NFL 3RR/7RR pass, 2026-11-29). The round itself is set in the Draft panel.
+  const rrRaw = Number((p.settingsSnapshot ?? {})['draft_reversal_round'])
+  const reversalRound = Number.isInteger(rrRaw) && rrRaw >= 2 ? rrRaw : null
+  const typeValue = (type === 'snake' || type === '3rd_reversal') && reversalRound != null && reversalRound !== 3 ? `Snake · ${reversalRound}RR` : type ? typeLabel(type) : DASH
   const left: HubRow[] = [
-    { key: 'time', label: 'Draft Time', description: tz ? `Shown in ${tz}` : undefined, value: formatDate(s.draftDateUtc, tz) },
-    { key: 'type', label: 'Draft Type', value: str(s.draftType) ? humanize(String(s.draftType)) : DASH },
-    { key: 'autostart', label: 'Auto-start Draft', description: 'Draft begins automatically at start time', value: yesNo(s.autostart), toggle: bool(s.autostart) == null ? undefined : { field: 'autostart', on: s.autostart === true } },
-    { key: 'pool', label: 'Available Players to Draft', value: str(s.playerPool) ? humanize(String(s.playerPool)) : 'All' },
+    {
+      key: 'time',
+      label: 'Draft Time',
+      description: tz ? `Shown in ${tz}` : undefined,
+      value: formatDate(s.draftDateUtc, tz),
+      dateTime: open ? { field: 'draftDateUtc', currentIso: str(s.draftDateUtc), timeZone: tz } : undefined,
+    },
+    {
+      key: 'type',
+      label: 'Draft Type',
+      value: typeValue,
+      edit: open ? { field: 'draftType', current: type, choices: choicesWith(type, DRAFT_TYPE_CHOICES, typeLabel) } : undefined,
+    },
+    // An unset draft switch shows its effective default (the draft route's: autostart off, CPU autopick on,
+    // alphabetical off) instead of no switch at all (owner, 2026-11-28: "make sure all the toggles work").
+    { key: 'autostart', label: 'Auto-start Draft', description: 'Draft begins automatically at start time', value: yesNo(bool(s.autostart) ?? false), toggle: { field: 'autostart', on: s.autostart === true } },
+    {
+      key: 'pool',
+      label: 'Available Players to Draft',
+      value: pool ? PLAYER_POOL_CHOICES.find((c) => c.value === pool)?.label ?? humanize(pool) : 'All',
+      edit: open ? { field: 'playerPool', current: pool ?? 'all', choices: choicesWith(pool ?? 'all', PLAYER_POOL_CHOICES, (v) => humanize(String(v))) } : undefined,
+    },
   ]
   const right: HubRow[] = [
-    { key: 'timer', label: 'Time per Pick', value: pickTimerText(s.pickTimerPreset, s.pickTimerCustomValue) },
-    { key: 'rounds', label: 'Rounds', value: num(s.rounds) != null ? String(s.rounds) : DASH },
-    { key: 'cpu', label: 'CPU Autopick', description: 'When managers run out of time', value: yesNo(s.cpuAutoPick), toggle: bool(s.cpuAutoPick) == null ? undefined : { field: 'cpuAutoPick', on: s.cpuAutoPick === true } },
-    { key: 'alpha', label: 'Alphabetical Sort', description: 'Sort players by name instead of ADP', value: yesNo(s.alphabeticalSort), toggle: bool(s.alphabeticalSort) == null ? undefined : { field: 'alphabeticalSort', on: s.alphabeticalSort === true } },
+    {
+      key: 'timer',
+      label: 'Time per Pick',
+      value: pickTimerText(s.pickTimerPreset, s.pickTimerCustomValue),
+      // A custom number of seconds is set in the full editor; a league on one keeps its value listed.
+      edit: open
+        ? {
+            field: 'pickTimerPreset',
+            current: timer,
+            choices: choicesWith(timer, PICK_TIMER_CHOICES.map((v) => ({ value: v, label: pickTimerText(v, null) ?? v })), (v) => pickTimerText(v, s.pickTimerCustomValue) ?? String(v)),
+          }
+        : undefined,
+    },
+    {
+      key: 'rounds',
+      label: 'Rounds',
+      value: rounds != null ? String(rounds) : DASH,
+      // The server also checks that the rounds fit the roster (validateDraftRoundsFitRoster) and says so.
+      edit: open ? rangeEdit('rounds', rounds, 1, 30, (n) => (n === 1 ? '1 round' : `${n} rounds`)) : undefined,
+    },
+    { key: 'cpu', label: 'CPU Autopick', description: 'When managers run out of time', value: yesNo(bool(s.cpuAutoPick) ?? true), toggle: { field: 'cpuAutoPick', on: s.cpuAutoPick !== false } },
+    { key: 'alpha', label: 'Alphabetical Sort', description: 'Sort players by name instead of ADP', value: yesNo(bool(s.alphabeticalSort) ?? false), toggle: { field: 'alphabeticalSort', on: s.alphabeticalSort === true } },
   ]
   return [
     { key: 'draftLeft', label: '', rows: left },
@@ -605,8 +1028,9 @@ export function buildDraftGroups(p: HubSettingsPayload): HubGroup[] {
 
 /* --------------------------------------------------------------- roster */
 
-export type HubSlotDef = { key: string; label?: string; shortLabel?: string; color?: string }
-export type HubRosterItem = { key: string; name: string; abbr: string; count: number; color: string; section: string }
+export type HubSlotDef = { key: string; label?: string; shortLabel?: string; color?: string; minCount?: number; maxCount?: number }
+/** `slotKey`, `min` and `max` are for the slot's own editor (2026-11-28): the bounds are the sport's slot definition. */
+export type HubRosterItem = { key: string; name: string; abbr: string; count: number; color: string; section: string; slotKey?: string; min?: number; max?: number }
 
 const FALLBACK_SLOT_COLORS: Record<string, string> = {
   QB: '#fb7185', RB: '#34d399', WR: '#22d3ee', TE: '#fbbf24', K: '#c084fc', DEF: '#fb923c', DST: '#fb923c',
@@ -669,6 +1093,9 @@ export function buildRosterItems(
         count,
         color: slotSwatch(key, def, sport),
         section: section.label,
+        slotKey: key,
+        min: typeof def?.minCount === 'number' ? def.minCount : 0,
+        max: typeof def?.maxCount === 'number' ? def.maxCount : undefined,
       })
     }
   }
@@ -677,7 +1104,12 @@ export function buildRosterItems(
 
 /* -------------------------------------------------------------- scoring */
 
-export type HubScoringCategory = { key: string; label: string; rows: Array<{ key: string; label: string; value: string; perUnit?: string }> }
+export type HubScoringCategory = {
+  key: string
+  label: string
+  /** `points` is the raw value per unit, for the stat's own editor (2026-11-28); `perYard` marks a per-yard stat. */
+  rows: Array<{ key: string; label: string; value: string; perUnit?: string; points?: number; perYard?: boolean }>
+}
 
 function fmtPoints(n: number): string {
   const r = Math.round(n * 1000) / 1000
@@ -700,8 +1132,8 @@ export function groupScoringRules(rules: HubScoringRule[] | null | undefined, sp
     const isYards = football && /(_yd|_yds|yards)$/.test(k) && Math.abs(r.pointsValue) < 1
     const label = statLabel(sport, k) ?? humanize(r.statKey)
     const row = isYards
-      ? { key: r.statKey, label, value: `${fmtPoints(r.pointsValue)} / yd`, perUnit: `1 point every ${Math.round(1 / Math.abs(r.pointsValue))} yards` }
-      : { key: r.statKey, label, value: fmtPoints(r.pointsValue) }
+      ? { key: r.statKey, label, value: `${fmtPoints(r.pointsValue)} / yd`, perUnit: `1 point every ${Math.round(1 / Math.abs(r.pointsValue))} yards`, points: r.pointsValue, perYard: true }
+      : { key: r.statKey, label, value: fmtPoints(r.pointsValue), points: r.pointsValue }
     if (!cat) {
       other.rows.push(row)
       continue

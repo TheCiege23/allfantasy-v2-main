@@ -10,7 +10,7 @@ import { render, screen } from '@testing-library/react'
 const m = vi.hoisted(() => ({ auth: 'authenticated' as 'authenticated' | 'unauthenticated' | 'loading' }))
 
 vi.mock('@/lib/analytics/client', () => ({ sendProductAnalyticsBeacon: vi.fn() }))
-vi.mock('next-auth/react', () => ({ useSession: () => ({ status: m.auth, data: null }) }))
+vi.mock('next-auth/react', () => ({ useSession: () => ({ status: m.auth, data: null }), signIn: vi.fn() }))
 vi.mock('next/navigation', () => ({
   useParams: () => ({ token: 'TOK123' }),
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
@@ -68,7 +68,8 @@ describe('/join/[token] for a Zombie league', () => {
     render(<JoinLeagueInvitePage />)
     await screen.findByTestId('zombie-join-hero')
     expect(screen.getAllByText('Tip-Off Outbreak')).toHaveLength(1)
-    expect(screen.getByText('Sign In to Join').closest('a')!.getAttribute('href')).toBe(`/login?callbackUrl=${encodeURIComponent('/join/TOK123')}`)
+    // Since 2026-12-03 the signed-out invite is InviteJoinWelcome; sign-in is its secondary link.
+    expect(screen.getByTestId('invite-sign-in').getAttribute('href')).toBe(`/login?callbackUrl=${encodeURIComponent('/join/TOK123')}`)
   })
 
   it('is unchanged for a league that is not Zombie', async () => {

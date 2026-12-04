@@ -40,8 +40,7 @@ import {
 } from '@/lib/draft-room/draftSportStatColumns'
 import { mockPlayerAssetUrls } from '@/lib/mock-draft/mockPlayerAssets'
 import { parseAfAdpContributions, sortByAfAdp, type MockPoolSort } from '@/lib/mock-draft/mockAfAdpSort'
-import { ADP_LABEL_AF, AF_BLUE, TOOLTIP_AF_ADP, afAdpCellTitle, systemAdpCellTitle } from '@/lib/draft-room/adpReadinessCopy'
-import { clockProgressPercent } from '@/lib/draft-room/clockProgress'
+import { ADP_LABEL_AF, AF_ADP_MARKET_LABEL, AF_BLUE, TOOLTIP_AF_ADP, afAdpCellTitle, afAdpIsMarketOnly, systemAdpCellTitle } from '@/lib/draft-room/adpReadinessCopy'
 import { DraftModeBanner } from '@/components/app/draft-room/DraftModeBanner'
 import { useMessages } from '@/components/i18n/useMessages'
 import { draftRoomRedesignMessages } from '@/lib/core-app/messages/draftRoomRedesign'
@@ -64,6 +63,7 @@ import '@/components/core-app/af-core.css'
 import '@/components/app/draft-room/af-draft-room.css'
 import { AfAdpLockedHeader, afAdpLockedTitle, afAdpLockOf } from '@/components/app/draft-room/afAdpLock'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { isRoundReversed } from '@/lib/draft-order/pickOrder'
 
 type EntryStep = 'entry' | 'league' | 'open' | 'draft' | 'complete'
 type DraftMode = 'league' | 'open'
@@ -178,6 +178,8 @@ interface LeagueMockPayload {
     teamCount: number
     rounds: number
     draftType: DraftType
+    /** The league's snake reversal round (3 = 3RR); null for a plain snake, linear or auction. */
+    reversalRound?: number | null
     superflex: boolean
     rosterSlots?: string[]
     managers: LeagueManager[]
@@ -197,11 +199,30 @@ interface DraftSettings {
   teamCount: number
   rounds: number
   draftType: DraftType
+  /** Snake reversal round from a league mock (3 = 3RR). Absent for a standalone mock: plain snake. */
+  reversalRound?: number | null
   sport: SupportedSport
   scoring: DraftScoring
   superflex: boolean
   myPickSlot: number
   speed: DraftSpeed
+  /** Who can be drafted: everyone, rookies only (a rookie draft), or veterans only. */
+  playerPool?: MockPlayerPool
+}
+
+type MockPlayerPool = 'all' | 'rookie' | 'vet'
+
+const PLAYER_POOL_OPTIONS: Array<{ value: MockPlayerPool; label: string }> = [
+  { value: 'all', label: 'All players' },
+  { value: 'rookie', label: 'Rookies only' },
+  { value: 'vet', label: 'Veterans only' },
+]
+
+/** The pool the mock asks /api/mock-draft/adp for. A rookie pool is rookies only, in every sport. */
+export function mockPoolParam(playerPool: MockPlayerPool | undefined, isDynasty: boolean): 'rookie' | 'vet' | 'combined' {
+  if (playerPool === 'rookie') return 'rookie'
+  if (playerPool === 'vet') return 'vet'
+  return isDynasty ? 'combined' : 'vet'
 }
 
 interface DraftPick {
@@ -640,8 +661,9 @@ function generatePickReason(player: AvailablePlayer, team: TeamSlot, needs: stri
   return `${team.managerName} stayed on value and grabbed best player available.`
 }
 
-function getRoundOrder(teams: TeamSlot[], round: number, draftType: DraftType): TeamSlot[] {
-  if (draftType === 'snake' && round % 2 === 0) {
+function getRoundOrder(teams: TeamSlot[], round: number, draftType: DraftType, reversalRound?: number | null): TeamSlot[] {
+  // The one rule (lib/draft-order/pickOrder.ts), so a 3RR-7RR league's mock runs the order its draft will.
+  if (isRoundReversed(round, { snake: draftType === 'snake', reversalRound: reversalRound ?? null })) {
     return [...teams].reverse()
   }
   return teams
@@ -650,7 +672,7 @@ function getRoundOrder(teams: TeamSlot[], round: number, draftType: DraftType): 
 function getOnTheClockSlot(teams: TeamSlot[], settings: DraftSettings, overallPick: number): number {
   const round = Math.ceil(overallPick / settings.teamCount)
   const pickIndex = ((overallPick - 1) % settings.teamCount) + 1
-  const orderedTeams = getRoundOrder(teams, round, settings.draftType)
+  const orderedTeams = getRoundOrder(teams, round, settings.draftType, settings.reversalRound)
   return orderedTeams[pickIndex - 1]?.slot ?? teams[0]?.slot ?? 1
 }
 
@@ -1104,9 +1126,6 @@ export default function MockDraftSleeperRoomClient({
     draftState && userSlot != null && draftState.status !== 'complete' && !draftState.auction
       ? mockPicksUntilSlot(draftState.teams, draftState.settings, draftState.currentPick, userSlot)
       : null
-  const clockProgress =
-    draftState && isUserTurn && !draftState.auction && draftState.settings.speed > 0 ? clockProgressPercent(draftState.timerSeconds, draftState.settings.speed) : null
-  const clockUrgent = Boolean(draftState && isUserTurn && !draftState.auction && draftState.settings.speed > 0 && draftState.timerSeconds <= 5)
   const clockStatus = !draftState
     ? null
     : draftState.status === 'complete'
@@ -1114,7 +1133,7 @@ export default function MockDraftSleeperRoomClient({
       : draftState.status === 'paused'
         ? roomCopy.mockStatusPaused
         : isUserTurn
-          ? roomCopy.clockBarYouOnClock
+          ? null
           : picksUntilUser != null && picksUntilUser > 0
             ? `~${roomCopy.clockBarPicksUntil(picksUntilUser)}`
             : null
@@ -1513,6 +1532,9 @@ export default function MockDraftSleeperRoomClient({
       timerRemainingSeconds: deadline != null && !paused ? remainingMockSeconds(deadline, auctionNow) : null,
       timerStatus: paused ? 'paused' : deadline != null ? 'running' : 'none',
       bidClockSeconds: lot ? Math.round(mockAuctionTiming(draftState.settings.speed).bidWindowMs / 1000) : null,
+      // The player on the block's photo and crest, from the mock's own pool (sport-aware `mockPlayerAssetUrls`).
+      nominationMedia: lotPlayer ? { headshotUrl: lotPlayer.headshotUrl ?? null, teamLogoUrl: lotPlayer.teamLogoUrl ?? null } : null,
+      sport: draftState.settings.sport,
       rosterSize: draftState.settings.rounds,
       picks,
       minimumBid: auction.minBid,
@@ -1552,6 +1574,7 @@ export default function MockDraftSleeperRoomClient({
         teamCount: payload.league.teamCount,
         rounds: payload.league.rounds,
         draftType: payload.league.draftType,
+        reversalRound: payload.league.reversalRound ?? null,
         sport: payload.league.sport,
         scoring: payload.league.scoring,
         superflex: payload.league.superflex,
@@ -1601,7 +1624,7 @@ export default function MockDraftSleeperRoomClient({
 
   const loadPlayers = useCallback(async (nextSettings: DraftSettings): Promise<AvailablePlayer[]> => {
     const type = selectedLeague?.isDynasty ? 'dynasty' : 'redraft'
-    const pool = selectedLeague?.isDynasty ? 'combined' : 'vet'
+    const pool = mockPoolParam(nextSettings.playerPool, selectedLeague?.isDynasty === true)
     const params = new URLSearchParams({
       type,
       pool,
@@ -2124,6 +2147,26 @@ export default function MockDraftSleeperRoomClient({
                       ))}
                     </select>
                   </label>
+                  {selectedLeague?.isDynasty ? (
+                    <label className="block">
+                      <span className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.2em] text-white/40">Player pool</span>
+                      <select
+                        value={settings.playerPool ?? 'all'}
+                        onChange={(event) => {
+                          const value = event.target.value as MockPlayerPool
+                          setSettings((current) => ({ ...current, playerPool: value, ...(value === 'rookie' ? { rounds: Math.min(current.rounds, 4) } : {}) }))
+                        }}
+                        className="rounded-xl border border-white/10 bg-[#070b16] px-3 py-2 text-sm text-white focus:outline-none"
+                        data-testid="mock-draft-league-pool-select"
+                      >
+                        {PLAYER_POOL_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.value === 'rookie' ? 'Rookie draft (rookies only)' : option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : null}
                 </div>
               </div>
 
@@ -2294,6 +2337,14 @@ export default function MockDraftSleeperRoomClient({
                 onChange: (value) => setSettings((current) => ({ ...current, speed: value })),
                 testPrefix: 'mock-draft-open-speed',
               })}
+              {renderChipGroup({
+                label: 'Player pool',
+                value: settings.playerPool ?? 'all',
+                options: PLAYER_POOL_OPTIONS,
+                // A rookie draft is short: 4 rounds, as a dynasty league's rookie draft defaults to.
+                onChange: (value) => setSettings((current) => ({ ...current, playerPool: value, ...(value === 'rookie' ? { rounds: Math.min(current.rounds, 4) } : {}) })),
+                testPrefix: 'mock-draft-open-pool',
+              })}
               {isFootballSport(settings.sport) ? (
                 renderChipGroup({
                   label: 'QB Format',
@@ -2412,6 +2463,7 @@ export default function MockDraftSleeperRoomClient({
       picks={draftState.picks.map((pick) => ({ ...pick, rosterId: String(pick.slot), amount: pick.price ?? null }))}
       teamCount={draftState.settings.teamCount} rounds={draftState.settings.rounds}
       draftType={draftState.settings.draftType} sport={draftState.settings.sport}
+      reversalRound={draftState.settings.draftType === 'snake' ? draftState.settings.reversalRound ?? null : null}
       currentOverall={draftState.status === 'drafting' ? draftState.currentPick : null}
       slotSalaryByOverall={draftState.settings.draftType === 'auction' ? null : leaguePayload?.leagueFacts?.slotSalaryByOverall ?? null}
       signatureByOverall={signatureByOverall}
@@ -2651,7 +2703,13 @@ export default function MockDraftSleeperRoomClient({
                     </span>
                     <span
                       className="font-mono text-[11px] font-semibold"
-                      style={player.afAdp != null ? { color: AF_BLUE } : { color: 'rgba(255,255,255,0.3)' }}
+                      style={
+                        player.afAdp == null
+                          ? { color: 'rgba(255,255,255,0.3)' }
+                          : afAdpIsMarketOnly(player.afAdpContributions)
+                            ? { color: 'rgba(255,255,255,0.6)' }
+                            : { color: AF_BLUE }
+                      }
                       title={afAdpLock && player.afAdp == null ? afAdpTitle : afAdpCellTitle({
                         hasValue: player.afAdp != null,
                         contributions: player.afAdpContributions ?? null,
@@ -2660,7 +2718,8 @@ export default function MockDraftSleeperRoomClient({
                       })}
                       data-testid={`mock-draft-player-af-adp-${player.id}`}
                     >
-                      AF {player.afAdp != null ? player.afAdp.toFixed(1) : afAdpLock ? '🔒' : '—'}
+                      {player.afAdp != null && afAdpIsMarketOnly(player.afAdpContributions) ? AF_ADP_MARKET_LABEL : 'AF'}{' '}
+                      {player.afAdp != null ? player.afAdp.toFixed(1) : afAdpLock ? '🔒' : '—'}
                     </span>
                   </div>
                 </button>
@@ -2832,9 +2891,10 @@ export default function MockDraftSleeperRoomClient({
     /** Phone tray panels: a named region with Close, as the mock's tray always had. */
     const trayPanel = (title: string, body: ReactNode) => (
       <div role="region" aria-label={title} className="flex h-full min-h-0 flex-col">
-        <div className="flex shrink-0 items-center justify-between border-b border-white/8 px-2 py-2">
+        {/* py-1 + a 44px Close keeps the header row at its old 52px while the button meets the touch minimum. */}
+        <div className="flex shrink-0 items-center justify-between border-b border-white/8 px-2 py-1">
           <div className="text-sm font-bold text-white">{title}</div>
-          <button type="button" onClick={() => setMobileTab('board')} className="min-h-[36px] px-2 text-white/65">
+          <button type="button" onClick={() => setMobileTab('board')} className="min-h-[44px] min-w-[44px] px-2 text-white/65">
             {mockCopy.close}
           </button>
         </div>
@@ -2893,11 +2953,12 @@ export default function MockDraftSleeperRoomClient({
           onToggleAutoPick={toggleUserAutoPick}
           showInvite={false}
           controlsSlot={pausePill}
+          // Settings live in the "…" menu, as in the live redraft room (2026-11-28); Pause and Auto-pick stay in view.
           extraMenuItems={[
+            { id: 'draft-settings', label: mockCopy.settingsMenu, testId: 'mock-draft-menu-settings', onSelect: () => setSettingsOpen(true) },
             { id: 'reset', label: mockCopy.reset, description: mockCopy.resetDesc, testId: 'mock-draft-reset', onSelect: resetToSetup },
             { id: 'export', label: mockCopy.exportLabel, description: mockCopy.exportDesc, testId: 'mock-draft-export', onSelect: exportDraft },
           ]}
-          onOpenDraftRoomSettings={() => setSettingsOpen(true)}
           onOpenChimmy={openChimmy}
           picksUntilUser={picksUntilUser}
           idleClockLabel={
@@ -2912,7 +2973,12 @@ export default function MockDraftSleeperRoomClient({
       </>
     )
 
-    /* The live room's dark phone clock bar, under the header. */
+    /*
+     * The live room's dark phone clock bar, under the header. Like the live room since its simplify pass (2026-11-25,
+     * mock room matched 2026-11-28: "start with … the mock draft room"), it adds only what the header leaves out: the
+     * pick and how far away your turn is, or that the room is paused or done. The header already shows who is on the
+     * clock and the time left with its bar, so the bar no longer repeats either on your turn.
+     */
     const clockBar = (
       <div className="af-core af-dr af-dr-clockbar" role="region" aria-label={roomCopy.clockBarAria} data-testid="mock-draft-clockbar">
         <div className="af-dr-clockbar-top">
@@ -2920,20 +2986,10 @@ export default function MockDraftSleeperRoomClient({
             {roomCopy.mockPickLabel(draftState.currentPick)}
             <small>{onTheClockTeam?.managerName ?? ''}</small>
           </span>
-          {clockProgress != null ? (
-            <span className="af-dr-clockbar-time" data-urgent={clockUrgent ? 'true' : undefined} data-testid="mock-draft-clock">
-              {roomCopy.mockSecondsLeft(draftState.timerSeconds)}
-            </span>
-          ) : null}
         </div>
         {clockStatus ? (
           <span className="af-dr-clockbar-status" data-on-clock={isUserTurn ? 'true' : undefined} data-testid="mock-draft-clock-status">
             {clockStatus}
-          </span>
-        ) : null}
-        {clockProgress != null ? (
-          <span className="af-dr-clockbar-progress" aria-hidden>
-            <span style={{ width: `${clockProgress}%` }} />
           </span>
         ) : null}
       </div>

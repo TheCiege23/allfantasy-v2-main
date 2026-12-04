@@ -15,6 +15,9 @@ const m = vi.hoisted(() => ({
   pirateCapture: vi.fn(),
   chopZone: vi.fn(),
   survivalAlert: vi.fn(),
+  chopLine: vi.fn(),
+  dailyReminder: vi.fn(),
+  pickemReminder: vi.fn(),
   correction: vi.fn(),
 }))
 
@@ -69,6 +72,9 @@ vi.mock('@/lib/pirate/lineupEvidence', () => ({ capturePirateLineupEvidence: m.p
 vi.mock('@/lib/guillotine/nativeGuillotineWeek', () => ({ runNativeGuillotineWeek: m.guillotine }))
 vi.mock('@/lib/guillotine/chopAlerts', () => ({ sendChopZoneWarningsForSeason: m.chopZone }))
 vi.mock('@/lib/guillotine/survivalAlerts', () => ({ sendSurvivalOddsAlertsForSeason: m.survivalAlert }))
+vi.mock('@/lib/guillotine/chopLineAlerts', () => ({ sendChopLineAlertsForSeason: m.chopLine }))
+vi.mock('@/lib/guillotine/dailyStartReminder', () => ({ sendDailyStartRemindersForSeason: m.dailyReminder }))
+vi.mock('@/lib/guillotine/pickemReminder', () => ({ sendPickemRemindersForSeason: m.pickemReminder }))
 vi.mock('@/lib/guillotine/statCorrectionHandler', () => ({ checkGuillotineStatCorrectionsForSeason: m.correction }))
 vi.mock('@/lib/zombie/zombieAutomation', () => ({ runZombieHousekeeping: m.housekeeping }))
 vi.mock('@/lib/playoff-runtime/playoffRoundScoring', () => ({ scoreActivePlayoffRound: m.playoff }))
@@ -157,6 +163,82 @@ describe('score-sync — native guillotine', () => {
     const body = (await res.json()) as { result: { redraft: Record<string, unknown> } }
     expect(m.chopZone).toHaveBeenCalledTimes(3)
     expect(body.result.redraft).toMatchObject({ guillotineFailed: 0, guillotineOutcomes: { waiting: 3, chop_zone_warning_failed: 3 } })
+  })
+})
+
+describe('score-sync — live chop-line alerts and the daily start reminder', () => {
+  it('checks the chop-line alert for the league playing its chop week, beside the warning, and counts one sent', async () => {
+    m.guillotine.mockImplementation(async ({ seasonId }: { seasonId: string }) => {
+      if (seasonId === 's-broken') return { seasonId, outcome: 'waiting', week: 4, reason: 'week_in_progress' }
+      if (seasonId === 's-guillotine') return { seasonId, outcome: 'waiting', week: 3, reason: 'stat_correction_window' }
+      return { seasonId, outcome: 'not_guillotine' }
+    })
+    m.chopZone.mockResolvedValue({ outcome: 'too_early' })
+    m.survivalAlert.mockResolvedValue({ outcome: 'no_change' })
+    m.chopLine.mockResolvedValue({ outcome: 'sent', sent: 2 })
+    const res = await GET(new Request('http://localhost/api/redraft/score-sync'))
+    const body = (await res.json()) as { result: { redraft: Record<string, unknown> } }
+    expect(m.chopLine.mock.calls.map((c) => c[0])).toEqual([{ seasonId: 's-broken', week: 4 }])
+    expect(body.result.redraft).toMatchObject({ guillotineOutcomes: { chop_line_alert: 1 } })
+  })
+
+  it('runs the daily start reminder only for a live Guilly season in a daily sport, with the calendar week', async () => {
+    m.seasons.mockResolvedValue([
+      { id: 's-nba-guilly', leagueId: 'L1', sport: 'NBA' },
+      { id: 's-nfl-guilly', leagueId: 'L2', sport: 'NFL' },
+      { id: 's-nba-plain', leagueId: 'L3', sport: 'NBA' },
+      { id: 's-nba-done', leagueId: 'L4', sport: 'NBA' },
+    ])
+    m.guillotine.mockImplementation(async ({ seasonId }: { seasonId: string }) => {
+      if (seasonId === 's-nba-plain') return { seasonId, outcome: 'not_guillotine' }
+      if (seasonId === 's-nba-done') return { seasonId, outcome: 'season_complete' }
+      return { seasonId, outcome: 'chopped', week: 3 }
+    })
+    m.dailyReminder.mockResolvedValue({ outcome: 'sent', sent: 1 })
+    const res = await GET(new Request('http://localhost/api/redraft/score-sync'))
+    const body = (await res.json()) as { result: { redraft: Record<string, unknown> } }
+    expect(m.dailyReminder.mock.calls.map((c) => c[0])).toEqual([{ seasonId: 's-nba-guilly', week: 4 }])
+    expect(body.result.redraft).toMatchObject({ guillotineOutcomes: { daily_start_reminder: 1 } })
+  })
+
+  it('a reminder that throws is counted, and costs the chop nothing', async () => {
+    m.seasons.mockResolvedValue([{ id: 's-nba-guilly', leagueId: 'L1', sport: 'NBA' }])
+    m.guillotine.mockResolvedValue({ outcome: 'chopped', week: 3 })
+    m.dailyReminder.mockRejectedValue(new Error('db blip'))
+    const res = await GET(new Request('http://localhost/api/redraft/score-sync'))
+    const body = (await res.json()) as { result: { redraft: Record<string, unknown> } }
+    expect(body.result.redraft).toMatchObject({ guillotineChops: 1, guillotineFailed: 0, guillotineOutcomes: { daily_start_reminder_failed: 1 } })
+  })
+})
+
+describe('score-sync — the pick’em reminder (lib/guillotine/pickemReminder.ts)', () => {
+  it('runs for every live Guilly season, in any sport, and never for a plain or finished league', async () => {
+    m.seasons.mockResolvedValue([
+      { id: 's-nfl-guilly', leagueId: 'L1', sport: 'NFL' },
+      { id: 's-nba-guilly', leagueId: 'L2', sport: 'NBA' },
+      { id: 's-plain', leagueId: 'L3', sport: 'NFL' },
+      { id: 's-done', leagueId: 'L4', sport: 'NFL' },
+    ])
+    m.guillotine.mockImplementation(async ({ seasonId }: { seasonId: string }) => {
+      if (seasonId === 's-plain') return { seasonId, outcome: 'not_guillotine' }
+      if (seasonId === 's-done') return { seasonId, outcome: 'season_complete' }
+      return { seasonId, outcome: 'waiting', week: 3, reason: 'stat_correction_window' }
+    })
+    m.dailyReminder.mockResolvedValue({ outcome: 'not_daily' })
+    m.pickemReminder.mockImplementation(async ({ seasonId }: { seasonId: string }) => ({ outcome: seasonId === 's-nfl-guilly' ? 'sent' : 'too_early' }))
+    const res = await GET(new Request('http://localhost/api/redraft/score-sync'))
+    const body = (await res.json()) as { result: { redraft: Record<string, unknown> } }
+    expect(m.pickemReminder.mock.calls.map((c) => c[0])).toEqual([{ seasonId: 's-nfl-guilly' }, { seasonId: 's-nba-guilly' }])
+    expect(body.result.redraft).toMatchObject({ guillotineOutcomes: { pickem_reminder: 1 } })
+  })
+
+  it('a reminder that throws is counted, and costs the chop nothing', async () => {
+    m.seasons.mockResolvedValue([{ id: 's-guilly', leagueId: 'L1', sport: 'NFL' }])
+    m.guillotine.mockResolvedValue({ outcome: 'chopped', week: 3 })
+    m.pickemReminder.mockRejectedValue(new Error('db blip'))
+    const res = await GET(new Request('http://localhost/api/redraft/score-sync'))
+    const body = (await res.json()) as { result: { redraft: Record<string, unknown> } }
+    expect(body.result.redraft).toMatchObject({ guillotineChops: 1, guillotineFailed: 0, guillotineOutcomes: { pickem_reminder_failed: 1 } })
   })
 })
 

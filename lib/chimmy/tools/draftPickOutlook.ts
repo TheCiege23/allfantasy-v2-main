@@ -55,13 +55,13 @@ export async function buildDraftPickOutlook(leagueId: string | null, userId: str
 
   let session: {
     id: string; status: string; draftType: string; rounds: number; teamCount: number
-    thirdRoundReversal: boolean; slotOrder: unknown; sleeperDraftId: string | null
+    thirdRoundReversal: boolean; reversalRound: number | null; slotOrder: unknown; sleeperDraftId: string | null
   } | null = null
   try {
     session = await prisma.draftSession.findFirst({
       where: { leagueId },
       orderBy: CURRENT_DRAFT_SESSION_ORDER,
-      select: { id: true, status: true, draftType: true, rounds: true, teamCount: true, thirdRoundReversal: true, slotOrder: true, sleeperDraftId: true },
+      select: { id: true, status: true, draftType: true, rounds: true, teamCount: true, thirdRoundReversal: true, reversalRound: true, slotOrder: true, sleeperDraftId: true },
     })
   } catch {
     return 'The draft could not be read right now. Say so; do not guess who will be gone.'
@@ -93,7 +93,7 @@ export async function buildDraftPickOutlook(leagueId: string | null, userId: str
     slot: identity.slotEntry.slot,
     teamCount,
     draftType: session.draftType,
-    thirdRoundReversal: session.thirdRoundReversal,
+    thirdRoundReversal: session.thirdRoundReversal, reversalRound: session?.reversalRound ?? null,
   })
   if (myNext == null) return 'This user has no picks left in this draft.'
   if (myNext === nextOverall) {

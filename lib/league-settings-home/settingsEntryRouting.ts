@@ -32,9 +32,23 @@ export const SETTINGS_SUB_PAGE_IDS: readonly SettingsSubPageId[] = [
   'divisions',
   'ai',
   'commissioner-tools',
+  // Missing until 2026-12-01, so `dues` fell through to the old alias and the Dues row opened Commissioner tools.
+  'dues',
   'settings-lock',
   'score-adjustments',
   'survivor-tribes',
+  // Zombie (2026-12-02): its rules on League Setup, its week-to-week tools on the Commissioner Hub.
+  'zombie-rules',
+  'zombie-tools',
+  // A tournament league's rules belong to the tournament; its commissioner edits them from the Commissioner Hub (2026-12-02).
+  'tournament-rules',
+  /*
+   * Your team (name, avatar) and the invite sheet (2026-12-02). They opened the old settings pop-up, which looked
+   * like no other part of the Settings page; they open in their cards now (My Settings, Members), for every member.
+   */
+  'my-team',
+  'invite',
+  'survivor-rules',
   'delete-league',
 ]
 
@@ -66,10 +80,13 @@ export const LEGACY_SETTINGS_PANEL_TO_SUB_PAGE: Readonly<Record<string, Settings
   commissioner: 'commissioner-tools',
   permissions: 'commissioner-tools',
   'commish-controls': 'commissioner-tools',
-  'league-dues': 'commissioner-tools',
-  dues: 'commissioner-tools',
+  // Dues has its own sub-page (it was inside Commissioner tools).
+  'league-dues': 'dues',
   'league-history-commish': 'commissioner-tools',
   tribes: 'survivor-tribes',
+  // Survivor's own settings screen (2026-12-02): tribes, Tribal Council, idols, exile, swap & merge, side games.
+  'survivor-settings': 'survivor-rules',
+  idols: 'survivor-rules',
   'tribe-setup': 'survivor-tribes',
   ...Object.fromEntries(SETTINGS_SUB_PAGE_IDS.map((id) => [id, id])),
 }
@@ -78,7 +95,7 @@ export const LEGACY_SETTINGS_PANEL_TO_SUB_PAGE: Readonly<Record<string, Settings
  * Where an old settings entry lands on a native league.
  * - a sub-page id → open that sub-page of the League Settings page
  * - `null` → the League Settings list (no panel, or a panel that means "settings")
- * - `undefined` → NOT a league setting (my team, notifications, invite sheet, draft results, AI
+ * - `undefined` → NOT a league setting (notifications, draft results, AI
  *   feature cards, IDP panels…): keep opening the old modal panel for it.
  */
 export function resolveLegacySettingsPanel(panel: string | null | undefined): SettingsSubPageId | null | undefined {

@@ -6387,6 +6387,9 @@ model League {
   id                                    String                                 @id @default(uuid())
   pirateProtectionSets                  PirateProtectionSet[]
   pirateClaims                          PirateClaim[]
+  /// Set once this imported league has been switched to native IN PLACE (docs/league-import/IN_PLACE_NATIVE_CONVERSION_PLAN.md).
+  nativeConversion                      LeagueNativeConversion?
+  positionEligibilityChanges            LeaguePositionEligibilityChange[]
   // Commissioner OS tenancy — T-101. See prisma/tenancy.prisma and
   // docs/commissioner-os/TENANCY.md §5.
   //
@@ -13221,7 +13224,13 @@ model DraftSession {
   rounds                     Int                           @default(15)
   teamCount                  Int                           @default(12)
   thirdRoundReversal         Boolean                       @default(false)
+  /// Reversal at any round (owner, 2026-11-29): round N runs the same way as round N-1 (3 = 3RR). Null = use
+  /// `thirdRoundReversal` (3 when true). Read only through lib/draft-order/pickOrder.ts.
+  reversalRound              Int?
   timerSeconds               Int?
+  /// Pick timer that changes by round (owner, 2026-11-29), e.g. [{"fromRound":5,"seconds":600}]: from round 5 on,
+  /// 10 minutes a pick. Null = `timerSeconds` for every pick. Read only through lib/draft-order/pickTimer.ts.
+  timerRules                 Json?
   /// When status=in_progress, server time when current pick expires (UTC).
   timerEndAt                 DateTime?
   /// While inside overnight pause window: frozen per-pick seconds remaining (timerEndAt cleared until window ends).
@@ -16870,6 +16879,74 @@ model RedraftLeagueChatRoom {
 
   @@index([leagueId])
   @@map("redraft_league_chat_rooms")
+}
+
+/// An imported league switched to native IN PLACE: the same League row stops syncing from its provider and runs on
+/// AllFantasy (docs/league-import/IN_PLACE_NATIVE_CONVERSION_PLAN.md). One row per league, written before the switch.
+///
+/// It does three jobs, and each column belongs to one of them:
+///   - remember the provider identity the switch overwrites (`League.platform`/`platformLeagueId` become `manual` /
+///     `manual-<uuid>`), so a re-import of that provider league is refused and sent here instead of making a copy;
+///   - hold the pre-switch snapshot of every row the switch rewrites, so the commissioner can undo it;
+///   - record where the switch got to, so a retry after a timeout is safe.
+///
+/// ⚠ UNDO STAYS OPEN UNTIL THE NEW SEASON STARTS (owner, 2026-11-26), not merely until the first native action. Undo
+/// therefore discards whatever the league did on AllFantasy since the switch, and must say so before it runs. The
+/// snapshot is kept until `undoClosedAt` is set.
+model LeagueNativeConversion {
+  id                   String    @id @default(cuid())
+  leagueId             String    @unique
+  /// snapshotted -> applied -> (undone); failed when the switch rolled back. A retry reads this first.
+  status               String    @default("snapshotted") @db.VarChar(16)
+  /// The provider identity before the switch: `League.platform`, `platformLeagueId` and `season` as they were.
+  fromPlatform         String    @db.VarChar(24)
+  fromPlatformLeagueId String
+  fromSeason           Int
+  convertedByUserId    String
+  /// Every row the switch rewrites, keyed by primary key, as it was. Shape versioned by `snapshotVersion`.
+  snapshot             Json
+  snapshotVersion      Int       @default(1)
+  /// When the switch committed. Null while only snapshotted.
+  convertedAt          DateTime?
+  /// When the league's first native season started; undo is refused from then on and the snapshot may be dropped.
+  undoClosedAt         DateTime?
+  undoneAt             DateTime?
+  undoneByUserId       String?
+  /// Why a switch attempt failed, in plain words. Never a stack trace or a provider URL.
+  error                String?   @db.VarChar(200)
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  league               League    @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+
+  @@index([fromPlatform, fromPlatformLeagueId, fromSeason])
+  @@index([status])
+  @@map("league_native_conversions")
+}
+
+/// A commissioner's position-eligibility change for one player in one league (NBA today). Append-only: the
+/// current eligibility is a fold of this log (lib/league-eligibility/nbaPositionEligibility.ts), so the log
+/// league members read IS the record the lineup check uses. Nothing is edited or deleted in place; a `reset`
+/// row undoes an earlier change. Additive only: no existing table changes.
+model LeaguePositionEligibilityChange {
+  id          String   @id @default(cuid())
+  leagueId    String
+  /// The roster player id, as the league's rosters store it.
+  playerId    String   @db.VarChar(64)
+  /// The name at the time of the change, so the log still reads if the player leaves the pool.
+  playerName  String   @db.VarChar(120)
+  /// PG | SG | SF | PF | C
+  position    String   @db.VarChar(4)
+  /// add | remove | reset
+  action      String   @db.VarChar(8)
+  /// Why, in the commissioner's words. Shown to every league member. Required for add and remove.
+  reason      String?  @db.VarChar(280)
+  actorUserId String
+  createdAt   DateTime @default(now())
+  league      League   @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+
+  @@index([leagueId, createdAt])
+  @@index([leagueId, playerId])
+  @@map("league_position_eligibility_changes")
 }
 
 model LeagueEntrySlot {

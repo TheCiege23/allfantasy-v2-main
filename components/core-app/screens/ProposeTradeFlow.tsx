@@ -21,7 +21,10 @@
  * simply shows neither — nothing here is invented.
  */
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { TradeDropsPicker } from '@/components/trades/TradeDropsPicker'
+import { readTradeDropsNeeded, type TradeDropsNeeded } from '@/lib/league-trade-engine/tradeDropsClient'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import type { LeagueRoster, RosterPick, RosterPlayer } from '@/components/core-app/screens/useLeagueRosters'
 import { usePhoneViewport } from '@/components/core-app/screens/TradeAssetSheet'
 import { useMessages } from '@/components/i18n/useMessages'
@@ -220,7 +223,7 @@ export function ProposeTradeFlow(props: {
   const m = useMessages(proposeTradeFlowMessages)
   const { leagueId, viewerRosterId, onClose, onSent } = props
   const isPhone = usePhoneViewport()
-  const titleId = useId()
+  const titleId = useHydrationSafeId()
   const dialogRef = useRef<HTMLDivElement>(null)
 
   const [step, setStep] = useState<1 | 2 | 3>(1)
@@ -234,6 +237,7 @@ export function ProposeTradeFlow(props: {
   const [expiry, setExpiry] = useState<number>(48)
   const [sending, setSending] = useState(false)
   const [outcome, setOutcome] = useState<{ ok: boolean; text: string } | null>(null)
+  const [dropsNeeded, setDropsNeeded] = useState<TradeDropsNeeded | null>(null)
   const [signals, toggleInterest] = useTradeSignals(leagueId, props.signals !== false)
 
   const ordered = useMemo(() => {
@@ -301,15 +305,22 @@ export function ProposeTradeFlow(props: {
   const loose = partnersNotInDeal(partners, assets)
   const canNext2 = assets.length > 0 && loose.length === 0
 
-  const send = async () => {
+  const send = async (proposerDrops?: string[]) => {
     setSending(true); setOutcome(null)
     try {
       const r = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/trades`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(buildProposalBody({ viewerRosterId, partners, assets, message, expiresInHours: expiry })),
+        body: JSON.stringify({
+          ...buildProposalBody({ viewerRosterId, partners, assets, message, expiresInHours: expiry }),
+          ...(proposerDrops?.length ? { proposerDrops } : {}),
+        }),
       })
       const j = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string }
+      // Over the roster limit: choose who to drop, then send it again (lib/league-trade-engine/tradeDrops.ts).
+      const needed = r.status === 409 ? readTradeDropsNeeded(j) : null
+      if (needed) { setDropsNeeded(needed); return }
+      setDropsNeeded(null)
       if (!r.ok || !j.ok) { setOutcome({ ok: false, text: j.error ?? m.refused }); return }
       setOutcome({ ok: true, text: m.sent })
       onSent?.()
@@ -422,6 +433,17 @@ export function ProposeTradeFlow(props: {
           </div>
         ) : null}
 
+        {dropsNeeded && step === 3 ? (
+          <div className="af-ptf-drops">
+            <TradeDropsPicker
+              needed={dropsNeeded}
+              busy={sending}
+              confirmLabel={m.send}
+              onConfirm={(ids) => void send(ids)}
+              onCancel={() => setDropsNeeded(null)}
+            />
+          </div>
+        ) : null}
         <footer className="af-ptf-foot">
           <div className="af-ptf-foot-info" aria-live="polite">
             <b>{partners.length > 0 ? tradeLabel : m.choosePartner}</b>

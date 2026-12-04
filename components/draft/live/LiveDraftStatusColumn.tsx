@@ -128,7 +128,7 @@ function UpcomingOnDeck({ session }: { session: DraftSessionSnapshot }) {
   )
 
   if (session.status === 'pre_draft') {
-    const upcoming = getUpcomingPickOwners(1, 4, teamCount, session.draftType, session.thirdRoundReversal, session.slotOrder, totalPicks)
+    const upcoming = getUpcomingPickOwners(1, 4, teamCount, session.draftType, session.thirdRoundReversal, session.slotOrder, totalPicks, session.reversalRound ?? null)
     return (
       <div className={upcomingOnDeckOuter} data-testid="draft-upcoming-on-deck">
         {listHeader('Opening order', false)}
@@ -172,7 +172,7 @@ function UpcomingOnDeck({ session }: { session: DraftSessionSnapshot }) {
     session.draftType,
     session.thirdRoundReversal,
     session.slotOrder,
-    totalPicks,
+    totalPicks, session.reversalRound ?? null
   )
   return (
     <div className={upcomingOnDeckOuter} data-testid="draft-upcoming-on-deck">

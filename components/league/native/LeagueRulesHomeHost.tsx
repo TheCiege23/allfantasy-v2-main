@@ -1,6 +1,7 @@
 'use client'
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { createPortal } from 'react-dom'
 import Link from 'next/link'
 import { BookOpen, X } from 'lucide-react'
@@ -62,7 +63,7 @@ export function LeagueRulesHomeHost({
   const autoOpened = useRef(false)
   const dialogRef = useRef<HTMLDivElement | null>(null)
   const hostRef = useRef<HTMLDivElement | null>(null)
-  const titleId = useId()
+  const titleId = useHydrationSafeId()
 
   useEffect(() => setMounted(true), [])
 

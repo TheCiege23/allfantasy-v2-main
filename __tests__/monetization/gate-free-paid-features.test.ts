@@ -55,8 +55,8 @@ const CASES: { name: string; key: string; call: () => Promise<Response> }[] = [
     key: 'pro_matchup_analysis',
     call: async () => (await import('@/app/api/leagues/[leagueId]/ai/matchup/route')).POST(post({ season: 2026, week: 3 }) as never, { params: Promise.resolve({ leagueId: 'L1' }) }),
   },
-  { name: 'dynasty 3–5 year roadmap', key: 'ai_planning_3_5_year', call: async () => (await import('@/app/api/rankings/dynasty-roadmap/route')).POST(post({ sport: 'NFL' }) as never) },
-  { name: 'franchise roadmap', key: 'ai_planning_3_5_year', call: async () => (await import('@/app/api/franchise-roadmap/route')).POST(post({}) as never) },
+  { name: 'dynasty 3–5 year roadmap', key: 'dynasty_ai', call: async () => (await import('@/app/api/rankings/dynasty-roadmap/route')).POST(post({ sport: 'NFL' }) as never) },
+  { name: 'franchise roadmap', key: 'dynasty_ai', call: async () => (await import('@/app/api/franchise-roadmap/route')).POST(post({}) as never) },
   { name: 'lineup optimizer', key: 'pro_lineup_optimizer', call: async () => (await import('@/app/api/lineup-optimizer/route')).POST(post({}) as never) },
   { name: 'lineup optimize', key: 'pro_lineup_optimizer', call: async () => (await import('@/app/api/lineup/optimize/route')).POST(post({})) },
 ]
@@ -121,7 +121,7 @@ describe('dynasty intelligence', () => {
     expect((await get('sport=NFL&position=WR&ai=1')).status).toBe(401)
     session.mockResolvedValue({ user: { id: 'u1' } })
     expect((await get('sport=NFL&position=WR&ai=1')).status).toBe(403)
-    expect(gateCalls).toEqual(['war_room_dynasty_projections'])
+    expect(gateCalls).toEqual(['dynasty_ai']) // Dynasty AI: AF Pro, AF Legacy, AF Supreme (owner, 2026-11-30)
     expect(spend).not.toHaveBeenCalled()
   })
 

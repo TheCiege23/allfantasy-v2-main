@@ -34,14 +34,37 @@ export function isAutopilotStyle(v: unknown): v is AutopilotStyle {
 }
 
 /**
- * Chimmy autopilot (AF Commissioner): everything inactive manager mode does, plus roster decisions in
+ * Chimmy autopilot (AF Pro / AF Supreme, owner 2026-11-22 — was AF Commissioner; see autopilotEntitled): everything inactive manager mode does, plus roster decisions in
  * the chosen style. Lineup-only management stays free; `autopilot` marks the paid upgrade.
  *
  * `personality` is the manager Chimmy is for this team in season (./managerProfile.ts): the one it
  * drafted with when that is known at the handover. Absent on older entries and on teams Chimmy did not
  * draft, which get theirs from the roster id.
  */
-export type ChimmyAutopilot = { style: AutopilotStyle; since: string; byUserId: string; personality?: NpcDraftPersonalityId; trades?: AutopilotTradeMode }
+export type ChimmyAutopilot = {
+  style: AutopilotStyle
+  since: string
+  byUserId: string
+  personality?: NpcDraftPersonalityId
+  trades?: AutopilotTradeMode
+  /** Step 4c (owner, 2026-11-29): the commissioner can stop Chimmy making waiver moves. Absent = on. */
+  waivers?: boolean
+  /** …or setting lineups. Absent = on. A team in lineup-only mode (no autopilot) always gets its lineup set. */
+  lineups?: boolean
+}
+
+/** Whether this Chimmy team makes waiver claims and free-agent moves. Off for a team not on autopilot. */
+export function autopilotMakesWaiverMoves(entry: ManagedLineup | null | undefined): boolean {
+  return Boolean(entry?.autopilot) && entry!.autopilot!.waivers !== false
+}
+
+/**
+ * Whether AllFantasy sets this managed team's lineup. Lineup-only mode exists to do exactly that, so it is
+ * always yes there; a Chimmy team is yes unless the commissioner switched lineups off.
+ */
+export function managedSetsLineups(entry: ManagedLineup | null | undefined): boolean {
+  return !entry?.autopilot || entry.autopilot.lineups !== false
+}
 
 /**
  * What a Chimmy team does about trades (owner decision 2026-11-25):
@@ -100,6 +123,8 @@ export function readManagedLineups(settings: unknown): ManagedLineups {
       entry.autopilot = { style: isAutopilotStyle(ap.style) ? ap.style : DEFAULT_AUTOPILOT_STYLE, since: ap.since, byUserId: ap.byUserId }
       if (isNpcDraftPersonalityId(ap.personality)) entry.autopilot.personality = ap.personality
       if (isAutopilotTradeMode(ap.trades)) entry.autopilot.trades = ap.trades
+      if (typeof ap.waivers === 'boolean') entry.autopilot.waivers = ap.waivers
+      if (typeof ap.lineups === 'boolean') entry.autopilot.lineups = ap.lineups
     }
     out[rosterId] = entry
   }

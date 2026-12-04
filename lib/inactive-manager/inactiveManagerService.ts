@@ -3,6 +3,7 @@ import 'server-only'
 import type { Prisma } from '@prisma/client'
 import { isSiteAdminLeagueOwner } from './siteAdminLeague'
 import { prisma } from '@/lib/prisma'
+import { isDynastyFamilyLeague } from '@/lib/redraft/offseason/dynastyFamily'
 import { resolveWriteAuthority } from '@/lib/league/write-authority'
 import { isElevatedCommissioner } from '@/server/services/permissionService'
 import { logAction } from '@/server/services/auditService'
@@ -33,6 +34,8 @@ import {
   isAutopilotStyle,
   isAutopilotTradeMode,
   autopilotTradeMode,
+  autopilotMakesWaiverMoves,
+  managedSetsLineups,
   type AutopilotTradeMode,
   managedForOwner,
   planBestLineup,
@@ -44,8 +47,8 @@ import {
 import { isSeatPlaceholderUserId } from '@/lib/orphan-ai-manager/orphan-platform-ids'
 import { AUTO_HANDOVER_KEY, parseAutoHandover, readAutoHandover, teamsToHandOver, type AutoHandoverRule } from './autoHandover'
 import { loadOwnerLastActions } from '@/lib/commissioner-hub/ownerLastAction'
-import { isNpcDraftPersonalityId } from '@/lib/live-draft-engine/npcDraftPersonalityTypes'
-import { MANAGER_PERSONALITY_OPTIONS, resolveManagerProfile } from './managerProfile'
+import { isNpcDraftPersonalityId, type NpcDraftPersonalityId } from '@/lib/live-draft-engine/npcDraftPersonalityTypes'
+import { MANAGER_PERSONALITY_OPTIONS, resolveManagerProfile, resolvePersonalityChoice } from './managerProfile'
 
 /**
  * Inactive manager mode (./inactiveManagerMode.ts): the commissioner's view and switch, the owner's
@@ -110,32 +113,36 @@ export type InactiveManagerTeam = {
   suggested: boolean
   /** No manager has this seat: Chimmy can still be handed it, to draft and run all season. */
   emptySeat: boolean
+  /** The league owner's own team: never suggested to them as inactive (they are the one reading). */
+  leagueOwnerTeam?: boolean
   /**
    * Who Chimmy is for this team and what it does about trades, for a team on autopilot; null otherwise.
    * COMMISSIONER-ONLY (owner decision 2026-11-25): this view is only ever served behind
    * `canCommissionerAct`, and the personality must not be added to any member-facing payload.
    */
-  chimmy: { personality: string; label: string; summary: string; trades: AutopilotTradeMode } | null
+  chimmy: { personality: string; label: string; summary: string; trades: AutopilotTradeMode; waivers: boolean; lineups: boolean } | null
 }
 
 function chimmyViewFor(rosterId: string, entry: ManagedLineup | undefined): InactiveManagerTeam['chimmy'] {
   if (!entry?.autopilot) return null
   const p = resolveManagerProfile({ rosterId, style: entry.autopilot.style, savedPersonality: entry.autopilot.personality })
-  return { personality: p.personality, label: p.label, summary: p.summary, trades: autopilotTradeMode(entry) }
+  return { personality: p.personality, label: p.label, summary: p.summary, trades: autopilotTradeMode(entry), waivers: autopilotMakesWaiverMoves(entry), lineups: managedSetsLineups(entry) }
 }
 
 export async function readInactiveManagerView(
   leagueId: string,
-): Promise<{ native: boolean; autopilotEntitled: boolean; draftAsMe: boolean; autoHandover: AutoHandoverRule | null; chimmyLimit: number; chimmyFreeTeams: number; chimmyReports: ChimmyReportEntry[]; chimmyPersonalities: ReadonlyArray<{ id: string; label: string }>; teams: InactiveManagerTeam[] }> {
-  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true, settings: true, userId: true } })
-  if (!league || resolveWriteAuthority(league.platform) !== 'NATIVE') return { native: false, autopilotEntitled: false, draftAsMe: false, autoHandover: null, chimmyLimit: CHIMMY_MANAGER_LIMIT, chimmyFreeTeams: CHIMMY_FREE_TEAMS, chimmyReports: [], chimmyPersonalities: [], teams: [] }
+): Promise<{ native: boolean; autopilotEntitled: boolean; draftAsMe: boolean; autoHandover: AutoHandoverRule | null; chimmyLimit: number; chimmyFreeTeams: number; chimmyReports: ChimmyReportEntry[]; chimmyPersonalities: ReadonlyArray<{ id: string; label: string }>; /** Dynasty, devy, C2C: Chimmy plays the long game there, not win-now. */ keepsRosters?: boolean; teams: InactiveManagerTeam[] }> {
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true, settings: true, userId: true, leagueType: true, isDynasty: true } })
+  if (!league || resolveWriteAuthority(league) !== 'NATIVE') return { native: false, autopilotEntitled: false, draftAsMe: false, autoHandover: null, chimmyLimit: CHIMMY_MANAGER_LIMIT, chimmyFreeTeams: CHIMMY_FREE_TEAMS, chimmyReports: [], chimmyPersonalities: [], teams: [] }
   const managed = readManagedLineups(league.settings)
   const health = await getLeagueManagerHealth(leagueId)
   const owners = await prisma.roster.findMany({ where: { leagueId }, select: { id: true, platformUserId: true } })
   const emptySeats = new Set(owners.filter((r) => !r.platformUserId || isSeatPlaceholderUserId(r.platformUserId)).map((r) => r.id))
+  const ownerSeats = new Set(owners.filter((r) => league.userId && r.platformUserId === league.userId).map((r) => r.id))
   const suggested = new Set(suggestInactiveTeams(health.rows, managed))
   return {
     native: true,
+    keepsRosters: isDynastyFamilyLeague(league),
     autopilotEntitled: await autopilotEntitled(league.userId),
     draftAsMe: settingsObject(league.settings)[DRAFT_AS_ME_SETTING] !== false,
     autoHandover: readAutoHandover(league.settings),
@@ -153,6 +160,7 @@ export async function readInactiveManagerView(
       managed: managed[r.rosterId] ?? null,
       suggested: suggested.has(r.rosterId),
       emptySeat: emptySeats.has(r.rosterId),
+      leagueOwnerTeam: ownerSeats.has(r.rosterId),
       chimmy: chimmyViewFor(r.rosterId, managed[r.rosterId]),
     })),
   }
@@ -187,9 +195,9 @@ export type SwitchResult = { ok: true; managed: boolean } | { ok: false; status:
 export async function setInactiveManagerMode(leagueId: string, userId: string, rosterId: unknown, on: unknown): Promise<SwitchResult> {
   if (!(await isElevatedCommissioner(leagueId, userId))) return { ok: false, status: 403, error: 'Forbidden' }
   if (typeof rosterId !== 'string' || !rosterId || typeof on !== 'boolean') return { ok: false, status: 400, error: 'Name a team and whether to turn it on.' }
-  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true, name: true } })
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true, settings: true, name: true } })
   if (!league) return { ok: false, status: 404, error: 'League not found' }
-  if (resolveWriteAuthority(league.platform) !== 'NATIVE') return { ok: false, status: 409, error: 'AllFantasy can only set lineups in leagues it runs.' }
+  if (resolveWriteAuthority(league) !== 'NATIVE') return { ok: false, status: 409, error: 'AllFantasy can only set lineups in leagues it runs.' }
   const roster = await prisma.roster.findFirst({ where: { id: rosterId, leagueId }, select: { id: true, platformUserId: true } })
   if (!roster) return { ok: false, status: 404, error: 'That team is not in this league.' }
 
@@ -235,9 +243,9 @@ export async function setInactiveManagerMode(leagueId: string, userId: string, r
  * turns on inactive manager mode for the team; turning it off leaves lineup management running, which
  * is free and is switched off on its own.
  */
-export async function setChimmyAutopilot(leagueId: string, userId: string, rosterId: unknown, style: unknown): Promise<SwitchResult & { style?: string | null }> {
+export async function setChimmyAutopilot(leagueId: string, userId: string, rosterId: unknown, style: unknown, opts?: { personality?: unknown }): Promise<SwitchResult & { style?: string | null }> {
   if (!(await isElevatedCommissioner(leagueId, userId))) return { ok: false, status: 403, error: 'Forbidden' }
-  return applyChimmyAutopilot(leagueId, userId, rosterId, style)
+  return applyChimmyAutopilot(leagueId, userId, rosterId, style, opts)
 }
 
 /**
@@ -256,9 +264,9 @@ export async function applyChimmyAutopilot(
   if (typeof rosterId !== 'string' || !rosterId) return { ok: false, status: 400, error: 'Name a team.' }
   const nextStyle = style === null ? null : isAutopilotStyle(style) ? style : style === undefined ? DEFAULT_AUTOPILOT_STYLE : undefined
   if (nextStyle === undefined) return { ok: false, status: 400, error: 'Choose a style: dynasty_owner, win_now or rebuild.' }
-  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true, userId: true } })
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true, settings: true, userId: true } })
   if (!league) return { ok: false, status: 404, error: 'League not found' }
-  if (resolveWriteAuthority(league.platform) !== 'NATIVE') return { ok: false, status: 409, error: 'Chimmy can only run teams in leagues AllFantasy runs.' }
+  if (resolveWriteAuthority(league) !== 'NATIVE') return { ok: false, status: 409, error: 'Chimmy can only run teams in leagues AllFantasy runs.' }
   // Without the plan Chimmy still runs one team for free (CHIMMY_FREE_TEAMS); the plan raises it to the
   // league limit. Which one is free is decided under the league lock below, with the limit.
   const teamLimit = await chimmyTeamLimitFor(league.userId)
@@ -287,8 +295,15 @@ export async function applyChimmyAutopilot(
     changed = true
     const base = entry ?? { since: now, byUserId: userId, ownerUserId: roster.platformUserId ?? null }
     // A personality already on the team is kept: a later style change or handover never swaps the manager.
-    const personality = entry?.autopilot?.personality ?? (isNpcDraftPersonalityId(opts?.personality) ? opts.personality : undefined)
-    return { ...current, [rosterId]: { ...base, autopilot: { style: nextStyle, since: entry?.autopilot?.since ?? now, byUserId: userId, ...(personality ? { personality } : {}), ...(entry?.autopilot?.trades ? { trades: entry.autopilot.trades } : {}) } } }
+    const personality = entry?.autopilot?.personality ?? resolvePersonalityChoice(opts?.personality) ?? undefined
+    const kept = entry?.autopilot
+    return { ...current, [rosterId]: { ...base, autopilot: {
+      style: nextStyle, since: kept?.since ?? now, byUserId: userId,
+      ...(personality ? { personality } : {}),
+      ...(kept?.trades ? { trades: kept.trades } : {}),
+      ...(typeof kept?.waivers === 'boolean' ? { waivers: kept.waivers } : {}),
+      ...(typeof kept?.lineups === 'boolean' ? { lineups: kept.lineups } : {}),
+    } } }
   })
   if (overFree) {
     return { ok: false, status: 402, error: `Chimmy runs ${CHIMMY_FREE_TEAMS} team for free. AF Pro or AF Supreme lets it run up to ${CHIMMY_MANAGER_LIMIT}.` }
@@ -321,9 +336,9 @@ export async function setAutoHandover(leagueId: string, userId: string, input: u
   if (!(await isElevatedCommissioner(leagueId, userId))) return { ok: false, status: 403, error: 'Forbidden' }
   const parsed = parseAutoHandover(input, userId)
   if (!parsed.ok) return { ok: false, status: 400, error: parsed.error }
-  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true, userId: true } })
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true, settings: true, userId: true } })
   if (!league) return { ok: false, status: 404, error: 'League not found' }
-  if (resolveWriteAuthority(league.platform) !== 'NATIVE') return { ok: false, status: 409, error: 'AllFantasy can only run teams in leagues it runs.' }
+  if (resolveWriteAuthority(league) !== 'NATIVE') return { ok: false, status: 409, error: 'AllFantasy can only run teams in leagues it runs.' }
   if (parsed.value?.to === 'autopilot' && !(await autopilotEntitled(league.userId))) {
     return { ok: false, status: 402, error: 'Handing teams to Chimmy autopilot is part of AF Pro and AF Supreme. Lineup management is free.' }
   }
@@ -357,7 +372,7 @@ export async function runAutoHandovers(opts?: { now?: Date; limit?: number; dead
     try {
       const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true, settings: true, userId: true, name: true } })
       const rule = readAutoHandover(league?.settings)
-      if (!league || !rule || resolveWriteAuthority(league.platform) !== 'NATIVE') continue
+      if (!league || !rule || resolveWriteAuthority(league) !== 'NATIVE') continue
       result.leagues += 1
       const rosters = await prisma.roster.findMany({ where: { leagueId }, select: { id: true, platformUserId: true, managerUserId: true, redraftRosterId: true } })
       /*
@@ -543,20 +558,59 @@ export const PERSONALITY_ACTION = 'chimmy_autopilot.personality'
 export async function setChimmyPersonality(leagueId: string, userId: string, rosterId: unknown, personality: unknown): Promise<{ ok: true; personality: string } | { ok: false; status: number; error: string }> {
   if (!(await isElevatedCommissioner(leagueId, userId))) return { ok: false, status: 403, error: 'Forbidden' }
   if (typeof rosterId !== 'string' || !rosterId) return { ok: false, status: 400, error: 'Name a team.' }
-  if (!isNpcDraftPersonalityId(personality)) return { ok: false, status: 400, error: 'Choose a manager style from the list.' }
+  const chosen = resolvePersonalityChoice(personality)
+  if (!chosen) return { ok: false, status: 400, error: 'Choose a manager style from the list, or Random.' }
+  personality = chosen
   let found = false
   let changed = false
   await updateManaged(leagueId, (current) => {
     const entry = current[rosterId]
     if (!entry?.autopilot) return null
     found = true
-    if (entry.autopilot.personality === personality) return null
+    if (entry.autopilot.personality === chosen) return null
     changed = true
-    return { ...current, [rosterId]: { ...entry, autopilot: { ...entry.autopilot, personality } } }
+    return { ...current, [rosterId]: { ...entry, autopilot: { ...entry.autopilot, personality: chosen } } }
   })
   if (!found) return { ok: false, status: 409, error: 'Chimmy is not running that team.' }
-  if (changed) await logAction({ leagueId, userId, actionType: PERSONALITY_ACTION, entityType: 'roster', entityId: rosterId, metadata: { rosterId, personality } })
-  return { ok: true, personality }
+  if (changed) await logAction({ leagueId, userId, actionType: PERSONALITY_ACTION, entityType: 'roster', entityId: rosterId, metadata: { rosterId, personality: chosen } })
+  return { ok: true, personality: chosen }
+}
+
+export const ACTIONS_ACTION = 'chimmy_autopilot.actions'
+
+/**
+ * Commissioner or co-commissioner: what a Chimmy team may do besides trades (owner, 2026-11-29: "the ability to
+ * toggle CI sending and receiving trades, making waiver moves, etc."). Trades keep their own three-way mode.
+ */
+export async function setChimmyActions(
+  leagueId: string,
+  userId: string,
+  rosterId: unknown,
+  actions: unknown,
+): Promise<{ ok: true; waivers: boolean; lineups: boolean } | { ok: false; status: number; error: string }> {
+  if (!(await isElevatedCommissioner(leagueId, userId))) return { ok: false, status: 403, error: 'Forbidden' }
+  if (typeof rosterId !== 'string' || !rosterId) return { ok: false, status: 400, error: 'Name a team.' }
+  const a = actions && typeof actions === 'object' ? (actions as Record<string, unknown>) : null
+  const patch: { waivers?: boolean; lineups?: boolean } = {}
+  if (typeof a?.waivers === 'boolean') patch.waivers = a.waivers
+  if (typeof a?.lineups === 'boolean') patch.lineups = a.lineups
+  if (Object.keys(patch).length === 0) return { ok: false, status: 400, error: 'Say whether Chimmy makes waiver moves or sets lineups.' }
+  let found = false
+  let changed = false
+  let result = { waivers: true, lineups: true }
+  await updateManaged(leagueId, (current) => {
+    const entry = current[rosterId]
+    if (!entry?.autopilot) return null
+    found = true
+    const next = { ...entry, autopilot: { ...entry.autopilot, ...patch } }
+    result = { waivers: autopilotMakesWaiverMoves(next), lineups: managedSetsLineups(next) }
+    if (result.waivers === autopilotMakesWaiverMoves(entry) && result.lineups === managedSetsLineups(entry)) return null
+    changed = true
+    return { ...current, [rosterId]: next }
+  })
+  if (!found) return { ok: false, status: 409, error: 'Chimmy is not running that team.' }
+  if (changed) await logAction({ leagueId, userId, actionType: ACTIONS_ACTION, entityType: 'roster', entityId: rosterId, metadata: { rosterId, ...patch } })
+  return { ok: true, ...result }
 }
 
 export const NEW_OWNER_ENDED_ACTION = 'inactive_manager_mode.ended_new_owner'
@@ -690,6 +744,17 @@ export type InactiveLineupRunResult = {
 }
 
 const DEFAULT_LEAGUE_LIMIT = 20
+
+/**
+ * Which managed leagues this run takes. It was the first 20 by id, every hour: once more than 20 leagues had ever
+ * handed a team to Chimmy (finished ones count), every later league never got a lineup set or a claim made. Each
+ * hour now starts one window further along and wraps, so every league is reached.
+ */
+export function leaguesForThisRun<T>(all: T[], limit: number, now: number = Date.now()): T[] {
+  if (all.length <= limit) return all
+  const start = (Math.floor(now / 3_600_000) * limit) % all.length
+  return [...all.slice(start), ...all.slice(0, start)].slice(0, limit)
+}
 /** A Survivor forced-bench player's projection for Chimmy's lineup: below any real one. */
 const FORCED_BENCH_PROJECTION = -1_000_000
 
@@ -702,10 +767,13 @@ export async function runInactiveManagerLineups(opts?: { limit?: number; deadlin
   const deadline = opts?.deadline ?? Date.now() + 25_000
   const result: InactiveLineupRunResult = { leagues: 0, teams: 0, set: 0, unchanged: 0, skipped: {}, failures: [] }
   const skip = (reason: string) => (result.skipped[reason] = (result.skipped[reason] ?? 0) + 1)
-  const ids = await prisma.$queryRaw<Array<{ id: string }>>`
-    SELECT id FROM leagues
-    WHERE settings ? ${AF_MANAGED_LINEUPS_KEY} AND settings -> ${AF_MANAGED_LINEUPS_KEY} <> '{}'::jsonb
-    ORDER BY id LIMIT ${Math.max(1, Math.min(opts?.limit ?? DEFAULT_LEAGUE_LIMIT, 100))}`
+  const ids = leaguesForThisRun(
+    await prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM leagues
+      WHERE settings ? ${AF_MANAGED_LINEUPS_KEY} AND settings -> ${AF_MANAGED_LINEUPS_KEY} <> '{}'::jsonb
+      ORDER BY id`,
+    Math.max(1, Math.min(opts?.limit ?? DEFAULT_LEAGUE_LIMIT, 100)),
+  )
 
   for (const { id: leagueId } of ids) {
     if (Date.now() >= deadline) break
@@ -720,12 +788,20 @@ export async function runInactiveManagerLineups(opts?: { limit?: number; deadlin
       }))
       for (const _ of endedForNewOwner) skip('new_owner')
       const managedEntries = readManagedLineups(league.settings)
-      const managed = Object.keys(managedEntries).filter((id) => !endedForNewOwner.has(id))
+      const managed = Object.keys(managedEntries).filter((id) => {
+        if (endedForNewOwner.has(id)) return false
+        // The commissioner switched lineups off for this Chimmy team (step 4c): leave its lineup alone.
+        if (!managedSetsLineups(managedEntries[id])) {
+          skip('lineups_off')
+          return false
+        }
+        return true
+      })
       const status = String(league.status ?? league.lifecycleState ?? '').toLowerCase()
       const week = leagueWeekFromSettings(league.settings)
       const season = league.season
       const reason =
-        resolveWriteAuthority(league.platform) !== 'NATIVE'
+        resolveWriteAuthority(league) !== 'NATIVE'
           ? 'not_native'
           : league.bestBallMode || automaticLineup(league.leagueType, league.settings)
             ? 'automatic_lineups'
@@ -843,14 +919,39 @@ export type AutopilotWaiverRunResult = {
  * already has a claim pending on a player does not claim him again. A league whose owner no longer
  * holds AF Commissioner is skipped, not switched off: the commissioner decides that.
  */
+/** A board league's per-game rates for the waiver planner, or null when the league is not on a board. */
+async function loadBoardRates(leagueId: string): Promise<{ learn: (ids: string[]) => Promise<void>; rate: (id: string) => number | null } | null> {
+  const { loadLeagueValueBoard } = await import('@/lib/sport-values/leagueValueBoard')
+  const { indexBoard } = await import('@/lib/decision-os/trade/sportPointsValue')
+  const { boardRateFor } = await import('./chimmyBoardValue')
+  const { loadRosterIdentities } = await import('./chimmyBoardPricing')
+  const board = await loadLeagueValueBoard(leagueId).catch(() => null)
+  if (board?.kind !== 'ok') return null
+  const index = indexBoard(board.ctx.board)
+  // An NHL TheSportsDB id is read as the same player's Rolling Insights number (our own tables, no vendor call).
+  const alias = new Map<string, string>()
+  return {
+    learn: async (ids) => {
+      const tsdb = [...new Set(ids.filter((id) => id.startsWith('tsdb_') && !alias.has(id)))]
+      if (tsdb.length === 0) return
+      const found = await loadRosterIdentities(board.ctx.sport, tsdb).catch(() => new Map<string, { alias?: string | null }>())
+      for (const [id, i] of found) if (i.alias) alias.set(id, i.alias)
+    },
+    rate: (id) => boardRateFor(board.ctx, index, [id, alias.get(id)]),
+  }
+}
+
 export async function runAutopilotWaivers(opts?: { limit?: number; deadline?: number }): Promise<AutopilotWaiverRunResult> {
   const deadline = opts?.deadline ?? Date.now() + 25_000
   const result: AutopilotWaiverRunResult = { leagues: 0, teams: 0, claims: 0, skipped: {}, failures: [] }
   const skip = (reason: string, n = 1) => (result.skipped[reason] = (result.skipped[reason] ?? 0) + n)
-  const ids = await prisma.$queryRaw<Array<{ id: string }>>`
-    SELECT id FROM leagues
-    WHERE settings ? ${AF_MANAGED_LINEUPS_KEY} AND settings -> ${AF_MANAGED_LINEUPS_KEY} <> '{}'::jsonb
-    ORDER BY id LIMIT ${Math.max(1, Math.min(opts?.limit ?? DEFAULT_LEAGUE_LIMIT, 100))}`
+  const ids = leaguesForThisRun(
+    await prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM leagues
+      WHERE settings ? ${AF_MANAGED_LINEUPS_KEY} AND settings -> ${AF_MANAGED_LINEUPS_KEY} <> '{}'::jsonb
+      ORDER BY id`,
+    Math.max(1, Math.min(opts?.limit ?? DEFAULT_LEAGUE_LIMIT, 100)),
+  )
 
   const { planAutopilotWaivers, planUpgradePickup, autopilotFaabBid, UPGRADE_SLOT } = await import('./autopilotWaivers')
   const { getEffectiveLeagueWaiverSettings } = await import('@/lib/waiver-wire/settings-service')
@@ -872,7 +973,10 @@ export async function runAutopilotWaivers(opts?: { limit?: number; deadline?: nu
         return [] as string[]
       }))
         : new Set<string>()
-      const running = autopilotRosterIds(managed).filter((id) => !endedForNewOwner.has(id))
+      const onAutopilot = autopilotRosterIds(managed).filter((id) => !endedForNewOwner.has(id))
+      // The commissioner switched waiver moves off for this Chimmy team (step 4c).
+      const running = onAutopilot.filter((id) => autopilotMakesWaiverMoves(managed[id]))
+      if (running.length < onAutopilot.length) skip('waivers_off', onAutopilot.length - running.length)
       if (running.length === 0) continue
       // Without the plan only the free team runs; a league that lost its plan keeps its first team.
       const entitled = await autopilotEntitled(league.userId)
@@ -883,7 +987,7 @@ export async function runAutopilotWaivers(opts?: { limit?: number; deadline?: nu
       result.leagues += 1
       const status = String(league.status ?? league.lifecycleState ?? '').toLowerCase()
       const reason =
-        resolveWriteAuthority(league.platform) !== 'NATIVE'
+        resolveWriteAuthority(league) !== 'NATIVE'
           ? 'not_native'
           : !['active', 'in_season'].includes(status)
             ? 'not_in_season'
@@ -899,7 +1003,15 @@ export async function runAutopilotWaivers(opts?: { limit?: number; deadline?: nu
       const slots = resolveLineupStarterSlots(league as never, template)
       const benchCapacity = template ? template.slots.reduce((sum, s) => sum + (s.benchCount ?? 0), 0) || null : null
       const pool = (await getNormalizedPlayerData({ surface: 'waivers', leagueId, limit: 300 })).map(serializeUnifiedPlayerForApi)
-      const freeAgents = pool.map((p) => ({ id: p.id, position: p.position, projectedPoints: p.projectedPoints, injuryStatus: p.injuryStatus, yearsExp: p.product?.yearsExp ?? null }))
+      /*
+       * NBA, college basketball, NHL (every board sport): a player's number is his rate per game on the
+       * league's value board — the board the trade grade prices on — pulled toward the best free agent when
+       * his sample is thin, and 0 when he has no games to price. One unit for the whole wire and roster.
+       */
+      const board = await loadBoardRates(leagueId)
+      await board?.learn(pool.map((p) => p.id))
+      const rate = (p: { id: string; projectedPoints: number | null }) => (board ? board.rate(p.id) ?? 0 : p.projectedPoints)
+      const freeAgents = pool.map((p) => ({ id: p.id, position: p.position, projectedPoints: rate(p), injuryStatus: p.injuryStatus, yearsExp: p.product?.yearsExp ?? null }))
       const playerNames = new Map(pool.map((p) => [p.id, p.name]))
       const waiverSettings = await getEffectiveLeagueWaiverSettings(leagueId)
 
@@ -926,9 +1038,10 @@ export async function runAutopilotWaivers(opts?: { limit?: number; deadline?: nu
           }
           const lists = buildLineupListsFromPlayerData(roster.playerData, slots.length)
           const rows = await getNormalizedPlayerData({ surface: 'roster', leagueId, userId: roster.platformUserId, limit: 200 })
+          await board?.learn(rows.map(serializeUnifiedPlayerForApi).map((p) => p.id))
           const players: Record<string, { id: string; position: string | null; projectedPoints: number | null; injuryStatus: string | null; yearsExp: number | null }> = {}
           for (const p of rows.map(serializeUnifiedPlayerForApi)) {
-            players[p.id] = { id: p.id, position: p.position, projectedPoints: p.projectedPoints, injuryStatus: p.injuryStatus, yearsExp: p.product?.yearsExp ?? null }
+            players[p.id] = { id: p.id, position: p.position, projectedPoints: rate(p), injuryStatus: p.injuryStatus, yearsExp: p.product?.yearsExp ?? null }
             playerNames.set(p.id, p.name)
           }
           const pending = ((await getClaimsByRoster(rosterId, 'pending')) as Array<{ addPlayerId: string }>).map((c) => String(c.addPlayerId))

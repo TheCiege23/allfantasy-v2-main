@@ -145,7 +145,7 @@ describe('<MyTeam /> — the top', () => {
   it('says both projections and the win chance once, opening Matchup', () => {
     const { container } = render(<MyTeam data={data()} />)
     const chip = container.querySelector('[data-chip=projected]')!
-    expect(chip.querySelector('b')?.textContent).toBe('187.6 vs 232.6')
+    expect(chip.querySelector('b')?.textContent).toBe('187.6\u00a0vs\u00a0232.6') // non-breaking: one line on a phone (2026-12-02)
     expect(chip.querySelector('span')?.textContent).toBe('Projected · 9% to win')
     expect(chip.getAttribute('href')).toBe('/core/matchup?league=l1')
     expect(container.querySelector('.af-mt-matchup')).toBeNull()

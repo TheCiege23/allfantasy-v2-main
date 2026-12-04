@@ -38,8 +38,10 @@ interface ActivityScoreInput {
   /** Managers still playing, over total. Drives the base — see below. */
   activeManagers: number
   numTeams: number
-  totalTrades: number
-  totalWaiverClaims: number
+  /** Null when the league does not allow trades (a Guilly league's default): the term is left out, not scored 0. */
+  totalTrades: number | null
+  /** Null when the league has no waivers or free agency (Classic Best Ball): left out, not scored 0. */
+  totalWaiverClaims: number | null
   /** Null when the caller has no chat signal at all. NOT the same as 0. */
   chatMessageCount?: number | null
   /** 0–1. Null when the caller has no lineup signal at all. NOT the same as 0. */
@@ -67,11 +69,15 @@ export function computeActivityScore(input: ActivityScoreInput): number {
   let earned = W_BASE * activeShare
   let available = W_BASE
 
-  earned += Math.min(W_TRADES, (input.totalTrades / teams) * 6)
-  available += W_TRADES
+  if (input.totalTrades != null) {
+    earned += Math.min(W_TRADES, (input.totalTrades / teams) * 6)
+    available += W_TRADES
+  }
 
-  earned += Math.min(W_CLAIMS, (input.totalWaiverClaims / teams) * 2.5)
-  available += W_CLAIMS
+  if (input.totalWaiverClaims != null) {
+    earned += Math.min(W_CLAIMS, (input.totalWaiverClaims / teams) * 2.5)
+    available += W_CLAIMS
+  }
 
   if (input.chatMessageCount != null) {
     earned += Math.min(W_CHAT, input.chatMessageCount * 0.3)
@@ -83,7 +89,7 @@ export function computeActivityScore(input: ActivityScoreInput): number {
     available += W_LINEUP
   }
 
-  // Normalise to the achievable maximum. `available` can never be 0 — the base and the two
-  // transaction terms are unconditional — so this cannot divide by zero.
+  // Normalise to the achievable maximum. `available` can never be 0 — the base is unconditional —
+  // so this cannot divide by zero.
   return clamp(Math.round((earned / available) * 100), 0, 100)
 }

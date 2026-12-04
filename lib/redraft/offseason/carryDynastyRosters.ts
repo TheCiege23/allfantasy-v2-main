@@ -40,8 +40,33 @@ export async function carryDynastyRostersForward(
   outgoingSeasonId: string,
   incomingSeasonId: string,
 ): Promise<DynastyCarryoverResult> {
+  /*
+   * 🛑 TWO PASSES AT ONCE COPIED EVERY PLAYER TWICE. The idempotence above holds only one pass at a
+   * time: both read the incoming season before either wrote, both saw it empty, and both created a
+   * row per player. The hourly roller (`openRookieDraftsOnCalendar`) and the commissioner's "create
+   * next draft" button can run together. Same shape as the redraft finalization duplicates (d830c188):
+   * the read and the writes now run in one transaction holding a lock on the INCOMING season, so the
+   * second pass waits, then reads what the first wrote and copies nothing.
+   */
+  return prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('dynasty-carry'), hashtext(${incomingSeasonId}))`
+      return carryInTransaction(tx, leagueId, outgoingSeasonId, incomingSeasonId)
+    },
+    { timeout: 120_000, maxWait: 30_000 },
+  )
+}
+
+type CarryDb = Pick<typeof prisma, 'redraftRoster' | 'redraftRosterPlayer'>
+
+async function carryInTransaction(
+  db: CarryDb,
+  leagueId: string,
+  outgoingSeasonId: string,
+  incomingSeasonId: string,
+): Promise<DynastyCarryoverResult> {
   const [outgoing, incoming] = await Promise.all([
-    prisma.redraftRoster.findMany({
+    db.redraftRoster.findMany({
       where: { leagueId, seasonId: outgoingSeasonId },
       select: {
         id: true,
@@ -62,7 +87,7 @@ export async function carryDynastyRostersForward(
         },
       },
     }),
-    prisma.redraftRoster.findMany({
+    db.redraftRoster.findMany({
       where: { leagueId, seasonId: incomingSeasonId },
       // Dropped rows too: a player dropped in the offseason must not be carried back (see above).
       select: { id: true, ownerId: true, players: { select: { playerId: true } } },
@@ -90,7 +115,7 @@ export async function carryDynastyRostersForward(
         result.playersAlreadyPresent += 1
         continue
       }
-      await prisma.redraftRosterPlayer.create({
+      await db.redraftRosterPlayer.create({
         data: {
           rosterId: to.id,
           playerId: p.playerId,

@@ -15,7 +15,9 @@
  *     grading on it would be confident and wrong.
  *   - A position with no free agent above the sample bar has no replacement level, so the deal is not
  *     graded — a zero would price that position at full points against every other one.
- *   - Draft picks and FAAB have no price on a points-over-replacement scale. Both refuse.
+ *   - FAAB is priced (`./boardFaabValue.ts`, 2026-12-02): the NFL rule on this board's unit. A pick in THIS
+ *     season's draft, before the season starts, is worth the player the board expects at that slot; in a
+ *     keeper league so is a later draft's, discounted a season. A later pick where rosters reset still refuses.
  *
  * ⚠ DOUBLE- AND TRIPLE-DOUBLE BONUSES ARE NOT PROJECTED. The stat normalizer derives them from ONE
  * game's line. Applied to a season AVERAGE, a 12-point, 10-rebound player would collect a double-double
@@ -35,6 +37,9 @@ import { gradeTrade, type TradeGradeLine, type TradeGradeView } from './tradeGra
 import type { TradeAssetInput } from '@/lib/trade-value-console/types'
 import { playerNamesAgree } from '@/lib/player-identity/externalIdNamespace'
 import { PRIOR_SEASON_APPEARANCES as SOCCER_PRIOR_APPEARANCES } from './soccerBoard'
+import { FULL_SEASON_TEAM_GAMES, KEEPER_OPTION_BASIS, KEEPER_OPTION_SHARE, keeperCostChart, keeperOptionValue, type KeeperCost } from './sportPointsKeeper'
+import { boardFaabBasis, boardFaabValue, faabLineName, type LeagueFaab } from './boardFaabValue'
+import { roundCostOnChart } from '@/lib/keeper/roundCostOnChart'
 
 /** Sports this grade covers. Soccer's board comes from its match rows, not projections (`./soccerBoard.ts`). */
 export type PointsGradedSport = 'NBA' | 'NCAAB' | 'NHL' | 'MLB' | 'SOCCER'
@@ -139,12 +144,80 @@ export type SportPointsContext = {
   publishedSoccerPoints?: boolean
   /** Only this provider’s alias may resolve an explicit roster ID. */
   rosterProvider?: string
+  /** The league's FAAB budget and balances (`./leagueFaabBalances.ts`). Absent: FAAB prices on the standard $100 budget. */
+  faab?: LeagueFaab | null
 }
 
 const SPORT_PICKS_REASON = (sport: PointsGradedSport) =>
   `Draft picks have no ${SPORT_LABEL[sport]} price yet, so a deal carrying one is not graded.`
-export const SPORT_FAAB_REASON =
-  'FAAB has no price on the over-replacement scale this sport is graded on, so a deal carrying it is not graded.'
+
+/** The best board player's full-season value over replacement: what a whole FAAB budget is measured against. */
+export function boardTopSeasonValue(
+  ctx: Pick<SportPointsContext, 'board' | 'replacementByPosition'>,
+  fullSeasonGames: number,
+): number {
+  let top = 0
+  for (const p of ctx.board) {
+    if (!meetsSampleBar(p)) continue
+    const replacement = ctx.replacementByPosition.get(p.position.trim().toUpperCase())
+    if (replacement) top = Math.max(top, (p.perGame - replacement.perGame) * fullSeasonGames)
+  }
+  return top
+}
+
+/** FAAB on this board, by the NFL rule (`./boardFaabValue.ts`). `fullSeasonGames` is the sport's regular season. */
+export function sportFaabValue(
+  amount: number,
+  ctx: Pick<SportPointsContext, 'board' | 'replacementByPosition' | 'window' | 'faab'>,
+  fullSeasonGames: number,
+): number {
+  return boardFaabValue({
+    amount,
+    faab: ctx.faab ?? null,
+    topSeasonValue: boardTopSeasonValue(ctx, fullSeasonGames),
+    gamesRemaining: ctx.window.gamesRemaining,
+    fullSeasonGames,
+  })
+}
+
+type PickInput = Extract<TradeAssetInput, { kind: 'pick' }>
+
+/**
+ * A draft pick on a ONE-season board (2026-12-02): worth the full-season value of the player the board
+ * ranks at that slot (the exact overall when the pick carries it, otherwise the middle of its round, the
+ * keeper-cost rule `roundCostOnChart`).
+ *   - this season's draft, season not started   that value for the games left
+ *   - this season's draft, season under way     refused: the pick is a player now
+ *   - a later draft, keeper league              that value at 85% a season (the keeper option's own discount)
+ *   - a later draft, rosters reset              refused: nothing carries into it
+ */
+export function seasonPickValue(args: {
+  pick: PickInput
+  ctx: Pick<SportPointsContext, 'sport' | 'teams' | 'window'>
+  chart: readonly number[]
+  keeper: boolean
+}): { ok: true; value: number } | { ok: false; reason: string } {
+  const { pick, ctx } = args
+  const full = FULL_SEASON_TEAM_GAMES[ctx.sport]
+  if (!Number.isInteger(pick.year) || !Number.isInteger(pick.round)) {
+    return { ok: false, reason: 'A draft pick in this deal has no season or round on file, so this deal is not graded.' }
+  }
+  const years = pick.year - ctx.window.season
+  const started = ctx.window.gamesRemaining < full && ctx.window.scheduleKnown !== false
+  if (years < 0 || (years === 0 && started)) {
+    return { ok: false, reason: `The ${pick.year} draft has already been held, so that pick is a player now. Trade the player drafted with it. This deal is not graded as it stands.` }
+  }
+  if (years > 0 && !args.keeper) return { ok: false, reason: SPORT_PICKS_REASON(ctx.sport) }
+  const at = pick.overall != null && Number.isInteger(pick.overall) && pick.overall >= 1
+    ? args.chart[pick.overall - 1] ?? 0
+    : roundCostOnChart(pick.round, ctx.teams, args.chart) ?? (pick.round >= 1 ? 0 : null)
+  if (at == null) return { ok: false, reason: `The ${pick.year} round ${pick.round} pick cannot be placed on this league’s board, so this deal is not graded.` }
+  const share = years === 0 ? Math.min(1, Math.max(0, ctx.window.gamesRemaining) / full) : KEEPER_OPTION_SHARE ** years
+  return { ok: true, value: Math.max(0, at) * share }
+}
+
+export const SEASON_PICK_BASIS =
+  ' A draft pick is worth the full-season points over replacement of the player this board ranks at that pick (the middle of its round when the slot is not set); a later draft counts at 85% a season.'
 
 const round1 = (n: number) => Math.round(n * 10) / 10
 
@@ -302,6 +375,23 @@ export function isFantraxCampusProjectionLeague(
 }
 
 /**
+ * 🛑 AN NBA DEVY LEAGUE IS GRADED AS AN NBA DYNASTY LEAGUE (owner, 2026-11-28). A devy league keeps its pros
+ * for years exactly as a dynasty league does, so the five-season grade (`./sportDynastyValue.ts`) is the right
+ * one for its pro players and picks. Its college prospects (`espn:ncaab:<id>`) price ONLY through a verified
+ * pre-draft NBA rank for the next draft, on the same rookie pick curve as the league's own picks
+ * (`nbaProspectValue`); every other prospect withholds the deal.
+ *
+ * ⚠ NOT A MEASURED DEVY OPTION. Football's devy price is P(drafted | recruiting) × E[board value | drafted],
+ * both measured (`lib/devy/devyOptionValue.ts`). Basketball has neither input on file — no NCAAB recruiting
+ * ratings, one NBA draft class captured — so no P(drafted) is applied here: a ranked prospect is priced as
+ * the pick his rank implies. `contracts/cbbd/GAPS.md` B-02 names the missing data. Only NBA: NHL, MLB and
+ * soccer devy have no prospect evidence wired at all, and college basketball devy is not a concept.
+ */
+export function isNbaDevyLeague(leagueType: string | null | undefined, sport: string | null | undefined): boolean {
+  return String(sport ?? '').trim().toUpperCase() === 'NBA' && String(leagueType ?? '').trim().toLowerCase() === 'devy'
+}
+
+/**
  * Why a league that keeps players past this season is not graded here. This grade counts THIS season
  * only; in a dynasty or keeper league that ignores every season after it — young players most of all —
  * and no model prices those seasons for this sport yet. The supported pro dynasty leagues use
@@ -309,10 +399,26 @@ export function isFantraxCampusProjectionLeague(
  */
 export function multiSeasonFormatReason(leagueType: string | null | undefined, sport: PointsGradedSport): string | null {
   const t = String(leagueType ?? '').trim().toLowerCase()
-  const kept = t.includes('dynasty') || t === 'keeper' || t === 'devy' || t === 'c2c' || t === 'salary_cap'
-  if (!kept) return null
-  if (t.includes('dynasty') && (sport === 'NBA' || sport === 'NHL' || sport === 'MLB' || sport === 'SOCCER' || sport === 'NCAAB')) return null
+  // A KEEPER league is graded since 2026-11-30: this season plus a one-season keeper option (`./sportPointsKeeper.ts`).
+  // DEVY and C2C in every points sport since 2026-12-02 (`isProspectLeagueType`): the five-season grade.
+  if (t !== 'salary_cap') return null
   return `This is a ${t.replace('_', ' ')} league, and ${SPORT_LABEL[sport]} grades so far count this season only — that would ignore every season after it, young players most of all. This deal is not graded.`
+}
+
+/**
+ * 🛑 DEVY AND CAMPUS-TO-CANTON ARE GRADED LIKE DYNASTY IN EVERY POINTS SPORT (owner, 2026-12-02: "this needs to
+ * exist for native and imported leagues"). Before this only NBA devy and native NBA C2C were; NHL, MLB, college
+ * basketball, soccer and imported NBA C2C refused every deal as "this season only".
+ *
+ * Both formats keep their pros for years, so the five-season grade (`./sportDynastyValue.ts`) is the right one
+ * for the pros and the picks. A held prospect is priced the way that grade already prices one — as an option on
+ * the pro board, the rookie pick his evidence implies: his slot in this league's own rookie draft, his rank among
+ * verified prospects (ADP), or a verified pre-draft rank. That puts him on the same scale as the pros beside him.
+ * A prospect with none of that on file still withholds the deal: he is never counted as worthless.
+ */
+export function isProspectLeagueType(leagueType: string | null | undefined): boolean {
+  const t = String(leagueType ?? '').trim().toLowerCase()
+  return t === 'devy' || t === 'c2c'
 }
 
 export function meetsSampleBar(p: Pick<BoardPlayer, 'sampleGames' | 'sampleBar'>): boolean {
@@ -439,7 +545,7 @@ export function replacementFromLineups(
   return out
 }
 
-type Priced = { name: string; value: number }
+type Priced = { name: string; value: number; kind?: 'pick' | 'faab' }
 
 /** One player's price on the board, or why not — what a value lookup and the trade grade both read. */
 type BoardPlayerPrice =
@@ -491,21 +597,40 @@ export function priceBoardPlayer(
   }
 }
 
+/** A keeper league's costs, and the board's full-season chart they are priced on (`./sportPointsKeeper.ts`). */
+type KeeperPricing = { costs: ReadonlyMap<string, KeeperCost>; chart: readonly number[] }
+
 function priceSide(
   assets: readonly TradeAssetInput[],
   ctx: SportPointsContext,
   index: ReadonlyMap<string, BoardPlayer>,
+  keeper?: KeeperPricing,
 ): { priced: Priced[] } | { withheld: string; valuationGap?: 'unresolved_player' | 'missing_projections' } {
   const priced: Priced[] = []
+  let chart: readonly number[] | undefined
   for (const asset of assets) {
-    if (asset.kind === 'pick') return { withheld: SPORT_PICKS_REASON(ctx.sport) }
-    if (asset.kind === 'faab') return { withheld: SPORT_FAAB_REASON }
+    if (asset.kind === 'pick') {
+      const pick = seasonPickValue({ pick: asset, ctx, chart: (chart ??= keeper?.chart ?? keeperCostChart(ctx)), keeper: Boolean(keeper) })
+      if (!pick.ok) return { withheld: pick.reason }
+      priced.push({ name: asset.label ?? `${asset.year} round ${asset.round} pick`, value: pick.value, kind: 'pick' })
+      continue
+    }
+    if (asset.kind === 'faab') {
+      priced.push({ name: faabLineName(asset.amount), value: sportFaabValue(asset.amount, ctx, FULL_SEASON_TEAM_GAMES[ctx.sport]), kind: 'faab' })
+      continue
+    }
     const price = priceBoardPlayer(asset, ctx, index)
     if (!price.ok) {
       const reason = price.reason.replace(/ — values start at /, ' — grades start at ')
       return { withheld: `${reason} This deal is not graded.`, ...(price.valuationGap ? { valuationGap: price.valuationGap } : {}) }
     }
-    priced.push({ name: price.player.name, value: price.value })
+    let value = price.value
+    if (keeper) {
+      const option = keeperOptionValue({ asset, player: price.player, replacementPerGame: price.replacementPerGame, ctx, costs: keeper.costs, chart: keeper.chart })
+      if (!option.ok) return { withheld: `${option.reason} This deal is not graded.` }
+      value += option.value
+    }
+    priced.push({ name: price.player.name, value })
   }
   return { priced }
 }
@@ -519,16 +644,23 @@ export function gradeSportPointsDeal(args: {
   give: readonly TradeAssetInput[]
   get: readonly TradeAssetInput[]
   ctx: SportPointsContext
+  /** A keeper league's costs on file: each player's value gains the one-season keeper option. */
+  keeperCosts?: ReadonlyMap<string, KeeperCost>
 }): TradeGradeView {
   const { ctx } = args
-  const basis = sportPointsBasis(ctx)
+  const keeper: KeeperPricing | undefined = args.keeperCosts ? { costs: args.keeperCosts, chart: keeperCostChart(ctx) } : undefined
+  const all = [...args.give, ...args.get]
+  const basis =
+    (keeper ? `${sportPointsBasis(ctx)}${KEEPER_OPTION_BASIS}` : sportPointsBasis(ctx)) +
+    (all.some((a) => a.kind === 'pick') ? SEASON_PICK_BASIS : '') +
+    (all.some((a) => a.kind === 'faab') ? boardFaabBasis(ctx.faab) : '')
   if (ctx.window.gamesRemaining <= 0) {
     return { graded: false, reason: `The ${ctx.window.seasonLabel} ${SPORT_LABEL[ctx.sport]} regular season has no games left to play, so there is nothing to grade this deal on.`, basis }
   }
   const index = indexBoard(ctx.board)
-  const give = priceSide(args.give, ctx, index)
+  const give = priceSide(args.give, ctx, index, keeper)
   if ('withheld' in give) return { graded: false, reason: give.withheld, basis, ...(give.valuationGap ? { valuationGap: give.valuationGap } : {}) }
-  const get = priceSide(args.get, ctx, index)
+  const get = priceSide(args.get, ctx, index, keeper)
   if ('withheld' in get) return { graded: false, reason: get.withheld, basis, ...(get.valuationGap ? { valuationGap: get.valuationGap } : {}) }
 
   const giveTotal = give.priced.reduce((s, p) => s + p.value, 0)
@@ -542,10 +674,18 @@ export function gradeSportPointsDeal(args: {
     }
   }
   const source = `${ctx.sport.toLowerCase()}-${ctx.valueKind === 'categories' ? 'category' : 'points'}-vorp`
-  const lines: TradeGradeLine[] = [
-    ...give.priced.map((p) => ({ side: 'give' as const, name: p.name, marketValue: round1(p.value), leagueValue: round1(p.value), source, valueSource: 'sport_projection' as const, valueAsOf: null })),
-    ...get.priced.map((p) => ({ side: 'get' as const, name: p.name, marketValue: round1(p.value), leagueValue: round1(p.value), source, valueSource: 'sport_projection' as const, valueAsOf: null })),
-  ]
+  const line = (side: 'give' | 'get') => (p: Priced): TradeGradeLine => ({
+    side,
+    // Only on a pick or FAAB line: the package review reads a deal only when EVERY line names its kind.
+    ...(p.kind ? { assetKind: p.kind } : {}),
+    name: p.name,
+    marketValue: round1(p.value),
+    leagueValue: round1(p.value),
+    source,
+    valueSource: p.kind === 'faab' ? 'faab_formula' : p.kind === 'pick' ? 'pick_curve' : 'sport_projection',
+    valueAsOf: null,
+  })
+  const lines: TradeGradeLine[] = [...give.priced.map(line('give')), ...get.priced.map(line('get'))]
   /*
    * A side worth nothing over replacement is a real answer ("every player here is replaceable"), not a
    * missing one; a hundredth of a point keeps it gradable without moving a displayed number — the same

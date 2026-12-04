@@ -56,7 +56,8 @@ function formatWaiverHours(league: League): string {
 function formatClearWaivers(league: League): string {
   const tz = league.timezone?.replace(/_/g, ' ') ?? 'League timezone'
   const t = league.waiverProcessTime ?? '02:00'
-  return `${league.waiverClearAfterGames ? 'After games clear — next run' : 'Scheduled run'} (${t}, ${tz})`
+  // Waivers always clear at the scheduled run; `waiverClearAfterGames` is read by no waiver code (2026-11-29).
+  return `Scheduled run (${t}, ${tz})`
 }
 
 function formatWaiverScheduleJson(raw: unknown, timezone: string | null): string {

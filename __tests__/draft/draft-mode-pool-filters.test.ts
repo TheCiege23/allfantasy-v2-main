@@ -58,9 +58,11 @@ describe('applyDraftModePoolFilters', () => {
     ])
   })
 
-  it('rookies only keeps the full pool when nothing is flagged a rookie, rather than an empty board', () => {
+  // Owner 2026-11-30: rookies only means rookies only. With no rookie data and no age rule for the
+  // sport, nobody is eligible: an empty board, never the full pool (lib/draft-room/dynastyRookieRule.ts).
+  it('rookies only shows nobody when nothing is flagged a rookie, rather than the full pool', () => {
     const unflagged = pool.map((e) => ({ ...e, isRookie: undefined }))
-    expect(applyDraftModePoolFilters(unflagged, { playerPool: 'rookies_only' }, [])).toHaveLength(5)
+    expect(applyDraftModePoolFilters(unflagged, { playerPool: 'rookies_only' }, [])).toHaveLength(0)
   })
 
   it('reports whether a rookies-only filter was applied, fell back, or was not requested', () => {
@@ -69,24 +71,19 @@ describe('applyDraftModePoolFilters', () => {
     expect(applied.rookieFilterState).toBe('applied')
     expect(names(applied.entries)).toEqual(['Rookie One', 'Rostered Rookie'])
 
-    // The fallback keeps the full board — unchanged — and says so.
-    const fallback = applyDraftModePoolFiltersWithState(unflagged, { playerPool: 'ROOKIES_ONLY' }, [])
-    expect(fallback.rookieFilterState).toBe('fallback_no_rookie_data')
-    expect(fallback.entries).toHaveLength(5)
-    // Explicit `false` flags are not rookie data either.
-    expect(applyDraftModePoolFiltersWithState(pool.filter((e) => e.isRookie === false), { playerPool: 'rookies_only' }, []).rookieFilterState).toBe('fallback_no_rookie_data')
+    // No rookie data no longer falls back to the full board: the strict board is empty.
+    const strict = applyDraftModePoolFiltersWithState(unflagged, { playerPool: 'ROOKIES_ONLY' }, [])
+    expect([strict.rookieFilterState, strict.entries.length, strict.strictRookieBoard]).toEqual(['applied', 0, true])
 
     for (const session of [{ playerPool: 'all' }, { playerPool: 'veterans_only' }, { playerPool: null }, null]) {
       expect(applyDraftModePoolFiltersWithState(unflagged, session, []).rookieFilterState).toBe('not_requested')
     }
   })
 
-  it('judges the fallback after rostered players are removed', () => {
-    // The only flagged rookie is already rostered, so the follow-up draft has no rookie data left.
-    const onlyRosteredRookie = pool.map((e) => (e.name === 'Rookie One' ? { ...e, isRookie: false } : e))
-    const out = applyDraftModePoolFiltersWithState(onlyRosteredRookie, { draftModeLabel: 'rookie', playerPool: 'rookies_only' }, rostered)
-    expect(out.rookieFilterState).toBe('fallback_no_rookie_data')
-    expect(names(out.entries)).toEqual(['Free Vet', 'Rookie One'])
+  it('removes rostered players first, then keeps only the eligible rookies', () => {
+    const out = applyDraftModePoolFiltersWithState(pool, { draftModeLabel: 'rookie', playerPool: 'rookies_only' }, rostered)
+    expect(out.rookieFilterState).toBe('applied')
+    expect(names(out.entries).every((n) => !n.includes('Vet'))).toBe(true)
   })
 
   it('the state helper and the pure entry list agree', () => {

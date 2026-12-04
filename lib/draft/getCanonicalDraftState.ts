@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma'
 import { resolveNextOpenPickOverall } from '@/lib/live-draft-engine/draftPickEmpty'
+import { reversalRoundFrom, slotForRoundPick } from '@/lib/draft-order/pickOrder'
 
 export type CanonicalDraftStateStatus = 'scheduled' | 'live' | 'paused' | 'completed'
 export type CanonicalDraftType = 'snake' | 'linear' | 'auction'
@@ -96,15 +97,9 @@ function parseSlotOrder(value: unknown): SlotOrderEntry[] {
   return parsed
 }
 
-function deriveSnakeSlot(round: number, offset: number, teamCount: number, thirdRoundReversal: boolean): number {
-  if (!thirdRoundReversal) {
-    return round % 2 === 1 ? offset + 1 : teamCount - offset
-  }
-
-  // 3RR pattern: R1 asc, R2 desc, R3 desc, R4 asc, then alternate.
-  if (round === 1) return offset + 1
-  if (round === 2 || round === 3) return teamCount - offset
-  return round % 2 === 0 ? offset + 1 : teamCount - offset
+function deriveSnakeSlot(round: number, offset: number, teamCount: number, reversalRound: number | null): number {
+  // The one rule (lib/draft-order/pickOrder.ts). `offset` is 0-based within the round.
+  return slotForRoundPick(round, offset + 1, teamCount, { snake: true, reversalRound })
 }
 
 function deriveSlotFromOverall(input: {
@@ -113,6 +108,7 @@ function deriveSlotFromOverall(input: {
   teamCount: number
   draftType: CanonicalDraftType | null
   thirdRoundReversal: boolean
+  reversalRound?: number | null
 }): number | null {
   const overall = normalizePositiveInt(input.overall)
   const teamCount = normalizePositiveInt(input.teamCount)
@@ -125,7 +121,7 @@ function deriveSlotFromOverall(input: {
 
   if (input.draftType === 'linear') return offset + 1
   if (input.draftType === 'snake') {
-    return deriveSnakeSlot(round, offset, teamCount, input.thirdRoundReversal)
+    return deriveSnakeSlot(round, offset, teamCount, reversalRoundFrom(input))
   }
 
   // Auction drafts do not have deterministic snake/linear slot math.
@@ -163,6 +159,7 @@ export async function getCanonicalDraftState(
       rounds: true,
       teamCount: true,
       thirdRoundReversal: true,
+      reversalRound: true,
       timerSeconds: true,
       timerEndAt: true,
       pausedRemainingSeconds: true,
@@ -230,7 +227,7 @@ export async function getCanonicalDraftState(
           round: currentRound,
           teamCount: totalTeams,
           draftType,
-          thirdRoundReversal: Boolean(session.thirdRoundReversal),
+          thirdRoundReversal: Boolean(session.thirdRoundReversal), reversalRound: session?.reversalRound ?? null,
         })
 
   const slotOrder = parseSlotOrder(session.slotOrder)

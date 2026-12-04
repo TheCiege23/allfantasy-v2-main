@@ -163,3 +163,47 @@ describe('draft finalization links league rosters to the season rosters it creat
     expect(rowsOf(holder.db, 'RedraftRosterPlayer').filter((p: any) => p.playerId === 'p-qb-1' && !p.droppedAt).map((p: any) => p.rosterId)).toEqual([target])
   })
 })
+
+/*
+ * 🛑 THE CIEGE NBA REDRAFT, 2026-11-25: 74 of 144 drafted players live two or three times on the same
+ * roster, each copy 0-4 ms apart. Finalization replays on every post-draft pass, so the moment a draft
+ * completes several requests run it at once; each read "not placed" and each created. The fix puts the
+ * check and the create in one transaction behind an advisory lock on (season, player).
+ *
+ * The in-memory Prisma's `$transaction` does not lock, so this wraps it to run one transaction at a
+ * time — the guarantee `pg_advisory_xact_lock` gives writers of the same key. Code that checks and
+ * creates OUTSIDE a transaction gets no protection from that, which is exactly the old shape.
+ */
+describe('🛑 overlapping finalizations never draft a player twice', () => {
+  function serializeTransactions(db: any) {
+    let queue: Promise<unknown> = Promise.resolve()
+    return new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop !== '$transaction') return Reflect.get(target, prop, receiver)
+        return (fn: unknown) => {
+          const run = queue.then(() => target.$transaction(fn))
+          queue = run.catch(() => undefined)
+          return run
+        }
+      },
+    })
+  }
+
+  it('creates each pick once when two finalizations run at the same moment', async () => {
+    await seedDraftedDynastyLeague()
+    // Build the season and its rosters first, so only the player rows are contested below.
+    await syncCompletedDraftToRedraftSeason(LEAGUE)
+    await holder.db.redraftRosterPlayer.deleteMany({})
+    expect(rowsOf(holder.db, 'RedraftRosterPlayer')).toHaveLength(0)
+    holder.db = serializeTransactions(holder.db)
+
+    const [a, b] = await Promise.all([syncCompletedDraftToRedraftSeason(LEAGUE), syncCompletedDraftToRedraftSeason(LEAGUE)])
+
+    const live = rowsOf(holder.db, 'RedraftRosterPlayer').filter((p: any) => !p.droppedAt)
+    const perPlayer = new Map<string, number>()
+    for (const p of live) perPlayer.set(p.playerId, (perPlayer.get(p.playerId) ?? 0) + 1)
+    expect([...perPlayer.values()]).toEqual(PICKS.map(() => 1))
+    expect(live).toHaveLength(PICKS.length)
+    expect(a.redraftPlayersCreated + b.redraftPlayersCreated).toBe(PICKS.length)
+  })
+})

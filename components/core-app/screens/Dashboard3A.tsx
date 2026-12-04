@@ -1,12 +1,14 @@
 'use client'
 
+import { leagueStanding } from '@/lib/core-app/leagueStanding'
 import Link from 'next/link'
 import { leagueEntryHref } from '@/lib/league/leagueEntryHref'
 import { leagueCardGroups } from '@/lib/core-app/survivorExileRail'
 import { connectedLeagueCount } from '@/lib/core-app/connectedLeagueCount'
 import { availableImportPlatformsPhrase } from '@/lib/league-import/provider-ui-config'
 import { useRouter } from 'next/navigation'
-import { Fragment, useEffect, useId, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import MiniPlayerImg from '@/components/MiniPlayerImg'
 import { LeagueMark } from '@/components/core-app/LeagueMark'
 import { CommissionerBadge } from '@/components/core-app/CommissionerBadge'
@@ -35,7 +37,7 @@ import type { ExposureData, RivalsData, PanelState } from '@/lib/core-app/dash3a
 import { ExposureRowItem } from '@/components/core-app/screens/ExposureImpact'
 import { FollowingCard } from '@/components/core-app/screens/FollowingCard'
 import type { FollowingCardData } from '@/lib/core-app/followingCard'
-import { ReceiptsCard } from '@/components/core-app/screens/ReceiptsCard'
+import { ReceiptsCard, type ReceiptsFullLogAccess } from '@/components/core-app/screens/ReceiptsCard'
 import type { DecisionReceiptsData } from '@/lib/core-app/decisionReceipts'
 import { YourWeekRoutine } from '@/components/core-app/screens/YourWeekRoutine'
 import type { WeeklyRoutineData } from '@/lib/core-app/weeklyRoutine'
@@ -275,7 +277,7 @@ function TopSearch() {
   const [active, setActive] = useState(-1)
   const [loading, setLoading] = useState(false)
   const wrapRef = useRef<HTMLDivElement>(null)
-  const listId = useId()
+  const listId = useHydrationSafeId()
 
   useEffect(() => {
     const term = q.trim()
@@ -1162,11 +1164,19 @@ export function Dash3AFollowing({ following }: { following: FollowingCardData | 
  * only, wins and losses stated the same way; too-early, unscored and unreadable cases
  * counted rather than shown as a number. Not rendered with nothing to say.
  */
-export function Dash3AReceipts({ receipts }: { receipts: DecisionReceiptsData | null }) {
+export function Dash3AReceipts({
+  receipts,
+  fullLog = null,
+}: {
+  receipts: DecisionReceiptsData | null
+  /** The /core/decisions lock (`decision_history`), for the card's link to the full log. */
+  fullLog?: ReceiptsFullLogAccess
+}) {
   return (
           <ReceiptsCard
             data={receipts}
             help={<TopicTip topic="homeReceipts" />}
+            fullLog={fullLog}
           />
   )
 }
@@ -1235,7 +1245,14 @@ export function Dash3ALeagues({
                         {island ? m.exileIsland : (l.name ?? m.untitledLeague)}
                         {l.isCommissioner ? <CommissionerBadge /> : null}
                       </b>
-                      <em>{[l.platform === 'manual' ? 'AllFantasy' : l.platform, l.sport, l.formatLabel ? formatLabelText(l.formatLabel, language) : null].filter(Boolean).join(' · ')}</em>
+                      <em>
+                        {/* Alive or chopped, first — the home rail has no odds, so only guillotine status and being out are said here. */}
+                        {(() => {
+                          const st = l.survival && (l.survival.guillotine || l.survival.eliminated) ? leagueStanding({ ...l.survival, playoffOdds: null }) : null
+                          return st ? <span className="af3a-standing" data-tone={st.tone}>{st.label}</span> : null
+                        })()}
+                        {[l.platform === 'manual' ? 'AllFantasy' : l.platform, l.sport, l.formatLabel ? formatLabelText(l.formatLabel, language) : null].filter(Boolean).join(' · ')}
+                      </em>
                       {l.score ? <span className="af3a-league-score"><strong>{l.score.you.toFixed(1)}</strong><span>–</span><strong>{l.score.opponent.toFixed(1)}</strong><small>vs {l.score.opponentName}</small></span> : null}
                     </span>
                     <span className="af3a-league-arrow" aria-hidden>›</span>

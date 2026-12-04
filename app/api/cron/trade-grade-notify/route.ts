@@ -12,6 +12,7 @@ import {
 import { withSyncJobRun } from '@/lib/production-health/syncJobRunTelemetry'
 import {
   processDueScheduledTrades,
+  processElapsedVoteTrades,
   type ScheduledTradeSweepResult,
 } from '@/lib/automation/jobs/trades/processDueScheduledTrades'
 import { remindPendingTrades } from '@/lib/automation/jobs/trades/remindPendingTrades'
@@ -20,6 +21,7 @@ import {
   sweepProviderTradeOffers,
   type OfferSweepResult,
 } from '@/lib/provider-trades/syncProviderTradeOffers'
+import { sweepEspnTradeOffers } from '@/lib/provider-trades/syncEspnTradeOffers'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
@@ -83,6 +85,17 @@ export async function GET(req: NextRequest) {
       console.error('[cron/trade-grade-notify] scheduled trade sweep failed', e)
       scheduledTrades = { due: 0, processed: 0, failures: [], error }
     }
+
+    // LEAGUE VOTES THAT RAN OUT. A "League vote" trade with too few vetoes used to wait for a commissioner
+    // forever; this ends the vote once the league's review time has passed. Guarded like the sweep above.
+    const voteTrades = await withSyncJobRun(
+      { jobName: 'cron-vote-window-trade-processor', trigger: 'cron' },
+      () => processElapsedVoteTrades(),
+      (r) => ({ rowsRead: r.waiting, rowsWritten: r.finished, errors: r.failures.map((f) => `${f.tradeId}: ${f.error}`) }),
+    ).catch((e) => {
+      console.error('[cron/trade-grade-notify] vote window sweep failed', e)
+      return { waiting: 0, finished: 0, failures: [], error: e instanceof Error ? e.message : String(e) }
+    })
 
     // A small database-only pass gives native offers a single day-later or expiry reminder.
     // It reuses this scheduled route and never blocks provider offer detection on failure.
@@ -186,6 +199,30 @@ export async function GET(req: NextRequest) {
     }
 
     /*
+     * ESPN PENDING OFFERS (2026-11-27) — every tick, one `mPendingTransactions` read per ESPN football
+     * league in the slice, with that league's connected user's cookies only. Writes the same ledger the
+     * Trade Center, the inbox and Chimmy read; notifies the user once per new offer waiting on them.
+     * Budgeted (stops STARTING leagues at 45s) and separately identified, like every passenger here.
+     * See lib/provider-trades/syncEspnTradeOffers.ts.
+     */
+    const espnOffers = await withSyncJobRun(
+      { jobName: 'cron-espn-trade-offer-sweep', trigger: 'cron' },
+      () => sweepEspnTradeOffers({ maxLeagues: 25, deadlineMs: 45_000 }),
+      (r) => ({
+        rowsRead: r.leaguesSwept,
+        rowsWritten: r.offersWritten,
+        errors: r.results.filter((x) => x.error).map((x) => `${x.leagueId}: ${x.error}`),
+        metadata: { eligible: r.leaguesEligible, expired: r.expired, vanished: r.vanished, notified: r.notified, feedIncomplete: r.feedIncomplete },
+      }),
+    ).then(
+      (r) => ({ leaguesEligible: r.leaguesEligible, leaguesSwept: r.leaguesSwept, offersWritten: r.offersWritten, expired: r.expired, vanished: r.vanished, notified: r.notified, feedIncomplete: r.feedIncomplete }),
+      (e) => {
+        console.error('[cron/trade-grade-notify] ESPN offer sweep failed', e instanceof Error ? e.name : typeof e)
+        return { error: e instanceof Error ? e.message : String(e) }
+      },
+    )
+
+    /*
      * The full-feed rotation and the offer-ledger sweep keep their 15-minute cadence while the route
      * ticks every 5: they read 18 weeks a league, and their cost was sized against 15.
      */
@@ -270,9 +307,11 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       mode: 'cron' as const,
       scheduledTrades,
+      voteTrades,
       pendingReminders,
       providerTradeAlerts,
       offerSweep,
+      espnOffers,
       rotation: rotationDue ? ('ran' as const) : ('not due' as const),
       offerLedger,
       leagues: results.length,

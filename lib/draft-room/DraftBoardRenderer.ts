@@ -1,3 +1,4 @@
+import { isRoundReversed as pickOrderRoundReversed } from '@/lib/draft-order/pickOrder'
 /**
  * DraftBoardRenderer — pure helpers for draft board: pick label, snake/3RR slot, cell key.
  * Actual UI remains in DraftRoom and LeagueDraftBoard; this module provides consistent logic.
@@ -30,9 +31,8 @@ export function getSlotInRound(
 ): number {
   const round = Math.ceil(overall / teamCount)
   let slotInRound = (overall - 1) % teamCount
-  const isSnakeRound = draftFormat === 'snake' && round % 2 === 0
-  const is3rrRound = enable3RR && round >= 3 && round % 2 === 1
-  if (isSnakeRound || is3rrRound) {
+  // The one rule (lib/draft-order/pickOrder.ts). This copy reversed round 4 too with 3RR on.
+  if (pickOrderRoundReversed(round, { snake: draftFormat === 'snake', reversalRound: enable3RR ? 3 : null })) {
     slotInRound = teamCount - 1 - slotInRound
   }
   return slotInRound

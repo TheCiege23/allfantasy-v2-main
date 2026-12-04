@@ -267,7 +267,7 @@ function simulateUpcomingPicks(params: {
       overall,
       teamCount: params.snapshot.teamCount,
       draftType: params.snapshot.draftType,
-      thirdRoundReversal: params.snapshot.thirdRoundReversal,
+      thirdRoundReversal: params.snapshot.thirdRoundReversal, reversalRound: params.snapshot.reversalRound ?? null,
     })
     const owner =
       resolvePickOwner(round, slot, params.snapshot.slotOrder, tradedPicks) ??
@@ -492,7 +492,7 @@ async function buildActiveState(params: {
         overall,
         teamCount: params.snapshot.teamCount,
         draftType: params.snapshot.draftType,
-        thirdRoundReversal: params.snapshot.thirdRoundReversal,
+        thirdRoundReversal: params.snapshot.thirdRoundReversal, reversalRound: params.snapshot.reversalRound ?? null,
       })
       const owner = resolvePickOwner(
         round,
@@ -699,7 +699,7 @@ export async function publishDraftIntelForUpcomingManagers(input: {
       overall,
       teamCount: snapshot.teamCount,
       draftType: snapshot.draftType,
-      thirdRoundReversal: snapshot.thirdRoundReversal,
+      thirdRoundReversal: snapshot.thirdRoundReversal, reversalRound: snapshot.reversalRound ?? null,
     })
     const owner = resolvePickOwner(round, slot, snapshot.slotOrder, tradedPicks)
     if (!owner?.rosterId || autoRosters.has(owner.rosterId)) continue

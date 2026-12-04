@@ -1,5 +1,6 @@
 import type { LeagueSport } from '@prisma/client'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
+import { defaultMaxKeepers } from '@/lib/keeper/keeperSportDefaults'
 
 type KeeperWindow = {
   declarationDeadlineDaysBeforeDraft: number
@@ -28,9 +29,7 @@ export function resolveKeeperPolicy(options: {
   const maxKeepers = isDynasty
     ? 999
     : isKeeper
-      ? sport === 'MLB' || sport === 'NHL'
-        ? 8
-        : 4
+      ? defaultMaxKeepers(sport)
       : 0
 
   return {
@@ -62,6 +61,21 @@ export function isRedraftPickLeague(league: { leagueType?: string | null; isDyna
   // Compound spellings (`c2c_dynasty`, `devy_dynasty`, `salary_cap`) carry multi-season picks too —
   // the same substring reading the trade-settings resolver uses for its C2C and devy gates.
   return !/dynasty|devy|c2c|keeper|salary/.test(type)
+}
+
+/**
+ * A league whose Trade Center offers ONLY this season's draft picks, before and during the draft:
+ * redraft, and keeper (owner, 2026-12-02).
+ *
+ * 🛑 A KEEPER LEAGUE WAS IN NEITHER PICK MODEL. `isRedraftPickLeague` excludes it (its last season does
+ * shape its next draft, which is what that function also decides), and the future-pick inventory is
+ * dynasty-family only, so a keeper league's Trade Center offered no draft pick at all. A keeper league
+ * drafts every season like redraft and keeps no future inventory, so it trades its current draft's
+ * picks the same way. A pick that holds a keeper never trades (redraftDraftPicks.ts).
+ */
+export function isCurrentDraftPickLeague(league: { leagueType?: string | null; isDynasty?: boolean | null }): boolean {
+  if (isRedraftPickLeague(league)) return true
+  return league.isDynasty !== true && String(league.leagueType ?? '').trim().toLowerCase() === 'keeper'
 }
 
 /**

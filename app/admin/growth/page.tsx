@@ -107,6 +107,32 @@ export default async function GrowthRevenuePage(props: { searchParams?: Promise<
               </Section>
             ) : null}
 
+            {data.byDevice ? (() => {
+              const split = data.byDevice
+              const stages = split.funnels[0]!.stages
+              const r = split.resolvedBy
+              const people = r.own + r.visit + r.latest + r.none
+              return (
+                <Section
+                  title={`The path by device, last ${days} days`}
+                  hint={`Each step on phone, tablet and PC, and its share of the step before on that device. Of ${fmt(people)} people past the visit, the device came from the step itself for ${fmt(r.own)}, their visit for ${fmt(r.visit)}, their latest page view for ${fmt(r.latest)}, and was not known for ${fmt(r.none)}. An iPad reads as a PC: iPadOS sends a desktop browser's user agent.`}
+                >
+                  <div data-testid="admin-growth-by-device">
+                    <Table
+                      head={["Step", ...split.funnels.map((f) => f.label)]}
+                      rows={stages.map((st, i) => [
+                        st.label,
+                        ...split.funnels.map((f) => {
+                          const cell = f.stages[i]!
+                          return cell.fromPrevious === null ? fmt(cell.count) : `${fmt(cell.count)} (${formatRate(cell.fromPrevious)})`
+                        }),
+                      ])}
+                    />
+                  </div>
+                </Section>
+              )
+            })() : null}
+
             {data.growth ? (
               <Section title="What sells the plan" hint="Which surface sent people to checkout, and how many of them paid, this window. 'Not tagged yet' is a checkout from a surface that does not say where it came from.">
                 <Table
@@ -120,9 +146,9 @@ export default async function GrowthRevenuePage(props: { searchParams?: Promise<
               const af = afIntelligenceConversion(data.growth.whatSells)
               const row = (r: typeof af.total) => [entrySourceLabel(r.entrySource), fmt(r.viewed), fmt(r.clicked), formatRate(rateOf(r.clicked, r.viewed)), fmt(r.checkouts), fmt(r.paid), formatRate(rateOf(r.paid, r.checkouts))]
               return (
-                <Section title="AF Intelligence locks" hint="The paywall on AF projections, AF ADP, the full trade grade and Chimmy's paid answers: who saw each lock, clicked it, and paid. A lock many people see but few click needs better copy; one that is clicked but not bought needs a better plan page.">
+                <Section title="Chimmy Intelligence locks" hint="The paywall on AF projections, AF ADP, the full trade grade and Chimmy's paid answers: who saw each lock, clicked it, and paid. A lock many people see but few click needs better copy; one that is clicked but not bought needs a better plan page.">
                   {af.rows.length === 0 ? (
-                    <p className="text-sm text-white/55">No AF Intelligence lock has been seen in this window yet.</p>
+                    <p className="text-sm text-white/55">No Chimmy Intelligence lock has been seen in this window yet.</p>
                   ) : (
                     <Table head={["Lock", "Saw it", "Clicked", "Saw → clicked", "Started checkout", "Paid", "Checkout → paid"]} rows={[row(af.total), ...af.rows.map(row)]} />
                   )}

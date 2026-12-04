@@ -76,3 +76,31 @@ export function sanitizeLandingMeta(raw: unknown): Record<string, string> {
 
   return out
 }
+
+/**
+ * `acquisition.signup_started` rides the same three gates (2026-12-03): a beacon from the sign-up screen
+ * is just as free to fire as a landing one. Its own cookie, so a landing view never suppresses the
+ * sign-up start that follows it a minute later.
+ */
+export const SIGNUP_START_DEDUPE_COOKIE = "af_ss_seen"
+
+/** 30 minutes, in seconds — the landing window, for the same reasons. */
+export const SIGNUP_START_DEDUPE_WINDOW_SECONDS = 30 * 60
+
+const SIGNUP_FROM = /^[a-z0-9_-]{1,40}$/i
+
+/**
+ * Sanitize the client-supplied portion of a sign-up start: the screen's pathname (`/signup`, or the app
+ * shell's `/core/signup`), the ad's `from` tag when it is a plain tag, and `invite: "1"` when the person
+ * is signing up on the way into a league. Everything else is discarded, and no query string is kept.
+ */
+export function sanitizeSignupStartMeta(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== "object") return {}
+  const source = raw as Record<string, unknown>
+  const out: Record<string, string> = {}
+  const path = sanitizeLandingMeta({ landing_path: source.signup_path }).landing_path
+  if (path) out.signup_path = path
+  if (typeof source.from === "string" && SIGNUP_FROM.test(source.from)) out.from = source.from
+  if (source.invite === "1" || source.invite === true) out.invite = "1"
+  return out
+}

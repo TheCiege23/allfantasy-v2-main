@@ -6,6 +6,7 @@ import { buildDynastyRoadmapRequest } from '@/lib/rankings-engine/dynastyRoadmap
 import DemandHeatmap from './DemandHeatmap'
 import { WhatChangedPanel, TierLabel, WinWindowPanel } from './RankingsMicroPanels'
 import ManagerPsychology from './ManagerPsychology'
+import { PlanLockedButton } from '@/components/subscription/PlanLockedButton'
 
 interface PositionValue {
   starter: number
@@ -1491,13 +1492,21 @@ export default function LeagueRankingsV2Panel({ leagueId, leagueName, username }
             )}
 
             {userTeam && !yearPlan && !yearPlanLoading && (
-              <button
-                onClick={() => requestYearPlan(userTeam)}
-                data-testid="rankings-v2-generate-year-plan-button"
-                className="w-full mt-4 py-2 text-[11px] font-medium border border-white/10 text-white/40 hover:text-white/70 hover:border-white/20 rounded-lg transition-all"
+              // Dynasty AI: locked up front, not refused after the click (owner, 2026-11-30).
+              <PlanLockedButton
+                featureId="dynasty_ai"
+                label="Generate 3–5 Year Plan"
+                testId="rankings-v2-year-plan-locked"
+                className="mt-4 flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/10 py-2 text-[11px] font-medium text-white/50"
               >
-                Generate 3–5 Year Plan
-              </button>
+                <button
+                  onClick={() => requestYearPlan(userTeam)}
+                  data-testid="rankings-v2-generate-year-plan-button"
+                  className="w-full mt-4 py-2 text-[11px] font-medium border border-white/10 text-white/40 hover:text-white/70 hover:border-white/20 rounded-lg transition-all"
+                >
+                  Generate 3–5 Year Plan
+                </button>
+              </PlanLockedButton>
             )}
 
             {yearPlanLoading && (

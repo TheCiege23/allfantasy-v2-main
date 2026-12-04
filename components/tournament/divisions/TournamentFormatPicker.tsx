@@ -3,7 +3,8 @@
  * Plan a tournament · step 1 of 4 — choose between the points race (the existing
  * planner) and divisions & conferences. TournamentFormat.png / --points.png.
  */
-import { useId, type ReactNode } from 'react'
+import { type ReactNode } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { SETTING_OPTIONS, divisionsCalendar, validateFormatSettings, DEFAULT_SEASON_LENGTH, type FormatSettings } from '@/lib/tournament/divisions/engine'
 import { DivisionBadge } from './DivisionArt'
 
@@ -14,7 +15,7 @@ const POINTS_FIELD_SIZES = [64, 96, 128, 160] as const
 const card = 'rounded-2xl border border-white/10 bg-[#0b0d14]'
 
 function Seg<T extends string | number>({ label, value, options, onChange, format }: { label: string; value: T; options: readonly T[]; onChange?: (v: T) => void; format?: (v: T) => string }) {
-  const id = useId()
+  const id = useHydrationSafeId()
   return (
     <div className="min-w-0 rounded-xl border border-white/10 bg-[#0e1018] p-4">
       <p className="mb-2 text-sm text-slate-400" id={id}>{label}</p>

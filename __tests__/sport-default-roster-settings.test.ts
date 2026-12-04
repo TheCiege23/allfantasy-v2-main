@@ -66,7 +66,8 @@ describe('Default Roster Settings by Sport', () => {
 
   it('applies sport-aware eligibility and soccer GK alias logic', () => {
     expect(isPositionEligibleForSlot('SOCCER', 'GKP', 'GK')).toBe(true)
-    expect(isPositionEligibleForSlot('SOCCER', 'UTIL', 'GK')).toBe(true)
+    // No UTIL in soccer's default build (2026-11-29); a commissioner adds one in Settings.
+    expect(isPositionEligibleForSlot('SOCCER', 'UTIL', 'GK')).toBe(false)
     expect(isPositionEligibleForSlot('SOCCER', 'BENCH', 'GK')).toBe(true)
     expect(isPositionEligibleForSlot('SOCCER', 'GKP', 'FWD')).toBe(false)
 

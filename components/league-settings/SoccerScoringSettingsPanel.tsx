@@ -12,11 +12,13 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ScoringValueInput } from '@/components/league-settings/scoring/ScoringValueInput'
 import { AlertTriangle, Info, Lock, RotateCcw } from 'lucide-react'
 import { SubscriptionGateModal } from '@/components/subscription/SubscriptionGateModal'
 import { ScoringPresetSelect, pickInitialPreset } from '@/components/league-settings/scoring/ScoringPresetSelect'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { translateStat } from '@/lib/i18n/scoring-stats'
+import { uiScoringRowCounts } from '@/lib/redraft/uiScoringStoreBridge'
 import { SOCCER_STATS_ES } from '@/lib/i18n/scoring-stats/soccer'
 import {
   SOCCER_SCORING_CATEGORIES,
@@ -384,7 +386,10 @@ export function SoccerScoringSettingsPanel({
           {/* Stat rows */}
           {activeCategory.rows.map((row: SoccerScoringRow) => {
             const value = editedRules[row.key] ?? row.defaultValue
+            // A row the scorer cannot count (no stat in the feed) is shown as such, never as a live rule.
+            const counts = uiScoringRowCounts('SOCCER', row.key)
             const isEditable =
+              counts &&
               isCommissioner &&
               (activeCategory.id !== 'advanced' || isPremium)
             const isNonZero = value !== 0
@@ -403,6 +408,15 @@ export function SoccerScoringSettingsPanel({
                     {row.premium && (
                       <Lock className="h-3 w-3 text-cyan-400/60" />
                     )}
+                    {!counts && (
+                      <span
+                        title={t('lsScore.notCountedHelp')}
+                        data-testid="scoring-row-not-counted"
+                        className="rounded border border-white/10 px-1.5 py-0.5 text-[11px] text-white/40"
+                      >
+                        {t('lsScore.notCounted')}
+                      </span>
+                    )}
                   </div>
                   {row.helper && (
                     <p className="mt-0.5 text-[11px] text-white/30">
@@ -414,14 +428,10 @@ export function SoccerScoringSettingsPanel({
                 {/* Value input / display */}
                 <div className="shrink-0">
                   {isEditable ? (
-                    <input
-                      type="number"
-                      step="any"
-                      value={value}
-                      aria-label={st(row.label)}
-                      onChange={(e) =>
-                        handleRuleChange(row.key, e.target.value)
-                      }
+                    <ScoringValueInput
+                      value={Number(value)}
+                      ariaLabel={st(row.label)}
+                      onCommit={(n) => handleRuleChange(row.key, String(n))}
                       className={`w-[4.5rem] rounded-md border bg-white/5 px-2 py-1.5 text-right font-mono text-[12px] transition focus:border-green-500/50 focus:outline-none focus:ring-1 focus:ring-green-500/30 ${
                         isNonZero
                           ? 'border-white/15 text-white'

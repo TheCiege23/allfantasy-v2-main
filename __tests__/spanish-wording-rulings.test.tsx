@@ -864,8 +864,10 @@ describe('no Spanish value says «waiver» (the owner: "fix all")', () => {
       expect(strings.length, name).toBeGreaterThan(0)
       for (const [path, text] of strings) if (saysWaiver(text)) hits.push(`${name} ${path}: ${text.slice(0, 120)}`)
     }
-    // The English beside them still says "waiver" — the walk reads real copy, not an empty shell.
-    expect(leaves(getLandingCopy('en', null)).some(([, t]) => saysWaiver(t)), 'English landing control').toBe(true)
+    // The walk reads real copy, not an empty shell: it reaches a string three levels deep in the
+    // landing's example alerts (hero.examples[].leagues[].action). The landing stopped saying
+    // "waiver" in English on 2026-12-03, so the English table below is the waiver control.
+    expect(leaves(getLandingCopy('en', null)).some(([, t]) => t === 'Swap in Ortiz'), 'English landing control').toBe(true)
     expect(leaves(translations.en).some(([, t]) => saysWaiver(t)), 'English table control').toBe(true)
     expect(hits).toEqual([])
   })

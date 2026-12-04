@@ -8,8 +8,19 @@
  * same component from fixtures, so what the preview shows is what the league page renders.
  */
 
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Component, createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import CommissionerWaiverControls from '@/components/waivers/CommissionerWaiverControls'
+import { createPortal } from 'react-dom'
+import { QRCodeSVG } from 'qrcode.react'
+import { PaidBadge } from '@/components/league/dues/PaidBadge'
+import { CommissionerMemberTools, ResetDraftAction } from './CommissionerMemberTools'
+import { ScheduleToolsCard } from '@/components/league-settings/ScheduleToolsCard'
+import { LeagueOpsList } from './LeagueOpsList'
+import { timeZoneShortName, utcToWallClock, wallClockToUtc } from '@/lib/timezone'
 import './league-settings-hub.css'
+import {
+  Activity, ArrowLeftRight, CalendarDays, ChevronRight, ClipboardList, Coins, Crown, Flame, HeartPulse, History, Lock, LockKeyhole, Network, Palette, Scale, Settings2, Shuffle, Sparkles, Swords, Trophy, UserCog, UserPlus, Users, type LucideIcon,
+} from 'lucide-react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { hubLocale, hubScheduleMode, hubSeasons, hubText } from '@/lib/league-settings-hub/hubI18n'
 import {
@@ -29,6 +40,7 @@ import {
 import type { NotificationCategoryId } from '@/lib/notification-settings/types'
 import type { TaskCard } from '@/lib/core-app/commissioner/tasks'
 import type { ConnectedGroup } from '@/lib/league/connectedLeagues'
+import { SettingsSaveScope, confirmDiscardIfDirty, useSaveScopeHandleRef } from '@/components/league-settings/home/SettingsSaveScope'
 import type { CorrectionWeek } from '@/lib/league-settings-hub/recordBookModel'
 import { sportCopy, sportDisplayName } from '@/lib/league-settings-hub/sportProfile'
 
@@ -42,6 +54,8 @@ type HubMember = {
   isCommissioner: boolean
   isCoCommissioner: boolean
   isYou: boolean
+  /** Dues paid this season (the dues tracker / LeagueSafe): a green P on the picture. */
+  paid?: boolean
 }
 
 type HubCoOwner = { id: string; name: string; accepted: boolean }
@@ -76,7 +90,7 @@ export type HubViewData = {
   members: HubMember[] | undefined
   coOwners: { rosterId: string; invitations: HubCoOwner[] } | null | undefined
   invite: { link: string | null; filled: number; capacity: number | null } | null | undefined
-  draftHistory: { title: string; status: string } | null | undefined
+  draftHistory: { title: string; status: string; resultsHref?: string | null } | null | undefined
   seasons: Array<{ year: number; champion: string | null; runnerUp: string | null }> | null | undefined
   standings: HubStandingRow[] | null | undefined
   highScores: Array<{ rank: number; holder: string; season: number | null; week?: number | null; value: string }> | null | undefined
@@ -96,10 +110,12 @@ export type HubViewData = {
    */
   commissionerTasks?: { cards: TaskCard[]; overflow: TaskCard[] } | null
   /**
-   * AllFantasy-only rules (lib/league-settings-hub/hubModel `buildAfOptions`), shown in League Setup and
-   * again in the Commissioner Hub. Absent or `undefined` while loading.
+   * AllFantasy-only rules (lib/league-settings-hub/hubModel `buildAfOptions`), shown in League Setup.
+   * Absent or `undefined` while loading.
    */
   afOptions?: HubAfOption[]
+  /** Dynasty-family league (lib/league/dispersal-draft-eligibility): the Commissioner Hub lists its draft tools. */
+  dynastyTools?: boolean
   /**
    * The Survivor islands, tournament round or Zombie universe this league belongs to
    * (lib/league/connectedLeagues.ts); `null` when it stands alone, absent or `undefined` while loading.
@@ -108,10 +124,55 @@ export type HubViewData = {
 }
 
 /** Live panels the Commissioner Hub embeds; the fetching owner supplies them, a fixture preview may not. */
-export type HubSlots = { rivalryWeek?: ReactNode; storyline?: ReactNode; copyLeague?: ReactNode }
+export type HubSlots = {
+  /**
+   * Imported league, Commissioner tab: "Switch to AllFantasy", at the top where a native league's one-off cards go
+   * (hub/CommissionerHubExtras ImportedSwitchSlot). Its presence is what gives an imported league a Commissioner Hub tab.
+   */
+  importedCommish?: ReactNode
+  /** Imported league: "Run it on <host>", first of the cards that run the league (hub/CommissionerHubExtras). */
+  importedHost?: ReactNode
+  /** The league's owner: Commissioner OS, a row of the AllFantasy card (hub/CommissionerHubExtras CommissionerOsRow). */
+  commissionerOs?: ReactNode
+  /** AllFantasy league: this week's jobs, inside "Needs you" (hub/WeeklyJobs). One to-do list, not two. */
+  weeklyJobs?: ReactNode
+  /** Native league: "Undo the switch to AllFantasy" while that is open (hub/CommissionerHubExtras). */
+  nativeUndo?: ReactNode
+  /** Every league, native or imported: League health, just after "Needs you" (hub/LeagueHealthCard). */
+  leagueHealth?: ReactNode
+  /**
+   * Commissioners: "Waiting to join" (hub/JoinRequestsSlot): invite-link joins held by the Career Level gate and
+   * Find a League requests. Draws nothing when nobody is waiting. Top of League Setup, Members and the Commissioner Hub.
+   */
+  joinRequests?: ReactNode
+  /** Before the draft, for a commissioner: "Set up your league in 5 decisions" (home/HubSetupDecisions). */
+  setupDecisions?: ReactNode
+  /** Record Book: the league's player pool as a CSV (league-export/PlayerCsvDownload). */
+  exportCsv?: ReactNode
+  rivalryWeek?: ReactNode
+  storyline?: ReactNode
+  copyLeague?: ReactNode
+  /** My Settings (redraft, 2026-11-28): this manager's draft-room music and automatic lineup help. */
+  myDraftMusic?: ReactNode
+  myLineupHelp?: ReactNode
+}
 
 export type HubCallbacks = {
   onToggleSetting: (field: string, next: boolean) => void
+  /** Switch the league page to one of its tabs (`trades`, `waivers`…). Optional: without it those rows are links. */
+  onOpenTab?: (tab: string) => void
+  /**
+   * One setting chosen from its picker (a row's `edit`): saves that one field. Resolves to the
+   * server's refusal, or null once saved. Optional: without it the rows stay read-only values.
+   */
+  onSetSetting?: (field: string, value: string | number | null) => Promise<string | null>
+  /**
+   * One scoring stat's points, from its own editor (2026-11-28). `confirmMidSeason` is sent only after the
+   * commissioner has read the server's mid-season warning and chosen to go ahead; it is never set first.
+   */
+  onSetScoringRule?: (statKey: string, points: number, confirmMidSeason: boolean) => Promise<ScoringSaveResult>
+  /** One roster slot's count (2026-11-28). Same mid-season contract as scoring: confirm only from the sheet. */
+  onSetRosterSlot?: (slotKey: string, count: number, confirmMidSeason: boolean) => Promise<ScoringSaveResult>
   onSaveTeamName: (name: string) => Promise<string | null>
   /** Commissioner notes, stored in `League.settings.commissioner_notes`. */
   onSaveNote: (text: string) => Promise<string | null>
@@ -132,24 +193,121 @@ export type HubCallbacks = {
  * `t` swaps in Spanish for strings lib/league-settings-hub/hubI18n knows and leaves data — names,
  * presets, numbers — untouched.
  */
+export type ScoringSaveResult = { error: string | null; needsConfirm?: boolean }
+
 type HubTr = { t: (s: string) => string; tStat: (s: string) => string; tMode: (s: string) => string; lang: string }
 const HubT = createContext<HubTr>({ t: (s) => s, tStat: (s) => s, tMode: (s) => s, lang: 'en' })
 const useT = () => useContext(HubT)
 
-const TABS: Array<{ id: HubTabId; label: string }> = [
-  { id: 'my', label: 'My Settings' },
-  { id: 'setup', label: 'League Setup' },
-  { id: 'members', label: 'Members' },
-  { id: 'hub', label: 'Commissioner Hub' },
-  { id: 'record', label: 'Record Book' },
+/**
+ * Editing in place (owner, 2026-11-28: "when I clicked the edit button I was sent to another page. it should be
+ * done on that page"). A page that passes `inlineEditor` gets each Edit / Open opening its editor INSIDE the card it
+ * was pressed in, one at a time; a panel the page cannot draw keeps its old route. Since 2026-12-01 every AllFantasy
+ * league does this, not only redraft; whether every card is drawn open is `sleeperLayout`'s job.
+ */
+export type HubInlineEditor = {
+  canInline: (panel: string) => boolean
+  render: (panel: string) => ReactNode
+  /** The editor was closed: the page reloads what it shows, since the editor may have saved. */
+  onClosed?: () => void
+}
+type InlineOpen = { panel: string; card: string; tab?: HubTabId }
+type InlineState = {
+  editor: HubInlineEditor
+  open: InlineOpen | null
+  close: () => void
+  /** The open editor's save scope reports in here, so Done / another Edit / a tab switch can ask about unsaved edits. */
+  onScopeReady: ReturnType<typeof useSaveScopeHandleRef>['onReady']
+}
+const HubInline = createContext<InlineState | null>(null)
+/**
+ * Redraft's Sleeper layout (2026-11-28): Commissioner Hub in Sleeper's order, every card open, the league-ending
+ * actions in My Settings. It used to be implied by editing in place; since 2026-12-01 every AllFantasy league edits
+ * in place, so the layout is its own flag and the other formats keep theirs.
+ */
+const HubSleeperLayout = createContext(false)
+
+/** An editor asked for from outside the hub (header gear, an old `?settingsPanel=` link): opened in a card of its own. */
+export type HubDirectEditor = { panel: string; title: string; tab: HubTabId; nonce: number }
+const DIRECT_CARD = 'direct-editor'
+
+/**
+ * One editor failing must not take the Settings page with it: on its own page a crash cost that page, here it
+ * would cost every section. The card says so and the rest of the page keeps working.
+ */
+class InlineEditorBoundary extends Component<{ children: ReactNode; message: string }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  componentDidCatch(error: unknown) {
+    console.error('[league-settings] in-place editor failed', error)
+  }
+  render() {
+    return this.state.failed ? (
+      <p className="af-lsh-note" data-tone="error" role="alert" data-testid="league-settings-inline-failed">{this.props.message}</p>
+    ) : (
+      this.props.children
+    )
+  }
+}
+
+/** The open editor, under the card that asked for it. */
+function InlineSlot({ card }: { card: string }) {
+  const inline = useContext(HubInline)
+  const { t } = useT()
+  const ref = useRef<HTMLDivElement>(null)
+  const open = inline?.open?.card === card ? inline.open : null
+  useEffect(() => {
+    if (open) ref.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+  }, [open?.panel, open])
+  if (!inline || !open) return null
+  return (
+    <div ref={ref} className="af-lsh-editor" data-testid={`league-settings-inline-${card}`} data-panel={open.panel}>
+      <div className="af-lsh-editor-head">
+        <span>{t('Editing')}</span>
+        <button type="button" className="af-lsh-btn" data-size="sm" data-variant="primary" onClick={inline.close} data-testid="league-settings-inline-done">
+          {t('Done')}
+        </button>
+      </div>
+      <div className="af-lsh-editor-body">
+        {/*
+          One save scope per open editor (2026-12-02), as the old settings page had: edits collect in the shared
+          "Unsaved changes · Discard · Save changes" bar, the browser asks before a reload drops them, and Done asks
+          too. `af-core` styles the bar; `af-lsh-core-host` gives it the hub's colours.
+        */}
+        <div className="af-core af-lsh-core-host">
+          <SettingsSaveScope key={`${open.card}:${open.panel}`} onReady={inline.onScopeReady}>
+            <InlineEditorBoundary key={open.panel} message={t('This editor could not load. Close it and try again.')}>
+              {inline.editor.render(open.panel)}
+            </InlineEditorBoundary>
+          </SettingsSaveScope>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * `short` is the phone label (owner report, 2026-11-28: "the settings tab doesn't fit everything on
+ * mobile"): five long names scrolled off a 390px screen, so "Commissioner Hub" read as "Co". The long
+ * name stays the tab's accessible name.
+ */
+const TABS: Array<{ id: HubTabId; label: string; short: string }> = [
+  { id: 'my', label: 'My Settings', short: 'Mine' },
+  { id: 'setup', label: 'League Setup', short: 'Setup' },
+  { id: 'members', label: 'Members', short: 'Members' },
+  { id: 'hub', label: 'Commissioner Hub', short: 'Commish' },
+  { id: 'record', label: 'Record Book', short: 'History' },
 ]
 
 /**
- * The Commissioner Hub tab: commissioners and co-commissioners of an AllFantasy league. An imported
- * league's commissioner tools live on its host platform, and a manager has nothing to run here.
+ * The Commissioner Hub tab: commissioners and co-commissioners. An AllFantasy league always; an imported league
+ * when the page brings its imported extras (the league page does since 2026-12-02: switch to AllFantasy, the host
+ * link, league health). Its rules and rosters still live on the host. A manager has nothing to run here.
  */
-export function showsCommissionerHub(data: Pick<HubViewData, 'canEdit' | 'importedFrom'>): boolean {
-  return data.canEdit && !data.importedFrom
+export function showsCommissionerHub(data: Pick<HubViewData, 'canEdit' | 'importedFrom'>, importedHub = false): boolean {
+  return data.canEdit && (!data.importedFrom || importedHub)
 }
 
 export function LeagueSettingsHubView({
@@ -159,18 +317,33 @@ export function LeagueSettingsHubView({
   busyField = null,
   advanced,
   slots,
+  inlineEditor,
+  onTabChange,
+  sleeperLayout,
+  directEditor,
 }: {
   data: HubViewData
   cb: HubCallbacks
+  /** Redraft's Sleeper layout. Defaults to on whenever `inlineEditor` is passed, as before it was its own flag. */
+  sleeperLayout?: boolean
+  /** Open this editor in a card at the top of `tab` (each new `nonce` opens it again). Needs `inlineEditor`. */
+  directEditor?: HubDirectEditor | null
+  /** Told when the viewer picks a tab (the league page reopens the hub on it after an editor closes). */
+  onTabChange?: (tab: HubTabId) => void
+  /** Edit in place (redraft leagues): see HubInlineEditor. */
+  inlineEditor?: HubInlineEditor
   initialTab?: HubTabId
   /** Field currently saving — its switch is disabled until the PATCH returns. */
   busyField?: string | null
-  /** Optional "Advanced settings" escape hatch to the full legacy editor. */
-  advanced?: { label: string; onOpen: () => void }
+  /**
+   * "All settings": /core links to the league's full Settings page; an imported league's page opens the settings
+   * modal it keeps for the AllFantasy side. `description` is the line under it.
+   */
+  advanced?: { label: string; onOpen: () => void; description?: string }
   /** Live panels for the Commissioner Hub tab (Rivalry Week, Storyline). */
   slots?: HubSlots
 }) {
-  const hubAllowed = showsCommissionerHub(data)
+  const hubAllowed = showsCommissionerHub(data, slots?.importedCommish != null)
   const [picked, setTab] = useState<HubTabId>(initialTab)
   // The payload arrives after the first render, so `canEdit` can flip: a hub tab asked for before it
   // is known lands on League Setup until it is.
@@ -188,12 +361,73 @@ export function LeagueSettingsHubView({
   const { t } = tr
   const meta = HUB_KIND_META[data.kind]
   const locked = !data.canEdit
-  const sections = useMemo(() => sectionsFor(tab, data), [tab, data])
   const sportName = sportDisplayName(data.sport)
+
+  // Which card a button was pressed in: read on the way down (capture), before the button's own onClick asks
+  // to open an editor, so every existing Edit / Open button opens in its own card without being rewired.
+  const pressedIn = useRef<HTMLElement | null>(null)
+  const [inlineOpen, setInlineOpen] = useState<InlineOpen | null>(null)
+  useEffect(() => setInlineOpen((cur) => (cur && cur.card === DIRECT_CARD && cur.tab === tab ? cur : null)), [tab])
+  // After the effect above, so the direct editor's own tab switch does not close it.
+  useEffect(() => {
+    if (!directEditor || !inlineEditor?.canInline(directEditor.panel)) return
+    setTab(directEditor.tab)
+    setInlineOpen({ panel: directEditor.panel, card: DIRECT_CARD, tab: directEditor.tab })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [directEditor?.nonce])
+  const sleeper = sleeperLayout ?? inlineEditor != null
+  const onClosedRef = useRef(inlineEditor?.onClosed)
+  onClosedRef.current = inlineEditor?.onClosed
+  // The open editor's save scope, and whether leaving it may drop edits ("You have unsaved changes…").
+  const editorScope = useSaveScopeHandleRef()
+  const inlineOpenRef = useRef(inlineOpen)
+  inlineOpenRef.current = inlineOpen
+  const mayLeaveEditor = useMemo(() => () => !inlineOpenRef.current || confirmDiscardIfDirty(editorScope.ref.current), [editorScope.ref])
+  const closeInline = useMemo(() => () => {
+    if (!mayLeaveEditor()) return
+    editorScope.ref.current = null
+    setInlineOpen(null)
+    onClosedRef.current?.()
+  }, [mayLeaveEditor, editorScope.ref])
+  const viewCb = useMemo<HubCallbacks>(() => {
+    if (!inlineEditor) return cb
+    return {
+      ...cb,
+      onOpenEditor: (panel: string) => {
+        const card = pressedIn.current?.closest?.('section.af-lsh-card')?.id?.replace(/^af-lsh-/, '') ?? null
+        if (card && inlineEditor.canInline(panel)) {
+          const cur = inlineOpenRef.current
+          if (cur && cur.panel === panel && cur.card === card) {
+            closeInline()
+            return
+          }
+          if (!mayLeaveEditor()) return
+          editorScope.ref.current = null
+          setInlineOpen({ panel, card })
+          return
+        }
+        cb.onOpenEditor(panel)
+      },
+    }
+  }, [cb, inlineEditor, closeInline, mayLeaveEditor, editorScope.ref])
+  const inlineState = useMemo<InlineState | null>(
+    () => (inlineEditor ? { editor: inlineEditor, open: inlineOpen, close: closeInline, onScopeReady: editorScope.onReady } : null),
+    [inlineEditor, inlineOpen, closeInline, editorScope.onReady],
+  )
 
   return (
     <HubT.Provider value={tr}>
-    <div className="af-lsh af-league-surface" data-league-art={data.leagueArt ?? undefined} data-testid="league-settings-hub">
+    <HubInline.Provider value={inlineState}>
+    <HubSleeperLayout.Provider value={sleeper}>
+    <div
+      // Dark in every page mode. `af-draft-dark` is the app's always-dark opt-out (the draft room, the Survivor island,
+      // Salary Cap use it too): it keeps the light-mode colour remap in app/globals.css off the editors in the cards.
+      className="af-lsh af-league-surface af-draft-dark"
+      data-league-art={data.leagueArt ?? undefined}
+      data-testid="league-settings-hub"
+      data-edit-in-place={inlineEditor ? 'true' : undefined}
+      onClickCapture={(e) => { pressedIn.current = e.target as HTMLElement }}
+    >
       <header className="af-lsh-head">
         <div className="af-lsh-avatar" aria-hidden>
           {data.leagueAvatarUrl ? <img src={data.leagueAvatarUrl} alt="" /> : initials(data.leagueName)}
@@ -221,38 +455,28 @@ export function LeagueSettingsHubView({
             aria-selected={tab === tb.id}
             aria-controls="af-lsh-panel"
             className="af-lsh-tab"
-            onClick={() => setTab(tb.id)}
+            onClick={() => {
+              // Switching tabs closes the open editor: ask first if it has unsaved edits.
+              if (tb.id !== tab && !mayLeaveEditor()) return
+              setTab(tb.id)
+              onTabChange?.(tb.id)
+            }}
             data-testid={`league-settings-hub-tab-${tb.id}`}
+            aria-label={t(tb.label)}
           >
-            {t(tb.label)}
+            <span className="af-lsh-tab-long" aria-hidden>{t(tb.label)}</span>
+            <span className="af-lsh-tab-short" aria-hidden>{t(tb.short)}</span>
           </button>
         ))}
       </div>
-        {advanced ? (
-          <button type="button" className="af-lsh-btn" data-variant="ghost" onClick={advanced.onOpen} data-testid="league-settings-hub-advanced">
-            {t(advanced.label)}
-          </button>
-        ) : null}
       </div>
 
       <div className="af-lsh-body" id="af-lsh-panel" role="tabpanel" aria-labelledby={`af-lsh-tab-${tab}`}>
-        <nav className="af-lsh-jump" aria-label={t('On this page')} onClick={openLinkedSection}>
-          <span className="af-lsh-jump-label">{t('On this page')}</span>
-          {sections.map((s) => (
-            <a key={s.id} href={`#af-lsh-${s.id}`}>{t(s.label)}</a>
-          ))}
-          <div className="af-lsh-format">
-            <span className="af-lsh-eyebrow">{t('Format')}</span>
-            <strong>{t(meta.label)}</strong>
-            <span>{t(meta.blurb)}</span>
-          </div>
-        </nav>
         <div className="af-lsh-stack">
-          <nav className="af-lsh-chips" aria-label={t('Sections')} onClick={openLinkedSection}>
-            {sections.map((s) => (
-              <a key={s.id} href={`#af-lsh-${s.id}`}>{t(s.label)}</a>
-            ))}
-          </nav>
+          {inlineOpen?.card === DIRECT_CARD && directEditor ? (
+            <Card id={DIRECT_CARD} title={directEditor.title}>{null}</Card>
+          ) : null}
+          {/* Sleeper pass 4 (owner, 2026-11-28): the tabs are the navigation; no jump list, section chips or Format box. */}
           {data.importedFrom && tab === 'setup' ? (
             <div className="af-lsh-banner" data-tone="info">
               <div>
@@ -268,14 +492,38 @@ export function LeagueSettingsHubView({
               </div>
             </div>
           ) : null}
-          {tab === 'my' ? <MyTab data={data} cb={cb} slots={slots} /> : null}
-          {tab === 'setup' ? <SetupTab data={data} cb={cb} busyField={busyField} /> : null}
-          {tab === 'members' ? <MembersTab data={data} cb={cb} /> : null}
-          {tab === 'hub' ? <CommissionerHubTab data={data} cb={cb} slots={slots} /> : null}
-          {tab === 'record' ? <RecordTab data={data} /> : null}
+          {tab === 'my' ? <MyTab data={data} cb={viewCb} slots={slots} /> : null}
+          {/*
+            "Waiting to join" on League Setup too (2026-12-02): every join-request link sent before #4497, in the app and
+            by email, is `/league/:id/settings`, which opens this tab. The card draws nothing when nobody is waiting.
+          */}
+          {tab === 'setup' ? slots?.joinRequests ?? null : null}
+          {tab === 'setup' ? <SetupTab data={data} cb={viewCb} busyField={busyField} /> : null}
+          {tab === 'members' ? <MembersTab data={data} cb={viewCb} slots={slots} /> : null}
+          {tab === 'hub' ? <CommissionerHubTab data={data} cb={viewCb} slots={slots} /> : null}
+          {tab === 'record' ? <RecordTab data={data} cb={viewCb} slots={slots} /> : null}
+          {/*
+            The full editor, last and as one row (2026-11-28): beside the tabs it took a row of its own
+            above every setting on a phone, and a manager's first tap was often the escape hatch.
+          */}
+          {/* Editing in place: every editor opens inside its own card, so the page-leaving full editor is not offered. */}
+          {advanced && !inlineEditor ? (
+            <section className="af-lsh-card" aria-label={t(advanced.label)}>
+              <button type="button" className="af-lsh-row af-lsh-nav" onClick={advanced.onOpen} data-testid="league-settings-hub-advanced">
+                <span className="af-lsh-nav-icon" aria-hidden><Settings2 size={18} strokeWidth={2} /></span>
+                <span className="af-lsh-row-copy">
+                  <span>{t(advanced.label)}</span>
+                  <span>{t(advanced.description ?? 'This league’s full Settings page.')}</span>
+                </span>
+                <ChevronRight className="af-lsh-nav-chevron" size={18} aria-hidden />
+              </button>
+            </section>
+          ) : null}
         </div>
       </div>
     </div>
+    </HubSleeperLayout.Provider>
+    </HubInline.Provider>
     </HubT.Provider>
   )
 }
@@ -284,7 +532,12 @@ export function LeagueSettingsHubView({
 export function rulesEditorFor(kind: HubKind): string {
   if (kind === 'guillotine') return 'guillotine-rules'
   if (kind === 'pirate') return 'pirate-rules'
-  if (kind === 'survivor') return 'survivor-tribes'
+  if (kind === 'survivor') return 'survivor-rules'
+  // Keeper rules (count, cost, deadline) are edited on the AllFantasy options page; taxi rules on Roster. Both
+  // cards used to open the league-type page, which has neither.
+  if (kind === 'keeper') return 'af-options'
+  if (kind === 'dynasty' || kind === 'devy' || kind === 'c2c') return 'roster'
+  if (kind === 'zombie') return 'zombie-rules'
   return 'format'
 }
 
@@ -292,27 +545,6 @@ export function rulesEditorFor(kind: HubKind): string {
 export function seasonsLabel(seasons: number[]): string {
   if (seasons.length <= 2) return seasons.join(' & ')
   return `${Math.min(...seasons)}–${Math.max(...seasons)}`
-}
-
-function sectionsFor(tab: HubTabId, data: HubViewData): Array<{ id: string; label: string }> {
-  const meta = HUB_KIND_META[data.kind]
-  /* An imported league is left on its host platform, so "Leave League" is not offered for one. */
-  if (tab === 'my') {
-    const out = [{ id: 'team', label: 'My Team' }, { id: 'notifications', label: 'Notifications' }]
-    if (!data.importedFrom) out.push({ id: 'leave', label: 'Leave League' })
-    return out
-  }
-  if (tab === 'setup') {
-    const out = [{ id: 'general', label: 'General' }, { id: 'waivers', label: 'Waivers' }]
-    if (data.typeRules === undefined || data.typeRules.length) out.push({ id: 'rules', label: meta.rulesTitle })
-    if (data.afOptions === undefined || data.afOptions.length) out.push({ id: 'afoptions', label: 'AllFantasy options' })
-    out.push({ id: 'notes', label: 'Commish Notes' }, { id: 'roster', label: 'Roster' }, { id: 'scoring', label: 'Scoring' }, { id: 'draft', label: 'Draft' })
-    if (data.isHeadCommissioner && !data.importedFrom) out.push({ id: 'delete', label: 'Delete League' })
-    return out
-  }
-  if (tab === 'members') return [{ id: 'commissioners', label: 'Commissioners' }, { id: 'coowners', label: 'Co-Owners' }, { id: 'managers', label: 'Managers' }, { id: 'invite', label: 'Invite' }]
-  if (tab === 'hub') return [...(data.connected ? [{ id: 'connected', label: 'Connected leagues' }] : []), ...HUB_SECTIONS.map((s) => ({ id: s.id, label: s.label }))]
-  return [{ id: 'history', label: 'League History' }, { id: 'standings', label: 'All-Time Standings' }, { id: 'highs', label: 'High Scores' }, { id: 'corrections', label: 'Stat Corrections' }, { id: 'legend', label: 'League Legend' }]
 }
 
 /* ------------------------------------------------------------ primitives */
@@ -323,8 +555,12 @@ function sectionsFor(tab: HubTabId, data: HubViewData): Array<{ id: string; labe
  * start closed, as one row each. The Edit button stays in the head and works without opening the card
  * (a click on a button inside a summary does not toggle it), and the section chips open what they jump to.
  */
-function Card({ id, title, sub, action, children, fold }: { id: string; title: string; sub?: string; action?: ReactNode; children: ReactNode; fold?: 'open' | 'closed' }) {
+function Card({ id, title, sub, action, children, fold: askedFold }: { id: string; title: string; sub?: string; action?: ReactNode; children: ReactNode; fold?: 'open' | 'closed' }) {
   const { t } = useT()
+  // Redraft's Sleeper layout shows every section open. Elsewhere a folded card opens while its own editor is open in
+  // it, since an Edit button in the head works without unfolding the card.
+  const fold = useContext(HubSleeperLayout) ? undefined : askedFold
+  const editingHere = useContext(HubInline)?.open?.card === id
   const head = (
     <>
       <div>
@@ -337,9 +573,10 @@ function Card({ id, title, sub, action, children, fold }: { id: string; title: s
   if (fold) {
     return (
       <section className="af-lsh-card" id={`af-lsh-${id}`} aria-labelledby={`af-lsh-${id}-title`} data-fold="true">
-        <details className="af-lsh-fold" open={fold === 'open' || undefined} data-testid={`league-settings-fold-${id}`}>
+        <details className="af-lsh-fold" open={fold === 'open' || editingHere || undefined} data-testid={`league-settings-fold-${id}`}>
           <summary className="af-lsh-card-head">{head}</summary>
           {children}
+          <InlineSlot card={id} />
         </details>
       </section>
     )
@@ -348,6 +585,7 @@ function Card({ id, title, sub, action, children, fold }: { id: string; title: s
     <section className="af-lsh-card" id={`af-lsh-${id}`} aria-labelledby={`af-lsh-${id}-title`}>
       <div className="af-lsh-card-head">{head}</div>
       {children}
+      <InlineSlot card={id} />
     </section>
   )
 }
@@ -383,30 +621,59 @@ function Loading({ lines = 3 }: { lines?: number }) {
   )
 }
 
-function Face({ name, src }: { name: string; src?: string | null }) {
-  return <span className="af-lsh-face" aria-hidden>{src ? <img src={src} alt="" /> : initials(name)}</span>
+function Face({ name, src, paid }: { name: string; src?: string | null; paid?: boolean }) {
+  const face = <span className="af-lsh-face" aria-hidden>{src ? <img src={src} alt="" /> : initials(name)}</span>
+  return paid ? <span className="af-paid-wrap">{face}<PaidBadge show /></span> : face
 }
 
-function RowView({ row, canEdit, busyField, onToggle }: { row: HubRow; canEdit: boolean; busyField?: string | null; onToggle?: (field: string, next: boolean) => void }) {
+type OnSetSetting = (field: string, value: string | number | null) => Promise<string | null>
+
+function RowView({ row, canEdit, busyField, onToggle, onSet }: { row: HubRow; canEdit: boolean; busyField?: string | null; onToggle?: (field: string, next: boolean) => void; onSet?: OnSetSetting }) {
   const { t, tMode } = useT()
+  const [picking, setPicking] = useState(false)
+  const value = <span className="af-lsh-value" data-empty={row.value == null ? 'true' : undefined}>{row.value == null ? '—' : translateValue(t, row.value)}</span>
+  // A row whose parent setting is off is shown, dimmed, and cannot be changed until the parent is on.
+  const pickable = Boolean((row.edit || row.dateTime) && onSet && canEdit && !row.toggle && !row.locked)
+  const locked = row.locked ? 'true' : undefined
   return (
     <>
-      <div className="af-lsh-row" data-indent={row.indent ? 'true' : undefined}>
-        <div className="af-lsh-row-copy">
-          <span>{t(row.label)}</span>
-          {row.description ? <span>{t(row.description)}</span> : null}
+      {pickable ? (
+        /*
+         * Sleeper's settings row (owner request, 2026-11-28): the whole row is the button, the value sits
+         * beside a chevron, and the choices open in a sheet that saves the one setting.
+         */
+        <button
+          type="button"
+          className="af-lsh-row af-lsh-pickrow"
+          data-indent={row.indent ? 'true' : undefined}
+          data-locked={locked}
+          onClick={() => setPicking(true)}
+          data-testid={`setting-row-${row.edit?.field ?? row.dateTime!.field}`}
+          aria-haspopup="dialog"
+        >
+          <span className="af-lsh-row-copy">
+            <span>{t(row.label)}</span>
+            {row.description ? <span>{t(row.description)}</span> : null}
+          </span>
+          {value}
+          <ChevronRight className="af-lsh-nav-chevron" size={18} aria-hidden />
+        </button>
+      ) : (
+        <div className="af-lsh-row" data-indent={row.indent ? 'true' : undefined} data-locked={locked} data-testid={`setting-row-${row.key}`}>
+          <div className="af-lsh-row-copy">
+            <span>{t(row.label)}</span>
+            {row.description ? <span>{t(row.description)}</span> : null}
+          </div>
+          {row.toggle && onToggle ? (
+            <Switch
+              on={row.toggle.on}
+              label={t(row.label)}
+              disabled={!canEdit || Boolean(row.locked) || busyField === row.toggle.field}
+              onChange={(next) => onToggle(row.toggle!.field, next)}
+            />
+          ) : row.schedule ? null : value}
         </div>
-        {row.toggle && onToggle ? (
-          <Switch
-            on={row.toggle.on}
-            label={t(row.label)}
-            disabled={!canEdit || busyField === row.toggle.field}
-            onChange={(next) => onToggle(row.toggle!.field, next)}
-          />
-        ) : row.schedule ? null : (
-          <span className="af-lsh-value" data-empty={row.value == null ? 'true' : undefined}>{row.value == null ? '—' : translateValue(t, row.value)}</span>
-        )}
-      </div>
+      )}
       {row.schedule ? (
         <div className="af-lsh-schedule">
           {row.schedule.map((d) => (
@@ -414,8 +681,150 @@ function RowView({ row, canEdit, busyField, onToggle }: { row: HubRow; canEdit: 
           ))}
         </div>
       ) : null}
+      {picking && row.edit && onSet ? <SettingPicker row={row} onSet={onSet} onClose={() => setPicking(false)} /> : null}
+      {picking && !row.edit && row.dateTime && onSet ? <DateTimeSheet row={row} onSet={onSet} onClose={() => setPicking(false)} /> : null}
     </>
   )
+}
+
+/**
+ * The picker for one setting: its choices as a list, the current one marked. Choosing saves at once —
+ * no separate Save button, as in Sleeper — and the sheet closes when the server accepts it. A refusal
+ * (a playoff field the season cannot fit, a week past the cap) stays in the sheet, in the server's words.
+ */
+function SettingPicker({ row, onSet, onClose }: { row: HubRow; onSet: OnSetSetting; onClose: () => void }) {
+  const { t } = useT()
+  const edit = row.edit!
+  const [saving, setSaving] = useState<string | number | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const listRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    // Start on the current choice, so a long list of weeks opens where the league is.
+    listRef.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.scrollIntoView?.({ block: 'center' })
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+  const choose = async (value: string | number) => {
+    if (saving != null) return
+    if (value === edit.current) { onClose(); return }
+    setSaving(value)
+    setError(null)
+    const refusal = await onSet(edit.field, value)
+    setSaving(null)
+    if (refusal) setError(refusal)
+    else onClose()
+  }
+  /*
+   * Portalled to <body>: `.af-lsh` is a size container, and containment makes it the containing block of
+   * a fixed-position child, so an in-place sheet would be clipped to the settings panel.
+   */
+  const sheet = (
+    <div className="af-lsh-sheet-backdrop" onClick={onClose} data-testid="setting-picker">
+      <div className="af-lsh-sheet" role="dialog" aria-modal="true" aria-label={t(row.label)} onClick={(e) => e.stopPropagation()}>
+        <div className="af-lsh-sheet-grab" aria-hidden />
+        <div className="af-lsh-sheet-head">
+          <strong>{t(row.label)}</strong>
+          <button type="button" className="af-lsh-btn" data-size="sm" data-variant="ghost" onClick={onClose}>{t('Done')}</button>
+        </div>
+        {row.description ? <p className="af-lsh-sheet-sub">{t(row.description)}</p> : null}
+        {error ? <p className="af-lsh-sheet-error" role="alert">{error}</p> : null}
+        <div className="af-lsh-sheet-list" role="radiogroup" aria-label={t(row.label)} ref={listRef}>
+          {edit.choices.map((c) => {
+            const on = c.value === edit.current
+            return (
+              <button
+                key={String(c.value)}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                className="af-lsh-choice"
+                disabled={saving != null}
+                onClick={() => void choose(c.value)}
+                data-testid={`setting-choice-${String(c.value)}`}
+              >
+                <span className="af-lsh-choice-copy">
+                  <span>{t(c.label)}</span>
+                  {c.note ? <span>{t(c.note)}</span> : null}
+                </span>
+                <span className="af-lsh-choice-mark" aria-hidden>{saving === c.value ? '…' : on ? '✓' : ''}</span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+    </div>
+  )
+  return typeof document === 'undefined' ? sheet : createPortal(sheet, document.body)
+}
+
+/**
+ * A date and time in the LEAGUE'S time zone (Draft Time, 2026-11-28): the commissioner types the wall
+ * clock the league plays on, never their own device's, and it is saved as the UTC instant it names
+ * (lib/timezone.ts wallClockToUtc, DST resolved by the zone). A time in the past or one that does not
+ * exist is refused before anything is sent; saving tells the league the draft time, so it is one tap on
+ * purpose. "Clear" removes the time.
+ */
+function DateTimeSheet({ row, onSet, onClose }: { row: HubRow; onSet: OnSetSetting; onClose: () => void }) {
+  const { t } = useT()
+  const spec = row.dateTime!
+  const start = spec.currentIso ? utcToWallClock(spec.currentIso, spec.timeZone) : null
+  const [date, setDate] = useState(start?.date ?? '')
+  const [time, setTime] = useState(start?.time ?? '20:00')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+  const instant = date && time ? wallClockToUtc(date, time, spec.timeZone) : null
+  const zone = timeZoneShortName(spec.timeZone, instant ?? new Date())
+  const problem = !date || !time ? t('Choose a date and a time.') : !instant ? t('That date or time does not exist.') : instant.getTime() <= Date.now() ? t('Choose a time in the future.') : null
+  const save = async (value: string | null) => {
+    if (saving) return
+    setSaving(true)
+    setError(null)
+    const refusal = await onSet(spec.field, value)
+    setSaving(false)
+    if (refusal) setError(refusal)
+    else onClose()
+  }
+  const sheet = (
+    <div className="af-lsh-sheet-backdrop" onClick={onClose} data-testid="datetime-picker">
+      <div className="af-lsh-sheet" role="dialog" aria-modal="true" aria-label={t(row.label)} onClick={(e) => e.stopPropagation()}>
+        <div className="af-lsh-sheet-grab" aria-hidden />
+        <div className="af-lsh-sheet-head">
+          <strong>{t(row.label)}</strong>
+          <button type="button" className="af-lsh-btn" data-size="sm" data-variant="ghost" onClick={onClose}>{t('Cancel')}</button>
+        </div>
+        <p className="af-lsh-sheet-sub">{t(`League time (${zone}). Every manager is told when you save.`)}</p>
+        <div className="af-lsh-datetime">
+          <label>
+            <span>{t('Date')}</span>
+            <input type="date" className="af-lsh-step-input" value={date} onChange={(e) => setDate(e.target.value)} data-testid="datetime-date" />
+          </label>
+          <label>
+            <span>{t('Time')}</span>
+            <input type="time" className="af-lsh-step-input" value={time} onChange={(e) => setTime(e.target.value)} data-testid="datetime-time" />
+          </label>
+        </div>
+        {date && time && problem ? <p className="af-lsh-sheet-error" role="alert">{problem}</p> : null}
+        {error ? <p className="af-lsh-sheet-error" role="alert">{error}</p> : null}
+        <div className="af-lsh-sheet-actions">
+          <button type="button" className="af-lsh-btn" data-variant="primary" disabled={Boolean(problem) || saving} onClick={() => instant && void save(instant.toISOString())} data-testid="datetime-save">
+            {saving ? t('Saving…') : t('Save')}
+          </button>
+          {spec.currentIso ? (
+            <button type="button" className="af-lsh-btn" data-variant="ghost" disabled={saving} onClick={() => void save(null)} data-testid="datetime-clear" style={{ marginTop: 8 }}>
+              {t('Clear draft time')}
+            </button>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  )
+  return typeof document === 'undefined' ? sheet : createPortal(sheet, document.body)
 }
 
 /** A row value: whole-string first, then a comma list ("Out, Doubtful, NA") item by item. */
@@ -426,7 +835,7 @@ function translateValue(t: (s: string) => string, value: string): string {
 }
 
 /** Groups flow into two columns at tablet width and up, balanced by row count. */
-function GroupGrid({ groups, canEdit, busyField, onToggle }: { groups: HubGroup[]; canEdit: boolean; busyField?: string | null; onToggle?: (field: string, next: boolean) => void }) {
+function GroupGrid({ groups, canEdit, busyField, onToggle, onSet }: { groups: HubGroup[]; canEdit: boolean; busyField?: string | null; onToggle?: (field: string, next: boolean) => void; onSet?: OnSetSetting }) {
   const { t } = useT()
   const cols = useMemo(() => {
     const left: HubGroup[] = []
@@ -446,7 +855,7 @@ function GroupGrid({ groups, canEdit, busyField, onToggle }: { groups: HubGroup[
           {col.map((g) => (
             <div key={g.key}>
               {g.label ? <div className="af-lsh-group-label">{t(g.label)}</div> : null}
-              {g.rows.map((r) => <RowView key={r.key} row={r} canEdit={canEdit} busyField={busyField} onToggle={onToggle} />)}
+              {g.rows.map((r) => <RowView key={r.key} row={r} canEdit={canEdit} busyField={busyField} onToggle={onToggle} onSet={onSet} />)}
             </div>
           ))}
         </div>
@@ -458,27 +867,16 @@ function GroupGrid({ groups, canEdit, busyField, onToggle }: { groups: HubGroup[
 /* ---------------------------------------------------- Commissioner Hub tab */
 
 /**
- * The Commissioner Hub (owner's page review #16): it replaces the "Commissioner tools" entry. What
- * needs the commissioner comes first; then one card per job, each opening the editor that already
- * does it. Panel ids are League Settings sub-pages (lib/league-settings-home); `commissioner-tools:<view>`
- * opens that sub-page on one of CommissionerControlPanel's views.
+ * The Commissioner Hub (owner's page review #16): it replaces the "Commissioner tools" entry. What needs the
+ * commissioner comes first; then one card per job. Panel ids are League Settings sub-pages (lib/league-settings-home);
+ * `commissioner-tools:<view>` opens that sub-page on one of CommissionerControlPanel's views.
  */
-const HUB_SECTIONS = [
-  { id: 'needs', label: 'Needs you' },
-  { id: 'season', label: 'Season controls' },
-  { id: 'schedule', label: 'Schedule' },
-  { id: 'rivalry', label: 'Rivalry Week' },
-  { id: 'options', label: 'League options' },
-  { id: 'storyline', label: 'Storyline' },
-] as const
-
-type HubLink = { label: string; description: string; panel?: string; href?: string; testid: string }
+type HubLink = { label: string; description: string; panel?: string; href?: string; tab?: string; testid: string }
 
 const SEASON_LINKS: HubLink[] = [
   { label: 'Edit lineups and records', description: 'Set any team’s lineup, then rescore the week.', panel: 'commissioner-tools:edit-lineups', testid: 'hub-edit-lineups' },
   { label: 'Lock a roster', description: 'Stop a team from adding, dropping or trading.', panel: 'commissioner-tools:lock-roster', testid: 'hub-lock-roster' },
   { label: 'Member settings', description: 'Chimmy lineup and auto-switch injured starters, team by team.', panel: 'commissioner-tools:member-settings', testid: 'hub-member-settings' },
-  { label: 'Co-commissioners', description: 'Who can run the league with you.', panel: 'commissioner-tools:update-commissioners', testid: 'hub-co-commissioners' },
   { label: 'Score adjustments', description: 'Add or take away points for a team in a week.', panel: 'score-adjustments', testid: 'hub-score-adjustments' },
   { label: 'Dues & payouts', description: 'Track who has paid. AllFantasy never holds the money.', panel: 'dues', testid: 'hub-dues' },
   { label: 'Settings lock', description: 'Lock the rules for the season.', panel: 'settings-lock', testid: 'hub-settings-lock' },
@@ -486,28 +884,107 @@ const SEASON_LINKS: HubLink[] = [
 
 const SCHEDULE_LINKS: HubLink[] = [
   { label: 'Edit the schedule', description: 'Randomize it up to 25 times in the league chat, set a week by hand, rebuild it, or swap two teams.', panel: 'commissioner-tools:edit-schedule', testid: 'hub-edit-schedule' },
-  { label: 'Divisions', description: 'How many, their names, who is in each, and division rivals twice.', panel: 'divisions', testid: 'hub-divisions' },
 ]
 
 const NO_PLAYOFF_KINDS: ReadonlySet<HubKind> = new Set<HubKind>(['survivor', 'big_brother', 'guillotine'])
+/** Formats with no weekly head-to-head games: the Commissioner Hub draws no schedule or Rivalry Week for them. */
+const NO_MATCHUP_KINDS: ReadonlySet<HubKind> = new Set<HubKind>(['guillotine'])
 const ROOKIE_ORDER_KINDS: ReadonlySet<HubKind> = new Set<HubKind>(['dynasty', 'devy', 'c2c'])
 
-export function leagueOptionLinks(kind: HubKind, leagueId: string): HubLink[] {
-  const out: HubLink[] = [{ label: `${HUB_KIND_META[kind].label} rules`, description: 'The rules only this league type has.', panel: rulesEditorFor(kind), testid: 'hub-format-rules' }]
-  if (kind === 'survivor') {
-    out.push({ label: 'Idols', description: 'How many idols, their powers, and when they expire.', href: `/survivor/${encodeURIComponent(leagueId)}/settings`, testid: 'hub-survivor-idols' })
-  }
+/**
+ * The league rules League Setup had no card for (2026-12-01): playoffs, divisions and Survivor's idols. They
+ * used to sit in the Commissioner Hub's "League options", which repeated League Setup; format rules and the
+ * draft already have their own Setup cards, so they are not listed again.
+ */
+export function leagueRuleLinks(kind: HubKind, leagueId: string): HubLink[] {
+  const out: HubLink[] = []
   if (!NO_PLAYOFF_KINDS.has(kind)) {
     out.push({ label: 'Playoffs', description: 'Playoff teams, byes, and the median game.', panel: 'playoffs', testid: 'hub-playoffs' })
   }
-  out.push({ label: 'League Chimmy', description: 'Chimmy’s helpers for managers, and what Chimmy watches for you.', panel: 'ai', testid: 'hub-league-chimmy' })
-  out.push(
-    ROOKIE_ORDER_KINDS.has(kind)
-      ? { label: 'Draft and rookie order', description: 'Draft settings, and how next season’s rookie order is set.', panel: 'draft', testid: 'hub-draft' }
-      : { label: 'Draft', description: 'Draft type, clock, rounds and order.', panel: 'draft', testid: 'hub-draft' },
-  )
+  // A Guilly league has no matchups, so no divisions (they only decide a schedule and playoff seeds).
+  if (kind !== 'guillotine') out.push({ label: 'Divisions', description: 'How many, their names, who is in each, and division rivals twice.', panel: 'divisions', testid: 'hub-divisions' })
+  if (kind === 'survivor') {
+    out.push({ label: 'Idols', description: 'How many idols, their powers, and when they expire.', panel: 'survivor-rules:idols', testid: 'hub-survivor-idols' })
+  }
   return out
 }
+
+/** The card is named for what is in it: "Playoffs & divisions", "Divisions & idols", or one name alone. */
+export function leagueRulesTitle(links: Pick<HubLink, 'label'>[]): string {
+  if (links.length === 1) return links[0].label
+  const names = links.map((l, i) => (i === 0 ? l.label : l.label.toLowerCase()))
+  return `${names.slice(0, -1).join(', ')} & ${names[names.length - 1]}`
+}
+
+/** Chimmy is a commissioner tool, not a league rule: it heads the hub's League Chimmy card. */
+/*
+ * What "Advanced settings" used to be the only way to reach (2026-12-01). That row opened the full settings
+ * list; every editor and tool on it now has a place in the hub, so the row is gone from the league page.
+ */
+const MORE_TRADE_RULES_LINK: HubLink = { label: 'More trade rules', description: 'An exact closing time, and pick-trade rules.', panel: 'trades', testid: 'hub-more-trade-rules' }
+const TEAM_SETTINGS_LINK: HubLink = { label: 'Team names & logos', description: 'Rename any team, change its logo, or move its manager.', panel: 'team-settings', testid: 'hub-team-settings' }
+const PREVIOUS_LEAGUES_LINK: HubLink = { label: 'Previous Leagues', description: 'Every past season of this league, each one opened in full.', panel: 'previous-leagues', testid: 'hub-previous-leagues' }
+
+export function activityLink(leagueId: string): HubLink {
+  return { label: 'Activity & league reports', description: 'Everything that happened in the league, and its health reports.', href: `/core/commissioner?league=${encodeURIComponent(leagueId)}&workspace=activity`, testid: 'hub-activity' }
+}
+
+export function dynastyToolLinks(leagueId: string): HubLink[] {
+  const id = encodeURIComponent(leagueId)
+  return [
+    { label: 'Supplemental draft', description: 'An extra draft from free agents: rookies and prospects by default.', href: `/league/${id}/supplemental-draft/setup`, testid: 'hub-dynasty-supplemental' },
+    { label: 'Dispersal draft', description: 'An orphaned team’s players and picks, drafted by the other teams.', href: `/league/${id}/dispersal-draft/setup`, testid: 'hub-dynasty-dispersal' },
+    { label: 'Dynasty War Room', description: 'Contend or rebuild, trade targets, aging risk and your picks.', href: `/league/${id}?view=war_room`, testid: 'hub-dynasty-war-room' },
+  ]
+}
+
+/**
+ * A Survivor league's game, run from the one Commissioner Hub (2026-12-02): the Survivor home's "Commissioner hub"
+ * button opens this tab now, and these rows lead into the island's own tools. Its rules are League Setup's
+ * "Survivor Rules" card; these are the live game: councils, challenges, exile and the jury.
+ */
+export function survivorToolLinks(leagueId: string): HubLink[] {
+  const id = encodeURIComponent(leagueId)
+  return [
+    { label: 'Command center', description: 'Run the season: tribes, rewards, conduct, idols and fixes.', href: `/survivor/${id}/commissioner`, testid: 'hub-survivor-command' },
+    { label: 'Tribal Council', description: 'Votes, deadlines and results.', href: `/survivor/${id}/tribal`, testid: 'hub-survivor-tribal' },
+    { label: 'Challenges', description: 'This week\u2019s challenges and immunity.', href: `/survivor/${id}/challenges`, testid: 'hub-survivor-challenges' },
+    { label: 'Exile Island', description: 'The side competition for voted-out managers.', href: `/survivor/${id}/exile`, testid: 'hub-survivor-exile' },
+    { label: 'Jury & finale', description: 'The jury phase and the final vote.', href: `/survivor/${id}/jury`, testid: 'hub-survivor-jury' },
+  ]
+}
+
+/**
+ * A Zombie league's game, run from the one Commissioner Hub (2026-12-02): each row opens its tool in place
+ * (`zombie-tools:<view>`). They lived in the Zombie app's "Commissioner" pop-up, /zombie/[id]/settings and
+ * /league/[id]/zombie-commissioner. Its rules are League Setup's "Zombie Rules" card.
+ */
+export function zombieToolLinks(inUniverse: boolean): HubLink[] {
+  return [
+    { label: 'Weekly status', description: 'Who turned, what settled, and anything held for you.', panel: 'zombie-tools:status', testid: 'hub-zombie-status' },
+    { label: 'Weekly updates', description: 'The week\u2019s story, posted to the league.', panel: 'zombie-tools:updates', testid: 'hub-zombie-updates' },
+    { label: 'Automation', description: 'What runs on its own, and when.', panel: 'zombie-tools:automation', testid: 'hub-zombie-automation' },
+    { label: 'Overrides', description: 'Pause the league, fix an infection, or release a held week.', panel: 'zombie-tools:overrides', testid: 'hub-zombie-overrides' },
+    { label: 'Audit log', description: 'Every infection, item and override, in order.', panel: 'zombie-tools:audit', testid: 'hub-zombie-audit' },
+    { label: 'Paid or free', description: 'Whether this league plays for money.', panel: 'zombie-tools:paid', testid: 'hub-zombie-paid' },
+    ...(inUniverse ? [{ label: 'Universe', description: 'The Zombie universe this league plays in.', panel: 'zombie-tools:universe', testid: 'hub-zombie-universe' }] : []),
+  ]
+}
+
+/** An imported league's Commissioner Hub: the league page's own tabs, and the Intelligence Hub. */
+export function IMPORTED_TOOL_LINKS(leagueId: string): HubLink[] {
+  const id = encodeURIComponent(leagueId)
+  return [
+    { label: 'Trade review', description: 'Approve or reject pending trades.', tab: 'trades', href: `/league/${id}?view=trades`, testid: 'hub-tool-trades' },
+    { label: 'Waivers', description: 'Claims, free agents and the waiver order.', tab: 'waivers', href: `/league/${id}?view=waivers`, testid: 'hub-tool-waivers' },
+    { label: 'Draft room', description: 'The draft, and its controls while it runs.', tab: 'draft', href: `/league/${id}?view=draft`, testid: 'hub-tool-draft' },
+    { label: 'Standings & playoffs', description: 'Seeds and the bracket.', tab: 'standings', href: `/league/${id}?view=standings`, testid: 'hub-tool-standings' },
+    { label: 'League chat', description: 'Announcements and messages to the league.', tab: 'league_chat', href: `/league/${id}?view=league_chat`, testid: 'hub-tool-chat' },
+    { label: 'League Intelligence Hub', description: 'How every team is built, and where the league is heading.', href: `/league/${id}/intelligence`, testid: 'hub-tool-intelligence' },
+  ]
+}
+
+const LEAGUE_CHIMMY_LINK: HubLink = { label: 'Chimmy helpers', description: 'Chimmy’s helpers for managers, and what Chimmy watches for you.', panel: 'ai', testid: 'hub-league-chimmy' }
 
 /** A link the AllFantasy option rows already open (same editor) is not listed twice. */
 export function withoutAfDuplicates(links: HubLink[], options: HubAfOption[] | undefined): HubLink[] {
@@ -519,20 +996,17 @@ export function withoutAfDuplicates(links: HubLink[], options: HubAfOption[] | u
 const TASK_DOT: Record<TaskCard['severity'], string> = { bad: '#ef4444', warn: '#f59e0b', info: '#3b82f6' }
 
 /**
- * AllFantasy options as rows: the value, what it means, and the editor that changes it. `tagged` adds
- * "Also in Hub" (League Setup); `canOpen` hides the editor for a viewer who cannot change it.
+ * AllFantasy options as rows: the value, what it means, and the editor that changes it. `canOpen` hides
+ * the editor for a viewer who cannot change it. Listed in League Setup only (2026-12-01).
  */
-function AfOptionRows({ options, cb, canOpen, tagged = false }: { options: HubAfOption[]; cb: HubCallbacks; canOpen: boolean; tagged?: boolean }) {
+function AfOptionRows({ options, cb, canOpen }: { options: HubAfOption[]; cb: HubCallbacks; canOpen: boolean }) {
   const { t } = useT()
   return (
     <div className="af-lsh-list" data-testid="af-options">
       {options.map((o) => (
         <div key={o.key} className="af-lsh-row" data-af-option="" data-testid={`af-option-${o.key}`}>
           <div className="af-lsh-row-copy" style={{ flex: '1 1 auto' }}>
-            <span>
-              {t(o.label)}
-              {tagged ? <span className="af-lsh-af-tag">{t('Also in Hub')}</span> : null}
-            </span>
+            <span>{t(o.label)}</span>
             <span>{t(o.description)}</span>
           </div>
           <strong className="af-lsh-af-value">{t(o.value)}</strong>
@@ -547,40 +1021,105 @@ function AfOptionRows({ options, cb, canOpen, tagged = false }: { options: HubAf
   )
 }
 
+/** Each tool's icon, so a commissioner finds a row by its mark before reading it (Sleeper's settings list). */
+const HUB_LINK_ICON: Record<string, LucideIcon> = {
+  'hub-edit-lineups': ClipboardList,
+  'hub-lock-roster': Lock,
+  'hub-member-settings': UserCog,
+  'hub-co-commissioners': Crown,
+  'hub-score-adjustments': Scale,
+  'hub-dues': Coins,
+  'hub-settings-lock': LockKeyhole,
+  'hub-edit-schedule': CalendarDays,
+  'hub-divisions': Network,
+  'hub-rivalry-open': Flame,
+  'hub-playoffs': Trophy,
+  'hub-league-chimmy': Sparkles,
+  'hub-draft': Users,
+  'hub-more-trade-rules': ArrowLeftRight,
+  'hub-team-settings': Palette,
+  'hub-previous-leagues': History,
+  'hub-activity': Activity,
+  'hub-dynasty-supplemental': UserPlus,
+  'hub-dynasty-dispersal': Shuffle,
+  'hub-dynasty-war-room': Swords,
+  'hub-dynasty-health': HeartPulse,
+  'hub-tool-trades': ArrowLeftRight,
+  'hub-tool-waivers': Users,
+  'hub-tool-draft': ClipboardList,
+  'hub-tool-standings': Trophy,
+  'hub-tool-chat': Sparkles,
+  'hub-tool-intelligence': Activity,
+}
+
+/**
+ * The hub's tools as one tappable row each — icon, name, one muted line, chevron — the way Sleeper's
+ * commissioner settings read (owner report, 2026-11-28: the hub "looks like code, not ready for users").
+ * It used to be a title, a sentence and a separate "Open" pill per row; on a phone the pills formed a
+ * column under the floating chat buttons, and every row read as a form. The whole row is the button now.
+ */
 function HubLinks({ links, cb }: { links: HubLink[]; cb: HubCallbacks }) {
   const { t } = useT()
   return (
-    <div className="af-lsh-list">
-      {links.map((l) => (
-        <div key={l.testid} className="af-lsh-row">
-          <div className="af-lsh-row-copy">
-            <span>{t(l.label)}</span>
-            <span>{t(l.description)}</span>
-          </div>
-          {l.href ? (
-            <a className="af-lsh-btn" data-size="sm" href={l.href} data-testid={l.testid}>{t('Open')}</a>
-          ) : (
-            <button type="button" className="af-lsh-btn" data-size="sm" onClick={() => cb.onOpenEditor(l.panel as string)} data-testid={l.testid}>{t('Open')}</button>
-          )}
-        </div>
-      ))}
+    <div className="af-lsh-list" data-variant="nav">
+      {links.map((l) => {
+        const Icon = HUB_LINK_ICON[l.testid] ?? Settings2
+        const body = (
+          <>
+            <span className="af-lsh-nav-icon" aria-hidden><Icon size={18} strokeWidth={2} /></span>
+            <span className="af-lsh-row-copy">
+              <span>{t(l.label)}</span>
+              <span>{t(l.description)}</span>
+            </span>
+            <ChevronRight className="af-lsh-nav-chevron" size={18} aria-hidden />
+          </>
+        )
+        if (l.tab && cb.onOpenTab) {
+          const tab = l.tab
+          return <button key={l.testid} type="button" className="af-lsh-row af-lsh-nav" onClick={() => cb.onOpenTab?.(tab)} data-testid={l.testid}>{body}</button>
+        }
+        return l.href ? (
+          <a key={l.testid} className="af-lsh-row af-lsh-nav" href={l.href} data-testid={l.testid}>{body}</a>
+        ) : (
+          <button key={l.testid} type="button" className="af-lsh-row af-lsh-nav" onClick={() => cb.onOpenEditor(l.panel as string)} data-testid={l.testid}>{body}</button>
+        )
+      })}
     </div>
   )
 }
 
+const TASK_TAG: Record<TaskCard['severity'], string> = { bad: 'Urgent', warn: 'Soon', info: 'Suggestion' }
+
+/**
+ * One thing that needs the commissioner: a severity tag, the title, at most two lines of detail (the
+ * rest on tap), and the action as a real button under it — not a dot and an "Open" pill beside a
+ * paragraph (owner report, 2026-11-28).
+ */
 function TaskRow({ card }: { card: TaskCard }) {
   const { t } = useT()
+  const [more, setMore] = useState(false)
+  const long = (card.detail?.length ?? 0) > 120
   return (
-    <div className="af-lsh-row" data-testid="hub-task">
-      <span className="af-lsh-dot" aria-hidden style={{ width: 10, height: 10, background: TASK_DOT[card.severity] }} />
-      <div className="af-lsh-row-copy" style={{ flex: '1 1 auto' }}>
-        <span>{card.title}</span>
-        {card.detail ? <span>{card.detail}</span> : null}
+    <div className="af-lsh-task" data-testid="hub-task" data-severity={card.severity}>
+      <div className="af-lsh-task-top">
+        <span className="af-lsh-task-tag" style={{ color: TASK_DOT[card.severity], borderColor: TASK_DOT[card.severity] }}>{t(TASK_TAG[card.severity])}</span>
       </div>
+      <strong className="af-lsh-task-title">{card.title}</strong>
+      {card.detail ? (
+        <p className="af-lsh-task-detail" data-clamped={long && !more ? 'true' : undefined}>
+          {card.detail}
+        </p>
+      ) : null}
+      {long ? (
+        <button type="button" className="af-lsh-task-more" onClick={() => setMore((v) => !v)} aria-expanded={more}>
+          {t(more ? 'Show less' : 'Show more')}
+        </button>
+      ) : null}
       {card.action ? (
         <a
           className="af-lsh-btn"
-          data-size="sm"
+          // Only the urgent card's action is the bright button; three in a row read as one shout.
+          data-variant={card.severity === 'bad' ? 'primary' : undefined}
           href={card.action.href}
           {...(card.action.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
         >
@@ -699,9 +1238,57 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
   const [groupOpen, setGroupOpen] = useState(false)
   const tasks = data.commissionerTasks
   const count = tasks ? tasks.cards.length + tasks.overflow.length : 0
+  /*
+   * ONE layout for every league (2026-12-02, owner: "all league settings should look exactly the same outside of league
+   * specific changes"). Redraft, Zombie, Survivor, Guillotine and an imported league used to get three different tabs
+   * — tools in place for redraft, rows of links for every other format, a block of its own for an import. Now, in this
+   * order, for all of them:
+   *
+   *   1. one-off cards: connected leagues, undo the switch, waiting to join, the 5 setup decisions, switch to AllFantasy
+   *   2. League health — the league's snapshot leads, as the owner set for every layout (2026-12-02)
+   *   3. Needs you — the one to-do list, this week's format jobs included (hub/WeeklyJobs)
+   *   4. running the league: Schedule, Member Settings, Waivers, Draft in place — or, imported, its host and the
+   *      league page's tabs, since those jobs happen on the host
+   *   5. the format's own card (Survivor island, Zombie, Dynasty tools)
+   *   6. AllFantasy Commissioner, Rivalry Week, League Chimmy
+   *
+   * Only what the league type changes differs; the order and the look do not. Every card is open, as redraft's were.
+   */
+  const imported = Boolean(data.importedFrom)
+  // Guillotine has no head-to-head games — the lowest score is chopped — so there is no schedule to randomize or edit
+  // and no week to pair rivals in (owner, 2026-12-02). Every other format plays matchups.
+  const headToHead = !NO_MATCHUP_KINDS.has(data.kind)
+  const zombieCard = data.kind === 'zombie' && !imported ? (
+    <Card id="zombie" title="Zombie" sub="Run the outbreak: the weekly status, updates, overrides and the audit log.">
+      <HubLinks links={zombieToolLinks(data.connected?.kind === 'zombie')} cb={cb} />
+    </Card>
+  ) : null
+  const survivorCard = data.kind === 'survivor' && !imported ? (
+    <Card id="survivor" title="Survivor island" sub="Run the game: councils, challenges, exile and the jury.">
+      <HubLinks links={survivorToolLinks(data.leagueId)} cb={cb} />
+    </Card>
+  ) : null
+  // A league of a tournament (2026-12-02): the tournament's rules in place, and its board. The rules belong to the
+  // tournament, so only its commissioner edits them; the editor says so to anyone else.
+  const tournamentCard = data.connected?.kind === 'tournament' && !imported ? (
+    <Card id="tournament" title="Tournament" sub={`Run ${data.connected.name}: who advances, the bubble and the conferences.`}>
+      <HubLinks
+        links={[
+          { label: 'Tournament rules', description: 'Who advances from each league and conference, and the bubble round.', panel: 'tournament-rules', testid: 'hub-tournament-rules' },
+          { label: 'Tournament board', description: 'Every league’s standings and the line, in one place.', href: data.connected.hubHref, testid: 'hub-tournament-board' },
+        ]}
+        cb={cb}
+      />
+    </Card>
+  ) : null
+  const dynastyCard = data.dynastyTools ? (
+    <Card id="dynasty" title="Dynasty tools" sub="Extra drafts, the War Room and league health.">
+      <HubLinks links={dynastyToolLinks(data.leagueId)} cb={cb} />
+    </Card>
+  ) : null
   return (
     // `display: contents` keeps the cards direct items of `.af-lsh-stack`, so they get its gap.
-    <div data-testid="league-settings-hub-commissioner" style={{ display: 'contents' }}>
+    <div data-testid="league-settings-hub-commissioner" data-layout={imported ? 'imported' : 'native'} style={{ display: 'contents' }}>
       {data.connected ? (
         <Card
           id="connected"
@@ -713,6 +1300,12 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
         </Card>
       ) : null}
       {groupOpen && data.connected ? <ConnectedLeaguesDialog group={data.connected} cb={cb} onClose={() => setGroupOpen(false)} /> : null}
+      {slots?.importedCommish ?? null}
+      {slots?.nativeUndo ?? null}
+      {slots?.joinRequests ?? null}
+      {slots?.setupDecisions ?? null}
+      {/* League health leads (owner, 2026-12-02): the league's snapshot is the first thing a commissioner sees. */}
+      {slots?.leagueHealth ?? null}
       <Card id="needs" title={tasks && count ? `Needs you · ${count}` : 'Needs you'} sub="What needs you in this league, most urgent first.">
         {tasks === undefined ? (
           <Loading lines={2} />
@@ -733,29 +1326,90 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
             ) : null}
           </div>
         )}
+        {slots?.weeklyJobs ?? null}
       </Card>
-      <Card id="season" title="Season controls" sub="Lineups, locks, members and points, for any team.">
-        <HubLinks links={SEASON_LINKS} cb={cb} />
-      </Card>
+      {imported ? (
+        <>
+          {slots?.importedHost ?? null}
+          <Card id="tools" title="League tools" sub="Review trades and waivers, run the draft and talk to the league.">
+            <HubLinks links={IMPORTED_TOOL_LINKS(data.leagueId)} cb={cb} />
+          </Card>
+        </>
+      ) : (
+        <>
+          {headToHead ? (
+            <Card id="schedule" title="Schedule and Line-ups" sub="Randomize the season, or set who plays whom in any week.">
+              <div className="af-lsh-card-body" data-testid="hub-schedule-tools">
+                <ScheduleToolsCard leagueId={data.leagueId} />
+              </div>
+            </Card>
+          ) : null}
+          <Card id="members" title="Member Settings" sub="Pick a team: lock its roster, edit its lineup and record, add or drop players.">
+            <CommissionerMemberTools leagueId={data.leagueId} onOpenEditor={cb.onOpenEditor} />
+          </Card>
+          <Card id="waiverrun" title="Waivers" sub="Run the waiver pass now instead of waiting for the next scheduled run, or pause claims.">
+            <div className="af-lsh-card-body" data-testid="hub-waiver-run">
+              <CommissionerWaiverControls leagueId={data.leagueId} />
+            </div>
+          </Card>
+          <Card id="draftreset" title="Draft">
+            <ResetDraftAction leagueId={data.leagueId} />
+          </Card>
+        </>
+      )}
+      {survivorCard}
+      {zombieCard}
+      {tournamentCard}
+      {dynastyCard}
       {/*
-        Below Season controls, one closed row each (2026-11-25, the simplify pass), as in League Setup:
-        open, the tab was ~2,700px on a phone. "Needs you" and Season controls — the queue and the tools
-        used week to week — stay open; the section chips open what they jump to.
+        League care (2026-12-02): the tools that lived only on the old /core/commissioner screen — autopilot, deadline
+        reminders, lineup integrity, the weekly recap, open-seat listings, disputes, next season — opening in place,
+        for native and imported leagues alike (hub/LeagueOpsList).
       */}
-      <Card id="schedule" fold="closed" title="Schedule" sub="Who plays whom each week.">
-        <HubLinks links={SCHEDULE_LINKS} cb={cb} />
+      <Card id="ops" title="League care" sub="Autopilot, reminders, disputes and open seats, so the league runs itself.">
+        <LeagueOpsList leagueId={data.leagueId} importedFrom={data.importedFrom ?? null} />
       </Card>
-      <Card id="rivalry" fold="closed" title="Rivalry Week" sub="Pick a week and pair each team with its biggest rival.">
-        {slots?.rivalryWeek ?? <HubLinks links={[{ label: 'Set up Rivalry Week', description: 'Preview the pairs, then apply them to that week.', panel: 'commissioner-tools:edit-schedule', testid: 'hub-rivalry-open' }]} cb={cb} />}
-      </Card>
-      <Card id="options" fold="closed" title="League options" sub="The same settings as League Setup, with the editors that change them.">
-        {data.afOptions === undefined ? <Loading lines={2} /> : data.afOptions.length ? <AfOptionRows options={data.afOptions} cb={cb} canOpen /> : null}
-        <HubLinks links={withoutAfDuplicates(leagueOptionLinks(data.kind, data.leagueId), data.afOptions)} cb={cb} />
-      </Card>
-      <Card id="storyline" fold="closed" title="Storyline" sub="How Chimmy tells your season in the league chat.">
-        {slots?.storyline ?? <p className="af-lsh-empty">{t('Storyline loads here on the league page.')}</p>}
-      </Card>
+      {imported ? (
+        slots?.commissionerOs ? (
+          <Card id="afcommish" title="AllFantasy Commissioner" sub="Tools only AllFantasy has.">
+            {slots.commissionerOs}
+          </Card>
+        ) : null
+      ) : (
+        <Card id="afcommish" title="AllFantasy Commissioner" sub="Tools only AllFantasy has.">
+          {/* Lock a roster stays listed here too: inside Member Settings it was not found (owner, 2026-12-01). */}
+          {/* Score adjustments are per matchup, and a Guilly league has none. */}
+          <HubLinks links={SEASON_LINKS.filter((l) => l.testid !== 'hub-edit-lineups' && (headToHead || l.testid !== 'hub-score-adjustments'))} cb={cb} />
+          <HubLinks links={SCHEDULE_LINKS.filter((l) => l.testid !== 'hub-edit-schedule')} cb={cb} />
+          <HubLinks links={[activityLink(data.leagueId)]} cb={cb} />
+          {slots?.commissionerOs ?? null}
+        </Card>
+      )}
+      {imported ? null : (
+        <>
+          {headToHead ? (
+            <Card id="rivalry" title="Rivalry Week" sub="Pick a week and pair each team with its biggest rival.">
+              {slots?.rivalryWeek ?? <HubLinks links={[{ label: 'Set up Rivalry Week', description: 'Preview the pairs, then apply them to that week.', panel: 'commissioner-tools:edit-schedule', testid: 'hub-rivalry-open' }]} cb={cb} />}
+            </Card>
+          ) : null}
+          <LeagueChimmyCard cb={cb} slots={slots} />
+        </>
+      )}
     </div>
+  )
+}
+
+/**
+ * League Chimmy (2026-12-01): the helpers link that sat in "League options", and the Storyline panel, as one
+ * card. It keeps the `storyline` id so old jump links still land on it.
+ */
+function LeagueChimmyCard({ cb, slots, fold }: { cb: HubCallbacks; slots?: HubSlots; fold?: 'open' | 'closed' }) {
+  const { t } = useT()
+  return (
+    <Card id="storyline" fold={fold} title="League Chimmy" sub="What Chimmy does for your managers, and how it tells your season.">
+      <HubLinks links={[LEAGUE_CHIMMY_LINK]} cb={cb} />
+      {slots?.storyline ?? <p className="af-lsh-empty">{t('Storyline loads here on the league page.')}</p>}
+    </Card>
   )
 }
 
@@ -763,6 +1417,9 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
 
 function MyTab({ data, cb, slots }: { data: HubViewData; cb: HubCallbacks; slots?: HubSlots }) {
   const { t } = useT()
+  // Redraft's Sleeper layout (owner, 2026-11-28): every notification in view, the manager's own AF choices, and the
+  // league-ending actions together at the bottom of My Settings, as Sleeper places them.
+  const sleeperLayout = useContext(HubSleeperLayout)
   const [name, setName] = useState<string | null>(null)
   const [status, setStatus] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
   const [saving, setSaving] = useState(false)
@@ -842,6 +1499,17 @@ function MyTab({ data, cb, slots }: { data: HubViewData; cb: HubCallbacks; slots
               The per-category switches behind one row (2026-11-25, the simplify pass): ~14 rows open on a
               phone, under the one switch most people want here. The row says how many are on.
             */}
+            {sleeperLayout ? (
+              <GroupGrid
+                groups={n.groups.map((g) => ({
+                  key: g.key,
+                  label: g.label,
+                  rows: g.rows.map((r) => ({ key: r.id, label: r.label, description: r.description, value: null, toggle: { field: r.id, on: n.leagueEnabled && n.on[r.id] !== false } })),
+                }))}
+                canEdit={n.leagueEnabled}
+                onToggle={(field, next) => cb.onToggleNotification(field as NotificationCategoryId, next)}
+              />
+            ) : (
             <details className="af-lsh-subfold" data-testid="league-settings-notification-categories">
               <summary className="af-lsh-row">
                 <span className="af-lsh-row-copy">
@@ -866,12 +1534,32 @@ function MyTab({ data, cb, slots }: { data: HubViewData; cb: HubCallbacks; slots
               onToggle={(field, next) => cb.onToggleNotification(field as NotificationCategoryId, next)}
             />
             </details>
+            )}
             <p className="af-lsh-empty">
               {t('Delivery channels (push, email, SMS) and quiet hours apply to every league.')} <a href="/settings?tab=notifications">{t('Manage them in account settings')}</a>.
             </p>
           </>
         )}
       </Card>
+
+      {sleeperLayout && data.myTeam && !data.importedFrom && slots?.myDraftMusic ? (
+        <Card id="mymusic" title="Draft Room Music" sub="Your commissioner’s playlist, your own station, or none">
+          {slots.myDraftMusic}
+        </Card>
+      ) : null}
+      {sleeperLayout && data.myTeam && !data.importedFrom && slots?.myLineupHelp ? (
+        <Card id="lineuphelp" title="Automatic Lineup Help" sub="What AllFantasy may change in your lineup for you">
+          {slots.myLineupHelp}
+        </Card>
+      ) : null}
+
+      {sleeperLayout && data.canEdit && !data.importedFrom ? (
+        <Card id="divisions" title="Divisions" sub="Update division teams, division names and avatars" action={<EditButton show label="Edit" onClick={() => cb.onOpenEditor('divisions')} />}>
+          <div className="af-lsh-card-body">
+            <p className="af-lsh-note" style={{ margin: 0 }}>{t('Split the league into divisions, name them and choose who plays in each.')}</p>
+          </div>
+        </Card>
+      ) : null}
 
       {data.importedFrom ? null : (
       <Card id="leave" title="Leave League">
@@ -884,7 +1572,25 @@ function MyTab({ data, cb, slots }: { data: HubViewData; cb: HubCallbacks; slots
         </div>
       </Card>
       )}
+      {sleeperLayout && data.isHeadCommissioner && !data.importedFrom ? <DeleteLeagueCard cb={cb} /> : null}
     </>
+  )
+}
+
+/** Head commissioner only: delete the league for everyone (the editor asks for the league name). */
+function DeleteLeagueCard({ cb }: { cb: HubCallbacks }) {
+  const { t } = useT()
+  return (
+    <Card id="delete" title="Delete League">
+      <div className="af-lsh-card-body" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 14 }}>
+        <span style={{ fontSize: 13, lineHeight: 1.5, color: 'var(--lsh-muted)' }}>
+          {t('Removes this league, its draft and its history for every member. You’ll type the league name to confirm.')}
+        </span>
+        <button type="button" className="af-lsh-btn" data-variant="danger" onClick={() => cb.onOpenEditor('delete-league')} data-testid="league-settings-hub-delete">
+          {t('DELETE LEAGUE')}
+        </button>
+      </div>
+    </Card>
   )
 }
 
@@ -892,11 +1598,15 @@ function MyTab({ data, cb, slots }: { data: HubViewData; cb: HubCallbacks; slots
 
 function SetupTab({ data, cb, busyField }: { data: HubViewData; cb: HubCallbacks; busyField: string | null }) {
   const { t } = useT()
+  const inlineLayout = useContext(HubSleeperLayout)
   const meta = HUB_KIND_META[data.kind]
   const edit = data.canEdit && !data.importedFrom
   const [cat, setCat] = useState<string | null>(null)
   const scoring = data.scoring
   const activeCat = scoring?.categories.find((c) => c.key === cat) ?? scoring?.categories[0] ?? null
+  // Editors only: these rows only open editors. An editor an AllFantasy option row already opens
+  // (byes -> Playoffs) is not listed twice.
+  const ruleLinks = edit ? withoutAfDuplicates(leagueRuleLinks(data.kind, data.leagueId), data.afOptions) : []
 
   return (
     <>
@@ -912,11 +1622,12 @@ function SetupTab({ data, cb, busyField }: { data: HubViewData; cb: HubCallbacks
             </span>
           </div>
         </div>
-        {data.general === undefined ? <Loading lines={5} /> : <GroupGrid groups={data.general} canEdit={edit} busyField={busyField} onToggle={cb.onToggleSetting} />}
+        {data.general === undefined ? <Loading lines={5} /> : <GroupGrid groups={data.general} canEdit={edit} busyField={busyField} onToggle={cb.onToggleSetting} onSet={cb.onSetSetting} />}
+        {edit ? <HubLinks links={[MORE_TRADE_RULES_LINK]} cb={cb} /> : null}
       </Card>
 
       <Card id="waivers" fold="closed" title={data.kind === 'zombie' ? 'Free Agency' : 'Waiver Settings'} action={<EditButton show={edit} onClick={() => cb.onOpenEditor('waivers')} />}>
-        {data.waivers === undefined ? <Loading /> : <GroupGrid groups={data.waivers} canEdit={edit} busyField={busyField} onToggle={cb.onToggleSetting} />}
+        {data.waivers === undefined ? <Loading /> : <GroupGrid groups={data.waivers} canEdit={edit} busyField={busyField} onToggle={cb.onToggleSetting} onSet={cb.onSetSetting} />}
       </Card>
 
       {data.typeRules === undefined || data.typeRules.length ? (
@@ -926,8 +1637,8 @@ function SetupTab({ data, cb, busyField }: { data: HubViewData; cb: HubCallbacks
       ) : null}
 
       {data.afOptions === undefined || data.afOptions.length ? (
-        <Card id="afoptions" fold="closed" title="AllFantasy options" sub="Rules only AllFantasy has. Each one is also in the Commissioner Hub.">
-          {data.afOptions === undefined ? <Loading lines={2} /> : <AfOptionRows options={data.afOptions} cb={cb} canOpen={edit} tagged />}
+        <Card id="afoptions" fold="closed" title="AllFantasy options" sub="Rules only AllFantasy has.">
+          {data.afOptions === undefined ? <Loading lines={2} /> : <AfOptionRows options={data.afOptions} cb={cb} canOpen={edit} />}
         </Card>
       ) : null}
 
@@ -937,7 +1648,7 @@ function SetupTab({ data, cb, busyField }: { data: HubViewData; cb: HubCallbacks
         {data.roster === undefined ? <Loading lines={4} /> : data.roster === null || data.roster.length === 0 ? (
           <p className="af-lsh-empty">{t('Roster positions aren’t available for this league yet.')}</p>
         ) : (
-          <RosterList items={data.roster} />
+          <RosterList items={data.roster} onSetSlot={edit ? cb.onSetRosterSlot : undefined} />
         )}
       </Card>
 
@@ -955,13 +1666,13 @@ function SetupTab({ data, cb, busyField }: { data: HubViewData; cb: HubCallbacks
                 <button key={c.key} type="button" className="af-lsh-pill" aria-pressed={c.key === activeCat.key} onClick={() => setCat(c.key)}>{t(c.label)}</button>
               ))}
             </div>
-            <ScoringRows rows={activeCat.rows} label={activeCat.label} />
+            <ScoringRows rows={activeCat.rows} label={activeCat.label} onSetRule={edit ? cb.onSetScoringRule : undefined} />
           </>
         )}
       </Card>
 
       <Card id="draft" fold="closed" title="Draft Settings" action={<EditButton show={edit} onClick={() => cb.onOpenEditor('draft')} />}>
-        {data.draft === undefined ? <Loading lines={4} /> : <GroupGrid groups={data.draft} canEdit={edit} busyField={busyField} onToggle={cb.onToggleSetting} />}
+        {data.draft === undefined ? <Loading lines={4} /> : <GroupGrid groups={data.draft} canEdit={edit} busyField={busyField} onToggle={cb.onToggleSetting} onSet={cb.onSetSetting} />}
         <div className="af-lsh-card-body" style={{ paddingTop: 16 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 10 }}>
             <strong style={{ fontSize: 15 }}>{t('Draft Order')}</strong>
@@ -984,26 +1695,39 @@ function SetupTab({ data, cb, busyField }: { data: HubViewData; cb: HubCallbacks
         </div>
       </Card>
 
-      {/* Head commissioner only. Deleting used to sit at the bottom of Lineups, locks & schedule, under the league history. */}
-      {data.isHeadCommissioner && !data.importedFrom ? (
-        <Card id="delete" title="Delete League">
-          <div className="af-lsh-card-body" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 14 }}>
-            <span style={{ fontSize: 13, lineHeight: 1.5, color: 'var(--lsh-muted)' }}>
-              {t('Removes this league, its draft and its history for every member. You’ll type the league name to confirm.')}
-            </span>
-            <button type="button" className="af-lsh-btn" data-variant="danger" onClick={() => cb.onOpenEditor('delete-league')} data-testid="league-settings-hub-delete">
-              {t('DELETE LEAGUE')}
+      {/* One rule reads like every other Setup card (title, one line, Edit); two or more list a row each. */}
+      {ruleLinks.length === 1 && ruleLinks[0].panel ? (
+        <Card
+          id="leaguerules"
+          title={ruleLinks[0].label}
+          sub={ruleLinks[0].description}
+          action={
+            <button type="button" className="af-lsh-btn" data-size="sm" onClick={() => cb.onOpenEditor(ruleLinks[0].panel as string)} data-testid={ruleLinks[0].testid}>
+              {t('Edit')}
             </button>
-          </div>
+          }
+        >
+          {null}
+        </Card>
+      ) : ruleLinks.length ? (
+        <Card id="leaguerules" fold="closed" title={leagueRulesTitle(ruleLinks)}>
+          <HubLinks links={ruleLinks} cb={cb} />
         </Card>
       ) : null}
+
+      {/* Head commissioner only. Redraft's Sleeper layout keeps it at the bottom of My Settings instead (2026-11-28). */}
+      {data.isHeadCommissioner && !data.importedFrom && !inlineLayout ? <DeleteLeagueCard cb={cb} /> : null}
     </>
   )
 }
 
 /** Sleeper lays scoring out in two columns: first half left, second half right. */
-function ScoringRows({ rows, label }: { rows: HubScoringCategory['rows']; label: string }) {
+type ScoringRow = HubScoringCategory['rows'][number]
+type OnSetScoringRule = NonNullable<HubCallbacks['onSetScoringRule']>
+
+function ScoringRows({ rows, label, onSetRule }: { rows: HubScoringCategory['rows']; label: string; onSetRule?: OnSetScoringRule }) {
   const { t, tStat } = useT()
+  const [editing, setEditing] = useState<ScoringRow | null>(null)
   const half = Math.ceil(rows.length / 2)
   const cols = [rows.slice(0, half), rows.slice(half)].filter((c) => c.length)
   return (
@@ -1012,20 +1736,128 @@ function ScoringRows({ rows, label }: { rows: HubScoringCategory['rows']; label:
       <div className="af-lsh-grid" style={{ borderTop: 0 }}>
         {cols.map((col, i) => (
           <div className="af-lsh-col" key={i}>
-            {col.map((r) => (
-              <div className="af-lsh-row" key={r.key}>
-                <div className="af-lsh-row-copy">
-                  <span>{tStat(r.label)}</span>
-                  {r.perUnit ? <span>{t(r.perUnit)}</span> : null}
-                </div>
-                <span className="af-lsh-points">{r.value}</span>
-              </div>
-            ))}
+            {col.map((r) => {
+              const copy = (
+                <>
+                  <span className="af-lsh-row-copy">
+                    <span>{tStat(r.label)}</span>
+                    {r.perUnit ? <span>{t(r.perUnit)}</span> : null}
+                  </span>
+                  <span className="af-lsh-points">{r.value}</span>
+                </>
+              )
+              // A commissioner taps a stat to change its points (Sleeper's scoring screen); others read it.
+              return onSetRule && r.points != null ? (
+                <button key={r.key} type="button" className="af-lsh-row af-lsh-pickrow" onClick={() => setEditing(r)} data-testid={`scoring-row-${r.key}`} aria-haspopup="dialog">
+                  {copy}
+                  <ChevronRight className="af-lsh-nav-chevron" size={18} aria-hidden />
+                </button>
+              ) : (
+                <div className="af-lsh-row" key={r.key}>{copy}</div>
+              )
+            })}
           </div>
         ))}
       </div>
+      {editing && onSetRule ? <ScoringRuleSheet row={editing} onSave={onSetRule} onClose={() => setEditing(null)} /> : null}
     </>
   )
+}
+
+/** Sensible values to tap, per kind of stat: per-yard rates read as "1 point every N yards". */
+function scoringQuickValues(row: ScoringRow): number[] {
+  if (row.perYard) return [0.1, 0.05, 0.04]
+  return [-2, -1, 0.5, 1, 2, 3, 4, 6]
+}
+const roundPts = (n: number) => Math.round(n * 1000) / 1000
+
+/**
+ * One stat's points: minus / value / plus, a row of common values, and Save. 0 turns the stat off.
+ * A mid-season league answers with a warning first: the sheet shows it in the server's words and asks
+ * the commissioner to confirm; the confirmation is only ever sent from that button.
+ */
+function ScoringRuleSheet({ row, onSave, onClose }: { row: ScoringRow; onSave: OnSetScoringRule; onClose: () => void }) {
+  const { t, tStat } = useT()
+  const start = row.points ?? 0
+  const step = row.perYard ? 0.01 : 0.5
+  const [text, setText] = useState(String(start))
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [confirm, setConfirm] = useState<string | null>(null)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+  const value = Number(text)
+  const valid = text.trim() !== '' && Number.isFinite(value) && Math.abs(value) <= 100
+  const bump = (d: number) => setText(String(roundPts((Number.isFinite(value) ? value : start) + d)))
+  const save = async (confirmMidSeason: boolean) => {
+    if (!valid || saving) return
+    if (!confirmMidSeason && roundPts(value) === roundPts(start)) { onClose(); return }
+    setSaving(true)
+    setError(null)
+    const r = await onSave(row.key, roundPts(value), confirmMidSeason)
+    setSaving(false)
+    if (r.needsConfirm) { setConfirm(r.error); return }
+    if (r.error) { setError(r.error); return }
+    onClose()
+  }
+  const sheet = (
+    <div className="af-lsh-sheet-backdrop" onClick={onClose} data-testid="scoring-editor">
+      <div className="af-lsh-sheet" role="dialog" aria-modal="true" aria-label={tStat(row.label)} onClick={(e) => e.stopPropagation()}>
+        <div className="af-lsh-sheet-grab" aria-hidden />
+        <div className="af-lsh-sheet-head">
+          <strong>{tStat(row.label)}</strong>
+          <button type="button" className="af-lsh-btn" data-size="sm" data-variant="ghost" onClick={onClose}>{t('Cancel')}</button>
+        </div>
+        <p className="af-lsh-sheet-sub">
+          {row.perYard
+            ? valid && value !== 0 ? t(`1 point every ${Math.round(1 / Math.abs(value))} yards`) : t('Points per yard.')
+            : t('Points each time it happens. 0 turns it off.')}
+        </p>
+        <div className="af-lsh-stepper">
+          <button type="button" className="af-lsh-step" aria-label={t('Less')} onClick={() => bump(-step)} disabled={saving}>−</button>
+          <input
+            className="af-lsh-step-input"
+            type="number"
+            inputMode="decimal"
+            step={step}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            aria-label={t('Points')}
+            data-testid="scoring-value"
+          />
+          <button type="button" className="af-lsh-step" aria-label={t('More')} onClick={() => bump(step)} disabled={saving}>+</button>
+        </div>
+        <div className="af-lsh-quick" role="group" aria-label={t('Common values')}>
+          {scoringQuickValues(row).map((v) => (
+            <button key={v} type="button" className="af-lsh-pill" aria-pressed={valid && roundPts(value) === v} onClick={() => setText(String(v))}>
+              {/* The value it SETS, never "+4": a plus reads as "add 4" beside the − / + buttons. */}
+              {row.perYard ? `1 / ${Math.round(1 / v)} yd` : String(v)}
+            </button>
+          ))}
+        </div>
+        {!valid ? <p className="af-lsh-sheet-error" role="alert">{t('Enter a number between -100 and 100.')}</p> : null}
+        {error ? <p className="af-lsh-sheet-error" role="alert">{error}</p> : null}
+        {confirm ? (
+          <div className="af-lsh-sheet-confirm" role="alert">
+            <p>{confirm}</p>
+            <button type="button" className="af-lsh-btn" data-variant="primary" onClick={() => void save(true)} disabled={saving} data-testid="scoring-confirm">
+              {t('Confirm and save')}
+            </button>
+          </div>
+        ) : (
+          <div className="af-lsh-sheet-actions">
+            <button type="button" className="af-lsh-btn" data-variant="primary" onClick={() => void save(false)} disabled={!valid || saving} data-testid="scoring-save">
+              {saving ? t('Saving…') : t('Save')}
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+  return typeof document === 'undefined' ? sheet : createPortal(sheet, document.body)
 }
 
 function NotesCard({ note, edit, onSave }: { note: string | null | undefined; edit: boolean; onSave: (text: string) => Promise<string | null> }) {
@@ -1068,8 +1900,11 @@ function NotesCard({ note, edit, onSave }: { note: string | null | undefined; ed
   )
 }
 
-function RosterList({ items }: { items: HubRosterItem[] }) {
+type OnSetRosterSlot = NonNullable<HubCallbacks['onSetRosterSlot']>
+
+function RosterList({ items, onSetSlot }: { items: HubRosterItem[]; onSetSlot?: OnSetRosterSlot }) {
   const { t } = useT()
+  const [editing, setEditing] = useState<HubRosterItem | null>(null)
   const sections = useMemo(() => {
     const map = new Map<string, HubRosterItem[]>()
     for (const it of items) map.set(it.section, [...(map.get(it.section) ?? []), it])
@@ -1085,28 +1920,105 @@ function RosterList({ items }: { items: HubRosterItem[] }) {
             <div className="af-lsh-grid">
               {[list.slice(0, half), list.slice(half)].filter((c) => c.length).map((col, i) => (
                 <div className="af-lsh-col" key={i}>
-                  {col.map((it) => (
-                    <div className="af-lsh-slot" key={it.key}>
-                      <span className="af-lsh-dot" style={{ background: it.color }} aria-hidden />
-                      <strong>{t(it.name)}</strong>
-                      <small>{it.abbr}</small>
-                      <b data-zero={it.count === 0 ? 'true' : undefined}>{it.count}</b>
-                    </div>
-                  ))}
+                  {col.map((it) => {
+                    const body = (
+                      <>
+                        <span className="af-lsh-dot" style={{ background: it.color }} aria-hidden />
+                        <strong>{t(it.name)}</strong>
+                        <small>{it.abbr}</small>
+                        <b data-zero={it.count === 0 ? 'true' : undefined}>{it.count}</b>
+                      </>
+                    )
+                    // A commissioner taps a slot to change how many the league has (Sleeper's roster screen).
+                    return onSetSlot && it.slotKey ? (
+                      <button key={it.key} type="button" className="af-lsh-slot af-lsh-slot-btn" onClick={() => setEditing(it)} data-testid={`roster-slot-${it.slotKey}`} aria-haspopup="dialog">
+                        {body}
+                        <ChevronRight className="af-lsh-nav-chevron" size={16} aria-hidden />
+                      </button>
+                    ) : (
+                      <div className="af-lsh-slot" key={it.key}>{body}</div>
+                    )
+                  })}
                 </div>
               ))}
             </div>
           </div>
         )
       })}
+      {editing && onSetSlot ? <RosterSlotSheet item={editing} onSave={onSetSlot} onClose={() => setEditing(null)} /> : null}
     </>
   )
 }
 
+/**
+ * One roster slot: minus / count / plus inside the sport's own bounds, and Save. Mid-season the server's
+ * warning comes first and the confirmation is sent only from "Confirm and save", as for scoring.
+ */
+function RosterSlotSheet({ item, onSave, onClose }: { item: HubRosterItem; onSave: OnSetRosterSlot; onClose: () => void }) {
+  const { t } = useT()
+  const min = item.min ?? 0
+  const max = item.max ?? 20
+  const [count, setCount] = useState(item.count)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [confirm, setConfirm] = useState<string | null>(null)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+  const save = async (confirmMidSeason: boolean) => {
+    if (saving) return
+    if (!confirmMidSeason && count === item.count) { onClose(); return }
+    setSaving(true)
+    setError(null)
+    const r = await onSave(item.slotKey!, count, confirmMidSeason)
+    setSaving(false)
+    if (r.needsConfirm) { setConfirm(r.error); return }
+    if (r.error) { setError(r.error); return }
+    onClose()
+  }
+  const sheet = (
+    <div className="af-lsh-sheet-backdrop" onClick={onClose} data-testid="roster-slot-editor">
+      <div className="af-lsh-sheet" role="dialog" aria-modal="true" aria-label={t(item.name)} onClick={(e) => e.stopPropagation()}>
+        <div className="af-lsh-sheet-grab" aria-hidden />
+        <div className="af-lsh-sheet-head">
+          <strong>{t(item.name)} <small style={{ color: item.color }}>{item.abbr}</small></strong>
+          <button type="button" className="af-lsh-btn" data-size="sm" data-variant="ghost" onClick={onClose}>{t('Cancel')}</button>
+        </div>
+        <p className="af-lsh-sheet-sub">{t(`How many ${item.abbr} spots every team has.`)} {t(`${min} to ${max}.`)}</p>
+        <div className="af-lsh-stepper">
+          <button type="button" className="af-lsh-step" aria-label={t('Less')} onClick={() => setCount((c) => Math.max(min, c - 1))} disabled={saving || count <= min}>−</button>
+          <output className="af-lsh-step-input af-lsh-step-count" aria-live="polite" data-testid="roster-slot-count">{count}</output>
+          <button type="button" className="af-lsh-step" aria-label={t('More')} onClick={() => setCount((c) => Math.min(max, c + 1))} disabled={saving || count >= max}>+</button>
+        </div>
+        {error ? <p className="af-lsh-sheet-error" role="alert">{error}</p> : null}
+        {confirm ? (
+          <div className="af-lsh-sheet-confirm" role="alert">
+            <p>{confirm}</p>
+            <button type="button" className="af-lsh-btn" data-variant="primary" onClick={() => void save(true)} disabled={saving} data-testid="roster-slot-confirm">
+              {t('Confirm and save')}
+            </button>
+          </div>
+        ) : (
+          <div className="af-lsh-sheet-actions">
+            <button type="button" className="af-lsh-btn" data-variant="primary" onClick={() => void save(false)} disabled={saving} data-testid="roster-slot-save">
+              {saving ? t('Saving…') : t('Save')}
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+  return typeof document === 'undefined' ? sheet : createPortal(sheet, document.body)
+}
+
 /* ----------------------------------------------------------- Members tab */
 
-function MembersTab({ data, cb }: { data: HubViewData; cb: HubCallbacks }) {
+function MembersTab({ data, cb, slots }: { data: HubViewData; cb: HubCallbacks; slots?: HubSlots }) {
   const { t } = useT()
+  // Editing in place: the Invite card holds the whole invite, so the separate invite sheet is not offered.
+  const inline = useContext(HubInline) != null
   const edit = data.canEdit && !data.importedFrom
   const [username, setUsername] = useState('')
   const [coStatus, setCoStatus] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
@@ -1124,6 +2036,7 @@ function MembersTab({ data, cb }: { data: HubViewData; cb: HubCallbacks }) {
   const members = data.members
   return (
     <>
+      {slots?.joinRequests ?? null}
       {/*
         Folded (2026-11-25, the simplify pass): it listed every manager with a switch, and "Manage Members"
         right below lists them again with their role. Only the head commissioner changes it.
@@ -1135,7 +2048,7 @@ function MembersTab({ data, cb }: { data: HubViewData; cb: HubCallbacks }) {
               <div className="af-lsh-tr af-lsh-members" data-head="true"><span>{t('Manager')}</span><span className="team">{t('Team name')}</span><span>{t('Commish')}</span></div>
               {members.map((m) => (
                 <div className="af-lsh-tr af-lsh-members" key={m.id} data-you={m.isYou ? 'true' : undefined}>
-                  <span className="af-lsh-who"><Face name={m.name} src={m.avatarUrl} /><span><strong>{t(m.name)}{m.isYou ? ` ${t('(you)')}` : ''}</strong>{m.teamName ? <small className="who-team">{m.teamName}</small> : null}</span></span>
+                  <span className="af-lsh-who"><Face name={m.name} src={m.avatarUrl} paid={m.paid} /><span><strong>{t(m.name)}{m.isYou ? ` ${t('(you)')}` : ''}</strong>{m.teamName ? <small className="who-team">{m.teamName}</small> : null}</span></span>
                   <span className="team">{m.teamName ?? '—'}</span>
                   {m.isCommissioner ? <span className="af-lsh-tag">{t('HEAD')}</span> : (
                     <Switch on={m.isCoCommissioner} label={t(`Co-commissioner: ${m.name}`)} disabled={!data.isHeadCommissioner || Boolean(data.importedFrom)} onChange={(next) => cb.onToggleCoCommissioner(m.id, next)} />
@@ -1181,7 +2094,7 @@ function MembersTab({ data, cb }: { data: HubViewData; cb: HubCallbacks }) {
             <div className="af-lsh-table">
               {members.map((m) => (
                 <div className="af-lsh-tr af-lsh-members" key={m.id}>
-                  <span className="af-lsh-who"><Face name={m.name} src={m.avatarUrl} /><span><strong>{t(m.name)}</strong><small className="who-team">{m.teamName ?? t('Open team')}</small></span></span>
+                  <span className="af-lsh-who"><Face name={m.name} src={m.avatarUrl} paid={m.paid} /><span><strong>{t(m.name)}</strong><small className="who-team">{m.teamName ?? t('Open team')}</small></span></span>
                   <span className="team">{m.teamName ?? t('Open team')}</span>
                   <span style={{ color: 'var(--lsh-muted)', fontSize: 12 }}>{t(m.isCommissioner ? 'Commissioner' : m.isCoCommissioner ? 'Co-commish' : 'Manager')}</span>
                 </div>
@@ -1189,6 +2102,7 @@ function MembersTab({ data, cb }: { data: HubViewData; cb: HubCallbacks }) {
             </div>
           )}
         </div>
+        {edit ? <HubLinks links={[TEAM_SETTINGS_LINK]} cb={cb} /> : null}
       </Card>
 
       <Card id="invite" title="Invite to League" sub="Invite friends to fill the league">
@@ -1213,7 +2127,12 @@ function MembersTab({ data, cb }: { data: HubViewData; cb: HubCallbacks }) {
                   <span className="af-lsh-eyebrow">{t('Share your league')}</span>
                   <div className="af-lsh-link"><span>{data.invite.link.replace(/^https?:\/\//, '')}</span><button type="button" className="af-lsh-btn" data-size="sm" data-variant="ghost" onClick={() => cb.onCopy(data.invite!.link!)} aria-label={t('Copy invite link')}>{t('Copy')}</button></div>
                   {cb.onShare ? <button type="button" className="af-lsh-btn" data-variant="primary" onClick={() => cb.onShare!(data.invite!.link!)}>{t('Share')}</button> : null}
-                  <button type="button" className="af-lsh-btn" onClick={() => cb.onOpenEditor('invite')}>{t('QR code & more')}</button>
+                  {/* The QR code right here (owner, 2026-11-29: Members in Sleeper's layout, edited on the page). */}
+                  <div className="af-lsh-qr" data-testid="league-settings-invite-qr">
+                    <span className="af-lsh-qr-code"><QRCodeSVG value={data.invite.link} size={112} level="M" aria-label={t('QR code for the invite link')} /></span>
+                    <span className="af-lsh-note" style={{ margin: 0 }}>{t('Managers in the room can scan this with their phone camera to join.')}</span>
+                  </div>
+                  {inline ? null : <button type="button" className="af-lsh-btn" onClick={() => cb.onOpenEditor('invite')}>{t('More ways to send')}</button>}
                 </div>
               ) : null}
             </div>
@@ -1318,12 +2237,13 @@ function CorrectionChanges({ changes }: { changes: NonNullable<CorrectionWeek['c
   )
 }
 
-function RecordTab({ data }: { data: HubViewData }) {
+function RecordTab({ data, cb, slots }: { data: HubViewData; cb: HubCallbacks; slots?: HubSlots }) {
   const { t, lang } = useT()
   const note = statCorrectionNote(data.kind)
   const copy = sportCopy(data.sport)
   const seasonsText = (s: number[]) => hubSeasons(lang, seasonsLabel(s))
-  const wk = (season: number | null | undefined, week: number | null | undefined) => `${season ?? ''}${week ? ` ${t('Wk')} ${week}` : ''}`
+  // Non-breaking spaces: "2026 Wk 6" stays on one line (polish pass, 2026-12-02: "2026 Wk / 6" on a phone).
+  const wk = (season: number | null | undefined, week: number | null | undefined) => `${season ?? ''}${week ? `\u00a0${t('Wk')}\u00a0${week}` : ''}`
   return (
     <>
       {/*
@@ -1338,7 +2258,12 @@ function RecordTab({ data }: { data: HubViewData }) {
             <div className="af-lsh-list">
               <span className="af-lsh-eyebrow">{t('Draft')}</span>
               {data.draftHistory === undefined ? <Loading lines={1} /> : data.draftHistory ? (
-                <div className="af-lsh-season"><div><strong>{t(data.draftHistory.title)}</strong><span>{data.draftHistory.status.split(' · ').map((part) => t(part)).join(' · ')}</span></div></div>
+                <div className="af-lsh-season" data-testid="league-settings-draft-history">
+                  <div><strong>{t(data.draftHistory.title)}</strong><span>{data.draftHistory.status.split(' · ').map((part) => t(part)).join(' · ')}</span></div>
+                  {data.draftHistory.resultsHref ? (
+                    <a className="af-lsh-btn" data-size="sm" href={data.draftHistory.resultsHref} data-testid="league-settings-draft-results" style={{ marginLeft: 'auto', flex: 'none' }}>{t('Draft results')}</a>
+                  ) : null}
+                </div>
               ) : <p className="af-lsh-note" style={{ marginTop: 0 }}>{t('No draft scheduled yet.')}</p>}
             </div>
             <div className="af-lsh-list">
@@ -1356,6 +2281,8 @@ function RecordTab({ data }: { data: HubViewData }) {
             </div>
           </div>
         </div>
+        {/* Every member can open it; an imported league's past seasons live on its host. */}
+        {!data.importedFrom ? <HubLinks links={[PREVIOUS_LEAGUES_LINK]} cb={cb} /> : null}
       </Card>
 
       <Card id="standings" fold="closed" title="All-Time Standings" sub="Every season this league has played, added up">
@@ -1462,6 +2389,12 @@ function RecordTab({ data }: { data: HubViewData }) {
           </div>
         </div>
       </Card>
+
+      {slots?.exportCsv ? (
+        <Card id="export" title="Export league" sub="Every player as a spreadsheet: IDs, team, position, who has them, and ADP.">
+          <div className="af-lsh-card-body">{slots.exportCsv}</div>
+        </Card>
+      ) : null}
     </>
   )
 }

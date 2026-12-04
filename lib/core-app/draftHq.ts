@@ -994,7 +994,7 @@ export async function getDraftHqData(
       orderBy: CURRENT_DRAFT_SESSION_ORDER,
       select: {
         id: true, status: true, draftType: true, rounds: true, teamCount: true, slotOrder: true,
-        thirdRoundReversal: true, tradedPicks: true, keeperConfig: true, keeperSelections: true,
+        thirdRoundReversal: true, reversalRound: true, tradedPicks: true, keeperConfig: true, keeperSelections: true,
         sleeperDraftId: true, startedAt: true, playerPool: true, draftModeLabel: true, customRankingsEnabled: true, auctionBudgetPerTeam: true,
       },
     }),
@@ -1122,7 +1122,7 @@ export async function getDraftHqData(
               rounds: session.rounds,
               teamCount: session.teamCount,
               draftType: session.draftType,
-              thirdRoundReversal: Boolean(session.thirdRoundReversal),
+              thirdRoundReversal: Boolean(session.thirdRoundReversal), reversalRound: session?.reversalRound ?? null,
             }),
             /*
              * ⚠ A PROVIDER-HOSTED LEAGUE TRADES ITS PICKS ON THE PROVIDER, and nothing syncs those
@@ -1237,7 +1237,7 @@ export async function getDraftHqData(
         draftType: session.draftType,
         rounds: session.rounds,
         teamCount: session.teamCount,
-        thirdRoundReversal: Boolean(session.thirdRoundReversal),
+        thirdRoundReversal: Boolean(session.thirdRoundReversal), reversalRound: session?.reversalRound ?? null,
         modeLabel: session.draftModeLabel ?? null,
         slotOrder,
         tradedPicks,

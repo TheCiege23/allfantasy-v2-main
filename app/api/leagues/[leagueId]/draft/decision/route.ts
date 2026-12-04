@@ -31,6 +31,7 @@ import { buildAuctionDecision } from '@/lib/shared-services/draft/auctionDecisio
 import { decideDraftPickForRoster } from '@/lib/shared-services/draft/pickDecision'
 import { scheduleDraftRecommendationRecord } from '@/lib/shared-services/draft/recommendationRecorder'
 import { loadManagersAhead } from '@/lib/competitive-edge/liveDraftManagers'
+import { chimmyHelperOffResponse } from '@/lib/league/chimmyHelperSwitches'
 
 export const dynamic = 'force-dynamic'
 
@@ -44,6 +45,9 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ leagueId: 
   if (!(await canAccessLeagueDraft(leagueId, userId))) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
+  // The manager's "Chimmy pick" card. Autopick for an absent or Chimmy-run team never comes through here.
+  const helperOff = await chimmyHelperOffResponse(leagueId, 'draft')
+  if (helperOff) return helperOff
 
   const [snapshot, rosterId] = await Promise.all([
     buildSessionSnapshot(leagueId),

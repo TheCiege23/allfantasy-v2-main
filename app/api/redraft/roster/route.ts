@@ -33,6 +33,9 @@ import { serializeUnifiedPlayerForApi } from '@/lib/player-data/serializeUnified
 import { getTeamLogo } from '@/lib/players/getTeamLogo'
 import { resolveRedraftRosterLookup, resolveRedraftRosterLookupReadOnly } from '@/lib/redraft/redraftRosterIdentity'
 import { checkTaxiSave, logTaxiPromotions } from '@/lib/taxi/taxiRulesService'
+import { isRosterChopped } from '@/lib/guillotine/guillotineGuard'
+
+const CHOPPED_TEAM_LINEUP_MESSAGE = 'This team has been eliminated and cannot make roster changes.'
 import { recordRedraftRosterMoveHistory } from '@/lib/redraft/rosterMoveHistory'
 import { parseOptionalRedraftPositiveInteger } from '@/lib/redraft/betaRouteInput'
 import { resolveEffectiveRedraftWeek } from '@/lib/season-week'
@@ -45,6 +48,9 @@ import {
 import { crosswalkToSleeperIds, sleeperLookupId, withTeamDefenseIds } from '@/lib/core-app/rosterIdCrosswalk'
 import { BEST_BALL_LINEUP_CODE, BEST_BALL_LINEUP_MESSAGE, lineupSetsItself } from '@/lib/guillotine/guillotineBestBall'
 import { afJson } from '@/lib/core-app/afIntelligenceGate'
+import { tradeTeamsNotOnAllFantasy } from '@/lib/league/switching/switchedTeamsServer'
+import { TEAM_NOT_SWITCHED_CODE, isOfficialOnAllFantasy, lineupTeamNotSwitchedMessage } from '@/lib/league/switching/switchingLeague'
+import { sourcePlatformLabel } from '@/lib/league/write-authority'
 
 export const dynamic = 'force-dynamic'
 
@@ -71,6 +77,7 @@ type RedraftRosterRouteRow = {
   id: string
   leagueId: string
   ownerId: string
+  isEliminated?: boolean | null
   players: RosterPlayerRow[]
   season: {
     season: number
@@ -671,6 +678,22 @@ export async function PATCH(req: NextRequest) {
     where: { id: roster.leagueId },
     select: { settings: true, platform: true, survivorMode: true, lockAllMoves: true, guillotineMode: true, leagueType: true, leagueVariant: true, bestBallMode: true },
   })
+  /*
+   * 🛑 A CHOPPED GUILLY TEAM IS OUT. The lineup screen's save (app/api/leagues/roster/save) refuses a chopped
+   * team, keyed by the league roster's chop record; this PATCH, keyed by the season roster, had no such check, so a
+   * chopped team could still save a lineup here. Either mark counts: the season roster's `isEliminated` (what the
+   * engine sets on a chop) or the league roster's chop record.
+   */
+  if (leagueForLock?.guillotineMode === true || String(leagueForLock?.leagueVariant ?? '').toLowerCase() === 'guillotine') {
+    let chopped = roster.isEliminated === true
+    if (!chopped) {
+      const leagueRoster = await prisma.roster.findFirst({ where: { leagueId: roster.leagueId, redraftRosterId: roster.id }, select: { id: true } })
+      chopped = leagueRoster != null && await isRosterChopped(roster.leagueId, leagueRoster.id)
+    }
+    if (chopped) {
+      return NextResponse.json({ error: CHOPPED_TEAM_LINEUP_MESSAGE, code: 'ROSTER_ELIMINATED' }, { status: 403 })
+    }
+  }
   // 🛑 The commissioner's move lock. The lineup screen's save (persistRosterLineupWithEngine) refuses every
   // lineup and IR move under it; this PATCH has no UI caller and did not, so it was the way around the lock.
   if (leagueForLock?.lockAllMoves === true) {
@@ -678,6 +701,17 @@ export async function PATCH(req: NextRequest) {
       { error: REDRAFT_ROSTER_MOVES_LOCKED_MESSAGE, code: REDRAFT_MOVES_LOCKED_CODE },
       { status: REDRAFT_MOVES_LOCKED_STATUS },
     )
+  }
+  // 🛑 A team still on the old platform in an official switching league sets its lineup there; a move
+  // saved here would be replaced by the next copy (lib/roster-lineup-engine/lineupService.ts, same rule).
+  if (isOfficialOnAllFantasy(leagueForLock?.settings)) {
+    const [mirrored] = await tradeTeamsNotOnAllFantasy(roster.leagueId, [roster.id])
+    if (mirrored) {
+      return NextResponse.json(
+        { error: lineupTeamNotSwitchedMessage(mirrored.name, sourcePlatformLabel(leagueForLock?.platform)), code: TEAM_NOT_SWITCHED_CODE },
+        { status: 409 },
+      )
+    }
   }
   const { players: hydratedPlayers } = await hydrateRedraftLineupLocks(prisma, {
     sport: roster.season.sport,

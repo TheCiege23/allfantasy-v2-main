@@ -27,8 +27,8 @@ import type { ChimmyAlertUserPreferences } from './types'
  * is one decision, and removing one side changes what the other side should be.
  *
  * ── 🛑 ONLY WHAT IS WORTH AN INTERRUPTION ──────────────────────────────────────────────────────
- * An empty slot, a starter with no projection (bye, ruled out, released), a starter ruled out, or a
- * reshuffle worth PROACTIVE_MIN_GAIN or more. The optimizer's own noise floor (0.5) is right for an
+ * An empty slot, a starter on a bye or no longer on a team, a starter ruled out, or a reshuffle worth
+ * PROACTIVE_MIN_GAIN or more. The optimizer's own noise floor (0.5) is right for an
  * answer someone asked for and wrong for a message nobody did: a 0.8-point swap is a coin flip, and
  * a notification about a coin flip teaches people to ignore the next one.
  *
@@ -55,7 +55,12 @@ type ReadyOptimization = Extract<LineupOptimization, { status: 'ready' }>
 
 export type LineupIssue =
   | { kind: 'empty_slots'; count: number }
-  | { kind: 'no_projection'; player: OptimizerPlayer }
+  /**
+   * A starter who cannot score this week for a reason we can NAME: his team is on a bye, or he is on
+   * no team at all (released, unsigned). See `findLineupIssues` for why "we have no number" alone is
+   * not one of these.
+   */
+  | { kind: 'no_projection'; player: OptimizerPlayer; reason: 'bye' | 'no_team' }
   | { kind: 'ruled_out'; player: OptimizerPlayer }
   /** `gain` is null when a current starter has no projection, so the total cannot be compared. */
   | { kind: 'reshuffle'; gain: number | null; start: OptimizerPlayer[]; bench: OptimizerPlayer[] }
@@ -143,18 +148,46 @@ export function findLineupIssues(
 
   if (r.current.emptySlots > 0) issues.push({ kind: 'empty_slots', count: r.current.emptySlots })
 
+  /*
+   * 🛑 OUR MISSING NUMBER IS NOT HIS PROBLEM (owner report, 2026-11-29: "these are the same four
+   * alerts from last Sunday. Which are not true!"). Two Sundays running, the check told a manager
+   * that Will Reichard (K, MIN) and the 49ers and Chargers defenses were "starting with no week 12
+   * projection — a bye, ruled out, or released". None of the three was any of those. My Team prices
+   * a bye and a ruled-out player at 0, so by the time a starter reaches `unpricedStarters` he is
+   * NEITHER — the only thing left is a gap in AllFantasy's own projections (kickers and team
+   * defenses are where it opens), and the sentence blamed the manager's lineup for it.
+   *
+   * So a starter is raised only for a reason we can name: his team is on a bye, or he is on no team.
+   * A starter we simply could not price, whose team plays, is left alone — the same rule My Team's
+   * screen follows when it shows him without a number.
+   */
+  const raised = new Set<string>()
+  for (const p of r.current.starters) {
+    if (p.onBye && open(p)) {
+      issues.push({ kind: 'no_projection', player: p, reason: 'bye' })
+      raised.add(p.playerId)
+    }
+  }
+  for (const p of r.unpricedStarters) {
+    if (!raised.has(p.playerId) && !p.team?.trim() && open(p)) {
+      issues.push({ kind: 'no_projection', player: p, reason: 'no_team' })
+      raised.add(p.playerId)
+    }
+  }
   const unpriced = new Set(r.unpricedStarters.map((p) => p.playerId))
-  for (const p of r.unpricedStarters) if (open(p)) issues.push({ kind: 'no_projection', player: p })
   for (const p of r.injuredStarters) {
-    if (!unpriced.has(p.playerId) && isRuledOut(p.injury) && open(p)) issues.push({ kind: 'ruled_out', player: p })
+    if (!unpriced.has(p.playerId) && !raised.has(p.playerId) && isRuledOut(p.injury) && open(p)) {
+      issues.push({ kind: 'ruled_out', player: p })
+    }
   }
 
   const moves = [...r.startInstead, ...r.benchInstead]
   const worthIt =
     r.gain != null
       ? r.gain >= PROACTIVE_MIN_GAIN
-      : // No total to compare only because a starter is unpriced — the fix for him is the point.
-        r.unpricedStarters.some(open)
+      : // No total to compare only because a starter is unpriced — the fix for him is the point, but
+        // only for a starter raised above; a gap in our own numbers is not a reason to interrupt.
+        r.unpricedStarters.some((p) => raised.has(p.playerId) && open(p))
   if (r.startInstead.length > 0 && worthIt && moves.every(open)) {
     issues.push({ kind: 'reshuffle', gain: r.gain, start: r.startInstead, bench: r.benchInstead })
   }
@@ -231,7 +264,9 @@ function describeIssue(issue: LineupIssue, week: number): string {
     case 'empty_slots':
       return issue.count === 1 ? 'A starting spot is empty.' : `${issue.count} starting spots are empty.`
     case 'no_projection':
-      return `${who(issue.player)} is starting with no week ${week} projection — a bye, ruled out, or released.`
+      return issue.reason === 'bye'
+        ? `${who(issue.player)} is starting but is on a bye in week ${week}.`
+        : `${who(issue.player)} is starting but is not on a team — released or unsigned.`
     case 'ruled_out':
       return `${who(issue.player)} is starting but listed ${issue.player.injury}.`
     case 'reshuffle': {

@@ -1,3 +1,4 @@
+import { DispersalPickError } from '@/lib/dispersal-draft/types'
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
@@ -26,7 +27,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ leagueId: 
       return NextResponse.json({ error: 'Draft not found' }, { status })
     }
 
-    const body = (await req.json().catch(() => ({}))) as { assetId?: string; rosterId?: string }
+    const body = (await req.json().catch(() => ({}))) as { assetId?: string; rosterId?: string; dropPlayerId?: string }
     const assetId = typeof body.assetId === 'string' ? body.assetId : ''
     if (!assetId) return NextResponse.json({ error: 'assetId required' }, { status: 400 })
 
@@ -42,9 +43,15 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ leagueId: 
     }
 
     try {
-      const state = await DispersalDraftEngine.makePick(draftId, rosterId, assetId)
+      // A full roster names its drop with the claim, as a waiver claim does (owner, 2026-11-30).
+      const dropPlayerId = typeof body.dropPlayerId === 'string' && body.dropPlayerId.trim() ? body.dropPlayerId.trim() : null
+      const state = await DispersalDraftEngine.makePick(draftId, rosterId, assetId, { dropPlayerId })
       return NextResponse.json(state)
     } catch (e) {
+      if (e instanceof DispersalPickError) {
+        // A pick the team can fix (choose a drop, choose another asset): nothing was written.
+        return NextResponse.json({ error: e.message, code: e.code, dropOptions: e.dropOptions }, { status: 409 })
+      }
       const msg = e instanceof Error ? e.message : 'Pick failed'
       console.error('[dispersal-draft/[draftId]/pick POST inner]', msg, e instanceof Error ? e.stack : '')
       const isConflict =

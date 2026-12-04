@@ -2,7 +2,8 @@
  * Guillotine is offered only where a season can run.
  *
  * The wizard, server create gate, and rules catalog must agree on the enabled sports.
- * MLB runs the daily-sport finalizer with its complete RI slate; NCAAF guillotine remains gated.
+ * MLB runs the daily-sport finalizer with its complete RI slate. All seven sports since 2026-12-02 (owner: "make
+ * sure this works for all 7 sports"): NCAAF is week-keyed and NCAAB / SOCCER date-windowed in the finalizer.
  */
 import { describe, expect, it } from 'vitest'
 
@@ -13,18 +14,16 @@ import { getConceptById } from '@/lib/league-rules/conceptCatalog'
 import { canRunSeasonForSport } from '@/lib/sport-scope'
 
 describe('guillotine sports', () => {
-  it('the server create gate enables MLB guillotine and keeps NCAAF gated', () => {
+  const ALL_SEVEN = ['MLB', 'NBA', 'NCAAB', 'NCAAF', 'NFL', 'NHL', 'SOCCER']
+
+  it('the server create gate enables guillotine in all seven sports', () => {
     const allowed = getAllowedSportsFromCatalog(LEAGUE_CREATE_OPTIONS_CATALOG_V1, 'guillotine')
-    expect([...allowed].sort()).toEqual(['MLB', 'NBA', 'NFL', 'NHL'])
-    expect(allowed).not.toContain('NCAAF')
-    expect(allowed).toContain('MLB')
+    expect([...allowed].sort()).toEqual(ALL_SEVEN)
   })
 
-  it('the wizard offers MLB guillotine and keeps NCAAF gated', () => {
-    expect(isSportAllowedForType('NCAAF', 'guillotine')).toBe(false)
-    expect(isSportAllowedForType('MLB', 'guillotine')).toBe(true)
-    expect(isSportAllowedForType('NFL', 'guillotine')).toBe(true)
-    expect([...getAllowedSportsForType('guillotine')].sort()).toEqual(['MLB', 'NBA', 'NFL', 'NHL'])
+  it('the wizard offers guillotine in all seven sports', () => {
+    for (const sport of ALL_SEVEN) expect(isSportAllowedForType(sport as never, 'guillotine'), sport).toBe(true)
+    expect([...getAllowedSportsForType('guillotine')].sort()).toEqual(ALL_SEVEN)
   })
 
   it('🛑 every sport guillotine is offered in can run a season — so it can never regress silently', () => {

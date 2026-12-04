@@ -1,4 +1,5 @@
 import 'server-only'
+import { effectiveReleaseTiming, readFreeAgencyFromWeek } from './freeAgencyFromWeek'
 
 /**
  * Server half of ./chopPreview.ts: gathers this week's inputs the way the native week runner does
@@ -19,12 +20,14 @@ import { paidInTurnSoFar } from './faabOnChopApply'
 import { rosterIdForOwner } from './finishGuillotineSeason'
 import { resolveRosterDisplayNames } from './rosterDisplayNames'
 import { scoreRosterForWeek } from '@/lib/redraft/scoringEngine'
+import { rotoChopCategories, rotoPeriodTotals } from './rotoChop'
+import { accumulateTeamTotals, type TeamStatTotals } from '@/lib/category-scoring'
 import { buildChopPreview, type ChopPreview, type ChopPreviewTeam } from './chopPreview'
 
 export async function loadChopPreview(leagueId: string): Promise<ChopPreview | { error: string }> {
   const [config, league, season] = await Promise.all([
     getGuillotineConfig(leagueId),
-    prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true, guillotineEndgame: true } }),
+    prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true, guillotineEndgame: true, sport: true } }),
     prisma.redraftSeason.findFirst({
       where: { leagueId },
       orderBy: { createdAt: 'desc' },
@@ -89,14 +92,20 @@ export async function loadChopPreview(leagueId: string): Promise<ChopPreview | {
 
   // Scored the same way the chop scores them. A week not started yet reads as 0 for everyone.
   const teams: ChopPreviewTeam[] = []
+  // A roto chop (./rotoChop.ts) ranks the period's category totals: collected here, ranked once every team is scored.
+  const rotoCategories = rotoChopCategories(league.settings, league.sport)
+  const periodStats = new Map<string, TeamStatTotals>()
   for (const p of placed) {
     let periodPoints = 0
     let benchPoints: number | null = null
+    const weekStats: TeamStatTotals[] = []
     for (const w of weeksInPeriod(week, periodWeeks)) {
       const s = await scoreRosterForWeek({ leagueId, rosterId: p.redraftId, week: w, seasonYear: season.season, includeBench: true }).catch(() => null)
       periodPoints += s?.points ?? 0
       if (typeof s?.benchPoints === 'number') benchPoints = (benchPoints ?? 0) + s.benchPoints
+      weekStats.push(s?.statTotals ?? {})
     }
+    periodStats.set(p.rosterId, accumulateTeamTotals(weekStats))
     if (periodWeeks > 1) periodPoints = Math.round(periodPoints * 100) / 100
     teams.push({
       rosterId: p.rosterId,
@@ -110,6 +119,20 @@ export async function loadChopPreview(leagueId: string): Promise<ChopPreview | {
       faabReceived: paidInTurn.get(p.rosterId) ?? 0,
       playerCount: countByRedraft.get(p.redraftId) ?? 0,
     })
+  }
+
+  /*
+   * 🛑 THE LIVE LINE MUST RANK THE WAY THE CHOP WILL (owner, 2026-12-02: "roto instead"). In a roto league the chop
+   * takes the lowest roto total (./nativeGuillotineWeek.ts); showing fantasy points all week put a different team on
+   * the block than the one the chop would take. Same ranking, same teams, as the chop.
+   */
+  if (rotoCategories) {
+    const roto = rotoPeriodTotals(periodStats, rotoCategories)
+    for (const t of teams) {
+      const total = roto.get(t.rosterId)?.total ?? 0
+      t.seasonPointsCumul = Math.round((t.seasonPointsCumul - t.periodPoints + total) * 100) / 100
+      t.periodPoints = total
+    }
   }
 
   const endgame = resolveGuillotineEndgame(league)
@@ -126,7 +149,7 @@ export async function loadChopPreview(leagueId: string): Promise<ChopPreview | {
     dangerMarginPoints: config.dangerMarginPoints ?? 10,
     faabOnChop: faabPolicy,
     faabOnChopPercent: readFaabOnChopPercent(league.settings),
-    rosterReleaseTiming: config.rosterReleaseTiming,
+    rosterReleaseTiming: effectiveReleaseTiming(config.rosterReleaseTiming, readFreeAgencyFromWeek(league.settings), week),
     teams,
     previousWeek: [...lastWeek].map(([rosterId, periodPoints]) => ({ rosterId, periodPoints })),
     draftSlotByRoster,

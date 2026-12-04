@@ -161,8 +161,7 @@
   color: var(--text);
 }
 
-.af-ml-toggle,
-.af-ml-view-btn {
+.af-ml-toggle {
   min-height: 44px;
   padding: 0 14px;
   border-radius: 12px;
@@ -180,28 +179,6 @@
   background-color: var(--accent-soft);
   border-color: var(--accent-line);
   color: var(--accent);
-}
-
-.af-ml-view {
-  display: inline-flex;
-  gap: 4px;
-  padding: 4px;
-  border-radius: 14px;
-  background-color: var(--surface);
-  border: 1px solid var(--line);
-}
-
-.af-ml-view-btn {
-  min-height: 36px;
-  border: 0;
-  background: transparent;
-  border-radius: 10px;
-  padding: 0 12px;
-}
-
-.af-ml-view-btn[data-on='true'] {
-  background-color: var(--accent);
-  color: var(--accent-ink);
 }
 
 /* ── Filter chips ───────────────────────────────────────────────────────── */
@@ -333,134 +310,7 @@
   max-width: 78ch;
 }
 
-/*
- * Densities follow the handoff: 3-up for "needs you", 4-up in season, 6-up quiet.
- * auto-fill with a min track keeps them responsive without a media-query ladder.
- */
-.af-ml-grid {
-  display: grid;
-  gap: 12px;
-}
-
-.af-ml-grid[data-view='grid'][data-tier='needs'] {
-  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
-}
-
-.af-ml-grid[data-view='grid'][data-tier='playing'] {
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-}
-
-.af-ml-grid[data-view='grid'][data-tier='quiet'] {
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-}
-
-.af-ml-grid[data-view='list'] {
-  grid-template-columns: 1fr;
-}
-
-/* A Survivor league and its Exile Island: one grid cell, the island under the league, joined by ↕. */
-.af-ml-exile-pair {
-  display: grid;
-  gap: 0;
-  min-width: 0;
-  align-content: start;
-}
-
-.af-ml-exile-link {
-  margin: 2px 0;
-  font-size: 15px;
-  font-weight: 800;
-  line-height: 1.2;
-  text-align: center;
-  color: var(--accent);
-}
-
-/* ── Card ───────────────────────────────────────────────────────────────── */
-.af-ml-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 14px;
-  border-radius: 14px;
-  background-color: var(--surface);
-  border: 1px solid var(--line);
-  border-left: 3px solid transparent;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
-}
-
-.af-ml-card:hover {
-  border-color: var(--line2);
-}
-
-.af-ml-card:focus-within {
-  border-color: var(--accent-line);
-  box-shadow: 0 0 0 2px var(--accent-soft);
-}
-
-/* Severity on the left border — the handoff's red/amber rule. */
-.af-ml-card[data-tone='bad'] {
-  border-left-color: var(--bad);
-}
-
-.af-ml-card[data-tone='warn'] {
-  border-left-color: var(--warn);
-}
-
-.af-ml-card[data-view='list'] {
-  flex-direction: row;
-  align-items: center;
-  gap: 14px;
-  flex-wrap: wrap;
-}
-
-.af-ml-card[data-view='list'] .af-ml-card-top {
-  flex: 1 1 240px;
-  min-width: 0;
-}
-
-.af-ml-card[data-view='list'] .af-ml-card-body {
-  flex: 2 1 260px;
-  min-width: 0;
-}
-
-.af-ml-card[data-view='list'] .af-ml-open {
-  margin-left: auto;
-  width: auto;
-  padding: 0 16px;
-}
-
-.af-ml-card-top {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.af-ml-tile {
-  flex: 0 0 auto;
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 12px;
-  font-weight: 800;
-  background-color: var(--chip);
-  color: var(--text2);
-}
-
-.af-ml-tile[data-platform='sleeper'] { background-color: var(--p-sleeper-bg); color: var(--p-sleeper-fg); }
-.af-ml-tile[data-platform='espn'] { background-color: var(--p-espn-bg); color: var(--p-espn-fg); }
-.af-ml-tile[data-platform='yahoo'] { background-color: var(--p-yahoo-bg); color: var(--p-yahoo-fg); }
-.af-ml-tile[data-platform='allfantasy'] { background-color: var(--accent-soft); color: var(--accent); }
-
-.af-ml-card-id {
-  min-width: 0;
-  flex: 1;
-}
+/* ── Row parts (MyLeaguesRow keeps these class names) ───────────────────── */
 
 .af-ml-card-name {
   margin: 0;
@@ -470,52 +320,6 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.af-ml-card-meta {
-  margin: 2px 0 0;
-  font-size: 11.5px;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.af-ml-audience {
-  flex: 0 0 auto;
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  padding: 3px 7px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background-color: var(--chip);
-  color: var(--muted);
-}
-
-/* Public is the one worth noticing: anyone can find it in Find a League. */
-.af-ml-audience[data-audience='public'] {
-  background-color: var(--accent-soft);
-  color: var(--accent);
-}
-
-.af-ml-role {
-  flex: 0 0 auto;
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  padding: 3px 7px;
-  border-radius: 999px;
-  background-color: var(--good-soft);
-  color: var(--good);
-}
-
-.af-ml-card-body {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
 }
 
 .af-ml-reason {
@@ -535,109 +339,10 @@
   color: var(--warn);
 }
 
-.af-ml-card-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.af-ml-tag {
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  padding: 3px 7px;
-  border-radius: 6px;
-  background-color: var(--chip);
-  color: var(--muted);
-  border: 1px solid var(--chip-line);
-}
-
-.af-ml-tag[data-tone='bad'] { background-color: var(--bad-soft); color: var(--bad); border-color: transparent; }
-.af-ml-tag[data-tone='warn'] { background-color: var(--warn-soft); color: var(--warn); border-color: transparent; }
-.af-ml-tag[data-tone='good'] { background-color: var(--good-soft); color: var(--good); border-color: transparent; }
-.af-ml-tag[data-tone='live'] { background-color: var(--accent-soft); color: var(--accent); border-color: transparent; }
-
 .af-ml-note {
   margin: 0;
   font-size: 11.5px;
   color: var(--faint);
-}
-
-.af-ml-open {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 40px;
-  margin-top: auto;
-  padding: 0 12px;
-  border-radius: 10px;
-  background-color: var(--chip);
-  border: 1px solid var(--chip-line);
-  color: var(--text);
-  font-size: 12.5px;
-  font-weight: 800;
-  text-decoration: none;
-  transition: background-color 0.15s ease;
-}
-
-.af-ml-open:hover {
-  background-color: var(--line);
-}
-
-/* The blocking tier gets the accent fill — it is the one you are meant to press. */
-.af-ml-card[data-tone='bad'] .af-ml-open,
-.af-ml-card[data-tone='warn'] .af-ml-open {
-  background-color: var(--accent);
-  border-color: transparent;
-  color: var(--accent-ink);
-}
-
-/* ── Overflow tile ──────────────────────────────────────────────────────── */
-.af-ml-more {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  min-height: 96px;
-  padding: 14px;
-  border-radius: 14px;
-  border: 1px dashed var(--line2);
-  background: transparent;
-  color: var(--text2);
-  font: inherit;
-  cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
-}
-
-.af-ml-more:hover {
-  border-color: var(--accent-line);
-  background-color: var(--accent-soft);
-  color: var(--accent);
-}
-
-.af-ml-more-n {
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 18px;
-  font-weight: 900;
-}
-
-.af-ml-more-l {
-  font-size: 11.5px;
-  font-weight: 700;
-}
-
-.af-ml-collapse {
-  margin-top: 10px;
-  background: transparent;
-  border: 0;
-  color: var(--faint);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-  text-decoration: underline;
 }
 
 /* ── History ────────────────────────────────────────────────────────────── */
@@ -649,12 +354,6 @@
 /* The visible action remains in normal flow, while its pseudo-element turns
    the whole card into one link. This removes the phone-only two-tap feeling
    without adding a click handler or a second navigation path. */
-.af-ml-open::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 14px;
-}
 
 .af-ml-hist--virtual {
   display: block;
@@ -763,24 +462,6 @@
 }
 
 /* ── Footer + coverage ──────────────────────────────────────────────────── */
-.af-ml-foot {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 14px;
-  align-items: center;
-  justify-content: space-between;
-  padding: 18px;
-  border-radius: 16px;
-  background-color: var(--surface);
-  border: 1px solid var(--line);
-  margin-top: 8px;
-}
-
-.af-ml-foot-t {
-  display: block;
-  font-size: 14px;
-  font-weight: 800;
-}
 
 .af-ml-foot-p {
   margin: 5px 0 0;
@@ -843,38 +524,6 @@
   .af-ml-chips::-webkit-scrollbar {
     display: none;
   }
-
-  .af-ml-grid[data-view='grid'][data-tier='needs'],
-  .af-ml-grid[data-view='grid'][data-tier='playing'],
-  .af-ml-grid[data-view='grid'][data-tier='quiet'] {
-    grid-template-columns: 1fr;
-  }
-
-  .af-ml-card[data-view='list'] {
-    flex-direction: column;
-    align-items: stretch;
-    /*
-     * ⚠ A WRAPPING COLUMN SIZES EACH LINE TO ITS WIDEST ITEM, not to the card. The row layout
-     * wraps on purpose; carried into this column it let the top row (tile + nowrap name +
-     * COMMISH) set its own 436px line inside a 315px card.
-     */
-    flex-wrap: nowrap;
-  }
-
-  /*
-   * ⚠ THE BASES ABOVE ARE WIDTHS IN THE ROW, AND HEIGHTS IN THIS COLUMN. `1 1 240px` and
-   * `2 1 260px` made the top 240px and the body 260px tall under ~40px and ~74px of content:
-   * measured 602px per list card at 375px, against 208px for the same league in grid view.
-   */
-  .af-ml-card[data-view='list'] .af-ml-card-top,
-  .af-ml-card[data-view='list'] .af-ml-card-body {
-    flex: 0 0 auto;
-  }
-
-  .af-ml-card[data-view='list'] .af-ml-open {
-    margin-left: 0;
-    width: 100%;
-  }
 }
 
 /* ── 44px touch floor ─────────────────────────────────────────────────
@@ -895,11 +544,6 @@
 
 .af-ml-chip,
 .af-core .af-ml-chip {
-  min-height: 44px;
-}
-
-.af-ml-open,
-.af-core .af-ml-open {
   min-height: 44px;
 }
 
@@ -925,17 +569,6 @@
   border-radius: 16px;
   background: var(--surface2);
 }
-.af-ml-grid[data-view='grid'][data-tier='quiet'] {
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-}
-.af-ml-card {
-  border-radius: 16px;
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.06);
-}
-.af-ml-card[data-tone='bad'],
-.af-ml-card[data-tone='warn'] {
-  background: linear-gradient(135deg, var(--accent-soft), transparent 48%), var(--surface);
-}
 @media (max-width: 720px) {
   .af-ml-head { padding: 16px; }
   .af-ml-actions { width: 100%; }
@@ -943,26 +576,4 @@
   .af-ml-actions .af-ml-btn:not(.af-ml-btn--ghost) { flex-basis: 100%; order: -1; }
   .af-ml-controls { padding: 10px; }
   .af-ml-search { flex-basis: 100%; }
-  .af-ml-grid[data-view='grid'][data-tier='quiet'] { grid-template-columns: 1fr; }
-}
-
-/*
- * ⚠ A LONG LEAGUE NAME PUSHED THE WHOLE PAGE SIDEWAYS ON A PHONE, IN BOTH VIEWS (2026-10-01).
- * The phone grid is `1fr` = `minmax(auto, 1fr)`, and a grid item's `auto` minimum is its
- * min-content width — here the nowrap name plus tile and COMMISH badge. "The Gridiron Dynasty
- * League — 2026 Superflex" made a 468px column in a 315px grid: a 498px page on a 375px screen.
- * `min-width: 0` lets the track shrink to the screen, and the name's own ellipsis takes over.
- * Top level and unscoped on purpose: wider grids never needed the minimum either.
- */
-.af-ml-card {
-  min-width: 0;
-}
-
-.af-ml-card-actions { display: flex; flex-direction: column; gap: 8px; }
-.af-ml-card[data-view='list'] .af-ml-card-actions { margin-left: auto; flex-direction: row; flex-wrap: wrap; }
-.af-core .af-ml-card-actions .af-ml-open { margin: 0; }
-.af-core .af-ml-open--workspace { background: var(--surface2); color: var(--text); border: 1px solid var(--line2); }
-@media (max-width: 599px) {
-  .af-ml-card[data-view='list'] .af-ml-card-actions { width: 100%; margin-left: 0; }
-  .af-ml-card-actions .af-ml-open { flex: 1 1 auto; }
 }

@@ -7,7 +7,6 @@
  * username, email, platform/user id, avatar URL or league name appears in:
  *   - any API response body or header,
  *   - any rendered page (the HTML a browser would receive),
- *   - the prompt sent to the model for demo Chimmy,
  *   - anything logged while serving demo requests.
  *
  * The leak CHECKER here is written independently of `DemoRedactor` on purpose: if the
@@ -221,23 +220,19 @@ afterEach(() => {
 const API_ROUTE_FILES = [
   'app/api/demo/league/route.ts',
   'app/api/demo/team/[slot]/route.ts',
-  'app/api/demo/chimmy/route.ts',
-  'app/api/demo/trade/route.ts',
-  'app/api/demo/players/route.ts',
 ]
 const PAGE_FILES = [
   'app/demo/page.tsx',
   'app/demo/teams/[slot]/page.tsx',
   'app/demo/trades/page.tsx',
-  'app/demo/chimmy/page.tsx',
-  'app/demo/players/page.tsx',
-  'app/demo/trade-evaluator/page.tsx',
   'app/demo/standings/page.tsx',
   // Generated sample leagues: no source data at all. Rendered, and checked to never touch the
   // database, in demo-formats.test.tsx.
-  'app/demo/formats/page.tsx',
   'app/demo/formats/[format]/page.tsx',
   'app/demo/formats/[format]/standings/page.tsx',
+  // The redraft screens on invented sample data (2026-11-28): no source data, no session, no database. The page and
+  // every module it feeds the screens from are checked to import no database in demo-league/redraft-demo.test.ts.
+  'app/demo/redraft/[[...screen]]/page.tsx',
 ]
 
 function walk(dir: string, name: string): string[] {
@@ -309,49 +304,6 @@ describe('demo league — no real identifier reaches any response, page, prompt 
     }
   })
 
-  it('POST /api/demo/chimmy — prompt contains no real identifier, and an echoed one is scrubbed', async () => {
-    const { POST } = await import('@/app/api/demo/chimmy/route')
-    const r = await bodyOf(await POST(req('/api/demo/chimmy', { method: 'POST', body: JSON.stringify({ message: 'Who runs the top team? Is it Bartholomew Quincey?' }) })))
-    expect(r.status).toBe(200)
-    expect(prompts).toHaveLength(1)
-    // The SYSTEM prompt is ours; it must be alias-only. (The visitor's own message is theirs.)
-    expect(findLeaks(prompts[0]!.split('Who runs the top team?')[0]!)).toEqual([])
-    expect(findLeaks(r.text + r.headers)).toEqual([])
-  })
-
-  it('demo Chimmy is not a de-anonymization oracle: a typed real name never comes back as its alias', async () => {
-    const { POST } = await import('@/app/api/demo/chimmy/route')
-    const r = await bodyOf(await POST(req('/api/demo/chimmy', { method: 'POST', body: JSON.stringify({ message: 'Which team does Bartholomew Quincey (bquincey_ff) run?' }) })))
-    expect(r.status).toBe(200)
-    // The model never saw the real name, even though the visitor typed it.
-    expect(findLeaks(prompts.at(-1)!)).toEqual([])
-    const answer = JSON.parse(r.text).answer as string
-    // The mocked model echoes "Bartholomew Quincey (bquincey_ff)"; that must become a neutral
-    // placeholder — NOT the alias of the team he really runs, which would confirm the mapping.
-    expect(answer).toContain('[name hidden]')
-    const { aliasTeam } = await import('@/lib/demo-league/view')
-    const bartsAlias = aliasTeam(0)
-    expect(answer).not.toContain(bartsAlias.managerName)
-    expect(answer).not.toContain(bartsAlias.teamName)
-  })
-
-  it('POST /api/demo/trade', async () => {
-    const { POST } = await import('@/app/api/demo/trade/route')
-    const r = await bodyOf(await POST(req('/api/demo/trade', { method: 'POST', body: JSON.stringify({ slotA: 1, slotB: 2, giveA: ['Josh Allen'], giveB: ["Ja'Marr Chase"] }) })))
-    expect(r.status).toBe(200)
-    expect(JSON.parse(r.text).summary).toMatch(/ahead|even/i)
-    expect(findLeaks(r.text + r.headers)).toEqual([])
-  })
-
-  it('GET /api/demo/players (browse + search)', async () => {
-    const { GET } = await import('@/app/api/demo/players/route')
-    for (const url of ['/api/demo/players', '/api/demo/players?q=josh']) {
-      const r = await bodyOf(await GET(req(url)))
-      expect(r.status).toBe(200)
-      expect(findLeaks(r.text + r.headers)).toEqual([])
-    }
-  })
-
   it('demo APIs refuse writes (read-only)', async () => {
     const league = await import('@/app/api/demo/league/route')
     for (const m of ['POST', 'PUT', 'PATCH', 'DELETE'] as const) {
@@ -365,9 +317,6 @@ describe('demo league — no real identifier reaches any response, page, prompt 
     const pages: Array<[string, () => Promise<React.ReactElement> | React.ReactElement]> = [
       ['/demo', async () => (await import('@/app/demo/page')).default()],
       ['/demo/trades', async () => (await import('@/app/demo/trades/page')).default()],
-      ['/demo/chimmy', async () => (await import('@/app/demo/chimmy/page')).default()],
-      ['/demo/players', async () => (await import('@/app/demo/players/page')).default()],
-      ['/demo/trade-evaluator', async () => (await import('@/app/demo/trade-evaluator/page')).default()],
       ['/demo/standings', async () => (await import('@/app/demo/standings/page')).default()],
       ...[1, 2, 3, 4].map((slot) => [`/demo/teams/${slot}`, async () => (await import('@/app/demo/teams/[slot]/page')).default({ params: Promise.resolve({ slot: String(slot) }) })] as [string, () => Promise<React.ReactElement>]),
     ]
@@ -377,14 +326,14 @@ describe('demo league — no real identifier reaches any response, page, prompt 
       expect(findLeaks(html), url).toEqual([])
       expect(html, url).not.toContain('sleepercdn.com/avatars')
     }
-    // Eleven pages through the app's real Home and Standings; over 30s cold on a loaded machine.
+    // Eight pages through the app's real Home and Standings; over 30s cold on a loaded machine.
   }, 120_000)
 
   it('nothing logged while serving demo requests contains a real identifier', async () => {
     const { GET } = await import('@/app/api/demo/league/route')
     await GET(req('/api/demo/league'))
-    const { POST } = await import('@/app/api/demo/chimmy/route')
-    await POST(req('/api/demo/chimmy', { method: 'POST', body: JSON.stringify({ message: 'hi' }) }))
+    const team = await import('@/app/api/demo/team/[slot]/route')
+    await team.GET(req('/api/demo/team/1'), { params: Promise.resolve({ slot: '1' }) })
     expect(findLeaks(logged.join('\n'))).toEqual([])
   })
 

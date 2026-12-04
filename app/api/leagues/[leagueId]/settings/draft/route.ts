@@ -21,10 +21,12 @@ import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { resolveLeagueMembership } from '@/lib/league-access'
 import {
+  draftFormatKeyForLeague,
   getSettingsTabDraftTypesForFormat,
   getSettingsTabExecutionModes,
   getRookiePickOrderMethods,
   isDraftTypeAllowedOnSettingsTab,
+  isAutoAuction,
   isRookiePickOrderMethod,
   mapCanonicalDraftTypeToEngineCore,
   type DraftExecutionMode,
@@ -32,6 +34,7 @@ import {
 } from '@/lib/draft-types/draftTypeRegistry'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { publishRuleChangesEvent } from '@/lib/league-rules-explainer/publishRuleChanges'
+import { getDraftUISettingsForLeague } from '@/lib/draft-defaults/DraftUISettingsResolver'
 
 export const dynamic = 'force-dynamic'
 
@@ -74,6 +77,7 @@ export async function GET(
       id: true,
       userId: true,
       leagueType: true,
+      leagueVariant: true,
       isDynasty: true,
       settings: true,
     },
@@ -88,7 +92,7 @@ export async function GET(
     prisma.draftSession.findFirst({
       where: { leagueId },
       orderBy: CURRENT_DRAFT_SESSION_ORDER,
-      select: { thirdRoundReversal: true, status: true, draftType: true },
+      select: { thirdRoundReversal: true, reversalRound: true, status: true, draftType: true },
     }),
     league.isDynasty
       ? prisma.dynastyLeagueConfig.findUnique({
@@ -102,13 +106,9 @@ export async function GET(
   const rookieMethod: RookiePickOrderMethod = isRookiePickOrderMethod(rookieMethodRaw)
     ? rookieMethodRaw
     : 'linear'
-  const settings = (league.settings as Record<string, unknown> | null) ?? {}
-
-  const executionMode: DraftExecutionMode = leagueSettings?.aiAutoPick
-    ? 'auto'
-    : settings.draft_execution_offline === true
-      ? 'offline'
-      : 'live'
+  // The draft room's own reading (draft_execution_mode, then the create-time flags). This used to be
+  // rebuilt from aiAutoPick / draft_execution_offline, which a league created as offline never set.
+  const executionMode: DraftExecutionMode = (await getDraftUISettingsForLeague(leagueId)).executionMode
 
   return NextResponse.json({
     leagueId,
@@ -117,11 +117,11 @@ export async function GET(
     current: {
       draftType: leagueSettings?.draftType ?? 'snake',
       executionMode,
-      thirdRoundReversal: Boolean(draftSession?.thirdRoundReversal),
+      thirdRoundReversal: Boolean(draftSession?.thirdRoundReversal), reversalRound: draftSession?.reversalRound ?? null,
       rookiePickOrderMethod: rookieMethod,
     },
     options: {
-      draftTypes: getSettingsTabDraftTypesForFormat(league.leagueType),
+      draftTypes: getSettingsTabDraftTypesForFormat(draftFormatKeyForLeague(league)),
       executionModes: getSettingsTabExecutionModes(),
       rookiePickOrderMethods: getRookiePickOrderMethods(),
     },
@@ -139,7 +139,7 @@ export async function PATCH(
 
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { id: true, userId: true, leagueType: true, isDynasty: true, settings: true },
+    select: { id: true, userId: true, leagueType: true, leagueVariant: true, isDynasty: true, settings: true },
   })
   if (!league) return NextResponse.json({ error: 'League not found' }, { status: 404 })
   if (!(await canCommissionerAct(leagueId, userId, 'league'))) {
@@ -152,6 +152,7 @@ export async function PATCH(
     draftType?: string
     executionMode?: string
     thirdRoundReversal?: boolean
+    reversalRound?: number | null
     rookiePickOrderMethod?: string
   } | null
   if (!body) return NextResponse.json({ error: 'Invalid body' }, { status: 400 })
@@ -162,11 +163,11 @@ export async function PATCH(
 
   if (typeof body.draftType === 'string' && body.draftType.trim().length > 0) {
     const next = body.draftType.trim().toLowerCase()
-    if (!isDraftTypeAllowedOnSettingsTab(league.leagueType, next)) {
+    if (!isDraftTypeAllowedOnSettingsTab(draftFormatKeyForLeague(league), next)) {
       return NextResponse.json(
         {
           error: `Draft type "${next}" is not available for ${league.leagueType} leagues.`,
-          allowed: getSettingsTabDraftTypesForFormat(league.leagueType),
+          allowed: getSettingsTabDraftTypesForFormat(draftFormatKeyForLeague(league)),
         },
         { status: 400 },
       )
@@ -183,6 +184,19 @@ export async function PATCH(
     draftUpdates.aiAutoPick = body.executionMode === 'auto'
     settingsPatch.draft_execution_offline = body.executionMode === 'offline'
     settingsPatch.draft_execution_mode = body.executionMode
+  }
+
+  // 🛑 Never save an auto auction: it never drafts (best ball audit 2026-12-03, item E; see `isAutoAuction`).
+  if (draftUpdates.draftType !== undefined || body.executionMode !== undefined) {
+    const lsNow = await prisma.leagueSettings.findUnique({ where: { leagueId }, select: { draftType: true } })
+    const typeAfter = String(draftUpdates.draftType ?? lsNow?.draftType ?? 'snake')
+    const modeAfter = body.executionMode ?? (await getDraftUISettingsForLeague(leagueId)).executionMode
+    if (isAutoAuction(typeAfter, modeAfter)) {
+      return NextResponse.json(
+        { error: "An auction can't run on Auto: the CPU picks, and nobody bids. Choose Live or Offline, or a snake or linear draft.", code: 'AUTO_AUCTION_UNSUPPORTED' },
+        { status: 400 },
+      )
+    }
   }
 
   if (typeof body.thirdRoundReversal === 'boolean') {

@@ -42,7 +42,7 @@ describe('waiver row', () => {
       />,
     )
     expect(screen.getByTestId('waiver-player-projection-p1').textContent).toContain('165.4')
-    expect(screen.getByTestId('waiver-player-position-rank-p1').textContent).toContain('C1')
+    expect(screen.getByTestId('waiver-player-position-rank-p1').textContent).toContain('#1 C')
     expect(screen.getByText(AF_FORM_PROJECTION_LABEL)).toBeTruthy()
   })
 
@@ -79,8 +79,8 @@ describe('lineup screen', () => {
     const team = { id: 't', teamName: 'Mine', wins: 0, losses: 0, ties: 0, pointsFor: 0, currentRank: 1 } as never
     render(<NativeLineupScreen league={league} userTeam={team} onSelectTab={() => {}} />)
     expect(await screen.findByText('Nikola Jokic')).toBeTruthy()
-    expect(screen.getByTestId('lineup-position-rank-907').textContent).toContain('C1')
-    expect(screen.getByTestId('lineup-position-rank-74').textContent).toContain('C34')
+    expect(screen.getByTestId('lineup-position-rank-907').textContent).toContain('#1 C')
+    expect(screen.getByTestId('lineup-position-rank-74').textContent).toContain('#34 C')
     expect(screen.getByText('165.4')).toBeTruthy()
     expect(screen.getByText('Proj 165.4')).toBeTruthy()
     expect(screen.getByTestId('lineup-af-projection-note').textContent).toMatch(/AF projection from recent form/)
@@ -115,7 +115,7 @@ describe('lineup screen', () => {
     render(<NativeLineupScreen league={league} userTeam={team} onSelectTab={() => {}} />)
 
     expect(await screen.findByText('55.1')).toBeTruthy()
-    expect(screen.getByText(/DEN · vs UTA/)).toBeTruthy()
+    expect(screen.getByText(/^vs UTA/)).toBeTruthy()
     expect(screen.getByTestId('lineup-af-projection-note').textContent).toMatch(/Projections are for today\./)
     // The first load sends no day: the server's default is today.
     expect(fetchMock.mock.calls.map((c) => String(c[0])).filter((u) => u.includes('/api/league/roster'))).toEqual(['/api/league/roster?leagueId=lg1'])
@@ -125,7 +125,7 @@ describe('lineup screen', () => {
     fireEvent.click(monday)
     await waitFor(() => expect(screen.getByText('61.2')).toBeTruthy())
     expect(fetchMock.mock.calls.some((c) => String(c[0]) === '/api/league/roster?leagueId=lg1&day=2026-10-26')).toBe(true)
-    expect(screen.getByText(/DEN · @ BOS/)).toBeTruthy()
+    expect(screen.getByText(/^@ BOS/)).toBeTruthy()
     expect(screen.getByTestId('lineup-af-projection-note').textContent).not.toMatch(/today/)
     expect(screen.queryByText('55.1')).toBeNull()
   })

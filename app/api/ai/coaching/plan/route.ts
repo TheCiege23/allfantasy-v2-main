@@ -8,6 +8,8 @@ import { mapLongTermAnalysisToCoachingPlan } from '@/lib/ai/coaching/mapLongTerm
 import { runLongTermCoaching } from '@/lib/long-term-coaching/runLongTermCoaching'
 import type { LongTermStrategyMode } from '@/lib/long-term-coaching/types'
 import { rateLimit, getClientIp } from '@/lib/rate-limit'
+import { assertLeagueMember } from '@/lib/league/league-access'
+import { chimmyHelperOffResponse } from '@/lib/league/chimmyHelperSwitches'
 import { requireFeatureEntitlement } from '@/lib/subscription/entitlement-middleware'
 import { withApiUsage } from '@/lib/telemetry/usage'
 
@@ -49,6 +51,17 @@ export const POST = withApiUsage({ endpoint: '/api/ai/coaching/plan', tool: 'AIC
 
     if (parsed.data.userId && parsed.data.userId !== sessionUserId) {
       return NextResponse.json({ error: 'userId does not match session' }, { status: 403 })
+    }
+
+    /*
+     * The commissioner's lineup help switch (lib/league/chimmyHelperSwitches.ts): Chimmy's coaching plan
+     * is lineup and roster advice. Read only once the viewer is known to belong to the league, so the
+     * answer tells a stranger nothing; a non-member goes on to the planner's own refusal as before.
+     */
+    const membership = await assertLeagueMember(parsed.data.leagueId.trim(), sessionUserId).catch(() => null)
+    if (membership?.ok) {
+      const helperOff = await chimmyHelperOffResponse(membership.league.id, 'lineup')
+      if (helperOff) return helperOff
     }
 
     const gate = await requireFeatureEntitlement({

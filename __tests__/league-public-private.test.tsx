@@ -95,7 +95,7 @@ describe('My Leagues card', () => {
     } as MyLeaguesLeague
   }
 
-  it('says PUBLIC or PRIVATE on each league made here, and nothing on an imported one', () => {
+  it('says Public or Private on each league made here, and nothing on an imported one', () => {
     const leagues = [
       league('a', { audience: 'public' }),
       league('b', { audience: 'private' }),
@@ -114,8 +114,8 @@ describe('My Leagues card', () => {
     )
     const labels = screen.getAllByTestId('ml-league-audience')
     expect(labels.map((el) => [el.textContent, el.getAttribute('data-audience')])).toEqual([
-      ['PUBLIC', 'public'],
-      ['PRIVATE', 'private'],
+      ['Public', 'public'],
+      ['Private', 'private'],
     ])
   })
 })

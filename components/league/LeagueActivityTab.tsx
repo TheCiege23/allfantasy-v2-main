@@ -23,7 +23,8 @@ const FILTERS: { id: Filter; label: string }[] = [
   { id: 'waiver', label: 'Waivers' },
   { id: 'roster_move', label: 'Free agents' },
 ]
-const KIND_LABEL: Record<LeagueMove['kind'], string> = { trade: 'Trade · Completed', waiver: 'Waiver claim', roster_move: 'Free agent' }
+// Short tags (polish pass, 2026-12-01): "Trade · Completed" cut the team name off on a phone; a listed trade is done.
+const KIND_LABEL: Record<LeagueMove['kind'], string> = { trade: 'Trade', waiver: 'Waiver claim', roster_move: 'Free agent' }
 const INFERRED_LABEL: Record<LeagueMove['kind'], string> = { trade: 'Looks like a trade', waiver: 'Roster change', roster_move: 'Roster change' }
 type MoveLeague = NonNullable<LeagueMove['league']>
 
@@ -52,7 +53,8 @@ function PosChip({ pos }: { pos: string | null }) {
   return (
     <span
       className="inline-flex h-[26px] min-w-[38px] shrink-0 items-center justify-center rounded-md px-1 text-[11px] font-extrabold"
-      style={c ? { background: c.fill, color: c.text } : { background: T.surface2, color: T.text2 }}
+      // Outlined, as the Team, Matchup and Players screens draw a position (polish pass, 2026-12-01).
+      style={c ? { border: `1px solid ${c.fill}`, color: c.fill, background: 'transparent' } : { border: `1px solid ${T.line}`, color: T.text2 }}
     >
       {pos ?? '—'}
     </span>
@@ -70,7 +72,7 @@ function PlayerLine({ p, kind }: { p: LeagueMovePlayer; kind?: 'ADD' | 'DROP' })
       <PosChip pos={p.position} />
       <span className="min-w-0">
         <span className="block truncate text-[14px] font-bold" style={{ color: T.text }}>{p.name}</span>
-        <span className="block text-[12px]" style={{ color: T.muted }}>{[p.position, p.team].filter(Boolean).join(' · ') || '—'}</span>
+        <span className="block text-[12px]" style={{ color: T.muted }}>{p.team || '—'}</span>
       </span>
     </div>
   )
@@ -84,18 +86,20 @@ function TradeSides({ move }: { move: LeagueMove }) {
     sides.set(key, [...(sides.get(key) ?? []), a])
   }
   return (
-    <div className="grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))' }}>
+    // Side by side on a phone too, as the Trades screen draws a trade (polish pass, 2026-12-02: two stacked boxes made
+    // one trade ~280px tall).
+    <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}>
       {[...sides.entries()].map(([team, players]) => (
-        <div key={team} className="flex flex-col gap-2 rounded-xl p-3" style={{ background: T.surface2 }}>
-          <span className="text-[12px] font-bold uppercase tracking-[0.08em]" style={{ color: T.muted }}>
-            {team === 'Moved' ? 'Moved' : `${team} receives`}
+        <div key={team} className="flex min-w-0 flex-col gap-1.5 rounded-xl p-2.5" style={{ background: T.surface2 }}>
+          <span className="text-[11px] font-bold uppercase tracking-[0.06em] [overflow-wrap:anywhere]" style={{ color: T.muted }}>
+            {team === 'Moved' ? 'Moved' : `${team} gets`}
           </span>
           {players.map((p) => (
             <div key={p.id} className="flex items-center gap-2.5">
               <PosChip pos={p.position} />
               <span className="min-w-0">
                 <span className="block truncate text-[14px] font-bold" style={{ color: T.text }}>{p.name}</span>
-                <span className="block text-[12px]" style={{ color: T.muted }}>{[p.position, p.team].filter(Boolean).join(' · ')}</span>
+                <span className="block text-[12px]" style={{ color: T.muted }}>{p.team || '—'}</span>
               </span>
             </div>
           ))}
@@ -167,7 +171,7 @@ export function LeagueActivityTab({ leagueId }: { leagueId: string }) {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="league-activity-title" className="m-0 text-[24px] font-extrabold" style={{ color: T.text }}>Activity</h2>
         <span className="text-[14px]" style={{ color: T.muted }}>
-          {paired ? `Every move in ${leagues.map((l) => l.name).join(' and ')}, last 30 days` : 'Every completed move in the last 30 days, newest first'}
+          {paired ? `Every move in ${leagues.map((l) => l.name).join(' and ')}, last 30 days` : 'Last 30 days'}
         </span>
       </div>
 
@@ -191,23 +195,17 @@ export function LeagueActivityTab({ leagueId }: { leagueId: string }) {
         </div>
       ) : null}
 
-      <div role="group" aria-label="Filter activity" className="flex flex-wrap gap-2">
+      {/*
+        The same segmented switch as every league screen (Standings / Playoffs, Trend / Available / Leaders),
+        not its own green pills (owner, 2026-11-28: "restyle the activity filter buttons to match").
+      */}
+      <div role="group" aria-label="Filter activity" className="nls-seg" style={{ maxWidth: '100%', overflowX: 'auto', scrollbarWidth: 'none' }} data-testid="activity-filters">
         {FILTERS.map((f) => {
           const on = filter === f.id
           return (
-            <button
-              key={f.id}
-              type="button"
-              aria-pressed={on}
-              onClick={() => setFilter(f.id)}
-              className="min-h-[40px] rounded-full border px-4 text-[14px] font-bold"
-              style={
-                on
-                  ? { background: 'var(--lsk-accent-strong, #3ddc84)', color: 'var(--lsk-accent-ink, #06070f)', borderColor: 'var(--lsk-accent-strong, #3ddc84)' }
-                  : { background: 'transparent', color: T.text2, borderColor: T.line }
-              }
-            >
-              {filterLabel(f)} <span className="opacity-75">{moves ? count(f.id) : ''}</span>
+            <button key={f.id} type="button" aria-pressed={on} onClick={() => setFilter(f.id)}>
+              {filterLabel(f)}
+              {moves ? <span className="opacity-75"> {count(f.id)}</span> : null}
             </button>
           )
         })}
@@ -228,7 +226,8 @@ export function LeagueActivityTab({ leagueId }: { leagueId: string }) {
           <div key={g.title} className="flex flex-col gap-2.5">
             <h3 className="m-0 mt-1 text-[12px] font-semibold uppercase tracking-[0.14em]" style={{ color: T.muted }}>{g.title}</h3>
             {g.items.map((m) => {
-              const tagColor = m.kind === 'trade' ? 'var(--af-blue, #3b82f6)' : 'var(--lsk-accent, #3ddc84)'
+              // Neutral for a trade, the league accent for a pickup: the blue appeared nowhere else in the app.
+              const tagColor = m.kind === 'trade' ? T.text2 : 'var(--lsk-accent, #3ddc84)'
               const who = m.kind === 'trade' && m.involvedTeams.length > 1 ? m.involvedTeams.join(' ⇄ ') : m.teamName ?? m.managerName ?? 'A manager'
               return (
                 <article key={m.id} className="flex flex-col gap-3 rounded-2xl border p-4" style={{ borderColor: T.line, background: T.surface }} data-testid="league-activity-item">
@@ -242,14 +241,15 @@ export function LeagueActivityTab({ leagueId }: { leagueId: string }) {
                       </span>
                     )}
                     <span className="min-w-0">
-                      <span className="block truncate text-[15px] font-bold" style={{ color: T.text }}>{who}</span>
+                      {/* A trade's two team names wrap rather than cut ("Second Half Surge ⇄ Late R…"). */}
+                      <span className={`block text-[15px] font-bold ${m.kind === 'trade' ? '' : 'truncate'}`} style={{ color: T.text }}>{who}</span>
                       <span className="block text-[13px]" style={{ color: T.muted }}>
                         {paired && m.league ? <span data-testid="league-activity-item-league">{m.league.label} · {m.league.name} · </span> : null}
                         {when(m.occurredAt)}
                         {m.bid != null ? ` · $${m.bid} bid` : ''}
                       </span>
                     </span>
-                    <span className="ml-auto shrink-0 rounded-full border px-2.5 py-1 text-[12px] font-bold" style={{ borderColor: tagColor, color: tagColor }}>
+                    <span className="ml-auto shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-bold" style={{ borderColor: tagColor, color: tagColor }}>
                       {m.inferred ? INFERRED_LABEL[m.kind] : KIND_LABEL[m.kind]}
                     </span>
                   </div>

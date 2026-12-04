@@ -5,10 +5,11 @@ import { supportsSeparateStartupDrafts } from '@/lib/draft-defaults/startupColle
 import { upgradePathForPlan } from '@/lib/monetization/upgradeDestination'
 
 import { GUILLOTINE_SINGLE_ELIMINATION_MAX_TEAMS, guillotineNeedsDoubleElimination } from '@/lib/guillotine/teamCountLimits'
+import { guillotineWizardTicks } from '@/lib/guillotine/sportCreationDefaults'
 import { SurvivorSeasonPreview } from './SurvivorSeasonPreview'
 import { ZombieCreationOptions } from './ZombieCreationOptions'
 import { BestBallRulesSummary, BestBallSetupPanel } from './BestBallSetupPanel'
-import { fitBestBallToTeamCount } from '@/lib/create-league-v2/bestBallWizard'
+import { bestBallCompetitionOf, fitBestBallToTeamCount } from '@/lib/create-league-v2/bestBallWizard'
 import { bestBallPoolCheckForWizard, playerSupplyCheckForWizard } from '@/lib/create-league-v2/form-completion'
 import { isSurvivorDefaultFormatSport } from '@/lib/survivor/survivorCreationAvailability'
 import { SG_CREATE_TRIBE_COUNTS } from '@/lib/survivor-guillotine/createFit'
@@ -26,6 +27,7 @@ import { sendProductAnalyticsBeacon } from '@/lib/analytics/client'
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Download, Lock, Minus, Plus, X } from 'lucide-react'
 import Image from 'next/image'
 import Link from 'next/link'
+import { makeNativeLeagueHref } from '@/lib/league/makeNativeLeague'
 import { CreateLeagueVideoTile } from '@/components/create-league-v2/CreateLeagueVideoTile'
 import { useEntitlements } from '@/hooks/useEntitlements'
 import { useLanguage } from '@/components/i18n/LanguageProviderClient'
@@ -36,6 +38,7 @@ import {
   getDefaultDynastySetup,
   getDefaultKeeperSetup,
   getEffectiveLeagueType,
+  resolveBestBallSetupForWizard,
   type CreateLeagueV2State,
   type SupportedSport,
   type WizardDraftType,
@@ -48,10 +51,10 @@ import {
   getSurvivorTribeOptions,
   getScoringPresetOptionsForSelection,
   isSportAllowedForType,
+  isThirdRoundReversalAvailable,
   resolveValidScoringPresetIdForSelection,
 } from '@/lib/create-league-v2/rules-engine'
-import { teamCountOptionsWithImported } from '@/lib/league-creation/importedTeamCount'
-import { ODD_TEAM_MEDIAN_LEAGUE_TYPES, isOddTeamCount, lockedOddTeamCounts, teamCountOptionsForPlan } from '@/lib/league/oddTeamLeagues'
+import { ODD_TEAM_MEDIAN_LEAGUE_TYPES, isOddTeamCount, lockedOddTeamCounts, oddTeamGateLeagueWord, teamCountOptionsForPlan } from '@/lib/league/oddTeamLeagues'
 import {
   IMPORT_LEAGUE_PROVIDERS,
   PREMIUM_ADVANCED_CREATE_KEYS,
@@ -65,7 +68,7 @@ import { getClientLeagueCreateOptionsCatalog } from '@/lib/create-league-v2/opti
 import { timezoneLabel, timezoneOptions } from '@/lib/create-league-v2/device-timezone'
 import { CheckBox, HelpTip } from '@/components/create-league-v2/WizardControls'
 import { SelectionCheck } from '@/components/ui/selection-check'
-import { TE_PREMIUM_POINT_OPTIONS } from '@/lib/nfl-scoring/nflScoringSeedForCreate'
+import { TE_PREMIUM_MAX_POINTS, TE_PREMIUM_POINT_OPTIONS, normalizeTePremiumPoints, sportOffersTePremium } from '@/lib/nfl-scoring/nflScoringSeedForCreate'
 import { getDraftTypeMedia } from '@/lib/league-media/draftTypeMedia'
 import { ScoringLabel } from '@/components/league-labels/ScoringLabel'
 import { scoringLabelIdForWizard } from '@/lib/league-labels/liveValues'
@@ -76,7 +79,9 @@ import {
   getDynastySportPresets,
   matchDynastySportPreset,
 } from '@/lib/dynasty-core/DynastySportPresets'
-import { DYNASTY_FORMAT_UI_COPY, dynastyFormatLang, dynastySportPresetCopy } from '@/lib/i18n/dynasty-format-copy'
+import { DYNASTY_FORMAT_UI_COPY, DYNASTY_REVIEW_COPY, SPLIT_STARTUP_COPY, STARTUP_TAXI_ROUNDS_COPY, dynastyFormatLang, dynastySportPresetCopy } from '@/lib/i18n/dynasty-format-copy'
+import type { LeagueSport } from '@prisma/client'
+import { resolveDynastyCreationRoster } from '@/lib/league-creation/canonical/dynastyCreationRoster'
 
 type WizardStep = 'sport' | 'basics' | 'draft' | 'review'
 
@@ -87,14 +92,6 @@ type WizardProps = {
   fieldErrors: Partial<Record<string, string>> | null
   submitError: string | null
   submitting: boolean
-  importSourceName?: string
-  importCarryover?: boolean
-  acceptWeeklyLineups?: boolean
-  onAcceptWeeklyLineups?: (accepted: boolean) => void
-  createdLeagueHref?: string | null
-  creationWarning?: string | null
-  retryingFinalization?: boolean
-  onRetryFinalization?: () => void
   onSubmit: () => void
   onCancel: () => void
   /** Imported leagues this manager commissions, which can be converted to native leagues. */
@@ -104,6 +101,12 @@ type WizardProps = {
   /** When a saved draft was restored on arrival (ms). */
   restoredAt?: number | null
   onStartOver?: () => void
+  /** The step to open on. The three-question flow (QuickCreate) hands over on the step that needs the manager. */
+  initialStep?: WizardStep
+  /** Why the three questions handed over (Create found something only this step can fix). Shown on open. */
+  initialNotice?: string | null
+  /** Back on the first step returns to the three questions. Absent: Back is off there, as before. */
+  onBackToQuick?: () => void
 }
 
 function formatSavedAgo(ts: number, now: number): string {
@@ -141,6 +144,90 @@ function cx(...parts: Array<string | false | null | undefined>): string {
  * wizard magnified and scrolled sideways. 48px tall is the touch floor on Android (Material) and
  * clears Apple's 44pt.
  */
+/**
+ * TE premium amount: one-tap choices up to +2, or Custom for any decimal (0 < x ≤ 5).
+ * Custom keeps its own text so "1." can be typed on the way to "1.35".
+ */
+function TePremiumAmountPicker({
+  value,
+  onChange,
+  t,
+}: {
+  value: number | null
+  onChange: (points: number | null) => void
+  t: (key: string) => string
+}) {
+  const isPreset = typeof value === 'number' && (TE_PREMIUM_POINT_OPTIONS as readonly number[]).includes(value)
+  const [customOpen, setCustomOpen] = useState(typeof value === 'number' && !isPreset)
+  const [customText, setCustomText] = useState(typeof value === 'number' && !isPreset ? String(value) : '')
+  const customInvalid = customOpen && customText.trim() !== '' && normalizeTePremiumPoints(Number(customText)) === null
+  const chip = (active: boolean) =>
+    cx(
+      'min-h-11 rounded-lg border px-2 text-sm font-bold transition touch-manipulation',
+      active
+        ? 'border-violet-500 bg-violet-600 text-white'
+        : 'border-[color:var(--border-subtle)] bg-[color:var(--surface-card)] text-[color:var(--text-primary)] hover:border-violet-400',
+    )
+  return (
+    <div className="space-y-2" data-testid="g30-te-premium-points">
+      <span className="block text-xs font-black uppercase tracking-wide text-[color:var(--text-tertiary)]">
+        {tx(t, 'createLeague.g30.tePremium.amount', 'Extra points per TE catch')}
+      </span>
+      <div className="grid grid-cols-4 gap-2 sm:grid-cols-7" role="group" aria-label={tx(t, 'createLeague.g30.tePremium.amount', 'Extra points per TE catch')}>
+        {TE_PREMIUM_POINT_OPTIONS.map((points) => (
+          <button
+            key={points}
+            type="button"
+            aria-pressed={!customOpen && value === points}
+            className={chip(!customOpen && value === points)}
+            onClick={() => {
+              setCustomOpen(false)
+              onChange(points)
+            }}
+            data-testid={`g30-te-premium-option-${points}`}
+          >
+            +{points}
+          </button>
+        ))}
+        <button
+          type="button"
+          aria-pressed={customOpen}
+          className={chip(customOpen)}
+          onClick={() => {
+            setCustomOpen(true)
+            onChange(normalizeTePremiumPoints(Number(customText)))
+          }}
+          data-testid="g30-te-premium-custom"
+        >
+          {tx(t, 'createLeague.g30.tePremium.custom', 'Custom')}
+        </button>
+      </div>
+      {customOpen ? (
+        <label className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-[color:var(--text-secondary)]">{tx(t, 'createLeague.g30.tePremium.customLabel', 'Custom +')}</span>
+          <input
+            type="text"
+            inputMode="decimal"
+            value={customText}
+            placeholder="1.35"
+            onChange={(event) => {
+              const text = event.target.value.replace(/[^0-9.]/g, '')
+              setCustomText(text)
+              onChange(text.trim() === '' ? null : normalizeTePremiumPoints(Number(text)))
+            }}
+            className={cx(fieldClass(customInvalid || customText.trim() === ''), 'w-28')}
+            aria-invalid={customInvalid || undefined}
+            data-testid="g30-te-premium-custom-input"
+          />
+          <span className="text-xs text-[color:var(--text-tertiary)]">
+            {tx(t, 'createLeague.g30.tePremium.customHint', 'Any amount above 0, up to {{max}}').replace('{{max}}', String(TE_PREMIUM_MAX_POINTS))}
+          </span>
+        </label>
+      ) : null}
+    </div>
+  )
+}
+
 function fieldClass(hasError = false): string {
   return cx(
     'block min-h-12 w-full min-w-0 rounded-xl border bg-[color:var(--surface-card)] px-3 py-2 text-base font-semibold text-[color:var(--text-primary)] shadow-sm outline-none transition focus:ring-2 focus:ring-violet-500/25 sm:min-h-11 sm:text-sm',
@@ -169,7 +256,7 @@ const HELP = {
   medianGame: ['createLeague.g30.help.medianGame', 'Each week every team also plays the league median score. Beat it for an extra win, so a high score in a bad matchup still counts.'],
   devy: ['createLeague.g30.help.devy', 'Extra draft rounds for college players. You hold their rights until they reach the NFL.'],
   keeperMax: ['createLeague.g30.help.keeperMax', 'How many players each team may carry over into next season. Everyone else goes back into the draft pool.'],
-  keeperCost: ['createLeague.g30.help.keeperCost', 'What it costs to keep a player next season. With a round cost of 1, a player drafted in round 5 costs your round 4 pick to keep.'],
+  keeperCost: ['createLeague.g30.help.keeperCost', 'The draft pick you give up to keep a player. Same round: a player drafted in round 5 costs your round 5 pick. One round earlier: your round 4 pick. One round later: your round 6 pick.'],
   keeperYears: ['createLeague.g30.help.keeperYears', 'How many seasons in a row the same player can be kept before he goes back into the draft. "No limit" means forever.'],
   advanced: ['createLeague.g30.help.advanced', 'Optional extras that come with an AF Commissioner plan: Commissioner Intelligence tools, automatic trade approval and league health monitoring. Every format and setting above is free.'],
 } as const
@@ -255,7 +342,7 @@ export function nextStateForSport(state: CreateLeagueV2State, sport: SupportedSp
       state.survivorTribeCount,
     ) } : {}),
     dynasty: fitDynastySetupToTeamCount(getDefaultDynastySetup(sport, state.draftType), getTeamCountOptions(sport, leagueType, state.soccerPipeline).includes(state.teamCount) ? state.teamCount : getDefaultTeamCount(sport, leagueType, state.soccerPipeline)),
-    keeper: getDefaultKeeperSetup(),
+    keeper: getDefaultKeeperSetup(sport),
     bestBall: bestBallSetupForTeamCount(sport, state.draftType, getTeamCountOptions(sport, leagueType, state.soccerPipeline).includes(state.teamCount) ? state.teamCount : getDefaultTeamCount(sport, leagueType, state.soccerPipeline)),
   }
 }
@@ -305,7 +392,7 @@ export function nextStateForLeagueType(state: CreateLeagueV2State, leagueType: L
       state.survivorTribeCount,
     ) } : {}),
     dynasty: fitDynastySetupToTeamCount(getDefaultDynastySetup(state.sport, draftType), getTeamCountOptions(state.sport, leagueType, state.soccerPipeline).includes(state.teamCount) ? state.teamCount : getDefaultTeamCount(state.sport, leagueType, state.soccerPipeline)),
-    keeper: getDefaultKeeperSetup(),
+    keeper: getDefaultKeeperSetup(state.sport),
     bestBall: bestBallSetupForTeamCount(state.sport, draftType, getTeamCountOptions(state.sport, leagueType, state.soccerPipeline).includes(state.teamCount) ? state.teamCount : getDefaultTeamCount(state.sport, leagueType, state.soccerPipeline)),
   }
 }
@@ -381,7 +468,10 @@ const ISSUE_STEP: Record<string, WizardStep> = {
   team_count_required: 'basics',
   team_count_invalid: 'basics',
   survivor_tribes_invalid: 'basics',
-  survivor_season_too_short: 'basics',
+  // Keep in step with CODE_PLACEMENT in lib/create-league-v2/step-validation.ts.
+  survivor_season_too_short: 'draft',
+  survivor_draft_in_past: 'draft',
+  survivor_cast_too_large: 'basics',
   survivor_dues_invalid: 'basics',
   league_name_invalid: 'basics',
   tournament_pool_invalid: 'basics',
@@ -411,7 +501,7 @@ export function CreateLeagueWizard(props: WizardProps) {
   const { t, language } = useLanguage()
   const [interactive, setInteractive] = useState(false)
   useEffect(() => setInteractive(true), [])
-  const [activeStep, setActiveStep] = useState<WizardStep>('sport')
+  const [activeStep, setActiveStep] = useState<WizardStep>(props.initialStep ?? 'sport')
   const [importOpen, setImportOpen] = useState(false)
   const entitlements = useEntitlements()
   const isCommissioner = entitlements.hasCommissioner
@@ -431,14 +521,20 @@ export function CreateLeagueWizard(props: WizardProps) {
   useEffect(() => {
     if (hasStalePremium) onChange({ advancedSetup: {} })
   }, [hasStalePremium, onChange])
-  const canCreate = props.completionIssues.length === 0 && !props.createdLeagueHref
+  const canCreate = props.completionIssues.length === 0
 
   // ── Validation, per step and per field ──────────────────────────────────────────────────
   // A blank form does not open covered in red: a field's error shows once it is edited, and every
   // error on a step shows once the manager tries to leave that step with Next.
   const [touched, setTouched] = useState<ReadonlySet<CreateWizardField>>(() => new Set())
-  const [attemptedSteps, setAttemptedSteps] = useState<ReadonlySet<WizardStep>>(() => new Set())
-  const [stepNotice, setStepNotice] = useState<string | null>(null)
+  // A hand-off from Create opens with its step already attempted, so the problem is in red and named.
+  const [attemptedSteps, setAttemptedSteps] = useState<ReadonlySet<WizardStep>>(
+    () => new Set(props.initialNotice && props.initialStep ? [props.initialStep] : []),
+  )
+  const [stepNotice, setStepNotice] = useState<string | null>(props.initialNotice ?? null)
+  const stepAreaRef = useRef<HTMLElement | null>(null)
+  /** Bumped by every blocked Next, so a second tap scrolls again even when the errors did not change. */
+  const [revealTick, setRevealTick] = useState(0)
   const placed = useMemo(() => placeIssues(props.completionIssues, props.state), [props.completionIssues, props.state])
   const clientFieldErrors = useMemo(
     () => visibleFieldErrors(placed, { touched, attemptedSteps }),
@@ -534,6 +630,30 @@ export function CreateLeagueWizard(props: WizardProps) {
     }
   }, [activeStep, reducedMotion])
 
+  /*
+   * ⚠ A BLOCKED NEXT MUST SHOW WHAT BLOCKED IT. The red message renders under the step and the
+   * field error beside the field, and on a phone both can be a screen or more away from the Next
+   * bar: measured 2026-12-03 on Basics, the league name box sat 1,263px below the top and the
+   * message 2,282px, so tapping Next with no name looked like it did nothing. So bring the FIRST
+   * problem on the step into view and put the cursor in it. Runs after the render that drew the
+   * errors: goNext bumps `revealTick` in the same batch that draws them.
+   */
+  useEffect(() => {
+    if (revealTick === 0) return
+    const root = stepAreaRef.current
+    if (!root) return
+    const target =
+      root.querySelector<HTMLElement>('[aria-invalid="true"], [data-field-error]') ??
+      root.querySelector<HTMLElement>('[data-testid="g30-step-notice"]')
+    if (!target) return
+    if (typeof target.scrollIntoView === 'function') {
+      target.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'center' })
+    }
+    if (target.matches('input, select, textarea, button')) target.focus({ preventScroll: true })
+    // Only a blocked Next scrolls; editing a field must never yank the page.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revealTick])
+
   const activeIndex = STEP_ORDER.indexOf(activeStep)
   const nextStep = STEP_ORDER[Math.min(STEP_ORDER.length - 1, activeIndex + 1)] ?? 'review'
   const goToStep = (step: WizardStep) => {
@@ -549,6 +669,7 @@ export function CreateLeagueWizard(props: WizardProps) {
   const goNext = () => {
     const blocking = issuesForStep(placed, activeStep)
     if (blocking.length > 0) {
+      setRevealTick((n) => n + 1)
       setAttemptedSteps((prev) => new Set([...prev, activeStep]))
       setStepNotice(
         blocking.length === 1
@@ -571,34 +692,11 @@ export function CreateLeagueWizard(props: WizardProps) {
         landscape on iPhone.
       */}
       <main className="mx-auto grid max-w-7xl gap-5 pb-[calc(6.5rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-4 sm:gap-6 sm:px-6 sm:pb-10 sm:pt-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:py-10">
-        <section className="min-w-0 space-y-4 sm:space-y-5">
+        <section ref={stepAreaRef} className="min-w-0 space-y-4 sm:space-y-5">
           <header className="space-y-3">
-            {/* The theme toggle is fixed to the top-right corner on this route; keep the logo row clear of it. */}
-            <div className="flex min-h-11 items-center pr-16 lg:pr-0">
-              <Image src="/brand/allfantasy-wordmark-transparent.png" alt="AllFantasy" width={1198} height={306} priority className="h-auto w-36 max-w-full sm:w-52" />
+            <div className="flex min-h-11 items-center">
+              <Image src="/brand/allfantasy-wordmark-transparent.png" alt="AllFantasy" width={1294} height={306} priority className="h-auto w-36 max-w-full sm:w-52" />
             </div>
-            {props.importSourceName ? (
-              <p className="rounded-xl border border-violet-500/35 bg-violet-600/10 p-3 text-sm leading-6" data-testid="standalone-import-template-notice">
-                Creating a native AllFantasy league from {props.importSourceName}. Teams, current player rosters, and available season history carry over. Claimed managers keep their seats; other managers must claim theirs. Supported baseball points rules or standard category rules are preserved; unsupported rules stop creation for review. The imported roster snapshot is recorded separately from historical drafts. Baseball imports after the regular season prepare for next season; past results remain archived. Chat stays in the original import. Keep the sport and team count the same to preserve every roster.
-              </p>
-            ) : null}
-            {props.importCarryover && props.state.sport === 'MLB' ? (
-              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 text-sm leading-6">
-                <CheckBox className="mt-1" checked={props.acceptWeeklyLineups ?? false} onChange={(checked) => props.onAcceptWeeklyLineups?.(checked)} />
-                <span>Use weekly lineups in this native baseball league. One lineup locks at the first game of each week and scores the entire week. Daily lineup changes from the source platform remain in the archive.</span>
-              </label>
-            ) : null}
-            {props.creationWarning && props.createdLeagueHref ? (
-              <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 text-sm leading-6" role="status">
-                {props.creationWarning}{' '}
-                <a href={props.createdLeagueHref} className="font-bold underline">Open your league</a>
-                {props.onRetryFinalization ? (
-                  <button type="button" onClick={props.onRetryFinalization} disabled={props.retryingFinalization} className="ml-3 font-bold underline disabled:opacity-50">
-                    {props.retryingFinalization ? 'Retrying setup…' : 'Retry roster setup'}
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
             <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-violet-600 dark:text-violet-300 sm:text-xs">
               {t('createLeague.g30.eyebrow')}
             </p>
@@ -664,8 +762,7 @@ export function CreateLeagueWizard(props: WizardProps) {
             ) : null}
           </div>
 
-          {/* scroll-mt clears the theme toggle fixed to the top-right corner on this route. */}
-          <nav ref={navRef} className="scroll-mt-[4.5rem] lg:scroll-mt-3" aria-label={t('createLeague.g30.steps.aria')}>
+          <nav ref={navRef} className="scroll-mt-3" aria-label={t('createLeague.g30.steps.aria')}>
             <ol className="grid grid-cols-4 gap-1 sm:gap-2">
               {STEP_ORDER.map((step, index) => {
                 const selected = activeStep === step
@@ -710,10 +807,10 @@ export function CreateLeagueWizard(props: WizardProps) {
 
           <div className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card)] p-3.5 shadow-xl shadow-black/5 sm:p-5">
             {activeStep === 'sport' ? (
-              <SportStep state={props.state} onChange={onFieldChange} importCarryover={props.importCarryover} />
+              <SportStep state={props.state} onChange={onFieldChange} />
             ) : null}
             {activeStep === 'basics' ? (
-              <LeagueBasicsStep state={props.state} onChange={onFieldChange} fieldErrors={mergedFieldErrors} importCarryover={props.importCarryover} hasCommissioner={isCommissioner} />
+              <LeagueBasicsStep state={props.state} onChange={onFieldChange} fieldErrors={mergedFieldErrors} hasCommissioner={isCommissioner} />
             ) : null}
             {activeStep === 'draft' ? (
               <DraftStep state={props.state} onChange={onFieldChange} fieldErrors={mergedFieldErrors} />
@@ -758,8 +855,9 @@ export function CreateLeagueWizard(props: WizardProps) {
               <div className="flex flex-1 gap-3 sm:flex-none">
                 <button
                   type="button"
-                  onClick={goBack}
-                  disabled={activeStep === 'sport' || props.submitting}
+                  onClick={activeStep === 'sport' && props.onBackToQuick ? props.onBackToQuick : goBack}
+                  disabled={(activeStep === 'sport' && !props.onBackToQuick) || props.submitting}
+                  data-testid="g30-back"
                   className="inline-flex min-h-12 touch-manipulation items-center justify-center gap-1 rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card)] px-4 text-sm font-bold text-[color:var(--text-secondary)] transition hover:border-violet-400 disabled:opacity-50 sm:min-h-11 sm:bg-transparent"
                 >
                   <ChevronLeft aria-hidden="true" className="-ml-1 h-4 w-4" />
@@ -852,7 +950,7 @@ function ImportedLeaguesCard({ leagues }: { leagues: ImportedLeagueSummary[] }) 
         {leagues.map((league) => (
           <li key={league.id}>
             <a
-              href={`/create-league?fromLeague=${encodeURIComponent(league.id)}`}
+              href={makeNativeLeagueHref(league.id)}
               className="flex min-h-12 touch-manipulation items-center justify-between gap-3 rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)] px-3 py-2 text-sm transition hover:border-violet-400"
             >
               <span className="min-w-0">
@@ -868,7 +966,7 @@ function ImportedLeaguesCard({ leagues }: { leagues: ImportedLeagueSummary[] }) 
   )
 }
 
-export function SportStep({ state, onChange, importCarryover }: Pick<WizardProps, 'state' | 'onChange' | 'importCarryover'>) {
+export function SportStep({ state, onChange }: Pick<WizardProps, 'state' | 'onChange'>) {
   const { t } = useLanguage()
 
   return (
@@ -904,7 +1002,6 @@ export function SportStep({ state, onChange, importCarryover }: Pick<WizardProps
                   : tx(t, 'createLeague.g30.sport.noScoringHint', 'Draft and league tools only — no weekly scoring yet')
               }
               selected={selected}
-              disabled={importCarryover && !selected}
               media={media}
               onSelect={() => onChange(nextStateForSport(state, sport))}
               testId={`g30-sport-${sport}`}
@@ -926,37 +1023,24 @@ export function LeagueBasicsStep({
   state,
   onChange,
   fieldErrors,
-  importCarryover,
   hasCommissioner = false,
-}: Pick<WizardProps, 'state' | 'onChange' | 'fieldErrors' | 'importCarryover'> & { hasCommissioner?: boolean }) {
+}: Pick<WizardProps, 'state' | 'onChange' | 'fieldErrors'> & { hasCommissioner?: boolean }) {
   const { t } = useLanguage()
-  // Only the concepts the server accepts for this sport (the catalog's allowedSportsByConcept).
-  // A carryover keeps the imported league's team count, which the import-flexible types accept
-  // even when their native list lacks it (lib/league-creation/importedTeamCount.ts).
-  const importedTeamCount = importCarryover ? state.teamCount : null
+  const guillyTicks = guillotineWizardTicks(state.sport, state)
   // Odd keeper sizes are an AF Commissioner option: without the plan they leave the stepper and are
-  // shown locked below instead (lib/league/oddTeamLeagues.ts). A carryover keeps its own size.
+  // shown locked below instead (lib/league/oddTeamLeagues.ts).
   const teamCountOptionsFor = (leagueType: LeagueTypeId) =>
-    teamCountOptionsWithImported(
-      importCarryover
-        ? getTeamCountOptions(state.sport, leagueType, state.soccerPipeline)
-        : teamCountOptionsForPlan(getTeamCountOptions(state.sport, leagueType, state.soccerPipeline), leagueType, hasCommissioner),
-      leagueType,
-      importedTeamCount,
-    )
+    teamCountOptionsForPlan(getTeamCountOptions(state.sport, leagueType, state.soccerPipeline), leagueType, hasCommissioner)
   const teamCountOptions = teamCountOptionsFor(getEffectiveLeagueType(state) ?? 'redraft')
-  const lockedTeamCounts = importCarryover
-    ? []
-    : lockedOddTeamCounts(getTeamCountOptions(state.sport, getEffectiveLeagueType(state) ?? 'redraft', state.soccerPipeline), getEffectiveLeagueType(state), hasCommissioner)
+  const lockedTeamCounts = lockedOddTeamCounts(getTeamCountOptions(state.sport, getEffectiveLeagueType(state) ?? 'redraft', state.soccerPipeline), getEffectiveLeagueType(state), hasCommissioner)
   const teamCountStep = teamCountOptions.length > 1 ? teamCountOptions[1] - teamCountOptions[0] : 1
   const catalog = getClientLeagueCreateOptionsCatalog()
+  // Only the concepts the server accepts for this sport (the catalog's allowedSportsByConcept).
   const typeOptions = catalog.concepts.filter((concept) =>
-    concept.id !== 'idp' && isSportAllowedForType(state.sport, concept.id as LeagueTypeId) &&
-      (!importCarryover || teamCountOptionsFor(concept.id as LeagueTypeId).includes(state.teamCount)),
+    concept.id !== 'idp' && isSportAllowedForType(state.sport, concept.id as LeagueTypeId),
   )
   const showIdp = catalog.concepts.some((concept) => concept.id === 'idp') &&
-    (state.sport === 'NFL' || state.sport === 'NCAAF') &&
-    (!importCarryover || teamCountOptionsFor('redraft').includes(state.teamCount))
+    (state.sport === 'NFL' || state.sport === 'NCAAF')
   const setTeamCount = (teamCount: number) => {
     const tribeOptions = getSurvivorTribeOptions(teamCount)
     // League median follows the size's parity until the commissioner sets it: an odd league leaves one
@@ -1103,7 +1187,7 @@ export function LeagueBasicsStep({
             <button
               type="button"
               onClick={() => stepTeamCount(-1)}
-              disabled={importCarryover || !canFewer}
+              disabled={!canFewer}
               aria-label={tx(t, 'createLeague.g30.teamCount.fewer', 'Fewer teams')}
               className="grid min-h-12 w-12 shrink-0 touch-manipulation place-items-center rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)] text-[color:var(--text-primary)] transition hover:border-violet-400 disabled:opacity-40 sm:min-h-11 sm:w-11"
               data-testid="g30-team-count-decrease"
@@ -1119,7 +1203,6 @@ export function LeagueBasicsStep({
               step={teamCountStep}
               aria-describedby="g30-team-count-options"
               value={state.teamCount}
-              disabled={importCarryover}
               onChange={(event) => setTeamCount(Number(event.target.value))}
               className={cx(fieldClass(Boolean(fieldErrors?.teamCount)), 'text-center tabular-nums')}
               data-testid="g30-team-count"
@@ -1127,7 +1210,7 @@ export function LeagueBasicsStep({
             <button
               type="button"
               onClick={() => stepTeamCount(1)}
-              disabled={importCarryover || !canMore}
+              disabled={!canMore}
               aria-label={tx(t, 'createLeague.g30.teamCount.more', 'More teams')}
               className="grid min-h-12 w-12 shrink-0 touch-manipulation place-items-center rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)] text-[color:var(--text-primary)] transition hover:border-violet-400 disabled:opacity-40 sm:min-h-11 sm:w-11"
               data-testid="g30-team-count-increase"
@@ -1139,15 +1222,19 @@ export function LeagueBasicsStep({
             {/* One allowed size (NFL Survivor is 12) reads as that size, not as a range "12 to 12". */}
             {teamCountOptions.length === 1
               ? tx(t, 'createLeague.g30.teamCount.fixed', `${teamCountOptions[0]} teams. This format plays at one size.`)
-              : teamCountStep === 1 ? `${teamCountOptions[0]} to ${teamCountOptions.at(-1)}` : teamCountOptions.join(', ')}
+              : teamCountStep === 1
+                ? `${teamCountOptions[0]} to ${teamCountOptions.at(-1)}`
+                : teamCountOptions.length > 10
+                  ? tx(t, 'createLeague.g30.teamCount.evenRange', `${teamCountOptions[0]} to ${teamCountOptions.at(-1)}, even sizes`)
+                  : teamCountOptions.join(', ')}
           </span>
           <FieldError message={fieldErrors?.teamCount} />
           {lockedTeamCounts.length > 0 ? (
             <span className="block text-xs text-[color:var(--text-secondary)]" data-testid="g30-team-count-locked">
               <Lock aria-hidden="true" className="mr-1 inline h-3 w-3" />
               {lockedTeamCounts.includes(state.teamCount)
-                ? tx(t, 'createLeague.g30.teamCount.oddLockedChosen', `A ${state.teamCount}-team keeper league is part of AF Commissioner. Choose an even size, or upgrade.`)
-                : tx(t, 'createLeague.g30.teamCount.oddLocked', `Odd sizes (${lockedTeamCounts.join(', ')}) are part of AF Commissioner.`)}{' '}
+                ? tx(t, 'createLeague.g30.teamCount.oddLockedChosen', `A ${state.teamCount}-team ${oddTeamGateLeagueWord(getEffectiveLeagueType(state))}league is part of AF Commissioner. Choose an even size, or upgrade.`)
+                : tx(t, 'createLeague.g30.teamCount.oddLocked', `Odd sizes (${lockedTeamCounts.length > 8 ? `${lockedTeamCounts.slice(0, 3).join(', ')}…` : lockedTeamCounts.join(', ')}) are part of AF Commissioner.`)}{' '}
               <CoreDepthLockCta
                 href={upgradePathForPlan('af_commissioner')}
                 source="lock_league_creation_team_count"
@@ -1161,7 +1248,9 @@ export function LeagueBasicsStep({
           ) : null}
           {getEffectiveLeagueType(state) === 'guillotine' && guillotineNeedsDoubleElimination(state.teamCount) ? (
             <span className="block text-xs text-amber-300" data-testid="g30-guilly-double-elimination-note">
-              {tx(t, 'createLeague.g30.teamCount.guillyDouble', `Over ${GUILLOTINE_SINGLE_ELIMINATION_MAX_TEAMS} teams needs double-elimination weeks — add them in league settings after creating.`)}
+              {/* Creation plans these itself (createCanonicalLeagueInTransaction: planGuillotineChopSchedule); this used to tell the
+                  commissioner to add them after creating, which they then could not do without AF Commissioner (2026-12-02). */}
+              {tx(t, 'createLeague.g30.teamCount.guillyDoubleAuto', `Over ${GUILLOTINE_SINGLE_ELIMINATION_MAX_TEAMS} teams: AllFantasy adds double-chop weeks so the season still crowns a champion. You'll see them in league settings.`)}
             </span>
           ) : null}
         </div>
@@ -1214,7 +1303,7 @@ export function LeagueBasicsStep({
       ) : null}
 
       {getEffectiveLeagueType(state) === 'zombie' ? (
-        <ZombieCreationOptions state={state} onChange={onChange} importCarryover={importCarryover} />
+        <ZombieCreationOptions state={state} onChange={onChange} />
       ) : null}
 
       {getEffectiveLeagueType(state) === 'survivor_guillotine' ? (
@@ -1274,7 +1363,9 @@ export function LeagueBasicsStep({
 
       {/* A guillotine week has no opponent — every team plays the chop line — so there is no
           head-to-head game for a median game to double. Survivor Guilly chops the same way. */}
-      {getEffectiveLeagueType(state) === 'guillotine' || getEffectiveLeagueType(state) === 'survivor_guillotine' ? null : (
+      {/* A season-total or tournament Best Ball league has no head-to-head game either. */}
+      {getEffectiveLeagueType(state) === 'guillotine' || getEffectiveLeagueType(state) === 'survivor_guillotine' ||
+        (getEffectiveLeagueType(state) === 'best_ball' && bestBallCompetitionOf(resolveBestBallSetupForWizard(state)) !== 'h2h') ? null : (
       <label
         className={cx(
           'flex min-h-12 cursor-pointer touch-manipulation items-start gap-3 rounded-xl border px-4 py-3 text-sm transition',
@@ -1326,40 +1417,119 @@ export function LeagueBasicsStep({
       </label>
       ) : null}
 
-      {/* MLB Guilly only: two-week elimination periods (lib/guillotine/eliminationPeriods.ts). */}
-      {getEffectiveLeagueType(state) === 'guillotine' && state.sport === 'MLB' ? (
+      {/* Guilly format (lib/guillotine/wipeout.ts): chop teams, or wipe the lowest teams' rosters and keep them in. */}
+      {getEffectiveLeagueType(state) === 'guillotine' ? (
+      <div
+        className="space-y-2 rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)] px-4 py-3 text-sm"
+        data-testid="g30-guillotine-mode"
+      >
+        <span className="block font-bold">{tx(t, 'createLeague.g30.guillotineMode.label', 'Format')}</span>
+        <div className="grid grid-cols-2 gap-2" role="group" aria-label={tx(t, 'createLeague.g30.guillotineMode.label', 'Format')}>
+          {(['chop', 'wipeout'] as const).map((m) => {
+            const selected = (state.guillotineMode ?? 'chop') === m
+            return (
+              <button
+                key={m}
+                type="button"
+                aria-pressed={selected}
+                data-testid={`g30-guillotine-mode-${m}`}
+                onClick={() => onChange({ guillotineMode: m })}
+                className={cx(
+                  'min-h-11 rounded-lg border px-2 py-2 text-xs font-bold transition',
+                  selected ? 'border-violet-500 bg-violet-600/10' : 'border-[color:var(--border-subtle)]',
+                )}
+              >
+                {m === 'chop' ? tx(t, 'createLeague.g30.guillotineMode.chop', 'Chop') : tx(t, 'createLeague.g30.guillotineMode.wipeout', 'Wipeout')}
+              </button>
+            )
+          })}
+        </div>
+        <span className="block text-xs leading-5 text-[color:var(--text-secondary)]">
+          {(state.guillotineMode ?? 'chop') === 'wipeout'
+            ? tx(t, 'createLeague.g30.guillotineMode.wipeoutBody', 'Nobody leaves. Each period the lowest teams lose every player to waivers and rebuild from the pool: one team the first period, two the next, and so on. Waivers run every day. Most points over the season wins.')
+            : tx(t, 'createLeague.g30.guillotineMode.chopBody', 'The lowest team each period is out of the league, and its players go to waivers. Last team standing wins.')}
+        </span>
+      </div>
+      ) : null}
+
+      {/* Guilly, every sport: elimination periods of one to four weeks (lib/guillotine/eliminationPeriods.ts). MLB starts on two. */}
+      {getEffectiveLeagueType(state) === 'guillotine' ? (
+      <div
+        className="space-y-2 rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)] px-4 py-3 text-sm"
+        data-testid="g30-guillotine-two-week-periods"
+      >
+        <span className="block font-bold">{tx(t, 'createLeague.g30.guillotinePeriodWeeks.label', 'Elimination period')}</span>
+        <span className="block text-xs leading-5 text-[color:var(--text-secondary)]">
+          {tx(t, 'createLeague.g30.guillotinePeriodWeeks.body', "Every week's score in a period is added and the lowest total is chopped at the end of it, so longer periods spread the chops across more of the season. You can change this until the first chop.")}
+        </span>
+        <div className="grid grid-cols-4 gap-2" role="group" aria-label={tx(t, 'createLeague.g30.guillotinePeriodWeeks.label', 'Elimination period')}>
+          {([1, 2, 3, 4] as const).map((n) => {
+            const selected = guillyTicks.periodWeeks === n
+            return (
+              <button
+                key={n}
+                type="button"
+                aria-pressed={selected}
+                data-testid={`g30-guillotine-period-${n}`}
+                onClick={() => onChange({ guillotinePeriodWeeks: n, guillotineTwoWeekPeriods: n === 2 })}
+                className={cx(
+                  'min-h-11 rounded-lg border px-2 py-2 text-xs font-bold transition',
+                  selected ? 'border-violet-500 bg-violet-600/10' : 'border-[color:var(--border-subtle)]',
+                )}
+              >
+                {n === 1 ? tx(t, 'createLeague.g30.guillotinePeriodWeeks.one', '1 week') : `${n} ${tx(t, 'createLeague.g30.guillotinePeriodWeeks.weeks', 'weeks')}`}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+      ) : null}
+
+      {/* Guilly in NBA / MLB / NHL: roto chops (lib/guillotine/rotoChop.ts). MLB ticks it by default. */}
+      {getEffectiveLeagueType(state) === 'guillotine' && guillyTicks.rotoOffered ? (
       <label
         className={cx(
           'flex min-h-12 cursor-pointer touch-manipulation items-start gap-3 rounded-xl border px-4 py-3 text-sm transition',
-          state.guillotineTwoWeekPeriods === true
+          guillyTicks.rotoChops
             ? 'border-violet-500 bg-violet-600/10'
             : 'border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)]',
         )}
-        data-testid="g30-guillotine-two-week-periods"
+        data-testid="g30-guillotine-roto-chops"
       >
         <CheckBox
           className="mt-0.5"
-          checked={state.guillotineTwoWeekPeriods === true}
-          onChange={(checked) => onChange({ guillotineTwoWeekPeriods: checked })}
+          checked={guillyTicks.rotoChops}
+          onChange={(checked) => onChange({ guillotineRotoChops: checked })}
         />
         <span>
-          <span className="block font-bold">{t('createLeague.g30.guillotineTwoWeekPeriods.label')}</span>
+          <span className="block font-bold">{tx(t, 'createLeague.g30.guillotineRotoChops.label', 'Roto chops')}</span>
           <span className="block text-xs leading-5 text-[color:var(--text-secondary)]">
-            {t('createLeague.g30.guillotineTwoWeekPeriods.body')}
+            {tx(t, 'createLeague.g30.guillotineRotoChops.body', 'Each chop ranks the teams still alive category by category, and the lowest roto total is chopped. Off: the lowest fantasy-point score is chopped. You can change this until the first chop.')}
           </span>
         </span>
       </label>
       ) : null}
 
+      {/* Discoverability only: the Final N endgame and top-scorer immunity exist on the Guilly rules page. */}
+      {getEffectiveLeagueType(state) === 'guillotine' ? (
+        <p className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)] px-4 py-3 text-xs leading-5 text-[color:var(--text-secondary)]" data-testid="g30-guillotine-twists">
+          {tx(
+            t,
+            'createLeague.g30.guillotineTwists',
+            'Twists to try after creating, on the Guilly rules page: a Final 3 or Final 4 (chops stop and the best three-week total wins), and top-scorer immunity (the week\'s best team cannot be chopped the next week).',
+          )}
+        </p>
+      ) : null}
+
       <BestBallPoolNote state={state} t={t} />
-      <PlayerSupplyNote state={state} t={t} importCarryover={importCarryover} />
+      <PlayerSupplyNote state={state} t={t} />
     </section>
   )
 }
 
 /** Why a pro-sport league this size cannot be created, with the largest size that can (playerSupply.ts). */
-function PlayerSupplyNote({ state, t, importCarryover }: { state: CreateLeagueV2State; t: (key: string) => string; importCarryover?: boolean }) {
-  const check = playerSupplyCheckForWizard(state, importCarryover === true)
+function PlayerSupplyNote({ state, t }: { state: CreateLeagueV2State; t: (key: string) => string }) {
+  const check = playerSupplyCheckForWizard(state)
   if (!check || check.ok || !check.message) return null
   return (
     <div role="alert" className="space-y-1 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs leading-5 text-rose-700 dark:text-rose-200" data-testid="g30-player-supply-refused">
@@ -1402,6 +1572,64 @@ function BestBallPoolNote({ state, t }: { state: CreateLeagueV2State; t: (key: s
 }
 
 /**
+ * Plain dynasty: one startup draft (default) or two, a veterans draft then a rookie draft (owner
+ * 2026-11-30, lib/draft-defaults/startupRookieDraft.ts).
+ */
+function SplitStartupDraftPanel({ state, onChange }: Pick<WizardProps, 'state' | 'onChange'>) {
+  const { language } = useLanguage()
+  const copy = SPLIT_STARTUP_COPY[dynastyFormatLang(language)]
+  const split = state.dynasty?.splitStartupDraft === true
+  return (
+    <div
+      className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)] p-4"
+      data-testid="g30-split-startup-panel"
+    >
+      <label className="flex min-h-12 cursor-pointer touch-manipulation items-center gap-3 text-sm font-bold">
+        <CheckBox
+          checked={split}
+          onChange={(checked) => onChange({ dynasty: { ...state.dynasty, splitStartupDraft: checked } })}
+          testId="g30-split-startup-toggle"
+        />
+        <span>{copy.toggle}</span>
+      </label>
+      <p className="mt-1 text-xs leading-5 text-[color:var(--text-secondary)]" data-testid="g30-split-startup-body">
+        {split ? copy.split(state.dynasty?.rookieDraftRounds ?? 4) : copy.combined}
+      </p>
+    </div>
+  )
+}
+
+/**
+ * Plain dynasty, one startup draft: count the taxi spots as startup rounds (owner 2026-12-01, off by default). The last
+ * rounds are taxi-eligible only and their picks go to the taxi squad (lib/taxi/startupTaxiRounds.ts).
+ */
+function StartupTaxiRoundsPanel({ state, onChange }: Pick<WizardProps, 'state' | 'onChange'>) {
+  const { language } = useLanguage()
+  const copy = STARTUP_TAXI_ROUNDS_COPY[dynastyFormatLang(language)]
+  const on = state.dynasty?.startupTaxiRounds === true
+  const taxi = state.dynasty?.taxiSlotCount ?? 0
+  if (taxi <= 0) return null
+  return (
+    <div
+      className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)] p-4"
+      data-testid="g30-startup-taxi-rounds-panel"
+    >
+      <label className="flex min-h-12 cursor-pointer touch-manipulation items-center gap-3 text-sm font-bold">
+        <CheckBox
+          checked={on}
+          onChange={(checked) => onChange({ dynasty: { ...state.dynasty, startupTaxiRounds: checked } })}
+          testId="g30-startup-taxi-rounds-toggle"
+        />
+        <span>{copy.toggle}</span>
+      </label>
+      <p className="mt-1 text-xs leading-5 text-[color:var(--text-secondary)]" data-testid="g30-startup-taxi-rounds-body">
+        {on ? copy.on(taxi) : copy.off}
+      </p>
+    </div>
+  )
+}
+
+/**
  * NBA / NHL / MLB dynasty format presets. Choosing one writes the scoring preset and the bench / IR /
  * taxi depth the dynasty conceptSetup already sends; editing any of those afterwards shows "Custom".
  */
@@ -1439,6 +1667,49 @@ export function DynastySportPresetPicker({
         {selected ? dynastySportPresetCopy(selected.id, lang).hint : copy.formatHelp}
       </span>
     </label>
+  )
+}
+
+/** Rounds a snake draft can reverse at from the create form (owner 2026-12-03: 3RR–7RR). */
+export const CREATE_REVERSAL_ROUND_OPTIONS = [3, 4, 5, 6, 7] as const
+
+/**
+ * Snake reversal at create: Off, or 3RR–7RR. Saved as the draft's `reversalRound`; the commissioner can still
+ * change it in Draft settings until the draft starts.
+ */
+export function ReversalRoundPicker({ state, onChange }: Pick<WizardProps, 'state' | 'onChange'>) {
+  const { t } = useLanguage()
+  const current = state.reversalRound ?? (state.thirdRoundReversal ? 3 : null)
+  const label = tx(t, 'createLeague.g30.reversal.label', 'Round reversal')
+  const chip = (active: boolean) =>
+    cx(
+      'min-h-11 rounded-lg border px-2 text-sm font-bold transition touch-manipulation',
+      active
+        ? 'border-violet-500 bg-violet-600 text-white'
+        : 'border-[color:var(--border-subtle)] bg-[color:var(--surface-card)] text-[color:var(--text-primary)] hover:border-violet-400',
+    )
+  const pick = (round: number | null) => onChange({ reversalRound: round, thirdRoundReversal: round != null })
+  return (
+    <div className="space-y-2" data-testid="g30-reversal-round">
+      <span className="block text-xs font-black uppercase tracking-wide text-[color:var(--text-tertiary)]">{label}</span>
+      <div className="grid grid-cols-3 gap-2 sm:grid-cols-6" role="group" aria-label={label}>
+        <button type="button" aria-pressed={current == null} className={chip(current == null)} onClick={() => pick(null)} data-testid="g30-reversal-off">
+          {tx(t, 'createLeague.g30.reversal.off', 'Off')}
+        </button>
+        {CREATE_REVERSAL_ROUND_OPTIONS.map((round) => (
+          <button key={round} type="button" aria-pressed={current === round} className={chip(current === round)} onClick={() => pick(round)} data-testid={`g30-reversal-${round}`}>
+            {round}RR
+          </button>
+        ))}
+      </div>
+      <p className="text-xs text-[color:var(--text-secondary)]" data-testid="g30-reversal-hint">
+        {current == null
+          ? tx(t, 'createLeague.g30.reversal.hintOff', 'Plain snake: the order flips every round.')
+          : tx(t, 'createLeague.g30.reversal.hintOn', 'Round {n} repeats round {prev}\'s order, then the snake carries on. It evens out an early or late draft slot.')
+              .replace('{n}', String(current))
+              .replace('{prev}', String(current - 1))}
+      </p>
+    </div>
   )
 }
 
@@ -1497,6 +1768,7 @@ export function DraftStep({
           <p role="alert" className="text-xs font-semibold text-rose-600 dark:text-rose-300">{fieldErrors.draftType}</p>
         ) : null}
       </div>
+      {isThirdRoundReversalAvailable(state.draftType) ? <ReversalRoundPicker state={state} onChange={onChange} /> : null}
       <div className="grid gap-4 md:max-w-sm">
         <label className="space-y-2">
           <span className="text-xs font-black uppercase tracking-wide text-[color:var(--text-tertiary)]">
@@ -1517,6 +1789,15 @@ export function DraftStep({
           </select>
           <FieldError message={fieldErrors?.scoringPreset} />
         </label>
+        {/* What makes the chosen preset different from the others, in one line. */}
+        {(() => {
+          const chosen = scoringPresets.find((preset) => preset.id === state.scoringPresetId)
+          return chosen?.hint ? (
+            <p className="-mt-2 text-sm text-[color:var(--text-secondary)]" data-testid="g30-scoring-preset-hint">
+              {tx(t, `createLeague.scoringPresetHint.${chosen.id}`, chosen.hint)}
+            </p>
+          ) : null
+        })()}
         {/* The chosen option's label plate. TE premium is part of the label (Full PPR + 0.5 = TE+). */}
         <ScoringLabel
           id={scoringLabelIdForWizard({
@@ -1532,8 +1813,8 @@ export function DraftStep({
       {/* Classic Best Ball: how the league competes (lib/create-league-v2/bestBallWizard.ts). */}
       {leagueType === 'best_ball' && !state.idpSelected ? <BestBallSetupPanel state={state} onChange={onChange} /> : null}
 
-      {/* NFL scoring add-ons. TE premium has to say its amount — the commissioner picks it. */}
-      {state.sport === 'NFL' ? (
+      {/* Football scoring add-ons (NFL, NCAAF). TE premium has to say its amount — the commissioner picks it. */}
+      {sportOffersTePremium(state.sport) ? (
         <div
           className={cx(
             'space-y-3 rounded-xl border p-4 transition',
@@ -1553,25 +1834,11 @@ export function DraftStep({
             </span>
           </label>
           {state.tePremium === true ? (
-            <label className="block max-w-xs space-y-2">
-              <span className="text-xs font-black uppercase tracking-wide text-[color:var(--text-tertiary)]">
-                {tx(t, 'createLeague.g30.tePremium.amount', 'Extra points per TE catch')}
-              </span>
-              <select
-                value={typeof state.tePremiumPoints === 'number' ? String(state.tePremiumPoints) : ''}
-                onChange={(event) => onChange({ tePremiumPoints: event.target.value === '' ? null : Number(event.target.value) })}
-                className={fieldClass(typeof state.tePremiumPoints !== 'number')}
-                aria-invalid={typeof state.tePremiumPoints !== 'number' || undefined}
-                data-testid="g30-te-premium-points"
-              >
-                <option value="">{tx(t, 'createLeague.g30.tePremium.choose', 'Choose an amount')}</option>
-                {TE_PREMIUM_POINT_OPTIONS.map((points) => (
-                  <option key={points} value={String(points)}>
-                    +{points} {tx(t, 'createLeague.g30.tePremium.perCatch', 'per TE catch')}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <TePremiumAmountPicker
+              value={state.tePremiumPoints}
+              onChange={(points) => onChange({ tePremiumPoints: points })}
+              t={t}
+            />
           ) : null}
         </div>
       ) : null}
@@ -1598,7 +1865,15 @@ export function DraftStep({
         </div>
       ) : null}
 
-      {leagueType === 'dynasty' && state.sport === 'NFL' && state.draftType !== 'auction' ? (
+      {leagueType === 'dynasty' && state.dynasty && state.dynasty.devyRoundsEnabled !== true ? (
+        <SplitStartupDraftPanel state={state} onChange={onChange} />
+      ) : null}
+
+      {leagueType === 'dynasty' && state.dynasty && state.dynasty.devyRoundsEnabled !== true && state.dynasty.splitStartupDraft !== true ? (
+        <StartupTaxiRoundsPanel state={state} onChange={onChange} />
+      ) : null}
+
+      {leagueType === 'dynasty' && state.sport === 'NFL' && state.draftType !== 'auction' && state.dynasty?.splitStartupDraft !== true ? (
         <div
           className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)] p-4"
           data-testid="g30-devy-rounds-panel"
@@ -1685,11 +1960,13 @@ export function DraftStep({
                 className={fieldClass()}
                 data-testid="g30-keeper-round-penalty"
               >
-                {[0, 1, 2, 3].map((rounds) => (
-                  <option key={rounds} value={rounds}>
-                    {rounds === 0 ? t('createLeague.g30.keeper.roundPenaltyNone') : rounds}
-                  </option>
-                ))}
+                {/* The owner's three options (lib/keeper/keeperRules.ts): stored as rounds earlier, 1 / 0 / -1. */}
+                <option value={0}>{t('createLeague.g30.keeper.costSame')}</option>
+                <option value={1}>{t('createLeague.g30.keeper.costEarlier')}</option>
+                <option value={-1}>{t('createLeague.g30.keeper.costLater')}</option>
+                {[0, 1, -1].includes(state.keeper.keeperRoundPenalty) ? null : (
+                  <option value={state.keeper.keeperRoundPenalty}>{state.keeper.keeperRoundPenalty}</option>
+                )}
               </select>
             </label>
             <label className="space-y-2">
@@ -1714,6 +1991,27 @@ export function DraftStep({
               </select>
             </label>
           </div>
+          {state.keeper.keeperRoundPenalty === 0 ? (
+            <label className="mt-4 block space-y-2">
+              <span className="text-xs font-black uppercase tracking-wide text-[color:var(--text-tertiary)]">
+                {t('createLeague.g30.keeper.tie')}
+              </span>
+              <select
+                value={state.keeper.keeperTieDirection ?? 'earlier'}
+                onChange={(event) =>
+                  onChange({ keeper: { ...state.keeper, keeperTieDirection: event.target.value === 'later' ? 'later' : 'earlier' } })
+                }
+                className={fieldClass()}
+                data-testid="g30-keeper-tie-direction"
+              >
+                <option value="earlier">{t('createLeague.g30.keeper.tieEarlier')}</option>
+                <option value="later">{t('createLeague.g30.keeper.tieLater')}</option>
+              </select>
+            </label>
+          ) : null}
+          <p className="mt-3 text-xs leading-5 text-[color:var(--text-secondary)]" data-testid="g30-keeper-cost-note">
+            {t(state.keeper.keeperRoundPenalty === 0 ? 'createLeague.g30.keeper.noteSame' : state.keeper.keeperRoundPenalty < 0 ? 'createLeague.g30.keeper.noteLater' : 'createLeague.g30.keeper.noteEarlier')}
+          </p>
         </div>
       ) : null}
 
@@ -1866,6 +2164,7 @@ export function ReviewCreateStep({
             <SummaryTile label="Starting tribes" value={String(state.survivorGuillotineTribeCount ?? 2)} onEdit={edit('basics')} testId="g30-review-edit-sg-tribes" />
           ) : null}
           <SummaryTile label={t('createLeague.summary.draft')} value={draftWhenLabel(t, state)} onEdit={edit('draft')} testId="g30-review-edit-draft" />
+          <DynastyReviewTiles state={state} />
         </div>
       </div>
 
@@ -2194,7 +2493,7 @@ export function LockedAdvancedSetupPanel({
 function FieldError({ message }: { message?: string | null }) {
   if (!message) return null
   return (
-    <span role="alert" className="block text-xs font-semibold leading-5 text-rose-600 dark:text-rose-300">
+    <span role="alert" data-field-error="" className="block text-xs font-semibold leading-5 text-rose-600 dark:text-rose-300">
       {message}
     </span>
   )
@@ -2229,6 +2528,27 @@ function StepHeader({ title, body }: { title: string; body: string }) {
   )
 }
 
+/**
+ * Dynasty only: the roster (with its taxi spots) and the waivers the league will be created with, so
+ * the defaults the wizard sends without a control are visible before "Create League". Computed by the
+ * same resolver the creation transaction uses, so the tile cannot disagree with the league it builds.
+ */
+function DynastyReviewTiles({ state }: { state: CreateLeagueV2State }) {
+  const { language } = useLanguage()
+  if (getEffectiveLeagueType(state) !== 'dynasty' || !state.dynasty) return null
+  const copy = DYNASTY_REVIEW_COPY[dynastyFormatLang(language)]
+  const d = state.dynasty
+  const roster = resolveDynastyCreationRoster(state.sport as LeagueSport,
+    { benchCount: d.benchCount, irCount: d.irCount, taxiSlots: d.taxiSlotCount }, state.scoringPresetId)
+  const starters = Object.values(roster.starters).reduce((sum, n) => sum + n, 0)
+  return (
+    <>
+      <SummaryTile label={copy.roster} value={copy.rosterValue({ starters, bench: roster.benchSlots, ir: roster.irSlots, taxi: roster.taxiSlots })} testId="g30-review-dynasty-roster" />
+      <SummaryTile label={copy.waivers} value={d.waiverType === 'faab' ? copy.faab(d.faabBudget) : copy.priority} testId="g30-review-dynasty-waivers" />
+    </>
+  )
+}
+
 function SummaryTile({ label, value, onEdit, testId }: { label: string; value: string; onEdit?: () => void; testId?: string }) {
   const body = (
     <>
@@ -2237,7 +2557,7 @@ function SummaryTile({ label, value, onEdit, testId }: { label: string; value: s
     </>
   )
   if (!onEdit) {
-    return <div className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)] p-3">{body}</div>
+    return <div className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)] p-3" data-testid={testId}>{body}</div>
   }
   return (
     <button

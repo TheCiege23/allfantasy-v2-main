@@ -17,6 +17,8 @@ import ChimmyActionCardTray from '@/components/chimmy/ChimmyActionCardTray'
 import { DraftWarRoom, type DraftWarRoomSnapshot } from '@/components/draft/ai/DraftWarRoom'
 import type { PlayerEntry } from '@/components/app/draft-room/PlayerPanel'
 import { DraftHelperRedraftLayout } from '@/components/app/draft-room/DraftHelperRedraftLayout'
+import { BestBallDraftNotesBlock } from '@/components/app/draft-room/BestBallDraftNotes'
+import type { BestBallDraftNotes } from '@/lib/bestball/ai/draftAssistant'
 
 export type DraftRecommendation = {
   player: { name: string; position: string; team?: string | null; adp?: number | null }
@@ -54,6 +56,8 @@ export type DraftHelperPanelProps = {
   correlationInsight: string | null
   formatInsight: string | null
   byeNote: string | null
+  /** Best ball leagues only: said beside the one pick, never a second pick (best ball audit item F). */
+  bestBallNotes?: BestBallDraftNotes | null
   explanation: string
   evidence: string[]
   caveats: string[]
@@ -137,6 +141,7 @@ export function DraftHelperPanel(props: DraftHelperPanelProps) {
     correlationInsight,
     formatInsight,
     byeNote,
+    bestBallNotes,
     explanation,
     evidence,
     caveats,
@@ -235,7 +240,7 @@ export function DraftHelperPanel(props: DraftHelperPanelProps) {
       <div className="border-b border-white/8 px-2 py-2">
         <InContextMonetizationCard
           title="Draft prep access"
-          featureId="draft_prep"
+          featureId="draft_room_ai_explanation"
           tokenRuleCodes={['ai_draft_pick_explanation']}
           className="mb-2"
           testIdPrefix="draft-prep-monetization"
@@ -456,6 +461,11 @@ export function DraftHelperPanel(props: DraftHelperPanelProps) {
                 )}
               </div>
             )}
+            {bestBallNotes ? (
+              <div className="mb-2">
+                <BestBallDraftNotesBlock notes={bestBallNotes} />
+              </div>
+            ) : null}
             {evidence.length > 0 && (
               <div className="mb-2">
                 <p className="text-[11px] font-medium text-white/50 uppercase tracking-wider">{t('draftRoom.helper.evidence')}</p>

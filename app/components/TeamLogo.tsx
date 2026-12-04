@@ -10,6 +10,8 @@ type TeamLogoProps = {
   logoUrl?: string | null
   size?: number
   className?: string
+  /** Draw nothing when no crest loads (a caller that prints the abbreviation beside it), instead of initials. */
+  hideWhenMissing?: boolean
 }
 
 function sportFallbackClass(sport: string): string {
@@ -40,7 +42,7 @@ function initials(team: string): string {
   return one.slice(0, 2) || '?'
 }
 
-export function TeamLogo({ teamAbbr, sport = 'nfl', logoUrl = null, size = 24, className = '' }: TeamLogoProps) {
+export function TeamLogo({ teamAbbr, sport = 'nfl', logoUrl = null, size = 24, className = '', hideWhenMissing = false }: TeamLogoProps) {
   const [fallbackIndex, setFallbackIndex] = useState(0)
   const urls = useMemo(() => {
     const base = getTeamLogoCandidates(teamAbbr, sport)
@@ -69,6 +71,7 @@ export function TeamLogo({ teamAbbr, sport = 'nfl', logoUrl = null, size = 24, c
   const exhausted = urls.length === 0 || fallbackIndex >= urls.length
 
   if (exhausted || !currentUrl) {
+    if (hideWhenMissing) return null
     return (
       <div
         className={`flex shrink-0 items-center justify-center rounded-full border border-white/[0.12] text-[11px] font-bold text-white/90 ${sportFallbackClass(sport)} ${className}`}

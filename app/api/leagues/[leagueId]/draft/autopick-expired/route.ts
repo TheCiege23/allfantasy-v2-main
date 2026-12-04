@@ -93,7 +93,7 @@ export async function POST(
     picks: progressPicks,
     teamCount,
     draftType: draftSession.draftType as 'snake' | 'linear' | 'auction',
-    thirdRoundReversal: draftSession.thirdRoundReversal,
+    thirdRoundReversal: draftSession.thirdRoundReversal, reversalRound: draftSession.reversalRound ?? null,
     slotOrder,
   })
   if (!current) return NextResponse.json({ error: 'No current pick' }, { status: 400 })

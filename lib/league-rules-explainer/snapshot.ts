@@ -580,6 +580,7 @@ export type DraftRuleInputs = {
   /** Seconds per pick (an auction: per bid), as the room runs it; null = no clock. */
   pickSeconds: number | null
   thirdRoundReversal: boolean | null
+  reversalRound?: number | null
   /** `draftUISettings.timerMode`: per_pick, soft_pause, overnight_pause, none. */
   timerMode: string | null
   pauseWindow: { start?: unknown; end?: unknown } | null

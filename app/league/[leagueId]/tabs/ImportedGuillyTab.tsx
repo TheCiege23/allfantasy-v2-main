@@ -6,6 +6,9 @@ import type { ImportedGuillyTabData } from '@/lib/guillotine/importedGuillyHealt
 import type { TeamOutlook } from '@/lib/guillotine/survivalOutlook'
 import { boardFromImportedView } from '@/lib/guillotine/survivalBoardModel'
 import { GuillySurvivalBoard } from '@/components/guillotine/GuillySurvivalBoard'
+import { ChoppedReveal } from '@/components/guillotine/ChoppedReveal'
+import { ImportedChopConfirmCard } from '@/components/guillotine/ImportedChopConfirmCard'
+import type { LikelyChop } from '@/lib/guillotine/importedLikelyChops'
 
 /**
  * The Chop tab of an IMPORTED Guilly league: the same survival board a league hosted here shows
@@ -25,7 +28,13 @@ const PLATFORM_NAMES: Record<string, string> = {
   fleaflicker: 'Fleaflicker',
 }
 
-type Data = ImportedGuillyTabData & { myRosterId?: string | null; outlook?: Record<string, TeamOutlook> | null }
+type Data = ImportedGuillyTabData & {
+  myRosterId?: string | null
+  outlook?: Record<string, TeamOutlook> | null
+  /** Commissioner only: teams the provider cleared but never reported as chopped. */
+  canConfirmChops?: boolean
+  likelyChops?: LikelyChop[]
+}
 
 export function ImportedGuillyTab({ leagueId }: { leagueId: string }) {
   const [data, setData] = useState<Data | null>(null)
@@ -63,6 +72,10 @@ export function ImportedGuillyTab({ leagueId }: { leagueId: string }) {
           We recognised this as a Guilly league from its name or settings. <Link href={syncHref} className="underline">Confirm it on the Sync screen</Link>.
         </p>
       ) : null}
+      {data ? (
+        <ImportedChopConfirmCard leagueId={leagueId} canConfirm={data.canConfirmChops === true} likelyChops={data.likelyChops} platform={platform} />
+      ) : null}
+      <ChoppedReveal leagueId={leagueId} board={board} />
       <GuillySurvivalBoard
         board={board}
         loading={!data && !error}

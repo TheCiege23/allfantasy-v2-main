@@ -6,7 +6,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
-vi.mock('@/components/i18n/LanguageProviderClient', () => ({ useLanguage: () => ({ t: (k: string) => k, language: 'en' }) }))
+vi.mock('@/components/i18n/LanguageProviderClient', () => ({
+  useLanguage: () => ({ t: (k: string) => k, language: 'en' }),
+  // ScheduleToolsCard reads the optional hook (2026-12-02): the Commissioner Hub draws it for every league.
+  useOptionalLanguage: () => ({ t: (k: string) => k, language: 'en' }),
+}))
 
 import { ScheduleToolsCard } from '@/components/league-settings/ScheduleToolsCard'
 

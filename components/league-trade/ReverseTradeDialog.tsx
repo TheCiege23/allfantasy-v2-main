@@ -16,7 +16,8 @@
  * endpoint is behind them.
  */
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 
 import { type ReversalOutcome, type ReversalPreflight, type ReversalReadiness } from '@/lib/trade-reversal/client'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
@@ -55,7 +56,7 @@ export function ReverseTradeDialog(props: {
   }
   const [phase, setPhase] = useState<Phase>({ kind: 'checking' })
   const [reason, setReason] = useState('')
-  const titleId = useId()
+  const titleId = useHydrationSafeId()
   const reasonRef = useRef<HTMLTextAreaElement>(null)
   const alive = useRef(true)
 

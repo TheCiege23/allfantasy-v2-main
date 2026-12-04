@@ -12,7 +12,8 @@
  * server, which re-applies them on save.
  */
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { idPart, useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { Calendar, Clock, Shuffle, Sparkles, Info, ChevronDown, Trophy, TrendingDown, X } from 'lucide-react'
 import { useLanguage } from '@/components/i18n/LanguageProviderClient'
 import { SettingsSwitch } from '@/components/league-settings/SettingsSwitch'
@@ -33,6 +34,9 @@ import {
 } from '@/lib/draft/draftSettingsPolicy'
 import { DEFAULT_LEAGUE_TIMEZONE, timeZoneShortName, utcToWallClock, wallClockToUtc } from '@/lib/timezone'
 import { startsAtScheduledTimeRegardlessOfAutostart } from '@/lib/draft/redraftScheduledStart'
+import { MAX_PICK_TIMER_RULES, normalizePickTimerRules, type PickTimerRule } from '@/lib/draft-order/pickTimer'
+import { YOUTUBE_STATIONS } from '@/lib/draft-music/youtube'
+import { isAutoAuction, isDraftExecutionMode, type DraftExecutionMode } from '@/lib/draft-types/draftTypeRegistry'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -110,6 +114,13 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
 
   // Draft config
   const [draftType, setDraftType] = useState<string>('snake')
+  /*
+   * Live, offline (in person, the commissioner enters picks) or auto (the CPU drafts for everyone). Chosen at
+   * create; this is the one screen that changes it afterwards (best ball audit item E). Sent only when it
+   * changed, and only before the draft starts — the route refuses a change after that.
+   */
+  const [executionMode, setExecutionMode] = useState<DraftExecutionMode>('live')
+  const savedMode = useRef<DraftExecutionMode>('live')
   const [rounds, setRounds] = useState<number>(15)
   const [computedRounds, setComputedRounds] = useState<ComputedRounds | null>(null)
   const [timerSeconds, setTimerSeconds] = useState<number>(28800)
@@ -121,6 +132,19 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
   const [slowDraftPauseEnabled, setSlowDraftPauseEnabled] = useState(false)
   const [slowDraftPauseFrom, setSlowDraftPauseFrom] = useState('21:00')
   const [slowDraftPauseTo, setSlowDraftPauseTo] = useState('09:00')
+  // Step 4b (owner, 2026-11-29): reversal at any round (3RR, 7RR…) and a clock that changes at a round.
+  const [draftStatus, setDraftStatus] = useState('pre_draft')
+  const [reversalRound, setReversalRound] = useState<number | null>(null)
+  // What the server holds: the reversal round is sent only when it changed, because once the draft starts
+  // the route refuses ANY reversal write — sending it unchanged would fail every other save.
+  const savedReversal = useRef<number | null>(null)
+  /*
+   * The round count on screen when the settings loaded (or were last saved). A save sends `rounds` only
+   * when the commissioner changed it: saving the timer or the reversal round must not resize the draft.
+   * It used to send the roster-computed count on every save, so a draft of 18 quietly became 21.
+   */
+  const savedRounds = useRef<number | null>(null)
+  const [timerRules, setTimerRules] = useState<PickTimerRule[]>([])
 
   // Custom timer editor (AF Commissioner)
   const [customOpen, setCustomOpen] = useState(false)
@@ -162,9 +186,9 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
   const [rookieSaving, setRookieSaving] = useState(false)
 
   const ids = {
-    autostart: useId(), slowPause: useId(), cpu: useId(), rookieAuto: useId(), timer: useId(),
-    draftType: useId(), rounds: useId(), fillInfo: useId(), customAmount: useId(), customUnit: useId(),
-    randomizeCount: useId(), chosenBy: useId(), shuffleLog: useId(),
+    autostart: useHydrationSafeId(), slowPause: useHydrationSafeId(), cpu: useHydrationSafeId(), rookieAuto: useHydrationSafeId(), timer: useHydrationSafeId(),
+    draftType: useHydrationSafeId(), rounds: useHydrationSafeId(), fillInfo: useHydrationSafeId(), customAmount: useHydrationSafeId(), customUnit: useHydrationSafeId(),
+    randomizeCount: useHydrationSafeId(), chosenBy: useHydrationSafeId(), shuffleLog: useHydrationSafeId(), mode: useHydrationSafeId(),
   }
 
   const flash = useCallback((msg: string) => {
@@ -177,7 +201,9 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
     setServerSub(Boolean(data.hasAfCommissionerSub))
     const cfg = data.config ?? {}
     setDraftType(cfg.draft_type ?? cfg.snake_or_linear ?? 'snake')
-    setRounds(typeof cfg.rounds === 'number' ? cfg.rounds : 15)
+    const loadedRounds = typeof cfg.rounds === 'number' ? cfg.rounds : 15
+    setRounds(loadedRounds)
+    savedRounds.current = loadedRounds
     if (typeof cfg.timer_seconds === 'number' && cfg.timer_seconds > 0) setTimerSeconds(cfg.timer_seconds)
     setAutostartEnabled(Boolean(data.autostartEnabled ?? cfg.autostart))
     setStartsAtScheduledTime(startsAtScheduledTimeRegardlessOfAutostart(data.scheduledStartLeague))
@@ -185,6 +211,14 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
     setSlowDraftPauseEnabled(Boolean(data.slowDraftPauseEnabled))
     if (data.slowDraftPauseFrom) setSlowDraftPauseFrom(data.slowDraftPauseFrom)
     if (data.slowDraftPauseTo) setSlowDraftPauseTo(data.slowDraftPauseTo)
+    setDraftStatus(typeof data.draftStatus === 'string' ? data.draftStatus : 'pre_draft')
+    const mode: DraftExecutionMode = isDraftExecutionMode(data.draftUISettings?.executionMode) ? data.draftUISettings.executionMode : 'live'
+    setExecutionMode(mode)
+    savedMode.current = mode
+    const rr = typeof cfg.reversal_round === 'number' && cfg.reversal_round >= 2 ? cfg.reversal_round : cfg.third_round_reversal ? 3 : null
+    setReversalRound(rr)
+    savedReversal.current = rr
+    setTimerRules(normalizePickTimerRules(cfg.timer_rules))
     const tz = typeof data.timezone === 'string' && data.timezone ? data.timezone : DEFAULT_LEAGUE_TIMEZONE
     setLeagueTimezone(tz)
     const local = data.draftDate ? utcToWallClock(data.draftDate, tz) : null
@@ -256,7 +290,8 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
 
   const pace = classifyDraftPace(timerSeconds)
   const pauseAllowed = slowDraftPauseAllowed(timerSeconds)
-  const effectiveRounds = hasSub ? rounds : (computedRounds?.rounds ?? rounds)
+  // The draft's own count. Without AF Commissioner the only other count is the roster's, and only on purpose.
+  const effectiveRounds = rounds
 
   // Save all settings
   const saveSettings = useCallback(async () => {
@@ -266,7 +301,6 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
         draft_type: draftType,
         snake_or_linear: draftType,
         pick_order_rules: draftType,
-        rounds: effectiveRounds,
         timer_seconds: timerSeconds,
         autopick_behavior: cpuAutoPickEnabled ? 'queue-first' : 'skip',
         cpuAutoPick: cpuAutoPickEnabled,
@@ -274,7 +308,13 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
         slowDraftPauseEnabled: slowDraftPauseEnabled && pauseAllowed,
         slowDraftPauseFrom,
         slowDraftPauseTo,
+        // Rules past the last round can never apply; an auction has a bid timer, not a pick clock.
+        timer_rules: draftType === 'auction' ? [] : timerRules.filter((r) => r.fromRound <= effectiveRounds),
       }
+      if (effectiveRounds !== savedRounds.current) payload.rounds = effectiveRounds
+      const wantReversal = draftType === 'snake' && reversalRound != null && reversalRound <= effectiveRounds ? reversalRound : null
+      if (draftStatus === 'pre_draft' && wantReversal !== savedReversal.current) payload.reversal_round = wantReversal
+      if (draftStatus === 'pre_draft' && executionMode !== savedMode.current) payload.executionMode = executionMode
       if (draftDate) {
         const instant = wallClockToUtc(draftDate, draftTime || '19:30', leagueTimezone)
         if (instant) payload.draftDate = instant.toISOString()
@@ -287,12 +327,15 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
       })
       if (!res.ok) { const d = await res.json().catch(() => ({})); setError(d.error ?? t('lsEd.failedToSave')); return }
       const d = await res.json().catch(() => ({}))
-      if (typeof d?.config?.rounds === 'number') setRounds(d.config.rounds)
+      if (typeof d?.config?.rounds === 'number') { setRounds(d.config.rounds); savedRounds.current = d.config.rounds }
+      else if ('rounds' in payload) savedRounds.current = effectiveRounds
+      if ('reversal_round' in payload) savedReversal.current = wantReversal
       flash(t('lsEd.dr.saved'))
+      if ('executionMode' in payload) savedMode.current = executionMode
     } catch { setError(t('lsEd.requestFailed')) }
     finally { setSaving(false) }
   }, [leagueId, draftType, effectiveRounds, timerSeconds, cpuAutoPickEnabled, autostartEnabled, slowDraftPauseEnabled, pauseAllowed,
-    slowDraftPauseFrom, slowDraftPauseTo, draftDate, draftTime, leagueTimezone, flash, t])
+    slowDraftPauseFrom, slowDraftPauseTo, draftDate, draftTime, leagueTimezone, flash, t, timerRules, reversalRound, draftStatus, executionMode])
 
   // Randomize draft order — once for everyone, 1–100 times for AF Commissioner (posted to chat).
   // The server shuffles and saves; the panel then shows every pass it made, then the final order.
@@ -449,11 +492,38 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
             options={[
               { value: 'snake', label: t('lsEd.dr.snake') },
               { value: 'linear', label: t('lsEd.dr.linear') },
-              { value: 'auction', label: t('lsEd.dr.auction') },
+              // An auction can't run on Auto (nobody bids): offered once the draft is Live or Offline.
+              executionMode === 'auto' && draftType !== 'auction'
+                ? { value: 'auction', label: t('lsEd.dr.v2.mode.auctionNotAuto'), disabled: true }
+                : { value: 'auction', label: t('lsEd.dr.auction') },
             ]}
             onChange={setDraftType}
             disabled={ro}
           />
+        </div>
+
+        <div className="min-w-0 space-y-1.5" data-testid="draft-mode">
+          <label htmlFor={ids.mode} className="block text-[13px] font-semibold text-white/90">{t('lsEd.dr.v2.mode')}</label>
+          <SelectRow
+            id={ids.mode}
+            value={executionMode}
+            options={[
+              { value: 'live', label: t('lsEd.dr.v2.mode.live') },
+              { value: 'offline', label: t('lsEd.dr.v2.mode.offline') },
+              draftType === 'auction' && executionMode !== 'auto'
+                ? { value: 'auto', label: t('lsEd.dr.v2.mode.autoNotAuction'), disabled: true }
+                : { value: 'auto', label: t('lsEd.dr.v2.mode.auto') },
+            ]}
+            onChange={(v) => { if (isDraftExecutionMode(v)) setExecutionMode(v) }}
+            disabled={ro || draftStatus !== 'pre_draft'}
+          />
+          {isAutoAuction(draftType, executionMode) ? (
+            <p className="text-[12px] font-semibold text-amber-300" role="alert" data-testid="draft-mode-auto-auction">{t('lsEd.dr.v2.mode.autoAuction')}</p>
+          ) : draftStatus !== 'pre_draft' ? (
+            <p className="text-[11px] text-white/40" data-testid="draft-mode-locked">{t('lsEd.dr.v2.mode.locked')}</p>
+          ) : (
+            <p className="text-[11px] text-white/40" data-testid="draft-mode-hint">{t(executionMode === 'auto' ? 'lsEd.dr.v2.mode.autoHint' : executionMode === 'offline' ? 'lsEd.dr.v2.mode.offlineHint' : 'lsEd.dr.v2.mode.liveHint')}</p>
+          )}
         </div>
 
         <div className="min-w-0 space-y-1.5">
@@ -508,6 +578,14 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
           )}
         </div>
 
+        {draftType !== 'auction' && (
+          <RoundRulesFields
+            t={t} ro={ro} hasSub={hasSub} rounds={effectiveRounds} snake={draftType === 'snake'} baseSeconds={timerSeconds}
+            reversalRound={reversalRound} onReversalRound={setReversalRound} reversalLocked={draftStatus !== 'pre_draft'}
+            rules={timerRules} onRules={setTimerRules}
+          />
+        )}
+
         <div className="space-y-2 border-t border-white/10 pt-1">
           <ToggleRow
             id={ids.slowPause} label={t('draft.slowDraftPause')}
@@ -551,7 +629,7 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
                 </p>
                 {rounds !== computedRounds.rounds && (
                   <button type="button" onClick={() => setRounds(computedRounds.rounds)}
-                    className="text-[12px] font-semibold text-cyan-300 underline-offset-2 hover:underline" style={{ minHeight: 32 }}>
+                    className="text-[12px] font-semibold text-cyan-400 underline-offset-2 hover:underline" style={{ minHeight: 44 }}>
                     {fill(t('lsEd.dr.v2.roundsUseComputed'), { n: computedRounds.rounds })}
                   </button>
                 )}
@@ -561,11 +639,20 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
           </>
         ) : (
           <>
+            {/* The draft's own count. When the roster no longer matches it, both numbers, and one button to match. */}
             <p className="text-[15px] font-semibold text-white" data-testid="draft-rounds-readonly">
-              {computedRounds
+              {computedRounds && rounds === computedRounds.rounds
                 ? fill(t('lsEd.dr.v2.roundsComputed'), { rounds: computedRounds.rounds, spots: computedRounds.rosterSpots })
-                : fill(t('lsEd.dr.v2.roundsSavedOnly'), { rounds })}
+                : computedRounds
+                  ? fill(t('lsEd.dr.v2.roundsMismatch'), { rounds, spots: computedRounds.rosterSpots })
+                  : fill(t('lsEd.dr.v2.roundsSavedOnly'), { rounds })}
             </p>
+            {computedRounds && rounds !== computedRounds.rounds && !ro ? (
+              <button type="button" data-testid="draft-rounds-match" onClick={() => setRounds(computedRounds.rounds)}
+                className="self-start text-[12px] font-semibold text-cyan-400 underline-offset-2 hover:underline" style={{ minHeight: 44 }}>
+                {fill(t('lsEd.dr.v2.roundsUseComputed'), { n: computedRounds.rounds })}
+              </button>
+            ) : null}
             {computedRounds && (
               <p className="text-[11px] text-white/40">
                 {computedRounds.countsTaxiAndDevy ? t('lsEd.dr.v2.roundsNoteTaxi') : t('lsEd.dr.v2.roundsNote')}
@@ -776,6 +863,8 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
         </section>
       )}
 
+      {isCommissioner && <CommissionerDraftMusic leagueId={leagueId} t={t} />}
+
       <DraftDayKit leagueId={leagueId} isCommissioner={isCommissioner} />
       {/* ===== LIVE ROOKIE ORDER (Dynasty/C2C/Devy, commissioner only) ===== */}
       {isDynastyLike && isCommissioner && <LiveRookieOrderPanel leagueId={leagueId} />}
@@ -851,8 +940,8 @@ export function parseTypedDate(text: string, language?: string): string | null {
 function DateField({ label, value, onChange, disabled, language, t }: {
   label: string; value: string; onChange: (v: string) => void; disabled?: boolean; language?: string; t: T
 }) {
-  const id = useId()
-  const errId = useId()
+  const id = useHydrationSafeId()
+  const errId = useHydrationSafeId()
   const nativeRef = useRef<HTMLInputElement>(null)
   const [text, setText] = useState(() => formatTypedDate(value, language))
   const [invalid, setInvalid] = useState(false)
@@ -929,7 +1018,7 @@ function TimeField({ label, placeholder, value, onChange, disabled, language }: 
   onChange: (v: string) => void; disabled?: boolean; language?: string
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
-  const id = useId()
+  const id = useHydrationSafeId()
   const display = useMemo(() => {
     if (!value) return ''
     try {
@@ -966,16 +1055,16 @@ function TimeField({ label, placeholder, value, onChange, disabled, language }: 
 }
 
 function ToggleRow({ id, label, description, enabled, onChange, disabled }: {
-  id: string; label: string; description: string; enabled: boolean
+  id: string | undefined; label: string; description: string; enabled: boolean
   onChange: (v: boolean) => void; disabled?: boolean
 }) {
   return (
     <div className="flex min-w-0 items-center justify-between gap-3 py-1">
       <div className="min-w-0 flex-1">
-        <p id={`${id}-label`} className="text-[13px] font-semibold text-white/90">{label}</p>
-        <p id={`${id}-desc`} className="mt-0.5 text-[11px] leading-snug text-white/40">{description}</p>
+        <p id={idPart(id, 'label')} className="text-[13px] font-semibold text-white/90">{label}</p>
+        <p id={idPart(id, 'desc')} className="mt-0.5 text-[11px] leading-snug text-white/40">{description}</p>
       </div>
-      <SettingsSwitch checked={enabled} onChange={onChange} disabled={disabled} labelledBy={`${id}-label`} describedBy={`${id}-desc`} />
+      <SettingsSwitch checked={enabled} onChange={onChange} disabled={disabled} labelledBy={idPart(id, 'label')} describedBy={idPart(id, 'desc')} />
     </div>
   )
 }
@@ -991,7 +1080,7 @@ function SelectRow({ id, value, options, onChange, disabled }: {
         value={value}
         onChange={(e) => onChange(e.target.value)}
         disabled={disabled}
-        className="w-full min-w-0 appearance-none truncate rounded-lg border border-white/15 bg-[#0d1526] px-3 py-2.5 pr-9 text-sm font-medium text-white disabled:cursor-default disabled:opacity-50"
+        className="w-full min-w-0 appearance-none truncate rounded-lg border border-white/15 bg-[#0d1526] min-h-[44px] px-3 py-2.5 pr-9 text-sm font-medium text-white disabled:cursor-default disabled:opacity-50"
       >
         {options.map((o) => (
           <option key={o.value} value={o.value} disabled={o.disabled}>{o.label}</option>
@@ -1042,5 +1131,191 @@ function RookieRow({ slot, badge }: {
       <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-white/80">{slot.ownerName || slot.teamName}</span>
       {badge}
     </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Step 4b (owner, 2026-11-29): reversal at any round, the clock by round, the commissioner's draft music
+// ---------------------------------------------------------------------------
+
+/**
+ * "Set 3RR or for instance a 7th RR" and "go from 30 minutes to 10 minutes at the start of the 5th round".
+ * Both are saved with the rest of the panel; the engine rules live in lib/draft-order/pickOrder.ts and pickTimer.ts.
+ */
+function RoundRulesFields({
+  t, ro, hasSub, rounds, snake, baseSeconds, reversalRound, onReversalRound, reversalLocked, rules, onRules,
+}: {
+  t: T; ro: boolean; hasSub: boolean; rounds: number; snake: boolean; baseSeconds: number
+  reversalRound: number | null; onReversalRound: (n: number | null) => void; reversalLocked: boolean
+  rules: PickTimerRule[]; onRules: (r: PickTimerRule[]) => void
+}) {
+  const reversalId = useHydrationSafeId()
+  const roundChoices = Array.from({ length: Math.max(0, rounds - 1) }, (_, i) => i + 2)
+  const clockChoices = timerSelectOptions(null, hasSub).filter((o) => !o.locked).map((o) => o.seconds)
+  const untimed = !(baseSeconds > 0)
+
+  const setRule = (i: number, patch: Partial<PickTimerRule>) =>
+    onRules(rules.map((r, k) => (k === i ? { ...r, ...patch } : r)))
+  const addRule = () => {
+    const used = new Set(rules.map((r) => r.fromRound))
+    const after = rules.length ? Math.max(...rules.map((r) => r.fromRound)) + 1 : Math.min(5, rounds)
+    const fromRound = roundChoices.find((n) => n >= after && !used.has(n)) ?? roundChoices.find((n) => !used.has(n))
+    if (fromRound == null) return
+    const last = rules.length ? rules[rules.length - 1]!.seconds : baseSeconds
+    const shorter = [...clockChoices].reverse().find((s) => s < last) ?? clockChoices[0] ?? last
+    onRules([...rules, { fromRound, seconds: shorter }])
+  }
+
+  // "Rounds 1–4: 30 minutes · Round 5 on: 10 minutes" — what the draft will actually do, in one line.
+  const sorted = [...rules].filter((r) => r.fromRound <= rounds).sort((a, b) => a.fromRound - b.fromRound)
+  const spans: string[] = []
+  let start = 1
+  let clock = baseSeconds
+  for (const r of [...sorted, { fromRound: rounds + 1, seconds: 0 }]) {
+    const end = r.fromRound - 1
+    if (end >= start) {
+      const label = formatTimer(clock, t)
+      spans.push(
+        r.fromRound > rounds && sorted.length > 0
+          ? fill(t('lsEd.dr.tr.onward'), { a: start, clock: label })
+          : end === start
+            ? fill(t('lsEd.dr.tr.single'), { a: start, clock: label })
+            : fill(t('lsEd.dr.tr.span'), { a: start, b: end, clock: label }),
+      )
+    }
+    start = r.fromRound
+    clock = r.seconds
+  }
+
+  return (
+    <div className="min-w-0 space-y-4 border-t border-white/10 pt-3" data-testid="draft-round-rules">
+      {snake && (
+        <div className="min-w-0 space-y-1.5" data-testid="draft-reversal-round">
+          <label htmlFor={reversalId} className="block text-[13px] font-semibold text-white/90">{t('lsEd.dr.rr.label')}</label>
+          <SelectRow
+            id={reversalId}
+            value={reversalRound != null && reversalRound <= rounds ? String(reversalRound) : ''}
+            options={[
+              { value: '', label: t('lsEd.dr.rr.off') },
+              ...roundChoices.map((n) => ({ value: String(n), label: fill(t('lsEd.dr.rr.option'), { n }) })),
+            ]}
+            onChange={(v) => onReversalRound(v ? Number(v) : null)}
+            disabled={ro || reversalLocked}
+          />
+          <p className="text-[11px] text-white/40">{t(reversalLocked ? 'lsEd.dr.rr.locked' : 'lsEd.dr.rr.desc')}</p>
+        </div>
+      )}
+
+      <div className="min-w-0 space-y-2" data-testid="draft-timer-rules">
+        <p className="text-[13px] font-semibold text-white/90">{t('lsEd.dr.tr.label')}</p>
+        {untimed ? (
+          <p className="text-[11px] text-white/40">{t('lsEd.dr.tr.untimed')}</p>
+        ) : (
+          <>
+            <p className="text-[11px] text-white/40">{t('lsEd.dr.tr.desc')}</p>
+            {rules.map((r, i) => (
+              <div key={i} className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_auto] items-end gap-2" data-testid="draft-timer-rule">
+                <div className="min-w-0">
+                  <span className="mb-1 block text-[11px] text-white/50">{t('lsEd.dr.tr.from')}</span>
+                  <SelectRow
+                    value={String(r.fromRound)}
+                    options={roundChoices.map((n) => ({
+                      value: String(n),
+                      label: String(n),
+                      disabled: n !== r.fromRound && rules.some((o) => o.fromRound === n),
+                    }))}
+                    onChange={(v) => setRule(i, { fromRound: Number(v) })}
+                    disabled={ro}
+                  />
+                </div>
+                <div className="min-w-0">
+                  <span className="mb-1 block text-[11px] text-white/50">{t('lsEd.dr.tr.clock')}</span>
+                  <SelectRow
+                    value={String(r.seconds)}
+                    options={[...new Set([...clockChoices, r.seconds])].sort((a, b) => a - b).map((s) => ({ value: String(s), label: formatTimer(s, t) }))}
+                    onChange={(v) => setRule(i, { seconds: Number(v) })}
+                    disabled={ro}
+                  />
+                </div>
+                {!ro && (
+                  <button type="button" onClick={() => onRules(rules.filter((_, k) => k !== i))}
+                    aria-label={t('lsEd.dr.tr.remove')} title={t('lsEd.dr.tr.remove')}
+                    className="flex h-[42px] w-[42px] items-center justify-center rounded-lg border border-white/15 text-white/60 hover:bg-white/[0.06]">
+                    <X className="h-4 w-4" aria-hidden />
+                  </button>
+                )}
+              </div>
+            ))}
+            {!ro && rules.length < MAX_PICK_TIMER_RULES && roundChoices.length > rules.length && (
+              <button type="button" onClick={addRule} data-testid="draft-timer-rule-add"
+                className="w-full rounded-lg border border-dashed border-white/20 px-4 py-2 text-sm font-semibold text-cyan-300 hover:bg-white/[0.04]"
+                style={{ minHeight: 40 }}>
+                {t('lsEd.dr.tr.add')}
+              </button>
+            )}
+            <p className="text-[12px] text-white/60" data-testid="draft-timer-rules-summary">{spans.join(' · ')}</p>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
+type PlaylistInfo = { playlist: { stationId: string; label: string } | null; canSet: boolean; planRequired: boolean }
+
+/**
+ * The league's draft-room playlist, set here as well as in the room's music bar (same route). Each manager's own
+ * choice — the commissioner's playlist, their own station, or nothing — is in My Settings.
+ */
+function CommissionerDraftMusic({ leagueId, t }: { leagueId: string; t: T }) {
+  const id = useHydrationSafeId()
+  const [info, setInfo] = useState<PlaylistInfo | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
+
+  useEffect(() => {
+    const ac = new AbortController()
+    fetch(`/api/leagues/${encodeURIComponent(leagueId)}/draft/playlist`, { cache: 'no-store', signal: ac.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: PlaylistInfo | null) => { if (!ac.signal.aborted && d) setInfo({ playlist: d.playlist ?? null, canSet: Boolean(d.canSet), planRequired: Boolean(d.planRequired) }) })
+      .catch(() => {})
+    return () => ac.abort()
+  }, [leagueId])
+
+  const choose = async (stationId: string) => {
+    setBusy(true); setNote(null)
+    try {
+      const res = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/draft/playlist`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stationId: stationId || null }),
+      })
+      const d = (await res.json().catch(() => ({}))) as { playlist?: PlaylistInfo['playlist']; error?: string }
+      if (!res.ok) { setNote({ tone: 'error', text: d.error ?? t('lsEd.saveFailed') }); return }
+      setInfo((prev) => (prev ? { ...prev, playlist: d.playlist ?? null } : prev))
+      setNote({ tone: 'ok', text: t(d.playlist ? 'lsEd.dr.mu.saved' : 'lsEd.dr.mu.cleared') })
+    } catch { setNote({ tone: 'error', text: t('lsEd.requestFailed') }) }
+    finally { setBusy(false) }
+  }
+
+  if (!info) return null
+  return (
+    <section className="af-ls-card space-y-2" data-testid="draft-commish-music">
+      <p className="af-ls-eyebrow">{t('lsEd.dr.mu.title')}</p>
+      {info.canSet ? (
+        <>
+          <label htmlFor={id} className="block text-[13px] font-semibold text-white/90">{t('lsEd.dr.mu.label')}</label>
+          <SelectRow
+            id={id}
+            value={info.playlist?.stationId ?? ''}
+            options={[{ value: '', label: t('lsEd.dr.mu.none') }, ...YOUTUBE_STATIONS.map((s) => ({ value: s.id, label: s.label }))]}
+            onChange={(v) => void choose(v)}
+            disabled={busy}
+          />
+        </>
+      ) : (
+        <p className="text-[13px] text-white/70" data-testid="draft-commish-music-plan">{t('lsEd.dr.mu.plan')}</p>
+      )}
+      <p className="text-[11px] text-white/40">{t('lsEd.dr.mu.desc')}</p>
+      {note && <p role={note.tone === 'error' ? 'alert' : undefined} className={`text-[12px] ${note.tone === 'error' ? 'text-red-300' : 'text-emerald-300'}`}>{note.text}</p>}
+    </section>
   )
 }

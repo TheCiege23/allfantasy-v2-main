@@ -54,9 +54,8 @@ describe('wrong-box paste hint', () => {
     await waitFor(() => expect(document.querySelector('.af-im-wrongbox')?.textContent).toMatch(/an ESPN link/))
 
     fireEvent.click(screen.getByRole('button', { name: /Switch to ESPN/ }))
-    await waitFor(() =>
-      expect(screen.getByTestId('import-tab-espn').getAttribute('data-active')).toBe('true'),
-    )
+    // Phase 4: the field screen names its platform on the back link (there is no tile row there).
+    await waitFor(() => expect(screen.getByTestId('import-back-to-platforms').textContent).toMatch(/ESPN/))
     const after = document.querySelector<HTMLInputElement>('[data-testid="import-discovery-account"]')!
     expect(after.value).toBe('https://fantasy.espn.com/football/league?leagueId=123456')
     expect(document.querySelector('.af-im-wrongbox')).toBeNull()
@@ -152,15 +151,5 @@ describe('bring your leaguemates', () => {
     await waitFor(() => expect(submitImportCreation).toHaveBeenCalled())
     await new Promise((r) => setTimeout(r, 50))
     expect(screen.queryByTestId('import-invite-card')).toBeNull()
-  })
-})
-
-describe('the page header (2026-11-26)', () => {
-  it('has no number tiles, and says "read-only, no password" once, by the connect button', () => {
-    const { container } = render(<ImportV4 defaultProvider="sleeper" />)
-    expect(container.querySelector('.af-im-hero-stats')).toBeNull()
-    expect(container.textContent).not.toMatch(/Passwords asked/)
-    expect(container.textContent).not.toMatch(/nothing on your platform ever changes/)
-    expect(container.querySelector('.af-im-account-note')?.textContent).toMatch(/read-only/)
   })
 })

@@ -1,5 +1,6 @@
 'use client'
 
+import { platformOnlyAuthority } from '@/lib/league/write-authority'
 import Link from 'next/link'
 import { LeagueInvitePanel } from '@/components/core-app/LeagueInvitePanel'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -568,7 +569,7 @@ export function LeagueSettingsTab({
         description="Control how the draft handles timers, pauses, and auto-picks."
       >
         {/* Native redraft drafts start at their time whatever this says, so it is hidden for them. */}
-        {startsAtScheduledTimeRegardlessOfAutostart(league) ? (
+        {startsAtScheduledTimeRegardlessOfAutostart({ ...league, ...platformOnlyAuthority(league.platform) }) ? (
           <p className="border-b border-white/[0.04] py-2 text-[12px] text-white/60" data-testid="draft-autostart-scheduled-note">
             {t('draft.autostartScheduledNote')}
           </p>
@@ -884,13 +885,9 @@ export function LeagueSettingsTab({
             'rounded-xl border p-4 mt-4',
             orphanApi.hasActiveDispersalDraft && orphanApi.activeDispersalDraftId
               ? 'border-emerald-500/25 bg-emerald-500/[0.04]'
-              : orphanApi.orphanCount < 2
-                ? [
-                    'border-white/[0.06] opacity-50',
-                    orphanApi.hasActiveDispersalDraft ? null : 'pointer-events-none',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')
+              // Not disabled with no orphaned team (2026-11-30): the supplemental draft below runs any time.
+              : orphanApi.orphanCount < 1
+                ? 'border-white/[0.06]'
                 : orphanApi.dispersalDraftGated
                   ? 'border-amber-500/20 bg-amber-500/[0.03]'
                   : 'border-[#ff3d81]/20 bg-[#ff3d81]/[0.03]',
@@ -907,7 +904,7 @@ export function LeagueSettingsTab({
                 <h4 className="text-sm font-bold text-white">🏈 Dispersal Draft</h4>
               )}
               <p className="text-xs text-white/50 mt-0.5">
-                For orphaned teams or league downsizing. Pool assets and draft them among new managers.
+                For orphaned teams or league downsizing. Pool assets and draft them among new managers. Also runs supplemental drafts.
               </p>
             </div>
             {orphanApi.dispersalDraftGated ? (
@@ -949,18 +946,14 @@ export function LeagueSettingsTab({
             </div>
           ) : null}
 
-          {orphanApi.orphanCount < 2 && !orphanApi.hasActiveDispersalDraft ? (
-            <p className="text-xs text-white/30 mt-2">
-              {orphanApi.orphanCount === 0
-                ? 'Requires 2+ orphaned teams — currently 0.'
-                : '1 orphaned team — need at least 2 to run dispersal draft.'}
-            </p>
+          {orphanApi.orphanCount < 1 && !orphanApi.hasActiveDispersalDraft ? (
+            <p className="text-xs text-white/30 mt-2">Needs an orphaned team — there is none right now.</p>
           ) : null}
 
-          {orphanApi.orphanCount >= 2 && !orphanApi.dispersalDraftGated && !orphanApi.hasActiveDispersalDraft ? (
+          {orphanApi.orphanCount >= 1 && !orphanApi.dispersalDraftGated && !orphanApi.hasActiveDispersalDraft ? (
             <>
               <p className="text-xs text-green-400/80 mt-2">
-                ✓ {orphanApi.orphanCount} orphaned teams detected — {orphanApi.totalAssets} assets available
+                ✓ {orphanApi.orphanCount} orphaned team{orphanApi.orphanCount === 1 ? '' : 's'} detected — {orphanApi.totalAssets} assets available
               </p>
               <div className="mt-3 flex gap-2 flex-wrap">
                 <Link
@@ -977,6 +970,22 @@ export function LeagueSettingsTab({
                 </Link>
               </div>
             </>
+          ) : null}
+
+          {/* The supplemental draft (owner, 2026-11-30): an extra draft from free agents, any time. */}
+          {!orphanApi.dispersalDraftGated && !orphanApi.hasActiveDispersalDraft ? (
+            <div className="mt-4 border-t border-white/[0.06] pt-3" data-testid="league-settings-supplemental-draft">
+              <p className="text-xs font-semibold text-white/80">Supplemental draft</p>
+              <p className="mt-0.5 text-xs text-white/50">
+                An extra draft from players nobody holds — rookies and prospects by default — at any time, worst record first.
+              </p>
+              <Link
+                href={`/league/${leagueId}/supplemental-draft/setup`}
+                className="mt-2 inline-flex rounded-xl border border-cyan-400/30 bg-cyan-500/10 px-3 py-2 text-xs font-bold text-cyan-200 hover:bg-cyan-500/20"
+              >
+                Set Up Supplemental Draft →
+              </Link>
+            </div>
           ) : null}
 
           {orphanApi.dispersalDraftGated && !orphanApi.hasActiveDispersalDraft ? (

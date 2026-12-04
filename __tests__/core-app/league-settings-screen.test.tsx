@@ -42,7 +42,7 @@ describe('the league’s format comes from the settings read when /core cannot p
 })
 
 describe('who gets an editor', () => {
-  it('an imported league is a read-only mirror: no Advanced settings, even for its commissioner', async () => {
+  it('an imported league is a read-only mirror: no All settings link, even for its commissioner', async () => {
     serve({ sport: 'NFL' }, true)
     const { getByTestId, queryByText, container } = render(
       <LeagueSettingsScreen league={{ id: 's1', name: 'AFC Dreaming!', platform: 'sleeper', sport: 'NFL', isCommissioner: true }} userId="u1" />,
@@ -50,25 +50,25 @@ describe('who gets an editor', () => {
     await waitFor(() => expect(getByTestId('league-settings-hub')).toBeTruthy())
     expect(container.querySelector('[data-native="false"]')).not.toBeNull()
     await waitFor(() => expect(queryByText('Read-only mirror')).not.toBeNull())
-    expect(queryByText('Advanced settings')).toBeNull()
+    expect(queryByText('All settings')).toBeNull()
   })
 
-  it('an AllFantasy league’s commissioner gets Advanced settings, which opens the league’s full editor', async () => {
+  it('an AllFantasy league’s commissioner gets All settings, which opens the league’s full Settings page', async () => {
     serve({ sport: 'NFL' }, true)
     const { findByText } = render(
       <LeagueSettingsScreen league={{ id: 'n1', name: 'Kingdom North', platform: 'allfantasy', sport: 'NFL', isCommissioner: true }} userId="u1" />,
     )
-    const advanced = await findByText('Advanced settings')
+    const advanced = await findByText('All settings')
     advanced.click()
     expect(push).toHaveBeenCalledWith('/league/n1?view=settings')
   })
 
-  it('an AllFantasy league’s member gets no Advanced settings', async () => {
+  it('an AllFantasy league’s member gets no All settings link', async () => {
     serve({ sport: 'NFL' }, false)
     const { getByTestId, queryByText } = render(
       <LeagueSettingsScreen league={{ id: 'n2', name: 'Kingdom North', platform: 'allfantasy', sport: 'NFL', isCommissioner: false }} userId="u1" />,
     )
     await waitFor(() => expect(getByTestId('league-settings-hub')).toBeTruthy())
-    expect(queryByText('Advanced settings')).toBeNull()
+    expect(queryByText('All settings')).toBeNull()
   })
 })

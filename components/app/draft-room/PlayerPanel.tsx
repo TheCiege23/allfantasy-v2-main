@@ -4,6 +4,7 @@ import { canDisplayAiAdp } from '@/lib/draft-room/adpPresentation'
 
 import React, { useCallback, useEffect, useState, useMemo, useRef } from 'react'
 import { ProgressiveDraftPlayerList } from './ProgressiveDraftPlayerList'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { Check, Search, Plus, GitCompare, LayoutGrid, Rows3, SlidersHorizontal, X } from 'lucide-react'
 import { usePlayerComparisonUIOptional } from '@/components/player-comparison-ui'
 import { useLanguage, useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
@@ -13,7 +14,8 @@ import { DRAFT_PHONE_LAYOUT_QUERY } from '@/lib/draft-room/phoneDraftLayout'
 import { compactDraftPlayerStats } from '@/lib/draft-room/compactDraftPlayerStats'
 import { DraftPlayerCard } from './DraftPlayerCard'
 import { SleeperPoolTable } from './SleeperPoolTable'
-import { applyPoolSort, nextSortState, sortKeyForColumn, type PoolSortKey } from './SleeperPoolSort'
+import { applyPoolSort, defaultSortDirectionForKey, nextSortState, sortKeyForColumn, type PoolSortKey } from './SleeperPoolSort'
+import { phonePoolSortOptions } from './phonePoolSortOptions'
 // NflDraftPoolStatsGroupHeader import removed in Slice D.1.5 Path B; re-add when D.2 ships the
 // Sleeper-style table mode and rows actually align to those columns.
 import { PlayerDetailModal, type DraftAssistantRoomContext } from './PlayerDetailModal'
@@ -34,6 +36,7 @@ import { buildRookieSignalDiagnostics } from '@/lib/draft-room/draftRoomRookieDi
 import {
   getDraftRoomPositionGroupCounts,
   poolPlayerMatchesPositionPill,
+  soccerPoolPosition,
 } from '@/lib/draft-room/draftPoolPositionGroups'
 import {
   logDraftPoolAdpDiagnosticsIfNeeded,
@@ -44,6 +47,7 @@ import { positionTintHex } from '@/lib/draft-room/positionTint'
 import { SKIN_CONTROL, SKIN_DRAFT_BUTTON, SKIN_FOCUS, SKIN_ON_FILL, SKIN_PANEL, SKIN_PILL_ACTIVE, SKIN_PILL_IDLE } from '@/lib/draft-room/sleeperSkin'
 import { getDraftRoomDisplayHeadshot, getDraftRoomDisplayInjury } from '@/lib/player-data/adapters/draftRoomDisplayFields'
 import { NflRedraftPremiumPlayerCardShells } from '@/components/redraft-premium'
+import { draftRowIdentityKey, draftRowIdentitySet } from '@/lib/draft-room/draftPoolRenderHelpers'
 
 const DRAFT_WATCHLIST_STORAGE_KEY = 'af:draft-room-watchlist-v1'
 const AI_ADP_NOT_READY_COPY = 'Chimmy ADP data not ready'
@@ -101,6 +105,10 @@ export type PlayerEntry = {
   /** Devy: school (e.g. "Ohio State") */
   school?: string | null
   classYearLabel?: string | null
+  /** A college player's transfer-portal move, one line (lib/devy/portalMoves.ts). */
+  transferNote?: string | null
+  /** A college football player's place at his school by usage (lib/college/usageDepth.ts). */
+  depthNote?: string | null
   draftGrade?: string | null
   projectedLandingSpot?: string | null
   /** Devy: promoted to NFL */
@@ -161,6 +169,8 @@ export type PlayerPanelProps = {
   onNominate?: (player: PlayerEntry) => void
   /** Devy: when enabled, show Pro/Devy filter and devy round hint */
   devyConfig?: { enabled: boolean; devyRounds: number[] }
+  /** Startup taxi rounds: taxi-eligible (rookie) picks only, which go to the taxi squad (lib/taxi/startupTaxiRounds.ts). */
+  taxiRounds?: number[]
   /** C2C: when enabled, show College/Pro filter and college/pro round hint */
   c2cConfig?: { enabled: boolean; collegeRounds: number[] }
   combinedAnnualDraft?: boolean
@@ -187,6 +197,8 @@ export type PlayerPanelProps = {
   /** Called when user toggles Chimmy overlays from the pool toolbar. */
   onShowAiOverlaysChange?: (value: boolean) => void
   presentationVariant?: 'default' | 'redraft_snake'
+  /** Redraft snake room (Sleeper pass 5): no Compare, no Table/Card switch on a phone, Chimmy toggles live in the Chimmy tab. */
+  simpleRoom?: boolean
   /** D.2 — explicit pool layout opt-out. Defaults to 'auto' which picks
    * Sleeper-style table for NFL redraft/snake on desktop and falls back to
    * the existing card layout everywhere else. Pass 'card' to force the legacy
@@ -239,7 +251,13 @@ function PlayerListCards({
   onCompareTap,
   draftSport,
   aiRowBadges,
+  simpleRoom = false,
+  auctionRoom = false,
 }: {
+  /** Redraft snake room (Sleeper pass 5): no per-card Compare button. */
+  simpleRoom?: boolean
+  /** An auction room: there is no "Draft" here, only Nominate on your turn (the simple room hides the dead button). */
+  auctionRoom?: boolean
   filtered: PlayerEntry[]
   draftedNames: Set<string>
   draftedPlayerIds?: ReadonlySet<string> | null
@@ -302,7 +320,7 @@ function PlayerListCards({
               nflDraftProjectionSplits={p.nflDraftProjectionSplits ?? null}
               testId={`draft-player-card-${index}`}
               onSelect={() => onPlayerSelect(p)}
-              compareAction={
+              compareAction={simpleRoom ? undefined : 
                 <button
                   type="button"
                   onClick={() => onCompareTap(p)}
@@ -323,7 +341,7 @@ function PlayerListCards({
                 </button>
               }
               primaryAction={
-                canNominate && onNominateRequest ? (
+                simpleRoom && auctionRoom && !canNominate ? null : canNominate && onNominateRequest ? (
                   <button
                     type="button"
                     onClick={() => onNominateRequest(p)}
@@ -402,6 +420,7 @@ function PlayerPanelInner({
   canNominate = false,
   onNominate,
   devyConfig,
+  taxiRounds,
   c2cConfig,
   combinedAnnualDraft = false,
   currentRound,
@@ -416,6 +435,7 @@ function PlayerPanelInner({
   showAiOverlays,
   onShowAiOverlaysChange,
   presentationVariant = 'default',
+  simpleRoom = false,
   poolLayout = 'auto',
   getDraftCopilotInsight,
   getAssistantRoomContext,
@@ -434,7 +454,8 @@ function PlayerPanelInner({
   const compareUi = usePlayerComparisonUIOptional()
   const [phoneLayout, setPhoneLayout] = useState(false)
   const [filtersOpen, setFiltersOpen] = useState(false)
-  const filterRegionId = React.useId()
+  // Not `React.useId()`: that id can differ from the server's here (useHydrationSafeId says why).
+  const filterRegionId = useHydrationSafeId()
   useEffect(() => {
     const query = window.matchMedia(DRAFT_PHONE_LAYOUT_QUERY)
     const update = () => setPhoneLayout(query.matches)
@@ -489,6 +510,18 @@ function PlayerPanelInner({
    */
   const [watchlistKeys, setWatchlistKeys] = useState<Set<string>>(new Set())
   const isDevyRound = Boolean(devyConfig?.enabled && !c2cConfig?.enabled && currentRound != null && devyConfig.devyRounds?.includes(currentRound))
+  const isTaxiRound = Boolean(currentRound != null && taxiRounds?.includes(currentRound))
+  /*
+   * Entering a taxi round opens the pool on rookies, once per round: the pick check refuses anyone else there. The
+   * manager can still clear the filter to look around.
+   */
+  const taxiFilterRoundRef = useRef<number | null>(null)
+  useEffect(() => {
+    if (!isTaxiRound || currentRound == null || taxiFilterRoundRef.current === currentRound) return
+    taxiFilterRoundRef.current = currentRound
+    setRookiesOnly(true)
+    setVetsOnly(false)
+  }, [isTaxiRound, currentRound])
   const isCollegeRound = Boolean(!combinedAnnualDraft && c2cConfig?.enabled && currentRound != null && c2cConfig.collegeRounds?.includes(currentRound))
   const isProRound = Boolean(!combinedAnnualDraft && c2cConfig?.enabled && currentRound != null && !c2cConfig.collegeRounds?.includes(currentRound))
   const showPoolFilter = Boolean(devyConfig?.enabled || c2cConfig?.enabled)
@@ -510,19 +543,18 @@ function PlayerPanelInner({
   const positionPillCounts = useMemo(() => {
     const draftedByPos: Record<string, number> = {}
     for (const r of currentRoster ?? []) {
-      const k = String(r.position ?? '').trim().toUpperCase()
+      const raw = String(r.position ?? '').trim().toUpperCase()
+      // A soccer pick counts toward its pill whatever the feed called the position ("Midfielder" → MID).
+      const k = String(sport ?? '').toUpperCase() === 'SOCCER' ? soccerPoolPosition(raw) : raw
       if (!k) continue
       draftedByPos[k] = (draftedByPos[k] ?? 0) + 1
     }
+    // The drafted check once for the whole pool, not once per pill.
+    const undrafted = players.filter((p) => !isPlayerDraftedEntry(p, draftedNames, draftedPlayerIds))
     const available = (filterValue: string): number => {
       const v = filterValue.trim().toUpperCase()
-      if (v === 'ALL') {
-        return players.filter(
-          (p) => !isPlayerDraftedEntry(p, draftedNames, draftedPlayerIds),
-        ).length
-      }
-      return players.filter((p) => {
-        if (isPlayerDraftedEntry(p, draftedNames, draftedPlayerIds)) return false
+      if (v === 'ALL') return undrafted.length
+      return undrafted.filter((p) => {
         return poolPlayerMatchesPositionPill(p.position, filterValue, {
           sport,
           formatType,
@@ -620,6 +652,11 @@ function PlayerPanelInner({
     () => sleeperPoolStatOptionsFromPositionFilter(sport, positionFilter),
     [sport, positionFilter],
   )
+  /** Phone only: the card list has no column headers, so it sorts from this list instead. */
+  const phoneSortOptions = useMemo(
+    () => phonePoolSortOptions(sport, sleeperStatOpts, effectiveUseAiAdp),
+    [sport, sleeperStatOpts, effectiveUseAiAdp],
+  )
 
   const scrollRef = useRef<HTMLDivElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
@@ -695,8 +732,11 @@ function PlayerPanelInner({
       showDrafted: !hideDrafted,
     })
     const searchLower = searchQuery.trim().toLowerCase()
+    // A Set, not `filteredDraft.some(...)` per row: that was O(n^2), ~12.6M comparisons on a
+    // 5,022-player pool every time this list rebuilt (lib/draft-room/draftPoolRenderHelpers.ts).
+    const resolvedKeys = draftRowIdentitySet(filteredDraft)
     list = list.filter((p) => {
-      const inResolved = filteredDraft.some((d) => d.name === p.name && d.position === p.position)
+      const inResolved = resolvedKeys.has(draftRowIdentityKey(p))
       const schoolMatch = Boolean(searchLower && (p.school ?? '').toLowerCase().includes(searchLower))
       const landingSpotMatch = Boolean(searchLower && (p.projectedLandingSpot ?? '').toLowerCase().includes(searchLower))
       return inResolved || schoolMatch || landingSpotMatch
@@ -897,10 +937,15 @@ function PlayerPanelInner({
         className="sticky top-0 z-20 shrink-0 border-b border-white/[0.06] bg-[#0d1424]"
       >
         <div data-testid="draft-player-toolbar" className={`flex flex-wrap items-center gap-1.5 border-b border-white/[0.06] px-2 py-1 ${rs ? 'gap-y-1' : ''}`}>
+          {/* Phone: search takes its own row. Sharing it with Filters and the sort control squeezed
+              the field to a few characters ("Search p…", measured at 390px, 2026-11-28). */}
           <div
-            className={`flex min-h-[30px] flex-1 items-center gap-1.5 rounded-full border px-2.5 py-1 touch-manipulation transition duration-150 focus-within:ring-2 focus-within:ring-white/25 md:max-w-[280px] ${SKIN_CONTROL} ${
+            data-testid="draft-player-search"
+            // ⚠ Not `flex-1` on a phone: its `flex: 1 1 0%` resets the basis to 0 and beats `basis-full`
+            // (measured: the field stayed 134px wide beside Filters with both classes present).
+            className={`flex min-h-[30px] items-center gap-1.5 rounded-full border px-2.5 py-1 touch-manipulation transition duration-150 focus-within:ring-2 focus-within:ring-white/25 md:max-w-[280px] ${SKIN_CONTROL} ${
               rs ? 'min-w-[150px]' : ''
-            }`}
+            } ${phoneLayout ? 'w-full basis-full min-h-[44px]' : 'flex-1'}`}
           >
             <Search className="h-4 w-4 shrink-0 text-white/45" />
             <input
@@ -915,13 +960,49 @@ function PlayerPanelInner({
             />
           </div>
           <button type="button" className="draft-filter-toggle rounded-lg border border-white/15 px-3 text-sm text-cyan-100"
-            data-testid="draft-mobile-filters-toggle" aria-expanded={filtersOpen} aria-controls={`draft-player-more-filters ${filterRegionId}`}
+            data-testid="draft-mobile-filters-toggle" aria-expanded={filtersOpen} aria-controls={filterRegionId ? `draft-player-more-filters ${filterRegionId}` : 'draft-player-more-filters'}
             aria-label={`Filters, ${filtered.length} players`}
             onClick={() => setFiltersOpen(open => !open)}>
             <SlidersHorizontal className="h-4 w-4 inline-block mr-1" aria-hidden />
             <span data-testid="draft-player-filter-toggle">{filtersOpen ? 'Done' : 'Filters'}</span>
             {collapsedFilterCount > 0 ? <span data-testid="draft-mobile-filters-count">{collapsedFilterCount}</span> : null}
           </button>
+          {/* Phone sort (2026-11-28). The desktop table sorts from its headers; the phone card list
+              had no sort at all ("you weren't able to sort by average points per game last year").
+              Same sort state and keys as the headers, so switching layout keeps the order. */}
+          {phoneLayout ? (
+            <div className="flex items-center gap-1" data-testid="draft-mobile-sort">
+              <label className="sr-only" htmlFor={filterRegionId ? `${filterRegionId}-sort` : undefined}>Sort players by</label>
+              <select
+                id={filterRegionId ? `${filterRegionId}-sort` : undefined}
+                data-testid="draft-mobile-sort-key"
+                value={phoneSortOptions.some((o) => o.key === sortBy) ? sortBy : ''}
+                onChange={(e) => {
+                  const key = e.target.value
+                  if (!key) return
+                  setSortBy(key)
+                  setSortDirection(defaultSortDirectionForKey(key))
+                }}
+                className="min-h-[44px] max-w-[120px] rounded-lg border border-white/15 bg-black/40 px-2 text-sm text-cyan-100"
+              >
+                {phoneSortOptions.some((o) => o.key === sortBy) ? null : <option value="">Sorted</option>}
+                {phoneSortOptions.map((o) => (
+                  <option key={o.key} value={o.key}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                data-testid="draft-mobile-sort-direction"
+                onClick={() => setSortDirection((d) => (d === 'asc' ? 'desc' : 'asc'))}
+                aria-label={sortDirection === 'asc' ? 'Sorted low to high. Switch to high to low' : 'Sorted high to low. Switch to low to high'}
+                className="min-h-[44px] min-w-[44px] rounded-lg border border-white/15 px-2 text-sm text-cyan-100"
+              >
+                {sortDirection === 'asc' ? '↑' : '↓'}
+              </button>
+            </div>
+          ) : null}
           {/* D.6.1 — position pills replacing the legacy <select>. Each pill shows the
               available pool count for that position; the active pill fills with that
               position's board colour, and idle pills carry it in their label.
@@ -1001,7 +1082,7 @@ function PlayerPanelInner({
             role="radiogroup"
             aria-label="Player pool view mode"
             data-testid="draft-pool-view-mode"
-            className="ml-auto inline-flex items-center gap-1 rounded-lg border border-transparent bg-[#1d2236] p-0.5"
+            className={`${simpleRoom ? 'max-md:hidden ' : ''}ml-auto inline-flex items-center gap-1 rounded-lg border border-transparent bg-[#1d2236] p-0.5`}
           >
             <button
               type="button"
@@ -1077,6 +1158,11 @@ function PlayerPanelInner({
             Devy round — select a college/devy-eligible player.
           </div>
         )}
+        {isTaxiRound && (
+          <div data-testid="draft-taxi-round-banner" className="border-b border-cyan-400/20 bg-cyan-500/10 px-2 py-1 text-[11px] text-cyan-100">
+            Taxi round — pick a taxi-eligible player (a rookie). He goes straight to your taxi squad.
+          </div>
+        )}
 
         <div data-testid="draft-player-more-filter-rows" data-expanded={filtersOpen} id={filterRegionId} className={filtersOpen ? 'block' : 'hidden'}><div data-testid="draft-extra-player-filters">
         <div
@@ -1087,7 +1173,7 @@ function PlayerPanelInner({
               are the canonical sort UI. The "Use Chimmy ADP" toggle, AI-ADP warnings,
               and the "My roster / Pool" view-toggle remain in this row because they
               don't belong on the table header. */}
-          {effectiveUseAiAdp && (
+          {effectiveUseAiAdp && !simpleRoom && (
             <span className="rounded border border-cyan-300/25 bg-cyan-500/10 px-1.5 py-0.5 text-[11px] text-cyan-100" title="AllFantasy ADP enabled">
               Chimmy ADP
             </span>
@@ -1133,7 +1219,7 @@ function PlayerPanelInner({
               Low sample
             </span>
           )}
-          {hasAiOverlaySignals ? (
+          {hasAiOverlaySignals && !simpleRoom ? (
             <button
               type="button"
               onClick={() => {
@@ -1232,6 +1318,7 @@ function PlayerPanelInner({
       )}
       {selectedPlayer && (
         <PlayerDetailModal
+          scoringLeagueId={leagueId ?? null}
           open={true}
           onClose={() => setSelectedPlayer(null)}
           draftOutlook={getDraftOutlook?.(selectedPlayer) ?? null}
@@ -1260,6 +1347,8 @@ function PlayerPanelInner({
               null,
             teamLogoUrl: selectedNormalized?.teamLogoUrl ?? selectedPlayer.display?.assets?.teamLogoUrl ?? null,
             status: getDraftRoomDisplayInjury(selectedPlayer) ?? selectedPlayer.display?.metadata?.injuryStatus ?? null,
+            transferNote: selectedPlayer.transferNote ?? null,
+            depthNote: selectedPlayer.depthNote ?? null,
             college: selectedPlayer.school ?? selectedPlayer.display?.metadata?.collegeOrPipeline ?? null,
             age: selectedPlayer.display?.metadata?.age ?? null,
             heightIn: null,
@@ -1475,6 +1564,8 @@ function PlayerPanelInner({
             if (!useTable) {
               return (
                 <PlayerListCards
+                  simpleRoom={simpleRoom}
+                  auctionRoom={Boolean(onNominate)}
                   filtered={filtered}
                   draftedNames={draftedNames}
                   draftedPlayerIds={draftedIdsForRows}
@@ -1518,7 +1609,7 @@ function PlayerPanelInner({
                   onPlayerSelect={setSelectedPlayer}
                   scrollRef={scrollRef}
                   compareAnchor={compareAnchor}
-                  onCompareTap={onCompareTap}
+                  onCompareTap={simpleRoom ? undefined : onCompareTap}
                     aiOverlaySignals={aiOverlaysEnabled ? aiOverlaySignals : undefined}
                   sortState={{ key: sortBy, direction: sortDirection }}
                   onSortChange={handleColumnHeaderSort}

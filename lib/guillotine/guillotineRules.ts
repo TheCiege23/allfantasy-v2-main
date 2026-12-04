@@ -1,3 +1,4 @@
+import type { GuillotineMode } from './wipeout'
 /**
  * The guillotine league rules a commissioner can edit after creation, on one settings page
  * ("League rules"). Pure: validation and the paid/free split. Persistence is in
@@ -11,9 +12,18 @@
  *   statCorrectionHours   nativeGuillotineWeek (how long to wait before a chop is final)
  *   dangerMarginPoints    GuillotineDangerEngine (who shows as "in danger")
  *   rosterReleaseTiming   GuillotineEliminationEngine → releaseChoppedRosters
+ *   freeAgencyFromWeek    lib/waiver-wire/dropped-player-waivers.ts (no waiver hold from week N; ./freeAgencyFromWeek.ts)
+ *   tradesAllowed /
+ *   tradesCloseAtTeamsLeft  lib/league-trade-engine/tradeSettingsResolver.ts + every trade gate (./guillotineTrades.ts)
  *   faabOnChop            GuillotineEliminationEngine → redistributeChoppedFaab (./faabOnChop.ts)
  *   bestBall              scoringEngine.leagueIsBestBall → each team's best lineup (./guillotineBestBall.ts)
  *   periodWeeks           nativeGuillotineWeek → which weeks chop and how many weeks a score adds (./eliminationPeriods.ts)
+ *   chopScoring           nativeGuillotineWeek → a chop decided by fantasy points or by roto over the period (./rotoChop.ts)
+ *   byeDay                scoringEngine + nativeGuillotineWeek + the waiver hold → a day after each chop that counts for no one (./byeDay.ts)
+ *   redemption            score-sync → the re-entry draft (./reentryDraftRun.ts): after the chop before the redemption week,
+ *                         the chopped team(s) with the best last-N totals (./redemption.ts) return and draft free agents
+ *   chopAuction           score-sync + the draft-tick cron → a live FAAB auction of the chopped team's players right after
+ *                         each chop (./chopAuction.ts, ./chopAuctionRun.ts), held off waivers while it runs (./chopAuctionHold.ts)
  *
  * components/league/GuillotineFormatTab.tsx used to list ~25 settings, most of which nothing read
  * (AI toggles, "Chop Clock", "FAAB visible"…) and whose save always failed. It was deleted rather
@@ -25,6 +35,11 @@ import type { TiebreakStep } from './types'
 import { MAX_CHOPS_PER_WEEK } from './chopSchedule'
 import { DEFAULT_FAAB_ON_CHOP_PERCENT, FAAB_ON_CHOP_OPTIONS, isFaabOnChopPercent, type FaabOnChop } from './faabOnChop'
 import { isChopListOrder, type ChopListOrder } from './chopListOrder'
+import { isFreeAgencyFromWeek } from './freeAgencyFromWeek'
+import { isTradesCloseAt } from './guillotineTradeRules'
+import type { ChopScoring } from './rotoChop'
+import { normalizeRedemption, type GuillotineRedemption } from './redemption'
+import { normalizeChopAuctionRule, type ChopAuctionRule } from './chopAuction'
 
 export type GuillotineRules = {
   teamsPerChop: number
@@ -34,6 +49,15 @@ export type GuillotineRules = {
   statCorrectionHours: number
   dangerMarginPoints: number
   rosterReleaseTiming: 'immediate' | 'next_waiver_run'
+  /**
+   * From this week on, chopped players skip waivers and are free agents right after the chop
+   * (./freeAgencyFromWeek.ts). null = never. Stored in League.settings (FREE_AGENCY_FROM_WEEK_KEY).
+   */
+  freeAgencyFromWeek: number | null
+  /** Trades between teams still alive (./guillotineTrades.ts). Stored in League.settings.guillotineSettings; absent = off. */
+  tradesAllowed: boolean
+  /** Trades close once this many teams (or fewer) are left. null = never. Same place. */
+  tradesCloseAtTeamsLeft: number | null
   /** Chimmy writes the weekly recap after each chop (paid leagues; ./weeklyRecap.ts). Stored in League.settings. */
   aiRecapAuto: boolean
   /** What happens to a chopped team's unspent FAAB. Stored in League.settings (FAAB_ON_CHOP_KEY). */
@@ -49,16 +73,42 @@ export type GuillotineRules = {
    */
   bestBall: boolean
   /**
-   * Weeks per elimination period: 1, or 2 for MLB (both weeks' scores added, one chop at the end of the
-   * pair). Stored as League.settings.guillotine_period_weeks (./eliminationPeriods.ts); fixed once the
+   * Weeks per elimination period: 1, or 2 (both weeks' scores added, one chop at the end of the pair), in
+   * every sport. Stored as League.settings.guillotine_period_weeks (./eliminationPeriods.ts); fixed once the
    * first chop has happened.
    */
-  periodWeeks: 1 | 2
+  periodWeeks: 1 | 2 | 3 | 4
   /**
    * Which end of the Chop page's list the chop zone sits at (./chopListOrder.ts). A display choice, free for
    * every commissioner. Stored in League.settings (CHOP_LIST_ORDER_KEY); absent = chop zone on top.
    */
   chopListOrder: ChopListOrder
+  /**
+   * How a chop is decided: the period's fantasy points, or roto over the period's categories (NBA, MLB, NHL;
+   * ./rotoChop.ts). Stored as League.settings.guillotine_chop_scoring; absent = points. Fixed once a chop has happened.
+   */
+  chopScoring: ChopScoring
+  /**
+   * The bye day (./byeDay.ts): the first day of the week after a chop counts for no one, so the chopped team's
+   * players are claimed before the next counting game. Daily sports only; fixed once a chop has happened.
+   */
+  byeDay: boolean
+  /**
+   * Chop (teams are eliminated) or Wipeout (the lowest teams lose their rosters and stay; ./wipeout.ts). Stored as
+   * League.settings.guillotine_mode; absent = chop. Fixed once a chop period has run.
+   */
+  mode: GuillotineMode
+  /**
+   * Redemption (./redemption.ts): at a chosen week, the chopped team with the best total over its last N weeks
+   * comes back. Off by default; free. Stored in League.settings (REDEMPTION_KEY).
+   */
+  redemption: GuillotineRedemption
+  /**
+   * The chop-night auction (./chopAuction.ts): right after each chop, the chopped team's players are auctioned live for
+   * FAAB instead of going to blind waiver claims. Off by default; free. Stored in League.settings (CHOP_AUCTION_KEY);
+   * fixed once a chop has happened.
+   */
+  chopAuction: ChopAuctionRule
 }
 
 /** League.settings key for `aiRecapAuto`. Absent = on. */
@@ -106,6 +156,7 @@ const TIEBREAK_OPTIONS: ReadonlyArray<{ value: TiebreakStep; label: string }> = 
  */
 export function tiebreakLabel(step: string, periodWeeks?: number): string {
   if (step === 'previous_period' && (periodWeeks ?? 1) > 1) return 'Lower score last period is chopped'
+  if (step === 'draft_slot' && (periodWeeks ?? 1) > 1) return 'Later draft slot is chopped (first period only)'
   return TIEBREAK_OPTIONS.find((o) => o.value === step)?.label ?? step
 }
 
@@ -226,14 +277,53 @@ export function normalizeGuillotineRulesPatch(
     if (typeof r.bestBall !== 'boolean') return { ok: false, error: { field: 'bestBall', message: 'Turn best ball lineups on or off.' } }
     out.bestBall = r.bestBall
   }
+  if ('freeAgencyFromWeek' in r) {
+    if (r.freeAgencyFromWeek !== null && !isFreeAgencyFromWeek(r.freeAgencyFromWeek)) {
+      return { ok: false, error: { field: 'freeAgencyFromWeek', message: 'Pick the week chopped players start going straight to free agency, or never.' } }
+    }
+    out.freeAgencyFromWeek = r.freeAgencyFromWeek as number | null
+  }
+  if ('tradesAllowed' in r) {
+    if (typeof r.tradesAllowed !== 'boolean') return { ok: false, error: { field: 'tradesAllowed', message: 'Turn trades on or off.' } }
+    out.tradesAllowed = r.tradesAllowed
+  }
+  if ('tradesCloseAtTeamsLeft' in r) {
+    if (r.tradesCloseAtTeamsLeft !== null && !isTradesCloseAt(r.tradesCloseAtTeamsLeft)) {
+      return { ok: false, error: { field: 'tradesCloseAtTeamsLeft', message: 'Pick how many teams are left when trades close, or never.' } }
+    }
+    out.tradesCloseAtTeamsLeft = r.tradesCloseAtTeamsLeft as number | null
+  }
   if ('chopListOrder' in r) {
     if (!isChopListOrder(r.chopListOrder)) return { ok: false, error: { field: 'chopListOrder', message: 'Pick where the chop zone sits in the list.' } }
     out.chopListOrder = r.chopListOrder
   }
   if ('periodWeeks' in r) {
     const n = int(r.periodWeeks)
-    if (n !== 1 && n !== 2) return { ok: false, error: { field: 'periodWeeks', message: 'An elimination period is one week or two.' } }
+    if (n !== 1 && n !== 2 && n !== 3 && n !== 4) return { ok: false, error: { field: 'periodWeeks', message: 'An elimination period is one to four weeks.' } }
     out.periodWeeks = n
+  }
+  if ('byeDay' in r) {
+    if (typeof r.byeDay !== 'boolean') return { ok: false, error: { field: 'byeDay', message: 'Turn the bye day on or off.' } }
+    out.byeDay = r.byeDay
+  }
+  if ('chopScoring' in r) {
+    if (r.chopScoring !== 'points' && r.chopScoring !== 'roto') return { ok: false, error: { field: 'chopScoring', message: 'A chop is decided by points or by roto.' } }
+    out.chopScoring = r.chopScoring
+  }
+  if ('mode' in r) {
+    if (r.mode !== 'chop' && r.mode !== 'wipeout') return { ok: false, error: { field: 'mode', message: 'A Guilly league chops teams or wipes rosters.' } }
+    out.mode = r.mode
+  }
+  if ('redemption' in r) {
+    // The upper bound here is the season; the save checks it against the league's last chop week.
+    const red = normalizeRedemption(r.redemption, { startWeek: bounds.startWeek, endWeek: bounds.seasonWeeks })
+    if (!red.ok) return { ok: false, error: { field: 'redemption', message: red.message } }
+    out.redemption = red.value
+  }
+  if ('chopAuction' in r) {
+    const auction = normalizeChopAuctionRule(r.chopAuction)
+    if (!auction.ok) return { ok: false, error: { field: 'chopAuction', message: auction.message } }
+    out.chopAuction = auction.value
   }
   if (Object.keys(out).length === 0) return { ok: false, error: { field: null, message: 'Nothing to save.' } }
   return { ok: true, value: out }

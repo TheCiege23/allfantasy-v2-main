@@ -1,4 +1,5 @@
 import { assertCommissionerAccess, canCommissionerAct } from '@/lib/league/commissionerAccess'
+import { MAX_PICK_TIMER_RULES, normalizePickTimerRules } from '@/lib/draft-order/pickTimer'
 import { rookieAuctionStructureChangeError } from '@/lib/live-draft-engine/auction/rookieAuctionSettings'
 import { isSeasonTournamentDraft, SEASON_DRAFT_MUTATION_BLOCKED } from '@/lib/tournament/seasonDraftMutationGate'
 /**
@@ -15,7 +16,7 @@ import { prisma } from '@/lib/prisma'
 import { validateDraftRoundsFitRoster } from '@/lib/live-draft-engine/RosterFitValidation'
 import { getDraftVariantSettings, updateDraftVariantSettings } from '@/lib/draft-defaults/DraftVariantSettingsHub'
 import { sanitizeRoundList } from '@/lib/draft-defaults/draftRoundList'
-import { isDraftTypeAllowedOnSettingsTab, leagueSettingsDraftTypeFor } from '@/lib/draft-types/draftTypeRegistry'
+import { draftFormatKeyForLeague, isAutoAuction, isDraftExecutionMode, isDraftTypeAllowedOnSettingsTab, leagueSettingsDraftTypeFor, type DraftExecutionMode } from '@/lib/draft-types/draftTypeRegistry'
 import { CURRENT_TEAMS } from '@/lib/leagues/leagueTeamLifecycle'
 import { validateLeagueSettings } from '@/lib/league-settings-validation'
 import { getDraftOrderModeAndLotteryConfig, setDraftOrderModeAndLotteryConfig } from '@/lib/draft-lottery/lotteryConfigStorage'
@@ -310,7 +311,7 @@ export async function PATCH(
   // the same way they are on the dedicated settings/draft endpoint.
   const leagueForFormat = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { leagueType: true, timezone: true, leagueSize: true },
+    select: { leagueType: true, leagueVariant: true, timezone: true, leagueSize: true },
   })
 
   // AF Commissioner gates: custom pick timers, a manual round count. Resolved once, lazily.
@@ -323,11 +324,20 @@ export async function PATCH(
   let roundsManual: boolean | null = null
   if (typeof body.draft_type === 'string' && body.draft_type.trim().length > 0) {
     const normalizedDraftType = body.draft_type.trim().toLowerCase()
-    if (isDraftTypeAllowedOnSettingsTab(leagueForFormat?.leagueType ?? null, normalizedDraftType)) {
+    if (isDraftTypeAllowedOnSettingsTab(draftFormatKeyForLeague(leagueForFormat), normalizedDraftType)) {
       configPatch.draft_type = normalizedDraftType
     }
   }
-  if (typeof body.rounds === 'number') {
+  /*
+   * 🛑 A SAVE THAT DOES NOT CHANGE THE ROUND COUNT LEAVES IT ALONE. The Draft tab used to send the
+   * roster-computed count with every save, and this branch gave anyone without AF Commissioner that
+   * count, so saving the timer or the reversal round turned an 18-round draft into 21 with no word
+   * (best ball audit 2026-12-03, item I). The panel now sends `rounds` only when the commissioner
+   * changed it. Any caller that sends the count the draft already has gets a no-op here, override
+   * flag included: an unrelated save must not mark a manual override either.
+   */
+  const savedRoundsBefore = typeof body.rounds === 'number' ? (await currentVariant()).config?.rounds : undefined
+  if (typeof body.rounds === 'number' && !(typeof savedRoundsBefore === 'number' && Math.round(body.rounds) === savedRoundsBefore)) {
     let rounds = Math.round(body.rounds)
     // Rounds = draftable roster spots (IR excluded; taxi/devy counted for dynasty/devy/C2C/salary
     // cap). Only an AF Commissioner may override it; anyone else gets the computed count.
@@ -358,6 +368,39 @@ export async function PATCH(
     const snakeOrLinear = body.snake_or_linear ?? body.pick_order_rules ?? configPatch.snake_or_linear ?? configPatch.pick_order_rules
     const isSnake = draftType !== 'auction' && (snakeOrLinear === 'snake' || snakeOrLinear == null)
     configPatch.third_round_reversal = isSnake ? body.third_round_reversal : false
+  }
+  // The clock by round (owner, 2026-11-29): `timer_rules: [{ fromRound: 5, seconds: 600 }]` — 10 minutes from round 5.
+  // [] or null clears them. An entry that is not a round from 2..rounds with a positive clock is refused, not dropped.
+  if (body.timer_rules !== undefined) {
+    const raw = body.timer_rules == null ? [] : body.timer_rules
+    const rounds = Number(configPatch.rounds ?? (await currentVariant()).config?.rounds ?? 15)
+    const rules = normalizePickTimerRules(raw, Math.max(1, rounds))
+    if (!Array.isArray(raw) || rules.length !== raw.length) {
+      return NextResponse.json(
+        { error: `Each timer change needs a round from 2 to ${Math.max(2, rounds)}, a clock longer than 0 seconds, and its own round (at most ${MAX_PICK_TIMER_RULES}).`, code: 'INVALID_TIMER_RULES' },
+        { status: 400 },
+      )
+    }
+    configPatch.timer_rules = rules
+  }
+  // Reversal at any round (owner, 2026-11-29): 3 is 3RR, 7 is 7RR; null turns reversal off. Snake only, 2..rounds.
+  let reversalRoundPatch: number | null | undefined = undefined
+  if (body.reversal_round !== undefined) {
+    const draftType = body.draft_type ?? configPatch.draft_type ?? (await currentVariant()).config?.draft_type
+    const snakeOrLinear = body.snake_or_linear ?? body.pick_order_rules ?? configPatch.snake_or_linear ?? configPatch.pick_order_rules
+    const isSnake = draftType !== 'auction' && draftType !== 'linear' && (snakeOrLinear === 'snake' || snakeOrLinear == null)
+    if (body.reversal_round === null || !isSnake) {
+      reversalRoundPatch = null
+    } else {
+      const n = Number(body.reversal_round)
+      const rounds = Number(configPatch.rounds ?? (await currentVariant()).config?.rounds ?? 15)
+      if (!Number.isInteger(n) || n < 2 || n > Math.max(2, rounds)) {
+        return NextResponse.json({ error: `The reversal round must be a round from 2 to ${Math.max(2, rounds)}.`, code: 'INVALID_REVERSAL_ROUND' }, { status: 400 })
+      }
+      reversalRoundPatch = n
+    }
+    configPatch.reversal_round = reversalRoundPatch
+    configPatch.third_round_reversal = reversalRoundPatch != null
   }
   if (typeof body.autopick_behavior === 'string') configPatch.autopick_behavior = body.autopick_behavior
   if (body.queue_size_limit !== undefined) configPatch.queue_size_limit = body.queue_size_limit
@@ -456,6 +499,10 @@ export async function PATCH(
   if (typeof body.thirdRoundReversal === 'boolean') {
     sessionFlagsPatch.thirdRoundReversal = body.thirdRoundReversal
   }
+  if (reversalRoundPatch !== undefined) {
+    sessionFlagsPatch.reversalRound = reversalRoundPatch
+    sessionFlagsPatch.thirdRoundReversal = reversalRoundPatch != null
+  }
   if (
     body.onClockTradeTimerBehavior === 'inherit_remaining' ||
     body.onClockTradeTimerBehavior === 'reset_timer'
@@ -532,6 +579,37 @@ export async function PATCH(
     }
   }
 
+  /*
+   * Live / offline / auto (best ball audit 2026-12-03, item E). The Draft tab is the one production screen
+   * that changes it after create. It is the draft room's own key (`draft_execution_mode`, read by
+   * DraftUISettingsResolver), and LeagueSettings.aiAutoPick follows it the way create sets it. The "CPU auto
+   * pick" toggle is a different setting (a manager whose clock runs out) and is not touched here.
+   */
+  let executionModeChange: DraftExecutionMode | null = null
+  if (body.executionMode !== undefined) {
+    if (!isDraftExecutionMode(body.executionMode)) return NextResponse.json({ error: 'Invalid draft mode' }, { status: 400 })
+    if (body.executionMode !== (await currentVariant()).draftUISettings.executionMode) executionModeChange = body.executionMode
+  }
+  // 🛑 Never save an auto auction: it never drafts (lib/draft-types/draftTypeRegistry.ts `isAutoAuction`). Only a
+  // save that CHANGES the type or the mode is judged, so a league already stuck that way can still save other
+  // settings while the commissioner fixes it.
+  if (executionModeChange || configPatch.draft_type !== undefined) {
+    const before = await currentVariant()
+    const typeChanged = configPatch.draft_type !== undefined && configPatch.draft_type !== before.config?.draft_type
+    const typeAfter = String(configPatch.draft_type ?? before.config?.draft_type ?? 'snake')
+    if ((executionModeChange || typeChanged) && isAutoAuction(typeAfter, executionModeChange ?? before.draftUISettings.executionMode)) {
+      return NextResponse.json(
+        { error: 'An auction can\'t run on Auto: the CPU picks, and nobody bids. Choose Live or Offline, or a snake or linear draft.', code: 'AUTO_AUCTION_UNSUPPORTED' },
+        { status: 400 },
+      )
+    }
+  }
+  if (executionModeChange) {
+    uiPatch.executionMode = executionModeChange
+    lsPatch.aiAutoPick = executionModeChange === 'auto'
+    lsSyncKeys.add('aiAutoPick')
+  }
+
   const hasConfig = Object.keys(configPatch).length > 0
   const hasUI = Object.keys(uiPatch).length > 0
   const hasSessionVariant = Object.keys(sessionVariantPatch).length > 0
@@ -547,6 +625,11 @@ export async function PATCH(
   })
   const rookieAuctionProblem = rookieAuctionStructureChangeError(draftSessionRow, { draftType: configPatch.draft_type, rounds: configPatch.rounds, auctionBudgetPerTeam: sessionVariantPatch.auctionBudgetPerTeam })
   if (rookieAuctionProblem) return NextResponse.json({ error: rookieAuctionProblem, code: 'ROOKIE_AUCTION_STRUCTURE_LOCKED' }, { status: 409 })
+  // The mode is chosen before the draft. Switching mid-draft would hand a live room to the CPU, or shut the
+  // room on managers who are picking, with no warning.
+  if (executionModeChange && draftSessionRow && draftSessionRow.status !== 'pre_draft') {
+    return NextResponse.json({ error: 'The draft has started, so its mode can\'t change now.', code: 'DRAFT_MODE_LOCKED' }, { status: 409 })
+  }
   const isActiveDraft =
     draftSessionRow &&
     draftSessionRow.status === 'in_progress'

@@ -28,6 +28,7 @@ import { NflDraftPoolStatsGroupHeader, NflDraftPoolStatsRow } from '@/components
 import { PlayerAvatar } from '@/components/app/draft-room/PlayerAvatar'
 import type { PlayerDraftOutlook } from '@/lib/draft-room/playerDraftOutlook'
 import { PlayerDraftOutlookSection } from './PlayerDraftOutlookSection'
+import PlayerGameLogTable, { gameLogSupported } from '@/components/player-game-log/PlayerGameLogTable'
 import { NcaabSeasonsSection } from './NcaabSeasonsSection'
 
 interface PlayerDetailPlayer {
@@ -46,6 +47,10 @@ interface PlayerDetailPlayer {
   yearsExp?: number | null
   college?: string | null
   jersey?: number | null
+  /** A college player's transfer-portal move, as one line (lib/devy/portalMoves.ts). */
+  transferNote?: string | null
+  /** A college football player's place at his school by usage, not a published depth chart (lib/college/usageDepth.ts). */
+  depthNote?: string | null
 }
 
 interface LeagueContext {
@@ -93,6 +98,8 @@ interface PlayerDetailModalProps {
   nflDraftProjectionSplits?: NflDraftProjectionSplits | null
   /** Live draft: survival to the viewer's next pick, falling, who's circling. */
   draftOutlook?: PlayerDraftOutlook | null
+  /** The draft's league: the box-score game log scores each game on its settings (members only). */
+  scoringLeagueId?: string | null
 }
 
 /** Matches lib/player-card-analytics/types.ts PlayerCardAnalyticsPayload */
@@ -361,6 +368,16 @@ export function PlayerDetailModal(props: PlayerDetailModalProps) {
   // keyed by the Rolling Insights id the draft pool carries. Other sports keep the year tabs below.
   const isNcaabCard = String(sport).toUpperCase() === 'NCAAB'
   const ncaabPlayerId = isNcaabCard && /^\d+$/.test(String(player.id ?? '')) ? String(player.id) : null
+  /*
+   * NHL / NBA / MLB / soccer: the per-game box log (final score, TOI first, hits and blocks, fantasy
+   * points on this league's scoring) — the same table as the player card. Outside NFL a pool id is
+   * the Rolling Insights id (normalize-draft-player.ts), and the route answers "not linked" for any
+   * id it cannot resolve rather than guessing by name. NCAAB keeps its own seasons section.
+   */
+  const boxLogRiId =
+    !isNcaabCard && String(sport).toUpperCase() !== 'NFL' && gameLogSupported(sport) && /^\d+$/.test(String(player.id ?? ''))
+      ? String(player.id)
+      : null
   const colSet = columnSetForPosition(player.position)
   const rankings = analytics?.rankings ?? null
   const news =
@@ -454,6 +471,25 @@ export function PlayerDetailModal(props: PlayerDetailModalProps) {
                   <StatChip label="Exp" value={yearsExp == null ? '—' : yearsExp === 0 ? 'Rookie' : String(yearsExp)} />
                   <StatChip label="College" value={college ?? '—'} />
                 </div>
+                {player.depthNote ? (
+                  <p
+                    className="mt-2 flex max-w-xl items-start gap-1.5 text-[12px] font-semibold leading-snug text-cyan-100/90"
+                    data-testid="player-detail-depth-note"
+                    title="From his snaps in recent games. College football has no published depth charts."
+                  >
+                    <span className="shrink-0 rounded bg-cyan-400/20 px-1 text-[11px] font-black uppercase tracking-wide">Role</span>
+                    <span>{player.depthNote}</span>
+                  </p>
+                ) : null}
+                {player.transferNote ? (
+                  <p
+                    className="mt-2 inline-flex max-w-xl items-start gap-1.5 rounded-md border border-amber-300/30 bg-amber-400/10 px-2 py-1 text-[12px] font-semibold leading-snug text-amber-100"
+                    data-testid="player-detail-transfer-note"
+                  >
+                    <span className="shrink-0 rounded bg-amber-300/25 px-1 text-[11px] font-black uppercase tracking-wide">Portal</span>
+                    <span>{player.transferNote}</span>
+                  </p>
+                ) : null}
 
                 {/* Rankings bar */}
                 <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-[12px]">
@@ -769,6 +805,17 @@ export function PlayerDetailModal(props: PlayerDetailModalProps) {
           {/* Game-log table */}
           {isNcaabCard ? (
             <NcaabSeasonsSection playerId={ncaabPlayerId} open={open} />
+          ) : boxLogRiId ? (
+            <div className="px-6 pb-6 pt-3" data-testid="draft-player-box-log">
+              <p className="mb-2 text-[11px] font-bold uppercase tracking-[0.16em] text-white/45">Game log</p>
+              <PlayerGameLogTable
+                compact
+                sport={String(sport).toUpperCase()}
+                playerName={player.name ?? undefined}
+                playerKey={{ externalId: boxLogRiId, source: 'rolling_insights' }}
+                scoringContext={{ leagueId: props.scoringLeagueId ?? null, position: player.position ?? null }}
+              />
+            </div>
           ) : (
           <div className="px-6 pb-6 pt-3">
             {logsLoading && <p className="py-4 text-center text-[12px] text-white/50">Loading game logs…</p>}

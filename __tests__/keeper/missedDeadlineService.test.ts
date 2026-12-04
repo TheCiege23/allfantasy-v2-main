@@ -18,6 +18,11 @@ const db = vi.hoisted(() => {
     leagueAuditLog: { findMany: vi.fn(async () => state.marks), create: vi.fn(async () => ({})) },
     keeperEligibility: { findMany: vi.fn(async () => state.eligibility) },
     draftSession: { findFirst: vi.fn(async () => ({ rounds: 15 })) },
+    // No keeper window on these ids: they already hold the season just played (lib/keeper/keeperSourceRoster.ts).
+    keeperSelectionSession: { findFirst: vi.fn(async () => null) },
+    // Original draft round and season of each keeper (lib/keeper/originalDraft.ts): no history here.
+    draftPick: { findMany: vi.fn(async () => []) },
+    redraftSeason: { findFirst: vi.fn(async () => null) },
   }
   return { state, prisma }
 })
@@ -85,5 +90,37 @@ describe('applying the missed-deadline rule at lock', () => {
     db.prisma.keeperRecord.create.mockRejectedValueOnce(new Error('unique'))
     await expect(applyMissedDeadlineRule('L', 'S')).rejects.toThrow('unique')
     expect(db.prisma.keeperRecord.create).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('missed-deadline keepers stack undrafted pickups like a manager’s save', () => {
+  it('two pickups (labelled "not drafted") are kept at the last round and the round before', async () => {
+    db.state.eligibility = [
+      { rosterId: 'silent', playerId: 'p1', isEligible: true, projectedCostRound: 15, projectedCost: 'Round 15 (not drafted)' },
+      { rosterId: 'silent', playerId: 'p3', isEligible: true, projectedCostRound: 15, projectedCost: 'Round 15 (not drafted)' },
+    ]
+    const out = await applyMissedDeadlineRule('L', 'S')
+    expect(out.applied[0].keepers.map((k) => k.playerId)).toEqual(['p1', 'p3'])
+    expect(db.prisma.keeperRecord.create.mock.calls.map((c) => [c[0].data.playerId, c[0].data.costRound])).toEqual([['p1', 15], ['p3', 14]])
+  })
+
+  // Owner's rule (2026-12-02): two keepers in one round never cancel each other; the second moves a round.
+  it('keeper_waiver_stack: false leaves both at the last round, and the second moves a round', async () => {
+    db.state.league.settings = { keeper_waiver_stack: false }
+    db.state.eligibility = [
+      { rosterId: 'silent', playerId: 'p1', isEligible: true, projectedCostRound: 15, projectedCost: 'Round 15 (not drafted)' },
+      { rosterId: 'silent', playerId: 'p3', isEligible: true, projectedCostRound: 15, projectedCost: 'Round 15 (not drafted)' },
+    ]
+    await applyMissedDeadlineRule('L', 'S')
+    expect(db.prisma.keeperRecord.create.mock.calls.map((c) => [c[0].data.playerId, c[0].data.costRound])).toEqual([['p1', 15], ['p3', 14]])
+  })
+})
+
+describe('a missed-deadline keeper records where he originally came from', () => {
+  it('his round in this league\'s draft and the season he is kept from, not null and the calendar year', async () => {
+    db.prisma.draftPick.findMany.mockResolvedValueOnce([{ playerId: 'p1', playerName: 'Star Guy', position: 'WR', round: 3, createdAt: new Date() }] as never)
+    db.prisma.redraftSeason.findFirst.mockResolvedValueOnce({ season: 2025 } as never)
+    await applyMissedDeadlineRule('L', 'S')
+    expect(db.prisma.keeperRecord.create.mock.calls.map((c) => [c[0].data.playerId, c[0].data.originalDraftRound, c[0].data.originalDraftYear])).toEqual([['p1', 3, 2025], ['p3', null, 2025]])
   })
 })

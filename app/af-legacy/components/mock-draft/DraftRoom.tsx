@@ -173,7 +173,7 @@ export default function DraftRoom(props: DraftRoomProps) {
 
   const getPickManager = useCallback((overall: number): { managerId: string; managerName: string; slot: number } => {
     const slotInRound = getSlotInRoundForOverall({
-      overall, teamCount, draftType: draftFormat, thirdRoundReversal: enable3RR && draftFormat === 'snake',
+      overall, teamCount, draftType: draftFormat, thirdRoundReversal: enable3RR && draftFormat === 'snake', reversalRound: null,
     }) - 1
     const mgr = sortedManagers[slotInRound]
     return {

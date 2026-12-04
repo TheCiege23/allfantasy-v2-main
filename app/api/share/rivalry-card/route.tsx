@@ -15,6 +15,9 @@ import { getLeagueStandings } from '@/lib/core-app/leagueStandings'
 import { standingsCardRows } from '@/lib/share/standingsCard'
 import { getSeasonRecap } from '@/lib/season-recap/seasonRecapService'
 import { isSeasonRecapCardAward, seasonRecapCardView } from '@/lib/share/seasonRecapCard'
+import { chopMarginLine, loadGuillotineChopCard } from '@/lib/share/guillotineChopCard'
+import { canAccessLeagueDraft } from '@/lib/live-draft-engine/auth'
+import { isGuillotineLeague } from '@/lib/guillotine/GuillotineLeagueConfig'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
@@ -40,6 +43,11 @@ export const runtime = 'nodejs'
  * `?kind=season_recap&leagueId=…&season=…&award=champion|mostPointsFor|…&lang=es?` renders the champion
  * or one award from that season's recap (lib/share/seasonRecapCard.ts over lib/season-recap). League
  * membership is the access check, as for the recap page itself; an award the recap does not have is a 404.
+ *
+ * `?kind=chop&leagueId=…&week=N?` renders a Guilly chop — the latest, or week N's — for the whole league to share:
+ * the chopped team(s), the margin ("chopped by 0.4") and the teams left (lib/share/guillotineChopCard.ts). The
+ * access check is the Chop page's own (`canAccessLeagueDraft` + a Guilly league), so a private league's card is
+ * drawn only for someone who can already see that chop; it carries nothing the Chop page does not show.
  */
 
 function initials(name: string): string {
@@ -477,6 +485,61 @@ async function seasonRecapCard(req: NextRequest, userId: string) {
   )
 }
 
+/** The Guilly chop card — who was chopped, by how much, and how many are left. */
+async function chopCard(req: NextRequest, userId: string) {
+  const leagueId = req.nextUrl.searchParams?.get('leagueId')?.trim()
+  const rawWeek = req.nextUrl.searchParams?.get('week')
+  const week = rawWeek == null || rawWeek === '' ? null : Number(rawWeek)
+  if (!leagueId || (week != null && (!Number.isInteger(week) || week < 1))) {
+    return NextResponse.json({ error: 'Missing leagueId or a valid week' }, { status: 400 })
+  }
+  // The Chop page's access check, exactly (app/api/leagues/[leagueId]/guillotine/summary GET).
+  if (!(await canAccessLeagueDraft(leagueId, userId))) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  if (!(await isGuillotineLeague(leagueId))) return NextResponse.json({ error: 'Not a Guilly league' }, { status: 404 })
+  const card = await loadGuillotineChopCard(leagueId, week)
+  if (!card) return NextResponse.json({ error: 'No chop to share yet' }, { status: 404 })
+  const unit = card.unit === 'period' ? 'Period ending week' : 'Week'
+
+  return new ImageResponse(
+    (
+      <div style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', background: '#0b0d14', fontFamily: 'sans-serif' }}>
+        <div style={{ display: 'flex', height: 8, width: '100%', background: 'linear-gradient(90deg,#e0402e,#ff8a3d)' }} />
+        <div style={{ display: 'flex', flexDirection: 'column', padding: '34px 48px', flex: 1 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', fontSize: 42, fontWeight: 900, fontStyle: 'italic', color: '#f0f2ff', letterSpacing: 1 }}>
+              {`${unit.toUpperCase()} ${card.week} CHOP`}
+            </div>
+            <div style={{ display: 'flex', fontSize: 22, fontWeight: 700, color: '#c6cbf5' }}>{card.leagueName}</div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', marginTop: 40, flex: 1 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', flex: 1.4 }}>
+              {card.choppedNames.slice(0, 4).map((name) => (
+                <div key={name} style={{ display: 'flex', fontSize: card.choppedNames.length > 1 ? 40 : 54, fontWeight: 800, color: '#ff9a8a', textDecoration: 'line-through' }}>
+                  {name}
+                </div>
+              ))}
+              <div style={{ display: 'flex', fontSize: 28, color: '#e8eaf2', marginTop: 14 }}>{chopMarginLine(card)}</div>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', flex: 1 }}>
+              <div style={{ display: 'flex', fontSize: 120, fontWeight: 900, color: '#f0f2ff', lineHeight: 1 }}>{String(card.teamsLeft)}</div>
+              <div style={{ display: 'flex', fontSize: 22, color: '#8b93cf', marginTop: 8 }}>
+                {card.teamsLeft === 1 ? 'team left standing' : 'teams left'}
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ display: 'flex', fontSize: 15, color: '#5d64a3' }}>From the league&apos;s own chop log</div>
+            <div style={{ display: 'flex', fontSize: 18, fontWeight: 800, color: '#c6cbf5' }}>AllFantasy.ai · a Brown Pig LLC product</div>
+          </div>
+        </div>
+      </div>
+    ),
+    { width: 1200, height: 630 },
+  )
+}
+
 export async function GET(req: NextRequest) {
   const session = (await getServerSession(authOptions as never)) as { user?: { id?: string } } | null
   const userId = session?.user?.id
@@ -484,6 +547,7 @@ export async function GET(req: NextRequest) {
 
   if (req.nextUrl.searchParams?.get('kind')?.trim() === 'award') return awardCard(req, userId)
   if (req.nextUrl.searchParams?.get('kind')?.trim() === 'escape') return escapeCard(req, userId)
+  if (req.nextUrl.searchParams?.get('kind')?.trim() === 'chop') return chopCard(req, userId)
   if (req.nextUrl.searchParams?.get('kind')?.trim() === 'upset') return upsetCard(req, userId)
   if (req.nextUrl.searchParams?.get('kind')?.trim() === 'standings') return standingsCard(req, userId)
   if (req.nextUrl.searchParams?.get('kind')?.trim() === 'season_recap') return seasonRecapCard(req, userId)

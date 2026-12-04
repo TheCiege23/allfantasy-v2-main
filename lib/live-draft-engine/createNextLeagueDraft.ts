@@ -1,4 +1,6 @@
 import { ANNUAL_C2C_DRAFT, annualC2CDraftSeason } from './annualC2CDraft'
+import { contractedRosterIds, finalizeDynastyContraction, forfeitGhostRounds, ghostSlotsForDraft, pendingContraction, readDynastyContractions, withGhostSlots } from '@/lib/redraft/offseason/dynastyContraction'
+import { readDynastyExpansion, withExpansionFirst } from '@/lib/redraft/offseason/dynastyExpansion'
 import { isC2CVariant } from '@/lib/c2c/campusLineup'
 import { getC2CConfig } from '@/lib/merged-devy-c2c/C2CLeagueConfig'
 import { getC2CPhaseConfig } from '@/lib/merged-devy-c2c/draft/C2CDraftOrchestration'
@@ -54,6 +56,7 @@ import { logAction } from '@/server/services/auditService'
 import { CHAMPIONSHIP_ROUND_WHERE } from '@/lib/playoff-runtime/playoffRoundWeeks'
 import { resolveLiveRookieDraftSlots } from '@/lib/rookie-order/liveRookieOrderService'
 import { automaticRookieOrderMethod } from '@/lib/rookie-order/automaticRookieOrder'
+import { engineRookieOrderForNextDraft } from '@/lib/rookie-order/nextDraftRookieOrder'
 import { ensureRookieDraftLottery } from '@/lib/draft-lottery/rookieDraftLottery'
 
 class CombinedDraftPickError extends Error {}
@@ -111,15 +114,23 @@ export type CreateNextDraftResult =
         | 'ROOKIE_AUCTION_PICKS_UNRESOLVED'
         | 'COMBINED_DRAFT_UNAVAILABLE'
         | 'COMBINED_DRAFT_PICKS_UNRESOLVED'
+        | 'CONTRACTION_PENDING'
       message: string
     }
 
-type StandingRow = { id: string; wins: number; losses: number; ties: number; pointsFor: number }
+type StandingRow = { id: string; wins: number; losses: number; ties: number; pointsFor: number; playoffSeed?: number | null }
 
 /**
- * Worst to first. `max_pf` orders on points scored alone (the anti-tank method); every other
- * method on record first, points second. The champion always picks last and the runner-up
- * second to last, as the rookie order settings describe.
+ * The fallback order, used only when the rookie-order engine cannot seat the draft
+ * (`engineRookieOrderForNextDraft`, which the created draft normally takes).
+ *
+ * Every team that missed the playoffs first, worst first: `max_pf` on points scored, every other method
+ * on record, then points. Then the playoff field, worst seed first, then the runner-up, then the
+ * champion. A team is in the playoff field when it holds a playoff seed or reached the final.
+ *
+ * 🛑 It used to hold back only the champion and the runner-up, so a semifinal or first-round loser was
+ * sorted among the teams that missed the playoffs and could pick ahead of one (dynasty walkthrough,
+ * 2026-12-01). With no seeds on file it is the old order exactly.
  */
 export function rookieOrderFromStandings(
   rows: StandingRow[],
@@ -131,14 +142,18 @@ export function rookieOrderFromStandings(
   }
   const byPoints = String(opts.method ?? '').toLowerCase() === 'max_pf'
   const finalists = new Set([opts.championId, opts.runnerUpId].filter((x): x is string => Boolean(x)))
-  const field = rows
-    .filter((r) => !finalists.has(r.id))
-    .sort((a, b) => {
-      if (!byPoints && winPct(a) !== winPct(b)) return winPct(a) - winPct(b)
-      if (a.pointsFor !== b.pointsFor) return a.pointsFor - b.pointsFor
-      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0
-    })
-    .map((r) => r.id)
+  const worstFirst = (a: StandingRow, b: StandingRow) => {
+    if (!byPoints && winPct(a) !== winPct(b)) return winPct(a) - winPct(b)
+    if (a.pointsFor !== b.pointsFor) return a.pointsFor - b.pointsFor
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+  }
+  const seeded = (r: StandingRow) => typeof r.playoffSeed === 'number' && r.playoffSeed > 0
+  const rest = rows.filter((r) => !finalists.has(r.id))
+  const missed = rest.filter((r) => !seeded(r)).sort(worstFirst)
+  const playoffField = rest
+    .filter(seeded)
+    .sort((a, b) => (b.playoffSeed as number) - (a.playoffSeed as number) || worstFirst(a, b))
+  const field = [...missed, ...playoffField].map((r) => r.id)
   const ids = new Set(rows.map((r) => r.id))
   if (opts.runnerUpId && ids.has(opts.runnerUpId)) field.push(opts.runnerUpId)
   if (opts.championId && ids.has(opts.championId)) field.push(opts.championId)
@@ -281,10 +296,45 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
     return { ok: false, code: 'SEASON_IN_PROGRESS', message: 'This season’s combined draft has already been held.' }
   }
   const kind: NextDraftKind = isDynastyFamilyLeague(league) ? 'rookie' : 'standard'
+  /*
+   * Teams removed in the offseason (lib/redraft/offseason/dynastyContraction.ts): a removal whose dispersal draft
+   * is over is finished first; one still waiting on it holds the draft, since the removed teams' players are
+   * still being drafted. A removed team is seated only at its ghost slot, and only when another team holds one of
+   * its picks — so no other order may seat it, and "seats every team" means every team still in the league.
+   */
+  let leagueSettings: unknown = league.settings
+  if (kind === 'rookie' && readDynastyContractions(leagueSettings).length) {
+    if (await finalizeDynastyContraction(leagueId, { fromDraftCreation: true })) {
+      leagueSettings = (await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true } }))?.settings ?? leagueSettings
+    }
+    if (pendingContraction(leagueSettings)) {
+      return { ok: false, code: 'CONTRACTION_PENDING', message: 'Teams removed this offseason are still in their dispersal draft. Finish it before creating the rookie draft.' }
+    }
+  }
+  const removedTeams = kind === 'rookie' ? contractedRosterIds(leagueSettings) : new Set<string>()
   const draftRosters = await prisma.roster.findMany({
     where: { leagueId },
     select: { id: true, platformUserId: true },
   })
+  const activeDraftRosters = draftRosters.filter((r) => !removedTeams.has(r.id))
+
+  /*
+   * Teams added for this season (lib/redraft/offseason/dynastyExpansion.ts) pick FIRST, whichever order seats the
+   * rest (owner, 2026-12-02). Without this a lottery, a saved order or last season's standings — none of which
+   * knows a new team — left it out of the draft entirely.
+   */
+  const expansionIds = kind === 'rookie' ? readDynastyExpansion(league.settings, incoming.season) : []
+  const expansion = expansionIds.length
+    ? await prisma.leagueTeam
+        .findMany({ where: { leagueId, externalId: { in: expansionIds } }, select: { externalId: true, teamName: true } })
+        .then((teams) =>
+          expansionIds
+            .filter((id) => draftRosters.some((r) => r.id === id))
+            .map((id) => ({ rosterId: id, displayName: teams.find((t) => t.externalId === id)?.teamName ?? 'Expansion team' })),
+        )
+    : []
+  const expansionFirst = <T extends SlotOrderEntry>(order: T[] | null): T[] | null =>
+    withExpansionFirst(order ? order.filter((o) => !removedTeams.has(o.rosterId)).map((o, i) => ({ ...o, slot: i + 1 })) : null, expansion)
 
   let playersCarried = 0
   if (kind === 'rookie' && outgoingId) {
@@ -297,6 +347,13 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
   let rounds = previous.rounds
   let draftType = previous.draftType
   let thirdRoundReversal = previous.thirdRoundReversal
+  /*
+   * 🛑 THE REVERSAL ROUND AND THE ROUND-BY-ROUND TIMER WERE DROPPED HERE (owner, 2026-12-01, keeper list).
+   * Only the old on/off `thirdRoundReversal` and the base `timerSeconds` were copied, so a league that
+   * reversed at round 4, or gave 10 minutes a pick from round 5, got plain snake (or 3RR) and one flat
+   * timer the next season. Both carry now, as the league renewals already carry them.
+   */
+  let reversalRound = previous.reversalRound ?? null
   if (kind === 'rookie') {
     const dynasty = await prisma.dynastyLeagueConfig
       .findUnique({
@@ -311,6 +368,7 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
       draftType = combined.draftType
     }
     thirdRoundReversal = false
+    reversalRound = null
 
     /*
      * 🛑 A SAVED ORDER WINS OVER STANDINGS. With the default `max_pf` method this used to go straight
@@ -324,7 +382,7 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
      * (`rookieDraftLottery.ts`). A league that has not chosen it is not touched.
      */
     const lotteryLeague = isWeightedRookieLottery(dynasty?.rookiePickOrderMethod)
-    const lottery = (
+    const lotteryDraw = (
       await ensureRookieDraftLottery({
         leagueId,
         season: incoming.season,
@@ -335,15 +393,16 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
         return null
       })
     )?.slotOrder ?? null
-    if (lotteryLeague && !seatsEveryRoster(lottery, draftRosters)) {
+    const lottery = expansionFirst(lotteryDraw)
+    if (lotteryLeague && !seatsEveryRoster(lottery, activeDraftRosters)) {
       return { ok: false, code: 'ROOKIE_LOTTERY_UNAVAILABLE', message: 'The weighted rookie lottery could not seat every team. Check the lottery settings and standings, then retry.' }
     }
-    if (seatsEveryRoster(lottery, draftRosters)) {
+    if (seatsEveryRoster(lottery, activeDraftRosters)) {
       slotOrder = lottery
       orderSource = 'lottery'
     } else {
-      const live = await resolveLiveRookieDraftSlots(leagueId).catch(() => null)
-      if (seatsEveryRoster(live, draftRosters)) {
+      const live = expansionFirst(await resolveLiveRookieDraftSlots(leagueId).catch(() => null))
+      if (seatsEveryRoster(live, activeDraftRosters)) {
         slotOrder = live
         orderSource = 'live_rookie_order'
       }
@@ -364,10 +423,18 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
     if (!slotOrder && outgoingId && method) {
       const standings = await prisma.redraftRoster.findMany({
         where: { leagueId, seasonId: outgoingId },
-        select: { id: true, ownerId: true, ownerName: true, teamName: true, wins: true, losses: true, ties: true, pointsFor: true },
+        select: { id: true, ownerId: true, ownerName: true, teamName: true, wins: true, losses: true, ties: true, pointsFor: true, playoffSeed: true },
       })
-      const finalists = await championAndRunnerUp(outgoingId)
-      const order = rookieOrderFromStandings(standings, { method, ...finalists })
+      // The engine's order — the one the settings preview shows: playoff teams by finish, true Max PF
+      // where the league has it. The simple standings sort only when the engine cannot seat the draft.
+      const fromEngine =
+        method === 'weighted_lottery'
+          ? null
+          : await engineRookieOrderForNextDraft({ leagueId, method, seasonTeamIds: standings.map((r) => r.id) }).catch((error) => {
+              console.warn('[next-draft] rookie order engine unavailable', { leagueId, error: String(error) })
+              return null
+            })
+      const order = fromEngine ?? rookieOrderFromStandings(standings, { method, ...(await championAndRunnerUp(outgoingId)) })
       const byId = new Map(standings.map((r) => [r.id, r]))
       const entries = order.map((id, i) => {
         const row = byId.get(id)!
@@ -378,15 +445,24 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
         }
       })
       if (entries.length > 0 && entries.every((e) => e.rosterId)) {
-        slotOrder = entries as SlotOrderEntry[]
+        slotOrder = expansionFirst(entries as SlotOrderEntry[])
         orderSource = 'standings'
       }
     }
   }
-  if (!slotOrder) slotOrder = await buildSlotOrderForLeague(leagueId)
-  if (combined && !seatsEveryRoster(slotOrder, draftRosters)) {
+  if (!slotOrder) {
+    const built = await buildSlotOrderForLeague(leagueId)
+    slotOrder = expansionFirst(built) ?? built
+  }
+  if (combined && !seatsEveryRoster(slotOrder, activeDraftRosters)) {
     return { ok: false, code: 'COMBINED_DRAFT_PICKS_UNRESOLVED', message: 'Seat every team before opening the combined annual draft.' }
   }
+  // A removed team's ghost slot, where another team holds one of its picks this season (see above).
+  const ghostPlan = kind === 'rookie' && removedTeams.size
+    ? await ghostSlotsForDraft(prisma, { leagueId, settings: leagueSettings, season: incoming.season })
+    : null
+  if (ghostPlan) slotOrder = withGhostSlots(slotOrder, ghostPlan.ghosts, ghostPlan.heldBy)
+  const ghostRosterIds = slotOrder.filter((e) => removedTeams.has(e.rosterId)).map((e) => e.rosterId)
   const teamCount = slotOrder.length || previous.teamCount
 
   // Locked keepers go on the board in the round they cost.
@@ -460,7 +536,9 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
           rounds,
           teamCount,
           thirdRoundReversal,
+          reversalRound,
           timerSeconds: previous.timerSeconds,
+          timerRules: previous.timerRules != null ? (previous.timerRules as Prisma.InputJsonValue) : undefined,
           aiAutoPick: previous.aiAutoPick,
           cpuAutoPick: previous.cpuAutoPick,
           alphabeticalSort: previous.alphabeticalSort,
@@ -490,6 +568,10 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
         if (rows.some(row => row.status === 'forfeited' || (row.currentOwnerId !== row.originalRosterId && (row.round > rounds || !seated.has(row.originalRosterId) || !seated.has(row.currentOwnerId))))) {
           throw new RookieAuctionPickError('Resolve forfeited, unseated, or out-of-range rookie picks before creating this auction.')
         }
+      }
+      // A ghost slot's rounds nobody else holds are forfeited, so the draft skips them.
+      if (native && ghostRosterIds.length) {
+        await forfeitGhostRounds(tx, { leagueId, season: incoming.season, rounds, ghostRosterIds, removedRosterIds: removedTeams })
       }
       // Only a native league's rows are in Roster.id space; an import's are provider team ids.
       const tradedPicks = native
@@ -560,6 +642,18 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
       afterState: { lifecycleState: 'pre_draft', kind, season: incoming.season, rounds, orderSource },
     }).catch(() => null)
 
+    // Every keeper league: the locked keepers are re-placed on the new board under the league's own
+    // rules (same-round direction, traded picks, flags; an auction's keepers and prices) —
+    // lib/keeper/keeperAutoBoard.ts. A keeper window that is STILL OPEN has nothing locked yet: this
+    // places nothing, and the same placement runs when the window locks (lib/keeper/selectionEngine.ts),
+    // so a draft created early still ends up with every keeper on the board and his pick used.
+    let keepersPlaced = keeperSelections.length
+    if (kind === 'standard') {
+      const { autoPlaceKeepersIfEnabled } = await import('@/lib/keeper/keeperAutoBoard')
+      const auto = await autoPlaceKeepersIfEnabled(leagueId, { seasonId: incoming.id })
+      if (auto?.ok) keepersPlaced = auto.summary.placed
+    }
+
     return {
       ok: true,
       sessionId: created.id,
@@ -568,7 +662,7 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
       season: incoming.season,
       rounds,
       orderSource,
-      keepersPlaced: keeperSelections.length,
+      keepersPlaced,
       playersCarried,
       tradedPicksApplied: created.tradedPicksApplied,
     }

@@ -193,6 +193,7 @@ type SessionRow = {
   rounds: number
   teamCount: number
   thirdRoundReversal: boolean
+  reversalRound?: number | null
   currentRoundNum: number
   timerSeconds: number | null
   timerEndAt: Date | null
@@ -294,6 +295,7 @@ export async function buildDraftContext(
         rounds: true,
         teamCount: true,
         thirdRoundReversal: true,
+        reversalRound: true,
         currentRoundNum: true,
         timerSeconds: true,
         timerEndAt: true,
@@ -480,7 +482,7 @@ export async function buildDraftContext(
       session.draftType as DraftType,
       session.thirdRoundReversal,
       slotOrder,
-      totalPicks,
+      totalPicks, session.reversalRound ?? null
     )
     if (upcoming.length > 0) {
       const [onClock, ...onDeck] = upcoming
@@ -524,7 +526,7 @@ export async function buildDraftContext(
       slot: mine.slot,
       teamCount: session.teamCount,
       draftType: session.draftType,
-      thirdRoundReversal: session.thirdRoundReversal,
+      thirdRoundReversal: session.thirdRoundReversal, reversalRound: session?.reversalRound ?? null,
     })
     if (theirNext != null) {
       lines.push(

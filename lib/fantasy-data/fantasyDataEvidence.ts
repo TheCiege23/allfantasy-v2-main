@@ -105,10 +105,12 @@ async function getAdpEvidence(sport: string) {
       orderBy: { createdAt: "desc" },
       select: { createdAt: true, source: true, format: true },
     }).catch(() => null)
-    const formats = await (prisma as any).adpDataRecord.findMany({
+    // groupBy, not findMany({ distinct }): Prisma applies `distinct` and `take` in Node after reading
+    // every row, so the old form pulled the whole sport's ADP table to name ten formats (2026-12-02).
+    const formats = await (prisma as any).adpDataRecord.groupBy({
+      by: ["format"],
       where: { sport },
-      select: { format: true },
-      distinct: ["format"],
+      orderBy: { format: "asc" },
       take: 10,
     }).catch(() => []) as Array<{ format: string }>
     return {

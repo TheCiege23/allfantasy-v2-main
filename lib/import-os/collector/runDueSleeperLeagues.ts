@@ -80,8 +80,11 @@ export interface RunDueInput {
    * ⚠ PER PROVIDER, NOT IN TOTAL — see the fairness note in this file's header. With six
    * providers and a limit of 25, a tick considers at most 150 leagues, and no provider can be
    * crowded out by another's volume.
+   *
+   * A function receives one provider's league count and returns that provider's cap, so the
+   * slice can grow with the portfolio (`fullLaneSliceSize`).
    */
-  limit?: number
+  limit?: number | ((eligible: number) => number)
   /** Bounded parallelism across leagues. Default 4. */
   concurrency?: number
   reconcileRemovals?: boolean
@@ -124,7 +127,18 @@ export async function runDueLeagues(input?: RunDueInput): Promise<RunDueResult> 
     const perProvider = await Promise.all(
       providers.map((provider) => enumerateConnectedLeagues([provider], input?.limit)),
     )
-    connections = perProvider.flat()
+    /*
+     * INTERLEAVED, NOT CONCATENATED, because a tick with a start budget can run out of time.
+     * Concatenated, a large Sleeper slice would spend the budget before any other provider got a
+     * slot. Same reasoning as the active lane (./activeSyncLane).
+     */
+    connections = []
+    const longest = Math.max(0, ...perProvider.map((list) => list.length))
+    for (let i = 0; i < longest; i += 1) {
+      for (const list of perProvider) {
+        if (i < list.length) connections.push(list[i])
+      }
+    }
   }
 
   const byProvider: Record<string, number> = {}

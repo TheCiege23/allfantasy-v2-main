@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import { FindLeagueHero } from "@/components/find-league/FindLeagueHero"
 import { FindLeagueClient } from "./FindLeagueClient"
+import { OpenChoppedLeagues } from "@/components/public-quick-join/OpenChoppedLeagues"
 
 export const dynamic = "force-dynamic"
 
@@ -24,6 +25,10 @@ export default function FindLeaguePage() {
       <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
         {/* The board's header: eyebrow, title and intro, translated (2026-11-05). */}
         <FindLeagueHero />
+        {/* Quick join: free public chopped leagues that fill and start by themselves. */}
+        <div className="mb-6">
+          <OpenChoppedLeagues />
+        </div>
         <FindLeagueClient />
       </div>
     </div>

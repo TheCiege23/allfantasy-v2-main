@@ -52,7 +52,8 @@ describe('redraft Trade Center rebuild — stepped flow contract', () => {
   })
 
   it('settles accepted trades for real (players + FAAB) on the accept path', () => {
-    expect(settlementSrc).toContain('redraftRosterPlayer.updateMany')
+    // A traded player's sender row is closed and a receiver row opened (transferNbaSurvivorRosterPlayer).
+    expect(settlementSrc).toContain('transferNbaSurvivorRosterPlayer')
     expect(settlementSrc).toContain('faabBalance')
     // The route settles through the shared finalizer (also used by the review-window sweep).
     expect(voteRouteSrc).toContain('finalizeRedraftTrade')

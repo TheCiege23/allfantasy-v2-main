@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation'
 import { getRequestNonce } from '@/lib/security/requestNonce'
 import DraftRoomFixtureHarnessClient from './DraftRoomFixtureHarnessClient'
-import { FIXTURE_LEAGUE_ID, fixtureApiResponses } from './fixtures'
+import { FIXTURE_LEAGUE_ID, fixtureApiResponses, fixtureSportFrom } from './fixtures'
 
 /**
  * DB-free render of the REAL live draft room (`DraftBoard kind="live"` → `DraftRoomPageClient`), a
@@ -21,7 +21,17 @@ export default async function DraftRoomFixturePage(props?: {
 }) {
   if (process.env.NODE_ENV === 'production') notFound()
   const params = (await props?.searchParams) ?? {}
-  const fx = fixtureApiResponses(Date.now(), { longClock: params.clock === 'long' })
+  const auction = params.draft === 'auction'
+  const linear = params.draft === 'linear'
+  // `?rr=3` / `?rr=7`: a snake with that reversal round (step 4b).
+  const rrNum = Number(params.rr)
+  const reversalRound = !linear && Number.isInteger(rrNum) && rrNum >= 2 ? rrNum : null
+  // `?mode=offline|auto` runs the same league offline or as an auto draft; `?commish=1` views it as the commissioner.
+  const mode = params.mode === 'offline' || params.mode === 'auto' ? params.mode : 'live'
+  const commish = params.commish === '1'
+  // `?sport=nba` (any of the 7): the same draft in that sport, on its default roster.
+  const sport = fixtureSportFrom(params.sport)
+  const fx = fixtureApiResponses(Date.now(), { longClock: params.clock === 'long', auction, linear, reversalRound, mode, sport })
   // Under the nonce CSP an inline script without this request's nonce is refused.
   const nonce = await getRequestNonce()
   // An inline <script>, not a client effect: it must replace fetch before the room's own wrappers run.
@@ -48,7 +58,7 @@ export default async function DraftRoomFixturePage(props?: {
   return (
     <>
       <script nonce={nonce} dangerouslySetInnerHTML={{ __html: code }} />
-      <DraftRoomFixtureHarnessClient initialSnapshot={fx.snapshot} poolCount={(fx.league['draft/pool'] as { count: number }).count} />
+      <DraftRoomFixtureHarnessClient sport={sport} auction={auction} linear={linear} isCommissioner={commish} initialSnapshot={fx.snapshot} poolCount={(fx.league['draft/pool'] as { count: number }).count} />
     </>
   )
 }

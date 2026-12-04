@@ -7,10 +7,13 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { assertLeagueMember } from '@/lib/league/league-access'
+import { isChimmyHelperOnForLeague } from '@/lib/league/chimmyHelperSwitches'
 import { getRosterPlayerIds } from '@/lib/waiver-wire/roster-utils'
 import { listProposablePicks } from '@/lib/league-trade-engine/tradeValidationService'
 import { resolveSleeperRosterPlayers } from '@/lib/player-identity/resolveSleeperRosterPlayers'
 import { resolveProviderRosterPlayers } from '@/lib/player-identity/resolveProviderRosterPlayers'
+import { resolveNativeRosterPlayers } from '@/lib/player-identity/resolveNativeRosterPlayers'
+import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { byeForTeam, resolveTeamByeWeeks } from '@/lib/schedule/teamByeWeeks'
 import { getFantasyCalcValuesDbFirst, readFantasyCalcValuesFromDb } from '@/lib/fantasycalc-db'
 import { fantasyCalcSettingsForChart, LARGE_LEAGUE_PICK_THRESHOLD } from '@/lib/fantasycalc-profile-capture'
@@ -19,6 +22,7 @@ import { priceLeagueTradePick } from '@/lib/trade-value-console/leagueTradePrici
 import { pickPreviewKey, type TradePickPreviewBook } from '@/lib/trade-value-console/pickPreview'
 import { loadLeaguePlayerMetrics } from '@/lib/af-projections/leaguePlayerMetrics'
 import { resolvePlayerStock, type StockDirection } from '@/lib/trade-intel/playerStock'
+import { resolvePlayerForm } from '@/lib/trade-intel/playerForm'
 import { rankTradePartners, type PartnerRanking } from '@/lib/trade-intel/partnerRanking'
 import { gradePartnerSuggestions } from '@/lib/trade-intel/partnerSuggestionGrades'
 import { gradeRebuildPackages, loadRebuildPlan } from '@/lib/trade-intel/rebuildPlanLoader'
@@ -39,9 +43,10 @@ import { loadImportedFuturePicks, type RosterFuturePick } from '@/lib/league-tra
 import { inventoryPickId, roundOrdinal, type InventoryPick } from '@/lib/league-trade-engine/futurePickInventory'
 import { isNativeFuturePickLeague, loadNativeFuturePicks } from '@/lib/league-trade-engine/nativeFuturePicks'
 import { isDraftPickTradingAllowed } from '@/lib/league-trade-engine/tradeSettingsResolver'
+import { isCurrentDraftPickLeague } from '@/lib/league/keeper-policy'
+import { isDynastyFamilyLeague } from '@/lib/redraft/offseason/dynastyFamily'
 import {
-  FUTURE_PICKS_REDRAFT_REASON,
-  isRedraftPickLeague,
+  futurePicksReasonFor,
   loadRedraftPickBook,
   type RedraftDraftPick,
 } from '@/lib/league-trade-engine/redraftDraftPicks'
@@ -108,6 +113,13 @@ export type TradeableRosterPlayer = {
   stock?: StockDirection | null
   /** The 30-day delta itself, so the arrow can carry a number rather than only a colour. */
   stockDelta?: number | null
+  /**
+   * What `stock` measures. `market` (NFL): 30-day market value. `form` (NBA, NHL, MLB, owner 2026-11-30): his recent
+   * games against his earlier games this season, under this league's scoring — then `stockForm` carries the rates
+   * and `stockDelta` is null. Absent on an older server's response; read as `market`.
+   */
+  stockBasis?: 'market' | 'form'
+  stockForm?: { recentPerGame: number; earlierPerGame: number; games: number } | null
   /**
    * AF value in the league board’s units, or null when the player is not on the
    * board.
@@ -470,7 +482,13 @@ export async function GET(
    * A REDRAFT league trades only its current draft's picks (`redraftDraftPicks.ts`): the picker lists
    * every unmade pick in this season's draft for both sides, and no future pick at all.
    */
-  const redraftLeague = Boolean(league) && isRedraftPickLeague({ leagueType: league?.leagueType, isDynasty: league?.isDynasty })
+  const redraftLeague = Boolean(league) && isCurrentDraftPickLeague({ leagueType: league?.leagueType, isDynasty: league?.isDynasty })
+  /*
+   * A KEEPER league trades the same way (lib/league/keeper-policy.ts). A dynasty-family league keeps its
+   * future inventory and ALSO lists its open draft's picks from the same book: once a rookie or startup
+   * draft exists, its picks have left the future inventory, and they trade from the day it is created.
+   */
+  const listsOpenDraftPicks = redraftLeague || (Boolean(league) && isDynastyFamilyLeague({ leagueType: league?.leagueType, isDynasty: league?.isDynasty }))
   const [accounts, byeByTeam, importedPicks, nativePicks, resolvedForLeague, probabilityByTeam, redraftBook] = await Promise.all([
     prisma.appUser
       .findMany({
@@ -519,9 +537,13 @@ export async function GET(
       : Promise.resolve(null),
     platform === 'sleeper'
       ? resolveSleeperRosterPlayers(allRosterPlayerIds, String(league?.sport ?? 'NFL'))
-      : resolveProviderRosterPlayers(platform, allRosterPlayerIds, String(league?.sport ?? 'NFL')),
+      // A native league (`manual`) has no provider column: its ids are Sleeper ids in NFL and our
+      // player table's ids elsewhere (lib/player-identity/resolveNativeRosterPlayers.ts).
+      : isNativePlatform(platform)
+        ? resolveNativeRosterPlayers(allRosterPlayerIds, String(league?.sport ?? 'NFL'))
+        : resolveProviderRosterPlayers(platform, allRosterPlayerIds, String(league?.sport ?? 'NFL')),
     loadPlayoffProbabilities(leagueId, currentSeason, proposalMode),
-    league && redraftLeague && isDraftPickTradingAllowed(league)
+    league && listsOpenDraftPicks && isDraftPickTradingAllowed(league)
       ? loadRedraftPickBook(leagueId, undefined, league).catch(() => null)
       : Promise.resolve(null),
   ])
@@ -736,7 +758,7 @@ export async function GET(
         loadLeagueTradeHistory({
           leagueId,
           viewerRosterId: viewerTeamRosterId,
-          isNative: resolveWriteAuthority(league?.platform) === 'NATIVE',
+          isNative: resolveWriteAuthority({ platform: league?.platform, settings: league?.settings ?? null }) === 'NATIVE',
           teams: result.flatMap((r) =>
             r.teamExternalId ? [{ externalId: r.teamExternalId, rosterId: r.rosterId }] : [],
           ),
@@ -746,8 +768,12 @@ export async function GET(
 
   const rosterIds = [...new Set(result.flatMap((r) => r.players.map((p) => p.id)).filter(Boolean))]
   const stockIds = league?.sport === 'NFL' && platform === 'sleeper' ? rosterIds.filter(id => resolvedForLeague.has(id)) : []
-  const [stock, metrics, loadedMarketRows] = await Promise.all([
+  const [stock, form, metrics, loadedMarketRows] = await Promise.all([
     stockIds.length ? resolvePlayerStock(stockIds, { format: valueBook.format, qbFormat: valueBook.qbFormat }).catch(() => new Map()) : new Map(),
+    // Outside the NFL the arrow is recent FORM under this league's scoring (no market history exists there).
+    league?.sport !== 'NFL' && rosterIds.length
+      ? resolvePlayerForm({ sport: String(league?.sport ?? ''), platform, settings: league?.settings ?? null, rosterIds }).catch(() => new Map())
+      : new Map(),
     rosterIds.length ? readAfIntelligenceAccess(userId).then((a) => loadLeaguePlayerMetrics({ leagueId, rosterIds, limit: rosterIds.length, afIntelligence: a.unlocked })).catch(() => null) : null,
     league?.sport === 'NFL' ? (largeLeagueRookiePicks
       ? readFantasyCalcValuesFromDb(chartSettings, { allowStale: false }).then(row => row.players)
@@ -816,6 +842,15 @@ export async function GET(
       if (trend) {
         player.stock = trend.direction
         player.stockDelta = trend.trend30d
+        player.stockBasis = 'market'
+      } else {
+        const f = form.get(player.id)
+        if (f) {
+          player.stock = f.direction
+          player.stockDelta = null
+          player.stockBasis = 'form'
+          player.stockForm = { recentPerGame: f.recentPerGame, earlierPerGame: f.earlierPerGame, games: f.recentGames }
+        }
       }
       const row = metricByRosterId.get(player.id)
       const quote = resolvedForLeague.has(player.id) ? metrics?.rosterTradeQuotes?.[player.id] : undefined
@@ -1060,6 +1095,13 @@ export async function GET(
    * (`tradeDepth` itself was resolved in wave one.)
    */
   const depthOpen = tradeDepth.unlocked
+  /*
+   * The commissioner's "trade advice" switch (lib/league/chimmyHelperSwitches.ts). Off withholds
+   * Chimmy's partners, packages and plan, the same way a locked depth does. The rosters, the builder
+   * and the grade on a deal the manager composes (`/trades/grade-preview`) are league features and stay.
+   */
+  const chimmyTradeHelp = await isChimmyHelperOnForLeague(leagueId, 'trade')
+  const adviceOpen = depthOpen && chimmyTradeHelp
 
   /*
    * 🛑 THE GRADE ON THE COMPOSER'S PACKAGES (2026-09-28, lib/league-trade-engine/proposalPackageGrades.ts).
@@ -1068,7 +1110,7 @@ export async function GET(
    * with the inputs the builder would send. Only when the suggestions are actually sent (`depthOpen`),
    * bounded to GRADED_COMPOSER_PACKAGES, and failure-contained: no grader, no letters, same response.
    */
-  if (depthOpen && suggestions.length > 0) {
+  if (adviceOpen && suggestions.length > 0) {
     try {
       const grader = await leagueGrader()
       await gradeProposalPackages({
@@ -1086,12 +1128,14 @@ export async function GET(
     rosters: result,
     viewerRosterId: viewerRosterId?.id ?? null,
     viewerTeamRosterId,
-    partnerRanking: depthOpen ? partnerRanking : null,
+    partnerRanking: adviceOpen ? partnerRanking : null,
     // The plan when the viewer has AF Pro; otherwise only that one exists, so the screen can say so.
-    rebuildPlan: depthOpen ? rebuildPlan : null,
-    rebuildPlanLocked: !depthOpen && rebuildPlan != null,
-    suggestions: depthOpen ? suggestions : [],
-    multiTeamSuggestions: depthOpen ? multiTeamSuggestions : [],
+    rebuildPlan: adviceOpen ? rebuildPlan : null,
+    rebuildPlanLocked: chimmyTradeHelp && !depthOpen && rebuildPlan != null,
+    suggestions: adviceOpen ? suggestions : [],
+    multiTeamSuggestions: adviceOpen ? multiTeamSuggestions : [],
+    /** False when the commissioner turned Chimmy's trade advice off; the composer says so in one line. */
+    chimmyTradeHelp,
     depth: tradeDepth,
     tradeContext: {
       valueBook: describeValueBook(valueBook),
@@ -1124,7 +1168,7 @@ export async function GET(
           mode: 'redraft_current_draft' as const,
           season: redraftBook?.season ?? currentSeason,
           futurePicksAllowed: false,
-          futurePicksReason: FUTURE_PICKS_REDRAFT_REASON,
+          futurePicksReason: futurePicksReasonFor({ leagueType: league?.leagueType }),
           draftClosedReason:
             league && !isDraftPickTradingAllowed(league)
               ? 'Draft pick trading is turned off in this league’s settings.'

@@ -3,7 +3,8 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   LeagueSettingsHubView,
-  leagueOptionLinks,
+  leagueRuleLinks,
+  leagueRulesTitle,
   showsCommissionerHub,
   type HubCallbacks,
   type HubViewData,
@@ -54,7 +55,8 @@ function cb(): HubCallbacks {
   }
 }
 
-const tabNames = () => screen.getAllByRole('tab').map((t) => t.textContent)
+// The tab's name is its aria-label: it carries a long label and a phone one (2026-11-28).
+const tabNames = () => screen.getAllByRole('tab').map((t) => t.getAttribute('aria-label'))
 
 describe('who gets the Commissioner Hub tab', () => {
   it('a commissioner of an AllFantasy league, between Members and Record Book', () => {
@@ -79,7 +81,9 @@ describe('Needs you', () => {
     render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} initialTab="hub" />)
     expect(screen.getByText('Needs you · 3')).toBeTruthy()
     const rows = screen.getAllByTestId('hub-task')
-    expect(rows.map((r) => within(r).getAllByText(/./)[0]?.textContent)).toEqual(['Trade waiting on your review', 'Empty starting slot'])
+    expect(rows.map((r) => r.querySelector('.af-lsh-task-title')?.textContent)).toEqual(['Trade waiting on your review', 'Empty starting slot'])
+    // Each card says how urgent it is in words, not only with a coloured dot.
+    expect(rows.map((r) => r.querySelector('.af-lsh-task-tag')?.textContent)).toEqual(['Urgent', 'Soon'])
     expect(within(rows[0]!).getByRole('link', { name: 'Review' }).getAttribute('href')).toBe('/x/a')
     fireEvent.click(screen.getByRole('button', { name: 'Show 1 more' }))
     expect(screen.getAllByTestId('hub-task')).toHaveLength(3)
@@ -95,13 +99,19 @@ describe('Needs you', () => {
 })
 
 describe('the cards open the editors that already exist', () => {
+  // Lineups and the schedule are edited in place now, in Member Settings and Schedule and Line-ups (2026-12-02, one
+  // layout), so their rows are not listed again in the AllFantasy card.
+  it('lineups and the schedule are edited in place, not behind a row', () => {
+    render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} initialTab="hub" />)
+    expect(document.getElementById('af-lsh-members')).toBeTruthy()
+    expect(screen.getByTestId('hub-schedule-tools')).toBeTruthy()
+    expect(screen.queryByTestId('hub-edit-lineups')).toBeNull()
+    expect(screen.queryByTestId('hub-edit-schedule')).toBeNull()
+  })
+
   it.each([
-    ['hub-edit-lineups', 'commissioner-tools:edit-lineups'],
     ['hub-lock-roster', 'commissioner-tools:lock-roster'],
     ['hub-member-settings', 'commissioner-tools:member-settings'],
-    ['hub-co-commissioners', 'commissioner-tools:update-commissioners'],
-    ['hub-edit-schedule', 'commissioner-tools:edit-schedule'],
-    ['hub-divisions', 'divisions'],
     ['hub-dues', 'dues'],
     ['hub-settings-lock', 'settings-lock'],
     ['hub-league-chimmy', 'ai'],
@@ -145,22 +155,42 @@ describe('the cards open the editors that already exist', () => {
   })
 })
 
-describe('League options follow the league type', () => {
-  const ids = (kind: HubKind) => leagueOptionLinks(kind, 'L 1').map((l) => l.testid)
+describe('League Setup’s rules card follows the league type (2026-12-01)', () => {
+  const ids = (kind: HubKind) => leagueRuleLinks(kind, 'L 1').map((l) => l.testid)
 
-  it('Survivor: idols, and no playoffs', () => {
-    expect(ids('survivor')).toContain('hub-survivor-idols')
-    expect(ids('survivor')).not.toContain('hub-playoffs')
-    expect(leagueOptionLinks('survivor', 'L 1').find((l) => l.testid === 'hub-survivor-idols')?.href).toBe('/survivor/L%201/settings')
+  it('Survivor: divisions and idols, and no playoffs', () => {
+    expect(ids('survivor')).toEqual(['hub-divisions', 'hub-survivor-idols'])
+    // Opens Survivor's rules at the idols, in their card on this page (2026-12-02), instead of leaving it.
+    expect(leagueRuleLinks('survivor', 'L 1').find((l) => l.testid === 'hub-survivor-idols')).toMatchObject({ panel: 'survivor-rules:idols' })
+    expect(leagueRulesTitle(leagueRuleLinks('survivor', 'L1'))).toBe('Divisions & idols')
   })
 
-  it('dynasty, devy and c2c name the rookie order; redraft does not', () => {
-    for (const k of ['dynasty', 'devy', 'c2c'] as HubKind[]) {
-      expect(leagueOptionLinks(k, 'L1').find((l) => l.testid === 'hub-draft')?.label).toBe('Draft and rookie order')
+  it('playoffs where the format has them; the draft and format rules keep their own Setup cards', () => {
+    expect(ids('redraft')).toEqual(['hub-playoffs', 'hub-divisions'])
+    expect(leagueRulesTitle(leagueRuleLinks('redraft', 'L1'))).toBe('Playoffs & divisions')
+    // A Guilly league has no matchups: no playoffs and no divisions, so the card has nothing to list.
+    expect(ids('guillotine')).toEqual([])
+    for (const k of ['redraft', 'dynasty', 'survivor'] as HubKind[]) {
+      expect(ids(k)).not.toContain('hub-draft')
+      expect(ids(k)).not.toContain('hub-format-rules')
     }
-    expect(leagueOptionLinks('redraft', 'L1').find((l) => l.testid === 'hub-draft')?.label).toBe('Draft')
-    expect(ids('redraft')).toContain('hub-playoffs')
-    expect(ids('guillotine')).not.toContain('hub-playoffs')
+  })
+
+  it('League Setup opens Playoffs and Divisions; the Commissioner Hub no longer lists them, or co-commissioners', () => {
+    const c = cb()
+    const { unmount } = render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={c} initialTab="setup" />)
+    fireEvent.click(screen.getByTestId('hub-divisions'))
+    expect(c.onOpenEditor).toHaveBeenCalledWith('divisions')
+    unmount()
+    render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} initialTab="hub" />)
+    for (const id of ['hub-divisions', 'hub-playoffs', 'hub-co-commissioners', 'hub-draft', 'hub-format-rules']) {
+      expect(screen.queryByTestId(id)).toBeNull()
+    }
+  })
+
+  it('a manager gets no rules card: its rows only open editors', () => {
+    render(<LeagueSettingsHubView data={makeData('redraft', false)} cb={cb()} initialTab="setup" />)
+    expect(document.getElementById('af-lsh-leaguerules')).toBeNull()
   })
 })
 
@@ -169,5 +199,54 @@ describe('Spanish', () => {
     expect(hubText('es', 'Needs you · 3')).toBe('Te necesita · 3')
     expect(hubText('es', 'Show 2 more')).toBe('Ver 2 más')
     expect(hubText('es', 'Commissioner Hub')).toBe('Centro del comisionado')
+  })
+})
+
+describe('the hub reads like an app (2026-11-28)', () => {
+  it('each tool is one tappable row with an icon and a chevron, not a sentence beside an "Open" pill', () => {
+    const onOpenEditor = vi.fn()
+    render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={{ ...cb(), onOpenEditor }} initialTab="hub" />)
+    const row = screen.getByTestId('hub-lock-roster')
+    expect(row.tagName).toBe('BUTTON')
+    expect(row.textContent).toContain('Lock a roster')
+    expect(row.querySelector('.af-lsh-nav-icon svg')).toBeTruthy()
+    expect(row.querySelector('.af-lsh-nav-chevron')).toBeTruthy()
+    fireEvent.click(row)
+    expect(onOpenEditor).toHaveBeenCalledWith('commissioner-tools:lock-roster')
+  })
+
+  it('folds a long task detail to two lines with Show more', () => {
+    const long = 'Open Team 4, Open Team 5, Open Team 6 and 10 more have no manager yet. Invite someone, or let AllFantasy set their projected-best lineup every week; it stops the moment a manager saves a lineup.'
+    render(
+      <LeagueSettingsHubView
+        data={makeData('redraft', true, { commissionerTasks: { cards: [{ id: 'x', title: '13 teams have no manager', detail: long, severity: 'info', action: { label: 'Open', href: '/x' } }], overflow: [] } as never })}
+        cb={cb()}
+        initialTab="hub"
+      />,
+    )
+    const detail = document.querySelector('.af-lsh-task-detail') as HTMLElement
+    expect(detail.getAttribute('data-clamped')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
+    expect(detail.getAttribute('data-clamped')).toBeNull()
+  })
+})
+
+describe('league settings on a phone (2026-11-28)', () => {
+  it('each tab carries a short phone label, and keeps its full name for readers', () => {
+    render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} />)
+    const hub = screen.getByRole('tab', { name: 'Commissioner Hub' })
+    expect(hub.querySelector('.af-lsh-tab-short')?.textContent).toBe('Commish')
+    expect(hub.querySelector('.af-lsh-tab-long')?.textContent).toBe('Commissioner Hub')
+  })
+
+  it('the /core "All settings" link is the last row of the page, not a button beside the tabs', () => {
+    const onOpen = vi.fn()
+    render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} advanced={{ label: 'All settings', onOpen }} />)
+    const adv = screen.getByTestId('league-settings-hub-advanced')
+    expect(adv.closest('.af-lsh-tabbar')).toBeNull()
+    const stack = document.querySelector('.af-lsh-stack')!
+    expect(stack.lastElementChild?.contains(adv)).toBe(true)
+    fireEvent.click(adv)
+    expect(onOpen).toHaveBeenCalledTimes(1)
   })
 })

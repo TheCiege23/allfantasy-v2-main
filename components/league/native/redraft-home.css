@@ -178,4 +178,6 @@
   .rdh-draftboard-facts{grid-template-columns:repeat(2,minmax(0,1fr))}
   .rdh-draftboard-facts>div:last-child:nth-child(odd){grid-column:1/-1}
   .rdh-actions>.nl-button{flex:1}
+  /* Three buttons for a commissioner (Mock drafts, Set time, Draft room): the room goes first, full width. */
+  .rdh-actions>.nl-button.nl-primary{order:-1;flex:1 1 100%}
 }

@@ -101,7 +101,7 @@ function data(kind: HubKind, sport: string, canEdit = true): HubViewData {
 
 /** Every text node, aria-label, placeholder and title the hub put on screen, after clicking through all tabs. */
 function screenText(d: HubViewData): string[] {
-  const { container, getByTestId } = render(<LeagueSettingsHubView data={d} cb={cb()} advanced={{ label: 'Advanced settings', onOpen: () => {} }} />)
+  const { container, getByTestId } = render(<LeagueSettingsHubView data={d} cb={cb()} advanced={{ label: 'All settings', onOpen: () => {} }} />)
   const seen: string[] = []
   const collect = () => {
     const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT)

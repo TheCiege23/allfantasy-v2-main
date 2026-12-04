@@ -8,7 +8,6 @@ import type { UserLeague, UserLeagueTeam } from '@/app/dashboard/types'
 import { CommissionerSetupChecklist } from '@/components/league/CommissionerSetupChecklist'
 import { GuillotineAutopilotCard } from '@/components/guillotine/GuillotineAutopilotCard'
 import { LeagueActivityFeedCard } from '@/components/league/native/LeagueActivityFeedCard'
-import { LeagueHealthPanel } from '@/components/league/native/LeagueHealthPanel'
 import { LeagueSeatTracker } from '@/components/league/native/LeagueSeatTracker'
 import { LeagueStakesCard, stakesFormatFor } from '@/components/league/native/LeagueStakesCard'
 import { LeagueYourWeekStrip } from '@/components/league/native/LeagueYourWeekStrip'
@@ -118,8 +117,10 @@ export function NativeLeagueHome({ league, teams, userTeamId, isCommissioner, dr
   const supplementalEligible = isLeagueEligibleForDispersalDraft({ isDynasty: Boolean(league.isDynasty), leagueType: league.leagueType ?? null, leagueVariant: league.leagueVariant ?? null })
   const supplementalTile = supplementalEligible
     ? isCommissioner
-      ? <Link href={`/league/${encodeURIComponent(league.id)}/dispersal-draft/setup`} data-testid="native-home-supplemental"><h3>Supplemental draft</h3><p>Late joiners and dispersal pools. Commissioner-run.</p></Link>
-      : <div data-testid="native-home-supplemental"><h3>Supplemental draft</h3><p>Late joiners and dispersal pools. Your commissioner runs it.</p></div>
+      // It opens the DISPERSAL draft, so it says so (2026-11-30): it was labelled "Supplemental draft",
+      // which did not exist. An orphaned team's players, picks and FAAB, drafted by the other teams.
+      ? <><Link href={`/league/${encodeURIComponent(league.id)}/supplemental-draft/setup`} data-testid="native-home-supplemental"><h3>Supplemental draft</h3><p>An extra draft from free agents — rookies and prospects by default. Commissioner-run.</p></Link><Link href={`/league/${encodeURIComponent(league.id)}/dispersal-draft/setup`} data-testid="native-home-dispersal"><h3>Dispersal draft</h3><p>An orphaned team’s players and picks, drafted by the other teams.</p></Link></>
+      : <div data-testid="native-home-supplemental"><h3>Supplemental &amp; dispersal drafts</h3><p>Extra drafts from free agents or an orphaned team. Your commissioner runs them.</p></div>
     : isCommissioner
       ? <button type="button" onClick={() => onOpenSettings('draft')}><h3>Draft settings</h3><p>Order, clock, and manager readiness.</p></button>
       : null
@@ -160,7 +161,7 @@ export function NativeLeagueHome({ league, teams, userTeamId, isCommissioner, dr
       <LeagueSection id="format">{stakesFormat === 'guillotine' && <GuillotineAutopilotCard leagueId={league.id} sport={String(league.sport)} isCommissioner={isCommissioner} onOpenSettings={onOpenSettings} onSelectTab={onSelectTab} />}</LeagueSection>
       <LeagueSection id="managers">{showSeats && <LeagueSeatTracker teams={teams} teamCount={league.teamCount} userTeamId={userTeamId} leagueName={league.name} inviteCode={inviteCode} canInvite={isCommissioner} onOpenInviteSettings={() => onOpenSettings('invite')} />}</LeagueSection>
       <LeagueSection id="commissioner">{hosted && isCommissioner && predraft && <CommissionerSetupChecklist leagueId={league.id} settingsOpen={settingsOpen} onOpenSettings={onOpenSettings} />}</LeagueSection>
-      <LeagueSection id="commissioner">{hosted && isCommissioner && !predraft && <LeagueHealthPanel leagueId={league.id} claimedSeats={teams.filter(row => row.claimedByUserId).length} teamCount={league.teamCount} onOpenSettings={onOpenSettings} onSelectTab={onSelectTab} />}</LeagueSection>
+      {/* League health lives on the Settings hub's Commissioner Hub (hub/LeagueHealthCard) since 2026-12-02. */}
       <LeagueSection id="format">{hosted && survivor && <section className="nl-card"><div className="nl-card-label"><span>Survivor season</span><Shield size={16} aria-hidden /></div><h2>Outwit. Outplay. Outlast.</h2>{plan && <p>Full season · Weeks {plan.startWeek}–{plan.endWeek} · {describeEliminationSchedule(plan.eliminationWeeks)} · Final 3 in week {plan.finaleWeek}. Opening and non-elimination periods keep your season paced through the final week.</p>}<p>Your league’s saved rules govern tribes, challenges, private votes, elimination, and the finale.</p>{plan && <p>{survivorRules?.tieRule === 'rocks_immediately' ? 'A tied council goes straight to rocks: a recorded random draw among the tied managers.' : survivorRules?.tieRule === 'revote_then_season_points' ? 'A tied council opens a two-hour revote for managers outside the tie. Another tie goes to season points; an exact points tie needs a logged host decision.' : survivorRules?.tieRule === 'season_points_only' ? 'A tied council is resolved by season points under this league’s saved rule.' : 'A tied council opens a two-hour revote for managers outside the tie. Another tie goes to rocks: a recorded random draw among the tied managers.'} Chimmy announces the result at the Torch Ceremony.</p>}<div className="nl-actions"><button type="button" className="nl-button" onClick={() => onSelectTab('survivor_challenges')}>Challenges</button><button type="button" className="nl-button" onClick={() => onSelectTab('survivor_tribal')}>Elimination Council</button><button type="button" className="nl-button" onClick={() => onSelectTab('survivor_jury')}>Jury & finale</button></div></section>}</LeagueSection>
       <LeagueSection id="activity"><LeagueActivityFeedCard leagueId={league.id} imported={imported} onOpenChat={hasTab('league_chat') ? () => onSelectTab('league_chat') : undefined} /></LeagueSection>
       {/* The intro overlay promises "replay it from League Home"; this is the only place that could. */}

@@ -2,13 +2,22 @@
 
 import { DraftBoard } from '@/components/draft/DraftBoard'
 import type { DraftSessionSnapshot } from '@/lib/live-draft-engine/types'
-import { FIXTURE_LEAGUE_ID } from './fixtures'
+import { FIXTURE_LEAGUE_ID, type FixtureSport } from './fixtures'
 
 /** Mirrors /drafts/[draftId]'s wrapper for a redraft snake room, with the fixture snapshot. */
 export default function DraftRoomFixtureHarnessClient({
   initialSnapshot,
   poolCount,
+  auction = false,
+  linear = false,
+  isCommissioner = false,
+  sport = 'NFL',
 }: {
+  sport?: FixtureSport
+  auction?: boolean
+  /** `?draft=linear`: the same redraft room (a linear draft routes as snake), every round 1 → N. */
+  linear?: boolean
+  isCommissioner?: boolean
   initialSnapshot: DraftSessionSnapshot
   poolCount: number
 }) {
@@ -21,11 +30,13 @@ export default function DraftRoomFixtureHarnessClient({
         kind="live"
         draftId={FIXTURE_LEAGUE_ID}
         leagueId={FIXTURE_LEAGUE_ID}
-        leagueName="Sample Snake League"
-        sport="NFL"
+        leagueName={auction ? 'Sample Auction League' : linear ? 'Sample Linear League' : 'Sample Snake League'}
+        sport={sport}
         isDynasty={false}
-        isCommissioner={false}
-        presentationVariant="redraft_snake"
+        isCommissioner={isCommissioner}
+        presentationVariant={auction ? 'default' : 'redraft_snake'}
+        draftType={auction ? 'auction' : linear ? 'linear' : 'snake'}
+        leagueType="redraft"
         initialSnapshot={initialSnapshot}
         initialPoolReadiness={{ ready: true, entryCount: poolCount, source: 'db-cache', syncedAt: initialSnapshot.updatedAt }}
       />

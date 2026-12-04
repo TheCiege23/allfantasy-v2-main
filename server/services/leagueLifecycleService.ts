@@ -283,8 +283,36 @@ export function isOffseasonFreeAgencyAllowed(
   return action === 'waiver_claim_submit' && rosterMove === 'free_agent_pickup' && OFFSEASON_FREE_AGENCY_STATES.has(state)
 }
 
-function dynastyContextCanMatter(action: LeagueLifecycleAction, state: LeagueLifecycleState): boolean {
-  return DYNASTY_OFFSEASON_MOVE_ACTIONS.has(action) && (state === 'offseason' || state === 'pre_draft')
+function dynastyContextCanMatter(action: LeagueLifecycleAction, state: LeagueLifecycleState, picksOnly = false): boolean {
+  return (
+    (DYNASTY_OFFSEASON_MOVE_ACTIONS.has(action) && (state === 'offseason' || state === 'pre_draft')) ||
+    (picksOnly && action === 'trade_act' && STARTUP_PICK_TRADE_STATES.has(state))
+  )
+}
+
+/** The phases of a dynasty league's startup: before and during its first draft. */
+const STARTUP_PICK_TRADE_STATES: ReadonlySet<LeagueLifecycleState> = new Set(['setup', 'pre_draft', 'drafting'] as LeagueLifecycleState[])
+
+/**
+ * 🛑 FUTURE PICKS TRADE DURING A DYNASTY STARTUP (owner's decision, 2026-12-02). Nothing could be traded until the
+ * startup draft was over — the table grants no trade in `setup`, `pre_draft` or `drafting`, and the dynasty grant
+ * above covers a YEAR-TWO `pre_draft` only, because before the startup "there are no rosters to trade from". That
+ * is true of players and not of future picks: every team owns its future rookie picks from the day the league is
+ * created, and trading them during the startup is how Sleeper's dynasty startups work (dynasty walkthrough,
+ * 2026-12-01).
+ *
+ * So a trade made only of native future picks (`picksOnly`, decided by the trade engine from the items) is allowed
+ * in those three phases for a dynasty-family league. Anything with a player or FAAB in it still waits for the draft.
+ * The pick inventory already starts the season after the startup (`nativePickHorizonStart`), so no pick the startup
+ * itself uses can be offered.
+ */
+export function isStartupPickTradeAllowed(
+  action: LeagueLifecycleAction,
+  state: LeagueLifecycleState,
+  ctx: LifecycleLeagueContext | null | undefined,
+  picksOnly: boolean | undefined,
+): boolean {
+  return action === 'trade_act' && picksOnly === true && ctx?.dynastyFamily === true && STARTUP_PICK_TRADE_STATES.has(state)
 }
 
 /**
@@ -541,6 +569,8 @@ export async function assertLifecycleActionAllowed(
     rosterMove?: RosterMoveKind
     /** First-come free agency in an opened offseason (`isOffseasonFreeAgencyAllowed`). */
     offseasonFreeAgency?: boolean
+    /** `trade_act` only: the trade is made only of native future picks (`isStartupPickTradeAllowed`). */
+    picksOnly?: boolean
   },
 ): Promise<{ ok: true; postDraftLock?: PostDraftRosterLockStatus } | { ok: false; err: LifecycleGateError }> {
   const row = await loadLeagueForLifecycle(leagueId)
@@ -586,7 +616,7 @@ export async function assertLifecycleActionAllowed(
     }
   }
 
-  const league = dynastyContextCanMatter(action, state)
+  const league = dynastyContextCanMatter(action, state, opts?.picksOnly === true)
     ? await loadLifecycleLeagueContext(leagueId, { ...row, lifecycleState: state })
     : null
   const allowed =
@@ -594,7 +624,9 @@ export async function assertLifecycleActionAllowed(
       commissionerOverride: opts?.commissionerOverride,
       roleIsElevated: elevated,
       league,
-    }) || (opts?.offseasonFreeAgency === true && isOffseasonFreeAgencyAllowed(action, state, opts?.rosterMove))
+    }) ||
+    (opts?.offseasonFreeAgency === true && isOffseasonFreeAgencyAllowed(action, state, opts?.rosterMove)) ||
+    isStartupPickTradeAllowed(action, state, league, opts?.picksOnly)
 
   if (!allowed) {
     return {

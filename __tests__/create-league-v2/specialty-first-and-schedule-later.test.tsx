@@ -52,8 +52,9 @@ describe('specialty formats lead the Basics step', () => {
     render(<LeagueBasicsStep state={state} onChange={vi.fn()} fieldErrors={null} />)
     const all = screen.getAllByRole('button').map((b) => b.getAttribute('data-testid') ?? '').filter((id) => id.startsWith('g30-league-type-'))
     expect(new Set(all).size).toBe(all.length)
-    // NBA: 4 classics + 7 specialties, Survivor Guilly included since 2026-11-10.
-    expect(all).toHaveLength(11)
+    // NBA: 4 classics + 8 specialties, Survivor Guilly included since 2026-11-10 and C2C since 2026-11-24.
+    expect(all).toHaveLength(12)
+    expect(all).toContain('g30-league-type-c2c')
   })
 
   it('choosing a specialty tile selects that format', () => {
@@ -114,12 +115,13 @@ describe('a fresh NBA create starts on Survivor', () => {
     }
   })
 
-  it('a sport without Survivor starts on Guilly, and one without either on Big Brother', () => {
+  it('a sport without Survivor starts on Guilly, which every sport has since 2026-12-02', () => {
     expect(freshCreateLeagueState({ ...DEFAULT_V2_STATE, sport: 'NFL' }).leagueType).toBe('guillotine')
     expect(freshCreateLeagueState({ ...DEFAULT_V2_STATE, sport: 'NHL' }).leagueType).toBe('guillotine')
     expect(freshCreateLeagueState({ ...DEFAULT_V2_STATE, sport: 'MLB' }).leagueType).toBe('guillotine')
-    expect(freshCreateLeagueState({ ...DEFAULT_V2_STATE, sport: 'NCAAB' }).leagueType).toBe('big_brother')
-    expect(freshCreateLeagueState({ ...DEFAULT_V2_STATE, sport: 'SOCCER' }).leagueType).toBe('big_brother')
+    expect(freshCreateLeagueState({ ...DEFAULT_V2_STATE, sport: 'NCAAB' }).leagueType).toBe('guillotine')
+    expect(freshCreateLeagueState({ ...DEFAULT_V2_STATE, sport: 'SOCCER' }).leagueType).toBe('guillotine')
+    expect(freshCreateLeagueState({ ...DEFAULT_V2_STATE, sport: 'NCAAF' }).leagueType).toBe('guillotine')
   })
 })
 

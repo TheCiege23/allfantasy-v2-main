@@ -176,7 +176,15 @@ export function createFootballTradeFormatGrader(league: League, loadCampus = loa
         const lines: TradeGradeLine[] = []
         for (const [i, asset] of assets.entries()) {
           const line = view.lines[i]!
-          if (asset.kind !== 'player') return withheld('Keeper draft picks and FAAB cannot be priced on the keeper option scale.', view.basis)
+          /*
+           * A pick or FAAB (2026-12-02): it carries no keeper cost, so it has no keeper option to add. It keeps
+           * the league value the chart already gave it, the same scale the players' values and their options are on.
+           */
+          if (asset.kind !== 'player') {
+            if (line.leagueValue == null) return withheld('A draft pick or FAAB in this deal has no value on this league’s chart.', view.basis)
+            lines.push(line)
+            continue
+          }
           const id = sleeperId(asset, line, players, league.platform)
           const cost = id ? costs.get(id) : undefined
           const costValue = cost?.eligible === false || cost?.free ? 0
@@ -187,7 +195,8 @@ export function createFootballTradeFormatGrader(league: League, loadCampus = loa
           const premium = cost?.eligible ? Math.max(0, line.marketValue - costValue) * NEXT_SEASON_DISCOUNT : 0
           lines.push({ ...line, leagueValue: line.leagueValue + premium })
         }
-        return withFormatValues(view, lines, 'Current player values plus a one-season keeper option at 85% of positive surplus. Round costs use the middle pick of that round on the league’s full draft chart.')
+        const extras = assets.some((asset) => asset.kind !== 'player') ? ' Draft picks and FAAB count at their value on this league’s chart.' : ''
+        return withFormatValues(view, lines, 'Current player values plus a one-season keeper option at 85% of positive surplus. Round costs use the middle pick of that round on the league’s full draft chart.' + extras)
       }
 
       const active = await (contracts ??= loadContracts(league, season))

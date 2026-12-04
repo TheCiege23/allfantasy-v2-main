@@ -40,12 +40,39 @@ describe('resolveMissingNflPickPlayerId', () => {
   it('fills the id for an NFL pick that has none', async () => {
     expect(await resolveMissingNflPickPlayerId({ sport: 'NFL', playerName: 'Caleb Williams', position: 'QB' }, db)).toBe('11560')
   })
-  it('leaves a pick that already has an id, a skipped pick, and every other sport alone', async () => {
+  it('leaves a pick that already has an id, a skipped pick, and college football alone', async () => {
     db.sportsPlayer.findMany.mockClear()
     expect(await resolveMissingNflPickPlayerId({ sport: 'NFL', playerName: 'Caleb Williams', position: 'QB', playerId: '11560' }, db)).toBeNull()
     expect(await resolveMissingNflPickPlayerId({ sport: 'NFL', playerName: '(Skipped)', position: 'SKIP' }, db)).toBeNull()
-    expect(await resolveMissingNflPickPlayerId({ sport: 'NBA', playerName: 'Caleb Williams', position: 'G' }, db)).toBeNull()
+    // NCAAF's pool mixes CFBD and Rolling Insights ids: no single answer to give.
+    expect(await resolveMissingNflPickPlayerId({ sport: 'NCAAF', playerName: 'Caleb Williams', position: 'QB' }, db)).toBeNull()
     expect(db.sportsPlayer.findMany).not.toHaveBeenCalled()
+  })
+
+  /*
+   * 2026-11-29, production: Jayson Tatum, Anthony Edwards and Jaylen Brown were autopicked without an id in an
+   * NBA redraft league (2026-10-27) and sat on a roster under made-up ids. NBA rosters and stats share Rolling
+   * Insights ids — the registry rows below are production's.
+   */
+  it('fills an NBA pick with the Rolling Insights id, and never the Sleeper or TheSportsDB one', async () => {
+    const nba = { sportsPlayer: { findMany: vi.fn(async (args: any) => {
+      expect(args.where).toMatchObject({ sport: 'NBA', source: 'rolling_insights' })
+      return [{ externalId: '651', name: 'Jayson Tatum', position: 'SF', team: 'Boston Celtics' }]
+    }) } }
+    expect(await resolveMissingNflPickPlayerId({ sport: 'NBA', playerName: 'Jayson Tatum', position: 'SF' }, nba as any)).toBe('651')
+  })
+
+  it.each(['NHL', 'MLB', 'NCAAB', 'SOCCER'])('%s reads its Rolling Insights registry too', async (sport) => {
+    const reader = { sportsPlayer: { findMany: vi.fn(async (args: any) => (args.where.source === 'rolling_insights' && args.where.sport === sport ? [{ externalId: '77', name: 'Some Player', position: 'C', team: 'X' }] : [])) } }
+    expect(await resolveMissingNflPickPlayerId({ sport, playerName: 'Some Player', position: 'C' }, reader as any)).toBe('77')
+  })
+
+  it('two Rolling Insights namesakes at one position resolve to nothing', async () => {
+    const reader = { sportsPlayer: { findMany: vi.fn(async () => [
+      { externalId: '1', name: 'Jalen Johnson', position: 'F', team: 'Atlanta Hawks' },
+      { externalId: '2', name: 'Jalen Johnson', position: 'F', team: 'Duke' },
+    ]) } }
+    expect(await resolveMissingNflPickPlayerId({ sport: 'NCAAB', playerName: 'Jalen Johnson', position: 'F' }, reader as any)).toBeNull()
   })
   it('a failed lookup resolves to nothing', async () => {
     expect(await resolveMissingNflPickPlayerId({ sport: 'NFL', playerName: 'Caleb Williams', position: 'QB' }, { sportsPlayer: { findMany: async () => { throw new Error('down') } } })).toBeNull()

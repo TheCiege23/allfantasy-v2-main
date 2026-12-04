@@ -10,15 +10,24 @@
  * (too_many_routes — see app/api/leagues/join/route.ts). Rules in lib/guillotine/guillotineFirstChopWeek.ts.
  *
  * POST: a chopped manager's "Who's next?" pick (`{ action: 'next_chop_pick', week, rosterId }`,
- * lib/guillotine/nextChopPick.ts). Any member; the store refuses a manager who is still alive.
+ * lib/guillotine/nextChopPick.ts). Any member; the store refuses a manager who is still alive. The second weekly
+ * pick, "Top scorer" (`{ action: 'top_scorer_pick', week, rosterId }`, lib/guillotine/pickem.ts, 2026-12-03), takes
+ * the same body and the same refusals.
  *
  * Commissioner decides (lib/guillotine/commissionerTiebreak.ts): `GET ?view=tiebreak` lists chop ties left to the
  * commissioner, and `POST { action: 'commissioner_tiebreak', key, rosterIds }` picks who goes. Commissioner only.
  *
+ * Hall of Fame (lib/guillotine/hallOfFame.ts): `GET ?view=hall_of_fame` — records across every season. Any member.
+ *
  * Undo a chop (lib/guillotine/chopUndo.ts): `GET ?view=undo` says whether the latest chop can be undone, and
  * `POST { action: 'undo_chop', week, chopInstead? }` undoes it. Commissioner only.
+ *
+ * The chop-night auction (lib/guillotine/chopAuctionRun.ts): `GET ?view=chop_auction` is the auction room's state
+ * (polled; it also moves the clock), and `POST { action: 'chop_auction_bid', playerId, amount, dropPlayerId? }` bids.
+ * Any member may watch; only a manager of a team still alive may bid.
  */
 
+import { readGuillotineMode, wipeoutPeriodIndex, wipesForPeriod } from '@/lib/guillotine/wipeout'
 import { assertCommissionerAccess, canCommissionerAct } from '@/lib/league/commissionerAccess'
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
@@ -31,18 +40,23 @@ import { getGuillotineEscapesForUser } from '@/lib/share/guillotineEscape'
 import { findViewerRosterId, resolveGuillotineCalendarWeek, resolveGuillotineLiveWeek } from '@/lib/guillotine/guillotineCurrentWeek'
 import { updateGuillotineFirstChopWeek } from '@/lib/guillotine/guillotineFirstChopWeek'
 import { buildGuillotineHomeExtras } from '@/lib/league-specialty/guillotineHome'
+import { getGuillotineSportConfig } from '@/lib/guillotine/sportConfig'
 import { readGuillotineAdvanced, saveGuillotineAdvanced } from '@/lib/guillotine/guillotineAdvancedSettings'
 import { readRosterScheduleView, saveRosterSchedule } from '@/lib/guillotine/rosterScheduleSave'
 import { loadLastWordsState, removeLastWords, saveLastWords } from '@/lib/guillotine/lastWordsStore'
 import { MAX_FAAB_AMOUNT, describeSchedule } from '@/lib/guillotine/chopSchedule'
-import { readGuillotineRules, saveGuillotineRules, viewerCanEditPaidGuillotineRules } from '@/lib/guillotine/guillotineRulesSave'
+import { readGuillotineRules, saveGuillotineRules, leagueHasPaidGuillotineRules } from '@/lib/guillotine/guillotineRulesSave'
 import { loadChopPreview } from '@/lib/guillotine/chopPreviewLoad'
-import { loadChopWatch } from '@/lib/guillotine/chopWatchLoad'
+import { readGuillotineBestBall } from '@/lib/guillotine/guillotineBestBall'
+import { loadChopPlan, loadChopWatch } from '@/lib/guillotine/chopWatchLoad'
 import { loadGuillotineField } from '@/lib/guillotine/guillotineField'
 import { loadSurvivalOutlook } from '@/lib/guillotine/survivalOutlookLoad'
-import { loadNextChopPickState, saveNextChopPick } from '@/lib/guillotine/nextChopPickStore'
+import { loadNextChopPickState, saveNextChopPick, saveTopScorerPick } from '@/lib/guillotine/nextChopPickStore'
+import { loadRedemptionView } from '@/lib/guillotine/redemptionLoad'
+import { loadHallOfFame } from '@/lib/guillotine/hallOfFameLoad'
 import { decideCommissionerTiebreak, loadCommissionerTiebreaks } from '@/lib/guillotine/commissionerTiebreakLoad'
 import { loadChopUndoState, undoLatestChop } from '@/lib/guillotine/chopUndoService'
+import { readChopAuctionRule } from '@/lib/guillotine/chopAuction'
 import { guillotineAdvancedSnapshot, guillotineRulesSnapshot } from '@/lib/league-rules-explainer/snapshot'
 import { diffRuleSnapshots } from '@/lib/league-rules-explainer/changeKeys'
 import { publishRuleChangesEvent } from '@/lib/league-rules-explainer/publishRuleChanges'
@@ -51,7 +65,18 @@ import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { providerLabel } from '@/lib/guillotine/importedLeagueGuard'
 import { readPeriodWeeks } from '@/lib/guillotine/eliminationPeriods'
 import { readChopListOrder } from '@/lib/guillotine/chopListOrder'
+import { countAliveTeams, readGuillotineTrades } from '@/lib/guillotine/guillotineTrades'
+import { readFreeAgencyFromWeek } from '@/lib/guillotine/freeAgencyFromWeek'
+import { guillotineByeDayKey } from '@/lib/guillotine/byeDayLoad'
+import { byeDayAwardAt } from '@/lib/guillotine/byeDay'
+import { readChopScoring } from '@/lib/guillotine/rotoChop'
 import { formatRulesLockedResponse, logFormatRulesChange } from '@/lib/league/formatRulesGuard'
+import { loadTonightNeed } from '@/lib/guillotine/tonightNeedLoad'
+import { isDailyLineupScoringEnabled } from '@/lib/redraft/dailyLineups'
+import { resolveGuillotineEndgame } from '@/lib/guillotine/endgameRules'
+import { readFaabOnChop, readFaabOnChopPercent } from '@/lib/guillotine/faabOnChop'
+import { byeDayEnabled } from '@/lib/guillotine/byeDay'
+import { rotoChopCategoryLabels } from '@/lib/guillotine/rotoChop'
 
 export const dynamic = 'force-dynamic'
 
@@ -112,6 +137,25 @@ export async function GET(
     return NextResponse.json(await loadChopUndoState(leagueId))
   }
 
+  // `?view=hall_of_fame`: the league's records across every season (lib/guillotine/hallOfFame.ts). Any member.
+  // Computed at read time from stored rows; reads only.
+  if (req.nextUrl.searchParams?.get('view') === 'hall_of_fame') {
+    try {
+      return NextResponse.json({ hallOfFame: await loadHallOfFame(leagueId) })
+    } catch {
+      return NextResponse.json({ error: 'Hall of Fame not available' }, { status: 500 })
+    }
+  }
+
+  // `?view=chop_auction`: the chop-night auction room (lib/guillotine/chopAuctionRun.ts). Any member; reading it moves
+  // the auction's clock when a lot is due, so the room never waits for the cron.
+  if (req.nextUrl.searchParams?.get('view') === 'chop_auction') {
+    const { loadChopAuctionView } = await import('@/lib/guillotine/chopAuctionRun')
+    const view = await loadChopAuctionView(leagueId, userId)
+    if (!view) return NextResponse.json({ error: 'No chop-night auction in this league yet.' }, { status: 404 })
+    return NextResponse.json(view, { headers: { 'Cache-Control': 'no-store' } })
+  }
+
   // `?view=preview`: the commissioner's chop-week preview (lib/guillotine/chopPreview.ts). AF Commissioner,
   // by the same check as the paid league rules. Reads only — nothing is chopped, moved or posted.
   if (req.nextUrl.searchParams?.get('view') === 'preview') {
@@ -120,11 +164,17 @@ export async function GET(
     } catch {
       return NextResponse.json({ error: 'Only the commissioner can preview the chop.' }, { status: 403 })
     }
-    if (!(await viewerCanEditPaidGuillotineRules(userId))) {
+    if (!(await leagueHasPaidGuillotineRules(leagueId))) {
       return NextResponse.json({ error: 'The chop preview is part of AF Commissioner.', code: 'feature_not_entitled', upgradePath: '/commissioner-upgrade' }, { status: 402 })
     }
     const preview = await loadChopPreview(leagueId)
     return 'error' in preview ? NextResponse.json(preview, { status: 409 }) : NextResponse.json(preview)
+  }
+
+  // `?view=tonight`: "What you need tonight" for the viewer, in a daily-lineup league on a game day
+  // (lib/guillotine/tonightNeed.ts) — the lineup screen's card. `{ tonight: null }` whenever there is nothing to say.
+  if (req.nextUrl.searchParams?.get('view') === 'tonight') {
+    return NextResponse.json({ tonight: await loadTonightNeed(leagueId, userId) })
   }
 
   // No `?week=` means the week being PLAYED: the one after the last settled chop (guillotineLiveWeek).
@@ -138,7 +188,7 @@ export async function GET(
   // `?outlook=1` (the Matchup tab's survival board only): players and games left and the projection for
   // them, per team (lib/guillotine/survivalOutlookLoad.ts). The current week only. Never fails the summary.
   const wantOutlook = !weekParam && req.nextUrl.searchParams?.get('outlook') === '1'
-  const [summary, myEscapes, myRosterId, home, advanced, watch, outlook, calendarWeek] = await Promise.all([
+  const [summary, myEscapes, myRosterId, home, advanced, watch, outlook, calendarWeek, chopPlan] = await Promise.all([
     buildWeeklySummary({ leagueId, weekOrPeriod, includeDanger: true }),
     // Your escapes from chops that happened — shareable moments (2026-09-14). Never fails the summary.
     getGuillotineEscapesForUser(leagueId, userId).catch(() => []),
@@ -154,16 +204,23 @@ export async function GET(
     // Chop Watch (lib/guillotine/chopWatch.ts): this week's chop line, live, by the chop's own rules.
     // The current week only — a past week's line is the one its chop already settled.
     weekParam ? Promise.resolve(null) : loadChopWatch(leagueId, weekOrPeriod),
-    wantOutlook ? loadSurvivalOutlook(leagueId, weekOrPeriod).catch(() => null) : Promise.resolve(null),
+    // `tonight`: a daily-lineup league's outlook also counts today's games ("What you need tonight").
+    wantOutlook ? loadSurvivalOutlook(leagueId, weekOrPeriod, new Date(), { tonight: true }).catch(() => null) : Promise.resolve(null),
     // The league's calendar week (the native runner moves it with the sport). It differs from
     // `weekOrPeriod` before chops start: a league that drafted mid-week, or whose commissioner set a later
     // first chop, plays weeks that do not count, and a surface must be able to say so.
     resolveGuillotineCalendarWeek(leagueId).catch(() => null),
+    // How many teams this week chops, before anyone scores and in a no-chop week too (chopWatchLoad.ts).
+    weekParam ? Promise.resolve(null) : loadChopPlan(leagueId, weekOrPeriod).catch(() => null),
   ])
+  // 🛑 The week being played with no live line (before the first score, or a no-chop week): the summary's
+  // own tiers rank LAST week's season totals with one team always in the chop zone (getLiveDangerTiers), so
+  // they would tell a team it is on the block in a week nobody can be chopped. List the field level instead.
+  if (!weekParam && !watch && summary) (summary as { dangerTiers?: unknown[] }).dangerTiers = []
   // For the commissioner only: may they change the AF Commissioner guillotine rules? The SAME check
   // the chop-rules and league-rules saves enforce, so no page shows an editor the save will refuse.
   const canEditPaidRules = (await canCommissionerAct(leagueId, userId, 'view').catch(() => false))
-    ? await viewerCanEditPaidGuillotineRules(userId)
+    ? await leagueHasPaidGuillotineRules(leagueId)
     : null
 
   if (!summary) return NextResponse.json({ error: 'Summary not available' }, { status: 500 })
@@ -171,28 +228,61 @@ export async function GET(
   // Who is in the field when there is no chop line yet (lib/guillotine/guillotineField.ts): after the draft
   // and before anyone scores, so no surface reads "no chop line" as "no season". Empty before the draft.
   const noLine = !(watch?.dangerTiers?.length) && !((summary as { dangerTiers?: unknown[] }).dangerTiers?.length)
-  const field = noLine ? await loadGuillotineField(leagueId) : null
+  const field = noLine ? await loadGuillotineField(leagueId).catch(() => null) : null
 
   // "Who's next?" for chopped managers. Never fails the summary.
   const nextChopPick = await loadNextChopPickState(leagueId, myRosterId).catch(() => null)
   // Chopped managers' last words (lib/guillotine/lastWords.ts). Never fails the summary either.
   const lastWords = await loadLastWordsState(leagueId, myRosterId).catch(() => null)
+  // Redemption (lib/guillotine/redemption.ts): who is in line to come back. Null when off. Never fails the summary.
+  const redemption = await loadRedemptionView(leagueId, myRosterId).catch(() => null)
   // 2 in an MLB two-week league (lib/guillotine/eliminationPeriods.ts): the home's tiebreak copy says "last period".
-  const leagueSettings = (await (async () => prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true } }))().catch(() => null))?.settings
+  const leagueRow = await (async () => prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true, sport: true, season: true, guillotineEndgame: true } }))().catch(() => null)
+  const leagueSettings = leagueRow?.settings
+  // The chop-night auction (lib/guillotine/chopAuctionRun.ts): a card while one runs, or for a day after. Null when off.
+  const chopAuction = readChopAuctionRule(leagueSettings).enabled
+    ? await import('@/lib/guillotine/chopAuctionRun').then((m) => m.loadChopAuctionCard(leagueId, leagueSettings)).catch(() => null)
+    : null
+  // This calendar week's bye day, if it opens with one (lib/guillotine/byeDay.ts): the Chop page says so on the day.
+  const byeDayKey = leagueRow?.season && calendarWeek
+    ? await guillotineByeDayKey({ leagueId, sport: leagueRow.sport, settings: leagueSettings, season: leagueRow.season, week: calendarWeek }).catch(() => null)
+    : null
   const periodWeeks = readPeriodWeeks(leagueSettings)
+  // Wipeout (lib/guillotine/wipeout.ts): no team leaves, and the bottom N lose their rosters, N growing each period.
+  const mode = readGuillotineMode(leagueSettings)
+  // The week comes from the live line, else from this week's plan (before anyone scores). Nobody leaves a Wipeout
+  // league, so the field is every team in it.
+  const wipeWeek = watch?.week ?? chopPlan?.week ?? null
+  const wipeCount =
+    mode === 'wipeout' && wipeWeek != null && config
+      ? wipesForPeriod(
+          Math.max(1, wipeoutPeriodIndex(wipeWeek, config.eliminationStartWeek, periodWeeks)),
+          watch?.dangerTiers.length ?? (await countAliveTeams(leagueId).catch(() => 0)) ?? 0,
+        )
+      : null
+  // Trades (lib/guillotine/guillotineTrades.ts): shown on the home so a manager knows before making an offer.
+  const tradeRules = readGuillotineTrades(leagueSettings)
+  const trades = tradeRules.tradesAllowed
+    ? { ...tradeRules, teamsLeft: await countAliveTeams(leagueId).catch(() => null) }
+    : { ...tradeRules, teamsLeft: null }
 
   return NextResponse.json({
     ...summary,
     nextChopPick,
+    redemption,
+    chopAuction,
     // `canRemove`: the commissioner can take one down. The POST checks again; this only draws the button.
     lastWords: lastWords ? { ...lastWords, canRemove: canEditPaidRules !== null } : null,
     ...(watch ? { dangerTiers: watch.dangerTiers } : {}),
-    chopWatch: watch ? { live: true, week: watch.week, chopCount: watch.chopCount, chopLine: watch.chopLine } : null,
+    chopWatch: watch ? { live: true, week: watch.week, chopCount: wipeCount ?? watch.chopCount, chopLine: watch.chopLine } : null,
+    chopPlan: chopPlan && wipeCount != null ? { ...chopPlan, chopCount: wipeCount } : chopPlan,
     myEscapes,
     myRosterId,
     ...(field ? { field } : {}),
     calendarWeek,
-    ...(wantOutlook ? { outlook } : {}),
+    byeDay: byeDayKey ? { date: byeDayKey, awardAt: byeDayAwardAt(byeDayKey).toISOString() } : null,
+    // A roto chop ranks categories, not points: a fantasy-point projection would forecast the wrong race (./rotoChop.ts).
+    ...(wantOutlook ? { outlook: readChopScoring(leagueSettings) === 'roto' ? null : outlook } : {}),
     home: home && watch ? { ...home, scores: watch.scores } : home,
     config: config
       ? {
@@ -206,8 +296,28 @@ export async function GET(
           scheduleLines: advanced ? describeSchedule(advanced, config.teamsPerChop, config.eliminationStartWeek) : [],
           canEditPaidRules,
           periodWeeks,
+          trades,
+          // From this week chopped players skip waivers (lib/guillotine/freeAgencyFromWeek.ts); null = never.
+          freeAgencyFromWeek: readFreeAgencyFromWeek(leagueSettings),
           // Which end of the Chop page's list the chop zone sits at (lib/guillotine/chopListOrder.ts).
           chopListOrder: readChopListOrder(leagueSettings),
+          // 'roto': the scores on the Chop page are roto totals for the period (lib/guillotine/rotoChop.ts).
+          chopScoring: readChopScoring(leagueSettings),
+          // 'wipeout': the bottom teams lose their rosters but stay in (lib/guillotine/wipeout.ts).
+          mode,
+          // Best ball: lineups set themselves, so the Chop page offers no "Set lineup" (guillotineBestBall.ts).
+          bestBall: readGuillotineBestBall(leagueSettings),
+          // A sport whose players play several games a week (lib/guillotine/sportConfig.ts): the Chop page then
+          // flags rivals near the line with more games left than the viewer.
+          dailyGames: getGuillotineSportConfig(String(config.sport))?.dailyGames === true,
+          // Daily lineups (lib/redraft/dailyLineups.ts): the Chop page then shows "What you need tonight" on game days.
+          dailyLineups: isDailyLineupScoringEnabled(leagueSettings, leagueRow?.sport ?? config.sport),
+          // For the "How this league works" walkthrough (lib/guillotine/walkthroughModel.ts): the league's own rules.
+          endgame: leagueRow ? resolveGuillotineEndgame(leagueRow).format : null,
+          faabOnChop: readFaabOnChop(leagueSettings),
+          faabOnChopPercent: readFaabOnChopPercent(leagueSettings),
+          byeDay: byeDayEnabled(leagueSettings, leagueRow?.sport ?? config.sport),
+          rotoCategories: readChopScoring(leagueSettings) === 'roto' ? rotoChopCategoryLabels(leagueSettings, leagueRow?.sport ?? config.sport) : [],
         }
       : null,
   })
@@ -249,6 +359,14 @@ export async function POST(
     if (!removed.ok) return NextResponse.json({ error: removed.error }, { status: removed.status })
     return NextResponse.json({ ok: true, lastWords: await loadLastWordsState(leagueId, await findViewerRosterId(leagueId, userId).catch(() => null)) })
   }
+  // A bid in the chop-night auction (`{ action: 'chop_auction_bid', playerId, amount, dropPlayerId? }`).
+  if (body?.action === 'chop_auction_bid') {
+    const b = body as { playerId?: unknown; amount?: unknown; dropPlayerId?: unknown }
+    const { placeChopAuctionBid } = await import('@/lib/guillotine/chopAuctionRun')
+    const placed = await placeChopAuctionBid({ leagueId, userId, playerId: b.playerId, amount: b.amount, dropPlayerId: b.dropPlayerId })
+    if (!placed.ok) return NextResponse.json({ error: placed.error, code: placed.code }, { status: placed.status })
+    return NextResponse.json({ ok: true, auction: placed.view })
+  }
   // The commissioner picks who goes in a tied chop (`{ action: 'commissioner_tiebreak', key, rosterIds }`).
   if (body?.action === 'commissioner_tiebreak') {
     if (!(await canCommissionerAct(leagueId, userId, 'league'))) {
@@ -267,11 +385,13 @@ export async function POST(
     if (!undone.ok) return NextResponse.json({ error: undone.error, blockers: undone.blockers ?? [] }, { status: undone.status })
     return NextResponse.json({ ...undone, undo: await loadChopUndoState(leagueId) })
   }
-  if (body?.action !== 'next_chop_pick' || typeof body.rosterId !== 'string' || !body.rosterId || !Number.isInteger(body.week)) {
-    return NextResponse.json({ error: 'Send { action: "next_chop_pick", week, rosterId }.' }, { status: 400 })
+  const isPick = body?.action === 'next_chop_pick' || body?.action === 'top_scorer_pick'
+  if (!isPick || typeof body?.rosterId !== 'string' || !body.rosterId || !Number.isInteger(body.week)) {
+    return NextResponse.json({ error: 'Send { action: "next_chop_pick" or "top_scorer_pick", week, rosterId }.' }, { status: 400 })
   }
   const viewerRosterId = await findViewerRosterId(leagueId, userId).catch(() => null)
-  const saved = await saveNextChopPick({ leagueId, viewerRosterId, userId, week: body.week as number, pickedRosterId: body.rosterId })
+  const pickInput = { leagueId, viewerRosterId, userId, week: body.week as number, pickedRosterId: body.rosterId }
+  const saved = body.action === 'top_scorer_pick' ? await saveTopScorerPick(pickInput) : await saveNextChopPick(pickInput)
   if (!saved.ok) return NextResponse.json({ error: PICK_MESSAGES[saved.reason].error, code: saved.reason }, { status: PICK_MESSAGES[saved.reason].status })
   return NextResponse.json({ ok: true, nextChopPick: await loadNextChopPickState(leagueId, viewerRosterId) })
 }
@@ -355,6 +475,10 @@ export async function PATCH(
           ? 'Chop schedules, immunity and FAAB after a chop are part of AF Commissioner.'
           : saved.error === 'bad_faab'
             ? `FAAB after a chop must be a whole dollar amount up to ${MAX_FAAB_AMOUNT}.`
+            : saved.error === 'bad_remaining'
+              ? 'Each "teams left" rule needs its own number of teams, from 2 up, and up to 4 chops.'
+              : saved.error === 'bad_bonus'
+                ? `The top scorer's bonus must be a whole dollar amount up to ${MAX_FAAB_AMOUNT}.`
             : ('message' in saved && saved.message) || saved.error
       return NextResponse.json({ error: message, code: saved.error }, { status })
     }

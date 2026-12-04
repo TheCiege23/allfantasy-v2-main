@@ -65,6 +65,11 @@ export type MatchupSidePayload = {
   afProjectedFrom?: number
   starters: MatchupPlayerSlot[]
   remainingStarters: number
+  /**
+   * Hosted points leagues: the bench this week, with the points each bench player scored. Shown, never
+   * counted: `totalPoints` is the starters' score alone (owner 2026-11-30). Absent elsewhere.
+   */
+  bench?: { players: Array<{ playerId: string; name: string; position: string; team: string | null; points: number | null }>; total: number }
 }
 
 /** Deterministic AI-style copy + risk framing — does not replace official scoring or medical designations. */

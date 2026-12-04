@@ -573,12 +573,13 @@ export async function POST(
   const providedInputs = Array.isArray(body.teamInputs) ? body.teamInputs : []
   try {
     if (providedInputs.length > 0) {
+      // 🛑 Caller-supplied inputs (2026-11-30). They used to keep their own `leagueId` and were saved by
+      // default, so any member of ONE league could write projections into ANOTHER league's rows (the upsert
+      // keys on leagueId + teamId), or store invented numbers every league-mate then reads as this league's.
+      // No screen sends them. They are now scored for the answer only: always this league, never saved.
       const results = await generateForInputs(
-        providedInputs.map((input) => ({
-          ...input,
-          leagueId: input.leagueId || leagueId,
-        })),
-        persist
+        providedInputs.map((input) => ({ ...input, leagueId })),
+        false
       )
       return NextResponse.json({
         generated: true,

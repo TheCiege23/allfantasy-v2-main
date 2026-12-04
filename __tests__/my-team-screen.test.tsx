@@ -155,8 +155,11 @@ describe('My Team — the reported problems', () => {
     fireEvent.error(portrait.querySelector('img.af-mt-teamlogo')!)
     expect(portrait.querySelector('img.af-mt-teamlogo')?.getAttribute('src')).toContain('/den.png')
     fireEvent.error(portrait.querySelector('img.af-mt-teamlogo')!)
-    expect(portrait.querySelector('.af-mt-avatar--none')?.textContent).toBe('B')
+    // Two-letter initials (2026-11-26), the same mark every other player surface draws.
+    expect(portrait.querySelector('.af-mt-avatar--none')?.textContent).toBe('BN')
     expect(portrait.querySelector('img.af-mt-teamlogo')).toBeNull()
+    // With every crest image refused, the club still reads: its abbreviation in the same corner.
+    expect(portrait.querySelector('.af-crest-abbr')?.textContent).toBe('DEN')
   })
   it.each([{ eliminated: true }, { completed: true }])('does not offer lineup fixes for an inactive team: %j', (status) => {
     const t = text(<MyTeam data={data(status)} />)
@@ -361,7 +364,7 @@ describe('My Team — the reported problems', () => {
   it('says both league-scored totals once, as the top number, and no pricing reason', () => {
     const c = render(<MyTeam data={data()} />).container
     const m = data().nextMatchup as { available: true; data: { you: { projected: number }; opponent: { projected: number } } }
-    expect(c.querySelector('[data-chip=projected] b')?.textContent).toBe(`${m.data.you.projected.toFixed(1)} vs ${m.data.opponent.projected.toFixed(1)}`)
+    expect(c.querySelector('[data-chip=projected] b')?.textContent).toBe(`${m.data.you.projected.toFixed(1)}\u00a0vs\u00a0${m.data.opponent.projected.toFixed(1)}`)
     expect(c.textContent).not.toContain('No projected totals')
     expect(c.querySelector('.af-mt-matchup')).toBeNull()
   })
@@ -995,5 +998,19 @@ describe('unsaved plan and backup edits hold the deploy reload', () => {
       view.unmount()
       vi.unstubAllGlobals()
     }
+  })
+})
+
+describe('an empty taxi squad in season (owner, 2026-12-01)', () => {
+  it('shows the league\'s open taxi spots instead of no section at all', () => {
+    const { getByTestId } = render(<MyTeam data={data({ taxiSlots: 3 })} />)
+    const section = getByTestId('my-team-taxi-empty')
+    expect(section.querySelectorAll('li[data-empty="true"]')).toHaveLength(3)
+    expect(section.textContent).toContain('3 open spots')
+  })
+
+  it('no taxi spots: still nothing', () => {
+    const { queryByTestId } = render(<MyTeam data={data({ taxiSlots: 0 })} />)
+    expect(queryByTestId('my-team-taxi-empty')).toBeNull()
   })
 })

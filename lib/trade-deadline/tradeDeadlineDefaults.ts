@@ -1,5 +1,5 @@
 /**
- * The trade deadline a new redraft or keeper league starts with, for every sport. Pure.
+ * The trade deadline a new redraft, keeper or dynasty league (devy and C2C too) starts with, for every sport. Pure.
  *
  * THE RULE: three weeks before the playoffs open — the week before the playoffs, minus two. That
  * leaves two full regular-season weeks after the deadline for the rosters it froze to settle the

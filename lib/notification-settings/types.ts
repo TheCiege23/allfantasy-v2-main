@@ -64,6 +64,11 @@ export interface LeagueNotificationOverride {
   enabled?: boolean
   /** Categories muted for THIS league only. Absent = follow global. */
   mutedCategories?: NotificationCategoryId[]
+  /**
+   * "Text me a reminder for the draft" (Draft tab checkbox): also text this league's day-before and hour-before
+   * draft reminder. Absent / false = no text for it (the in-app, push and email reminder are unchanged).
+   */
+  draftReminderText?: boolean
 }
 
 export interface NotificationPreferences {

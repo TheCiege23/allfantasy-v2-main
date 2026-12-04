@@ -13,6 +13,7 @@
  * one player league-wide carrying `Out`.
  */
 
+import { normalizeTeamAbbrev } from '@/lib/team-abbrev'
 import type { InjuredStarterSignal } from './types'
 
 type AlertPortfolio = Parameters<typeof buildInjuredStarterSignals>[0]
@@ -53,6 +54,7 @@ export function buildInjuredStarterSignals(portfolio: {
     displayName: string
     sport?: string | null
     position: string | null
+    professionalTeam?: string | null
     injury: { status: string; reportedAt?: string | null; freshness?: { stale?: boolean } | null } | null
     projection?: { projectedPoints: number } | null
     schedule?: { nextGameAt?: string | null } | null
@@ -115,6 +117,7 @@ export function buildInjuredStarterSignals(portfolio: {
         position: item.position,
         sleeperId,
         sport: item.sport ?? null,
+        team: item.professionalTeam ?? null,
         // Present the designation as the port stated it, capitalised for display only.
         designation: status.charAt(0).toUpperCase() + status.slice(1),
         leagueId: appearance.canonicalLeagueId,
@@ -169,7 +172,44 @@ export async function hydrateInjuredStarters(args: {
   })
   const verified = await verifySleeperLineupAssignments(portfolio as never, args.appUserId)
   const withoutBestBall = await dropBestBallAppearances(verified)
-  return buildInjuredStarterSignals(withoutBestBall)
+  const built = buildInjuredStarterSignals(withoutBestBall)
+  if (!built.injuredStarters.some(isNflWithoutLock)) return built
+  const { loadNflWeekKickoffs } = await import('./injuryFanOut')
+  const kickoffs = await loadNflWeekKickoffs().catch(() => ({}))
+  return { ...built, injuredStarters: withNflWeekLocks(built.injuredStarters, kickoffs) }
+}
+
+const isNfl = (s: Pick<InjuredStarterSignal, 'sport'>) => {
+  const sport = String(s.sport ?? '').trim().toUpperCase()
+  return sport === '' || sport === 'NFL'
+}
+const isNflWithoutLock = (s: InjuredStarterSignal) => isNfl(s) && !s.lockAt
+
+/**
+ * 🛑 AN NFL STARTER'S LOCK IS HIS GAME THIS WEEK (owner report, 2026-11-29: "Watson played Thursday!
+ * Nothing I can do with this alert."). The portfolio reads the NFL schedule with no current week, so
+ * it never carried a kickoff for an NFL player — `lockAt` was null for EVERY one of them, and the
+ * detector's "past lock, say nothing" rule could not fire. Christian Watson played Thanksgiving and
+ * on Sunday morning was still "Out and still starting": a lineup slot that had been locked for three
+ * days, about a designation his own game had already answered.
+ *
+ * So each NFL starter takes his club's kickoff this week (the same read the fan-out uses for the
+ * bench picker's locks), and once it has passed the detector drops him. Fails open: an unreadable
+ * schedule, a player with no team, or a club missing from the week's rows (a bye, or a row the
+ * schedule has not loaded — the two look alike) changes nothing, exactly as before.
+ */
+export function withNflWeekLocks(
+  signals: readonly InjuredStarterSignal[],
+  kickoffs: Readonly<Record<string, string>>,
+): InjuredStarterSignal[] {
+  if (Object.keys(kickoffs).length === 0) return [...signals]
+  return signals.flatMap((s) => {
+    if (!isNflWithoutLock(s)) return [s]
+    const club = normalizeTeamAbbrev(s.team ?? '')
+    if (!club) return [s]
+    const kickoff = kickoffs[club]
+    return [kickoff ? { ...s, lockAt: kickoff } : s]
+  })
 }
 
 /**

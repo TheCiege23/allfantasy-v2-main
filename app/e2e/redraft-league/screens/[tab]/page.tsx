@@ -29,7 +29,7 @@ export default async function RedraftScreensHarnessPage({
     <RedraftScreensHarnessClient
       tab={tab as HarnessTab}
       sport={sport}
-      stage={sp.stage === 'playoffs' ? 'playoffs' : 'season'}
+      stage={sp.stage === 'playoffs' || sp.stage === 'predraft' ? sp.stage : 'season'}
       leagueType={sp.leagueType ?? 'redraft'}
       leagueVariant={sp.leagueVariant ?? null}
     />

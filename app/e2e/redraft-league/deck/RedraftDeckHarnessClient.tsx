@@ -6,7 +6,8 @@ import { NativeLeagueWorkspace } from '@/components/league/native/NativeLeagueWo
 import { DecideHome } from '@/components/decide/DecideHome'
 import { DraftIntelHome } from '@/components/decide/DraftIntelHome'
 import { LegacyHome } from '@/components/decide/LegacyHome'
-import { CommissionerOperationsWorkspace } from '@/components/league-home/CommissionerOperationsWorkspace'
+// The Commissioner tab's redraft panel, as the Settings hub draws it (2026-12-02).
+import { NativeLeagueHealth } from '@/components/league-settings/hub/CommissionerHubExtras'
 // LeagueShell loads /core's palette itself (the workspace does not), so the harness must too.
 import '@/components/core-app/af-core.css'
 import {
@@ -129,17 +130,7 @@ export default function RedraftDeckHarnessClient(props: Props) {
             : tab === 'legacy'
               ? scroll(<LegacyHome league={league} leagueId={league.id} />)
               : tab === 'commissioner'
-                ? (
-                    <CommissionerOperationsWorkspace
-                      league={league}
-                      leagueId={league.id}
-                      isCommissioner
-                      isOwner
-                      hasActiveRedraftSeason
-                      onOpenSettings={() => setActiveTab('settings')}
-                      onOpenTab={setActiveTab}
-                    />
-                  )
+                ? scroll(<NativeLeagueHealth league={league} leagueId={league.id} onOpenTab={setActiveTab} />)
                 : <p className="nl-eyebrow" style={{ padding: 24 }}>Harness: “{activeTab}” is not part of this deck fixture.</p>}
       </div>
     </NativeLeagueWorkspace>

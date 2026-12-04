@@ -9,17 +9,19 @@ import {
   parseOptionalNumber,
 } from "@/lib/waiver-wire/WaiverClaimFlowController"
 import { useHoldUnsavedWork } from "@/lib/core-app/unsavedWork"
+import { PlayerAvatar } from "@/components/app/draft-room/PlayerAvatar"
 
 type RosterOption = { id: string; name?: string | null }
 
 type DrawerProps = {
   open: boolean
   onClose: () => void
-  player: { id: string; name: string; position: string | null; team: string | null } | null
+  /** `headshotUrl` / `teamLogoUrl` are optional: without them the header shows initials and the team abbreviation. */
+  player: { id: string; name: string; position: string | null; team: string | null; headshotUrl?: string | null; teamLogoUrl?: string | null } | null
   faabMode: boolean
   faabRemaining: number | null
   hasOpenRosterSpot?: boolean
-  onSubmit: (opts: { dropPlayerId: string | null; faabBid: number | null; priorityOrder: number | null }) => Promise<void> | void
+  onSubmit: (opts: { dropPlayerId: string | null; faabBid: number | null; priorityOrder: number | null; conditionalGroup?: string | null }) => Promise<void> | void
   rosterPlayerIds: string[]
   /** Optional roster options with display names for the drop selector. When provided, options show name (fallback: id). */
   rosterPlayers?: RosterOption[]
@@ -28,7 +30,23 @@ type DrawerProps = {
    * no claim priority and its button reads "Add". Absent, it is a waiver claim as before.
    */
   immediate?: boolean
+  /** The league turned on conditional claims (AF Commissioner waiver extra): offer a claim group. */
+  conditionalClaims?: boolean
+  /** Set to offer Chimmy bid help (AF Pro) on a FAAB claim; the route checks the plan. */
+  bidHelpLeagueId?: string | null
+  /** A drop already chosen (the player card's Drop hand-off): picked when the sheet opens, still changeable. */
+  initialDropId?: string | null
+  /** Why this is a claim rather than an add (an instant add was refused because a game has started). */
+  notice?: string | null
+  /** When the claim settles, in the viewer's time ("Sat 8:00 AM EST"); a claim with none says nothing. */
+  nextRunLabel?: string | null
 }
+
+type BidHelpState =
+  | { kind: 'idle' }
+  | { kind: 'loading' }
+  | { kind: 'shown'; note: string; typical: number | null }
+  | { kind: 'locked'; href: string }
 
 export default function WaiverClaimDrawer({
   open,
@@ -41,6 +59,11 @@ export default function WaiverClaimDrawer({
   rosterPlayerIds,
   rosterPlayers,
   immediate = false,
+  conditionalClaims = false,
+  bidHelpLeagueId = null,
+  initialDropId = null,
+  notice = null,
+  nextRunLabel = null,
 }: DrawerProps) {
   const dropOptions = rosterPlayers?.length ? rosterPlayers : rosterPlayerIds.map((id) => ({ id, name: null }))
   // The name alone: a roster id means nothing to a manager. The id is the fallback when no name is known.
@@ -49,12 +72,21 @@ export default function WaiverClaimDrawer({
   const [bid, setBid] = useState<string>("")
   const [priority, setPriority] = useState<string>("")
   const [submitting, setSubmitting] = useState(false)
+  const [group, setGroup] = useState<string>("")
+  const [bidHelp, setBidHelp] = useState<BidHelpState>({ kind: 'idle' })
+
+  useEffect(() => {
+    if (open && initialDropId && rosterPlayerIds.includes(initialDropId)) setDropId(initialDropId)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialDropId])
 
   useEffect(() => {
     if (!open) {
       setDropId("")
       setBid("")
       setPriority("")
+      setGroup("")
+      setBidHelp({ kind: 'idle' })
       setSubmitting(false)
     }
   }, [open])
@@ -82,6 +114,7 @@ export default function WaiverClaimDrawer({
         dropPlayerId: dropId || null,
         faabBid,
         priorityOrder,
+        ...(conditionalClaims && !immediate && group ? { conditionalGroup: group } : {}),
       })
     } finally {
       setSubmitting(false)
@@ -98,12 +131,23 @@ export default function WaiverClaimDrawer({
       aria-label={immediate ? `Add ${player.name}` : `Waiver claim for ${player.name}`}
     >
       <div className="flex items-start justify-between gap-3 border-b border-[var(--line2)] p-4">
+        <div className="flex min-w-0 items-center gap-3">
+        <PlayerAvatar
+          headshotUrl={player.headshotUrl ?? null}
+          displayName={player.name}
+          teamLogoUrl={player.teamLogoUrl ?? null}
+          teamAbbr={player.team && player.team.toUpperCase() !== "FA" ? player.team : null}
+          position={player.position}
+          size={44}
+          testIdBase="waiver-claim-avatar"
+        />
         <div className="min-w-0">
           <p className="text-xs uppercase tracking-wide text-[var(--muted)]">{immediate ? "Add player" : "Waiver claim"}</p>
           <h2 className="truncate text-base font-semibold text-[var(--text)]">Add {player.name}</h2>
           <p className="text-xs text-[var(--muted)]">
             {player.position} · {player.team || "FA"}
           </p>
+        </div>
         </div>
         <button
           type="button"
@@ -116,6 +160,16 @@ export default function WaiverClaimDrawer({
       </div>
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 text-sm text-[var(--muted)]">
+        {notice ? (
+          <p role="status" data-testid="waiver-claim-notice" className="rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-xs leading-relaxed text-amber-200">
+            {notice}
+          </p>
+        ) : null}
+        {!immediate && nextRunLabel ? (
+          <p data-testid="waiver-claim-next-run" className="text-xs text-[var(--muted)]">
+            Processes <strong className="text-[var(--text)]">{nextRunLabel}</strong>
+          </p>
+        ) : null}
         <div>
           <label className="mb-1.5 block text-xs text-[var(--muted)]" htmlFor="waiver-drop-player">
             {needsDrop ? "Your roster is full. Choose a player to drop" : "Drop a player (optional)"}
@@ -161,8 +215,64 @@ export default function WaiverClaimDrawer({
               />
               {faabRemaining != null && <span className="text-xs text-[var(--accent)]">${faabRemaining} remaining</span>}
             </div>
+            {bidHelpLeagueId && !immediate ? (
+              <div className="mt-2 text-xs" data-testid="waiver-bid-help">
+                {bidHelp.kind === 'idle' || bidHelp.kind === 'loading' ? (
+                  <button
+                    type="button"
+                    disabled={bidHelp.kind === 'loading'}
+                    onClick={async () => {
+                      setBidHelp({ kind: 'loading' })
+                      const res = await fetch(`/api/waiver-wire/leagues/${encodeURIComponent(bidHelpLeagueId)}/bid-help`, { cache: 'no-store' }).catch(() => null)
+                      const j = res ? await res.json().catch(() => ({})) : {}
+                      if (res?.status === 402) return setBidHelp({ kind: 'locked', href: String(j?.upgradeHref ?? '/upgrade?plan=pro') })
+                      setBidHelp({ kind: 'shown', note: String(j?.note ?? (j?.code === 'chimmy_helper_off' ? j?.error : null) ?? 'Bid help is unavailable right now.'), typical: j?.ok ? Number(j.typical) : null })
+                    }}
+                    className="font-semibold text-[var(--accent)] underline disabled:opacity-60"
+                  >
+                    {bidHelp.kind === 'loading' ? 'Asking Chimmy…' : 'Ask Chimmy what to bid'}
+                  </button>
+                ) : bidHelp.kind === 'locked' ? (
+                  <span className="text-[var(--muted)]">
+                    Chimmy bid help is part of AF Pro. <a href={bidHelp.href} className="font-semibold text-[var(--accent)] underline">Upgrade</a>
+                  </span>
+                ) : (
+                  <span className="text-[var(--text)]">
+                    {bidHelp.note}
+                    {bidHelp.typical != null ? (
+                      <>
+                        {' '}
+                        <button type="button" onClick={() => setBid(String(bidHelp.typical))} className="font-semibold text-[var(--accent)] underline">
+                          Use ${bidHelp.typical}
+                        </button>
+                      </>
+                    ) : null}
+                  </span>
+                )}
+              </div>
+            ) : null}
           </div>
         )}
+
+        {/* Conditional claims: "get A; if I lose A, try B" (AF Commissioner waiver extra). */}
+        {conditionalClaims && !immediate ? (
+          <div>
+            <label className="mb-1.5 block text-xs text-[var(--muted)]" htmlFor="waiver-claim-group">
+              Claim group (optional)
+            </label>
+            <select
+              id="waiver-claim-group"
+              value={group}
+              onChange={(e) => setGroup(e.target.value)}
+              data-testid="waiver-claim-group"
+              className="min-h-11 w-40 rounded-lg border border-[var(--line2)] bg-[var(--surface2)] px-3 text-sm text-[var(--text)] outline-none"
+            >
+              <option value="">No group</option>
+              {['A', 'B', 'C', 'D'].map((g) => <option key={g} value={g}>Group {g}</option>)}
+            </select>
+            <p className="mt-1 text-xs text-[var(--muted)]">Claims in the same group are backups: once one wins, the rest of the group is skipped. Order them with Claim order.</p>
+          </div>
+        ) : null}
 
         {/* A free agent is added now; only a claim waits in an order. */}
         {!immediate && (

@@ -28,6 +28,7 @@ import { claimedPlayerIds } from '@/lib/guillotine/choppedReleases'
 import { fetchAdpByPlayerKey } from '@/lib/redraft-war-room/redraftFreeAgentPool'
 import { fetchRedraftInjuryNews, injuryNameKey } from '@/lib/redraft-war-room/redraftInjuryNews'
 import { readGuillotineBestBall } from '@/lib/guillotine/guillotineBestBall'
+import { readGuillotineTrades } from '@/lib/guillotine/guillotineTradeRules'
 import type {
   DangerTier,
   DataState,
@@ -325,7 +326,9 @@ export async function buildGuillotineWarRoomContext(
     dangerMarginPoints: config?.dangerMarginPoints ?? 10,
     tiebreaker: config?.tiebreakerOrder?.[0] ?? 'season_points',
     rosterReleaseTiming: config?.rosterReleaseTiming ?? 'next_waiver_run',
-    tradesEnabled: settingsRecord.tradesEnabled === true || settingsRecord.allowTrades === true,
+    // The commissioner's switch lives at settings.guillotineSettings (lib/guillotine/guillotineTradeRules.ts); the
+    // top-level keys this read before are never written for a guillotine league, so the war room always said "off".
+    tradesEnabled: (() => { const t = readGuillotineTrades(settingsRecord); return t.tradesAllowed && !t.tradesClosed })(),
   }
 
   const survivalAvailable = eliminationLineState === 'available'

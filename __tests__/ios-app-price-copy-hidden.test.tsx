@@ -90,7 +90,8 @@ describe('iOS app: no purchase copy outside a data-hide-in-ios-app block', () =>
     const doc = new DOMParser().parseFromString(renderToStaticMarkup(<LandingV4 lang="en" />), 'text/html')
     const items = [...doc.querySelectorAll('.af-lp-faq-item')]
     expect(items).toHaveLength(4)
-    expect(items.filter((el) => el.hasAttribute('data-hide-in-ios-app')).map((el) => el.querySelector('h3')?.textContent)).toEqual([
+    // Questions are <summary> since the FAQ collapsed into <details> (2026-12-03).
+    expect(items.filter((el) => el.hasAttribute('data-hide-in-ios-app')).map((el) => el.querySelector('.af-lp-faq-q')?.textContent)).toEqual([
       'What does it cost?',
     ])
   })

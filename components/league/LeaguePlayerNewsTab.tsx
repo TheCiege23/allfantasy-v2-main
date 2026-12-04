@@ -5,7 +5,7 @@ import { Share2 } from 'lucide-react'
 import { useSleeperPlayers } from '@/lib/hooks/useSleeperPlayers'
 import { getRosterPlayerIds } from '@/lib/waiver-wire/roster-utils'
 import { copyText } from '@/lib/clipboard/copyText'
-import type { LeaguePlayerNewsItem } from '@/app/api/leagues/[leagueId]/player-news/handler'
+import type { LeagueNewsKind, LeaguePlayerNewsItem } from '@/app/api/leagues/[leagueId]/player-news/handler'
 
 /**
  * The league's News tab: recent news about the viewer's own players, each story with a Share menu
@@ -105,10 +105,28 @@ function ShareMenu({ item, leagueId, onDone }: { item: LeaguePlayerNewsItem; lea
   )
 }
 
+const FILTERS: Array<{ id: LeagueNewsKind | 'all' | 'mine'; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'injury', label: 'Injuries' },
+  { id: 'trade', label: 'Trades' },
+  { id: 'signing', label: 'Signings & releases' },
+  { id: 'roster', label: 'Call-ups & roster moves' },
+  { id: 'mine', label: 'My players' },
+]
+const KIND_LABEL: Record<LeagueNewsKind, string> = { injury: 'Injury', trade: 'Trade', signing: 'Signing / release', roster: 'Roster move', other: 'News' }
+
 export function LeaguePlayerNewsTab({ leagueId, sport }: { leagueId: string; sport: string }) {
+  /*
+   * 2026-11-28 (owner: "news tab should show news for that sport only! updates on trades, injuries, releases, call
+   * ups"): the tab opens on the league's sport, every story, filterable by kind; "My players" is the old roster view.
+   * The server reads the league's own sport, never this prop, so a league can only ever get its sport's news.
+   */
   const { players } = useSleeperPlayers(sport)
+  const [filter, setFilter] = useState<(typeof FILTERS)[number]['id']>('all')
+  const [rosterNames, setRosterNames] = useState<string[] | null>(null)
   const [rosterIds, setRosterIds] = useState<string[] | null>(null)
-  const [items, setItems] = useState<LeaguePlayerNewsItem[] | null>(null)
+  const [sportItems, setSportItems] = useState<LeaguePlayerNewsItem[] | null>(null)
+  const [mineItems, setMineItems] = useState<LeaguePlayerNewsItem[] | null>(null)
   const [failed, setFailed] = useState(false)
   const [openId, setOpenId] = useState<string | null>(null)
   const [toast, setToast] = useState('')
@@ -116,10 +134,10 @@ export function LeaguePlayerNewsTab({ leagueId, sport }: { leagueId: string; spo
 
   useEffect(() => {
     let cancelled = false
-    fetch(`/api/league/roster?leagueId=${encodeURIComponent(leagueId)}`, { cache: 'no-store' })
+    fetch(`/api/leagues/${encodeURIComponent(leagueId)}/player-news?scope=sport`, { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((data: { roster?: unknown }) => {
-        if (!cancelled) setRosterIds(data?.roster ? getRosterPlayerIds(data.roster) : [])
+      .then((json: { items?: LeaguePlayerNewsItem[] }) => {
+        if (!cancelled) setSportItems(Array.isArray(json.items) ? json.items : [])
       })
       .catch(() => {
         if (!cancelled) setFailed(true)
@@ -129,22 +147,17 @@ export function LeaguePlayerNewsTab({ leagueId, sport }: { leagueId: string; spo
     }
   }, [leagueId])
 
-  const names = useMemo(() => {
-    if (!rosterIds) return null
-    return [...new Set(rosterIds.map((id) => players[id]?.name).filter((n): n is string => Boolean(n)))]
-  }, [rosterIds, players])
-
+  // The roster is read only when "My players" is opened.
   useEffect(() => {
-    if (names == null) return
-    if (names.length === 0) {
-      setItems([])
-      return
-    }
+    if (filter !== 'mine' || rosterIds != null) return
     let cancelled = false
-    fetch(`/api/leagues/${encodeURIComponent(leagueId)}/player-news?names=${encodeURIComponent(names.join(','))}`, { cache: 'no-store' })
+    fetch(`/api/league/roster?leagueId=${encodeURIComponent(leagueId)}`, { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((json: { items?: LeaguePlayerNewsItem[] }) => {
-        if (!cancelled) setItems(Array.isArray(json.items) ? json.items : [])
+      .then((data: { roster?: unknown; unifiedRoster?: Array<{ name?: string | null }> }) => {
+        if (cancelled) return
+        setRosterIds(data?.roster ? getRosterPlayerIds(data.roster) : [])
+        // The roster route's own names are right in every sport; the Sleeper map below is NFL/NBA only.
+        setRosterNames((data?.unifiedRoster ?? []).map((p) => p?.name ?? '').filter((n) => n.trim().length > 1))
       })
       .catch(() => {
         if (!cancelled) setFailed(true)
@@ -152,7 +165,43 @@ export function LeaguePlayerNewsTab({ leagueId, sport }: { leagueId: string; spo
     return () => {
       cancelled = true
     }
-  }, [names, leagueId])
+  }, [filter, leagueId, rosterIds])
+
+  const names = useMemo(() => {
+    if (rosterIds == null) return null
+    if (rosterNames && rosterNames.length) return [...new Set(rosterNames)]
+    // Only where the player map is this sport's own (useSleeperPlayers loads NFL for anything but NBA).
+    const up = String(sport).toUpperCase()
+    if (up !== 'NFL' && up !== 'NBA') return []
+    return [...new Set(rosterIds.map((id) => players[id]?.name).filter((n): n is string => Boolean(n)))]
+  }, [rosterIds, rosterNames, players, sport])
+
+  useEffect(() => {
+    if (filter !== 'mine' || names == null) return
+    if (names.length === 0) {
+      setMineItems([])
+      return
+    }
+    let cancelled = false
+    fetch(`/api/leagues/${encodeURIComponent(leagueId)}/player-news?names=${encodeURIComponent(names.join(','))}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((json: { items?: LeaguePlayerNewsItem[] }) => {
+        if (!cancelled) setMineItems(Array.isArray(json.items) ? json.items : [])
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [filter, names, leagueId])
+
+  const items = useMemo(() => {
+    if (filter === 'mine') return mineItems
+    if (sportItems == null) return null
+    return filter === 'all' ? sportItems : sportItems.filter((n) => n.kind === filter)
+  }, [filter, sportItems, mineItems])
+  const sportLabel = String(sport || '').toUpperCase() === 'SOCCER' ? 'Soccer' : String(sport || '').toUpperCase()
 
   const showToast = (msg: string) => {
     setOpenId(null)
@@ -165,27 +214,45 @@ export function LeaguePlayerNewsTab({ leagueId, sport }: { leagueId: string; spo
   return (
     <section className="flex flex-col gap-4 px-4 py-5 sm:px-5" aria-labelledby="league-news-title" data-testid="league-news-tab">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="league-news-title" className="m-0 text-[24px] font-extrabold" style={{ color: T.text }}>Player News</h2>
-        <span className="text-[14px]" style={{ color: T.muted }}>The latest on the players you roster</span>
+        <h2 id="league-news-title" className="m-0 text-[24px] font-extrabold" style={{ color: T.text }}>{sportLabel} news</h2>
+        <span className="text-[14px]" style={{ color: T.muted }}>Injuries, trades, signings, releases and call-ups</span>
+      </div>
+      <div className="flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Show" data-testid="league-news-filters">
+        {FILTERS.map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            aria-pressed={filter === f.id}
+            onClick={() => setFilter(f.id)}
+            className="min-h-[36px] shrink-0 rounded-full border px-3 text-[13px] font-bold"
+            style={filter === f.id ? { borderColor: T.text, background: T.text, color: '#0b0f19' } : { borderColor: T.line, color: T.text2 }}
+            data-testid={`league-news-filter-${f.id}`}
+          >
+            {f.label}
+          </button>
+        ))}
       </div>
 
       {failed ? (
         <p className="rounded-xl border px-4 py-6 text-center text-[14px]" style={{ borderColor: T.line, color: T.muted }}>
-          We couldn&apos;t load news for your roster. Try again shortly.
+          We couldn&apos;t load {sportLabel} news. Try again shortly.
         </p>
       ) : items == null ? (
         <div className="h-28 animate-pulse rounded-xl" style={{ background: T.surface }} />
       ) : items.length === 0 ? (
         <p className="rounded-xl border px-4 py-6 text-center text-[14px]" style={{ borderColor: T.line, color: T.muted }}>
-          No recent news about your players.
+          {filter === 'mine' ? 'No recent news about your players.' : filter === 'all' ? `No ${sportLabel} news yet.` : 'Nothing in this category right now.'}
         </p>
       ) : (
         items.map((n) => (
           <article key={n.id} className="relative flex flex-col gap-3 rounded-2xl border p-4" style={{ borderColor: T.line, background: T.surface }} data-testid="league-news-item">
             <div className="flex items-start gap-3">
               <span className="min-w-0 flex-1">
-                <span className="block text-[15px] font-bold" style={{ color: T.text }}>{n.playerName ?? 'Player news'}</span>
+                <span className="block text-[15px] font-bold" style={{ color: T.text }}>{n.playerName ?? KIND_LABEL[n.kind ?? 'other']}</span>
                 <span className="block text-[13px]" style={{ color: T.muted }}>
+                  {/* The kind leads the line only under a player's name; a story with no player already shows it as its
+                      title ("Trade" then "Trade · Sample story" read twice, polish pass 2026-12-02). */}
+                  {n.playerName && n.kind && n.kind !== 'other' ? `${KIND_LABEL[n.kind]} · ` : ''}
                   {n.source}
                   {n.publishedAt ? ` · ${ago(n.publishedAt)}` : ''}
                 </span>
@@ -196,11 +263,12 @@ export function LeaguePlayerNewsTab({ leagueId, sport }: { leagueId: string; spo
                 aria-expanded={openId === n.id}
                 aria-haspopup="menu"
                 onClick={() => setOpenId(openId === n.id ? null : n.id)}
-                className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full border px-3 text-[13px] font-bold"
+                // Icon only on a phone: the labelled pill took the line's width and wrapped the source and time.
+                className="inline-flex min-h-[36px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-full border px-3 text-[13px] font-bold max-sm:px-2.5"
                 style={{ borderColor: 'var(--af-blue, #3b82f6)', background: 'rgba(59,130,246,.12)', color: '#8db8ff' }}
                 data-testid="league-news-share"
               >
-                <Share2 className="h-4 w-4" aria-hidden /> Share
+                <Share2 className="h-4 w-4" aria-hidden /> <span className="max-sm:sr-only">Share</span>
               </button>
             </div>
             <h3 className="m-0 text-[18px] font-extrabold" style={{ color: T.text }}>

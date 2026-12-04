@@ -32,10 +32,12 @@ export function overallForSlotInRound(args: {
   teamCount: number
   draftType: string
   thirdRoundReversal: boolean
+  reversalRound?: number | null
 }): number | null {
   const { round, slot, teamCount, draftType, thirdRoundReversal } = args
+  const reversalRound = args.reversalRound ?? null
   for (let overall = (round - 1) * teamCount + 1; overall <= round * teamCount; overall++) {
-    if (getSlotInRoundForOverall({ overall, teamCount, draftType: draftType as never, thirdRoundReversal }) === slot) return overall
+    if (getSlotInRoundForOverall({ overall, teamCount, draftType: draftType as never, thirdRoundReversal, reversalRound }) === slot) return overall
   }
   return null
 }
@@ -57,6 +59,7 @@ export async function forfeitDraftPick(args: {
       rounds: true,
       teamCount: true,
       thirdRoundReversal: true,
+      reversalRound: true,
       slotOrder: true,
       picks: { select: { overall: true } },
     },
@@ -81,6 +84,7 @@ export async function forfeitDraftPick(args: {
     teamCount: session.teamCount,
     draftType: session.draftType,
     thirdRoundReversal: Boolean(session.thirdRoundReversal),
+    reversalRound: session.reversalRound ?? null,
   })
   if (overall == null) return { ok: false, code: 'TEAM_NOT_IN_DRAFT', error: 'That team has no pick in that round.' }
   if (session.picks.some((p) => p.overall === overall)) {

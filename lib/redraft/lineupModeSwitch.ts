@@ -45,11 +45,23 @@ export function supportsDailyLineups(sport: string | null | undefined): boolean 
 }
 
 /**
- * Sports whose NEW native redraft points leagues start in daily lineups (owner, 2026-10-27). MLB
- * stays weekly by default; a commissioner can still switch any of the three before the season.
+ * Sports whose NEW native redraft points leagues start in daily lineups (owner, 2026-10-27: NBA and NHL).
  * Category and roto leagues keep their one-lineup-a-week lock (a category week is one team total).
+ *
+ * MLB and NCAAB joined 2026-11-29 (owner: "all 4 start daily"). ⚠ For MLB that REVERSES the 2026-10-27
+ * call, which kept MLB weekly by default; the owner was shown it. NCAAB became a daily-lineup sport the
+ * same day (DAILY_LINEUP_LOCK_SPORTS). A commissioner can still switch any of them before the season.
  */
-export const DAILY_LINEUP_DEFAULT_SPORTS: readonly string[] = ['NBA', 'NHL']
+export const DAILY_LINEUP_DEFAULT_SPORTS: readonly string[] = ['NBA', 'NHL', 'MLB', 'NCAAB']
+
+/**
+ * League types whose new daily-sport leagues start in daily lineups. Guillotine joined 2026-12-02 (owner): a
+ * Chopped NBA/NHL/MLB league was created weekly, so each player locked at his first game and stayed locked all week,
+ * and a manager could not swap in the players who had a game that night. Daily lineups are how those sports are
+ * played everywhere else, and the Guilly scorer and bye day already score daily leagues
+ * (lib/redraft/scoringEngine.ts `scoreRosterStartersDaily`, lib/guillotine/byeDay.ts).
+ */
+export const DAILY_LINEUP_DEFAULT_LEAGUE_TYPES: ReadonlySet<string> = new Set(['redraft', 'guillotine'])
 
 export function defaultsToDailyLineups(args: {
   sport: string | null | undefined
@@ -58,7 +70,7 @@ export function defaultsToDailyLineups(args: {
 }): boolean {
   return (
     DAILY_LINEUP_DEFAULT_SPORTS.includes(String(args.sport ?? '').trim().toUpperCase()) &&
-    String(args.leagueType ?? '').trim().toLowerCase() === 'redraft' &&
+    DAILY_LINEUP_DEFAULT_LEAGUE_TYPES.has(String(args.leagueType ?? '').trim().toLowerCase()) &&
     String(args.scoringMode ?? 'points').trim().toLowerCase() === 'points'
   )
 }

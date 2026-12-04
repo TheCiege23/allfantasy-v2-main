@@ -1,0 +1,159 @@
+'use client'
+
+import Link from 'next/link'
+import { Fragment } from 'react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { useMessages } from '@/components/i18n/useMessages'
+import { LeagueMark } from '@/components/core-app/LeagueMark'
+import { CommissionerBadge } from '@/components/core-app/CommissionerBadge'
+import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
+import { formatLabelText } from '@/lib/core-app/dashboard3aCopy'
+import { leagueDot, type LeagueDot } from '@/lib/core-app/leagueDot'
+import { leagueSportKey, leagueSportLabel } from '@/lib/core-app/leagueSports'
+import { homeGlanceMessages } from '@/lib/core-app/messages/homeGlance'
+import { myLeaguesGuideMessages } from '@/lib/core-app/messages/myLeaguesGuide'
+import { parseReason, type GuideReason } from '@/lib/core-app/myLeaguesGuide'
+import { platformLabel } from '@/lib/core-app/platformLinks'
+import { isNativePlatform } from '@/lib/league/isNativeLeague'
+import { leagueEntryHref } from '@/lib/league/leagueEntryHref'
+import type { MyLeaguesLeague } from '@/lib/core-app/myLeagues'
+import '@/components/core-app/home/af-home-glance.css'
+import '@/components/core-app/af-my-leagues-rows.css'
+
+/**
+ * One league on /leagues as a row (owner, 2026-12-03 — "the same rows and dots" as the home): crest
+ * with its one dot, name and C badge, "sport · platform · format", ONE status line, the score or a ›.
+ * The whole row is the link — no separate button to find.
+ *
+ * Built on the home's row styles (af-home-glance.css), so the two pages read as one product. The
+ * class names the older tests and anchors key on (`af-ml-card-name`, `af-ml-reason`, `af-ml-note`,
+ * `af-ml-sport`) are kept on the matching parts.
+ */
+
+const DOT_TONE: Record<LeagueDot, 'bad' | 'warn' | 'info'> = { red: 'bad', amber: 'warn', cyan: 'info' }
+
+export function MyLeaguesRow({ league, exile = false }: { league: MyLeaguesLeague; exile?: boolean }) {
+  const g = useMessages(myLeaguesGuideMessages)
+  const h = useMessages(homeGlanceMessages)
+  const { language } = useOptionalLanguage()
+  const dot = leagueDot(league)
+  const reason = reasonText(parseReason(league.reason), g)
+  const name = exile ? coreUiCopy('Exile Island', language) : league.hub?.name ?? league.name
+  const href = league.hub?.href ?? (isNativePlatform(league.platform) ? leagueEntryHref(league) : league.href)
+  const mu = league.matchup
+  // A head-to-head score sits on the right, as on the home. Anything else about the week is a note.
+  const score =
+    mu && mu.scored && !mu.unpaired
+      ? { you: mu.yourScore, opponent: mu.opponentScore, opponentName: mu.opponent?.trim() || '—' }
+      : mu
+        ? null
+        : league.score ?? null
+  const note = league.tier === 'predraft' || score ? null : mu ? matchupText(mu, g) : league.matchupNote ?? null
+  const meta = [
+    { key: 'sport', text: leagueSportLabel(leagueSportKey(league.sport), { short: true }), className: 'af-ml-sport' },
+    { key: 'platform', text: league.hub ? g.hubMeta(league.hub.members.length) : platformLabel(league.platform) },
+    { key: 'format', text: league.formatLabel ? formatLabelText(league.formatLabel, language) : null },
+    // Public or private for a league made here; nothing for one on another platform.
+    { key: 'audience', text: league.audience ? (league.audience === 'public' ? g.publicLeague : g.privateLeague) : null },
+  ].filter((part) => part.text)
+
+  return (
+    <>
+      <Link
+        href={href}
+        className="af-hgl-row af-mlr"
+        data-league-id={league.id}
+        data-dot={dot ?? undefined}
+        aria-label={exile ? `${name} · ${league.name}` : undefined}
+      >
+        <span className="af-mlr-crest" aria-hidden="true">
+          <span className="af-hgl-mark">
+            <LeagueMark src={league.imageUrl} letter={Array.from(league.name.trim() || 'L')[0]!} className="af-hgl-mark-img" />
+          </span>
+          {dot ? <span className="af-mlr-dot" data-dot={dot} data-testid="ml-league-dot" /> : null}
+        </span>
+        <span className="af-hgl-body">
+          <b>
+            {/* The name gives way, never the badge: a long name ends in "…" and the C stays on screen. */}
+            <span className="af-hgl-name af-ml-card-name" title={league.name}>{name}</span>
+            {league.isCommissioner ? <CommissionerBadge /> : null}
+          </b>
+          <em>
+            {meta.map((part, i) => (
+              <Fragment key={part.key}>
+                {i > 0 ? ' · ' : null}
+                {part.key === 'audience' ? (
+                  <span data-audience={league.audience ?? undefined} data-testid="ml-league-audience">{part.text}</span>
+                ) : (
+                  <span className={part.className}>{part.text}</span>
+                )}
+              </Fragment>
+            ))}
+          </em>
+          {reason || league.standing ? (
+            <span className="af-hgl-reasons">
+              {reason ? (
+                <span className="af-hgl-reason af-ml-reason" data-tone={dot ? DOT_TONE[dot] : 'muted'}>
+                  {reason}
+                </span>
+              ) : null}
+              {/* In or out, on every group: the first thing a manager scans for. */}
+              {league.standing ? (
+                <span className="af-hgl-reason" data-tone={league.standing.tone === 'warn' ? 'warn' : league.standing.tone === 'good' ? 'good' : 'muted'} data-testid="ml-league-standing">
+                  {league.standing.label}
+                </span>
+              ) : null}
+            </span>
+          ) : null}
+          {note ? <small className="af-mlr-note af-ml-note">{note}</small> : null}
+        </span>
+        {score ? (
+          <span className="af-hgl-score" data-winning={score.you >= score.opponent ? 'true' : 'false'}>
+            <strong>
+              {score.you.toFixed(1)}–{score.opponent.toFixed(1)}
+            </strong>
+            <small>{h.vs(score.opponentName)}</small>
+          </span>
+        ) : (
+          <span className="af-hgl-arrow" aria-hidden="true">›</span>
+        )}
+      </Link>
+      {league.hub ? (
+        <div className="af-ml-hub-members af-mlr-hub">
+          {league.hub.members.map((member) => (
+            <Link key={member.id} href={member.href}>
+              <span>{member.name}</span>
+              <small>{platformLabel(member.platform)} ↗</small>
+            </Link>
+          ))}
+        </div>
+      ) : null}
+    </>
+  )
+}
+
+type GuideCopy = (typeof myLeaguesGuideMessages)['en']
+
+/** A row's reason in plain words — "1 starter questionable", not "1 STARTER FLAGGED". */
+export function reasonText(r: GuideReason | null, g: GuideCopy): string | null {
+  if (!r) return null
+  switch (r.key) {
+    case 'startersOut': return g.startersOut(r.n)
+    case 'startersQuestionable': return g.startersQuestionable(r.n)
+    case 'playersHurt': return g.playersHurt(r.n)
+    case 'drafting': return g.drafting
+    case 'preDraft': return g.preDraft
+    case 'lineupUnchecked': return g.lineupUnchecked
+    case 'bestBallGap': return g.bestBallGap
+    default: return r.label
+  }
+}
+
+/** "Week 10 · 20.3–18.1 vs Wounded Warriors", "Week 10 vs Hustead", or "Week 10 · 0.0 points" with no pairing. */
+export function matchupText(mu: NonNullable<MyLeaguesLeague['matchup']>, g: GuideCopy): string {
+  if (mu.unpaired) return mu.scored ? g.weekPoints(mu.week, mu.yourScore.toFixed(1)) : g.weekOnly(mu.week)
+  const opponent = mu.opponent?.trim() || '—'
+  return mu.scored
+    ? g.weekScore(mu.week, mu.yourScore.toFixed(1), mu.opponentScore.toFixed(1), opponent)
+    : g.weekVs(mu.week, opponent)
+}

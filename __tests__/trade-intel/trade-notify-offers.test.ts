@@ -352,7 +352,9 @@ describe('🛑 an offer goes only to the managers in it, linked to their own cop
     await detectAndNotifyLeague('SL1')
     const mail = h.sendEmail.mock.calls[0][0] as { subject: string; html: string }
     expect(mail.subject).toBe('Trade offer in Pirate League! — you get Nico Collins for C.J. Stroud')
-    expect(mail.html).toContain('could not be loaded just now')
+    // Changed 2026-12-02 (owner: "cant send 'not able to grade' in an email"): the alert no longer prints why.
+    expect(mail.html).not.toMatch(/could not be loaded just now|Not graded/)
+    expect(mail.html).toContain('Nico Collins')
   })
 
   it('rosters unavailable: the alert is skipped and SAID so, and the offer is still remembered', async () => {

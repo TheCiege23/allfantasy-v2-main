@@ -125,14 +125,23 @@ describe('the save check', () => {
     expect(m.prisma.redraftRosterMoveHistory.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { leagueId: 'L', moveSummary: 'taxi_promotion', roster: { ownerId: 'u1' } } }))
   })
 
-  it('nothing is enforced unless the commissioner switched it on and the owner holds AF Commissioner', async () => {
+  it('every league is held to them, free (owner, 2026-12-02): unless the commissioner switched them off', async () => {
+    // Never chosen: on. The plan no longer matters.
     m.prisma.league.findUnique.mockResolvedValue({ ...LEAGUE, settings: {} })
+    m.owner.mockResolvedValue(false)
+    expect((await save({ week: 12 })).issues.map((i) => i.code)).toEqual(['TAXI_NO_RETURN', 'TAXI_PROMOTION_CLOSED'])
+    m.prisma.league.findUnique.mockResolvedValue({ ...LEAGUE, settings: { taxi_rules_enforced: false } })
     expect((await save({ week: 12 })).issues).toEqual([])
     m.prisma.league.findUnique.mockResolvedValue(LEAGUE)
-    m.owner.mockResolvedValue(false)
-    expect((await save({ week: 12 })).issues).toEqual([])
-    m.owner.mockResolvedValue(true)
     expect((await save({ week: 12 })).issues.map((i) => i.code)).toEqual(['TAXI_NO_RETURN', 'TAXI_PROMOTION_CLOSED'])
+  })
+
+  it('a league that never chose is not frozen in the playoffs by a stored default nobody picked; one that chose is', async () => {
+    // Week 16 is the playoffs; the stored config says "no taxi moves in the playoffs".
+    m.prisma.league.findUnique.mockResolvedValue({ ...LEAGUE, settings: {} })
+    expect((await save({ week: 16, beforeTaxi: ['a'], afterTaxi: [] })).issues.map((i) => i.code)).toEqual(['TAXI_PROMOTION_CLOSED'])
+    m.prisma.league.findUnique.mockResolvedValue(LEAGUE)
+    expect((await save({ week: 16, beforeTaxi: ['a'], afterTaxi: [] })).issues.map((i) => i.code)).toEqual(['TAXI_POSTSEASON_LOCKED'])
   })
 
   it('never outside native dynasty leagues; a save that moves nobody reads nothing', async () => {
@@ -180,8 +189,12 @@ describe('the settings', () => {
   })
 
   it('the read: rules, the switch, the phase and who may edit', async () => {
+    // Never chosen: enforced, and the panel shows the rules it is held to — the playoff switch open.
+    m.plan.mockReturnValue(false)
     expect(await readTaxiRulesView('L', { userId: 'boss', isCommissioner: true })).toEqual({
-      applies: true, rules: RULES, enforced: false, ownerEntitled: true, canEdit: true, isCommissioner: true, maxYears: 2, autoPlaceRookies: true, phase: 'regular', week: 8,
+      applies: true, rules: { ...RULES, postseasonMoves: true }, enforced: true, ownerEntitled: true, canEdit: true, isCommissioner: true, maxYears: 2, autoPlaceRookies: true, phase: 'regular', week: 8,
+      // Taxi spots as startup rounds (lib/taxi/startupTaxiRounds.ts): off; this fake has no draft to check, so not editable.
+      startupTaxiRounds: false, startupTaxiRoundsEditable: false,
     })
     expect(await readTaxiRulesView('L', { userId: 'm', isCommissioner: false })).toMatchObject({ canEdit: false })
     m.prisma.league.findUnique.mockResolvedValue({ ...LEAGUE, isDynasty: false, leagueType: 'redraft' })
@@ -194,10 +207,13 @@ describe('the settings', () => {
     expect(m.patch).toHaveBeenCalledWith('boss', { leagueId: 'L', settingsMerge: { taxi_rules_enforced: true } })
   })
 
-  it('refused without AF Commissioner, and refuses a week that is not a week', async () => {
+  it('any commissioner may save them (free), and a week that is not a week is refused', async () => {
     m.plan.mockReturnValue(false)
-    expect(await saveTaxiRules('L', 'boss', { enforced: true })).toMatchObject({ ok: false, status: 402 })
-    m.plan.mockReturnValue(true)
+    expect(await saveTaxiRules('L', 'boss', { enforced: true })).toEqual({ ok: true })
+    // Saving them is choosing them: the switch is written even though "on" was already the default.
+    expect(m.patch).toHaveBeenCalledWith('boss', { leagueId: 'L', settingsMerge: { taxi_rules_enforced: true } })
+    m.patch.mockClear()
+    m.upsert.mockClear()
     expect(await saveTaxiRules('L', 'boss', { lockAfterWeek: 0 })).toMatchObject({ ok: false, status: 400 })
     expect(await saveTaxiRules('L', 'boss', { lockAfterWeek: 2.5 })).toMatchObject({ ok: false, status: 400 })
     expect(await saveTaxiRules('L', 'boss', { lockBehavior: 'whatever' })).toMatchObject({ ok: false, status: 400 })
@@ -232,17 +248,14 @@ describe('the settings panel', () => {
     expect(body).toEqual({ maxYears: 2, autoPlaceRookies: true, enforced: true, lockAfterWeek: '9', promotionDeadlineWeek: '10', lockBehavior: 'once_promoted_no_return', inSeasonMoves: true, postseasonMoves: false })
   })
 
-  it('a member reads the rules; a commissioner without the plan is offered it', async () => {
+  it('a member reads the rules; nobody is offered an upgrade for them (free since 2026-12-02)', async () => {
     stub({ ...VIEW, canEdit: false, isCommissioner: false, enforced: true })
     render(<TaxiRulesPanel leagueId="L" />)
     expect((await screen.findByTestId('taxi-rules-status')).textContent).toBe('Enforced')
     expect(screen.queryByTestId('taxi-rules-save')).toBeNull()
     expect((screen.getByTestId('taxi-rules-lockAfterWeek') as HTMLInputElement).disabled).toBe(true)
     expect(screen.queryByTestId('taxi-rules-upgrade')).toBeNull()
-    cleanup()
-    stub({ ...VIEW, canEdit: false })
-    render(<TaxiRulesPanel leagueId="L" />)
-    expect(await screen.findByTestId('taxi-rules-upgrade')).toBeTruthy()
+    expect(screen.queryByText('AF Commissioner')).toBeNull()
   })
 
   it('nothing outside the leagues it applies to; in Spanish', async () => {

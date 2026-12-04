@@ -3,6 +3,8 @@
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
 
+import { readPlanRefusal } from '@/lib/monetization/planRefusal'
+import { chimmyHelperOffLine } from '@/lib/league/chimmyHelperSwitches'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -12,7 +14,6 @@ import EngagementEventTracker from '@/components/engagement/EngagementEventTrack
 import { DEFAULT_SPORT, normalizeToSupportedSport, type SupportedSport } from '@/lib/sport-scope'
 import { isWeatherSensitiveSport } from '@/lib/weather/outdoorSportMetadata'
 import { ProjectionDisplay } from '@/components/weather/ProjectionDisplay'
-import { readPlanRefusal } from '@/lib/monetization/planRefusal'
 
 type WaiverType = 'FAAB' | 'ROLLING' | 'PRIORITY'
 type LeagueFormat = 'redraft' | 'dynasty' | 'keeper'
@@ -1174,7 +1175,8 @@ export default function WaiverAIPage() {
 
         const payload = (await response.json().catch(() => ({}))) as { suggestions?: unknown[]; error?: string }
         if (!response.ok) {
-          throw new Error(payload.error ?? 'Failed to load waiver suggestions.')
+          // AF Pro since 2026-11-27 (`ai_waivers`): say the plan, not "Premium feature".
+          throw new Error(readPlanRefusal(response.status, payload)?.message ?? payload.error ?? 'Failed to load waiver suggestions.')
         }
 
         const mapped = arrayFromUnknown(payload.suggestions).map(normalizeWireSuggestion).filter((entry): entry is WirePlayer => entry != null)
@@ -1389,7 +1391,10 @@ export default function WaiverAIPage() {
 
       if (!response.ok || !payload.data) {
         // A plan refusal says which plan and why ("AF Pro is required…"), never the bare "Premium feature".
-        throw new Error(readPlanRefusal(response.status, payload)?.message ?? payload.error ?? 'Failed to analyze waivers.')
+        // The commissioner's switch off: the server's one line in place of the analysis.
+        throw new Error(
+          chimmyHelperOffLine(payload) ?? readPlanRefusal(response.status, payload)?.message ?? payload.error ?? 'Failed to analyze waivers.',
+        )
       }
 
       setAnalysis({

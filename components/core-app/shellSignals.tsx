@@ -41,6 +41,8 @@ export type ShellUrgencyBadges = {
   /** The leagues behind `myTeam` and `trades` — the league list flags each one (urgencyBadges.ts). */
   lineupLeagueIds?: string[] | null
   offerLeagueIds?: string[]
+  /** Each league's /leagues dot and the chip it leads with (urgencyBadges.ts `leagueMarksOf`). */
+  leagueMarks?: Record<string, { dot: 'red' | 'amber' | 'cyan'; reason: string | null }> | null
 } | null
 
 export type ShellSignals = {

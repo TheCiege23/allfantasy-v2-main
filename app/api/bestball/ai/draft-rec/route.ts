@@ -1,15 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getLiveDraftRecommendation } from '@/lib/bestball/ai/draftAssistant'
-import { requireAfSub } from '@/lib/redraft/ai/requireAfSub'
+// Member advice about their own roster is Chimmy intelligence (AF Pro and up), with the daily AI cap —
+// not AF Commissioner (owner 2026-11-28, lib/subscription/memberPlayerAiGate.ts).
+import { requireMemberPlayerAi } from '@/lib/subscription/memberPlayerAiGate'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
 import { assertLeagueMember } from '@/lib/league/league-access'
+import { chimmyHelperOffResponse } from '@/lib/league/chimmyHelperSwitches'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 15
 
 export async function POST(req: NextRequest) {
-  const gate = await requireAfSub()
+  const gate = await requireMemberPlayerAi(req)
   if (gate instanceof Response) return gate
   const userId = gate
 
@@ -35,6 +38,9 @@ export async function POST(req: NextRequest) {
   if (body.leagueId) {
     const leagueGate = await assertLeagueMember(body.leagueId, userId)
     if (!leagueGate.ok) return NextResponse.json({ error: 'Forbidden' }, { status: leagueGate.status })
+    // The commissioner's draft suggestions switch (lib/league/chimmyHelperSwitches.ts).
+    const helperOff = await chimmyHelperOffResponse(body.leagueId, 'draft')
+    if (helperOff) return helperOff
   }
   if (body.entryId) {
     const entry = await prisma.bestBallEntry.findFirst({

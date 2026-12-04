@@ -66,6 +66,8 @@ const releaseEliminationLockMock = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/automation/locks', () => ({ acquireAutomationLock: acquireEliminationLockMock, releaseAutomationLock: releaseEliminationLockMock }))
 vi.mock('@/lib/prisma', () => ({ prisma: prismaMock }))
 vi.mock('@/lib/guillotine/faabAfterChop', () => ({ applyFaabAfterChop: applyFaabAfterChopMock }))
+// The top scorer's bonus runs beside it (lib/guillotine/faabBonus.ts); off in these leagues.
+vi.mock('@/lib/guillotine/faabBonus', () => ({ applyTopScorerBonus: vi.fn(async () => ({ applied: false, reason: 'off' })) }))
 /*
  * The engine resolves across the two roster id spaces through this module. Mocking it keeps this
  * suite testing ELIMINATION rather than re-modelling the reconciler's query sequence -- the
@@ -101,8 +103,14 @@ vi.mock('@/lib/guillotine/GuillotineEventLog', () => ({
 }))
 vi.mock('@/lib/guillotine/weeklyRecap', () => ({ postAutomaticGuillotineRecap: postAutomaticGuillotineRecapMock }))
 const redistributeChoppedFaabMock = vi.hoisted(() => vi.fn())
+const markFaabPayoutPendingMock = vi.hoisted(() => vi.fn())
+const retryPendingFaabPayoutsMock = vi.hoisted(() => vi.fn(async () => 0))
 const createLeagueChatMessageMock = vi.hoisted(() => vi.fn())
-vi.mock('@/lib/guillotine/faabOnChopApply', () => ({ redistributeChoppedFaab: redistributeChoppedFaabMock }))
+vi.mock('@/lib/guillotine/faabOnChopApply', () => ({
+  redistributeChoppedFaab: redistributeChoppedFaabMock,
+  markFaabPayoutPending: markFaabPayoutPendingMock,
+  retryPendingFaabPayouts: retryPendingFaabPayoutsMock,
+}))
 vi.mock('@/lib/league-chat/LeagueChatMessageService', () => ({ createLeagueChatMessage: createLeagueChatMessageMock }))
 vi.mock('@/lib/guillotine/guillotineChat', () => ({
   postChopToLeagueChat: postChopToLeagueChatMock,
@@ -164,8 +172,8 @@ describe('Guilly full regression matrix', () => {
     }
   })
 
-  it('supports Guilly draft types for all sports (snake/linear/auction)', () => {
-    expect(DRAFT_TYPES_BY_LEAGUE_FORMAT.guillotine).toEqual(['snake', 'linear', 'auction'])
+  it('supports Guilly draft types for all sports (snake/auction; no linear, owner 2026-12-02)', () => {
+    expect(DRAFT_TYPES_BY_LEAGUE_FORMAT.guillotine).toEqual(['snake', 'auction'])
 
     for (const sport of SUPPORTED_SPORTS) {
       const options = getDraftTypeOptions('guillotine', sport)
@@ -206,14 +214,15 @@ describe('Guilly full regression matrix', () => {
   })
 
   it('resumes an audited chop release without selecting another survivor', async () => {
-    getGuillotineConfigMock.mockResolvedValue({ eliminationStartWeek: 1, eliminationEndWeek: 18 })
+    getGuillotineConfigMock.mockResolvedValue({ eliminationStartWeek: 1, eliminationEndWeek: 18, rosterReleaseTiming: 'next_waiver_run' })
     prismaMock.guillotineSeason.findFirst.mockResolvedValue({ id: 'gs1' })
     prismaMock.guillotineElimination.findFirst.mockResolvedValue({ id: 'completed-audit' })
     prismaMock.guillotineElimination.findMany.mockResolvedValue([{ eliminatedRosterId: 'rr-low' }])
     prismaMock.roster.findMany.mockResolvedValue([{ id: 'r-low', playerData: { players: ['p-low'] } }])
     const result = await runElimination({ leagueId: 'league-1', weekOrPeriod: 3, season: 2026 })
     expect(result?.reason).toBe('period already processed')
-    expect(releaseChoppedRostersMock).toHaveBeenCalledWith({ leagueId: 'league-1', rosterIds: ['r-low'], releaseTiming: 'immediate' })
+    // 🛑 The league's own timing, not a hardcoded 'immediate'.
+    expect(releaseChoppedRostersMock).toHaveBeenCalledWith({ leagueId: 'league-1', rosterIds: ['r-low'], releaseTiming: 'next_waiver_run' })
     expect(prismaMock.redraftRosterPlayer.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { rosterId: { in: ['rr-low'] }, droppedAt: null } }))
     expect(evaluateWeekMock).not.toHaveBeenCalled()
     expect(resolveTiebreakMock).not.toHaveBeenCalled()
@@ -242,6 +251,24 @@ describe('Guilly full regression matrix', () => {
     expect(evaluateWeekMock).not.toHaveBeenCalled()
     expect(prismaMock.guillotineRosterState.upsert).not.toHaveBeenCalled()
     expect(releaseEliminationLockMock).toHaveBeenCalled()
+  })
+
+  it('🛑 a recovered chop keeps the original chop time and reason', async () => {
+    const choppedAt = new Date('2026-10-05T12:00:00Z')
+    getGuillotineConfigMock.mockResolvedValue({ eliminationStartWeek: 1, eliminationEndWeek: 18, teamsPerChop: 1, tiebreakerOrder: ['season_points'], rosterReleaseTiming: 'immediate' })
+    prismaMock.guillotineSeason.findFirst.mockResolvedValue({ id: 'gs1' })
+    // The chop was written, the audit was not: the recovery branch.
+    prismaMock.guillotineRosterState.findMany.mockResolvedValue([{ rosterId: 'a', choppedAt, choppedReason: 'lowest score' }])
+    const saved = ['a', 'b', 'c', 'd'].map((rosterId, index) => ({ rosterId, periodPoints: 10 + index, seasonPointsCumul: 10 + index }))
+    prismaMock.guillotinePeriodScore.findMany.mockResolvedValue(saved)
+    evaluateWeekMock.mockResolvedValue({ pastCutoff: true, activeRosterIds: ['b', 'c', 'd'], scores: saved.slice(1) })
+    getDraftSlotByRosterMock.mockResolvedValue(new Map())
+    prismaMock.roster.findMany.mockResolvedValue([])
+    await runElimination({ leagueId: 'league-1', weekOrPeriod: 3, season: 2026, skipChat: true }).catch(() => null)
+    expect(resolveTiebreakMock).not.toHaveBeenCalled()
+    expect(prismaMock.guillotineRosterState.upsert).toHaveBeenCalledTimes(1)
+    const call = prismaMock.guillotineRosterState.upsert.mock.calls[0]![0]
+    expect(call.update).toMatchObject({ choppedAt, choppedInPeriod: 3, choppedReason: 'lowest score' })
   })
 
   it('protects a completed legacy period without a season shell', async () => {
@@ -443,6 +470,14 @@ describe('Guilly full regression matrix', () => {
       displayNames: { 'r-low': 'Lowest Team' },
       rosterReleaseTiming: 'next_waiver_run',
     }))
+    /*
+     * Chop night (2026-12-02): the post and every alert name how close it was — 77 against r-mid's 100 — and the
+     * post carries the season so a second post for the same chop is a no-op. r-mid has no name on file, so it is
+     * never announced as "Unknown manager".
+     */
+    const line = { margin: 23, survivorName: 'the lowest team left' }
+    expect(postChopToLeagueChatMock.mock.calls[0][0]).toMatchObject({ line })
+    expect(sendChopResultAlertsMock).toHaveBeenCalledWith(expect.objectContaining({ line }))
   })
 
   describe("a chopped team's unspent FAAB (lib/guillotine/faabOnChop.ts)", () => {
@@ -504,6 +539,13 @@ describe('Guilly full regression matrix', () => {
       expect(redistributeChoppedFaabMock).not.toHaveBeenCalled()
     })
 
+    it('🛑 a "free agents from week N" chop releases with immediate timing, as its alert says', async () => {
+      chopLowOfTwo()
+      prismaMock.league.findUnique.mockResolvedValue({ guillotineEndgame: 'last_team_standing', settings: { guillotineFreeAgencyFromWeek: 3 } })
+      await runElimination({ leagueId: 'league-1', weekOrPeriod: 3, skipChat: true })
+      expect(releaseChoppedRostersMock).toHaveBeenCalledWith({ leagueId: 'league-1', rosterIds: ['r-low'], releaseTiming: 'immediate' })
+    })
+
     it('a failed split does not fail the chop', async () => {
       chopLowOfTwo()
       prismaMock.league.findUnique.mockResolvedValue({ guillotineEndgame: 'last_team_standing', settings: { guillotineFaabOnChop: 'split' } })
@@ -511,6 +553,24 @@ describe('Guilly full regression matrix', () => {
       const out = await runElimination({ leagueId: 'league-1', weekOrPeriod: 3, skipChat: true })
       expect(out?.choppedRosterIds).toEqual(['r-low'])
       expect(releaseChoppedRostersMock).toHaveBeenCalled()
+    })
+
+    it('🛑 a failed split is queued, and the queue is retried in the same settle step', async () => {
+      chopLowOfTwo()
+      prismaMock.league.findUnique.mockResolvedValue({ guillotineEndgame: 'last_team_standing', settings: { guillotineFaabOnChop: 'split' } })
+      redistributeChoppedFaabMock.mockRejectedValue(new Error('db down'))
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      await runElimination({ leagueId: 'league-1', weekOrPeriod: 3, season: 2026, skipChat: true })
+      expect(markFaabPayoutPendingMock).toHaveBeenCalledWith('league-1', {
+        key: 'season:2026:3',
+        weekOrPeriod: 3,
+        choppedRosterIds: ['r-low'],
+        survivorRosterIds: ['r-mid', 'r-top'],
+        policy: 'split',
+        percent: 100,
+        weekPoints: { 'r-low': 77, 'r-mid': 100, 'r-top': 120 },
+      })
+      expect(retryPendingFaabPayoutsMock).toHaveBeenCalledWith('league-1')
     })
   })
 

@@ -72,7 +72,8 @@ export const DRAFT_TYPES_BY_LEAGUE_FORMAT: Record<DraftMatrixLeagueFormatId, rea
   dynasty: DRAFT_TYPES_STANDARD,
   keeper: DRAFT_TYPES_KEEPER,
   best_ball: DRAFT_TYPES_STANDARD,
-  guillotine: ['snake', 'linear', 'auction'],
+  // No linear for Guilly (owner, 2026-12-02).
+  guillotine: ['snake', 'auction'],
   pirate: DRAFT_TYPES_REDRAFT,
   survivor: DRAFT_TYPES_SURVIVOR,
   tournament: DRAFT_TYPES_STANDARD,
@@ -82,7 +83,8 @@ export const DRAFT_TYPES_BY_LEAGUE_FORMAT: Record<DraftMatrixLeagueFormatId, rea
   salary_cap: ['auction'],
   big_brother: DRAFT_TYPES_BIG_BROTHER,
   // A redraft shell (lib/survivor-guillotine/createFit.ts), so redraft's matrix — the format engine
-  // resolves it the same way. The create catalog narrows what the wizard offers.
+  // resolves it the same way. The create catalog narrows what the wizard offers, and the settings tab
+  // drops linear (getSettingsTabDraftTypesForFormat): no Guilly league has one (owner, 2026-12-02).
   survivor_guillotine: DRAFT_TYPES_REDRAFT,
 }
 
@@ -101,8 +103,8 @@ export const SUPPORTED_SPORTS_BY_LEAGUE_FORMAT: Record<DraftMatrixLeagueFormatId
   zombie: ZOMBIE_ELIGIBLE_LEAGUE_SPORTS,
   salary_cap: ALL_SPORTS,
   big_brother: ALL_SPORTS,
-  // The Survivor Guilly engine schedules NFL weeks and NBA scoring periods only.
-  survivor_guillotine: ['NFL', 'NBA'],
+  // The Survivor Guilly engine schedules NFL weeks, and every other sport's periods on the league's saved dates.
+  survivor_guillotine: ['NFL', 'NBA', 'MLB', 'NHL', 'NCAAB', 'SOCCER', 'NCAAF'],
 }
 
 /**
@@ -575,6 +577,17 @@ export type RookiePickOrderMethod =
   | 'reverse_finish'
   | 'random'
 
+/**
+ * The format key the settings tab reads for a league row. A Survivor Guilly league is a redraft SHELL
+ * (`leagueType: 'redraft'`, `leagueVariant: 'survivor_guillotine'`), so its type alone would offer redraft's
+ * linear draft, which no Guilly league has (owner, 2026-12-02).
+ */
+export function draftFormatKeyForLeague(league: { leagueType?: string | null; leagueVariant?: string | null } | null | undefined): string | null {
+  if (!league) return null
+  if (String(league.leagueVariant ?? '').toLowerCase() === 'survivor_guillotine') return 'survivor_guillotine'
+  return league.leagueType ?? null
+}
+
 /** Concrete draft types that commissioners may select post-create for any format. */
 export function getSettingsTabDraftTypesForFormat(leagueFormat: string | null | undefined): DraftTypeId[] {
   const formatKey = String(leagueFormat ?? 'redraft').trim().toLowerCase() as DraftMatrixLeagueFormatId
@@ -596,7 +609,10 @@ export function getSettingsTabDraftTypesForFormat(leagueFormat: string | null | 
     // survivor, tournament, zombie, salary_cap, big_brother) ensure both
     // linear and auction are reachable from the settings tab so commissioners
     // can switch pick-order algorithms post-create or on year 2+.
-    merged.add('linear')
+    // Except Guilly, which has no linear draft (owner, 2026-12-02).
+    if (formatKey !== 'guillotine' && formatKey !== 'survivor_guillotine') merged.add('linear')
+    // Survivor Guilly's matrix is redraft's (a shell), so linear arrives from the registry: take it back out.
+    if (formatKey === 'survivor_guillotine') merged.delete('linear')
     if (formatKey !== 'salary_cap') {
       // salary_cap already has auction as its only create-time type; don't
       // double-add or change its canonical identity.
@@ -609,6 +625,20 @@ export function getSettingsTabDraftTypesForFormat(leagueFormat: string | null | 
 /** Execution modes available on the settings tab — all leagues get live/auto/offline. */
 export function getSettingsTabExecutionModes(): readonly DraftExecutionMode[] {
   return ['live', 'auto', 'offline'] as const
+}
+
+export function isDraftExecutionMode(x: unknown): x is DraftExecutionMode {
+  return x === 'live' || x === 'auto' || x === 'offline'
+}
+
+/**
+ * 🛑 An auto draft cannot be an auction. The CPU fills an auto draft pick by pick
+ * (lib/live-draft-engine/autoDraftFill.ts) and stops at an auction, because nobody nominates or bids.
+ * The draft then sits with no picks forever (best ball audit 2026-12-03, item E). A live or offline
+ * auction, and an auto snake or linear draft, are all fine.
+ */
+export function isAutoAuction(draftType: string | null | undefined, executionMode: string | null | undefined): boolean {
+  return executionMode === 'auto' && mapCanonicalDraftTypeToEngineCore(String(draftType ?? 'snake')) === 'auction'
 }
 
 /** Rookie-draft pick-order methods. 'linear' and 'weighted_lottery' are the common choices. */

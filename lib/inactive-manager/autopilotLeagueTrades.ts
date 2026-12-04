@@ -22,11 +22,15 @@ import { logAction } from '@/server/services/auditService'
 import { getNormalizedLineupSections } from '@/lib/roster/LineupTemplateValidation'
 import { acceptAfLeagueTrade, createAfLeagueTrade, rejectAfLeagueTrade } from '@/lib/league-trade-engine/tradeService'
 import { chimmyTradeTeams } from '@/lib/league-trade-engine/chimmyActor'
-import { computeRedraftTradeValueSnapshot } from '@/lib/trade-value/captureSnapshot'
+// NBA, college basketball and NHL deals are priced on the league's value board (./chimmyBoardPricing.ts).
+import { priceChimmyDeal } from './chimmyBoardPricing'
 import type { TradeValueSnapshot } from '@/lib/trade-value/types'
 import { AF_MANAGED_LINEUPS_KEY, readManagedLineups } from './inactiveManagerMode'
 import { resolveManagerProfile, type ManagerProfile } from './managerProfile'
 import { TRADE_ANSWER_DELAY_MS, decideTradeOffer, planCounterOffer, type AskablePlayer, type TradeAnswer } from './autopilotTrades'
+import { isDevyFormatLeague } from '@/lib/core-app/dynastyRosterMarkers'
+import type { TradeAssetInput as EngineTradeAsset } from '@/lib/league-trade-engine/types'
+import { decideOnLeagueGrade } from './chimmyGradeDecision'
 
 export const LEAGUE_TRADE_ACCEPT_ACTION = 'chimmy_autopilot.league_trade_accept'
 export const LEAGUE_TRADE_REJECT_ACTION = 'chimmy_autopilot.league_trade_reject'
@@ -87,10 +91,15 @@ type LeagueCtx = {
   /** Roster.id → { redraft roster id, season id, eliminated, playerData } for this league's current season. */
   rosters: Map<string, { redraftId: string | null; seasonId: string | null; eliminated: boolean; playerData: unknown }>
   season: { id: string; sport: string; season: number | null } | null
+  /**
+   * A devy or campus-to-canton league: rosters mix pro and college players, so Chimmy answers on the
+   * trade screen's own grade of the deal (./chimmyGradeDecision.ts), not a per-player price.
+   */
+  devyFormat: boolean
 }
 
 async function loadLeague(leagueId: string): Promise<LeagueCtx> {
-  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true } })
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true, leagueType: true, leagueVariant: true } })
   const teams = await chimmyTradeTeams(leagueId)
   const rows = await prisma.roster.findMany({ where: { leagueId }, select: { id: true, redraftRosterId: true, playerData: true } })
   const redraftIds = rows.map((r) => r.redraftRosterId).filter((id): id is string => Boolean(id))
@@ -105,11 +114,17 @@ async function loadLeague(leagueId: string): Promise<LeagueCtx> {
   }
   const seasonId = [...rosters.values()].find((r) => r.seasonId)?.seasonId ?? null
   const season = seasonId ? await prisma.redraftSeason.findFirst({ where: { id: seasonId, leagueId }, select: { id: true, sport: true, season: true } }) : null
-  return { managed: readManagedLineups(league?.settings), teams, rosters, season: season ? { id: season.id, sport: season.sport, season: season.season ?? null } : null }
+  return {
+    managed: readManagedLineups(league?.settings),
+    teams,
+    rosters,
+    season: season ? { id: season.id, sport: season.sport, season: season.season ?? null } : null,
+    devyFormat: isDevyFormatLeague(league),
+  }
 }
 
 async function priceDeal(ctx: LeagueCtx, leagueId: string, proposerRosterId: string, receiverRosterId: string, assets: NonNullable<ReturnType<typeof pricingAsset>>[]) {
-  return computeRedraftTradeValueSnapshot({
+  return priceChimmyDeal({
     seasonId: ctx.season!.id,
     leagueId,
     proposerRosterId,
@@ -162,7 +177,8 @@ export async function runAutopilotLeagueTradeAnswers(opts?: { now?: Date; deadli
       const multiTeam = participants.length > 2
 
       const verdict = await decide({ ctx, leagueId: trade.leagueId, trade, chimmyId, profile, multiTeam })
-      const counter = verdict.code === 'not_enough' && !multiTeam && !ctx.teams.has(trade.proposerRosterId)
+      // No counter on a deal answered on the screen's grade: it grades the whole deal, so there is no per-player price to ask with.
+      const counter = verdict.code === 'not_enough' && !multiTeam && !answersOnLeagueGrade(ctx, trade.items) && !ctx.teams.has(trade.proposerRosterId)
         ? await sendCounter({ ctx, leagueId: trade.leagueId, trade, chimmyId, actorUserId: team.actorUserId, profile, now }).catch((e) => {
             console.warn('[chimmy-autopilot] league counter-offer skipped', { tradeId: trade.id, error: String(e) })
             return null
@@ -202,16 +218,47 @@ export async function runAutopilotLeagueTradeAnswers(opts?: { now?: Date; deadli
 
 const reject = (code: TradeAnswer['code'], reason: string): TradeAnswer => ({ decision: 'reject', code, reason, give: 0, get: 0 })
 
+/**
+ * Deals Chimmy answers on the trade screen's own grade (./chimmyGradeDecision.ts) rather than its own
+ * per-player price: every deal in a devy or C2C league, and every deal carrying a DRAFT PICK.
+ *
+ * Picks follow one rule, the screen's: priced where the league has a next season to use them in (a
+ * dynasty league — the points grade's rookie curve, or the NFL pick market), refused in a redraft
+ * league. Chimmy used to price them on its own generic pick curve, so it could take a pick the screen
+ * says has no price, and value an NFL dynasty pick off the market.
+ */
+export function answersOnLeagueGrade(ctx: Pick<LeagueCtx, 'devyFormat'>, items: ReadonlyArray<{ itemType: string }>): boolean {
+  return ctx.devyFormat || items.some((i) => /pick/i.test(i.itemType))
+}
+
 async function decide(args: { ctx: LeagueCtx; leagueId: string; trade: { proposerRosterId: string; items: Item[] }; chimmyId: string; profile: ManagerProfile; multiTeam: boolean }): Promise<TradeAnswer> {
   const { ctx, trade, chimmyId, profile } = args
   if (args.multiTeam) return reject('multi_team', 'Chimmy only does two-team trades.')
   const mine = ctx.rosters.get(chimmyId)
   const theirs = ctx.rosters.get(trade.proposerRosterId)
   if (mine?.eliminated || theirs?.eliminated) return reject('eliminated', 'One of these teams is out of the league, so Chimmy passed.')
-  if (!ctx.season || !mine?.redraftId || !theirs?.redraftId) return reject('cannot_value', 'Chimmy could not put a value on this deal, so it passed.')
+  if (answersOnLeagueGrade(ctx, trade.items)) {
+    // Loaded only here: the trade screen's grader pulls in the whole trade evaluation engine.
+    const { proposalOneGrade } = await import('@/lib/league-trade-engine/serverTradeDecision')
+    const grade = await proposalOneGrade({
+      leagueId: args.leagueId,
+      // Graded from Chimmy's side: `give` is what Chimmy sends. No user: Chimmy's team need is not priced.
+      proposerRosterId: chimmyId,
+      proposedByUserId: null,
+      assets: trade.items as unknown as EngineTradeAsset[],
+    })
+    return decideOnLeagueGrade({
+      grade,
+      rosterId: chimmyId,
+      items: trade.items,
+      starterIds: getNormalizedLineupSections(mine?.playerData).starters.map((row) => String(row.id)).filter(Boolean),
+      fairness: profile.fairness,
+    })
+  }
+  if (!ctx.season || !mine?.redraftId || !theirs?.redraftId) return reject('cannot_value', 'Chimmy passed on this deal.')
   const redraftIdOf = (id: string) => ctx.rosters.get(id)?.redraftId ?? undefined
   const assets = trade.items.map((i) => pricingAsset(i, redraftIdOf))
-  if (assets.some((a) => a == null)) return reject('cannot_value', 'Chimmy could not put a value on this deal, so it passed.')
+  if (assets.some((a) => a == null)) return reject('cannot_value', 'Chimmy passed on this deal.')
   const snapshot = (await priceDeal(ctx, args.leagueId, theirs.redraftId, mine.redraftId, assets as NonNullable<(typeof assets)[number]>[])) as TradeValueSnapshot
   return decideTradeOffer({
     profile,

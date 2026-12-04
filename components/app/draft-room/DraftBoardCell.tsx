@@ -59,6 +59,8 @@ export type DraftBoardCellPick = {
   slotSalary?: { salary: number; years: number } | null
   /** Keeper league: this kept player's year as a keeper (2+), from the league's keeper history. */
   keeperYear?: number | null
+  /** AF placed this keeper away from the round he cost — why ("Round 4 (moved from Round 5: …)"). */
+  keeperPlacementNote?: string | null
 }
 
 function TinyHeadshot({
@@ -122,6 +124,12 @@ type DraftBoardCellProps = {
   viewerUpcomingLabel?: string | null
   /** When set, show a trade affordance (opens pick-trade flow from parent). */
   onTradeFromCell?: () => void
+  /**
+   * "Trade for this pick" (slow drafts, another team's upcoming pick — `lib/draft-room/tradeForPick.ts`).
+   * When set, the whole tile is the tap target (68px tall, ≥84px wide: past 44px both ways) with a visible
+   * label, and the small corner trade icon is not drawn — they would open the same composer.
+   */
+  onTradeForPick?: () => void
   /**
    * When set on a cell whose pick has `tradedPickMeta`, shows a secondary
    * "history" chip. Parent routes this to PickTradeHistoryModal with
@@ -206,7 +214,8 @@ function DraftBoardCellInner({
   viewerUpcomingLabel = null,
   emptyCellDirection = 'forward',
   isOwnPick = false,
-  onTradeFromCell,
+  onTradeFromCell: onTradeFromCellProp,
+  onTradeForPick,
   onViewTradeHistory,
   onCommissionerEditPick,
   onOpenPlayer,
@@ -214,6 +223,8 @@ function DraftBoardCellInner({
   presentationVariant = 'default',
 }: DraftBoardCellProps) {
   const openPlayer = !isEmpty && pick.playerName?.trim() && onOpenPlayer ? onOpenPlayer : undefined
+  const tradeForPick = isEmpty && onTradeForPick ? onTradeForPick : undefined
+  const onTradeFromCell = tradeForPick ? undefined : onTradeFromCellProp
   const { tInterpolate, t } = useOptionalLanguage()
   const headerCopy = useMessages(draftRoomHeaderMessages)
   const sportNorm = normalizeToSupportedSport(pick.sport ?? sport ?? DEFAULT_SPORT)
@@ -377,6 +388,26 @@ function DraftBoardCellInner({
           <Pencil className="h-3 w-3" />
         </button>
       ) : null}
+      {tradeForPick ? (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation()
+            tradeForPick()
+          }}
+          data-testid={`draft-board-cell-trade-for-pick-${pick.overall}`}
+          aria-label={`Trade for this pick (${pick.round}.${String(pick.slot ?? '').padStart(2, '0')}, pick ${pick.overall})`}
+          title="Trade for this pick"
+          /* Centred, clear of the pick number (top) and the draft-direction arrow (bottom). On a phone the label
+             is always shown (no hover there); on md+ it appears on hover/focus, so a 12-team board is not a wall
+             of identical labels — the whole tile is the target either way. */
+          className="group/tfp absolute inset-0 z-0 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg px-1 pt-2 text-center text-[11px] font-semibold leading-tight text-cyan-100/85 transition hover:bg-cyan-400/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-300/70"
+        >
+          <span className="pointer-events-none md:opacity-0 md:transition-opacity md:group-hover/tfp:opacity-100 md:group-focus-visible/tfp:opacity-100">
+            Trade for this pick
+          </span>
+        </button>
+      ) : null}
       {onTradeFromCell ? (
         <button
           type="button"
@@ -471,8 +502,9 @@ function DraftBoardCellInner({
         </span>
       ) : null}
       {isEmpty && viewerUpcomingLabel && !isCurrentPick ? (
+        // Below the corner pick number, not on it (polish pass, 2026-12-02: "Your pick" sat over "2.7" on a phone).
         <span
-          className="mt-0.5 block truncate text-center text-[11px] font-bold leading-tight text-white"
+          className="mt-3.5 block truncate text-center text-[11px] font-bold leading-tight text-white"
           data-testid={`draft-board-cell-your-pick-${pick.overall}`}
         >
           {viewerUpcomingLabel}
@@ -618,6 +650,15 @@ function DraftBoardCellInner({
                   </span>
                 </>
               ) : pick.isViewerKeeper ? `Costs your Rd ${pick.round}` : `Costs Rd ${pick.round}`}
+              {pick.keeperPlacementNote ? (
+                <span
+                  title={pick.keeperPlacementNote}
+                  aria-label={pick.keeperPlacementNote}
+                  data-testid={`draft-board-cell-keeper-moved-${pick.overall}`}
+                >
+                  {' · moved'}
+                </span>
+              ) : null}
             </span>
           ) : null}
           </div>

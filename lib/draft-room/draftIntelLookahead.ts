@@ -34,6 +34,8 @@ export type LookaheadInput = {
   rounds: number
   draftType: DraftType
   thirdRoundReversal: boolean
+  /** Reversal at any round (step 4b); null = the 3RR flag decides. */
+  reversalRound?: number | null
   /** Overall pick on the clock (1-based). */
   currentOverall: number
   viewerRosterId: string | null
@@ -82,7 +84,7 @@ function ownerFor(input: LookaheadInput, overall: number): { rosterId: string; d
     overall,
     teamCount: input.teamCount,
     draftType: input.draftType,
-    thirdRoundReversal: input.thirdRoundReversal,
+    thirdRoundReversal: input.thirdRoundReversal, reversalRound: input.reversalRound ?? null,
   })
   const owner = resolvePickOwner(round, slot, [...input.slotOrder], [...(input.tradedPicks ?? [])])
   return owner ? { rosterId: owner.rosterId, displayName: owner.displayName } : null

@@ -20,8 +20,7 @@ import {
   getSurvivorTribeOptions,
 } from './rules-engine'
 import { isUniversalTeamCount } from '@/lib/create-league-v2/simple-create'
-import { teamCountOptionsWithImported } from '@/lib/league-creation/importedTeamCount'
-import { buildSurvivorFullSeasonPlan } from '@/lib/survivor/survivorFullSeasonPlan'
+import { buildSurvivorFullSeasonPlan, survivorSeasonDatesOnFile } from '@/lib/survivor/survivorFullSeasonPlan'
 import { isSurvivorPlanSport } from '@/lib/survivor/survivorPlanCalendar'
 import { normalizeSurvivorFoundationSettings } from '@/lib/survivor/survivorSettings'
 import { readSurvivorLateSeasonSettings } from '@/lib/survivor/lateSeasonSettings'
@@ -30,27 +29,134 @@ import { toUtc } from '@/lib/timezone'
 import { parseSurvivorDuesUsd } from '@/lib/survivor/survivorCreationAvailability'
 import { checkNewBestBallLeaguePool, type BestBallPoolCheck } from '@/lib/bestball/poolCapacity'
 import { checkNewLeaguePlayerSupply, type PlayerSupplyCheck } from '@/lib/league-creation/playerSupply'
+import { sportOffersTePremium } from '@/lib/nfl-scoring/nflScoringSeedForCreate'
 
 export type CreateLeagueCompletionIssue = {
   code: string
   message: string
 }
 
+/** The plan's refusal for this cast and draft instant, or null when the season fits. */
+function survivorPlanRefusal(state: CreateLeagueV2State, castSize: number, draftAt?: Date): string | null {
+  try {
+    const exile = normalizeSurvivorFoundationSettings({})
+    buildSurvivorFullSeasonPlan({
+      sport: state.sport,
+      season: resolveLeagueCreationSeason(state.sport),
+      castSize,
+      draftAt,
+      exileEnabled: exile.exileIslandEnabled,
+      // The wizard has no return-week field, so the plan picks one that fits the remaining season.
+      finalistCount: readSurvivorLateSeasonSettings({}).finalistCount,
+    })
+    return null
+  } catch (error) {
+    return error instanceof Error ? error.message : 'Not enough season remains for this cast.'
+  }
+}
+
+/**
+ * A refusal that is NOT about the season running out: that season's dates are not on file. Every
+ * other refusal of a cast that no size fixes (too few voting weeks, or no room left for the Exile
+ * return) comes down to the season being nearly over, and is said that way. Asked of the calendar
+ * itself, not read out of the message, so rewording the message cannot change which one is shown.
+ */
+function survivorScheduleMissing(state: CreateLeagueV2State): boolean {
+  const sport = state.sport.toUpperCase()
+  return isSurvivorPlanSport(sport) && !survivorSeasonDatesOnFile(sport, resolveLeagueCreationSeason(state.sport))
+}
+
+function shiftDay(day: string, days: number): string {
+  const [y, m, d] = day.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10)
+}
+
+function dayLabel(day: string): string {
+  const [y, m, d] = day.split('-').map(Number)
+  return new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(
+    new Date(Date.UTC(y, m - 1, d)),
+  )
+}
+
+/** Today's calendar day in the league's timezone, as YYYY-MM-DD; null for a zone Intl does not know. */
+function todayIn(timeZone: string): string | null {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The last draft day that still fits this cast, at the time of day already chosen. A later draft
+ * only ever leaves less season, so the days that fit are a run starting today: binary search it.
+ */
+function latestSurvivorDraftDay(state: CreateLeagueV2State, timeZone: string): string | null {
+  const today = todayIn(timeZone)
+  const chosen = state.draftDate.trim()
+  if (!today || !/^\d{4}-\d{2}-\d{2}$/.test(chosen) || chosen <= today) return null
+  const fitsOn = (day: string) => survivorPlanRefusal(state, state.teamCount, toUtc(day, state.draftTime, timeZone)) === null
+  if (!fitsOn(today)) return null
+  let lo = 0 // fits
+  let hi = Math.round((Date.parse(`${chosen}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000) // refused
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2)
+    if (fitsOn(shiftDay(today, mid))) lo = mid
+    else hi = mid
+  }
+  return shiftDay(today, lo)
+}
+
+/** The Survivor season check, phrased for the step that can fix it (see the call site). */
+function survivorSeasonIssue(state: CreateLeagueV2State): CreateLeagueCompletionIssue | null {
+  const timeZone = state.timezone.trim() || 'America/New_York' // the server's fallback zone
+  const dated = state.draftScheduleLater !== true && Boolean(state.draftDate.trim()) && Boolean(state.draftTime.trim())
+  const draftAt = dated ? toUtc(state.draftDate, state.draftTime, timeZone) : undefined
+  const sport = state.sport.toUpperCase()
+
+  if (draftAt && draftAt.getTime() <= Date.now()) {
+    return { code: 'survivor_draft_in_past', message: 'Pick a Survivor draft date and time that has not passed yet.' }
+  }
+  if (survivorPlanRefusal(state, state.teamCount, draftAt) === null) return null
+
+  // Does the cast fit a draft today? Then the DATE is the problem, and the Draft step can fix it.
+  const todayRefusal = survivorPlanRefusal(state, state.teamCount)
+  if (draftAt && todayRefusal === null) {
+    const latest = latestSurvivorDraftDay(state, timeZone)
+    return {
+      code: 'survivor_season_too_short',
+      message: latest
+        ? `${state.teamCount} managers need more of the ${sport} season than a ${dayLabel(state.draftDate.trim())} draft leaves. Draft by ${dayLabel(latest)}, or pick a smaller cast.`
+        : `${state.teamCount} managers need more of the ${sport} season than that draft date leaves. Pick an earlier date, or a smaller cast.`,
+    }
+  }
+
+  /*
+   * Too big for any draft from today on: the cast size is the problem, on Basics. When SOME size
+   * still fits, the team-count options already leave this one out (rules-engine
+   * survivorCastSizesThatFitNow), so `team_count_invalid` has said which sizes work and a second
+   * message on the same field would only repeat it. Speak only when no size fits, where the
+   * options keep the full list and nothing else explains the refusal.
+   */
+  if (!getTeamCountOptions(state.sport, 'survivor', state.soccerPipeline).includes(state.teamCount)) return null
+  const message = todayRefusal ?? 'Not enough season remains for this cast.'
+  return {
+    code: 'survivor_cast_too_large',
+    message: survivorScheduleMissing(state) ? message : `There is not enough of the ${sport} season left to start a Survivor league.`,
+  }
+}
+
 function isKeeperSetupValid(k: ReturnType<typeof getDefaultKeeperSetup>): boolean {
   if (k.keeperMaxKeepers < 1 || k.keeperMaxKeepers > 32) return false
   if (k.keeperMaxYears < 0 || k.keeperMaxYears > 20) return false
-  if (k.keeperRoundPenalty < 0 || k.keeperRoundPenalty > 10) return false
+  if (k.keeperRoundPenalty < -1 || k.keeperRoundPenalty > 10) return false
   return true
 }
 
 /**
  * Returns blocking issues that prevent POST /api/leagues (or tournament create).
  */
-export function analyzeCreateLeagueCompletion(
-  state: CreateLeagueV2State,
-  /** An import carryover's team count, which the import-flexible types accept off their list. */
-  options: { importedTeamCount?: number | null } = {},
-): CreateLeagueCompletionIssue[] {
+export function analyzeCreateLeagueCompletion(state: CreateLeagueV2State): CreateLeagueCompletionIssue[] {
   const issues: CreateLeagueCompletionIssue[] = []
   const lt = getEffectiveLeagueType(state)
 
@@ -94,11 +200,7 @@ export function analyzeCreateLeagueCompletion(
       message: `Team count must be from 2 through ${MAX_NATIVE_TEAMS}.`,
     })
   } else {
-    const allowedTeams = teamCountOptionsWithImported(
-      getTeamCountOptions(state.sport, lt, state.soccerPipeline),
-      state.idpSelected ? 'idp' : lt,
-      options.importedTeamCount,
-    )
+    const allowedTeams = getTeamCountOptions(state.sport, lt, state.soccerPipeline)
     if (!allowedTeams.includes(state.teamCount)) {
       issues.push({
         code: 'team_count_invalid',
@@ -151,36 +253,23 @@ export function analyzeCreateLeagueCompletion(
    * this mirror surfaces the refusal on the wizard, where the cast and the draft date can
    * still change. Same inputs as the server: the wizard sends no Exile or finalist overrides,
    * so the foundation defaults apply on both sides.
+   *
+   * ⚠ IT RUNS WITH OR WITHOUT A DRAFT DATE, BECAUSE THE SERVER DOES. With "Schedule later" (or a
+   * date not filled in yet) the wizard sends no date and the server plans from today, so this
+   * check used to stay silent and the refusal arrived only when Create was pressed. And WHICH
+   * step owns the problem depends on its cause (lib/create-league-v2/step-validation.ts):
+   * - too big even for a draft today → `survivor_cast_too_large`, on Basics beside the team count;
+   * - fits today but not on the chosen date → `survivor_season_too_short`, on Draft beside the date.
+   * The second used to be filed under Basics, so Next on the Draft step never saw it and it first
+   * appeared on Review.
    */
-  if (
-    lt === 'survivor' &&
-    isSurvivorPlanSport(state.sport) &&
-    state.draftScheduleLater !== true &&
-    state.draftDate.trim() &&
-    state.draftTime.trim() &&
-    state.timezone.trim()
-  ) {
-    try {
-      const exile = normalizeSurvivorFoundationSettings({})
-      buildSurvivorFullSeasonPlan({
-        sport: state.sport,
-        season: resolveLeagueCreationSeason(state.sport),
-        castSize: state.teamCount,
-        draftAt: toUtc(state.draftDate, state.draftTime, state.timezone),
-        exileEnabled: exile.exileIslandEnabled,
-        // The wizard has no return-week field, so the plan picks one that fits the remaining season.
-        finalistCount: readSurvivorLateSeasonSettings({}).finalistCount,
-      })
-    } catch (error) {
-      issues.push({
-        code: 'survivor_season_too_short',
-        message: error instanceof Error ? error.message : 'Not enough season remains for this cast.',
-      })
-    }
+  if (lt === 'survivor' && isSurvivorPlanSport(state.sport)) {
+    const issue = survivorSeasonIssue(state)
+    if (issue) issues.push(issue)
   }
 
   // TE premium turned on must say how much: the commissioner picks the per-catch amount.
-  if (state.sport === 'NFL' && state.tePremium === true && typeof state.tePremiumPoints !== 'number') {
+  if (sportOffersTePremium(state.sport) && state.tePremium === true && typeof state.tePremiumPoints !== 'number') {
     issues.push({ code: 'te_premium_points_required', message: 'Choose how many extra points a tight end gets per catch, or turn TE premium off.' })
   }
 
@@ -245,7 +334,7 @@ export function analyzeCreateLeagueCompletion(
     if (!isKeeperSetupValid(k)) {
       issues.push({
         code: 'keeper_settings',
-        message: 'Adjust keeper counts and penalties (keepers 1–32, years 0–20, round penalty 0–10).',
+        message: 'Adjust the keeper rules (keepers 1–32, years 0–20).',
       })
     }
   }
@@ -283,7 +372,7 @@ export function analyzeCreateLeagueCompletion(
   for (const refusal of pool?.refusals ?? []) {
     issues.push({ code: 'best_ball_pool', message: refusal.message })
   }
-  const supply = playerSupplyCheckForWizard(state, options.importedTeamCount != null && options.importedTeamCount === state.teamCount)
+  const supply = playerSupplyCheckForWizard(state)
   if (supply && !supply.ok && supply.message) issues.push({ code: 'player_supply', message: supply.message })
 
   return issues
@@ -303,12 +392,11 @@ export function bestBallPoolCheckForWizard(state: CreateLeagueV2State): BestBall
 
 /**
  * The player supply check for the league the wizard is about to create (lib/league-creation/
- * playerSupply.ts): a pro-sport Redraft or Dynasty league. Null for every other league, and for one
- * carried over from an import (it keeps the size it has).
+ * playerSupply.ts): a pro-sport Redraft or Dynasty league. Null for every other league.
  */
-export function playerSupplyCheckForWizard(state: CreateLeagueV2State, importCarryover = false): PlayerSupplyCheck | null {
+export function playerSupplyCheckForWizard(state: CreateLeagueV2State): PlayerSupplyCheck | null {
   const lt = getEffectiveLeagueType(state)
-  if (importCarryover || (lt !== 'redraft' && lt !== 'dynasty') || !(state.teamCount > 0)) return null
+  if ((lt !== 'redraft' && lt !== 'dynasty') || !(state.teamCount > 0)) return null
   const check = checkNewLeaguePlayerSupply({ sport: state.sport, leagueType: state.idpSelected ? 'idp' : lt, teamCount: state.teamCount })
   return check.verified ? check : null
 }

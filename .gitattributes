@@ -27,3 +27,13 @@ prisma/migrations-pending/**/migration.sql text eol=lf
 
 # Redacted MIME fixture checksums must be identical on Windows and Linux.
 __tests__/fixtures/leaguesafe/*.eml text eol=lf
+
+# Generated devy tables MUST check out with LF endings.
+#
+# __tests__/devy/basketballDraftRates.test.ts proves the committed table was
+# GENERATED, not hand-filled, by comparing the file on disk byte-for-byte with
+# renderBasketballDraftRatesFile(null), which emits LF. With core.autocrlf=true a
+# Windows checkout wrote CRLF and that assertion failed on every Windows run while
+# passing on Linux CI. Pinning eol keeps the strict comparison meaningful on both.
+# Every committed blob is already LF, so this renormalises nothing.
+lib/devy/*.generated.ts text eol=lf

@@ -5,6 +5,7 @@ import type { MoveTone } from '@/lib/core-app/playerMoves'
 import { prisma } from '@/lib/prisma'
 import type { StatusBucket } from './playerNewsStatus'
 import { lineupImpactKind, type LeagueLineupImpact } from './lineupImpactCopy'
+import { isBestBallLeagueRow } from '@/lib/core-app/leagueBestBall'
 
 /**
  * Does this injury or status change affect the person's starting lineup, and what should they do?
@@ -18,6 +19,10 @@ import { lineupImpactKind, type LeagueLineupImpact } from './lineupImpactCopy'
  * Anything else (another sport, no Sleeper id, the picker failing or running long): `startingLeagueIds`
  * — the leagues where the roster has him in a starting slot — so a starter still gets the alert, just
  * without a named backup. A bench player there is never "should start": that needs projections.
+ *
+ * 🛑 BEST BALL LEAGUES ARE LEFT OUT. Nobody sets a best ball lineup: the platform counts each week's
+ * highest scorers, so "he is out, start X" or "fix your lineup" is advice nobody can follow. Those
+ * leagues get no lineup impact here; the person still gets the ordinary bell update about the player.
  */
 
 const IMPACT_TIMEOUT_MS = 8_000
@@ -52,15 +57,21 @@ export async function resolveLineupImpacts(args: {
   now?: Date
 }): Promise<LeagueLineupImpact[]> {
   const now = args.now ?? new Date()
-  const leagueIds = [...new Set(args.leagueIds)]
+  const requested = [...new Set(args.leagueIds)]
+  if (requested.length === 0) return []
+  const rows = await Promise.resolve()
+    .then(() => prisma.league.findMany({
+      where: { id: { in: requested } },
+      select: { id: true, name: true, bestBallMode: true, leagueVariant: true, leagueType: true, settings: true },
+    }))
+    .catch(() => [] as Array<{ id: string; name: string | null; bestBallMode?: boolean | null; leagueVariant?: string | null; leagueType?: string | null; settings?: unknown }>)
+  const bestBall = new Set(rows.filter((row) => isBestBallLeagueRow(row)).map((row) => row.id))
+  const leagueIds = requested.filter((id) => !bestBall.has(id))
   if (leagueIds.length === 0) return []
-  const starting = new Set(args.startingLeagueIds)
+  const starting = new Set(args.startingLeagueIds.filter((id) => !bestBall.has(id)))
+  const nameOf = new Map(rows.map((l) => [l.id, l.name ?? 'your league']))
 
   const fromRoster = async (): Promise<LeagueLineupImpact[]> => {
-    const names = await Promise.resolve()
-      .then(() => prisma.league.findMany({ where: { id: { in: leagueIds } }, select: { id: true, name: true } }))
-      .catch(() => [] as Array<{ id: string; name: string | null }>)
-    const nameOf = new Map(names.map((l) => [l.id, l.name ?? 'your league']))
     return leagueIds.map((leagueId) => ({
       leagueId,
       leagueName: nameOf.get(leagueId) ?? 'your league',
@@ -90,7 +101,7 @@ export async function resolveLineupImpacts(args: {
   if (!picked || picked.impacts.length === 0) return fromRoster()
 
   const tone = toneFor(args.bucket)
-  const out: LeagueLineupImpact[] = picked.impacts.map((impact) => {
+  const out: LeagueLineupImpact[] = picked.impacts.filter((impact) => !bestBall.has(impact.leagueId)).map((impact) => {
     const call = leagueCall({
       impact,
       player: { sleeperId, name: args.playerName, team: args.team },

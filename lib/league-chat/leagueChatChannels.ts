@@ -11,9 +11,13 @@
  *
  * System cards follow their topic: a trade card or trade notice also shows in #trades, a waiver
  * notice also in #waivers, and both stay in #general as they always have (Chat.png draws them there).
+ *
+ * #graveyard (2026-12-02) is a Guilly league's room for chopped managers: everyone can read it, only a manager
+ * whose team has been chopped posts in it (POST /api/league/chat checks, lib/guillotine/graveyardChat.ts). It is
+ * offered only in a native Guilly league (`leagueChatChannelsFor`).
  */
 
-const LEAGUE_CHAT_CHANNEL_IDS = ['general', 'trash-talk', 'trades', 'waivers'] as const
+const LEAGUE_CHAT_CHANNEL_IDS = ['general', 'trash-talk', 'trades', 'waivers', 'graveyard'] as const
 export type LeagueChatChannelId = (typeof LEAGUE_CHAT_CHANNEL_IDS)[number]
 
 export const LEAGUE_CHAT_CHANNELS: ReadonlyArray<{ id: LeagueChatChannelId; description: string }> = [
@@ -21,7 +25,16 @@ export const LEAGUE_CHAT_CHANNELS: ReadonlyArray<{ id: LeagueChatChannelId; desc
   { id: 'trash-talk', description: 'Say it with your chest' },
   { id: 'trades', description: 'Offers, accepts and reviews post here' },
   { id: 'waivers', description: 'Claims and waiver results' },
+  { id: 'graveyard', description: 'Chopped managers only. Everyone can read it.' },
 ]
+
+/** Rooms only a native Guilly league has. */
+const GUILLOTINE_ONLY: ReadonlySet<LeagueChatChannelId> = new Set<LeagueChatChannelId>(['graveyard'])
+
+/** The rooms a league's channel strip offers: #graveyard only in a native Guilly league. */
+export function leagueChatChannelsFor(league: { guillotine?: boolean }): ReadonlyArray<{ id: LeagueChatChannelId; description: string }> {
+  return LEAGUE_CHAT_CHANNELS.filter((c) => league.guillotine || !GUILLOTINE_ONLY.has(c.id))
+}
 
 function isLeagueChatChannelId(value: unknown): value is LeagueChatChannelId {
   return typeof value === 'string' && (LEAGUE_CHAT_CHANNEL_IDS as readonly string[]).includes(value)

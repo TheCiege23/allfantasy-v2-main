@@ -58,14 +58,15 @@ describe('keeper cost', () => {
   })
 
   it('reads rules from the league columns and settings, with safe defaults', () => {
-    expect(resolveKeeperRules({})).toEqual(rules())
+    // No rule stored → "one round earlier" (the default cost), so the second same-round keeper moves EARLIER (owner, 2026-12-02).
+    expect(resolveKeeperRules({})).toEqual(rules({ sameRoundRule: 'lose_round_before' }))
     expect(
       resolveKeeperRules({
         keeperCostSystem: 'inflation', keeperRoundPenalty: -1, keeperInflationRate: 2, keeperConflictRule: 'lose_round_before',
         settings: { keeper_waiver_cost_round: '10', keeper_min_cost_round: 2 },
       }),
     ).toEqual(rules({ costSystem: 'inflation', roundsEarlier: -1, inflationPerYear: 2, sameRoundRule: 'lose_round_before', waiverCostRound: 10, minCostRound: 2 }))
-    expect(resolveKeeperRules({ keeperConflictRule: 'nonsense', keeperCostSystem: 'x' })).toMatchObject({ sameRoundRule: 'player_chooses', costSystem: 'round_based' })
+    expect(resolveKeeperRules({ keeperConflictRule: 'nonsense', keeperCostSystem: 'x' })).toMatchObject({ sameRoundRule: 'lose_round_before', costSystem: 'round_based' })
   })
 })
 
@@ -104,9 +105,12 @@ describe('placing a team’s keepers on the board', () => {
     expect(out.placed[0]).toMatchObject({ round: 3, movedBecause: 'pick_traded' })
   })
 
-  it('no pick left in that direction refuses the keeper', () => {
+  it('a direction that runs out of rounds continues the other way (owner, 2026-12-02); no round at all still refuses', () => {
     const out = placeTeamKeepers(rules({ sameRoundRule: 'lose_round_before' }), [{ playerId: 'a', costRound: 1 }, { playerId: 'b', costRound: 1 }], opts)
-    expect(out.refused).toEqual([{ playerId: 'b', costRound: 1, reason: 'no_pick_available' }])
+    expect(out.refused).toEqual([])
+    expect(out.placed.map((p) => [p.playerId, p.round])).toEqual([['a', 1], ['b', 2]])
+    const none = placeTeamKeepers(rules({ sameRoundRule: 'lose_round_before' }), [{ playerId: 'a', costRound: 1 }, { playerId: 'b', costRound: 1 }], { totalRounds: 15, ownedRounds: [1] })
+    expect(none.refused).toEqual([{ playerId: 'b', costRound: 1, reason: 'no_pick_available' }])
   })
 })
 
@@ -122,12 +126,19 @@ describe('keeper rule settings gate', () => {
     expect(mockEvaluate).not.toHaveBeenCalled()
   })
 
-  it('moving same-round keepers needs AF Commissioner, unless it was already set', async () => {
+  it('both rules that move a same-round keeper are free: the direction is part of the cost option (owner, 2026-12-02)', async () => {
     mockEvaluate.mockResolvedValue({ allowed: false })
-    expect(await keeperRuleSettingsRefusal('u', { keeperConflictRule: 'lose_round_before' }, cur)).toMatchObject({ status: 403 })
-    expect(await keeperRuleSettingsRefusal('u', { keeperConflictRule: 'lose_round_before' }, { keeperConflictRule: 'lose_round_before' })).toBeNull()
-    mockEvaluate.mockResolvedValue({ allowed: true })
+    expect(await keeperRuleSettingsRefusal('u', { keeperConflictRule: 'lose_round_before' }, cur)).toBeNull()
     expect(await keeperRuleSettingsRefusal('u', { keeperConflictRule: 'lose_round_after' }, cur)).toBeNull()
+    expect(mockEvaluate).not.toHaveBeenCalled()
+  })
+
+  it('keeper placement on the board is free for every league (owner, 2026-12-02); the old switch only has to be a boolean', async () => {
+    mockEvaluate.mockResolvedValue({ allowed: false })
+    expect(await keeperRuleSettingsRefusal('u', { settingsMerge: { keeper_auto_place_board: true } }, cur)).toBeNull()
+    expect(await keeperRuleSettingsRefusal('u', { settingsMerge: { keeper_auto_place_board: false } }, cur)).toBeNull()
+    expect(await keeperRuleSettingsRefusal('u', { settingsMerge: { keeper_auto_place_board: 'yes' } }, cur)).toMatchObject({ status: 400 })
+    expect(mockEvaluate).not.toHaveBeenCalled()
   })
 
   it('rejects bad values', async () => {

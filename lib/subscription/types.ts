@@ -27,6 +27,12 @@ export type SubscriptionFeatureId =
   | 'commissioner_automation'
   | 'draft_strategy_build'
   | 'draft_prep'
+  /** The draft room's Chimmy pick explanation (POST /api/draft/recommend with includeAIExplanation; DraftHelperPanel, DraftHelperRedraftLayout). AF Pro, AF Legacy or AF Supreme (owner, 2026-11-28). The War Room's draft-planning card keeps `draft_prep` (AF Legacy). */
+  | 'draft_room_ai_explanation'
+  /** The AF Legacy Player Finder (POST /api/legacy/player-finder, ~20 model calls a search). AF Pro + AF Legacy + AF Supreme (owner, 2026-11-28). */
+  | 'player_finder_stock_ai'
+  /** Chimmy's dynasty advice: War Room Ask, dynasty outlook/insights, the 3-5 year plan, devy/C2C member advice. AF Pro + AF Legacy + AF Supreme (owner, 2026-11-30). */
+  | 'dynasty_ai'
   | 'future_planning'
   | 'multi_year_strategy'
   | 'draft_board_intelligence'
@@ -78,12 +84,16 @@ export type SubscriptionFeatureId =
   | 'war_room_pipeline_analysis'
   /** League hub AI Coaching tab + long-term coaching API (AF Pro — `af_pro_monthly` / `af_pro_yearly`). */
   | 'league_ai_coaching'
+  /** /core/decisions — your logged decisions with their trade and outcome grades, and GET /api/legacy/decision-log. AF Pro (Supreme inherits it); not AF Commissioner alone. 2026-11-26. */
+  | 'decision_log_history'
   /** Commissioner-level AI waiver tools: settings health, suspicious behavior, collusion risk (AF Commissioner). */
   | 'commissioner_waiver_ai'
   // /af-legacy deep-action gates (AF Legacy — war_room). Preview/description content on each
   // tab stays open to everyone; only the actual analysis-trigger button requires this.
   | 'legacy_trade_proposals'
   | 'legacy_trade_finder'
+  /** The Trade Finder + Partner Match INSIDE /af-legacy (TradeFinderV2, /api/trade-finder, /matchmaking): the Trade Finder rule (AF Pro, AF Supreme) plus AF Legacy, so a Legacy buyer is not shown an AF Pro lock in their own product. 2026-11-27. */
+  | 'legacy_tab_trade_finder'
   | 'legacy_waiver_analysis'
   | 'legacy_manager_compare'
   | 'legacy_rankings_analysis'
@@ -92,13 +102,21 @@ export type SubscriptionFeatureId =
   | 'legacy_trade_hub'
   /** /af-legacy "Chimmy Analysis" career report (POST /api/legacy/ai/run). AF Legacy, 2026-11-17. */
   | 'legacy_ai_report'
+  /** /af-legacy trade history: Chimmy's write-up on a graded trade ("grade") and "What could I have done instead?" (trade-alternatives). AF Legacy, 2026-11-27. */
+  | 'legacy_trade_lookback'
+  /** /af-legacy Transfer tab: Chimmy's storylines and rivalry narratives on the league preview (POST /api/legacy/transfer). AF Legacy, 2026-11-27. */
+  | 'legacy_league_transfer'
+  /** /af-legacy community insights: Chimmy's news summary (GET /api/legacy/community-insights?summarize=true). AF Legacy, 2026-11-27. */
+  | 'legacy_community_insights'
+  /** /af-legacy "Portfolio Over Time" chart (GET /api/legacy/portfolio/history): sign-in, then AF Legacy (Supreme inherits it). Owner, 2026-11-28. */
+  | 'legacy_portfolio_history'
 
 /** Plan slugs returned by entitlements API; used for hasAccess. */
 export type SubscriptionPlanId =
   | 'pro'
   | 'commissioner'
   | 'war_room'
-  /** AF Supreme — bundles AF Pro + AF Commissioner (SUPREME_INCLUDED_PLAN_IDS). Does NOT include AF Legacy. */
+  /** AF Supreme — bundles AF Pro + AF Commissioner + AF Legacy (SUPREME_INCLUDED_PLAN_IDS; Legacy again since 2026-11-27). */
   | 'supreme'
   /** Enterprise workspace tier — grants the Fantasy OS executive workspace (`fantasy_os_workspace` feature). */
   | 'enterprise'

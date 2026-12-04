@@ -5,6 +5,7 @@
  * On submit, translates into `POST /api/leagues` (canonical) or `POST /api/tournament/create`.
  */
 
+import { defaultMaxKeepers } from '@/lib/keeper/keeperSportDefaults'
 import { SURVIVOR_TWIST_PRESET_DEFAULT, type SurvivorTwistPresetId } from '@/lib/survivor/survivorTwistPresets'
 import type { LeagueTypeId, DraftTypeId } from '@/lib/league-creation-wizard/types'
 import { analyzeCreateLeagueCompletion } from '@/lib/create-league-v2/form-completion'
@@ -16,6 +17,7 @@ import {
   type BestBallModeId,
 } from '@/lib/bestball/rules'
 import type { PremiumAdvancedCreateState } from '@/lib/create-league-v2/simple-create'
+import { dynastyDefaultRegularSeasonWeeksFor } from '@/lib/dynasty-core/constants'
 
 /** Wizard-level draft type — superset of Prisma's DraftTypeId to accommodate execution modes. */
 export type WizardDraftType = DraftTypeId | 'team' | 'auto' | 'offline'
@@ -98,6 +100,10 @@ export interface DynastySetupState {
   futurePickTradeYears: number
   /** Option B slice: trailing startup-draft rounds become devy-only (NFL dynasty only). */
   devyRoundsEnabled: boolean
+  /** Plain dynasty: a veterans draft, then a rookie draft (lib/draft-defaults/startupRookieDraft.ts). */
+  splitStartupDraft?: boolean
+  /** Plain dynasty: one extra startup round per taxi spot, taxi-eligible only, placed on taxi (lib/taxi/startupTaxiRounds.ts). Off by default. */
+  startupTaxiRounds?: boolean
   devyRoundCount: number
   /**
    * Devy / C2C: one merged startup draft instead of a pro draft then a college draft. Off by default
@@ -118,7 +124,10 @@ export interface DynastySetupState {
 export interface KeeperSetupState {
   keeperMaxKeepers: number
   keeperMaxYears: number
+  /** Rounds EARLIER than the round he was drafted in: 1 = one round earlier, 0 = same round, -1 = one round later. */
   keeperRoundPenalty: number
+  /** "Same round" only: which way the second of two same-round keepers moves. Absent = earlier. */
+  keeperTieDirection?: 'earlier' | 'later'
   keeperWaiverAllowed: boolean
   /** Maps to League.keeperEligibilityRule */
   keeperEligibilityRule: 'any' | 'drafted_only' | 'no_waivers'
@@ -128,9 +137,10 @@ export interface KeeperSetupState {
 
 export interface BestBallSetupState extends BestBallCreateSettings {}
 
-export function getDefaultKeeperSetup(): KeeperSetupState {
+/** The sport's own keeper count (lib/keeper/keeperSportDefaults.ts): baseball and hockey keep 8, not 3. */
+export function getDefaultKeeperSetup(sport?: string | null): KeeperSetupState {
   return {
-    keeperMaxKeepers: 3,
+    keeperMaxKeepers: defaultMaxKeepers(sport),
     keeperMaxYears: 3,
     keeperRoundPenalty: 1,
     keeperWaiverAllowed: true,
@@ -174,8 +184,13 @@ export interface CreateLeagueV2State {
   /** Survivor-only: optional dues per manager as typed (USD), shown in League Dues. */
   survivorDuesUsd: string
   draftType: WizardDraftType
-  /** Third-round reversal — snake drafts only. */
+  /** Third-round reversal — snake drafts only. True whenever `reversalRound` is set. */
   thirdRoundReversal: boolean
+  /**
+   * The round the snake reverses at (3 = 3RR … 7 = 7RR); null/undefined = no reversal, or plain 3RR when
+   * `thirdRoundReversal` is set by an older caller. Saved as `DraftSession.reversalRound`.
+   */
+  reversalRound?: number | null
   name: string
   /** When false, name updates from smart defaults when concept/sport/teams change. */
   nameTouched: boolean
@@ -185,8 +200,17 @@ export interface CreateLeagueV2State {
   medianGame: boolean
   /** Guilly only: lineups set themselves — every team plays its best lineup (lib/guillotine/guillotineBestBall.ts). */
   guillotineBestBall: boolean
-  /** MLB Guilly only: two-week elimination periods (lib/guillotine/eliminationPeriods.ts). Absent = one week. */
+  /**
+   * Guilly: two-week elimination periods (lib/guillotine/eliminationPeriods.ts). Absent = the sport's default
+   * (MLB two weeks, everything else one; lib/guillotine/sportCreationDefaults.ts).
+   */
   guillotineTwoWeekPeriods?: boolean
+  /** Guilly elimination period, 1 to 4 weeks (lib/guillotine/eliminationPeriods.ts). Absent = the sport's default. */
+  guillotinePeriodWeeks?: 1 | 2 | 3 | 4
+  /** Guilly format: chop teams (default) or Wipeout, where the lowest teams lose their rosters and stay (lib/guillotine/wipeout.ts). */
+  guillotineMode?: 'chop' | 'wipeout'
+  /** Guilly in NBA / MLB / NHL: chops decided by roto (lib/guillotine/rotoChop.ts). Absent = the sport's default (MLB on). */
+  guillotineRotoChops?: boolean
   draftDate: string
   draftTime: string
   /**
@@ -215,25 +239,37 @@ export interface CreateLeagueV2State {
   pprMode: PprMode
 }
 
+/*
+ * NCAAF is 11 regular-season weeks: with its four-team playoff the final lands on week 13, not on
+ * conference-championship week 14 (lib/league-defaults/ncaafPlayoffWindow.ts).
+ *
+ * NBA, MLB and NHL read the server's own table (`dynastyDefaultRegularSeasonWeeksFor`, from
+ * dailySportSeasonShape.ts: 22 / 23 / 24). The wizard used to say 20 / 21 / 21, so a wizard-made dynasty
+ * league crowned its champion two or three weeks before the sport's regular season ended (owner
+ * delegated the decision 2026-12-02: one source of truth, playoffs finish with the real season).
+ *
+ * SOCCER is 36, not 34: with the wizard's four-team, two-round bracket a 34-week regular season ended in
+ * gameweek 36 and left the last two gameweeks of a 38-gameweek season unplayed. 36 + 2 ends on 38, where
+ * redraft's fitted bracket and the server's own dynasty fallback (35 + a three-round bracket) also end.
+ */
 function defaultDynastyBySport(sport: SupportedSport): Pick<DynastySetupState, 'benchCount' | 'irCount' | 'taxiSlotCount' | 'regularSeasonLength' | 'playoffTeamCount' | 'playoffByeCount' | 'startupRosterDepth'> {
   switch (sport) {
     case 'NBA':
-      return { benchCount: 8, irCount: 3, taxiSlotCount: 4, regularSeasonLength: 20, playoffTeamCount: 6, playoffByeCount: 2, startupRosterDepth: 24 }
-    // MLB / NHL: no taxi squad. There is no prospect pool to stash from (lib/league-creation/prospectStashPolicy.ts).
-    // The former taxi depth is on the bench (MLB 12+6, NHL 9+4), matching each sport's first dynasty preset.
+      return { benchCount: 8, irCount: 3, taxiSlotCount: 4, regularSeasonLength: dynastyDefaultRegularSeasonWeeksFor('NBA'), playoffTeamCount: 6, playoffByeCount: 2, startupRosterDepth: 24 }
+    // 4 taxi spots in every sport (owner 2026-11-30). MLB / NHL keep the deeper bench they got when they had none.
     case 'MLB':
-      return { benchCount: 18, irCount: 4, taxiSlotCount: 0, regularSeasonLength: 21, playoffTeamCount: 6, playoffByeCount: 2, startupRosterDepth: 34 }
+      return { benchCount: 18, irCount: 4, taxiSlotCount: 4, regularSeasonLength: dynastyDefaultRegularSeasonWeeksFor('MLB'), playoffTeamCount: 6, playoffByeCount: 2, startupRosterDepth: 34 }
     case 'NHL':
-      return { benchCount: 13, irCount: 3, taxiSlotCount: 0, regularSeasonLength: 21, playoffTeamCount: 6, playoffByeCount: 2, startupRosterDepth: 26 }
+      return { benchCount: 13, irCount: 3, taxiSlotCount: 4, regularSeasonLength: dynastyDefaultRegularSeasonWeeksFor('NHL'), playoffTeamCount: 6, playoffByeCount: 2, startupRosterDepth: 26 }
     case 'NCAAF':
-      return { benchCount: 10, irCount: 2, taxiSlotCount: 4, regularSeasonLength: 12, playoffTeamCount: 4, playoffByeCount: 0, startupRosterDepth: 24 }
+      return { benchCount: 10, irCount: 2, taxiSlotCount: 4, regularSeasonLength: 11, playoffTeamCount: 4, playoffByeCount: 0, startupRosterDepth: 24 }
     case 'NCAAB':
-      return { benchCount: 8, irCount: 2, taxiSlotCount: 3, regularSeasonLength: 16, playoffTeamCount: 4, playoffByeCount: 0, startupRosterDepth: 20 }
+      return { benchCount: 8, irCount: 2, taxiSlotCount: 4, regularSeasonLength: 16, playoffTeamCount: 4, playoffByeCount: 0, startupRosterDepth: 20 }
     case 'SOCCER':
-      return { benchCount: 9, irCount: 2, taxiSlotCount: 4, regularSeasonLength: 34, playoffTeamCount: 4, playoffByeCount: 0, startupRosterDepth: 24 }
+      return { benchCount: 9, irCount: 2, taxiSlotCount: 4, regularSeasonLength: 36, playoffTeamCount: 4, playoffByeCount: 0, startupRosterDepth: 24 }
     case 'NFL':
     default:
-      return { benchCount: 14, irCount: 3, taxiSlotCount: 5, regularSeasonLength: 14, playoffTeamCount: 6, playoffByeCount: 2, startupRosterDepth: 28 }
+      return { benchCount: 14, irCount: 3, taxiSlotCount: 4, regularSeasonLength: 14, playoffTeamCount: 6, playoffByeCount: 2, startupRosterDepth: 28 }
   }
 }
 
@@ -282,6 +318,7 @@ export function getDefaultDynastySetup(sport: SupportedSport, draftType: WizardD
     rookieDraftOrderMethod: 'max_pf',
     futurePickTradeYears: 3,
     devyRoundsEnabled: false,
+    splitStartupDraft: false,
     devyRoundCount: 2,
     mergedCollegeDraft: false,
     waiverType: 'faab',
@@ -355,6 +392,9 @@ export function resolveBestBallSetupForWizard(state: CreateLeagueV2State): BestB
           offlineEntryTracking: draftDerived.offlineEntryTracking,
         }
       : {}),
+    // The wizard's own reversal choice decides, as for every other league: Best Ball used to switch 3RR on
+    // for every NFL snake league with no control to see or clear it.
+    thirdRoundReversal: draftMode === 'snake' && (state.thirdRoundReversal === true || state.reversalRound != null),
     timezone: state.timezone?.trim() || bb.timezone,
     language: state.language || bb.language,
     visibility: state.privacy === 'public' ? 'public' : 'private',
@@ -381,6 +421,7 @@ export const DEFAULT_V2_STATE: CreateLeagueV2State = {
   survivorDuesUsd: '',
   draftType: 'snake',
   thirdRoundReversal: false,
+  reversalRound: null,
   name: '',
   nameTouched: false,
   description: '',

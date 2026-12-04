@@ -29,13 +29,14 @@ import { buildPlayerKey } from '@/lib/adp/computeAllFantasyAdp'
 import { pickAgreedAge, type AgeRow } from '@/lib/player-age'
 import { fetchRedraftInjuryNews, injuryNameKey } from '@/lib/redraft-war-room/redraftInjuryNews'
 import { dynastyValue } from './dynastyPlayerValue'
-import { deriveCatalogStarterRequirements } from './dynastySportCatalog'
+import { deriveCatalogStarterRequirements, warRoomPosition } from './dynastySportCatalog'
 import { loadDynastyPickCapital, type DynastyPickCapital } from './dynastyPickCapital'
 import { getRosterPlayerIds } from '@/lib/waiver-wire/roster-utils'
 import { identityNameKey } from '@/lib/redraft/rosterGameLogIdBridge'
 import {
   fetchDynastyFreeAgentPool,
   fetchDynastyNhlProspectFreeAgents,
+  fetchDynastySoccerYouthFreeAgents,
   fetchDynastyValueByKey,
   dynastyRosteredKeys,
 } from './dynastyFreeAgentPool'
@@ -333,7 +334,8 @@ export async function buildDynastyWarRoomContext(
     const base: DynastyPlayerFact = {
       playerId: p.playerId,
       playerName: p.playerName,
-      position: p.position,
+      // The engines' word for the position (soccer folded to DEF/MID/FWD/GK); the ADP key above keeps the raw one.
+      position: warRoomPosition(sport, p.position),
       team: p.team,
       slotType: p.slotType,
       lineupSection: p.lineupSection,
@@ -442,7 +444,8 @@ export async function buildDynastyWarRoomContext(
     return {
       playerId: fa.playerKey,
       playerName: fa.playerName,
-      position: fa.position,
+      // Folded AFTER the age lookup, which compares against the stored (spelled-out) position.
+      position: warRoomPosition(sport, fa.position),
       team: null,
       slotType: 'free_agent',
       isStarterSlot: false,
@@ -468,11 +471,11 @@ export async function buildDynastyWarRoomContext(
     const k = identityNameKey(fa.playerName)
     if (k) poolNames.add(k)
   }
-  const prospectFreeAgents = await fetchDynastyNhlProspectFreeAgents(prisma as never, {
-    league: { sport, isDynasty: league.isDynasty, leagueType: league.leagueType },
-    rosteredIds,
-    poolNames,
-  })
+  // NHL dynasty: Fantrax prospects; SOCCER dynasty: academy youth (each returns null for every other league).
+  const prospectLeague = { sport, isDynasty: league.isDynasty, leagueType: league.leagueType }
+  const prospectFreeAgents =
+    (await fetchDynastyNhlProspectFreeAgents(prisma as never, { league: prospectLeague, rosteredIds, poolNames })) ??
+    (await fetchDynastySoccerYouthFreeAgents(prisma as never, { league: prospectLeague, rosteredIds, poolNames }))
   if (prospectFreeAgents) freeAgents.push(...prospectFreeAgents.prospects)
 
   // --- availability contract ---

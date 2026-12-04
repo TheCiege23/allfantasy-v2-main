@@ -32,6 +32,12 @@ export const ACQUISITION = {
    * are judged on.
    */
   LANDING_VIEWED: 'acquisition.landing_viewed',
+  /**
+   * The sign-up screen was shown to a real browser (2026-12-03). Client beacon, server-gated exactly like
+   * LANDING_VIEWED — the af_anon_id cookie is required and one counts per visitor per 30 minutes — so it is
+   * a floor, not a census. Landing -> this -> SIGNUP_COMPLETED is the front-door funnel Phase 1 is judged on.
+   */
+  SIGNUP_STARTED: 'acquisition.signup_started',
   /** A committed AppUser row now exists. Never emitted from a redirect or a callback. */
   SIGNUP_COMPLETED: 'acquisition.signup_completed',
   /** Email/verification confirmed for an existing account. */
@@ -102,6 +108,17 @@ export const CREATE_LEAGUE = {
   VALIDATION_ERROR: 'product.create_league.validation_error',
   /** A saved draft was restored on return. */
   DRAFT_RESTORED: 'product.create_league.draft_restored',
+} as const
+
+/**
+ * "Fine-tune your league", behind the Draft tab's door before the draft (components/league-settings/fine-tune).
+ * meta: leagueId, screen or topic. Never a setting's value.
+ */
+export const LEAGUE_FINE_TUNE = {
+  /** A fine-tune screen opened: the topic list, a topic, or a full editor ("more:<panel>"). */
+  SCREEN: 'product.league_fine_tune.screen',
+  /** A topic saved from its short form. */
+  SAVED: 'product.league_fine_tune.saved',
 } as const
 
 /**

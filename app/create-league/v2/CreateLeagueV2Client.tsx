@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   DEFAULT_V2_STATE,
@@ -25,6 +25,9 @@ import { getSurvivorTribeOptions } from '@/lib/create-league-v2/rules-engine'
 import { CREATE_LEAGUE } from '@/lib/analytics/eventNames'
 import { sendProductAnalyticsBeacon } from '@/lib/analytics/client'
 import { applyRequestedFormat, type RequestableFormat } from '@/lib/create-league-v2/requestedFormat'
+import { QuickCreate, isQuickCreateStep, type QuickCreateStep, type QuickHandoff } from '@/components/create-league-v2/QuickCreate'
+
+type FullWizardStep = 'sport' | 'basics' | 'draft' | 'review'
 
 interface CreateLeagueV2ClientProps {
   userId: string
@@ -32,10 +35,11 @@ interface CreateLeagueV2ClientProps {
   fromDemo?: boolean
   /** `?type=<format>` (from a format demo): start the wizard on that format. */
   requestedFormat?: RequestableFormat
+  /** A rule template's settings (lib/rule-templates) to start from. Nothing of its source league carries over. */
   importTemplate?: CreateLeagueV2State
-  importSourceName?: string
-  importSourceLeagueId?: string
   importedLeagues?: ImportedLeagueSummary[]
+  /** `?flow=wizard`: open the full wizard rather than the three questions. */
+  startInWizard?: boolean
 }
 
 function normalizeInitialState(state: CreateLeagueV2State): CreateLeagueV2State {
@@ -71,29 +75,56 @@ function normalizeInitialState(state: CreateLeagueV2State): CreateLeagueV2State 
   }
 }
 
-export function CreateLeagueV2Client({ userId: _userId, importTemplate, importSourceName, importSourceLeagueId, importedLeagues, fromDemo, requestedFormat }: CreateLeagueV2ClientProps) {
+export function CreateLeagueV2Client({ userId: _userId, importTemplate, importedLeagues, fromDemo, requestedFormat, startInWizard }: CreateLeagueV2ClientProps) {
   const { t } = useLanguage()
   const router = useRouter()
-  // An import carries its own format; a fresh create starts on the sport's default format
+  // A rule template carries its own format; a fresh create starts on the sport's default format
   // (Survivor for the default NFL). A form restored from
   // this device's saved draft (below, localStorage) keeps whatever the manager had chosen.
   const [state, setState] = useState<CreateLeagueV2State>(() => {
     const start = importTemplate ?? freshCreateLeagueState(DEFAULT_V2_STATE)
     return normalizeInitialState(!importTemplate && requestedFormat ? applyRequestedFormat(start, requestedFormat) : start)
   })
-  const [acceptWeeklyLineups, setAcceptWeeklyLineups] = useState(false)
   const [testLeague, setTestLeague] = useState(fromDemo === true)
   const [hydrated, setHydrated] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  /*
+   * One create per tap. `submitting` used to drop back to false in a `finally` straight after the
+   * (not awaited) router.push, so Create was live again while the new league's page loaded and a
+   * second tap made a second league. Now success keeps the lock until the page has moved; only a
+   * failure releases it. A ref, not state, so two taps inside one render cannot both get through.
+   */
+  const submitLock = useRef(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [fieldErrors, setFieldErrors] = useState<CreateLeagueFieldErrors | null>(null)
-  const [createdLeagueHref, setCreatedLeagueHref] = useState<string | null>(null)
-  const [createdLeagueId, setCreatedLeagueId] = useState<string | null>(null)
-  const [creationWarning, setCreationWarning] = useState<string | null>(null)
-  const [retryingFinalization, setRetryingFinalization] = useState(false)
   /** When a saved draft was restored on arrival (ms), for the "we kept your progress" notice. */
   const [restoredAt, setRestoredAt] = useState<number | null>(null)
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null)
+  /*
+   * Which flow is on screen. Most people get the three-question flow (QuickCreate). The full wizard
+   * opens for a rule template, a `?type=` format link, a saved draft being resumed, a specialty format,
+   * "Set everything up now", or a rule only the wizard's steps can fix.
+   */
+  const [mode, setMode] = useState<'quick' | 'wizard'>(importTemplate || requestedFormat || startInWizard ? 'wizard' : 'quick')
+  const [wizardStep, setWizardStep] = useState<FullWizardStep>('sport')
+  const [wizardNotice, setWizardNotice] = useState<string | null>(null)
+  /*
+   * The three questions are not a one-way door. A template has no questions to return to; everything
+   * else can go back: wizard Back on its first step, Start over, or the phone's back gesture after a
+   * hand-off. `quickStep` is the screen they return to.
+   */
+  const quickAllowed = !importTemplate
+  const [quickStep, setQuickStep] = useState<QuickCreateStep>('start')
+  const openWizard = useCallback((step: FullWizardStep, from?: QuickHandoff) => {
+    setWizardStep(step)
+    setWizardNotice(from?.notice ?? null)
+    if (from) {
+      setQuickStep(from.step)
+      // Its own history entry: the back gesture returns to the question it came from.
+      window.history.pushState({ ...window.history.state, afCreate: 'wizard' }, '')
+    }
+    setMode('wizard')
+  }, [])
 
   useEffect(() => {
     if (importTemplate) {
@@ -103,6 +134,8 @@ export function CreateLeagueV2Client({ userId: _userId, importTemplate, importSo
     }
     const persisted = loadPersistedV2State()
     if (persisted) {
+      // A wizard left half-way on this device reopens where it was: the full wizard, with its notice.
+      setMode('wizard')
       // A requested format is applied ON TOP of the restored draft: the manager keeps their
       // name and choices, only the format changes to the one the link asked for.
       setState((current) => {
@@ -128,10 +161,12 @@ export function CreateLeagueV2Client({ userId: _userId, importTemplate, importSo
   }, [importTemplate, requestedFormat])
 
   useEffect(() => {
-    if (!hydrated) return
+    // Only the full wizard saves progress. The three questions take a minute; saving them would reopen
+    // a half-answered quick create as the full wizard next time.
+    if (!hydrated || mode !== 'wizard') return
     persistV2State(state)
     setLastSavedAt(Date.now())
-  }, [hydrated, state])
+  }, [hydrated, mode, state])
 
   const handleStartOver = useCallback(() => {
     clearPersistedV2State()
@@ -141,7 +176,40 @@ export function CreateLeagueV2Client({ userId: _userId, importTemplate, importSo
     const fresh = normalizeInitialState(freshCreateLeagueState(DEFAULT_V2_STATE))
     const deviceTimezone = readDeviceTimezone()
     setState(deviceTimezone ? { ...fresh, timezone: deviceTimezone } : fresh)
+    // Starting over starts at the beginning: the first question, not the full wizard.
+    if (quickAllowed) {
+      setWizardNotice(null)
+      setQuickStep('start')
+      setMode('quick')
+    }
+  }, [quickAllowed])
+
+  /** Back to the questions. Saved wizard progress goes, or the next visit would reopen the wizard. */
+  const returnToQuick = useCallback((step: QuickCreateStep) => {
+    clearPersistedV2State()
+    setRestoredAt(null)
+    setLastSavedAt(null)
+    setWizardNotice(null)
+    setQuickStep(step)
+    setMode('quick')
   }, [])
+  const backToQuick = useCallback(() => {
+    // Our own entry: step back through history, and the listener below does the switch.
+    if (window.history.state?.afCreate === 'wizard') window.history.back()
+    else returnToQuick(quickStep)
+  }, [quickStep, returnToQuick])
+  useEffect(() => {
+    if (!quickAllowed || mode !== 'wizard') return
+    const onPop = (event: PopStateEvent) => {
+      // Leaving /create-league is not "back to the questions", and must not drop saved progress.
+      if (!window.location.pathname.startsWith('/create-league')) return
+      if (event.state?.afCreate === 'wizard') return
+      const step = event.state?.afQuickStep
+      returnToQuick(isQuickCreateStep(step) ? step : 'start')
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [mode, quickAllowed, returnToQuick])
 
   useEffect(() => {
     let active = true
@@ -173,42 +241,14 @@ export function CreateLeagueV2Client({ userId: _userId, importTemplate, importSo
   const onChange = useCallback((patch: Partial<CreateLeagueV2State>) => {
     setSubmitError(null)
     setFieldErrors(null)
-    setState((prev) => ({ ...prev, ...patch,
-      ...(importSourceLeagueId && importTemplate ? { sport: importTemplate.sport, teamCount: importTemplate.teamCount } : {}),
-    }))
-  }, [importSourceLeagueId, importTemplate])
+    setState((prev) => ({ ...prev, ...patch }))
+  }, [])
 
-  const importedTeamCount = importSourceLeagueId && importTemplate ? importTemplate.teamCount : null
-  const completionIssues = useMemo(
-    () => analyzeCreateLeagueCompletion(state, { importedTeamCount }),
-    [state, importedTeamCount],
-  )
-
-  const finishImportedLeague = useCallback(async (leagueId: string, href: string) => {
-    setRetryingFinalization(true)
-    try {
-      const response = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/import-carryover/finalize`, {
-        method: 'POST',
-        credentials: 'include',
-      })
-      const result = (await response.json()) as { complete?: boolean; error?: string }
-      if (response.ok && result.complete) {
-        router.push(href)
-      } else {
-        setCreationWarning(result.error ?? 'Your league was created, but roster setup is still pending. Retry setup or open the league to review it.')
-      }
-    } catch {
-      setCreationWarning('Your league was created, but roster setup could not be completed. Please retry setup.')
-    } finally {
-      setRetryingFinalization(false)
-    }
-  }, [router])
+  const completionIssues = useMemo(() => analyzeCreateLeagueCompletion(state), [state])
 
   const handleSubmit = useCallback(async () => {
-    if (importSourceLeagueId && state.sport === 'MLB' && !acceptWeeklyLineups) {
-      setSubmitError('Confirm weekly lineups for your native baseball league before creating it.')
-      return
-    }
+    if (submitLock.current) return
+    submitLock.current = true
     setSubmitting(true)
     setSubmitError(null)
     setFieldErrors(null)
@@ -218,13 +258,12 @@ export function CreateLeagueV2Client({ userId: _userId, importTemplate, importSo
       sport: state.sport,
       teamCount: state.teamCount,
       draftType: state.draftType,
-      fromImport: Boolean(importSourceLeagueId),
     }
     // A test league is a tester's throwaway: it must not count in the create-league funnel.
-    const isTest = testLeague && !importSourceLeagueId
+    const isTest = testLeague
     if (!isTest) sendProductAnalyticsBeacon(CREATE_LEAGUE.SUBMIT, funnelMeta)
     try {
-      const result = await submitCreateLeagueV2(state, importSourceLeagueId, acceptWeeklyLineups, isTest)
+      const result = await submitCreateLeagueV2(state, isTest)
       if (!result.ok) {
         setSubmitError(result.error ?? t('createLeague.v2.submitError'))
         if (result.fieldErrors && Object.keys(result.fieldErrors).length > 0) {
@@ -234,51 +273,54 @@ export function CreateLeagueV2Client({ userId: _userId, importTemplate, importSo
           ...funnelMeta,
           fields: Object.keys(result.fieldErrors ?? {}).join(','),
         })
+        submitLock.current = false
+        setSubmitting(false)
         return
       }
       if (!isTest) sendProductAnalyticsBeacon(CREATE_LEAGUE.SUCCESS_CLIENT, funnelMeta)
       clearPersistedV2State()
-      if (result.warning) {
-        const href = result.redirectTo ?? (result.leagueId ? `/core?league=${encodeURIComponent(result.leagueId)}` : '/core')
-        setCreatedLeagueId(result.leagueId ?? null)
-        setCreatedLeagueHref(href)
-        setCreationWarning(result.warning)
-        if (result.leagueId) await finishImportedLeague(result.leagueId, href)
-        return
-      }
+      // The league exists: stay "Creating…" until the new page replaces this one.
       router.push(result.redirectTo ?? '/dashboard')
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : t('createLeague.v2.submitError'))
-    } finally {
+      submitLock.current = false
       setSubmitting(false)
     }
-  }, [router, state, t, importSourceLeagueId, finishImportedLeague, acceptWeeklyLineups, testLeague])
+  }, [router, state, t, testLeague])
 
-  const retryFinalization = useCallback(async () => {
-    if (!createdLeagueId || retryingFinalization) return
-    await finishImportedLeague(createdLeagueId, createdLeagueHref ?? `/core?league=${encodeURIComponent(createdLeagueId)}`)
-  }, [createdLeagueHref, createdLeagueId, retryingFinalization, finishImportedLeague])
+  if (mode === 'quick') {
+    return (
+      <QuickCreate
+        state={state}
+        onChange={onChange}
+        completionIssues={completionIssues}
+        submitting={submitting}
+        submitError={submitError}
+        fieldErrors={fieldErrors}
+        onSubmit={handleSubmit}
+        onOpenWizard={openWizard}
+        initialStep={quickStep}
+        importedLeagues={importedLeagues}
+        // Testers arriving from the demo still get the test-league switch; everyone else finds it in the full wizard.
+        nameExtras={fromDemo ? <div className="mt-5 -mx-4 sm:-mx-6"><TestLeagueToggle checked={testLeague} onChange={setTestLeague} fromDemo /></div> : null}
+      />
+    )
+  }
 
   return (
     <>
-    {!importSourceLeagueId ? (
-      <TestLeagueToggle checked={testLeague} onChange={setTestLeague} fromDemo={fromDemo === true} />
-    ) : null}
+    <TestLeagueToggle checked={testLeague} onChange={setTestLeague} fromDemo={fromDemo === true} />
     <CreateLeagueWizard
+      key={`wizard-${wizardStep}`}
+      initialStep={wizardStep}
+      initialNotice={wizardNotice}
+      onBackToQuick={quickAllowed ? backToQuick : undefined}
       state={state}
       onChange={onChange}
       completionIssues={completionIssues}
       fieldErrors={fieldErrors}
       submitError={submitError}
       submitting={submitting}
-      importSourceName={importSourceName}
-      importCarryover={Boolean(importSourceLeagueId)}
-      acceptWeeklyLineups={acceptWeeklyLineups}
-      onAcceptWeeklyLineups={setAcceptWeeklyLineups}
-      createdLeagueHref={createdLeagueHref}
-      creationWarning={creationWarning}
-      retryingFinalization={retryingFinalization}
-      onRetryFinalization={createdLeagueId ? retryFinalization : undefined}
       onSubmit={handleSubmit}
       onCancel={() => router.push('/core')}
       importedLeagues={importedLeagues}
@@ -296,7 +338,7 @@ function TestLeagueToggle({ checked, onChange, fromDemo }: { checked: boolean; o
       <section className="mx-auto max-w-7xl px-4 pt-4 sm:px-6 sm:pt-6" aria-label="Test league">
         <label
           data-testid="create-test-league-toggle"
-          className="flex cursor-pointer items-start gap-3 rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card)] px-4 py-3 pr-16 sm:pr-20 lg:pr-4"
+          className="flex cursor-pointer items-start gap-3 rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card)] px-4 py-3"
         >
           <input
             type="checkbox"

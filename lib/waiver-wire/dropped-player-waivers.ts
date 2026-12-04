@@ -12,8 +12,9 @@
  *
  * The drop is read from `WaiverTransaction.dropPlayerId` / `processedAt`, which every native drop
  * writes: the instant add/drop (free-agent-service.ts) and an awarded claim (process-engine.ts).
- * Trades move players between rosters and free nobody, and there is no commissioner remove-player
- * path on the waiver wire, so neither needs a hold of its own.
+ * Trades move players between rosters and free nobody, so they need no hold of their own. A COMMISSIONER'S
+ * drop (Commissioner Tools, 2026-11-29) does: it is read from lib/waiver-wire/commissionerDropReleases.ts and
+ * held exactly like a manager's drop, by the waiver run too.
  *
  * 🛑 A GUILLY CHOP IS A DROP TOO, AND IT WRITES NO `WaiverTransaction`. The chop releases the chopped
  * team's players by stamping `droppedAt` on their rows (lib/guillotine/nativeGuillotineWeek.ts) and
@@ -42,6 +43,8 @@
  * The position is read from the player tables; a player whose position cannot be found takes the
  * league period. FCFS still has no hold for anyone.
  */
+import { loadCommissionerDropRows } from './commissionerDropReleases'
+import { choppedPlayersAreFreeAgents, readFreeAgencyFromWeek } from '@/lib/guillotine/freeAgencyFromWeek'
 import { prisma } from '@/lib/prisma'
 import { ourIdOrSleeperIdWhere } from '@/lib/player-identity/externalIdNamespace'
 import { droppedPlayerHoldPolicy, holdHoursForPosition, maxHoldHours, type DroppedPlayerHoldPolicy } from './hold-by-position'
@@ -142,7 +145,9 @@ export async function loadDroppedPlayerPositions(ids: readonly string[], sport: 
   if (ids.length === 0) return out
   const list = [...ids]
   const sportsRows = (await prisma.sportsPlayer.findMany({
-    where: ourIdOrSleeperIdWhere(list, sport ?? undefined),
+    // No sport → our own row ids only (globally unique). A bare Sleeper id names a different person
+    // in each sport (NFL 1466 Travis Kelce / NBA 1466 JaVale McGee), so it is not read unscoped.
+    where: sport ? ourIdOrSleeperIdWhere(list, sport) : { id: { in: list } },
     select: { id: true, externalId: true, sleeperId: true, position: true },
   })) as Array<{ id: string; externalId: string | null; sleeperId: string | null; position: string | null }>
   const wanted = new Set(list)
@@ -185,9 +190,16 @@ export async function loadChopReleaseDropRows(
    * keeps the hold, the fair default.
    */
   let immediate = false
+  // "Chopped players stop hitting waivers after week N" (lib/guillotine/freeAgencyFromWeek.ts): a chop in week N
+  // or later is not held, the same as a league set to "Right after the chop". Unreadable = no such rule.
+  let freeFrom: number | null = null
   try {
-    const config = await prisma.guillotineLeagueConfig.findUnique({ where: { leagueId }, select: { rosterReleaseTiming: true } })
+    const [config, league] = await Promise.all([
+      prisma.guillotineLeagueConfig.findUnique({ where: { leagueId }, select: { rosterReleaseTiming: true } }),
+      prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true } }),
+    ])
     immediate = config?.rosterReleaseTiming === 'immediate'
+    freeFrom = readFreeAgencyFromWeek(league?.settings)
   } catch {
     immediate = false
   }
@@ -195,9 +207,11 @@ export async function loadChopReleaseDropRows(
   try {
     const rows = (await prisma.guillotineWaiverRelease.findMany({
       where: { leagueId, availableAt: { gte: since }, ...(playerIds ? { playerId: { in: [...playerIds] } } : {}) },
-      select: { playerId: true, availableAt: true, eliminatedRosterId: true },
-    })) as Array<{ playerId: string; availableAt: Date; eliminatedRosterId: string }>
-    return rows.map((r) => ({ dropPlayerId: r.playerId, processedAt: r.availableAt, rosterId: r.eliminatedRosterId, source: 'chop_release' as const }))
+      select: { playerId: true, availableAt: true, eliminatedRosterId: true, scoringPeriod: true },
+    })) as Array<{ playerId: string; availableAt: Date; eliminatedRosterId: string; scoringPeriod: number }>
+    return rows
+      .filter((r) => !choppedPlayersAreFreeAgents(freeFrom, r.scoringPeriod))
+      .map((r) => ({ dropPlayerId: r.playerId, processedAt: r.availableAt, rosterId: r.eliminatedRosterId, source: 'chop_release' as const }))
   } catch (error) {
     console.warn('[waiver-wire] chop releases unreadable; no chop hold this read', { leagueId, error: error instanceof Error ? error.message : String(error) })
     return []
@@ -229,8 +243,12 @@ export async function loadDroppedPlayerHolds(
     },
     select: { dropPlayerId: true, processedAt: true, rosterId: true },
   })
+  // A commissioner's drop is held like a manager's, by the waiver run too (lib/waiver-wire/commissionerDropReleases.ts).
+  const commissionerDrops = await loadCommissionerDropRows(leagueId, since, opts.playerIds)
   const rows: DropRow[] =
-    opts.includeChopReleases === false ? drops : [...drops, ...(await loadChopReleaseDropRows(leagueId, since, opts.playerIds))]
+    opts.includeChopReleases === false
+      ? [...drops, ...commissionerDrops]
+      : [...drops, ...commissionerDrops, ...(await loadChopReleaseDropRows(leagueId, since, opts.playerIds))]
   if (Object.keys(policy.byPosition).length === 0) return activeDropHolds(rows, now, policy.hours)
   const ids = [...new Set(rows.map((r) => r.dropPlayerId).filter((id): id is string => Boolean(id)))]
   const positions = await loadDroppedPlayerPositions(ids, policy.sport)

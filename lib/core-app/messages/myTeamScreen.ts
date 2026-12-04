@@ -56,6 +56,13 @@ export const myTeamScreenMessages = defineMessages({
     unidentifiedNote: (count: number) =>
       `${count} more ${count === 1 ? 'player' : 'players'} on this list could not be matched to anyone we hold, so ${count === 1 ? 'is' : 'are'} not shown. ${count === 1 ? 'He is' : 'They are'} still on your roster.`,
 
+    // Taxi squad with nobody on it (owner, 2026-12-01: "show taxi slots on the roster pre-draft")
+    taxiTitle: 'Taxi squad',
+    taxiOpenSlot: 'Open taxi slot',
+    taxiOpenCount: (n: number) => `${n} open ${n === 1 ? 'spot' : 'spots'}`,
+    taxiPreDraftNote: 'Not eligible to start. Your taxi spots are empty until the draft, or until you move an eligible player there.',
+    taxiEmptyNote: 'Not eligible to start. Move an eligible player here to stash him without using a bench spot.',
+
     // GameContext
     noGameThisWeek: 'no game found for this week',
 
@@ -285,6 +292,12 @@ export const myTeamScreenMessages = defineMessages({
 
     unidentifiedNote: (count) =>
       `${count} ${count === 1 ? 'jugador más' : 'jugadores más'} en esta lista no ${count === 1 ? 'coincide' : 'coinciden'} con nadie en nuestros datos, así que no se muestra${count === 1 ? '' : 'n'}. Siguen en tu plantilla.`,
+
+    taxiTitle: 'Escuadra taxi',
+    taxiOpenSlot: 'Plaza de taxi libre',
+    taxiOpenCount: (n) => `${n} ${n === 1 ? 'plaza libre' : 'plazas libres'}`,
+    taxiPreDraftNote: 'No pueden ser titulares. Tus plazas de taxi están vacías hasta el draft, o hasta que muevas allí a un jugador elegible.',
+    taxiEmptyNote: 'No pueden ser titulares. Mueve aquí a un jugador elegible para guardarlo sin ocupar una plaza del banquillo.',
 
     noGameThisWeek: 'no se encontró partido esta semana',
 

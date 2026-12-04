@@ -218,8 +218,9 @@ describe('NFL redraft snake draft — single currentPick source of truth', () =>
     expect(src).toMatch(/currentOverallPick=\{currentPick\?\.overall \?\? null\}/)
   })
 
-  it('the same currentPick value feeds DraftTeamStrip (manager-strip badge)', () => {
-    expect(src).toMatch(/onClockRosterId=\{currentPick\?\.rosterId \?\? null\}/)
+  it('the same currentPick value marks who is on the clock in the auction board header', () => {
+    // The manager strip above the board is gone (2026-12-01); the board header carries the badge.
+    expect(src).toMatch(/auctionOnClockRosterId=\{currentPick\?\.rosterId \?\? null\}/)
   })
 })
 

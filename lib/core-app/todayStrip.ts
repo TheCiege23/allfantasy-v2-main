@@ -1,4 +1,5 @@
 import { normalizeTeamAbbrev, getTeamInfo } from '@/lib/team-abbrev'
+import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { isTop25Sport, pollIsKnown, showCollegeGame } from '@/lib/live/collegeTop25'
 import { readFollowedTeams, readRankBook } from '@/lib/live/collegeTop25Store'
 import 'server-only'
@@ -92,6 +93,22 @@ export type TodayStripLeague = {
   sport?: string | null
   platformLeagueId?: string | null
   lastSyncedAt?: Date | string | null
+  /** The league's platform. A native league (built here) never syncs: its data IS our database. */
+  platform?: string | null
+}
+
+/**
+ * Has this league been read — is what we hold about it current? An imported league: once it has synced.
+ * A native league: always, because it has no provider to sync from (owner, 2026-11-30 — all 33 native
+ * leagues had a null `lastSyncedAt`, so the health tile could never score a league built here).
+ *
+ * ⚠ ONLY A NAMED NATIVE PLATFORM COUNTS. `isNativePlatform` treats a null or missing platform as native
+ * (legacy rows), but a caller that simply forgot to pass the field must not turn every league "current".
+ */
+export function leagueDataIsCurrent(league: Pick<TodayStripLeague, 'lastSyncedAt' | 'platform'>): boolean {
+  if (league.lastSyncedAt) return true
+  const platform = typeof league.platform === 'string' ? league.platform.trim() : ''
+  return platform !== '' && isNativePlatform(platform)
 }
 
 const DAY_LABEL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -263,7 +280,7 @@ async function resolveHealth(
   userId: string,
   leagues: TodayStripLeague[],
 ): Promise<SectionState<HealthReading>> {
-  const synced = leagues.filter((l) => Boolean(l.lastSyncedAt))
+  const synced = leagues.filter(leagueDataIsCurrent)
 
   if (synced.length === 0) {
     return {
@@ -286,9 +303,23 @@ async function resolveHealth(
     synced as unknown as Parameters<typeof getCommissionerHubHealthForUser>[1],
   ).catch(() => [])
 
-  const usable = snapshots.filter(
-    (s) => syncedIds.has(s.leagueId) && s.source === 'database' && s.dataConfidence === 'high',
+  /*
+   * 🛑 THE SAME RULE AS EACH LEAGUE'S OWN METER (2026-12-02). This required `dataConfidence === 'high'` where the
+   * league's meter (lib/league-health/leagueHealthSummary.ts) publishes on resolveHubHealthScore's `!== 'low'`,
+   * so a league scored on its Commissioner Hub could be left out of this average. An AllFantasy league between
+   * seasons is left out too: its meter shows no score then (no activity to read), and averaging its near-zero
+   * activity in would drag a healthy set of leagues down every offseason.
+   */
+  const { resolveHubHealthScore } = await import('@/lib/core-app/commissioner/healthScore')
+  const { nativeSeasonPhase } = await import('@/lib/commissioner/weeklyChecklistService')
+  const nativeIds = new Set(synced.filter((l) => isNativePlatform(String(l.platform ?? ''))).map((l) => l.id))
+  const scored = snapshots.filter(
+    (s) => syncedIds.has(s.leagueId) && resolveHubHealthScore({ snapshot: s, unread: false, activityStale: false, staleDays: 0 }).available,
   )
+  const phases = await Promise.all(
+    scored.map((s) => (nativeIds.has(s.leagueId) ? nativeSeasonPhase(s.leagueId).catch(() => 'in_season' as const) : 'in_season' as const)),
+  )
+  const usable = scored.filter((_s, i) => phases[i] === 'in_season')
 
   if (usable.length === 0) {
     return {

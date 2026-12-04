@@ -1,6 +1,7 @@
 'use client'
 
 import { getLeagueTypeMedia, resolveLeagueCardTypeKey } from '@/lib/league-media/leagueTypeMedia'
+import { getLeagueCrestUrl } from '@/lib/league-media/leagueCrest'
 import type { UserLeague } from '../types'
 
 export function LeagueTypeIcon({
@@ -10,7 +11,7 @@ export function LeagueTypeIcon({
   league: Pick<
     UserLeague,
     'leagueType' | 'leagueVariant' | 'settings' | 'guillotineMode' | 'bestBallMode' | 'isDynasty'
-  >
+  > & { sport?: string | null }
   size?: number
 }) {
   const typeKey = resolveLeagueCardTypeKey({
@@ -22,7 +23,8 @@ export function LeagueTypeIcon({
     bestBallMode: league.bestBallMode,
   })
   const media = getLeagueTypeMedia(typeKey)
-  const iconSrc = media.defaultLeagueImageUrl
+  // The AF sport crest when the sport is known, else the league type's cover.
+  const iconSrc = getLeagueCrestUrl(typeKey, league.sport, league.settings) ?? media.defaultLeagueImageUrl
 
   return (
     <img

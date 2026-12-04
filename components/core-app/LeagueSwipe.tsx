@@ -11,10 +11,13 @@ import {
   lockAxis,
   neighborLeagues,
   swipeStartBlocked,
+  trayDragStarts,
+  traySwipeCommits,
   SWIPE_MIN_PX,
   type SwipeLeague,
-  type SwipeTargetNode,
 } from '@/lib/core-app/leagueSwipe'
+import { swipeTargetNode as asNode } from '@/components/core-app/swipeTargetNode'
+import type { TrayDrag } from '@/components/core-app/useTrayDrag'
 import './af-league-swipe.css'
 
 /**
@@ -32,31 +35,35 @@ import './af-league-swipe.css'
  * anything that scrolls sideways (chip rows, tables) is ignored — those gestures belong to the OS
  * or to the element.
  */
-function asNode(el: Element | null, stop: Element | null): SwipeTargetNode | null {
-  if (!el || el === stop) return null
-  return {
-    tagName: el.tagName,
-    isContentEditable: (el as HTMLElement).isContentEditable,
-    getAttribute: (name) => el.getAttribute(name),
-    scrollWidth: el.scrollWidth,
-    clientWidth: el.clientWidth,
-    get overflowX() {
-      return window.getComputedStyle(el).overflowX
-    },
-    get parentElement() {
-      return asNode(el.parentElement, stop)
-    },
-  }
-}
-
 export function LeagueSwipe({
   leagues,
   selectedLeagueId,
   targetId = 'af-content',
+  onOpenList,
+  listDrag,
+  needsCount = 0,
+  listOpen = false,
 }: {
   leagues: SwipeLeague[]
   selectedLeagueId: string
   targetId?: string
+  /**
+   * Opens the full league list over the page (owner, 2026-12-03, the way Sleeper's league list slides
+   * in). When given, a RIGHT swipe opens the list instead of stepping back one league — the list reaches
+   * the previous league and every other one — and the pager's middle becomes the same button. A left
+   * swipe still moves to the next league.
+   */
+  onOpenList?: () => void
+  /**
+   * The list follows the finger (owner, 2026-12-03): with this, a right swipe drags the list in under the
+   * finger instead of showing a peek and opening on release (useTrayDrag.ts). `onOpenList` stays the
+   * pager button's action.
+   */
+  listDrag?: TrayDrag
+  /** Leagues with something to fix, drawn as a red count on the pager's middle. */
+  needsCount?: number
+  /** Is the league list (#af-rail) open? The pager's list button says so (aria-expanded). */
+  listOpen?: boolean
 }) {
   const router = useRouter()
   const pathname = usePathname() ?? '/core'
@@ -76,6 +83,10 @@ export function LeagueSwipe({
    */
   const routerRef = useRef(router)
   routerRef.current = router
+  const openListRef = useRef(onOpenList)
+  openListRef.current = onOpenList
+  const listDragRef = useRef(listDrag)
+  listDragRef.current = listDrag
 
   useEffect(() => {
     const target = document.getElementById(targetId)
@@ -83,12 +94,19 @@ export function LeagueSwipe({
     let start: { x: number; y: number; t: number } | null = null
     let axis: 'x' | 'y' | null = null
     let warmed = false
+    /* This gesture is dragging the league list in; it stays that way until the finger lifts. */
+    let listing = false
 
     const reset = () => {
       start = null
       axis = null
       warmed = false
+      listing = false
       setPeek(null)
+    }
+    const onCancel = () => {
+      if (listing) listDragRef.current?.end(false)
+      reset()
     }
     const onStart = (e: TouchEvent) => {
       if (e.touches.length !== 1) return reset()
@@ -104,7 +122,20 @@ export function LeagueSwipe({
       const dy = t.clientY - start.y
       axis = axis ?? lockAxis(dx, dy)
       if (axis !== 'x') return
+      // Already dragging the list: it follows the finger back and forth until release.
+      if (listing) return listDragRef.current?.move(dx)
       const dir = dx < 0 ? 'next' : 'prev'
+      if (dir === 'prev' && openListRef.current && listDragRef.current) {
+        // Not yet: a drifting scroll must not open the list (see trayDragStarts). No peek either.
+        if (!trayDragStarts(dx, dy)) return setPeek(null)
+        listing = true
+        setPeek(null)
+        listDragRef.current.start()
+        listDragRef.current.move(dx)
+        return
+      }
+      // Swipe right opens the list when the shell offers one: the peek names the list, not a league.
+      if (dir === 'prev' && openListRef.current) return setPeek({ dir, progress: Math.min(1, Math.abs(dx) / SWIPE_MIN_PX) })
       const to = dir === 'next' ? navRef.current?.next : navRef.current?.prev
       if (!to) return setPeek(null)
       // A head start on the page the swipe is heading for, once per gesture, and never on Save-Data.
@@ -118,7 +149,18 @@ export function LeagueSwipe({
     const onEnd = (e: TouchEvent) => {
       if (!start) return reset()
       const t = e.changedTouches[0]
+      if (listing) {
+        const commit = Boolean(t && traySwipeCommits({ dx: t.clientX - start.x, dy: t.clientY - start.y, ms: Date.now() - start.t }, window.innerWidth, 'open'))
+        reset()
+        listDragRef.current?.end(commit)
+        return
+      }
       const verdict = t && axis === 'x' ? classifySwipe({ dx: t.clientX - start.x, dy: t.clientY - start.y, ms: Date.now() - start.t }) : null
+      if (verdict === 'prev' && openListRef.current) {
+        reset()
+        openListRef.current()
+        return
+      }
       const to = verdict === 'next' ? navRef.current?.next : verdict === 'prev' ? navRef.current?.prev : null
       reset()
       if (!to) return
@@ -133,22 +175,27 @@ export function LeagueSwipe({
     target.addEventListener('touchstart', onStart, { passive: true })
     target.addEventListener('touchmove', onMove, { passive: true })
     target.addEventListener('touchend', onEnd, { passive: true })
-    target.addEventListener('touchcancel', reset, { passive: true })
+    target.addEventListener('touchcancel', onCancel, { passive: true })
     return () => {
       target.removeEventListener('touchstart', onStart)
       target.removeEventListener('touchmove', onMove)
       target.removeEventListener('touchend', onEnd)
-      target.removeEventListener('touchcancel', reset)
+      target.removeEventListener('touchcancel', onCancel)
     }
   }, [targetId])
 
   if (!nav) return null
-  const peekTo = peek ? (peek.dir === 'next' ? nav.next : nav.prev) : null
+  const listPeek = Boolean(peek && peek.dir === 'prev' && onOpenList)
+  const peekTo = peek && !listPeek ? (peek.dir === 'next' ? nav.next : nav.prev) : null
 
   return (
     <>
       <nav className="af-lswipe" aria-label={m.swipeAria}>
-        {nav.prev ? (
+        {/*
+          With the list on offer, a right swipe opens the list, so a "‹ League A" link here contradicted
+          the gesture drawn beside it (audit, 2026-12-03). ‹ now means one thing: the list button does it.
+        */}
+        {nav.prev && !onOpenList ? (
           <Link className="af-lswipe-btn" href={leagueSwipeHref(pathname, nav.prev.id)} data-dir="prev">
             <span aria-hidden>‹</span>
             <span className="af-lswipe-name">{nav.prev.name}</span>
@@ -156,9 +203,25 @@ export function LeagueSwipe({
         ) : (
           <span className="af-lswipe-btn" data-dir="prev" aria-hidden />
         )}
-        <span className="af-lswipe-count af-num" aria-live="polite">
-          {nav.index + 1} / {nav.total}
-        </span>
+        {onOpenList ? (
+          <button
+            type="button"
+            className="af-lswipe-count af-lswipe-all af-num"
+            data-testid="lswipe-all-leagues"
+            aria-label={m.allLeaguesAria(needsCount, nav.index + 1, nav.total)}
+            aria-expanded={listOpen}
+            aria-controls="af-rail"
+            onClick={onOpenList}
+          >
+            <span aria-hidden>☰</span>
+            <span aria-hidden>{nav.index + 1} / {nav.total}</span>
+            {needsCount > 0 ? <span className="af-lswipe-needs" aria-hidden>{needsCount}</span> : null}
+          </button>
+        ) : (
+          <span className="af-lswipe-count af-num" aria-live="polite">
+            {nav.index + 1} / {nav.total}
+          </span>
+        )}
         {nav.next ? (
           <Link className="af-lswipe-btn" href={leagueSwipeHref(pathname, nav.next.id)} data-dir="next">
             <span className="af-lswipe-name">{nav.next.name}</span>
@@ -168,6 +231,20 @@ export function LeagueSwipe({
           <span className="af-lswipe-btn" data-dir="next" aria-hidden />
         )}
       </nav>
+      {peek && listPeek ? (
+        <div
+          className="af-lswipe-peek"
+          data-dir="prev"
+          data-list="true"
+          data-ready={peek.progress >= 1 ? 'true' : undefined}
+          style={{ opacity: 0.35 + peek.progress * 0.65 }}
+          aria-hidden
+        >
+          {'‹ '}
+          <span>{m.allLeaguesPeek}</span>
+          {needsCount > 0 ? <span className="af-lswipe-needs">{needsCount}</span> : null}
+        </div>
+      ) : null}
       {peek && peekTo ? (
         <div
           className="af-lswipe-peek"

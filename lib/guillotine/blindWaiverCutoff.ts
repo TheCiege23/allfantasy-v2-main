@@ -10,6 +10,8 @@
  */
 import { prisma } from '@/lib/prisma'
 import { getChopHoldStart, getWaiverBlindWindowStart } from './sportConfig'
+import { byeDayEnabled, byeDayHoldEndsAt, supportsByeDay } from './byeDay'
+import { guillotineByeDayKey } from './byeDayLoad'
 
 /**
  * NBA and NFL (owner's decision, 2026-10-17); MLB and NHL added 2026-10-27, once their Guilly schedules
@@ -49,17 +51,52 @@ export async function guillotineClaimsCutoff(leagueId: string, now: Date, known?
     }
   }
   if (!league) return null
+  const isGuillotine = league.guillotineMode === true || String(league.leagueVariant ?? '').toLowerCase() === 'guillotine'
   // Skip the chop read for every league the rule cannot apply to.
-  if (!isBlindAuctionLeague(league)) return null
-  let lastChop: { choppedAt: Date | null } | null = null
+  if (!isGuillotine || (!isBlindAuctionLeague(league) && !supportsByeDay(league.sport))) return null
+  let lastChop: { choppedAt: Date | null; choppedInPeriod: number | null } | null = null
   try {
     lastChop = await prisma.guillotineRosterState.findFirst({
       where: { leagueId, choppedAt: { not: null } },
       orderBy: { choppedAt: 'desc' },
-      select: { choppedAt: true },
+      select: { choppedAt: true, choppedInPeriod: true },
     })
   } catch {
     lastChop = null
   }
-  return blindWaiverCutoff(league, lastChop?.choppedAt, now)
+  /*
+   * A bye-day league (./byeDay.ts): every claim made after the chop waits for the run the morning after the bye day,
+   * so all bids on the chopped team's players are settled together, before the next counting game. That replaces the
+   * sport's calendar window, which was set for a chop that lands a day into the new week.
+   */
+  const bye = await byeDayHold(leagueId, league.sport, lastChop, now)
+  if (bye !== undefined) return bye
+  return isBlindAuctionLeague(league) ? blindWaiverCutoff(league, lastChop?.choppedAt, now) : null
+}
+
+/**
+ * Pure. In a bye-day league after a chop: the chop instant while the award is still ahead (claims after it wait),
+ * null once the award time has come (the run settles them all). Undefined when the bye-day rule does not apply.
+ */
+export function byeDayClaimsCutoff(args: { choppedAt: Date | null | undefined; byeDayKey: string | null; now: Date }): Date | null | undefined {
+  if (!args.byeDayKey || !args.choppedAt) return undefined
+  return args.now < byeDayHoldEndsAt(args.byeDayKey) ? args.choppedAt : null
+}
+
+async function byeDayHold(
+  leagueId: string,
+  sport: string | null,
+  lastChop: { choppedAt: Date | null; choppedInPeriod: number | null } | null,
+  now: Date,
+): Promise<Date | null | undefined> {
+  if (!lastChop?.choppedAt || lastChop.choppedInPeriod == null || !supportsByeDay(sport)) return undefined
+  let row: { settings: unknown; season: number | null } | null = null
+  try {
+    row = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true, season: true } })
+  } catch {
+    return undefined
+  }
+  if (!row?.season || !byeDayEnabled(row.settings, sport)) return undefined
+  const byeDayKey = await guillotineByeDayKey({ leagueId, sport, settings: row.settings, season: row.season, week: lastChop.choppedInPeriod + 1 }).catch(() => null)
+  return byeDayClaimsCutoff({ choppedAt: lastChop.choppedAt, byeDayKey, now })
 }

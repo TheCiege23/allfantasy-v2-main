@@ -21,6 +21,8 @@
  * checked against `GuillotineRosterState.choppedInPeriod` before anything is written.
  */
 import { resumeAuditedRosterRelease } from './resumeAuditedRosterRelease'
+import { retryPendingFaabPayouts } from './faabOnChopApply'
+import { trackStuckChop } from './stuckChopEscalation'
 import { determineFinalChampion } from './endgameEngine'
 import { resolveGuillotineEndgame } from './endgameRules'
 import { prisma } from '@/lib/prisma'
@@ -38,6 +40,11 @@ import { releaseNativeChoppedPlayers } from '@/lib/guillotine/nativeChopRelease'
 import { firstChopWeekAfterDraft } from '@/lib/guillotine/draftWeekFloor'
 import { recordGuillotineCorrectionBaseline } from '@/lib/guillotine/statCorrectionHandler'
 import { periodEndWeek, previousPeriodEnd, readPeriodWeeks, weeksInPeriod } from '@/lib/guillotine/eliminationPeriods'
+import { readGuillotineMode } from './wipeout'
+import { runWipeoutPeriod } from './wipeoutRun'
+import { rotoChopCategories, rotoPeriodTotals } from '@/lib/guillotine/rotoChop'
+import { BYE_DAY_MAX_CORRECTION_HOURS, weekHasByeDay } from '@/lib/guillotine/byeDay'
+import { accumulateTeamTotals, type TeamStatTotals } from '@/lib/category-scoring'
 
 export type NativeGuillotineOutcome =
   | 'not_guillotine'
@@ -51,6 +58,8 @@ export type NativeGuillotineOutcome =
   | 'final_stage_scored'
   /** The commissioner's schedule skips this week (lib/guillotine/chopSchedule.ts); the season moved past it. */
   | 'no_chop'
+  /** A Wipeout league (./wipeout.ts): the period's lowest teams lost their rosters and stay in the league. */
+  | 'wiped'
 
 export type NativeGuillotineResult = {
   seasonId: string
@@ -58,11 +67,17 @@ export type NativeGuillotineResult = {
   week?: number
   reason?: string
   choppedRedraftRosterIds?: string[]
+  /** Wipeout: the teams whose rosters went to waivers this period (season redraft roster ids). */
+  wipedRedraftRosterIds?: string[]
 }
 
 export type NativeGuillotineDeps = {
   now?: () => Date
-  /** Refills a past week's stats when the finalizer refuses it for coverage (same as the sweep). */
+  /**
+   * Refills a past week's stats when the finalizer refuses it for coverage (same as the sweep).
+   * Return what the provider sent, as the sweep's callback does: `providerRows > 0` (and not rate
+   * limited) is what lets the finalizer close a week whose only missing starters provably did not play.
+   */
   syncWeekStats?: (args: { seasonId: string; week: number }) => Promise<unknown>
   /** The week after the league's draft (./draftWeekFloor.ts); injectable for tests. */
   firstChopWeekAfterDraft?: typeof firstChopWeekAfterDraft
@@ -70,7 +85,36 @@ export type NativeGuillotineDeps = {
 
 const LOCK_TTL_MS = 5 * 60 * 1000
 
+/**
+ * 🛑 THE SAME GATE `finalizeWeekWithRefresh` USES FOR A HEAD-TO-HEAD WEEK, AND THE GUILLOTINE PATH
+ * HAD LEFT IT OUT. Without it the 80% coverage floor is absolute here: a league where more than a
+ * fifth of the starters sit out (injured, inactive, an eliminated-in-spirit manager's stale lineup)
+ * refuses that week forever and nobody is ever chopped. The finalizer still checks each missing
+ * starter against `weekStatEvidence.ts` before writing a zero, so a game the feed never sent keeps
+ * the week open — only a fresh fetch that actually returned lines for this league may unlock it.
+ */
+function freshFetchProvesNonAppearance(sync: unknown): boolean {
+  const s = sync as { providerRows?: unknown; rateLimited?: unknown } | null | undefined
+  return typeof s?.providerRows === 'number' && s.providerRows > 0 && s.rateLimited !== true
+}
+
+/**
+ * One week of a native Guilly league (see `runNativeGuillotineWeekOnce`), then the stuck-chop watch
+ * (./stuckChopEscalation.ts): a finished week whose chop keeps not happening alerts the commissioners once, after
+ * CHOP_STUCK_ESCALATE_MS. Best-effort; it never changes the result.
+ */
 export async function runNativeGuillotineWeek(
+  input: Parameters<typeof runNativeGuillotineWeekOnce>[0],
+  deps: NativeGuillotineDeps = {},
+): Promise<NativeGuillotineResult> {
+  const result = await runNativeGuillotineWeekOnce(input, deps)
+  if (result.outcome === 'refused' || result.outcome === 'waiting') {
+    await trackStuckChop(result, { now: deps.now?.() }).catch(() => undefined)
+  }
+  return result
+}
+
+async function runNativeGuillotineWeekOnce(
   input: {
     seasonId: string
     currentFantasyWeek: number
@@ -112,6 +156,8 @@ export async function runNativeGuillotineWeek(
   // One week, or two (MLB, ./eliminationPeriods.ts). A period is keyed by its last week, so `week` below
   // is always a period's last week and everything keyed by it is unchanged for a one-week league.
   const periodWeeks = readPeriodWeeks(endgameLeague?.settings)
+  // Roto chops (./rotoChop.ts): null = the chop is decided by fantasy points, as it always was.
+  const rotoCategories = rotoChopCategories(endgameLeague?.settings, seasonSportToLeagueSport(season.sport))
 
   const finalSeason = gSeason.ok ? await prisma.guillotineSeason.findUnique({ where: { id: gSeason.seasonId }, select: { currentScoringPeriod: true, status: true } }) : null
   const lastChop = await prisma.guillotineRosterState.findFirst({
@@ -120,6 +166,12 @@ export async function runNativeGuillotineWeek(
     select: { choppedInPeriod: true },
   })
   if (gSeason.ok && lastChop?.choppedInPeriod != null && (finalSeason?.currentScoringPeriod ?? 0) >= lastChop.choppedInPeriod) await resumeAuditedRosterRelease(season.leagueId, gSeason.seasonId, lastChop.choppedInPeriod)
+  // A chop's FAAB payout that failed is made on the next run, whatever this run then does (./faabOnChopApply.ts).
+  if (lastChop?.choppedInPeriod != null) {
+    await retryPendingFaabPayouts(season.leagueId).catch((error) =>
+      console.warn('[native-guillotine] pending FAAB payouts not retried yet', { leagueId: season.leagueId, error: error instanceof Error ? error.message : String(error) }),
+    )
+  }
   if (finalSeason?.status === 'complete') return completeSeason(season.id, gSeason, base)
   // Recover a failure after final scores were saved but before completion was marked.
   if (gSeason.ok && finalSeason?.status === 'final_stage' && await determineFinalChampion(gSeason.seasonId)) return completeSeason(season.id, gSeason, base)
@@ -163,8 +215,12 @@ export async function runNativeGuillotineWeek(
     sealed = await finalizeRedraftWeek({ seasonId: season.id, week: w })
     const backfillable = ['stat_coverage_below_floor', 'game_stats_missing', 'game_stats_missing_escalated'].includes(String(sealed.refusal))
     if (backfillable && deps.syncWeekStats) {
-      await deps.syncWeekStats({ seasonId: season.id, week: w })
-      sealed = await finalizeRedraftWeek({ seasonId: season.id, week: w })
+      const backfill = await deps.syncWeekStats({ seasonId: season.id, week: w })
+      sealed = await finalizeRedraftWeek({
+        seasonId: season.id,
+        week: w,
+        allowProvenNonAppearanceBelowFloor: freshFetchProvesNonAppearance(backfill),
+      })
     }
     if (sealed.refusal) return { ...base, outcome: 'waiting', week, reason: sealed.refusal }
   }
@@ -172,10 +228,28 @@ export async function runNativeGuillotineWeek(
   const lastStart = sealed.slate?.lastStartTime ?? (await lastKickoff(season, week, now))
   if (!lastStart) return { ...base, outcome: 'waiting', week, reason: 'period_end_unknown' }
   const periodEndedAt = new Date(lastStart)
+  /*
+   * 🛑 A BYE DAY FOLLOWS THIS CHOP (./byeDay.ts): the chop must land ON the bye day, so managers can bid on the
+   * chopped players all day and the claims settle the next morning. The week seals ~12h after its last start; the
+   * stat-correction wait is capped to that, so the chop lands the morning of the bye day instead of that night.
+   * A correction after the chop still updates the scores (./statCorrectionHandler.ts); it never reverses the chop.
+   */
+  const byeNext =
+    config.correctionWindow !== 'immediate' &&
+    weekHasByeDay({
+      settings: endgameLeague?.settings,
+      sport: seasonSportToLeagueSport(season.sport),
+      week: week + 1,
+      startWeek,
+      endWeek: config.eliminationEndWeek ?? null,
+      periodWeeks,
+    })
   const pastCutoff = isPastCorrectionCutoff({
-    correctionWindow: config.correctionWindow,
+    correctionWindow: byeNext ? 'after_stat_corrections' : config.correctionWindow,
     periodEndedAt,
-    statCorrectionHours: config.statCorrectionHours,
+    statCorrectionHours: byeNext
+      ? Math.min(config.statCorrectionHours ?? BYE_DAY_MAX_CORRECTION_HOURS, BYE_DAY_MAX_CORRECTION_HOURS)
+      : config.statCorrectionHours,
     customCutoffDayOfWeek: config.customCutoffDayOfWeek,
     customCutoffTimeUtc: config.customCutoffTimeUtc,
     now,
@@ -196,7 +270,18 @@ export async function runNativeGuillotineWeek(
       const repair = await runElimination({ leagueId: season.leagueId, weekOrPeriod: week, season: season.season, periodEndedAt, skipChat: true })
       const repairedIds = repair?.eliminationFlagged?.marked ?? []
       if (!repairedIds.length) return { ...base, outcome: 'refused', week, reason: repair?.reason ?? 'audit recovery required' }
-      await prisma.redraftRosterPlayer.updateMany({ where: { rosterId: { in: repairedIds }, droppedAt: null }, data: { droppedAt: now } })
+      /*
+       * The same release as a first-time chop: list the chopped team's players (the home's chop moment, the war
+       * room, and what an undo restores) while the roster still holds them, then drop them. This used to drop them
+       * straight away, so a chop finished by recovery had no release list — no Bid buttons, and an undo refused.
+       */
+      await releaseNativeChoppedPlayers({
+        leagueId: season.leagueId,
+        guillotineSeasonId: gSeason.ok ? gSeason.seasonId : null,
+        week,
+        redraftRosterIds: repairedIds,
+        now,
+      })
       return { ...base, outcome: 'chopped', week, choppedRedraftRosterIds: repairedIds, reason: 'recovered previously selected chop' }
     }
 
@@ -212,14 +297,19 @@ export async function runNativeGuillotineWeek(
     if (config.correctionWindow !== 'immediate' && deps.syncWeekStats) {
       for (const w of periodWeekList) {
         let refreshed = false
+        let refresh: unknown
         try {
-          await deps.syncWeekStats({ seasonId: season.id, week: w })
+          refresh = await deps.syncWeekStats({ seasonId: season.id, week: w })
           refreshed = true
         } catch (error) {
           console.error('[native-guillotine] pre-chop stat refresh failed; chopping on the sealed stats', { seasonId: season.id, week: w, error })
         }
         if (refreshed) {
-          const resealed = await finalizeRedraftWeek({ seasonId: season.id, week: w })
+          const resealed = await finalizeRedraftWeek({
+            seasonId: season.id,
+            week: w,
+            allowProvenNonAppearanceBelowFloor: freshFetchProvesNonAppearance(refresh),
+          })
           if (resealed.refusal) return { ...base, outcome: 'waiting', week, reason: `pre_chop_refresh:${resealed.refusal}` }
         }
       }
@@ -246,9 +336,12 @@ export async function runNativeGuillotineWeek(
       if (!detail) return
       dailyWeeks.set(rosterId, [...(dailyWeeks.get(rosterId) ?? []), { week: w, ...detail }])
     }
+    // Each team's category totals over the period: what a roto chop ranks. Bench/IR never count, as for points.
+    const periodStats = new Map<string, TeamStatTotals>()
     for (const r of active) {
       if (periodWeeks === 1) {
         const s = await scoreRosterForWeek({ leagueId: season.leagueId, rosterId: r.id, week, seasonYear: season.season, includeBench: true, collectPlayerPoints: true, collectDailyBestBallDetail: true })
+        periodStats.set(r.id, s.statTotals ?? {})
         points.set(r.id, s.points)
         if (typeof s.benchPoints === 'number') benchPoints.set(r.id, s.benchPoints)
         playerPoints.set(r.id, s.playerPoints ?? [])
@@ -258,8 +351,10 @@ export async function runNativeGuillotineWeek(
       let total = 0
       let bench: number | null = null
       const perWeek: Array<{ week: number; playerPoints: Array<{ playerId: string; points: number; isStarter: boolean }> }> = []
+      const weekStats: TeamStatTotals[] = []
       for (const w of periodWeekList) {
         const s = await scoreRosterForWeek({ leagueId: season.leagueId, rosterId: r.id, week: w, seasonYear: season.season, includeBench: true, collectPlayerPoints: true, collectDailyBestBallDetail: true })
+        weekStats.push(s.statTotals ?? {})
         keepDaily(r.id, w, s.dailyBestBall)
         total += s.points
         if (typeof s.benchPoints === 'number') bench = (bench ?? 0) + s.benchPoints
@@ -268,6 +363,15 @@ export async function runNativeGuillotineWeek(
       points.set(r.id, Math.round(total * 100) / 100)
       if (bench !== null) benchPoints.set(r.id, Math.round(bench * 100) / 100)
       weekPlayerPoints.set(r.id, perWeek)
+      // Two weeks of stats added BEFORE ranking: rates (FG%, ERA) are recomputed from the summed parts.
+      periodStats.set(r.id, accumulateTeamTotals(weekStats))
+    }
+    /*
+     * A roto chop: the surviving teams ranked category by category over the period, and that roto total is the
+     * team's score for the chop — lowest is chopped, ties go to the league's tiebreak order as for points.
+     */
+    if (rotoCategories) {
+      for (const [id, row] of rotoPeriodTotals(periodStats, rotoCategories)) points.set(id, row.total)
     }
 
     // Into the engine's id space. A team that cannot be placed would silently escape the chop.
@@ -318,11 +422,19 @@ export async function runNativeGuillotineWeek(
         rosterId,
         periodPoints,
         seasonPointsCumul: Math.round(((cumulBefore.get(rosterId) ?? 0) + periodPoints) * 100) / 100,
-        ...(benchPoints.has(r.id) ? { benchPoints: benchPoints.get(r.id) } : {}),
+        // A roto chop has no bench in its own unit: bench FANTASY points would break a tie between roto totals.
+        ...(!rotoCategories && benchPoints.has(r.id) ? { benchPoints: benchPoints.get(r.id) } : {}),
         ...(lastWeek.has(rosterId) ? { previousPeriodPoints: lastWeek.get(rosterId) } : {}),
       }
     })
     await savePeriodScores({ leagueId: season.leagueId, weekOrPeriod: week, season: season.season, scores: periodScores })
+    /*
+     * 🛑 A ROTO SEASON TOTAL IS NOT A SUM OF ROTO TOTALS (2026-12-02). A period's roto total is out of the field
+     * that period (12 teams rank 1-12, eight teams 1-8), so a plain sum rewards having survived bigger weeks,
+     * not having played better. For the tiebreak each period counts as its total over that period's field
+     * size, which puts every period on one scale. What is saved and shown stays the plain sum.
+     */
+    const tiebreakScores = rotoCategories ? withRotoSeasonTiebreak(periodScores, previous, week) : periodScores
     /*
      * The stat-correction baseline (./statCorrectionHandler.ts): the exact numbers this chop is decided
      * on, per player, while every roster — the one about to be chopped included — still holds them. A
@@ -334,7 +446,12 @@ export async function runNativeGuillotineWeek(
      * else: the handler re-scores and re-seats each week on its own and adds both deltas to the period
      * score the chop used, so a correction to either week moves the period total.
      */
-    try {
+    /*
+     * ⚠ NOT FOR A ROTO CHOP. The correction handler adds each corrected player's FANTASY-POINT delta to the
+     * period score, which on a roto total would mix two units. A roto period is decided on the stats as they
+     * stand past the correction window (the pre-chop refresh above), and is not corrected after it.
+     */
+    if (!rotoCategories) try {
       await recordGuillotineCorrectionBaseline({
         seasonId: season.id,
         leagueId: season.leagueId,
@@ -358,6 +475,28 @@ export async function runNativeGuillotineWeek(
       })
     }
 
+    /*
+     * WIPEOUT (./wipeout.ts): the period's lowest teams lose their rosters and stay in the league. Same scoring, same
+     * weeks, same lock; the chop engine (which eliminates) is not run at all.
+     */
+    if (readGuillotineMode(endgameLeague?.settings) === 'wipeout') {
+      const engineToRedraft = new Map([...rosterForRedraft.entries()].map(([redraftId, engineId]) => [engineId, redraftId]))
+      const wiped = await runWipeoutPeriod({
+        leagueId: season.leagueId,
+        season: season.season,
+        week,
+        startWeek,
+        periodWeeks,
+        tiebreakerOrder: config.tiebreakerOrder,
+        guillotineSeasonId: gSeason.ok ? gSeason.seasonId : null,
+        periodScores: tiebreakScores,
+        redraftIdForEngine: engineToRedraft,
+        now,
+      })
+      if (!wiped.ok) return { ...base, outcome: 'refused', week, reason: wiped.reason }
+      return { ...base, outcome: 'wiped', week, wipedRedraftRosterIds: wiped.wipedRedraftRosterIds }
+    }
+
     // The chop is announced in league chat, authored by the league owner (there is no system user);
     // a league with no owner goes unannounced rather than unchopped.
     const owner = await prisma.league.findUnique({ where: { id: season.leagueId }, select: { userId: true } })
@@ -366,7 +505,7 @@ export async function runNativeGuillotineWeek(
       weekOrPeriod: week,
       season: season.season,
       periodEndedAt,
-      periodScores,
+      periodScores: tiebreakScores,
       skipChat: !owner?.userId,
       systemUserId: owner?.userId ?? undefined,
     })
@@ -424,4 +563,24 @@ async function lastKickoff(
   if (!WEEK_KEYED_SPORTS.includes(sport)) return null
   const slate = await readWeekSlate(prisma as never, { sport, season: season.season, week, seasonType: 'regular', now })
   return slate.lastStartTime
+}
+
+/**
+ * Roto period scores with `seasonPointsCumul` on one scale for the `season_points` tiebreak: each period's roto
+ * total divided by the number of teams ranked that period (see the note where it is called). Exported for tests.
+ */
+export function withRotoSeasonTiebreak<T extends { rosterId: string; periodPoints: number; seasonPointsCumul: number }>(
+  scores: readonly T[],
+  previous: ReadonlyArray<{ rosterId: string; periodPoints: number; weekOrPeriod: number }>,
+  week: number,
+): T[] {
+  const fieldSize = new Map<number, number>()
+  for (const p of previous) fieldSize.set(p.weekOrPeriod, (fieldSize.get(p.weekOrPeriod) ?? 0) + 1)
+  const before = new Map<string, number>()
+  for (const p of previous) {
+    if (p.weekOrPeriod >= week) continue
+    before.set(p.rosterId, (before.get(p.rosterId) ?? 0) + p.periodPoints / Math.max(1, fieldSize.get(p.weekOrPeriod) ?? 1))
+  }
+  const n = Math.max(1, scores.length)
+  return scores.map((s) => ({ ...s, seasonPointsCumul: Math.round(((before.get(s.rosterId) ?? 0) + s.periodPoints / n) * 10000) / 10000 }))
 }

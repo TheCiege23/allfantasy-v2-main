@@ -1,37 +1,21 @@
 /**
- * Batch A3 gating: the broadcast-deck tabs change for native redraft leagues only. A redraft league's
- * Commissioner tab gets the league-health panel (and not the Sleeper-only CommissionerPulse); Legacy and
+ * Batch A3 gating: the broadcast-deck tabs change for native redraft leagues only. (The Commissioner tab's
+ * health panel is now the Settings hub's meter for every league: __tests__/league-settings-hub/leagueHealthCard.) Legacy and
  * Live Intel get an empty state that tells the truth about an AllFantasy league; every deck root carries
  * the `data-rd-deck` stamp. Dynasty, imported and best-ball leagues render exactly as before.
  */
 import React from 'react'
 import { render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { CommissionerOperationsWorkspace } from '@/components/league-home/CommissionerOperationsWorkspace'
 import { LegacyHome } from '@/components/decide/LegacyHome'
 import { DraftIntelHome } from '@/components/decide/DraftIntelHome'
 import { DecideHome } from '@/components/decide/DecideHome'
-import { buildWeeklyChecklist } from '@/lib/commissioner/weeklyChecklist'
-import type { CommishHealthSummary } from '@/lib/league-media/redraftDeck'
-
-const NOW = new Date()
 
 function league(over: Record<string, unknown> = {}) {
   return {
     id: 'lg1', name: 'Sunday League', platform: 'allfantasy', sport: 'NBA', season: 2026, teamCount: 12, format: 'redraft',
     scoring: 'Points', currentWeek: 4, lifecycleState: 'in_season', leagueType: 'redraft', tradeDeadlineWeek: 16, isCommissioner: true, ...over,
   } as never
-}
-
-function summary(history: number[] = []): CommishHealthSummary {
-  return {
-    score: {
-      available: true, score: 82, status: 'healthy', summary: 'Lineups are set.', confidencePct: 84, activeManagers: 11, totalManagers: 12,
-      sub: { activity: 88, participation: null, fairness: 78, sustainability: 74 }, history,
-    },
-    managers: [{ rosterId: 'r1', name: 'Taco Tuesday', initials: 'TT', status: 'inactive', issues: ['No roster move in 19 days'] }],
-    managersRead: true,
-  }
 }
 
 let routes: Record<string, unknown>
@@ -51,72 +35,6 @@ beforeEach(() => {
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }))
 })
 afterEach(() => vi.unstubAllGlobals())
-
-const mountCommish = (lg = league()) =>
-  render(
-    <CommissionerOperationsWorkspace league={lg} leagueId="lg1" isCommissioner isOwner={false} hasActiveRedraftSeason
-      onOpenSettings={() => {}} onOpenTab={() => {}} />,
-  )
-
-describe('Commissioner tab', () => {
-  it('a native redraft league gets the health panel: ring without a trend (no past scores), bars, checklist, managers', async () => {
-    routes['/health-summary'] = summary([])
-    routes['/weekly-checklist'] = {
-      applies: true,
-      week: 4,
-      items: buildWeeklyChecklist(
-        { leagueId: 'lg1', week: 4, totalWeeks: 21, playoffStartWeek: 19, lastWeekMatchups: [], pendingClaims: [], processedClaimsLast7Days: 3,
-          lineups: [], tradesAwaitingReview: 0, tradeDeadlineWeek: 16, dues: null },
-        NOW,
-      ),
-    }
-    const { container } = mountCommish()
-    const root = container.querySelector('[data-testid=commissioner-operations-workspace]')!
-    expect(root.getAttribute('data-rd-deck')).toBe('nba')
-    await waitFor(() => expect(screen.getByTestId('redraft-health-status').textContent).toBe('Healthy'))
-    expect(screen.getByRole('img', { name: 'Health score 82 out of 100' })).toBeTruthy()
-    expect(screen.queryByTestId('redraft-health-trend')).toBeNull()
-    // Participation is null → dropped, never drawn at zero.
-    expect([...container.querySelectorAll('[data-testid=redraft-health-bars] li')].map((li) => li.getAttribute('data-key'))).toEqual([
-      'activity', 'fairness', 'sustainability',
-    ])
-    await waitFor(() => expect(screen.getAllByTestId('redraft-health-check').length).toBeGreaterThan(0))
-    const ids = screen.getAllByTestId('redraft-health-check').map((li) => li.getAttribute('data-item'))
-    expect(ids).toContain('trade_deadline_countdown')
-    expect(screen.getByTestId('redraft-health-manager').textContent).toContain('Taco Tuesday')
-    expect(screen.getByRole('button', { name: /Message in league chat/ })).toBeTruthy()
-    // The Sleeper-only pulse is not mounted for a league AllFantasy runs.
-    expect(screen.queryByTestId('commissioner-pulse')).toBeNull()
-    expect(calls.some((u) => u.includes('/api/league/commissioner-pulse'))).toBe(false)
-  })
-
-  it('draws the trend line once there are at least two past scores', async () => {
-    routes['/health-summary'] = summary([71, 76, 82])
-    mountCommish()
-    await waitFor(() => expect(screen.getByTestId('redraft-health-trend')).toBeTruthy())
-  })
-
-  it('a withheld score says why and draws no number', async () => {
-    routes['/health-summary'] = { score: { available: false, reason: 'Not enough synced data.' }, managers: [], managersRead: false }
-    mountCommish()
-    await waitFor(() => expect(screen.getByTestId('redraft-health-status').textContent).toBe('Not scored yet'))
-    expect(screen.getByText('Not enough synced data.')).toBeTruthy()
-    expect(screen.queryByTestId('redraft-health-bars')).toBeNull()
-    expect(screen.getByText('Manager activity could not be read for this league yet.')).toBeTruthy()
-  })
-
-  it.each([
-    ['dynasty', { leagueType: 'dynasty', isDynasty: true }],
-    ['imported', { platform: 'sleeper' }],
-    ['best ball', { bestBallMode: true }],
-  ])('a %s league keeps the commissioner pulse and gets no health panel', async (_n, over) => {
-    const { container } = mountCommish(league(over))
-    expect(container.querySelector('[data-testid=commissioner-operations-workspace]')!.hasAttribute('data-rd-deck')).toBe(false)
-    expect(screen.queryByTestId('redraft-commish-health')).toBeNull()
-    await waitFor(() => expect(calls.some((u) => u.includes('/api/league/commissioner-pulse'))).toBe(true))
-    expect(calls.some((u) => u.includes('/health-summary'))).toBe(false)
-  })
-})
 
 describe('Legacy and Live Intel', () => {
   it('Legacy: a redraft league is told the truth about its history and pointed at standings', async () => {

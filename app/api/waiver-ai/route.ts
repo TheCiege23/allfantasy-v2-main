@@ -1,6 +1,7 @@
 import { withApiUsage } from "@/lib/telemetry/usage"
 import { NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
+import { chimmyHelperOffResponseForAnyLeagueId } from '@/lib/league/chimmyHelperSwitches'
 import { authOptions } from "@/lib/auth"
 import {
   WaiverRequestSchema,
@@ -559,6 +560,18 @@ export const POST = withApiUsage({
       { status: 400 }
     )
   }
+
+  /*
+   * The commissioner's waiver suggestions switch (lib/league/chimmyHelperSwitches.ts). The body names a
+   * Sleeper league; it is read on the viewer's AllFantasy copy of it, and with no copy here it stays
+   * ungated. Before the rate limit and the model, so a refusal spends nothing.
+   */
+  const helperOff = await chimmyHelperOffResponseForAnyLeagueId(
+    safeStr(rawBody?.league_id) || safeStr(rawBody?.league?.league_id),
+    userId,
+    'waiver',
+  )
+  if (helperOff) return helperOff
 
   const sleeperUsername = safeStr(rawBody?.sleeper_username)
 

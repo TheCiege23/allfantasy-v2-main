@@ -59,6 +59,30 @@ describe('Football format trade grades', () => {
     expect(await grade(neutral(), chart, assets, true)).toMatchObject({ graded: false, reason: expect.stringContaining('trade-date') })
   })
 
+  // Owner, 2026-12-02: a keeper deal carrying a pick or FAAB was withheld ("cannot be priced on the keeper option scale").
+  it('grades a keeper deal that carries a pick and FAAB: they keep their chart value, with no keeper option added', async () => {
+    db.keeperEligibility.findMany.mockResolvedValue([
+      { playerId: 'a', isEligible: true, projectedCostRound: 1 },
+      { playerId: 'b', isEligible: true, projectedCostRound: 4 },
+    ])
+    const withExtras: TradeAssetInput[] = [assets[0]!, { kind: 'pick', year: 2027, round: 2 }, assets[1]!, { kind: 'faab', amount: 20 }]
+    const priced: TradeGradeLine[] = [
+      lines[0]!,
+      { side: 'give', name: '2027 2nd', marketValue: 300, leagueValue: 300, assetKind: 'pick' },
+      lines[1]!,
+      { side: 'get', name: 'FAAB $20', marketValue: 360, leagueValue: 360, assetKind: 'faab' },
+    ]
+    const view = gradeTrade({
+      giveValue: 800, getValue: 860, giveMarket: 800, getMarket: 860, unpriced: 0,
+      giveCount: 2, getCount: 2, basis: 'Chart', scoringApplied: true, needApplied: false, needGap: null, lines: priced, moves: [],
+    })
+    const out = await createFootballTradeFormatGrader({ ...league, type: 'keeper' })!(view, chart, withExtras)
+    // Alpha 500 (no surplus over a round-1 cost) + the pick's 300; Beta 755 with his option + the FAAB's 360.
+    expect(out).toMatchObject({ graded: true, giveValue: 800, getValue: 1115 })
+    expect(out.graded && out.basis).toMatch(/Draft picks and FAAB count at their value on this league’s chart/)
+    expect(out.graded && out.lines.map((l) => l.leagueValue)).toEqual([500, 300, 755, 360])
+  })
+
   it('subtracts active cap obligations using an auction-calibrated scale', async () => {
     db.playerContract.findMany.mockResolvedValue([
       { playerId: 'a', salary: 20, yearSigned: 2026, yearsTotal: 1, source: 'rookie' },

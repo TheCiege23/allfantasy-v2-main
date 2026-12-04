@@ -159,6 +159,10 @@ describe('roomAnnouncesRoundOne', () => {
 describe('DraftTopBar strings keep their English and gain Spanish', () => {
   it('format and timer summary', () => {
     expect(resolveDraftFormatLabel('snake', true, en)).toBe('Snake + 3RR')
+    // Reversal at any round (step 4b): the top bar names the round; 3 stays "Snake + 3RR".
+    expect(resolveDraftFormatLabel('snake', true, en, 7)).toBe('Snake + 7RR')
+    expect(resolveDraftFormatLabel('snake', true, es, 7)).toBe('Serpiente + 7RR')
+    expect(resolveDraftFormatLabel('snake', true, en, 3)).toBe('Snake + 3RR')
     expect(resolveDraftFormatLabel('linear', false, en)).toBe('Linear')
     expect(resolveDraftFormatLabel('auction', false, es)).toBe('Subasta')
     expect(formatTimerSummary(null, en)).toBe('Untimed picks')
@@ -294,8 +298,10 @@ describe('wiring in the draft room', () => {
     expect(client).toMatch(/surfaceVariant=\{presentationVariant === 'redraft_snake' \? 'redraft_snake' : isDynasty \? 'dynasty' : 'default'\}/)
   })
 
-  it('the round-1 queue and overlay share one gate', () => {
-    expect(client.match(/roomAnnouncesRoundOne\(\{ presentationVariant, isDynasty, draftType: session\??\.draftType \}\)/g)).toHaveLength(2)
+  it('the round-1 queue, the overlay and the last-pick notice share one gate', () => {
+    // Three uses of the SAME call: the queue, the overlay, and DraftLastPickToast's skipRoundOne
+    // (it stays quiet for round 1 exactly when the round-1 card is the one announcing it).
+    expect(client.match(/roomAnnouncesRoundOne\(\{ presentationVariant, isDynasty, draftType: session\??\.draftType \}\)/g)).toHaveLength(3)
   })
 
   it('reads the season the settings route already returns', () => {

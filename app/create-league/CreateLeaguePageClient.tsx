@@ -12,19 +12,17 @@ import type { ImportedLeagueSummary } from '@/components/create-league-v2/Create
 export function CreateLeaguePageClient({
   userId,
   importTemplate,
-  importSourceName,
-  importSourceLeagueId,
   importedLeagues,
   fromDemo,
   requestedFormat,
+  startInWizard,
 }: {
   userId: string
   importTemplate?: CreateLeagueV2State
-  importSourceName?: string
-  importSourceLeagueId?: string
   importedLeagues?: ImportedLeagueSummary[]
   fromDemo?: boolean
   requestedFormat?: RequestableFormat
+  startInWizard?: boolean
 }) {
-  return <CreateLeagueV2Client userId={userId} importTemplate={importTemplate} importSourceName={importSourceName} importSourceLeagueId={importSourceLeagueId} importedLeagues={importedLeagues} fromDemo={fromDemo} requestedFormat={requestedFormat} />
+  return <CreateLeagueV2Client userId={userId} importTemplate={importTemplate} importedLeagues={importedLeagues} fromDemo={fromDemo} requestedFormat={requestedFormat} startInWizard={startInWizard} />
 }

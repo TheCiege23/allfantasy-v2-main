@@ -15,6 +15,7 @@ import { buildLeagueScoringContextForAi } from '@/lib/scoring-defaults/LeagueSco
 import { isSportsDataEnabled } from '@/lib/sports-evidence/gates'
 import { CertifiedLineupIntegrationService, extractPlayerRefs, type CertifiedScheduleDescription } from '@/lib/sports-evidence/lineupIntegration'
 import { weekFromLeagueSettingsForLineup } from '@/lib/roster/buildPersistedRosterDataFromRosterState'
+import { chimmyHelperOffResponse } from '@/lib/league/chimmyHelperSwitches'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -49,9 +50,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
   if (!access?.isMember) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
-
-  const gated = await aiCostGate(req, 'start_sit_ai', session.user.id)
-  if (gated) return gated
+  const helperOff = await chimmyHelperOffResponse(leagueId, 'lineup')
+  if (helperOff) return helperOff
 
   let body: {
     sport?: string
@@ -69,6 +69,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
   if (!body.playerA || !body.playerB) {
     return NextResponse.json({ error: 'playerA and playerB required' }, { status: 400 })
   }
+
+  /*
+   * After the body is validated (2026-11-27): a free account's start/sit AI is ONE answer a day now (the
+   * `start_sit_ai` free taste), so a malformed request must not spend it. Still before any model call.
+   */
+  const gated = await aiCostGate(req, 'start_sit_ai', session.user.id)
+  if (gated) return gated
 
   const league = await prisma.league.findFirst({
     where: { id: leagueId },

@@ -15,6 +15,7 @@ import {
   FUTURE_DISCOUNT,
   PROSPECT_WAIT_SEASONS,
   gradeSportDynastyDeal,
+  gradesFiveSeasons,
   isDynastyLeagueType,
   missingAgeAssumption,
   pickDynastyValue,
@@ -24,7 +25,7 @@ import {
   type DynastyGradedSport,
   type SportDynastyContext,
 } from '@/lib/decision-os/trade/sportDynastyValue'
-import type { BoardPlayer, SportPointsContext } from '@/lib/decision-os/trade/sportPointsValue'
+import { multiSeasonFormatReason, type BoardPlayer, type SportPointsContext } from '@/lib/decision-os/trade/sportPointsValue'
 import { createSportPointsGrader } from '@/lib/decision-os/trade/sportPointsGrader'
 import { nextRookieDraftYear, pickBoardAges, type SportPointsBaseResult } from '@/lib/decision-os/trade/sportPointsContext'
 import { rankFantraxProspectAdp } from '@/lib/adp/fantraxProspectAdp'
@@ -217,8 +218,20 @@ describe('the grade', () => {
     expect(assumed).toBeLessThan(flat)
   })
 
-  it('withholds when the deal carries FAAB', () => {
-    expect(gradeSportDynastyDeal({ give: [{ kind: 'faab', amount: 10 }], get: [player('young')], ctx: ctx(), dynasty: dynasty() })).toMatchObject({ graded: false })
+  // Changed 2026-12-02: this pinned "FAAB withholds a dynasty deal", the gap the owner asked to close.
+  it('prices FAAB for THIS season only, on the same points scale as the five-season players', () => {
+    const view = gradeSportDynastyDeal({ give: [{ kind: 'faab', amount: 10 }], get: [player('young')], ctx: ctx(), dynasty: dynasty() })
+    if (!view.graded) throw new Error(view.reason)
+    const line = view.lines.find((l) => l.name === '$10 FAAB')!
+    expect(line).toMatchObject({ side: 'give', valueSource: 'faab_formula' })
+    expect(line.leagueValue).toBeGreaterThan(0)
+    // One season's buying power never outweighs a young player's five seasons.
+    expect(view.giveValue).toBeLessThan(view.getValue)
+    expect(view.basis).toMatch(/FAAB is worth its share/)
+    // A whole budget is 18% of the best player's ONE full season, however many seasons the players count.
+    const whole = gradeSportDynastyDeal({ give: [{ kind: 'faab', amount: 100 }], get: [player('young')], ctx: ctx({ window: { ...ctx().window, gamesRemaining: 82 } }), dynasty: dynasty() })
+    const top = Math.max(...ctx().board.map((b) => (b.perGame - (ctx().replacementByPosition.get(b.position)?.perGame ?? Infinity)) * 82))
+    expect(whole.graded && whole.giveValue).toBe(Math.round(0.18 * top))
   })
 })
 
@@ -231,6 +244,51 @@ describe('the grader routes a dynasty league to the five-season grade', () => {
     expect(await dyn.grade([player('mid')], [pick(2027, 1)])).toMatchObject({ graded: true })
     const redraft = createSportPointsGrader({ sport: 'NBA', league: { ...league, leagueType: 'redraft' } }, { loadBase: async () => loaded(false) })!
     expect(await redraft.grade([player('mid')], [pick(2027, 1)])).toMatchObject({ graded: false, reason: expect.stringContaining('Draft picks have no NBA price') })
+  })
+})
+
+/*
+ * 🛑 PIRATE AND EFL SIT ON A BOOK, AND THE BOOK DECIDES THE SEASONS (owner-approved, 2026-11-26). Before this
+ * the points grader saw `pirate` / `efl`, neither of which contains "dynasty", and graded this season only —
+ * a dynasty Pirate or EFL league valued a 21-year-old exactly like a 33-year-old. The loader stub below
+ * answers like the real one (`loadSportPointsBase` adds the five-season context only for a dynasty type),
+ * so what is asserted is the type the grader hands it.
+ */
+describe('Pirate and EFL outside football grade on the league’s book', () => {
+  const seen: Array<string | null> = []
+  const loadBase = async ({ league }: { league: { leagueType: string | null } | null }): Promise<SportPointsBaseResult> => {
+    seen.push(league?.leagueType ?? null)
+    return { ok: true, ctx: { ...ctx({ teams: 3 }), ...(isDynastyLeagueType(league?.leagueType) ? { dynasty: dynasty() } : {}) } }
+  }
+  const confirmedPirate = (baseFormat: 'dynasty' | 'redraft') => ({ leagueTypeConfirmation: { type: 'pirate', baseFormat } })
+  const grade = (sport: string, leagueType: string, settings: unknown) =>
+    createSportPointsGrader({ sport, league: { id: 'L', settings, leagueType, leagueSize: 3 } }, { loadBase })!
+
+  it.each([
+    ['NBA', 'pirate', confirmedPirate('dynasty')],
+    // A Pirate league with no stated base is dynasty — the value book's default.
+    ['NBA', 'pirate', {}],
+    ['NHL', 'efl', {}],
+    ['MLB', 'efl', {}],
+  ])('%s %s on the dynasty book: a young player’s later seasons count, and a pick is priced', async (sport, type, settings) => {
+    seen.length = 0
+    const view = await grade(sport, type, settings).grade([player('vet')], [player('young')])
+    expect(seen).toEqual(['dynasty'])
+    expect(view.graded).toBe(true)
+    if (!view.graded) return
+    // Equal producers this season: only the five-season horizon separates them, and it favours the 21-year-old.
+    expect(view.percentDiff).toBeGreaterThan(0)
+    expect(view.basis).toMatch(/^Dynasty value/)
+    expect(await grade(sport, type, settings).grade([player('mid')], [pick(2027, 1)])).toMatchObject({ graded: true })
+  })
+
+  it('NBA Pirate on a confirmed redraft base keeps the this-season grade', async () => {
+    seen.length = 0
+    const view = await grade('NBA', 'pirate', confirmedPirate('redraft')).grade([player('vet')], [player('young')])
+    expect(seen).toEqual(['redraft'])
+    expect(view).toMatchObject({ graded: true, percentDiff: 0 })
+    expect(await grade('NBA', 'pirate', confirmedPirate('redraft')).grade([player('mid')], [pick(2027, 1)]))
+      .toMatchObject({ graded: false, reason: expect.stringContaining('Draft picks have no NBA price') })
   })
 })
 
@@ -265,5 +323,81 @@ describe('reading ages and the next draft', () => {
     expect(isDynastyLeagueType('Dynasty_BestBall')).toBe(true)
     expect(isDynastyLeagueType('keeper')).toBe(false)
     expect(isDynastyLeagueType(null)).toBe(false)
+  })
+})
+
+/*
+ * 🛑 DEVY AND CAMPUS-TO-CANTON, IN EVERY SPORT, NATIVE OR IMPORTED (owner, 2026-12-02: "this needs to exist for
+ * native and imported leagues from a grading standpoint"). Before this only NBA devy and native NBA C2C were
+ * graded; NHL, MLB, college basketball and soccer refused every deal as "this season only".
+ */
+describe('devy and C2C leagues are graded like dynasty, with the prospect on the pro board', () => {
+  it('every dynasty-graded sport grades devy and C2C over five seasons', () => {
+    for (const sport of ['NBA', 'NHL', 'MLB', 'SOCCER', 'NCAAB'] as const) {
+      expect(gradesFiveSeasons('devy', sport), `devy × ${sport}`).toBe(true)
+      expect(gradesFiveSeasons('c2c', sport), `c2c × ${sport}`).toBe(true)
+      expect(multiSeasonFormatReason('devy', sport)).toBeNull()
+      expect(multiSeasonFormatReason('c2c', sport)).toBeNull()
+    }
+    // Controls: a one-season league is not five seasons, and salary cap keeps its refusal.
+    expect(gradesFiveSeasons('redraft', 'NHL')).toBe(false)
+    expect(gradesFiveSeasons('keeper', 'MLB')).toBe(false)
+    expect(multiSeasonFormatReason('salary_cap', 'NHL')).toMatch(/count this season only/)
+  })
+
+  it.each(['NHL', 'MLB'] as const)('%s: a prospect held under another platform’s id is priced by name from the prospect ranks, on the pick curve', (sport) => {
+    const prospectAdp = new Map([
+      ['fantrax:aaa', { name: 'Gavin McKenna', rank: 1 }],
+      ['fantrax:bbb', { name: 'Other Kid', rank: 2 }],
+    ])
+    const base = { ctx: ctx({ sport }), dynasty: dynasty({ prospectAdp }), get: [player('vet')] }
+    // A native league stores him under its own id; the rank list knows him by a Fantrax id.
+    const view = gradeSportDynastyDeal({ ...base, give: [{ kind: 'player', rosterPlayerId: 'af:prospect-17', name: 'Gavin McKenna' }] })
+    if (!view.graded) throw new Error(view.reason)
+    expect(view.lines.find((l) => l.side === 'give')).toMatchObject({ name: 'Gavin McKenna', valueSource: 'pick_curve' })
+    expect(view.basis).toMatch(/ADP rank among verified prospects/)
+    // The same number the id itself would have priced: one scale, whichever way he was found.
+    const byId = gradeSportDynastyDeal({ ...base, give: [{ kind: 'player', rosterPlayerId: 'fantrax:aaa' }] })
+    expect(byId.graded && byId.giveValue).toBe(view.giveValue)
+    // And he sits on the pros' scale: comparable with the veteran he is traded for.
+    expect(view.giveValue).toBeGreaterThan(0)
+    expect(view.getValue).toBeGreaterThan(0)
+  })
+
+  it('a name two prospects share prices neither, and a prospect with no evidence still withholds', () => {
+    const twins = new Map([
+      ['fantrax:aaa', { name: 'Sam Twin', rank: 1 }],
+      ['fantrax:bbb', { name: 'Sam Twin', rank: 9 }],
+    ])
+    const base = { ctx: ctx({ sport: 'NHL' as const }), get: [player('vet')] }
+    expect(gradeSportDynastyDeal({ ...base, dynasty: dynasty({ prospectAdp: twins }), give: [{ kind: 'player', rosterPlayerId: 'af:x', name: 'Sam Twin' }] }))
+      .toMatchObject({ graded: false })
+    expect(gradeSportDynastyDeal({ ...base, dynasty: dynasty(), give: [{ kind: 'player', rosterPlayerId: 'af:x', name: 'Nobody Known' }] }))
+      .toMatchObject({ graded: false })
+  })
+
+  it('NBA: an imported league’s college prospect is priced from the verified pre-draft rank by name', () => {
+    const rank = { name: 'Cameron Prospect', rank: 2, draftYear: 2027, publishedAt: '2026-11-20T00:00:00.000Z' }
+    const nbaProspectRanks = new Map([['espn:ncaab:777', rank as never]])
+    const view = gradeSportDynastyDeal({
+      ctx: ctx(), dynasty: dynasty({ nbaProspectRanks }),
+      give: [{ kind: 'player', rosterPlayerId: 'fantrax:zz9', name: 'Cameron Prospect' }], get: [player('vet')],
+    })
+    if (!view.graded) throw new Error(view.reason)
+    expect(view.basis).toMatch(/verified pre-draft NBA rank/)
+    expect(view.lines.find((l) => l.side === 'give')).toMatchObject({ valueSource: 'pick_curve', valueAsOf: '2026-11-20T00:00:00.000Z' })
+  })
+
+  it.each([['NHL', 'devy'], ['MLB', 'c2c'], ['SOCCER', 'devy']] as const)('the grader hands a %s %s league to the five-season grade', async (sport, leagueType) => {
+    const league = { id: 'L', platform: 'fantrax', settings: {}, leagueType, leagueSize: 3, season: 2026 }
+    const loadBase = vi.fn(async (): Promise<SportPointsBaseResult> => ({ ok: true, ctx: { ...ctx({ sport, teams: 3 }), dynasty: dynasty() } }))
+    const grader = createSportPointsGrader({ sport, league }, { loadBase })!
+    const view = await grader.grade([player('young')], [player('vet')])
+    expect(view).toMatchObject({ graded: true, basis: expect.stringContaining('Dynasty value') })
+    if (!view.graded) throw new Error(view.reason)
+    // Five seasons, not one: each player is worth far more than his 79 games left this season (22 a game over replacement).
+    expect(view.giveValue).toBeGreaterThan(22 * 79 * 2)
+    // And where this sport's aging curve has a shape for the position, the younger of two equal players is worth more.
+    expect(view.giveValue).toBeGreaterThanOrEqual(view.getValue)
   })
 })

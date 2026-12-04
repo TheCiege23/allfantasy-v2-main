@@ -4,9 +4,9 @@ import 'server-only'
  * The taxi move rules (./taxiMoveRules.ts) against the league's rows: the settings panel's read and
  * save, the check both lineup saves run, and the promotion log "once promoted cannot return" reads.
  *
- * WHERE IT APPLIES: native dynasty-family leagues whose commissioner switched enforcement on while
- * the league owner holds AF Commissioner (`ownerHasAfCommissionerPlan`). A lapsed plan stops the
- * enforcement; the rules stay stored. A commissioner override is never refused.
+ * WHERE IT APPLIES: every native dynasty-family league, unless its commissioner switched enforcement off
+ * (owner's decision, 2026-12-02: free, and on by default — ./taxiMoveRules.ts). A commissioner override is
+ * never refused.
  *
  * THE PROMOTION LOG is a `RedraftRosterMoveHistory` row per save that promoted anyone, with
  * `moveSummary = 'taxi_promotion'` and the player ids in `metadata.playerIds`: an existing table, so
@@ -19,17 +19,21 @@ import { getEffectiveTaxiSettings } from './TaxiSettingsService'
 import { upsertDynastyConfig } from '@/lib/dynasty-core/DynastySettingsService'
 import { isDynastyFamilyLeague } from '@/lib/redraft/offseason/carryDynastyRosters'
 import { resolveWriteAuthority } from '@/lib/league/write-authority'
-import { hasAfCommissionerPlan } from '@/lib/entitlements/afCommissionerPlan'
-import { ownerHasAfCommissionerPlan } from '@/lib/stat-corrections/applyStatCorrections'
 import { readTaxiAutoPlaceRookies, TAXI_AUTO_PLACE_ROOKIES_KEY } from '@/lib/redraft/offseason/placeDraftedRookiesOnTaxi'
 import { executeLeagueSettingsPatch } from '@/lib/league/execute-league-settings-patch'
 import { diffRuleSnapshots } from '@/lib/league-rules-explainer/changeKeys'
 import { publishRuleChangesEvent } from '@/lib/league-rules-explainer/publishRuleChanges'
 import { hasUsedTaxiSeasons, loadTaxiSeasonsUsed, readTaxiMaxYears, storedTaxiMaxYears, TAXI_MAX_YEARS_CHOICES, TAXI_MAX_YEARS_KEY } from './taxiMaxYears'
+import { isPlainStartupDraftLabel, readStartupTaxiRounds, STARTUP_TAXI_ROUNDS_KEY } from '@/lib/taxi/startupTaxiRounds'
+import { readStartupRookieDraft } from '@/lib/draft-defaults/startupRookieDraft'
+import { syncDraftRoundsToRoster } from '@/lib/draft/syncDraftRoundsToRoster'
+import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import {
   diffTaxiSquad,
   normalizeTaxiLockBehavior,
   readTaxiRulesEnforced,
+  readTaxiRulesExplicit,
+  effectiveTaxiMoveRules,
   taxiMoveIssues,
   taxiSeasonPhase,
   TAXI_RULES_ENFORCED_KEY,
@@ -50,7 +54,7 @@ async function loadLeague(leagueId: string): Promise<LeagueRow | null> {
   })
 }
 
-const applies = (league: LeagueRow) => resolveWriteAuthority(league.platform) === 'NATIVE' && isDynastyFamilyLeague(league)
+const applies = (league: LeagueRow) => resolveWriteAuthority(league) === 'NATIVE' && isDynastyFamilyLeague(league)
 
 async function loadRules(leagueId: string): Promise<TaxiMoveRules | null> {
   const taxi = await getEffectiveTaxiSettings(leagueId)
@@ -85,6 +89,10 @@ export type TaxiRulesView = {
   maxYears: number | null
   /** Drafted rookies go onto the taxi squad when the rookie draft finishes; on by default. Any commissioner sets it. */
   autoPlaceRookies: boolean
+  /** Taxi spots count as startup draft rounds (lib/taxi/startupTaxiRounds.ts). Any commissioner sets it. */
+  startupTaxiRounds: boolean
+  /** The switch can change now: a plain dynasty league whose startup draft has not started. */
+  startupTaxiRoundsEditable: boolean
   phase: TaxiSeasonPhase
   week: number
 }
@@ -96,25 +104,23 @@ export async function readTaxiRulesView(
   const league = await loadLeague(leagueId)
   if (!league) return null
   if (!applies(league)) return { applies: false }
-  const [rules, season, ownerEntitled, viewerEntitled] = await Promise.all([
-    loadRules(leagueId),
-    currentSeason(leagueId),
-    ownerHasAfCommissionerPlan(league.userId),
-    viewer.isCommissioner
-      ? prisma.appUser.findUnique({ where: { id: viewer.userId }, select: { id: true, email: true, username: true } }).then(hasAfCommissionerPlan)
-      : Promise.resolve(false),
-  ])
-  if (!rules) return { applies: false }
+  const [stored, season] = await Promise.all([loadRules(leagueId), currentSeason(leagueId)])
+  if (!stored) return { applies: false }
   const week = Math.max(1, season?.currentWeek ?? 1)
   return {
     applies: true,
-    rules,
+    // What is enforced: a league that never chose sees the open in-season / postseason switches it is held to.
+    rules: effectiveTaxiMoveRules(stored, league.settings),
     enforced: readTaxiRulesEnforced(league.settings),
-    ownerEntitled,
-    canEdit: viewer.isCommissioner && viewerEntitled,
+    // Free since 2026-12-02: kept for the panel's shape, always true.
+    ownerEntitled: true,
+    canEdit: viewer.isCommissioner,
     isCommissioner: viewer.isCommissioner,
     maxYears: readTaxiMaxYears(league.settings),
     autoPlaceRookies: readTaxiAutoPlaceRookies(league.settings),
+    startupTaxiRounds: readStartupTaxiRounds(league.settings),
+    // A read that fails says "cannot change now" rather than failing the whole card.
+    startupTaxiRoundsEditable: (await startupTaxiRoundsRefusal(leagueId, league).catch(() => 'unavailable')) == null,
     phase: taxiSeasonPhase(season, week),
     week,
   }
@@ -124,9 +130,8 @@ export async function readTaxiRulesView(
 export async function loadTaxiEnforcement(leagueId: string): Promise<{ rules: TaxiMoveRules; season: NonNullable<Awaited<ReturnType<typeof currentSeason>>> | null } | null> {
   const league = await loadLeague(leagueId)
   if (!league || !applies(league) || !readTaxiRulesEnforced(league.settings)) return null
-  if (!(await ownerHasAfCommissionerPlan(league.userId))) return null
   const [rules, season] = await Promise.all([loadRules(leagueId), currentSeason(leagueId)])
-  return rules ? { rules, season } : null
+  return rules ? { rules: effectiveTaxiMoveRules(rules, league.settings), season } : null
 }
 
 /** Players this owner has promoted off a taxi squad in this league, in any season. */
@@ -248,9 +253,12 @@ export type TaxiRulesSaveBody = {
   maxYears?: unknown
   /** Put drafted rookies on the taxi squad when the rookie draft finishes. Any commissioner, on any plan. */
   autoPlaceRookies?: unknown
+  /**
+   * Count the taxi spots as startup draft rounds (lib/taxi/startupTaxiRounds.ts): one extra round per spot at the end
+   * of the startup, taxi-eligible players only, placed on the taxi squad. Plain dynasty, before the startup starts.
+   */
+  startupTaxiRounds?: unknown
 }
-
-const PLAN_FIELDS = ['enforced', 'lockAfterWeek', 'promotionDeadlineWeek', 'lockBehavior', 'inSeasonMoves', 'postseasonMoves'] as const
 
 const weekOrNull = (v: unknown): number | null | undefined | 'bad' => {
   if (v === undefined) return undefined
@@ -260,8 +268,7 @@ const weekOrNull = (v: unknown): number | null | undefined | 'bad' => {
 }
 
 /**
- * Commissioner only (the caller checks the role). The move rules are AF Commissioner; max seasons
- * on taxi is not, because it applies to every league by default.
+ * Commissioner only (the caller checks the role). Every rule is free since 2026-12-02 (taxiMoveRules.ts).
  */
 export async function saveTaxiRules(
   leagueId: string,
@@ -274,10 +281,6 @@ export async function saveTaxiRules(
   if (body.maxYears !== undefined && body.maxYears !== null && !(TAXI_MAX_YEARS_CHOICES as readonly unknown[]).includes(body.maxYears)) {
     return { ok: false, status: 400, error: 'Seasons on the taxi squad is 1 to 5, or no limit.' }
   }
-  if (PLAN_FIELDS.some((k) => body[k] !== undefined)) {
-    const user = await prisma.appUser.findUnique({ where: { id: userId }, select: { id: true, email: true, username: true } })
-    if (!hasAfCommissionerPlan(user)) return { ok: false, status: 402, error: 'Taxi move rules are part of AF Commissioner.' }
-  }
 
   const lockAfterWeek = weekOrNull(body.lockAfterWeek)
   const promotionDeadlineWeek = weekOrNull(body.promotionDeadlineWeek)
@@ -287,7 +290,7 @@ export async function saveTaxiRules(
   if (body.lockBehavior !== undefined && !['once_promoted_no_return', 'free_move'].includes(String(body.lockBehavior))) {
     return { ok: false, status: 400, error: 'Unknown promotion rule.' }
   }
-  for (const k of ['enforced', 'inSeasonMoves', 'postseasonMoves', 'autoPlaceRookies'] as const) {
+  for (const k of ['enforced', 'inSeasonMoves', 'postseasonMoves', 'autoPlaceRookies', 'startupTaxiRounds'] as const) {
     if (body[k] !== undefined && typeof body[k] !== 'boolean') return { ok: false, status: 400, error: `${k} must be true or false.` }
   }
 
@@ -313,13 +316,23 @@ export async function saveTaxiRules(
   }
 
   const merge: Record<string, unknown> = {}
-  if (typeof body.enforced === 'boolean' && body.enforced !== readTaxiRulesEnforced(league.settings)) merge[TAXI_RULES_ENFORCED_KEY] = body.enforced
+  // Written whenever it is sent and not yet stored, too: a commissioner who saves the rules has chosen them, so
+  // every rule they saw is then enforced as saved (taxiMoveRules.ts, `effectiveTaxiMoveRules`).
+  if (typeof body.enforced === 'boolean' && (body.enforced !== readTaxiRulesEnforced(league.settings) || readTaxiRulesExplicit(league.settings) === null)) {
+    merge[TAXI_RULES_ENFORCED_KEY] = body.enforced
+  }
   if (body.maxYears !== undefined) {
     const choice = body.maxYears as number | null
     if (choice !== readTaxiMaxYears(league.settings)) merge[TAXI_MAX_YEARS_KEY] = storedTaxiMaxYears(choice)
   }
   if (typeof body.autoPlaceRookies === 'boolean' && body.autoPlaceRookies !== readTaxiAutoPlaceRookies(league.settings)) {
     merge[TAXI_AUTO_PLACE_ROOKIES_KEY] = body.autoPlaceRookies
+  }
+  const startupTaxiChange = typeof body.startupTaxiRounds === 'boolean' && body.startupTaxiRounds !== readStartupTaxiRounds(league.settings)
+  if (startupTaxiChange) {
+    const refusal = await startupTaxiRoundsRefusal(leagueId, league)
+    if (refusal) return { ok: false, status: 400, error: refusal }
+    merge[STARTUP_TAXI_ROUNDS_KEY] = body.startupTaxiRounds
   }
   if (Object.keys(merge).length) {
     // Through the settings patch, so the settings lock and audit apply.
@@ -329,5 +342,31 @@ export async function saveTaxiRules(
       return { ok: false, status: 400, error: data.error || 'The setting could not be saved.' }
     }
   }
+  // The startup's round count follows the switch (lib/draft/computedDraftRounds.ts adds the taxi rounds).
+  if (startupTaxiChange) await syncDraftRoundsToRoster(leagueId, { keepManualOverride: false }).catch(() => null)
   return { ok: true }
+}
+
+/**
+ * Why "taxi spots count as startup rounds" cannot change now, or null. Only a plain dynasty league (devy and C2C
+ * college rounds own the end of their drafts), and only while its startup draft has not started: rounds added or
+ * removed mid-draft would move picks already made.
+ */
+async function startupTaxiRoundsRefusal(leagueId: string, league: LeagueRow): Promise<string | null> {
+  const type = String(league.leagueType ?? '').toLowerCase()
+  if (type !== 'dynasty' && !(type === '' && league.isDynasty)) {
+    return 'Taxi rounds in the startup draft are for dynasty leagues; devy and Campus-to-Canton drafts use their last rounds for college players.'
+  }
+  if (readStartupRookieDraft(league.settings)) {
+    return 'This league splits its startup into a veteran draft and a rookie draft; the rookie draft fills the taxi squad.'
+  }
+  const session = await prisma.draftSession.findFirst({
+    where: { leagueId },
+    orderBy: CURRENT_DRAFT_SESSION_ORDER,
+    select: { status: true, draftModeLabel: true },
+  })
+  if (session && (session.status !== 'pre_draft' || !isPlainStartupDraftLabel(session.draftModeLabel))) {
+    return 'Taxi rounds can only change before the startup draft begins.'
+  }
+  return null
 }

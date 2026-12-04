@@ -11,6 +11,14 @@ export interface GuillotineChopAnimationProps {
   /** Optional: reduce motion for low-performance. */
   reducedMotion?: boolean
   className?: string
+  /** Shown above the name tag, for the chopped manager's own reveal ("You've been chopped"). */
+  headline?: string
+  /** The line under the name tag. Default: "Eliminated from the league". */
+  subline?: string
+  /** How long the final frame stays up after the blade lands, ms. Default 800; the chopped manager's reveal holds longer. */
+  holdMs?: number
+  /** A solid backdrop, so the page behind does not compete with the message. */
+  solid?: boolean
 }
 
 /**
@@ -25,6 +33,10 @@ export function GuillotineChopAnimation({
   onComplete,
   reducedMotion = false,
   className = '',
+  headline,
+  subline,
+  holdMs = 800,
+  solid = false,
 }: GuillotineChopAnimationProps) {
   const [visible, setVisible] = useState(false)
   const [phase, setPhase] = useState<'idle' | 'drop' | 'done'>('idle')
@@ -37,7 +49,7 @@ export function GuillotineChopAnimation({
         setVisible(false)
         setPhase('idle')
         onComplete?.()
-      }, 900)
+      }, Math.max(900, holdMs))
       return () => clearTimeout(t)
     }
     setVisible(true)
@@ -48,11 +60,11 @@ export function GuillotineChopAnimation({
         setVisible(false)
         setPhase('idle')
         onComplete?.()
-      }, 800)
+      }, holdMs)
       return () => clearTimeout(t2)
     }, 1400)
     return () => clearTimeout(t)
-  }, [onComplete, reducedMotion])
+  }, [onComplete, reducedMotion, holdMs])
 
   useEffect(() => {
     if (play) run()
@@ -64,7 +76,7 @@ export function GuillotineChopAnimation({
 
   return (
     <div
-      className={`pointer-events-none fixed inset-0 z-[90] flex items-center justify-center bg-black/80 ${className}`}
+      className={`pointer-events-none fixed inset-0 z-[90] flex items-center justify-center ${solid ? 'bg-black/95 backdrop-blur-sm' : 'bg-black/80'} ${className}`}
       aria-hidden="true"
       data-testid="guillotine-chop-animation"
     >
@@ -111,7 +123,8 @@ export function GuillotineChopAnimation({
               animation: bladeDropping
                 ? 'gc-blade-drop 1.4s cubic-bezier(0.55, 0.055, 0.675, 0.19) forwards'
                 : 'none',
-              transform: reducedMotion ? 'translateY(150px)' : undefined,
+              // Down once it has landed: removing the drop animation at 'done' used to snap the blade back to the top.
+              transform: reducedMotion || phase === 'done' ? 'translateY(150px)' : undefined,
             }}
           >
             {/* Blade body */}
@@ -140,6 +153,7 @@ export function GuillotineChopAnimation({
           />
         </div>
 
+        {headline ? <p className="mt-6 text-2xl font-extrabold tracking-tight text-rose-300 drop-shadow" data-testid="guillotine-chop-headline">{headline}</p> : null}
         {displayName && (
           <div className="mt-6 flex items-center gap-3 rounded-full border border-rose-500/40 bg-rose-950/60 px-4 py-1.5 shadow-lg">
             <span className="text-xs font-semibold uppercase tracking-[0.18em] text-rose-200/90">
@@ -148,7 +162,7 @@ export function GuillotineChopAnimation({
             <span className="text-base font-bold text-white drop-shadow">@{displayName}</span>
           </div>
         )}
-        <p className="mt-2 text-sm font-medium text-white/70">Eliminated from the league</p>
+        <p className="mt-2 text-sm font-medium text-white/70">{subline ?? 'Eliminated from the league'}</p>
       </div>
     </div>
   )

@@ -6,18 +6,14 @@ import {
   type LandingLang,
 } from '@/lib/i18n/landing-copy'
 import { getPlanPresentations, getMonthlyPriceRange } from '@/lib/monetization/planPresentation'
-import {
-  getLandingConnectPlatforms,
-  getLandingCreateSports,
-  getLandingImportSports,
-} from '@/components/core-app/screens/landingConnectPlatforms'
-import { LandingDemoTabs } from '@/components/core-app/screens/LandingDemoTabs'
 import { LandingStoreBadges } from '@/components/core-app/screens/LandingStoreBadges'
-import { TradeMarketMovers } from '@/components/trade-market/TradeMarketMovers'
+import { LandingAlertCard } from '@/components/core-app/screens/LandingAlertCard'
+import { LandingPlayerCheck } from '@/components/core-app/screens/LandingPlayerCheck'
 import { LaunchBanner } from '@/components/launch/LaunchBanner'
 import { HolidaySaleStrip } from '@/components/launch/HolidaySaleStrip'
-import { FORMAT_DEMO_META } from '@/lib/demo-league/formats/registry'
+import { injuryCoverageFor } from '@/lib/injuries/injuryReadPort'
 import type { FoundingOfferView } from '@/lib/monetization/foundingMember'
+import { BrandShield } from '@/components/brand/BrandShield'
 // af-core.css carries the .af-core token layer (--surface, --line, --accent …).
 // AfCoreShell imports it for every screen inside the shell — but this one renders
 // standalone at `/`, so without this line every `var(--surface)` and `var(--line)`
@@ -27,6 +23,10 @@ import type { FoundingOfferView } from '@/lib/monetization/foundingMember'
 // the empty string. Must precede af-landing.css so tokens exist before use.
 import '@/components/core-app/af-core.css'
 import '@/components/core-app/af-landing.css'
+import '@/components/core-app/screens/landing-simplify.css'
+
+/** Every sport `/api/players/search` can return; the guest check lists the ones with an injury source first. */
+const GUEST_CHECK_SPORTS = ['NFL', 'NBA', 'NHL', 'MLB', 'NCAAF', 'NCAAB', 'SOCCER'] as const
 
 /**
  * Landing page — the "landing, auth & import" handoff.
@@ -38,56 +38,16 @@ import '@/components/core-app/af-landing.css'
  * MOUNTED AT `/` — app/page.tsx renders this component, so it carries the SEO
  * and every acquisition link.
  *
- * 2026-11-13 SIMPLIFICATION — the order is now: hero → connects → the commissioner band →
- * what you get (#how) → game day (#game-day) → demo (#demo) → pricing → FAQ. Four sections that
- * each said "every league in one place" (the Chimmy band, the three steps, the three reasons and
- * the standalone trade board) became "What you get"; the live trade board moved into the demo's
- * "Trade grade" tab, and the hero's two extra text links moved into the demo with it.
+ * 2026-12-03 SIMPLIFICATION (docs/simplify/PLAN.md, Phase 1; approved mockup in
+ * artifacts/simplify-phase1). Three sections: the hero sells ONE thing — "Is he playing tonight?" —
+ * with a player check a guest can use before signing up and one example alert; then the
+ * commissioner band, "Run a league? It runs itself."; then four collapsed questions. The connects
+ * strip, "What you get", game day, the demo tabs and the pricing band are gone: the demo and
+ * pricing are nav links, and the platform list lives in the first answer, read from the config.
  *
  * The B2B band and its demo form live in Partners.tsx, served at /core/partners. This page is
  * B2C only.
  */
-
-/*
- * Platform names are brands, so they are not translated; only the "soon" chip is.
- *
- * ⚠ `state` IS A CLAIM ABOUT PRODUCTION, NOT A ROADMAP. Anything marked `live` here is being
- * promised to a stranger who has not signed up yet, so it has to be true of what a real user can
- * import today, not of the code that exists.
- *
- * 🛑 SO THIS NO LONGER KEEPS ITS OWN LIST. It reads `lib/league-import/provider-ui-config.ts`, the
- * same flag that decides whether the import screen lets someone in, through
- * `getLandingConnectPlatforms`. Two lists about one fact drift; one does not.
- */
-const PLATFORMS = getLandingConnectPlatforms()
-
-/* Both read from the config that decides them — see landingConnectPlatforms.ts. */
-const IMPORT_SPORTS = getLandingImportSports()
-const CREATE_SPORTS = getLandingCreateSports()
-
-/** The league types in the "League types" demo tab: the same registry /demo/formats renders. */
-const LEAGUE_TYPES = FORMAT_DEMO_META.map((f) => f.title)
-
-/** League codes stay as codes (the strip is mono caps); only soccer has a word to translate. */
-function sportLabel(code: string, c: { connects: { soccer: string } }): string {
-  return code === 'SOCCER' ? c.connects.soccer : code
-}
-
-/*
- * The uplift figure in the hero card's summary strip.
- *
- * Illustrative, like the four example leagues above it — the card is labelled
- * "example" in its own header for exactly this reason. It is a constant rather
- * than two typed-out strings because the handoff shows the number twice, in the
- * sentence and again as the large figure beside it.
- */
-const EXAMPLE_UPLIFT = '+13.0'
-
-/*
- * The game-day example's countdown ring: 41 of the last 120 minutes left before lock. A constant
- * beside the "41m" copy rather than computed from it, so a translator cannot break the drawing.
- */
-const GAME_DAY_RING_PCT = Math.round((41 / 120) * 100)
 
 // Hrefs are language-independent; the descriptions come from the copy module.
 const NETWORK_HREFS: Record<string, string> = {
@@ -136,26 +96,9 @@ function LangSwitch({ lang, label, className }: { lang: LandingLang; label: stri
   )
 }
 
+/** The brand shield (seasonal by date). Also imported by CommissionersV4. */
 export function Shield() {
-  return (
-    <svg width="28" height="30" viewBox="0 0 28 30" aria-hidden focusable="false">
-      <path
-        d="M14 1.5 26 6v10.5c0 6.4-5 10.6-12 12.5-7-1.9-12-6.1-12-12.5V6l12-4.5Z"
-        fill="var(--accent-soft)"
-        stroke="var(--accent)"
-        strokeWidth="1.5"
-      />
-      <text
-        x="14"
-        y="19"
-        textAnchor="middle"
-        fill="var(--accent)"
-        style={{ font: '900 10px Archivo, sans-serif', letterSpacing: '0.02em' }}
-      >
-        AF
-      </text>
-    </svg>
-  )
+  return <BrandShield />
 }
 
 /**
@@ -179,21 +122,6 @@ export function NoBreakHyphens({ text }: { text: string }) {
     </>
   )
 }
-
-/* Stroke icons for the commissioner band — decorative, the card title carries the meaning. */
-const COMMISH_ICONS = [
-  <svg key="dues" width="26" height="26" viewBox="0 0 26 26" aria-hidden focusable="false">
-    <rect x="3" y="6" width="20" height="14" rx="3" fill="none" stroke="currentColor" strokeWidth="2" />
-    <path d="M3 11h20M8 16h5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-  </svg>,
-  <svg key="trade" width="26" height="26" viewBox="0 0 26 26" aria-hidden focusable="false">
-    <path d="M5 9h15l-4-4M21 17H6l4 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>,
-  <svg key="lineup" width="26" height="26" viewBox="0 0 26 26" aria-hidden focusable="false">
-    <circle cx="13" cy="13" r="9" fill="none" stroke="currentColor" strokeWidth="2" />
-    <path d="M13 8v5l3 2" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>,
-]
 
 export function LandingV4({
   lang = DEFAULT_LANDING_LANG,
@@ -227,8 +155,25 @@ export function LandingV4({
     ? { href: '/core', label: c.nav.goToDashboard }
     : { href: '/signup', label: c.nav.getStarted }
 
-  /* The player finder needs an account; a stranger signs up and lands on it. */
-  const gameDayHref = signedIn ? '/core/players' : '/signup?next=%2Fcore%2Fplayers'
+  /*
+   * The hero's "Get alerts for my leagues": a stranger signs up tagged `from=alerts` (the signup page
+   * matches its headline to it) and lands on the player finder, where their leagues appear.
+   */
+  /*
+   * `callbackUrl`, not `next`: AuthV4 reads only `callbackUrl`, so `next=` sent every new account to /core
+   * instead of the player finder this link promises (UX audit, 2026-12-04).
+   */
+  const alertsSignupHref = '/signup?from=alerts&callbackUrl=%2Fcore%2Fplayers'
+  const heroCta = signedIn
+    ? { href: '/core/players', label: c.hero.check.gateCtaSignedIn }
+    : { href: alertsSignupHref, label: c.hero.ctaPrimary }
+
+  /*
+   * 🛑 A SPORT CHIP IS A PROMISE THAT WE CAN SAY WHETHER HE PLAYS. Only sports an injury feed covers
+   * get one (`injuryCoverageFor`): college sports and soccer have no source, so they never appear,
+   * and the day a feed lands its chip appears with no copy change.
+   */
+  const alertSports = c.hero.sports.filter((s) => injuryCoverageFor(s.code).covered)
 
   return (
     /*
@@ -245,14 +190,12 @@ export function LandingV4({
         </Link>
 
         <div className="af-lp-nav-links">
-          <a href="#how">{c.nav.how}</a>
-          <a href="#game-day">{c.nav.gameDay}</a>
-          <a href="#demo">{c.nav.demo}</a>
-          {/* Out of the iOS app with the #pricing section it scrolls to. */}
-          <a href="#pricing" data-hide-in-ios-app>
-            {c.nav.pricing}
-          </a>
           <Link href="/commissioners">{c.nav.forCommissioners}</Link>
+          <Link href="/demo">{c.nav.demo}</Link>
+          {/* Out of the iOS app: it leads to prices for a purchase the app does not sell (3.1.1). */}
+          <Link href="/pricing" data-hide-in-ios-app>
+            {c.nav.pricing}
+          </Link>
           {/* Public: anyone can read the community board before signing up. */}
           <Link href="/clubhouse" className="af-lp-nav-clubhouse" data-testid="landing-nav-clubhouse">
             {c.nav.clubhouse}
@@ -305,13 +248,11 @@ export function LandingV4({
               </svg>
             </summary>
             <div className="af-lp-mobile-panel">
-              <a href="#how">{c.nav.how}</a>
-              <a href="#game-day">{c.nav.gameDay}</a>
-              <a href="#demo">{c.nav.demo}</a>
-              <a href="#pricing" data-hide-in-ios-app>
-                {c.nav.pricing}
-              </a>
               <Link href="/commissioners">{c.nav.forCommissioners}</Link>
+              <Link href="/demo">{c.nav.demo}</Link>
+              <Link href="/pricing" data-hide-in-ios-app>
+                {c.nav.pricing}
+              </Link>
               <Link href="/clubhouse">{c.nav.clubhouse}</Link>
               <Link href="/core/partners" className="af-lp-partners">
                 {c.nav.partners}
@@ -324,90 +265,50 @@ export function LandingV4({
         </div>
       </nav>
 
-      {/* ── Hero ────────────────────────────────────────────────────── */}
-      <header className="af-lp-hero">
+      {/* ── Hero: one question, answered before signup ─────────────── */}
+      <header className="af-lp-hero af-lp-hero--check">
         <div className="af-lp-hero-text">
-          <span className="af-lp-eyebrow af-num">{c.hero.eyebrow}</span>
+          {alertSports.length > 0 ? (
+            <ul className="af-lp-sports-chips" aria-label={c.faq.items[1]?.q}>
+              {alertSports.map((s, i) => (
+                <li key={s.code} data-sport={s.code} data-first={i === 0 ? 'true' : undefined}>
+                  {s.label}
+                </li>
+              ))}
+            </ul>
+          ) : null}
           {/*
             THE PERFORMANCE GATE LOOKS FOR THIS TEST ID. A test id rather than the class:
             `af-lp-h1` is a styling hook and renaming it during a redesign is legitimate.
           */}
           <h1 className="af-lp-h1" data-testid="landing-hero-headline">
-            {c.hero.h1a}
-            <br />
-            <span className="af-lp-h1-accent">{c.hero.h1b}</span>
+            {c.hero.h1}
           </h1>
           <p className="af-lp-sub">{c.hero.sub}</p>
-          {/* Two buttons, not three: "See how it works" was a scroll the nav already offers. */}
-          <div className="af-lp-hero-ctas">
-            <Link href={primaryCta.href} className="af-btn af-lp-cta-lg" data-testid="landing-hero-primary">
-              {signedIn ? primaryCta.label : c.hero.ctaPrimary}
-            </Link>
-            <Link href="/demo" className="af-btn af-btn--ghost af-lp-cta-lg" data-testid="landing-try-demo">
-              {c.hero.ctaDemo}
+          <LandingPlayerCheck
+            copy={c.hero.check}
+            signupHref={alertsSignupHref}
+            signedInHref="/core/players"
+            signedIn={signedIn}
+            lang={c.htmlLang}
+            coveredSports={GUEST_CHECK_SPORTS.filter((s) => injuryCoverageFor(s).covered)}
+          />
+          <div className="af-lp-hero-cta-line">
+            {signedIn ? null : <span className="af-lp-hero-free">{c.hero.freeNote}</span>}
+            <Link href={heroCta.href} className="af-lp-hero-link" data-testid="landing-hero-primary">
+              {heroCta.label} →
             </Link>
           </div>
-          {/*
-            No "Already have an account? Sign in" line here (removed 2026-11-23): the bar's Sign in
-            button is visible at every width, and the bar is not sticky, so on first load the line
-            was the same action twice on one screen.
-          */}
           <LandingStoreBadges page="landing" copy={c.hero.stores} lang={lang} />
         </div>
 
-        {/*
-          The hero card is illustrative, and labelled as such. It shows the shape
-          of the product with example leagues — not a live reading — so it must
-          not be mistaken for someone's actual data.
-        */}
-        <aside className="af-lp-hero-card" aria-label={`${c.hero.cardTitle} · ${c.hero.cardWeek}`}>
-          <div className="af-lp-card-head">
-            <span className="af-lp-card-title">{c.hero.cardTitle}</span>
-            <span className="af-lp-card-week af-num">{c.hero.cardWeek}</span>
-          </div>
-          {[
-            { mark: 'S', platform: 'sleeper', name: 'Dynasty Dragons', meta: 'Sleeper · Dynasty PPR', score: '96.2', against: '–88.4', tag: 'Set flex', tone: 'bad' },
-            { mark: 'E', platform: 'espn', name: 'Gridiron Gang', meta: 'ESPN · 0.5 PPR', score: '74.0', against: '–91.6', tag: 'Waivers', tone: 'warn' },
-            { mark: 'S', platform: 'sleeper', name: 'Waiver Warriors', meta: 'Sleeper · Standard', score: '110.8', against: '–102.1', tag: 'Trade', tone: 'warn' },
-            { mark: 'E', platform: 'espn', name: 'End Zone Elites', meta: 'ESPN · Keeper', score: '88.4', against: '–71.9', tag: 'All set', tone: 'good' },
-          ].map((row) => (
-            <div key={row.name} className="af-lp-card-row">
-              <span className="af-platform af-platform-mark af-lp-card-mark" data-platform={row.platform}>
-                {row.mark}
-              </span>
-              <span className="af-lp-card-text">
-                <span className="af-lp-card-name">{row.name}</span>
-                <span className="af-lp-card-meta">{row.meta}</span>
-              </span>
-              <span className="af-lp-card-score af-num">
-                {row.score}
-                <span className="af-lp-card-against">{row.against}</span>
-              </span>
-              <span className="af-lp-card-tag af-num" data-tone={row.tone}>
-                {row.tag}
-              </span>
-            </div>
-          ))}
-          <div className="af-lp-card-foot">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              className="af-lp-card-foot-avatar"
-              src="/images/chimmy-avatar.png"
-              alt=""
-              width={30}
-              height={30}
-              loading="lazy"
-            />
-            <span className="af-lp-card-foot-text">
-              <strong className="af-lp-card-foot-title">
-                {c.hero.cardFootBefore}
-                {EXAMPLE_UPLIFT}
-              </strong>
-              <span className="af-lp-card-foot-meta">{c.hero.cardFootMeta}</span>
-            </span>
-            <span className="af-lp-card-foot-value af-num">{EXAMPLE_UPLIFT}</span>
-          </div>
-        </aside>
+        <LandingAlertCard
+          examples={c.hero.examples}
+          exampleLabel={c.hero.exampleLabel}
+          justNow={c.hero.exampleJustNow}
+          statusOut={c.hero.statusOut}
+          statusQuestionable={c.hero.statusQuestionable}
+        />
       </header>
 
       {/*
@@ -424,58 +325,34 @@ export function LandingV4({
         <LaunchBanner startsAt={launch.startsAt} lang={lang} signedIn={signedIn} founding={launch.founding} />
       ) : null}
 
-      {/* ── Connects to ─────────────────────────────────────────────── */}
-      <section className="af-lp-connects">
-        <span className="af-label">{c.connects.label}</span>
-        <div className="af-lp-connect-row">
-          {PLATFORMS.map((p) => (
-            <span
-              key={p.name}
-              className="af-lp-connect"
-              data-state={p.state}
-              /* A "soon" platform is a placeholder — not shown in the iOS app (App Store 2.1). */
-              data-hide-in-ios-app={p.state === 'soon' ? '' : undefined}
-            >
-              {p.name}
-              {p.state === 'soon' ? (
-                <span className="af-lp-soon af-num">{c.connects.soon}</span>
-              ) : null}
-            </span>
-          ))}
-        </div>
-        {/* Two labelled lists: imports are football today; a league created here runs every sport. */}
-        <span className="af-lp-sports af-num">
-          <span>
-            <span className="af-lp-sports-label">{c.connects.importLabel}</span> {IMPORT_SPORTS.map((s) => sportLabel(s, c)).join(' · ')}
-          </span>
-          <span>
-            <span className="af-lp-sports-label">{c.connects.createLabel}</span> {CREATE_SPORTS.map((s) => sportLabel(s, c)).join(' · ')}
-          </span>
-        </span>
-        {/* Why a "soon" chip is soon — only while the config still has that platform off. */}
-        {PLATFORMS.filter((p) => p.state === 'soon' && c.connects.soonNotes[p.provider]).map((p) => (
-          <span key={`${p.provider}-note`} className="af-lp-soon-note" data-provider={p.provider} data-hide-in-ios-app="">
-            {c.connects.soonNotes[p.provider]}
-          </span>
-        ))}
-      </section>
-
-      {/* ── For commissioners — the bold band ──────────────────────── */}
+      {/* ── For commissioners ───────────────────────────────────────── */}
       {/*
-        Was one quiet line under the hero ("Built by a commissioner, for commissioners. See
-        Commissioner OS →"). The owner asked for it bold: a full-width accent band. Every tool it
-        names is live on /commissioners; nothing from that page's roadmap is named here.
+        Every tool named here is live (see the `commish` note in landing-copy.ts). The founder line is
+        the trust point the owner asked for, kept OUT of the hero, which sells one thing.
       */}
-      <section className="af-lp-commish" id="commissioners" data-testid="landing-commish-line" aria-labelledby="af-lp-commish-h2">
+      <section
+        className="af-lp-commish af-lp-commish--simple"
+        id="commissioners"
+        data-testid="landing-commish-line"
+        aria-labelledby="af-lp-commish-h2"
+      >
         <span className="af-lp-commish-label af-num">{c.commish.label}</span>
         <h2 className="af-lp-commish-h2" id="af-lp-commish-h2">
           <NoBreakHyphens text={c.commish.h2} />
         </h2>
         <p className="af-lp-commish-body">{c.commish.body}</p>
+        <figure className="af-lp-founder">
+          <span className="af-lp-founder-mark" aria-hidden>
+            AF
+          </span>
+          <span>
+            <blockquote>{c.commish.quote}</blockquote>
+            <figcaption>{c.commish.quoteBy}</figcaption>
+          </span>
+        </figure>
         <ul className="af-lp-commish-grid">
-          {c.commish.items.map((item, i) => (
+          {c.commish.items.map((item) => (
             <li key={item.title} className="af-lp-commish-card">
-              <span className="af-lp-commish-icon">{COMMISH_ICONS[i]}</span>
               <h3 className="af-lp-commish-card-title">{item.title}</h3>
               <p className="af-lp-commish-card-body">{item.body}</p>
             </li>
@@ -485,239 +362,23 @@ export function LandingV4({
           <Link href="/commissioners" className="af-lp-commish-btn" data-testid="landing-commish-primary">
             {c.commish.ctaPrimary}
           </Link>
-          {signedIn ? null : (
-            <Link href="/signup" className="af-lp-commish-btn af-lp-commish-btn--ghost">
-              {c.commish.ctaSecondary}
-            </Link>
-          )}
         </div>
       </section>
 
-      {/* ── What you get — the #how anchor ──────────────────────────── */}
-      <section className="af-lp-get" id="how">
-        <h2 className="af-lp-h2">{c.get.h2}</h2>
-        <p className="af-lp-get-body">{c.get.body}</p>
-        <ol className="af-lp-get-grid">
-          {c.get.items.map((item, i) => (
-            <li key={item.title} className="af-lp-get-card">
-              <span className="af-lp-reason-n af-num">{String(i + 1).padStart(2, '0')}</span>
-              <h3 className="af-lp-get-title">{item.title}</h3>
-              <p className="af-lp-get-card-body">{item.body}</p>
-            </li>
-          ))}
-        </ol>
-      </section>
-
-      {/* ── Game day: player search before kickoff ──────────────────── */}
-      {/*
-        The player finder's game-day mode (PlayerFinder.tsx): injury status with its report time,
-        "Inactive" inside the last two hours (pregameInactive.ts), the lock clock per league
-        (LockClock) and the swap (SwapCandidates). The card is an EXAMPLE and labelled as one.
-      */}
-      <section className="af-lp-gameday" id="game-day">
-        <div className="af-lp-gameday-copy">
-          <span className="af-lp-gameday-badge af-num">
-            <span className="af-lp-gameday-dot" aria-hidden />
-            {c.gameDay.badge}
-          </span>
-          <h2 className="af-lp-h2">{c.gameDay.h2}</h2>
-          <p className="af-lp-get-body">{c.gameDay.body}</p>
-          <ol className="af-lp-gameday-steps">
-            {c.gameDay.steps.map((s, i) => (
-              <li key={s}>
-                <span className="af-lp-gameday-step-n af-num" aria-hidden>
-                  {i + 1}
-                </span>
-                {s}
-              </li>
-            ))}
-          </ol>
-          <Link href={gameDayHref} className="af-btn af-lp-cta-lg" data-testid="landing-game-day-cta">
-            {c.gameDay.cta}
-          </Link>
-        </div>
-
-        <figure className="af-lp-gd-card" aria-label={`${c.gameDay.exampleLabel}: ${c.gameDay.playerName}, ${c.gameDay.status}`}>
-          <div className="af-lp-gd-search">
-            <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden focusable="false">
-              <circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.8" />
-              <path d="M12.5 12.5 16 16" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-            </svg>
-            <span className="af-lp-gd-search-label">{c.gameDay.searchLabel}</span>
-            <span className="af-lp-gd-search-value">{c.gameDay.playerName}</span>
-            <span className="af-lp-gd-example af-num">{c.gameDay.exampleLabel}</span>
-          </div>
-
-          <div className="af-lp-gd-main">
-            <div className="af-lp-gd-player">
-              <div className="af-lp-gd-player-head">
-                <span className="af-lp-gd-avatar af-num" aria-hidden>
-                  TB
-                </span>
-                <span className="af-lp-gd-player-text">
-                  <strong>{c.gameDay.playerName}</strong>
-                  <span>{c.gameDay.playerMeta}</span>
-                </span>
-                <span className="af-lp-card-tag af-num" data-tone="bad">
-                  {c.gameDay.status}
-                </span>
-              </div>
-              <p className="af-lp-gd-note">{c.gameDay.statusNote}</p>
-
-              <div className="af-lp-gd-lock">
-                <span
-                  className="af-lp-gd-ring"
-                  style={{ ['--pct' as string]: `${GAME_DAY_RING_PCT}%` }}
-                  aria-hidden
-                >
-                  <span className="af-lp-gd-ring-value af-num">{c.gameDay.lockValue}</span>
-                </span>
-                <span className="af-lp-gd-lock-text">
-                  <strong>
-                    {c.gameDay.lockValue} {c.gameDay.lockLabel}
-                  </strong>
-                  <span>{c.gameDay.lockMeta}</span>
-                </span>
-              </div>
-
-              <ol className="af-lp-gd-track" aria-hidden>
-                <li data-tone="bad">{c.gameDay.trackReport}</li>
-                <li data-tone="now">{c.gameDay.trackNow}</li>
-                <li data-tone="lock">{c.gameDay.trackLock}</li>
-              </ol>
-            </div>
-
-            <div className="af-lp-gd-leagues">
-              <span className="af-label">{c.gameDay.leaguesLabel}</span>
-              <ul>
-                {c.gameDay.leagues.map((l) => (
-                  <li key={l.name} className="af-lp-gd-league" data-tone={l.tone}>
-                    <span className="af-lp-gd-league-text">
-                      <strong>{l.name}</strong>
-                      <span>
-                        {l.meta} · {l.state}
-                      </span>
-                    </span>
-                    {l.action ? <span className="af-lp-gd-swap">{l.action}</span> : null}
-                  </li>
-                ))}
-              </ul>
-              <p className="af-lp-gd-chimmy">
-                <span className="af-label">{c.gameDay.chimmyLabel}</span>
-                {c.gameDay.chimmy}
-              </p>
-            </div>
-          </div>
-        </figure>
-      </section>
-
-      {/* ── Demo: try before you sign up ────────────────────────────── */}
-      <section className="af-lp-demo" id="demo">
-        <div className="af-lp-demo-head">
-          <h2 className="af-lp-h2">{c.demo.h2}</h2>
-          <p className="af-lp-get-body">{c.demo.body}</p>
-        </div>
-        <LandingDemoTabs
-          label={c.demo.tabsLabel}
-          tabs={[
-            {
-              id: 'leagues',
-              label: c.demo.tabLeagues,
-              panel: (
-                <div className="af-lp-demo-pane">
-                  <p className="af-lp-demo-pane-body">{c.demo.leaguesBody}</p>
-                  <ul className="af-lp-demo-rows">
-                    {c.demo.leaguesRows.map((r) => (
-                      <li key={r.name} className="af-lp-demo-row">
-                        <span>{r.name}</span>
-                        <span className="af-lp-card-tag af-num" data-tone={r.tone}>
-                          {r.tag}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                  <Link href="/demo" className="af-btn af-lp-cta-lg" data-testid="landing-demo-league-link">
-                    {c.demo.leaguesCta}
-                  </Link>
-                </div>
-              ),
-            },
-            {
-              id: 'trade',
-              label: c.demo.tabTrade,
-              /*
-                The generic trade demo: live values from completed trades, and the free, no-import
-                trade grader behind its button. Live data, not an example.
-              */
-              panel: (
-                <div className="af-lp-trade-market" id="trade-values" data-testid="landing-trade-market">
-                  <TradeMarketMovers
-                    limit={4}
-                    lang={lang}
-                    heading={c.tradeMarket.heading}
-                    ctaHref="/trade-evaluator"
-                    ctaLabel={c.tradeMarket.cta}
-                    testId="landing-trade-market-movers"
-                  />
-                </div>
-              ),
-            },
-            {
-              id: 'types',
-              label: c.demo.tabTypes,
-              panel: (
-                <div className="af-lp-demo-pane">
-                  <p className="af-lp-demo-pane-body">{c.demo.typesBody}</p>
-                  <ul className="af-lp-demo-types">
-                    {LEAGUE_TYPES.map((t) => (
-                      <li key={t}>{t}</li>
-                    ))}
-                  </ul>
-                  <p data-testid="landing-league-types-link">
-                    <Link href="/demo/formats" className="af-btn af-lp-cta-lg">
-                      {c.demo.typesCta}
-                    </Link>
-                  </p>
-                </div>
-              ),
-            },
-          ]}
-        />
-      </section>
-
-      {/* ── Pricing line ────────────────────────────────────────────── */}
-      {/* Not in the iOS app: it quotes prices for a purchase the app does not sell (3.1.1). */}
-      <section className="af-lp-pricing" id="pricing" data-hide-in-ios-app>
-        <div className="af-lp-pricing-inner">
-          <div className="af-lp-pricing-copy">
-            <h2 className="af-lp-h2">{c.pricing.h2}</h2>
-            <p className="af-lp-pricing-body">{c.pricing.body}</p>
-          </div>
-          <div className="af-lp-pricing-ctas">
-            <Link href={primaryCta.href} className="af-btn">
-              {signedIn ? primaryCta.label : c.pricing.ctaPrimary}
-            </Link>
-            <Link href="/pricing" className="af-btn af-btn--ghost">
-              {c.pricing.ctaSecondary}
-            </Link>
-          </div>
-        </div>
-      </section>
-
-      {/* ── FAQ ─────────────────────────────────────────────────────── */}
-      <section className="af-lp-faq" id="faq">
+      {/* ── Questions ───────────────────────────────────────────────── */}
+      <section className="af-lp-faq af-lp-faq--simple" id="faq">
         <h2 className="af-lp-h2">{c.faq.h2}</h2>
         {/*
-          ⚠ OPEN CARDS, NOT <details> ACCORDIONS: three of these four answers are the ones a
-          hesitant visitor needs BEFORE deciding. The same pairs are emitted as FAQPage structured
-          data from app/page.tsx, off this exact array, so the copy and the schema cannot drift.
+          Collapsed, by the owner's approval of the Phase 1 mockup (one job per screen). The answers
+          stay in the server HTML inside <details>, and app/page.tsx still emits every pair as
+          FAQPage structured data off this exact array, so crawlers lose nothing.
         */}
-        <div className="af-lp-faq-grid">
+        <div className="af-lp-faq-list">
           {c.faq.items.map((f) => (
-            <article key={f.q} className="af-lp-faq-item" data-hide-in-ios-app={f.aboutPrice ? '' : undefined}>
-              <h3 className="af-lp-faq-q">{f.q}</h3>
+            <details key={f.q} className="af-lp-faq-item" data-hide-in-ios-app={f.aboutPrice ? '' : undefined}>
+              <summary className="af-lp-faq-q">{f.q}</summary>
               <p className="af-lp-faq-a">{f.a}</p>
-            </article>
+            </details>
           ))}
         </div>
       </section>

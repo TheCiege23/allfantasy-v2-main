@@ -19,6 +19,7 @@ import { attachPlayerMediaBatch } from '@/lib/player-media'
 import { isForeignIdSpace, loadEspnToSleeperMap, rosterIdSpaceOf } from '@/lib/core-app/rosterIdSpace'
 import { getLeagueChatMessages } from '@/lib/league-chat/LeagueChatMessageService'
 import { getFormatIntroMetadata } from '@/lib/league/format-engine'
+import { LEAGUE_PAGE_STORY_TYPES } from '@/lib/redraft/playoffStoryBuilder'
 import { resolveLeagueIntroFormatKey } from '@/lib/league/resolveLeagueIntroFormatKey'
 import { activeTradeBlockEntries, currentListings } from '@/lib/trade-block/importedTradeBlock'
 import type {
@@ -426,13 +427,13 @@ async function resolvePlayerIndex(
    * are somebody else's Sleeper id. `leagueIdentityColumns` owns the column rule.
    */
   const identityLookups = leagueIdentityColumns(uniqueIds, sport, platform)
-  const espn = rosterIdSpaceOf(platform) === 'espn'
+  const espn = rosterIdSpaceOf(platform, sport) === 'espn'
   /** League id → the Sleeper id its Sleeper-keyed reads use. Empty for a foreign league. */
   const sleeperIdOf = new Map<string, string>(
     foreign
       ? []
       : espn
-        ? [...(await loadEspnToSleeperMap(uniqueIds))]
+        ? [...(await loadEspnToSleeperMap(uniqueIds, sport))]
         : uniqueIds.map((id) => [id, id] as [string, string])
   )
   const sleeperIds = [...new Set(sleeperIdOf.values())]
@@ -986,7 +987,8 @@ async function buildIntroVideoData(
 
 async function buildStorylineCard(leagueId: string): Promise<LeagueStorylineCardData | null> {
   const storyline = await prismaAny.leagueStoryline.findFirst({
-    where: { leagueId, storyType: 'weekly_storyline' },
+    // The weekly story, and in the postseason the playoff round and championship stories.
+    where: { leagueId, storyType: { in: LEAGUE_PAGE_STORY_TYPES } },
     orderBy: [{ season: 'desc' }, { week: 'desc' }, { createdAt: 'desc' }],
   })
 

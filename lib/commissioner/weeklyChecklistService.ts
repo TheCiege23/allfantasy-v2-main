@@ -23,7 +23,8 @@ type FormatFields = {
   isDynasty: boolean | null
   bestBallMode: boolean | null
   guillotineMode: boolean | null
-  settings?: unknown
+  /** Required: an imported league made official on AllFantasy gets the native checklist (lib/league/switching). */
+  settings: unknown
 }
 
 /**
@@ -35,7 +36,7 @@ const COVERED_TYPES = new Set(['redraft', 'keeper', 'dynasty', 'guillotine', ...
 const COVERED_VARIANTS = new Set(['', 'redraft', 'keeper', 'dynasty', 'guillotine', ...BESTBALL_VARIANTS])
 
 export function checklistFormat(league: FormatFields): ChecklistFormat | null {
-  if (resolveWriteAuthority(league.platform) !== 'NATIVE') return null
+  if (resolveWriteAuthority(league) !== 'NATIVE') return null
   const type = String(league.leagueType ?? '').trim().toLowerCase()
   const variant = String(league.leagueVariant ?? '').trim().toLowerCase()
   if (!COVERED_TYPES.has(type) || !COVERED_VARIANTS.has(variant)) return null
@@ -45,6 +46,21 @@ export function checklistFormat(league: FormatFields): ChecklistFormat | null {
   if (league.isDynasty === true || type === 'dynasty' || variant === 'dynasty') return 'dynasty'
   if (type === 'keeper' || variant === 'keeper') return 'keeper'
   return 'redraft'
+}
+
+/**
+ * Is this AllFantasy league's season running (2026-12-02, league health)? The same test the checklist applies
+ * below: the latest `RedraftSeason` is active / in season / in playoffs and past week 0. Anything else, a league
+ * before its first draft or between seasons, is `not_in_season`: no lineups to set and no moves expected, so a
+ * manager's quiet roster is normal and the health score's activity reading means nothing.
+ */
+export async function nativeSeasonPhase(leagueId: string): Promise<'in_season' | 'not_in_season'> {
+  const season = await prisma.redraftSeason.findFirst({
+    where: { leagueId },
+    orderBy: { season: 'desc' },
+    select: { status: true, currentWeek: true },
+  })
+  return season && RUNNING_SEASON.has(String(season.status).toLowerCase()) && season.currentWeek >= 1 ? 'in_season' : 'not_in_season'
 }
 
 export function isPlainRedraft(league: FormatFields): boolean {
@@ -85,7 +101,7 @@ export async function readWeeklyChecklist(leagueId: string, now = new Date()): P
   })
   if (!league) return null
   // A zombie week runs on the zombie engine's own tables, not the redraft season this checklist reads below.
-  if (resolveWriteAuthority(league.platform) === 'NATIVE' && String(league.leagueVariant ?? '').trim().toLowerCase() === ZOMBIE_VARIANT) {
+  if (resolveWriteAuthority(league) === 'NATIVE' && String(league.leagueVariant ?? '').trim().toLowerCase() === ZOMBIE_VARIANT) {
     return readZombieChecklist(leagueId)
   }
   const format = checklistFormat(league)

@@ -14,8 +14,9 @@
  */
 import { applyImmunity, immuneRosterIds, scheduledChops, type GuillotineAdvanced } from './chopSchedule'
 import { resolveTiebreak, type DraftSlotByRoster } from './GuillotineTiebreakResolver'
+import { draftSlotTiebreakLastWeek } from './eliminationPeriods'
 import { DEFAULT_FAAB_ON_CHOP_PERCENT, distributeChoppedFaab, faabTakenFromChopped, movesChoppedFaab, type FaabOnChop } from './faabOnChop'
-import { chopAnnouncementText } from './chopAnnouncement'
+import { chopAnnouncementText, type ChopLineMargin } from './chopAnnouncement'
 import { RELEASE_OPTIONS, tiebreakLabel, type GuillotineRules } from './guillotineRules'
 import type { TiebreakStep } from './types'
 
@@ -133,7 +134,7 @@ export function buildChopPreview(input: ChopPreviewInput): ChopPreview {
       ? { ...base, outcome: 'season_over', headline: 'One team is left — the season is decided.' }
       : { ...base, outcome: 'final_stage', headline: `${teams(alive)} left: the final stage decides the champion, with no more chops.` }
   }
-  const weekChops = scheduledChops(input.advanced, input.week, input.teamsPerChop)
+  const weekChops = scheduledChops(input.advanced, input.week, input.teamsPerChop, alive)
   if (weekChops === 0) {
     return { ...base, outcome: 'no_chop_week', headline: `Week ${input.week} is a no-chop week on your schedule. Scores still count for tiebreaks.` }
   }
@@ -153,6 +154,7 @@ export function buildChopPreview(input: ChopPreviewInput): ChopPreview {
     teamsPerChop: chopCount,
     weekOrPeriod: input.week,
     draftSlotByRoster: input.draftSlotByRoster,
+    draftSlotLastWeek: draftSlotTiebreakLastWeek(input.eliminationStartWeek, input.periodWeeks ?? 1),
     tiebreakSeed: input.tiebreakSeed,
   })
   const chopped = new Set(choppedRosterIds)
@@ -233,7 +235,19 @@ export function buildChopPreview(input: ChopPreviewInput): ChopPreview {
       players: choppedRosterIds.reduce((sum, id) => sum + byId.get(id)!.playerCount, 0),
       when: RELEASE_OPTIONS.find((o) => o.value === input.rosterReleaseTiming)?.label ?? RELEASE_OPTIONS[0].label,
     },
-    announcement: chopAnnouncementText(input.week, names),
+    announcement: chopAnnouncementText(input.week, names, previewChopLineMargin(rows)),
     notes,
   }
+}
+
+/**
+ * The margin the chat post will name (./chopAnnouncement.ts), from the same rows: the lowest team that is not
+ * chopped against the chopped team nearest it — the same pair `runElimination` measures.
+ */
+export function previewChopLineMargin(rows: readonly ChopPreviewRow[]): ChopLineMargin | null {
+  const survivor = rows.find((r) => r.status !== 'chopped')
+  const chopped = rows.filter((r) => r.status === 'chopped')
+  if (!survivor || chopped.length === 0) return null
+  const closest = Math.max(...chopped.map((r) => r.points))
+  return { margin: Math.round((survivor.points - closest) * 10) / 10, survivorName: survivor.name }
 }

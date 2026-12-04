@@ -29,6 +29,11 @@ export async function POST(
   const elevated = await canCommissionerAct(leagueId, userId, 'trades')
   if (!elevated) return NextResponse.json({ error: 'Commissioner access required' }, { status: 403 })
 
+  // The gate above is for the league in the URL; everything below loads the trade by id alone. Without this
+  // a commissioner of one league could process or reverse a trade that belongs to another league.
+  const owned = await prisma.afLeagueTrade.findFirst({ where: { id: tradeId, leagueId }, select: { id: true } })
+  if (!owned) return NextResponse.json({ error: 'Trade not found' }, { status: 404 })
+
   /*
    * REVERSAL RIDES THIS ROUTE, AND NOT A NEW ONE.
    *

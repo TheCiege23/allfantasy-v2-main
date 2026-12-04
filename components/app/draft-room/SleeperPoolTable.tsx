@@ -10,6 +10,7 @@
  * Virtualized via @tanstack/react-virtual; horizontally scrollable when narrower than **`minWidth`**.
  */
 
+import { soccerPoolPosition } from '@/lib/draft-room/draftPoolPositionGroups'
 import React, { useMemo } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { AlertTriangle, Check, Flame, GitCompare, Plus, Sparkles, TrendingUp } from 'lucide-react'
@@ -43,7 +44,7 @@ import {
   sortKeyForColumn,
   type PoolSortState,
 } from './SleeperPoolSort'
-import { AF_BLUE, afAdpCellTitle, aiAdpCellTitle, systemAdpCellTitle } from '@/lib/draft-room/adpReadinessCopy'
+import { AF_ADP_MARKET_LABEL, AF_BLUE, afAdpCellTitle, afAdpIsMarketOnly, aiAdpCellTitle, systemAdpCellTitle } from '@/lib/draft-room/adpReadinessCopy'
 import { formatSurvival, survivalProbability, survivalTone } from '@/lib/draft-room/draftPulse'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { DraftPlayerLabelBadge } from './DraftPlayerLabelBadge'
@@ -74,7 +75,8 @@ interface SleeperPoolTableProps {
   onNominateRequest?: (player: PlayerEntry) => void
   onAddToQueue: (player: PlayerEntry) => void
   onPlayerSelect: (player: PlayerEntry) => void
-  onCompareTap: (player: PlayerEntry) => void
+  /** Omitted in the simple redraft room (2026-11-28): no per-row Compare there, on a phone or a PC. */
+  onCompareTap?: (player: PlayerEntry) => void
   scrollRef: React.RefObject<HTMLDivElement | null>
   compareAnchor: PlayerEntry | null
   rowHeight?: number
@@ -102,7 +104,9 @@ function rowKey(p: PlayerEntry): string {
 
 /** D.7 — scannable position badge, filled in the board's position colour (same sport-aware palette). */
 function PositionChip({ pos, sport }: { pos: string | null; sport?: string | null }) {
-  const p = (pos ?? '').trim().slice(0, 4).toUpperCase() || '—'
+  // A soccer feed spells positions out; cut to four letters they read MIDF / FORW / GOAL, so use the pill's name.
+  const raw = String(sport ?? '').toUpperCase() === 'SOCCER' ? soccerPoolPosition(pos) : (pos ?? '')
+  const p = raw.trim().slice(0, 4).toUpperCase() || '—'
   const tint = positionTintHex(p, sport)
   return (
     <span
@@ -156,7 +160,7 @@ interface SleeperRowProps {
   rowHeight: number
   minWidth: number
   onSelect: () => void
-  onCompareTap: () => void
+  onCompareTap?: () => void
   onAddToQueue: () => void
   onDraftRequest: () => void
   onNominateRequest?: () => void
@@ -300,7 +304,7 @@ function SleeperRow(props: SleeperRowProps) {
                 {isProspect ? (
                   <span
                     className="flex-shrink-0 rounded border border-sky-300/35 bg-sky-500/12 px-1 py-px text-[11px] font-semibold uppercase tracking-[0.06em] text-sky-100"
-                    title={t(String(draftSport).toUpperCase() === 'MLB' ? 'draftRoom.pool.prospectTooltipMlb' : 'draftRoom.pool.prospectTooltip')}
+                    title={t(String(draftSport).toUpperCase() === 'MLB' ? 'draftRoom.pool.prospectTooltipMlb' : String(draftSport).toUpperCase() === 'SOCCER' ? 'draftRoom.pool.prospectTooltipSoccer' : 'draftRoom.pool.prospectTooltip')}
                     data-testid={`${testIdBase}-prospect-badge`}
                   >
                     {t('draftRoom.pool.prospectBadge')}
@@ -445,23 +449,41 @@ function SleeperRow(props: SleeperRowProps) {
             </Cell>
           )
         }
-        return (
-          <Cell key={col.key} width={col.width} align="right">
-            <span
-              data-testid={`${testIdBase}-af-adp`}
-              title={afAdpCellTitle({
-                hasValue: p.afAdp != null && Number.isFinite(Number(p.afAdp)),
-                contributions: p.afAdpContributions ?? null,
-                importedSampleSize: p.afAdpImportedSampleSize ?? null,
-                ownSampleSize: p.afAdpOwnSampleSize ?? null,
-              })}
-              className="font-semibold tabular-nums"
-              style={p.afAdp != null ? { color: AF_BLUE } : undefined}
-            >
-              {afAdpDisplay}
-            </span>
-          </Cell>
-        )
+        {
+          const afTitle = afAdpCellTitle({
+            hasValue: p.afAdp != null && Number.isFinite(Number(p.afAdp)),
+            contributions: p.afAdpContributions ?? null,
+            importedSampleSize: p.afAdpImportedSampleSize ?? null,
+            ownSampleSize: p.afAdpOwnSampleSize ?? null,
+          })
+          // No drafts behind it: it is the market's number, so it says Market and drops the AF blue.
+          if (p.afAdp != null && afAdpIsMarketOnly(p.afAdpContributions)) {
+            return (
+              <Cell key={col.key} width={col.width} align="right" title={afTitle}>
+                <span className="flex flex-col items-end leading-tight">
+                  <span data-testid={`${testIdBase}-af-adp`} className="font-semibold tabular-nums text-white/80">
+                    {afAdpDisplay}
+                  </span>
+                  <span data-testid={`${testIdBase}-af-adp-market`} className="text-[11px] text-white/60">
+                    {AF_ADP_MARKET_LABEL}
+                  </span>
+                </span>
+              </Cell>
+            )
+          }
+          return (
+            <Cell key={col.key} width={col.width} align="right">
+              <span
+                data-testid={`${testIdBase}-af-adp`}
+                title={afTitle}
+                className="font-semibold tabular-nums"
+                style={p.afAdp != null ? { color: AF_BLUE } : undefined}
+              >
+                {afAdpDisplay}
+              </span>
+            </Cell>
+          )
+        }
       case 'aiAdp':
         return (
           <Cell key={col.key} width={col.width} align="right">
@@ -575,7 +597,7 @@ function SleeperRow(props: SleeperRowProps) {
               {/* Colour alone used to be the only "queued" signal; the glyph changes too now. */}
               {queued && !drafted ? <Check className="h-3.5 w-3.5" strokeWidth={3.5} aria-hidden /> : <Plus className="h-3.5 w-3.5" aria-hidden />}
             </button>
-            <button
+            {onCompareTap ? <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation()
@@ -590,7 +612,7 @@ function SleeperRow(props: SleeperRowProps) {
               }`}
             >
               <GitCompare className="h-3.5 w-3.5" />
-            </button>
+            </button> : null}
           </Cell>
         )
       default: {
@@ -851,7 +873,7 @@ export function SleeperPoolTable(props: SleeperPoolTableProps) {
                 rowHeight={rowHeight}
                 minWidth={minWidth}
                 onSelect={() => onPlayerSelect(p)}
-                onCompareTap={() => onCompareTap(p)}
+                onCompareTap={onCompareTap ? () => onCompareTap(p) : undefined}
                 onAddToQueue={() => onAddToQueue(p)}
                 onDraftRequest={() => onDraftRequest(p)}
                 onNominateRequest={onNominateRequest ? () => onNominateRequest(p) : undefined}
@@ -897,7 +919,7 @@ export function SleeperPoolTable(props: SleeperPoolTableProps) {
                   rowHeight={rowHeight}
                   minWidth={minWidth}
                   onSelect={() => onPlayerSelect(p)}
-                  onCompareTap={() => onCompareTap(p)}
+                  onCompareTap={onCompareTap ? () => onCompareTap(p) : undefined}
                   onAddToQueue={() => onAddToQueue(p)}
                   onDraftRequest={() => onDraftRequest(p)}
                   onNominateRequest={onNominateRequest ? () => onNominateRequest(p) : undefined}

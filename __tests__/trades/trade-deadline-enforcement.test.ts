@@ -24,10 +24,14 @@ const h = vi.hoisted(() => ({
   applyAssets: vi.fn(),
   createAfLeagueTrade: vi.fn(),
   hold: vi.fn(async () => false),
+  txRosterFindFirst: vi.fn(),
+  txRosterUpdate: vi.fn(),
+  redraftMoves: vi.fn(),
+  dropRelease: vi.fn(),
 }))
 
 vi.mock('@/lib/prisma', () => {
-  const tx = { afLeagueTrade: { updateMany: h.claim } }
+  const tx = { afLeagueTrade: { updateMany: h.claim }, roster: { findFirst: h.txRosterFindFirst, update: h.txRosterUpdate } }
   return {
     prisma: {
       league: {
@@ -74,6 +78,9 @@ vi.mock('@/lib/integrity/holdFlaggedTrades', () => ({ shouldHoldAcceptedTrade: h
 vi.mock('@/lib/roster-legality/rosterTransactionGates', () => ({ assertRosterTransactionsAllowed: vi.fn().mockResolvedValue({ ok: true }) }))
 vi.mock('@/lib/analytics/recordAnalyticsEvent', () => ({ recordProductEvent: vi.fn() }))
 vi.mock('@/lib/league-events/publisher', () => ({ publishLeagueFanoutEvent: vi.fn().mockResolvedValue(undefined) }))
+// A trade's drops (lib/league-trade-engine/tradeDrops.ts) write the redraft roster and a waiver release.
+vi.mock('@/lib/league-runtime/redraftRosterMoveSync', () => ({ applyRedraftRosterMoves: h.redraftMoves }))
+vi.mock('@/lib/waiver-wire/commissionerDropReleases', () => ({ recordCommissionerDropRelease: h.dropRelease }))
 
 import {
   acceptAfLeagueTrade,
@@ -125,6 +132,42 @@ const propose = () =>
       { itemType: 'player', itemReference: 'b1', fromRosterId: 'rB', toRosterId: 'rA' },
     ],
   })
+
+describe('propose: the proposer names its own drops, and only its own', () => {
+  it('🛑 drops in the client\'s metadata are discarded; the proposer\'s validated drops are stored', async () => {
+    h.rosterFindFirst.mockImplementation(async ({ where }: { where: { id: string } }) =>
+      [roster('rA', 'uA', ['a1', 'a2', 'a3']), RB].find((r) => r.id === where.id) ?? null)
+    await createAfLeagueTrade({
+      leagueId: L,
+      proposedByUserId: 'uA',
+      proposerRosterId: 'rA',
+      receiverRosterId: 'rB',
+      assets: [
+        { itemType: 'player', itemReference: 'a1', fromRosterId: 'rA', toRosterId: 'rB' },
+        { itemType: 'player', itemReference: 'b1', fromRosterId: 'rB', toRosterId: 'rA' },
+      ],
+      metadata: { tradeDrops: { rB: ['b2'] } },
+      proposerDrops: ['a3'],
+    })
+    const created = h.tradeCreate.mock.calls[0]?.[0] as { data: { metadata: Record<string, unknown> } }
+    expect(created.data.metadata.tradeDrops).toEqual({ rA: ['a3'] })
+  })
+
+  it('a proposer cannot name a player it is trading away', async () => {
+    await expect(createAfLeagueTrade({
+      leagueId: L,
+      proposedByUserId: 'uA',
+      proposerRosterId: 'rA',
+      receiverRosterId: 'rB',
+      assets: [
+        { itemType: 'player', itemReference: 'a1', fromRosterId: 'rA', toRosterId: 'rB' },
+        { itemType: 'player', itemReference: 'b1', fromRosterId: 'rB', toRosterId: 'rA' },
+      ],
+      proposerDrops: ['a1'],
+    })).rejects.toMatchObject({ code: 'INVALID_TRADE_DROPS' })
+    expect(h.tradeCreate).not.toHaveBeenCalled()
+  })
+})
 
 describe('propose: the deadline is checked against the season row, not the caller', () => {
   it('before the deadline (week 10, deadline 11) the offer is made', async () => {
@@ -283,5 +326,104 @@ describe('execution: a trade ACCEPTED before the deadline still finishes its rev
     h.tradeFindUniqueOrThrow.mockResolvedValue(pendingTrade())
     await finalizeAfLeagueTradeProcessing({ tradeId: 't1', actorUserId: 'commish' })
     expect(h.applyAssets).toHaveBeenCalledTimes(1)
+  })
+})
+
+/**
+ * The roster limit at every step (dynasty walkthrough, 2026-12-01). It was checked only when the offer was made, so
+ * a team that filled its roster afterwards (a waiver add) could still accept, and the trade settled with that team
+ * over the limit. The league limit here is 20.
+ */
+describe('the roster limit binds at acceptance and at execution, not only at the offer', () => {
+  const full = (id: string, platformUserId: string, prefix: string, n: number) =>
+    roster(id, platformUserId, Array.from({ length: n }, (_, i) => `${prefix}${i + 1}`))
+  // A gives two players for one of B's: B ends one player up.
+  const twoForOne = (over: Record<string, unknown> = {}) => pendingTrade({
+    items: [
+      { itemType: 'player', itemReference: 'a1', fromRosterId: 'rA', toRosterId: 'rB', faabAmount: null, metadata: {} },
+      { itemType: 'player', itemReference: 'a2', fromRosterId: 'rA', toRosterId: 'rB', faabAmount: null, metadata: {} },
+      { itemType: 'player', itemReference: 'b1', fromRosterId: 'rB', toRosterId: 'rA', faabAmount: null, metadata: {} },
+    ],
+    ...over,
+  })
+
+  it('B has room (19 of 20): the acceptance goes through', async () => {
+    h.rosterFindMany.mockResolvedValue([full('rA', 'uA', 'a', 10), full('rB', 'uB', 'b', 19)])
+    h.tradeFindFirst.mockResolvedValue(twoForOne())
+    await expect(acceptAfLeagueTrade({ tradeId: 't1', userId: 'uB', leagueId: L })).resolves.toEqual({ status: 'awaiting_commissioner' })
+  })
+
+  it('🛑 B filled its roster after the offer (20 of 20): accepting is refused, B is asked to choose a drop, nothing is written', async () => {
+    h.rosterFindMany.mockResolvedValue([full('rA', 'uA', 'a', 10), full('rB', 'uB', 'b', 20)])
+    h.tradeFindFirst.mockResolvedValue(twoForOne())
+    await expect(acceptAfLeagueTrade({ tradeId: 't1', userId: 'uB', leagueId: L })).rejects.toMatchObject({
+      code: 'DROPS_NEEDED',
+      dropsNeeded: 1,
+      message: "This trade would put your team over the league's roster limit (20). Choose 1 player to drop.",
+    })
+    expect(h.tradeUpdate).not.toHaveBeenCalled()
+  })
+
+  it('🛑 B names a drop as it accepts: the acceptance goes through and the drop is saved on the trade, not made yet', async () => {
+    h.rosterFindMany.mockResolvedValue([full('rA', 'uA', 'a', 10), full('rB', 'uB', 'b', 20)])
+    h.tradeFindFirst.mockResolvedValue(twoForOne())
+    await expect(acceptAfLeagueTrade({ tradeId: 't1', userId: 'uB', leagueId: L, drops: ['b20'] })).resolves.toEqual({ status: 'awaiting_commissioner' })
+    expect(h.tradeUpdate).toHaveBeenCalledWith(expect.objectContaining({
+      data: { metadata: expect.objectContaining({ tradeDrops: { rB: ['b20'] }, acceptedRosterIds: ['rB'] }) },
+    }))
+    expect(h.txRosterUpdate).not.toHaveBeenCalled()
+  })
+
+  it('B cannot name a player it is trading away, or one it does not have', async () => {
+    h.rosterFindMany.mockResolvedValue([full('rA', 'uA', 'a', 10), full('rB', 'uB', 'b', 20)])
+    h.tradeFindFirst.mockResolvedValue(twoForOne())
+    await expect(acceptAfLeagueTrade({ tradeId: 't1', userId: 'uB', leagueId: L, drops: ['b1'] })).rejects.toMatchObject({ code: 'INVALID_TRADE_DROPS' })
+    await expect(acceptAfLeagueTrade({ tradeId: 't1', userId: 'uB', leagueId: L, drops: ['a5'] })).rejects.toMatchObject({ code: 'INVALID_TRADE_DROPS' })
+    expect(h.tradeUpdate).not.toHaveBeenCalled()
+  })
+
+  it('🛑 at execution, the named drop is made after the players move, and the trade goes through', async () => {
+    const rB = full('rB', 'uB', 'b', 20)
+    h.rosterFindMany.mockResolvedValue([full('rA', 'uA', 'a', 10), rB])
+    h.tradeFindUniqueOrThrow.mockResolvedValue(twoForOne({ status: 'awaiting_commissioner', acceptedAt: new Date(), metadata: { tradeDrops: { rB: ['b20'] } } }))
+    const order: string[] = []
+    h.applyAssets.mockImplementation(async () => { order.push('assets') })
+    h.txRosterFindFirst.mockImplementation(async ({ where }: { where: { id: string } }) => (where.id === 'rB' ? { playerData: rB.playerData } : null))
+    h.txRosterUpdate.mockImplementation(async () => { order.push('drop') })
+    await finalizeAfLeagueTradeProcessing({ tradeId: 't1', actorUserId: 'commish', commissionerApproved: true })
+    expect(order).toEqual(['assets', 'drop'])
+    expect(h.txRosterUpdate).toHaveBeenCalledWith({ where: { id: 'rB' }, data: { playerData: expect.objectContaining({ players: expect.not.arrayContaining(['b20']) }) } })
+    expect(h.dropRelease).toHaveBeenCalledWith(expect.anything(), L, expect.objectContaining({ playerId: 'b20', rosterId: 'rB' }))
+  })
+
+  it('🛑 at execution (after review), a team that filled up since is refused before anything moves', async () => {
+    h.rosterFindMany.mockResolvedValue([full('rA', 'uA', 'a', 10), full('rB', 'uB', 'b', 20)])
+    h.tradeFindUniqueOrThrow.mockResolvedValue(twoForOne({ status: 'awaiting_commissioner', acceptedAt: new Date() }))
+    await expect(finalizeAfLeagueTradeProcessing({ tradeId: 't1', actorUserId: 'commish', commissionerApproved: true })).rejects.toThrow(
+      "This trade would put a team over the league's roster limit (20). That team has to make room first.",
+    )
+    expect(h.applyAssets).not.toHaveBeenCalled()
+  })
+})
+
+describe('a picks-only offer is marked so a dynasty startup may trade it (owner, 2026-12-02)', () => {
+  it('making and accepting it ask the lifecycle gate with picksOnly; a player offer does not', async () => {
+    const { assertLifecycleActionAllowed } = await import('@/server/services/leagueLifecycleService')
+    const gate = vi.mocked(assertLifecycleActionAllowed)
+    const picks = [
+      { itemType: 'future_pick' as const, itemReference: 'fdp:2027:1:rA', fromRosterId: 'rA', toRosterId: 'rB' },
+      { itemType: 'future_pick' as const, itemReference: 'fdp:2027:2:rB', fromRosterId: 'rB', toRosterId: 'rA' },
+    ]
+    await createAfLeagueTrade({ leagueId: L, proposedByUserId: 'uA', proposerRosterId: 'rA', receiverRosterId: 'rB', assets: picks }).catch(() => null)
+    expect(gate.mock.calls[0]?.[3]).toMatchObject({ picksOnly: true })
+
+    gate.mockClear()
+    await propose()
+    expect(gate.mock.calls[0]?.[3]).toMatchObject({ picksOnly: false })
+
+    gate.mockClear()
+    h.tradeFindFirst.mockResolvedValue(pendingTrade({ items: picks.map((p) => ({ ...p, faabAmount: null, metadata: {} })) }))
+    await acceptAfLeagueTrade({ tradeId: 't1', userId: 'uB', leagueId: L }).catch(() => null)
+    expect(gate.mock.calls[0]?.[3]).toMatchObject({ picksOnly: true })
   })
 })

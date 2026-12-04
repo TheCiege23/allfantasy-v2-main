@@ -407,12 +407,36 @@ function repricedAsset(p: PricedAsset, marketValue: number, source: PricedAsset[
  * follow when no evidenced value exists. Nothing is priced as zero: `unpriced` is the signal.
  */
 export async function priceLeagueTradePick(
-  pick: { year: number; round: number; tier?: 'early' | 'mid' | 'late' | null; originalRosterId?: string | null; overall?: number },
+  pick: {
+    year: number
+    round: number
+    tier?: 'early' | 'mid' | 'late' | null
+    originalRosterId?: string | null
+    overall?: number
+    roundPick?: number
+  },
   args: { nflCtx: ValuationContext; fcPlayers: FantasyCalcPlayer[]; pickSlots?: PickSlotProjection | null },
 ): Promise<{ priced: PricedAsset; dataSource: string; projection?: string }> {
   const curve = await pricePick({ year: pick.year, round: pick.round, tier: pick.tier ?? null }, args.nflCtx)
   const teams = args.nflCtx.numTeams ?? REFERENCE_TEAMS
   const large = args.nflCtx.largeLeagueRookiePicks
+  /*
+   * AN EXACT SLOT IN A DRAFT BEING RUN NOW (2026-11-26). The live draft room trades 1.04 for 1.09 —
+   * picks whose slot is known, not "a 2026 early 1st". The market prices exactly those once the order
+   * is known ("2026 Pick 1.04"), on this league's own board, so such a pick is that row. Only a caller
+   * that knows the slot sets `roundPick`; without the row the pick falls through to the tier/round
+   * rule below — the market's own coarser price, never an invented curve. A large league already
+   * prices from `overall` on the 12-team board (`largeLeaguePickValue`), so it is left to that path.
+   */
+  if (!large && pick.roundPick != null && Number.isInteger(pick.roundPick) && pick.roundPick >= 1 && pick.roundPick <= teams) {
+    const exact = chartSlotValue(args.fcPlayers, pick.year, pick.round, pick.roundPick)
+    if (exact != null && exact > 0) {
+      return {
+        priced: { ...repricedAsset(curve, exact, 'fantasycalc'), name: `${pick.year} Pick ${pick.round}.${String(pick.roundPick).padStart(2, '0')}` },
+        dataSource: 'fantasycalc_pick_slot',
+      }
+    }
+  }
   const projected = large || pick.tier ? null : projectedLivePick(args.fcPlayers, pick, args.pickSlots ?? null)
   if (projected) {
     return {
@@ -737,6 +761,11 @@ export async function resolveAssets(
     pickSlots?: PickSlotProjection | null
     combinedPickQuote?: (pick: Extract<TradeAssetInput, { kind: 'pick' }>) => Promise<number | null>
     /**
+     * The price of a pick in a startup/redraft draft being run now (`liveBoardOverall`), read from that
+     * draft's remaining board by the grader (`draftBoardPickPricing.ts`). A board pick with no quote is unpriced.
+     */
+    draftBoardQuote?: (pick: Extract<TradeAssetInput, { kind: 'pick' }>) => { value: number; source?: string | null } | null
+    /**
      * The league's platform (`fantrax`, `espn`, …). A roster player's `playerId` from such a league is
      * that platform's own id, read through its `PlayerIdentityMap` column — see `identifyProviderRosterId`.
      */
@@ -784,6 +813,34 @@ export async function resolveAssets(
           pricedSource: 'pick',
           playerId: null,
           dataSource: 'no_pick_market',
+        }),
+      )
+      continue
+    }
+    if (raw.kind === 'pick' && raw.liveBoardOverall != null) {
+      /*
+       * A pick in a startup/redraft draft being run now: worth the players this draft expects at that slot,
+       * priced on this chart by the grader (`draftBoardPickPricing.ts`). Never the rookie-pick market, which
+       * has no row for it, and never a curve: no quote, no price.
+       */
+      const name = `${raw.year} Pick ${raw.round}${raw.roundPick != null ? `.${String(raw.roundPick).padStart(2, '0')}` : ''} (#${raw.liveBoardOverall})`
+      const quote = args.draftBoardQuote?.(raw) ?? null
+      const p: PricedAsset = quote && Number.isFinite(quote.value) && quote.value >= 0
+        ? {
+            ...repricedAsset(await pricePick({ year: raw.year, round: raw.round, tier: raw.tier ?? null }, args.nflCtx), quote.value,
+              quote.source === 'allfantasy' ? 'allfantasy' : 'fantasycalc'),
+            name,
+          }
+        : unpricedAsset({ name, type: 'pick', reason: noPickMarketUnpricedReason(raw.year, raw.round) })
+      priced.push(p)
+      lines.push(
+        lineFromPriced(p, {
+          sport: args.effectiveSport,
+          position: 'PICK',
+          team: `${raw.year}`,
+          pricedSource: 'pick',
+          playerId: null,
+          dataSource: quote ? 'draft_board' : 'no_pick_market',
         }),
       )
       continue

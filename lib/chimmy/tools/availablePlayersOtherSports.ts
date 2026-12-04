@@ -8,6 +8,7 @@ import { normalizeToSupportedSport } from '@/lib/sport-scope'
 import { BASELINE_BASIS, baselineAvailable, baselineFor, loadBaselineIndex, type BaselineIndex } from '@/lib/chimmy/afBaselineIndex'
 import { prisma } from '@/lib/prisma'
 import { loadNhlProspectFreeAgents } from '@/lib/waiver-wire/nhlProspectFreeAgency'
+import { loadSoccerYouthFreeAgents } from '@/lib/waiver-wire/soccerYouthFreeAgency'
 
 /**
  * "Who can I pick up?" in an NBA, NHL, MLB, college or soccer league.
@@ -30,12 +31,15 @@ export type OtherSportAvailableDeps = {
   baseline: (sport: string) => Promise<BaselineIndex>
   /** NHL dynasty: how many Fantrax prospects are on no roster (lib/waiver-wire/nhlProspectFreeAgency.ts). */
   prospectCount?: (rostered: Set<string>) => Promise<number>
+  /** SOCCER dynasty: how many academy youth are on no roster (lib/waiver-wire/soccerYouthFreeAgency.ts). */
+  youthCount?: (rostered: Set<string>) => Promise<number>
 }
 
 const defaultDeps: OtherSportAvailableDeps = {
   pool: (leagueId, sport) => getPlayerPoolForLeague(leagueId, normalizeToSupportedSport(sport) as LeagueSport, { limit: 5000 }),
   baseline: loadBaselineIndex,
   prospectCount: async (rostered) => (await loadNhlProspectFreeAgents(prisma as never, { rosteredIds: rostered, limit: 0 })).total,
+  youthCount: async (rostered) => (await loadSoccerYouthFreeAgents(prisma as never, { rosteredIds: rostered, limit: 0 })).total,
 }
 
 function isRostered(p: PoolPlayerRecord, rostered: Set<string>): boolean {
@@ -61,12 +65,30 @@ async function nhlProspectNote(
   ].join(' ')
 }
 
+/**
+ * SOCCER dynasty leagues hold Premier League 2 academy youth in free agency (2026-11-30). Same treatment as the NHL
+ * note above: counted and described, never ranked or recommended. A failed read says nothing.
+ */
+async function soccerYouthNote(
+  args: { sport: string; dynasty?: boolean; rostered: Set<string> },
+  deps: OtherSportAvailableDeps,
+): Promise<string | null> {
+  if (String(args.sport).toUpperCase() !== 'SOCCER' || args.dynasty !== true || args.rostered.size === 0) return null
+  const count = await (deps.youthCount ?? defaultDeps.youthCount!)(args.rostered).catch(() => null)
+  if (!count) return null
+  return [
+    `Also free in this dynasty league: ${count} academy (U21) prospects from England's Premier League 2, 2024-25 season.`,
+    'They have no projection, so they are NOT ranked above and you must give no projection-based advice about them.',
+    'If the user asks about prospects, say they can be found by name in the free-agent list, where each one is marked "Prospect"; the club shown is his 2024-25 academy, and he scores zero until he plays for a pro side in our data.',
+  ].join(' ')
+}
+
 export async function buildOtherSportAvailableContext(
   args: { leagueName: string; sport: string; leagueId: string; rostered: Set<string>; dynasty?: boolean },
   deps: OtherSportAvailableDeps = defaultDeps,
 ): Promise<string> {
   const base = await buildPoolContext(args, deps)
-  const note = await nhlProspectNote(args, deps)
+  const note = (await nhlProspectNote(args, deps)) ?? (await soccerYouthNote(args, deps))
   return note ? `${base}\n${note}` : base
 }
 

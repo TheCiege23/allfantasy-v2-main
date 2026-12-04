@@ -23,6 +23,24 @@ export type RecordFunnelEventArgs = {
   getCookie: (name: string) => string | undefined
   /** Stage-specific context (provider, outcome, league counts). Never secrets or raw query strings. */
   meta?: Record<string, string | number | boolean | null>
+  /**
+   * The browser's user agent, for the admin funnel's phone / tablet / PC split. Omit it and the current
+   * request's is read; pass null for a stage no browser triggers (a payment webhook), so the split falls
+   * back to the person's visit instead of recording the webhook's.
+   */
+  userAgent?: string | null
+}
+
+const MAX_USER_AGENT = 512
+
+/** The current request's user agent, or null outside a request. Never throws. */
+async function requestUserAgent(): Promise<string | null> {
+  try {
+    const { headers } = await import("next/headers")
+    return (await headers()).get("user-agent")
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -32,12 +50,14 @@ export type RecordFunnelEventArgs = {
 export async function recordFunnelEvent(args: RecordFunnelEventArgs): Promise<boolean> {
   try {
     const { anonId, firstTouch, latestTouch } = readAttributionState(args.getCookie)
+    const userAgent = (args.userAgent === undefined ? await requestUserAgent() : args.userAgent)?.slice(0, MAX_USER_AGENT) || null
 
     await prisma.analyticsEvent.create({
       data: {
         event: args.event,
         toolKey: ANALYTICS_TOOL_PRODUCT,
         userId: args.userId,
+        userAgent,
         // Correlates this stage back to the anonymous pre-auth journey. Absent when the
         // visitor blocked cookies — recorded as null rather than a synthesized id, so a
         // missing correlation is visible instead of looking like a distinct visitor.

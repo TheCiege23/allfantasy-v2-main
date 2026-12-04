@@ -20,6 +20,7 @@ type FinderCandidateGrade =
   | { graded: false; reason: string }
 import { getTradeAnalyzerAIChatUrl } from '@/lib/trade-analyzer/TradeToAIContextBridge'
 import { currentPathForReturn, readPlanRefusal, type PlanRefusal } from '@/lib/monetization/planRefusal'
+import { chimmyHelperOffLine } from '@/lib/league/chimmyHelperSwitches'
 import { PlanRefusalNotice } from '@/components/monetization/PlanRefusalNotice'
 
 type Objective = 'WIN_NOW' | 'REBUILD' | 'BALANCED'
@@ -54,7 +55,10 @@ interface MatchPartner {
   suggestedOffer: {
     userGives: MatchOfferAsset[]
     partnerGives: MatchOfferAsset[]
-    fairnessPct: number
+    /** THE grade's value gap from your side; null when the offer was not graded (2026-11-26). */
+    fairnessPct: number | null
+    /** THE grade on this offer, from your side (lib/trade-finder/matchmakingGrades.ts). */
+    leagueGrade?: FinderCandidateGrade | null
   } | null
   tendencyInsights: string[]
 }
@@ -403,6 +407,12 @@ function PartnerCard({ partner, rank }: { partner: MatchPartner; rank: number })
                   ))}
                 </div>
               </div>
+              {partner.suggestedOffer.leagueGrade ? (
+                <div className="mt-2">
+                  <LeagueGradeLine grade={partner.suggestedOffer.leagueGrade} partnerName={partner.displayName} />
+                </div>
+              ) : null}
+              {typeof partner.suggestedOffer.fairnessPct === 'number' && (
               <div className="mt-2 flex items-center justify-center">
                 <span className={cx(
                   'text-[11px] font-medium px-2 py-0.5 rounded-full',
@@ -415,6 +425,7 @@ function PartnerCard({ partner, rank }: { partner: MatchPartner; rank: number })
                   Fairness: {partner.suggestedOffer.fairnessPct > 0 ? '+' : ''}{partner.suggestedOffer.fairnessPct.toFixed(1)}%
                 </span>
               </div>
+              )}
             </div>
           )}
 
@@ -975,7 +986,7 @@ export default function TradeFinderV2({
       const data = await res.json()
       if (!res.ok) {
         setMmRefusal(readPlanRefusal(res.status, data, { returnTo: currentPathForReturn() }))
-        setMmError(data.error || 'Failed to find trade partners')
+        setMmError(chimmyHelperOffLine(data) ?? (data.error || 'Failed to find trade partners'))
         return
       }
 
@@ -1024,7 +1035,7 @@ export default function TradeFinderV2({
       const data = await res.json()
       if (!res.ok) {
         setRefusal(readPlanRefusal(res.status, data, { returnTo: currentPathForReturn() }))
-        setError(data.error || 'Failed to find trades')
+        setError(chimmyHelperOffLine(data) ?? (data.error || 'Failed to find trades'))
         return
       }
 
@@ -1218,7 +1229,7 @@ export default function TradeFinderV2({
             </div>
 
             {selectedLeague && (
-              <FeatureGate featureId="legacy_trade_finder" featureNameOverride="Trade Review">
+              <FeatureGate featureId="legacy_tab_trade_finder" featureNameOverride="Trade Finder">
                 <Button
                   onClick={runFinder}
                   loading={loading}
@@ -1266,7 +1277,7 @@ export default function TradeFinderV2({
             )}
 
             {selectedLeague && (
-              <FeatureGate featureId="legacy_trade_finder" featureNameOverride="Trade Review">
+              <FeatureGate featureId="legacy_tab_trade_finder" featureNameOverride="Trade Finder">
                 <Button
                   onClick={runMatchmaking}
                   loading={mmLoading}

@@ -61,11 +61,13 @@ describe('tradeParticipants', () => {
     expect(allTradePartiesAccepted({ ...three, acceptedRosterIds: ['C', 'B'] })).toBe(true)
   })
 
-  it('caps a trade at four teams and refuses a team listed twice', () => {
-    expect(MAX_REDRAFT_TRADE_TEAMS).toBe(4)
+  // Changed 2026-12-03: the cap is five teams (the grader's), not four. A sixth is refused in plain words.
+  it('caps a trade at five teams and refuses a team listed twice', () => {
+    expect(MAX_REDRAFT_TRADE_TEAMS).toBe(5)
     expect(normalizeAdditionalRosterIds(undefined, 'A', 'B')).toEqual({ ok: true, ids: [] })
     expect(normalizeAdditionalRosterIds(['C', 'D'], 'A', 'B')).toEqual({ ok: true, ids: ['C', 'D'] })
-    expect(normalizeAdditionalRosterIds(['C', 'D', 'E'], 'A', 'B').ok).toBe(false)
+    expect(normalizeAdditionalRosterIds(['C', 'D', 'E'], 'A', 'B')).toEqual({ ok: true, ids: ['C', 'D', 'E'] })
+    expect(normalizeAdditionalRosterIds(['C', 'D', 'E', 'F'], 'A', 'B')).toEqual({ ok: false, error: 'A trade can include up to 5 teams. Remove a team to send it.' })
     expect(normalizeAdditionalRosterIds(['B'], 'A', 'B').ok).toBe(false)
     expect(normalizeAdditionalRosterIds(['C', 'C'], 'A', 'B').ok).toBe(false)
     expect(normalizeAdditionalRosterIds('C', 'A', 'B').ok).toBe(false)
@@ -174,10 +176,14 @@ type Store = Record<string, number | null>
 function settlementTx(store: Store) {
   const moves: Array<{ playerId: string; from: string; to: string }> = []
   const tx = {
+    // A trade closes the sender's row and opens the receiver's (tradeSettlement.ts): read, close, create.
     redraftRosterPlayer: {
-      updateMany: vi.fn(async ({ where, data }: { where: { rosterId: string; playerId: string }; data: { rosterId: string } }) => {
-        moves.push({ playerId: where.playerId, from: where.rosterId, to: data.rosterId })
-        return { count: 1 }
+      findFirst: vi.fn(async ({ where }: { where: { rosterId: string; playerId: string } }) => ({ id: `${where.rosterId}:${where.playerId}`, rosterId: where.rosterId, playerId: where.playerId, playerName: where.playerId, position: 'WR', team: null, sport: 'NFL', injuryStatus: null, byeWeek: null, isKept: false })),
+      updateMany: vi.fn(async () => ({ count: 1 })),
+      create: vi.fn(async ({ data }: { data: { rosterId: string; playerId: string } }) => {
+        const from = tx.redraftRosterPlayer.findFirst.mock.calls.map((c) => c[0].where).reverse().find((w) => w.playerId === data.playerId)!.rosterId
+        moves.push({ playerId: data.playerId, from, to: data.rosterId })
+        return data
       }),
     },
     roster: { updateMany: vi.fn(async () => ({ count: 1 })) },

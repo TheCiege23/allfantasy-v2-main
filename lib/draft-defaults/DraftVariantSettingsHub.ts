@@ -1,4 +1,6 @@
 import { ANNUAL_C2C_DRAFT } from '@/lib/live-draft-engine/annualC2CDraft'
+import type { Prisma } from '@prisma/client'
+import { normalizePickTimerRules } from '@/lib/draft-order/pickTimer'
 import {
   readStartupCollegeDraft,
   STARTUP_COLLEGE_DRAFT_LABEL,
@@ -26,6 +28,11 @@ import { sanitizeRoundList } from './draftRoundList'
 /** Keeper rules (from session when present). */
 export interface KeeperVariantSettings {
   maxKeepers: number
+  /**
+   * Retired (2026-12-03): the league has ONE keeper deadline, set in the keeper settings
+   * (lib/keeper/keeperDeadline.ts `leagueKeeperDeadline`). Never read or written here any more;
+   * kept optional so an older client's payload still type-checks.
+   */
   deadline?: string | null
   maxKeepersPerPosition?: Record<string, number>
 }
@@ -53,6 +60,7 @@ export interface AuctionVariantSettings {
 export type OnClockTradeTimerBehavior = 'inherit_remaining' | 'reset_timer'
 export interface DraftSessionFlags {
   thirdRoundReversal: boolean
+  reversalRound?: number | null
   /** Derived: true when draftUISettings.timerMode === 'soft_pause'. */
   softTimerEnabled: boolean
   onClockTradeTimerBehavior: OnClockTradeTimerBehavior
@@ -130,6 +138,7 @@ export async function getDraftVariantSettings(leagueId: string): Promise<DraftVa
         auctionBudgetPerTeam: true,
         draftModeLabel: true,
         thirdRoundReversal: true,
+        reversalRound: true,
         onClockTradeTimerBehavior: true,
         inDraftPlayerTradesEnabled: true,
         customRankingsEnabled: true,
@@ -149,7 +158,7 @@ export async function getDraftVariantSettings(leagueId: string): Promise<DraftVa
     const onClockBehavior =
       session.onClockTradeTimerBehavior === 'reset_timer' ? 'reset_timer' : 'inherit_remaining'
     sessionFlags = {
-      thirdRoundReversal: Boolean(session.thirdRoundReversal),
+      thirdRoundReversal: Boolean(session.thirdRoundReversal), reversalRound: session?.reversalRound ?? null,
       softTimerEnabled: draftUISettings.timerMode === 'soft_pause',
       onClockTradeTimerBehavior: onClockBehavior,
       inDraftPlayerTradesEnabled: session.inDraftPlayerTradesEnabled !== false,
@@ -161,7 +170,6 @@ export async function getDraftVariantSettings(leagueId: string): Promise<DraftVa
     sessionVariant = {
       keeperConfig: {
         maxKeepers: Math.max(0, Math.min(50, Math.round(Number(rawKeeper?.maxKeepers ?? 0) || 0))),
-        deadline: rawKeeper?.deadline ?? null,
         maxKeepersPerPosition: sanitizeKeeperPositionCaps(rawKeeper?.maxKeepersPerPosition),
       },
       devyConfig: {
@@ -219,6 +227,19 @@ export async function updateDraftSessionFlags(
     data.thirdRoundReversal = Boolean(patch.thirdRoundReversal)
   }
 
+  // Reversal at any round (step 4b): the same pre-draft-only lock as 3RR — picks already made keep their slots.
+  if (patch.reversalRound !== undefined) {
+    if (session.status !== 'pre_draft') {
+      return {
+        ok: false,
+        code: 'THIRD_ROUND_REVERSAL_LOCKED',
+        error: 'The reversal round can only be changed before the draft starts.',
+      }
+    }
+    const n = Number(patch.reversalRound)
+    data.reversalRound = patch.reversalRound == null ? null : Number.isInteger(n) && n >= 2 ? n : null
+  }
+
   if (patch.onClockTradeTimerBehavior !== undefined) {
     const behavior =
       patch.onClockTradeTimerBehavior === 'reset_timer' ? 'reset_timer' : 'inherit_remaining'
@@ -250,7 +271,7 @@ export async function updateDraftSessionFlags(
  */
 export async function updateDraftConfigForLeague(
   leagueId: string,
-  patch: Partial<Pick<DraftRoomConfig, 'draft_type' | 'rounds' | 'timer_seconds' | 'slow_timer_seconds' | 'pick_order_rules' | 'snake_or_linear' | 'third_round_reversal' | 'autopick_behavior' | 'queue_size_limit' | 'pre_draft_ranking_source' | 'roster_fill_order' | 'position_filter_behavior'>>
+  patch: Partial<Pick<DraftRoomConfig, 'draft_type' | 'rounds' | 'timer_seconds' | 'slow_timer_seconds' | 'pick_order_rules' | 'snake_or_linear' | 'third_round_reversal' | 'reversal_round' | 'timer_rules' | 'autopick_behavior' | 'queue_size_limit' | 'pre_draft_ranking_source' | 'roster_fill_order' | 'position_filter_behavior'>>
 ): Promise<void> {
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
@@ -268,6 +289,8 @@ export async function updateDraftConfigForLeague(
   if (patch.pick_order_rules !== undefined) next.draft_pick_order_rules = patch.pick_order_rules
   if (patch.snake_or_linear !== undefined) next.draft_snake_or_linear = patch.snake_or_linear
   if (patch.third_round_reversal !== undefined) next.draft_third_round_reversal = patch.third_round_reversal
+  if (patch.reversal_round !== undefined) next.draft_reversal_round = patch.reversal_round ?? null
+  if (patch.timer_rules !== undefined) next.draft_timer_rules = normalizePickTimerRules(patch.timer_rules)
   if (patch.autopick_behavior !== undefined) next.draft_autopick_behavior = patch.autopick_behavior
   if (patch.queue_size_limit !== undefined) next.draft_queue_size_limit = patch.queue_size_limit
   if (patch.pre_draft_ranking_source !== undefined) next.draft_pre_draft_ranking_source = patch.pre_draft_ranking_source
@@ -357,10 +380,21 @@ export async function updateSessionVariant(
 
   if (patch.keeperConfig !== undefined) {
     const maxKeepers = Math.max(0, Math.min(50, Math.round(Number(patch.keeperConfig?.maxKeepers ?? 0) || 0)))
+    /*
+     * The draft session's own keeper deadline is retired: the league has one keeper deadline
+     * (lib/keeper/keeperDeadline.ts). A save drops any stored one and keeps everything else on the
+     * config (the locked keepers' auction prices, the automatic placement record), which a save used
+     * to wipe by writing only the three fields this screen edits.
+     */
+    const { deadline: _retiredDeadline, ...storedKeeper } =
+      session.keeperConfig && typeof session.keeperConfig === 'object' && !Array.isArray(session.keeperConfig)
+        ? (session.keeperConfig as Record<string, unknown>)
+        : ({} as Record<string, unknown>)
+    void _retiredDeadline
     updatePayload.keeperConfig = patch.keeperConfig && typeof patch.keeperConfig === 'object'
       ? {
+          ...storedKeeper,
           maxKeepers,
-          deadline: patch.keeperConfig.deadline ?? null,
           maxKeepersPerPosition: sanitizeKeeperPositionCaps(patch.keeperConfig.maxKeepersPerPosition),
         }
       : { maxKeepers: 0 }
@@ -404,10 +438,18 @@ async function syncConfigToSession(leagueId: string, config: Partial<DraftRoomCo
     prisma.draftSession.findFirst({
       where: { leagueId },
       orderBy: CURRENT_DRAFT_SESSION_ORDER,
-      select: { id: true, status: true, draftModeLabel: true },
+      select: { id: true, status: true, draftModeLabel: true, rounds: true },
     }),
     getDraftUISettingsForLeague(leagueId),
   ])
+  // The clock by round (step 4b) may change mid-draft: it only shapes picks not yet made, like the base timer
+  // `setTimerSeconds` already changes live. A finished draft keeps the record it was drafted under.
+  if (session && config.timer_rules !== undefined && (session.status === 'pre_draft' || session.status === 'in_progress' || session.status === 'paused')) {
+    await prisma.draftSession.update({
+      where: { id: session.id },
+      data: { timerRules: normalizePickTimerRules(config.timer_rules, session.rounds) as unknown as Prisma.InputJsonValue, updatedAt: new Date() },
+    })
+  }
   if (!session || session.status !== 'pre_draft') return
 
   const data: Record<string, unknown> = { updatedAt: new Date() }
@@ -424,6 +466,7 @@ async function syncConfigToSession(leagueId: string, config: Partial<DraftRoomCo
     }
   }
   if (!combined && config.third_round_reversal !== undefined) data.thirdRoundReversal = config.third_round_reversal
+  if (!combined && config.reversal_round !== undefined) data.reversalRound = config.reversal_round ?? null
   if (Object.keys(data).length <= 1) return
 
   await prisma.draftSession.update({
@@ -464,7 +507,8 @@ export async function updateDraftVariantSettings(
   // Honor the 3RR pre-draft-only lock when 3RR is being patched via config.third_round_reversal too.
   if (
     patch.config &&
-    Object.prototype.hasOwnProperty.call(patch.config, 'third_round_reversal')
+    (Object.prototype.hasOwnProperty.call(patch.config, 'third_round_reversal') ||
+      Object.prototype.hasOwnProperty.call(patch.config, 'reversal_round'))
   ) {
     const session = await prisma.draftSession.findFirst({
       where: { leagueId },

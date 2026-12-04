@@ -3,7 +3,9 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { leagueWorkspaceMode } from '@/lib/league/league-workspace-navigation'
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { platformOnlyAuthority } from '@/lib/league/write-authority'
+import { useEffect, useState, type ReactNode } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 
 import { COMMS_OPEN_EVENT } from '@/components/core-app/comms/commsEvents'
 import { LeagueMark } from '@/components/core-app/LeagueMark'
@@ -157,8 +159,8 @@ export default function CoreLeagueContextBar({
   const { language, surfaceLabel, concept } = useBarCopy()
   const m = useMessages(leagueContextBarMessages)
   const router = useRouter()
-  const selectId = useId()
-  const baseSelectId = useId()
+  const selectId = useHydrationSafeId()
+  const baseSelectId = useHydrationSafeId()
   const [leagueType, setLeagueType] = useState<LeagueConceptType | null>(null)
   /** The saved Pirate answer — dynasty or redraft. Null for every other type. */
   const [pirateBase, setPirateBase] = useState<PirateBaseFormat | null>(null)
@@ -356,7 +358,7 @@ export default function CoreLeagueContextBar({
 
       <details className="af-lctx-details"><summary>{m.leagueDetails}</summary>
       <div className="af-lctx-statuses">
-        {coverageHref && leagueWorkspaceMode(platform, language).authority !== 'NATIVE' ? (
+        {coverageHref && leagueWorkspaceMode(platformOnlyAuthority(platform), language).authority !== 'NATIVE' ? (
           /*
            * ⚠ A CLIENT NAVIGATION CANNOT BE TRUSTED TO LAND ON THE ANCHOR BY ITSELF. The
            * panel streams in behind its own Suspense boundary, so when Next looks for the
@@ -375,7 +377,7 @@ export default function CoreLeagueContextBar({
           </Link>
         ) : (
           <span className="af-lctx-chip" data-tone="source">
-            {leagueWorkspaceMode(platform, language).badge}
+            {leagueWorkspaceMode(platformOnlyAuthority(platform), language).badge}
           </span>
         )}
         <span className="af-lctx-chip" data-tone={gameDayActive ? 'live' : syncStale ? 'warn' : 'fresh'}>

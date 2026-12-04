@@ -22,6 +22,8 @@ import {
 import type { GuillotineHomeExtras } from '@/lib/league-specialty/guillotineHome'
 import { censorProfanity } from '@/lib/chat-core/censorProfanity'
 import gl from './guillotine-specialty.module.css'
+import { shareChopCard, type ChopShareResult } from './shareChopCard'
+import { shareChopVideo, type ChopVideoShareResult } from './chopVideoRecorder'
 
 const asset = (f: string) => specialtyAsset('guillotine', f)
 const fmt = (n: number | null | undefined) => (typeof n === 'number' && Number.isFinite(n) ? n.toFixed(1) : '—')
@@ -52,9 +54,12 @@ export function GuillotineChopExtras({
   home,
   lastWords,
   boardHasOdds,
+  leagueName,
 }: {
   leagueId: string
   home: GuillotineHomeExtras | null | undefined
+  /** Shown on the chop video (./chopVideoRecorder.ts). */
+  leagueName?: string | null
   /** The list above already shows this week's survival odds, so the block below must not show a second, different one. */
   boardHasOdds?: boolean
   /** Each chopped team's last words (lib/guillotine/lastWords.ts); the moment shows the latest chop's. */
@@ -72,11 +77,21 @@ export function GuillotineChopExtras({
           lastChop={home.lastChop}
           aliveCount={home.aliveCount}
           waiverLabel={home.waiverLabel}
+          leagueName={leagueName}
           lastWords={(lastWords ?? []).filter((w) => home.lastChop!.choppedRosterIds.includes(w.rosterId))}
         />
       ) : null}
     </SpecialtyShell>
   )
+}
+
+/** The chop video button's words: what it is doing, or what happened — including when the still card went instead. */
+export function chopVideoButtonLabel(state: 'idle' | 'recording' | ChopVideoShareResult): string {
+  if (state === 'idle') return 'Share the chop video'
+  if (state === 'recording') return 'Recording clip…'
+  if (state.kind === 'video') return state.result === 'shared' ? 'Video shared ✓' : state.result === 'downloaded' ? 'Video saved ✓' : 'Retry video'
+  // No video on this browser: the still card went instead, and the button says so.
+  return state.result === 'shared' ? 'Card shared ✓' : state.result === 'copied' ? 'Link copied ✓' : state.result === 'downloaded' ? 'Card saved ✓' : 'Retry video'
 }
 
 /** localStorage key: the latest chop week this browser has watched in this league. */
@@ -121,12 +136,15 @@ export function GuillotineChopMoment({
   aliveCount,
   waiverLabel,
   lastWords,
+  leagueName,
   now = Date.now(),
 }: {
   leagueId: string
   lastChop: NonNullable<GuillotineHomeExtras['lastChop']>
   aliveCount: number
   waiverLabel?: string | null
+  /** The league's name, drawn on the chop video. */
+  leagueName?: string | null
   /** The chopped teams' last words. Shown once the blade has dropped: they are the end of the moment. */
   lastWords?: ReadonlyArray<{ rosterId: string; text: string }> | null
   now?: number
@@ -142,6 +160,44 @@ export function GuillotineChopMoment({
     rememberChopSeen(leagueId, lastChop.week)
   }
   const done = dropped || reduced
+  // Share this chop (./shareChopCard.ts): the card image through the share sheet, or the Chop page's link copied.
+  const [share, setShare] = useState<'idle' | 'working' | ChopShareResult>('idle')
+  const onShare = () => {
+    setShare('working')
+    const origin = typeof window !== 'undefined' ? window.location.origin : ''
+    void shareChopCard({
+      imageUrl: `/api/share/rivalry-card?kind=chop&leagueId=${encodeURIComponent(leagueId)}&week=${lastChop.week}`,
+      filename: `guillotine-chop-week-${lastChop.week}.png`,
+      title: `The chop · week ${lastChop.week}`,
+      link: `${origin}/league/${encodeURIComponent(leagueId)}#guillotine-chop`,
+    }).then(setShare)
+  }
+  // The chop as a short vertical video for a group chat (./chopVideoRecorder.ts), made in the browser. The still
+  // card above is its fallback when the browser cannot record.
+  const [video, setVideo] = useState<'idle' | 'recording' | ChopVideoShareResult>('idle')
+  const onShareVideo = () => {
+    setVideo('recording')
+    const origin = typeof window !== 'undefined' ? window.location.origin : ''
+    const title = `The chop · week ${lastChop.week}`
+    const link = `${origin}/league/${encodeURIComponent(leagueId)}#guillotine-chop`
+    void shareChopVideo({
+      leagueName: leagueName ?? null,
+      week: lastChop.week,
+      bottom: lastChop.bottom,
+      choppedRosterIds: lastChop.choppedRosterIds,
+      aliveCount,
+      title,
+      link,
+      card: {
+        imageUrl: `/api/share/rivalry-card?kind=chop&leagueId=${encodeURIComponent(leagueId)}&week=${lastChop.week}`,
+        filename: `guillotine-chop-week-${lastChop.week}.png`,
+        title,
+        link,
+      },
+    })
+      .then(setVideo)
+      .catch(() => setVideo({ kind: 'video', result: 'failed' }))
+  }
   const chopped = new Set(lastChop.choppedRosterIds)
   const cut = lastChop.bottom.find((b) => chopped.has(b.rosterId)) ?? lastChop.bottom[lastChop.bottom.length - 1] ?? null
   const cutName = cut?.name ?? 'The lowest score'
@@ -161,7 +217,39 @@ export function GuillotineChopMoment({
           The chop · week {lastChop.week}
         </h2>
         {done ? (
-          <SpecialtyReplayButton onReplay={() => setDropped(false)} />
+          <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <button
+              type="button"
+              className={sp.btn}
+              onClick={onShare}
+              disabled={share === 'working'}
+              data-testid="guillotine-chop-share"
+              data-state={share}
+            >
+              {share === 'working'
+                ? 'Building card…'
+                : share === 'shared'
+                  ? 'Shared ✓'
+                  : share === 'copied'
+                    ? 'Link copied ✓'
+                    : share === 'downloaded'
+                      ? 'Card saved ✓'
+                      : share === 'failed'
+                        ? 'Retry share'
+                        : 'Share'}
+            </button>
+            <button
+              type="button"
+              className={sp.btn}
+              onClick={onShareVideo}
+              disabled={video === 'recording'}
+              data-testid="guillotine-chop-video-share"
+              data-state={typeof video === 'string' ? video : `${video.kind}-${video.result}`}
+            >
+              {chopVideoButtonLabel(video)}
+            </button>
+            <SpecialtyReplayButton onReplay={() => setDropped(false)} />
+          </span>
         ) : (
           <button type="button" className={`${sp.btn} ${sp.btnP}`} onClick={drop} data-testid="guillotine-drop-blade">
             Drop the blade

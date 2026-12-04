@@ -100,7 +100,7 @@ describe('the tab and the handler use it only for an imported league with nothin
   const handler = readFileSync(join(process.cwd(), 'app/api/leagues/[leagueId]/bestball/handler.ts'), 'utf8')
   const tab = readFileSync(join(process.cwd(), 'app/league/[leagueId]/tabs/BestBallTab.tsx'), 'utf8')
   it('the handler gates on no legacy weeks and a non-native platform', () => {
-    expect(handler).toMatch(/^\s*if \(weeksAvailable\.length === 0 && resolveWriteAuthority\(league\.platform\) !== 'NATIVE'\) \{$/m)
+    expect(handler).toMatch(/^\s*if \(weeksAvailable\.length === 0 && resolveWriteAuthority\(league\) !== 'NATIVE'\) \{$/m)
     expect(handler).toMatch(/^\s*source: 'imported',$/m)
     // The store the regular sync keeps current is read first; the slower one only when it is empty.
     expect(handler.indexOf('prisma.weeklyMatchup.findMany')).toBeGreaterThan(0)
@@ -132,7 +132,8 @@ describe('the Team tab in a best ball league', () => {
   const lineup = readFileSync(join(process.cwd(), 'components/league/native/screens/NativeLineupScreen.tsx'), 'utf8')
   it('says the lineup is automatic, and offers neither Optimize nor Propose trade', () => {
     expect(lineup).toContain('data-testid="lineup-best-ball-note"')
-    expect(lineup).toMatch(/\{league\.bestBallMode \? null : <button type="button" className="nls-btn" onClick=\{\(\) => onSelectTab\('trades'\)\}>Propose trade<\/button>\}/)
+    // Sleeper pass 2 (2026-11-28): no Team tab offers Propose trade any more; trades start from the player card.
+    expect(lineup).not.toContain('>Propose trade</button>')
     expect(lineup).toMatch(/data-variant="primary" hidden=\{Boolean\(league\.bestBallMode\)\}/)
   })
 })

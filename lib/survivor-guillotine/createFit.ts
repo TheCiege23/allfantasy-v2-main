@@ -19,10 +19,10 @@ import type { SGConfig, SGMode, SGSport } from './types'
 /** The concept id the create wizard and `POST /api/leagues` use. */
 const SG_CREATE_CONCEPT = 'survivor_guillotine'
 
-export const SG_CREATE_SPORTS: readonly SGSport[] = ['NFL', 'NBA']
+export const SG_CREATE_SPORTS: readonly SGSport[] = ['NFL', 'NBA', 'MLB', 'NHL', 'NCAAB', 'SOCCER', 'NCAAF']
 const SG_CREATE_MIN_TEAMS = 8
-/** New leagues cap at 32 managers; NBA also at its 30 clubs (lib/create-league-v2/rules-engine.ts). */
-const SG_CREATE_MAX_TEAMS: Record<SGSport, number> = { NFL: 32, NBA: 30 }
+/** New leagues cap at 32 managers; NBA and MLB also at their 30 clubs (lib/create-league-v2/rules-engine.ts). */
+const SG_CREATE_MAX_TEAMS: Record<SGSport, number> = { NFL: 32, NBA: 30, MLB: 30, NHL: 32, NCAAB: 32, SOCCER: 32, NCAAF: 32 }
 /** `defaultSGConfig` is a 22-team season: 10 tribal chops, a 3-period Gauntlet, 3 merged chops. */
 export const SG_CREATE_DEFAULT_TEAMS = 22
 export const SG_CREATE_TRIBE_COUNTS = [2, 3, 4] as const
@@ -32,7 +32,7 @@ const SG_CREATE_DEFAULT_TRIBES = 2
 const MERGE_PREFERENCE = [3, 2, 4, 1, 5, 6] as const
 
 export function isSGCreateSport(sport: unknown): sport is SGSport {
-  return sport === 'NFL' || sport === 'NBA'
+  return (SG_CREATE_SPORTS as readonly unknown[]).includes(sport)
 }
 
 /**
@@ -96,7 +96,7 @@ export function resolveSGCreateConfig(body: {
 }): SGCreateResolution {
   if (!normalizeConceptToFormat(body.concept)?.aliasTags.includes(SG_CREATE_CONCEPT)) return { kind: 'not_sg' }
   if (!isSGCreateSport(body.sport)) {
-    return { kind: 'invalid', path: 'sport', message: 'Survivor Guilly runs on NFL or NBA.' }
+    return { kind: 'invalid', path: 'sport', message: 'Survivor Guilly is not available for this sport.' }
   }
   const tribeCount = readSGCreateTribeCount(body.conceptSetup)
   if (tribeCount == null) {
@@ -109,7 +109,8 @@ export function resolveSGCreateConfig(body: {
     return {
       kind: 'invalid',
       path: 'teamCount',
-      message: `Survivor Guilly needs ${SG_CREATE_MIN_TEAMS}–${SG_CREATE_MAX_TEAMS[body.sport]} managers for ${body.sport}.`,
+      // The largest size the season can finish (NCAAF's 14 periods stop at 28, under its 32 cap).
+      message: `Survivor Guilly needs ${SG_CREATE_MIN_TEAMS}–${Math.max(...sgCreateTeamCounts(body.sport))} managers for ${body.sport}.`,
     }
   }
   return { kind: 'ok', config }

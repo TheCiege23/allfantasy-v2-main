@@ -48,9 +48,12 @@ export function GlobalModeToggle() {
    *  2026-10-02). Same call as /core and /chimmy/chat above. */
   if (pathname === "/settings" || pathname.startsWith("/settings/")) return null
 
-  /** Canonical `/create-league`; legacy `/leagues/create` and `/create-league/v2` redirect but may flash on client. */
-  const createLeagueRoute =
-    pathname.startsWith('/create-league') || pathname === '/leagues/create'
+  /** 2026-12-04: create-league is signed-in only, and signed-in people have the real switch in the /core
+   *  top bar and Settings › Preferences — the same call as /core, /settings and /chimmy/chat above. Pinned
+   *  top-right here it sat on the quick-create screens' progress dots and their Close button, which is
+   *  the only way out of a page that hides the app's header and tabs. Canonical `/create-league`;
+   *  legacy `/leagues/create` and `/create-league/v2` redirect but may flash on client. */
+  if (pathname === '/create-league' || pathname.startsWith('/create-league/') || pathname === '/leagues/create') return null
 
   /*
    * `bottom-20` (80px) is clearance for a phone bottom bar, and on the marketing
@@ -91,7 +94,7 @@ export function GlobalModeToggle() {
    * `--af-fab-inset` (18px) above 720px — so a Tailwind override would only
    * reintroduce a second opinion about the same number.
    */
-  const stacked = !createLeagueRoute && !marketingLanding
+  const stacked = !marketingLanding
 
   return (
     /*
@@ -106,11 +109,9 @@ export function GlobalModeToggle() {
       data-af-mode-toggle=""
       data-hide-in-ios-app=""
       className={
-        createLeagueRoute
-          ? 'fixed right-4 top-4 z-40 sm:top-5'
-          : marketingLanding
-            ? 'fixed right-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-40'
-            : 'fixed z-40'
+        marketingLanding
+          ? 'fixed right-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-40'
+          : 'fixed z-40'
       }
       style={
         stacked
@@ -132,8 +133,12 @@ export function GlobalModeToggle() {
 
         The flex utilities come with the min-height: without them the label sits
         against the top of a box that is now taller than its text.
+
+        2026-12-04: a touch screen wider than 720px (an iPad, a Galaxy Tab, a phone
+        in landscape) measured 34px under a finger, so a coarse pointer gets the same
+        floor at every width. A mouse still sees the 34px pill.
       */}
-      <ModeToggle className="rounded-xl border px-3 py-2 text-xs font-semibold shadow-lg backdrop-blur max-[720px]:inline-flex max-[720px]:min-h-[44px] max-[720px]:min-w-[44px] max-[720px]:items-center max-[720px]:justify-center"
+      <ModeToggle className="rounded-xl border px-3 py-2 text-xs font-semibold shadow-lg backdrop-blur max-[720px]:inline-flex max-[720px]:min-h-[44px] max-[720px]:min-w-[44px] max-[720px]:items-center max-[720px]:justify-center [@media(pointer:coarse)]:inline-flex [@media(pointer:coarse)]:min-h-[44px] [@media(pointer:coarse)]:min-w-[44px] [@media(pointer:coarse)]:items-center [@media(pointer:coarse)]:justify-center"
       />
     </div>
   )

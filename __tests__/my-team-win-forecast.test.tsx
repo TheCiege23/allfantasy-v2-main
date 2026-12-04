@@ -139,7 +139,7 @@ describe('the win chance, on the top number (2026-11-14)', () => {
       <MyTeam data={screen({ available: true, pWin: 0.734, projectedMargin: 12.96, confidence: 'MEDIUM', detail: '' })} />,
     )
     const chip = container.querySelector('[data-chip=projected]')!
-    expect(chip.querySelector('b')?.textContent).toBe('35.0 vs 22.0')
+    expect(chip.querySelector('b')?.textContent).toBe('35.0\u00a0vs\u00a022.0') // non-breaking: one line on a phone (2026-12-02)
     expect(chip.querySelector('span')?.textContent).toBe('Projected · 73% to win')
     expect(chip.getAttribute('href')).toMatch(/^\/core\/matchup\?league=/)
     // No second card repeating the numbers with its own margin.

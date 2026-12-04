@@ -23,6 +23,8 @@ import { isRedraftWeekSealed } from '@/lib/redraft/weekSealed'
 import { checkStatCorrectionsForSeason } from '@/lib/stat-corrections/statCorrectionDetector'
 import { rotatingBatch, SCORE_SYNC_BATCH } from '@/lib/redraft/scoreSyncBatch'
 import { runNativeGuillotineWeek } from '@/lib/guillotine/nativeGuillotineWeek'
+import { readChopAuctionRule } from '@/lib/guillotine/chopAuction'
+import { hasRedemptionSetting } from '@/lib/guillotine/redemption'
 import { applyDueRosterChanges } from '@/lib/guillotine/rosterScheduleApply'
 import { ROSTER_SCHEDULE_KEY } from '@/lib/guillotine/rosterSchedule'
 import { checkGuillotineStatCorrectionsForSeason } from '@/lib/guillotine/statCorrectionHandler'
@@ -30,6 +32,8 @@ import { maintainPirateClaims, queuePirateProtectionReminders, seedPirateClaims 
 import { capturePirateLineupEvidence } from '@/lib/pirate/lineupEvidence'
 import { isPirateLeague } from '@/lib/pirate/rules'
 import { sendChopZoneWarningsForSeason } from '@/lib/guillotine/chopAlerts'
+import { DAILY_LINEUP_LOCK_SPORTS } from '@/lib/redraft/lineupLock'
+import { seasonSportToLeagueSport } from '@/lib/season-week/standardSeasonScope'
 import { GUILLOTINE_ARCHIVE_RETRY_MS, GUILLOTINE_UNARCHIVED_LIFECYCLE_STATES } from '@/lib/guillotine/finishGuillotineSeason'
 import { scoreActivePlayoffRound } from '@/lib/playoff-runtime/playoffRoundScoring'
 import { runPlannedSurvivorSeasonBatch } from '@/lib/survivor/survivorPlannedSeasonRunner'
@@ -503,8 +507,13 @@ async function runRedraftReconciliation() {
       const guillotine = await runNativeGuillotineWeek(
         { seasonId: season.id, currentFantasyWeek: resolved.fantasyWeek, currentWeekComplete: resolved.sportWeekComplete },
         {
+          // Reports what the provider returned, exactly as the sweep's callback above does: that count
+          // is what lets a Guilly week close when its only missing starters provably did not play.
           syncWeekStats: async ({ seasonId, week }) => {
-            await syncPlayerWeeklyScoresForRedraftSeason({ seasonId, week, actorId: 'system:score-sync-backfill' })
+            const { rateLimitManager } = await import('@/lib/workers/rate-limit-manager')
+            const canCall = await rateLimitManager.canCall('sleeper', 'stats/nfl/week').catch(() => true)
+            const synced = await syncPlayerWeeklyScoresForRedraftSeason({ seasonId, week, actorId: 'system:score-sync-backfill' })
+            return { rateLimited: !canCall, providerRows: synced?.weekStatsFromProvider ?? 0 }
           },
         },
       )
@@ -513,6 +522,28 @@ async function runRedraftReconciliation() {
       }
       if (guillotine.outcome === 'chopped') guillotineChops += 1
       if (guillotine.outcome !== 'not_guillotine') await checkGuillotineCorrections(season.id)
+      /*
+       * Redemption's re-entry draft (lib/guillotine/reentryDraftRun.ts): once the chop before the redemption week has
+       * landed, the returning team(s) are back in and draft free agents. Only a league with Redemption on pays a read.
+       */
+      if (guillotine.outcome !== 'not_guillotine' && hasRedemptionSetting(season.league?.settings)) {
+        const { runReentryDraftForSeason } = await import('@/lib/guillotine/reentryDraftRun')
+        const reentry = await runReentryDraftForSeason({ seasonId: season.id })
+        if (reentry.outcome === 'opened' || reentry.outcome === 'failed' || reentry.outcome === 'missed') {
+          guillotineOutcomes[`reentry_${reentry.outcome}`] = (guillotineOutcomes[`reentry_${reentry.outcome}`] ?? 0) + 1
+        }
+      }
+      /*
+       * The chop-night auction (lib/guillotine/chopAuctionRun.ts): right after a chop lands, its released players go
+       * up for live FAAB bids. Opened once per chop week; only a league with the rule on pays a read.
+       */
+      if (guillotine.outcome !== 'not_guillotine' && readChopAuctionRule(season.league?.settings).enabled) {
+        const { openChopAuctionForSeason } = await import('@/lib/guillotine/chopAuctionRun')
+        const auction = await openChopAuctionForSeason({ seasonId: season.id })
+        if (auction.outcome === 'opened' || auction.outcome === 'failed' || auction.outcome === 'skipped') {
+          guillotineOutcomes[`chop_auction_${auction.outcome}`] = (guillotineOutcomes[`chop_auction_${auction.outcome}`] ?? 0) + 1
+        }
+      }
       /*
        * The chop-zone warning (lib/guillotine/chopAlerts.ts): the week being played is the next one to
        * chop, so about a day before its last game the teams at the bottom are told. Once a week, claimed
@@ -537,6 +568,52 @@ async function runRedraftReconciliation() {
           if (alert.outcome === 'sent') guillotineOutcomes.survival_alert = (guillotineOutcomes.survival_alert ?? 0) + 1
         } catch {
           guillotineOutcomes.survival_alert_failed = (guillotineOutcomes.survival_alert_failed ?? 0) + 1
+        }
+        /*
+         * The live chop-line alert (lib/guillotine/chopLineAlerts.ts): a team that crosses into the chop zone or
+         * the bottom two while the week is being played is told once, and once more when it climbs back above the
+         * line. Reads Chop Watch, the board every member's Chop page draws. Throttled and recorded inside.
+         */
+        try {
+          const { sendChopLineAlertsForSeason } = await import('@/lib/guillotine/chopLineAlerts')
+          const alert = await sendChopLineAlertsForSeason({ seasonId: season.id, week: guillotine.week })
+          if (alert.outcome === 'sent') guillotineOutcomes.chop_line_alert = (guillotineOutcomes.chop_line_alert ?? 0) + 1
+        } catch {
+          guillotineOutcomes.chop_line_alert_failed = (guillotineOutcomes.chop_line_alert_failed ?? 0) + 1
+        }
+      }
+      /*
+       * The daily start reminder (lib/guillotine/dailyStartReminder.ts): in a daily-lineup Guilly league, once a
+       * day before the first game, a team still alive with starters off tonight and bench players playing is told
+       * to set its lineup. Gated on the sport here so a weekly league pays nothing; the league's own daily-lineup
+       * switch, the window and the once-a-day record are checked inside.
+       */
+      if (
+        guillotine.outcome !== 'not_guillotine' &&
+        guillotine.outcome !== 'season_complete' &&
+        DAILY_LINEUP_LOCK_SPORTS.includes(seasonSportToLeagueSport(season.sport))
+      ) {
+        try {
+          const { sendDailyStartRemindersForSeason } = await import('@/lib/guillotine/dailyStartReminder')
+          const reminder = await sendDailyStartRemindersForSeason({ seasonId: season.id, week: resolved.fantasyWeek })
+          if (reminder.outcome === 'sent') guillotineOutcomes.daily_start_reminder = (guillotineOutcomes.daily_start_reminder ?? 0) + 1
+        } catch {
+          guillotineOutcomes.daily_start_reminder_failed = (guillotineOutcomes.daily_start_reminder_failed ?? 0) + 1
+        }
+      }
+      /*
+       * The pick'em reminder (lib/guillotine/pickemReminder.ts, 2026-12-03): the day before the week's picks lock, a
+       * chopped manager who has not made "Who's next?" and "Top scorer" is told, once a week. Only a native Guilly
+       * league reaches here; inside, the first read (its chopped teams) stops a league with nobody chopped, and the
+       * window, the lock and the once-a-week record are checked after it.
+       */
+      if (guillotine.outcome !== 'not_guillotine' && guillotine.outcome !== 'season_complete') {
+        try {
+          const { sendPickemRemindersForSeason } = await import('@/lib/guillotine/pickemReminder')
+          const reminder = await sendPickemRemindersForSeason({ seasonId: season.id })
+          if (reminder.outcome === 'sent') guillotineOutcomes.pickem_reminder = (guillotineOutcomes.pickem_reminder ?? 0) + 1
+        } catch {
+          guillotineOutcomes.pickem_reminder_failed = (guillotineOutcomes.pickem_reminder_failed ?? 0) + 1
         }
       }
     } catch {

@@ -1,7 +1,10 @@
 'use client'
 
 import '@/components/core-app/af-core.css'
+import { TradeDropsPicker } from '@/components/trades/TradeDropsPicker'
+import { readTradeDropsNeeded, type TradeDropsNeeded } from '@/lib/league-trade-engine/tradeDropsClient'
 import '@/components/league/league-transactions.css'
+import '@/components/league/trade-proposer.css'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSession } from 'next-auth/react'
@@ -13,8 +16,7 @@ import {
   writeAuthorityCopy,
 } from '@/lib/league/write-authority'
 import { AppModal } from '@/components/ui/AppModal'
-import { PlayerImage } from '@/app/components/PlayerImage'
-import { TeamLogo } from '@/app/components/TeamLogo'
+import { PlayerAvatar } from '@/components/league/native/screens/NativeScreenParts'
 import type { LeagueTeamSlot } from '@/app/dashboard/types'
 import type { TradeableRoster, TradeableRosterPlayer } from '@/app/api/leagues/[leagueId]/trades/rosters/route'
 import type {
@@ -23,9 +25,34 @@ import type {
   TradePartnerSuggestion,
   SuggestedTradePackage,
 } from '@/lib/league-trade-engine/proposalSuggestions'
+import { CHIMMY_HELPER_OFF_MESSAGE } from '@/lib/league/chimmyHelperSwitches'
 import type { SuggestionGrade } from '@/lib/trade-intel/partnerRanking'
 import type { ComposerAsset } from '@/lib/league-trade-engine/proposalPackageGrades'
-import { ComposerGradeLine } from './ComposerGradeLine'
+import { MAX_MULTI_TEAMS } from '@/lib/trade-intel/multiTeamGrade'
+import { ComposerGradeLine, ComposerMultiGrade } from './ComposerGradeLine'
+
+/**
+ * The most teams one trade can hold, the server's cap (`MAX_TRADE_TEAMS`, owner 2026-12-02: "up to 5 teams").
+ * The builder holds you plus up to four partners; "Add a team" is hidden once five are in.
+ */
+export const MAX_BUILDER_TEAMS = MAX_MULTI_TEAMS
+
+/** What the viewer sends to, or gets from, ONE partner: players, picks and FAAB. */
+export type TradeBundle = { players: ReadonlySet<string>; picks: ReadonlySet<string>; faab: string }
+const EMPTY_BUNDLE: TradeBundle = { players: new Set(), picks: new Set(), faab: '' }
+
+/** True when the bundle moves anything. */
+export function bundleHasAssets(b: TradeBundle | undefined): boolean {
+  return Boolean(b && (b.players.size + b.picks.size > 0 || Number(b.faab) > 0))
+}
+
+/** "third" / "fourth" / "fifth": the team a still-open seat will be. */
+export function seatWord(teamNumber: number): string {
+  return ({ 3: 'third', 4: 'fourth', 5: 'fifth' } as Record<number, string>)[teamNumber] ?? `${teamNumber}th`
+}
+
+/** `data-side` of a partner's column, by seat: the first partner keeps 'first' (and 'second' the next). */
+const PARTNER_SIDES = ['first', 'second', 'third', 'fourth'] as const
 
 /** One side of the composed deal, in the grade preview's shape. Picks carry their season and round. */
 export function composerSide(
@@ -37,10 +64,18 @@ export function composerSide(
   const players = [...playerIds].map((id): ComposerAsset => ({ kind: 'player', id, name: roster.players.find((p) => p.id === id)?.name ?? id }))
   const picks = [...pickIds].map((id): ComposerAsset => {
     const pick = roster.picks.find((p) => p.pickId === id)
-    return { kind: 'pick', season: pick?.season ?? null, round: pick?.round ?? null, label: pick?.label ?? id }
+    // The id rides along: a redraft league's current-draft pick is found by it (`composerGradeInputs`).
+    return { kind: 'pick', season: pick?.season ?? null, round: pick?.round ?? null, label: pick?.label ?? id, id }
   })
   const amount = Math.floor(Number(faab))
   return [...players, ...picks, ...(amount > 0 ? [{ kind: 'faab' as const, amount }] : [])]
+}
+
+/** A 3 to 5 team deal's preview: every team's grade, and one line on whether it is even across them. */
+export type ComposedMultiGrade = {
+  teams: Array<{ rosterId: string; grade: SuggestionGrade }>
+  fairness: { kind: 'fair' | 'uneven' | 'lopsided'; label: string } | null
+  reason?: string
 }
 
 /**
@@ -63,6 +98,8 @@ export type ProposeTradeModalProps = {
    * ESPN/Yahoo/Sleeper, will never receive it. Omitted/native leagues send a real offer.
    */
   platform?: string | null
+  /** `League.settings`: an imported league made official on AllFantasy sends real offers. Absent reads as not official. */
+  leagueSettings?: unknown
   sport?: string | null
   /** Pending native offer being answered, when composing a counter. */
   counterTradeId?: string | null
@@ -73,6 +110,16 @@ export type ProposeTradeModalProps = {
   initialPartnerRosterId?: string | null
   initialGetPlayerId?: string | null
 }
+
+/** "Jahmyr Gibbs" → "J. Gibbs"; a one-word name (a team defense) stays whole. */
+export function tileName(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  if (parts.length < 2) return name.trim()
+  return `${parts[0]![0]}. ${parts.slice(1).join(' ')}`
+}
+
+/** The three steps, in order. A counteroffer opens on `assets`: its partner is fixed. */
+export type ProposeStep = 'partner' | 'assets' | 'review'
 
 /** Offer lifetimes the trade engine accepts (`expiresInHours`; it defaults to 48). */
 export const TRADE_EXPIRY_OPTIONS: ReadonlyArray<{ hours: number; label: string }> = [
@@ -103,19 +150,24 @@ export function ProposeTradeModal({
   leagueId,
   onSubmitted,
   platform,
+  leagueSettings,
   sport,
   counterTradeId = null,
   initialPartnerRosterId = null,
   initialGetPlayerId = null,
 }: ProposeTradeModalProps) {
+  const [step, setStep] = useState<ProposeStep>(counterTradeId ? 'assets' : 'partner')
   const [expiresInHours, setExpiresInHours] = useState(48)
   const [sendDirectMessage, setSendDirectMessage] = useState(true)
+  // A 3-to-5 team trade put one "FAAB to …" box per partner in your section: up to four empty boxes. They open on demand.
+  const [faabToOpen, setFaabToOpen] = useState(false)
   const preselectApplied = useRef(false)
   const { data: session } = useSession()
   const myUserId = session?.user?.id ?? null
-  const tradeCopy = useMemo(() => writeAuthorityCopy('trade', platform), [platform])
-  const submitLabel = useMemo(() => saveActionLabel('trade', platform), [platform])
-  const shadowNotice = useMemo(() => shadowDisclosure(platform), [platform])
+  const authoritySource = useMemo(() => ({ platform, settings: leagueSettings ?? null }), [platform, leagueSettings])
+  const tradeCopy = useMemo(() => writeAuthorityCopy('trade', authoritySource), [authoritySource])
+  const submitLabel = useMemo(() => saveActionLabel('trade', authoritySource), [authoritySource])
+  const shadowNotice = useMemo(() => shadowDisclosure(authoritySource), [authoritySource])
   const sourceLabel = useMemo(() => sourcePlatformLabel(platform), [platform])
 
   const [rosters, setRosters] = useState<TradeableRoster[] | null>(null)
@@ -123,30 +175,29 @@ export function ProposeTradeModal({
   const [viewerTeamRosterId, setViewerTeamRosterId] = useState<string | null>(null)
   const [suggestions, setSuggestions] = useState<TradePartnerSuggestion[]>([])
   const [multiTeamSuggestions, setMultiTeamSuggestions] = useState<MultiTeamTradeSuggestion[]>([])
+  /** The commissioner turned Chimmy's trade advice off in this league; the composer says so once. */
+  const [chimmyTradeOff, setChimmyTradeOff] = useState(false)
   const [tradeContext, setTradeContext] = useState<TradeContext | null>(null)
   const [savingStrategy, setSavingStrategy] = useState(false)
   const [loading, setLoading] = useState(false)
-  const [partnerRosterId, setPartnerRosterId] = useState<string | null>(null)
-  const [secondPartnerRosterId, setSecondPartnerRosterId] = useState<string | null>(null)
-  const [multiTeam, setMultiTeam] = useState(false)
-  const [givePlayerIds, setGivePlayerIds] = useState<Set<string>>(new Set())
-  const [getPlayerIds, setGetPlayerIds] = useState<Set<string>>(new Set())
-  const [givePickIds, setGivePickIds] = useState<Set<string>>(new Set())
-  const [getPickIds, setGetPickIds] = useState<Set<string>>(new Set())
-  const [giveFaab, setGiveFaab] = useState('')
-  const [getFaab, setGetFaab] = useState('')
-  const [secondGivePlayerIds, setSecondGivePlayerIds] = useState<Set<string>>(new Set())
-  const [secondGetPlayerIds, setSecondGetPlayerIds] = useState<Set<string>>(new Set())
-  const [secondGivePickIds, setSecondGivePickIds] = useState<Set<string>>(new Set())
-  const [secondGetPickIds, setSecondGetPickIds] = useState<Set<string>>(new Set())
-  const [secondGiveFaab, setSecondGiveFaab] = useState('')
-  const [secondGetFaab, setSecondGetFaab] = useState('')
+  /*
+   * Up to four partners (five teams, the server's cap). `seats` is how many partners the deal is meant to have:
+   * "Add a team" opens one more seat, and the next manager tapped fills it. What the viewer sends to and gets
+   * from each partner is kept by that partner's roster id, so freeing one seat never moves another's assets.
+   */
+  const [partnerIds, setPartnerIds] = useState<string[]>([])
+  const [seats, setSeats] = useState(1)
+  const [giveTo, setGiveTo] = useState<Record<string, TradeBundle>>({})
+  const [getFrom, setGetFrom] = useState<Record<string, TradeBundle>>({})
+  const multiTeam = seats > 1
+  const partnerRosterId = partnerIds[0] ?? null
   const [directPartnerLegs, setDirectPartnerLegs] = useState<SuggestedMultiTeamLeg[]>([])
   const [selectedSuggestionId, setSelectedSuggestionId] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [counterReady, setCounterReady] = useState(false)
   const [counterLoading, setCounterLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [dropsNeeded, setDropsNeeded] = useState<TradeDropsNeeded | null>(null)
 
   const loadTradeData = useCallback(async () => {
     setError(null)
@@ -161,6 +212,7 @@ export function ProposeTradeModal({
       setSuggestions(Array.isArray(data.suggestions) ? data.suggestions : [])
       setMultiTeamSuggestions(Array.isArray(data.multiTeamSuggestions) ? data.multiTeamSuggestions : [])
       setTradeContext(data.tradeContext ?? null)
+      setChimmyTradeOff((data as { chimmyTradeHelp?: boolean }).chimmyTradeHelp === false)
     } catch {
       setError('Could not load rosters for this league.')
     } finally {
@@ -195,21 +247,10 @@ export function ProposeTradeModal({
 
   useEffect(() => {
     if (!open) {
-      setPartnerRosterId(null)
-      setSecondPartnerRosterId(null)
-      setMultiTeam(false)
-      setGivePlayerIds(new Set())
-      setGetPlayerIds(new Set())
-      setGivePickIds(new Set())
-      setGetPickIds(new Set())
-      setGiveFaab('')
-      setGetFaab('')
-      setSecondGivePlayerIds(new Set())
-      setSecondGetPlayerIds(new Set())
-      setSecondGivePickIds(new Set())
-      setSecondGetPickIds(new Set())
-      setSecondGiveFaab('')
-      setSecondGetFaab('')
+      setPartnerIds([])
+      setSeats(1)
+      setGiveTo({})
+      setGetFrom({})
       setDirectPartnerLegs([])
       setSelectedSuggestionId(null)
       setError(null)
@@ -218,8 +259,14 @@ export function ProposeTradeModal({
       setExpiresInHours(48)
       setSendDirectMessage(true)
       preselectApplied.current = false
+      setStep(counterTradeId ? 'assets' : 'partner')
     }
-  }, [open])
+  }, [open, counterTradeId])
+
+  // A counter has its partner fixed, so it opens straight on the assets.
+  useEffect(() => {
+    if (open && counterTradeId) setStep('assets')
+  }, [open, counterTradeId])
 
   // Opened from the Propose grid: select the tapped manager and player once the rosters are in.
   useEffect(() => {
@@ -232,8 +279,11 @@ export function ProposeTradeModal({
       (initialGetPlayerId ? rosters.find((r) => r.rosterId !== mine && r.players.some((p) => p.id === initialGetPlayerId)) : undefined)
     if (!partner) return
     preselectApplied.current = true
-    setPartnerRosterId(partner.rosterId)
-    if (initialGetPlayerId && partner.players.some((p) => p.id === initialGetPlayerId)) setGetPlayerIds(new Set([initialGetPlayerId]))
+    setPartnerIds([partner.rosterId])
+    if (initialGetPlayerId && partner.players.some((p) => p.id === initialGetPlayerId)) {
+      setGetFrom({ [partner.rosterId]: { ...EMPTY_BUNDLE, players: new Set([initialGetPlayerId]) } })
+    }
+    setStep('assets')
   }, [open, counterTradeId, rosters, initialPartnerRosterId, initialGetPlayerId, viewerTeamRosterId, viewerRosterId])
 
   const myRoster = useMemo(
@@ -269,9 +319,10 @@ export function ProposeTradeModal({
           else throw new Error('An original asset is unavailable or cannot be edited. Review the offer before building a new trade.')
         }
         if (!active) return
-        setPartnerRosterId(partner.rosterId)
-        setGivePlayerIds(givePlayers); setGetPlayerIds(getPlayers); setGivePickIds(givePicks); setGetPickIds(getPicks)
-        setGiveFaab(giveBudget ? String(giveBudget) : ''); setGetFaab(getBudget ? String(getBudget) : '')
+        setPartnerIds([partner.rosterId])
+        setSeats(1)
+        setGiveTo({ [partner.rosterId]: { players: givePlayers, picks: givePicks, faab: giveBudget ? String(giveBudget) : '' } })
+        setGetFrom({ [partner.rosterId]: { players: getPlayers, picks: getPicks, faab: getBudget ? String(getBudget) : '' } })
         setCounterLoading(false)
         setCounterReady(true)
       })
@@ -284,14 +335,25 @@ export function ProposeTradeModal({
     () => (partnerRosterId ? (rosters?.find((r) => r.rosterId === partnerRosterId) ?? null) : null),
     [rosters, partnerRosterId],
   )
-  const secondPartnerRoster = useMemo(
-    () => (secondPartnerRosterId ? (rosters?.find((r) => r.rosterId === secondPartnerRosterId) ?? null) : null),
-    [rosters, secondPartnerRosterId],
+  /** Every partner chosen so far, in seat order. */
+  const chosenPartners = useMemo(
+    () => partnerIds.map((id) => rosters?.find((r) => r.rosterId === id) ?? null).filter((r): r is TradeableRoster => Boolean(r)),
+    [rosters, partnerIds],
   )
   const partnerRosters = useMemo(
     () => (rosters ?? []).filter((r) => r.rosterId !== myRoster?.rosterId && (Boolean(shadowNotice) || r.canReceiveProposal)),
     [rosters, myRoster, shadowNotice],
   )
+  /*
+   * Open seats (owner, 2026-11-28: "right now it doesnt show anything"). A team with no manager cannot accept an
+   * offer, so it is never a partner, but it is listed, greyed out, so an empty list explains itself.
+   */
+  const openSeats = useMemo(
+    () => (shadowNotice ? [] : (rosters ?? []).filter((r) => r.rosterId !== myRoster?.rosterId && !r.canReceiveProposal)),
+    [rosters, myRoster, shadowNotice],
+  )
+  // Before the draft no team holds a player; this year's draft picks are what can be traded.
+  const predraftTrade = useMemo(() => (rosters ?? []).length > 0 && (rosters ?? []).every((r) => r.players.length === 0), [rosters])
   const visibleSuggestions = useMemo(
     () => suggestions.filter((suggestion) => partnerRosters.some((roster) => roster.rosterId === suggestion.rosterId)),
     [suggestions, partnerRosters],
@@ -310,17 +372,34 @@ export function ProposeTradeModal({
     setDirectPartnerLegs([])
   }
 
-  function toggle(set: Set<string>, setSet: (next: Set<string>) => void, id: string) {
-    markCustomChange()
-    const next = new Set(set)
-    if (next.has(id)) next.delete(id)
-    else next.add(id)
-    setSet(next)
+  /** Change one partner's bundle (what the viewer sends it, or gets from it). */
+  function patchBundle(which: 'give' | 'get', rosterId: string, change: (b: TradeBundle) => TradeBundle) {
+    const setter = which === 'give' ? setGiveTo : setGetFrom
+    setter((prev) => ({ ...prev, [rosterId]: change(prev[rosterId] ?? EMPTY_BUNDLE) }))
   }
 
-  const firstHasAssets = givePlayerIds.size + getPlayerIds.size + givePickIds.size + getPickIds.size > 0 || Number(giveFaab) > 0 || Number(getFaab) > 0
-  const secondHasAssets = secondGivePlayerIds.size + secondGetPlayerIds.size + secondGivePickIds.size + secondGetPickIds.size > 0 || Number(secondGiveFaab) > 0 || Number(secondGetFaab) > 0
-  const canSubmit = Boolean(myRoster && partnerRoster && firstHasAssets && (!multiTeam || (secondPartnerRoster && secondHasAssets)) && !submitting && (!counterTradeId || counterReady) && !counterLoading)
+  /** Toggle a player or pick in one partner's bundle. */
+  function toggleIn(which: 'give' | 'get', rosterId: string, kind: 'player' | 'pick', id: string) {
+    markCustomChange()
+    patchBundle(which, rosterId, (b) => {
+      const key = kind === 'player' ? 'players' : 'picks'
+      const next = new Set(b[key])
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return { ...b, [key]: next }
+    })
+  }
+
+  const giveBundle = (rosterId: string | null | undefined) => (rosterId ? giveTo[rosterId] ?? EMPTY_BUNDLE : EMPTY_BUNDLE)
+  const getBundle = (rosterId: string | null | undefined) => (rosterId ? getFrom[rosterId] ?? EMPTY_BUNDLE : EMPTY_BUNDLE)
+  /** A partner is in the deal once something moves between it and anyone. */
+  const partnerHasAssets = (rosterId: string) =>
+    bundleHasAssets(giveTo[rosterId]) || bundleHasAssets(getFrom[rosterId]) ||
+    directPartnerLegs.some((leg) => leg.fromRosterId === rosterId || leg.toRosterId === rosterId)
+  const firstHasAssets = Boolean(partnerRosterId) && (bundleHasAssets(giveTo[partnerRosterId!]) || bundleHasAssets(getFrom[partnerRosterId!]))
+  /** Every seat filled, and every partner moving something. */
+  const everyPartnerIn = Boolean(partnerRosterId) && firstHasAssets && partnerIds.length === seats && chosenPartners.length === seats && partnerIds.every(partnerHasAssets)
+  const canSubmit = Boolean(myRoster && partnerRoster && everyPartnerIn && !submitting && (!counterTradeId || counterReady) && !counterLoading)
 
   /*
    * THE grade for the deal as composed (2026-09-28): re-asked 450 ms after the last change, two-team
@@ -330,16 +409,73 @@ export function ProposeTradeModal({
   const [composedGrade, setComposedGrade] = useState<SuggestionGrade | null>(null)
   const [composedGradeLoading, setComposedGradeLoading] = useState(false)
   const composedSeq = useRef(0)
-  const composedKey = JSON.stringify([partnerRosterId, [...givePlayerIds], [...getPlayerIds], [...givePickIds], [...getPickIds], giveFaab, getFaab, multiTeam])
+  const [composedMulti, setComposedMulti] = useState<ComposedMultiGrade | null>(null)
+  const bundleKey = (bundles: Record<string, TradeBundle>) =>
+    Object.entries(bundles).map(([id, b]) => [id, [...b.players], [...b.picks], b.faab])
+  const composedKey = JSON.stringify([
+    partnerIds, seats, bundleKey(giveTo), bundleKey(getFrom),
+    directPartnerLegs.map((leg) => `${leg.fromRosterId}>${leg.toRosterId}:${leg.asset.id}`),
+  ])
   useEffect(() => {
     const seq = ++composedSeq.current
     setComposedGrade(null)
+    setComposedMulti(null)
+    if (open && multiTeam && myRoster && partnerRoster && everyPartnerIn) {
+      /*
+       * Three to five teams (2026-12-02; five since 2026-12-03): every team is graded on what it sends against
+       * what it gets, by the same grader as a two-team deal (`/trades/grade-preview` with `teams` and `moves`).
+       */
+      const leg = (from: TradeableRoster, to: TradeableRoster, assets: ComposerAsset[]) =>
+        assets.map((asset) => ({ from: from.rosterId, to: to.rosterId, asset }))
+      const teams = [myRoster.rosterId, ...chosenPartners.map((r) => r.rosterId)]
+      const moves = [
+        ...chosenPartners.flatMap((partner) => {
+          const give = giveBundle(partner.rosterId)
+          const get = getBundle(partner.rosterId)
+          return [
+            ...leg(myRoster, partner, composerSide(myRoster, give.players, give.picks, give.faab)),
+            ...leg(partner, myRoster, composerSide(partner, get.players, get.picks, get.faab)),
+          ]
+        }),
+        ...directPartnerLegs.map((direct) => ({
+          from: direct.fromRosterId,
+          to: direct.toRosterId,
+          asset: (direct.asset.kind === 'player'
+            ? { kind: 'player', id: direct.asset.id, name: direct.asset.name }
+            : direct.asset.kind === 'faab'
+              ? { kind: 'faab', amount: direct.asset.amount ?? 0 }
+              : (() => {
+                  const pick = rosters?.find((r) => r.rosterId === direct.fromRosterId)?.picks.find((p) => p.pickId === direct.asset.id)
+                  return { kind: 'pick', season: pick?.season ?? null, round: pick?.round ?? null, label: pick?.label ?? direct.asset.name, id: direct.asset.id }
+                })()) as ComposerAsset,
+        })),
+      ]
+      setComposedGradeLoading(true)
+      const timer = window.setTimeout(async () => {
+        const failed: ComposedMultiGrade = { teams: [], fairness: null, reason: 'This trade could not be graded just now.' }
+        try {
+          const res = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/trades/grade-preview`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ teams, moves }),
+          })
+          const data = (await res.json().catch(() => null)) as { multi?: ComposedMultiGrade } | null
+          if (seq !== composedSeq.current) return
+          setComposedMulti(res.ok && data?.multi ? data.multi : failed)
+        } catch {
+          if (seq === composedSeq.current) setComposedMulti(failed)
+        } finally {
+          if (seq === composedSeq.current) setComposedGradeLoading(false)
+        }
+      }, 450)
+      return () => window.clearTimeout(timer)
+    }
     if (!open || multiTeam || !myRoster || !partnerRoster || !firstHasAssets) {
       setComposedGradeLoading(false)
       return
     }
-    const give = composerSide(myRoster, givePlayerIds, givePickIds, giveFaab)
-    const get = composerSide(partnerRoster, getPlayerIds, getPickIds, getFaab)
+    const give = composerSide(myRoster, giveBundle(partnerRoster.rosterId).players, giveBundle(partnerRoster.rosterId).picks, giveBundle(partnerRoster.rosterId).faab)
+    const get = composerSide(partnerRoster, getBundle(partnerRoster.rosterId).players, getBundle(partnerRoster.rosterId).picks, getBundle(partnerRoster.rosterId).faab)
     if (give.length === 0 || get.length === 0) {
       setComposedGrade({ graded: false, reason: 'Add something to both sides to see the grade.' })
       setComposedGradeLoading(false)
@@ -365,40 +501,102 @@ export function ProposeTradeModal({
     return () => window.clearTimeout(timer)
     // `composedKey` stands for every input the grade depends on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, composedKey, myRoster, partnerRoster, leagueId])
+  }, [open, composedKey, myRoster, partnerRoster, chosenPartners, leagueId])
 
   function applySuggestion(partnerId: string, proposal: SuggestedTradePackage) {
-    setMultiTeam(false)
-    setSecondPartnerRosterId(null)
+    setSeats(1)
     setDirectPartnerLegs([])
     setSelectedSuggestionId(proposal.id)
-    setPartnerRosterId(partnerId)
-    setGivePlayerIds(new Set(proposal.send.filter((a) => a.kind === 'player').map((a) => a.id)))
-    setGetPlayerIds(new Set(proposal.receive.filter((a) => a.kind === 'player').map((a) => a.id)))
-    setGivePickIds(new Set(proposal.send.filter((a) => a.kind === 'pick').map((a) => a.id)))
-    setGetPickIds(new Set(proposal.receive.filter((a) => a.kind === 'pick').map((a) => a.id)))
-    setGiveFaab(String(proposal.send.find((a) => a.kind === 'faab')?.amount ?? ''))
-    setGetFaab(String(proposal.receive.find((a) => a.kind === 'faab')?.amount ?? ''))
+    setPartnerIds([partnerId])
+    setGiveTo({ [partnerId]: {
+      players: new Set(proposal.send.filter((a) => a.kind === 'player').map((a) => a.id)),
+      picks: new Set(proposal.send.filter((a) => a.kind === 'pick').map((a) => a.id)),
+      faab: String(proposal.send.find((a) => a.kind === 'faab')?.amount ?? ''),
+    } })
+    setGetFrom({ [partnerId]: {
+      players: new Set(proposal.receive.filter((a) => a.kind === 'player').map((a) => a.id)),
+      picks: new Set(proposal.receive.filter((a) => a.kind === 'pick').map((a) => a.id)),
+      faab: String(proposal.receive.find((a) => a.kind === 'faab')?.amount ?? ''),
+    } })
+    setStep('assets')
   }
 
   function applyMultiTeamSuggestion(suggestion: MultiTeamTradeSuggestion) {
-    const [, firstPartnerId, secondPartnerId] = suggestion.rosterIds
+    const partners = suggestion.rosterIds.slice(1, MAX_BUILDER_TEAMS)
     const viewerId = myRoster?.rosterId
-    if (!viewerId) return
-    setMultiTeam(true)
-    setPartnerRosterId(firstPartnerId)
-    setSecondPartnerRosterId(secondPartnerId)
+    if (!viewerId || partners.length === 0) return
+    setSeats(partners.length)
+    setPartnerIds(partners)
     setSelectedSuggestionId(suggestion.id)
-    setGivePlayerIds(new Set(suggestion.legs.filter((leg) => leg.fromRosterId === viewerId && leg.toRosterId === firstPartnerId && leg.asset.kind === 'player').map((leg) => leg.asset.id)))
-    setGetPlayerIds(new Set(suggestion.legs.filter((leg) => leg.fromRosterId === firstPartnerId && leg.toRosterId === viewerId && leg.asset.kind === 'player').map((leg) => leg.asset.id)))
-    setSecondGivePlayerIds(new Set(suggestion.legs.filter((leg) => leg.fromRosterId === viewerId && leg.toRosterId === secondPartnerId && leg.asset.kind === 'player').map((leg) => leg.asset.id)))
-    setSecondGetPlayerIds(new Set(suggestion.legs.filter((leg) => leg.fromRosterId === secondPartnerId && leg.toRosterId === viewerId && leg.asset.kind === 'player').map((leg) => leg.asset.id)))
-    setGivePickIds(new Set()); setGetPickIds(new Set()); setSecondGivePickIds(new Set()); setSecondGetPickIds(new Set())
-    setGiveFaab(''); setGetFaab(''); setSecondGiveFaab(''); setSecondGetFaab('')
+    const playersBetween = (from: string, to: string) =>
+      new Set(suggestion.legs.filter((leg) => leg.fromRosterId === from && leg.toRosterId === to && leg.asset.kind === 'player').map((leg) => leg.asset.id))
+    setGiveTo(Object.fromEntries(partners.map((id) => [id, { ...EMPTY_BUNDLE, players: playersBetween(viewerId, id) }])))
+    setGetFrom(Object.fromEntries(partners.map((id) => [id, { ...EMPTY_BUNDLE, players: playersBetween(id, viewerId) }])))
     setDirectPartnerLegs(suggestion.legs.filter((leg) => leg.fromRosterId !== viewerId && leg.toRosterId !== viewerId))
+    setStep('assets')
   }
 
-  async function handleSubmit() {
+  /**
+   * Step 1: tap a manager. The tap fills the next open seat; a tap on a chosen one frees its seat (and what
+   * moved with it). With every seat full, a tap swaps the last seat's manager: what you were sending goes with
+   * the seat, what you were getting is cleared.
+   */
+  function choosePartner(rosterId: string) {
+    markCustomChange()
+    const without = (rec: Record<string, TradeBundle>, id: string) => Object.fromEntries(Object.entries(rec).filter(([k]) => k !== id))
+    const forget = (id: string) => {
+      setGiveTo((prev) => without(prev, id))
+      setGetFrom((prev) => without(prev, id))
+    }
+    if (partnerIds.includes(rosterId)) {
+      setPartnerIds(partnerIds.filter((id) => id !== rosterId))
+      forget(rosterId)
+      return
+    }
+    if (partnerIds.length < seats) {
+      setPartnerIds([...partnerIds, rosterId])
+      return
+    }
+    const replaced = partnerIds[partnerIds.length - 1]
+    setPartnerIds([...partnerIds.slice(0, -1), rosterId])
+    if (replaced) {
+      const sending = giveTo[replaced]
+      setGetFrom((prev) => without(prev, replaced))
+      setGiveTo((prev) => (sending ? { ...without(prev, replaced), [rosterId]: sending } : without(prev, replaced)))
+    }
+  }
+
+  /** "Add a team": one more seat, up to five teams. Hidden at five, and while a seat is still open. */
+  const canAddTeam = !counterTradeId && seats < MAX_BUILDER_TEAMS - 1 && partnerIds.length === seats && partnerRosters.length > seats
+  function addTeam() {
+    markCustomChange()
+    setSeats((n) => Math.min(MAX_BUILDER_TEAMS - 1, n + 1))
+  }
+  /** Close the open seat "Add a team" made, before a manager fills it. */
+  function cancelAddTeam() {
+    setSeats(Math.max(1, partnerIds.length))
+  }
+
+  /**
+   * Step 2, a tile on YOUR roster. Two teams: in or out. Three or more: each tap moves it on, out → to the
+   * first partner → to the next → … → out, and the tile says where it is going.
+   */
+  function cycleMine(kind: 'player' | 'pick', id: string) {
+    markCustomChange()
+    const key = kind === 'player' ? 'players' : 'picks'
+    const at = partnerIds.findIndex((pid) => giveTo[pid]?.[key].has(id))
+    const remove = (b: TradeBundle) => { const n = new Set(b[key]); n.delete(id); return { ...b, [key]: n } }
+    const add = (b: TradeBundle) => ({ ...b, [key]: new Set(b[key]).add(id) })
+    if (at < 0) {
+      if (partnerIds[0]) patchBundle('give', partnerIds[0], add)
+      return
+    }
+    patchBundle('give', partnerIds[at]!, remove)
+    const nextPartner = multiTeam ? partnerIds[at + 1] : undefined
+    if (nextPartner) patchBundle('give', nextPartner, add)
+  }
+
+  async function handleSubmit(proposerDrops?: string[]) {
     if (!myRoster || !partnerRoster) return
     setSubmitting(true)
     setError(null)
@@ -406,7 +604,7 @@ export function ProposeTradeModal({
       const findPlayer = (roster: TradeableRoster, id: string): TradeableRosterPlayer | undefined =>
         roster.players.find((p) => p.id === id)
       const legAssets = (partner: TradeableRoster, state: {
-        givePlayers: Set<string>; getPlayers: Set<string>; givePicks: Set<string>; getPicks: Set<string>; giveFaab: string; getFaab: string
+        givePlayers: ReadonlySet<string>; getPlayers: ReadonlySet<string>; givePicks: ReadonlySet<string>; getPicks: ReadonlySet<string>; giveFaab: string; getFaab: string
       }) => [
         ...[...state.givePlayers].map((id) => {
           const player = findPlayer(myRoster, id)
@@ -439,13 +637,16 @@ export function ProposeTradeModal({
         ...(Number(state.giveFaab) > 0 ? [{ itemType: 'faab' as const, fromRosterId: myRoster.rosterId, toRosterId: partner.rosterId, faabAmount: Math.floor(Number(state.giveFaab)), metadata: { amount: Math.floor(Number(state.giveFaab)) } }] : []),
         ...(Number(state.getFaab) > 0 ? [{ itemType: 'faab' as const, fromRosterId: partner.rosterId, toRosterId: myRoster.rosterId, faabAmount: Math.floor(Number(state.getFaab)), metadata: { amount: Math.floor(Number(state.getFaab)) } }] : []),
       ]
+      // Every team and every asset: what you send each partner and get from it, then legs between partners.
+      const dealPartners = multiTeam ? chosenPartners : [partnerRoster]
       const assets = [
-        ...legAssets(partnerRoster, { givePlayers: givePlayerIds, getPlayers: getPlayerIds, givePicks: givePickIds, getPicks: getPickIds, giveFaab, getFaab }),
-        ...(multiTeam && secondPartnerRoster ? legAssets(secondPartnerRoster, {
-          givePlayers: secondGivePlayerIds, getPlayers: secondGetPlayerIds, givePicks: secondGivePickIds, getPicks: secondGetPickIds, giveFaab: secondGiveFaab, getFaab: secondGetFaab,
-        }) : []),
+        ...dealPartners.flatMap((partner) => {
+          const give = giveBundle(partner.rosterId)
+          const get = getBundle(partner.rosterId)
+          return legAssets(partner, { givePlayers: give.players, getPlayers: get.players, givePicks: give.picks, getPicks: get.picks, giveFaab: give.faab, getFaab: get.faab })
+        }),
         ...directPartnerLegs.map((leg) => {
-          const sourceRoster = [myRoster, partnerRoster, secondPartnerRoster].find((roster) => roster?.rosterId === leg.fromRosterId)
+          const sourceRoster = [myRoster, ...dealPartners].find((roster) => roster?.rosterId === leg.fromRosterId)
           const player = leg.asset.kind === 'player' ? sourceRoster?.players.find((row) => row.id === leg.asset.id) : null
           return {
             itemType: leg.asset.itemType,
@@ -470,10 +671,11 @@ export function ProposeTradeModal({
           assets,
           decisionEvidenceToken: selectedPackage?.decisionEvidenceToken ?? selectedMultiPackage?.decisionEvidenceToken ?? null,
           expiresInHours,
+          ...(proposerDrops?.length ? { proposerDrops } : {}),
           metadata: {
             sendDirectMessage,
-            multiTeam: Boolean(multiTeam && secondPartnerRoster),
-            participantRosterIds: [myRoster.rosterId, partnerRoster.rosterId, ...(secondPartnerRoster ? [secondPartnerRoster.rosterId] : [])],
+            multiTeam: dealPartners.length > 1,
+            participantRosterIds: [myRoster.rosterId, ...dealPartners.map((r) => r.rosterId)],
             acceptedRosterIds: [],
             proposalSource: 'league_partner_suggestions',
             gradeScope: 'league-specific-context-pending',
@@ -488,6 +690,13 @@ export function ProposeTradeModal({
         error?: string
         writeAuthority?: { copy?: { title?: string; detail?: string } }
       }
+      // Over the roster limit: choose who to drop, then send it again (lib/league-trade-engine/tradeDrops.ts).
+      const needed = res.status === 409 ? readTradeDropsNeeded(data) : null
+      if (needed) {
+        setDropsNeeded(needed)
+        return
+      }
+      setDropsNeeded(null)
       if (!res.ok) {
         setError(data.error ?? 'Failed to submit trade.')
         return
@@ -506,366 +715,557 @@ export function ProposeTradeModal({
     }
   }
 
+  const participants = [myRoster, ...(multiTeam ? chosenPartners : partnerRoster ? [partnerRoster] : [])].filter(
+    (r): r is TradeableRoster => Boolean(r),
+  )
+  const nameOf = (id: string) => (id === myRoster?.rosterId ? 'You' : rosters?.find((r) => r.rosterId === id)?.ownerName ?? 'Manager')
+  const dealLine = `${participants.length}-way trade: ${participants.map((r) => nameOf(r.rosterId)).join(', ')}`
+
+  /** Every asset moving, one leg each, with the way to take it back out. Feeds the summary and the review. */
+  const legs: TradeLeg[] = []
+  if (myRoster && partnerRoster) {
+    /** One bundle's legs; `which`/`partnerId` say which bundle a × takes the asset back out of. */
+    const add = (from: TradeableRoster, to: TradeableRoster, which: 'give' | 'get', partnerId: string) => {
+      const bundle = which === 'give' ? giveBundle(partnerId) : getBundle(partnerId)
+      const drop = (key: 'players' | 'picks', id: string) => () => {
+        markCustomChange()
+        patchBundle(which, partnerId, (b) => { const next = new Set(b[key]); next.delete(id); return { ...b, [key]: next } })
+      }
+      for (const id of bundle.players) {
+        const p = from.players.find((x) => x.id === id)
+        legs.push({ key: `p:${from.rosterId}:${to.rosterId}:${id}`, from: from.rosterId, to: to.rosterId, kind: 'player', label: p?.name ?? id, position: p?.position ?? null, team: p?.team ?? null, headshotUrl: p?.imageUrl ?? null, remove: drop('players', id) })
+      }
+      for (const id of bundle.picks) {
+        legs.push({ key: `k:${from.rosterId}:${to.rosterId}:${id}`, from: from.rosterId, to: to.rosterId, kind: 'pick', label: from.picks.find((x) => x.pickId === id)?.label ?? id, position: null, team: null, headshotUrl: null, remove: drop('picks', id) })
+      }
+      const amount = Math.floor(Number(bundle.faab))
+      if (amount > 0) {
+        legs.push({ key: `f:${from.rosterId}:${to.rosterId}`, from: from.rosterId, to: to.rosterId, kind: 'faab', label: `$${amount} FAAB`, position: null, team: null, headshotUrl: null, remove: () => { markCustomChange(); patchBundle(which, partnerId, (b) => ({ ...b, faab: '' })) } })
+      }
+    }
+    for (const partner of multiTeam ? chosenPartners : [partnerRoster]) {
+      add(myRoster, partner, 'give', partner.rosterId)
+      add(partner, myRoster, 'get', partner.rosterId)
+    }
+    for (const leg of directPartnerLegs) {
+      const source = rosters?.find((r) => r.rosterId === leg.fromRosterId)
+      const p = leg.asset.kind === 'player' ? source?.players.find((x) => x.id === leg.asset.id) : null
+      legs.push({ key: `d:${leg.fromRosterId}:${leg.toRosterId}:${leg.asset.id}`, from: leg.fromRosterId, to: leg.toRosterId, kind: leg.asset.kind === 'player' ? 'player' : leg.asset.kind === 'faab' ? 'faab' : 'pick', label: leg.asset.name, position: leg.asset.position ?? null, team: p?.team ?? null, headshotUrl: p?.imageUrl ?? null, remove: null })
+    }
+  }
+
+  const partnersReady = Boolean(partnerRoster) && partnerIds.length === seats && chosenPartners.length === seats
+  const assetsReady = Boolean(myRoster && partnerRoster && everyPartnerIn)
+  const title = counterTradeId
+    ? 'Counter offer'
+    : step === 'partner'
+      ? (shadowNotice ? 'Build a shadow trade' : 'Propose a trade')
+      : step === 'assets'
+        ? 'Add trade assets'
+        : 'Review trade offer'
+  const stepNumber = step === 'partner' ? 1 : step === 'assets' ? 2 : 3
+
+  function teamBadge(roster: TradeableRoster | null | undefined) {
+    if (!roster) return null
+    const name = nameOf(roster.rosterId)
+    return roster.avatarUrl ? (
+      // Provider avatar hosts are dynamic and are intentionally not constrained to Next Image domains.
+      // eslint-disable-next-line @next/next/no-img-element
+      <img className="af-tp-team-avatar" src={roster.avatarUrl} alt="" />
+    ) : (
+      <span className="af-tp-team-avatar" aria-hidden>{(roster.ownerName ?? name).slice(0, 1).toUpperCase()}</span>
+    )
+  }
+
+  /** One roster's column. `seat` is the partner's place in the deal (0 = the first partner); absent for yours. */
+  function rosterColumn(roster: TradeableRoster, seat?: number) {
+    const mine = seat == null
+    const side = mine ? 'mine' : PARTNER_SIDES[seat] ?? 'first'
+    const get = mine ? null : getBundle(roster.rosterId)
+    /** Which partner one of your assets is going to, by name. */
+    const destination = (id: string, kind: 'player' | 'pick'): string | null => {
+      const key = kind === 'player' ? 'players' : 'picks'
+      const to = partnerIds.find((pid) => giveTo[pid]?.[key].has(id))
+      return to ? nameOf(to) : null
+    }
+    const sentPicks = new Set(partnerIds.flatMap((pid) => [...(giveTo[pid]?.picks ?? [])]))
+    return (
+      <section key={roster.rosterId} className="af-tp-col" data-side={side} aria-label={mine ? 'Your roster' : `${nameOf(roster.rosterId)} roster`}>
+        <header className="af-tp-col-head">
+          {teamBadge(roster)}
+          <strong>{nameOf(roster.rosterId)}</strong>
+          <small>{roster.wins}-{roster.losses}{roster.ties ? `-${roster.ties}` : ''}</small>
+        </header>
+        {roster.players.length === 0 && roster.picks.length === 0 ? (
+          <p className="af-tp-empty">
+            {predraftTrade ? 'No draft picks to trade. Before the draft only this year’s picks can be traded, and the commissioner can turn pick trading on in League settings.' : 'No tradeable players yet.'}
+          </p>
+        ) : null}
+        {(() => {
+          /*
+           * A whole draft spot (owner, 2026-11-28: "trade single draft picks, multiple draft picks or whole draft
+           * spots"): every pick this team holds, in one tap. The engine trades picks one by one, so a spot is all of
+           * them; tapping again clears them. Yours go to the first partner; a tap on a pick sends it on.
+           */
+          const tradable = roster.picks.filter((p) => p.proposable !== false).map((p) => p.pickId)
+          if (tradable.length < 2) return null
+          const all = tradable.every((id) => (mine ? sentPicks.has(id) : Boolean(get?.picks.has(id))))
+          return (
+            <button
+              type="button"
+              className="af-tp-whole-spot"
+              aria-pressed={all}
+              onClick={() => {
+                markCustomChange()
+                const strip = (b: TradeBundle) => ({ ...b, picks: new Set([...b.picks].filter((id) => !tradable.includes(id))) })
+                if (mine) {
+                  if (all) for (const pid of partnerIds) patchBundle('give', pid, strip)
+                  else if (partnerIds[0]) patchBundle('give', partnerIds[0], (b) => ({ ...b, picks: new Set([...b.picks, ...tradable.filter((id) => !sentPicks.has(id))]) }))
+                } else {
+                  patchBundle('get', roster.rosterId, (b) => (all ? strip(b) : { ...b, picks: new Set([...b.picks, ...tradable]) }))
+                }
+              }}
+              data-testid={`propose-trade-whole-spot-${side}`}
+            >
+              {all ? 'Clear the whole draft spot' : `Whole draft spot (all ${tradable.length} picks)`}
+            </button>
+          )
+        })()}
+        <div className="af-tp-tiles">
+          {roster.players.map((p) => {
+            const dest = mine ? destination(p.id, 'player') : null
+            const on = mine ? Boolean(dest) : Boolean(get?.players.has(p.id))
+            return (
+              <button
+                key={p.id}
+                type="button"
+                className="af-tp-tile"
+                data-pos={(p.position ?? '').toLowerCase() || undefined}
+                aria-pressed={on}
+                aria-label={`${p.name}${p.position ? `, ${p.position}` : ''}${p.team ? `, ${p.team}` : ''}${multiTeam && dest ? `, to ${dest}` : ''}`}
+                onClick={() => (mine ? cycleMine('player', p.id) : toggleIn('get', roster.rosterId, 'player', p.id))}
+              >
+                <PlayerAvatar name={p.name} headshotUrl={p.imageUrl} team={p.team} sport={sport} />
+                <span className="af-tp-tile-text">
+                  <span className="af-tp-tile-meta">{p.position ?? '—'}{p.team ? ` · ${p.team}` : ''}</span>
+                  <span className="af-tp-tile-name">{tileName(p.name)}</span>
+                  {multiTeam && dest ? <span className="af-tp-tile-to">To {dest}</span> : null}
+                </span>
+                <span className="af-tp-tile-check" aria-hidden />
+              </button>
+            )
+          })}
+          {roster.picks.map((p) => {
+            const dest = mine ? destination(p.pickId, 'pick') : null
+            const on = mine ? Boolean(dest) : Boolean(get?.picks.has(p.pickId))
+            const locked = p.proposable === false
+            return (
+              <button
+                key={p.pickId}
+                type="button"
+                className="af-tp-tile"
+                data-kind="pick"
+                aria-pressed={on}
+                disabled={locked && !on}
+                title={locked ? 'This pick can only be traded on its own platform.' : undefined}
+                aria-label={`${p.label}${multiTeam && dest ? `, to ${dest}` : ''}`}
+                onClick={() => (mine ? cycleMine('pick', p.pickId) : toggleIn('get', roster.rosterId, 'pick', p.pickId))}
+              >
+                <span className="af-tp-pick-icon" aria-hidden>PICK</span>
+                <span className="af-tp-tile-text">
+                  {/* "Own pick", not "Draft pick": the PICK badge says it, and "Draft pi…" was cut off on a phone (2026-12-02). */}
+                  <span className="af-tp-tile-meta">{p.fromTeam ? `From ${p.fromTeam}` : 'Own pick'}</span>
+                  <span className="af-tp-tile-name">{p.label}</span>
+                  {multiTeam && dest ? <span className="af-tp-tile-to">To {dest}</span> : null}
+                </span>
+                <span className="af-tp-tile-check" aria-hidden />
+              </button>
+            )
+          })}
+        </div>
+        {roster.faabRemaining != null && (!mine || !multiTeam || partnerIds.length <= 1) ? (
+          <label className="af-tp-faab">
+            <span>{mine ? 'FAAB you send' : 'FAAB you get'}</span>
+            <input
+              type="number"
+              inputMode="numeric"
+              min="0"
+              max={roster.faabRemaining}
+              value={mine ? giveBundle(partnerRosterId).faab : get?.faab ?? ''}
+              placeholder="0"
+              aria-label={`FAAB — ${nameOf(roster.rosterId)}`}
+              onChange={(e) => {
+                markCustomChange()
+                const target = mine ? partnerRosterId : roster.rosterId
+                if (target) patchBundle(mine ? 'give' : 'get', target, (b) => ({ ...b, faab: e.target.value }))
+              }}
+            />
+            <small>of ${roster.faabRemaining}</small>
+          </label>
+        ) : null}
+        {mine && multiTeam && partnerIds.length > 1 && myRoster?.faabRemaining != null && !faabToOpen && !chosenPartners.some((x) => Number(giveBundle(x.rosterId).faab) > 0) ? (
+          <button type="button" className="af-tp-link" onClick={() => setFaabToOpen(true)} data-testid="propose-trade-send-faab">
+            Send FAAB
+          </button>
+        ) : null}
+        {mine && multiTeam && partnerIds.length > 1 && myRoster?.faabRemaining != null && (faabToOpen || chosenPartners.some((x) => Number(giveBundle(x.rosterId).faab) > 0))
+          ? chosenPartners.map((partner) => {
+              const othersSent = chosenPartners.filter((x) => x.rosterId !== partner.rosterId).reduce((sum, x) => sum + Number(giveBundle(x.rosterId).faab || 0), 0)
+              return (
+                <label key={partner.rosterId} className="af-tp-faab">
+                  <span>FAAB to {nameOf(partner.rosterId)}</span>
+                  <input type="number" inputMode="numeric" min="0" max={Math.max(0, (myRoster?.faabRemaining ?? 0) - othersSent)} value={giveBundle(partner.rosterId).faab} placeholder="0" aria-label={`FAAB to ${nameOf(partner.rosterId)}`} onChange={(e) => { markCustomChange(); patchBundle('give', partner.rosterId, (b) => ({ ...b, faab: e.target.value })) }} />
+                </label>
+              )
+            })
+          : null}
+      </section>
+    )
+  }
+
+  function summary(editable: boolean) {
+    return (
+      <div className="af-tp-summary" data-testid="propose-trade-summary">
+        {participants.map((r) => {
+          const receives = legs.filter((l) => l.to === r.rosterId)
+          const sends = legs.filter((l) => l.from === r.rosterId)
+          const item = (l: TradeLeg, dir: 'from' | 'to') => (
+            <li key={l.key} className="af-tp-sum-item">
+              {l.kind === 'player' ? (
+                <PlayerAvatar name={l.label} headshotUrl={l.headshotUrl} team={l.team} sport={sport} />
+              ) : (
+                <span className="af-tp-pick-icon" aria-hidden>{l.kind === 'faab' ? '$' : 'PICK'}</span>
+              )}
+              <span className="af-tp-sum-text">
+                <b>{l.label}</b>
+                <small>
+                  {l.position && l.kind === 'player' ? `${l.position}${l.team ? ` · ${l.team}` : ''} · ` : ''}
+                  {dir === 'from' ? `From ${nameOf(l.from)}` : `To ${nameOf(l.to)}`}
+                </small>
+              </span>
+              {editable && l.remove ? (
+                <button type="button" className="af-tp-x" aria-label={`Remove ${l.label}`} onClick={l.remove}>×</button>
+              ) : null}
+            </li>
+          )
+          return (
+            // In a two-team trade the partner's block is the viewer's mirrored; a phone hides it (polish pass, 2026-12-02).
+            <section key={r.rosterId} className="af-tp-sum-team" data-testid="propose-trade-review-team" data-mirror={participants.length === 2 && r.rosterId !== (viewerTeamRosterId ?? viewerRosterId) ? true : undefined}>
+              <header>{teamBadge(r)}<strong>{nameOf(r.rosterId)}</strong></header>
+              <div className="af-tp-sum-cols">
+                <div>
+                  {/* "Gets" / "Gives": "You Receives" read wrong (2026-12-02). */}
+                  <p className="af-tp-sum-label" data-dir="in">Gets</p>
+                  {receives.length ? <ul>{receives.map((l) => item(l, 'from'))}</ul> : <p className="af-tp-empty">Nothing yet</p>}
+                </div>
+                <div>
+                  <p className="af-tp-sum-label" data-dir="out">Gives</p>
+                  {sends.length ? <ul>{sends.map((l) => item(l, 'to'))}</ul> : <p className="af-tp-empty">Nothing yet</p>}
+                </div>
+              </div>
+            </section>
+          )
+        })}
+      </div>
+    )
+  }
+
+  const footNote =
+    step === 'partner'
+      ? partnerRoster
+        ? partnerIds.length < seats
+          ? `Pick the ${seatWord(partnerIds.length + 2)} team`
+          : dealLine
+        : 'Choose who you are trading with'
+      : step === 'assets'
+        ? !firstHasAssets
+          ? 'Tap players or picks to add them'
+          : (() => {
+              const waiting = multiTeam ? chosenPartners.slice(1).find((r) => !partnerHasAssets(r.rosterId)) : undefined
+              return waiting
+                ? `${nameOf(waiting.rosterId)} isn’t in the deal yet`
+                : `You send ${legs.filter((l) => l.from === myRoster?.rosterId).length} · You get ${legs.filter((l) => l.to === myRoster?.rosterId).length}`
+            })()
+        : dealLine
+
+  const footer = (
+    <div className="af-tp-foot">
+      <span className="af-tp-foot-note" data-testid="propose-trade-foot-note">{loading ? '' : footNote}</span>
+      <div className="af-tp-foot-btns">
+        {step === 'partner' || (step === 'assets' && counterTradeId) ? (
+          <button type="button" className="af-tp-btn" onClick={onClose}>Cancel</button>
+        ) : (
+          <button type="button" className="af-tp-btn" onClick={() => setStep(step === 'review' ? 'assets' : 'partner')}>Back</button>
+        )}
+        {step === 'review' ? (
+          <button
+            type="button"
+            className="af-tp-btn"
+            data-variant="primary"
+            onClick={() => void handleSubmit()}
+            disabled={!canSubmit}
+            data-testid="propose-trade-submit"
+          >
+            {submitting ? 'Sending…' : counterTradeId ? 'Send counteroffer' : submitLabel}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="af-tp-btn"
+            data-variant="primary"
+            disabled={step === 'partner' ? !partnersReady : !assetsReady || counterLoading}
+            onClick={() => setStep(step === 'partner' ? 'assets' : 'review')}
+            data-testid="propose-trade-next"
+          >
+            Next
+          </button>
+        )}
+      </div>
+    </div>
+  )
+
   return (
     <AppModal
       open={open}
       onClose={onClose}
-      title={counterTradeId ? 'Counter offer' : shadowNotice ? 'Build a Shadow Trade' : 'Propose a Trade'}
-      size="lg"
+      title={title}
+      description={`Step ${stepNumber} of 3${step === 'assets' ? ' · tap a player or pick to add it' : ''}`}
+      size="xl"
       className="af-core af-league-transactions af-transaction-dialog"
+      footer={footer}
     >
-      <div className="space-y-4 text-[13px] text-[var(--muted)]">
+      <div className="af-tp" data-step={step} data-testid={`propose-trade-step-${step}`}>
         {/*
           Shown before any selection is made. A manager building a trade for an imported league
           needs to know up front that the offer stops at AllFantasy — discovering it in the
           success toast is too late to be honest about it.
         */}
-        {shadowNotice ? (
-          <p
-            data-testid="shadow-league-trade-notice"
-            className="rounded-lg border border-sky-500/25 bg-sky-500/10 px-3 py-2 text-[11px] text-sky-100/90"
-          >
+        {shadowNotice && step === 'partner' ? (
+          <p data-testid="shadow-league-trade-notice" className="af-tp-notice">
             This proposal stays inside AllFantasy — {sourceLabel ?? 'your host platform'} is not notified.
             Use it as a plan, then send the offer in {sourceLabel ?? 'your host platform'}.
           </p>
         ) : null}
-        {loading ? (
-          <p className="text-[var(--muted)]">Loading rosters…</p>
-        ) : (
+        {error ? <p className="af-tp-error" role="alert">{error}</p> : null}
+        {dropsNeeded ? (
+          <TradeDropsPicker
+            needed={dropsNeeded}
+            busy={submitting}
+            confirmLabel={counterTradeId ? 'Send counter' : 'Send offer'}
+            onConfirm={(ids) => void handleSubmit(ids)}
+            onCancel={() => setDropsNeeded(null)}
+          />
+        ) : null}
+        {loading || rosters === null ? (
+          <p className="af-tp-empty" role="status">Loading rosters…</p>
+        ) : step === 'partner' ? (
           <>
-            {tradeContext ? (
-              <div className="space-y-2 rounded-xl border border-cyan-400/20 bg-cyan-400/[0.06] px-3 py-2 text-[11px] text-[var(--badge-text-cyan)]">
-                <p>
-                  Suggestions use this league&apos;s {tradeContext.valueBook} values, {tradeContext.proposalModel ?? 'league'} rules and your {tradeContext.managerStrategy ?? 'balanced'} strategy, plus roster construction, records, picks and FAAB.{tradeContext.missing.length ? ` Full contextual grading remains pending for ${tradeContext.missing.join(' and ')}.` : ' The required strategy and paired outcome simulation are available.'}
-                </p>
-                <label className="flex flex-wrap items-center gap-2 text-cyan-50">
-                  <span className="font-semibold">My goal in this league</span>
-                  <select
-                    aria-label="My trade strategy"
-                    value={tradeContext.strategyConfirmed ? (tradeContext.managerStrategy ?? 'balanced') : ''}
-                    disabled={savingStrategy}
-                    onChange={(event) => void updateManagerStrategy(event.target.value as 'win-now' | 'balanced' | 'rebuild')}
-                    className="rounded-md border border-cyan-300/25 bg-[#111728] px-2 py-1 text-[var(--text)]"
-                  >
-                    <option value="" disabled>Confirm your goal</option>
-                    <option value="win-now">Win now</option>
-                    <option value="balanced">Balanced</option>
-                    <option value="rebuild">Rebuild</option>
-                  </select>
-                  {savingStrategy ? <span className="text-cyan-200/60">Saving…</span> : null}
-                </label>
-              </div>
+            {!counterTradeId && chimmyTradeOff ? (
+              <p className="af-tp-empty" role="note" data-testid="chimmy-trade-help-off">
+                Chimmy&apos;s trade ideas: {CHIMMY_HELPER_OFF_MESSAGE}
+              </p>
             ) : null}
             {!counterTradeId && visibleSuggestions.length > 0 ? (
-              <div>
-                <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-[var(--muted)]">Suggested trade partners</p>
-                <div className="grid gap-2 sm:grid-cols-3">
+              <section aria-label="Chimmy's suggested partners">
+                <div className="af-tp-section-head">
+                  <h3>Chimmy&apos;s suggested partners</h3>
+                  {tradeContext ? (
+                    <label className="af-tp-goal">
+                      Your goal
+                      <select
+                        aria-label="My trade strategy"
+                        value={tradeContext.strategyConfirmed ? (tradeContext.managerStrategy ?? 'balanced') : ''}
+                        disabled={savingStrategy}
+                        onChange={(event) => void updateManagerStrategy(event.target.value as 'win-now' | 'balanced' | 'rebuild')}
+                      >
+                        <option value="" disabled>Choose</option>
+                        <option value="win-now">Win now</option>
+                        <option value="balanced">Balanced</option>
+                        <option value="rebuild">Rebuild</option>
+                      </select>
+                    </label>
+                  ) : null}
+                </div>
+                <div className="af-tp-suggest">
                   {visibleSuggestions.slice(0, 3).map((suggestion) => {
                     const roster = rosters?.find((r) => r.rosterId === suggestion.rosterId)
                     const best = suggestion.packages[0]
                     return (
-                      <button key={suggestion.rosterId} type="button" onClick={() => best && applySuggestion(suggestion.rosterId, best)} className="rounded-xl border border-[var(--line2)] bg-[var(--surface2)] p-2.5 text-left hover:border-[var(--line2)]" data-testid={`suggested-trade-partner-${suggestion.rosterId}`}>
-                        <span className="flex items-center gap-2">
-                          {roster?.avatarUrl ? (
-                            // Provider avatar hosts are dynamic and are intentionally not constrained to Next Image domains.
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img src={roster.avatarUrl} alt="" className="h-7 w-7 rounded-full object-cover" />
-                          ) : null}
-                          <span className="font-bold text-[var(--text)]">{roster?.ownerName ?? 'Manager'}</span>
-                          <span className="ml-auto font-mono text-[11px] text-emerald-300">{suggestion.fitScore}% fit</span>
+                      <button key={suggestion.rosterId} type="button" className="af-tp-card" onClick={() => (best ? applySuggestion(suggestion.rosterId, best) : choosePartner(suggestion.rosterId))} data-testid={`suggested-trade-partner-${suggestion.rosterId}`}>
+                        <span className="af-tp-card-head">
+                          {teamBadge(roster)}
+                          <b>{roster?.ownerName ?? 'Manager'}</b>
+                          <span className="af-tp-fit">{suggestion.fitScore}% fit</span>
                         </span>
-                        {best ? <span className="mt-1.5 block text-[11px] leading-snug text-[var(--muted)]">Send {best.send.map((a) => a.name).join(' + ')} for {best.receive.map((a) => a.name).join(' + ')}</span> : null}
+                        {best ? <span className="af-tp-card-line">Send {best.send.map((a) => a.name).join(' + ')} for {best.receive.map((a) => a.name).join(' + ')}</span> : null}
                         {best ? <ComposerGradeLine compact grade={best.grade} partnerName={roster?.ownerName} testId="composer-partner-grade" /> : null}
                       </button>
                     )
                   })}
                 </div>
-              </div>
+              </section>
             ) : null}
             {!counterTradeId && visibleMultiTeamSuggestions.length > 0 ? (
-              <div>
-                <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-[var(--muted)]">Suggested three-team trades</p>
-                <div className="grid gap-2 sm:grid-cols-2">
+              <section aria-label="Multi-team ideas">
+                <div className="af-tp-section-head"><h3>Multi-team ideas</h3></div>
+                <div className="af-tp-suggest">
                   {visibleMultiTeamSuggestions.map((suggestion) => (
-                    <button key={suggestion.id} type="button" onClick={() => applyMultiTeamSuggestion(suggestion)} className="rounded-xl border border-violet-400/20 bg-violet-400/[0.04] p-2.5 text-left hover:border-violet-300/50">
-                      <span className="font-semibold text-violet-100">Circular three-team deal · {suggestion.fairness}% minimum match</span>
-                      <span className="mt-1 block text-[11px] leading-snug text-[var(--muted)]">{suggestion.reason}</span>
-                      {suggestion.simulation?.available ? <span className={`mt-1 block text-[11px] ${(suggestion.simulation.deltaPct ?? 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{suggestion.simulation.metric === 'survival' ? 'Survival' : 'Playoff'} probability impact: {(suggestion.simulation.deltaPct ?? 0) >= 0 ? '+' : ''}{suggestion.simulation.deltaPct?.toFixed(1)}%</span> : null}
+                    <button key={suggestion.id} type="button" className="af-tp-card" data-tone="violet" onClick={() => applyMultiTeamSuggestion(suggestion)}>
+                      <b>{suggestion.rosterIds.slice(1).map((id) => nameOf(id)).join(' + ')}</b>
+                      <span className="af-tp-card-line">{suggestion.reason}</span>
+                      {suggestion.simulation?.available ? <span className="af-tp-card-line" data-tone={(suggestion.simulation.deltaPct ?? 0) >= 0 ? 'good' : 'bad'}>{suggestion.simulation.metric === 'survival' ? 'Survival' : 'Playoff'} odds {(suggestion.simulation.deltaPct ?? 0) >= 0 ? '+' : ''}{suggestion.simulation.deltaPct?.toFixed(1)}%</span> : null}
                     </button>
                   ))}
                 </div>
-              </div>
+              </section>
             ) : null}
-            <label className="block text-[11px] font-bold uppercase tracking-wide text-[var(--muted)]">
-              Trade partner
-              <select
-                value={partnerRosterId ?? ''}
-                disabled={Boolean(counterTradeId)}
-                onChange={(e) => {
-                  setSelectedSuggestionId(null)
-                  setDirectPartnerLegs([])
-                  setPartnerRosterId(e.target.value || null)
-                  setGetPlayerIds(new Set())
-                }}
-                className="mt-1.5 w-full rounded-xl border border-[var(--line2)] bg-[#0a1220] px-3 py-2 text-[13px] text-[var(--muted)]"
-                data-testid="propose-trade-partner-select"
-              >
-                <option value="">Select a manager…</option>
-                {partnerRosters.map((t) => (
-                  <option key={t.rosterId} value={t.rosterId}>
-                    {t.ownerName ?? 'Manager'} · {t.wins}-{t.losses}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            {!counterTradeId && activeSuggestion?.packages.length ? (
-              <div className="rounded-xl border border-emerald-400/20 bg-emerald-400/[0.04] p-3">
-                <p className="text-[11px] font-bold uppercase tracking-wide text-emerald-200">Recommended packages for this manager</p>
-                <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                  {activeSuggestion.packages.map((proposal, index) => (
+            <section aria-label="Managers">
+              <div className="af-tp-section-head">
+                <h3>{seats === 1 ? 'Pick a manager' : `Pick ${({ 2: 'two', 3: 'three', 4: 'four' } as Record<number, string>)[seats] ?? seats} managers`}</h3>
+                {/*
+                  One action, "Add a team" (2026-12-03: up to five teams, the server's cap). It opens one more seat and
+                  the next manager tapped fills it; hidden at five teams. While a seat is open it reads "Cancel".
+                */}
+                {partnerIds.length < seats && seats > 1 ? (
+                  <button type="button" className="af-tp-link" onClick={cancelAddTeam} data-testid="propose-trade-cancel-team">Cancel</button>
+                ) : canAddTeam ? (
+                  <button type="button" className="af-tp-link" onClick={addTeam} data-testid="propose-trade-add-team">Add a team</button>
+                ) : null}
+              </div>
+              {partnerRosters.length === 0 ? (
+                <p className="af-tp-empty">
+                  {openSeats.length ? 'No other manager has joined yet. Open seats cannot trade; invite managers to fill them.' : 'No other manager can receive an offer yet.'}
+                </p>
+              ) : null}
+              <div className="af-tp-managers">
+                {partnerRosters.map((r) => {
+                  const seat = partnerIds.indexOf(r.rosterId) + 1
+                  return (
                     <button
-                      key={`${activeSuggestion.rosterId}-${index}`}
+                      key={r.rosterId}
                       type="button"
-                      onClick={() => applySuggestion(activeSuggestion.rosterId, proposal)}
-                      className="rounded-lg border border-[var(--line2)] bg-[var(--surface2)] p-2 text-left hover:border-emerald-300/40"
+                      className="af-tp-manager"
+                      aria-pressed={seat > 0}
+                      onClick={() => choosePartner(r.rosterId)}
+                      data-testid={`propose-trade-partner-${r.rosterId}`}
                     >
-                      <span className="block text-[11px] font-semibold text-[var(--text)]">
-                        Send {proposal.send.map((asset) => asset.name).join(' + ')}
+                      {teamBadge(r)}
+                      <span className="af-tp-manager-text">
+                        <b>{r.ownerName ?? 'Manager'}</b>
+                        <small>{predraftTrade ? `${r.picks.length} draft pick${r.picks.length === 1 ? '' : 's'}` : `${r.wins}-${r.losses}${r.ties ? `-${r.ties}` : ''} · ${r.players.length} players`}</small>
                       </span>
-                      <span className="block text-[11px] text-[var(--muted)]">
-                        Receive {proposal.receive.map((asset) => asset.name).join(' + ')}
-                      </span>
+                      <span className="af-tp-tile-check" aria-hidden />
+                    </button>
+                  )
+                })}
+                {openSeats.map((r) => (
+                  <button key={r.rosterId} type="button" className="af-tp-manager" disabled aria-disabled title="No manager yet: an open seat cannot accept a trade" data-testid={`propose-trade-open-seat-${r.rosterId}`}>
+                    {teamBadge(r)}
+                    <span className="af-tp-manager-text">
+                      <b>{nameOf(r.rosterId)}</b>
+                      <small>Open seat · no manager yet</small>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          </>
+        ) : step === 'assets' ? (
+          <>
+            {counterLoading ? <p className="af-tp-empty" role="status">Loading the offer…</p> : null}
+            {!counterTradeId && activeSuggestion?.packages.length ? (
+              <details className="af-tp-ideas">
+                <summary>Chimmy&apos;s package ideas for {partnerRoster ? nameOf(partnerRoster.rosterId) : 'this manager'} · {activeSuggestion.packages.length}</summary>
+                <div className="af-tp-suggest">
+                  {activeSuggestion.packages.map((proposal, index) => (
+                    <button key={`${activeSuggestion.rosterId}-${index}`} type="button" className="af-tp-card" onClick={() => applySuggestion(activeSuggestion.rosterId, proposal)}>
+                      <span className="af-tp-card-line"><b>Send</b> {proposal.send.map((asset) => asset.name).join(' + ')}</span>
+                      <span className="af-tp-card-line"><b>Get</b> {proposal.receive.map((asset) => asset.name).join(' + ')}</span>
                       {/*
                         🛑 THE GRADE, NOT "N% VALUE MATCH" (2026-09-28). `fairness` is the suggester's own
                         value gap; when the package is graded it is not shown, and the reason's clause that
                         quotes it is cut — it could read against the letter beside it.
                       */}
                       <ComposerGradeLine compact grade={proposal.grade} partnerName={partnerRoster?.ownerName} testId="composer-package-grade" />
-                      <span className="mt-1 block text-[11px] text-emerald-100/60">
+                      <span className="af-tp-card-line">
                         {proposal.grade ? reasonWithoutValueGap(proposal.reason) : `${proposal.fairness}% value match · ${proposal.reason}`}
                       </span>
-                      {proposal.acceptanceLikelihood != null ? <span className="mt-1 block text-[11px] text-cyan-200/70">{proposal.acceptanceLikelihood}% learned acceptance likelihood</span> : null}
-                      {proposal.simulation?.available ? <span className={`mt-1 block text-[11px] ${(proposal.simulation.deltaPct ?? 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{proposal.simulation.metric === 'survival' ? 'Survival' : 'Playoff'} probability {proposal.simulation.beforePct?.toFixed(1)}% → {proposal.simulation.afterPct?.toFixed(1)}% ({(proposal.simulation.deltaPct ?? 0) >= 0 ? '+' : ''}{proposal.simulation.deltaPct?.toFixed(1)}%)</span> : proposal.simulation ? <span className="mt-1 block text-[11px] text-amber-200/60">Simulation withheld: {proposal.simulation.reason}</span> : null}
+                      {proposal.simulation?.available ? <span className="af-tp-card-line" data-tone={(proposal.simulation.deltaPct ?? 0) >= 0 ? 'good' : 'bad'}>{proposal.simulation.metric === 'survival' ? 'Survival' : 'Playoff'} odds {proposal.simulation.beforePct?.toFixed(1)}% → {proposal.simulation.afterPct?.toFixed(1)}%</span> : null}
                     </button>
                   ))}
                 </div>
-              </div>
+              </details>
             ) : null}
-
-            <label className="flex items-center gap-2 rounded-xl border border-[var(--line2)] bg-[var(--surface2)] px-3 py-2 text-[12px] font-semibold text-[var(--muted)]">
-              <input type="checkbox" disabled={Boolean(counterTradeId)} checked={multiTeam} onChange={(e) => { setSelectedSuggestionId(null); setDirectPartnerLegs([]); setMultiTeam(e.target.checked); if (!e.target.checked) setSecondPartnerRosterId(null) }} />
-              Add a third team
-            </label>
-            {multiTeam ? (
-              <label className="block text-[11px] font-bold uppercase tracking-wide text-[var(--muted)]">
-                Third manager
-                <select value={secondPartnerRosterId ?? ''} onChange={(e) => { setSelectedSuggestionId(null); setDirectPartnerLegs([]); setSecondPartnerRosterId(e.target.value || null) }} className="mt-1.5 w-full rounded-xl border border-[var(--line2)] bg-[#0a1220] px-3 py-2 text-[13px] text-[var(--muted)]" data-testid="propose-trade-third-team-select">
-                  <option value="">Select another manager…</option>
-                  {partnerRosters.filter((r) => r.rosterId !== partnerRosterId).map((r) => <option key={r.rosterId} value={r.rosterId}>{r.ownerName ?? 'Manager'} · {r.wins}-{r.losses}</option>)}
-                </select>
-              </label>
-            ) : null}
-
-            {error ? <p className="text-[12px] text-rose-300">{error}</p> : null}
-
             {myRoster && partnerRoster ? (
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-[var(--muted)]">You send</p>
-                  <ul className="max-h-64 space-y-1 overflow-y-auto rounded-xl border border-[var(--line2)] bg-[var(--surface2)] p-2">
-                    {myRoster.players.map((p) => (
-                      <li key={p.id}>
-                        <label className="flex items-center gap-2 rounded-lg px-1.5 py-1 hover:bg-[var(--surface2)]">
-                          <input
-                            type="checkbox"
-                            checked={givePlayerIds.has(p.id)}
-                            onChange={() => toggle(givePlayerIds, setGivePlayerIds, p.id)}
-                          />
-                          <PlayerImage sleeperId={p.id} sport={sport ?? 'NFL'} name={p.name} position={p.position ?? undefined} headshotUrl={p.imageUrl} size={26} />
-                          <span className="truncate">{p.name}</span>
-                          {p.position ? <span className="text-[var(--muted)]">{p.position}</span> : null}
-                          {p.team ? <TeamLogo teamAbbr={p.team} sport={sport ?? 'NFL'} size={18} /> : null}
-                        </label>
-                      </li>
-                    ))}
-                  </ul>
-                  {myRoster.picks.length > 0 ? <div className="mt-2 space-y-1 rounded-xl border border-[var(--line2)] p-2">{myRoster.picks.map((p) => <label key={p.pickId} className="flex items-center gap-2 text-[11px]"><input type="checkbox" checked={givePickIds.has(p.pickId)} onChange={() => toggle(givePickIds, setGivePickIds, p.pickId)} /><span>{p.label}</span><span className="ml-auto text-[var(--muted)]">{p.value?.toLocaleString() ?? '—'}</span></label>)}</div> : null}
-                  {myRoster.faabRemaining != null ? <label className="mt-2 flex items-center gap-2 text-[11px] text-[var(--muted)]">FAAB sent<input type="number" min="0" max={myRoster.faabRemaining} value={giveFaab} onChange={(e) => { markCustomChange(); setGiveFaab(e.target.value) }} className="ml-auto w-20 rounded border border-[var(--line2)] bg-[#0a1220] px-2 py-1 text-[var(--text)]" /><span>of ${myRoster.faabRemaining}</span></label> : null}
+              <div className="af-tp-assets">
+                <div className="af-tp-board" data-teams={participants.length}>
+                  {rosterColumn(myRoster)}
+                  {(multiTeam ? chosenPartners : [partnerRoster]).map((r, i) => rosterColumn(r, i))}
                 </div>
-                <div>
-                  <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-[var(--muted)]">You receive</p>
-                  <ul className="max-h-64 space-y-1 overflow-y-auto rounded-xl border border-[var(--line2)] bg-[var(--surface2)] p-2">
-                    {partnerRoster.players.map((p) => (
-                      <li key={p.id}>
-                        <label className="flex items-center gap-2 rounded-lg px-1.5 py-1 hover:bg-[var(--surface2)]">
-                          <input
-                            type="checkbox"
-                            checked={getPlayerIds.has(p.id)}
-                            onChange={() => toggle(getPlayerIds, setGetPlayerIds, p.id)}
-                          />
-                          <PlayerImage sleeperId={p.id} sport={sport ?? 'NFL'} name={p.name} position={p.position ?? undefined} headshotUrl={p.imageUrl} size={26} />
-                          <span className="truncate">{p.name}</span>
-                          {p.position ? <span className="text-[var(--muted)]">{p.position}</span> : null}
-                          {p.team ? <TeamLogo teamAbbr={p.team} sport={sport ?? 'NFL'} size={18} /> : null}
-                        </label>
-                      </li>
-                    ))}
-                  </ul>
-                  {partnerRoster.picks.length > 0 ? <div className="mt-2 space-y-1 rounded-xl border border-[var(--line2)] p-2">{partnerRoster.picks.map((p) => <label key={p.pickId} className="flex items-center gap-2 text-[11px]"><input type="checkbox" checked={getPickIds.has(p.pickId)} onChange={() => toggle(getPickIds, setGetPickIds, p.pickId)} /><span>{p.label}</span><span className="ml-auto text-[var(--muted)]">{p.value?.toLocaleString() ?? '—'}</span></label>)}</div> : null}
-                  {partnerRoster.faabRemaining != null ? <label className="mt-2 flex items-center gap-2 text-[11px] text-[var(--muted)]">FAAB received<input type="number" min="0" max={partnerRoster.faabRemaining} value={getFaab} onChange={(e) => { markCustomChange(); setGetFaab(e.target.value) }} className="ml-auto w-20 rounded border border-[var(--line2)] bg-[#0a1220] px-2 py-1 text-[var(--text)]" /><span>of ${partnerRoster.faabRemaining}</span></label> : null}
-                </div>
+                <aside className="af-tp-aside" aria-label="Trade summary">
+                  <h3>Trade summary</h3>
+                  {multiTeam ? <p className="af-tp-hint">Tap your player again to send him to the next team.</p> : null}
+                  {summary(true)}
+                </aside>
               </div>
             ) : partnerRosterId ? (
-              <p className="text-[var(--muted)]">This manager has no tradeable roster yet.</p>
-            ) : null}
-
-            {multiTeam && myRoster && secondPartnerRoster ? (
-              <div className="rounded-2xl border border-violet-400/25 bg-violet-400/[0.04] p-3">
-                <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-violet-200">Third-team leg · {secondPartnerRoster.ownerName ?? 'Manager'}</p>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <p className="mb-1 text-[11px] font-bold uppercase text-[var(--muted)]">You send to them</p>
-                    <div className="max-h-48 space-y-1 overflow-y-auto rounded-xl border border-[var(--line2)] p-2">
-                      {myRoster.players.map((p) => <label key={p.id} className="flex items-center gap-2 text-[11px]"><input type="checkbox" checked={secondGivePlayerIds.has(p.id)} disabled={givePlayerIds.has(p.id)} onChange={() => toggle(secondGivePlayerIds, setSecondGivePlayerIds, p.id)} /><span className="truncate">{p.name}</span><span className="ml-auto text-[var(--muted)]">{p.position}</span></label>)}
-                      {myRoster.picks.map((p) => <label key={p.pickId} className="flex items-center gap-2 text-[11px]"><input type="checkbox" checked={secondGivePickIds.has(p.pickId)} disabled={givePickIds.has(p.pickId)} onChange={() => toggle(secondGivePickIds, setSecondGivePickIds, p.pickId)} /><span>{p.label}</span></label>)}
-                    </div>
-                    {myRoster.faabRemaining != null ? <label className="mt-2 flex items-center gap-2 text-[11px] text-[var(--muted)]">FAAB<input type="number" min="0" max={Math.max(0, myRoster.faabRemaining - Number(giveFaab || 0))} value={secondGiveFaab} onChange={(e) => { markCustomChange(); setSecondGiveFaab(e.target.value) }} className="ml-auto w-20 rounded border border-[var(--line2)] bg-[#0a1220] px-2 py-1 text-[var(--text)]" /></label> : null}
-                  </div>
-                  <div>
-                    <p className="mb-1 text-[11px] font-bold uppercase text-[var(--muted)]">You receive from them</p>
-                    <div className="max-h-48 space-y-1 overflow-y-auto rounded-xl border border-[var(--line2)] p-2">
-                      {secondPartnerRoster.players.map((p) => <label key={p.id} className="flex items-center gap-2 text-[11px]"><input type="checkbox" checked={secondGetPlayerIds.has(p.id)} onChange={() => toggle(secondGetPlayerIds, setSecondGetPlayerIds, p.id)} /><span className="truncate">{p.name}</span><span className="ml-auto text-[var(--muted)]">{p.position}</span></label>)}
-                      {secondPartnerRoster.picks.map((p) => <label key={p.pickId} className="flex items-center gap-2 text-[11px]"><input type="checkbox" checked={secondGetPickIds.has(p.pickId)} onChange={() => toggle(secondGetPickIds, setSecondGetPickIds, p.pickId)} /><span>{p.label}</span></label>)}
-                    </div>
-                    {secondPartnerRoster.faabRemaining != null ? <label className="mt-2 flex items-center gap-2 text-[11px] text-[var(--muted)]">FAAB<input type="number" min="0" max={secondPartnerRoster.faabRemaining} value={secondGetFaab} onChange={(e) => { markCustomChange(); setSecondGetFaab(e.target.value) }} className="ml-auto w-20 rounded border border-[var(--line2)] bg-[#0a1220] px-2 py-1 text-[var(--text)]" /></label> : null}
-                  </div>
-                </div>
-                <p className="mt-2 text-[11px] text-violet-100/55">Every participating manager must accept before league review or processing begins.</p>
-                {directPartnerLegs.length > 0 ? (
-                  <div className="mt-2 rounded-xl border border-violet-300/15 bg-[var(--surface2)] p-2 text-[11px] text-violet-100/70">
-                    {directPartnerLegs.map((leg) => {
-                      const from = rosters?.find((roster) => roster.rosterId === leg.fromRosterId)?.ownerName ?? 'Manager'
-                      const to = rosters?.find((roster) => roster.rosterId === leg.toRosterId)?.ownerName ?? 'Manager'
-                      return <p key={`${leg.fromRosterId}:${leg.toRosterId}:${leg.asset.id}`}>{from} sends {leg.asset.name} to {to}</p>
-                    })}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-
-            {/* THE grade for the deal as composed, before it is sent (2026-09-28). */}
-            {myRoster && partnerRoster && firstHasAssets ? (
-              <div className="rounded-xl border border-[var(--line2)] bg-[var(--surface2)] px-3 py-2" data-testid="composer-deal-grade-box">
-                <p className="text-[11px] font-bold uppercase tracking-wide text-[var(--muted)]">League grade for this offer</p>
-                {multiTeam ? (
-                  <span className="mt-1 block text-[11px] text-[var(--muted)]">Three-team trades aren&apos;t graded.</span>
-                ) : composedGradeLoading && !composedGrade ? (
-                  <span className="mt-1 block text-[11px] text-[var(--muted)]">Grading…</span>
-                ) : (
-                  <ComposerGradeLine grade={composedGrade} partnerName={partnerRoster.ownerName} testId="composer-deal-grade" />
-                )}
-              </div>
-            ) : null}
-
-            {/* Review (owner's page review #9): what each team receives and sends, how long the offer
-                stays open, and whether it lands in the managers' DM. */}
-            {myRoster && partnerRoster && firstHasAssets ? (() => {
-              const participants = [myRoster, partnerRoster, ...(multiTeam && secondPartnerRoster ? [secondPartnerRoster] : [])]
-              const nameOf = (id: string) => (id === myRoster.rosterId ? 'You' : rosters?.find((r) => r.rosterId === id)?.ownerName ?? 'Manager')
-              const legs: Array<{ from: string; to: string; label: string; pos: string | null }> = []
-              const addLegs = (from: typeof myRoster, to: typeof myRoster, players: ReadonlySet<string>, picks: ReadonlySet<string>, faab: string) => {
-                for (const id of players) {
-                  const p = from.players.find((x) => x.id === id)
-                  legs.push({ from: from.rosterId, to: to.rosterId, label: p?.name ?? id, pos: p?.position ?? null })
-                }
-                for (const id of picks) legs.push({ from: from.rosterId, to: to.rosterId, label: from.picks.find((x) => x.pickId === id)?.label ?? id, pos: 'PICK' })
-                const amount = Math.floor(Number(faab))
-                if (amount > 0) legs.push({ from: from.rosterId, to: to.rosterId, label: `$${amount} FAAB`, pos: 'FAAB' })
-              }
-              addLegs(myRoster, partnerRoster, givePlayerIds, givePickIds, giveFaab)
-              addLegs(partnerRoster, myRoster, getPlayerIds, getPickIds, getFaab)
-              if (multiTeam && secondPartnerRoster) {
-                addLegs(myRoster, secondPartnerRoster, secondGivePlayerIds, secondGivePickIds, secondGiveFaab)
-                addLegs(secondPartnerRoster, myRoster, secondGetPlayerIds, secondGetPickIds, secondGetFaab)
-              }
-              for (const leg of directPartnerLegs) legs.push({ from: leg.fromRosterId, to: leg.toRosterId, label: leg.asset.name, pos: leg.asset.position ?? null })
-              return (
-                <div className="flex flex-col gap-3 rounded-xl border border-[var(--line2)] bg-[var(--surface2)] p-3" data-testid="propose-trade-review">
-                  <p className="text-[12px] font-bold uppercase tracking-wide text-[var(--muted)]">
-                    Review trade offer · {participants.length === 3 ? '3-way trade: ' : ''}{participants.map((r) => nameOf(r.rosterId)).join(' · ')}
-                  </p>
-                  <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
-                    {participants.map((r) => (
-                      <div key={r.rosterId} className="rounded-lg border border-[var(--line2)] bg-[var(--surface)] p-2.5" data-testid="propose-trade-review-team">
-                        <p className="text-[13px] font-bold text-[var(--text)]">{nameOf(r.rosterId)}</p>
-                        <div className="mt-1.5 grid grid-cols-2 gap-2 text-[12px]">
-                          <div className="min-w-0">
-                            <p className="text-[11px] font-extrabold tracking-wider text-emerald-300">RECEIVES</p>
-                            {legs.filter((l) => l.to === r.rosterId).map((l, i) => <p key={i} className="truncate text-[var(--text)]">{l.label}<span className="block text-[11px] text-[var(--muted)]">from {nameOf(l.from)}</span></p>)}
-                            {legs.every((l) => l.to !== r.rosterId) ? <p className="text-[var(--muted)]">—</p> : null}
-                          </div>
-                          <div className="min-w-0">
-                            <p className="text-[11px] font-extrabold tracking-wider text-rose-300">SENDS</p>
-                            {legs.filter((l) => l.from === r.rosterId).map((l, i) => <p key={i} className="truncate text-[var(--text)]">{l.label}<span className="block text-[11px] text-[var(--muted)]">to {nameOf(l.to)}</span></p>)}
-                            {legs.every((l) => l.from !== r.rosterId) ? <p className="text-[var(--muted)]">—</p> : null}
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <label className="flex items-center gap-2 text-[13px] font-semibold text-[var(--text)]">
-                      Offer expires in
-                      <select
-                        value={expiresInHours}
-                        onChange={(e) => setExpiresInHours(Number(e.target.value))}
-                        className="min-h-[36px] rounded-lg border border-[var(--line2)] bg-[var(--surface)] px-2 text-[13px] text-[var(--text)]"
-                        data-testid="propose-trade-expiry"
-                      >
-                        {TRADE_EXPIRY_OPTIONS.map((o) => <option key={o.hours} value={o.hours}>{o.label}</option>)}
-                      </select>
-                    </label>
-                    <label className="flex items-center gap-2 text-[13px] font-semibold text-[var(--text)]">
-                      <input
-                        type="checkbox"
-                        role="switch"
-                        checked={sendDirectMessage}
-                        onChange={(e) => setSendDirectMessage(e.target.checked)}
-                        className="h-4 w-4 accent-[var(--accent)]"
-                        data-testid="propose-trade-send-dm"
-                      />
-                      Send a direct message
-                    </label>
-                  </div>
-                  <p className="text-[11px] text-[var(--muted)]">
-                    Every team must send or receive at least one asset.{multiTeam ? ' Direct messages go to two-team offers only.' : ''}
-                  </p>
-                </div>
-              )
-            })() : null}
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="rounded-lg border border-[var(--line2)] px-3 py-2 text-[12px] font-semibold text-[var(--muted)]"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleSubmit()}
-                disabled={!canSubmit}
-                className="rounded-lg bg-[var(--accent)] px-3 py-2 text-[12px] font-semibold text-[var(--bg)] disabled:opacity-50"
-                data-testid="propose-trade-submit"
-              >
-                {submitting ? 'Saving…' : counterTradeId ? 'Send counteroffer' : submitLabel}
-              </button>
-            </div>
+              <p className="af-tp-empty">This manager has no tradeable roster yet.</p>
+            ) : (
+              <p className="af-tp-empty">Pick a manager first.</p>
+            )}
           </>
+        ) : (
+          <div className="af-tp-review" data-testid="propose-trade-review">
+            <label className="af-tp-row">
+              <span>Trade expires in</span>
+              <select value={expiresInHours} onChange={(e) => setExpiresInHours(Number(e.target.value))} data-testid="propose-trade-expiry">
+                {TRADE_EXPIRY_OPTIONS.map((o) => <option key={o.hours} value={o.hours}>{o.label}</option>)}
+              </select>
+            </label>
+            {summary(false)}
+            {/* THE grade for the deal as composed, before it is sent (2026-09-28). */}
+            <div className="af-tp-grade" data-testid="composer-deal-grade-box">
+              <p className="af-tp-sum-label">How this trade grades</p>
+              {multiTeam ? (
+                composedGradeLoading && !composedMulti ? (
+                  <span className="af-tp-hint">Grading…</span>
+                ) : (
+                  <ComposerMultiGrade grade={composedMulti} viewerRosterId={myRoster?.rosterId ?? null} nameOf={(id) => rosters?.find((r) => r.rosterId === id)?.ownerName ?? 'Team'} />
+                )
+              ) : composedGradeLoading && !composedGrade ? (
+                <span className="af-tp-hint">Grading…</span>
+              ) : (
+                <ComposerGradeLine grade={composedGrade} partnerName={partnerRoster?.ownerName} testId="composer-deal-grade" />
+              )}
+            </div>
+            <label className="af-tp-row">
+              <span>Send direct message</span>
+              <input
+                type="checkbox"
+                role="switch"
+                className="af-tp-toggle"
+                checked={sendDirectMessage}
+                onChange={(e) => setSendDirectMessage(e.target.checked)}
+                data-testid="propose-trade-send-dm"
+              />
+            </label>
+            {multiTeam ? <p className="af-tp-hint">Every manager must accept before the league reviews it. Direct messages go to two-team offers only.</p> : null}
+          </div>
         )}
       </div>
     </AppModal>
   )
+}
+
+/** One asset moving between two teams, as the summary draws it. `remove` is null for a leg the viewer is not party to. */
+type TradeLeg = {
+  key: string
+  from: string
+  to: string
+  kind: 'player' | 'pick' | 'faab'
+  label: string
+  position: string | null
+  team: string | null
+  headshotUrl: string | null
+  remove: (() => void) | null
 }

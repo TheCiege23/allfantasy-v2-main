@@ -195,3 +195,20 @@ describe('autoplay for members (2026-11-17)', () => {
     expect(draftPlaylistOptOutKey('L1')).not.toBe(draftPlaylistOptOutKey('L2'))
   })
 })
+
+describe('a member’s own draft music (My Settings, 2026-11-28)', () => {
+  it('reads the three choices and falls back to the commissioner’s playlist for anything unknown', async () => {
+    const { readDraftMusicPref, writeDraftMusicPref, draftMusicPrefKey, ownDraftMusicPlayKey } = await import('@/lib/draft-room/draftPlaylist')
+    expect(readDraftMusicPref(null)).toEqual({ mode: 'commish' })
+    expect(readDraftMusicPref('off')).toEqual({ mode: 'off' })
+    expect(readDraftMusicPref('station:game-day')).toEqual({ mode: 'station', stationId: 'game-day' })
+    expect(readDraftMusicPref('station:not-a-station')).toEqual({ mode: 'commish' })
+    expect(readDraftMusicPref('https://evil.example')).toEqual({ mode: 'commish' })
+    expect(writeDraftMusicPref({ mode: 'commish' })).toBeNull()
+    expect(writeDraftMusicPref({ mode: 'off' })).toBe('off')
+    expect(writeDraftMusicPref({ mode: 'station', stationId: 'game-day' })).toBe('station:game-day')
+    expect(draftMusicPrefKey('L1')).toBe('af.draftMusic.pref.L1')
+    // Its own player key, so a playlist change (which only follows draft-playlist:*) never touches it.
+    expect(ownDraftMusicPlayKey('game-day').startsWith('draft-playlist:')).toBe(false)
+  })
+})

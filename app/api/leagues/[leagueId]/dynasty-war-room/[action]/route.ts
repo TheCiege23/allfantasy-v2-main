@@ -157,7 +157,8 @@ export async function POST(
       return NextResponse.json({ tradeFinder: findDynastyTradeTargets(context, rosterId) })
 
     case 'ask': {
-      const gate = await requireEntitlement('war_room_draft_strategy')
+      // Dynasty AI (AF Pro, AF Legacy, AF Supreme), not the draft-strategy key it borrowed (owner, 2026-11-30).
+      const gate = await requireEntitlement('dynasty_ai')
       if (gate instanceof Response) return gate
 
       const question = String(body.question ?? '').trim()

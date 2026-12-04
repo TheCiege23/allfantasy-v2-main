@@ -16,18 +16,28 @@ import { NFL_ROSTER_TEMPLATES, type RosterSlotDef } from '@/lib/nfl-roster/NflRo
 import { NBA_ROSTER_TEMPLATES, NBA_SLOT_MAP } from '@/lib/nba-roster/NbaRosterTemplates'
 import { MLB_ROSTER_TEMPLATES, MLB_SLOT_MAP } from '@/lib/mlb-roster/MlbRosterTemplates'
 import { NHL_ROSTER_TEMPLATES, NHL_SLOT_MAP } from '@/lib/nhl-roster/NhlRosterTemplates'
+import { NCAAB_ROSTER_TEMPLATES, NCAAB_SLOT_MAP } from '@/lib/ncaab-roster/NcaabRosterTemplates'
+import { SOCCER_ROSTER_TEMPLATES, SOCCER_SLOT_MAP } from '@/lib/soccer-roster/SoccerRosterTemplates'
+import { soccerPoolPosition } from '@/lib/draft-room/draftPoolPositionGroups'
 
-type CatalogSport = 'NBA' | 'MLB' | 'NHL'
+/**
+ * NCAAB and SOCCER joined 2026-11-30 (owner: "War Room logic for NCAAF, NCAAB, Soccer"). Before, they fell to the NFL
+ * path: an NCAAB or soccer roster's G/F/C or GK/DEF/MID/FWD starters read as RB/WR/TE needs and the free-agent pool
+ * dropped every one of their players. NCAAF stays on the football path, whose positions are its own.
+ */
+type CatalogSport = 'NBA' | 'MLB' | 'NHL' | 'NCAAB' | 'SOCCER'
 
 /** Upper-cased sport when it is one of the non-NFL sports this module models, else null. */
 export function catalogSport(sport: string | null | undefined): CatalogSport | null {
   const s = String(sport ?? '').trim().toUpperCase()
-  return s === 'NBA' || s === 'MLB' || s === 'NHL' ? s : null
+  return s === 'NBA' || s === 'MLB' || s === 'NHL' || s === 'NCAAB' || s === 'SOCCER' ? s : null
 }
 
 function slotMapFor(sport: CatalogSport): Map<string, RosterSlotDef> {
   if (sport === 'NBA') return NBA_SLOT_MAP
   if (sport === 'MLB') return MLB_SLOT_MAP
+  if (sport === 'NCAAB') return NCAAB_SLOT_MAP
+  if (sport === 'SOCCER') return SOCCER_SLOT_MAP
   return NHL_SLOT_MAP
 }
 
@@ -39,6 +49,8 @@ const EXTRA_POSITION_TOKENS: Record<CatalogSport, string[]> = {
   NBA: ['G', 'F', 'GF', 'FC'],
   MLB: ['P', 'DH', 'UT', 'UTIL', 'IF', 'TWP'],
   NHL: ['F', 'W', 'G', 'D'],
+  NCAAB: ['G', 'F', 'C', 'GF', 'FC'],
+  SOCCER: ['GK', 'GKP', 'DEF', 'MID', 'FWD', 'D', 'M', 'F'],
 }
 
 /**
@@ -55,6 +67,19 @@ export function fantasyPositionsForSport(sport: string | null | undefined): Set<
     for (const p of def.eligiblePositions) set.add(p.toUpperCase())
   }
   return set
+}
+
+/**
+ * The position the War Room's engines read. Soccer's feeds spell positions out ("Defender", "Goalkeeper") where the
+ * slot catalog says DEF/MID/FWD/GK, and the lineup engine matches a slot by exact position — so soccer is folded
+ * onto the catalog's words (the draft room's own fold, `soccerPoolPosition`, with its GKP read as the catalog's GK).
+ * Every other sport is returned as given, upper-cased.
+ */
+export function warRoomPosition(sport: string | null | undefined, position: string | null | undefined): string {
+  const raw = String(position ?? '').trim().toUpperCase()
+  if (catalogSport(sport) !== 'SOCCER' || !raw) return raw
+  const folded = soccerPoolPosition(raw)
+  return folded === 'GKP' ? 'GK' : folded
 }
 
 /** True when any token of a (possibly multi-eligible, e.g. "PG/SG", "SP,RP", "C-LW") position is in `set`. */
@@ -160,7 +185,11 @@ export function dynastyAdpCutoff(sport: string | null | undefined): number {
       ? dynastyTemplateSize(NBA_ROSTER_TEMPLATES)
       : s === 'MLB'
         ? dynastyTemplateSize(MLB_ROSTER_TEMPLATES)
-        : dynastyTemplateSize(NHL_ROSTER_TEMPLATES)
+        : s === 'NCAAB'
+          ? dynastyTemplateSize(NCAAB_ROSTER_TEMPLATES)
+          : s === 'SOCCER'
+            ? dynastyTemplateSize(SOCCER_ROSTER_TEMPLATES)
+            : dynastyTemplateSize(NHL_ROSTER_TEMPLATES)
   if (!(nfl > 0) || !(own > 0)) return NFL_DYNASTY_ADP_CUTOFF
   return Math.max(NFL_DYNASTY_ADP_CUTOFF, Math.round((NFL_DYNASTY_ADP_CUTOFF * own) / nfl))
 }

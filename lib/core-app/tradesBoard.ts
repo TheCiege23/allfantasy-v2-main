@@ -20,7 +20,7 @@ import { hasIdpScoring } from './scoringNotes'
 import { extractScoringSettings } from '@/lib/projections/leagueScoring'
 import { readCanonicalDefenderBoard } from '@/lib/values/canonicalDefenderBoardCache'
 import { currentSeasonOf } from './todayStrip'
-import { leagueArtUrl } from './leagueArt'
+import { leagueImageUrl } from './leagueArt'
 import { leagueDisplayName } from './leagueHome'
 import { completedTradeGraderFor, gradeArchivedTrade } from '@/lib/decision-os/trade/completedTradeGrade'
 import { oneGradeBreakdown } from '@/lib/decision-os/trade/tradeGradeBreakdown'
@@ -85,6 +85,11 @@ export type { TradeAsset }
 
 export type BoardTrade = {
   transactionId: string
+  /**
+   * The trade's sport (upper-case), so the board draws each player's crest and opens his card from
+   * that sport's pool. Optional for older payloads: absent reads as NFL, as the board always assumed.
+   */
+  sport?: string
   season: number | null
   week: number | null
   at: string | null
@@ -429,6 +434,10 @@ export async function getTradesBoard(
             platform: true,
             settings: true,
             leagueType: true,
+            /* For the crest a league with no artwork shows — see `leagueImageUrl`. */
+            sport: true,
+            leagueVariant: true,
+            isDynasty: true,
             platformLeagueId: true,
             logoUrl: true,
             avatarUrl: true,
@@ -1048,6 +1057,7 @@ export async function getTradesBoard(
 
     const card: BoardTrade = {
       transactionId: t.transactionId,
+      sport: tradeSport(t),
       season: t.season ?? null,
       week: t.week ?? null,
       at: t.tradeDate ? t.tradeDate.toISOString() : null,
@@ -1120,11 +1130,7 @@ export async function getTradesBoard(
       leagueId: l.id,
       leagueName: leagueDisplayName(l.name),
       platform: String(l.platform ?? 'manual').toLowerCase(),
-      logoUrl: leagueArtUrl({
-        logoUrl: l.logoUrl,
-        avatarUrl: l.avatarUrl,
-        platform: l.platform,
-      }),
+      logoUrl: leagueImageUrl(l),
       deadlineWeek: d.week,
       noDeadline: d.none,
       weeksLeft,
@@ -1159,7 +1165,7 @@ export async function getTradesBoard(
       leagueName: l ? leagueDisplayName(l.name) : 'League',
       platform: String(l?.platform ?? 'native').toLowerCase(),
       logoUrl: l
-        ? leagueArtUrl({ logoUrl: l.logoUrl, avatarUrl: l.avatarUrl, platform: l.platform })
+        ? leagueImageUrl(l)
         : null,
       status: p.status,
       expiresAt: p.expiresAt ? p.expiresAt.toISOString() : null,

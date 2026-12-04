@@ -184,8 +184,8 @@ describe('never a second draft', () => {
 })
 
 describe('guards', () => {
-  it('auto-open is off for a free league unless the commissioner turned it on', async () => {
-    m.seasonFindMany.mockResolvedValue([shell('NFL', 2027, '2027-01-12T05:00:00Z', {})])
+  it('auto-open is off for a league whose commissioner switched it off', async () => {
+    m.seasonFindMany.mockResolvedValue([shell('NFL', 2027, '2027-01-12T05:00:00Z', { [ROOKIE_DRAFT_CALENDAR_SETTINGS_KEY]: { autoOpen: false } })])
     expect(await run('2027-05-02T12:00:00Z')).toEqual([expect.objectContaining({ action: 'held', detail: 'AUTO_OPEN_OFF' })])
     expect(m.createNext).not.toHaveBeenCalled()
   })
@@ -244,10 +244,16 @@ describe('AF Commissioner opens the rookie draft by default', () => {
     expect(m.createNext).not.toHaveBeenCalled()
   })
 
-  it('a free league with no switch set stays off', async () => {
+  it('a free league with no switch set opens too (owner, 2026-12-02)', async () => {
     m.seasonFindMany.mockResolvedValue([shell('NFL', 2027, '2027-01-12T05:00:00Z', {})])
-    expect((await run('2027-05-01T12:00:00Z'))[0].detail).toBe('AUTO_OPEN_OFF')
-    expect(m.dispatch).not.toHaveBeenCalled()
+    expect((await run('2027-05-01T12:00:00Z'))[0]).toMatchObject({ action: 'opened' })
+    expect(m.createNext).toHaveBeenCalledTimes(1)
+  })
+
+  it('…but not one whose offseason was already under way when that default shipped', async () => {
+    m.seasonFindMany.mockResolvedValue([shell('MLB', 2027, '2026-11-20T05:00:00Z', {})])
+    expect((await run('2026-12-05T12:00:00Z'))[0].detail).toBe('AUTO_OPEN_OFF')
+    expect(m.createNext).not.toHaveBeenCalled()
   })
 
   describe('an offseason already under way when the default shipped', () => {

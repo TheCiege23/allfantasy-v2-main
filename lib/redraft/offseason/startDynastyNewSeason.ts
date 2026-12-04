@@ -17,7 +17,9 @@
  *
  * 🛑 NONE OF THEM ACTIVATES WHILE A DRAFT IS OPEN. A rookie draft that exists but is not finished
  * (`pre_draft` through `paused`) would otherwise have its picks land on a season already being
- * scored. That draft must be run or removed first.
+ * scored. That draft must be run or removed first — and once the sport's week 1 has arrived the week
+ * roller runs it itself (finishRookieDraftAtKickoff.ts), so an open draft holds a season up to
+ * kickoff and never past it.
  *
  * ⚠ ONLY A SEASON THAT FOLLOWS A COMPLETED ONE. A dynasty league's FIRST season is built by its
  * startup draft; nothing here may start a season that has no carried rosters to play with.
@@ -31,6 +33,8 @@ import { prisma } from '@/lib/prisma'
 import { seasonSetupBlocked } from '@/lib/tournament/seasonNativeContract'
 import { OPEN_DRAFT_SESSION_STATUSES, CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { ensureNextRedraftSeasonShell } from './ensureNextRedraftSeasonShell'
+import { createRookieDraftForTradedPicksAtKickoff } from './kickoffRookieDraftGuard'
+import { finishOpenRookieDraftAtKickoff, warnOpenRookieDraftBeforeKickoff } from './finishRookieDraftAtKickoff'
 import { carryDynastyRostersForward, isDynastyFamilyLeague } from './carryDynastyRosters'
 import {
   afterDynastyNewSeasonActivated,
@@ -337,10 +341,13 @@ export type KickoffActivationOutcome = {
  *
  * The rule, chosen to be the safest one that cannot leave a season stranded:
  *   - the sport's week 1 has begun (the same resolver the roller advances on says not preseason);
- *   - no draft is open — an unfinished rookie draft always holds the season;
+ *   - no draft is open — an unfinished rookie draft holds the season until week 1, when it is finished
+ *     by Auto-pick (a draft created in the last two days, or one being picked in, is given time first);
  *   - the season follows a completed one in a native dynasty-family league.
  * A finished rookie draft activates through its own path; otherwise the season starts with the
- * carried rosters, exactly as if the commissioner had skipped the draft.
+ * carried rosters, exactly as if the commissioner had skipped the draft — unless a team holds a traded
+ * pick for this year's rookie draft, which only a draft can honour: then the draft is created now and
+ * holds the season like any open draft (kickoffRookieDraftGuard.ts, once per season).
  */
 export async function activateDynastyNewSeasonsAtKickoff(options: {
   now: Date
@@ -348,7 +355,13 @@ export async function activateDynastyNewSeasonsAtKickoff(options: {
   actorUserId: string
   resolveWeek: (seasonId: string) => Promise<{ ok: boolean; phase?: string; reason?: string }>
   nativePlatforms: readonly string[]
+  /** Finishes a rookie draft still open at week 1. Injected for tests. */
+  finishOpenRookieDraft?: typeof finishOpenRookieDraftAtKickoff
+  /** Tells the commissioner, before week 1, that an open draft will be finished. Injected for tests. */
+  warnOpenRookieDraft?: typeof warnOpenRookieDraftBeforeKickoff
 }): Promise<KickoffActivationOutcome[]> {
+  const finishOpenDraft = options.finishOpenRookieDraft ?? finishOpenRookieDraftAtKickoff
+  const warnBeforeKickoff = options.warnOpenRookieDraft ?? warnOpenRookieDraftBeforeKickoff
   const candidates = await prisma.redraftSeason.findMany({
     where: {
       status: 'setup',
@@ -390,7 +403,24 @@ export async function activateDynastyNewSeasonsAtKickoff(options: {
       }
       const draft = await rookieDraftState(c.leagueId, c)
       if (draft === 'open') {
-        held('ROOKIE_DRAFT_IN_PROGRESS')
+        // An open draft holds the season up to week 1 and never past it (finishRookieDraftAtKickoff.ts).
+        const kickoff = await options.resolveWeek(c.id)
+        if (!kickoff.ok || kickoff.phase === 'preseason') {
+          if (kickoff.ok) {
+            await warnBeforeKickoff({ leagueId: c.leagueId, season: c, now: options.now }).catch((error) => {
+              console.warn('[dynasty-kickoff] open-draft warning failed', { leagueId: c.leagueId, error: String(error) })
+            })
+          }
+          held('ROOKIE_DRAFT_IN_PROGRESS')
+          continue
+        }
+        const finished = await finishOpenDraft({ leagueId: c.leagueId, season: c, now: options.now })
+        if (!finished.completed) {
+          held(finished.detail)
+          continue
+        }
+        await syncCompletedDraftToRedraftSeason(c.leagueId)
+        outcomes.push({ seasonId: c.id, leagueId: c.leagueId, action: 'activated', detail: 'rookie_draft_autopicked' })
         continue
       }
       const week = await options.resolveWeek(c.id)
@@ -405,6 +435,17 @@ export async function activateDynastyNewSeasonsAtKickoff(options: {
       if (draft === 'complete') {
         await syncCompletedDraftToRedraftSeason(c.leagueId)
         outcomes.push({ seasonId: c.id, leagueId: c.leagueId, action: 'activated', detail: 'rookie_draft' })
+        continue
+      }
+      // A traded pick for this year has to go through a rookie draft, or it is lost (kickoffRookieDraftGuard.ts).
+      // A failure here never holds the season: it starts as it always did.
+      const guard = await createRookieDraftForTradedPicksAtKickoff({ leagueId: c.leagueId, season: c, actorUserId: options.actorUserId, now: options.now })
+        .catch((error) => {
+          console.warn('[dynasty-kickoff] traded-pick draft guard failed', { leagueId: c.leagueId, error: String(error) })
+          return { action: 'failed' as const, code: 'error' }
+        })
+      if (guard.action === 'created') {
+        held('ROOKIE_DRAFT_CREATED_FOR_TRADED_PICKS')
         continue
       }
       const done = await activateDynastySeasonWithoutDraft({

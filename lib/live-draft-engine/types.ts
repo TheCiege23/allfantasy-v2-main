@@ -43,12 +43,18 @@ export interface DraftSessionSnapshot {
   rounds: number
   teamCount: number
   thirdRoundReversal: boolean
+  /** Reversal at any round (step 4b); null = `thirdRoundReversal` decides (3 when true). */
+  reversalRound: number | null
   /** Slice 1 — typed draft session flags surfaced to client for read-consistency.
    * Behavior wiring lands in later slices (6 trades, 8 custom rankings). */
   onClockTradeTimerBehavior: 'inherit_remaining' | 'reset_timer'
   inDraftPlayerTradesEnabled: boolean
   customRankingsEnabled: boolean
+  /** Seconds on the clock for the CURRENT pick: the base clock, or the round's clock when a timer rule applies. */
   timerSeconds: number | null
+  /** The clock by round (step 4b): the base clock every round starts from, and the rules that change it. */
+  baseTimerSeconds?: number | null
+  timerRules?: Array<{ fromRound: number; seconds: number }>
   timerEndAt: string | null
   pausedRemainingSeconds: number | null
   slotOrder: SlotOrderEntry[]
@@ -70,6 +76,8 @@ export interface DraftSessionSnapshot {
   keeper?: KeeperSessionSnapshot
   /** Devy draft: which rounds are devy-only. */
   devy?: DevySessionSnapshot
+  /** Startup taxi rounds: taxi-eligible (rookie) picks only, placed on the taxi squad (lib/taxi/startupTaxiRounds.ts). */
+  taxiRounds?: number[]
   /** C2C draft: college vs pro rounds. */
   c2c?: C2CSessionSnapshot
   /** rookie | startup | supplemental | dispersal | standard — from draft session. */
@@ -146,8 +154,17 @@ export interface DevySessionSnapshot {
 
 export interface KeeperSessionSnapshot {
   config: { maxKeepers: number; deadline?: string | null; maxKeepersPerPosition?: Record<string, number> }
-  selections: Array<{ rosterId: string; roundCost: number; playerName: string; position: string; team: string | null; playerId: string | null; commissionerOverride?: boolean }>
-  locks: Array<{ round: number; slot: number; overall: number; rosterId: string; displayName: string | null; playerName: string; position: string; team: string | null; playerId: string | null; isKeeper: true }>
+  selections: Array<{ rosterId: string; roundCost: number; playerName: string; position: string; team: string | null; playerId: string | null; commissionerOverride?: boolean; placementNote?: string; autoPlaced?: true; pickSlot?: number }>
+  locks: Array<{ round: number; slot: number; overall: number; rosterId: string; displayName: string | null; playerName: string; position: string; team: string | null; playerId: string | null; isKeeper: true; placementNote?: string }>
+  /** Set when AF placed the locked keepers (lib/keeper/keeperAutoBoard.ts): when, and who it could not place. */
+  autoPlacement?: KeeperAutoPlacementSummary
+}
+
+export interface KeeperAutoPlacementSummary {
+  at: string
+  placed: number
+  moved: number
+  flagged: Array<{ rosterId: string; playerId: string | null; playerName: string; costRound: number; message: string }>
 }
 
 export interface DraftPickSnapshot {
@@ -294,4 +311,6 @@ export interface AuctionSessionSnapshot {
   minBidIncrement: number
   /** Nomination order (same as slotOrder for auction). */
   nominationOrder: SlotOrderEntry[]
+  /** Roster spots each team's auction keepers fill (they hold no pick). Absent: none. */
+  keeperSpots?: Record<string, number>
 }

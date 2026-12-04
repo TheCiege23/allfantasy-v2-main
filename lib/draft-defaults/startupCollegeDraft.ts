@@ -161,6 +161,7 @@ type SessionRow = {
   slotOrder: unknown
   timerSeconds: number | null
   thirdRoundReversal: boolean
+  reversalRound?: number | null
   sportType: string | null
   cpuAutoPick: boolean
   aiAutoPick: boolean
@@ -206,7 +207,7 @@ export async function openStartupCollegeDraftInTransaction(tx: Tx, leagueId: str
       slotOrder: completed.slotOrder ?? [],
       sportType: completed.sportType,
       sessionKind: 'live',
-      thirdRoundReversal: completed.thirdRoundReversal,
+      thirdRoundReversal: completed.thirdRoundReversal, reversalRound: completed?.reversalRound ?? null,
       cpuAutoPick: completed.cpuAutoPick,
       aiAutoPick: completed.aiAutoPick,
       draftModeLabel: STARTUP_COLLEGE_DRAFT_LABEL,

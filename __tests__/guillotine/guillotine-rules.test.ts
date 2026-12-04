@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const leagueFindUnique = vi.fn()
+const guillotineSeasonFindFirst = vi.fn(async (..._a: unknown[]): Promise<unknown> => null)
 const leagueUpdate = vi.fn()
 const configFindUnique = vi.fn()
 const queryRaw = vi.fn()
@@ -10,6 +11,7 @@ const hasFirstChopHappened = vi.fn()
 const evaluateUserFeatureAccess = vi.fn()
 // Teams in the league, for the calendar check (lib/guillotine/calendarFit.ts). 0 skips the check.
 const rosterCount = vi.fn(async () => 0)
+const waiverUpdateMany = vi.fn(async () => ({ count: 1 }))
 
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/guillotine/weeklyRecap', () => ({ hasGuillotineAiRecapPlan: async () => false }))
@@ -23,6 +25,8 @@ vi.mock('@/lib/prisma', () => {
       ...tx,
       guillotineLeagueConfig: { findUnique: (...a: unknown[]) => configFindUnique(...a) },
       roster: { count: (...a: unknown[]) => rosterCount(...(a as [])) },
+      leagueWaiverSettings: { updateMany: (...a: unknown[]) => waiverUpdateMany(...(a as [])) },
+      guillotineSeason: { findFirst: (...a: unknown[]) => guillotineSeasonFindFirst(...a) },
       $transaction: (fn: (t: typeof tx) => Promise<unknown>) => fn(tx),
     },
   }
@@ -33,6 +37,8 @@ vi.mock('@/lib/guillotine/GuillotineLeagueConfig', () => ({
   upsertGuillotineConfig: (...a: unknown[]) => upsertGuillotineConfig(...a),
 }))
 vi.mock('@/lib/guillotine/guillotineFirstChopWeek', () => ({ hasFirstChopHappened: (...a: unknown[]) => hasFirstChopHappened(...a) }))
+// The league OWNER's plan decides (lib/guillotine/guillotinePaidAccess.ts, tested on its own); here the same gate answers.
+vi.mock('@/lib/guillotine/guillotinePaidAccess', () => ({ leagueHasPaidGuillotineRules: async () => Boolean((await evaluateUserFeatureAccess('owner', 'commissioner_automation'))?.allowed) }))
 vi.mock('@/lib/subscription/FeatureGateService', () => ({
   FeatureGateService: class {
     evaluateUserFeatureAccess = (...a: unknown[]) => evaluateUserFeatureAccess(...a)
@@ -316,9 +322,14 @@ describe('two-week elimination periods (lib/guillotine/eliminationPeriods.ts)', 
     expect(leagueUpdate.mock.calls[0]![0].data.settings).not.toHaveProperty('guillotine_period_weeks')
   })
 
-  it('refused outside MLB (400) and after the first chop (409); nothing written', async () => {
+  it('every sport may switch to two weeks now (owner, 2026-11-25): an NBA league saves it', async () => {
+    getGuillotineConfig.mockResolvedValue({ ...CONFIG, sport: 'NBA', eliminationStartWeek: 1, eliminationEndWeek: 24 })
     leagueFindUnique.mockResolvedValue(league({ sport: 'NBA' }))
-    expect(await saveGuillotineRules('L1', 'u1', { periodWeeks: 2 })).toMatchObject({ ok: false, status: 400, field: 'periodWeeks' })
+    expect(await saveGuillotineRules('L1', 'u1', { periodWeeks: 2 })).toMatchObject({ ok: true })
+    expect(leagueUpdate.mock.calls[0]![0].data.settings.guillotine_period_weeks).toBe(2)
+  })
+
+  it('refused after the first chop (409); nothing written', async () => {
     leagueFindUnique.mockResolvedValue(league())
     hasFirstChopHappened.mockResolvedValue(true)
     expect(await saveGuillotineRules('L1', 'u1', { periodWeeks: 2 })).toMatchObject({ ok: false, status: 409, field: 'periodWeeks' })
@@ -331,5 +342,166 @@ describe('two-week elimination periods (lib/guillotine/eliminationPeriods.ts)', 
     const r = await saveGuillotineRules('L1', 'u1', { periodWeeks: 2 })
     expect(r).toMatchObject({ ok: false, status: 400, field: 'periodWeeks' })
     expect(leagueUpdate).not.toHaveBeenCalled()
+  })
+})
+
+describe('roto chops on the rules page (lib/guillotine/rotoChop.ts)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    getGuillotineConfig.mockResolvedValue({ ...CONFIG, sport: 'NBA', eliminationStartWeek: 1, eliminationEndWeek: 24 })
+    configFindUnique.mockResolvedValue({ id: 'cfg1' })
+    hasFirstChopHappened.mockResolvedValue(false)
+    evaluateUserFeatureAccess.mockResolvedValue({ allowed: false })
+  })
+  const league = (over: Record<string, unknown> = {}) => ({ sport: 'NBA', settings: {}, guillotineEndgame: 'last_team_standing', status: 'pre_draft', lifecycleState: null, ...over })
+
+  it('an NBA commissioner turns roto on (free); back to points removes the key', async () => {
+    leagueFindUnique.mockResolvedValue(league())
+    expect(await saveGuillotineRules('L1', 'u1', { chopScoring: 'roto' })).toMatchObject({ ok: true })
+    expect(leagueUpdate.mock.calls[0]![0].data.settings.guillotine_chop_scoring).toBe('roto')
+    leagueUpdate.mockClear()
+    leagueFindUnique.mockResolvedValue(league({ settings: { guillotine_chop_scoring: 'roto' } }))
+    expect(await saveGuillotineRules('L1', 'u1', { chopScoring: 'points' })).toMatchObject({ ok: true })
+    expect(leagueUpdate.mock.calls[0]![0].data.settings).not.toHaveProperty('guillotine_chop_scoring')
+  })
+
+  it('refused for a football league (400) and after the first chop (409); nothing written', async () => {
+    leagueFindUnique.mockResolvedValue(league({ sport: 'NFL' }))
+    expect(await saveGuillotineRules('L1', 'u1', { chopScoring: 'roto' })).toMatchObject({ ok: false, status: 400, field: 'chopScoring' })
+    leagueFindUnique.mockResolvedValue(league())
+    hasFirstChopHappened.mockResolvedValue(true)
+    expect(await saveGuillotineRules('L1', 'u1', { chopScoring: 'roto' })).toMatchObject({ ok: false, status: 409, field: 'chopScoring' })
+    expect(leagueUpdate).not.toHaveBeenCalled()
+  })
+})
+
+describe('the bye day on the rules page (lib/guillotine/byeDay.ts)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    getGuillotineConfig.mockResolvedValue({ ...CONFIG, sport: 'NBA', eliminationStartWeek: 1, eliminationEndWeek: 24 })
+    configFindUnique.mockResolvedValue({ id: 'cfg1' })
+    hasFirstChopHappened.mockResolvedValue(false)
+    evaluateUserFeatureAccess.mockResolvedValue({ allowed: false })
+  })
+  const league = (over: Record<string, unknown> = {}) => ({ sport: 'NBA', settings: {}, guillotineEndgame: 'last_team_standing', status: 'pre_draft', lifecycleState: null, ...over })
+
+  it('an NBA commissioner turns it on (free) and off; off is stored, not removed', async () => {
+    leagueFindUnique.mockResolvedValue(league())
+    expect(await saveGuillotineRules('L1', 'u1', { byeDay: true })).toMatchObject({ ok: true })
+    expect(leagueUpdate.mock.calls[0]![0].data.settings.guillotine_bye_day).toEqual({ enabled: true, fromWeek: 1 })
+    leagueUpdate.mockClear()
+    leagueFindUnique.mockResolvedValue(league({ settings: { guillotine_bye_day: { enabled: true, fromWeek: 1 } } }))
+    expect(await saveGuillotineRules('L1', 'u1', { byeDay: false })).toMatchObject({ ok: true })
+    expect(leagueUpdate.mock.calls[0]![0].data.settings.guillotine_bye_day).toEqual({ enabled: false, fromWeek: 1 })
+  })
+
+  it('refused for a football league (400) and after the first chop (409); nothing written', async () => {
+    leagueFindUnique.mockResolvedValue(league({ sport: 'NFL' }))
+    expect(await saveGuillotineRules('L1', 'u1', { byeDay: true })).toMatchObject({ ok: false, status: 400, field: 'byeDay' })
+    leagueFindUnique.mockResolvedValue(league())
+    hasFirstChopHappened.mockResolvedValue(true)
+    expect(await saveGuillotineRules('L1', 'u1', { byeDay: true })).toMatchObject({ ok: false, status: 409, field: 'byeDay' })
+    expect(leagueUpdate).not.toHaveBeenCalled()
+  })
+})
+
+describe('redemption on the rules page (lib/guillotine/redemption.ts)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    getGuillotineConfig.mockResolvedValue({ ...CONFIG, eliminationStartWeek: 2, eliminationEndWeek: 20 })
+    configFindUnique.mockResolvedValue({ id: 'cfg1' })
+    hasFirstChopHappened.mockResolvedValue(false)
+    evaluateUserFeatureAccess.mockResolvedValue({ allowed: false })
+  })
+  const league = (settings: Record<string, unknown> = {}) => ({ sport: 'NBA', settings, guillotineEndgame: 'last_team_standing', status: 'pre_draft', lifecycleState: null })
+
+  it('🛑 off by default; a free commissioner turns it on and it lands in League.settings', async () => {
+    leagueFindUnique.mockResolvedValue(league())
+    const on = await saveGuillotineRules('L1', 'u1', { redemption: { enabled: true, week: 10, lookbackWeeks: 2 } })
+    expect(on.ok).toBe(true)
+    expect(leagueUpdate.mock.calls[0]![0].data.settings.guillotineRedemption).toEqual({ enabled: true, week: 10, lookbackWeeks: 2, returningTeams: 1, pickSeconds: 120 })
+    expect(upsertGuillotineConfig).not.toHaveBeenCalled()
+  })
+
+  it('🛑 refused once its re-entry draft has run, and for a week the chop engine has already scored', async () => {
+    leagueFindUnique.mockResolvedValue(league({ guillotineRedemption: { enabled: true, week: 10, lookbackWeeks: 2 }, guillotineReentryRun: { week: 10, status: 'opened', draftId: 'd1', rosterIds: ['a'], at: 'x' } }))
+    expect(await saveGuillotineRules('L1', 'u1', { redemption: { enabled: false } })).toMatchObject({ ok: false, status: 409, field: 'redemption' })
+    leagueFindUnique.mockResolvedValue(league())
+    guillotineSeasonFindFirst.mockResolvedValueOnce({ currentScoringPeriod: 9 })
+    expect(await saveGuillotineRules('L1', 'u1', { redemption: { enabled: true, week: 9, lookbackWeeks: 2 } })).toMatchObject({ ok: false, status: 400, field: 'redemption' })
+    guillotineSeasonFindFirst.mockResolvedValueOnce({ currentScoringPeriod: 9 })
+    expect((await saveGuillotineRules('L1', 'u1', { redemption: { enabled: true, week: 10, lookbackWeeks: 2 } })).ok).toBe(true)
+  })
+
+  it('reads back as off for a league that never chose', async () => {
+    leagueFindUnique.mockResolvedValue(league())
+    const r = await saveGuillotineRules('L1', 'u1', { rosterReleaseTiming: 'immediate' })
+    expect(r.ok && r.view.rules.redemption).toEqual({ enabled: false, week: null, lookbackWeeks: 3, returningTeams: 1, pickSeconds: 120 })
+  })
+
+  it('off removes the key', async () => {
+    leagueFindUnique.mockResolvedValue(league({ guillotineRedemption: { enabled: true, week: 10, lookbackWeeks: 2 } }))
+    expect((await saveGuillotineRules('L1', 'u1', { redemption: { enabled: false } })).ok).toBe(true)
+    expect(leagueUpdate.mock.calls[0]![0].data.settings).not.toHaveProperty('guillotineRedemption')
+  })
+
+  it('refuses a week after the last chop week — including moving the last chop week before a saved comeback', async () => {
+    leagueFindUnique.mockResolvedValue(league())
+    expect(await saveGuillotineRules('L1', 'u1', { redemption: { enabled: true, week: 22, lookbackWeeks: 2 } })).toMatchObject({ ok: false, status: 400, field: 'redemption' })
+    leagueFindUnique.mockResolvedValue(league({ guillotineRedemption: { enabled: true, week: 15, lookbackWeeks: 2 } }))
+    evaluateUserFeatureAccess.mockResolvedValue({ allowed: true })
+    expect(await saveGuillotineRules('L1', 'u1', { eliminationEndWeek: 12 })).toMatchObject({ ok: false, status: 400, field: 'redemption' })
+    expect(leagueUpdate).not.toHaveBeenCalled()
+    expect(upsertGuillotineConfig).not.toHaveBeenCalled()
+  })
+
+  it('the patch is checked: no week at or before the first chop, lookback from the list', () => {
+    const bounds = { startWeek: 2, seasonWeeks: 24 }
+    expect(normalizeGuillotineRulesPatch({ redemption: { enabled: true, week: 2, lookbackWeeks: 2 } }, bounds)).toMatchObject({ ok: false, error: { field: 'redemption' } })
+    expect(normalizeGuillotineRulesPatch({ redemption: { enabled: true, week: 8, lookbackWeeks: 9 } }, bounds)).toMatchObject({ ok: false, error: { field: 'redemption' } })
+    expect(normalizeGuillotineRulesPatch({ redemption: { enabled: true, week: '8', lookbackWeeks: 3 } }, bounds)).toEqual({ ok: true, value: { redemption: { enabled: true, week: 8, lookbackWeeks: 3, returningTeams: 1, pickSeconds: 120 } } })
+    expect(normalizeGuillotineRulesPatch({ redemption: 'yes' }, bounds)).toMatchObject({ ok: false, error: { field: 'redemption' } })
+    expect(GUILLOTINE_PAID_RULE_FIELDS.has('redemption')).toBe(false)
+  })
+})
+
+describe('Wipeout on the rules page (lib/guillotine/wipeout.ts)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    getGuillotineConfig.mockResolvedValue({ ...CONFIG, sport: 'NBA', eliminationStartWeek: 1, eliminationEndWeek: 24 })
+    configFindUnique.mockResolvedValue({ id: 'cfg1' })
+    hasFirstChopHappened.mockResolvedValue(false)
+    evaluateUserFeatureAccess.mockResolvedValue({ allowed: false })
+  })
+  const league = (over: Record<string, unknown> = {}) => ({ sport: 'NBA', settings: {}, guillotineEndgame: 'last_team_standing', status: 'pre_draft', lifecycleState: null, ...over })
+
+  it('a commissioner switches it on (free): stored in settings, and waivers move to every day', async () => {
+    leagueFindUnique.mockResolvedValue(league())
+    expect(await saveGuillotineRules('L1', 'u1', { mode: 'wipeout' })).toMatchObject({ ok: true })
+    expect(leagueUpdate.mock.calls[0]![0].data.settings.guillotine_mode).toBe('wipeout')
+    expect(waiverUpdateMany).toHaveBeenCalledWith({ where: { leagueId: 'L1' }, data: { processingDays: [0, 1, 2, 3, 4, 5, 6] } })
+  })
+
+  it('back to the ordinary chop removes the key and leaves the waiver days alone', async () => {
+    leagueFindUnique.mockResolvedValue(league({ settings: { guillotine_mode: 'wipeout' } }))
+    expect(await saveGuillotineRules('L1', 'u1', { mode: 'chop' })).toMatchObject({ ok: true })
+    expect(leagueUpdate.mock.calls[0]![0].data.settings).not.toHaveProperty('guillotine_mode')
+    expect(waiverUpdateMany).not.toHaveBeenCalled()
+  })
+
+  it('a Wipeout league skips the calendar check: nobody is eliminated, so there is no field to shrink', async () => {
+    // 30 teams cannot be chopped down in 24 weekly periods; a wipe never removes a team.
+    rosterCount.mockResolvedValue(30 as never)
+    leagueFindUnique.mockResolvedValue(league())
+    expect(await saveGuillotineRules('L1', 'u1', { mode: 'wipeout' })).toMatchObject({ ok: true })
+    rosterCount.mockResolvedValue(0 as never)
+  })
+
+  it('fixed once the first period has run (409); nothing written', async () => {
+    leagueFindUnique.mockResolvedValue(league())
+    hasFirstChopHappened.mockResolvedValue(true)
+    expect(await saveGuillotineRules('L1', 'u1', { mode: 'wipeout' })).toMatchObject({ ok: false, status: 409, field: 'mode' })
+    expect(leagueUpdate).not.toHaveBeenCalled()
+    expect(waiverUpdateMany).not.toHaveBeenCalled()
   })
 })

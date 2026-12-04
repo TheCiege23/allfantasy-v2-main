@@ -15,6 +15,16 @@ export type NhlProspectListMeta = { total: number; listed: number }
 /** Sorts under which prospects mix in with real players. */
 const INTERLEAVED_SORTS = new Set(['name', 'position', 'team'])
 
+/**
+ * The copy a prospect row and the list note use, by league sport. NHL keeps its keys; SOCCER youth (Premier League 2,
+ * `lib/waiver-wire/soccerYouthFreeAgency.ts`) get their own, because the NHL text names the NHL and Fantrax.
+ */
+export function prospectCopyKeys(sport: string | null | undefined): { sortNote: string; tooltip: string } {
+  return String(sport ?? '').trim().toUpperCase() === 'SOCCER'
+    ? { sortNote: 'waiverWire.prospects.sortNoteSoccer', tooltip: 'draftRoom.pool.prospectTooltipSoccer' }
+    : { sortNote: 'waiverWire.prospects.sortNote', tooltip: 'draftRoom.pool.prospectTooltip' }
+}
+
 export function isNhlProspectWireRow(p: { prospectSource?: string | null } | null | undefined): boolean {
   return p?.prospectSource === 'fantrax'
 }

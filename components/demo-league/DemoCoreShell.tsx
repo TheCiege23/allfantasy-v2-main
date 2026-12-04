@@ -42,18 +42,29 @@ type MenuItem = { href: string; label: string; icon: Parameters<typeof CoreNavIc
 
 /**
  * Home and Standings belong to whichever league the rail has selected (the live demo or a league-type
- * example); Trades, Chimmy, Player Finder and the Trade Evaluator are the live demo league's tools.
+ * example); Trades is the live demo league's. The demo shows what a league looks like and nothing
+ * else: Chimmy, Player Finder and the Trade Evaluator were retired from it on 2026-12-04 (each has a
+ * public page), and every league type is already in the rail.
  */
 function menuFor(leagueHome: string): MenuItem[] {
+  // The redraft demo is its own league: its menu is its screens (lib/demo-league/redraft/redraftDemoScreens.ts).
+  if (leagueHome === '/demo/redraft') {
+    const at = (id: string) => (p: string) => p === `/demo/redraft/${id}` || (id === 'draft-day' && p === '/demo/redraft')
+    return [
+      { href: '/demo/redraft/draft-day', label: 'Draft day', icon: 'draft-hq', active: at('draft-day') },
+      { href: '/demo/redraft/draft-room', label: 'Draft room', icon: 'live', active: at('draft-room') },
+      { href: '/demo/redraft/league', label: 'League', icon: 'standings', active: at('league') },
+      { href: '/demo/redraft/players', label: 'Players & waivers', icon: 'waivers', active: at('players') },
+      { href: '/demo/redraft/trades', label: 'Trades', icon: 'trades', active: at('trades') },
+      { href: '/demo/redraft/news', label: 'News', icon: 'notifications', active: at('news') },
+      { href: '/demo/redraft/dues', label: 'League dues', icon: 'portfolio', active: at('dues') },
+    ]
+  }
   const live = leagueHome === '/demo'
   return [
     { href: leagueHome, label: 'Home', icon: 'home', active: (p) => p === leagueHome || (live && p.startsWith('/demo/teams')) },
     { href: `${leagueHome}/standings`, label: 'Standings', icon: 'standings', active: (p) => p === `${leagueHome}/standings` },
     { href: '/demo/trades', label: 'Trades', icon: 'trades', active: (p) => p.startsWith('/demo/trades') },
-    { href: '/demo/chimmy', label: 'Chimmy', icon: 'play', active: (p) => p.startsWith('/demo/chimmy') },
-    { href: '/demo/players', label: 'Player Finder', icon: 'players', active: (p) => p.startsWith('/demo/players') },
-    { href: '/demo/trade-evaluator', label: 'Trade Evaluator', icon: 'tools', active: (p) => p.startsWith('/demo/trade-evaluator') },
-    { href: '/demo/formats', label: 'League types', icon: 'my-leagues', active: (p) => p === '/demo/formats' },
   ]
 }
 

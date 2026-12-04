@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
+import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { assertLeagueMember } from '@/lib/league/league-access'
 import { commissionerLeagueFieldsFromRow } from '@/lib/league/commissioner-league-patch'
 import { clientLeagueSettings } from '@/lib/league/clientLeagueSettings'
@@ -34,7 +35,7 @@ export async function GET(req: NextRequest) {
   const gate = await assertLeagueMember(leagueId, userId)
   if (!gate.ok) return jsonError(gate.status === 404 ? 'League not found' : 'Forbidden', gate.status)
 
-  const [league, userRole, commissionerEntitlement, scoringConfig, standing] = await Promise.all([
+  const [league, userRole, commissionerEntitlement, scoringConfig, standing, waiverRow] = await Promise.all([
     prisma.league.findFirst({
       where: { id: leagueId },
       include: {
@@ -49,6 +50,7 @@ export async function GET(req: NextRequest) {
     // The areas this viewer may change (lib/league/commissionerAccess.ts) — every area for the head commissioner,
     // the granted ones for a co-commissioner, none for anyone else.
     readCommissionerStanding(leagueId, userId),
+    prisma.leagueWaiverSettings.findUnique({ where: { leagueId }, select: { waiverEngineConfig: true } }).catch(() => null),
   ])
 
   if (!league) return jsonError('League not found', 404)
@@ -123,6 +125,16 @@ export async function GET(req: NextRequest) {
         isCoCommissioner: t.isCoCommissioner,
       })),
       ...comm,
+      /*
+       * What a native league actually enforces for bench drops after lock is the waiver engine's
+       * `can_drop_bench_after_lock` (lib/waiver-wire/transaction-eligibility.ts), which blocks them unless it is
+       * true. The hub's "Prevent Bench Players From Being Dropped" toggle showed the unenforced column instead —
+       * "No" while drops were being refused (2026-11-29). Show the enforced rule; the save writes it too
+       * (commissioner-settings-derived-sync.ts).
+       */
+      ...(isNativePlatform(league.platform)
+        ? { preventBenchDrops: (waiverRow?.waiverEngineConfig as Record<string, unknown> | null)?.can_drop_bench_after_lock !== true }
+        : {}),
     },
     settings: ls
       ? {

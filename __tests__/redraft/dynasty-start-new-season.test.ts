@@ -40,6 +40,7 @@ const m = vi.hoisted(() => ({
   leagueUpdate: vi.fn(),
   gate: vi.fn(),
   session: vi.fn(),
+  guard: vi.fn(async (_input: unknown): Promise<unknown> => ({ action: 'none', reason: 'no_traded_picks' })),
 }))
 
 function newestFirst<T extends { createdAt: Date }>(rows: T[]): T[] {
@@ -86,6 +87,7 @@ vi.mock('@/lib/prisma', () => ({
   },
 }))
 vi.mock('@/lib/redraft/offseason/ensureNextRedraftSeasonShell', () => ({ ensureNextRedraftSeasonShell: m.ensureShell }))
+vi.mock('@/lib/redraft/offseason/kickoffRookieDraftGuard', () => ({ createRookieDraftForTradedPicksAtKickoff: m.guard }))
 vi.mock('@/lib/redraft/offseason/carryDynastyRosters', async (orig) => ({
   ...(await orig<typeof import('@/lib/redraft/offseason/carryDynastyRosters')>()),
   carryDynastyRostersForward: m.carry,
@@ -264,11 +266,41 @@ describe('activateDynastyNewSeasonsAtKickoff (week roller)', () => {
     expect(y2().status).toBe('setup')
   })
 
+  // Changed 2026-12-02: an open draft used to hold the season forever after kickoff. It now holds only
+  // while the finisher says the draft should be left alone, and the season never starts mid-draft.
+  const kickoffWith = (extra: Record<string, unknown>, phase = 'regular') =>
+    activateDynastyNewSeasonsAtKickoff({
+      now: new Date('2026-09-11T00:00:00Z'), limit: 50, actorUserId: 'system:week-roller', nativePlatforms: ['allfantasy'],
+      resolveWeek: async () => ({ ok: true, phase }),
+      ...extra,
+    })
+
   it('never activates while a rookie draft is open, even after kickoff', async () => {
     db.drafts.push({ leagueId: 'L', status: 'paused', createdAt: new Date('2026-08-01T00:00:00Z') })
-    const resolveWeek = vi.fn(async () => ({ ok: true, phase: 'regular' }))
-    const out = await run(resolveWeek)
+    const finish = vi.fn(async () => ({ completed: false, detail: 'ROOKIE_DRAFT_PAUSED' }))
+    const out = await kickoffWith({ finishOpenRookieDraft: finish, warnOpenRookieDraft: vi.fn() })
+    expect(finish).toHaveBeenCalledWith(expect.objectContaining({ leagueId: 'L', season: expect.objectContaining({ id: 'y2' }) }))
+    expect(out[0]).toMatchObject({ action: 'held', detail: 'ROOKIE_DRAFT_PAUSED' })
+    expect(y2().status).toBe('setup')
+    expect(m.syncDraft).not.toHaveBeenCalled()
+  })
+
+  it('an open rookie draft finished at kickoff activates through the draft path', async () => {
+    db.drafts.push({ leagueId: 'L', status: 'pre_draft', createdAt: new Date('2026-05-01T00:00:00Z') })
+    const finish = vi.fn(async () => ({ completed: true, detail: 'rookie_draft_autopicked' }))
+    const out = await kickoffWith({ finishOpenRookieDraft: finish, warnOpenRookieDraft: vi.fn() })
+    expect(out[0]).toMatchObject({ action: 'activated', detail: 'rookie_draft_autopicked' })
+    expect(m.syncDraft).toHaveBeenCalledWith('L')
+  })
+
+  it('before week 1 an open draft is left alone and its commissioner is warned', async () => {
+    db.drafts.push({ leagueId: 'L', status: 'pre_draft', createdAt: new Date('2026-05-01T00:00:00Z') })
+    const finish = vi.fn()
+    const warn = vi.fn(async () => true)
+    const out = await kickoffWith({ finishOpenRookieDraft: finish, warnOpenRookieDraft: warn }, 'preseason')
     expect(out[0]).toMatchObject({ action: 'held', detail: 'ROOKIE_DRAFT_IN_PROGRESS' })
+    expect(finish).not.toHaveBeenCalled()
+    expect(warn).toHaveBeenCalledWith(expect.objectContaining({ leagueId: 'L' }))
     expect(y2().status).toBe('setup')
   })
 
@@ -308,5 +340,33 @@ describe('activateDynastyNewSeasonsAtKickoff (week roller)', () => {
     const out = await run(async () => ({ ok: true, phase: 'regular' }))
     expect(out[0]).toMatchObject({ action: 'held', detail: 'not_dynasty' })
     expect(y2().status).toBe('setup')
+  })
+})
+
+describe('kickoff with a traded pick for this year and no rookie draft (dynasty walkthrough, 2026-12-01)', () => {
+  const run = () =>
+    activateDynastyNewSeasonsAtKickoff({ now: new Date('2026-09-11T00:00:00Z'), limit: 50, actorUserId: 'system:week-roller', resolveWeek: async () => ({ ok: true, phase: 'regular' }), nativePlatforms: ['allfantasy'] })
+
+  beforeEach(() => {
+    seed({})
+    m.guard.mockResolvedValue({ action: 'none', reason: 'no_traded_picks' })
+  })
+
+  it('the draft is created instead, and the season waits for it', async () => {
+    m.guard.mockResolvedValue({ action: 'created', sessionId: 'rookie-2027', tradedPicks: 2 })
+    const out = await run()
+    expect(out[0]).toMatchObject({ action: 'held', detail: 'ROOKIE_DRAFT_CREATED_FOR_TRADED_PICKS' })
+    expect(y2().status).toBe('setup')
+    expect(m.guard).toHaveBeenCalledWith(expect.objectContaining({ leagueId: 'L', season: expect.objectContaining({ id: 'y2' }) }))
+  })
+
+  it('no traded pick (or already created once): the season starts on time, as before', async () => {
+    expect((await run())[0]).toMatchObject({ action: 'activated', detail: 'kickoff' })
+    expect(y2().status).toBe('active')
+  })
+
+  it('a guard that fails or throws never holds the season', async () => {
+    m.guard.mockRejectedValueOnce(new Error('db down'))
+    expect((await run())[0]).toMatchObject({ action: 'activated', detail: 'kickoff' })
   })
 })

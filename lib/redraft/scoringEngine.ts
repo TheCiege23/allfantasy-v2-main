@@ -1,7 +1,8 @@
 import { accumulateTeamTotals, resolveCategoryMatchup, type TeamStatTotals } from '@/lib/category-scoring'
 import { readWeekPositions } from '@/lib/bestball/weekPositions'
 import { resolveLeagueCategories, settingsForScoringWeek } from '@/lib/category-scoring/leagueScoringType'
-import type { SportConfig } from '@prisma/client'
+import type { PrismaClient, SportConfig } from '@prisma/client'
+import { resolveWriteAuthority } from '@/lib/league/write-authority'
 import { prisma } from '@/lib/prisma'
 import { isZombieLeagueLike } from '@/lib/zombie/isZombieLeagueLike'
 import { getPlatformEvents, EVENT } from '@/lib/events'
@@ -16,9 +17,9 @@ import { isSportsDataEnabled } from '@/lib/sports-evidence/gates'
 import { CertifiedScoringIntegrationService } from '@/lib/sports-evidence/scoringIntegration'
 import { lineupSetsItself } from '@/lib/guillotine/guillotineBestBall'
 import { computeOptimalLineup, type LineupSlotSpec, type OptimalSlotAssignment } from '@/lib/lineup-optimizer/optimalLineup'
-import { bestBallPlayerPositions, buildBestBallSlots } from '@/lib/bestball/productionLineup'
-import { normalizeToken } from '@/lib/redraft/lineupValidation'
+import { bestBallPlayerPositions, buildBestBallSlots, isBestBallCandidateSlot } from '@/lib/bestball/productionLineup'
 import { applyScoringPresetToRecPoints, resolveLeagueScoringRules } from './leagueScoringRules'
+import { applyPositionPremium, readPositionPremium } from '@/lib/scoring/positionPremium'
 import { fantraxSoccerScoringPosition } from '@/lib/league-import/fantrax/fantraxScoring'
 import { loadWeekLineups, weekSlotType } from './weekLineupSlots'
 import { adjustmentFor, adjustedScore, readScoreAdjustments } from '@/lib/score-adjustments/scoreAdjustments'
@@ -42,14 +43,19 @@ import { gamesCountActive } from './gamesCount'
 import { resolveDailySportSeasonStart, resolveDailySportWeekWindow } from '@/lib/season-week/dailySportSeasonStarts'
 import { ensureDailySportSeasonStart } from '@/lib/season-week/deriveDailySportSeasonStart'
 import { warnDailyBestBallWaitingForSchedule } from '@/lib/bestball/dailyScheduleStatus'
-import { applyGamesLimits, readGamesLimits, slotSeats, type GamesLimitsSummary, type LimitLedgerEntry } from './gamesLimits'
+import { applyGamesLimits, pitcherStartsOverCap, readGamesLimits, slotSeats, type GamesLimitsSummary, type LimitLedgerEntry } from './gamesLimits'
+import { MLB_PITCHING_STAT_KEYS } from '@/lib/scoring-runtime/mlbStatNormalization'
 import { capSlotKey, loadDailyGamesPlayed, loadPriorSeasonLedger, positionTokens } from './gamesLimitsScoring'
 import { loadGamesCountScoring, scoreCountedGames, type GamesCountScoring } from './gamesCountStore'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
-import { heldFromSeasonStart, loadBestBallWeekRosterRows } from '@/lib/redraft/bestBallWeekRoster'
+import { runsOnAllFantasy } from '@/lib/league/switching/switchingLeague'
+import { heldAtLock, heldFromSeasonStart, loadBestBallWeekRosterRows, loadWeekKickoffsCached } from '@/lib/redraft/bestBallWeekRoster'
+import { isPreLeagueMatchup } from '@/lib/redraft/preLeagueWeeksRules'
 import { resolveBestBallScoringPeriod } from '@/lib/bestball/scoringPeriod'
 import { computeDailyBestBall, type DailyBestBallCandidate, type DailyBestBallCounted, type DailyBestBallDay } from '@/lib/bestball/dailyBestBall'
 import { writeNativePlayerWeeklyScores, type NativePlayerPoints } from './nativePlayerWeeklyScores'
+import { guillotineByeDayKey } from '@/lib/guillotine/byeDayLoad'
+import { kickoffsWithoutDay, subtractDayLine } from '@/lib/guillotine/byeDay'
 import {
   frozenBestBallPositions,
   frozenBestBallSlots,
@@ -103,12 +109,9 @@ export function isScoringStarterSlot(slotType: string | null | undefined): boole
  * The optimal lineup is chosen HERE, inside matchup scoring, so the matchup, the standings and
  * the finalizer all agree without a separate job. It is never written back to `slotType`.
  */
-const BEST_BALL_EXCLUDED_SLOTS = new Set(['IR', 'RESERVE', 'TAXI', 'DEVY'])
-
-/** In a best-ball league every active player can score except IR / reserve / taxi / devy. */
-export function isBestBallCandidateSlot(slotType: string | null | undefined): boolean {
-  return !BEST_BALL_EXCLUDED_SLOTS.has(normalizeToken(slotType))
-}
+// Who can be seated at all (`isBestBallCandidateSlot`) lives in lib/bestball/productionLineup.ts, so the
+// Matchup tab reads the same rule without importing this module; re-exported for existing importers.
+export { isBestBallCandidateSlot }
 
 /** The players whose weekly stats decide a matchup: starters, or the whole active roster in best ball. */
 export function countsTowardScore(slotType: string | null | undefined, bestBall: boolean): boolean {
@@ -197,8 +200,11 @@ export function buildLeagueStatScorer(league: Parameters<typeof resolveLeagueSco
       return scoreStatsWithCategories(resolved, rawStats, weights)
     }
   }
+  // A position premium (NHL D, NBA/NCAAB C, MLB C, soccer DEF/GK — owner 2026-11-30) scales its stats first.
+  const premium = readPositionPremium((league as { settings?: unknown }).settings)
+  const sport = String((league as { sport?: unknown }).sport ?? '')
   return (rawStats, position) =>
-    scoreStatsWithCategories(resolved, applyTePremiumStat(resolved, rawStats, position), overrides)
+    scoreStatsWithCategories(resolved, applyTePremiumStat(resolved, applyPositionPremium(sport, premium, rawStats, position), position), overrides)
 }
 
 /**
@@ -288,6 +294,8 @@ type BestBallScoringContext = {
   sport: string
   slots: LineupSlotSpec[]
   platform?: string | null
+  /** `League.settings`: an imported league made official on AllFantasy scores as-of-week like a native one. */
+  settings?: unknown
   asOfWeek?: boolean
   /** Daily best ball (lib/bestball/scoringPeriod.ts). Absent for every weekly league. */
   daily?: boolean
@@ -337,6 +345,132 @@ export type MatchupScoreUpdateSummary = {
   missingPlayerIds: string[]
 }
 
+type WeekScoreRow = { playerId: string; sport: string; stats: unknown; isFinalized: boolean }
+
+/**
+ * A roster's stat rows for one week, all requested at once. Prisma batches `findUnique` calls made in the same
+ * tick into a single query, so this is one round trip per roster rather than one per player in sequence, and
+ * it asks exactly what it always asked (every test double that answers the single-row read still answers it).
+ */
+async function loadRosterWeekScoreRows(
+  players: ReadonlyArray<{ playerId: string; sport: string }>,
+  week: number,
+  season: number,
+  /** A Guilly bye day ('YYYY-MM-DD', lib/guillotine/byeDay.ts): that day's line is taken out of each week. */
+  byeDay?: string | null,
+): Promise<(p: { playerId: string; sport: string }) => Promise<WeekScoreRow | null>> {
+  const key = (p: { playerId: string; sport: string }) => `${p.sport}|${p.playerId}`
+  const pending = new Map<string, Promise<WeekScoreRow | null>>()
+  for (const p of players) {
+    if (pending.has(key(p))) continue
+    pending.set(key(p), prisma.playerWeeklyScore.findUnique({ where: { playerId_week_season_sport: { playerId: p.playerId, week, season, sport: p.sport } } }) as Promise<WeekScoreRow | null>)
+  }
+  await Promise.all(pending.values())
+  const plain = (p: { playerId: string; sport: string }) => pending.get(key(p)) ?? (prisma.playerWeeklyScore.findUnique({ where: { playerId_week_season_sport: { playerId: p.playerId, week, season, sport: p.sport } } }) as Promise<WeekScoreRow | null>)
+  if (!byeDay) return plain
+  /*
+   * 🛑 THE BYE DAY COUNTS FOR NO ONE. The weekly line is the sum of the player's daily lines, so the bye day's line is
+   * subtracted from it. The daily lines are what the stat sync writes for a bye-day league
+   * (playerWeeklyScoreService); a weekly line with stats but NO daily line for the week means the sync has not
+   * covered him since the setting was turned on, and he is missing until it does rather than scored with the bye.
+   */
+  const dayStart = new Date(`${byeDay}T00:00:00.000Z`)
+  const byeWindow = { start: dayStart, end: new Date(dayStart.getTime() + 86_400_000) }
+  const ids = [...new Set(players.map((p) => p.playerId))]
+  const dailyRows = ids.length
+    ? await prisma.playerDailyScore.findMany({
+        where: { playerId: { in: ids }, season, week },
+        select: { playerId: true, sport: true, scoringDay: true, stats: true },
+      })
+    : []
+  const hasDaily = new Set(dailyRows.map((r: (typeof dailyRows)[number]) => `${r.sport}|${r.playerId}`))
+  const byeLine = new Map(
+    dailyRows
+      .filter((r: (typeof dailyRows)[number]) => r.scoringDay >= byeWindow.start && r.scoringDay < byeWindow.end)
+      .map((r: (typeof dailyRows)[number]) => [`${r.sport}|${r.playerId}`, (r.stats ?? {}) as Record<string, number>]),
+  )
+  return async (p) => {
+    const row = await plain(p)
+    if (!row) return null
+    const stats = (row.stats ?? {}) as Record<string, number>
+    const playedThisWeek = Object.values(stats).some((v) => typeof v === 'number' && v !== 0)
+    if (playedThisWeek && !hasDaily.has(key(p))) return null
+    return { ...row, stats: subtractDayLine(stats, byeLine.get(key(p))) }
+  }
+}
+
+/** `calculateScoreFromSportConfig`, with the league read once instead of once per player. Same points. */
+async function leagueStatScorerFor(leagueId: string): Promise<(rawStats: Record<string, number>, position?: string | null) => number> {
+  const league = await prisma.league.findFirst({ where: { id: leagueId }, select: { sport: true, settings: true } })
+  if (!league) return () => 0
+  const scorer = buildLeagueStatScorer(league)
+  if (!scorer) return (rawStats) => calculateFantasyPoints(rawStats, [] as unknown as SportConfig['statCategories'], undefined)
+  return (rawStats, position) => scorer(rawStats, position)
+}
+
+/** The league's Guilly bye day for this week, or null (lib/guillotine/byeDay.ts). One read, then the shared memo. */
+async function leagueByeDayKey(leagueId: string, season: number, week: number): Promise<string | null> {
+  try {
+    const league = await prisma.league.findFirst({ where: { id: leagueId }, select: { sport: true, settings: true } })
+    if (!league) return null
+    return await guillotineByeDayKey({ leagueId, sport: league.sport, settings: league.settings, season, week })
+  } catch {
+    // Unreadable: no bye day, exactly as before the setting existed.
+    return null
+  }
+}
+
+/** The rows that played `week` for one roster (see the note in `scoreRosterStarters`). */
+async function loadWeekRosterRows(args: {
+  leagueId: string
+  rosterId: string
+  week: number
+  seasonYear: number
+  preLeague?: boolean
+  /** A week already final: the instant it was first finalized (`weekRosterAsOf`). */
+  rosterAsOf?: Date | null
+}) {
+  const current = () => prisma.redraftRosterPlayer.findMany({ where: { rosterId: args.rosterId, droppedAt: null } })
+  // A pre-league week is scored on the drafted roster as a whole (`preLeagueWeeksRules.ts`).
+  if (args.preLeague) return current()
+  const league = await prisma.league.findFirst({ where: { id: args.leagueId }, select: { sport: true, platform: true, settings: true } })
+  if (!league || resolveWriteAuthority({ platform: league.platform, settings: league.settings ?? null }) !== 'NATIVE') return current()
+  const sport = String(league.sport ?? 'NFL')
+  const allKickoffs = await loadWeekKickoffsCached(prisma as unknown as PrismaClient, { sport, season: args.seasonYear, week: args.week })
+  // A Guilly bye day's games count for no one, so a player's lock is his first COUNTING game (lib/guillotine/byeDay.ts).
+  const byeDay = await guillotineByeDayKey({ leagueId: args.leagueId, sport, settings: league.settings, season: args.seasonYear, week: args.week })
+  const kickoffs = allKickoffs && byeDay ? kickoffsWithoutDay(allKickoffs, byeDay) : allKickoffs
+  if (kickoffs?.firstKickoff) {
+    return loadBestBallWeekRosterRows(prisma, {
+      rosterIds: [args.rosterId], sport, season: args.seasonYear, week: args.week,
+      platform: league.platform, settings: league.settings ?? null, kickoffs,
+    })
+  }
+  // No schedule to lock by: a week already final keeps the roster it was finalized with.
+  if (args.rosterAsOf) {
+    const asOf = args.rosterAsOf
+    const rows = await prisma.redraftRosterPlayer.findMany({
+      where: { rosterId: args.rosterId, OR: [{ droppedAt: null }, { droppedAt: { gte: asOf } }] },
+    })
+    return rows.filter((r: (typeof rows)[number]) => heldAtLock(r, asOf))
+  }
+  return current()
+}
+
+/**
+ * When a FINAL week's roster was fixed: the first time it was finalized, else (a week finalized before
+ * that was stamped) its last scoring. Null while the week is still being played.
+ */
+export function weekRosterAsOf(m: { status?: string | null; lineupSnapshots?: unknown }): Date | null {
+  if (String(m.status ?? '') !== 'final') return null
+  const snap = m.lineupSnapshots
+  const scoring = snap && typeof snap === 'object' && !Array.isArray(snap) ? (snap as { redraftScoring?: unknown }).redraftScoring : null
+  const rs = scoring && typeof scoring === 'object' ? (scoring as { finalizedAt?: unknown; scoredAt?: unknown }) : null
+  const raw = rs?.finalizedAt ?? rs?.scoredAt
+  const at = typeof raw === 'string' ? new Date(raw) : null
+  return at && Number.isFinite(at.getTime()) ? at : null
+}
+
 async function scoreRosterStarters(args: {
   leagueId: string
   rosterId: string
@@ -349,6 +483,10 @@ async function scoreRosterStarters(args: {
   collectPlayerPoints?: boolean
   /** Also return `dailyBestBall` when the week scores as daily best ball (`scoreRosterForWeek`). */
   collectDailyBestBallDetail?: boolean
+  /** A week played before the league existed (`preLeagueWeeksRules.ts`): see `scoreRosterStartersDaily`. */
+  preLeague?: boolean
+  /** A week already final: score the roster it was finalized with when no schedule can say (`weekRosterAsOf`). */
+  rosterAsOf?: Date | null
 }): Promise<RosterScoreSummary> {
   if (args.bestBall && !args.useDevyEngine) return scoreRosterBestBall({ ...args, bestBall: args.bestBall })
   if (args.useDevyEngine) {
@@ -366,12 +504,16 @@ async function scoreRosterStarters(args: {
   const daily = await scoreRosterStartersDaily(args)
   if (daily) return daily
 
-  const starters = await prisma.redraftRosterPlayer.findMany({
-    where: {
-      rosterId: args.rosterId,
-      droppedAt: null,
-    },
-  })
+  /*
+   * 🛑 THE ROSTER THAT PLAYED THIS WEEK, NOT THE ONE THAT EXISTS NOW. This read `droppedAt: null`, so
+   * re-scoring a past week (a stat correction, a commissioner recalc) after a trade or a waiver move
+   * scored it with today's roster: a starter traded away took his points with him. Measured in the
+   * full-season suites: an NFL team's week fell from 145.16 to 128.8 and its record changed.
+   * A player counts for the team that held him at his first game lock of the week — the rule best ball
+   * already scores by (`bestBallWeekRoster.ts`). No schedule, or an imported league: the current
+   * roster, as before.
+   */
+  const starters = await loadWeekRosterRows(args)
   // The lineup saved for THIS week, not the current one — see `weekLineupSlots.ts`.
   const weekLineups = await loadWeekLineups(prisma, {
     redraftRosterIds: [args.rosterId],
@@ -392,24 +534,35 @@ async function scoreRosterStarters(args: {
   const missingPlayerIds: string[] = []
   const playerPoints: NativePlayerPoints[] = []
 
+  /*
+   * Scale (2026-11-24): this read every starter's stat row on its own, and re-read the league to score each
+   * one — two queries a player, about 29,000 a pass for a 180-team league playing four games a week. The
+   * week's rows for the roster are now read in one query and the league once; the points are the same.
+   */
+  const withBench = args.includeBench || args.collectPlayerPoints
+  const byeDay = await leagueByeDayKey(args.leagueId, args.seasonYear, args.week)
+  const rowFor = await loadRosterWeekScoreRows(withBench ? starters : activeStarters, args.week, args.seasonYear, byeDay)
+  const scoreStats = await leagueStatScorerFor(args.leagueId)
+  // MLB pitcher starts maximum with WEEKLY lineups (lib/redraft/gamesLimits.ts, rule 4). Null for every other league.
+  const startsCap = await loadWeeklyPitcherStartsCap({ leagueId: args.leagueId, season: args.seasonYear, week: args.week, starters: activeStarters, byeDay })
+
   for (const p of activeStarters) {
-    const row = await prisma.playerWeeklyScore.findUnique({
-      where: {
-        playerId_week_season_sport: {
-          playerId: p.playerId,
-          week: args.week,
-          season: args.seasonYear,
-          sport: p.sport,
-        },
-      },
-    })
+    const rawRow = await rowFor(p)
+    // A pitcher who started this week but has no day lines yet cannot be capped: missing until the sync covers him,
+    // never scored with starts the cap would have taken away.
+    if (rawRow && startsCap && startsCap.needsDaily(p, rawRow.stats as Record<string, number>)) {
+      missingPlayerIds.push(p.playerId)
+      allFinal = false
+      continue
+    }
+    const row = rawRow && startsCap ? startsCap.apply(p, rawRow) : rawRow
     if (!row) {
       missingPlayerIds.push(p.playerId)
       allFinal = false
       continue
     }
     if (gamesCount) {
-      const games = gamesCount.games.get(p.playerId)
+      const games = gamesCount.games.get(p.playerId)?.filter((g) => !byeDay || g.day !== byeDay)
       // A weekly row with no per-game rows: the sync has not covered him since the setting changed.
       // Scoring his whole week would silently ignore the rule, so he is missing until it does.
       if (!games?.length) {
@@ -421,7 +574,7 @@ async function scoreRosterStarters(args: {
         setting: gamesCount.setting,
         games,
         choice: gamesCount.choices.get(p.playerId),
-        scoreStats: (stats) => calculateScoreFromSportConfig(args.leagueId, p.playerId, args.week, stats, p.position),
+        scoreStats: async (stats) => scoreStats(stats, p.position),
       })
       for (const stats of counted.countedStats) statMaps.push(stats as TeamStatTotals)
       pts += counted.points
@@ -431,13 +584,7 @@ async function scoreRosterStarters(args: {
       continue
     }
     statMaps.push(row.stats as TeamStatTotals)
-    const playerPts = await calculateScoreFromSportConfig(
-      args.leagueId,
-      p.playerId,
-      args.week,
-      row.stats as Record<string, number>,
-      p.position,
-    )
+    const playerPts = scoreStats(row.stats as Record<string, number>, p.position)
     pts += playerPts
     playerPoints.push({ playerId: p.playerId, points: playerPts, isStarter: true })
     scoredStarterCount += 1
@@ -445,14 +592,12 @@ async function scoreRosterStarters(args: {
   }
 
   let benchPts = 0
-  for (const p of args.includeBench || args.collectPlayerPoints ? starters : []) {
+  for (const p of withBench ? starters : []) {
     const slot = weekSlotType(p, weekLineups)
     if (isScoringStarterSlot(slot) || NON_BENCH_RESERVE_SLOTS.has(String(slot ?? '').trim().toLowerCase())) continue
-    const row = await prisma.playerWeeklyScore.findUnique({
-      where: { playerId_week_season_sport: { playerId: p.playerId, week: args.week, season: args.seasonYear, sport: p.sport } },
-    })
+    const row = await rowFor(p)
     if (!row) continue
-    const playerPts = await calculateScoreFromSportConfig(args.leagueId, p.playerId, args.week, row.stats as Record<string, number>, p.position)
+    const playerPts = scoreStats(row.stats as Record<string, number>, p.position)
     benchPts += playerPts
     playerPoints.push({ playerId: p.playerId, points: playerPts, isStarter: false })
   }
@@ -467,6 +612,60 @@ async function scoreRosterStarters(args: {
     missingPlayerIds,
     allFinal,
     ...(args.collectPlayerPoints ? { playerPoints } : {}),
+  }
+}
+
+/**
+ * The weekly pitcher-starts maximum for a WEEKLY-lineup MLB roster (lib/redraft/gamesLimits.ts, rule 4), or null when
+ * the league has none. Reads the lineup pitchers' day lines (kept by the stat sync for such a league), finds the
+ * starts past the cap with the same day-counts-in-full rule as every other limit, and takes those days' PITCHING out
+ * of each player's week — a two-way player keeps his batting. The bye day, already taken out, is left out here too.
+ */
+async function loadWeeklyPitcherStartsCap(args: {
+  leagueId: string
+  season: number
+  week: number
+  starters: ReadonlyArray<{ playerId: string; sport: string }>
+  byeDay: string | null
+}): Promise<{
+  needsDaily: (p: { playerId: string; sport: string }, weekStats: Record<string, number>) => boolean
+  apply: <R extends { stats: unknown }>(p: { playerId: string; sport: string }, row: R) => R
+} | null> {
+  if (args.starters.length === 0) return null
+  // A read that fails (or a test double without this delegate) means no cap: score the week as before.
+  let league: { sport: string | null; settings: unknown } | null = null
+  try {
+    league = await prisma.league.findUnique({ where: { id: args.leagueId }, select: { sport: true, settings: true } })
+  } catch {
+    league = null
+  }
+  if (String(league?.sport ?? '').toUpperCase() !== 'MLB') return null
+  const max = readGamesLimits(league?.settings ?? null, 'MLB')?.pitcherStartsMax
+  if (max == null) return null
+  const key = (p: { playerId: string; sport: string }) => `${p.sport}|${p.playerId}`
+  const ids = [...new Set(args.starters.map((p) => p.playerId))]
+  const rows = await prisma.playerDailyScore.findMany({
+    where: { playerId: { in: ids }, season: args.season, week: args.week },
+    select: { playerId: true, sport: true, scoringDay: true, stats: true },
+  })
+  const lines = rows
+    .map((r: (typeof rows)[number]) => ({ key: `${r.sport}|${r.playerId}`, day: r.scoringDay.toISOString().slice(0, 10), stats: (r.stats ?? {}) as Record<string, number> }))
+    .filter((l: { day: string }) => l.day !== args.byeDay)
+  const hasDaily = new Set(lines.map((l: { key: string }) => l.key))
+  const { drop } = pitcherStartsOverCap(lines, max)
+  const takeOut = new Map<string, Record<string, number>>()
+  for (const i of drop) {
+    const l = lines[i]
+    const acc = takeOut.get(l.key) ?? {}
+    for (const [k, v] of Object.entries(l.stats)) if (MLB_PITCHING_STAT_KEYS.has(k) && typeof v === 'number') acc[k] = (acc[k] ?? 0) + v
+    takeOut.set(l.key, acc)
+  }
+  return {
+    needsDaily: (p, weekStats) => typeof weekStats.gs === 'number' && weekStats.gs > 0 && !hasDaily.has(key(p)),
+    apply: (p, row) => {
+      const out = takeOut.get(key(p))
+      return out ? { ...row, stats: subtractDayLine((row.stats ?? {}) as Record<string, number>, out) } : row
+    },
   }
 }
 
@@ -515,6 +714,15 @@ export async function scoreRosterStartersDaily(
     seasonYear: number
     includeBench?: boolean
     collectPlayerPoints?: boolean
+    /**
+     * A pre-league week (`preLeagueWeeksRules.ts`): the drafted roster is scored on the WHOLE week.
+     * 🛑 Without this every drafted player joined on draft day, after all of that week's games, so
+     * `daysOnRoster` gave him no days and a daily-lineup league (NBA, NHL, MLB, NCAAB, soccer) showed
+     * 0-0 for every week it loaded — measured 2026-11-29 on an NBA redraft league: six weeks, 0-0, over
+     * ~8,000 points of real stats per week. Drafted/kept rows only (`heldFromSeasonStart`), the same
+     * rule daily best ball already applies; a regular week still counts only the days he was held.
+     */
+    preLeague?: boolean
   },
   inject?: DailyScoringInjection,
 ): Promise<RosterScoreSummary | null> {
@@ -531,7 +739,9 @@ export async function scoreRosterStartersDaily(
   const dailyLineups = await loadDailyLineups(db, { redraftRosterIds: [args.rosterId], window })
   // A drop or add day belongs to whoever held him at his game's lock (`daysOnRoster`).
   const lockStarts = await loadDailyLockStarts(db, { sport, season: args.seasonYear, week: args.week })
-  const days = daysInWindow(window)
+  // A Guilly bye day counts for no one (lib/guillotine/byeDay.ts): it is simply not one of the week's days here.
+  const dailyByeDay = await guillotineByeDayKey({ leagueId: args.leagueId, sport, settings: league.settings, season: args.seasonYear, week: args.week })
+  const days = daysInWindow(window).filter((d) => !dailyByeDay || dayKey(d) !== dailyByeDay)
   const playerIds = players.map((p: (typeof players)[number]) => p.playerId)
   if (inject && (gamesCountActive(league.settings, sport) || readGamesLimits(league.settings, sport))) {
     throw new Error('Daily scoring with injected stats does not model games-count or games-limits rules.')
@@ -539,10 +749,12 @@ export async function scoreRosterStartersDaily(
   // Under injection the league's scorer is resolved once from the row read above — what
   // `calculateScoreFromSportConfig` resolves per line — so no read reaches the shared client.
   const injectedScorer = inject ? buildLeagueStatScorer(league) : null
-  const scoreLine = (playerId: string, stats: Record<string, number>, position: string | null) =>
+  // Without injection the scorer is still resolved once per roster, not once per player-day (scale, 2026-11-24).
+  let sharedScorer: ReturnType<typeof leagueStatScorerFor> | undefined
+  const scoreLine = async (_playerId: string, stats: Record<string, number>, position: string | null) =>
     inject
-      ? Promise.resolve(injectedScorer ? injectedScorer(stats, position) : 0)
-      : calculateScoreFromSportConfig(args.leagueId, playerId, args.week, stats, position)
+      ? injectedScorer ? injectedScorer(stats, position) : 0
+      : (await (sharedScorer ??= leagueStatScorerFor(args.leagueId)))(stats, position)
   // "Which games count" applies across the days he STARTED: only those days' games are eligible.
   const gamesCount = await loadGamesCountScoring({
     leagueId: args.leagueId,
@@ -588,7 +800,8 @@ export async function scoreRosterStartersDaily(
   const addTo = (m: Map<string, number>, id: string, v: number) => m.set(id, (m.get(id) ?? 0) + v)
 
   for (const p of players) {
-    const onRoster = daysOnRoster(p, days, lockStartOnFor(lockStarts, p))
+    const rosterRow = args.preLeague && heldFromSeasonStart(p) ? { addedAt: null, droppedAt: p.droppedAt } : p
+    const onRoster = daysOnRoster(rosterRow, days, lockStartOnFor(lockStarts, p))
     const slotOn = (day: Date) => dailySlotFor(dailyLineups, args.rosterId, p.playerId, day) ?? weekSlotType(p, weekLineups)
     const startedDays = onRoster.filter((d) => isScoringStarterSlot(slotOn(d)))
     const benchDays = args.includeBench || args.collectPlayerPoints
@@ -633,7 +846,7 @@ export async function scoreRosterStartersDaily(
           setting: gamesCount.setting,
           games: (gamesCount.games.get(p.playerId) ?? []).filter((g) => started.has(g.day)),
           choice: gamesCount.choices.get(p.playerId),
-          scoreStats: (stats) => calculateScoreFromSportConfig(args.leagueId, p.playerId, args.week, stats, p.position),
+          scoreStats: (stats) => scoreLine(p.playerId, stats, p.position),
         })
         pts += counted.points
         gamesCountPts += counted.points
@@ -784,6 +997,12 @@ async function scoreRosterBestBall(args: {
     const daily = await scoreRosterBestBallDaily(args)
     if (daily) return daily
   }
+  // A Guilly bye day (lib/guillotine/byeDay.ts): its games count for no one, and a player's lock is his first counting game.
+  const byeDay = await guillotineByeDayKey({ leagueId: args.leagueId, sport: args.bestBall.sport, settings: args.bestBall.settings ?? null, season: args.seasonYear, week: args.week })
+  const byeKickoffs = byeDay
+    ? await loadWeekKickoffsCached(prisma as unknown as PrismaClient, { sport: args.bestBall.sport, season: args.seasonYear, week: args.week })
+        .then((k) => (k ? kickoffsWithoutDay(k, byeDay) : k))
+    : undefined
   // The roster as it stood at each player's first game lock of THIS week, not as it is now.
   const players = args.bestBall.asOfWeek
     ? await loadBestBallWeekRosterRows(prisma, {
@@ -792,6 +1011,8 @@ async function scoreRosterBestBall(args: {
         season: args.seasonYear,
         week: args.week,
         platform: args.bestBall.platform,
+        settings: args.bestBall.settings ?? null,
+        ...(byeKickoffs !== undefined ? { kickoffs: byeKickoffs } : {}),
       })
     : await prisma.redraftRosterPlayer.findMany({ where: { rosterId: args.rosterId, droppedAt: null } })
   // Best ball still excludes whoever was on IR / taxi / devy in THIS week's saved lineup.
@@ -808,14 +1029,18 @@ async function scoreRosterBestBall(args: {
   let allFinal = true
   const missingPlayerIds: string[] = []
   const inputs: { playerId: string; positions: string[]; points: number; playerName: string | null }[] = []
+  let weekScorer: ReturnType<typeof leagueStatScorerFor> | undefined
   const positionsUsed: Record<string, string | null> = {}
   const weekPositions = await loadCandidateWeekPositions(candidates, args.seasonYear, args.week)
+  const bestBallRowFor = byeDay ? await loadRosterWeekScoreRows(candidates, args.week, args.seasonYear, byeDay) : null
   for (const p of candidates) {
-    const row = await prisma.playerWeeklyScore.findUnique({
-      where: {
-        playerId_week_season_sport: { playerId: p.playerId, week: args.week, season: args.seasonYear, sport: p.sport },
-      },
-    })
+    const row = bestBallRowFor
+      ? await bestBallRowFor(p)
+      : await prisma.playerWeeklyScore.findUnique({
+          where: {
+            playerId_week_season_sport: { playerId: p.playerId, week: args.week, season: args.seasonYear, sport: p.sport },
+          },
+        })
     if (!row) {
       missingPlayerIds.push(p.playerId)
       allFinal = false
@@ -823,13 +1048,7 @@ async function scoreRosterBestBall(args: {
     }
     const position = bestBallPositionOf(args.bestBall, p, weekPositions)
     positionsUsed[p.playerId] = position
-    const points = await calculateScoreFromSportConfig(
-      args.leagueId,
-      p.playerId,
-      args.week,
-      row.stats as Record<string, number>,
-      position,
-    )
+    const points = (await (weekScorer ??= leagueStatScorerFor(args.leagueId)))(row.stats as Record<string, number>, position)
     inputs.push({ playerId: p.playerId, positions: playerPositions(position), points, playerName: p.playerName ?? null })
     scored += 1
     if (!row.isFinalized) allFinal = false
@@ -901,16 +1120,23 @@ async function scoreRosterBestBallDaily(args: {
     if (!resolveDailySportSeasonStart(sport, args.seasonYear)) warnDailyBestBallWaitingForSchedule(sport, args.seasonYear)
   }
   if (!window) return null
+  const dailyBbBye = await guillotineByeDayKey({ leagueId: args.leagueId, sport, settings: args.bestBall.settings ?? null, season: args.seasonYear, week: args.week })
+  const dailyBbKickoffs = dailyBbBye
+    ? await loadWeekKickoffsCached(prisma as unknown as PrismaClient, { sport: args.bestBall.sport, season: args.seasonYear, week: args.week })
+        .then((k) => (k ? kickoffsWithoutDay(k, dailyBbBye) : k))
+    : undefined
   const players = await loadBestBallWeekRosterRows(prisma, {
     rosterIds: [args.rosterId],
     sport: args.bestBall.sport,
     season: args.seasonYear,
     week: args.week,
     platform: args.bestBall.platform,
+    settings: args.bestBall.settings ?? null,
+    ...(dailyBbKickoffs !== undefined ? { kickoffs: dailyBbKickoffs } : {}),
   })
   const weekLineups = await loadWeekLineups(prisma, { redraftRosterIds: [args.rosterId], season: args.seasonYear, week: args.week })
   const candidates = players.filter((p: (typeof players)[number]) => isBestBallCandidateSlot(weekSlotType(p, weekLineups)))
-  const days = daysInWindow(window)
+  const days = daysInWindow(window).filter((d) => !dailyBbBye || dayKey(d) !== dailyBbBye)
   const lockStarts = await loadDailyLockStarts(prisma, { sport, season: args.seasonYear, week: args.week })
   const playerIds = candidates.map((p: (typeof candidates)[number]) => p.playerId)
   const dailyStatsBySport = new Map<string, PlayerDailyStats>()
@@ -922,6 +1148,7 @@ async function scoreRosterBestBallDaily(args: {
   let allFinal = true
   const missingPlayerIds: string[] = []
   const inputs: DailyBestBallCandidate[] = []
+  let dayScorer: ReturnType<typeof leagueStatScorerFor> | undefined
   const positionsUsed: Record<string, string | null> = {}
   const sportOf = new Map<string, string>()
   const weekPositions = await loadCandidateWeekPositions(candidates, args.seasonYear, args.week)
@@ -947,7 +1174,7 @@ async function scoreRosterBestBallDaily(args: {
     for (const key of onRosterDays) {
       const line = byDay?.get(key)
       if (!line) continue
-      pointsByDay.set(key, await calculateScoreFromSportConfig(args.leagueId, p.playerId, args.week, line.stats, position))
+      pointsByDay.set(key, (await (dayScorer ??= leagueStatScorerFor(args.leagueId)))(line.stats, position))
     }
     inputs.push({ playerId: p.playerId, positions: playerPositions(position), playerName: p.playerName ?? null, onRosterDays, pointsByDay })
     sportOf.set(p.playerId, p.sport)
@@ -994,7 +1221,7 @@ async function loadBestBallContext(leagueId: string): Promise<BestBallScoringCon
   const sport = String(league.sport ?? 'NFL')
   // A weekly league gets exactly the context it always did; only a daily league carries the flag.
   const daily = resolveBestBallScoringPeriod({ sport, settings: league.settings }) === 'daily'
-  return { sport, slots: buildBestBallSlots(sport, league.settings), platform: league.platform ?? null, asOfWeek: true, ...(daily ? { daily: true } : {}) }
+  return { sport, slots: buildBestBallSlots(sport, league.settings), platform: league.platform ?? null, settings: league.settings ?? null, asOfWeek: true, ...(daily ? { daily: true } : {}) }
 }
 
 /**
@@ -1042,9 +1269,18 @@ export async function scoreRosterForWeek(args: {
   const bestBall = useDevyEngine ? null : await loadBestBallContext(args.leagueId)
   const result = await scoreRosterStarters({ ...args, useDevyEngine, bestBall })
   const league = await prisma.league.findFirst({ where: { id: args.leagueId }, select: { platform: true, sport: true, leagueVariant: true, leagueType: true, settings: true } })
-  if (!league || !isNativePlatform(league.platform) || campusSport(league) !== 'basketball') return result
+  const sportOfCampus = league && isNativePlatform(league.platform) ? campusSport(league) : null
+  if (!league || !sportOfCampus) return result
   const settings = settingsForScoringWeek(league.settings as Record<string, any> | null, args.seasonYear, args.week)
   const mode = settings?.scoring_mode ?? settings?.scoringSettings?.scoringMode ?? 'points'
+  if (sportOfCampus === 'football') {
+    // NFL C2C: the campus starters count here exactly as in a regular-season matchup (updateMatchupScores), so a
+    // playoff round no longer drops the college lineup (2026-11-24 audit). Same gate: points, no best ball, no devy engine.
+    if (mode !== 'points' || bestBall || useDevyEngine) return result
+    const footballCampus = await loadCampusPoints(league, { leagueId: args.leagueId, season: args.seasonYear, week: args.week, homeRosterId: args.rosterId, awayRosterId: args.rosterId })
+    if (!footballCampus) return result
+    return { ...result, points: Math.round((result.points + footballCampus.home.points) * 100) / 100 }
+  }
   if (mode !== 'points' || bestBall || useDevyEngine) throw new Error('NBA Campus to Canton currently requires points scoring and a manually selected lineup.')
   const campus = await loadBasketballCampusPoints(league, { leagueId: args.leagueId, season: args.seasonYear, week: args.week, homeRosterId: args.rosterId, awayRosterId: args.rosterId })
   if (!campus) return result
@@ -1139,7 +1375,9 @@ export async function updateMatchupScores(matchupId: string): Promise<MatchupSco
   if (scoringLeague && isNativePlatform(scoringLeague.platform) && isBasketballC2CLeague(scoringLeague) && (scoringMode !== 'points' || bestBall || useDevyEngine)) throw new Error('NBA Campus to Canton currently requires points scoring and a manually selected lineup.')
 
   // Per-player points are kept only for a points league we host (see `persistNativePlayerPoints`).
-  const collectPlayerPoints = scoringMode === 'points' && isNativePlatform(scoringLeague?.platform)
+  const collectPlayerPoints = scoringMode === 'points' && runsOnAllFantasy(scoringLeague)
+  // A re-score of a week already final keeps the roster it was finalized with (see `loadWeekRosterRows`).
+  const rosterAsOf = weekRosterAsOf(m)
   // `playerPoints` is split off here so it never lands in `lineupSnapshots` below.
   const { playerPoints: homePlayerPoints, ...home } = await scoreRosterStarters({
     leagueId,
@@ -1149,6 +1387,8 @@ export async function updateMatchupScores(matchupId: string): Promise<MatchupSco
     useDevyEngine,
     bestBall,
     collectPlayerPoints,
+    preLeague: isPreLeagueMatchup(m),
+    rosterAsOf,
   })
   const { playerPoints: awayPlayerPoints, ...away } = await scoreRosterStarters({
     leagueId,
@@ -1158,6 +1398,8 @@ export async function updateMatchupScores(matchupId: string): Promise<MatchupSco
     useDevyEngine,
     bestBall,
     collectPlayerPoints,
+    preLeague: isPreLeagueMatchup(m),
+    rosterAsOf,
   })
   const categoryMatchup = categories ? resolveCategoryMatchup(home.statTotals ?? {}, away.statTotals ?? {}, categories) : null
   if (categoryMatchup) {
@@ -1248,6 +1490,8 @@ export async function updateMatchupScores(matchupId: string): Promise<MatchupSco
           ...(categoryMatchup ? { categoryMatchup: JSON.parse(JSON.stringify(categoryMatchup)), categoryRecordMode: scoringMode === 'roto' ? 'roto' : scoringSettings?.category_record_mode ?? scoringSettings?.scoringSettings?.categoryRecordMode ?? 'most' } : {}),
           redraftScoring: {
             scoredAt: new Date().toISOString(),
+            // The first time this week went final: the instant its roster is fixed at for a later re-score.
+            ...(isFinal ? { finalizedAt: (rosterAsOf ?? new Date()).toISOString() } : {}),
             isComplete,
             ...(bestBall
               ? {

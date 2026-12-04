@@ -1,16 +1,17 @@
 /**
  * Settings-save checks for keeper rules (lib/keeper/keeperRules.ts).
  *
- * Free: cost rules (same round / N earlier / N later / inflation), the waiver-pickup round and
- * the round floor. AF Commissioner (`commissioner_automation`): the same-round rules that MOVE a
- * keeper (`lose_round_before` / `lose_round_after`) — docs/AF_COMMISSIONER_SETTINGS_SPEC.md §1.2 —
- * and the "AF picks best value" missed-deadline rule (`auto_best_value`, ./missedDeadline, §4.3).
- * Checked only when the rule CHANGES, so a league keeps a rule saved before its plan lapsed.
+ * Free: the three keeper cost options (same round / one round earlier / one round later), the
+ * waiver-pickup round, the round floor, BOTH same-round rules that move a keeper (owner, 2026-12-02:
+ * which way a tie moves is part of the cost option, so it cannot sit behind a plan), and placing
+ * locked keepers on the draft board (every keeper league gets that, ./keeperAutoBoard).
+ * AF Commissioner (`commissioner_automation`): the "AF picks best value" missed-deadline rule
+ * (`auto_best_value`, ./missedDeadline, docs/AF_COMMISSIONER_SETTINGS_SPEC.md §4.3).
  */
 
 import { FeatureGateService } from '@/lib/subscription/FeatureGateService'
-import { SAME_ROUND_RESOLVING_RULES, type KeeperSameRoundRule } from './keeperRules'
 import { MISSED_DEADLINE_RULES } from './missedDeadline'
+import { KEEPER_AUTO_BOARD_SETTING } from './keeperAutoBoardSetting'
 
 const ROUND_KEYS = ['keeper_waiver_cost_round', 'keeper_min_cost_round'] as const
 const ALL_RULES = ['lose_round_before', 'lose_round_after', 'player_chooses', 'reject_both']
@@ -18,7 +19,7 @@ const ALL_RULES = ['lose_round_before', 'lose_round_after', 'player_chooses', 'r
 export async function keeperRuleSettingsRefusal(
   userId: string,
   body: Record<string, unknown>,
-  current: { keeperConflictRule: string | null; keeperMissedDeadlineRule?: string | null },
+  current: { keeperConflictRule: string | null; keeperMissedDeadlineRule?: string | null; keeperAutoBoard?: boolean },
 ): Promise<{ status: number; message: string } | null> {
   if (body.keeperRoundPenalty != null) {
     const n = Number(body.keeperRoundPenalty)
@@ -34,6 +35,11 @@ export async function keeperRuleSettingsRefusal(
     if (!Number.isInteger(n) || n < 1 || n > 40) return { status: 400, message: `${key} must be a round from 1 to 40` }
   }
 
+  // Kept so an old client that still sends the switch gets a clear answer; placement no longer depends on it.
+  if (merge && KEEPER_AUTO_BOARD_SETTING in merge && merge[KEEPER_AUTO_BOARD_SETTING] != null && typeof merge[KEEPER_AUTO_BOARD_SETTING] !== 'boolean') {
+    return { status: 400, message: `${KEEPER_AUTO_BOARD_SETTING} must be true or false` }
+  }
+
   if (body.keeperMissedDeadlineRule !== undefined && body.keeperMissedDeadlineRule !== current.keeperMissedDeadlineRule) {
     const missed = String(body.keeperMissedDeadlineRule)
     if (!(MISSED_DEADLINE_RULES as readonly string[]).includes(missed)) return { status: 400, message: 'Unknown missed-deadline keeper rule' }
@@ -46,9 +52,5 @@ export async function keeperRuleSettingsRefusal(
   if (body.keeperConflictRule === undefined || body.keeperConflictRule === current.keeperConflictRule) return null
   const rule = String(body.keeperConflictRule)
   if (!ALL_RULES.includes(rule)) return { status: 400, message: 'Unknown keeper same-round rule' }
-  if (!SAME_ROUND_RESOLVING_RULES.includes(rule as KeeperSameRoundRule)) return null
-
-  const access = await new FeatureGateService().evaluateUserFeatureAccess(userId, 'commissioner_automation').catch(() => null)
-  if (access?.allowed) return null
-  return { status: 403, message: 'Moving same-round keepers to the round before or after requires AF Commissioner.' }
+  return null
 }

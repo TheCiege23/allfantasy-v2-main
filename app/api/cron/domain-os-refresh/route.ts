@@ -356,8 +356,16 @@ async function refreshAppSources(counts: RefreshCounts, budget: ReturnType<typeo
   const valueOs = createValueOs({ store })
   const projectionOs = createProjectionOs({ store })
 
+  // 🛑 `groupBy`, not `findMany({ distinct })`: Prisma dedupes `distinct` in Node after SELECTing
+  // every row, so this shipped the whole table (~115K rows) on every fire to find a few combinations.
+  // Measured in pg_stat_statements 2026-12-01; it was one of the largest Neon egress lines.
   const combos = await prisma.playerValueSnapshot
-    .findMany({ select: { format: true, qbFormat: true }, distinct: ['format', 'qbFormat'], take: APP_COMBO_CAP })
+    .groupBy({
+      by: ['format', 'qbFormat'],
+      orderBy: [{ format: 'asc' }, { qbFormat: 'asc' }],
+      take: APP_COMBO_CAP,
+    })
+    .then((rows) => rows.map(({ format, qbFormat }) => ({ format, qbFormat })))
     .catch((e: unknown) => {
       counts.errors.push(`value_combo_query: ${e instanceof Error ? e.message : String(e)}`)
       return [] as { format: string; qbFormat: string }[]

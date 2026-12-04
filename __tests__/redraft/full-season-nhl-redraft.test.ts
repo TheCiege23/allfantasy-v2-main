@@ -20,7 +20,11 @@ vi.mock('@/lib/prisma', async () => {
   return { prisma: inMemoryPrisma.client, default: inMemoryPrisma.client }
 })
 vi.mock('@/lib/events', () => ({
-  getPlatformEvents: () => ({ emit: async () => undefined }),
+  // `emitInTx` is the trade settlement's outbox write (lib/redraft/tradeExecutionSnapshot.ts).
+  getPlatformEvents: () => ({
+    emit: async () => undefined,
+    emitInTx: async (_tx: unknown, _type: string, args: { idempotencyKey?: string }) => ({ eventId: args.idempotencyKey ?? 'sim-event' }),
+  }),
   EVENT: new Proxy({}, { get: (_t, key) => String(key) }),
 }))
 

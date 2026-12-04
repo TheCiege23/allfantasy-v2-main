@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import type { CoachingPlanResponse, StrategyLens } from '@/lib/ai/coaching/coachingPlanTypes'
+import { chimmyHelperOffLine } from '@/lib/league/chimmyHelperSwitches'
 
 type TimelineYears = 2 | 3 | 4 | 5
 
@@ -15,10 +16,13 @@ export function useAICoachingPlan(opts: {
   const [error, setError] = useState<string | null>(null)
   const [usedFallback, setUsedFallback] = useState(false)
   const [aiModel, setAiModel] = useState<string | null>(null)
+  /** True when the commissioner turned Chimmy's lineup help off in this league; `error` is then that line. */
+  const [helperOff, setHelperOff] = useState(false)
 
   const fetchPlan = useCallback(async () => {
     setLoading(true)
     setError(null)
+    setHelperOff(false)
     try {
       const res = await fetch('/api/ai/coaching/plan', {
         method: 'POST',
@@ -40,7 +44,9 @@ export function useAICoachingPlan(opts: {
         setPlan(null)
         setUsedFallback(false)
         setAiModel(null)
-        setError(typeof json.error === 'string' ? json.error : 'Could not load coaching plan.')
+        const offLine = chimmyHelperOffLine(json)
+        setHelperOff(Boolean(offLine))
+        setError(offLine ?? (typeof json.error === 'string' ? json.error : 'Could not load coaching plan.'))
         return
       }
       setPlan(json.plan)
@@ -60,5 +66,5 @@ export function useAICoachingPlan(opts: {
     void fetchPlan()
   }, [fetchPlan])
 
-  return { plan, loading, error, usedFallback, aiModel, refetch: fetchPlan }
+  return { plan, loading, error, helperOff, usedFallback, aiModel, refetch: fetchPlan }
 }

@@ -34,6 +34,10 @@ export type RawDraftPlayerLike = {
   school?: string | null
   age?: number | null
   classYearLabel?: string | null
+  /** A college player's transfer-portal move, one line (lib/devy/portalMoves.ts). */
+  transferNote?: string | null
+  /** A college football player's place at his school by usage (lib/college/usageDepth.ts). */
+  depthNote?: string | null
   draftGrade?: string | null
   projectedLandingSpot?: string | null
   draftEligibleYear?: number | null
@@ -200,7 +204,10 @@ export function normalizeDraftPlayer(
       ? raw.nflDraftProjectionSplits.projectedPointsPerGame : fppg,
     ...((sportNorm === 'NBA' || sportNorm === 'NCAAB') && raw.nbaDraftStats ? raw.nbaDraftStats : {}),
     ...((sportNorm === 'MLB' || sportNorm === 'NHL') && raw.seasonStatLine ? raw.seasonStatLine : {}),
-    ...((sportNorm === 'MLB' || sportNorm === 'NHL' || sportNorm === 'NCAAB') &&
+    // Every sport whose pool attaches an AF projection. Left out, a sport's projection never reaches the
+    // board's sort (adp-ordering `projectedRate`) and an ADP-less board lists by name: college football and
+    // soccer did until 2026-11-27.
+    ...((sportNorm === 'MLB' || sportNorm === 'NHL' || sportNorm === 'NBA' || sportNorm === 'NCAAB' || sportNorm === 'NCAAF' || sportNorm === 'SOCCER') &&
     typeof raw.afProjectionPerGame === 'number' &&
     Number.isFinite(raw.afProjectionPerGame) &&
     raw.afProjectionPerGame > 0
@@ -232,6 +239,8 @@ export function normalizeDraftPlayer(
     isDevy: isDevy || undefined,
     school: school != null ? String(school).trim() : undefined,
     classYearLabel: raw.classYearLabel != null ? String(raw.classYearLabel).trim() : undefined,
+    transferNote: raw.transferNote != null && String(raw.transferNote).trim() ? String(raw.transferNote).trim() : undefined,
+    depthNote: raw.depthNote != null && String(raw.depthNote).trim() ? String(raw.depthNote).trim() : undefined,
     draftGrade: raw.draftGrade != null ? String(raw.draftGrade).trim() : undefined,
     projectedLandingSpot: raw.projectedLandingSpot != null ? String(raw.projectedLandingSpot).trim() : undefined,
     draftEligibleYear: draftEligibleYear ?? undefined,

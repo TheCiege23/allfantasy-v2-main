@@ -19,6 +19,7 @@ import { emitShadowParity } from '@/lib/decision-os/core/parity'
 import { evaluateDraftShadow } from '@/lib/shared-services/draft'
 import { getCurrentUserRosterIdForLeague } from '@/lib/live-draft-engine/auth'
 import { sharedDraftPickForUser } from '@/lib/shared-services/draft/pickDecision'
+import { bestBallNotesForLeague } from '@/lib/bestball/draftRoomNotes'
 
 export const dynamic = 'force-dynamic'
 
@@ -58,7 +59,8 @@ async function paidToolPost(req: NextRequest) {
     const gate = await requireFeatureEntitlement({
       userId: session.user.id,
       userEmail: session.user.email,
-      featureId: 'draft_prep',
+      // AF Pro, AF Legacy or AF Supreme (owner, 2026-11-28). Was `draft_prep` (AF Legacy only).
+      featureId: 'draft_room_ai_explanation',
       allowTokenFallback: true,
       confirmTokenSpend: Boolean(body.confirmTokenSpend),
       tokenRuleCode: 'ai_draft_pick_explanation',
@@ -102,6 +104,17 @@ async function paidToolPost(req: NextRequest) {
    * No league, no roster for this user, an auction, or an unreadable draft: the posted pool, as before.
    */
   const sharedLeagueId = typeof body.leagueId === 'string' && body.leagueId.trim() ? body.leagueId.trim() : null
+  /*
+   * BEST BALL NOTES (audit item F): beside the one pick, never a second one. Null outside a best ball league, and on
+   * any failure, so nothing changes there. Read alongside the pick, not after it.
+   */
+  const bestBallNotesPromise = bestBallNotesForLeague({
+    leagueId: sharedLeagueId,
+    roster: teamRoster,
+    available: normalized,
+    rosterSlots: rosterSlots.map((s: unknown) => String(s ?? '')),
+    totalRounds: Number(body.totalRounds) || null,
+  })
   const shared =
     sharedLeagueId && mode === 'needs' ? await sharedDraftPickForUser({ leagueId: sharedLeagueId, userId: session.user.id }) : null
   try {
@@ -143,6 +156,7 @@ async function paidToolPost(req: NextRequest) {
       leagueId: typeof body.leagueId === 'string' ? body.leagueId : undefined,
     })
 
+    const bestBallNotes = await bestBallNotesPromise
     const aiUsed = Boolean(result.aiExplanationUsed)
     const fallbackToDeterministic = includeAIExplanation && !aiUsed
     if (fallbackToDeterministic) paidToolNotDelivered()
@@ -195,7 +209,9 @@ async function paidToolPost(req: NextRequest) {
       stackInsight: result.recommendation.stackInsight,
       correlationInsight: result.recommendation.correlationInsight,
       formatInsight: result.recommendation.formatInsight,
-      byeNote: result.recommendation.byeNote,
+      // A best ball lineup sets itself every week, so the redraft bye-coverage line is replaced by the depth notes.
+      byeNote: bestBallNotes ? null : result.recommendation.byeNote,
+      bestBallNotes,
       explanation: result.explanation ?? result.recommendation.explanation,
       evidence: result.recommendation.evidence,
       caveats: result.recommendation.caveats,

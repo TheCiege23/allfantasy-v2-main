@@ -3,6 +3,7 @@ import { Suspense, isValidElement, type ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { HomeReadFailure } from '@/components/core-app/home/HomePanels'
+import { HomeAround } from '@/components/core-app/home/HomeGlance'
 
 /**
  * The /core home streams each card on its own.
@@ -312,9 +313,10 @@ describe('/core home cards stream independently', () => {
      * reader it does not apply to.
      */
     expect([...cards.keys()]).toEqual([
-      // 2026-11-20: the guide, teaching and coverage cards sit in the home's "More detail" fold, last.
+      // 2026-12-03: the headline carries every league ("Needs you" / "All set"), so the five-league
+      // card is gone; everything after it sits behind "Around your leagues", in the same order.
       'connect', 'headline', 'issues', 'triage', 'trade-band', 'commish',
-      'following', 'leagues', 'season-pulse', 'calendar', 'formats', 'coverage',
+      'following', 'season-pulse', 'calendar', 'formats', 'coverage',
     ])
   })
 
@@ -362,8 +364,8 @@ describe('/core home cards stream independently', () => {
       'exposure',
       'following',
       'receipts',
-      'leagues',
-      // The home's "More detail" fold (2026-11-20): where you stand, when things happen, what each
+      // The league card went (2026-12-03): the headline lists every league. The old "More detail"
+      // cards close the "Around your leagues" fold: where you stand, when things happen, what each
       // format means, the folded trade evaluator, and the coverage disclosure.
       'season-pulse',
       'calendar',
@@ -422,7 +424,12 @@ describe('/core home cards stream independently', () => {
     expect(issues.type).toBe(HomeReadFailure)
     expect(renderToStaticMarkup(issues)).toContain('We could not read your leagues just now')
 
-    for (const name of ['chimmy', 'leagues', 'portfolio-chart', 'matchups', 'triage']) {
+    // The headline leads the page now (2026-12-03), with the queue folded below: it says the same thing,
+    // and never "Every league is set" about leagues it could not read.
+    const headline = (await within(render(cards.get('headline')!))) as AnyElement
+    expect(headline.type).toBe(HomeReadFailure)
+
+    for (const name of ['chimmy', 'portfolio-chart', 'matchups', 'triage']) {
       expect(await within(render(cards.get(name)!)), `${name} rendered without the summary`).toBeNull()
     }
     // A card with its own read is not hidden by the summary's failure.
@@ -694,6 +701,44 @@ describe('/core home cards stream independently', () => {
     expect(propsText(findAll(tree, (el) => el.type === 'div' && el.props?.className === 'af-frame'))).not.toContain(
       'We could not read this league just now',
     )
+  })
+})
+
+describe('/core home — "Around your leagues" and pinned cards (2026-12-03)', () => {
+  async function homeTree() {
+    const bodyTree = await render(await homeBody())
+    const home = findAll(bodyTree, (el) => typeof el.props?.loads === 'object' && el.props?.resetKey !== undefined)[0]
+    const tree = (home.type as (props: unknown) => AnyElement)(home.props)
+    const names = (node: unknown) =>
+      findAll(node, (el) => typeof el.props?.card === 'string' && typeof el.props?.resetKey === 'string').map((b) => String(b.props.card))
+    const around = findAll(tree, (el) => el.type === HomeAround)
+    return { all: names(tree), folded: around.length === 1 ? names(around[0]) : null, aroundCount: around.length }
+  }
+
+  it('leads with the headline and folds every other card', { timeout: 180_000 }, async () => {
+    const { all, folded, aroundCount } = await homeTree()
+    expect(aroundCount).toBe(1)
+    const top = all.filter((n) => !folded!.includes(n))
+    expect(top).toEqual(['connect', 'headline'])
+    expect(folded).toContain('issues')
+    expect(folded).toContain('commish')
+    expect(folded).toContain('matchups')
+  })
+
+  it('keeps a pinned section on top, outside the fold', { timeout: 180_000 }, async () => {
+    g.account.preferences = { homeLayoutHiddenSections: [], pinnedHomeSections: ['commish', 'matchups', 'not-a-section'] }
+    const { all, folded } = await homeTree()
+    const top = all.filter((n) => !folded!.includes(n))
+    expect(top).toEqual(['connect', 'headline', 'commish', 'matchups'])
+    expect(folded).toContain('issues')
+    expect(folded).not.toContain('commish')
+    expect(folded).not.toContain('matchups')
+  })
+
+  it('a hidden section stays hidden even when pinned', { timeout: 180_000 }, async () => {
+    g.account.preferences = { homeLayoutHiddenSections: ['commish'], pinnedHomeSections: ['commish'] }
+    const { all } = await homeTree()
+    expect(all).not.toContain('commish')
   })
 })
 

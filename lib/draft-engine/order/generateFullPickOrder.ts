@@ -25,9 +25,12 @@ export function generateFullPickOrder(params: {
   rounds: number
   draftType: DraftType
   thirdRoundReversal: boolean
+  /** Reversal at any round (step 4b); null = the 3RR flag decides. */
+  reversalRound?: number | null
   slotOrder: SlotOrderEntry[]
 }): PlannedPickSlot[] {
   const { teamCount, rounds, draftType, thirdRoundReversal, slotOrder } = params
+  const reversalRound = params.reversalRound ?? null
   if (teamCount < 2 || rounds < 1) return []
   if (draftType === 'auction') return []
 
@@ -38,8 +41,8 @@ export function generateFullPickOrder(params: {
     const slot =
       draftType === 'linear'
         ? ((overall - 1) % teamCount) + 1
-        : getSlotInRoundForOverall({ overall, teamCount, draftType, thirdRoundReversal })
-    const owner = getRosterIdForOverall(overall, teamCount, draftType, thirdRoundReversal, slotOrder)
+        : getSlotInRoundForOverall({ overall, teamCount, draftType, thirdRoundReversal, reversalRound })
+    const owner = getRosterIdForOverall(overall, teamCount, draftType, thirdRoundReversal, slotOrder, reversalRound)
     if (!owner) continue
     out.push({
       overall,

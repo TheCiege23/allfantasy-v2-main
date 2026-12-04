@@ -753,7 +753,7 @@ export async function getLeagueHomeData(
    */
   const hubHref = `/core/commissioner?league=${encodeURIComponent(league.id)}`
   const activityNow = new Date()
-  const nativeLeague = resolveWriteAuthority(league.platform) === 'NATIVE'
+  const nativeLeague = resolveWriteAuthority(league) === 'NATIVE'
   const activityStale = viewerIsCommissioner
     ? staleActivityReason({ native: nativeLeague, lastSyncedAt: league.lastSyncedAt, now: activityNow })
     : null
@@ -1441,7 +1441,20 @@ async function loadDynastyOffseasonInput(args: {
   const over = isSeasonOverStage(stage)
   const rolled = isPreDraftOrDrafting({ status: stage }) && args.firstSeasonOnFile != null && args.firstSeasonOnFile < season
   if (!over && !rolled) return null
-  const nextSeason = over ? season + 1 : season
+  /*
+   * 🛑 A NATIVE DYNASTY LEAGUE'S YEAR HAS ALREADY MOVED ON WHEN ITS SEASON ENDS. The championship creates next
+   * season's `setup` shell, which sets `League.season` to the next year, while the league's status still reads
+   * "complete". Reading `season` as the season just played put the card a year ahead ("Year 2 complete" the day
+   * Year 1 ended), lost the champion and looked up the wrong rollover and kickoff (dynasty walkthrough,
+   * 2026-12-01). The shell is the stored fact that says which year is next.
+   */
+  const shellForSeason = over
+    ? await prisma.redraftSeason
+        .findFirst({ where: { leagueId: league.id, status: 'setup', season }, select: { id: true } })
+        .catch(() => null)
+    : null
+  const completedSeason = over ? (shellForSeason ? season - 1 : season) : season - 1
+  const nextSeason = completedSeason + 1
 
   const settingsEvents = leagueCalendar(league.settings)
   const fromSettings = (key: string) => {
@@ -1480,5 +1493,6 @@ async function loadDynastyOffseasonInput(args: {
     keeperDeadlineAt: keeperSession?.deadline ?? fromSettings('keeper'),
     rolledOverAt: setupSeason?.createdAt ?? null,
     nextSeasonStartAt: firstGame?.startTime ?? null,
+    completedSeason,
   }
 }
