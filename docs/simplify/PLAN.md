@@ -27,6 +27,32 @@ A page is not done until it passes all ten. Review each change against this list
 9. **At most one upgrade ask per screen**, and only after the page has helped. Never in someone's first minute.
 10. **Shown, not claimed.** Before/after screenshots on desktop and phone, light and dark, for every change.
 
+## Every device: phone, tablet and PC
+
+"Phone first" (rule 8) is where a page starts, not the only screen it has to work on. Added 2026-12-04
+after the first tablet and PC pass found problems that phone-only checks cannot see.
+
+- **Measure every size class before calling a page done.** The 19 phone, foldable and Duo sizes
+  (memory: fit-every-device), plus:
+  - **Tablets, portrait:** iPad mini 744x1133, iPad Air 11" 820x1180, iPad Pro 13" 1032x1376,
+    Galaxy Tab S9 800x1280.
+  - **Tablets, landscape:** iPad Air 11" 1180x820, Galaxy Tab S9 1280x800.
+  - **PCs:** 1280x800, 1366x768, 1440x900, 1920x1080.
+  - **Phones in landscape:** iPhone 17 874x402, Galaxy S25 780x360.
+- **Check the whole page, not just the part you changed.** Every visible control is at least 44px on
+  a touch screen, all visible text is at least 12px, and nothing runs past the edge. The first
+  checks looked only at new elements, and that is how 11px sign-in labels were marked as passing.
+- **Touch is about the input, not the width.** An iPad in landscape is wide enough to get the
+  desktop layout, but it is still a finger. Touch rules apply on any touch screen at any width.
+- **Hover is never the only way to learn something.** A `title` tooltip cannot be opened by a
+  finger. If words matter, put them on screen.
+- **Light and dark, on every page.** Screenshot both. A page that keeps a dark background while its
+  text follows light mode is unreadable.
+- **PC gets a keyboard path.** Tab reaches every control in order, Enter submits, Esc closes,
+  and focus is visible. Hover effects only under `(hover: hover)`, so they don't stick after a tap.
+- **Use the width sensibly on PC.** Forms stay a narrow, centred card (the usual pattern). Lists and
+  dashboards may add a second column on PC instead of stretching one column across 1920px.
+
 ## The journey pattern
 
 Every flow has a **simple path** that finishes fast, and a **door** to depth.
@@ -102,11 +128,57 @@ are the cheapest simplification there is (four League Health views; `commissione
 
 ## Status
 
+Updated 2026-12-04. "Done" means: the ten rules, the UX-pattern list, the fit check above and
+screenshots, with every high, medium and low audit finding fixed.
+
 | Phase | State |
 |---|---|
-| 0 Census | not started |
-| 1 Front door | **live** — 2026-12-03 (#4536, search order #4537) |
-| 2 League creation | **built, in review** — mockup approved 2026-12-03 (artifacts/simplify-phase2: classics first, out-of-season greyed, late-season leagues start next season). Next/Survivor fixes live (#4538). Left: the one-topic-per-screen fine-tune journey (the door opens League Settings for now) |
-| 3 Commissioner | not started |
-| 4 Everyday screens | not started |
+| 0 Census | not started. Includes `/demo` (10 pages) and the four League Health views |
+| 1 Front door | **done** 2026-12-04, except the light-mode invite page (backlog #1). Landing, sign-up, sign-in and the invite page (#4536, #4537, #4542, #4545, #4552, #4562). Sign-up and invite tracking live from 2026-12-04 (#4544). Left: measure against that baseline |
+| 2 League creation | **done** 2026-12-04. Three questions, classics first, out-of-season greyed, fine-tune one topic per screen, all audit findings fixed (#4538, #4539, #4540, #4541, #4543, #4555, #4559, #4560) |
+| 3 Commissioner | not started as a simplify pass. Other League Health and Hub work has shipped (#4499 to #4503, #4517, #4521), with #4523 and #4524 still open. None of it has been checked against the ten rules yet |
+| 4 Everyday screens | **League list done**: side list, phone tray and pager, `/leagues` (#4546, #4548, #4561, #4563, #4567). Audit item 13, which looks like the iOS back-swipe, was left as the audit suggested. **Core home not done**: #4547 was closed, not redone. Import, league page and players not started |
 | 5 Formats and settings | not started |
+
+## Recommendations backlog: phone, tablet and PC
+
+From the 2026-12-04 device pass: 5 public pages at 12 tablet, PC and phone-landscape sizes, on
+production (read-only), plus code checks. Screenshots are in `artifacts/device-pass/`. Ranked by
+harm to a real user.
+
+1. **The invite page is unreadable in light mode, on every device.** `/join/[token]` keeps a dark
+   background while its text follows light mode. The league name, "Mike invited you to join",
+   "Have an account? Sign in", the step list and the Home link are near-black on navy. It affects
+   anyone who has chosen light mode (a first visit defaults to dark). This is the main sign-up path
+   for invited players.
+2. **Text under 12px on every device.**
+   - **Sign-in:** field labels ("Email, username or phone", "Password"), "Forgot password?",
+     "Show password" and "Or use your email" are 11px.
+   - **Sign-up:** the legal lines are 11 to 11.5px.
+   - **Landing:** the footer and two labels in the example card are 11 to 11.5px.
+
+   Fix once in the shared auth and legal styles.
+3. **Touch targets under 44px on touch screens:**
+   - the floating theme button (34px);
+   - the Terms, Privacy and State notice links (15 to 16px tall) on sign-up and the invite page;
+   - the landing's top Sign in and Sign up buttons in iPad landscape (36px), where the desktop nav
+     appears under a finger.
+4. **On a touch tablet, the collapsed league list shows status by colour alone.** The words ("Fix
+   lineup") are only in a hover tooltip (`AfCoreShell.tsx`, rail row `title`), and tablets default
+   to the collapsed list. Show a short word or icon, or open the list by default on touch tablets.
+5. **The theme button says "Dark" in both modes.** Its label is "Current theme: Dark · Switch to AF
+   Legacy theme" on a light page too, because it switches the colour family, not light/dark. Name it
+   for what a tap does.
+6. **The funnel cannot tell phone from tablet from PC.** Each tracked event stores the user agent,
+   but the admin funnel never splits by it. Add a phone / tablet / PC split, so Phase 1 can be
+   measured per device.
+7. **Signed-in screens have never been measured at tablet or PC sizes in a device pass.** Run this
+   pass on core home, the league list, create league and the league page with a signed-in local
+   server.
+8. **PC polish:** at 1440px and wider, the landing page sits in a 1280px box with bare side bands,
+   so the coloured section stops short of the edge. Let section backgrounds run full width.
+9. **Carried over:** core home (#4547 closed), the `/demo` pages (census: keep, merge or retire),
+   Phase 3 checked against the ten rules once #4523 and #4524 land.
+
+What passed: nothing ran past the edge at any of the 12 sizes; the forms and the invite page stay a
+centred card on PC; and phone landscape keeps the main action in the header.
