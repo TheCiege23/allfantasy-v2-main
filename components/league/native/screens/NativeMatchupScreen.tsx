@@ -20,6 +20,8 @@ import { TournamentBracketCard } from './TournamentBracketCard'
 import { slotGameState } from '@/lib/league-media/redraftScreens'
 import { buildSurvivorMatchupView, type SurvivorMatchupInput } from '@/lib/survivor/survivorMatchupModel'
 import { RedraftScoreBug, RedraftScreen, useRedraftScreen, useRedraftScreenContext } from './RedraftScreenParts'
+import { resolveBestBallLeagueState } from '@/lib/bestball/bestBallLeagueState'
+import { isSeasonTotalBestBall, ordinal, rankByPoints, weekScoresFromGames, type WeekScore } from '@/lib/bestball/seasonTotalWeek'
 
 /**
  * Matchup — handoff §3, `Matchup.png` / `MobileMatchup.png`.
@@ -371,6 +373,17 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
   const [boardWeek, setBoardWeek] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  /*
+   * A season-total best ball league (best ball audit item B, 2026-12-04): standings are points, so the week's
+   * pairing decides nothing. The screen shows your points and where they rank, this week and this season,
+   * instead of "you vs them" and a win probability (lib/bestball/seasonTotalWeek.ts).
+   */
+  const bestBall = useMemo(() => {
+    const row = { ...league, settings: league.settings ?? null }
+    return { seasonTotal: isSeasonTotalBestBall(row), lineupSetsItself: resolveBestBallLeagueState(row).lineupSetsItself }
+  }, [league])
+  const seasonTotal = bestBall.seasonTotal
+  const [seasonPoints, setSeasonPoints] = useState<WeekScore[] | null>(null)
 
   const load = useCallback(
     async (silent = false) => {
@@ -381,10 +394,22 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
       const id = encodeURIComponent(league.id)
       const weekQuery = pickedWeek != null ? `&week=${pickedWeek}` : ''
       try {
-        const [mRes, bRes] = await Promise.all([
+        const [mRes, bRes, sRes] = await Promise.all([
           fetch(`/api/leagues/${id}/matchup-center?season=${season}${weekQuery}${gameNumber > 1 ? `&game=${gameNumber}` : ''}`, { credentials: 'include', cache: 'no-store' }),
           fetch(`/api/leagues/${id}/scoring/matchups?season=${season}${weekQuery}`, { credentials: 'include', cache: 'no-store' }),
+          // A season-total league's season so far: the standings route's points, the order it ranks the league in.
+          seasonTotal ? fetch(`/api/leagues/${id}/scoring/standings?season=${season}`, { credentials: 'include', cache: 'no-store' }).catch(() => null) : Promise.resolve(null),
         ])
+        if (sRes?.ok) {
+          const sJson = (await sRes.json().catch(() => ({}))) as { standings?: Array<{ rosterId?: unknown; pointsFor?: unknown }> }
+          setSeasonPoints(
+            (sJson.standings ?? [])
+              .filter((r): r is { rosterId: string; pointsFor: number } => typeof r.rosterId === 'string' && typeof r.pointsFor === 'number')
+              .map((r) => ({ rosterId: r.rosterId, points: r.pointsFor })),
+          )
+        } else if (seasonTotal && !silent) {
+          setSeasonPoints(null)
+        }
         const mJson = (await mRes.json().catch(() => ({}))) as { payload?: MatchupCenterPayload; error?: string }
         const bJson = (await bRes.json().catch(() => ({}))) as { week?: number; matchups?: ScoreboardRow[]; games?: NativeBoardGame[] }
         if (!mRes.ok) {
@@ -409,7 +434,7 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
         if (!silent) setLoading(false)
       }
     },
-    [league.id, season, pickedWeek, gameNumber],
+    [league.id, season, pickedWeek, gameNumber, seasonTotal],
   )
 
   // The week on screen: the one picked, else the one the routes answered for.
@@ -462,6 +487,22 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
   const opponentContact = left && right ? contactFor(right.rosterId) ?? contactFor(left.rosterId) : null
   const leftLeads = left && right ? left.totalPoints >= right.totalPoints : true
   const insight = payload ? (payload.insights.startSit || payload.insights.matchupEdge || '').trim() : ''
+  // Season-total: every team's points this week (from the week's games), and your place in it and in the season.
+  const weekScores = useMemo(() => (seasonTotal && games ? weekScoresFromGames(games) : []), [seasonTotal, games])
+  const myWeek = seasonTotal && left ? rankByPoints(weekScores, left.rosterId) : null
+  const mySeason = seasonTotal && left && seasonPoints ? rankByPoints(seasonPoints, left.rosterId) : null
+  const weekTable = useMemo(() => {
+    if (!seasonTotal || !games) return []
+    const names = new Map<string, string>()
+    for (const g of games) {
+      names.set(g.home.rosterId, g.home.teamName)
+      if (g.away) names.set(g.away.rosterId, g.away.teamName)
+    }
+    return weekScores
+      .filter((sc): sc is { rosterId: string; points: number } => sc.points != null)
+      .map((sc) => ({ ...sc, teamName: names.get(sc.rosterId) ?? 'Team', rank: rankByPoints(weekScores, sc.rosterId)?.rank ?? 0 }))
+      .sort((a, b) => b.points - a.points)
+  }, [seasonTotal, games, weekScores])
 
   const weekControls = (
     <>
@@ -617,13 +658,34 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
       ) : null}
 
       {/* Redraft: the broadcast score bug (same payload, same numbers). Every other format: the score card. */}
-      {payload && left && right && rd && !noGame ? <RedraftScoreBug payload={payload} week={week} /> : null}
-      {payload && left && right && !noGame && opponentContact ? (
+      {payload && left && right && rd && !noGame && !seasonTotal ? <RedraftScoreBug payload={payload} week={week} /> : null}
+      {seasonTotal && payload && left && !noGame ? (
+        <Card label={left.teamName}>
+          <dl className="nls-stats" data-testid="season-total-week">
+            <div className="nls-stat">
+              <dt>{`Week ${week}${payload.matchupStatus === 'live' ? ' so far' : ''}`}</dt>
+              <dd>
+                {fmtScore(left.totalPoints)}
+                {myWeek && payload.matchupStatus !== 'upcoming' ? <small data-testid="season-total-week-rank" style={{ display: 'block', marginTop: 6 }}>{`${ordinal(myWeek.rank)} of ${myWeek.of}`}</small> : null}
+              </dd>
+            </div>
+            <div className="nls-stat">
+              <dt>Season</dt>
+              <dd>
+                {mySeason ? fmt1(mySeason.points) : '—'}
+                {mySeason ? <small data-testid="season-total-season-rank" style={{ display: 'block', marginTop: 6 }}>{`${ordinal(mySeason.rank)} of ${mySeason.of}`}</small> : null}
+              </dd>
+            </div>
+          </dl>
+          <p className="nls-muted">Most points wins. Every team is ranked on total points, so this week&rsquo;s pairing does not count.</p>
+        </Card>
+      ) : null}
+      {payload && left && right && !noGame && opponentContact && !seasonTotal ? (
         <div className="nls-msg-row" data-testid="matchup-message-opponent">
           <MessageManagerButton contact={opponentContact} variant="label" />
         </div>
       ) : null}
-      {payload && left && right && !rd && !noGame ? (
+      {payload && left && right && !rd && !noGame && !seasonTotal ? (
         <section className="nls-card nls-card-flush" aria-label="Score">
           {payload.conceptOverlay ? <p className="nls-overlay">{payload.conceptOverlay}</p> : null}
           <div className="nls-score">
@@ -676,7 +738,17 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
           {view === 'mine' ? (
             <section className="nls-card nls-card-flush" aria-label="Starters">
               <h3 className="nls-label nls-card-head">Starters</h3>
-              {rows.length ? (
+              {seasonTotal && left?.starters.length ? (
+                <ul className="nls-rows" data-testid="season-total-starters">
+                  {left.starters.map((p, i) => (
+                    <li key={`${p.position}-${i}`} className="nls-mrow" data-solo="true">
+                      <PosPill label={p.position ?? '—'} />
+                      <SlotCell p={p} side="left" sport={league.sport} />
+                      <SlotPoints p={p} other={p} side="left" show={showPlayerPoints} />
+                    </li>
+                  ))}
+                </ul>
+              ) : rows.length ? (
                 <ul className="nls-rows">
                   {rows.map((row, i) => {
                     return (
@@ -691,19 +763,46 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
                   })}
                 </ul>
               ) : (
-                <p className="nls-empty">No starters yet for week {payload.week}. Set your lineup, or check back once the week is scored.</p>
+                <p className="nls-empty">
+                  {bestBall.lineupSetsItself
+                    ? `No starters yet for week ${payload.week}. Your best lineup is picked for you; check back once the week is scored.`
+                    : `No starters yet for week ${payload.week}. Set your lineup, or check back once the week is scored.`}
+                </p>
               )}
               <div className="nls-card-foot">
                 {/* The redraft score card already says Live / Final; beside the button the word stood alone (2026-12-02). */}
                 {rd ? <span /> : <span className="nls-muted nls-mono">{payload.matchupStatus === 'final' ? 'Final' : payload.matchupStatus === 'live' ? 'Live' : 'Upcoming'}</span>}
-                <button type="button" className="nls-btn" onClick={() => onSelectTab('roster')}>Edit my lineup</button>
+                {/* A best ball lineup sets itself: there is nothing to edit, only a team to look at. */}
+                <button type="button" className="nls-btn" onClick={() => onSelectTab('roster')}>{bestBall.lineupSetsItself ? 'See my team' : 'Edit my lineup'}</button>
               </div>
             </section>
           ) : (
             scoreboard
           )}
           {view === 'mine' && !categories && (left?.bench?.players.length || right?.bench?.players.length) ? (
-            <BenchSection left={left?.bench ?? null} right={right?.bench ?? null} />
+            <BenchSection left={left?.bench ?? null} right={seasonTotal ? null : right?.bench ?? null} />
+          ) : null}
+          {view === 'mine' && seasonTotal && weekTable.length ? (
+            <Card label={`League points · Wk ${week}`} flush>
+              <table className="nls-table" data-testid="season-total-week-table">
+                <thead>
+                  <tr><th data-align="left" style={{ width: 72 }}>#</th><th data-align="left">Team</th><th>Pts</th></tr>
+                </thead>
+                <tbody>
+                  {(weekTable.length > 12
+                    ? [...weekTable.slice(0, 10), ...weekTable.slice(10).filter((r) => r.rosterId === left?.rosterId)]
+                    : weekTable
+                  ).map((r) => (
+                    <tr key={r.rosterId} data-viewer={r.rosterId === left?.rosterId || undefined}>
+                      <td data-align="left">{r.rank}</td>
+                      <td data-align="left">{r.teamName}</td>
+                      <td>{fmtScore(r.points)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {weekTable.length > 12 ? <p className="nls-table-note">Top 10 of {weekTable.length} teams{myWeek && myWeek.rank > 10 ? ', and you' : ''}.</p> : null}
+            </Card>
           ) : null}
           {/*
             The Chimmy edge card and the scoreboard glance went in Sleeper pass 3 (every game is on the League tab).
@@ -726,6 +825,26 @@ type BenchSide = NonNullable<MatchupCenterPayload['left']['bench']>
 function BenchSection({ left, right }: { left: BenchSide | null; right: BenchSide | null }) {
   const n = Math.max(left?.players.length ?? 0, right?.players.length ?? 0)
   const pts = (v: number | null | undefined) => (v == null ? '—' : v.toFixed(1))
+  // One team only (a season-total best ball league has no opponent to sit beside).
+  if (right == null && left) {
+    return (
+      <section className="nls-card nls-card-flush" aria-label="Bench" data-testid="matchup-bench">
+        <h3 className="nls-label nls-card-head">
+          <span>Bench</span>
+          <span className="nls-muted" title="Bench points are shown, never counted toward the score">{pts(left.total)} pts, not counted</span>
+        </h3>
+        <ul className="nls-rows">
+          {left.players.map((l, i) => (
+            <li key={`bench-${i}`} className="nls-mrow" data-bench="true" data-solo="true">
+              <span className="nls-muted nls-mono">BN</span>
+              <span className="nls-player" style={{ opacity: 0.7 }}><strong><span className="nls-long">{l.name}</span><span className="nls-short">{shortPlayerName(l.name)}</span></strong><small>{l.position}{l.team ? ` · ${l.team}` : ''}</small></span>
+              <span className="nls-mono" style={{ opacity: 0.7, textAlign: 'right' }} data-testid={`bench-points-${l.playerId}`}>{pts(l.points)}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )
+  }
   return (
     <section className="nls-card nls-card-flush" aria-label="Bench" data-testid="matchup-bench">
       <h3 className="nls-label nls-card-head">
