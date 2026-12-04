@@ -18,6 +18,8 @@ import { sendProductAnalyticsBeacon } from '@/lib/analytics/client'
 import { ZombieHowItWorks, ZombieJoinHero, type ZombieJoinPreview } from '@/components/zombie/ZombieJoin'
 import { InviteJoinWelcome } from '@/components/league-join/InviteJoinWelcome'
 
+import './join-invite.css'
+
 type TeamOption = {
   id: string
   externalId: string
@@ -288,12 +290,16 @@ export default function JoinLeagueInvitePage() {
   const callbackUrl = `/join/${token}`
   const zombie = !loading && !loadError ? invite?.zombie ?? null : null
 
+  // Light mode: `.mode-readable` (app/globals.css) turns `text-white` dark but cannot see the page's
+  // own dark backgrounds. `af-join` repaints the regular page from the light tokens (join-invite.css);
+  // the Zombie page is a themed dark screen, so `af-draft-dark` keeps its white text white.
+
   return (
     <main
       className={
         zombie
-          ? 'min-h-screen bg-[#07080d] text-white'
-          : 'min-h-screen bg-[radial-gradient(circle_at_top,_rgba(34,211,238,0.14),_transparent_30%),linear-gradient(180deg,#040915_0%,#07101f_55%,#02060f_100%)] px-4 py-10 text-white sm:px-6 lg:px-8'
+          ? 'af-draft-dark min-h-screen bg-[#07080d] text-white'
+          : 'af-join min-h-screen bg-[radial-gradient(circle_at_top,_rgba(34,211,238,0.14),_transparent_30%),linear-gradient(180deg,#040915_0%,#07101f_55%,#02060f_100%)] px-4 py-10 text-white sm:px-6 lg:px-8'
       }
     >
       {/* A way home, as on sign-in and sign-up: a signed-out invitee has no dashboard to go back to. */}
@@ -313,7 +319,7 @@ export default function JoinLeagueInvitePage() {
         <ZombieJoinHero leagueName={invite.leagueName ?? 'Zombie League'} sport={invite.sport} zombie={zombie} />
       ) : null}
       <div className={zombie ? 'mx-auto max-w-5xl px-4 pb-8 sm:px-6' : 'mx-auto flex min-h-[80vh] max-w-5xl items-center justify-center'}>
-        <div className="w-full rounded-[28px] border border-white/10 bg-white/[0.04] p-6 shadow-[0_30px_120px_rgba(0,0,0,0.45)] backdrop-blur-xl sm:p-8">
+        <div className="af-join-card w-full rounded-[28px] border border-white/10 bg-white/[0.04] p-6 shadow-[0_30px_120px_rgba(0,0,0,0.45)] backdrop-blur-xl sm:p-8">
           {loading || status === 'loading' ? (
             <div className="flex min-h-[360px] flex-col items-center justify-center gap-4 text-center">
               <Spinner />

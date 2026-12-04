@@ -1,0 +1,60 @@
+/*
+ * The invite page (/join/[token]) in light mode (2026-12-04).
+ *
+ * The page is written in hard-coded dark Tailwind: a navy gradient, `text-white`, pale cyan accents and
+ * white hairlines. In light mode the global `.mode-readable` rules in app/globals.css turn `text-white`
+ * and `text-slate-*` dark, but they cannot see this page's gradient background, so every invitee who had
+ * chosen light mode got dark text on navy: unreadable on every device.
+ *
+ * Everything here is keyed on `html[data-mode="light"]`, the same selector those global rules use, so the
+ * dark page (and a first visit with no saved mode) is unchanged. Colours come from the root tokens both
+ * modes define. The Zombie invite keeps its themed dark screen; it carries `af-draft-dark` instead.
+ */
+
+/* The page: the light background, with the same soft glow at the top. */
+html[data-mode="light"] .af-join {
+  background-color: var(--bg);
+  background-image: radial-gradient(circle at top, rgba(8, 145, 178, 0.1), transparent 30%);
+}
+
+/* White hairlines and white washes were drawn for navy; on white they vanish. */
+html[data-mode="light"] .af-join [class*="border-white/"] {
+  border-color: var(--border-2);
+}
+html[data-mode="light"] .af-join [class*="bg-white/"],
+html[data-mode="light"] .af-join [class*="bg-black/"] {
+  background-color: var(--panel2);
+}
+html[data-mode="light"] .af-join [class*="hover:bg-white/"]:hover {
+  background-color: color-mix(in srgb, var(--text) 8%, var(--panel2));
+}
+
+/* The card the invite sits in. After the wash rule above, which it would otherwise lose to. */
+html[data-mode="light"] .af-join .af-join-card {
+  background-color: var(--panel);
+  border-color: var(--border);
+  box-shadow: 0 20px 60px rgba(2, 6, 23, 0.08);
+}
+
+/* Pale accent text (cyan-50 to cyan-300, red-200, amber-300) is near white. Use each colour's strong shade. */
+html[data-mode="light"] .af-join [class*="text-cyan-"] {
+  color: var(--accent-cyan-strong);
+}
+html[data-mode="light"] .af-join [class*="text-red-"] {
+  color: var(--accent-red-strong);
+}
+html[data-mode="light"] .af-join [class*="text-amber-"] {
+  color: var(--accent-amber);
+}
+html[data-mode="light"] .af-join [class*="text-emerald-"] {
+  color: var(--accent-emerald);
+}
+html[data-mode="light"] .af-join [class*="text-blue-"] {
+  color: var(--accent);
+}
+
+/* The focus ring was a pale cyan offset by navy. Make it visible on white. */
+html[data-mode="light"] .af-join [class*="ring-cyan-"]:focus-visible {
+  --tw-ring-color: var(--accent-cyan-strong);
+  --tw-ring-offset-color: var(--panel);
+}
