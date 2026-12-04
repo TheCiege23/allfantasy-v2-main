@@ -130,6 +130,12 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
   // What the server holds: the reversal round is sent only when it changed, because once the draft starts
   // the route refuses ANY reversal write — sending it unchanged would fail every other save.
   const savedReversal = useRef<number | null>(null)
+  /*
+   * The round count on screen when the settings loaded (or were last saved). A save sends `rounds` only
+   * when the commissioner changed it: saving the timer or the reversal round must not resize the draft.
+   * It used to send the roster-computed count on every save, so a draft of 18 quietly became 21.
+   */
+  const savedRounds = useRef<number | null>(null)
   const [timerRules, setTimerRules] = useState<PickTimerRule[]>([])
 
   // Custom timer editor (AF Commissioner)
@@ -187,7 +193,9 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
     setServerSub(Boolean(data.hasAfCommissionerSub))
     const cfg = data.config ?? {}
     setDraftType(cfg.draft_type ?? cfg.snake_or_linear ?? 'snake')
-    setRounds(typeof cfg.rounds === 'number' ? cfg.rounds : 15)
+    const loadedRounds = typeof cfg.rounds === 'number' ? cfg.rounds : 15
+    setRounds(loadedRounds)
+    savedRounds.current = loadedRounds
     if (typeof cfg.timer_seconds === 'number' && cfg.timer_seconds > 0) setTimerSeconds(cfg.timer_seconds)
     setAutostartEnabled(Boolean(data.autostartEnabled ?? cfg.autostart))
     setStartsAtScheduledTime(startsAtScheduledTimeRegardlessOfAutostart(data.scheduledStartLeague))
@@ -271,7 +279,8 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
 
   const pace = classifyDraftPace(timerSeconds)
   const pauseAllowed = slowDraftPauseAllowed(timerSeconds)
-  const effectiveRounds = hasSub ? rounds : (computedRounds?.rounds ?? rounds)
+  // The draft's own count. Without AF Commissioner the only other count is the roster's, and only on purpose.
+  const effectiveRounds = rounds
 
   // Save all settings
   const saveSettings = useCallback(async () => {
@@ -281,7 +290,6 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
         draft_type: draftType,
         snake_or_linear: draftType,
         pick_order_rules: draftType,
-        rounds: effectiveRounds,
         timer_seconds: timerSeconds,
         autopick_behavior: cpuAutoPickEnabled ? 'queue-first' : 'skip',
         cpuAutoPick: cpuAutoPickEnabled,
@@ -292,6 +300,7 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
         // Rules past the last round can never apply; an auction has a bid timer, not a pick clock.
         timer_rules: draftType === 'auction' ? [] : timerRules.filter((r) => r.fromRound <= effectiveRounds),
       }
+      if (effectiveRounds !== savedRounds.current) payload.rounds = effectiveRounds
       const wantReversal = draftType === 'snake' && reversalRound != null && reversalRound <= effectiveRounds ? reversalRound : null
       if (draftStatus === 'pre_draft' && wantReversal !== savedReversal.current) payload.reversal_round = wantReversal
       if (draftDate) {
@@ -306,7 +315,8 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
       })
       if (!res.ok) { const d = await res.json().catch(() => ({})); setError(d.error ?? t('lsEd.failedToSave')); return }
       const d = await res.json().catch(() => ({}))
-      if (typeof d?.config?.rounds === 'number') setRounds(d.config.rounds)
+      if (typeof d?.config?.rounds === 'number') { setRounds(d.config.rounds); savedRounds.current = d.config.rounds }
+      else if ('rounds' in payload) savedRounds.current = effectiveRounds
       if ('reversal_round' in payload) savedReversal.current = wantReversal
       flash(t('lsEd.dr.saved'))
     } catch { setError(t('lsEd.requestFailed')) }
@@ -579,7 +589,7 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
                 </p>
                 {rounds !== computedRounds.rounds && (
                   <button type="button" onClick={() => setRounds(computedRounds.rounds)}
-                    className="text-[12px] font-semibold text-cyan-300 underline-offset-2 hover:underline" style={{ minHeight: 32 }}>
+                    className="text-[12px] font-semibold text-cyan-400 underline-offset-2 hover:underline" style={{ minHeight: 44 }}>
                     {fill(t('lsEd.dr.v2.roundsUseComputed'), { n: computedRounds.rounds })}
                   </button>
                 )}
@@ -589,11 +599,20 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
           </>
         ) : (
           <>
+            {/* The draft's own count. When the roster no longer matches it, both numbers, and one button to match. */}
             <p className="text-[15px] font-semibold text-white" data-testid="draft-rounds-readonly">
-              {computedRounds
+              {computedRounds && rounds === computedRounds.rounds
                 ? fill(t('lsEd.dr.v2.roundsComputed'), { rounds: computedRounds.rounds, spots: computedRounds.rosterSpots })
-                : fill(t('lsEd.dr.v2.roundsSavedOnly'), { rounds })}
+                : computedRounds
+                  ? fill(t('lsEd.dr.v2.roundsMismatch'), { rounds, spots: computedRounds.rosterSpots })
+                  : fill(t('lsEd.dr.v2.roundsSavedOnly'), { rounds })}
             </p>
+            {computedRounds && rounds !== computedRounds.rounds && !ro ? (
+              <button type="button" data-testid="draft-rounds-match" onClick={() => setRounds(computedRounds.rounds)}
+                className="self-start text-[12px] font-semibold text-cyan-400 underline-offset-2 hover:underline" style={{ minHeight: 44 }}>
+                {fill(t('lsEd.dr.v2.roundsUseComputed'), { n: computedRounds.rounds })}
+              </button>
+            ) : null}
             {computedRounds && (
               <p className="text-[11px] text-white/40">
                 {computedRounds.countsTaxiAndDevy ? t('lsEd.dr.v2.roundsNoteTaxi') : t('lsEd.dr.v2.roundsNote')}

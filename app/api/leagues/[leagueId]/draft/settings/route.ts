@@ -328,7 +328,16 @@ export async function PATCH(
       configPatch.draft_type = normalizedDraftType
     }
   }
-  if (typeof body.rounds === 'number') {
+  /*
+   * 🛑 A SAVE THAT DOES NOT CHANGE THE ROUND COUNT LEAVES IT ALONE. The Draft tab used to send the
+   * roster-computed count with every save, and this branch gave anyone without AF Commissioner that
+   * count, so saving the timer or the reversal round turned an 18-round draft into 21 with no word
+   * (best ball audit 2026-12-03, item I). The panel now sends `rounds` only when the commissioner
+   * changed it. Any caller that sends the count the draft already has gets a no-op here, override
+   * flag included: an unrelated save must not mark a manual override either.
+   */
+  const savedRoundsBefore = typeof body.rounds === 'number' ? (await currentVariant()).config?.rounds : undefined
+  if (typeof body.rounds === 'number' && !(typeof savedRoundsBefore === 'number' && Math.round(body.rounds) === savedRoundsBefore)) {
     let rounds = Math.round(body.rounds)
     // Rounds = draftable roster spots (IR excluded; taxi/devy counted for dynasty/devy/C2C/salary
     // cap). Only an AF Commissioner may override it; anyone else gets the computed count.
