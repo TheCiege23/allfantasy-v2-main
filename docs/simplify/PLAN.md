@@ -190,8 +190,13 @@ harm to a real user.
    - **The nav, PC with the list open:** the Commissioner count badge sat 6px past the nav's edge.
 
    Left for item 10.
-8. **PC polish:** at 1440px and wider, the landing page sits in a 1280px box with bare side bands,
-   so the coloured section stops short of the edge. Let section backgrounds run full width.
+8. **Done 2026-12-04: PC polish.** From 1281px the landing page runs edge to edge. The page
+   background, the nav and its bottom rule, the hero glow and the coloured commissioners band now
+   reach the window edges. Before, they stopped 80px short at 1440 and 320px short at 1920. All
+   content stays in the same 1280px column as before: at 1440 the text runs from 120 to 1320, and
+   at 1280 nothing changes. Nothing scrolls sideways at 1281, 1440, 1920 or 2560, in dark or light.
+   The hero had to go full width too, because its glow is cut off at the edge of its own box, and
+   in a 1280px box that cut shows as a vertical seam.
 9. **Carried over:** core home (#4547 closed), the `/demo` pages (census: keep, merge or retire),
    Phase 3 checked against the ten rules once #4523 and #4524 land.
 10. **From the signed-in pass (item 7), not fixed yet:**
