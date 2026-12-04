@@ -38,10 +38,13 @@ async function renderIn(node: React.ReactNode) {
 }
 
 describe('ModeToggle', () => {
-  it('the compact control reads "System" on System, not the mode it resolved to', async () => {
+  it('the compact control names System, not the mode it resolved to, and says what a tap does', async () => {
     await renderIn(<ModeToggle />)
     const button = screen.getByRole('button')
-    expect(button.textContent).toBe('System')
+    // Visible: the action. A tap after System goes to Light.
+    expect(button.textContent).toBe('Switch to Light')
+    // The setting itself is in the accessible name and the attribute, never the resolved paint.
+    expect(button.getAttribute('aria-label')).toBe('Current theme: System · Switch to Light theme')
     expect(button.getAttribute('data-mode-setting')).toBe('system')
     expect(document.documentElement.dataset.mode).toBe('dark')
   })
