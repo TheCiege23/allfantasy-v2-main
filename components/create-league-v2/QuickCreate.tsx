@@ -19,7 +19,7 @@
  */
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ChevronRight, Hash, Plus, Repeat2 } from 'lucide-react'
+import { ArrowLeft, ChevronRight, Hash, Plus, Repeat2, X } from 'lucide-react'
 import { useLanguage } from '@/components/i18n/LanguageProviderClient'
 import { sendProductAnalyticsBeacon } from '@/lib/analytics/client'
 import { CREATE_LEAGUE } from '@/lib/analytics/eventNames'
@@ -198,7 +198,7 @@ export function QuickCreate(props: Props) {
     <div className="min-h-[70vh] bg-[color:var(--surface-app)] text-[color:var(--text-primary)]" data-testid="quick-create" data-step={step}>
       <div className="mx-auto w-full max-w-xl px-4 pb-14 pt-6 sm:px-6 sm:pt-10">
         {step === 'start' ? (
-          <Screen headingRef={headingRef} title={copy.start.title} sub={copy.start.sub}>
+          <Screen headingRef={headingRef} closeLabel={copy.close} title={copy.start.title} sub={copy.start.sub}>
             <div className="flex flex-col gap-2.5">
               <RowLink href="/join" icon={<Hash className="h-5 w-5" />} title={copy.start.join[0]} hint={copy.start.join[1]} testId="quick-create-join" />
               <Row onClick={() => go('bring')} icon={<Repeat2 className="h-5 w-5" />} title={copy.start.bring[0]} hint={copy.start.bring[1]} testId="quick-create-bring" />
@@ -208,7 +208,7 @@ export function QuickCreate(props: Props) {
         ) : null}
 
         {step === 'bring' ? (
-          <Screen headingRef={headingRef} title={copy.start.bring[0]} sub={copy.start.bring[1]} back={{ label: copy.back, onClick: () => go('start') }}>
+          <Screen headingRef={headingRef} closeLabel={copy.close} title={copy.start.bring[0]} sub={copy.start.bring[1]} back={{ label: copy.back, onClick: () => go('start') }}>
             <div className="flex flex-col gap-2.5">
               {IMPORT_LEAGUE_PROVIDERS.filter((p) => p.state === 'available' && p.route).map((p) => (
                 <RowLink
@@ -236,7 +236,7 @@ export function QuickCreate(props: Props) {
         ) : null}
 
         {step === 'sport' ? (
-          <Screen headingRef={headingRef} title={copy.sport.title} sub={copy.sport.sub} back={{ label: copy.back, onClick: () => go('start') }} dots={1}>
+          <Screen headingRef={headingRef} closeLabel={copy.close} title={copy.sport.title} sub={copy.sport.sub} back={{ label: copy.back, onClick: () => go('start') }} dots={1}>
             <div className="grid grid-cols-2 gap-2.5">
               {SUPPORTED_SPORTS.map((s) => (
                 <button
@@ -256,7 +256,7 @@ export function QuickCreate(props: Props) {
         ) : null}
 
         {step === 'format' ? (
-          <Screen headingRef={headingRef} title={copy.format.title} sub={copy.format.sub} back={{ label: sportName, onClick: () => go('sport') }} dots={2}>
+          <Screen headingRef={headingRef} closeLabel={copy.close} title={copy.format.title} sub={copy.format.sub} back={{ label: sportName, onClick: () => go('sport') }} dots={2}>
             <div className="flex flex-col gap-2.5">
               {classics.map((id) => (
                 <Row key={id} onClick={() => pickClassic(id)} title={copy.format.classics[id][0]} hint={copy.format.classics[id][1]} testId={`quick-create-format-${id}`} />
@@ -280,7 +280,7 @@ export function QuickCreate(props: Props) {
         ) : null}
 
         {step === 'more' ? (
-          <Screen headingRef={headingRef} title={copy.more.title} sub={copy.more.sub} back={{ label: copy.back, onClick: () => go('format') }} dots={2}>
+          <Screen headingRef={headingRef} closeLabel={copy.close} title={copy.more.title} sub={copy.more.sub} back={{ label: copy.back, onClick: () => go('format') }} dots={2}>
             <div className="flex flex-col gap-2.5">
               {open.map((id) => (
                 <Row key={id} onClick={() => pickSpecialty(id)} title={formatTitle(id)} hint={formatHint(id)} testId={`quick-create-format-${id}`} />
@@ -313,7 +313,7 @@ export function QuickCreate(props: Props) {
         ) : null}
 
         {step === 'name' ? (
-          <Screen headingRef={headingRef} title={copy.name.title} sub={copy.name.sub} back={{ label: classicName, onClick: () => go('format') }} dots={3}>
+          <Screen headingRef={headingRef} closeLabel={copy.close} title={copy.name.title} sub={copy.name.sub} back={{ label: classicName, onClick: () => go('format') }} dots={3}>
             <form
               noValidate
               onSubmit={(event) => {
@@ -384,11 +384,18 @@ function Screen({
   back,
   dots,
   headingRef,
+  closeLabel,
   children,
 }: {
   title: string
   sub: string
   back?: { label: string; onClick: () => void }
+  /**
+   * /create-league hides the app's header and bottom tabs (app/create-league/layout.tsx), so without
+   * this the only way out of the first screen was the browser's Back — which the installed app and a
+   * home-screen web app do not have. Same place the full wizard's Cancel goes.
+   */
+  closeLabel: string
   dots?: number
   headingRef: React.RefObject<HTMLHeadingElement | null>
   children: React.ReactNode
@@ -402,13 +409,24 @@ function Screen({
             {back.label}
           </button>
         ) : <span />}
-        {dots ? (
-          <span className="flex gap-1.5" aria-label={`${dots} / 3`} data-testid="quick-create-dots">
-            {[1, 2, 3].map((n) => (
-              <i key={n} className={`block h-1.5 w-6 rounded-full ${n <= dots ? 'bg-violet-600' : 'bg-[color:var(--border-subtle)]'}`} />
-            ))}
-          </span>
-        ) : null}
+        <span className="flex items-center gap-3">
+          {dots ? (
+            <span className="flex gap-1.5" aria-label={`${dots} / 3`} data-testid="quick-create-dots">
+              {[1, 2, 3].map((n) => (
+                <i key={n} className={`block h-1.5 w-6 rounded-full ${n <= dots ? 'bg-violet-600' : 'bg-[color:var(--border-subtle)]'}`} />
+              ))}
+            </span>
+          ) : null}
+          <Link
+            href="/core"
+            aria-label={closeLabel}
+            title={closeLabel}
+            className="-mr-2 inline-flex h-11 w-11 items-center justify-center rounded-full text-[color:var(--text-secondary)] transition hover:bg-[color:var(--surface-card-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-500 active:bg-[color:var(--surface-card-soft)]"
+            data-testid="quick-create-close"
+          >
+            <X aria-hidden="true" className="h-5 w-5" />
+          </Link>
+        </span>
       </div>
       <h1 ref={headingRef} tabIndex={-1} className="text-2xl font-black leading-tight tracking-tight outline-none sm:text-3xl">{title}</h1>
       <p className="mb-6 mt-1.5 text-[15px] leading-6 text-[color:var(--text-secondary)]">{sub}</p>

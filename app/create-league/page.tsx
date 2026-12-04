@@ -71,7 +71,7 @@ export default async function CreateLeaguePage(
       <>
         <div className="bg-[color:var(--surface-app)] text-[color:var(--text-primary)]">
           <section className="mx-auto max-w-7xl px-4 pt-4 sm:px-6 sm:pt-6" aria-label="Template">
-            <div className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card)] p-4 pr-16 sm:p-5 sm:pr-20 lg:pr-5">
+            <div className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card)] p-4 sm:p-5">
               <h2 className="text-lg font-black tracking-tight">Starting from “{started.name}”</h2>
               <p className="mt-2 text-sm leading-6 text-[color:var(--text-secondary)]">
                 {started.tags.join(' · ')}. These rules are filled in below; change anything before you create. Your league gets its own name, draft date and invite link.

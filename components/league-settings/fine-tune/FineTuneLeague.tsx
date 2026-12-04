@@ -119,13 +119,22 @@ export function FineTuneLeague({ ctx, onClose }: { ctx: SubPanelContext; onClose
   const { sections, effectiveLeague, reload } = useLeagueSettingsHomeSections(ctx)
   const [screen, setScreen] = useState<Screen>('list')
   const [draft, setDraft] = useState<FineTuneDraft | null>(null)
+  /*
+   * The draft settings could not be read. This used to fall through to snake / no date / 90s as if
+   * they were the league's real settings, and a Save from that screen wrote them.
+   */
+  const [draftLoadFailed, setDraftLoadFailed] = useState(false)
   const [draftKey, setDraftKey] = useState(0)
   const rootRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const ac = new AbortController()
+    setDraftLoadFailed(false)
     fetch(`/api/leagues/${encodeURIComponent(leagueId)}/draft/settings`, { credentials: 'include', cache: 'no-store', signal: ac.signal })
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => {
+        if (!r.ok) throw new Error(`draft settings ${r.status}`)
+        return r.json()
+      })
       .then((d: Json | null) => {
         if (ac.signal.aborted) return
         const cfg = ((d?.config as Json | undefined) ?? {}) as Json
@@ -136,7 +145,7 @@ export function FineTuneLeague({ ctx, onClose }: { ctx: SubPanelContext; onClose
         })
       })
       .catch(() => {
-        if (!ac.signal.aborted) setDraft({ type: null, dateIso: null, timerSeconds: null })
+        if (!ac.signal.aborted) setDraftLoadFailed(true)
       })
     return () => ac.abort()
   }, [leagueId, draftKey])
@@ -145,8 +154,8 @@ export function FineTuneLeague({ ctx, onClose }: { ctx: SubPanelContext; onClose
   const teamCount = Number(effectiveLeague.leagueSize ?? teams.length) || teams.length
   const joined = teams.filter((t) => Boolean(t.claimedByUserId)).length
   const topics = useMemo(
-    () => buildFineTuneTopics({ sections, league: effectiveLeague, teamCount, draft }),
-    [sections, effectiveLeague, teamCount, draft],
+    () => buildFineTuneTopics({ sections, league: effectiveLeague, teamCount, draft, draftLoadFailed }),
+    [sections, effectiveLeague, teamCount, draft, draftLoadFailed],
   )
 
   // Each screen starts at its top, with focus on its heading, so a phone never lands mid-page.
@@ -229,6 +238,16 @@ export function FineTuneLeague({ ctx, onClose }: { ctx: SubPanelContext; onClose
         onSaved={saved}
         onMore={() => openMore('draft')}
       />
+    ) : draftLoadFailed ? (
+      <>
+        <Header back={{ label: 'Fine-tune', onClick: backToList }} title="Draft" sub={SUB.draft} />
+        <div role="alert" data-testid="fine-tune-draft-load-failed">
+          <p className="text-[14px] text-white/80">We couldn&apos;t load your draft settings, so nothing here can be changed yet.</p>
+          <button type="button" className="nl-button mt-4 min-h-11" onClick={() => setDraftKey((k) => k + 1)} data-testid="fine-tune-draft-retry">
+            Try again
+          </button>
+        </div>
+      </>
     ) : (
       <p className="text-[13px] text-white/45">Loading…</p>
     )
@@ -341,6 +360,13 @@ function DraftScreen({
   const steps = useMemo(() => pickClockSteps(draft.timerSeconds), [draft.timerSeconds])
   const startIdx = Math.max(0, steps.indexOf(draft.timerSeconds ?? 90) >= 0 ? steps.indexOf(draft.timerSeconds ?? 90) : steps.indexOf(90))
   const [clockIdx, setClockIdx] = useState(startIdx)
+  /*
+   * The slider has no "no clock" stop, so a league without one opens at 90s — and Save sent that 90s
+   * whatever was changed, giving a no-clock league a pick clock nobody chose. Only a clock the person
+   * moved is ever sent, and until then the label says what is really set.
+   */
+  const [clockTouched, setClockTouched] = useState(false)
+  const noClockYet = !clockTouched && draft.timerSeconds == null
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const zone = timeZoneShortName(league.timezone)
@@ -354,7 +380,7 @@ function DraftScreen({
       body.pick_order_rules = type
     }
     const seconds = steps[clockIdx]
-    if (seconds != null && seconds !== draft.timerSeconds) body.timer_seconds = seconds
+    if (clockTouched && seconds != null && seconds !== draft.timerSeconds) body.timer_seconds = seconds
     const dateChanged = date !== (wall?.date ?? '') || time !== (wall?.time ?? '')
     if (dateChanged) {
       if (!date) body.draftDate = null
@@ -424,14 +450,17 @@ function DraftScreen({
             min={0}
             max={steps.length - 1}
             value={clockIdx}
-            onChange={(e) => setClockIdx(Number(e.target.value))}
+            onChange={(e) => {
+              setClockIdx(Number(e.target.value))
+              setClockTouched(true)
+            }}
             className="min-w-0 flex-1 accent-[var(--accent,#22c55e)]"
             aria-label="Time per pick"
-            aria-valuetext={pickClockLabel(steps[clockIdx])}
+            aria-valuetext={noClockYet ? 'No clock' : pickClockLabel(steps[clockIdx])}
             data-testid="fine-tune-draft-clock"
           />
           <output className="w-[96px] shrink-0 text-right text-[14px] font-extrabold text-white" data-testid="fine-tune-draft-clock-value">
-            {pickClockLabel(steps[clockIdx])}
+            {noClockYet ? 'No clock' : pickClockLabel(steps[clockIdx])}
           </output>
         </div>
         <p className="mt-2 text-[13px] text-white/50">Short clocks finish in one sitting. Hours per pick let your league draft over a few days.</p>
