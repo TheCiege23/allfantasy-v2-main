@@ -24,6 +24,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { MID_SEASON_CONFIRMATION_CODE, MID_SEASON_CONFIRM_FLAG } from '@/lib/league/midSeasonConfirmation'
 import dynamic from 'next/dynamic'
 import type { TaskCardsResult } from '@/lib/core-app/commissioner/tasks'
+import type { LeagueOpsData } from '@/lib/league-settings-home/leagueOpsViews'
 import type { ConnectedGroup } from '@/lib/league/connectedLeagues'
 import { toast } from 'sonner'
 import { buildAfOptions,
@@ -180,6 +181,8 @@ export function LeagueSettingsHub({
   const [coOwners, setCoOwners] = useState<Loadable<Array<{ id: string; accepted: boolean; name: string }>>>(undefined)
   const [busyField, setBusyField] = useState<string | null>(null)
   const [tasks, setTasks] = useState<Loadable<TaskCardsResult>>(undefined)
+  /** League care's editors that need server data, from the same read as the queue (2026-12-02). */
+  const [opsData, setOpsData] = useState<LeagueOpsData | null>(null)
   const [connected, setConnected] = useState<Loadable<ConnectedGroup>>(undefined)
   const prefsRef = useRef<NotificationPreferences | null>(null)
   // Bumped when an in-place editor closes: it may have saved, so the page reads every section again.
@@ -253,8 +256,11 @@ export function LeagueSettingsHub({
     }
     let live = true
     const lang = language === 'es' ? 'es' : 'en'
-    void getJson<{ tasks?: TaskCardsResult }>(`/api/leagues/${encodeURIComponent(leagueId)}/commissioner-hub?lang=${lang}`).then((d) => {
-      if (live) setTasks(d?.tasks ?? null)
+    void getJson<{ tasks?: TaskCardsResult; extras?: LeagueOpsData }>(`/api/leagues/${encodeURIComponent(leagueId)}/commissioner-hub?lang=${lang}`).then((d) => {
+      if (live) {
+        setTasks(d?.tasks ?? null)
+        setOpsData(d?.extras ?? null)
+      }
     })
     return () => { live = false }
   }, [payload, canEdit, native, leagueId, language])
@@ -570,11 +576,12 @@ export function LeagueSettingsHub({
       playerHighScores: playerHighs === undefined ? undefined : playerHighs ? { seasons: playerHighs.seasons, rows: playerHighs.rows.map((r) => ({ rank: r.rank, name: r.playerName, team: r.teamName, season: r.season, week: r.week, points: r.points.toFixed(2) })) } : null,
       correctionWeeks: corrections,
       commissionerTasks: tasks,
+      opsData,
       afOptions: p ? buildAfOptions(p, kind, leagueId) : p === null ? [] : undefined,
       connected,
       dynastyTools: canEdit && native && dynastyTools,
     }
-  }, [payload, league, kind, canEdit, isHeadCommissioner, native, myTeam, prefs, roster, order, orderStatus, teams, userId, coOwners, invite, history, records, playerHighs, corrections, leagueId, tasks, connected, paidIds, dynastyTools])
+  }, [payload, league, kind, canEdit, isHeadCommissioner, native, myTeam, prefs, roster, order, orderStatus, teams, userId, coOwners, invite, history, records, playerHighs, corrections, leagueId, tasks, connected, paidIds, dynastyTools, opsData])
 
   const slots = useMemo(
     () => ({

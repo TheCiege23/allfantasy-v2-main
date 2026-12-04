@@ -82,6 +82,8 @@ export function depthLabelText(depth: CoreDepth, english: string, language: stri
  * there rather than shipping half Spanish.
  */
 const SUBJECT_ES: Record<string, string> = {
+  // The Commissioner Hub's League care card (components/league-settings/hub/LeagueOpsEditor.tsx), 2026-12-02
+  Automations: 'Automatizaciones',
   // The manager card (components/core-app/manager-record/ManagerRecordSheet.tsx), 2026-11-16
   'A manager’s full record': 'El historial completo de un mánager',
   // Player Finder (components/core-app/screens/PlayerFinder.tsx and player-finder/)

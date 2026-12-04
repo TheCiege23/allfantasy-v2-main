@@ -2,7 +2,12 @@
  * /api/leagues/[leagueId]/commissioner-hub — the "Needs you" list on Settings › Commissioner Hub
  * (owner's page review #16, Phase C).
  *
- * GET ?lang=en|es   commissioner / co-commissioner — `{ tasks: { cards, overflow } }`
+ * GET ?lang=en|es   commissioner / co-commissioner — `{ tasks: { cards, overflow }, extras }`
+ *
+ * `extras` (2026-12-02): what the Commissioner Hub's League care card needs for the editors that lived only on the
+ * old /core/commissioner?league=X screen — automation recipes, public standings, the format template and the
+ * waiver budget — plus the commissioner depth that gates automations there. Already computed by the same
+ * `getCommissionerHub` call; nothing new is read.
  *
  * The same queue /core's one-league Commissioner Hub shows (lib/core-app/commissioner/tasks.ts via
  * `getCommissionerHub`), so a league reads the same in both places. /core redirects an AllFantasy
@@ -39,5 +44,12 @@ export async function GET(req: NextRequest, ctx: Ctx) {
   if (!hub) return NextResponse.json({ error: 'Could not read the commissioner queue' }, { status: 500 })
   if (!hub.allowed) return NextResponse.json({ error: 'Commissioner only' }, { status: 403 })
 
-  return NextResponse.json({ tasks: hub.tasks }, { headers: { 'Cache-Control': 'private, no-store' } })
+  const extras = {
+    recipes: hub.recipes,
+    publicStandings: hub.publicStandings,
+    formatTemplate: hub.formatTemplate ?? null,
+    waiverBudget: hub.league.waiverBudget ?? null,
+    depth: hub.depth ?? null,
+  }
+  return NextResponse.json({ tasks: hub.tasks, extras }, { headers: { 'Cache-Control': 'private, no-store' } })
 }
