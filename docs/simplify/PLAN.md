@@ -249,25 +249,34 @@ harm to a real user.
    - **Core home** (#4547 closed) waits for a mockup the owner approves, as every Phase 4 rebuild
      does.
    - **Phase 3** gets checked against the ten rules once #4523 and #4524 land; both are still open.
-10. **From the signed-in pass (item 7). Done 2026-12-04:**
-    - **Two floating buttons on the league page.** Fixed. The support crest now hides wherever the
-      chat bubble is mounted; the chat drawer's "Need help? Message us" link already reaches
+10. **From the signed-in pass (item 7). Done 2026-12-04 (#4588 and #4589); one thing left.**
+    Measured signed in on a production build (own database, never production) at 31 phone, tablet,
+    PC and landscape sizes: core home, the league list, create league and the league page as
+    commissioner and as member. Before: 0 of 155 page checks clean, 437 failing elements. After:
+    155 of 155, and a strict check (44px, no 40px allowance) clean on all five screens.
+    - **Two floating buttons on the league page.** Fixed (#4588). The support crest now hides wherever
+      the chat bubble is mounted; the chat drawer's "Need help? Message us" link already reaches
       support. The "Chimmy shortcuts" hint shows only with a mouse (an iPad in landscape has no
       keyboard to use it), sits above where the crest was, and its Dismiss is 24px tall in 12px
       text. Found on the way: when two chat docks were mounted at once, the first to unmount
       cleared the "dock is here" flag, so the crest came back next to the bubble. That flag is now
       counted (`markCommsDockMounted` in `components/core-app/comms/commsEvents.ts`).
-    - **Touch targets under 44px on tablets.** Fixed with `(pointer: coarse)` rules, so any touch
-      screen gets the phone's 44px floor and mouse users keep the compact sizes. Measured at
-      820x1180 with touch: the league page now has none under 44px; on core home and the league
-      list every item named here is 44px. The "?" tips were already 44px to a finger through an
-      invisible hit area (the plan-tokens "?" only on phones until now). Two full-width fold
-      headers on core home ("When things happen", "What Home doesn't track yet") are still 19-22px
-      tall; making them 44px adds empty space under card titles, so they are left for the core
-      home mockup (item 9).
-    - **11px labels** across core home and the league page (section kickers, chips, "Teams" and
-      "Scoring"). Left as they are: 11px is the app's set floor, so this is a design call, not a
-      bug.
+    - **Touch targets under 44px on tablets.** Fixed with `(pointer: coarse)` rules (#4588, #4589),
+      so any touch screen gets the phone's 44px floor and mouse users keep the compact sizes: the
+      league page's buttons, side nav, "Viewing" switcher, heading icons, sub-tabs, rail and screen
+      buttons; core home's "Connect a platform", "Contact support", "See all" links, playoff promo
+      links, format chips, Sync now and the search field; the "?" tips (an invisible 44px hit area,
+      same look); the theme picker, language chip and account rows; the league list's selects,
+      search and "waiting on a draft" chip. Chimmy's own floating button was 24px: `h-13` does not
+      exist in Tailwind 3.4. Two full-width fold headers on core home ("When things happen", "What
+      Home doesn't track yet") are still 19-22px tall; making them 44px adds empty space under card
+      titles, so they are left for the core home mockup (item 9).
+    - **Phone top bar.** Fixed (#4589): at 280px the updates button sat 21px over the search button.
+    - **11px labels.** Raised to 12px at their source rules (#4589): `.af-label` and the shell,
+      home, league-list and league-page labels, chips, kickers, tab bar and nav. 12px is this plan's
+      definition of done for text; the repo-wide guard (`type-floor.test.ts`) stays at 11px.
+    - **Left: the league Players tab** (`?view=players`, its own component): 11px stat headers and
+      labels, 32 to 40px filters, position chips, inputs and selects on tablets.
 
 What passed: nothing ran past the edge at any of the 12 sizes; the forms and the invite page stay a
 centred card on PC; and phone landscape keeps the main action in the header.

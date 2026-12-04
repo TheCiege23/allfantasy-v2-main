@@ -144,7 +144,7 @@ describe('its CSS, shared by every /core screen', () => {
   it('⚠ uses no `font` shorthand carrying a keyword — `inherit` there voids the whole declaration', () => {
     const tip = ruleDecls('af-core.css', '.af-core .af-info-tip')
     expect(tip.font).toBeUndefined()
-    expect(tip).toMatchObject({ 'font-size': '11px', 'font-weight': '800', 'font-family': 'inherit' })
+    expect(tip).toMatchObject({ 'font-size': '12px', 'font-weight': '800', 'font-family': 'inherit' })
   })
 
   it('leaves no My Team-only copy of it behind', () => {

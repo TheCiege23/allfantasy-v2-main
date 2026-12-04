@@ -64,6 +64,9 @@ import '@/components/app/draft-room/af-draft-room.css'
 import { AfAdpLockedHeader, afAdpLockedTitle, afAdpLockOf } from '@/components/app/draft-room/afAdpLock'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { isRoundReversed } from '@/lib/draft-order/pickOrder'
+import { BestBallDraftNotesBlock } from '@/components/app/draft-room/BestBallDraftNotes'
+import { bestBallDraftNotes } from '@/lib/bestball/ai/draftAssistant'
+import { bestBallDepthShortfall, mockBestBallRounds, mockBestBallStarterSlots, mockBestBallTemplate } from '@/lib/mock-draft/mockBestBall'
 
 type EntryStep = 'entry' | 'league' | 'open' | 'draft' | 'complete'
 type DraftMode = 'league' | 'open'
@@ -208,6 +211,11 @@ interface DraftSettings {
   speed: DraftSpeed
   /** Who can be drafted: everyone, rookies only (a rookie draft), or veterans only. */
   playerPool?: MockPlayerPool
+  /**
+   * A best ball room (audit item G): the sport's best ball seats and bench, CPU teams that build to the best ball depth
+   * targets, and the depth notes under your roster. Optional: a mock saved before it restores as redraft.
+   */
+  bestBall?: boolean
 }
 
 type MockPlayerPool = 'all' | 'rookie' | 'vet'
@@ -500,6 +508,10 @@ function positionChipStyle(position: string, sport?: string | null): CSSProperti
 
 function getRosterSlots(settings: DraftSettings): string[] {
   if (settings.rosterSlots?.length) return settings.rosterSlots
+  if (settings.bestBall) {
+    const bestBallSlots = mockBestBallStarterSlots(settings.sport)
+    if (bestBallSlots) return bestBallSlots
+  }
   switch (settings.sport) {
     case 'NHL':
       return ['C', 'C', 'LW', 'RW', 'LW', 'RW', 'D', 'D', 'UTIL', 'G']
@@ -613,7 +625,8 @@ function computeTeamNeeds(team: TeamSlot, settings: DraftSettings): string[] {
   return Array.from(new Set(needs))
 }
 
-function scorePlayerForTeam(
+/** How much a CPU team wants a player. Exported for tests. */
+export function scorePlayerForTeam(
   player: AvailablePlayer,
   team: TeamSlot,
   needs: string[],
@@ -645,7 +658,16 @@ function scorePlayerForTeam(
   }
 
   score += Math.min(20, player.projectedPts / 12)
+  // Best ball: no lineup moves all season, so a CPU team builds its bench to the depth targets instead of to ADP alone.
+  if (settings.bestBall) {
+    score += 18 * bestBallDepthShortfall(team.picks.map((pick) => pick.position), player.position, mockBestBallTemplate(settings.sport))
+  }
   return score
+}
+
+/** A best ball room drafts only players its seats can hold: no kicker or defense in an NFL best ball mock. */
+export function mockBestBallPool<T extends { position: string }>(players: T[], slots: readonly string[]): T[] {
+  return players.filter((player) => slots.some((slot) => slotSupportsPosition(slot, player.position)))
 }
 
 function generatePickReason(player: AvailablePlayer, team: TeamSlot, needs: string[], round: number): string {
@@ -1581,6 +1603,8 @@ export default function MockDraftSleeperRoomClient({
         rosterSlots: payload.league.rosterSlots,
         myPickSlot: payload.league.detectedUserSlot,
         speed: 15,
+        // A best ball league's mock: its own seats already come with it; this adds the depth-built CPU picks and notes.
+        bestBall: leagueAccentFor(payload.league.leagueConcept ?? null, { isDynasty: payload.league.isDynasty }).concept === 'best_ball',
       })
     } catch (error) {
       setLeagueError(error instanceof Error ? error.message : 'Could not load league managers.')
@@ -1701,7 +1725,8 @@ export default function MockDraftSleeperRoomClient({
 
   const startDraft = useCallback(async () => {
     try {
-      const players = await loadPlayers(settings)
+      const loaded = await loadPlayers(settings)
+      const players = settings.bestBall ? mockBestBallPool(loaded, getRosterSlots(settings)) : loaded
       const teams =
         mode === 'league' && leaguePayload
           ? createLeagueMockTeams(leaguePayload, settings)
@@ -1889,7 +1914,7 @@ export default function MockDraftSleeperRoomClient({
       const myPicks = myTeam?.picks.map((pick) => `${pick.playerName} (${pick.position})`).join(', ') ?? 'No picks'
       const message = [
         `Grade my ${draftState.settings.sport} mock draft team from A to F.`,
-        `League settings: ${draftState.settings.teamCount} teams, ${draftState.settings.rounds} rounds, ${draftState.settings.scoring}, ${draftState.settings.draftType}.`,
+        `League settings: ${draftState.settings.teamCount} teams, ${draftState.settings.rounds} rounds, ${draftState.settings.scoring}, ${draftState.settings.draftType}${draftState.settings.bestBall ? ', best ball (no lineup moves; the best lineup scores each week)' : ''}.`,
         `My picks: ${myPicks}.`,
         'Give one clear grade and a compact strengths / weaknesses breakdown.',
       ].join(' ')
@@ -2039,7 +2064,7 @@ export default function MockDraftSleeperRoomClient({
             <button
               type="button"
               onClick={() => setStep('entry')}
-              className="rounded-xl border border-white/10 px-3 py-2 text-xs text-white/60 hover:border-white/20 hover:text-white"
+              className="min-h-[44px] rounded-xl border border-white/10 px-3 py-2 text-xs text-white/60 hover:border-white/20 hover:text-white"
               data-testid="mock-draft-back-entry"
             >
               Back
@@ -2122,7 +2147,7 @@ export default function MockDraftSleeperRoomClient({
                     <select
                       value={settings.myPickSlot}
                       onChange={(event) => setSettings((current) => ({ ...current, myPickSlot: Number(event.target.value) }))}
-                      className="rounded-xl border border-white/10 bg-[#070b16] px-3 py-2 text-sm text-white focus:outline-none"
+                      className="min-h-[44px] rounded-xl border border-white/10 bg-[#070b16] px-3 py-2 text-sm text-white focus:outline-none"
                       data-testid="mock-draft-league-seat-select"
                     >
                       {leaguePayload.managers.map((manager) => (
@@ -2137,7 +2162,7 @@ export default function MockDraftSleeperRoomClient({
                     <select
                       value={settings.speed}
                       onChange={(event) => setSettings((current) => ({ ...current, speed: Number(event.target.value) as DraftSpeed }))}
-                      className="rounded-xl border border-white/10 bg-[#070b16] px-3 py-2 text-sm text-white focus:outline-none"
+                      className="min-h-[44px] rounded-xl border border-white/10 bg-[#070b16] px-3 py-2 text-sm text-white focus:outline-none"
                       data-testid="mock-draft-league-speed-select"
                     >
                       {SPEED_OPTIONS.map((option) => (
@@ -2156,7 +2181,7 @@ export default function MockDraftSleeperRoomClient({
                           const value = event.target.value as MockPlayerPool
                           setSettings((current) => ({ ...current, playerPool: value, ...(value === 'rookie' ? { rounds: Math.min(current.rounds, 4) } : {}) }))
                         }}
-                        className="rounded-xl border border-white/10 bg-[#070b16] px-3 py-2 text-sm text-white focus:outline-none"
+                        className="min-h-[44px] rounded-xl border border-white/10 bg-[#070b16] px-3 py-2 text-sm text-white focus:outline-none"
                         data-testid="mock-draft-league-pool-select"
                       >
                         {PLAYER_POOL_OPTIONS.map((option) => (
@@ -2249,7 +2274,7 @@ export default function MockDraftSleeperRoomClient({
               key={`${args.testPrefix}-${option.value}`}
               type="button"
               onClick={() => args.onChange(option.value)}
-              className={`rounded-xl px-3 py-2 text-sm font-semibold transition-all ${
+              className={`min-h-[44px] rounded-xl px-3 py-2 text-sm font-semibold transition-all ${
                 args.value === option.value
                   ? 'bg-cyan-500 text-black'
                   : 'bg-white/[0.04] text-white/60 hover:bg-white/[0.08] hover:text-white'
@@ -2272,7 +2297,7 @@ export default function MockDraftSleeperRoomClient({
             <button
               type="button"
               onClick={() => setStep('entry')}
-              className="rounded-xl border border-white/10 px-3 py-2 text-xs text-white/60 hover:border-white/20 hover:text-white"
+              className="min-h-[44px] rounded-xl border border-white/10 px-3 py-2 text-xs text-white/60 hover:border-white/20 hover:text-white"
             >
               Back
             </button>
@@ -2295,10 +2320,31 @@ export default function MockDraftSleeperRoomClient({
               {renderChipGroup({
                 label: 'Rounds',
                 value: settings.rounds,
-                options: [10, 12, 15, 18, 20].map((value) => ({ value, label: String(value) })),
+                // A best ball roster's own length (18 in NFL) is offered beside the usual counts.
+                options: Array.from(new Set([10, 12, 15, 18, 20, settings.rounds]))
+                  .sort((a, b) => a - b)
+                  .map((value) => ({ value, label: String(value) })),
                 onChange: (value) => setSettings((current) => ({ ...current, rounds: value })),
                 testPrefix: 'mock-draft-open-rounds',
               })}
+              {mockBestBallRounds(settings.sport) != null
+                ? renderChipGroup({
+                    label: 'League type',
+                    value: settings.bestBall ? 'best_ball' : 'redraft',
+                    options: [
+                      { value: 'redraft', label: 'Redraft' },
+                      { value: 'best_ball', label: 'Best ball' },
+                    ],
+                    // Best ball takes the sport's best ball roster: its seats, its bench, and one QB (no superflex seat).
+                    onChange: (value) =>
+                      setSettings((current) =>
+                        value === 'best_ball'
+                          ? { ...current, bestBall: true, superflex: false, rounds: mockBestBallRounds(current.sport) ?? current.rounds }
+                          : { ...current, bestBall: false, rounds: 15 },
+                      ),
+                    testPrefix: 'mock-draft-open-league-type',
+                  })
+                : null}
               {renderChipGroup({
                 label: 'Format',
                 value: settings.draftType,
@@ -2319,7 +2365,13 @@ export default function MockDraftSleeperRoomClient({
                     ...current,
                     sport: value,
                     scoring: isFootballSport(value) ? 'PPR' : 'Points',
-                    superflex: isFootballSport(value) ? current.superflex : false,
+                    superflex: isFootballSport(value) && !current.bestBall ? current.superflex : false,
+                    // A best ball room stays best ball, at the new sport's roster length; a sport without one goes redraft.
+                    ...(current.bestBall
+                      ? mockBestBallRounds(value) != null
+                        ? { rounds: mockBestBallRounds(value) as number }
+                        : { bestBall: false, rounds: 15 }
+                      : {}),
                   })),
                 testPrefix: 'mock-draft-open-sport',
               })}
@@ -2345,7 +2397,7 @@ export default function MockDraftSleeperRoomClient({
                 onChange: (value) => setSettings((current) => ({ ...current, playerPool: value, ...(value === 'rookie' ? { rounds: Math.min(current.rounds, 4) } : {}) })),
                 testPrefix: 'mock-draft-open-pool',
               })}
-              {isFootballSport(settings.sport) ? (
+              {isFootballSport(settings.sport) && !settings.bestBall ? (
                 renderChipGroup({
                   label: 'QB Format',
                   value: settings.superflex ? 'superflex' : '1qb',
@@ -2357,8 +2409,10 @@ export default function MockDraftSleeperRoomClient({
                   testPrefix: 'mock-draft-open-qb',
                 })
               ) : (
-                <div className="rounded-2xl border border-white/8 bg-white/[0.03] p-4 text-sm text-white/50">
-                  Position format is sport-aware for {settings.sport}. Flexible utility slots are applied automatically.
+                <div className="rounded-2xl border border-white/8 bg-white/[0.03] p-4 text-sm text-white/60" data-testid="mock-draft-open-position-note">
+                  {settings.bestBall
+                    ? `Best ball: no lineup moves. Your best ${settings.sport} lineup scores itself every week, so draft depth.`
+                    : `Position format is sport-aware for ${settings.sport}. Flexible utility slots are applied automatically.`}
                 </div>
               )}
               <div>
@@ -2752,8 +2806,31 @@ export default function MockDraftSleeperRoomClient({
      */
     const mockStarterSlots = mockStarterSlotCounts(getRosterSlots(draftState.settings))
     const mockStarterTotal = Object.values(mockStarterSlots).reduce((sum, n) => sum + n, 0)
+    // Best ball (audit item G): the same depth notes a best ball league's draft room shows, for your team.
+    const bestBallNotes = draftState.settings.bestBall
+      ? (() => {
+          const template = mockBestBallTemplate(draftState.settings.sport)
+          if (!template) return null
+          const draftedIds = new Set(draftState.picks.map((pick) => pick.playerId))
+          return bestBallDraftNotes({
+            roster: draftState.picks.filter((pick) => pick.isUser).map((pick) => ({ pos: pick.position })),
+            available: draftState.availablePlayers
+              .filter((player) => !draftedIds.has(player.id))
+              .map((player) => ({ playerId: player.id, name: player.name, pos: player.position, adp: player.adp ?? undefined, team: player.team })),
+            template,
+            rosterSize: draftState.settings.rounds,
+            rosterSlots: getRosterSlots(draftState.settings),
+          })
+        })()
+      : null
     const rosterList = (
-      <div className="h-full min-h-0 overflow-hidden" data-testid="mock-draft-roster-panel">
+      <div className="flex h-full min-h-0 flex-col overflow-hidden" data-testid="mock-draft-roster-panel">
+        {bestBallNotes && (bestBallNotes.short || bestBallNotes.urgent) ? (
+          <div className="shrink-0 px-2 pt-2" data-testid="mock-draft-best-ball-notes">
+            <BestBallDraftNotesBlock notes={bestBallNotes} />
+          </div>
+        ) : null}
+        <div className="min-h-0 flex-1">
         <ResultsRosterPanel
           teams={draftState.teams.map(
             (team): ResultsRosterPanelTeam => ({
@@ -2782,6 +2859,7 @@ export default function MockDraftSleeperRoomClient({
           weekGames={rosterWeekGames}
           testIdBase="mock-draft-roster"
         />
+        </div>
       </div>
     )
 

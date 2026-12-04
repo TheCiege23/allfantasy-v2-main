@@ -40,7 +40,8 @@
 /* In the /core account menus the picker takes its own line above the language chip. */
 .af-account-row > .af-mode-picker,
 .af-data-menu-display-row > .af-mode-picker { flex: 1 1 100%; }
-@media (max-width: 720px) {
-  /* A thumb target on phones. */
+@media (max-width: 720px), (pointer: coarse) {
+  /* A thumb target on any touch screen: a tablet or a phone held sideways is wider than 720px,
+     and the four options measured 40px tall there (2026-12-04). */
   .af-mode-picker .af-mode-picker-option { min-height: 44px; }
 }

@@ -119,7 +119,7 @@ html[data-mode='light'] .af-core:is(.nl-workspace,.af-shell)[data-format=redraft
   .nl-workspace[data-format=redraft] .nl-league-heading[data-compact=true]{padding:0 0 10px;margin-bottom:12px;border:0;border-bottom:1px solid var(--line);border-radius:0;gap:10px}
   .nl-workspace[data-format=redraft] .nl-league-heading[data-compact=true] .nl-heading-avatar{display:none}
   .nl-workspace[data-format=redraft] .nl-league-heading[data-compact=true] .nl-heading-name h1{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
-  .nl-workspace[data-format=redraft] .nl-league-heading[data-compact=true]>.nl-button{width:40px;min-height:40px}
+  .nl-workspace[data-format=redraft] .nl-league-heading[data-compact=true]>.nl-button{width:44px;min-height:44px}
   .nl-workspace[data-format=redraft] .nl-league-heading[data-compact=true] .nl-heading-name>p{white-space:normal}
   .nl-workspace .nl-rd-week{padding:0 10px;letter-spacing:.04em}
 }
