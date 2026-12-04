@@ -337,6 +337,16 @@ const nextConfig = {
     //
     // Serialising the compilations costs build time and nothing else.
     webpackBuildWorker: false,
+    // 🛑 OFF ON PURPOSE: it held ~3.5 GB of the web server's 8 GB at idle. Next 15 defaults this to
+    // true, which makes `next start` load EVERY route's server code and client-reference manifest
+    // at boot — 2,416 entries here, ~910 MB of server JS plus 541 MB of manifests on disk. Measured
+    // 2026-12-04 on a local build by calling Next's own loadComponents for every app path, no
+    // traffic: heap 7 MB → 3,488 MB. Production's `[mem]` line read ~3,570 MB five minutes after
+    // every restart, quiet hours included, which left ~4 GB of headroom and one heavy request
+    // (the /admin identity audit) was enough to SIGKILL the container. Off, a route's code loads
+    // on its first request instead, so only routes people actually use cost memory; the price is
+    // a slower first hit per route after a deploy.
+    preloadEntriesOnStart: false,
     // (Next 15) `instrumentationHook` is gone — instrumentation is always on, and the
     // dev-only gate moved into instrumentation.ts. `outputFileTracingIncludes` moved to
     // the top level of this config.
