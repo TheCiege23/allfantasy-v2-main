@@ -95,6 +95,36 @@ describe('active provider sync lane', () => {
     expect(selected.connections).toHaveLength(5)
   })
 
+  /*
+   * A league waiting for a credential has a NULL attempt time on purpose, and a null used to rank
+   * first as "overdue". It went to the head of every tick only to be declined by a database read.
+   */
+  it('puts a league waiting for a credential behind every league that can sync', async () => {
+    const now = new Date('2026-09-13T18:00:00Z')
+    h.enumerate.mockImplementation(async ([provider]: [string]) =>
+      provider === 'yahoo'
+        ? ['waiting', 'a', 'b'].map((id) => ({
+            runKey: `yahoo:${id}:2026`, provider, externalLeagueId: id, season: 2026, sport: 'NFL',
+          }))
+        : [],
+    )
+    h.stateFind.mockResolvedValue([
+      {
+        runKey: 'yahoo:waiting:2026:active',
+        syncStatus: 'skipped',
+        lastError: 'no importing user has stored yahoo credentials for this league',
+        lastAttemptedSyncAt: null,
+      },
+      { runKey: 'yahoo:a:2026:active', lastAttemptedSyncAt: new Date(now.getTime() - 30 * 60_000) },
+      { runKey: 'yahoo:b:2026:active', lastAttemptedSyncAt: new Date(now.getTime() - 20 * 60_000) },
+    ])
+    const two = await selectActiveSyncConnections({ now, limitPerProvider: 2 })
+    expect(two.connections.map((row) => row.runKey)).toEqual(['yahoo:a:2026:active', 'yahoo:b:2026:active'])
+    // With a free slot it is still re-checked, so a credential stored now syncs on the next tick.
+    const three = await selectActiveSyncConnections({ now, limitPerProvider: 3 })
+    expect(three.connections.map((row) => row.runKey)).toContain('yahoo:waiting:2026:active')
+  })
+
   it('runs only mutable scopes on the five-minute cadence', async () => {
     await runActiveSyncLane({ now: new Date('2026-09-13T18:00:00Z'), limitPerProvider: 1 })
     expect(h.runDue).toHaveBeenCalledWith(expect.objectContaining({

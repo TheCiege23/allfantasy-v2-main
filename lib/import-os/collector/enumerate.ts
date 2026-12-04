@@ -35,6 +35,7 @@ import { prisma } from '@/lib/prisma'
 import type { ImportProvider } from '@/lib/league-import/types'
 import { SYNCABLE_PROVIDERS, type LeagueSyncConnection } from './types'
 import { isInLeagueGoneBackoff } from './leagueGone'
+import { isAwaitingCredentialState } from './credentialSkip'
 
 export function buildRunKey(provider: string, externalLeagueId: string, season: number): string {
   return `${provider}:${externalLeagueId}:${season}`
@@ -50,11 +51,13 @@ export function buildRunKey(provider: string, externalLeagueId: string, season: 
  * Fleaflicker one. Grouping without the platform would collapse two different leagues into a
  * single run key and refresh one of them with the other's data.
  *
- * `limit` caps the batch for bounded provider load; undefined = all.
+ * `limit` caps the batch for bounded provider load; undefined = all. A function receives the
+ * number of connections found and returns the cap, so a caller can size the batch to the
+ * portfolio (see {@link fullLaneSliceSize}).
  */
 export async function enumerateConnectedLeagues(
   providers: readonly ImportProvider[] = SYNCABLE_PROVIDERS,
-  limit?: number,
+  limit?: number | ((eligible: number) => number),
 ): Promise<LeagueSyncConnection[]> {
   if (providers.length === 0) return []
 
@@ -99,7 +102,41 @@ export async function enumerateConnectedLeagues(
     connections.push({ runKey, provider, externalLeagueId, season, sport })
   }
 
-  return selectStalestFirst(connections, limit)
+  return selectStalestFirst(connections, typeof limit === 'function' ? limit(connections.length) : limit)
+}
+
+/**
+ * The full lane's heartbeat period, in minutes (cron-schedule.json: every 30 minutes).
+ */
+export const FULL_LANE_HEARTBEAT_MINUTES = 30
+/**
+ * Every league should be reached by the full lane within this many hours, so that each one is
+ * refreshed at least once a day with a retry to spare.
+ */
+export const FULL_LANE_REFRESH_TARGET_HOURS = 12
+/**
+ * Upper bound per provider per tick. The start budget in the route is what actually bounds a tick;
+ * this stops one provider's slice from becoming the whole tick.
+ */
+export const FULL_LANE_MAX_PER_PROVIDER = 150
+
+/**
+ * How many leagues of one provider a full-lane tick takes. Pure, for tests.
+ *
+ * 🛑 THIS WAS A FIXED 25, AND 25 IS A CEILING ON HOW MANY LEAGUES CAN BE FRESH. At two ticks an
+ * hour that is 1,200 leagues per provider per day, whatever the portfolio holds. On 2026-12-04
+ * production had 1,036 current Sleeper leagues, all refreshed inside 24 hours, with 16% headroom
+ * left before some league would go a day without a refresh — and every new user with a dozen
+ * leagues spends that headroom. Sizing the slice to the portfolio keeps the promise as it grows:
+ * `eligible / ticks-per-target`, never below the old floor, never above the cap.
+ */
+export function fullLaneSliceSize(input: { eligibleForProvider: number; minPerProvider: number }): number {
+  const ticksPerTarget = Math.max(
+    1,
+    Math.floor((FULL_LANE_REFRESH_TARGET_HOURS * 60) / FULL_LANE_HEARTBEAT_MINUTES),
+  )
+  const needed = Math.ceil(Math.max(0, input.eligibleForProvider) / ticksPerTarget)
+  return Math.min(FULL_LANE_MAX_PER_PROVIDER, Math.max(input.minPerProvider, needed))
 }
 
 /**
@@ -124,6 +161,10 @@ export async function enumerateConnectedLeagues(
  * the one that most needs re-attempting; gating on status is how 37 leagues sat frozen for 39
  * hours after a 17-minute incident.
  *
+ * ⚠ ONE DEMOTION: A LEAGUE WAITING FOR A CREDENTIAL GOES LAST, not first, though its attempt time
+ * is null. It is declined by a database read every tick, so at the head it would hold a slot for
+ * nothing. See `./credentialSkip`.
+ *
  * ⚠ THE ONE EXCLUSION IS A LEAGUE THE PROVIDER SAID IS GONE, INSIDE ITS RECHECK WINDOW — and it
  * is not a status gate. Its attempt time deliberately stops advancing for a day, so the ordering
  * above would put it at the head of every tick, where the due check declines it and the slot is
@@ -144,9 +185,11 @@ async function selectStalestFirst(
   const now = new Date()
   const lastAttemptAt = new Map<string, number | null>()
   const goneBackoff = new Set<string>()
+  const awaitingCredential = new Set<string>()
   for (const row of states) {
     lastAttemptAt.set(row.runKey, row.lastAttemptedSyncAt?.getTime() ?? null)
     if (isInLeagueGoneBackoff(row, now)) goneBackoff.add(row.runKey)
+    if (isAwaitingCredentialState(row)) awaitingCredential.add(row.runKey)
   }
 
   /*
@@ -155,8 +198,9 @@ async function selectStalestFirst(
    */
   return connections
     .filter((c) => !goneBackoff.has(c.runKey))
-    .map((c, i) => ({ c, i, at: lastAttemptAt.get(c.runKey) ?? null }))
+    .map((c, i) => ({ c, i, at: lastAttemptAt.get(c.runKey) ?? null, last: awaitingCredential.has(c.runKey) }))
     .sort((a, b) => {
+      if (a.last !== b.last) return a.last ? 1 : -1
       if (a.at === null && b.at === null) return a.i - b.i
       if (a.at === null) return -1
       if (b.at === null) return 1

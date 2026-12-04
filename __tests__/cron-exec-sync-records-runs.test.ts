@@ -152,6 +152,32 @@ describe('exec-sync heartbeat run recording', () => {
     expect(outcome.status).toBe('success')
   })
 
+  it('sizes each provider slice to the portfolio and gives the tick a start budget', async () => {
+    process.env[ENV] = 'true'
+    const { GET } = await import('@/app/api/cron/fantasy-os-exec-sync/route')
+    const before = Date.now()
+    await GET(req())
+
+    const input = runDueLeaguesMock.mock.calls[0]![0]
+    /*
+     * A FUNCTION, not the old fixed 25: 25 per tick capped freshness at 1,200 leagues per
+     * provider per day however many leagues users imported.
+     */
+    expect(typeof input.limit).toBe('function')
+    expect(input.limit(10)).toBe(25)
+    expect(input.limit(1036)).toBe(44)
+    expect(input.limit(100_000)).toBe(150)
+    expect(input.startDeadlineAt).toBeGreaterThanOrEqual(before + 120_000)
+    expect(input.startDeadlineAt).toBeLessThanOrEqual(Date.now() + 120_000)
+  })
+
+  it('an explicit ?limit= still wins over the adaptive slice', async () => {
+    process.env[ENV] = 'true'
+    const { GET } = await import('@/app/api/cron/fantasy-os-exec-sync/route')
+    await GET({ url: 'http://localhost/api/cron/fantasy-os-exec-sync?limit=7' } as never)
+    expect(runDueLeaguesMock.mock.calls[0]![0].limit).toBe(7)
+  })
+
   it('records nothing when the request is not authorized', async () => {
     requireCronAuthMock.mockReturnValue(false)
     const { GET } = await import('@/app/api/cron/fantasy-os-exec-sync/route')

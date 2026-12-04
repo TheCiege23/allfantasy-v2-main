@@ -7,6 +7,7 @@ import { requireCronAuth } from '../_auth'
 import { purgeExpiredCache } from '@/lib/enrichment-cache'
 import { refreshPrivateRelayRanges } from '@/lib/geo/privateRelayIngest'
 import { prisma } from '@/lib/prisma'
+import { pruneOrphanedLeagueSyncStates } from '@/lib/import-os/collector/pruneOrphanedSyncStates'
 import { reapAllAbandonedRuns, recordSyncJobRun } from '@/lib/production-health/syncJobRunTelemetry'
 import { runTradeAgentPass, type TradeAgentPassResult } from '@/lib/decision-os/trade/tradeAgentPass'
 import { runComprehensiveBackgroundAnalysis, type TradeLearningPassResult } from '@/lib/comprehensive-trade-learning'
@@ -127,6 +128,14 @@ export async function GET(request: NextRequest) {
   }))
   if (privateRelay.status === 'failed') purgeWarnings.push(`private relay ranges: ${privateRelay.error}`)
 
+  /*
+   * Sync-state rows left behind by deleted leagues (lib/import-os/collector/pruneOrphanedSyncStates).
+   * Nothing else deletes them, and every health reader that counts state rows reported them as
+   * leagues that had stopped updating. Same contract as the purge: a warning, never a failed reap.
+   */
+  const syncStatePrune = await pruneOrphanedLeagueSyncStates()
+  if (!syncStatePrune.ran) purgeWarnings.push(`league sync-state prune: ${syncStatePrune.reason}`)
+
   // Play refunds, consumption retries and renewals share this existing hourly slot.
   // The pass skips immediately until configured; failures remain visible in maintenance warnings.
   const playBilling = playServerConfigured()
@@ -146,7 +155,7 @@ export async function GET(request: NextRequest) {
   // cron-trade-learning rows in production, 2026-09-30: rows_written 0, metadata.rowsUpdated 500.
   await recordSyncJobRun(
     { jobName: JOB, trigger: 'cron' },
-    { rowsWritten: reaped, rowsUpdated: reaped, warnings: purgeWarnings, metadata: { cutoff, cachePurge, privateRelay } },
+    { rowsWritten: reaped, rowsUpdated: reaped, warnings: purgeWarnings, metadata: { cutoff, cachePurge, privateRelay, syncStatePrune } },
     Date.now() - startedAt,
   )
 
@@ -306,6 +315,7 @@ export async function GET(request: NextRequest) {
     cutoff,
     cachePurge,
     privateRelay,
+    syncStatePrune,
     playBilling,
     renewalReminders,
     proWeekReminders,

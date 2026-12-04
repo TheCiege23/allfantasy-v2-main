@@ -38,6 +38,7 @@ import { ingestSleeperPlayerScoresForWeek } from '@/lib/sleeper/sync/ingestSleep
 import { sleeperScoreTargetWeeks } from '@/lib/sleeper/sync/sleeperScoreTargetWeeks'
 import { sleeperScoreBackfillWeeks } from '@/lib/sleeper/sync/sleeperScoreBackfillWeeks'
 import { processSleeperImportedAlerts } from '@/lib/imported-league-alerts/sleeperAlerts'
+import { credentialSkipReason } from './credentialSkip'
 
 /** NFL regular season + playoffs. The cache only fetches weeks it lacks. */
 const MAX_WEEKS = 18
@@ -273,7 +274,7 @@ export async function syncConnectedLeague(
     const withCredentials = await resolveStoredCredentialUserIds(connection)
     /* A public ESPN league owned by the system account reads without any credential. */
     if (withCredentials.length === 0 && !(await connectionReadableWithoutCredential(connection))) {
-      const reason = `no importing user has stored ${connection.provider} credentials for this league`
+      const reason = credentialSkipReason(connection.provider)
       /* Durable, so the explanation outlives this cron response — see the note above. */
       await recordSkippedConnection(connection, seasonState, reason)
       return { ...base, executed: false, reason }
