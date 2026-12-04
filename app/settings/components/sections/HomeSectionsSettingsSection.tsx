@@ -5,6 +5,9 @@ import { useLanguage } from "@/components/i18n/LanguageProviderClient"
 import {
   HIDDEN_HOME_SECTIONS_KEY,
   HOME_LAYOUT_HIDDEN_KEY,
+  PINNED_HOME_SECTIONS_KEY,
+  readPinnedHomeSections,
+  togglePinnedHomeSection,
   resolveHiddenHomeSections,
   HOME_SECTIONS,
   HOME_SECTION_GROUPS,
@@ -54,6 +57,14 @@ export function HomeSectionsSettingsSection({
   const confirmedMuted = useRef(new Set(muted.current))
   const queue = useRef<Promise<void>>(Promise.resolve())
   const pending = useRef(0)
+  /*
+   * "Show on top" (owner, 2026-12-03): the home leads with the league lists and folds every other card
+   * behind "Around your leagues"; a pinned section stays on top. Its own list and its own write, through
+   * the same one-at-a-time queue, so a pin and a switch tapped together both land.
+   */
+  const [pinned, setPinned] = useState<Set<HomeSectionId>>(() => readPinnedHomeSections(profile?.notificationPreferences))
+  const latestPinned = useRef<Set<HomeSectionId>>(pinned)
+  const confirmedPinned = useRef<Set<HomeSectionId>>(new Set(pinned))
 
   // Follows a profile refetch, but never over a click still being saved.
   useEffect(() => {
@@ -64,6 +75,10 @@ export function HomeSectionsSettingsSection({
     confirmed.current = new Set(next)
     latest.current = next
     setHidden(next)
+    const pins = readPinnedHomeSections(profile?.notificationPreferences)
+    confirmedPinned.current = new Set(pins)
+    latestPinned.current = pins
+    setPinned(pins)
   }, [profile?.notificationPreferences])
 
   useEffect(() => {
@@ -109,6 +124,38 @@ export function HomeSectionsSettingsSection({
     },
     [onRefetch],
   )
+
+  const setPin = (id: HomeSectionId, on: boolean) => {
+    const list = togglePinnedHomeSection(latestPinned.current, id, on)
+    latestPinned.current = new Set(list)
+    setPinned(new Set(list))
+    pending.current += 1
+    setSaveState("saving")
+    queue.current = queue.current.then(async () => {
+      let ok = false
+      try {
+        const res = await fetch("/api/user/profile", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ notificationPreferences: { [PINNED_HOME_SECTIONS_KEY]: list } }),
+        })
+        ok = res.ok
+      } catch {
+        ok = false
+      }
+      pending.current -= 1
+      if (ok) {
+        confirmedPinned.current = new Set(list)
+        if (pending.current === 0) setSaveState("saved")
+      } else {
+        if (pending.current === 0) {
+          latestPinned.current = new Set(confirmedPinned.current)
+          setPinned(new Set(confirmedPinned.current))
+        }
+        setSaveState("error")
+      }
+    })
+  }
 
   const setVisible = (id: HomeSectionId, visible: boolean) => {
     const list = toggleHomeSection(latest.current, id, visible)
@@ -215,6 +262,20 @@ export function HomeSectionsSettingsSection({
                       </span>
                     </span>
                   </label>
+                  {/* Outside the label: a tap here pins, it never flips the switch. Only a shown section can sit on top. */}
+                  {visible ? (
+                    <button
+                      type="button"
+                      className="af-home-section-pin ml-4 mt-1 min-h-[36px] rounded-lg px-2 text-xs font-semibold"
+                      aria-pressed={pinned.has(section.id)}
+                      aria-label={tInterpolate("settings.home.pinAria", { section: title })}
+                      data-home-section-pin={section.id}
+                      onClick={() => setPin(section.id, !pinned.has(section.id))}
+                      style={{ color: pinned.has(section.id) ? "var(--accent-cyan)" : "var(--muted)" }}
+                    >
+                      {pinned.has(section.id) ? `★ ${t("settings.home.pinned")}` : `☆ ${t("settings.home.pin")}`}
+                    </button>
+                  ) : null}
                 </li>
               )
             })}

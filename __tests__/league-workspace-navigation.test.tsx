@@ -68,6 +68,9 @@ describe('the league list opens native homes directly', () => {
     render(<MyLeaguesV4 {...data} importHref="/import" />)
     expect(screen.getByRole('link', { name: 'My brackets' })).toHaveAttribute('href', '/brackets/my')
     expect(screen.queryByRole('link', { name: 'League dashboard' })).toBeNull()
-    expect(screen.getByRole('link', { name: /Open League/ })).toHaveAttribute('href', '/league/native-one')
+    // The whole row is the one link, straight to the native league home (2026-12-03: rows, not cards).
+    const rowLinks = document.querySelectorAll('a[data-league-id="native-one"]')
+    expect(rowLinks).toHaveLength(1)
+    expect(rowLinks[0]).toHaveAttribute('href', '/league/native-one')
   })
 })
