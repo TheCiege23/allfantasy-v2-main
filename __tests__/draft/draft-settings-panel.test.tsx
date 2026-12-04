@@ -48,10 +48,11 @@ const BASE = {
 afterEach(() => { vi.unstubAllGlobals(); cleanup() })
 
 describe('DraftSettingsCommissionerPanel', () => {
-  it('non-subscriber: read-only computed rounds, no custom timer, compact switches, live-draft badge, pause disabled', async () => {
+  it('non-subscriber: read-only rounds, no custom timer, compact switches, live-draft badge, pause disabled', async () => {
     const calls = stub({ ...BASE, hasAfCommissionerSub: false })
     const r = render(<DraftSettingsCommissionerPanel leagueId="l1" />)
-    await r.findByText('14 rounds · from 14 roster spots')
+    // The draft's own 15 rounds, and the roster's 14 beside it: not the roster's count passed off as the draft's.
+    await r.findByText('15 rounds · your roster has 14 spots')
     expect(r.queryByText('Custom…')).toBeNull()
     expect(r.container.querySelector('[data-pace="fast"]')?.textContent).toBe('Live draft')
     // Every toggle is a real switch, named by its label.
@@ -78,10 +79,37 @@ describe('DraftSettingsCommissionerPanel', () => {
     await waitFor(() => expect(calls.some((c) => c.url.includes('/randomize-order'))).toBe(true))
     expect(calls.find((c) => c.url.includes('/randomize-order'))!.body).toEqual({ times: 1 })
 
-    // Save sends the computed rounds, not the stale saved 15.
+    // 🛑 Saving the other settings leaves the round count alone (best ball audit item I): it used to send the
+    // roster's 14 with every save, so the draft quietly lost a round.
     fireEvent.click(r.getByText('Save Draft Settings'))
     await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true))
-    expect(calls.find((c) => c.method === 'PATCH')!.body).toMatchObject({ rounds: 14, timer_seconds: 90, slowDraftPauseEnabled: false })
+    const firstSave = calls.filter((c) => c.method === 'PATCH')[0]!.body
+    expect(firstSave).toMatchObject({ timer_seconds: 90, slowDraftPauseEnabled: false })
+    expect(firstSave).not.toHaveProperty('rounds')
+  })
+
+  it('non-subscriber: matching the roster is one deliberate tap, and only then does a save send the new count', async () => {
+    const calls = stub({ ...BASE, hasAfCommissionerSub: false })
+    const r = render(<DraftSettingsCommissionerPanel leagueId="l1" />)
+    await r.findByText('15 rounds · your roster has 14 spots')
+    fireEvent.click(r.getByTestId('draft-rounds-match'))
+    expect(r.getByTestId('draft-rounds-readonly').textContent).toBe('14 rounds · from 14 roster spots')
+    expect(r.queryByTestId('draft-rounds-match')).toBeNull()
+    fireEvent.click(r.getByText('Save Draft Settings'))
+    await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true))
+    expect(calls.filter((c) => c.method === 'PATCH')[0]!.body).toMatchObject({ rounds: 14 })
+    // Saved: the next save of something else sends no rounds again.
+    await r.findByText('Draft settings saved.')
+    fireEvent.click(r.getByText('Save Draft Settings'))
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(2))
+    expect(calls.filter((c) => c.method === 'PATCH')[1]!.body).not.toHaveProperty('rounds')
+  })
+
+  it('non-subscriber whose draft already matches the roster: one line, no button', async () => {
+    stub({ ...BASE, hasAfCommissionerSub: false, config: { ...BASE.config, rounds: 14 } })
+    const r = render(<DraftSettingsCommissionerPanel leagueId="l1" />)
+    await r.findByText('14 rounds · from 14 roster spots')
+    expect(r.queryByTestId('draft-rounds-match')).toBeNull()
   })
 
   it('subscriber: rounds selector, custom timer, slow badge enables the pause window, Randomize ×N dialog', async () => {
@@ -233,7 +261,7 @@ describe('DraftSettingsCommissionerPanel', () => {
     it('is hidden for a native redraft league, whose draft starts at its time anyway, with a note in its place', async () => {
       stub({ ...BASE, autostartEnabled: false, scheduledStartLeague: REDRAFT })
       const r = render(<DraftSettingsCommissionerPanel leagueId="l1" />)
-      await r.findByText('14 rounds · from 14 roster spots')
+      await r.findByText('15 rounds · your roster has 14 spots')
       expect(r.queryByRole('switch', { name: 'Autostart Draft' })).toBeNull()
       expect(r.getByText('Drafts start automatically at the scheduled time.')).toBeTruthy()
     })
@@ -241,7 +269,7 @@ describe('DraftSettingsCommissionerPanel', () => {
     it('is shown for a survivor league, which still honours it', async () => {
       stub({ ...BASE, autostartEnabled: true, scheduledStartLeague: { ...REDRAFT, survivorMode: true } })
       const r = render(<DraftSettingsCommissionerPanel leagueId="l1" />)
-      await r.findByText('14 rounds · from 14 roster spots')
+      await r.findByText('15 rounds · your roster has 14 spots')
       expect(r.getByRole('switch', { name: 'Autostart Draft' }).getAttribute('aria-checked')).toBe('true')
       expect(r.queryByText('Drafts start automatically at the scheduled time.')).toBeNull()
     })

@@ -1093,6 +1093,7 @@ export const translationsEn: Record<string, string> = {
   "lsEd.dr.v2.roundsNote": "One round per draftable roster spot. IR spots don't count.",
   "lsEd.dr.v2.roundsNoteTaxi": "One round per draftable roster spot, taxi and devy included. IR spots don't count.",
   "lsEd.dr.v2.roundsSavedOnly": "{{rounds}} rounds · set by your roster settings",
+  "lsEd.dr.v2.roundsMismatch": "{{rounds}} rounds · your roster has {{spots}} spots",
   "lsEd.dr.v2.roundsOverride": "AF Commissioner: choose a different number of rounds.",
   "lsEd.dr.v2.roundsUseComputed": "Match roster spots ({{n}})",
   "lsEd.dr.v2.afBadge": "AF Commissioner",

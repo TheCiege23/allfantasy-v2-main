@@ -3416,6 +3416,7 @@ export const translationsEsParity: Record<string, string> = {
   "lsEd.dr.v2.roundsNote": "Una ronda por cada puesto draftable. Los puestos de IR no cuentan.",
   "lsEd.dr.v2.roundsNoteTaxi": "Una ronda por cada puesto draftable, incluidos taxi y devy. Los puestos de IR no cuentan.",
   "lsEd.dr.v2.roundsSavedOnly": "{{rounds}} rondas · según tus ajustes de plantilla",
+  "lsEd.dr.v2.roundsMismatch": "{{rounds}} rondas · tu plantilla tiene {{spots}} puestos",
   "lsEd.dr.v2.roundsOverride": "AF Commissioner: elige otro número de rondas.",
   "lsEd.dr.v2.roundsUseComputed": "Igualar a los puestos ({{n}})",
   "lsEd.dr.v2.afBadge": "AF Commissioner",
