@@ -67,12 +67,12 @@ beforeEach(() => {
 })
 
 describe('automatic keeper placement — gate', () => {
-  it('free / AF Pro commissioner: 403 in the shared paywall shape, the board is untouched', async () => {
+  it('free / AF Pro commissioner: keepers are placed too (owner, 2026-12-02: every keeper league)', async () => {
     m.evaluate.mockResolvedValue({ allowed: false })
     const res = await post()
-    expect(res.status).toBe(403)
-    expect(await res.json()).toMatchObject({ code: 'feature_not_entitled', requiredPlan: 'AF Commissioner', featureId: 'commissioner_automation' })
-    expect(m.update).not.toHaveBeenCalled()
+    expect(res.status).toBe(200)
+    expect((await res.json()).summary).toMatchObject({ placed: 2 })
+    expect(m.update).toHaveBeenCalledTimes(1)
   })
 
   it('not the commissioner: 403 before anything is read', async () => {
@@ -81,10 +81,10 @@ describe('automatic keeper placement — gate', () => {
     expect(m.league).not.toHaveBeenCalled()
   })
 
-  it('GET reports the switch and the lock for the upgrade card', async () => {
+  it('GET: placement is on and unlocked for every league, whatever the plan', async () => {
     m.evaluate.mockResolvedValue({ allowed: false })
     const body = await (await GET(new NextRequest('http://x'), ctx)).json()
-    expect(body).toMatchObject({ enabled: true, entitled: false, locked: { code: 'feature_not_entitled' } })
+    expect(body).toEqual({ enabled: true, entitled: true })
   })
 })
 
@@ -125,16 +125,51 @@ describe('automatic keeper placement — AF Commissioner / Supreme', () => {
     expect(body.summary.flagged).toEqual([expect.objectContaining({ playerName: 'Ace' })])
   })
 
-  it('the automatic hook does nothing while the switch is off', async () => {
+  it('the automatic hook places keepers with the old switch off and no plan (owner, 2026-12-02)', async () => {
     m.league.mockResolvedValue(league({}))
-    expect(await autoPlaceKeepersIfEnabled('L')).toMatchObject({ ok: false, code: 'NOT_ENABLED' })
+    m.evaluate.mockResolvedValue({ allowed: false })
+    expect(await autoPlaceKeepersIfEnabled('L')).toMatchObject({ ok: true, summary: { placed: 2 } })
+    expect(m.update).toHaveBeenCalledTimes(1)
+  })
+
+  it('🛑 a keeper window that is still OPEN places nothing: its keepers land when it locks', async () => {
+    m.window.mockResolvedValue({ seasonId: 'S2', status: 'open' })
+    expect(await autoPlaceKeepersIfEnabled('L', { seasonId: 'S2' })).toMatchObject({ ok: false, code: 'NO_LOCKED_KEEPERS' })
+    expect(m.window.mock.calls[0][0].where).toEqual({ leagueId: 'L', seasonId: 'S2' })
+    expect(m.records).not.toHaveBeenCalled()
     expect(m.update).not.toHaveBeenCalled()
   })
 
-  it('the automatic hook stops when the commissioner’s plan lapsed, even with the switch on', async () => {
-    m.evaluate.mockResolvedValue({ allowed: false })
-    expect(await autoPlaceKeepersIfEnabled('L')).toMatchObject({ ok: false, code: 'NOT_ENTITLED' })
+  it('a repeat run that changes nothing does not write (the board version stays put); the sweep leaves a placed board alone', async () => {
+    await post()
+    const written = m.update.mock.calls[0][0].data
+    m.draft.mockResolvedValue({
+      id: 'D', status: 'pre_draft', draftType: 'snake', rounds: 6, version: 4, slotOrder,
+      tradedPicks: [{ round: 4, originalRosterId: 'A', previousOwnerName: 'Alpha', newRosterId: 'B', newOwnerName: 'Bravo' }],
+      keeperSelections: written.keeperSelections, keeperConfig: written.keeperConfig,
+    })
+    m.update.mockClear()
+    expect(await autoPlaceKeepersIfEnabled('L')).toMatchObject({ ok: true })
+    m.records.mockClear()
+    expect(await autoPlaceKeepersIfEnabled('L', { onlyIfNeverPlaced: true })).toMatchObject({ ok: true })
+    expect(m.records).not.toHaveBeenCalled()
     expect(m.update).not.toHaveBeenCalled()
+  })
+
+  it('an AUCTION board: keepers and their prices go on keeperConfig.auctionKeepers (no round pick to take)', async () => {
+    m.draft.mockResolvedValue({ id: 'D', status: 'pre_draft', draftType: 'auction', rounds: 6, version: 3, slotOrder, tradedPicks: [], keeperSelections: [], keeperConfig: null })
+    m.records.mockResolvedValue([
+      { rosterId: 'r1', playerId: 'p1', playerName: 'Ace', position: 'RB', team: 'KC', costRound: null, costAuctionValue: 54 },
+      { rosterId: 'r2', playerId: 'p2', playerName: 'Bo', position: 'WR', team: 'SF', costRound: null, costAuctionValue: 12 },
+    ])
+    expect((await post()).status).toBe(200)
+    const data = m.update.mock.calls[0][0].data
+    expect(data.keeperSelections).toEqual([])
+    expect(data.keeperConfig.auctionKeepers).toEqual([
+      { rosterId: 'A', playerId: 'p1', playerName: 'Ace', position: 'RB', team: 'KC', cost: 54 },
+      { rosterId: 'B', playerId: 'p2', playerName: 'Bo', position: 'WR', team: 'SF', cost: 12 },
+    ])
+    expect(data.keeperConfig.autoPlacement).toMatchObject({ placed: 2 })
   })
 
   it('no board once the draft has started', async () => {

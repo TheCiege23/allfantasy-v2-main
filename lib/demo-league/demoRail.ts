@@ -12,7 +12,9 @@ export function demoRailItems(): DemoRailItem[] {
     { href: '/demo', name: 'AllFantasy Demo League', image: null, mark: 'AF', theme: 'dynasty' },
     // The redraft league's own screens on sample data (2026-11-28): draft day, draft room, league, players, trades, news, dues.
     { href: '/demo/redraft', name: 'Redraft league', image: null, mark: 'RD', theme: 'redraft' },
-    ...FORMAT_DEMO_META.map((f) => ({
+    // The redraft example is the league above, not a second rail entry: /demo/formats/redraft redirects
+    // to /demo/redraft (next.config.js).
+    ...FORMAT_DEMO_META.filter((f) => f.id !== 'redraft').map((f) => ({
       href: `/demo/formats/${f.id}`,
       name: `${f.title} example`,
       image: f.poster,

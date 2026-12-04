@@ -2,7 +2,7 @@ import { randomBytes } from "crypto";
 import { Prisma } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
-import { notifyOwnerOfNewSignup } from "@/lib/notifications/notifyOwnerOfNewSignup";
+import { currentRequestAppSource, notifyOwnerOfNewSignup } from "@/lib/notifications/notifyOwnerOfNewSignup";
 import { ensureSharedAccountProfile } from "@/lib/auth/SharedAccountBootstrapService";
 import { hasProfanityInUsername } from "@/lib/signup/UsernameProfanityGuard";
 import { getTierFromXP, getXPRemainingToNextTier } from "@/lib/xp-progression/TierResolver";
@@ -310,12 +310,15 @@ export async function linkSocialAccountToAppUser(
         });
         // New OAuth account created (this is the create branch; the link-to-existing
         // path above returns before reaching here, so login stays silent).
-        // Fire-and-forget.
+        // Read where the request came from (website / iPhone app / Android app) while the
+        // request is still in scope, then fire-and-forget.
+        const signupSource = await currentRequestAppSource();
         void notifyOwnerOfNewSignup({
           email: user.email,
           method: `oauth:${input.provider}`,
           userId: user.id,
           username: user.username,
+          source: signupSource,
         });
 
         // Campaign funnel truth for OAuth signups. Emitted from this create branch
@@ -351,13 +354,26 @@ export async function linkSocialAccountToAppUser(
         void (async () => {
           try {
             const { cookies } = await import("next/headers");
-            const code = (await cookies()).get("af_ref")?.value?.trim();
-            if (!code) return;
-            const { attributeSignup } = await import("@/lib/referral");
-            const attribution = await attributeSignup(user.id, code);
-            if (attribution?.referrerId) {
+            const store = await cookies();
+            const code = store.get("af_ref")?.value?.trim();
+            if (code) {
+              const { attributeSignup } = await import("@/lib/referral");
+              const attribution = await attributeSignup(user.id, code);
+              if (attribution?.referrerId) {
+                const { recordAttribution } = await import("@/lib/viral-loop");
+                await recordAttribution(user.id, "referral", { sourceId: attribution.referrerId, metadata: { authMethod: `oauth:${input.provider}` } });
+                return;
+              }
+            }
+            // A friend who followed a league invite and chose Google or Apple: recorded as a league invite, as
+            // the email sign-up already does (`af_league_invite`, set by /join). It was dropped on this path.
+            const leagueInviteCode = store.get("af_league_invite")?.value?.trim();
+            if (!leagueInviteCode) return;
+            const { validateLeagueJoin } = await import("@/lib/league-privacy");
+            const join = await validateLeagueJoin(leagueInviteCode).catch(() => ({ valid: false as const }));
+            if (join.valid) {
               const { recordAttribution } = await import("@/lib/viral-loop");
-              await recordAttribution(user.id, "referral", { sourceId: attribution.referrerId, metadata: { authMethod: `oauth:${input.provider}` } });
+              await recordAttribution(user.id, "league_invite", { sourceId: join.leagueId, metadata: { inviteCode: leagueInviteCode, authMethod: `oauth:${input.provider}` } });
             }
           } catch (referralErr) {
             console.warn("[social-link] referral attribution failed (non-blocking):", referralErr);

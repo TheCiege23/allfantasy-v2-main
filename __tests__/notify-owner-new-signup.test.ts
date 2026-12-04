@@ -1,19 +1,21 @@
 // @vitest-environment node
 /**
- * lib/notifications/notifyOwnerOfNewSignup.ts
+ * lib/notifications/notifyOwnerOfNewSignup.ts (→ lib/notifications/supportAlerts.ts)
  *
- * Guarantee under test: exactly 1 owner email per NEW account, 0 on login/update,
+ * Guarantee under test: exactly 1 support@ email per NEW account, 0 on login/update,
  * and the notification can NEVER block or fail the signup (fire-and-forget).
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 
-const { sendNotificationEmailMock } = vi.hoisted(() => ({
-  sendNotificationEmailMock: vi.fn(async () => ({ ok: true as const })),
+const { sendMock } = vi.hoisted(() => ({
+  sendMock: vi.fn(async (_msg: { to: string; subject: string; html: string }) => ({ data: { id: 'm1' }, error: null as null | { message: string } })),
 }))
 
 vi.mock('@/lib/resend-client', () => ({
-  sendNotificationEmail: sendNotificationEmailMock,
+  getResendClient: () => ({ client: { emails: { send: sendMock } }, fromEmail: 'AllFantasy <noreply@example.test>' }),
+  resendSendError: (r: { error?: { message?: string } | null }) => r?.error?.message ?? null,
 }))
+vi.mock('@/lib/prisma', () => ({ prisma: { appUser: { findUnique: vi.fn(async () => null) } } }))
 
 const { notifyOwnerOfNewSignup } = await import('@/lib/notifications/notifyOwnerOfNewSignup')
 
@@ -22,48 +24,52 @@ beforeEach(() => {
 })
 
 describe('notifyOwnerOfNewSignup', () => {
-  it('sends exactly one email to the owner address', async () => {
-    await notifyOwnerOfNewSignup({
-      email: 'new@example.com',
-      method: 'email',
-      userId: 'u1',
-      username: 'newbie',
-    })
-    expect(sendNotificationEmailMock).toHaveBeenCalledTimes(1)
-    const arg = sendNotificationEmailMock.mock.calls[0]![0]
-    expect(arg.to).toBe('allfantasysportsapp@gmail.com')
-    expect(arg.subject).toContain('email')
+  it('sends exactly one email, to support@allfantasy.ai', async () => {
+    await notifyOwnerOfNewSignup({ email: 'new@example.com', method: 'email', userId: 'u1', username: 'newbie' })
+    expect(sendMock).toHaveBeenCalledTimes(1)
+    const arg = sendMock.mock.calls[0]![0]
+    expect(arg.to).toBe('support@allfantasy.ai')
     expect(arg.subject).toContain('newbie')
+    expect(arg.html).toContain('Email and password')
   })
 
-  it('labels each method distinctly', async () => {
-    const methods = ['email', 'sleeper', 'oauth:google', 'oauth:discord'] as const
-    for (const m of methods) {
-      sendNotificationEmailMock.mockClear()
-      await notifyOwnerOfNewSignup({ email: null, method: m, userId: 'u', username: 'n' })
-      expect(sendNotificationEmailMock.mock.calls[0]![0].subject).toContain(m)
+  it('says where the account came from: website, iPhone app or Android app', async () => {
+    const cases = [
+      [undefined, 'Website'],
+      ['web', 'Website'],
+      ['ios_app', 'iPhone app (App Store)'],
+      ['android_app', 'Android app (Google Play)'],
+    ] as const
+    for (const [source, label] of cases) {
+      sendMock.mockClear()
+      await notifyOwnerOfNewSignup({ email: null, method: 'email', userId: 'u', username: 'n', source })
+      expect(sendMock.mock.calls[0]![0].subject).toContain(label)
+      expect(sendMock.mock.calls[0]![0].html).toContain(label)
     }
   })
 
-  it('NEVER throws even if the mailer rejects — signup must not be affected', async () => {
-    sendNotificationEmailMock.mockRejectedValueOnce(new Error('resend down'))
-    // If this rejected, an un-awaited caller would get an unhandled rejection; it must resolve.
-    await expect(
-      notifyOwnerOfNewSignup({ email: 'x@y.z', method: 'email', userId: 'u', username: 'n' })
-    ).resolves.toBeUndefined()
+  it('labels each method distinctly', async () => {
+    const methods = [['email', 'Email and password'], ['phone', 'Phone number'], ['oauth:google', 'Google'], ['oauth:apple', 'Apple'], ['oauth:discord', 'Discord']] as const
+    for (const [m, label] of methods) {
+      sendMock.mockClear()
+      await notifyOwnerOfNewSignup({ email: null, method: m, userId: 'u', username: 'n' })
+      expect(sendMock.mock.calls[0]![0].html).toContain(`>${label}<`)
+    }
   })
 
-  it('escapes HTML in user-controlled fields (no injection into the owner email)', async () => {
-    await notifyOwnerOfNewSignup({
-      email: '<script>alert(1)</script>@x.z',
-      method: 'email',
-      userId: 'u',
-      username: '<b>evil</b>',
-    })
-    const body = sendNotificationEmailMock.mock.calls[0]![0].bodyHtml
-    expect(body).not.toContain('<script>')
-    expect(body).not.toContain('<b>evil</b>')
-    expect(body).toContain('&lt;script&gt;')
+  it('NEVER throws even if the mailer rejects or refuses — signup must not be affected', async () => {
+    sendMock.mockRejectedValueOnce(new Error('resend down'))
+    await expect(notifyOwnerOfNewSignup({ email: 'x@y.z', method: 'email', userId: 'u', username: 'n' })).resolves.toBeUndefined()
+    sendMock.mockResolvedValueOnce({ data: { id: '' }, error: { message: 'domain not verified' } })
+    await expect(notifyOwnerOfNewSignup({ email: 'x@y.z', method: 'email', userId: 'u', username: 'n' })).resolves.toBeUndefined()
+  })
+
+  it('escapes HTML in user-controlled fields (no injection into the support email)', async () => {
+    await notifyOwnerOfNewSignup({ email: '<script>alert(1)</script>@x.z', method: 'email', userId: 'u', username: '<b>evil</b>' })
+    const html = sendMock.mock.calls[0]![0].html
+    expect(html).not.toContain('<script>')
+    expect(html).not.toContain('<b>evil</b>')
+    expect(html).toContain('&lt;script&gt;')
   })
 })
 

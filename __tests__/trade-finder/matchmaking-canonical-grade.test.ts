@@ -116,7 +116,9 @@ describe('/api/trade-finder/matchmaking — the verdict is THE grade', () => {
     expect(status).toBe(200)
     expect(createLeagueTradeGrader).toHaveBeenCalledTimes(1)
     expect(createLeagueTradeGrader).toHaveBeenCalledWith({ leagueId: 'af-league-1', userId: 'viewer-1' })
-    expect(findFirst.mock.calls[0]![0]).toMatchObject({ where: { platformLeagueId: 'SL1' } })
+    // The first lookup is the commissioner-switch gate (lib/league/chimmyHelperSwitches.ts); the grader's is its own.
+    const graderLookup = (findFirst.mock.calls as unknown as Array<[{ where: Record<string, unknown> }]>).find((c) => 'platformLeagueId' in c[0].where)
+    expect(graderLookup?.[0]).toMatchObject({ where: { platformLeagueId: 'SL1' } })
     expect(gradeDeal).toHaveBeenCalledTimes(2)
     for (const call of gradeDeal.mock.calls) {
       expect(call[0]).toEqual({ leagueId: 'af-league-1' })
@@ -160,7 +162,8 @@ describe('/api/trade-finder/matchmaking — the verdict is THE grade', () => {
   })
 
   it('no AF copy of the league: no grader, every offer says why, the partners still load', async () => {
-    findFirst.mockResolvedValueOnce(null as never)
+    // No AF copy: the switch gate's lookup and the grader's both find nothing.
+    findFirst.mockResolvedValueOnce(null as never).mockResolvedValueOnce(null as never)
     gradeDeal.mockImplementation(async (g: unknown) =>
       g ? graded('A', 0, 1, 1, 'x') : { graded: false, reason: 'This league’s values could not be loaded just now.', basis: null },
     )

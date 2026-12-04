@@ -22,6 +22,27 @@ export interface SurvivorFullSeasonPlan {
   regularSeasonLastDay: string
 }
 
+/** "2027-28" for NBA and NHL, whose seasons span two years; the year alone for NFL and MLB. */
+function seasonLabel(sport: SurvivorPlanSport, season: number): string {
+  return sport === 'NBA' || sport === 'NHL' ? `${season}-${String((season + 1) % 100).padStart(2, '0')}` : String(season)
+}
+
+/**
+ * Whether a season's dates are on file. survivorPlanCalendar adds a season only after checking its
+ * published schedule, so next season is usually missing until the league releases it.
+ */
+export function survivorSeasonDatesOnFile(sport: SurvivorPlanSport, season: number): boolean {
+  return planSeasonOpener(sport, season) != null && planRegularSeasonLastDay(sport, season) != null
+}
+
+/**
+ * What a commissioner is told when that season is missing. Plain words on purpose (Simplify,
+ * 2026-12-03): it replaced "The NFL 2027 season calendar has not been verified yet."
+ */
+export function survivorScheduleMissingMessage(sport: SurvivorPlanSport, season: number): string {
+  return `We don't have the ${seasonLabel(sport, season)} ${sport} schedule yet, so Survivor can't plan its weeks until we add it.`
+}
+
 export function buildSurvivorFullSeasonPlan(input: {
   sport: string; season: number; castSize: number; draftAt?: Date; now?: Date; endWeek?: number; exileEnabled?: boolean; exileReturnWeek?: number; finalistCount?: 2 | 3
 }): SurvivorFullSeasonPlan {
@@ -29,7 +50,7 @@ export function buildSurvivorFullSeasonPlan(input: {
   if (!isSurvivorPlanSport(sport)) throw new Error('Full-season planning currently supports NFL, NBA, NHL and MLB.')
   const opener = planSeasonOpener(sport, input.season)
   const lastDay = planRegularSeasonLastDay(sport, input.season)
-  if (!opener || !lastDay) throw new Error(`The ${sport} ${input.season} season calendar has not been verified yet.`)
+  if (!opener || !lastDay) throw new Error(survivorScheduleMissingMessage(sport, input.season))
   if (!Number.isInteger(input.castSize) || input.castSize < SURVIVOR_CAST_SIZE_MIN || input.castSize > SURVIVOR_CAST_SIZE_MAX) throw new Error(`Survivor requires ${SURVIVOR_CAST_SIZE_MIN}–${SURVIVOR_CAST_SIZE_MAX} managers.`)
   const lastWeek = planWeekForInstant(sport, input.season, new Date(`${lastDay}T12:00:00Z`))!
   const endWeek = input.endWeek ?? lastWeek

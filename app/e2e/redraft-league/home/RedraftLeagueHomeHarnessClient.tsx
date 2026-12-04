@@ -6,6 +6,9 @@ import { NativeLeagueWorkspace } from '@/components/league/native/NativeLeagueWo
 import { NativeLeagueHome } from '@/components/league/native/NativeLeagueHome'
 import { NflRedraftLeagueHomeDashboard } from '@/components/league-home/NflRedraftLeagueHomeDashboard'
 import { DraftTab } from '@/app/league/[leagueId]/tabs/DraftTab'
+import { PredraftDraftHome } from '@/components/league/draft-home/PredraftDraftHome'
+import { FineTuneLeague } from '@/components/league-settings/fine-tune/FineTuneLeague'
+import type { SubPanelContext } from '@/app/league/[leagueId]/components/LeagueSettingsSubPanels'
 import { explainRuleChange } from '@/lib/league-rules-explainer/explain'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
 import type { MatchupCenterPayload, MatchupPlayerSlot } from '@/lib/matchup-center/types'
@@ -16,6 +19,8 @@ export type HarnessScreen = 'home' | 'football-home' | 'draft'
 type Props = { screen: HarnessScreen; sport: string; phase: string; week: number | null; empty: boolean; grades: boolean; commissioner: boolean }
 
 const LEAGUE_ID = 'e2e-redraft-league'
+/** Pre-draft: how many of the 12 seats have a manager (the fine-tune Teams screen never offers fewer). */
+const JOINED = 5
 
 /** HARNESS FIXTURE — invented names and numbers for visual review only; nothing here is real data. */
 const TEAM_NAMES = ['Fourth & Long', 'Waiver Wire Wizards', 'Gridiron Ghosts', 'Bench Mob', 'Late Round Picks', 'Sunday Scaries', 'Taco Tuesday', 'The Replacements', 'Monday Misery', 'Hail Marys', 'Overtime Owls', 'Last Place Legends']
@@ -127,6 +132,24 @@ function installFetchStub(props: Props, sport: string, week: number, teams: User
     if (path === '/api/redraft/roster') return json({ week, roster: { lineupValidation: { issues: [{ code: 'starter_injury_risk', severity: 'warning', playerName: (STARTERS[sport] ?? STARTERS.NFL!)[1]![0] }] } } })
     if (path.includes('/api/waiver-wire/leagues/')) return json({ settings: { nextRunAt: new Date(now + 26 * 3_600_000).toISOString() } })
     if (path.endsWith('/scoring/matchups')) return json(lastWeek(sport, Math.max(1, week - 1)))
+    // "Fine-tune your league" (Simplify Phase 2): the settings it reads, and its saves (accepted, nothing kept).
+    if (path.endsWith('/draft/settings')) {
+      if (method !== 'GET') return json({ ok: true })
+      return json({ config: { draft_type: 'snake', timer_seconds: 90, rounds: 15 }, draftDate: null, computedRounds: 15, hasAfCommissionerSub: false })
+    }
+    if (path.endsWith('/roster-settings')) {
+      const slots = { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, K: 1, DST: 1, BN: 6, IR: 1 }
+      const def = (key: string, label: string, category: string, max: number) => ({ key, label, shortLabel: key, color: '#64748b', category, defaultCount: slots[key as keyof typeof slots], minCount: 0, maxCount: max })
+      return json({
+        sport,
+        isCommissioner: props.commissioner,
+        config: { templateKey: 'standard', slots, isCustom: false },
+        slotDefs: [def('QB', 'Quarterback', 'starter', 3), def('RB', 'Running back', 'starter', 4), def('WR', 'Wide receiver', 'starter', 5), def('TE', 'Tight end', 'starter', 3), def('FLEX', 'Flex', 'starter', 3), def('K', 'Kicker', 'starter', 2), def('DST', 'Defense', 'starter', 2), def('BN', 'Bench', 'bench', 15), def('IR', 'Injured reserve', 'reserve', 5)],
+        templates: [],
+      })
+    }
+    if (path.endsWith('/nfl-scoring')) return json({ config: { presetLabel: 'Half-PPR' } })
+    if (path === `/api/leagues/${LEAGUE_ID}/settings` && method === 'PATCH') return json({ ok: true })
     if (path.endsWith('/draft/session')) return json({ session: { status: props.phase === 'pre_draft' ? 'scheduled' : 'completed' } })
     if (path.endsWith('/draft-grades')) {
       if (!props.grades) return json({ rows: [] })
@@ -151,6 +174,7 @@ export default function RedraftLeagueHarnessClient(props: Props) {
   }
   const initialTab = props.screen === 'home' ? 'native_home' : props.screen === 'football-home' ? 'home' : 'draft'
   const [activeTab, setActiveTab] = useState(initialTab)
+  const [fineTune, setFineTune] = useState(false)
   const draftDate = useRef(new Date(Date.now() + (2 * 86_400 + 4 * 3600 + 12 * 60) * 1000).toISOString()).current
   const league: UserLeague = {
     id: LEAGUE_ID,
@@ -171,6 +195,17 @@ export default function RedraftLeagueHarnessClient(props: Props) {
     settings: { playoff_structure: { playoff_team_count: 6, playoff_start_week: (SEASON[sport] ?? SEASON.NFL!)[1] }, scoring_type: 'points' },
   } as UserLeague
   const [totalWeeks, playoffStart, deadline] = SEASON[sport] ?? SEASON.NFL!
+  // The settings context the league page hands the fine-tune journey, shaped like a League row. Fixture data.
+  const fineTuneCtx = {
+    league: {
+      id: LEAGUE_ID, name: league.name, sport, platform: 'allfantasy', platformLeagueId: LEAGUE_ID, leagueType: 'redraft',
+      timezone: 'America/New_York', leagueSize: 12, waiverType: 'faab', waiverBudget: 100, playoffTeams: 6, playoffStartWeek: playoffStart,
+      settings: league.settings, scoringPresetId: null, userId: 'user-1', invites: [],
+      teams: teams.map((t, i) => ({ ...t, claimedByUserId: i < JOINED ? `user-${i + 1}` : null })),
+    },
+    displayLeague: league, userId: 'user-1', userTeam: null, sleeperLeagueId: null, platformLeagueId: LEAGUE_ID,
+    isCommissioner: props.commissioner, isHeadCommissioner: props.commissioner, sleeperMemberMap: {}, onGoToDraftTab: () => {}, commissionerToolsView: null,
+  } as unknown as SubPanelContext
   const TABS = [
     { id: 'native_home', label: 'League home' }, { id: 'home', label: 'Home' }, { id: 'roster', label: 'My Team' },
     { id: 'matchups', label: 'Matchups' }, { id: 'waivers', label: 'Waivers' }, { id: 'trades', label: 'Trades' },
@@ -180,8 +215,32 @@ export default function RedraftLeagueHarnessClient(props: Props) {
   const body =
     activeTab === 'home' ? (
       <NflRedraftLeagueHomeDashboard league={league} leagueId={LEAGUE_ID} teamSlots={teams} userTeamName={teams[0]!.teamName} isCommissioner={props.commissioner} draftDateIso={league.draftDate ?? null} hasActiveRedraftSeason={!predraft} onOpenSettings={() => {}} onOpenTab={setActiveTab} />
+    ) : activeTab === 'draft' && fineTune ? (
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-5 lg:px-6">
+        <FineTuneLeague ctx={fineTuneCtx} onClose={() => setFineTune(false)} />
+      </div>
+    ) : activeTab === 'draft' && predraft ? (
+      // A league that has not drafted gets the pre-draft Draft home, as on the real page (LeagueShell renderPredraftDraftSetup).
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-5 lg:px-6">
+        <PredraftDraftHome
+          leagueId={LEAGUE_ID}
+          leagueName={league.name}
+          sport={sport}
+          teamCount={12}
+          teams={teams.map((t, i) => ({ id: t.id, teamName: t.teamName, ownerName: t.ownerName, avatarUrl: null, draftPosition: t.draftPosition, filled: i < JOINED }))}
+          draftTypeLabel="Snake"
+          rounds={15}
+          timerSeconds={90}
+          draftDateIso={null}
+          scoringLabel={league.scoring ?? null}
+          inviteUrl={props.commissioner ? 'https://allfantasy.ai/join/7Q2K9X41' : ''}
+          isCommissioner={props.commissioner}
+          onOpenSettings={() => {}}
+          onFineTune={props.commissioner ? () => setFineTune(true) : undefined}
+        />
+      </div>
     ) : activeTab === 'draft' ? (
-      <DraftTab league={league} teams={teams} isOwner={props.commissioner} isCommissioner={props.commissioner} onOpenLeagueSettings={() => {}} />
+      <DraftTab league={league} teams={teams} isOwner={props.commissioner} isCommissioner={props.commissioner} onOpenLeagueSettings={() => {}} onOpenFineTune={() => setFineTune(true)} />
     ) : (
       <NativeLeagueHome league={league} teams={teams} userTeamId={teams[0]!.id} isCommissioner={props.commissioner} draftDateIso={league.draftDate ?? null} snapshot={null} settingsOpen={false} onOpenSettings={() => {}} onSelectTab={setActiveTab} />
     )

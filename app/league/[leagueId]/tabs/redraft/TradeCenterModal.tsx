@@ -181,7 +181,7 @@ export function TradeCenterModal({
   const [mineFaab, setMineFaab] = useState(0)
   const [theirsFaab, setTheirsFaab] = useState(0)
   /*
-   * MULTI-TEAM TRADES: up to two more teams beyond the receiver (four in all). With none chosen,
+   * MULTI-TEAM TRADES: up to three more teams beyond the receiver (five in all, since 2026-12-03). With none chosen,
    * every piece of this modal is the two-team flow it always was — these stay empty and unused.
    */
   const [extraPartnerIds, setExtraPartnerIds] = useState<string[]>([])

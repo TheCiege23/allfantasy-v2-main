@@ -21,12 +21,15 @@ type View = {
   native: boolean
   autopilotEntitled: boolean
   chimmyPersonalities: Array<{ id: string; label: string }>
+  keepsRosters?: boolean
   teams: Array<{ rosterId: string; emptySeat?: boolean; chimmy: Chimmy | null }>
 }
 
 const RANDOM = 'random'
 /** Redraft has one season to win: Chimmy plays for now. */
 const REDRAFT_STYLE = 'win_now'
+/** Dynasty, devy and C2C keep their rosters: Chimmy plays the long game. */
+const KEEPS_ROSTERS_STYLE = 'dynasty_owner'
 
 function useTr() {
   const { language } = useOptionalLanguage()
@@ -126,7 +129,7 @@ export function ChimmySeatCard({ leagueId, rosterId, teamName }: { leagueId: str
             type="button"
             className="af-lsh-btn"
             disabled={busy}
-            onClick={() => void send({ autopilot: REDRAFT_STYLE, personality: choice }, tr('Chimmy is running this team.', 'Chimmy dirige este equipo.'))}
+            onClick={() => void send({ autopilot: view.keepsRosters ? KEEPS_ROSTERS_STYLE : REDRAFT_STYLE, personality: choice }, tr('Chimmy is running this team.', 'Chimmy dirige este equipo.'))}
             data-testid="cmt-chimmy-on"
           >
             {tr('Hand this team to Chimmy', 'Darle este equipo a Chimmy')}

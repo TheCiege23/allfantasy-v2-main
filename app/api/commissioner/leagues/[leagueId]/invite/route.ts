@@ -92,16 +92,17 @@ async function ensureLeagueInvite(
     ? settings.inviteCode.trim()
     : null
   const inviteCode = existingCode ?? generateInviteToken(8)
-  const existingExpiry = normalizeInviteExpiry(settings.inviteExpiresAt)
-  const inviteExpiresAt = existingExpiry ?? getDefaultFantasyInviteExpiry(options?.expiresInDays)
+  // A link has no expiry unless the commissioner chose one (POST with `expiresInDays`); a stamp without
+  // `inviteExpiryChosen` came from an older read of this route and is not enforced, so it is not reported.
+  const inviteExpiresAt = settings.inviteExpiryChosen === true ? normalizeInviteExpiry(settings.inviteExpiresAt) : null
   const joinUrl = buildFantasyInviteLink(inviteCode, baseUrl)
   const inviteLink = joinUrl
 
-  if (!existingCode || !existingExpiry || settings.inviteLink !== inviteLink) {
+  if (!existingCode || settings.inviteLink !== inviteLink) {
     await prisma.league.update({
       where: { id: leagueId },
       data: {
-        settings: { ...settings, inviteCode, inviteLink, inviteExpiresAt },
+        settings: { ...settings, inviteCode, inviteLink },
       },
     })
   }
@@ -187,14 +188,15 @@ export async function POST(req: NextRequest, props: { params: Promise<{ leagueId
   const inviteCode = regenerate
     ? generateInviteToken(8)
     : (typeof settings.inviteCode === 'string' && settings.inviteCode.trim() ? settings.inviteCode.trim() : generateInviteToken(8))
-  const inviteExpiresAt = getDefaultFantasyInviteExpiry(expiresInDays)
+  // No expiry unless one was asked for: a new link that quietly dies in two weeks is a broken invite.
+  const inviteExpiresAt = expiresInDays ? getDefaultFantasyInviteExpiry(expiresInDays) : null
   const joinUrl = buildFantasyInviteLink(inviteCode, getBaseUrl(req))
   const inviteLink = joinUrl
 
   const updated = await prisma.league.update({
     where: { id: params.leagueId },
     data: {
-      settings: { ...settings, inviteCode, inviteLink, inviteExpiresAt },
+      settings: { ...settings, inviteCode, inviteLink, inviteExpiresAt, inviteExpiryChosen: Boolean(expiresInDays) },
     },
     select: { id: true, settings: true },
   })

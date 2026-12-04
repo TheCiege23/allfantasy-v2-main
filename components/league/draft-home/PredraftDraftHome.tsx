@@ -3,15 +3,18 @@
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
-import { CalendarClock, Check, Copy, LayoutGrid, Mail, MessageSquare, Plus, QrCode, Settings2, Share2, Timer, Trophy, UserRound, Users, X } from 'lucide-react'
+import { CalendarClock, Check, Copy, LayoutGrid, Mail, MessageSquare, Plus, Settings2, Share2, Timer, Trophy, UserRound, Users, X } from 'lucide-react'
 import { copyInviteText } from '@/components/league/invite/LeagueInviteShare'
 import { inviteShareMessage, smsInviteHref, whatsAppInviteHref } from '@/lib/league/league-invite-link'
 import { LeagueInviteCard } from '@/components/invite/LeagueInviteCard'
+import { useMyReferralLink } from '@/lib/referral/myReferralLink'
+import { referralCodeOf, withReferralCode } from '@/lib/referral/referralShareLink'
 import type { InviteLeagueCard as InviteLeagueCardData } from '@/lib/league-join/inviteLeagueCard'
 import { formatRosterSummary } from '@/lib/league-settings-home/buildLeagueSettingsHome'
 import { usePaidTeamIds } from '@/components/league/dues/PaidBadge'
 import { buildGeneralGroups, buildWaiverGroups, groupScoringRules, resolveHubKind, type HubScoringCategory, type HubSettingsPayload } from '@/lib/league-settings-hub/hubModel'
 import { fitPlayoffFormatToLeague, readPlayoffFormat } from '@/lib/league/native/nativeScreenModels'
+import { FineTuneDoor } from '@/components/league-settings/fine-tune/FineTuneDoor'
 
 /**
  * THE pre-draft Draft tab, for every league that drafts on AllFantasy: every sport, team count and
@@ -56,6 +59,8 @@ export type PredraftDraftHomeProps = {
   inviteUrl: string
   isCommissioner: boolean
   onOpenSettings: (panel: string | null) => void
+  /** Commissioner, before the draft: opens "Fine-tune your league" (components/league-settings/fine-tune). Absent = no door. */
+  onFineTune?: () => void
   /** Format-specific links (Zombie rules, chat) under the draftboard. */
   extra?: React.ReactNode
 }
@@ -82,7 +87,6 @@ const editLink = 'min-h-11 touch-manipulation px-1 text-sm font-bold text-[#ff8f
 function InviteBlock({ url, leagueName, filled, total, sport, card }: { url: string; leagueName: string; filled: number; total: number; sport: string; card: InviteLeagueCardData }) {
   const [canShare, setCanShare] = useState(false)
   const [copied, setCopied] = useState<'idle' | 'copied' | 'failed'>('idle')
-  const [showQr, setShowQr] = useState(false)
   const timer = useRef<number | null>(null)
   useEffect(() => {
     setCanShare(typeof navigator !== 'undefined' && typeof navigator.share === 'function')
@@ -145,38 +149,10 @@ function InviteBlock({ url, leagueName, filled, total, sport, card }: { url: str
             <span className="min-w-0 flex-1 truncate font-mono text-[13px] text-white/80">{display}</span>
             {copied === 'copied' ? <Check className="h-4 w-4 shrink-0 text-emerald-300" aria-hidden /> : <Copy className="h-4 w-4 shrink-0 text-white/60" aria-hidden />}
           </button>
-          {canShare ? (
-            <button
-              type="button"
-              onClick={() => void systemShare()}
-              className="grid h-11 w-11 shrink-0 touch-manipulation place-items-center rounded-full bg-[#ff3d81]/15 text-[#ffb8d1]"
-              aria-label="Share invite link"
-              data-testid="predraft-invite-share"
-            >
-              <Share2 className="h-5 w-5" aria-hidden />
-            </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => setShowQr((v) => !v)}
-            aria-expanded={showQr}
-            className="grid h-11 w-11 shrink-0 touch-manipulation place-items-center rounded-full bg-[#ff3d81]/15 text-[#ffb8d1]"
-            aria-label={showQr ? 'Hide QR code' : 'Show QR code'}
-            data-testid="predraft-invite-qr-toggle"
-          >
-            <QrCode className="h-5 w-5" aria-hidden />
-          </button>
         </div>
         <p aria-live="polite" className="min-h-0 text-xs text-white/55 empty:hidden" data-testid="predraft-invite-status">
           {copied === 'copied' ? 'Invite link copied.' : copied === 'failed' ? 'Couldn’t copy. Press and hold the link to copy it.' : ''}
         </p>
-        {showQr ? (
-          <div className="flex justify-center" data-testid="predraft-invite-qr">
-            <div className="rounded-xl bg-[#ffffff] p-3">
-              <QRCodeSVG value={url} size={160} level="M" aria-label="QR code for the invite link" />
-            </div>
-          </div>
-        ) : null}
       </div>
       {sheetOpen ? (
         <InviteSheet
@@ -433,6 +409,9 @@ export function PredraftDraftHome(props: PredraftDraftHomeProps) {
   const { leagueId, leagueName, sport, teamCount, teams, isCommissioner, onOpenSettings } = props
   const filled = teams.filter((t) => t.filled).length
   const openSeats = Math.max(0, teamCount - filled)
+  // The inviter's referral code rides on the link, so a friend who signs up through it is credited
+  // (as the league home's invite panel already did). Unchanged for a manager with no code.
+  const inviteUrl = withReferralCode(props.inviteUrl, referralCodeOf(useMyReferralLink(Boolean(props.inviteUrl))))
   const date = draftDateLabel(props.draftDateIso)
   const mockHref = `/mock-draft?leagueId=${encodeURIComponent(leagueId)}&sport=${encodeURIComponent(String(sport).toLowerCase())}`
 
@@ -474,11 +453,11 @@ export function PredraftDraftHome(props: PredraftDraftHomeProps) {
      * one column. Tablet (md): one wider column, facts on one row, teams in two columns. PC (lg): two columns,
      * draft and teams beside the league and scoring settings, up to a comfortable reading width.
      */
-    <div className="mx-auto w-full max-w-2xl pb-8 md:max-w-4xl lg:grid lg:max-w-[1400px] lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-start lg:gap-8 xl:gap-10" data-testid="predraft-draft-home">
+    <div className="af-predraft mx-auto w-full max-w-2xl pb-8 md:max-w-4xl lg:grid lg:max-w-[1400px] lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-start lg:gap-8 xl:gap-10" data-testid="predraft-draft-home">
       <div className="min-w-0 space-y-7" data-testid="predraft-col-draft">
       {props.inviteUrl && openSeats > 0 ? (
         <InviteBlock
-          url={props.inviteUrl}
+          url={inviteUrl}
           leagueName={leagueName}
           filled={filled}
           total={teamCount}
@@ -495,8 +474,17 @@ export function PredraftDraftHome(props: PredraftDraftHomeProps) {
         />
       ) : null}
 
-      <section aria-label="Draft" data-testid="predraft-draft-facts">
-        <div className={`${card} grid grid-cols-2 gap-x-3 gap-y-4 p-4 md:grid-cols-4 lg:grid-cols-2 min-[1700px]:grid-cols-4`}>
+      {/* The door to customizing (owner, 2026-12-03, artifacts/simplify-phase2): a new league starts on defaults. */}
+      {isCommissioner && props.onFineTune ? <FineTuneDoor onOpen={props.onFineTune} /> : null}
+
+      {/*
+        Two columns, four once the COLUMN is wide enough (`.af-predraft-facts` in league-workspace.css).
+        It used to switch on the screen width (md:grid-cols-4), and on an iPad in portrait the page
+        column is ~470px beside the nav, so "90 sec per pick", "15 rounds" and "12 teams" were cut to
+        "90 sec…", "15 rou…", "12 tea…" (2026-12-04 device pass, 744 and 820px).
+      */}
+      <section aria-label="Draft" data-testid="predraft-draft-facts" className="af-predraft-facts">
+        <div className={`${card} grid grid-cols-2 gap-x-3 gap-y-4 p-4`}>
           {facts.map(({ icon: Icon, label }) => (
             <div key={label} className="flex min-w-0 items-center gap-2.5">
               <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/[0.08] text-white/80">
@@ -532,14 +520,19 @@ export function PredraftDraftHome(props: PredraftDraftHomeProps) {
               Set draft time
             </button>
           ) : null}
+          {/*
+            White on #d6105a is 5.2:1 in both modes. On the old #ff3d81 it was 3.4:1 at best, and
+            `.nl-workspace a { color: inherit }` outranks a plain text utility, so the label was really
+            the page's text colour — near-white in dark, navy in light. `!` keeps it white.
+          */}
           <Link
             href={`/league/${leagueId}/draft`}
-            className="flex min-h-14 w-full touch-manipulation items-center justify-center rounded-2xl bg-[#ff3d81] text-sm font-black uppercase tracking-[0.1em] text-[#ffffff] transition active:scale-[0.99]"
+            className="flex min-h-14 w-full touch-manipulation items-center justify-center rounded-2xl bg-[#d6105a] text-sm font-black uppercase tracking-[0.1em] !text-[#ffffff] transition active:scale-[0.99]"
             data-testid="predraft-open-draft-room"
           >
             Enter draft room
           </Link>
-          <Link href={mockHref} className="block py-1 text-center text-sm font-semibold text-white/60 hover:text-white" data-testid="predraft-start-mock-draft">
+          <Link href={mockHref} className="flex min-h-11 touch-manipulation items-center justify-center text-center text-sm font-semibold text-white/60 hover:text-white" data-testid="predraft-start-mock-draft">
             Practice with a mock draft
           </Link>
         </div>

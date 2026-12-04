@@ -69,7 +69,10 @@ export const NFL_ROSTER_TEMPLATES: NflRosterTemplate[] = [
   { key: 'keeper', label: 'Keeper', leagueTypes: ['keeper'], description: 'Extended keeper roster.',
     slots: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, K: 1, DEF: 1, BN: 8, IR: 1 } },
   { key: 'best_ball', label: 'Best Ball', leagueTypes: ['best_ball'], description: 'Deep best ball roster, no K/DEF.',
-    slots: { QB: 1, RB: 2, WR: 3, TE: 1, FLEX: 2, K: 0, DEF: 0, BN: 12 } },
+    // 9 starters + 9 bench = 18 seats, the 18 rounds the best ball contract drafts
+    // (lib/league-concepts/bestBallDefaults.ts). BN was 12: a 21-seat roster drafted in 18 rounds left
+    // three seats nothing could ever fill (best ball has no waivers).
+    slots: { QB: 1, RB: 2, WR: 3, TE: 1, FLEX: 2, K: 0, DEF: 0, BN: 9 } },
   { key: 'superflex', label: 'Superflex', leagueTypes: ['redraft', 'dynasty'], description: 'Superflex variant.',
     slots: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, SUPERFLEX: 1, K: 1, DEF: 1, BN: 8 } },
   { key: 'idp', label: 'IDP', leagueTypes: ['redraft', 'dynasty'], description: 'Individual Defensive Player roster.',

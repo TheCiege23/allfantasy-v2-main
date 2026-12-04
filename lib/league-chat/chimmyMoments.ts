@@ -44,9 +44,11 @@ import {
  *
  * SOMETIMES, NOT CONSTANTLY. At most `CHIMMY_DAILY_CAP` (4) moments per league per US-Eastern day,
  * counted by claiming one of four numbered day slots — also a primary-key insert, so the cap holds
- * under concurrency. Two kinds are EXEMPT and do not use a slot:
+ * under concurrency. Three kinds are EXEMPT and do not use a slot:
  *   - weekly awards: one scheduled post a week that the commissioner already controls with its own
  *     switch;
+ *   - a playoff story: one post per sealed playoff round, and the championship. A league must not lose
+ *     its title story because four trades were carded that day;
  *   - a commissioner notice: the commissioner pressed "Send notice". The cap exists so Chimmy does not
  *     speak up TOO OFTEN ON ITS OWN; a person asking for a post is not that, and refusing them because
  *     Chimmy already carded four trades that day would be the wrong way round. The automatic
@@ -68,7 +70,7 @@ import {
 export const CHIMMY_DAILY_CAP = 4
 
 /** Kinds that neither check nor spend a daily slot. */
-const CAP_EXEMPT_KINDS: ReadonlySet<ChimmyMomentKind> = new Set<ChimmyMomentKind>(['weekly_awards', 'commissioner_notice'])
+const CAP_EXEMPT_KINDS: ReadonlySet<ChimmyMomentKind> = new Set<ChimmyMomentKind>(['weekly_awards', 'playoff_story', 'commissioner_notice'])
 
 const DEDUPE_PREFIX = 'chimmy-moment:v1:'
 const SLOT_PREFIX = 'chimmy-moment-slot:v1:'

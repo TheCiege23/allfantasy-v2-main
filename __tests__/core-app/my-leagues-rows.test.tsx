@@ -1,0 +1,187 @@
+import React from 'react'
+import { render } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+
+/**
+ * /leagues as rows (owner, 2026-12-03 — "the same rows and dots" as the home). Pinned here: the one dot
+ * per league and what each colour means, every league listed with no "+N more", and no grid/list switch.
+ */
+
+vi.mock('next/link', () => ({
+  default: ({ href, children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
+    <a href={String(href)} {...props}>
+      {children}
+    </a>
+  ),
+}))
+
+import { MyLeaguesV4 } from '@/components/core-app/screens/MyLeaguesV4'
+import type { MyLeaguesLeague } from '@/lib/core-app/myLeagues'
+import { leagueDot } from '@/lib/core-app/leagueDot'
+import { leagueTier } from '@/lib/core-app/myLeaguesGuide'
+
+const chip = (label: string, tone: string | null = 'warn') => ({ label, tone })
+
+function league(id: string, over: Partial<MyLeaguesLeague> = {}): MyLeaguesLeague {
+  const base = {
+    id,
+    name: `League ${id}`,
+    platform: 'sleeper',
+    sport: 'NFL',
+    isDynasty: false,
+    isCommissioner: false,
+    reason: null,
+    chips: [],
+    href: `/core?league=${id}`,
+    actionLabel: 'Open league',
+    ...over,
+  } as unknown as MyLeaguesLeague
+  return { ...base, tier: leagueTier(base) }
+}
+
+describe('leagueDot — one colour, one meaning', () => {
+  it('red when a starter is out or a slot is empty (the ranker marks it urgent)', () => {
+    expect(leagueDot(league('a', { priority: 'urgent', reason: '1 STARTER OUT', chips: [chip('1 STARTER OUT', 'bad')] as MyLeaguesLeague['chips'] }))).toBe('red')
+    expect(leagueDot(league('b', { priority: 'urgent', reason: 'EMPTY SLOT' }))).toBe('red')
+  })
+
+  it('cyan while a draft is under way', () => {
+    expect(leagueDot(league('d', { priority: 'draft', reason: 'DRAFTING', chips: [chip('DRAFTING', null)] as MyLeaguesLeague['chips'] }))).toBe('cyan')
+  })
+
+  it('amber for a check: a questionable starter, a lineup we could not verify', () => {
+    expect(leagueDot(league('q', { reason: '1 STARTER FLAGGED', chips: [chip('1 STARTER FLAGGED')] as MyLeaguesLeague['chips'] }))).toBe('amber')
+    expect(leagueDot(league('u', { reason: 'LINEUP NOT VERIFIED', chips: [chip('LINEUP NOT VERIFIED')] as MyLeaguesLeague['chips'] }))).toBe('amber')
+  })
+
+  it('no dot outside "Needs you": a hurt bench player, a draft not started, a quiet league', () => {
+    expect(leagueDot(league('bench', { reason: '3 FLAGGED', chips: [chip('3 FLAGGED')] as MyLeaguesLeague['chips'] }))).toBeNull()
+    expect(leagueDot(league('pre', { reason: 'PRE DRAFT', chips: [chip('PRE DRAFT')] as MyLeaguesLeague['chips'] }))).toBeNull()
+    expect(leagueDot(league('over', { chips: [chip('SEASON OVER', null)] as MyLeaguesLeague['chips'] }))).toBeNull()
+  })
+
+  it('a bad chip is red even without the urgent flag', () => {
+    expect(leagueDot(league('x', { reason: 'BENCHED STARTER', chips: [chip('BENCHED STARTER', 'bad')] as MyLeaguesLeague['chips'] }))).toBe('red')
+  })
+})
+
+function renderList(leagues: MyLeaguesLeague[]) {
+  return render(
+    <MyLeaguesV4
+      leagues={leagues}
+      history={[]}
+      counts={{ live: leagues.length, history: 0, all: leagues.length, needs: 0, playing: 0, quiet: 0, commissioner: 0, drafting: 0, dynasty: 0 }}
+      platforms={['sleeper']}
+      coverage={[]}
+      notice={null}
+      importHref="/import"
+    />,
+  )
+}
+
+describe('<MyLeaguesV4 /> as rows', () => {
+  it('lists every league in a group — the old grid stopped "Needs you" at six behind a "+N more" tile', () => {
+    const many = Array.from({ length: 9 }, (_, i) =>
+      league(`n${i}`, { priority: 'urgent', reason: '1 STARTER OUT', chips: [chip('1 STARTER OUT', 'bad')] as MyLeaguesLeague['chips'] }),
+    )
+    const { container } = renderList(many)
+    expect(container.querySelectorAll('#af-ml-needs .af-mlr')).toHaveLength(9)
+    expect(container.textContent).not.toMatch(/more need you/)
+    expect(container.querySelector('.af-ml-more')).toBeNull()
+  })
+
+  it('draws one dot on each league that needs you, in its colour, and none elsewhere', () => {
+    const { container } = renderList([
+      league('out', { priority: 'urgent', reason: '1 STARTER OUT', chips: [chip('1 STARTER OUT', 'bad')] as MyLeaguesLeague['chips'] }),
+      league('q', { reason: '1 STARTER FLAGGED', chips: [chip('1 STARTER FLAGGED')] as MyLeaguesLeague['chips'] }),
+      league('draft', { priority: 'draft', reason: 'DRAFTING', chips: [chip('DRAFTING', null)] as MyLeaguesLeague['chips'] }),
+      league('bench', { reason: '3 FLAGGED', chips: [chip('3 FLAGGED')] as MyLeaguesLeague['chips'] }),
+    ])
+    const dotOf = (id: string) => container.querySelector(`a[data-league-id="${id}"] [data-testid="ml-league-dot"]`)?.getAttribute('data-dot') ?? null
+    expect(dotOf('out')).toBe('red')
+    expect(dotOf('q')).toBe('amber')
+    expect(dotOf('draft')).toBe('cyan')
+    expect(dotOf('bench')).toBeNull()
+    expect(container.querySelectorAll('[data-testid="ml-league-dot"]')).toHaveLength(3)
+  })
+
+  it('has no grid/list switch any more', () => {
+    const { container } = renderList([league('a')])
+    expect(container.querySelector('.af-ml-view')).toBeNull()
+    expect(container.textContent).not.toMatch(/\bGrid\b/)
+  })
+
+  it('a shared hub row links to the hub and lists its member leagues under it', () => {
+    const { container } = renderList([
+      league('h', {
+        hub: { id: 'hub1', name: 'Peach Bowl', href: '/core/hub/hub1', members: [
+          { id: 'm1', name: 'Peach Bowl NFL', platform: 'sleeper', href: '/core?league=m1' },
+          { id: 'm2', name: 'Peach Bowl CFB', platform: 'fantrax', href: '/core?league=m2' },
+        ] } as unknown as MyLeaguesLeague['hub'],
+      }),
+    ])
+    const row = container.querySelector('a[data-league-id="h"]')!
+    expect(row.getAttribute('href')).toBe('/core/hub/hub1')
+    expect(row.querySelector('.af-ml-card-name')?.textContent).toBe('Peach Bowl')
+    expect(row.textContent).toContain('2 connected leagues · shared hub')
+    expect([...container.querySelectorAll('.af-mlr-hub a')].map((a) => a.getAttribute('href'))).toEqual(['/core?league=m1', '/core?league=m2'])
+  })
+})
+
+describe('<MyLeaguesV4 /> when the read fails', () => {
+  it('says the read failed and offers a retry — never "No leagues yet" or an import prompt', () => {
+    const { container, getByTestId } = render(
+      <MyLeaguesV4
+        leagues={[]}
+        history={[]}
+        counts={{ live: 0, history: 0, all: 0, needs: 0, playing: 0, quiet: 0, commissioner: 0, drafting: 0, dynasty: 0 }}
+        platforms={[]}
+        coverage={[]}
+        notice={null}
+        importHref="/import"
+        readFailed
+      />,
+    )
+    const panel = getByTestId('my-leagues-read-failed')
+    expect(panel.getAttribute('role')).toBe('alert')
+    expect(panel.textContent).toContain("We couldn't load your leagues")
+    expect(panel.querySelector('a')?.getAttribute('href')).toBe('/core/leagues')
+    expect(container.textContent).not.toContain('No leagues yet')
+    expect(container.querySelector('a[href="/import"]')).toBeNull()
+  })
+
+  it('CONTROL: a real empty account still gets the empty state and the import prompt', () => {
+    const { container, queryByTestId } = render(
+      <MyLeaguesV4
+        leagues={[]}
+        history={[]}
+        counts={{ live: 0, history: 0, all: 0, needs: 0, playing: 0, quiet: 0, commissioner: 0, drafting: 0, dynasty: 0 }}
+        platforms={[]}
+        coverage={[]}
+        notice={null}
+        importHref="/import"
+      />,
+    )
+    expect(queryByTestId('my-leagues-read-failed')).toBeNull()
+    expect(container.textContent).toContain('No leagues yet')
+    expect(container.querySelector('a[href="/import"]')).not.toBeNull()
+  })
+})
+
+/*
+ * League health (#4523) was a link-pill on the old card. The row is one link now, so it is a status pill
+ * in the row's reasons, for a league you run, and nothing for one you don't.
+ */
+describe('a league you run shows its health score on its row', () => {
+  it('shows the score and its weekly change', () => {
+    const { container } = renderList([
+      league('run', { isCommissioner: true, health: { score: 72, tone: 'warn', change: -4 } } as Partial<MyLeaguesLeague>),
+      league('play'),
+    ])
+    const pills = container.querySelectorAll('[data-testid="ml-league-health"]')
+    expect(pills).toHaveLength(1)
+    expect(pills[0].textContent).toBe('League health 72 ↓4')
+    expect(pills[0].getAttribute('data-tone')).toBe('warn')
+    expect(pills[0].closest('a')?.getAttribute('data-league-id')).toBe('run')
+  })
+})

@@ -40,6 +40,10 @@ vi.mock('@/lib/draft/startScheduledRedraftDrafts', () => ({
   startScheduledRedraftDrafts: mocks.startScheduledRedraftDrafts,
   startScheduledDynastyDrafts: mocks.startScheduledDynastyDrafts,
 }))
+// Public chopped leagues get their draft times on this tick; isolated here like the other starters.
+vi.mock('@/lib/public-quick-join/publicQuickJoinService', () => ({
+  runPublicQuickJoinTick: vi.fn(async () => ({ scanned: 0, scheduled: 0, extended: 0, errors: [] })),
+}))
 vi.mock('@/lib/draft/mirrorActiveSleeperDrafts', () => ({
   mirrorActiveSleeperDrafts: vi.fn(async () => ({ scanned: 0 })),
 }))

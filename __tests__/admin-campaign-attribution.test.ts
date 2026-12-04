@@ -51,6 +51,7 @@ const TOTALS_ROW = {
   unique_visitors: 40n,
   events: 55n,
   landing_views: 40n,
+  signups_started: 20n,
   signups: 10n,
   activations: 4n,
   linked: 8n,
@@ -145,6 +146,13 @@ describe("admin campaign attribution — data truth", () => {
     // Phase 1B shipped these two, so they must NOT appear as unbuilt any more.
     expect(unbuilt.map((m) => m.key)).not.toContain("landing_viewed")
     expect(unbuilt.map((m) => m.key)).not.toContain("dashboard_activated")
+    // 2026-12-03: the sign-up screen counts itself, so the middle of the front door is measured.
+    expect(unbuilt.map((m) => m.key)).not.toContain("signup_started")
+    const started = result.summary.find((m) => m.key === "signup_started")
+    expect(started?.status).toBe("confirmed")
+    expect(started?.value).toBe(20)
+    expect(result.conversions.landingToSignupStarted).toBe(0.5)
+    expect(result.conversions.signupStartedToCompleted).toBe(0.5)
     // 2026-11-15 shipped the email, import and paid stages: they are measured now, never "not built".
     for (const shipped of ["email_verified", "import_started", "import_completed", "checkout_started", "paid_conversion_confirmed"]) {
       expect(unbuilt.map((m) => m.key)).not.toContain(shipped)

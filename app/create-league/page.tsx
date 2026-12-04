@@ -33,6 +33,8 @@ export default async function CreateLeaguePage(
   const fromDemo = firstStringParam(sp.from) === 'demo'
   // `?type=<format>` from a format demo: open the wizard on that format.
   const requestedFormat = parseRequestedFormat(firstStringParam(sp.type))
+  // `?flow=wizard` opens the full wizard instead of the three questions (power users, deep links, e2e).
+  const startInWizard = firstStringParam(sp.flow) === 'wizard'
   const allowE2EBypass = process.env.NODE_ENV !== 'production' && e2eAuth === '1'
 
   const session = (await getServerSession(authOptions as never)) as {
@@ -69,7 +71,7 @@ export default async function CreateLeaguePage(
       <>
         <div className="bg-[color:var(--surface-app)] text-[color:var(--text-primary)]">
           <section className="mx-auto max-w-7xl px-4 pt-4 sm:px-6 sm:pt-6" aria-label="Template">
-            <div className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card)] p-4 pr-16 sm:p-5 sm:pr-20 lg:pr-5">
+            <div className="rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card)] p-4 sm:p-5">
               <h2 className="text-lg font-black tracking-tight">Starting from “{started.name}”</h2>
               <p className="mt-2 text-sm leading-6 text-[color:var(--text-secondary)]">
                 {started.tags.join(' · ')}. These rules are filled in below; change anything before you create. Your league gets its own name, draft date and invite link.
@@ -92,5 +94,5 @@ export default async function CreateLeaguePage(
   const imports = candidates
     .filter(league => !isNativePlatform(league.platform))
     .map(league => ({ id: league.id, name: league.name ?? '', sport: String(league.sport) }))
-  return <CreateLeaguePageClient userId={userId} importedLeagues={imports} fromDemo={fromDemo} requestedFormat={requestedFormat ?? undefined} />
+  return <CreateLeaguePageClient userId={userId} importedLeagues={imports} fromDemo={fromDemo} requestedFormat={requestedFormat ?? undefined} startInWizard={startInWizard} />
 }

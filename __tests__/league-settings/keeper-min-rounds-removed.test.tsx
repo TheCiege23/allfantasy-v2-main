@@ -30,7 +30,7 @@ describe('keeper settings: no dead "Minimum rounds held" control', () => {
     )
     // Positive control: the keeper section rendered, so an absence below means something.
     expect(screen.getByText('Max years per keeper')).toBeTruthy()
-    expect(screen.getByText('Keeper cost system')).toBeTruthy()
+    expect(screen.getByText('Keeper cost')).toBeTruthy()
 
     expect(screen.queryByText('Minimum rounds held')).toBeNull()
     expect(debouncedSave).not.toHaveBeenCalledWith(expect.objectContaining({ keeperMinRoundsHeld: expect.anything() }))

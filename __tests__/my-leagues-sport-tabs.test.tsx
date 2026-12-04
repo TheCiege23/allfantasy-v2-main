@@ -44,7 +44,7 @@ function renderList(leagues: MyLeaguesLeague[]) {
   )
 }
 
-const cardNames = () => screen.queryAllByRole('heading', { level: 3 }).map((h) => h.textContent)
+const cardNames = () => Array.from(document.querySelectorAll('.af-ml-card-name')).map((h) => h.textContent)
 
 describe('leagueSports helpers', () => {
   it('keeps a league with no sport out of NFL', () => {

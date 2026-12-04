@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   recordSyncJobRun: vi.fn(),
   purgeExpiredCache: vi.fn(),
   refreshPrivateRelayRanges: vi.fn(),
+  pruneOrphanedLeagueSyncStates: vi.fn(),
   runTradeAgentPass: vi.fn(),
 }))
 
@@ -131,6 +132,11 @@ describe('GET /api/cron/reap-sync-runs', () => {
     vi.doMock('@/lib/geo/privateRelayIngest', () => ({ refreshPrivateRelayRanges: mocks.refreshPrivateRelayRanges }))
     mocks.purgeExpiredCache.mockResolvedValue(PURGED)
     mocks.refreshPrivateRelayRanges.mockResolvedValue(RELAY_FRESH)
+    // Sync-state rows of deleted leagues are pruned here too (2026-12-04); mocked so nothing is deleted.
+    vi.doMock('@/lib/import-os/collector/pruneOrphanedSyncStates', () => ({
+      pruneOrphanedLeagueSyncStates: mocks.pruneOrphanedLeagueSyncStates,
+    }))
+    mocks.pruneOrphanedLeagueSyncStates.mockResolvedValue({ ran: true, deleted: 0, cutoff: '2026-11-28T12:00:00.000Z' })
     // The nightly trade agent rides this route; mocked so these tests do not depend on the clock.
     vi.doMock('@/lib/decision-os/trade/tradeAgentPass', () => ({ runTradeAgentPass: mocks.runTradeAgentPass }))
     mocks.runTradeAgentPass.mockResolvedValue({ ran: false, reason: 'outside the nightly window' })
@@ -453,6 +459,20 @@ describe('GET /api/cron/reap-sync-runs', () => {
     expect(res.status).toBe(200)
     const outcome = mocks.recordSyncJobRun.mock.calls[0]![1] as { warnings: string[] }
     expect(outcome.warnings).toEqual(['private relay ranges: db gone'])
+  })
+
+  it('prunes sync-state rows of deleted leagues, and a failed prune is a warning, not a failed reap', async () => {
+    mocks.reapAllAbandonedRuns.mockResolvedValueOnce({ available: true, reaped: 1, cutoff: '2026-09-05T11:30:00.000Z' })
+    mocks.pruneOrphanedLeagueSyncStates.mockResolvedValueOnce({ ran: false, reason: 'db gone' })
+    const { GET } = await import('@/app/api/cron/reap-sync-runs/route')
+
+    const res = await GET(request(CRON_SECRET))
+
+    expect(res.status).toBe(200)
+    expect(mocks.pruneOrphanedLeagueSyncStates).toHaveBeenCalledTimes(1)
+    expect(await res.json()).toMatchObject({ ok: true, reaped: 1, syncStatePrune: { ran: false } })
+    const outcome = mocks.recordSyncJobRun.mock.calls[0]![1] as { warnings: string[] }
+    expect(outcome.warnings).toEqual(['league sync-state prune: db gone'])
   })
 
   it('does not warn when the purge is switched off on purpose', async () => {

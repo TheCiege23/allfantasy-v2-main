@@ -14,6 +14,7 @@ import { ClassGateNotice, isClassGateBlocked, type ClassGateBlocked } from '@/co
 import { SurvivorJoin, type SurvivorJoinPreview } from '@/components/survivor/SurvivorJoin'
 import { ZombieJoin, type ZombieJoinPreview } from '@/components/zombie/ZombieJoin'
 import { SleeperTeamClaim } from '@/components/league-join/SleeperTeamClaim'
+import { ImportedTeamPick } from '@/components/league-join/ImportedTeamPick'
 import { formatGuillotineSeatLine, type GuillotineSeatSummary } from '@/lib/guillotine/lateStartSeatMath'
 import { ApprovedRequestJoin } from './ApprovedRequestJoin'
 
@@ -51,8 +52,35 @@ export default function JoinByCodePage() {
   /** A Sleeper league's member can claim their team here by proving the account, so we stay put. */
   const [sleeperClaim, setSleeperClaim] = useState(false)
   const [classBlocked, setClassBlocked] = useState<ClassGateBlocked | null>(null)
+  /**
+   * The league was brought over from another platform and none of its open teams matched this
+   * person by name, so they are a member with no team yet: they pick theirs here, now.
+   */
+  const [teamPick, setTeamPick] = useState(false)
 
-  const effectiveCode = codeFromUrl || code
+  /*
+   * Only a code in the URL is looked up. The box on the code-entry screen is a draft until Continue,
+   * which goes to /join?code=…: every keystroke used to count as "a code", fetch a preview and
+   * drop the person off the entry screen onto an empty error.
+   */
+  const effectiveCode = codeFromUrl || ''
+
+  /* A different code (or none) is a fresh visit: nothing from the last attempt carries over. */
+  const lastCode = useRef(codeFromUrl)
+  useEffect(() => {
+    if (lastCode.current === codeFromUrl) return
+    lastCode.current = codeFromUrl
+    setStatus('idle')
+    setMessage('')
+    setCode(codeFromUrl ?? '')
+    setPreview(null)
+    setPreviewError(null)
+    setPreviewErrorCode(null)
+    setPassword('')
+    setTeamPick(false)
+    setSleeperClaim(false)
+    setJoinedLeagueId(null)
+  }, [codeFromUrl])
 
   useEffect(() => {
     if (!effectiveCode) return
@@ -71,6 +99,7 @@ export default function JoinByCodePage() {
             survivor: data.survivor ?? null,
             zombie: data.zombie ?? null,
             guillotineSeats: data.guillotineSeats ?? null,
+            card: data.card ?? null,
           })
           setPreviewError(typeof data.error === 'string' ? data.error : null)
           setPreviewErrorCode(typeof data.errorCode === 'string' ? data.errorCode : null)
@@ -83,7 +112,11 @@ export default function JoinByCodePage() {
         }
       })
       .catch(() => {
-        if (!cancelled) setPreview(null)
+        // No answer is not "still loading": this used to leave "Loading…" up for good.
+        if (cancelled) return
+        setPreview(null)
+        setPreviewError("We couldn't check that code. Check your connection and try again.")
+        setPreviewErrorCode('NETWORK')
       })
     return () => { cancelled = true }
   }, [effectiveCode])
@@ -120,6 +153,11 @@ export default function JoinByCodePage() {
               memberOnly: Boolean(data.memberOnly),
               alreadyMember: Boolean(data.alreadyMember),
             })
+            if (data.claimPrompt) {
+              setTeamPick(true)
+              setMessage('You’re in.')
+              return null
+            }
             if (data.memberOnly && data.sleeperClaim) {
               setSleeperClaim(true)
               setMessage(data.alreadyMember ? 'You are already in this league.' : 'You’re in.')
@@ -281,21 +319,21 @@ export default function JoinByCodePage() {
             </h1>
           )}
           <p className="text-sm mb-4" style={{ color: 'var(--muted)' }}>
-            Sign in or create a free account to join the league chat and get each week’s recap.
+            Sign in or create a free account to join.
           </p>
           <div className="grid gap-2">
             <Link
               href={`/signup?callbackUrl=${encodeURIComponent(callbackUrl)}`}
-              className="w-full rounded-lg bg-cyan-600 px-4 py-2 text-center text-sm font-medium text-white hover:bg-cyan-500"
+              className="w-full rounded-lg inline-flex min-h-11 items-center justify-center bg-violet-600 px-4 text-center text-sm font-medium text-white hover:bg-violet-700 active:bg-violet-800"
             >
               Create account &amp; join
             </Link>
             <Link
               href={`/login?callbackUrl=${encodeURIComponent(callbackUrl)}`}
-              className="w-full rounded-lg border px-4 py-2 text-center text-sm font-medium"
+              className="inline-flex min-h-11 w-full items-center justify-center rounded-lg border px-4 text-center text-sm font-medium"
               style={{ borderColor: 'var(--border)', color: 'var(--text)' }}
             >
-              I have an account — sign in
+              Sign in
             </Link>
           </div>
         </div>
@@ -331,7 +369,7 @@ export default function JoinByCodePage() {
             type="button"
             onClick={() => join(codeFromUrl, '')}
             data-testid="league-join-button"
-            className="w-full rounded-lg bg-cyan-600 px-4 py-2 text-sm font-medium text-white hover:bg-cyan-500"
+            className="w-full rounded-lg inline-flex min-h-11 items-center justify-center bg-violet-600 px-4 text-sm font-medium text-white hover:bg-violet-700 active:bg-violet-800"
           >
             Join league
           </button>
@@ -340,49 +378,80 @@ export default function JoinByCodePage() {
     )
   }
 
-  if (!codeFromUrl && !code) {
+  /*
+   * The code box. Shown with no code, and again — with the problem under it — when a code cannot be used,
+   * so a mistyped code is one edit away instead of a dead end with a retry of the same code.
+   */
+  const codeForm = (error: string | null) => {
+    const typed = code.trim()
+    const next = () => {
+      if (typed) window.location.assign(`/join?code=${encodeURIComponent(typed)}`)
+    }
     return (
       <div className="min-h-screen flex items-center justify-center mode-surface mode-readable">
-        <div className="max-w-md mx-auto px-4 w-full">
+        <form
+          className="max-w-md mx-auto px-4 w-full"
+          onSubmit={(e) => {
+            e.preventDefault()
+            next()
+          }}
+        >
           <h1 className="text-xl font-bold mb-2" style={{ color: 'var(--text)' }}>
             Join a league
           </h1>
           <p className="text-sm mb-4" style={{ color: 'var(--muted)' }}>
-            Enter the invite code from your invite link. You can also use a link like /join?code=ABC12345
+            Enter the invite code from your commissioner.
           </p>
           <div className="space-y-2">
+            <label htmlFor="join-code" className="block text-sm font-semibold" style={{ color: 'var(--text)' }}>
+              Invite code
+            </label>
             <input
+              id="join-code"
               type="text"
               value={code}
               onChange={(e) => setCode(e.target.value)}
-              placeholder="Invite code"
-              className="w-full rounded border border-white/20 bg-black/40 px-3 py-2 text-white"
+              placeholder="e.g. AB12CD"
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? 'join-code-error' : undefined}
+              autoCapitalize="characters"
+              autoComplete="off"
+              enterKeyHint="go"
+              className="min-h-11 w-full rounded border border-white/20 bg-black/40 px-3 text-white"
+              data-testid="league-join-code"
             />
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Password (if required)"
-              className="w-full rounded border border-white/20 bg-black/40 px-3 py-2 text-white"
-            />
+            {error ? (
+              <p id="join-code-error" role="alert" className="text-sm" style={{ color: 'var(--color-danger)' }} data-testid="league-join-code-error">
+                {error}
+              </p>
+            ) : null}
             <button
-              type="button"
-              onClick={() => join(code, password)}
-              data-testid="league-join-button"
-              className="w-full rounded-lg bg-cyan-600 px-4 py-2 text-sm font-medium text-white hover:bg-cyan-500"
+              type="submit"
+              disabled={!typed}
+              data-testid="league-join-continue"
+              className="w-full rounded-lg inline-flex min-h-11 items-center justify-center bg-violet-600 px-4 text-sm font-medium text-white hover:bg-violet-700 active:bg-violet-800 disabled:opacity-50"
             >
-              Join
+              Continue
             </button>
           </div>
-          <p className="mt-4 text-xs" style={{ color: 'var(--muted)' }}>
-            <Link href="/creators" className="underline">
-              Browse creator leagues
-            </Link>
-          </p>
-        </div>
+          {error && codeFromUrl ? (
+            // A creator's invite code has no league to preview, so it can still be worth a try as it is.
+            <button
+              type="button"
+              onClick={() => join(codeFromUrl, '')}
+              data-testid="league-join-button"
+              className="mt-4 min-h-11 w-full text-center text-sm underline underline-offset-4"
+              style={{ color: 'var(--muted)' }}
+            >
+              Join with this code anyway
+            </button>
+          ) : null}
+        </form>
       </div>
     )
   }
+
+  if (!codeFromUrl) return codeForm(null)
 
   if (preview?.requiresPassword && status === 'idle') {
     return (
@@ -404,13 +473,13 @@ export default function JoinByCodePage() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="League password"
-            className="w-full rounded border border-white/20 bg-black/40 px-3 py-2 text-white mb-2"
+            className="mb-2 min-h-11 w-full rounded border border-white/20 bg-black/40 px-3 text-white"
           />
           <button
             type="button"
             onClick={() => join(effectiveCode, password)}
             data-testid="league-join-button"
-            className="w-full rounded-lg bg-cyan-600 px-4 py-2 text-sm font-medium text-white hover:bg-cyan-500"
+            className="w-full rounded-lg inline-flex min-h-11 items-center justify-center bg-violet-600 px-4 text-sm font-medium text-white hover:bg-violet-700 active:bg-violet-800"
           >
             Join
           </button>
@@ -454,38 +523,33 @@ export default function JoinByCodePage() {
     )
   }
 
-  if (previewError && !preview && status === 'idle' && codeFromUrl) {
-    return (
-      <div className="min-h-screen flex items-center justify-center mode-surface mode-readable">
-        <div className="max-w-md mx-auto px-4 text-center">
-          <p className="text-sm mb-4" style={{ color: 'var(--destructive)' }}>
-            {previewError}
-          </p>
-          <p className="text-sm mb-2" style={{ color: 'var(--muted)' }}>
-            You can still try joining (e.g. creator league).
-          </p>
-          <button
-            type="button"
-            onClick={() => join(codeFromUrl, '')}
-            data-testid="league-join-button"
-            className="rounded-lg bg-cyan-600 px-4 py-2 text-sm font-medium text-white hover:bg-cyan-500"
-          >
-            Try join
-          </button>
-          <p className="mt-4">
-            <Link href="/creators" className="text-sm underline" style={{ color: 'var(--accent)' }}>
-              Browse creators
-            </Link>
-          </p>
-        </div>
-      </div>
-    )
-  }
+  if (previewError && !preview && status === 'idle' && codeFromUrl) return codeForm(previewError)
 
   if (status === 'joining') {
     return (
       <div className="min-h-screen flex items-center justify-center" style={{ color: 'var(--muted)' }}>
         Joining…
+      </div>
+    )
+  }
+
+  if (status === 'success' && teamPick && joinedLeagueId) {
+    return (
+      <div className="min-h-screen flex items-center justify-center mode-surface mode-readable">
+        <div className="max-w-md mx-auto px-4 w-full py-8" data-testid="league-join-team-pick">
+          <h1 className="text-xl font-bold mb-1" style={{ color: 'var(--text)' }}>
+            Which team is yours?
+          </h1>
+          <p className="text-sm mb-4" style={{ color: 'var(--muted)' }}>
+            {preview?.name ? `You’re in ${preview.name}.` : 'You’re in.'} Pick your team to finish.
+          </p>
+          <ImportedTeamPick
+            leagueId={joinedLeagueId}
+            onDone={() => {
+              window.location.href = joinLandingHref({ leagueId: joinedLeagueId })
+            }}
+          />
+        </div>
       </div>
     )
   }
@@ -502,7 +566,7 @@ export default function JoinByCodePage() {
           </p>
           <Link
             href={joinLandingHref({ leagueId: joinedLeagueId, memberOnly: true })}
-            className="block w-full rounded-lg bg-cyan-600 px-4 py-2 text-center text-sm font-medium text-white hover:bg-cyan-500 mb-4"
+            className="block w-full rounded-lg inline-flex min-h-11 items-center justify-center bg-violet-600 px-4 text-center text-sm font-medium text-white hover:bg-violet-700 active:bg-violet-800 mb-4"
           >
             Open the league chat
           </Link>
@@ -522,20 +586,11 @@ export default function JoinByCodePage() {
           {joinedLeagueId && (
             <Link
               href={`/league/${joinedLeagueId}`}
-              className="inline-block rounded-lg bg-cyan-600 px-4 py-2 text-sm font-medium text-white hover:bg-cyan-500"
+              className="inline-block rounded-lg inline-flex min-h-11 items-center justify-center bg-violet-600 px-4 text-sm font-medium text-white hover:bg-violet-700 active:bg-violet-800"
             >
               Open league
             </Link>
           )}
-          <p className="mt-4">
-            <Link href="/app" className="text-sm underline" style={{ color: 'var(--accent)' }}>
-              Dashboard
-            </Link>
-            {' · '}
-            <Link href="/creators" className="text-sm underline" style={{ color: 'var(--accent)' }}>
-              Creators
-            </Link>
-          </p>
         </div>
       </div>
     )
@@ -550,11 +605,6 @@ export default function JoinByCodePage() {
         <Link href="/join" className="text-sm underline" style={{ color: 'var(--accent)' }}>
           Try another code
         </Link>
-        <p className="mt-4">
-          <Link href="/creators" className="text-sm underline" style={{ color: 'var(--accent)' }}>
-            Browse creators
-          </Link>
-        </p>
       </div>
     </div>
   )

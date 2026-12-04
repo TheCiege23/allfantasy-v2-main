@@ -132,7 +132,6 @@ vi.mock('@/lib/hybrid-valuation', () => {
 })
 
 import { createLeagueTradeGrader, gradeDeal } from '@/lib/decision-os/trade/leagueTradeGrader'
-import { NCAAF_KEEPER_REASON } from '@/lib/decision-os/trade/conceptGradingRegistry'
 import { oneGradeForCompletedTrade } from '@/lib/decision-os/trade/completedTradeGrade'
 import { buildTradeGradeEmail } from '@/lib/trade-intel/tradeGradeEmail'
 import type { GradedTrade } from '@/lib/trade-intel/sleeperTradeGradeService'
@@ -460,16 +459,8 @@ describe('P0 package and team-direction regression through the shared league gra
    * Concept registry fixes (owner-approved, 2026-11-26). Each was a row the registry author flagged:
    * the deal reached a sub-grader whose basis does not fit the concept.
    */
-  it('an NCAAF keeper deal is withheld with its reason and never touches the NFL chart', async () => {
-    h.sport = 'NCAAF'
-    h.leagueType = 'keeper'
-    const grader = (await createLeagueTradeGrader({ leagueId: 'L1', userId: 'u1' }))!
-    const view = await grader.grade({ give: [{ kind: 'player', name: 'Drake London' }], get: [{ kind: 'player', name: 'Puka Nacua' }], viewerSide: false })
-    expect(view).toMatchObject({ graded: false, reason: NCAAF_KEEPER_REASON })
-    expect(h.pricePlayerCalls).toBe(0)
-  })
-
-  it.each(['best_ball', 'guillotine', 'pirate', 'devy', 'c2c'])('an NCAAF %s deal is graded by the college grader, never the NFL chart', async (type) => {
+  // 'keeper' joined this list 2026-12-02: it was withheld outright (`NCAAF_KEEPER_REASON`), the gap the owner asked to close.
+  it.each(['keeper', 'best_ball', 'guillotine', 'pirate', 'devy', 'c2c'])('an NCAAF %s deal is graded by the college grader, never the NFL chart', async (type) => {
     h.sport = 'NCAAF'
     h.leagueType = type
     const grader = (await createLeagueTradeGrader({ leagueId: 'L1', userId: 'u1' }))!

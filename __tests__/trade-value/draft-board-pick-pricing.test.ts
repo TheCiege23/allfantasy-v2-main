@@ -16,6 +16,8 @@ const h = vi.hoisted(() => ({
   prices: new Map<string, number>(),
   chart: [] as Array<{ player: { name: string; position: string; sleeperId?: string }; value: number }>,
   leagueType: 'redraft',
+  season: undefined as number | undefined,
+  status: undefined as string | undefined,
 }))
 
 vi.mock('server-only', () => ({}))
@@ -31,6 +33,8 @@ vi.mock('@/lib/trade-value-console/league-loader', () => ({
     name: 'Board league',
     sport: 'NFL',
     leagueSize: 12,
+    season: h.season,
+    status: h.status,
     isDynasty: h.leagueType === 'dynasty',
     leagueType: h.leagueType,
     scoring: 'ppr',
@@ -85,7 +89,9 @@ import {
   type LiveDraftBoard,
 } from '@/lib/trade-value-console/draftBoardPickPricing'
 import { draftBoardFromPickRows, expectedBoardFromPool } from '@/lib/live-draft-engine/draftBoardProjection'
-import { createLeagueTradeGrader } from '@/lib/decision-os/trade/leagueTradeGrader'
+import { createLeagueTradeGrader, gradeDeal } from '@/lib/decision-os/trade/leagueTradeGrader'
+import { resolveRedraftBoardPicks } from '@/lib/decision-os/trade/redraftPickBoard'
+import { gradeInputsFromNativeItems } from '@/lib/decision-os/trade/tradeGradeInputs'
 import { REDRAFT_PICKS_REASON } from '@/lib/decision-os/trade/leagueAssetRules'
 import { draftPickBoardAsset, isBoardPricedDraft, NOT_A_ROOKIE_DRAFT_REASON } from '@/lib/live-draft-engine/draftPickTradeGrade'
 import { draftPickTradeGraderSource, reviewDraftPickSwap, type DraftPickSwapSession } from '@/lib/live-draft-engine/draftPickTradeCanonicalReview'
@@ -192,6 +198,8 @@ const pick = (overall: number) => draftPickBoardAsset({ season: 2026, round: Mat
 
 beforeEach(() => {
   h.leagueType = 'redraft'
+  h.season = undefined
+  h.status = undefined
   h.prices = new Map(PLAYERS.map((p) => [p.name, p.value]))
   h.chart = PLAYERS.map((p, i) => ({ player: { name: p.name, position: 'WR', sleeperId: String(i + 100) }, value: p.value }))
 })
@@ -236,6 +244,72 @@ describe('the one grader prices a board pick', () => {
     expect(none).toMatchObject({ graded: false, reason: DRAFT_BOARD_UNAVAILABLE_REASON })
   })
 
+  /*
+   * Owner, 2026-12-02: "grade current-year picks in redraft on the trade screens the same way" the draft room
+   * does. The trade screens refused every redraft pick with `REDRAFT_PICKS_REASON`.
+   */
+  describe('a redraft league’s own current-season pick, on a trade screen', () => {
+    const player = { kind: 'player' as const, name: 'Player 20' }
+    // The pick's own line: the totals also carry the roster-spot credit of a pick-for-player deal.
+    const pickValue = (v: { lines: Array<{ side: string; leagueValue: number | null }> }) => v.lines.find((l) => l.side === 'give')!.leagueValue
+    it('with no draft being run it is priced from the league chart at the middle of its round', async () => {
+      h.season = 2026
+      h.status = 'pre_draft'
+      const grader = (await createLeagueTradeGrader({ leagueId: 'L1' }))!
+      const view = graded(await grader.grade({ give: [{ kind: 'pick', year: 2026, round: 1 }], get: [player], viewerSide: false }))
+      // 12 teams: round 1's middle pick is #7, so the chart's players 4..8 (the ±2 window around index 6).
+      expect(pickValue(view)).toBe(meanOf(4, 8))
+      expect(view.basis).toMatch(/this league's chart ranks at that pick/)
+      // An exact slot reads that slot.
+      const exact = graded(await grader.grade({ give: [{ kind: 'pick', year: 2026, round: 1, overall: 4 }], get: [player], viewerSide: false }))
+      expect(pickValue(exact)).toBe(meanOf(1, 5))
+    })
+
+    it('with the draft’s board in hand it is priced from that board, like the draft room', async () => {
+      h.season = 2026
+      const grader = (await createLeagueTradeGrader({ leagueId: 'L1' }))!
+      const view = graded(await grader.grade({ give: [{ kind: 'pick', year: 2026, round: 1, overall: 9 }], get: [player], viewerSide: false, draftBoard: board() }))
+      expect(pickValue(view)).toBe(meanOf(6, 10))
+      expect(view.basis).toMatch(/draft room's ADP expects at that pick/)
+    })
+
+    it('`gradeDeal` resolves a current-draft pick id to its exact slot and that draft’s board', async () => {
+      h.season = 2026
+      const grader = (await createLeagueTradeGrader({ leagueId: 'L1' }))!
+      const book = {
+        sessionId: 's1', season: 2026, draftStatus: 'pre_draft', version: 1, closed: false, closedReason: null,
+        picks: [{ pickId: 'rdp:s1:1:rA', sessionId: 's1', season: 2026, round: 1, slot: 9, overall: 9, originalRosterId: 'rA', originalOwnerName: 'A', ownerRosterId: 'rA', ownerName: 'A' }],
+        ownerByPickId: new Map(), usedPickIds: new Set<string>(), slotOrder: Array.from({ length: 12 }, () => ({})), tradedPicks: [],
+      }
+      const loadBoard = vi.fn(async () => board())
+      const resolveRedraftPicks = (a: Parameters<typeof resolveRedraftBoardPicks>[0]) => resolveRedraftBoardPicks(a, { loadBook: async () => book as never, loadBoard })
+      // What the Trades tab stores for such a pick: its id, and a label.
+      const give = gradeInputsFromNativeItems([{ itemType: 'rookie_pick', itemReference: 'rdp:s1:1:rA', metadata: { label: '2026 Round 1, Pick 9' } }])
+      expect(give.assets).toEqual([{ kind: 'pick', year: 0, round: 1, redraftPickId: 'rdp:s1:1:rA' }])
+      const view = graded(await gradeDeal(grader, { give, get: { assets: [player], unpriceable: [] }, viewerSide: false }, { resolveRedraftPicks }))
+      expect(pickValue(view)).toBe(meanOf(6, 10))
+      expect(loadBoard).toHaveBeenCalledWith({ leagueId: 'L1', sessionId: 's1' })
+      // A pick the book no longer lists has been made: refused in plain words, never priced.
+      const gone = gradeInputsFromNativeItems([{ itemType: 'rookie_pick', itemReference: 'rdp:s1:2:rA', metadata: {} }])
+      expect(await gradeDeal(grader, { give: gone, get: { assets: [player], unpriceable: [] }, viewerSide: false }, { resolveRedraftPicks }))
+        .toMatchObject({ graded: false, reason: expect.stringContaining('has already been made') })
+    })
+
+    it('CONTROL: a later season’s pick, a pick once the season is under way, and a league with no season stay refused', async () => {
+      h.season = 2026
+      const future = await (await createLeagueTradeGrader({ leagueId: 'L1' }))!.grade({ give: [{ kind: 'pick', year: 2027, round: 1 }], get: [player], viewerSide: false })
+      expect(future).toMatchObject({ graded: false, reason: REDRAFT_PICKS_REASON })
+      h.status = 'in_season'
+      const held = await (await createLeagueTradeGrader({ leagueId: 'L1' }))!.grade({ give: [{ kind: 'pick', year: 2026, round: 1 }], get: [player], viewerSide: false })
+      expect(held).toMatchObject({ graded: false, reason: REDRAFT_PICKS_REASON })
+      h.season = undefined
+      h.status = undefined
+      const unknown = await (await createLeagueTradeGrader({ leagueId: 'L1' }))!.grade({ give: [{ kind: 'pick', year: 2026, round: 1 }], get: [player], viewerSide: false })
+      expect(unknown).toMatchObject({ graded: false, reason: REDRAFT_PICKS_REASON })
+    })
+  })
+
+  // No season on file for this league, so nothing says the pick is this season's: still refused.
   it('🛑 unchanged: an ordinary pick in a redraft league is still refused by the pick policy', async () => {
     const grader = (await createLeagueTradeGrader({ leagueId: 'L1' }))!
     const v = await grader.grade({ give: [{ kind: 'pick', year: 2026, round: 1, tier: 'early' }], get: [pick(4)], viewerSide: false, draftBoard: board() })

@@ -1,7 +1,7 @@
 import { attachLeagueHealth, type LeagueHealthChip } from '@/lib/core-app/attachLeagueHealth'
 import 'server-only'
 import { leagueStanding, type LeagueStanding } from '@/lib/core-app/leagueStanding'
-import { leagueTier, type GuideMatchup, type GuideTier } from '@/lib/core-app/myLeaguesGuide'
+import { guideReasonLabel, leagueTier, type GuideMatchup, type GuideTier } from '@/lib/core-app/myLeaguesGuide'
 import { attachLeagueHubs } from './attachLeagueHubs'
 import { attachSurvivorExileLinks } from '@/lib/core-app/attachSurvivorExileLinks'
 import { attachLeagueAudience } from './attachLeagueAudience'
@@ -161,11 +161,7 @@ const tierOf = (l: Dash34League): MyLeaguesTier => leagueTier(l)
  * league ("2 STARTERS OUT", "PRE DRAFT"), not a category name.
  */
 function reasonOf(l: Dash34League): string | null {
-  const chips = l.chips ?? []
-  const flagged = chips.find((c) => c.tone === 'bad') ?? chips.find((c) => c.tone === 'warn')
-  if (flagged) return flagged.label
-  if (chips.some((c) => c.label === 'DRAFTING')) return 'DRAFTING'
-  return null
+  return guideReasonLabel(l.chips)
 }
 
 export async function getMyLeaguesData(userId: string, now: Date = new Date()): Promise<MyLeaguesData> {

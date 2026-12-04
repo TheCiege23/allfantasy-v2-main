@@ -43,6 +43,7 @@ import MiniPlayerImg from '@/components/MiniPlayerImg'
 import { useLiveRailScores } from './useLiveRailScores'
 import type { RailGuillotineLine } from '@/lib/core-app/railGuillotineLine'
 import { saveRailScroll, useRailScrollMemory, type RailLayout } from './useRailScrollMemory'
+import { useTrayDrag } from './useTrayDrag'
 import { useOverlayContainment } from '@/components/core-app/useOverlayContainment'
 import { CoreWelcomeTour } from '@/components/core-app/CoreWelcomeTour'
 import { ScreenGuide } from '@/components/core-app/ScreenGuide'
@@ -56,6 +57,7 @@ import { ScopeResetLink, ScopeSwitcher, type ScopeSwitcherField, type ScopeSwitc
 import { applyLeagueOrder, withoutHidden } from '@/lib/core-app/leaguePreferences'
 import {
   FAVORITES_SECTION,
+  NEEDS_SECTION,
   RAIL_FILTERS,
   RAIL_FILTER_MIN_LEAGUES,
   moveInOrder,
@@ -63,11 +65,13 @@ import {
   passesRailFilter,
   railFilterCounts,
   railSections as arrangeRailSections,
+  swipeLeagueOrder,
   toggleFavorite,
   type RailFilter,
   type RailRowFacts,
 } from '@/lib/core-app/railArrange'
 import type { RailRecord } from '@/lib/core-app/railRecordRank'
+import { parseReason } from '@/lib/core-app/myLeaguesGuide'
 import { unreadBadgeText } from '@/lib/league/leagueRailStatus'
 import type { PlatformLink } from '@/lib/core-app/platformLinks'
 import { isLeagueScreen } from '@/lib/core-app/leagueScreens'
@@ -89,6 +93,7 @@ import { RailRowBody, mergeRailMatchup, railTapTarget, type RailAttention } from
 import { useRailOdds } from '@/components/core-app/useRailOdds'
 import { hideLeagueForAccount, RailLeagueMenu, saveLeaguePreference, useRailDrag, useRailHold } from '@/components/core-app/RailLeagueMenu'
 import { railRowMessages } from '@/lib/core-app/messages/railRow'
+import { railTileFlag } from '@/lib/core-app/railTileFlag'
 import {
   currentRailCareerLines,
   RAIL_CAREER_EVENT,
@@ -455,6 +460,8 @@ type AfCoreShellProps = {
     /** The leagues behind `myTeam` and `trades` — the rail flags each one. */
     lineupLeagueIds?: string[] | null
     offerLeagueIds?: string[]
+    /** Each league's /leagues dot and the chip it leads with — the rail colours by these (urgencyBadges.ts). */
+    leagueMarks?: Record<string, { dot: 'red' | 'amber' | 'cyan'; reason: string | null }> | null
   } | null
   /** Keeps league-scoped nav links pointed at the league in context. */
   selectedLeagueId?: string | null
@@ -1753,15 +1760,45 @@ function AfCoreShell(incoming: AfCoreShellProps) {
    */
   const lineupLeagueKey = (props.urgencyBadges?.lineupLeagueIds ?? []).join('|')
   const offerLeagueKey = (props.urgencyBadges?.offerLeagueIds ?? []).join('|')
-  const railAttention = useMemo(() => {
+  /*
+   * ⚠ AND THE SAME DOTS AS /leagues (audit, 2026-12-03). Lineup and offers alone left a draft under way
+   * and a questionable starter with a dot on /leagues and nothing here — not in "Needs you", not in the
+   * pager's count. `leagueMarks` is leagueDot.ts's own answer per league, computed with the lineup facts.
+   */
+  const leagueMarksKey = JSON.stringify(props.urgencyBadges?.leagueMarks ?? null)
+  const { railAttention, railMarks } = useMemo(() => {
     const byLeague = new Map<string, RailAttention[]>()
     const add = (key: string, kind: RailAttention) => {
       for (const id of key ? key.split('|') : []) byLeague.set(id, [...(byLeague.get(id) ?? []), kind])
     }
     add(lineupLeagueKey, 'lineup')
     add(offerLeagueKey, 'offer')
-    return byLeague
-  }, [lineupLeagueKey, offerLeagueKey])
+    const marks = new Map<string, 'red' | 'amber' | 'cyan'>()
+    const parsed = JSON.parse(leagueMarksKey) as Record<string, { dot: 'red' | 'amber' | 'cyan'; reason: string | null }> | null
+    for (const [id, mark] of Object.entries(parsed ?? {})) {
+      marks.set(id, mark.dot)
+      const kinds = byLeague.get(id) ?? []
+      const reason = parseReason(mark.reason)?.key
+      // A pill only where it can name the thing; "Fix lineup" already says a red lineup's.
+      if (mark.dot === 'cyan') byLeague.set(id, [...kinds, 'drafting'])
+      else if (!kinds.includes('lineup') && (reason === 'startersQuestionable' || reason === 'lineupUnchecked')) byLeague.set(id, [...kinds, 'check'])
+    }
+    return { railAttention: byLeague, railMarks: marks }
+  }, [lineupLeagueKey, offerLeagueKey, leagueMarksKey])
+  /*
+   * The badges stream in after the first paint. Until they land there is no "Needs you" block, so a tray
+   * opened early showed none and then grew one under the finger: it now shows the block's heading with
+   * "Checking…" instead. Capped, so a screen that never publishes badges does not say it forever.
+   */
+  const [needsWaitOver, setNeedsWaitOver] = useState(false)
+  useEffect(() => {
+    if (props.urgencyBadges !== undefined) return
+    const t = window.setTimeout(() => setNeedsWaitOver(true), 20_000)
+    return () => window.clearTimeout(t)
+  }, [props.urgencyBadges])
+  const needsPending = props.urgencyBadges === undefined && !needsWaitOver
+  /* The lineup check failed (null), which an empty "Needs you" would pass off as "nothing to fix". */
+  const needsUnknown = props.urgencyBadges === null || props.urgencyBadges?.lineupLeagueIds === null
   /* The heading names the NFL provider week; a native row runs on its own league's calendar. */
   const liveWeek = Object.values(liveRail.scores).find((s) => !s.native)?.week
   const railWeekLabel = liveWeek ? `Week ${liveWeek}` : props.railWeekLabel
@@ -1783,35 +1820,8 @@ function AfCoreShell(incoming: AfCoreShellProps) {
   /* Where the league list was scrolled to survives the remount a screen change causes. */
   const railScrollRef = useRef<HTMLDivElement>(null)
   const railLayout: RailLayout | null = !layoutKnown ? null : phoneLayout ? 'tray' : railOpen ? 'open' : 'collapsed'
-  useRailScrollMemory(railScrollRef, railLayout, props.selectedLeagueId ?? null)
-
-  /*
-   * The phone tray covers the screen, so it is modal: focus and scrolling stay
-   * inside it and the rest of the shell goes inert.
-   *
-   * 🛑 THIS USED TO BE ITS OWN IMPLEMENTATION, AND IT WAS THE ONE THAT BROKE THE
-   * OTHERS. It inerted every sibling of `.af-rail` — which is `.af-main` (the
-   * player card's mount point) and `CommsDock` (the Comms drawer's). Opening the
-   * tray over an already-open card or drawer left that dialog painted, modal and
-   * completely dead: inert removes hit testing and focusability from the whole
-   * subtree. It also held its own `document.body.style.overflow` value and its
-   * own `document` Escape listener, so it fought the other two overlays for both.
-   *
-   * The shared hook decides inertness from whichever overlay is TOPMOST, by
-   * walking that overlay's ancestor chain — so the tray still inerts the shell
-   * when the tray is on top, and stops doing so the moment a card opens above it.
-   *
-   * The tray no longer needs `keepInteractiveRefs`: its close control used to
-   * be the floating handle, a SIBLING of the tray kept out of the inert sweep.
-   * The handle is gone, and the ✕ header row inside the tray is the way out.
-   */
-  useOverlayContainment({
-    active: mobileRailOpen,
-    containerRef: railRef,
-    onClose: () => setRailChoice('closed'),
-    initialFocusRef: railToggleRef,
-    restoreFallbackRef: railToggleRef,
-  })
+  /* The phone tray opens on its "Needs you" block when there is one (railArrange.ts). */
+  useRailScrollMemory(railScrollRef, railLayout, props.selectedLeagueId ?? null, railLayout === 'tray' && (railAttention.size > 0 || railMarks.size > 0))
 
   // Only the desktop column is a saved preference. A phone overlay must
   // start closed on navigation and when resizing down from desktop.
@@ -1912,8 +1922,23 @@ function AfCoreShell(incoming: AfCoreShellProps) {
    * One section per sport, each headed by its sport, once the account plays two or more. Within a
    * section the rail keeps the account's own order; only the grouping is new.
    */
-  const railSections = useMemo(() => arrangeRailSections(railRows, favoriteSet), [railRows, favoriteSet])
+  /* Every league with something to fix heads the list in its own "Needs you" block (railArrange.ts). */
+  const railNeedsIds = useMemo(() => new Set([...railAttention.keys(), ...railMarks.keys()]), [railAttention, railMarks])
+  const railSections = useMemo(
+    () => arrangeRailSections(railRows, favoriteSet, railNeedsIds),
+    [railRows, favoriteSet, railNeedsIds],
+  )
   const railLabels = useMemo(() => distinctLeagueLabels(railRows.filter((l) => !l.hub)), [railRows])
+  /*
+   * The swipe walks the list the swipe opens (audit, 2026-12-03): "Needs you", favorites, then sport,
+   * with hidden leagues left out. It used to walk the raw `leagues` prop, so "3 / 8" counted leagues the
+   * user had hidden, a left swipe could land on one, and "next" was not the next row they had just seen.
+   * A hub's leagues stay together, in the account's order.
+   */
+  const swipeLeagues = useMemo(
+    () => swipeLeagueOrder(railSections, railLeagues).map((x) => ({ id: x.id, name: x.name, imageUrl: x.imageUrl ?? null, mark: x.mark })),
+    [railSections, railLeagues],
+  )
 
   /* One league's live state and what needs you in it — read by the filter chips and by the row itself. */
   const railRowState = (l: RailLeague) => {
@@ -1925,7 +1950,8 @@ function AfCoreShell(incoming: AfCoreShellProps) {
     /* Scores are moving: a live poll row that is not delayed, on a week that has been played. */
     const isLive = Boolean(live && !delayed && m?.scored)
     const attention = railAttention.get(l.id)
-    return { m, live, delayed, isLive, attention }
+    const mark = railMarks.get(l.id) ?? null
+    return { m, live, delayed, isLive, attention, mark }
   }
 
   /*
@@ -1935,10 +1961,13 @@ function AfCoreShell(incoming: AfCoreShellProps) {
    */
   const [railFilter, setRailFilter] = useState<RailFilter>('all')
   const railFacts = new Map<string, RailRowFacts>()
+  /* Leagues whose scores are behind — said once above the list rather than on every row. */
+  let railDelayedCount = 0
   for (const row of railRows) {
     if (row.hub) continue
     const st = railRowState(row)
-    railFacts.set(row.id, { live: st.isLive, commissioner: Boolean(row.isCommissioner), needs: Boolean(st.attention?.length) })
+    if (st.delayed && !row.syncPaused) railDelayedCount++
+    railFacts.set(row.id, { live: st.isLive, commissioner: Boolean(row.isCommissioner), needs: railNeedsIds.has(row.id) })
   }
   const railCounts = railFilterCounts([...railFacts.values()])
   const showRailFilters = railOpen && railRows.length >= RAIL_FILTER_MIN_LEAGUES
@@ -1981,6 +2010,45 @@ function AfCoreShell(incoming: AfCoreShellProps) {
     if (!next) return
     setOrderOverride(next)
     saveLeaguePreference('order', next, () => router.refresh())
+  })
+  /* The phone list follows the finger in and out (useTrayDrag.ts); not while reordering. */
+  const trayDrag = useTrayDrag(railRef, mobileRailOpen, (open) => setRailChoice(open ? 'open' : 'closed'), mobileRailOpen && !railDrag.reorderMode)
+  /* The tray is open AND chosen: what the modal containment and the list button's aria-expanded follow. */
+  const trayModal = mobileRailOpen && !trayDrag.opening
+
+  /*
+   * The phone tray covers the screen, so it is modal: focus and scrolling stay
+   * inside it and the rest of the shell goes inert.
+   *
+   * 🛑 THIS USED TO BE ITS OWN IMPLEMENTATION, AND IT WAS THE ONE THAT BROKE THE
+   * OTHERS. It inerted every sibling of `.af-rail` — which is `.af-main` (the
+   * player card's mount point) and `CommsDock` (the Comms drawer's). Opening the
+   * tray over an already-open card or drawer left that dialog painted, modal and
+   * completely dead: inert removes hit testing and focusability from the whole
+   * subtree. It also held its own `document.body.style.overflow` value and its
+   * own `document` Escape listener, so it fought the other two overlays for both.
+   *
+   * The shared hook decides inertness from whichever overlay is TOPMOST, by
+   * walking that overlay's ancestor chain — so the tray still inerts the shell
+   * when the tray is on top, and stops doing so the moment a card opens above it.
+   *
+   * ⚠ MODAL ONLY ONCE THE LIST IS CHOSEN (league-list audit item 3, 2026-12-04). A right swipe opens the
+   * tray at the START of the drag so the real list is under the finger, and most of those drags are let
+   * go short and slide back. Keyed on `mobileRailOpen` alone, every one of them inerted the page, locked
+   * scrolling and pulled focus to the ✕ and straight back out. `trayDrag.opening` is true until the drag
+   * commits, and the hook clears it in the same update as the close, so `trayModal` never flickers on.
+   * Opening from a button involves no drag, so it is modal at once, as before.
+   *
+   * The tray no longer needs `keepInteractiveRefs`: its close control used to
+   * be the floating handle, a SIBLING of the tray kept out of the inert sweep.
+   * The handle is gone, and the ✕ header row inside the tray is the way out.
+   */
+  useOverlayContainment({
+    active: trayModal,
+    containerRef: railRef,
+    onClose: () => setRailChoice('closed'),
+    initialFocusRef: railToggleRef,
+    restoreFallbackRef: railToggleRef,
   })
   const pinLeague = (id: string) => {
     const next = toggleFavorite(favoriteIds, id)
@@ -2225,16 +2293,39 @@ function AfCoreShell(incoming: AfCoreShellProps) {
               ))}
             </div>
           ) : null}
+          {railOpen && railDelayedCount > 0 ? (
+            <p className="af-rail-delayed af-rail-delayed-note" role="status" data-testid="rail-delayed-note">
+              {railMsg.delayedNote(railDelayedCount)}
+            </p>
+          ) : null}
+          {railLayout === 'tray' && needsPending && railLeagues.length > 0 && !railSections.some((sec) => sec.key === NEEDS_SECTION) ? (
+            <p className="af-rail-sport af-rail-needs-pending" role="status" data-testid="rail-needs-pending">
+              <span className="af-rail-sport-icon af-rail-needs-icon" aria-hidden />
+              <span className="af-rail-sport-label">{railMsg.needsChecking}</span>
+            </p>
+          ) : null}
+          {railOpen && needsUnknown && railLeagues.length > 0 ? (
+            <p className="af-rail-delayed af-rail-delayed-note" role="status" data-testid="rail-needs-unknown">
+              {railMsg.needsUnknown}
+            </p>
+          ) : null}
           {railSections.map((section) => {
             const sectionKey = section.key ?? 'other'
             const favorites = section.key === FAVORITES_SECTION
+            const needsBlock = section.key === NEEDS_SECTION
+            const sectionName = needsBlock ? railMsg.needsHeading : favorites ? railMsg.favoritesHeading : leagueSportLabel(section.key)
             /* A filter shows every match, folded or not; folding is for browsing the whole list. */
-            const folded = activeRailFilter === 'all' && foldedSports.includes(sectionKey)
+            /*
+             * "Needs you" never folds. It was a fold button like the sports, remembered forever, so one
+             * stray tap hid every league that needs you on this device — and those leagues have left
+             * their sport sections, so folding it left them nowhere (audit, 2026-12-03).
+             */
+            const folded = !needsBlock && activeRailFilter === 'all' && foldedSports.includes(sectionKey)
             const rows = section.rows.filter((r) => passesRailFilter(activeRailFilter, r.hub ? null : railFacts.get(r.id) ?? null))
             if (rows.length === 0) return null
             // Islands joined to their Survivor league in THIS section: favorites or a filter can part a pair.
             const sectionExile = pairedExileIds(rows)
-            const headed = railSections.length > 1 || favorites
+            const headed = railSections.length > 1 || favorites || needsBlock
             return [
             /*
              * The sport heading. Short form ("NFL", "CBB") so it fits the 42px collapsed rail as well
@@ -2245,7 +2336,13 @@ function AfCoreShell(incoming: AfCoreShellProps) {
              * the eye finds where NBA ends and NFL begins (user report, 2026-10-30). The collapsed
              * rail hides both and keeps the short label alone.
              */
-            headed ? (
+            headed && needsBlock ? (
+              <p key={`sport-${sectionKey}`} className="af-rail-sport" title={sectionName} data-testid="rail-sport-heading" data-section={sectionKey}>
+                <span className="af-rail-sport-icon af-rail-needs-icon" aria-hidden />
+                <span className="af-rail-sport-label">{railMsg.needsShort}</span>
+                <span className="af-rail-sport-count af-num" aria-hidden>{rows.length}</span>
+              </p>
+            ) : headed ? (
               /*
                * A button: tapping a sport folds its leagues away and tapping again brings them back
                * (user call, 2026-10-30), remembered on this device.
@@ -2254,26 +2351,28 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                 type="button"
                 key={`sport-${sectionKey}`}
                 className="af-rail-sport"
-                title={favorites ? railMsg.favoritesHeading : leagueSportLabel(section.key)}
+                title={sectionName}
                 aria-expanded={!folded}
-                aria-label={railMsg.sectionToggleAria(favorites ? railMsg.favoritesHeading : leagueSportLabel(section.key), rows.length, folded)}
+                aria-label={railMsg.sectionToggleAria(sectionName, rows.length, folded)}
                 data-testid="rail-sport-heading"
                 data-section={sectionKey}
                 onClick={() => toggleSportFold(sectionKey)}
               >
-                {favorites ? (
+                {needsBlock ? (
+                  <span className="af-rail-sport-icon af-rail-needs-icon" aria-hidden />
+                ) : favorites ? (
                   <span className="af-rail-sport-icon" aria-hidden>★</span>
                 ) : leagueSportIcon(section.key) ? (
                   <span className="af-rail-sport-icon" aria-hidden>{leagueSportIcon(section.key)}</span>
                 ) : null}
-                <span className="af-rail-sport-label">{favorites ? railMsg.favoritesShort : leagueSportLabel(section.key, { short: true })}</span>
+                <span className="af-rail-sport-label">{needsBlock ? railMsg.needsShort : favorites ? railMsg.favoritesShort : leagueSportLabel(section.key, { short: true })}</span>
                 <span className="af-rail-sport-count af-num" aria-hidden>{rows.length}</span>
                 <span className="af-rail-sport-chevron" aria-hidden>{folded ? '▸' : '▾'}</span>
               </button>
             ) : null,
             ...(folded ? [] : rows).map((l) => {
             if (l.hub) return <ConnectedLeagueRailGroup key={l.hub.id} hub={l.hub} selectedLeagueId={props.selectedLeagueId} expanded={railOpen} onNavigate={(href, event) => { saveRailScroll(railScrollRef.current, railLayout); if (railOpen && typeof window !== 'undefined' && window.innerWidth <= 720 && !event.metaKey && !event.ctrlKey) { event.preventDefault(); setRailChoice('closed'); router.push(href) } }} />
-            const { m, live, delayed, isLive, attention } = railRowState(l)
+            const { m, live, delayed, isLive, attention, mark } = railRowState(l)
             const unread = unreadBadgeText(props.railUnread?.[l.id])
             /* A field race's line is its place among the survivors; a W-L record says nothing there. */
             const record = m?.guillotine || m?.standing?.elimination ? null : props.railRecords?.[l.id] ?? null
@@ -2293,7 +2392,10 @@ function AfCoreShell(incoming: AfCoreShellProps) {
             const matchupHref = !isNativePlatform(l.platform) && m && !m.unpaired && !m.guillotine
               ? `/core/matchup?league=${encodeURIComponent(l.id)}`
               : null
-            const alertTone = attention?.includes('lineup') ? 'bad' : attention ? 'warn' : l.hasAlert ? (l.alertTone ?? 'warn') : null
+            // leagueDot.ts's colour (red / cyan / amber) when /leagues has one; a lineup to fix is always red.
+            // The collapsed strip's word comes from the same call, so the word and the dot cannot disagree.
+            const tileFlag = railTileFlag({ attention, mark })
+            const alertTone = tileFlag?.tone ?? (l.hasAlert ? (l.alertTone ?? 'warn') : null)
             const isExile = sectionExile.has(l.id)
             const tile = (
               <Link
@@ -2331,9 +2433,11 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                 data-exile={isExile ? 'true' : undefined}
                 data-score-changed={railSwings[l.id] != null ? 'true' : undefined}
                 aria-current={l.id === props.selectedLeagueId ? 'true' : undefined}
-                title={msg.railRowTitle(railName, l.platform, careerLine)}
-                aria-label={`${msg.railRowAria(railName, l.platform, careerLine)}${attention ? railMsg.attentionAria(attention.includes('lineup'), attention.includes('offer')) : ''}${unread ? railMsg.unreadAria(unread) : ''}`}
+                /* The status in words too: on the collapsed rail the dot's colour was the only cue. */
+                title={`${msg.railRowTitle(railName, l.platform, careerLine)}${attention?.length ? ` — ${railMsg.attentionTitle(attention)}` : mark ? ` — ${railMsg.needsHeading}` : ''}`}
+                aria-label={`${msg.railRowAria(railName, l.platform, careerLine)}${attention ? railMsg.attentionAria(attention) : ''}${unread ? railMsg.unreadAria(unread) : ''}`}
                 data-favorite={favoriteSet.has(l.id) ? 'true' : undefined}
+                data-flag={tileFlag ? tileFlag.kind : undefined}
                 /*
                  * Press and hold (touch) or right-click / the context-menu key (desktop) opens Pin and
                  * Move for this league. A hold that fired swallows the click that follows it, so lifting
@@ -2379,10 +2483,21 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                     </span>
                   ) : null}
                   {alertTone ? (
-                    <span className="af-rail-dot" data-tone={alertTone} />
+                    /* Flagged: the open row's pill says it in words, so the open rail hides this dot (CSS). */
+                    <span className="af-rail-dot" data-tone={alertTone} data-flagged={attention?.length ? 'true' : undefined} />
                   ) : null}
                   {unread ? <span className="af-rail-unread" aria-hidden>{unread}</span> : null}
                 </span>
+                {tileFlag ? (
+                  /*
+                   * The status in a word on the COLLAPSED strip, where the dot's colour was the only cue and the
+                   * tooltip cannot be opened by a finger. Hidden by CSS wherever the row is open (its pill says
+                   * it). aria-hidden: the link's accessible name already carries it (attentionAria).
+                   */
+                  <span className="af-rail-tile-flag" data-tone={tileFlag.tone} aria-hidden>
+                    {railMsg.flagShort(tileFlag.kind)}
+                  </span>
+                ) : null}
 
                 {/*
                   The expanded half. Rendered always and hidden by CSS in the
@@ -2399,6 +2514,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                   isCommissioner={l.isCommissioner}
                   syncPaused={l.syncPaused}
                   delayed={delayed}
+                  delayedShownAbove
                   showScoreStatus={railOpen}
                   swing={railSwings[l.id]}
                   careerLine={careerLine}
@@ -3032,10 +3148,15 @@ function AfCoreShell(incoming: AfCoreShellProps) {
             the league sync too when the shell's own sync age says the leagues are stale.
           */}
           {phoneLayout ? <PullToRefresh syncStale={syncAge.stale && syncEligibleCount !== 0} /> : null}
-          {phoneLayout && props.selectedLeagueId && leagues.length > 1 && LEAGUE_SWIPE_SCREENS.has(active) ? (
+          {phoneLayout && props.selectedLeagueId && swipeLeagues.length > 1 && LEAGUE_SWIPE_SCREENS.has(active) ? (
             <LeagueSwipe
-              leagues={leagues.map((l) => ({ id: l.id, name: l.name, imageUrl: l.imageUrl ?? null, mark: l.mark }))}
+              leagues={swipeLeagues}
+              listOpen={trayModal}
               selectedLeagueId={props.selectedLeagueId}
+              /* Swipe right (or the middle of the pager) opens the full list, "Needs you" on top (owner, 2026-12-03). */
+              onOpenList={() => setRailChoice('open')}
+              listDrag={trayDrag}
+              needsCount={railCounts.needs}
             />
           ) : null}
           {activeLeagueTab && activeLeagueTab.children.length > 1 ? (

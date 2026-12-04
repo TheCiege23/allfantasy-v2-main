@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
+import { chimmyHelperOffResponse } from '@/lib/league/chimmyHelperSwitches'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { getTradeFinder } from '@/lib/trade-intel/tradeFinderService'
@@ -42,6 +43,9 @@ export async function GET(req: NextRequest) {
     select: { id: true, platform: true, platformLeagueId: true },
   })
   if (!league) return NextResponse.json({ error: 'League not found' }, { status: 404 })
+  // The commissioner's trade advice switch (lib/league/chimmyHelperSwitches.ts); membership is proven above.
+  const helperOff = await chimmyHelperOffResponse(league.id, 'trade')
+  if (helperOff) return helperOff
   if (league.platform !== 'sleeper' || !league.platformLeagueId) {
     return NextResponse.json({ supported: false as const, platform: league.platform })
   }

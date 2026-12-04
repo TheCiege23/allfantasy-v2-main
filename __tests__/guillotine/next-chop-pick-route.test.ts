@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
   session: vi.fn(), access: vi.fn(), isG: vi.fn(), config: vi.fn(), summary: vi.fn(), escapes: vi.fn(),
-  week: vi.fn(), roster: vi.fn(), home: vi.fn(), watch: vi.fn(), commish: vi.fn(), load: vi.fn(), save: vi.fn(),
+  week: vi.fn(), roster: vi.fn(), home: vi.fn(), watch: vi.fn(), commish: vi.fn(), load: vi.fn(), save: vi.fn(), saveTop: vi.fn(),
 }))
 
 vi.mock('next-auth', () => ({ getServerSession: h.session }))
@@ -23,7 +23,7 @@ vi.mock('@/lib/commissioner/permissions', () => ({ isCommissioner: h.commish, as
 vi.mock('@/lib/guillotine/guillotineAdvancedSettings', () => ({ readGuillotineAdvanced: vi.fn(async () => null), saveGuillotineAdvanced: vi.fn() }))
 // Last words are read by the summary too (lib/guillotine/lastWordsStore.ts); not what this file tests.
 vi.mock('@/lib/guillotine/lastWordsStore', () => ({ loadLastWordsState: vi.fn(async () => null), saveLastWords: vi.fn(), removeLastWords: vi.fn() }))
-vi.mock('@/lib/guillotine/nextChopPickStore', () => ({ loadNextChopPickState: h.load, saveNextChopPick: h.save }))
+vi.mock('@/lib/guillotine/nextChopPickStore', () => ({ loadNextChopPickState: h.load, saveNextChopPick: h.save, saveTopScorerPick: h.saveTop }))
 
 import { NextRequest } from 'next/server'
 import { GET, POST } from '@/app/api/leagues/[leagueId]/guillotine/summary/route'
@@ -61,6 +61,20 @@ describe('Who’s next — the route', () => {
     expect(res.status).toBe(200)
     expect(h.save).toHaveBeenCalledWith({ leagueId: 'lg1', viewerRosterId: 'r-me', userId: 'u1', week: 6, pickedRosterId: 'c' })
     expect((await res.json()).nextChopPick).toEqual(STATE)
+  })
+
+  it('POST saves a “Top scorer” pick through its own store call, never the chop pick’s (lib/guillotine/pickem.ts)', async () => {
+    h.saveTop.mockResolvedValue({ ok: true, week: 6 })
+    const res = await post({ action: 'top_scorer_pick', week: 6, rosterId: 'd' })
+    expect(res.status).toBe(200)
+    expect(h.saveTop).toHaveBeenCalledWith({ leagueId: 'lg1', viewerRosterId: 'r-me', userId: 'u1', week: 6, pickedRosterId: 'd' })
+    expect(h.save).not.toHaveBeenCalled()
+    expect((await res.json()).nextChopPick).toEqual(STATE)
+    // Its refusals are the chop pick's.
+    h.saveTop.mockResolvedValueOnce({ ok: false, reason: 'closed' })
+    const closed = await post({ action: 'top_scorer_pick', week: 6, rosterId: 'd' })
+    expect(closed.status).toBe(409)
+    expect((await post({ action: 'top_scorer_pick', week: 'six', rosterId: 'd' })).status).toBe(400)
   })
 
   it('a refusal comes back with its reason and status', async () => {

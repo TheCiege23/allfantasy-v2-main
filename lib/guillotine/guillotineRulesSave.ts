@@ -25,6 +25,7 @@ import { FREE_AGENCY_FROM_WEEK_KEY, readFreeAgencyFromWeek } from './freeAgencyF
 import { readGuillotineTrades, syncGuillotineTradeClose, writeGuillotineTradeRules } from './guillotineTrades'
 import { readRedemption, REDEMPTION_KEY } from './redemption'
 import { redemptionLocked } from './reentryDraft'
+import { CHOP_AUCTION_KEY, readChopAuctionRule } from './chopAuction'
 
 /**
  * Read and save the "League rules" page (rules and tiers in ./guillotineRules.ts).
@@ -115,6 +116,7 @@ export async function readGuillotineRules(leagueId: string, userId: string): Pro
       mode: readGuillotineMode(settings),
       byeDay: byeDayEnabled(settings, sport),
       redemption: readRedemption(settings),
+      chopAuction: readChopAuctionRule(settings),
     },
     startWeek: config.eliminationStartWeek,
     seasonWeeks,
@@ -223,6 +225,22 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
       return { ok: false, status: 400, error: `The redemption week must be on or before the last chop week (week ${endWeek}).`, field: 'redemption' }
     }
   }
+  /*
+   * The chop-night auction (./chopAuction.ts): fixed once a chop has happened, like the other chop rules — a season
+   * half auctioned and half claimed on waivers would treat the same release two ways. FAAB leagues only.
+   */
+  if (patch.chopAuction !== undefined && JSON.stringify(patch.chopAuction) !== JSON.stringify(current.rules.chopAuction)) {
+    if (current.endgameLocked) {
+      return { ok: false, status: 409, error: 'The first chop has happened, so the chop-night auction is fixed for this season.', field: 'chopAuction' }
+    }
+    if (patch.chopAuction.enabled) {
+      const { getEffectiveLeagueWaiverSettings } = await import('@/lib/waiver-wire/settings-service')
+      const eff = await getEffectiveLeagueWaiverSettings(leagueId).catch(() => null)
+      if (eff && eff.normalizedWaiverType !== 'faab') {
+        return { ok: false, status: 400, error: 'The chop-night auction is bid in FAAB, so it needs FAAB waivers. Switch the league to FAAB first.', field: 'chopAuction' }
+      }
+    }
+  }
   if (patch.bestBall !== undefined && patch.bestBall !== current.rules.bestBall && current.bestBallLocked) {
     return {
       ok: false,
@@ -274,7 +292,7 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
     }
   }
 
-  const { endgame, aiRecapAuto, faabOnChop, faabOnChopPercent, bestBall, periodWeeks, chopListOrder, freeAgencyFromWeek, tradesAllowed, tradesCloseAtTeamsLeft, chopScoring, byeDay, redemption, mode, ...configPatch } = patch
+  const { endgame, aiRecapAuto, faabOnChop, faabOnChopPercent, bestBall, periodWeeks, chopListOrder, freeAgencyFromWeek, tradesAllowed, tradesCloseAtTeamsLeft, chopScoring, byeDay, redemption, chopAuction, mode, ...configPatch } = patch
   if (Object.keys(configPatch).length > 0) {
     const row = await prisma.guillotineLeagueConfig.findUnique({ where: { leagueId }, select: { id: true } })
     if (row) {
@@ -311,10 +329,11 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
   const faabPercentChanged = faabOnChopPercent !== undefined && faabOnChopPercent !== current.rules.faabOnChopPercent
   const freeAgencyChanged = freeAgencyFromWeek !== undefined && freeAgencyFromWeek !== current.rules.freeAgencyFromWeek
   const redemptionChanged = redemption !== undefined && JSON.stringify(redemption) !== JSON.stringify(current.rules.redemption)
+  const chopAuctionChanged = chopAuction !== undefined && JSON.stringify(chopAuction) !== JSON.stringify(current.rules.chopAuction)
   const tradesChanged =
     (tradesAllowed !== undefined && tradesAllowed !== current.rules.tradesAllowed) ||
     (tradesCloseAtTeamsLeft !== undefined && tradesCloseAtTeamsLeft !== current.rules.tradesCloseAtTeamsLeft)
-  if (endgameChanged || recapChanged || faabChanged || faabPercentChanged || bestBallChanged || periodChanged || listOrderChanged || freeAgencyChanged || tradesChanged || chopScoringChanged || byeDayChanged || redemptionChanged || modeChanged) {
+  if (endgameChanged || recapChanged || faabChanged || faabPercentChanged || bestBallChanged || periodChanged || listOrderChanged || freeAgencyChanged || tradesChanged || chopScoringChanged || byeDayChanged || redemptionChanged || chopAuctionChanged || modeChanged) {
     // League.settings is shared by every settings writer: take the row lock (as chop rules do).
     const conflict = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM leagues WHERE id = ${leagueId} FOR UPDATE`
@@ -358,6 +377,11 @@ export async function saveGuillotineRules(leagueId: string, userId: string, raw:
       if (redemptionChanged && redemption) {
         if (redemption.enabled) settings[REDEMPTION_KEY] = { enabled: true, week: redemption.week, lookbackWeeks: redemption.lookbackWeeks, returningTeams: redemption.returningTeams, pickSeconds: redemption.pickSeconds }
         else delete settings[REDEMPTION_KEY]
+      }
+      // Off is the default: the key is removed rather than stored (./chopAuction.ts).
+      if (chopAuctionChanged && chopAuction) {
+        if (chopAuction.enabled) settings[CHOP_AUCTION_KEY] = { enabled: true, minutesPerPlayer: chopAuction.minutesPerPlayer, startDelayMinutes: chopAuction.startDelayMinutes }
+        else delete settings[CHOP_AUCTION_KEY]
       }
       // Points is the default: the key is removed rather than stored.
       if (chopScoringChanged) {

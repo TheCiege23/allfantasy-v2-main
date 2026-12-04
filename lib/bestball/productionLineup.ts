@@ -156,6 +156,16 @@ function displayToken(token: string): string {
 
 type BestBallLineupPlayer = { playerId: string; position: string | null | undefined; points: number; playerName?: string | null }
 
+const BEST_BALL_EXCLUDED_SLOTS = new Set(['IR', 'RESERVE', 'TAXI', 'DEVY'])
+
+/**
+ * In a best-ball league every active player can score except IR / reserve / taxi / devy. Moved here from
+ * `scoringEngine.ts` (which re-exports it) so a reader that must agree with scoring needs no Prisma.
+ */
+export function isBestBallCandidateSlot(slotType: string | null | undefined): boolean {
+  return !BEST_BALL_EXCLUDED_SLOTS.has(normalizeToken(slotType))
+}
+
 /** Seat a best ball lineup exactly as production does, over slots already resolved for the league. */
 export function computeBestBallLineup(input: {
   slots: readonly LineupSlotSpec[]

@@ -37,6 +37,7 @@ import { planRedraftRosterMoveWrites } from '@/lib/league-runtime/redraftRosterM
 import { guillotineClaimsCutoff } from '@/lib/guillotine/blindWaiverCutoff'
 import { guillotineChopPendingForWaivers } from '@/lib/guillotine/chopBeforeWaivers'
 import { recordChopReleaseClaim } from '@/lib/guillotine/choppedReleases'
+import { CHOP_AUCTION_WAIVER_MESSAGE, loadChopAuctionHeldPlayerIds } from '@/lib/guillotine/chopAuctionHold'
 import { loadWaiverRunPhaseGate } from './season-phase-gate'
 import { DROPPER_RECLAIM_MESSAGE, droppedPlayerHoldPolicy, loadDroppedPlayerHolds, maxHoldHours, type DroppedPlayerHold } from './dropped-player-waivers'
 import { copyGenericFaabToRedraft } from '@/lib/league/faabMirror'
@@ -342,6 +343,18 @@ async function processWaiverClaimsForLeagueLocked(
       return []
     }
   }
+  // A Guilly chop-night auction's players (lib/guillotine/chopAuctionHold.ts): a claim on one FAILS with the reason
+  // below, so the auction and the waiver run can never both award him. Unreadable while the league has the auction on:
+  // nothing is settled this run (every claim stays pending), as with an unreadable drop hold above.
+  let auctionHeld: Set<string> = new Set()
+  if (league.guillotineMode) {
+    try {
+      auctionHeld = await loadChopAuctionHeldPlayerIds(leagueId, league.settings, { now: runAt })
+    } catch (err) {
+      console.warn('[waiver-wire] chop auction hold unreadable; waiver run deferred', { leagueId, err })
+      return []
+    }
+  }
   const ordered = orderedAll.filter((c) => {
     const hold = dropHolds.get(String(c.addPlayerId))
     return !(hold && hold.until > runAt && hold.droppedByRosterId !== c.rosterId)
@@ -519,6 +532,11 @@ async function processWaiverClaimsForLeagueLocked(
 
     if (dropHolds.get(String(addId))?.droppedByRosterId === claim.rosterId) {
       await pushFail(DROPPER_RECLAIM_MESSAGE)
+      continue
+    }
+
+    if (auctionHeld.has(String(addId))) {
+      await pushFail(CHOP_AUCTION_WAIVER_MESSAGE)
       continue
     }
 

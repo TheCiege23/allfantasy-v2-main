@@ -181,8 +181,10 @@ describe('the Ghost league', () => {
     db.events.push({ leagueId: 'L1', eventType: 'next_chop_pick', metadata: { season: 2026, week: 4, pickerRosterId: 'a', pickedRosterId: 'b' }, createdAt: new Date('2026-10-20') })
     const mine = await loadNextChopPickState('L1', 'a')
     expect(mine!.ghost).toEqual({
-      rows: [{ rosterId: 'a', name: 'Team A', correct: 1, settled: 1, rank: 1, streak: 1, bestStreak: 1, isMe: true }],
-      me: { rank: 1, of: 1, streak: 1, bestStreak: 1 },
+      // Pick'em (lib/guillotine/pickem.ts): season points are chop calls plus top-scorer calls; one point leads, so
+      // it carries the Sharpshooter badge.
+      rows: [{ rosterId: 'a', name: 'Team A', correct: 1, settled: 1, topCorrect: 0, topSettled: 0, points: 1, rank: 1, streak: 1, bestStreak: 1, badges: ['sharpshooter'], isMe: true }],
+      me: { rank: 1, of: 1, streak: 1, bestStreak: 1, points: 1, badges: ['sharpshooter'] },
     })
     const survivor = await loadNextChopPickState('L1', 'c')
     expect(survivor!.ghost.me).toBeNull()
@@ -204,8 +206,9 @@ describe('the Ghost league', () => {
 
   it('the card shows ranks, calls and streaks; a chopped viewer sees their own rank', () => {
     render(<GuillotineGhostLeague state={ghostState({ canPick: true })} />)
-    expect(screen.getByTestId('guillotine-ghost-row-a').textContent).toBe('1Team A3 of 42')
-    expect(screen.getByTestId('guillotine-ghost-row-b').textContent).toBe('2You · Team B1 of 2—')
+    // Rank, name, chop calls, season points (an older payload without `points` shows the chop calls), streak.
+    expect(screen.getByTestId('guillotine-ghost-row-a').textContent).toBe('1Team A3 of 432')
+    expect(screen.getByTestId('guillotine-ghost-row-b').textContent).toBe('2You · Team B1 of 21—')
     expect(screen.getByTestId('guillotine-ghost-me').textContent).toBe('You are #2 of 2 · best 1')
   })
 

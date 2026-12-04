@@ -1,4 +1,4 @@
-import type { GradeInputs } from '@/lib/decision-os/trade/tradeGradeInputs'
+import { REDRAFT_PICK, type GradeInputs } from '@/lib/decision-os/trade/tradeGradeInputs'
 import type { TradeGradeView } from '@/lib/decision-os/trade/tradeGrade'
 import type { SuggestionGrade } from '@/lib/trade-intel/partnerRanking'
 import type { SuggestedTradeAsset, SuggestedTradePackage } from './proposalSuggestions'
@@ -16,7 +16,7 @@ import type { SuggestedTradeAsset, SuggestedTradePackage } from './proposalSugge
 
 export type ComposerAsset =
   | { kind: 'player'; id: string; name: string }
-  | { kind: 'pick'; season: number | null; round: number | null; label: string }
+  | { kind: 'pick'; season: number | null; round: number | null; label: string; /** The picker's pick id; a redraft pick's (`rdp:`) is how its slot is found. */ id?: string }
   | { kind: 'faab'; amount: number }
 
 /** One side as grader input. A pick with no season or round is NAMED as unpriceable, never priced as zero. */
@@ -26,6 +26,9 @@ export function composerGradeInputs(assets: ReadonlyArray<ComposerAsset>): Grade
     if (a.kind === 'player') out.assets.push({ kind: 'player', playerId: a.id, name: a.name })
     else if (a.kind === 'faab') {
       if (a.amount > 0) out.assets.push({ kind: 'faab', amount: a.amount })
+    } else if (a.id && REDRAFT_PICK.test(a.id)) {
+      // A redraft league's current-draft pick: `gradeDeal` reads its slot, season and board from the id.
+      out.assets.push({ kind: 'pick', year: a.season ?? 0, round: a.round ?? Number(REDRAFT_PICK.exec(a.id)![1]), label: a.label, redraftPickId: a.id })
     } else if (a.season != null && a.round != null) out.assets.push({ kind: 'pick', year: a.season, round: a.round, label: a.label })
     else out.unpriceable.push(a.label)
   }
@@ -41,7 +44,7 @@ export function composerAssetsFromPackage(
     if (a.kind === 'player') return { kind: 'player', id: a.id, name: a.name }
     if (a.kind === 'faab') return { kind: 'faab', amount: a.amount ?? 0 }
     const pick = picks.get(a.id)
-    return { kind: 'pick', season: pick?.season ?? null, round: pick?.round ?? null, label: pick?.label ?? a.name }
+    return { kind: 'pick', season: pick?.season ?? null, round: pick?.round ?? null, label: pick?.label ?? a.name, id: a.id }
   })
 }
 

@@ -87,7 +87,11 @@ export default async function ImportPage(
   const requestedIsAvailable =
     requestedProvider != null &&
     IMPORT_PROVIDER_UI_OPTIONS.some((p) => p.provider === requestedProvider && p.available);
-  const defaultProvider = requestedIsAvailable ? requestedProvider : "sleeper";
+  /*
+   * Undefined when no usable `?provider=` came in. ImportV4 still falls back to Sleeper, but it
+   * also reads "no provider named" as "ask which platform first" (Phase 4's first screen).
+   */
+  const defaultProvider = requestedIsAvailable && requestedProvider ? requestedProvider : undefined;
   const initialSleeperUsername = pickQuery(sp, "username");
   const initialLeagueSourceId =
     pickQuery(sp, "leagueId") || pickQuery(sp, "sourceId");

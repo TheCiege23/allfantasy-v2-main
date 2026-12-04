@@ -368,7 +368,7 @@ describe('processExpiredDraftPicks — auctions', () => {
     hm.auctionTick.mockResolvedValue({ changed: true, actions: [{ type: 'auto_resolve', sold: true, winnerRosterId: 'r2', amount: 14 }] })
     const { processExpiredDraftPicks } = await import('@/lib/live-draft-engine/expired-picks/processExpiredDraftPicks')
     const summary = await processExpiredDraftPicks({ now, maxLeagues: 10 })
-    expect(hm.auctionTick).toHaveBeenCalledWith('league-a')
+    expect(hm.auctionTick).toHaveBeenCalledWith('league-a', { settleChimmyBids: true })
     expect(summary).toMatchObject({ scanned: 1, processed: 1, skipped: 0 })
     expect(summary.details[0]).toEqual({ leagueId: 'league-a', outcome: 'processed_auction', actions: ['auto_resolve'] })
     expect(hm.invalidateLeagueDraftCaches).toHaveBeenCalledWith('league-a')

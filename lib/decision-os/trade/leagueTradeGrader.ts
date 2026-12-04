@@ -41,7 +41,7 @@ import { createFootballCampusDraftGrader } from './footballCampusDraftGrade'
 import { createGuillotineGrader } from './guillotineGrader'
 import { createZombieGrader } from './zombieGrader'
 import { createLeagueAssetPolicy } from './leagueAssetPolicy'
-import { DEVY_BASIS_NOTE } from './leagueAssetRules'
+import { chartRankedDraftBoard, DEVY_BASIS_NOTE, devyFloorNote, KEEPER_PICK_SEASON_SHARE, redraftSeasonPickOverall } from './leagueAssetRules'
 import { belowChartFloorNote } from '@/lib/trade-value/belowChartFloor'
 import { projectedPicksNote } from '@/lib/trade-value/pickSlotProjection'
 import { isPirateLeague } from '@/lib/trade-intel/pirateSteal'
@@ -56,6 +56,7 @@ import { lineupProfileFromSettings } from '@/lib/league/lineupProfile'
 import { resolveConceptGrading } from './conceptGradingRegistry'
 import {
   DRAFT_BOARD_UNAVAILABLE_REASON,
+  DRAFT_BOARD_WINDOW_HALF_WIDTH,
   draftBoardBasisNote,
   priceDraftBoardPicks,
   type LiveDraftBoard,
@@ -620,6 +621,29 @@ export async function createLeagueTradeGrader(args: {
         case 'market_chart':
           break
       }
+      /*
+       * A redraft league's own current-season pick is a board pick too (`redraftSeasonPickOverall`, 2026-12-02):
+       * priced from the board at its slot, exactly as the draft room prices it. Today's grade only: a dated grade
+       * has no board from that day.
+       */
+      const seasonPick = (a: TradeAssetInput): TradeAssetInput => {
+        if (!useMarket || a.kind !== 'pick') return a
+        const overall = redraftSeasonPickOverall({
+          pick: a, sport, leagueType: leagueType.type, leagueSeason: leagueRow.season ?? null, leagueStatus: leagueRow.status ?? null,
+          teams: chart.leagueSize ?? leagueRow.leagueSize ?? null,
+          chartIsDynasty: chart.chartIsDynasty,
+        })
+        return overall == null ? a : { ...a, liveBoardOverall: overall }
+      }
+      // A live-draft pick handed in WITHOUT its board stays unpriced, as before: only a deal whose board picks
+      // are all this season's redraft picks falls back to the league chart's own rank (`chartRankedDraftBoard`).
+      const liveDraftPicks = [...give, ...get].some(isBoardPick)
+      give = give.map(seasonPick)
+      get = get.map(seasonPick)
+      const seasonPicks = [...give, ...get].filter(isBoardPick)
+      if (!draftBoard && !liveDraftPicks && seasonPicks.length > 0) {
+        draftBoard = chartRankedDraftBoard(Math.max(...seasonPicks.map((a) => a.liveBoardOverall)) + DRAFT_BOARD_WINDOW_HALF_WIDTH)
+      }
       // A board pick is this draft's own slot, not a future-season pick: the pick policy is not asked about it.
       const pickWhy = assets.pickRefusal([...give, ...get].filter((a) => !isBoardPick(a)))
       if (pickWhy) return { graded: false, reason: pickWhy, basis: null }
@@ -680,11 +704,15 @@ export async function createLeagueTradeGrader(args: {
           const q = quotes.get(p.liveBoardOverall)
           if (!q || q.value == null) return { graded: false, reason: q && 'reason' in q ? q.reason : DRAFT_BOARD_UNAVAILABLE_REASON, basis: null }
         }
+        // A keeper league's LATER draft (`redraftSeasonPickOverall`): the same slot, one discount a season.
+        const seasonsAhead = (pick: PickInput) =>
+          leagueRow.season != null && Number.isFinite(leagueRow.season) ? Math.max(0, pick.year - leagueRow.season) : 0
         draftBoardQuote = (pick) => {
           const q = pick.liveBoardOverall != null ? quotes.get(pick.liveBoardOverall) : null
-          return q && q.value != null ? { value: q.value, source: q.source } : null
+          return q && q.value != null ? { value: Math.round(q.value * KEEPER_PICK_SEASON_SHARE ** seasonsAhead(pick)), source: q.source } : null
         }
-        boardNote = draftBoardBasisNote(order, { chartTail, marketMovedPlayers: moved.size })
+        boardNote = draftBoardBasisNote(order, { chartTail, marketMovedPlayers: moved.size }) +
+          (boardPicks.some((p) => seasonsAhead(p) > 0) ? ` A later draft’s pick counts at ${Math.round(KEEPER_PICK_SEASON_SHARE * 100)}% a season.` : '')
       }
       const opts = { ...baseOpts, ...(draftBoardQuote ? { draftBoardQuote } : {}) }
       let [g, t] = await Promise.all([resolveAssets(give, opts), resolveAssets(get, opts)])
@@ -744,6 +772,7 @@ export async function createLeagueTradeGrader(args: {
         learnedPicks: marketOverlay?.learnedPicks ?? null,
         basisNotes: [
           ...(gd.devyPriced + td.devyPriced > 0 ? [DEVY_BASIS_NOTE] : []),
+          ...((gd.floored ?? []).length + (td.floored ?? []).length > 0 ? [devyFloorNote([...(gd.floored ?? []), ...(td.floored ?? [])])] : []),
           ...(floorNote ? [floorNote] : []),
           ...(pickNote ? [pickNote] : []),
           ...(boardNote ? [boardNote] : []),
@@ -849,24 +878,48 @@ export async function gradeDeal(
      */
     giveDrops?: GradeInputs
   },
+  /** Injected in tests; defaults to the DB-backed resolver (`./redraftPickBoard.ts`). */
+  deps: { resolveRedraftPicks?: RedraftPickResolver } = {},
 ): Promise<TradeGradeView> {
   if (!grader) return { graded: false, reason: 'This league’s values could not be loaded just now.', basis: null }
   if (args.giveDrops && (args.giveDrops.assets.length || args.giveDrops.unpriceable.length)) {
     const { giveDrops, ...rest } = args
-    return gradeDeal(grader, { ...rest, give: withDrops(args.give, giveDrops) })
+    return gradeDeal(grader, { ...rest, give: withDrops(args.give, giveDrops) }, deps)
   }
   const why = unpriceableReason(args.give, args.get)
   if (why) {
     const valuationGap = args.give.valuationGap ?? args.get.valuationGap
     return { graded: false, reason: why, basis: null, ...(valuationGap ? { valuationGap } : {}) }
   }
+  /*
+   * A redraft league's current-draft pick (`rdp:` id, 2026-12-02): its exact slot and the draft's own board,
+   * so a trade screen grades it as the draft room does. Read only for a deal that carries one.
+   */
+  let { assets: give } = args.give
+  let { assets: get } = args.get
+  let draftBoard = args.draftBoard ?? null
+  if ([...give, ...get].some((a) => a.kind === 'pick' && a.redraftPickId)) {
+    const resolved = await (deps.resolveRedraftPicks ?? defaultResolveRedraftPicks)({
+      leagueId: grader.leagueId, give, get, boardPriced: Boolean(grader.pricesDraftBoard),
+    }).catch(() => null)
+    if (resolved && 'refusal' in resolved) return { graded: false, reason: resolved.refusal, basis: null }
+    if (resolved) {
+      give = resolved.give
+      get = resolved.get
+      draftBoard ??= resolved.draftBoard
+    }
+  }
   return grader.grade({
-    give: args.give.assets,
-    get: args.get.assets,
+    give,
+    get,
     viewerSide: args.viewerSide,
-    ...(args.draftBoard ? { draftBoard: args.draftBoard } : {}),
+    ...(draftBoard ? { draftBoard } : {}),
   })
 }
+
+type RedraftPickResolver = typeof import('./redraftPickBoard').resolveRedraftBoardPicks
+/** Dynamic: keeps the draft-room stack off every importer that never grades a redraft pick. */
+const defaultResolveRedraftPicks: RedraftPickResolver = async (a) => (await import('./redraftPickBoard')).resolveRedraftBoardPicks(a)
 
 /**
  * Names for native trade items that carry only a Sleeper id (a Trade Center proposal stores no

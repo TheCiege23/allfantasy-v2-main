@@ -52,11 +52,13 @@ describe('PredraftDraftHome', () => {
     await waitFor(() => expect(screen.getByTestId('predraft-roster').textContent).toContain('OF ×3'))
   })
 
-  it('no QR on screen until asked for', () => {
+  it('the invite card is one button and the link; share and QR live in the sheet only', () => {
     render(<PredraftDraftHome {...props()} />)
-    expect(screen.queryByTestId('predraft-invite-qr')).toBeNull()
-    fireEvent.click(screen.getByTestId('predraft-invite-qr-toggle'))
-    expect(screen.getByTestId('predraft-invite-qr')).toBeTruthy()
+    expect(screen.queryByTestId('predraft-invite-qr-toggle')).toBeNull()
+    expect(screen.queryByTestId('predraft-invite-share')).toBeNull()
+    expect(screen.queryByTestId('invite-sheet-copy')).toBeNull()
+    fireEvent.click(screen.getByTestId('predraft-invite-button'))
+    expect(screen.getByTestId('invite-sheet-copy')).toBeTruthy()
   })
 
   it('commissioner: set draft time and Edit open the right settings', () => {

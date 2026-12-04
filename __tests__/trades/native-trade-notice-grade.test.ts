@@ -16,6 +16,7 @@ const {
   mockIngest,
   mockLeagueFindUnique,
   mockRosterFindFirst,
+  mockRosterFindMany,
   mockAfLeagueTradeCreate,
   mockAfLeagueTradeFindFirst,
   mockAfLeagueTradeFindUnique,
@@ -26,6 +27,7 @@ const {
   mockIngest: vi.fn(),
   mockLeagueFindUnique: vi.fn(),
   mockRosterFindFirst: vi.fn(),
+  mockRosterFindMany: vi.fn(),
   mockAfLeagueTradeCreate: vi.fn(),
   mockAfLeagueTradeFindFirst: vi.fn(),
   mockAfLeagueTradeFindUnique: vi.fn(),
@@ -48,7 +50,7 @@ vi.mock('@/lib/notification-engine', () => ({
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     league: { findUnique: mockLeagueFindUnique, findUniqueOrThrow: mockLeagueFindUnique },
-    roster: { findFirst: mockRosterFindFirst, findUnique: vi.fn(), count: vi.fn() },
+    roster: { findFirst: mockRosterFindFirst, findMany: mockRosterFindMany, findUnique: vi.fn(), count: vi.fn() },
     afLeagueTrade: {
       create: mockAfLeagueTradeCreate,
       findFirst: mockAfLeagueTradeFindFirst,
@@ -182,6 +184,49 @@ describe('the notices a new native offer sends', () => {
       assets: [{ itemType: 'player', itemReference: 'p1', fromRosterId: 'roster-a', toRosterId: 'roster-b' }],
     })
     expect(notices()[0]).toMatchObject({ title: 'New trade offer', body: 'Someone in your league sent you a trade offer.' })
+  })
+})
+
+/*
+ * 3 to 5 teams (2026-12-03). Each receiver's notice carries their own letter and one line on the deal: how many
+ * teams, and whether it is even across them. A sixth team is refused in plain words before anything is written.
+ */
+describe('multi-team offers', () => {
+  const asset = (from: string, to: string, id: string) => ({ itemType: 'player' as const, itemReference: id, fromRosterId: from, toRosterId: to })
+
+  it('a 3-team offer tells each receiver their letter, the team count and the fairness read', async () => {
+    mockRosterFindMany.mockResolvedValue([roster('roster-a', 'user-a'), roster('roster-b', 'user-b'), roster('roster-c', 'user-c')])
+    mockAfLeagueTradeCreate.mockResolvedValue({ id: 'trade-new' })
+    mockDecision.mockResolvedValue(decision({
+      participants: [
+        { rosterId: 'roster-a', grade: 'B', valueGiven: 1500, valueReceived: 2000 },
+        { rosterId: 'roster-b', grade: 'C', valueGiven: 1000, valueReceived: 1000 },
+        { rosterId: 'roster-c', grade: 'D', valueGiven: 2000, valueReceived: 1500 },
+      ],
+      fairness: { kind: 'uneven', label: 'Favors 1 team, costs 1 team', spreadPct: 50, aheadRosterIds: ['roster-a'], behindRosterIds: ['roster-c'] },
+    }))
+    await createAfLeagueTrade({
+      leagueId: LEAGUE_ID, proposedByUserId: 'user-a', proposerRosterId: 'roster-a', receiverRosterId: 'roster-b',
+      assets: [asset('roster-a', 'roster-b', 'p1'), asset('roster-b', 'roster-c', 'p2'), asset('roster-c', 'roster-a', 'p3')],
+    })
+    const byUser = new Map(notices().map((n) => [n.userIds[0], n]))
+    expect(byUser.get('user-c')).toMatchObject({ title: 'New trade offer — D for you' })
+    expect(byUser.get('user-c')!.body).toContain('A 3-team trade. Favors 1 team, costs 1 team.')
+    expect(byUser.get('user-b')!.body).toContain('A 3-team trade. Favors 1 team, costs 1 team.')
+    expect(byUser.has('user-a')).toBe(false)
+  })
+
+  it('a 6-team offer is refused in plain words, and nothing is written', async () => {
+    const teams = ['a', 'b', 'c', 'd', 'e', 'f'].map((t) => `roster-${t}`)
+    const err = await createAfLeagueTrade({
+      leagueId: LEAGUE_ID, proposedByUserId: 'user-a', proposerRosterId: 'roster-a', receiverRosterId: 'roster-b',
+      assets: teams.map((from, i) => asset(from, teams[(i + 1) % teams.length]!, `p${i}`)),
+    }).catch((e: unknown) => e as Error & { code?: string })
+    expect(err).toBeInstanceOf(Error)
+    expect((err as Error).message).toBe('A trade can include up to 5 teams. Remove a team to send it.')
+    expect((err as Error & { code?: string }).code).toBe('TOO_MANY_TEAMS')
+    expect(mockAfLeagueTradeCreate).not.toHaveBeenCalled()
+    expect(mockRosterFindMany).not.toHaveBeenCalled()
   })
 })
 

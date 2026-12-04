@@ -30,7 +30,7 @@
   align-items: center;
   gap: 12px;
   width: 100%;
-  max-width: 460px;
+  max-width: 440px;
 }
 
 .af-au-home {
@@ -128,7 +128,7 @@
 
 /* One-line helper under an optional field (e.g. the Sleeper handle). */
 .af-au-hint {
-  font-size: 11.5px;
+  font-size: 12px; /* the 12px floor: the password rule and each field error now live here */
   color: var(--muted);
 }
 
@@ -163,7 +163,7 @@
 
 .af-au-forgot {
   margin-left: auto;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--accent);
   text-decoration: none;
 }
@@ -267,9 +267,47 @@
   color: var(--text);
 }
 
+/* 2026-12-03 (docs/simplify/PLAN.md, Phase 1): Google and Apple stacked full-width, the rest folded. */
+.af-au-oauth-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.af-au-oauth-btn--wide {
+  width: 100%;
+  min-height: 48px;
+  font-size: 14px;
+}
+.af-au-more > summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+.af-au-more[open] > summary {
+  margin-bottom: 8px;
+}
+.af-core .af-au-email-open {
+  align-self: center;
+}
+/* The ad-matching line above the headline: says again what the visitor just clicked. */
+.af-au-strip {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
 .af-au-oauth-note {
   margin: 0;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.5;
   color: var(--muted);
 }
@@ -326,8 +364,28 @@
   color: var(--faint);
 }
 
+/* Hover and press for the provider buttons and the quiet text buttons (UX audit, 2026-12-04). */
+@media (hover: hover) {
+  .af-au-oauth-btn:hover:not(:disabled) {
+    border-color: var(--text2);
+    color: var(--text);
+  }
+  .af-core .af-au-linkbtn:hover:not(:disabled),
+  .af-core .af-au-link-btn:hover {
+    text-decoration: underline;
+  }
+}
+.af-au-oauth-btn:active:not(:disabled) {
+  background: var(--chip);
+  color: var(--text);
+}
+.af-core .af-au-linkbtn:active:not(:disabled),
+.af-core .af-au-link-btn:active {
+  opacity: 0.7;
+}
+
 .af-au-soon {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -338,7 +396,7 @@
   margin: 0;
   max-width: 440px;
   text-align: center;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.5;
   color: var(--faint);
 }
@@ -413,7 +471,7 @@
   align-items: center;
   justify-content: center;
   padding: 0 8px;
-  font: 700 11px/1 'JetBrains Mono', ui-monospace, monospace;
+  font: 700 12px/1 'JetBrains Mono', ui-monospace, monospace;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--muted);
@@ -525,23 +583,42 @@
   }
 }
 
-/* ── Header: the landing page's button pair + menu (2026-11-14) ────────────
+/* ── Header: Home · brand · the other mode (2026-12-03) ───────────────────
  *
- * Was a line of grey text ("Already have an account? Sign in · Just looking? Try
- * the demo") that wrapped onto two lines on a phone. Now one button for the other
- * mode and a menu for the rest, the same sizes as the landing page's phone header.
+ * Three columns exactly the card's width (it was 460px against a 440px card, so the row stuck out
+ * on both sides). The outer two share the leftover space equally, so the brand sits centred over the
+ * card. Was brand + a filled button + a menu: the owner found it crowded and saw no way home.
  * `.af-core .af-btn.x` (0,3,0) so the sizes win over `.af-core .af-btn` (0,2,0).
  */
 .af-au-brand {
-  position: relative;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 8px;
+  max-width: 440px;
+}
+.af-core .af-au-back {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding-right: 6px;
+  color: var(--text2);
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.af-core .af-au-back:hover,
+.af-core .af-au-back:focus-visible {
+  color: var(--text);
 }
 .af-au-nav {
+  justify-self: end;
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-left: auto;
 }
 .af-core .af-btn.af-au-switch {
+  /* 44px: the touch rule above targets `.af-au-switch a`, but the switch IS the <a> now, so it never matched. */
   min-height: 44px;
   padding-inline: 14px;
   font-size: 13px;
@@ -551,55 +628,6 @@
   margin-left: 0;
 }
 .af-core .af-btn.af-btn--ghost.af-au-switch {
-  color: var(--text);
-}
-.af-au-menu summary {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border: 1px solid var(--line2);
-  border-radius: 10px;
-  color: var(--text);
-  background: var(--surface);
-  cursor: pointer;
-  list-style: none;
-}
-.af-au-menu summary::-webkit-details-marker {
-  display: none;
-}
-.af-au-menu summary:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.af-au-menu-panel {
-  position: absolute;
-  top: calc(100% + 8px);
-  left: 0;
-  right: 0;
-  z-index: 50;
-  display: grid;
-  gap: 4px;
-  padding: 8px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--surface);
-  box-shadow: var(--shadow);
-}
-.af-core .af-au-menu-panel > a {
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  padding: 8px 12px;
-  border-radius: 9px;
-  color: var(--text2);
-  font-size: 14px;
-  font-weight: 700;
-  text-decoration: none;
-}
-.af-core .af-au-menu-panel > a:hover,
-.af-core .af-au-menu-panel > a:focus-visible {
-  background: var(--chip);
   color: var(--text);
 }
 
@@ -628,7 +656,7 @@
   cursor: default;
 }
 
-/* The narrowest phones: the crest alone carries the brand so the button and menu fit. */
+/* The narrowest phones: the crest alone carries the brand so Home and the button fit beside it. */
 @media (max-width: 359px) {
   .af-au-brand .af-au-wordmark {
     position: absolute;
@@ -640,5 +668,27 @@
     clip: rect(0, 0, 0, 0);
     white-space: nowrap;
     border: 0;
+  }
+}
+
+/* ── Front-door floors: 12px text, 44px touch (2026-12-04) ─────────────
+ * The device pass measured sign-in's field labels ("Email, username or phone", "Password",
+ * "Or use your email") at 11px, through the app-wide `.af-core .af-label`, and sign-up's
+ * State notice / Terms / Privacy links at 15px tall under a finger (the agreement sentence on
+ * the email form has the same three links, at 16px).
+ *
+ * `.af-label` stays 11px elsewhere in the app; (0,3,0) beats `.af-core .af-label` on these
+ * two screens only, and nothing in this file sets an .af-label size it could undercut.
+ * The links grow only for a coarse pointer, so a mouse sees the sentence exactly as before.
+ */
+.af-core.af-au .af-label {
+  font-size: 12px;
+}
+@media (pointer: coarse) {
+  .af-au-oauth-note a,
+  .af-au-check a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
   }
 }

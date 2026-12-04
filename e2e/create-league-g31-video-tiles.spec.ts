@@ -53,7 +53,7 @@ async function stubEntitlements(page: Page, hasCommissioner = false) {
 }
 
 async function openCreate(page: Page) {
-  await page.goto('/create-league?e2eAuth=1')
+  await page.goto('/create-league?e2eAuth=1&flow=wizard')
   await expect(page.getByTestId('g30-create-league-wizard')).toBeVisible({ timeout: 30_000 })
 }
 

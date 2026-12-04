@@ -39,3 +39,31 @@ export async function applyKeeperDeadlineToOpenWindow(
   })
   return moved.count
 }
+
+type DeadlineDb = Pick<Prisma.TransactionClient, 'keeperSelectionSession' | 'league'>
+
+/**
+ * THE keeper deadline for a league, the one the app has (owner, 2026-12-03: "one keeper deadline").
+ *
+ * The draft settings used to carry a second, commissioner-only "Keeper deadline (ISO)" on the draft session
+ * (`DraftSession.keeperConfig.deadline`), unrelated to the league's keeper deadline, and the draft room's keeper
+ * lock read that one. Now every reader asks here: the keeper window's deadline when the league has a window (that
+ * is the date keepers actually lock on, and settings move it), else the commissioner's `League.keeperSelectionDeadline`.
+ * Null when the league has neither.
+ */
+export async function leagueKeeperDeadline(leagueId: string, db: DeadlineDb = prisma): Promise<Date | null> {
+  const window = await db.keeperSelectionSession.findFirst({
+    where: { leagueId },
+    orderBy: { openedAt: 'desc' },
+    select: { deadline: true },
+  })
+  if (window?.deadline instanceof Date && !Number.isNaN(window.deadline.getTime())) return window.deadline
+  const league = await db.league.findUnique({ where: { id: leagueId }, select: { keeperSelectionDeadline: true } })
+  const setting = league?.keeperSelectionDeadline
+  return setting instanceof Date && !Number.isNaN(setting.getTime()) ? setting : null
+}
+
+/** True once the league keeper deadline has passed. No deadline is never locked. */
+export function isKeeperDeadlinePassed(deadline: Date | null | undefined, now: Date = new Date()): boolean {
+  return deadline instanceof Date && !Number.isNaN(deadline.getTime()) && deadline.getTime() <= now.getTime()
+}

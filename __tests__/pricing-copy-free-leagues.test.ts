@@ -22,10 +22,13 @@ describe('live landing copy (LandingV4)', () => {
 
   it.each(['en', 'es'] as const)('%s: leads with free leagues, never "free for players" or "upgrade to act"', (lang) => {
     const c = getLandingCopy(lang, prices)
-    const text = [c.hero.sub, c.get.body, c.pricing.h2, c.pricing.body, ...c.faq.items.map((i) => i.a)].join(' ')
+    const text = [c.hero.sub, c.commish.body, ...c.faq.items.map((i) => i.a)].join(' ')
     expect(text).not.toMatch(/for players|para jugadores/i)
     expect(text).not.toMatch(/act on it|para actuar/i)
-    expect(c.pricing.body).toMatch(lang === 'en' ? /Create, import and run/ : /Crea, importa y dirige/)
+    // The pricing band left the page on 2026-12-03; the price answer is where "free" is said now,
+    // and it must still lead with every league being free before any plan is named.
+    const cost = c.faq.items.find((i) => i.aboutPrice)?.a ?? ''
+    expect(cost).toMatch(lang === 'en' ? /^Every league is free\./ : /^Todas las ligas son gratis\./)
   })
 })
 

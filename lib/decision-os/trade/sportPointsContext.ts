@@ -12,6 +12,7 @@ import { extractSeasonAggregate, perGameRates } from '@/lib/af-projections/core'
 import { coercePlayerAge } from '@/lib/sports-data/playerAge'
 import { bridgeNcaafRosterIdsToCfbdIds } from '@/lib/redraft/ncaafGameLogIdBridge'
 import { loadRookieDraftEvidence } from './rookieDraftEvidence'
+import { loadLeagueFaab } from './leagueFaabBalances'
 import { readFantraxProspectAdp } from '@/lib/adp/fantraxProspectAdp'
 import { readNbaProspectRanks } from '@/lib/adp/nbaProspectRanks'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
@@ -46,6 +47,7 @@ import {
   indexBoard,
   meetsSampleBar,
   multiSeasonFormatReason,
+  isProspectLeagueType,
   isFantraxCampusProjectionLeague,
   MIN_SAMPLE_GAMES,
   replacementFromLineups,
@@ -331,6 +333,11 @@ export async function loadSportPointsBase(args: {
       for (const player of finished.ctx.board) player.tradeMarket = adjustments.get(player.id)
     }
   }
+  // The league's FAAB budget and balances, so a deal carrying FAAB is priced (`./boardFaabValue.ts`).
+  if (finished.ok && league) {
+    const faab = await loadLeagueFaab(league.id)
+    if (faab) finished.ctx.faab = faab
+  }
   if (!finished.ok || !league || !isDynastyGradedSport(sport) || !gradesFiveSeasons(league.leagueType, sport)) return finished
   const boardIds = finished.ctx.board.map((p) => p.id)
   const nextDraftYear = nextRookieDraftYear(league, season, games.games, FULL_SEASON_GAMES[sport])
@@ -344,16 +351,18 @@ export async function loadSportPointsBase(args: {
       const year = classes.get(espnId)
       if (year != null) classYears.set(id, year)
     }
-    return { ok: true, ctx: { ...finished.ctx, dynasty: { ages: new Map(), classYears, nextDraftYear } } }
+    return { ok: true, ctx: { ...finished.ctx, dynasty: { ages: new Map(), classYears, nextDraftYear, prospectLeague: isProspectLeagueType(league.leagueType) } } }
   }
   const [ages, rookieDraftEvidence, prospectAdp, nbaProspectRanks] = await Promise.all([
     loadBoardAges(sport, boardIds, now),
-    sport === 'NBA' || sport === 'NHL' || sport === 'MLB' ? loadRookieDraftEvidence(league, now) : undefined,
+    // Soccer too in a devy or C2C league: its youth prospects price from the league's own rookie draft.
+    sport === 'NBA' || sport === 'NHL' || sport === 'MLB' || (sport === 'SOCCER' && isProspectLeagueType(league.leagueType)) ? loadRookieDraftEvidence(league, now) : undefined,
     sport === 'NHL' || sport === 'MLB' ? readFantraxProspectAdp(sport, now) : undefined,
-    sport === 'NBA' && isNativePlatform(league.platform) ? readNbaProspectRanks(nextDraftYear, now) : undefined,
+    // Imported NBA devy and C2C leagues read the same verified ranks (matched by name when the id space differs).
+    sport === 'NBA' && (isNativePlatform(league.platform) || isProspectLeagueType(league.leagueType)) ? readNbaProspectRanks(nextDraftYear, now) : undefined,
   ])
   if (!ages) return { ok: false, reason: `The ${sport} players’ ages could not be read just now, so this dynasty deal cannot be graded.` }
-  return { ok: true, ctx: { ...finished.ctx, dynasty: { ages, nextDraftYear, rookieDraftEvidence, prospectAdp, nbaProspectRanks } } }
+  return { ok: true, ctx: { ...finished.ctx, dynasty: { ages, nextDraftYear, rookieDraftEvidence, prospectAdp, nbaProspectRanks, prospectLeague: isProspectLeagueType(league.leagueType) } } }
 }
 
 /** League statuses that mean this season's rookie draft has been held. */

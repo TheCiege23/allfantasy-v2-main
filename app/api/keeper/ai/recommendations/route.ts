@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { generateKeeperRecommendations } from '@/lib/keeper/ai/keeperDecisionEngine'
 import { requireAfSub } from '@/lib/redraft/ai/requireAfSub'
+import { assertLeagueMember } from '@/lib/league/league-access'
+import { chimmyHelperOffResponse } from '@/lib/league/chimmyHelperSwitches'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 30
@@ -18,6 +20,14 @@ export async function POST(req: NextRequest) {
 
   if (!body.rosterId || !body.leagueId || !body.outgoingSeasonId) {
     return NextResponse.json({ error: 'rosterId, leagueId, outgoingSeasonId required' }, { status: 400 })
+  }
+
+  // The commissioner's draft suggestions switch (lib/league/chimmyHelperSwitches.ts), read only for a
+  // member so the answer tells a stranger nothing.
+  const membership = await assertLeagueMember(body.leagueId, gate).catch(() => null)
+  if (membership?.ok) {
+    const helperOff = await chimmyHelperOffResponse(body.leagueId, 'draft')
+    if (helperOff) return helperOff
   }
 
   const out = await generateKeeperRecommendations(body.rosterId, body.leagueId, body.outgoingSeasonId)

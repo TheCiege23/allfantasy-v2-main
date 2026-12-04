@@ -109,3 +109,29 @@ export function swipeStartBlocked(node: SwipeTargetNode | null, x: number, viewp
   }
   return false
 }
+
+/**
+ * Has a right swipe gone far enough, and straight enough, to start pulling the list in? `lockAxis`
+ * commits at 10px and only 1.2:1, which is right for a peek but wrong for the list: starting the drag
+ * opens the tray, so a scroll that drifted right flashed the whole list in (audit, 2026-12-03). The list
+ * waits for the same straightness a swipe needs (`classifySwipe`'s 1.8:1) and a deliberate 24px.
+ */
+export const TRAY_DRAG_START_PX = 24
+
+export function trayDragStarts(dx: number, dy: number): boolean {
+  return dx >= TRAY_DRAG_START_PX && dx >= Math.abs(dy) * SWIPE_AXIS_RATIO
+}
+
+/**
+ * The league list follows the finger (owner, 2026-12-03): a right swipe drags it in from the left, a left
+ * swipe on the open list drags it back out. Letting go past this share of the screen finishes the move;
+ * short of it, a quick flick (classifySwipe) still does. Anything else slides back where it was.
+ */
+export const TRAY_COMMIT_FRACTION = 0.35
+
+export function traySwipeCommits(g: { dx: number; dy: number; ms: number }, width: number, dir: 'open' | 'close'): boolean {
+  const travel = dir === 'open' ? g.dx : -g.dx
+  if (travel <= 0) return false
+  if (width > 0 && travel >= width * TRAY_COMMIT_FRACTION) return true
+  return classifySwipe(g) === (dir === 'open' ? 'prev' : 'next')
+}

@@ -21,6 +21,11 @@ export type StarterGames = {
   /** Games his team plays this week, and how many of them are not final yet. */
   gamesThisWeek: number
   gamesLeft: number
+  /**
+   * Tonight (2026-12-03, "What you need tonight"): of `gamesLeft`, the games on today's Eastern date. Absent unless the
+   * loader was asked for tonight (a daily-lineup league); `teamOutlook` then adds the tonight fields.
+   */
+  gamesLeftToday?: number
 }
 
 export type TeamOutlook = {
@@ -33,6 +38,12 @@ export type TeamOutlook = {
   remainingProjection: number | null
   /** True when some starter with games left had no projection, so the remainder is understated. */
   partial: boolean
+  /** Tonight only (present when the loader counted today's games): starters with a game left tonight. */
+  playersTonight?: number
+  /** Their games tonight (a doubleheader is two). */
+  gamesTonight?: number
+  /** What tonight's games are projected to add; null when no starter playing tonight has a projection. */
+  tonightProjection?: number | null
 }
 
 export function teamOutlook(starters: readonly StarterGames[]): TeamOutlook {
@@ -41,9 +52,23 @@ export function teamOutlook(starters: readonly StarterGames[]): TeamOutlook {
   let remaining = 0
   let projected = 0
   let missing = 0
+  const tonight = starters.some((s) => s.gamesLeftToday != null)
+  let playersTonight = 0
+  let gamesTonight = 0
+  let tonightProj = 0
+  let tonightProjected = 0
   for (const s of starters) {
     const left = Math.max(0, Math.min(s.gamesLeft, s.gamesThisWeek))
     if (left <= 0) continue
+    const today = Math.max(0, Math.min(s.gamesLeftToday ?? 0, left))
+    if (today > 0) {
+      playersTonight += 1
+      gamesTonight += today
+      if (s.weekProjection != null && Number.isFinite(s.weekProjection) && s.gamesThisWeek > 0) {
+        tonightProj += (s.weekProjection * today) / s.gamesThisWeek
+        tonightProjected += 1
+      }
+    }
     playersLeft += 1
     gamesLeft += left
     if (s.weekProjection == null || !Number.isFinite(s.weekProjection) || s.gamesThisWeek <= 0) {
@@ -59,6 +84,13 @@ export function teamOutlook(starters: readonly StarterGames[]): TeamOutlook {
     gamesLeft,
     remainingProjection: playersLeft === 0 ? 0 : projected > 0 ? Math.round(remaining * 10) / 10 : null,
     partial: missing > 0 && projected > 0,
+    ...(tonight
+      ? {
+          playersTonight,
+          gamesTonight,
+          tonightProjection: playersTonight === 0 ? 0 : tonightProjected > 0 ? Math.round(tonightProj * 10) / 10 : null,
+        }
+      : {}),
   }
 }
 
@@ -68,19 +100,21 @@ export function teamOutlook(starters: readonly StarterGames[]): TeamOutlook {
  * of a two-week period, while the first is played) borrows the player's projection from another week of the
  * period, scaled by games; with none anywhere the projection stays unknown.
  */
-export function periodStarterGames(weeks: ReadonlyArray<{ projection: number | null; games: number; left: number }>): StarterGames {
+export function periodStarterGames(weeks: ReadonlyArray<{ projection: number | null; games: number; left: number; leftToday?: number }>): StarterGames {
   const known = weeks.find((w) => w.projection != null && Number.isFinite(w.projection) && w.games > 0)
   let projection: number | null = null
   let games = 0
   let left = 0
+  let leftToday: number | undefined
   for (const w of weeks) {
     games += w.games
     left += w.left
+    if (w.leftToday != null) leftToday = (leftToday ?? 0) + w.leftToday
     if (w.games <= 0) continue
     const p = w.projection != null && Number.isFinite(w.projection) ? w.projection : known ? (known.projection! * w.games) / known.games : null
     if (p != null) projection = (projection ?? 0) + p
   }
-  return { weekProjection: projection, gamesThisWeek: games, gamesLeft: left }
+  return { weekProjection: projection, gamesThisWeek: games, gamesLeft: left, ...(leftToday != null ? { gamesLeftToday: leftToday } : {}) }
 }
 
 /** Remaining points spread as a share of what is projected (a fantasy week's usual swing, about ±40%). */

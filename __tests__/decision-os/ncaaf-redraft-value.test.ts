@@ -5,7 +5,7 @@ import {
   ncaafDealPositions,
   ncaafPickRefusal,
   ncaafSeasonWindow,
-  NCAAF_FAAB_REASON,
+  NCAAF_SEASON_WEEKS,
   NCAAF_PICKS_UNPRICED_REASON,
   NCAAF_REDRAFT_PICKS_REASON,
   resolveNcaafRosteredPlayer,
@@ -111,11 +111,36 @@ describe('gradeNcaafRedraftDeal — points over the best free agent, for the wee
     expect(view).toMatchObject({ graded: false, reason: expect.stringContaining('no weeks left') })
   })
 
-  it.each([
-    ['a draft pick', { kind: 'pick', year: 2027, round: 1 } as TradeAssetInput, NCAAF_REDRAFT_PICKS_REASON],
-    ['FAAB', { kind: 'faab', amount: 20 } as TradeAssetInput, NCAAF_FAAB_REASON],
-  ])('%s is refused with its reason, never priced', (_what, asset, reason) => {
-    expect(gradeNcaafRedraftDeal({ give: [p('Arch Manning')], get: [p('Jeremiah Smith'), asset], ctx: ctx() })).toMatchObject({ graded: false, reason })
+  it('a draft pick is refused with its reason in a college redraft league, never priced', () => {
+    const pick = { kind: 'pick', year: 2027, round: 1 } as TradeAssetInput
+    expect(gradeNcaafRedraftDeal({ give: [p('Arch Manning')], get: [p('Jeremiah Smith'), pick], ctx: ctx() })).toMatchObject({ graded: false, reason: NCAAF_REDRAFT_PICKS_REASON })
+  })
+
+  // Changed 2026-12-02: this pinned "FAAB is refused", the gap the owner asked to close.
+  it('FAAB is priced by the NFL rule on this league’s own points-over-replacement unit', () => {
+    const view = gradeNcaafRedraftDeal({ give: [p('Arch Manning')], get: [p('Jeremiah Smith'), { kind: 'faab', amount: 20 }], ctx: ctx() })
+    if (!view.graded) throw new Error(view.reason)
+    // The best rostered player is 10 a game over replacement (Jeremiah Smith): a 12-week season is 120.
+    // $20 of the standard $100 is 360 of 10,000, for 10 of 12 weeks.
+    const expected = (360 * (10 / 12) / 10000) * 10 * NCAAF_SEASON_WEEKS
+    expect(view.lines.find((l) => l.name === '$20 FAAB')).toMatchObject({ side: 'get', valueSource: 'faab_formula', leagueValue: Math.round(expected * 10) / 10 })
+    expect(view.basis).toMatch(/FAAB is worth its share of one season budget/)
+    // With balances on file it is a share of what the league still holds.
+    const held = gradeNcaafRedraftDeal({ give: [p('Arch Manning')], get: [{ kind: 'faab', amount: 20 }], ctx: ctx({ faab: { budget: 100, balances: [20, 20, 20, 20] } }) })
+    expect(held.graded && held.getValue).toBe(Math.round((1800 * (10 / 12) / 10000) * 120))
+  })
+
+  it('a college KEEPER league prices its picks on the rostered board, and says keeper costs are not counted', () => {
+    const keeper = ctx({ keeper: { teams: 2 }, window: { season: 2026, fromWeek: 1, toWeek: 12, weeks: 12 } })
+    // Rostered, per game over replacement, best first: 10 (Smith), 8 (Manning), 5 (Williams), 0. Two teams: round 1 is #2.
+    const view = gradeNcaafRedraftDeal({ give: [p('Arch Manning')], get: [{ kind: 'pick', year: 2026, round: 1 }], ctx: keeper })
+    expect(view).toMatchObject({ graded: true, getValue: 8 * 12 })
+    expect(view.graded && view.basis).toMatch(/Keeper costs are not counted yet/)
+    const next = gradeNcaafRedraftDeal({ give: [p('Arch Manning')], get: [{ kind: 'pick', year: 2027, round: 1, overall: 1 }], ctx: keeper })
+    expect(next.graded && next.getValue).toBe(Math.round(0.85 * 10 * 12))
+    // Mid-season, this season's draft is behind us.
+    expect(gradeNcaafRedraftDeal({ give: [p('Arch Manning')], get: [{ kind: 'pick', year: 2026, round: 1 }], ctx: ctx({ keeper: { teams: 2 } }) }))
+      .toMatchObject({ graded: false, reason: expect.stringContaining('has already been held') })
   })
 
   it('a player with no league-scored projection is refused, never priced as zero', () => {

@@ -83,7 +83,7 @@ async function installCreateLeagueFetchStub(page: Page) {
 }
 
 async function openCreate(page: Page) {
-  await page.goto('/create-league?e2eAuth=1')
+  await page.goto('/create-league?e2eAuth=1&flow=wizard')
   await expect(page.getByTestId('g30-create-league-wizard')).toBeVisible({ timeout: 30_000 })
 }
 
@@ -211,7 +211,7 @@ test('renders from SSR dark cookie, Spanish language cookie, and mobile layout w
     },
   ])
   await page.setViewportSize({ width: 390, height: 844 })
-  const response = await page.goto('/create-league?e2eAuth=1')
+  const response = await page.goto('/create-league?e2eAuth=1&flow=wizard')
   expect(response?.ok()).toBeTruthy()
   const html = await response!.text()
   expect(html).toMatch(/<html[^>]*data-mode="dark"/)

@@ -215,6 +215,8 @@ export type WeekFinalizerDeps = {
   notifyResults?: (args: { prisma: PrismaClient; seasonId: string; week: number }) => Promise<unknown>
   /** Writes the week's League-page storyline (lib/redraft/weeklyStoryline.ts); injected for tests. */
   writeStoryline?: (prisma: PrismaClient, seasonId: string, week: number) => Promise<unknown>
+  /** Sends that storyline to the league chat, once per week; injected for tests. */
+  postStoryline?: (prisma: PrismaClient, seasonId: string, week: number) => Promise<unknown>
   /**
    * "Your rebuild plan is ready" to a manager newly out of the race in a dynasty or keeper league
    * (lib/trade-intel/rebuildPlanNotice.ts), once a season. Loaded on first use.
@@ -889,7 +891,11 @@ export async function finalizeRedraftWeek(
      */
     try {
       const write = deps.writeStoryline ?? (await import('./weeklyStoryline')).writeNativeWeeklyStoryline
-      await write(prisma, season.id, params.week)
+      const written = await write(prisma, season.id, params.week)
+      // And to the league chat, once, the moment the week is final (./weeklyStoryline.ts). Not when a test
+      // supplied its own writer and no poster: the real poster reads the database.
+      const post = deps.postStoryline ?? (deps.writeStoryline ? null : (await import('./weeklyStorylineChat')).postNativeWeeklyStorylineToChat)
+      if (written && post) await post(prisma, season.id, params.week)
     } catch (error) {
       console.error('[weekFinalizer] Unable to write the weekly storyline', {
         leagueId: season.leagueId,

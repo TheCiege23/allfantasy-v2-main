@@ -236,6 +236,7 @@ import { strategyPrismaPort } from '@/lib/decision-os/value-v2/strategyPrisma'
 import { strategyPrompt } from '@/lib/decision-os/value-v2/strategyPrompt'
 import { resolvePairedHalf } from '@/lib/core-app/leaguePairing'
 import { renderConnectedFranchiseGrounding } from '@/lib/chimmy/connectedFranchiseGrounding'
+import { chimmyHelperForChatTurn, chimmyHelperOffResponse } from '@/lib/league/chimmyHelperSwitches'
 
 type ConversationTurn = {
   role: 'user' | 'assistant'
@@ -1538,6 +1539,19 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
       },
       { status: leagueGrounding.reason === 'error' ? 503 : 412 }
     )
+  }
+
+  /*
+   * The commissioner's Chimmy helper switches (lib/league/chimmyHelperSwitches.ts). Only for a league
+   * this caller was just verified in, so the answer tells a stranger nothing, and BEFORE the token
+   * spend below: a refusal must not bill. Chimmy with no league attached never reaches this.
+   */
+  if (leagueSnapshot) {
+    const helperOff = await chimmyHelperOffResponse(
+      leagueSnapshot.id,
+      chimmyHelperForChatTurn({ insightType, intent: initialIntent }),
+    )
+    if (helperOff) return helperOff
   }
 
   /*

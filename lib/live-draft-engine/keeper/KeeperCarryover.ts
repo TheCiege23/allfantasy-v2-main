@@ -1,5 +1,4 @@
 import { prisma } from '@/lib/prisma'
-import type { KeeperConfig } from './types'
 
 function normalizeName(value: string): string {
   return value.trim().toLowerCase()
@@ -55,14 +54,6 @@ export async function getCarryoverByRosterForLeague(leagueId: string): Promise<R
     out[roster.id] = Array.from(set).sort()
   }
   return out
-}
-
-export function isKeeperDeadlineLocked(config: KeeperConfig | null | undefined, now: Date = new Date()): boolean {
-  const deadlineRaw = config?.deadline
-  if (!deadlineRaw) return false
-  const parsed = new Date(deadlineRaw)
-  if (Number.isNaN(parsed.getTime())) return false
-  return parsed.getTime() <= now.getTime()
 }
 
 export function isKeeperEligibleFromCarryover(

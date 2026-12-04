@@ -1,6 +1,6 @@
 'use client'
 
-import { buildWeeklyStoryline } from '@/lib/redraft/weeklyStoryline'
+import { buildWeeklyStoryline } from '@/lib/redraft/weeklyStorylineBuild'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { LeagueTeam } from '@prisma/client'
 import type { LeagueTeamSlot, UserLeague } from '@/app/dashboard/types'

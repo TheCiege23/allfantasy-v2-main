@@ -1,20 +1,18 @@
 import 'server-only'
 
-import { prisma } from '@/lib/prisma'
-import { isNflRedraftScoringStarterSlot } from '@/lib/scoring-runtime'
-import { loadWeekLineups, weekSlotType } from '@/lib/redraft/weekLineupSlots'
-import { afSideTotal, loadMatchupAfProjections } from '@/lib/matchup-center/afProjections'
+import { afSideTotal } from '@/lib/matchup-center/afProjections'
 import { computeMatchupWinProbability } from '@/lib/matchup-center/winProbability'
 import { managerArtUrl } from '@/lib/core-app/leagueArt'
 import type { NativeGameStatus } from '@/lib/matchup-center/nativeMatchupModel'
-import { loadNativeMatchupSeason, loadNativeScoreboard, viewerSeasonRosterId } from './nativeMatchupCenter'
+import { loadNativeMatchupSeason, loadNativeScoreboard, loadWeekProjectedStarters, viewerSeasonRosterId } from './nativeMatchupCenter'
 
 /**
  * The League page's matchups (owner, 2026-11-27: "those 3 things are the only things on the league page" —
  * Sleeper's League tab is every matchup this week, the standings and the activity). One card per game in
  * the week, built from the SAME reads the Matchup tab uses so the two never disagree:
  *   - the games and their points: `loadNativeScoreboard` (the league's own schedule and bracket);
- *   - each side's starters: the saved week lineup (`weekSlotType`) over the active roster;
+ *   - each side's starters: the saved week lineup over the active roster, or for a best ball league the best
+ *     lineup by projection (`loadWeekProjectedStarters`, the scoreboard's own read);
  *   - each side's projection: AF projections for those starters (`loadMatchupAfProjections`, summed the way
  *     `afSideTotal` sums the Matchup tab's), and the win chance from `computeMatchupWinProbability`.
  * A side with no priced starter has no projection and the game no win chance, rather than a made-up one.
@@ -67,32 +65,10 @@ export async function loadNativeLeagueWeekCards(params: { league: LeagueArg; vie
   const rosterById = new Map(season.rosters.map((r) => [r.id, r]))
   const rosterIds = [...new Set(board.games.flatMap((g) => [g.home.rosterId, ...(g.away ? [g.away.rosterId] : [])]))]
 
-  // Each side's starters this week: the saved lineup over the active roster, as the Matchup tab reads it.
-  const [players, lineups] = rosterIds.length
-    ? await Promise.all([
-        prisma.redraftRosterPlayer.findMany({
-          where: { rosterId: { in: rosterIds }, droppedAt: null },
-          select: { rosterId: true, playerId: true, slotType: true },
-        }),
-        loadWeekLineups(prisma, { redraftRosterIds: rosterIds, season: season.season, week }),
-      ])
-    : [[], new Map()]
-  const startersByRoster = new Map<string, string[]>()
-  for (const p of players) {
-    if (!isNflRedraftScoringStarterSlot(weekSlotType(p, lineups))) continue
-    const list = startersByRoster.get(p.rosterId) ?? []
-    list.push(p.playerId)
-    startersByRoster.set(p.rosterId, list)
-  }
-  const afByPlayer = await loadMatchupAfProjections({
-    leagueId: league.id,
-    playerIds: [...new Set([...startersByRoster.values()].flat())],
-    season: season.season,
-    week,
-    sport: String(league.sport ?? ''),
-    platform: league.platform ?? null,
-    leagueSettings: league.settings,
-  }).catch(() => new Map<string, number>())
+  // Each side's starters this week, as the Matchup tab and the scoreboard project them: the saved lineup, or
+  // for a best ball league the best lineup by projection (loadWeekProjectedStarters).
+  const { startersByRoster, af: afByPlayer } = await loadWeekProjectedStarters({ league, seasonYear: season.season, week, rosterIds })
+    .catch(() => ({ startersByRoster: new Map<string, string[]>(), af: new Map<string, number>() }))
   const projectedOf = (rosterId: string): number | null =>
     afSideTotal((startersByRoster.get(rosterId) ?? []).map((id) => ({ afProjectedPoints: afByPlayer.get(id) ?? null }))).total
 

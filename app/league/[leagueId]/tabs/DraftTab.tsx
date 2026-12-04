@@ -23,6 +23,7 @@ import { DraftPremiumShells } from '@/components/redraft-premium'
 import { resolveRedraftIdentity } from '@/lib/league-media/redraftIdentity'
 import { RedraftDraftBoard } from '@/components/league/native/redraft/RedraftDraftBoard'
 import { RedraftDraftGrades } from '@/components/league/native/redraft/RedraftDraftGrades'
+import { FineTuneDoor } from '@/components/league-settings/fine-tune/FineTuneDoor'
 import '@/components/league/native/redraft-home.css'
 
 type DraftTabProps = {
@@ -43,6 +44,8 @@ type DraftTabProps = {
   mode?: 'draft' | 'league'
   /** Opens full league settings modal (replaces `?view=settings` tab on NFL redraft). */
   onOpenLeagueSettings?: (initialPanel?: string | null) => void
+  /** Opens the one-topic-at-a-time "Fine-tune your league" journey (components/league-settings/fine-tune). */
+  onOpenFineTune?: () => void
   /** Dashboard iframe hub — ask parent window to open full-screen draft overlay instead of navigating inside iframe. */
   dashboardEmbed?: boolean
 }
@@ -247,6 +250,7 @@ export function DraftTab({
   standingsPresentation = { mode: 'standard' },
   mode = 'draft',
   onOpenLeagueSettings,
+  onOpenFineTune,
   dashboardEmbed = false,
 }: DraftTabProps) {
   const isLeagueHome = mode === 'league'
@@ -569,6 +573,22 @@ export function DraftTab({
             </p>
           ) : null}
         </section>
+      ) : null}
+
+      {/*
+        The door to customizing (owner's decision 2026-12-03, artifacts/simplify-phase2): a new league
+        is created on defaults in three questions, and every setting stays changeable until the draft.
+        One quiet line, only for whoever can change them, only before the draft — not another panel
+        (the post-create sheet was removed 2026-11-28 as "that big rectangle").
+      */}
+      {canManageInvite && preDraft && !liveDraft && !draftCompleted ? (
+        <FineTuneDoor
+          onOpen={() => {
+            if (onOpenFineTune) onOpenFineTune()
+            else if (onOpenLeagueSettings) onOpenLeagueSettings(null)
+            else router.push(`/league/${league.id}?view=settings`)
+          }}
+        />
       ) : null}
 
       {redraft ? (

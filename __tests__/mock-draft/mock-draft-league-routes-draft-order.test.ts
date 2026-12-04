@@ -93,10 +93,20 @@ describe('order helpers are the live draft engine rule', () => {
   })
 
   it('reversal is a snake rule; anything but snake runs linear', () => {
-    expect(mockDraftOrderFrom('linear', true)).toEqual({ draftType: 'linear', thirdRoundReversal: false })
-    expect(mockDraftOrderFrom('auction', false)).toEqual({ draftType: 'linear', thirdRoundReversal: false })
-    expect(mockDraftOrderFrom('snake', true)).toEqual({ draftType: 'snake', thirdRoundReversal: true })
-    expect(mockDraftOrderFrom(undefined, undefined)).toEqual({ draftType: 'snake', thirdRoundReversal: false })
+    expect(mockDraftOrderFrom('linear', true)).toEqual({ draftType: 'linear', thirdRoundReversal: false, reversalRound: null })
+    expect(mockDraftOrderFrom('auction', false)).toEqual({ draftType: 'linear', thirdRoundReversal: false, reversalRound: null })
+    expect(mockDraftOrderFrom('snake', true)).toEqual({ draftType: 'snake', thirdRoundReversal: true, reversalRound: 3 })
+    expect(mockDraftOrderFrom(undefined, undefined)).toEqual({ draftType: 'snake', thirdRoundReversal: false, reversalRound: null })
+  })
+
+  it('carries the chosen reversal round (3RR-7RR), not just "3RR on"', () => {
+    expect(mockDraftOrderFrom('snake', true, 5)).toEqual({ draftType: 'snake', thirdRoundReversal: true, reversalRound: 5 })
+    // A reversal round alone turns reversal on, as it does at create.
+    expect(mockDraftOrderFrom('snake', false, 7)).toEqual({ draftType: 'snake', thirdRoundReversal: true, reversalRound: 7 })
+    expect(mockDraftOrderFrom('linear', true, 5)).toEqual({ draftType: 'linear', thirdRoundReversal: false, reversalRound: null })
+    // 12 teams, 5RR: round 4 still runs backwards (12 picks first); under 3RR it ran forwards.
+    expect(mockRoundOrder(12, 4, mockDraftOrderFrom('snake', true, 5))[0]).toBe(11)
+    expect(mockRoundOrder(12, 4, mockDraftOrderFrom('snake', true))[0]).toBe(0)
   })
 })
 

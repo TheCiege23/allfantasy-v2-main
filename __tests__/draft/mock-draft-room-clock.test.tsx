@@ -45,6 +45,18 @@ describe('mockPicksUntilSlot', () => {
   it('is null once the slot has no turn left', () => {
     expect(mockPicksUntilSlot(teams, settings, 8, 2)).toBeNull()
   })
+  it('follows the league mock 3RR-7RR (it used to flip every even round, whatever the league ran)', () => {
+    const rounds6 = { teamCount: 4, rounds: 6, draftType: 'snake' }
+    // 3RR: round 3 repeats round 2, so slot 4 is on the clock at 3.01 (pick 9).
+    expect(mockPicksUntilSlot(teams, { ...rounds6, reversalRound: 3 } as never, 9, 4)).toBe(0)
+    expect(mockPicksUntilSlot(teams, { ...rounds6 } as never, 9, 1)).toBe(0)
+    // 5RR: round 4 still runs backwards (slot 4 at 4.01, pick 13), round 5 repeats it (slot 4 at 5.01, pick 17).
+    expect(mockPicksUntilSlot(teams, { ...rounds6, reversalRound: 5 } as never, 13, 4)).toBe(0)
+    expect(mockPicksUntilSlot(teams, { ...rounds6, reversalRound: 5 } as never, 17, 4)).toBe(0)
+    expect(mockPicksUntilSlot(teams, { ...rounds6 } as never, 17, 1)).toBe(0)
+    // Linear ignores a reversal round.
+    expect(mockPicksUntilSlot(teams, { ...rounds6, draftType: 'linear', reversalRound: 3 } as never, 9, 1)).toBe(0)
+  })
 })
 
 describe('mock room clock bar', () => {

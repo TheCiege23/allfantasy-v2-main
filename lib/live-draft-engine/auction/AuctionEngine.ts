@@ -1,3 +1,4 @@
+import { applyKeeperBudgetDeductions, auctionKeeperSpotsByRoster, readAuctionKeepers } from '@/lib/keeper/auctionKeeperCost'
 import { loadRookieAuctionAvailability } from './rookieAuctionAvailability'
 import { syncDraftProgressPointer } from '@/lib/live-draft-engine/draftProgressPointer'
 import { planRookieAuction, type RookieAuctionTrade } from './rookieAuctionPickPolicy'
@@ -41,6 +42,31 @@ const DEFAULT_BID_TIMER_SECONDS = 35
 
 function getTeamRosterSlotsRemaining(picksCountForRoster: number, rounds: number): number {
   return Math.max(0, rounds - picksCountForRoster)
+}
+
+/**
+ * Roster spots a team still has to fill in an auction: the draft's rounds less its picks AND its
+ * auction keepers. A keeper holds no pick (lib/keeper/auctionKeeperCost.ts), so counting picks alone
+ * left every keeper's spot open: max bid reserved $1 too few and a keeper team could buy past its roster.
+ */
+export function auctionRosterSpotsRemaining(
+  session: { rounds: number; keeperConfig?: unknown; draftModeLabel?: string | null },
+  rosterId: string,
+  picksCountForRoster: number,
+): number {
+  return getTeamRosterSlotsRemaining(picksCountForRoster + (auctionKeeperSpotsByRoster(session)[rosterId] ?? 0), session.rounds)
+}
+
+/**
+ * Lots the auction sells before it is complete: every roster spot on the board less the spots auction
+ * keepers already fill (each team's keepers capped at its roster size).
+ */
+export function auctionLotsToComplete(session: { rounds: number; teamCount: number; slotOrder?: unknown; keeperConfig?: unknown; draftModeLabel?: string | null }): number {
+  const keepers = auctionKeeperSpotsByRoster(session)
+  const rosterIds = new Set(((session.slotOrder as SlotOrderEntry[] | undefined) ?? []).map((e) => e.rosterId))
+  let kept = 0
+  for (const rosterId of rosterIds) kept += Math.min(session.rounds, keepers[rosterId] ?? 0)
+  return Math.max(0, session.rounds * session.teamCount - kept)
 }
 
 function normalizeNominationIndex(index: number, slotOrderLength: number): number {
@@ -223,7 +249,7 @@ async function _nominatePlayerCore(
    * frozen rule: only its automatic nomination opens at the minimum. A nominator who cannot afford
    * the minimum (or has no roster spot left) still nominates, at no bid.
    */
-  const nominatorCanOpen = canPlaceAuctionBid({ budget: getBudgetsFromSession(session)[nominatorRosterId] ?? 0, bid: config.minBid, rosterSlotsRemaining: session.rounds - session.picks.filter(p => p.rosterId === nominatorRosterId && p.playerName.trim()).length, minimumBid: config.minBid })
+  const nominatorCanOpen = canPlaceAuctionBid({ budget: getBudgetsFromSession(session)[nominatorRosterId] ?? 0, bid: config.minBid, rosterSlotsRemaining: auctionRosterSpotsRemaining(session, nominatorRosterId, session.picks.filter(p => p.rosterId === nominatorRosterId && p.playerName.trim()).length), minimumBid: config.minBid })
   if (season && options?.autoMinimumBid && !nominatorCanOpen) return { success: false, error: 'The automatic nomination cannot reserve a minimum bid.' }
   const openingBid = (season ? Boolean(options?.autoMinimumBid) : nominatorCanOpen) ? config.minBid : 0
   const minNextBid = openingBid ? openingBid + config.minBidIncrement : config.minBid
@@ -320,7 +346,7 @@ async function _placeBidCore(
   const budgets = getBudgetsFromSession(session)
   const myBudget = budgets[rosterId] ?? 0
   const picksByRosterCount = session.picks.filter((p) => p.rosterId === rosterId).length
-  const rosterSlotsRemaining = getTeamRosterSlotsRemaining(picksByRosterCount, session.rounds)
+  const rosterSlotsRemaining = auctionRosterSpotsRemaining(session, rosterId, picksByRosterCount)
   if (rosterSlotsRemaining <= 0) {
     return { success: false, error: 'Roster is full' }
   }
@@ -438,7 +464,9 @@ async function _resolveAuctionWinCore(
 
   const config = await getAuctionConfigForLeague(leagueId, session)
   const teamCount = session.teamCount
-  const totalPicks = session.rounds * teamCount
+  // A tournament's frozen rules have no auction keepers; any other auction is done when every spot
+  // not already filled by a keeper is sold.
+  const totalPicks = season ? session.rounds * teamCount : auctionLotsToComplete(session)
   const picksCount = season ? session.picks.filter(p => p.playerName.trim() && p.position.trim()).length : session.picks.length
 
   let winnerRosterId = state.currentBidderRosterId
@@ -447,7 +475,7 @@ async function _resolveAuctionWinCore(
     const budgets = getBudgetsFromSession(session)
     const winnerBudget = budgets[winnerRosterId] ?? 0
     const winnerPicks = session.picks.filter((pick) => pick.rosterId === winnerRosterId).length
-    const rosterSlotsRemaining = getTeamRosterSlotsRemaining(winnerPicks, session.rounds)
+    const rosterSlotsRemaining = auctionRosterSpotsRemaining(session, winnerRosterId, winnerPicks)
     const seasonError = await validateSeasonDraftPlayer(leagueId, winnerRosterId, session.picks, state.currentNomination)
     if (seasonError) return { success: false, error: seasonError }
     const stillValid = Number.isSafeInteger(amount) && canPlaceAuctionBid({
@@ -475,7 +503,7 @@ async function _resolveAuctionWinCore(
       const affordable = canPlaceAuctionBid({
         budget: budgets[nominator.rosterId] ?? 0,
         bid: config.minBid,
-        rosterSlotsRemaining: getTeamRosterSlotsRemaining(session.picks.filter((pick) => pick.rosterId === nominator.rosterId).length, session.rounds),
+        rosterSlotsRemaining: auctionRosterSpotsRemaining(session, nominator.rosterId, session.picks.filter((pick) => pick.rosterId === nominator.rosterId).length),
         minimumBid: config.minBid,
       })
       if (affordable) {
@@ -552,7 +580,7 @@ async function _resolveAuctionWinCore(
           source: 'user',
           amount,
           pickedAt: now,
-          pickMetadata: json({ archive: { eventId: archived.eventId, context: archived.context, timing: archived.selected, clockAllowanceSeconds: session.timerSeconds, selectionRosterId: winnerRosterId, auctionBudgetPerTeam: session.auctionBudgetPerTeam ?? DEFAULT_BUDGET, auctionEvidence: { version: 'auction-award-v1', capturedAt: now.toISOString(), rosterId: winnerRosterId, budgetBefore: budgets[winnerRosterId], slotsRemaining: getTeamRosterSlotsRemaining(session.picks.filter(p => p.rosterId === winnerRosterId).length, session.rounds), minimumBid: config.minBid } } }),
+          pickMetadata: json({ archive: { eventId: archived.eventId, context: archived.context, timing: archived.selected, clockAllowanceSeconds: session.timerSeconds, selectionRosterId: winnerRosterId, auctionBudgetPerTeam: session.auctionBudgetPerTeam ?? DEFAULT_BUDGET, auctionEvidence: { version: 'auction-award-v1', capturedAt: now.toISOString(), rosterId: winnerRosterId, budgetBefore: budgets[winnerRosterId], slotsRemaining: auctionRosterSpotsRemaining(session, winnerRosterId, session.picks.filter(p => p.rosterId === winnerRosterId).length), minimumBid: config.minBid } } }),
         },
       })
 
@@ -742,11 +770,17 @@ export async function buildInitialAuctionSessionUpdate(leagueId: string, session
   rounds?: number
   auctionState?: unknown
   draftModeLabel?: string | null
+  keeperConfig?: unknown
 }) {
   const slotOrder = (session.slotOrder as unknown as SlotOrderEntry[]) ?? []
   const config = await getAuctionConfigForLeague(leagueId, session)
-  const budgets: AuctionBudgets = {}
+  let budgets: AuctionBudgets = {}
   for (const entry of slotOrder) budgets[entry.rosterId] = config.budgetPerTeam
+  // A keeper is paid for: each team starts with its budget less its locked keepers' prices
+  // (lib/keeper/auctionKeeperCost.ts). Every team used to start with the full budget.
+  if (session.draftModeLabel !== 'rookie') {
+    budgets = applyKeeperBudgetDeductions(budgets, readAuctionKeepers(session.keeperConfig))
+  }
   const saved = session.auctionState && typeof session.auctionState === 'object' ? (session.auctionState as Record<string, unknown>).rookieAuction : null
   if (session.draftModeLabel === 'rookie' && (!saved || typeof saved !== 'object' || Array.isArray(saved))) {
     throw new Error('The rookie auction pick plan is missing. Recreate the draft after resolving its settings.')

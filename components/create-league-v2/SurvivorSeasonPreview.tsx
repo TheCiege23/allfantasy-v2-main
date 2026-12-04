@@ -22,7 +22,9 @@ export function SurvivorSeasonPreview({ state }: { state: CreateLeagueV2State })
       <p className="mt-2 text-sm text-white/65">Weekly tribe and individual slate challenges use finalized fantasy scores. If a council has no valid votes or the top vote is tied, the lowest-scoring eligible manager is eliminated; an exact score tie uses a reproducible draw. Chimmy reveals the result at the Torch Ceremony.</p>
       <p className="mt-2 text-xs text-amber-200">Native beta: unattended season play remains in release testing, including Exile nonappearance scoring and the complete jury/finale replay.</p>
     </section>
-  } catch (error) {
-    return <p role="alert" className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-4 text-sm text-amber-200">{error instanceof Error ? error.message : 'Review the Survivor season calendar before creating this league.'}</p>
+  } catch {
+    // Review's "Needs attention" box already says why, once, with a Fix button
+    // (lib/create-league-v2/form-completion.ts survivorSeasonIssue). Saying it here too repeated it.
+    return null
   }
 }

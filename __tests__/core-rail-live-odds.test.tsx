@@ -89,6 +89,22 @@ describe('the /core league list, live layer', () => {
     expect(c.querySelector('.af-rail-scroll .af-rail-dot')).toBeNull()
   })
 
+  it('"Updates delayed" is said once above the list, not on every late row (2026-12-03)', async () => {
+    // Two Sleeper NFL leagues the live poll asks about; the route answers 404, so both are late.
+    const sleeper = [
+      { id: 's1', name: 'Sleeper One', platform: 'sleeper', mark: 'S', sport: 'NFL' },
+      { id: 's2', name: 'Sleeper Two', platform: 'sleeper', mark: 'T', sport: 'NFL' },
+    ]
+    const c = open({ leagues: sleeper, railMatchups: { s1: MATCHUPS.e1, s2: MATCHUPS.e2 } })
+    await waitFor(() => expect(c.querySelector('[data-testid="rail-delayed-note"]')?.textContent).toBe('Updates delayed in 2 leagues'))
+    expect(c.querySelectorAll('.af-rail-row-meta .af-rail-delayed')).toHaveLength(0)
+  })
+
+  it('no delay, no note', () => {
+    const c = open()
+    expect(c.querySelector('[data-testid="rail-delayed-note"]')).toBeNull()
+  })
+
   it('draws the odds bar from the Matchup board once the list opens; a finished game draws none', async () => {
     const c = open()
     await waitFor(() => expect(tile(c, 'e1').querySelector('.af-rail-row-odds-pct')?.textContent).toBe('71%'))

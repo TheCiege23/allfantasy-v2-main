@@ -20,14 +20,16 @@ afterEach(cleanup)
 const base = (sport: string): CreateLeagueV2State =>
   ({ ...DEFAULT_V2_STATE, sport, leagueType: 'redraft', teamCount: 12, name: 'SG', nameTouched: true, draftScheduleLater: true }) as CreateLeagueV2State
 
-describe.each(['MLB', 'NHL'])('%s Survivor Guilly from the wizard', (sport) => {
+const PRESET: Record<string, string> = { MLB: 'mlb_points', NHL: 'nhl_points', NCAAB: 'ncaab_points', SOCCER: 'soc_points', NCAAF: 'ncaaf_half_ppr' }
+
+describe.each(['MLB', 'NHL', 'NCAAB', 'SOCCER', 'NCAAF'])('%s Survivor Guilly from the wizard', (sport) => {
   it('🛑 the tile is offered and picking it sets the format with a points preset', () => {
     const onChange = vi.fn()
     const { container } = render(<LeagueBasicsStep state={base(sport)} onChange={onChange} fieldErrors={{}} />)
     const tile = container.querySelector('[data-testid="g30-league-type-survivor_guillotine"]') as HTMLElement | null
     expect(tile).not.toBeNull()
     fireEvent.click(tile!)
-    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ leagueType: 'survivor_guillotine', scoringPresetId: `${sport.toLowerCase()}_points` }))
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ leagueType: 'survivor_guillotine', scoringPresetId: PRESET[sport] }))
   })
 
   it('🛑 the body it sends passes the server gate and gets fitted Survivor Guilly rules', async () => {

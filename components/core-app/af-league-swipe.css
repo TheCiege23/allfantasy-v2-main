@@ -35,7 +35,7 @@
   white-space: nowrap;
 }
 .af-lswipe-count {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   color: var(--muted);
   padding: 3px 9px;
@@ -90,4 +90,54 @@
   .af-lswipe-peek[data-ready='true'] {
     transform: none;
   }
+}
+
+/* The pager's middle opens the full league list (2026-12-03); a red count says how many need you. */
+.af-lswipe-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  /* 44px like the links beside it: this button is the only tap alternative to the gesture. */
+  min-height: 44px;
+  border: 1px solid var(--line2);
+  cursor: pointer;
+  font-family: inherit;
+}
+.af-lswipe-all > span[aria-hidden]:first-child {
+  color: var(--accent);
+  font-size: 12px;
+}
+.af-lswipe-needs {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 800;
+  color: #fff;
+  background: var(--bad);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--bad) 70%, transparent);
+}
+
+/*
+ * The league list follows the finger (useTrayDrag.ts, 2026-12-03). Half on screen, the tray's dark
+ * edge ran straight into the dark page; a soft shadow on its right edge shows where the list ends.
+ * Fully open or fully closed the edge is off screen, so the shadow is only ever seen mid-slide.
+ */
+@media (max-width: 720px) {
+  .af-core.af-shell .af-rail {
+    box-shadow: 10px 0 28px rgba(0, 0, 0, 0.35);
+  }
+  .af-core.af-shell .af-rail[data-dragging='true'] {
+    will-change: transform;
+  }
+}
+
+/* A press shows on touch, where nothing else confirms the tap (audit, 2026-12-03). */
+.af-lswipe-btn:active,
+.af-core .af-lswipe-btn:active,
+.af-lswipe-all:active {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
 }

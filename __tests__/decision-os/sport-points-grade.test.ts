@@ -133,12 +133,47 @@ describe('the grade', () => {
     expect(view.lines.every((l) => l.valueSource === 'sport_projection')).toBe(true)
   })
 
-  it('refuses a pick and FAAB rather than price them on this scale', () => {
+  // Changed 2026-12-02: this pinned "FAAB and every pick refuse", the gap the owner asked to close.
+  it('still refuses a LATER season’s pick where rosters reset, and prices FAAB by the NFL rule on this board', () => {
     const pick = gradeSportPointsDeal({ give: [player('pim-jokic', 'Nikola Jokic')], get: [{ kind: 'pick', year: 2027, round: 1 }], ctx: ctx() })
     expect(pick.graded).toBe(false)
     if (!pick.graded) expect(pick.reason).toBe('Draft picks have no NBA price yet, so a deal carrying one is not graded.')
-    const faab = gradeSportPointsDeal({ give: [player('pim-jokic', 'Nikola Jokic')], get: [{ kind: 'faab', amount: 20 }], ctx: ctx() })
-    expect(faab.graded).toBe(false)
+    const faab = gradeSportPointsDeal({ give: [player('pim-pg2', 'Second Guard')], get: [{ kind: 'faab', amount: 20 }], ctx: ctx() })
+    if (!faab.graded) throw new Error(faab.reason)
+    // No balances on file: $20 of the standard $100 is 360 of the NFL chart's 10,000, for 79 of 82 games,
+    // against the best player's full season over replacement (Jokic, 43 a game × 82).
+    const expected = (360 * (79 / 82) / 10000) * 43 * 82
+    expect(faab.getValue).toBe(Math.round(expected))
+    expect(faab.lines.find((l) => l.name === '$20 FAAB')).toMatchObject({ side: 'get', valueSource: 'faab_formula', assetKind: 'faab' })
+    expect(faab.basis).toMatch(/FAAB is worth its share of one season budget/)
+  })
+
+  it('FAAB is a share of what the league still holds, and shrinks with the season like the players beside it', () => {
+    const deal = { give: [player('pim-pg2', 'Second Guard')], get: [{ kind: 'faab' as const, amount: 20 }] }
+    const top = 43 * 82
+    // Twelve teams all holding the full $100: exactly the budget share (the NFL formula's own anchor).
+    const full = gradeSportPointsDeal({ ...deal, ctx: ctx({ window: { season: 2026, seasonLabel: '2026-27', gamesRemaining: 82 }, faab: { budget: 100, balances: Array(12).fill(100) } }) })
+    expect(full.graded && full.getValue).toBe(Math.round((360 / 10000) * top))
+    // The league has spent down to $20 a team: the same $20 is a whole team's buying power.
+    const spent = gradeSportPointsDeal({ ...deal, ctx: ctx({ window: { season: 2026, seasonLabel: '2026-27', gamesRemaining: 82 }, faab: { budget: 100, balances: Array(12).fill(20) } }) })
+    expect(spent.graded && spent.getValue).toBe(Math.round((1800 / 10000) * top))
+    expect(spent.graded && spent.basis).toMatch(/the FAAB this league still holds/)
+    // Half the season gone: half the value.
+    const half = gradeSportPointsDeal({ ...deal, ctx: ctx({ window: { season: 2026, seasonLabel: '2026-27', gamesRemaining: 41 }, faab: { budget: 100, balances: Array(12).fill(100) } }) })
+    expect(half.graded && half.getValue).toBe(Math.round((180 / 10000) * top))
+  })
+
+  it('a pick in THIS season’s draft, before the season starts, is worth the board player at its slot', () => {
+    const preseason = ctx({ window: { season: 2026, seasonLabel: '2026-27', gamesRemaining: 82 }, teams: 2 })
+    // Two teams: round 1's middle pick is #2 (SGA, 32 a game over replacement); an exact slot reads that slot.
+    const mid = gradeSportPointsDeal({ give: [player('pim-pg2', 'Second Guard')], get: [{ kind: 'pick', year: 2026, round: 1 }], ctx: preseason })
+    expect(mid.graded && mid.getValue).toBe(32 * 82)
+    const first = gradeSportPointsDeal({ give: [player('pim-pg2', 'Second Guard')], get: [{ kind: 'pick', year: 2026, round: 1, overall: 1 }], ctx: preseason })
+    expect(first.graded && first.getValue).toBe(43 * 82)
+    expect(first.graded && first.basis).toMatch(/A draft pick is worth the full-season points over replacement/)
+    // Once games have been played that draft is behind us: the pick is a player now.
+    const used = gradeSportPointsDeal({ give: [player('pim-pg2', 'Second Guard')], get: [{ kind: 'pick', year: 2026, round: 1 }], ctx: ctx() })
+    expect(used).toMatchObject({ graded: false, reason: expect.stringContaining('has already been held') })
   })
 
   it('says so when everyone in the deal is replaceable from the wire', () => {

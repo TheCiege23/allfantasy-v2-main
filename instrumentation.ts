@@ -65,6 +65,15 @@ export async function register(): Promise<void> {
       err instanceof Error ? err.message : err
     );
   }
+  // Memory breakdown every 5 min (`[mem]` in the deploy logs) — separates a JS heap leak
+  // from native/allocator growth, which Railway's RSS graph cannot. See lib/observability/memoryLog.ts.
+  try {
+    const { startMemoryLog } = await import("./lib/observability/memoryLog");
+    await startMemoryLog();
+  } catch {
+    // Non-fatal; observability must not block startup.
+  }
+
   // NOTE: a Decision OS parity telemetry sink was registered here and has been REMOVED.
   // It never took effect. Next.js bundles instrumentation.ts separately from route handlers,
   // so the module-level sink in core/telemetry.ts was set on THIS bundle's copy while routes

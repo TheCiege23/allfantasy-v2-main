@@ -39,6 +39,7 @@ import {
 } from './auction/AuctionEngine'
 import type { DraftSessionSnapshot, DraftPickSnapshot, SlotOrderEntry, TradedPickRecord, AuctionSessionSnapshot, KeeperSessionSnapshot, DevySessionSnapshot, C2CSessionSnapshot } from './types'
 import { buildKeeperLocks } from './keeper/KeeperDraftOrder'
+import { auctionKeeperSpotsByRoster } from '@/lib/keeper/auctionKeeperCost'
 import type { KeeperConfig, KeeperSelection } from './keeper/types'
 import { buildRosterIdResolver, draftOrderSlotsToSlotOrder } from '@/lib/league/league-settings-draft-sync'
 import { pickTimerSecondsFromLeagueSettings } from '@/lib/league/league-settings-pick-timer'
@@ -653,6 +654,8 @@ export async function buildSessionSnapshot(
       auctionState,
       minBidIncrement: config.minBidIncrement,
       nominationOrder: auctionState.nominationOrder?.length ? auctionState.nominationOrder : slotOrder,
+      // Auction keepers hold no pick but fill a roster spot: the room counts them in spots left and max bid.
+      keeperSpots: auctionKeeperSpotsByRoster(session),
     }
     const nominationOrder = auction.nominationOrder
     const auctionNominator =
@@ -720,7 +723,8 @@ export async function buildSessionSnapshot(
     keeper = {
       config: {
         maxKeepers: config.maxKeepers ?? 0,
-        deadline: config.deadline ?? null,
+        // No deadline here: the league has one keeper deadline (lib/keeper/keeperDeadline.ts), and a
+        // draft session's own stored one is retired.
         maxKeepersPerPosition: config.maxKeepersPerPosition ?? undefined,
       },
       selections: selections.map((s) => ({
@@ -814,7 +818,7 @@ export async function buildSessionSnapshot(
 
 export type StartDraftSessionResult =
   | { ok: true }
-  | { ok: false; reason: 'session_not_ready' | 'ROSTER_CONFIGURATION_INCOMPLETE' | 'SURVIVOR_CAST_INCOMPLETE' | 'ZOMBIE_RENEWAL_SEATS_INCOMPLETE'; error?: string }
+  | { ok: false; reason: 'session_not_ready' | 'ROSTER_CONFIGURATION_INCOMPLETE' | 'SURVIVOR_CAST_INCOMPLETE' | 'ZOMBIE_RENEWAL_SEATS_INCOMPLETE' | 'KEEPERS_STILL_OPEN'; error?: string }
 
 export async function startDraftSession(leagueId: string): Promise<StartDraftSessionResult> {
   const started = await startDraftSessionCore(leagueId)
@@ -854,6 +858,18 @@ async function startDraftSessionCore(leagueId: string): Promise<StartDraftSessio
 
   const session = await prisma.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER })
   if (!session || session.status !== 'pre_draft') return { ok: false, reason: 'session_not_ready' }
+
+  // A draft that starts while the keeper window is open hands every team both the kept player and the
+  // pick he costs: keepers reach the board when the window LOCKS (lib/keeper/keeperAutoBoard.ts).
+  // A read that fails does not block the draft.
+  if (session.draftModeLabel !== 'rookie') {
+    const openKeeperWindow = await Promise.resolve()
+      .then(() => prisma.keeperSelectionSession.findFirst({ where: { leagueId, status: 'open' }, select: { id: true } }))
+      .catch(() => null)
+    if (openKeeperWindow) {
+      return { ok: false, reason: 'KEEPERS_STILL_OPEN', error: 'Keepers are still open. Lock keepers first, then start the draft.' }
+    }
+  }
 
   const renewalSeats=await zombieRenewalDraftReadiness(prisma,leagueId,session.teamCount,seasonSettings)
   if(!renewalSeats.ready) return {ok:false,reason:'ZOMBIE_RENEWAL_SEATS_INCOMPLETE',error:renewalSeats.error}

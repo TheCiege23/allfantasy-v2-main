@@ -67,3 +67,34 @@ describe('decisionFormatBlock', () => {
     expect(leagueForbidsTrades(bare)).toBe(false)
   })
 })
+
+describe('native Classic Best Ball: its own trade and waiver switches are verified, so they are honoured', () => {
+  const native = (over: Partial<Parameters<typeof decisionFormatBlock>[0]> = {}) =>
+    row({ leagueType: 'best_ball', bestBallMode: true, platform: 'manual', bbTradesEnabled: false, bbWaiversEnabled: false, bbFaEnabled: false, ...over })
+
+  it('trades off: no trade verdict, not charged', () => {
+    const block = decisionFormatBlock(native(), 'trade')
+    expect(block?.code).toBe('best_ball_trades_off')
+    expect(block?.remedy).toMatch(/not charged/)
+  })
+  it('waivers and free agents off: no pickup, not charged', () => {
+    expect(decisionFormatBlock(native(), 'waiver')?.code).toBe('best_ball_waivers_off')
+  })
+  it('the lineup refusal no longer points at moves the league does not have', () => {
+    expect(decisionFormatBlock(native(), 'lineup')?.remedy).not.toMatch(/waivers or trades/)
+    expect(decisionFormatBlock(native({ bbTradesEnabled: true }), 'lineup')?.remedy).toMatch(/waivers or trades/)
+  })
+  it('the commissioner turned them on: answered as usual', () => {
+    expect(decisionFormatBlock(native({ bbTradesEnabled: true }), 'trade')).toBeNull()
+    expect(decisionFormatBlock(native({ bbWaiversEnabled: true }), 'waiver')).toBeNull()
+    expect(decisionFormatBlock(native({ bbFaEnabled: true }), 'waiver')).toBeNull()
+  })
+  it.each([
+    ['an import (switches unverified)', { platform: 'sleeper' }],
+    ['best ball Guilly (its own trade rules)', { leagueType: 'guillotine', guillotineMode: true }],
+    ['a redraft league with the switches at their column default', { bestBallMode: false, leagueType: 'redraft' }],
+  ])('[control] %s is untouched', (_name, over) => {
+    expect(decisionFormatBlock(native(over as never), 'trade')).toBeNull()
+    expect(decisionFormatBlock(native(over as never), 'waiver')).toBeNull()
+  })
+})

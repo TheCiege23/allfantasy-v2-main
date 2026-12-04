@@ -11,6 +11,7 @@ import {
 import { materializeSleeperDraftSessions } from '@/lib/sleeper/sync/materializeSleeperDraftSessions'
 import { refreshRedraftRosterPlayersAfterSync } from '@/lib/import-os/collector/refreshRedraftRosterPlayersAfterSync'
 import { recordSyncJobRun, withSyncJobRun } from '@/lib/production-health/syncJobRunTelemetry'
+import { fullLaneSliceSize } from '@/lib/import-os/collector/enumerate'
 
 /**
  * 🛑 THIS HEARTBEAT RECORDED NOTHING, SO "GATED OFF" AND "NEVER FIRED" WERE THE SAME.
@@ -25,6 +26,19 @@ import { recordSyncJobRun, withSyncJobRun } from '@/lib/production-health/syncJo
  * otherwise invisible.
  */
 const JOB = 'cron-fantasy-os-exec-sync'
+
+/** The old fixed per-provider limit, kept as the floor of the adaptive slice. */
+const MIN_LEAGUES_PER_PROVIDER = 25
+/**
+ * No new league starts after this much of a tick. Leagues not started keep their old attempt
+ * time, so they lead the next tick (reported as `deferred`).
+ *
+ * ⚠ SIZED FOR THE SCHEDULER'S 300s CLIENT CUT, which Railway does not enforce for us
+ * (`maxDuration` is a Vercel directive). Measured p50 is ~2s a league, so a league started at
+ * the last instant normally ends seconds later, and the bounded enrichment passes after the sync
+ * (roster refresh 60s, parity) fit in what is left.
+ */
+const START_BUDGET_MS = 120_000
 
 /**
  * Fantasy OS — season-aware read-model refresh heartbeat, all providers (durable cron entrypoint).
@@ -140,7 +154,14 @@ export async function GET(req: NextRequest) {
    * no such protection. A per-provider ceiling bounds the worst case without starving anyone,
    * because the cadence check rotates which leagues are due across heartbeats.
    */
-  const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.floor(limitRaw) : 25
+  /*
+   * ⚠ WITHOUT `?limit=` THE SLICE IS SIZED TO THE PORTFOLIO — see `fullLaneSliceSize`. A fixed 25
+   * capped freshness at 1,200 leagues per provider per day however many leagues users imported.
+   */
+  const limit: number | ((eligible: number) => number) =
+    Number.isFinite(limitRaw) && limitRaw > 0
+      ? Math.floor(limitRaw)
+      : (eligible) => fullLaneSliceSize({ eligibleForProvider: eligible, minPerProvider: MIN_LEAGUES_PER_PROVIDER })
   const concurrency = Number.isFinite(concRaw) && concRaw > 0 ? Math.min(Math.floor(concRaw), 8) : undefined
   /*
    * ⚠ RAISED FROM 3, WHICH WAS A HARD CEILING ON FRESHNESS NOBODY HAD COSTED.
@@ -184,7 +205,12 @@ export async function GET(req: NextRequest) {
          * non-Sleeper league was a snapshot ageing from the moment it imported, which is a poor
          * foundation for an OS that reasons about what changed.
          */
-        const summary = await runDueLeagues({ now, limit, concurrency })
+        const summary = await runDueLeagues({
+          now,
+          limit,
+          concurrency,
+          startDeadlineAt: Date.now() + START_BUDGET_MS,
+        })
 
         /*
          * 🛑 A SYNC THAT CHANGES A ROSTER MUST CHANGE ITS REDRAFT ROWS TOO. Nothing followed a
@@ -344,6 +370,7 @@ export async function GET(req: NextRequest) {
           failed: r.summary.failed,
           locked: r.summary.locked,
           notDue: r.summary.notDue,
+          deferred: r.summary.deferred,
           /*
            * The post-sync redraft roster refresh, recorded in FULL. Until this, its result reached only
            * the HTTP response, which the scheduler truncates to 400 characters — so on 2026-09-13 a run

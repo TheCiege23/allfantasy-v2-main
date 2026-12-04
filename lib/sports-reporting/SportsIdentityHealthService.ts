@@ -591,12 +591,20 @@ async function safeFindMany(modelName: string, args?: Record<string, unknown>): 
   }
 }
 
-/** Rows fetched at a time when paging through a population larger than one query should return. */
-const IDENTITY_HEALTH_PAGE_SIZE = 25_000
+/**
+ * Rows fetched at a time when paging through a population larger than one query should return.
+ *
+ * ⚠ SMALL ON PURPOSE (was 25,000). Each page passes through the Prisma engine's native memory, and
+ * on 2026-12-04 one run of this audit left a web process at 6,491 MB RSS with 226 MB of JS heap.
+ * The audit now folds every page into its counts before fetching the next one (forEachRowPage), so
+ * the peak is one page, not one table.
+ */
+const IDENTITY_HEALTH_PAGE_SIZE = 5_000
 
 /**
  * A cap-free counterpart to safeFindMany, for reads whose CALLER counts every row rather than
- * sampling some of them.
+ * sampling some of them. It hands each page to `onPage` and keeps none of them, and returns how
+ * many rows it saw (fewer than `totalRows` means a page failed).
  *
  * 🛑 WITHOUT THIS, buildProviderMappingAggregate's mapped/unmapped figures were an ARBITRARY
  * SLICE, NOT A COUNT. Its player/team fetches were `take: 10_000` / `take: 5_000`, unordered, with
@@ -618,27 +626,30 @@ const IDENTITY_HEALTH_PAGE_SIZE = 25_000
  * under one page costs exactly the single query it always did; only the combinations that
  * actually exceed the old caps pay for more.
  */
-async function safeFindManyAll(
+async function forEachRowPage(
   modelName: string,
   args: Record<string, unknown>,
   totalRows: number,
+  onPage: (rows: Array<Record<string, unknown>>) => void,
   pageSize = IDENTITY_HEALTH_PAGE_SIZE
-): Promise<Array<Record<string, unknown>>> {
+): Promise<number> {
   const model = delegate<FindManyDelegate>(modelName)
-  if (!model?.findMany) return []
-  const results: Array<Record<string, unknown>> = []
+  if (!model?.findMany) return 0
+  let seen = 0
   const pages = Math.max(1, Math.ceil(totalRows / pageSize))
   for (let page = 0; page < pages; page += 1) {
     let rows: Array<Record<string, unknown>>
     try {
       rows = await model.findMany({ ...args, orderBy: { id: "asc" }, take: pageSize, skip: page * pageSize })
     } catch {
-      break // matches safeFindMany's fail-soft behaviour: return whatever pages already succeeded
+      break // matches safeFindMany's fail-soft behaviour: keep whatever pages already succeeded
     }
-    results.push(...rows)
+    // Folded into the caller's counts here and then dropped: no page outlives this iteration.
+    onPage(rows)
+    seen += rows.length
     if (rows.length < pageSize) break // fewer than a full page -- there is nothing more to fetch
   }
-  return results
+  return seen
 }
 
 async function duplicateGroupCount(modelName: string, field: string, where: Record<string, unknown>): Promise<number> {
@@ -712,49 +723,66 @@ export async function buildProviderMappingAggregate(
     safeCount("teamAsset", { where: teamAssetWhere }),
   ])
 
-  const [playerRows, identityRows, duplicatePlayerMappingGroups, teamRows, teamAssetRows, duplicateTeamMappingGroups] =
-    await Promise.all([
-      safeFindManyAll("sportsPlayer", { where, select: { externalId: true } }, providerPlayerRows),
-      safeFindManyAll(
-        "playerIdentityMap",
-        { where: identityWhere, select: { [mapping.playerField]: true } },
-        identityRowCount
-      ),
-      duplicateGroupCount("playerIdentityMap", mapping.playerField, identityWhere),
-      safeFindManyAll(
-        "sportsTeam",
-        { where, select: { externalId: true, name: true, shortName: true } },
-        providerTeamRows
-      ),
-      safeFindManyAll("teamAsset", { where: teamAssetWhere, select: { teamCode: true, teamName: true } }, teamAssetRowCount),
-      duplicateGroupCount("sportsTeam", "name", where),
-    ])
+  /*
+   * One table at a time, each folded page by page: the reference sets first (mapped ids, known
+   * team keys), then the provider rows are counted against them. Only the sets are kept, never
+   * the rows. See IDENTITY_HEALTH_PAGE_SIZE.
+   */
+  const duplicatePlayerMappingGroups = await duplicateGroupCount("playerIdentityMap", mapping.playerField, identityWhere)
+  const duplicateTeamMappingGroups = await duplicateGroupCount("sportsTeam", "name", where)
 
-  const mappedPlayerIds = new Set(
-    identityRows
-      .map((row) => row[mapping.playerField])
-      .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
-      .map((value) => value.trim().toLowerCase())
+  const mappedPlayerIds = new Set<string>()
+  await forEachRowPage(
+    "playerIdentityMap",
+    { where: identityWhere, select: { [mapping.playerField]: true } },
+    identityRowCount,
+    (rows) => {
+      for (const row of rows) {
+        const value = row[mapping.playerField]
+        if (typeof value === "string" && value.trim().length > 0) mappedPlayerIds.add(value.trim().toLowerCase())
+      }
+    }
   )
-  const unmappedProviderPlayers = playerRows.filter((row) => {
-    const externalId = providerLocalId(row.externalId, mapping.aliases)
-    return Boolean(externalId) && !mappedPlayerIds.has(externalId)
-  }).length
+
+  let unmappedProviderPlayers = 0
+  await forEachRowPage("sportsPlayer", { where, select: { externalId: true } }, providerPlayerRows, (rows) => {
+    for (const row of rows) {
+      const externalId = providerLocalId(row.externalId, mapping.aliases)
+      if (externalId && !mappedPlayerIds.has(externalId)) unmappedProviderPlayers++
+    }
+  })
 
   const knownTeamKeys = new Set<string>()
-  for (const row of teamAssetRows) {
-    for (const key of ["teamCode", "teamName"]) {
-      const value = row[key]
-      if (typeof value === "string" && value.trim()) knownTeamKeys.add(value.trim().toLowerCase())
+  await forEachRowPage(
+    "teamAsset",
+    { where: teamAssetWhere, select: { teamCode: true, teamName: true } },
+    teamAssetRowCount,
+    (rows) => {
+      for (const row of rows) {
+        for (const key of ["teamCode", "teamName"]) {
+          const value = row[key]
+          if (typeof value === "string" && value.trim()) knownTeamKeys.add(value.trim().toLowerCase())
+        }
+      }
     }
-  }
-  const mappedTeamRows = teamRows.filter((row) => {
-    if (knownTeamKeys.size === 0) return false
-    return ["externalId", "name", "shortName"].some((key) => {
-      const value = row[key]
-      return typeof value === "string" && knownTeamKeys.has(value.trim().toLowerCase())
-    })
-  }).length
+  )
+
+  let mappedTeamRows = 0
+  await forEachRowPage(
+    "sportsTeam",
+    { where, select: { externalId: true, name: true, shortName: true } },
+    providerTeamRows,
+    (rows) => {
+      if (knownTeamKeys.size === 0) return
+      for (const row of rows) {
+        const mapped = ["externalId", "name", "shortName"].some((key) => {
+          const value = row[key]
+          return typeof value === "string" && knownTeamKeys.has(value.trim().toLowerCase())
+        })
+        if (mapped) mappedTeamRows++
+      }
+    }
+  )
 
   return {
     provider: mapping.provider,
@@ -837,10 +865,24 @@ async function teamMappingMismatchCount(sport: string): Promise<number> {
   }).length
 }
 
+/*
+ * 🛑 ONE PROVIDER AT A TIME, AND (BELOW) ONE SPORT AT A TIME. buildProviderMappingAggregate pages
+ * through EVERY matching row of four tables, uncapped on purpose so its counts are true counts.
+ * Run as 8 sports x 10 providers all at once, every one of those row sets was held in memory
+ * together. Measured on production 2026-12-04: the web service idles near 4 GB, and each of the
+ * five SIGKILLs in the preceding 24 hours (02:01, 02:03, 02:06, 03:17, 05:42 UTC) came on an
+ * /admin load with a cold snapshot cache, with memory peaking at 8.7 GB against an 8 GB limit. Every
+ * one took the WHOLE site down with a 502, not just /admin. In series, the peak is one provider
+ * slice of one sport. The numbers are unchanged; only the order is.
+ */
+async function providerMappingAggregatesInSeries(sport: string): Promise<SportsProviderMappingAggregate[]> {
+  const out: SportsProviderMappingAggregate[] = []
+  for (const mapping of PROVIDER_MAPPINGS) out.push(await buildProviderMappingAggregate(sport, mapping))
+  return out
+}
+
 async function buildAggregateForSport(row: (typeof SPORTS_TO_AUDIT)[number]): Promise<SportsIdentityHealthAggregate> {
   const sport = row.sport
-  // Started first so it overlaps the count batch below rather than following it.
-  const peopleWork = peopleHeadshotCoverage(sport)
   const missingProviderWhere = {
     sport,
     AND: [
@@ -919,7 +961,7 @@ async function buildAggregateForSport(row: (typeof SPORTS_TO_AUDIT)[number]): Pr
     duplicateGroupCount("sportsTeam", "name", { sport }),
     duplicateGroupCount("teamAsset", "teamName", { sport }),
     duplicateProviderMappingGroups(sport),
-    Promise.all(PROVIDER_MAPPINGS.map((mapping) => buildProviderMappingAggregate(sport, mapping))),
+    providerMappingAggregatesInSeries(sport),
     safeCount("sportsPlayer", {
       where: {
         sport,
@@ -979,7 +1021,9 @@ async function buildAggregateForSport(row: (typeof SPORTS_TO_AUDIT)[number]): Pr
     safeCount("sportsTeam", { where: { sport, ...invalidUrl("logo") } }),
     safeCount("teamAsset", { where: { sport, ...invalidUrl("logoUrl") } }),
   ])
-  const people = await peopleWork
+  // Not overlapped with the batch above: it reads every player and record row for the sport, and
+  // holding those beside the provider-mapping reads is the peak that killed the web server.
+  const people = await peopleHeadshotCoverage(sport)
 
   return {
     ...row,
@@ -1105,20 +1149,6 @@ export async function peopleHeadshotCoverage(sport: string): Promise<{ people: n
     safeCount("sportsPlayer", { where: { sport } }),
     safeCount("sportsPlayerRecord", { where: { sport } }),
   ])
-  const [players, records] = await Promise.all([
-    safeFindManyAll(
-      "sportsPlayer",
-      { where: { sport }, select: { name: true, imageUrl: true, sleeperId: true, source: true } },
-      playerTotal
-    ),
-    safeFindManyAll(
-      "sportsPlayerRecord",
-      { where: { sport }, select: { name: true, headshotUrl: true, headshotUrlSm: true, headshotUrlLg: true } },
-      recordTotal
-    ),
-  ])
-  if (players.length < playerTotal || records.length < recordTotal) return null
-
   const hasText = (value: unknown) => typeof value === "string" && value.trim().length > 0
   const covered = new Map<string, boolean>()
   const mark = (name: unknown, hasImage: boolean) => {
@@ -1126,14 +1156,32 @@ export async function peopleHeadshotCoverage(sport: string): Promise<{ people: n
     if (!key) return
     covered.set(key, (covered.get(key) ?? false) || hasImage)
   }
-  for (const row of players) {
-    const sleeperPhoto =
-      sport === "NFL" && (hasText(row.sleeperId) || String(row.source ?? "").toLowerCase() === "sleeper")
-    mark(row.name, hasText(row.imageUrl) || sleeperPhoto)
-  }
-  for (const row of records) {
-    mark(row.name, hasText(row.headshotUrl) || hasText(row.headshotUrlSm) || hasText(row.headshotUrlLg))
-  }
+  // Folded page by page; only the per-person map is kept. See IDENTITY_HEALTH_PAGE_SIZE.
+  const playersSeen = await forEachRowPage(
+    "sportsPlayer",
+    { where: { sport }, select: { name: true, imageUrl: true, sleeperId: true, source: true } },
+    playerTotal,
+    (rows) => {
+      for (const row of rows) {
+        const sleeperPhoto =
+          sport === "NFL" && (hasText(row.sleeperId) || String(row.source ?? "").toLowerCase() === "sleeper")
+        mark(row.name, hasText(row.imageUrl) || sleeperPhoto)
+      }
+    }
+  )
+  const recordsSeen = await forEachRowPage(
+    "sportsPlayerRecord",
+    { where: { sport }, select: { name: true, headshotUrl: true, headshotUrlSm: true, headshotUrlLg: true } },
+    recordTotal,
+    (rows) => {
+      for (const row of rows) {
+        mark(row.name, hasText(row.headshotUrl) || hasText(row.headshotUrlSm) || hasText(row.headshotUrlLg))
+      }
+    }
+  )
+  // A failed page means the coverage figure would be a slice, not a count: report nothing instead.
+  if (playersSeen < playerTotal || recordsSeen < recordTotal) return null
+
   let missing = 0
   for (const hasImage of covered.values()) if (!hasImage) missing++
   return { people: covered.size, missing }
@@ -1166,16 +1214,61 @@ export async function getSportsIdentityHealthSnapshot(
   return value
 }
 
+/*
+ * 🛑 THE WEB SERVER MUST NOT RUN THIS AUDIT TO RENDER /admin. Even run one slice at a time
+ * (#4557) it pages hundreds of thousands of rows through the Prisma engine, and that native
+ * memory is not handed back: on 2026-12-04 one /admin load left the web process at 6,491 MB
+ * RSS with only 226 MB of JS heap, and the next few ordinary page loads SIGKILLed it (8 GB cap),
+ * 502ing the whole site. So the audit runs on the WORKER (`/api/cron/sports-identity-health`),
+ * the result is stored here, and /admin reads the stored copy.
+ */
+export const PERSISTED_SNAPSHOT_KEY = "admin:sports-identity-health:snapshot:v1"
+/** Kept well past the 6-hour refresh, so a few missed runs show an old snapshot rather than none. */
+const PERSISTED_SNAPSHOT_TTL_MS = 14 * 24 * 60 * 60_000
+
+/** Runs the audit and stores it for /admin. Call from the worker (cron) only. */
+export async function computeAndPersistSportsIdentityHealthSnapshot(): Promise<SportsIdentityHealthSnapshot> {
+  const snapshot = await getSportsIdentityHealthSnapshot({ fresh: true })
+  const expiresAt = new Date(Date.now() + PERSISTED_SNAPSHOT_TTL_MS)
+  const data = JSON.parse(JSON.stringify(snapshot))
+  await prisma.sportsDataCache.upsert({
+    where: { cacheKey: PERSISTED_SNAPSHOT_KEY },
+    create: { cacheKey: PERSISTED_SNAPSHOT_KEY, data, expiresAt },
+    update: { data, expiresAt },
+  })
+  return snapshot
+}
+
+/** A snapshot with no rows, for when no stored audit exists yet. `generatedAt` is "" so the page can say so. */
+export function emptySportsIdentityHealthSnapshot(): SportsIdentityHealthSnapshot {
+  return { ...buildSportsIdentityHealthSnapshot({ rows: [] }), generatedAt: "" }
+}
+
+/**
+ * What /admin shows: the audit the worker last stored. One small row read; never runs the audit.
+ * Returns an empty snapshot (generatedAt "") when nothing is stored or the read fails.
+ */
+export async function readPersistedSportsIdentityHealthSnapshot(): Promise<SportsIdentityHealthSnapshot> {
+  try {
+    const row = await prisma.sportsDataCache.findUnique({ where: { cacheKey: PERSISTED_SNAPSHOT_KEY } })
+    const data = row?.data as SportsIdentityHealthSnapshot | null | undefined
+    if (data && typeof data === "object" && data.summary && Array.isArray(data.rows)) return data
+  } catch {
+    // Fall through: an unreadable cache must not take /admin down with it.
+  }
+  return emptySportsIdentityHealthSnapshot()
+}
+
 /** Test seam. */
 export function resetSportsIdentityHealthSnapshotCache() {
   snapshotCache = null
 }
 
 async function computeSportsIdentityHealthSnapshot(): Promise<SportsIdentityHealthSnapshot> {
-  const rows = await Promise.all(
-    SPORTS_TO_AUDIT.map((row) =>
-      row.id === "world-cup" ? buildAggregateForWorldCup(row) : buildAggregateForSport(row)
-    )
-  )
+  // In series for memory, not speed: see providerMappingAggregatesInSeries.
+  const rows: SportsIdentityHealthAggregate[] = []
+  for (const row of SPORTS_TO_AUDIT) {
+    rows.push(row.id === "world-cup" ? await buildAggregateForWorldCup(row) : await buildAggregateForSport(row))
+  }
   return buildSportsIdentityHealthSnapshot({ rows })
 }

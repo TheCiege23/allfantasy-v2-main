@@ -142,6 +142,8 @@ export function buildTradeDecisionSnapshot(input: {
         evaluatorSupported: input.serverDecisionResult.evaluatorSupported,
         reason: input.serverDecisionResult.reason,
         lineupBasis: input.serverDecisionResult.lineupBasis ?? null,
+        // A 3 to 5 team trade's fairness read (`multiTeamTradeGrade.ts`); absent on a two-team receipt.
+        ...(input.serverDecisionResult.fairness ? { fairness: cloneJson(input.serverDecisionResult.fairness) } : {}),
         lineupCoverage: cloneJson(input.serverDecisionResult.lineupCoverage ?? []),
         participants: input.serverDecisionResult.participants.map((participant) => {
           const outcome = outcomeByRosterId.get(participant.rosterId) ?? null

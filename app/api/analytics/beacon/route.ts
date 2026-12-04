@@ -6,6 +6,7 @@ import { HIGHLIGHTS_PREFIX } from '@/lib/analytics/highlights'
 import { parseHighlightMeta } from '@/lib/analytics/highlightMeta'
 import { consumeRateLimit, getClientIp } from '@/lib/rate-limit'
 import { ANALYTICS_TOOL_PRODUCT } from '@/lib/analytics/eventNames'
+import { redactInvitePath } from '@/lib/analytics/redactInvitePath'
 
 export const dynamic = 'force-dynamic'
 
@@ -48,7 +49,7 @@ export async function POST(req: NextRequest) {
   }
   const sessionId =
     typeof body.sessionId === 'string' && body.sessionId.length <= 80 ? body.sessionId : null
-  const path = typeof body.path === 'string' && body.path.length <= 500 ? body.path : null
+  const path = redactInvitePath(typeof body.path === 'string' && body.path.length <= 500 ? body.path : null)
   const meta =
     body.meta && typeof body.meta === 'object' && !Array.isArray(body.meta)
       ? (body.meta as Record<string, unknown>)

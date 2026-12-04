@@ -16,7 +16,7 @@ import { prisma } from '@/lib/prisma'
 import { validateDraftRoundsFitRoster } from '@/lib/live-draft-engine/RosterFitValidation'
 import { getDraftVariantSettings, updateDraftVariantSettings } from '@/lib/draft-defaults/DraftVariantSettingsHub'
 import { sanitizeRoundList } from '@/lib/draft-defaults/draftRoundList'
-import { draftFormatKeyForLeague, isDraftTypeAllowedOnSettingsTab, leagueSettingsDraftTypeFor } from '@/lib/draft-types/draftTypeRegistry'
+import { draftFormatKeyForLeague, isAutoAuction, isDraftExecutionMode, isDraftTypeAllowedOnSettingsTab, leagueSettingsDraftTypeFor, type DraftExecutionMode } from '@/lib/draft-types/draftTypeRegistry'
 import { CURRENT_TEAMS } from '@/lib/leagues/leagueTeamLifecycle'
 import { validateLeagueSettings } from '@/lib/league-settings-validation'
 import { getDraftOrderModeAndLotteryConfig, setDraftOrderModeAndLotteryConfig } from '@/lib/draft-lottery/lotteryConfigStorage'
@@ -328,7 +328,16 @@ export async function PATCH(
       configPatch.draft_type = normalizedDraftType
     }
   }
-  if (typeof body.rounds === 'number') {
+  /*
+   * 🛑 A SAVE THAT DOES NOT CHANGE THE ROUND COUNT LEAVES IT ALONE. The Draft tab used to send the
+   * roster-computed count with every save, and this branch gave anyone without AF Commissioner that
+   * count, so saving the timer or the reversal round turned an 18-round draft into 21 with no word
+   * (best ball audit 2026-12-03, item I). The panel now sends `rounds` only when the commissioner
+   * changed it. Any caller that sends the count the draft already has gets a no-op here, override
+   * flag included: an unrelated save must not mark a manual override either.
+   */
+  const savedRoundsBefore = typeof body.rounds === 'number' ? (await currentVariant()).config?.rounds : undefined
+  if (typeof body.rounds === 'number' && !(typeof savedRoundsBefore === 'number' && Math.round(body.rounds) === savedRoundsBefore)) {
     let rounds = Math.round(body.rounds)
     // Rounds = draftable roster spots (IR excluded; taxi/devy counted for dynasty/devy/C2C/salary
     // cap). Only an AF Commissioner may override it; anyone else gets the computed count.
@@ -570,6 +579,37 @@ export async function PATCH(
     }
   }
 
+  /*
+   * Live / offline / auto (best ball audit 2026-12-03, item E). The Draft tab is the one production screen
+   * that changes it after create. It is the draft room's own key (`draft_execution_mode`, read by
+   * DraftUISettingsResolver), and LeagueSettings.aiAutoPick follows it the way create sets it. The "CPU auto
+   * pick" toggle is a different setting (a manager whose clock runs out) and is not touched here.
+   */
+  let executionModeChange: DraftExecutionMode | null = null
+  if (body.executionMode !== undefined) {
+    if (!isDraftExecutionMode(body.executionMode)) return NextResponse.json({ error: 'Invalid draft mode' }, { status: 400 })
+    if (body.executionMode !== (await currentVariant()).draftUISettings.executionMode) executionModeChange = body.executionMode
+  }
+  // 🛑 Never save an auto auction: it never drafts (lib/draft-types/draftTypeRegistry.ts `isAutoAuction`). Only a
+  // save that CHANGES the type or the mode is judged, so a league already stuck that way can still save other
+  // settings while the commissioner fixes it.
+  if (executionModeChange || configPatch.draft_type !== undefined) {
+    const before = await currentVariant()
+    const typeChanged = configPatch.draft_type !== undefined && configPatch.draft_type !== before.config?.draft_type
+    const typeAfter = String(configPatch.draft_type ?? before.config?.draft_type ?? 'snake')
+    if ((executionModeChange || typeChanged) && isAutoAuction(typeAfter, executionModeChange ?? before.draftUISettings.executionMode)) {
+      return NextResponse.json(
+        { error: 'An auction can\'t run on Auto: the CPU picks, and nobody bids. Choose Live or Offline, or a snake or linear draft.', code: 'AUTO_AUCTION_UNSUPPORTED' },
+        { status: 400 },
+      )
+    }
+  }
+  if (executionModeChange) {
+    uiPatch.executionMode = executionModeChange
+    lsPatch.aiAutoPick = executionModeChange === 'auto'
+    lsSyncKeys.add('aiAutoPick')
+  }
+
   const hasConfig = Object.keys(configPatch).length > 0
   const hasUI = Object.keys(uiPatch).length > 0
   const hasSessionVariant = Object.keys(sessionVariantPatch).length > 0
@@ -585,6 +625,11 @@ export async function PATCH(
   })
   const rookieAuctionProblem = rookieAuctionStructureChangeError(draftSessionRow, { draftType: configPatch.draft_type, rounds: configPatch.rounds, auctionBudgetPerTeam: sessionVariantPatch.auctionBudgetPerTeam })
   if (rookieAuctionProblem) return NextResponse.json({ error: rookieAuctionProblem, code: 'ROOKIE_AUCTION_STRUCTURE_LOCKED' }, { status: 409 })
+  // The mode is chosen before the draft. Switching mid-draft would hand a live room to the CPU, or shut the
+  // room on managers who are picking, with no warning.
+  if (executionModeChange && draftSessionRow && draftSessionRow.status !== 'pre_draft') {
+    return NextResponse.json({ error: 'The draft has started, so its mode can\'t change now.', code: 'DRAFT_MODE_LOCKED' }, { status: 409 })
+  }
   const isActiveDraft =
     draftSessionRow &&
     draftSessionRow.status === 'in_progress'

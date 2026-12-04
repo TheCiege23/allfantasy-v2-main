@@ -81,8 +81,8 @@ describe("buildProviderMappingAggregate — identity health pagination", () => {
   })
 
   it("pages a population larger than one page's worth, in more than one query", async () => {
-    // 68,641 real rows (the NCAAF/Rolling Insights incident shape) at a 25,000 page size is
-    // ceil(68641/25000) = 3 pages -- confirms multi-page fetching actually happens, not just
+    // 68,641 real rows (the NCAAF/Rolling Insights incident shape) at a 5,000 page size is
+    // ceil(68641/5000) = 14 pages -- confirms multi-page fetching actually happens, not just
     // that the final count comes out right by coincidence of the mock.
     const total = 68_641
     const players = playerRows(total)
@@ -98,7 +98,7 @@ describe("buildProviderMappingAggregate — identity health pagination", () => {
       aliases: ["rollinginsights", "rolling_insights"],
     } as const)
 
-    expect(prismaMock.sportsPlayer.findMany).toHaveBeenCalledTimes(3)
+    expect(prismaMock.sportsPlayer.findMany).toHaveBeenCalledTimes(14)
     expect(result.providerPlayerRows).toBe(total)
     expect(result.unmappedProviderPlayers).toBe(total) // none mapped in this fixture
   })
@@ -106,7 +106,7 @@ describe("buildProviderMappingAggregate — identity health pagination", () => {
   it("takes exactly one query when the population exactly fills one page", async () => {
     // pages = ceil(totalRows / pageSize) is computed from the COUNT already in hand, not from
     // probing "did the last page come back full" -- so an exact page size needs no extra call.
-    const total = 25_000 // exactly one page at the default page size
+    const total = 5_000 // exactly one page at the default page size (kept small: see IDENTITY_HEALTH_PAGE_SIZE)
     const players = playerRows(total)
     prismaMock.sportsPlayer.count.mockResolvedValue(total)
     prismaMock.sportsPlayer.findMany.mockImplementation(pagedMock(players))

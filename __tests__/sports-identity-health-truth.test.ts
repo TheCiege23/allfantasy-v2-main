@@ -80,6 +80,35 @@ describe("buildProviderMappingAggregate — measuring against the right keys", (
     expect(result.unmappedProviderPlayers).toBe(1)
   })
 
+  it("counts every page of a population larger than one page, holding no page past its own fold", async () => {
+    // 12,345 players over 3 pages of 5,000; ids 0..6,999 are mapped, the rest are not.
+    const players = Array.from({ length: 12_345 }, (_, i) => ({ externalId: `sleeper:${i}` }))
+    const identities = Array.from({ length: 7_000 }, (_, i) => ({ sleeperId: String(i) }))
+    const teams = Array.from({ length: 6_001 }, (_, i) => ({ externalId: `t${i}`, name: `Team ${i}`, shortName: `T${i}` }))
+    const assets = Array.from({ length: 5_001 }, (_, i) => ({ teamCode: `t${i}`, teamName: `x${i}` }))
+    prismaMock.sportsPlayer.count.mockResolvedValue(players.length)
+    prismaMock.sportsPlayer.findMany.mockImplementation(paged(players))
+    prismaMock.playerIdentityMap.count.mockResolvedValue(identities.length)
+    prismaMock.playerIdentityMap.findMany.mockImplementation(paged(identities))
+    prismaMock.sportsTeam.count.mockResolvedValue(teams.length)
+    prismaMock.sportsTeam.findMany.mockImplementation(paged(teams))
+    prismaMock.teamAsset.count.mockResolvedValue(assets.length)
+    prismaMock.teamAsset.findMany.mockImplementation(paged(assets))
+
+    const result = await buildProviderMappingAggregate("NFL", {
+      provider: "Sleeper",
+      playerField: "sleeperId",
+      aliases: ["sleeper"],
+    } as never)
+
+    expect(result.mappedPlayerIds).toBe(7_000)
+    expect(result.unmappedProviderPlayers).toBe(5_345)
+    expect(result.mappedTeamRows).toBe(5_001)
+    expect(result.unmappedProviderTeams).toBe(1_000)
+    expect(prismaMock.sportsPlayer.findMany).toHaveBeenCalledTimes(3)
+    for (const [args] of prismaMock.sportsPlayer.findMany.mock.calls) expect((args as { take: number }).take).toBe(5_000)
+  })
+
   it("does not claim a team measurement when the team reference table is empty", async () => {
     prismaMock.sportsPlayer.count.mockResolvedValue(0)
     prismaMock.sportsPlayer.findMany.mockResolvedValue([])

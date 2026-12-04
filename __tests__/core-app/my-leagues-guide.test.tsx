@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import React from 'react'
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
@@ -168,13 +166,6 @@ describe('<MyLeaguesV4 /> — the guide', () => {
     expect(container.textContent).not.toContain('Every league you play')
   })
 
-  it('a phone card puts its one button beside the reason, not on a row of its own', () => {
-    const css = readFileSync(join(process.cwd(), 'components/core-app/af-my-leagues-guide.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-    const phone = css.slice(css.indexOf('@media (max-width: 720px)'))
-    expect(phone).toMatch(/\.af-ml-card\[data-view='grid'\]\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) auto/)
-    expect(phone).toMatch(/> \.af-ml-card-actions\s*\{[^}]*grid-column:\s*2/)
-  })
-
   it('groups honestly: needs you, in season (bench injuries), before the draft', () => {
     const { container } = renderBoard()
     const group = (id: string) => [...container.querySelectorAll(`#${id} .af-ml-card-name`)].map((e) => e.textContent)
@@ -183,25 +174,30 @@ describe('<MyLeaguesV4 /> — the guide', () => {
     expect(group('af-ml-predraft')).toEqual(['League pre'])
   })
 
-  it('a card says its reason once, in plain words, and the commissioner once', () => {
+  it('a row says its reason once, in plain words, the commissioner once, and the score on the right', () => {
     const { container } = renderBoard()
-    const card = [...container.querySelectorAll('.af-ml-card')].find((c) => c.textContent?.includes('League out'))!
-    expect(card.querySelector('.af-ml-reason')?.textContent).toBe('1 starter out')
-    expect(card.querySelectorAll('.af-ml-tag').length).toBe(0)
-    expect(card.textContent?.match(/COMMISH/g)?.length).toBe(1)
-    expect(card.querySelector('.af-ml-note')?.textContent).toBe('Week 10 · 20.3–18.1 vs Wounded Warriors')
-    expect(card.querySelector('.af-ml-open')?.textContent).toBe("See who's hurt")
+    const row = [...container.querySelectorAll('.af-mlr')].find((c) => c.textContent?.includes('League out'))!
+    expect(row.querySelector('.af-ml-reason')?.textContent).toBe('1 starter out')
+    expect(row.querySelectorAll('.af-ml-reason').length).toBe(1)
+    expect(row.querySelectorAll('[data-testid="commissioner-badge"]').length).toBe(1)
+    expect(row.textContent).not.toMatch(/COMMISH/)
+    // A scored head-to-head sits on the right edge, as on the home — not repeated as a note.
+    expect(row.querySelector('.af-hgl-score strong')?.textContent).toBe('20.3–18.1')
+    expect(row.querySelector('.af-ml-note')).toBeNull()
+    // The whole row is the link.
+    expect(row.tagName).toBe('A')
   })
 
-  it('an unscored game reads "Week 10 vs …", and a bench injury is a note, not a warning tint', () => {
+  it('an unscored game reads "Week 10 vs …", and a bench injury is a note, not a dot', () => {
     const { container } = renderBoard()
-    const cards = [...container.querySelectorAll('.af-ml-card')]
+    const cards = [...container.querySelectorAll('.af-mlr')]
     const q = cards.find((c) => c.textContent?.includes('League q'))!
     expect(q.querySelector('.af-ml-note')?.textContent).toBe('Week 10 vs Hustead')
     expect(q.querySelector('.af-ml-reason')?.textContent).toBe('1 starter questionable')
     const bench = cards.find((c) => c.textContent?.includes('League bench'))!
     expect(bench.querySelector('.af-ml-reason')?.textContent).toBe('3 players hurt')
-    expect(bench.getAttribute('data-tone')).toBeNull()
+    expect(bench.getAttribute('data-dot')).toBeNull()
+    expect(bench.querySelector('.af-ml-reason')?.getAttribute('data-tone')).toBe('muted')
   })
 
   it('folds the filters, the extra links, past seasons and the not-watched list', () => {

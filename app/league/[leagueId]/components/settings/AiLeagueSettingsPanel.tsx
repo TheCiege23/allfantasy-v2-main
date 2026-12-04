@@ -81,7 +81,7 @@ export function AiLeagueSettingsPanel({
         <SettingsSectionLabel>Core</SettingsSectionLabel>
         <div className="space-y-2">
           <SettingsToggleRow
-            label="League helper"
+            label="Chimmy helper"
             checked={chimmy}
             disabled={disabled}
             onChange={(v) => {
@@ -90,7 +90,7 @@ export function AiLeagueSettingsPanel({
             }}
           />
           <SettingsToggleRow
-            label="Waiver watchlist"
+            label="Waiver suggestions"
             checked={waiver}
             disabled={disabled}
             onChange={(v) => {
@@ -99,7 +99,7 @@ export function AiLeagueSettingsPanel({
             }}
           />
           <SettingsToggleRow
-            label="Trade health"
+            label="Trade advice"
             checked={trade}
             disabled={disabled}
             onChange={(v) => {
@@ -108,7 +108,7 @@ export function AiLeagueSettingsPanel({
             }}
           />
           <SettingsToggleRow
-            label="Manager engagement"
+            label="Lineup help"
             checked={lineup}
             disabled={disabled}
             onChange={(v) => {
@@ -117,7 +117,7 @@ export function AiLeagueSettingsPanel({
             }}
           />
           <SettingsToggleRow
-            label="Draft readiness"
+            label="Draft suggestions"
             checked={draft}
             disabled={disabled}
             onChange={(v) => {

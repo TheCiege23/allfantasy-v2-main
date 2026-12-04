@@ -23,6 +23,7 @@ import { isRedraftWeekSealed } from '@/lib/redraft/weekSealed'
 import { checkStatCorrectionsForSeason } from '@/lib/stat-corrections/statCorrectionDetector'
 import { rotatingBatch, SCORE_SYNC_BATCH } from '@/lib/redraft/scoreSyncBatch'
 import { runNativeGuillotineWeek } from '@/lib/guillotine/nativeGuillotineWeek'
+import { readChopAuctionRule } from '@/lib/guillotine/chopAuction'
 import { hasRedemptionSetting } from '@/lib/guillotine/redemption'
 import { applyDueRosterChanges } from '@/lib/guillotine/rosterScheduleApply'
 import { ROSTER_SCHEDULE_KEY } from '@/lib/guillotine/rosterSchedule'
@@ -533,6 +534,17 @@ async function runRedraftReconciliation() {
         }
       }
       /*
+       * The chop-night auction (lib/guillotine/chopAuctionRun.ts): right after a chop lands, its released players go
+       * up for live FAAB bids. Opened once per chop week; only a league with the rule on pays a read.
+       */
+      if (guillotine.outcome !== 'not_guillotine' && readChopAuctionRule(season.league?.settings).enabled) {
+        const { openChopAuctionForSeason } = await import('@/lib/guillotine/chopAuctionRun')
+        const auction = await openChopAuctionForSeason({ seasonId: season.id })
+        if (auction.outcome === 'opened' || auction.outcome === 'failed' || auction.outcome === 'skipped') {
+          guillotineOutcomes[`chop_auction_${auction.outcome}`] = (guillotineOutcomes[`chop_auction_${auction.outcome}`] ?? 0) + 1
+        }
+      }
+      /*
        * The chop-zone warning (lib/guillotine/chopAlerts.ts): the week being played is the next one to
        * chop, so about a day before its last game the teams at the bottom are told. Once a week, claimed
        * inside; every other tick stops at one indexed read.
@@ -587,6 +599,21 @@ async function runRedraftReconciliation() {
           if (reminder.outcome === 'sent') guillotineOutcomes.daily_start_reminder = (guillotineOutcomes.daily_start_reminder ?? 0) + 1
         } catch {
           guillotineOutcomes.daily_start_reminder_failed = (guillotineOutcomes.daily_start_reminder_failed ?? 0) + 1
+        }
+      }
+      /*
+       * The pick'em reminder (lib/guillotine/pickemReminder.ts, 2026-12-03): the day before the week's picks lock, a
+       * chopped manager who has not made "Who's next?" and "Top scorer" is told, once a week. Only a native Guilly
+       * league reaches here; inside, the first read (its chopped teams) stops a league with nobody chopped, and the
+       * window, the lock and the once-a-week record are checked after it.
+       */
+      if (guillotine.outcome !== 'not_guillotine' && guillotine.outcome !== 'season_complete') {
+        try {
+          const { sendPickemRemindersForSeason } = await import('@/lib/guillotine/pickemReminder')
+          const reminder = await sendPickemRemindersForSeason({ seasonId: season.id })
+          if (reminder.outcome === 'sent') guillotineOutcomes.pickem_reminder = (guillotineOutcomes.pickem_reminder ?? 0) + 1
+        } catch {
+          guillotineOutcomes.pickem_reminder_failed = (guillotineOutcomes.pickem_reminder_failed ?? 0) + 1
         }
       }
     } catch {

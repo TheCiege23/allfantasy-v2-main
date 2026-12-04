@@ -28,6 +28,11 @@ import { sanitizeRoundList } from './draftRoundList'
 /** Keeper rules (from session when present). */
 export interface KeeperVariantSettings {
   maxKeepers: number
+  /**
+   * Retired (2026-12-03): the league has ONE keeper deadline, set in the keeper settings
+   * (lib/keeper/keeperDeadline.ts `leagueKeeperDeadline`). Never read or written here any more;
+   * kept optional so an older client's payload still type-checks.
+   */
   deadline?: string | null
   maxKeepersPerPosition?: Record<string, number>
 }
@@ -165,7 +170,6 @@ export async function getDraftVariantSettings(leagueId: string): Promise<DraftVa
     sessionVariant = {
       keeperConfig: {
         maxKeepers: Math.max(0, Math.min(50, Math.round(Number(rawKeeper?.maxKeepers ?? 0) || 0))),
-        deadline: rawKeeper?.deadline ?? null,
         maxKeepersPerPosition: sanitizeKeeperPositionCaps(rawKeeper?.maxKeepersPerPosition),
       },
       devyConfig: {
@@ -376,10 +380,21 @@ export async function updateSessionVariant(
 
   if (patch.keeperConfig !== undefined) {
     const maxKeepers = Math.max(0, Math.min(50, Math.round(Number(patch.keeperConfig?.maxKeepers ?? 0) || 0)))
+    /*
+     * The draft session's own keeper deadline is retired: the league has one keeper deadline
+     * (lib/keeper/keeperDeadline.ts). A save drops any stored one and keeps everything else on the
+     * config (the locked keepers' auction prices, the automatic placement record), which a save used
+     * to wipe by writing only the three fields this screen edits.
+     */
+    const { deadline: _retiredDeadline, ...storedKeeper } =
+      session.keeperConfig && typeof session.keeperConfig === 'object' && !Array.isArray(session.keeperConfig)
+        ? (session.keeperConfig as Record<string, unknown>)
+        : ({} as Record<string, unknown>)
+    void _retiredDeadline
     updatePayload.keeperConfig = patch.keeperConfig && typeof patch.keeperConfig === 'object'
       ? {
+          ...storedKeeper,
           maxKeepers,
-          deadline: patch.keeperConfig.deadline ?? null,
           maxKeepersPerPosition: sanitizeKeeperPositionCaps(patch.keeperConfig.maxKeepersPerPosition),
         }
       : { maxKeepers: 0 }

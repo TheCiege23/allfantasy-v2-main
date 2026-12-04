@@ -2,7 +2,6 @@
 
 import Link from 'next/link'
 import posthog from 'posthog-js'
-import { availableImportPlatformsPhrase } from '@/lib/league-import/provider-ui-config'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { IMPORT_SEARCH_MIN_ROWS, matchesImportSearch } from '@/lib/league-import/importListSearch'
 /*
@@ -491,15 +490,6 @@ const FIELD_BY_PROVIDER: Partial<
 }
 
 /**
- * What the tile promises, where the generic line would be wrong.
- *
- * ⚠ "FINDS YOUR LEAGUES AUTOMATICALLY" IS THE DEFAULT FOR ANY PROVIDER WITH
- * DISCOVERY, AND FOR FANTRAX IT IS FALSE. Fantrax discovery cannot enumerate an
- * account without the Secret ID, which is a credential — it takes a league id
- * and lists that league's teams. Sleeper and Yahoo really do find leagues on
- * their own, so they keep the generic line.
- */
-/**
  * Where the MFL API key is saved: `MflApiKeyConnection`, mounted in Settings → Connected Accounts.
  *
  * 🛑 THE TILE AND THE ERROR NAMED DIFFERENT PLACES. The tile said "Settings → Connected Accounts";
@@ -510,14 +500,6 @@ const MFL_KEY_HREF = '/settings?tab=connected'
 
 /** Set when Connect is pressed on an empty field; typing into the field makes it obsolete. */
 const EMPTY_LEAGUE_ID_ERROR = 'Enter a league ID to continue.'
-
-const PROVIDER_TAGLINE: Partial<Record<ImportProvider, string>> = {
-  fantrax: 'League ID · pick your team',
-  /* No account, no cookie, no key — the only tile here that needs nothing first. */
-  fleaflicker: 'League ID · nothing to connect',
-  /* The key is not optional and not private-league-only; say so on the tile. */
-  mfl: 'League ID · API key required',
-}
 
 /*
  * Why an unavailable provider cannot be used is `importComingSoonMessage` in provider-ui-config —
@@ -574,7 +556,6 @@ function emptyDiscoveryMessage(provider: ImportProvider): string {
   }
   return 'The lookup worked, but no NFL leagues came back for that account.'
 }
-
 
 /**
  * Per-league outcome of a bulk run, in the user's terms. "Already imported" is a
@@ -645,30 +626,6 @@ function describeYahooError(code: string, description?: string): string {
     default:
       return `Yahoo returned an error: ${code}`
   }
-}
-
-/**
- * The lock beside the account line. An inline glyph rather than the 🔒 emoji it
- * replaced: an emoji renders at whatever size and colour the platform font
- * decides, so it sat a pixel high, ignored `currentColor`, and was announced by
- * screen readers as "locked". This inherits both and is `aria-hidden`, because
- * the sentence next to it already says what it means.
- */
-function LockGlyph() {
-  return (
-    <svg
-      className="af-im-lock"
-      width="13"
-      height="14"
-      viewBox="0 0 13 14"
-      fill="none"
-      aria-hidden
-      focusable="false"
-    >
-      <rect x="1" y="5.75" width="11" height="7.5" rx="2" stroke="currentColor" strokeWidth="1.3" />
-      <path d="M3.75 5.75V4a2.75 2.75 0 0 1 5.5 0v1.75" stroke="currentColor" strokeWidth="1.3" />
-    </svg>
-  )
 }
 
 /**
@@ -775,41 +732,22 @@ const PROVIDER_INITIAL: Partial<Record<ImportProvider, string>> = {
 }
 
 /*
- * ⚠ SLEEPER WAS THE ONLY PILL WITHOUT A TAG, AND IT IS THE DEFAULT-SELECTED ONE.
- * Five of the six read "· league ID"; the one that opens selected read nothing —
- * so the active pill was visibly shorter than its neighbours and looked truncated
- * rather than chosen, and the row's one job (tell me what each platform will ask
- * for before I press it) had a hole exactly where most people start. Yahoo's slot
- * is filled by the "Coming soon" branch, so this completes the set.
+ * Phase 4: what each platform's row on the first screen asks for, in two words. Everything not
+ * named here asks for a league link (or its id), which is the row's fallback.
  */
-const PROVIDER_PILL_TAG: Partial<Record<ImportProvider, string>> = {
-  sleeper: 'username',
-  espn: 'league ID',
-  mfl: 'league ID + key',
-  fantrax: 'league ID',
-  fleaflicker: 'league ID',
+const PICK_ROW_HINT: Partial<Record<ImportProvider, string>> = {
+  sleeper: 'Username',
+  mfl: 'League link + API key',
 }
 
-/*
- * The hero's numbers. Derived from provider-ui-config so they move when a platform is switched on
- * or off, the same rule the row itself follows — a literal "5 platforms" would be wrong the day
- * Yahoo comes back.
- */
-const LIVE_PLATFORM_COUNT = IMPORT_PROVIDER_UI_OPTIONS.filter((o) => o.available).length
-const LIVE_SPORT_COUNT = new Set(
-  IMPORT_PROVIDER_UI_OPTIONS.filter((o) => o.available).flatMap((o) => [...o.supportedSports]),
-).size
-
-/*
- * How much work each platform is, on its tile — the thing people want to know before they press
- * one. ESPN is the honest outlier: a one-time cookie copy on a computer.
- */
-const PROVIDER_EFFORT: Partial<Record<ImportProvider, string>> = {
-  sleeper: '30 sec',
-  espn: '3 min · once',
-  fantrax: '1 min',
-  mfl: '2 min · once',
-  fleaflicker: '20 sec',
+/* Phase 4: the second screen's question, one per platform, with one line under it. */
+const FIELD_HEADLINE: Partial<Record<ImportProvider, { title: string; sub: string }>> = {
+  sleeper: { title: 'Your Sleeper username', sub: 'We find every league on that account this season.' },
+  espn: { title: 'Paste your ESPN league link', sub: 'Or just the league ID number.' },
+  fantrax: { title: 'Paste your Fantrax league link', sub: 'Or just the league ID.' },
+  mfl: { title: 'Paste your MFL league link', sub: 'Or just the league ID number.' },
+  fleaflicker: { title: 'Paste your Fleaflicker league link', sub: 'Or just the league ID number.' },
+  yahoo: { title: 'Bring in your Yahoo league', sub: 'Yahoo lists your leagues once you connect.' },
 }
 
 /**
@@ -991,6 +929,17 @@ export function ImportV4({
   initialPairWith,
 }: ImportV4Props) {
   const [provider, setProvider] = useState<ImportProvider>(defaultProvider ?? 'sleeper')
+  /*
+   * Phase 4 (simplify plan): the screen opens on ONE question, "Where do you play?", and the field
+   * for that platform is a second screen. Anything that already names the platform skips the
+   * question: a `?provider=` deep link (page.tsx passes `defaultProvider` only then), a prefilled
+   * username or league id, a Yahoo round-trip, a design-preview state.
+   */
+  const [platformChosen, setPlatformChosen] = useState(
+    Boolean(
+      defaultProvider || initialAccount || initialLeagueSourceId || initialPairWith || yahooError || yahooConnected || state,
+    ),
+  )
   const [account, setAccount] = useState(initialAccount ?? '')
   const [leagues, setLeagues] = useState<DiscoveredLeague[]>([])
   const [accountLabel, setAccountLabel] = useState<string | null>(null)
@@ -1029,6 +978,13 @@ export function ImportV4({
   const [espnConnected, setEspnConnected] = useState<boolean | null>(null)
   /* The guided ESPN flow's last "Test connection" answer; it labels the cookie step below. */
   const [espnCheck, setEspnCheck] = useState<EspnLeagueCheckStatus>({ k: 'idle' })
+  /* The ESPN cookie door opens itself once the league check says this league needs cookies. */
+  const espnDoorRef = useRef<HTMLDetailsElement | null>(null)
+  useEffect(() => {
+    if (espnCheck.k === 'needs_cookies' || espnCheck.k === 'cookies_rejected') {
+      if (espnDoorRef.current) espnDoorRef.current.open = true
+    }
+  }, [espnCheck.k])
 
   const selectable = isImportProviderAvailable(provider)
   /* Yahoo is coming soon, but an allowlisted account can import it by copy-paste instead. */
@@ -1277,6 +1233,12 @@ export function ImportV4({
    * the surrounding context visible so the screen still reads as one flow.
    */
   const errorRef = useRef<HTMLDivElement | null>(null)
+  /* An ESPN error that says "connect ESPN" points at the cookie door, so open it. */
+  useEffect(() => {
+    if (provider === 'espn' && error && needsConnectionSetup(error) && espnDoorRef.current) {
+      espnDoorRef.current.open = true
+    }
+  }, [error, provider])
   useEffect(() => {
     if (!error) return
     errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
@@ -1979,17 +1941,6 @@ export function ImportV4({
   const stepsFilled = leagues.length > 0 ? 3 : 2
 
   /*
-   * The header chip becomes "<PLATFORM> CONNECTED" on 4d, per the handoff. Only
-   * claimed once discovery has actually returned that provider's leagues —
-   * saying "connected" before anything came back would be asserting a state we
-   * have not observed.
-   */
-  const connectedLabel =
-    leagues.length > 0
-      ? `${(IMPORT_PROVIDER_UI_OPTIONS.find((o) => o.provider === provider)?.label ?? provider).toUpperCase()} CONNECTED`
-      : null
-
-  /*
    * ⚠ 6c IS A TAKEOVER, AND APPENDING IT WAS NOT ENOUGH. Rendered below the picker
    * and the discovered list, the progress ring landed roughly 1,400px down a page
    * the user was not scrolled to — so pressing Import appeared to do nothing, which
@@ -2002,6 +1953,32 @@ export function ImportV4({
    * `Working` line and leaves the form on screen; the takeover starts once a
    * specific league is being read or written.
    */
+  /*
+   * The first screen: only while nothing has named a platform and nothing is under way. A linked
+   * Sleeper account that the silent lookup already answered skips it (its leagues are the screen),
+   * and so does a verify refusal from that lookup, which lives in the field screen.
+   */
+  const onPickScreen =
+    !platformChosen && leagues.length === 0 && phase.k === 'idle' && !verifyGate && !error
+
+  /*
+   * A bulk run where every ticked league made it in (new, or already here). Anything that needs the
+   * person — a confirmation, a failure — keeps the list on screen, because the list is where those
+   * rows' Confirm and Retry buttons live.
+   */
+  const bulkAllIn =
+    bulkDone &&
+    !bulkRunning &&
+    bulkCounts.needsAttestation + bulkCounts.failed === 0 &&
+    bulkCounts.done + bulkCounts.exists > 0
+  const bulkInCount = bulkCounts.done + bulkCounts.exists
+
+  /*
+   * Phase 4: once leagues are on screen the list IS the screen. The form folds to one line, and
+   * comes back whenever it has something to say (an error or a verify refusal render inside it).
+   */
+  const formFolded = leagues.length > 0 && !error && !verifyGate
+
   const importTakeover =
     phase.k === 'previewing' ||
     phase.k === 'committing' ||
@@ -2269,7 +2246,7 @@ export function ImportV4({
           : 'Connect Yahoo'
         : canDiscover
           ? 'Find my leagues'
-          : 'Connect'}
+          : 'Check my league'}
       <span className="af-im-submit-arrow" aria-hidden>
         &rarr;
       </span>
@@ -2283,7 +2260,7 @@ export function ImportV4({
      * CSS only — the form stays mounted, so nothing it holds (a typed id, the ESPN panel's
      * state) is lost when the person presses Back.
      */
-    <div className="af-core af-im" data-phase={phase.k}>
+    <div className="af-core af-im af-im--simple" data-phase={phase.k} data-screen={onPickScreen ? 'pick' : 'field'}>
       {/*
         ── Top bar, per handoffs 4c/4d ──────────────────────────────────
         Brand left; on the right the READ-ONLY chip that every signed-in screen
@@ -2298,22 +2275,10 @@ export function ImportV4({
           <span className="af-im-wordmark">AllFantasy</span>
         </Link>
         <div className="af-im-topbar-right">
-          {connectedLabel ? (
-            <span className="af-im-connected af-num">{connectedLabel}</span>
-          ) : (
-            <span className="af-im-readonly af-num">Read-only</span>
-          )}
           {/*
-            6a build rule 4: the chip AND its `?` ride every step of this flow,
-            the same way they do on every signed-in screen. It sits outside the
-            connected/read-only swap because the explanation is the same either
-            way — what changed is which account is connected, not what we do
-            with it.
+            Phase 4 removed the "Read-only" chip and its `?`: the promise is said once, in the
+            first screen's subline, instead of on every step.
           */}
-          <Hint label="What read-only means">
-            AllFantasy never changes anything on {availableImportPlatformsPhrase()}. We read your leagues and
-            point you to the exact league and screen where you make the change.
-          </Hint>
           <Link href="/core" className="af-im-skip">
             Skip for now
           </Link>
@@ -2335,60 +2300,20 @@ export function ImportV4({
       <StepBar current={stepsFilled} total={3} />
 
       {/*
-        ── The hero, on the /core page language ─────────────────────────────
-        A lit card with the kicker, one sentence, and three numbers that are derived rather than
-        written: platforms and sports come from provider-ui-config, so the strip cannot claim a
-        platform the row below greys out. "0 passwords" is the trust contract stated as a number.
-        The two side doors (native copy, new league) moved under it as quiet links — they were two
-        full paragraphs between the title and the platform row, which is the one thing every
-        visitor came to press.
+        ── Phase 4: one question, one promise ──────────────────────────────
+        The hero card, its three-number strip and the three side links are gone. The first screen
+        asks where you play and says the one thing people worry about; the field screen carries its
+        own headline inside the card.
       */}
-      <header className="af-im-head">
-        <div className="af-im-hero">
-          <div className="af-im-hero-copy">
-            <span className="af-label">Set up your league</span>
-            <h1 className="af-im-title">Bring your league to AllFantasy.</h1>
-            <p className="af-im-sub">
-              Pick where you play and follow the steps. We build a read-only copy of your teams,
-              matchups and scoring &mdash; nothing on your platform ever changes.
-            </p>
-          </div>
-          <dl className="af-im-hero-stats">
-            <div className="af-im-hero-stat">
-              <dt>Platforms</dt>
-              <dd className="af-num">{LIVE_PLATFORM_COUNT}</dd>
-            </div>
-            <div className="af-im-hero-stat">
-              <dt>Sports</dt>
-              <dd className="af-num">{LIVE_SPORT_COUNT}</dd>
-            </div>
-            <div className="af-im-hero-stat">
-              <dt>Passwords asked</dt>
-              <dd className="af-num">0</dd>
-            </div>
-          </dl>
-        </div>
-        <nav className="af-im-create-row" aria-label="Other ways to start">
-          <p className="af-im-create-option">
-            Already imported?{' '}
-            <Link href="/create-league#imported-leagues">
-              Make it native <span aria-hidden>&rarr;</span>
-            </Link>
+      {onPickScreen ? (
+        <header className="af-im-head af-im-ask">
+          <h1 className="af-im-title">Where do you play?</h1>
+          <p className="af-im-sub">
+            We copy your league in, read-only. Nothing on your platform changes, and we never ask
+            for your password.
           </p>
-          <p className="af-im-create-option">
-            Starting fresh?{' '}
-            <Link href="/create-league" data-testid="import-create-league">
-              Create a new league <span aria-hidden>&rarr;</span>
-            </Link>
-          </p>
-          <p className="af-im-create-option">
-            Just looking?{' '}
-            <Link href="/demo" data-testid="import-try-demo">
-              Try the demo league <span aria-hidden>&rarr;</span>
-            </Link>
-          </p>
-        </nav>
-      </header>
+        </header>
+      ) : null}
 
       {/*
         The outcome of a Yahoo round-trip. Both of these were previously written to
@@ -2437,23 +2362,55 @@ export function ImportV4({
         step you are on is the thing on top; the form to look somewhere else stays right below it.
       */}
       {/* ── Discovered leagues ──────────────────────────────────────── */}
-      {leagues.length > 0 && phase.k !== 'done' && !importTakeover ? (
+      {/* ── Phase 4: the bulk run's own done screen ─────────────────── */}
+      {bulkAllIn && phase.k !== 'done' && !importTakeover ? (
+        <section className="af-im-card af-im-card--alldone" data-testid="import-bulk-all-in">
+          <h2 className="af-im-found-title">
+            Your {bulkInCount} {bulkInCount === 1 ? 'league is' : 'leagues are'} in
+          </h2>
+          <p className="af-im-found-sub">
+            Scores, lineups and news keep themselves up to date. Nothing on {providerLabel} changed.
+          </p>
+          <div className="af-im-alldone-actions">
+            <Link href={returnTo || '/core/leagues'} className="af-btn af-im-alldone-go">
+              {returnTo ? 'Back to where you were' : 'Go to my leagues'}
+            </Link>
+            <button
+              type="button"
+              className="af-btn af-btn--ghost af-im-alldone-alt"
+              onClick={() => {
+                setBulkDone(false)
+                setBulkStatus({})
+                setBulkMessage({})
+                setAccount('')
+                reset()
+                setPlatformChosen(false)
+              }}
+            >
+              Add a league from another platform
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      {leagues.length > 0 && phase.k !== 'done' && !importTakeover && !bulkAllIn ? (
         <section
           className="af-im-card af-im-card--leagues"
           data-many={leagues.length > 4 ? 'true' : undefined}
           ref={leaguesRef}
         >
           <header className="af-im-result-head">
-            <h2 className="af-label">
+            {/*
+              Phase 4: a headline that says what happened, and the one instruction under it. The
+              rows arrive ticked (defaultExclusionsFor), so the instruction is to untick.
+            */}
+            <h2 className="af-im-found-title">
               {rowsAreTeams
                 ? accountLabel
                   ? `Which team is yours in ${accountLabel}?`
                   : 'Which team is yours?'
-                : accountLabel
-                  ? `Leagues for ${accountLabel}`
-                  : 'Leagues we found'}
+                : `We found ${leagues.length} ${leagues.length === 1 ? 'league' : 'leagues'}`}
             </h2>
-            <span className="af-chip af-num">{leagues.length}</span>
             {/*
               Select all / clear. A 55-league Sleeper account was the case that asked for it: the
               only way to import three of them was to untick fifty-two boxes. "Select all" goes
@@ -2485,6 +2442,9 @@ export function ImportV4({
               </span>
             ) : null}
           </header>
+          {leagues.length > 1 && !rowsAreTeams ? (
+            <p className="af-im-found-sub">All ticked. Untick any you don&rsquo;t want.</p>
+          ) : null}
 
           {handleLinkedElsewhere ? (
             <p className="af-im-field-help" role="status" data-testid="import-sleeper-linked-elsewhere">
@@ -2716,12 +2676,11 @@ export function ImportV4({
               ) : null}
             </div>
           ) : null}
-          <ReadOnlyPromise />
         </section>
       ) : null}
 
       {/* ── Step 1: provider picker ─────────────────────────────────── */}
-      {importTakeover ? null : (
+      {importTakeover || bulkAllIn ? null : (
       <section className="af-im-card af-im-card--connect">
         {/*
           The section heading used to repeat the h1 verbatim ("Where do you already play?"),
@@ -2746,125 +2705,113 @@ export function ImportV4({
           picture keeps the row honest in both directions — it will say "soon"
           again the day a provider is switched off, without an edit here.
         */}
-        <div className="af-im-providers" role="group" aria-label="Fantasy platform">
-          {IMPORT_PROVIDER_UI_OPTIONS.map((opt) => {
-            const available = opt.available
-            const active = provider === opt.provider
-            const tag = available
-              ? PROVIDER_PILL_TAG[opt.provider]
-              : opt.provider === 'yahoo' && yahooCopyPasteEnabled
-                ? 'copy-paste'
-                : 'Coming soon'
-            return (
-              <button
-                key={opt.provider}
-                type="button"
-                className="af-im-provider"
-                data-active={active}
-                data-available={available}
-                /* An unavailable platform's "Coming soon" tile is a placeholder — not in the iOS app (2.1). */
-                data-hide-in-ios-app={available ? undefined : ''}
-                data-testid={`import-tab-${opt.provider}`}
-                /*
-                  ⚠ A PAUSED TILE STILL TAKES THE CLICK — to explain itself, and nothing else.
-                  `selectable` below is false for it, so no field, no discovery and no preview
-                  can start; the "selected?" strip says why. A disabled tile had nowhere to put
-                  that sentence except under every other tab.
-                */
-                aria-pressed={active}
-                onClick={() => {
-                  setProvider(opt.provider)
-                  setAccount('')
-                  reset()
-                }}
-              >
-                <span className="af-platform af-platform-mark af-im-mark" data-platform={opt.provider} aria-hidden>
-                  {PROVIDER_INITIAL[opt.provider] ?? opt.label.charAt(0)}
-                </span>
-                {/*
-                  The name over its tag. A wrapper rather than a CSS grid on the
-                  button, because the stack is now the layout at EVERY width — the
-                  grid-row trick that did this below 560px only worked while the
-                  desktop case was a single line, and keeping two mechanisms for
-                  one arrangement is how they drift apart.
-                */}
-                <span className="af-im-provider-text">
-                  <span className="af-im-provider-label">{providerPillLabel(opt.label)}</span>
-                  {tag ? <span className="af-im-soon af-num">&middot; {tag}</span> : null}
-                </span>
-                {available && PROVIDER_EFFORT[opt.provider] ? (
-                  <span className="af-im-effort af-num">{PROVIDER_EFFORT[opt.provider]}</span>
-                ) : null}
-              </button>
-            )
-          })}
-        </div>
+        {onPickScreen ? (
+          <>
+            {/*
+              ── Phase 4, screen 1: one row per platform, and the tap IS the choice ──
+              Big rows with the one thing each platform asks for, so nobody reads a paragraph
+              before pressing the platform they already know they are on. Availability is still
+              provider-ui-config's answer, so a switched-off platform greys itself.
+            */}
+            <div className="af-im-providers af-im-pick" role="group" aria-label="Fantasy platform">
+              {IMPORT_PROVIDER_UI_OPTIONS.map((opt) => {
+                const available = opt.available
+                const pasteWay = opt.provider === 'yahoo' && !available && yahooCopyPasteEnabled
+                const hint = available
+                  ? PICK_ROW_HINT[opt.provider] ?? 'League link'
+                  : pasteWay
+                    ? 'Copy-paste'
+                    : 'Coming soon'
+                return (
+                  <button
+                    key={opt.provider}
+                    type="button"
+                    className="af-im-provider af-im-pick-row"
+                    data-active={false}
+                    data-available={available}
+                    data-hide-in-ios-app={available ? undefined : ''}
+                    data-testid={`import-tab-${opt.provider}`}
+                    aria-pressed={false}
+                    aria-disabled={!available && !pasteWay ? true : undefined}
+                    onClick={() => {
+                      if (!available && !pasteWay) return
+                      setProvider(opt.provider)
+                      setAccount('')
+                      reset()
+                      setPlatformChosen(true)
+                    }}
+                  >
+                    <span className="af-platform af-platform-mark af-im-mark" data-platform={opt.provider} aria-hidden>
+                      {PROVIDER_INITIAL[opt.provider] ?? opt.label.charAt(0)}
+                    </span>
+                    <span className="af-im-provider-text">
+                      <span className="af-im-provider-label">{providerPillLabel(opt.label)}</span>
+                      <span className="af-im-soon">{hint}</span>
+                    </span>
+                    {available || pasteWay ? (
+                      <span className="af-im-pick-chevron" aria-hidden>
+                        &rsaquo;
+                      </span>
+                    ) : null}
+                  </button>
+                )
+              })}
+            </div>
+            <p className="af-im-pick-fresh">
+              Starting fresh?{' '}
+              <Link href="/create-league" data-testid="import-create-league">
+                Create a league
+              </Link>
+            </p>
+          </>
+        ) : formFolded ? (
+          <p className="af-im-pick-fresh af-im-fold">
+            Not the right account?{' '}
+            <button
+              type="button"
+              className="af-im-fold-btn"
+              data-testid="import-back-to-platforms"
+              onClick={() => {
+                setAccount('')
+                reset()
+                setVerifyGate(null)
+                setPlatformChosen(false)
+              }}
+            >
+              Look somewhere else
+            </button>
+          </p>
+        ) : (
+          <>
+            {/*
+              ── Phase 4, screen 2: the platform's own question ─────────────────
+              The back link carries the platform's name, so it says both where you are and how to
+              change it. The six-pill row and its caption strip are gone from this screen.
+            */}
+            <button
+              type="button"
+              className="af-im-back"
+              data-testid="import-back-to-platforms"
+              aria-label={`${providerLabel} — choose a different platform`}
+              onClick={() => {
+                setAccount('')
+                reset()
+                // A refusal belonged to the platform being left; the first screen hides it anyway.
+                setVerifyGate(null)
+                setPlatformChosen(false)
+              }}
+            >
+              <span aria-hidden>&lsaquo;</span> {providerPillLabel(providerLabel)}
+            </button>
+            <div className="af-im-ask af-im-ask--field">
+              <h1 className="af-im-title">{FIELD_HEADLINE[provider]?.title ?? `Connect ${providerLabel}`}</h1>
+              {FIELD_HEADLINE[provider]?.sub ? <p className="af-im-sub">{FIELD_HEADLINE[provider]?.sub}</p> : null}
+            </div>
+          </>
+        )}
 
-        {/*
-          What the chosen pill costs you, in one line: what it asks for, and which
-          sports it can carry. Both used to sit on every tile at once; here they
-          describe the field immediately below them.
-        */}
-        {/*
-          ⚠ IT DESCRIBED THE SELECTED PILL WITHOUT NAMING IT. Two quiet lines of grey
-          under a six-pill row is ambiguous by construction — "Finds your leagues
-          automatically" is true of Sleeper AND Yahoo, and nothing in the sentence
-          said which one it was about. Repeating the platform's own mark and name
-          anchors it, and it is the same mark that is lit in the row directly above,
-          so the eye connects the two without reading either.
-        */}
-        <p className="af-im-context">
-          <span className="af-platform af-platform-mark af-im-context-mark" data-platform={provider} aria-hidden>
-            {PROVIDER_INITIAL[provider] ?? providerLabel.charAt(0)}
-          </span>
-          <span className="af-im-context-meta">
-            {selectable
-              ? PROVIDER_TAGLINE[provider] ??
-                (canDiscover ? 'Finds your leagues automatically' : 'League ID · read-only')
-              : yahooViaPaste
-                ? 'Copy-paste for now — see below'
-                : 'Paused — see below'}
-          </span>
-          {(IMPORT_PROVIDER_UI_OPTIONS.find((o) => o.provider === provider)?.supportedSports ?? [])
-            .map((sport) => (
-              <span key={sport} className="af-im-context-sport af-num" data-sport={sport}>
-                {sport}
-              </span>
-            ))}
-        </p>
-
-        {/*
-          ── The guide ────────────────────────────────────────────────────────
-          One render. On a wide screen af-import.css places it in the card's right-hand column
-          (it is a direct child of this grid on purpose); on a phone it stays here, between the
-          platform you picked and the box it asks you to fill. See ImportGuide's header for why
-          each step and snag exists.
-        */}
-        <ImportGuide
-          provider={provider}
-          providerLabel={providerLabel}
-          available={selectable}
-          espnConnected={espnConnected}
-          pausedNote={
-            yahooViaPaste
-              ? {
-                  title: 'By copy-paste for now',
-                  body: (
-                    <>
-                      Yahoo&rsquo;s direct connection isn&rsquo;t open yet. Copy two pages from your league &mdash;
-                      settings and standings &mdash; into the checklist and it imports. On a computer, the Send to
-                      AllFantasy bookmark makes it one click per page.
-                    </>
-                  ),
-                }
-              : undefined
-          }
-          mark={
-            <span className="af-platform af-platform-mark" data-platform={provider} aria-hidden>
-              {PROVIDER_INITIAL[provider] ?? providerLabel.charAt(0)}
-            </span>
-          }
-        />
+        {onPickScreen || formFolded ? null : (
+        <>
 
         {/*
           ── 6a: why a provider is unavailable ─────────────────────────────────
@@ -3000,17 +2947,6 @@ export function ImportV4({
               <label className="af-im-field">
                 <span className="af-label">
                   {field.label}
-                  {/*
-                    6a build rule 1: this label and placeholder change with the
-                    platform, and the `?` is where that rule is explained rather
-                    than merely obeyed. Someone who picked ESPN after typing a
-                    Sleeper username needs to know the box now wants something
-                    else — the swap alone does not say so.
-                  */}
-                  <Hint label="Why this field changes">
-                    Sleeper connects by username. ESPN, MFL, Fantrax and Fleaflicker connect
-                    by league ID — the field swaps when you pick a platform.
-                  </Hint>
                 </span>
                 {/*
                   ⚠ THE ACTION SITS ON THE FIELD'S ROW, NOT UNDER IT. The submit
@@ -3075,6 +3011,7 @@ export function ImportV4({
                     ) : null}
                   </span>
                 ) : null}
+                {provider === 'mfl' ? (
                 <span className="af-im-field-help">
                   {/*
                     ⚠ "CONNECT ESPN ABOVE" IS WRONG ONCE ESPN IS CONNECTED — it tells
@@ -3083,18 +3020,12 @@ export function ImportV4({
                     map cannot know, so the one provider whose help depends on live
                     state gets it swapped here.
                   */}
-                  {provider === 'espn' && espnConnected === true
-                    ? 'ESPN is connected, so paste a league ID — the leagueId= number in your league URL — and we will read it as you. Paste either. We never ask for your ESPN password.'
-                    : field.help}
-                  {provider === 'mfl' ? (
-                    <>
-                      {' '}
-                      <Link href={MFL_KEY_HREF} className="af-im-error-link" data-testid="import-mfl-key-link">
-                        Save your MFL API key →
-                      </Link>
-                    </>
-                  ) : null}
+                  {/* Phase 4: the rest of this help now opens from "Where do I find it?". */}
+                  <Link href={MFL_KEY_HREF} className="af-im-error-link" data-testid="import-mfl-key-link">
+                    Save your MFL API key →
+                  </Link>
                 </span>
+                ) : null}
               </label>
             ) : (
               <div className="af-im-field">
@@ -3155,7 +3086,51 @@ export function ImportV4({
             {provider === 'espn' ? (
               <EspnLeagueCheck leagueInput={account} espnConnected={espnConnected} onStatus={setEspnCheck} />
             ) : null}
+            {/*
+              Phase 4: the step-by-step guide is a door, closed. Most people know their username or can
+              copy a link; the ones who cannot open it. (It used to fill the right-hand column on a
+              wide screen and sit between the platform and the field on a phone.)
+            */}
+            <details className="af-im-door" data-testid="import-where-door">
+              <summary>Where do I find it?</summary>
+              {field ? <p className="af-im-door-lead">{provider === 'espn' && espnConnected === true
+                ? 'ESPN is connected, so paste a league ID — the leagueId= number in your league URL — and we will read it as you. Paste either. We never ask for your ESPN password.'
+                : field.help}</p> : null}
+            <ImportGuide
+                provider={provider}
+                providerLabel={providerLabel}
+                available={selectable}
+                espnConnected={espnConnected}
+                pausedNote={
+                  yahooViaPaste
+                    ? {
+                        title: 'By copy-paste for now',
+                        body: (
+                          <>
+                            Yahoo&rsquo;s direct connection isn&rsquo;t open yet. Copy two pages from your league &mdash;
+                            settings and standings &mdash; into the checklist and it imports. On a computer, the Send to
+                            AllFantasy bookmark makes it one click per page.
+                          </>
+                        ),
+                      }
+                    : undefined
+                }
+                mark={
+                  <span className="af-platform af-platform-mark" data-platform={provider} aria-hidden>
+                    {PROVIDER_INITIAL[provider] ?? providerLabel.charAt(0)}
+                  </span>
+                }
+              />
+            </details>
             {provider === 'espn' ? (
+              /*
+                Phase 4: the cookie step is a door. A public league never needs it, so it starts
+                closed, and opens itself when the league check says this league does need it.
+              */
+              <details className="af-im-door af-im-door--espn" ref={espnDoorRef} data-testid="import-espn-door">
+                <summary>
+                  {espnConnected === true ? 'ESPN is connected' : 'Private league? Connect ESPN once, on a computer'}
+                </summary>
               <div
                 className="af-im-espn"
                 data-connected={espnConnected === true ? 'true' : 'false'}
@@ -3189,6 +3164,7 @@ export function ImportV4({
                 )}
                 <EspnConnectPanel onConnectedChange={handleEspnConnectedChange} leagueInputForTest={account} />
               </div>
+              </details>
             ) : null}
 
             {/*
@@ -3197,29 +3173,6 @@ export function ImportV4({
               pressing the button with nothing typed is the NORMAL path.
             */}
             {field ? null : submitButton}
-
-            {/*
-              6a: the account line that sits directly under the connect action. The promise it
-              makes ("read-only, no password, ever") is the same one the trust card below spells
-              out, and it belongs here because this is the moment someone decides to type.
-            */}
-            {/*
-              ⚠ IT TOLD A SIGNED-IN USER TO CREATE AN ACCOUNT. The handoff's sentence
-              — "Create a free account to connect your Sleeper league" — was written
-              for the unauthenticated landing variant of this screen. /import is not
-              that screen: app/import/page.tsx redirects to /login before rendering a
-              pixel, so LITERALLY EVERY person who reads this line already has the
-              account it asks them to make. Under a filled-in step bar that says
-              "Account" is done, it reads as the page having lost track of who you are.
-
-              The half that was worth keeping is the promise, not the call to action:
-              this is the moment someone decides to type an identifier, and it is where
-              "read-only, no password" has to be in view.
-            */}
-            <p className="af-im-account-note">
-              <LockGlyph /> We connect your {providerLabel} league read-only &mdash; no password,
-              ever, and nothing on {providerLabel} changes.
-            </p>
 
             {phase.k === 'discovering' ? <Working label="Looking up your leagues…" /> : null}
 
@@ -3301,58 +3254,14 @@ export function ImportV4({
           </div>
         ) : null}
 
-        <ReadOnlyPromise />
-
         {/*
-          ⚠ THIS LINK WAS CONDITIONED ON FANTRAX BEING UNAVAILABLE, so making
-          Fantrax work removed the only pointer to the CSV uploader. The upload
-          is still the second way in — an export carries seasons the live API
-          does not expose, and a league the fxea API will not serve has nowhere
-          else to go — so the door stays. It is hidden only when the uploader is
-          already on screen, which is what it was really guarding.
-
-          ⚠ AND IT MOVED TO THE FOOT OF THE CARD. It used to sit between the pill
-          row and the input — underlined, and the only link in that stretch, so it
-          was the loudest thing on the path between "pick your platform" and "type
-          your username". A one-provider fallback cannot stand in the middle of the
-          road every provider walks down. Below the trust panel it is still one
-          scroll from the top and still findable by anyone looking for it.
-        */}
-        {provider !== 'fantrax' && defaultProvider !== 'fantrax' ? (
-          <p className="af-im-fx-link af-im-fx-link--foot">
-            {/*
-              A FULL RELOAD ON PURPOSE, so not <Link>. This is the page linking to itself: the
-              provider is `useState(defaultProvider)`, which a client-side navigation would keep,
-              leaving the old tile selected under a `?provider=fantrax` URL.
-            */}
-            {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- see the note above */}
-            <a href="/import?provider=fantrax">
-              Have a Fantrax CSV export? Bank it now →
-            </a>
-          </p>
-        ) : null}
-
-        {/*
-          ⚠ THE C2C / DEVY PAIRING HAD NO ENTRY POINT ANYWHERE IN THE APP.
-          `FranchiseLink` has modelled a two-league franchise all along and
-          `/api/legacy/franchise` has served it, with zero callers. This flow is
-          about leagues that are ALREADY imported, which is why it sits at the
-          foot of the import screen rather than inside a provider step: you
-          reach it after importing both halves, not while importing one.
-        */}
-        {/*
-          Yahoo by copy-paste, for while Yahoo's API access is unapproved. A foot link like the two
-          around it, opening in place. Renders nothing unless the server says this account may use it
-          (lib/yahoo/yahooAvailability.ts), so it is invisible outside the rollout. Its own file, like
-          FantraxUpload, to keep this one stable.
+          Phase 4 removed the foot of this card: the "What we read / What we never do" box, the
+          Fantrax CSV link (the CSV door still opens under the Fantrax screen itself) and the
+          college-league link (that pairing lives at /core/connect-leagues and on the done screen).
         */}
         <YahooSnapshotImport />
-
-        <p className="af-im-fx-link af-im-fx-link--foot">
-          <Link href="/core/connect-leagues">
-            Run a college league alongside a pro one? Connect them →
-          </Link>
-        </p>
+        </>
+        )}
       </section>
       )}
 
@@ -3794,7 +3703,6 @@ export function ImportV4({
               </>
             }
           />
-          <ReadOnlyPromise />
         </section>
       ) : null}
 
@@ -3922,7 +3830,6 @@ export function ImportV4({
               </>
             }
           />
-          <ReadOnlyPromise />
         </section>
       ) : null}
 

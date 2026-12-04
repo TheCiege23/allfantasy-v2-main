@@ -34,8 +34,14 @@ export function offerTradeCard(args: {
   /** Graded from the recipient's side (`viewerSide: true`): `letter` is theirs. */
   grade: TradeGradeView | null
   isNfl: boolean
+  /**
+   * Teams in the offer. With three or more, "their side" is several teams, so the recipient's mirror letter is
+   * nobody's and is left off; the recipient's own letter stays.
+   */
+  teamCount?: number
 }): TradeCard {
   const g = args.grade && args.grade.graded ? args.grade : null
+  const twoTeam = (args.teamCount ?? 2) <= 2
   return {
     v: 1,
     kind: 'offer',
@@ -44,7 +50,7 @@ export function offerTradeCard(args: {
       { name: 'You', you: true, letter: g ? g.letter : null, gets: args.youGet.map((a) => pendingAsset(a, args.isNfl)) },
       {
         name: args.proposerName ?? 'Their side',
-        letter: g ? g.partnerLetter : null,
+        letter: g && twoTeam ? g.partnerLetter : null,
         gets: args.youGive.map((a) => pendingAsset(a, args.isNfl)),
       },
     ],

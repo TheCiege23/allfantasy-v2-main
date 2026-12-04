@@ -10,6 +10,33 @@ import {
   verifyAppleTransaction,
 } from "@/lib/monetization/appleStore"
 import { TokenSpendService } from "@/lib/tokens/TokenSpendService"
+import { notifySupportOfSubscription, planNameForSku, type SubscriptionAlertKind } from "@/lib/notifications/supportAlerts"
+
+const EXPIRY_REASON: Record<string, string> = {
+  VOLUNTARY: "Canceled by the customer",
+  BILLING_RETRY: "Payment could not be collected",
+  PRICE_INCREASE: "Did not accept a price increase",
+  PRODUCT_NOT_FOR_SALE: "Plan no longer sold",
+}
+
+/** Which support@ email an Apple notification earns, if any (subscriptions only). */
+function appleAlertKind(type: string | undefined, subtype: string | undefined): SubscriptionAlertKind | null {
+  if (type === "SUBSCRIBED") return "started"
+  if (type === "DID_CHANGE_RENEWAL_STATUS") {
+    return subtype === "AUTO_RENEW_DISABLED" ? "cancel_requested" : subtype === "AUTO_RENEW_ENABLED" ? "resumed" : null
+  }
+  if (type === "EXPIRED" || type === "GRACE_PERIOD_EXPIRED") return "ended"
+  if (type === "REFUND" || type === "REVOKE") return "refunded"
+  return null
+}
+
+/** Apple prices are in milliunits of the currency. */
+function applePrice(transaction: unknown): string | null {
+  const t = transaction as { price?: number; currency?: string }
+  if (typeof t.price !== "number") return null
+  const amount = (t.price / 1000).toFixed(2)
+  return t.currency === "USD" || !t.currency ? `$${amount}` : `${amount} ${t.currency}`
+}
 
 export const runtime = "nodejs"
 
@@ -93,6 +120,20 @@ export async function POST(request: Request) {
     // a subscriber a commissioner brought. After the purchase is applied; never throws; off unless
     // PARTNER_CODES_ENABLED=1. The transaction id is its no-double-pay key, so Apple's retries are safe.
     await onPartnerAppleNotification(payload.notificationType ?? "", transaction)
+    // Only reached once the notification is applied; a failed one is retried by Apple and mails then.
+    const alertKind = item.type === "subscription" ? appleAlertKind(payload.notificationType, payload.subtype) : null
+    if (alertKind) {
+      void notifySupportOfSubscription({
+        kind: alertKind,
+        store: "apple",
+        userId: transaction.appAccountToken || null,
+        plan: planNameForSku(item.sku),
+        amount: alertKind === "started" ? applePrice(transaction) : null,
+        accessUntil: transaction.expiresDate ? new Date(transaction.expiresDate) : null,
+        reason: alertKind === "ended" && payload.subtype ? EXPIRY_REASON[payload.subtype] ?? null : null,
+        reference: transaction.originalTransactionId ?? transaction.transactionId,
+      })
+    }
     return NextResponse.json({ ok: true })
   } catch (error) {
     if (error instanceof ApplePurchaseError && error.status < 500) {

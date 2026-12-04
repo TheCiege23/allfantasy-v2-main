@@ -4,8 +4,9 @@
  * PURE. The loader (`./leagueAssetPolicy.ts`) reads the league's held devy rights; this module decides.
  *
  * Guap's decisions (2026-09-27):
- *   - Draft picks are REFUSED where nothing prices them honestly: in a redraft league (the design's
- *     rule — no next season to use them in), in any sport but the NFL (the pick data is the NFL's),
+ *   - Draft picks are REFUSED where nothing prices them honestly: a LATER season's pick in a redraft league
+ *     (no next season to use it in; this season's own pick is graded since 2026-12-02, see
+ *     `redraftSeasonPickOverall`), in any sport but the NFL (the pick data is the NFL's),
  *     and for a draft that has already been held (that pick is a player now). NFL dynasty picks are
  *     priced as before. College leagues keep their own refusal (`./ncaafRedraftValue.ts`).
  *   - A college player held in an NFL devy or C2C league is priced by `devyOptionValue` —
@@ -55,6 +56,59 @@ export function pickPolicyRefusal(args: {
   const used = picks.find((p) => p.year < season || (p.year === season && seasonUnderWay))
   if (!used) return null
   return `The ${used.year} draft has already been held, so that pick is a player now. Trade the player drafted with it — this deal is not graded as it stands.`
+}
+
+/**
+ * 🛑 A REDRAFT LEAGUE'S OWN CURRENT-SEASON PICK IS GRADED (owner, 2026-12-02). Such a pick can be traded
+ * (`lib/league-trade-engine/redraftDraftPicks.ts`), but every trade screen refused it with `REDRAFT_PICKS_REASON`
+ * while the draft room priced the very same pick from the draft's board (`draftBoardPickPricing.ts`). Now the
+ * trade screens price it the same way: this returns the pick's overall number, and the grader reads the board
+ * there (the live draft's board when it is handed one, else this league's chart ranked by value).
+ *
+ * Null (the pick keeps the policy's refusal) unless ALL hold: an NFL redraft league whose season is on file, a
+ * pick for THAT season, and no evidence the draft has been held. A later season's pick is still refused:
+ * nothing carries into it. The slot is the pick's own overall when it has one inside its round, else the
+ * middle of the round, the same convention a keeper round is costed by (`roundCostOnChart`).
+ *
+ * A KEEPER league on the redraft book is covered too (`chartIsDynasty: false`): that book has no pick rows, so
+ * its picks had no price at all. There a LATER draft's pick is allowed as well, because the rosters do carry
+ * into it; the grader counts it at `KEEPER_PICK_SEASON_SHARE` a season, the keeper option's own discount.
+ */
+export const KEEPER_PICK_SEASON_SHARE = 0.85
+
+export function redraftSeasonPickOverall(args: {
+  pick: Extract<TradeAssetInput, { kind: 'pick' }>
+  sport: string | null | undefined
+  leagueType: string | null | undefined
+  leagueSeason?: number | null
+  leagueStatus?: string | null
+  teams?: number | null
+  /** The chart's book. Only read for a keeper league: one on the dynasty book already has pick rows. */
+  chartIsDynasty?: boolean | null
+}): number | null {
+  const { pick, teams } = args
+  if (pick.liveBoardOverall != null || pick.pool === 'devy' || pick.draftSide) return null
+  if (String(args.sport ?? '').trim().toUpperCase() !== 'NFL') return null
+  const type = String(args.leagueType ?? '').trim().toLowerCase()
+  const keeper = type === 'keeper' && args.chartIsDynasty === false
+  if (type !== 'redraft' && !keeper) return null
+  const season = args.leagueSeason
+  if (season == null || !Number.isFinite(season) || !Number.isInteger(pick.year)) return null
+  if (keeper ? pick.year < season : pick.year !== season) return null
+  if (pick.year === season && POST_DRAFT_STATUSES.has(String(args.leagueStatus ?? '').trim().toLowerCase())) return null
+  if (teams == null || !Number.isInteger(teams) || teams < 2 || !Number.isInteger(pick.round) || pick.round < 1) return null
+  const before = (pick.round - 1) * teams
+  if (pick.overall != null && Number.isInteger(pick.overall) && pick.overall > before && pick.overall <= before + teams) return pick.overall
+  return Math.round(before + (teams + 1) / 2)
+}
+
+/** The board when no draft is being run: every pick open, nobody taken, the league chart's own rank. */
+export function chartRankedDraftBoard(lastOverall: number): { openOveralls: number[]; expected: null; drafted: { names: string[]; playerIds: string[] } } {
+  return {
+    openOveralls: Array.from({ length: Math.max(0, Math.floor(lastOverall)) }, (_, i) => i + 1),
+    expected: null,
+    drafted: { names: [], playerIds: [] },
+  }
 }
 
 /** The first draft this league has not yet held — the same evidence `pickPolicyRefusal` reads. */
@@ -124,6 +178,35 @@ export function heldDevyOptionValue(held: HeldDevyPlayer, currentSeason: number)
 export const DEVY_BASIS_NOTE =
   'College prospects are priced as options on an NFL career — the chance a player like him is drafted, times the dynasty value such a player carries on arrival, discounted for the wait — on the FantasyCalc Superflex 12-team board.'
 
+/*
+ * ── THE GENERIC-PROSPECT FLOOR, NFL DEVY AND C2C (owner, 2026-12-03) ────────────────────────────────
+ *
+ * A prospect this league holds whom `devyOptionValue` cannot measure (no draft-eligible year, no recruiting
+ * grade, no production) used to leave the whole deal withheld. Now he is priced as a generic prospect at his
+ * position, conservatively: the LOWEST option value this league's own held prospects at the same position are
+ * measured at. That is from the league's own board, on the same FantasyCalc scale, never zero (only positive
+ * measured values count) and by construction never above an evidence-backed prospect at his position. With no
+ * measured held prospect at his position (or no position on file) he still withholds: there is nothing to
+ * stand the estimate on. The grade carries `devyFloorNote`.
+ */
+export function devyProspectFloor(target: HeldDevyPlayer, held: readonly HeldDevyPlayer[], currentSeason: number): number | null {
+  const pos = String(target.position ?? '').trim().toUpperCase()
+  if (!pos) return null
+  let lowest: number | null = null
+  for (const h of held) {
+    if (h.devyPlayerId === target.devyPlayerId || String(h.position ?? '').trim().toUpperCase() !== pos) continue
+    const v = heldDevyOptionValue(h, currentSeason).value
+    if (v != null && Number.isFinite(v) && v > 0 && (lowest == null || v < lowest)) lowest = v
+  }
+  return lowest
+}
+
+/** The one "Estimate:" sentence for a grade that priced a prospect at the floor. */
+export function devyFloorNote(names: readonly string[]): string {
+  const one = names.length === 1
+  return `Estimate: ${names.join(', ')} ${one ? 'has' : 'have'} no measured prospect value on file, so ${one ? 'he is' : 'they are'} priced as a generic prospect at ${one ? 'his' : 'their'} position (the lowest value this league's held prospects there are measured at). Read this grade as softer.`
+}
+
 function devyPricedAsset(name: string, position: string | null, value: number): PricedAsset {
   return {
     name,
@@ -150,24 +233,30 @@ export function priceHeldDevyAssets(args: {
   prices: readonly PricedAsset[]
   held: readonly HeldDevyPlayer[]
   currentSeason: number
-}): { prices: PricedAsset[]; devyPriced: string[]; unmeasured: string[] } {
+  /** Price an unmeasured held prospect at `devyProspectFloor` (a league grade). Off: he stays unpriced. */
+  prospectFloor?: boolean
+}): { prices: PricedAsset[]; devyPriced: string[]; unmeasured: string[]; floored: string[] } {
   const prices = [...args.prices]
   const devyPriced: string[] = []
   const unmeasured: string[] = []
+  const floored: string[] = []
   const nflHeld = args.held.filter(onNflDevyBoard)
   prices.forEach((p, i) => {
     if (!p.unpriced || p.type === 'pick') return
     const held = matchHeldDevy(undefined, p.name, nflHeld)
     if (!held) return
     const option = heldDevyOptionValue(held, args.currentSeason)
-    if (option.value == null) {
+    const floor = option.value == null && args.prospectFloor ? devyProspectFloor(held, nflHeld, args.currentSeason) : null
+    const value = option.value ?? floor
+    if (value == null) {
       unmeasured.push(option.basis)
       return
     }
-    prices[i] = devyPricedAsset(held.name, held.position, option.value)
+    prices[i] = devyPricedAsset(held.name, held.position, value)
     devyPriced.push(held.name)
+    if (option.value == null) floored.push(held.name)
   })
-  return { prices, devyPriced, unmeasured }
+  return { prices, devyPriced, unmeasured, floored }
 }
 
 /**
@@ -183,11 +272,14 @@ export function applyDevyPricing(args: {
   priced: readonly PricedAsset[]
   held: readonly HeldDevyPlayer[]
   currentSeason: number
-}): { lines: TradeConsolePlayerLine[]; priced: PricedAsset[]; devyPriced: number; unmeasured: string[] } {
+  /** Price an unmeasured held prospect at `devyProspectFloor` (a league grade). Off: he stays unpriced. */
+  prospectFloor?: boolean
+}): { lines: TradeConsolePlayerLine[]; priced: PricedAsset[]; devyPriced: number; unmeasured: string[]; floored: string[] } {
   const lines = [...args.lines]
   const priced = [...args.priced]
   let devyPriced = 0
   const unmeasured: string[] = []
+  const floored: string[] = []
   // Inputs line up with lines only when nothing was skipped; otherwise match by name alone.
   const aligned = args.inputs.length === args.lines.length
   const nflHeld = args.held.filter(onNflDevyBoard)
@@ -197,24 +289,27 @@ export function applyDevyPricing(args: {
     const held = matchHeldDevy(input && input.kind === 'player' ? input : undefined, line.name, nflHeld)
     if (!held) return
     const option = heldDevyOptionValue(held, args.currentSeason)
-    if (option.value == null) {
+    const floor = option.value == null && args.prospectFloor ? devyProspectFloor(held, nflHeld, args.currentSeason) : null
+    const value = option.value ?? floor
+    if (value == null) {
       unmeasured.push(option.basis)
       return
     }
-    const pa = devyPricedAsset(held.name, held.position, option.value)
+    const pa = devyPricedAsset(held.name, held.position, value)
     priced[i] = pa
     const { unpriced: _u, unpricedReason: _r, ...rest } = line
     lines[i] = {
       ...rest,
       name: held.name,
       position: held.position ?? line.position,
-      marketValue: option.value,
+      marketValue: value,
       dataSource: 'devy-option',
       pricedSource: 'unknown',
     }
     devyPriced += 1
+    if (option.value == null) floored.push(held.name)
   })
-  return { lines, priced, devyPriced, unmeasured }
+  return { lines, priced, devyPriced, unmeasured, floored }
 }
 
 /*

@@ -14,6 +14,9 @@ import { GuillotineSurvivalHistory } from './GuillotineSurvivalHistory'
 import { GuillotineNextChopPick } from './GuillotineNextChopPick'
 import { GuillotineGhostLeague } from './GuillotineGhostLeague'
 import { GuillotineRedemptionCard } from './GuillotineRedemptionCard'
+import { GuillotineHallOfFame } from './GuillotineHallOfFame'
+import { GuillotineChopAuctionCard } from './GuillotineChopAuctionCard'
+import type { ChopAuctionCard } from '@/lib/guillotine/chopAuctionRun'
 import type { RedemptionView } from '@/lib/guillotine/redemptionLoad'
 import { GuillotineLastWords } from './GuillotineLastWords'
 import type { LastWordsState } from '@/lib/guillotine/lastWordsStore'
@@ -24,6 +27,11 @@ import type { TeamOutlook } from '@/lib/guillotine/survivalOutlook'
 import { RELEASE_OPTIONS } from '@/lib/guillotine/guillotineRules'
 import { boardFromHistoryWeek, boardFromNativeSummary, historyWeeks } from '@/lib/guillotine/survivalBoardModel'
 import { choppedTeamNames, guillotineRuleRows, guillotineTradeWindowLine, guillotineWeekLabel, type GuillotineTradeWindow } from './guillotineHomeModel'
+import { tonightNeedFromSummary } from '@/lib/guillotine/tonightNeed'
+import { GuillotineTonightCard } from './GuillotineTonightCard'
+import { buildGuillotineWalkthrough } from '@/lib/guillotine/walkthroughModel'
+import { GuillotineWalkthrough, useGuillotineWalkthrough } from './GuillotineWalkthrough'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import './guillotine-identity.css'
 
 /**
@@ -37,7 +45,7 @@ import './guillotine-identity.css'
  *      full all week (projected before anyone scores), with the weeks already chopped one step back;
  *   2. the latest chop's moment, and the graveyard, inside that board;
  *   3. only what is true for this viewer: their escape to share, their "who's next" pick once chopped;
- *   4. three closed rows for reference: the season so far, Guilly Chimmy, the rules.
+ *   4. closed rows for reference: the season so far, the Hall of Fame, Guilly Chimmy, the rules.
  *
  * Every number is the engine's, from /api/leagues/[leagueId]/guillotine/summary.
  */
@@ -75,6 +83,8 @@ type Summary = {
   lastWords?: (LastWordsState & { canRemove?: boolean }) | null
   /** Redemption (lib/guillotine/redemption.ts): who is in line to come back. Null when the league has it off. */
   redemption?: RedemptionView | null
+  /** The chop-night auction (lib/guillotine/chopAuction.ts): running, or ended in the last day. Null when none. */
+  chopAuction?: ChopAuctionCard | null
   config?: {
     eliminationStartWeek: number
     eliminationEndWeek: number | null
@@ -98,6 +108,16 @@ type Summary = {
     bestBall?: boolean
     /** Players play several games a week (lib/guillotine/sportConfig.ts): the board flags games-left edges. */
     dailyGames?: boolean | null
+    /** Daily lineups (lib/redraft/dailyLineups.ts): "What you need tonight" shows on game days. */
+    dailyLineups?: boolean | null
+    /** The walkthrough's rules (lib/guillotine/walkthroughModel.ts). */
+    endgame?: string | null
+    faabOnChop?: string | null
+    faabOnChopPercent?: number | null
+    byeDay?: boolean | null
+    rotoCategories?: string[] | null
+    mode?: string | null
+    advanced?: { immunity?: string | null } | null
   } | null
   /** How many teams this week chops, before anyone scores too (lib/guillotine/chopWatchLoad.ts `loadChopPlan`). */
   chopPlan?: { week: number; chopCount: number } | null
@@ -113,7 +133,7 @@ interface GuillotineHomeProps {
 /** How often the Chop page re-reads the live chop line while it is open. */
 export const GUILLOTINE_HOME_REFRESH_MS = 60_000
 
-export function GuillotineHome({ leagueId }: GuillotineHomeProps) {
+export function GuillotineHome({ leagueId, leagueName }: GuillotineHomeProps) {
   const [summary, setSummary] = useState<Summary | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -121,6 +141,7 @@ export function GuillotineHome({ leagueId }: GuillotineHomeProps) {
   // null = the week being played; a number = a week already chopped, replayed from the season's history.
   const [pastWeek, setPastWeek] = useState<number | null>(null)
   const [escapeShare, setEscapeShare] = useState<'idle' | 'working' | 'shared' | 'downloaded' | 'failed'>('idle')
+  const { language } = useOptionalLanguage()
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -211,6 +232,21 @@ export function GuillotineHome({ leagueId }: GuillotineHomeProps) {
     )
   }, [pastWeek, summary, history, liveBoard])
 
+  // "What you need tonight" (lib/guillotine/tonightNeed.ts): daily-lineup leagues, game days, the week being played.
+  // From the same summary as the board, so it refreshes with the page's minute poll.
+  const tonight = useMemo(() => (pastWeek == null ? tonightNeedFromSummary(summary) : null), [summary, pastWeek])
+  // "How this league works": built from this league's rules, shown once per manager per season, reopened from the link.
+  const walkthroughCards = useMemo(
+    () => (summary?.config ? buildGuillotineWalkthrough({ ...summary.config, redemptionRule: summary.redemption?.rule ?? null }) : []),
+    [summary],
+  )
+  const walkthrough = useGuillotineWalkthrough({
+    leagueId,
+    season: summary?.home?.season ?? null,
+    rosterId: summary?.myRosterId ?? null,
+    ready: walkthroughCards.length > 0,
+  })
+
   const myEscape = summary?.myEscapes?.[0] ?? null
   const tradeWindow = guillotineTradeWindowLine(summary?.config?.trades)
   // The chop moment above already shows that week's scores and the cut, so the banner then keeps only the share.
@@ -269,11 +305,16 @@ export function GuillotineHome({ leagueId }: GuillotineHomeProps) {
     <div className="gl space-y-6">
       {/* The chopped manager's own moment, once (./ChoppedReveal.tsx); the replay below is on demand. */}
       {!replayChop.play ? <ChoppedReveal leagueId={leagueId} board={liveBoard} /> : null}
+      <GuillotineTonightCard need={tonight} lang={language} />
+      <GuillotineWalkthrough cards={walkthroughCards} open={walkthrough.open} onClose={walkthrough.close} />
       <GuillotineChopAnimation
         play={replayChop.play}
         displayName={replayChop.name}
         onComplete={() => setReplayChop({ play: false })}
       />
+
+      {/* The chop-night auction: the room's link while it runs, above the board, because it is happening now. */}
+      {pastWeek == null ? <GuillotineChopAuctionCard card={summary?.chopAuction} /> : null}
 
       <GuillySurvivalBoard
         board={board}
@@ -282,7 +323,7 @@ export function GuillotineHome({ leagueId }: GuillotineHomeProps) {
         chopAt={pastWeek == null ? summary?.home?.nextChopAt ?? null : null}
         weekPicker={weekPicker}
         // The latest chop's moment sits with this week's list, not with a replayed one.
-        extra={pastWeek == null ? <GuillotineChopExtras leagueId={leagueId} home={summary?.home} lastWords={summary?.lastWords?.entries} boardHasOdds={liveBoard?.hasOdds} /> : null}
+        extra={pastWeek == null ? <GuillotineChopExtras leagueId={leagueId} leagueName={leagueName} home={summary?.home} lastWords={summary?.lastWords?.entries} boardHasOdds={liveBoard?.hasOdds} /> : null}
         onRemoveLastWords={summary?.lastWords?.canRemove ? removeLastWords : undefined}
         // The Ghost league: chopped managers' season of "Who's next?" calls, for everyone, under the graveyard.
         afterGraveyard={
@@ -294,6 +335,17 @@ export function GuillotineHome({ leagueId }: GuillotineHomeProps) {
           ) : null
         }
       />
+
+      {walkthroughCards.length > 0 ? (
+        <button
+          type="button"
+          onClick={walkthrough.show}
+          className="gl-accent-text -mt-3 min-h-[44px] text-sm font-medium hover:underline"
+          data-testid="guilly-walkthrough-open"
+        >
+          How this league works
+        </button>
+      ) : null}
 
       {/* When trades close (lib/guillotine/guillotineTrades.ts): said before a manager makes an offer. */}
       {pastWeek == null && tradeWindow ? (
@@ -396,6 +448,9 @@ export function GuillotineHome({ leagueId }: GuillotineHomeProps) {
           </div>
         </details>
       ) : null}
+
+      {/* The Hall of Fame: records across every season (lib/guillotine/hallOfFame.ts). A closed row; it loads when opened. */}
+      <GuillotineHallOfFame leagueId={leagueId} />
 
       {/* Guilly Chimmy: deterministic data first, then the gated strategy. A closed row. */}
       <div id="guillotine-ai">

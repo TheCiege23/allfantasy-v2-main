@@ -14,7 +14,8 @@
  *   - in a league with SEPARATE Campus and Canton standings, accepts only when NEITHER division loses
  *     by more than that margin and at least one gains — a win in one table does not pay for a loss
  *     in the other;
- *   - declines, with the screen's own reason, whenever the screen cannot grade the deal.
+ *   - declines whenever the screen cannot grade the deal, in plain words (`CHIMMY_PASSED_NOTE`): the note
+ *     reaches the proposer's notification, which never says a trade could not be graded.
  *
  * The roster rules of ./autopilotTrades.ts still apply: two-team only, never more than
  * `MAX_STARTERS_GIVEN` starters, never more starters out than players back. Pure.
@@ -23,6 +24,9 @@ import type { TradeGradeView } from '@/lib/decision-os/trade/tradeGrade'
 import { MAX_STARTERS_GIVEN, type TradeAnswer } from './autopilotTrades'
 
 type Item = { itemType: string; itemReference: string | null; fromRosterId: string; toRosterId: string }
+
+/** What the proposer reads when Chimmy passes without a value to compare. Plain: no talk of grading. */
+export const CHIMMY_PASSED_NOTE = 'Chimmy passed on this deal.'
 
 const isPlayerItem = (i: Item) => !/pick|faab/i.test(i.itemType) && Boolean(i.itemReference)
 
@@ -58,12 +62,15 @@ export function decideOnLeagueGrade(args: {
   })()
 
   if (!totals) {
-    const why = grade.graded ? '' : String(grade.reason ?? '').trim()
-    return out('reject', 'cannot_value', why ? `Chimmy could not put a value on this deal: ${why}` : 'Chimmy could not put a value on this deal, so it passed.')
+    /*
+     * This sentence is the note on the rejection the proposer is NOTIFIED of. It never says the deal could
+     * not be graded, or why (owner, 2026-12-02); the code (`cannot_value`) keeps the fact for the audit row.
+     */
+    return out('reject', 'cannot_value', CHIMMY_PASSED_NOTE)
   }
   if (startersGiven > MAX_STARTERS_GIVEN) return out('reject', 'too_many_starters', 'That is too many starters to give up in one deal.', totals.give, totals.get)
   if (startersGiven > playersBack) return out('reject', 'lineup_hole', 'This would leave the team short a starter, so Chimmy passed.', totals.give, totals.get)
-  if (totals.get <= 0) return out('reject', 'cannot_value', 'Chimmy could not put a value on this deal, so it passed.', totals.give, totals.get)
+  if (totals.get <= 0) return out('reject', 'cannot_value', CHIMMY_PASSED_NOTE, totals.give, totals.get)
   return totals.ok
     ? out('accept', 'accepted', 'Chimmy likes this deal for the team.', totals.give, totals.get)
     : out('reject', 'not_enough', 'Chimmy would need a bit more coming back to do this deal.', totals.give, totals.get)

@@ -57,8 +57,8 @@ import type {
  * mistake absence for a number.
  */
 
-/** Partners in one trade: up to a 4-team deal (owner, 2026-11-30). */
-export const MAX_TRADE_PARTNERS = 3
+/** Partners in one trade: up to a 5-team deal (owner, 2026-12-02; four teams since 2026-11-30). One less than `MAX_TRADE_TEAMS`. */
+export const MAX_TRADE_PARTNERS = 4
 
 const joinNames = (names: string[]) =>
   names.length <= 2 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`

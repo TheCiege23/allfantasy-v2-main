@@ -16,7 +16,7 @@ const h = vi.hoisted(() => ({
 vi.mock('@/lib/team-coowners/access', () => ({ isAcceptedCoOwnerForRoster: h.coOwner, acceptedCoOwnerRosterId: vi.fn(async () => null) }))
 vi.mock('@/lib/prisma', () => ({
   prisma: {
-    afLeagueTrade: { findFirst: h.tradeFindFirst, update: h.tradeUpdate },
+    afLeagueTrade: { findFirst: h.tradeFindFirst, update: h.tradeUpdate, updateMany: h.tradeUpdate },
     roster: { findFirst: h.rosterFindFirst, findMany: vi.fn(async () => []), count: h.rosterCount },
     afLeagueTradeVote: { upsert: vi.fn(), count: h.voteCount },
   },
@@ -133,6 +133,8 @@ describe('a veto vote counts against the rule stored with the trade', () => {
     await vote()
     expect(h.tradeUpdate).not.toHaveBeenCalled()
     h.voteCount.mockResolvedValue(4)
+    // The veto is claimed on `awaiting_votes`; one row claimed means this vote settled it.
+    h.tradeUpdate.mockResolvedValue({ count: 1 })
     await vote()
     expect(h.tradeUpdate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'vetoed' }) }))
   })

@@ -194,9 +194,9 @@ describe('filter chips', () => {
   it('appear from six leagues, show only filters with something in them, and narrow the list', () => {
     const c = open({ urgencyBadges: { lineupLeagueIds: ['b3'], offerLeagueIds: [] } })
     const chips = Array.from(c.querySelectorAll('.af-rail-filter')).map((b) => b.getAttribute('data-filter'))
-    expect(chips).toEqual(['all', 'commissioner', 'needs'])
-    fireEvent.click(c.querySelector('.af-rail-filter[data-filter="needs"]')!)
-    expect(order(c)).toEqual(['# NBA', 'b3'])
+    // No "Needs action" chip since 2026-12-03: the "Needs you" block at the top already gathers them.
+    expect(chips).toEqual(['all', 'commissioner'])
+    expect(order(c).slice(0, 2)).toEqual(['# needs', 'b3'])
     fireEvent.click(c.querySelector('.af-rail-filter[data-filter="commissioner"]')!)
     expect(order(c)).toEqual(['# NFL', 'f1'])
   })

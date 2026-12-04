@@ -8,6 +8,11 @@ import { buildLeagueContext } from '@/lib/league/buildLeagueContext'
 import { evaluateTrade } from '@/lib/decision-os/trade/evaluateTrade'
 import { receiptGradeFields } from '@/lib/decision-os/trade/receiptViews'
 import { gradeInputsFromAssetLabels } from '@/lib/decision-os/trade/tradeGradeInputs'
+import {
+  CHIMMY_HELPER_OFF_CODE,
+  CHIMMY_HELPER_OFF_MESSAGE,
+  isChimmyHelperOnForLeague,
+} from '@/lib/league/chimmyHelperSwitches'
 
 export const dynamic = 'force-dynamic'
 
@@ -56,9 +61,13 @@ export async function POST(req: Request) {
   let historyBlock = ''
   // Only a league the caller commissions or has a team in is graded in; anything else is withheld.
   let gradeLeagueId: string | null = null
+  let chimmyTradeOff = false
   if (body.leagueId) {
     const league = await assertLeagueAccess(body.leagueId, userId)
     if (league) {
+      // The commissioner's "trade advice" switch: the grade is a league feature and is still returned
+      // below; only Chimmy's explanation of it is withheld.
+      chimmyTradeOff = !(await isChimmyHelperOnForLeague(league.id, 'trade'))
       gradeLeagueId = league.id
       leagueBlock = `League: ${league.name ?? league.id}\nSport: ${league.sport}\nPlatform: ${league.platform}\n`
       try {
@@ -86,6 +95,18 @@ export async function POST(req: Request) {
   // No letter, no prose: a narrative with no grade under it would be the model's own verdict.
   if (!tradeGrade.grade) {
     return NextResponse.json({ ok: true, tradeGrade, shortTerm: null, longTerm: null, advice: null, narrativeSource: 'not_graded' })
+  }
+
+  if (chimmyTradeOff) {
+    return NextResponse.json({
+      ok: true,
+      tradeGrade,
+      shortTerm: null,
+      longTerm: null,
+      advice: CHIMMY_HELPER_OFF_MESSAGE,
+      narrativeSource: 'commissioner_off',
+      code: CHIMMY_HELPER_OFF_CODE,
+    })
   }
 
   const system = `You are Chimmy, AllFantasy's trade analyst. AllFantasy's trade grade has ALREADY graded this trade. Your job is to explain that grade in plain language — never to re-decide it.

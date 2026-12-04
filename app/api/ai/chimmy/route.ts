@@ -25,6 +25,7 @@ import { recordUnifiedMemoryFromChatTurn } from '@/lib/ai-memory/unified-memory-
 import { recordChimmyQualityEvent } from '@/lib/chimmy-quality/ChimmyQualityAnalytics'
 import { prisma } from '@/lib/prisma'
 import { resolveLeagueMembership } from '@/lib/league-access'
+import { chimmyHelperOffResponse } from '@/lib/league/chimmyHelperSwitches'
 import { requireFeatureEntitlement } from '@/lib/subscription/entitlement-middleware'
 import { parseZombieChimmyIntentFromMessage, persistZombieChimmyAction } from '@/lib/zombie/chimmy-zombie-persist'
 
@@ -162,6 +163,12 @@ async function paidToolPost(req: Request) {
         { status: membership.status }
       )
     }
+  }
+
+  // The commissioner's master switch: Chimmy grounded on a league is off when they turned it off there.
+  if (leagueId) {
+    const helperOff = await chimmyHelperOffResponse(leagueId, 'chimmy')
+    if (helperOff) return helperOff
   }
 
   const conversationId = buildChimmyConversationId({

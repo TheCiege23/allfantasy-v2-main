@@ -1,7 +1,6 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import Link from 'next/link'
 import { toast } from 'sonner'
 import { Loader2, CheckCircle2, XCircle, AlertCircle } from 'lucide-react'
 import { LEAGUE_TYPE_MEDIA } from '@/lib/create-league-v2/theme'
@@ -422,17 +421,7 @@ export function KeeperSelectionTab({ leagueId }: { leagueId: string }) {
         </>
       )}
 
-      {session && !closed ? (
-      <div className="kp-card rounded-lg p-3 text-[13px]" data-testid="keeper-draft-room-note">
-        <p className="kp-text font-semibold">Draft room</p>
-        <p className="kp-muted mt-1">
-          In a snake draft you can also set keepers from the draft room’s Keeper panel before the clock starts.
-        </p>
-        <Link href={`/league/${leagueId}?tab=draft`} className="kp-accent mt-2 inline-block font-semibold hover:underline">
-          Go to draft →
-        </Link>
-      </div>
-      ) : null}
+      {/* The draft room's Keeper panel no longer takes picks (2026-12-03): keepers are chosen here, so it is not offered. */}
     </div>
   )
 }

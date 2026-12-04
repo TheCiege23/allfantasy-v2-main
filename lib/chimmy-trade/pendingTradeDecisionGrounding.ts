@@ -14,6 +14,7 @@ import { marketEvidenceOf } from '@/lib/chimmy/marketEvidence'
 import { letterRecordApplies } from '@/lib/chimmy-outcomes/engineRecord'
 import { tradeLetterConfidence, type TradeLetterCalibration } from '@/lib/decision-os/trade/letterCalibration'
 import { loadTradeLetterCalibration } from '@/lib/decision-os/trade/letterCalibrationStore'
+import { PUBLIC_RECEIPT_SELECT, publicTradeDecisionReceipt } from '@/lib/league-trade-engine/tradeDecisionReceipt'
 import {
   MULTI_TEAM_GRADE_WITHHELD,
   describeTradeTeamMoves,
@@ -134,6 +135,41 @@ export type PendingTradeDeps = {
    * a null or a failed read means the grades are given exactly as before.
    */
   letterCalibration: () => Promise<TradeLetterCalibration | null>
+  /**
+   * A native 3, 4 or 5 team offer's grades, from its FROZEN receipt (the letters the offer card shows): each team's
+   * letter by roster id, and the deal's fairness read. Null when the offer has no receipt. The stored-trade evaluator
+   * grades two sides only and refuses such an offer, so this is where its letters come from.
+   */
+  multiTeamReceipt: (tradeId: string) => Promise<MultiTeamReceipt | null>
+  /** The native rosters this user holds (their own or a co-owned one), to mark "you" in a multi-team offer. */
+  viewerRosterIds: (leagueId: string, userId: string) => Promise<string[]>
+}
+
+/** Every team's letter in a multi-team offer (null when withheld), and the one-line fairness read. */
+export type MultiTeamReceipt = { teams: Array<{ rosterId: string; letter: string | null }>; fairnessLabel: string | null }
+
+/**
+ * The Chimmy lines for a 3, 4 or 5 team offer's grades. PURE. Every team on one line with its letter; a team with
+ * no letter is named without one, and Chimmy is told not to grade it.
+ */
+export function multiTeamGradeLines(
+  multi: MultiTeamReceipt,
+  nameOf: (rosterId: string) => string,
+  viewerRosterIds: ReadonlySet<string>,
+): { lines: string[]; letters: string[]; summary: string } | null {
+  const graded = multi.teams.filter((t) => t.letter)
+  if (graded.length === 0) return null
+  const who = (rosterId: string) => (viewerRosterIds.has(rosterId) ? `you (${nameOf(rosterId)})` : nameOf(rosterId))
+  const list = multi.teams.map((t) => `${who(t.rosterId)} ${t.letter ?? 'no letter'}`).join(', ')
+  const withheld = multi.teams.length > graded.length ? ' A team with no letter has no grade; do not grade it yourself.' : ''
+  return {
+    lines: [
+      `  Grades (the one AllFantasy grade, each team on what it sends against what it gets, the same the offer card shows): ${list}.` +
+        (multi.fairnessLabel ? ` Across all ${multi.teams.length} teams: ${multi.fairnessLabel}.` : '') + withheld,
+    ],
+    letters: [...new Set(graded.map((t) => t.letter!))],
+    summary: `AllFantasy grades this ${multi.teams.length}-team offer: ${graded.map((t) => `${t.letter} for ${viewerRosterIds.has(t.rosterId) ? 'you' : nameOf(t.rosterId)}`).join(', ')}.`,
+  }
 }
 
 const PENDING_SELECT = {
@@ -225,6 +261,18 @@ const defaultDeps: PendingTradeDeps = {
   resolveWorld: (leagueId) => resolveCanonicalWorld(leagueId),
   now: () => Date.now(),
   letterCalibration: () => loadTradeLetterCalibration(),
+  viewerRosterIds: (leagueId, userId) => nativeRosterIdsOf(leagueId, userId),
+  multiTeamReceipt: async (tradeId) => {
+    const snapshot = prisma.tradeDecisionSnapshot
+      ? await prisma.tradeDecisionSnapshot.findFirst({ where: { tradeId }, select: PUBLIC_RECEIPT_SELECT })
+      : null
+    if (!snapshot) return null
+    const receipt = publicTradeDecisionReceipt(snapshot)
+    return {
+      teams: receipt.participantDecisions.map((p) => ({ rosterId: p.rosterId, letter: p.grade && /^[A-F]$/.test(p.grade) ? p.grade : null })),
+      fairnessLabel: receipt.fairness?.label ?? null,
+    }
+  },
 }
 
 /**
@@ -259,12 +307,7 @@ async function findStoredPendingOffers(leagueId: string, userId: string, limit: 
   }
 
   const native = await (async (): Promise<StoredPendingOffer[]> => {
-    const owned = await prisma.roster
-      .findMany({ where: managedRosterWhere(leagueId, userId), select: { id: true } })
-      .then((rows) => rows.map((r) => r.id))
-      .catch(() => [] as string[])
-    const coOwned = await acceptedCoOwnerRosterId(leagueId, userId).catch(() => null)
-    const mine = [...new Set([...owned, ...(coOwned ? [coOwned] : [])])]
+    const mine = await nativeRosterIdsOf(leagueId, userId)
     if (mine.length === 0) return []
     const rows = await prisma.afLeagueTrade.findMany({
       where: { leagueId, status: 'pending', receiverRosterId: { in: mine } },
@@ -327,6 +370,16 @@ export async function listPendingOfferRefs(leagueId: string, userId: string): Pr
     ...proposals.filter((p) => !isMultiTeamTrade(p)).map((p): TradeRef => ({ kind: 'redraft', proposalId: p.id })),
     ...stored.map((o) => o.ref),
   ]
+}
+
+/** The native rosters this user holds in the league: their own, and a team they co-own. Never throws. */
+async function nativeRosterIdsOf(leagueId: string, userId: string): Promise<string[]> {
+  const owned = await prisma.roster
+    .findMany({ where: managedRosterWhere(leagueId, userId), select: { id: true } })
+    .then((rows) => rows.map((r) => r.id))
+    .catch(() => [] as string[])
+  const coOwned = await acceptedCoOwnerRosterId(leagueId, userId).catch(() => null)
+  return [...new Set([...owned, ...(coOwned ? [coOwned] : [])])]
 }
 
 /** The id printed beside an offer, and the one the counter tool takes. */
@@ -553,7 +606,27 @@ export async function buildPendingTradeDecisionContext(
     try {
       const r = await d.evaluate({ leagueId, ref: o.ref, userId, surface: 'chimmy-pending' }, evaluateDeps)
       if (!r.ok) {
-        lines.push(`- ${source} from ${o.from}.${expires} ${WHERE_TO_ANSWER[o.ref.kind]}`)
+        /*
+         * A native 3, 4 or 5 team offer (2026-12-03): the evaluator grades two sides and refuses it, but the offer's
+         * own receipt holds every team's grade. Chimmy reports each one, never only the asker's.
+         */
+        const multi = r.refusal.code === 'multi_team' && o.ref.kind === 'af'
+          ? await d.multiTeamReceipt(o.ref.tradeId).catch(() => null)
+          : null
+        const world = multi ? await evaluateDeps.resolveWorld(leagueId).catch(() => null) : null
+        const nameOf = (rosterId: string) => {
+          const teamId = world?.rosters.find((x) => x.rosterId === rosterId)?.teamId
+          const team = teamId ? world?.teams.find((t) => t.teamId === teamId) : null
+          return team?.displayName || team?.ownerName || 'another team'
+        }
+        const viewerIds = new Set(multi ? await d.viewerRosterIds(leagueId, userId).catch(() => [] as string[]) : [])
+        const read = multi ? multiTeamGradeLines(multi, nameOf, viewerIds) : null
+        lines.push(`- ${source} ${read ? `${pendingOfferId(o.ref)} ` : ''}from ${o.from}.${expires} ${WHERE_TO_ANSWER[o.ref.kind]}`)
+        if (read) {
+          lines.push(...read.lines)
+          d.onGrade?.({ letters: read.letters, summary: read.summary })
+          continue
+        }
         lines.push(`  Grade: NOT AVAILABLE — ${r.refusal.reason} Do not grade it yourself.`)
         continue
       }
