@@ -152,6 +152,7 @@ import { DecideHome } from '@/components/decide/DecideHome'
 import { TradeIdeasScreen } from '@/components/league/native/screens/TradeIdeasScreen'
 import { LeagueRecordScreen } from '@/components/league/native/screens/LeagueRecordScreen'
 import { LeagueInfoRail } from '@/components/decide/LeagueInfoRail'
+import { bestBallTradesClosed, withoutClosedTradeTabs } from '@/lib/bestball/bestBallTradeTabs'
 import { ChimmyBubble } from '@/components/decide/ChimmyBubble'
 import { buildLeagueTabGroups, groupForLeagueTab } from '@/components/decide/leagueTabGroups'
 import { LegacyHome } from '@/components/decide/LegacyHome'
@@ -583,7 +584,10 @@ export function LeagueShell({
   // our chop engine. Most imports carry only `leagueType: 'guillotine'`, which the native gate below never read.
   const guillyTab = guillyTabKind(league, nativeWorkspace)
   const [nativeChimmyOpen, setNativeChimmyOpen] = useState(false)
-  const tabDefs = useMemo(() => {
+  // Best ball audit item A (2026-12-03): a league whose best ball rules forbid trades (native Classic) shows no
+  // Trades / Trade ideas tab — both opened onto a screen where nothing could be done. lib/bestball/bestBallTradeTabs.ts.
+  const bestBallNoTrades = useMemo(() => bestBallTradesClosed(league), [league])
+  const allTabDefs = useMemo(() => {
     if (nflRedraftCore) {
       const core: TabDef[] = [
         { id: 'home', label: 'Home' },
@@ -756,6 +760,8 @@ export function LeagueShell({
     shouldUseMatchupPrimary,
     t,
   ])
+  const tabDefs = useMemo(() => withoutClosedTradeTabs(allTabDefs, bestBallNoTrades), [allTabDefs, bestBallNoTrades])
+  const tabIdSet = useMemo(() => new Set(tabDefs.map((tab) => tab.id)), [tabDefs])
   const [activeTab, setActiveTab] = useState<string>(() => tabDefs[0]?.id ?? 'draft')
   // "Fine-tune your league" (Simplify Phase 2): opened from the Draft tab's door, shown in the Draft tab's place.
   const [fineTuneOpen, setFineTuneOpen] = useState(false)
@@ -1916,6 +1922,7 @@ export function LeagueShell({
             userTeamId={userTeam?.id ?? null}
             isCommissioner={Boolean(isCommissioner)}
             onOpenTab={handleUserTabChange}
+            tabIds={tabIdSet}
           />
         }
         rightPanel={

@@ -35,6 +35,12 @@ type LeagueInfoRailProps = {
   userTeamId?: string | null
   isCommissioner?: boolean
   onOpenTab: (tabId: string) => void
+  /**
+   * The tabs this league page actually has. A shortcut to a tab the page does not have is hidden — a native
+   * Classic Best Ball league has no Trades tab (lib/bestball/bestBallTradeTabs.ts), so its Trades button and
+   * trade-deadline row would point at nothing. Omitted = every shortcut shows, as before.
+   */
+  tabIds?: ReadonlySet<string>
 }
 
 export function LeagueInfoRail({
@@ -43,8 +49,10 @@ export function LeagueInfoRail({
   userTeamId = null,
   isCommissioner = false,
   onOpenTab,
+  tabIds,
 }: LeagueInfoRailProps) {
   const { t } = useOptionalLanguage()
+  const hasTab = (id: string) => !tabIds || tabIds.has(id)
   const myTeam = useMemo(
     () => teams.find((t) => t.id === userTeamId) ?? null,
     [teams, userTeamId],
@@ -145,10 +153,12 @@ export function LeagueInfoRail({
         <h3>{t('decide.rail.vitals')}</h3>
         <div className="bdx-rows">
           <div className="bdx-row"><span className="k">{t('decide.scoring')}</span><span className="x">{league.scoring || '—'}</span></div>
-          <div className="bdx-row">
-            <span className="k">{t('decide.tradeDeadline')}</span>
-            <span className="x">{league.tradeDeadlineWeek ? t('decide.rail.wk').replace('{{week}}', String(league.tradeDeadlineWeek)) : t('decide.rail.none')}</span>
-          </div>
+          {hasTab('trades') ? (
+            <div className="bdx-row">
+              <span className="k">{t('decide.tradeDeadline')}</span>
+              <span className="x">{league.tradeDeadlineWeek ? t('decide.rail.wk').replace('{{week}}', String(league.tradeDeadlineWeek)) : t('decide.rail.none')}</span>
+            </div>
+          ) : null}
           <div className="bdx-row">
             <span className="k">{t('decide.playoffs')}</span>
             <span className="x">{league.playoffStartWeek ? t('decide.rail.wk').replace('{{week}}', String(league.playoffStartWeek)) : '—'}</span>
@@ -162,8 +172,12 @@ export function LeagueInfoRail({
         <h3>{t('decide.rail.goTo')}</h3>
         <div className="bdx-rail-nav">
           <button type="button" className="bdx-btn pri" onClick={() => onOpenTab('decide')}>{t('decide.rail.decide')}</button>
-          <button type="button" className="bdx-btn sec" onClick={() => onOpenTab('trades')}>{t('decide.rail.trades')}</button>
-          <button type="button" className="bdx-btn sec" onClick={() => onOpenTab('waivers')}>{t('decide.rail.waivers')}</button>
+          {hasTab('trades') ? (
+            <button type="button" className="bdx-btn sec" onClick={() => onOpenTab('trades')}>{t('decide.rail.trades')}</button>
+          ) : null}
+          {hasTab('waivers') ? (
+            <button type="button" className="bdx-btn sec" onClick={() => onOpenTab('waivers')}>{t('decide.rail.waivers')}</button>
+          ) : null}
           {isCommissioner ? (
             <button type="button" className="bdx-btn sec" onClick={() => onOpenTab('settings')}>{t('decide.rail.commish')}</button>
           ) : null}

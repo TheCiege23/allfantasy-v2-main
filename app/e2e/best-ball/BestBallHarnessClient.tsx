@@ -9,6 +9,7 @@ import { BestBallTab } from '@/app/league/[leagueId]/tabs/BestBallTab'
 // (hooks/useLeagueWarRoomCompanion → lib/draft-room), which throws at module load on a dev server with no
 // DATABASE_URL — and a harness server must have none. WarRoomTab mounts exactly this panel for a best ball league.
 import { BestBallWarRoomPanel } from '@/app/league/[leagueId]/tabs/best-ball/BestBallWarRoomPanel'
+import { bestBallTradesClosed, withoutClosedTradeTabs } from '@/lib/bestball/bestBallTradeTabs'
 import { BEST_BALL_API, BEST_BALL_LEAGUE_ID, type BestBallHarnessScreen } from './fixtures'
 // LeagueShell loads /core's palette itself (the workspace does not), so the harness must too.
 import '@/components/core-app/af-core.css'
@@ -34,13 +35,17 @@ function installBestBallHarnessFetch() {
   }
 }
 
-/** The tab list LeagueShell gives a hosted best ball league: the general list, Draft HQ, then Best Ball. */
-function bestBallTabs() {
+/**
+ * The tab list LeagueShell gives a hosted best ball league: the general list, Draft HQ, then Best Ball — and,
+ * since a hosted Classic Best Ball league cannot trade, no Trades tab (lib/bestball/bestBallTradeTabs.ts).
+ */
+function bestBallTabs(league: Parameters<typeof bestBallTradesClosed>[0]) {
   const base = getLeagueTabsForViewer('NFL', false)
   if (!base.some((t) => t.id === 'draft')) base.push({ id: 'draft', label: 'Draft HQ' })
   const idx = base.findIndex((t) => t.id === 'redraft')
   const bb = { id: 'bestball', label: 'Best Ball' }
-  return idx >= 0 ? [...base.slice(0, idx + 1), bb, ...base.slice(idx + 1)] : [bb, ...base]
+  const tabs = idx >= 0 ? [...base.slice(0, idx + 1), bb, ...base.slice(idx + 1)] : [bb, ...base]
+  return withoutClosedTradeTabs(tabs, bestBallTradesClosed(league))
 }
 
 /**
@@ -92,7 +97,7 @@ export default function BestBallHarnessClient({ screen }: { screen: BestBallHarn
       native
       league={league}
       leagues={[league]}
-      tabs={bestBallTabs()}
+      tabs={bestBallTabs({ ...league, settings: {} })}
       activeTab={activeTab}
       isCommissioner={false}
       onSelectTab={setActiveTab}
