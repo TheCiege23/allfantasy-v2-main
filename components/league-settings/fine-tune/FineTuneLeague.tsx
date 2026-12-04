@@ -221,7 +221,7 @@ export function FineTuneLeague({ ctx, onClose }: { ctx: SubPanelContext; onClose
               </span>
               <button
                 type="button"
-                className="shrink-0 rounded-lg px-2 py-2 text-[14px] font-bold text-[var(--accent,#22c55e)] hover:underline"
+                className="min-h-11 shrink-0 rounded-lg px-2 text-[14px] font-bold text-[var(--accent,#22c55e)] hover:underline active:opacity-70"
                 onClick={() => {
                   setJustSaved(null)
                   setScreen(t.id)
@@ -333,7 +333,7 @@ function useLeaveGuard(dirty: boolean) {
 function Header({ back, title, sub }: { back: { label: string; onClick: () => void }; title: string; sub?: string }) {
   return (
     <div className="mb-5">
-      <button type="button" className="mb-4 inline-flex items-center gap-1.5 py-1 text-[13px] font-semibold text-white/55 hover:text-white/85" onClick={back.onClick} data-testid="fine-tune-back">
+      <button type="button" className="mb-3 inline-flex min-h-11 items-center gap-1.5 text-[13px] font-semibold text-white/55 hover:text-white/85" onClick={back.onClick} data-testid="fine-tune-back">
         <span aria-hidden>←</span> {back.label}
       </button>
       <h1 tabIndex={-1} className="text-[26px] font-extrabold leading-tight text-white outline-none">
@@ -369,7 +369,7 @@ function Choice({ on, onClick, children, testId, className = '' }: { on: boolean
       aria-pressed={on}
       onClick={onClick}
       data-testid={testId}
-      className={`rounded-xl border px-3 py-2.5 text-[14px] font-bold transition ${
+      className={`min-h-11 rounded-xl border px-3 py-2.5 text-[14px] font-bold transition active:scale-[0.98] ${
         on ? 'border-[var(--accent,#22c55e)] bg-[var(--accent,#22c55e)]/10 text-white' : 'border-[color:var(--border-strong)] text-white/70 hover:bg-[color:var(--surface-hover)]'
       } ${className}`}
     >
@@ -418,6 +418,7 @@ function DraftScreen({
   const noClockYet = !clockTouched && draft.timerSeconds == null
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [dateError, setDateError] = useState<string | null>(null)
   const zone = timeZoneShortName(league.timezone)
   const dirty =
     (typeEditable && type !== currentType) ||
@@ -428,6 +429,7 @@ function DraftScreen({
 
   const save = async () => {
     setError(null)
+    setDateError(null)
     const body: Json = {}
     if (typeEditable && type !== currentType) {
       body.draft_type = type
@@ -442,11 +444,11 @@ function DraftScreen({
       else {
         const at = wallClockToUtc(date, time || '19:30', league.timezone)
         if (!at) {
-          setError('Pick a real date and time.')
+          setDateError('Pick a real date and time.')
           return
         }
         if (at.getTime() < Date.now()) {
-          setError('Pick a time that has not happened yet.')
+          setDateError('Pick a time that has not happened yet.')
           return
         }
         body.draftDate = at.toISOString()
@@ -488,11 +490,43 @@ function DraftScreen({
         )}
       </div>
       <div className="mb-5">
-        <span className={fieldLabel}>Date and time</span>
-        <div className="grid grid-cols-[1.3fr_1fr] gap-2">
-          <input type="date" className={inputClass} value={date} onChange={(e) => setDate(e.target.value)} aria-label="Draft date" data-testid="fine-tune-draft-date" />
-          <input type="time" className={inputClass} value={time} onChange={(e) => setTime(e.target.value)} aria-label="Draft time" data-testid="fine-tune-draft-time" />
+        <span className={fieldLabel} id="fine-tune-draft-when">
+          Date and time
+        </span>
+        {/* Stacked on the narrowest covers (the 280px Fold): side by side, the time box ran past the edge. */}
+        <div className="grid grid-cols-1 gap-2 min-[340px]:grid-cols-[1.3fr_1fr] [&>input]:min-w-0" role="group" aria-labelledby="fine-tune-draft-when">
+          <input
+            type="date"
+            className={inputClass}
+            value={date}
+            onChange={(e) => {
+              setDate(e.target.value)
+              setDateError(null)
+            }}
+            aria-label="Draft date"
+            aria-invalid={dateError ? true : undefined}
+            aria-describedby={dateError ? 'fine-tune-draft-date-error' : undefined}
+            data-testid="fine-tune-draft-date"
+          />
+          <input
+            type="time"
+            className={inputClass}
+            value={time}
+            onChange={(e) => {
+              setTime(e.target.value)
+              setDateError(null)
+            }}
+            aria-label="Draft time"
+            aria-invalid={dateError ? true : undefined}
+            aria-describedby={dateError ? 'fine-tune-draft-date-error' : undefined}
+            data-testid="fine-tune-draft-time"
+          />
         </div>
+        {dateError ? (
+          <p id="fine-tune-draft-date-error" role="alert" className="mt-2 text-[13px] font-semibold text-[color:var(--color-danger)]" data-testid="fine-tune-draft-date-error">
+            {dateError}
+          </p>
+        ) : null}
         <p className="mt-2 text-[13px] text-white/50">
           {date ? `Times are ${zone}. Managers get a reminder before it starts.` : 'Leave it empty to pick a date once your league has joined.'}
         </p>
@@ -576,15 +610,17 @@ function WaiversScreen({ leagueId, type, budget, onBack, onSaved, onMore }: { le
   const [amount, setAmount] = useState(startAmount)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [budgetError, setBudgetError] = useState<string | null>(null)
   const leave = useLeaveGuard(choice !== type || (choice === 'faab' && amount !== startAmount))
   const save = async () => {
     setError(null)
+    setBudgetError(null)
     const updates: Json = {}
     if (choice !== type) updates.waiverType = choice
     if (choice === 'faab') {
       const b = Number(amount)
       if (!Number.isInteger(b) || b < 1 || b > 10000) {
-        setError('Use a whole-dollar budget from $1 to $10,000.')
+        setBudgetError('Use a whole-dollar budget from $1 to $10,000.')
         return
       }
       if (b !== budget || choice !== type) updates.waiverBudget = b
@@ -599,7 +635,7 @@ function WaiversScreen({ leagueId, type, budget, onBack, onSaved, onMore }: { le
   return (
     <>
       <Header back={{ label: 'Fine-tune', onClick: () => leave(onBack) }} title="Waivers" sub={SUB.waivers} />
-      <div className="grid gap-2" role="radiogroup" aria-label="How free agents get claimed">
+      <div className="grid gap-2" role="group" aria-label="How free agents get claimed">
         {(known ? WAIVER_CHOICES : ([type, ...WAIVER_CHOICES] as string[])).map((c) => {
           const [label, hint] = WAIVER_LABEL[c as WaiverChoice] ?? [c.replace(/_/g, ' '), 'Your current setting.']
           return (
@@ -619,10 +655,20 @@ function WaiversScreen({ leagueId, type, budget, onBack, onSaved, onMore }: { le
               inputMode="numeric"
               className={`${inputClass} pl-7`}
               value={amount}
-              onChange={(e) => setAmount(e.target.value.replace(/[^\d]/g, ''))}
+              onChange={(e) => {
+                setAmount(e.target.value.replace(/[^\d]/g, ''))
+                setBudgetError(null)
+              }}
+              aria-invalid={budgetError ? true : undefined}
+              aria-describedby={budgetError ? 'fine-tune-waivers-budget-error' : undefined}
               data-testid="fine-tune-waivers-budget"
             />
           </div>
+          {budgetError ? (
+            <span id="fine-tune-waivers-budget-error" role="alert" className="mt-2 block text-[13px] font-semibold text-[color:var(--color-danger)]" data-testid="fine-tune-waivers-budget-error">
+              {budgetError}
+            </span>
+          ) : null}
           <span className="mt-2 block text-[13px] text-white/50">Pretend money for bidding. Nobody pays anything.</span>
         </label>
       ) : null}

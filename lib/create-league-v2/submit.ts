@@ -21,6 +21,8 @@ import { parseSurvivorDuesUsd } from '@/lib/survivor/survivorCreationAvailabilit
 import { sportOffersTePremium } from '@/lib/nfl-scoring/nflScoringSeedForCreate'
 import { guillotineWizardConceptSetup } from '@/lib/guillotine/sportCreationDefaults'
 
+export const CREATE_NETWORK_ERROR = "Couldn't reach AllFantasy, so your league wasn't created. Check your connection and try again."
+
 /** Execution modes must stay verbatim on the wire so persistence keeps isOffline / isAuto flags. */
 const EXECUTION_DRAFT_IDS = new Set(['offline', 'auto', 'team'])
 
@@ -430,7 +432,8 @@ export async function submitCreateLeagueV2(
       payloadSummary: summarizeSubmittedPayload(payload),
       error: err instanceof Error ? err.message : String(err),
     })
-    return { ok: false, error: err instanceof Error ? err.message : 'Network error' }
+    // The browser's own text ("Failed to fetch", "Load failed") says neither what failed nor that nothing was made.
+    return { ok: false, error: CREATE_NETWORK_ERROR }
   }
 
   let json: Record<string, unknown> = {}
