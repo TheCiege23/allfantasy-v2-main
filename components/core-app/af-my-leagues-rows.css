@@ -1,0 +1,63 @@
+/*
+ * /leagues as rows (2026-12-03 — "the same rows and dots" as the home). The row itself is the home's
+ * (af-home-glance.css); this file adds the one dot on the crest, the amber tone, the group blurbs and
+ * the connected-league strip. Token layer only — the light-mode clamp rewrites bare colours.
+ */
+
+/* ── The crest and its one dot. Red = act now, cyan = drafting, amber = check. ── */
+.af-mlr-crest { position: relative; display: inline-flex; flex: none; }
+.af-mlr-dot {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 14px;
+  height: 14px;
+  border: 2.5px solid var(--surface);
+  border-radius: 50%;
+  background: var(--warn);
+}
+.af-mlr-dot[data-dot='red'] { background: var(--bad); box-shadow: 0 0 0 3px var(--bad-soft, rgba(239, 68, 68, 0.22)); }
+.af-mlr-dot[data-dot='cyan'] { background: var(--accent); }
+.af-hgl-row.af-mlr:hover .af-mlr-dot { border-color: var(--surface2); }
+
+/* A check, not an alarm: the amber pill the home has no use for. */
+.af-hgl-reason[data-tone='warn'] { background: var(--warn-soft, rgba(251, 191, 36, 0.14)); color: var(--warn); }
+
+/* This week's game when there is no head-to-head score for the right edge. */
+.af-mlr-note {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12.5px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* ── Groups: title and count, then one plain line about what is in it ── */
+.af-mlr-tier { scroll-margin-top: 72px; }
+.af-mlr-tier-head { flex-wrap: wrap; row-gap: 2px; }
+.af-mlr-blurb { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
+.af-mlr-blurb a { color: var(--accent); }
+.af-mlr-hidden > summary { cursor: pointer; list-style: none; }
+.af-mlr-hidden > summary::-webkit-details-marker { display: none; }
+.af-mlr-hidden > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ── A shared hub: its member leagues under the row, each its own 44px link ── */
+.af-mlr-hub.af-ml-hub-members { gap: 6px; margin: 0; padding: 0 16px 12px 74px; }
+.af-mlr-hub.af-ml-hub-members a { padding: 8px 12px; font-size: 14px; font-weight: 600; }
+.af-mlr-hub.af-ml-hub-members a > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.af-mlr-hub.af-ml-hub-members a > small { flex: none; font-size: 12.5px; }
+@media (max-width: 374px) {
+  .af-mlr-hub.af-ml-hub-members { padding: 0 12px 12px; }
+}
+
+/*
+ * ── 44px to tap, measured across 19 phone sizes (2026-12-03) ─────────────────────────────────────
+ * The headline chips stay 32px pills but take a 44px hit area (6px above and below); the row gap
+ * grows so two wrapped rows' hit areas never overlap. "Why it matters" is plain text, so it simply
+ * gets the height.
+ */
+.af-core.af-ml .af-mlg-chips { row-gap: 12px; }
+.af-core.af-ml .af-mlg-chip { position: relative; }
+.af-core.af-ml .af-mlg-chip::after { content: ''; position: absolute; inset: -6px 0; }
+.af-core.af-ml .af-mlg-whyfold > summary { min-height: 44px; }
