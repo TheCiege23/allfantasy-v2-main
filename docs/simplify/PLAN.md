@@ -174,16 +174,16 @@ opens in the same window. The whole `/demo` tree is `noindex`, so search sends n
 
 ## Status
 
-Updated 2026-12-04. "Done" means: the ten rules, the UX-pattern list, the fit check above and
+Updated 2026-12-04, after #4588 and #4592. "Done" means: the ten rules, the UX-pattern list, the fit check above and
 screenshots, with every high, medium and low audit finding fixed.
 
 | Phase | State |
 |---|---|
 | 0 Census | **`/demo` done 2026-12-04**: keep 5, merge 2, retire 3, all applied (see the census under Phase 0). The four League Health views and the rest of the 377 pages are not started |
-| 1 Front door | **done** 2026-12-04, except the light-mode invite page (backlog #1). Landing, sign-up, sign-in and the invite page (#4536, #4537, #4542, #4545, #4552, #4562). Sign-up and invite tracking live from 2026-12-04 (#4544). Left: measure against that baseline |
+| 1 Front door | **done** 2026-12-04, including the light-mode invite page (backlog #1, ce779b7b). Landing, sign-up, sign-in and the invite page (#4536, #4537, #4542, #4545, #4552, #4562). Sign-up and invite tracking live from 2026-12-04 (#4544). Left: measure against that baseline |
 | 2 League creation | **done** 2026-12-04. Three questions, classics first, out-of-season greyed, fine-tune one topic per screen, all audit findings fixed (#4538, #4539, #4540, #4541, #4543, #4555, #4559, #4560) |
 | 3 Commissioner | not started as a simplify pass. Other League Health and Hub work has shipped (#4499 to #4503, #4517, #4521), with #4523 and #4524 still open. None of it has been checked against the ten rules yet |
-| 4 Everyday screens | **League list done**: side list, phone tray and pager, `/leagues` (#4546, #4548, #4561, #4563, #4567). Audit item 13, which looks like the iOS back-swipe, was left as the audit suggested. **Core home not done**: #4547 was closed, not redone. **Import done** (this PR): "Where do you play?" first, then one field per platform with help behind doors, all ticked by default, and a "Your N leagues are in" screen. League page and players not started |
+| 4 Everyday screens | **League list done**: side list, phone tray and pager, `/leagues` (#4546, #4548, #4561, #4563, #4567). Audit item 13, which looks like the iOS back-swipe, was left as the audit suggested. **Core home done**: the approved v1 mockup from #4547 landed in #4548 (3ffb03d0), with `HomeGlance` in `components/core-app/home/HomeCards.tsx`. **Import done** (#4592): "Where do you play?" first, then one field per platform with help behind doors, all ticked by default, and a "Your N leagues are in" screen. **League page: mockup with the owner** (one job for each moment of the season: fill the league, draft day, this week). Players not started |
 | 5 Formats and settings | not started |
 
 ## Recommendations backlog: phone, tablet and PC
@@ -192,30 +192,30 @@ From the 2026-12-04 device pass: 5 public pages at 12 tablet, PC and phone-lands
 production (read-only), plus code checks. Screenshots are in `artifacts/device-pass/`. Ranked by
 harm to a real user.
 
-1. **The invite page is unreadable in light mode, on every device.** `/join/[token]` keeps a dark
+1. **Done 2026-12-04 (ce779b7b).** **The invite page is unreadable in light mode, on every device.** `/join/[token]` keeps a dark
    background while its text follows light mode. The league name, "Mike invited you to join",
    "Have an account? Sign in", the step list and the Home link are near-black on navy. It affects
    anyone who has chosen light mode (a first visit defaults to dark). This is the main sign-up path
    for invited players.
-2. **Text under 12px on every device.**
+2. **Done 2026-12-04 (8dac09ca).** **Text under 12px on every device.**
    - **Sign-in:** field labels ("Email, username or phone", "Password"), "Forgot password?",
      "Show password" and "Or use your email" are 11px.
    - **Sign-up:** the legal lines are 11 to 11.5px.
    - **Landing:** the footer and two labels in the example card are 11 to 11.5px.
 
    Fix once in the shared auth and legal styles.
-3. **Touch targets under 44px on touch screens:**
+3. **Done 2026-12-04 (8dac09ca).** **Touch targets under 44px on touch screens:**
    - the floating theme button (34px);
    - the Terms, Privacy and State notice links (15 to 16px tall) on sign-up and the invite page;
    - the landing's top Sign in and Sign up buttons in iPad landscape (36px), where the desktop nav
      appears under a finger.
-4. **On a touch tablet, the collapsed league list shows status by colour alone.** The words ("Fix
+4. **Done 2026-12-04 (c80712de).** **On a touch tablet, the collapsed league list shows status by colour alone.** The words ("Fix
    lineup") are only in a hover tooltip (`AfCoreShell.tsx`, rail row `title`), and tablets default
    to the collapsed list. Show a short word or icon, or open the list by default on touch tablets.
-5. **The theme button says "Dark" in both modes.** Its label is "Current theme: Dark · Switch to AF
+5. **Done 2026-12-04 (d549cc50).** **The theme button says "Dark" in both modes.** Its label is "Current theme: Dark · Switch to AF
    Legacy theme" on a light page too, because it switches the colour family, not light/dark. Name it
    for what a tap does.
-6. **The funnel cannot tell phone from tablet from PC.** Each tracked event stores the user agent,
+6. **Done 2026-12-04 (e748ea36).** **The funnel cannot tell phone from tablet from PC.** Each tracked event stores the user agent,
    but the admin funnel never splits by it. Add a phone / tablet / PC split, so Phase 1 can be
    measured per device.
 7. **Done 2026-12-04: signed-in screens measured at tablet and PC sizes.** Core home, the league
@@ -246,9 +246,9 @@ harm to a real user.
 9. **Carried over:**
    - **The `/demo` census is done and applied 2026-12-04** (see under Phase 0): keep 5, merge 2,
      retire 3.
-   - **Core home** (#4547 closed) waits for a mockup the owner approves, as every Phase 4 rebuild
-     does.
-   - **Phase 3** gets checked against the ten rules once #4523 and #4524 land; both are still open.
+   - **Core home is done:** the approved v1 mockup from #4547 landed in #4548 (3ffb03d0).
+   - **Still open, and the only open piece of this backlog:** Phase 3 gets checked against the ten
+     rules once #4523 and #4524 land. Both are still open.
 10. **From the signed-in pass (item 7). Done 2026-12-04:**
     - **Two floating buttons on the league page.** Fixed. The support crest now hides wherever the
       chat bubble is mounted; the chat drawer's "Need help? Message us" link already reaches
