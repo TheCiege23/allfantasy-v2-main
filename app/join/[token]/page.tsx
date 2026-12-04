@@ -39,6 +39,8 @@ type InvitePayload = {
   inviterName?: string | null
   careerBlocked?: ClassGateBlocked | null
   teams: TeamOption[]
+  /** Set when the signed-in viewer already has a seat here (the claim would refuse them with a 409). */
+  you?: { teamName: string | null } | null
   /** Present for a Zombie league: the page wears its hero and how-it-works around the team picker. */
   zombie?: ZombieJoinPreview | null
 }
@@ -71,6 +73,12 @@ export default function JoinLeagueInvitePage() {
   const [invite, setInvite] = useState<InvitePayload | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
+  /*
+   * WHY the load failed. A 404/400 is a dead link ("no longer valid"); anything else — a 500, a timeout,
+   * no signal — says nothing about the link, which may be fine. Both used to read "This invite is no
+   * longer valid" with only a way out, so an invitee holding a good link gave up on a network blip.
+   */
+  const [loadFailure, setLoadFailure] = useState<'invalid' | 'unreachable' | null>(null)
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null)
   const [claiming, setClaiming] = useState(false)
   const [claimError, setClaimError] = useState<string | null>(null)
@@ -79,12 +87,14 @@ export default function JoinLeagueInvitePage() {
   const fetchInvite = useCallback(async () => {
     if (!token) {
       setLoadError('Invite not found or expired.')
+      setLoadFailure('invalid')
       setLoading(false)
       return
     }
 
     setLoading(true)
     setLoadError(null)
+    setLoadFailure(null)
 
     try {
       const response = await fetch(`/api/league/invite?token=${encodeURIComponent(token)}`, {
@@ -98,6 +108,7 @@ export default function JoinLeagueInvitePage() {
           : 'Invite not found or expired.'
         setInvite(null)
         setLoadError(message)
+        setLoadFailure(response.status === 404 || response.status === 400 ? 'invalid' : 'unreachable')
         return
       }
 
@@ -106,6 +117,7 @@ export default function JoinLeagueInvitePage() {
     } catch {
       setInvite(null)
       setLoadError('Unable to load invite details right now.')
+      setLoadFailure('unreachable')
     } finally {
       setLoading(false)
     }
@@ -216,6 +228,24 @@ export default function JoinLeagueInvitePage() {
                 <p className="mt-2 text-sm text-slate-300">Pulling league details and available teams now.</p>
               </div>
             </div>
+          ) : loadFailure === 'unreachable' ? (
+            <div
+              className="mx-auto flex min-h-[360px] max-w-xl flex-col items-center justify-center text-center"
+              role="alert"
+              data-testid="join-invite-unreachable"
+            >
+              <h1 className="text-3xl font-black text-white">We couldn&apos;t load this invite</h1>
+              <p className="mt-3 max-w-md text-sm text-slate-300">
+                Your link is probably fine. Check your connection, then try again.
+              </p>
+              <button
+                type="button"
+                onClick={() => void fetchInvite()}
+                className="mt-6 inline-flex min-h-[44px] items-center justify-center rounded-2xl border border-cyan-400/40 bg-cyan-400/15 px-6 py-3 text-sm font-semibold text-cyan-50 transition hover:border-cyan-300/60 hover:bg-cyan-400/20 active:bg-cyan-400/25"
+              >
+                Try again
+              </button>
+            </div>
           ) : loadError || !invite ? (
             <div className="mx-auto flex min-h-[360px] max-w-xl flex-col items-center justify-center text-center">
               <div className="rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-2 text-xs font-black uppercase tracking-[0.24em] text-red-200">
@@ -245,6 +275,28 @@ export default function JoinLeagueInvitePage() {
               callbackUrl={callbackUrl}
               showTitle={!zombie}
             />
+          ) : invite.you ? (
+            /*
+             * Already a member: say so and take them in. Before, the page dropped their own claimed team
+             * and read "League full", or let them pick an open team the claim then refused with a 409.
+             */
+            <div
+              className="mx-auto flex min-h-[360px] max-w-xl flex-col items-center justify-center text-center"
+              data-testid="join-already-member"
+            >
+              <h1 className="text-3xl font-black text-white">
+                You&apos;re already in {invite.leagueName ?? 'this league'}
+              </h1>
+              <p className="mt-3 max-w-md text-sm text-slate-300">
+                {invite.you.teamName ? `Your team is ${invite.you.teamName}.` : 'You already have a team here.'}
+              </p>
+              <Link
+                href={`/league/${invite.leagueId}`}
+                className="mt-6 inline-flex min-h-[44px] items-center justify-center rounded-2xl border border-cyan-400/40 bg-cyan-400/15 px-6 py-3 text-sm font-semibold text-cyan-50 transition hover:border-cyan-300/60 hover:bg-cyan-400/20 active:bg-cyan-400/25"
+              >
+                Open league
+              </Link>
+            </div>
           ) : availableTeams.length === 0 ? (
             <div className="mx-auto flex min-h-[360px] max-w-xl flex-col items-center justify-center text-center">
               <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-2 text-xs font-black uppercase tracking-[0.24em] text-slate-200">

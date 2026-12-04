@@ -116,9 +116,12 @@ describe('what the person sees', () => {
   })
 
   it('the social error page has the same sentence', async () => {
+    // The redirect-error map lives in the shared resolver (2026-12-04), read by /auth/error and by /login.
     const fs = await import('node:fs')
     const src = fs.readFileSync('app/auth/error/page.tsx', 'utf8')
-    expect(src).toMatch(/ACCOUNT_SUSPENDED: ACCOUNT_SUSPENDED_MESSAGE/)
+    expect(src).toMatch(/AUTH_REDIRECT_ERROR_MESSAGES as ERROR_MESSAGES/)
+    const { AUTH_REDIRECT_ERROR_MESSAGES } = await import('@/lib/auth/AuthErrorMessageResolver')
+    expect(AUTH_REDIRECT_ERROR_MESSAGES.ACCOUNT_SUSPENDED).toBe(ACCOUNT_SUSPENDED_MESSAGE)
     expect(ACCOUNT_SUSPENDED_ERROR_URL).toBe('/auth/error?error=ACCOUNT_SUSPENDED')
   })
 })

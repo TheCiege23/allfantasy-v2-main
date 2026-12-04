@@ -19,7 +19,7 @@ import '@/components/core-app/af-core.css'
 import '@/components/core-app/af-auth.css'
 import { trackOnce } from '@/lib/analytics/dataLayer'
 import { isSocialProviderEnabled, type SocialProvider } from '@/lib/auth/SocialProviderResolver'
-import { resolveLoginErrorMessage } from '@/lib/auth/AuthErrorMessageResolver'
+import { resolveAuthRedirectError, resolveLoginErrorMessage } from '@/lib/auth/AuthErrorMessageResolver'
 import { safeRedirectPath } from '@/lib/auth/auth-intent-resolver'
 import AndroidBracketAppOption from '@/components/brackets/AndroidBracketAppOption'
 import IosBracketAppOption from '@/components/brackets/IosBracketAppOption'
@@ -430,6 +430,23 @@ function PhoneCodeSignIn({
   )
 }
 
+/**
+ * A Google / Apple / Facebook sign-in that failed comes back here as `?error=<code>` (next-auth v4 sends
+ * OAuth failures to `pages.signIn`, which is /login). The AuthV4 cutover dropped the banner the old
+ * LoginContent showed, so someone who tapped Google landed on "Welcome back" with no idea it had failed.
+ * At the top of the card, beside the buttons they just used.
+ */
+function RedirectError() {
+  const params = useSearchParams()
+  const message = resolveAuthRedirectError(params?.get('error'))
+  if (!message) return null
+  return (
+    <p className="af-au-error af-au-redirect-error" role="alert" data-testid="auth-redirect-error">
+      {message}
+    </p>
+  )
+}
+
 function SignIn({ callbackUrl }: { callbackUrl: string }) {
   useReferralClickFromUrl()
   const router = useRouter()
@@ -459,6 +476,8 @@ function SignIn({ callbackUrl }: { callbackUrl: string }) {
           <p className="af-au-sub">Sign in to your leagues.</p>
         </div>
       </header>
+
+      <RedirectError />
 
       {/* iOS app only: the social grid is hidden there, so this is the one-tap way in. */}
       {/* iOS app only, and only beside Apple (guideline 4.8): accounts made with Google on the website. */}
