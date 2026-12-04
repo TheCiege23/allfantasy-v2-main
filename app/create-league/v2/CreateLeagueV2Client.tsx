@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   DEFAULT_V2_STATE,
@@ -88,6 +88,13 @@ export function CreateLeagueV2Client({ userId: _userId, importTemplate, imported
   const [testLeague, setTestLeague] = useState(fromDemo === true)
   const [hydrated, setHydrated] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  /*
+   * One create per tap. `submitting` used to drop back to false in a `finally` straight after the
+   * (not awaited) router.push, so Create was live again while the new league's page loaded and a
+   * second tap made a second league. Now success keeps the lock until the page has moved; only a
+   * failure releases it. A ref, not state, so two taps inside one render cannot both get through.
+   */
+  const submitLock = useRef(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [fieldErrors, setFieldErrors] = useState<CreateLeagueFieldErrors | null>(null)
   /** When a saved draft was restored on arrival (ms), for the "we kept your progress" notice. */
@@ -193,6 +200,8 @@ export function CreateLeagueV2Client({ userId: _userId, importTemplate, imported
   const completionIssues = useMemo(() => analyzeCreateLeagueCompletion(state), [state])
 
   const handleSubmit = useCallback(async () => {
+    if (submitLock.current) return
+    submitLock.current = true
     setSubmitting(true)
     setSubmitError(null)
     setFieldErrors(null)
@@ -217,14 +226,17 @@ export function CreateLeagueV2Client({ userId: _userId, importTemplate, imported
           ...funnelMeta,
           fields: Object.keys(result.fieldErrors ?? {}).join(','),
         })
+        submitLock.current = false
+        setSubmitting(false)
         return
       }
       if (!isTest) sendProductAnalyticsBeacon(CREATE_LEAGUE.SUCCESS_CLIENT, funnelMeta)
       clearPersistedV2State()
+      // The league exists: stay "Creating…" until the new page replaces this one.
       router.push(result.redirectTo ?? '/dashboard')
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : t('createLeague.v2.submitError'))
-    } finally {
+      submitLock.current = false
       setSubmitting(false)
     }
   }, [router, state, t, testLeague])
@@ -276,7 +288,7 @@ function TestLeagueToggle({ checked, onChange, fromDemo }: { checked: boolean; o
       <section className="mx-auto max-w-7xl px-4 pt-4 sm:px-6 sm:pt-6" aria-label="Test league">
         <label
           data-testid="create-test-league-toggle"
-          className="flex cursor-pointer items-start gap-3 rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card)] px-4 py-3 pr-16 sm:pr-20 lg:pr-4"
+          className="flex cursor-pointer items-start gap-3 rounded-2xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card)] px-4 py-3"
         >
           <input
             type="checkbox"

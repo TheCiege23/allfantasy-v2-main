@@ -28,6 +28,8 @@ export type FineTuneLeague = NoPlayoffLeagueShape & {
 }
 
 const LOADING = 'Loading…'
+/** The draft row when its settings could not be read: never "Loading…" forever. */
+export const DRAFT_LOAD_FAILED = "Couldn't load"
 
 /** Which settings row decides whether the commissioner may edit each topic (a row with a `target`). */
 const ROW_FOR: Record<FineTuneTopicId, string> = {
@@ -162,6 +164,8 @@ export function buildFineTuneTopics(input: {
   league: FineTuneLeague
   teamCount: number
   draft: FineTuneDraft | null
+  /** The draft settings read failed (so `draft` stays null). */
+  draftLoadFailed?: boolean
 }): FineTuneTopic[] {
   const rows = new Map(input.sections.flatMap((s) => s.rows).map((r) => [r.id, r]))
   const { league, draft } = input
@@ -175,7 +179,7 @@ export function buildFineTuneTopics(input: {
     switch (id) {
       case 'draft':
         if (!draft) {
-          value = LOADING
+          value = input.draftLoadFailed ? DRAFT_LOAD_FAILED : LOADING
           pending = true
         } else {
           value = `${draftOrderLabel(draft.type)} · ${formatDraftWhen(draft.dateIso, league.timezone) ?? 'date not set'}`

@@ -685,8 +685,7 @@ export function CreateLeagueWizard(props: WizardProps) {
       <main className="mx-auto grid max-w-7xl gap-5 pb-[calc(6.5rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-4 sm:gap-6 sm:px-6 sm:pb-10 sm:pt-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:py-10">
         <section ref={stepAreaRef} className="min-w-0 space-y-4 sm:space-y-5">
           <header className="space-y-3">
-            {/* The theme toggle is fixed to the top-right corner on this route; keep the logo row clear of it. */}
-            <div className="flex min-h-11 items-center pr-16 lg:pr-0">
+            <div className="flex min-h-11 items-center">
               <Image src="/brand/allfantasy-wordmark-transparent.png" alt="AllFantasy" width={1294} height={306} priority className="h-auto w-36 max-w-full sm:w-52" />
             </div>
             <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-violet-600 dark:text-violet-300 sm:text-xs">
@@ -754,8 +753,7 @@ export function CreateLeagueWizard(props: WizardProps) {
             ) : null}
           </div>
 
-          {/* scroll-mt clears the theme toggle fixed to the top-right corner on this route. */}
-          <nav ref={navRef} className="scroll-mt-[4.5rem] lg:scroll-mt-3" aria-label={t('createLeague.g30.steps.aria')}>
+          <nav ref={navRef} className="scroll-mt-3" aria-label={t('createLeague.g30.steps.aria')}>
             <ol className="grid grid-cols-4 gap-1 sm:gap-2">
               {STEP_ORDER.map((step, index) => {
                 const selected = activeStep === step

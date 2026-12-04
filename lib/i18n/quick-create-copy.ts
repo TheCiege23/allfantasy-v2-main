@@ -14,6 +14,8 @@ type ClassicId = 'redraft' | 'dynasty' | 'keeper' | 'best_ball'
 export type QuickCreateCopy = {
   start: { title: string; sub: string; join: [string, string]; bring: [string, string]; create: [string, string] }
   back: string
+  /** The way out of the whole flow, on every screen (the page hides the app's header and tabs). */
+  close: string
   sport: { title: string; sub: string; names: Record<string, string>; hints: Record<string, string> }
   format: { title: string; sub: string; classics: Record<ClassicId, [string, string]>; more: [string, string] }
   more: { title: string; sub: string; laterLabel: string }
@@ -47,6 +49,7 @@ export const QUICK_CREATE_COPY: Record<QuickCreateLang, QuickCreateCopy> = {
       create: ['Start a new league', 'Three questions, about a minute'],
     },
     back: 'Back',
+    close: 'Close',
     sport: {
       title: 'Which sport?',
       sub: 'Tap one to keep going.',
@@ -95,6 +98,7 @@ export const QUICK_CREATE_COPY: Record<QuickCreateLang, QuickCreateCopy> = {
       create: ['Crear una liga nueva', 'Tres preguntas, más o menos un minuto'],
     },
     back: 'Atrás',
+    close: 'Cerrar',
     sport: {
       title: '¿Qué deporte?',
       sub: 'Toca uno para continuar.',
