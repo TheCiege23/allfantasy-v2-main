@@ -5247,6 +5247,54 @@ button.af-rail-sport:focus-visible {
   background: color-mix(in srgb, var(--accent) 12%, var(--surface, transparent));
 }
 
+/* ── League list: the collapsed strip says what a dot means (2026-12-04) ─────────────────────────────
+ * Backlog #4 (docs/simplify/PLAN.md). On the collapsed strip a flagged league's status was the dot's
+ * colour alone; the words were in a hover tooltip a finger cannot open, and touch tablets default to
+ * this strip. A short word ("Fix", "Check", "Draft", "Offer") now sits under the crest. It shows only
+ * where the row is collapsed: 721px and up while the rail is not open, and never from 1281px unless the
+ * reader collapsed it (the same two expanded cases that hide the flagged dot above). Below 721px the
+ * rail is the tray, whose rows are always open and carry the pill.
+ * Its own top-level block at end of file, per this stylesheet's convention.
+ */
+.af-core .af-rail-tile-flag {
+  display: none;
+}
+@media (min-width: 721px) {
+  .af-core.af-shell:not([data-rail-open='true']) .af-rail-tile[data-flag] {
+    height: auto;
+    row-gap: 3px;
+  }
+  .af-core.af-shell:not([data-rail-open='true']) .af-rail-tile-flag {
+    display: block;
+    justify-self: center;
+    width: max-content;
+    max-width: 62px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 0 5px;
+    border-radius: 999px;
+    font: 700 12px/16px var(--font-archivo, 'Archivo', system-ui, sans-serif);
+    white-space: nowrap;
+  }
+  .af-core.af-shell .af-rail-tile-flag[data-tone='bad'] {
+    background: color-mix(in srgb, var(--bad) 14%, transparent);
+    color: var(--bad);
+  }
+  .af-core.af-shell .af-rail-tile-flag[data-tone='warn'] {
+    background: color-mix(in srgb, var(--warn) 14%, transparent);
+    color: var(--warn);
+  }
+  .af-core.af-shell .af-rail-tile-flag[data-tone='draft'] {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    color: var(--accent);
+  }
+}
+@media (min-width: 1281px) {
+  .af-core.af-shell:not([data-rail-open='false']) .af-rail-tile-flag {
+    display: none;
+  }
+}
+
 /*
  * ── Dual-screen phones, spanned: menus on the left screen, the page on the right (2026-12-03) ──
  *
@@ -5322,53 +5370,5 @@ button.af-rail-sport:focus-visible {
 @media (horizontal-viewport-segments: 2) and (min-width: 1281px) {
   .af-core.af-shell:not([data-rail-open]) {
     grid-template-columns: 300px calc(var(--af-seg-left) - 300px) minmax(0, 1fr);
-  }
-}
-
-/* ── League list: the collapsed strip says what a dot means (2026-12-04) ─────────────────────────────
- * Backlog #4 (docs/simplify/PLAN.md). On the collapsed strip a flagged league's status was the dot's
- * colour alone; the words were in a hover tooltip a finger cannot open, and touch tablets default to
- * this strip. A short word ("Fix", "Check", "Draft", "Offer") now sits under the crest. It shows only
- * where the row is collapsed: 721px and up while the rail is not open, and never from 1281px unless the
- * reader collapsed it (the same two expanded cases that hide the flagged dot above). Below 721px the
- * rail is the tray, whose rows are always open and carry the pill.
- * Its own top-level block at end of file, per this stylesheet's convention.
- */
-.af-core .af-rail-tile-flag {
-  display: none;
-}
-@media (min-width: 721px) {
-  .af-core.af-shell:not([data-rail-open='true']) .af-rail-tile[data-flag] {
-    height: auto;
-    row-gap: 3px;
-  }
-  .af-core.af-shell:not([data-rail-open='true']) .af-rail-tile-flag {
-    display: block;
-    justify-self: center;
-    width: max-content;
-    max-width: 62px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    padding: 0 5px;
-    border-radius: 999px;
-    font: 700 12px/16px var(--font-archivo, 'Archivo', system-ui, sans-serif);
-    white-space: nowrap;
-  }
-  .af-core.af-shell .af-rail-tile-flag[data-tone='bad'] {
-    background: color-mix(in srgb, var(--bad) 14%, transparent);
-    color: var(--bad);
-  }
-  .af-core.af-shell .af-rail-tile-flag[data-tone='warn'] {
-    background: color-mix(in srgb, var(--warn) 14%, transparent);
-    color: var(--warn);
-  }
-  .af-core.af-shell .af-rail-tile-flag[data-tone='draft'] {
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
-    color: var(--accent);
-  }
-}
-@media (min-width: 1281px) {
-  .af-core.af-shell:not([data-rail-open='false']) .af-rail-tile-flag {
-    display: none;
   }
 }
