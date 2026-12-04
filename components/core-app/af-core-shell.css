@@ -5336,6 +5336,40 @@ button.af-rail-sport:focus-visible {
   }
 }
 
+/* ── Tablet touch targets (backlog item 10, 2026-12-04) ──────────────────
+ * The phone layout (max-width: 720px) already lifts these to 44px. A tablet
+ * is wider than that but is still tapped with a thumb, so a coarse pointer
+ * gets the same floor at any width. Mouse and trackpad keep the compact sizes.
+ * Measured at 820x1180 before this rule: Connect a platform / Contact support
+ * 36px, the playoff promo buttons 32-38px, Sync now 28px, the plan "?" 15px.
+ */
+@media (pointer: coarse) {
+  .af-core .af-import-btn,
+  .af-nav-support,
+  .af-core .af-syncnow,
+  .af-core .af-core-bracket-promo-button,
+  .af-core .af-core-bracket-promo-browse {
+    min-height: 44px;
+  }
+  .af-core .af-core-bracket-promo-browse {
+    display: inline-flex;
+    align-items: center;
+  }
+  .af-core .af-help-dot {
+    position: relative;
+  }
+  .af-core .af-help-dot::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
+    background: transparent;
+  }
+}
+
 /*
  * ── Dual-screen phones, spanned: menus on the left screen, the page on the right (2026-12-03) ──
  *

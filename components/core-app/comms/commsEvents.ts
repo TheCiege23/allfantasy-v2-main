@@ -52,6 +52,26 @@ export type CommsOpenDetail = {
  */
 export const COMMS_DOCK_ATTR = 'data-af-comms-dock'
 
+let mountedDocks = 0
+
+/**
+ * Marks one `CommsDock` as mounted and returns its unmount. Counted, not a plain set/remove: two
+ * docks can be mounted at once (a /core screen change mounts the next shell before the old one
+ * goes), and the first to unmount used to strip the attribute while the second was still on
+ * screen. The support crest hides on this attribute, so that left two floating buttons again.
+ */
+export function markCommsDockMounted(): () => void {
+  mountedDocks += 1
+  document.documentElement.setAttribute(COMMS_DOCK_ATTR, '')
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    mountedDocks = Math.max(0, mountedDocks - 1)
+    if (mountedDocks === 0) document.documentElement.removeAttribute(COMMS_DOCK_ATTR)
+  }
+}
+
 /** "Message @username": the chat drawer when this page has one, else the messages page. */
 export function openDirectMessage(username: string): void {
   const u = username.trim().replace(/^@+/, '')
