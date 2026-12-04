@@ -93,6 +93,7 @@ import { RailRowBody, mergeRailMatchup, railTapTarget, type RailAttention } from
 import { useRailOdds } from '@/components/core-app/useRailOdds'
 import { hideLeagueForAccount, RailLeagueMenu, saveLeaguePreference, useRailDrag, useRailHold } from '@/components/core-app/RailLeagueMenu'
 import { railRowMessages } from '@/lib/core-app/messages/railRow'
+import { railTileFlag } from '@/lib/core-app/railTileFlag'
 import {
   currentRailCareerLines,
   RAIL_CAREER_EVENT,
@@ -2392,13 +2393,9 @@ function AfCoreShell(incoming: AfCoreShellProps) {
               ? `/core/matchup?league=${encodeURIComponent(l.id)}`
               : null
             // leagueDot.ts's colour (red / cyan / amber) when /leagues has one; a lineup to fix is always red.
-            const alertTone = attention?.includes('lineup')
-              ? 'bad'
-              : mark
-                ? mark === 'red' ? 'bad' : mark === 'cyan' ? 'draft' : 'warn'
-                : attention
-                  ? 'warn'
-                  : l.hasAlert ? (l.alertTone ?? 'warn') : null
+            // The collapsed strip's word comes from the same call, so the word and the dot cannot disagree.
+            const tileFlag = railTileFlag({ attention, mark })
+            const alertTone = tileFlag?.tone ?? (l.hasAlert ? (l.alertTone ?? 'warn') : null)
             const isExile = sectionExile.has(l.id)
             const tile = (
               <Link
@@ -2440,6 +2437,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                 title={`${msg.railRowTitle(railName, l.platform, careerLine)}${attention?.length ? ` — ${railMsg.attentionTitle(attention)}` : mark ? ` — ${railMsg.needsHeading}` : ''}`}
                 aria-label={`${msg.railRowAria(railName, l.platform, careerLine)}${attention ? railMsg.attentionAria(attention) : ''}${unread ? railMsg.unreadAria(unread) : ''}`}
                 data-favorite={favoriteSet.has(l.id) ? 'true' : undefined}
+                data-flag={tileFlag ? tileFlag.kind : undefined}
                 /*
                  * Press and hold (touch) or right-click / the context-menu key (desktop) opens Pin and
                  * Move for this league. A hold that fired swallows the click that follows it, so lifting
@@ -2490,6 +2488,16 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                   ) : null}
                   {unread ? <span className="af-rail-unread" aria-hidden>{unread}</span> : null}
                 </span>
+                {tileFlag ? (
+                  /*
+                   * The status in a word on the COLLAPSED strip, where the dot's colour was the only cue and the
+                   * tooltip cannot be opened by a finger. Hidden by CSS wherever the row is open (its pill says
+                   * it). aria-hidden: the link's accessible name already carries it (attentionAria).
+                   */
+                  <span className="af-rail-tile-flag" data-tone={tileFlag.tone} aria-hidden>
+                    {railMsg.flagShort(tileFlag.kind)}
+                  </span>
+                ) : null}
 
                 {/*
                   The expanded half. Rendered always and hidden by CSS in the
