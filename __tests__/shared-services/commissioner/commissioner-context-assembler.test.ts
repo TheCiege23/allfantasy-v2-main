@@ -68,7 +68,14 @@ describe('buildCommissionerContext', () => {
     mockLeagueFindUnique.mockResolvedValue({ leagueVariant: 'best_ball', isDynasty: false })
     const ctx = await buildCommissionerContext({ leagueId: 'league-1', requestingUserId: 'user-1' })
     expect(ctx.formatAwareness.powerRankingSupport).toBe('specialty_adapter_required')
-    expect(ctx.formatAwareness.reason).toContain('preview-only stub')
+    // A commissioner reads this: plain words, never a source file path (best ball audit item J).
+    expect(ctx.formatAwareness.reason).toBe('Best ball power rankings are not built yet, so they are left out here.')
+  })
+
+  it('names a keeper league as keeper', async () => {
+    mockLeagueFindUnique.mockResolvedValue({ leagueVariant: 'keeper', isDynasty: false })
+    const ctx = await buildCommissionerContext({ leagueId: 'league-1', requestingUserId: 'user-1' })
+    expect(ctx.formatAwareness.reason).toBe('Keeper power rankings are not built yet, so they are left out here.')
   })
 
   it('marks a standard redraft/dynasty league as supported', async () => {
