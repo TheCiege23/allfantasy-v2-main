@@ -209,9 +209,13 @@ harm to a real user.
    - the Terms, Privacy and State notice links (15 to 16px tall) on sign-up and the invite page;
    - the landing's top Sign in and Sign up buttons in iPad landscape (36px), where the desktop nav
      appears under a finger.
-4. **On a touch tablet, the collapsed league list shows status by colour alone.** The words ("Fix
-   lineup") are only in a hover tooltip (`AfCoreShell.tsx`, rail row `title`), and tablets default
-   to the collapsed list. Show a short word or icon, or open the list by default on touch tablets.
+4. **Done 2026-12-04 (#4576): the collapsed league list says what a dot means.** On a touch tablet
+   a flagged league showed its status by colour alone; the words were in a hover tooltip a finger
+   cannot open. Each flagged crest on the collapsed list now has one word under it: Fix, Check,
+   Draft or Offer, in the dot's colour, 12px. Opening the list by default was ruled out (it leaves an
+   iPad a ~290px page). Checked signed in on a production build with all four words raised in the
+   local database: shown and unclipped at 744, 800, 820, 1032, 1180 and 1280 with touch, dark and
+   light, contrast 4.73 to 8.89; hidden at 1440, where the open list's row says it.
 5. **The theme button says "Dark" in both modes.** Its label is "Current theme: Dark · Switch to AF
    Legacy theme" on a light page too, because it switches the colour family, not light/dark. Name it
    for what a tap does.
