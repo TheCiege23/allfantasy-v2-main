@@ -243,7 +243,8 @@ export function FineTuneLeague({ ctx, onClose }: { ctx: SubPanelContext; onClose
         <Header back={{ label: 'Fine-tune', onClick: backToList }} title="Draft" sub={SUB.draft} />
         <div role="alert" data-testid="fine-tune-draft-load-failed">
           <p className="text-[14px] text-white/80">We couldn&apos;t load your draft settings, so nothing here can be changed yet.</p>
-          <button type="button" className="nl-button mt-4 min-h-11" onClick={() => setDraftKey((k) => k + 1)} data-testid="fine-tune-draft-retry">
+          {/* Inline, not min-h-11: .nl-button's own 40px min-height is unlayered and beats Tailwind above 767px. */}
+          <button type="button" className="nl-button mt-4" style={{ minHeight: 44 }} onClick={() => setDraftKey((k) => k + 1)} data-testid="fine-tune-draft-retry">
             Try again
           </button>
         </div>
