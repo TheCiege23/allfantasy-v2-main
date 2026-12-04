@@ -7,6 +7,7 @@ import { resolveWaiverRules } from '@/lib/core-app/waivers'
 import { getMyTeamPulse } from '@/lib/core-app/myTeamPulse'
 import { leagueCalendar } from '@/lib/core-app/leagueCalendar'
 import { lineupFrom, type ThisWeekPayload, type ThisWeekTradeDeadline, type ThisWeekWaivers } from '@/lib/core-app/leagueThisWeek'
+import { bestBallTradesClosed } from '@/lib/bestball/bestBallTradeTabs'
 
 export const dynamic = 'force-dynamic'
 
@@ -37,7 +38,17 @@ export async function GET(req: NextRequest) {
       id: leagueId,
       OR: leagueMemberWhere(userId),
     },
-    select: { platform: true, settings: true },
+    select: {
+      platform: true,
+      settings: true,
+      // What best ball's trade rule reads (lib/bestball/bestBallTradeTabs.ts).
+      sport: true,
+      bestBallMode: true,
+      leagueType: true,
+      leagueVariant: true,
+      guillotineMode: true,
+      bbTradesEnabled: true,
+    },
   })
   if (!league) return NextResponse.json({ error: 'League not found' }, { status: 404 })
 
@@ -59,7 +70,11 @@ export async function GET(req: NextRequest) {
   }
 
   let tradeDeadline: ThisWeekTradeDeadline | null = null
-  const deadline = leagueCalendar(league.settings).find((e) => e.key === 'trade' || e.key === 'trade-week')
+  // A league whose best ball rules forbid trades has no deadline to count down to, whatever its stored
+  // settings still say (best ball audit item A, 2026-12-03).
+  const deadline = bestBallTradesClosed(league)
+    ? undefined
+    : leagueCalendar(league.settings).find((e) => e.key === 'trade' || e.key === 'trade-week')
   if (deadline) {
     const week = deadline.key === 'trade-week' ? Number(/\d+/.exec(deadline.when)?.[0]) : NaN
     tradeDeadline = { at: deadline.at, week: Number.isInteger(week) ? week : null }
