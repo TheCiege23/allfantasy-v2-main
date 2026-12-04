@@ -234,7 +234,7 @@ export function FineTuneLeague({ ctx, onClose }: { ctx: SubPanelContext; onClose
             </li>
           ))}
         </ul>
-        <button type="button" className="nl-button nl-primary mt-5 w-full" onClick={onClose} data-testid="fine-tune-done">
+        <button type="button" className="nl-button nl-primary mt-5 w-full" style={TAP} onClick={onClose} data-testid="fine-tune-done">
           Done
         </button>
       </>
@@ -347,7 +347,7 @@ function Header({ back, title, sub }: { back: { label: string; onClick: () => vo
 function SaveRow({ busy, error, onSave, onMore, moreLabel, disabled }: { busy: boolean; error: string | null; onSave: () => void; onMore: () => void; moreLabel: string; disabled?: boolean }) {
   return (
     <div className="mt-6">
-      <button type="button" className="nl-button nl-primary w-full" onClick={onSave} disabled={busy || disabled} data-testid="fine-tune-save">
+      <button type="button" className="nl-button nl-primary w-full" style={TAP} onClick={onSave} disabled={busy || disabled} data-testid="fine-tune-save">
         {busy ? 'Saving…' : 'Save'}
       </button>
       {error ? (
@@ -378,6 +378,8 @@ function Choice({ on, onClick, children, testId, className = '' }: { on: boolean
   )
 }
 
+// `.nl-button` sets min-height: 40px outside any layer, which beats Tailwind's min-h-11 from 768px up.
+const TAP = { minHeight: 44 } as const
 const fieldLabel = 'mb-2 block text-[13px] font-bold text-white/85'
 // Global tokens (set on <html> for both modes): a white outline vanishes on a light page.
 const inputClass = 'w-full rounded-xl border border-[color:var(--border-strong)] bg-[color:var(--surface-inset)] px-3.5 py-3 text-[15px] text-white outline-none focus:border-[var(--accent,#22c55e)]'
