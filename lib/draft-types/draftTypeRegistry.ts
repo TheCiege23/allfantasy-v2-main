@@ -627,6 +627,20 @@ export function getSettingsTabExecutionModes(): readonly DraftExecutionMode[] {
   return ['live', 'auto', 'offline'] as const
 }
 
+export function isDraftExecutionMode(x: unknown): x is DraftExecutionMode {
+  return x === 'live' || x === 'auto' || x === 'offline'
+}
+
+/**
+ * 🛑 An auto draft cannot be an auction. The CPU fills an auto draft pick by pick
+ * (lib/live-draft-engine/autoDraftFill.ts) and stops at an auction, because nobody nominates or bids.
+ * The draft then sits with no picks forever (best ball audit 2026-12-03, item E). A live or offline
+ * auction, and an auto snake or linear draft, are all fine.
+ */
+export function isAutoAuction(draftType: string | null | undefined, executionMode: string | null | undefined): boolean {
+  return executionMode === 'auto' && mapCanonicalDraftTypeToEngineCore(String(draftType ?? 'snake')) === 'auction'
+}
+
 /** Rookie-draft pick-order methods. 'linear' and 'weighted_lottery' are the common choices. */
 export function getRookiePickOrderMethods(): readonly RookiePickOrderMethod[] {
   return ['linear', 'weighted_lottery', 'inverse_standings', 'reverse_finish', 'random'] as const

@@ -64,7 +64,7 @@ describe('DraftSettingsCommissionerPanel', () => {
     expect(r.queryByText(/Set Players|Keepers/)).toBeNull()
 
     // Every hour 1–24 is listed, but the ones beyond the standard list are locked to the plan.
-    const timer = r.container.querySelectorAll('select')[1] as HTMLSelectElement
+    const timer = r.getByLabelText('Time Per Pick') as HTMLSelectElement
     const opt = (sec: number) => timer.querySelector(`option[value="${sec}"]`) as HTMLOptionElement | null
     expect(opt(10800)?.disabled).toBe(true)
     expect(opt(10800)?.textContent).toBe('3 Hours · AF Commissioner')
@@ -94,7 +94,7 @@ describe('DraftSettingsCommissionerPanel', () => {
     expect(r.getByText('Match roster spots (14)')).toBeTruthy()
 
     // Custom: 25 minutes → middy, pause hidden.
-    const timer = r.container.querySelectorAll('select')[1] as HTMLSelectElement
+    const timer = r.getByLabelText('Time Per Pick') as HTMLSelectElement
     fireEvent.change(timer, { target: { value: 'custom' } })
     const editor = await r.findByTestId('draft-custom-timer')
     // 1h pre-fills as "1 hours"; switch to minutes.

@@ -16,7 +16,7 @@ import { prisma } from '@/lib/prisma'
 import { validateDraftRoundsFitRoster } from '@/lib/live-draft-engine/RosterFitValidation'
 import { getDraftVariantSettings, updateDraftVariantSettings } from '@/lib/draft-defaults/DraftVariantSettingsHub'
 import { sanitizeRoundList } from '@/lib/draft-defaults/draftRoundList'
-import { draftFormatKeyForLeague, isDraftTypeAllowedOnSettingsTab, leagueSettingsDraftTypeFor } from '@/lib/draft-types/draftTypeRegistry'
+import { draftFormatKeyForLeague, isAutoAuction, isDraftExecutionMode, isDraftTypeAllowedOnSettingsTab, leagueSettingsDraftTypeFor, type DraftExecutionMode } from '@/lib/draft-types/draftTypeRegistry'
 import { CURRENT_TEAMS } from '@/lib/leagues/leagueTeamLifecycle'
 import { validateLeagueSettings } from '@/lib/league-settings-validation'
 import { getDraftOrderModeAndLotteryConfig, setDraftOrderModeAndLotteryConfig } from '@/lib/draft-lottery/lotteryConfigStorage'
@@ -570,6 +570,37 @@ export async function PATCH(
     }
   }
 
+  /*
+   * Live / offline / auto (best ball audit 2026-12-03, item E). The Draft tab is the one production screen
+   * that changes it after create. It is the draft room's own key (`draft_execution_mode`, read by
+   * DraftUISettingsResolver), and LeagueSettings.aiAutoPick follows it the way create sets it. The "CPU auto
+   * pick" toggle is a different setting (a manager whose clock runs out) and is not touched here.
+   */
+  let executionModeChange: DraftExecutionMode | null = null
+  if (body.executionMode !== undefined) {
+    if (!isDraftExecutionMode(body.executionMode)) return NextResponse.json({ error: 'Invalid draft mode' }, { status: 400 })
+    if (body.executionMode !== (await currentVariant()).draftUISettings.executionMode) executionModeChange = body.executionMode
+  }
+  // 🛑 Never save an auto auction: it never drafts (lib/draft-types/draftTypeRegistry.ts `isAutoAuction`). Only a
+  // save that CHANGES the type or the mode is judged, so a league already stuck that way can still save other
+  // settings while the commissioner fixes it.
+  if (executionModeChange || configPatch.draft_type !== undefined) {
+    const before = await currentVariant()
+    const typeChanged = configPatch.draft_type !== undefined && configPatch.draft_type !== before.config?.draft_type
+    const typeAfter = String(configPatch.draft_type ?? before.config?.draft_type ?? 'snake')
+    if ((executionModeChange || typeChanged) && isAutoAuction(typeAfter, executionModeChange ?? before.draftUISettings.executionMode)) {
+      return NextResponse.json(
+        { error: 'An auction can\'t run on Auto: the CPU picks, and nobody bids. Choose Live or Offline, or a snake or linear draft.', code: 'AUTO_AUCTION_UNSUPPORTED' },
+        { status: 400 },
+      )
+    }
+  }
+  if (executionModeChange) {
+    uiPatch.executionMode = executionModeChange
+    lsPatch.aiAutoPick = executionModeChange === 'auto'
+    lsSyncKeys.add('aiAutoPick')
+  }
+
   const hasConfig = Object.keys(configPatch).length > 0
   const hasUI = Object.keys(uiPatch).length > 0
   const hasSessionVariant = Object.keys(sessionVariantPatch).length > 0
@@ -585,6 +616,11 @@ export async function PATCH(
   })
   const rookieAuctionProblem = rookieAuctionStructureChangeError(draftSessionRow, { draftType: configPatch.draft_type, rounds: configPatch.rounds, auctionBudgetPerTeam: sessionVariantPatch.auctionBudgetPerTeam })
   if (rookieAuctionProblem) return NextResponse.json({ error: rookieAuctionProblem, code: 'ROOKIE_AUCTION_STRUCTURE_LOCKED' }, { status: 409 })
+  // The mode is chosen before the draft. Switching mid-draft would hand a live room to the CPU, or shut the
+  // room on managers who are picking, with no warning.
+  if (executionModeChange && draftSessionRow && draftSessionRow.status !== 'pre_draft') {
+    return NextResponse.json({ error: 'The draft has started, so its mode can\'t change now.', code: 'DRAFT_MODE_LOCKED' }, { status: 409 })
+  }
   const isActiveDraft =
     draftSessionRow &&
     draftSessionRow.status === 'in_progress'

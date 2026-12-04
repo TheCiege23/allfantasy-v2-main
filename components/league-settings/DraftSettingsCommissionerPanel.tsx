@@ -36,6 +36,7 @@ import { DEFAULT_LEAGUE_TIMEZONE, timeZoneShortName, utcToWallClock, wallClockTo
 import { startsAtScheduledTimeRegardlessOfAutostart } from '@/lib/draft/redraftScheduledStart'
 import { MAX_PICK_TIMER_RULES, normalizePickTimerRules, type PickTimerRule } from '@/lib/draft-order/pickTimer'
 import { YOUTUBE_STATIONS } from '@/lib/draft-music/youtube'
+import { isAutoAuction, isDraftExecutionMode, type DraftExecutionMode } from '@/lib/draft-types/draftTypeRegistry'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -113,6 +114,13 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
 
   // Draft config
   const [draftType, setDraftType] = useState<string>('snake')
+  /*
+   * Live, offline (in person, the commissioner enters picks) or auto (the CPU drafts for everyone). Chosen at
+   * create; this is the one screen that changes it afterwards (best ball audit item E). Sent only when it
+   * changed, and only before the draft starts — the route refuses a change after that.
+   */
+  const [executionMode, setExecutionMode] = useState<DraftExecutionMode>('live')
+  const savedMode = useRef<DraftExecutionMode>('live')
   const [rounds, setRounds] = useState<number>(15)
   const [computedRounds, setComputedRounds] = useState<ComputedRounds | null>(null)
   const [timerSeconds, setTimerSeconds] = useState<number>(28800)
@@ -174,7 +182,7 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
   const ids = {
     autostart: useHydrationSafeId(), slowPause: useHydrationSafeId(), cpu: useHydrationSafeId(), rookieAuto: useHydrationSafeId(), timer: useHydrationSafeId(),
     draftType: useHydrationSafeId(), rounds: useHydrationSafeId(), fillInfo: useHydrationSafeId(), customAmount: useHydrationSafeId(), customUnit: useHydrationSafeId(),
-    randomizeCount: useHydrationSafeId(), chosenBy: useHydrationSafeId(), shuffleLog: useHydrationSafeId(),
+    randomizeCount: useHydrationSafeId(), chosenBy: useHydrationSafeId(), shuffleLog: useHydrationSafeId(), mode: useHydrationSafeId(),
   }
 
   const flash = useCallback((msg: string) => {
@@ -196,6 +204,9 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
     if (data.slowDraftPauseFrom) setSlowDraftPauseFrom(data.slowDraftPauseFrom)
     if (data.slowDraftPauseTo) setSlowDraftPauseTo(data.slowDraftPauseTo)
     setDraftStatus(typeof data.draftStatus === 'string' ? data.draftStatus : 'pre_draft')
+    const mode: DraftExecutionMode = isDraftExecutionMode(data.draftUISettings?.executionMode) ? data.draftUISettings.executionMode : 'live'
+    setExecutionMode(mode)
+    savedMode.current = mode
     const rr = typeof cfg.reversal_round === 'number' && cfg.reversal_round >= 2 ? cfg.reversal_round : cfg.third_round_reversal ? 3 : null
     setReversalRound(rr)
     savedReversal.current = rr
@@ -294,6 +305,7 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
       }
       const wantReversal = draftType === 'snake' && reversalRound != null && reversalRound <= effectiveRounds ? reversalRound : null
       if (draftStatus === 'pre_draft' && wantReversal !== savedReversal.current) payload.reversal_round = wantReversal
+      if (draftStatus === 'pre_draft' && executionMode !== savedMode.current) payload.executionMode = executionMode
       if (draftDate) {
         const instant = wallClockToUtc(draftDate, draftTime || '19:30', leagueTimezone)
         if (instant) payload.draftDate = instant.toISOString()
@@ -309,10 +321,11 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
       if (typeof d?.config?.rounds === 'number') setRounds(d.config.rounds)
       if ('reversal_round' in payload) savedReversal.current = wantReversal
       flash(t('lsEd.dr.saved'))
+      if ('executionMode' in payload) savedMode.current = executionMode
     } catch { setError(t('lsEd.requestFailed')) }
     finally { setSaving(false) }
   }, [leagueId, draftType, effectiveRounds, timerSeconds, cpuAutoPickEnabled, autostartEnabled, slowDraftPauseEnabled, pauseAllowed,
-    slowDraftPauseFrom, slowDraftPauseTo, draftDate, draftTime, leagueTimezone, flash, t, timerRules, reversalRound, draftStatus])
+    slowDraftPauseFrom, slowDraftPauseTo, draftDate, draftTime, leagueTimezone, flash, t, timerRules, reversalRound, draftStatus, executionMode])
 
   // Randomize draft order — once for everyone, 1–100 times for AF Commissioner (posted to chat).
   // The server shuffles and saves; the panel then shows every pass it made, then the final order.
@@ -469,11 +482,38 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
             options={[
               { value: 'snake', label: t('lsEd.dr.snake') },
               { value: 'linear', label: t('lsEd.dr.linear') },
-              { value: 'auction', label: t('lsEd.dr.auction') },
+              // An auction can't run on Auto (nobody bids): offered once the draft is Live or Offline.
+              executionMode === 'auto' && draftType !== 'auction'
+                ? { value: 'auction', label: t('lsEd.dr.v2.mode.auctionNotAuto'), disabled: true }
+                : { value: 'auction', label: t('lsEd.dr.auction') },
             ]}
             onChange={setDraftType}
             disabled={ro}
           />
+        </div>
+
+        <div className="min-w-0 space-y-1.5" data-testid="draft-mode">
+          <label htmlFor={ids.mode} className="block text-[13px] font-semibold text-white/90">{t('lsEd.dr.v2.mode')}</label>
+          <SelectRow
+            id={ids.mode}
+            value={executionMode}
+            options={[
+              { value: 'live', label: t('lsEd.dr.v2.mode.live') },
+              { value: 'offline', label: t('lsEd.dr.v2.mode.offline') },
+              draftType === 'auction' && executionMode !== 'auto'
+                ? { value: 'auto', label: t('lsEd.dr.v2.mode.autoNotAuction'), disabled: true }
+                : { value: 'auto', label: t('lsEd.dr.v2.mode.auto') },
+            ]}
+            onChange={(v) => { if (isDraftExecutionMode(v)) setExecutionMode(v) }}
+            disabled={ro || draftStatus !== 'pre_draft'}
+          />
+          {isAutoAuction(draftType, executionMode) ? (
+            <p className="text-[12px] font-semibold text-amber-300" role="alert" data-testid="draft-mode-auto-auction">{t('lsEd.dr.v2.mode.autoAuction')}</p>
+          ) : draftStatus !== 'pre_draft' ? (
+            <p className="text-[11px] text-white/40" data-testid="draft-mode-locked">{t('lsEd.dr.v2.mode.locked')}</p>
+          ) : (
+            <p className="text-[11px] text-white/40" data-testid="draft-mode-hint">{t(executionMode === 'auto' ? 'lsEd.dr.v2.mode.autoHint' : executionMode === 'offline' ? 'lsEd.dr.v2.mode.offlineHint' : 'lsEd.dr.v2.mode.liveHint')}</p>
+          )}
         </div>
 
         <div className="min-w-0 space-y-1.5">
@@ -1021,7 +1061,7 @@ function SelectRow({ id, value, options, onChange, disabled }: {
         value={value}
         onChange={(e) => onChange(e.target.value)}
         disabled={disabled}
-        className="w-full min-w-0 appearance-none truncate rounded-lg border border-white/15 bg-[#0d1526] px-3 py-2.5 pr-9 text-sm font-medium text-white disabled:cursor-default disabled:opacity-50"
+        className="w-full min-w-0 appearance-none truncate rounded-lg border border-white/15 bg-[#0d1526] min-h-[44px] px-3 py-2.5 pr-9 text-sm font-medium text-white disabled:cursor-default disabled:opacity-50"
       >
         {options.map((o) => (
           <option key={o.value} value={o.value} disabled={o.disabled}>{o.label}</option>
