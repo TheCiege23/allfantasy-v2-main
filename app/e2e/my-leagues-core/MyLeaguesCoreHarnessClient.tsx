@@ -78,6 +78,8 @@ const LEAGUES: MyLeaguesLeague[] = SEEDS.map((s, i) => {
     actionLabel: s.action ?? 'Open league',
     isDynasty: Boolean(s.dynasty),
     isCommissioner: Boolean(s.commish),
+    // League health on leagues you run (2026-12-02): sample weekly scores, one per tone.
+    health: s.commish ? ([{ score: 84, tone: 'good', change: 4 }, { score: 58, tone: 'warn', change: -7 }, { score: 38, tone: 'bad', change: null }] as const)[i % 3] : null,
     reason: s.reason ?? null,
   } as Omit<MyLeaguesLeague, 'tier'>
   return { ...base, tier: leagueTier(base) } as MyLeaguesLeague

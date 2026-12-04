@@ -156,7 +156,7 @@ describe('the league page', () => {
     expect(src).toMatch(/leagueHealth: \(\s*<NativeLeagueHealth\s+league=\{selectedLeague\}\s+leagueId=\{leagueId\}\s+onOpenTab=\{onSelectTab\}\s+onOpenSettings=/)
     expect(src).toMatch(/importedCommish: <ImportedSwitchSlot leagueId=\{leagueId\} \/>,/)
     expect(src).toMatch(/importedHost: \(\s*<ImportedHostCard/)
-    expect(src).toMatch(/leagueHealth: <ImportedLeagueHealth leagueId=\{leagueId\}/)
+    expect(src).toMatch(/leagueHealth: \(\s*<ImportedLeagueHealth\s+leagueId=\{leagueId\}\s+onOpenTab=\{onSelectTab\}\s+platform=\{importedWhatsNext\.platform\}\s+sourceLeagueId=\{importedWhatsNext\.sourceLeagueId\}/)
     // Commissioner OS for the owner, native or imported.
     expect(src.match(/\.\.\.\(isOwner \? \{ commissionerOs: <CommissionerOsRow leagueId=\{leagueId\} \/> \} : \{\}\)/g)?.length).toBe(2)
   })

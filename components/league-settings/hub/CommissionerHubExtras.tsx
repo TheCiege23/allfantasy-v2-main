@@ -73,8 +73,20 @@ export function ImportedHostCard({
 }
 
 /** League health on an imported league's hub: the same meter, scored from what we synced. */
-export function ImportedLeagueHealth({ leagueId, onOpenTab }: { leagueId: string; onOpenTab?: (tab: string) => void }) {
-  return <LeagueHealthCard leagueId={leagueId} imported onOpenTab={onOpenTab} />
+export function ImportedLeagueHealth({
+  leagueId,
+  onOpenTab,
+  platform,
+  sourceLeagueId,
+}: {
+  leagueId: string
+  onOpenTab?: (tab: string) => void
+  /** With both, the meter offers "Refresh from <host>" (a re-sync, then a fresh score). */
+  platform?: string | null
+  sourceLeagueId?: string | null
+}) {
+  const resync = platform && sourceLeagueId ? { provider: platform, sourceId: sourceLeagueId } : null
+  return <LeagueHealthCard leagueId={leagueId} imported onOpenTab={onOpenTab} resync={resync} />
 }
 
 /** Commissioner OS — every league you run in one place — as a row of the hub's AllFantasy card (owner only). */

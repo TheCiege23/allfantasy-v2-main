@@ -13,6 +13,7 @@ import {
   healthTone,
   type CommishHealthSource,
   type CommishHealthSummary,
+  type CommishReturnPoll,
 } from '@/lib/league-media/redraftDeck'
 import { readHealthSummary } from './hubHealthFetch'
 
@@ -41,6 +42,8 @@ type Props = {
   onOpenTab?: (tab: string) => void
   /** Open a settings editor by panel id (`commissioner-tools:edit-lineups`). */
   onOpenSettings?: (panel: string) => void
+  /** Imported league: re-sync it from its host now, then re-score (POST /api/leagues/import/resync). */
+  resync?: { provider: string; sourceId: string } | null
 }
 
 const PLATFORM_LABEL: Record<string, string> = {
@@ -74,10 +77,38 @@ export function healthSourceLine(source: CommishHealthSource | undefined, now: D
   return age ? `Based on your last ${host} sync, ${age}.` : `Based on what we have synced from ${host}.`
 }
 
-export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpenSettings }: Props) {
+export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpenSettings, resync = null }: Props) {
   const { language } = useOptionalLanguage()
   const t = (s: string) => hubText(language, s, null)
   const [summary, setSummary] = useState<CommishHealthSummary | null | undefined>(undefined)
+  /** Bumped after a re-sync so the meter reads again. */
+  const [reloads, setReloads] = useState(0)
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshNote, setRefreshNote] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
+  const refresh = async () => {
+    if (!resync) return
+    setRefreshing(true)
+    setRefreshNote(null)
+    try {
+      const res = await fetch('/api/leagues/import/resync', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: resync.provider, sourceId: resync.sourceId }),
+      })
+      const body = (await res.json().catch(() => ({}))) as { error?: string }
+      if (!res.ok) {
+        setRefreshNote({ tone: 'error', text: body.error || 'The refresh did not finish. Try again in a minute.' })
+        return
+      }
+      setRefreshNote({ tone: 'ok', text: 'Refreshed. The score is read from the new sync.' })
+      setReloads((n) => n + 1)
+    } catch {
+      setRefreshNote({ tone: 'error', text: 'The refresh did not finish. Try again in a minute.' })
+    } finally {
+      setRefreshing(false)
+    }
+  }
   /** The bar whose "why" is open. */
   const [openBar, setOpenBar] = useState<string | null>(null)
   /** Rosters nudged from this card since it loaded (the server's own `nudge: 'sent'` covers earlier ones). */
@@ -93,7 +124,7 @@ export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpen
     return () => {
       live = false
     }
-  }, [leagueId])
+  }, [leagueId, reloads])
 
   const score = summary?.score ?? null
   const scored = score && score.available ? score : null
@@ -181,6 +212,13 @@ export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpen
                     : t('The health score could not be read right now.')}
               </span>
               {sourceLine ? <small data-testid="hub-health-source">{t(sourceLine)}</small> : null}
+              {/* An imported league's numbers are only as fresh as its last sync (2026-12-02): bring it current here. */}
+              {imported && resync ? (
+                <button type="button" className="af-lsh-btn" data-size="sm" data-variant="ghost" disabled={refreshing} onClick={() => void refresh()} data-testid="hub-health-refresh">
+                  {refreshing ? t('Refreshing…') : `${t('Refresh from')} ${PLATFORM_LABEL[resync.provider.toLowerCase()] ?? resync.provider}`}
+                </button>
+              ) : null}
+              {refreshNote ? <small role={refreshNote.tone === 'error' ? 'alert' : 'status'} data-testid="hub-health-refresh-note">{t(refreshNote.text)}</small> : null}
             </div>
           </div>
             {scored && (trend || change) ? (
@@ -305,6 +343,7 @@ export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpen
                 </div>
               </div>
             ) : null}
+            {imported ? null : <ReturnPollRow leagueId={leagueId} poll={summary?.returnPoll ?? null} onOpenTab={onOpenTab} />}
           </>
         ) : !summary || !summary.managersRead ? (
           <p className="af-lsh-empty">{t('Manager activity could not be read for this league yet.')}</p>
@@ -354,5 +393,74 @@ export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpen
         )}
       </div>
     </section>
+  )
+}
+
+/**
+ * "Back next season?" (2026-12-02): between seasons the meter cannot score activity, and what a commissioner needs is
+ * who is coming back. One tap posts a poll to league chat (lib/league-health/returnPoll); the tally shows here.
+ * AllFantasy-run leagues only — an imported league's chat is on its host.
+ */
+function ReturnPollRow({ leagueId, poll: initial, onOpenTab }: { leagueId: string; poll: CommishReturnPoll | null; onOpenTab?: (tab: string) => void }) {
+  const { language } = useOptionalLanguage()
+  const t = (s: string) => hubText(language, s, null)
+  const [poll, setPoll] = useState<CommishReturnPoll | null>(initial)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const ask = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      const res = await fetch(`/api/commissioner/leagues/${encodeURIComponent(leagueId)}/health-summary`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ returnPoll: 'start' }),
+      })
+      const body = (await res.json().catch(() => ({}))) as { poll?: CommishReturnPoll | null; error?: string }
+      if (!res.ok) {
+        setError(body.error || t('The poll did not post. Try again.'))
+        return
+      }
+      setPoll(body.poll ?? null)
+    } catch {
+      setError(t('The poll did not post. Try again.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="af-lsh-list" data-testid="hub-health-return-poll">
+      <div className="af-lsh-row af-lsh-health-mgr">
+        <span className="af-lsh-row-copy">
+          <span>{t('Who is back next season?')}</span>
+          {poll ? (
+            <span data-testid="hub-health-return-tally">
+              {`${poll.back} ${t('back')} · ${poll.maybe} ${t('not sure')} · ${poll.out} ${t('out')}`}
+              {poll.waiting > 0 ? ` · ${poll.waiting} ${t(poll.waiting === 1 ? 'has not answered' : 'have not answered')}` : ''}
+              {poll.open ? '' : ` · ${t('poll closed')}`}
+            </span>
+          ) : (
+            <span>{t('Ask in league chat. Every manager answers with one tap, and the count shows here.')}</span>
+          )}
+        </span>
+        <span className="af-lsh-health-actions">
+          {poll && poll.open ? (
+            onOpenTab ? (
+              <button type="button" className="af-lsh-btn" data-size="sm" onClick={() => onOpenTab('league_chat')} data-testid="hub-health-return-open">
+                {t('See the poll')}
+              </button>
+            ) : null
+          ) : (
+            <button type="button" className="af-lsh-btn" data-size="sm" data-variant="primary" disabled={busy} onClick={() => void ask()} data-testid="hub-health-return-ask">
+              {busy ? t('Posting…') : poll ? t('Ask again') : t('Ask the league')}
+            </button>
+          )}
+        </span>
+      </div>
+      {error ? <p className="af-lsh-note" data-tone="error" role="alert">{error}</p> : null}
+    </div>
   )
 }

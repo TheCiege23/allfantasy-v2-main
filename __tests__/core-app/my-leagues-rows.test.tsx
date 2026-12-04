@@ -167,3 +167,21 @@ describe('<MyLeaguesV4 /> when the read fails', () => {
     expect(container.querySelector('a[href="/import"]')).not.toBeNull()
   })
 })
+
+/*
+ * League health (#4523) was a link-pill on the old card. The row is one link now, so it is a status pill
+ * in the row's reasons, for a league you run, and nothing for one you don't.
+ */
+describe('a league you run shows its health score on its row', () => {
+  it('shows the score and its weekly change', () => {
+    const { container } = renderList([
+      league('run', { isCommissioner: true, health: { score: 72, tone: 'warn', change: -4 } } as Partial<MyLeaguesLeague>),
+      league('play'),
+    ])
+    const pills = container.querySelectorAll('[data-testid="ml-league-health"]')
+    expect(pills).toHaveLength(1)
+    expect(pills[0].textContent).toBe('League health 72 ↓4')
+    expect(pills[0].getAttribute('data-tone')).toBe('warn')
+    expect(pills[0].closest('a')?.getAttribute('data-league-id')).toBe('run')
+  })
+})
