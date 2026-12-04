@@ -1,6 +1,7 @@
 import type { Dash34League } from '@/components/core-app/screens/Dashboard34'
 import { leagueCardGroups } from '@/lib/core-app/survivorExileRail'
 import { leagueEntryHref } from '@/lib/league/leagueEntryHref'
+import { parseReason } from '@/lib/core-app/myLeaguesGuide'
 
 /**
  * The /core home at a glance (owner, 2026-12-03, the approved v1 mockup): a headline counting the
@@ -13,6 +14,11 @@ import { leagueEntryHref } from '@/lib/league/leagueEntryHref'
  * pick when the clock runs out. Nothing softer (a commissioner chore, a quiet bench injury) moves a
  * league out of "All set"; those live one tap away under "Around your leagues".
  *
+ * 2026-12-03, later the same day (owner: "Yes, count it"): a QUESTIONABLE starter needs you too, so
+ * the home and /leagues count the same thing. It is read off the same 34a chip /leagues reads
+ * ("N STARTERS FLAGGED" — dash34 only emits it when no starter is out) and drawn amber: a check,
+ * not an alarm.
+ *
  * Every number here comes from the summary the home already reads (`dash34.allLeagues`, every league
  * in scope, uncapped). A league you are out of has no lineup to fix, so it is never "needs you".
  */
@@ -20,6 +26,7 @@ import { leagueEntryHref } from '@/lib/league/leagueEntryHref'
 export type GlanceReason =
   | { kind: 'out'; count: number }
   | { kind: 'empty'; count: number }
+  | { kind: 'questionable'; count: number }
   | { kind: 'drafting' }
 
 export type GlanceRow = {
@@ -41,7 +48,8 @@ export type GlanceRow = {
 
 export type GlanceGroup = { league: GlanceRow; islands: GlanceRow[] }
 
-export type GlanceAction = { kind: 'lineup' | 'draft'; leagueName: string; href: string }
+/** `lineup` = a starter out or an empty slot; `check` = a questionable starter to look at. */
+export type GlanceAction = { kind: 'lineup' | 'check' | 'draft'; leagueName: string; href: string }
 
 export type HomeGlance = {
   needs: GlanceGroup[]
@@ -59,6 +67,13 @@ function reasonsOf(l: Dash34League): GlanceReason[] {
   const empty = l.emptyStarters ?? 0
   if (hurt > 0) out.push({ kind: 'out', count: hurt })
   if (empty > 0) out.push({ kind: 'empty', count: empty })
+  for (const c of l.chips ?? []) {
+    const r = parseReason(c.label)
+    if (r?.key === 'startersQuestionable' && r.n > 0) {
+      out.push({ kind: 'questionable', count: r.n })
+      break
+    }
+  }
   if (l.priority === 'draft') out.push({ kind: 'drafting' })
   return out
 }
@@ -104,15 +119,18 @@ export function buildHomeGlance(leagues: readonly Dash34League[]): HomeGlance {
   const needs = groups.filter(needsOf)
   const set = groups.filter((g) => !needsOf(g))
   const rows = needs.flatMap((g) => [g.league, ...g.islands]).filter((r) => r.reasons.length > 0)
-  // A lineup outranks a draft for the button: an empty slot is a certain zero, a draft clock may not be on you yet.
-  const first = rows.find((r) => r.reasons.some((x) => x.kind !== 'drafting')) ?? rows[0] ?? null
+  // The button, in order: a starter out or an empty slot (a certain zero), then a live draft (the clock
+  // may pick for you), then a questionable starter (a risk to check).
+  const fix = (r: GlanceRow) => r.reasons.some((x) => x.kind === 'out' || x.kind === 'empty')
+  const drafting = (r: GlanceRow) => r.reasons.some((x) => x.kind === 'drafting')
+  const first = rows.find(fix) ?? rows.find(drafting) ?? rows[0] ?? null
   return {
     needs,
     set,
     needCount: rows.length,
     primary: first
       ? {
-          kind: first.reasons.some((x) => x.kind !== 'drafting') ? 'lineup' : 'draft',
+          kind: fix(first) ? 'lineup' : drafting(first) ? 'draft' : 'check',
           leagueName: first.name,
           href: first.href,
         }

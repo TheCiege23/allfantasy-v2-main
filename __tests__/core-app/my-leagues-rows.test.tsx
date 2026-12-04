@@ -127,3 +127,43 @@ describe('<MyLeaguesV4 /> as rows', () => {
     expect([...container.querySelectorAll('.af-mlr-hub a')].map((a) => a.getAttribute('href'))).toEqual(['/core?league=m1', '/core?league=m2'])
   })
 })
+
+describe('<MyLeaguesV4 /> when the read fails', () => {
+  it('says the read failed and offers a retry — never "No leagues yet" or an import prompt', () => {
+    const { container, getByTestId } = render(
+      <MyLeaguesV4
+        leagues={[]}
+        history={[]}
+        counts={{ live: 0, history: 0, all: 0, needs: 0, playing: 0, quiet: 0, commissioner: 0, drafting: 0, dynasty: 0 }}
+        platforms={[]}
+        coverage={[]}
+        notice={null}
+        importHref="/import"
+        readFailed
+      />,
+    )
+    const panel = getByTestId('my-leagues-read-failed')
+    expect(panel.getAttribute('role')).toBe('alert')
+    expect(panel.textContent).toContain("We couldn't load your leagues")
+    expect(panel.querySelector('a')?.getAttribute('href')).toBe('/core/leagues')
+    expect(container.textContent).not.toContain('No leagues yet')
+    expect(container.querySelector('a[href="/import"]')).toBeNull()
+  })
+
+  it('CONTROL: a real empty account still gets the empty state and the import prompt', () => {
+    const { container, queryByTestId } = render(
+      <MyLeaguesV4
+        leagues={[]}
+        history={[]}
+        counts={{ live: 0, history: 0, all: 0, needs: 0, playing: 0, quiet: 0, commissioner: 0, drafting: 0, dynasty: 0 }}
+        platforms={[]}
+        coverage={[]}
+        notice={null}
+        importHref="/import"
+      />,
+    )
+    expect(queryByTestId('my-leagues-read-failed')).toBeNull()
+    expect(container.textContent).toContain('No leagues yet')
+    expect(container.querySelector('a[href="/import"]')).not.toBeNull()
+  })
+})

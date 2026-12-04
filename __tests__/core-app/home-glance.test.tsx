@@ -54,6 +54,26 @@ describe('buildHomeGlance — who needs you', () => {
     expect(g.needs[2]!.league.href).toBe('/draft/d1')
   })
 
+  it('a questionable starter needs you too — the same chip /leagues reads, so both pages count alike', () => {
+    const chips = [{ label: '2 STARTERS FLAGGED', tone: 'warn' as const }]
+    const g = buildHomeGlance([league('q', { chips }), league('bench', { chips: [{ label: '3 FLAGGED', tone: 'warn' }] })])
+    expect(g.needs.map((x) => x.league.id)).toEqual(['q'])
+    expect(g.needs[0]!.league.reasons).toEqual([{ kind: 'questionable', count: 2 }])
+    expect(g.needs[0]!.league.href).toBe('/core/my-team?league=q')
+    // A hurt BENCH player is still not a reason — the same line /leagues draws.
+    expect(g.set.map((x) => x.league.id)).toEqual(['bench'])
+    expect(g.primary).toEqual({ kind: 'check', leagueName: 'League q', href: '/core/my-team?league=q' })
+  })
+
+  it('the button order: a starter out or empty slot, then a live draft, then a questionable starter', () => {
+    const q = league('q', { name: 'Questionable', chips: [{ label: '1 STARTER FLAGGED', tone: 'warn' }] })
+    const d = league('d', { name: 'Drafting', priority: 'draft', href: '/draft/d' })
+    const o = league('o', { name: 'Out', hurtStarters: 1 })
+    expect(buildHomeGlance([q, d, o]).primary?.leagueName).toBe('Out')
+    expect(buildHomeGlance([q, d]).primary).toEqual({ kind: 'draft', leagueName: 'Drafting', href: '/draft/d' })
+    expect(buildHomeGlance([q]).primary?.kind).toBe('check')
+  })
+
   it('a league you are out of never needs you', () => {
     const g = buildHomeGlance([league('gone', { hurtStarters: 3, survival: { guillotine: true, eliminated: true, inSeason: true } })])
     expect(g.needCount).toBe(0)
@@ -102,6 +122,16 @@ describe('HomeGlance — what the top of the home says', () => {
     // The platform by its name, never its key.
     expect(screen.getByTestId('home-glance-needs').textContent).toContain('NFL · Sleeper')
     expect(screen.getByRole('link', { name: 'Create or import' }).getAttribute('href')).toBe('/import')
+  })
+
+  it('a questionable starter is an amber pill and a "Check your lineup" button', () => {
+    const g = buildHomeGlance([league('q', { name: 'Beta Zombie', chips: [{ label: '1 STARTER FLAGGED', tone: 'warn' }] })])
+    render(<HomeGlance glance={g} leagueCount={1} streakDays={null} />)
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('1 league needs you')
+    expect(screen.getByTestId('home-glance-primary').textContent).toBe('Check your lineup in Beta Zombie')
+    const pill = screen.getByText('1 starter questionable')
+    expect(pill.getAttribute('data-tone')).toBe('warn')
+    expect(pill.closest('a')?.getAttribute('data-tone')).toBe('warn')
   })
 
   it('when nothing needs you: no button, and no "Needs you" list', () => {

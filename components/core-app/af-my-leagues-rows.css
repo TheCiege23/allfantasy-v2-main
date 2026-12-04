@@ -20,9 +20,6 @@
 .af-mlr-dot[data-dot='cyan'] { background: var(--accent); }
 .af-hgl-row.af-mlr:hover .af-mlr-dot { border-color: var(--surface2); }
 
-/* A check, not an alarm: the amber pill the home has no use for. */
-.af-hgl-reason[data-tone='warn'] { background: var(--warn-soft, rgba(251, 191, 36, 0.14)); color: var(--warn); }
-
 /* This week's game when there is no head-to-head score for the right edge. */
 .af-mlr-note {
   margin-top: 2px;
@@ -32,6 +29,13 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+
+/* A tap shows itself on a touch screen, where there is no hover. */
+.af-hgl-row.af-mlr:active { background: var(--surface2); }
+
+/* The read failed: one plain panel and a retry, never the empty state. */
+.af-mlr-failed h1.af-ml-notice-t { margin: 0; font-size: 18px; }
+.af-mlr-failed .af-ml-btn { min-height: 44px; display: inline-flex; align-items: center; }
 
 /* ── Groups: title and count, then one plain line about what is in it ── */
 .af-mlr-tier { scroll-margin-top: 72px; }

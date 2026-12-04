@@ -6103,6 +6103,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
           coverage={myLeagues?.coverage ?? []}
           notice={myLeagues?.notice ?? null}
           importHref="/import"
+          readFailed={myLeagues === null}
         />
         </>
       ) : activeKey === 'portfolio' ? (

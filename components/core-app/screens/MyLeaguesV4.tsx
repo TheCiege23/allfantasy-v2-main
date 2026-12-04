@@ -68,6 +68,11 @@ export type MyLeaguesV4Props = MyLeaguesData & {
   /** The add-league / re-sync surface this screen replaced at /leagues. */
   /** Optional: the account-wide sync page is retired, so callers may omit it. */
   syncHref?: string | null
+  /**
+   * The read behind this page failed. Said plainly, with a retry — never the empty state, which would
+   * tell someone with 40 leagues that they have none and invite them to import them again.
+   */
+  readFailed?: boolean
 }
 
 type ChipKey = 'needs' | 'playing' | 'commissioner' | 'drafting' | 'dynasty' | 'quiet'
@@ -100,6 +105,7 @@ export function MyLeaguesV4({
   importHref,
   syncHref,
   hiddenIds = [],
+  readFailed = false,
 }: MyLeaguesV4Props) {
   const { language } = useOptionalLanguage()
   const copy = (english: string) => coreUiCopy(english, language)
@@ -229,6 +235,23 @@ export function MyLeaguesV4({
     { key: 'dynasty', label: 'Dynasty', count: counts.dynasty },
     { key: 'quiet', label: 'Quiet', count: counts.quiet },
   ]
+
+  if (readFailed) {
+    return (
+      <div className="af-core af-ml">
+        <div className="af-ml-notice af-mlr-failed" role="alert" data-testid="my-leagues-read-failed">
+          <div>
+            <h1 className="af-ml-notice-t">{g.readFailedTitle}</h1>
+            <p className="af-ml-notice-p">{g.readFailedBody}</p>
+          </div>
+          {/* A full reload: the read runs on the server, so a client re-render would not retry it. */}
+          <a href="/core/leagues" className="af-ml-btn">
+            {g.tryAgain}
+          </a>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="af-core af-ml">

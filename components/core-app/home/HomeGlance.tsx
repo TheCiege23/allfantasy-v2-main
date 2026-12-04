@@ -48,7 +48,13 @@ export function HomeGlance({
         {primary ? (
           <Link href={primary.href} className="af-hgl-primary" data-testid="home-glance-primary">
             {/* At most two lines, however long the league's name — the button never takes over a small screen. */}
-            <span>{primary.kind === 'lineup' ? m.fixLineupIn(primary.leagueName) : m.goToDraftIn(primary.leagueName)}</span>
+            <span>
+              {primary.kind === 'lineup'
+                ? m.fixLineupIn(primary.leagueName)
+                : primary.kind === 'check'
+                  ? m.checkLineupIn(primary.leagueName)
+                  : m.goToDraftIn(primary.leagueName)}
+            </span>
           </Link>
         ) : leagueCount === 0 ? (
           <Link href="/import" className="af-hgl-primary" data-testid="home-glance-primary">
@@ -108,9 +114,14 @@ function GlanceList({
   )
 }
 
-function reasonTone(reasons: GlanceReason[]): 'bad' | 'info' | null {
-  if (reasons.some((r) => r.kind !== 'drafting')) return 'bad'
-  return reasons.length > 0 ? 'info' : null
+/** One colour per meaning, as on /leagues: red = act now, cyan = drafting, amber = check. */
+function pillTone(r: GlanceReason): 'bad' | 'warn' | 'info' {
+  return r.kind === 'drafting' ? 'info' : r.kind === 'questionable' ? 'warn' : 'bad'
+}
+
+function reasonTone(reasons: GlanceReason[]): 'bad' | 'warn' | 'info' | null {
+  const tones = reasons.map(pillTone)
+  return tones.includes('bad') ? 'bad' : tones.includes('info') ? 'info' : tones.includes('warn') ? 'warn' : null
 }
 
 function GlanceRowView({ row }: { row: GlanceRow }) {
@@ -127,7 +138,13 @@ function GlanceRowView({ row }: { row: GlanceRow }) {
     .filter(Boolean)
     .join(' · ')
   const reasonText = (r: GlanceReason) =>
-    r.kind === 'out' ? m.startersOut(r.count) : r.kind === 'empty' ? m.emptySlots(r.count) : m.drafting
+    r.kind === 'out'
+      ? m.startersOut(r.count)
+      : r.kind === 'empty'
+        ? m.emptySlots(r.count)
+        : r.kind === 'questionable'
+          ? m.startersQuestionable(r.count)
+          : m.drafting
   return (
     <Link href={row.href} className="af-hgl-row" data-tone={tone ?? undefined} data-league-id={row.id} aria-label={row.island ? `${m.exileIsland} · ${row.name}` : undefined}>
       <span className="af-hgl-mark" aria-hidden="true">
@@ -143,7 +160,7 @@ function GlanceRowView({ row }: { row: GlanceRow }) {
         {row.reasons.length > 0 ? (
           <span className="af-hgl-reasons">
             {row.reasons.map((r) => (
-              <span key={r.kind} className="af-hgl-reason" data-tone={r.kind === 'drafting' ? 'info' : 'bad'}>
+              <span key={r.kind} className="af-hgl-reason" data-tone={pillTone(r)}>
                 {reasonText(r)}
               </span>
             ))}
