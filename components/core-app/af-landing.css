@@ -2088,3 +2088,35 @@
     min-height: 44px;
   }
 }
+
+/*
+ * Wide PC (1281px and up): the page runs edge to edge.
+ *
+ * Below 1281 the 1280px frame already fills the window. Above it the frame left bare side bands
+ * (body black beside --bg) and the commissioner band stopped 80px short of each edge at 1440,
+ * 320px at 1920. Now the frame's background and the three full-width pieces (the nav with its
+ * bottom rule, the hero's glow, and the accent band) reach the window edges. The hero has to be
+ * one of them: its radial glow is cut off at its own box, and in a 1280px box that cut shows as
+ * a vertical seam once the frame around it is the same colour. Every other section keeps the
+ * exact 1280px column it had: `--af-lp-gutter` is the old side band, and because a % margin or
+ * padding resolves against the containing block, it is computed from `.af-lp`'s own width.
+ */
+@media (min-width: 1281px) {
+  .af-lp {
+    --af-lp-gutter: max(0px, calc((100% - 1280px) / 2));
+    max-width: none;
+    border-radius: 0;
+  }
+  .af-lp > * {
+    margin-inline: var(--af-lp-gutter);
+  }
+  .af-lp > .af-lp-nav,
+  .af-lp > .af-lp-hero,
+  .af-lp > .af-lp-commish {
+    margin-inline: 0;
+    padding-inline: calc(40px + var(--af-lp-gutter));
+  }
+  .af-lp > .af-launch-banner {
+    margin-inline: calc(40px + var(--af-lp-gutter));
+  }
+}
