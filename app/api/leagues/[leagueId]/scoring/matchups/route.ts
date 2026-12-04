@@ -16,7 +16,7 @@ export async function GET(req: NextRequest, props: { params: Promise<{ leagueId:
   const leagueId = params.leagueId
   const league = await prisma.league.findFirst({
     where: { id: leagueId },
-    select: { id: true, season: true, sport: true, settings: true, leagueVariant: true, platform: true, platformLeagueId: true, playoffWeeksPerRound: true },
+    select: { id: true, season: true, sport: true, settings: true, leagueVariant: true, platform: true, platformLeagueId: true, playoffWeeksPerRound: true, bestBallMode: true, leagueType: true, guillotineMode: true },
   })
   if (!league) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 

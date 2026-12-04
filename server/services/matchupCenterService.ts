@@ -144,6 +144,10 @@ export async function buildMatchupCenterPayload(params: {
       platform: true,
       platformLeagueId: true,
       playoffWeeksPerRound: true,
+      // Whether the lineup sets itself: a best ball team's starters are the lineup scoring counts.
+      bestBallMode: true,
+      leagueType: true,
+      guillotineMode: true,
     },
   })
   if (!league) return { error: 'League not found', status: 404 }
