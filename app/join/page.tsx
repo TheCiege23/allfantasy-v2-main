@@ -72,6 +72,7 @@ export default function JoinByCodePage() {
     lastCode.current = codeFromUrl
     setStatus('idle')
     setMessage('')
+    setCode(codeFromUrl ?? '')
     setPreview(null)
     setPreviewError(null)
     setPreviewErrorCode(null)
@@ -111,7 +112,11 @@ export default function JoinByCodePage() {
         }
       })
       .catch(() => {
-        if (!cancelled) setPreview(null)
+        // No answer is not "still loading": this used to leave "Loading…" up for good.
+        if (cancelled) return
+        setPreview(null)
+        setPreviewError("We couldn't check that code. Check your connection and try again.")
+        setPreviewErrorCode('NETWORK')
       })
     return () => { cancelled = true }
   }, [effectiveCode])
@@ -373,7 +378,11 @@ export default function JoinByCodePage() {
     )
   }
 
-  if (!codeFromUrl) {
+  /*
+   * The code box. Shown with no code, and again — with the problem under it — when a code cannot be used,
+   * so a mistyped code is one edit away instead of a dead end with a retry of the same code.
+   */
+  const codeForm = (error: string | null) => {
     const typed = code.trim()
     const next = () => {
       if (typed) window.location.assign(`/join?code=${encodeURIComponent(typed)}`)
@@ -400,10 +409,18 @@ export default function JoinByCodePage() {
               onChange={(e) => setCode(e.target.value)}
               placeholder="Invite code"
               aria-label="Invite code"
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? 'join-code-error' : undefined}
               autoCapitalize="characters"
               autoComplete="off"
               className="w-full rounded border border-white/20 bg-black/40 px-3 py-2 text-white"
+              data-testid="league-join-code"
             />
+            {error ? (
+              <p id="join-code-error" role="alert" className="text-sm" style={{ color: 'var(--color-danger)' }} data-testid="league-join-code-error">
+                {error}
+              </p>
+            ) : null}
             <button
               type="submit"
               disabled={!typed}
@@ -413,10 +430,24 @@ export default function JoinByCodePage() {
               Continue
             </button>
           </div>
+          {error && codeFromUrl ? (
+            // A creator's invite code has no league to preview, so it can still be worth a try as it is.
+            <button
+              type="button"
+              onClick={() => join(codeFromUrl, '')}
+              data-testid="league-join-button"
+              className="mt-4 min-h-11 w-full text-center text-sm underline underline-offset-4"
+              style={{ color: 'var(--muted)' }}
+            >
+              Join with this code anyway
+            </button>
+          ) : null}
         </form>
       </div>
     )
   }
+
+  if (!codeFromUrl) return codeForm(null)
 
   if (preview?.requiresPassword && status === 'idle') {
     return (
@@ -488,28 +519,7 @@ export default function JoinByCodePage() {
     )
   }
 
-  if (previewError && !preview && status === 'idle' && codeFromUrl) {
-    return (
-      <div className="min-h-screen flex items-center justify-center mode-surface mode-readable">
-        <div className="max-w-md mx-auto px-4 text-center">
-          <p className="text-sm mb-4" style={{ color: 'var(--destructive)' }}>
-            {previewError}
-          </p>
-          <p className="text-sm mb-2" style={{ color: 'var(--muted)' }}>
-            You can still try joining (e.g. creator league).
-          </p>
-          <button
-            type="button"
-            onClick={() => join(codeFromUrl, '')}
-            data-testid="league-join-button"
-            className="rounded-lg bg-cyan-600 px-4 py-2 text-sm font-medium text-white hover:bg-cyan-500"
-          >
-            Try join
-          </button>
-        </div>
-      </div>
-    )
-  }
+  if (previewError && !preview && status === 'idle' && codeFromUrl) return codeForm(previewError)
 
   if (status === 'joining') {
     return (

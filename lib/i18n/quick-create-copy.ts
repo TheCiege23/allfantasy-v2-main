@@ -35,6 +35,8 @@ export type QuickCreateCopy = {
     creating: string
     changeLater: string
     allSettings: string
+    /** Create found something only the full wizard can fix. `{{issue}}` */
+    handoff: string
   }
   draftTypes: Record<string, string>
 }
@@ -86,6 +88,7 @@ export const QUICK_CREATE_COPY: Record<QuickCreateLang, QuickCreateCopy> = {
       creating: 'Creating…',
       changeLater: 'You can change any of this until the draft.',
       allSettings: 'Set everything up now instead',
+      handoff: 'One thing to fix before your league can be created: {{issue}}',
     },
     draftTypes: { snake: 'snake', linear: 'linear', auction: 'auction', '3rr': 'third-round reversal' },
   },
@@ -135,6 +138,7 @@ export const QUICK_CREATE_COPY: Record<QuickCreateLang, QuickCreateCopy> = {
       creating: 'Creando…',
       changeLater: 'Puedes cambiar todo esto hasta el draft.',
       allSettings: 'Prefiero configurarlo todo ahora',
+      handoff: 'Falta una cosa para poder crear tu liga: {{issue}}',
     },
     draftTypes: { snake: 'snake', linear: 'lineal', auction: 'por subasta', '3rr': 'con reversa en la tercera ronda' },
   },

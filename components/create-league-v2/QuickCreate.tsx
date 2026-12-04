@@ -42,6 +42,12 @@ import {
 } from '@/components/create-league-v2/CreateLeagueWizard'
 
 export type QuickCreateStep = 'start' | 'bring' | 'sport' | 'format' | 'more' | 'name'
+const QUICK_CREATE_STEPS: readonly QuickCreateStep[] = ['start', 'bring', 'sport', 'format', 'more', 'name']
+export function isQuickCreateStep(value: unknown): value is QuickCreateStep {
+  return typeof value === 'string' && (QUICK_CREATE_STEPS as readonly string[]).includes(value)
+}
+/** Which screen handed over to the full wizard, so Back can return to it, and why (shown on the step). */
+export type QuickHandoff = { step: QuickCreateStep; notice?: string }
 type FullWizardStep = 'sport' | 'basics' | 'draft' | 'review'
 
 const CLASSICS = ['redraft', 'dynasty', 'keeper', 'best_ball'] as const
@@ -60,7 +66,7 @@ type Props = {
   fieldErrors: Partial<Record<string, string>> | null
   onSubmit: () => void
   /** Hand over to the full wizard on `step`, keeping everything chosen so far. */
-  onOpenWizard: (step: FullWizardStep) => void
+  onOpenWizard: (step: FullWizardStep, from?: QuickHandoff) => void
   importedLeagues?: ImportedLeagueSummary[]
   /** Rendered under Create (the test-league switch when arriving from the demo). */
   nameExtras?: React.ReactNode
@@ -98,7 +104,30 @@ export function QuickCreate(props: Props) {
     else headingRef.current?.focus({ preventScroll: true })
   }, [step])
 
-  const go = (next: QuickCreateStep) => setStep(next)
+  /*
+   * Each screen is its own history entry, so the phone's back gesture and the browser's Back step back
+   * one screen instead of leaving /create-league and dropping the sport, format and name. The on-screen
+   * Back uses the same entry when it is ours, so the two never disagree. The router's own state is kept.
+   */
+  const go = (next: QuickCreateStep) => {
+    setStep(next)
+    window.history.pushState({ ...window.history.state, afQuickStep: next }, '')
+  }
+  const goBack = (to: QuickCreateStep) => {
+    if (window.history.state?.afQuickStep === step) window.history.back()
+    else setStep(to)
+  }
+  useEffect(() => {
+    const onPop = (event: PopStateEvent) => {
+      // Leaving the page entirely, or the wizard's own entry: not ours to answer.
+      if (!window.location.pathname.startsWith('/create-league')) return
+      if (event.state?.afCreate === 'wizard') return
+      const next = event.state?.afQuickStep
+      setStep(isQuickCreateStep(next) ? next : 'start')
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
 
   const catalog = getClientLeagueCreateOptionsCatalog()
   const sport = state.sport as SupportedSport
@@ -156,7 +185,7 @@ export function QuickCreate(props: Props) {
       ? nextStateForIdp(state)
       : { ...nextStateForLeagueType({ ...state, idpSelected: false }, id as LeagueTypeId), idpSelected: false }
     onChange({ ...patch, leagueTypeTouched: true })
-    props.onOpenWizard('basics')
+    props.onOpenWizard('basics', { step: 'more' })
   }
 
   const placed = props.completionIssues.map((issue) => placeIssue(issue, state))
@@ -175,7 +204,8 @@ export function QuickCreate(props: Props) {
     // Anything else is something these three screens cannot change: show it where it can be fixed.
     const other = props.completionIssues[0]
     if (other) {
-      props.onOpenWizard(stepForIssue(other.code))
+      // Say why: the wizard opens on that step with the problem already marked.
+      props.onOpenWizard(stepForIssue(other.code), { step: 'name', notice: fillCopy(copy.name.handoff, { issue: other.message }) })
       return
     }
     props.onSubmit()
@@ -208,7 +238,7 @@ export function QuickCreate(props: Props) {
         ) : null}
 
         {step === 'bring' ? (
-          <Screen headingRef={headingRef} closeLabel={copy.close} title={copy.start.bring[0]} sub={copy.start.bring[1]} back={{ label: copy.back, onClick: () => go('start') }}>
+          <Screen headingRef={headingRef} closeLabel={copy.close} title={copy.start.bring[0]} sub={copy.start.bring[1]} back={{ label: copy.back, onClick: () => goBack('start') }}>
             <div className="flex flex-col gap-2.5">
               {IMPORT_LEAGUE_PROVIDERS.filter((p) => p.state === 'available' && p.route).map((p) => (
                 <RowLink
@@ -236,7 +266,7 @@ export function QuickCreate(props: Props) {
         ) : null}
 
         {step === 'sport' ? (
-          <Screen headingRef={headingRef} closeLabel={copy.close} title={copy.sport.title} sub={copy.sport.sub} back={{ label: copy.back, onClick: () => go('start') }} dots={1}>
+          <Screen headingRef={headingRef} closeLabel={copy.close} title={copy.sport.title} sub={copy.sport.sub} back={{ label: copy.back, onClick: () => goBack('start') }} dots={1}>
             <div className="grid grid-cols-2 gap-2.5">
               {SUPPORTED_SPORTS.map((s) => (
                 <button
@@ -256,7 +286,7 @@ export function QuickCreate(props: Props) {
         ) : null}
 
         {step === 'format' ? (
-          <Screen headingRef={headingRef} closeLabel={copy.close} title={copy.format.title} sub={copy.format.sub} back={{ label: sportName, onClick: () => go('sport') }} dots={2}>
+          <Screen headingRef={headingRef} closeLabel={copy.close} title={copy.format.title} sub={copy.format.sub} back={{ label: sportName, onClick: () => goBack('sport') }} dots={2}>
             <div className="flex flex-col gap-2.5">
               {classics.map((id) => (
                 <Row key={id} onClick={() => pickClassic(id)} title={copy.format.classics[id][0]} hint={copy.format.classics[id][1]} testId={`quick-create-format-${id}`} />
@@ -280,7 +310,7 @@ export function QuickCreate(props: Props) {
         ) : null}
 
         {step === 'more' ? (
-          <Screen headingRef={headingRef} closeLabel={copy.close} title={copy.more.title} sub={copy.more.sub} back={{ label: copy.back, onClick: () => go('format') }} dots={2}>
+          <Screen headingRef={headingRef} closeLabel={copy.close} title={copy.more.title} sub={copy.more.sub} back={{ label: copy.back, onClick: () => goBack('format') }} dots={2}>
             <div className="flex flex-col gap-2.5">
               {open.map((id) => (
                 <Row key={id} onClick={() => pickSpecialty(id)} title={formatTitle(id)} hint={formatHint(id)} testId={`quick-create-format-${id}`} />
@@ -313,7 +343,7 @@ export function QuickCreate(props: Props) {
         ) : null}
 
         {step === 'name' ? (
-          <Screen headingRef={headingRef} closeLabel={copy.close} title={copy.name.title} sub={copy.name.sub} back={{ label: classicName, onClick: () => go('format') }} dots={3}>
+          <Screen headingRef={headingRef} closeLabel={copy.close} title={copy.name.title} sub={copy.name.sub} back={{ label: classicName, onClick: () => goBack('format') }} dots={3}>
             <form
               noValidate
               onSubmit={(event) => {
@@ -360,7 +390,7 @@ export function QuickCreate(props: Props) {
               </button>
               <p className="mt-3 text-center text-sm text-[color:var(--text-secondary)]">{copy.name.changeLater}</p>
               <p className="mt-1 text-center">
-                <button type="button" onClick={() => props.onOpenWizard('basics')} className="min-h-11 text-sm font-semibold text-violet-700 underline underline-offset-4 dark:text-violet-200" data-testid="quick-create-all-settings">
+                <button type="button" onClick={() => props.onOpenWizard('basics', { step: 'name' })} className="min-h-11 text-sm font-semibold text-violet-700 underline underline-offset-4 dark:text-violet-200" data-testid="quick-create-all-settings">
                   {copy.name.allSettings}
                 </button>
               </p>
