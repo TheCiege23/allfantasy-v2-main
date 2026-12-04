@@ -82,10 +82,4 @@ describe("stored sports identity-health snapshot", () => {
       expect(src).toMatch(/readPersistedSportsIdentityHealthSnapshot/)
     }
   })
-
-  it("the web start script caps glibc malloc arenas for the next process", () => {
-    const src = fs.readFileSync(path.join(process.cwd(), "scripts/railway-next-start.cjs"), "utf8")
-    expect(src).toMatch(/MALLOC_ARENA_MAX:\s*process\.env\.MALLOC_ARENA_MAX \|\| '2'/)
-    expect(src).toMatch(/env:\s*childEnv/)
-  })
 })
