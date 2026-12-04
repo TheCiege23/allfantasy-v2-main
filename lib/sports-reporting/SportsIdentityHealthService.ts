@@ -837,10 +837,24 @@ async function teamMappingMismatchCount(sport: string): Promise<number> {
   }).length
 }
 
+/*
+ * 🛑 ONE PROVIDER AT A TIME, AND (BELOW) ONE SPORT AT A TIME. buildProviderMappingAggregate pages
+ * through EVERY matching row of four tables, uncapped on purpose so its counts are true counts.
+ * Run as 8 sports x 10 providers all at once, every one of those row sets was held in memory
+ * together. Measured on production 2026-12-04: the web service idles near 4 GB, and each of the
+ * five SIGKILLs in the preceding 24 hours (02:01, 02:03, 02:06, 03:17, 05:42 UTC) came on an
+ * /admin load with a cold snapshot cache, with memory peaking at 8.7 GB against an 8 GB limit. Every
+ * one took the WHOLE site down with a 502, not just /admin. In series, the peak is one provider
+ * slice of one sport. The numbers are unchanged; only the order is.
+ */
+async function providerMappingAggregatesInSeries(sport: string): Promise<SportsProviderMappingAggregate[]> {
+  const out: SportsProviderMappingAggregate[] = []
+  for (const mapping of PROVIDER_MAPPINGS) out.push(await buildProviderMappingAggregate(sport, mapping))
+  return out
+}
+
 async function buildAggregateForSport(row: (typeof SPORTS_TO_AUDIT)[number]): Promise<SportsIdentityHealthAggregate> {
   const sport = row.sport
-  // Started first so it overlaps the count batch below rather than following it.
-  const peopleWork = peopleHeadshotCoverage(sport)
   const missingProviderWhere = {
     sport,
     AND: [
@@ -919,7 +933,7 @@ async function buildAggregateForSport(row: (typeof SPORTS_TO_AUDIT)[number]): Pr
     duplicateGroupCount("sportsTeam", "name", { sport }),
     duplicateGroupCount("teamAsset", "teamName", { sport }),
     duplicateProviderMappingGroups(sport),
-    Promise.all(PROVIDER_MAPPINGS.map((mapping) => buildProviderMappingAggregate(sport, mapping))),
+    providerMappingAggregatesInSeries(sport),
     safeCount("sportsPlayer", {
       where: {
         sport,
@@ -979,7 +993,9 @@ async function buildAggregateForSport(row: (typeof SPORTS_TO_AUDIT)[number]): Pr
     safeCount("sportsTeam", { where: { sport, ...invalidUrl("logo") } }),
     safeCount("teamAsset", { where: { sport, ...invalidUrl("logoUrl") } }),
   ])
-  const people = await peopleWork
+  // Not overlapped with the batch above: it reads every player and record row for the sport, and
+  // holding those beside the provider-mapping reads is the peak that killed the web server.
+  const people = await peopleHeadshotCoverage(sport)
 
   return {
     ...row,
@@ -1105,18 +1121,17 @@ export async function peopleHeadshotCoverage(sport: string): Promise<{ people: n
     safeCount("sportsPlayer", { where: { sport } }),
     safeCount("sportsPlayerRecord", { where: { sport } }),
   ])
-  const [players, records] = await Promise.all([
-    safeFindManyAll(
-      "sportsPlayer",
-      { where: { sport }, select: { name: true, imageUrl: true, sleeperId: true, source: true } },
-      playerTotal
-    ),
-    safeFindManyAll(
-      "sportsPlayerRecord",
-      { where: { sport }, select: { name: true, headshotUrl: true, headshotUrlSm: true, headshotUrlLg: true } },
-      recordTotal
-    ),
-  ])
+  // In series: each is a whole-table read for the sport (see providerMappingAggregatesInSeries).
+  const players = await safeFindManyAll(
+    "sportsPlayer",
+    { where: { sport }, select: { name: true, imageUrl: true, sleeperId: true, source: true } },
+    playerTotal
+  )
+  const records = await safeFindManyAll(
+    "sportsPlayerRecord",
+    { where: { sport }, select: { name: true, headshotUrl: true, headshotUrlSm: true, headshotUrlLg: true } },
+    recordTotal
+  )
   if (players.length < playerTotal || records.length < recordTotal) return null
 
   const hasText = (value: unknown) => typeof value === "string" && value.trim().length > 0
@@ -1172,10 +1187,10 @@ export function resetSportsIdentityHealthSnapshotCache() {
 }
 
 async function computeSportsIdentityHealthSnapshot(): Promise<SportsIdentityHealthSnapshot> {
-  const rows = await Promise.all(
-    SPORTS_TO_AUDIT.map((row) =>
-      row.id === "world-cup" ? buildAggregateForWorldCup(row) : buildAggregateForSport(row)
-    )
-  )
+  // In series for memory, not speed: see providerMappingAggregatesInSeries.
+  const rows: SportsIdentityHealthAggregate[] = []
+  for (const row of SPORTS_TO_AUDIT) {
+    rows.push(row.id === "world-cup" ? await buildAggregateForWorldCup(row) : await buildAggregateForSport(row))
+  }
   return buildSportsIdentityHealthSnapshot({ rows })
 }
