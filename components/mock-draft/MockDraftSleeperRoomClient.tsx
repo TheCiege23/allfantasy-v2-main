@@ -2064,7 +2064,7 @@ export default function MockDraftSleeperRoomClient({
             <button
               type="button"
               onClick={() => setStep('entry')}
-              className="rounded-xl border border-white/10 px-3 py-2 text-xs text-white/60 hover:border-white/20 hover:text-white"
+              className="min-h-[44px] rounded-xl border border-white/10 px-3 py-2 text-xs text-white/60 hover:border-white/20 hover:text-white"
               data-testid="mock-draft-back-entry"
             >
               Back
@@ -2147,7 +2147,7 @@ export default function MockDraftSleeperRoomClient({
                     <select
                       value={settings.myPickSlot}
                       onChange={(event) => setSettings((current) => ({ ...current, myPickSlot: Number(event.target.value) }))}
-                      className="rounded-xl border border-white/10 bg-[#070b16] px-3 py-2 text-sm text-white focus:outline-none"
+                      className="min-h-[44px] rounded-xl border border-white/10 bg-[#070b16] px-3 py-2 text-sm text-white focus:outline-none"
                       data-testid="mock-draft-league-seat-select"
                     >
                       {leaguePayload.managers.map((manager) => (
@@ -2162,7 +2162,7 @@ export default function MockDraftSleeperRoomClient({
                     <select
                       value={settings.speed}
                       onChange={(event) => setSettings((current) => ({ ...current, speed: Number(event.target.value) as DraftSpeed }))}
-                      className="rounded-xl border border-white/10 bg-[#070b16] px-3 py-2 text-sm text-white focus:outline-none"
+                      className="min-h-[44px] rounded-xl border border-white/10 bg-[#070b16] px-3 py-2 text-sm text-white focus:outline-none"
                       data-testid="mock-draft-league-speed-select"
                     >
                       {SPEED_OPTIONS.map((option) => (
@@ -2181,7 +2181,7 @@ export default function MockDraftSleeperRoomClient({
                           const value = event.target.value as MockPlayerPool
                           setSettings((current) => ({ ...current, playerPool: value, ...(value === 'rookie' ? { rounds: Math.min(current.rounds, 4) } : {}) }))
                         }}
-                        className="rounded-xl border border-white/10 bg-[#070b16] px-3 py-2 text-sm text-white focus:outline-none"
+                        className="min-h-[44px] rounded-xl border border-white/10 bg-[#070b16] px-3 py-2 text-sm text-white focus:outline-none"
                         data-testid="mock-draft-league-pool-select"
                       >
                         {PLAYER_POOL_OPTIONS.map((option) => (
@@ -2274,7 +2274,7 @@ export default function MockDraftSleeperRoomClient({
               key={`${args.testPrefix}-${option.value}`}
               type="button"
               onClick={() => args.onChange(option.value)}
-              className={`rounded-xl px-3 py-2 text-sm font-semibold transition-all ${
+              className={`min-h-[44px] rounded-xl px-3 py-2 text-sm font-semibold transition-all ${
                 args.value === option.value
                   ? 'bg-cyan-500 text-black'
                   : 'bg-white/[0.04] text-white/60 hover:bg-white/[0.08] hover:text-white'
@@ -2297,7 +2297,7 @@ export default function MockDraftSleeperRoomClient({
             <button
               type="button"
               onClick={() => setStep('entry')}
-              className="rounded-xl border border-white/10 px-3 py-2 text-xs text-white/60 hover:border-white/20 hover:text-white"
+              className="min-h-[44px] rounded-xl border border-white/10 px-3 py-2 text-xs text-white/60 hover:border-white/20 hover:text-white"
             >
               Back
             </button>
