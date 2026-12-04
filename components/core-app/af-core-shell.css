@@ -5296,6 +5296,47 @@ button.af-rail-sport:focus-visible {
 }
 
 /*
+ * ── PC widths: the top bar stays one row, and the nav's count badges stay inside the nav (2026-12-04) ──
+ *
+ * From the signed-in device pass. With the league list open (280px) and the nav (188px), the page
+ * column at 1440 and 1536 is 972 and 1068px wide; the scope switcher grows to its full label there,
+ * and `.af-topbar-right` (Updates, How it works, the account button) WRAPPED: the account button
+ * dropped onto a second row and the top bar stood 119px tall instead of 65. At 1281, 1366, 1680 and
+ * 1920 it fitted, so it read as fine at the sizes people usually check. The buttons now keep their
+ * row and the search field, which already shrinks, gives up the room.
+ *
+ * The nav: "Commissioner" with its count badge needs 178px, and the 188px nav has 164px inside its
+ * padding, so the badge sat 6px past the nav's edge, cut by the column border. Trimming the
+ * nav's side padding and the item's gaps gives it the room. The label can also ellipsis now as the
+ * last resort for a longer translation, so a badge can never be pushed out of the column again.
+ */
+@media (min-width: 1081px) {
+  .af-core.af-shell .af-topbar-right {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
+  .af-core.af-shell .af-topbar .af-search-wrap {
+    min-width: 0;
+  }
+  .af-core.af-shell[data-rail-open='true'] .af-nav {
+    padding-inline: 8px;
+  }
+  .af-core.af-shell[data-rail-open='true'] .af-nav-item {
+    gap: 8px;
+    padding-inline: 8px;
+  }
+  .af-core.af-shell .af-nav-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .af-core.af-shell .af-nav-badge {
+    flex: none;
+  }
+}
+
+/*
  * ── Dual-screen phones, spanned: menus on the left screen, the page on the right (2026-12-03) ──
  *
  * A Surface Duo / Duo 2 spanned across both screens reports a ~1114×720 viewport, so it gets the
