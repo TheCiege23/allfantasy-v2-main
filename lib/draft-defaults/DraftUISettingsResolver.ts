@@ -5,6 +5,7 @@
 
 import { prisma } from '@/lib/prisma'
 import { ABSENT_MANAGER_RULE_KEY, readAbsentManagerRule, type AbsentManagerRule } from '@/lib/draft-day/absentManager'
+import { resolveBestBallLeagueState } from '@/lib/bestball/bestBallLeagueState'
 
 export type TimerMode = 'per_pick' | 'soft_pause' | 'overnight_pause' | 'none'
 
@@ -89,6 +90,7 @@ const DRAFT_UI_DEFAULTS: DraftUISettings = {
   commissionerPauseControlsEnabled: true,
   allowPicksDuringOvernightPause: false,
   draftOrderRandomizationEnabled: false,
+  /** The default for most leagues. Classic Best Ball defaults OFF: see `defaultPickTradeEnabled`. */
   pickTradeEnabled: true,
   // A nominator whose clock runs out has a player nominated for them (their queue, then the pool).
   auctionAutoNominationEnabled: true,
@@ -126,7 +128,33 @@ const SETTINGS_KEYS: Record<keyof DraftUISettings, string> = {
   absentManagerRule: ABSENT_MANAGER_RULE_KEY,
 }
 
-function fromStorage(settings: Record<string, unknown>): DraftUISettings {
+/**
+ * 🛑 PICK TRADING DEFAULTS OFF IN A CLASSIC BEST BALL DRAFT (owner, 2026-12-04, best ball audit section 4 item 2).
+ * Classic Best Ball never trades players (`resolveBestBallLeagueState(...).transactions.trades` is always false for a
+ * native Classic league), so a draft room that offered pick trades by default was the one place it looked like a
+ * trading league. Off is only the DEFAULT: a commissioner who turns `draft_pick_trade_enabled` on keeps it on, because
+ * a pick traded before anyone is drafted moves no player and splits no scoring week.
+ *
+ * Everything else keeps on: Guilly + Best Ball and imported leagues have no best ball trade rule (null), and dynasty
+ * best ball trades by its own rules. The column list a caller must select is `PICK_TRADE_DEFAULT_LEAGUE_SELECT`.
+ */
+export function defaultPickTradeEnabled(league: Parameters<typeof resolveBestBallLeagueState>[0]): boolean {
+  if (!league) return DRAFT_UI_DEFAULTS.pickTradeEnabled
+  return resolveBestBallLeagueState(league).transactions.trades === false ? false : DRAFT_UI_DEFAULTS.pickTradeEnabled
+}
+
+/** What `defaultPickTradeEnabled` reads. `platform` matters: without it every imported league would read as native. */
+export const PICK_TRADE_DEFAULT_LEAGUE_SELECT = {
+  settings: true,
+  platform: true,
+  sport: true,
+  bestBallMode: true,
+  leagueType: true,
+  leagueVariant: true,
+  guillotineMode: true,
+} as const
+
+function fromStorage(settings: Record<string, unknown>, pickTradeDefault: boolean = DRAFT_UI_DEFAULTS.pickTradeEnabled): DraftUISettings {
   const mode = settings[SETTINGS_KEYS.orphanDrafterMode] as OrphanDrafterMode | undefined
   return {
     tradedPickColorModeEnabled: settings[SETTINGS_KEYS.tradedPickColorModeEnabled] as boolean ?? DRAFT_UI_DEFAULTS.tradedPickColorModeEnabled,
@@ -145,7 +173,7 @@ function fromStorage(settings: Record<string, unknown>): DraftUISettings {
       (settings[SETTINGS_KEYS.allowPicksDuringOvernightPause] as boolean | undefined) ??
       DRAFT_UI_DEFAULTS.allowPicksDuringOvernightPause,
     draftOrderRandomizationEnabled: settings[SETTINGS_KEYS.draftOrderRandomizationEnabled] as boolean ?? DRAFT_UI_DEFAULTS.draftOrderRandomizationEnabled,
-    pickTradeEnabled: settings[SETTINGS_KEYS.pickTradeEnabled] as boolean ?? DRAFT_UI_DEFAULTS.pickTradeEnabled,
+    pickTradeEnabled: settings[SETTINGS_KEYS.pickTradeEnabled] as boolean ?? pickTradeDefault,
     auctionAutoNominationEnabled: settings[SETTINGS_KEYS.auctionAutoNominationEnabled] as boolean ?? DRAFT_UI_DEFAULTS.auctionAutoNominationEnabled,
     importEnabled: settings[SETTINGS_KEYS.importEnabled] as boolean ?? DRAFT_UI_DEFAULTS.importEnabled,
     executionMode: resolveExecutionMode(settings),
@@ -191,10 +219,10 @@ export function isSoftTimerEnabled(uiSettings: Pick<DraftUISettings, 'timerMode'
 export async function getDraftUISettingsForLeague(leagueId: string): Promise<DraftUISettings> {
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { settings: true },
+    select: PICK_TRADE_DEFAULT_LEAGUE_SELECT,
   })
   const settings = (league?.settings as Record<string, unknown>) ?? {}
-  return fromStorage(settings)
+  return fromStorage(settings, defaultPickTradeEnabled(league))
 }
 
 /**
@@ -206,7 +234,7 @@ export async function updateDraftUISettings(
 ): Promise<DraftUISettings> {
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { settings: true },
+    select: PICK_TRADE_DEFAULT_LEAGUE_SELECT,
   })
   if (!league) throw new Error('League not found')
 
@@ -263,5 +291,5 @@ export async function updateDraftUISettings(
     data: { settings: next as any, updatedAt: new Date() },
   })
 
-  return fromStorage(next)
+  return fromStorage(next, defaultPickTradeEnabled({ ...league, settings: next }))
 }
