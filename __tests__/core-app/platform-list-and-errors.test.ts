@@ -51,7 +51,7 @@ describe('availableImportPlatformsPhrase', () => {
     'components/core-app/screens/Dashboard34.tsx',
     'components/core-app/screens/Dashboard3A.tsx',
     'components/core-app/screens/FormatHub.tsx',
-    'components/core-app/screens/ImportV4.tsx',
+    // ImportV4 left this list in Phase 4: its platform list is the rows themselves, no sentence names them.
     'lib/core-app/connectLeague.ts',
   ])('%s names platforms through the shared phrase', (rel) => {
     const src = read(rel)

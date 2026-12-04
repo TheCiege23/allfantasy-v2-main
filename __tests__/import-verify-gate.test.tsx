@@ -229,6 +229,8 @@ describe('carrying on', () => {
   it('switching provider drops a refusal that belonged to the previous one', async () => {
     render(<ImportV4 defaultProvider="sleeper" viewerEmail="manager@gmail.com" />)
     await screen.findByTestId('import-verify-gate')
+    // Phase 4: another platform is chosen from the first screen, through the back link.
+    fireEvent.click(screen.getByTestId('import-back-to-platforms'))
     fireEvent.click(screen.getByTestId('import-tab-espn'))
     await waitFor(() => expect(screen.queryByTestId('import-verify-gate')).toBeNull())
   })

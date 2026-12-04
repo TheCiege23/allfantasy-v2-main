@@ -35,7 +35,7 @@ vi.mock('next/link', () => ({
 }))
 
 import ImportV4 from '@/components/core-app/screens/ImportV4'
-import { IMPORT_PROVIDER_UI_OPTIONS, availableImportPlatformsPhrase } from '@/lib/league-import/provider-ui-config'
+import { IMPORT_PROVIDER_UI_OPTIONS } from '@/lib/league-import/provider-ui-config'
 
 /*
  * ⚠ THE ESPN PANEL FETCHES ITS OWN STATUS ON MOUNT, and without a stub that promise
@@ -122,9 +122,10 @@ describe('6a rule 1 — the field follows the platform, and is never generic', (
     render(<ImportV4 />)
     fireEvent.click(pill(/Yahoo/))
     if (!yahooLive) {
-      /* Off: the pill stays visible; selecting it explains the pause and offers no field. */
-      expect(await screen.findByText(/Yahoo import is coming soon — we're waiting on Yahoo to approve our API access/)).toBeTruthy()
+      /* Off (Phase 4): the row stays visible and says "Coming soon"; tapping it opens nothing. */
+      expect(pill(/Yahoo/).textContent).toMatch(/Coming soon/)
       expect(document.querySelector('.af-im-field-row input')).toBeNull()
+      expect(document.querySelector('.af-im-pick')).toBeTruthy()
       return
     }
     expect(await screen.findByText(/Yahoo account/i)).toBeTruthy()
@@ -132,47 +133,42 @@ describe('6a rule 1 — the field follows the platform, and is never generic', (
   })
 })
 
-describe('6a rule 2 — the read / never-do split is on THIS screen', () => {
-  it('states both halves before anything is typed', () => {
+/*
+ * Phase 4 (docs/simplify/PLAN.md) retired 6a rules 2 and 4 on this screen: the "What we read /
+ * What we never do" box and the Read-only chip with its `?` are gone. The promise is said ONCE,
+ * in the first screen's subline, before anything is typed.
+ */
+describe('Phase 4 — the promise is one sentence, on the first screen', () => {
+  it('asks "Where do you play?" and says read-only, nothing changes, no password', () => {
     render(<ImportV4 />)
-    expect(screen.getByText(/What we read/i)).toBeTruthy()
-    expect(screen.getByText(/Teams · rosters · matchups · scoring settings · past seasons/i)).toBeTruthy()
-    expect(screen.getByText(/What we never do/i)).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Where do you play?' })).toBeTruthy()
     expect(
-      screen.getByText(/Set lineups · make trades · post in chat · ask for your platform password/i),
+      screen.getByText(
+        /We copy your league in, read-only\. Nothing on your platform changes, and we never ask for your password\./,
+      ),
     ).toBeTruthy()
-  })
-})
-
-describe('6a rule 4 — the READ-ONLY chip and its explainer ride every step', () => {
-  it('shows the chip with a real `?` affordance, not a hover-only title', () => {
-    render(<ImportV4 />)
-    expect(screen.getByText(/^Read-only$/i)).toBeTruthy()
-
-    /*
-     * ⚠ A `title` ATTRIBUTE IS NOT AN AFFORDANCE — it is invisible, never fires
-     * on touch, and is what this chip used to carry. The explanation has to be
-     * reachable by pressing something.
-     */
-    const opener = screen.getByRole('button', { name: /what read-only means/i })
-    fireEvent.click(opener)
-    expect(screen.getByRole('tooltip')).toBeTruthy()
-    // The platforms named are the ones importable today (availableImportPlatformsPhrase), not a hardcoded list.
-    expect(screen.getByText(new RegExp(`never changes anything on ${availableImportPlatformsPhrase()}`, 'i'))).toBeTruthy()
+    expect(screen.queryByText(/^Read-only$/i)).toBeNull()
+    expect(screen.queryByText(/What we never do/i)).toBeNull()
   })
 
-  /**
-   * ⚠ CLICKING IT USED TO CLOSE IT. Hover and click both drove one boolean, so a
-   * mouse user — already hovering by the time they pressed — could only ever
-   * toggle it shut. Both intents are tracked separately now; this is the
-   * regression test for that.
-   */
-  it('stays open when a hovering pointer clicks it', () => {
+  it('offers one other way in: create a league', () => {
     render(<ImportV4 />)
-    const opener = screen.getByRole('button', { name: /what read-only means/i })
-    fireEvent.mouseEnter(opener)
-    fireEvent.click(opener)
-    expect(screen.getByRole('tooltip')).toBeVisible()
+    // This file's next/link double drops data-* props, so the link is found by its words.
+    expect(screen.getByText('Create a league').closest('a')?.getAttribute('href')).toBe('/create-league')
+    expect(screen.queryByTestId('import-try-demo')).toBeNull()
+  })
+
+  it('a platform opens its own screen, and the back link returns to the list', () => {
+    render(<ImportV4 />)
+    expect(document.querySelector('.af-im-field-row input')).toBeNull()
+    fireEvent.click(pill(/^S\s*Sleeper/))
+    expect(screen.getByRole('heading', { name: 'Your Sleeper username' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Find my leagues/ })).toBeTruthy()
+    // The how-to is behind a closed door.
+    const door = screen.getByTestId('import-where-door') as HTMLDetailsElement
+    expect(door.open).toBe(false)
+    fireEvent.click(screen.getByTestId('import-back-to-platforms'))
+    expect(screen.getByRole('heading', { name: 'Where do you play?' })).toBeTruthy()
   })
 })
 
@@ -213,7 +209,7 @@ describe('6a rule 6 — no platform password is ever asked for', () => {
       /* A paused provider (Yahoo today) is selectable only to explain itself, so it has no
          field at all — which satisfies "asks for no password" trivially, and is waited for. */
       await waitFor(() =>
-        expect(document.querySelector('.af-im-field, .af-im-blocked--selected')).toBeTruthy(),
+        expect(document.querySelector('.af-im-field, .af-im-blocked--selected, .af-im-pick')).toBeTruthy(),
       )
 
       /* Every field's own label and placeholder — the only things that ask. */
@@ -329,13 +325,13 @@ describe('6a rule 3 — an unreleased provider is visible, disabled and explaine
     expect(blocked.getAttribute('data-available')).toBe('false')
     /* Tagged on the pill itself. */
     expect(within(blocked).getByText(/Coming soon/i)).toBeTruthy()
-    /* Its reason is NOT printed while another tab is selected. */
+    /* Its reason is NOT printed on the first screen. */
     expect(screen.queryByText(/Fleaflicker selected\?/i)).toBeNull()
 
-    /* Selecting it explains the block — and still offers nothing to type into. */
+    /* Phase 4: tapping a greyed row does nothing — the row's own "Coming soon" is the answer. */
     fireEvent.click(blocked)
-    expect(blocked.getAttribute('data-active')).toBe('true')
-    expect(screen.getByText(/Fleaflicker selected\?/i)).toBeTruthy()
+    expect(blocked.getAttribute('aria-disabled')).toBe('true')
+    expect(document.querySelector('.af-im-pick')).toBeTruthy()
     expect(document.querySelector('.af-im-field-row input')).toBeNull()
   })
 
@@ -364,12 +360,13 @@ describe('the Yahoo pause notice', () => {
     expect(screen.queryByText(/Yahoo sign-in is not working yet/)).toBeNull()
   })
 
-  it('appears, with accurate copy, once Yahoo is the selected tile', async () => {
+  /* Phase 4: Yahoo's tile is greyed "Coming soon" on the first screen and opens nothing. */
+  it('the Yahoo row says Coming soon and prints no notice', () => {
     const yahooLive = IMPORT_PROVIDER_UI_OPTIONS.some((o) => o.provider === 'yahoo' && o.available)
     if (yahooLive) return
-    render(<ImportV4 defaultProvider="sleeper" />)
+    render(<ImportV4 />)
     fireEvent.click(pill(/Yahoo/))
-    expect(await screen.findByText(YAHOO_PAUSED)).toBeTruthy()
-    expect(screen.getAllByText(YAHOO_PAUSED)).toHaveLength(1)
+    expect(pill(/Yahoo/).textContent).toMatch(/Coming soon/)
+    expect(screen.queryByText(YAHOO_PAUSED)).toBeNull()
   })
 })
