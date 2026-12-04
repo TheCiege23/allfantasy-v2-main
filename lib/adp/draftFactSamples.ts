@@ -271,7 +271,7 @@ export async function collectDraftFactSamples(
 
   const leagues = await prisma.league.findMany({
     where: { id: { in: Array.from(new Set(facts.map((f) => f.leagueId))) } },
-    select: { id: true, scoring: true, isDynasty: true, leagueVariant: true, platform: true, settings: true },
+    select: { id: true, scoring: true, isDynasty: true, leagueVariant: true, platform: true, settings: true, bestBallMode: true, leagueType: true },
   })
   const leagueById = new Map(leagues.map((l) => [l.id, l]))
 
@@ -327,6 +327,8 @@ export async function collectDraftFactSamples(
         leagueVariant: league.leagueVariant,
         leagueSize: null,
         settings: league.settings,
+        bestBallMode: league.bestBallMode,
+        leagueType: league.leagueType,
       },
       session: { draftType: 'imported', teamCount },
       season,

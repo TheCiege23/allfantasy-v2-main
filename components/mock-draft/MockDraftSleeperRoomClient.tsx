@@ -40,7 +40,7 @@ import {
 } from '@/lib/draft-room/draftSportStatColumns'
 import { mockPlayerAssetUrls } from '@/lib/mock-draft/mockPlayerAssets'
 import { parseAfAdpContributions, sortByAfAdp, type MockPoolSort } from '@/lib/mock-draft/mockAfAdpSort'
-import { ADP_LABEL_AF, AF_BLUE, TOOLTIP_AF_ADP, afAdpCellTitle, systemAdpCellTitle } from '@/lib/draft-room/adpReadinessCopy'
+import { ADP_LABEL_AF, AF_ADP_MARKET_LABEL, AF_BLUE, TOOLTIP_AF_ADP, afAdpCellTitle, afAdpIsMarketOnly, systemAdpCellTitle } from '@/lib/draft-room/adpReadinessCopy'
 import { DraftModeBanner } from '@/components/app/draft-room/DraftModeBanner'
 import { useMessages } from '@/components/i18n/useMessages'
 import { draftRoomRedesignMessages } from '@/lib/core-app/messages/draftRoomRedesign'
@@ -2695,7 +2695,13 @@ export default function MockDraftSleeperRoomClient({
                     </span>
                     <span
                       className="font-mono text-[11px] font-semibold"
-                      style={player.afAdp != null ? { color: AF_BLUE } : { color: 'rgba(255,255,255,0.3)' }}
+                      style={
+                        player.afAdp == null
+                          ? { color: 'rgba(255,255,255,0.3)' }
+                          : afAdpIsMarketOnly(player.afAdpContributions)
+                            ? { color: 'rgba(255,255,255,0.6)' }
+                            : { color: AF_BLUE }
+                      }
                       title={afAdpLock && player.afAdp == null ? afAdpTitle : afAdpCellTitle({
                         hasValue: player.afAdp != null,
                         contributions: player.afAdpContributions ?? null,
@@ -2704,7 +2710,8 @@ export default function MockDraftSleeperRoomClient({
                       })}
                       data-testid={`mock-draft-player-af-adp-${player.id}`}
                     >
-                      AF {player.afAdp != null ? player.afAdp.toFixed(1) : afAdpLock ? '🔒' : '—'}
+                      {player.afAdp != null && afAdpIsMarketOnly(player.afAdpContributions) ? AF_ADP_MARKET_LABEL : 'AF'}{' '}
+                      {player.afAdp != null ? player.afAdp.toFixed(1) : afAdpLock ? '🔒' : '—'}
                     </span>
                   </div>
                 </button>

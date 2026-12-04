@@ -1,4 +1,6 @@
 import type { DraftContext } from '@/lib/adp/computeAllFantasyAdp'
+import { isBestBallLeague } from '@/lib/autocoach/bestBallShared'
+import { bestBallSource } from '@/lib/core-app/leagueBestBall'
 
 /**
  * ONE derivation of the AllFantasy ADP context tuple, shared by the writer and every reader.
@@ -50,6 +52,14 @@ export interface DraftContextLeague {
   leagueSize: number | null
   /** Optional; only consulted for `draftType` when there is no session. */
   settings?: unknown
+  /**
+   * Best ball signals, the two columns `isBestBallLeagueRow` reads beside `leagueVariant` and `settings`. REQUIRED
+   * (pass null when unknown) so a new caller cannot leave them out: a writer that knows a league is best ball and a
+   * reader that does not would hash two different boards, and the reader would find nothing.
+   */
+  bestBallMode: boolean | null
+  /** `League.leagueType`, the canonical concept column (`'best_ball'` for a league created as best ball). */
+  leagueType: string | null
 }
 
 /** The DraftSession columns this derivation needs. Null when the league has no session. */
@@ -107,6 +117,38 @@ export function isRookiePool(playerPool: string | null | undefined): boolean {
   return p === 'rookies_only' || p === 'rookie' || p === 'rookies'
 }
 
+/**
+ * 🛑 A BEST BALL DRAFT IS NOT A REDRAFT DRAFT, so it gets its own board (owner, 2026-12-04, best ball audit
+ * section 4). Best ball has no kickers or defenses and a deeper bench, so depth goes earlier and K/DEF never; pooled
+ * into redraft, its picks pulled the redraft board toward best ball and the best ball room read redraft numbers.
+ *
+ * A league created as best ball stores `leagueType: 'best_ball'` and `bestBallMode: true` with NO variant, so it
+ * hashed as `redraft`; an import carries the provider's flag in `settings`, so it hashed as `redraft` or `dynasty`.
+ * The signals are `isBestBallLeagueRow`'s, so the board agrees with every other best ball surface.
+ *
+ *   redraft         -> best_ball            (the key a `leagueVariant: 'best_ball'` league already had)
+ *   dynasty         -> dynasty:best_ball
+ *   any variant v   -> v:best_ball
+ *   a best ball variant already in the key -> unchanged
+ *
+ * A league that is not best ball keeps its key byte for byte, so no existing board moves. Rookie drafts are left on
+ * the rookie board (`buildDraftContext` checks that first): a rookie class is ranked much the same either way, and
+ * splitting it would leave both boards thin.
+ *
+ * Until the new board has drafts, AF ADP is the market number (`computeAfAdp`: no samples, market weight 1), and the
+ * board labels it Market (`afAdpIsMarketOnly`).
+ */
+export function bestBallBoardType(league: DraftContextLeague, base: string): string {
+  const bestBall = bestBallSource({
+    leagueVariant: league.leagueVariant,
+    bestBallMode: league.bestBallMode,
+    leagueType: league.leagueType,
+    settings: league.settings,
+  })
+  if (!bestBall || isBestBallLeague(base)) return base
+  return base === 'redraft' ? 'best_ball' : `${base}:best_ball`
+}
+
 /** Default when neither a session nor league settings name one. */
 export const DEFAULT_DRAFT_TYPE = 'snake'
 /** Default when neither a session nor `League.leagueSize` gives a size. */
@@ -159,7 +201,7 @@ export function buildDraftContext(input: BuildDraftContextInput): DraftContext {
 
   const context: DraftContext = {
     sport,
-    leagueType: rookie ? `${leagueType}:rookie` : leagueType,
+    leagueType: rookie ? `${leagueType}:rookie` : bestBallBoardType(league, leagueType),
     draftType,
     scoringFormat: String(league.scoring ?? DEFAULT_SCORING_FORMAT).toLowerCase(),
     rosterFormat: 'standard',
