@@ -55,6 +55,13 @@ describe('/join/[token] follows light mode', () => {
     expect(welcome.closest('.af-join-card')).toBeTruthy()
   })
 
+  it('leaves room at the foot for the floating theme button, which covers 86-130px from the bottom', async () => {
+    render(<JoinLeagueInvitePage />)
+    await screen.findByTestId('invite-join-welcome')
+    expect(pageRoot().classList.contains('pb-36')).toBe(true)
+    expect(pageRoot().classList.contains('py-10')).toBe(false)
+  })
+
   it('marks the dead-link page too, which shares the same wrapper', async () => {
     status = 404
     payload = { error: 'Invite not found or expired', reason: 'expired', inviterName: 'Mike', leagueName: 'Hoops Sunday' }
