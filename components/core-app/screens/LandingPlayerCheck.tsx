@@ -66,6 +66,13 @@ export function LandingPlayerCheck({
    */
   const [suggestionsFor, setSuggestionsFor] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
+  /*
+   * What the list says when it has no players to show: 'searching' while a search for the box is out,
+   * 'empty' when it came back with nobody. Without these the list simply did not appear, so a slow search
+   * and a name with no match looked the same — like nothing happened (UX audit, 2026-12-04).
+   */
+  const [listState, setListState] = useState<'idle' | 'searching' | 'empty'>('idle')
+  const formRef = useRef<HTMLFormElement>(null)
   const [active, setActive] = useState(-1)
   const [loading, setLoading] = useState(false)
   const [result, setResult] = useState<GuestPlayerStatus | null>(null)
@@ -84,25 +91,47 @@ export function LandingPlayerCheck({
     if (term.length < 2) {
       setSuggestions([])
       setSuggestionsFor(null)
+      setListState('idle')
       return
     }
     const seq = ++searchSeq.current
     const t = window.setTimeout(async () => {
+      setListState('searching')
+      setOpen(true)
       const found = await searchPlayers(term, coveredSports)
       if (seq !== searchSeq.current) return
-      if (found.kind === 'limited') return setMessage(copy.tooMany)
+      if (found.kind === 'limited') {
+        setListState('idle')
+        return setMessage(copy.tooMany)
+      }
       // A failed suggestion fetch stays quiet here (they are still typing); Check searches again and says so.
-      if (found.kind === 'failed') return
+      if (found.kind === 'failed') return setListState('idle')
       setSuggestions(found.rows)
       setSuggestionsFor(term)
+      setListState(found.rows.length === 0 ? 'empty' : 'idle')
       setActive(-1)
       setOpen(true)
     }, DEBOUNCE_MS)
     return () => window.clearTimeout(t)
   }, [q, copy.tooMany, coveredSports])
 
+  /*
+   * A tap anywhere outside the search closes the list. Only Escape or a pick used to, so on a phone it
+   * could sit over the hero with no obvious way off it (UX audit, 2026-12-04).
+   */
+  useEffect(() => {
+    if (!open) return
+    const onPointerDown = (e: PointerEvent) => {
+      if (formRef.current && e.target instanceof Node && formRef.current.contains(e.target)) return
+      setOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    return () => document.removeEventListener('pointerdown', onPointerDown)
+  }, [open])
+
   async function check(player: Suggestion | undefined) {
     setOpen(false)
+    setListState('idle')
     setMessage(null)
     if (!player) {
       setResult(null)
@@ -181,6 +210,10 @@ export function LandingPlayerCheck({
   }
 
   const listId = 'af-lp-check-list'
+  const inputId = 'af-lp-check-input'
+  // Rows first; with none, the list still opens to say it is looking, or that nobody matched.
+  const statusRow = suggestions.length === 0 && listState !== 'idle' ? listState : null
+  const listOpen = open && (suggestions.length > 0 || statusRow !== null)
   const status = result?.status
   const tone = status?.kind === 'questionable' ? 'warn' : status?.kind === 'none' || status?.kind === 'unknown' ? 'good' : 'bad'
   // No answer to tag: the sport has no injury feed, or the report has namesakes we cannot tell apart.
@@ -197,21 +230,25 @@ export function LandingPlayerCheck({
 
   return (
     <div className="af-lp-check">
+      {/* A visible label: the placeholder used to be the only name the box had, and it goes once you type. */}
+      <label htmlFor={inputId} className="af-lp-check-label" data-testid="landing-player-check-label">
+        {copy.placeholder}
+      </label>
       {/* No-JS fallback: a GET form drops any query string in `action`, so the ad tag rides as fields. */}
-      <form className="af-lp-check-form" onSubmit={onSubmit} action="/signup" method="get" role="search">
+      <form ref={formRef} className="af-lp-check-form" onSubmit={onSubmit} action="/signup" method="get" role="search">
         <input type="hidden" name="from" value="alerts" />
-        <input type="hidden" name="next" value="/core/players" />
+        {/* `callbackUrl`, the name AuthV4 reads — `next` was ignored and sent new accounts to /core. */}
+        <input type="hidden" name="callbackUrl" value="/core/players" />
         <input
+          id={inputId}
           className="af-lp-check-input"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={onKeyDown}
-          onFocus={() => suggestions.length > 0 && setOpen(true)}
-          placeholder={copy.placeholder}
-          aria-label={copy.placeholder}
+          onFocus={() => (suggestions.length > 0 || listState !== 'idle') && setOpen(true)}
           autoComplete="off"
           role="combobox"
-          aria-expanded={open && suggestions.length > 0}
+          aria-expanded={listOpen}
           aria-controls={listId}
           aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
           data-testid="landing-player-check-input"
@@ -219,8 +256,19 @@ export function LandingPlayerCheck({
         <button type="submit" className="af-btn af-lp-check-btn" disabled={loading} data-testid="landing-player-check-submit">
           {loading ? copy.searching : copy.button}
         </button>
-        {open && suggestions.length > 0 ? (
-          <ul id={listId} role="listbox" className="af-lp-check-list">
+        {listOpen ? (
+          <ul id={listId} role="listbox" className="af-lp-check-list" aria-busy={statusRow === 'searching' ? true : undefined}>
+            {statusRow ? (
+              <li
+                role="option"
+                aria-disabled="true"
+                aria-selected={false}
+                className="af-lp-check-option af-lp-check-option--status"
+                data-testid={statusRow === 'searching' ? 'landing-player-check-searching' : 'landing-player-check-empty'}
+              >
+                {statusRow === 'searching' ? copy.searching : copy.noMatch}
+              </li>
+            ) : null}
             {suggestions.map((s, i) => (
               <li
                 key={s.id}

@@ -70,6 +70,14 @@ export function InviteJoinWelcome({
   const signupHref = `/signup?${qs.toString()}`
   const loginHref = `/login?${qs.toString()}`
   const providers = JOIN_PROVIDERS.filter((p) => isSocialProviderEnabled(p.id))
+  /*
+   * With no Google or Apple button on screen, email IS the way in — so it is the filled button, not a
+   * text link saying "instead" of buttons nobody can see. That is every visit when no provider is
+   * switched on, and every visit inside the iOS app, where the provider rows are hidden. The app case is
+   * CSS (`data-only-in-ios-app` / `data-hide-in-ios-app`, globals.css): the flag is on <html> before
+   * first paint, so neither version flashes.
+   */
+  const noProviders = providers.length === 0
 
   return (
     <div className="mx-auto max-w-md text-left" data-testid="invite-join-welcome">
@@ -125,8 +133,8 @@ export function InviteJoinWelcome({
             }}
             className={
               i === 0
-                ? 'inline-flex min-h-[48px] items-center justify-center rounded-2xl bg-cyan-300 px-5 text-sm font-bold text-slate-950 transition hover:bg-cyan-200 disabled:opacity-60'
-                : 'inline-flex min-h-[48px] items-center justify-center rounded-2xl border border-white/15 bg-white/5 px-5 text-sm font-bold text-white transition hover:border-white/30 disabled:opacity-60'
+                ? 'inline-flex min-h-[48px] items-center justify-center rounded-2xl bg-cyan-300 px-5 text-sm font-bold text-slate-950 transition hover:bg-cyan-200 active:bg-cyan-400 disabled:opacity-60'
+                : 'inline-flex min-h-[48px] items-center justify-center rounded-2xl border border-white/15 bg-white/5 px-5 text-sm font-bold text-white transition hover:border-white/30 active:bg-white/10 disabled:opacity-60'
             }
           >
             {pending === p.id ? 'Opening…' : `Join with ${p.label}`}
@@ -150,17 +158,33 @@ export function InviteJoinWelcome({
         ) : null}
       </div>
 
+      <Link
+        href={signupHref}
+        data-testid="invite-email-primary"
+        data-only-in-ios-app={noProviders ? undefined : ''}
+        className="mt-6 inline-flex min-h-[48px] w-full items-center justify-center rounded-2xl bg-cyan-300 px-5 text-sm font-bold text-slate-950 transition hover:bg-cyan-200 active:bg-cyan-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-100 focus-visible:ring-offset-2 focus-visible:ring-offset-[#07101f]"
+      >
+        Create account &amp; join
+      </Link>
+
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm">
-        <Link href={signupHref} className="inline-flex min-h-[44px] items-center font-bold text-cyan-200 hover:underline" data-testid="invite-use-email">
-          Use email instead
-        </Link>
+        {noProviders ? null : (
+          <Link
+            href={signupHref}
+            className="inline-flex min-h-[44px] items-center font-bold text-cyan-200 hover:underline"
+            data-testid="invite-use-email"
+            data-hide-in-ios-app=""
+          >
+            Use email instead
+          </Link>
+        )}
         <Link href={loginHref} className="inline-flex min-h-[44px] items-center text-slate-300 hover:underline" data-testid="invite-sign-in">
           Have an account? Sign in
         </Link>
       </div>
 
       <ol className="mt-6 flex gap-2 text-xs text-slate-400" aria-label="Steps">
-        <li className="font-bold text-cyan-200">Join</li>
+        <li className="font-bold text-cyan-200" aria-current="step">Join</li>
         <li aria-hidden>›</li>
         <li>Claim your team</li>
         <li aria-hidden>›</li>

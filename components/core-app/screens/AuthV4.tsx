@@ -99,6 +99,19 @@ function StepBar({ current, total }: { current: number; total: number }) {
  * defaults to type="submit", so revealing the password would submit the form —
  * on sign-up that means an attempted registration on a half-filled form.
  */
+/** The sign-up fields an error can belong to. */
+type SignupField = 'email' | 'phone' | 'password' | 'agree' | 'code'
+
+/** A field's own error, under it; `id` is what the field's aria-describedby points at. */
+function FieldError({ id, message }: { id: string; message: string | null }) {
+  if (!message) return null
+  return (
+    <span id={id} className="af-au-hint af-au-hint--error" role="alert" data-testid={id}>
+      {message}
+    </span>
+  )
+}
+
 function PasswordField({
   label,
   value,
@@ -106,6 +119,9 @@ function PasswordField({
   autoComplete,
   placeholder,
   minLength,
+  id,
+  invalid,
+  describedBy,
 }: {
   label: string
   value: string
@@ -113,11 +129,16 @@ function PasswordField({
   autoComplete: string
   placeholder: string
   minLength?: number
+  /** Set when a visible <label htmlFor> names the field; then it carries the name, not aria-label. */
+  id?: string
+  invalid?: boolean
+  describedBy?: string
 }) {
   const [shown, setShown] = useState(false)
   return (
     <div className="af-au-pw">
       <input
+        id={id}
         name="password"
         type={shown ? 'text' : 'password'}
         autoComplete={autoComplete}
@@ -125,7 +146,9 @@ function PasswordField({
         placeholder={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        aria-label={label}
+        aria-label={id ? undefined : label}
+        aria-invalid={invalid ? true : undefined}
+        aria-describedby={describedBy}
       />
       <button
         type="button"
@@ -534,6 +557,11 @@ function PasswordSignIn({
       return
     }
     setLoading(true)
+    /*
+     * The button stays busy once sign-in succeeded: router.replace returns at once, and a `finally`
+     * reset handed the button back while the next page loaded, so a second tap signed in twice.
+     */
+    let leaving = false
     try {
       const result = await signIn('credentials', {
         login: login.trim(),
@@ -547,11 +575,12 @@ function PasswordSignIn({
         setError(resolveLoginErrorMessage(result.error))
       } else {
         await onSignedIn()
+        leaving = true
       }
     } catch {
       setError('Something went wrong signing in. Please try again.')
     } finally {
-      setLoading(false)
+      if (!leaving) setLoading(false)
     }
   }
 
@@ -566,28 +595,35 @@ function PasswordSignIn({
             autoComplete="username"
             placeholder="you@email.com"
             value={login}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? 'signin-error' : undefined}
             onChange={(e) => setLogin(e.target.value)}
           />
         </label>
 
         <div className="af-au-field">
           <span className="af-au-field-head">
-            <span className="af-label">Password</span>
+            {/* A real label: tapping "Password" focuses the box. */}
+            <label className="af-label" htmlFor="signin-password">Password</label>
             <Link href="/forgot-password" className="af-au-forgot">
               Forgot password?
             </Link>
           </span>
           <PasswordField
+            id="signin-password"
             label="Password"
             value={password}
             onChange={setPassword}
             autoComplete="current-password"
             placeholder="••••••••••"
+            invalid={Boolean(error)}
+            describedBy={error ? 'signin-error' : undefined}
           />
         </div>
 
+        {/* A sign-in error is about the pair (we never say which was wrong), so both fields point here. */}
         {error ? (
-          <p className="af-au-error" role="alert">
+          <p className="af-au-error" role="alert" id="signin-error">
             {error}
           </p>
         ) : null}
@@ -789,6 +825,17 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
    */
   const [emailOpen, setEmailOpen] = useState(() => !PROVIDERS.some((p) => isSocialProviderEnabled(p.id)))
   const [error, setError] = useState<string | null>(null)
+  /*
+   * Which field the error is about (UX audit, 2026-12-04). It used to be one box above Create account,
+   * tied to nothing; now a field's error sits under that field and the field says it is invalid. A
+   * server reason that is about no one field (a taken email aside) still uses the box.
+   */
+  const [errorField, setErrorField] = useState<SignupField | null>(null)
+  /*
+   * The account exists but the automatic sign-in after it failed. The form is done — submitting again
+   * would only say "already registered" — so it locks and offers Sign in instead.
+   */
+  const [accountCreated, setAccountCreated] = useState(false)
   const [loading, setLoading] = useState(false)
   /*
    * Sign up with a phone number instead of an email (2026-11-14). The number is proven by a
@@ -806,31 +853,51 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
     setCodeSentTo(null)
     setCode('')
     setError(null)
+    setErrorField(null)
   }
+
+  /** Show `message` under `field`. */
+  function fieldError(field: SignupField, message: string) {
+    setError(message)
+    setErrorField(field)
+  }
+  /** Typing in the field an error is about clears it. */
+  function clearFieldError(field: SignupField) {
+    if (errorField === field) {
+      setError(null)
+      setErrorField(null)
+    }
+  }
+  const errorFor = (field: SignupField) => (errorField === field ? error : null)
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
+    if (accountCreated) return
     setError(null)
+    setErrorField(null)
 
-    if (!agree) {
-      setError('Please confirm you are 18 or older and agree to the Terms to continue.')
+    if (method === 'phone') {
+      if (phone.replace(/\D/g, '').length < 10) {
+        fieldError('phone', 'Enter your phone number, including the area code.')
+        return
+      }
+    } else if (!email.trim()) {
+      fieldError('email', 'Enter your email.')
+      return
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      fieldError('email', 'Enter a full email address, like you@email.com.')
       return
     }
-    if (method === 'phone') {
-      if (!password) {
-        setError('Fill in your phone number and a password.')
-        return
-      }
-      if (phone.replace(/\D/g, '').length < 10) {
-        setError('Enter your phone number, including the area code.')
-        return
-      }
-    } else if (!email.trim() || !password) {
-      setError('Fill in your email and a password.')
+    if (!password) {
+      fieldError('password', 'Choose a password.')
       return
     }
     if (password.length < 8) {
-      setError('Passwords need at least 8 characters.')
+      fieldError('password', 'Passwords need at least 8 characters.')
+      return
+    }
+    if (!agree) {
+      fieldError('agree', 'Please confirm you are 18 or older and agree to the Terms to continue.')
       return
     }
 
@@ -857,12 +924,15 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
       return
     }
     if (method === 'phone' && !/^\d{4,10}$/.test(code.replace(/\s/g, ''))) {
-      setError('Enter the 6-digit code from the text.')
+      fieldError('code', 'Enter the 6-digit code from the text.')
       return
     }
 
     trackSignupMethod(method)
     setLoading(true)
+    // Busy until the next page is up: a reset in `finally` re-enabled Create account mid-navigation,
+    // and a second tap re-posted the registration ("already registered" flashed).
+    let leaving = false
     try {
       const res = await fetch('/api/auth/register', {
         method: 'POST',
@@ -930,17 +1000,19 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
       })
       if (signedIn?.error) {
         // The account DOES exist at this point — say so, rather than implying
-        // signup failed and inviting a duplicate attempt.
-        setError('Account created, but sign-in failed. Try signing in.')
+        // signup failed and inviting a duplicate attempt. The form locks; the way on is Sign in.
+        setAccountCreated(true)
         return
       }
+      leaving = true
       router.replace(callbackUrl)
     } catch {
       setError('Something went wrong creating your account. Please try again.')
     } finally {
-      setLoading(false)
+      if (!leaving) setLoading(false)
     }
   }
+  const signInAfterCreate = `/login?callbackUrl=${encodeURIComponent(callbackUrl)}`
 
   return (
     <div className="af-au-card">
@@ -1017,7 +1089,12 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
       )}
 
       {emailOpen ? (
-      <form className="af-au-form" onSubmit={onSubmit} data-testid="signup-email-form">
+      <form className="af-au-form" onSubmit={onSubmit} data-testid="signup-email-form" noValidate>
+        {/*
+          noValidate: the browser's own bubbles (minLength, type=email) fired BEFORE onSubmit, so a short
+          password got a tooltip that vanishes instead of the message under the field. The same rules run
+          in onSubmit, and each error stays under its field.
+        */}
         <p className="af-au-hint">
           {method === 'phone'
             ? 'We’ll text you a code to confirm your number.'
@@ -1035,8 +1112,14 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
               placeholder="(555) 123-4567"
               value={phone}
               readOnly={codeSentTo !== null}
-              onChange={(e) => setPhone(e.target.value)}
+              aria-invalid={errorFor('phone') ? true : undefined}
+              aria-describedby={errorFor('phone') ? 'signup-phone-error' : undefined}
+              onChange={(e) => {
+                setPhone(e.target.value)
+                clearFieldError('phone')
+              }}
             />
+            <FieldError id="signup-phone-error" message={errorFor('phone')} />
           </label>
         ) : null}
 
@@ -1047,24 +1130,50 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
             autoComplete="email"
             placeholder="you@email.com"
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            aria-invalid={errorFor('email') ? true : undefined}
+            aria-describedby={errorFor('email') ? 'signup-email-error' : undefined}
+            onChange={(e) => {
+              setEmail(e.target.value)
+              clearFieldError('email')
+            }}
           />
+          <FieldError id="signup-email-error" message={errorFor('email')} />
         </label>
 
         <div className="af-au-field">
-          <span className="af-label">Password</span>
+          <label className="af-label" htmlFor="signup-password">Password</label>
           <PasswordField
+            id="signup-password"
             label="Password"
             value={password}
-            onChange={setPassword}
+            onChange={(v) => {
+              setPassword(v)
+              clearFieldError('password')
+            }}
             autoComplete="new-password"
             minLength={8}
             placeholder="8+ characters"
+            invalid={Boolean(errorFor('password'))}
+            describedBy={errorFor('password') ? 'signup-password-error signup-password-hint' : 'signup-password-hint'}
           />
+          {/* The rule stays on screen: as a placeholder it vanished at the first keystroke. */}
+          <span id="signup-password-hint" className="af-au-hint" data-testid="signup-password-hint">
+            At least 8 characters.
+          </span>
+          <FieldError id="signup-password-error" message={errorFor('password')} />
         </div>
 
         <label className="af-au-check">
-          <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
+          <input
+            type="checkbox"
+            checked={agree}
+            aria-invalid={errorFor('agree') ? true : undefined}
+            aria-describedby={errorFor('agree') ? 'signup-agree-error' : undefined}
+            onChange={(e) => {
+              setAgree(e.target.checked)
+              clearFieldError('agree')
+            }}
+          />
           <span>
             I am <strong>18 or older</strong>, AllFantasy is season-long fantasy sports only (no gambling,
             not available in WA), and I agree to the <Link href="/terms">Terms</Link>,{' '}
@@ -1072,6 +1181,7 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
             <Link href="/disclaimer?from=signup">State Notice</Link>.
           </span>
         </label>
+        <FieldError id="signup-agree-error" message={errorFor('agree')} />
 
         {method === 'phone' && codeSentTo !== null ? (
           <div className="af-au-field" data-testid="signup-code-step">
@@ -1093,18 +1203,28 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
               placeholder="123456"
               maxLength={10}
               value={code}
-              onChange={(e) => setCode(e.target.value)}
+              aria-invalid={errorFor('code') ? true : undefined}
+              aria-describedby={errorFor('code') ? 'signup-code-error' : undefined}
+              onChange={(e) => {
+                setCode(e.target.value)
+                clearFieldError('code')
+              }}
             />
+            <FieldError id="signup-code-error" message={errorFor('code')} />
           </div>
         ) : null}
 
-        {error ? (
+        {accountCreated ? (
+          <p className="af-au-error" role="alert" data-testid="signup-created-signin-failed">
+            Your account is ready, but we couldn&apos;t sign you in. <Link href={signInAfterCreate}>Sign in</Link>
+          </p>
+        ) : error && !errorField ? (
           <p className="af-au-error" role="alert">
             {error}
           </p>
         ) : null}
 
-        <button type="submit" className="af-btn af-au-submit" disabled={loading}>
+        <button type="submit" className="af-btn af-au-submit" disabled={loading || accountCreated}>
           {loading
             ? method === 'phone' && codeSentTo === null
               ? 'Sending…'
@@ -1152,9 +1272,15 @@ function AuthModeSwitch({ mode }: { mode: AuthMode }) {
   const destination = mode === 'signup' ? '/login' : '/signup'
   // A leaguemate invite's referral code survives the switch between the two (2026-11-15).
   const ref = params?.get('ref')?.trim() ?? ''
+  // So do the ad's headline match (`from`) and a commissioner's partner code (`code`), 2026-12-04:
+  // sign in → sign up dropped both, and the partner code is what credits the commissioner.
+  const from = params?.get('from')?.trim() ?? ''
+  const code = params?.get('code')?.trim() ?? ''
   const qs = new URLSearchParams()
   if (callback) qs.set('callbackUrl', callback)
   if (/^[A-Za-z0-9]{4,16}$/.test(ref)) qs.set('ref', ref)
+  if (/^[A-Za-z0-9_-]{1,40}$/.test(from)) qs.set('from', from)
+  if (/^[A-Za-z0-9]{1,20}$/.test(code)) qs.set('code', code)
   const href = qs.toString() ? `${destination}?${qs.toString()}` : destination
   /*
    * The other mode, as one small outlined button (2026-12-03). It was a filled "Sign up" beside a

@@ -29,11 +29,10 @@
   font-weight: 800;
   letter-spacing: 0.06em;
 }
-.af-lp-sports-chips li[data-first='true'] {
-  border-color: transparent;
-  background: var(--accent-soft);
-  color: var(--accent);
-}
+/*
+ * The first chip used to be accent-filled, which read as a selected filter on chips nobody can tap
+ * (UX audit, 2026-12-04). They are a list of sports, so they all look the same.
+ */
 
 .af-lp-hero-cta-line {
   display: flex;
@@ -63,6 +62,13 @@
 .af-lp-check {
   max-width: 540px;
   margin-top: 22px;
+}
+.af-lp-check-label {
+  display: block;
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
 }
 .af-lp-check-form {
   position: relative;
@@ -121,6 +127,13 @@
 .af-lp-check-option[data-active='true'],
 .af-lp-check-option:hover {
   background: var(--surface2);
+}
+.af-lp-check-option.af-lp-check-option--status {
+  cursor: default;
+  color: var(--muted);
+}
+.af-lp-check-option.af-lp-check-option--status:hover {
+  background: none;
 }
 .af-lp-check-message {
   margin: 10px 0 0;
@@ -301,15 +314,17 @@
   text-align: right;
   font-weight: 700;
 }
+/*
+ * The example card's suggested move. It was an accent-filled pill — a button that did nothing on a card
+ * that is only a picture of an alert (UX audit, 2026-12-04). Now it is coloured text, like the
+ * "all set" line beside it.
+ */
 .af-lp-alert-btn {
-  padding: 7px 12px;
-  border-radius: 9px;
-  background: var(--accent);
-  color: var(--accent-ink);
+  color: var(--accent);
   font-size: 13px;
 }
 .af-core .af-lp-alert-action .af-lp-alert-btn {
-  color: var(--accent-ink);
+  color: var(--accent);
   font-size: 13px;
 }
 .af-lp-alert-ok {

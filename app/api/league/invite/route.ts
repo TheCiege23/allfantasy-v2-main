@@ -78,6 +78,21 @@ export async function POST(req: NextRequest) {
   })
 }
 
+/** Why a link no longer works. Every one of these is a 404; the reason only changes the words. */
+type InviteDeadReason = 'not_found' | 'turned_off' | 'expired' | 'used_up'
+
+/** The invite creator's team owner, else the commissioner's; null when neither is known. */
+function inviterNameOf(invite: {
+  createdBy: string | null
+  league?: { teams?: ReadonlyArray<{ claimedByUserId: string | null; role: string | null; ownerName: string | null }> } | null
+}): string | null {
+  const teams = invite.league?.teams ?? []
+  const inviterTeam =
+    teams.find((t) => t.claimedByUserId != null && t.claimedByUserId === invite.createdBy) ??
+    teams.find((t) => t.role === 'commissioner')
+  return inviterTeam?.ownerName?.trim() || null
+}
+
 /** The viewer's seat in the league, if they already have one; null when they do not or it cannot be read. */
 async function viewerMembership(
   userId: string,
@@ -107,7 +122,7 @@ export async function GET(req: NextRequest) {
   }
 
   const invite = await prisma.leagueInvite.findFirst({
-    where: { token, isActive: true },
+    where: { token },
     include: {
       league: {
         include: {
@@ -119,8 +134,31 @@ export async function GET(req: NextRequest) {
     },
   })
 
-  if (!invite || isInviteExpired(invite.expiresAt) || invite.useCount >= invite.maxUses) {
-    return NextResponse.json({ error: 'Invite not found or expired' }, { status: 404 })
+  /*
+   * A dead link says WHY (UX audit, 2026-12-04): turned off, out of date, used up, or never a link at
+   * all. One "not found or expired" covered all four, so an invitee could not tell whether to ask for a
+   * new link or retype the one they had. Still a 404 in every case, so the page's dead-link state holds.
+   * The inviter is named only for a link that really was made, from the teams it already lists.
+   */
+  const deadReason: InviteDeadReason | null = !invite
+    ? 'not_found'
+    : invite.isActive === false
+      ? 'turned_off'
+      : isInviteExpired(invite.expiresAt)
+        ? 'expired'
+        : invite.useCount >= invite.maxUses
+          ? 'used_up'
+          : null
+  if (!invite || deadReason) {
+    return NextResponse.json(
+      {
+        error: 'Invite not found or expired',
+        reason: deadReason ?? 'not_found',
+        inviterName: invite ? inviterNameOf(invite) : null,
+        leagueName: invite?.league?.name ?? null,
+      },
+      { status: 404 },
+    )
   }
 
   const [linkedPlatformUserIds, zombie, careerGate] = await Promise.all([
@@ -137,10 +175,7 @@ export async function GET(req: NextRequest) {
    * already loaded — the creator's own team, else the commissioner's — so it costs no query and names
    * nobody this endpoint does not already list as a team owner.
    */
-  const inviterTeam =
-    invite.league.teams.find((t) => t.claimedByUserId != null && t.claimedByUserId === invite.createdBy) ??
-    invite.league.teams.find((t) => t.role === 'commissioner')
-  const inviterName = inviterTeam?.ownerName?.trim() || null
+  const inviterName = inviterNameOf(invite)
 
   /*
    * Already in this league? The claim POST refuses such a viewer with 409 "You already have a team in

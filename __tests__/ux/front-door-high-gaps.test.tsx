@@ -68,7 +68,7 @@ describe('/join/[token] — a load that failed is not a dead invite', () => {
     const panel = await screen.findByTestId('join-invite-unreachable')
     expect(panel.getAttribute('role')).toBe('alert')
     expect(panel.textContent).toContain("We couldn't load this invite")
-    expect(screen.queryByText('This invite is no longer valid')).toBeNull()
+    expect(screen.queryByTestId('join-invite-dead')).toBeNull()
 
     fetchMock.mockImplementation(async () =>
       new Response(JSON.stringify({ leagueId: 'L1', leagueName: 'Hoops', sport: 'NBA', teamCount: 10, teams: [openTeam] }), { status: 200 }),
@@ -84,10 +84,10 @@ describe('/join/[token] — a load that failed is not a dead invite', () => {
     await screen.findByTestId('join-invite-unreachable')
   })
 
-  it('CONTROL: a 404 still says the invite is no longer valid, with no retry', async () => {
+  it('CONTROL: a 404 still says the invite link is dead, with no retry', async () => {
     serveInvite({ error: 'Invite not found or expired' }, 404)
     render(<JoinLeagueInvitePage />)
-    await screen.findByText('This invite is no longer valid')
+    await screen.findByTestId('join-invite-dead')
     expect(screen.queryByTestId('join-invite-unreachable')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
   })

@@ -60,6 +60,33 @@ function getInitials(value: string) {
     .join('') || 'AF'
 }
 
+/** Why a link no longer works, from the invite GET's 404 (`reason`). */
+type DeadLink = {
+  reason: 'not_found' | 'turned_off' | 'expired' | 'used_up'
+  inviterName: string | null
+  leagueName: string | null
+}
+
+const DEAD_LINK_TITLE: Record<DeadLink['reason'], string> = {
+  expired: 'This invite link has expired',
+  used_up: 'This invite link has been used up',
+  turned_off: 'This invite link was turned off',
+  not_found: "We can't find this invite link",
+}
+
+/** One sentence: who to ask, and (for a link we never knew) to check it was copied whole. */
+function deadLinkAdvice(dead: DeadLink): string {
+  const who = dead.inviterName ? dead.inviterName : 'the commissioner'
+  const league = dead.leagueName ? ` to ${dead.leagueName}` : ''
+  return dead.reason === 'not_found'
+    ? `Check that you copied the whole link, or ask ${who} for a new one.`
+    : `Ask ${who} for a new link${league}.`
+}
+
+/* The focus ring every control here shares: the browser default is near invisible on this dark page. */
+const FOCUS_RING =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#07101f]'
+
 function Spinner() {
   return <div className="h-10 w-10 animate-spin rounded-full border-2 border-cyan-400/30 border-t-cyan-300" />
 }
@@ -79,6 +106,7 @@ export default function JoinLeagueInvitePage() {
    * longer valid" with only a way out, so an invitee holding a good link gave up on a network blip.
    */
   const [loadFailure, setLoadFailure] = useState<'invalid' | 'unreachable' | null>(null)
+  const [deadLink, setDeadLink] = useState<DeadLink | null>(null)
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null)
   const [claiming, setClaiming] = useState(false)
   const [claimError, setClaimError] = useState<string | null>(null)
@@ -88,6 +116,7 @@ export default function JoinLeagueInvitePage() {
     if (!token) {
       setLoadError('Invite not found or expired.')
       setLoadFailure('invalid')
+      setDeadLink({ reason: 'not_found', inviterName: null, leagueName: null })
       setLoading(false)
       return
     }
@@ -95,12 +124,16 @@ export default function JoinLeagueInvitePage() {
     setLoading(true)
     setLoadError(null)
     setLoadFailure(null)
+    setDeadLink(null)
 
     try {
       const response = await fetch(`/api/league/invite?token=${encodeURIComponent(token)}`, {
         cache: 'no-store',
       })
-      const payload = (await response.json().catch(() => null)) as InvitePayload | { error?: string } | null
+      const payload = (await response.json().catch(() => null)) as
+        | InvitePayload
+        | { error?: string; reason?: string; inviterName?: string | null; leagueName?: string | null }
+        | null
 
       if (!response.ok) {
         const message = payload && 'error' in payload && typeof payload.error === 'string'
@@ -109,6 +142,15 @@ export default function JoinLeagueInvitePage() {
         setInvite(null)
         setLoadError(message)
         setLoadFailure(response.status === 404 || response.status === 400 ? 'invalid' : 'unreachable')
+        const dead = (payload ?? {}) as { reason?: unknown; inviterName?: unknown; leagueName?: unknown }
+        setDeadLink({
+          reason:
+            dead.reason === 'expired' || dead.reason === 'used_up' || dead.reason === 'turned_off'
+              ? dead.reason
+              : 'not_found',
+          inviterName: typeof dead.inviterName === 'string' ? dead.inviterName : null,
+          leagueName: typeof dead.leagueName === 'string' ? dead.leagueName : null,
+        })
         return
       }
 
@@ -175,11 +217,13 @@ export default function JoinLeagueInvitePage() {
 
       if (!response.ok && isClassGateBlocked(payload)) {
         setClassBlocked(payload)
+        setClaiming(false)
         return
       }
 
       if (!response.ok) {
         setClaimError(payload?.error ?? 'Unable to claim this team right now.')
+        setClaiming(false)
         if (response.status === 409) {
           void fetchInvite()
         }
@@ -196,9 +240,13 @@ export default function JoinLeagueInvitePage() {
         claimedLeagueId ? `/league/${claimedLeagueId}` : '/dashboard'
       )
       router.refresh()
+      /*
+       * No `finally` reset: router.push returns at once, so re-enabling here let a second tap re-post
+       * the claim while the league page loaded, and it came back 409. The button stays busy until the
+       * page changes; only a failure hands it back.
+       */
     } catch {
       setClaimError('Unable to claim this team right now.')
-    } finally {
       setClaiming(false)
     }
   }, [fetchInvite, invite?.leagueId, router, selectedTeam, token])
@@ -214,6 +262,19 @@ export default function JoinLeagueInvitePage() {
           : 'min-h-screen bg-[radial-gradient(circle_at_top,_rgba(34,211,238,0.14),_transparent_30%),linear-gradient(180deg,#040915_0%,#07101f_55%,#02060f_100%)] px-4 py-10 text-white sm:px-6 lg:px-8'
       }
     >
+      {/* A way home, as on sign-in and sign-up: a signed-out invitee has no dashboard to go back to. */}
+      <header className={zombie ? 'mx-auto flex max-w-5xl items-center px-4 pt-4 sm:px-6' : 'mx-auto flex max-w-5xl items-center'}>
+        <Link
+          href="/"
+          data-testid="join-home"
+          className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-2 text-sm font-semibold text-slate-200 transition hover:text-white active:opacity-70 ${FOCUS_RING}`}
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden focusable="false">
+            <path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          Home
+        </Link>
+      </header>
       {zombie && invite ? (
         <ZombieJoinHero leagueName={invite.leagueName ?? 'Zombie League'} sport={invite.sport} zombie={zombie} />
       ) : null}
@@ -247,18 +308,49 @@ export default function JoinLeagueInvitePage() {
               </button>
             </div>
           ) : loadError || !invite ? (
-            <div className="mx-auto flex min-h-[360px] max-w-xl flex-col items-center justify-center text-center">
+            /*
+             * Says which way the link died and who can send a new one (UX audit, 2026-12-04). It was one
+             * "no longer valid" for expired, used-up and mistyped links alike, and its only exit was the
+             * dashboard — which a signed-out invitee does not have.
+             */
+            <div className="mx-auto flex min-h-[360px] max-w-xl flex-col items-center justify-center text-center" data-testid="join-invite-dead">
               <div className="rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-2 text-xs font-black uppercase tracking-[0.24em] text-red-200">
                 Invite unavailable
               </div>
-              <h1 className="mt-5 text-3xl font-black text-white">This invite is no longer valid</h1>
-              <p className="mt-3 max-w-md text-sm text-slate-300">{loadError ?? 'Invite not found or expired.'}</p>
-              <Link
-                href="/core"
-                className="mt-6 inline-flex items-center justify-center rounded-full border border-white/10 bg-white/10 px-5 py-3 text-sm font-semibold text-white transition hover:border-white/20 hover:bg-white/15"
-              >
-                Return to dashboard
-              </Link>
+              <h1 className="mt-5 text-3xl font-black text-white" data-testid="join-invite-dead-title">
+                {DEAD_LINK_TITLE[deadLink?.reason ?? 'not_found']}
+              </h1>
+              <p className="mt-3 max-w-md text-sm text-slate-300" data-testid="join-invite-dead-advice">
+                {deadLinkAdvice(deadLink ?? { reason: 'not_found', inviterName: null, leagueName: null })}
+              </p>
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                {status === 'authenticated' ? (
+                  <Link
+                    href="/core"
+                    data-testid="join-dead-leagues"
+                    className={`inline-flex min-h-[44px] items-center justify-center rounded-2xl border border-cyan-400/40 bg-cyan-400/15 px-6 py-3 text-sm font-semibold text-cyan-50 transition hover:border-cyan-300/60 hover:bg-cyan-400/20 active:bg-cyan-400/25 ${FOCUS_RING}`}
+                  >
+                    Go to my leagues
+                  </Link>
+                ) : (
+                  <>
+                    <Link
+                      href="/login"
+                      data-testid="join-dead-signin"
+                      className={`inline-flex min-h-[44px] items-center justify-center rounded-2xl border border-cyan-400/40 bg-cyan-400/15 px-6 py-3 text-sm font-semibold text-cyan-50 transition hover:border-cyan-300/60 hover:bg-cyan-400/20 active:bg-cyan-400/25 ${FOCUS_RING}`}
+                    >
+                      Sign in
+                    </Link>
+                    <Link
+                      href="/"
+                      data-testid="join-dead-home"
+                      className={`inline-flex min-h-[44px] items-center justify-center rounded-2xl border border-white/10 bg-white/10 px-6 py-3 text-sm font-semibold text-white transition hover:border-white/20 hover:bg-white/15 active:bg-white/20 ${FOCUS_RING}`}
+                    >
+                      Home
+                    </Link>
+                  </>
+                )}
+              </div>
             </div>
           ) : status === 'unauthenticated' ? (
             /*
@@ -312,7 +404,7 @@ export default function JoinLeagueInvitePage() {
               </p>
               <Link
                 href="/core"
-                className="mt-6 inline-flex items-center justify-center rounded-full border border-white/10 bg-white/10 px-5 py-3 text-sm font-semibold text-white transition hover:border-white/20 hover:bg-white/15"
+                className={`mt-6 inline-flex min-h-[44px] items-center justify-center rounded-full border border-white/10 bg-white/10 px-5 py-3 text-sm font-semibold text-white transition hover:border-white/20 hover:bg-white/15 active:bg-white/20 ${FOCUS_RING}`}
               >
                 Go to dashboard
               </Link>
@@ -343,10 +435,11 @@ export default function JoinLeagueInvitePage() {
                         setSelectedTeamId(team.id)
                         setClaimError(null)
                       }}
-                      className={`rounded-3xl border p-4 text-left transition ${
+                      aria-pressed={isSelected}
+                      className={`rounded-3xl border p-4 text-left transition active:scale-[0.99] ${FOCUS_RING} ${
                         isSelected
                           ? 'border-teal-500 bg-teal-500/10 shadow-[0_20px_60px_rgba(13,148,136,0.18)]'
-                          : 'border-white/10 bg-white/[0.03] hover:border-white/25'
+                          : 'border-white/10 bg-white/[0.03] hover:border-white/25 active:bg-white/[0.07]'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-3">
@@ -391,12 +484,17 @@ export default function JoinLeagueInvitePage() {
                     type="button"
                     onClick={() => void handleClaim()}
                     disabled={!selectedTeam || claiming}
-                    className="inline-flex min-w-[240px] items-center justify-center rounded-2xl border border-cyan-400/40 bg-cyan-400/15 px-5 py-3 text-sm font-semibold text-cyan-50 transition hover:border-cyan-300/60 hover:bg-cyan-400/20 disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-white/5 disabled:text-slate-500"
+                    data-testid="join-claim"
+                    className={`inline-flex min-h-[44px] min-w-[240px] items-center justify-center rounded-2xl border border-cyan-400/40 bg-cyan-400/15 px-5 py-3 text-sm font-semibold text-cyan-50 transition hover:border-cyan-300/60 hover:bg-cyan-400/20 active:bg-cyan-400/25 disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-white/5 disabled:text-slate-500 ${FOCUS_RING}`}
                   >
                     {claiming ? 'Claiming your team...' : `That's me - Join as ${selectedTeam?.teamName ?? 'this team'} ->`}
                   </button> : null}
                 </div>
-                {claimError ? <p className="mt-3 text-sm text-red-300">{claimError}</p> : null}
+                {claimError ? (
+                  <p className="mt-3 text-sm text-red-300" role="alert" data-testid="join-claim-error">
+                    {claimError}
+                  </p>
+                ) : null}
                 {rankBlocked ? (
                   <div className="mt-3">
                     <ClassGateNotice blocked={rankBlocked} token={token} />
