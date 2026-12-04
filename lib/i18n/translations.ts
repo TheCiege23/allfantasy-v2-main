@@ -1235,6 +1235,8 @@ export const translations: Record<string, Record<string, string>> = {
     "createLeague.g30.devyRounds.body": "Las últimas rondas del draft inicial serán solo devy: seleccionas prospectos universitarios y conservas sus derechos. Los derechos universitarios aún no tienen puntuación en temporada.",
     "createLeague.g30.devyRounds.count": "Rondas devy",
     "createLeague.g30.guillotineBestBall.label": "Alineaciones best ball",
+    "createLeague.g30.dynastyBestBall.label": "Alineaciones best ball",
+    "createLeague.g30.dynastyBestBall.body": "Nadie arma su alineación. Cada semana cada equipo suma su mejor alineación posible con los puntos de sus jugadores. Los intercambios, los drafts de novatos y el taxi funcionan como en cualquier liga dynasty. Puedes cambiarlo hasta que empiece el draft.",
     "createLeague.g30.guillotineBestBall.body": "Nadie arma su alineación. Cada semana cada equipo suma su mejor alineación posible con los puntos de sus jugadores, y la puntuación más baja queda eliminada. Puedes cambiarlo hasta que empiece el draft.",
     "join.androidApp.label": "App de AllFantasy",
     "join.androidApp.body": "Únete desde la app de AllFantasy o sigue en el sitio web. Si instalas la app, vuelve a abrir este enlace de invitación después.",

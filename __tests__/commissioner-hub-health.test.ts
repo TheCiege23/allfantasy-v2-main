@@ -330,3 +330,41 @@ describe('a native Classic Best Ball league is judged as best ball', () => {
     expect(off.metrics.leagueEngagement).toBeGreaterThan(on.metrics.leagueEngagement)
   })
 })
+
+/*
+ * Dynasty best ball (lib/dynasty/dynastyBestBall.ts) carries `settings.best_ball` like an import, but trades and
+ * claims like any dynasty league. Its lineups set themselves (no missed lineups), and an empty market still counts.
+ */
+describe('a dynasty best ball league is judged as a dynasty league that sets its own lineups', () => {
+  const dynastyLeague = (settings: Record<string, unknown>) => ({
+    id: 'dbb-1',
+    name: 'Forever Best Ball',
+    platform: 'allfantasy',
+    sport: 'NFL',
+    leagueType: 'dynasty',
+    isDynasty: true,
+    season: 2026,
+    leagueSize: 4,
+    starters: { QB: 1, RB: 1, WR: 1 },
+    settings: { current_week: 6, ...settings },
+    rosters: [1, 2, 3, 4].map((n) =>
+      roster({ id: `r${n}`, platformUserId: `o${n}`, playerData: { players: ['a', 'b'], lineup_sections: { starters: [], bench: [{ id: 'a' }, { id: 'b' }] } } })),
+  })
+
+  it('counts no missed lineups', () => {
+    const snap = buildCommissionerHealthSnapshot({ now: NOW, league: dynastyLeague({ best_ball: true, dynasty_best_ball: true }) as never })
+    expect(snap.metrics.missedLineups).toBe(0)
+  })
+
+  it('still counts a quiet trade and waiver market, where Classic Best Ball (trades and waivers off) does not', () => {
+    // Same rosters and no missed lineups on either side, so the only difference is whether the market counts.
+    const counts = { tradeActivity: 0, waiverActivity: 0 }
+    const dynastyBb = buildCommissionerHealthSnapshot({ now: NOW, league: dynastyLeague({ best_ball: true, dynasty_best_ball: true }) as never, counts })
+    const classic = buildCommissionerHealthSnapshot({
+      now: NOW, counts,
+      league: { ...dynastyLeague({}), leagueType: 'best_ball', isDynasty: false, bestBallMode: true, bbTradesEnabled: false, bbWaiversEnabled: false, bbFaEnabled: false } as never,
+    })
+    expect(dynastyBb.metrics.missedLineups).toBe(classic.metrics.missedLineups)
+    expect(dynastyBb.metrics.leagueEngagement).toBeLessThan(classic.metrics.leagueEngagement)
+  })
+})

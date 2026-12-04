@@ -120,6 +120,10 @@ function buildCanonicalPayload(state: CreateLeagueV2State): Record<string, unkno
   if (lt === 'guillotine' && state.guillotineBestBall === true) {
     conceptSetup.guillotineBestBall = true
   }
+  // Dynasty best ball (lib/dynasty/dynastyBestBall.ts): sent only when chosen, so every other dynasty body is unchanged.
+  if (lt === 'dynasty' && state.dynastyBestBall === true) {
+    conceptSetup.dynastyBestBall = true
+  }
   if (lt === 'survivor') {
     conceptSetup.survivorTribeCount = state.survivorTribeCount
     conceptSetup.commissionerParticipationMode = state.survivorCommissionerParticipationMode ?? 'participating_player'

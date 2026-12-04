@@ -1,5 +1,6 @@
 import type { UserLeague } from '@/app/dashboard/types'
 import { isBestBallLeagueRow } from '@/lib/core-app/leagueBestBall'
+import { isBestBallDynasty } from '@/lib/dynasty/dynastyBestBall'
 import { readGuillotineTrades } from '@/lib/guillotine/guillotineTradeRules'
 import { prisma } from '@/lib/prisma'
 import { isSeatPlaceholderUserId } from '@/lib/orphan-ai-manager/orphan-platform-ids'
@@ -651,8 +652,10 @@ export function buildCommissionerHealthSnapshot(
    * A native Classic Best Ball league runs with trades and waivers off unless its commissioner turned them on
    * (`bbTradesEnabled`/`bbWaiversEnabled`/`bbFaEnabled`). Zero of something a league does not allow is the rule, not
    * a dead market. Guilly + best ball is judged by the Guilly rule below; an import keeps its platform's rules.
+   * A dynasty best ball league (lib/dynasty/dynastyBestBall.ts) carries the same `settings.best_ball` flag but
+   * trades and claims like any dynasty league, so it is not Classic: no lineup misses, normal market.
    */
-  const classicBestBall = lineupsSetThemselves && !guillotine && isNativePlatform(league.platform ?? null)
+  const classicBestBall = lineupsSetThemselves && !guillotine && !isBestBallDynasty(league) && isNativePlatform(league.platform ?? null)
   const bestBallTradesOff = classicBestBall && league.bbTradesEnabled !== true
   const bestBallWaiversOff = classicBestBall && league.bbWaiversEnabled !== true && league.bbFaEnabled !== true
   const missedLineups = lineupsSetThemselves ? 0 : countMissedLineups(liveRosters, requiredStarters)
