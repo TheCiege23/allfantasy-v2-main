@@ -43,9 +43,17 @@ const heapMb = Number.parseInt(process.env.NEXT_MAX_HEAP_MB || '', 10) || 5120
 
 console.log(`[railway-next-start] starting next on ${hostname}:${port} (heap ceiling ${heapMb} MB)`)
 
+// Cap glibc's malloc arenas. By default glibc makes up to 8 arenas per core, and memory freed by
+// native code (the Prisma query engine, sharp) stays in them instead of going back to the OS. On
+// 2026-12-04 one /admin load left this process at 6,491 MB RSS with 226 MB of JS heap, and a few
+// ordinary requests later it was SIGKILLed at the 8 GB cap. 2 arenas is the usual setting for
+// this. It is read once when the process starts, so it has to be in the child's environment.
+// A value already set on the service wins.
+const childEnv = { ...process.env, MALLOC_ARENA_MAX: process.env.MALLOC_ARENA_MAX || '2' }
+
 const child = spawn(process.execPath, [`--max-old-space-size=${heapMb}`, nextBin, 'start', '-p', String(port), '-H', hostname], {
   cwd: process.cwd(),
-  env: process.env,
+  env: childEnv,
   stdio: 'inherit',
 })
 

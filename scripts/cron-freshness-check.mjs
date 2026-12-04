@@ -583,6 +583,12 @@ export const PROBES = {
   '/api/cron/music-station-health': { heartbeat: 'cron-music-station-health' },
 
   /*
+   * Writes the stored sports identity & image audit /admin reads. Heartbeat, not output: the
+   * snapshot lives in sportsDataCache, and the heartbeat row says whether the run completed.
+   */
+  '/api/cron/sports-identity-health': { heartbeat: 'cron-sports-identity-health' },
+
+  /*
    * Offseason-conditional, and the reason it is a HEARTBEAT rather than a `seasonal` output
    * probe like import-player-game-stats above: this job had NO telemetry of any kind, so out of
    * season a suppressed output probe would have left it completely unwatched for seven months --

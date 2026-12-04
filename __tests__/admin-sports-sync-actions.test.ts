@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   runSportsDataImporter: vi.fn(),
   recordProviderSync: vi.fn(),
   getSportsIdentityHealthSnapshot: vi.fn(),
+  readPersistedSportsIdentityHealthSnapshot: vi.fn(),
 }))
 
 vi.mock("@/lib/workers/rate-limit-manager", () => ({
@@ -36,6 +37,7 @@ vi.mock("@/lib/provider-sync-logger", () => ({
 
 vi.mock("@/lib/sports-reporting/SportsIdentityHealthService", () => ({
   getSportsIdentityHealthSnapshot: mocks.getSportsIdentityHealthSnapshot,
+  readPersistedSportsIdentityHealthSnapshot: mocks.readPersistedSportsIdentityHealthSnapshot,
 }))
 
 describe("admin sports sync actions", () => {
@@ -43,7 +45,7 @@ describe("admin sports sync actions", () => {
     vi.resetModules()
     vi.clearAllMocks()
     mocks.canCall.mockResolvedValue(true)
-    mocks.getSportsIdentityHealthSnapshot.mockResolvedValue({
+    mocks.readPersistedSportsIdentityHealthSnapshot.mockResolvedValue({
       summary: { identityProblems: 7, imageProblems: 11, providerMappingProblems: 3, sportsAudited: 2 },
       rows: [{ sport: "NFL" }, { sport: "MLB" }],
       imageRows: [{ sport: "NFL" }, { sport: "MLB" }],
@@ -61,7 +63,7 @@ describe("admin sports sync actions", () => {
       expect.arrayContaining(["identity_health", "image_audit", "fantasy_value_snapshots"])
     )
     expect(mocks.runScheduleImporter).not.toHaveBeenCalled()
-    expect(mocks.getSportsIdentityHealthSnapshot).not.toHaveBeenCalled()
+    expect(mocks.readPersistedSportsIdentityHealthSnapshot).not.toHaveBeenCalled()
   })
 
   it("runs image audit from cached metadata without provider importers", async () => {
@@ -75,7 +77,9 @@ describe("admin sports sync actions", () => {
       imported: 0,
       warning: expect.stringMatching(/External image URLs were not probed/i),
     })
-    expect(mocks.getSportsIdentityHealthSnapshot).toHaveBeenCalledTimes(1)
+    expect(mocks.readPersistedSportsIdentityHealthSnapshot).toHaveBeenCalledTimes(1)
+    // The audit itself must never run on the web server: it SIGKILLed the site (2026-12-04).
+    expect(mocks.getSportsIdentityHealthSnapshot).not.toHaveBeenCalled()
     expect(mocks.runScheduleImporter).not.toHaveBeenCalled()
     expect(mocks.runInjuryImporter).not.toHaveBeenCalled()
     expect(mocks.runNewsImporter).not.toHaveBeenCalled()

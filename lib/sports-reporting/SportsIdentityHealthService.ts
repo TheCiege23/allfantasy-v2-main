@@ -1181,6 +1181,51 @@ export async function getSportsIdentityHealthSnapshot(
   return value
 }
 
+/*
+ * 🛑 THE WEB SERVER MUST NOT RUN THIS AUDIT TO RENDER /admin. Even run one slice at a time
+ * (#4557) it pages hundreds of thousands of rows through the Prisma engine, and that native
+ * memory is not handed back: on 2026-12-04 one /admin load left the web process at 6,491 MB
+ * RSS with only 226 MB of JS heap, and the next few ordinary page loads SIGKILLed it (8 GB cap),
+ * 502ing the whole site. So the audit runs on the WORKER (`/api/cron/sports-identity-health`),
+ * the result is stored here, and /admin reads the stored copy.
+ */
+export const PERSISTED_SNAPSHOT_KEY = "admin:sports-identity-health:snapshot:v1"
+/** Kept well past the 6-hour refresh, so a few missed runs show an old snapshot rather than none. */
+const PERSISTED_SNAPSHOT_TTL_MS = 14 * 24 * 60 * 60_000
+
+/** Runs the audit and stores it for /admin. Call from the worker (cron) only. */
+export async function computeAndPersistSportsIdentityHealthSnapshot(): Promise<SportsIdentityHealthSnapshot> {
+  const snapshot = await getSportsIdentityHealthSnapshot({ fresh: true })
+  const expiresAt = new Date(Date.now() + PERSISTED_SNAPSHOT_TTL_MS)
+  const data = JSON.parse(JSON.stringify(snapshot))
+  await prisma.sportsDataCache.upsert({
+    where: { cacheKey: PERSISTED_SNAPSHOT_KEY },
+    create: { cacheKey: PERSISTED_SNAPSHOT_KEY, data, expiresAt },
+    update: { data, expiresAt },
+  })
+  return snapshot
+}
+
+/** A snapshot with no rows, for when no stored audit exists yet. `generatedAt` is "" so the page can say so. */
+export function emptySportsIdentityHealthSnapshot(): SportsIdentityHealthSnapshot {
+  return { ...buildSportsIdentityHealthSnapshot({ rows: [] }), generatedAt: "" }
+}
+
+/**
+ * What /admin shows: the audit the worker last stored. One small row read; never runs the audit.
+ * Returns an empty snapshot (generatedAt "") when nothing is stored or the read fails.
+ */
+export async function readPersistedSportsIdentityHealthSnapshot(): Promise<SportsIdentityHealthSnapshot> {
+  try {
+    const row = await prisma.sportsDataCache.findUnique({ where: { cacheKey: PERSISTED_SNAPSHOT_KEY } })
+    const data = row?.data as SportsIdentityHealthSnapshot | null | undefined
+    if (data && typeof data === "object" && data.summary && Array.isArray(data.rows)) return data
+  } catch {
+    // Fall through: an unreadable cache must not take /admin down with it.
+  }
+  return emptySportsIdentityHealthSnapshot()
+}
+
 /** Test seam. */
 export function resetSportsIdentityHealthSnapshotCache() {
   snapshotCache = null
