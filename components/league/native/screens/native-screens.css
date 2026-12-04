@@ -136,6 +136,8 @@
 .nls-mrow .nls-pts { font: 600 21px var(--nl-mono); font-variant-numeric: tabular-nums; }
 .nls-mrow .nls-pts[data-side=left] { text-align: right; }
 .nls-mrow .nls-pos { justify-self: center; }
+/* One team's rows (a season-total best ball week, 2026-12-04): position, player, points. */
+.nls-mrow[data-solo=true] { grid-template-columns: 56px minmax(0, 1fr) 88px; }
 .nls-mrow .nls-pts { display: flex; flex-direction: column; gap: 2px; }
 .nls-mrow .nls-pts[data-side=left] { align-items: flex-end; }
 .nls-mrow .nls-pts small { color: var(--muted); font: 500 11px/1 var(--nl-mono); }
@@ -926,3 +928,4 @@ details[open] > .nls-fold-summary::after { content: 'Hide ▴'; }
 @media (pointer: coarse) {
   .nls-btn, .nls-btn[data-size=sm], .nls-lrow .nls-btn[data-size=sm], .nls-table-players td[data-action] .nls-btn { min-height: 44px; }
 }
+@media (max-width: 767px) { .nls-mrow[data-solo=true] { grid-template-columns: 44px minmax(0, 1fr) 64px; gap: 8px; } }

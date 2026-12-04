@@ -17,7 +17,7 @@ import type { HarnessApiRoute } from '../harnessApi'
 import { BEST_BALL_WAR_ROOM_API } from './warRoomFixtures'
 
 export const BEST_BALL_LEAGUE_ID = 'e2e-bestball'
-export const BEST_BALL_SCREENS = ['lineup', 'roster', 'contest', 'history', 'war_room'] as const
+export const BEST_BALL_SCREENS = ['lineup', 'roster', 'contest', 'history', 'war_room', 'matchup'] as const
 export type BestBallHarnessScreen = (typeof BEST_BALL_SCREENS)[number]
 
 type Starter = { playerId: string; name: string; position: string; positionNow?: string; team: string | null; points: number; slot: string | null }
@@ -189,9 +189,73 @@ function tabBody(week: number): BestBallTabResponse {
 
 const TAB_PATH = `/api/leagues/${BEST_BALL_LEAGUE_ID}/bestball`
 
+/*
+ * The Matchup tab (best ball audit item B, 2026-12-04): week 10 from the same lineups. This is a season-total
+ * league, so the schedule's pairing (team 1 v 2, 3 v 4 …) decides nothing; the tab shows the viewer's points and
+ * where they rank. Three reads: matchup-center (the viewer's side and the paired one), scoring/matchups (every
+ * game, so every team's week points) and scoring/standings (season points).
+ */
+const MATCHUP_WEEK = 10
+function matchupSide(i: number) {
+  const card = lineupFor(i, MATCHUP_WEEK)
+  return {
+    rosterId: card.rosterId,
+    teamName: card.teamName,
+    avatarUrl: null,
+    record: { wins: 0, losses: 0, ties: 0 },
+    winPct: 0,
+    totalPoints: card.totalPoints,
+    projectedTotal: card.totalPoints,
+    projectedTotalIncludesFallback: false,
+    remainingStarters: 0,
+    starters: card.starters.map((st) => ({
+      playerId: st.playerId, name: st.name, position: st.slot === 'FLEX' ? 'FLEX' : st.position, team: st.team, opponent: null, headshotUrl: null,
+      currentPoints: st.points, projectedPoints: st.points, hasRealProjection: true, injuryStatus: null, newsBlurb: null, weatherSummary: null,
+      gameStatus: 'final', gameLabel: 'Final', aiInsight: null,
+    })),
+    bench: {
+      players: card.bench.map((b) => ({ playerId: b.playerId, name: b.name, position: b.position, team: b.team, points: b.points })),
+      total: card.bench.reduce((sum, b) => sum + (b.points ?? 0), 0),
+    },
+  }
+}
+const MATCHUP_API: HarnessApiRoute[] = [
+  {
+    path: `/api/leagues/${BEST_BALL_LEAGUE_ID}/matchup-center`,
+    body: {
+      payload: {
+        leagueId: BEST_BALL_LEAGUE_ID, season: 2026, week: MATCHUP_WEEK, sport: 'NFL', matchupStatus: 'final', conceptOverlay: null,
+        left: matchupSide(0), right: matchupSide(1), winProbabilityLeft: 0.44,
+        insights: { matchupEdge: '', startSit: '', weather: '', injuryNews: '', swingPlayers: [], riskLevel: 'low', floorVsCeiling: '' },
+        partialData: false, refreshIntervalMs: 0,
+        native: { scoreUnit: 'points', playerPointsAvailable: true, gameLabel: null, bye: false, otherGames: [], gameNumber: 1, gameCount: 1 },
+      },
+    },
+  },
+  {
+    path: `/api/leagues/${BEST_BALL_LEAGUE_ID}/scoring/matchups`,
+    body: {
+      season: 2026,
+      week: MATCHUP_WEEK,
+      matchups: [],
+      games: Array.from({ length: TEAMS.length / 2 }, (_, g) => {
+        const home = lineupFor(g * 2, MATCHUP_WEEK)
+        const away = lineupFor(g * 2 + 1, MATCHUP_WEEK)
+        return {
+          id: `e2e-bb-g${g + 1}`, kind: 'regular', label: null, status: 'final', mine: g === 0,
+          home: { rosterId: home.rosterId, teamName: home.teamName, totalPoints: home.totalPoints },
+          away: { rosterId: away.rosterId, teamName: away.teamName, totalPoints: away.totalPoints },
+        }
+      }),
+    },
+  },
+  { path: `/api/leagues/${BEST_BALL_LEAGUE_ID}/scoring/standings`, body: { standings: tabBody(MATCHUP_WEEK).standings, cumulative: true } },
+]
+
 export const BEST_BALL_API: HarnessApiRoute[] = [
   ...Array.from({ length: 10 }, (_, k) => ({ path: TAB_PATH, query: { week: String(k + 1) }, body: tabBody(k + 1) })),
   // The first, week-less read: the server opens on the latest scored week.
   { path: TAB_PATH, body: tabBody(10) },
   ...BEST_BALL_WAR_ROOM_API,
+  ...MATCHUP_API,
 ]
