@@ -159,7 +159,11 @@ export function LandingV4({
    * The hero's "Get alerts for my leagues": a stranger signs up tagged `from=alerts` (the signup page
    * matches its headline to it) and lands on the player finder, where their leagues appear.
    */
-  const alertsSignupHref = '/signup?from=alerts&next=%2Fcore%2Fplayers'
+  /*
+   * `callbackUrl`, not `next`: AuthV4 reads only `callbackUrl`, so `next=` sent every new account to /core
+   * instead of the player finder this link promises (UX audit, 2026-12-04).
+   */
+  const alertsSignupHref = '/signup?from=alerts&callbackUrl=%2Fcore%2Fplayers'
   const heroCta = signedIn
     ? { href: '/core/players', label: c.hero.check.gateCtaSignedIn }
     : { href: alertsSignupHref, label: c.hero.ctaPrimary }

@@ -55,17 +55,26 @@ describe('signed-out league invite', () => {
     await waitFor(() => expect(signIn).toHaveBeenCalledWith('google', { callbackUrl: '/join/tok123' }))
   })
 
-  it('the social buttons are hidden inside the iOS app; the email link is not', () => {
+  it('the social buttons are hidden inside the iOS app; there, email is the filled button', () => {
     render(<InviteJoinWelcome {...base} openTeams={1} inviterName="Mike" />)
     expect(screen.getByRole('button', { name: 'Join with Google' }).closest('[data-hide-in-ios-app]')).not.toBeNull()
-    expect(screen.getByTestId('invite-use-email').closest('[data-hide-in-ios-app]')).toBeNull()
+    // On the website the providers lead and email is a text link; in the app (no providers) the CSS
+    // swaps them, so "Use email instead" never sits under buttons nobody can see.
+    expect(screen.getByTestId('invite-use-email').closest('[data-hide-in-ios-app]')).not.toBeNull()
+    const primary = screen.getByTestId('invite-email-primary')
+    expect(primary.hasAttribute('data-only-in-ios-app')).toBe(true)
+    expect(primary.closest('[data-hide-in-ios-app]')).toBeNull()
   })
 
   it('only working providers show; with none, email and sign-in remain', () => {
     providers.on = []
     render(<InviteJoinWelcome {...base} openTeams={1} inviterName="Mike" />)
     expect(screen.queryByRole('button', { name: /Join with/ })).toBeNull()
-    expect(screen.getByTestId('invite-use-email').getAttribute('href')).toBe('/signup?callbackUrl=%2Fjoin%2Ftok123')
+    // With no provider, email IS the way in: the filled button everywhere, and no "instead" link.
+    const primary = screen.getByTestId('invite-email-primary')
+    expect(primary.getAttribute('href')).toBe('/signup?callbackUrl=%2Fjoin%2Ftok123')
+    expect(primary.hasAttribute('data-only-in-ios-app')).toBe(false)
+    expect(screen.queryByTestId('invite-use-email')).toBeNull()
     expect(screen.getByTestId('invite-sign-in').getAttribute('href')).toBe('/login?callbackUrl=%2Fjoin%2Ftok123')
   })
 

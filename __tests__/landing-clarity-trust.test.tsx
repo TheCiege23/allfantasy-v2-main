@@ -96,7 +96,7 @@ describe('the hero: one question, answered before signup', () => {
 
   it('the hero link signs a stranger up tagged for alerts, and takes a member to the player finder', () => {
     const out = page('en').doc.querySelector('[data-testid="landing-hero-primary"]')
-    expect(out?.getAttribute('href')).toBe('/signup?from=alerts&next=%2Fcore%2Fplayers')
+    expect(out?.getAttribute('href')).toBe('/signup?from=alerts&callbackUrl=%2Fcore%2Fplayers')
     const inDoc = new DOMParser().parseFromString(renderToStaticMarkup(<LandingV4 lang="en" signedIn launch={null} />), 'text/html')
     expect(inDoc.querySelector('[data-testid="landing-hero-primary"]')?.getAttribute('href')).toBe('/core/players')
   })
@@ -108,7 +108,7 @@ describe('the hero: one question, answered before signup', () => {
     expect(form?.getAttribute('action')).toBe('/signup')
     expect(form?.getAttribute('method')).toBe('get')
     const fields = Object.fromEntries([...(form?.querySelectorAll('input[type="hidden"]') ?? [])].map((i) => [i.getAttribute('name'), i.getAttribute('value')]))
-    expect(fields).toEqual({ from: 'alerts', next: '/core/players' })
+    expect(fields).toEqual({ from: 'alerts', callbackUrl: '/core/players' })
   })
 
   it.each(LANDING_LANGS)('%s: the alert card is labelled an example and renders settled (OUT, every league)', (lang) => {

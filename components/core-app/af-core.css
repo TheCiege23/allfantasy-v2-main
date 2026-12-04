@@ -630,6 +630,31 @@ html[data-mode='af'] .af-core {
   border-color: var(--line2);
 }
 
+/*
+ * Hover and press (UX audit, 2026-12-04). `.af-btn` had neither, so a tap gave no sign it landed. Hover
+ * only where there is a pointer that hovers — on a phone a sticky hover would outlive the tap. The press
+ * is a brightness step, not a transform, so it never fights a button's own positioning. Disabled
+ * buttons do neither: the rule above already says they do nothing.
+ */
+@media (hover: hover) {
+  .af-core .af-btn:hover:not(:disabled) {
+    filter: brightness(1.08);
+  }
+  .af-core .af-btn--ghost:hover:not(:disabled) {
+    filter: none;
+    background: var(--chip);
+    color: var(--text);
+  }
+}
+.af-core .af-btn:active:not(:disabled) {
+  filter: brightness(0.9);
+}
+.af-core .af-btn--ghost:active:not(:disabled) {
+  filter: none;
+  background: var(--line2);
+  color: var(--text);
+}
+
 /* Platform marks. `data-platform` drives both, so a league tile never has to
    hardcode a colour. */
 .af-core .af-platform[data-platform='sleeper'] {
