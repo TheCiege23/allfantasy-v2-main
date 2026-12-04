@@ -6,6 +6,7 @@ import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useMessages } from '@/components/i18n/useMessages'
 import { homeGlanceMessages } from '@/lib/core-app/messages/homeGlance'
 import { formatLabelText } from '@/lib/core-app/dashboard3aCopy'
+import { platformLabel } from '@/lib/core-app/platformLinks'
 import { LeagueMark } from '@/components/core-app/LeagueMark'
 import { CommissionerBadge } from '@/components/core-app/CommissionerBadge'
 import type { GlanceGroup, GlanceReason, GlanceRow, HomeGlance as HomeGlanceData } from '@/lib/core-app/homeGlance'
@@ -46,7 +47,8 @@ export function HomeGlance({
         {sub ? <p className="af-hgl-sub">{sub}</p> : null}
         {primary ? (
           <Link href={primary.href} className="af-hgl-primary" data-testid="home-glance-primary">
-            {primary.kind === 'lineup' ? m.fixLineupIn(primary.leagueName) : m.goToDraftIn(primary.leagueName)}
+            {/* At most two lines, however long the league's name — the button never takes over a small screen. */}
+            <span>{primary.kind === 'lineup' ? m.fixLineupIn(primary.leagueName) : m.goToDraftIn(primary.leagueName)}</span>
           </Link>
         ) : leagueCount === 0 ? (
           <Link href="/import" className="af-hgl-primary" data-testid="home-glance-primary">
@@ -118,7 +120,8 @@ function GlanceRowView({ row }: { row: GlanceRow }) {
   const name = row.island ? m.exileIsland : row.name
   const meta = [
     row.sport,
-    row.platform === 'manual' ? 'AllFantasy' : row.platform,
+    // "Sleeper", "ESPN", "AllFantasy" — never the raw key.
+    platformLabel(row.platform),
     row.formatLabel ? formatLabelText(row.formatLabel, language) : null,
   ]
     .filter(Boolean)
@@ -132,7 +135,8 @@ function GlanceRowView({ row }: { row: GlanceRow }) {
       </span>
       <span className="af-hgl-body">
         <b>
-          {name}
+          {/* The name gives way, never the badge: a long name ends in "…" and the C stays on screen. */}
+          <span className="af-hgl-name">{name}</span>
           {row.isCommissioner ? <CommissionerBadge /> : null}
         </b>
         {meta ? <em>{meta}</em> : null}

@@ -99,6 +99,8 @@ describe('HomeGlance — what the top of the home says', () => {
     expect(screen.getByTestId('home-glance-needs').textContent).toContain('Drafting now')
     expect(screen.getByTestId('home-glance-set').textContent).toContain('61.2–55.0')
     expect(screen.getByTestId('home-glance-set').textContent).toContain('vs Vault Tech')
+    // The platform by its name, never its key.
+    expect(screen.getByTestId('home-glance-needs').textContent).toContain('NFL · Sleeper')
     expect(screen.getByRole('link', { name: 'Create or import' }).getAttribute('href')).toBe('/import')
   })
 

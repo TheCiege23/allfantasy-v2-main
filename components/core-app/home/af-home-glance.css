@@ -52,6 +52,12 @@
   text-decoration: none;
   overflow-wrap: anywhere;
 }
+.af-hgl-primary > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
 .af-hgl-primary:hover { filter: brightness(1.06); }
 .af-hgl-primary:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
 @media (min-width: 721px) {
@@ -75,6 +81,12 @@
 }
 .af-hgl-block-head h2 span { margin-left: 4px; color: var(--muted); font-weight: 600; }
 .af-hgl-block-link {
+  /* A 44px tap target that still sits on the heading's line. */
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: -12px -4px;
+  padding: 0 4px;
   color: var(--accent);
   font-size: 14px;
   font-weight: 700;
@@ -139,10 +151,9 @@
   min-width: 0;
   font-size: 15.5px;
   font-weight: 700;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
+.af-hgl-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.af-hgl-body b > :not(.af-hgl-name) { flex: none; }
 .af-hgl-body em {
   color: var(--muted);
   font-size: 13px;
@@ -170,6 +181,16 @@
 .af-hgl-score[data-winning='true'] strong { color: var(--good); }
 .af-hgl-score small { max-width: 140px; color: var(--muted); font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .af-hgl-arrow { flex: none; color: var(--muted); font-size: 22px; line-height: 1; }
+/*
+ * Narrow screens — a folded Galaxy Fold's cover (280-344px), an older small phone. Beside the name the
+ * score squeezed it to one letter, so the score takes its own line under the name instead.
+ */
+@media (max-width: 374px) {
+  .af-hgl-row { flex-wrap: wrap; gap: 4px 10px; padding: 12px; }
+  .af-hgl-mark { width: 38px; height: 38px; border-radius: 10px; font-size: 15px; }
+  .af-hgl-score { flex-basis: 100%; justify-items: start; padding-left: 48px; text-align: left; }
+  .af-hgl-score small { max-width: 100%; }
+}
 
 /* ── The one upgrade card ──────────────────────────────────────────────── */
 .af-hgl-ask {
