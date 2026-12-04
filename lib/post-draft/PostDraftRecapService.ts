@@ -6,6 +6,7 @@
 import { sportDisplayName } from '@/lib/league-settings-hub/sportProfile'
 import { buildPostDraftSummary } from './PostDraftAutomationService'
 import { getDraftResults } from '@/lib/post-draft-manager-ranking'
+import { bestBallRecapForLeague } from './bestBallRecapLoader'
 import type { PostDraftRecapSections, TeamGradeExplanationEntry } from './types'
 
 function ordinal(n: number): string {
@@ -91,7 +92,18 @@ export async function buildDeterministicPostDraftRecap(
 ): Promise<DeterministicPostDraftRecapPayload | null> {
   const summary = await buildPostDraftSummary(leagueId)
   if (!summary) return null
-  const draftResults = await getDraftResults(leagueId).catch(() => null)
+  // Best ball notes (audit item H): read beside the grades; null for every other league, and on any failure.
+  const [draftResults, bestBallRecap] = await Promise.all([
+    getDraftResults(leagueId).catch(() => null),
+    bestBallRecapForLeague(
+      leagueId,
+      summary.teamResults.map((t) => ({
+        rosterId: t.rosterId,
+        displayName: t.displayName,
+        picks: t.picks.map((p) => ({ playerName: p.playerName, position: p.position, team: p.team })),
+      })),
+    ),
+  ])
   const gradeExplanations = buildTeamGradeExplanations(leagueId, draftResults)
 
   const bestPick = draftResults?.bestPickOfDraft
@@ -150,6 +162,7 @@ export async function buildDeterministicPostDraftRecap(
       bestWorstValueExplanation,
       chimmyDraftDebrief,
       teamGradeExplanations: gradeExplanations,
+      ...(bestBallRecap ? { bestBallRecap } : {}),
     },
   }
 }

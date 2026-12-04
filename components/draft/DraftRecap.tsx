@@ -1,6 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { BestBallRecapCard } from '@/components/app/draft-room/BestBallRecapCard'
+import type { BestBallDraftRecap } from '@/lib/post-draft/bestBallRecap'
 
 type RecapPayload = {
   recap: string
@@ -46,9 +48,11 @@ export function DraftRecap({ draftId }: { draftId: string }) {
           {recap?.recap ?? recap?.deterministicRecap ?? 'Draft recap unavailable.'}
         </p>
       </div>
+      {/* Best ball leagues (audit item H): its own card, never the raw object in the grid below. */}
+      <BestBallRecapCard recap={recap?.sections?.bestBallRecap as BestBallDraftRecap | null | undefined} />
       {recap?.sections ? (
         <div className="grid gap-4 lg:grid-cols-2">
-          {Object.entries(recap.sections).slice(0, 6).map(([key, value]) => (
+          {Object.entries(recap.sections).filter(([key]) => key !== 'bestBallRecap').slice(0, 6).map(([key, value]) => (
             <div key={key} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-white/45">{key}</p>
               <p className="mt-2 text-sm text-white/75">
