@@ -12,7 +12,7 @@ export function BestBallDraftNotesBlock({ notes }: { notes: BestBallDraftNotes |
   if (!notes || (!notes.short && !notes.urgent)) return null
   return (
     <div data-testid="best-ball-draft-notes" className="space-y-1 rounded-lg border border-cyan-400/25 bg-cyan-500/[0.06] px-2 py-1.5">
-      <p className="text-[10px] font-semibold uppercase tracking-wider text-cyan-400">Best ball depth</p>
+      <p className="text-[11px] font-semibold uppercase tracking-wider text-cyan-400">Best ball depth</p>
       {notes.urgent && (
         <p role="alert" data-testid="best-ball-draft-urgent" className="flex items-start gap-1 text-[11px] text-amber-300">
           <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
