@@ -4,6 +4,7 @@ import { getPostHogClient } from '@/lib/posthog-server'
 import { prisma } from "@/lib/prisma"
 import { isUndeliverableEmailDomain } from "@/lib/email/undeliverableDomains"
 import { notifyOwnerOfNewSignup } from "@/lib/notifications/notifyOwnerOfNewSignup"
+import { appSourceFrom, APP_SOURCE_COOKIE } from "@/lib/notifications/appSource"
 import { getPlatformEvents, EVENT } from "@/lib/events"
 import { Prisma, VerificationMethod } from "@prisma/client"
 import bcrypt from "bcryptjs"
@@ -663,6 +664,10 @@ export async function POST(req: Request) {
       method: method === "PHONE" ? "phone" : "email",
       userId: user.id,
       username: user.username,
+      source: appSourceFrom({
+        userAgent: req.headers.get("user-agent"),
+        appCookie: cookieStore.get(APP_SOURCE_COOKIE)?.value,
+      }),
     })
 
     // Commissioner Partner Codes (lib/partner-codes): a signup that came through /with/CODE is tied
