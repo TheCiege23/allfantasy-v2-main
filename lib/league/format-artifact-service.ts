@@ -172,7 +172,13 @@ export async function generateDraftRecapArtifact(leagueId: string) {
     draftSessionId: session?.id ?? null,
     title: `${recap.leagueName ?? 'League'} draft recap`,
     // The draft's shape, then its best value and biggest reach — the part a league talks about (2026-11-29).
-    summary: [recap.sections.leagueNarrativeRecap, (recap.sections as { bestWorstValueExplanation?: string }).bestWorstValueExplanation]
+    // A best ball league's line (stacks, depth, bye pile-ups) goes in too, so the Draft tab, the League page and the
+    // league chat all carry it (audit item H).
+    summary: [
+      recap.sections.leagueNarrativeRecap,
+      recap.sections.bestBallRecap?.headline,
+      (recap.sections as { bestWorstValueExplanation?: string }).bestWorstValueExplanation,
+    ]
       .filter(Boolean)
       .join(' '),
     sections: recap.sections,

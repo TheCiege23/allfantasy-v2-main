@@ -44,7 +44,7 @@
 }
 .af-scope-kicker {
   color: var(--muted);
-  font: 700 11px/1 'JetBrains Mono', monospace;
+  font: 700 12px/1 'JetBrains Mono', monospace;
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
@@ -54,7 +54,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.af-scope-caret { color: var(--muted); font-size: 11px; }
+.af-scope-caret { color: var(--muted); font-size: 12px; }
 
 .af-scope-scrim {
   position: fixed;

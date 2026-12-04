@@ -3,6 +3,7 @@
 import { useState, useCallback, useEffect, useMemo } from 'react'
 import Link from 'next/link'
 import { DraftPlayerFace } from './DraftPlayerFace'
+import { BestBallRecapCard } from './BestBallRecapCard'
 import {
   LayoutGrid,
   Users,
@@ -873,6 +874,7 @@ export function PostDraftView({
                 <p className="mt-1.5 text-sm text-cyan-100">{activeRecapSections.chimmyDraftDebrief}</p>
               </div>
             </div>
+            <BestBallRecapCard recap={activeRecapSections.bestBallRecap} currentUserRosterId={currentUserRosterId} />
             <div data-testid="post-draft-recap-card-team-grades" className="rounded-2xl border border-white/10 bg-gradient-to-br from-[#0a1228]/80 to-[#070d1c]/90 p-4">
               <div className="mb-3 flex items-baseline justify-between">
                 <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-white/55">Team Grades</p>

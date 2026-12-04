@@ -59,6 +59,8 @@ type LeagueFixture = {
   noTeam?: boolean
   /** The team is claimed but no roster row of theirs has been synced. */
   noRoster?: boolean
+  /** When the roster row was last written (Roster.updatedAt). */
+  updatedAt?: string
 }
 
 function wire(leagues: LeagueFixture[]) {
@@ -86,7 +88,7 @@ function wire(leagues: LeagueFixture[]) {
   mockRosterFindMany.mockImplementation(async ({ where }: { where: { leagueId: { in: string[] } } }) =>
     leagues
       .filter((l) => !l.noRoster && where.leagueId.in.includes(l.id))
-      .map((l) => ({ id: `r-${l.id}`, leagueId: l.id, platformUserId: `pu-${l.id}`, playerData: { starters: l.starters, players: l.starters, ...(l.playerData ?? {}) } })),
+      .map((l) => ({ id: `r-${l.id}`, leagueId: l.id, platformUserId: `pu-${l.id}`, playerData: { starters: l.starters, players: l.starters, ...(l.playerData ?? {}) }, updatedAt: l.updatedAt ? new Date(l.updatedAt) : null })),
   )
   mockSportsPlayerFindMany.mockImplementation(async ({ where }: { where: { sleeperId: { in: string[] } } }) =>
     where.sleeperId.in.map((id) => ({ sleeperId: id, sport: 'NFL', externalId: `x-${id}`, source: 'rolling_insights', name: `Player ${id}`, position: 'WR', team: 'NYG', imageUrl: null })),
@@ -323,5 +325,37 @@ describe('loadGameDayTriage — every league not read is named, with why', () =>
     if (!none.available) throw new Error(none.reason)
     expect(none.data.leaguesRead).toBe(0)
     expect(none.data.skipped!.map((s) => s.reason)).toEqual(['season_over', 'pre_season'])
+  })
+})
+
+/*
+ * 2026-12-04, from a push notification: seven AF-hosted leagues were listed under "Not synced in over
+ * 3 days" beside Sleeper leagues synced minutes earlier. A hosted league's roster row IS its lineup, so
+ * its updatedAt is the last edit, not a sync — it has no age to report.
+ */
+describe('loadGameDayTriage — lineup ages', () => {
+  const FOUR_DAYS_AGO = '2026-09-23T15:40:00.000Z'
+  const MINUTES_AGO = '2026-09-27T15:30:00.000Z'
+
+  it('gives an imported league its roster age, stale or not (control)', async () => {
+    wire([
+      { id: 'S1', name: 'Fresh Sleeper', platform: 'sleeper', starters: ['1'], updatedAt: MINUTES_AGO },
+      { id: 'S2', name: 'Old Sleeper', platform: 'sleeper', starters: ['2'], updatedAt: FOUR_DAYS_AGO },
+    ])
+    const out = await loadGameDayTriage(USER, ['S1', 'S2'], NOW)
+    if (!out.available) throw new Error(out.reason)
+    expect(out.data.rosterAges!.map((a) => a.leagueId).sort()).toEqual(['S1', 'S2'])
+  })
+
+  it('gives a league hosted on AllFantasy no age, however long since its lineup changed', async () => {
+    wire([
+      { id: 'S1', name: 'Fresh Sleeper', platform: 'sleeper', starters: ['1'], updatedAt: MINUTES_AGO },
+      { id: 'M1', name: 'Hosted', platform: 'manual', starters: ['2'], updatedAt: FOUR_DAYS_AGO },
+    ])
+    const out = await loadGameDayTriage(USER, ['S1', 'M1'], NOW)
+    if (!out.available) throw new Error(out.reason)
+    expect(out.data.leaguesRead).toBe(2)
+    expect(out.data.rosterAges!.map((a) => a.leagueId)).toEqual(['S1'])
+    expect(out.data.rostersAsOf).toBe(MINUTES_AGO)
   })
 })

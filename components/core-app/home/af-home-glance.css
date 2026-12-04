@@ -21,7 +21,7 @@
   font-size: 12px;
   font-weight: 700;
 }
-.af-hgl-streak span { color: var(--warn); font-size: 11px; }
+.af-hgl-streak span { color: var(--warn); font-size: 12px; }
 .af-hgl-title {
   margin: 0 0 4px;
   color: var(--text);
