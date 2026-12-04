@@ -9,7 +9,8 @@ import { cleanup, render, screen } from '@testing-library/react'
 
 vi.mock('server-only', () => ({}))
 
-import { entrySourceLabel, formatDelta, formatRate, summarizeGrowth, type GrowthEvent } from '@/lib/admin-dashboard/growthRevenue'
+import { deviceKeyOf, entrySourceLabel, formatDelta, formatRate, summarizeByDevice, summarizeGrowth, type GrowthEvent } from '@/lib/admin-dashboard/growthRevenue'
+import { classifyDevice } from '@/lib/observability/requestContext'
 
 const NAMES = {
   landing: 'landing', signup: 'signup', emailVerified: 'verified', importStarted: 'import_started',
@@ -90,18 +91,69 @@ describe('counting the path', () => {
   })
 })
 
+const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'
+const ANDROID_TAB = 'Mozilla/5.0 (Linux; Android 14; SM-X710) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
+const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
+
+describe('the path by device', () => {
+  const classify = (ua: string | null | undefined) => deviceKeyOf(classifyDevice(ua))
+  const withUa = (ev: GrowthEvent, userAgent: string | null = null) => ({ ...ev, userAgent })
+  const split = summarizeByDevice(
+    [
+      withUa(e('signup', 'a', 1), IPHONE), // its own user agent
+      withUa(e('signup', 'b', 1, null, 'sB')), // its visit's
+      withUa(e('signup', 'c', 1)), // the person's latest page view
+      withUa(e('signup', 'd', 1)), // nothing known
+      withUa(e('paid', 'a', 0.5), 'Stripe/1.0 (+https://stripe.com/docs/webhooks)'), // a webhook: falls back
+      withUa(e('signup', 'a', 1.5), MAC), // a's EARLIER sign-up decides, not this one... see below
+      withUa(e('signup', 'z', 10), IPHONE), // outside the window
+    ],
+    NAMES,
+    WINDOW,
+    {
+      visits: [{ sessionId: 's1', userAgent: IPHONE }, { sessionId: 's1', userAgent: IPHONE }, { sessionId: 's2', userAgent: ANDROID_TAB }, { sessionId: 's3', userAgent: MAC }, { sessionId: 's4', userAgent: 'Googlebot/2.1' }],
+      sessionUserAgent: new Map([['sB', ANDROID_TAB]]),
+      latestUserAgent: new Map([['c', MAC], ['a', IPHONE]]),
+      classify,
+    },
+  )
+  const col = (d: string) => split.funnels.find((f) => f.device === d)!.stages
+
+  it('counts visits by session, and a bot is not a device', () => {
+    expect([col('phone')[0]!.count, col('tablet')[0]!.count, col('pc')[0]!.count, col('unknown')[0]!.count]).toEqual([1, 1, 1, 1])
+  })
+
+  it('names each person\'s device from the step, then the visit, then their latest page view', () => {
+    // a's earliest sign-up in the window (1.5 days ago, on the Mac) is the one counted.
+    expect(col('pc')[1]!.count).toBe(2) // a (Mac sign-up) and c (latest page view)
+    expect(col('tablet')[1]!.count).toBe(1) // b, from its visit
+    expect(col('unknown')[1]!.count).toBe(1) // d
+    expect(col('phone')[4]!.count).toBe(1) // a paid by webhook: their latest page view was the iPhone
+    expect(split.resolvedBy).toEqual({ own: 1, visit: 1, latest: 2, none: 1 })
+  })
+
+  it('each step is a share of the step before on that device', () => {
+    expect(col('tablet')[1]!.fromPrevious).toBe(1)
+    expect(col('phone')[1]!.fromPrevious).toBe(0)
+    expect(col('phone')[0]!.fromPrevious).toBeNull()
+  })
+})
+
 describe('the report', () => {
   beforeEach(() => {
     vi.resetModules()
     vi.doMock('@/lib/prisma', () => ({ prisma: {} }))
   })
 
-  function fakeDb(over: Partial<Record<'events' | 'visitors' | 'subs' | 'retention', () => Promise<unknown>>> = {}) {
+  function fakeDb(over: Partial<Record<'events' | 'visitors' | 'subs' | 'retention' | 'visits' | 'latest', () => Promise<unknown>>> = {}) {
     return {
       analyticsEvent: {
-        findMany: vi.fn(async (args: { where: { event: { in: string[] } } }) => {
+        findMany: vi.fn(async (args: { where: { event?: { in: string[] }; userId?: unknown } }) => {
+          // The device split reads visits and each person's latest browser user agent through the same table.
+          if (args.where.userId) return over.latest ? over.latest() : []
+          if (args.where.event?.in.includes('acquisition.landing_viewed')) return over.visits ? over.visits() : []
           // The retention loader reads its own events through the same table.
-          if (args.where.event.in.includes('monetization.payment_failed')) return over.retention ? over.retention() : []
+          if (args.where.event!.in.includes('monetization.payment_failed')) return over.retention ? over.retention() : []
           return over.events ? over.events() : []
         }),
       },
@@ -118,6 +170,36 @@ describe('the report', () => {
     expect(r.growth!.funnel[1]!.fromPrevious).toBeCloseTo(1 / 40)
     expect(r.mrr!.priced).toBe(1)
     expect(r.errors).toEqual([])
+  })
+
+  it('splits the path by device from visits, sessions and each person\'s latest browser', async () => {
+    const { getGrowthRevenueReport } = await import('@/lib/admin-dashboard/GrowthRevenueService')
+    const r = await getGrowthRevenueReport({
+      db: fakeDb({
+        events: async () => [
+          { ...e('acquisition.signup_completed', 'a', 1, null, 'sA'), userAgent: null },
+          { ...e('acquisition.signup_completed', 'b', 1), userAgent: null },
+        ],
+        visits: async () => [{ sessionId: 'sA', userAgent: IPHONE, createdAt: at(1) }],
+        latest: async () => [{ userId: 'b', userAgent: MAC }],
+      }) as never,
+      now: NOW,
+      days: 7,
+    })
+    const col = (d: string) => r.byDevice!.funnels.find((f) => f.device === d)!.stages
+    expect(col('phone')[0]!.count).toBe(1)
+    expect(col('phone')[1]!.count).toBe(1)
+    expect(col('pc')[1]!.count).toBe(1)
+    expect(r.byDevice!.resolvedBy).toEqual({ own: 0, visit: 1, latest: 1, none: 0 })
+    expect(r.errors).toEqual([])
+  })
+
+  it('a failed device read is said, and the rest of the page stays', async () => {
+    const { getGrowthRevenueReport } = await import('@/lib/admin-dashboard/GrowthRevenueService')
+    const r = await getGrowthRevenueReport({ db: fakeDb({ visits: async () => { throw new Error('db') } }) as never, now: NOW })
+    expect(r.byDevice).toBeNull()
+    expect(r.growth).not.toBeNull()
+    expect(r.errors).toEqual(['Could not split the path by device'])
   })
 
   it('🛑 a failed read leaves its section out and says so — never a zero', async () => {
@@ -151,6 +233,10 @@ describe('the page', () => {
     const growth = summarizeGrowth([e('signup', 'a', 1), e('paid', 'a', 1, { entry_source: 'lock_player_depth' })], NAMES, WINDOW)
     report.value = {
       days: 7, generatedAt: NOW.toISOString(), truncated: false, growth,
+      byDevice: summarizeByDevice([{ ...e('signup', 'a', 1), userAgent: IPHONE }], NAMES, WINDOW, {
+        visits: [{ sessionId: 's1', userAgent: IPHONE }], sessionUserAgent: new Map(), latestUserAgent: new Map(),
+        classify: (ua) => deviceKeyOf(classifyDevice(ua)),
+      }),
       mrr: { mrrCents: 99900, priced: 1, unpriced: 0, trialing: 2, comped: 0, byFamily: {} },
       retention: { failedInvoices: 4, recoveredInvoices: 3, trialsStarted: 10, trialsConverted: 4, cancellations: 2, cameBack: 1 },
       proWeek: null,
@@ -160,6 +246,10 @@ describe('the page', () => {
     render(await Page({ searchParams: Promise.resolve({ days: '7' }) }))
     expect(screen.getByRole('heading', { name: 'Growth & revenue' })).toBeTruthy()
     expect(screen.getByTestId('admin-growth-funnel').querySelectorAll('li')).toHaveLength(5)
+    const byDevice = screen.getByTestId('admin-growth-by-device')
+    expect([...byDevice.querySelectorAll('th')].map((th) => th.textContent)).toEqual(['Step', 'Phone', 'Tablet', 'PC', 'Unknown or bot'])
+    expect(byDevice.querySelectorAll('tbody tr')[1]!.textContent).toBe('Signed up1 (100%)000')
+    expect(screen.getByText(/An iPad reads as a PC/)).toBeTruthy()
     // In 'What sells' and again in the AF Intelligence locks group (2026-11-22), which also sums them.
     expect(screen.getAllByText('Player depth lock')).toHaveLength(2)
     expect(screen.getByText('All Chimmy Intelligence locks')).toBeTruthy()

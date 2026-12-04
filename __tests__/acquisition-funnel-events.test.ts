@@ -24,6 +24,7 @@ async function emit(args: {
   userId?: string | null
   jar?: Record<string, string>
   meta?: Record<string, string | number | boolean | null>
+  userAgent?: string | null
 }) {
   const { recordFunnelEvent } = await import("@/lib/analytics/recordFunnelEvent")
   return recordFunnelEvent({
@@ -31,6 +32,7 @@ async function emit(args: {
     userId: args.userId === undefined ? "user-1" : args.userId,
     getCookie: (name) => (args.jar ?? {})[name],
     meta: args.meta,
+    ...(args.userAgent === undefined ? {} : { userAgent: args.userAgent }),
   })
 }
 
@@ -109,3 +111,33 @@ describe("recordFunnelEvent", () => {
     await expect(emit({})).resolves.toBe(true)
   })
 })
+
+describe("recordFunnelEvent records the browser, for the growth page's device split", () => {
+  beforeEach(() => {
+    vi.resetModules()
+    vi.clearAllMocks()
+    mocks.create.mockResolvedValue({})
+  })
+
+  it("reads the request's user agent when the caller does not pass one", async () => {
+    vi.doMock("next/headers", () => ({ headers: async () => new Headers({ "user-agent": "Mozilla/5.0 (iPhone)" }) }))
+    await emit({})
+    expect(mocks.create.mock.calls[0][0].data.userAgent).toBe("Mozilla/5.0 (iPhone)")
+    vi.doUnmock("next/headers")
+  })
+
+  it("a webhook passes null, and records none even inside a request", async () => {
+    vi.doMock("next/headers", () => ({ headers: async () => new Headers({ "user-agent": "Stripe/1.0" }) }))
+    await emit({ userAgent: null })
+    expect(mocks.create.mock.calls[0][0].data.userAgent).toBeNull()
+    vi.doUnmock("next/headers")
+  })
+
+  it("outside a request it records none and still records the event", async () => {
+    vi.doMock("next/headers", () => ({ headers: async () => { throw new Error("outside a request scope") } }))
+    expect(await emit({})).toBe(true)
+    expect(mocks.create.mock.calls[0][0].data.userAgent).toBeNull()
+    vi.doUnmock("next/headers")
+  })
+})
+
