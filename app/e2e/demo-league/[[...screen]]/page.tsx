@@ -6,7 +6,6 @@ import { demoLeagueStandings } from '@/lib/demo-league/coreStandings'
 import { LeagueHome } from '@/components/core-app/screens/LeagueHome'
 import { DEMO_HIDDEN_HOME_SECTIONS, demoLeagueHome } from '@/lib/demo-league/coreHome'
 import { demoRailItems } from '@/lib/demo-league/demoRail'
-import { DemoTradeEvaluator } from '@/components/demo-league/DemoTradeEvaluator'
 import { buildDemoLeagueView } from '@/lib/demo-league/view'
 import type { SourceSnapshot } from '@/lib/demo-league/source'
 
@@ -102,8 +101,6 @@ export default async function DemoLeagueHarness(props: { params: Promise<{ scree
     body = <DemoTradesScreen view={view} />
   } else if (screen[0] === 'standings') {
     body = <Standings data={demoLeagueStandings(view, { id: 'demo-league', name: view.leagueName })} />
-  } else if (screen[0] === 'trade-evaluator') {
-    body = <DemoTradeEvaluator teams={view.teams} rosters={view.rosters.map((r) => ({ slot: r.slot, players: [...r.starters, ...r.bench].map((p) => ({ name: p.name, position: p.position })) }))} />
   } else {
     body = (
       <>

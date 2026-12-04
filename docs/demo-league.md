@@ -39,18 +39,24 @@ standings, schedule, trades (with fake team names), settings.
 
 ## Surfaces
 
-Pages: `/demo`, `/demo/teams/[slot]`, `/demo/trades`, `/demo/chimmy`, `/demo/players`,
-`/demo/trade-evaluator` — all inside `app/demo/layout.tsx` (banner "Demo league — live sample
-data", `noindex`). No account needed. APIs under `/api/demo/*` are GET-only except the two
-compute-only POSTs (Chimmy, trade evaluator); writes return 405. Per-IP rate limits; demo Chimmy
-also has a per-process daily cap (`DEMO_CHIMMY_DAILY_CAP`, default 300).
+Pages: `/demo`, `/demo/standings`, `/demo/teams/[slot]`, `/demo/trades`, the redraft league's
+own screens under `/demo/redraft`, and one sample league per type under `/demo/formats/[type]`.
+All are inside `app/demo/layout.tsx`, with the banner "Demo league — live sample data" and
+`noindex`. No account needed. APIs under `/api/demo/*` are GET-only; writes return 405, and
+per-IP rate limits apply.
+
+Retired 2026-12-04 (`docs/simplify/PLAN.md`, the `/demo` census): demo Chimmy, Player Finder and
+Trade Evaluator. They now redirect to the public `/chimmy`, `/players` and `/trade-evaluator`.
+`/demo/formats` redirects to `/league-types`, and `/demo/formats/redraft` redirects to
+`/demo/redraft`, so the rail no longer shows two redraft leagues. The redirects live in
+`next.config.js`.
 
 ## Tests
 
 `__tests__/demo-league/` — the leak suite requests every demo page and API route against a
-fixture full of distinctive real identifiers and fails if any appears in a response, page, the
-Chimmy prompt, or a log line. It also fails if a new `app/demo/**/page.tsx` or
+fixture full of distinctive real identifiers and fails if any appears in a response, page or
+log line. It also fails if a new `app/demo/**/page.tsx` or
 `app/api/demo/**/route.ts` is added without being listed in it.
 
 DB-free visual harness (dev only): `/e2e/demo-league`, `/e2e/demo-league/teams/1`,
-`/e2e/demo-league/trades`, `/e2e/demo-league/trade-evaluator`.
+`/e2e/demo-league/trades`, `/e2e/demo-league/standings`.

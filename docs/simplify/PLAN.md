@@ -117,6 +117,52 @@ Survivor (18 pages), brackets (20), Zombie (9), tournaments (17), settings.
 are the cheapest simplification there is (four League Health views; `commissioner-os` 14 pages beside
 `commissioner-hub`; `demo` 10). Nothing is deleted without the owner's yes.
 
+#### `/demo` census, 2026-12-04, done the same day
+
+**Traffic is close to zero.** Over the last 30 days `AnalyticsEvent` shows these opens on any
+`/demo` page:
+- 34 on 2026-12-04 in one burst from two desktop browsers, one open per page (every team, every
+  format), which looks like a walk-through rather than visitors;
+- 5 from Google's ad crawler (`AdsBot-Google`);
+- 2 others.
+
+The 142 `meta.PageView` rows come from 4 signed-in accounts. For scale, the landing page had 138
+opens in the same window. The whole `/demo` tree is `noindex`, so search sends no one.
+
+**Links in:**
+- `/demo` is linked from the landing nav (top bar and phone menu), the import page ("Try the demo")
+  and pricing.
+- `/demo/formats/<type>` is linked from each of the 13 `/league-types/<type>` SEO pages.
+- Every other page is reached only from inside the demo.
+
+| Page | What it is | Recommendation |
+|---|---|---|
+| `/demo` | the live demo league's Home, on the real `LeagueHome` screen | **Keep.** It is the only one linked from outside |
+| `/demo/standings` | that league's standings | **Keep** |
+| `/demo/teams/[slot]` (12) | one team's roster | **Keep.** They open from team names on Home and Standings |
+| `/demo/trades` | the league's trade feed | **Keep** |
+| `/demo/formats/[type]` and `…/standings` (14 types; 13 have an SEO page) | a sample league per league type | **Keep.** These are the SEO pages' "see an example" target |
+| `/demo/redraft/[[...screen]]` | the redraft league's own screens: draft day, draft room, players, trades, news, dues | **Merge with `/demo/formats/redraft`.** The rail lists "Redraft league" and "Redraft example" as two separate leagues. Keep the richer `/demo/redraft` and point the other at it |
+| `/demo/formats` | a grid of every league type | **Merge into `/league-types`**, the public hub that already lists them. The demo rail lists every type too |
+| `/demo/players` | Player Finder against demo rosters | **Retire.** It is a tool, not the league; the public `/players` exists. Rule 1: the demo's one job is "see what a league looks like" |
+| `/demo/trade-evaluator` | what-if trade between demo teams | **Retire**, for the same reason; the public `/trade-evaluator` exists |
+| `/demo/chimmy` | Chimmy chat on demo data (calls `/api/demo/chimmy`) | **Retire**, for the same reason; the public `/chimmy` exists. It is also the one demo page that spends AI calls on anonymous visitors |
+
+**Done 2026-12-04, with the owner's yes.**
+- The demo menu is now Home, Standings and Trades, plus the rail. The rail lists one redraft
+  league.
+- Each retired or merged page redirects (temporary, exact paths in `next.config.js`):
+  - `/demo/chimmy` to `/chimmy`;
+  - `/demo/players` to `/players`;
+  - `/demo/trade-evaluator` to `/trade-evaluator`;
+  - `/demo/formats` to `/league-types`;
+  - `/demo/formats/redraft` to `/demo/redraft`, and its standings to `/demo/redraft/league`.
+- Removed with them: the `/api/demo/chimmy`, `/api/demo/players` and `/api/demo/trade`
+  routes; the components for those pages; the unused `DemoNav`; `lib/demo-league/chimmy.ts`
+  and `trade.ts`; and the three demo Chimmy test files.
+- `__tests__/demo-league/demo-census-retired.test.ts` pins the redirects and that no demo link
+  points at a retired page.
+
 ## How it is worked
 
 - Each phase is its own branch and PR. Build worktrees on C:, not G: (exFAT).
@@ -133,7 +179,7 @@ screenshots, with every high, medium and low audit finding fixed.
 
 | Phase | State |
 |---|---|
-| 0 Census | not started. Includes `/demo` (10 pages) and the four League Health views |
+| 0 Census | **`/demo` done 2026-12-04**: keep 5, merge 2, retire 3, all applied (see the census under Phase 0). The four League Health views and the rest of the 377 pages are not started |
 | 1 Front door | **done** 2026-12-04, except the light-mode invite page (backlog #1). Landing, sign-up, sign-in and the invite page (#4536, #4537, #4542, #4545, #4552, #4562). Sign-up and invite tracking live from 2026-12-04 (#4544). Left: measure against that baseline |
 | 2 League creation | **done** 2026-12-04. Three questions, classics first, out-of-season greyed, fine-tune one topic per screen, all audit findings fixed (#4538, #4539, #4540, #4541, #4543, #4555, #4559, #4560) |
 | 3 Commissioner | not started as a simplify pass. Other League Health and Hub work has shipped (#4499 to #4503, #4517, #4521), with #4523 and #4524 still open. None of it has been checked against the ten rules yet |
@@ -197,8 +243,12 @@ harm to a real user.
    at 1280 nothing changes. Nothing scrolls sideways at 1281, 1440, 1920 or 2560, in dark or light.
    The hero had to go full width too, because its glow is cut off at the edge of its own box, and
    in a 1280px box that cut shows as a vertical seam.
-9. **Carried over:** core home (#4547 closed), the `/demo` pages (census: keep, merge or retire),
-   Phase 3 checked against the ten rules once #4523 and #4524 land.
+9. **Carried over:**
+   - **The `/demo` census is done and applied 2026-12-04** (see under Phase 0): keep 5, merge 2,
+     retire 3.
+   - **Core home** (#4547 closed) waits for a mockup the owner approves, as every Phase 4 rebuild
+     does.
+   - **Phase 3** gets checked against the ten rules once #4523 and #4524 land; both are still open.
 10. **From the signed-in pass (item 7). Text and touch fixed 2026-12-04; three things left.**
     Measured signed in on a production build (own database, never production) at 31 phone, tablet,
     PC and landscape sizes: core home, the league list, create league and the league page as
