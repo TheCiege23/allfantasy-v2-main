@@ -23,7 +23,7 @@ someone, or that ranks a season-total league by wins, is a bug.
 | 7 | Alerts | "Fix your lineup" injury and news pushes went to best ball managers. | `lineupImpact.ts` leaves best ball leagues out; they still get the ordinary bell update |
 | 8 | Storyline | Season-total leagues named the most-wins team as leader and wrote "stuns" / "routs" about games that count for nothing. | `weeklyStorylineBuild.ts` + `weeklyStoryline.ts`: points leader, no head-to-head lines |
 | 9 | Chimmy | Trade and waiver answers were computed and charged in native best ball leagues with trades / waivers off. | `decisionFormatGate.ts` reads the league's own switches (native Classic only; imports unchanged) |
-| 10 | Subscription | Three best ball Chimmy tools (grade, draft rec, leverage) sat behind the Commissioner gate. They are player tools. | `app/api/bestball/ai/{grade,draft-rec,leverage}` now use the member player gate (AF Pro). Power rankings and weekly health stay Commissioner. |
+| 10 | Subscription | Three best ball Chimmy tools (grade, draft rec, leverage) sat behind the Commissioner gate. They are player tools. | `app/api/bestball/ai/{grade,draft-rec,leverage}` now use the member player gate (AF Pro). Power rankings and weekly health stay Commissioner. *Later (item J): grade, leverage, power rankings and weekly health were placeholders and were deleted.* |
 | 11 | Commish Hub | The health meter scored best ball on missed lineups (always "missed") and on trade / waiver activity that is switched off. | `commissionerHubHealth.ts`, `league-health-engine.ts`, `activityScore.ts` |
 
 Every fix has a test, and every new test was made to fail by putting the old behaviour back (mutation control),
@@ -50,7 +50,7 @@ then restored.
 | G | **Standalone mock draft has no best ball option.** | `MockDraftSleeperRoomClient.tsx` settings | S |
 | H | **Draft recap has no best ball notes** (stacks, bye clusters, position counts). | draft recap builder | S |
 | I | A settings save silently changes the draft rounds. | league settings save path | S |
-| J | Four best ball AI stubs have no callers. | `lib/bestball/ai/*` | — delete or wire |
+| J | Four best ball AI stubs have no callers. | `lib/bestball/ai/*` | **Done: deleted.** Five tools (grade, leverage, power rankings, weekly health, storylines) returned fixed text or a fixed "B" and no screen called them. `draft-rec` stays: it is a real engine. |
 
 ## 4. Decisions needed from you
 

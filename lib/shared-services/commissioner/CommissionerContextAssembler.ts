@@ -19,8 +19,17 @@ import { computeLineupAttention } from '@/lib/shared-services/game-day/LineupAtt
 import { getManagerBehaviorProfile } from '@/lib/shared-services/knowledge-graph/QueryService'
 import type { CommissionerContext, FormatAwareness, ManagerTendencyContext } from './types'
 
-/** Confirmed real stubs during the Phase 10 audit — never silently treated as live. */
+/** Formats with no real power rankings engine yet — never silently treated as live. */
 const SPECIALTY_STUB_VARIANTS = new Set(['best_ball', 'bestball', 'keeper'])
+
+/**
+ * The reason reaches a commissioner's screen (CommissionerBriefService → dataQualityWarnings), so it is plain words.
+ * It used to name source files, and the best ball one (lib/bestball/ai/powerRankings.ts) was a placeholder that
+ * was deleted with best ball audit item J, 2026-12-04.
+ */
+function formatLabel(normalized: string): string {
+  return normalized === 'keeper' ? 'Keeper' : 'Best ball'
+}
 
 function resolveFormatAwareness(leagueVariant: string | null, isDynasty: boolean): FormatAwareness {
   const normalized = (leagueVariant ?? '').toLowerCase()
@@ -29,7 +38,7 @@ function resolveFormatAwareness(leagueVariant: string | null, isDynasty: boolean
       leagueVariant,
       isDynasty,
       powerRankingSupport: 'specialty_adapter_required',
-      reason: `${leagueVariant} power rankings are a confirmed preview-only stub in this codebase (lib/bestball/ai/powerRankings.ts or lib/keeper/ai/powerRankingsKeeper.ts) — not wired to real data.`,
+      reason: `${formatLabel(normalized)} power rankings are not built yet, so they are left out here.`,
     }
   }
   return { leagueVariant, isDynasty, powerRankingSupport: 'supported', reason: null }

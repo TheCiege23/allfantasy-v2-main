@@ -48,7 +48,7 @@ export interface FormatAwareness {
   leagueVariant: string | null
   isDynasty: boolean
   powerRankingSupport: SpecialtyFormatSupport
-  /** Why powerRankingSupport is 'specialty_adapter_required', when applicable — e.g. "Best Ball power rankings are a confirmed preview-only stub (lib/bestball/ai/powerRankings.ts)." */
+  /** Why powerRankingSupport is 'specialty_adapter_required', when applicable — shown to the commissioner, e.g. "Best ball power rankings are not built yet, so they are left out here." */
   reason: string | null
 }
 

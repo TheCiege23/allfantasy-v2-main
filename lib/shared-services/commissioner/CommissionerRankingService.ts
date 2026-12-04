@@ -5,9 +5,9 @@
  * — the one real, deterministic, format-agnostic (redraft/dynasty) ranking
  * engine confirmed live during the audit, with rank movement already built
  * in (PowerRankingTeam.rankDelta/prevRank). Deliberately does NOT call the
- * confirmed stub engines found during the audit (lib/bestball/ai/powerRankings.ts,
- * lib/keeper/ai/powerRankingsKeeper.ts, lib/redraft/ai/powerRankings.ts all
- * return placeholder/empty output) — for those formats this service honestly
+ * stub engines found during the audit (lib/keeper/ai/powerRankingsKeeper.ts and
+ * lib/redraft/ai/powerRankings.ts return placeholder/empty output; the best ball
+ * one was deleted with best ball audit item J) — for those formats this service honestly
  * returns 'specialty_adapter_required' rather than presenting stub output as
  * a real ranking.
  */
