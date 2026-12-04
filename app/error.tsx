@@ -3,6 +3,7 @@
 import Link from "next/link"
 import { useEffect } from "react"
 import { reportBoundaryError } from "@/lib/observability/reportBoundaryError"
+import { reloadIfNewVersion } from "@/components/core-app/reloadAfterDeploy"
 
 export default function RootError({
   error,
@@ -13,6 +14,8 @@ export default function RootError({
 }) {
   useEffect(() => {
     reportBoundaryError(error, "app")
+    // Usually this tab's old JavaScript meeting a new deploy; the new build is the fix.
+    reloadIfNewVersion()
     try {
       // eslint-disable-next-line no-console
       console.error("[app/error] root boundary caught", {
