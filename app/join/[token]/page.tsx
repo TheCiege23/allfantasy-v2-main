@@ -293,13 +293,18 @@ export default function JoinLeagueInvitePage() {
   // Light mode: `.mode-readable` (app/globals.css) turns `text-white` dark but cannot see the page's
   // own dark backgrounds. `af-join` repaints the regular page from the light tokens (join-invite.css);
   // the Zombie page is a themed dark screen, so `af-draft-dark` keeps its white text white.
+  //
+  // `pb-36` (144px), not `py-10`: the floating theme button (GlobalModeToggle) sits 86px above the bottom
+  // edge here and is 44px tall on a phone, so it covers 86-130px from the bottom. With 40px of room the
+  // end of the page settled under it and nothing could scroll it clear: "Have an account? Sign in" at
+  // 375x667, and Terms / State notice on a 280px Fold cover (measured 2026-12-04).
 
   return (
     <main
       className={
         zombie
           ? 'af-draft-dark min-h-screen bg-[#07080d] text-white'
-          : 'af-join min-h-screen bg-[radial-gradient(circle_at_top,_rgba(34,211,238,0.14),_transparent_30%),linear-gradient(180deg,#040915_0%,#07101f_55%,#02060f_100%)] px-4 py-10 text-white sm:px-6 lg:px-8'
+          : 'af-join min-h-screen bg-[radial-gradient(circle_at_top,_rgba(34,211,238,0.14),_transparent_30%),linear-gradient(180deg,#040915_0%,#07101f_55%,#02060f_100%)] px-4 pt-10 pb-36 text-white sm:px-6 lg:px-8'
       }
     >
       {/* A way home, as on sign-in and sign-up: a signed-out invitee has no dashboard to go back to. */}
