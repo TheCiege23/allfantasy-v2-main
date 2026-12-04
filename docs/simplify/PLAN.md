@@ -199,17 +199,29 @@ harm to a real user.
    in a 1280px box that cut shows as a vertical seam.
 9. **Carried over:** core home (#4547 closed), the `/demo` pages (census: keep, merge or retire),
    Phase 3 checked against the ten rules once #4523 and #4524 land.
-10. **From the signed-in pass (item 7), not fixed yet:**
-    - **Two floating buttons on the league page.** Chimmy's bubble and the chat button sit on top of
-      the team list on a tablet, and Chimmy's bubble covers the "Chimmy shortcuts" hint, whose
-      Dismiss is 16px tall in 11px text.
-    - **Touch targets under 44px on tablets:** the league page's side nav and "Viewing" switcher
-      (40px), its rules and settings icons (40x40) and the "Edit" links (33px wide); core home's
-      "Connect a platform" and "Contact support" (36px), its "See all" links (21px), the "?" tips
-      (14px) and the playoff promo buttons (32 to 38px); the league list's "waiting on a draft" chip
-      (32px) and its two selects (37px).
-    - **11px labels** across core home and the league page (section kickers, chips, "Teams" and
-      "Scoring"). 11px is the app's set floor, so this is a design call, not a bug.
+10. **From the signed-in pass (item 7). Text and touch fixed 2026-12-04; three things left.**
+    Measured signed in on a production build (own database, never production) at 31 phone, tablet,
+    PC and landscape sizes: core home, the league list, create league and the league page as
+    commissioner and as member. Before: 0 of 155 page checks clean, 437 failing elements. After:
+    155 of 155, and a strict check (44px, no 40px allowance) clean on all five screens.
+    - **Fixed, 12px text:** every 11px label on those screens, at its source rule (`.af-label` and the
+      shell, home, league-list and league-page labels, chips, kickers, tab bar and nav). 12px is the
+      definition of done for this plan; the repo-wide guard stays at 11px.
+    - **Fixed, 44px on any touch screen** (a mouse keeps the compact sizes): the league page's side
+      nav, "Viewing" switcher, heading icons, sub-tabs and screen buttons; core home's "Connect a
+      platform", "Contact support", "See all" links, playoff promo links, format chips, Sync now and
+      the search field; the "?" tips (an invisible 44px hit area, same look); the theme picker,
+      language chip and account rows on tablets; the league list's selects and search; the Chimmy
+      shortcuts hint's Dismiss. Chimmy's own floating button was 24px: `h-13` does not exist in
+      Tailwind 3.4.
+    - **Fixed, phone top bar:** at 280px the updates button sat 21px over the search button.
+    - **Left: two floating buttons on the league page.** Chimmy's bubble and the chat button sit on
+      top of the team list on a tablet, and on a phone the chat button covers the bottom nav's
+      "Players" label.
+    - **Left: the league Players tab** (`?view=players`, its own component): 11px stat headers and
+      labels, 32 to 40px filters, position chips, inputs and selects on tablets.
+    - **Left, not measured:** the pre-draft home's "Edit" links (33px wide) and the league list's
+      "waiting on a draft" chip (32px). The local fixture has no pre-draft league, so neither showed.
 
 What passed: nothing ran past the edge at any of the 12 sizes; the forms and the invite page stay a
 centred card on PC; and phone landscape keeps the main action in the header.

@@ -333,7 +333,7 @@ export function ResponsiveNavSystem({
                     // Ignore storage failures.
                   }
                 }}
-                className="mt-2 text-[11px] font-medium text-cyan-300 hover:text-cyan-200"
+                className="mt-2 text-xs font-medium text-cyan-300 hover:text-cyan-200 [@media(pointer:coarse)]:inline-flex [@media(pointer:coarse)]:min-h-[44px] [@media(pointer:coarse)]:items-center"
               >
                 Dismiss
               </button>
