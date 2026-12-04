@@ -12,8 +12,8 @@ import { describe, expect, it } from 'vitest'
  * `env()` it uses, and a text search would match that prose as readily as the rules (CLAUDE.md,
  * "a source-inspection test can match its own explanatory comment"). Comments are not nodes here.
  *
- * Desktop Chromium cannot emulate viewport segments, so this asserts the stylesheet's structure; the
- * hinge itself is checked by hand in Edge DevTools' Surface Duo device.
+ * This asserts the stylesheet's structure. The layout itself was measured with the hinge emulated
+ * through CDP (see the block's comment): page at 574–1114, 0 text boxes on the hinge, both rail states.
  */
 
 const CSS = readFileSync(resolve(__dirname, '../../components/core-app/af-core-shell.css'), 'utf8')
@@ -97,9 +97,22 @@ describe('the dual-screen (viewport segments) shell layout', () => {
     expect(leaks).toEqual([])
   })
 
-  it('touches only the grid and the page margin — nothing else changes on a spanned Duo', () => {
+  it('gives the one-screen-wide top bar two rows: search first, buttons second', () => {
+    const b = blocks(SPANNED)[0]
+    expect(decls(b, '.af-core.af-shell .af-topbar')['flex-wrap']).toBe('wrap')
+    expect(decls(b, '.af-core.af-shell .af-topbar .af-search-wrap').flex).toBe('1 1 100%')
+  })
+
+  it('touches only the grid, the page margin and the top bar wrap — nothing else changes on a spanned Duo', () => {
     const props = new Set<string>()
     for (const b of [...blocks(SPANNED), ...blocks(SPANNED_WIDE)]) b.walkDecls((d) => void props.add(d.prop))
-    expect([...props].sort()).toEqual(['--af-seg-hinge', '--af-seg-left', 'grid-template-columns', 'margin-left'])
+    expect([...props].sort()).toEqual([
+      '--af-seg-hinge',
+      '--af-seg-left',
+      'flex',
+      'flex-wrap',
+      'grid-template-columns',
+      'margin-left',
+    ])
   })
 })
