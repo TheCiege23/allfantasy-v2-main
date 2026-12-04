@@ -183,7 +183,7 @@ screenshots, with every high, medium and low audit finding fixed.
 | 1 Front door | **done** 2026-12-04, except the light-mode invite page (backlog #1). Landing, sign-up, sign-in and the invite page (#4536, #4537, #4542, #4545, #4552, #4562). Sign-up and invite tracking live from 2026-12-04 (#4544). Left: measure against that baseline |
 | 2 League creation | **done** 2026-12-04. Three questions, classics first, out-of-season greyed, fine-tune one topic per screen, all audit findings fixed (#4538, #4539, #4540, #4541, #4543, #4555, #4559, #4560) |
 | 3 Commissioner | not started as a simplify pass. Other League Health and Hub work has shipped (#4499 to #4503, #4517, #4521), with #4523 and #4524 still open. None of it has been checked against the ten rules yet |
-| 4 Everyday screens | **League list done**: side list, phone tray and pager, `/leagues` (#4546, #4548, #4561, #4563, #4567). Audit item 13, which looks like the iOS back-swipe, was left as the audit suggested. **Core home not done**: #4547 was closed, not redone. **Import done** (this PR): "Where do you play?" first, then one field per platform with help behind doors, all ticked by default, and a "Your N leagues are in" screen. League page and players not started |
+| 4 Everyday screens | **League list done**: side list, phone tray and pager, `/leagues` (#4546, #4548, #4561, #4563, #4567). Audit item 13, which looks like the iOS back-swipe, was left as the audit suggested. **Core home done**: the approved v1 mockup ("N leagues need you") landed with #4548; #4547 shows as closed only because #4548 was stacked on it and carried all its files. **Import done** (this PR): "Where do you play?" first, then one field per platform with help behind doors, all ticked by default, and a "Your N leagues are in" screen. League page and players not started |
 | 5 Formats and settings | not started |
 
 ## Recommendations backlog: phone, tablet and PC
@@ -246,8 +246,9 @@ harm to a real user.
 9. **Carried over:**
    - **The `/demo` census is done and applied 2026-12-04** (see under Phase 0): keep 5, merge 2,
      retire 3.
-   - **Core home** (#4547 closed) waits for a mockup the owner approves, as every Phase 4 rebuild
-     does.
+   - **Core home is done**: the owner approved the v1 mockup on 2026-12-03 and it landed with #4548
+     (#4547 was closed because #4548 carried it). This line said it was still waiting until
+     2026-12-04. Its two fold headers went to 44px on the owner's call the same day.
    - **Phase 3** gets checked against the ten rules once #4523 and #4524 land; both are still open.
 10. **From the signed-in pass (item 7). Done 2026-12-04 (#4588 and #4589); one thing left.**
     Measured signed in on a production build (own database, never production) at 31 phone, tablet,
@@ -268,9 +269,9 @@ harm to a real user.
       links, format chips, Sync now and the search field; the "?" tips (an invisible 44px hit area,
       same look); the theme picker, language chip and account rows; the league list's selects,
       search and "waiting on a draft" chip. Chimmy's own floating button was 24px: `h-13` does not
-      exist in Tailwind 3.4. Two full-width fold headers on core home ("When things happen", "What
-      Home doesn't track yet") are still 19-22px tall; making them 44px adds empty space under card
-      titles, so they are left for the core home mockup (item 9).
+      exist in Tailwind 3.4. The full-width fold headers on core home ("When things happen", "Your
+      league formats", "What Home doesn't track yet") measured 19-22px; the owner chose 44px at
+      every size on 2026-12-04, and they are now 44px with the title and arrow centred.
     - **Phone top bar.** Fixed (#4589): at 280px the updates button sat 21px over the search button.
     - **11px labels.** Raised to 12px at their source rules (#4589): `.af-label` and the shell,
       home, league-list and league-page labels, chips, kickers, tab bar and nav. 12px is this plan's
