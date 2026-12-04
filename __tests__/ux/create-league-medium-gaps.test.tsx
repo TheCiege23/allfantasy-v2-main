@@ -347,6 +347,14 @@ describe('Fine-tune says Saved', () => {
     expect(calls.some((c) => c.method === 'PATCH')).toBe(true)
   })
 
+  it('Save and Done are 44px tall on every screen width (.nl-button alone stops at 40px from 768px up)', async () => {
+    render(<FineTuneLeague ctx={ctx} onClose={vi.fn()} />)
+    await waitFor(() => expect(screen.getByTestId('fine-tune-value-draft')).toHaveTextContent('Snake'))
+    expect(screen.getByTestId('fine-tune-done').style.minHeight).toBe('44px')
+    click('fine-tune-change-teams')
+    expect(screen.getByTestId('fine-tune-save').style.minHeight).toBe('44px')
+  })
+
   it('control: leaving without a change says nothing', async () => {
     render(<FineTuneLeague ctx={ctx} onClose={vi.fn()} />)
     await waitFor(() => expect(screen.getByTestId('fine-tune-value-draft')).toHaveTextContent('Snake'))
