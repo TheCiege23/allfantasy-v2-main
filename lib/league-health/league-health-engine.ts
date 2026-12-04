@@ -55,6 +55,11 @@ export const LeagueHealthInputSchema = z.object({
    * the rule, not a stagnant market: trades leave the activity score and its warnings. Absent = trades allowed.
    */
   tradesDisabled: z.boolean().optional(),
+  /**
+   * The league has no waivers or free agency (Classic Best Ball's default, `bbWaiversEnabled`/`bbFaEnabled` off). Zero
+   * claims is then the rule: claims leave the activity score, and FAAB is not a fairness question. Absent = waivers on.
+   */
+  waiversDisabled: z.boolean().optional(),
   // Settings quality
   playoffTeams: z.number().default(6),
   waiverType: z.string().default('FAAB'),
@@ -158,7 +163,7 @@ function computeEngagement(input: LeagueHealthInput): number {
     activeManagers: input.activeManagers,
     numTeams: input.numTeams,
     totalTrades: input.tradesDisabled ? null : input.totalTradesThisSeason,
-    totalWaiverClaims: input.totalWaiverClaims,
+    totalWaiverClaims: input.waiversDisabled ? null : input.totalWaiverClaims,
     chatMessageCount: input.chatMessageCount,
     lineupSubmissionRate: input.lineupSubmissionRate,
   })
@@ -166,8 +171,9 @@ function computeEngagement(input: LeagueHealthInput): number {
 
 function computeFairness(input: LeagueHealthInput): number {
   let score = 65
-  if (input.waiverType === 'FAAB') score += 10
-  if (input.tradeReviewProcess !== 'none') score += 10
+  // A rule a league does not have is not unfair: no waivers needs no FAAB, no trades needs no review (best ball).
+  if (input.waiversDisabled || input.waiverType === 'FAAB') score += 10
+  if (input.tradesDisabled || input.tradeReviewProcess !== 'none') score += 10
   if (input.abandonedTeams === 0) score += 10
   else score -= input.abandonedTeams * 12
   if (input.disputeCount === 0) score += 5

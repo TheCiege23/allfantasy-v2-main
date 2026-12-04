@@ -183,7 +183,7 @@ screenshots, with every high, medium and low audit finding fixed.
 | 1 Front door | **done** 2026-12-04, except the light-mode invite page (backlog #1). Landing, sign-up, sign-in and the invite page (#4536, #4537, #4542, #4545, #4552, #4562). Sign-up and invite tracking live from 2026-12-04 (#4544). Left: measure against that baseline |
 | 2 League creation | **done** 2026-12-04. Three questions, classics first, out-of-season greyed, fine-tune one topic per screen, all audit findings fixed (#4538, #4539, #4540, #4541, #4543, #4555, #4559, #4560) |
 | 3 Commissioner | not started as a simplify pass. Other League Health and Hub work has shipped (#4499 to #4503, #4517, #4521), with #4523 and #4524 still open. None of it has been checked against the ten rules yet |
-| 4 Everyday screens | **League list done**: side list, phone tray and pager, `/leagues` (#4546, #4548, #4561, #4563, #4567). Audit item 13, which looks like the iOS back-swipe, was left as the audit suggested. **Core home not done**: #4547 was closed, not redone. Import, league page and players not started |
+| 4 Everyday screens | **League list done**: side list, phone tray and pager, `/leagues` (#4546, #4548, #4561, #4563, #4567). Audit item 13, which looks like the iOS back-swipe, was left as the audit suggested. **Core home not done**: #4547 was closed, not redone. **Import done** (this PR): "Where do you play?" first, then one field per platform with help behind doors, all ticked by default, and a "Your N leagues are in" screen. League page and players not started |
 | 5 Formats and settings | not started |
 
 ## Recommendations backlog: phone, tablet and PC
@@ -249,29 +249,34 @@ harm to a real user.
    - **Core home** (#4547 closed) waits for a mockup the owner approves, as every Phase 4 rebuild
      does.
    - **Phase 3** gets checked against the ten rules once #4523 and #4524 land; both are still open.
-10. **From the signed-in pass (item 7). Text and touch fixed 2026-12-04; three things left.**
+10. **From the signed-in pass (item 7). Done 2026-12-04 (#4588 and #4589); one thing left.**
     Measured signed in on a production build (own database, never production) at 31 phone, tablet,
     PC and landscape sizes: core home, the league list, create league and the league page as
     commissioner and as member. Before: 0 of 155 page checks clean, 437 failing elements. After:
     155 of 155, and a strict check (44px, no 40px allowance) clean on all five screens.
-    - **Fixed, 12px text:** every 11px label on those screens, at its source rule (`.af-label` and the
-      shell, home, league-list and league-page labels, chips, kickers, tab bar and nav). 12px is the
-      definition of done for this plan; the repo-wide guard stays at 11px.
-    - **Fixed, 44px on any touch screen** (a mouse keeps the compact sizes): the league page's side
-      nav, "Viewing" switcher, heading icons, sub-tabs and screen buttons; core home's "Connect a
-      platform", "Contact support", "See all" links, playoff promo links, format chips, Sync now and
-      the search field; the "?" tips (an invisible 44px hit area, same look); the theme picker,
-      language chip and account rows on tablets; the league list's selects and search; the Chimmy
-      shortcuts hint's Dismiss. Chimmy's own floating button was 24px: `h-13` does not exist in
-      Tailwind 3.4.
-    - **Fixed, phone top bar:** at 280px the updates button sat 21px over the search button.
-    - **Left: two floating buttons on the league page.** Chimmy's bubble and the chat button sit on
-      top of the team list on a tablet, and on a phone the chat button covers the bottom nav's
-      "Players" label.
+    - **Two floating buttons on the league page.** Fixed (#4588). The support crest now hides wherever
+      the chat bubble is mounted; the chat drawer's "Need help? Message us" link already reaches
+      support. The "Chimmy shortcuts" hint shows only with a mouse (an iPad in landscape has no
+      keyboard to use it), sits above where the crest was, and its Dismiss is 24px tall in 12px
+      text. Found on the way: when two chat docks were mounted at once, the first to unmount
+      cleared the "dock is here" flag, so the crest came back next to the bubble. That flag is now
+      counted (`markCommsDockMounted` in `components/core-app/comms/commsEvents.ts`).
+    - **Touch targets under 44px on tablets.** Fixed with `(pointer: coarse)` rules (#4588, #4589),
+      so any touch screen gets the phone's 44px floor and mouse users keep the compact sizes: the
+      league page's buttons, side nav, "Viewing" switcher, heading icons, sub-tabs, rail and screen
+      buttons; core home's "Connect a platform", "Contact support", "See all" links, playoff promo
+      links, format chips, Sync now and the search field; the "?" tips (an invisible 44px hit area,
+      same look); the theme picker, language chip and account rows; the league list's selects,
+      search and "waiting on a draft" chip. Chimmy's own floating button was 24px: `h-13` does not
+      exist in Tailwind 3.4. Two full-width fold headers on core home ("When things happen", "What
+      Home doesn't track yet") are still 19-22px tall; making them 44px adds empty space under card
+      titles, so they are left for the core home mockup (item 9).
+    - **Phone top bar.** Fixed (#4589): at 280px the updates button sat 21px over the search button.
+    - **11px labels.** Raised to 12px at their source rules (#4589): `.af-label` and the shell,
+      home, league-list and league-page labels, chips, kickers, tab bar and nav. 12px is this plan's
+      definition of done for text; the repo-wide guard (`type-floor.test.ts`) stays at 11px.
     - **Left: the league Players tab** (`?view=players`, its own component): 11px stat headers and
       labels, 32 to 40px filters, position chips, inputs and selects on tablets.
-    - **Left, not measured:** the pre-draft home's "Edit" links (33px wide) and the league list's
-      "waiting on a draft" chip (32px). The local fixture has no pre-draft league, so neither showed.
 
 What passed: nothing ran past the edge at any of the 12 sizes; the forms and the invite page stay a
 centred card on PC; and phone landscape keeps the main action in the header.

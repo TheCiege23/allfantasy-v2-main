@@ -144,6 +144,37 @@ describe('handoff 4d — choosing which discovered leagues to import', () => {
   })
 
   /**
+   * Phase 4: a run where every ticked league made it in ends on its own screen, which says how
+   * many and offers the league list and another platform. Nothing to confirm, nothing failed.
+   */
+  it('ends on "Your N leagues are in" when every ticked league imported', async () => {
+    await renderWithLeagues()
+    submitImportCreation.mockResolvedValue({ ok: true })
+    fireEvent.click(screen.getAllByRole('checkbox')[3])
+    fireEvent.click(screen.getByRole('button', { name: /Import 3 leagues/i }))
+
+    expect(await screen.findByRole('heading', { name: 'Your 3 leagues are in' })).toBeInTheDocument()
+    expect(screen.getByText('Go to my leagues').closest('a')?.getAttribute('href')).toBe('/core/leagues')
+    expect(screen.queryByText('Dynasty Dragons')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add a league from another platform' }))
+    expect(screen.getByRole('heading', { name: 'Where do you play?' })).toBeInTheDocument()
+  })
+
+  /* Anything that needs the person keeps the list, because its Retry button lives on the row. */
+  it('keeps the list when a league failed', async () => {
+    await renderWithLeagues()
+    submitImportCreation.mockResolvedValueOnce({ ok: true })
+    submitImportCreation.mockResolvedValue({ ok: false, status: 404, error: 'gone' })
+    fireEvent.click(screen.getAllByRole('checkbox')[3])
+    fireEvent.click(screen.getAllByRole('checkbox')[2])
+    fireEvent.click(screen.getByRole('button', { name: /Import 2 leagues/i }))
+
+    await waitFor(() => expect(screen.getByText('League not found')).toBeInTheDocument())
+    expect(screen.queryByRole('heading', { name: /are in$/ })).not.toBeInTheDocument()
+  })
+
+  /**
    * One commit can take a minute. A label that counts FINISHED leagues sits on
    * "1 of 3" for the whole of league 2 and reads as frozen.
    */

@@ -52,7 +52,7 @@ type Props = {
 /** Display adapter for the mock engines. Pick ownership and turn timing remain with the caller. */
 export function DraftBoardPreview({
   teams, picks, teamCount, rounds, sport, draftType = 'snake',
-  thirdRoundReversal = false, currentOverall = null, orderSourceLabel, slotSalaryByOverall = null,
+  thirdRoundReversal = false, reversalRound = null, currentOverall = null, orderSourceLabel, slotSalaryByOverall = null,
   signatureByOverall = null,
 }: Props) {
   const slotOrder = useMemo<SlotOrderEntry[]>(() => teams.map((team) => ({
@@ -86,7 +86,8 @@ export function DraftBoardPreview({
   return <DraftBoard
     picks={boardPicks} slotOrder={slotOrder} tradedPicks={tradedPicks}
     teamCount={teamCount} rounds={rounds} sport={sport} draftType={draftType}
-    thirdRoundReversal={thirdRoundReversal} currentOverallPick={currentOverall}
+    thirdRoundReversal={thirdRoundReversal || reversalRound != null} reversalRound={reversalRound}
+    currentOverallPick={currentOverall}
     currentUserRosterId={teams.find((team) => team.isUser)?.id ?? null}
     aiManagedRosterIds={teams.filter((team) => team.isCpu).map((team) => team.id)}
     teamMetaByRoster={teamMetaByRoster} orderSourceLabel={orderSourceLabel}

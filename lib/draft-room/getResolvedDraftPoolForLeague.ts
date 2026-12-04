@@ -1289,6 +1289,9 @@ async function buildResolvedDraftPoolForLeague(
         scoring: true,
         isDynasty: true,
         leagueSize: true,
+        // Best ball signals for the AF ADP board key (lib/adp/draftContextKey.ts `bestBallBoardType`).
+        bestBallMode: true,
+        leagueType: true,
         leagueSettings: { select: { draftType: true } },
       },
     }),
@@ -2265,6 +2268,8 @@ async function buildResolvedDraftPoolForLeague(
           leagueVariant: league?.leagueVariant ?? null,
           leagueSize: league?.leagueSize ?? null,
           settings: league?.settings ?? null,
+          bestBallMode: league?.bestBallMode ?? null,
+          leagueType: league?.leagueType ?? null,
         },
         session: draftSession
           ? { draftType: draftSession.draftType ?? null, teamCount: draftSession.teamCount ?? null, playerPool: draftSession.playerPool ?? null }

@@ -41,10 +41,12 @@ describe('AF ADP column', () => {
   })
 
   it('omits a source that contributed nothing, and says so when there is no value', () => {
-    const marketOnly = afAdpCellTitle({ hasValue: true, contributions: { market: 1, imported: 0, af: 0 } })
-    const breakdown = marketOnly.split('This number:')[1] ?? ''
-    expect(breakdown).toContain('market 100%')
+    const noImported = afAdpCellTitle({ hasValue: true, contributions: { market: 0.8, imported: 0, af: 0.2 } })
+    const breakdown = noImported.split('This number:')[1] ?? ''
+    expect(breakdown).toContain('market 80%')
     expect(breakdown).not.toContain('imported leagues')
+    // Market alone (no drafts behind it) is labelled as the market's number (af-adp-market-label.test.tsx).
+    expect(afAdpCellTitle({ hasValue: true, contributions: { market: 1, imported: 0, af: 0 } })).toMatch(/Market ADP for now/)
     expect(afAdpCellTitle({ hasValue: false })).toMatch(/No market ADP or completed drafts/)
   })
 })

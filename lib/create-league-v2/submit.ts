@@ -9,7 +9,8 @@
 import { isSurvivorTwistPresetId, SURVIVOR_TWIST_PRESET_DEFAULT } from '@/lib/survivor/survivorTwistPresets'
 import type { CreateLeagueV2State } from './state'
 import { getDefaultKeeperSetup } from './state'
-import { getEffectiveLeagueType, isFootballLike, isDynastyConcept, resolveBestBallSetupForWizard } from './state'
+import { getEffectiveLeagueType, isDynastyConcept, resolveBestBallSetupForWizard } from './state'
+import { bestBallCompetitionOf } from './bestBallWizard'
 import { finalizeCanonicalCreatePayload } from '@/lib/league-creation/normalizeCreateLeaguePayload'
 import { resolveEffectiveDraftType, isThirdRoundReversalAvailable } from '@/lib/create-league-v2/rules-engine'
 import { buildPostCreateLeagueHomeHref } from '@/lib/league/post-create-navigation'
@@ -77,7 +78,9 @@ function buildCanonicalPayload(state: CreateLeagueV2State): Record<string, unkno
     isPublic: state.privacy === 'public',
     // A guillotine week has no opponent, so there is no head-to-head game for a median game to
     // double. The wizard hides the box for guillotine; this drops a choice made before switching.
-    medianGame: state.medianGame === true && lt !== 'guillotine' && lt !== 'survivor_guillotine',
+    // Season-total and tournament Best Ball have no head-to-head game either.
+    medianGame: state.medianGame === true && lt !== 'guillotine' && lt !== 'survivor_guillotine' &&
+      !(lt === 'best_ball' && state.bestBall && bestBallCompetitionOf(resolveBestBallSetupForWizard(state)) !== 'h2h'),
     // TE premium: football only (NFL, NCAAF), and only once the commissioner has chosen the per-catch amount.
     ...(sportOffersTePremium(state.sport) && state.tePremium === true && typeof state.tePremiumPoints === 'number'
       ? { tePremiumPoints: state.tePremiumPoints }
@@ -127,8 +130,10 @@ function buildCanonicalPayload(state: CreateLeagueV2State): Record<string, unkno
       if (typeof cents === 'number') conceptSetup.survivorEntryFeeAmountCents = cents
     }
   }
-  if (isFootballLike(state.sport) && state.thirdRoundReversal && isThirdRoundReversalAvailable(state.draftType)) {
+  // Every sport: the order is the same rule whatever the sport (lib/draft-order/pickOrder.ts).
+  if ((state.thirdRoundReversal || state.reversalRound != null) && isThirdRoundReversalAvailable(state.draftType)) {
     conceptSetup.thirdRoundReversal = true
+    conceptSetup.reversalRound = state.reversalRound ?? 3
   }
   if (isDynastyConcept(lt) && state.dynasty) {
     const d = state.dynasty

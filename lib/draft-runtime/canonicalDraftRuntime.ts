@@ -5,7 +5,7 @@ import type {
 } from '@/lib/league-runtime'
 import { toCanonicalLeagueRuntimeEvent } from '@/lib/league-runtime'
 import type { SubscriptionFeatureId } from '@/lib/subscription/types'
-import { slotForRoundPick } from '@/lib/draft-order/pickOrder'
+import { reversalRoundFrom, slotForRoundPick } from '@/lib/draft-order/pickOrder'
 
 type DraftRuntimeStatus = 'pre_draft' | 'in_progress' | 'paused' | 'completed'
 type DraftRuntimeType = 'snake' | 'linear' | 'auction'
@@ -224,9 +224,9 @@ function confidenceLabel(confidence: number): SmartDraftRecommendation['confiden
   return 'Low'
 }
 
-function getSlotForRound(round: number, pickInRound: number, teamCount: number, type: DraftRuntimeType, thirdRoundReversal: boolean): number {
+function getSlotForRound(round: number, pickInRound: number, teamCount: number, type: DraftRuntimeType, reversalRound: number | null): number {
   // The one rule (lib/draft-order/pickOrder.ts).
-  return slotForRoundPick(round, pickInRound, teamCount, { snake: type !== 'linear' && type !== 'auction', reversalRound: thirdRoundReversal ? 3 : null })
+  return slotForRoundPick(round, pickInRound, teamCount, { snake: type !== 'linear' && type !== 'auction', reversalRound })
 }
 
 export function getDraftOrderEntry(input: {
@@ -244,7 +244,7 @@ export function getDraftOrderEntry(input: {
     pickInRound,
     input.teamCount,
     input.draftType,
-    Boolean(input.thirdRoundReversal),
+    reversalRoundFrom(input),
   )
   const slotEntry = input.slotOrder.find((entry) => entry.slot === slot)
   return {

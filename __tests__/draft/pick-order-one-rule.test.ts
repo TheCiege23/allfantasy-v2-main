@@ -87,3 +87,16 @@ describe('the draft-room helper that reversed round 4 with 3RR on', () => {
     expect(getSlotInRound(5, 4, 'snake', false)).toBe(3)
   })
 })
+
+describe('every order consumer follows the chosen reversal round, not "any reversal = 3RR"', () => {
+  // 12 teams, 5RR. Round 4 is where 5RR and 3RR disagree: 5RR keeps it reversed (slot 12 first),
+  // 3RR has already flipped it forward (slot 1 first). These consumers used to read the flag only.
+  it('the draft runtime order (getDraftOrderEntry)', async () => {
+    const { getDraftOrderEntry } = await import('@/lib/draft-runtime/canonicalDraftRuntime')
+    const slotOrder = Array.from({ length: 12 }, (_, i) => ({ slot: i + 1, rosterId: `r${i + 1}`, displayName: `T${i + 1}` }))
+    const at = (reversalRound: number | null) =>
+      getDraftOrderEntry({ overall: 37, teamCount: 12, draftType: 'snake', thirdRoundReversal: true, reversalRound, slotOrder }).slot
+    expect(at(5)).toBe(12)
+    expect(at(null)).toBe(1)
+  })
+})

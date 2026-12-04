@@ -95,17 +95,23 @@ function coarse(css: string): string {
 
 describe('touch targets are 44px', () => {
   it('core shell: Sync now, Contact support, Connect a platform and the bracket links', () => {
+    // Since #4588 these live in its "Tablet touch targets" block; ours adds Sync now's centring.
     const block = coarse(read('components/core-app/af-core-shell.css'))
     for (const cls of ['af-syncnow', 'af-nav-support', 'af-import-btn', 'af-core-bracket-promo-button', 'af-core-bracket-promo-browse']) {
-      expect(block).toContain(`.af-core .${cls}`)
+      expect(block, cls).toMatch(new RegExp(`\\.${cls}(?![\\w-])[^{]*\\{[^}]*min-height:\\s*44px`))
     }
-    expect(block).toMatch(/min-height:\s*44px/)
+    expect(block).toMatch(/\.af-core \.af-syncnow \{\s*display: inline-flex;\s*align-items: center;/)
   })
 
-  it('the plan-tokens "?" keeps its look and gets the 44px hit area the info tips use', () => {
-    const block = coarse(read('components/core-app/af-core-shell.css'))
-    expect(block).toMatch(/\.af-core \.af-help-dot::after\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*-15px/)
-    // 15px dot + 15px each side.
+  it('the plan-tokens "?" keeps its look and gets a CENTRED 44px hit area', () => {
+    const css = read('components/core-app/af-core-shell.css')
+    expect(coarse(css)).toMatch(/\.af-core \.af-help-dot::after\s*\{[^}]*top:\s*50%;\s*left:\s*50%;\s*width:\s*44px;\s*height:\s*44px;\s*transform:\s*translate\(-50%, -50%\)/)
+    // An `inset` rule later in the file overrides top/left but keeps the transform, which slid the hit
+    // area up and left of the dot. This branch briefly shipped one; never again.
+    for (const [sel, body] of rulesFor(css, 'af-help-dot')) {
+      if (sel.includes('::after')) expect(body, sel).not.toMatch(/\binset\s*:/)
+    }
+    // The info tips' own hit area: 15px dot + 15px each side.
     expect(coarse(read('components/core-app/af-core.css'))).toMatch(/\.af-core \.af-info-tip::after\s*\{\s*inset:\s*-15px/)
   })
 
@@ -159,9 +165,11 @@ describe('touch targets are 44px', () => {
     expect(read('components/league/native/redraft-identity.css')).toMatch(/\.nl-league-heading\[data-compact=true\]>\.nl-button\{width:44px;min-height:44px\}/)
   })
 
-  it('the Chimmy shortcut tip Dismiss is 44px on a touch screen', () => {
+  it('the Chimmy shortcut tip never reaches a touch screen, so its small Dismiss is never tapped', () => {
+    // #4588 made the keyboard-shortcut tip mouse-only; its Dismiss is 24px in 12px text, for a mouse.
     const src = raw('components/shell/ResponsiveNavSystem.tsx')
-    expect(src).toMatch(/text-xs font-medium text-cyan-300 hover:text-cyan-200 \[@media\(pointer:coarse\)\]:inline-flex \[@media\(pointer:coarse\)\]:min-h-\[44px\]/)
+    expect(src).toMatch(/\[@media\(hover:hover\)_and_\(pointer:fine\)\]:lg:block/)
+    expect(src).toMatch(/inline-flex min-h-6 items-center text-xs font-medium text-cyan-300/)
   })
 
   it('the Chimmy button is 52px: `h-13 w-13` does not exist in Tailwind 3.4 and rendered 24px', () => {

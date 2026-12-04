@@ -54,9 +54,8 @@ describe('wrong-box paste hint', () => {
     await waitFor(() => expect(document.querySelector('.af-im-wrongbox')?.textContent).toMatch(/an ESPN link/))
 
     fireEvent.click(screen.getByRole('button', { name: /Switch to ESPN/ }))
-    await waitFor(() =>
-      expect(screen.getByTestId('import-tab-espn').getAttribute('data-active')).toBe('true'),
-    )
+    // Phase 4: the field screen names its platform on the back link (there is no tile row there).
+    await waitFor(() => expect(screen.getByTestId('import-back-to-platforms').textContent).toMatch(/ESPN/))
     const after = document.querySelector<HTMLInputElement>('[data-testid="import-discovery-account"]')!
     expect(after.value).toBe('https://fantasy.espn.com/football/league?leagueId=123456')
     expect(document.querySelector('.af-im-wrongbox')).toBeNull()

@@ -82,6 +82,7 @@ describe('the importer offers both first league paths', () => {
   it('links a new user to the existing league creator', () => {
     const importer = read('components/core-app/screens/ImportV4.tsx')
     expect(importer).toContain('href="/create-league" data-testid="import-create-league"')
-    expect(importer).toContain('Create a new league')
+    // Phase 4 copy: the first screen's one quiet link reads "Starting fresh? Create a league".
+    expect(importer).toContain('Create a league')
   })
 })

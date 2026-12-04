@@ -5346,27 +5346,21 @@ button.af-rail-sport:focus-visible {
   }
 }
 
-/*
- * ── Touch: the shell's small controls get a 44px target (2026-12-04) ──
- *
- * Measured signed in on /core and /core/leagues at phone, tablet and phone-landscape sizes: Sync now
- * was 28px tall, Contact support and Connect a platform 36px, the bracket promo's two links 38px and
- * 32px, and the plan-tokens "?" a 15px dot; the account menu's "Plans & tokens" and "Profile &
- * settings" rows 40px on a tablet. A coarse pointer only; a mouse keeps the compact chrome.
- * The "?" keeps its 15px look and gets the invisible 44px hit area the info tips already use
- * (`.af-info-tip::after` in af-core.css). Above the dual-screen block, which stays last.
+/* ── Tablet touch targets (backlog item 10, 2026-12-04) ──────────────────
+ * The phone layout (max-width: 720px) already lifts these to 44px. A tablet
+ * is wider than that but is still tapped with a thumb, so a coarse pointer
+ * gets the same floor at any width. Mouse and trackpad keep the compact sizes.
+ * Measured at 820x1180 before this rule: Connect a platform / Contact support
+ * 36px, the playoff promo buttons 32-38px, Sync now 28px, the plan "?" 15px.
  */
 @media (pointer: coarse) {
-  .af-core .af-syncnow,
-  .af-core .af-nav-support,
   .af-core .af-import-btn,
+  .af-nav-support,
+  .af-core .af-syncnow,
   .af-core .af-core-bracket-promo-button,
-  .af-core .af-core-bracket-promo-browse,
-  .af-core .af-account-links a,
-  .af-core .af-account-links .af-admin-shortcut {
+  .af-core .af-core-bracket-promo-browse {
     min-height: 44px;
   }
-  .af-core .af-syncnow,
   .af-core .af-core-bracket-promo-browse {
     display: inline-flex;
     align-items: center;
@@ -5377,7 +5371,35 @@ button.af-rail-sport:focus-visible {
   .af-core .af-help-dot::after {
     content: '';
     position: absolute;
-    inset: -15px;
+    top: 50%;
+    left: 50%;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
+    background: transparent;
+  }
+}
+
+/*
+ * ── Touch: what the tablet block above does not cover (2026-12-04) ──
+ *
+ * The block above gives Sync now, Contact support, Connect a platform, the bracket promo links and
+ * the "?" dot their 44px. This adds the account menu's "Plans & tokens" and "Profile & settings"
+ * rows (40px on a tablet) and centres Sync now's label in its taller box. A coarse pointer only;
+ * a mouse keeps the compact chrome. Above the dual-screen block, which stays last.
+ *
+ * ⚠ DO NOT ADD A SECOND `.af-help-dot::after` HERE. The phone and tablet rules centre a 44px box
+ * with `top/left: 50%` plus a transform. An `inset` rule later in the file overrides top/left and
+ * keeps the transform, so the hit area slides up and left of the dot (this file briefly had one).
+ */
+@media (pointer: coarse) {
+  .af-core .af-account-links a,
+  .af-core .af-account-links .af-admin-shortcut {
+    min-height: 44px;
+  }
+  .af-core .af-syncnow {
+    display: inline-flex;
+    align-items: center;
   }
 }
 

@@ -50,6 +50,18 @@ function pct(n: number): string {
 }
 
 /**
+ * AF ADP with no drafts behind it IS the market number (`computeAfAdp`: no imported or AllFantasy samples, so the
+ * market carries all the weight). The board labels it "Market" rather than showing it in AF blue as if it were ours
+ * (owner, 2026-12-04, best ball audit section 4): a new board, like best ball's own, starts here and fills in.
+ */
+export const AF_ADP_MARKET_LABEL = 'Market'
+
+export function afAdpIsMarketOnly(contributions: { market: number; imported: number; af: number } | null | undefined): boolean {
+  if (!contributions) return false
+  return contributions.imported <= 0 && contributions.af <= 0 && contributions.market > 0
+}
+
+/**
  * Explain an AF ADP figure by what actually went into it, so a reader can tell "mostly the market"
  * from "mostly 400 of our drafts". Shares come from the blend itself and already sum to 1.
  */
@@ -62,6 +74,9 @@ export function afAdpCellTitle(input: {
   if (!input.hasValue) return `${ADP_LABEL_AF}: No market ADP or completed drafts for this player yet.`
   const c = input.contributions
   if (!c) return `${ADP_LABEL_AF}: ${TOOLTIP_AF_ADP}`
+  if (afAdpIsMarketOnly(c)) {
+    return `${ADP_LABEL_AF}: Market ADP for now. No completed drafts in this format have taken this player yet, so the market number stands in until they do.`
+  }
   const parts: string[] = []
   if (c.market > 0) parts.push(`market ${pct(c.market)}`)
   if (c.imported > 0)

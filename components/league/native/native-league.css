@@ -439,3 +439,10 @@
 
 /* The side nav, the "Viewing" switcher and the search button measured 40px tall on tablets and phones held sideways (2026-12-04). */
 @media (pointer:coarse){.nl-nav-group button{min-height:44px}.nl-viewing,.nl-search{min-height:44px}}
+
+/* Tablets and other touch screens wider than the phone layout: the same 44px
+   tap floor the phone layout already has. Mouse and trackpad users keep the
+   denser desktop sizes. */
+@media (pointer: coarse){
+  .nl-workspace :is(button,.nl-text-link,.nl-back,.nl-nav-group>a,.nl-viewing,a.nl-brand,a.nl-button,a.nl-add){min-height:44px;min-width:44px;touch-action:manipulation}
+}
