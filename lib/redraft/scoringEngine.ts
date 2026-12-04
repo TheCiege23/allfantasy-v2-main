@@ -17,8 +17,7 @@ import { isSportsDataEnabled } from '@/lib/sports-evidence/gates'
 import { CertifiedScoringIntegrationService } from '@/lib/sports-evidence/scoringIntegration'
 import { lineupSetsItself } from '@/lib/guillotine/guillotineBestBall'
 import { computeOptimalLineup, type LineupSlotSpec, type OptimalSlotAssignment } from '@/lib/lineup-optimizer/optimalLineup'
-import { bestBallPlayerPositions, buildBestBallSlots } from '@/lib/bestball/productionLineup'
-import { normalizeToken } from '@/lib/redraft/lineupValidation'
+import { bestBallPlayerPositions, buildBestBallSlots, isBestBallCandidateSlot } from '@/lib/bestball/productionLineup'
 import { applyScoringPresetToRecPoints, resolveLeagueScoringRules } from './leagueScoringRules'
 import { applyPositionPremium, readPositionPremium } from '@/lib/scoring/positionPremium'
 import { fantraxSoccerScoringPosition } from '@/lib/league-import/fantrax/fantraxScoring'
@@ -110,12 +109,9 @@ export function isScoringStarterSlot(slotType: string | null | undefined): boole
  * The optimal lineup is chosen HERE, inside matchup scoring, so the matchup, the standings and
  * the finalizer all agree without a separate job. It is never written back to `slotType`.
  */
-const BEST_BALL_EXCLUDED_SLOTS = new Set(['IR', 'RESERVE', 'TAXI', 'DEVY'])
-
-/** In a best-ball league every active player can score except IR / reserve / taxi / devy. */
-export function isBestBallCandidateSlot(slotType: string | null | undefined): boolean {
-  return !BEST_BALL_EXCLUDED_SLOTS.has(normalizeToken(slotType))
-}
+// Who can be seated at all (`isBestBallCandidateSlot`) lives in lib/bestball/productionLineup.ts, so the
+// Matchup tab reads the same rule without importing this module; re-exported for existing importers.
+export { isBestBallCandidateSlot }
 
 /** The players whose weekly stats decide a matchup: starters, or the whole active roster in best ball. */
 export function countsTowardScore(slotType: string | null | undefined, bestBall: boolean): boolean {
