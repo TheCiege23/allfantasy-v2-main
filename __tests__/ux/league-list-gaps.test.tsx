@@ -42,6 +42,7 @@ import { trayDragStarts } from '@/lib/core-app/leagueSwipe'
 import { swipeLeagueOrder } from '@/lib/core-app/railArrange'
 import { leagueMarksOf } from '@/lib/core-app/urgencyBadges'
 import { leagueDot } from '@/lib/core-app/leagueDot'
+import { railTileFlag } from '@/lib/core-app/railTileFlag'
 import { guideReasonLabel, leagueTier } from '@/lib/core-app/myLeaguesGuide'
 
 const css = (f: string) => readFileSync(path.join(process.cwd(), 'components/core-app', f), 'utf8').replace(/\r\n/g, '\n')
@@ -225,6 +226,42 @@ describe('status in words, said once', () => {
     const s = css('af-core-shell.css')
     expect(s).toContain(".af-core.af-shell[data-rail-open='true'] .af-rail-dot[data-flagged='true'] {\n  display: none;")
     expect(s).not.toMatch(/data-rail-open='false'\] \.af-rail-dot\[data-flagged/)
+  })
+})
+
+// ── backlog #4: the collapsed strip says what a dot means ───────────────────────────────────────────
+describe('the collapsed strip carries a word, not only a colour', () => {
+  const word = (c: HTMLElement, id: string) => tile(c, id).querySelector('.af-rail-tile-flag')
+
+  it('each flagged crest carries one short word in its dot tone; a league that needs nothing carries none', () => {
+    const { c } = shell({ urgencyBadges: { ...BADGES, offerLeagueIds: ['b1'] } })
+    expect(word(c, 'f2')?.textContent).toBe('Fix')
+    expect(word(c, 'f3')?.textContent).toBe('Draft')
+    expect(word(c, 'b2')?.textContent).toBe('Check')
+    expect(word(c, 'b1')?.textContent).toBe('Offer')
+    expect(word(c, 'f1')).toBeNull()
+    expect(tile(c, 'f1').hasAttribute('data-flag')).toBe(false)
+    // The word and the dot come from one call, so they cannot disagree.
+    for (const id of ['f2', 'f3', 'b2', 'b1']) {
+      expect(word(c, id)!.getAttribute('data-tone')).toBe(tile(c, id).querySelector('.af-rail-dot')!.getAttribute('data-tone'))
+    }
+    // Hidden from the accessibility tree: the link's name already says it.
+    expect(word(c, 'f2')!.getAttribute('aria-hidden')).toBe('true')
+  })
+
+  it('a lineup to fix outranks every other flag', () => {
+    expect(railTileFlag({ attention: ['offer', 'lineup'], mark: 'cyan' })).toEqual({ kind: 'lineup', tone: 'bad' })
+    expect(railTileFlag({ attention: ['offer'], mark: 'amber' })).toEqual({ kind: 'check', tone: 'warn' })
+    expect(railTileFlag({ attention: ['drafting'], mark: null })).toEqual({ kind: 'drafting', tone: 'draft' })
+    expect(railTileFlag({ attention: null, mark: null })).toBeNull()
+  })
+
+  it('shows on the collapsed strip only — hidden by default, in the tray, and on an open rail', () => {
+    const s = css('af-core-shell.css')
+    const block = s.slice(s.indexOf('the collapsed strip says what a dot means'))
+    expect(block).toContain('.af-core .af-rail-tile-flag {\n  display: none;')
+    expect(block).toMatch(/@media \(min-width: 721px\) \{\n  \.af-core\.af-shell:not\(\[data-rail-open='true'\]\) \.af-rail-tile\[data-flag\]/)
+    expect(block).toMatch(/@media \(min-width: 1281px\) \{\n  \.af-core\.af-shell:not\(\[data-rail-open='false'\]\) \.af-rail-tile-flag \{\n    display: none;/)
   })
 })
 

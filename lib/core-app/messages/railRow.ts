@@ -93,6 +93,9 @@ export const railRowMessages = defineMessages({
       [kinds.includes('lineup') ? 'Fix lineup' : '', kinds.includes('check') ? 'Check lineup' : '', kinds.includes('drafting') ? 'Drafting' : '', kinds.includes('offer') ? 'Trade offer' : '']
         .filter(Boolean)
         .join(' · '),
+    /* One word under a flagged crest on the collapsed rail (railTileFlag.ts) — it has ~60px to say it in. */
+    flagShort: (kind: 'lineup' | 'check' | 'drafting' | 'offer'): string =>
+      kind === 'lineup' ? 'Fix' : kind === 'check' ? 'Check' : kind === 'drafting' ? 'Draft' : 'Offer',
     /* Appended to a row's accessible name when its league chat has unread messages. */
     unreadAria: (count: string) => `, ${count} unread chat ${count === '1' ? 'message' : 'messages'}`,
     /* The favorites section at the top of the list (pinned leagues). */
@@ -198,6 +201,8 @@ export const railRowMessages = defineMessages({
       [kinds.includes('lineup') ? 'Corregir la alineación' : '', kinds.includes('check') ? 'Revisar la alineación' : '', kinds.includes('drafting') ? 'En el draft' : '', kinds.includes('offer') ? 'Oferta de intercambio' : '']
         .filter(Boolean)
         .join(' · '),
+    flagShort: (kind) =>
+      kind === 'lineup' ? 'Corregir' : kind === 'check' ? 'Revisar' : kind === 'drafting' ? 'Draft' : 'Oferta',
     unreadAria: (count) => `, ${count} ${count === '1' ? 'mensaje' : 'mensajes'} de chat sin leer`,
     favoritesHeading: 'Favoritas',
     favoritesShort: 'Favoritas',
