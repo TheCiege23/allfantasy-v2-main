@@ -467,6 +467,16 @@ const nextConfig = {
     return [
       // Moves folded into Trades (2026-11-14). The query string — ?league= — is passed through.
       { source: '/core/moves', destination: '/core/trades', permanent: false },
+      // /demo census (2026-12-04, docs/simplify/PLAN.md): the demo shows a league and nothing else.
+      // Its tool pages went to their public versions; the league-type grid went to the public hub;
+      // the redraft example went to the redraft league's own screens, so the rail lists one redraft.
+      // EXACT paths. Temporary, so a later decision can bring a page back without a cached 308.
+      { source: '/demo/chimmy', destination: '/chimmy', permanent: false },
+      { source: '/demo/players', destination: '/players', permanent: false },
+      { source: '/demo/trade-evaluator', destination: '/trade-evaluator', permanent: false },
+      { source: '/demo/formats', destination: '/league-types', permanent: false },
+      { source: '/demo/formats/redraft', destination: '/demo/redraft', permanent: false },
+      { source: '/demo/formats/redraft/standings', destination: '/demo/redraft/league', permanent: false },
       // Alias pages removed from build to stay under Vercel's 2048-route cap.
       { source: '/march-madness', destination: '/brackets', permanent: false },
       { source: '/march-madness/join', destination: '/brackets/join', permanent: false },
