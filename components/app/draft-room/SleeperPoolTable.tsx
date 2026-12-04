@@ -44,7 +44,7 @@ import {
   sortKeyForColumn,
   type PoolSortState,
 } from './SleeperPoolSort'
-import { AF_BLUE, afAdpCellTitle, aiAdpCellTitle, systemAdpCellTitle } from '@/lib/draft-room/adpReadinessCopy'
+import { AF_ADP_MARKET_LABEL, AF_BLUE, afAdpCellTitle, afAdpIsMarketOnly, aiAdpCellTitle, systemAdpCellTitle } from '@/lib/draft-room/adpReadinessCopy'
 import { formatSurvival, survivalProbability, survivalTone } from '@/lib/draft-room/draftPulse'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { DraftPlayerLabelBadge } from './DraftPlayerLabelBadge'
@@ -449,23 +449,41 @@ function SleeperRow(props: SleeperRowProps) {
             </Cell>
           )
         }
-        return (
-          <Cell key={col.key} width={col.width} align="right">
-            <span
-              data-testid={`${testIdBase}-af-adp`}
-              title={afAdpCellTitle({
-                hasValue: p.afAdp != null && Number.isFinite(Number(p.afAdp)),
-                contributions: p.afAdpContributions ?? null,
-                importedSampleSize: p.afAdpImportedSampleSize ?? null,
-                ownSampleSize: p.afAdpOwnSampleSize ?? null,
-              })}
-              className="font-semibold tabular-nums"
-              style={p.afAdp != null ? { color: AF_BLUE } : undefined}
-            >
-              {afAdpDisplay}
-            </span>
-          </Cell>
-        )
+        {
+          const afTitle = afAdpCellTitle({
+            hasValue: p.afAdp != null && Number.isFinite(Number(p.afAdp)),
+            contributions: p.afAdpContributions ?? null,
+            importedSampleSize: p.afAdpImportedSampleSize ?? null,
+            ownSampleSize: p.afAdpOwnSampleSize ?? null,
+          })
+          // No drafts behind it: it is the market's number, so it says Market and drops the AF blue.
+          if (p.afAdp != null && afAdpIsMarketOnly(p.afAdpContributions)) {
+            return (
+              <Cell key={col.key} width={col.width} align="right" title={afTitle}>
+                <span className="flex flex-col items-end leading-tight">
+                  <span data-testid={`${testIdBase}-af-adp`} className="font-semibold tabular-nums text-white/80">
+                    {afAdpDisplay}
+                  </span>
+                  <span data-testid={`${testIdBase}-af-adp-market`} className="text-[11px] text-white/60">
+                    {AF_ADP_MARKET_LABEL}
+                  </span>
+                </span>
+              </Cell>
+            )
+          }
+          return (
+            <Cell key={col.key} width={col.width} align="right">
+              <span
+                data-testid={`${testIdBase}-af-adp`}
+                title={afTitle}
+                className="font-semibold tabular-nums"
+                style={p.afAdp != null ? { color: AF_BLUE } : undefined}
+              >
+                {afAdpDisplay}
+              </span>
+            </Cell>
+          )
+        }
       case 'aiAdp':
         return (
           <Cell key={col.key} width={col.width} align="right">

@@ -85,6 +85,8 @@ async function main() {
       leagueVariant: true,
       leagueSize: true,
       settings: true,
+      bestBallMode: true,
+      leagueType: true,
       // Must pick the current draft exactly as lib/adp/readSnapshotForLeague.ts does, or this
       // audit's hash silently disagrees with the one production serves.
       draftSessions: {
@@ -116,6 +118,8 @@ async function main() {
         leagueVariant: league.leagueVariant,
         leagueSize: league.leagueSize,
         settings: league.settings,
+        bestBallMode: league.bestBallMode,
+        leagueType: league.leagueType,
       },
       session: league.draftSessions[0] ?? null,
     })
@@ -165,6 +169,8 @@ async function main() {
             leagueVariant: league.leagueVariant,
             leagueSize: league.leagueSize,
             settings: league.settings,
+            bestBallMode: league.bestBallMode,
+            leagueType: league.leagueType,
           },
           session: league.draftSessions[0] ?? null,
         }),

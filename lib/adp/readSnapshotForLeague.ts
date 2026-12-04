@@ -138,6 +138,8 @@ export async function readAllFantasyAdpForLeague(
       leagueVariant: true,
       leagueSize: true,
       settings: true,
+      bestBallMode: true,
+      leagueType: true,
       draftSessions: {
         orderBy: CURRENT_DRAFT_SESSION_ORDER,
         take: 1,
@@ -164,6 +166,8 @@ export async function readAllFantasyAdpForLeague(
       leagueVariant: league.leagueVariant,
       leagueSize: league.leagueSize,
       settings: league.settings,
+      bestBallMode: league.bestBallMode,
+      leagueType: league.leagueType,
     },
     session: league.draftSessions[0] ?? null,
     season: options.season ?? null,

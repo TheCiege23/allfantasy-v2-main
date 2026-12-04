@@ -66,6 +66,9 @@ export function buildMockDraftContext(input: MockAfAdpContextInput): DraftContex
       isDynasty: input.isDynasty,
       leagueVariant: null,
       leagueSize: teamCount,
+      // A mock on main has no best ball option yet; it reads the redraft or dynasty board.
+      bestBallMode: null,
+      leagueType: null,
     },
     session: { draftType: input.draftType ?? null, teamCount },
   })
