@@ -26,7 +26,7 @@ export default async function DemoFormatPage(props: { params: Promise<{ format: 
 
   return (
     <div className="space-y-5 pt-2">
-      <Link href="/demo/formats" className="text-sm font-semibold" style={{ color: 'var(--color-primary)' }}>← All league types</Link>
+      <Link href="/league-types" className="text-sm font-semibold" style={{ color: 'var(--color-primary)' }}>← All league types</Link>
       <header className="af-card grid overflow-hidden md:grid-cols-[260px_minmax(0,1fr)]">
         {/* Posters come in landscape and portrait; a fixed box keeps the header short either way. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}

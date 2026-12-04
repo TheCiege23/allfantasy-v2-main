@@ -18,7 +18,8 @@ export function demoHrefFor(href: string | null | undefined, leagueHome: string)
   if (path === '/core/trades') return '/demo/trades'
   // Only segments /core actually serves (`__tests__/core-app/core-segment-links.test.ts` holds every
   // `/core/<x>` literal in the code to that) — Chimmy is a dock, not a /core page, so it has no entry.
-  if (path === '/core/players') return '/demo/players'
+  // The demo's own Player Finder was retired 2026-12-04; the public one needs no account.
+  if (path === '/core/players') return '/players'
   if (path === '/core/standings') return `${leagueHome}/standings`
   if (['/core/matchup', '/core/live', '/core/my-team', '/core/schedule'].includes(path)) return leagueHome
   return SIGNED_IN_PREFIXES.some((p) => path === p || path.startsWith(p.endsWith('/') ? p : `${p}/`) || path.startsWith(`${p}?`))
