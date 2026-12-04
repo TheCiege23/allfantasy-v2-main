@@ -508,7 +508,7 @@ html[data-mode='af'] .af-core {
 
 .af-core .af-label {
   font-weight: 700;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -746,7 +746,7 @@ html[data-mode='af'] .af-core {
 :where(.af-platform-chip) {
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -809,12 +809,13 @@ html[data-mode='af'] .af-core {
   border: 1px solid var(--line2);
   font-family: var(--font-jetbrains-mono, 'JetBrains Mono', ui-monospace, monospace);
   font-weight: 700;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   cursor: pointer;
 }
-@media (max-width: 720px) {
+/* A touch screen wider than 720px (a tablet, a phone in landscape) measured 28px under a finger. */
+@media (max-width: 720px), (pointer: coarse) {
   .af-core .af-mode-chip {
     min-height: 44px;
     min-width: 44px;
@@ -880,7 +881,7 @@ html[data-mode='af'] .af-core {
   color: var(--faint);
 }
 .af-search-kbd {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--faint);
 }
 
@@ -1210,7 +1211,7 @@ html[data-mode='af'] .af-core {
   color: inherit;
   font-family: inherit;
   /* 11px is the app floor (__tests__/core-app/type-floor.test.ts) — the glyph too, not only body text. */
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   line-height: 1;
   letter-spacing: 0;
@@ -1226,6 +1227,10 @@ html[data-mode='af'] .af-core {
 @media (pointer: coarse) {
   .af-core .af-info-tip::after {
     inset: -15px;
+  }
+  /* The top search field measured 40px tall on tablets and phones held sideways (2026-12-04). */
+  .af-core .af-search-input {
+    min-height: 44px;
   }
 }
 .af-core .af-info-tip:hover,

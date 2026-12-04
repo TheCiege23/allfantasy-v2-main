@@ -94,7 +94,7 @@
 .af-hg-label {
   margin: 14px 0 6px;
   color: var(--muted);
-  font: 700 11px/1.3 'JetBrains Mono', ui-monospace, monospace;
+  font: 700 12px/1.3 'JetBrains Mono', ui-monospace, monospace;
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
@@ -210,13 +210,17 @@
   font-weight: 700;
   cursor: pointer;
 }
+/* 40px tall under a finger on phones and tablets (2026-12-04). After the rule above, so it wins. */
+@media (pointer: coarse) {
+  .af-format-chip { min-height: 44px; }
+}
 .af-format-chip b {
   min-width: 22px;
   padding: 1px 6px;
   border-radius: 999px;
   background: var(--surface2, var(--bg));
   color: var(--text2);
-  font: 800 11.5px/1.4 'JetBrains Mono', ui-monospace, monospace;
+  font: 800 12px/1.4 'JetBrains Mono', ui-monospace, monospace;
   text-align: center;
 }
 .af-format-chip:hover { border-color: var(--accent-line); }
@@ -244,7 +248,7 @@
   border-radius: 10px;
   background: var(--chip, var(--surface2));
   color: var(--text2);
-  font: 800 11px/1 'JetBrains Mono', ui-monospace, monospace;
+  font: 800 12px/1 'JetBrains Mono', ui-monospace, monospace;
 }
 .af-cal-main { flex: 1; min-width: 0; }
 .af-cal-name { margin: 0; color: var(--text); font-size: 14px; font-weight: 700; }

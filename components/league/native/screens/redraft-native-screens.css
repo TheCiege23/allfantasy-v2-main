@@ -78,7 +78,7 @@
 
 /* ── Matchup: the broadcast score bug ──────────────────────────────────────────────────────────── */
 .nls-rd-bug { display: flex; flex-direction: column; gap: 18px; padding: 22px 28px 24px; border: 1px solid var(--rd-accent-line); border-radius: 16px; background: linear-gradient(115deg, var(--rd-accent-soft), var(--surface) 58%); }
-.nls-rd-bug-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; color: var(--muted); font: 700 11px/1.2 var(--nl-mono); letter-spacing: .1em; text-transform: uppercase; }
+.nls-rd-bug-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; color: var(--muted); font: 700 12px/1.2 var(--nl-mono); letter-spacing: .1em; text-transform: uppercase; }
 .nls-rd-bug-state { display: inline-flex; align-items: center; gap: 8px; color: var(--text2); }
 .nls-rd-bug-state::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
 .nls-rd-bug-state[data-state=live] { color: var(--rd-accent-text); }
@@ -97,7 +97,7 @@
 .nls-rd-bug-pts[data-lead=true] { color: var(--text); }
 /* The UI font, not mono: mono is wide and broke "5 playing · 2 done" mid-phrase on a phone (polish pass, 2026-12-01). */
 .nls-rd-bug-side small { color: var(--muted); font-family: inherit; font-size: 12px; font-weight: 500; line-height: 1.35; font-variant-numeric: tabular-nums; text-wrap: balance; }
-.nls-rd-bug-vs { padding-bottom: 12px; color: var(--faint); font: 700 11px var(--nl-mono); letter-spacing: .12em; text-transform: uppercase; }
+.nls-rd-bug-vs { padding-bottom: 12px; color: var(--faint); font: 700 12px var(--nl-mono); letter-spacing: .12em; text-transform: uppercase; }
 .nls-rd-bug-meter { display: grid; gap: 8px; }
 .nls-rd-bug-meter .nls-probbar { height: 10px; background: var(--rd-track); }
 .nls-rd-bug-meter .nls-probbar > span:first-child { background: var(--rd-accent); }

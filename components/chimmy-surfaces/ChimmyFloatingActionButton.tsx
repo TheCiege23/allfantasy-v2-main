@@ -20,12 +20,17 @@ export default function ChimmyFloatingActionButton({
   positionClass = 'fixed bottom-6 right-6 z-40',
   className = '',
 }: ChimmyFloatingActionButtonProps) {
+  /*
+   * 52px, written as an arbitrary value. It was `h-13 w-13`, and Tailwind 3.4 has no `13` step, so
+   * neither class generated any CSS: the button shrank to its 24px icon on every page that shows it
+   * (measured 24x24 on /create-league at every size, 2026-12-04).
+   */
   return (
     <button
       onClick={onClick}
       aria-label={label}
       title={label}
-      className={`flex h-13 w-13 items-center justify-center rounded-full bg-indigo-600 shadow-xl hover:bg-indigo-500 active:scale-95 transition-all duration-150 ${positionClass} ${className}`}
+      className={`flex h-[52px] w-[52px] items-center justify-center rounded-full bg-indigo-600 shadow-xl hover:bg-indigo-500 active:scale-95 transition-all duration-150 ${positionClass} ${className}`}
     >
       <Sparkles className="h-6 w-6 text-white" />
       {hasNotification && (

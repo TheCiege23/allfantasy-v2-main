@@ -56,7 +56,7 @@
 .af-sg-can-title {
   margin: 2px 0 6px;
   color: var(--accent);
-  font: 750 11px/1 var(--font-jetbrains-mono, 'JetBrains Mono'), monospace;
+  font: 750 12px/1 var(--font-jetbrains-mono, 'JetBrains Mono'), monospace;
   letter-spacing: .12em;
   text-transform: uppercase;
 }

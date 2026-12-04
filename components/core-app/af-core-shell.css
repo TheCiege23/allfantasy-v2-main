@@ -280,7 +280,7 @@
 .af-nav-badge {
   font-family: var(--font-jetbrains-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-weight: 800;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.1em;
   padding: 3px 6px;
   border-radius: 6px;
@@ -312,7 +312,7 @@
 }
 .af-import-body {
   margin: 6px 0 10px;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.45;
   color: var(--muted);
 }
@@ -471,7 +471,7 @@
   color: var(--text);
   font-family: var(--font-jetbrains-mono, 'JetBrains Mono', ui-monospace, monospace);
   font-weight: 700;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   cursor: pointer;
@@ -684,7 +684,7 @@
   border: 1px solid var(--line2);
   background: var(--chip);
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   line-height: 1;
   cursor: pointer;
@@ -878,7 +878,7 @@
   background: transparent;
   color: var(--faint);
   font-family: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   text-align: left;
   cursor: pointer;
@@ -1099,7 +1099,7 @@
   }
 
   .af-core .af-tabbar-label {
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     letter-spacing: -0.01em;
     line-height: 1.1;
@@ -1464,7 +1464,7 @@
   border-radius: 9px;
   color: var(--faint);
   cursor: pointer;
-  font: 700 11px/1 var(--font-jetbrains-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font: 700 12px/1 var(--font-jetbrains-mono, 'JetBrains Mono', ui-monospace, monospace);
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
@@ -2667,7 +2667,7 @@ html[data-mode='light'] .af-core {
   padding: 6px 8px;
   border-radius: 9px;
   color: var(--accent);
-  font: 700 11px/1 var(--font-jetbrains-mono, 'JetBrains Mono', ui-monospace, monospace);
+  font: 700 12px/1 var(--font-jetbrains-mono, 'JetBrains Mono', ui-monospace, monospace);
   letter-spacing: 0.1em;
   text-transform: uppercase;
   text-decoration: none;
@@ -2756,7 +2756,7 @@ html[data-mode='light'] .af-core {
   }
   .af-core .af-nav-heading.af-label {
     padding: 0 8px 4px;
-    font-size: 11px;
+    font-size: 12px;
     letter-spacing: 0.12em;
   }
   .af-core .af-nav-item {
@@ -3779,8 +3779,18 @@ html[data-mode='light'] .af-core {
     flex-basis: 100%;
     order: 10;
   }
+  /*
+   * The scope pill takes the slack and the ↻ menu keeps its own width. This was `flex: 1 1 0` on
+   * `.af-topbar-right`, and with the `min-width: 0` the phone block gives it, the box shrank to 15px
+   * at 280px: the 44px ↻ button spilled out of it and sat 21px over the search button (1px at
+   * 320px). Measured 2026-12-04. The pill's label already ends in an ellipsis when it runs short.
+   */
   .af-core.af-shell:not([data-league-first='true']) .af-topbar-right {
+    flex: 0 0 auto;
+  }
+  .af-core.af-shell:not([data-league-first='true']) .af-topbar .af-scope {
     flex: 1 1 0;
+    min-width: 0;
   }
   .af-core.af-shell:not([data-league-first='true']) .af-lf-search-btn {
     display: inline-flex;
@@ -3940,7 +3950,7 @@ html[data-mode='light'] .af-core {
   .af-core .af-data-menu > summary span { display: none; }
   .af-core .af-tabbar { display: flex; padding: 5px 4px calc(5px + env(safe-area-inset-bottom, 0px)); background: var(--surface); border-top: 1px solid var(--line2); }
   .af-core .af-tabbar-item { flex: 1 1 0; min-width: 0; min-height: 52px; gap: 4px; border-radius: 12px; }
-  .af-core .af-tabbar-label { font: 600 11px/1.2 system-ui, sans-serif; letter-spacing: 0; }
+  .af-core .af-tabbar-label { font: 600 12px/1.2 system-ui, sans-serif; letter-spacing: 0; }
   .af-core .af-tabbar-item[aria-current='page'] { background: var(--accent-soft); color: var(--accent); }
   .af-core.af-shell[data-rail-open='true'] .af-rail-row-name { font-size: 15px; }
   .af-core.af-shell[data-rail-open='true'] .af-rail-scroll .af-rail-tile { padding: 12px; }
@@ -3965,7 +3975,7 @@ html[data-mode='light'] .af-core {
 .af-core .af-core-bracket-promo-kicker {
   margin: 0;
   color: var(--accent);
-  font: 800 11px/1.2 'JetBrains Mono', monospace;
+  font: 800 12px/1.2 'JetBrains Mono', monospace;
   letter-spacing: .14em;
 }
 .af-core .af-core-bracket-promo h2 {
@@ -4922,7 +4932,7 @@ button.af-rail-sport:focus-visible {
 .af-core .af-account-plan { color: var(--text2); }
 .af-core .af-account-caret {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 .af-core .af-account-panel {
   position: absolute;
@@ -4949,7 +4959,7 @@ button.af-rail-sport:focus-visible {
 }
 .af-core .af-account-section {
   color: var(--muted);
-  font: 800 11px/1 'JetBrains Mono', ui-monospace, monospace;
+  font: 800 12px/1 'JetBrains Mono', ui-monospace, monospace;
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
@@ -5367,6 +5377,29 @@ button.af-rail-sport:focus-visible {
     height: 44px;
     transform: translate(-50%, -50%);
     background: transparent;
+  }
+}
+
+/*
+ * ── Touch: what the tablet block above does not cover (2026-12-04) ──
+ *
+ * The block above gives Sync now, Contact support, Connect a platform, the bracket promo links and
+ * the "?" dot their 44px. This adds the account menu's "Plans & tokens" and "Profile & settings"
+ * rows (40px on a tablet) and centres Sync now's label in its taller box. A coarse pointer only;
+ * a mouse keeps the compact chrome. Above the dual-screen block, which stays last.
+ *
+ * ⚠ DO NOT ADD A SECOND `.af-help-dot::after` HERE. The phone and tablet rules centre a 44px box
+ * with `top/left: 50%` plus a transform. An `inset` rule later in the file overrides top/left and
+ * keeps the transform, so the hit area slides up and left of the dot (this file briefly had one).
+ */
+@media (pointer: coarse) {
+  .af-core .af-account-links a,
+  .af-core .af-account-links .af-admin-shortcut {
+    min-height: 44px;
+  }
+  .af-core .af-syncnow {
+    display: inline-flex;
+    align-items: center;
   }
 }
 
