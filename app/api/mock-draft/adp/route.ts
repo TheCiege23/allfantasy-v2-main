@@ -31,6 +31,8 @@ export async function GET(req: NextRequest) {
       scoring: req.nextUrl.searchParams?.get('scoring') || req.nextUrl.searchParams?.get('format'),
       teamCount: Number(req.nextUrl.searchParams?.get('teamCount') || '0'),
       season: req.nextUrl.searchParams?.get('season'),
+      // A best ball mock asks for the best ball AF ADP board.
+      bestBall: req.nextUrl.searchParams?.get('bestBall') === '1',
       forceRefresh: req.nextUrl.searchParams?.get('refresh') === '1',
     })
 

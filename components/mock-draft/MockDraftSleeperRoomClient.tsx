@@ -1661,6 +1661,8 @@ export default function MockDraftSleeperRoomClient({
       scoring: nextSettings.scoring,
       teamCount: String(nextSettings.teamCount),
     })
+    // AF ADP from the best ball board, the one a best ball league's draft room reads.
+    if (nextSettings.bestBall) params.set('bestBall', '1')
     const response = await fetch(`/api/mock-draft/adp?${params.toString()}`)
     const payload = (await response.json().catch(() => ({}))) as { entries?: unknown[]; error?: string }
     if (!response.ok) {

@@ -158,6 +158,10 @@ describe('the open mock setup', () => {
     expect(pool.length).toBe(200)
     expect(pool.some((p) => p.position === 'K' || p.position === 'DEF')).toBe(false)
     expect(saved.state.settings.bestBall).toBe(true)
+    // AF ADP from the best ball board (#4586): the pool request says best ball.
+    const adp = calls.filter((u) => u.includes('/api/mock-draft/adp'))
+    expect(adp.length).toBeGreaterThan(0)
+    expect(adp.every((u) => new URL(u, 'http://x').searchParams.get('bestBall') === '1')).toBe(true)
   }, 30_000)
 
   it('a redraft draft keeps its kickers and shows no best ball notes', async () => {
@@ -173,5 +177,9 @@ describe('the open mock setup', () => {
     fireEvent.click((await screen.findAllByTestId(/-tab-roster$/, {}, { timeout: 10_000 }))[0]!)
     expect(screen.getAllByTestId('mock-draft-roster-panel').length).toBeGreaterThan(0)
     expect(screen.queryByTestId('mock-draft-best-ball-notes')).toBeNull()
+    // ...and its pool request does not ask for the best ball board.
+    const adp = calls.filter((u) => u.includes('/api/mock-draft/adp'))
+    expect(adp.length).toBeGreaterThan(0)
+    expect(adp.some((u) => new URL(u, 'http://x').searchParams.has('bestBall'))).toBe(false)
   }, 30_000)
 })
