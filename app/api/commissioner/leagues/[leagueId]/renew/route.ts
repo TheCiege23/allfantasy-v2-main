@@ -32,6 +32,7 @@ import { checkAndTriggerRatingIfOffseason } from '@/lib/commissioner/Commissione
 import { readBracketResult } from '@/lib/redraft/offseason/RedraftOffseasonService'
 import { releaseRemovedManagers } from '@/lib/redraft/offseason/releaseRemovedManagers'
 import { applyNoPlayoffRenewalSwitch, seasonTotalNoPlayoffsAtRenewal } from '@/lib/bestball/seasonTotalRenewal'
+import { isSeasonTotalBestBallLeague } from '@/lib/bestball/seasonTotalLeague'
 import {
   isAlreadyRenewedIntoSeason,
   isSeasonOverForRenewal,
@@ -87,7 +88,7 @@ export async function GET(
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
     select: {
-      userId: true, season: true, sport: true, isDynasty: true,
+      userId: true, season: true, sport: true, isDynasty: true, leagueType: true, bestBallMode: true,
       leagueVariant: true, status: true, settings: true, scoring: true,
       zombieLeague: { select: { universeId: true } },
       name: true, leagueSize: true,
@@ -214,6 +215,8 @@ export async function GET(
     draftTeams,
     draftOrderModes: RENEW_DRAFT_ORDER_MODES,
     defaultDraftOrder: resolveRenewDraftOrderMode(savedDraftOrderMethod) ?? 'standings',
+    // A season-total best ball league's standings are points: "worst" means fewest points.
+    draftOrderByPoints: isSeasonTotalBestBallLeague({ leagueType: league.leagueType, bestBallMode: league.bestBallMode, settings }),
   })
 }
 

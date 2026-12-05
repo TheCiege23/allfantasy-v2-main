@@ -129,6 +129,14 @@ describe('the announcement', () => {
     expect(huge.length).toBeLessThanOrEqual(ANNOUNCEMENT_LIMIT)
     expect(huge).toMatch(/word$|\.$/)
   })
+
+  it('a season-total best ball league drafts by points, so it says points (best ball audit, finding 8)', () => {
+    expect(buildRolloverAnnouncement({ ...base, draftOrderByPoints: true })).toMatch(/The draft goes by fewest points picking first\. Let us know you’re in\.$/)
+    expect(buildRolloverAnnouncement({ ...base, draftOrderByPoints: true, language: 'es' })).toMatch(/El draft sigue quien sumó menos puntos eligiendo primero\. Confirma que vuelves\.$/)
+    // [control] champion first reads the same either way; a head-to-head league keeps the record.
+    expect(buildRolloverAnnouncement({ ...base, draftOrderByPoints: true, draftOrder: 'reverse_standings' })).toMatch(/The draft goes by the champion picks first\./)
+    expect(buildRolloverAnnouncement({ ...base, draftOrderByPoints: false })).toMatch(/The draft goes by worst record picks first\./)
+  })
 })
 
 describe('the league read', () => {
@@ -171,6 +179,35 @@ describe('the league read', () => {
     })
     expect(r.view.plan.canRenew).toBe(true)
     expect(r.view.extras).toBeNull()
+  })
+
+  it('a season-total best ball league reads as ordered by points; head-to-head best ball does not', async () => {
+    const bestBall = (bb: Record<string, unknown>) =>
+      league({ leagueType: 'best_ball', bestBallMode: true, settings: { league_type: 'best_ball', best_ball_settings: bb } })
+    m.prisma.league.findUnique.mockResolvedValueOnce(bestBall({ matchupFormat: 'cumulative', playoffFormat: 'none' }))
+    const r = await readRolloverView('L', 'boss')
+    if (!r.ok || !r.view.applies || r.view.kind !== 'redraft') throw new Error('expected a redraft view')
+    expect(r.view.input.draftOrderByPoints).toBe(true)
+    m.prisma.league.findUnique.mockResolvedValueOnce(bestBall({ matchupFormat: 'h2h', playoffFormat: 'bracket' }))
+    const h2h = await readRolloverView('L', 'boss')
+    if (!h2h.ok || !h2h.view.applies || h2h.view.kind !== 'redraft') throw new Error('expected a redraft view')
+    expect(h2h.view.input.draftOrderByPoints).toBe(false)
+  })
+
+  it('the drafted announcement of a season-total league says points; head-to-head says record', async () => {
+    m.plan.mockResolvedValue(true)
+    m.prisma.leagueSettings.findUnique.mockResolvedValue({ draftOrderMethod: 'worst_to_first' })
+    const bestBall = (bb: Record<string, unknown>) =>
+      league({ leagueType: 'best_ball', bestBallMode: true, settings: { league_type: 'best_ball', best_ball_settings: bb } })
+    m.prisma.league.findUnique.mockResolvedValueOnce(bestBall({ matchupFormat: 'cumulative', playoffFormat: 'none' }))
+    const r = await readRolloverView('L', 'boss')
+    if (!r.ok || !r.view.applies) throw new Error('expected a view')
+    expect(r.view.extras!.announcement.en).toMatch(/The draft goes by fewest points picking first\./)
+    expect(r.view.extras!.announcement.es).toMatch(/El draft sigue quien sumó menos puntos eligiendo primero\./)
+    m.prisma.league.findUnique.mockResolvedValueOnce(bestBall({ matchupFormat: 'h2h', playoffFormat: 'bracket' }))
+    const h2h = await readRolloverView('L', 'boss')
+    if (!h2h.ok || !h2h.view.applies) throw new Error('expected a view')
+    expect(h2h.view.extras!.announcement.en).toMatch(/The draft goes by worst record picks first\./)
   })
 
   it('AF Commissioner: the drafted announcement in both languages, and the dues-to-payouts carry', async () => {
@@ -283,6 +320,18 @@ describe('the hub card', () => {
     expect(screen.getByTestId('rollover-extras').textContent).toContain('next season’s dues are $150')
     fireEvent.click(screen.getByTestId('rollover-announce'))
     expect(screen.getByTestId('broadcast-modal').textContent).toBe('We are back!')
+  })
+
+  it('a season-total best ball league: the first order reads "Fewest points picks first"', async () => {
+    stub({ ...VIEW, input: input({ draftOrderByPoints: true }) })
+    render(<RolloverWizard leagueId="L" />)
+    const select = (await screen.findByTestId('rollover-order')) as HTMLSelectElement
+    expect(select.querySelector('option[value="standings"]')!.textContent).toBe('Fewest points picks first')
+    cleanup()
+    stub(VIEW)
+    render(<RolloverWizard leagueId="L" />)
+    const control = (await screen.findByTestId('rollover-order')) as HTMLSelectElement
+    expect(control.querySelector('option[value="standings"]')!.textContent).toBe('Worst record picks first')
   })
 
   it('hidden mid-season and outside the leagues it applies to', async () => {

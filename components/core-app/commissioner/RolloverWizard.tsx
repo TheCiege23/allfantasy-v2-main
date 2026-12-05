@@ -187,7 +187,7 @@ export function RolloverWizard({ leagueId }: { leagueId: string }) {
         return (
           <label className="af-ch-rollover-field">
             <select value={order} disabled={!plan.canRenew} onChange={(e) => setOrder(e.target.value as Order)} data-testid="rollover-order">
-              <option value="standings">{m.rolloverOrderWorstFirst}</option>
+              <option value="standings">{input.draftOrderByPoints ? m.rolloverOrderFewestPointsFirst : m.rolloverOrderWorstFirst}</option>
               <option value="reverse_standings">{m.rolloverOrderChampionFirst}</option>
               <option value="random">{m.rolloverOrderRandom}</option>
             </select>
