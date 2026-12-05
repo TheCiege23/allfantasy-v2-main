@@ -2,6 +2,7 @@
 const base = String(process.env.BRACKET_SYNC_URL ?? "").replace(/\/$/, "")
 const secret = String(process.env.CRON_SECRET ?? "").trim()
 if (!base || !secret) throw new Error("BRACKET_SYNC_URL and CRON_SECRET are required")
+const retryDelayMs = Number(process.env.BRACKET_SYNC_RETRY_DELAY_MS ?? 5_000)
 
 const now = new Date()
 const year = now.getUTCFullYear()
@@ -12,17 +13,38 @@ const jobs = [
   // returns without calling ESPN outside that window.
   { sport: "nfl", season: now.getUTCMonth() <= 1 ? year - 1 : year },
 ]
+
+/* A 502/503/504 or a dropped connection is usually the app's container being swapped
+ * during a deploy. Try once more after a short pause before calling the run failed.
+ * A 4xx (bad secret, bad request) or any other status is not retried. */
+const retryable = (status) => status === 502 || status === 503 || status === 504
+async function postJob(job) {
+  for (let attempt = 1; ; attempt += 1) {
+    let response
+    try {
+      response = await fetch(`${base}/api/cron/season-bracket-results`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-cron-secret": secret },
+        body: JSON.stringify({ ...job, apply: true }),
+        signal: AbortSignal.timeout(90_000),
+      })
+    } catch (error) {
+      if (attempt >= 2) throw error
+      console.warn(`Bracket result sync for ${job.sport} could not connect (${error instanceof Error ? error.message : String(error)}); retrying once`)
+      await new Promise((resolve) => setTimeout(resolve, retryDelayMs))
+      continue
+    }
+    if (response.ok) return response.json()
+    if (attempt >= 2 || !retryable(response.status)) throw new Error(`Bracket worker HTTP ${response.status}`)
+    console.warn(`Bracket result sync for ${job.sport} got HTTP ${response.status}; retrying once`)
+    await new Promise((resolve) => setTimeout(resolve, retryDelayMs))
+  }
+}
+
 let failed = false
 for (const job of jobs) {
   try {
-    const response = await fetch(`${base}/api/cron/season-bracket-results`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-cron-secret": secret },
-      body: JSON.stringify({ ...job, apply: true }),
-      signal: AbortSignal.timeout(90_000),
-    })
-    if (!response.ok) throw new Error(`Bracket worker HTTP ${response.status}`)
-    const result = await response.json()
+    const result = await postJob(job)
     const outcomes = (result.rows ?? []).reduce((counts, row) => {
       counts[row.outcome] = (counts[row.outcome] ?? 0) + 1
       return counts
