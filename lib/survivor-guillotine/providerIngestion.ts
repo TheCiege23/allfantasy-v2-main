@@ -61,6 +61,7 @@ export async function ingestSGProviderData(args: SGIngestRequest) {
     const dates = requestedDates.filter(date => !waitingForDates.includes(date))
     if (dates.some(date => !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)))) throw Error('Invalid NBA game date')
     const result = await ingestRollingInsightsGameLogs({ sport: 'NBA', dates, persistSchedule: true, expectedSeason: season,
+      regularNbaScheduleGameIds: new Set(schedule.rows.map(game => game.externalId)),
       reportGames: true, batchPlayerWrites: true, protectOfficialNba: true, shouldStop: () => Date.now() - now.getTime() > 180_000 })
     const expected = schedule.rows.filter(game => game.startTime <= now && dates.includes(easternCalendarDay(game.startTime)!.toISOString().slice(0, 10)) && !['postponed', 'cancelled'].includes(game.status))
     const measured = new Map((result.gameResults ?? []).map(game => [game.gameId, game]))

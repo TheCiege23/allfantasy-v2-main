@@ -22,6 +22,9 @@ export type RiSeasonType = 'regular' | 'pre' | 'post'
 
 const PRE = /\b(pre[\s-]?season|spring training|exhibition)\b/i
 const REGULAR = /^\s*regular(\s+season)?\s*$/i
+/** Rolling Insights uses this umbrella label for NBA Cup games regardless of round. */
+export const isRiNbaCupLabel = (raw: unknown): boolean =>
+  typeof raw === 'string' && /^in-season tournament$/i.test(raw.trim())
 const POST =
   /\b(post[\s-]?season|playoffs?|wild\s*card|div(ision(al)?)?\s*(rd|round|series)|conf(erence)?\s*(champ|finals?)|championship|super bowl|world series|stanley cup|finals?|play[\s-]?in|alcs|nlcs|alds|nlds)\b/i
 
