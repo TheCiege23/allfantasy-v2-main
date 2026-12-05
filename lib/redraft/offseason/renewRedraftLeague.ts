@@ -49,6 +49,7 @@ import { SEASON_DRAFT_MUTATION_BLOCKED } from '@/lib/tournament/seasonDraftMutat
 import { logAction } from '@/server/services/auditService'
 import { effectiveFaabRolloverRule, storedFaabRolloverRule, type RenewalFamily } from '@/lib/waiver-wire/faab-rollover'
 import { releaseRemovedManagers } from '@/lib/redraft/offseason/releaseRemovedManagers'
+import { applyNoPlayoffRenewalSwitch, seasonTotalNoPlayoffsAtRenewal } from '@/lib/bestball/seasonTotalRenewal'
 
 export type RenewDraftOrderMode = 'random' | 'standings' | 'reverse_standings' | 'manual'
 
@@ -246,6 +247,8 @@ export async function renewRedraftLeague(
       id: true,
       sport: true,
       platform: true,
+      leagueType: true,
+      bestBallMode: true,
       waiverBudget: true,
       lifecycleState: true,
       lifecycleMetadata: true,
@@ -352,6 +355,7 @@ export async function renewRedraftLeague(
   const faabRule = effectiveFaabRolloverRule(storedFaabRolloverRule(league.waiverSettings?.waiverEngineConfig), opts.faabFamily ?? 'redraft')
   const now = new Date()
   const fromState = league.lifecycleState
+  const noPlayoffSwitch = seasonTotalNoPlayoffsAtRenewal(league)
 
   let written: {
     sessionId: string
@@ -372,6 +376,10 @@ export async function renewRedraftLeague(
           select: { id: true },
         })
         if (open) throw new AlreadyRenewedError(ALREADY_RENEWED_MESSAGE)
+
+        // A season-total best ball league renews with no playoffs (lib/bestball/seasonTotalRenewal.ts) — BEFORE
+        // the season is built, so it is built for the whole season rather than cloned with playoff weeks.
+        if (noPlayoffSwitch) await applyNoPlayoffRenewalSwitch(tx, leagueId, noPlayoffSwitch)
 
         // (b) the season — through THIS transaction, so it rolls back with everything else.
         const incoming = await ensureNextRedraftSeasonShell(leagueId, outgoingId, tx)

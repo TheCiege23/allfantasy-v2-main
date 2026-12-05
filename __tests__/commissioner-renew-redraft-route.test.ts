@@ -20,6 +20,7 @@ const m = vi.hoisted(() => ({
   waiverSettingsFindUnique: vi.fn(),
   transaction: vi.fn(),
   releaseRemoved: vi.fn(),
+  applySwitch: vi.fn(),
 }))
 
 vi.mock('next-auth', () => ({ getServerSession: m.getServerSession }))
@@ -41,6 +42,10 @@ vi.mock('@/lib/prisma', () => ({
   },
 }))
 vi.mock('@/lib/redraft/offseason/releaseRemovedManagers', () => ({ releaseRemovedManagers: m.releaseRemoved }))
+vi.mock('@/lib/bestball/seasonTotalRenewal', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/bestball/seasonTotalRenewal')>()),
+  applyNoPlayoffRenewalSwitch: m.applySwitch,
+}))
 vi.mock('@/lib/redraft/offseason/renewRedraftLeague', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/redraft/offseason/renewRedraftLeague')>()),
   renewRedraftLeague: m.renew,
@@ -372,5 +377,57 @@ describe('POST renew — removed managers leave their team (season-end audit, fi
     m.releaseRemoved.mockResolvedValue({ released: 0 })
     await post({ removeMemberIds: ['t1'] })
     expect(removedNote()).toBeUndefined()
+  })
+})
+
+/*
+ * A season-total best ball league renews with no playoffs (lib/bestball/seasonTotalRenewal.ts). The route writes
+ * the settings it read at the top of the request back in step 6, so without care it would put the playoffs back
+ * over the switch the redraft renewal just made.
+ */
+describe('POST renew — a season-total best ball league switches to no playoffs', () => {
+  const seasonTotal = { matchupFormat: 'cumulative', cumulativeScoring: true, playoffFormat: 'advancement', playoffTeams: 6, regularSeasonLength: 14 }
+  const bestBall = (bb: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    redraftLeague({ leagueVariant: 'best_ball', leagueType: 'best_ball', bestBallMode: true, settings: { league_type: 'best_ball', best_ball_settings: bb, playoff_structure: { playoff_start_week: 15 } }, ...extra })
+  const written = () => m.leagueUpdate.mock.calls.at(-1)![0].data.settings
+  const playoffsNote = () => (m.notify.mock.calls.at(-1)?.[3] as Array<{ field: string }> | undefined)?.find((c) => c.field === 'Playoffs')
+
+  it('🛑 redraft: the settings written in step 6 have no playoffs — the switch made inside the renewal is not undone', async () => {
+    m.leagueFindUnique.mockResolvedValue(bestBall(seasonTotal))
+    const res = await post({ draftOrder: 'random' })
+    expect(res.status).toBe(200)
+    expect(written().best_ball_settings).toMatchObject({ playoffFormat: 'none', playoffTeams: 0, regularSeasonLength: 17 })
+    expect(written().playoff_structure.playoff_start_week).toBeNull()
+    expect(written().renewal_completed_for_season).toBe(2027)
+    // The renewal's own transaction switched the league and its next season; the route does not do it twice.
+    expect(m.applySwitch).not.toHaveBeenCalled()
+    expect(playoffsNote()).toMatchObject({ newValue: 'None: most points over the season wins' })
+  })
+
+  it('🛑 dynasty: next season was built when last season closed, so the route switches it, in a transaction', async () => {
+    m.leagueFindUnique.mockResolvedValue(bestBall(seasonTotal, { leagueVariant: 'dynasty', isDynasty: true }))
+    const res = await post({})
+    expect(res.status).toBe(200)
+    expect(m.renew).not.toHaveBeenCalled()
+    expect(m.applySwitch).toHaveBeenCalledWith('route-tx', 'L1', expect.objectContaining({ weeks: 17 }))
+    expect(written().best_ball_settings).toMatchObject({ playoffFormat: 'none', playoffTeams: 0 })
+  })
+
+  it('a refused renewal switches nothing', async () => {
+    m.leagueFindUnique.mockResolvedValue(bestBall(seasonTotal))
+    m.renew.mockResolvedValue({ ok: false, code: 'DRAFT_STILL_OPEN', message: 'open' })
+    await post({ draftOrder: 'random' })
+    expect(m.applySwitch).not.toHaveBeenCalled()
+    expect(m.leagueUpdate).not.toHaveBeenCalled()
+  })
+
+  it('[control] a head-to-head best ball league keeps its playoffs and gets no Playoffs note', async () => {
+    const h2h = { matchupFormat: 'h2h', cumulativeScoring: false, playoffFormat: 'bracket', playoffTeams: 6, regularSeasonLength: 14 }
+    m.leagueFindUnique.mockResolvedValue(bestBall(h2h))
+    await post({ draftOrder: 'random' })
+    expect(written().best_ball_settings).toEqual(h2h)
+    expect(written().playoff_structure.playoff_start_week).toBe(15)
+    expect(m.applySwitch).not.toHaveBeenCalled()
+    expect(playoffsNote()).toBeUndefined()
   })
 })

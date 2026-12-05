@@ -161,6 +161,8 @@ export type CommishHealthSummary = {
   format?: string | null
   /** AllFantasy league: is the season running? Outside it the score is withheld and nobody is flagged as quiet. */
   phase?: 'in_season' | 'not_in_season'
+  /** Not in season, and the league has never played one: it is before its first draft, not between seasons. */
+  firstSeason?: boolean
   /** Not in season: teams still without a manager, to fill before next season. */
   openTeams?: number
   /** Managers the commissioner should check on — already filtered by `managersToCheck`. */

@@ -5,11 +5,12 @@ import { generateSchedule } from '@/lib/redraft/scheduleEngine'
 import { seasonScheduleOrder } from './seasonScheduleOrder'
 import { scheduleDivisionsForRosters } from '@/lib/league/divisions/leagueDivisions'
 import { isGuillotineLeague } from '@/lib/guillotine/GuillotineLeagueConfig'
+import { noPlayoffBestBallSeasonWeeks } from '@/lib/bestball/noPlayoffSeason'
 
 export type NextRedraftSeasonShell = { id: string; season: number }
 
 /** The client the shell is written through: the global client, or a caller's open transaction. */
-type ShellDb = Pick<Prisma.TransactionClient, 'redraftSeason' | 'league' | 'redraftRoster' | 'redraftMatchup'>
+export type ShellDb =Pick<Prisma.TransactionClient, 'redraftSeason' | 'league' | 'redraftRoster' | 'redraftMatchup'>
 
 /**
  * Ensures a "next" RedraftSeason exists for a league whose season just
@@ -98,6 +99,17 @@ export async function ensureNextRedraftSeasonShell(
   const isGuillotine = await isGuillotineLeague(leagueId).catch(() => false)
   const noHeadToHead = isGuillotine || league.survivorMode === true
 
+  /*
+   * 🛑 A BEST BALL LEAGUE WITH NO PLAYOFFS PLAYS THE SEASON ITS SETTINGS SAY, NOT LAST SEASON'S. Cloning is
+   * right while the format is unchanged, but a season-total league switched to no playoffs at renewal
+   * (lib/bestball/seasonTotalRenewal.ts) played last season with playoff weeks: a clone gives it a regular
+   * season that stops short, a playoff week inside the season, and a no-playoff finish waiting on weeks
+   * with no games. Its first season is built the same way (resolveCreatedSeasonWeeks).
+   */
+  const noPlayoffWeeks = noPlayoffBestBallSeasonWeeks(league)
+  const totalWeeks = noPlayoffWeeks ?? completedSeason.totalWeeks
+  const playoffStartWeek = isGuillotine || noPlayoffWeeks != null ? totalWeeks + 1 : completedSeason.playoffStartWeek
+
   const write = async (tx: ShellDb): Promise<NextRedraftSeasonShell> => {
     const rs = await tx.redraftSeason.create({
       data: {
@@ -105,15 +117,14 @@ export async function ensureNextRedraftSeasonShell(
         sport: completedSeason.sport,
         season: nextSeasonYear,
         status: 'setup',
-        totalWeeks: completedSeason.totalWeeks,
-        playoffStartWeek: isGuillotine ? completedSeason.totalWeeks + 1 : completedSeason.playoffStartWeek,
+        totalWeeks,
+        playoffStartWeek,
         currentWeek: 0,
         medianGame: completedSeason.medianGame,
       },
     })
 
-    const rosters: { id: string }[] = []
-    const rosterTeam: Array<{ rosterId: string; ids: string[] }> = []
+    const rosters: Array<{ id: string; ownerId: string }> = []
     for (const t of shells) {
       const r = await tx.redraftRoster.create({
         data: {
@@ -125,9 +136,7 @@ export async function ensureNextRedraftSeasonShell(
           avatarUrl: t.avatarUrl,
         },
       })
-      rosters.push({ id: r.id })
-      // An orphan team's owner id is `roster:<externalId or team id>`; either form names its team.
-      rosterTeam.push({ rosterId: r.id, ids: [t.ownerId, t.ownerId.startsWith('roster:') ? t.ownerId.slice('roster:'.length) : null].filter((v): v is string => Boolean(v)) })
+      rosters.push({ id: r.id, ownerId: t.ownerId })
     }
 
     if (noHeadToHead) {
@@ -135,34 +144,18 @@ export async function ensureNextRedraftSeasonShell(
       return { id: rs.id, season: nextSeasonYear }
     }
 
-    const divisions = scheduleDivisionsForRosters(league.settings, league.teams, rosterTeam)
-    const slots = generateSchedule(
-      // A new order each season (seasonScheduleOrder.ts): the same order made the same schedule every year.
-      seasonScheduleOrder(rosters, leagueId, nextSeasonYear),
-      completedSeason.totalWeeks,
-      completedSeason.playoffStartWeek,
-      completedSeason.sport,
-      {
-        medianGame: completedSeason.medianGame,
-        divisionByRoster: divisions?.byRoster ?? null,
-        divisionRivalsTwice: divisions?.rivalsTwice === true,
-        gamesPerWeek: readGamesPerWeek(league.settings),
-      },
-    )
-    for (const s of slots) {
-      if (s.type === 'median') continue
-      await tx.redraftMatchup.create({
-        data: {
-          seasonId: rs.id,
-          leagueId,
-          week: s.week,
-          type: 'regular',
-          homeRosterId: s.home,
-          awayRosterId: s.away,
-          isMedianMatchup: false,
-        },
-      })
-    }
+    await writeSeasonRoundRobin(tx, {
+      leagueId,
+      seasonId: rs.id,
+      seasonYear: nextSeasonYear,
+      sport: completedSeason.sport,
+      totalWeeks,
+      playoffStartWeek,
+      medianGame: completedSeason.medianGame,
+      leagueSettings: league.settings,
+      leagueTeams: league.teams,
+      rosters,
+    })
 
     await tx.league.update({
       where: { id: leagueId },
@@ -172,4 +165,59 @@ export async function ensureNextRedraftSeasonShell(
     return { id: rs.id, season: nextSeasonYear }
   }
   return db ? write(db) : prisma.$transaction((tx) => write(tx))
+}
+
+/**
+ * A next season's head-to-head schedule: every regular-season week, in a new order each season. The shell
+ * above writes it, and so does a season refitted before it is played (lib/bestball/seasonTotalRenewal.ts).
+ */
+export async function writeSeasonRoundRobin(
+  tx: ShellDb,
+  p: {
+    leagueId: string
+    seasonId: string
+    seasonYear: number
+    sport: string
+    totalWeeks: number
+    playoffStartWeek: number
+    medianGame: boolean
+    leagueSettings: unknown
+    leagueTeams: Parameters<typeof scheduleDivisionsForRosters>[1]
+    /** The season's rosters, in the order they were created. */
+    rosters: ReadonlyArray<{ id: string; ownerId: string }>
+  },
+): Promise<void> {
+  // An orphan team's owner id is `roster:<externalId or team id>`; either form names its team.
+  const rosterTeam = p.rosters.map((r) => ({
+    rosterId: r.id,
+    ids: [r.ownerId, r.ownerId.startsWith('roster:') ? r.ownerId.slice('roster:'.length) : null].filter((v): v is string => Boolean(v)),
+  }))
+  const divisions = scheduleDivisionsForRosters(p.leagueSettings, p.leagueTeams, rosterTeam)
+  const slots = generateSchedule(
+    // A new order each season (seasonScheduleOrder.ts): the same order made the same schedule every year.
+    seasonScheduleOrder(p.rosters.map((r) => ({ id: r.id })), p.leagueId, p.seasonYear),
+    p.totalWeeks,
+    p.playoffStartWeek,
+    p.sport,
+    {
+      medianGame: p.medianGame,
+      divisionByRoster: divisions?.byRoster ?? null,
+      divisionRivalsTwice: divisions?.rivalsTwice === true,
+      gamesPerWeek: readGamesPerWeek(p.leagueSettings),
+    },
+  )
+  for (const s of slots) {
+    if (s.type === 'median') continue
+    await tx.redraftMatchup.create({
+      data: {
+        seasonId: p.seasonId,
+        leagueId: p.leagueId,
+        week: s.week,
+        type: 'regular',
+        homeRosterId: s.home,
+        awayRosterId: s.away,
+        isMedianMatchup: false,
+      },
+    })
+  }
 }

@@ -36,6 +36,7 @@ const m = vi.hoisted(() => ({
   logAction: vi.fn(),
   releaseRemoved: vi.fn(),
   txDraftSessionFindUnique: vi.fn(),
+  applySwitch: vi.fn(),
 }))
 
 const tx = {
@@ -72,6 +73,10 @@ vi.mock('@/lib/live-draft-engine/createNextLeagueDraft', async (importOriginal) 
 }))
 vi.mock('@/server/services/auditService', () => ({ logAction: m.logAction }))
 vi.mock('@/lib/redraft/offseason/releaseRemovedManagers', () => ({ releaseRemovedManagers: m.releaseRemoved }))
+vi.mock('@/lib/bestball/seasonTotalRenewal', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/bestball/seasonTotalRenewal')>()),
+  applyNoPlayoffRenewalSwitch: m.applySwitch,
+}))
 
 import {
   buildRenewalSlotOrder,
@@ -232,6 +237,29 @@ describe('buildRenewalSlotOrder', () => {
   ])('manual: refuses a list with %s', (_label, manualOrder) => {
     const r = buildRenewalSlotOrder({ mode: 'manual', teams, manualOrder: manualOrder as string[] | undefined })
     expect(r).toMatchObject({ ok: false, code: 'INVALID_MANUAL_ORDER' })
+  })
+})
+
+describe('renewRedraftLeague: a season-total best ball league switches to no playoffs (owner, 2026-12-04)', () => {
+  const bestBall = (bb: Record<string, unknown>) =>
+    league({ leagueType: 'best_ball', bestBallMode: true, settings: { league_type: 'best_ball', best_ball_settings: bb } })
+
+  it('🛑 inside the renewal, BEFORE next season is built, so it is built for the whole season', async () => {
+    m.leagueFindUnique.mockResolvedValue(bestBall({ matchupFormat: 'cumulative', cumulativeScoring: true, playoffFormat: 'advancement', playoffTeams: 6 }))
+    const r = await renewRedraftLeague('L1', 'commish', { draftOrder: 'random' })
+    expect(r).toMatchObject({ ok: true })
+    expect(m.applySwitch).toHaveBeenCalledWith(tx, 'L1', expect.objectContaining({ weeks: 17 }))
+    expect(m.applySwitch.mock.calls[0]![2].settings.best_ball_settings).toMatchObject({ playoffFormat: 'none', playoffTeams: 0 })
+    expect(m.applySwitch.mock.invocationCallOrder[0]!).toBeLessThan(m.ensureShell.mock.invocationCallOrder[0]!)
+  })
+
+  it('[control] head-to-head and a league already without playoffs are left alone', async () => {
+    m.leagueFindUnique.mockResolvedValue(bestBall({ matchupFormat: 'h2h', playoffFormat: 'bracket', playoffTeams: 6 }))
+    await renewRedraftLeague('L1', 'commish', { draftOrder: 'random' })
+    m.leagueFindUnique.mockResolvedValue(bestBall({ matchupFormat: 'cumulative', playoffFormat: 'none', playoffTeams: 0 }))
+    await renewRedraftLeague('L1', 'commish', { draftOrder: 'random' })
+    expect(m.ensureShell).toHaveBeenCalledTimes(2)
+    expect(m.applySwitch).not.toHaveBeenCalled()
   })
 })
 

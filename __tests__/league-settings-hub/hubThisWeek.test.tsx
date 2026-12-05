@@ -19,6 +19,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: 
 
 afterEach(() => {
   cleanup()
+  window.localStorage.clear()
   vi.unstubAllGlobals()
   window.location.hash = ''
 })
@@ -163,6 +164,38 @@ describe('the four sections', () => {
       window.dispatchEvent(new HashChangeEvent('hashchange'))
     })
     await waitFor(() => expect(isOpen('rules')).toBe(true))
+  })
+
+  it('a section the commissioner opened stays open next time (rule 4), per league', async () => {
+    const first = render(<LeagueSettingsHubView data={makeData()} cb={cb()} initialTab="hub" slots={{ leagueHealth: health }} />)
+    const rules = document.querySelector('[data-door="rules"]') as HTMLDetailsElement
+    act(() => {
+      rules.open = true
+      rules.dispatchEvent(new Event('toggle'))
+    })
+    expect(JSON.parse(window.localStorage.getItem('af-hub-doors:L1') ?? '[]')).toEqual(['rules'])
+    first.unmount()
+    const again = render(<LeagueSettingsHubView data={makeData()} cb={cb()} initialTab="hub" slots={{ leagueHealth: health }} />)
+    await waitFor(() => expect(isOpen('rules')).toBe(true))
+    expect(isOpen('managers')).toBe(false)
+    // Closing it is remembered too.
+    act(() => {
+      const d = document.querySelector('[data-door="rules"]') as HTMLDetailsElement
+      d.open = false
+      d.dispatchEvent(new Event('toggle'))
+    })
+    expect(JSON.parse(window.localStorage.getItem('af-hub-doors:L1') ?? '[]')).toEqual([])
+    again.unmount()
+    // Another league starts closed.
+    render(<LeagueSettingsHubView data={makeData({ leagueId: 'L2' })} cb={cb()} initialTab="hub" slots={{ leagueHealth: health }} />)
+    expect(isOpen('rules')).toBe(false)
+  })
+
+  it('a section opened by a link, not a tap, is not remembered', async () => {
+    window.location.hash = '#af-lsh-members'
+    render(<LeagueSettingsHubView data={makeData()} cb={cb()} initialTab="hub" slots={{ leagueHealth: health }} />)
+    await waitFor(() => expect(isOpen('managers')).toBe(true))
+    expect(window.localStorage.getItem('af-hub-doors:L1')).toBeNull()
   })
 
   it('what sits where', () => {
