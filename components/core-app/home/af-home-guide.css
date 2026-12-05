@@ -303,13 +303,16 @@
 .af-core .af-hg-foldrow > summary::after { content: '▾'; position: absolute; right: 0; top: 50%; translate: 0 -50%; color: var(--muted); }
 .af-core .af-hg-foldrow[open] > summary::after { rotate: 180deg; }
 
-.af-core .af-hg-cardfold > details > summary { list-style: none; cursor: pointer; margin-bottom: 0; padding-right: 22px; position: relative; }
+/* The fold's whole header is its tap target, so it gets the 44px floor at every size (owner's
+   call, 2026-12-04: it measured 19-22px). Centre the title and the arrow in that height. */
+.af-core .af-hg-cardfold > details > summary { list-style: none; cursor: pointer; margin-bottom: 0; padding-right: 22px; position: relative; min-height: 44px; align-items: center; }
 .af-core .af-hg-cardfold > details > summary::-webkit-details-marker { display: none; }
 .af-core .af-hg-cardfold > details > summary::after {
   content: '▾';
   position: absolute;
   right: 0;
-  top: 2px;
+  top: 50%;
+  translate: 0 -50%;
   color: var(--muted);
 }
 .af-core .af-hg-cardfold > details[open] > summary { margin-bottom: 12px; }

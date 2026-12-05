@@ -209,9 +209,13 @@ harm to a real user.
    - the Terms, Privacy and State notice links (15 to 16px tall) on sign-up and the invite page;
    - the landing's top Sign in and Sign up buttons in iPad landscape (36px), where the desktop nav
      appears under a finger.
-4. **Done 2026-12-04 (c80712de).** **On a touch tablet, the collapsed league list shows status by colour alone.** The words ("Fix
-   lineup") are only in a hover tooltip (`AfCoreShell.tsx`, rail row `title`), and tablets default
-   to the collapsed list. Show a short word or icon, or open the list by default on touch tablets.
+4. **Done 2026-12-04 (#4576): the collapsed league list says what a dot means.** On a touch tablet
+   a flagged league showed its status by colour alone; the words were in a hover tooltip a finger
+   cannot open. Each flagged crest on the collapsed list now has one word under it: Fix, Check,
+   Draft or Offer, in the dot's colour, 12px. Opening the list by default was ruled out (it leaves an
+   iPad a ~290px page). Checked signed in on a production build with all four words raised in the
+   local database: shown and unclipped at 744, 800, 820, 1032, 1180 and 1280 with touch, dark and
+   light, contrast 4.73 to 8.89; hidden at 1440, where the open list's row says it.
 5. **Done 2026-12-04 (d549cc50).** **The theme button says "Dark" in both modes.** Its label is "Current theme: Dark · Switch to AF
    Legacy theme" on a light page too, because it switches the colour family, not light/dark. Name it
    for what a tap does.
@@ -246,7 +250,7 @@ harm to a real user.
 9. **Carried over:**
    - **The `/demo` census is done and applied 2026-12-04** (see under Phase 0): keep 5, merge 2,
      retire 3.
-   - **Core home is done:** the approved v1 mockup from #4547 landed in #4548 (3ffb03d0).
+   - **Core home is done:** the approved v1 mockup from #4547 landed in #4548 (3ffb03d0). Its fold headers went to 44px on the owner's call, 2026-12-04.
    - **Still open:** Phase 3 gets checked against the ten rules once #4523 and #4524 land (both
      still open), and the league Players tab left over from item 10.
 10. **From the signed-in pass (item 7). Done 2026-12-04 (#4588 and #4589); one thing left.**
@@ -268,9 +272,9 @@ harm to a real user.
       links, format chips, Sync now and the search field; the "?" tips (an invisible 44px hit area,
       same look); the theme picker, language chip and account rows; the league list's selects,
       search and "waiting on a draft" chip. Chimmy's own floating button was 24px: `h-13` does not
-      exist in Tailwind 3.4. Two full-width fold headers on core home ("When things happen", "What
-      Home doesn't track yet") are still 19-22px tall; making them 44px adds empty space under card
-      titles, so they are left for the core home mockup (item 9).
+      exist in Tailwind 3.4. The full-width fold headers on core home ("When things happen", "Your
+      league formats", "What Home doesn't track yet") measured 19-22px; the owner chose 44px at
+      every size on 2026-12-04, and they are now 44px with the title and arrow centred.
     - **Phone top bar.** Fixed (#4589): at 280px the updates button sat 21px over the search button.
     - **11px labels.** Raised to 12px at their source rules (#4589): `.af-label` and the shell,
       home, league-list and league-page labels, chips, kickers, tab bar and nav. 12px is this plan's
