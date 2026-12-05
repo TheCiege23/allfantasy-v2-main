@@ -286,7 +286,9 @@ export function HubPreviewClient({
   if (embedded) return hub
 
   return (
-    <div style={{ minHeight: '100vh', background: '#050814', fontFamily: 'Inter, "Segoe UI", system-ui, sans-serif' }}>
+    <div className="af-lsh-preview-page" style={{ minHeight: '100vh', fontFamily: 'Inter, "Segoe UI", system-ui, sans-serif' }}>
+      {/* The page follows the app's mode like /league does, so a light-mode regression shows up here. */}
+      <style>{'.af-lsh-preview-page{background:#050814}html[data-mode="light"] .af-lsh-preview-page{background:var(--bg,#f7f8fb)}'}</style>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '10px 14px', borderBottom: '1px dashed #262c6a', background: '#070c1e' }} data-testid="hub-preview-controls">
         {KINDS.map((k) => (
           <button key={k} type="button" onClick={() => setKind(k)} aria-pressed={k === kind} style={{ minHeight: 32, padding: '0 10px', borderRadius: 16, border: `1px solid ${k === kind ? '#22d3ee' : '#262c6a'}`, background: k === kind ? 'rgba(34,211,238,.15)' : 'transparent', color: '#e6edf7', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>{HUB_KIND_META[k].label}</button>
