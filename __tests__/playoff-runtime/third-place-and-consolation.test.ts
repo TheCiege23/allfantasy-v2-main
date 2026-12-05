@@ -564,6 +564,9 @@ function fakeDb(input: { sport: string; teams: number; weeksPerRound?: number; c
     $transaction: async (fn: (tx: unknown) => unknown) => fn(db),
     redraftSeason: {
       findFirst: async () => ({ ...season, rosters: rosters.map((r) => ({ ...r })), playoffBracket: bracket, playoffRounds: roundsWith() }),
+      // The bracket generator first reads the owning league (a best ball league with no playoffs gets no bracket);
+      // these seasons belong to an ordinary redraft league with playoffs.
+      findUnique: async () => ({ ...season, league: { leagueType: 'redraft', bestBallMode: false, settings: {} } }),
       update: async ({ data }: AnyArgs) => Object.assign(season, data),
     },
     redraftMatchup: { findMany: async () => [] },

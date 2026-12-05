@@ -20,6 +20,7 @@ import { CONSOLATION_ROUND_OFFSET } from './playoffRoundWeeks'
 import { decidedTitleWinnerRosterId } from './titleWinner'
 import { loadSeasonRosterDivisions, type SeasonRosterDivisions } from '@/lib/league/divisions/loadLeagueDivisions'
 import { divisionRecords } from '@/lib/league/divisions/leagueDivisions'
+import { BEST_BALL_NO_PLAYOFFS, isBestBallNoPlayoffLeague } from '@/lib/bestball/noPlayoffSeason'
 
 type NflRedraftPlayoffRuntimeResolved =
   | {
@@ -450,6 +451,8 @@ export function rulesWithPlayoffTeamOverride(
   }
 }
 
+export { BEST_BALL_NO_PLAYOFFS }
+
 export async function generateNflRedraftPlayoffRuntimeBracket(input: {
   seasonId: string
   playoffTeams?: number | null
@@ -458,6 +461,15 @@ export async function generateNflRedraftPlayoffRuntimeBracket(input: {
   lockBracket?: boolean
   preloadedSeason?: PlayoffSeasonForRuntime | null
 }) {
+  // A Best Ball league with no playoffs gets no bracket (BEST_BALL_NO_PLAYOFFS, noPlayoffSeason.ts). Every caller
+  // goes through here (the regular-season-end transition, the roller's repair path and both commissioner
+  // routes), so the refusal lives here rather than at each call site.
+  const owner = await prisma.redraftSeason.findUnique({
+    where: { id: input.seasonId },
+    select: { league: { select: { bestBallMode: true, leagueType: true, settings: true } } },
+  })
+  if (isBestBallNoPlayoffLeague(owner?.league)) throw new Error(BEST_BALL_NO_PLAYOFFS)
+
   const resolved = await resolveNflRedraftPlayoffRuntime({
     seasonId: input.seasonId,
     preloadedSeason: input.preloadedSeason,

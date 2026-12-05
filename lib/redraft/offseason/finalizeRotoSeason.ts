@@ -3,6 +3,7 @@ import { getPlatformEvents, EVENT } from '@/lib/events'
 import { prisma } from '@/lib/prisma'
 import { updateStandings } from '../standingsEngine'
 import { isBestBallNoPlayoffLeague, noPlayoffChampionRule } from '@/lib/bestball/noPlayoffSeason'
+import { isSealedWeek } from '../weekSealed'
 export type RotoFinalizeResult = {ok:true;format:'roto';alreadyFinalized:boolean;championRosterId:string;runnerUpRosterId:string|null;finalStandings:Array<{rosterId:string;teamName:string;rank:number;points:number;champion:boolean}>;events:[]} | {ok:false;code:'FINAL_ROUND_INCOMPLETE'|'NO_WINNER';message:string;events:[]}
 /**
  * A cumulative season ends on its last sealed period, never on a fabricated playoff final. Rotisserie,
@@ -22,9 +23,22 @@ export async function finalizeRotoSeason(seasonId:string, actorUserId?:string, t
  const saved=settings?.[resultsKey]?.[String(season.season)]
  if(season.status==='complete' && saved) return {ok:true,format:'roto',alreadyFinalized:true,...saved,events:[]}
  const generic=await prisma.roster.findMany({where:{leagueId:season.leagueId,redraftRosterId:{not:null}},select:{id:true}})
- const sealed=await prisma.teamWeekResult.findMany({where:{leagueId:season.leagueId,season:season.season,week:season.totalWeeks,status:'final'},select:{rosterId:true}})
- const sealedIds=new Set(sealed.map(r=>r.rosterId))
- if(!generic.length || generic.some(r=>!sealedIds.has(r.id))) return {ok:false,code:'FINAL_ROUND_INCOMPLETE',message:'The final rotisserie period is not fully scored.',events:[]}
+ /*
+  * 🛑 A BEST BALL LEAGUE IS DONE WHEN ITS LAST WEEK IS SEALED, NOT WHEN IT HAS ROTISSERIE ROWS. `teamWeekResult` is
+  * written on a schedule only by rotisserie scoring (scoringEngine.ts); the native engine scores best ball into
+  * `redraftMatchup` and seals a week when every real matchup is final (weekSealed.ts, the rule score-sync and the
+  * week finalizer share). Waiting for `teamWeekResult` held every no-playoff best ball season open forever, in
+  * every sport. A week with no matchups at all keeps the per-team check, so neither format can finish early.
+  */
+ const lastWeekMatchups=seasonTotal?await prisma.redraftMatchup.findMany({where:{seasonId,week:season.totalWeeks},select:{status:true,awayRosterId:true}}):[]
+ let lastWeekDone:boolean
+ if(lastWeekMatchups.length) lastWeekDone=generic.length>0 && isSealedWeek(lastWeekMatchups)
+ else {
+  const sealed=await prisma.teamWeekResult.findMany({where:{leagueId:season.leagueId,season:season.season,week:season.totalWeeks,status:'final'},select:{rosterId:true}})
+  const sealedIds=new Set(sealed.map(r=>r.rosterId))
+  lastWeekDone=generic.length>0 && generic.every(r=>sealedIds.has(r.id))
+ }
+ if(!lastWeekDone) return {ok:false,code:'FINAL_ROUND_INCOMPLETE',message:roto?'The final rotisserie period is not fully scored.':'The last week of the season is not final yet.',events:[]}
  await updateStandings(seasonId,season.totalWeeks)
  const rosters=await prisma.redraftRoster.findMany({where:{seasonId},orderBy:byRecord?[{wins:'desc'},{pointsFor:'desc'},{id:'asc'}]:[{pointsFor:'desc'},{id:'asc'}],select:{id:true,teamName:true,pointsFor:true,wins:true}})
  const tiedForLead=(a:{pointsFor:number;wins:number},b:{pointsFor:number;wins:number})=>a.pointsFor===b.pointsFor && (!byRecord || a.wins===b.wins)
