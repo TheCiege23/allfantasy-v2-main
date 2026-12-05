@@ -30,6 +30,7 @@ import { effectiveFaabRolloverRule, faabRolloverFamilyForLeague, storedFaabRollo
 import { followsRenewalAutomatically } from '@/lib/league-import/sleeper/followRenewedLeagues'
 import { checkAndTriggerRatingIfOffseason } from '@/lib/commissioner/CommissionerRatingTrigger'
 import { readBracketResult } from '@/lib/redraft/offseason/RedraftOffseasonService'
+import { releaseRemovedManagers } from '@/lib/redraft/offseason/releaseRemovedManagers'
 import {
   isAlreadyRenewedIntoSeason,
   isSeasonOverForRenewal,
@@ -367,6 +368,7 @@ export async function POST(
       draftOrder: body.draftOrder,
       manualOrder: body.manualOrder,
       faabFamily,
+      removeTeamIds: removeMemberIds,
     })
     if (result.ok) {
       redraftRenewal = result
@@ -486,12 +488,19 @@ export async function POST(
   } catch { /* non-fatal */ }
 
   // ─── 2. REMOVE unchecked members ───
-  if (removeMemberIds.length > 0) {
-    await prisma.leagueTeam.updateMany({
-      where: { leagueId, id: { in: removeMemberIds }, isCommissioner: false },
-      data: { isOrphan: true, ownerName: 'Removed' },
-    })
-    changes.push({ field: 'Members Removed', oldValue: '', newValue: `${removeMemberIds.length} member(s)` })
+  /*
+   * 🛑 THIS ONLY RENAMED THE TEAM. It marked the `LeagueTeam` an orphan and wrote "Removed" over the
+   * owner name — after the season engine had copied every owner into next season — so a removed
+   * manager kept their team, their draft seat and their access (releaseRemovedManagers.ts). The
+   * redraft renew releases them inside its own transaction; every other path releases them here.
+   */
+  const membersRemoved = redraftRenewal
+    ? redraftRenewal.managersRemoved
+    : removeMemberIds.length > 0
+      ? (await prisma.$transaction((tx) => releaseRemovedManagers(tx, { leagueId, teamIds: removeMemberIds }), { timeout: 30_000 })).released
+      : 0
+  if (membersRemoved > 0) {
+    changes.push({ field: 'Members Removed', oldValue: '', newValue: `${membersRemoved} member(s)` })
   }
 
   // ─── 3. LABEL existing orphans properly ───
