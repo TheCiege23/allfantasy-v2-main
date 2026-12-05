@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { buildRecipeSettingsMerge, type RecipeKey } from '@/lib/core-app/commissioner/recipes'
 import type { CommissionerHubData } from '@/lib/core-app/commissionerHub'
@@ -22,9 +22,18 @@ import { hubCopy, hubDateLocale } from '@/lib/core-app/commissionerHubCopy'
 export function AutomationRecipes({
   leagueId,
   recipes,
+  plain = false,
+  onOnCount,
 }: {
   leagueId: string
   recipes: CommissionerHubData['recipes']
+  /**
+   * The Commissioner Hub's Automations section (2026-12-05, simplify Phase 3): each switch is its name and one
+   * line, nothing else. The cadence line is left out; an automation that cannot run still says why.
+   */
+  plain?: boolean
+  /** How many switches are on, every time that changes: the Hub's "Automations · N on". */
+  onOnCount?: (on: number) => void
 }) {
   const router = useRouter()
   const { language } = useOptionalLanguage()
@@ -34,6 +43,10 @@ export function AutomationRecipes({
   const [chimmyOn, setChimmyOn] = useState(recipes.chimmySpeaksUp !== false)
   const [busy, setBusy] = useState<RecipeKey | 'chimmy' | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const onCount = (chimmyOn ? 1 : 0) + recipes.catalog.filter((r) => values[r.key] && !r.unavailable).length
+  useEffect(() => {
+    onOnCount?.(onCount)
+  }, [onCount, onOnCount])
 
   async function save(settingsMerge: Record<string, unknown>): Promise<boolean> {
     try {
@@ -91,11 +104,13 @@ export function AutomationRecipes({
           <div className="af-ch-recipe-body">
             <p className="af-ch-recipe-label">{t('Chimmy speaks up in league chat')}</p>
             <p className="af-ch-recipe-desc">
-              {t(
-                'Chimmy posts the weekly awards and a take on every trade — who won it on paper, with the numbers. Up to four moments a day, plus the weekly awards. Off keeps Chimmy quiet in this league’s chat, the weekly recap included.',
-              )}
+              {plain
+                ? t('The weekly awards and a take on every trade, in league chat.')
+                : t(
+                    'Chimmy posts the weekly awards and a take on every trade — who won it on paper, with the numbers. Up to four moments a day, plus the weekly awards. Off keeps Chimmy quiet in this league’s chat, the weekly recap included.',
+                  )}
             </p>
-            <p className="af-ch-recipe-meta">{t('Posts as Chimmy, with Chimmy’s badge · on by default')}</p>
+            {plain ? null : <p className="af-ch-recipe-meta">{t('Posts as Chimmy, with Chimmy’s badge · on by default')}</p>}
           </div>
           <label className="af-ch-switch">
             <input
@@ -119,13 +134,15 @@ export function AutomationRecipes({
               <div className="af-ch-recipe-body">
                 <p className="af-ch-recipe-label">{t(r.label)}</p>
                 <p className="af-ch-recipe-desc">{t(r.description)}</p>
-                <p className="af-ch-recipe-meta">
-                  {r.unavailable
-                    ? t(r.unavailable)
-                    : r.key === 'weeklyRecap'
-                      ? `${t(r.cadence)} · ${t('posted by Chimmy')}${chimmyOn ? '' : t(' — off while Chimmy is quiet')}`
-                      : `${t(r.cadence)} · ${t('posts in league chat')}`}
-                </p>
+                {plain && !r.unavailable ? null : (
+                  <p className="af-ch-recipe-meta">
+                    {r.unavailable
+                      ? t(r.unavailable)
+                      : r.key === 'weeklyRecap'
+                        ? `${t(r.cadence)} · ${t('posted by Chimmy')}${chimmyOn ? '' : t(' — off while Chimmy is quiet')}`
+                        : `${t(r.cadence)} · ${t('posts in league chat')}`}
+                  </p>
+                )}
               </div>
               <label className="af-ch-switch">
                 <input
@@ -149,12 +166,12 @@ export function AutomationRecipes({
           {t(error)}
         </p>
       ) : null}
-      <p className="af-ch-muted">
+      {plain ? null : <p className="af-ch-muted">
         {t('Every message goes to this league’s chat, where each member gets it by their own notification settings.')}
         {recipes.updatedAt
           ? ` ${t(`Last changed ${new Date(recipes.updatedAt).toLocaleDateString(hubDateLocale(language), { month: 'short', day: 'numeric', timeZone: 'America/New_York' })}.`)}`
           : ''}
-      </p>
+      </p>}
     </div>
   )
 }

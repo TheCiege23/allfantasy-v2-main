@@ -27,13 +27,26 @@ const ROWS: Record<LeagueOpsView, { label: string; description: string; icon: Lu
   rollover: { label: 'Next season', description: 'Roll the league over: keep the managers, settings and history.', icon: RefreshCw },
 }
 
-export function LeagueOpsList({ leagueId, importedFrom, data = null }: { leagueId: string; importedFrom: string | null; data?: LeagueOpsData | null }) {
+export function LeagueOpsList({
+  leagueId,
+  importedFrom,
+  data = null,
+  only,
+  testId = 'hub-league-ops',
+}: {
+  leagueId: string
+  importedFrom: string | null
+  data?: LeagueOpsData | null
+  /** Just these rows, in the list's own order: the Hub splits them across its sections (2026-12-05). */
+  only?: readonly LeagueOpsView[]
+  testId?: string
+}) {
   const { language } = useOptionalLanguage()
   const t = (s: string) => hubText(language, s, null)
   const [open, setOpen] = useState<LeagueOpsView | null>(null)
   return (
-    <div className="af-lsh-list" data-variant="nav" data-testid="hub-league-ops">
-      {leagueOpsViewsFor(importedFrom, opsExtrasOf(data)).map((v) => {
+    <div className="af-lsh-list" data-variant="nav" data-testid={testId}>
+      {leagueOpsViewsFor(importedFrom, opsExtrasOf(data)).filter((v) => !only || only.includes(v)).map((v) => {
         const row = ROWS[v]
         const Icon = row.icon
         const isOpen = open === v

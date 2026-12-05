@@ -104,6 +104,13 @@ Nothing is rebuilt before its mockup is approved.
 - Main view: "N managers need you", each with the step (nudge / warn / find a replacement) and
   the copy-ready message. Score and charts behind "See the details".
 - Hub: one "this week" list of what needs the commissioner; automations as plain on/off switches.
+- **Hub built 2026-12-05, following the mockup** (the user chose it over the 2026-12-02 "every card
+  open, League health first"). On the league page's Commissioner Hub, "N things this week" leads, and
+  its first row is "N managers need you" with their names; Open goes to League health. Everything
+  else sits behind four closed sections: **Automations · N on** (each switch is a name and one line),
+  **Managers and who can run the league** (League health, Member Settings, autopilot and open seats),
+  **Rules and settings**, and **Reports and history** (the recap, disputes and the activity log).
+  "League care" is split across them. An old `#af-lsh-…` link opens the section holding its card.
 
 ### Phase 4 — Everyday screens
 Core home, import, league page, players. Align with work already planned, don't fork it: the league

@@ -88,7 +88,7 @@ describe('the card', () => {
 
   it('the editor draws the same components the old screen did', () => {
     const src = readFileSync(resolve(__dirname, '../../components/league-settings/hub/LeagueOpsEditor.tsx'), 'utf8')
-    expect(src).toMatch(/<AutomationRecipes leagueId=\{leagueId\} recipes=\{data\.recipes\} \/>/)
+    expect(src).toMatch(/<AutomationRecipes leagueId=\{leagueId\} recipes=\{data\.recipes\} plain=\{plain\} onOnCount=\{onOnCount\} \/>/)
     expect(src).toMatch(/<CoreDepthLock access=\{locked\} what=\{lockSubjectText\('Automations', language\)\} lang=\{language\} \/>/)
     expect(src).toMatch(/<PublishStandingsToggle leagueId=\{leagueId\} enabled=\{data\.publicStandings\.enabled\} url=\{data\.publicStandings\.url\} \/>/)
     expect(src).toMatch(/<FormatTemplateControl leagueId=\{leagueId\} template=\{data\.formatTemplate\} \/>/)

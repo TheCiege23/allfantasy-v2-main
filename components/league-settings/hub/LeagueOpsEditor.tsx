@@ -33,7 +33,22 @@ import { leagueOpsView, type LeagueOpsData } from '@/lib/league-settings-home/le
  * (`af-core af-lsh-core-host`) so their colours follow the hub. Which views a league gets is
  * lib/league-settings-home/leagueOpsViews; each component also checks the commissioner on the server.
  */
-export function LeagueOpsEditor({ leagueId, view, native, data = null }: { leagueId: string; view: string | null; native: boolean; data?: LeagueOpsData | null }) {
+export function LeagueOpsEditor({
+  leagueId,
+  view,
+  native,
+  data = null,
+  plain = false,
+  onOnCount,
+}: {
+  leagueId: string
+  view: string | null
+  native: boolean
+  data?: LeagueOpsData | null
+  /** Automations as bare switches, a name and one line each (the Hub's Automations section). */
+  plain?: boolean
+  onOnCount?: (on: number) => void
+}) {
   const v = leagueOpsView(view)
   const { language } = useOptionalLanguage()
   // Automations sit behind the commissioner plan, as on the old screen (HubDepthGate there).
@@ -59,7 +74,7 @@ export function LeagueOpsEditor({ leagueId, view, native, data = null }: { leagu
       {v === 'disputes' ? <DisputeDesk leagueId={leagueId} /> : null}
       {v === 'rollover' ? <RolloverWizard leagueId={leagueId} /> : null}
       {v === 'automations' && data?.recipes ? (
-        locked ? <CoreDepthLock access={locked} what={lockSubjectText('Automations', language)} lang={language} /> : <AutomationRecipes leagueId={leagueId} recipes={data.recipes} />
+        locked ? <CoreDepthLock access={locked} what={lockSubjectText('Automations', language)} lang={language} /> : <AutomationRecipes leagueId={leagueId} recipes={data.recipes} plain={plain} onOnCount={onOnCount} />
       ) : null}
       {v === 'public' && data?.publicStandings ? <PublishStandingsToggle leagueId={leagueId} enabled={data.publicStandings.enabled} url={data.publicStandings.url} /> : null}
       {v === 'template' && data?.formatTemplate ? <FormatTemplateControl leagueId={leagueId} template={data.formatTemplate} /> : null}
