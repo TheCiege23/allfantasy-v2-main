@@ -18,6 +18,8 @@ const m = vi.hoisted(() => ({
   renew: vi.fn(),
   nativeRenew: vi.fn(),
   waiverSettingsFindUnique: vi.fn(),
+  transaction: vi.fn(),
+  releaseRemoved: vi.fn(),
 }))
 
 vi.mock('next-auth', () => ({ getServerSession: m.getServerSession }))
@@ -35,8 +37,10 @@ vi.mock('@/lib/prisma', () => ({
     leagueWaiverSettings: { findUnique: m.waiverSettingsFindUnique },
     findLeagueListing: { upsert: vi.fn() },
     legacyTournamentLeague: { findFirst: vi.fn().mockResolvedValue(null) },
+    $transaction: m.transaction,
   },
 }))
+vi.mock('@/lib/redraft/offseason/releaseRemovedManagers', () => ({ releaseRemovedManagers: m.releaseRemoved }))
 vi.mock('@/lib/redraft/offseason/renewRedraftLeague', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/redraft/offseason/renewRedraftLeague')>()),
   renewRedraftLeague: m.renew,
@@ -90,6 +94,8 @@ beforeEach(() => {
   m.leagueUpdate.mockResolvedValue({})
   m.leagueFindUnique.mockResolvedValue(redraftLeague())
   m.waiverSettingsFindUnique.mockResolvedValue(null)
+  m.transaction.mockImplementation(async (cb: (t: unknown) => unknown) => cb('route-tx'))
+  m.releaseRemoved.mockResolvedValue({ released: 1 })
   m.nativeRenew.mockResolvedValue({ ok: true, completedSeason: 2026, nextSeason: 2027, seasonId: 'nba-season-2', draftSessionId: 'nba-draft-2',
     draft: { sessionId: 'nba-draft-2', orderMode: 'manual', slotOrder: [{ slot: 1, rosterId: 'R-1', displayName: 'One' }] }, alreadyRenewed: false })
   m.renew.mockResolvedValue({
@@ -151,7 +157,7 @@ describe('POST renew — redraft', () => {
   it('runs the unified renew with the commissioner’s order and returns the new draft', async () => {
     const res = await post({ draftOrder: 'manual', manualOrder: ['R-1'] })
     expect(res.status).toBe(200)
-    expect(m.renew).toHaveBeenCalledWith('L1', 'commish', { draftOrder: 'manual', manualOrder: ['R-1'], faabFamily: 'redraft' })
+    expect(m.renew).toHaveBeenCalledWith('L1', 'commish', { draftOrder: 'manual', manualOrder: ['R-1'], faabFamily: 'redraft', removeTeamIds: [] })
     const json = await res.json()
     expect(json).toMatchObject({ ok: true, nextSeason: 2027, draft: { sessionId: 'draft-2', orderMode: 'manual' } })
     // The unified renew did the roster reset inside its transaction; the legacy reset does not run again.
@@ -316,5 +322,55 @@ describe('Zombie renewal history protection',()=>{
     expect((await response.json()).error).toBe('zombie_season_renewal_required')
     expect(m.nativeRenew).not.toHaveBeenCalled();expect(m.renew).not.toHaveBeenCalled()
     expect(m.leagueUpdate).not.toHaveBeenCalled();expect(m.rosterUpdateMany).not.toHaveBeenCalled()
+  })
+})
+
+describe('POST renew — removed managers leave their team (season-end audit, finding 9)', () => {
+  const removedNote = () => (m.notify.mock.calls[0]?.[3] ?? []).find((c: { field: string }) => c.field === 'Members Removed')
+  const wroteRemovedLabel = () => m.leagueTeamUpdateMany.mock.calls.some((c) => c[0]?.data?.ownerName === 'Removed')
+
+  it('🛑 redraft: the ids go into the renewal transaction, and the route writes nothing of its own for them', async () => {
+    m.renew.mockResolvedValue({ ok: true, sessionId: 'draft-2', seasonId: 'season-2', season: 2027,
+      orderMode: 'random', slotOrder: [], rostersReset: 2, waiverClaimsCancelled: 0, tradesCancelled: 0, managersRemoved: 1 })
+    const res = await post({ removeMemberIds: ['t2'] })
+    expect(res.status).toBe(200)
+    expect(m.renew).toHaveBeenCalledWith('L1', 'commish', expect.objectContaining({ removeTeamIds: ['t2'] }))
+    expect(m.transaction).not.toHaveBeenCalled()
+    expect(m.releaseRemoved).not.toHaveBeenCalled()
+    expect(wroteRemovedLabel()).toBe(false)
+    expect(removedNote()).toMatchObject({ newValue: '1 member(s)' })
+  })
+
+  it('dynasty (no redraft reset): released by the route, in a transaction', async () => {
+    m.leagueFindUnique.mockResolvedValue(redraftLeague({ leagueVariant: 'dynasty', isDynasty: true }))
+    const res = await post({ removeMemberIds: ['t2', 't3'] })
+    expect(res.status).toBe(200)
+    expect(m.renew).not.toHaveBeenCalled()
+    expect(m.transaction).toHaveBeenCalledTimes(1)
+    expect(m.releaseRemoved).toHaveBeenCalledWith('route-tx', { leagueId: 'L1', teamIds: ['t2', 't3'] })
+    expect(wroteRemovedLabel()).toBe(false)
+    expect(removedNote()).toMatchObject({ newValue: '1 member(s)' })
+  })
+
+  it('a league with no season engine (legacy reset): released by the route', async () => {
+    m.renew.mockResolvedValue({ ok: false, code: 'NO_SEASON', message: 'no season' })
+    const res = await post({ removeMemberIds: ['t2'] })
+    expect(res.status).toBe(200)
+    expect(m.releaseRemoved).toHaveBeenCalledWith('route-tx', { leagueId: 'L1', teamIds: ['t2'] })
+  })
+
+  it('nobody removed: no transaction, no "Members Removed" note', async () => {
+    m.leagueFindUnique.mockResolvedValue(redraftLeague({ leagueVariant: 'dynasty', isDynasty: true }))
+    const res = await post({})
+    expect(res.status).toBe(200)
+    expect(m.transaction).not.toHaveBeenCalled()
+    expect(removedNote()).toBeUndefined()
+  })
+
+  it('only the commissioner was sent (so nobody was released): no "Members Removed" note', async () => {
+    m.leagueFindUnique.mockResolvedValue(redraftLeague({ leagueVariant: 'dynasty', isDynasty: true }))
+    m.releaseRemoved.mockResolvedValue({ released: 0 })
+    await post({ removeMemberIds: ['t1'] })
+    expect(removedNote()).toBeUndefined()
   })
 })

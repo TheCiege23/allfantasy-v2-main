@@ -34,10 +34,12 @@ const m = vi.hoisted(() => ({
   ensureShell: vi.fn(),
   finalists: vi.fn(),
   logAction: vi.fn(),
+  releaseRemoved: vi.fn(),
+  txDraftSessionFindUnique: vi.fn(),
 }))
 
 const tx = {
-  draftSession: { findFirst: m.txDraftSessionFindFirst, create: m.txDraftSessionCreate },
+  draftSession: { findFirst: m.txDraftSessionFindFirst, create: m.txDraftSessionCreate, findUnique: m.txDraftSessionFindUnique },
   roster: { updateMany: m.txRosterUpdateMany },
   afRosterLineupAssignment: { deleteMany: m.txLineupDeleteMany },
   afLineupLockState: { deleteMany: m.txLockDeleteMany },
@@ -69,6 +71,7 @@ vi.mock('@/lib/live-draft-engine/createNextLeagueDraft', async (importOriginal) 
   championAndRunnerUp: m.finalists,
 }))
 vi.mock('@/server/services/auditService', () => ({ logAction: m.logAction }))
+vi.mock('@/lib/redraft/offseason/releaseRemovedManagers', () => ({ releaseRemovedManagers: m.releaseRemoved }))
 
 import {
   buildRenewalSlotOrder,
@@ -159,6 +162,7 @@ beforeEach(() => {
   m.txRosterUpdateMany.mockResolvedValue({ count: 4 })
   m.txLeagueUpdate.mockResolvedValue({})
   m.logAction.mockResolvedValue({ id: 'audit' })
+  m.releaseRemoved.mockResolvedValue({ released: 0 })
 })
 
 describe('draft order modes map onto the existing draftOrderMethod values', () => {
@@ -228,6 +232,34 @@ describe('buildRenewalSlotOrder', () => {
   ])('manual: refuses a list with %s', (_label, manualOrder) => {
     const r = buildRenewalSlotOrder({ mode: 'manual', teams, manualOrder: manualOrder as string[] | undefined })
     expect(r).toMatchObject({ ok: false, code: 'INVALID_MANUAL_ORDER' })
+  })
+})
+
+describe('renewRedraftLeague: managers the commissioner removed (season-end audit, finding 9)', () => {
+  it('🛑 are released inside the renewal, after next season and its draft exist and before the league is marked renewed', async () => {
+    m.releaseRemoved.mockResolvedValue({ released: 1 })
+    const relabelled = defaultSlots.map((s) => (s.rosterId === 'R-b' ? { ...s, displayName: 'Open Team 2', open: true } : s))
+    m.txDraftSessionFindUnique.mockResolvedValue({ slotOrder: relabelled })
+
+    const r = await renewRedraftLeague('L1', 'commish', { draftOrder: 'random', removeTeamIds: ['T-b'] })
+
+    expect(r).toMatchObject({ ok: true, managersRemoved: 1 })
+    expect(m.releaseRemoved).toHaveBeenCalledWith(tx, { leagueId: 'L1', teamIds: ['T-b'] })
+    const at = m.releaseRemoved.mock.invocationCallOrder[0]!
+    expect(m.ensureShell.mock.invocationCallOrder[0]!).toBeLessThan(at)
+    expect(m.txDraftSessionCreate.mock.invocationCallOrder[0]!).toBeLessThan(at)
+    expect(at).toBeLessThan(m.txLeagueUpdate.mock.invocationCallOrder[0]!)
+    // The order handed back is the draft as written, with the released seat reading open.
+    expect(m.txDraftSessionFindUnique).toHaveBeenCalledWith({ where: { id: 'draft-2' }, select: { slotOrder: true } })
+    if (r.ok) expect(r.slotOrder).toEqual(relabelled)
+  })
+
+  it('nobody removed: the draft order is returned as built, with no extra read', async () => {
+    const r = await renewRedraftLeague('L1', 'commish', { draftOrder: 'random' })
+    expect(r).toMatchObject({ ok: true, managersRemoved: 0 })
+    expect(m.releaseRemoved).toHaveBeenCalledWith(tx, { leagueId: 'L1', teamIds: undefined })
+    expect(m.txDraftSessionFindUnique).not.toHaveBeenCalled()
+    if (r.ok) expect(r.slotOrder.map((s) => s.rosterId).sort()).toEqual(['R-a', 'R-b', 'R-c', 'R-d'])
   })
 })
 

@@ -48,6 +48,7 @@ import { seasonSetupBlocked } from '@/lib/tournament/seasonNativeContract'
 import { SEASON_DRAFT_MUTATION_BLOCKED } from '@/lib/tournament/seasonDraftMutationGate'
 import { logAction } from '@/server/services/auditService'
 import { effectiveFaabRolloverRule, storedFaabRolloverRule, type RenewalFamily } from '@/lib/waiver-wire/faab-rollover'
+import { releaseRemovedManagers } from '@/lib/redraft/offseason/releaseRemovedManagers'
 
 export type RenewDraftOrderMode = 'random' | 'standings' | 'reverse_standings' | 'manual'
 
@@ -166,6 +167,8 @@ export type RenewRedraftLeagueResult =
       rostersReset: number
       waiverClaimsCancelled: number
       tradesCancelled: number
+      /** Teams whose manager the commissioner removed: now open, in this season and the next. */
+      managersRemoved: number
     }
   | {
       ok: false
@@ -192,6 +195,12 @@ export type RenewRedraftLeagueOptions = {
   random?: () => number
   /** Whose default FAAB rollover applies when none is stored (faabRolloverFamilyForLeague); redraft when omitted. */
   faabFamily?: RenewalFamily
+  /**
+   * `LeagueTeam` ids whose managers leave the league with this renewal (the renew modal's unchecked
+   * members). Released inside the renewal's transaction, after next season's teams are copied, so the
+   * copy cannot hand the team back to them (releaseRemovedManagers.ts).
+   */
+  removeTeamIds?: readonly unknown[]
 }
 
 const ALREADY_RENEWED_MESSAGE = 'This league has already been renewed into its next season.'
@@ -351,6 +360,8 @@ export async function renewRedraftLeague(
     rostersReset: number
     waiverClaimsCancelled: number
     tradesCancelled: number
+    managersRemoved: number
+    slotOrder: SlotOrderEntry[]
   }
   try {
     written = await prisma.$transaction(
@@ -426,6 +437,13 @@ export async function renewRedraftLeague(
           select: { id: true },
         })
 
+        // After the season copy and the new draft: the release moves both seasons' owner off the
+        // removed manager and relabels their seat in this draft "Open Team N".
+        const removal = await releaseRemovedManagers(tx, { leagueId, teamIds: opts.removeTeamIds })
+        const finalOrder = removal.released > 0
+          ? ((await tx.draftSession.findUnique({ where: { id: session.id }, select: { slotOrder: true } }))?.slotOrder as unknown as SlotOrderEntry[] | undefined) ?? slotOrder
+          : slotOrder
+
         await tx.league.update({
           where: { id: leagueId },
           data: {
@@ -454,6 +472,8 @@ export async function renewRedraftLeague(
           rostersReset: rosters.count,
           waiverClaimsCancelled: claims.count + redraftClaims.count,
           tradesCancelled: afTrades.count + proposals.count + legacyTrades.count,
+          managersRemoved: removal.released,
+          slotOrder: finalOrder,
         }
       },
       // The shell writes one row per roster and per scheduled matchup; the default 5s is not enough.
@@ -484,5 +504,5 @@ export async function renewRedraftLeague(
     },
   }).catch(() => null)
 
-  return { ok: true, orderMode: mode, slotOrder, ...written }
+  return { ok: true, orderMode: mode, ...written }
 }

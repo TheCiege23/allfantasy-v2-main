@@ -57,18 +57,27 @@ export async function renewNativeRedraft(input: Input) {
     // and a keeper / dynasty league (the caller's `faabFamily`) carries its balances over.
     const faabRule = effectiveFaabRolloverRule(storedFaabRolloverRule(league.waiverSettings?.waiverEngineConfig), input.faabFamily ?? 'redraft')
     const removed = new Set(input.removeMemberIds ?? [])
+    // Who held each released team: membership (`RedraftLeagueMember`) is the one place the loop below does not reach.
+    const releasedOwners = new Set<string>()
+    const keptOwners = new Set<string>()
     for (const [index, generic] of league.rosters.entries()) {
       const team = league.teams.find(t => t.externalId === generic.id || t.platformUserId === generic.platformUserId || t.claimedByUserId === generic.platformUserId)
       const orphan = !!team && removed.has(team.id) && !team.isCommissioner
       const ownerId = orphan ? `roster:${generic.id}` : team?.claimedByUserId ?? team?.platformUserId ?? generic.platformUserId
+      for (const held of [team?.claimedByUserId, generic.platformUserId, generic.managerUserId]) if (held) (orphan ? releasedOwners : keptOwners).add(held)
       const teamFaab = faabBalanceAfterRollover(faabRule, faab, generic.faabRemaining)
       const roster = await tx.redraftRoster.create({ data: { leagueId: league.id, seasonId: next.id, ownerId,
         ownerName: orphan ? 'Open team' : team?.ownerName ?? 'Manager', teamName: team?.teamName,
         avatarUrl: team?.avatarUrl, faabBalance: teamFaab, waiverPriority: index + 1 } })
       await tx.roster.update({ where: { id: generic.id }, data: { redraftRosterId: roster.id, playerData: {}, faabRemaining: teamFaab,
-        waiverPriority: index + 1, ...(orphan ? { platformUserId: ownerId } : {}) } })
+        waiverPriority: index + 1, ...(orphan ? { platformUserId: ownerId, managerUserId: null } : {}) } })
       if (orphan && team) await tx.leagueTeam.update({ where: { id: team.id }, data: { claimedByUserId: null, platformUserId: ownerId, isOrphan: true, ownerName: 'Open team' } })
     }
+    // 🛑 A released manager also leaves the league: the team was freed above, but this row alone still passed the member check.
+    // The commissioner stays, and so does a manager who still runs another team here.
+    releasedOwners.delete(league.userId)
+    for (const kept of keptOwners) releasedOwners.delete(kept)
+    if (releasedOwners.size) await tx.redraftLeagueMember.deleteMany({ where: { leagueId: league.id, userId: { in: [...releasedOwners] } } })
     await tx.leagueTeam.updateMany({ where: { leagueId: league.id }, data: { wins: 0, losses: 0, ties: 0, pointsFor: 0, pointsAgainst: 0,
       currentRank: null, aiPowerScore: null, projectedWins: null } })
     const config = resolveRedraftRosterConfig(completed.sport, settings)
