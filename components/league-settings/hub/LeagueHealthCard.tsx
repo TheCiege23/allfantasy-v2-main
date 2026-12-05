@@ -382,7 +382,7 @@ export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpen
               )
             })}
             {nudgeNote ? (
-              <p className="af-lsh-empty" role="status" data-testid="hub-health-nudge-note" style={{ color: nudgeNote.tone === 'error' ? '#fca5a5' : undefined }}>
+              <p className="af-lsh-empty" role="status" data-testid="hub-health-nudge-note" style={{ color: nudgeNote.tone === 'error' ? 'var(--lsh-bad)' : undefined }}>
                 {nudgeNote.text}
               </p>
             ) : null}

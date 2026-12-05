@@ -169,7 +169,7 @@ export function JoinRequestsSlot({ leagueId }: { leagueId: string }) {
           </div>
         ))}
         {status ? (
-          <p className="af-lsh-empty" role="status" style={{ color: status.tone === 'error' ? '#fca5a5' : undefined }}>
+          <p className="af-lsh-empty" role="status" style={{ color: status.tone === 'error' ? 'var(--lsh-bad)' : undefined }}>
             {status.text}
           </p>
         ) : null}

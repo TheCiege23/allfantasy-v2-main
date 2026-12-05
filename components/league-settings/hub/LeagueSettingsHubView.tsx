@@ -8,7 +8,7 @@
  * same component from fixtures, so what the preview shows is what the league page renders.
  */
 
-import { Component, createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Component, createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import CommissionerWaiverControls from '@/components/waivers/CommissionerWaiverControls'
 import { createPortal } from 'react-dom'
 import { QRCodeSVG } from 'qrcode.react'
@@ -2161,7 +2161,7 @@ function RosterSlotSheet({ item, onSave, onClose }: { item: HubRosterItem; onSav
       <div className="af-lsh-sheet" role="dialog" aria-modal="true" aria-label={t(item.name)} onClick={(e) => e.stopPropagation()}>
         <div className="af-lsh-sheet-grab" aria-hidden />
         <div className="af-lsh-sheet-head">
-          <strong>{t(item.name)} <small style={{ color: item.color }}>{item.abbr}</small></strong>
+          <strong>{t(item.name)} <small className="af-lsh-pos" style={{ '--lsh-pos': item.color } as CSSProperties}>{item.abbr}</small></strong>
           <button type="button" className="af-lsh-btn" data-size="sm" data-variant="ghost" onClick={onClose}>{t('Cancel')}</button>
         </div>
         <p className="af-lsh-sheet-sub">{t(`How many ${item.abbr} spots every team has.`)} {t(`${min} to ${max}.`)}</p>
@@ -2291,7 +2291,7 @@ function MembersTab({ data, cb, slots }: { data: HubViewData; cb: HubCallbacks; 
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
                   <strong style={{ fontSize: 14 }}>{t('League spots')}</strong>
                   {data.invite?.capacity ? (
-                    <span style={{ fontSize: 13, fontWeight: 750, color: data.invite.filled >= data.invite.capacity ? '#fcd34d' : 'var(--lsh-text)' }}>
+                    <span style={{ fontSize: 13, fontWeight: 750, color: data.invite.filled >= data.invite.capacity ? 'var(--lsh-warn)' : 'var(--lsh-text)' }}>
                       {data.invite.filled} / {data.invite.capacity}{data.invite.filled >= data.invite.capacity ? ` · ${t('Full')}` : ''}
                     </span>
                   ) : null}
@@ -2324,13 +2324,13 @@ function MembersTab({ data, cb, slots }: { data: HubViewData; cb: HubCallbacks; 
 /* ------------------------------------------------------------ Record tab */
 
 const STATUS_LEGEND = [
-  { tag: 'P', name: 'Probable', d: 'Very likely to play', bg: '#0b2b22', fg: '#6ee7b7' },
-  { tag: 'Q', name: 'Questionable', d: 'About a 50/50 chance to play', bg: '#2a2108', fg: '#fcd34d' },
-  { tag: 'D', name: 'Doubtful', d: 'Unlikely to play', bg: '#2b1609', fg: '#fdba74' },
-  { tag: 'O', name: 'Out', d: 'Will not play', bg: '#2b0f14', fg: '#fca5a5' },
+  { tag: 'P', name: 'Probable', d: 'Very likely to play', bg: 'var(--lsh-good-bg)', fg: 'var(--lsh-good)' },
+  { tag: 'Q', name: 'Questionable', d: 'About a 50/50 chance to play', bg: 'var(--lsh-warn-bg)', fg: 'var(--lsh-warn)' },
+  { tag: 'D', name: 'Doubtful', d: 'Unlikely to play', bg: 'var(--lsh-caution-bg)', fg: 'var(--lsh-caution)' },
+  { tag: 'O', name: 'Out', d: 'Will not play', bg: 'var(--lsh-bad-bg)', fg: 'var(--lsh-bad)' },
 ]
-const INJURED_STYLE = { bg: '#2b0f14', fg: '#fca5a5' }
-const MATCHUP_COLORS: Record<string, string> = { Easy: '#6ee7b7', Neutral: '#e6edf7', Tough: '#fca5a5' }
+const INJURED_STYLE = { bg: 'var(--lsh-bad-bg)', fg: 'var(--lsh-bad)' }
+const MATCHUP_COLORS: Record<string, string> = { Easy: 'var(--lsh-good)', Neutral: 'var(--lsh-neutral)', Tough: 'var(--lsh-bad)' }
 
 /** Sleeper's week stepper, showing what is actually stored: final or still open, and when rescored. */
 function CorrectionWeeks({ data }: { data: HubViewData['correctionWeeks'] }) {
@@ -2346,7 +2346,7 @@ function CorrectionWeeks({ data }: { data: HubViewData['correctionWeeks'] }) {
     <div className="af-lsh-card-body" data-testid="league-settings-hub-corrections">
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingBottom: 12, borderBottom: '1px solid var(--lsh-rule)' }}>
         <strong style={{ fontSize: 14 }}>{t('Week')}</strong>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 2, padding: 2, borderRadius: 12, border: '1px solid rgba(255,255,255,.14)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 2, padding: 2, borderRadius: 12, border: '1px solid var(--lsh-border)' }}>
           <button type="button" className="af-lsh-btn" data-variant="ghost" data-size="sm" style={{ border: 0, minWidth: 40 }} aria-label={t('Previous week')} disabled={i <= 0} onClick={() => setIdx((prev) => Math.max(0, (prev ?? weeks.length - 1) - 1))}>‹</button>
           <span style={{ minWidth: 72, textAlign: 'center', fontSize: 13, fontWeight: 700 }} aria-live="polite">{t(`Week ${w.week}`)}</span>
           <button type="button" className="af-lsh-btn" data-variant="ghost" data-size="sm" style={{ border: 0, minWidth: 40 }} aria-label={t('Next week')} disabled={i >= weeks.length - 1} onClick={() => setIdx((prev) => Math.min(weeks.length - 1, (prev ?? weeks.length - 1) + 1))}>›</button>
@@ -2357,7 +2357,7 @@ function CorrectionWeeks({ data }: { data: HubViewData['correctionWeeks'] }) {
           <span>{t(w.final ? 'Scores are final' : 'Open for stat corrections')}</span>
           <span>{t(w.final ? 'This week is past the correction window.' : 'Points can still change as official corrections come in.')}</span>
         </div>
-        <span className="af-lsh-tag" style={w.final ? undefined : { background: '#2a2108', color: '#fcd34d' }}>{t(w.final ? 'FINAL' : 'OPEN')}</span>
+        <span className="af-lsh-tag" style={w.final ? undefined : { background: 'var(--lsh-warn-bg)', color: 'var(--lsh-warn)' }}>{t(w.final ? 'FINAL' : 'OPEN')}</span>
       </div>
       <div className="af-lsh-row" style={{ paddingLeft: 0, paddingRight: 0 }}>
         <div className="af-lsh-row-copy">
@@ -2398,7 +2398,7 @@ function CorrectionChanges({ changes }: { changes: NonNullable<CorrectionWeek['c
                     <small style={{ whiteSpace: 'normal' }}>{t(c.team)} · {pts(c.before)} → {pts(c.after)}</small>
                   </span>
                 </span>
-                <strong className="r" style={{ color: c.delta > 0 ? '#6ee7b7' : c.delta < 0 ? '#fca5a5' : undefined }}>
+                <strong className="r" style={{ color: c.delta > 0 ? 'var(--lsh-good)' : c.delta < 0 ? 'var(--lsh-bad)' : undefined }}>
                   {c.delta > 0 ? '+' : ''}{pts(c.delta)}
                 </strong>
               </div>
