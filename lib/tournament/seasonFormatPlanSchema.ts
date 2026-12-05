@@ -4,7 +4,7 @@ import { mlbTournamentPlanningWeeks, TOURNAMENT_SPORT_FORMATS } from './seasonFo
 export const seasonFormatPlanSchema = z.object({
   name: z.string().trim().min(3).max(120),
   sport: z.enum(['MLB', 'NBA', 'NHL', 'NCAAF', 'NCAAB', 'SOCCER']),
-  openingLeagues: z.number().int().min(3),
+  openingLeagues: z.number().int().min(1),
   draftType: z.enum(['snake', 'auction', 'offline', 'auto']),
   mlbDates: z.object({ opensOn: z.string().date(), endsOn: z.string().date() }).strict().optional(),
 }).strict().superRefine((plan, context) => {

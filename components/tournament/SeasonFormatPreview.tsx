@@ -40,7 +40,7 @@ export function SeasonFormatPreview({ initialSport, allowSave, saved }: {
   const canSave = (allowSave || saved) && sport !== 'NFL'
 
   async function save() {
-    if (sport === 'NFL' || saving || name.trim().length < 3 || openingLeagues < 3 || !validMlbDates) return
+    if (sport === 'NFL' || saving || name.trim().length < 3 || !validMlbDates) return
     setSaving(true)
     setError('')
     try {
@@ -67,8 +67,7 @@ export function SeasonFormatPreview({ initialSport, allowSave, saved }: {
           <select className={field} value={sport} onChange={event => {
             const nextSport = event.target.value as TournamentPreviewSport
             setSport(nextSport)
-            setOpeningLeagues(current => Math.min(TOURNAMENT_SPORT_FORMATS[nextSport].maxOpeningLeagues,
-              allowSave && nextSport !== 'NFL' ? Math.max(3, current) : current))
+            setOpeningLeagues(current => Math.min(TOURNAMENT_SPORT_FORMATS[nextSport].maxOpeningLeagues, current))
           }}>
             {Object.entries(TOURNAMENT_SPORT_FORMATS).filter(([key]) => !saved || key !== 'NFL').map(([key, { label }]) => <option key={key} value={key}>{label}</option>)}
           </select>
@@ -76,8 +75,8 @@ export function SeasonFormatPreview({ initialSport, allowSave, saved }: {
         <label>
           Opening field
           <select className={field} value={openingLeagues} onChange={event => setOpeningLeagues(Number(event.target.value))}>
-            {Array.from({ length: format.maxOpeningLeagues - (canSave ? 2 : 0) }, (_, index) => {
-              const leagues = index + (canSave ? 3 : 1)
+            {Array.from({ length: format.maxOpeningLeagues }, (_, index) => {
+              const leagues = index + 1
               return <option key={leagues} value={leagues}>{leagues * TOURNAMENT_LEAGUE_SIZE} managers · {leagues} {leagues === 1 ? 'league' : 'leagues'}</option>
             })}
           </select>
