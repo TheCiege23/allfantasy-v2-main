@@ -11,33 +11,218 @@
   --lsh-on-accent: #04202a;
   --lsh-soft: var(--league-soft, rgba(34, 211, 238, 0.12));
   --lsh-line: var(--league-line, rgba(34, 211, 238, 0.38));
-  --lsh-bg: #050814;
-  --lsh-card: #0a1228;
-  --lsh-card-2: #0f1934;
-  --lsh-rule: rgba(123, 131, 196, 0.2);
-  --lsh-text: #eef5ff;
-  --lsh-muted: #9fb2c9;
-  --lsh-faint: #8196b2;
   container-type: inline-size;
   color: var(--lsh-text);
   font-size: 14px;
   min-width: 0;
 }
+/*
+ * The picker sheets are portalled to <body>, outside `.af-lsh` and away from the league's accent, so their backdrop
+ * carries the same tokens with a fixed AF cyan. Their primary buttons have no --lsh-on-accent there, as before.
+ */
+.af-lsh-sheet-backdrop {
+  --lsh-accent: #22d3ee;
+  --lsh-on-cyan: #04202a;
+  --lsh-line: rgba(34, 211, 238, .38);
+}
+
+/*
+ * Colour tokens (2026-12-05). Every colour in the hub is one of these; no rule below names a colour. The dark values
+ * are the hub's original colours, unchanged. Light mode gives each one a light value in the block after this one.
+ */
+.af-lsh,
+.af-lsh-sheet-backdrop {
+  --lsh-accent-ink: var(--lsh-accent);
+  --lsh-accent-edge: var(--lsh-accent);
+  --lsh-accent-tint: color-mix(in srgb, var(--lsh-accent) 14%, transparent);
+  /* What the af-core editors inside the hub read as --accent and the ink on it (the bridge below). */
+  --lsh-core-accent: var(--lsh-accent);
+  --lsh-core-on-accent: var(--lsh-on-accent);
+  --lsh-scheme: dark;
+  --lsh-bg: #050814;
+  --lsh-card: #0a1228;
+  --lsh-card-2: #0f1934;
+  --lsh-raised: #12163e;
+  --lsh-sunken: #070c1e;
+  --lsh-sunken-2: #070d20;
+  --lsh-head: #0c1430;
+  --lsh-rule: rgba(123, 131, 196, 0.2);
+  --lsh-text: #eef5ff;
+  --lsh-muted: #9fb2c9;
+  --lsh-faint: #8196b2;
+  --lsh-border: rgba(255, 255, 255, .14);
+  --lsh-border-strong: rgba(255, 255, 255, .16);
+  --lsh-hairline: rgba(255, 255, 255, .045);
+  --lsh-edge: rgba(255, 255, 255, .08);
+  --lsh-subtle: rgba(255, 255, 255, .025);
+  --lsh-hover-faint: rgba(255, 255, 255, .03);
+  --lsh-hover: rgba(255, 255, 255, .04);
+  --lsh-selected: rgba(255, 255, 255, .05);
+  --lsh-press: rgba(255, 255, 255, .07);
+  --lsh-modal-border: rgba(255, 255, 255, .12);
+  --lsh-modal-rule: rgba(255, 255, 255, .06);
+  --lsh-grab: rgba(255, 255, 255, .22);
+  --lsh-chip-text: #c3cfe4;
+  --lsh-role-text: #c4d6e7;
+  --lsh-value: #cfe3ff;
+  --lsh-zero: #5d6f91;
+  --lsh-face-bg: #1c2252;
+  --lsh-face-text: #dbe7f7;
+  --lsh-avatar-bg: #1c2550;
+  --lsh-pill-on-bg: #e6edf7;
+  --lsh-pill-on-text: #040915;
+  --lsh-neutral: #e6edf7;
+  --lsh-track: #262c6a;
+  --lsh-knob: #8ea0bf;
+  --lsh-track-ring: none;
+  --lsh-good: #6ee7b7;
+  --lsh-good-bg: #0b2b22;
+  --lsh-good-soft: #0b2a20;
+  --lsh-health-good: #34d399;
+  --lsh-warn: #fcd34d;
+  --lsh-warn-bg: #2a2108;
+  --lsh-caution: #fdba74;
+  --lsh-caution-bg: #2b1609;
+  --lsh-bad: #fca5a5;
+  --lsh-bad-bg: #2b0f14;
+  --lsh-bad-soft: #2a0f12;
+  --lsh-health-bad: #f87171;
+  --lsh-bad-edge: rgba(239, 68, 68, .4);
+  --lsh-error-border: rgba(239, 68, 68, .45);
+  --lsh-error-bg: rgba(239, 68, 68, .1);
+  --lsh-confirm-border: rgba(245, 158, 11, .45);
+  --lsh-confirm-bg: rgba(245, 158, 11, .08);
+  --lsh-locked-bg: #2a1f08;
+  --lsh-locked-border: #5b4310;
+  --lsh-danger-bg: #1c0b10;
+  --lsh-danger-border: #7f1d1d;
+  --lsh-banner-bg: #1d1606;
+  --lsh-banner-border: #4a3510;
+  --lsh-banner-text: #fde68a;
+  --lsh-banner-body: #d6c79a;
+  --lsh-info-bg: #0c1c2d;
+  --lsh-editor-border: rgba(34, 211, 238, 0.35);
+  --lsh-editor-bg: rgba(8, 15, 30, 0.55);
+  --lsh-editor-head: #67e8f9;
+  --lsh-action-border: rgba(139, 92, 246, .45);
+  --lsh-pick-bg: rgba(34, 211, 238, .08);
+  --lsh-skeleton-a: #15223a;
+  --lsh-skeleton-b: #1c2c47;
+  --lsh-backdrop: rgba(2, 4, 12, .72);
+  --lsh-scrim: rgba(2, 4, 12, .66);
+  --lsh-shadow: rgba(0, 0, 0, .55);
+  --lsh-shadow-soft: rgba(0, 0, 0, .5);
+}
+
+/*
+ * Light mode (2026-12-05): the whole hub is light — light ground, white cards, dark text — instead of the dark panel it
+ * painted over a light page. The accent fill stays the league's own colour; text and lines drawn in the accent use a
+ * darkened copy of it (--lsh-accent-ink), and an accent fill gets a darkened edge, so a cyan or gold fill still reads
+ * on white. Every text and background pair here is at least 4.5:1, measured on the built page.
+ */
+html[data-mode="light"] .af-lsh,
+html[data-mode="light"] .af-lsh-sheet-backdrop {
+  --lsh-soft: var(--league-soft, color-mix(in srgb, var(--lsh-accent) 16%, transparent));
+  --lsh-line: var(--league-line, color-mix(in srgb, var(--lsh-accent-ink) 45%, transparent));
+  --lsh-accent-ink: color-mix(in srgb, var(--lsh-accent) 40%, #000);
+  --lsh-accent-edge: var(--lsh-accent-ink);
+  --lsh-accent-tint: color-mix(in srgb, var(--lsh-accent) 18%, transparent);
+  /* As af-core's own light theme does: the accent drawn dark enough to read as text, with white on it. */
+  --lsh-core-accent: var(--lsh-accent-ink);
+  --lsh-core-on-accent: #ffffff;
+  --lsh-on-cyan: #04202a;
+  --lsh-scheme: light;
+  --lsh-bg: #f7f8fb;
+  --lsh-card: #ffffff;
+  --lsh-card-2: #f4f6fa;
+  --lsh-raised: #f1f4f9;
+  --lsh-sunken: #ffffff;
+  --lsh-sunken-2: #ffffff;
+  --lsh-head: #f1f4f9;
+  --lsh-rule: rgba(15, 23, 42, .12);
+  --lsh-text: #0f172a;
+  --lsh-muted: #475569;
+  --lsh-faint: #556377;
+  --lsh-border: rgba(15, 23, 42, .18);
+  --lsh-border-strong: rgba(15, 23, 42, .22);
+  --lsh-hairline: rgba(15, 23, 42, .08);
+  --lsh-edge: rgba(15, 23, 42, .12);
+  --lsh-subtle: rgba(15, 23, 42, .025);
+  --lsh-hover-faint: rgba(15, 23, 42, .04);
+  --lsh-hover: rgba(15, 23, 42, .05);
+  --lsh-selected: rgba(15, 23, 42, .06);
+  --lsh-press: rgba(15, 23, 42, .09);
+  --lsh-modal-border: rgba(15, 23, 42, .14);
+  --lsh-modal-rule: rgba(15, 23, 42, .09);
+  --lsh-grab: rgba(15, 23, 42, .22);
+  --lsh-chip-text: #334155;
+  --lsh-role-text: #334155;
+  --lsh-value: #1e3a5f;
+  --lsh-zero: #556377;
+  --lsh-face-bg: #e2e8f0;
+  --lsh-face-text: #1e293b;
+  --lsh-avatar-bg: #e2e8f0;
+  --lsh-pill-on-bg: #0f172a;
+  --lsh-pill-on-text: #ffffff;
+  --lsh-neutral: #334155;
+  --lsh-track: #778699;
+  --lsh-knob: #ffffff;
+  --lsh-track-ring: inset 0 0 0 1px var(--lsh-accent-ink);
+  --lsh-good: #047857;
+  --lsh-good-bg: #d1fae5;
+  --lsh-good-soft: #d1fae5;
+  --lsh-health-good: #047857;
+  --lsh-warn: #92400e;
+  --lsh-warn-bg: #fef3c7;
+  --lsh-caution: #9a3412;
+  --lsh-caution-bg: #ffedd5;
+  --lsh-bad: #b91c1c;
+  --lsh-bad-bg: #fee2e2;
+  --lsh-bad-soft: #fee2e2;
+  --lsh-health-bad: #b91c1c;
+  --lsh-bad-edge: rgba(185, 28, 28, .4);
+  --lsh-error-border: rgba(185, 28, 28, .35);
+  --lsh-error-bg: #fef2f2;
+  --lsh-confirm-border: rgba(180, 83, 9, .4);
+  --lsh-confirm-bg: #fffbeb;
+  --lsh-locked-bg: #fef3c7;
+  --lsh-locked-border: #f2c96b;
+  --lsh-danger-bg: #fef2f2;
+  --lsh-danger-border: #f3a5a5;
+  --lsh-banner-bg: #fffbeb;
+  --lsh-banner-border: #f2d488;
+  --lsh-banner-text: #78350f;
+  --lsh-banner-body: #7c4a12;
+  --lsh-info-bg: #f1f5f9;
+  --lsh-editor-border: var(--lsh-line);
+  --lsh-editor-bg: #f8fafc;
+  --lsh-editor-head: #0e7490;
+  --lsh-action-border: rgba(109, 40, 217, .45);
+  --lsh-pick-bg: color-mix(in srgb, var(--lsh-accent) 12%, transparent);
+  --lsh-skeleton-a: #e2e8f0;
+  --lsh-skeleton-b: #eef2f7;
+  --lsh-backdrop: rgba(15, 23, 42, .45);
+  --lsh-scrim: rgba(15, 23, 42, .4);
+  --lsh-shadow: rgba(15, 23, 42, .18);
+  --lsh-shadow-soft: rgba(15, 23, 42, .16);
+  /* Light only: the dues badge's white P on #16a34a is 3.3:1; #15803d is 5.0:1. Dark keeps its colour. */
+  --lsh-paid-bg: #15803d;
+}
 .af-lsh *, .af-lsh *::before, .af-lsh *::after { box-sizing: border-box; }
 .af-lsh button { font: inherit; }
-.af-lsh :where(button, a, input, select):focus-visible { outline: 2px solid var(--lsh-accent); outline-offset: 2px; }
+.af-lsh :where(button, a, input, select):focus-visible { outline: 2px solid var(--lsh-accent-ink); outline-offset: 2px; }
 
 /* header */
 .af-lsh-head { display: flex; align-items: center; gap: 14px; padding: 4px 0 14px; }
-.af-lsh-avatar { width: 52px; height: 52px; flex: none; border-radius: 14px; overflow: hidden; display: flex; align-items: center; justify-content: center; background: #12163e; border: 1px solid var(--lsh-line); color: var(--lsh-accent); font-weight: 800; font-size: 17px; }
+.af-lsh-avatar { width: 52px; height: 52px; flex: none; border-radius: 14px; overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--lsh-raised); border: 1px solid var(--lsh-line); color: var(--lsh-accent-ink); font-weight: 800; font-size: 17px; }
 .af-lsh-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .af-lsh-head-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .af-lsh-head-copy h1 { margin: 0; font-size: 20px; font-weight: 850; letter-spacing: -0.02em; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .af-lsh-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--lsh-muted); font-size: 12px; }
 .af-lsh-badge { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border-radius: 11px; background: var(--lsh-soft); border: 1px solid var(--lsh-line); color: var(--lsh-text); font-weight: 700; font-size: 12px; }
 .af-lsh-badge::before { content: ''; width: 7px; height: 7px; border-radius: 4px; background: var(--lsh-accent); }
-.af-lsh-role { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 15px; font-size: 12px; font-weight: 650; white-space: nowrap; background: #0c1430; border: 1px solid rgba(255,255,255,.14); color: #c4d6e7; }
-.af-lsh-role[data-locked=true] { background: #2a1f08; border-color: #5b4310; color: #fcd34d; }
+.af-lsh-role { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 15px; font-size: 12px; font-weight: 650; white-space: nowrap; background: var(--lsh-head); border: 1px solid var(--lsh-border); color: var(--lsh-role-text); }
+.af-lsh-role[data-locked=true] { background: var(--lsh-locked-bg); border-color: var(--lsh-locked-border); color: var(--lsh-warn); }
 
 /* tabs */
 .af-lsh-tabbar { display: flex; flex-wrap: wrap; align-items: flex-start; column-gap: 10px; }
@@ -45,8 +230,8 @@
 /* Narrow containers: tabs keep the full row; the advanced button wraps beneath them. */
 .af-lsh-tabs { flex: 1 1 420px; min-width: 0; display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 12px; scrollbar-width: none; }
 .af-lsh-tabs::-webkit-scrollbar { display: none; }
-.af-lsh-tab { flex: none; min-height: 40px; padding: 0 16px; border-radius: 20px; border: 1px solid rgba(255,255,255,.14); background: transparent; color: #c3cfe4; font-size: 13px; font-weight: 600; cursor: pointer; }
-.af-lsh-tab[aria-selected=true] { background: var(--lsh-accent); border-color: var(--lsh-accent); color: var(--lsh-on-accent); font-weight: 750; }
+.af-lsh-tab { flex: none; min-height: 40px; padding: 0 16px; border-radius: 20px; border: 1px solid var(--lsh-border); background: transparent; color: var(--lsh-chip-text); font-size: 13px; font-weight: 600; cursor: pointer; }
+.af-lsh-tab[aria-selected=true] { background: var(--lsh-accent); border-color: var(--lsh-accent-edge); color: var(--lsh-on-accent); font-weight: 750; }
 
 /* body */
 .af-lsh-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
@@ -71,7 +256,7 @@
 .af-lsh-jump-label, .af-lsh-group-label, .af-lsh-eyebrow { font-size: 11px; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; color: var(--lsh-faint); }
 .af-lsh-jump-label { padding: 6px 12px 8px; }
 .af-lsh-jump a { display: flex; align-items: center; min-height: 36px; padding: 0 12px; border-radius: 10px; color: var(--lsh-muted); font-size: 13px; font-weight: 550; text-decoration: none; }
-.af-lsh-jump a:hover { color: var(--lsh-text); background: rgba(255,255,255,.04); }
+.af-lsh-jump a:hover { color: var(--lsh-text); background: var(--lsh-hover); }
 .af-lsh-format { margin-top: 14px; padding: 12px; border-radius: 12px; background: var(--lsh-card); border: 1px solid var(--lsh-rule); display: flex; flex-direction: column; gap: 6px; }
 .af-lsh-format strong { font-size: 14px; }
 .af-lsh-format span:last-child { font-size: 12px; line-height: 1.45; color: var(--lsh-muted); }
@@ -84,11 +269,11 @@
 .af-lsh-card-body { padding: 0 18px 18px; }
 .af-lsh-card-flush { border-top: 1px solid var(--lsh-rule); }
 
-.af-lsh-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: 20px; border: 1px solid rgba(255,255,255,.16); background: #12163e; color: var(--lsh-text); font-size: 12px; font-weight: 700; letter-spacing: .04em; cursor: pointer; white-space: nowrap; text-decoration: none; }
+.af-lsh-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: 20px; border: 1px solid var(--lsh-border-strong); background: var(--lsh-raised); color: var(--lsh-text); font-size: 12px; font-weight: 700; letter-spacing: .04em; cursor: pointer; white-space: nowrap; text-decoration: none; }
 .af-lsh-btn:hover { border-color: var(--lsh-line); }
 .af-lsh-btn:disabled { opacity: .5; cursor: not-allowed; }
-.af-lsh-btn[data-variant=primary] { background: var(--lsh-accent); border-color: var(--lsh-accent); color: var(--lsh-on-accent); }
-.af-lsh-btn[data-variant=danger] { background: #1c0b10; border-color: #7f1d1d; color: #fca5a5; }
+.af-lsh-btn[data-variant=primary] { background: var(--lsh-accent); border-color: var(--lsh-accent-edge); color: var(--lsh-on-accent); }
+.af-lsh-btn[data-variant=danger] { background: var(--lsh-danger-bg); border-color: var(--lsh-danger-border); color: var(--lsh-bad); }
 .af-lsh-btn[data-variant=ghost] { background: transparent; }
 .af-lsh-btn[data-size=sm] { min-height: 34px; padding: 0 12px; font-size: 12px; }
 
@@ -100,31 +285,31 @@
 }
 .af-lsh-col { min-width: 0; }
 .af-lsh-group-label { padding: 16px 18px 6px; }
-.af-lsh-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 56px; padding: 8px 18px; border-bottom: 1px solid rgba(255,255,255,.045); }
+.af-lsh-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 56px; padding: 8px 18px; border-bottom: 1px solid var(--lsh-hairline); }
 .af-lsh-row[data-indent=true] { padding-left: 36px; }
 .af-lsh-row-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .af-lsh-row-copy > span:first-child { font-size: 14px; font-weight: 600; line-height: 1.3; }
 .af-lsh-row-copy > span + span { font-size: 12px; line-height: 1.35; color: var(--lsh-muted); }
-.af-lsh-value { flex: none; max-width: 52%; text-align: right; font-size: 13px; font-weight: 650; color: #cfe3ff; font-variant-numeric: tabular-nums; }
+.af-lsh-value { flex: none; max-width: 52%; text-align: right; font-size: 13px; font-weight: 650; color: var(--lsh-value); font-variant-numeric: tabular-nums; }
 .af-lsh-value[data-empty=true] { color: var(--lsh-faint); font-weight: 500; }
-.af-lsh-schedule { padding: 4px 18px 12px 36px; border-bottom: 1px solid rgba(255,255,255,.045); }
+.af-lsh-schedule { padding: 4px 18px 12px 36px; border-bottom: 1px solid var(--lsh-hairline); }
 .af-lsh-schedule div { display: flex; justify-content: space-between; min-height: 26px; align-items: center; font-size: 12px; }
 .af-lsh-schedule span:first-child { color: var(--lsh-muted); }
-.af-lsh-schedule span:last-child { font-weight: 650; color: #cfe3ff; }
+.af-lsh-schedule span:last-child { font-weight: 650; color: var(--lsh-value); }
 
 /* switch */
 .af-lsh-switch { flex: none; width: 52px; height: 44px; padding: 0; border: 0; background: transparent; display: flex; align-items: center; justify-content: flex-end; cursor: pointer; }
 .af-lsh-switch:disabled { cursor: not-allowed; opacity: .45; }
-.af-lsh-switch > span { width: 46px; height: 26px; border-radius: 13px; padding: 3px; display: flex; align-items: center; background: #262c6a; transition: background .15s; }
-.af-lsh-switch > span > span { width: 20px; height: 20px; border-radius: 10px; background: #8ea0bf; transition: transform .15s, background .15s; }
-.af-lsh-switch[aria-checked=true] > span { background: var(--lsh-accent); }
+.af-lsh-switch > span { width: 46px; height: 26px; border-radius: 13px; padding: 3px; display: flex; align-items: center; background: var(--lsh-track); transition: background .15s; }
+.af-lsh-switch > span > span { width: 20px; height: 20px; border-radius: 10px; background: var(--lsh-knob); transition: transform .15s, background .15s; }
+.af-lsh-switch[aria-checked=true] > span { background: var(--lsh-accent); box-shadow: var(--lsh-track-ring); }
 .af-lsh-switch[aria-checked=true] > span > span { background: var(--lsh-on-accent); transform: translateX(20px); }
 @media (prefers-reduced-motion: reduce) { .af-lsh-switch > span, .af-lsh-switch > span > span { transition: none; } }
 
 /* banner */
-.af-lsh-banner { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border-radius: 14px; background: #1d1606; border: 1px solid #4a3510; color: #fde68a; }
-.af-lsh-banner p { margin: 2px 0 0; color: #d6c79a; font-size: 13px; line-height: 1.45; }
-.af-lsh-banner[data-tone=info] { background: #0c1c2d; border-color: var(--lsh-line); color: var(--lsh-text); }
+.af-lsh-banner { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border-radius: 14px; background: var(--lsh-banner-bg); border: 1px solid var(--lsh-banner-border); color: var(--lsh-banner-text); }
+.af-lsh-banner p { margin: 2px 0 0; color: var(--lsh-banner-body); font-size: 13px; line-height: 1.45; }
+.af-lsh-banner[data-tone=info] { background: var(--lsh-info-bg); border-color: var(--lsh-line); color: var(--lsh-text); }
 .af-lsh-banner[data-tone=info] p { color: var(--lsh-muted); }
 
 /* my team */
@@ -136,43 +321,43 @@
 /* An imported league's team: the name as text, not a field (2026-11-15). */
 .af-lsh-field .af-lsh-label { font-size: 14px; font-weight: 700; }
 .af-lsh-team-name { font-size: 18px; font-weight: 800; overflow-wrap: anywhere; }
-.af-lsh-input { width: 100%; min-height: 46px; padding: 0 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,.16); background: #070c1e; color: var(--lsh-text); font-size: 15px; outline: none; }
-.af-lsh-input:focus { border-color: var(--lsh-accent); }
+.af-lsh-input { width: 100%; min-height: 46px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--lsh-border-strong); background: var(--lsh-sunken); color: var(--lsh-text); font-size: 15px; outline: none; }
+.af-lsh-input:focus { border-color: var(--lsh-accent-ink); }
 .af-lsh-inline { display: flex; gap: 8px; flex-wrap: wrap; }
 .af-lsh-inline .af-lsh-input { flex: 1 1 200px; }
 .af-lsh-note { margin: 10px 0 0; font-size: 12px; line-height: 1.5; color: var(--lsh-muted); }
-.af-lsh-note[data-tone=error] { color: #fca5a5; }
-.af-lsh-note[data-tone=ok] { color: #6ee7b7; }
+.af-lsh-note[data-tone=error] { color: var(--lsh-bad); }
+.af-lsh-note[data-tone=ok] { color: var(--lsh-good); }
 
 /* roster */
-.af-lsh-slot { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 18px; border-bottom: 1px solid rgba(255,255,255,.045); }
+.af-lsh-slot { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 18px; border-bottom: 1px solid var(--lsh-hairline); }
 .af-lsh-dot { width: 16px; height: 16px; flex: none; border-radius: 8px; }
 .af-lsh-slot strong { font-size: 14px; font-weight: 600; }
 .af-lsh-slot small { font-size: 11px; font-weight: 650; color: var(--lsh-faint); }
 .af-lsh-slot b { margin-left: auto; font-size: 14px; font-variant-numeric: tabular-nums; }
-.af-lsh-slot b[data-zero=true] { color: #5d6f91; }
+.af-lsh-slot b[data-zero=true] { color: var(--lsh-zero); }
 
 /* scoring */
 .af-lsh-pills { display: flex; gap: 6px; overflow-x: auto; padding: 12px 18px; border-top: 1px solid var(--lsh-rule); scrollbar-width: none; }
 .af-lsh-pills::-webkit-scrollbar { display: none; }
-.af-lsh-pill { flex: none; min-height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid rgba(255,255,255,.14); background: transparent; color: #c3cfe4; font-size: 12px; font-weight: 600; cursor: pointer; }
-.af-lsh-pill[aria-pressed=true] { background: #e6edf7; border-color: #e6edf7; color: #040915; font-weight: 750; }
-.af-lsh-points { display: inline-flex; align-items: center; justify-content: center; min-width: 74px; min-height: 36px; padding: 0 12px; border-radius: 18px; border: 1px solid rgba(255,255,255,.14); font-size: 14px; font-weight: 750; font-variant-numeric: tabular-nums; }
+.af-lsh-pill { flex: none; min-height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid var(--lsh-border); background: transparent; color: var(--lsh-chip-text); font-size: 12px; font-weight: 600; cursor: pointer; }
+.af-lsh-pill[aria-pressed=true] { background: var(--lsh-pill-on-bg); border-color: var(--lsh-pill-on-bg); color: var(--lsh-pill-on-text); font-weight: 750; }
+.af-lsh-points { display: inline-flex; align-items: center; justify-content: center; min-width: 74px; min-height: 36px; padding: 0 12px; border-radius: 18px; border: 1px solid var(--lsh-border); font-size: 14px; font-weight: 750; font-variant-numeric: tabular-nums; }
 
 /* tables */
 .af-lsh-table { border: 1px solid var(--lsh-rule); border-radius: 12px; overflow: hidden; }
-.af-lsh-tr { display: grid; align-items: center; gap: 10px; min-height: 50px; padding: 0 14px; border-top: 1px solid rgba(255,255,255,.045); font-size: 13px; font-variant-numeric: tabular-nums; }
+.af-lsh-tr { display: grid; align-items: center; gap: 10px; min-height: 50px; padding: 0 14px; border-top: 1px solid var(--lsh-hairline); font-size: 13px; font-variant-numeric: tabular-nums; }
 .af-lsh-tr:first-child { border-top: 0; }
-.af-lsh-tr[data-head=true] { min-height: 36px; background: #0c1430; font-size: 11px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--lsh-faint); }
+.af-lsh-tr[data-head=true] { min-height: 36px; background: var(--lsh-head); font-size: 11px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--lsh-faint); }
 .af-lsh-tr[data-you=true] { background: var(--lsh-soft); }
 .af-lsh-tr .r { text-align: right; }
 .af-lsh-who { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .af-lsh-who > span:last-child { display: flex; flex-direction: column; min-width: 0; }
 .af-lsh-who strong { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .af-lsh-who small { font-size: 11px; color: var(--lsh-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.af-lsh-face { width: 30px; height: 30px; flex: none; border-radius: 15px; overflow: hidden; display: flex; align-items: center; justify-content: center; background: #1c2252; color: #dbe7f7; font-size: 11px; font-weight: 800; }
+.af-lsh-face { width: 30px; height: 30px; flex: none; border-radius: 15px; overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--lsh-face-bg); color: var(--lsh-face-text); font-size: 11px; font-weight: 800; }
 .af-lsh-face img { width: 100%; height: 100%; object-fit: cover; }
-.af-lsh-tag { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 11px; font-weight: 800; letter-spacing: .08em; background: var(--lsh-soft); color: var(--lsh-accent); }
+.af-lsh-tag { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 11px; font-weight: 800; letter-spacing: .08em; background: var(--lsh-soft); color: var(--lsh-accent-ink); }
 
 /* standings columns collapse on narrow containers */
 .af-lsh-standings { grid-template-columns: 20px minmax(0, 1fr) 44px 74px; gap: 8px; padding: 0 12px; }
@@ -192,8 +377,8 @@
 /* two-up layouts */
 .af-lsh-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
 @container (min-width: 760px) { .af-lsh-split { grid-template-columns: minmax(0, 1fr) 260px; } .af-lsh-split[data-even=true] { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.af-lsh-share { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 14px; border: 1px solid var(--lsh-rule); background: #070c1e; align-self: start; }
-.af-lsh-link { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 6px 0 12px; border-radius: 22px; border: 1px dashed var(--lsh-accent); color: var(--lsh-text); font-size: 13px; font-weight: 600; }
+.af-lsh-share { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 14px; border: 1px solid var(--lsh-rule); background: var(--lsh-sunken); align-self: start; }
+.af-lsh-link { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 6px 0 12px; border-radius: 22px; border: 1px dashed var(--lsh-accent-ink); color: var(--lsh-text); font-size: 13px; font-weight: 600; }
 .af-lsh-link span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .af-lsh-season { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--lsh-rule); background: var(--lsh-card-2); }
@@ -210,27 +395,16 @@
 .af-lsh-legend-item b { font-size: 13px; }
 
 .af-lsh-empty { padding: 16px 18px 20px; font-size: 13px; color: var(--lsh-muted); line-height: 1.5; }
-.af-lsh-skeleton { height: 14px; border-radius: 7px; background: linear-gradient(90deg, #15223a, #1c2c47, #15223a); background-size: 200% 100%; animation: af-lsh-shimmer 1.4s infinite linear; }
+.af-lsh-skeleton { height: 14px; border-radius: 7px; background: linear-gradient(90deg, var(--lsh-skeleton-a), var(--lsh-skeleton-b), var(--lsh-skeleton-a)); background-size: 200% 100%; animation: af-lsh-shimmer 1.4s infinite linear; }
 @keyframes af-lsh-shimmer { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .af-lsh-skeleton { animation: none; } }
 .af-lsh-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /*
- * Inside /core (2026-11-15): the hub is drawn for a dark surface — light text, dark cards — and the
- * /league app always gave it one. /core can be in light mode, which left the league name and the tab
- * labels light-on-light. So in /core the hub paints its own surface; in /league nothing changes.
+ * Inside /core (2026-11-15): the hub paints its own surface there, as a panel on the /core page. --lsh-bg follows the
+ * hub's theme (2026-12-05), so /core gets a light panel in light mode and the dark one everywhere else.
  */
 .af-core-league-settings > .af-lsh {
-  background: var(--lsh-bg);
-  border-radius: var(--af-radius-card, 16px);
-  padding: 16px;
-}
-/*
- * On /league in light mode (2026-12-04): the same light-on-light header and tabs, on every hub tab,
- * because /league is no longer always dark either. Same cure: the hub paints its own dark surface
- * whenever the page is light. Dark and legacy modes are untouched; the hub stays transparent there.
- */
-html[data-mode="light"] .af-lsh {
   background: var(--lsh-bg);
   border-radius: var(--af-radius-card, 16px);
   padding: 16px;
@@ -246,13 +420,13 @@ html[data-mode="light"] .af-lsh {
 }
 
 /* Connected leagues pop-up (Phase C4). */
-.af-lsh-modal-backdrop { position: fixed; inset: 0; z-index: 80; display: flex; align-items: flex-start; justify-content: center; padding: 6vh 12px 24px; background: rgba(2, 4, 12, .72); overflow-y: auto; }
-.af-lsh-modal { width: 100%; max-width: 720px; border-radius: 18px; border: 1px solid rgba(255,255,255,.12); background: var(--lsh-card); color: var(--lsh-text); box-shadow: 0 30px 80px rgba(0,0,0,.55); }
-.af-lsh-modal-section { display: flex; flex-direction: column; gap: 8px; padding: 14px 18px; border-top: 1px solid rgba(255,255,255,.06); font-size: 13px; }
+.af-lsh-modal-backdrop { position: fixed; inset: 0; z-index: 80; display: flex; align-items: flex-start; justify-content: center; padding: 6vh 12px 24px; background: var(--lsh-backdrop); overflow-y: auto; }
+.af-lsh-modal { width: 100%; max-width: 720px; border-radius: 18px; border: 1px solid var(--lsh-modal-border); background: var(--lsh-card); color: var(--lsh-text); box-shadow: 0 30px 80px var(--lsh-shadow); }
+.af-lsh-modal-section { display: flex; flex-direction: column; gap: 8px; padding: 14px 18px; border-top: 1px solid var(--lsh-modal-rule); font-size: 13px; }
 .af-lsh-modal-section > span { color: var(--lsh-muted); line-height: 1.5; }
 .af-lsh-modal-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .af-lsh-modal-row .af-lsh-input { flex: 1 1 220px; width: auto; }
-.af-lsh-modal-foot { display: flex; justify-content: flex-end; padding: 12px 18px 16px; border-top: 1px solid rgba(255,255,255,.06); }
+.af-lsh-modal-foot { display: flex; justify-content: flex-end; padding: 12px 18px 16px; border-top: 1px solid var(--lsh-modal-rule); }
 
 /* Folded section cards (2026-11-24, the simplify pass): the head is the summary, with a chevron. */
 .af-lsh-fold > summary.af-lsh-card-head { list-style: none; cursor: pointer; align-items: center; position: relative; padding-right: 40px; }
@@ -271,23 +445,23 @@ html[data-mode="light"] .af-lsh {
  * Tools as tappable rows (icon · name · one muted line · chevron), tasks as small cards with a
  * severity tag and a real action button. Owner report: the hub "looks like code, not ready for users". */
 .af-lsh-list[data-variant=nav] { gap: 0; }
-.af-lsh-row.af-lsh-nav { width: 100%; justify-content: flex-start; gap: 14px; min-height: 64px; padding: 10px 18px; border: 0; border-bottom: 1px solid rgba(255,255,255,.045); background: transparent; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.af-lsh-row.af-lsh-nav { width: 100%; justify-content: flex-start; gap: 14px; min-height: 64px; padding: 10px 18px; border: 0; border-bottom: 1px solid var(--lsh-hairline); background: transparent; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .af-lsh-row.af-lsh-nav:last-child { border-bottom: 0; }
-.af-lsh-row.af-lsh-nav:hover, .af-lsh-row.af-lsh-nav:focus-visible { background: rgba(255,255,255,.04); }
-.af-lsh-row.af-lsh-nav:active { background: rgba(255,255,255,.07); }
+.af-lsh-row.af-lsh-nav:hover, .af-lsh-row.af-lsh-nav:focus-visible { background: var(--lsh-hover); }
+.af-lsh-row.af-lsh-nav:active { background: var(--lsh-press); }
 .af-lsh-row.af-lsh-nav > .af-lsh-row-copy { flex: 1 1 auto; }
 /* Two lines, not one (polish pass, 2026-12-02): "Stop a team from adding, dropping or trad…" on a phone. */
 .af-lsh-row.af-lsh-nav > .af-lsh-row-copy > span + span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.af-lsh-nav-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 10px; background: color-mix(in srgb, var(--lsh-accent) 14%, transparent); color: var(--lsh-accent); }
+.af-lsh-nav-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 10px; background: var(--lsh-accent-tint); color: var(--lsh-accent-ink); }
 .af-lsh-nav-chevron { flex: none; color: var(--lsh-muted); }
 
-.af-lsh-task { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 0 14px 10px; padding: 14px 16px; border: 1px solid rgba(255,255,255,.08); border-radius: 14px; background: rgba(255,255,255,.025); }
-.af-lsh-task[data-severity=bad] { border-color: rgba(239,68,68,.4); }
+.af-lsh-task { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 0 14px 10px; padding: 14px 16px; border: 1px solid var(--lsh-edge); border-radius: 14px; background: var(--lsh-subtle); }
+.af-lsh-task[data-severity=bad] { border-color: var(--lsh-bad-edge); }
 .af-lsh-task-tag { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border: 1px solid; border-radius: 11px; font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
 .af-lsh-task-title { font-size: 15px; font-weight: 750; line-height: 1.3; }
 .af-lsh-task-detail { margin: 0; font-size: 13px; line-height: 1.45; color: var(--lsh-muted); }
 .af-lsh-task-detail[data-clamped=true] { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.af-lsh-task-more { padding: 0; border: 0; background: none; color: var(--lsh-accent); font-size: 12px; font-weight: 700; cursor: pointer; }
+.af-lsh-task-more { padding: 0; border: 0; background: none; color: var(--lsh-accent-ink); font-size: 12px; font-weight: 700; cursor: pointer; }
 .af-lsh-task > .af-lsh-btn { margin-top: 6px; }
 @media (max-width: 720px) {
   .af-lsh-task > .af-lsh-btn { align-self: stretch; }
@@ -333,68 +507,71 @@ html[data-mode="light"] .af-lsh {
 /* ── Sleeper-style setting rows and their picker sheet (2026-11-28) ─────────────────────────────────
  * A setting with choices is one tappable row (value · chevron); its choices open in a bottom sheet on a
  * phone and a centred card on a wide screen; choosing saves that one setting. */
-.af-lsh-row.af-lsh-pickrow { width: 100%; border: 0; border-bottom: 1px solid rgba(255,255,255,.045); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; gap: 10px; -webkit-tap-highlight-color: transparent; }
+.af-lsh-row.af-lsh-pickrow { width: 100%; border: 0; border-bottom: 1px solid var(--lsh-hairline); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; gap: 10px; -webkit-tap-highlight-color: transparent; }
 .af-lsh-row.af-lsh-pickrow > .af-lsh-row-copy { flex: 1 1 auto; }
-.af-lsh-row.af-lsh-pickrow:hover, .af-lsh-row.af-lsh-pickrow:focus-visible { background: rgba(255,255,255,.04); }
-.af-lsh-row.af-lsh-pickrow:active { background: rgba(255,255,255,.07); }
-.af-lsh-row.af-lsh-pickrow > .af-lsh-value { color: var(--lsh-accent); }
+.af-lsh-row.af-lsh-pickrow:hover, .af-lsh-row.af-lsh-pickrow:focus-visible { background: var(--lsh-hover); }
+.af-lsh-row.af-lsh-pickrow:active { background: var(--lsh-press); }
+.af-lsh-row.af-lsh-pickrow > .af-lsh-value { color: var(--lsh-accent-ink); }
 
-.af-lsh-sheet-backdrop { position: fixed; inset: 0; z-index: 90; display: flex; align-items: flex-end; justify-content: center; background: rgba(2, 4, 12, .66); }
-.af-lsh-sheet { display: flex; flex-direction: column; width: 100%; max-width: 520px; max-height: 78vh; padding: 6px 0 calc(12px + env(safe-area-inset-bottom)); border-radius: 20px 20px 0 0; border: 1px solid rgba(255,255,255,.12); border-bottom: 0; background: var(--lsh-card, #0a1228); color: var(--lsh-text, #eef5ff); box-shadow: 0 -20px 60px rgba(0,0,0,.5); }
-.af-lsh-sheet-grab { align-self: center; width: 40px; height: 4px; margin: 4px 0 8px; border-radius: 2px; background: rgba(255,255,255,.22); }
+.af-lsh-sheet-backdrop { position: fixed; inset: 0; z-index: 90; display: flex; align-items: flex-end; justify-content: center; background: var(--lsh-scrim); }
+.af-lsh-sheet { display: flex; flex-direction: column; width: 100%; max-width: 520px; max-height: 78vh; padding: 6px 0 calc(12px + env(safe-area-inset-bottom)); border-radius: 20px 20px 0 0; border: 1px solid var(--lsh-modal-border); border-bottom: 0; background: var(--lsh-card); color: var(--lsh-text); box-shadow: 0 -20px 60px var(--lsh-shadow-soft); }
+.af-lsh-sheet-grab { align-self: center; width: 40px; height: 4px; margin: 4px 0 8px; border-radius: 2px; background: var(--lsh-grab); }
 .af-lsh-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 18px 8px; }
 .af-lsh-sheet-head strong { font-size: 17px; font-weight: 800; }
-.af-lsh-sheet-sub { margin: 0; padding: 0 18px 8px; font-size: 13px; line-height: 1.4; color: var(--lsh-muted, #9fb2c9); }
-.af-lsh-sheet-error { margin: 0 18px 8px; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(239,68,68,.45); background: rgba(239,68,68,.1); color: #fca5a5; font-size: 13px; line-height: 1.4; }
-.af-lsh-sheet-list { overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid rgba(255,255,255,.06); }
-.af-lsh-choice { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 10px 18px; border: 0; border-bottom: 1px solid rgba(255,255,255,.045); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.af-lsh-choice:hover, .af-lsh-choice:focus-visible { background: rgba(255,255,255,.04); }
+.af-lsh-sheet-sub { margin: 0; padding: 0 18px 8px; font-size: 13px; line-height: 1.4; color: var(--lsh-muted); }
+.af-lsh-sheet-error { margin: 0 18px 8px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--lsh-error-border); background: var(--lsh-error-bg); color: var(--lsh-bad); font-size: 13px; line-height: 1.4; }
+.af-lsh-sheet-list { overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--lsh-modal-rule); }
+.af-lsh-choice { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 10px 18px; border: 0; border-bottom: 1px solid var(--lsh-hairline); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.af-lsh-choice:hover, .af-lsh-choice:focus-visible { background: var(--lsh-hover); }
 .af-lsh-choice:disabled { cursor: progress; }
-.af-lsh-choice[aria-checked=true] { color: var(--lsh-accent, #22d3ee); }
+.af-lsh-choice[aria-checked=true] { color: var(--lsh-accent-ink); }
 .af-lsh-choice-copy { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
 .af-lsh-choice-copy > span:first-child { font-size: 15px; font-weight: 650; }
-.af-lsh-choice-copy > span + span { font-size: 12px; color: var(--lsh-muted, #9fb2c9); }
+.af-lsh-choice-copy > span + span { font-size: 12px; color: var(--lsh-muted); }
 .af-lsh-choice-mark { flex: none; width: 20px; text-align: center; font-size: 16px; font-weight: 800; }
 @media (min-width: 721px) {
   .af-lsh-sheet-backdrop { align-items: center; padding: 24px; }
-  .af-lsh-sheet { border-radius: 18px; border-bottom: 1px solid rgba(255,255,255,.12); }
+  .af-lsh-sheet { border-radius: 18px; border-bottom: 1px solid var(--lsh-modal-border); }
   .af-lsh-sheet-grab { display: none; }
 }
-/* The sheet is portalled out of `.af-lsh`, so it restates the two base rules it no longer inherits. */
+/* The sheet is portalled out of `.af-lsh`, so it restates the two base rules it no longer inherits (its colour tokens sit on the backdrop, at the top of this file). */
 .af-lsh-sheet-backdrop, .af-lsh-sheet-backdrop * { box-sizing: border-box; }
-.af-lsh-sheet { font-family: inherit; font-size: 14px; --lsh-accent: #22d3ee; --lsh-text: #eef5ff; --lsh-muted: #9fb2c9; --lsh-card: #0a1228; --lsh-line: rgba(34, 211, 238, .38); }
+.af-lsh-sheet { font-family: inherit; font-size: 14px; }
 
 /* One scoring stat's editor (2026-11-28): minus / value / plus, common values, Save. */
 .af-lsh-stepper { display: grid; grid-template-columns: 56px minmax(0, 1fr) 56px; gap: 10px; padding: 8px 18px; }
-.af-lsh-step { min-height: 52px; border-radius: 14px; border: 1px solid rgba(255,255,255,.16); background: #12163e; color: var(--lsh-text, #eef5ff); font-size: 24px; font-weight: 700; cursor: pointer; }
+.af-lsh-step { min-height: 52px; border-radius: 14px; border: 1px solid var(--lsh-border-strong); background: var(--lsh-raised); color: var(--lsh-text); font-size: 24px; font-weight: 700; cursor: pointer; }
 .af-lsh-step:disabled { opacity: .5; }
-.af-lsh-step-input { min-height: 52px; width: 100%; border-radius: 14px; border: 1px solid var(--lsh-line, rgba(34,211,238,.38)); background: #070d20; color: var(--lsh-text, #eef5ff); font: 800 24px/1 'JetBrains Mono', ui-monospace, monospace; text-align: center; -moz-appearance: textfield; }
+.af-lsh-step-input { min-height: 52px; width: 100%; border-radius: 14px; border: 1px solid var(--lsh-line); background: var(--lsh-sunken-2); color: var(--lsh-text); font: 800 24px/1 'JetBrains Mono', ui-monospace, monospace; text-align: center; -moz-appearance: textfield; }
 .af-lsh-step-input::-webkit-outer-spin-button, .af-lsh-step-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .af-lsh-quick { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 18px 4px; }
-.af-lsh-quick .af-lsh-pill[aria-pressed=true] { background: var(--lsh-accent, #22d3ee); border-color: var(--lsh-accent, #22d3ee); color: #04202a; }
+.af-lsh-quick .af-lsh-pill[aria-pressed=true] { background: var(--lsh-accent); border-color: var(--lsh-accent-edge); color: var(--lsh-on-cyan); }
 .af-lsh-sheet-actions { padding: 12px 18px 4px; }
 .af-lsh-sheet-actions .af-lsh-btn, .af-lsh-sheet-confirm .af-lsh-btn { width: 100%; min-height: 48px; font-size: 14px; }
-.af-lsh-sheet-confirm { margin: 10px 18px 4px; padding: 12px; border-radius: 12px; border: 1px solid rgba(245,158,11,.45); background: rgba(245,158,11,.08); }
-.af-lsh-sheet-confirm p { margin: 0 0 10px; font-size: 13px; line-height: 1.45; color: #fcd34d; }
+.af-lsh-sheet-confirm { margin: 10px 18px 4px; padding: 12px; border-radius: 12px; border: 1px solid var(--lsh-confirm-border); background: var(--lsh-confirm-bg); }
+.af-lsh-sheet-confirm p { margin: 0 0 10px; font-size: 13px; line-height: 1.45; color: var(--lsh-warn); }
 
 /* A roster slot a commissioner can change (2026-11-28): the same row, as a button, with a chevron. */
-.af-lsh-slot.af-lsh-slot-btn { width: 100%; border: 0; border-bottom: 1px solid rgba(255,255,255,.045); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.af-lsh-slot.af-lsh-slot-btn:hover, .af-lsh-slot.af-lsh-slot-btn:focus-visible { background: rgba(255,255,255,.04); }
-.af-lsh-slot.af-lsh-slot-btn b { color: var(--lsh-accent); }
+.af-lsh-slot.af-lsh-slot-btn { width: 100%; border: 0; border-bottom: 1px solid var(--lsh-hairline); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.af-lsh-slot.af-lsh-slot-btn:hover, .af-lsh-slot.af-lsh-slot-btn:focus-visible { background: var(--lsh-hover); }
+.af-lsh-slot.af-lsh-slot-btn b { color: var(--lsh-accent-ink); }
 .af-lsh-step-count { display: grid; place-items: center; }
+/* A roster position's tag beside its name, in the position's colour; on a light sheet that colour is mixed toward the text (2026-12-05). */
+.af-lsh-pos { color: var(--lsh-pos); }
+html[data-mode="light"] .af-lsh-pos { color: color-mix(in srgb, var(--lsh-pos) 40%, var(--lsh-text)); }
 
 /* Draft Time (2026-11-28): a date and a time in the league's zone, side by side. */
 .af-lsh-datetime { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 10px; padding: 8px 18px; }
 .af-lsh-datetime label { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.af-lsh-datetime label > span { font-size: 12px; font-weight: 700; color: var(--lsh-muted, #9fb2c9); }
-.af-lsh-datetime .af-lsh-step-input { font-size: 16px; padding: 0 10px; text-align: left; color-scheme: dark; }
+.af-lsh-datetime label > span { font-size: 12px; font-weight: 700; color: var(--lsh-muted); }
+.af-lsh-datetime .af-lsh-step-input { font-size: 16px; padding: 0 10px; text-align: left; color-scheme: var(--lsh-scheme); }
 
 /*
  * Editing in place (owner, 2026-11-28): the editor opens inside the card whose Edit was pressed, instead of
  * replacing the Settings page. Its own head keeps a visible Done so nobody hunts for the way back.
  */
-.af-lsh-editor { margin: 4px 14px 16px; border: 1px solid rgba(34, 211, 238, 0.35); border-radius: 14px; background: rgba(8, 15, 30, 0.55); overflow: hidden; }
-.af-lsh-editor-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--lsh-line, rgba(255, 255, 255, 0.08)); font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #67e8f9; }
+.af-lsh-editor { margin: 4px 14px 16px; border: 1px solid var(--lsh-editor-border); border-radius: 14px; background: var(--lsh-editor-bg); overflow: hidden; }
+.af-lsh-editor-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--lsh-line); font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--lsh-editor-head); }
 .af-lsh-editor-body { padding: 14px; min-width: 0; }
 @media (max-width: 560px) {
   .af-lsh-editor { margin: 4px 8px 12px; }
@@ -409,17 +586,17 @@ html[data-mode="light"] .af-lsh {
  * Commissioner Tools › Member Settings (redraft, 2026-11-28): teams on the left, the picked team's actions on the
  * right, as in Sleeper; stacked on a phone.
  */
-.af-cmt { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 0; border-top: 1px solid var(--lsh-rule, rgba(255,255,255,.06)); }
-.af-cmt-teams { list-style: none; margin: 0; padding: 8px; border-right: 1px solid var(--lsh-rule, rgba(255,255,255,.06)); display: flex; flex-direction: column; gap: 4px; max-height: 440px; overflow-y: auto; }
+.af-cmt { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 0; border-top: 1px solid var(--lsh-rule); }
+.af-cmt-teams { list-style: none; margin: 0; padding: 8px; border-right: 1px solid var(--lsh-rule); display: flex; flex-direction: column; gap: 4px; max-height: 440px; overflow-y: auto; }
 .af-cmt-team { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 6px 10px; border: 1px solid transparent; border-radius: 12px; background: transparent; color: var(--lsh-text); text-align: left; cursor: pointer; }
-.af-cmt-team[aria-selected=true] { border-color: rgba(255,255,255,.14); background: rgba(255,255,255,.05); }
-.af-cmt-avatar { flex: none; width: 34px; height: 34px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: #1c2550; font-size: 11px; font-weight: 800; }
+.af-cmt-team[aria-selected=true] { border-color: var(--lsh-border); background: var(--lsh-selected); }
+.af-cmt-avatar { flex: none; width: 34px; height: 34px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: var(--lsh-avatar-bg); font-size: 11px; font-weight: 800; }
 .af-cmt-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .af-cmt-team-copy { display: flex; flex-direction: column; min-width: 0; }
 .af-cmt-team-copy strong { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .af-cmt-team-copy span { font-size: 12px; color: var(--lsh-muted); display: inline-flex; align-items: center; }
 .af-cmt-actions { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.af-cmt-action { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 58px; padding: 8px 14px; border: 1px solid rgba(139, 92, 246, .45); border-radius: 12px; background: transparent; color: var(--lsh-text); text-align: left; cursor: pointer; }
+.af-cmt-action { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 58px; padding: 8px 14px; border: 1px solid var(--lsh-action-border); border-radius: 12px; background: transparent; color: var(--lsh-text); text-align: left; cursor: pointer; }
 .af-cmt-action-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
 .af-cmt-action-copy strong { font-size: 14px; }
 .af-cmt-action-copy span { font-size: 12px; color: var(--lsh-muted); }
@@ -428,39 +605,39 @@ html[data-mode="light"] .af-lsh {
 .af-cmt-search { display: flex; align-items: center; gap: 8px; }
 .af-cmt-search .af-lsh-input { flex: 1 1 auto; }
 .af-cmt-pool { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 320px; overflow-y: auto; }
-.af-cmt-pool-row { display: flex; justify-content: space-between; gap: 10px; width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid rgba(255,255,255,.08); border-radius: 10px; background: transparent; color: var(--lsh-text); cursor: pointer; text-align: left; }
-.af-cmt-pool-row[aria-selected=true] { border-color: var(--lsh-accent); background: rgba(34, 211, 238, .08); }
+.af-cmt-pool-row { display: flex; justify-content: space-between; gap: 10px; width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--lsh-edge); border-radius: 10px; background: transparent; color: var(--lsh-text); cursor: pointer; text-align: left; }
+.af-cmt-pool-row[aria-selected=true] { border-color: var(--lsh-accent-ink); background: var(--lsh-pick-bg); }
 .af-cmt-pool-row span { color: var(--lsh-muted); font-size: 12px; }
 .af-cmt-moves-foot { display: flex; justify-content: flex-end; }
 @media (max-width: 700px) {
   .af-cmt { grid-template-columns: 1fr; }
-  .af-cmt-teams { border-right: 0; border-bottom: 1px solid var(--lsh-rule, rgba(255,255,255,.06)); flex-direction: row; overflow-x: auto; max-height: none; }
+  .af-cmt-teams { border-right: 0; border-bottom: 1px solid var(--lsh-rule); flex-direction: row; overflow-x: auto; max-height: none; }
   .af-cmt-team { min-width: 150px; }
 }
 
 /* Chimmy Intelligence for one team (Member Settings, step 4c) */
-.af-cmt-chimmy { border-top: 1px solid rgba(255,255,255,.08); margin-top: 4px; padding-top: 4px; }
+.af-cmt-chimmy { border-top: 1px solid var(--lsh-edge); margin-top: 4px; padding-top: 4px; }
 .af-cmt-chimmy-body { display: flex; flex-direction: column; gap: 12px; padding: 4px 14px 12px; }
 .af-cmt-chimmy-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .af-cmt-chimmy-field > span { font-size: 13px; font-weight: 600; color: var(--lsh-text); }
-.af-cmt-chimmy-field > small { font-size: 12px; color: var(--lsh-muted, rgba(255,255,255,.6)); line-height: 1.4; }
+.af-cmt-chimmy-field > small { font-size: 12px; color: var(--lsh-muted); line-height: 1.4; }
 .af-cmt-chimmy-switch { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .af-cmt-chimmy-switch .af-cmt-action-copy { flex: 1 1 auto; min-width: 0; }
 /* Members tab (2026-11-29): the dues tracker's green P on a manager's picture, and the invite QR code in place. */
 .af-lsh .af-paid-wrap, .af-paid-wrap { position: relative; display: inline-flex; flex: none; }
-.af-paid-badge { position: absolute; top: -4px; left: -4px; z-index: 1; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 999px; background: #16a34a; border: 2px solid var(--surface, #0b1020); color: #fff; font: 800 11px/1 system-ui, sans-serif; pointer-events: none; }
+.af-paid-badge { position: absolute; top: -4px; left: -4px; z-index: 1; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 999px; background: var(--lsh-paid-bg, #16a34a); border: 2px solid var(--surface, #0b1020); color: #fff; font: 800 11px/1 system-ui, sans-serif; pointer-events: none; }
 .af-lsh-qr { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .af-lsh-qr-code { flex: none; display: inline-flex; padding: 8px; border-radius: 12px; background: #ffffff; }
 
 /* The pre-draft "5 decisions" card (home/HubSetupDecisions) inside the hub: its own af-core tokens, the hub's ground and spacing. */
-/* The hub is dark in every page mode, so the card takes the hub's tokens, not the page mode's (light mode made it a white box). */
+/* The card takes the hub's tokens, not the page mode's, so it follows the hub's own light and dark values (2026-12-05). */
 .af-lsh .af-core.af-lsh-setup-host,
 .af-lsh .af-core.af-lsh-core-host {
   background: transparent; color: var(--lsh-text);
-  --surface: var(--lsh-card); --chip: var(--lsh-card-2); --line: var(--lsh-rule); --line2: rgba(255, 255, 255, .16);
+  --surface: var(--lsh-card); --chip: var(--lsh-card-2); --line: var(--lsh-rule); --line2: var(--lsh-border-strong);
   --text: var(--lsh-text); --muted: var(--lsh-muted); --faint: var(--lsh-faint);
-  --accent: var(--lsh-accent); --accent-ink: var(--lsh-on-accent); --accent-line: var(--lsh-line); --accent-soft: var(--lsh-soft);
-  --bg: transparent; --surface2: var(--lsh-card-2); --text2: #c3cfe4;
+  --accent: var(--lsh-core-accent); --accent-ink: var(--lsh-core-on-accent); --accent-line: var(--lsh-line); --accent-soft: var(--lsh-soft);
+  --bg: transparent; --surface2: var(--lsh-card-2); --text2: var(--lsh-chip-text);
 }
 .af-lsh .af-core.af-lsh-setup-host .lsh-setup { margin: 0; }
 /* The 5-decisions card with its editor open under it (2026-12-01). */
@@ -478,10 +655,10 @@ html[data-mode="light"] .af-lsh {
 
 /* League health (hub/LeagueHealthCard, 2026-12-02): one meter for every league. Ring, four bars, this week's jobs and
    the managers to check on, in the hub's own card style so it reads the same for every format and platform. */
-.af-lsh-health { --health: var(--lsh-accent); }
-.af-lsh-health[data-tone=good] { --health: #34d399; }
-.af-lsh-health[data-tone=warn] { --health: #fcd34d; }
-.af-lsh-health[data-tone=bad] { --health: #f87171; }
+.af-lsh-health { --health: var(--lsh-accent-ink); }
+.af-lsh-health[data-tone=good] { --health: var(--lsh-health-good); }
+.af-lsh-health[data-tone=warn] { --health: var(--lsh-warn); }
+.af-lsh-health[data-tone=bad] { --health: var(--lsh-health-bad); }
 .af-lsh-health-body { display: flex; flex-direction: column; gap: 16px; }
 .af-lsh-health-score { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
 .af-lsh-health-ring { flex: none; }
@@ -502,8 +679,8 @@ html[data-mode="light"] .af-lsh {
 .af-lsh-health-section h3 { margin: 14px 0 6px; font-size: 13px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--lsh-faint); }
 .af-lsh-health-check, .af-lsh-health-mgr { gap: 12px; flex-wrap: wrap; }
 .af-lsh-health-mark { flex: none; width: 22px; height: 22px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; background: var(--lsh-card-2); color: var(--lsh-muted); }
-.af-lsh-health-check[data-status=todo] .af-lsh-health-mark { background: #2a1f08; color: #fcd34d; }
-.af-lsh-health-check[data-status=done] .af-lsh-health-mark { background: #0b2a20; color: #34d399; }
+.af-lsh-health-check[data-status=todo] .af-lsh-health-mark { background: var(--lsh-locked-bg); color: var(--lsh-warn); }
+.af-lsh-health-check[data-status=done] .af-lsh-health-mark { background: var(--lsh-good-soft); color: var(--lsh-health-good); }
 .af-lsh-health-meta { color: var(--lsh-faint); font-size: 12px; }
 .af-lsh-health-mgr .af-lsh-row-copy { flex: 1 1 200px; min-width: 0; }
 .af-lsh-health-actions { display: flex; gap: 8px; flex: none; }
@@ -524,11 +701,11 @@ html[data-mode="light"] .af-lsh {
 .af-lsh-health-trendline { stroke: var(--health); }
 .af-lsh-health-trenddot { fill: var(--health); }
 .af-lsh-health-change { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 10px; border-radius: 13px; font-size: 12px; font-weight: 800; background: var(--lsh-card-2); color: var(--lsh-muted); }
-.af-lsh-health-change[data-dir=up] { background: #0b2a20; color: #34d399; }
-.af-lsh-health-change[data-dir=down] { background: #2a0f12; color: #f87171; }
+.af-lsh-health-change[data-dir=up] { background: var(--lsh-good-soft); color: var(--lsh-health-good); }
+.af-lsh-health-change[data-dir=down] { background: var(--lsh-bad-soft); color: var(--lsh-health-bad); }
 .af-lsh-health-firstweek { flex-basis: 100%; color: var(--lsh-faint); font-size: 12px; }
 .af-lsh-health-bar-btn { display: block; width: calc(100% + 16px); padding: 6px 8px; margin: -6px -8px; border: 0; border-radius: 10px; background: transparent; color: inherit; text-align: left; cursor: pointer; }
-.af-lsh-health-bar-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.03); }
+.af-lsh-health-bar-btn:hover:not(:disabled) { background: var(--lsh-hover-faint); }
 .af-lsh-health-bar-btn:disabled { cursor: default; }
 .af-lsh-health-bar-head > span:first-child { display: inline-flex; align-items: center; gap: 4px; }
 .af-lsh-health-chev { transition: transform 0.15s ease; opacity: 0.7; }
@@ -536,8 +713,8 @@ html[data-mode="light"] .af-lsh {
 .af-lsh-health-facts { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.4; color: var(--lsh-muted); }
 .af-lsh-health-facts li { position: relative; padding-left: 16px; }
 .af-lsh-health-facts li::before { content: ''; position: absolute; left: 2px; top: 7px; width: 7px; height: 7px; border-radius: 4px; background: var(--lsh-faint); }
-.af-lsh-health-facts li[data-tone=good]::before { background: #34d399; }
-.af-lsh-health-facts li[data-tone=bad]::before { background: #f87171; }
+.af-lsh-health-facts li[data-tone=good]::before { background: var(--lsh-health-good); }
+.af-lsh-health-facts li[data-tone=bad]::before { background: var(--lsh-health-bad); }
 .af-lsh-health-section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .af-lsh-health-section-head h3 { margin-bottom: 10px; }
 /* Phase 3 (2026-12-05): "N managers need you" leads the card, in words, not a label. */
@@ -570,7 +747,7 @@ html[data-mode="light"] .af-lsh {
 .af-lsh-door > summary::-webkit-details-marker { display: none; }
 .af-lsh-door > summary.af-lsh-door-head::after { content: '›'; font-size: 22px; line-height: 1; color: var(--lsh-muted); transition: rotate .15s; }
 .af-lsh-door[open] > summary.af-lsh-door-head::after { rotate: 90deg; }
-.af-lsh-door > summary.af-lsh-door-head:focus-visible { outline: 2px solid var(--lsh-accent); outline-offset: 2px; }
+.af-lsh-door > summary.af-lsh-door-head:focus-visible { outline: 2px solid var(--lsh-accent-ink); outline-offset: 2px; }
 .af-lsh-door-body { display: flex; flex-direction: column; gap: 16px; min-width: 0; padding-top: 12px; }
 @container (max-width: 699px) {
   .af-lsh-door > summary.af-lsh-door-head { border-radius: 14px; padding: 12px 16px; }

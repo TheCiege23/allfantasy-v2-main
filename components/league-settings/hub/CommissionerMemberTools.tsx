@@ -222,7 +222,7 @@ export function ResetDraftAction({ leagueId }: { leagueId: string }) {
     <div className="af-lsh-card-body" data-testid="cmt-reset-draft" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
         <span className="af-cmt-action-copy">
-          <strong style={{ color: '#fca5a5' }}>{tr('Reset Draft (cannot be undone)', 'Reiniciar el draft (no se puede deshacer)')}</strong>
+          <strong style={{ color: 'var(--lsh-bad)' }}>{tr('Reset Draft (cannot be undone)', 'Reiniciar el draft (no se puede deshacer)')}</strong>
           <span>{tr('Clears every pick for every member so the draft can start over.', 'Borra todas las selecciones de todos para empezar el draft de nuevo.')}</span>
         </span>
         <button type="button" className="af-lsh-btn" data-variant="danger" onClick={() => setOpen((o) => !o)} data-testid="cmt-reset-open">{tr('RESET', 'REINICIAR')}</button>
