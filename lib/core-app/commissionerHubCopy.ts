@@ -94,6 +94,10 @@ const ES: Record<string, string> = {
     'Las tendencias de salud, la información de los mánagers y los informes están en Commissioner OS.',
   'Open league chat →': 'Abrir el chat de la liga →',
   'Health trends in Commissioner OS →': 'Tendencias de salud en Commissioner OS →',
+  'Manager intelligence and reports are in Commissioner OS.': 'La información de los mánagers y los informes están en Commissioner OS.',
+  // "Send @everyone" moved to the foot (simplify plan Phase 3, 2026-12-05).
+  'More tools': 'Más herramientas',
+  'Message the whole league': 'Escribir a toda la liga',
 
   // ── Section titles and the nav ────────────────────────────────────────
   'Commissioner hub sections': 'Secciones del centro del comisionado',

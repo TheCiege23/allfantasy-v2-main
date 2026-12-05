@@ -157,6 +157,32 @@ export function recentlyNudged(nudges: Record<string, string>, userId: string, n
   return Boolean(at && now.getTime() - Date.parse(at) < NUDGE_EVERY_MS)
 }
 
+/* ── Warnings ───────────────────────────────────────────────────────────────────────────────────── */
+
+/**
+ * "Warn" (2026-12-05, the commissioner's step after a nudge): a message the commissioner writes, sent as a
+ * notification. Kept apart from nudges because it is the next rung: a manager warned this week is offered
+ * "Find a replacement" next, not another warning.
+ */
+export const HEALTH_WARNS_KEY = 'health_warns'
+/** One warning per manager per week. */
+export const WARN_EVERY_MS = 7 * DAY_MS
+/** The longest warning we send; the composer holds the same limit. */
+export const WARN_MAX_CHARS = 600
+
+/** userId → when they were last warned. */
+export function readWarns(settings: unknown): Record<string, string> {
+  const raw = record(record(settings)[HEALTH_WARNS_KEY])
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(raw)) if (typeof v === 'string' && Number.isFinite(Date.parse(v))) out[k] = v
+  return out
+}
+
+export function recentlyWarned(warns: Record<string, string>, userId: string, now: Date): boolean {
+  const at = warns[userId]
+  return Boolean(at && now.getTime() - Date.parse(at) < WARN_EVERY_MS)
+}
+
 /* ── Trend line ─────────────────────────────────────────────────────────────────────────────────── */
 
 /**

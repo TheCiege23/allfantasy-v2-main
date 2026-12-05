@@ -20,7 +20,6 @@ vi.mock('@/lib/commissioner-ui/resolveActiveLeagueId', () => ({
 import { decideCoreDepth } from '@/lib/core-app/coreDepthAccess'
 import { allClearCopy } from '@/lib/commissioner-ui/allClear'
 import MissionControlPage from '@/app/commissioner-os/page'
-import LeagueHealthPage from '@/app/commissioner-os/league-health/page'
 
 const ok = <T,>(data: T) => ({ data, error: null, source: 'stub' as const, timestamp: '2026-10-01T00:00:00.000Z' })
 const failed = { data: null, error: { code: 'UPSTREAM_UNAVAILABLE', message: 'down' }, source: 'stub' as const, timestamp: '2026-10-01T00:00:00.000Z' }
@@ -115,29 +114,5 @@ describe('Mission Control page', () => {
     render(await MissionControlPage())
     expect(screen.queryByText(new RegExp(GOOD))).not.toBeInTheDocument()
     expect(screen.getByText(/League health is critical/)).toBeInTheDocument()
-  })
-})
-
-describe('League Health page', () => {
-  it('[control] reassures twice when everything was read and health is good', async () => {
-    getDecisionOSAdapter.mockResolvedValue(adapter())
-    render(await LeagueHealthPage())
-    expect(screen.getAllByText('The league is in good shape.')).toHaveLength(2)
-  })
-
-  it('🛑 makes no all-clear claim when the health detail could not be read', async () => {
-    getDecisionOSAdapter.mockResolvedValue(adapter({ detail: failed }))
-    render(await LeagueHealthPage())
-    expect(screen.queryByText(new RegExp(GOOD))).not.toBeInTheDocument()
-    expect(screen.getAllByText(/isn’t a verdict on the league/)).toHaveLength(2)
-  })
-
-  it('🛑 a failed risks read is not "No active risks."', async () => {
-    getDecisionOSAdapter.mockResolvedValue(adapter({ risks: failed, healthRecs: failed }))
-    render(await LeagueHealthPage())
-    expect(screen.getByText('Couldn’t load risks.')).toBeInTheDocument()
-    expect(screen.getByText('Couldn’t load recommendations.')).toBeInTheDocument()
-    expect(screen.queryByText('No active risks.')).not.toBeInTheDocument()
-    expect(screen.queryByText(new RegExp(GOOD))).not.toBeInTheDocument()
   })
 })

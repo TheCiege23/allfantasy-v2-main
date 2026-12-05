@@ -2,7 +2,7 @@ import { commissionerAccessResponse } from '@/lib/league/commissionerAccess'
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
-import { buildLeagueHealthSummary, nudgeManagers } from '@/lib/league-health/leagueHealthSummary'
+import { buildLeagueHealthSummary, nudgeManagers, warnManager } from '@/lib/league-health/leagueHealthSummary'
 import { readReturnPoll, startReturnPoll } from '@/lib/league-health/returnPoll'
 import { prisma } from '@/lib/prisma'
 
@@ -50,7 +50,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ leagueId: 
   const refused = await commissionerAccessResponse(leagueId, userId, 'chat')
   if (refused) return refused
 
-  const body = (await req.json().catch(() => null)) as { rosterIds?: unknown; returnPoll?: unknown } | null
+  const body = (await req.json().catch(() => null)) as { rosterIds?: unknown; returnPoll?: unknown; warn?: unknown } | null
   // { returnPoll: 'start' } — ask the league who is back next season (2026-12-02). Same path, same chat-area gate:
   // it posts a poll to league chat. Reuses an open poll rather than posting a second.
   if (body?.returnPoll === 'start') {
@@ -60,6 +60,16 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ leagueId: 
   }
   const rosterIds = Array.isArray(body?.rosterIds) ? body!.rosterIds.filter((v): v is string => typeof v === 'string') : []
   if (rosterIds.length === 0) return NextResponse.json({ error: 'Pick at least one team to nudge.' }, { status: 400 })
+
+  // { rosterIds: [one], warn: '<message>' } — "Warn" (2026-12-05): the commissioner's own words to one manager,
+  // once a week each. Same path and gate as a nudge, for the same reasons.
+  if (typeof body?.warn === 'string') {
+    if (rosterIds.length !== 1) return NextResponse.json({ error: 'Warn one manager at a time.' }, { status: 400 })
+    const warned = await warnManager(leagueId, userId, rosterIds[0], body.warn)
+    if (!warned) return NextResponse.json({ error: 'Warnings are for leagues AllFantasy runs.' }, { status: 400 })
+    if ('error' in warned) return NextResponse.json({ error: warned.error }, { status: 400 })
+    return NextResponse.json(warned)
+  }
 
   const result = await nudgeManagers(leagueId, userId, rosterIds)
   if (!result) return NextResponse.json({ error: 'Nudges are for leagues AllFantasy runs.' }, { status: 400 })

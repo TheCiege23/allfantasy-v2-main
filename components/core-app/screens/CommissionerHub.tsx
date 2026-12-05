@@ -3,7 +3,7 @@ import CommissionerWeeklyPlan from '@/components/core-app/CommissionerWeeklyPlan
 import { NativeAutoSubsCommissioner } from '@/components/core-app/NativeAutoSubsControls'
 import { InactiveManagerCommissioner } from '@/components/core-app/InactiveManagerCommissioner'
 import Link from 'next/link'
-import { Suspense, type CSSProperties, type ReactNode } from 'react'
+import { Suspense, type ReactNode } from 'react'
 /*
  * The action queue, weekly plan and automation panels below are `.af-tw` panels. Their styles were
  * reaching this screen only because /core's page also imports LeagueMoves, which imports this
@@ -15,7 +15,8 @@ import '@/components/core-app/af-commish-hub.css'
 import '@/components/core-app/af-format-hubs.css'
 import '@/components/core-app/af-core-redraft-standings.css'
 import { HubHeroMedia } from '@/components/core-app/hubs/HubHeroMedia'
-import { CommissionerOsLink } from '@/components/core-app/hubs/CommissionerOsLink'
+import { LeagueHealthCard } from '@/components/league-settings/hub/LeagueHealthCard'
+import { DynastyHealthPanel } from '@/components/core-app/commissioner/DynastyHealthPanel'
 import { CommissionerOsActionsSummary } from '@/components/league-hub/CommissionerOsActionsSummary'
 import { CommissionerChimmy } from '@/components/core-app/commissioner/CommissionerChimmy'
 import { PublishStandingsToggle } from '@/components/core-app/PublishStandingsToggle'
@@ -26,7 +27,6 @@ import { loadActivityCharts, loadAuditTimeline } from '@/lib/core-app/commission
 import { platformLabel } from '@/lib/core-app/platformLinks'
 import {
   CommunityLinks,
-  HealthPanel,
   HubCalendar,
   HubNav,
   HubSection,
@@ -38,8 +38,6 @@ import {
   AuditTimeline,
   AuditTimelineFallback,
   ChartsFallback,
-  HealthBreakdown,
-  HealthBreakdownStatic,
   OperationalCharts,
   RecentChanges,
   RecentChangesFallback,
@@ -72,7 +70,6 @@ import type { CoreDepthAccess } from '@/lib/core-app/coreDepthAccess'
 import type { StandingsLineups } from '@/lib/core-app/standingsLineups'
 import { WeekLineupsBody } from '@/components/core-app/standings/WeekLineupsTable'
 import { hubCopy, hubDateLocale } from '@/lib/core-app/commissionerHubCopy'
-import { healthRingPct } from '@/lib/core-app/redraftCoreRace'
 import { HubFold } from '@/components/core-app/commissioner/HubFold'
 import { HubFoldOpener } from '@/components/core-app/commissioner/HubFoldOpener'
 
@@ -176,7 +173,6 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
   const activity = depthOpen ? loadActivityCharts(data.grant, now, language) : null
   const platformName = platformLabel(league.platform)
   const quiet = data.quietManagers
-  const healthRing = healthRingPct(data.health.score)
   /*
    * 2026-11-14: the headline is the answer — how many things need you — where it was the league's name over
    * a paragraph listing everything the page holds. The count is the task cards' own (the "Needs you" tile
@@ -190,8 +186,6 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
       : t(taskCount === 1 ? '1 thing needs you' : `${taskCount} things need you`)
   /* The tiles the headline and the lines under them already say: "Needs you" and "Claimed teams". */
   const shownTiles = tiles.filter((tile) => tile.key !== 'needs-you' && tile.key !== 'claimed')
-  /* The score the health card leads with, on its fold — the same clamp the score ring uses. */
-  const healthNote = healthRing == null ? null : `${healthRing}/100`
 
   return (
     <div className="af-ch afh" data-format="all" data-testid="commissioner-league-hub">
@@ -222,11 +216,7 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
             imported league's rulings are applied on its platform is said once, in the footer.
           */}
         </div>
-        {data.viewerCanBroadcast ? (
-          <div className="afh-head-actions">
-            <AnnounceButton leagueId={league.id} label={t('Send @everyone')} className="afh-btn" />
-          </div>
-        ) : null}
+        {/* "Send @everyone" moved to "More tools" at the foot (2026-12-05): not the first thing a commissioner needs. */}
       </header>
 
       {depth && !depth.unlocked ? (
@@ -390,6 +380,24 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
 
       <section className="af-ch-grp" aria-labelledby="ch-group-managers">
         <h2 className="af-ch-group" id="ch-group-managers">{t('Managers')}</h2>
+
+        {/*
+          ── League health: ONE meter (simplify plan Phase 3, 2026-12-05) ─────────────────────────────
+          The same card as the league page's Settings hub (hub/LeagueHealthCard): "N managers need you", each with
+          its one step (Nudge → Warn → Find a replacement), and the score, trend and bars behind "See the details".
+          This fold used to draw its own score from a different engine, so one league showed two numbers.
+        */}
+        <HubFold id="ch-health" title={t('League health')}>
+          <div className="af-lsh" id="ch-health">
+            <LeagueHealthCard
+              leagueId={league.id}
+              imported={!league.native}
+              settingsHref={`/league/${encodeURIComponent(league.id)}?view=commissioner`}
+              leagueName={league.name}
+            />
+          </div>
+          {data.dynasty ? <DynastyHealthPanel dynasty={data.dynasty} /> : null}
+        </HubFold>
 
         {/* Recent changes moved into the audit log's fold (2026-11-14): both listed the same syncs. */}
         <HubFold
@@ -658,34 +666,6 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
       <section className="af-ch-grp" aria-labelledby="ch-group-reports-and-history">
         <h2 className="af-ch-group" id="ch-group-reports-and-history">{t('Reports and history')}</h2>
 
-        {/* ── 3 · Health (item 7) ───────────────────────────────────────── */}
-        {/*
-          The health panel inside a `display: contents` wrapper: it changes no layout anywhere, and carries the
-          engine score as `--rdc-health` for the redraft identity's score ring (af-core-redraft-standings.css).
-          No score, no variable and no ring — lib/core-app/redraftCoreRace.ts healthRingPct.
-        */}
-        <HubFold id="ch-health" title={t('League health')} note={healthNote}>
-        <div
-          className="af-rdc-health"
-          style={healthRing == null ? { display: 'contents' } : ({ display: 'contents', '--rdc-health': healthRing } as CSSProperties)}
-          data-ring={healthRing == null ? undefined : 'true'}
-        >
-          <HealthPanel
-            data={data}
-            language={language}
-            breakdown={
-              activity ? (
-                <Suspense fallback={<HealthBreakdownStatic data={data} reason="loading" language={language} />}>
-                  <HealthBreakdown data={data} activity={activity} language={language} />
-                </Suspense>
-              ) : (
-                <HealthBreakdownStatic data={data} reason="locked" language={language} />
-              )
-            }
-          />
-        </div>
-        </HubFold>
-
         {/* ── 7 · Charts (item 5) — large, so below the working sections ─── */}
         <HubFold id="ch-reports" title={t('League at a glance')}>
           <HubDepthGate depth={depth} id="ch-reports" what={t('League charts')} language={language}>
@@ -832,19 +812,25 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
         </HubFold>
       </section>
 
+      {data.viewerCanBroadcast ? (
+        <section className="af-ch-grp" aria-labelledby="ch-group-more-tools">
+          <h2 className="af-ch-group" id="ch-group-more-tools">{t('More tools')}</h2>
+          <div className="af-ch-more-tools">
+            <AnnounceButton leagueId={league.id} label={t('Message the whole league')} className="afh-btn" />
+          </div>
+        </section>
+      ) : null}
+
       <footer className="afh-foot">
         <p>
           {league.native
             ? t('This league runs on AllFantasy, so settings and rulings saved here are the league’s own.')
             : t(`AllFantasy reads this league. Settings and rulings are applied on ${platformName}.`)}{' '}
-          {t('Health trends, manager intelligence and reports are in Commissioner OS.')}
+          {t('Manager intelligence and reports are in Commissioner OS.')}
         </p>
         <Link className="afh-link" href={data.chatHref}>
           {t('Open league chat →')}
         </Link>
-        <CommissionerOsLink className="afh-link" href="/commissioner-os/league-health" leagueId={league.id}>
-          {t('Health trends in Commissioner OS →')}
-        </CommissionerOsLink>
         {/* Moved from beside the way back (2026-11-23): a cross-league tool, not this league's first screen. */}
         <Link className="afh-link" href="/tournament-hub">
           {t('Multi-league tournaments and weekly reports →')}

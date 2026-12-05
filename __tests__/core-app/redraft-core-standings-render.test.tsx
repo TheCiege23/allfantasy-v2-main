@@ -79,23 +79,13 @@ describe('standings zone chip — data-race only where the board proved it', () 
   })
 })
 
-describe('commissioner health ring — only from a real engine score', () => {
-  it('carries the score as --rdc-health when the engine score is available', () => {
-    const { container } = render(<CommissionerHub data={harnessCommissioner(true)} />)
-    const wrap = container.querySelector('.af-rdc-health') as HTMLElement
-    expect(wrap).toBeTruthy()
-    expect(wrap.getAttribute('data-ring')).toBe('true')
-    expect(wrap.style.getPropertyValue('--rdc-health')).toBe('84')
-    expect(wrap.style.display).toBe('contents')
-    expect(wrap.querySelector('.af-ch-health-score[data-available="true"]')).toBeTruthy()
-  })
-
-  it('carries nothing when the score is unavailable — the panel keeps its "—" and reason', () => {
-    const { container } = render(<CommissionerHub data={harnessCommissioner(false)} />)
-    const wrap = container.querySelector('.af-rdc-health') as HTMLElement
-    expect(wrap.getAttribute('data-ring')).toBeNull()
-    expect(wrap.style.getPropertyValue('--rdc-health')).toBe('')
-    expect(wrap.style.display).toBe('contents')
-    expect(wrap.querySelector('.af-ch-health-num')?.textContent).toBe('—')
+describe('commissioner league health — one card, no second score (2026-12-05)', () => {
+  it('the hub draws the shared League health card and no engine-score ring, available score or not', () => {
+    for (const available of [true, false]) {
+      const { container, unmount } = render(<CommissionerHub data={harnessCommissioner(available)} />)
+      expect(container.querySelector('.af-rdc-health')).toBeNull()
+      expect(container.querySelector('#ch-health [data-testid="hub-league-health"]')).toBeTruthy()
+      unmount()
+    }
   })
 })

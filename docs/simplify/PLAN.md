@@ -182,7 +182,7 @@ screenshots, with every high, medium and low audit finding fixed.
 | 0 Census | **`/demo` done 2026-12-04**: keep 5, merge 2, retire 3, all applied (see the census under Phase 0). The four League Health views and the rest of the 377 pages are not started |
 | 1 Front door | **done** 2026-12-04, including the light-mode invite page (backlog #1, ce779b7b). Landing, sign-up, sign-in and the invite page (#4536, #4537, #4542, #4545, #4552, #4562). Sign-up and invite tracking live from 2026-12-04 (#4544). Left: measure against that baseline |
 | 2 League creation | **done** 2026-12-04. Three questions, classics first, out-of-season greyed, fine-tune one topic per screen, all audit findings fixed (#4538, #4539, #4540, #4541, #4543, #4555, #4559, #4560) |
-| 3 Commissioner | not started as a simplify pass. Other League Health and Hub work has shipped (#4499 to #4503, #4517, #4521), with #4523 and #4524 still open. None of it has been checked against the ten rules yet |
+| 3 Commissioner | **Built 2026-12-05; owner screenshots and audit still to do.** Mockup approved (all four questions yes). One League Health: the shared card now leads with "N managers need you", each with one step (Nudge, then Warn with a copy-ready message the commissioner can send in-app, then Find a replacement after 14 idle days or a warning this week). Score, trend and charts sit behind "See the details". The Core Commissioner Hub uses that same card as the first fold under Managers. `/commissioner-os/league-health` redirects to the league page's Commissioner Hub, where the same card sits after "Needs you" (the Core Hub forwards commissioners there too), and its sidebar entry stays as a link to the redirect, because removing it broke the shell's module tests. The Core home Health tile is gone. "Message the whole league" moved under More tools, on both the Hub and the Overview. "Find a replacement" opens the league's Manage members editor; it does not post an open-seat invite yet. Left on disk, unused, for the owner to rule on deletion: `LeagueHealthView` (Commissioner OS) and the old Core `HealthPanel`. Not yet done: the Hub's single "this week" list and automations as plain switches |
 | 4 Everyday screens | **League list done**: side list, phone tray and pager, `/leagues` (#4546, #4548, #4561, #4563, #4567). Audit item 13, which looks like the iOS back-swipe, was left as the audit suggested. **Core home done**: the approved v1 mockup from #4547 landed in #4548 (3ffb03d0), with `HomeGlance` in `components/core-app/home/HomeCards.tsx`. **Import done** (#4592): "Where do you play?" first, then one field per platform with help behind doors, all ticked by default, and a "Your N leagues are in" screen. **League page: mockup with the owner** (one job for each moment of the season: fill the league, draft day, this week). Players not started |
 | 5 Formats and settings | not started |
 
@@ -251,8 +251,8 @@ harm to a real user.
    - **The `/demo` census is done and applied 2026-12-04** (see under Phase 0): keep 5, merge 2,
      retire 3.
    - **Core home is done:** the approved v1 mockup from #4547 landed in #4548 (3ffb03d0). Its fold headers went to 44px on the owner's call, 2026-12-04.
-   - **Still open:** Phase 3 gets checked against the ten rules once #4523 and #4524 land (both
-     still open), and the league Players tab left over from item 10.
+   - **Still open:** Phase 3 (built 2026-12-05) gets its screenshot and ten-rule audit pass, and
+     the league Players tab left over from item 10.
 10. **From the signed-in pass (item 7). Done 2026-12-04 (#4588 and #4589); one thing left.**
     Measured signed in on a production build (own database, never production) at 31 phone, tablet,
     PC and landscape sizes: core home, the league list, create league and the league page as

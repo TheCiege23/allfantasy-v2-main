@@ -180,7 +180,7 @@ export type CommishHealthSummary = {
 
 /* ── Managers to check on ────────────────────────────────────────────────────────────────────────── */
 
-type CommishManagerCard = {
+export type CommishManagerCard = {
   rosterId: string
   name: string
   initials: string
@@ -194,6 +194,51 @@ type CommishManagerCard = {
    * no AllFantasy account to reach. Absent where nudges do not apply (imported leagues).
    */
   nudge?: 'available' | 'sent' | 'unavailable'
+  /** Days since the team's last roster move; null when it could not be read. Decides "Find a replacement". */
+  idleDays?: number | null
+  /** Warned in the last week (AllFantasy leagues): the next step is finding a replacement. */
+  warned?: boolean
+}
+
+/**
+ * The one next step for a manager (2026-12-05), strongest last: Nudge → Warn → Find a replacement.
+ *
+ *   replace  quiet for REPLACE_AFTER_DAYS or more and inactive, or already warned this week
+ *   warn     inactive, or nudged and still flagged
+ *   nudge    slowing down, and a nudge can still be sent today
+ *   message  anything we cannot reach from here (an imported league, a team with no AllFantasy account)
+ *
+ * "Find a replacement" needs somewhere to do it, so without `canReplace` it falls back to Warn or Message.
+ */
+export type ManagerStep = 'replace' | 'warn' | 'nudge' | 'message'
+
+/** Two weeks without a roster move: time to find someone else for the team. */
+export const REPLACE_AFTER_DAYS = 14
+
+export function managerStep(
+  m: Pick<CommishManagerCard, 'status' | 'nudge' | 'idleDays' | 'warned'>,
+  opts: { canReplace: boolean },
+): ManagerStep {
+  const reachable = m.nudge === 'available' || m.nudge === 'sent'
+  const longGone = m.status === 'inactive' && (m.idleDays ?? 0) >= REPLACE_AFTER_DAYS
+  if (opts.canReplace && (longGone || m.warned)) return 'replace'
+  if (!reachable) return 'message'
+  if (m.status === 'inactive' || m.nudge === 'sent') return 'warn'
+  return 'nudge'
+}
+
+/** The warning the composer starts from; the commissioner edits it before sending. */
+export function warnMessage(m: Pick<CommishManagerCard, 'name' | 'idleDays' | 'emptyStarters'>, leagueName?: string | null, lang?: string | null): string {
+  if (lang?.toLowerCase().startsWith('es')) {
+    const enLiga = leagueName?.trim() ? ` en ${leagueName.trim()}` : ''
+    const quieto = m.idleDays != null && m.idleDays >= 1 ? `no has hecho ningún movimiento en ${m.idleDays} día${m.idleDays === 1 ? '' : 's'}` : 'tu equipo está muy quieto'
+    const vacios = m.emptyStarters > 0 ? ` y tienes ${m.emptyStarters} titular${m.emptyStarters === 1 ? '' : 'es'} vacío${m.emptyStarters === 1 ? '' : 's'}` : ''
+    return `Hola ${m.name}, ${quieto}${enLiga}${vacios}. Por favor, pon tu alineación esta semana. Si prefieres dejarlo, dímelo y buscaré a alguien que se quede con tu equipo.`
+  }
+  const where = leagueName?.trim() ? ` in ${leagueName.trim()}` : ''
+  const quiet = m.idleDays != null && m.idleDays >= 1 ? `you haven't made a move in ${m.idleDays} day${m.idleDays === 1 ? '' : 's'}` : 'your team has gone quiet'
+  const empty = m.emptyStarters > 0 ? ` and you have ${m.emptyStarters} empty starter${m.emptyStarters === 1 ? '' : 's'}` : ''
+  return `Hi ${m.name}, ${quiet}${where}${empty}. Please set your lineup this week. If you would rather step away, tell me and I'll find someone to take over your team.`
 }
 
 const DAY_MS = 86_400_000
@@ -248,7 +293,6 @@ export function managersToCheck(
     })
     .filter((c): c is NonNullable<typeof c> => c != null)
     .sort((a, b) => (a.status === b.status ? (b.idleDays ?? -1) - (a.idleDays ?? -1) : a.status === 'inactive' ? -1 : 1))
-    .map(({ idleDays: _idle, ...card }) => card)
 }
 
 /* ── This week's checklist ───────────────────────────────────────────────────────────────────────── */
