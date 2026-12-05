@@ -448,6 +448,7 @@ export function validateCreatePayload(
       }
     }
     const bestBall = normalizeBestBallSettings({
+      newLeague: true,
           teamCount: data.teamCount,
       sport,
       conceptSetup: (data.conceptSetup ?? null) as Record<string, unknown> | null,

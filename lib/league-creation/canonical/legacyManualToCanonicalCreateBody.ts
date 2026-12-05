@@ -176,6 +176,7 @@ export function buildLegacyManualCanonicalCreatePayload(input: LegacyManualCanon
           ? (sw.bestBall as Record<string, unknown>)
           : null
     const normalizedBestBall = normalizeBestBallSettings({
+      newLeague: true,
       sport,
       conceptSetup: rawBestBall ? { bestBall: rawBestBall } : null,
       draftType,
