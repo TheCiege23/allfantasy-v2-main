@@ -37,16 +37,23 @@ function summary(over: Partial<CommishHealthSummary> = {}): CommishHealthSummary
 let routes: Record<string, unknown>
 const calls: string[] = []
 const posts: Array<{ url: string; rosterIds: string[] }> = []
+const warns: Array<{ rosterIds: string[]; warn: string }> = []
 
 beforeEach(() => {
   calls.length = 0
   posts.length = 0
+  warns.length = 0
   routes = {}
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const url = String(input)
     calls.push(url)
     if (init?.method === 'POST') {
-      const ids = (JSON.parse(String(init.body)) as { rosterIds: string[] }).rosterIds
+      const parsed = JSON.parse(String(init.body)) as { rosterIds: string[]; warn?: string }
+      const ids = parsed.rosterIds
+      if (typeof parsed.warn === 'string') {
+        warns.push({ rosterIds: ids, warn: parsed.warn })
+        return { ok: true, status: 200, json: async () => ({ sent: true, alreadyWarned: false }) }
+      }
       posts.push({ url, rosterIds: ids })
       return { ok: true, status: 200, json: async () => ({ sent: ids.length, alreadyNudged: 0, unreachable: 0 }) }
     }
@@ -307,27 +314,34 @@ describe('trend, why and nudges (2026-12-02)', () => {
     expect((screen.getByTestId('hub-health-why-sustainability') as HTMLButtonElement).disabled).toBe(true)
   })
 
-  it('Nudge one manager; it then reads "Nudged today"', async () => {
+  it('Nudge one manager; it then reads "Nudged today" and the next step is Warn', async () => {
     routes['/health-summary'] = withExtras()
     routes['/weekly-checklist'] = checklist()
     render(<LeagueHealthCard leagueId="lg1" />)
     await waitFor(() => expect(screen.getAllByTestId('hub-health-manager').length).toBe(3))
-    fireEvent.click(screen.getAllByTestId('hub-health-nudge')[0])
-    await waitFor(() => expect(posts).toEqual([{ url: '/api/commissioner/leagues/lg1/health-summary', rosterIds: ['r1'] }]))
+    // Only Slow Joe (slowing down, not nudged yet) is a nudge; Taco has gone inactive and Done Today was nudged.
+    expect(screen.getAllByTestId('hub-health-nudge').length).toBe(1)
+    fireEvent.click(screen.getByTestId('hub-health-nudge'))
+    await waitFor(() => expect(posts).toEqual([{ url: '/api/commissioner/leagues/lg1/health-summary', rosterIds: ['r2'] }]))
     await waitFor(() => expect(screen.getByTestId('hub-health-nudge-note').textContent).toBe('Nudged 1 manager. They got a notification.'))
-    const [taco, , done] = screen.getAllByTestId('hub-health-manager')
-    expect(taco.querySelector('[data-testid=hub-health-nudged]')).toBeTruthy()
+    const [, joe, done] = screen.getAllByTestId('hub-health-manager')
+    expect(joe.querySelector('[data-testid=hub-health-nudged]')).toBeTruthy()
+    expect(joe.getAttribute('data-step')).toBe('warn')
     expect(done.querySelector('[data-testid=hub-health-nudged]')).toBeTruthy()
   })
 
-  it('Nudge all sends every manager who can still be nudged, in one request', async () => {
-    routes['/health-summary'] = withExtras()
+  it('Nudge all sends every manager whose step is a nudge, in one request', async () => {
+    const extras = withExtras()
+    routes['/health-summary'] = {
+      ...extras,
+      managers: [...extras.managers, { rosterId: 'r4', name: 'Late Larry', initials: 'LL', status: 'at_risk', issues: ['No roster move in 6 days'], emptyStarters: 0, nudge: 'available' }],
+    }
     routes['/weekly-checklist'] = checklist()
     render(<LeagueHealthCard leagueId="lg1" />)
     const all = await screen.findByTestId('hub-health-nudge-all')
     expect(all.textContent).toBe('Nudge all (2)')
     fireEvent.click(all)
-    await waitFor(() => expect(posts).toEqual([{ url: '/api/commissioner/leagues/lg1/health-summary', rosterIds: ['r1', 'r2'] }]))
+    await waitFor(() => expect(posts).toEqual([{ url: '/api/commissioner/leagues/lg1/health-summary', rosterIds: ['r2', 'r4'] }]))
     await waitFor(() => expect(screen.queryByTestId('hub-health-nudge-all')).toBeNull())
   })
 
@@ -338,5 +352,108 @@ describe('trend, why and nudges (2026-12-02)', () => {
     expect(screen.queryByTestId('hub-health-nudge')).toBeNull()
     expect(screen.queryByTestId('hub-health-nudge-all')).toBeNull()
     expect(screen.getAllByTestId('hub-health-message').length).toBe(2)
+  })
+})
+
+describe('"N managers need you": one step each, Nudge → Warn → Find a replacement (2026-12-05)', () => {
+  const ladder = (): CommishHealthSummary =>
+    summary({
+      managers: [
+        { rosterId: 'm1', name: 'Mike R.', initials: 'MR', status: 'inactive', issues: ['No roster move in 21 days'], emptyStarters: 0, nudge: 'sent', idleDays: 21 },
+        { rosterId: 'm2', name: 'Jess T.', initials: 'JT', status: 'inactive', issues: ['3 empty starters', 'No roster move in 8 days'], emptyStarters: 3, nudge: 'available', idleDays: 8 },
+        { rosterId: 'm3', name: 'Big Sal', initials: 'BS', status: 'at_risk', issues: ['No roster move in 5 days'], emptyStarters: 0, nudge: 'available', idleDays: 5 },
+      ],
+    })
+
+  it('leads with the count, each manager carrying one step, and only "Find a replacement" filled', async () => {
+    routes['/health-summary'] = ladder()
+    const onOpenSettings = vi.fn()
+    render(<LeagueHealthCard leagueId="lg1" leagueName="Sunday Funday" onOpenSettings={onOpenSettings} onOpenTab={() => {}} />)
+    await waitFor(() => expect(screen.getByTestId('hub-health-headline').textContent).toBe('3 managers need you'))
+    const rows = screen.getAllByTestId('hub-health-manager')
+    expect(rows.map((r) => r.getAttribute('data-step'))).toEqual(['replace', 'warn', 'nudge'])
+    const replace = rows[0].querySelector('[data-testid=hub-health-replace]')!
+    expect(replace.getAttribute('data-variant')).toBe('primary')
+    expect(rows[1].querySelector('[data-testid=hub-health-warn]')!.getAttribute('data-variant')).toBe('ghost')
+    expect(rows[2].querySelector('[data-testid=hub-health-nudge]')!.getAttribute('data-variant')).toBe('ghost')
+    expect(document.querySelectorAll('[data-testid=hub-league-health] [data-variant=primary]').length).toBe(1)
+    fireEvent.click(replace)
+    expect(onOpenSettings).toHaveBeenCalledWith('members')
+  })
+
+  it('the score, trend and bars sit behind "See the details", closed', async () => {
+    routes['/health-summary'] = ladder()
+    render(<LeagueHealthCard leagueId="lg1" />)
+    await waitFor(() => expect(screen.getByTestId('hub-health-headline').textContent).toBe('3 managers need you'))
+    const details = screen.getByTestId('hub-health-details') as HTMLDetailsElement
+    expect(details.open).toBe(false)
+    expect(details.querySelector('summary')!.textContent).toContain('See the details')
+    expect(details.contains(screen.getByTestId('hub-health-score'))).toBe(true)
+    expect(details.contains(screen.getByTestId('hub-health-bars'))).toBe(true)
+    // The list of who needs you comes first.
+    const managers = screen.getByTestId('hub-health-managers')
+    expect(managers.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('Warn opens the message, ready to edit; Send posts it for that one manager, who then reads "Warned this week"', async () => {
+    routes['/health-summary'] = ladder()
+    const onOpenSettings = vi.fn()
+    render(<LeagueHealthCard leagueId="lg1" leagueName="Sunday Funday" onOpenSettings={onOpenSettings} />)
+    await waitFor(() => expect(screen.getAllByTestId('hub-health-manager').length).toBe(3))
+    const jess = screen.getAllByTestId('hub-health-manager')[1]
+    fireEvent.click(jess.querySelector('[data-testid=hub-health-warn]')!)
+    const text = screen.getByLabelText('Message to Jess T.') as HTMLTextAreaElement
+    expect(text.value).toBe(
+      "Hi Jess T., you haven't made a move in 8 days in Sunday Funday and you have 3 empty starters. Please set your lineup this week. If you would rather step away, tell me and I'll find someone to take over your team.",
+    )
+    // Empty starters: setting the lineup is offered instead.
+    fireEvent.click(screen.getByTestId('hub-health-warn-lineup'))
+    expect(onOpenSettings).toHaveBeenCalledWith('commissioner-tools:edit-lineups')
+    fireEvent.change(text, { target: { value: 'Lineup please, Jess.' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send to Jess T.' }))
+    await waitFor(() => expect(warns).toEqual([{ rosterIds: ['m2'], warn: 'Lineup please, Jess.' }]))
+    await waitFor(() => expect(screen.getByTestId('hub-health-nudge-note').textContent).toBe('Sent to Jess T..'))
+    expect(screen.queryByTestId('hub-health-warn-composer')).toBeNull()
+    expect(jess.querySelector('[data-testid=hub-health-warned]')).toBeTruthy()
+    // Warned: the next step is finding a replacement.
+    expect(jess.getAttribute('data-step')).toBe('replace')
+    expect(posts).toEqual([])
+  })
+
+  it('Copy the message puts the text on the clipboard', async () => {
+    routes['/health-summary'] = ladder()
+    const writeText = vi.fn(async () => undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    render(<LeagueHealthCard leagueId="lg1" />)
+    await waitFor(() => expect(screen.getAllByTestId('hub-health-manager').length).toBe(3))
+    fireEvent.click(screen.getAllByTestId('hub-health-warn')[0])
+    fireEvent.click(screen.getByTestId('hub-health-warn-copy'))
+    await waitFor(() => expect(screen.getByTestId('hub-health-warn-copy').textContent).toBe('Copied'))
+    // Without a Settings hub to open, Mike R. (long gone) is the first Warn.
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('Hi Mike R.'))
+  })
+
+  it('off the league page (/core): the editors are links to the league\u2019s Settings hub', async () => {
+    routes['/health-summary'] = ladder()
+    render(<LeagueHealthCard leagueId="lg1" settingsHref="/league/lg1?view=commissioner" />)
+    await waitFor(() => expect(screen.getAllByTestId('hub-health-manager').length).toBe(3))
+    const replace = screen.getByTestId('hub-health-replace')
+    expect(replace.tagName).toBe('A')
+    expect(replace.getAttribute('href')).toBe('/league/lg1?view=commissioner')
+    expect(screen.getByTestId('hub-health-fix-lineup').getAttribute('href')).toBe('/league/lg1?view=commissioner')
+  })
+
+  it('with nowhere to replace a manager, the long-gone one is warned instead', async () => {
+    routes['/health-summary'] = ladder()
+    render(<LeagueHealthCard leagueId="lg1" />)
+    await waitFor(() => expect(screen.getAllByTestId('hub-health-manager').length).toBe(3))
+    expect(screen.getAllByTestId('hub-health-manager').map((r) => r.getAttribute('data-step'))).toEqual(['warn', 'warn', 'nudge'])
+    expect(screen.queryByTestId('hub-health-replace')).toBeNull()
+  })
+
+  it('nobody to check on reads as an answer, not an empty list', async () => {
+    routes['/health-summary'] = summary({ managers: [] })
+    render(<LeagueHealthCard leagueId="lg1" />)
+    await waitFor(() => expect(screen.getByTestId('hub-health-headline').textContent).toBe('Nobody needs you right now'))
   })
 })

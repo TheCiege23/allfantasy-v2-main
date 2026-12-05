@@ -1,51 +1,17 @@
-import { CommissionerPageContainer } from '@/components/commissioner-os/shell/CommissionerPageContainer'
-import { CommissionerDepthLocked } from '@/components/commissioner-os/shell/CommissionerDepthLocked'
-import { CommissionerFreeUntilNote } from '@/components/commissioner-os/shell/CommissionerFreeUntilNote'
-import { resolveCommissionerOsDepth } from '@/lib/commissioner-ui/commissionerOsDepth'
-import { LeagueHealthView } from '@/components/commissioner-os/league-health/LeagueHealthView'
-import { getDecisionOSAdapter } from '@/lib/commissioner-ui/adapter'
+import { redirect } from 'next/navigation'
+import { resolveActiveLeagueId } from '@/lib/commissioner-ui/resolveActiveLeagueId'
 
-export default async function LeagueHealthPage() {
-  const depth = await resolveCommissionerOsDepth()
-  if (!depth.unlocked) return <CommissionerDepthLocked access={depth} what="League health trends" />
+/**
+ * RETIRED 2026-12-05 (simplify plan Phase 3, the owner's call): one League Health, not four. This page drew a third
+ * score from a different engine (1 person, 3 opens in the 30 days before). League health now lives in ONE card
+ * (components/league-settings/hub/LeagueHealthCard): the league page's Settings hub and the /core Commissioner Hub's
+ * "League health" fold. Old links and bookmarks go to the league page's Commissioner Hub for the league Commissioner
+ * OS had selected — not to /core/commissioner?league=, which forwards every commissioner there anyway (losing any
+ * #fragment on the way). The card sits just after "Needs you" on that hub.
+ */
+export const dynamic = 'force-dynamic'
 
-  const adapter = await getDecisionOSAdapter()
-
-  const [detailResponse, risksResponse, evidenceResponse, recommendationsResponse] = await Promise.all([
-    adapter.leagueHealth.getHealthDetail(),
-    adapter.leagueHealth.getRisks(),
-    adapter.leagueHealth.getEvidence(),
-    adapter.leagueHealth.getRecommendations(),
-  ])
-
-  return (
-    <CommissionerPageContainer>
-      <CommissionerFreeUntilNote access={depth} />
-      <LeagueHealthView
-        dataMode={adapter.mode}
-        // Each fallback below stands in for a failed read; the view must not call that "good shape".
-        detailAvailable={detailResponse.error === null && detailResponse.data !== null}
-        risksRead={risksResponse.error === null && risksResponse.data !== null}
-        recommendationsRead={recommendationsResponse.error === null && recommendationsResponse.data !== null}
-        detail={
-          detailResponse.data ?? {
-            /*
-             * The nothing-loaded fallback. Zeroes and `standard` throughout, so an unavailable
-             * league reads as "no reading" rather than as a league scoring zero — the previous
-             * fallback's `baseline: 100` minus nothing implied a perfect league whose score was 0.
-             */
-            score: 0,
-            tier: 'standard',
-            retentionRisk: 'standard',
-            commissionerWorkload: 'standard',
-            participation: { activeManagers: 0, totalManagers: 0 },
-            completeness: 0,
-          }
-        }
-        risks={risksResponse.data ?? []}
-        evidence={evidenceResponse.data ?? []}
-        recommendations={recommendationsResponse.data ?? []}
-      />
-    </CommissionerPageContainer>
-  )
+export default async function LeagueHealthPage(): Promise<never> {
+  const leagueId = await resolveActiveLeagueId().catch(() => null)
+  redirect(leagueId ? `/league/${encodeURIComponent(leagueId)}?view=commissioner` : '/core/commissioner')
 }

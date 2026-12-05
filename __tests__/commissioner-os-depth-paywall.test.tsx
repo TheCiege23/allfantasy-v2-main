@@ -21,7 +21,6 @@ import { decideCoreDepth } from '@/lib/core-app/coreDepthAccess'
 import MissionControlPage from '@/app/commissioner-os/page'
 import LeagueAnalyticsPage from '@/app/commissioner-os/analytics/page'
 import ReportsPage from '@/app/commissioner-os/reports/page'
-import LeagueHealthPage from '@/app/commissioner-os/league-health/page'
 import ManagerIntelligencePage from '@/app/commissioner-os/managers/page'
 import ActivityStreamPage from '@/app/commissioner-os/activity/page'
 import RecommendationsPage from '@/app/commissioner-os/recommendations/page'
@@ -33,7 +32,6 @@ const PAID: Array<[string, () => Promise<ReactElement>, string]> = [
   ['app/commissioner-os/page.tsx', MissionControlPage, 'Mission Control'],
   ['app/commissioner-os/analytics/page.tsx', LeagueAnalyticsPage, 'League analytics'],
   ['app/commissioner-os/reports/page.tsx', ReportsPage, 'Reports'],
-  ['app/commissioner-os/league-health/page.tsx', LeagueHealthPage, 'League health trends'],
   ['app/commissioner-os/managers/page.tsx', ManagerIntelligencePage, 'Manager intelligence'],
   ['app/commissioner-os/activity/page.tsx', ActivityStreamPage, 'The activity stream'],
   ['app/commissioner-os/recommendations/page.tsx', RecommendationsPage, 'Recommendations'],

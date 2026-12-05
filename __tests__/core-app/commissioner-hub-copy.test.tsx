@@ -266,7 +266,7 @@ describe('the Commissioner Hub follows en → es → en', () => {
     expect(screen.getByText('Aún sin medir')).toBeTruthy()
     expect(screen.getByText(/3 equipos aún no están conectados/)).toBeTruthy()
     expect(screen.getByRole('navigation', { name: 'Secciones del centro del comisionado' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Enviar @everyone' })).toBeTruthy() // AnnounceButton, given a label
+    expect(screen.getByRole('button', { name: 'Escribir a toda la liga' })).toBeTruthy() // AnnounceButton under More tools, given a label
     expect(screen.getByRole('button', { name: 'Preguntar a Chimmy' })).toBeTruthy() // CommissionerChimmy, a client island
     expect(screen.getByRole('button', { name: 'Publicar la clasificación' })).toBeTruthy() // PublishStandingsToggle
     expect(screen.queryByText('Needs you now')).toBeNull()

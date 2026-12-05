@@ -6,7 +6,7 @@ import { commissionerGuide } from '@/lib/core-app/commissionerGuide'
 import { ROBOT_KING_ART } from '@/lib/core-app/commissioner/leagueArt'
 import { HubSwitcher } from '@/components/core-app/hubs/HubSwitcher'
 import { HubHeroMedia } from '@/components/core-app/hubs/HubHeroMedia'
-import { FocusComposerButton, HubBroadcast } from '@/components/core-app/hubs/HubBroadcast'
+import { HubBroadcast } from '@/components/core-app/hubs/HubBroadcast'
 import { OverviewQueue } from '@/components/core-app/hubs/OverviewQueue'
 import { TopicTip } from '@/components/core-app/TopicTip'
 import { InactiveLadderList } from '@/components/core-app/commissioner/InactiveLadderList'
@@ -149,11 +149,10 @@ export function CommissionerOverview({ data }: { data: CommissionerOverviewData 
             only for someone who runs no league yet.
           */}
           {has ? null : <p className="cmg-sub">{g.intro}</p>}
-          {canSend ? (
-            <div className="cmg-band-action">
-              <FocusComposerButton />
-            </div>
-          ) : null}
+          {/*
+            No "Send @everyone" here (2026-12-05, simplify plan Phase 3, the owner's call): messaging every league
+            is a tool, not the answer, so the composer lives under "More tools".
+          */}
         </div>
       </section>
 
@@ -217,16 +216,15 @@ export function CommissionerOverview({ data }: { data: CommissionerOverviewData 
             ) : null}
           </section>
 
-          {canSend ? (
-            <section className="afh-panel" aria-label="Broadcast">
-              <HubBroadcast label="Broadcast to your AllFantasy leagues" leagueIds={data.broadcastLeagueIds} />
-            </section>
-          ) : null}
-
           {/* Everything else, one tap away (2026-11-13 guide). */}
           <details className="cmg-more" data-testid="commissioner-more">
             <summary>More tools</summary>
             <div className="cmg-more-body">
+              {canSend ? (
+                <section className="afh-panel" aria-label="Broadcast">
+                  <HubBroadcast label="Message every league you run" leagueIds={data.broadcastLeagueIds} />
+                </section>
+              ) : null}
               <section className="afh-panel" aria-labelledby="afh-mentions">
                 <div className="afh-panel-head">
                   <h2 id="afh-mentions" className="afh-label" style={{ margin: 0 }}>
