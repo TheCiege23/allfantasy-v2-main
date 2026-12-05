@@ -33,6 +33,8 @@ describe('the schedule order', () => {
 
   it('next season\'s shell builds its schedule from this order', () => {
     const src = readFileSync('lib/redraft/offseason/ensureNextRedraftSeasonShell.ts', 'utf8')
-    expect(src).toMatch(/generateSchedule\(\n\s*\/\/[^\n]*\n\s*seasonScheduleOrder\(rosters, leagueId, nextSeasonYear\),/)
+    // The writer is shared with a season refitted before it is played (writeSeasonRoundRobin); \r? for a CRLF checkout.
+    expect(src).toMatch(/generateSchedule\(\r?\n\s*\/\/[^\n]*\r?\n\s*seasonScheduleOrder\(p\.rosters\.map\(\(r\) => \(\{ id: r\.id \}\)\), p\.leagueId, p\.seasonYear\),/)
+    expect(src).toMatch(/await writeSeasonRoundRobin\(tx, \{\r?\n\s*leagueId,\r?\n\s*seasonId: rs\.id,\r?\n\s*seasonYear: nextSeasonYear,/)
   })
 })
