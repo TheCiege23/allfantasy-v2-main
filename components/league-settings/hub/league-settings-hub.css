@@ -219,6 +219,16 @@
   border-radius: var(--af-radius-card, 16px);
   padding: 16px;
 }
+/*
+ * On /league in light mode (2026-12-04): the same light-on-light header and tabs, on every hub tab,
+ * because /league is no longer always dark either. Same cure: the hub paints its own dark surface
+ * whenever the page is light. Dark and legacy modes are untouched; the hub stays transparent there.
+ */
+html[data-mode="light"] .af-lsh {
+  background: var(--lsh-bg);
+  border-radius: var(--af-radius-card, 16px);
+  padding: 16px;
+}
 
 /* AllFantasy options (Phase C2): the AF-only tag and the value beside each rule. */
 .af-lsh-af-tag { display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; vertical-align: 1px; background: rgba(59, 130, 246, .16); color: #93c5fd; }
