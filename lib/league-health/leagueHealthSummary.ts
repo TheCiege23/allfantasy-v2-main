@@ -14,11 +14,15 @@ import { managersToCheck, type CommishHealthSource, type CommishHealthSummary } 
 import type { Prisma } from '@prisma/client'
 import {
   HEALTH_NUDGES_KEY,
+  HEALTH_WARNS_KEY,
+  WARN_MAX_CHARS,
   healthBarFacts,
   healthChange,
   readHealthHistory,
   readNudges,
+  readWarns,
   recentlyNudged,
+  recentlyWarned,
   withHealthPoint,
 } from '@/lib/league-health/healthMeter'
 
@@ -191,15 +195,20 @@ async function withNudgeState<T extends { rosterId: string }>(
   viewerUserId: string,
   cards: T[],
   now: Date,
-): Promise<Array<T & { nudge?: 'available' | 'sent' | 'unavailable' }>> {
+): Promise<Array<T & { nudge?: 'available' | 'sent' | 'unavailable'; warned?: boolean }>> {
   // Imported leagues' managers play on the host; "Message" is the action there.
   if (!native || cards.length === 0) return cards
   const accounts = await rosterAccounts(leagueId, cards.map((c) => c.rosterId)).catch(() => new Map<string, string>())
   const nudges = readNudges(settings)
+  const warns = readWarns(settings)
   return cards.map((c) => {
     const userId = accounts.get(c.rosterId)
     if (!userId || userId === viewerUserId) return { ...c, nudge: 'unavailable' as const }
-    return { ...c, nudge: recentlyNudged(nudges, userId, now) ? ('sent' as const) : ('available' as const) }
+    return {
+      ...c,
+      nudge: recentlyNudged(nudges, userId, now) ? ('sent' as const) : ('available' as const),
+      warned: recentlyWarned(warns, userId, now),
+    }
   })
 }
 
@@ -273,4 +282,58 @@ export async function nudgeManagers(leagueId: string, viewerUserId: string, rost
     )
   }
   return { sent: toSend.length, alreadyNudged: already, unreachable }
+}
+
+export type WarnResult = { sent: boolean; alreadyWarned: boolean }
+
+/**
+ * "Warn" from the league-health meter (2026-12-05): the commissioner's own words, sent to one team's manager as a
+ * notification. The rung after a nudge, so it is kept apart from nudges and limited to once a week per manager:
+ * after a warning the meter offers "Find a replacement". AllFantasy leagues only, never to the commissioner
+ * themself, and recorded under the league row lock before the notification goes out, as nudges are.
+ */
+export async function warnManager(
+  leagueId: string,
+  viewerUserId: string,
+  rosterId: string,
+  message: string,
+  now = new Date(),
+): Promise<WarnResult | { error: string } | null> {
+  const text = message.replace(/\s+/g, ' ').trim()
+  if (!text) return { error: 'Write a message first.' }
+  if (text.length > WARN_MAX_CHARS) return { error: `Keep the message under ${WARN_MAX_CHARS} characters.` }
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { id: true, name: true, platform: true, settings: true } })
+  if (!league || resolveWriteAuthority(league) !== 'NATIVE') return null
+  const accounts = await rosterAccounts(leagueId, [rosterId])
+  const userId = accounts.get(rosterId)
+  if (!userId || userId === viewerUserId) return { error: 'That team has no AllFantasy account to send to.' }
+
+  let send = false
+  await updateSettingsLocked(leagueId, (settings) => {
+    const warns = readWarns(settings)
+    send = !recentlyWarned(warns, userId, now)
+    if (!send) return null
+    const base = settings && typeof settings === 'object' && !Array.isArray(settings) ? (settings as Record<string, unknown>) : {}
+    return { ...base, [HEALTH_WARNS_KEY]: { ...warns, [userId]: now.toISOString() } }
+  })
+  if (!send) return { sent: false, alreadyWarned: true }
+
+  const { dispatchNotification } = await import('@/lib/notifications/NotificationDispatcher')
+  try {
+    await dispatchNotification({
+      userIds: [userId],
+      category: 'league_announcements',
+      type: 'league_health_warn',
+      title: `A message from your commissioner in ${league.name?.trim() || 'your league'}`,
+      body: text,
+      actionHref: `/league/${leagueId}`,
+      actionLabel: 'Open league',
+      leagueId,
+      severity: 'medium',
+    })
+  } catch (e) {
+    // Recorded either way; a failed send is logged, never retried into a second warning.
+    console.warn('[league-health] warn failed', e instanceof Error ? e.message : e)
+  }
+  return { sent: true, alreadyWarned: false }
 }

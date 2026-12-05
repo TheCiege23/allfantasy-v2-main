@@ -190,6 +190,7 @@ function buildCanonicalPayload(state: CreateLeagueV2State): Record<string, unkno
 
   if (lt === 'best_ball' && state.bestBall) {
     const bestBall = normalizeBestBallSettings({
+      newLeague: true,
       sport: state.sport,
       draftType: state.draftType,
       timezone: state.timezone,

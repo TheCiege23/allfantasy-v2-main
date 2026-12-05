@@ -530,4 +530,22 @@
 .af-lsh-health-facts li[data-tone=bad]::before { background: #f87171; }
 .af-lsh-health-section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .af-lsh-health-section-head h3 { margin-bottom: 10px; }
+/* Phase 3 (2026-12-05): "N managers need you" leads the card, in words, not a label. */
+.af-lsh-health-section h3.af-lsh-health-headline { font-size: 18px; letter-spacing: -0.01em; text-transform: none; color: var(--lsh-text); }
+.af-lsh-health-actions { flex-wrap: wrap; align-items: center; }
+/* Warn: the message, ready to edit, under its manager's row. */
+.af-lsh-health-warn { flex: 1 1 100%; display: flex; flex-direction: column; gap: 8px; padding: 4px 0 6px; }
+.af-lsh-health-warn label { font-size: 12px; font-weight: 700; color: var(--lsh-muted); }
+.af-lsh-health-warn textarea { width: 100%; min-height: 96px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--lsh-rule); background: var(--lsh-card-2); color: var(--lsh-text); font: inherit; font-size: 14px; line-height: 1.45; resize: vertical; }
+.af-lsh-health-warn-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* The score, trend and bars: behind one row, closed by default. */
+.af-lsh-health-details { border-top: 1px solid var(--lsh-rule); }
+.af-lsh-health-details > summary { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 18px; cursor: pointer; list-style: none; font-size: 14px; font-weight: 700; color: var(--lsh-text); }
+.af-lsh-health-details > summary::-webkit-details-marker { display: none; }
+.af-lsh-health-details > summary small { color: var(--lsh-faint); font-size: 12px; font-weight: 500; }
+.af-lsh-health-details > summary .af-lsh-health-chev { margin-left: auto; transition: transform .15s ease; }
+.af-lsh-health-details[open] > summary .af-lsh-health-chev { transform: rotate(180deg); }
+@media (pointer: coarse) {
+  .af-lsh-health-actions .af-lsh-btn, .af-lsh-health-warn-actions .af-lsh-btn { min-height: 44px; }
+}
 @media (prefers-reduced-motion: reduce) { .af-lsh-health-chev { transition: none; } }

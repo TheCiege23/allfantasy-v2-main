@@ -2994,3 +2994,8 @@ button.af-ch-os-chip {
 .af-core .af-ch-grp > .af-ch-group + .af-ch-fold[open] {
   margin-top: 0;
 }
+
+/* "More tools" at the foot of the hub (simplify plan Phase 3, 2026-12-05): "Message the whole league" lives here. */
+.af-ch-more-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+/* The shared League health card inside its fold: no second card frame around it. */
+.af-ch .af-lsh .af-lsh-health { margin: 0; }

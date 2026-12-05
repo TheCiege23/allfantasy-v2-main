@@ -10,7 +10,6 @@ import { DraftHqAll } from '@/components/core-app/dash-v2/DraftHqAll'
 import { YourWeek } from '@/components/core-app/dash-v2/YourWeek'
 import { Exposure } from '@/components/core-app/dash-v2/Exposure'
 import { TodayRecord } from '@/components/core-app/dash-v2/TodayRecord'
-import { LeagueHealth } from '@/components/core-app/dash-v2/LeagueHealth'
 import { Next24 } from '@/components/core-app/dash-v2/Next24'
 import { LivePlays } from '@/components/core-app/dash-v2/LivePlays'
 import { TopBar } from '@/components/core-app/dash-v2/TopBar'
@@ -199,24 +198,27 @@ function DashboardV2({
         {/*
           ⚠ MERGE RESOLUTION — BOTH SIDES KEPT ON PURPOSE. Two branches added a
           lead element here independently: the brief (a summary of what needs
-          you) and this strip (the scoreboard — record and health). They answer
+          you) and this strip (the scoreboard). They answer
           different questions, so taking either side alone would have silently
           deleted a shipped feature. The brief sits first because it summarises
           everything below it, including this strip.
 
-          The top strip. Health always renders — as a score or as an explicit
-          unknown — because a league exists whether or not we have read it, and
-          an absent health tile lets the reader fill in the blank themselves
-          (they fill it in with "fine"). The record tile renders only when
-          something is actually scored: a 0–0 reads as a day that was played and
-          lost, which is worse than saying nothing.
+          The top strip. The record tile renders only when something is
+          actually scored: a 0–0 reads as a day that was played and lost, which
+          is worse than saying nothing.
+
+          No Health tile (2026-12-05, simplify plan Phase 3, the owner's call):
+          League health is one card, on the Commissioner Hub and the league
+          page, with "N managers need you" and the step for each. A second,
+          account-wide score here was a different number for the same leagues.
         */}
         {strip ? (
           <section>
-            <div className="af-d2-strip">
-              <TodayRecord state={strip.record} />
-              <LeagueHealth state={strip.health} />
-            </div>
+            {strip.record.available ? (
+              <div className="af-d2-strip">
+                <TodayRecord state={strip.record} />
+              </div>
+            ) : null}
             {/*
               The record's reason, stated once under the strip rather than inside
               a tile that is deliberately absent. Without this the account is

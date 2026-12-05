@@ -112,17 +112,31 @@ describe.each(CONCEPTS)('%s: the column and every JSON copy agree', (concept) =>
 })
 
 describe('the right week per league type', () => {
-  it('best ball: the week after its own regular season, fitted to the sport\'s calendar', async () => {
-    const expected = { NFL: 15, NBA: 23, NHL: 25, MLB: 24 }
-    for (const sport of SPORTS) {
+  it('best ball head-to-head: the week after its own regular season, fitted to the sport\'s calendar', async () => {
+    const { data, column } = await create('best_ball', 'NFL')
+    expect(column).toBe(15)
+    expect(data.settings.best_ball_settings.regularSeasonLength + 1).toBe(column)
+  })
+
+  it('best ball season total: no playoffs by default, so no playoff week — the whole season is played (owner, 2026-12-04)', async () => {
+    // Before: 'advancement' with 6 teams, column 23 / 25 / 24 — a head-to-head bracket in a league that never plays one.
+    const fullSeason = { NBA: 25, NHL: 28, MLB: 27 }
+    for (const sport of ['NBA', 'NHL', 'MLB'] as const) {
       const { data, column } = await create('best_ball', sport)
-      expect(column, sport).toBe(expected[sport])
-      expect(data.settings.best_ball_settings.regularSeasonLength + 1).toBe(column)
+      expect(column, sport).toBeNull()
+      expect(data.playoffTeams, sport).toBe(0)
+      expect(data.settings.best_ball_settings, sport).toMatchObject({ playoffFormat: 'none', playoffTeams: 0, regularSeasonLength: fullSeason[sport] })
     }
   })
 
+  it('best ball season total WITH playoffs: the week after its regular season', async () => {
+    const { data, column } = await create('best_ball', 'NBA', { conceptSetup: { playoffTeams: 6 } })
+    expect(column).toBe(23)
+    expect(data.settings.best_ball_settings.regularSeasonLength + 1).toBe(column)
+  })
+
   it('best ball: a commissioner\'s own regular season moves the column and the JSON together', async () => {
-    const { data, column } = await create('best_ball', 'NBA', { conceptSetup: { regularSeasonLength: 18 } })
+    const { data, column } = await create('best_ball', 'NBA', { conceptSetup: { regularSeasonLength: 18, playoffTeams: 6 } })
     expect(column).toBe(19)
     expectCopiesAgree(data.settings, 19)
   })

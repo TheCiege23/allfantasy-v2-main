@@ -593,9 +593,10 @@ describe('the pages', () => {
   /*
    * The pages are server components and cannot read the language, so the "Free until …" note goes
    * through C1's client wrapper rather than FreeUntilNote with no `lang` (which reads English). The
-   * lock subject is CommissionerDepthLocked's job, and core-depth-lock-spanish censuses that.
+   * lock subject is CommissionerDepthLocked's job, and core-depth-lock-spanish censuses that. league-health is not
+   * listed: it was retired to a redirect in simplify Phase 3 and draws nothing (commissioner-os/league-health-retired).
    */
-  it.each(['league-health', 'managers', 'recommendations'])('%s draws the note through CommissionerFreeUntilNote', (page) => {
+  it.each(['managers', 'recommendations'])('%s draws the note through CommissionerFreeUntilNote', (page) => {
     const src = source('app', 'commissioner-os', page, 'page.tsx')
     expect(src).toContain('<CommissionerFreeUntilNote access={depth} />')
     expect(src).not.toMatch(/<FreeUntilNote\b/)

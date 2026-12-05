@@ -291,7 +291,6 @@ describe("commissioner-os adapter — no UI module imports Decision OS internals
 
   const pageFiles = [
     'app/commissioner-os/page.tsx',
-    'app/commissioner-os/league-health/page.tsx',
     'app/commissioner-os/managers/page.tsx',
     'app/commissioner-os/recommendations/page.tsx',
     'app/commissioner-os/automations/page.tsx',

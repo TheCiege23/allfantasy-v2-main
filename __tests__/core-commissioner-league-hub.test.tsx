@@ -38,7 +38,6 @@ vi.mock('@/components/core-app/PublishStandingsToggle', () => ({ PublishStanding
 
 import { CommissionerHub } from '@/components/core-app/screens/CommissionerHub'
 import type { CommissionerHubData } from '@/lib/core-app/commissionerHub'
-import { ACTIVE_LEAGUE_COOKIE_KEY } from '@/lib/commissioner-ui/activeLeague/constants'
 import { decideCoreDepth } from '@/lib/core-app/coreDepthAccess'
 
 function hub(over: Partial<CommissionerHubData> = {}): CommissionerHubData {
@@ -139,26 +138,26 @@ describe('<CommissionerHub /> in the hub dress', () => {
     expect(band.querySelector('.afh-seal')).toBeNull()
   })
 
-  it('offers Send @everyone in the title row only where a send is accepted', () => {
-    const { unmount } = render(<CommissionerHub data={hub()} />)
-    expect(screen.queryByRole('button', { name: 'Send @everyone' })).toBeNull()
+  it('offers "Message the whole league" under More tools at the foot, only where a send is accepted', () => {
+    const { unmount, container } = render(<CommissionerHub data={hub()} />)
+    expect(screen.queryByRole('button', { name: 'Message the whole league' })).toBeNull()
+    expect(container.querySelector('#ch-group-more-tools')).toBeNull()
     unmount()
     render(<CommissionerHub data={hub({ viewerCanBroadcast: true })} />)
-    expect(screen.getByRole('button', { name: 'Send @everyone' })).toBeTruthy()
+    const send = screen.getByRole('button', { name: 'Message the whole league' })
+    // Not in the title row any more (simplify plan Phase 3, 2026-12-05).
+    expect(send.closest('header')).toBeNull()
+    expect(send.closest('section')?.querySelector('h2')?.textContent).toBe('More tools')
+    expect(screen.queryByRole('button', { name: 'Send @everyone' })).toBeNull()
   })
 
-  it('opens Commissioner OS on this league for the owner and co-commissioner', () => {
-    const { unmount } = render(<CommissionerHub data={hub()} />)
-    const os = screen.getByRole('link', { name: 'Health trends in Commissioner OS →' })
-    expect(os.getAttribute('href')).toBe('/commissioner-os/league-health')
-    os.addEventListener('click', (e) => e.preventDefault())
-    os.click()
-    expect(document.cookie).toContain(`${ACTIVE_LEAGUE_COOKIE_KEY}=L1`)
+  it('no longer sends anyone to the retired Commissioner OS League Health page', () => {
+    const { container, unmount } = render(<CommissionerHub data={hub()} />)
+    expect(container.querySelector('a[href="/commissioner-os/league-health"]')).toBeNull()
     expect(screen.getByRole('link', { name: 'Open league chat →' }).getAttribute('href')).toBe('/league/L1?view=league_chat')
     unmount()
 
     render(<CommissionerHub data={hub({ viewerIsOwner: false, role: 'co_commissioner' })} />)
-    expect(screen.getByRole('link', { name: 'Health trends in Commissioner OS →' })).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Open league chat →' })).toBeTruthy()
   })
 
@@ -276,30 +275,10 @@ describe('<CommissionerHub /> — commissioner depth paywall', () => {
     expect(screen.queryByRole('link', { name: 'Lineups' })).toBeNull()
   })
 
-  it('locked: the health card still breaks the score into its five parts — lineups and dues from the hub, the activity three named as the plan', () => {
-    const flags = [
-      { key: 'lineups', label: 'Missing lineups', measured: true, severity: 'warn', count: 2, headline: '', detail: '', names: [], action: null },
-      { key: 'dues', label: 'Unpaid dues', measured: false, reason: 'Dues aren’t tracked here.', action: null },
-    ] as unknown as CommissionerHubData['health']['flags']
-    const teams = Array.from({ length: 12 }, (_, i) => ({ name: `T${i}`, platformUserId: null }))
-    render(
-      <CommissionerHub
-        data={hub({ depth: LOCKED, health: { score: { available: false, reason: 'x' }, flags }, grant: { teams } as unknown as CommissionerHubData['grant'] })}
-      />,
-    )
-    const card = screen.getByTestId('health-breakdown')
-    expect(document.getElementById('ch-health')!.contains(card)).toBe(true)
-    const rows = [...card.querySelectorAll('li')]
-    expect(rows.map((li) => li.querySelector('.af-ch-hb-name')!.textContent)).toEqual([
-      'Lineups set', 'Waiver activity', 'Trade activity', 'Dues paid', 'Chat engagement',
-    ])
-    // 10 of 12 lineups full → 83, with the counts it came from.
-    expect(rows[0].querySelector('.af-ch-hb-value')!.textContent).toBe('83')
-    expect(rows[0].textContent).toContain('10 of 12 teams have a full lineup')
-    // Not measured is never drawn as zero.
-    expect(rows[3].getAttribute('data-measured')).toBe('false')
-    expect(rows[3].textContent).toContain('Dues aren’t tracked here.')
-    for (const i of [1, 2, 4]) expect(rows[i].textContent).toContain('Part of AF Commissioner.')
+  it('locked: League health is the shared card, not a second score broken into parts', () => {
+    render(<CommissionerHub data={hub({ depth: LOCKED })} />)
+    expect(screen.queryByTestId('health-breakdown')).toBeNull()
+    expect(document.getElementById('ch-health')!.querySelector('[data-testid="hub-league-health"]')).toBeTruthy()
   })
 
   it('locked: the charts read is never started', () => {
@@ -398,8 +377,10 @@ describe('<CommissionerHub /> — the answer up top, everything else folded', ()
     expect(new Set(grouped).size).toBe(all.length)
     const fold = (g: number) => [...groups[g].querySelectorAll(':scope > details')].map((d) => d.getAttribute('data-fold'))
     expect(fold(0)).toContain('ch-queue')
+    // League health leads the Managers group (2026-12-05): it is who needs you, not a report.
+    expect(fold(1)[0]).toBe('ch-health')
     expect(fold(1)).toEqual(expect.arrayContaining(['ch-members', 'ch-access']))
-    expect(fold(3)).toEqual(expect.arrayContaining(['ch-health', 'ch-timeline']))
+    expect(fold(3)).toEqual(expect.arrayContaining(['ch-timeline']))
     // The task tracker is no longer an open card under "Needs you now".
     expect(screen.getByTestId('hub-fold-ch-queue').hasAttribute('open')).toBe(false)
   })
@@ -418,11 +399,13 @@ describe('<CommissionerHub /> — the answer up top, everything else folded', ()
     expect(screen.getByTestId('hub-fold-ch-health').querySelector('#ch-health')).not.toBeNull()
   })
 
-  it('the health fold carries the score; Recent changes sits in the audit log fold, not beside Member activity', () => {
+  it('the health fold carries no second score; Recent changes sits in the audit log fold, not beside Member activity', () => {
     const { container } = render(
       <CommissionerHub data={hub({ health: { score: { available: true, data: { score: 74.6, status: 'healthy', summary: 'ok', confidencePct: 80 } }, flags: [] } as never })} />,
     )
-    expect(screen.getByTestId('hub-fold-ch-health').querySelector('.af-ch-fold-note')?.textContent).toBe('75/100')
+    // One League Health (2026-12-05): the fold holds the shared card, whose own read says who needs you.
+    expect(screen.getByTestId('hub-fold-ch-health').querySelector('.af-ch-fold-note')).toBeNull()
+    expect(screen.getByTestId('hub-fold-ch-health').querySelector('[data-testid="hub-league-health"]')).toBeTruthy()
     expect(container.querySelector('.af-ch-split')).toBeNull()
   })
 })

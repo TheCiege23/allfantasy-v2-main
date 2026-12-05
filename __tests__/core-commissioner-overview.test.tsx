@@ -355,14 +355,16 @@ describe('<CommissionerOverview />', () => {
     expect(screen.getByRole('link', { name: 'Sync now' }).getAttribute('href')).toBe('/core/sync?league=B')
   })
 
-  it('offers no send where the route would refuse one, and a composer where it would not', () => {
+  it('offers no send where the route would refuse one, and a composer under More tools where it would not', () => {
     const { unmount } = render(<CommissionerOverview data={fixture()} />)
-    expect(screen.queryByRole('button', { name: 'Send @everyone' })).toBeNull()
     expect(screen.queryByRole('textbox')).toBeNull()
     unmount()
     render(<CommissionerOverview data={fixture({ broadcastLeagueIds: ['A'] })} />)
-    expect(screen.getByRole('button', { name: 'Send @everyone' })).toBeTruthy()
-    expect(screen.getByRole('textbox').getAttribute('id')).toBe('afh-broadcast')
+    // Behind "More tools" now (simplify plan Phase 3, 2026-12-05), not a button in the band.
+    expect(screen.queryByRole('button', { name: 'Send @everyone' })).toBeNull()
+    const composer = screen.getByRole('textbox')
+    expect(composer.getAttribute('id')).toBe('afh-broadcast')
+    expect(screen.getByTestId('commissioner-more').contains(composer)).toBe(true)
   })
 
   it('links Commissioner OS only for someone it admits, and never the retired page', () => {

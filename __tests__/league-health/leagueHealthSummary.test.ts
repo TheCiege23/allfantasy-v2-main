@@ -51,7 +51,7 @@ vi.mock('@/lib/commissioner-hub/commissionerHubHealth', () => ({ getCommissioner
 vi.mock('@/lib/commissioner-hub/managerHealth', () => ({ getLeagueManagerHealth: m.managers }))
 vi.mock('@/lib/commissioner-workspace/rosterReads', () => ({ readOrphanTeamCounts: m.orphans }))
 
-import { buildLeagueHealthSummary, nudgeManagers } from '@/lib/league-health/leagueHealthSummary'
+import { buildLeagueHealthSummary, nudgeManagers, warnManager } from '@/lib/league-health/leagueHealthSummary'
 
 const NATIVE = { id: 'L', name: 'Kingdom North', platform: 'allfantasy', settings: {}, sport: 'NFL', season: 2026, status: 'active', lastSyncedAt: null,
   leagueType: 'redraft', leagueVariant: null, isDynasty: false, bestBallMode: false, guillotineMode: false }
@@ -223,5 +223,57 @@ describe('nudgeManagers', () => {
     m.league.mockResolvedValue({ ...NATIVE, platform: 'sleeper' })
     expect(await nudgeManagers('L', 'viewer', ['a'])).toBeNull()
     expect(m.dispatch).not.toHaveBeenCalled()
+  })
+})
+
+describe('warnManager — the commissioner\u2019s own words, once a week (2026-12-05)', () => {
+  beforeEach(() => {
+    m.league.mockResolvedValue({ ...NATIVE, name: 'Kingdom North' })
+    m.rosters.mockResolvedValue([
+      { id: 'a', managerUserId: 'ua', platformUserId: 'x' },
+      { id: 'me', managerUserId: 'viewer', platformUserId: 'viewer' },
+      { id: 'ghost', managerUserId: null, platformUserId: 'nobody' },
+    ])
+    m.users.mockResolvedValue([{ id: 'ua' }, { id: 'viewer' }])
+  })
+
+  it('records, then sends the message as written, with the spaces tidied', async () => {
+    const out = await warnManager('L', 'viewer', 'a', '  Set your lineup,\n  please.  ')
+    expect(out).toEqual({ sent: true, alreadyWarned: false })
+    expect(Object.keys(m.stored.settings.health_warns as object)).toEqual(['ua'])
+    // A warning is not a nudge: the nudge record is untouched.
+    expect(m.stored.settings.health_nudges).toBeUndefined()
+    expect(m.dispatch).toHaveBeenCalledTimes(1)
+    expect(m.dispatch.mock.calls[0]![0]).toMatchObject({
+      userIds: ['ua'], type: 'league_health_warn', title: 'A message from your commissioner in Kingdom North', body: 'Set your lineup, please.',
+    })
+  })
+
+  it('🛑 a second warning inside the week sends nothing', async () => {
+    await warnManager('L', 'viewer', 'a', 'One')
+    m.dispatch.mockClear()
+    expect(await warnManager('L', 'viewer', 'a', 'Two')).toEqual({ sent: false, alreadyWarned: true })
+    expect(m.dispatch).not.toHaveBeenCalled()
+  })
+
+  it('refuses an empty or too-long message, the commissioner\u2019s own team, and a team with no account', async () => {
+    expect(await warnManager('L', 'viewer', 'a', '   ')).toEqual({ error: 'Write a message first.' })
+    expect(await warnManager('L', 'viewer', 'a', 'x'.repeat(601))).toEqual({ error: 'Keep the message under 600 characters.' })
+    expect(await warnManager('L', 'viewer', 'me', 'Hi')).toEqual({ error: 'That team has no AllFantasy account to send to.' })
+    expect(await warnManager('L', 'viewer', 'ghost', 'Hi')).toEqual({ error: 'That team has no AllFantasy account to send to.' })
+    expect(m.dispatch).not.toHaveBeenCalled()
+  })
+
+  it('imported leagues: refused', async () => {
+    m.league.mockResolvedValue({ ...NATIVE, platform: 'sleeper' })
+    expect(await warnManager('L', 'viewer', 'a', 'Hi')).toBeNull()
+    expect(m.dispatch).not.toHaveBeenCalled()
+  })
+
+  it('a manager warned this week reads `warned` on the meter', async () => {
+    m.managers.mockResolvedValue({ rows: [row({ rosterId: 'a', status: 'inactive', lastActionAt: new Date(Date.now() - 9 * 86_400_000).toISOString() })] })
+    m.league.mockResolvedValue({ ...NATIVE, settings: { health_warns: { ua: new Date(Date.now() - 3 * 86_400_000).toISOString() } } })
+    const out = await buildLeagueHealthSummary('L', 'viewer')
+    expect(out!.managers[0]).toMatchObject({ rosterId: 'a', warned: true, idleDays: 9 })
   })
 })

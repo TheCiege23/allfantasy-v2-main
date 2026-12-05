@@ -85,13 +85,14 @@ function bestBallState(sport: CreateLeagueV2State['sport'], teamCount: number, e
 }
 
 /** The whole create path; returns the League.create data. */
-async function createThroughWizard(state: CreateLeagueV2State): Promise<Obj> {
-  let body: unknown = null
+async function createThroughWizard(state: CreateLeagueV2State, editBody?: (body: Obj) => void): Promise<Obj> {
+  let body: Obj | null = null
   vi.stubGlobal('fetch', vi.fn(async (_url: string, init: { body: string }) => {
     body = JSON.parse(init.body)
     return new Response(JSON.stringify({ ok: true, league: { id: 'x' } }), { status: 200 })
   }))
   await submitCreateLeagueV2(state)
+  if (editBody && body) editBody(body)
   const validated = validateCreatePayload(body)
   if (!validated.ok) throw new Error(`refused: ${validated.error}`)
   const tx = buildTx()
@@ -116,6 +117,22 @@ describe('every Best Ball choice is saved and read back', () => {
     const saved = readBack(data)
     expect(saved).toMatchObject({ matchupFormat: 'cumulative', cumulativeScoring: true, playoffFormat: 'none', playoffTeams: 0, scoringPeriod: 'daily', waiversEnabled: true, regularSeasonLength: 25 })
     expect(data).toMatchObject({ playoffTeams: 0, playoffStartWeek: null, bbScoringPeriod: 'daily', bbWaiversEnabled: true, bbFaEnabled: true, bbMatchupFormat: 'cumulative' })
+  })
+
+  it('🛑 NBA with no choices made: season total, NO playoffs, the whole season (owner, 2026-12-04)', async () => {
+    // Before: 'advancement' with 6 playoff teams, which ran as a head-to-head bracket in a season-total league.
+    const data = await createThroughWizard(bestBallState('NBA', 12))
+    expect(data.settings.best_ball_settings).toMatchObject({ matchupFormat: 'cumulative', playoffFormat: 'none', playoffTeams: 0, regularSeasonLength: 25 })
+    expect(data).toMatchObject({ playoffTeams: 0, playoffStartWeek: null, bbMatchupFormat: 'cumulative' })
+    expect(readBack(data)).toMatchObject({ playoffFormat: 'none', playoffTeams: 0, regularSeasonLength: 25 })
+  })
+
+  it('an API caller that leaves the playoff fields out gets the same default (validation and creation agree)', async () => {
+    const data = await createThroughWizard(bestBallState('NBA', 12), (body) => {
+      for (const key of ['playoffFormat', 'playoffTeams', 'regularSeasonLength']) delete body.conceptSetup.bestBall[key]
+    })
+    expect(data.settings.best_ball_settings).toMatchObject({ playoffFormat: 'none', playoffTeams: 0, regularSeasonLength: 25 })
+    expect(data).toMatchObject({ playoffTeams: 0, playoffStartWeek: null })
   })
 
   it('NFL: head-to-head, 4 playoff teams, weekly, draft only', async () => {

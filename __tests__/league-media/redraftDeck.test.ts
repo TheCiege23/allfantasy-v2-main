@@ -162,3 +162,38 @@ describe('season-aware checklist', () => {
     expect(checks.at(-1)!.title).toBe('El plazo de intercambios cierra en 3 semanas')
   })
 })
+
+describe('managerStep and warnMessage (2026-12-05)', () => {
+  it('Nudge → Warn → Find a replacement, strongest last', async () => {
+    const { managerStep, REPLACE_AFTER_DAYS } = await import('@/lib/league-media/redraftDeck')
+    const can = { canReplace: true }
+    expect(managerStep({ status: 'at_risk', nudge: 'available', idleDays: 5 }, can)).toBe('nudge')
+    expect(managerStep({ status: 'at_risk', nudge: 'sent', idleDays: 5 }, can)).toBe('warn')
+    expect(managerStep({ status: 'inactive', nudge: 'available', idleDays: 9 }, can)).toBe('warn')
+    expect(managerStep({ status: 'inactive', nudge: 'available', idleDays: REPLACE_AFTER_DAYS }, can)).toBe('replace')
+    expect(managerStep({ status: 'at_risk', nudge: 'sent', idleDays: 5, warned: true }, can)).toBe('replace')
+    // Long quiet but only slowing down (an at-risk flag) is not grounds to replace anyone.
+    expect(managerStep({ status: 'at_risk', nudge: 'available', idleDays: 30 }, can)).toBe('nudge')
+  })
+
+  it('nowhere to replace, or nobody to reach: the step falls back', async () => {
+    const { managerStep } = await import('@/lib/league-media/redraftDeck')
+    expect(managerStep({ status: 'inactive', nudge: 'sent', idleDays: 30, warned: true }, { canReplace: false })).toBe('warn')
+    expect(managerStep({ status: 'inactive', nudge: undefined, idleDays: 30 }, { canReplace: false })).toBe('message')
+    expect(managerStep({ status: 'at_risk', nudge: 'unavailable', idleDays: 5 }, { canReplace: true })).toBe('message')
+    expect(managerStep({ status: 'inactive', nudge: 'unavailable', idleDays: 30 }, { canReplace: true })).toBe('replace')
+  })
+
+  it('the warning starts from what is true, in English and Spanish', async () => {
+    const { warnMessage } = await import('@/lib/league-media/redraftDeck')
+    expect(warnMessage({ name: 'Big Sal', idleDays: 1, emptyStarters: 1 }, 'Kingdom North')).toBe(
+      "Hi Big Sal, you haven't made a move in 1 day in Kingdom North and you have 1 empty starter. Please set your lineup this week. If you would rather step away, tell me and I'll find someone to take over your team.",
+    )
+    expect(warnMessage({ name: 'Big Sal', idleDays: null, emptyStarters: 0 })).toBe(
+      "Hi Big Sal, your team has gone quiet. Please set your lineup this week. If you would rather step away, tell me and I'll find someone to take over your team.",
+    )
+    expect(warnMessage({ name: 'Big Sal', idleDays: 9, emptyStarters: 2 }, 'Kingdom North', 'es')).toBe(
+      'Hola Big Sal, no has hecho ningún movimiento en 9 días en Kingdom North y tienes 2 titulares vacíos. Por favor, pon tu alineación esta semana. Si prefieres dejarlo, dímelo y buscaré a alguien que se quede con tu equipo.',
+    )
+  })
+})

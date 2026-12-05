@@ -150,6 +150,23 @@ export type BestBallCreateSettings = {
  * matchup scoring seats (see the field's comment). Computed lazily so importing this module never runs
  * the roster resolver.
  */
+/** Every fantasy week a sport's season has (lib/sportConfig/configs/*.ts `defaultSeasonWeeks`). */
+export const BEST_BALL_FULL_SEASON_WEEKS: Record<BestBallSport, number> = {
+  NFL: 17,
+  NCAAF: 13,
+  NBA: 25,
+  NHL: 28,
+  MLB: 27,
+  NCAAB: 18,
+  SOCCER: 38,
+}
+
+/** A sport's full season in weeks: how long a league with no playoffs runs. */
+export function bestBallFullSeasonWeeks(sport: LeagueSport | string): number {
+  const normalized = String(sport ?? 'NFL').trim().toUpperCase() as BestBallSport
+  return BEST_BALL_FULL_SEASON_WEEKS[normalized] ?? BEST_BALL_FULL_SEASON_WEEKS.NFL
+}
+
 const BEST_BALL_SPORT_PROFILES: Record<BestBallSport, Omit<BestBallSportProfile, 'lineupSlots'>> = {
   NFL: {
     sport: 'NFL',
@@ -338,6 +355,18 @@ export function getDefaultBestBallSettings(
   const contestStructure: BestBallContestStructure = underdog ? 'season_long' : 'season_long'
   const cumulativeScoring = underdog || profile.defaultMatchupFormat === 'cumulative'
   const matchupFormat: BestBallMatchupFormat = cumulativeScoring ? 'cumulative' : profile.defaultMatchupFormat
+  /*
+   * 🛑 A SEASON-TOTAL LEAGUE HAS NO PLAYOFFS BY DEFAULT: the team with the most points over the whole season
+   * wins (owner, 2026-12-04, best ball season-end audit decision 1). It used to default to `'advancement'` with
+   * the profile's 4–6 playoff teams, and `'advancement'` means something only in a tournament — so a league
+   * that never plays head-to-head ended in a head-to-head bracket. With no playoffs the regular season is the
+   * sport's whole season (as the wizard's "no playoffs" choice already did), and the season engine crowns the
+   * leader (lib/bestball/noPlayoffSeason.ts). A commissioner can still add playoffs.
+   *
+   * These are a NEW league's defaults. `normalizeBestBallSettings` reads saved leagues too, and fills a key a saved
+   * league lacks from `legacyPlayoffFallback` below, never from here — so no league already playing changes.
+   */
+  const seasonTotalNoPlayoffs = cumulativeScoring
   return {
     mode,
     sport: profile.sport,
@@ -346,11 +375,11 @@ export function getDefaultBestBallSettings(
     draftExecutionMode: resolveBestBallDraftExecutionMode(draftMode),
     contestStructure,
     matchupFormat,
-    playoffFormat: cumulativeScoring ? 'advancement' : profile.defaultPlayoffFormat,
+    playoffFormat: seasonTotalNoPlayoffs ? 'none' : profile.defaultPlayoffFormat,
     lineupTemplateId: profile.lineupTemplateId,
     rosterTemplateId: profile.rosterTemplateId,
-    regularSeasonLength: profile.defaultRegularSeasonLength,
-    playoffTeams: profile.defaultPlayoffTeams,
+    regularSeasonLength: seasonTotalNoPlayoffs ? bestBallFullSeasonWeeks(profile.sport) : profile.defaultRegularSeasonLength,
+    playoffTeams: seasonTotalNoPlayoffs ? 0 : profile.defaultPlayoffTeams,
     scoringPeriod: profile.scoringPeriod,
     dailyBestBall: false,
     waiversEnabled: underdog ? false : false,
@@ -413,6 +442,13 @@ export function normalizeBestBallSettings(input: {
   draftType?: string | null
   timezone?: string | null
   language?: string | null
+  /**
+   * The block is for a league being CREATED. A playoff key the caller left out then takes a new league's default
+   * (a season-total league: no playoffs, the whole season). Left off — every read of a saved league — a missing
+   * key keeps the fallback it always had, so a league already playing is never switched to no playoffs: its
+   * season was built with playoff weeks, and a no-playoff finish would wait on weeks that have no games.
+   */
+  newLeague?: boolean
 }): BestBallCreateSettings {
   const conceptSetup = input.conceptSetup ?? {}
   const nested =
@@ -445,11 +481,23 @@ export function normalizeBestBallSettings(input: {
   // stored 'daily' was a profile default nobody chose, and was always scored weekly.
   const scoringPeriod: BestBallScoringPeriod =
     nested.scoringPeriod === 'daily' && bestBallSportSupportsDaily(defaults.sport) ? 'daily' : 'weekly'
+  // What a missing playoff key read as before season-total leagues defaulted to no playoffs: saved leagues keep it.
+  const profile = getBestBallSportProfile(defaults.sport)
+  const legacyPlayoffFallback = {
+    playoffFormat: (defaults.cumulativeScoring ? 'advancement' : profile.defaultPlayoffFormat) as BestBallPlayoffFormat,
+    playoffTeams: profile.defaultPlayoffTeams,
+    regularSeasonLength: profile.defaultRegularSeasonLength,
+  }
+  const playoffsUnstated = !isOneOf(nested.playoffFormat, BEST_BALL_PLAYOFF_FORMATS) && nested.playoffTeams == null
+  const newSeasonTotalNoPlayoffs =
+    input.newLeague === true && playoffsUnstated && matchupFormat === 'cumulative' && contestStructure !== 'tournament'
   const playoffFormat: BestBallPlayoffFormat = isOneOf(nested.playoffFormat, BEST_BALL_PLAYOFF_FORMATS)
     ? nested.playoffFormat
-    : matchupFormat === 'cumulative'
-      ? 'advancement'
-      : defaults.playoffFormat
+    : newSeasonTotalNoPlayoffs
+      ? 'none'
+      : matchupFormat === 'cumulative'
+        ? 'advancement'
+        : legacyPlayoffFallback.playoffFormat
 
   return {
     ...defaults,
@@ -461,8 +509,16 @@ export function normalizeBestBallSettings(input: {
     playoffFormat: contestStructure === 'tournament' ? 'advancement' : playoffFormat,
     lineupTemplateId: asString(nested.lineupTemplateId, defaults.lineupTemplateId),
     rosterTemplateId: asString(nested.rosterTemplateId, defaults.rosterTemplateId),
-    regularSeasonLength: asInt(nested.regularSeasonLength, defaults.regularSeasonLength, 1, 60),
-    playoffTeams: contestStructure === 'tournament' ? 0 : asInt(nested.playoffTeams, Math.min(defaults.playoffTeams, input.teamCount ?? defaults.playoffTeams), 0, 16),
+    regularSeasonLength: asInt(
+      nested.regularSeasonLength,
+      newSeasonTotalNoPlayoffs ? bestBallFullSeasonWeeks(defaults.sport) : legacyPlayoffFallback.regularSeasonLength,
+      1,
+      60,
+    ),
+    playoffTeams:
+      contestStructure === 'tournament' || newSeasonTotalNoPlayoffs
+        ? 0
+        : asInt(nested.playoffTeams, Math.min(legacyPlayoffFallback.playoffTeams, input.teamCount ?? legacyPlayoffFallback.playoffTeams), 0, 16),
     scoringPeriod,
     // A tournament is weekly-only; creation validation refuses the combination, so the marker stays off.
     dailyBestBall: scoringPeriod === 'daily' && contestStructure !== 'tournament',

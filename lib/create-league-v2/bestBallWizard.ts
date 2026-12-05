@@ -16,19 +16,19 @@
  */
 import type { CreateLeagueV2State, BestBallSetupState } from '@/lib/create-league-v2/state'
 import { ncaafPlayoffWindow } from '@/lib/league-defaults/ncaafPlayoffWindow'
+import { BEST_BALL_FULL_SEASON_WEEKS, getBestBallSportProfile } from '@/lib/bestball/rules'
 
 export type BestBallCompetition = 'season_total' | 'h2h' | 'tournament'
 type BestBallScoringPeriodChoice = 'weekly' | 'daily'
 
-/** Every fantasy week a sport's season has (lib/sportConfig/configs/*.ts `defaultSeasonWeeks`). */
-const BEST_BALL_FULL_SEASON_WEEKS: Record<CreateLeagueV2State['sport'], number> = {
-  NFL: 17,
-  NCAAF: 13,
-  NBA: 25,
-  NHL: 28,
-  MLB: 27,
-  NCAAB: 18,
-  SOCCER: 38,
+/**
+ * A head-to-head league's playoffs: the sport's bracket and the regular season that leaves weeks for it. Read from
+ * the sport profile, not the sport's default block — a season-total sport's default block has no playoffs
+ * (lib/bestball/rules.ts getDefaultBestBallSettings), so it has no bracket to restore.
+ */
+function sportBracketDefaults(sport: CreateLeagueV2State['sport'], teamCount: number) {
+  const profile = getBestBallSportProfile(sport)
+  return { playoffTeams: Math.min(profile.defaultPlayoffTeams, Math.max(0, teamCount)), regularSeasonLength: profile.defaultRegularSeasonLength }
 }
 
 const DAILY_SPORTS = new Set<string>(['NBA', 'NHL', 'MLB'])
@@ -109,14 +109,26 @@ export function withBestBallCompetition(
       : {}),
   }
   const cumulative = competition === 'season_total'
-  const playoffs = bestBallHasPlayoffs({ playoffFormat: leavingTournament ? 'bracket' : base.playoffFormat, playoffTeams: base.playoffTeams })
-  return {
-    ...base,
+  const changing = bestBallCompetitionOf(bb) !== competition
+  const shape = {
     matchupFormat: cumulative ? 'cumulative' : 'h2h',
     cumulativeScoring: cumulative,
-    playoffFormat: playoffs ? (cumulative ? 'advancement' : 'bracket') : 'none',
     finalRoundStructure: cumulative ? 'cumulative_final' : 'single_week_final',
+  } as const
+  /*
+   * 🛑 SWITCHING TO SEASON TOTAL TURNS PLAYOFFS OFF: a season-total league's default is no playoffs, the points
+   * leader wins (owner, 2026-12-04). It used to keep the head-to-head bracket it came from, as `'advancement'` —
+   * which only a tournament acts on, so the league ended in a head-to-head bracket. Playoffs can be added back.
+   */
+  if (cumulative && changing) {
+    return { ...base, ...shape, playoffTeams: 0, playoffFormat: 'none', regularSeasonLength: BEST_BALL_FULL_SEASON_WEEKS[ctx.sport] }
   }
+  // Season total with no playoffs → head-to-head: the sport's bracket, with a regular season that leaves it weeks.
+  if (!cumulative && changing && !bestBallHasPlayoffs(base)) {
+    return { ...base, ...shape, ...sportBracketDefaults(ctx.sport, ctx.teamCount), playoffFormat: 'bracket' }
+  }
+  const playoffs = bestBallHasPlayoffs({ playoffFormat: leavingTournament ? 'bracket' : base.playoffFormat, playoffTeams: base.playoffTeams })
+  return { ...base, ...shape, playoffFormat: playoffs ? (cumulative ? 'advancement' : 'bracket') : 'none' }
 }
 
 /**
@@ -137,8 +149,9 @@ export function withBestBallPlayoffTeams(
     ...bb,
     playoffTeams,
     playoffFormat: cumulative ? 'advancement' : 'bracket',
-    // Coming back from no playoffs: the sport's regular season, so the bracket has weeks to be played in.
-    regularSeasonLength: bestBallHasPlayoffs(bb) ? bb.regularSeasonLength : ctx.defaults.regularSeasonLength,
+    // Coming back from no playoffs: the sport's regular season, so the bracket has weeks to be played in. The
+    // profile's, not `ctx.defaults`': a season-total sport's default block is the whole season, with no room left.
+    regularSeasonLength: bestBallHasPlayoffs(bb) ? bb.regularSeasonLength : getBestBallSportProfile(ctx.sport).defaultRegularSeasonLength,
   }
 }
 
