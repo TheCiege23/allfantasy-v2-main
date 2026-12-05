@@ -2,6 +2,7 @@ import React from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LeagueHealthCard } from '@/components/league-settings/hub/LeagueHealthCard'
+import { ManagersNeedYou } from '@/components/league-settings/hub/ManagersNeedYou'
 
 /**
  * Two additions to the league-health meter (2026-12-02):
@@ -33,12 +34,13 @@ const offseason = (returnPoll: unknown) => ({
   score: { available: false, reason: 'The league is between seasons.' },
 })
 
+// The poll sits in "This week" between seasons (2026-12-04: hub/ManagersNeedYou), not in the health door.
 describe('back next season?', () => {
   it('asks once, and shows the count the poll comes back with', async () => {
     summary = offseason(null)
     postReply = { ok: true, body: { ok: true, started: true, poll: { open: true, closesAt: '2026-12-16T00:00:00Z', back: 0, maybe: 0, out: 0, waiting: 11, messageId: 'm1' } } }
     const onOpenTab = vi.fn()
-    render(<LeagueHealthCard leagueId="L1" onOpenTab={onOpenTab} />)
+    render(<ManagersNeedYou leagueId="L1" onOpenTab={onOpenTab} />)
     fireEvent.click(await screen.findByTestId('hub-health-return-ask'))
     await waitFor(() => expect(screen.getByTestId('hub-health-return-tally').textContent).toBe('0 back · 0 not sure · 0 out · 11 have not answered'))
     expect(calls.find((c) => c.method === 'POST')).toMatchObject({ url: '/api/commissioner/leagues/L1/health-summary', body: { returnPoll: 'start' } })
@@ -48,7 +50,7 @@ describe('back next season?', () => {
 
   it('an open poll shows its tally on load; a closed one offers to ask again', async () => {
     summary = offseason({ open: false, closesAt: '2026-11-01T00:00:00Z', back: 8, maybe: 1, out: 2, waiting: 1, messageId: 'm1' })
-    render(<LeagueHealthCard leagueId="L1" />)
+    render(<ManagersNeedYou leagueId="L1" />)
     await waitFor(() => expect(screen.getByTestId('hub-health-return-tally').textContent).toBe('8 back · 1 not sure · 2 out · 1 has not answered · poll closed'))
     expect(screen.getByTestId('hub-health-return-ask').textContent).toBe('Ask again')
   })
@@ -56,15 +58,15 @@ describe('back next season?', () => {
   it('a refusal is shown, not swallowed', async () => {
     summary = offseason(null)
     postReply = { ok: false, body: { error: 'The poll did not post. Try again.' } }
-    render(<LeagueHealthCard leagueId="L1" />)
+    render(<ManagersNeedYou leagueId="L1" />)
     fireEvent.click(await screen.findByTestId('hub-health-return-ask'))
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('The poll did not post. Try again.'))
   })
 
   it('an imported league is not offered the poll: its chat is on the host', async () => {
     summary = { ...offseason(null), source: { kind: 'imported', platform: 'sleeper', syncedAt: null } }
-    render(<LeagueHealthCard leagueId="L1" imported />)
-    await screen.findByTestId('hub-health-offseason')
+    render(<ManagersNeedYou leagueId="L1" imported />)
+    await screen.findByTestId('hub-week-offseason')
     expect(screen.queryByTestId('hub-health-return-poll')).toBeNull()
   })
 })

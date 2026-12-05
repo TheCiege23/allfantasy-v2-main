@@ -143,7 +143,7 @@ export function LeagueSettingsHub({
   onOpenTab,
 }: {
   /** Slots the league page supplies (imported extras, the native undo card); merged into the hub's own. */
-  extraSlots?: Pick<HubSlots, 'importedCommish' | 'importedHost' | 'commissionerOs' | 'weeklyJobs' | 'nativeUndo' | 'leagueHealth'>
+  extraSlots?: Pick<HubSlots, 'importedCommish' | 'importedHost' | 'commissionerOs' | 'weeklyJobs' | 'nativeUndo' | 'leagueHealth' | 'managersNeedYou'>
   /** Switch the league page to one of its tabs (an imported league's League tools rows). */
   onOpenTab?: (tab: string) => void
   /** Redraft's Sleeper layout (see the view). */
@@ -593,6 +593,7 @@ export function LeagueSettingsHub({
       ...(canEdit && native && extraSlots?.weeklyJobs ? { weeklyJobs: extraSlots.weeklyJobs } : {}),
       // Native or imported: the same meter, and Commissioner OS for the owner (2026-12-02, one layout).
       ...(canEdit && extraSlots?.leagueHealth ? { leagueHealth: extraSlots.leagueHealth } : {}),
+      ...(canEdit && extraSlots?.managersNeedYou ? { managersNeedYou: extraSlots.managersNeedYou } : {}),
       ...(canEdit && extraSlots?.commissionerOs ? { commissionerOs: extraSlots.commissionerOs } : {}),
       // Who is waiting on the commissioner for a seat (native leagues: joins happen here, not on a host).
       ...(canEdit && native ? { joinRequests: <JoinRequestsSlot leagueId={leagueId} /> } : {}),

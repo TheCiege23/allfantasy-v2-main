@@ -34,7 +34,7 @@
 .af-lsh-head-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .af-lsh-head-copy h1 { margin: 0; font-size: 20px; font-weight: 850; letter-spacing: -0.02em; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .af-lsh-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--lsh-muted); font-size: 12px; }
-.af-lsh-badge { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border-radius: 11px; background: var(--lsh-soft); border: 1px solid var(--lsh-line); color: var(--lsh-text); font-weight: 700; font-size: 11px; }
+.af-lsh-badge { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 11px; background: var(--lsh-soft); border: 1px solid var(--lsh-line); color: var(--lsh-text); font-weight: 700; font-size: 12px; }
 .af-lsh-badge::before { content: ''; width: 7px; height: 7px; border-radius: 4px; background: var(--lsh-accent); }
 .af-lsh-role { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 15px; font-size: 12px; font-weight: 650; white-space: nowrap; background: #0c1430; border: 1px solid rgba(255,255,255,.14); color: #c4d6e7; }
 .af-lsh-role[data-locked=true] { background: #2a1f08; border-color: #5b4310; color: #fcd34d; }
@@ -531,3 +531,47 @@
 .af-lsh-health-section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .af-lsh-health-section-head h3 { margin-bottom: 10px; }
 @media (prefers-reduced-motion: reduce) { .af-lsh-health-chev { transition: none; } }
+/*
+ * This week (2026-12-04, Phase 3 of docs/simplify/PLAN.md): the Commissioner Hub leads with the managers who need the
+ * commissioner, one card each with its next step and a message to copy (hub/ManagersNeedYou). Everything else is a
+ * closed door below it (hub/LeagueSettingsHubView Door). Buttons here are 44px: they are the screen's main actions.
+ */
+.af-lsh-week { border-color: var(--lsh-line); }
+.af-lsh-week > .af-lsh-card-head .af-lsh-eyebrow { margin: 0 0 4px; color: var(--lsh-accent); }
+.af-lsh-week-body { display: flex; flex-direction: column; gap: 12px; padding: 0 0 6px; }
+.af-lsh-week-also > .af-lsh-eyebrow { margin: 6px 18px 4px; }
+.af-lsh-mgrs { display: flex; flex-direction: column; gap: 10px; padding: 0 18px 6px; }
+.af-lsh-mgrs > .af-lsh-list { margin: 0 -18px; }
+.af-lsh-mgr { --step: #fbbf24; --step-bg: #2a1f08; display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 16px; background: var(--lsh-card-2); border: 1px solid var(--lsh-rule); border-left: 3px solid var(--step); min-width: 0; }
+.af-lsh-mgr[data-step=warn] { --step: #fb923c; --step-bg: #2c1608; }
+.af-lsh-mgr[data-step=replace] { --step: #f87171; --step-bg: #2a0f12; }
+.af-lsh-mgr-who { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.af-lsh-mgr-av { flex: none; width: 36px; height: 36px; border-radius: 18px; display: inline-flex; align-items: center; justify-content: center; background: var(--lsh-card); color: var(--lsh-text); font-size: 13px; font-weight: 800; border: 1px solid var(--lsh-rule); }
+.af-lsh-mgr-name { display: flex; flex-direction: column; gap: 2px; flex: 1 1 140px; min-width: 0; }
+.af-lsh-mgr-name strong { font-size: 15px; font-weight: 800; overflow-wrap: anywhere; }
+.af-lsh-mgr-name span { font-size: 13px; color: var(--lsh-muted); overflow-wrap: anywhere; }
+.af-lsh-mgr-step { flex: none; display: inline-flex; align-items: center; min-height: 26px; padding: 0 10px; border-radius: 13px; background: var(--step-bg); color: var(--step); font-size: 12px; font-weight: 800; white-space: nowrap; }
+.af-lsh-mgr-msg { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--lsh-card); color: var(--lsh-text); font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.af-lsh-mgr-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.af-lsh-mgr-actions .af-lsh-btn { min-height: 44px; font-size: 13px; }
+.af-lsh-mgr-actions .af-lsh-health-meta { display: inline-flex; align-items: center; min-height: 44px; }
+.af-lsh-mgrs > .af-lsh-note { margin: 0; }
+@container (max-width: 520px) {
+  .af-lsh-mgr-actions .af-lsh-btn { flex: 1 1 140px; }
+}
+/* A door's cards draw as its parts: a heading and the card's own body, no second card frame. */
+.af-lsh-door-body { display: flex; flex-direction: column; border-top: 1px solid var(--lsh-rule); }
+.af-lsh-part { min-width: 0; border-bottom: 1px solid var(--lsh-rule); padding-bottom: 6px; }
+.af-lsh-part:last-child { border-bottom: 0; }
+.af-lsh-part-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 14px 18px 6px; }
+.af-lsh-part-head h3 { margin: 0; font-size: 15px; font-weight: 800; }
+.af-lsh-part-head p { margin: 3px 0 0; font-size: 13px; color: var(--lsh-muted); }
+.af-lsh-door-body > .af-lsh-list { margin-top: 0; }
+/*
+ * The screen's one upgrade ask, inside the hub's League Chimmy card (2026-12-04 fit pass): it sat flush against the
+ * card's edges with 11.5px text and a 36px button. Same padding as the card's rows, 13px text, a 44px button.
+ */
+.af-lsh [data-testid=storyline-studio-upsell] { padding: 4px 18px 18px; }
+.af-lsh [data-testid=storyline-studio-upsell] .af-ch-recipe-label { margin: 0 0 4px; font-size: 14px; color: var(--lsh-text); }
+.af-lsh [data-testid=storyline-studio-upsell] .af-ch-recipe-desc { margin: 0 0 12px; font-size: 13px; line-height: 1.45; color: var(--lsh-muted); }
+.af-lsh [data-testid=storyline-studio-upsell] .af-btn { min-height: 44px; }

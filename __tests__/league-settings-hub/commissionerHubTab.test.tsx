@@ -1,5 +1,5 @@
 import React from 'react'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   LeagueSettingsHubView,
@@ -10,6 +10,7 @@ import {
   type HubViewData,
 } from '@/components/league-settings/hub/LeagueSettingsHubView'
 import { commissionerSubView } from '@/components/league-settings/CommissionerControlPanel'
+import { HubWeekContext } from '@/components/league-settings/hub/hubWeekContext'
 import { hubText } from '@/lib/league-settings-hub/hubI18n'
 import { buildDraftGroups, buildGeneralGroups, buildNotificationGroups, buildTypeRuleGroups, buildWaiverGroups, type HubKind } from '@/lib/league-settings-hub/hubModel'
 import type { TaskCard } from '@/lib/core-app/commissioner/tasks'
@@ -76,10 +77,13 @@ describe('who gets the Commissioner Hub tab', () => {
   })
 })
 
-describe('Needs you', () => {
+// "Needs you" became "This week" (2026-12-04): the managers who need the commissioner lead it, then the to-do list.
+describe('This week', () => {
   it('lists the queue worst first, with each card’s own action, and hides the overflow behind a button', () => {
     render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} initialTab="hub" />)
-    expect(screen.getByText('Needs you · 3')).toBeTruthy()
+    // Each count is said once: in the headline, not again on the card.
+    expect(screen.getByTestId('hub-week-headline').textContent).toBe('3 things need you')
+    expect(screen.queryByText('Needs you · 3')).toBeNull()
     const rows = screen.getAllByTestId('hub-task')
     expect(rows.map((r) => r.querySelector('.af-lsh-task-title')?.textContent)).toEqual(['Trade waiting on your review', 'Empty starting slot'])
     // Each card says how urgent it is in words, not only with a coloured dot.
@@ -91,10 +95,30 @@ describe('Needs you', () => {
 
   it('says so when nothing needs the commissioner, and when the queue could not be read', () => {
     const { unmount } = render(<LeagueSettingsHubView data={makeData('redraft', true, { commissionerTasks: { cards: [], overflow: [] } })} cb={cb()} initialTab="hub" />)
-    expect(screen.getByTestId('hub-tasks-empty').textContent).toBe('Nothing needs you right now.')
+    expect(screen.getByTestId('hub-week-headline').textContent).toBe('Nothing needs you this week')
+    expect(screen.queryByTestId('hub-week-tasks')).toBeNull()
     unmount()
     render(<LeagueSettingsHubView data={makeData('redraft', true, { commissionerTasks: null })} cb={cb()} initialTab="hub" />)
     expect(screen.getByText('Could not load what needs you. Try again in a minute.')).toBeTruthy()
+  })
+
+  it('the headline counts the managers the list reports, and the rest of the list goes under "Also this week"', async () => {
+    const Report = ({ managers, offseason = false }: { managers: number; offseason?: boolean }) => {
+      const report = React.useContext(HubWeekContext)
+      React.useEffect(() => report?.({ managers, alerts: 0, offseason }), [report, managers, offseason])
+      return null
+    }
+    const { unmount } = render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} initialTab="hub" slots={{ managersNeedYou: <Report managers={2} /> }} />)
+    await waitFor(() => expect(screen.getByTestId('hub-week-headline').textContent).toBe('2 managers need you'))
+    expect(screen.getByTestId('hub-week-tasks').textContent).toContain('Also this week')
+    unmount()
+    // Until the list has read the league, the headline does not guess a number.
+    const Silent = () => null
+    const quiet = render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} initialTab="hub" slots={{ managersNeedYou: <Silent /> }} />)
+    expect(screen.getByTestId('hub-week-headline').textContent).toBe('What needs you this week')
+    quiet.unmount()
+    render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} initialTab="hub" slots={{ managersNeedYou: <Report managers={0} offseason /> }} />)
+    await waitFor(() => expect(screen.getByTestId('hub-week-headline').textContent).toBe('Get the league ready for next season'))
   })
 })
 

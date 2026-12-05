@@ -194,6 +194,11 @@ type CommishManagerCard = {
    * no AllFantasy account to reach. Absent where nudges do not apply (imported leagues).
    */
   nudge?: 'available' | 'sent' | 'unavailable'
+  /**
+   * Whole days since the last lineup or roster move, null when it could not be read. The Commissioner Hub picks each
+   * manager's next step from it (lib/league-health/managerSteps: nudge, warn, find a replacement).
+   */
+  idleDays?: number | null
 }
 
 const DAY_MS = 86_400_000
@@ -248,7 +253,6 @@ export function managersToCheck(
     })
     .filter((c): c is NonNullable<typeof c> => c != null)
     .sort((a, b) => (a.status === b.status ? (b.idleDays ?? -1) - (a.idleDays ?? -1) : a.status === 'inactive' ? -1 : 1))
-    .map(({ idleDays: _idle, ...card }) => card)
 }
 
 /* ── This week's checklist ───────────────────────────────────────────────────────────────────────── */

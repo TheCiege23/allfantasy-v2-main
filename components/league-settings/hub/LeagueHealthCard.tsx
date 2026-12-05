@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { ArrowRight, ChevronDown } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { hubText } from '@/lib/league-settings-hub/hubI18n'
 import { healthSparkline } from '@/lib/league-health/healthMeter'
@@ -13,7 +13,6 @@ import {
   healthTone,
   type CommishHealthSource,
   type CommishHealthSummary,
-  type CommishReturnPoll,
 } from '@/lib/league-media/redraftDeck'
 import { readHealthSummary } from './hubHealthFetch'
 
@@ -28,6 +27,10 @@ import { readHealthSummary } from './hubHealthFetch'
  *
  * This week's jobs moved to the hub's "Needs you" card (hub/WeeklyJobs, 2026-12-02), so there is one to-do list;
  * this card only measures the league.
+ *
+ * A CLOSED DOOR since 2026-12-04 (Phase 3 of docs/simplify/PLAN.md, the owner's approved mockup): the hub leads with
+ * "N managers need you" (hub/ManagersNeedYou, which took this card's manager list, the format alerts and the
+ * between-seasons poll), and the score, its trend and the bars open from here on request.
  *
  * Every problem has somewhere to go: a manager with empty starters gets "Set their lineup" (the hub's own lineup
  * editor, `commissioner-tools:edit-lineups`) and every manager gets "Message" (League chat). On an imported league
@@ -77,7 +80,7 @@ export function healthSourceLine(source: CommishHealthSource | undefined, now: D
   return age ? `Based on your last ${host} sync, ${age}.` : `Based on what we have synced from ${host}.`
 }
 
-export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpenSettings, resync = null }: Props) {
+export function LeagueHealthCard({ leagueId, imported = false, resync = null }: Props) {
   const { language } = useOptionalLanguage()
   const t = (s: string) => hubText(language, s, null)
   const [summary, setSummary] = useState<CommishHealthSummary | null | undefined>(undefined)
@@ -111,11 +114,6 @@ export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpen
   }
   /** The bar whose "why" is open. */
   const [openBar, setOpenBar] = useState<string | null>(null)
-  /** Rosters nudged from this card since it loaded (the server's own `nudge: 'sent'` covers earlier ones). */
-  const [nudged, setNudged] = useState<Set<string>>(() => new Set())
-  const [nudgeBusy, setNudgeBusy] = useState<string | null>(null)
-  const [nudgeNote, setNudgeNote] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
-
   useEffect(() => {
     let live = true
     void readHealthSummary(leagueId).then((v) => {
@@ -133,49 +131,17 @@ export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpen
   const sourceLine = [healthSourceLine(summary?.source), summary?.format === 'guillotine' ? 'Chopped teams are not counted.' : null]
     .filter(Boolean)
     .join(' ')
-  const offseason = summary?.phase === 'not_in_season'
   const trend = scored ? healthSparkline([...(scored.history ?? []), scored.score], 240, 44) : null
   const change = scored?.change ?? null
-  const nudgeState = (m: { rosterId: string; nudge?: 'available' | 'sent' | 'unavailable' }) =>
-    nudged.has(m.rosterId) ? 'sent' : m.nudge
-  const nudgeable = (summary?.managers ?? []).slice(0, 6).filter((m) => nudgeState(m) === 'available')
-
-  const nudge = async (rosterIds: string[], key: string) => {
-    setNudgeBusy(key)
-    setNudgeNote(null)
-    try {
-      const res = await fetch(`/api/commissioner/leagues/${encodeURIComponent(leagueId)}/health-summary`, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rosterIds }),
-      })
-      const body = (await res.json().catch(() => ({}))) as { sent?: number; alreadyNudged?: number; error?: string }
-      if (!res.ok) {
-        setNudgeNote({ tone: 'error', text: body.error || t('That nudge did not send. Try again.') })
-        return
-      }
-      setNudged((prev) => new Set([...prev, ...rosterIds]))
-      const sent = body.sent ?? 0
-      setNudgeNote({
-        tone: 'ok',
-        text: sent > 0 ? (sent === 1 ? t('Nudged 1 manager. They got a notification.') : `${t('Nudged')} ${sent} ${t('managers. They got a notification.')}`) : t('Already nudged today.'),
-      })
-    } catch {
-      setNudgeNote({ tone: 'error', text: t('That nudge did not send. Try again.') })
-    } finally {
-      setNudgeBusy(null)
-    }
-  }
-
   return (
-    <section className="af-lsh-card af-lsh-health" aria-labelledby="af-lsh-health-title" id="af-lsh-health" data-testid="hub-league-health" data-tone={tone}>
-      <div className="af-lsh-card-head">
+    <section className="af-lsh-card af-lsh-health" aria-labelledby="af-lsh-health-title" id="af-lsh-health" data-testid="hub-league-health" data-tone={tone} data-fold="true">
+      <details className="af-lsh-fold" data-testid="league-settings-fold-health">
+      <summary className="af-lsh-card-head">
         <div>
           <h2 id="af-lsh-health-title">{t('League health')}</h2>
-          <p>{t('How active and fair the league is, and who to check on.')}</p>
+          <p>{t('See the details: the score, its trend and why')}</p>
         </div>
-      </div>
+      </summary>
       <div className="af-lsh-card-body af-lsh-health-body">
         {summary === undefined ? (
           <div className="af-lsh-skeleton" style={{ height: 120 }} />
@@ -281,186 +247,7 @@ export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpen
         ) : null}
       </div>
 
-      {summary?.alerts?.length ? (
-        <div className="af-lsh-health-section" data-testid="hub-health-alerts">
-          <h3>{t('Needs attention')}</h3>
-          <div className="af-lsh-list">
-            {summary.alerts.map((a) => (
-              <div className="af-lsh-row af-lsh-health-check" key={a.id} data-status="todo" data-testid={`hub-health-alert-${a.id}`}>
-                <span className="af-lsh-health-mark" aria-hidden>!</span>
-                <span className="af-lsh-row-copy">
-                  <span>{t(a.text)}</span>
-                  <span>{t(a.detail)}</span>
-                </span>
-                {a.href ? (
-                  <a className="af-lsh-btn" data-size="sm" href={a.href} aria-label={`${t('Open')}: ${a.text}`}>
-                    <ArrowRight size={15} aria-hidden />
-                  </a>
-                ) : null}
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : null}
-
-      <div className="af-lsh-health-section" data-testid="hub-health-managers">
-        <div className="af-lsh-health-section-head">
-          <h3>{t('Managers to check on')}</h3>
-          {!offseason && nudgeable.length >= 2 ? (
-            <button
-              type="button"
-              className="af-lsh-btn"
-              data-size="sm"
-              disabled={nudgeBusy !== null}
-              onClick={() => void nudge(nudgeable.map((m) => m.rosterId), 'all')}
-              data-testid="hub-health-nudge-all"
-            >
-              {nudgeBusy === 'all' ? t('Nudging…') : `${t('Nudge all')} (${nudgeable.length})`}
-            </button>
-          ) : null}
-        </div>
-        {summary === undefined ? (
-          <div className="af-lsh-skeleton" />
-        ) : offseason ? (
-          <>
-            <p className="af-lsh-empty" data-testid="hub-health-offseason">
-              {t('Between seasons nobody is flagged for a quiet roster. Get the league ready for next season instead.')}
-            </p>
-            {(summary.openTeams ?? 0) > 0 ? (
-              <div className="af-lsh-list">
-                <div className="af-lsh-row af-lsh-health-mgr" data-testid="hub-health-open-teams">
-                  <span className="af-lsh-row-copy">
-                    <span>{summary.openTeams === 1 ? t('1 team still needs a manager') : `${summary.openTeams} ${t('teams still need a manager')}`}</span>
-                    <span>{t('Fill them before next season so nobody drafts against an empty team.')}</span>
-                  </span>
-                  {onOpenSettings ? (
-                    <span className="af-lsh-health-actions">
-                      <button type="button" className="af-lsh-btn" data-size="sm" data-variant="primary" onClick={() => onOpenSettings('members')} data-testid="hub-health-fill-teams">
-                        {t('Manage members')}
-                      </button>
-                    </span>
-                  ) : null}
-                </div>
-              </div>
-            ) : null}
-            {imported ? null : <ReturnPollRow leagueId={leagueId} poll={summary?.returnPoll ?? null} onOpenTab={onOpenTab} />}
-          </>
-        ) : !summary || !summary.managersRead ? (
-          <p className="af-lsh-empty">{t('Manager activity could not be read for this league yet.')}</p>
-        ) : summary.managers.length === 0 ? (
-          <p className="af-lsh-empty">{t('Nobody needs a check-in. Every claimed team has been active.')}</p>
-        ) : (
-          <div className="af-lsh-list">
-            {summary.managers.slice(0, 6).map((m) => (
-              <div className="af-lsh-row af-lsh-health-mgr" key={m.rosterId} data-status={m.status} data-testid="hub-health-manager">
-                <span className="af-lsh-row-copy">
-                  <span>{m.name}</span>
-                  <span>{m.issues.join(' · ')}</span>
-                </span>
-                <span className="af-lsh-health-actions">
-                  {!imported && (m.emptyStarters ?? 0) > 0 && onOpenSettings ? (
-                    <button type="button" className="af-lsh-btn" data-size="sm" data-variant="primary" onClick={() => onOpenSettings('commissioner-tools:edit-lineups')} data-testid="hub-health-fix-lineup">
-                      {t('Set their lineup')}
-                    </button>
-                  ) : null}
-                  {nudgeState(m) === 'available' ? (
-                    <button
-                      type="button"
-                      className="af-lsh-btn"
-                      data-size="sm"
-                      disabled={nudgeBusy !== null}
-                      onClick={() => void nudge([m.rosterId], m.rosterId)}
-                      data-testid="hub-health-nudge"
-                    >
-                      {nudgeBusy === m.rosterId ? t('Nudging…') : t('Nudge')}
-                    </button>
-                  ) : nudgeState(m) === 'sent' ? (
-                    <span className="af-lsh-health-meta" data-testid="hub-health-nudged">{t('Nudged today')}</span>
-                  ) : onOpenTab ? (
-                    <button type="button" className="af-lsh-btn" data-size="sm" onClick={() => onOpenTab('league_chat')} data-testid="hub-health-message">
-                      {t('Message')}
-                    </button>
-                  ) : null}
-                </span>
-              </div>
-            ))}
-            {nudgeNote ? (
-              <p className="af-lsh-empty" role="status" data-testid="hub-health-nudge-note" style={{ color: nudgeNote.tone === 'error' ? '#fca5a5' : undefined }}>
-                {nudgeNote.text}
-              </p>
-            ) : null}
-          </div>
-        )}
-      </div>
+      </details>
     </section>
-  )
-}
-
-/**
- * "Back next season?" (2026-12-02): between seasons the meter cannot score activity, and what a commissioner needs is
- * who is coming back. One tap posts a poll to league chat (lib/league-health/returnPoll); the tally shows here.
- * AllFantasy-run leagues only — an imported league's chat is on its host.
- */
-function ReturnPollRow({ leagueId, poll: initial, onOpenTab }: { leagueId: string; poll: CommishReturnPoll | null; onOpenTab?: (tab: string) => void }) {
-  const { language } = useOptionalLanguage()
-  const t = (s: string) => hubText(language, s, null)
-  const [poll, setPoll] = useState<CommishReturnPoll | null>(initial)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  const ask = async () => {
-    setBusy(true)
-    setError(null)
-    try {
-      const res = await fetch(`/api/commissioner/leagues/${encodeURIComponent(leagueId)}/health-summary`, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ returnPoll: 'start' }),
-      })
-      const body = (await res.json().catch(() => ({}))) as { poll?: CommishReturnPoll | null; error?: string }
-      if (!res.ok) {
-        setError(body.error || t('The poll did not post. Try again.'))
-        return
-      }
-      setPoll(body.poll ?? null)
-    } catch {
-      setError(t('The poll did not post. Try again.'))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <div className="af-lsh-list" data-testid="hub-health-return-poll">
-      <div className="af-lsh-row af-lsh-health-mgr">
-        <span className="af-lsh-row-copy">
-          <span>{t('Who is back next season?')}</span>
-          {poll ? (
-            <span data-testid="hub-health-return-tally">
-              {`${poll.back} ${t('back')} · ${poll.maybe} ${t('not sure')} · ${poll.out} ${t('out')}`}
-              {poll.waiting > 0 ? ` · ${poll.waiting} ${t(poll.waiting === 1 ? 'has not answered' : 'have not answered')}` : ''}
-              {poll.open ? '' : ` · ${t('poll closed')}`}
-            </span>
-          ) : (
-            <span>{t('Ask in league chat. Every manager answers with one tap, and the count shows here.')}</span>
-          )}
-        </span>
-        <span className="af-lsh-health-actions">
-          {poll && poll.open ? (
-            onOpenTab ? (
-              <button type="button" className="af-lsh-btn" data-size="sm" onClick={() => onOpenTab('league_chat')} data-testid="hub-health-return-open">
-                {t('See the poll')}
-              </button>
-            ) : null
-          ) : (
-            <button type="button" className="af-lsh-btn" data-size="sm" data-variant="primary" disabled={busy} onClick={() => void ask()} data-testid="hub-health-return-ask">
-              {busy ? t('Posting…') : poll ? t('Ask again') : t('Ask the league')}
-            </button>
-          )}
-        </span>
-      </div>
-      {error ? <p className="af-lsh-note" data-tone="error" role="alert">{error}</p> : null}
-    </div>
   )
 }

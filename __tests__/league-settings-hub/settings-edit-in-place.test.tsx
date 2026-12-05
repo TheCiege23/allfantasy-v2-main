@@ -100,12 +100,16 @@ describe('Settings edits in place (redraft)', () => {
     expect(screen.getByTestId('league-settings-inline-draft').getAttribute('data-panel')).toBe('draft')
   })
 
-  it('every section is drawn open: no folded <details> anywhere on the page', () => {
+  it('every settings section is drawn open; on the Commissioner Hub only its doors are closed (2026-12-04)', () => {
     const { container } = render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} inlineEditor={editor().api} />)
-    for (const tab of ['My Settings', 'League Setup', 'Members', 'Commissioner Hub', 'Record Book']) {
+    for (const tab of ['My Settings', 'League Setup', 'Members', 'Record Book']) {
       fireEvent.click(screen.getByRole('tab', { name: tab }))
       expect(container.querySelectorAll('details.af-lsh-fold').length).toBe(0)
     }
+    fireEvent.click(screen.getByRole('tab', { name: 'Commissioner Hub' }))
+    const folds = Array.from(container.querySelectorAll('details.af-lsh-fold'))
+    expect(folds.map((d) => d.closest('section')?.id)).toEqual(['af-lsh-automations', 'af-lsh-tools', 'af-lsh-danger'])
+    expect(folds.every((d) => !d.hasAttribute('open'))).toBe(true)
     expect(container.querySelector('[data-edit-in-place="true"]')).toBeTruthy()
   })
 
@@ -221,10 +225,16 @@ describe('League Setup, redraft: a setting whose parent is off is shown but cann
 })
 
 describe('Commissioner Tools, redraft (Sleeper layout, step 4a)', () => {
-  it('Needs you first, then the tools in Sleeper’s order, then what only AllFantasy has', () => {
+  it('This week first, then closed doors: the tools in Sleeper’s order behind League tools, the draft reset behind Danger zone', () => {
     const { container } = render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} inlineEditor={editor().api} initialTab="hub" />)
     const order = Array.from(container.querySelectorAll('section.af-lsh-card[id]')).map((el) => el.id.replace('af-lsh-', ''))
-    expect(order.slice(0, 7)).toEqual(['needs', 'schedule', 'members', 'waiverrun', 'draftreset', 'ops', 'afcommish'])
+    expect(order).toEqual(['needs', 'automations', 'tools', 'danger', 'storyline'])
+    const parts = (door: string) => Array.from(container.querySelectorAll(`#af-lsh-${door} section.af-lsh-part[id]`)).map((el) => el.id.replace('af-lsh-', ''))
+    expect(parts('tools')).toEqual(['schedule', 'members', 'waiverrun', 'ops', 'afcommish', 'rivalry'])
+    expect(parts('danger')).toEqual(['draftreset'])
+    // Autopilot, reminders and the recap run on their own, so they sit behind Automations, not in League care.
+    expect(screen.getByTestId('hub-league-ops-automations').querySelector('[data-testid="hub-ops-autopilot"]')).toBeTruthy()
+    expect(screen.getByTestId('hub-league-ops').querySelector('[data-testid="hub-ops-autopilot"]')).toBeNull()
     // The matchup editor and the member tools are ON the page, not links to them.
     expect(screen.getByTestId('hub-schedule-tools')).toBeTruthy()
     expect(screen.getByTestId('cmt-reset-draft')).toBeTruthy()
@@ -242,14 +252,15 @@ describe('Commissioner Tools, redraft (Sleeper layout, step 4a)', () => {
   const health = <section className="af-lsh-card" id="af-lsh-health" />
 
   it('every native format, with or without the in-place editor, draws the same cards in the same order', () => {
-    const base = ['health', 'needs', 'schedule', 'members', 'waiverrun', 'draftreset', 'ops', 'afcommish', 'rivalry', 'storyline']
+    const base = ['needs', 'health', 'automations', 'tools', 'danger', 'storyline']
     for (const [kind, extra] of [['redraft', null], ['zombie', 'zombie'], ['survivor', 'survivor'], ['best_ball', null]] as const) {
       for (const inline of [true, false]) {
         const { container, unmount } = render(
           <LeagueSettingsHubView data={makeData(kind, true)} cb={cb()} inlineEditor={inline ? editor().api : undefined} initialTab="hub" slots={{ leagueHealth: health }} />,
         )
         expect(screen.getByTestId('league-settings-hub-commissioner').getAttribute('data-layout')).toBe('native')
-        const want = extra ? [...base.slice(0, 6), extra, ...base.slice(6)] : base
+        // The format's own card stays open, just below the health door: it is that format's weekly job.
+        const want = extra ? [...base.slice(0, 2), extra, ...base.slice(2)] : base
         expect(cardOrder(container), `${kind} inline=${inline}`).toEqual(want)
         unmount()
       }
@@ -260,12 +271,14 @@ describe('Commissioner Tools, redraft (Sleeper layout, step 4a)', () => {
     const { container } = render(
       <LeagueSettingsHubView data={makeData('guillotine', true)} cb={cb()} inlineEditor={editor().api} initialTab="hub" slots={{ leagueHealth: health }} />,
     )
-    expect(cardOrder(container)).toEqual(['health', 'needs', 'members', 'waiverrun', 'draftreset', 'ops', 'afcommish', 'storyline'])
+    expect(cardOrder(container)).toEqual(['needs', 'health', 'automations', 'tools', 'danger', 'storyline'])
+    expect(container.querySelector('#af-lsh-schedule')).toBeNull()
+    expect(container.querySelector('#af-lsh-rivalry')).toBeNull()
     expect(screen.queryByTestId('hub-schedule-tools')).toBeNull()
     expect(screen.queryByTestId('hub-rivalry-open')).toBeNull()
   })
 
-  it('an imported league keeps that order: its one-off card, health, Needs you, its host and tabs, Commissioner OS', () => {
+  it('an imported league keeps that order: its one-off card, This week, health, its host (open), then the doors', () => {
     const { container } = render(
       <LeagueSettingsHubView
         data={{ ...makeData('zombie', true), importedFrom: 'Sleeper' }}
@@ -283,7 +296,8 @@ describe('Commissioner Tools, redraft (Sleeper layout, step 4a)', () => {
     expect(hub.getAttribute('data-layout')).toBe('imported')
     expect(hub.firstElementChild?.getAttribute('data-testid')).toBe('switch')
     // No Zombie card: the outbreak is tracked by hand on the host, so there is nothing to run here.
-    expect(cardOrder(container)).toEqual(['health', 'needs', 'host', 'tools', 'ops', 'afcommish'])
+    expect(cardOrder(container)).toEqual(['needs', 'health', 'host', 'automations', 'tools'])
+    expect(Array.from(container.querySelectorAll('#af-lsh-tools section.af-lsh-part[id]')).map((el) => el.id)).toEqual(['af-lsh-tools-imported', 'af-lsh-ops', 'af-lsh-afcommish'])
     expect(screen.getByTestId('os')).toBeTruthy()
     // Nothing on the host's rules opens here.
     expect(screen.queryByTestId('hub-schedule-tools')).toBeNull()
@@ -292,6 +306,7 @@ describe('Commissioner Tools, redraft (Sleeper layout, step 4a)', () => {
 
   it('Reset Draft runs only once RESET DRAFT is typed', () => {
     render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} inlineEditor={editor().api} initialTab="hub" />)
+    fireEvent.click(screen.getByTestId('league-settings-fold-danger').querySelector('summary')!)
     fireEvent.click(screen.getByTestId('cmt-reset-open'))
     const run = screen.getByTestId('cmt-reset-run') as HTMLButtonElement
     expect(run.disabled).toBe(true)

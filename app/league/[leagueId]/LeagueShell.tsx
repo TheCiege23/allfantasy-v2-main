@@ -113,6 +113,7 @@ import { ActiveTeamSwitcher } from '@/components/league/ActiveTeamSwitcher'
 import type { LeagueRailData } from '@/components/league/native/LeagueRail'
 import { HubSetupDecisions } from '@/components/league-settings/home/HubSetupDecisions'
 import { CommissionerOsRow, ImportedHostCard, ImportedLeagueHealth, ImportedSwitchSlot, NativeCommissionerExtras, NativeLeagueHealth } from '@/components/league-settings/hub/CommissionerHubExtras'
+import { ManagersNeedYou } from '@/components/league-settings/hub/ManagersNeedYou'
 import { WeeklyJobs } from '@/components/league-settings/hub/WeeklyJobs'
 import type { HubDirectEditor, HubTabId } from '@/components/league-settings/hub/LeagueSettingsHubView'
 import { hubTabForSubPage } from '@/components/league-settings/hub/hubEditorRouting'
@@ -3154,6 +3155,7 @@ function LeagueTabRouter({
                       season={importedWhatsNext.season ?? null}
                     />
                   ),
+                  managersNeedYou: <ManagersNeedYou leagueId={leagueId} imported onOpenTab={onSelectTab} />,
                   leagueHealth: (
                     <ImportedLeagueHealth
                       leagueId={leagueId}
@@ -3168,6 +3170,9 @@ function LeagueTabRouter({
                   nativeUndo: <NativeCommissionerExtras leagueId={leagueId} />,
                   weeklyJobs: <WeeklyJobs leagueId={leagueId} currentWeek={selectedLeague?.currentWeek ?? null} />,
                   ...(isOwner ? { commissionerOs: <CommissionerOsRow leagueId={leagueId} /> } : {}),
+                  managersNeedYou: (
+                    <ManagersNeedYou leagueId={leagueId} onOpenTab={onSelectTab} onOpenSettings={(panel) => onOpenLeagueSettingsModal(panel)} />
+                  ),
                   leagueHealth: (
                     <NativeLeagueHealth
                       league={selectedLeague}

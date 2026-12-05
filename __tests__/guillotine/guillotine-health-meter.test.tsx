@@ -26,7 +26,8 @@ vi.mock('@/lib/prisma', () => ({
 import { guillotineHealthAlerts, loadGuillotineHealthSignals } from '@/lib/guillotine/guillotineHealthSignals'
 import { buildCommissionerHealthSnapshot } from '@/lib/commissioner-hub/commissionerHubHealth'
 import { computeActivityScore } from '@/lib/league-health/activityScore'
-import { LeagueHealthCard } from '@/components/league-settings/hub/LeagueHealthCard'
+// The alerts lead the Commissioner Hub in "This week" (2026-12-04), above the managers, not inside the health door.
+import { ManagersNeedYou } from '@/components/league-settings/hub/ManagersNeedYou'
 
 describe('the Guilly facts the meter reads', () => {
   beforeEach(() => {
@@ -109,7 +110,7 @@ describe('the meter shows them', () => {
       alerts: guillotineHealthAlerts('lg1', { stuckChopWeek: 7, pendingFaabPayouts: 0, choppedTeamsHoldingPlayers: 1 }),
     }
     vi.stubGlobal('fetch', vi.fn(async (u: string) => (String(u).includes('/health-summary') ? { ok: true, status: 200, json: async () => body } : { ok: false, status: 404, json: async () => ({}) })))
-    render(<LeagueHealthCard leagueId="lg1" />)
+    render(<ManagersNeedYou leagueId="lg1" />)
     const stuck = await screen.findByTestId('hub-health-alert-guillotine-chop-stuck')
     expect(stuck.textContent).toContain("Week 7's chop has not run")
     expect(stuck.querySelector('a')?.getAttribute('href')).toBe('/league/lg1/guillotine-tiebreak')

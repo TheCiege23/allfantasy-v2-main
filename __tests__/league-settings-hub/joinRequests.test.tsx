@@ -69,11 +69,11 @@ describe('where "Waiting to join" sits', () => {
     expect(card.compareDocumentPosition(invite) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it('on the Commissioner Hub, before "Needs you", in both layouts', () => {
+  it('on the Commissioner Hub, before "This week", in both layouts', () => {
     for (const sleeperLayout of [false, true]) {
       const { unmount } = render(<LeagueSettingsHubView data={makeData()} cb={cb()} slots={slot} initialTab="hub" sleeperLayout={sleeperLayout} />)
       const card = screen.getByTestId('jr-slot')
-      const needs = screen.getByText(/^Needs you/)
+      const needs = screen.getByTestId('hub-week')
       expect(card.compareDocumentPosition(needs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
       unmount()
     }
@@ -142,19 +142,19 @@ describe('the links that announce a request open the Commissioner Hub', () => {
   })
 })
 
-describe('league health leads the Commissioner Hub in every layout (owner, 2026-12-02)', () => {
-  it('redraft (Sleeper layout) and every other format: the meter comes before the tools and "Needs you"', () => {
+// Reordered 2026-12-04 (Phase 3, the owner's approved mockup): "This week" leads, and the health meter is the first
+// door below it. It had led since 2026-12-02.
+describe('This week leads the Commissioner Hub in every layout, league health just below it', () => {
+  it('redraft (Sleeper layout) and every other format: This week, then the meter, then the tools', () => {
     for (const sleeperLayout of [true, false]) {
       const { unmount } = render(
         <LeagueSettingsHubView data={makeData()} cb={cb()} initialTab="hub" sleeperLayout={sleeperLayout} slots={{ leagueHealth: <div data-testid="health-slot" /> }} />,
       )
       const health = screen.getByTestId('health-slot')
-      const needs = screen.getByText(/^Needs you/)
-      expect(health.compareDocumentPosition(needs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-      if (sleeperLayout) {
-        const schedule = screen.getByText('Schedule and Line-ups')
-        expect(health.compareDocumentPosition(schedule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-      }
+      const week = screen.getByTestId('hub-week')
+      expect(week.compareDocumentPosition(health) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      const tools = screen.getByTestId('league-settings-fold-tools')
+      expect(health.compareDocumentPosition(tools) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
       unmount()
     }
   })

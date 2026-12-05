@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LeagueHealthCard, healthSourceLine, syncAge } from '@/components/league-settings/hub/LeagueHealthCard'
 import { NativeLeagueHealth } from '@/components/league-settings/hub/CommissionerHubExtras'
+import { ManagersNeedYou } from '@/components/league-settings/hub/ManagersNeedYou'
 import { WeeklyJobs } from '@/components/league-settings/hub/WeeklyJobs'
 import { buildWeeklyChecklist } from '@/lib/commissioner/weeklyChecklist'
 import { managersToCheck, type CommishHealthSummary } from '@/lib/league-media/redraftDeck'
@@ -85,10 +86,9 @@ describe('an AllFantasy league, any format', () => {
     // This week's jobs are in "Needs you" now (hub/WeeklyJobs): the meter only measures the league.
     expect(screen.queryByTestId('hub-health-checklist')).toBeNull()
     expect(calls.some((u) => u.includes('/weekly-checklist'))).toBe(false)
-    expect(screen.getAllByTestId('hub-health-manager').map((m) => m.textContent)).toEqual([
-      expect.stringContaining('Taco Tuesday'),
-      expect.stringContaining('Slow Joe'),
-    ])
+    // The managers lead the hub now, in "This week" (hub/ManagersNeedYou); the card is the score behind a door.
+    expect(screen.queryByTestId('hub-week-manager')).toBeNull()
+    expect(container.querySelector('details.af-lsh-fold')?.hasAttribute('open')).toBe(false)
     expect(calls.some((u) => u.includes('/api/league/commissioner-pulse'))).toBe(false)
   })
 
@@ -97,9 +97,9 @@ describe('an AllFantasy league, any format', () => {
     routes['/weekly-checklist'] = checklist()
     const onOpenTab = vi.fn()
     const onOpenSettings = vi.fn()
-    render(<LeagueHealthCard leagueId="lg1" onOpenTab={onOpenTab} onOpenSettings={onOpenSettings} />)
-    await waitFor(() => expect(screen.getAllByTestId('hub-health-manager').length).toBe(2))
-    const [taco, joe] = screen.getAllByTestId('hub-health-manager')
+    render(<ManagersNeedYou leagueId="lg1" onOpenTab={onOpenTab} onOpenSettings={onOpenSettings} />)
+    await waitFor(() => expect(screen.getAllByTestId('hub-week-manager').length).toBe(2))
+    const [taco, joe] = screen.getAllByTestId('hub-week-manager')
     expect(taco.querySelector('[data-testid=hub-health-fix-lineup]')).toBeTruthy()
     expect(joe.querySelector('[data-testid=hub-health-fix-lineup]')).toBeNull()
     fireEvent.click(taco.querySelector('[data-testid=hub-health-fix-lineup]')!)
@@ -111,11 +111,16 @@ describe('an AllFantasy league, any format', () => {
   it('a withheld score says why and draws no number or bars', async () => {
     routes['/health-summary'] = { source: { kind: 'native' }, score: { available: false, reason: 'Not enough data to score this league yet.' }, managers: [], managersRead: false }
     routes['/weekly-checklist'] = { applies: false, reason: 'not_in_season' }
-    render(<LeagueHealthCard leagueId="lg1" />)
+    render(
+      <>
+        <LeagueHealthCard leagueId="lg1" />
+        <ManagersNeedYou leagueId="lg1" />
+      </>,
+    )
     await waitFor(() => expect(screen.getByTestId('hub-health-status').textContent).toBe('Not scored yet'))
     expect(screen.getByText('Not enough data to score this league yet.')).toBeTruthy()
     expect(screen.queryByTestId('hub-health-bars')).toBeNull()
-    expect(screen.getByText('Manager activity could not be read for this league yet.')).toBeTruthy()
+    expect(screen.getByTestId('hub-week-unread').textContent).toBe('Manager activity could not be read for this league yet.')
   })
 })
 
@@ -134,13 +139,18 @@ describe('format and season', () => {
     }
     routes['/weekly-checklist'] = { applies: false, reason: 'not_in_season' }
     const onOpenSettings = vi.fn()
-    render(<LeagueHealthCard leagueId="lg1" onOpenSettings={onOpenSettings} />)
+    render(
+      <>
+        <LeagueHealthCard leagueId="lg1" />
+        <ManagersNeedYou leagueId="lg1" onOpenSettings={onOpenSettings} />
+      </>,
+    )
     await waitFor(() => expect(screen.getByTestId('hub-health-status').textContent).toBe('Not scored yet'))
     expect(screen.getByText(/between seasons, so there is no activity to score/)).toBeTruthy()
-    expect(screen.getByTestId('hub-health-offseason')).toBeTruthy()
+    expect(screen.getByTestId('hub-week-offseason')).toBeTruthy()
     // No week to run, so no checklist (and no trade-deadline countdown read off last season's week).
     expect(screen.queryByTestId('hub-health-checklist')).toBeNull()
-    expect(screen.queryByTestId('hub-health-manager')).toBeNull()
+    expect(screen.queryByTestId('hub-week-manager')).toBeNull()
     expect(screen.getByTestId('hub-health-open-teams').textContent).toMatch(/2 teams still need a manager/)
     fireEvent.click(screen.getByTestId('hub-health-fill-teams'))
     expect(onOpenSettings).toHaveBeenCalledWith('members')
@@ -210,12 +220,17 @@ describe('an imported league', () => {
     const syncedAt = new Date(Date.now() - 3 * 3_600_000).toISOString()
     routes['/health-summary'] = summary({ source: { kind: 'imported', platform: 'espn', syncedAt } })
     const onOpenSettings = vi.fn()
-    render(<LeagueHealthCard leagueId="lg1" imported onOpenTab={() => {}} onOpenSettings={onOpenSettings} />)
+    render(
+      <>
+        <LeagueHealthCard leagueId="lg1" imported onOpenTab={() => {}} onOpenSettings={onOpenSettings} />
+        <ManagersNeedYou leagueId="lg1" imported onOpenTab={() => {}} onOpenSettings={onOpenSettings} />
+      </>,
+    )
     await waitFor(() => expect(screen.getByTestId('hub-health-source').textContent).toBe('Based on your last ESPN sync, 3 hours ago.'))
     expect(screen.queryByTestId('hub-health-checklist')).toBeNull()
     expect(calls.some((u) => u.includes('/weekly-checklist'))).toBe(false)
     // Lineups on an imported league are set on the host, so there is no "Set their lineup" here.
-    await waitFor(() => expect(screen.getAllByTestId('hub-health-manager').length).toBe(2))
+    await waitFor(() => expect(screen.getAllByTestId('hub-week-manager').length).toBe(2))
     expect(screen.queryByTestId('hub-health-fix-lineup')).toBeNull()
   })
 
@@ -310,31 +325,28 @@ describe('trend, why and nudges (2026-12-02)', () => {
   it('Nudge one manager; it then reads "Nudged today"', async () => {
     routes['/health-summary'] = withExtras()
     routes['/weekly-checklist'] = checklist()
-    render(<LeagueHealthCard leagueId="lg1" />)
-    await waitFor(() => expect(screen.getAllByTestId('hub-health-manager').length).toBe(3))
+    render(<ManagersNeedYou leagueId="lg1" />)
+    await waitFor(() => expect(screen.getAllByTestId('hub-week-manager').length).toBe(3))
     fireEvent.click(screen.getAllByTestId('hub-health-nudge')[0])
     await waitFor(() => expect(posts).toEqual([{ url: '/api/commissioner/leagues/lg1/health-summary', rosterIds: ['r1'] }]))
     await waitFor(() => expect(screen.getByTestId('hub-health-nudge-note').textContent).toBe('Nudged 1 manager. They got a notification.'))
-    const [taco, , done] = screen.getAllByTestId('hub-health-manager')
+    const [taco, , done] = screen.getAllByTestId('hub-week-manager')
     expect(taco.querySelector('[data-testid=hub-health-nudged]')).toBeTruthy()
     expect(done.querySelector('[data-testid=hub-health-nudged]')).toBeTruthy()
   })
 
-  it('Nudge all sends every manager who can still be nudged, in one request', async () => {
+  it('no "Nudge all": one main button on the screen, the first manager\u2019s "Copy message" (2026-12-04)', async () => {
     routes['/health-summary'] = withExtras()
-    routes['/weekly-checklist'] = checklist()
-    render(<LeagueHealthCard leagueId="lg1" />)
-    const all = await screen.findByTestId('hub-health-nudge-all')
-    expect(all.textContent).toBe('Nudge all (2)')
-    fireEvent.click(all)
-    await waitFor(() => expect(posts).toEqual([{ url: '/api/commissioner/leagues/lg1/health-summary', rosterIds: ['r1', 'r2'] }]))
-    await waitFor(() => expect(screen.queryByTestId('hub-health-nudge-all')).toBeNull())
+    render(<ManagersNeedYou leagueId="lg1" />)
+    await waitFor(() => expect(screen.getAllByTestId('hub-week-manager').length).toBe(3))
+    expect(screen.queryByTestId('hub-health-nudge-all')).toBeNull()
+    expect(screen.getAllByTestId('hub-week-copy').map((b) => b.getAttribute('data-variant'))).toEqual(['primary', null, null])
   })
 
   it('an imported league has no nudges: Message instead', async () => {
     routes['/health-summary'] = summary({ source: { kind: 'imported', platform: 'sleeper', syncedAt: null } })
-    render(<LeagueHealthCard leagueId="lg1" imported onOpenTab={() => {}} />)
-    await waitFor(() => expect(screen.getAllByTestId('hub-health-manager').length).toBe(2))
+    render(<ManagersNeedYou leagueId="lg1" imported onOpenTab={() => {}} />)
+    await waitFor(() => expect(screen.getAllByTestId('hub-week-manager').length).toBe(2))
     expect(screen.queryByTestId('hub-health-nudge')).toBeNull()
     expect(screen.queryByTestId('hub-health-nudge-all')).toBeNull()
     expect(screen.getAllByTestId('hub-health-message').length).toBe(2)
