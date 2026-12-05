@@ -31,6 +31,7 @@ import { followsRenewalAutomatically } from '@/lib/league-import/sleeper/followR
 import { checkAndTriggerRatingIfOffseason } from '@/lib/commissioner/CommissionerRatingTrigger'
 import { readBracketResult } from '@/lib/redraft/offseason/RedraftOffseasonService'
 import { releaseRemovedManagers } from '@/lib/redraft/offseason/releaseRemovedManagers'
+import { applyNoPlayoffRenewalSwitch, seasonTotalNoPlayoffsAtRenewal } from '@/lib/bestball/seasonTotalRenewal'
 import {
   isAlreadyRenewedIntoSeason,
   isSeasonOverForRenewal,
@@ -233,7 +234,7 @@ export async function POST(
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
     select: {
-      userId: true, season: true, settings: true, leagueType: true, leagueVariant: true, platform: true,
+      userId: true, season: true, settings: true, leagueType: true, leagueVariant: true, platform: true, bestBallMode: true,
       isDynasty: true, sport: true, name: true, scoring: true,
       waiverBudget: true, status: true, lifecycleState: true, lifecycleMetadata: true,
       teams: {
@@ -571,6 +572,20 @@ export async function POST(
     })
   }
 
+  /*
+   * 🛑 A SEASON-TOTAL BEST BALL LEAGUE RENEWS WITH NO PLAYOFFS (lib/bestball/seasonTotalRenewal.ts) — AND STEP 6
+   * BELOW WOULD UNDO IT. It writes back the settings read at the top of this request, from before the switch.
+   * A redraft renewal switched the league inside its own transaction; a keeper or dynasty league, whose next
+   * season was built when last season closed, is switched here. Either way step 6 writes the switched settings.
+   */
+  const noPlayoffSwitch = seasonTotalNoPlayoffsAtRenewal({ ...league, settings })
+  if (noPlayoffSwitch) {
+    if (!redraftRenewal) {
+      await prisma.$transaction((tx) => applyNoPlayoffRenewalSwitch(tx, leagueId, noPlayoffSwitch), { timeout: 60_000 })
+    }
+    changes.push({ field: 'Playoffs', oldValue: 'Playoff bracket', newValue: 'None: most points over the season wins' })
+  }
+
   // ─── 6. ADVANCE season (preserve ALL settings) ───
   changes.push({ field: 'Season', oldValue: String(currentSeason), newValue: String(nextSeason) })
 
@@ -579,7 +594,7 @@ export async function POST(
   const dispersalDraftEligible = orphanCount >= 2
 
   const updatedSettings: Record<string, unknown> = {
-    ...settings, // ← PRESERVES all existing settings (roster, scoring, draft, etc.)
+    ...(noPlayoffSwitch?.settings ?? settings), // ← PRESERVES all existing settings (roster, scoring, draft, etc.)
     renewal_completed_for_season: nextSeason,
     renewal_completed_at: new Date().toISOString(),
     dynastySeasonPhase: 'regular',

@@ -16,6 +16,7 @@ function matches(row: Row, where: Row | undefined): boolean {
       if ('in' in cond) return (cond.in as unknown[]).includes(value)
       if ('startsWith' in cond) return typeof value === 'string' && value.startsWith(cond.startsWith)
       if ('gt' in cond) return value > cond.gt
+      if ('not' in cond) return value !== cond.not
       // A compound unique key: its parts are columns of the row.
       if (!(key in row)) return matches(row, cond as Row)
     }

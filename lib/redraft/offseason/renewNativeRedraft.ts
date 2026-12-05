@@ -7,6 +7,7 @@ import { resolveRedraftRosterConfig } from '@/lib/redraft/rosterConfigResolver'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { effectiveFaabRolloverRule, faabBalanceAfterRollover, storedFaabRolloverRule, type RenewalFamily } from '@/lib/waiver-wire/faab-rollover'
 import { buildRenewalSlotOrder, resolveRenewDraftOrderMode, worstToFirstDraftRosterIds, draftOrderMethodForRenewMode } from './renewRedraftLeague'
+import { seasonTotalNoPlayoffsAtRenewal } from '@/lib/bestball/seasonTotalRenewal'
 
 export class RedraftRenewalError extends Error {
   constructor(message: string, public status = 409) { super(message) }
@@ -38,7 +39,10 @@ export async function renewNativeRedraft(input: Input) {
   return prisma.$transaction(async tx => {
     const league = await tx.league.findUnique({ where: { id: input.leagueId }, include: { teams: true, rosters: true, waiverSettings: true } })
     if (!league || league.userId !== input.userId) throw new RedraftRenewalError('Commissioner only.', 403)
-    const settings = { ...object(league.settings) }
+    // A season-total best ball league renews with no playoffs (lib/bestball/seasonTotalRenewal.ts): into the
+    // settings this renewal writes below, or that write would put the playoffs back, and into next season.
+    const noPlayoffs = seasonTotalNoPlayoffsAtRenewal(league)
+    const settings = { ...object(noPlayoffs?.settings ?? league.settings) }
     const previous = object(settings.redraft_renewal)
     if (league.season === input.expectedSeason + 1 && previous.completedSeason === input.expectedSeason) return { ...previous, alreadyRenewed: true }
     if (league.season !== input.expectedSeason || !['completed', 'offseason'].includes(league.lifecycleState)) throw new RedraftRenewalError('The league changed. Reload before renewing.')
@@ -51,7 +55,8 @@ export async function renewNativeRedraft(input: Input) {
     if (oldDraft && oldDraft.status !== 'completed') throw new RedraftRenewalError('Complete or resolve the current draft before renewal.')
     if (league.rosters.length < 2) throw new RedraftRenewalError('At least two teams are required.')
     const next = await tx.redraftSeason.create({ data: { leagueId: league.id, sport: completed.sport, season: input.expectedSeason + 1,
-      status: 'setup', currentWeek: 0, totalWeeks: completed.totalWeeks, playoffStartWeek: completed.playoffStartWeek, medianGame: completed.medianGame } })
+      status: 'setup', currentWeek: 0, totalWeeks: noPlayoffs?.weeks ?? completed.totalWeeks,
+      playoffStartWeek: noPlayoffs ? noPlayoffs.weeks + 1 : completed.playoffStartWeek, medianGame: completed.medianGame } })
     const faab = league.waiverSettings?.faabBudget ?? league.waiverBudget ?? 100
     // The commissioner's FAAB rollover rule (lib/waiver-wire/faab-rollover.ts); unset, a redraft resets
     // and a keeper / dynasty league (the caller's `faabFamily`) carries its balances over.
@@ -120,7 +125,8 @@ export async function renewNativeRedraft(input: Input) {
     settings.season_phase = 'pre_season'
     if (input.duesEnabled !== undefined || input.duesAmount !== undefined) settings.dues_tracker = { ...object(settings.dues_tracker),
       enabled: input.duesEnabled ?? settings.dues_tracker?.enabled, amount: input.duesAmount ?? settings.dues_tracker?.amount, entries: [] }
-    await tx.league.update({ where: { id: league.id }, data: { settings: settings as Prisma.InputJsonValue, lifecycleMetadata: { ...object(league.lifecycleMetadata), renewedIntoSeason: next.season, nextDraftCreated: draft.id, lastTransitionAt: settings.renewal_completed_at, lastTransitionFrom: league.lifecycleState } } })
+    await tx.league.update({ where: { id: league.id }, data: { settings: settings as Prisma.InputJsonValue,
+      ...(noPlayoffs ? { playoffTeams: 0, playoffStartWeek: null } : {}), lifecycleMetadata: { ...object(league.lifecycleMetadata), renewedIntoSeason: next.season, nextDraftCreated: draft.id, lastTransitionAt: settings.renewal_completed_at, lastTransitionFrom: league.lifecycleState } } })
     await tx.leagueSettings.updateMany({ where: { leagueId: league.id }, data: { draftDateUtc: null, autostart: false, draftOrderMethod: draftOrderMethodForRenewMode(mode) } })
     if (result.listedInFinder) await tx.findLeagueListing.upsert({ where: { leagueId_rosterId: { leagueId: league.id, rosterId: 'commissioner' } },
       create: { leagueId: league.id, rosterId: 'commissioner', headline: `${league.name ?? 'League'} — ${orphanCount} spots open`, body: `Season ${next.season}`, sport: league.sport, isActive: true },
