@@ -34,7 +34,7 @@
 .af-lsh-head-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .af-lsh-head-copy h1 { margin: 0; font-size: 20px; font-weight: 850; letter-spacing: -0.02em; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .af-lsh-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--lsh-muted); font-size: 12px; }
-.af-lsh-badge { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border-radius: 11px; background: var(--lsh-soft); border: 1px solid var(--lsh-line); color: var(--lsh-text); font-weight: 700; font-size: 11px; }
+.af-lsh-badge { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border-radius: 11px; background: var(--lsh-soft); border: 1px solid var(--lsh-line); color: var(--lsh-text); font-weight: 700; font-size: 12px; }
 .af-lsh-badge::before { content: ''; width: 7px; height: 7px; border-radius: 4px; background: var(--lsh-accent); }
 .af-lsh-role { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 15px; font-size: 12px; font-weight: 650; white-space: nowrap; background: #0c1430; border: 1px solid rgba(255,255,255,.14); color: #c4d6e7; }
 .af-lsh-role[data-locked=true] { background: #2a1f08; border-color: #5b4310; color: #fcd34d; }
@@ -90,7 +90,7 @@
 .af-lsh-btn[data-variant=primary] { background: var(--lsh-accent); border-color: var(--lsh-accent); color: var(--lsh-on-accent); }
 .af-lsh-btn[data-variant=danger] { background: #1c0b10; border-color: #7f1d1d; color: #fca5a5; }
 .af-lsh-btn[data-variant=ghost] { background: transparent; }
-.af-lsh-btn[data-size=sm] { min-height: 34px; padding: 0 12px; font-size: 11px; }
+.af-lsh-btn[data-size=sm] { min-height: 34px; padding: 0 12px; font-size: 12px; }
 
 /* groups of rows */
 .af-lsh-grid { display: grid; grid-template-columns: minmax(0, 1fr); border-top: 1px solid var(--lsh-rule); }
@@ -273,7 +273,7 @@
 
 .af-lsh-task { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 0 14px 10px; padding: 14px 16px; border: 1px solid rgba(255,255,255,.08); border-radius: 14px; background: rgba(255,255,255,.025); }
 .af-lsh-task[data-severity=bad] { border-color: rgba(239,68,68,.4); }
-.af-lsh-task-tag { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border: 1px solid; border-radius: 11px; font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.af-lsh-task-tag { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border: 1px solid; border-radius: 11px; font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
 .af-lsh-task-title { font-size: 15px; font-weight: 750; line-height: 1.3; }
 .af-lsh-task-detail { margin: 0; font-size: 13px; line-height: 1.45; color: var(--lsh-muted); }
 .af-lsh-task-detail[data-clamped=true] { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -565,4 +565,15 @@
 @container (max-width: 699px) {
   .af-lsh-door > summary.af-lsh-door-head { border-radius: 14px; padding: 12px 16px; }
   .af-lsh-door-body { gap: 10px; padding-top: 10px; }
+}
+
+/*
+ * 2026-12-05 — the Phase 3 audit, measured on a phone: Hub buttons were 34-40px and its tabs 38px, under the plan's 44px
+ * touch floor. Touch screens only (any width: an iPad in landscape is still a finger); a mouse keeps the compact sizes.
+ * Doubled classes outrank the summary-row (0,3,1) and phone-tab (0,2,0) rules above; the bottom-sheet buttons keep 48px.
+ */
+@media (pointer: coarse) {
+  .af-lsh.af-lsh .af-lsh-btn.af-lsh-btn { min-height: 44px; }
+  .af-lsh.af-lsh .af-lsh-tab.af-lsh-tab { min-height: 44px; }
+  .af-lsh.af-lsh .af-lsh-sheet-actions .af-lsh-btn.af-lsh-btn, .af-lsh.af-lsh .af-lsh-sheet-confirm .af-lsh-btn.af-lsh-btn { min-height: 48px; }
 }
