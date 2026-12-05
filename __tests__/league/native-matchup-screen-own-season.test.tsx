@@ -14,7 +14,7 @@ import type { UserLeague } from '@/app/dashboard/types'
 
 vi.mock('@/hooks/useLeagueRealtimeRefresh', () => ({ useLeagueRealtimeRefresh: () => undefined }))
 
-import { NativeMatchupScreen } from '@/components/league/native/screens/NativeMatchupScreen'
+import { NativeMatchupScreen, startersWhoCannotPlay } from '@/components/league/native/screens/NativeMatchupScreen'
 import { routeRefreshClaimed } from '@/components/core-app/routeRefreshClaim'
 
 // The week has NOT loaded on the league object: exactly the state the page mounts the tab in.
@@ -62,6 +62,13 @@ const boardGame = (id: string, home: string, hp: number | null, away: string | n
   ...extra,
 })
 
+/** The current week reads "This week", and the eyebrow above it names the week (league page step 2, 2026-12-05). */
+async function showsThisWeek(week: number) {
+  await screen.findByRole('heading', { name: 'This week' })
+  await waitFor(() => expect(document.querySelector('.nls-eyebrow')?.textContent ?? '').toMatch(new RegExp(`^Week ${week}(\\b|$)`)))
+  return true
+}
+
 describe('NativeMatchupScreen on the league’s own season', () => {
   it('jumps straight to any week from the week list', async () => {
     const calls = stubFetch({
@@ -69,7 +76,7 @@ describe('NativeMatchupScreen on the league’s own season', () => {
       '/scoring/matchups': () => ({ season: 2026, week: 7, matchups: [], games: [] }),
     })
     render(<NativeMatchupScreen league={league} onSelectTab={() => {}} />)
-    await screen.findByRole('heading', { name: 'Week 7' })
+    await showsThisWeek(7)
     const select = screen.getByTestId('matchup-week-select') as HTMLSelectElement
     expect(select.value).toBe('7')
     fireEvent.change(select, { target: { value: '2' } })
@@ -83,14 +90,16 @@ describe('NativeMatchupScreen on the league’s own season', () => {
       '/scoring/matchups': () => ({ season: 2026, week: 7, matchups: [], games: [boardGame('g1', 'Aces', 681, 'Bears', 718, { mine: true }), boardGame('g2', 'Cubs', null, 'Ducks', null)] }),
     })
     render(<NativeMatchupScreen league={league} onSelectTab={() => {}} />)
-    expect(await screen.findByRole('heading', { name: 'Week 7' })).toBeTruthy()
+    expect(await showsThisWeek(7)).toBe(true)
     // The two week reads (the screen also asks who manages each team, which has no week in it).
     const weekReads = calls.filter((u) => u.includes('/matchup-center') || u.includes('/scoring/matchups'))
     expect(weekReads.length).toBe(2)
     expect(calls.every((u) => !u.includes('week='))).toBe(true)
 
-    // Sleeper pass 3: the league's games are the League tab's; this screen is your matchup only.
-    expect(screen.queryByTestId('native-scoreboard')).toBeNull()
+    // Sleeper pass 3 kept the league's games off this screen. League page step 2 (2026-12-05) puts them back only
+    // behind a closed "Every matchup this week" door, so the screen still opens on your matchup alone.
+    const board = screen.getByTestId('native-scoreboard')
+    expect((board.closest('details') as HTMLDetailsElement | null)?.open).toBe(false)
 
     // Stepping back asks for the week before the one shown, not for week 0 or week 1.
     fireEvent.click(screen.getByRole('button', { name: 'Previous week' }))
@@ -186,7 +195,7 @@ describe('NativeMatchupScreen on the league’s own season', () => {
     })
     render(<NativeMatchupScreen league={league} onSelectTab={() => {}} />)
     expect(await screen.findByRole('alert')).toBeTruthy()
-    expect(await screen.findByRole('heading', { name: 'Week 9' })).toBeTruthy()
+    expect(await showsThisWeek(9)).toBe(true)
     expect(screen.getByTestId('native-scoreboard').textContent).toContain('101.5')
   })
 })
@@ -204,7 +213,7 @@ describe('NativeMatchupScreen owns the refresh while it polls', () => {
     })
     expect(routeRefreshClaimed()).toBe(false)
     const view = render(<NativeMatchupScreen league={league} onSelectTab={() => {}} />)
-    await screen.findByRole('heading', { name: 'Week 7' })
+    await showsThisWeek(7)
     await waitFor(() => expect(routeRefreshClaimed()).toBe(true))
     view.unmount()
     expect(routeRefreshClaimed()).toBe(false)
@@ -216,7 +225,7 @@ describe('NativeMatchupScreen owns the refresh while it polls', () => {
       '/scoring/matchups': () => ({ season: 2026, week: 7, matchups: [], games: [] }),
     })
     const view = render(<NativeMatchupScreen league={league} onSelectTab={() => {}} />)
-    await screen.findByRole('heading', { name: 'Week 7' })
+    await showsThisWeek(7)
     expect(routeRefreshClaimed()).toBe(false)
     view.unmount()
   })
@@ -226,5 +235,88 @@ describe('NativeMatchupScreen owns the refresh while it polls', () => {
     const timer = shell.slice(shell.indexOf('const interval = setInterval(() => {'), shell.indexOf('}, 30000)'))
     expect(timer).toMatch(/^\s*if \(routeRefreshClaimed\(\)\) return$/m)
     expect(timer.indexOf('routeRefreshClaimed()')).toBeLessThan(timer.indexOf('refresh()', timer.indexOf('routeRefreshClaimed()') + 25))
+  })
+})
+
+/*
+ * League page step 2, "This week" (simplify plan, owner 2026-12-05): one score, a "Set lineup" alert only when a
+ * starter cannot play, and the starters and the week's games behind doors that stay open once opened.
+ */
+describe('This week', () => {
+  afterEach(() => window.localStorage.clear())
+  const upcoming = (name: string, extra: Record<string, unknown> = {}) => ({ ...slot(name, 0), gameStatus: 'upcoming', gameLabel: 'Sun 1:00 PM', opponent: 'NYG', ...extra })
+
+  it('names the starters who cannot play, and only while their game has not started', () => {
+    expect(
+      startersWhoCannotPlay([
+        upcoming('Hurt Guy', { injuryStatus: 'Out' }),
+        upcoming('Bye Guy', { opponent: 'BYE' }),
+        upcoming('Iffy Guy', { injuryStatus: 'Questionable' }),
+        upcoming('Fine Guy'),
+        { ...slot('Played Out', 0), injuryStatus: 'Out' },
+        null,
+      ] as never),
+    ).toEqual(['Hurt Guy (OUT)', 'Bye Guy (bye)'])
+  })
+
+  it('asks for a lineup change only when a starter cannot play, and the button opens the lineup', async () => {
+    stubFetch({
+      '/matchup-center': () => payload(7, {}, { matchupStatus: 'upcoming', left: side('rA', 'Aces', 0, [upcoming('Hurt Guy', { injuryStatus: 'IR' }), upcoming('Fine Guy')]) }),
+      '/scoring/matchups': () => ({ season: 2026, week: 7, matchups: [], games: [] }),
+    })
+    const onSelectTab = vi.fn()
+    render(<NativeMatchupScreen league={league} onSelectTab={onSelectTab} />)
+    const alert = await screen.findByTestId('matchup-cant-play')
+    expect(alert.textContent).toContain('One of your starters can’t play this week.')
+    expect(alert.textContent).toContain('Hurt Guy (IR)')
+    fireEvent.click(screen.getByTestId('matchup-set-lineup'))
+    expect(onSelectTab).toHaveBeenCalledWith('roster')
+  })
+
+  it('a quiet week shows just the score: no alert and no main button', async () => {
+    stubFetch({
+      '/matchup-center': () => payload(7, {}, { matchupStatus: 'upcoming', left: side('rA', 'Aces', 0, [upcoming('Fine Guy')]) }),
+      '/scoring/matchups': () => ({ season: 2026, week: 7, matchups: [], games: [] }),
+    })
+    render(<NativeMatchupScreen league={league} onSelectTab={() => {}} />)
+    await showsThisWeek(7)
+    expect(screen.queryByTestId('matchup-cant-play')).toBeNull()
+    expect(screen.queryByTestId('matchup-set-lineup')).toBeNull()
+  })
+
+  it('another week is not "This week", and its alert does not show', async () => {
+    stubFetch({
+      '/matchup-center': (u) => payload(Number(new URL(u, 'http://x').searchParams.get('week') ?? 7), {}, { matchupStatus: 'upcoming', left: side('rA', 'Aces', 0, [upcoming('Hurt Guy', { injuryStatus: 'Out' })]) }),
+      '/scoring/matchups': () => ({ season: 2026, week: 7, matchups: [], games: [] }),
+    })
+    render(<NativeMatchupScreen league={league} onSelectTab={() => {}} />)
+    await screen.findByTestId('matchup-cant-play')
+    fireEvent.change(screen.getByTestId('matchup-week-select'), { target: { value: '9' } })
+    expect(await screen.findByRole('heading', { name: 'Week 9' })).toBeTruthy()
+    expect(screen.queryByTestId('matchup-cant-play')).toBeNull()
+  })
+
+  it('keeps the starters and every game of the week behind doors, remembered per league', async () => {
+    stubFetch({
+      '/matchup-center': () => payload(7, {}),
+      '/scoring/matchups': () => ({ season: 2026, week: 7, matchups: [], games: [boardGame('g1', 'Aces', 681, 'Bears', 718, { mine: true })] }),
+    })
+    const first = render(<NativeMatchupScreen league={league} onSelectTab={() => {}} />)
+    const lineup = (await screen.findByTestId('matchup-door-lineup')) as HTMLDetailsElement
+    const games = screen.getByTestId('matchup-door-games') as HTMLDetailsElement
+    expect(lineup.querySelector('summary')?.textContent).toBe('Starters and bench')
+    expect(games.querySelector('summary')?.textContent).toBe('Every matchup this week')
+    expect(lineup.open).toBe(false)
+    expect(games.open).toBe(false)
+    expect(games.textContent).toContain('718.0')
+
+    lineup.open = true
+    fireEvent(lineup, new Event('toggle'))
+    await waitFor(() => expect(JSON.parse(window.localStorage.getItem('af-week-doors:lg1') ?? '[]')).toEqual(['lineup']))
+    first.unmount()
+
+    render(<NativeMatchupScreen league={league} onSelectTab={() => {}} />)
+    await waitFor(() => expect((screen.getByTestId('matchup-door-lineup') as HTMLDetailsElement).open).toBe(true))
+    expect((screen.getByTestId('matchup-door-games') as HTMLDetailsElement).open).toBe(false)
   })
 })
