@@ -47,6 +47,16 @@ export function isBestBallNoPlayoffLeague(league: NoPlayoffLeagueLike | null | u
   return isBestBall && bestBallSettingsHaveNoPlayoffs(settings.best_ball_settings)
 }
 
+/**
+ * Thrown by `generateNflRedraftPlayoffRuntimeBracket` for a Best Ball league with no playoffs. Its season ends on
+ * the regular season's last sealed week and its leader is crowned (`finalizeRotoSeason`); any bracket would be a
+ * phantom. The bracket settings clamp 0 playoff teams up to 2, so without this refusal the regular-season-end
+ * transition seeded a two-team final, marked every other team eliminated and moved the season to `playoffs`,
+ * where the roller never advances it. Lives here, beside the rule, so callers can read it without importing the
+ * playoff runtime.
+ */
+export const BEST_BALL_NO_PLAYOFFS = 'best_ball_no_playoffs'
+
 /** How the champion of a no-playoff Best Ball season is decided. */
 export function noPlayoffChampionRule(settings: unknown): 'points_leader' | 'record_leader' {
   const bb = record(record(settings)?.best_ball_settings)

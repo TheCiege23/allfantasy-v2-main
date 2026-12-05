@@ -67,7 +67,7 @@ export async function finalizeSeasonAndEnterOffseason(input: {
   actorUserId: string
   tiebreakerRosterId?: string
 }): Promise<FinalizeSeasonResult> {
-  const leagueScoring=await prisma.league.findUnique({where:{id:input.leagueId},select:{settings:true,leagueType:true,isDynasty:true,sport:true}})
+  const leagueScoring=await prisma.league.findUnique({where:{id:input.leagueId},select:{settings:true,leagueType:true,bestBallMode:true,isDynasty:true,sport:true}})
   // A best ball league with no playoffs ends like roto: its regular-season leader is the champion.
   const isRoto=(leagueScoring?.settings as Record<string,unknown> | null)?.scoring_mode === 'roto' || isBestBallNoPlayoffLeague(leagueScoring)
   const result = isRoto ? await finalizeRotoSeason(input.seasonId,input.actorUserId,input.tiebreakerRosterId) : await finalizeNflRedraftPlayoffRuntimeSeason({

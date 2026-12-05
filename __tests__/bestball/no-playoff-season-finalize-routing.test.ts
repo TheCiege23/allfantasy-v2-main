@@ -86,3 +86,18 @@ it('[control] a best ball league with playoffs still goes to its bracket', async
   expect(finalizeNflRedraftPlayoffRuntimeSeason).toHaveBeenCalled()
   expect(finalizeRotoSeason).not.toHaveBeenCalled()
 })
+
+it('reads bestBallMode, the flag the week roller decides by, so the two cannot disagree about a league', async () => {
+  findUniqueLeague.mockResolvedValue(noPlayoffBestBall)
+  finalizeRotoSeason.mockResolvedValueOnce({ ok: false, code: 'FINAL_ROUND_INCOMPLETE', message: 'not yet', events: [] })
+  await POST(request({ seasonId: 'bb-season' }))
+  expect(findUniqueLeague.mock.calls[0][0].select).toMatchObject({ bestBallMode: true, leagueType: true, settings: true })
+})
+
+it('a league marked best ball only by bestBallMode is still finalized by its season leader', async () => {
+  findUniqueLeague.mockResolvedValue({ leagueType: 'redraft', bestBallMode: true, isDynasty: false, settings: { best_ball_settings: { playoffFormat: 'none', playoffTeams: 0 } } })
+  finalizeRotoSeason.mockResolvedValueOnce({ ok: false, code: 'FINAL_ROUND_INCOMPLETE', message: 'not yet', events: [] })
+  await POST(request({ seasonId: 'bb-season' }))
+  expect(finalizeRotoSeason).toHaveBeenCalledWith('bb-season', 'commish-1', undefined)
+  expect(finalizeNflRedraftPlayoffRuntimeSeason).not.toHaveBeenCalled()
+})

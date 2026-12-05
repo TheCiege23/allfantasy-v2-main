@@ -9,6 +9,7 @@ import { resolveNflRedraftRosterRuntime } from '@/lib/roster-runtime/resolveNflR
 import { updateStandings } from '@/lib/redraft/standingsEngine'
 import { readMedianGameInPlayoffs } from '@/lib/redraft/medianGame'
 import { generateNflRedraftPlayoffRuntimeBracket } from '@/lib/playoff-runtime'
+import { BEST_BALL_NO_PLAYOFFS } from '@/lib/bestball/noPlayoffSeason'
 import {
   buildCanonicalScheduleRuntimeState,
   buildScheduleGeneratedEvents,
@@ -646,10 +647,13 @@ export async function advanceNflRedraftScheduleWeek(input: {
         actorUserId: input.actorUserId,
       })
     } catch (error) {
-      console.error('[schedule-runtime] auto playoff bracket generation failed', {
-        seasonId: input.seasonId,
-        error,
-      })
+      // A Best Ball league with no playoffs is refused by design: the roller crowns its leader instead.
+      if (!(error instanceof Error && error.message === BEST_BALL_NO_PLAYOFFS)) {
+        console.error('[schedule-runtime] auto playoff bracket generation failed', {
+          seasonId: input.seasonId,
+          error,
+        })
+      }
     }
   }
 

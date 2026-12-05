@@ -16,13 +16,16 @@ const m = vi.hoisted(() => ({
   seasonUpdate: vi.fn(),
   transition: vi.fn(),
   emit: vi.fn(),
+  matchups: vi.fn(),
+  teamWeekResults: vi.fn(),
 }))
 
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     redraftSeason: { findUnique: (...a: unknown[]) => m.season(...a) },
     roster: { findMany: vi.fn().mockResolvedValue([{ id: 'g1' }, { id: 'g2' }, { id: 'g3' }]) },
-    teamWeekResult: { findMany: vi.fn().mockResolvedValue([{ rosterId: 'g1' }, { rosterId: 'g2' }, { rosterId: 'g3' }]) },
+    teamWeekResult: { findMany: (...a: unknown[]) => m.teamWeekResults(...a) },
+    redraftMatchup: { findMany: (...a: unknown[]) => m.matchups(...a) },
     redraftRoster: { findMany: (...a: unknown[]) => m.rosters(...a) },
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
       fn({
@@ -68,9 +71,21 @@ function seasonRow(id: string, league: unknown) {
   return { id, leagueId: 'L', season: 2026, totalWeeks: 17, status: 'active', league }
 }
 
+const ALL_ROTO_ROWS = [{ rosterId: 'g1' }, { rosterId: 'g2' }, { rosterId: 'g3' }]
+/** The last week as the native engine leaves it: every real matchup final. */
+const SEALED_WEEK = [
+  { status: 'final', awayRosterId: 'r2' },
+  { status: 'final', awayRosterId: 'r4' },
+]
+
 beforeEach(() => {
   vi.clearAllMocks()
   m.rosters.mockImplementation(rostersInRequestedOrder)
+  // Production: the native engine never writes teamWeekResult for best ball (only roto scoring does), and a
+  // finished best ball season's last week is sealed. This mock used to hand every roster a teamWeekResult row,
+  // which is why it could not see that no-playoff best ball never finalized.
+  m.teamWeekResults.mockResolvedValue([])
+  m.matchups.mockResolvedValue(SEALED_WEEK)
 })
 
 describe('no-playoff best ball: champion', () => {
@@ -100,9 +115,56 @@ describe('no-playoff best ball: champion', () => {
 
   it('[control] roto still finalizes as roto, under its own key', async () => {
     m.season.mockResolvedValue(seasonRow('s4', { leagueType: 'redraft', bestBallMode: false, settings: { scoring_mode: 'roto' } }))
+    m.teamWeekResults.mockResolvedValue(ALL_ROTO_ROWS)
     const result = await finalizeRotoSeason('s4', 'system')
     expect(result.ok && result.championRosterId).toBe('points-king')
     expect(m.leagueUpdate.mock.calls[0][0].data.settings.roto_season_results['2026'].championRosterId).toBe('points-king')
+  })
+})
+
+describe('no-playoff best ball: when the season is over', () => {
+  const seasonLong = () => seasonRow('s5', bestBallLeague({ playoffFormat: 'none', playoffTeams: 0, matchupFormat: 'cumulative', cumulativeScoring: true }))
+
+  it('🛑 finalizes on a sealed last week, with no teamWeekResult rows at all (the production state)', async () => {
+    m.season.mockResolvedValue(seasonLong())
+    const result = await finalizeRotoSeason('s5', 'system')
+    expect(result.ok && result.championRosterId).toBe('points-king')
+    expect(m.teamWeekResults).not.toHaveBeenCalled()
+  })
+
+  it('reads the last week of the season, by season id', async () => {
+    m.season.mockResolvedValue(seasonLong())
+    await finalizeRotoSeason('s5', 'system')
+    expect(m.matchups).toHaveBeenCalledWith({ where: { seasonId: 's5', week: 17 }, select: { status: true, awayRosterId: true } })
+  })
+
+  it('a last week with a matchup still live is not over: nothing is written', async () => {
+    m.season.mockResolvedValue(seasonLong())
+    m.matchups.mockResolvedValue([{ status: 'final', awayRosterId: 'r2' }, { status: 'active', awayRosterId: 'r4' }])
+    const result = await finalizeRotoSeason('s5', 'system')
+    expect(result).toMatchObject({ ok: false, code: 'FINAL_ROUND_INCOMPLETE', message: 'The last week of the season is not final yet.' })
+    expect(m.leagueUpdate).not.toHaveBeenCalled()
+    expect(m.seasonUpdate).not.toHaveBeenCalled()
+  })
+
+  it('a bye never goes final and does not hold the season open', async () => {
+    m.season.mockResolvedValue(seasonLong())
+    m.matchups.mockResolvedValue([...SEALED_WEEK, { status: 'scheduled', awayRosterId: null }])
+    expect((await finalizeRotoSeason('s5', 'system')).ok).toBe(true)
+  })
+
+  it('a last week with no matchups falls back to the per-team rows, so it cannot finish early', async () => {
+    m.season.mockResolvedValue(seasonLong())
+    m.matchups.mockResolvedValue([])
+    expect(await finalizeRotoSeason('s5', 'system')).toMatchObject({ ok: false, code: 'FINAL_ROUND_INCOMPLETE' })
+    m.teamWeekResults.mockResolvedValue(ALL_ROTO_ROWS)
+    expect((await finalizeRotoSeason('s5', 'system')).ok).toBe(true)
+  })
+
+  it('[control] roto never reads matchups and still needs a final row for every team', async () => {
+    m.season.mockResolvedValue(seasonRow('s6', { leagueType: 'redraft', bestBallMode: false, settings: { scoring_mode: 'roto' } }))
+    expect(await finalizeRotoSeason('s6', 'system')).toMatchObject({ ok: false, code: 'FINAL_ROUND_INCOMPLETE', message: 'The final rotisserie period is not fully scored.' })
+    expect(m.matchups).not.toHaveBeenCalled()
   })
 })
 
