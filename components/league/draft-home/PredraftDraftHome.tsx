@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
-import { CalendarClock, Check, Copy, LayoutGrid, Mail, MessageSquare, Plus, Settings2, Share2, Timer, Trophy, UserRound, Users, X } from 'lucide-react'
+import { CalendarClock, Check, Copy, LayoutGrid, Mail, MessageSquare, Settings2, Share2, Timer, Trophy, UserRound, X } from 'lucide-react'
 import { copyInviteText } from '@/components/league/invite/LeagueInviteShare'
 import { inviteShareMessage, smsInviteHref, whatsAppInviteHref } from '@/lib/league/league-invite-link'
 import { LeagueInviteCard } from '@/components/invite/LeagueInviteCard'
@@ -17,20 +17,9 @@ import { fitPlayoffFormatToLeague, readPlayoffFormat } from '@/lib/league/native
 import { FineTuneDoor } from '@/components/league-settings/fine-tune/FineTuneDoor'
 
 /**
- * THE pre-draft Draft tab, for every league that drafts on AllFantasy: every sport, team count and
- * draft type. Owner, 2026-11-28: "simple like Sleeper's screen… every change we make to this league
- * type should be a universal change". It replaced two screens: a "Draft setup is ready" card with
- * four stat boxes and four buttons, and a post-create popup holding a QR code, a link field, four
- * share buttons and a Clubhouse ad. The invite lives HERE now, at the top, and nowhere else on
- * arrival — so a new league opens on one calm screen instead of a modal over a busy one.
- *
- * Five blocks, top to bottom, each one line of purpose:
- *   1. Invite friends  — only while seats are open and the viewer may invite.
- *   2. Draft facts     — type, clock, rounds, teams. Edit for the commissioner.
- *   3. Draftboard      — when it is, and the way in. The mock draft is a quiet link, not a button.
- *   4. Teams           — every seat, filled or open.
- *   5. League settings — teams, scoring, roster. Edit for the commissioner.
- * Keep it that way: a sixth block is the busy screen coming back.
+ * The pre-draft Draft tab, for every league that drafts on AllFantasy: every sport, team count and draft type.
+ * Its layout follows the league page mockup the owner approved on 2026-12-05 — see the comment on
+ * `PredraftDraftHome` below for the two moments and what sits behind doors.
  */
 
 export type PredraftTeamRow = {
@@ -84,7 +73,12 @@ const card = 'rounded-2xl border border-white/[0.08] bg-white/[0.03]'
 const sectionTitle = 'text-[17px] font-bold text-white'
 const editLink = 'min-h-11 touch-manipulation px-1 text-sm font-bold text-[#ff8fb8] hover:text-[#ffb8d1]'
 
-function InviteBlock({ url, leagueName, filled, total, sport, card }: { url: string; leagueName: string; filled: number; total: number; sport: string; card: InviteLeagueCardData }) {
+/**
+ * "Share invite link" (league page mockup, owner 2026-12-05): one button that opens the AllFantasy invite sheet,
+ * where copy, text, email, QR and the device's own share box live. `primary` is the page's one main button
+ * (filling the league); on draft day, with seats still open, it steps down to a plain outline.
+ */
+function ShareInvite({ url, leagueName, sport, card, primary }: { url: string; leagueName: string; sport: string; card: InviteLeagueCardData; primary: boolean }) {
   const [canShare, setCanShare] = useState(false)
   const [copied, setCopied] = useState<'idle' | 'copied' | 'failed'>('idle')
   const timer = useRef<number | null>(null)
@@ -102,7 +96,6 @@ function InviteBlock({ url, leagueName, filled, total, sport, card }: { url: str
     timer.current = window.setTimeout(() => setCopied('idle'), 2500)
   }
   const [sheetOpen, setSheetOpen] = useState(false)
-  // The system share box, now one choice inside the AllFantasy invite sheet rather than the first thing a tap opens.
   const systemShare = async () => {
     if (!canShare) return copy()
     try {
@@ -111,49 +104,18 @@ function InviteBlock({ url, leagueName, filled, total, sport, card }: { url: str
       /* cancelled — nothing to report */
     }
   }
-  /*
-   * "Invite friends" opens the AllFantasy invite sheet (owner, 2026-12-01: "the invite shows some normal windows
-   * invite box, nothing AF specific"): the same league card a friend sees on /join, then text, email, copy, QR,
-   * and the device's own share box last.
-   */
-  const invite = () => setSheetOpen(true)
-  const display = url.replace(/^https?:\/\//, '')
 
   return (
-    <section aria-label="Invite friends" data-testid="predraft-invite">
-      <div className="flex items-baseline justify-between gap-3">
-        <h2 className={sectionTitle}>Invite friends to play</h2>
-        <p className="text-[15px] font-bold tabular-nums" data-testid="predraft-invite-count">
-          <span className="text-[#ff3d81]">{filled}</span>
-          <span className="text-white/70">/{total}</span>
-        </p>
-      </div>
-      <div className={`${card} mt-3 space-y-3 p-4`}>
-        <button
-          type="button"
-          onClick={() => void invite()}
-          className="flex min-h-12 w-full touch-manipulation items-center justify-center gap-2 rounded-full border-2 border-[#ff3d81]/70 bg-[#ff3d81]/10 text-sm font-black uppercase tracking-[0.12em] text-[#ffb8d1] transition active:scale-[0.99]"
-          data-testid="predraft-invite-button"
-        >
-          <Plus className="h-4 w-4" aria-hidden />
-          Invite friends to join
-        </button>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void copy()}
-            className="flex min-h-11 min-w-0 flex-1 touch-manipulation items-center gap-2 rounded-full border border-dashed border-white/25 px-4 text-left"
-            aria-label="Copy invite link"
-            data-testid="predraft-invite-copy"
-          >
-            <span className="min-w-0 flex-1 truncate font-mono text-[13px] text-white/80">{display}</span>
-            {copied === 'copied' ? <Check className="h-4 w-4 shrink-0 text-emerald-300" aria-hidden /> : <Copy className="h-4 w-4 shrink-0 text-white/60" aria-hidden />}
-          </button>
-        </div>
-        <p aria-live="polite" className="min-h-0 text-xs text-white/55 empty:hidden" data-testid="predraft-invite-status">
-          {copied === 'copied' ? 'Invite link copied.' : copied === 'failed' ? 'Couldn’t copy. Press and hold the link to copy it.' : ''}
-        </p>
-      </div>
+    <div data-testid="predraft-invite">
+      <button
+        type="button"
+        onClick={() => setSheetOpen(true)}
+        className={primary ? mainButton : ghostButton}
+        data-testid="predraft-invite-button"
+      >
+        <Share2 className="h-5 w-5" aria-hidden />
+        Share invite link
+      </button>
       {sheetOpen ? (
         <InviteSheet
           url={url}
@@ -167,7 +129,7 @@ function InviteBlock({ url, leagueName, filled, total, sport, card }: { url: str
           onClose={() => setSheetOpen(false)}
         />
       ) : null}
-    </section>
+    </div>
   )
 }
 
@@ -405,20 +367,108 @@ function useDraftHomeSettings(leagueId: string, teamCount: number): DraftHomeSet
   return out
 }
 
+/** The page's one main button: white on #d6105a is 5.2:1 in both modes; `!` beats `.nl-workspace a { color: inherit }`. */
+const mainButton =
+  'flex min-h-[52px] w-full touch-manipulation items-center justify-center gap-2 rounded-2xl bg-[#d6105a] text-[17px] font-bold !text-[#ffffff] transition hover:bg-[#e11d74] active:scale-[0.99]'
+const ghostButton =
+  'flex min-h-12 w-full touch-manipulation items-center justify-center gap-2 rounded-2xl border border-white/20 text-[15px] font-semibold text-white/90 transition hover:border-white/40'
+
+/** "2h 14m", "3 days" — how long until the draft; null once it has started or with no time set. */
+export function startsIn(iso: string | null, now: number = Date.now()): string | null {
+  if (!iso) return null
+  const at = new Date(iso).getTime()
+  if (!Number.isFinite(at) || at <= now) return null
+  const mins = Math.round((at - now) / 60_000)
+  if (mins < 60) return `${Math.max(1, mins)}m`
+  const hours = Math.floor(mins / 60)
+  if (hours < 48) return `${hours}h ${mins % 60}m`
+  return `${Math.round(hours / 24)} days`
+}
+
+/** "90 sec a pick", "2 min a pick", "no pick clock" — the clock as it reads inside a sentence. */
+function clockPhrase(seconds: number | null): string {
+  if (seconds == null) return 'clock not set'
+  if (seconds <= 0) return 'no pick clock'
+  return timerLabel(seconds).replace(' per pick', ' a pick')
+}
+
+/**
+ * Which doors this commissioner opened, per league, in this browser (simplify rule 4: more is opt-in, and it stays
+ * open next time). A door opened by code is never saved — only a tap goes through `toggle`.
+ */
+function useDoorMemory(key: string) {
+  const [open, setOpen] = useState<Set<string>>(() => new Set())
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(key) ?? '[]') as unknown
+      setOpen(new Set(Array.isArray(saved) ? saved.filter((v): v is string => typeof v === 'string') : []))
+    } catch {
+      setOpen(new Set())
+    }
+  }, [key])
+  const toggle = (id: string, isOpen: boolean) =>
+    setOpen((prev) => {
+      if (prev.has(id) === isOpen) return prev
+      const next = new Set(prev)
+      if (isOpen) next.add(id)
+      else next.delete(id)
+      try {
+        window.localStorage.setItem(key, JSON.stringify([...next]))
+      } catch {
+        /* private mode — the door still works, it just isn't remembered */
+      }
+      return next
+    })
+  return [open, toggle] as const
+}
+
+function Door({ id, title, open, onToggle, children }: { id: string; title: string; open: boolean; onToggle: (id: string, open: boolean) => void; children: React.ReactNode }) {
+  return (
+    <details
+      open={open}
+      onToggle={(e) => {
+        const now = (e.currentTarget as HTMLDetailsElement).open
+        if (now !== open) onToggle(id, now)
+      }}
+      className="af-predraft-door border-t border-white/[0.08]"
+      data-testid={`predraft-door-${id}`}
+    >
+      <summary className="flex min-h-[52px] cursor-pointer list-none items-center justify-between gap-3 text-[15px] font-semibold text-white/90 [&::-webkit-details-marker]:hidden">
+        <span className="min-w-0">{title}</span>
+        <span aria-hidden className="text-lg text-white/50">{open ? '−' : '+'}</span>
+      </summary>
+      <div className="space-y-4 pb-5">{children}</div>
+    </details>
+  )
+}
+
+/**
+ * THE pre-draft Draft tab, built from the league page mockup the owner approved on 2026-12-05
+ * (artifact "Phase 4: League page mockup", boards 1 and 2). One job for each moment, said in the headline:
+ *
+ *   Fill your league — seats are open and no draft time is set. One main button: Share invite link.
+ *   Draft day        — every seat is filled, or a draft time is set. One main button: Enter draft room.
+ *
+ * "Enter draft room" does not show while the league is filling with no time set (owner, 2026-12-05, question 3).
+ * The team count is said once ("1 of 12 joined"); the seats, the draft, the league settings and fine-tuning sit
+ * behind doors that stay open for the person who opened them.
+ */
 export function PredraftDraftHome(props: PredraftDraftHomeProps) {
   const { leagueId, leagueName, sport, teamCount, teams, isCommissioner, onOpenSettings } = props
   const filled = teams.filter((t) => t.filled).length
   const openSeats = Math.max(0, teamCount - filled)
-  // The inviter's referral code rides on the link, so a friend who signs up through it is credited
-  // (as the league home's invite panel already did). Unchanged for a manager with no code.
+  // The inviter's referral code rides on the link, so a friend who signs up through it is credited.
   const inviteUrl = withReferralCode(props.inviteUrl, referralCodeOf(useMyReferralLink(Boolean(props.inviteUrl))))
   const date = draftDateLabel(props.draftDateIso)
   const mockHref = `/mock-draft?leagueId=${encodeURIComponent(leagueId)}&sport=${encodeURIComponent(String(sport).toLowerCase())}`
+  const canInvite = Boolean(props.inviteUrl) && openSeats > 0
+  const draftDay = openSeats === 0 || Boolean(date)
+  const countdown = startsIn(props.draftDateIso)
+  const [doors, toggleDoor] = useDoorMemory(`af-predraft-doors:${leagueId}`)
 
   // Roster positions come from the commissioner route; a member who cannot read it just doesn't see the row.
   const [roster, setRoster] = useState<string | null>(null)
-  // Scoring opens on the commissioner's changes only (polish pass, 2026-12-02: every value open made the page
-  // roughly twice as long on a phone). "Show all" lists the rest; with no changes it is one tap to open.
+  // Scoring opens on the commissioner's changes only; "Show all" lists the rest.
   const [allScoring, setAllScoring] = useState(false)
   const leagueSettings = useDraftHomeSettings(leagueId, teamCount)
   const paidIds = usePaidTeamIds(leagueId)
@@ -434,7 +484,7 @@ export function PredraftDraftHome(props: PredraftDraftHomeProps) {
     return () => ac.abort()
   }, [leagueId])
 
-  // Seats in draft order; an empty seat still gets a row, so 1/12 reads as twelve places to fill.
+  // Seats in draft order; an empty seat still gets a row, so the list reads as N places to fill.
   const ordered = [...teams].sort((a, b) => (a.draftPosition ?? 999) - (b.draftPosition ?? 999))
   const rows: (PredraftTeamRow | null)[] = ordered.slice(0, Math.max(teamCount, ordered.length))
   while (rows.length < teamCount) rows.push(null)
@@ -443,116 +493,48 @@ export function PredraftDraftHome(props: PredraftDraftHomeProps) {
     { icon: LayoutGrid, label: props.draftTypeLabel },
     { icon: Timer, label: timerLabel(props.timerSeconds) },
     { icon: CalendarClock, label: `${props.rounds} rounds` },
-    { icon: Users, label: `${teamCount} teams` },
   ]
+  const draftSummary = `Draft: ${[props.draftTypeLabel ? props.draftTypeLabel.toLowerCase() : null, `${props.rounds} rounds`, clockPhrase(props.timerSeconds)].filter(Boolean).join(', ')}`
+  const sportLine = String(sport).toUpperCase()
+  const joined = `${filled} of ${teamCount} joined`
 
-  return (
-    /*
-     * Phone, tablet and PC each get a layout that fills the screen (owner, 2026-11-28: "on PC … it looks like its a
-     * phone version … there should be a phone, PC and tablet version that stretches to meet the screen size"). Phone:
-     * one column. Tablet (md): one wider column, facts on one row, teams in two columns. PC (lg): two columns,
-     * draft and teams beside the league and scoring settings, up to a comfortable reading width.
-     */
-    <div className="af-predraft mx-auto w-full max-w-2xl pb-8 md:max-w-4xl lg:grid lg:max-w-[1400px] lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-start lg:gap-8 xl:gap-10" data-testid="predraft-draft-home">
-      <div className="min-w-0 space-y-7" data-testid="predraft-col-draft">
-      {props.inviteUrl && openSeats > 0 ? (
-        <InviteBlock
-          url={inviteUrl}
-          leagueName={leagueName}
-          filled={filled}
-          total={teamCount}
-          sport={sport}
-          // The card a friend sees on /join, built from what this tab already knows.
-          card={{
-            format: props.scoringLabel ?? '',
-            teamCount,
-            teamsFilled: filled,
-            commissioner: null,
-            logoUrl: null,
-            draft: { status: props.draftDateIso ? 'scheduled' : 'unscheduled', at: props.draftDateIso, type: props.draftTypeLabel || null, rounds: props.rounds || null },
-          }}
-        />
-      ) : null}
+  const share = canInvite ? (
+    <ShareInvite
+      url={inviteUrl}
+      leagueName={leagueName}
+      sport={sport}
+      primary={!draftDay}
+      // The card a friend sees on /join, built from what this tab already knows.
+      card={{
+        format: props.scoringLabel ?? '',
+        teamCount,
+        teamsFilled: filled,
+        commissioner: null,
+        logoUrl: null,
+        draft: { status: props.draftDateIso ? 'scheduled' : 'unscheduled', at: props.draftDateIso, type: props.draftTypeLabel || null, rounds: props.rounds || null },
+      }}
+    />
+  ) : null
 
-      {/* The door to customizing (owner, 2026-12-03, artifacts/simplify-phase2): a new league starts on defaults. */}
-      {isCommissioner && props.onFineTune ? <FineTuneDoor onOpen={props.onFineTune} /> : null}
+  const pickTime =
+    isCommissioner && !date ? (
+      <p className="text-center text-[13px] text-white/60">
+        Next:{' '}
+        <button type="button" onClick={() => onOpenSettings('draft')} className="inline-flex min-h-11 touch-manipulation items-center font-semibold text-[#ff8fb8] hover:text-[#ffb8d1]" data-testid="predraft-set-draft-time">
+          pick a draft time
+        </button>
+        . We&rsquo;ll remind everyone.
+      </p>
+    ) : null
 
-      {/*
-        Two columns, four once the COLUMN is wide enough (`.af-predraft-facts` in league-workspace.css).
-        It used to switch on the screen width (md:grid-cols-4), and on an iPad in portrait the page
-        column is ~470px beside the nav, so "90 sec per pick", "15 rounds" and "12 teams" were cut to
-        "90 sec…", "15 rou…", "12 tea…" (2026-12-04 device pass, 744 and 820px).
-      */}
-      <section aria-label="Draft" data-testid="predraft-draft-facts" className="af-predraft-facts">
-        <div className={`${card} grid grid-cols-2 gap-x-3 gap-y-4 p-4`}>
-          {facts.map(({ icon: Icon, label }) => (
-            <div key={label} className="flex min-w-0 items-center gap-2.5">
-              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/[0.08] text-white/80">
-                <Icon className="h-4 w-4" aria-hidden />
-              </span>
-              <span className="truncate text-[15px] text-white/90">{label}</span>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section aria-label="Draftboard" data-testid="predraft-draftboard">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2 className={sectionTitle}>Draftboard</h2>
-            <p className="mt-0.5 text-sm text-white/55">{date ? `Drafts ${date}` : 'Draft time has not been set'}</p>
-          </div>
-          {isCommissioner ? (
-            <button type="button" onClick={() => onOpenSettings('draft')} className={editLink} data-testid="predraft-open-draft-settings">
-              Edit
-            </button>
-          ) : null}
-        </div>
-        <div className="mt-3 space-y-2">
-          {!date && isCommissioner ? (
-            <button
-              type="button"
-              onClick={() => onOpenSettings('draft')}
-              className="flex min-h-14 w-full touch-manipulation items-center justify-center gap-2 rounded-2xl border border-white/20 text-sm font-black uppercase tracking-[0.1em] text-white"
-              data-testid="predraft-set-draft-time"
-            >
-              <CalendarClock className="h-4 w-4" aria-hidden />
-              Set draft time
-            </button>
-          ) : null}
-          {/*
-            White on #d6105a is 5.2:1 in both modes. On the old #ff3d81 it was 3.4:1 at best, and
-            `.nl-workspace a { color: inherit }` outranks a plain text utility, so the label was really
-            the page's text colour — near-white in dark, navy in light. `!` keeps it white.
-          */}
-          <Link
-            href={`/league/${leagueId}/draft`}
-            className="flex min-h-14 w-full touch-manipulation items-center justify-center rounded-2xl bg-[#d6105a] text-sm font-black uppercase tracking-[0.1em] !text-[#ffffff] transition active:scale-[0.99]"
-            data-testid="predraft-open-draft-room"
-          >
-            Enter draft room
-          </Link>
-          <Link href={mockHref} className="flex min-h-11 touch-manipulation items-center justify-center text-center text-sm font-semibold text-white/60 hover:text-white" data-testid="predraft-start-mock-draft">
-            Practice with a mock draft
-          </Link>
-        </div>
-        <DraftReminderText leagueId={leagueId} />
-        {props.extra}
-      </section>
-
+  const seatsDoor = (
+    <Door key="seats" id="seats" title={`See the ${teamCount} seats`} open={doors.has('seats')} onToggle={toggleDoor}>
       <section aria-label="Teams" data-testid="predraft-teams">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2 className={sectionTitle}>Teams</h2>
-            <p className="mt-0.5 text-sm text-white/55">
-              {openSeats > 0 ? `Invite ${openSeats} more ${openSeats === 1 ? 'friend' : 'friends'}` : 'Every seat is filled'}
-            </p>
-          </div>
-        </div>
-        <ol className={`${card} mt-3 divide-y divide-white/[0.06] overflow-hidden md:grid md:grid-cols-2 md:divide-y-0 md:[&>li]:border-t md:[&>li]:border-white/[0.06] md:[&>li:nth-child(-n+2)]:border-t-0 lg:block lg:divide-y lg:[&>li]:border-t-0`}>
+        <p className="text-sm text-white/60">{openSeats > 0 ? `Invite ${openSeats} more ${openSeats === 1 ? 'friend' : 'friends'}` : 'Every seat is filled'}</p>
+        <ol className={`${card} mt-3 divide-y divide-white/[0.06] overflow-hidden`}>
           {rows.map((team, i) => (
             <li key={team?.id ?? `open-${i}`} className="flex min-h-14 items-center gap-3 px-4 py-2" data-testid={team?.filled ? 'predraft-team-filled' : 'predraft-team-open'}>
-              <span className="w-5 shrink-0 text-center text-sm font-bold tabular-nums text-white/45">{i + 1}</span>
+              <span className="w-5 shrink-0 text-center text-sm font-bold tabular-nums text-white/55">{i + 1}</span>
               <span className="relative inline-flex shrink-0">
                 {team?.filled && team.avatarUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
@@ -567,39 +549,48 @@ export function PredraftDraftHome(props: PredraftDraftHomeProps) {
                 ) : null}
               </span>
               <div className="min-w-0 flex-1">
-                <p className={`truncate text-[15px] font-semibold ${team?.filled ? 'text-white' : 'text-white/45'}`}>
-                  {team?.filled ? team.teamName || team.ownerName : 'Open seat'}
-                </p>
-                {team?.filled && team.ownerName && team.ownerName !== team.teamName ? (
-                  <p className="truncate text-xs text-white/50">{team.ownerName}</p>
-                ) : null}
+                <p className={`truncate text-[15px] font-semibold ${team?.filled ? 'text-white' : 'text-white/55'}`}>{team?.filled ? team.teamName || team.ownerName : 'Open seat'}</p>
+                {team?.filled && team.ownerName && team.ownerName !== team.teamName ? <p className="truncate text-xs text-white/55">{team.ownerName}</p> : null}
               </div>
             </li>
           ))}
         </ol>
       </section>
+    </Door>
+  )
 
-      </div>
-      <div className="mt-7 min-w-0 space-y-7 lg:sticky lg:top-4 lg:mt-0" data-testid="predraft-col-settings">
-      <section aria-label="League settings" data-testid="predraft-league-settings">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className={sectionTitle}>League settings</h2>
-          {isCommissioner ? (
-            <button type="button" onClick={() => onOpenSettings(null)} className={editLink} data-testid="predraft-open-league-settings">
-              Edit
-            </button>
-          ) : null}
+  const draftDoor = (
+    <Door key="draft" id="draft" title={draftSummary} open={doors.has('draft')} onToggle={toggleDoor}>
+      <section aria-label="Draft" data-testid="predraft-draft-facts" className="af-predraft-facts">
+        <div className={`${card} grid grid-cols-2 gap-x-3 gap-y-4 p-4`}>
+          {facts.map(({ icon: Icon, label }) => (
+            <div key={label} className="flex min-w-0 items-center gap-2.5">
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/[0.08] text-white/80">
+                <Icon className="h-4 w-4" aria-hidden />
+              </span>
+              <span className="truncate text-[15px] text-white/90">{label}</span>
+            </div>
+          ))}
         </div>
-        <dl className={`${card} mt-3 space-y-4 p-4`}>
-          <div>
-            <dt className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-white/45">
-              <Users className="h-3.5 w-3.5" aria-hidden /> Teams
-            </dt>
-            <dd className="mt-1 text-[15px] text-white">{teamCount}</dd>
-          </div>
+      </section>
+      <p className="text-sm text-white/60" data-testid="predraft-draft-when">{date ? `Drafts ${date}` : 'Draft time has not been set'}</p>
+      {isCommissioner ? (
+        <button type="button" onClick={() => onOpenSettings('draft')} className={editLink} data-testid="predraft-open-draft-settings">
+          {date ? 'Change the draft' : 'Set a draft time or change the draft'}
+        </button>
+      ) : null}
+      <DraftReminderText leagueId={leagueId} />
+      {props.extra}
+    </Door>
+  )
+
+  const settingsDoor = (
+    <Door key="settings" id="settings" title="League settings and scoring" open={doors.has('settings')} onToggle={toggleDoor}>
+      <section aria-label="League settings" data-testid="predraft-league-settings">
+        <dl className={`${card} space-y-4 p-4`}>
           {props.scoringLabel ? (
             <div>
-              <dt className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-white/45">
+              <dt className="flex items-center gap-1.5 text-[12px] font-bold uppercase tracking-[0.12em] text-white/55">
                 <Trophy className="h-3.5 w-3.5" aria-hidden /> Scoring
               </dt>
               <dd className="mt-1 text-[15px] text-white">{props.scoringLabel}</dd>
@@ -607,7 +598,7 @@ export function PredraftDraftHome(props: PredraftDraftHomeProps) {
           ) : null}
           {roster ? (
             <div>
-              <dt className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-white/45">
+              <dt className="flex items-center gap-1.5 text-[12px] font-bold uppercase tracking-[0.12em] text-white/55">
                 <Settings2 className="h-3.5 w-3.5" aria-hidden /> Roster
               </dt>
               <dd className="mt-1 text-[15px] leading-relaxed text-white" data-testid="predraft-roster">{roster}</dd>
@@ -620,63 +611,118 @@ export function PredraftDraftHome(props: PredraftDraftHomeProps) {
             </div>
           ))}
         </dl>
+        {isCommissioner ? (
+          <button type="button" onClick={() => onOpenSettings(null)} className={editLink} data-testid="predraft-open-league-settings">
+            Edit league settings
+          </button>
+        ) : null}
       </section>
 
       {leagueSettings?.scoring.length ? (
         <section aria-label="Scoring settings" data-testid="predraft-scoring">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h2 className={sectionTitle}>Scoring settings</h2>
-              <p className="mt-0.5 text-sm text-white/55">
-                {leagueSettings.changed.size ? 'Highlighted values were changed by the commissioner.' : 'Standard scoring for this league type.'}
-              </p>
-            </div>
-            {isCommissioner ? (
-              <button type="button" onClick={() => onOpenSettings('scoring')} className={editLink} data-testid="predraft-open-scoring">
-                Edit
-              </button>
-            ) : null}
-          </div>
-          <div className="mt-3 grid gap-3 md:grid-cols-2 lg:grid-cols-1 min-[1700px]:grid-cols-2 [&>*]:self-start">
+          <p className="text-sm text-white/60">{leagueSettings.changed.size ? 'Highlighted values were changed by the commissioner.' : 'Standard scoring for this league type.'}</p>
+          <div className="mt-3 grid gap-3 md:grid-cols-2 [&>*]:self-start">
             {leagueSettings.scoring
               .map((cat) => ({ ...cat, rows: allScoring ? cat.rows : cat.rows.filter((row) => leagueSettings.changed.has(row.key)) }))
               .filter((cat) => cat.rows.length)
               .map((cat) => (
-              <div key={cat.key} className={`${card} overflow-hidden`}>
-                <h3 className="border-b border-white/[0.06] bg-white/[0.03] px-4 py-2 text-[11px] font-bold uppercase tracking-[0.14em] text-white/60">{cat.label}</h3>
-                <dl className="divide-y divide-white/[0.06]">
-                  {cat.rows.map((row) => {
-                    const custom = leagueSettings.changed.has(row.key)
-                    return (
-                      <div key={row.key} className="flex items-baseline justify-between gap-3 px-4 py-2.5" data-testid={`predraft-score-${row.key}`} data-custom={custom || undefined}>
-                        <dt className={`text-[14px] ${custom ? 'font-semibold text-[#ff8fb8]' : 'text-white/80'}`}>{row.label}</dt>
-                        <dd className="text-right">
-                          <span className={`text-[14px] font-semibold ${custom ? 'text-[#ff8fb8]' : (row.points ?? 0) < 0 ? 'text-rose-300' : 'text-emerald-300'}`}>{row.value}</span>
-                          {row.perUnit ? <span className="block text-[11px] text-white/45">{row.perUnit}</span> : null}
-                        </dd>
-                      </div>
-                    )
-                  })}
-                </dl>
-              </div>
-            ))}
+                <div key={cat.key} className={`${card} overflow-hidden`}>
+                  <h3 className="border-b border-white/[0.06] bg-white/[0.03] px-4 py-2 text-[12px] font-bold uppercase tracking-[0.12em] text-white/60">{cat.label}</h3>
+                  <dl className="divide-y divide-white/[0.06]">
+                    {cat.rows.map((row) => {
+                      const custom = leagueSettings.changed.has(row.key)
+                      return (
+                        <div key={row.key} className="flex items-baseline justify-between gap-3 px-4 py-2.5" data-testid={`predraft-score-${row.key}`} data-custom={custom || undefined}>
+                          <dt className={`text-[14px] ${custom ? 'font-semibold text-[#ff8fb8]' : 'text-white/80'}`}>{row.label}</dt>
+                          <dd className="text-right">
+                            <span className={`text-[14px] font-semibold ${custom ? 'text-[#ff8fb8]' : (row.points ?? 0) < 0 ? 'text-rose-300' : 'text-emerald-300'}`}>{row.value}</span>
+                            {row.perUnit ? <span className="block text-[12px] text-white/55">{row.perUnit}</span> : null}
+                          </dd>
+                        </div>
+                      )
+                    })}
+                  </dl>
+                </div>
+              ))}
           </div>
-          <button
-            type="button"
-            onClick={() => setAllScoring((v) => !v)}
-            aria-expanded={allScoring}
-            className="mt-3 min-h-11 rounded-xl border border-white/10 bg-white/[0.03] px-4 text-[14px] font-semibold text-white/85 hover:border-white/25"
-            data-testid="predraft-scoring-toggle"
-          >
-            {allScoring
-              ? 'Show fewer'
-              : leagueSettings.changed.size
-                ? `Show all ${leagueSettings.scoring.reduce((n, c) => n + c.rows.length, 0)} scoring values`
-                : 'Show scoring values'}
-          </button>
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setAllScoring((v) => !v)}
+              aria-expanded={allScoring}
+              className="min-h-11 rounded-xl border border-white/10 bg-white/[0.03] px-4 text-[14px] font-semibold text-white/85 hover:border-white/25"
+              data-testid="predraft-scoring-toggle"
+            >
+              {allScoring ? 'Show fewer' : leagueSettings.changed.size ? `Show all ${leagueSettings.scoring.reduce((n, c) => n + c.rows.length, 0)} scoring values` : 'Show scoring values'}
+            </button>
+            {isCommissioner ? (
+              <button type="button" onClick={() => onOpenSettings('scoring')} className={editLink} data-testid="predraft-open-scoring">
+                Edit scoring
+              </button>
+            ) : null}
+          </div>
         </section>
       ) : null}
+    </Door>
+  )
+
+  const fineTuneDoor =
+    isCommissioner && props.onFineTune ? (
+      <Door key="finetune" id="finetune" title="Fine-tune scoring and rosters" open={doors.has('finetune')} onToggle={toggleDoor}>
+        <FineTuneDoor onOpen={props.onFineTune} />
+      </Door>
+    ) : null
+
+  return (
+    <div className="af-predraft mx-auto w-full max-w-2xl space-y-6 pb-8" data-testid="predraft-draft-home" data-moment={draftDay ? 'draft-day' : 'fill'}>
+      <header className="space-y-2">
+        <p className="text-[13px] font-medium text-white/60" data-testid="predraft-eyebrow">
+          {draftDay ? `${sportLine} · ${joined}` : `${sportLine} · ${date ? `drafts ${date}` : 'draft not scheduled'}`}
+        </p>
+        <h1 className="font-[family-name:var(--font-display,inherit)] text-[32px] font-bold leading-[1.1] text-white" data-testid="predraft-headline">
+          {draftDay ? 'Draft day' : 'Fill your league'}
+        </h1>
+        <p className="text-base leading-relaxed text-white/75" data-testid="predraft-joined">
+          {draftDay
+            ? date
+              ? `${date}.`
+              : 'The draft time is not set yet.'
+            : canInvite
+              ? `${joined}. Send the link to your group chat. Anyone who opens it can join in one tap.`
+              : `${joined}. The commissioner is inviting the rest.`}
+        </p>
+      </header>
+
+      {!draftDay ? (
+        <div className="flex gap-[5px]" role="img" aria-label={`${filled} of ${teamCount} seats filled`} data-testid="predraft-seat-bar">
+          {rows.map((team, i) => (
+            <span key={team?.id ?? `bar-${i}`} className={`h-2 flex-1 rounded ${team?.filled ? 'bg-[#e11d74]' : 'bg-[color:var(--border-strong,rgba(255,255,255,0.14))]'}`} />
+          ))}
+        </div>
+      ) : countdown ? (
+        <div className={`${card} flex items-center justify-between px-5 py-4`} data-testid="predraft-countdown">
+          <div>
+            <p className="text-[13px] font-medium text-white/60">Starts in</p>
+            <p className="text-[28px] font-bold leading-tight text-white">{countdown}</p>
+          </div>
+        </div>
+      ) : null}
+
+      <div className="space-y-3">
+        {draftDay ? (
+          <Link href={`/league/${leagueId}/draft`} className={mainButton} data-testid="predraft-open-draft-room">
+            Enter draft room
+          </Link>
+        ) : null}
+        {share}
+        {pickTime}
       </div>
+
+      <div className="border-b border-white/[0.08]">{draftDay ? [draftDoor, seatsDoor, settingsDoor, fineTuneDoor] : [seatsDoor, draftDoor, fineTuneDoor, settingsDoor]}</div>
+
+      <Link href={mockHref} className="mx-auto flex min-h-11 w-fit touch-manipulation items-center justify-center text-center text-[15px] font-semibold text-[#ff8fb8] hover:text-[#ffb8d1]" data-testid="predraft-start-mock-draft">
+        Practice with a mock draft
+      </Link>
     </div>
   )
 }
