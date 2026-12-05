@@ -49,7 +49,9 @@ for (const job of jobs) {
       counts[row.outcome] = (counts[row.outcome] ?? 0) + 1
       return counts
     }, {})
-    console.log(JSON.stringify({ job, applied: result.applied, outcomes, experience: result.experience ?? null,
+    // A run that found another sync holding the lock writes nothing on purpose; say so
+    // rather than letting it read as "0 games published".
+    console.log(JSON.stringify({ job, applied: result.applied, ...(result.skipped ? { skipped: result.skipped } : {}), outcomes, experience: result.experience ?? null,
       ...(job.sport === "nba_cup" ? { gamesPublished: result.gamesPublished ?? 0, poolsUpdated: result.poolsUpdated ?? 0, providerFailures: (result.failures ?? []).length } : {}),
     }))
     if ((result.rows ?? []).some((row) => /^(team-mismatch|start-time-mismatch|not-cfp-postseason|not-cfp-event|wrong-cup-season|not-nba-cup-event|invalid-final-score|not-in-seeded-field)$/.test(row.outcome))) {
