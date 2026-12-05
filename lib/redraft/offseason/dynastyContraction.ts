@@ -32,6 +32,7 @@ import { CURRENT_TEAMS } from '@/lib/leagues/leagueTeamLifecycle'
 import { divisionsAfterTeamCountChange } from './teamCountDivisions'
 import { MIN_DYNASTY_TEAMS } from '@/lib/league/teamCountLimits'
 import { releaseLeagueSeat } from '@/lib/league/leagueSeats'
+import { isSeasonTotalBestBallLeague } from '@/lib/bestball/seasonTotalLeague'
 import { isOrphanPlatformUserId } from '@/lib/orphan-ai-manager/orphanRosterResolver'
 import { dynastyTeamCountWindow, rebuildSeasonSchedule } from './dynastyExpansion'
 import { recreateRookieDraft, undoRookieDraft } from './redoRookieDraft'
@@ -104,7 +105,7 @@ export async function contractDynastyLeague(input: {
   const { remaining, size } = await prisma.$transaction(async (tx) => {
     const league = await tx.league.findUniqueOrThrow({
       where: { id: leagueId },
-      select: { id: true, platform: true, leagueType: true, isDynasty: true, leagueSize: true, settings: true },
+      select: { id: true, platform: true, leagueType: true, bestBallMode: true, isDynasty: true, leagueSize: true, settings: true },
     })
     const window = await dynastyTeamCountWindow(league, tx)
     if (!window.ok) throw new DynastyContractionError('OUT_OF_WINDOW', window.reason)
@@ -149,7 +150,8 @@ export async function contractDynastyLeague(input: {
       })
       const order = rookieOrderFromStandings(
         standings.map((s) => ({ ...s, pointsFor: Number(s.pointsFor ?? 0) })),
-        { method: 'reverse_standings', ...(await championAndRunnerUp(lastSeason.id)) },
+        // A season-total best ball league's order reads points (lib/rookie-order/automaticRookieOrder.ts).
+        { method: isSeasonTotalBestBallLeague(league) ? 'reverse_points' : 'reverse_standings', ...(await championAndRunnerUp(lastSeason.id)) },
       )
       const byId = new Map(standings.map((s) => [s.id, s]))
       order.forEach((seasonRosterId, i) => {

@@ -23,7 +23,8 @@ import { fitAnnouncement, money, ord, type RolloverStepState } from './rolloverW
 export type DynastyStepKey = 'season' | 'draft_order' | 'taxi' | 'contracts' | 'dues' | 'schedule' | 'start'
 
 /** Where the rookie draft's order comes from, in createNextLeagueDraft's precedence. */
-export type RookieOrderSource = 'lottery' | 'live_order' | 'max_pf' | 'standings' | 'commissioner'
+/** `points`: a season-total best ball league, seated fewest points first (automaticRookieOrder.ts). */
+export type RookieOrderSource = 'lottery' | 'live_order' | 'max_pf' | 'points' | 'standings' | 'commissioner'
 
 export type RookieDraftState = 'none' | 'open' | 'complete'
 
@@ -105,6 +106,7 @@ const ORDER_WORDS: Record<RookieOrderSource, { en: string; es: string }> = {
   lottery: { en: 'a weighted lottery', es: 'una lotería ponderada' },
   live_order: { en: 'the final standings and playoffs', es: 'la clasificación final y los playoffs' },
   max_pf: { en: 'fewest points first', es: 'menos puntos primero' },
+  points: { en: 'fewest points first', es: 'menos puntos primero' },
   standings: { en: 'worst record first', es: 'peor récord primero' },
   commissioner: { en: 'the order the commissioner set', es: 'el orden que fijó el comisionado' },
 }

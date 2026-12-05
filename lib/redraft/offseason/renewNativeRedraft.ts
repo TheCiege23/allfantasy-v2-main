@@ -8,6 +8,7 @@ import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { effectiveFaabRolloverRule, faabBalanceAfterRollover, storedFaabRolloverRule, type RenewalFamily } from '@/lib/waiver-wire/faab-rollover'
 import { buildRenewalSlotOrder, resolveRenewDraftOrderMode, worstToFirstDraftRosterIds, draftOrderMethodForRenewMode } from './renewRedraftLeague'
 import { seasonTotalNoPlayoffsAtRenewal } from '@/lib/bestball/seasonTotalRenewal'
+import { isSeasonTotalBestBallLeague } from '@/lib/bestball/seasonTotalLeague'
 
 export class RedraftRenewalError extends Error {
   constructor(message: string, public status = 409) { super(message) }
@@ -95,7 +96,7 @@ export async function renewNativeRedraft(input: Input) {
     if (input.draftOrder != null && !resolveRenewDraftOrderMode(input.draftOrder)) throw new RedraftRenewalError('Invalid draft order.', 400)
     const order = buildRenewalSlotOrder({ mode, teams: league.rosters.map((r, index) => ({ rosterId: r.id,
       displayName: league.teams.find(t => t.externalId === r.id || t.platformUserId === r.platformUserId)?.teamName ?? 'Team ' + (index + 1) })),
-      worstToFirst: mode === 'standings' || mode === 'reverse_standings' ? await worstToFirstDraftRosterIds(league.id, completed.id, league.rosters) : null,
+      worstToFirst: mode === 'standings' || mode === 'reverse_standings' ? await worstToFirstDraftRosterIds(league.id, completed.id, league.rosters, { byPoints: isSeasonTotalBestBallLeague(league) }) : null,
       manualOrder: Array.isArray(input.manualOrder) ? input.manualOrder : null })
     if (!order.ok) throw new RedraftRenewalError(order.message, 400)
     await tx.afRosterLineupAssignment.deleteMany({ where: { leagueId: league.id } })

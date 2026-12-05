@@ -140,7 +140,8 @@ export function rookieOrderFromStandings(
     const games = r.wins + r.losses + r.ties
     return games > 0 ? (r.wins + r.ties / 2) / games : 0
   }
-  const byPoints = String(opts.method ?? '').toLowerCase() === 'max_pf'
+  // Lowest max PF, and a season-total best ball league (`reverse_points`), rank on points alone.
+  const byPoints = ['max_pf', 'reverse_points'].includes(String(opts.method ?? '').toLowerCase())
   const finalists = new Set([opts.championId, opts.runnerUpId].filter((x): x is string => Boolean(x)))
   const worstFirst = (a: StandingRow, b: StandingRow) => {
     if (!byPoints && winPct(a) !== winPct(b)) return winPct(a) - winPct(b)
@@ -236,6 +237,7 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
       season: true,
       platform: true,
       leagueType: true,
+      bestBallMode: true,
       isDynasty: true,
       leagueVariant: true,
       keeperCount: true,
@@ -417,7 +419,7 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
       : slotOrder
         ? null
         : await automaticRookieOrderMethod(
-            { userId: league.userId ?? null, settings: league.settings },
+            { userId: league.userId ?? null, settings: league.settings, leagueType: league.leagueType, bestBallMode: league.bestBallMode },
             { configMethod: dynasty?.rookiePickOrderMethod ?? null },
           )
     if (!slotOrder && outgoingId && method) {

@@ -16,10 +16,15 @@
  *     record first, never left to the startup seating.
  *
  * The weighted lottery and the live rookie order are their own settings and win over this one.
+ *
+ * A SEASON-TOTAL BEST BALL LEAGUE IS SEATED BY POINTS, fewest first (owner, 2026-12-05 — finding 8 of
+ * the best ball season-end audit). Its head-to-head record decides nothing, so "worst record first"
+ * becomes `reverse_points` there. Lowest max PF on the plan stays lowest max PF.
  */
 import { isLeagueEntitledToLiveRookieOrder } from './liveRookieOrderService'
+import { isSeasonTotalBestBallLeague } from '@/lib/bestball/seasonTotalLeague'
 
-export type AutomaticRookieOrderMethod = 'max_pf' | 'reverse_standings'
+export type AutomaticRookieOrderMethod = 'max_pf' | 'reverse_standings' | 'reverse_points'
 
 const record = (v: unknown): Record<string, unknown> =>
   v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
@@ -47,15 +52,18 @@ export function automaticRookieOrderFromSettings(
 /**
  * The standings method to seat the next rookie draft with, or null. Worst record first needs no plan.
  * Lowest max PF needs the commissioner's plan when the draft is created; a missing plan, or a plan
- * check that failed, seats worst record first.
+ * check that failed, seats worst record first. In a season-total best ball league, worst record first
+ * reads points instead (`reverse_points`); pass `leagueType` / `bestBallMode` where the caller has them.
  */
 export async function automaticRookieOrderMethod(
-  league: { userId: string | null; settings: unknown },
+  league: { userId: string | null; settings: unknown; leagueType?: string | null; bestBallMode?: boolean | null },
   deps: { isEntitled?: (userId: string) => Promise<boolean>; configMethod?: string | null } = {},
 ): Promise<AutomaticRookieOrderMethod | null> {
+  const worstFirst: AutomaticRookieOrderMethod = isSeasonTotalBestBallLeague(league) ? 'reverse_points' : 'reverse_standings'
   const method = automaticRookieOrderFromSettings(league.settings, deps.configMethod)
-  if (method !== 'max_pf') return method
-  if (!league.userId) return 'reverse_standings'
+  if (method === null) return null
+  if (method !== 'max_pf') return worstFirst
+  if (!league.userId) return worstFirst
   const isEntitled = deps.isEntitled ?? isLeagueEntitledToLiveRookieOrder
   let entitled = false
   try {
@@ -63,5 +71,5 @@ export async function automaticRookieOrderMethod(
   } catch {
     entitled = false
   }
-  return entitled ? 'max_pf' : 'reverse_standings'
+  return entitled ? 'max_pf' : worstFirst
 }

@@ -222,4 +222,27 @@ describe('NBA renewal (renewNativeRedraft)', () => {
     expect(row.settings.best_ball_settings).toEqual(h2h)
     expect(mem.tables.redraftSeason.find((s) => s.season === 2027)).toMatchObject({ totalWeeks: 25, playoffStartWeek: 23 })
   })
+
+  // Finding 8: last season's record and points disagree. b went 2-11 with the second-most points.
+  const standings = (mem: ReturnType<typeof makeMemoryDb>) => {
+    const line: Obj = { a: [9, 4, 1500], b: [2, 11, 1550], c: [10, 3, 1600], d: [5, 8, 1000] }
+    for (const r of mem.tables.redraftRoster!.filter((x) => x.seasonId === 'S2026')) {
+      const [wins, losses, pointsFor] = line[r.ownerName]
+      Object.assign(r, { wins, losses, ties: 0, pointsFor })
+    }
+  }
+  const byStandings = () => renewNativeRedraft({ leagueId: 'L1', userId: 'commish', expectedSeason: 2026, draftOrder: 'standings' })
+
+  it('"Last season’s standings" seats a season-total league fewest points first (finding 8)', async () => {
+    const mem = makeMemoryDb(seed({ bb: OLD_SEASON_TOTAL })); h.db = mem.db; standings(mem)
+    const out = (await byStandings()) as Obj
+    expect(out.draft.slotOrder.map((s: Obj) => s.rosterId)).toEqual(['R-d', 'R-a', 'R-b', 'R-c'])
+  })
+
+  it('[control] the same standings in a head-to-head league: worst record first', async () => {
+    const h2h = { matchupFormat: 'h2h', cumulativeScoring: false, playoffFormat: 'bracket', playoffTeams: 6, regularSeasonLength: 22 }
+    const mem = makeMemoryDb(seed({ bb: h2h })); h.db = mem.db; standings(mem)
+    const out = (await byStandings()) as Obj
+    expect(out.draft.slotOrder.map((s: Obj) => s.rosterId)).toEqual(['R-b', 'R-d', 'R-a', 'R-c'])
+  })
 })

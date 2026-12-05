@@ -24,7 +24,8 @@ import type { AutomaticRookieOrderMethod } from './automaticRookieOrder'
 /** The automatic methods as engine settings. The playoff field is always ordered by finish, then seed. */
 export function engineConfigForMethod(method: AutomaticRookieOrderMethod): RookieOrderConfig {
   return {
-    nonPlayoff: method === 'max_pf' ? 'reverse_max_pf' : 'reverse_record',
+    // A season-total best ball league ranks on points scored (automaticRookieOrder.ts).
+    nonPlayoff: method === 'max_pf' ? 'reverse_max_pf' : method === 'reverse_points' ? 'reverse_points_for' : 'reverse_record',
     playoff: 'finish_then_seed',
     withinRound: 'worse_seed',
   }
