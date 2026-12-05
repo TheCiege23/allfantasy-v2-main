@@ -111,6 +111,12 @@ Nothing is rebuilt before its mockup is approved.
   **Managers and who can run the league** (League health, Member Settings, autopilot and open seats),
   **Rules and settings**, and **Reports and history** (the recap, disputes and the activity log).
   "League care" is split across them. An old `#af-lsh-…` link opens the section holding its card.
+- **Signed off by the owner 2026-12-05**, on screenshots of `main` (d2f8405d2): phone light and dark,
+  tablet, PC, before the first season, and the My Leagues chip in season and before it. Fit at 31 sizes:
+  no text under 12px, nothing past the edge. Two items left open:
+  - The upgrade buttons "Unlock with AF Commissioner" and "Get AF Commissioner" are 36px tall (44px
+    is the floor), and the two of them sit on one page (rule 9: at most one upgrade ask).
+  - "Nudge all" still sits beside each manager's own step on League health (rule 2). The owner's call.
 
 ### Phase 4 — Everyday screens
 Core home, import, league page, players. Align with work already planned, don't fork it: the league
