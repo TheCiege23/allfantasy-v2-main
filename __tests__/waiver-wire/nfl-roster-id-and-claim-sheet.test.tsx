@@ -76,7 +76,8 @@ describe('WaiverClaimDrawer', () => {
     fireEvent.change(screen.getByTestId('waiver-drop-player-selector'), { target: { value: '6904' } })
     expect(screen.getByTestId('waiver-claim-summary').textContent).toBe('Add Aaron Rodgers · drop Jalen Hurts')
     expect(submit.disabled).toBe(false)
-    expect(submit.textContent).toBe('Add and drop')
+    // The button names the swap (Players screen, 2026-12-05): no guessing who goes.
+    expect(submit.textContent).toBe('Add Rodgers, drop Hurts')
     fireEvent.click(submit)
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ dropPlayerId: '6904', faabBid: null, priorityOrder: null }))
   })

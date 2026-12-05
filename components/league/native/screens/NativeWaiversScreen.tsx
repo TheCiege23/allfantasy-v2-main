@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { Star, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronLeft, Star } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
 import { toast } from 'sonner'
 import type { UserLeague } from '@/app/dashboard/types'
@@ -33,6 +33,7 @@ import {
 } from '@/lib/waiver-wire/immediate-add-policy'
 import type { WaiverPhasePolicy } from '@/lib/waiver-wire/season-phase-policy'
 import { getRosterPlayerIds } from '@/lib/waiver-wire/roster-utils'
+import { weakestBenchPlayers, type BenchCandidate } from '@/lib/waiver-wire/weakestBench'
 import { positionIsRosterable, rosterablePositions } from '@/lib/waiver-wire/rosterablePositions'
 import { PLAYERS_TABS, leagueScopeRows, rosteredByLabel, tabUsesLeagueScope, type PlayersTab } from '@/lib/waiver-wire/playersListTabs'
 import { ProposeTradeModal } from '@/app/league/[leagueId]/tabs/ProposeTradeModal'
@@ -117,7 +118,47 @@ function rosteredPct(p: UnifiedPlayerWireDto): number | null {
 }
 
 /** The three list tabs on screen (Sleeper's Trend · Available · Leaders). Search is the top bar; Watchlist a filter; claims a button. */
-const VISIBLE_PLAYER_TABS = PLAYERS_TABS.filter((t) => t.id === 'trending' || t.id === 'available' || t.id === 'leaders')
+/*
+ * One list (Players screen, approved 2026-12-05): available players, waivers marked per row. "Trending" and "All players"
+ * (the old Trend / Leaders tabs) are still there, inside the Filters door, for the manager who goes looking.
+ */
+const PLAYER_LIST_CHOICES: Array<{ id: Tab; label: string }> = [
+  { id: 'available', label: 'Available' },
+  { id: 'trending', label: 'Trending' },
+  { id: 'leaders', label: 'All players' },
+]
+
+/** The Filters door stays as the manager left it, per league (rule 4: more stays open once opened). */
+function useRememberedDoor(key: string): [boolean, (open: boolean) => void] {
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    try {
+      setOpen(window.localStorage.getItem(key) === '1')
+    } catch {
+      setOpen(false)
+    }
+  }, [key])
+  const set = useCallback(
+    (next: boolean) => {
+      setOpen(next)
+      try {
+        window.localStorage.setItem(key, next ? '1' : '0')
+      } catch {
+        /* private mode: the door still works, it just is not remembered */
+      }
+    },
+    [key],
+  )
+  return [open, set]
+}
+
+/** "1 open bench spot", "3 open bench spots", "Roster full"; nothing when the roster size is unknown. */
+export function openBenchLabel(capacity: number | null, rostered: number): string | null {
+  if (capacity == null || rostered === 0) return null
+  const open = capacity - rostered
+  if (open <= 0) return 'Roster full'
+  return `${open} open bench ${open === 1 ? 'spot' : 'spots'}`
+}
 
 type SortKey = 'projection' | 'adp' | 'stats'
 
@@ -166,7 +207,7 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
   const [tradeFor, setTradeFor] = useState<{ playerId: string; rosterId: string | null } | null>(null)
   const [claims, setClaims] = useState<Claim[]>([])
   const [history, setHistory] = useState<Tx[]>([])
-  const [roster, setRoster] = useState<{ id: string | null; ids: string[]; names: Array<{ id: string; name: string | null }>; faab: number | null; priority: number | null; capacity: number | null; starterPositions: string[] | null }>({ id: null, ids: [], names: [], faab: null, priority: null, capacity: null, starterPositions: null })
+  const [roster, setRoster] = useState<{ id: string | null; ids: string[]; names: Array<{ id: string; name: string | null }>; faab: number | null; priority: number | null; capacity: number | null; starterPositions: string[] | null; weakest: BenchCandidate[] }>({ id: null, ids: [], names: [], faab: null, priority: null, capacity: null, starterPositions: null, weakest: [] })
   const [watch, setWatch] = useState<string[]>([])
   const [nextRunAt, setNextRunAt] = useState<string | null>(null)
   /** "Wed 3:00 AM PT" — when waivers clear in the league's own zone (the state route's label). */
@@ -188,7 +229,7 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
   const predraftPhase = ['setup', 'pre_draft', 'predraft', 'draft_setup', 'drafting', 'in_draft'].includes(String(league.lifecycleState ?? '').trim().toLowerCase())
   const [sortKey, setSortKey] = useState<'projection' | 'adp' | 'stats'>(() => (predraftPhase ? 'adp' : 'projection'))
   const [experience, setExperience] = useState<'all' | 'rookies' | 'veterans'>('all')
-  const [filtersOpen, setFiltersOpen] = useState(false)
+  const [filtersOpen, setFiltersOpen] = useRememberedDoor(`af-players-filters:${league.id}`)
   const [claimsOpen, setClaimsOpen] = useState(false)
   const q = useDeferredValue(query)
   /** Typing in the top bar searches every player in the league (the old Search tab); clearing it returns to the tab. */
@@ -240,6 +281,8 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
       priority: typeof r.waiverPriority === 'number' ? r.waiverPriority : null,
       capacity: cap > 0 ? cap : null,
       starterPositions: Array.isArray(r.starterAllowedPositions) ? (r.starterAllowedPositions as unknown[]).filter((x): x is string => typeof x === 'string') : null,
+      // "Who goes?" on a full roster: the three weakest bench players this week, offered first.
+      weakest: weakestBenchPlayers(raw, unified),
     })
   }, [])
 
@@ -533,6 +576,21 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
     }
     await refreshMine()
   }
+  /** Swap a claim with its neighbour: the run tries claims top to bottom. */
+  const moveClaim = async (claimId: string, direction: -1 | 1) => {
+    const ordered = [...claims].sort((a, b) => a.priorityOrder - b.priorityOrder)
+    const i = ordered.findIndex((c) => c.id === claimId)
+    const j = i + direction
+    if (i < 0 || j < 0 || j >= ordered.length) return
+    const a = ordered[i]!
+    const b = ordered[j]!
+    setClaims((prev) => prev.map((c) => (c.id === a.id ? { ...c, priorityOrder: b.priorityOrder } : c.id === b.id ? { ...c, priorityOrder: a.priorityOrder } : c)))
+    const send = (c: Claim, priorityOrder: number) =>
+      fetch(`/api/waiver-wire/leagues/${id}/claims/${c.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ priorityOrder }) })
+    const [ra, rb] = await Promise.all([send(a, b.priorityOrder), send(b, a.priorityOrder)]).catch(() => [null, null])
+    if (!ra?.ok || !rb?.ok) toast.error('Could not reorder your claims.')
+    await refreshMine()
+  }
   const cancelClaim = async (claimId: string) => {
     const res = await fetch(`/api/waiver-wire/leagues/${id}/claims/${claimId}`, { method: 'DELETE' })
     if (!res.ok) {
@@ -564,76 +622,85 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
     // The run time stays on one line: "Waivers run Wed 8:00 AM" wrapped "AM" to its own line on a phone (2026-12-02).
     runLabel ? `Waivers run ${runLabel.replace(/ /g, '\u00a0')}` : null,
   ].filter(Boolean).join(' · ')
-  const activeFilters = (experience !== 'all' ? 1 : 0) + (listTab === 'watchlist' ? 1 : 0)
+  const activeFilters = (experience !== 'all' ? 1 : 0) + (listTab !== 'available' ? 1 : 0) + (sortKey !== (predraftPhase ? 'adp' : 'projection') ? 1 : 0)
   const lastRunOthers = history.filter((t) => !(roster.id && t.roster?.id === roster.id)).length
 
   return (
     <RedraftScreen identity={rd}>
     <div className="nls nls-players" data-testid="native-waivers-screen" data-rd-screen={rd ? 'waivers' : undefined}>
-      {/*
-        Sleeper pass 2: the search bar leads; one thin line replaces the header chips and the redraft waiver strip.
-        Polish pass (2026-12-01): Filters sits beside the search and the controls sit closer, so the first player is
-        near the top of a phone, not two-thirds down it.
-      */}
-      <div className="nls-players-search">
-        <input ref={searchRef} className="nls-search" type="search" placeholder="Search players" aria-label="Search players" value={query} onChange={(e) => setQuery(e.target.value)} data-testid="players-search" />
-        <button type="button" className="nls-btn" data-size="sm" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((v) => !v)} data-testid="players-filters-toggle">
-          Filters{activeFilters ? ` (${activeFilters})` : ''}
-        </button>
-      </div>
-      {waiverLine && !predraftPhase ? <p className="nls-muted" data-testid="players-waiver-line">{waiverLine}</p> : null}
-      {/* Commissioners only (it hides itself otherwise): run the waiver pass now, or lock claims (owner, 2026-12-01). */}
-      {!predraftPhase ? <CommissionerWaiverControls leagueId={league.id} onAfterAction={() => void load()} /> : null}
+      {claimsOpen ? null : (
+      <>
+        {/*
+          Players screen (simplify plan, approved 2026-12-05): one job, find a pickup. The headline says how much room
+          the roster has; claims waiting show as one line that opens them; then one search, the positions, and one
+          list where each row says Add (a free agent, now) or Claim (on waivers). Everything else is in Filters.
+        */}
+        <ScreenHead
+          eyebrow={[league.currentWeek && !predraftPhase ? `Week ${league.currentWeek}` : null, openBenchLabel(roster.capacity, roster.ids.length)].filter(Boolean).join(' · ') || undefined}
+          title="Players"
+        />
+        {waiverLine && !predraftPhase ? <p className="nls-muted" data-testid="players-waiver-line">{waiverLine}</p> : null}
+        {claims.length && !predraftPhase ? (
+          <button type="button" className="nls-players-claims-banner" onClick={() => setClaimsOpen(true)} data-testid="players-claims-toggle">
+            <span>
+              {claims.length} {claims.length === 1 ? 'claim' : 'claims'} waiting
+            </span>
+            <span className="nls-players-claims-see">See them</span>
+          </button>
+        ) : null}
+        {/* Commissioners only (it hides itself otherwise): run the waiver pass now, or lock claims (owner, 2026-12-01). */}
+        {!predraftPhase ? <CommissionerWaiverControls leagueId={league.id} onAfterAction={() => void load()} /> : null}
 
-      {handoffDrop && roster.ids.includes(handoffDrop) ? (
-        <p className="nls-handoff" role="status" data-testid="native-waivers-drop-handoff">
-          <span>
-            Dropping <b>{roster.names.find((n) => n.id === handoffDrop)?.name ?? 'your player'}</b>. Pick the player to add in his place.
-          </span>
-          <button type="button" className="nls-btn" onClick={() => setHandoffDrop(null)}>Cancel</button>
-        </p>
-      ) : null}
+        {handoffDrop && roster.ids.includes(handoffDrop) ? (
+          <p className="nls-handoff" role="status" data-testid="native-waivers-drop-handoff">
+            <span>
+              Dropping <b>{roster.names.find((n) => n.id === handoffDrop)?.name ?? 'your player'}</b>. Pick the player to add in his place.
+            </span>
+            <button type="button" className="nls-btn" onClick={() => setHandoffDrop(null)}>Cancel</button>
+          </p>
+        ) : null}
 
-      <div className="nls-toolbar" data-testid="players-toolbar">
-        <Segmented label="Player list" value={listTab === 'watchlist' || listTab === 'claims' ? 'available' : listTab} onChange={setTab} options={VISIBLE_PLAYER_TABS} />
-        {tab !== 'trending' ? (
-          // "Sort: …" so the control reads as a sort, not a heading beside "Claims" (polish pass, 2026-12-02).
-          <select className="nls-weeksel" aria-label="Sort players by" value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)} data-testid="players-sort">
-            <option value="projection">Sort: Projection</option>
-            <option value="adp">Sort: ADP</option>
-            <option value="stats">Sort: Stats</option>
-          </select>
-        ) : (
-          <Segmented label="Trend direction" value={trendDir} onChange={setTrendDir} options={[{ id: 'up', label: '↑ Adds' }, { id: 'down', label: '↓ Drops' }]} />
-        )}
-        {predraftPhase ? null : <button type="button" className="nls-btn" data-size="sm" aria-expanded={claimsOpen} onClick={() => setClaimsOpen((v) => !v)} data-testid="players-claims-toggle">
-          Claims{claims.length ? ` (${claims.length})` : ''}
-        </button>}
-      </div>
-      {/* One row of positions; it scrolls sideways on a phone rather than wrapping into two. */}
-      <div className="nls-toolbar nls-players-pos">
-        <Segmented label="Position" value={pos} onChange={setPos} options={[{ id: 'ALL', label: 'ALL' }, ...positions.map((p) => ({ id: p, label: p }))]} />
-      </div>
-      {filtersOpen ? (
-        <div className="nls-card" data-testid="players-filters">
-          <Segmented label="Experience" value={experience} onChange={setExperience} options={[{ id: 'all', label: 'All' }, { id: 'rookies', label: 'Rookies' }, { id: 'veterans', label: 'Veterans' }]} />
-          <label className="nls-check">
-            <input type="checkbox" checked={listTab === 'watchlist'} onChange={(e) => setTab(e.target.checked ? 'watchlist' : 'available')} data-testid="players-filter-watchlist" /> Watchlist only
-          </label>
-          <div className="nls-actions nls-actions-top">
-            <button type="button" className="nls-btn" onClick={() => { setExperience('all'); setPos('ALL'); if (listTab === 'watchlist') setTab('available') }} data-testid="players-filters-reset">Reset</button>
-            <button type="button" className="nls-btn" data-variant="primary" onClick={() => setFiltersOpen(false)}>Apply</button>
-          </div>
+        <div className="nls-players-search">
+          <input ref={searchRef} className="nls-search" type="search" placeholder="Player or team" aria-label="Search players or a team" value={query} onChange={(e) => setQuery(e.target.value)} data-testid="players-search" />
         </div>
-      ) : null}
-      {/* The daily-sport week planner folds away (Sleeper pass 2): useful for streaming, not needed on every visit. */}
-      {planner ? (
-        <details className="nls-card" data-testid="players-week-planner">
-          {/* The arrow says it opens: folded, it read as an empty box (polish pass, 2026-12-02). */}
-          <summary className="nls-label nls-fold-summary">Games this week</summary>
-          <WeekPlannerCard planner={planner} offset={plannerOffset} onOffset={setPlannerOffset} />
+        {/* One row of positions; it scrolls sideways on a phone rather than wrapping into two. */}
+        <div className="nls-toolbar nls-players-pos" data-testid="players-toolbar">
+          <Segmented label="Position" value={pos} onChange={setPos} options={[{ id: 'ALL', label: 'ALL' }, ...positions.map((p) => ({ id: p, label: p }))]} />
+        </div>
+        <details className="nls-card nls-players-door" open={filtersOpen} onToggle={(e) => setFiltersOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid="players-filters">
+          <summary className="nls-fold-summary" data-testid="players-filters-toggle">
+            <span>Filters{activeFilters ? ` (${activeFilters})` : ''}<span className="nls-muted">: list, sort, rookies, watchlist</span></span>
+          </summary>
+          <div className="nls-players-door-body">
+            <Segmented label="Player list" value={listTab === 'watchlist' || listTab === 'claims' ? 'available' : listTab} onChange={setTab} options={PLAYER_LIST_CHOICES} />
+            {listTab === 'trending' ? (
+              <Segmented label="Trend direction" value={trendDir} onChange={setTrendDir} options={[{ id: 'up', label: '↑ Adds' }, { id: 'down', label: '↓ Drops' }]} />
+            ) : (
+              <select className="nls-weeksel" aria-label="Sort players by" value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)} data-testid="players-sort">
+                <option value="projection">Sort: Projection</option>
+                <option value="stats">Sort: Stats</option>
+                <option value="adp">Sort: ADP</option>
+              </select>
+            )}
+            <Segmented label="Experience" value={experience} onChange={setExperience} options={[{ id: 'all', label: 'All' }, { id: 'rookies', label: 'Rookies' }, { id: 'veterans', label: 'Veterans' }]} />
+            <label className="nls-check">
+              <input type="checkbox" checked={listTab === 'watchlist'} onChange={(e) => setTab(e.target.checked ? 'watchlist' : 'available')} data-testid="players-filter-watchlist" /> Watchlist only
+            </label>
+            <div className="nls-actions">
+              <button type="button" className="nls-btn" onClick={() => { setExperience('all'); setPos('ALL'); setTab('available'); setSortKey(predraftPhase ? 'adp' : 'projection') }} data-testid="players-filters-reset">Reset</button>
+            </div>
+          </div>
         </details>
-      ) : null}
+        {/* The daily-sport week planner folds away (Sleeper pass 2): useful for streaming, not needed on every visit. */}
+        {planner ? (
+          <details className="nls-card" data-testid="players-week-planner">
+            {/* The arrow says it opens: folded, it read as an empty box (polish pass, 2026-12-02). */}
+            <summary className="nls-label nls-fold-summary">Games this week</summary>
+            <WeekPlannerCard planner={planner} offset={plannerOffset} onOffset={setPlannerOffset} />
+          </details>
+        ) : null}
+      </>
+      )}
 
       {error ? <p className="nls-error" role="alert">{error}</p> : null}
       {phaseReason ? (
@@ -658,7 +725,7 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
       ) : null}
 
       <div className="nls-stack" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-        <section className="nls-card nls-card-flush" aria-label="Players" aria-busy={loading}>
+        <section className="nls-card nls-card-flush" aria-label="Players" aria-busy={loading} hidden={claimsOpen}>
           {(loading && !players.length) || (tabUsesLeagueScope(tab) && leagueLoading && !leaguePlayers) ? (
             <p className="nls-empty" role="status">Loading players…</p>
           ) : list.length ? (
@@ -788,7 +855,7 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
                         ) : claimed ? (
                           <button type="button" className="nls-btn" data-size="sm" onClick={() => setClaimsOpen(true)}>Claimed</button>
                         ) : (
-                          <button type="button" className="nls-btn" data-size="sm" data-variant="primary" disabled={busy === p.id || movesClosed} title={movesClosed ? phaseReason ?? undefined : undefined} onClick={() => onAdd(p)}>
+                          <button type="button" className="nls-btn" data-size="sm" data-variant={rowImmediate ? 'primary' : 'claim'} disabled={busy === p.id || movesClosed} title={movesClosed ? phaseReason ?? undefined : undefined} onClick={() => onAdd(p)}>
                             {rowImmediate ? 'Add' : 'Claim'}
                           </button>
                         )}
@@ -822,8 +889,14 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
         />
         ) : null}
 
-        <aside className="nls-aside" aria-label="Your claims" hidden={!claimsOpen} style={{ order: -1, display: claimsOpen ? undefined : 'none' }} data-testid="players-claims">
-          <Card label="Your claims" right={faabMode && totalBid > 0 ? <span className="nls-mono">${totalBid} bid</span> : undefined}>
+        {/* The claims view: in run order, each with Up, Down and Cancel. "See them" opens it; Back returns to the list. */}
+        {claimsOpen ? (
+        <section className="nls-aside nls-players-claims" aria-label="Your claims" data-testid="players-claims">
+          <button type="button" className="nls-btn nls-players-back" onClick={() => setClaimsOpen(false)} data-testid="players-claims-back">
+            <ChevronLeft size={18} aria-hidden /> Back to players
+          </button>
+          <ScreenHead eyebrow={waiverLine || undefined} title={claims.length ? `${claims.length} ${claims.length === 1 ? 'claim' : 'claims'} waiting` : 'No claims waiting'} />
+          <Card label="In run order" right={faabMode && totalBid > 0 ? <span className="nls-mono">${totalBid} bid</span> : undefined}>
             {claims.length ? (
               <ol className="nls-claims">
                 {[...claims].sort((a, b) => a.priorityOrder - b.priorityOrder).map((c, i) => {
@@ -849,9 +922,17 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
                         ) : null}
                       </div>
                       </div>
-                      <button type="button" className="nls-iconbtn" aria-label={`Cancel claim for ${addName}`} onClick={() => void cancelClaim(c.id)}>
-                        <X size={16} aria-hidden />
-                      </button>
+                      <div className="nls-claim-moves">
+                        <button type="button" className="nls-iconbtn" aria-label={`Move ${addName} up`} disabled={i === 0} onClick={() => void moveClaim(c.id, -1)} data-testid={`native-waivers-claim-up-${c.id}`}>
+                          <ArrowUp size={16} aria-hidden />
+                        </button>
+                        <button type="button" className="nls-iconbtn" aria-label={`Move ${addName} down`} disabled={i === claims.length - 1} onClick={() => void moveClaim(c.id, 1)} data-testid={`native-waivers-claim-down-${c.id}`}>
+                          <ArrowDown size={16} aria-hidden />
+                        </button>
+                        <button type="button" className="nls-btn" data-size="sm" data-tone="danger" aria-label={`Cancel claim for ${addName}`} onClick={() => void cancelClaim(c.id)}>
+                          Cancel claim
+                        </button>
+                      </div>
                       {faabMode ? (
                         <div className="nls-bid">
                           <label htmlFor={`bid-${c.id}`}>BID</label>
@@ -896,7 +977,8 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
               </ul>
             </Card>
           ) : null}
-        </aside>
+        </section>
+        ) : null}
       </div>
 
       <WaiverClaimDrawer
@@ -914,6 +996,7 @@ export function NativeWaiversScreen({ league }: { league: UserLeague }) {
         // A claim says when it settles; an instant add needs no run.
         nextRunLabel={!drawer?.immediate && viewerRun ? viewerRun : null}
         conditionalClaims={conditionalClaims}
+        suggestedDrops={roster.weakest}
         bidHelpLeagueId={faabMode ? id : null}
         onSubmit={async (opts) => {
           if (!drawer) return

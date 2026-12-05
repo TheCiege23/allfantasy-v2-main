@@ -13,6 +13,12 @@ import { PlayerAvatar } from "@/components/app/draft-room/PlayerAvatar"
 
 type RosterOption = { id: string; name?: string | null }
 
+/** "Kenneth Walker III" → "Walker", "Jaxon Smith-Njigba" → "Smith-Njigba": the name a button has room for. */
+export function surname(name: string): string {
+  const parts = name.trim().split(/\s+/).filter((w) => !/^(jr|sr|ii|iii|iv|v)\.?$/i.test(w))
+  return parts[parts.length - 1] ?? name.trim()
+}
+
 type DrawerProps = {
   open: boolean
   onClose: () => void
@@ -40,6 +46,11 @@ type DrawerProps = {
   notice?: string | null
   /** When the claim settles, in the viewer's time ("Sat 8:00 AM EST"); a claim with none says nothing. */
   nextRunLabel?: string | null
+  /**
+   * The roster's weakest bench players this week, weakest first (lib/waiver-wire/weakestBench.ts). When the roster is
+   * full they are offered as buttons and the rest of the roster sits behind "Someone else from your roster".
+   */
+  suggestedDrops?: Array<{ id: string; name: string; position: string | null; team: string | null; projectedPoints: number | null }>
 }
 
 type BidHelpState =
@@ -64,6 +75,7 @@ export default function WaiverClaimDrawer({
   initialDropId = null,
   notice = null,
   nextRunLabel = null,
+  suggestedDrops = [],
 }: DrawerProps) {
   const dropOptions = rosterPlayers?.length ? rosterPlayers : rosterPlayerIds.map((id) => ({ id, name: null }))
   // The name alone: a roster id means nothing to a manager. The id is the fallback when no name is known.
@@ -75,10 +87,13 @@ export default function WaiverClaimDrawer({
   const [group, setGroup] = useState<string>("")
   const [bidHelp, setBidHelp] = useState<BidHelpState>({ kind: 'idle' })
 
+  const picks = !hasOpenRosterSpot && !(initialDropId && rosterPlayerIds.includes(initialDropId)) ? suggestedDrops.filter((d) => rosterPlayerIds.includes(d.id)) : []
   useEffect(() => {
     if (open && initialDropId && rosterPlayerIds.includes(initialDropId)) setDropId(initialDropId)
+    // A full roster: the weakest bench player is picked to start with; the button still names him before anything happens.
+    else if (open && picks[0]) setDropId(picks[0].id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initialDropId])
+  }, [open, initialDropId, picks[0]?.id])
 
   useEffect(() => {
     if (!open) {
@@ -123,6 +138,31 @@ export default function WaiverClaimDrawer({
 
   const needsDrop = !hasOpenRosterSpot
   const dropLabel = dropId ? getDropLabel(dropOptions.find((o) => o.id === dropId) ?? { id: dropId }) : null
+  const dropSelect = (
+    <div>
+      <label className="mb-1.5 block text-xs text-[var(--muted)]" htmlFor="waiver-drop-player">
+        {needsDrop ? "Your roster is full. Choose a player to drop" : "Drop a player (optional)"}
+      </label>
+      <div className="flex items-center gap-2">
+        <ArrowDownCircle className="h-4 w-4 shrink-0 text-[var(--muted)]" />
+        <select
+          id="waiver-drop-player"
+          value={dropId}
+          onChange={(e) => setDropId(e.target.value)}
+          aria-label="Drop player selector"
+          data-testid="waiver-drop-player-selector"
+          className="min-h-11 min-w-0 flex-1 rounded-lg border border-[var(--line2)] bg-[var(--surface2)] px-3 text-sm text-[var(--text)] outline-none"
+        >
+          <option value="">{needsDrop ? "Choose a player" : "No drop"}</option>
+          {dropOptions.map((opt) => (
+            <option key={opt.id} value={opt.id}>
+              {getDropLabel(opt)}
+            </option>
+          ))}
+        </select>
+      </div>
+    </div>
+  )
   const content = (
     <div
       className="af-core af-league-transactions af-claim-panel flex max-h-[85dvh] w-full max-w-md flex-col rounded-t-2xl border border-[var(--line2)] bg-[var(--surface2)] shadow-2xl sm:h-full sm:max-h-none sm:max-w-md sm:rounded-none sm:border-l"
@@ -170,29 +210,37 @@ export default function WaiverClaimDrawer({
             Processes <strong className="text-[var(--text)]">{nextRunLabel}</strong>
           </p>
         ) : null}
-        <div>
-          <label className="mb-1.5 block text-xs text-[var(--muted)]" htmlFor="waiver-drop-player">
-            {needsDrop ? "Your roster is full. Choose a player to drop" : "Drop a player (optional)"}
-          </label>
-          <div className="flex items-center gap-2">
-            <ArrowDownCircle className="h-4 w-4 shrink-0 text-[var(--muted)]" />
-            <select
-              id="waiver-drop-player"
-              value={dropId}
-              onChange={(e) => setDropId(e.target.value)}
-              aria-label="Drop player selector"
-              data-testid="waiver-drop-player-selector"
-              className="min-h-11 min-w-0 flex-1 rounded-lg border border-[var(--line2)] bg-[var(--surface2)] px-3 text-sm text-[var(--text)] outline-none"
-            >
-              <option value="">{needsDrop ? "Choose a player" : "No drop"}</option>
-              {dropOptions.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {getDropLabel(opt)}
-                </option>
+        {picks.length ? (
+          <div data-testid="waiver-drop-suggestions">
+            <p className="mb-1.5 text-sm font-medium text-[var(--text)]">
+              Your roster is full. Who goes? {picks.length === 1 ? 'Your weakest bench player this week:' : `Your ${picks.length === 2 ? 'two' : 'three'} weakest bench players this week:`}
+            </p>
+            <div className="flex flex-col gap-2">
+              {picks.map((d) => (
+                <button
+                  key={d.id}
+                  type="button"
+                  aria-pressed={dropId === d.id}
+                  onClick={() => setDropId(d.id)}
+                  data-testid={`waiver-drop-pick-${d.id}`}
+                  className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-[var(--line2)] px-3 text-left text-[var(--text)] aria-pressed:border-[var(--accent)] aria-pressed:bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)]"
+                >
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate text-[15px] font-semibold">{d.name}</span>
+                    <span className="text-xs text-[var(--muted)]">{[d.position, d.team, 'bench'].filter(Boolean).join(' · ')}</span>
+                  </span>
+                  <span className="text-[15px] font-bold tabular-nums">{d.projectedPoints != null ? d.projectedPoints.toFixed(1) : '—'}</span>
+                </button>
               ))}
-            </select>
+            </div>
+            <details className="mt-2 border-t border-[var(--line2)]">
+              <summary className="flex min-h-12 cursor-pointer items-center text-sm font-medium text-[var(--text)]">Someone else from your roster</summary>
+              {dropSelect}
+            </details>
           </div>
-        </div>
+        ) : (
+          dropSelect
+        )}
 
         {faabMode && (
           <div>
@@ -333,7 +381,7 @@ export default function WaiverClaimDrawer({
           className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--bg)] disabled:opacity-60"
         >
           {submitting && <span className="h-3.5 w-3.5 animate-spin rounded-full border border-black/10 border-t-black" />}
-          {immediate ? (dropId ? "Add and drop" : "Add player") : "Confirm claim"}
+          {immediate ? (dropLabel ? `Add ${surname(player.name)}, drop ${surname(dropLabel)}` : "Add player") : "Confirm claim"}
         </button>
       </div>
     </div>
