@@ -18,6 +18,25 @@ const jobs = [
  * during a deploy. Try once more after a short pause before calling the run failed.
  * A 4xx (bad secret, bad request) or any other status is not retried. */
 const retryable = (status) => status === 502 || status === 503 || status === 504
+
+/* The route answers a failed sync with its own 502 and a JSON reason; a gateway answers
+ * with an HTML page. Keep a short, bounded summary so the log says which one it was. */
+async function failureDetail(response) {
+  const text = await response.text().catch(() => "")
+  try {
+    const body = JSON.parse(text)
+    const picked = {}
+    for (const key of ["error", "failures", "officialField", "experience", "skipped"]) {
+      if (body?.[key] != null) picked[key] = body[key]
+    }
+    const summary = JSON.stringify(Object.keys(picked).length ? picked : body)
+    return summary.length > 500 ? `${summary.slice(0, 500)}…` : summary
+  } catch {
+    const flat = text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()
+    return flat ? `non-JSON body: ${flat.slice(0, 200)}` : "empty body"
+  }
+}
+
 async function postJob(job) {
   for (let attempt = 1; ; attempt += 1) {
     let response
@@ -35,8 +54,9 @@ async function postJob(job) {
       continue
     }
     if (response.ok) return response.json()
-    if (attempt >= 2 || !retryable(response.status)) throw new Error(`Bracket worker HTTP ${response.status}`)
-    console.warn(`Bracket result sync for ${job.sport} got HTTP ${response.status}; retrying once`)
+    const detail = await failureDetail(response)
+    if (attempt >= 2 || !retryable(response.status)) throw new Error(`Bracket worker HTTP ${response.status}: ${detail}`)
+    console.warn(`Bracket result sync for ${job.sport} got HTTP ${response.status} (${detail}); retrying once`)
     await new Promise((resolve) => setTimeout(resolve, retryDelayMs))
   }
 }
