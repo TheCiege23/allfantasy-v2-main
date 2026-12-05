@@ -20,7 +20,6 @@ import {
   parseRollingInsightsStatsJson,
   type RollingInsightsTableStats,
 } from '@/lib/players/rolling-insights-stats-display'
-import { StartVsComparisonLauncher } from '@/components/app/player-comparison/StartVsComparisonLauncher'
 import WaiverWirePage from '@/components/waiver-wire/WaiverWirePage'
 import type { UnifiedPlayerWireDto } from '@/lib/player-data/serializeUnifiedPlayerForApi'
 import type { LeaguePlayerMetric, LeaguePlayerMetrics } from '@/lib/af-projections/leaguePlayerMetrics'
@@ -678,19 +677,7 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
           {freeAgents ? ' Free agents are not on any roster in this league.' : null}
         </p>
 
-        {/* Start A vs B, folded until asked for (2026-11-24) — as the Scores tab already does: open, its two empty
-            name fields and hint were ~300px between the filters and the list. */}
-        <details className={`rdp-compare ${phoneFold} rounded-xl border border-white/[0.08] bg-[#0a1228]/40 p-3`} data-testid="players-tab-compare">
-          <summary className="cursor-pointer text-xs font-bold uppercase tracking-wide text-white/45">Start A vs B</summary>
-          <div className="mt-2">
-            <StartVsComparisonLauncher
-              leagueId={league.id}
-              sport={resolvedSport}
-              weekOrPeriod={`Week ${weekNum}`}
-              showNameInputs
-            />
-          </div>
-        </details>
+        {/* Start A vs B lives on the Team tab, beside the lineup it decides (Players screen, approved 2026-12-05). */}
           </>
         )}
       </div>
