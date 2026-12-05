@@ -1239,6 +1239,7 @@ export function ConnectedLeaguesDialog({ group, cb, onClose }: { group: Connecte
 
 /** The four sections behind the "this week" list (2026-12-05, simplify plan Phase 3 — the approved mockup). */
 type HubDoorId = 'automations' | 'managers' | 'rules' | 'reports'
+const HUB_DOOR_IDS: readonly HubDoorId[] = ['automations', 'managers', 'rules', 'reports']
 
 /**
  * One section of the Commissioner Hub: a single row that opens to its cards. Folded the same way in every layout,
@@ -1328,12 +1329,34 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
     }
   }, [data.leagueId, hasHealth])
 
+  // Rule 4 of the simplify plan: a section the commissioner opened "stays open for them next time" — on this device,
+  // per league. Only their own taps are remembered; a jump link or an editor opening a section is not a choice.
+  const doorsKey = `af-hub-doors:${data.leagueId}`
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(doorsKey) ?? '[]') as unknown
+      if (Array.isArray(saved)) {
+        const ids = saved.filter((v): v is HubDoorId => HUB_DOOR_IDS.includes(v as HubDoorId))
+        if (ids.length) setDoors((prev) => new Set([...prev, ...ids]))
+      }
+    } catch {
+      // Storage blocked or unreadable: every section starts closed.
+    }
+  }, [doorsKey])
   const openDoor = (id: HubDoorId) => setDoors((prev) => (prev.has(id) ? prev : new Set([...prev, id])))
   const setDoor = (id: HubDoorId, open: boolean) =>
     setDoors((prev) => {
       const next = new Set(prev)
       if (open) next.add(id)
       else next.delete(id)
+      try {
+        const saved = new Set((JSON.parse(window.localStorage.getItem(doorsKey) ?? '[]') as HubDoorId[]).filter((v) => HUB_DOOR_IDS.includes(v)))
+        if (open) saved.add(id)
+        else saved.delete(id)
+        window.localStorage.setItem(doorsKey, JSON.stringify([...saved]))
+      } catch {
+        // Not remembered, but the section still opens.
+      }
       return next
     })
   /** Open the section holding `#target` (a jump link, or an editor opened from outside it), then show it. */
