@@ -3,9 +3,26 @@ vi.mock('@/lib/prisma', () => ({ prisma: {} }))
 import { sgCatalogRows } from '@/lib/survivor-guillotine/providerCatalog'
 import { sgNbaDateAwaitingTipoff, sgNflWeekAwaitingKickoff, sgScheduleRows } from '@/lib/survivor-guillotine/providerSchedule'
 import { sgNflSnapshotRows } from '@/lib/survivor-guillotine/providerNflSnapshot'
+import { officialNbaSchedule } from '@/lib/survivor-guillotine/providerNbaOfficial'
 const ids = new Map([['1','KC'],['2','BUF']])
 const game = { season_type:'Regular Season',season:2026,game_ID:'g',game_time:'2026-10-25T17:00:00Z',home_team_ID:1,away_team_ID:2,week:7,status:'Final' }
 describe('live provider normalization', () => {
+ it('admits the provider’s NBA Cup quarterfinal and excludes its championship with the same label', () => {
+  const quarterfinal = { ...game, game_ID: '20261204-17-5', game_time: '2026-12-05T00:00:00Z', season_type: 'In-Season Tournament' }
+  const championship = { ...quarterfinal, game_ID: 'cup-final', game_time: '2026-12-12T01:00:00Z' }
+  const regular = { ...game, game_ID: 'regular' }
+  const teams = new Map([['1', 'ATL'], ['2', 'PHI']])
+  const official = (gameId: string, gameDateTimeUTC: string) => ({
+   gameId, gameDateTimeUTC, homeTeam: { teamId: 1, teamTricode: 'ATL' }, awayTeam: { teamId: 2, teamTricode: 'PHI' },
+  })
+  const schedule = officialNbaSchedule({ leagueSchedule: { seasonYear: '2026-27', gameDates: [{ games: [
+   official('0022601202', quarterfinal.game_time), official('0062600001', championship.game_time),
+  ] }] } }, 2026, true)
+  expect(sgScheduleRows('NBA', 2026, [quarterfinal, championship, regular], teams, x => x, schedule).map(row => row.externalId))
+   .toEqual([quarterfinal.game_ID, regular.game_ID])
+  expect(() => sgScheduleRows('NBA', 2026, [{ ...quarterfinal, game_time: '2026-12-05T01:00:00Z' }], teams, x => x, schedule))
+   .toThrow('SCHEDULE_GAME_MISMATCH')
+ })
  it('waits for a known future NBA slate, while unknown, started, and final slates still fetch',()=>{
   const [future]=sgScheduleRows('NBA',2026,[{...game,status:'Scheduled'}],ids,x=>x)
   const before=new Date('2026-10-25T16:00:00Z'),after=new Date('2026-10-25T18:00:00Z')

@@ -1,12 +1,13 @@
 import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { riFetchRows } from '@/lib/workers/providers/rollingInsightsRest'
-import { classifyRiSeasonType } from '@/lib/sports-data/riSeasonType'
+import { classifyRiSeasonType, isRiNbaCupLabel } from '@/lib/sports-data/riSeasonType'
 import { normalizeGameStatus } from '@/lib/sports/gameStatus'
 import { normalizeNflTeam } from '@/lib/redraft/lineupLock'
 import { dailyTeamCode, readDailyTeamNames } from '@/lib/redraft/dailyTeamIdentity'
 import { easternCalendarDay } from '@/lib/sports-data/easternGameDay'
 import type { SGProviderSport } from './providerCatalog'
+import { matchOfficialNbaGame, readSGOfficialNbaSchedule, type OfficialGame } from './providerNbaOfficial'
 
 export type SGScheduledGame = { externalId: string; homeTeam: string; awayTeam: string; startTime: Date; week: number }
 /** A published future slate has no weekly stats yet; an unknown or started slate must still be fetched. */
@@ -18,7 +19,7 @@ export function sgNbaDateAwaitingTipoff(games: readonly (SGScheduledGame & { sta
   const slate = games.filter(game => easternCalendarDay(game.startTime)?.toISOString().slice(0, 10) === date)
   return sgNflWeekAwaitingKickoff(slate, now)
 }
-export function sgScheduleRows(sport: SGProviderSport, season: number, raw: unknown[], teamIds: ReadonlyMap<string, string>, normalizeTeam: (name: string) => string) {
+export function sgScheduleRows(sport: SGProviderSport, season: number, raw: unknown[], teamIds: ReadonlyMap<string, string>, normalizeTeam: (name: string) => string, officialNbaGames: OfficialGame[] = []) {
   const knownTeams = new Set([...teamIds.values()].map(normalizeTeam))
   const games: Array<SGScheduledGame & { status: string }> = []
   for (const value of raw) {
@@ -26,9 +27,10 @@ export function sgScheduleRows(sport: SGProviderSport, season: number, raw: unkn
     const row = value as Record<string, unknown>
     // Measured NFL schedule label: Hall of Fame exhibition, before the regular slate.
     if (sport === 'NFL' && row.season_type === 'HOF') continue
+    const nbaCup = sport === 'NBA' && isRiNbaCupLabel(row.season_type)
     const kind = classifyRiSeasonType(row.season_type)
-    if (!kind) throw Error('Provider schedule has an unknown season type')
-    if (kind !== 'regular') continue
+    if (!kind && !nbaCup) throw Error('Provider schedule has an unknown season type')
+    if (kind !== 'regular' && !nbaCup) continue
     if (Number(String(row.season ?? '').slice(0, 4)) !== season) throw Error('Provider schedule returned another season')
     const externalId = String(row.game_ID ?? row.game_id ?? ''), startTime = new Date(String(row.game_time ?? ''))
     const homeTeam = normalizeTeam(teamIds.get(String(row.home_team_ID)) ?? String(row.home_team ?? ''))
@@ -37,7 +39,10 @@ export function sgScheduleRows(sport: SGProviderSport, season: number, raw: unkn
     if (!externalId || !Number.isFinite(startTime.getTime()) || !/^[A-Z0-9]{2,8}$/.test(homeTeam) || !/^[A-Z0-9]{2,8}$/.test(awayTeam) ||
       !knownTeams.has(homeTeam) || !knownTeams.has(awayTeam) || homeTeam === awayTeam || !Number.isInteger(week) || (sport === 'NFL' && (week < 1 || week > 18))) throw Error('Provider schedule has an unresolved game or team')
     const status = normalizeGameStatus(String(row.status ?? ''))
-    games.push({ externalId, homeTeam, awayTeam, startTime, week, status })
+    const game = { externalId, homeTeam, awayTeam, startTime, week, status }
+    // The NBA's 002 schedule includes Cup quarterfinals and semifinals. Its 006 championship is excluded.
+    if (nbaCup && !matchOfficialNbaGame(game, officialNbaGames).id.startsWith('002')) continue
+    games.push(game)
   }
   if (!games.length || new Set(games.map(game => game.externalId)).size !== games.length) throw Error('Provider regular-season schedule is empty or duplicated')
   return games
@@ -51,7 +56,12 @@ export async function syncSGProviderSchedule(sport: SGProviderSport, season: num
   const teamIds = new Map(teams.flatMap(team => team.shortName ? [[team.externalId, team.shortName] as const] : []))
   const names = sport === 'NBA' ? await readDailyTeamNames(prisma, sport) : undefined
   const normalize = (team: string) => sport === 'NFL' ? normalizeNflTeam(team) : dailyTeamCode(sport, team, names)
-  const rows = sgScheduleRows(sport, season, result.rows, teamIds, normalize), source = 'rolling_insights'
+  const officialNbaGames = sport === 'NBA' && result.rows.some(row =>
+    row !== null && typeof row === 'object' && 'season_type' in row && isRiNbaCupLabel(row.season_type),
+  )
+    ? await readSGOfficialNbaSchedule(season)
+    : []
+  const rows = sgScheduleRows(sport, season, result.rows, teamIds, normalize, officialNbaGames), source = 'rolling_insights'
   const [oldGames, oldLocks] = await Promise.all([
     prisma.sportsGame.findMany({ where: { sport, season, source }, select: { externalId: true, homeTeam: true, awayTeam: true, startTime: true, status: true, week: true, seasonType: true } }),
     prisma.gameSchedule.findMany({ where: { sportType: sport, season }, select: { id: true, externalId: true, homeTeam: true, awayTeam: true, startTime: true, status: true, weekOrRound: true } }),

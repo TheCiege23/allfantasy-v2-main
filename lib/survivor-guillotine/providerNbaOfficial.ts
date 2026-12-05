@@ -10,7 +10,7 @@ import type { SGScheduledGame } from './providerSchedule'
 export const SG_OFFICIAL_NBA_SOURCE = 'nba_official_live'
 type Obj = Record<string, any>
 const obj = (value: unknown): Obj => value && typeof value === 'object' && !Array.isArray(value) ? value as Obj : {}
-type OfficialGame = { id: string; home: string; away: string; start: string; season: number; final?: boolean }
+export type OfficialGame = { id: string; home: string; away: string; start: string; season: number; final?: boolean }
 type Identity = { id: string; canonicalName: string; rollingInsightsId: string | null }
 // Verified against official NBA boxes and the primary NBA player catalog.
 // Each alias checks BOTH provider IDs and BOTH names; suffixes are never dropped globally.
@@ -36,23 +36,28 @@ const fields: Record<string, string> = { points: 'points', field_goals_made: 'fi
   free_throws_made: 'freeThrowsMade', free_throws_attempted: 'freeThrowsAttempted', three_points_made: 'threePointersMade', three_points_attempted: 'threePointersAttempted',
   assists: 'assists', steals: 'steals', blocks: 'blocks', offensive_rebounds: 'reboundsOffensive', defensive_rebounds: 'reboundsDefensive', total_rebounds: 'reboundsTotal', turnovers: 'turnovers', fouls: 'foulsPersonal' }
 
-export function officialNbaSchedule(payload: unknown, season: number): OfficialGame[] {
+export function officialNbaSchedule(payload: unknown, season: number, includeCupChampionship = false): OfficialGame[] {
   const schedule = obj(obj(payload).leagueSchedule)
   if (String(schedule.seasonYear).slice(0,4) !== String(season) || !Array.isArray(schedule.gameDates)) return fail('SCHEDULE_SEASON_MISMATCH')
   const games: OfficialGame[] = schedule.gameDates.flatMap((day: Obj) => Array.isArray(day.games) ? day.games : []).flatMap((g: Obj) => {
-    if (!String(g.gameId).startsWith('002' + String(season).slice(2))) return []
+    const id = String(g.gameId)
+    const regular = id.startsWith('002' + String(season).slice(2))
+    const cupChampionship = includeCupChampionship && id.startsWith('006' + String(season).slice(2))
+    if (!regular && !cupChampionship) return []
     // Published Cup placeholders have teamId=0; they cannot match a real league game.
     if (obj(g.homeTeam).teamId === 0 || obj(g.awayTeam).teamId === 0) return []
     const home = dailyTeamCode('NBA', obj(g.homeTeam).teamTricode), away = dailyTeamCode('NBA', obj(g.awayTeam).teamTricode), start = String(g.gameDateTimeUTC)
-    if (!/^002\d{7}$/.test(String(g.gameId)) || !/^[A-Z]{3}$/.test(home) || !/^[A-Z]{3}$/.test(away) || home === away || !Number.isFinite(Date.parse(start))) return fail('INVALID_SCHEDULE_GAME')
-    return [{ id: String(g.gameId), home, away, start, season, final: g.gameStatus === 3 }]
+    if (!/^00[26]\d{7}$/.test(id) || !/^[A-Z]{3}$/.test(home) || !/^[A-Z]{3}$/.test(away) || home === away || !Number.isFinite(Date.parse(start))) return fail('INVALID_SCHEDULE_GAME')
+    return [{ id, home, away, start, season, final: g.gameStatus === 3 }]
   })
   if (!games.length || new Set(games.map(g => g.id)).size !== games.length) return fail('DUPLICATE_OR_EMPTY_SCHEDULE')
   return games
 }
 
 export function matchOfficialNbaGame(expected: SGScheduledGame, games: OfficialGame[]) {
-  const matches = games.filter(g => g.home === dailyTeamCode('NBA', expected.homeTeam) && g.away === dailyTeamCode('NBA', expected.awayTeam) && Date.parse(g.start) === expected.startTime.getTime())
+  const home = dailyTeamCode('NBA', expected.homeTeam)
+  const away = dailyTeamCode('NBA', expected.awayTeam)
+  const matches = games.filter(g => g.home === home && g.away === away && Date.parse(g.start) === expected.startTime.getTime())
   if (matches.length !== 1) return fail('SCHEDULE_GAME_MISMATCH')
   return matches[0]
 }
@@ -117,17 +122,20 @@ export function prepareSGOfficialNbaBox(expected: SGScheduledGame, match: Offici
   return { rows, coverage, officialGameId: match.id, homeScore, awayScore }
 }
 
+export async function readSGOfficialNbaSchedule(season: number): Promise<OfficialGame[]> {
+  const key = 'sg:nba-official-schedule-with-cup:' + season
+  const cached = await prisma.sportsDataCache.findUnique({ where: { cacheKey: key } })
+  if (cached && cached.expiresAt > new Date() && Array.isArray(obj(cached.data).games)) return obj(cached.data).games
+  const games = officialNbaSchedule(await fetchOfficialNbaSchedule(), season, true)
+  const data = { games }, expiresAt = new Date(Date.now() + 600000)
+  await prisma.sportsDataCache.upsert({ where: { cacheKey: key }, create: { cacheKey: key, data, expiresAt }, update: { data, expiresAt } })
+  return games
+}
+
 /** Only incomplete final primary boxes use this independently validated, atomic replacement. */
 export async function recoverSGOfficialNbaGames(season: number, expected: SGScheduledGame[]) {
   if (!expected.length) return []
-  const key = 'sg:nba-official-schedule:' + season, cached = await prisma.sportsDataCache.findUnique({where:{cacheKey:key}})
-  let games: OfficialGame[]
-  if (cached && cached.expiresAt > new Date() && Array.isArray(obj(cached.data).games)) games = obj(cached.data).games
-  else {
-    games = officialNbaSchedule(await fetchOfficialNbaSchedule(), season)
-    const data = { games }, expiresAt = new Date(Date.now()+600000)
-    await prisma.sportsDataCache.upsert({where:{cacheKey:key},create:{cacheKey:key,data,expiresAt},update:{data,expiresAt}})
-  }
+  const games = (await readSGOfficialNbaSchedule(season)).filter(game => game.id.startsWith('002'))
   const identities = await prisma.playerIdentityMap.findMany({where:{sport:'NBA',rollingInsightsId:{not:null}},select:{id:true,canonicalName:true,rollingInsightsId:true}})
   const results = []
   for (const target of expected) {

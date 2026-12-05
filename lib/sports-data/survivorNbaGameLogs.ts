@@ -6,7 +6,7 @@ import { riFetchRows } from '@/lib/workers/providers/rollingInsightsRest'
 import { RI_SOCCER_LEAGUES, riSupports } from '@/lib/sports-data/rollingInsightsSupport'
 import { getRollingInsightsSportCode } from '@/lib/providers/rollingInsightsFieldMaps'
 import type { RollingInsightsSoccerLeagueCode } from '@/lib/providers/rollingInsightsSoccerLeague'
-import { classifyRiSeasonType, type RiSeasonType } from '@/lib/sports-data/riSeasonType'
+import { classifyRiSeasonType, isRiNbaCupLabel, type RiSeasonType } from '@/lib/sports-data/riSeasonType'
 import { easternCalendarDay, gameDayFromRiGameId } from '@/lib/sports-data/easternGameDay'
 import { certifyFinalRiBox } from './gameBoxCoverage'
 import { dailyBoxCoverage, invalidateGameStatCoverage, writeStatCoverage } from './statCoverage'
@@ -389,6 +389,8 @@ export async function ingestRollingInsightsGameLogs(opts: {
   expectedSeason?: number
   /** Historical season reconciliation uses exact schedule game IDs and per-game receipts. */
   gameIds?: ReadonlySet<string>
+  /** Regular-season IDs verified by Survivor schedule sync. Excludes the NBA Cup championship. */
+  regularNbaScheduleGameIds?: ReadonlySet<string>
   reportGames?: boolean
   batchPlayerWrites?: boolean
   /** Documented exact-game retry for a missing historical box; never an ID alias. */
@@ -482,6 +484,11 @@ export async function ingestRollingInsightsGameLogs(opts: {
         if (!box) continue
         if(opts.providerGameId&&box.providerGameId!==opts.providerGameId)continue
         if(opts.gameIds&&!opts.gameIds.has(box.providerGameId))continue
+        // The caller's regular-season schedule cross-checks NBA Cup IDs against the official schedule.
+        if (sport === 'NBA' && opts.regularNbaScheduleGameIds) {
+          if (!opts.regularNbaScheduleGameIds.has(box.providerGameId)) continue
+          if (isRiNbaCupLabel(box.seasonTypeLabel)) box.seasonType = 'regular'
+        }
         if(box.season==null || (opts.expectedSeason!=null && box.season!==opts.expectedSeason)) {
           result.errors.push(`game ${box.providerGameId}: provider season missing or outside requested season`)
           continue
