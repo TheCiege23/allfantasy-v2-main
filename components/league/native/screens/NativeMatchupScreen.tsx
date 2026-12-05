@@ -1,7 +1,7 @@
 'use client'
 
 import { SLEEPER_PROJECTION_TITLE } from '@/lib/redraft/nflRosterOutlookModel'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import type { UserLeague } from '@/app/dashboard/types'
 import type { MatchupCenterPayload, MatchupPlayerSlot } from '@/lib/matchup-center/types'
@@ -135,6 +135,71 @@ function SlotPoints({ p, other, side, show }: { p: MatchupPlayerSlot | null; oth
 }
 
 type ScreenProps = { league: UserLeague; onSelectTab: (id: string) => void }
+
+/**
+ * Your starters who cannot score this week and can still be swapped: out, on injured reserve, suspended, on a bye,
+ * or an empty slot. Only a game not yet started counts, because a started game's slot is locked.
+ * This is the one thing on the "This week" screen that asks for a tap (simplify plan, league page step 2).
+ */
+export function startersWhoCannotPlay(starters: ReadonlyArray<MatchupPlayerSlot | null>): string[] {
+  const out: string[] = []
+  for (const p of starters) {
+    if (!p) continue
+    if (p.gameStatus !== 'upcoming') continue
+    const status = String(p.injuryStatus ?? '').trim()
+    const empty = !p.playerId || /^empty$/i.test(p.name)
+    const bye = String(p.opponent ?? '').toUpperCase() === 'BYE'
+    const hurt = /^(out|o|ir|injured reserve|suspended|sus|susp|pup|na)$/i.test(status)
+    if (empty || bye || hurt) out.push(empty ? `An empty ${p.position || 'starter'} slot` : bye ? `${p.name} (bye)` : `${p.name} (${status.length <= 3 ? status.toUpperCase() : status.toLowerCase()})`)
+  }
+  return out
+}
+
+/** Which doors on this screen are open, remembered per league (rule 4: more stays open once opened). */
+function useOpenDoors(leagueId: string) {
+  const key = `af-week-doors:${leagueId}`
+  const [open, setOpen] = useState<Set<string>>(() => new Set())
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(key)
+      setOpen(new Set(raw ? (JSON.parse(raw) as string[]).filter((x) => typeof x === 'string') : []))
+    } catch {
+      setOpen(new Set())
+    }
+  }, [key])
+  const toggle = useCallback(
+    (id: string, isOpen: boolean) => {
+      setOpen((prev) => {
+        if (prev.has(id) === isOpen) return prev
+        const next = new Set(prev)
+        if (isOpen) next.add(id)
+        else next.delete(id)
+        try {
+          window.localStorage.setItem(key, JSON.stringify([...next]))
+        } catch {
+          /* private mode: the door still works, it just is not remembered */
+        }
+        return next
+      })
+    },
+    [key],
+  )
+  return { open, toggle }
+}
+
+function WeekDoor({ id, label, doors, children }: { id: string; label: string; doors: ReturnType<typeof useOpenDoors>; children: ReactNode }) {
+  return (
+    <details
+      className="nls-card nls-week-door"
+      data-testid={`matchup-door-${id}`}
+      open={doors.open.has(id)}
+      onToggle={(e) => doors.toggle(id, (e.currentTarget as HTMLDetailsElement).open)}
+    >
+      <summary className="nls-label nls-fold-summary">{label}</summary>
+      <div className="nls-week-door-body">{children}</div>
+    </details>
+  )
+}
 
 export function NativeMatchupScreen(props: ScreenProps) {
   const rd = useRedraftScreen(props.league)
@@ -556,10 +621,10 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
     for (const ids of byPair.values()) if (ids.length > 1) ids.forEach((id, i) => out.set(id, { n: i + 1, of: ids.length }))
     return out
   }, [games])
-  const boardCard = (limit: number | null) => {
+  const boardCard = (limit: number | null, bare = false) => {
     const shown = games && limit != null && games.length > limit ? games.slice(0, limit) : games
-    return (
-    <Card label={`League scoreboard · Wk ${week}`}>
+    const body = (
+    <>
       {games && shown ? (
         games.length ? (
           // One line per game, from the league's own schedule and bracket.
@@ -612,8 +677,9 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
       ) : (
         <p className="nls-muted">Scores appear here once week {week} is scored.</p>
       )}
-    </Card>
+    </>
     )
+    return bare ? body : <Card label={`League scoreboard · Wk ${week}`}>{body}</Card>
   }
   const scoreboard = boardCard(null)
   const scoreboardGlance = boardCard(SCOREBOARD_GLANCE_GAMES)
@@ -639,10 +705,70 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
     </Card>
   ) : null
 
+  /*
+   * League page step 2 (simplify plan, owner 2026-12-05): the current week reads "This week", the eyebrow says the
+   * week and your record, and the only thing that asks for a tap is a starter who cannot play. Starters and every
+   * matchup of the week are behind doors that stay open once opened.
+   */
+  const doors = useOpenDoors(league.id)
+  const isNow = league.currentWeek != null ? week === league.currentWeek : pickedWeek == null
+  const eyebrow = !seasonTotal && left && !noGame ? `Week ${week} · ${formatRecord(left.record)}` : `Week ${week}`
+  const cantPlay =
+    isNow && payload && left && !seasonTotal && !noGame && !bestBall.lineupSetsItself && payload.matchupStatus !== 'final'
+      ? startersWhoCannotPlay(left.starters)
+      : []
+  const doored = !seasonTotal
+
+  const startersCard = payload ? (
+    <section className="nls-card nls-card-flush" aria-label="Starters">
+      <h3 className="nls-label nls-card-head">Starters</h3>
+      {seasonTotal && left?.starters.length ? (
+        <ul className="nls-rows" data-testid="season-total-starters">
+          {left.starters.map((p, i) => (
+            <li key={`${p.position}-${i}`} className="nls-mrow" data-solo="true">
+              <PosPill label={p.position ?? '—'} />
+              <SlotCell p={p} side="left" sport={league.sport} />
+              <SlotPoints p={p} other={p} side="left" show={showPlayerPoints} />
+            </li>
+          ))}
+        </ul>
+      ) : rows.length ? (
+        <ul className="nls-rows">
+          {rows.map((row, i) => {
+            return (
+              <li key={`${row.pos}-${i}`} className="nls-mrow">
+                <SlotCell p={row.l} side="left" sport={league.sport} />
+                <SlotPoints p={row.l} other={row.r} side="left" show={showPlayerPoints} />
+                <PosPill label={row.pos} />
+                <SlotPoints p={row.r} other={row.l} side="right" show={showPlayerPoints} />
+                <SlotCell p={row.r} side="right" sport={league.sport} />
+              </li>
+            )
+          })}
+        </ul>
+      ) : (
+        <p className="nls-empty">
+          {bestBall.lineupSetsItself
+            ? `No starters yet for week ${payload.week}. Your best lineup is picked for you; check back once the week is scored.`
+            : `No starters yet for week ${payload.week}. Set your lineup, or check back once the week is scored.`}
+        </p>
+      )}
+      <div className="nls-card-foot">
+        {/* The redraft score card already says Live / Final; beside the button the word stood alone (2026-12-02). */}
+        {rd ? <span /> : <span className="nls-muted nls-mono">{payload.matchupStatus === 'final' ? 'Final' : payload.matchupStatus === 'live' ? 'Live' : 'Upcoming'}</span>}
+        {/* A best ball lineup sets itself: there is nothing to edit, only a team to look at. */}
+        <button type="button" className="nls-btn" onClick={() => onSelectTab('roster')}>{bestBall.lineupSetsItself ? 'See my team' : 'Edit my lineup'}</button>
+      </div>
+    </section>
+  ) : null
+  const benchCard = !categories && (left?.bench?.players.length || right?.bench?.players.length) ? (
+    <BenchSection left={left?.bench ?? null} right={seasonTotal ? null : right?.bench ?? null} />
+  ) : null
+
   return (
-    <div className="nls" data-testid="native-matchup-screen" data-rd-screen={rd ? 'matchup' : undefined}>
-      {/* On a phone the "Week 9" title is hidden: the week picker right under it says the same (2026-12-02). */}
-      <ScreenHead eyebrow="Matchup" title={`Week ${week}`}>
+    <div className="nls" data-testid="native-matchup-screen" data-rd-screen={rd ? 'matchup' : undefined} data-this-week={isNow || undefined}>
+      {/* A past or later week's "Week 9" title is hidden on a phone: the week picker under it says the same (2026-12-02). */}
+      <ScreenHead eyebrow={eyebrow} title={isNow ? 'This week' : `Week ${week}`}>
         {weekControls}
       </ScreenHead>
 
@@ -730,57 +856,42 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
         </section>
       ) : null}
 
+      {cantPlay.length ? (
+        <section className="nls-week-alert" role="alert" data-testid="matchup-cant-play">
+          <p className="nls-week-alert-title">
+            {cantPlay.length === 1 ? 'One of your starters can\u2019t play this week.' : `${cantPlay.length} of your starters can\u2019t play this week.`}
+          </p>
+          <p className="nls-week-alert-names">{cantPlay.join(' · ')}</p>
+          <button type="button" className="nls-week-alert-btn" data-testid="matchup-set-lineup" onClick={() => onSelectTab('roster')}>
+            Set lineup
+          </button>
+        </section>
+      ) : null}
+
       {/* Divisions-tournament conference leagues, bracket weeks only: the entrant's bracket game. */}
       <TournamentBracketCard leagueId={league.id} settings={league.settings} week={week} />
 
       {payload ? (
         <div>
           {view === 'mine' ? (
-            <section className="nls-card nls-card-flush" aria-label="Starters">
-              <h3 className="nls-label nls-card-head">Starters</h3>
-              {seasonTotal && left?.starters.length ? (
-                <ul className="nls-rows" data-testid="season-total-starters">
-                  {left.starters.map((p, i) => (
-                    <li key={`${p.position}-${i}`} className="nls-mrow" data-solo="true">
-                      <PosPill label={p.position ?? '—'} />
-                      <SlotCell p={p} side="left" sport={league.sport} />
-                      <SlotPoints p={p} other={p} side="left" show={showPlayerPoints} />
-                    </li>
-                  ))}
-                </ul>
-              ) : rows.length ? (
-                <ul className="nls-rows">
-                  {rows.map((row, i) => {
-                    return (
-                      <li key={`${row.pos}-${i}`} className="nls-mrow">
-                        <SlotCell p={row.l} side="left" sport={league.sport} />
-                        <SlotPoints p={row.l} other={row.r} side="left" show={showPlayerPoints} />
-                        <PosPill label={row.pos} />
-                        <SlotPoints p={row.r} other={row.l} side="right" show={showPlayerPoints} />
-                        <SlotCell p={row.r} side="right" sport={league.sport} />
-                      </li>
-                    )
-                  })}
-                </ul>
-              ) : (
-                <p className="nls-empty">
-                  {bestBall.lineupSetsItself
-                    ? `No starters yet for week ${payload.week}. Your best lineup is picked for you; check back once the week is scored.`
-                    : `No starters yet for week ${payload.week}. Set your lineup, or check back once the week is scored.`}
-                </p>
-              )}
-              <div className="nls-card-foot">
-                {/* The redraft score card already says Live / Final; beside the button the word stood alone (2026-12-02). */}
-                {rd ? <span /> : <span className="nls-muted nls-mono">{payload.matchupStatus === 'final' ? 'Final' : payload.matchupStatus === 'live' ? 'Live' : 'Upcoming'}</span>}
-                {/* A best ball lineup sets itself: there is nothing to edit, only a team to look at. */}
-                <button type="button" className="nls-btn" onClick={() => onSelectTab('roster')}>{bestBall.lineupSetsItself ? 'See my team' : 'Edit my lineup'}</button>
-              </div>
-            </section>
+            doored ? (
+              <WeekDoor id="lineup" label="Starters and bench" doors={doors}>
+                {startersCard}
+                {benchCard}
+              </WeekDoor>
+            ) : (
+              <>
+                {startersCard}
+                {benchCard}
+              </>
+            )
           ) : (
             scoreboard
           )}
-          {view === 'mine' && !categories && (left?.bench?.players.length || right?.bench?.players.length) ? (
-            <BenchSection left={left?.bench ?? null} right={seasonTotal ? null : right?.bench ?? null} />
+          {view === 'mine' && doored && games?.length ? (
+            <WeekDoor id="games" label="Every matchup this week" doors={doors}>
+              {boardCard(null, true)}
+            </WeekDoor>
           ) : null}
           {view === 'mine' && seasonTotal && weekTable.length ? (
             <Card label={`League points · Wk ${week}`} flush>

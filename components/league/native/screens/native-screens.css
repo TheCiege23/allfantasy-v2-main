@@ -929,3 +929,26 @@ details[open] > .nls-fold-summary::after { content: 'Hide ▴'; }
   .nls-btn, .nls-btn[data-size=sm], .nls-lrow .nls-btn[data-size=sm], .nls-table-players td[data-action] .nls-btn { min-height: 44px; }
 }
 @media (max-width: 767px) { .nls-mrow[data-solo=true] { grid-template-columns: 44px minmax(0, 1fr) 64px; gap: 8px; } }
+
+/*
+ * League page step 2, "This week" (simplify plan, 2026-12-05). The title shows on a phone in the current week; an
+ * older or later week still hides its "Week 9" title, which the week picker repeats. The one alert is a starter who
+ * cannot play, and the two doors hold the starters and every game of the week.
+ */
+@media (max-width: 767px) {
+  [data-testid=native-matchup-screen][data-this-week] > .nls-head .nls-title { display: block; }
+}
+.nls-week-alert { display: grid; gap: 8px; padding: 14px 16px; border-radius: 14px; border: 1px solid #7a2e12; background: #1f0f08; }
+.nls-week-alert-title { margin: 0; color: #fed7aa; font-size: 15px; font-weight: 700; line-height: 1.3; }
+.nls-week-alert-names { margin: 0; color: #fdba74; font-size: 13px; line-height: 1.4; }
+.nls-week-alert .nls-week-alert-btn { justify-self: start; cursor: pointer; min-height: 48px; padding: 0 22px; border: 0; border-radius: 12px; background: #d6105a; color: #ffffff; font-size: 15px; font-weight: 700; }
+.nls-week-alert .nls-week-alert-btn:hover { background: #be0e50; }
+html[data-mode="light"] .nls-week-alert { border-color: #fdba74; background: #fff7ed; }
+html[data-mode="light"] .nls-week-alert-title { color: #9a3412; }
+html[data-mode="light"] .nls-week-alert-names { color: #c2410c; }
+.nls-card.nls-week-door { padding: 4px 18px; }
+.nls-week-door > summary { min-height: 52px; margin: 0; }
+.nls-week-door[open] { padding-bottom: 18px; }
+.nls-week-door[open] > summary { margin-bottom: 6px; }
+.nls-week-door-body > .nls-card { margin: 0; border: 0; padding: 0; background: none; box-shadow: none; }
+.nls-week-door-body > * + * { margin-top: 12px; }
