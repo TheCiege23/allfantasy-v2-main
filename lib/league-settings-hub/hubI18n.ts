@@ -1057,6 +1057,14 @@ const ES: Record<string, string> = {
   'Format template': 'Plantilla de formato',
   'The format your settings follow, and what changing it would do.': 'El formato que siguen tus ajustes y lo que cambiaría al modificarlo.',
   'Who is back next season?': '¿Quién vuelve la próxima temporada?',
+  'Between seasons nobody is flagged for a quiet roster. Get the league ready for next season instead.':
+    'Entre temporadas nadie queda marcado por un equipo inactivo. Mejor prepara la liga para la próxima temporada.',
+  'Before the first season nobody is flagged for a quiet roster. Get the league ready for the draft instead.':
+    'Antes de la primera temporada nadie queda marcado por un equipo inactivo. Mejor prepara la liga para el draft.',
+  'Fill them before next season so nobody drafts against an empty team.':
+    'Llénalos antes de la próxima temporada para que nadie haga el draft contra un equipo vacío.',
+  'Fill them before the draft so nobody drafts against an empty team.':
+    'Llénalos antes del draft para que nadie haga el draft contra un equipo vacío.',
   'back': 'vuelven',
   'not sure': 'no saben',
   'out': 'se van',

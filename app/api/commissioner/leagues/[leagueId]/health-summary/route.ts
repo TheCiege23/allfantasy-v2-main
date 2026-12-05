@@ -27,7 +27,8 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ leagueId: 
   const body = await buildLeagueHealthSummary(leagueId, userId)
   if (!body) return NextResponse.json({ error: 'League not found' }, { status: 404 })
   // Between seasons, an AllFantasy league's "back next season?" poll (lib/league-health/returnPoll).
-  if (body.phase === 'not_in_season' && body.source?.kind === 'native') {
+  // Not before the first season: nobody has played yet, so there is nobody to come back.
+  if (body.phase === 'not_in_season' && body.source?.kind === 'native' && !body.firstSeason) {
     const row = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true } }).catch(() => null)
     const returnPoll = row ? await readReturnPoll(leagueId, row.settings).catch(() => null) : null
     return NextResponse.json({ ...body, returnPoll })

@@ -6,7 +6,7 @@ import { resolveWriteAuthority } from '@/lib/league/write-authority'
 import { getCommissionerHubHealthForUser } from '@/lib/commissioner-hub/commissionerHubHealth'
 import { getLeagueManagerHealth } from '@/lib/commissioner-hub/managerHealth'
 import { resolveHubHealthScore } from '@/lib/core-app/commissioner/healthScore'
-import { checklistFormat, nativeSeasonPhase } from '@/lib/commissioner/weeklyChecklistService'
+import { checklistFormat, nativeSeasonStages, type SeasonStage } from '@/lib/commissioner/weeklyChecklistService'
 import { lineupSetsItself } from '@/lib/guillotine/guillotineBestBall'
 import { guillotineHealthAlerts, loadGuillotineHealthSignals } from '@/lib/guillotine/guillotineHealthSignals'
 import { readOrphanTeamCounts } from '@/lib/commissioner-workspace/rosterReads'
@@ -63,7 +63,10 @@ export async function buildLeagueHealthSummary(leagueId: string, viewerUserId: s
   const format = native ? checklistFormat(league) : null
   const lineupsSetThemselves = native && lineupSetsItself(league)
   // Imported leagues carry no season table of ours; their phase is the host's, and the snapshot's sync rule covers them.
-  const phase = native ? await nativeSeasonPhase(leagueId).catch(() => 'in_season' as const) : 'in_season'
+  const stage: SeasonStage = native
+    ? await nativeSeasonStages([leagueId]).then((m) => m.get(leagueId) ?? 'in_season').catch(() => 'in_season' as const)
+    : 'in_season'
+  const phase = stage === 'in_season' ? 'in_season' : 'not_in_season'
 
   if (phase === 'not_in_season') {
     const open = await readOrphanTeamCounts(leagueId)
@@ -72,7 +75,15 @@ export async function buildLeagueHealthSummary(leagueId: string, viewerUserId: s
       format,
       phase,
       openTeams: open.orphanCount,
-      score: { available: false, reason: 'The league is between seasons, so there is no activity to score. The score comes back in week 1.' },
+      // A league before its first draft has no "next season" to wait for: it has not had one yet (2026-12-05).
+      firstSeason: stage === 'before_first_season',
+      score: {
+        available: false,
+        reason:
+          stage === 'before_first_season'
+            ? 'The league has not played yet, so there is no activity to score. The score starts in week 1.'
+            : 'The league is between seasons, so there is no activity to score. The score comes back in week 1.',
+      },
       managers: [],
       managersRead: false,
     }

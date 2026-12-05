@@ -1,6 +1,8 @@
 import { prisma } from '@/lib/prisma'
 import { readHealthHistory } from '@/lib/league-health/healthMeter'
 import { healthTone } from '@/lib/league-media/redraftDeck'
+import { resolveWriteAuthority } from '@/lib/league/write-authority'
+import { nativeSeasonStages } from '@/lib/commissioner/weeklyChecklistService'
 
 /**
  * League health on My Leagues (2026-12-02): a commissioner sees each league's health at a glance, without opening it.
@@ -9,6 +11,9 @@ import { healthTone } from '@/lib/league-media/redraftDeck'
  * lib/league-health/healthMeter) — one query for the whole list, nothing scored here. So a chip is exactly the number
  * the league's own Commissioner Hub showed, and a league whose meter has not run lately shows no chip rather than an
  * old number dressed as current.
+ *
+ * And it shows exactly when the hub does (2026-12-05): an AllFantasy league that is not in its season gets no score on
+ * its hub ("Not scored yet"), so it gets no chip here either. Same season test (`nativeSeasonStages`), not a second one.
  */
 export type LeagueHealthChip = { score: number; tone: 'good' | 'warn' | 'bad'; change: number | null }
 
@@ -32,12 +37,24 @@ export async function attachLeagueHealth(
   for (const l of leagues) l.health = null
   const mine = leagues.filter((l) => l.isCommissioner)
   if (mine.length === 0) return
-  let rows: Array<{ id: string; settings: unknown }>
+  let rows: Array<{ id: string; platform: string | null; settings: unknown }>
   try {
-    rows = await prisma.league.findMany({ where: { id: { in: mine.map((l) => l.id) } }, select: { id: true, settings: true } })
+    rows = await prisma.league.findMany({
+      where: { id: { in: mine.map((l) => l.id) } },
+      select: { id: true, platform: true, settings: true },
+    })
   } catch {
     return
   }
-  const byId = new Map(rows.map((r) => [r.id, leagueHealthChip(r.settings, now)]))
+  const nativeIds = rows.filter((r) => resolveWriteAuthority(r) === 'NATIVE').map((r) => r.id)
+  // A failed season read keeps the chips, as the hub keeps its score when its own season read fails.
+  const stages = nativeIds.length ? await nativeSeasonStages(nativeIds).catch(() => null) : null
+  const byId = new Map(
+    rows.map((r) => {
+      const stage = stages?.get(r.id)
+      const offSeason = stages != null && nativeIds.includes(r.id) && stage !== 'in_season'
+      return [r.id, offSeason ? null : leagueHealthChip(r.settings, now)]
+    }),
+  )
   for (const l of mine) l.health = byId.get(l.id) ?? null
 }

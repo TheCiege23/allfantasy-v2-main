@@ -149,6 +149,8 @@ export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpen
     .filter(Boolean)
     .join(' ')
   const offseason = summary?.phase === 'not_in_season'
+  /** Off season, but before the league's first season: it is waiting for its first draft, not for "next season". */
+  const firstSeason = offseason && summary?.firstSeason === true
   const trend = scored ? healthSparkline([...(scored.history ?? []), scored.score], 240, 44) : null
   const change = scored?.change ?? null
 
@@ -275,14 +277,20 @@ export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpen
         ) : offseason ? (
           <>
             <p className="af-lsh-empty" data-testid="hub-health-offseason">
-              {t('Between seasons nobody is flagged for a quiet roster. Get the league ready for next season instead.')}
+              {firstSeason
+                ? t('Before the first season nobody is flagged for a quiet roster. Get the league ready for the draft instead.')
+                : t('Between seasons nobody is flagged for a quiet roster. Get the league ready for next season instead.')}
             </p>
             {(summary.openTeams ?? 0) > 0 ? (
               <div className="af-lsh-list">
                 <div className="af-lsh-row af-lsh-health-mgr" data-testid="hub-health-open-teams">
                   <span className="af-lsh-row-copy">
                     <span>{summary.openTeams === 1 ? t('1 team still needs a manager') : `${summary.openTeams} ${t('teams still need a manager')}`}</span>
-                    <span>{t('Fill them before next season so nobody drafts against an empty team.')}</span>
+                    <span>
+                      {firstSeason
+                        ? t('Fill them before the draft so nobody drafts against an empty team.')
+                        : t('Fill them before next season so nobody drafts against an empty team.')}
+                    </span>
                   </span>
                   <span className="af-lsh-health-actions">
                     <SettingsAction panel="members" variant="primary" testId="hub-health-fill-teams">
@@ -292,7 +300,8 @@ export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpen
                 </div>
               </div>
             ) : null}
-            {imported ? null : <ReturnPollRow leagueId={leagueId} poll={summary?.returnPoll ?? null} onOpenTab={onOpenTab} />}
+            {/* Before the first season nobody has played yet, so there is nobody to ask back. */}
+            {imported || firstSeason ? null : <ReturnPollRow leagueId={leagueId} poll={summary?.returnPoll ?? null} onOpenTab={onOpenTab} />}
           </>
         ) : !summary || !summary.managersRead ? (
           <p className="af-lsh-empty">{t('Manager activity could not be read for this league yet.')}</p>

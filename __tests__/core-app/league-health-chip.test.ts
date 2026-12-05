@@ -4,9 +4,13 @@ import { describe, expect, it, vi } from 'vitest'
  * League health on My Leagues (2026-12-02): the meter's latest weekly score on each league you run, read from the points
  * the meter already saves — never recomputed, never shown once it has gone stale.
  */
-const rows: Array<{ id: string; settings: unknown }> = []
+const rows: Array<{ id: string; platform?: string | null; settings: unknown }> = []
 const findMany = vi.fn(async ({ where }: { where: { id: { in: string[] } } }) => rows.filter((r) => where.id.in.includes(r.id)))
 vi.mock('@/lib/prisma', () => ({ prisma: { league: { findMany: (a: { where: { id: { in: string[] } } }) => findMany(a) } } }))
+// Where each AllFantasy league is in its year; a league missing here reads as in season.
+const stageOf = new Map<string, string>()
+const stages = vi.fn(async (ids: string[]) => new Map(ids.map((id) => [id, stageOf.get(id) ?? 'in_season'])))
+vi.mock('@/lib/commissioner/weeklyChecklistService', () => ({ nativeSeasonStages: (ids: string[]) => stages(ids) }))
 
 import { attachLeagueHealth, leagueHealthChip } from '@/lib/core-app/attachLeagueHealth'
 
@@ -51,5 +55,35 @@ describe('attachLeagueHealth', () => {
     const leagues: Array<{ id: string; isCommissioner: boolean; health?: unknown }> = [{ id: 'a', isCommissioner: true }]
     await expect(attachLeagueHealth(leagues, NOW)).resolves.toBeUndefined()
     expect(leagues[0].health).toBeNull()
+  })
+
+  it('no chip on an AllFantasy league out of its season, because its hub shows no score then either', async () => {
+    rows.length = 0
+    const fresh = { health_history: [{ at: daysAgo(1), score: 64 }] }
+    rows.push(
+      { id: 'live', platform: 'allfantasy', settings: fresh },
+      { id: 'offseason', platform: 'allfantasy', settings: fresh },
+      { id: 'new', platform: 'allfantasy', settings: fresh },
+      { id: 'sleeper', platform: 'sleeper', settings: fresh },
+    )
+    stageOf.clear()
+    stageOf.set('offseason', 'between_seasons').set('new', 'before_first_season')
+    stages.mockClear()
+    const leagues: Array<{ id: string; isCommissioner: boolean; health?: { score: number } | null }> = ['live', 'offseason', 'new', 'sleeper'].map((id) => ({ id, isCommissioner: true }))
+    await attachLeagueHealth(leagues, NOW)
+    expect(leagues.map((l) => l.health?.score ?? null)).toEqual([64, null, null, 64])
+    // Imported leagues have no season table of ours: only the AllFantasy ones are asked.
+    expect(stages).toHaveBeenCalledWith(['live', 'offseason', 'new'])
+  })
+
+  it('a failed season read keeps the chips, as the hub keeps its score', async () => {
+    rows.length = 0
+    rows.push({ id: 'a', platform: 'allfantasy', settings: { health_history: [{ at: daysAgo(1), score: 70 }] } })
+    stages.mockImplementationOnce(async () => {
+      throw new Error('db down')
+    })
+    const leagues: Array<{ id: string; isCommissioner: boolean; health?: { score: number } | null }> = [{ id: 'a', isCommissioner: true }]
+    await attachLeagueHealth(leagues, NOW)
+    expect(leagues[0].health?.score).toBe(70)
   })
 })
