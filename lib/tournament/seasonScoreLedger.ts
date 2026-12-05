@@ -645,7 +645,9 @@ export async function persistSeasonLiveScore(
   input: LiveBinding & { tournamentId: string; leagueId: string; proof: LiveScore['proof']; scores: LiveScore['scores']; now: Date },
 ) {
   const { tournamentId, leagueId, stage, period, manifestHash, proof, now } = input
-  const scores = [...input.scores].sort((a, b) => a.rosterId.localeCompare(b.rosterId))
+  // Use the same four-decimal value in the JSON receipt, its digest, and the native matchup.
+  const scores = input.scores.map(({ rosterId, points }) => ({ rosterId, points: Number(points.toFixed(4)) }))
+    .sort((a, b) => a.rosterId.localeCompare(b.rosterId))
   const key = target(leagueId, period)
   const prior = (await readSeasonLiveScores(tx, [leagueId], [period], manifestHash, stage)).get(key)
   if (prior && seasonContractHash(prior.scores) === seasonContractHash(scores)) return prior

@@ -18,19 +18,17 @@ type HistoricalContribution = { player: HistoricalPlayerState; stats: Record<str
 export type HistoricalPeriod = {
   contributions: HistoricalContribution[]; eligible: HistoricalPlayerState[]; missingPlayerIds: string[]
   slateFinal: boolean; correctionsReady: boolean; end: Date
-  nflFirstFinalObservedAt?: Date
 }
 
 export async function loadHistoricalPeriod(db: PrismaClient, args: {
   leagueId: string; seasonId: string; sport: string; season: number; week: number
-  freshNflStats?: ReadonlyMap<string, Record<string, number>>
   frozenTournament: { players: HistoricalPlayerState[]; startsAt: Date; endsAt: Date; now: Date; minimumGames: number }
 }): Promise<HistoricalPeriod> {
   const { sport, season, week, frozenTournament: { players, startsAt, endsAt, now, minimumGames } } = args
   const normalize = sport === 'NBA' ? getDailySportNormalizer(sport) : null
   if (sport !== 'NFL' && !normalize) throw new Error('Unsupported tournament scoring sport.')
-  const start = normalize ? easternCalendarDay(startsAt)! : new Date(Date.UTC(season, 0, 1))
-  const end = normalize ? new Date(easternCalendarDay(new Date(endsAt.getTime() - 1))!.getTime() + 86_400_000) : new Date(Date.UTC(season + 1, 0, 1))
+  const start = easternCalendarDay(startsAt)!
+  const end = new Date(easternCalendarDay(new Date(endsAt.getTime() - 1))!.getTime() + 86_400_000)
   const teamNames = normalize ? await readDailyTeamNames(db, sport) : undefined
   const teamCode = (team: string | null | undefined) => sport === 'NFL' ? normalizeNflTeam(team) : dailyTeamCode(sport, team, teamNames)
   const games = await db.sportsGame.findMany({ where: { sport, ...(normalize
@@ -50,34 +48,23 @@ export async function loadHistoricalPeriod(db: PrismaClient, args: {
       eligible.set([player.rosterId, player.playerId].join(':'), player)
     }
   }
-  const proofs = await readStatCoverage(db, sport, season, week, start, end)
   const contributions: HistoricalContribution[] = []
   const missing = new Set(players.filter(player => !teamCode(player.team)).map(player => player.playerId))
-  const slateKeys = slate.map(game => coverageGameKey(game, teamCode)).sort()
   let correctionsReady = false
-  let nflFirstFinalObservedAt: Date | undefined
   if (!normalize) {
     const ids = [...new Set([...eligible.values()].map(player => player.playerId))]
-    const rows = args.freshNflStats ? [] : await db.playerWeeklyScore.findMany({ where: { sport, season, week, playerId: { in: ids } } })
-    const proof = proofs.find(row => row.kind === 'week' && row.identitySpace === 'sleeper' && row.source === 'sleeper_weekly_stats'
-      && row.week === week && JSON.stringify(row.gameKeys) === JSON.stringify(slateKeys))
-    const verified = proof ? new Set((await db.playerIdentityMap.findMany({
-      where: { sport, sleeperId: { in: ids } }, select: { sleeperId: true },
-    })).map(row => row.sleeperId)) : new Set<string>()
+    const rows = await db.playerWeeklyScore.findMany({ where: { sport, season, week, playerId: { in: ids } } })
+    const statsByPlayer = new Map(rows.map(row => [row.playerId, row.stats]))
     for (const player of eligible.values()) {
-      const stats = args.freshNflStats
-        ? args.freshNflStats.get(player.playerId)
-        : rows.find(row => row.playerId === player.playerId)?.stats
+      const stats = statsByPlayer.get(player.playerId)
       if (stats && typeof stats === 'object' && !Array.isArray(stats) && Object.keys(stats).length) {
         contributions.push({ player, stats: stats as Record<string, number>, gameId: 'week:' + week })
-      } else if (!(proof && verified.has(player.playerId) && !proof.participantIds.includes(player.playerId)
-        && (!args.freshNflStats || args.freshNflStats.has(player.playerId)))) {
+      } else {
         missing.add(player.playerId)
       }
     }
-    nflFirstFinalObservedAt = proof?.firstFinalObservedAt
-    correctionsReady = !!proof && statCoverageCorrectionsReady(proof, now)
   } else {
+    const proofs = await readStatCoverage(db, sport, season, week, start, end)
     const covered = new Set<string>()
     const bridge = await bridgeRosterIdsToGameLogIds(db, [sport], [...new Set(players.map(player => player.playerId))])
     if (bridge.ambiguous.length) throw new Error('Tournament game stats have an ambiguous player identity.')
@@ -126,7 +113,7 @@ export async function loadHistoricalPeriod(db: PrismaClient, args: {
         catch { return false }
       }) && statCoverageCorrectionsReady(proof, now)))
   }
-  return { contributions, eligible: [...eligible.values()], missingPlayerIds: [...missing], end, correctionsReady, nflFirstFinalObservedAt,
+  return { contributions, eligible: [...eligible.values()], missingPlayerIds: [...missing], end, correctionsReady,
     slateFinal: correctionsReady && slate.length >= minimumGames && slate.every(game => normalizeGameStatus(game.status) === 'final')
       && Math.max(...slate.map(game => game.startTime!.getTime())) + 12 * 3600_000 <= now.getTime() && endsAt <= now }
 }

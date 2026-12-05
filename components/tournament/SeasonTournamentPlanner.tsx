@@ -4,6 +4,7 @@ import { SeasonRuleLabels, SeasonRosterPresetPicker } from './SeasonRuleLabels'
 import { useState } from 'react'
 import { SeasonIdentityHero, SeasonCrest } from './SeasonIdentity'
 import { SeasonTournamentMoments } from './SeasonTournamentMoments'
+import { SeasonFormatPreview } from './SeasonFormatPreview'
 import { SeasonIdentityEditor } from './SeasonIdentityEditor'
 import { identityArt, defaultSeasonArt } from '@/lib/tournament/seasonArtwork'
 import { SeasonRegistrationManager } from './SeasonRegistrationManager'
@@ -12,16 +13,18 @@ import { SeasonPlayingRulesEditor } from './SeasonPlayingRulesEditor'
 import Link from 'next/link'
 import { buildSeasonLeagueLayout } from '@/lib/tournament/seasonLeagueLayout'
 import { useRouter } from 'next/navigation'
-import { buildSeasonBlueprint, defaultSeasonBlueprint, defaultSeasonCompetition, seasonFieldShape, type SeasonBlueprint, type SavedSeasonBlueprint, type BlueprintStaffRole } from '@/lib/tournament/seasonBlueprint'
+import { buildSeasonBlueprint, defaultKbiSeasonBlueprint, defaultSeasonBlueprint, defaultSeasonCompetition, seasonFieldShape, type SeasonBlueprint, type SavedSeasonBlueprint, type BlueprintStaffRole } from '@/lib/tournament/seasonBlueprint'
+
+import { isFullKingBuffaloField, KBI_FORMAT, seededRoomFieldSizes } from '@/lib/tournament/seasonKbi'
 
 type SavedPlan = SavedSeasonBlueprint
 const field = 'min-h-11 w-full rounded-xl border border-white/20 bg-slate-900 px-3 py-2 text-white'
 const newPlan = (sport?: 'NFL' | 'NBA') => ({ ...defaultSeasonBlueprint(sport), competition: defaultSeasonCompetition() })
 const panel = 'min-w-0 rounded-2xl border border-white/15 bg-slate-900/70 p-4 sm:p-6'
 
-export function SeasonTournamentPlanner({ saved, initial }: { saved?: SavedPlan; initial?: { sport: 'NFL' | 'NBA'; participants: number } }) {
+export function SeasonTournamentPlanner({ saved, initial, kbiPilot = false }: { saved?: SavedPlan; initial?: { sport: 'NFL' | 'NBA'; participants: number }; kbiPilot?: boolean }) {
   const router = useRouter()
-  const [config, setConfig] = useState<SeasonBlueprint>(saved?.config ?? (initial ? { ...newPlan(initial.sport), participants: initial.participants } : newPlan()))
+  const [config, setConfig] = useState<SeasonBlueprint>(saved?.config ?? (kbiPilot ? defaultKbiSeasonBlueprint() : initial ? { ...newPlan(initial.sport), participants: initial.participants } : newPlan()))
   const [divisionText, setDivisionText] = useState(config.divisions.join('\n'))
   const [leagueText, setLeagueText] = useState(config.leagueNames.join('\n'))
   const [busy, setBusy] = useState(false)
@@ -30,6 +33,7 @@ export function SeasonTournamentPlanner({ saved, initial }: { saved?: SavedPlan;
   const [staffRole, setStaffRole] = useState<BlueprintStaffRole>('viewer')
   const [editing, setEditing] = useState(!saved)
   const canEdit = !saved || saved.canEditSettings
+  const kbi = config.competition?.format === KBI_FORMAT
   const [notice, setNotice] = useState('')
   const change = <K extends keyof SeasonBlueprint>(key: K, value: SeasonBlueprint[K]) => setConfig(c => {
     const next = { ...c, [key]: value }
@@ -91,9 +95,10 @@ export function SeasonTournamentPlanner({ saved, initial }: { saved?: SavedPlan;
     <SeasonIdentityHero config={plan?.config ?? config}>
       <p className="text-sm font-semibold uppercase tracking-widest text-amber-300">Tournament leagues · NFL + NBA</p>
       <h1 className="mt-2 text-2xl font-bold sm:text-4xl">{saved ? config.name : 'One field. Three drafts. One champion.'}</h1>
-      <p className="mt-3 max-w-3xl text-slate-300">Two points-based qualifiers narrow the field. Survivors enter balanced new leagues and redraft. The final stage is a weekly head-to-head bracket.</p>
+      <p className="mt-3 max-w-3xl text-slate-300">{kbi ? 'Two qualifiers, two draft byes and one 12-manager points final.' : 'Two points-based qualifiers narrow the field. Survivors enter balanced new leagues and redraft. The final stage is a weekly head-to-head bracket.'}</p>
       <p className="mt-3 rounded-lg border border-amber-400/30 p-3 text-sm text-amber-200">{saved?.publication ? 'Rules are frozen. AllFantasy prepares the rooms after the owner freezes the field. Approve the opening drafts after reviewing the schedule and player pools. Released drafts start on the published schedule.' : 'Save the rules, verify the calendar and publish before opening registration.'}</p>
     </SeasonIdentityHero>
+    {saved?.isOwner && <SeasonFormatPreview initialSport={config.sport} />}
     {saved?.championName ? <p role="status">Champion · {saved.championName}</p> : saved?.currentStage ? <p role="status">Tournament round {saved.currentStage} of 3</p> : null}
     {!!saved?.missedDrafts?.length && <section role="alert" className="rounded-xl border border-amber-300/40 p-4 text-amber-200">
       <h2 className="font-semibold">Stage scoring is held for draft review</h2>
@@ -113,10 +118,18 @@ export function SeasonTournamentPlanner({ saved, initial }: { saved?: SavedPlan;
         <fieldset disabled={!canEdit || !editing || busy} className="min-w-0 space-y-4">
           <label className="block">Tournament name<input className={field} value={config.name} maxLength={120} onChange={e => change('name', e.target.value)} /></label>
           <div className="grid gap-4 sm:grid-cols-2">
-            <label>Sport<select className={field} value={config.sport} onChange={e => setConfig({ ...newPlan(e.target.value as 'NFL' | 'NBA'), name: config.name })}><option>NBA</option><option>NFL</option></select></label>
-            <label>Participants<input className={field} type="number" min={64} max={192} step={config.competition ? 1 : 4} value={config.participants} onChange={e => change('participants', Number(e.target.value))} /></label>
+            <label>Sport<select className={field} disabled={kbi} value={config.sport} onChange={e => setConfig({ ...newPlan(e.target.value as 'NFL' | 'NBA'), name: config.name })}><option>NBA</option><option>NFL</option></select></label>
+            <label>Participants{kbi ? <select className={field} value={config.participants} onChange={event => {
+              const participants = Number(event.target.value)
+              if (isFullKingBuffaloField(config.sport, participants) && divisionText.split('\n').filter(name => name.trim()).length !== 2) {
+                setDivisionText('Black\nGold')
+                setConfig(current => ({ ...current, divisions: ['Black', 'Gold'], artwork: undefined }))
+              }
+              change('participants', participants)
+            }}>{seededRoomFieldSizes(config.sport).map(size => <option key={size} value={size}>{size} managers</option>)}</select>
+              : <input className={field} type="number" min={64} max={192} step={config.competition ? 1 : 4} value={config.participants} onChange={e => change('participants', Number(e.target.value))} />}</label>
           </div>
-          {config.competition ? (
+          {kbi ? <p className="text-sm text-slate-300">12 managers per room. The commissioner schedules both draft bye weeks. Trading stays off.</p> : config.competition ? (
             <div className="space-y-3 rounded-xl border border-white/15 p-3">
               <h3 className="font-semibold">League sizes and qualification</h3>
               <p className="text-sm text-slate-400">64–192 entrants and 8–14 per league. League counts are balanced automatically unless you set them here.</p>
@@ -153,13 +166,13 @@ export function SeasonTournamentPlanner({ saved, initial }: { saved?: SavedPlan;
           <label className="flex min-h-11 items-center gap-3"><input type="checkbox" checked={config.trades} onChange={e => change('trades', e.target.checked)} />Allow trading during qualifiers</label>
           <label className="block">Division names, one per line (optional)<textarea className={field} rows={3} value={divisionText} onChange={e => { setDivisionText(e.target.value); const names = e.target.value.split('\n').map(s => s.trim()).filter(Boolean); setConfig(c => ({ ...c, divisions: names, ...(c.artwork ? { artwork: { ...c.artwork, divisions: names.map((_, i) => c.artwork!.divisions[i] ?? defaultSeasonArt(i % 2 ? 'gold' : 'black')) } } : {}) })) }} /></label>
           <label className="block">Opening league names, one per line (optional)<textarea className={field} rows={4} value={leagueText} onChange={e => setLeagueText(e.target.value)} /></label>
-          <label className="block">First tiebreaker after stage points<select className={field} value={config.tiebreakers[0]} onChange={e => { const first = e.target.value as SeasonBlueprint['tiebreakers'][number]; change('tiebreakers', [first, ...config.tiebreakers.filter(t => t !== first)]) }}>{(['best_week', 'wins', 'previous_seed'] as const).map(t => <option key={t} value={t}>{t === 'wins' && config.competition ? 'win rate' : t.replaceAll('_', ' ')}</option>)}</select></label>
+          <label className="block">First tiebreaker after stage points<select className={field} disabled={kbi} value={config.tiebreakers[0]} onChange={e => { const first = e.target.value as SeasonBlueprint['tiebreakers'][number]; change('tiebreakers', [first, ...config.tiebreakers.filter(t => t !== first)]) }}>{(['best_week', 'wins', 'previous_seed'] as const).map(t => <option key={t} value={t}>{t === 'wins' && config.competition ? 'win rate' : t.replaceAll('_', ' ')}</option>)}</select></label>
           <SeasonIdentityEditor config={{ ...config, divisions: divisionText.split('\n').map(s => s.trim()).filter(Boolean), leagueNames: leagueText.split('\n').map(s => s.trim()).filter(Boolean) }} onChange={next => { setConfig(next); setDivisionText(next.divisions.join('\n')); setLeagueText(next.leagueNames.join('\n')) }} />
           <SeasonRuleLabels config={config} />
           <SeasonRosterPresetPicker config={config} onChange={setConfig} />
           <SeasonPlayingRulesEditor config={{ ...config, leagueNames: leagueText.split('\n').map(s => s.trim()).filter(Boolean) }} onChange={rules => change('rules', rules)} />
         </fieldset>
-        <p className="mt-4 text-sm text-slate-300">Tiebreak order: stage points → {config.tiebreakers.map(t => t === 'wins' && config.competition ? 'win rate' : t.replaceAll('_', ' ')).join(' → ')} → {config.competition?.finalTiebreaker === 'frozen_draw' ? 'repeatable draw from the frozen field' : 'hold for commissioner review'}. {config.competition && 'Bye periods count for points and are excluded from win rate.'}</p>
+        <p className="mt-4 text-sm text-slate-300">{kbi ? 'The qualifiers rank managers by win rate, points for and higher points against. The final ranks managers by total points, win rate and higher points against. ' : 'Stage points → ' } {!kbi && config.tiebreakers.map(t => t === 'wins' && config.competition ? 'win rate' : t.replaceAll('_', ' ')).join(' → ') + ' → '}{config.competition?.finalTiebreaker === 'frozen_draw' ? 'repeatable draw from the frozen field' : 'hold for commissioner review'}. {kbi ? ' Draft bye weeks have no scoring.' : config.competition && ' Matchup byes count for points and are excluded from win rate.'}</p>
         {canEdit && editing && <button className="mt-5 min-h-12 w-full rounded-xl bg-amber-400 px-4 font-bold text-slate-950 disabled:opacity-40" onClick={save} disabled={!plan || busy}>{busy ? 'Saving…' : saved ? 'Save rule changes' : 'Save tournament plan'}</button>}
         {saved && editing && <button className="mt-3 min-h-11 w-full rounded-xl border border-white/20 px-4" onClick={cancelEditing} disabled={busy}>Cancel changes</button>}
       </section>
@@ -173,7 +186,7 @@ export function SeasonTournamentPlanner({ saved, initial }: { saved?: SavedPlan;
             <p className="text-sm text-cyan-300">Stage {stage.number} · periods {stage.startWeek}–{stage.endWeek} · fresh draft</p>
             <h3 className="mt-1 text-lg font-semibold">{stage.name}</h3>
             <p>{stage.participants} teams · {stage.leagueCount} leagues · {Math.min(...stage.sizes)}{Math.min(...stage.sizes) !== Math.max(...stage.sizes) ? '–' + Math.max(...stage.sizes) : ''} teams per league</p>
-            <p className="mt-2 text-sm text-slate-300">{stage.qualification ? stage.qualification.advance + ' advance · ' + stage.qualification.automaticPerLeague * stage.leagueCount + ' automatic · ' + stage.qualification.wildcards + ' wildcards.' : stage.number < 3 ? stage.participants / 2 + ' advance by global seed. League count halves.' : plan.bracketWeeks + ' bracket weeks; ' + plan.byes + ' first-week byes awarded to top seeds. Eliminated rosters stay locked.'}</p>
+            <p className="mt-2 text-sm text-slate-300">{stage.qualification ? stage.qualification.advance + ' advance · ' + stage.qualification.automaticPerLeague * stage.leagueCount + ' automatic · ' + stage.qualification.wildcards + ' wildcards.' : stage.number < 3 ? stage.participants / 2 + ' advance by global seed. League count halves.' : kbi ? 'Total championship points decide the winner.' : plan.bracketWeeks + ' bracket weeks; ' + plan.byes + ' first-week byes awarded to top seeds. Eliminated rosters stay locked.'}</p>
             <details className="mt-3 rounded-lg border border-white/15 p-3">
               <summary className="min-h-11 cursor-pointer py-2 text-sm text-cyan-200">Preview league names and seed slots</summary>
               <ul className="space-y-3 text-sm">{leagueLayout.find(layout => layout.stage === stage.number)?.leagues.map(league => <li key={league.key} className="border-t border-white/10 pt-3">
@@ -187,14 +200,14 @@ export function SeasonTournamentPlanner({ saved, initial }: { saved?: SavedPlan;
         </section>
         {saved?.isOwner && <section className={panel}>
           <h2 className="text-xl font-semibold">Commissioner team</h2>
-          <p className="my-3 text-sm text-slate-300">{saved.publication ? 'Live co-commissioners can post reports and open score correction reviews. The owner resolves cases.' : 'Reviewers can read the plan. Co-commissioners can edit its rules. Only you can add, change or remove staff.'}</p>
+          <p className="my-3 text-sm text-slate-300">{saved.publication ? 'Live co-commissioners can post reports and open score correction reviews. The owner resolves cases.' : 'Staff can review the plan. You control the rules and staff access.'}</p>
           <label className="block">AllFantasy username<input className={field} value={staffName} maxLength={80} onChange={e => setStaffName(e.target.value)} disabled={busy} /></label>
-          <label className="mt-3 block">New staff access<select className={field} value={staffRole} onChange={e => setStaffRole(e.target.value as BlueprintStaffRole)} disabled={busy}><option value="viewer">Reviewer — view only</option><option value="co_commissioner">Co-commissioner — edit rules</option><option value="live_co_commissioner">Live co-commissioner — reports and correction review</option></select></label>
+          <label className="mt-3 block">New staff access<select className={field} value={staffRole} onChange={e => setStaffRole(e.target.value as BlueprintStaffRole)} disabled={busy}><option value="viewer">Reviewer — view only</option><option value="co_commissioner">Co-commissioner — review rules</option><option value="live_co_commissioner">Live co-commissioner — reports and correction review</option></select></label>
           <button className="mt-3 min-h-11 rounded-xl border border-cyan-300/40 px-4 text-cyan-200 disabled:opacity-40" onClick={() => manageStaff('blueprint_add_staff', { username: staffName.trim(), role: staffRole })} disabled={busy || !staffName.trim()}>Add staff member</button>
           {saved.staff.length === 0 ? <p className="mt-4 text-sm text-slate-400">No co-commissioners or reviewers yet.</p> : <ul className="mt-4 space-y-3" aria-label="Tournament staff">{saved.staff.map(member => <li key={member.userId} className="rounded-xl border border-white/15 p-3">
             <p className="break-words font-medium">{member.displayName}</p>
             {member.username && <p className="mb-2 text-sm text-slate-400">@{member.username}</p>}
-            <label className="block">Access for {member.displayName}<select className={field} value={member.role} disabled={busy || !member.username} onChange={e => manageStaff('blueprint_add_staff', { username: member.username, role: e.target.value })}><option value="viewer">Reviewer — view only</option><option value="co_commissioner">Co-commissioner — edit rules</option><option value="live_co_commissioner">Live co-commissioner — reports and correction review</option></select></label>
+            <label className="block">Access for {member.displayName}<select className={field} value={member.role} disabled={busy || !member.username} onChange={e => manageStaff('blueprint_add_staff', { username: member.username, role: e.target.value })}><option value="viewer">Reviewer — view only</option><option value="co_commissioner">Co-commissioner — review rules</option><option value="live_co_commissioner">Live co-commissioner — reports and correction review</option></select></label>
             <button className="mt-2 min-h-11 rounded-xl border border-red-300/30 px-3 text-red-200" disabled={busy} onClick={() => manageStaff('blueprint_remove_staff', { assigneeId: member.userId })}>Remove {member.displayName}</button>
           </li>)}</ul>}
         </section>}

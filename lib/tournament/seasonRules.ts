@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { getDefaultScoringTemplate, SCORING_DEFAULTS_REGISTRY_VERSION } from '@/lib/scoring-defaults/ScoringDefaultsRegistry'
 import type { SeasonBlueprint } from './seasonBlueprint'
+import { KBI_FORMAT } from './seasonKbi'
 
 const instant = z.union([z.literal(''), z.string().datetime({ offset: true })])
 const draftWindow = z.object({ stage: z.number().int().min(1).max(3), startsAt: instant, completeBy: instant })
@@ -108,7 +109,7 @@ export function assessSeasonRules(config: SeasonBlueprint) {
     const start = ms(p.startsAt), end = ms(p.endsAt), finalize = ms(p.finalizesAt)
     add(!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(finalize) || start >= end || finalize - end < r.correctionHours * 3600000, `Period ${p.number}: set start, end and finalization with the full correction window.`)
     add(start < seasonStart || end > seasonEnd, `Period ${p.number}: scoring must stay inside the regular season.`)
-    add(p.number > config.secondCutWeek + 1 && i > 0 && start < ms(periods[i - 1]!.finalizesAt), `Period ${p.number}: the prior bracket result must finalize before the next matchup begins.`)
+    add(config.competition?.format !== KBI_FORMAT && p.number > config.secondCutWeek + 1 && i > 0 && start < ms(periods[i - 1]!.finalizesAt), `Period ${p.number}: the prior bracket result must finalize before the next matchup begins.`)
     add(i > 0 && start < ms(periods[i - 1]!.endsAt), `Period ${p.number}: scoring windows cannot overlap.`)
   })
   add(c.drafts.length !== 3 || new Set(c.drafts.map(d => d.stage)).size !== 3, 'Schedule one draft window for each of the three stages.')
@@ -118,7 +119,8 @@ export function assessSeasonRules(config: SeasonBlueprint) {
   ]
   for (const { draft, label } of windows) {
     const { stage } = draft
-    const first = c.periods.find(p => p.number === (stage === 1 ? config.startWeek : stage === 2 ? config.firstCutWeek + 1 : config.secondCutWeek + 1))
+    const byeOffset = config.competition?.format === KBI_FORMAT ? 2 : 1
+    const first = c.periods.find(p => p.number === (stage === 1 ? config.startWeek : (stage === 2 ? config.firstCutWeek : config.secondCutWeek) + byeOffset))
     const prior = c.periods.find(p => p.number === (stage === 2 ? config.firstCutWeek : config.secondCutWeek))
     const start = ms(draft.startsAt), end = ms(draft.completeBy)
     add(!Number.isFinite(start) || !Number.isFinite(end) || start >= end, `${label}: set a draft start and completion deadline.`)

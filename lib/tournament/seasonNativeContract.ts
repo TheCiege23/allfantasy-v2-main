@@ -4,7 +4,7 @@ import { buildSeasonBlueprint } from './seasonBlueprint'
 import { assessSeasonRules } from './seasonRules'
 import { buildSeasonLeagueLayout } from './seasonLeagueLayout'
 
-const member = z.object({ id: z.string().min(1), userId: z.string().min(1), displayName: z.string(), avatarUrl: z.string().nullable(), draftSlot: z.number().int().positive(), waiverPriority: z.number().int().positive(), previousSeed: z.number().int().positive().optional() })
+const member = z.object({ id: z.string().min(1), userId: z.string().min(1), displayName: z.string(), avatarUrl: z.string().nullable(), draftSlot: z.number().int().positive(), waiverPriority: z.number().int().positive(), previousSeed: z.number().int().positive().optional(), division: z.string().nullable().optional() })
 export const openingManifestSchema = z.object({
   version: z.literal(1), algorithm: z.enum(['crypto_fisher_yates_v1', 'serpentine_v1']), hashAlgorithm: z.literal('canonical_sha256_v1'),
   stage: z.union([z.literal(2), z.literal(3)]).optional(),

@@ -144,10 +144,11 @@ export async function applySeasonScoreCorrection(
       ...(game.awayRosterId ? [{ rosterId: game.awayRosterId, points: away }] : []),
     ]),
   })
-  for (const { game, home, away } of revised) {
+  const scores = new Map(official.scores.map(score => [score.rosterId, score.points]))
+  for (const { game } of revised) {
     const saved = game.lineupSnapshots as Record<string, object>
     await tx.redraftMatchup.update({ where: { id: game.id }, data: {
-      homeScore: home, awayScore: away,
+      homeScore: scores.get(game.homeRosterId)!, awayScore: scores.get(game.awayRosterId ?? '') ?? 0,
       lineupSnapshots: toPrismaJsonInput({ ...saved, seasonTournament: {
         ...saved.seasonTournament, revision: official.revision, officialScoreId: official.id, correctionId: caseId,
       } }),

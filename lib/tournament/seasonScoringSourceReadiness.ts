@@ -4,9 +4,13 @@ import { assessSeasonRiNbaCoverage } from './seasonStatAdapter'
 /** Frozen-rule source coverage only. A configured API key is not proof of live scoring readiness. */
 export function assessSeasonScoringSourceReadiness(rules: SeasonRules) {
   if (rules.sport === 'NFL') return {
-    sport: 'NFL' as const, source: 'NFL per-game adapter pending', boxContractReady: false, launchReady: false,
+    sport: 'NFL' as const, source: 'NFL weekly projections', boxContractReady: false, launchReady: false,
     measured: [] as string[], derived: [] as string[], missing: [] as string[],
-    blockers: ['A verified NFL game-level stat adapter and actual kickoff evidence are still required.', 'A complete correction-window worker has not been certified.'],
+    blockers: [
+      'Official scoring needs complete game-level stats, including confirmed inactive and zero-stat outcomes.',
+      'Actual kickoff evidence must place each lineup lock before play starts.',
+      'Official scoring needs a verified refresh after the correction window, including rescheduled games.',
+    ],
   }
   const coverage = assessSeasonRiNbaCoverage(rules)
   const missing = [...coverage.needsOtherFeed, ...coverage.unsupported]

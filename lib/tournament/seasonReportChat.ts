@@ -6,6 +6,7 @@ import { lockSeasonShell } from './seasonRounds'
 import { SEASON_REPORT_PUBLISHED } from './seasonReportPublication'
 import { seasonReportSummary, type SeasonReportSnapshot } from './seasonReportFormat'
 import { can, isSeasonLiveStaff } from './tournamentPermissions'
+import { seasonRoomAssignments } from './seasonRoomStaff'
 
 const SEASON_REPORT_CHAT_RECEIPT = 'season_report_chat_delivered'
 const COMPLETE = 'season_report_chat_complete'
@@ -20,12 +21,14 @@ export async function deliverSeasonReport(tournamentId: string, reportId: string
   return prisma.$transaction(async tx => {
     const shell = await lockSeasonShell(tx, tournamentId)
     if (!shell) return { ok: false as const, status: 404, error: 'Report not found.' }
+    let needsRoomAccess = false
     if (userId) {
       const grant = userId === shell.commissionerId ? null : await tx.tournamentShellGrant.findUnique({
         where: { tournamentId_userId: { tournamentId, userId } },
       })
       if (!can({ userId, commissionerId: shell.commissionerId, grant }, 'broadcast') && !isSeasonLiveStaff(grant)) {
-        return { ok: false as const, status: 404, error: 'Report not found.' }
+        if (audience.scope !== 'league') return { ok: false as const, status: 404, error: 'Report not found.' }
+        needsRoomAccess = true
       }
     }
     const report = await tx.tournamentAuditLog.findFirst({
@@ -36,6 +39,11 @@ export async function deliverSeasonReport(tournamentId: string, reportId: string
     const selected = data.leagues.filter(league => audience.scope === 'stage'
       || (audience.scope === 'division' ? league.division === audience.target : league.id === audience.target))
     if (!selected.length) return { ok: false as const, status: 400, error: 'Choose a league or division in this report.' }
+    if (needsRoomAccess) {
+      const assignments = await seasonRoomAssignments(tx, tournamentId)
+      if (selected.some(league => assignments.get(league.key)?.userId !== userId)) return { ok: false as const, status: 404, error: 'Report not found.' }
+    }
+    if (data.status !== 'final' && !data.official) return { ok: false as const, status: 409, error: 'This report is awaiting final scores.' }
     const destinations = selected.map(league => ({
       ...league,
       messageId: seasonResourceId(report.id, 'league-chat:' + league.id),
@@ -55,22 +63,40 @@ export async function deliverSeasonReport(tournamentId: string, reportId: string
       return binding?.league ? [{ ...destination, sender: binding.league.userId }] : []
     })
     const caption = 'Stage ' + data.stage + ' · Period ' + data.period + ' · v' + data.revision + ' · ' + data.status
+    const divisionByLeague = new Map(data.leagues.map(league => [league.id, league.division]))
     if (pending.length) {
       await tx.leagueChatMessage.createMany({
         data: pending.map(league => {
           const rows = data.rows.filter(row => row.leagueId === league.id)
           const leaders = rows.filter(row => row.weekPoints !== null).sort((a, b) => b.weekPoints! - a.weekPoints!).slice(0, 3)
+          const visibleDivisions = [...new Set(rows.flatMap(row => {
+            const division = row.division ?? league.division
+            return division ? [division] : []
+          }))]
+          const divisionLines = visibleDivisions.flatMap(division => {
+            const scores = data.rows.filter(row => (row.division ?? divisionByLeague.get(row.leagueId)) === division && row.weekPoints !== null)
+            const highScore = Math.max(...scores.map(row => row.weekPoints!))
+            const leaders = scores.filter(row => row.weekPoints === highScore)
+            return leaders.length ? ['Division leaders · ' + leaders.slice(0, 4).map(row => row.manager + ' ' + row.weekPoints).join(' · ')
+              + (leaders.length > 4 ? ' and ' + (leaders.length - 4) + ' tied' : '')] : []
+          })
+
+          const bubble = rows.filter(row => row.standing === 'Bubble')
           const lines = [
             data.tournamentName + ' standings · ' + caption,
             league.name + (league.division ? ' · ' + league.division : ''),
             seasonReportSummary(rows),
             leaders.length ? 'Period leaders · ' + leaders.map(row => row.manager + ' ' + row.weekPoints).join(' · ') : 'Period scores are pending.',
+            ...divisionLines,
+            ...bubble.length ? ['On the bubble · ' + bubble.map(row => row.manager + ': ' + row.reason).join(' · ')] : [],
             'Report ' + report.id,
           ]
           return {
             id: league.messageId, leagueId: league.id, userId: league.sender, message: lines.join('\n'), type: 'scoring_notice',
             source: null, messageSubtype: 'season_report', createdAt: now,
-            metadata: { tournamentId, reportId: report.id, leagueId: league.id, stage: data.stage, period: data.period, revision: data.revision },
+            metadata: { tournamentId, reportId: report.id, leagueId: league.id, stage: data.stage, period: data.period, revision: data.revision,
+              managerHighlights: leaders.map(row => ({ name: row.manager, avatarUrl: row.avatarUrl ?? null, points: row.weekPoints })),
+            },
           }
         }),
         skipDuplicates: true,
@@ -84,14 +110,15 @@ export async function deliverSeasonReport(tournamentId: string, reportId: string
         skipDuplicates: true,
       })
     }
-    if (audience.scope === 'stage') {
+    const unavailable = selected.length - pending.length - existing.size
+    if (audience.scope === 'stage' && unavailable === 0) {
       const id = seasonResourceId(report.id, 'league-chat-complete')
       await tx.tournamentAuditLog.upsert({
         where: { id }, update: {},
         create: { id, tournamentId, roundNumber: data.stage, action: COMPLETE, actorType: 'system', targetType: 'report', targetId: report.id, createdAt: now },
       })
     }
-    return { ok: true as const, posted: pending.length, alreadyPosted: existing.size, unavailable: selected.length - pending.length - existing.size }
+    return { ok: true as const, posted: pending.length, alreadyPosted: existing.size, unavailable }
   }, { maxWait: 5_000, timeout: 12_000 })
 }
 
@@ -101,6 +128,7 @@ export async function deliverPendingSeasonReports(now: Date) {
       SELECT DISTINCT ON (report."tournamentId") report.id, report."tournamentId", report."createdAt"
       FROM tournament_shell_audit_logs report
       WHERE report.action = ${SEASON_REPORT_PUBLISHED}
+        AND (report.data->>'status' = 'final' OR report.data->>'official' = 'true')
         AND NOT EXISTS (
           SELECT 1 FROM tournament_shell_audit_logs receipt
           WHERE receipt."tournamentId" = report."tournamentId" AND receipt."targetId" = report.id AND receipt.action = ${COMPLETE}
@@ -111,8 +139,11 @@ export async function deliverPendingSeasonReports(now: Date) {
   `
   const results = await Promise.allSettled(pending.map(report => deliverSeasonReport(report.tournamentId, report.id, { scope: 'stage' }, now)))
   return results.reduce((summary, result, i) => {
-    if (result.status === 'fulfilled' && result.value.ok) summary.posted += result.value.posted
-    else summary.errors.push(pending[i]!.id + ' report chat delivery will retry.')
+    if (result.status === 'fulfilled' && result.value.ok) {
+      summary.posted += result.value.posted
+      if (!result.value.unavailable) return summary
+    }
+    summary.errors.push(pending[i]!.id + ' report chat delivery will retry.')
     return summary
   }, { posted: 0, errors: [] as string[] })
 }

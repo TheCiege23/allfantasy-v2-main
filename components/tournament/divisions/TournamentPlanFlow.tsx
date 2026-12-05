@@ -9,6 +9,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { SeasonTournamentPlanner } from '@/components/tournament/SeasonTournamentPlanner'
+import { SeasonFormatPreview } from '@/components/tournament/SeasonFormatPreview'
 import { defaultFormatSettings, type FormatSettings } from '@/lib/tournament/divisions/engine'
 import { presetIdentity, resizeConferences, type DivisionIdentityInput } from '@/lib/tournament/divisions/identity'
 import { TournamentFormatPicker, type PointsRaceChoice, type TournamentFormatId } from './TournamentFormatPicker'
@@ -16,7 +17,7 @@ import { TournamentIdentityStep } from './TournamentIdentityStep'
 import { TournamentRulesStep } from './TournamentRulesStep'
 import { defaultDivisionsRules, type DivisionsRules } from '@/lib/tournament/divisions/rules'
 
-type Step = 'format' | 'identity' | 'rules' | 'points'
+type Step = 'format' | 'identity' | 'rules' | 'points' | 'kbi'
 
 function StepHeader({ title, sub, onBack, right }: { title: string; sub: string; onBack?: () => void; right?: React.ReactNode }) {
   return (
@@ -48,6 +49,7 @@ export function TournamentPlanFlow() {
   const [created, setCreated] = useState(false)
   const [error, setError] = useState('')
 
+  if (step === 'kbi') return <SeasonTournamentPlanner kbiPilot />
   if (step === 'points') return <SeasonTournamentPlanner initial={points} />
 
   const tournamentName = name.trim() || `${identity.divisions[0]?.name || 'Division A'} vs ${identity.divisions[1]?.name || 'Division B'}`
@@ -85,6 +87,8 @@ export function TournamentPlanFlow() {
       {step === 'format' ? (
         <>
           <StepHeader title="Choose a tournament format" sub="Plan a tournament · step 1 of 4 · you can switch formats until registration opens" />
+          <button type="button" onClick={() => setStep('kbi')} className="min-h-12 rounded-xl bg-amber-400 px-5 font-bold text-slate-950">Start an NFL 12-manager Tournament</button>
+          <SeasonFormatPreview initialSport={format === 'points_race' ? points.sport : settings.sport} allowSave />
           <TournamentFormatPicker format={format} onFormat={setFormat} settings={settings} onSettings={changeSettings} points={points} onPoints={setPoints}
             onContinue={() => {
               if (format === 'points_race') { setStep('points'); return }

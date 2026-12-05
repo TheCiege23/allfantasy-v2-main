@@ -6,6 +6,7 @@ const scoreSchema = z.object({
   period: z.number().int().min(1), revision: z.number().int().min(1),
   status: z.enum(['provisional', 'final']), points: z.number().finite().min(-1_000_000).max(1_000_000),
   wins: z.union([z.literal(0), z.literal(0.5), z.literal(1)]), played: z.boolean().optional(),
+  against: z.number().finite().min(-1_000_000).max(1_000_000).optional(),
 })
 export type TournamentWeeklyResult = z.infer<typeof scoreSchema>
 export type TournamentStageEntrant = {
@@ -36,6 +37,7 @@ export function computeSeasonTournamentStandings(input: {
   tiebreakers: Tiebreaker[]
   previousWeekRanks?: Record<string, number>
   compareWinRate?: boolean
+  rankByRecord?: boolean
   finalTieOrder?: readonly string[]
 }) {
   if (!input.stageId || !input.entrants.length) throw new Error('A stage and entrants are required.')
@@ -49,7 +51,7 @@ export function computeSeasonTournamentStandings(input: {
   if (previousSeeds.some(seed => !Number.isInteger(seed) || seed < 1) || new Set(previousSeeds).size !== previousSeeds.length) throw new Error('Previous seeds must be distinct positive integers.')
   const periods = new Set(input.periods)
   if (!periods.size || periods.size !== input.periods.length || input.periods.some(p => !Number.isInteger(p) || p < 1)) throw new Error('Distinct scoring periods are required.')
-  if (new Set(input.tiebreakers).size !== input.tiebreakers.length || input.tiebreakers.some(t => !['best_week', 'wins', 'previous_seed'].includes(t))) throw new Error('Invalid tiebreakers.')
+  if (new Set(input.tiebreakers).size !== input.tiebreakers.length || input.tiebreakers.some(t => !['best_week', 'wins', 'previous_seed', 'points_against'].includes(t))) throw new Error('Invalid tiebreakers.')
 
   const latest = new Map<string, TournamentWeeklyResult>()
   const seenVersions = new Map<string, string>()
@@ -60,18 +62,22 @@ export function computeSeasonTournamentStandings(input: {
     if (!entrant || entrant.leagueId !== row.leagueId) throw new Error('Score does not match this stage entrant and league.')
     const key = JSON.stringify([row.entrantId, row.period])
     const versionKey = JSON.stringify([row.entrantId, row.period, row.revision])
-    const payload = JSON.stringify([units(row.points), row.wins, row.status, row.leagueId, row.played ?? true])
+    const payload = JSON.stringify([units(row.points), row.wins, row.status, row.leagueId, row.played ?? true, units(row.against ?? 0)])
     if (seenVersions.has(versionKey) && seenVersions.get(versionKey) !== payload) throw new Error('Conflicting score payloads share a revision.')
     seenVersions.set(versionKey, payload)
     if (!latest.has(key) || latest.get(key)!.revision < row.revision) latest.set(key, row)
   }
 
-  const compare = (a: { id: string; total: number | null; best: number | null; wins: number; gamesPlayed: number; previousSeed: number | null }, b: typeof a) => {
+  const compare = (a: { id: string; total: number | null; best: number | null; wins: number; gamesPlayed: number; against: number; previousSeed: number | null }, b: typeof a) => {
+    const rate = b.wins * Math.max(1, a.gamesPlayed) - a.wins * Math.max(1, b.gamesPlayed)
+    if (input.rankByRecord && (a.total === null) !== (b.total === null)) return a.total === null ? 1 : -1
+    if (input.rankByRecord && rate) return rate
     const difference = (b.total ?? -Infinity) - (a.total ?? -Infinity)
     if (a.total !== b.total) return difference
     for (const t of input.tiebreakers) {
       const value = t === 'best_week' ? (b.best ?? -Infinity) - (a.best ?? -Infinity)
-        : t === 'wins' ? (input.compareWinRate ? b.wins * Math.max(1, a.gamesPlayed) - a.wins * Math.max(1, b.gamesPlayed) : b.wins - a.wins)
+        : t === 'wins' ? (input.compareWinRate ? rate : b.wins - a.wins)
+        : t === 'points_against' ? b.against - a.against
         : (a.previousSeed ?? Infinity) - (b.previousSeed ?? Infinity)
       if (value && !Number.isNaN(value)) return value
     }
@@ -85,6 +91,7 @@ export function computeSeasonTournamentStandings(input: {
     return {
       ...entrant, total, best, wins: known.reduce((sum, s) => sum + s.wins, 0),
       gamesPlayed: known.filter(score => score.played !== false).length,
+      against: known.reduce((sum, score) => sum + (score.played === false ? 0 : units(score.against ?? 0)), 0),
       pointsFor: total == null ? null : total / UNITS, bestWeek: best == null ? null : best / UNITS,
       missingPeriods: scores.filter(s => !s.row).map(s => s.period).sort((a, b) => a - b),
       provisionalPeriods: scores.filter(s => s.row?.status === 'provisional').map(s => s.period).sort((a, b) => a - b),

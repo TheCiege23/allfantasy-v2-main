@@ -33,6 +33,7 @@ type TournamentGrantLike = {
   canEditSettings: boolean
 }
 
+// Historic live-staff grants use the settings flag to activate report and correction operations.
 export function isSeasonLiveStaff(grant: { role: string; canEditSettings: boolean } | null | undefined) {
   return grant?.role === 'live_co_commissioner' && grant.canEditSettings
 }
@@ -66,18 +67,17 @@ export const GRANT_ROLES: Record<string, Omit<TournamentGrantLike, 'userId'> & {
     canEditSettings: false,
   },
   co_commissioner: {
-    label: 'Can look, message and change settings',
+    label: 'Can view and send messages',
     canBroadcast: true,
     canAdvance: false,
-    canEditSettings: true,
+    canEditSettings: false,
   },
 }
 
 /**
  * Can this viewer do this?
  *
- * 🛑 `advance` AND `grantAccess` ARE NEVER GRANTABLE, and that is the point of
- * having this function rather than a boolean check at each call site.
+ * Advancement, rule edits and staff access belong to the tournament owner.
  *
  * Advancement is the one irreversible act in the whole feature — it ends
  * hundreds of seasons and cannot be undone — so it stays with the person whose
@@ -95,9 +95,7 @@ export function can(ctx: ViewerContext, capability: TournamentCapability): boole
   const isCommissioner = ctx.userId === ctx.commissionerId
   if (isCommissioner) return true
 
-  /* Only the commissioner ever advances or delegates — not a granted role, and
-     not a grant row that claims otherwise. */
-  if (capability === 'advance' || capability === 'grantAccess') return false
+  if (capability === 'advance' || capability === 'editSettings' || capability === 'grantAccess') return false
 
   const grant = ctx.grant
   if (!grant || grant.userId !== ctx.userId) return false
@@ -110,8 +108,6 @@ export function can(ctx: ViewerContext, capability: TournamentCapability): boole
       return true
     case 'broadcast':
       return grant.canBroadcast === true
-    case 'editSettings':
-      return grant.canEditSettings === true
     default:
       return false
   }

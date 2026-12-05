@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth'
 import { redirect } from 'next/navigation'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
+import { resolveServerRenderPreferences } from '@/lib/preferences/ServerRenderPreferenceResolver'
 import './[tournamentId]/tournament-hub.css'
 
 /**
@@ -26,6 +27,8 @@ export default async function TournamentHubIndex() {
   const session = (await getServerSession(authOptions as never)) as { user?: { id?: string } } | null
   const userId = session?.user?.id
   if (!userId) redirect('/api/auth/signin?callbackUrl=%2Ftournament-hub')
+  const { language } = await resolveServerRenderPreferences()
+  const es = language === 'es'
 
   /*
    * ⚠ ZOMBIE UNIVERSES ARE LISTED HERE TOO, AND THEY ARE NOT MERGED IN.
@@ -57,8 +60,8 @@ export default async function TournamentHubIndex() {
       sport: true,
       status: true,
       currentRoundNumber: true,
-      currentParticipantCount: true, maxParticipants: true, leaguesPerConference: true,
-      _count: { select: { tournamentLeagues: true, conferences: true } },
+      maxParticipants: true,
+      _count: { select: { tournamentLeagues: true } },
     },
   })
 
@@ -90,7 +93,7 @@ export default async function TournamentHubIndex() {
           mark — and the two screens below it both link back here. No back link:
           this IS the place those links point at. */}
       <div className="af-th-topbar">
-        <span className="af-th-brand-word">TOURNAMENT HUB</span>
+        <Link href="/core" className="af-th-brand-word">{es ? 'Volver a inicio' : 'Back home'}</Link>
         <div className="af-th-brand">
           <span className="af-th-brand-mark" aria-hidden="true">
             AF
@@ -118,57 +121,45 @@ export default async function TournamentHubIndex() {
             </svg>
           </span>
           <div>
-            <h1 className="af-th-title">Tournaments you run</h1>
-            <p className="af-th-sub">
-              Standings across every league at once, and one message to whichever managers you
-              choose.
-            </p>
+            <h1 className="af-th-title">{es ? 'Tus torneos' : 'Your tournaments'}</h1>
+            <p className="af-th-sub">{es ? 'Abre un torneo para ver tus inscripciones o administrarlo.' : 'Open a tournament to see your entry or manage its leagues.'}</p>
           </div>
         </div>
         <div className="af-th-actions">
-          <Link href="/tournament/create" className="af-th-copy">Plan NFL / NBA tournament</Link>
+          <Link href="/tournament/create" className="af-th-copy">{es ? 'Planear torneo' : 'Plan tournament'}</Link>
           <Link href="/tournament-hub/new" className="af-th-copy">
-            Connect imported leagues
+            {es ? 'Conectar ligas importadas' : 'Connect imported leagues'}
           </Link>
         </div>
       </header>
 
-      {tournaments.length === 0 && builtTournaments.length === 0 && universes.length === 0 ? (
-        /*
-         * ⚠ AN EMPTY LIST IS A STARTING POINT, NOT AN ERROR. This is what a
-         * commissioner sees the first time, and it is also what they see if they
-         * arrive expecting an existing tournament — so it says what to do rather
-         * than reporting that nothing was found.
-         */
-        <section className="af-th-league">
-          <h2 className="af-th-league-name">Nothing here yet</h2>
-          <p className="af-th-note">
-            If you run one big tournament across several leagues, group them here. Nothing is
-            created on any platform and no league is changed — it records that they belong
-            together, so standings, the cut and messages can work across all of them at once.
-          </p>
+      {joined.length > 0 ? (
+        <section aria-labelledby="tournament-entries">
+          <h2 id="tournament-entries" className="af-th-league-name">{es ? 'Tus inscripciones' : 'Your entries'}</h2>
+          {joined.map(({ tournament, status }) => (
+            <Link key={tournament.id} href={`/tournament-entry/${tournament.id}`} className="af-th-league af-th-card">
+              <h3 className="af-th-league-name">{tournament.name}</h3>
+              <p className="af-th-pick-meta">{tournament.sport} · {status === 'waitlisted' ? (es ? 'En lista de espera' : 'Waitlisted') : (es ? 'Inscrito' : 'Registered')}</p>
+            </Link>
+          ))}
         </section>
       ) : null}
 
-      {universes.length > 0 ? (
-        <>
-          {tournaments.length > 0 || builtTournaments.length > 0 ? (
-            <h2 className="af-th-league-name">Tournaments</h2>
-          ) : null}
-        </>
+      {tournaments.length === 0 && builtTournaments.length === 0 && universes.length === 0 && joined.length === 0 ? (
+        <section className="af-th-league">
+          <h2 className="af-th-league-name">{es ? 'Aún no tienes torneos' : 'You don’t have any tournaments yet'}</h2>
+          <p className="af-th-note">{es ? 'Planea un torneo nuevo o conecta las ligas que ya importaste.' : 'Plan a new tournament or connect leagues you’ve already imported.'}</p>
+        </section>
       ) : null}
 
-      {joined.length > 0 && <section><h2 className="af-th-league-name">Your tournament entries</h2>{joined.map(e => <Link key={e.tournament.id} href={'/tournament-entry/' + e.tournament.id} className="af-th-league af-th-card"><h3 className="af-th-league-name">{e.tournament.name}</h3><p className="af-th-pick-meta">{e.tournament.sport} · {e.status}</p></Link>)}</section>}
+      {tournaments.length > 0 ? <h2 className="af-th-league-name">{es ? 'Torneos que administras' : 'Tournaments you manage'}</h2> : null}
       {tournaments.map((t) => (
         <Link key={t.id} href={`/tournament-hub/${t.id}`} className="af-th-league af-th-card">
           <h2 className="af-th-league-name">
             {t.name}
-            <span className="af-th-linknote">{t.status}</span>
           </h2>
           <p className="af-th-pick-meta">
-            {['blueprint', 'rules_published'].includes(t.status) ? <>{t.sport} · {t.status === 'rules_published' ? 'Rules published' : 'Planning preview'} · {t.maxParticipants} entrants · {t.leaguesPerConference} opening leagues</> : <>{t.sport} · round {t.currentRoundNumber || 1} · {t._count.conferences}{' '}
-            {t._count.conferences === 1 ? 'conference' : 'conferences'} ·{' '}
-            {t._count.tournamentLeagues} leagues · {t.currentParticipantCount} managers</>}
+            {['blueprint', 'rules_published'].includes(t.status) ? <>{t.sport} · {t.status === 'rules_published' ? (es ? 'Reglas publicadas' : 'Rules published') : (es ? 'En planificación' : 'Planning')} · {t.maxParticipants} {es ? 'participantes' : 'entrants'}</> : <>{t.sport} · {es ? 'Ronda' : 'Round'} {t.currentRoundNumber || 1} · {t._count.tournamentLeagues} {es ? 'ligas' : 'leagues'}</>}
           </p>
         </Link>
       ))}
@@ -194,7 +185,7 @@ export default async function TournamentHubIndex() {
 
       {universes.length > 0 ? (
         <>
-          <h2 className="af-th-league-name">Zombie universes</h2>
+          <h2 className="af-th-league-name">{es ? 'Universos Zombi' : 'Zombie universes'}</h2>
           {universes.map((u) => (
             <Link key={u.id} href={`/app/zombie-universe/${u.id}`} className="af-th-league af-th-card">
               <h2 className="af-th-league-name">

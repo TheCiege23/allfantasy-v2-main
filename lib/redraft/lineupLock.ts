@@ -31,6 +31,7 @@ import { ensureDailySportSeasonStart } from '@/lib/season-week/deriveDailySportS
 import { weekWindowFromSeasonStart } from '@/lib/scoring-runtime/dailySportStatNormalization'
 import { DATE_WINDOWED_SPORTS, RI_SCHEDULE_SLATE_SPORTS, readWeekGames } from './weekGames'
 import { cfbdScheduleTeamKeys } from '@/lib/sports-data/collegeTeamNames'
+import { ncaafWeekOneStart } from '@/lib/season-week/ncaafWeekOneStart'
 // The pure cache reader, NOT riSeasonSchedule.ts: that module imports the server-only RI client, and
 // this file is in client bundles (teamDefenseIdentity -> the league Team tab).
 import { readRiScheduleWindow } from '@/lib/sports-data/riScheduleCache'
@@ -281,7 +282,7 @@ export async function buildWeekKickoffMap(
    * real time. Failing a TBD game open instead would let a lineup change after the real kickoff.
    */
   if (isNcaafLockSport(sport)) {
-    const [games, seasonTeams] = await Promise.all([
+    const [taggedGames, seasonTeams] = await Promise.all([
       prisma.sportsGame.findMany({
         where: { sport: 'NCAAF', source: 'cfbd', season: args.season, week: args.week, seasonType: 'regular', startTime: { not: null } },
         select: { homeTeam: true, awayTeam: true, startTime: true },
@@ -300,6 +301,10 @@ export async function buildWeekKickoffMap(
         schoolsByLoose.set(loose, (schoolsByLoose.get(loose) ?? new Set()).add(exact))
       }
     }
+    const weekOneStart = args.week === 1 ? ncaafWeekOneStart(args.season) : null
+    const games = weekOneStart
+      ? taggedGames.filter((game) => game.startTime && game.startTime >= weekOneStart)
+      : taggedGames
     const setEarliest = (key: string, kickoff: Date) => {
       const existing = byTeam.get(key)
       if (!existing || kickoff.getTime() < existing.getTime()) byTeam.set(key, kickoff)

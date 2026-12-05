@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client'
 import { seasonResourceId } from '@/lib/domain/seasonTournamentLeague'
 import { toPrismaJsonInput } from '@/lib/prisma-json'
 import { buildSeasonBlueprint, buildSeededBracket } from './seasonBlueprint'
+import { KBI_FORMAT, kbiQualifierCut, isFullKingBuffaloField } from './seasonKbi'
 import { seasonContractHash } from './seasonCalendarVerification'
 import type { SeasonStageManifest } from './seasonNativeContract'
 import { readSeasonStageScores, type SeasonStageScore } from './seasonStageScores'
@@ -12,6 +13,7 @@ import type { SeasonReportRow, SeasonReportSnapshot } from './seasonReportFormat
 export const SEASON_REPORT_PUBLISHED = 'season_standings_report_published'
 export const SEASON_CUT_FINALIZED = 'season_cut_finalized'
 export const SEASON_BRACKET_PERIOD_FINALIZED = 'season_bracket_period_finalized'
+export const SEASON_POINTS_FINALIZED = 'season_points_finalized'
 
 export type SeasonCutDecision = {
   advancing: { entrantId: string; seed: number; path?: 'automatic' | 'wildcard' }[]
@@ -73,6 +75,9 @@ export async function publishSeasonStageReports(tx: Prisma.TransactionClient, in
   const ended = input.periodRules.filter(rule => Date.parse(rule.endsAt) <= now.getTime()).map(rule => rule.number).sort((a, b) => a - b)
   if (!ended.length) return
   const stagePlan = buildSeasonBlueprint(manifest.config).stages[stage - 1]!
+  const kbi = manifest.config.competition?.format === KBI_FORMAT
+  const pointsFinal = stage === 3 && kbi
+  const bracketFinal = stage === 3 && !kbi
   const headers = await tx.$queryRaw<ReportHeader[]>`
     SELECT DISTINCT ON ((data->>'period')::int) id, (data->>'period')::int AS period,
       (data->>'revision')::int AS revision, data->>'status' AS status, (data->>'official')::boolean AS official, data->>'contentHash' AS "contentHash"
@@ -87,46 +92,55 @@ export async function publishSeasonStageReports(tx: Prisma.TransactionClient, in
   })
   if (!unfinished.length) return
   const records = await tx.tournamentAuditLog.findMany({
-    where: { tournamentId, targetId: roundId, action: stage === 3 ? SEASON_BRACKET_PERIOD_FINALIZED : SEASON_CUT_FINALIZED },
+    where: { tournamentId, targetId: roundId, action: bracketFinal ? SEASON_BRACKET_PERIOD_FINALIZED : pointsFinal ? SEASON_POINTS_FINALIZED : SEASON_CUT_FINALIZED },
     select: { id: true, data: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   })
   const bracketEvents = new Map<number, { id: string; data: BracketDecision }>()
   let cut: { id: string; data: SeasonCutDecision } | undefined
+  let pointsDecision: { id: string; championId: string } | undefined
   for (const event of records) {
-    if (stage === 3) {
+    if (pointsFinal) pointsDecision = { id: event.id, championId: (event.data as { championId: string }).championId }
+    else if (bracketFinal) {
       const data = event.data as BracketDecision
       bracketEvents.set(data.period, { id: event.id, data })
     } else cut = { id: event.id, data: event.data as SeasonCutDecision }
   }
-  const pending = unfinished.filter(period => stage !== 3 || period === stagePlan.startWeek || bracketEvents.has(period - 1))
+  const pending = unfinished.filter(period => !bracketFinal || period === stagePlan.startWeek || bracketEvents.has(period - 1))
   if (!pending.length) return
   const ledger = await readSeasonStageScores(tx, manifest, leagueIds, ended)
   if (!ledger) return
   const leagues = manifest.leagues.map(pool => ({ id: seasonResourceId(freezeId, pool.key), key: pool.key, name: pool.name, division: pool.division }))
   const divisions = new Map(leagues.map(league => [league.id, league.division]))
   const entrants = manifest.leagues.flatMap((pool, i) => pool.members.map(member => ({
-    id: member.id, displayName: member.displayName, leagueId: leagues[i]!.id, previousSeed: member.previousSeed ?? null,
+    id: member.id, displayName: member.displayName, avatarUrl: member.avatarUrl, leagueId: leagues[i]!.id,
+    division: member.division ?? pool.division, previousSeed: member.previousSeed ?? null,
   })))
+  const entrantById = new Map(entrants.map(entrant => [entrant.id, entrant]))
+  const divisionByEntrant = new Map(entrants.map(entrant => [entrant.id, entrant.division]))
   const brackets = [...bracketEvents.values()].map(event => event.data).sort((a, b) => a.period - b.period)
   const qualification = stagePlan.qualification
   for (const period of pending) {
-    const priorWeekId = stage < 3 ? latest.get(period - 1)?.id : undefined
+    const priorWeekId = !bracketFinal ? latest.get(ended[ended.indexOf(period) - 1] ?? -1)?.id : undefined
     const priorWeek = priorWeekId ? (await tx.tournamentAuditLog.findUnique({ where: { id: priorWeekId }, select: { data: true } }))?.data as SeasonReportSnapshot | undefined : undefined
     const previousWeekRanks = Object.fromEntries((priorWeek?.rows ?? []).flatMap(row => row.rank === null ? [] : [[row.entrantId, row.rank]]))
     const periods = ended.filter(week => week <= period)
     const results = ledger.filter(score => score.period <= period)
     const board = computeSeasonTournamentStandings({
       stageId: String(stage), entrants, periods, results, tiebreakers: manifest.config.tiebreakers,
-      compareWinRate: !!qualification, finalTieOrder: input.finalTieOrder, previousWeekRanks,
+      compareWinRate: !!qualification || kbi, rankByRecord: kbi && stage < 3, finalTieOrder: input.finalTieOrder, previousWeekRanks,
     })
     const cutWeek = stage < 3 && period === stagePlan.endWeek
-    const decision = stage === 3 ? bracketEvents.get(period) : cutWeek ? cut : undefined
-    const final = board.scoresFinal && (stage === 3 || cutWeek ? !!decision : true)
-    const bracket = stage === 3 ? bracketPresentation(period, brackets, board.rows) : null
+    const titleWeek = pointsFinal && period === stagePlan.endWeek
+    const decision = bracketFinal ? bracketEvents.get(period) : cutWeek ? cut : titleWeek ? pointsDecision : undefined
+    const final = board.scoresFinal && (!(bracketFinal || cutWeek || titleWeek) || !!decision)
+    const bracket = bracketFinal ? bracketPresentation(period, brackets, board.rows) : null
     const officialCut = cutWeek && final ? cut?.data : undefined
-    const projection = !bracket && !officialCut && board.rows.every(row => !row.missingPeriods.length)
-      ? previewSeasonTournamentCut({ ...board, scoresFinal: true }, qualification)
+    const projectionBoard = !bracket && !pointsFinal && !officialCut && board.rows.every(row => !row.missingPeriods.length)
+      ? { ...board, scoresFinal: true } : null
+    const kbiProjection = kbi && qualification && projectionBoard
+      ? kbiQualifierCut(projectionBoard, stage, qualification.advance, divisions, isFullKingBuffaloField(manifest.config.sport, manifest.config.participants), divisionByEntrant)
       : null
+    const projection = kbiProjection?.cut ?? (projectionBoard ? previewSeasonTournamentCut(projectionBoard, qualification) : null)
     const byEntrant = new Map<string, SeasonStageScore[]>()
     for (const score of results) {
       const group = byEntrant.get(score.entrantId) ?? []
@@ -137,7 +151,8 @@ export async function publishSeasonStageReports(tx: Prisma.TransactionClient, in
     const rows: SeasonReportRow[] = board.rows.map(row => {
       const scores = byEntrant.get(row.id) ?? []
       const weekly = scores.find(score => score.period === period)
-      const division = divisions.get(row.leagueId)
+      const entrant = entrantById.get(row.id)
+      const division = entrant?.division ?? divisions.get(row.leagueId)
       const rank = row.pointsFor === null ? null : row.rank
       const leagueRank = rank === null ? null : (byLeague.get(row.leagueId) ?? 0) + 1
       const divisionRank = rank === null || !division ? null : (byDivision.get(division) ?? 0) + 1
@@ -152,7 +167,17 @@ export async function publishSeasonStageReports(tx: Prisma.TransactionClient, in
         ties: scores.filter(score => score.wins === 0.5).length,
         missing: row.missingPeriods.length,
       }
-      if (!bracket) return { ...base, ...qualifierStatus(row.id, leagueRank, qualification?.automaticPerLeague ?? 0, projection, officialCut) }
+      const withImage = { ...base, ...(entrant?.avatarUrl ? { avatarUrl: entrant.avatarUrl } : {}), ...(kbi && division ? { division } : {}) }
+      if (pointsFinal) {
+        const champion = titleWeek && final ? pointsDecision?.championId : undefined
+        return { ...withImage, standing: champion ? champion === row.id ? 'Champion' : 'Eliminated' : 'Alive',
+          reason: champion ? 'Final championship points' : 'Ranked by championship points' }
+      }
+      if (!bracket) {
+        const bubble = kbiProjection?.bubble.get(row.id)
+        return { ...withImage, ...(bubble ? { standing: 'Bubble' as const, reason: bubble } :
+          qualifierStatus(row.id, leagueRank, qualification?.automaticPerLeague ?? 0, projection, officialCut)) }
+      }
 
       const outcomes = [...bracket.previous, ...(bracket.official ? [bracket.official] : [])].flatMap(event =>
         event.matches.filter(match => match.a === row.id || match.b === row.id))
@@ -171,7 +196,7 @@ export async function publishSeasonStageReports(tx: Prisma.TransactionClient, in
         ? winner ? bracket.official!.matches.length === 1 ? 'Champion' : 'Advanced' : 'Eliminated'
         : alive ? 'Alive' : 'Eliminated'
       return {
-        ...base, rank: row.previousSeed, leagueRank: null, divisionRank: null, seedMovement: null, weekPoints, weekAgainst,
+        ...withImage, rank: row.previousSeed, leagueRank: null, divisionRank: null, seedMovement: null, weekPoints, weekAgainst,
         pointsFor: ownScores.length ? sum(ownScores) : null, pointsAgainst: opponents.length ? sum(opponents) : null,
         wins: outcomes.filter(match => match.a && match.b && match.winner === row.id).length,
         losses: outcomes.filter(match => match.winner !== row.id).length, ties: 0, missing: alive && weekPoints === null ? 1 : 0,

@@ -1,5 +1,6 @@
 'use client'
 
+import { useState } from 'react'
 import type { SeasonBlueprint } from '@/lib/tournament/seasonBlueprint'
 import { assessSeasonRules, defaultSeasonRules, SEASON_DRAFT_DEADLINE_POLICY, type SeasonDraftOverride, type SeasonRules } from '@/lib/tournament/seasonRules'
 import { buildSeasonLeagueLayout } from '@/lib/tournament/seasonLeagueLayout'
@@ -9,6 +10,8 @@ const utcInput = (value: string) => value ? new Date(value).toISOString().slice(
 const utcValue = (value: string) => value ? new Date(value + ':00Z').toISOString() : ''
 
 export function SeasonPlayingRulesEditor({ config, onChange }: { config: SeasonBlueprint; onChange: (rules: SeasonRules) => void }) {
+  const [bulkTargets, setBulkTargets] = useState<Record<number, string[]>>({})
+  const [bulkWindows, setBulkWindows] = useState<Record<number, { startsAt: string; completeBy: string }>>({})
   const r = config.rules
   const readiness = assessSeasonRules(config)
   const initialize = () => {
@@ -74,7 +77,7 @@ export function SeasonPlayingRulesEditor({ config, onChange }: { config: SeasonB
         <label className="block">Minimum stat-correction window (hours)<input className={field} type="number" min={1} max={168} value={r.correctionHours} onChange={e => update('correctionHours', Number(e.target.value))} /></label>
         <p className="text-sm text-slate-400">FAAB and priority reset each stage; waiver ties use prior seed, then audited commissioner resolution. Trades stop in the final stage. Postponed games count in their actual start period. Corrections after finalization require an audited dispute. Eliminated final-stage rosters stay locked.</p>
       </div></details>
-      <details><summary className="min-h-11 cursor-pointer py-2 text-cyan-200">Dated scoring and draft windows</summary><div className="space-y-4">
+      <details id="tournament-draft-windows"><summary className="min-h-11 cursor-pointer py-2 text-cyan-200">Dated scoring and draft windows</summary><div className="space-y-4">
         <p className="text-sm text-amber-200">All date fields below use UTC, regardless of your device timezone. Use the display timezone when sharing schedules. Review every period against the sport's actual schedule, including All-Star and short weeks.</p>
         <label className="block">Schedule display timezone<input className={field} value={r.calendar.timezone} onChange={e => update('calendar', { ...r.calendar, timezone: e.target.value, scheduleReviewed: false })} /></label>
         <label className="block">Season label<input className={field} value={r.calendar.seasonLabel} maxLength={40} placeholder="2026–27 NBA" onChange={e => update('calendar', { ...r.calendar, seasonLabel: e.target.value, scheduleReviewed: false })} /></label>
@@ -90,9 +93,26 @@ export function SeasonPlayingRulesEditor({ config, onChange }: { config: SeasonB
             ...[...new Set(leagues.flatMap(league => league.division ? [league.division] : []))].map(target => ({ scope: 'division' as const, target, label: 'Division ' + target })),
             ...leagues.map(league => ({ scope: 'league' as const, target: league.key, label: league.name })),
           ].filter(option => !overrides.some(row => row.stage === draft.stage && row.scope === option.scope && row.target === option.target))
+          const selected = bulkTargets[draft.stage] ?? []
+          const sharedWindow = bulkWindows[draft.stage] ?? { startsAt: draft.startsAt, completeBy: draft.completeBy }
           return <div key={draft.stage} className="space-y-2 rounded-xl border border-white/15 p-3">
             <h4 className="font-medium">Stage {draft.stage} default draft</h4>
             {(['startsAt', 'completeBy'] as const).map(key => <label key={key} className="block text-sm">Stage {draft.stage} draft {key === 'startsAt' ? 'starts' : 'complete by'} (UTC)<input className={field} type="datetime-local" value={utcInput(draft[key])} onChange={e => update('calendar', { ...r.calendar, scheduleReviewed: false, drafts: r.calendar.drafts.map((row, i) => i === index ? { ...row, [key]: utcValue(e.target.value) } : row) })} /></label>)}
+            {leagues.length > 1 && <details><summary className="cursor-pointer text-sm text-cyan-200">Apply this window to selected rooms</summary>
+              <div className="my-2 flex flex-wrap gap-3">{leagues.map(league => <label key={league.key} className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={selected.includes(league.key)} onChange={event => setBulkTargets(current => ({ ...current,
+                  [draft.stage]: event.target.checked ? [...selected, league.key] : selected.filter(key => key !== league.key),
+                }))} />{league.name}</label>)}</div>
+              <div className="mb-2 grid gap-2 sm:grid-cols-2">{(['startsAt', 'completeBy'] as const).map(key => <label key={key} className="text-sm">
+                Selected rooms {key === 'startsAt' ? 'start' : 'finish by'} (UTC)<input type="datetime-local" className={field} value={utcInput(sharedWindow[key])}
+                  onChange={event => setBulkWindows(current => ({ ...current, [draft.stage]: { ...sharedWindow, [key]: utcValue(event.target.value) } }))} />
+              </label>)}</div>
+              <button type="button" className="min-h-11 rounded-xl border border-white/20 px-3 disabled:opacity-40" disabled={!selected.length || !sharedWindow.startsAt || !sharedWindow.completeBy} onClick={() => {
+                updateOverrides([...overrides.filter(row => row.stage !== draft.stage || row.scope !== 'league' || !selected.includes(row.target)),
+                  ...selected.map(target => ({ ...sharedWindow, stage: draft.stage, scope: 'league' as const, target }))])
+                setBulkTargets(current => ({ ...current, [draft.stage]: [] }))
+              }}>Apply to selected rooms</button>
+            </details>}
             {options.length > 0 && <label className="block text-sm">Add stage {draft.stage} draft override<select className={field} value="" onChange={e => {
               if (e.target.value === '') return
               const { scope, target } = options[Number(e.target.value)]!

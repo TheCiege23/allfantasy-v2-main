@@ -8,11 +8,14 @@ import { refreshSeasonDraftPool } from './seasonDraftRefresh'
 import { handoffCompletedSeasonDraft, seasonScoringId } from './seasonDraftHandoff'
 import { hasSeasonDraftRelease } from './seasonDraftReleaseGate'
 import { startSeasonDraft } from './seasonDraftStart'
-import { activateSeasonStage, advanceSeasonStage, provisionSeasonStage } from './seasonRounds'
+import { activateSeasonStage, advanceSeasonStage, lockSeasonShell, provisionSeasonStage } from './seasonRounds'
 import { scoreSeasonLeaguePeriod } from './seasonScoring'
 import { resolveSeasonDraftWindow } from './seasonRules'
 import { deliverPendingSeasonReports } from './seasonReportChat'
 import { remindSeasonDraft } from './seasonDraftReminder'
+import { loadSeasonAdvancement } from './seasonAdvancement'
+import { reconcileSeasonScoringBlockers } from './seasonScoringBlockerHistory'
+import { sendSeasonCommissionerAlert, sendSeasonScoringClearedAlert } from './seasonCommissionerAlerts'
 import { claimNextSeasonTournament, rotateSeasonRooms } from './seasonTournamentRotation'
 import { lockAndCheckSeasonRecovery, SCORE_DELAYED, seasonRecoveryHeld } from './seasonRecoveryState'
 
@@ -69,6 +72,11 @@ async function sweepSeasonTournament(tournamentId: string, now: Date, deps: Seas
       .sort((a, b) => Date.parse(a) - Date.parse(b))[0]!
     : undefined
   const errors: string[] = []
+  // Retry delivery against the prepared stage, including after the advancement sweep has ended.
+  if (stage > 1 && round) {
+    await sendSeasonScoringClearedAlert({ tournamentId, userId: shell.commissionerId, stage, fieldId: freezeId, leagues: manifest.leagues })
+      .catch(() => errors.push('Scoring recovery alert will retry.'))
+  }
 
   let processed = 0
   const work = async (leagueId: string) => {
@@ -90,6 +98,10 @@ async function sweepSeasonTournament(tournamentId: string, now: Date, deps: Seas
     const pool = manifest.leagues[ids.indexOf(leagueId)]!
     const window = resolveSeasonDraftWindow(rules.calendar, stage, pool)!
     const sessionId = seasonResourceId(freezeId, pool.key + ':draft')
+    const alertDraft = (milestone: 'start' | 'completion', deadline: string) => sendSeasonCommissionerAlert({
+      tournamentId, userId: shell.commissionerId, leagueId, roomKey: pool.key, roomName: pool.name, stage,
+      incident: { kind: 'draft', milestone, deadline, sessionId },
+    })
     const session = await prisma.draftSession.findUnique({
       where: { id: sessionId }, include: { _count: { select: { picks: true } } },
     })
@@ -99,8 +111,6 @@ async function sweepSeasonTournament(tournamentId: string, now: Date, deps: Seas
       if (await completeSeasonDraft(leagueId, now) && await handoffCompletedSeasonDraft(leagueId, now)) return
     }
     if (strictDeadline && now >= draftDeadline) {
-      // The buffer lets an in-flight pick settle before the worker records the missed deadline.
-      if (startsAt && now < startsAt) return
       if (session?.startedAt) {
         const onTime = await prisma.draftPick.count({ where: {
           sessionId, playerId: { not: null }, playerName: { not: '' }, position: { not: '' },
@@ -108,27 +118,35 @@ async function sweepSeasonTournament(tournamentId: string, now: Date, deps: Seas
         } })
         if (onTime === session.rounds * session.teamCount) return // The draft finished on time and the roster handoff can retry.
       }
-      const id = seasonResourceId(sessionId, 'deadline-missed')
-      await prisma.tournamentAuditLog.upsert({
-        where: { id }, update: {},
-        create: { id, tournamentId, actorType: 'system', action: 'season_draft_deadline_missed', targetType: 'league', targetId: leagueId,
-          createdAt: now, data: { stage, key: pool.key, completeBy: window.completeBy, manifestHash: manifest.manifestHash } },
-      })
+      // The buffer lets an in-flight pick settle before the worker records the missed deadline.
+      if (!startsAt || now >= startsAt) {
+        const id = seasonResourceId(sessionId, 'deadline-missed')
+        await prisma.tournamentAuditLog.upsert({
+          where: { id }, update: {},
+          create: { id, tournamentId, actorType: 'system', action: 'season_draft_deadline_missed', targetType: 'league', targetId: leagueId,
+            createdAt: now, data: { stage, key: pool.key, completeBy: window.completeBy, manifestHash: manifest.manifestHash } },
+        })
+      }
+      await alertDraft('completion', window.completeBy)
       return
     }
     if ((stage === 1 && session?.status === 'pre_draft') || (stage > 1 && session?.status === 'tournament_setup_blocked')) {
-      if (stage === 1) {
-        const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true } })
-        if (!league || !await hasSeasonDraftRelease(leagueId, league.settings)) return
+      const league = stage === 1 ? await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true } }) : null
+      const released = stage > 1 || (league && await hasSeasonDraftRelease(leagueId, league.settings))
+      if (released) {
+        try {
+          await remindSeasonDraft({ tournamentId, leagueId, sessionId, pool, startsAt: window.startsAt, now }, deps.dispatchDraftReminder)
+        } catch {
+          errors.push(leagueId + ': Draft reminder will retry before the scheduled start.')
+        }
+        if (await startSeasonDraft(leagueId, now, deps.refreshDraft)) return
       }
-      try {
-        await remindSeasonDraft({ tournamentId, leagueId, sessionId, pool, startsAt: window.startsAt, now }, deps.dispatchDraftReminder)
-      } catch {
-        errors.push(leagueId + ': Draft reminder will retry before the scheduled start.')
-      }
-      await startSeasonDraft(leagueId, now, deps.refreshDraft)
     } else if (session?.status === 'in_progress' && session.timerEndAt && session.timerEndAt <= now && startsAt && now < startsAt) {
       await (deps.progressDraft ?? progressDraft)(leagueId, session.draftType, now)
+    }
+    if (!session?.startedAt && session?.status !== 'completed' && now.getTime() >= Date.parse(window.startsAt)) {
+      const current = await prisma.draftSession.findUnique({ where: { id: sessionId }, select: { startedAt: true, status: true } })
+      if (!current?.startedAt && current?.status !== 'completed') await alertDraft('start', window.startsAt)
     }
   }
   // Rotate the starting room if a provider outage consumes the per-tick budget.
@@ -146,6 +164,29 @@ async function sweepSeasonTournament(tournamentId: string, now: Date, deps: Seas
   const advanced = !startsAt ? false
     : round?.status === 'drafting' ? await activateSeasonStage(tournamentId, stage, startsAt, now)
     : await advanceSeasonStage(tournamentId, stage, now)
+  if (!advanced && round?.status === 'active' && stage < 3 &&
+    now.getTime() >= Date.parse(rules.calendar.periods.find(period => period.number === round.weekEnd)!.finalizesAt)) {
+    try {
+      const advancement = await loadSeasonAdvancement(tournamentId, now)
+      if (advancement?.stage === stage && !advancement.held && !advancement.waitingOnWindow) {
+        await prisma.$transaction(async tx => {
+          const current = await lockSeasonShell(tx, tournamentId)
+          if (current?.currentRoundNumber !== stage || current.status !== 'rules_published' || await seasonRecoveryHeld(tx, tournamentId)) return
+          await reconcileSeasonScoringBlockers(tx, tournamentId, stage, now, advancement.blockers)
+        })
+        for (const blocker of advancement.blockers) {
+          const leagueId = seasonResourceId(freezeId, blocker.key)
+          await sendSeasonCommissionerAlert({ tournamentId, userId: shell.commissionerId, leagueId, stage,
+            roomKey: blocker.key, roomName: blocker.name,
+            incident: { kind: 'scoring', cut: advancement.period, sport: advancement.sport,
+              periods: blocker.periods, needsReview: blocker.needsReview },
+          }).catch(() => errors.push(leagueId + ': Scoring blocker alert will retry.'))
+        }
+      }
+    } catch {
+      errors.push('Scoring blocker activity could not be recorded and will retry.')
+    }
+  }
   return { processed, advanced, errors }
 }
 

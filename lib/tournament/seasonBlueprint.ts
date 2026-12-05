@@ -1,12 +1,15 @@
 import { z } from 'zod'
 import { seasonRulesSchema } from './seasonRules'
 import { seasonArtworkSchema } from './seasonArtwork'
+import { KBI_FORMAT, isFullKingBuffaloField, kbiFieldShape, seededRoomFieldSizes } from './seasonKbi'
+import { TOURNAMENT_SPORT_FORMATS } from './seasonFormatPreview'
 
 const cutSchema = z.object({
   advance: z.number().int().min(8).max(191).optional(),
   automaticPerLeague: z.number().int().min(0).max(14),
 })
 const competitionSchema = z.object({
+  format: z.literal(KBI_FORMAT).optional(),
   openingLeagues: z.number().int().min(1).max(24).optional(),
   qualifierLeagues: z.number().int().min(1).max(24).optional(),
   finalLeagues: z.number().int().min(1).max(24).optional(),
@@ -32,6 +35,7 @@ function balancedLeagueCount(entrants: number) {
 
 /** Saved plans without a competition policy retain their original pool and cut rules. */
 export function seasonFieldShape(participants: number, competition?: Competition) {
+  if (competition?.format === KBI_FORMAT) return kbiFieldShape(participants)
   const legacyLeagueCount = Math.ceil(participants / 32) * 4
   const qualifiers = competition ? competition.firstCut.advance ?? Math.floor(participants / 2) : participants / 2
   const finalists = competition ? competition.secondCut.advance ?? Math.floor(qualifiers / 2) : qualifiers / 2
@@ -50,7 +54,7 @@ export const seasonBlueprintSchema = z.object({
   version: z.literal(1).default(1),
   name: z.string().trim().min(3).max(120),
   sport: z.enum(['NFL', 'NBA']),
-  participants: z.number().int().min(64).max(192),
+  participants: z.number().int().min(36).max(288),
   competition: competitionSchema.optional(),
   startWeek: z.number().int().min(1).max(30),
   firstCutWeek: z.number().int().min(1).max(30),
@@ -63,7 +67,7 @@ export const seasonBlueprintSchema = z.object({
   divisions: z.array(z.string().trim().min(1).max(40)).max(8),
   leagueNames: z.array(z.string().trim().min(1).max(60)).max(24),
   artwork: seasonArtworkSchema.optional(),
-  tiebreakers: z.array(z.enum(['best_week', 'wins', 'previous_seed'])).min(1).max(3),
+  tiebreakers: z.array(z.enum(['best_week', 'wins', 'previous_seed', 'points_against'])).min(1).max(3),
   rules: seasonRulesSchema.optional(),
   redraftBufferHours: z.number().int().min(1).max(168),
 }).superRefine((c, ctx) => {
@@ -72,6 +76,22 @@ export const seasonBlueprintSchema = z.object({
   if (c.sport === 'NFL' && c.finalWeek > 18) error('NFL tournaments must end by week 18.')
   if (c.sport === 'NBA' && c.scoring !== 'nba_points') error('NBA tournaments use points scoring for comparable cross-league seeds.')
   if (c.sport === 'NFL' && c.scoring === 'nba_points') error('Choose NFL scoring for an NFL tournament.')
+  const kbi = c.competition?.format === KBI_FORMAT
+  if (kbi) {
+    const sizes = seededRoomFieldSizes(c.sport)
+    if (!sizes.includes(c.participants)) error('Choose a 12-manager ' + c.sport + ' field between 36 and ' + sizes.at(-1) + '.')
+    if (isFullKingBuffaloField(c.sport, c.participants) && c.divisions.length !== 2) error('The 240-manager field requires two divisions.')
+    if (c.trades || c.competition?.draftOrder !== 'best_seed_first') error('This format uses seeded redrafts and disables trades.')
+    const policy = c.competition
+    if (policy && (policy.openingLeagues !== undefined || policy.qualifierLeagues !== undefined || policy.finalLeagues !== undefined ||
+      [policy.firstCut, policy.secondCut].some(cut => cut.advance !== undefined || cut.automaticPerLeague !== 0))) {
+      error('The 12-manager format uses the published field size to determine room and cut counts.')
+    }
+    if (c.tiebreakers.join(',') !== 'wins,points_against') error('Use record and points against for the seeded standings policy.')
+    if (c.secondCutWeek - c.firstCutWeek < 2 || c.finalWeek - c.secondCutWeek < 2) error('Reserve a full draft bye before each new scoring stage.')
+  } else if (c.participants < 64 || c.participants > 192 || c.tiebreakers.includes('points_against')) {
+    error('This format accepts 64–192 managers and its original tiebreakers.')
+  }
   const { counts, leagueCounts, bracketWeeks } = seasonFieldShape(c.participants, c.competition)
   if (!c.competition && c.participants % 4 !== 0) error('Use a multiple of four or select configurable qualification.')
   if (c.competition) {
@@ -86,7 +106,7 @@ export const seasonBlueprintSchema = z.object({
       if (cut.automaticPerLeague * leagues > counts[index + 1]!) error('Cut ' + (index + 1) + ' has more automatic berths than advancing spots.')
     }
   }
-  if (c.finalWeek - c.secondCutWeek !== bracketWeeks) error('Reserve exactly ' + bracketWeeks + ' weekly bracket matchups after the second cut to crown the winner in the final week.')
+  if (!kbi && c.finalWeek - c.secondCutWeek !== bracketWeeks) error('Reserve exactly ' + bracketWeeks + ' weekly bracket matchups after the second cut to crown the winner in the final week.')
   if (new Set(c.tiebreakers).size !== c.tiebreakers.length) error('Tiebreakers must be unique.')
   if (new Set(c.leagueNames.map(n => n.toLowerCase())).size !== c.leagueNames.length) error('League names must be unique.')
   if (new Set(c.divisions.map(n => n.toLowerCase())).size !== c.divisions.length) error('Division names must be unique.')
@@ -118,12 +138,20 @@ export function defaultSeasonBlueprint(sport: 'NFL' | 'NBA' = 'NBA'): SeasonBlue
     tiebreakers: ['best_week', 'wins', 'previous_seed'], redraftBufferHours: 24 }
 }
 
+export function defaultKbiSeasonBlueprint(participants = 36, sport: 'NFL' | 'NBA' = 'NFL'): SeasonBlueprint {
+  const format = TOURNAMENT_SPORT_FORMATS[sport]
+  return { ...defaultSeasonBlueprint(sport), participants, firstCutWeek: format.openingEnd, secondCutWeek: format.qualifierEnd, finalWeek: format.finalEnd,
+    competition: { ...defaultSeasonCompetition(), format: KBI_FORMAT },
+    tiebreakers: ['wins', 'points_against'], divisions: isFullKingBuffaloField(sport, participants) ? ['Black', 'Gold'] : [] }
+}
+
 export function buildSeasonBlueprint(input: unknown) {
   const config = seasonBlueprintSchema.parse(input)
   const { counts, leagueCounts, bracketWeeks } = seasonFieldShape(config.participants, config.competition)
+  const kbi = config.competition?.format === KBI_FORMAT
   const stages = counts.map((participants, index) => {
     const leagueCount = leagueCounts[index]!
-    const cut = index === 0 ? config.competition?.firstCut : index === 1 ? config.competition?.secondCut : undefined
+    const cut = kbi && index < 2 ? { automaticPerLeague: 0 } : index === 0 ? config.competition?.firstCut : index === 1 ? config.competition?.secondCut : undefined
     const advance = counts[index + 1]
     const qualification = cut && advance !== undefined ? {
       advance,
@@ -131,14 +159,14 @@ export function buildSeasonBlueprint(input: unknown) {
       wildcards: advance - cut.automaticPerLeague * leagueCount,
     } : undefined
     const sizes = Array.from({ length: leagueCount }, (_, i) => Math.floor(participants / leagueCount) + (i < participants % leagueCount ? 1 : 0))
-    return { number: index + 1, name: ['Opening qualifier', 'Reseed and redraft', 'Championship bracket'][index]!,
+    return { number: index + 1, name: ['Opening qualifier', 'Reseed and redraft', kbi ? 'Points final' : 'Championship bracket'][index]!,
       participants, leagueCount, sizes, draft: index + 1,
       ...(qualification ? { qualification } : {}),
-      startWeek: index === 0 ? config.startWeek : index === 1 ? config.firstCutWeek + 1 : config.secondCutWeek + 1,
+      startWeek: index === 0 ? config.startWeek : (index === 1 ? config.firstCutWeek : config.secondCutWeek) + (kbi ? 2 : 1),
       endWeek: index === 0 ? config.firstCutWeek : index === 1 ? config.secondCutWeek : config.finalWeek }
   })
   const finalists = counts[2]!
-  const bracketSize = 2 ** bracketWeeks
+  const bracketSize = kbi ? finalists : 2 ** bracketWeeks
   return { config, stages, bracketWeeks, bracketSize, byes: bracketSize - finalists,
     warnings: [
       'Weekly points and seeds reset after each qualifier; every stage starts with a fresh draft.',

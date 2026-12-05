@@ -1,56 +1,34 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
-import IntroVideoModal from '@/components/league/IntroVideoModal'
-import type { LeagueIntroVideoData } from '@/components/league/types'
+import { Play } from 'lucide-react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { Trigger as DialogTrigger } from '@radix-ui/react-dialog'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { getFormatIntroMetadata } from '@/lib/league/format-engine'
-import type { LeagueSport } from '@prisma/client'
 
-const STORAGE_PREFIX = 'af-tournament-intro-seen-'
-
-export function TournamentEntryIntroModal({
-  tournamentId,
-  sport,
-}: {
-  tournamentId: string
-  sport: LeagueSport | string
-}) {
-  const [open, setOpen] = useState(false)
-
-  useEffect(() => {
-    if (!tournamentId) return
-    try {
-      const seen = localStorage.getItem(`${STORAGE_PREFIX}${tournamentId}`) === '1'
-      if (!seen) setOpen(true)
-    } catch {
-      setOpen(true)
-    }
-  }, [tournamentId])
-
-  const onClose = useCallback(() => {
-    try {
-      localStorage.setItem(`${STORAGE_PREFIX}${tournamentId}`, '1')
-    } catch {
-      /* ignore */
-    }
-    setOpen(false)
-  }, [tournamentId])
-
-  const meta = getFormatIntroMetadata({ sport, leagueType: 'tournament' })
-  const data: LeagueIntroVideoData = {
-    title: meta.title,
-    subtitle: meta.subtitle,
-    introVideo: meta.introVideo,
-    thumbnail: meta.thumbnail,
-    fallbackCopy: meta.fallbackCopy,
-    shouldAutoOpen: true,
-  }
+export function TournamentEntryIntroModal({ sport }: { sport: string }) {
+  const es = useOptionalLanguage().language === 'es'
+  const label = es ? 'Ver introducción al torneo' : 'Watch tournament intro'
+  const intro = getFormatIntroMetadata({ sport, leagueType: 'tournament' })
 
   return (
-    <IntroVideoModal
-      data={data}
-      open={open}
-      onClose={onClose}
-    />
+    <Dialog>
+      <DialogTrigger asChild>
+        <button type="button" aria-label={label} title={label} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-white/70 hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2">
+          <Play className="h-5 w-5" aria-hidden />
+        </button>
+      </DialogTrigger>
+      <DialogContent className="max-w-xl">
+        <DialogTitle>{intro.title}</DialogTitle>
+        <DialogDescription>{intro.subtitle}</DialogDescription>
+        {intro.introVideo ? (
+          <video className="aspect-video w-full rounded-xl bg-black" autoPlay muted controls playsInline poster={intro.thumbnail}>
+            <source src={intro.introVideo} />
+          </video>
+        ) : (
+          <p className="text-sm">{intro.fallbackCopy}</p>
+        )}
+      </DialogContent>
+    </Dialog>
   )
 }

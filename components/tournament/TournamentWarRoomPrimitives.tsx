@@ -137,6 +137,7 @@ export function WarRoomTabButton({
     <button
       type="button"
       onClick={onClick}
+      aria-pressed={active}
       data-testid={testId}
       className={cn(
         'flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-semibold transition-all duration-200',

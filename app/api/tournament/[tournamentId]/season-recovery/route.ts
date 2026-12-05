@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { BlueprintOperationError } from '@/lib/tournament/seasonBlueprintStore'
-import { loadSeasonRecovery, proposeSeasonCorrection, requestSeasonWithdrawal, resolveSeasonRecovery } from '@/lib/tournament/seasonRecovery'
+import { loadSeasonRecovery, proposeSeasonCorrection, requestSeasonWithdrawal, resolveSeasonRecovery, resumeSeasonRecoveryDrafts } from '@/lib/tournament/seasonRecovery'
 import { loadSeasonIntegrity, updateSeasonIntegrity } from '@/lib/tournament/seasonIntegrity'
 import { recoveryId, recoveryReason, scoreCorrectionSchema } from '@/lib/tournament/seasonRecoveryContract'
 import { runSeasonTournament } from '@/lib/tournament/seasonTournamentAutomation'
@@ -19,6 +19,7 @@ const actionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('correct'), score: scoreCorrectionSchema, reason: recoveryReason }).strict(),
   z.object({ action: z.literal('resolve'), caseId: recoveryId, outcome: z.enum(['apply', 'retain', 'reopen']), reason: recoveryReason }).strict(),
   z.object({ action: z.literal('retry') }).strict(),
+  z.object({ action: z.literal('resume_drafts'), caseId: recoveryId }).strict(),
 ])
 const querySchema = z.object({
   stage: z.coerce.number().int().min(1).max(3),
@@ -59,6 +60,7 @@ export async function POST(request: NextRequest, context: Context) {
       case 'withdraw': return NextResponse.json(await requestSeasonWithdrawal(userId, tournamentId, input.reason, input.participantId), { headers })
       case 'correct': return NextResponse.json(await proposeSeasonCorrection(userId, tournamentId, input.score, input.reason), { headers })
       case 'resolve': return NextResponse.json(await resolveSeasonRecovery(userId, tournamentId, input.caseId, input.outcome, input.reason), { headers })
+      case 'resume_drafts': return NextResponse.json(await resumeSeasonRecoveryDrafts(userId, tournamentId, input.caseId), { headers })
       case 'retry': {
         const shell = await prisma.tournamentShell.findFirst({
           where: { id: tournamentId, commissionerId: userId, status: 'rules_published',
