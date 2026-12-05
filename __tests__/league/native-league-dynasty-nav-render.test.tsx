@@ -50,7 +50,7 @@ afterEach(() => vi.unstubAllGlobals())
 describe('native league sidebar: Dynasty group', () => {
   it('a dynasty league shows the Dynasty group with three distinct icons', () => {
     const root = sidebar(true)
-    const group = root.querySelector('.nl-sidebar [data-nav-group=dynasty]')!
+    const group = root.querySelector('.nl-pc-tabs [data-nav-group=dynasty]')!
     expect(group.querySelector('h2')!.textContent).toBe('Dynasty')
     const buttons = [...group.querySelectorAll('button')]
     expect(buttons.map(b => b.textContent)).toEqual(['Dynasty hub', 'Taxi squad', 'Draft picks'])
@@ -59,7 +59,7 @@ describe('native league sidebar: Dynasty group', () => {
     expect(icons.join(' ')).not.toContain('circle-help')
     expect(buttons[1].getAttribute('aria-current')).toBe('page')
     // Nothing dynasty is repeated among the league's own tabs.
-    const main = root.querySelector('.nl-sidebar [data-nav-group=league]')!
+    const main = root.querySelector('.nl-pc-tabs [data-nav-group=league]')!
     expect(main.textContent).not.toMatch(/Dynasty|Taxi|Picks/)
     // The section picker uses the same group.
     expect(root.querySelector('optgroup[label=Dynasty]')!.querySelectorAll('option')).toHaveLength(3)
@@ -69,6 +69,6 @@ describe('native league sidebar: Dynasty group', () => {
     const root = sidebar(false)
     expect(root.querySelector('[data-nav-group=dynasty]')).toBeNull()
     expect(root.querySelector('optgroup[label=Dynasty]')).toBeNull()
-    expect([...root.querySelectorAll('.nl-sidebar .nl-nav-group h2')].map(h => h.textContent)).toEqual(['This league', 'Your record'])
+    expect([...root.querySelectorAll('.nl-pc-tabs .nl-nav-group h2')].map(h => h.textContent)).toEqual(['This league', 'Your record'])
   })
 })

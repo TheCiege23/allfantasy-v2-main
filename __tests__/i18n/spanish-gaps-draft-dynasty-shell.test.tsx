@@ -324,7 +324,7 @@ function renderWorkspace(league = wsLeague(), activeTab = 'native_home') {
   )
 }
 const WS_EN = [
-  'All leagues', 'Your settings', 'Viewing', 'Jump to a league', 'Hosted on AF · Beta', 'NFL · Wk 5', 'Native on AllFantasy',
+  'All leagues', 'Jump to a league', 'Hosted on AF · Beta', 'NFL · Wk 5', 'Native on AllFantasy',
   'Commissioner', '12\u00a0teams', 'League settings', 'Setup', 'Regular season', 'Offseason', 'Section', 'League section',
   'Current section', 'League sections', 'Mobile league navigation', 'Your leagues', 'Close league switcher', 'Search your leagues',
   'League filters', 'All 2', 'On AF', 'Synced', 'Create league', 'Import league', 'Create a league', '2 leagues',
@@ -338,7 +338,9 @@ describe('native league workspace', () => {
     expectAll(readable(), WS_EN)
     const bottom = [...container.querySelector('.nl-bottom-nav')!.children].map((el) => el.textContent)
     expect(bottom).toEqual(['League', 'Matchup', 'Team', 'Players'])
-    expect(container.querySelector('.nl-eyebrow')!.textContent).toBe('Regular season')
+    // The phase reads on the track now; the side column that repeated it as an eyebrow is gone.
+    expect(container.querySelector('.nl-phase [aria-current="step"]')!.textContent).toBe('Regular season')
+    expect(container.querySelector('.nl-pc-tabs')).not.toBeNull()
   })
 
   it('Spanish: the same labels are translated, and phase values still drive the strip', () => {
@@ -350,7 +352,7 @@ describe('native league workspace', () => {
       'Synced', 'Create league', 'Import league', 'Create a league', '2 leagues', 'Previous league', 'switch league'])
     // The rail rows carry their own week label (LeagueRail), so the top bar's week is read where it renders.
     expect(container.querySelector('.nl-sport-week')!.textContent).toBe('NFL · Sem. 5')
-    expectAll(text, ['Todas las ligas', 'Viendo', 'Ir a una liga', 'Nativa de AllFantasy', '12\u00a0equipos', 'Temporada regular',
+    expectAll(text, ['Todas las ligas', 'Ir a una liga', 'Nativa de AllFantasy', '12\u00a0equipos', 'Temporada regular',
       'Fuera de temporada', 'Sección actual', 'Tus ligas', 'Todas 2', 'Sincronizadas', 'Importar liga', '2 ligas'])
     const bottom = [...container.querySelector('.nl-bottom-nav')!.children].map((el) => el.textContent)
     expect(bottom).toEqual(['Liga', 'Duelo', 'Equipo', 'Jugadores'])

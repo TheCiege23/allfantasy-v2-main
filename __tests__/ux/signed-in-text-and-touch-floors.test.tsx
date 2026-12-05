@@ -51,7 +51,7 @@ const TEXT_FLOOR: Record<string, string[]> = {
   'components/core-app/screen-guide.css': ['af-sg-can-title'],
   'components/core-app/primitives/af-primitives.css': ['af-pg-eyebrow'],
   'components/league/native/native-league.css': [
-    'nl-eyebrow', 'nl-nav-group', 'nl-viewing', 'nl-search', 'nl-chip', 'nl-sport-week', 'nl-bottom-nav',
+    'nl-eyebrow', 'nl-nav-group', 'nl-search', 'nl-chip', 'nl-sport-week', 'nl-bottom-nav',
     'nl-rail-tag', 'nl-rail-mini', 'nl-switcher-group',
   ],
   'components/league/native/screens/redraft-native-screens.css': ['nls-rd-bug-top', 'nls-rd-bug-vs'],
@@ -160,7 +160,7 @@ describe('touch targets are 44px', () => {
     const touch = guide.indexOf('.af-format-chip { min-height: 44px; }')
     expect(base).toBeGreaterThan(-1)
     expect(touch).toBeGreaterThan(base)
-    expect(coarse(read('components/league/native/native-league.css'))).toMatch(/\.nl-nav-group button\{min-height:44px\}\.nl-viewing,\.nl-search\{min-height:44px\}/)
+    expect(coarse(read('components/league/native/native-league.css'))).toMatch(/\.nl-nav-group :is\(button,a\)\{min-height:44px\}\.nl-search\{min-height:44px\}/)
     expect(coarse(read('components/league/native/screens/native-screens.css'))).toMatch(/\.nls-btn, \.nls-btn\[data-size=sm\], \.nls-lrow \.nls-btn\[data-size=sm\], \.nls-table-players td\[data-action\] \.nls-btn \{ min-height: 44px; \}/)
     expect(read('components/league/native/redraft-identity.css')).toMatch(/\.nl-league-heading\[data-compact=true\]>\.nl-button\{width:44px;min-height:44px\}/)
   })

@@ -343,8 +343,7 @@ describe('navigation: Chop, not Matchup, and no playoffs', () => {
     const steps = [...container.querySelectorAll('.nl-phase li')]
     expect(steps.map((s) => s.textContent)).toEqual(['Setup', 'Draft', 'Chop season', 'Champion'])
     expect(steps.find((s) => s.getAttribute('aria-current') === 'step')?.textContent).toBe('Chop season')
-    expect(container.querySelector('.nl-eyebrow')?.textContent).toBe('Chop season')
-    expect(container.querySelector('.nl-sidebar')?.textContent).not.toMatch(/playoff/i)
+    expect(container.querySelector('.nl-pc-tabs')?.textContent).not.toMatch(/playoff/i)
     expect(container.querySelector('.nl-league-heading')?.textContent).not.toMatch(/playoff|regular season|offseason/i)
   })
 
@@ -355,13 +354,12 @@ describe('navigation: Chop, not Matchup, and no playoffs', () => {
     playoffs.unmount()
     const done = render(workspace(league({ lifecycleState: 'completed' })))
     expect(done.container.querySelector('.nl-phase [aria-current=step]')?.textContent).toBe('Champion')
-    expect(done.container.querySelector('.nl-eyebrow')?.textContent).toBe('Champion')
   })
 
   it('the sidebar and the sub-tab strip, rendered: Chop leads, three sub-tabs, no Matchup', () => {
     stubShell()
     const { container } = render(workspace(league()))
-    const sidebar = [...container.querySelectorAll('.nl-sidebar [data-nav-group=league] button')]
+    const sidebar = [...container.querySelectorAll('.nl-pc-tabs [data-nav-group=league] button')]
     expect(sidebar.map((b) => b.textContent)).toEqual(['Chop', 'Team', 'League', 'Trade', 'News', 'Settings'])
     expect(sidebar[0]!.getAttribute('aria-current')).toBe('page')
     const strip = [...container.querySelectorAll('[data-testid=nl-subtabs] button')]

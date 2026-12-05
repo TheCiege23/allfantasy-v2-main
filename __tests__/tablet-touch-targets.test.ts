@@ -28,9 +28,8 @@ function coarseValues(file: string, needle: string, prop: string): string[] {
 
 describe('tablet tap targets reach 44px on a coarse pointer', () => {
   const cases: Array<[string, string, string]> = [
-    // League page: side nav, "Viewing" switcher, rules / settings icons, "Edit" (any button).
+    // League page: tabs, rules / settings icons, "Edit" (any button).
     ['components/league/native/native-league.css', 'button', 'min-height'],
-    ['components/league/native/native-league.css', '.nl-viewing', 'min-height'],
     ['components/league/native/native-league.css', 'a.nl-button', 'min-width'],
     // Core home.
     ['components/core-app/af-core-shell.css', '.af-import-btn', 'min-height'],

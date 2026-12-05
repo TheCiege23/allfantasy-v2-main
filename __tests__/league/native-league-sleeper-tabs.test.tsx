@@ -130,7 +130,7 @@ afterEach(() => vi.unstubAllGlobals())
 describe('the sidebar and sub-tabs, rendered', () => {
   it('draws the six tabs and the open tab\'s sub-tabs as a strip above the screen', () => {
     const { container } = render(workspace(CORE, 'waivers'))
-    const sidebar = [...container.querySelectorAll('.nl-sidebar [data-nav-group=league] button')]
+    const sidebar = [...container.querySelectorAll('.nl-pc-tabs [data-nav-group=league] button')]
     expect(sidebar.map(b => b.textContent)).toEqual(['Matchup', 'Team', 'League', 'Trade', 'News', 'Settings'])
     expect(sidebar.find(b => b.textContent === 'Team')?.getAttribute('aria-current')).toBe('page')
     const strip = [...container.querySelectorAll('[data-testid=nl-subtabs] button')]
@@ -143,7 +143,7 @@ describe('the sidebar and sub-tabs, rendered', () => {
     const { container, rerender } = render(workspace(CORE, 'decide', onSelectTab))
     rerender(workspace(CORE, 'roster', onSelectTab))
     onSelectTab.mockClear()
-    fireEvent.click(container.querySelector('.nl-sidebar [data-nav-tab=trades]')!)
+    fireEvent.click(container.querySelector('.nl-pc-tabs [data-nav-tab=trades]')!)
     expect(onSelectTab).toHaveBeenLastCalledWith('decide')
   })
 })
