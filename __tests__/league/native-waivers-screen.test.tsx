@@ -185,25 +185,65 @@ describe('Players tab, Sleeper pass 2 (owner, 2026-11-28)', () => {
   const routes = (s: Record<string, unknown> = { waiverType: 'rolling' }) => ({ ...base(s), '/players': { players: rows } })
   const names = () => screen.getAllByRole('row').slice(1).map((r) => r.textContent ?? '')
 
-  it('three list tabs, a search bar, a sort, Filters and a Claims button; no Trade, Watchlist or My claims tab', async () => {
+  it('one list: Players headline, one search, positions, and the list choice and sort inside Filters (approved 2026-12-05)', async () => {
     stubFetch(routes())
     render(<NativeWaiversScreen league={{ ...league, lifecycleState: 'in_season' } as UserLeague} />)
     await screen.findByText('Tank Bigsby')
+    expect(screen.getByRole('heading', { name: 'Players' })).toBeTruthy()
+    // The row above the list holds only the positions: no list tabs, no Claims button beside them.
     const toolbar = screen.getByTestId('players-toolbar')
-    for (const label of ['Trend', 'Available', 'Leaders']) expect(toolbar.textContent).toContain(label)
-    for (const label of ['Search', 'Watchlist', 'My claims']) expect(toolbar.textContent).not.toContain(label)
+    for (const label of ['Trend', 'Available', 'Leaders', 'Claims']) expect(toolbar.textContent).not.toContain(label)
     expect(screen.queryByRole('button', { name: 'Trade' })).toBeNull()
     expect(screen.getByTestId('players-search')).toBeTruthy()
-    expect(screen.getByTestId('players-claims-toggle')).toBeTruthy()
-    // Claims stay folded until asked for (the aside's own display rule beat the hidden attribute once).
-    expect(screen.getByTestId('players-claims').style.display).toBe('none')
-    fireEvent.click(screen.getByTestId('players-claims-toggle'))
-    expect(screen.getByTestId('players-claims').style.display).toBe('')
+    // The list choice lives behind the Filters door, which starts closed.
+    const door = screen.getByTestId('players-filters') as HTMLDetailsElement
+    expect(door.open).toBe(false)
+    for (const label of ['Available', 'Trending', 'All players']) expect(door.textContent).toContain(label)
+    // No claims waiting: no claims line, no claims view.
+    expect(screen.queryByTestId('players-claims-toggle')).toBeNull()
+    expect(screen.queryByTestId('players-claims')).toBeNull()
     // In season: projection first.
     expect((screen.getByTestId('players-sort') as HTMLSelectElement).value).toBe('projection')
     expect(names()[0]).toContain('Tank Bigsby')
     fireEvent.change(screen.getByTestId('players-sort'), { target: { value: 'adp' } })
     await waitFor(() => expect(names()[0]).toContain("Wan'Dale Robinson"))
+  })
+
+  it('claims waiting: one line opens them in run order, with Up, Down and Cancel; Back returns to the list', async () => {
+    const routes2 = {
+      ...base({ waiverType: 'rolling' }),
+      '/claims': { claims: [
+        { id: 'c1', addPlayerId: 'p1', dropPlayerId: null, faabBid: null, priorityOrder: 1, status: 'pending' },
+        { id: 'c2', addPlayerId: 'p2', dropPlayerId: null, faabBid: null, priorityOrder: 2, status: 'pending' },
+      ] },
+      '/claims/': { ok: true },
+    }
+    const calls = stubFetch(routes2)
+    render(<NativeWaiversScreen league={{ ...league, lifecycleState: 'in_season' } as UserLeague} />)
+    const line = await screen.findByTestId('players-claims-toggle')
+    expect(line.textContent).toContain('2 claims waiting')
+    expect(line.textContent).toContain('See them')
+    fireEvent.click(line)
+    // The claims view replaces the list and the controls above it.
+    expect(screen.getByRole('heading', { name: '2 claims waiting' })).toBeTruthy()
+    expect(screen.queryByTestId('players-search')).toBeNull()
+    expect((screen.getByTestId('native-waivers-claim-up-c1') as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByTestId('native-waivers-claim-down-c2') as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getByTestId('native-waivers-claim-down-c1'))
+    await waitFor(() => expect(calls.filter((c) => c.init?.method === 'PATCH')).toHaveLength(2))
+    const patched = calls.filter((c) => c.init?.method === 'PATCH').map((c) => [c.url.split('/').pop(), JSON.parse(String(c.init?.body)).priorityOrder])
+    expect(patched).toEqual(expect.arrayContaining([['c1', 2], ['c2', 1]]))
+    expect(screen.getByRole('button', { name: 'Cancel claim for Tank Bigsby' }).textContent).toBe('Cancel claim')
+    fireEvent.click(screen.getByTestId('players-claims-back'))
+    expect(screen.getByTestId('players-search')).toBeTruthy()
+  })
+
+  it('the headline says the week and how much room the roster has', async () => {
+    stubFetch(base({ waiverType: 'fcfs' }))
+    render(<NativeWaiversScreen league={{ ...league, lifecycleState: 'in_season' } as UserLeague} />)
+    await screen.findByText('Tank Bigsby')
+    // 15 slots, 1 player rostered.
+    await waitFor(() => expect(screen.getByText('Week 5 · 14 open bench spots')).toBeTruthy())
   })
 
   it('before the draft the list sorts by ADP', async () => {

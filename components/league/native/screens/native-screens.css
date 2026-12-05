@@ -952,3 +952,34 @@ html[data-mode="light"] .nls-week-alert-names { color: #c2410c; }
 .nls-week-door[open] > summary { margin-bottom: 6px; }
 .nls-week-door-body > .nls-card { margin: 0; border: 0; padding: 0; background: none; box-shadow: none; }
 .nls-week-door-body > * + * { margin-top: 12px; }
+
+/* Players screen (simplify plan, approved 2026-12-05): the claims line, the Filters door, the claims view. */
+.nls-players-claims-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 48px; padding: 0 14px; border: 1px solid var(--line2, var(--line)); border-radius: 12px; background: var(--surface2); color: var(--text); font: inherit; font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; }
+.nls-players-claims-see { flex: none; color: var(--accent); }
+.nls-players-door { padding: 0 16px; }
+.nls-players-door > summary { min-height: 48px; font-size: 15px; font-weight: 600; }
+.nls-players-door > summary .nls-muted { font-weight: 500; }
+.nls-players-door-body { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 4px 0 16px; }
+.nls-players-back { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; min-height: 44px; }
+.nls-players-claims { display: flex; flex-direction: column; gap: 14px; }
+.nls-players-claims .nls-claim { grid-template-columns: 24px minmax(0, 1fr); }
+.nls-claim-moves { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
+.nls-claim-moves > .nls-btn { margin-left: auto; min-height: 44px; }
+.nls-claim-moves > .nls-iconbtn { width: 44px; height: 44px; border: 1px solid var(--line2, var(--line)); border-radius: 12px; }
+.nls-claim-moves > .nls-iconbtn:disabled { opacity: .35; }
+@media (min-width: 900px) {
+  /* PC: the claims line sits beside the headline, as drawn. */
+  .nls-players > .nls-players-claims-banner { width: auto; align-self: flex-start; }
+}
+/* A waiver claim reads differently from an instant add: outlined in the accent, not filled (as drawn). */
+.nls-btn[data-variant=claim] { border-color: var(--accent); color: var(--accent); background: transparent; }
+@media (max-width: 767px) {
+  /* Phone rows, as drawn: [ player ] [ projection ] [ star ] [ Add / Claim ], the button under the thumb. */
+  .nls-table-players tr { grid-template-columns: minmax(0, 1fr) auto 32px 72px; }
+  .nls-table-players .nls-pcell { grid-column: 1; }
+  .nls-table-players td[data-proj] { grid-column: 2; }
+  .nls-table-players .nls-prow > [data-watch] { grid-column: 3; }
+  .nls-table-players td[data-action] { grid-column: 4; }
+  .nls-table-players td[data-action] .nls-btn { min-height: 44px; font-size: 14px; }
+  .nls-table-players .nls-pstats-wide { grid-column: 1 / -1; }
+}
