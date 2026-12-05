@@ -223,7 +223,7 @@ export default function WaiverClaimDrawer({
                   aria-pressed={dropId === d.id}
                   onClick={() => setDropId(d.id)}
                   data-testid={`waiver-drop-pick-${d.id}`}
-                  className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-[var(--line2)] px-3 text-left text-[var(--text)] aria-pressed:border-[var(--accent)] aria-pressed:bg-[var(--accent)]/10"
+                  className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-[var(--line2)] px-3 text-left text-[var(--text)] aria-pressed:border-[var(--accent)] aria-pressed:bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)]"
                 >
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="truncate text-[15px] font-semibold">{d.name}</span>
