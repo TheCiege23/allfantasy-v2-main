@@ -55,6 +55,8 @@ describe('League Settings hub light theme', () => {
 
   it('keeps the sheet accent fixed and the sheets free of colour fallbacks', () => {
     expect(block('.af-lsh-sheet-backdrop')).toMatch(/--lsh-accent: #22d3ee;/)
+    // The sheets sit outside `.af-lsh`, so without their own ink Save inherits the dark theme's light text on cyan (1.65:1).
+    expect(block('.af-lsh-sheet-backdrop')).toMatch(/--lsh-on-accent: #04202a;/)
     // The dues badge is shared with screens outside the hub, so its light-only colour keeps a fallback.
     const fallbacks = stripComments(css).split('\n').filter((l) => /var\(--lsh-[\w-]+,/.test(l) && !l.startsWith('.af-paid-badge {'))
     expect(fallbacks).toEqual([])

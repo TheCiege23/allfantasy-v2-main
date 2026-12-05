@@ -18,11 +18,12 @@
 }
 /*
  * The picker sheets are portalled to <body>, outside `.af-lsh` and away from the league's accent, so their backdrop
- * carries the same tokens with a fixed AF cyan. Their primary buttons have no --lsh-on-accent there, as before.
+ * carries the same tokens with a fixed AF cyan and the dark ink drawn on it. Without --lsh-on-accent here, Save and
+ * "Confirm and save" inherited the dark theme's #eef5ff text on the cyan fill: 1.65:1. With it they read 9.33:1.
  */
 .af-lsh-sheet-backdrop {
   --lsh-accent: #22d3ee;
-  --lsh-on-cyan: #04202a;
+  --lsh-on-accent: #04202a;
   --lsh-line: rgba(34, 211, 238, .38);
 }
 
@@ -130,7 +131,6 @@ html[data-mode="light"] .af-lsh-sheet-backdrop {
   /* As af-core's own light theme does: the accent drawn dark enough to read as text, with white on it. */
   --lsh-core-accent: var(--lsh-accent-ink);
   --lsh-core-on-accent: #ffffff;
-  --lsh-on-cyan: #04202a;
   --lsh-scheme: light;
   --lsh-bg: #f7f8fb;
   --lsh-card: #ffffff;
@@ -545,7 +545,7 @@ html[data-mode="light"] .af-lsh-sheet-backdrop {
 .af-lsh-step-input { min-height: 52px; width: 100%; border-radius: 14px; border: 1px solid var(--lsh-line); background: var(--lsh-sunken-2); color: var(--lsh-text); font: 800 24px/1 'JetBrains Mono', ui-monospace, monospace; text-align: center; -moz-appearance: textfield; }
 .af-lsh-step-input::-webkit-outer-spin-button, .af-lsh-step-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .af-lsh-quick { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 18px 4px; }
-.af-lsh-quick .af-lsh-pill[aria-pressed=true] { background: var(--lsh-accent); border-color: var(--lsh-accent-edge); color: var(--lsh-on-cyan); }
+.af-lsh-quick .af-lsh-pill[aria-pressed=true] { background: var(--lsh-accent); border-color: var(--lsh-accent-edge); color: var(--lsh-on-accent); }
 .af-lsh-sheet-actions { padding: 12px 18px 4px; }
 .af-lsh-sheet-actions .af-lsh-btn, .af-lsh-sheet-confirm .af-lsh-btn { width: 100%; min-height: 48px; font-size: 14px; }
 .af-lsh-sheet-confirm { margin: 10px 18px 4px; padding: 12px; border-radius: 12px; border: 1px solid var(--lsh-confirm-border); background: var(--lsh-confirm-bg); }
