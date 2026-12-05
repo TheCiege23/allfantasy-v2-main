@@ -5,7 +5,7 @@
 import React from 'react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
@@ -188,7 +188,8 @@ describe('native league header banner', () => {
     expect(banner.querySelector('img.nl-guillotine-art')?.getAttribute('src')).toBe('/artwork/tournaments/specialty/guillotine/assets/banner.svg')
     expect(screen.getByTestId('guillotine-banner-line').textContent).toBe('Chop week 12 · 9 alive')
     expect(banner.querySelector('h1')?.textContent).toBe('Blade Runners')
-    expect(screen.getByRole('button', { name: 'League settings' })).toBeTruthy()
+    // The heading keeps its own button; the phone top bar has a second one (league page step 3, 2026-12-05).
+    expect(within(banner).getByRole('button', { name: 'League settings' })).toBeTruthy()
     const root = container.querySelector('[data-testid=native-league-workspace]')!
     expect(root.getAttribute('data-format')).toBe('guillotine')
     expect(root.getAttribute('data-guillotine-mood')).toBe('chop_week')
@@ -202,7 +203,7 @@ describe('native league header banner', () => {
     const heading = container.querySelector('.nl-league-heading')!
     expect(heading.hasAttribute('data-format')).toBe(false)
     expect(container.querySelector('[data-testid=native-league-workspace]')!.hasAttribute('data-format')).toBe(false)
-    expect(screen.getByRole('button', { name: 'League settings' })).toBeTruthy()
+    expect(within(heading as HTMLElement).getByRole('button', { name: 'League settings' })).toBeTruthy()
   })
 })
 

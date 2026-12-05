@@ -328,7 +328,7 @@ const WS_EN = [
   'Commissioner', '12\u00a0teams', 'League settings', 'Setup', 'Regular season', 'Offseason', 'Section', 'League section',
   'Current section', 'League sections', 'Mobile league navigation', 'Your leagues', 'Close league switcher', 'Search your leagues',
   'League filters', 'All 2', 'On AF', 'Synced', 'Create league', 'Import league', 'Create a league', '2 leagues',
-  'Collapse the league rail', 'League navigation', 'Open league navigation', 'Previous league: Other League', 'Dynasty Den, switch league',
+  'Collapse the league rail', 'League navigation', 'Dynasty Den, switch league',
   'League progress', 'Switch league', 'AllFantasy dashboard',
 ]
 
