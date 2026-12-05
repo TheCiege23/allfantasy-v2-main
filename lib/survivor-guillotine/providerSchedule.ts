@@ -56,7 +56,9 @@ export async function syncSGProviderSchedule(sport: SGProviderSport, season: num
   const teamIds = new Map(teams.flatMap(team => team.shortName ? [[team.externalId, team.shortName] as const] : []))
   const names = sport === 'NBA' ? await readDailyTeamNames(prisma, sport) : undefined
   const normalize = (team: string) => sport === 'NFL' ? normalizeNflTeam(team) : dailyTeamCode(sport, team, names)
-  const officialNbaGames = sport === 'NBA' && result.rows.some(row => row && isRiNbaCupLabel(row.season_type))
+  const officialNbaGames = sport === 'NBA' && result.rows.some(row =>
+    row !== null && typeof row === 'object' && 'season_type' in row && isRiNbaCupLabel(row.season_type),
+  )
     ? await readSGOfficialNbaSchedule(season)
     : []
   const rows = sgScheduleRows(sport, season, result.rows, teamIds, normalize, officialNbaGames), source = 'rolling_insights'
