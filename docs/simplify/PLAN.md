@@ -251,9 +251,8 @@ harm to a real user.
    - **The `/demo` census is done and applied 2026-12-04** (see under Phase 0): keep 5, merge 2,
      retire 3.
    - **Core home is done:** the approved v1 mockup from #4547 landed in #4548 (3ffb03d0). Its fold headers went to 44px on the owner's call, 2026-12-04.
-   - **Still open:** Phase 3 (built 2026-12-05) gets its screenshot and ten-rule audit pass, and
-     the league Players tab left over from item 10.
-10. **From the signed-in pass (item 7). Done 2026-12-04 (#4588 and #4589); one thing left.**
+   - **Still open:** Phase 3 (built 2026-12-05) gets its screenshot and ten-rule audit pass.
+10. **From the signed-in pass (item 7). Done 2026-12-04 (#4588 and #4589); the Players tab done 2026-12-05.**
     Measured signed in on a production build (own database, never production) at 31 phone, tablet,
     PC and landscape sizes: core home, the league list, create league and the league page as
     commissioner and as member. Before: 0 of 155 page checks clean, 437 failing elements. After:
@@ -279,8 +278,14 @@ harm to a real user.
     - **11px labels.** Raised to 12px at their source rules (#4589): `.af-label` and the shell,
       home, league-list and league-page labels, chips, kickers, tab bar and nav. 12px is this plan's
       definition of done for text; the repo-wide guard (`type-floor.test.ts`) stays at 11px.
-    - **Left: the league Players tab** (`?view=players`, its own component): 11px stat headers and
-      labels, 32 to 40px filters, position chips, inputs and selects on tablets.
+    - **The league Players tab** (`?view=players`, `app/league/[leagueId]/tabs/PlayersTab.tsx`). Done
+      2026-12-05. Its 22 11px labels and stat headers, and the redraft position pill, are now 12px. On
+      any touch screen the sub-tabs, position chips, filter toggles, Projection / Stats switch, selects,
+      search fields and player rows are 44px (`tabs/players-tab.css`); the watchlist star keeps its 28px
+      look with a 44px hit area. It used to be 32 to 40px on a tablet in a redraft league and about 21px
+      in every other format, because the tab is shared and only redraft styled it. Measured in Chromium
+      at 820px touch and 1440px mouse, redraft and dynasty: 44px everywhere on touch, mouse sizes
+      unchanged.
 
 What passed: nothing ran past the edge at any of the 12 sizes; the forms and the invite page stay a
 centred card on PC; and phone landscape keeps the main action in the header.

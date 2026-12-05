@@ -251,7 +251,7 @@
 .nl-workspace[data-format=redraft] .rdp-name { color: var(--text); font-size: 14px; }
 .nl-workspace[data-format=redraft] .rdp-meta,
 .nl-workspace[data-format=redraft] .rdp-meta span { color: var(--muted); font-size: 12px; }
-.nl-workspace[data-format=redraft] .rdp-meta .nls-pos { min-width: 40px; height: 22px; font-size: 11px; }
+.nl-workspace[data-format=redraft] .rdp-meta .nls-pos { min-width: 40px; height: 22px; font-size: 12px; }
 .nl-workspace[data-format=redraft] .rdp-pts-cell,
 .nl-workspace[data-format=redraft] .rdp-pts-cell * { color: var(--text); font-size: 13px; }
 .nl-workspace[data-format=redraft] .rdp-stat { color: var(--muted); font-size: 12px; }

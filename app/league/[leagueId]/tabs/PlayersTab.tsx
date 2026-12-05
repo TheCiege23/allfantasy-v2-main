@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import './players-tab.css'
 import { ClipboardList, Search } from 'lucide-react'
 import { usesDynastyBackground } from '@/lib/league-media/dynastyBackground'
 import type { UserLeague } from '@/app/dashboard/types'
@@ -520,7 +521,7 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
               onClick={() => setActiveSubtab(tab.id)}
               data-testid={`players-tab-subtab-${tab.id}`}
               aria-pressed={activeSubtab === tab.id}
-              className={`rdp-sub shrink-0 whitespace-nowrap rounded-lg border px-3 py-1.5 text-[11px] font-semibold transition ${
+              className={`rdp-sub shrink-0 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
                 activeSubtab === tab.id
                   ? 'border-[#ff3d81]/60 bg-[#ff3d81]/20 text-[#ffd7e5]'
                   : 'border-white/10 bg-white/[0.03] text-white/55 hover:border-white/25 hover:text-white/80'
@@ -548,7 +549,7 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
             type="button"
             onClick={() => setFiltersOpen((v) => !v)}
             aria-expanded={filtersOpen}
-            className="rdp-toggle shrink-0 rounded-full border px-3 py-1 text-[11px] font-semibold sm:hidden"
+            className="rdp-toggle shrink-0 rounded-full border px-3 py-1 text-xs font-semibold sm:hidden"
             data-testid="players-tab-filters-toggle"
           >
             {filtersOpen ? 'Hide filters' : 'Filters'}
@@ -572,7 +573,7 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
               type="button"
               onClick={() => setPos(p)}
               aria-pressed={pos === p}
-              className={`rdp-posbtn shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+              className={`rdp-posbtn shrink-0 rounded-full border px-2.5 py-1 text-xs font-semibold transition ${
                 pos === p
                   ? 'border-[#ff3d81] bg-[#ff3d81]/20 text-[#ff3d81]'
                   : 'border-white/10 bg-white/5 text-white/50 hover:border-white/20'
@@ -590,7 +591,7 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
               type="button"
               aria-pressed={projection}
               onClick={() => setProjection(true)}
-              className={`rounded-md px-3 py-1 text-[11px] font-semibold ${
+              className={`rounded-md px-3 py-1 text-xs font-semibold ${
                 projection ? 'bg-white/15 text-white' : 'text-white/45'
               }`}
             >
@@ -600,20 +601,20 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
               type="button"
               aria-pressed={!projection}
               onClick={() => setProjection(false)}
-              className={`rounded-md px-3 py-1 text-[11px] font-semibold ${
+              className={`rounded-md px-3 py-1 text-xs font-semibold ${
                 !projection ? 'bg-white/15 text-white' : 'text-white/45'
               }`}
             >
               Stats
             </button>
           </div>
-          <label className="text-[11px] text-white/45">
+          <label className="text-xs text-white/45">
             <span className="sr-only">Season</span>
             <select
               value={seasonSel}
               onChange={(e) => setSeasonSel(Number(e.target.value))}
               disabled={campusPoolEnabled && projection}
-              className="rdp-select rounded-lg border border-white/[0.08] bg-[#0c0c1e] px-2 py-1 text-[11px] text-white"
+              className="rdp-select rounded-lg border border-white/[0.08] bg-[#0c0c1e] px-2 py-1 text-xs text-white"
             >
               {(campusPoolEnabled && projection ? [seasonSel] : [seasonYear - 1, seasonYear, seasonYear + 1]).map((y) => (
                 <option key={y} value={y}>
@@ -622,12 +623,12 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
               ))}
             </select>
           </label>
-          <label className="text-[11px] text-white/45">
+          <label className="text-xs text-white/45">
             <span className="sr-only">Week</span>
             <select
               value={weekNum}
               onChange={(e) => setWeekNum(Number(e.target.value))}
-              className="rdp-select rounded-lg border border-white/[0.08] bg-[#0c0c1e] px-2 py-1 text-[11px] text-white"
+              className="rdp-select rounded-lg border border-white/[0.08] bg-[#0c0c1e] px-2 py-1 text-xs text-white"
             >
               {Array.from({ length: sportU === 'NFL' || sportU === 'NCAAF' ? 18 : 24 }, (_, i) => i + 1).map(
                 (w) => (
@@ -650,7 +651,7 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
               type="button"
               onClick={toggle}
               aria-pressed={on}
-              className={`rdp-toggle inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+              className={`rdp-toggle inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition ${
                 on
                   ? 'border-[#ff3d81]/50 bg-[#ff3d81]/15 text-[#ffb8d1]'
                   : 'border-white/10 bg-transparent text-white/45 hover:border-white/20'
@@ -658,7 +659,7 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
               data-testid={`players-tab-toggle-${key}`}
             >
               <span
-                className={`flex h-3.5 w-3.5 items-center justify-center rounded border text-[11px] ${
+                className={`flex h-3.5 w-3.5 items-center justify-center rounded border text-xs ${
                   on ? 'border-[#ff3d81] bg-[#ff3d81] text-black' : 'border-white/25'
                 }`}
               >
@@ -672,7 +673,7 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
         </div>
         {/* What the list is, said once (2026-11-24, the simplify pass). The second sentence named the data
             pipeline ("the normalized redraft player foundation"), which tells a manager nothing. */}
-        <p className={`rdp-note text-[11px] text-white/35 ${phoneFold}`}>
+        <p className={`rdp-note text-xs text-white/35 ${phoneFold}`}>
           Showing top <span className="text-white/55">100</span> by projected points for this filter.
           {freeAgents ? ' Free agents are not on any roster in this league.' : null}
         </p>
@@ -680,7 +681,7 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
         {/* Start A vs B, folded until asked for (2026-11-24) — as the Scores tab already does: open, its two empty
             name fields and hint were ~300px between the filters and the list. */}
         <details className={`rdp-compare ${phoneFold} rounded-xl border border-white/[0.08] bg-[#0a1228]/40 p-3`} data-testid="players-tab-compare">
-          <summary className="cursor-pointer text-[11px] font-bold uppercase tracking-wide text-white/45">Start A vs B</summary>
+          <summary className="cursor-pointer text-xs font-bold uppercase tracking-wide text-white/45">Start A vs B</summary>
           <div className="mt-2">
             <StartVsComparisonLauncher
               leagueId={league.id}
@@ -709,7 +710,7 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
             pushed the points off the right edge, so the PTS column read blank). */}
         <div className={footballStats ? 'min-w-0 sm:min-w-[960px]' : 'min-w-0'}>
           <div className="rdp-thead sticky top-0 z-[1] border-b border-white/[0.07] bg-[#07071a]">
-            <div className="flex py-1 text-[11px] font-semibold uppercase tracking-wide text-white/35">
+            <div className="flex py-1 text-xs font-semibold uppercase tracking-wide text-white/35">
               <div className="w-8 shrink-0" />
               <div className={footballStats ? 'min-w-0 flex-1 sm:w-[200px] sm:flex-none sm:shrink-0' : 'min-w-0 flex-1'}>Player</div>
               <div className="rdp-pts w-16 shrink-0 text-right text-[#ff9ec0]/90">{campusPoolEnabled && projection ? 'WK PROJ' : 'PTS'}</div>
@@ -722,7 +723,7 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
               ) : null}
             </div>
             {footballStats ? (
-            <div className="hidden border-t border-white/[0.04] py-1.5 text-[11px] font-semibold uppercase tracking-wide text-white/25 sm:flex">
+            <div className="hidden border-t border-white/[0.04] py-1.5 text-xs font-semibold uppercase tracking-wide text-white/25 sm:flex">
               <div className="w-8 shrink-0" />
               <div className="w-[200px] shrink-0" />
               <div className="w-16 shrink-0 text-right">Fantasy</div>
@@ -795,7 +796,7 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
                       type="button"
                       onClick={() => toggleWatchPlayer(p)}
                       aria-pressed={watched}
-                      className={`rdp-watch flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-[11px] transition ${
+                      className={`rdp-watch flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-xs transition ${
                         watched
                           ? 'border-[#ff3d81]/50 bg-[#ff3d81]/20 text-[#ffb8d1]'
                           : 'border-white/20 text-white/60 hover:border-[#ff3d81]/40'
@@ -835,11 +836,11 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
                             />
                           ) : null}
                         </p>
-                        <div className="rdp-meta flex flex-wrap items-center gap-1 text-[11px] text-white/40">
+                        <div className="rdp-meta flex flex-wrap items-center gap-1 text-xs text-white/40">
                           {rd ? (
                             <PosPill label={badgePosition(p)} />
                           ) : (
-                            <span className="rounded border border-white/15 bg-white/5 px-1 text-[11px] font-semibold text-white/60">
+                            <span className="rounded border border-white/15 bg-white/5 px-1 text-xs font-semibold text-white/60">
                               {badgePosition(p)}
                             </span>
                           )}
@@ -862,11 +863,11 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
                         <ProjectionFactorLine reasons={factorReasons} testId={`players-tab-factors-${p.id}`} />
                       </div>
                     </button>
-                    <div className="rdp-pts-cell w-16 shrink-0 text-right text-[11px] text-white/60">
+                    <div className="rdp-pts-cell w-16 shrink-0 text-right text-xs text-white/60">
                       {projection && projPts == null ? (
                         <ProjectionValue
                           projection={{ state: 'unavailable', value: null, source: null, reason: 'provider_missing' }}
-                          className="text-[11px] text-white/35"
+                          className="text-xs text-white/35"
                         />
                       ) : null}
                       {projection ? (
@@ -874,7 +875,7 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
                           projection={projPts}
                           precision={campusPoolEnabled ? 2 : undefined}
                           suffix=""
-                          pointsClassName="text-[11px] text-white/60"
+                          pointsClassName="text-xs text-white/60"
                           afCrestProps={{
                             playerId: p.id,
                             playerName: p.name,
@@ -918,7 +919,7 @@ export function PlayersTab({ league, onPlayerClick, sport }: PlayersTabProps) {
   )
 }
 
-const dash = 'rdp-stat text-[11px] text-white/40 tabular-nums'
+const dash = 'rdp-stat text-xs text-white/40 tabular-nums'
 
 function RushStatRow({ stats }: { stats: RollingInsightsTableStats | null }) {
   const s = stats

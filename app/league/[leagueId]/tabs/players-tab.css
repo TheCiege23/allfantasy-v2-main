@@ -1,0 +1,31 @@
+/*
+ * The league Players tab on touch screens (simplify backlog #10, the last item from the signed-in device pass).
+ *
+ * PlayersTab is shared by every format. The redraft workspace already sizes its controls
+ * (components/league/native/screens/redraft-native-screens.css), but at 36px, at 32px for the selects and the
+ * Projection/Stats switch, and at 44px only below its phone breakpoint, so a tablet got 32-40px controls and every
+ * other format got the bare Tailwind sizes (~26px). Here any touch screen gets the 44px floor, at every width and in
+ * every format; a mouse keeps the compact sizes.
+ *
+ * `.rdp.rdp … .x.x` doubles the classes on purpose: it has to outrank the redraft rules
+ * (`.nl-workspace[data-format=redraft] .rdp-…`, specificity 0,3,0) whichever stylesheet loads last.
+ */
+@media (pointer: coarse) {
+  .rdp.rdp .rdp-sub.rdp-sub,
+  .rdp.rdp .rdp-posbtn.rdp-posbtn,
+  .rdp.rdp .rdp-toggle.rdp-toggle,
+  .rdp.rdp .rdp-seg.rdp-seg button,
+  .rdp.rdp .rdp-select.rdp-select,
+  .rdp.rdp .rdp-input.rdp-input,
+  .rdp.rdp .rdp-row.rdp-row > button:not(.rdp-watch) {
+    min-height: 44px;
+  }
+
+  /* The watchlist star keeps its 28px look; an invisible ring makes the hit area 44px, like the "?" tips. */
+  .rdp.rdp .rdp-watch.rdp-watch { position: relative; }
+  .rdp.rdp .rdp-watch.rdp-watch::after {
+    content: '';
+    position: absolute;
+    inset: -8px;
+  }
+}
