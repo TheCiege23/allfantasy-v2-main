@@ -297,6 +297,33 @@ describe('createNextLeagueDraft', () => {
     expect(m.draftSessionCreate.mock.calls[0]![0].data.slotOrder.map((e: { rosterId: string }) => e.rosterId)).toEqual(['R-b', 'R-d', 'R-c', 'R-a'])
   })
 
+  describe('a season-total best ball dynasty league is seated fewest points first (best ball audit, finding 8)', () => {
+    // b went 2-11 with the second-most points: the record and the points disagree. No playoffs, so no title game.
+    const pointsDisagree = lastSeason.map((r) => (r.id === 's-b' ? { ...r, pointsFor: 1550 } : r))
+    // The league columns say best ball; the settings never stored league_type, so the columns must reach the rule.
+    const cumulative = { best_ball_settings: { matchupFormat: 'cumulative', playoffFormat: 'none', playoffTeams: 0 } }
+    const run = async (overrides: Record<string, unknown>) => {
+      m.leagueFindUnique.mockResolvedValue(league(overrides))
+      m.seasonFindMany.mockResolvedValue([{ id: 'season-1', season: 2026, status: 'complete' }])
+      m.ensureShell.mockResolvedValue({ id: 'season-2', season: 2027 })
+      m.redraftRosterFindMany.mockResolvedValue(pointsDisagree)
+      m.playoffRoundFindFirst.mockResolvedValue(null)
+      m.dynastyFindUnique.mockResolvedValue({ rookieDraftRounds: 4, rookieDraftType: 'linear', rookiePickOrderMethod: 'reverse_standings' })
+      const r = await createNextLeagueDraft('L1', 'commish')
+      expect(r).toMatchObject({ ok: true, orderSource: 'standings' })
+      return m.draftSessionCreate.mock.calls[0]![0].data.slotOrder.map((e: { rosterId: string }) => e.rosterId)
+    }
+
+    it('points, fewest first', async () => {
+      expect(await run({ bestBallMode: true, settings: cumulative })).toEqual(['R-d', 'R-a', 'R-b', 'R-c'])
+    })
+
+    it('[control] head-to-head best ball keeps worst record first', async () => {
+      const h2h = { best_ball_settings: { matchupFormat: 'h2h', playoffFormat: 'bracket', playoffTeams: 2 } }
+      expect(await run({ bestBallMode: true, settings: h2h })).toEqual(['R-b', 'R-d', 'R-a', 'R-c'])
+    })
+  })
+
   it('native dynasty: a future pick traded last season is on the new owner’s clock', async () => {
     m.leagueFindUnique.mockResolvedValue(league({ platform: 'manual' }))
     m.seasonFindMany.mockResolvedValue([{ id: 'season-1', season: 2026, status: 'complete' }])

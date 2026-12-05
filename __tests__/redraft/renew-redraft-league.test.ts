@@ -261,6 +261,30 @@ describe('renewRedraftLeague: a season-total best ball league switches to no pla
     expect(m.ensureShell).toHaveBeenCalledTimes(2)
     expect(m.applySwitch).not.toHaveBeenCalled()
   })
+
+  // Finding 8: the record and the points disagree here. b went 2-11 with the second-most points.
+  const pointsDisagree = [
+    { id: 's-a', ownerId: 'user-a', wins: 9, losses: 4, ties: 0, pointsFor: 1500 },
+    { id: 's-b', ownerId: 'user-b', wins: 2, losses: 11, ties: 0, pointsFor: 1550 },
+    { id: 's-c', ownerId: 'user-c', wins: 10, losses: 3, ties: 0, pointsFor: 1600 },
+    { id: 's-d', ownerId: 'roster:R-d', wins: 5, losses: 8, ties: 0, pointsFor: 1000 },
+  ]
+
+  it('"Last season’s standings" seats a season-total league fewest points first (finding 8)', async () => {
+    m.redraftRosterFindMany.mockResolvedValue(pointsDisagree)
+    m.finalists.mockResolvedValue({ championId: null, runnerUpId: null })
+    m.leagueFindUnique.mockResolvedValue(bestBall({ matchupFormat: 'cumulative', playoffFormat: 'none', playoffTeams: 0 }))
+    await renewRedraftLeague('L1', 'commish', { draftOrder: 'standings' })
+    expect(slotIds()).toEqual(['R-d', 'R-a', 'R-b', 'R-c'])
+  })
+
+  it('[control] the same standings in a head-to-head best ball league: worst record first', async () => {
+    m.redraftRosterFindMany.mockResolvedValue(pointsDisagree)
+    m.finalists.mockResolvedValue({ championId: null, runnerUpId: null })
+    m.leagueFindUnique.mockResolvedValue(bestBall({ matchupFormat: 'h2h', playoffFormat: 'bracket', playoffTeams: 2 }))
+    await renewRedraftLeague('L1', 'commish', { draftOrder: 'standings' })
+    expect(slotIds()).toEqual(['R-b', 'R-d', 'R-a', 'R-c'])
+  })
 })
 
 describe('renewRedraftLeague: managers the commissioner removed (season-end audit, finding 9)', () => {

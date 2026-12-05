@@ -87,7 +87,7 @@ export async function readDynastyRolloverView(
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
     select: {
-      name: true, userId: true, settings: true, lifecycleMetadata: true,
+      name: true, userId: true, settings: true, lifecycleMetadata: true, leagueType: true, bestBallMode: true,
       taxiSlots: true, taxiAllowNonRookies: true, taxiYearsLimit: true,
       teams: { select: { id: true } },
     },
@@ -127,7 +127,7 @@ export async function readDynastyRolloverView(
   const method = dynastyConfig?.rookiePickOrderMethod ?? 'max_pf'
   // Worst record first unless the league switched it off or chose lowest max PF on the plan.
   const automatic = await automaticRookieOrderMethod(
-    { userId: league.userId ?? null, settings: league.settings },
+    { userId: league.userId ?? null, settings: league.settings, leagueType: league.leagueType, bestBallMode: league.bestBallMode },
     { configMethod: method },
   ).catch(() => 'reverse_standings' as const)
   const source: RookieOrderSource =
@@ -137,9 +137,11 @@ export async function readDynastyRolloverView(
         ? 'live_order'
         : automatic === 'max_pf'
           ? 'max_pf'
-          : automatic === 'reverse_standings'
-            ? 'standings'
-            : 'commissioner'
+          : automatic === 'reverse_points'
+            ? 'points'
+            : automatic === 'reverse_standings'
+              ? 'standings'
+              : 'commissioner'
 
   // Taxi: what the start will move, or — once it has run — what it moved.
   let toBench = 0

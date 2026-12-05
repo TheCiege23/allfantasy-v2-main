@@ -50,6 +50,7 @@ import { logAction } from '@/server/services/auditService'
 import { effectiveFaabRolloverRule, storedFaabRolloverRule, type RenewalFamily } from '@/lib/waiver-wire/faab-rollover'
 import { releaseRemovedManagers } from '@/lib/redraft/offseason/releaseRemovedManagers'
 import { applyNoPlayoffRenewalSwitch, seasonTotalNoPlayoffsAtRenewal } from '@/lib/bestball/seasonTotalRenewal'
+import { isSeasonTotalBestBallLeague } from '@/lib/bestball/seasonTotalLeague'
 
 export type RenewDraftOrderMode = 'random' | 'standings' | 'reverse_standings' | 'manual'
 
@@ -212,11 +213,16 @@ function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
 }
 
-/** Last season's final standings as draft-roster ids, worst first, champion last. */
+/**
+ * Last season's final standings as draft-roster ids, worst first, champion last. `byPoints`: worst means
+ * fewest points, for a season-total best ball league, whose head-to-head record decides nothing (finding 8
+ * of the best ball season-end audit).
+ */
 export async function worstToFirstDraftRosterIds(
   leagueId: string,
   outgoingSeasonId: string,
   draftRosters: Array<{ id: string; platformUserId: string | null }>,
+  opts: { byPoints?: boolean } = {},
 ): Promise<string[] | null> {
   const standings = await prisma.redraftRoster.findMany({
     where: { leagueId, seasonId: outgoingSeasonId },
@@ -224,7 +230,7 @@ export async function worstToFirstDraftRosterIds(
   })
   if (standings.length === 0) return null
   const finalists = await championAndRunnerUp(outgoingSeasonId)
-  const order = rookieOrderFromStandings(standings, { method: 'standings', ...finalists })
+  const order = rookieOrderFromStandings(standings, { method: opts.byPoints ? 'reverse_points' : 'standings', ...finalists })
   const ownerBySeasonRoster = new Map(standings.map((r) => [r.id, r.ownerId]))
   const ids: string[] = []
   for (const seasonRosterId of order) {
@@ -336,7 +342,7 @@ export async function renewRedraftLeague(
 
   const worstToFirst =
     mode === 'standings' || mode === 'reverse_standings'
-      ? await worstToFirstDraftRosterIds(leagueId, outgoingId, draftRosters)
+      ? await worstToFirstDraftRosterIds(leagueId, outgoingId, draftRosters, { byPoints: isSeasonTotalBestBallLeague(league) })
       : null
   const order = buildRenewalSlotOrder({
     mode,

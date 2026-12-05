@@ -25,6 +25,8 @@
 import { prisma } from '@/lib/prisma'
 import { buildRosterIdResolver } from '@/lib/league/league-settings-draft-sync'
 import { computeRookieOrder, type RookieOrderConfig } from '@/lib/rookie-order/rookieOrderEngine'
+import { isSeasonTotalBestBallLeague } from '@/lib/bestball/seasonTotalLeague'
+import { bestBallSettingsHaveNoPlayoffs } from '@/lib/bestball/noPlayoffSeason'
 
 export type RookieDraftOrderMode = 'worst_to_first' | 'reverse_max_pf'
 
@@ -63,7 +65,7 @@ export async function computeRookieDraftOrder(
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
     select: {
-      id: true, season: true, leagueSize: true, settings: true,
+      id: true, season: true, leagueSize: true, settings: true, leagueType: true, bestBallMode: true,
       teams: {
         select: {
           id: true, teamName: true, ownerName: true, avatarUrl: true,
@@ -82,6 +84,10 @@ export async function computeRookieDraftOrder(
   const currentSeason = league.season ?? new Date().getFullYear()
   const nextSeason = currentSeason + 1
   const settings = (league.settings as Record<string, unknown>) ?? {}
+  // Worst record first, except in a season-total best ball league, whose head-to-head record decides
+  // nothing: there it is fewest points first (finding 8 of the best ball season-end audit).
+  const seasonTotal = isSeasonTotalBestBallLeague(league)
+  const byRecord = mode === 'worst_to_first' && !seasonTotal
 
   /*
    * 🛑 EVERY TEAM, INCLUDING ONE NOBODY HAS CLAIMED. This used to drop orphan teams, but an unclaimed
@@ -98,15 +104,17 @@ export async function computeRookieDraftOrder(
   }
 
   // The engine's order, whenever there is a season to read — the one rule both orders follow.
-  const fromEngine = await engineRookieDraftOrder(leagueId, mode, activeTeams).catch(() => null)
+  const fromEngine = await engineRookieDraftOrder(leagueId, mode, byRecord, activeTeams).catch(() => null)
   if (fromEngine) return fromEngine
 
-  // Determine playoff team count from settings
-  const playoffTeamCount = resolvePlayoffTeamCount(settings, activeTeams.length)
+  // Determine playoff team count from settings. A season-total league with no playoffs has no field.
+  const playoffTeamCount =
+    seasonTotal && bestBallSettingsHaveNoPlayoffs(settings.best_ball_settings) ? 0 : resolvePlayoffTeamCount(settings, activeTeams.length)
 
-  // Sort all teams by wins desc, then points for desc to determine playoff teams
+  // Sort all teams by wins desc, then points for desc to determine playoff teams (points alone in a
+  // season-total league, whose standings are points).
   const sorted = [...activeTeams].sort((a, b) => {
-    if (b.wins !== a.wins) return b.wins - a.wins
+    if (!seasonTotal && b.wins !== a.wins) return b.wins - a.wins
     return (b.pointsFor ?? 0) - (a.pointsFor ?? 0)
   })
 
@@ -117,7 +125,7 @@ export async function computeRookieDraftOrder(
   const playoff = activeTeams.filter(t => playoffTeamIds.has(t.id))
 
   // ─── Sort non-playoff teams ───
-  if (mode === 'worst_to_first') {
+  if (byRecord) {
     // Worst record first: fewest wins, then fewest PF as tiebreaker
     nonPlayoff.sort((a, b) => {
       if (a.wins !== b.wins) return a.wins - b.wins
@@ -150,8 +158,8 @@ export async function computeRookieDraftOrder(
       teamName: team.teamName,
       ownerName: team.ownerName,
       avatarUrl: team.avatarUrl,
-      orderValue: mode === 'worst_to_first' ? team.wins : (team.pointsFor ?? 0),
-      orderLabel: mode === 'worst_to_first'
+      orderValue: byRecord ? team.wins : (team.pointsFor ?? 0),
+      orderLabel: byRecord
         ? `${team.wins}-${team.losses}${team.ties ? `-${team.ties}` : ''}`
         : `${(team.pointsFor ?? 0).toFixed(1)} PF`,
       isPlayoffTeam: false,
@@ -176,7 +184,7 @@ export async function computeRookieDraftOrder(
       teamName: team.teamName,
       ownerName: team.ownerName,
       avatarUrl: team.avatarUrl,
-      orderValue: mode === 'worst_to_first' ? team.wins : (team.pointsFor ?? 0),
+      orderValue: byRecord ? team.wins : (team.pointsFor ?? 0),
       orderLabel: playoffFinish,
       isPlayoffTeam: true,
       playoffFinish,
@@ -278,6 +286,8 @@ const LEGACY_MODE_ENGINE_CONFIG: Record<RookieDraftOrderMode, RookieOrderConfig>
   worst_to_first: { nonPlayoff: 'reverse_record', playoff: 'finish_then_seed', withinRound: 'worse_seed' },
   reverse_max_pf: { nonPlayoff: 'reverse_max_pf', playoff: 'finish_then_seed', withinRound: 'worse_seed' },
 }
+/** `worst_to_first` in a season-total best ball league: fewest points first. */
+const SEASON_TOTAL_ENGINE_CONFIG: RookieOrderConfig = { nonPlayoff: 'reverse_points_for', playoff: 'finish_then_seed', withinRound: 'worse_seed' }
 
 /**
  * The engine's order as this file's slots, or null when there is no season to read or any engine team
@@ -286,12 +296,14 @@ const LEGACY_MODE_ENGINE_CONFIG: Record<RookieDraftOrderMode, RookieOrderConfig>
 async function engineRookieDraftOrder(
   leagueId: string,
   mode: RookieDraftOrderMode,
+  byRecord: boolean,
   teams: readonly OrderTeamRow[],
 ): Promise<RookieDraftOrderResult | null> {
   const { loadRookieOrderInput } = await import('@/lib/rookie-order/loadRookieOrderInput')
   const loaded = await loadRookieOrderInput(leagueId)
   if (!loaded || !loaded.input.regularSeasonComplete) return null
-  const result = computeRookieOrder({ ...loaded.input, config: LEGACY_MODE_ENGINE_CONFIG[mode] })
+  const config = mode === 'worst_to_first' && !byRecord ? SEASON_TOTAL_ENGINE_CONFIG : LEGACY_MODE_ENGINE_CONFIG[mode]
+  const result = computeRookieOrder({ ...loaded.input, config })
   if (result.slots.length !== teams.length) return null
 
   // Engine team → live-draft roster → this league's team.
@@ -314,10 +326,10 @@ async function engineRookieDraftOrder(
       teamName: team.teamName,
       ownerName: team.ownerName,
       avatarUrl: team.avatarUrl,
-      orderValue: mode === 'worst_to_first' ? team.wins : (team.pointsFor ?? 0),
+      orderValue: byRecord ? team.wins : (team.pointsFor ?? 0),
       orderLabel: playoff
         ? s.finish ?? 'Playoffs'
-        : mode === 'worst_to_first'
+        : byRecord
           ? `${team.wins}-${team.losses}${team.ties ? `-${team.ties}` : ''}`
           : `${(team.pointsFor ?? 0).toFixed(1)} PF`,
       isPlayoffTeam: playoff,
