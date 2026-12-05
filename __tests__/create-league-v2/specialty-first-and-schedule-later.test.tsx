@@ -1,20 +1,13 @@
-/**
- * Two create-wizard choices made on 2026-10-12:
- *   - specialty formats (Survivor, Guillotine, Big Brother…) lead the Basics step and the four
- *     classics follow as a compact row — both always visible, nothing behind a "more" toggle;
- *   - the draft date can be "Schedule later", because requiring it blocked managers who want to
- *     invite friends before anyone has agreed a draft night.
- */
 import React from 'react'
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_V2_STATE } from '@/lib/create-league-v2/state'
-import { analyzeCreateLeagueCompletion } from '@/lib/create-league-v2/form-completion'
+import { analyzeCreateLeagueCompletion, survivorAvailabilityForWizard } from '@/lib/create-league-v2/form-completion'
 
 vi.mock('@/components/i18n/LanguageProviderClient', () => ({ useLanguage: () => ({ t: (key: string) => key }) }))
 vi.mock('@/components/create-league-v2/CreateLeagueVideoTile', () => ({
-  CreateLeagueVideoTile: ({ testId, onSelect, title }: { testId: string; onSelect: () => void; title: string }) => (
-    <button data-testid={testId} onClick={onSelect}>{title}</button>
+  CreateLeagueVideoTile: ({ testId, onSelect, title, hint, disabled }: { testId: string; onSelect: () => void; title: string; hint: string; disabled?: boolean }) => (
+    <button data-testid={testId} onClick={onSelect} disabled={disabled}>{title} {hint}</button>
   ),
 }))
 
@@ -29,11 +22,19 @@ const ids = (group: HTMLElement) =>
     .filter((id) => id.startsWith('g30-league-type-'))
     .map((id) => id.replace('g30-league-type-', ''))
 
-describe('specialty formats lead the Basics step', () => {
-  it('NBA: specialties first with Survivor leading, classics after in their usual order', () => {
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-10-20T16:00:00Z'))
+})
+afterEach(() => vi.useRealTimers())
+
+describe('specialty formats are available on demand', () => {
+  it('NBA: classics lead and specialties are collapsed until opened', () => {
     const state = { ...DEFAULT_V2_STATE, sport: 'NBA' as const, leagueType: 'redraft' as const }
     render(<LeagueBasicsStep state={state} onChange={vi.fn()} fieldErrors={null} />)
-    const specialty = screen.getByTestId('g30-specialty-formats')
+    const specialty = screen.getByTestId<HTMLDetailsElement>('g30-specialty-formats')
+    expect(specialty.open).toBe(false)
+    specialty.open = true
     const classic = screen.getByTestId('g30-classic-formats')
     expect(ids(classic)).toEqual(['redraft', 'dynasty', 'keeper', 'best_ball'])
     const special = ids(specialty)
@@ -43,13 +44,13 @@ describe('specialty formats lead the Basics step', () => {
     expect(special.indexOf('survivor_guillotine')).toBe(special.indexOf('guillotine') + 1)
     expect(special).not.toContain('idp')
     expect(special).not.toEqual(expect.arrayContaining(['redraft']))
-    // The specialty group comes before the classics in the page.
-    expect(specialty.compareDocumentPosition(classic) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(classic.compareDocumentPosition(specialty) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('every format the sport allows is still offered exactly once', () => {
     const state = { ...DEFAULT_V2_STATE, sport: 'NBA' as const, leagueType: 'redraft' as const }
     render(<LeagueBasicsStep state={state} onChange={vi.fn()} fieldErrors={null} />)
+    screen.getByTestId<HTMLDetailsElement>('g30-specialty-formats').open = true
     const all = screen.getAllByRole('button').map((b) => b.getAttribute('data-testid') ?? '').filter((id) => id.startsWith('g30-league-type-'))
     expect(new Set(all).size).toBe(all.length)
     // NBA: 4 classics + 8 specialties, Survivor Guilly included since 2026-11-10 and C2C since 2026-11-24.
@@ -61,8 +62,23 @@ describe('specialty formats lead the Basics step', () => {
     const onChange = vi.fn()
     const state = { ...DEFAULT_V2_STATE, sport: 'NBA' as const, leagueType: 'redraft' as const }
     render(<LeagueBasicsStep state={state} onChange={onChange} fieldErrors={null} />)
+    screen.getByTestId<HTMLDetailsElement>('g30-specialty-formats').open = true
     fireEvent.click(screen.getByTestId('g30-league-type-survivor'))
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ leagueType: 'survivor' }))
+  })
+})
+
+describe('Survivor season availability', () => {
+  it('NFL shows the return season before league setup when even the smallest cast cannot finish', () => {
+    vi.setSystemTime(new Date('2026-12-05T17:00:00Z'))
+    const state = { ...DEFAULT_V2_STATE, sport: 'NFL' as const, leagueType: 'survivor' as const }
+    expect(survivorAvailabilityForWizard('NFL')).toEqual({ reason: 'season_ended', season: 2027 })
+    expect(survivorAvailabilityForWizard('NBA')).toBeNull()
+    expect(analyzeCreateLeagueCompletion({ ...state, draftScheduleLater: true }).map((issue) => issue.code)).toContain('survivor_unavailable')
+    render(<LeagueBasicsStep state={state} onChange={vi.fn()} fieldErrors={null} />)
+    const tile = screen.getByTestId<HTMLButtonElement>('g30-league-type-survivor')
+    expect(tile.disabled).toBe(true)
+    expect(tile.textContent).toContain('Back for the 2027 NFL season.')
   })
 })
 

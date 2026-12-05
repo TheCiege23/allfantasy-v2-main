@@ -1,4 +1,6 @@
 import type { Metadata } from 'next'
+import { cookies } from 'next/headers'
+import { LANG_COOKIE_KEY } from '@/lib/i18n/constants'
 import Link from 'next/link'
 import { censorProfanity } from '@/lib/chat-core/censorProfanity'
 import {
@@ -56,6 +58,7 @@ function Stat({ value, label }: { value: number; label: string }) {
 
 export default async function ClubhousePage() {
   const viewer = await getCommunityViewer()
+  const es = (await cookies()).get(LANG_COOKIE_KEY)?.value === 'es'
   const [stats, feed, posted, overview, gameDay] = await Promise.all([
     getChannelStats(),
     listPosts({ viewer, limit: 15 }),
@@ -73,27 +76,29 @@ export default async function ClubhousePage() {
   const pinned = feed.pinned.filter((p) => p.id !== overview.weeklyPrompt?.id)
 
   return (
-    <ClubhouseFrame active="/clubhouse" cta={<PrimaryButtonLink href={newPostHref} small>＋ New post</PrimaryButtonLink>}>
+    <ClubhouseFrame active="/clubhouse">
       <section className="ch-hero" aria-labelledby="clubhouse-title">
-        <p className="ch-eyebrow">AllFantasy community</p>
-        <h1 id="clubhouse-title" className="ch-h1 mt-3">
-          The <span className="ch-grad-text">Clubhouse</span>
-        </h1>
+        <h1 id="clubhouse-title" className="ch-h1">{es ? 'La comunidad de AllFantasy' : 'The Clubhouse'}</h1>
         <p className="ch-hero-sub">
-          Where commissioners and managers talk shop. Pitch league formats, settle settings debates, talk the games live,
-          and tell us what to build next.
+          {es ? 'Habla de fantasy y comparte ideas para tu liga.' : 'Talk fantasy and share league ideas.'}
         </p>
         <div className="mt-6 flex flex-wrap gap-2">
-          <PrimaryButtonLink href={newPostHref}>＋ Start a post</PrimaryButtonLink>
-          <GhostButtonLink href={pitchHref}>💡 Pitch a league idea</GhostButtonLink>
-          {gameDay.live > 0 && <GhostButtonLink href="/clubhouse/game-day">🏟️ Game Day is live</GhostButtonLink>}
+          <PrimaryButtonLink href={newPostHref}>
+            {signedIn ? (es ? 'Publicar' : 'Start a post') : (es ? 'Inicia sesión para publicar' : 'Sign in to post')}
+          </PrimaryButtonLink>
+          {gameDay.live > 0 && <GhostButtonLink href="/clubhouse/game-day">{es ? 'Partidos en vivo' : 'Game Day is live'}</GhostButtonLink>}
         </div>
+        <details className="mt-4">
+          <summary className="min-h-11 cursor-pointer py-3 text-sm font-bold">
+            {es ? 'Ver actividad de la comunidad' : 'See community activity'}
+          </summary>
         <div className="ch-stats">
           <Stat value={overview.stats.activeMembers} label="members active this month" />
           <Stat value={overview.stats.postsThisWeek} label="new threads this week" />
           <Stat value={overview.stats.ideas} label="league ideas pitched" />
           <Stat value={overview.stats.shippedIdeas} label="ideas shipped" />
         </div>
+        </details>
       </section>
 
       <div className="ch-cols">
@@ -111,30 +116,10 @@ export default async function ClubhousePage() {
               </span>
             </Link>
           )}
-          {!signedIn && (
-            <p className="ch-nudge mb-6 text-sm" style={{ color: 'var(--muted)' }}>
-              <span className="text-2xl" aria-hidden>
-                👀
-              </span>
-              <span>
-                Anyone can read along.{' '}
-                <Link href={loginHref('/clubhouse')} className="font-bold underline" style={{ color: 'var(--accent)' }}>
-                  Sign in
-                </Link>{' '}
-                to post, reply, react and vote on league ideas.
-              </span>
-            </p>
-          )}
-
-          <section aria-labelledby="channels-heading" className="mb-9">
-            <div className="ch-section-label">
-              <h2 id="channels-heading" className="ch-h2">
-                Channels
-              </h2>
-              <span className="ch-eyebrow" style={{ color: 'var(--faint)' }}>
-                {COMMUNITY_CHANNELS.length} rooms
-              </span>
-            </div>
+          <details className="mb-6">
+            <summary className="min-h-11 cursor-pointer py-3 text-sm font-bold">
+              {es ? 'Explorar canales' : 'Browse channels'}
+            </summary>
             <div className="ch-tiles">
               {COMMUNITY_CHANNELS.map((c) => {
                 const s = statBySlug.get(c.slug)
@@ -167,7 +152,7 @@ export default async function ClubhousePage() {
                 )
               })}
             </div>
-          </section>
+          </details>
 
           {pinned.length > 0 && (
             <section aria-labelledby="pinned-heading" className="mb-9">
@@ -187,7 +172,7 @@ export default async function ClubhousePage() {
           <section aria-labelledby="latest-heading">
             <div className="ch-section-label">
               <h2 id="latest-heading" className="ch-h2">
-                Latest conversations
+                {es ? 'Conversaciones recientes' : 'Latest conversations'}
               </h2>
             </div>
             {feed.posts.length === 0 ? (
@@ -274,13 +259,12 @@ export default async function ClubhousePage() {
                 See all
               </Link>
             </div>
+            <Link href={pitchHref} className="mb-3 inline-flex min-h-11 items-center text-sm font-bold underline" style={{ color: 'var(--tone)' }}>
+              {es ? 'Propón una idea para tu liga' : 'Pitch a league idea'}
+            </Link>
             {overview.topIdeas.length === 0 ? (
               <p className="text-sm" style={{ color: 'var(--muted)' }}>
-                No ideas yet.{' '}
-                <Link href={pitchHref} className="font-bold underline" style={{ color: 'var(--tone)' }}>
-                  Pitch the first one
-                </Link>
-                .
+                No ideas yet.
               </p>
             ) : (
               <ol className="grid">

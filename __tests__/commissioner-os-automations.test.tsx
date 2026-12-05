@@ -181,6 +181,13 @@ describe("commissioner-os automations — view", () => {
     expect(screen.getByRole('alert')).toHaveTextContent(/not yet integrated/i)
   })
 
+  it("keeps live automation status and history without a switch that cannot save", async () => {
+    const { catalog, historyByAutomationId } = await loadDemoCatalogAndHistory()
+    render(<AutomationCenterView catalog={catalog} historyByAutomationId={historyByAutomationId} dataMode="live" />)
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'View History' })[0]).toBeEnabled()
+  })
+
   it("hides the preview data banner in live mode", () => {
     render(<AutomationCenterView catalog={[]} historyByAutomationId={{}} dataMode="live" />)
     expect(screen.queryByRole('status')).not.toBeInTheDocument()

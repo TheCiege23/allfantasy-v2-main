@@ -728,3 +728,8 @@
     border: 0;
   }
 }
+
+summary.af-pr-faq-q {
+  cursor: pointer;
+  padding-block: .65rem;
+}

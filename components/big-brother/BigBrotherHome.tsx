@@ -6,6 +6,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { Home, Settings, MessageSquare, Sparkles, ChevronDown } from 'lucide-react'
 import type { BigBrotherView } from './types'
 import { BigBrotherStatusBadge } from './BigBrotherStatusBadge'
@@ -53,6 +54,7 @@ const OFF_SIDEBAR_VIEWS: readonly BigBrotherView[] = ['ceremony', 'commissioner'
 
 export function BigBrotherHome({ leagueId, isCommissioner, initialView = 'house', shellNav = false }: BigBrotherHomeProps) {
   const { formatInTimezone } = useUserTimezone()
+  const es = useOptionalLanguage().language === 'es'
   const [summary, setSummary] = useState<BigBrotherSpecialtySummary | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -125,7 +127,7 @@ export function BigBrotherHome({ leagueId, isCommissioner, initialView = 'house'
       <div className="pointer-events-none absolute -bottom-28 left-0 h-48 w-48 rounded-full bg-cyan-500/[0.06] blur-3xl" />
       {/* The house view opens with the specialty-league home (2026-10-18), which carries the title and your status. */}
       {view === 'house' && summary ? (
-        <BigBrotherSpecialtyHome leagueId={leagueId} summary={summary} onChanged={load} />
+        <BigBrotherSpecialtyHome leagueId={leagueId} summary={summary} onChanged={load} onOpenBallot={() => setView('voting')} />
       ) : null}
       {/* "You hold the Veto" came with no use / don't-use choice on this page (2026-11-23). */}
       {(view === 'house' || view === 'veto') && vetoDecisionOpen && summary ? (

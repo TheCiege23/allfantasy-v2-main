@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import Link from 'next/link'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { MessageSquare, Settings, Sparkles, Zap, ChevronDown, Users } from 'lucide-react'
 import type { SurvivorSummary, SurvivorView } from './types'
 import { SurvivorTribeBoard } from './SurvivorTribeBoard'
@@ -39,6 +40,7 @@ interface SurvivorHomeProps {
 }
 
 export function SurvivorHome({ leagueId }: SurvivorHomeProps) {
+  const es = useOptionalLanguage().language === 'es'
   const [summary, setSummary] = useState<SurvivorSummary | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -154,11 +156,11 @@ export function SurvivorHome({ leagueId }: SurvivorHomeProps) {
         headline={nextAction.headline}
         description={nextAction.description}
         primaryAction={nextAction.primaryAction}
-        secondaryAction={{ href: `/survivor/${leagueId}`, label: 'Full island home' }}
+        secondaryAction={nextAction.primaryAction.href === `/survivor/${leagueId}` ? undefined : { href: `/survivor/${leagueId}`, label: es ? 'Inicio de la isla' : 'Island home' }}
       />
 
-      <section className="rounded-2xl border border-white/10 bg-white/[0.02] p-4 sm:p-5">
-        <h2 className="text-sm font-semibold text-white">How this league works</h2>
+      <details className="rounded-2xl border border-white/10 bg-white/[0.02] px-4 sm:px-5">
+        <summary className="min-h-11 cursor-pointer content-center text-sm font-semibold text-white">{es ? 'Cómo funciona la liga' : 'How this league works'}</summary>
         <p className="mt-2 text-sm leading-relaxed text-white/70">{SURVIVOR_WELCOME_BLURB}</p>
         <details className="mt-4 rounded-xl border border-white/[0.08] bg-black/20 p-3">
           <summary className="cursor-pointer text-sm font-medium text-cyan-200/95">
@@ -175,7 +177,7 @@ export function SurvivorHome({ leagueId }: SurvivorHomeProps) {
             ))}
           </ul>
         </details>
-        <details className="mt-3 rounded-xl border border-cyan-500/15 bg-cyan-950/10 p-3">
+        <details className="mb-4 mt-3 rounded-xl border border-cyan-500/15 bg-cyan-950/10 p-3">
           <summary className="cursor-pointer text-sm font-medium text-cyan-100/95">
             Token Pool & Exile (read before you’re voted out)
           </summary>
@@ -189,14 +191,16 @@ export function SurvivorHome({ leagueId }: SurvivorHomeProps) {
           <p className="mt-2 text-sm text-white/65">{EXILE_ISLAND_RULES.bossReset}</p>
           <p className="mt-2 text-sm text-amber-100/80">{EXILE_ISLAND_RULES.conduct}</p>
         </details>
-      </section>
+      </details>
 
       {summary?.nbaWeeklyScoringMode === 'one_game_per_player' && summary.myRosterId && summary.currentWeek > 0 && (
         <SurvivorNbaGamePicker leagueId={leagueId} week={summary.currentWeek} />
       )}
 
       {/* Quick links: Chat, Tribe chat entry, Settings, AI, Waivers */}
-      <div className="flex flex-wrap gap-2">
+      <details className="rounded-2xl border border-white/10 bg-white/[0.02] px-4 sm:px-5">
+        <summary className="min-h-11 cursor-pointer content-center text-sm font-semibold text-white">{es ? 'Más acciones de la isla' : 'More island actions'}</summary>
+        <div className="flex flex-wrap gap-2 pb-4">
         <Link
           href={`/league/${leagueId}?tab=Chat`}
           className="inline-flex items-center gap-2 rounded-xl border border-cyan-500/30 bg-cyan-950/30 px-4 py-2 text-sm text-cyan-200 hover:bg-cyan-950/50"
@@ -228,13 +232,15 @@ export function SurvivorHome({ leagueId }: SurvivorHomeProps) {
           <Zap className="h-4 w-4" /> Waivers
         </Link>
         <SurvivorShareCardsButton leagueId={leagueId} />
-      </div>
+        </div>
+      </details>
 
       {/* View switcher (mobile dropdown, desktop tabs) */}
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm text-white/50 sm:hidden">View:</span>
         <div className="relative sm:hidden">
           <select
+            aria-label={es ? 'Vista de la isla' : 'Island view'}
             value={view}
             onChange={(e) => setView(e.target.value as SurvivorView)}
             className="rounded-xl border border-white/20 bg-white/5 py-2 pl-3 pr-8 text-sm text-white appearance-none focus:outline-none focus:ring-2 focus:ring-amber-500/50"
@@ -252,6 +258,7 @@ export function SurvivorHome({ leagueId }: SurvivorHomeProps) {
             <button
               key={v}
               type="button"
+              aria-pressed={view === v}
               onClick={() => setView(v)}
               className={`rounded-lg px-3 py-1.5 text-sm ${
                 view === v ? 'bg-amber-500/20 text-amber-200' : 'bg-white/5 text-white/70 hover:bg-white/10'

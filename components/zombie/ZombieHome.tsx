@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import clsx from 'clsx'
 import Link from 'next/link'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import type { ZombieBoardEntry, ZombieSummary } from './types'
 import { getZombieTheme, zombieThemeImageSrc } from '@/lib/zombie/zombieBackgroundThemes'
 import { ZombieStatusChip, zombieChipStatus, type ZombieChipStatus } from './ZombieStatusChip'
@@ -75,6 +76,7 @@ function matchupStakes(me: ZombieChipStatus, them: ZombieChipStatus, lossToZombi
 }
 
 export function ZombieHome({ leagueId }: ZombieHomeProps) {
+  const es = useOptionalLanguage().language === 'es'
   const [summary, setSummary] = useState<ZombieSummary | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -403,9 +405,42 @@ export function ZombieHome({ leagueId }: ZombieHomeProps) {
               Infections run after the week&apos;s last game. A stat correction can replay a week.
             </p>
           </section>
+
+          {/* Infection grid */}
+          <details className="rounded-2xl border border-white/10 bg-white/[0.03] px-4 sm:px-5">
+            <summary className="min-h-11 cursor-pointer content-center text-sm font-semibold text-white">
+              {es ? 'El brote' : 'The outbreak'} <span className="ml-2 font-mono font-normal text-lime-300">{turned}/{total}</span>
+            </summary>
+            <ul className="mb-4 mt-1 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
+              {cells.map((s) => {
+                const chip = chipFor(s.rosterId, s.status)
+                const isMe = s.rosterId === summary.myRosterId
+                return (
+                  <li
+                    key={s.rosterId}
+                    className={clsx('flex min-w-0 items-center gap-2 rounded-xl border px-2 py-2', CELL_TONE[chip], isMe && 'ring-2 ring-white/60')}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element -- local SVG */}
+                    <img src={`/zombie/art/status-${chip}.svg`} alt="" className="h-6 w-6 shrink-0" />
+                    <span className="min-w-0">
+                      <span className="block truncate text-[13px] font-semibold">
+                        {nameOf(s.rosterId)}
+                        {isMe ? ' · you' : ''}
+                      </span>
+                      <span className="block text-[11px] font-bold uppercase tracking-[0.12em] opacity-70">{chip}</span>
+                    </span>
+                  </li>
+                )
+              })}
+            </ul>
+            {summary.whispererHidden && (
+              <p className="mb-4 text-[12px] text-violet-200/80">A Whisperer walks among the Survivors. Nobody knows who.</p>
+            )}
+          </details>
         </div>
 
         <aside className="space-y-5">
+          {universeId ? <ZombieUniverseMap universeId={universeId} leagueId={leagueId} /> : null}
           {myChip === 'whisperer' ? (
             <ZombieWhispererLair
               isPublic={summary.whispererPublic !== false}

@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useEffect, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { zombieThemeForLeague } from '@/lib/zombie/zombieHomeSummary'
@@ -141,16 +142,27 @@ function summaryLine(data: Pack['league'], pack: Pack) {
 }
 
 export function ZombieLeagueHomeClient({ leagueId, userId }: { leagueId: string; userId: string | null }) {
-  const [data, setData] = useState<Pack | null>(null)
+  const es = useOptionalLanguage().language === 'es'
+  const [read, setRead] = useState<{ leagueId: string; data: Pack | null } | null>(null)
+  const data = read?.leagueId === leagueId ? read.data : null
   const [anims, setAnims] = useState<FeedAnimation[]>([])
   const [showIntroVideo, setShowIntroVideo] = useState(false)
   const [roleRefresh, setRoleRefresh] = useState(0)
 
   useEffect(() => {
-    fetch(`/api/zombie/league?leagueId=${encodeURIComponent(leagueId)}`, { credentials: 'include' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: Pack | null) => setData(d))
-      .catch(() => setData(null))
+    const controller = new AbortController()
+    fetch(`/api/zombie/league?leagueId=${encodeURIComponent(leagueId)}`, {
+      credentials: 'include',
+      signal: controller.signal,
+    })
+      .then((response): Promise<Pack | null> | null => response.ok ? response.json() : null)
+      .then((data) => {
+        if (!controller.signal.aborted) setRead({ leagueId, data })
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setRead({ leagueId, data: null })
+      })
+    return () => controller.abort()
   }, [leagueId, roleRefresh])
 
   useEffect(() => {
@@ -194,7 +206,16 @@ export function ZombieLeagueHomeClient({ leagueId, userId }: { leagueId: string;
   }, [data?.league?.teams])
 
   if (!data?.league) {
-    return <p className="text-[13px] text-[var(--zombie-text-dim)]">Loading island...</p>
+    if (read?.leagueId !== leagueId) return <p role="status">{es ? 'Cargando liga…' : 'Loading league…'}</p>
+    return (
+      <section className="rounded-2xl border border-white/15 p-4">
+        <h1 className="text-lg font-semibold">{es ? 'No pudimos cargar la liga' : 'Couldn’t load the league'}</h1>
+        <button type="button" className="mt-2 min-h-11 rounded-xl border border-white/25 px-4" onClick={() => {
+          setRead(null)
+          setRoleRefresh((value) => value + 1)
+        }}>{es ? 'Reintentar' : 'Try again'}</button>
+      </section>
+    )
   }
 
   const z = data.league
@@ -231,15 +252,22 @@ export function ZombieLeagueHomeClient({ leagueId, userId }: { leagueId: string;
   const quickActions = (
     <>
       <ZombieQuickAction
+        href={`/zombie/${leagueId}/matchups`}
+        label={hasUrgentRisk ? (es ? 'Revisar riesgo en duelos' : 'Review matchup risk') : (es ? 'Ver duelos' : 'View matchups')}
+        icon={hasUrgentRisk ? AlertTriangle : Crosshair}
+        kind="neutral"
+        data-testid="zombie-quick-matchups"
+      />
+      <ZombieQuickAction
         href={`/zombie/${leagueId}/chat`}
-        label="DM @Chimmy"
+        label={es ? 'Enviar mensaje a @Chimmy' : 'Message @Chimmy'}
         icon={MessageSquare}
         kind="chat"
         data-testid="zombie-quick-chimmy"
       />
       <ZombieQuickAction
         href={`/zombie/${leagueId}/items`}
-        label="Serums & antidotes"
+        label={es ? 'Sueros y antídotos' : 'Serums & antidotes'}
         icon={FlaskConical}
         kind="serum"
         data-testid="zombie-quick-serum"
@@ -283,13 +311,6 @@ export function ZombieLeagueHomeClient({ leagueId, userId }: { leagueId: string;
           {/* Dues links live once, in the Dues & payouts card below (2026-11-23). */}
         </>
       ) : null}
-      <ZombieQuickAction
-        href={`/zombie/${leagueId}/matchups`}
-        label={hasUrgentRisk ? 'Risk: matchups' : 'Open matchups'}
-        icon={hasUrgentRisk ? AlertTriangle : Crosshair}
-        kind="neutral"
-        data-testid="zombie-quick-matchups"
-      />
     </>
   )
 

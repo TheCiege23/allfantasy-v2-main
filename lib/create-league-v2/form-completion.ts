@@ -22,6 +22,8 @@ import {
 import { isUniversalTeamCount } from '@/lib/create-league-v2/simple-create'
 import { buildSurvivorFullSeasonPlan, survivorSeasonDatesOnFile } from '@/lib/survivor/survivorFullSeasonPlan'
 import { isSurvivorPlanSport } from '@/lib/survivor/survivorPlanCalendar'
+import { SURVIVOR_CAST_SIZE_MIN } from '@/lib/league-creation-wizard/sport-team-limits'
+import { defineMessages, messagesFor } from '@/lib/i18n/messages'
 import { normalizeSurvivorFoundationSettings } from '@/lib/survivor/survivorSettings'
 import { readSurvivorLateSeasonSettings } from '@/lib/survivor/lateSeasonSettings'
 import { resolveLeagueCreationSeason } from '@/lib/season-week/leagueCreationSeason'
@@ -36,14 +38,39 @@ export type CreateLeagueCompletionIssue = {
   message: string
 }
 
+export function survivorAvailabilityForWizard(sport: string, now = new Date()) {
+  if (!isSurvivorPlanSport(sport)) return null
+  const season = resolveLeagueCreationSeason(sport, now)
+  if (!survivorSeasonDatesOnFile(sport, season)) return { reason: 'calendar_pending', season } as const
+  return survivorPlanRefusal({ sport }, SURVIVOR_CAST_SIZE_MIN, undefined, now)
+    ? { reason: 'season_ended', season: season + 1 } as const
+    : null
+}
+
+const survivorAvailabilityMessages = defineMessages({
+  en: {
+    calendar_pending: (season: number, sport: string) => 'Available once the ' + season + ' ' + sport + ' schedule is confirmed.',
+    season_ended: (season: number, sport: string) => 'Back for the ' + season + ' ' + sport + ' season.',
+  },
+  es: {
+    calendar_pending: (season: number, sport: string) => 'Disponible cuando se confirme el calendario de ' + sport + ' ' + season + '.',
+    season_ended: (season: number, sport: string) => 'Vuelve para la temporada ' + season + ' de ' + sport + '.',
+  },
+})
+
+export function survivorAvailabilityMessage(sport: string, availability: NonNullable<ReturnType<typeof survivorAvailabilityForWizard>>, language: string = 'en') {
+  return messagesFor(survivorAvailabilityMessages, language)[availability.reason](availability.season, sport)
+}
+
 /** The plan's refusal for this cast and draft instant, or null when the season fits. */
-function survivorPlanRefusal(state: CreateLeagueV2State, castSize: number, draftAt?: Date): string | null {
+function survivorPlanRefusal(state: Pick<CreateLeagueV2State, 'sport'>, castSize: number, draftAt?: Date, now = new Date()): string | null {
   try {
     const exile = normalizeSurvivorFoundationSettings({})
     buildSurvivorFullSeasonPlan({
       sport: state.sport,
-      season: resolveLeagueCreationSeason(state.sport),
+      season: resolveLeagueCreationSeason(state.sport, now),
       castSize,
+      now,
       draftAt,
       exileEnabled: exile.exileIslandEnabled,
       // The wizard has no return-week field, so the plan picks one that fits the remaining season.
@@ -264,8 +291,12 @@ export function analyzeCreateLeagueCompletion(state: CreateLeagueV2State): Creat
    * appeared on Review.
    */
   if (lt === 'survivor' && isSurvivorPlanSport(state.sport)) {
-    const issue = survivorSeasonIssue(state)
-    if (issue) issues.push(issue)
+    const availability = survivorAvailabilityForWizard(state.sport)
+    if (availability) issues.push({ code: 'survivor_unavailable', message: survivorAvailabilityMessage(state.sport, availability) })
+    else {
+      const issue = survivorSeasonIssue(state)
+      if (issue) issues.push(issue)
+    }
   }
 
   // TE premium turned on must say how much: the commissioner picks the per-catch amount.

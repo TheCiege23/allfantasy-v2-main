@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react"
 import type { Session } from "next-auth"
+import type { LanguageCode } from "@/lib/i18n/constants"
 import { LanguageProviderClient } from "@/components/i18n/LanguageProviderClient"
 import SessionAppProvider from "@/components/providers/SessionAppProvider"
 import { ThemeProvider } from "@/components/theme/ThemeProvider"
@@ -13,13 +14,15 @@ import { AppOpenPing } from "@/components/analytics/AppOpenPing"
 export function AppProviders({
   children,
   session,
+  initialLanguage,
 }: {
   children: ReactNode
   session?: Session | null
+  initialLanguage?: LanguageCode
 }) {
   return (
     <PHProvider>
-      <LanguageProviderClient>
+      <LanguageProviderClient initialLanguage={initialLanguage}>
         <SessionAppProvider session={session}>
           {/* PostHogUserIdentifier must be inside SessionAppProvider so useSession() works */}
           <PostHogUserIdentifier />

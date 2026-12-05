@@ -9,6 +9,7 @@
 import { act, cleanup, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime'
 import { LanguageProviderClient, useLanguage } from '@/components/i18n/LanguageProviderClient'
 
@@ -44,6 +45,11 @@ afterEach(() => {
 })
 
 describe('language switch refreshes server-rendered text', () => {
+  it('uses the server-selected language before client effects run', () => {
+    const markup = renderToStaticMarkup(<LanguageProviderClient initialLanguage="es"><Probe /></LanguageProviderClient>)
+    expect(markup).toContain('>es</span>')
+  })
+
   it('🛑 en → es → en: each real switch refreshes once, with the new cookie already written', async () => {
     render(withRouter(<LanguageProviderClient><Probe /></LanguageProviderClient>))
     expect(refresh).not.toHaveBeenCalled() // nothing to align on a clean load

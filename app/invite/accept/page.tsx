@@ -1,6 +1,7 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { useSession } from 'next-auth/react'
@@ -34,9 +35,11 @@ export default function AcceptInvitePage() {
   const searchParams = useSearchParams()
   const code = searchParams?.get('code')?.trim() ?? ''
   const { data: session, status: sessionStatus } = useSession()
+  const es = useOptionalLanguage().language === 'es'
 
   const [preview, setPreview] = useState<Preview | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [previewRead, setPreviewRead] = useState<{ code: string; failed: boolean } | null>(null)
+  const [attempt, setAttempt] = useState(0)
   const [accepting, setAccepting] = useState(false)
   const [result, setResult] = useState<{
     ok: boolean
@@ -47,25 +50,31 @@ export default function AcceptInvitePage() {
     classBlocked?: ClassGateBlocked
   } | null>(null)
 
-  const loadPreview = useCallback(() => {
-    if (!code) {
-      setLoading(false)
-      return
-    }
-    setLoading(true)
-    fetch(`/api/invite/preview?code=${encodeURIComponent(code)}`)
-      .then((response) => response.json())
-      .then((data) => {
-        if (data.ok && data.preview) setPreview(data.preview)
-        else setPreview(null)
-      })
-      .catch(() => setPreview(null))
-      .finally(() => setLoading(false))
-  }, [code])
-
   useEffect(() => {
-    loadPreview()
-  }, [loadPreview])
+    if (!code) return
+    const request = new AbortController()
+    fetch(`/api/invite/preview?code=${encodeURIComponent(code)}`, { signal: request.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Invite preview is unavailable')
+        return response.json()
+      })
+      .then((data) => {
+        if (request.signal.aborted) return
+        setPreview(data.ok ? data.preview : null)
+        setPreviewRead({ code, failed: false })
+      })
+      .catch(() => {
+        if (request.signal.aborted) return
+        setPreview(null)
+        setPreviewRead({ code, failed: true })
+      })
+    return () => request.abort()
+  }, [attempt, code])
+
+  const retryPreview = () => {
+    setPreviewRead(null)
+    setAttempt((value) => value + 1)
+  }
 
   const callbackUrl = useMemo(() => {
     if (!code) return '/invite/accept'
@@ -109,17 +118,17 @@ export default function AcceptInvitePage() {
             return
           }
           setResult({ ok: false, error: data.error ?? 'Could not accept invite' })
-          loadPreview()
+          setAttempt((value) => value + 1)
         }
       })
       .catch(() => setResult({ ok: false, error: 'Something went wrong' }))
       .finally(() => setAccepting(false))
   }
 
-  if (loading) {
+  if (code && previewRead?.code !== code) {
     return (
       <div className="min-h-screen flex items-center justify-center" style={{ color: 'var(--muted)' }}>
-        Loading invite...
+        <p role="status">{es ? 'Cargando invitación…' : 'Loading invite…'}</p>
       </div>
     )
   }
@@ -129,13 +138,26 @@ export default function AcceptInvitePage() {
       <div className="min-h-screen mode-surface mode-readable flex items-center justify-center">
         <div className="max-w-md mx-auto px-4 text-center">
           <p className="text-sm mb-4" style={{ color: 'var(--muted)' }}>
-            No invite code provided. Use a link from an invite.
+            {es ? 'Abre el enlace que te enviaron para aceptar la invitación.' : 'Open the link you received to accept your invite.'}
           </p>
           <Link href="/" className="text-sm font-medium" style={{ color: 'var(--accent)' }}>
             Go home
           </Link>
         </div>
       </div>
+    )
+  }
+
+  if (previewRead?.failed) {
+    return (
+      <main className="min-h-screen mode-surface mode-readable flex items-center justify-center px-4">
+        <div className="max-w-md text-center">
+          <h1 className="mb-2 text-lg font-semibold">{es ? 'No se pudo cargar la invitación' : 'Could not load the invite'}</h1>
+          <button type="button" onClick={retryPreview} className="min-h-11 rounded-lg border px-4 text-sm font-semibold">
+            {es ? 'Intentar de nuevo' : 'Try again'}
+          </button>
+        </div>
+      </main>
     )
   }
 
@@ -160,17 +182,18 @@ export default function AcceptInvitePage() {
   const careerBlocked = result?.classBlocked ?? preview.careerBlocked
   const acceptLabel =
     sessionStatus === 'loading'
-      ? 'Loading account...'
+      ? (es ? 'Cargando cuenta…' : 'Loading account…')
       : session?.user
         ? accepting
-          ? 'Accepting...'
-          : 'Accept invite'
-        : 'Sign in to accept invite'
+          ? (es ? 'Aceptando…' : 'Accepting…')
+          : (es ? 'Aceptar invitación' : 'Accept invite')
+        : (es ? 'Inicia sesión para aceptar' : 'Sign in to accept invite')
 
   return (
     <div className="min-h-screen mode-surface mode-readable">
       <div className="max-w-lg mx-auto px-4 py-12">
         <InvitePreviewCard
+          titleAs="h1"
           title={preview.title}
           description={preview.description}
           targetName={preview.targetName}
@@ -187,13 +210,13 @@ export default function AcceptInvitePage() {
           destinationLabel={preview.destinationLabel}
           createdByLabel={preview.createdByLabel}
           acceptLabel={acceptLabel}
-          acceptDisabled={accepting || sessionStatus === 'loading'}
+          acceptDisabled={accepting || Boolean(result?.ok) || sessionStatus === 'loading'}
           onAccept={careerBlocked ? null : handleAccept}
         />
 
         {preview.status === 'expired' || preview.status === 'max_used' ? (
-          <p data-testid="invite-expired-state" className="mt-4 text-center text-sm" style={{ color: 'var(--destructive)' }}>
-            {preview.statusReason}
+          <p data-testid="invite-expired-state" className="mt-4 text-center text-sm" style={{ color: 'var(--muted)' }}>
+            {es ? 'Pide a quien te invitó que te envíe un enlace nuevo.' : 'Ask the person who invited you for a new link.'}
           </p>
         ) : null}
 
@@ -215,7 +238,7 @@ export default function AcceptInvitePage() {
           >
             {result.ok ? (
               <p className="text-sm font-medium" style={{ color: 'var(--text)' }}>
-                Invite accepted. Redirecting...
+                {es ? 'Invitación aceptada.' : 'Invite accepted.'}
               </p>
             ) : (
               <p className="text-sm" style={{ color: 'var(--destructive)' }}>
@@ -225,20 +248,18 @@ export default function AcceptInvitePage() {
           </div>
         )}
 
-        {!session?.user && preview.status === 'valid' && (
+        {!session?.user && sessionStatus !== 'loading' && preview.status === 'valid' && !preview.isFull && !preview.expired && (
           <div className="mt-4 space-y-2 text-center text-sm" style={{ color: 'var(--muted)' }}>
-            <p>Sign in first so AllFantasy can apply the invite to your account.</p>
             <p>
-              New here?{' '}
+              {es ? '¿Eres nuevo?' : 'New here?'}{' '}
               <Link
                 href={signupUrlWithIntent(callbackUrl)}
                 className="font-medium underline-offset-2 hover:underline"
                 style={{ color: 'var(--accent)' }}
                 data-testid="invite-accept-signup-link"
               >
-                Create an account
-              </Link>{' '}
-              — you will return to this invite after signup.
+                {es ? 'Crea una cuenta' : 'Create an account'}
+              </Link>
             </p>
           </div>
         )}

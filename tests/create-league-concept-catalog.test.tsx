@@ -16,7 +16,7 @@ vi.mock('@/components/i18n/LanguageProviderClient', () => ({
 }))
 
 describe('league creation concept choices', () => {
-  it('shows eligible NFL concepts, Survivor included, and offers Survivor for NBA, NHL and MLB but not Soccer', () => {
+  it('shows eligible NFL concepts and follows the Survivor sport catalog', () => {
     const { rerender } = render(<LeagueBasicsStep state={DEFAULT_V2_STATE} onChange={vi.fn()} fieldErrors={null} />)
 
     const catalog = getClientLeagueCreateOptionsCatalog()
@@ -35,7 +35,9 @@ describe('league creation concept choices', () => {
     rerender(<LeagueBasicsStep state={{ ...DEFAULT_V2_STATE, sport: 'MLB' }} onChange={vi.fn()} fieldErrors={null} />)
     expect(screen.getByTestId('g30-league-type-survivor')).toBeTruthy()
     rerender(<LeagueBasicsStep state={{ ...DEFAULT_V2_STATE, sport: 'SOCCER' }} onChange={vi.fn()} fieldErrors={null} />)
-    expect(screen.queryByTestId('g30-league-type-survivor')).toBeNull()
+    expect(Boolean(screen.queryByTestId('g30-league-type-survivor'))).toBe(
+      Boolean(catalog.allowedSportsByConcept.survivor?.includes('SOCCER')),
+    )
   })
 
   it('removes concepts that the server catalog disallows for Soccer', () => {

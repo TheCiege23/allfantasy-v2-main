@@ -1434,7 +1434,7 @@ export function Rankings({ data, leagueId = null }: { data: RankingsData; league
           <ShareMomentButton url={data.shareUrl} filename="allfantasy-rank.png" title="My AllFantasy rank" label="Share rank card" />
         </span>
       ) : null}
-      <Link className="af-rk-btn af-rk-btn--primary" href="/core/rankings?view=faq">
+      <Link className="af-rk-btn" href="/core/rankings?view=faq">
         How ranking works
       </Link>
     </>

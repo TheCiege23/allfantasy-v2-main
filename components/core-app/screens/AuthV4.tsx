@@ -30,6 +30,9 @@ import PasskeySignInButton from '@/components/auth/PasskeySignInButton'
 import PasskeyOffer, { shouldOfferPasskey } from '@/components/auth/PasskeyOffer'
 import { LandingStoreBadges } from '@/components/core-app/screens/LandingStoreBadges'
 import { BrandShield } from '@/components/brand/BrandShield'
+import { defineMessages, messagesFor } from '@/lib/i18n/messages'
+import { enEsLanguage } from '@/lib/i18n/bilingual'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 
 /**
  * Auth — the "landing, auth & import" handoff, wired to the real endpoints.
@@ -113,6 +116,23 @@ function FieldError({ id, message }: { id: string; message: string | null }) {
   )
 }
 
+const passwordFieldMessages = defineMessages({
+  en: {
+    show: "Show",
+    showPassword: "Show password",
+    hidePassword: "Hide password",
+    hide: "Hide",
+    password: 'password',
+  },
+  es: {
+    show: "Mostrar",
+    showPassword: "Mostrar contraseña",
+    hidePassword: "Ocultar contraseña",
+    hide: "Ocultar",
+    password: 'contraseña',
+  },
+})
+
 function PasswordField({
   label,
   value,
@@ -135,6 +155,7 @@ function PasswordField({
   invalid?: boolean
   describedBy?: string
 }) {
+  const copy = messagesFor(passwordFieldMessages, useAuthLanguage())
   const [shown, setShown] = useState(false)
   return (
     <div className="af-au-pw">
@@ -157,10 +178,10 @@ function PasswordField({
         onClick={() => setShown((s) => !s)}
         // The control's own name has to change with its state, or a screen
         // reader announces "show password" on a field already showing it.
-        aria-label={shown ? 'Hide password' : 'Show password'}
+        aria-label={shown ? copy.hidePassword : copy.showPassword}
         aria-pressed={shown}
       >
-        {shown ? 'Hide' : 'Show'}
+        {shown ? copy.hide : copy.show}
       </button>
     </div>
   )
@@ -297,15 +318,54 @@ function OAuthGrid({
  * text a code (it only does so for a number on a verified account, and answers the same
  * either way); step two hands the code to the `phone-code` next-auth provider.
  */
-function PhoneCodeSignIn({
-  callbackUrl,
-  onUsePassword,
-  onSignedIn,
-}: {
-  callbackUrl: string
-  onUsePassword: () => void
-  onSignedIn: () => Promise<void>
-}) {
+const phoneSignInMessages = defineMessages({
+  en: {
+    phoneLabel: 'Phone number',
+    phoneHint: 'We’ll text you a 6-digit code. Use the number saved on your account.',
+    phoneRequired: 'Enter your phone number.',
+    areaCodeRequired: 'Enter your phone number, including the area code.',
+    invalidPhone: 'Enter a valid phone number, including the area code.',
+    waitToResend: 'Please wait a couple of minutes before asking for another code.',
+    serviceUnavailable: 'Text codes aren’t available right now. Sign in with your password instead.',
+    sendFailure: 'We could not send a code. Please try again.',
+    sending: 'Sending…',
+    send: 'Text me a code',
+    sent: (phone: string) => `If ${phone} is on an AllFantasy account, we’ve texted it a code. It may take a minute.`,
+    codeLabel: 'Code',
+    codeRequired: 'Enter the 6-digit code from the text.',
+    incorrectCode: 'That code didn’t work. Check it, or send a new one.',
+    signingIn: 'Signing in…',
+    signIn: 'Sign in',
+    resend: 'Send a new code',
+    anotherNumber: 'Use a different number',
+    usePassword: 'Sign in with a password instead',
+  },
+  es: {
+    phoneLabel: 'Número de teléfono',
+    phoneHint: 'Usa el número asociado a tu cuenta. Te enviaremos un código de 6 dígitos.',
+    phoneRequired: 'Ingresa tu número de teléfono.',
+    areaCodeRequired: 'Ingresa tu número de teléfono. Incluye el código de área.',
+    invalidPhone: 'Ingresa un número válido con código de área.',
+    waitToResend: 'Espera unos minutos antes de pedir otro código.',
+    serviceUnavailable: 'Por ahora no podemos enviar códigos. Usa tu contraseña.',
+    sendFailure: 'No pudimos enviar el código. Inténtalo de nuevo.',
+    sending: 'Enviando…',
+    send: 'Enviar código por SMS',
+    sent: (phone: string) => `Si el número ${phone} está asociado a una cuenta de AllFantasy, te enviamos un código. Puede tardar un minuto.`,
+    codeLabel: 'Código',
+    codeRequired: 'Ingresa el código de 6 dígitos que recibiste por SMS.',
+    incorrectCode: 'Ese código no funcionó. Revísalo o pide uno nuevo.',
+    signingIn: 'Iniciando sesión…',
+    signIn: 'Iniciar sesión',
+    resend: 'Enviar otro código',
+    anotherNumber: 'Usar otro número',
+    usePassword: 'Usar contraseña',
+  },
+})
+
+function PhoneCodeSignIn({ callbackUrl, onUsePassword, onSignedIn }: { callbackUrl: string; onUsePassword: () => void; onSignedIn: () => Promise<void> }) {
+  const language = useAuthLanguage()
+  const m = messagesFor(phoneSignInMessages, language)
   const [phone, setPhone] = useState('')
   const [code, setCode] = useState('')
   const [sentTo, setSentTo] = useState<string | null>(null)
@@ -316,7 +376,7 @@ function PhoneCodeSignIn({
     e?.preventDefault()
     setError(null)
     if (phone.replace(/\D/g, '').length < 10) {
-      setError('Enter your phone number, including the area code.')
+      setError(m.areaCodeRequired)
       return
     }
     setLoading(true)
@@ -328,13 +388,18 @@ function PhoneCodeSignIn({
       })
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
       if (!res.ok) {
-        setError(readableApiError(data, 'We could not send a code. Please try again.'))
+        const message = new Map([
+          ['MISSING_PHONE', m.phoneRequired],
+          ['INVALID_PHONE', m.invalidPhone],
+          ['RATE_LIMITED', m.waitToResend],
+        ]).get(String(data.error))
+        setError(message ?? (res.status === 503 ? m.serviceUnavailable : m.sendFailure))
         return
       }
       setSentTo(phone.trim())
       setCode('')
     } catch {
-      setError('We could not send a code. Please try again.')
+      setError(m.sendFailure)
     } finally {
       setLoading(false)
     }
@@ -344,7 +409,7 @@ function PhoneCodeSignIn({
     e.preventDefault()
     setError(null)
     if (!/^\d{4,10}$/.test(code.replace(/\s/g, ''))) {
-      setError('Enter the 6-digit code from the text.')
+      setError(m.codeRequired)
       return
     }
     setLoading(true)
@@ -358,14 +423,14 @@ function PhoneCodeSignIn({
       if (result?.error) {
         setError(
           result.error === 'CredentialsSignin'
-            ? 'That code didn’t work. Check it, or send a new one.'
-            : resolveLoginErrorMessage(result.error),
+            ? m.incorrectCode
+            : resolveLoginErrorMessage(result.error, language),
         )
       } else {
         await onSignedIn()
       }
     } catch {
-      setError('Something went wrong signing in. Please try again.')
+      setError(resolveLoginErrorMessage(null, language))
     } finally {
       setLoading(false)
     }
@@ -376,7 +441,7 @@ function PhoneCodeSignIn({
       {sentTo === null ? (
         <form className="af-au-form" onSubmit={sendCode} data-testid="signin-phone-form">
           <div className="af-au-field">
-            <label htmlFor="signin-phone" className="af-label">Phone number</label>
+            <label htmlFor="signin-phone" className="af-label">{m.phoneLabel}</label>
             <input
               id="signin-phone"
               name="phone"
@@ -389,7 +454,7 @@ function PhoneCodeSignIn({
               onChange={(e) => setPhone(e.target.value)}
             />
             <span id="signin-phone-hint" className="af-au-hint">
-              We’ll text you a 6-digit code. Use the number saved on your account.
+              {m.phoneHint}
             </span>
           </div>
           {error ? (
@@ -398,16 +463,16 @@ function PhoneCodeSignIn({
             </p>
           ) : null}
           <button type="submit" className="af-btn af-au-submit" disabled={loading}>
-            {loading ? 'Sending…' : 'Text me a code'}
+            {loading ? m.sending : m.send}
           </button>
         </form>
       ) : (
         <form className="af-au-form" onSubmit={verify} data-testid="signin-code-form">
           <p className="af-au-hint" role="status">
-            If {sentTo} is on an AllFantasy account, we’ve texted it a code. It may take a minute.
+            {m.sent(sentTo)}
           </p>
           <label className="af-au-field">
-            <span className="af-label">Code</span>
+            <span className="af-label">{m.codeLabel}</span>
             <input
               name="code"
               type="text"
@@ -425,11 +490,11 @@ function PhoneCodeSignIn({
             </p>
           ) : null}
           <button type="submit" className="af-btn af-au-submit" disabled={loading}>
-            {loading ? 'Signing in…' : 'Sign in'}
+            {loading ? m.signingIn : m.signIn}
           </button>
           <p className="af-au-alt">
             <button type="button" className="af-au-linkbtn" onClick={() => void sendCode()} disabled={loading}>
-              Send a new code
+              {m.resend}
             </button>
             {' · '}
             <button
@@ -440,26 +505,20 @@ function PhoneCodeSignIn({
                 setError(null)
               }}
             >
-              Use a different number
+              {m.anotherNumber}
             </button>
           </p>
         </form>
       )}
       <p className="af-au-alt">
         <button type="button" className="af-au-linkbtn" onClick={onUsePassword} data-testid="signin-use-password">
-          Sign in with a password instead
+          {m.usePassword}
         </button>
       </p>
     </>
   )
 }
 
-/**
- * A Google / Apple / Facebook sign-in that failed comes back here as `?error=<code>` (next-auth v4 sends
- * OAuth failures to `pages.signIn`, which is /login). The AuthV4 cutover dropped the banner the old
- * LoginContent showed, so someone who tapped Google landed on "Welcome back" with no idea it had failed.
- * At the top of the card, beside the buttons they just used.
- */
 function RedirectError() {
   const params = useSearchParams()
   const message = resolveAuthRedirectError(params?.get('error'))
@@ -472,6 +531,7 @@ function RedirectError() {
 }
 
 function SignIn({ callbackUrl }: { callbackUrl: string }) {
+  const copy = messagesFor(passwordSignInMessages, useAuthLanguage())
   useReferralClickFromUrl()
   const router = useRouter()
   const [method, setMethod] = useState<'password' | 'code'>('password')
@@ -496,8 +556,8 @@ function SignIn({ callbackUrl }: { callbackUrl: string }) {
     <div className="af-au-card">
       <header className="af-au-head">
         <div>
-          <h1 className="af-au-title">Welcome back</h1>
-          <p className="af-au-sub">Sign in to your leagues.</p>
+          <h1 className="af-au-title">{copy.title}</h1>
+          <p className="af-au-sub">{copy.subtitle}</p>
         </div>
       </header>
 
@@ -536,6 +596,33 @@ function SignIn({ callbackUrl }: { callbackUrl: string }) {
   )
 }
 
+const passwordSignInMessages = defineMessages({
+  en: {
+    title: "Sign in",
+    subtitle: "Sign in to your leagues.",
+    required: "Enter your email, username or phone and your password.",
+    loginFailure: "Something went wrong signing in. Please try again.",
+    loginLabel: "Email, username or phone",
+    password: "Password",
+    reset: "Forgot password?",
+    signingIn: "Signing in…",
+    signIn: "Sign in",
+    useCode: "Text me a code instead",
+  },
+  es: {
+    title: "Inicia sesión",
+    subtitle: "Entra a tus ligas.",
+    required: "Ingresa tu correo, usuario o teléfono y tu contraseña.",
+    loginFailure: "No pudimos iniciar sesión. Inténtalo de nuevo.",
+    loginLabel: "Correo, usuario o teléfono",
+    password: "Contraseña",
+    reset: "¿Olvidaste tu contraseña?",
+    signingIn: "Iniciando sesión…",
+    signIn: "Iniciar sesión",
+    useCode: "Usar un código por SMS",
+  },
+})
+
 function PasswordSignIn({
   callbackUrl,
   onUseCode,
@@ -545,6 +632,8 @@ function PasswordSignIn({
   onUseCode: () => void
   onSignedIn: () => Promise<void>
 }) {
+  const language = useAuthLanguage()
+  const copy = messagesFor(passwordSignInMessages, language)
   const [login, setLogin] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -554,7 +643,7 @@ function PasswordSignIn({
     e.preventDefault()
     setError(null)
     if (!login.trim() || !password) {
-      setError('Enter your email and password.')
+      setError(copy.required)
       return
     }
     setLoading(true)
@@ -573,13 +662,13 @@ function PasswordSignIn({
       if (result?.error) {
         // Shared resolver, so this page reports the same failure wording as the
         // live login rather than inventing its own.
-        setError(resolveLoginErrorMessage(result.error))
+        setError(resolveLoginErrorMessage(result.error, language))
       } else {
         await onSignedIn()
         leaving = true
       }
     } catch {
-      setError('Something went wrong signing in. Please try again.')
+      setError(copy.loginFailure)
     } finally {
       if (!leaving) setLoading(false)
     }
@@ -589,7 +678,7 @@ function PasswordSignIn({
     <>
       <form className="af-au-form" onSubmit={onSubmit}>
         <label className="af-au-field">
-          <span className="af-label">Email, username or phone</span>
+          <span className="af-label">{copy.loginLabel}</span>
           <input
             name="login"
             type="text"
@@ -605,14 +694,14 @@ function PasswordSignIn({
         <div className="af-au-field">
           <span className="af-au-field-head">
             {/* A real label: tapping "Password" focuses the box. */}
-            <label className="af-label" htmlFor="signin-password">Password</label>
+            <label className="af-label" htmlFor="signin-password">{copy.password}</label>
             <Link href="/forgot-password" className="af-au-forgot">
-              Forgot password?
+              {copy.reset}
             </Link>
           </span>
           <PasswordField
             id="signin-password"
-            label="Password"
+            label={copy.password}
             value={password}
             onChange={setPassword}
             autoComplete="current-password"
@@ -630,12 +719,12 @@ function PasswordSignIn({
         ) : null}
 
         <button type="submit" className="af-btn af-au-submit" disabled={loading}>
-          {loading ? 'Signing in…' : 'Sign in'}
+          {loading ? copy.signingIn : copy.signIn}
         </button>
       </form>
       <p className="af-au-alt">
         <button type="button" className="af-au-linkbtn" onClick={onUseCode} data-testid="signin-use-code">
-          Text me a code instead
+          {copy.useCode}
         </button>
       </p>
     </>
@@ -736,33 +825,55 @@ function useReferralClickFromUrl(): void {
  */
 type SignupVariant = { key: 'alerts' | 'commish' | 'join' | 'plain'; title: string; sub: string; strip: string | null }
 
-export function signupVariant(from: string | null | undefined, callbackUrl: string): SignupVariant {
-  if (callbackUrl.startsWith('/join/')) {
-    return { key: 'join', title: 'Create your account to join', sub: 'Free. Then claim your team.', strip: null }
+const signupHeadingMessages = defineMessages({
+  en: {
+    joinTitle: 'Create your account to join',
+    joinSubtitle: 'Free. Then claim your team.',
+    alertsTitle: 'Every lineup alert, one place.',
+    alertsSubtitle: 'Free. Takes 10 seconds. Then pick the leagues you want alerts for.',
+    alertsStrip: 'When a starter is ruled out, you hear which leagues he starts in and who to swap in.',
+    commishTitle: 'Your league runs itself.',
+    commishSubtitle: 'Free to start. Bring your league or start a new one right after.',
+    commishStrip: 'Built by a long-time commissioner, for commissioners.',
+    plainTitle: 'Create your free account',
+    plainSubtitle: 'Free to create or connect leagues.',
+    signIn: 'Sign in',
+    signUp: 'Sign up',
+  },
+  es: {
+    joinTitle: 'Crea tu cuenta para unirte',
+    joinSubtitle: 'Es gratis. Luego reclama tu equipo.',
+    alertsTitle: 'Todas tus alertas de alineación en un solo lugar.',
+    alertsSubtitle: 'Es gratis. Luego elige de qué ligas quieres recibir alertas.',
+    alertsStrip: 'Si un titular no juega, te avisamos en qué ligas lo tienes y a quién puedes poner en su lugar.',
+    commishTitle: 'Administra tu liga con menos trabajo.',
+    commishSubtitle: 'Empieza gratis. Importa tu liga o crea una nueva.',
+    commishStrip: 'Creado por un comisionado con años de experiencia, para comisionados.',
+    plainTitle: 'Crea tu cuenta gratis',
+    plainSubtitle: 'Crea o conecta ligas gratis.',
+    signIn: 'Iniciar sesión',
+    signUp: 'Registrarse',
+  },
+})
+
+export function signupVariant(from: string | null | undefined, callbackUrl: string, language: 'en' | 'es' = 'en'): SignupVariant {
+  const copy = messagesFor(signupHeadingMessages, language)
+  if (callbackUrl.startsWith('/join/') || callbackUrl.startsWith('/invite/accept')) {
+    return { key: 'join', title: copy.joinTitle, sub: copy.joinSubtitle, strip: null }
   }
   if (from === 'alerts') {
-    return {
-      key: 'alerts',
-      title: 'Every lineup alert, one place.',
-      sub: 'Free. Takes 10 seconds. Then pick the leagues you want alerts for.',
-      strip: 'When a starter is ruled out, you hear which leagues he starts in and who to swap in.',
-    }
+    return { key: 'alerts', title: copy.alertsTitle, sub: copy.alertsSubtitle, strip: copy.alertsStrip }
   }
   if (from === 'commish') {
-    return {
-      key: 'commish',
-      title: 'Your league runs itself.',
-      sub: 'Free to start. Bring your league or start a new one right after.',
-      strip: 'Built by a long-time commissioner, for commissioners.',
-    }
+    return { key: 'commish', title: copy.commishTitle, sub: copy.commishSubtitle, strip: copy.commishStrip }
   }
-  return { key: 'plain', title: 'Create your free account', sub: 'Free to create or connect leagues.', strip: null }
+  return { key: 'plain', title: copy.plainTitle, sub: copy.plainSubtitle, strip: null }
 }
 
 function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | null }) {
   const router = useRouter()
   const proWeekDays = useReferralProWeekLine()
-  const variant = signupVariant(from, callbackUrl)
+  const variant = signupVariant(from, callbackUrl, useAuthLanguage())
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   /*
@@ -1266,7 +1377,15 @@ function AuthInner({ mode }: { mode: AuthMode }) {
   </>
 }
 
+function useAuthLanguage() {
+  const query = useSearchParams()?.get('lang')
+  const { language } = useOptionalLanguage()
+  return query === 'en' || query === 'es' ? query : enEsLanguage(language)
+}
+
 function AuthModeSwitch({ mode }: { mode: AuthMode }) {
+  const language = useAuthLanguage()
+  const copy = messagesFor(signupHeadingMessages, language)
   const params = useSearchParams()
   const requested = params?.get('callbackUrl')
   const callback = requested ? safeRedirectPath(requested) : null
@@ -1279,6 +1398,7 @@ function AuthModeSwitch({ mode }: { mode: AuthMode }) {
   const code = params?.get('code')?.trim() ?? ''
   const qs = new URLSearchParams()
   if (callback) qs.set('callbackUrl', callback)
+  if (params?.has('lang')) qs.set('lang', language)
   if (/^[A-Za-z0-9]{4,16}$/.test(ref)) qs.set('ref', ref)
   if (/^[A-Za-z0-9_-]{1,40}$/.test(from)) qs.set('from', from)
   if (/^[A-Za-z0-9]{1,20}$/.test(code)) qs.set('code', code)
@@ -1290,7 +1410,7 @@ function AuthModeSwitch({ mode }: { mode: AuthMode }) {
    */
   return <div className="af-au-nav">
     <Link href={href} className="af-btn af-btn--ghost af-au-switch" data-testid="auth-switch">
-      {mode === 'signup' ? 'Sign in' : 'Sign up'}
+      {mode === 'signup' ? copy.signIn : copy.signUp}
     </Link>
   </div>
 }

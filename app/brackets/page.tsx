@@ -243,11 +243,11 @@ export default async function BracketsHomePage() {
         </section>
 
         {/* ── How it works (4-step) ─────────────────────────────── */}
-        <section data-testid="brackets-hub-how-it-works" className="space-y-4">
-          <h2 className="text-xl font-black tracking-tight text-white sm:text-2xl">
+        <details data-testid="brackets-hub-how-it-works" className="rounded-2xl border border-white/10 bg-white/[0.04] px-4">
+          <summary className="min-h-11 cursor-pointer content-center text-sm font-semibold text-white sm:text-base">
             {t("brk.hub.howItWorks.title")}
-          </h2>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          </summary>
+          <div className="grid gap-3 pb-4 sm:grid-cols-2 lg:grid-cols-4">
             {[
               {
                 title: "brk.hub.howItWorks.step1Title",
@@ -282,7 +282,7 @@ export default async function BracketsHomePage() {
               </div>
             ))}
           </div>
-        </section>
+        </details>
 
         {/* Sports grid */}
         <section data-testid="brackets-hub-sports-grid" className="space-y-4">
@@ -363,11 +363,11 @@ export default async function BracketsHomePage() {
         </section>
 
         {/* AI + Social features strip */}
-        <section data-testid="brackets-hub-ai-features" className="space-y-4">
-          <h2 className="text-xl font-black tracking-tight text-white sm:text-2xl">
+        <details data-testid="brackets-hub-ai-features" className="rounded-2xl border border-white/10 bg-white/[0.04] px-4">
+          <summary className="min-h-11 cursor-pointer content-center text-sm font-semibold text-white sm:text-base">
             {t("brk.hub.features.title")}
-          </h2>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          </summary>
+          <div className="grid gap-3 pb-4 sm:grid-cols-2 lg:grid-cols-3">
             {AI_FEATURES.map(({ key, Icon }) => (
               <div
                 key={key}
@@ -383,7 +383,7 @@ export default async function BracketsHomePage() {
               </div>
             ))}
           </div>
-        </section>
+        </details>
 
         {/* Footer / trust note */}
         <footer

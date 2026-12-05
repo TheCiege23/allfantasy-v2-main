@@ -10,7 +10,7 @@ import { SurvivorSeasonPreview } from './SurvivorSeasonPreview'
 import { ZombieCreationOptions } from './ZombieCreationOptions'
 import { BestBallRulesSummary, BestBallSetupPanel } from './BestBallSetupPanel'
 import { bestBallCompetitionOf, fitBestBallToTeamCount } from '@/lib/create-league-v2/bestBallWizard'
-import { bestBallPoolCheckForWizard, playerSupplyCheckForWizard } from '@/lib/create-league-v2/form-completion'
+import { bestBallPoolCheckForWizard, playerSupplyCheckForWizard, survivorAvailabilityForWizard, survivorAvailabilityMessage } from '@/lib/create-league-v2/form-completion'
 import { isSurvivorDefaultFormatSport } from '@/lib/survivor/survivorCreationAvailability'
 import { SG_CREATE_TRIBE_COUNTS } from '@/lib/survivor-guillotine/createFit'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -406,6 +406,7 @@ export const SPORT_DEFAULT_FORMATS: readonly LeagueTypeId[] = ['survivor', 'guil
 
 export function defaultLeagueTypeForSport(sport: SupportedSport): LeagueTypeId {
   return SPORT_DEFAULT_FORMATS.find((leagueType) =>
+    (leagueType !== 'survivor' || !survivorAvailabilityForWizard(sport)) &&
     isSportAllowedForType(sport, leagueType) &&
     // NFL Survivor is offered but not preselected: a fresh NFL create still starts on Guillotine.
     (leagueType !== 'survivor' || isSurvivorDefaultFormatSport(sport))) ?? 'redraft'
@@ -1025,7 +1026,8 @@ export function LeagueBasicsStep({
   fieldErrors,
   hasCommissioner = false,
 }: Pick<WizardProps, 'state' | 'onChange' | 'fieldErrors'> & { hasCommissioner?: boolean }) {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
+  const survivorAvailability = survivorAvailabilityForWizard(state.sport)
   const guillyTicks = guillotineWizardTicks(state.sport, state)
   // Odd keeper sizes are an AF Commissioner option: without the plan they leave the stepper and are
   // shown locked below instead (lib/league/oddTeamLeagues.ts).
@@ -1064,13 +1066,16 @@ export function LeagueBasicsStep({
   }
   const nameTooShort = state.nameTouched === true && state.name.trim().length > 0 && state.name.trim().length < 3
 
-  type FormatTile = { id: string; title: string; hint: string; selected: boolean; onSelect: () => void; media: (typeof LEAGUE_TYPE_MEDIA)[keyof typeof LEAGUE_TYPE_MEDIA] }
+  type FormatTile = { id: string; title: string; hint: string; selected: boolean; unavailable?: boolean; onSelect: () => void; media: (typeof LEAGUE_TYPE_MEDIA)[keyof typeof LEAGUE_TYPE_MEDIA] }
   const tiles: FormatTile[] = typeOptions.map((concept) => {
     const leagueType = concept.id as LeagueTypeId
+    const unavailable = leagueType === 'survivor' ? survivorAvailability : null
     return {
       id: leagueType,
       title: getLeagueTypeLabel(t, leagueType, concept.title),
-      hint: tx(t, `createLeague.g30.leagueType.${leagueType}.hint`, concept.subtitle),
+      hint: unavailable ? survivorAvailabilityMessage(state.sport, unavailable, language)
+        : tx(t, `createLeague.g30.leagueType.${leagueType}.hint`, concept.subtitle),
+      unavailable: Boolean(unavailable),
       selected: !state.idpSelected && getEffectiveLeagueType(state) === leagueType,
       onSelect: () => onChange({ ...nextStateForLeagueType(state, leagueType), leagueTypeTouched: true }),
       media: LEAGUE_TYPE_MEDIA[leagueType],
@@ -1101,6 +1106,7 @@ export function LeagueBasicsStep({
       selected={tile.selected}
       media={tile.media}
       onSelect={tile.onSelect}
+      disabled={tile.unavailable}
       className={sizeClass}
       testId={`g30-league-type-${tile.id}`}
     />
@@ -1109,26 +1115,6 @@ export function LeagueBasicsStep({
   return (
     <section className="space-y-5" data-testid="g30-basics-step">
       <StepHeader title={t('createLeague.g30.basics.title')} body={t('createLeague.g30.basics.body')} />
-      {/*
-        Specialty formats lead — they are what AllFantasy is built around — and the classics follow
-        as a compact row. Both groups are always visible: nothing is hidden behind a "more" toggle.
-      */}
-      {specialtyTiles.length > 0 ? (
-        <div className="space-y-2.5" data-testid="g30-specialty-formats">
-          <div>
-            <p className="text-xs font-black uppercase tracking-[0.16em] text-violet-600 dark:text-violet-300">
-              {tx(t, 'createLeague.g30.formats.specialty', 'Specialty formats')}
-              <HelpTip label={tx(t, 'createLeague.g30.formats.specialty', 'Specialty formats')} testId="g30-help-formats">{help(t, 'formats')}</HelpTip>
-            </p>
-            <p className="mt-0.5 text-xs leading-5 text-[color:var(--text-secondary)]">
-              {tx(t, 'createLeague.g30.formats.specialtyBody', 'Eliminations, alliances, college stars and more.')}
-            </p>
-          </div>
-          <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">
-            {specialtyTiles.map(renderFormatTile('min-h-[7.25rem] sm:min-h-36'))}
-          </div>
-        </div>
-      ) : null}
       {classicTiles.length > 0 ? (
         <div className="space-y-2.5" data-testid="g30-classic-formats">
           <p className="text-xs font-black uppercase tracking-[0.16em] text-[color:var(--text-tertiary)]">
@@ -1139,7 +1125,19 @@ export function LeagueBasicsStep({
           </div>
         </div>
       ) : null}
-      <FieldError message={fieldErrors?.leagueType} />
+      {specialtyTiles.length > 0 && (
+        <details className="space-y-2.5" open={specialtyTiles.some((tile) => tile.selected) || undefined} data-testid="g30-specialty-formats">
+          <summary tabIndex={0} data-step-field="leagueType" className="min-h-11 cursor-pointer py-3 text-sm font-bold text-violet-700 dark:text-violet-300">
+            {tx(t, 'createLeague.g30.formats.specialty', 'Explore specialty formats')}
+          </summary>
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">
+            {specialtyTiles.map(renderFormatTile('min-h-[7.25rem] sm:min-h-36'))}
+          </div>
+        </details>
+      )}
+      <FieldError message={survivorAvailability && getEffectiveLeagueType(state) === 'survivor'
+        ? survivorAvailabilityMessage(state.sport, survivorAvailability, language)
+        : fieldErrors?.leagueType} />
       <FormatExplainerCard leagueType={getEffectiveLeagueType(state)} />
 
       {(getEffectiveLeagueType(state) === 'devy' || getEffectiveLeagueType(state) === 'c2c') ? (

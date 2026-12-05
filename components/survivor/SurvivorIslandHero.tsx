@@ -21,7 +21,7 @@ type SurvivorIslandHeroProps = {
   headline: string
   description: string
   primaryAction: { href: string; label: string }
-  secondaryAction: { href: string; label: string }
+  secondaryAction?: { href: string; label: string }
 }
 
 /** The same island entry on the league dashboard and the full Survivor hub. */
@@ -66,9 +66,9 @@ export function SurvivorIslandHero({
             <Link href={primaryAction.href} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-amber-400 px-5 py-2.5 text-sm font-bold text-[#211508] transition-colors hover:bg-amber-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-200">
               {primaryAction.label}<ArrowRight size={16} aria-hidden="true" />
             </Link>
-            <Link href={secondaryAction.href} className="inline-flex min-h-11 items-center rounded-xl border border-white/35 bg-black/40 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-black/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
+            {secondaryAction ? <Link href={secondaryAction.href} className="inline-flex min-h-11 items-center rounded-xl border border-white/35 bg-black/40 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-black/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
               {secondaryAction.label}
-            </Link>
+            </Link> : null}
           </div>
         </div>
       </div>

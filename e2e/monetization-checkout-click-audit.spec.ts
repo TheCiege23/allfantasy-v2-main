@@ -207,6 +207,10 @@ async function mockPricingApis(page: Page) {
 async function waitForPricingReady(page: Page) {
   await expect(page.getByText('Loading pricing catalog...')).toHaveCount(0, { timeout: 20_000 })
   await expect(page.getByTestId('pricing-subscription-cta-af_pro_monthly')).toBeVisible({ timeout: 20_000 })
+  const tokenPacks = page.locator('details#tokens')
+  if (await tokenPacks.count() && (await tokenPacks.getAttribute('open')) === null) {
+    await tokenPacks.locator('summary').click()
+  }
   await expect(page.getByTestId('pricing-token-cta-af_tokens_10')).toBeVisible({ timeout: 20_000 })
   /*
    * ⚠ VISIBLE IS NOT CLICKABLE. Both assertions above pass on the server-rendered

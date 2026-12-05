@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import type React from 'react'
+import { defineMessages, messagesFor } from '@/lib/i18n/messages'
 import type { DemoLeagueView, DemoPlayer, DemoTeam } from '@/lib/demo-league/types'
 import { TeamBadge } from './TeamBadge'
 
@@ -168,6 +169,10 @@ function DemoAlertsCard({ view }: { view: DemoLeagueView }) {
 export function DemoLeagueExtras({ view, sample = false, createHref = '/create-league', testLeagueHref = '/create-league?from=demo' }: { view: DemoLeagueView; sample?: boolean; createHref?: string; testLeagueHref?: string }) {
   return (
     <div className="mt-5 space-y-5" data-testid="demo-league-extras">
+      <DemoCreateCta createHref={createHref} testLeagueHref={testLeagueHref} />
+      <details className="af-card p-4">
+        <summary className="min-h-11 cursor-pointer py-3 text-sm font-bold">Explore league activity</summary>
+        <div className="mt-2 space-y-4">
       {sample ? null : (
         <section className="af-card p-4" aria-labelledby="demo-teams">
           <h2 id="demo-teams" className="text-lg font-black">Teams</h2>
@@ -184,7 +189,8 @@ export function DemoLeagueExtras({ view, sample = false, createHref = '/create-l
         <DemoAlertsCard view={view} />
       </div>
       <DemoRecentTrades view={view} sample={sample} />
-      <DemoCreateCta createHref={createHref} testLeagueHref={testLeagueHref} />
+        </div>
+      </details>
     </div>
   )
 }
@@ -253,7 +259,39 @@ function PlayerRow({ p }: { p: DemoPlayer }) {
   )
 }
 
-export function DemoTeamScreen({ view, team }: { view: DemoLeagueView; team: DemoTeam }) {
+const demoDetailMessages = defineMessages({
+  en: {
+    back: '← League',
+    starters: 'Starters',
+    bench: 'Bench',
+    trades: 'Trades',
+    noLineup: 'No lineup set.',
+    emptyBench: 'Empty bench.',
+    noTeamTrades: 'No trades yet.',
+    noSeasonTrades: 'No trades yet this season.',
+    points: 'PF',
+    received: 'got',
+    readOnly: 'Demo league · View lineups and trades.',
+    tradeDescription: 'Completed trades with real players and demo team names. Trade notes stay private.',
+  },
+  es: {
+    back: '← Liga',
+    starters: 'Titulares',
+    bench: 'Suplentes',
+    trades: 'Intercambios',
+    noLineup: 'Aún no hay alineación.',
+    emptyBench: 'No hay suplentes.',
+    noTeamTrades: 'Aún no hay intercambios.',
+    noSeasonTrades: 'Aún no hay intercambios esta temporada.',
+    points: 'pts',
+    received: 'recibió',
+    readOnly: 'Liga de demostración · Consulta alineaciones e intercambios.',
+    tradeDescription: 'Intercambios completados con jugadores reales y nombres de equipos de demostración. Las notas son privadas.',
+  },
+})
+
+export function DemoTeamScreen({ view, team, language }: { view: DemoLeagueView; team: DemoTeam; language?: string }) {
+  const m = messagesFor(demoDetailMessages, language)
   const slot = team.slot
   const standing = view.standings.find((s) => s.slot === slot)
   const roster = view.rosters.find((r) => r.slot === slot)
@@ -262,56 +300,58 @@ export function DemoTeamScreen({ view, team }: { view: DemoLeagueView; team: Dem
 
   return (
     <div className="space-y-5 pt-2">
-      <Link href="/demo" className="text-sm font-semibold" style={{ color: 'var(--color-primary)' }}>← League</Link>
+      <Link href="/demo" className="text-sm font-semibold" style={{ color: 'var(--color-primary)' }}>{m.back}</Link>
       <header className="af-card flex items-center justify-between gap-3 p-4">
+        <h1 className="sr-only">{team.teamName}</h1>
         <TeamBadge team={team} size={48} link={false} />
         {standing ? (
           <div className="text-right text-sm">
             <p className="text-2xl font-black tabular-nums">{standing.wins}-{standing.losses}{standing.ties ? `-${standing.ties}` : ''}</p>
-            <p className="af-muted">#{standing.rank} · {standing.pointsFor.toFixed(1)} PF</p>
+            <p className="af-muted">#{standing.rank} · {standing.pointsFor.toFixed(1)} {m.points}</p>
           </div>
         ) : null}
       </header>
 
       <div className="grid gap-5 md:grid-cols-2">
         <section className="af-card p-4">
-          <h2 className="text-lg font-black">Starters</h2>
-          {roster?.starters.length ? <ul className="mt-1">{roster.starters.map((p, i) => <PlayerRow key={i} p={p} />)}</ul> : <p className="mt-2 text-sm af-muted">No lineup set.</p>}
+          <h2 className="text-lg font-black">{m.starters}</h2>
+          {roster?.starters.length ? <ul className="mt-1">{roster.starters.map((p, i) => <PlayerRow key={i} p={p} />)}</ul> : <p className="mt-2 text-sm af-muted">{m.noLineup}</p>}
         </section>
         <section className="af-card p-4">
-          <h2 className="text-lg font-black">Bench</h2>
-          {roster?.bench.length ? <ul className="mt-1">{roster.bench.map((p, i) => <PlayerRow key={i} p={p} />)}</ul> : <p className="mt-2 text-sm af-muted">Empty bench.</p>}
+          <h2 className="text-lg font-black">{m.bench}</h2>
+          {roster?.bench.length ? <ul className="mt-1">{roster.bench.map((p, i) => <PlayerRow key={i} p={p} />)}</ul> : <p className="mt-2 text-sm af-muted">{m.emptyBench}</p>}
         </section>
       </div>
 
       <section className="af-card p-4">
-        <h2 className="text-lg font-black">Trades</h2>
-        {trades.length === 0 ? <p className="mt-2 text-sm af-muted">No trades yet.</p> : (
+        <h2 className="text-lg font-black">{m.trades}</h2>
+        {trades.length === 0 ? <p className="mt-2 text-sm af-muted">{m.noTeamTrades}</p> : (
           <ul className="mt-2 space-y-3 text-sm">
             {trades.map((t) => (
               <li key={t.key} className="af-card-soft p-3">
                 <p className="text-xs af-tertiary">{t.date}</p>
                 {t.sides.map((sd) => (
-                  <p key={sd.slot} className="mt-1"><span className="font-semibold">{teamOf(sd.slot)?.teamName}</span> got {sd.received.map((a) => a.name).join(', ') || '—'}</p>
+                  <p key={sd.slot} className="mt-1"><span className="font-semibold">{teamOf(sd.slot)?.teamName}</span> {m.received} {sd.received.map((a) => a.name).join(', ') || '—'}</p>
                 ))}
               </li>
             ))}
           </ul>
         )}
       </section>
-      <p className="text-xs af-tertiary">Read-only demo: lineups, trades and settings can&apos;t be changed here.</p>
+      <p className="text-xs af-tertiary">{m.readOnly}</p>
     </div>
   )
 }
 
-export function DemoTradesScreen({ view }: { view: DemoLeagueView }) {
+export function DemoTradesScreen({ view, language }: { view: DemoLeagueView; language?: string }) {
+  const m = messagesFor(demoDetailMessages, language)
   const team = (slot: number) => view.teams.find((t) => t.slot === slot)
   return (
     <div className="space-y-4 pt-2">
-      <h1 className="text-2xl font-black">Trades</h1>
-      <p className="text-sm af-muted">Every completed trade in the league: real players, demo team names. Trade notes and messages are never shown.</p>
+      <h1 className="text-2xl font-black">{m.trades}</h1>
+      <p className="text-sm af-muted">{m.tradeDescription}</p>
       {view.trades.length === 0 ? (
-        <p className="af-card p-4 text-sm af-muted">No trades yet this season.</p>
+        <p className="af-card p-4 text-sm af-muted">{m.noSeasonTrades}</p>
       ) : (
         <ul className="grid gap-3 md:grid-cols-2">
           {view.trades.map((t) => (

@@ -10,6 +10,7 @@
  * totals, the per-nominee count. Who voted for whom is never in the payload (PRD §5.5).
  */
 
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   SpecialtyCard,
@@ -120,12 +121,15 @@ export function BigBrotherSpecialtyHome({
   leagueId,
   summary,
   onChanged,
+  onOpenBallot,
 }: {
   leagueId: string
   summary: BigBrotherSpecialtySummary
   /** Re-load the summary after an action (nominations). */
   onChanged?: () => void
+  onOpenBallot?: () => void
 }) {
+  const es = useOptionalLanguage().language === 'es'
   const home = summary.home ?? null
   const names = summary.rosterDisplayNames ?? {}
   const nameOf = (id: string | null | undefined) => (id ? names[id] ?? 'A houseguest' : '—')
@@ -180,6 +184,9 @@ export function BigBrotherSpecialtyHome({
   ]
 
   const nominate = summary.myStatus === 'HOH' && cycle?.phase === 'NOMINATION_OPEN'
+  const ballot = summary.ballot
+  const openBallot = ballot?.canVote && !ballot.closed && !ballot.hasVoted ? onOpenBallot : undefined
+  const voteLabel = es ? 'Emitir tu voto' : 'Cast your vote'
 
   return (
     <SpecialtyShell format="bigbrother" testId="bb-specialty-home">
@@ -202,7 +209,7 @@ export function BigBrotherSpecialtyHome({
             ...(finale ? [{ label: 'Finale vote', href: juryHref, primary: true }] : []),
             { label: 'Go to the house', href: '#bb-houseguests', primary: !finale },
             ...(home?.lastEviction ? [{ label: 'Eviction night', href: '#bb-eviction' }] : []),
-            { label: 'My lineup', href: `/league/${encodeURIComponent(leagueId)}?view=team` },
+            { label: es ? 'Ver participantes' : 'View houseguests', href: '#bb-houseguests' },
           ]}
           clock={
             <SpecialtyCountdown
@@ -403,6 +410,9 @@ export function BigBrotherSpecialtyHome({
               <strong>{week.title}</strong>
               <span className={sp.t2} style={{ fontSize: 12.5 }}>{week.body}</span>
             </div>
+            {openBallot ? (
+              <button type="button" className={`${sp.btn} ${sp.btnP}`} onClick={openBallot}>{voteLabel}</button>
+            ) : null}
             <span className={sp.lbl}>Houseguests</span>
             <ul className={bb.hgGrid}>
               {wall.map((h) => {

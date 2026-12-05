@@ -83,6 +83,26 @@ function renderRedraftEvent(m: ChatListMessage) {
   const event = readRedraftChatEvent(m)
   return event && event.presentation === "card" ? <RedraftChatEventCard event={event} createdAt={m.createdAt} /> : null
 }
+function renderTournamentReport(m: ChatListMessage) {
+  if (m.messageType !== 'scoring_notice' || typeof m.metadata?.reportId !== 'string' || typeof m.metadata.tournamentId !== 'string' ||
+    !Array.isArray(m.metadata.managerHighlights)) return null
+  const card = renderRedraftEvent(m)
+  if (!card) return null
+  const highlights = m.metadata.managerHighlights.slice(0, 3).flatMap(value => {
+    if (!value || typeof value !== 'object') return []
+    const row = value as { name?: unknown; avatarUrl?: unknown }
+    if (typeof row.name !== 'string' || typeof row.avatarUrl !== 'string' ||
+      !/^(https:\/\/|\/(?![/\\]))/.test(row.avatarUrl)) return []
+    return [{ name: row.name, avatarUrl: row.avatarUrl }]
+  })
+  return <div>{card}{highlights.length > 0 && <ul className="flex flex-wrap gap-2 px-3 py-1 text-xs" aria-label="Weekly scoring leaders">
+    {highlights.map(({ name, avatarUrl }, index) => <li key={index} className="flex items-center gap-1">
+      <img src={avatarUrl} alt="" width={20} height={20} loading="lazy" referrerPolicy="no-referrer" className="h-5 w-5 rounded-full object-cover" />
+      {name}
+    </li>)}
+  </ul>}</div>
+}
+
 function redraftEventKind(m: ChatListMessage): string | null {
   const event = readRedraftChatEvent(m)
   return event && event.presentation === "bubble" ? event.kind : null
@@ -352,7 +372,7 @@ export default function LeagueChatPanel({
             surface="page"
             source={tribeSource}
             channel={channels && !tribeSource ? channel : null}
-            renderEvent={redraftSport && !tribeSource ? renderRedraftEvent : undefined}
+            renderEvent={message => renderTournamentReport(message) ?? (redraftSport && !tribeSource ? renderRedraftEvent(message) : null)}
             eventKindFor={redraftSport && !tribeSource ? redraftEventKind : undefined}
             dynasty={dynastyBackground}
           />

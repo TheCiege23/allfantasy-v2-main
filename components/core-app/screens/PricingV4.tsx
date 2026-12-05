@@ -818,11 +818,9 @@ export function PricingV4({ plans, packs, signedIn = false, account = null, comp
       */}
       <div className="af-pr-row af-prg-row">
       {/* ── Tokens ─────────────────────────────────────────────── */}
-      <section className="af-pr-tokens">
-        <div className="af-pr-tokens-head">
-          <h2 className="af-pr-h2">{g.tokensTitle}</h2>
-          <p className="af-pr-sub af-pr-sub--tight">{g.tokensSub}</p>
-        </div>
+      <details className="af-pr-tokens" id="tokens">
+        <summary className="af-pr-faq-q">{pm.tokenPackDisclosure}</summary>
+        <p className="af-pr-sub af-pr-sub--tight">{g.tokensSub}</p>
         <div className="af-pr-packs">
           {packs.map((pack) => (
             <div key={pack.sku} className="af-pr-pack">
@@ -843,20 +841,20 @@ export function PricingV4({ plans, packs, signedIn = false, account = null, comp
             </div>
           ))}
         </div>
-      </section>
+      </details>
       </div>
 
       {/* ── FAQ ────────────────────────────────────────────────── */}
       <section className="af-pr-faq" aria-labelledby="af-pr-faq-h">
         <h2 className="af-pr-h2" id="af-pr-faq-h">
-          Before you decide
+          {pm.planQuestionsDisclosure}
         </h2>
         <div className="af-pr-faq-grid">
           {FAQS.map((f) => (
-            <article key={f.q} className="af-pr-faq-item">
-              <h3 className="af-pr-faq-q">{f.q}</h3>
+            <details key={f.q} className="af-pr-faq-item">
+              <summary className="af-pr-faq-q">{f.q}</summary>
               <p className="af-pr-faq-a">{playApp && f.appleA ? "Google Play manages Android subscriptions, renewals and refund requests. Use Manage Subscriptions below to cancel future renewals; access continues until your paid period ends. Token packs are credited once and do not refill on restore." : nativeApp && f.appleA ? f.appleA : f.a}</p>
-            </article>
+            </details>
           ))}
         </div>
       </section>
