@@ -473,6 +473,7 @@ const ISSUE_STEP: Record<string, WizardStep> = {
   survivor_season_too_short: 'draft',
   survivor_draft_in_past: 'draft',
   survivor_cast_too_large: 'basics',
+  survivor_unavailable: 'basics',
   survivor_dues_invalid: 'basics',
   league_name_invalid: 'basics',
   tournament_pool_invalid: 'basics',
@@ -665,18 +666,16 @@ export function CreateLeagueWizard(props: WizardProps) {
     setActiveStep(step)
   }
   const goBack = () => goToStep(STEP_ORDER[Math.max(0, activeIndex - 1)] ?? 'sport')
-  // Next checks the step it is leaving: a mistake is caught here, beside the field, rather than
-  // on Review three steps later. The step tabs still jump freely.
+  // Step tabs can skip ahead. Next brings the user back to the first required field they missed.
   const goNext = () => {
-    const blocking = issuesForStep(placed, activeStep)
-    if (blocking.length > 0) {
+    const firstBlockedStep = STEP_ORDER.slice(0, activeIndex + 1)
+      .find((step) => issuesForStep(placed, step).length > 0)
+    if (firstBlockedStep) {
+      const [blocking] = issuesForStep(placed, firstBlockedStep)
+      setActiveStep(firstBlockedStep)
       setRevealTick((n) => n + 1)
-      setAttemptedSteps((prev) => new Set([...prev, activeStep]))
-      setStepNotice(
-        blocking.length === 1
-          ? `One thing to fix before you continue: ${blocking[0].message}`
-          : `${blocking.length} things to fix on this step before you continue. They are marked in red.`,
-      )
+      setAttemptedSteps((prev) => new Set([...prev, firstBlockedStep]))
+      setStepNotice(blocking.message)
       return
     }
     sendProductAnalyticsBeacon(CREATE_LEAGUE.STEP_COMPLETE, { flow: 'g30', step: activeStep })

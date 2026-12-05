@@ -240,7 +240,7 @@ export function analyzeCreateLeagueCompletion(state: CreateLeagueV2State): Creat
   if (nameLen < 3 || nameLen > 100) {
     issues.push({
       code: 'league_name_invalid',
-      message: 'League name must be between 3 and 100 characters.',
+      message: nameLen === 0 ? 'Give your league a name.' : 'League name must be between 3 and 100 characters.',
     })
   }
 
