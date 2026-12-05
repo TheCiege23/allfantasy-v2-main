@@ -221,10 +221,10 @@ describe('League Setup, redraft: a setting whose parent is off is shown but cann
 })
 
 describe('Commissioner Tools, redraft (Sleeper layout, step 4a)', () => {
-  it('Needs you first, then the tools in Sleeper’s order, then what only AllFantasy has', () => {
+  it('the "this week" list first, then the sections: managers, then rules and settings, then reports', () => {
     const { container } = render(<LeagueSettingsHubView data={makeData('redraft', true)} cb={cb()} inlineEditor={editor().api} initialTab="hub" />)
     const order = Array.from(container.querySelectorAll('section.af-lsh-card[id]')).map((el) => el.id.replace('af-lsh-', ''))
-    expect(order.slice(0, 7)).toEqual(['needs', 'schedule', 'members', 'waiverrun', 'draftreset', 'ops', 'afcommish'])
+    expect(order.slice(0, 8)).toEqual(['needs', 'members', 'ops', 'schedule', 'waiverrun', 'draftreset', 'opsrules', 'afcommish'])
     // The matchup editor and the member tools are ON the page, not links to them.
     expect(screen.getByTestId('hub-schedule-tools')).toBeTruthy()
     expect(screen.getByTestId('cmt-reset-draft')).toBeTruthy()
@@ -242,14 +242,14 @@ describe('Commissioner Tools, redraft (Sleeper layout, step 4a)', () => {
   const health = <section className="af-lsh-card" id="af-lsh-health" />
 
   it('every native format, with or without the in-place editor, draws the same cards in the same order', () => {
-    const base = ['health', 'needs', 'schedule', 'members', 'waiverrun', 'draftreset', 'ops', 'afcommish', 'rivalry', 'storyline']
+    const base = ['needs', 'health', 'members', 'ops', 'schedule', 'waiverrun', 'draftreset', 'opsrules', 'afcommish', 'rivalry', 'storyline', 'reports']
     for (const [kind, extra] of [['redraft', null], ['zombie', 'zombie'], ['survivor', 'survivor'], ['best_ball', null]] as const) {
       for (const inline of [true, false]) {
         const { container, unmount } = render(
           <LeagueSettingsHubView data={makeData(kind, true)} cb={cb()} inlineEditor={inline ? editor().api : undefined} initialTab="hub" slots={{ leagueHealth: health }} />,
         )
         expect(screen.getByTestId('league-settings-hub-commissioner').getAttribute('data-layout')).toBe('native')
-        const want = extra ? [...base.slice(0, 6), extra, ...base.slice(6)] : base
+        const want = extra ? [...base.slice(0, 7), extra, ...base.slice(7)] : base
         expect(cardOrder(container), `${kind} inline=${inline}`).toEqual(want)
         unmount()
       }
@@ -260,12 +260,12 @@ describe('Commissioner Tools, redraft (Sleeper layout, step 4a)', () => {
     const { container } = render(
       <LeagueSettingsHubView data={makeData('guillotine', true)} cb={cb()} inlineEditor={editor().api} initialTab="hub" slots={{ leagueHealth: health }} />,
     )
-    expect(cardOrder(container)).toEqual(['health', 'needs', 'members', 'waiverrun', 'draftreset', 'ops', 'afcommish', 'storyline'])
+    expect(cardOrder(container)).toEqual(['needs', 'health', 'members', 'ops', 'waiverrun', 'draftreset', 'opsrules', 'afcommish', 'storyline', 'reports'])
     expect(screen.queryByTestId('hub-schedule-tools')).toBeNull()
     expect(screen.queryByTestId('hub-rivalry-open')).toBeNull()
   })
 
-  it('an imported league keeps that order: its one-off card, health, Needs you, its host and tabs, Commissioner OS', () => {
+  it('an imported league keeps that order: its one-off card, the list, health, its host and tabs, Commissioner OS', () => {
     const { container } = render(
       <LeagueSettingsHubView
         data={{ ...makeData('zombie', true), importedFrom: 'Sleeper' }}
@@ -283,7 +283,7 @@ describe('Commissioner Tools, redraft (Sleeper layout, step 4a)', () => {
     expect(hub.getAttribute('data-layout')).toBe('imported')
     expect(hub.firstElementChild?.getAttribute('data-testid')).toBe('switch')
     // No Zombie card: the outbreak is tracked by hand on the host, so there is nothing to run here.
-    expect(cardOrder(container)).toEqual(['health', 'needs', 'host', 'tools', 'ops', 'afcommish'])
+    expect(cardOrder(container)).toEqual(['needs', 'health', 'ops', 'host', 'tools', 'opsrules', 'afcommish', 'reports'])
     expect(screen.getByTestId('os')).toBeTruthy()
     // Nothing on the host's rules opens here.
     expect(screen.queryByTestId('hub-schedule-tools')).toBeNull()

@@ -249,6 +249,7 @@ const ES: Record<string, string> = {
   'Your choices are saved now. Reminders, check-ins and announcements start posting once AllFantasy switches automated sending on. Weekly recaps use their own Tuesday schedule when enabled.':
     'Tus elecciones ya se guardaron. Los recordatorios, seguimientos y anuncios empezarán a publicarse cuando AllFantasy active el envío automático. Los resúmenes semanales usan su propio horario de los martes cuando están activados.',
   'Chimmy speaks up in league chat': 'Chimmy participa en el chat de la liga',
+  'The weekly awards and a take on every trade, in league chat.': 'Los premios de la semana y una opinión sobre cada intercambio, en el chat de la liga.',
   'Chimmy posts the weekly awards and a take on every trade — who won it on paper, with the numbers. Up to four moments a day, plus the weekly awards. Off keeps Chimmy quiet in this league’s chat, the weekly recap included.':
     'Chimmy publica los premios semanales y una opinión sobre cada intercambio: quién lo ganó sobre el papel, con los números. Hasta cuatro momentos al día, más los premios semanales. Desactivado, Chimmy no habla en el chat de esta liga, incluido el resumen semanal.',
   'Posts as Chimmy, with Chimmy’s badge · on by default': 'Publica como Chimmy, con su insignia · activado por defecto',

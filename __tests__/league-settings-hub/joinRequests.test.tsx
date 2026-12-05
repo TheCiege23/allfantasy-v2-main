@@ -69,11 +69,11 @@ describe('where "Waiting to join" sits', () => {
     expect(card.compareDocumentPosition(invite) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it('on the Commissioner Hub, before "Needs you", in both layouts', () => {
+  it('on the Commissioner Hub, before the "this week" list, in both layouts', () => {
     for (const sleeperLayout of [false, true]) {
       const { unmount } = render(<LeagueSettingsHubView data={makeData()} cb={cb()} slots={slot} initialTab="hub" sleeperLayout={sleeperLayout} />)
       const card = screen.getByTestId('jr-slot')
-      const needs = screen.getByText(/^Needs you/)
+      const needs = screen.getByText(/^(This week|\d+ things? this week)$/)
       expect(card.compareDocumentPosition(needs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
       unmount()
     }
@@ -142,19 +142,21 @@ describe('the links that announce a request open the Commissioner Hub', () => {
   })
 })
 
-describe('league health leads the Commissioner Hub in every layout (owner, 2026-12-02)', () => {
-  it('redraft (Sleeper layout) and every other format: the meter comes before the tools and "Needs you"', () => {
+/*
+ * Superseded 2026-12-05 (simplify plan Phase 3, the approved mockup; the user chose it over the 2026-12-02 "League
+ * health first"): the "this week" list leads, and League health folds into its "N managers need you" row and opens
+ * under "Managers and who can run the league".
+ */
+describe('League health sits under Managers, behind the "this week" list, in every layout', () => {
+  it('redraft (Sleeper layout) and every other format', () => {
     for (const sleeperLayout of [true, false]) {
       const { unmount } = render(
         <LeagueSettingsHubView data={makeData()} cb={cb()} initialTab="hub" sleeperLayout={sleeperLayout} slots={{ leagueHealth: <div data-testid="health-slot" /> }} />,
       )
       const health = screen.getByTestId('health-slot')
-      const needs = screen.getByText(/^Needs you/)
-      expect(health.compareDocumentPosition(needs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-      if (sleeperLayout) {
-        const schedule = screen.getByText('Schedule and Line-ups')
-        expect(health.compareDocumentPosition(schedule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-      }
+      const needs = screen.getByText(/^(This week|\d+ things? this week)$/)
+      expect(needs.compareDocumentPosition(health) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(health.closest('[data-door]')?.getAttribute('data-door')).toBe('managers')
       unmount()
     }
   })

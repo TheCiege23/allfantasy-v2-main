@@ -549,3 +549,20 @@
   .af-lsh-health-actions .af-lsh-btn, .af-lsh-health-warn-actions .af-lsh-btn { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) { .af-lsh-health-chev { transition: none; } }
+
+/*
+ * 2026-12-05 — the Commissioner Hub's four sections (simplify plan Phase 3, the approved mockup): Automations, Managers
+ * and who can run the league, Rules and settings, Reports and history. Each is one 56px row until opened; its cards
+ * then stack under it with the page's own gap.
+ */
+.af-lsh-door { min-width: 0; scroll-margin-top: 12px; }
+.af-lsh-door > summary.af-lsh-door-head { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; padding: 12px 18px; background: var(--lsh-card); border: 1px solid var(--lsh-rule); border-radius: 16px; font-size: 16px; font-weight: 750; letter-spacing: -.01em; }
+.af-lsh-door > summary::-webkit-details-marker { display: none; }
+.af-lsh-door > summary.af-lsh-door-head::after { content: '›'; font-size: 22px; line-height: 1; color: var(--lsh-muted); transition: rotate .15s; }
+.af-lsh-door[open] > summary.af-lsh-door-head::after { rotate: 90deg; }
+.af-lsh-door > summary.af-lsh-door-head:focus-visible { outline: 2px solid var(--lsh-accent); outline-offset: 2px; }
+.af-lsh-door-body { display: flex; flex-direction: column; gap: 16px; min-width: 0; padding-top: 12px; }
+@container (max-width: 699px) {
+  .af-lsh-door > summary.af-lsh-door-head { border-radius: 14px; padding: 12px 16px; }
+  .af-lsh-door-body { gap: 10px; padding-top: 10px; }
+}
