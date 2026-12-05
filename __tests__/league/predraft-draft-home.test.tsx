@@ -40,14 +40,15 @@ afterEach(() => {
 describe('PredraftDraftHome', () => {
   it('shows the invite with the seat count, the draft facts, every seat, and the way in', async () => {
     render(<PredraftDraftHome {...props()} />)
-    expect(screen.getByTestId('predraft-invite-count').textContent).toBe('1/12')
+    expect(screen.getByTestId('predraft-joined').textContent).toContain('1 of 12 joined')
     expect(screen.getByText('Snake')).toBeTruthy()
     expect(screen.getByText('90 sec per pick')).toBeTruthy()
     expect(screen.getByText('24 rounds')).toBeTruthy()
     expect(screen.getAllByTestId('predraft-team-filled')).toHaveLength(1)
     expect(screen.getAllByTestId('predraft-team-open')).toHaveLength(11)
     expect(screen.getByText('Invite 11 more friends')).toBeTruthy()
-    expect(screen.getByTestId('predraft-open-draft-room').getAttribute('href')).toBe('/league/L1/draft')
+    // Filling, with no draft time: the way in waits (owner, 2026-12-05, question 3).
+    expect(screen.queryByTestId('predraft-open-draft-room')).toBeNull()
     expect(screen.getByTestId('predraft-start-mock-draft').getAttribute('href')).toBe('/mock-draft?leagueId=L1&sport=mlb')
     await waitFor(() => expect(screen.getByTestId('predraft-roster').textContent).toContain('OF ×3'))
   })
@@ -106,5 +107,54 @@ describe('PredraftDraftHome', () => {
     expect(screen.getByText('2 min per pick')).toBeTruthy()
     rerender(<PredraftDraftHome {...props({ teamCount: 4, teams: full, timerSeconds: 0 })} />)
     expect(screen.getByText('No pick clock')).toBeTruthy()
+  })
+
+  describe('one job for each moment (league page mockup, 2026-12-05)', () => {
+    const full = Array.from({ length: 4 }, (_, i) => ({ id: `t${i}`, teamName: `T${i}`, ownerName: `o${i}`, avatarUrl: null, draftPosition: i + 1, filled: true }))
+
+    it('seats open and no draft time: "Fill your league", Share invite link is the one main button', () => {
+      render(<PredraftDraftHome {...props()} />)
+      expect(screen.getByTestId('predraft-draft-home').getAttribute('data-moment')).toBe('fill')
+      expect(screen.getByTestId('predraft-headline').textContent).toBe('Fill your league')
+      expect(screen.getByTestId('predraft-invite-button').className).toContain('bg-[#d6105a]')
+      expect(screen.getAllByTestId('predraft-seat-bar')[0].children).toHaveLength(12)
+      expect(screen.queryByTestId('predraft-open-draft-room')).toBeNull()
+    })
+
+    it('every seat filled: "Draft day", Enter draft room is the main button and there is no invite', () => {
+      render(<PredraftDraftHome {...props({ teamCount: 4, teams: full })} />)
+      expect(screen.getByTestId('predraft-headline').textContent).toBe('Draft day')
+      expect(screen.getByTestId('predraft-open-draft-room').getAttribute('href')).toBe('/league/L1/draft')
+      expect(screen.queryByTestId('predraft-invite')).toBeNull()
+    })
+
+    it('a draft time set with seats still open: Enter draft room leads, the invite steps down to an outline', () => {
+      const soon = new Date(Date.now() + 3 * 3600_000).toISOString()
+      render(<PredraftDraftHome {...props({ draftDateIso: soon })} />)
+      expect(screen.getByTestId('predraft-headline').textContent).toBe('Draft day')
+      expect(screen.getByTestId('predraft-open-draft-room')).toBeTruthy()
+      expect(screen.getByTestId('predraft-invite-button').className).not.toContain('bg-[#d6105a]')
+      expect(screen.getByTestId('predraft-countdown').textContent).toMatch(/Starts in\s*(2h 5\dm|3h 0m)/)
+    })
+
+    it('says the team count once, in the headline, not as a draft fact or a settings row', () => {
+      render(<PredraftDraftHome {...props()} />)
+      expect(screen.queryByText('12 teams')).toBeNull()
+      expect(screen.getByTestId('predraft-draft-home').textContent?.match(/\b12 teams\b/g) ?? []).toHaveLength(0)
+    })
+
+    it('a door the commissioner opens stays open next time, per league', () => {
+      window.localStorage.clear()
+      const { unmount } = render(<PredraftDraftHome {...props()} />)
+      const door = screen.getByTestId('predraft-door-seats') as HTMLDetailsElement
+      expect(door.open).toBe(false)
+      door.open = true
+      fireEvent(door, new Event('toggle'))
+      expect(JSON.parse(window.localStorage.getItem('af-predraft-doors:L1') ?? '[]')).toEqual(['seats'])
+      unmount()
+      render(<PredraftDraftHome {...props()} />)
+      expect((screen.getByTestId('predraft-door-seats') as HTMLDetailsElement).open).toBe(true)
+      window.localStorage.clear()
+    })
   })
 })

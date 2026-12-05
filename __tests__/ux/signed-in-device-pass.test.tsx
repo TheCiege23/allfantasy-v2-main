@@ -59,7 +59,8 @@ describe('league page (pre-draft home)', () => {
   })
 
   it('Enter draft room is white on a pink that reads at 4.5:1, and the white wins over the workspace link colour', () => {
-    render(<PredraftDraftHome {...props()} />)
+    // Enter draft room shows once the league is full or has a draft time (league page mockup, 2026-12-05).
+    render(<PredraftDraftHome {...props({ draftDateIso: '2030-09-01T23:00:00.000Z' })} />)
     const room = screen.getByTestId('predraft-open-draft-room')
     expect(room.className).toContain('bg-[#d6105a]')
     expect(room.className).not.toContain('bg-[#ff3d81]')
@@ -78,7 +79,7 @@ describe('league page (pre-draft home)', () => {
     const { container } = render(<PredraftDraftHome {...props()} />)
     expect(container.querySelector('[data-testid="predraft-draft-home"]')?.className).toContain('af-predraft')
     // The pink classes the rule targets are still the ones the page uses.
-    expect(screen.getByTestId('predraft-invite-button').className).toContain('text-[#ffb8d1]')
+    expect(screen.getByTestId('predraft-start-mock-draft').className).toContain('text-[#ff8fb8]')
     expect(screen.getByTestId('predraft-open-draft-settings').className).toContain('text-[#ff8fb8]')
 
     const css = read('components/league/league-workspace.css')
