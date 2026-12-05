@@ -446,3 +446,17 @@
 @media (pointer: coarse){
   .nl-workspace :is(button,.nl-text-link,.nl-back,.nl-nav-group>a,.nl-viewing,a.nl-brand,a.nl-button,a.nl-add){min-height:44px;min-width:44px;touch-action:manipulation}
 }
+/*
+ * Phone top bar, league page step 3 (simplify plan, owner 2026-12-05): back · league name ▾ · settings. The heading
+ * below it repeated the league name, its chips, the rulebook link and the settings button, so on a phone it goes when
+ * it has nothing else to say: a synced league's import bar, a Zombie or Guillotine banner and a pairing chip keep it.
+ */
+.nl-mobile-back,.nl-mobile-settings{display:grid;place-items:center;flex:none;min-width:44px;min-height:44px;border:1px solid var(--line2);border-radius:10px;color:var(--text)}
+.nl-mobile-settings-wrap{position:relative;flex:none}
+.nl-mobile-member-menu{right:0;left:auto;top:calc(100% + 6px)}
+@media(max-width:767px){
+  .nl-workspace .nl-mobile-top{gap:8px}
+  .nl-workspace .nl-mobile-top .nl-mobile-league{border-color:transparent;padding:0 6px;justify-content:center}
+  .nl-workspace .nl-mobile-top .nl-mobile-name{flex:0 1 auto;font-weight:700;font-size:16px}
+  .nl-workspace .nl-league-heading[data-phone-hidden=true]{display:none}
+}
