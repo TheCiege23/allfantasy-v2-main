@@ -60,7 +60,43 @@ export async function nativeSeasonPhase(leagueId: string): Promise<'in_season' |
     orderBy: { season: 'desc' },
     select: { status: true, currentWeek: true },
   })
-  return season && RUNNING_SEASON.has(String(season.status).toLowerCase()) && season.currentWeek >= 1 ? 'in_season' : 'not_in_season'
+  return season && isRunningSeason(season) ? 'in_season' : 'not_in_season'
+}
+
+type SeasonRow = { season: number; status: string | null; currentWeek: number }
+
+function isRunningSeason(s: { status: string | null; currentWeek: number }): boolean {
+  return RUNNING_SEASON.has(String(s.status).toLowerCase()) && s.currentWeek >= 1
+}
+
+/** A season that got under way at some point: a week was played, or it finished. */
+const FINISHED_SEASON = new Set(['complete', 'completed', 'final'])
+const seasonWasPlayed = (s: SeasonRow) => s.currentWeek >= 1 || FINISHED_SEASON.has(String(s.status).toLowerCase())
+
+/**
+ * Where an AllFantasy league is in its year (2026-12-05). `in_season` is exactly nativeSeasonPhase's test (the
+ * latest season is running); outside it, a league that has never played a week is `before_first_season`, so it
+ * is not told it is "between seasons" or asked who is "back next season" before anyone has played.
+ */
+export type SeasonStage = 'in_season' | 'before_first_season' | 'between_seasons'
+
+export function seasonStage(seasons: SeasonRow[]): SeasonStage {
+  if (seasons.length === 0) return 'before_first_season'
+  const latest = seasons.reduce((a, b) => (b.season > a.season ? b : a))
+  if (isRunningSeason(latest)) return 'in_season'
+  return seasons.some(seasonWasPlayed) ? 'between_seasons' : 'before_first_season'
+}
+
+/** seasonStage for many leagues in one query (My Leagues reads every league you run at once). */
+export async function nativeSeasonStages(leagueIds: string[]): Promise<Map<string, SeasonStage>> {
+  const out = new Map<string, SeasonStage>()
+  if (leagueIds.length === 0) return out
+  const rows = await prisma.redraftSeason.findMany({
+    where: { leagueId: { in: leagueIds } },
+    select: { leagueId: true, season: true, status: true, currentWeek: true },
+  })
+  for (const id of leagueIds) out.set(id, seasonStage(rows.filter((r) => r.leagueId === id)))
+  return out
 }
 
 export function isPlainRedraft(league: FormatFields): boolean {

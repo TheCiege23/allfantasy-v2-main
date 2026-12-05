@@ -67,6 +67,16 @@ describe('back next season?', () => {
     await screen.findByTestId('hub-health-offseason')
     expect(screen.queryByTestId('hub-health-return-poll')).toBeNull()
   })
+
+  it('before its first season: ready for the draft, not "next season", and no one to ask back', async () => {
+    summary = { ...offseason(null), firstSeason: true, openTeams: 2 }
+    render(<LeagueHealthCard leagueId="L1" />)
+    const note = await screen.findByTestId('hub-health-offseason')
+    expect(note.textContent).toContain('Get the league ready for the draft')
+    expect(screen.getByTestId('hub-health-open-teams').textContent).toContain('Fill them before the draft')
+    expect(document.body.textContent).not.toMatch(/next season/i)
+    expect(screen.queryByTestId('hub-health-return-poll')).toBeNull()
+  })
 })
 
 describe('refresh from the host', () => {

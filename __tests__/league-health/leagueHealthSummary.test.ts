@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const m = vi.hoisted(() => ({
   league: vi.fn(),
   teams: vi.fn(async () => [] as unknown[]),
+  // The league's season stage (weeklyChecklistService `seasonStage`).
   phase: vi.fn(async () => 'in_season'),
   hub: vi.fn(),
   managers: vi.fn(),
@@ -45,7 +46,7 @@ vi.mock('@/lib/prisma', () => {
 vi.mock('@/lib/notifications/NotificationDispatcher', () => ({ dispatchNotification: m.dispatch }))
 vi.mock('@/lib/commissioner/weeklyChecklistService', async () => {
   const real = await vi.importActual<Record<string, unknown>>('@/lib/commissioner/weeklyChecklistService')
-  return { ...real, nativeSeasonPhase: m.phase }
+  return { ...real, nativeSeasonStages: async (ids: string[]) => new Map(await Promise.all(ids.map(async (id) => [id, await m.phase()] as const))) }
 })
 vi.mock('@/lib/commissioner-hub/commissionerHubHealth', () => ({ getCommissionerHubHealthForUser: m.hub }))
 vi.mock('@/lib/commissioner-hub/managerHealth', () => ({ getLeagueManagerHealth: m.managers }))
@@ -112,13 +113,28 @@ describe('in season', () => {
 
 describe('between seasons', () => {
   it('no score, nobody flagged as quiet, and the open teams to fill', async () => {
-    m.phase.mockResolvedValue('not_in_season')
+    m.phase.mockResolvedValue('between_seasons')
     m.league.mockResolvedValue({ ...NATIVE, leagueType: 'dynasty', isDynasty: true })
     const out = await buildLeagueHealthSummary('L', 'viewer')
     expect(out).toMatchObject({ format: 'dynasty', phase: 'not_in_season', openTeams: 2, managers: [], score: { available: false, reason: expect.stringMatching(/between seasons/) } })
     // The activity score is never computed for a league that has no season to read.
     expect(m.hub).not.toHaveBeenCalled()
     expect(m.managers).not.toHaveBeenCalled()
+  })
+
+  it('before its first season a league is not told it is between seasons', async () => {
+    m.phase.mockResolvedValue('before_first_season')
+    m.league.mockResolvedValue(NATIVE)
+    const out = await buildLeagueHealthSummary('L', 'viewer')
+    expect(out).toMatchObject({ phase: 'not_in_season', firstSeason: true, managers: [], score: { available: false } })
+    expect(out?.score.available === false && out.score.reason).not.toMatch(/between seasons|comes back/)
+    expect(out?.score.available === false && out.score.reason).toMatch(/has not played yet/)
+  })
+
+  it('a league that has played is between seasons, not new', async () => {
+    m.phase.mockResolvedValue('between_seasons')
+    m.league.mockResolvedValue(NATIVE)
+    expect(await buildLeagueHealthSummary('L', 'viewer')).toMatchObject({ firstSeason: false })
   })
 })
 
