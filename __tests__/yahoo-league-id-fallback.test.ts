@@ -66,8 +66,9 @@ describe('⚠ the button routes a typed id around discovery', () => {
   })
 
   it('says what it will do once something is typed', () => {
-    expect(SCREEN).toContain("? 'Import this league'")
-    expect(SCREEN).toContain(": 'Connect Yahoo'")
+    expect(SCREEN).toContain("importLeague: 'Import this league'")
+    expect(SCREEN).toContain("connectYahoo: 'Connect Yahoo'")
+    expect(SCREEN).toMatch(/\? copy\.importLeague\s*:\s*copy\.connectYahoo/)
   })
 
   it('offers the field without demoting connecting', () => {

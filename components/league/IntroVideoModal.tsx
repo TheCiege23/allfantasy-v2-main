@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import type { LeagueIntroVideoData } from '@/components/league/types'
 
@@ -16,7 +16,6 @@ export default function IntroVideoModal({
   closeLabel?: string
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const titleId = useId()
 
   useEffect(() => {
     const element = dialog.current
@@ -29,11 +28,11 @@ export default function IntroVideoModal({
     <dialog
       ref={dialog}
       onClose={onClose}
-      aria-labelledby={titleId}
+      aria-label={data.title}
       className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-3xl border border-white/10 bg-[#081124] p-5 shadow-2xl backdrop:bg-black/80"
     >
       <div className="mb-4">
-        <h2 id={titleId} className="text-lg font-semibold text-white">{data.title}</h2>
+        <h2 className="text-lg font-semibold text-white">{data.title}</h2>
         {data.subtitle ? <p className="mt-1 text-sm text-white/65">{data.subtitle}</p> : null}
       </div>
       <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#030816]">

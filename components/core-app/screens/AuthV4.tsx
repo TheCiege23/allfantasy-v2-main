@@ -77,13 +77,40 @@ function Shield() {
  * render the same component on 4c and 4d — handoff build rule 1 requires the
  * indicator to persist across all three and reflect the true step.
  */
+const authOptionsMessages = defineMessages({
+  en: {
+    step: (current: number, total: number): string => `Step ${current} of ${total}`,
+    continueWith: (name: string): string => `Continue with ${name}`,
+    opening: 'Opening…',
+    moreSignIn: 'More ways to sign in',
+    moreSignUp: 'More ways to sign up',
+    orEmail: 'Or use your email',
+    consent: 'Season-long fantasy for adults 18+ — no gambling or daily fantasy. Not available in WA.',
+    stateNotice: 'State notice',
+    terms: 'Terms',
+    privacy: 'Privacy',
+  },
+  es: {
+    step: (current: number, total: number): string => `Paso ${current} de ${total}`,
+    continueWith: (name: string): string => `Continuar con ${name}`,
+    opening: 'Abriendo…',
+    moreSignIn: 'Más formas de iniciar sesión',
+    moreSignUp: 'Más formas de registrarte',
+    orEmail: 'O usa tu correo',
+    consent: 'Fantasy de temporada para mayores de 18 años. Sin apuestas ni fantasy diario. No disponible en Washington.',
+    stateNotice: 'Aviso estatal',
+    terms: 'Términos',
+    privacy: 'Privacidad',
+  },
+})
+
 function StepBar({ current, total }: { current: number; total: number }) {
-  const es = useAuthLanguage() === 'es'
+  const copy = messagesFor(authOptionsMessages, useAuthLanguage())
   return (
     <div
       className="af-au-steps"
       role="group"
-      aria-label={es ? `Paso ${current} de ${total}` : `Step ${current} of ${total}`}
+      aria-label={copy.step(current, total)}
     >
       {Array.from({ length: total }, (_, i) => (
         <span
@@ -244,12 +271,12 @@ function OAuthGrid({
   beforeSignIn?: () => Promise<boolean>
 }) {
   const [pending, setPending] = useState<SocialProvider | null>(null)
-  const es = useAuthLanguage() === 'es'
+  const copy = messagesFor(authOptionsMessages, useAuthLanguage())
 
   function providerButton(p: { id: SocialProvider; label: string }, fullLabel: boolean) {
     const enabled = isSocialProviderEnabled(p.id)
     const busy = pending === p.id
-    const continueLabel = es ? `Continuar con ${p.label}` : `Continue with ${p.label}`
+    const continueLabel = copy.continueWith(p.label)
     return (
       <button
         key={p.id}
@@ -271,7 +298,7 @@ function OAuthGrid({
           }
         }}
       >
-        <span className="af-au-oauth-label">{busy ? (es ? 'Abriendo…' : 'Opening…') : fullLabel ? continueLabel : p.label}</span>
+        <span className="af-au-oauth-label">{busy ? copy.opening : fullLabel ? continueLabel : p.label}</span>
         {/* Naming the state matters: a dimmed button with no label reads as
             loading rather than as an unavailable provider. */}
         {!enabled ? <span className="af-au-soon af-num">soon</span> : null}
@@ -297,19 +324,19 @@ function OAuthGrid({
       <div className="af-au-oauth-stack">{first.map((p) => providerButton(p, true))}</div>
       {more.length > 0 ? (
         <details className="af-au-more" data-testid={signin ? 'signin-oauth-more' : 'signup-oauth-more'}>
-          <summary>{signin ? (es ? 'Más formas de iniciar sesión' : 'More ways to sign in') : (es ? 'Más formas de registrarte' : 'More ways to sign up')}</summary>
+          <summary>{signin ? copy.moreSignIn : copy.moreSignUp}</summary>
           <div className="af-au-oauth-grid">{more.map((p) => providerButton(p, false))}</div>
         </details>
       ) : null}
       {signin ? (
         <div className="af-au-divider">
-          <span className="af-label">{es ? 'O usa tu correo' : 'Or use your email'}</span>
+          <span className="af-label">{copy.orEmail}</span>
         </div>
       ) : (
         <p className="af-au-oauth-note">
-          {es ? 'Fantasy de temporada para mayores de 18 años. Sin apuestas ni fantasy diario. No disponible en Washington.' : 'Season-long fantasy for adults 18+ — no gambling or daily fantasy. Not available in WA.'}{' '}
-          <Link href="/disclaimer?from=signup">{es ? 'Aviso estatal' : 'State notice'}</Link> · <Link href="/terms">{es ? 'Términos' : 'Terms'}</Link> ·{' '}
-          <Link href="/privacy">{es ? 'Privacidad' : 'Privacy'}</Link>
+          {copy.consent}{' '}
+          <Link href="/disclaimer?from=signup">{copy.stateNotice}</Link> · <Link href="/terms">{copy.terms}</Link> ·{' '}
+          <Link href="/privacy">{copy.privacy}</Link>
         </p>
       )}
     </div>
@@ -875,6 +902,15 @@ export function signupVariant(from: string | null | undefined, callbackUrl: stri
 
 const signupFormMessages = defineMessages({
   en: {
+    joinLeague: (name: string): string => `Create your account to join ${name}`,
+    agePrefix: 'I am',
+    age: '18 or older',
+    termsPrefix: ', AllFantasy is season-long fantasy sports only (no gambling, not available in WA), and I agree to the ',
+    terms: 'Terms',
+    privacyPrefix: '',
+    privacy: 'Privacy Policy',
+    statePrefix: ' and ',
+    stateNotice: 'State Notice',
     enterPhone: 'Enter your phone number, including the area code.',
     enterEmail: 'Enter your email.',
     checkEmail: 'Enter a full email address, like you@email.com.',
@@ -914,6 +950,15 @@ const signupFormMessages = defineMessages({
     usePhoneInstead: 'Sign up with your phone number instead',
   },
   es: {
+    joinLeague: (name: string): string => `Crea tu cuenta para unirte a ${name}`,
+    agePrefix: 'Tengo',
+    age: '18 años o más',
+    termsPrefix: '. AllFantasy es fantasy de temporada sin apuestas y no está disponible en Washington. Acepto los ',
+    terms: 'Términos',
+    privacyPrefix: 'la ',
+    privacy: 'Política de privacidad',
+    statePrefix: ' y el ',
+    stateNotice: 'Aviso estatal',
     enterPhone: 'Incluye el código de área de tu número de teléfono.',
     enterEmail: 'Escribe tu correo electrónico.',
     checkEmail: 'Escribe un correo completo, como tu@correo.com.',
@@ -994,12 +1039,9 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
   const proWeekDays = useReferralProWeekLine()
   const language = useAuthLanguage()
   const variant = signupVariant(from, callbackUrl, language)
-  const es = language === 'es'
   const copy = messagesFor(signupFormMessages, language)
   const leagueName = useInviteLeagueName(callbackUrl)
-  const title = leagueName
-    ? language === 'es' ? `Crea tu cuenta para unirte a ${leagueName}` : `Create your account to join ${leagueName}`
-    : variant.title
+  const title = leagueName ? copy.joinLeague(leagueName) : variant.title
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   /*
@@ -1150,7 +1192,11 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
         })
         const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
         if (!res.ok) {
-          setError(es ? (res.status === 429 ? copy.smsWait : copy.smsFailed) : readableApiError(data, copy.smsFailed))
+          if (language === 'en') {
+            setError(readableApiError(data, copy.smsFailed))
+          } else {
+            setError(res.status === 429 ? copy.smsWait : copy.smsFailed)
+          }
           return
         }
         setCodeSentTo(phone.trim())
@@ -1211,7 +1257,7 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
         // would hide both.
         // `readableApiError` prefers the readable `message` (GEO_BLOCKED / VPN_BLOCKED carry one) and
         // never shows a bare code such as PHONE_VERIFY_NOT_CONFIGURED.
-        if (!es) {
+        if (language === 'en') {
           setError(readableApiError(data, copy.createFailed))
         } else if (data.error === 'VPN_BLOCKED') {
           setError(copy.vpnBlocked)
@@ -1421,14 +1467,10 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
             }}
           />
           <span>
-            {es ? (
-              <>Tengo <strong>18 años o más</strong>. AllFantasy es fantasy de temporada sin apuestas y no está disponible en Washington. Acepto los <Link href="/terms">Términos</Link>,{' '}
-                la <Link href="/privacy">Política de privacidad</Link> y el <Link href="/disclaimer?from=signup">Aviso estatal</Link>.</>
-            ) : (
-              <>I am <strong>18 or older</strong>, AllFantasy is season-long fantasy sports only (no gambling,
-                not available in WA), and I agree to the <Link href="/terms">Terms</Link>,{' '}
-                <Link href="/privacy">Privacy Policy</Link> and <Link href="/disclaimer?from=signup">State Notice</Link>.</>
-            )}
+            {copy.agePrefix} <strong>{copy.age}</strong>{copy.termsPrefix}
+            <Link href="/terms">{copy.terms}</Link>, {copy.privacyPrefix}
+            <Link href="/privacy">{copy.privacy}</Link>{copy.statePrefix}
+            <Link href="/disclaimer?from=signup">{copy.stateNotice}</Link>.
           </span>
         </label>
         <FieldError id="signup-agree-error" message={errorFor('agree')} />

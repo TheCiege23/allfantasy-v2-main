@@ -76,6 +76,7 @@ import { readImportReview } from '@/lib/league-import/review/readImportReview'
 import type { ImportReview, ImportReviewOverrides } from '@/lib/league-import/review/types'
 import { ImportVerifyGate } from '@/components/core-app/import/ImportVerifyGate'
 import { BrandShield } from '@/components/brand/BrandShield'
+import { defineMessages, messagesFor } from '@/lib/i18n/messages'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 
 /**
@@ -736,28 +737,91 @@ const PROVIDER_INITIAL: Partial<Record<ImportProvider, string>> = {
  * Phase 4: what each platform's row on the first screen asks for, in two words. Everything not
  * named here asks for a league link (or its id), which is the row's fallback.
  */
-const PICK_ROW_HINT: Partial<Record<ImportProvider, [string, string]>> = {
-  sleeper: ['Username', 'Usuario'],
-  mfl: ['League link + API key', 'Enlace y clave API'],
-}
+const importMessages = defineMessages({
+  en: {
+    importLeague: 'Import this league',
+    connectYahoo: 'Connect Yahoo',
+    findLeagues: 'Find my leagues',
+    checkLeague: 'Check my league',
+    skip: 'Skip for now',
+    where: 'Where do you play?',
+    pickLeague: 'Pick at least one league',
+    platform: 'Fantasy platform',
+    leagueLink: 'League link',
+    copyPaste: 'Copy-paste',
+    comingSoon: 'Coming soon',
+    startingFresh: 'Starting fresh?',
+    create: 'Create a league',
+    wrongAccount: 'Not the right account?',
+    anotherPlatform: 'Look somewhere else',
+    findHelp: 'Where do I find it?',
+    sleeperTitle: 'Your Sleeper username',
+    sleeperSub: 'We find every league on that account this season.',
+    espnTitle: 'Paste your ESPN league link',
+    espnSub: 'Or just the league ID number.',
+    fantraxTitle: 'Paste your Fantrax league link',
+    fantraxSub: 'Or just the league ID.',
+    mflTitle: 'Paste your MFL league link',
+    mflSub: 'Or just the league ID number.',
+    fleaflickerTitle: 'Paste your Fleaflicker league link',
+    fleaflickerSub: 'Or just the league ID number.',
+    yahooTitle: 'Bring in your Yahoo league',
+    yahooSub: 'Yahoo lists your leagues once you connect.',
+    readOnly: 'We copy your league in, read-only. Nothing on your platform changes, and we never ask for your password.',
+    choosePlatform: (name: string): string => `${name} — choose a different platform`,
+    connect: (name: string): string => `Connect ${name}`,
+    fieldLabel: (_provider: ImportProvider, label: string): string => label,
+    username: 'Username',
+    apiKey: 'League link + API key',
+  },
+  es: {
+    importLeague: 'Importar esta liga',
+    connectYahoo: 'Conectar Yahoo',
+    findLeagues: 'Buscar mis ligas',
+    checkLeague: 'Comprobar mi liga',
+    skip: 'Omitir por ahora',
+    where: '¿Dónde juegas?',
+    pickLeague: 'Selecciona al menos una liga',
+    platform: 'Plataforma de fantasy',
+    leagueLink: 'Enlace de la liga',
+    copyPaste: 'Copiar y pegar',
+    comingSoon: 'Próximamente',
+    startingFresh: '¿Empiezas de cero?',
+    create: 'Crear liga',
+    wrongAccount: '¿Es otra cuenta?',
+    anotherPlatform: 'Elegir otra plataforma',
+    findHelp: '¿Dónde lo encuentro?',
+    sleeperTitle: 'Tu usuario de Sleeper',
+    sleeperSub: 'Buscaremos las ligas de esta temporada en esa cuenta.',
+    espnTitle: 'Pega el enlace de tu liga de ESPN',
+    espnSub: 'También puedes usar el número de liga.',
+    fantraxTitle: 'Pega el enlace de tu liga de Fantrax',
+    fantraxSub: 'También puedes usar el ID de la liga.',
+    mflTitle: 'Pega el enlace de tu liga de MFL',
+    mflSub: 'También puedes usar el número de liga.',
+    fleaflickerTitle: 'Pega el enlace de tu liga de Fleaflicker',
+    fleaflickerSub: 'También puedes usar el número de liga.',
+    yahooTitle: 'Importa tu liga de Yahoo',
+    yahooSub: 'Conecta tu cuenta para ver tus ligas.',
+    readOnly: 'Importamos una copia de solo lectura. Tu liga original sigue igual y nunca te pediremos la contraseña.',
+    choosePlatform: (name: string): string => `${name}: elige otra plataforma`,
+    connect: (name: string): string => `Conecta ${name}`,
+    fieldLabel: (provider: ImportProvider): string => provider === 'sleeper' ? 'Usuario de Sleeper' : 'Enlace o ID de la liga',
+    username: 'Usuario',
+    apiKey: 'Enlace y clave API',
+  },
+})
 
-/* Phase 4: the second screen's question, one per platform, with one line under it. */
-const FIELD_HEADLINE_EN: Partial<Record<ImportProvider, { title: string; sub: string }>> = {
-  sleeper: { title: 'Your Sleeper username', sub: 'We find every league on that account this season.' },
-  espn: { title: 'Paste your ESPN league link', sub: 'Or just the league ID number.' },
-  fantrax: { title: 'Paste your Fantrax league link', sub: 'Or just the league ID.' },
-  mfl: { title: 'Paste your MFL league link', sub: 'Or just the league ID number.' },
-  fleaflicker: { title: 'Paste your Fleaflicker league link', sub: 'Or just the league ID number.' },
-  yahoo: { title: 'Bring in your Yahoo league', sub: 'Yahoo lists your leagues once you connect.' },
-}
+type ImportCopyKey = keyof typeof importMessages.en
+type HeadlineKey<T extends string> = Extract<ImportCopyKey, `${string}${T}`>
 
-const FIELD_HEADLINE_ES: typeof FIELD_HEADLINE_EN = {
-  sleeper: { title: 'Tu usuario de Sleeper', sub: 'Buscaremos las ligas de esta temporada en esa cuenta.' },
-  espn: { title: 'Pega el enlace de tu liga de ESPN', sub: 'También puedes usar el número de liga.' },
-  fantrax: { title: 'Pega el enlace de tu liga de Fantrax', sub: 'También puedes usar el ID de la liga.' },
-  mfl: { title: 'Pega el enlace de tu liga de MFL', sub: 'También puedes usar el número de liga.' },
-  fleaflicker: { title: 'Pega el enlace de tu liga de Fleaflicker', sub: 'También puedes usar el número de liga.' },
-  yahoo: { title: 'Importa tu liga de Yahoo', sub: 'Conecta tu cuenta para ver tus ligas.' },
+const FIELD_HEADLINE_KEYS: Partial<Record<ImportProvider, { title: HeadlineKey<'Title'>; sub: HeadlineKey<'Sub'> }>> = {
+  sleeper: { title: 'sleeperTitle', sub: 'sleeperSub' },
+  espn: { title: 'espnTitle', sub: 'espnSub' },
+  fantrax: { title: 'fantraxTitle', sub: 'fantraxSub' },
+  mfl: { title: 'mflTitle', sub: 'mflSub' },
+  fleaflicker: { title: 'fleaflickerTitle', sub: 'fleaflickerSub' },
+  yahoo: { title: 'yahooTitle', sub: 'yahooSub' },
 }
 
 /**
@@ -938,9 +1002,10 @@ export function ImportV4({
   viewerEmail,
   initialPairWith,
 }: ImportV4Props) {
-  const es = useOptionalLanguage().language === 'es'
-  const fieldHeadlines = es ? FIELD_HEADLINE_ES : FIELD_HEADLINE_EN
+  const copy = messagesFor(importMessages, useOptionalLanguage().language)
   const [provider, setProvider] = useState<ImportProvider>(defaultProvider ?? 'sleeper')
+  const headline = FIELD_HEADLINE_KEYS[provider]
+  const providerNote = headline && copy[headline.sub]
   /*
    * Phase 4 (simplify plan): the screen opens on ONE question, "Where do you play?", and the field
    * for that platform is a second screen. Anything that already names the platform skips the
@@ -2254,11 +2319,11 @@ export function ImportV4({
       */}
       {usesConnectedAccount
         ? account.trim()
-          ? (es ? 'Importar esta liga' : 'Import this league')
-          : (es ? 'Conectar Yahoo' : 'Connect Yahoo')
+          ? copy.importLeague
+          : copy.connectYahoo
         : canDiscover
-          ? (es ? 'Buscar mis ligas' : 'Find my leagues')
-          : (es ? 'Comprobar mi liga' : 'Check my league')}
+          ? copy.findLeagues
+          : copy.checkLeague}
       <span className="af-im-submit-arrow" aria-hidden>
         &rarr;
       </span>
@@ -2292,7 +2357,7 @@ export function ImportV4({
             first screen's subline, instead of on every step.
           */}
           <Link href="/core" className="af-im-skip">
-            {es ? 'Omitir por ahora' : 'Skip for now'}
+            {copy.skip}
           </Link>
         </div>
       </div>
@@ -2319,10 +2384,9 @@ export function ImportV4({
       */}
       {onPickScreen ? (
         <header className="af-im-head af-im-ask">
-          <h1 className="af-im-title">{es ? '¿Dónde juegas?' : 'Where do you play?'}</h1>
+          <h1 className="af-im-title">{copy.where}</h1>
           <p className="af-im-sub">
-            {es ? 'Importamos una copia de solo lectura. Tu liga original sigue igual y nunca te pediremos la contraseña.'
-              : 'We copy your league in, read-only. Nothing on your platform changes, and we never ask for your password.'}
+            {copy.readOnly}
           </p>
         </header>
       ) : null}
@@ -2669,7 +2733,7 @@ export function ImportV4({
                 {bulkRunning
                   ? `Importing league ${Math.min(bulkCounts.processed + 1, selectedLeagues.length)} of ${selectedLeagues.length}…`
                   : selectedLeagues.length === 0
-                    ? (es ? 'Selecciona al menos una liga' : 'Pick at least one league')
+                    ? copy.pickLeague
                     : es
                       ? `Importar ${selectedLeagues.length} ${selectedLeagues.length === 1 ? 'liga' : 'ligas'}`
                       : `Import ${selectedLeagues.length} ${selectedLeagues.length === 1 ? 'league' : 'leagues'}`}
@@ -2727,15 +2791,15 @@ export function ImportV4({
               before pressing the platform they already know they are on. Availability is still
               provider-ui-config's answer, so a switched-off platform greys itself.
             */}
-            <div className="af-im-providers af-im-pick" role="group" aria-label={es ? 'Plataforma de fantasy' : 'Fantasy platform'}>
+            <div className="af-im-providers af-im-pick" role="group" aria-label={copy.platform}>
               {IMPORT_PROVIDER_UI_OPTIONS.map((opt) => {
                 const available = opt.available
                 const pasteWay = opt.provider === 'yahoo' && !available && yahooCopyPasteEnabled
                 const hint = available
-                  ? PICK_ROW_HINT[opt.provider]?.[es ? 1 : 0] ?? (es ? 'Enlace de la liga' : 'League link')
+                  ? (opt.provider === 'sleeper' ? copy.username : opt.provider === 'mfl' ? copy.apiKey : copy.leagueLink)
                   : pasteWay
-                    ? (es ? 'Copiar y pegar' : 'Copy-paste')
-                    : (es ? 'Próximamente' : 'Coming soon')
+                    ? copy.copyPaste
+                    : copy.comingSoon
                 return (
                   <button
                     key={opt.provider}
@@ -2772,15 +2836,15 @@ export function ImportV4({
               })}
             </div>
             <p className="af-im-pick-fresh">
-              {es ? '¿Empiezas de cero?' : 'Starting fresh?'}{' '}
+              {copy.startingFresh}{' '}
               <Link href="/create-league" data-testid="import-create-league">
-                {es ? 'Crear liga' : 'Create a league'}
+                {copy.create}
               </Link>
             </p>
           </>
         ) : formFolded ? (
           <p className="af-im-pick-fresh af-im-fold">
-            {es ? '¿Es otra cuenta?' : 'Not the right account?'}{' '}
+            {copy.wrongAccount}{' '}
             <button
               type="button"
               className="af-im-fold-btn"
@@ -2792,7 +2856,7 @@ export function ImportV4({
                 setPlatformChosen(false)
               }}
             >
-              {es ? 'Elegir otra plataforma' : 'Look somewhere else'}
+              {copy.anotherPlatform}
             </button>
           </p>
         ) : (
@@ -2806,7 +2870,7 @@ export function ImportV4({
               type="button"
               className="af-im-back"
               data-testid="import-back-to-platforms"
-              aria-label={es ? `${providerLabel}: elige otra plataforma` : `${providerLabel} — choose a different platform`}
+              aria-label={copy.choosePlatform(providerLabel)}
               onClick={() => {
                 setAccount('')
                 reset()
@@ -2818,8 +2882,8 @@ export function ImportV4({
               <span aria-hidden>&lsaquo;</span> {providerPillLabel(providerLabel)}
             </button>
             <div className="af-im-ask af-im-ask--field">
-              <h1 className="af-im-title">{fieldHeadlines[provider]?.title ?? (es ? `Conecta ${providerLabel}` : `Connect ${providerLabel}`)}</h1>
-              {fieldHeadlines[provider]?.sub ? <p className="af-im-sub">{fieldHeadlines[provider]?.sub}</p> : null}
+              <h1 className="af-im-title">{headline ? copy[headline.title] : copy.connect(providerLabel)}</h1>
+              {providerNote ? <p className="af-im-sub">{providerNote}</p> : null}
             </div>
           </>
         )}
@@ -2960,7 +3024,7 @@ export function ImportV4({
             {field ? (
               <label className="af-im-field">
                 <span className="af-label">
-                  {es ? (provider === 'sleeper' ? 'Usuario de Sleeper' : 'Enlace o ID de la liga') : field.label}
+                  {copy.fieldLabel(provider, field.label)}
                 </span>
                 {/*
                   ⚠ THE ACTION SITS ON THE FIELD'S ROW, NOT UNDER IT. The submit
@@ -3106,7 +3170,7 @@ export function ImportV4({
               wide screen and sit between the platform and the field on a phone.)
             */}
             <details className="af-im-door" data-testid="import-where-door">
-              <summary>{es ? '¿Dónde lo encuentro?' : 'Where do I find it?'}</summary>
+              <summary>{copy.findHelp}</summary>
               {field ? <p className="af-im-door-lead">{provider === 'espn' && espnConnected === true
                 ? 'ESPN is connected, so paste a league ID — the leagueId= number in your league URL — and we will read it as you. Paste either. We never ask for your ESPN password.'
                 : field.help}</p> : null}

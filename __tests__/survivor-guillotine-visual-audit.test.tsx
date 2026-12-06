@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SurvivorGuillotineLeague } from '@/components/survivor-guillotine/SurvivorGuillotineLeague'
 import { markEdge } from '@/components/survivor-guillotine/SGBoards'
@@ -14,13 +14,16 @@ async function renderLeague() {
     ok: true, json: async () => (url.endsWith('/operations') ? operations : season),
   })))
   const view = render(<SurvivorGuillotineLeague leagueId="e2e-guil" />)
-  await waitFor(() => expect(screen.getByRole('heading', { name: 'Commissioner control' })).toBeTruthy())
+  await screen.findByText('Commissioner tools', { exact: true })
   return view
 }
 
 describe('Survivor Guilly visual audit', () => {
   it('names tribes the way the island does, never by engine id', async () => {
     const { container } = await renderLeague()
+    const disclosure = screen.getByText('Commissioner tools', { exact: true }).closest('details')!
+    expect(disclosure.open).toBe(false)
+    disclosure.open = true
     const text = container.textContent ?? ''
     expect(text).not.toMatch(/tribe-\d/)
     // 2026-11-24: the tribe lists live on the island only (the controls below no longer repeat them).

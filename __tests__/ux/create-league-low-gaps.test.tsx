@@ -14,7 +14,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const params = vi.hoisted(() => ({ value: new URLSearchParams('') }))
 vi.mock('@/lib/analytics/client', () => ({ sendProductAnalyticsBeacon: vi.fn() }))
-vi.mock('@/components/i18n/LanguageProviderClient', () => ({ useLanguage: () => ({ t: (k: string) => k, language: 'en' }) }))
+vi.mock('@/components/i18n/LanguageProviderClient', () => {
+  const language = () => ({ t: (key: string) => key, language: 'en' })
+  return { useLanguage: language, useOptionalLanguage: language }
+})
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), useSearchParams: () => params.value }))
 vi.mock('next-auth/react', () => ({ useSession: () => ({ status: 'authenticated', data: null }) }))
 vi.mock('@/components/league-settings/hub/InlineSettingsEditor', () => ({ InlineSettingsEditor: () => null }))
