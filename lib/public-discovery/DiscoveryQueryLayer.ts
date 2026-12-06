@@ -1,3 +1,4 @@
+import { isReservedSurvivorLeague } from "@/lib/survivor/reservedRelease"
 import { prisma } from "@/lib/prisma"
 import type { LeagueSport, Prisma } from "@prisma/client"
 import { extractLeagueCareerTier } from "@/lib/ranking/tier-visibility"
@@ -185,6 +186,7 @@ function resolveAiFeatures(raw: Record<string, unknown>): string[] {
 
 /** Whether a fantasy league publishes a join link in discovery. */
 export function isFantasyLeagueDiscoverable(settings: Record<string, unknown>): boolean {
+  if (isReservedSurvivorLeague(settings)) return false
   const inviteCode = String(settings[LEAGUE_INVITE_CODE_KEY] ?? "").trim()
   const allowInviteLink =
     typeof settings[LEAGUE_ALLOW_INVITE_LINK_KEY] === "boolean"

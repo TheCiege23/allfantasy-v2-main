@@ -100,7 +100,7 @@ export function SurvivorGuillotineSetup() {
     let createdId = ''
     try {
       const response = await fetch('/api/leagues', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ concept: 'redraft', sport: config.sport, season: seasonYear, scoringPreset,
+        body: JSON.stringify({ concept: 'survivor_guillotine', sport: config.sport, season: seasonYear, scoringPreset,
           teamCount: config.teamCount, draftType, leagueName: leagueName.trim(),
           timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, language: 'en', tradeReviewMode: 'commissioner',
           conceptSetup: { visibility: 'private', isPublic: false } }) })

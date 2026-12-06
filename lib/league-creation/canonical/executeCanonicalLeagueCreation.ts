@@ -22,6 +22,7 @@ import { getLeagueDraftTemplatePayload } from '@/lib/league/league-draft-templat
 import { computeStartupDraftCapacity, formatCountsTaxiAndDevy, startupTaxiSlotCount } from '@/lib/draft/draftSettingsPolicy'
 import { startupTaxiExtraRounds } from '@/lib/taxi/startupTaxiRounds'
 import { resolveSGCreateConfig, sgSetupHref } from '@/lib/survivor-guillotine/createFit'
+import { canCreateSurvivorInRelease, isSurvivorReleaseConcept, SURVIVOR_RESERVED_RELEASE_MESSAGE } from '@/lib/survivor/reservedRelease'
 import { writeSGRulesInTransaction } from '@/lib/survivor-guillotine/rulesWrite'
 
 const LOG_PREFIX = '[create-league-canonical]'
@@ -49,6 +50,12 @@ export async function executeCanonicalLeagueCreation(args: {
   sourceLeagueId?: string
 }): Promise<ExecuteCanonicalLeagueCreationResult> {
   const { appUserId, body } = args
+  if (isSurvivorReleaseConcept(body.concept) && !canCreateSurvivorInRelease(appUserId)) {
+    return {
+      ok: false, status: 403, response: { success: false, error: SURVIVOR_RESERVED_RELEASE_MESSAGE,
+        errors: [{ path: 'concept', message: SURVIVOR_RESERVED_RELEASE_MESSAGE, code: 'SURVIVOR_INVITE_ONLY' }] },
+    }
+  }
   const engineDraft = normalizeDraftTypeForEngine(body.draftType)
 
   let engine

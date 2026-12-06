@@ -4,6 +4,7 @@
  */
 
 import { prisma } from "@/lib/prisma"
+import { canAccessReservedSurvivorLeague } from '@/lib/survivor/reservedRelease'
 import { countSeatsHeldByPeople } from '@/lib/league/leagueSeats'
 import crypto from "crypto"
 
@@ -176,6 +177,10 @@ export async function validateFantasyInviteCode(
   })
 
   if (!league) return { valid: false, error: "INVALID_CODE" }
+
+  if (!canAccessReservedSurvivorLeague(league.settings, options?.userId)) {
+    return { valid: false, error: "INVALID_CODE" }
+  }
 
   const settings = (league.settings as Record<string, unknown>) ?? {}
   const inviteCode =
