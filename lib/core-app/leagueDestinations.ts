@@ -116,6 +116,7 @@ export function groupLeagueTabs<T extends { key: string }>(
   sleeperKeeperLanding?: SleeperKeeperLanding | null,
 ): Array<{ id: string; label: string; children: T[] }> {
   const scoped = sections.filter((s) => LEAGUE_SCOPED_SECTIONS.has(s.id)).flatMap((s) => s.items)
+    .filter((item) => !leagueDestinationHidden(item.key, { sleeperKeeperLanding }))
   const byKey = new Map(scoped.map((item) => [item.key, item]))
   const placed = new Set<string>()
   const draftTabs = sleeperKeeperLanding && sleeperKeeperLanding !== 'matchup'
