@@ -2,6 +2,7 @@ import type { IExternalLeagueMapper } from '../../mappers/ExternalLeagueMapper'
 import type { SleeperImportPayload } from './types'
 import { readSleeperDivisions, STANDINGS_DIVISIONS_KEY } from '../../standingsDivisions'
 import { receptionScoringLabel } from '../../receptionScoringLabel'
+import { sleeperKeeperWindowSnapshot } from '@/lib/league/sleeperKeeperFlow'
 
 /**
  * Tier 0 helpers — Sleeper stores most settings as numbers (0/1 flags, week ints,
@@ -66,7 +67,8 @@ export const SleeperLeagueMapper: IExternalLeagueMapper<SleeperImportPayload> = 
      * moment the import finished, which is why `isKeeper` in the grounding packet was false
      * for every league in production.
      */
-    const isKeeper = type === 1
+    const isKeeper = toIntOrUndef(type) === 1
+    const currentDraft = league.draft_id ? source.drafts?.find(draft => draft.draft_id === league.draft_id) : source.drafts?.length === 1 ? source.drafts[0] : undefined
     const rosterPositions = league.roster_positions ?? []
     const rosterSize = rosterPositions.length || null
     const ppr = league.scoring_settings?.rec ?? 0
@@ -159,6 +161,7 @@ export const SleeperLeagueMapper: IExternalLeagueMapper<SleeperImportPayload> = 
       max_keepers: maxKeepers,
       // See the `isKeeper` note above: max_keepers is a Sleeper default, this is the real flag.
       is_keeper: isKeeper,
+      ...(isKeeper ? { sleeper_keeper_window: sleeperKeeperWindowSnapshot(league, currentDraft?.start_time) } : {}),
       /*
        * Sleeper's `settings.type` itself (0 redraft, 1 keeper, 2 dynasty, 3 Chopped), stored raw.
        * `isDynasty` and `is_keeper` above are both `false` when the type is ABSENT, so neither can say

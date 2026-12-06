@@ -13,6 +13,7 @@ import { useMessages } from '@/components/i18n/useMessages'
 import { messagesFor } from '@/lib/i18n/messages'
 import { leagueTabsMessages } from '@/lib/core-app/messages/leagueTabs'
 import { leagueDestinationHidden } from '@/lib/core-app/leagueDestinations'
+import type { SleeperKeeperLanding } from '@/lib/league/sleeperKeeperFlow'
 import '@/components/core-app/af-league-tabs.css'
 
 /**
@@ -46,6 +47,7 @@ type LeagueTabsProps = {
   hasScoredWeek?: boolean | null
   tradeSupported?: boolean
   draftSupported?: boolean
+  sleeperKeeperLanding?: SleeperKeeperLanding | null
   /**
    * The platform's short name — "Sleeper", "ESPN" — for the absent-view notes.
    *
@@ -105,6 +107,7 @@ const TABS: Array<{ key: string; label: string }> = [
   { key: 'waivers', label: navLabel('waivers') },
   { key: 'players', label: navLabel('players', 'short') },
   { key: 'war-room', label: navLabel('war-room') },
+  { key: 'keepers', label: 'Keepers' },
   { key: 'draft-hq', label: navLabel('draft-hq') },
   { key: 'week', label: navLabel('week') },
   { key: 'live', label: navLabel('live', 'short') },
@@ -119,6 +122,7 @@ export function LeagueTabs({
   hasScoredWeek = null,
   tradeSupported = true,
   draftSupported = true,
+  sleeperKeeperLanding,
   platform = null,
   compact = false,
   commissionerHref,
@@ -148,7 +152,7 @@ export function LeagueTabs({
       document.removeEventListener('keydown', close)
     }
   }, [])
-  const caps = { hasScoredWeek, trades: tradeSupported, draft: draftSupported }
+  const caps = { hasScoredWeek, trades: tradeSupported, draft: draftSupported, sleeperKeeperLanding }
   const visibleTabs = TABS.filter((tab) => !leagueDestinationHidden(tab.key, caps))
   const notes = describeHiddenTabs({ hasScoredWeek, tradeSupported, draftSupported, platform }, language)
 
@@ -179,7 +183,7 @@ export function LeagueTabs({
           return (
             <Link
               key={key || 'overview'}
-              href={key ? `/core/${key}${q}` : `/core${q}`}
+              href={key ? `/core/${key}${q}` : `/core${q}${sleeperKeeperLanding ? '&view=overview' : ''}`}
               className="af-lt-tab"
               data-core-nav=""
               data-active={active}

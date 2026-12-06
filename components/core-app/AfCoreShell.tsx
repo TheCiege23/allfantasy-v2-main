@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { leagueEntryHref } from '@/lib/league/leagueEntryHref'
+import type { SleeperKeeperLanding } from '@/lib/league/sleeperKeeperFlow'
 import { leagueSwitchHref } from '@/lib/league/leagueSwitchHref'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import type { RedraftSportTheme } from '@/lib/league-media/redraftIdentity'
@@ -254,6 +255,7 @@ export type CoreNavKey =
   | 'waivers'
   | 'players'
   | 'war-room'
+  | 'keepers'
   | 'draft-hq'
   | 'portfolio'
   | 'career'
@@ -465,6 +467,7 @@ type AfCoreShellProps = {
   } | null
   /** Keeps league-scoped nav links pointed at the league in context. */
   selectedLeagueId?: string | null
+  sleeperKeeperLanding?: SleeperKeeperLanding | null
   /**
    * The selected league's look. 'survivor' renames its tabs after the show, hides Defense Hub and
    * dresses the shell as the island (lib/core-app/survivorTheme.ts, af-survivor-theme.css).
@@ -648,6 +651,7 @@ function baseNavItems(props: AfCoreShellProps): NavItem[] {
     hasScoredWeek: props.leagueHasScoredWeek,
     trades: props.importCapabilities?.trades,
     draft: props.importCapabilities?.draft,
+    sleeperKeeperLanding: props.sleeperKeeperLanding,
   }
   /* Typed as NavItem rather than generic: a generic erases the literal `key`
      narrowing, so every entry degrades to `string` and stops matching CoreNavKey. */
@@ -660,7 +664,7 @@ function baseNavItems(props: AfCoreShellProps): NavItem[] {
    */
 
   return [
-    { key: 'home', label: navLabel('home'), glyph: '▣', href: inLeague('/core') },
+    { key: 'home', label: navLabel('home'), glyph: '▣', href: inLeague('/core') + (props.sleeperKeeperLanding ? '&view=overview' : '') },
     { key: 'brackets', label: 'Brackets', glyph: '⚑', href: '/brackets' },
     // Top level rather than only in the Play sheet: finding a league to join is how a
     // new player starts, and the sheet is two taps deep.
@@ -794,7 +798,8 @@ function baseNavItems(props: AfCoreShellProps): NavItem[] {
           },
         ]
       : []),
-    /* Gated on the import's draft coverage, as the tab row always was (leagueDestinations.ts). */
+    ...gated({ key: 'keepers', label: 'Keepers', glyph: '▤', href: inLeague('/core/keepers') }),
+    /* Gated on the import's draft coverage and the selected league's draft phase. */
     ...gated({
       key: 'draft-hq',
       label: navLabel('draft-hq'),
@@ -1416,7 +1421,9 @@ function AfCoreShell(incoming: AfCoreShellProps) {
   )
   const mobileItems = useMemo(() => {
     const byKey = new Map(navItems(props).map((i) => [i.key, i]))
-    const primary = props.selectedLeagueId ? MOBILE_BAR_KEYS : MOBILE_BAR_KEYS_NO_LEAGUE
+    const primary = props.selectedLeagueId
+      ? MOBILE_BAR_KEYS.map((key) => key === 'matchup' ? props.sleeperKeeperLanding ?? key : key)
+      : MOBILE_BAR_KEYS_NO_LEAGUE
     /* A stand-in already on the bar would appear twice — the no-league bar holds both of them. */
     const fallbacks = MOBILE_BAR_FALLBACK_KEYS.flatMap((k) => {
       const item = primary.includes(k) ? undefined : byKey.get(k)
@@ -1452,7 +1459,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
    * links above the screen. Outside a league the rail is unchanged.
    */
   // A themed league (Survivor) keeps its show-named sections: the island theme is that league's identity, not clutter.
-  const leagueTabs = useMemo(() => (props.selectedLeagueId && !props.leagueTheme ? groupLeagueTabs(navRailSections) : null), [props.selectedLeagueId, props.leagueTheme, navRailSections])
+  const leagueTabs = useMemo(() => (props.selectedLeagueId && !props.leagueTheme ? groupLeagueTabs(navRailSections, props.sleeperKeeperLanding) : null), [props.selectedLeagueId, props.leagueTheme, props.sleeperKeeperLanding, navRailSections])
   const activeLeagueTab = leagueTabs?.find((tab) => tab.children.some((child) => child.key === navActive)) ?? null
 
   /*

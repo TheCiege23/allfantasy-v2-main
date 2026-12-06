@@ -12,6 +12,8 @@
  * selected league. This file owns ORDER, GROUP and the league-capability gates both surfaces share.
  */
 
+import type { SleeperKeeperLanding } from '@/lib/league/sleeperKeeperFlow'
+
 /** Rail section ids. `now` and `league` keep their ids so the Survivor theme's renames still apply. */
 type NavSectionId = 'top' | 'now' | 'league' | 'plan' | 'commish' | 'all' | 'manage'
 
@@ -30,7 +32,7 @@ export const NAV_SECTION_ORDER: ReadonlyArray<{ id: NavSectionId; heading: strin
   {
     id: 'plan',
     heading: 'Plan ahead',
-    keys: ['season-outlook', 'war-room', 'players', 'draft-hq', 'defense-hub', 'devy-league'],
+    keys: ['season-outlook', 'war-room', 'players', 'keepers', 'draft-hq', 'defense-hub', 'devy-league'],
   },
   { id: 'commish', heading: 'Commish', keys: ['commissioner'] },
   {
@@ -87,9 +89,8 @@ export const LEAGUE_RAIL_OMITTED_SECTIONS: ReadonlySet<string> = new Set(['all',
  * shell draws the tab's screens as a row of links above the screen. /core has no News screen, so a league here gets
  * five. The screens and their routes are unchanged.
  *
- * Draft HQ sits under League: the shell does not know whether an imported league's draft is done, and an imported
- * league drafts on its own platform. A league-scoped destination no tab names lands under League too, so nothing the
- * rail used to show becomes unreachable.
+ * Draft HQ sits under League when the import's draft phase is unknown. Sleeper keeper leagues with a synced phase
+ * get their own Keepers and Draft tabs before the draft. A league-scoped destination no tab names lands under League.
  *
  * ⚠ THE PHONE'S MORE SHEET STILL READS NAV_SECTION_ORDER, like LEAGUE_RAIL_OMITTED_SECTIONS above.
  */
@@ -112,14 +113,18 @@ export const LEAGUE_SCOPED_SECTIONS: ReadonlySet<string> = new Set(['top', 'now'
  */
 export function groupLeagueTabs<T extends { key: string }>(
   sections: ReadonlyArray<{ id: string; items: readonly T[] }>,
+  sleeperKeeperLanding?: SleeperKeeperLanding | null,
 ): Array<{ id: string; label: string; children: T[] }> {
   const scoped = sections.filter((s) => LEAGUE_SCOPED_SECTIONS.has(s.id)).flatMap((s) => s.items)
   const byKey = new Map(scoped.map((item) => [item.key, item]))
   const placed = new Set<string>()
-  const tabs = LEAGUE_TABS.map((tab) => {
+  const draftTabs = sleeperKeeperLanding && sleeperKeeperLanding !== 'matchup'
+    ? [{ id: 'keepers', label: 'Keepers', keys: ['keepers'] }, { id: 'draft', label: 'Draft', keys: ['draft-hq'] }]
+    : []
+  const tabs = [...draftTabs, ...LEAGUE_TABS].map((tab) => {
     const children = tab.keys.flatMap((key) => {
       const item = byKey.get(key)
-      if (!item) return []
+      if (!item || placed.has(key)) return []
       placed.add(key)
       return [item]
     })
@@ -143,6 +148,7 @@ type LeagueCapabilities = {
   hasScoredWeek?: boolean | null
   trades?: boolean
   draft?: boolean
+  sleeperKeeperLanding?: SleeperKeeperLanding | null
 }
 
 /** Which capability a destination needs. A destination absent from this map has no gate here. */
@@ -157,6 +163,11 @@ export const LEAGUE_DESTINATION_GATES: Readonly<Record<string, keyof LeagueCapab
 
 /** True when this league's measured capabilities rule the destination out. */
 export function leagueDestinationHidden(key: string, caps: LeagueCapabilities | null | undefined): boolean {
+  if (key === 'keepers') return caps?.sleeperKeeperLanding !== 'keepers'
+  if (caps?.sleeperKeeperLanding) {
+    if (key === 'draft-hq') return caps.sleeperKeeperLanding === 'matchup'
+    if (key === 'matchup') return caps.sleeperKeeperLanding !== 'matchup'
+  }
   const gate = LEAGUE_DESTINATION_GATES[key]
   if (!gate || !caps) return false
   return caps[gate] === false

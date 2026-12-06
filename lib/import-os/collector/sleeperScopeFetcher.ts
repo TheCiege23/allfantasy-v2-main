@@ -38,6 +38,7 @@ function checkpointForScope(scope: SleeperSyncScope, n: NormalizedImportResult):
          * a new token and its LeagueSeason row is rewritten on the next run.
          */
         ...(n.season_placement ? { seasonPlacement: n.season_placement } : {}),
+        ...(n.league.sleeper_keeper_window ? { keeperWindow: n.league.sleeper_keeper_window, maxKeepers: n.league.max_keepers } : {}),
       })
     case 'teams_rosters':
       return hash(
