@@ -15,6 +15,7 @@ export interface SleeperLeagueRaw {
   status?: string
   metadata?: {
     co_commissioners?: string[] | null
+    keeper_deadline?: string | number | null
     /** `division_1`, `division_2` … — the division names, when the league has divisions. */
     [divisionName: `division_${number}`]: string | undefined
   }
@@ -30,6 +31,7 @@ export interface SleeperLeagueRaw {
   roster_positions?: string[]
   avatar?: string
   previous_league_id?: string
+  draft_id?: string | null
 }
 
 export interface SleeperUserRaw {

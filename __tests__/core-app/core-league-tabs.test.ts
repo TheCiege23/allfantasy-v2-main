@@ -4,7 +4,7 @@
  * unreachable.
  */
 import { describe, expect, it } from 'vitest'
-import { LEAGUE_SCOPED_SECTIONS, LEAGUE_TABS, NAV_SECTION_ORDER, groupLeagueTabs } from '@/lib/core-app/leagueDestinations'
+import { LEAGUE_SCOPED_SECTIONS, LEAGUE_TABS, NAV_SECTION_ORDER, groupLeagueTabs, leagueDestinationHidden } from '@/lib/core-app/leagueDestinations'
 
 const item = (key: string) => ({ key, href: `/core/${key}` })
 const railWith = (keys?: Set<string>) =>
@@ -23,8 +23,9 @@ describe('the /core league tabs', () => {
     })
   })
 
-  it('every screen the league-scoped rail sections listed is under a tab, and only those', () => {
+  it('every available screen in the league-scoped rail sections is under exactly one tab', () => {
     const scoped = NAV_SECTION_ORDER.filter((s) => LEAGUE_SCOPED_SECTIONS.has(s.id)).flatMap((s) => s.keys)
+      .filter((key) => !leagueDestinationHidden(key, null))
     const placed = groupLeagueTabs(railWith()).flatMap((t) => t.children.map((c) => c.key))
     expect([...placed].sort()).toEqual([...scoped].sort())
     expect(new Set(placed).size).toBe(placed.length)

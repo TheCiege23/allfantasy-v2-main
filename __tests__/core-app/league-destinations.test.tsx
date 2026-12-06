@@ -119,6 +119,32 @@ describe('the league gates, shared by the rail and the tab row', () => {
   })
 })
 
+describe('Sleeper keeper navigation on the desktop rail and phone', () => {
+  it('puts Keepers first and leaves Draft available during the selection window', () => {
+    const { hrefs, tabs, bar, more } = shell({ active: 'keepers', sleeperKeeperLanding: 'keepers' })
+    expect(tabs.slice(0, 2)).toEqual(['keepers', 'draft'])
+    expect(hrefs).toContain('/core/keepers?league=l1')
+    expect(hrefs).toContain('/core/draft-hq?league=l1')
+    expect(hrefs).toContain('/core?league=l1&view=overview')
+    expect(bar).toContain('/core/keepers?league=l1')
+    expect(more).toContain('/core/draft-hq?league=l1')
+  })
+
+  it('shows Draft before the draft even if the import has yet to record picks', () => {
+    const { tabs, bar } = shell({ active: 'draft-hq', sleeperKeeperLanding: 'draft-hq', importCapabilities: { draft: false } })
+    expect(tabs[0]).toBe('draft')
+    expect(tabs).not.toContain('keepers')
+    expect(bar).toContain('/core/draft-hq?league=l1')
+  })
+
+  it('shows Matchup and hides Draft HQ from the league navigation after the draft', () => {
+    const { tabs, bar, subtabs, reachable } = shell({ active: 'home', sleeperKeeperLanding: 'matchup', leagueHasScoredWeek: false })
+    expect(tabs[0]).toBe('matchup')
+    expect(bar).toContain('/core/matchup?league=l1')
+    expect([...subtabs, ...reachable]).not.toContain('/core/draft-hq?league=l1')
+  })
+})
+
 describe('the rail, grouped by job', () => {
   it('inside a league: the Sleeper tabs, then one All leagues row', () => {
     const { groups, tabs } = shell()
@@ -249,7 +275,8 @@ describe('nothing the tab row carried became unreachable', () => {
 
   it('every key named in a rail group is one the shell actually renders somewhere', () => {
     const { reachable } = shell({ hasIdpDefense: true, commissionerCount: 1, isAdmin: true })
-    const rendered = new Set(reachable.map((h) => h.replace(/^\/core\/?/, '').replace(/\?.*$/, '')))
+    const keeperLinks = shell({ active: 'keepers', sleeperKeeperLanding: 'keepers' }).reachable
+    const rendered = new Set([...reachable, ...keeperLinks].map((h) => h.replace(/^\/core\/?/, '').replace(/\?.*$/, '')))
     const conditional = new Set(['devy', 'devy-league', 'brackets', 'find-league', 'clubhouse', 'my-leagues', 'settings', 'plans', 'admin', 'home'])
     for (const section of NAV_SECTION_ORDER) {
       for (const key of section.keys) if (!conditional.has(key)) expect(rendered.has(key)).toBe(true)

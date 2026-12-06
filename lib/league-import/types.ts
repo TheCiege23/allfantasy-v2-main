@@ -86,6 +86,7 @@ export interface NormalizedLeagueSettings {
   is_keeper?: boolean
   /** Sleeper's raw `settings.type` (0 redraft, 1 keeper, 2 dynasty, 3 Chopped/guillotine); absent when Sleeper sent none. */
   sleeper_league_type?: number
+  sleeper_keeper_window?: { previousLeagueId: string | null; deadline: string | number | null; draftStartsAt: number | null }
   /**
    * The first NFL week the league scores (Sleeper `settings.start_week`). A league that starts after
    * week 1 — a mid-season or tournament-stage redraft — scores only part of the season, which the

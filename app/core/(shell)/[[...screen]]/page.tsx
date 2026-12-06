@@ -90,6 +90,8 @@ import {
 } from '@/components/core-app/LeagueDataCoverage'
 import { getLeagueDataCoverage, type LeagueDataCoverageRecord } from '@/lib/core-app/leagueDataCoverage'
 import { leagueEntryHref } from '@/lib/league/leagueEntryHref'
+import { resolveSleeperKeeperFlow } from '@/lib/league/sleeperKeeperFlow'
+import { SleeperKeepers } from '@/components/core-app/screens/SleeperKeepers'
 import { isImportedPlatform } from '@/lib/league/isNativeLeague'
 import { searchFinderPlayers, getPlayerDetail } from '@/lib/core-app/playerFinder'
 import { readFinderDynastyMarkers } from '@/lib/core-app/dynastyMarkerRead'
@@ -357,6 +359,7 @@ const SCREEN_KEYS: Record<string, CoreNavKey> = {
   trades: 'trades',
   waivers: 'waivers',
   'war-room': 'war-room',
+  keepers: 'keepers',
   'draft-hq': 'draft-hq',
   'defense-hub': 'defense-hub',
   'league-settings': 'league-settings',
@@ -473,6 +476,7 @@ const TAB_META: Record<string, { title: string; description: string }> = {
     description:
       'Scout the managers you play, and the moves you owe before kickoff. ?view=plan for the game plan.',
   },
+  keepers: { title: 'Keepers', description: 'Keeper selection and deadline for this league.' },
   'draft-hq': { title: 'Draft HQ', description: 'Draft order, pick slots and board settings.' },
   'league-settings': {
     title: 'League settings',
@@ -917,6 +921,19 @@ export default async function AfCorePage({
     redirect(leagueEntryHref(selectedLeagueRow))
   }
 
+  const sleeperKeeperFlow = selectedLeagueRow ? resolveSleeperKeeperFlow(selectedLeagueRow) : null
+  const sleeperKeeperLanding = sleeperKeeperFlow?.landing ?? null
+  const defaultLeagueEntry = segment === '' && sp.view == null
+  const closedKeeperLink = segment === 'keepers' && sleeperKeeperLanding !== 'keepers'
+  if (selectedLeagueId && sleeperKeeperLanding && (defaultLeagueEntry || closedKeeperLink)) {
+    const query = new URLSearchParams()
+    for (const [key, value] of Object.entries(sp)) if (typeof value === 'string') query.set(key, value)
+    redirect(`/core/${sleeperKeeperLanding}?${query}`)
+  }
+  if (segment === 'keepers' && !sleeperKeeperFlow) {
+    redirect(selectedLeagueId ? `/core?league=${encodeURIComponent(selectedLeagueId)}&view=overview` : '/core')
+  }
+
   // This demand signal moves the league into the five-minute active import
   // lane. The helper ignores prefetches and swallows write failures.
   if (selectedLeagueRow) void touchLeagueViewed(selectedLeagueRow.id)
@@ -1159,8 +1176,7 @@ export default async function AfCorePage({
    */
   const leagueCtx = selectedLeagueId ? createLeagueContext(selectedLeagueId, userId) : null
   const selectedLeagueRead = leagueCtx ? leagueCtx.league().catch(() => null) : Promise.resolve(null)
-  /* Rejection is impossible (`.catch` above), but an unawaited promise that somehow
-     rejected before its `await` would surface as unhandled. Same guard as `shellReads`. */
+  /* Keep an early rejection from surfacing before its await, like the other shell reads. */
   selectedLeagueRead.catch(() => undefined)
 
   /*
@@ -1731,7 +1747,14 @@ export default async function AfCorePage({
     segment !== 'dashboard-v2' &&
     Boolean(selectedLeagueId && selectedLeagueName && selectedLeagueRow && isCoreSurfaceKey(activeKey))
 
-  const body = (
+  const body = activeKey === 'keepers' && sleeperKeeperFlow && selectedLeagueId ? (
+    <SleeperKeepers
+      leagueId={selectedLeagueId}
+      sourceLeagueId={selectedLeagueRecord?.platformLeagueId ?? null}
+      deadlineAt={sleeperKeeperFlow.deadlineAt}
+      language={resolveLanguage(cookieJar.get(LANG_COOKIE_KEY)?.value)}
+    />
+  ) : (
     <CoreScreenBody
       ctx={{
         chimmyMovesRead,
@@ -1832,6 +1855,7 @@ export default async function AfCorePage({
       syncEligibleCount={syncEligibleCount}
       leagueHasScoredWeek={leagueHasScoredWeek}
       selectedLeagueId={selectedLeagueId}
+      sleeperKeeperLanding={sleeperKeeperLanding}
       leagueTheme={leagueTheme}
       lineupHandoff={lineupHandoff}
       scope={shellScope}
@@ -1930,6 +1954,7 @@ export default async function AfCorePage({
           hasScoredWeek={leagueHasScoredWeek}
           tradeSupported={importCoverageSummary.capabilities.trades !== false}
           draftSupported={importCoverageSummary.capabilities.draft !== false}
+          sleeperKeeperLanding={sleeperKeeperLanding}
           /*
            * ⚠ `platformLabel`, NOT `String(platform)`. It is the same resolver
            * the "Open in <platform>" buttons use, so the sentence explaining
@@ -1956,7 +1981,7 @@ export default async function AfCorePage({
            */
           coverageHref={
             isImportedPlatform(selectedLeaguePlatform)
-              ? `/core?league=${encodeURIComponent(selectedLeagueId)}#${LEAGUE_DATA_COVERAGE_ANCHOR}`
+              ? `/core?league=${encodeURIComponent(selectedLeagueId)}${sleeperKeeperLanding ? '&view=overview' : ''}#${LEAGUE_DATA_COVERAGE_ANCHOR}`
               : null
           }
           logoUrl={selectedRailLeague?.imageUrl ?? null}

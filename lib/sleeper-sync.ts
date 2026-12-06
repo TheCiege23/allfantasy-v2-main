@@ -4,6 +4,7 @@ import type {
   SleeperUserRaw,
 } from '@/lib/league-import/adapters/sleeper/types';
 import { normalizeToSupportedSport } from '@/lib/sport-scope';
+import { sleeperKeeperWindowSnapshot } from '@/lib/league/sleeperKeeperFlow';
 import { rosterSourceTeamId } from '@/lib/league-import/importedRosterIdentity';
 import {
   isLeagueTombstoned,
@@ -135,6 +136,7 @@ function buildUnifiedSleeperLeagueSettings(args: {
   rawSettings: Record<string, unknown>;
   rosterPositions: string[];
   syncedAt: Date;
+  draftStartTime?: number;
 }): Record<string, unknown> {
   return {
     ...args.leagueData,
@@ -143,6 +145,9 @@ function buildUnifiedSleeperLeagueSettings(args: {
     roster_positions: args.rosterPositions,
     scoring_settings: args.scoringSettings,
     raw_settings: args.rawSettings,
+    ...(Number(args.rawSettings.type) === 1
+      ? { sleeper_keeper_window: sleeperKeeperWindowSnapshot(args.leagueData, args.draftStartTime) }
+      : {}),
     source_tracking: {
       source_provider: 'sleeper',
       source_league_id: args.sleeperLeagueId,
@@ -298,11 +303,13 @@ export async function syncSleeperLeague(
   });
 
   const draftId = leagueRecord.draft_id;
+  let draftStartTime: number | undefined;
   if (draftId) {
     try {
       const draftRes = await fetch(`https://api.sleeper.app/v1/draft/${draftId}`);
       if (draftRes.ok) {
         const draftData = await draftRes.json();
+        draftStartTime = draftData.start_time;
         const thirtyDays = new Date(Date.now() + 1000 * 60 * 60 * 24 * 30);
 
         await prisma.sportsDataCache.upsert({
@@ -358,6 +365,7 @@ export async function syncSleeperLeague(
       rawSettings,
       rosterPositions,
       syncedAt,
+      draftStartTime,
     }),
     lastSyncedAt: syncedAt,
     syncStatus: 'success',
