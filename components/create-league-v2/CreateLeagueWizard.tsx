@@ -1756,10 +1756,15 @@ function CreateOptionsDisclosure({
   testId: string
   children: ReactNode
 }) {
+  const detailsRef = useRef<HTMLDetailsElement>(null)
+  useEffect(() => {
+    if (hasError && detailsRef.current) detailsRef.current.open = true
+  }, [hasError])
+
   return (
     <details
+      ref={detailsRef}
       name={group}
-      open={hasError || undefined}
       className="group rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)]"
       data-testid={testId}
     >

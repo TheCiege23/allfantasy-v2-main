@@ -87,13 +87,16 @@ describe('native dynasty creation', () => {
     const state = { ...newDynasty('NFL'), scoringPresetId: 'fb_ppr', tePremium: true }
     const error = 'Choose how many extra points a tight end gets per catch.'
     const onChange = vi.fn()
-    render(<DraftStep state={state} onChange={onChange} fieldErrors={{ tePremium: error }} />)
+    const view = render(<DraftStep state={state} onChange={onChange} fieldErrors={{ tePremium: error }} />)
 
     const scoring = screen.getByTestId('g30-dynasty-scoring-options') as HTMLDetailsElement
     expect(scoring.open).toBe(true)
     expect(scoring.contains(screen.getByText(error))).toBe(true)
     fireEvent.click(screen.getByTestId('g30-te-premium-option-0.5'))
     expect(onChange).toHaveBeenCalledWith({ tePremiumPoints: 0.5 })
+    view.rerender(<DraftStep state={{ ...state, tePremiumPoints: 0.5 }} onChange={onChange} fieldErrors={null} />)
+    expect(scoring.open).toBe(true)
+    expect(screen.queryByText(error)).toBeNull()
   })
 
   it('sends NFL full PPR, TE premium and a scheduled draft in the selected time zone', async () => {
