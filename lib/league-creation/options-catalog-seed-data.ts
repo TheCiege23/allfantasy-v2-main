@@ -3,7 +3,7 @@ import { getZombieCreationTeamCounts } from '@/lib/zombie/creationPolicy'
 import type { SupportedSport } from '@/lib/create-league-v2/state'
 import { SURVIVOR_CREATE_CAST_SIZES } from '@/lib/league-creation-wizard/sport-team-limits'
 import { guillotineTeamCountOptions } from '@/lib/guillotine/teamCountLimits'
-import { SURVIVOR_CREATION_SPORTS } from '@/lib/survivor/survivorCreationAvailability'
+import { SURVIVOR_CREATION_DRAFT_MODES, SURVIVOR_CREATION_SPORTS } from '@/lib/survivor/survivorCreationAvailability'
 import { KEEPER_EVEN_TEAM_COUNTS, KEEPER_ODD_TEAM_COUNTS } from '@/lib/league/oddTeamLeagues'
 import { sgCreateTeamCounts } from '@/lib/survivor-guillotine/createFit'
 
@@ -195,9 +195,9 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
     c2c: ['snake', 'linear', 'auction', 'offline', 'auto'],
     // No linear for Guilly (owner, 2026-12-02): every redraft type except linear.
     guillotine: ['snake', 'auction', 'offline', 'auto'],
-    survivor_guillotine: ['snake', 'auction', 'offline', 'auto'],
+    survivor_guillotine: [...SURVIVOR_CREATION_DRAFT_MODES],
     zombie: ['snake', 'offline', 'auto'],
-    survivor: ['snake', 'linear', 'auction', 'offline', 'auto'],
+    survivor: [...SURVIVOR_CREATION_DRAFT_MODES],
     tournament: ['snake', 'linear', 'auction', 'offline', 'auto'],
     big_brother: ['snake', 'offline', 'auto'],
   },
@@ -302,6 +302,8 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
       NBA: ['nba_points'],
       NHL: ['nhl_points'],
       MLB: ['mlb_points'],
+      NCAAB: ['ncaab_points'],
+      SOCCER: ['soc_points'],
     },
     tournament: {
       NFL: ['fb_half_ppr', 'fb_ppr', 'fb_standard', 'fb_espn_ppr', 'fb_sleeper_ppr'],
@@ -421,6 +423,8 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
       NBA: [...SURVIVOR_CREATE_CAST_SIZES],
       NHL: [...SURVIVOR_CREATE_CAST_SIZES],
       MLB: [...SURVIVOR_CREATE_CAST_SIZES],
+      NCAAB: [...SURVIVOR_CREATE_CAST_SIZES],
+      SOCCER: [...SURVIVOR_CREATE_CAST_SIZES],
     },
     tournament: {
       NFL: [32, 64, 96, 128, 160, 192, 224],

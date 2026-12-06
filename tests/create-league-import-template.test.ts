@@ -36,17 +36,16 @@ describe('standalone league setup from an import', () => {
 
   it('normalizes an unsupported source combination to valid native choices', () => {
     const state = createStateFromImportedLeague({
-      name: 'College League',
-      sport: 'NCAAB',
-      // Guilly is offered for every sport now (2026-12-02); Survivor is still NBA-only.
-      leagueType: 'survivor',
+      name: 'Imported Soccer League',
+      sport: 'SOCCER',
+      leagueType: 'devy',
       leagueVariant: null,
       leagueSize: 300,
       scoringPresetId: 'unknown-provider-preset',
       draftType: 'auto',
     })
 
-    expect(state.sport).toBe('NCAAB')
+    expect(state.sport).toBe('SOCCER')
     expect(state.leagueType).toBe('redraft')
     expect(state.teamCount).toBeGreaterThan(1)
     expect(state.scoringPresetId).not.toBe('unknown-provider-preset')

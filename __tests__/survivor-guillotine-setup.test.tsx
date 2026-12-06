@@ -45,7 +45,7 @@ describe('Survivor Guilly commissioner workshop', () => {
     const createCall = fetchMock.mock.calls.find(([url]) => url === '/api/leagues')!
     const rulesCall = fetchMock.mock.calls.find(([, options]) => options?.method === 'PUT')!
     expect(JSON.parse(createCall[1]!.body as string)).toMatchObject({
-      concept: 'redraft', sport: 'NFL', teamCount: 22, leagueName: 'Island League', draftType: 'snake',
+      concept: 'survivor_guillotine', sport: 'NFL', teamCount: 22, leagueName: 'Island League', draftType: 'snake',
     })
     expect(JSON.parse(rulesCall[1]!.body as string)).toMatchObject({ action: 'rules', config: { teamCount: 22 } })
     expect(fetchMock.mock.calls.some(([url]) => url === '/api/leagues/join?leagueId=new-league')).toBe(true)

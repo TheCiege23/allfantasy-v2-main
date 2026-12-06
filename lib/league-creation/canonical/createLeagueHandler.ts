@@ -3,6 +3,7 @@
  * Auth: session user → AppUser.id (never trust client commissioner id).
  */
 
+import { isSurvivorReleaseConcept, isSurvivorReleaseRestricted } from '@/lib/survivor/reservedRelease'
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
@@ -257,6 +258,9 @@ export async function postCreateLeague(req: Request): Promise<NextResponse<Creat
     return NextResponse.json({ ...exec.response, testLeague: { placeholdersFilled: filled } })
   }
 
+  if (isSurvivorReleaseRestricted() && isSurvivorReleaseConcept(validated.data.concept)) {
+    return NextResponse.json(exec.response)
+  }
   const metaEvent = buildFantasyLeagueLeadMetaEvent({
     leagueId: exec.response.league.id,
     leagueName: exec.response.league.leagueName,

@@ -5,6 +5,7 @@
  * enriched defaults (roster slots, AI features, readiness state).
  */
 
+import { SURVIVOR_CREATION_DRAFT_MODES } from '@/lib/survivor/survivorCreationAvailability'
 import type { LeagueSport } from '@prisma/client'
 import type { LeagueFormatId } from '@/lib/league/format-engine'
 import {
@@ -314,7 +315,7 @@ export const CONCEPT_PRESET_CATALOG: ConceptPresetSeed[] = [
     sport: 'NFL',
     leagueType: 'survivor',
     scoringPreset: 'fb_half_ppr',
-    draftTypesAllowed: ['snake', 'linear', 'auction', 'offline', 'auto'],
+    draftTypesAllowed: [...SURVIVOR_CREATION_DRAFT_MODES],
     defaultTeamCount: 20,
     isLaunchReady: true,
     readiness: 'launch_ready',
@@ -332,7 +333,7 @@ export const CONCEPT_PRESET_CATALOG: ConceptPresetSeed[] = [
     sport: 'NCAAF',
     leagueType: 'survivor',
     scoringPreset: 'ncaaf_half_ppr',
-    draftTypesAllowed: ['snake', 'linear', 'auction', 'offline', 'auto'],
+    draftTypesAllowed: [...SURVIVOR_CREATION_DRAFT_MODES],
     defaultTeamCount: 20,
     isLaunchReady: true,
     readiness: 'launch_ready',

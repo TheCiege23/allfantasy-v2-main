@@ -6,6 +6,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
+import { isReservedSurvivorLeague, SURVIVOR_RESERVED_RELEASE_MESSAGE } from '@/lib/survivor/reservedRelease'
 import { prisma } from '@/lib/prisma'
 import { requireCommissionerRole } from '@/lib/league/permissions'
 import { ensureUserCareerTier, clampCareerTier, getCareerTierName } from '@/lib/ranking/tier-visibility'
@@ -96,6 +97,9 @@ export async function POST(_req: NextRequest, ctx: { params: Promise<{ leagueId:
   if (!league) return NextResponse.json({ error: 'League not found' }, { status: 404 })
 
   const prev = toSettingsRecord(league.settings)
+  if (isReservedSurvivorLeague(prev)) {
+    return NextResponse.json({ error: SURVIVOR_RESERVED_RELEASE_MESSAGE }, { status: 403 })
+  }
   const inviteCode = String(prev.inviteCode ?? '').trim()
   if (!inviteCode) {
     return NextResponse.json(

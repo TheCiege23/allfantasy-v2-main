@@ -1,4 +1,6 @@
 'use client'
+
+import { SURVIVOR_CREATION_DRAFT_MODES } from '@/lib/survivor/survivorCreationAvailability'
 import {SurvivorGuillotineCommissionerPanel} from '@/components/league-settings/SurvivorGuillotineCommissionerPanel'
 
 import { useEffect, useMemo, useState } from 'react'
@@ -98,7 +100,7 @@ export function SurvivorGuillotineSetup() {
     let createdId = ''
     try {
       const response = await fetch('/api/leagues', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ concept: 'redraft', sport: config.sport, season: seasonYear, scoringPreset,
+        body: JSON.stringify({ concept: 'survivor_guillotine', sport: config.sport, season: seasonYear, scoringPreset,
           teamCount: config.teamCount, draftType, leagueName: leagueName.trim(),
           timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, language: 'en', tradeReviewMode: 'commissioner',
           conceptSetup: { visibility: 'private', isPublic: false } }) })
@@ -131,7 +133,7 @@ export function SurvivorGuillotineSetup() {
     </div>
     <div className={styles.columns}>
       <div>
-        {!leagueId && <section className={styles.card}><h2>Draft format</h2><label className={styles.field}>Draft format<select value={draftType} onChange={event => setDraftType(event.currentTarget.value)}><option value="snake">Snake</option><option value="linear">Linear</option><option value="auction">Auction</option><option value="offline">Offline</option><option value="auto">Auto</option></select></label></section>}
+        {!leagueId && <section className={styles.card}><h2>Draft format</h2><label className={styles.field}>Draft format<select value={draftType} onChange={event => setDraftType(event.currentTarget.value)}>{SURVIVOR_CREATION_DRAFT_MODES.map(mode => <option key={mode} value={mode}>{mode.charAt(0).toUpperCase() + mode.slice(1)}</option>)}</select></label></section>}
         <section className={styles.card}><h2>Your season</h2><div className={styles.fields}>
           {selectField('sport', 'Sport', [['NFL', 'Football'], ['NBA', 'Basketball'], ['MLB', 'Baseball'], ['NHL', 'Hockey'], ['NCAAF', 'College football'], ['NCAAB', 'College basketball'], ['SOCCER', 'Soccer']])}
           {numberField('teamCount', 'Starting managers', 4, 64)}

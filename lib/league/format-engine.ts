@@ -81,7 +81,6 @@ export type LeagueFormatResolution = {
 
 const ALL_SPORTS = [...SUPPORTED_SPORTS]
 /** Survivor fantasy format is not offered for Soccer in create flows. */
-const SURVIVOR_ELIGIBLE_SPORTS = ALL_SPORTS.filter((s) => s !== 'SOCCER') as LeagueSport[]
 const BEST_BALL_SPORTS: LeagueSport[] = [...BEST_BALL_SUPPORTED_SPORTS]
 
 const FORMAT_REGISTRY: Record<LeagueFormatId, LeagueFormatDefinition> = {
@@ -191,7 +190,7 @@ const FORMAT_REGISTRY: Record<LeagueFormatId, LeagueFormatDefinition> = {
     id: 'survivor',
     label: 'Survivor',
     description: 'Progressive elimination with specialty rules and weekly survival logic.',
-    supportedSports: SURVIVOR_ELIGIBLE_SPORTS,
+    supportedSports: ALL_SPORTS,
     defaultRosterMode: 'redraft',
     draftTypes: [...DRAFT_TYPES_BY_LEAGUE_FORMAT.survivor] as LeagueDraftTypeId[],
     defaultModifiers: [],

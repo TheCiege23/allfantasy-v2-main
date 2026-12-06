@@ -23,14 +23,13 @@ describe('NBA Survivor creation pilot and multi-sport season capabilities', () =
       expect(result.ok, JSON.stringify(result)).toBe(true)
     } finally { vi.useRealTimers() }
   })
-  it('offers new Survivor creation for NBA, NFL, NHL and MLB only, across both wizard paths, and takes paid as a label only', () => {
-    // Owner's calls: NFL, then NHL, open alongside NBA (2026-10-22); MLB on its 2027 calendar (2026-10-27).
-    expect(getAllowedSportsForLeagueType('survivor')).toEqual(['NBA', 'NFL', 'NHL', 'MLB'])
-    expect(LEAGUE_CREATE_OPTIONS_CATALOG_V1.allowedSportsByConcept.survivor).toEqual(['NBA', 'NFL', 'NHL', 'MLB'])
-    for (const sport of ['NBA', 'NFL', 'NHL', 'MLB'] as const) expect(getAllowedLeagueTypesForSport(sport)).toContain('survivor')
-    for (const sport of ['NCAAF', 'SOCCER'] as const) {
-      expect(getAllowedLeagueTypesForSport(sport)).not.toContain('survivor')
-      expect(getAllowedSportsForType('survivor')).not.toContain(sport)
+  it('offers Survivor across all seven sports and uses paid only as a dues label', () => {
+    const sports = ['MLB', 'NBA', 'NCAAB', 'NCAAF', 'NFL', 'NHL', 'SOCCER'] as const
+    expect([...getAllowedSportsForLeagueType('survivor')].sort()).toEqual(sports)
+    expect([...LEAGUE_CREATE_OPTIONS_CATALOG_V1.allowedSportsByConcept.survivor].sort()).toEqual(sports)
+    for (const sport of sports) {
+      expect(getAllowedLeagueTypesForSport(sport)).toContain('survivor')
+      expect(getAllowedSportsForType('survivor')).toContain(sport)
     }
     // Owner's call, 2026-10-25: every league is free; "paid" only labels dues collected off the app.
     const base = { concept: 'survivor', sport: 'NBA', scoringPreset: 'nba_points', teamCount: 16, draftType: 'snake', leagueName: 'Paid league' } as const

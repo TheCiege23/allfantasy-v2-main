@@ -17,6 +17,7 @@
  */
 import { extraTeamOwnerKey, isRosterManagedBy, managedRosterWhere } from '@/lib/league/rosterManager'
 import { multiTeamManagersSupported, readAllowMultiTeamManagers } from '@/lib/league/multiTeamManagers'
+import { canAccessReservedSurvivorLeague, SURVIVOR_RESERVED_RELEASE_MESSAGE } from '@/lib/survivor/reservedRelease'
 import type { Prisma } from '@prisma/client'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
@@ -73,7 +74,7 @@ type AssignLeagueSeatResult =
   | { ok: true; rosterId: string; teamNumber: number | null; alreadyHeld: boolean }
   | {
       ok: false
-      code: 'ROSTER_NOT_FOUND' | 'USER_NOT_FOUND' | 'ROSTER_TAKEN' | 'ALREADY_HOLDS_ROSTER'
+      code: 'ROSTER_NOT_FOUND' | 'USER_NOT_FOUND' | 'ROSTER_TAKEN' | 'ALREADY_HOLDS_ROSTER' | 'SURVIVOR_INVITE_ONLY'
       message: string
     }
 
@@ -164,6 +165,9 @@ export async function assignLeagueSeat(
   if (!league || !roster) return { ok: false, code: 'ROSTER_NOT_FOUND', message: 'Roster not found in this league.' }
   if (!user) return { ok: false, code: 'USER_NOT_FOUND', message: 'That user does not exist.' }
 
+  if (!canAccessReservedSurvivorLeague(league.settings, userId)) {
+    return { ok: false, code: 'SURVIVOR_INVITE_ONLY', message: SURVIVOR_RESERVED_RELEASE_MESSAGE }
+  }
   const previousOwner = roster.platformUserId
   const alreadyHeld = isRosterManagedBy(roster, userId)
   // The key this team is stored under: the manager's user id, or a key of its own for a further team.

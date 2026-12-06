@@ -35,6 +35,7 @@ import { normalizeConceptToFormat } from '@/lib/league-creation/canonical/normal
 import { checkRetiredConcept } from '@/lib/league-creation/retiredConcepts'
 import {
   isSurvivorCreationSportAvailable,
+  isSurvivorCreationDraftMode,
   SURVIVOR_CREATION_UNAVAILABLE_MESSAGE,
   readSurvivorEntryFee,
 } from '@/lib/survivor/survivorCreationAvailability'
@@ -231,6 +232,11 @@ export function validateCreatePayload(
     return { ok: false, status: 400, error: message,
       errors: [{ path: 'conceptSetup.zombieLeagueCount', message }] }
   }
+  const isSurvivorFormat = formatId === 'survivor' || normalized.aliasTags.includes('survivor_guillotine')
+  if (sport === 'SOCCER' && isSurvivorFormat && data.soccerPipeline !== 'euro') {
+    const message = 'Survivor Soccer uses the verified European scoring calendar. Choose the European player pool.'
+    return { ok: false, status: 400, error: message, errors: [{ path: 'soccerPipeline', message }] }
+  }
   if (formatId === 'survivor' && !isSurvivorCreationSportAvailable(sport)) {
     return { ok: false, error: SURVIVOR_CREATION_UNAVAILABLE_MESSAGE, status: 400,
       errors: [{ path: 'sport', message: SURVIVOR_CREATION_UNAVAILABLE_MESSAGE }] }
@@ -284,6 +290,10 @@ export function validateCreatePayload(
   }
   const idpRequested = normalized.aliasTags.includes('idp')
   const rawDraftType = String(data.draftType ?? '').trim().toLowerCase()
+  if (isSurvivorFormat && !isSurvivorCreationDraftMode(rawDraftType)) {
+    const message = 'Choose snake, auction, offline, or auto for a Survivor draft.'
+    return { ok: false, status: 400, error: message, errors: [{ path: 'draftType', message }] }
+  }
 
   if (formatId === 'redraft' && rawDraftType === 'slow_draft') {
     return {

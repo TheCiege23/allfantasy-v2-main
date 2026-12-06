@@ -1,4 +1,5 @@
 import 'server-only'
+import { isReservedSurvivorLeague } from '@/lib/survivor/reservedRelease'
 import { prisma } from '@/lib/prisma'
 import { normalizeSurvivorFoundationSettings } from '@/lib/survivor/survivorSettings'
 import { readSurvivorEpisode, type SurvivorEpisode } from '@/lib/survivor/survivorEpisode'
@@ -46,7 +47,7 @@ export async function loadSurvivorWatchData(leagueId: string, opts: { now?: Date
     select: { name: true, sport: true, settings: true, survivorRevealMode: true },
   })
   if (!league || !(await isSurvivorLeague(leagueId))) return null
-  if (!normalizeSurvivorFoundationSettings(rec(league.settings)).spectatorPageEnabled) return { state: 'private' }
+  if (isReservedSurvivorLeague(league.settings) || !normalizeSurvivorFoundationSettings(rec(league.settings)).spectatorPageEnabled) return { state: 'private' }
 
   const week = await resolveSurvivorCurrentWeek(leagueId, null)
   const [game, tribeRows, players, councils, scores, recaps] = await Promise.all([

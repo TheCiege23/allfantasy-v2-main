@@ -30,6 +30,7 @@ import { QuickCreate, isQuickCreateStep, type QuickCreateStep, type QuickHandoff
 type FullWizardStep = 'sport' | 'basics' | 'draft' | 'review'
 
 interface CreateLeagueV2ClientProps {
+  allowSurvivorCreation?: boolean
   userId: string
   /** Opened from the demo league: offer "Create a test league" pre-selected. */
   fromDemo?: boolean
@@ -75,7 +76,7 @@ function normalizeInitialState(state: CreateLeagueV2State): CreateLeagueV2State 
   }
 }
 
-export function CreateLeagueV2Client({ userId: _userId, importTemplate, importedLeagues, fromDemo, requestedFormat, startInWizard }: CreateLeagueV2ClientProps) {
+export function CreateLeagueV2Client({ userId: _userId, importTemplate, importedLeagues, fromDemo, requestedFormat, startInWizard, allowSurvivorCreation }: CreateLeagueV2ClientProps) {
   const { t } = useLanguage()
   const router = useRouter()
   // A rule template carries its own format; a fresh create starts on the sport's default format
@@ -291,6 +292,7 @@ export function CreateLeagueV2Client({ userId: _userId, importTemplate, imported
   if (mode === 'quick') {
     return (
       <QuickCreate
+        allowSurvivorCreation={allowSurvivorCreation}
         state={state}
         onChange={onChange}
         completionIssues={completionIssues}
@@ -311,6 +313,7 @@ export function CreateLeagueV2Client({ userId: _userId, importTemplate, imported
     <>
     <TestLeagueToggle checked={testLeague} onChange={setTestLeague} fromDemo={fromDemo === true} />
     <CreateLeagueWizard
+      allowSurvivorCreation={allowSurvivorCreation}
       key={`wizard-${wizardStep}`}
       initialStep={wizardStep}
       initialNotice={wizardNotice}

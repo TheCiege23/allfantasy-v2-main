@@ -10,6 +10,8 @@
 import type { PrismaClient } from '@prisma/client'
 import { LIVE_SCORE_SOURCES, pickFreshestSourceRows } from '@/lib/scores/liveSourceSelection'
 import { easternCalendarDay } from '@/lib/sports-data/easternGameDay'
+import { ncaafWeekOneStart } from '@/lib/season-week/ncaafWeekOneStart'
+import { readVerifiedNcaafWeek13 } from '@/lib/sports-data/officialSurvivorScoringSchedule'
 
 /**
  * Sports whose week is a DATE WINDOW, closed by the same seven days the stat sync aggregates.
@@ -123,6 +125,14 @@ export async function readWeekGames(
   },
 ): Promise<WeekGameRow[]> {
   const windowed = args.dateWindow ?? null
+  if (!windowed && args.sport === 'NCAAF' && args.seasonType === 'regular' && args.season === 2026 && args.week === 13) {
+    const verified = await readVerifiedNcaafWeek13(prisma as never)
+    if (verified) return verified.map(game => ({
+      status: game.status, startTime: game.startTime ? new Date(game.startTime) : null,
+      source: 'espn_fbs_scoreboard', fetchedAt: null, season: args.season, week: args.week, seasonType: 'regular',
+      homeTeam: game.homeTeam ?? null, awayTeam: game.awayTeam ?? null,
+    }))
+  }
   /*
    * 🛑 THE WINDOW IS EASTERN DAYS, AND `startTime` IS A UTC INSTANT — SELECTING ON THE INSTANT
    * PUTS A THIRD OF THE SEASON IN THE WRONG WEEK.
@@ -146,6 +156,9 @@ export async function readWeekGames(
    * those `game_date` values.
    */
   const EASTERN_OVERSELECT_MS = 6 * 60 * 60 * 1000
+  const weekOneStart = args.sport === 'NCAAF' && args.seasonType === 'regular' && args.week === 1
+    ? ncaafWeekOneStart(args.season)
+    : null
   const rawRows = (await prisma.sportsGame.findMany({
     where: {
       sport: args.sport,
@@ -189,14 +202,18 @@ export async function readWeekGames(
    */
   // A date-windowed read cannot pick up another phase's games by week number, so only a week-keyed
   // regular read needs the phase check (a postseason read selects its own label and no NULLs).
+  // Apply the verified NCAAF cutoff before feed selection so mislabeled August games cannot inflate a feed's coverage.
+  const inScoringWeek = weekOneStart
+    ? rawRows.filter((row) => !row.startTime || row.startTime >= weekOneStart)
+    : rawRows
   const inWindow = windowed
-    ? rawRows.filter((row) => {
+    ? inScoringWeek.filter((row) => {
         const day = easternCalendarDay(row.startTime)
         return day != null && day >= windowed.start && day < windowed.end
       })
     : args.seasonType === 'regular'
-      ? dropUnlabelledRowsFromAnotherPhase(rawRows)
-      : rawRows
+      ? dropUnlabelledRowsFromAnotherPhase(inScoringWeek)
+      : inScoringWeek
   const selectable: WeekGameRow[] = windowed ? inWindow.map((row) => {
     // The scoreboard keeps abbreviations for cached UI filters. Its original
     // full names match the RI roster identities used by NBA/NHL lineup locks.

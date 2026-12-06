@@ -41,7 +41,9 @@ describe('getFormatSeasonAvailability', () => {
     }
   })
 
-  it('leaves Survivor alone in a sport without a planned calendar', () => {
-    expect(getFormatSeasonAvailability('NCAAF', 'survivor', at('2026-12-20T17:00:00Z'))).toEqual({ available: true })
+  it('opens college-football Survivor before the verified season and waits for the next calendar after it closes', () => {
+    expect(getFormatSeasonAvailability('NCAAF', 'survivor', at('2026-08-23T12:00:00Z'))).toEqual({ available: true })
+    expect(getFormatSeasonAvailability('NCAAF', 'survivor', at('2026-12-20T17:00:00Z')))
+      .toEqual({ available: false, backOn: null, backForSeason: 2027 })
   })
 })

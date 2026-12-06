@@ -29,6 +29,21 @@ export function mapSoccerPositionGroup(position: string | null | undefined): Soc
   return null
 }
 
+const SOCCER_ROSTER_POSITION_BY_FAMILY: Record<SoccerPositionFamily, string> = {
+  Goalkeeper: 'GKP',
+  Defender: 'DEF',
+  Midfielder: 'MID',
+  Forward: 'FWD',
+}
+
+/** Accept provider position labels while keeping the more specific codes used by custom slots. */
+export function normalizeSoccerRosterPosition(raw: string | null | undefined): string {
+  const code = normalizeSoccerPositionCode(raw)
+  if (/^[A-Z]{2,3}$/.test(code) && code !== 'GK' && code !== 'ATT') return code
+  const family = mapSoccerPositionGroup(code)
+  return family ? SOCCER_ROSTER_POSITION_BY_FAMILY[family] : code
+}
+
 /** NCAAFB / NFL-adjacent offensive skill buckets (display only). */
 type NflLikePositionCategory = 'OFF' | 'DEF' | 'ST' | 'K' | 'DST' | 'IDP' | 'UNK'
 
@@ -54,4 +69,3 @@ export function mapNflLikePositionCategory(
   if (['QB', 'RB', 'WR', 'TE', 'FB', 'TQB'].includes(pos)) return 'OFF'
   return 'UNK'
 }
-

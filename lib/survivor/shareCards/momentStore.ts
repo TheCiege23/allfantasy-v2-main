@@ -1,5 +1,6 @@
 import 'server-only'
 import type { Prisma } from '@prisma/client'
+import { isReservedSurvivorLeague } from '@/lib/survivor/reservedRelease'
 import { prisma } from '@/lib/prisma'
 import { getPublicSiteOrigin } from '@/lib/site-public-origin'
 import { normalizeSurvivorFoundationSettings } from '@/lib/survivor/survivorSettings'
@@ -72,7 +73,7 @@ export function absoluteSiteUrl(path: string): string {
 
 export async function readShareCardsEnabled(leagueId: string): Promise<boolean> {
   const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true } })
-  if (!league) return false
+  if (!league || isReservedSurvivorLeague(league.settings)) return false
   const settings = league.settings && typeof league.settings === 'object' && !Array.isArray(league.settings) ? (league.settings as Record<string, unknown>) : {}
   return normalizeSurvivorFoundationSettings(settings).shareCardsEnabled
 }

@@ -86,6 +86,7 @@ import { resolveDynastyCreationRoster } from '@/lib/league-creation/canonical/dy
 type WizardStep = 'sport' | 'basics' | 'draft' | 'review'
 
 type WizardProps = {
+  allowSurvivorCreation?: boolean
   state: CreateLeagueV2State
   onChange: (patch: Partial<CreateLeagueV2State>) => void
   completionIssues: { code: string; message: string }[]
@@ -810,7 +811,7 @@ export function CreateLeagueWizard(props: WizardProps) {
               <SportStep state={props.state} onChange={onFieldChange} />
             ) : null}
             {activeStep === 'basics' ? (
-              <LeagueBasicsStep state={props.state} onChange={onFieldChange} fieldErrors={mergedFieldErrors} hasCommissioner={isCommissioner} />
+              <LeagueBasicsStep allowSurvivorCreation={props.allowSurvivorCreation} state={props.state} onChange={onFieldChange} fieldErrors={mergedFieldErrors} hasCommissioner={isCommissioner} />
             ) : null}
             {activeStep === 'draft' ? (
               <DraftStep state={props.state} onChange={onFieldChange} fieldErrors={mergedFieldErrors} />
@@ -1024,7 +1025,8 @@ export function LeagueBasicsStep({
   onChange,
   fieldErrors,
   hasCommissioner = false,
-}: Pick<WizardProps, 'state' | 'onChange' | 'fieldErrors'> & { hasCommissioner?: boolean }) {
+  allowSurvivorCreation,
+}: Pick<WizardProps, 'state' | 'onChange' | 'fieldErrors' | 'allowSurvivorCreation'> & { hasCommissioner?: boolean }) {
   const { t, language } = useLanguage()
   const survivorAvailability = survivorAvailabilityForWizard(state.sport)
   const guillyTicks = guillotineWizardTicks(state.sport, state)
@@ -1038,7 +1040,9 @@ export function LeagueBasicsStep({
   const catalog = getClientLeagueCreateOptionsCatalog()
   // Only the concepts the server accepts for this sport (the catalog's allowedSportsByConcept).
   const typeOptions = catalog.concepts.filter((concept) =>
-    concept.id !== 'idp' && isSportAllowedForType(state.sport, concept.id as LeagueTypeId),
+    concept.id !== 'idp'
+      && (allowSurvivorCreation !== false || (concept.id !== 'survivor' && concept.id !== 'survivor_guillotine'))
+      && isSportAllowedForType(state.sport, concept.id as LeagueTypeId),
   )
   const showIdp = catalog.concepts.some((concept) => concept.id === 'idp') &&
     (state.sport === 'NFL' || state.sport === 'NCAAF')

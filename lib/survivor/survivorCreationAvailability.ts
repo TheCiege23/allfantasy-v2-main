@@ -1,5 +1,11 @@
-/** New Survivor league creation rollout. Existing leagues remain playable in every sport. */
-export const SURVIVOR_CREATION_SPORTS = ['NBA', 'NFL', 'NHL', 'MLB'] as const
+import { SURVIVOR_PLAN_SPORTS } from './survivorPlanCalendar'
+
+export const SURVIVOR_CREATION_SPORTS = SURVIVOR_PLAN_SPORTS
+export const SURVIVOR_CREATION_DRAFT_MODES = ['snake', 'auction', 'offline', 'auto'] as const
+
+export function isSurvivorCreationDraftMode(mode: string): boolean {
+  return (SURVIVOR_CREATION_DRAFT_MODES as readonly string[]).includes(mode)
+}
 
 export function isSurvivorCreationSportAvailable(sport: string): boolean {
   return (SURVIVOR_CREATION_SPORTS as readonly string[]).includes(sport.trim().toUpperCase())
@@ -13,7 +19,7 @@ export function isSurvivorDefaultFormatSport(sport: string): boolean {
 }
 
 export const SURVIVOR_CREATION_UNAVAILABLE_MESSAGE =
-  'New Survivor leagues are available for NBA, NFL, NHL and MLB. Other sports will be added after their season flows are ready.'
+  'Choose a sport with a supported Survivor season calendar.'
 
 /**
  * ⚠ ALLFANTASY TAKES NO PAYMENTS OF ANY KIND. Every Survivor league is free to create and run.

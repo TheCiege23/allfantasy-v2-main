@@ -1,4 +1,5 @@
 import 'server-only'
+import { isReservedSurvivorLeague } from '@/lib/survivor/reservedRelease'
 import { prisma } from '@/lib/prisma'
 import { resolveLeagueAccess } from '@/lib/league-access'
 import { normalizeSurvivorFoundationSettings } from '@/lib/survivor/survivorSettings'
@@ -36,7 +37,7 @@ async function loadContext(leagueId: string) {
   const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true, survivorRevealMode: true } })
   if (!league) return null
   const settings = league.settings && typeof league.settings === 'object' && !Array.isArray(league.settings) ? (league.settings as Record<string, unknown>) : {}
-  if (!normalizeSurvivorFoundationSettings(settings).spectatorPageEnabled) return null
+  if (isReservedSurvivorLeague(settings) || !normalizeSurvivorFoundationSettings(settings).spectatorPageEnabled) return null
   const [councils, players, tribes] = await Promise.all([
     prisma.survivorTribalCouncil.findMany({
       where: { leagueId },
