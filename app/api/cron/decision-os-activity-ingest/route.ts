@@ -84,7 +84,7 @@ export const maxDuration = 300
  *
  * Fixes: `sleeperFetch` gives every provider call a 12s `AbortSignal.timeout`; `strict: true`
  * makes an unreachable Sleeper a counted FAILURE instead of an empty league; each league races a
- * deadline that can never exceed the remaining budget; and `reapAbandonedRuns` closes rows that a
+ * deadline that can never exceed the remaining budget; and the shared stale-run sweep closes rows that a
  * future kill still manages to orphan.
  *
  * ── Aug 2026, step 2: THE OUTBOX RELAY DRAIN ──────────────────────────────────────────────
