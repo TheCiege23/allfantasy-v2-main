@@ -367,6 +367,7 @@ export type LeagueShellProps = {
   userImage?: string | null
   draftDateIso: string | null
   draftSetupSession?: { rounds: number; timerSeconds: number | null } | null
+  keeperSelectionOpen?: boolean
   sleeperCommissionerId: string | null
   sleeperUsersByPlatformId: SleeperMemberMap
   currentSleeperUserId: string | null
@@ -405,6 +406,7 @@ export function LeagueShell({
   userImage = null,
   draftDateIso,
   draftSetupSession = null,
+  keeperSelectionOpen = false,
   sleeperCommissionerId,
   sleeperUsersByPlatformId,
   currentSleeperUserId,
@@ -774,7 +776,7 @@ export function LeagueShell({
   ])
   const tabDefs = useMemo(() => withoutClosedTradeTabs(allTabDefs, bestBallNoTrades), [allTabDefs, bestBallNoTrades])
   const tabIdSet = useMemo(() => new Set(tabDefs.map((tab) => tab.id)), [tabDefs])
-  const nativeEntryTab = nativeWorkspace ? nativeLeagueLandingTab(tabDefs, nativeDraftDone) : null
+  const nativeEntryTab = nativeWorkspace ? nativeLeagueLandingTab(tabDefs, nativeDraftDone, keeperSelectionOpen) : null
   const defaultTab = nativeEntryTab ?? tabDefs[0]?.id ?? 'draft'
   const [activeTab, setActiveTab] = useState<string>(() => defaultTab)
   // "Fine-tune your league" (Simplify Phase 2): opened from the Draft tab's door, shown in the Draft tab's place.

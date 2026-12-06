@@ -378,7 +378,7 @@ export function leagueSectionHref(league: UserLeague, view: string) {
 }
 
 /** Fresh opens follow the draft phase. Guillotine uses Chop in place of a head-to-head matchup. */
-export function nativeLeagueLandingTab(tabs: readonly WorkspaceTab[], draftDone: boolean): string | null {
-  const candidates = draftDone ? ['guillotine', ...GUILLY_MATCHUP_ALIASES] : ['draft']
+export function nativeLeagueLandingTab(tabs: readonly WorkspaceTab[], draftDone: boolean, keeperSelectionOpen = false): string | null {
+  const candidates = draftDone ? ['guillotine', ...GUILLY_MATCHUP_ALIASES] : keeperSelectionOpen ? ['keeper', 'draft'] : ['draft']
   return candidates.find(id => tabs.some(tab => tab.id === id)) ?? null
 }

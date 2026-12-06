@@ -5,14 +5,22 @@ const tab = (id: string): WorkspaceTab => ({ id, label: id })
 const mainTabs = ['native_home', 'draft', 'roster', 'matchups', 'waivers', 'trades', 'standings', 'legacy', 'news', 'settings'].map(tab)
 
 describe('fresh league entry', () => {
-  it('puts a pre-draft keeper league on Draft even with Keepers and League ahead of it', () => {
+  it('opens a pre-draft keeper league on Keepers while selection is open', () => {
+    expect(nativeLeagueLandingTab([tab('keeper'), ...mainTabs], false, true)).toBe('keeper')
+  })
+
+  it('opens on Draft after keeper selection closes, even while the Keepers tab is still available', () => {
     const tabs = [tab('keeper'), ...mainTabs]
-    expect(nativeLeagueLandingTab(tabs, false)).toBe('draft')
+    expect(nativeLeagueLandingTab(tabs, false, false)).toBe('draft')
+  })
+
+  it('opens on Draft if there is no Keepers tab', () => {
+    expect(nativeLeagueLandingTab(mainTabs, false, true)).toBe('draft')
   })
 
   it('opens on Matchup after the draft and drops the top-level Draft tab', () => {
     const tabs = [tab('keeper'), ...mainTabs]
-    expect(nativeLeagueLandingTab(tabs, true)).toBe('matchups')
+    expect(nativeLeagueLandingTab(tabs, true, true)).toBe('matchups')
     const navigation = buildNativeLeagueNavigation(tabs, true, false, undefined, { draftDone: true })
     expect(navigation[0]?.items.map(({ id }) => id)).not.toContain('draft')
   })
