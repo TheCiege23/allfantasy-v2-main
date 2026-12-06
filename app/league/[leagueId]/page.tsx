@@ -43,6 +43,9 @@ import { afIntelligenceFor } from '@/lib/core-app/afIntelligenceWithhold'
 import { resolveCoreDepth } from '@/lib/core-app/corePaywall'
 import { DispersalDraftEngine } from '@/lib/dispersal-draft/DispersalDraftEngine'
 import { isLeagueEligibleForDispersalDraft } from '@/lib/league/dispersal-draft-eligibility'
+import { isNativePlatform } from '@/lib/dashboard/platform-label'
+import { isKeeperDeadlinePassed } from '@/lib/keeper/keeperDeadline'
+import { nativeLeaguePhase } from '@/lib/league/nativeLeagueNavigation'
 
 export const dynamic = 'force-dynamic'
 
@@ -457,7 +460,7 @@ export default async function LeaguePage(
        * league id (null for a CSV-era row: the homepage, as before). Every other platform: unchanged.
        * DB read only (no query at all for a non-Fantrax league), never throws.
        */
-      const [draftSetupSession, railMatchups, railRecords, railPrefs, railNeeds, fantraxIds, intelligenceDepth] = await Promise.all([
+      const [draftSetupSession, railMatchups, railRecords, railPrefs, railNeeds, fantraxIds, intelligenceDepth, keeperSeason] = await Promise.all([
         prisma.draftSession.findFirst({
           where: { leagueId },
           orderBy: CURRENT_DRAFT_SESSION_ORDER,
@@ -490,7 +493,24 @@ export default async function LeaguePage(
         // Two independent reads that used to run one after another, before and after this batch.
         fantraxSourceLeagueIds([league]),
         resolveCoreDepth(userId, 'af_intelligence').catch(() => null),
+        league.leagueType === 'keeper' && isNativePlatform(league.platform)
+          ? prisma.redraftSeason.findFirst({
+              where: { leagueId, season: { gte: seasonYear } },
+              orderBy: { season: 'desc' },
+              select: {
+                status: true,
+                keeperSelectionSession: { select: { status: true, deadline: true } },
+              },
+            }).catch(() => null)
+          : null,
       ])
+      const keeperSelection = keeperSeason?.keeperSelectionSession
+      // The deadline can pass before the keeper lock job clears the league's active flag.
+      const keeperSelectionOpen = keeperSelection?.status === 'open' && !isKeeperDeadlinePassed(keeperSelection.deadline)
+      // Automatic rollover creates the next season before the league's offseason status changes.
+      const leagueForShell = keeperSelection && keeperSeason?.status === 'setup' && nativeLeaguePhase(league) === 'Offseason'
+        ? { ...league, lifecycleState: 'pre_draft' as const }
+        : league
       const sourceLinkLeagueId = linkableSourceLeagueId(league, fantraxIds)
       const leagueRail = {
         // AF Intelligence: the rail's AF projection only for AF Pro, AF Commissioner and AF Supreme.
@@ -528,7 +548,7 @@ export default async function LeaguePage(
         <div className="flex min-h-0 flex-1 flex-col" data-league-id={leagueId}>
           <LeagueDisplayPreferences hidden={readHiddenLeagueSections(userProfile?.notificationPreferences)}>
           <LeagueShellClient
-            league={league}
+            league={leagueForShell}
             userTeam={userTeam}
             isOwner={isOwner}
             isCommissioner={isCommissioner}
@@ -541,6 +561,7 @@ export default async function LeaguePage(
             userImage={userImage}
             draftDateIso={draftDateIso}
             draftSetupSession={draftSetupSession}
+            keeperSelectionOpen={keeperSelectionOpen}
             sleeperCommissionerId={sleeperCommissionerId}
             sleeperUsersByPlatformId={sleeperUsersByPlatformId}
             currentSleeperUserId={currentSleeperUserId}
