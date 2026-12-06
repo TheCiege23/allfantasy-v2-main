@@ -1,6 +1,7 @@
 'use client'
 import {SurvivorGuillotineCommissionerPanel} from '@/components/league-settings/SurvivorGuillotineCommissionerPanel'
 
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { LeagueFormatFaqLink } from '@/components/league/LeagueFormatFaqLink'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -100,6 +101,7 @@ export function SurvivorGuillotineLeague({ leagueId }: { leagueId: string }) {
     const timer = window.setTimeout(() => setReplayStep(step => Math.min(step + 1, 3)), 3500)
     return () => window.clearTimeout(timer)
   }, [replayPeriod, replayStep])
+  const es = useOptionalLanguage().language === 'es'
   const api = `/api/leagues/${encodeURIComponent(leagueId)}/survivor-guillotine`
   const refresh = useCallback(async (includeCommissioner = true) => {
     const response = await fetch(api, { cache: 'no-store' })
@@ -238,8 +240,15 @@ export function SurvivorGuillotineLeague({ leagueId }: { leagueId: string }) {
         })()}</section> : null}
       {playing && data.ownRoster && current?.mode === 'gauntlet' && season?.config.gauntletIdolMode === 'retired_player' && data.gauntletIdol && <section className={styles.card}><h2>Gauntlet idol waivers</h2><p>{data.gauntletIdol.name} carries the idol. Win the player through regular FAAB waivers. Play the idol before the first kickoff/tip-off to drop the player and announce immunity.</p>{data.gauntletIdol.status === 'held' && !data.ownRoster.players.some(p => p.id === data.gauntletIdol!.id) && <><label>FAAB bid<input type="number" min={0} max={data.ownRoster.faabRemaining} value={bid} onChange={e => setBid(e.target.value)} /></label><label>Player to drop if full<select value={dropPlayer} onChange={e => setDropPlayer(e.target.value)}><option value="">No drop</option>{data.ownRoster.players.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label><button disabled={busy || bid === ''} onClick={() => action('/operations', { action: 'retired_idol_bid', amount: Number(bid), dropPlayerId: dropPlayer })}>Submit FAAB waiver claim</button></>}</section>}
       {playing && data.ownRoster && current?.mode === 'gauntlet' && season?.config.gauntletIdolMode !== 'retired_player' && season?.config.gauntletIdolAuction && <section className={styles.card}><h2>Sealed Gauntlet auction</h2><p>Available FAAB: {data.ownRoster.faabRemaining}. Only your own bid is visible.</p><label>FAAB bid<input type="number" min={1} max={data.ownRoster.faabRemaining} value={bid} onChange={e => setBid(e.target.value)} /></label><button disabled={busy || !bid} onClick={() => action('/operations', { action: 'auction_bid', amount: Number(bid) })}>Submit sealed bid</button>{data.ownRoster.ownBid && <p>Your bid: {data.ownRoster.ownBid.amount} · {data.ownRoster.ownBid.status}</p>}</section>}
-      {isCommissioner && <SurvivorGuillotineCommissionerPanel leagueId={leagueId}/>}
-      {isCommissioner && <section className={styles.card}><h2>Commissioner control</h2><p>Set real scoring dates, including combined NBA and All-Star periods. Reward weeks stay concealed from league members.</p>
+      {isCommissioner && <details className={styles.card}>
+        <summary className="min-h-11 cursor-pointer content-center font-semibold">
+          {es ? 'Herramientas del comisionado' : 'Commissioner tools'}
+        </summary>
+        <SurvivorGuillotineCommissionerPanel leagueId={leagueId} />
+        <h2>{es ? 'Calendario y operaciones' : 'Calendar and operations'}</h2>
+        <p>{es
+          ? 'Define las fechas de puntuación. Las semanas con recompensas son privadas.'
+          : 'Set scoring dates. Reward weeks are private.'}</p>
         {season?.currentPeriod === 0 && season.config.tribeFormation === 'captain_draft' && !captainDraft && <div className={styles.controls}><h3>Start captain draft</h3>{Array.from({ length: season.config.tribeCount }, (_, i) => <label key={i}>Tribe {i + 1} draft leader<select value={captainChoices[`tribe-${i}`] ?? ''} onChange={e => setCaptainChoices(v => ({ ...v, [`tribe-${i}`]: e.target.value }))}><option value="">Choose leader</option>{alive.map(t => <option key={t.legacyRosterId} value={t.legacyRosterId!}>{t.teamName}</option>)}</select></label>)}<label>Draft deadline<input type="datetime-local" value={captainDeadline} onChange={e => setCaptainDeadline(e.target.value)} /></label><button disabled={busy || Array.from({ length: season.config.tribeCount }, (_, i) => !captainChoices[`tribe-${i}`]).some(Boolean)} onClick={() => action('/operations', { action: 'start_captain_draft', captainRosterIds: Array.from({ length: season.config.tribeCount }, (_, i) => captainChoices[`tribe-${i}`]), deadlineAt: captainDeadline ? new Date(captainDeadline).toISOString() : null })}>Open captain draft</button></div>}
         {season?.currentPeriod === 0 && <div className={styles.controls}><h3>Form starting tribes</h3>{data.teams.filter(t => t.legacyRosterId).map(t => <label key={t.legacyRosterId}>{t.teamName}<select value={tribeDraft[t.legacyRosterId!] ?? ''} onChange={e => setTribeDraft(v => ({ ...v, [t.legacyRosterId!]: e.target.value }))}>{Array.from({ length: season.config.tribeCount }, (_, i) => <option key={i} value={`tribe-${i}`}>Tribe {i + 1}</option>)}</select></label>)}
           <label>Captain vote deadline<input type="datetime-local" value={captainDeadline} onChange={e => setCaptainDeadline(e.target.value)} /></label><button disabled={busy} onClick={() => action('/operations', { action: 'set_tribes', members: Object.entries(tribeDraft).map(([rosterId, tribeId]) => ({ rosterId, tribeId })), deadlineAt: captainDeadline ? new Date(captainDeadline).toISOString() : null })}>Save tribes & open captain vote</button></div>}
@@ -284,7 +293,7 @@ export function SurvivorGuillotineLeague({ leagueId }: { leagueId: string }) {
               {amount > 0 ? 'Award FAAB and record remedy' : 'Record remedy'}</button>
           </div>
         })}
-      </section>}
+      </details>}
     </aside></div>
   </main>
 }

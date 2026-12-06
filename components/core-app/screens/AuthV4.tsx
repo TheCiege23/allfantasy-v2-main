@@ -78,11 +78,12 @@ function Shield() {
  * indicator to persist across all three and reflect the true step.
  */
 function StepBar({ current, total }: { current: number; total: number }) {
+  const es = useAuthLanguage() === 'es'
   return (
     <div
       className="af-au-steps"
       role="group"
-      aria-label={`Step ${current} of ${total}`}
+      aria-label={es ? `Paso ${current} de ${total}` : `Step ${current} of ${total}`}
     >
       {Array.from({ length: total }, (_, i) => (
         <span
@@ -243,10 +244,12 @@ function OAuthGrid({
   beforeSignIn?: () => Promise<boolean>
 }) {
   const [pending, setPending] = useState<SocialProvider | null>(null)
+  const es = useAuthLanguage() === 'es'
 
   function providerButton(p: { id: SocialProvider; label: string }, fullLabel: boolean) {
     const enabled = isSocialProviderEnabled(p.id)
     const busy = pending === p.id
+    const continueLabel = es ? `Continuar con ${p.label}` : `Continue with ${p.label}`
     return (
       <button
         key={p.id}
@@ -255,7 +258,7 @@ function OAuthGrid({
         className={fullLabel ? 'af-au-oauth-btn af-au-oauth-btn--wide' : 'af-au-oauth-btn'}
         disabled={!enabled || pending !== null}
         aria-disabled={!enabled}
-        title={enabled ? `Continue with ${p.label}` : `${p.label} — coming soon`}
+        title={enabled ? continueLabel : p.label}
         onClick={async () => {
           if (!enabled) return
           if (lead === true) trackSignupMethod(p.id)
@@ -268,7 +271,7 @@ function OAuthGrid({
           }
         }}
       >
-        <span className="af-au-oauth-label">{busy ? 'Opening…' : fullLabel ? `Continue with ${p.label}` : p.label}</span>
+        <span className="af-au-oauth-label">{busy ? (es ? 'Abriendo…' : 'Opening…') : fullLabel ? continueLabel : p.label}</span>
         {/* Naming the state matters: a dimmed button with no label reads as
             loading rather than as an unavailable provider. */}
         {!enabled ? <span className="af-au-soon af-num">soon</span> : null}
@@ -294,19 +297,19 @@ function OAuthGrid({
       <div className="af-au-oauth-stack">{first.map((p) => providerButton(p, true))}</div>
       {more.length > 0 ? (
         <details className="af-au-more" data-testid={signin ? 'signin-oauth-more' : 'signup-oauth-more'}>
-          <summary>{signin ? 'More ways to sign in' : 'More ways to sign up'}</summary>
+          <summary>{signin ? (es ? 'Más formas de iniciar sesión' : 'More ways to sign in') : (es ? 'Más formas de registrarte' : 'More ways to sign up')}</summary>
           <div className="af-au-oauth-grid">{more.map((p) => providerButton(p, false))}</div>
         </details>
       ) : null}
       {signin ? (
         <div className="af-au-divider">
-          <span className="af-label">Or use your email</span>
+          <span className="af-label">{es ? 'O usa tu correo' : 'Or use your email'}</span>
         </div>
       ) : (
         <p className="af-au-oauth-note">
-          Season-long fantasy for adults 18+ — no gambling or daily fantasy. Not available in WA.{' '}
-          <Link href="/disclaimer?from=signup">State notice</Link> · <Link href="/terms">Terms</Link> ·{' '}
-          <Link href="/privacy">Privacy</Link>
+          {es ? 'Fantasy de temporada para mayores de 18 años. Sin apuestas ni fantasy diario. No disponible en Washington.' : 'Season-long fantasy for adults 18+ — no gambling or daily fantasy. Not available in WA.'}{' '}
+          <Link href="/disclaimer?from=signup">{es ? 'Aviso estatal' : 'State notice'}</Link> · <Link href="/terms">{es ? 'Términos' : 'Terms'}</Link> ·{' '}
+          <Link href="/privacy">{es ? 'Privacidad' : 'Privacy'}</Link>
         </p>
       )}
     </div>
@@ -870,10 +873,133 @@ export function signupVariant(from: string | null | undefined, callbackUrl: stri
   return { key: 'plain', title: copy.plainTitle, sub: copy.plainSubtitle, strip: null }
 }
 
+const signupFormMessages = defineMessages({
+  en: {
+    enterPhone: 'Enter your phone number, including the area code.',
+    enterEmail: 'Enter your email.',
+    checkEmail: 'Enter a full email address, like you@email.com.',
+    choosePassword: 'Choose a password.',
+    shortPassword: 'Passwords need at least 8 characters.',
+    confirmAge: 'Please confirm you are 18 or older and agree to the Terms to continue.',
+    smsFailed: 'We could not text a code. Please try again.',
+    enterCode: 'Enter the 6-digit code from the text.',
+    createFailed: 'We could not create your account. Please try again.',
+    duplicate: 'An account already uses these details. Sign in with that account.',
+    phoneTaken: 'An account already uses this number. Sign in with a text code.',
+    smsWait: 'Wait a few minutes before requesting another code.',
+    vpnBlocked: 'Turn off your VPN, proxy, or Private Relay, then try again.',
+    geoBlocked: 'Account creation is unavailable in your state.',
+    partCode: 'Partner code (optional)',
+    codePlaceholder: 'Their code',
+    codeHint: 'From the commissioner who invited you. Works with every way to sign up below.',
+    havePartnerCode: 'Have a partner code?',
+    useEmail: 'Use email instead',
+    phoneHint: 'We’ll text you a code to confirm your number.',
+    emailHint: 'Next: bring in your league. We’ll email you a link to confirm your address.',
+    phone: 'Phone number',
+    email: 'Email',
+    optionalEmail: 'Email (optional)',
+    password: 'Password',
+    passwordRule: 'At least 8 characters.',
+    code: 'Code',
+    sentCode: (phone: string) => `We texted a code to ${phone}. It may take a minute.`,
+    changeNumber: 'Change number',
+    accountReady: 'Your account is ready, but we couldn’t sign you in.',
+    signIn: 'Sign in',
+    sending: 'Sending…',
+    creating: 'Creating account…',
+    send: 'Text me a code',
+    create: 'Create account',
+    useEmailInstead: 'Sign up with email instead',
+    usePhoneInstead: 'Sign up with your phone number instead',
+  },
+  es: {
+    enterPhone: 'Incluye el código de área de tu número de teléfono.',
+    enterEmail: 'Escribe tu correo electrónico.',
+    checkEmail: 'Escribe un correo completo, como tu@correo.com.',
+    choosePassword: 'Elige una contraseña.',
+    shortPassword: 'La contraseña debe tener al menos 8 caracteres.',
+    confirmAge: 'Confirma que tienes 18 años o más y que aceptas los Términos para continuar.',
+    smsFailed: 'No pudimos enviarte el código por SMS. Inténtalo de nuevo.',
+    enterCode: 'Escribe el código de 6 dígitos del SMS.',
+    createFailed: 'No pudimos crear tu cuenta. Inténtalo de nuevo.',
+    duplicate: 'Ya hay una cuenta con estos datos. Inicia sesión con esa cuenta.',
+    phoneTaken: 'Ya hay una cuenta con este número. Inicia sesión con un código por SMS.',
+    smsWait: 'Espera unos minutos antes de pedir otro código.',
+    vpnBlocked: 'Desactiva tu VPN, proxy o retransmisión privada y vuelve a intentarlo.',
+    geoBlocked: 'No puedes crear una cuenta en tu estado.',
+    partCode: 'Código de socio (opcional)',
+    codePlaceholder: 'Código',
+    codeHint: 'Pídeselo al comisionado que te invitó. Puedes usarlo con cualquier forma de registro.',
+    havePartnerCode: '¿Tienes un código de socio?',
+    useEmail: 'Usar correo electrónico',
+    phoneHint: 'Te enviaremos un código por SMS para confirmar tu número.',
+    emailHint: 'Te enviaremos un enlace para confirmar tu correo.',
+    phone: 'Número de teléfono',
+    email: 'Correo electrónico',
+    optionalEmail: 'Correo electrónico (opcional)',
+    password: 'Contraseña',
+    passwordRule: 'Al menos 8 caracteres.',
+    code: 'Código',
+    sentCode: (phone: string) => `Enviamos un código por SMS a ${phone}. Puede tardar un minuto.`,
+    changeNumber: 'Cambiar número',
+    accountReady: 'Tu cuenta está lista. Vuelve a iniciar sesión para continuar.',
+    signIn: 'Iniciar sesión',
+    sending: 'Enviando…',
+    creating: 'Creando cuenta…',
+    send: 'Enviarme un código por SMS',
+    create: 'Crear cuenta',
+    useEmailInstead: 'Registrarme con correo electrónico',
+    usePhoneInstead: 'Registrarme con mi número de teléfono',
+  },
+})
+
+function useInviteLeagueName(callbackUrl: string): string | null {
+  const [preview, setPreview] = useState<{ callbackUrl: string; name: string } | null>(null)
+
+  useEffect(() => {
+    const [path, query] = callbackUrl.split('?')
+    const code = new URLSearchParams(query).get('code')
+    const tokens = /^\/join\/([^/]+)\/?$/.exec(path)
+    const endpoint = path === '/invite/accept' && code
+      ? '/api/invite/preview?' + new URLSearchParams({ code, recordView: 'false' })
+      : tokens
+        ? '/api/league/invite?' + new URLSearchParams({ token: tokens[1] })
+        : null
+    if (!endpoint) return
+    const request = new AbortController()
+
+    void fetch(endpoint, { signal: request.signal })
+      .then(async (response) => {
+        if (!response.ok) return
+        const data = await response.json()
+        const name = tokens
+          ? data?.leagueName
+          : data?.preview?.status === 'valid' && data.preview.inviteType === 'league'
+            ? data.preview.targetName
+            : null
+        if (!request.signal.aborted && typeof name === 'string' && name.trim()) {
+          setPreview({ callbackUrl, name })
+        }
+      })
+      .catch(() => undefined)
+    return () => request.abort()
+  }, [callbackUrl])
+
+  return preview?.callbackUrl === callbackUrl ? preview.name : null
+}
+
 function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | null }) {
   const router = useRouter()
   const proWeekDays = useReferralProWeekLine()
-  const variant = signupVariant(from, callbackUrl, useAuthLanguage())
+  const language = useAuthLanguage()
+  const variant = signupVariant(from, callbackUrl, language)
+  const es = language === 'es'
+  const copy = messagesFor(signupFormMessages, language)
+  const leagueName = useInviteLeagueName(callbackUrl)
+  const title = leagueName
+    ? language === 'es' ? `Crea tu cuenta para unirte a ${leagueName}` : `Create your account to join ${leagueName}`
+    : variant.title
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   /*
@@ -990,26 +1116,26 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
 
     if (method === 'phone') {
       if (phone.replace(/\D/g, '').length < 10) {
-        fieldError('phone', 'Enter your phone number, including the area code.')
+        fieldError('phone', copy.enterPhone)
         return
       }
     } else if (!email.trim()) {
-      fieldError('email', 'Enter your email.')
+      fieldError('email', copy.enterEmail)
       return
     } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      fieldError('email', 'Enter a full email address, like you@email.com.')
+      fieldError('email', copy.checkEmail)
       return
     }
     if (!password) {
-      fieldError('password', 'Choose a password.')
+      fieldError('password', copy.choosePassword)
       return
     }
     if (password.length < 8) {
-      fieldError('password', 'Passwords need at least 8 characters.')
+      fieldError('password', copy.shortPassword)
       return
     }
     if (!agree) {
-      fieldError('agree', 'Please confirm you are 18 or older and agree to the Terms to continue.')
+      fieldError('agree', copy.confirmAge)
       return
     }
 
@@ -1024,19 +1150,19 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
         })
         const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
         if (!res.ok) {
-          setError(readableApiError(data, 'We could not text a code. Please try again.'))
+          setError(es ? (res.status === 429 ? copy.smsWait : copy.smsFailed) : readableApiError(data, copy.smsFailed))
           return
         }
         setCodeSentTo(phone.trim())
       } catch {
-        setError('We could not text a code. Please try again.')
+        setError(copy.smsFailed)
       } finally {
         setLoading(false)
       }
       return
     }
     if (method === 'phone' && !/^\d{4,10}$/.test(code.replace(/\s/g, ''))) {
-      fieldError('code', 'Enter the 6-digit code from the text.')
+      fieldError('code', copy.enterCode)
       return
     }
 
@@ -1085,7 +1211,17 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
         // would hide both.
         // `readableApiError` prefers the readable `message` (GEO_BLOCKED / VPN_BLOCKED carry one) and
         // never shows a bare code such as PHONE_VERIFY_NOT_CONFIGURED.
-        setError(readableApiError(data, 'We could not create your account. Please try again.'))
+        if (!es) {
+          setError(readableApiError(data, copy.createFailed))
+        } else if (data.error === 'VPN_BLOCKED') {
+          setError(copy.vpnBlocked)
+        } else if (data.error === 'GEO_BLOCKED') {
+          setError(copy.geoBlocked)
+        } else if (data.code === 'PHONE_TAKEN') {
+          setError(copy.phoneTaken)
+        } else {
+          setError(res.status === 409 ? copy.duplicate : copy.createFailed)
+        }
         return
       }
 
@@ -1119,7 +1255,7 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
       leaving = true
       router.replace(callbackUrl)
     } catch {
-      setError('Something went wrong creating your account. Please try again.')
+      setError(copy.createFailed)
     } finally {
       if (!leaving) setLoading(false)
     }
@@ -1137,7 +1273,7 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
               {variant.strip}
             </p>
           ) : null}
-          <h1 className="af-au-title" data-testid="signup-title">{variant.title}</h1>
+          <h1 className="af-au-title" data-testid="signup-title">{title}</h1>
           <p className="af-au-sub">{variant.sub}</p>
           {proWeekDays > 0 ? (
             <p className="af-au-sub" data-testid="signup-pro-week-offer">
@@ -1149,14 +1285,14 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
 
       {partnerOpen ? (
         <label className="af-au-field" data-testid="signup-partner-code">
-          <span className="af-label">Partner code (optional)</span>
+          <span className="af-label">{copy.partCode}</span>
           <input
             type="text"
             name="partnerCode"
             autoComplete="off"
             autoCapitalize="characters"
             spellCheck={false}
-            placeholder="Their code"
+            placeholder={copy.codePlaceholder}
             maxLength={20}
             value={partnerCode}
             aria-invalid={partnerError ? true : undefined}
@@ -1169,7 +1305,7 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
           {partnerError ? (
             <span id="signup-partner-code-hint" className="af-au-hint af-au-hint--error" role="alert">{partnerError}</span>
           ) : (
-            <span id="signup-partner-code-hint" className="af-au-hint">From the commissioner who invited you. Works with every way to sign up below.</span>
+            <span id="signup-partner-code-hint" className="af-au-hint">{copy.codeHint}</span>
           )}
         </label>
       ) : (
@@ -1179,7 +1315,7 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
           data-testid="signup-partner-code-open"
           onClick={() => setPartnerOpen(true)}
         >
-          Have a partner code?
+          {copy.havePartnerCode}
         </button>
       )}
 
@@ -1196,7 +1332,7 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
           data-testid="signup-use-email-open"
           onClick={() => setEmailOpen(true)}
         >
-          Use email instead
+          {copy.useEmail}
         </button>
       )}
 
@@ -1208,14 +1344,12 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
           in onSubmit, and each error stays under its field.
         */}
         <p className="af-au-hint">
-          {method === 'phone'
-            ? 'We’ll text you a code to confirm your number.'
-            : 'Next: bring in your league. We’ll email you a link to confirm your address.'}
+          {method === 'phone' ? copy.phoneHint : copy.emailHint}
         </p>
 
         {method === 'phone' ? (
           <label className="af-au-field">
-            <span className="af-label">Phone number</span>
+            <span className="af-label">{copy.phone}</span>
             <input
               name="phone"
               type="tel"
@@ -1236,7 +1370,7 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
         ) : null}
 
         <label className="af-au-field">
-          <span className="af-label">{method === 'phone' ? 'Email (optional)' : 'Email'}</span>
+          <span className="af-label">{method === 'phone' ? copy.optionalEmail : copy.email}</span>
           <input
             type="email"
             autoComplete="email"
@@ -1253,10 +1387,10 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
         </label>
 
         <div className="af-au-field">
-          <label className="af-label" htmlFor="signup-password">Password</label>
+          <label className="af-label" htmlFor="signup-password">{copy.password}</label>
           <PasswordField
             id="signup-password"
-            label="Password"
+            label={copy.password}
             value={password}
             onChange={(v) => {
               setPassword(v)
@@ -1270,7 +1404,7 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
           />
           {/* The rule stays on screen: as a placeholder it vanished at the first keystroke. */}
           <span id="signup-password-hint" className="af-au-hint" data-testid="signup-password-hint">
-            At least 8 characters.
+            {copy.passwordRule}
           </span>
           <FieldError id="signup-password-error" message={errorFor('password')} />
         </div>
@@ -1287,10 +1421,14 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
             }}
           />
           <span>
-            I am <strong>18 or older</strong>, AllFantasy is season-long fantasy sports only (no gambling,
-            not available in WA), and I agree to the <Link href="/terms">Terms</Link>,{' '}
-            <Link href="/privacy">Privacy Policy</Link> and{' '}
-            <Link href="/disclaimer?from=signup">State Notice</Link>.
+            {es ? (
+              <>Tengo <strong>18 años o más</strong>. AllFantasy es fantasy de temporada sin apuestas y no está disponible en Washington. Acepto los <Link href="/terms">Términos</Link>,{' '}
+                la <Link href="/privacy">Política de privacidad</Link> y el <Link href="/disclaimer?from=signup">Aviso estatal</Link>.</>
+            ) : (
+              <>I am <strong>18 or older</strong>, AllFantasy is season-long fantasy sports only (no gambling,
+                not available in WA), and I agree to the <Link href="/terms">Terms</Link>,{' '}
+                <Link href="/privacy">Privacy Policy</Link> and <Link href="/disclaimer?from=signup">State Notice</Link>.</>
+            )}
           </span>
         </label>
         <FieldError id="signup-agree-error" message={errorFor('agree')} />
@@ -1298,13 +1436,13 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
         {method === 'phone' && codeSentTo !== null ? (
           <div className="af-au-field" data-testid="signup-code-step">
             <p className="af-au-hint" role="status">
-              We texted a code to {codeSentTo}. It may take a minute.{' '}
+              {copy.sentCode(codeSentTo)}{' '}
               <button type="button" className="af-au-linkbtn" onClick={() => switchMethod('phone')}>
-                Change number
+                {copy.changeNumber}
               </button>
             </p>
             <label htmlFor="signup-code" className="af-label">
-              Code
+              {copy.code}
             </label>
             <input
               id="signup-code"
@@ -1328,7 +1466,7 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
 
         {accountCreated ? (
           <p className="af-au-error" role="alert" data-testid="signup-created-signin-failed">
-            Your account is ready, but we couldn&apos;t sign you in. <Link href={signInAfterCreate}>Sign in</Link>
+            {copy.accountReady} <Link href={signInAfterCreate}>{copy.signIn}</Link>
           </p>
         ) : error && !errorField ? (
           <p className="af-au-error" role="alert">
@@ -1339,20 +1477,20 @@ function SignUp({ callbackUrl, from }: { callbackUrl: string; from: string | nul
         <button type="submit" className="af-btn af-au-submit" disabled={loading || accountCreated}>
           {loading
             ? method === 'phone' && codeSentTo === null
-              ? 'Sending…'
-              : 'Creating account…'
+              ? copy.sending
+              : copy.creating
             : method === 'phone' && codeSentTo === null
-              ? 'Text me a code'
-              : 'Create account'}
+              ? copy.send
+              : copy.create}
         </button>
         <p className="af-au-alt">
           {method === 'phone' ? (
             <button type="button" className="af-au-linkbtn" onClick={() => switchMethod('email')} data-testid="signup-use-email">
-              Sign up with email instead
+              {copy.useEmailInstead}
             </button>
           ) : (
             <button type="button" className="af-au-linkbtn" onClick={() => switchMethod('phone')} data-testid="signup-use-phone">
-              Sign up with your phone number instead
+              {copy.usePhoneInstead}
             </button>
           )}
         </p>

@@ -263,6 +263,7 @@ export function TournamentChrome({ children }: { children: React.ReactNode }) {
                 </span>
               </p>
             </div>
+            <TournamentEntryIntroModal sport={shell.sport} />
             <LeagueFormatFaqLink league={{ leagueType: 'tournament' }} className="text-white" />
             {conference ? (
               <span
@@ -383,8 +384,6 @@ export function TournamentChrome({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       ) : null}
-
-      <TournamentEntryIntroModal tournamentId={tournamentId} sport={shell.sport} />
 
       {isCommissioner ? (
         <TournamentSettingsModalEditable

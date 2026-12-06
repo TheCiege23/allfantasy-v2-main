@@ -108,6 +108,7 @@ for (const language of ['en', 'es'] as const) {
     await expect(page.getByText('A keeper league with ten friends.')).toBeVisible()
     await expectNoPageOverflow(page)
     await page.getByTestId('invite-accept-signup-link').click()
+    await expect(page).toHaveURL(/\/signup\?/i, { timeout: 90_000 })
     await expect(page.getByRole('heading', { name: /Friday Night Football/i })).toBeVisible()
     await expectNoPageOverflow(page)
   })
@@ -156,7 +157,7 @@ for (const [role, language] of [['voter', 'en'], ['other tribe', 'en'], ['exile'
     await page.goto(`/e2e/survivor/${leagueId}/home`)
     const action = role === 'voter' ? 'Cast your vote' : role === 'exile' ? 'Ir a la isla del exilio' : 'View council'
     const destination = role === 'exile' ? 'exile' : 'tribal'
-    await expect(page.getByRole('link', { name: action, exact: true })).toHaveAttribute('href', `/survivor/${leagueId}/${destination}`)
+    await expect(page.getByRole('link', { name: action, exact: true })).toHaveAttribute('href', `/survivor/${leagueId}/${destination}`, { timeout: 90_000 })
     if (role === 'other tribe') await expect(page.getByRole('link', { name: 'Cast your vote', exact: true })).toHaveCount(0)
     await expectNoPageOverflow(page)
   })
@@ -219,8 +220,17 @@ test('legacy team invite retries a failed lookup and carries the league name int
   await page.getByRole('button', { name: 'Reintentar' }).click()
   await expect(page.getByRole('heading', { name: 'Friday Night Football' })).toBeVisible()
   await expectNoPageOverflow(page)
-  await page.getByRole('link', { name: 'Crear cuenta', exact: true }).click()
+  await page.getByTestId('invite-email-primary').click()
+  await expect(page).toHaveURL(/\/signup\?/i, { timeout: 90_000 })
   await expect(page.getByRole('heading', { name: /Friday Night Football/i })).toBeVisible()
+  if (!(await page.getByTestId('signup-email-form').isVisible())) {
+    await page.getByTestId('signup-use-email-open').click()
+  }
+  const signup = page.getByTestId('signup-email-form')
+  await expect(signup.getByLabel('Correo electrónico', { exact: true })).toBeVisible()
+  await expect(signup.getByLabel('Contraseña', { exact: true })).toBeVisible()
+  await signup.getByRole('button', { name: 'Crear cuenta', exact: true }).click()
+  await expect(signup.getByRole('alert')).toContainText('Escribe tu correo electrónico.')
   await expectNoPageOverflow(page)
 })
 
@@ -250,7 +260,7 @@ test('Spanish sign-in stays localized through both text-code steps', async ({ pa
       ? route.fulfill({ status: 429, json: { error: 'RATE_LIMITED', message: 'Wait before resending' } })
       : route.fulfill({ json: { ok: true } })
   })
-  await page.goto('/login?callbackUrl=%2Fcore%2Fleagues')
+  await page.goto('/login?callbackUrl=%2Fcore%2Fleagues&lang=es')
   await expect(page.getByRole('heading', { name: 'Inicia sesión', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Usar un código por SMS' }).click()
   const phoneForm = page.getByTestId('signin-phone-form')

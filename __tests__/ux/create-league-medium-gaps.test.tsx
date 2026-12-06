@@ -19,7 +19,10 @@ const push = vi.hoisted(() => vi.fn())
 const issues = vi.hoisted(() => ({ override: null as null | Array<{ code: string; message: string }> }))
 const params = vi.hoisted(() => ({ value: new URLSearchParams('') }))
 vi.mock('@/lib/analytics/client', () => ({ sendProductAnalyticsBeacon: beacon }))
-vi.mock('@/components/i18n/LanguageProviderClient', () => ({ useLanguage: () => ({ t: (k: string) => k, language: 'en' }) }))
+vi.mock('@/components/i18n/LanguageProviderClient', () => {
+  const language = () => ({ t: (key: string) => key, language: 'en' })
+  return { useLanguage: language, useOptionalLanguage: language }
+})
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }), useSearchParams: () => params.value }))
 vi.mock('next-auth/react', () => ({ useSession: () => ({ status: 'authenticated', data: null }) }))
 vi.mock('@/hooks/useEntitlements', () => ({ useEntitlements: () => ({ hasCommissioner: false, loading: false }) }))
@@ -386,11 +389,19 @@ describe('/join with a code that does not work', () => {
     expect(screen.queryByText(/creator league/)).toBeNull()
   })
 
-  it('no answer at all is an error to fix, not "Loading…" for good', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))))
+  it('offers a retry with the same code after a network failure', async () => {
+    const fetch = vi.fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'That invite code does not match a league.' }), { status: 404 }))
+    vi.stubGlobal('fetch', fetch)
     render(<JoinByCodePage />)
-    expect(await screen.findByTestId('league-join-code-error')).toHaveTextContent("We couldn't check that code")
-    expect(screen.queryByText('Loading…')).toBeNull()
+    expect(await screen.findByRole('heading', { name: /we couldn't check that code/i })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByTestId('league-join-code-error')).toHaveTextContent('That invite code does not match a league.')
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      '/api/leagues/join/preview?code=BADC0DE',
+      '/api/leagues/join/preview?code=BADC0DE',
+    ])
   })
 
   it('control: with no code there is no error and no "anyway"', () => {

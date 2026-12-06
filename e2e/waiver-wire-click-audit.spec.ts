@@ -197,7 +197,7 @@ test.describe('@waiver waiver wire click audit', () => {
     await page.getByTestId('waiver-faab-bid-input').fill('11')
     await page.getByTestId('waiver-claim-priority-input').fill('2')
     await expect(page.getByTestId('waiver-claim-summary')).toContainText('Charlie Defender')
-    await expect(page.getByTestId('waiver-claim-summary')).toContainText('$11 FAAB')
+    await expect(page.getByTestId('waiver-claim-summary')).toContainText('$11 bid')
     await page.getByTestId('waiver-claim-submit').click()
 
     await page.getByRole('button', { name: /pending claims/i }).click()
