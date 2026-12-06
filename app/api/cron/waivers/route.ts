@@ -254,7 +254,7 @@ export async function GET(request: Request) {
   )
 
   if (outcome.kind === "discovery_failed") {
-    return NextResponse.json({ ok: false, error: outcome.safe, survivorGuillotineChopNight }, { status: 500 })
+    return NextResponse.json({ ok: false, error: outcome.safe }, { status: 500 })
   }
 
   return NextResponse.json({
@@ -265,6 +265,6 @@ export async function GET(request: Request) {
     failed: outcome.failed,
     skippedLocked: outcome.skippedLocked,
     results: outcome.results,
-    survivorGuillotineChopNight,
+    ...(survivorGuillotineChopNight.results.length ? { survivorGuillotineChopNight } : {}),
   })
 }

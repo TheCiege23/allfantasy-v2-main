@@ -83,6 +83,14 @@ vi.mock('@/lib/automation/jobs/waivers/discoverDueWaiverLeagues', () => ({
 vi.mock('@/lib/automation/jobs/waivers/processLeagueWaiversJob', () => ({
   processLeagueWaiversJob: processLeagueWaiversJobMock,
 }))
+vi.mock('@/lib/survivor-guillotine/scoringService', () => ({ runSGScoreRefresh: async () => ({ results: [] }) }))
+vi.mock('@/lib/survivor-guillotine/live', () => ({
+  runSGAutomaticChopNight: async () => ({ scanned: 0, due: 0, results: [] }),
+}))
+vi.mock('@/lib/survivor-guillotine/operations', () => ({
+  runSGDueAuctions: async () => ({ scanned: 0, due: 0, results: [] }),
+  runSGSelectionDeadlines: async () => ({ scanned: 0, due: 0, results: [] }),
+}))
 vi.mock('@/lib/playoffs/playoffSeriesSyncService', () => ({
   refreshPlayoffScheduleMetadataForChallenge: refreshPlayoffScheduleMetadataForChallengeMock,
 }))
