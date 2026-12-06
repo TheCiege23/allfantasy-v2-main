@@ -8,6 +8,7 @@ import { countSeatsHeldByPeople } from '@/lib/league/leagueSeats'
 import { claimPlaceholderRoster } from '@/lib/league-import/placeholderClaim'
 import { assertPaidJoinAllowed, linkDuesToRoster } from '@/lib/league-finance/joinGate'
 import { validateInviteCode, validateFantasyInviteCode } from '@/lib/league-invite'
+import { fantasyInviteLinksEnabled } from '@/lib/league-invite/InviteValidationResolver'
 import { attributeSignupToReferrer, grantRewardForSignup } from '@/lib/referral'
 import { joinByInviteCode } from '@/lib/creator-system'
 import { assessLeagueJoinRisk } from '@/lib/identity/DuplicateManagerRiskService'
@@ -110,6 +111,8 @@ function buildPreviewStatusReason(
       return input?.maxUses && input.maxUses > 0
         ? `This invite reached its ${input.maxUses}-use limit.`
         : 'This invite can no longer be used.'
+    case 'pending_review':
+      return 'The commissioner needs to review your request before you can join.'
     case 'invalid':
       return 'This invite is not valid.'
     case 'valid':
@@ -204,6 +207,13 @@ export async function createFantasyLeagueRoster(
     })
     if (existing) {
       return { ok: true as const, leagueId, alreadyMember: true as const, pendingReview: false as const }
+    }
+
+    if (options?.inviteLinkId) {
+      const inviteLeague = await tx.league.findUnique({ where: { id: leagueId }, select: { disableInviteLinks: true, settings: true } })
+      if (!inviteLeague || !fantasyInviteLinksEnabled(inviteLeague)) {
+        return { ok: false as const, error: 'Invite link is disabled' }
+      }
     }
 
     const careerGate = await evaluateCareerJoinGate(userId, leagueId, undefined, tx)
@@ -437,8 +447,13 @@ async function buildInvitePreviewFromLink(
   const expired = lifecycle === 'expired'
   const maxUsed = lifecycle === 'max_used'
 
+  if (lifecycle === 'revoked') {
+    return buildPreviewResult({ inviteType: link.type as InviteType, token: link.token, title: 'Invalid invite', status: 'invalid', inviteUrl })
+  }
+
   if (link.type === 'league' && link.targetId) {
-    const [league, existingRoster, humanRosterCount] = await Promise.all([
+    const viewerId = options?.userId
+    const [league, existingRoster, humanRosterCount, pendingReview] = await Promise.all([
       prisma.league.findUnique({
         where: { id: link.targetId },
         select: {
@@ -447,6 +462,8 @@ async function buildInvitePreviewFromLink(
           sport: true,
           leagueSize: true,
           avatarUrl: true,
+          disableInviteLinks: true,
+          settings: true,
         },
       }),
       options?.userId
@@ -462,9 +479,18 @@ async function buildInvitePreviewFromLink(
         : Promise.resolve(null),
       // Seats held by people, not rosters that exist (a native league has one per seat).
       countSeatsHeldByPeople(prisma, link.targetId),
+      viewerId ? prisma.integrityFlag.findFirst({
+        where: {
+          leagueId: link.targetId,
+          flagType: 'duplicate_manager',
+          status: { in: ['pending_review', 'verification_requested'] },
+          evidenceJson: { path: ['joiningUserId'], equals: viewerId },
+        },
+        select: { id: true },
+      }) : Promise.resolve(null),
     ])
 
-    if (!league) {
+    if (!league || (!existingRoster && !pendingReview && !fantasyInviteLinksEnabled(league))) {
       return buildPreviewResult({
         inviteType: 'league',
         token: link.token,
@@ -477,15 +503,12 @@ async function buildInvitePreviewFromLink(
     const memberCount = humanRosterCount
     const maxMembers = league.leagueSize ?? null
     const isFull = maxMembers != null && memberCount >= maxMembers
-    const status: InvitePreviewStatus = expired
-      ? 'expired'
-      : maxUsed
-        ? 'max_used'
-        : existingRoster
-          ? 'already_member'
-          : isFull
-            ? 'full'
-            : 'valid'
+    const status: InvitePreviewStatus = existingRoster ? 'already_member'
+      : pendingReview ? 'pending_review'
+      : expired ? 'expired'
+      : maxUsed ? 'max_used'
+      : isFull ? 'full'
+      : 'valid'
 
     return buildPreviewResult({
       inviteType: 'league',

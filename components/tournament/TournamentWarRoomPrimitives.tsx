@@ -138,8 +138,9 @@ export function WarRoomTabButton({
       type="button"
       onClick={onClick}
       data-testid={testId}
+      aria-pressed={active}
       className={cn(
-        'flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-semibold transition-all duration-200',
+        'flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-semibold transition-all duration-200',
         active
           ? 'bg-gradient-to-b from-cyan-500/25 to-cyan-500/10 text-cyan-50 shadow-[0_0_24px_-4px_rgba(34,211,238,0.35),inset_0_1px_0_rgba(255,255,255,0.12)] ring-1 ring-cyan-400/40'
           : 'text-white/50 hover:bg-white/[0.06] hover:text-white/90',

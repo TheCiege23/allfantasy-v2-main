@@ -30,14 +30,16 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 describe('Tournament commissioner tabs', () => {
-  it('render all twelve tabs in a row that wraps instead of scrolling sideways', () => {
+  it('shows league operations first and keeps the other tabs available in More tools', () => {
     render(<TournamentCommissionerDashboard tournamentId="t1" />)
     const row = screen.getByTestId('tournament-commissioner-tab-overview').parentElement as HTMLElement
-    expect(within(row).getAllByRole('button')).toHaveLength(12)
+    expect(within(row).getAllByRole('button')).toHaveLength(4)
     expect(row.className).toMatch(/\bflex-wrap\b/)
     expect(row.className).not.toMatch(/overflow-x-(auto|scroll)/)
-    for (const id of ['subscription', 'approvals', 'history']) {
-      expect(within(row).getByTestId(`tournament-commissioner-tab-${id}`)).toBeTruthy()
+    const more = screen.getByTestId('tournament-commissioner-more') as HTMLDetailsElement
+    expect(more.open).toBe(false)
+    for (const id of ['settings', 'subscription', 'approvals', 'history']) {
+      expect(within(more).getByTestId(`tournament-commissioner-tab-${id}`)).toBeTruthy()
     }
   })
 })

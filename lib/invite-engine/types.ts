@@ -43,6 +43,7 @@ export type InvitePreviewStatus =
   | 'already_member'
   | 'already_redeemed'
   | 'max_used'
+  | 'pending_review'
 
 export interface InviteShareTargetDto {
   channel: InviteShareChannel

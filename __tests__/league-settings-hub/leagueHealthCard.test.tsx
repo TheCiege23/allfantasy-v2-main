@@ -330,7 +330,7 @@ describe('trend, why and nudges (2026-12-02)', () => {
     expect(done.querySelector('[data-testid=hub-health-nudged]')).toBeTruthy()
   })
 
-  it('Nudge all sends every manager whose step is a nudge, in one request', async () => {
+  it('no "Nudge all": two managers to nudge each keep their own Nudge, and that is the only way to nudge (owner, 2026-12-05)', async () => {
     const extras = withExtras()
     routes['/health-summary'] = {
       ...extras,
@@ -338,11 +338,11 @@ describe('trend, why and nudges (2026-12-02)', () => {
     }
     routes['/weekly-checklist'] = checklist()
     render(<LeagueHealthCard leagueId="lg1" />)
-    const all = await screen.findByTestId('hub-health-nudge-all')
-    expect(all.textContent).toBe('Nudge all (2)')
-    fireEvent.click(all)
-    await waitFor(() => expect(posts).toEqual([{ url: '/api/commissioner/leagues/lg1/health-summary', rosterIds: ['r2', 'r4'] }]))
-    await waitFor(() => expect(screen.queryByTestId('hub-health-nudge-all')).toBeNull())
+    await waitFor(() => expect(screen.getAllByTestId('hub-health-nudge').length).toBe(2))
+    expect(screen.queryByTestId('hub-health-nudge-all')).toBeNull()
+    expect(screen.queryByText(/Nudge all/)).toBeNull()
+    fireEvent.click(screen.getAllByTestId('hub-health-nudge')[0])
+    await waitFor(() => expect(posts).toEqual([{ url: '/api/commissioner/leagues/lg1/health-summary', rosterIds: ['r2'] }]))
   })
 
   it('an imported league has no nudges: Message instead', async () => {

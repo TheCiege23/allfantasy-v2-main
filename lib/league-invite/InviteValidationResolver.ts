@@ -130,7 +130,10 @@ export async function validateInviteCode(
 
 const LEAGUE_VISIBILITY_KEY = "league_privacy_visibility"
 const LEAGUE_PASSWORD_HASH_KEY = "league_password_hash"
-const LEAGUE_ALLOW_INVITE_LINK_KEY = "league_allow_invite_link"
+export function fantasyInviteLinksEnabled(league: { disableInviteLinks?: boolean | null; settings?: unknown }) {
+  const settings = league.settings as Record<string, unknown> | null | undefined
+  return league.disableInviteLinks !== true && settings?.league_allow_invite_link !== false
+}
 const LEAGUE_INVITE_EXPIRES_AT_KEY = "inviteExpiresAt"
 const DEFAULT_LEAGUE_VISIBILITY = "private"
 
@@ -196,11 +199,7 @@ export async function validateFantasyInviteCode(
    * `League.disableInviteLinks` column; this check read only the privacy setting in `settings`. A commissioner who
    * switched invites off still had a working link. Either one now turns it off.
    */
-  const allowInviteLink =
-    league.disableInviteLinks !== true &&
-    (typeof settings[LEAGUE_ALLOW_INVITE_LINK_KEY] === "boolean"
-      ? Boolean(settings[LEAGUE_ALLOW_INVITE_LINK_KEY])
-      : true)
+  const allowInviteLink = fantasyInviteLinksEnabled(league)
   const passwordHash =
     typeof settings[LEAGUE_PASSWORD_HASH_KEY] === "string" && settings[LEAGUE_PASSWORD_HASH_KEY]
       ? String(settings[LEAGUE_PASSWORD_HASH_KEY])

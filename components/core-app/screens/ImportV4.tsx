@@ -76,6 +76,7 @@ import { readImportReview } from '@/lib/league-import/review/readImportReview'
 import type { ImportReview, ImportReviewOverrides } from '@/lib/league-import/review/types'
 import { ImportVerifyGate } from '@/components/core-app/import/ImportVerifyGate'
 import { BrandShield } from '@/components/brand/BrandShield'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 
 /**
  * Import & connect — the "landing, auth & import" handoff, wired to the real job.
@@ -735,19 +736,28 @@ const PROVIDER_INITIAL: Partial<Record<ImportProvider, string>> = {
  * Phase 4: what each platform's row on the first screen asks for, in two words. Everything not
  * named here asks for a league link (or its id), which is the row's fallback.
  */
-const PICK_ROW_HINT: Partial<Record<ImportProvider, string>> = {
-  sleeper: 'Username',
-  mfl: 'League link + API key',
+const PICK_ROW_HINT: Partial<Record<ImportProvider, [string, string]>> = {
+  sleeper: ['Username', 'Usuario'],
+  mfl: ['League link + API key', 'Enlace y clave API'],
 }
 
 /* Phase 4: the second screen's question, one per platform, with one line under it. */
-const FIELD_HEADLINE: Partial<Record<ImportProvider, { title: string; sub: string }>> = {
+const FIELD_HEADLINE_EN: Partial<Record<ImportProvider, { title: string; sub: string }>> = {
   sleeper: { title: 'Your Sleeper username', sub: 'We find every league on that account this season.' },
   espn: { title: 'Paste your ESPN league link', sub: 'Or just the league ID number.' },
   fantrax: { title: 'Paste your Fantrax league link', sub: 'Or just the league ID.' },
   mfl: { title: 'Paste your MFL league link', sub: 'Or just the league ID number.' },
   fleaflicker: { title: 'Paste your Fleaflicker league link', sub: 'Or just the league ID number.' },
   yahoo: { title: 'Bring in your Yahoo league', sub: 'Yahoo lists your leagues once you connect.' },
+}
+
+const FIELD_HEADLINE_ES: typeof FIELD_HEADLINE_EN = {
+  sleeper: { title: 'Tu usuario de Sleeper', sub: 'Buscaremos las ligas de esta temporada en esa cuenta.' },
+  espn: { title: 'Pega el enlace de tu liga de ESPN', sub: 'También puedes usar el número de liga.' },
+  fantrax: { title: 'Pega el enlace de tu liga de Fantrax', sub: 'También puedes usar el ID de la liga.' },
+  mfl: { title: 'Pega el enlace de tu liga de MFL', sub: 'También puedes usar el número de liga.' },
+  fleaflicker: { title: 'Pega el enlace de tu liga de Fleaflicker', sub: 'También puedes usar el número de liga.' },
+  yahoo: { title: 'Importa tu liga de Yahoo', sub: 'Conecta tu cuenta para ver tus ligas.' },
 }
 
 /**
@@ -928,6 +938,8 @@ export function ImportV4({
   viewerEmail,
   initialPairWith,
 }: ImportV4Props) {
+  const es = useOptionalLanguage().language === 'es'
+  const fieldHeadlines = es ? FIELD_HEADLINE_ES : FIELD_HEADLINE_EN
   const [provider, setProvider] = useState<ImportProvider>(defaultProvider ?? 'sleeper')
   /*
    * Phase 4 (simplify plan): the screen opens on ONE question, "Where do you play?", and the field
@@ -2242,11 +2254,11 @@ export function ImportV4({
       */}
       {usesConnectedAccount
         ? account.trim()
-          ? 'Import this league'
-          : 'Connect Yahoo'
+          ? (es ? 'Importar esta liga' : 'Import this league')
+          : (es ? 'Conectar Yahoo' : 'Connect Yahoo')
         : canDiscover
-          ? 'Find my leagues'
-          : 'Check my league'}
+          ? (es ? 'Buscar mis ligas' : 'Find my leagues')
+          : (es ? 'Comprobar mi liga' : 'Check my league')}
       <span className="af-im-submit-arrow" aria-hidden>
         &rarr;
       </span>
@@ -2280,7 +2292,7 @@ export function ImportV4({
             first screen's subline, instead of on every step.
           */}
           <Link href="/core" className="af-im-skip">
-            Skip for now
+            {es ? 'Omitir por ahora' : 'Skip for now'}
           </Link>
         </div>
       </div>
@@ -2307,10 +2319,10 @@ export function ImportV4({
       */}
       {onPickScreen ? (
         <header className="af-im-head af-im-ask">
-          <h1 className="af-im-title">Where do you play?</h1>
+          <h1 className="af-im-title">{es ? '¿Dónde juegas?' : 'Where do you play?'}</h1>
           <p className="af-im-sub">
-            We copy your league in, read-only. Nothing on your platform changes, and we never ask
-            for your password.
+            {es ? 'Importamos una copia de solo lectura. Tu liga original sigue igual y nunca te pediremos la contraseña.'
+              : 'We copy your league in, read-only. Nothing on your platform changes, and we never ask for your password.'}
           </p>
         </header>
       ) : null}
@@ -2657,8 +2669,10 @@ export function ImportV4({
                 {bulkRunning
                   ? `Importing league ${Math.min(bulkCounts.processed + 1, selectedLeagues.length)} of ${selectedLeagues.length}…`
                   : selectedLeagues.length === 0
-                    ? 'Pick at least one league'
-                    : `Import ${selectedLeagues.length} ${selectedLeagues.length === 1 ? 'league' : 'leagues'}`}
+                    ? (es ? 'Selecciona al menos una liga' : 'Pick at least one league')
+                    : es
+                      ? `Importar ${selectedLeagues.length} ${selectedLeagues.length === 1 ? 'liga' : 'ligas'}`
+                      : `Import ${selectedLeagues.length} ${selectedLeagues.length === 1 ? 'league' : 'leagues'}`}
               </button>
               {bulkDone ? (
                 <p className="af-im-bulk-summary" role="status">
@@ -2713,15 +2727,15 @@ export function ImportV4({
               before pressing the platform they already know they are on. Availability is still
               provider-ui-config's answer, so a switched-off platform greys itself.
             */}
-            <div className="af-im-providers af-im-pick" role="group" aria-label="Fantasy platform">
+            <div className="af-im-providers af-im-pick" role="group" aria-label={es ? 'Plataforma de fantasy' : 'Fantasy platform'}>
               {IMPORT_PROVIDER_UI_OPTIONS.map((opt) => {
                 const available = opt.available
                 const pasteWay = opt.provider === 'yahoo' && !available && yahooCopyPasteEnabled
                 const hint = available
-                  ? PICK_ROW_HINT[opt.provider] ?? 'League link'
+                  ? PICK_ROW_HINT[opt.provider]?.[es ? 1 : 0] ?? (es ? 'Enlace de la liga' : 'League link')
                   : pasteWay
-                    ? 'Copy-paste'
-                    : 'Coming soon'
+                    ? (es ? 'Copiar y pegar' : 'Copy-paste')
+                    : (es ? 'Próximamente' : 'Coming soon')
                 return (
                   <button
                     key={opt.provider}
@@ -2758,15 +2772,15 @@ export function ImportV4({
               })}
             </div>
             <p className="af-im-pick-fresh">
-              Starting fresh?{' '}
+              {es ? '¿Empiezas de cero?' : 'Starting fresh?'}{' '}
               <Link href="/create-league" data-testid="import-create-league">
-                Create a league
+                {es ? 'Crear liga' : 'Create a league'}
               </Link>
             </p>
           </>
         ) : formFolded ? (
           <p className="af-im-pick-fresh af-im-fold">
-            Not the right account?{' '}
+            {es ? '¿Es otra cuenta?' : 'Not the right account?'}{' '}
             <button
               type="button"
               className="af-im-fold-btn"
@@ -2778,7 +2792,7 @@ export function ImportV4({
                 setPlatformChosen(false)
               }}
             >
-              Look somewhere else
+              {es ? 'Elegir otra plataforma' : 'Look somewhere else'}
             </button>
           </p>
         ) : (
@@ -2792,7 +2806,7 @@ export function ImportV4({
               type="button"
               className="af-im-back"
               data-testid="import-back-to-platforms"
-              aria-label={`${providerLabel} — choose a different platform`}
+              aria-label={es ? `${providerLabel}: elige otra plataforma` : `${providerLabel} — choose a different platform`}
               onClick={() => {
                 setAccount('')
                 reset()
@@ -2804,8 +2818,8 @@ export function ImportV4({
               <span aria-hidden>&lsaquo;</span> {providerPillLabel(providerLabel)}
             </button>
             <div className="af-im-ask af-im-ask--field">
-              <h1 className="af-im-title">{FIELD_HEADLINE[provider]?.title ?? `Connect ${providerLabel}`}</h1>
-              {FIELD_HEADLINE[provider]?.sub ? <p className="af-im-sub">{FIELD_HEADLINE[provider]?.sub}</p> : null}
+              <h1 className="af-im-title">{fieldHeadlines[provider]?.title ?? (es ? `Conecta ${providerLabel}` : `Connect ${providerLabel}`)}</h1>
+              {fieldHeadlines[provider]?.sub ? <p className="af-im-sub">{fieldHeadlines[provider]?.sub}</p> : null}
             </div>
           </>
         )}
@@ -2946,7 +2960,7 @@ export function ImportV4({
             {field ? (
               <label className="af-im-field">
                 <span className="af-label">
-                  {field.label}
+                  {es ? (provider === 'sleeper' ? 'Usuario de Sleeper' : 'Enlace o ID de la liga') : field.label}
                 </span>
                 {/*
                   ⚠ THE ACTION SITS ON THE FIELD'S ROW, NOT UNDER IT. The submit
@@ -3092,7 +3106,7 @@ export function ImportV4({
               wide screen and sit between the platform and the field on a phone.)
             */}
             <details className="af-im-door" data-testid="import-where-door">
-              <summary>Where do I find it?</summary>
+              <summary>{es ? '¿Dónde lo encuentro?' : 'Where do I find it?'}</summary>
               {field ? <p className="af-im-door-lead">{provider === 'espn' && espnConnected === true
                 ? 'ESPN is connected, so paste a league ID — the leagueId= number in your league URL — and we will read it as you. Paste either. We never ask for your ESPN password.'
                 : field.help}</p> : null}

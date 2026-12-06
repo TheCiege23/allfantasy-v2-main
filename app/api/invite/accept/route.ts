@@ -32,6 +32,7 @@ export async function POST(req: NextRequest) {
       'Referral already claimed': 409,
       'You cannot redeem your own referral invite': 400,
       'Invalid or expired invite': 404,
+      'Invite link is disabled': 403,
       'Invalid code': 400,
     }
     return NextResponse.json({ error: result.error }, { status: statusByError[result.error] ?? 400 })

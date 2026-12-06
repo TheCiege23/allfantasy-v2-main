@@ -1260,7 +1260,6 @@ const ES: Record<string, string> = {
   'Reminders and next season': 'Recordatorios y próxima temporada',
   'Deadline reminders, lineup checks, public standings and rolling the league over.': 'Recordatorios de plazos, revisión de alineaciones, clasificación pública y pasar la liga a la próxima temporada.',
   'The weekly recap, disputes, and everything that changed in the league.': 'El resumen semanal, las disputas y todo lo que cambió en la liga.',
-  'Nudge all': 'Avisar a todos',
   'Nudging…': 'Avisando…',
   'Nudge': 'Avisar',
   'Warn': 'Advertir',

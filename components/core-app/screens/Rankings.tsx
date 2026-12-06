@@ -125,10 +125,17 @@ const SCOPES = [
   { key: 'class', label: 'Class', hint: 'Your weight class, rated every week' },
 ] as const
 
-function ScopeTabs({ data, leagueId }: { data: RankingsData; leagueId: string | null }) {
+const SCOPE_COPY_ES = {
+  global: ['Comunidad', 'Todos los managers en la clasificación'],
+  portfolio: ['Mi carrera', 'Tu rendimiento en todas tus ligas'],
+  league: ['Una liga', 'La clasificación de una sola liga'],
+  class: ['Clase', 'Tu nivel en las competiciones semanales'],
+} as const
+
+function ScopeTabs({ data, leagueId, es }: { data: RankingsData; leagueId: string | null; es: boolean }) {
   const keep = filterParams(data.filters)
   return (
-    <nav className="af-rk-scopes" aria-label="Ranking scope">
+    <nav className="af-rk-scopes" aria-label={es ? 'Vistas de clasificación' : 'Ranking scope'}>
       {SCOPES.map((s) => {
         const href = `/core/rankings${qs([
           ['scope', s.key === 'global' ? null : s.key],
@@ -138,8 +145,8 @@ function ScopeTabs({ data, leagueId }: { data: RankingsData; leagueId: string | 
         const current = data.scope === s.key
         return (
           <Link key={s.key} href={href} className="af-rk-scope-tab" aria-current={current ? 'page' : undefined}>
-            <b>{s.label}</b>
-            <small>{s.hint}</small>
+            <b>{es ? SCOPE_COPY_ES[s.key][0] : s.label}</b>
+            <small>{es ? SCOPE_COPY_ES[s.key][1] : s.hint}</small>
           </Link>
         )
       })}
@@ -1398,24 +1405,25 @@ function PanelTabs({
   )
 }
 
-function leagueTabs(data: RankingsData, leagueId: string | null) {
+function leagueTabs(data: RankingsData, leagueId: string | null, es: boolean) {
   const league = leagueId ? `&league=${encodeURIComponent(leagueId)}` : ''
   return [
-    { key: 'standings', label: 'Standings & power', href: `/core/rankings?scope=league${league}`, current: data.panel !== 'power' },
-    { key: 'power', label: 'Luck, odds & win window', href: `/core/rankings?scope=league&panel=power${league}`, current: data.panel === 'power' },
+    { key: 'standings', label: es ? 'Clasificación y nivel' : 'Standings & power', href: `/core/rankings?scope=league${league}`, current: data.panel !== 'power' },
+    { key: 'power', label: es ? 'Suerte y probabilidades' : 'Luck, odds & win window', href: `/core/rankings?scope=league&panel=power${league}`, current: data.panel === 'power' },
   ]
 }
 
-function portfolioTabs(data: RankingsData) {
+function portfolioTabs(data: RankingsData, es: boolean) {
   return [
-    { key: 'score', label: 'Score, XP & trends', href: '/core/rankings?scope=portfolio', current: data.panel !== 'legacy' },
-    { key: 'legacy', label: 'Career & legacy import', href: '/core/rankings?scope=portfolio&panel=legacy', current: data.panel === 'legacy' },
+    { key: 'score', label: es ? 'Puntaje, XP y tendencias' : 'Score, XP & trends', href: '/core/rankings?scope=portfolio', current: data.panel !== 'legacy' },
+    { key: 'legacy', label: es ? 'Carrera e historial' : 'Career & legacy import', href: '/core/rankings?scope=portfolio&panel=legacy', current: data.panel === 'legacy' },
   ]
 }
 
 /* ─────────────────────────────── the screen ─────────────────────────────── */
 
-export function Rankings({ data, leagueId = null }: { data: RankingsData; leagueId?: string | null }) {
+export function Rankings({ data, leagueId = null, language = 'en' }: { data: RankingsData; leagueId?: string | null; language?: string }) {
+  const es = language === 'es'
   const hidden: Array<[string, string]> = [
     ...(data.scope !== 'global' ? ([['scope', data.scope]] as Array<[string, string]>) : []),
     ...(data.global && data.global.board !== 'overall' ? ([['board', data.global.board]] as Array<[string, string]>) : []),
@@ -1435,7 +1443,7 @@ export function Rankings({ data, leagueId = null }: { data: RankingsData; league
         </span>
       ) : null}
       <Link className="af-rk-btn" href="/core/rankings?view=faq">
-        How ranking works
+        {es ? 'Cómo se calcula' : 'How ranking works'}
       </Link>
     </>
   )
@@ -1479,10 +1487,10 @@ export function Rankings({ data, leagueId = null }: { data: RankingsData; league
         showLevel={data.scope === 'global'}
       />
 
-      <ScopeTabs data={data} leagueId={leagueId} />
+      <ScopeTabs data={data} leagueId={leagueId} es={es} />
 
-      {data.scope === 'league' && data.signedIn ? <PanelTabs label="League view" tabs={leagueTabs(data, leagueId)} /> : null}
-      {data.scope === 'portfolio' && data.signedIn ? <PanelTabs label="Portfolio view" tabs={portfolioTabs(data)} /> : null}
+      {data.scope === 'league' && data.signedIn ? <PanelTabs label={es ? 'Vista de liga' : 'League view'} tabs={leagueTabs(data, leagueId, es)} /> : null}
+      {data.scope === 'portfolio' && data.signedIn ? <PanelTabs label={es ? 'Vista de carrera' : 'Portfolio view'} tabs={portfolioTabs(data, es)} /> : null}
 
       {data.scope !== 'league' && data.scope !== 'class' && data.panel == null ? (
         <RankingsFilterBar
@@ -1491,6 +1499,7 @@ export function Rankings({ data, leagueId = null }: { data: RankingsData; league
           hidden={hidden}
           resetHref={resetHref}
           label={data.filtersLabel}
+          language={language}
         />
       ) : null}
 

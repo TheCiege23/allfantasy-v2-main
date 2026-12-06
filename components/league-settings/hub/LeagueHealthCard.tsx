@@ -164,7 +164,6 @@ export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpen
   })
   const managers = (summary?.managers ?? []).slice(0, 6).map(live)
   const stepOf = (m: CommishManagerCard) => managerStep(m, { canReplace })
-  const nudgeable = managers.filter((m) => stepOf(m) === 'nudge' && m.nudge === 'available')
   const needCount = offseason || !summary?.managersRead ? 0 : managers.length
 
   const nudge = async (rosterIds: string[], key: string) => {
@@ -258,19 +257,10 @@ export function LeagueHealthCard({ leagueId, imported = false, onOpenTab, onOpen
                   ? t('1 manager needs you')
                   : `${needCount} ${t('managers need you')}`}
           </h3>
-          {!offseason && nudgeable.length >= 2 ? (
-            <button
-              type="button"
-              className="af-lsh-btn"
-              data-size="sm"
-              data-variant="ghost"
-              disabled={nudgeBusy !== null}
-              onClick={() => void nudge(nudgeable.map((m) => m.rosterId), 'all')}
-              data-testid="hub-health-nudge-all"
-            >
-              {nudgeBusy === 'all' ? t('Nudging…') : `${t('Nudge all')} (${nudgeable.length})`}
-            </button>
-          ) : null}
+          {/*
+            No "Nudge all" (owner's call, 2026-12-05): beside each manager's own step it was a second main button
+            on the card (simplify rule 2). Each manager keeps their own Nudge.
+          */}
         </div>
         {summary === undefined ? (
           <div className="af-lsh-skeleton" />

@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { useEffect, useMemo, useState } from 'react'
 import { LeagueClipOverlayHost } from '@/components/league/LeagueClipOverlayHost'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { SurvivorFirstEntryModal } from '@/components/survivor/SurvivorFirstEntryModal'
 import { useSurvivorUi } from '@/lib/survivor/SurvivorUiContext'
 import { TribeCard } from '@/app/survivor/components/TribeCard'
@@ -27,6 +28,7 @@ export default function SurvivorIslandHomePage() {
   const params = useParams()
   const leagueId = typeof params?.leagueId === 'string' ? params.leagueId : ''
   const ctx = useSurvivorUi()
+  const es = useOptionalLanguage().language === 'es'
   const base = `/survivor/${leagueId}`
   const tribes = ctx.season?.tribes ?? []
   const phase = ctx.leaguePhase
@@ -75,12 +77,15 @@ export default function SurvivorIslandHomePage() {
   const statusCard = buildSurvivorStatusCard({ season: ctx.season, canVote: ctx.canVote, canSubmitChallenge: ctx.canSubmitChallenge, base, now })
 
   const primaryAction = phase === 'pre_draft' || phase === 'drafting'
-    ? { href: `/league/${leagueId}/draft`, label: 'Open draft board' }
-    : council?.status === 'voting_open'
-      ? { href: `${base}/tribal`, label: ctx.canVote && !hero.voteClosed ? 'Cast your vote' : 'View council' }
-      : ch?.status === 'open' && !hero.challengeClosed
-        ? { href: `${base}/challenges`, label: 'Open challenge' }
-        : { href: `${base}/tribe`, label: 'View tribe standings' }
+    ? { href: `/league/${leagueId}/draft`, label: es ? 'Abrir tablero del draft' : 'Open draft board' }
+    : ctx.playerState === 'exile'
+      ? { href: `${base}/exile`, label: es ? 'Ir a la isla del exilio' : 'Go to Exile Island' }
+      : council?.status === 'voting_open'
+        ? { href: `${base}/tribal`, label: ctx.canVote && !hero.voteClosed
+          ? (es ? 'Emite tu voto' : 'Cast your vote') : (es ? 'Ver consejo' : 'View council') }
+        : ch?.status === 'open' && !hero.challengeClosed
+          ? { href: `${base}/challenges`, label: es ? 'Abrir desafío' : 'Open challenge' }
+          : { href: `${base}/tribe`, label: es ? 'Ver posiciones de la tribu' : 'View tribe standings' }
 
   /*
    * ⚠ NO SEASON YET MEANS "WAIT" OR "IT FAILED", NEVER "PRE-DRAFT". Until /api/survivor/season answers,
@@ -94,7 +99,7 @@ export default function SurvivorIslandHomePage() {
       <div className="min-h-screen px-3 py-4 md:px-6 md:py-6">
         <div className="survivor-panel rounded-xl px-4 py-6">
           <SurvivorStateCard state="island_error">
-            <button type="button" className="sv-btn sv-btn-primary" onClick={() => ctx.refetch()}>Try again</button>
+            <button type="button" className="sv-btn sv-btn-primary" onClick={() => ctx.refetch()}>{es ? 'Reintentar' : 'Try again'}</button>
           </SurvivorStateCard>
         </div>
       </div>
@@ -103,7 +108,7 @@ export default function SurvivorIslandHomePage() {
   if (!ctx.season) {
     return (
       <div className="min-h-screen px-3 py-4 md:px-6 md:py-6">
-        <div className="survivor-panel grid gap-3 rounded-xl px-4 py-5" role="status" aria-label="Loading the island" data-testid="survivor-island-loading">
+        <div className="survivor-panel grid gap-3 rounded-xl px-4 py-5" role="status" aria-label={es ? 'Cargando la isla' : 'Loading the island'} data-testid="survivor-island-loading">
           <SvkSkeleton height={22} width="55%" />
           <SvkSkeleton height={12} width="80%" />
           <SvkSkeleton height={12} width="65%" />
@@ -136,7 +141,7 @@ export default function SurvivorIslandHomePage() {
         headline={hero.title}
         description={hero.subtext}
         primaryAction={primaryAction}
-        secondaryAction={{ href: `/league/${leagueId}`, label: 'League dashboard' }}
+        secondaryAction={{ href: `/league/${leagueId}`, label: es ? 'Inicio de la liga' : 'League dashboard' }}
       />
       {/*
         The strip that sat here repeated the status card below — a "VULNERABLE" badge and "Private
@@ -146,7 +151,7 @@ export default function SurvivorIslandHomePage() {
       {ctx.isCommissioner ? (
         <div className="mt-3 flex justify-end text-[13px]"><Link href={`${base}/commissioner`} className="sv-link">Commissioner hub →</Link></div>
       ) : null}
-      {statusCard && phase !== 'pre_draft' && phase !== 'drafting' ? <SurvivorStatusCard card={statusCard} /> : null}
+      {statusCard && phase !== 'pre_draft' && phase !== 'drafting' ? <SurvivorStatusCard card={{ ...statusCard, actions: statusCard.actions.filter((action) => action.href !== primaryAction.href) }} /> : null}
 
       {/* Tribes or individual */}
       {!postMerge ? (

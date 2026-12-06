@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
 
   const session = await getServerSession(authOptions)
   const userId = session?.user?.id
-  const result = await validateFantasyInviteCode(code)
+  const result = await validateFantasyInviteCode(code, { userId })
   const eligiblePreview = result.valid || result.error === 'PASSWORD_REQUIRED'
   const leagueId = eligiblePreview ? result.preview?.leagueId : null
   const gate = userId && leagueId ? await evaluateCareerJoinGate(userId, leagueId) : null

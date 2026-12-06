@@ -6073,7 +6073,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
           rankingsView === 'faq' ? (
             <RankingsFaq data={rankings} />
           ) : (
-            <Rankings data={rankings} leagueId={selectedLeagueId} />
+            <Rankings data={rankings} leagueId={selectedLeagueId} language={language} />
           )
         ) : (
           <ScreenUnavailable

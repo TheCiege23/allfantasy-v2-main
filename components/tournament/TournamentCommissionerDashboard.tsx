@@ -210,6 +210,10 @@ export function TournamentCommissionerDashboard({
     [t],
   )
 
+  const mainTabs = tabs.slice(0, 4)
+  const toolTabs = tabs.slice(4)
+  const activeTool = toolTabs.find((tool) => tool.id === tab)
+
   const loadAccess = useCallback(async () => {
     try {
       const res = await fetch(`/api/tournament/${encodeURIComponent(tournamentId)}/access`, { cache: 'no-store' })
@@ -328,14 +332,7 @@ export function TournamentCommissionerDashboard({
                 >
                   {t('tournament.commissioner.publicHub')} <ExternalLink className="h-3.5 w-3.5 opacity-70" />
                 </Link>
-                <button
-                  type="button"
-                  onClick={() => setSettingsOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-400/30 bg-cyan-500/15 px-3 py-2 text-xs font-semibold text-cyan-50 shadow-[0_0_20px_-6px_rgba(34,211,238,0.45)] hover:bg-cyan-500/25"
-                  data-testid="tournament-open-settings-modal"
-                >
-                  {t('tournament.commissioner.leagueSettingsBtn')}
-                </button>
+
               </div>
             </div>
           </div>
@@ -351,10 +348,8 @@ export function TournamentCommissionerDashboard({
           </div>
         ) : null}
 
-        {/* Wraps rather than scrolls: as a sideways scroller it hid 3 of the 12 tabs at 1440, 8 at 820 and 10 on a
-            phone, with nothing showing more existed (tournament gaps audit, 2026-11-09). Two columns on a phone. */}
-        <div className="grid grid-cols-2 gap-1.5 px-2 py-3 [&>button]:text-left sm:flex sm:flex-wrap sm:px-3" data-testid="tournament-commissioner-tabs">
-          {tabs.map((tb) => (
+        <div className="grid grid-cols-2 gap-1.5 px-2 pt-3 [&>button]:text-left sm:flex sm:flex-wrap sm:px-3" data-testid="tournament-commissioner-tabs">
+          {mainTabs.map((tb) => (
             <WarRoomTabButton
               key={tb.id}
               active={tab === tb.id}
@@ -365,6 +360,31 @@ export function TournamentCommissionerDashboard({
             />
           ))}
         </div>
+        <details className="px-2 pb-3 sm:px-3" data-testid="tournament-commissioner-more">
+          <summary className="min-h-11 cursor-pointer content-center px-3 text-sm font-semibold text-white/90">
+            {t('league.nav.group.moreTools')}{activeTool ? ` · ${activeTool.label}` : ''}
+          </summary>
+          <div className="grid grid-cols-2 gap-1.5 [&>button]:text-left sm:flex sm:flex-wrap">
+            {toolTabs.map((tb) => (
+              <WarRoomTabButton
+                key={tb.id}
+                active={tab === tb.id}
+                onClick={() => setTab(tb.id)}
+                icon={tb.icon}
+                label={tb.label}
+                testId={`tournament-commissioner-tab-${tb.id}`}
+              />
+            ))}
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              className="min-h-11 rounded-xl px-3.5 text-xs font-semibold text-white/90 hover:bg-white/10"
+              data-testid="tournament-open-settings-modal"
+            >
+              {t('tournament.commissioner.leagueSettingsBtn')}
+            </button>
+          </div>
+        </details>
         </WarRoomHeroCard>
       </div>
 
