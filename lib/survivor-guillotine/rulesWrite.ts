@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { Prisma } from '@prisma/client'
+import type { SGCalendarEntry } from './operations'
 import type { SGConfig } from './types'
 import { applySGRosterExpansion } from './rosterExpansionService'
 
@@ -12,12 +13,13 @@ import { applySGRosterExpansion } from './rosterExpansionService'
  * league, so a new Survivor Guilly league can never commit as a plain redraft shell without rules.
  * Callers must have validated `config` with `buildSGSchedule` already.
  */
-export async function writeSGRulesInTransaction(tx: Prisma.TransactionClient, leagueId: string, config: SGConfig) {
+export async function writeSGRulesInTransaction(tx: Prisma.TransactionClient, leagueId: string, config: SGConfig, calendar?: Record<number, SGCalendarEntry>) {
   const currentLeague = await tx.league.findUniqueOrThrow({ where: { id: leagueId }, select: { settings: true } })
   const settings = currentLeague.settings && typeof currentLeague.settings === 'object' && !Array.isArray(currentLeague.settings)
     ? currentLeague.settings as Record<string, unknown> : {}
   const result = await tx.survivorGuillotineLeague.upsert({ where: { leagueId },
-    create: { id: randomUUID(), leagueId, config: config as unknown as Prisma.InputJsonValue },
+    create: { id: randomUUID(), leagueId, config: config as unknown as Prisma.InputJsonValue,
+      ...(calendar && { periodCalendar: calendar as unknown as Prisma.InputJsonValue }) },
     update: { config: config as unknown as Prisma.InputJsonValue, revision: { increment: 1 } },
     select: { leagueId: true, status: true, revision: true } })
   await tx.league.update({ where: { id: leagueId }, data: { leagueVariant: 'survivor_guillotine', waiverType: 'faab', waiverBudget: config.faabBudget,

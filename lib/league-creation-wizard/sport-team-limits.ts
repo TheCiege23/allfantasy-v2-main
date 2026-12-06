@@ -32,12 +32,12 @@ export const SURVIVOR_CREATE_CAST_SIZES = [12, 15, 16, 18, 20, 21, 22, 24] as co
  * Every cast size the season engine accepts: the creation sizes plus 17 and 19, which existing
  * leagues from the 16–20 era still carry. `POST /api/league/create` clamps to this list.
  */
-export const SURVIVOR_CAST_SIZE_OPTIONS = [12, 15, 16, 17, 18, 19, 20, 21, 22, 24] as const
+export const SURVIVOR_CAST_SIZE_OPTIONS = [12, 15, 16, 17, 18, 19, 20, 21, 22, 24, 25, 26, 27, 28, 30, 32] as const
 
 export const SURVIVOR_CAST_SIZE_MIN = 12
-export const SURVIVOR_CAST_SIZE_MAX = 24
+export const SURVIVOR_CAST_SIZE_MAX = 32
 
-/** A Survivor cast is split into this many tribes, never more. */
+/** Standard tribe choices for football and existing leagues. */
 export const SURVIVOR_TRIBE_COUNT_CHOICES = [2, 3, 4] as const
 
 /**
@@ -46,10 +46,18 @@ export const SURVIVOR_TRIBE_COUNT_CHOICES = [2, 3, 4] as const
  * any of the three. A legacy cast with no equal split (17, 19) keeps any split that leaves at least
  * three managers in the smallest tribe, so those leagues are not orphaned.
  */
-export function survivorTribeCountOptions(castSize: number): number[] {
-  const equal = SURVIVOR_TRIBE_COUNT_CHOICES.filter((t) => castSize % t === 0)
+export function survivorCreateCastSizes(sport: string): readonly number[] {
+  const base = SURVIVOR_CREATE_CAST_SIZES
+  if (sport === 'NBA') return [...base, 25, 26, 27, 28, 30]
+  if (sport === 'NHL' || sport === 'MLB') return [...base, 25, 26, 27, 28, 30, 32]
+  return base
+}
+
+export function survivorTribeCountOptions(castSize: number, sport?: string): number[] {
+  const choices = sport === 'NBA' || sport === 'NHL' || sport === 'MLB' ? [2, 3, 4, 5, 6] : SURVIVOR_TRIBE_COUNT_CHOICES
+  const equal = choices.filter((t) => castSize % t === 0 && castSize / t >= 3)
   if (equal.length > 0) return [...equal]
-  return SURVIVOR_TRIBE_COUNT_CHOICES.filter((t) => Math.floor(castSize / t) >= 3)
+  return castSize === 17 || castSize === 19 ? choices.filter((t) => Math.floor(castSize / t) >= 3) : []
 }
 
 /** Managers per tribe for an equal split; null when the cast does not split that way. */

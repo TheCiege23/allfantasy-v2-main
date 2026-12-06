@@ -1,9 +1,15 @@
+import { countEliminations, planEliminationCalendar, readEliminationOverrides } from '../season-week/eliminationCalendar'
 import type { SGConfig, SGMode, SGPeriod, SGSport } from './types'
 import { validateSGExtensions } from './seasonRules'
+import { isSurvivorPlanSport } from '../survivor/survivorPlanCalendar'
+
+export function sgMaximumTribes(sport: SGSport, planned: boolean): number {
+  return planned && (sport === 'NBA' || sport === 'NHL' || sport === 'MLB') ? 6 : 4
+}
 
 export const SG_MODE_LABELS: Record<SGMode, string> = {
   match_play: 'Match Play', tribe_champion: 'Tribe Champion', gauntlet: 'Gauntlet',
-  merged: 'Individual Guilly', final_three: 'Final Three', off: 'No elimination',
+  tribe_score: 'Tribe Scores', merged: 'Individual Guilly', final_three: 'Final Three', off: 'No elimination',
 }
 
 /** Reject unknown/malformed live inputs rather than storing unchecked client JSON as league rules. */
@@ -14,7 +20,7 @@ export function parseSGLiveConfig(value: unknown): SGConfig {
   if (!isSGSport(sport)) throw new Error('Choose a Survivor Guilly sport.')
   const base = defaultSGConfig(sport)
   for (const key of Object.keys(base)) if (!(key in input)) throw new Error(`Missing rule: ${key}.`)
-  const optional = ['rosterExpansion', 'rewardChallenges', 'gauntletIdolMode', 'championRotation', 'waiverDelayHours']
+  const optional = ['rosterExpansion', 'rewardChallenges', 'gauntletIdolMode', 'championRotation', 'waiverDelayHours', 'eliminationPlan']
   for (const key of Object.keys(input)) if (!(key in base) && !optional.includes(key)) throw new Error(`Unknown rule: ${key}.`)
   const integers = ['teamCount', 'tribeCount', 'championshipPeriod', 'gauntletPeriods', 'mergedChopPeriods', 'matchupBatchSize', 'faabBudget', 'nbaGameCap']
   for (const key of integers) if (!Number.isInteger(input[key]) || Number(input[key]) < 0) throw new Error(`Invalid ${key}.`)
@@ -94,7 +100,7 @@ export function buildSGSchedule(config: SGConfig): { periods: SGPeriod[]; errors
   if (!isSGSport(config.sport)) errors.push('Choose a Survivor Guilly sport.')
   if (config.nbaScoring === 'capped_games' && config.sport !== 'NBA') errors.push('Capped player-games scoring is for NBA leagues.')
   if (!Number.isInteger(config.teamCount) || config.teamCount < 4 || config.teamCount > 64) errors.push('Choose 4–64 starting teams.')
-  if (!Number.isInteger(config.tribeCount) || config.tribeCount < 2 || config.tribeCount > 4 || config.tribeCount > config.teamCount) errors.push('Choose 2–4 tribes with at least one team each.')
+  if (!Number.isInteger(config.tribeCount) || config.tribeCount < 2 || config.tribeCount > sgMaximumTribes(config.sport, Boolean(config.eliminationPlan)) || config.tribeCount > config.teamCount) errors.push('Choose a supported starting tribe count.')
   if (!Number.isInteger(config.championshipPeriod) || config.championshipPeriod < 2 || config.championshipPeriod > 60) errors.push('Choose a championship scoring period between 2 and 60.')
   if (config.sport === 'NFL' && config.championshipPeriod > 18) errors.push('NFL scoring periods must finish within the 18-week regular season.')
   if (config.sport === 'NCAAF' && config.championshipPeriod > 15) errors.push('College football scoring periods must finish within the 15-week season.')
@@ -107,12 +113,14 @@ export function buildSGSchedule(config: SGConfig): { periods: SGPeriod[]; errors
   for (const key of Object.keys(config.periodOverrides)) {
     const period = Number(key)
     const mode = config.periodOverrides[period]
-    if (!Number.isInteger(period) || period < 1 || period >= config.championshipPeriod || !Object.hasOwn(SG_MODE_LABELS, mode) || mode === 'final_three') errors.push(`Invalid schedule override at period ${key}.`)
+    if (!Number.isInteger(period) || period < 1 || period >= config.championshipPeriod || !Object.hasOwn(SG_MODE_LABELS, mode) || mode === 'tribe_score' || mode === 'final_three') errors.push(`Invalid schedule override at period ${key}.`)
   }
   for (const [kind, value] of [[config.immunityDeadline, config.customImmunityDeadline], [config.playerPowerDeadline, config.customPlayerPowerDeadline]]) {
     if (kind === 'custom' && (!value || !Number.isFinite(Date.parse(value)))) errors.push('Custom deadlines require a valid date and time.')
   }
   if (errors.length) return { periods: [], errors }
+
+  if (config.eliminationPlan !== undefined) return buildPlannedSGSchedule(config)
 
   const active = Array.from({ length: config.championshipPeriod - 1 }, (_, i) => i + 1)
     .filter(period => config.periodOverrides[period] !== 'off')
@@ -154,4 +162,47 @@ export function buildSGSchedule(config: SGConfig): { periods: SGPeriod[]; errors
     if (!faabReward && (row?.mode === 'off' || reward.period >= merge - 1)) errors.push('Power rewards must leave an active period before merge to use them.')
   }
   return { periods, errors: [...new Set(errors)] }
+}
+
+/** New schedule rules. Historical configurations keep their original Gauntlet and finale. */
+function buildPlannedSGSchedule(config: SGConfig): { periods: SGPeriod[]; errors: string[] } {
+  try {
+    const first = config.eliminationPlan?.firstPeriod
+    const last = config.championshipPeriod
+    if (typeof first !== 'number' || !Number.isInteger(first) || first < 1 || first > last) {
+      throw new Error('Choose a first scoring period on or before the championship period.')
+    }
+    if (config.teamCount % config.tribeCount !== 0 || config.teamCount / config.tribeCount < 3) throw new Error('Choose an equal split with at least three managers per tribe.')
+    if (config.gauntletPeriods || config.gauntletIdolAuction || config.shufflePeriods.length || Object.keys(config.periodOverrides).length) {
+      throw new Error('Use the elimination calendar controls for a last-manager-standing season.')
+    }
+    const overrides = readEliminationOverrides(config.eliminationPlan?.overrides, first, last)
+    const playable = last - first + 1
+    const required = config.teamCount - 1
+    // Give the closing ceremony one exit, or two when both are needed to fit the cast.
+    const preferred = Array.from({ length: required }, (_, i) => first - 1 + Math.ceil((i + 1) * playable / required))
+    const winnersWeek = overrides[last]
+    if (winnersWeek === 0) throw new Error('Schedule at least one elimination in the championship period.')
+    const fit = (closingCount: 1 | 2) => planEliminationCalendar({
+      first, last, startingManagers: config.teamCount, finalists: 1,
+      overrides: { ...overrides, [last]: closingCount }, preferred,
+    })
+    const weeks = winnersWeek === undefined ? fit(1) ?? fit(2) : fit(winnersWeek)
+    if (!weeks) throw new Error('The selected periods cannot reach one winner. Adjust the fixed chop counts or choose a longer calendar.')
+    const counts = countEliminations(weeks)
+    let remaining = config.teamCount
+    let merged = false
+    const mergeAt = Math.max(config.tribeCount * 2, config.mergedChopPeriods + 1)
+    const periods: SGPeriod[] = []
+    for (let period = first; period <= last; period++) {
+      const chops = counts[period] ?? 0
+      merged ||= remaining <= mergeAt || period === last
+      const mode = chops === 0 ? 'off' : merged ? 'merged' : 'tribe_score'
+      periods.push({ period, mode, chops, teamsEntering: remaining, teamsLeaving: remaining - chops, tribeImmunity: mode === 'tribe_score' })
+      remaining -= chops
+    }
+    return { periods, errors: [] }
+  } catch (error) {
+    return { periods: [], errors: [error instanceof Error ? error.message : 'Invalid elimination calendar.'] }
+  }
 }

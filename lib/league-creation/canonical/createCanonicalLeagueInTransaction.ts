@@ -577,7 +577,8 @@ export async function createCanonicalLeagueInTransaction(
       ? toUtc(setup.draftDate, setup.draftTime, String(setup.draftTimezone ?? body.timezone ?? 'America/New_York')) : undefined
     const exileSettings = normalizeSurvivorFoundationSettings({ ...mergedSettings, ...setup })
     const plan = buildSurvivorFullSeasonPlan({ exileEnabled: exileSettings.exileIslandEnabled, exileReturnWeek: typeof setup.exileReturnWeek === 'number' || typeof setup.survivorExileReturnWeek === 'number' ? exileSettings.exileReturnWeek : undefined, finalistCount: readSurvivorLateSeasonSettings({ ...mergedSettings, ...setup }).finalistCount, sport, season: seasonYear, castSize: managerCount, draftAt,
-      endWeek: typeof setup.survivorSeasonEndWeek === 'number' ? setup.survivorSeasonEndWeek : undefined })
+      eliminationOverrides: setup.survivorEliminationOverrides,
+        endWeek: typeof setup.survivorSeasonEndWeek === 'number' ? setup.survivorSeasonEndWeek : undefined })
     // Persist the same slots consumed by the draft, lineup, waivers, and readiness resolver. NFL
     // keeps its existing roster path; only the daily sports carry this per-sport slot record.
     if (sport === 'NBA' || sport === 'NHL' || sport === 'MLB') mergedSettings[sport.toLowerCase() + '_roster_config'] = { slots: {

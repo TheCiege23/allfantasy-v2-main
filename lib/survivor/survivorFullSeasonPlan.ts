@@ -1,6 +1,7 @@
 import { isSurvivorPlanSport, planRegularSeasonLastDay, planSeasonOpener, planWeekForInstant, planWeekWindow, type SurvivorPlanSport } from './survivorPlanCalendar'
+import { planEliminationCalendar, readEliminationOverrides, type EliminationOverrides } from '../season-week/eliminationCalendar'
 import { easternCalendarDay } from '@/lib/sports-data/easternGameDay'
-import { SURVIVOR_CAST_SIZE_MAX, SURVIVOR_CAST_SIZE_MIN } from '@/lib/league-creation-wizard/sport-team-limits'
+import { survivorCreateCastSizes, SURVIVOR_CAST_SIZE_MAX, SURVIVOR_CAST_SIZE_MIN } from '@/lib/league-creation-wizard/sport-team-limits'
 import { SURVIVOR_MAX_ELIMINATIONS_PER_WEEK, eliminationsInWeek, noEliminationWeeksFor, seasonTooShortMessage, spreadEliminationWeeks } from './survivorEliminationSchedule'
 
 export interface SurvivorFullSeasonPlan {
@@ -19,6 +20,7 @@ export interface SurvivorFullSeasonPlan {
   /** One entry per elimination, ascending. A week listed twice holds two councils (see survivorEliminationSchedule). */
   eliminationWeeks: number[]
   noEliminationWeeks: number[]
+  eliminationOverrides?: EliminationOverrides
   regularSeasonLastDay: string
 }
 
@@ -44,14 +46,14 @@ export function survivorScheduleMissingMessage(sport: SurvivorPlanSport, season:
 }
 
 export function buildSurvivorFullSeasonPlan(input: {
-  sport: string; season: number; castSize: number; draftAt?: Date; now?: Date; endWeek?: number; exileEnabled?: boolean; exileReturnWeek?: number; finalistCount?: 2 | 3
+  sport: string; season: number; castSize: number; draftAt?: Date; now?: Date; endWeek?: number; exileEnabled?: boolean; exileReturnWeek?: number; finalistCount?: 2 | 3; eliminationOverrides?: unknown
 }): SurvivorFullSeasonPlan {
   const sport = input.sport.toUpperCase()
-  if (!isSurvivorPlanSport(sport)) throw new Error('Full-season planning currently supports NFL, NBA, NHL and MLB.')
+  if (!isSurvivorPlanSport(sport)) throw new Error('Choose a sport with a supported Survivor season calendar.')
   const opener = planSeasonOpener(sport, input.season)
   const lastDay = planRegularSeasonLastDay(sport, input.season)
   if (!opener || !lastDay) throw new Error(survivorScheduleMissingMessage(sport, input.season))
-  if (!Number.isInteger(input.castSize) || input.castSize < SURVIVOR_CAST_SIZE_MIN || input.castSize > SURVIVOR_CAST_SIZE_MAX) throw new Error(`Survivor requires ${SURVIVOR_CAST_SIZE_MIN}–${SURVIVOR_CAST_SIZE_MAX} managers.`)
+  if (!Number.isInteger(input.castSize) || input.castSize < SURVIVOR_CAST_SIZE_MIN || input.castSize > (survivorCreateCastSizes(sport).at(-1) ?? SURVIVOR_CAST_SIZE_MAX)) throw new Error(`Survivor requires ${SURVIVOR_CAST_SIZE_MIN}–${SURVIVOR_CAST_SIZE_MAX} managers.`)
   const lastWeek = planWeekForInstant(sport, input.season, new Date(`${lastDay}T12:00:00Z`))!
   const endWeek = input.endWeek ?? lastWeek
   if (!Number.isInteger(endWeek) || endWeek < 1 || endWeek > lastWeek) throw new Error(`Choose an end week between 1 and ${lastWeek}.`)
@@ -66,14 +68,23 @@ export function buildSurvivorFullSeasonPlan(input: {
   const returnWeek = input.exileEnabled ? input.exileReturnWeek ?? defaultExileReturnWeek(startWeek, endWeek) : undefined
   if (returnWeek !== undefined && (!Number.isInteger(returnWeek) || returnWeek <= startWeek || returnWeek >= endWeek - 1)) throw new Error('Exile return week must follow the opening week and leave at least one elimination before the finale.')
   const finalistCount: 2 | 3 = input.finalistCount === 2 ? 2 : 3
-  const requiredEliminations = input.castSize - finalistCount + (returnWeek !== undefined ? 1 : 0)
-  // Space councils across the ENTIRE available season (opening and finale are reserved). One per
-  // period when the season is long enough; otherwise some periods hold two, never more.
-  const eliminationWeeks = spreadEliminationWeeks(startWeek, endWeek, requiredEliminations)
-  if (!eliminationWeeks) throw new Error(seasonTooShortMessage(input.castSize, requiredEliminations, startWeek, endWeek))
+  const eliminationOverrides = input.eliminationOverrides === undefined ? undefined
+    : readEliminationOverrides(input.eliminationOverrides, startWeek + 1, endWeek - 1)
+  const eliminationWeeks = fitSurvivorEliminations({ startWeek, endWeek, castSize: input.castSize, finalistCount, exileReturnWeek: returnWeek, eliminationOverrides })
   const noEliminationWeeks = noEliminationWeeksFor(startWeek, endWeek, eliminationWeeks)
   return { version: 1, sport, season: input.season, castSize: input.castSize, finalistCount, startWeek, endWeek,
-    openingWeek: startWeek, finaleWeek: endWeek, ...(returnWeek !== undefined ? { exileReturnWeek: returnWeek, exileReturnSlots: 1 as const } : {}), eliminationWeeks, noEliminationWeeks, regularSeasonLastDay: lastDay }
+    openingWeek: startWeek, finaleWeek: endWeek, ...(returnWeek !== undefined ? { exileReturnWeek: returnWeek, exileReturnSlots: 1 as const } : {}), eliminationWeeks, noEliminationWeeks, ...(eliminationOverrides && { eliminationOverrides }), regularSeasonLastDay: lastDay }
+}
+
+export function fitSurvivorEliminations(plan: Pick<SurvivorFullSeasonPlan, 'startWeek' | 'endWeek' | 'castSize' | 'finalistCount' | 'exileReturnWeek' | 'eliminationOverrides'>): number[] {
+  const { startWeek, endWeek, castSize, finalistCount, exileReturnWeek, eliminationOverrides } = plan
+  const required = castSize - finalistCount + Number(exileReturnWeek !== undefined)
+  const preferred = spreadEliminationWeeks(startWeek, endWeek, required)
+  if (!preferred) throw new Error(seasonTooShortMessage(castSize, required, startWeek, endWeek))
+  const weeks = planEliminationCalendar({ first: startWeek + 1, last: endWeek - 1, startingManagers: castSize,
+    finalists: finalistCount, returnPeriod: exileReturnWeek, overrides: eliminationOverrides, preferred })
+  if (!weeks) throw new Error(`This calendar cannot fit ${required} eliminations. Adjust the fixed weeks, Exile return or finale.`)
+  return weeks
 }
 
 /** Week 10 when it leaves room (after the opening week, at least one vote before the finale), else the midpoint. */
@@ -95,6 +106,12 @@ export function readSurvivorFullSeasonPlan(settings: unknown): SurvivorFullSeaso
     p.eliminationWeeks.some(week => !Number.isInteger(week) || week <= p.startWeek || week >= p.endWeek) ||
     !planWeekWindow(p.sport, p.season, p.endWeek)) return null
   if ((p.exileReturnSlots !== undefined || p.exileReturnWeek !== undefined) && (p.exileReturnSlots !== 1 || !Number.isInteger(p.exileReturnWeek) || p.exileReturnWeek! <= p.startWeek || p.exileReturnWeek! >= p.endWeek - 1)) return null
+  if (p.eliminationOverrides !== undefined) {
+    try {
+      const overrides = readEliminationOverrides(p.eliminationOverrides, p.startWeek + 1, p.endWeek - 1)
+      if (Object.entries(overrides).some(([week, count]) => eliminationsInWeek(p.eliminationWeeks, Number(week)) !== count)) return null
+    } catch { return null }
+  }
   const lastDay = planRegularSeasonLastDay(p.sport, p.season)
   const lastWeek = lastDay ? planWeekForInstant(p.sport, p.season, new Date(lastDay + 'T12:00:00Z')) : null
   const expectedRest = noEliminationWeeksFor(p.startWeek, p.endWeek, p.eliminationWeeks)

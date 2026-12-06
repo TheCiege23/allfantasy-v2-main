@@ -295,6 +295,10 @@ export function validateCreatePayload(
     return { ok: false, status: 400, error: message, errors: [{ path: 'draftType', message }] }
   }
 
+  if (isSurvivorFormat && !isSurvivorCreationDraftMode(rawDraftType)) {
+    const message = 'Survivor drafts use snake, auction, offline or auto.'
+    return { ok: false, status: 400, error: message, errors: [{ path: 'draftType', message }] }
+  }
   if (formatId === 'redraft' && rawDraftType === 'slow_draft') {
     return {
       ok: false,
@@ -433,7 +437,7 @@ export function validateCreatePayload(
 
   if (formatId === 'survivor') {
     const tribeCount = data.conceptSetup?.survivorTribeCount
-    if (tribeCount !== undefined && (typeof tribeCount !== 'number' || !getSurvivorTribeOptions(data.teamCount).includes(tribeCount))) {
+    if (tribeCount !== undefined && (typeof tribeCount !== 'number' || !getSurvivorTribeOptions(data.teamCount, sport).includes(tribeCount))) {
       return { ok: false, status: 400, error: 'Choose a valid number of Survivor tribes for this cast size',
         errors: [{ path: 'conceptSetup.survivorTribeCount', message: 'Choose a valid number of Survivor tribes for this cast size' }] }
     }
@@ -565,6 +569,7 @@ export function validateCreatePayload(
       if (draftAt && draftAt.getTime() <= Date.now()) throw new Error('Choose a future Survivor draft date and time.')
       const exileSettings = normalizeSurvivorFoundationSettings(schedule)
       buildSurvivorFullSeasonPlan({ exileEnabled: exileSettings.exileIslandEnabled, exileReturnWeek: typeof schedule.exileReturnWeek === 'number' || typeof schedule.survivorExileReturnWeek === 'number' ? exileSettings.exileReturnWeek : undefined, finalistCount: readSurvivorLateSeasonSettings(schedule).finalistCount, sport, season: resolveLeagueCreationSeason(sport), castSize: data.teamCount, draftAt,
+        eliminationOverrides: schedule.survivorEliminationOverrides,
         endWeek: typeof schedule.survivorSeasonEndWeek === 'number' ? schedule.survivorSeasonEndWeek : undefined })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Invalid Survivor season calendar'

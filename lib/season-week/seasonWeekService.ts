@@ -11,6 +11,11 @@ import type { PrismaClient } from '@prisma/client'
 import { prisma as defaultPrisma } from '@/lib/prisma'
 import { sharedRead } from '@/lib/af-projections/sharedReadCache'
 import { normalizeSeasonType } from '@/lib/scores/gameScoreProviders'
+import { readScoringScheduleWindow } from '@/lib/sports-data/riScheduleCache'
+import { easternCalendarDay } from '@/lib/sports-data/easternGameDay'
+import { normalizeGameStatus } from '@/lib/sports/gameStatus'
+import { RI_SCHEDULE_SLATE_SPORTS } from '@/lib/redraft/weekGames'
+import { ncaafWeekOneStart } from './ncaafWeekOneStart'
 import { mapSportWeekToLeagueWeek } from './leagueSeasonWeek'
 import {
   relabelDailySportWeeks,
@@ -84,6 +89,33 @@ export async function resolveSportWeek(
   const now = deps.now ?? new Date()
   const scheduleSport = toScheduleSportKey(sport)
 
+  // The finalizer already uses the complete provider cache for these sports. Use the same
+  // slate for period resolution when it is available, including Soccer's three competitions.
+  if (RI_SCHEDULE_SLATE_SPORTS.includes(scheduleSport) && db.sportsDataCache) {
+    await ensureDailySportSeasonStart(scheduleSport, seasonYear, { db: db as never, now })
+    const start = resolveDailySportSeasonStart(scheduleSport, seasonYear)
+    if (start) {
+      const schedule = await readScoringScheduleWindow(db as never, {
+        sport: scheduleSport,
+        season: seasonYear,
+        window: {
+          start: easternCalendarDay(new Date(now.getTime() - LOOKBACK_MS))!,
+          end: easternCalendarDay(new Date(now.getTime() + LOOKAHEAD_MS))!,
+        },
+      })
+      if (schedule) {
+        const rows = schedule.games.filter((game) => game.seasonType === 'regular' && !game.replacedBy &&
+          game.startTime && !['cancelled', 'postponed'].includes(normalizeGameStatus(game.status)))
+          .map((game) => ({
+            week: null, seasonType: game.seasonType, startTime: new Date(game.startTime!),
+            status: game.status, source: schedule.source, fetchedAt: null,
+          }))
+        return resolveSportWeekFromSchedule(relabelDailySportWeeks(rows, new Date(start), (kickoff) =>
+          dailySportWeekForInstant(scheduleSport, seasonYear, kickoff)), now)
+      }
+    }
+  }
+
   /**
    * A daily sport has no usable week in its feed, but it does have a calendar.
    * Anchored on the recorded regular-season opener, the week is arithmetic —
@@ -154,7 +186,10 @@ export async function resolveSportWeek(
   }
 
   const strict = requiresExplicitSeasonType(scheduleSport)
+  const ncaafOpener = scheduleSport === 'NCAAF' ? ncaafWeekOneStart(seasonYear) : null
   const regularOnly = rows.filter((row) => {
+    // College Week Zero can carry either week 0 or the provider's week 1 label.
+    if (scheduleSport === 'NCAAF' && (row.week === 0 || (ncaafOpener && row.startTime && row.startTime < ncaafOpener))) return false
     const type = normalizeSeasonType(row.seasonType)
     if (type === 'regular') return true
     return type == null && !strict

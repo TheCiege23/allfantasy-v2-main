@@ -21,6 +21,8 @@ import { carryOverImportedLeague, ImportedLeagueCarryoverError } from '@/lib/lea
 import { getLeagueDraftTemplatePayload } from '@/lib/league/league-draft-template-payload'
 import { computeStartupDraftCapacity, formatCountsTaxiAndDevy, startupTaxiSlotCount } from '@/lib/draft/draftSettingsPolicy'
 import { startupTaxiExtraRounds } from '@/lib/taxi/startupTaxiRounds'
+
+import { toUtc } from '@/lib/timezone'
 import { resolveSGCreateConfig, sgSetupHref } from '@/lib/survivor-guillotine/createFit'
 import { canCreateSurvivorInRelease, isSurvivorReleaseConcept, SURVIVOR_RESERVED_RELEASE_MESSAGE } from '@/lib/survivor/reservedRelease'
 import { writeSGRulesInTransaction } from '@/lib/survivor-guillotine/rulesWrite'
@@ -100,11 +102,15 @@ export async function executeCanonicalLeagueCreation(args: {
   // Survivor Guilly: the season rules are fitted and validated here, before anything is written, and
   // committed in the same transaction as the league below. A request that cannot be fitted is refused
   // whole rather than leaving a plain redraft league behind without its rules.
+  const setup = body.conceptSetup
+  const sgDraftAt = body.concept === 'survivor_guillotine' && typeof setup?.draftDate === 'string' && typeof setup.draftTime === 'string'
+    ? toUtc(setup.draftDate, setup.draftTime, String(setup.draftTimezone ?? body.timezone ?? 'America/New_York')) : undefined
   const sgCreate = resolveSGCreateConfig({
     concept: body.concept,
     sport: body.sport,
     teamCount: body.teamCount,
     conceptSetup: body.conceptSetup,
+    draftAt: sgDraftAt,
   })
   if (sgCreate.kind === 'invalid') {
     return { ok: false, status: 400, response: { success: false, error: sgCreate.message,
@@ -145,9 +151,11 @@ export async function executeCanonicalLeagueCreation(args: {
           })
         }
         if (sgCreate.kind === 'ok') {
-          await writeSGRulesInTransaction(tx as Prisma.TransactionClient, created.leagueId, sgCreate.config)
+          await writeSGRulesInTransaction(tx as Prisma.TransactionClient, created.leagueId, sgCreate.config, sgCreate.calendar)
           // Land on the season setup page: tribes, powers and the calendar are tuned there.
-          return { ...created, homepageUrl: sgSetupHref(created.leagueId), universeId: undefined, children: [] }
+          return { ...created, homepageUrl: sgCreate.config.eliminationPlan
+            ? '/survivor-guillotine/' + encodeURIComponent(created.leagueId) : sgSetupHref(created.leagueId),
+            universeId: undefined, children: [] }
         }
         return { ...created, universeId: undefined, children: [] }
       },
