@@ -1,6 +1,8 @@
 import { randomInt } from 'node:crypto'
 import 'server-only'
 
+import { readSurvivorDraftIdolPolicy, survivorDraftHolderTarget, type SurvivorDraftIdolPolicy } from './survivorDraftIdolPolicy'
+
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { withSurvivorSetupTransaction } from './survivorSetupTransaction'
 
@@ -23,6 +25,7 @@ import {
   SURVIVOR_WAIVER_IMMUNITY_POWER,
   chooseWaiverImmunityPlayers,
   computeSurvivorIdolPoolPlacement,
+  assignPooledDraftIdolHolders,
   type PoolIdolCandidate,
 } from './survivorIdolPoolPlacement'
 
@@ -34,7 +37,22 @@ export type SurvivorIdolPlacementOutcome =
   | { ok: true; placed: boolean; alreadyPlaced: boolean; count: number }
   | { ok: false; status: 422; code: string; error: string }
 
-type PoolEntryLike = { playerId?: unknown; name?: unknown; adp?: unknown; aiAdp?: unknown }
+type PoolEntryLike = {
+  playerId?: unknown; name?: unknown; adp?: unknown; aiAdp?: unknown; status?: unknown; injuryStatus?: unknown
+}
+
+function toIdolPoolCandidate(entry: PoolEntryLike): PoolIdolCandidate {
+  return {
+    playerId: String(entry.playerId),
+    playerName: typeof entry.name === 'string' ? entry.name : null,
+    adp: typeof entry.adp === 'number' ? entry.adp : typeof entry.aiAdp === 'number' ? entry.aiAdp : null,
+  }
+}
+
+function isUnavailableForDraftIdol(status: unknown): boolean {
+  if (typeof status !== 'string') return false
+  return /\b(?:retired|injured[\s_-]+(?:reserve|list)|(?:ir|ltir|il)(?:[\s_-]*\d+)?|(?:10|15|60)[\s_-]*day[\s_-]*(?:il|injured list))\b/i.test(status.trim())
+}
 
 /*
  * 🛑 READ THE CACHED POOL BEFORE BUILDING ONE. The draft room, autopick and lookahead keep the pool
@@ -59,13 +77,10 @@ async function loadPoolCandidates(leagueId: string, limit: number, excludeDrafte
   const entries: PoolEntryLike[] = cached ?? (await (await import('@/lib/draft-room/getResolvedDraftPoolForLeague'))
     .getResolvedDraftPoolForLeague(leagueId, { limit, excludeDraftedPlayerIds })).entries
   return entries
-    .filter(entry => entry.playerId && !excludeDraftedPlayerIds?.has(String(entry.playerId)))
+    .filter(entry => entry.playerId && !excludeDraftedPlayerIds?.has(String(entry.playerId))
+      && !isUnavailableForDraftIdol(entry.injuryStatus) && !isUnavailableForDraftIdol(entry.status))
     .slice(0, limit)
-    .map(entry => ({
-      playerId: String(entry.playerId),
-      playerName: typeof entry.name === 'string' ? entry.name : null,
-      adp: typeof entry.adp === 'number' ? entry.adp : typeof entry.aiAdp === 'number' ? entry.aiAdp : null,
-    }))
+    .map(toIdolPoolCandidate)
 }
 
 /*
@@ -215,7 +230,7 @@ export async function seedSurvivorIdols(
     return { ok: true, seeded: false, alreadySeeded: true, voteShieldCount: status.voteShieldCount, ownerCount: 0, seed: null }
   }
 
-  const league = await db.league.findUnique({ where: { id: leagueId }, select: { settings: true, survivorIdolCount: true, userId: true } })
+  const league = await db.league.findUnique({ where: { id: leagueId }, select: { settings: true, survivorIdolCount: true, userId: true, sport: true, leagueSize: true } })
   if (!league) return { ok: false, status: 422, code: 'league_missing', error: 'League not found.' }
   const settings = normalizeSurvivorFoundationSettings(league.settings as Record<string, unknown> | null)
   // One league rule for expiry, stamped on every idol and told to its holder.
@@ -227,7 +242,6 @@ export async function seedSurvivorIdols(
   // legacy power-pool path for leagues with a commissioner-saved pool or before migration.
   const draw = await lockSurvivorIdolDraw(leagueId, db)
   const typeById = new Map((draw?.types ?? []).map(type => [survivorIdolStoredPowerType(type), type]))
-  const idolCount = draw ? draw.types.length : league.survivorIdolCount ?? settings.idolCount
   const draft = await db.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER, select: { id: true, status: true, sessionKind: true } })
   if (!draft || draft.status !== 'completed' || draft.sessionKind === 'mock') {
     return { ok: false, status: 422, code: 'draft_not_ready', error: 'Finish the current native draft before idols can be assigned to real players.' }
@@ -250,27 +264,68 @@ export async function seedSurvivorIdols(
   const candidates = picks.filter(pick => pick.playerId && (!pick.assetType || pick.assetType === 'player') && ownerByRoster.has(pick.rosterId))
     .map(pick => ({ playerId: pick.playerId!, playerName: pick.playerName, rosterId: pick.rosterId, ownerUserId: ownerByRoster.get(pick.rosterId)! }))
 
-  // Idols hidden in the pool at draft lock: whoever drafted the player found one; the rest stay
-  // on the wire. Then two immunity idols go on undrafted players for the waiver wire.
-  const pooled = await db.survivorIdol.findMany({
+  // Resolve the draft-lock bindings against the completed draft and current player availability.
+  const readPooled = () => db.survivorIdol.findMany({
     where: { leagueId, rosterId: SURVIVOR_POOL_IDOL_ROSTER_ID },
     select: { id: true, playerId: true, powerType: true, powerLabel: true, powerDesc: true, auditLog: true },
   })
+  let pooled = await readPooled()
+  const draftedIds = new Set(candidates.map(candidate => candidate.playerId))
+  const lookupIds = [...new Set([...draftedIds, ...pooled.map(idol => idol.playerId)])]
+  const [playerStatuses, cachedPool] = await Promise.all([
+    db.sportsPlayer.findMany({
+      where: { sport: league.sport, expiresAt: { gte: new Date() }, status: { not: null },
+        OR: [{ id: { in: lookupIds } }, { externalId: { in: lookupIds } }, { sleeperId: { in: lookupIds } }] },
+      select: { id: true, externalId: true, sleeperId: true, status: true },
+    }),
+    readCachedPoolEntries(leagueId).catch(() => null),
+  ])
+  const unavailable = new Set<string>()
+  for (const player of cachedPool ?? []) {
+    if (isUnavailableForDraftIdol(player.status) || isUnavailableForDraftIdol(player.injuryStatus)) {
+      unavailable.add(String(player.playerId))
+    }
+  }
+  for (const player of playerStatuses.filter(player => isUnavailableForDraftIdol(player.status))) {
+    unavailable.add(player.id)
+    unavailable.add(player.externalId)
+    if (player.sleeperId) unavailable.add(player.sleeperId)
+  }
+  const eligibleCandidates = candidates.filter(pick => !unavailable.has(pick.playerId))
+  const policy = readSurvivorDraftIdolPolicy(league.settings)
+  const waiverPool = opts.waiverPool ?? cachedPool?.filter(entry =>
+    entry.playerId && !draftedIds.has(String(entry.playerId)) && !unavailable.has(String(entry.playerId)),
+  ).map(toIdolPoolCandidate)
+  const seed = opts.seed ?? randomInt(0, 2_147_483_647)
+  if (!pooled.length && !status.seeded && draw && league.leagueSize) {
+    // Recover a missed pre-draft pool placement with the same sealed draw and allocation policy.
+    const placement = await placeSurvivorIdolsInPool(leagueId, {
+      teamCount: ownerByRoster.size, rounds: Math.max(1, Math.ceil(candidates.length / ownerByRoster.size)),
+      poolCandidates: [...eligibleCandidates, ...(waiverPool ?? [])], seed, db,
+    })
+    if (placement.ok && placement.placed) pooled = await readPooled()
+  }
+
   if (pooled.length > 0 && !(status.seeded && opts.allowReseed)) {
-    return resolvePooledIdols(leagueId, { db, league, draftId: draft.id, pooled, candidates, tribeCount, expiryText, rowExpiry, seed: opts.seed ?? randomInt(0, 2_147_483_647), waiverPool: opts.waiverPool })
+    return resolvePooledIdols(leagueId, { db, league, draftId: draft.id, pooled, candidates: eligibleCandidates, draftedIds, unavailable, tribeCount, managerCount: ownerByRoster.size, policy, expiryText, rowExpiry, seed, waiverPool })
   }
   const config = await db.survivorLeagueConfig.findUnique({ where: { leagueId }, select: { idolPowerPool: true } })
   const powerPool = Array.isArray(config?.idolPowerPool) ? config.idolPowerPool.filter((power): power is string => typeof power === 'string') as SurvivorIdolPowerType[] : undefined
+  const holderTarget = survivorDraftHolderTarget(new Set(ownerByRoster.values()).size, policy.holderPercentage)
+  if (new Set(eligibleCandidates.map(pick => pick.ownerUserId)).size < holderTarget) {
+    return { ok: false, status: 422, code: 'eligible_holders_incomplete', error: 'Not enough managers drafted eligible players to award the configured draft idols.' }
+  }
+  const sealedPowers = draw?.types.map(survivorIdolStoredPowerType)
   const plan = computePlayerBoundIdolSeedPlan({
-    candidates, idolCount, powerPool,
-    ...(draw ? { powerTypes: draw.types.map(survivorIdolStoredPowerType) } : {}),
+    candidates: eligibleCandidates, idolCount: holderTarget, holderCount: holderTarget, powerPool,
+    ...(sealedPowers?.length ? { powerTypes: Array.from({ length: holderTarget }, (_, i) => sealedPowers[i % sealedPowers.length]) } : {}),
     seed: opts.seed ?? randomInt(0, 2_147_483_647),
   })
   if (!plan.ok) {
     return { ok: false, status: 422, code: plan.code, error: plan.error }
   }
 
-  const configId = await ensureConfigId(leagueId, tribeCount, idolCount, db)
+  const configId = await ensureConfigId(leagueId, tribeCount, holderTarget, db)
   const ownerIds = new Set<string>()
 
   const write = async (tx: Prisma.TransactionClient) => {
@@ -321,7 +376,7 @@ export async function seedSurvivorIdols(
         data: { leagueId, idolId: idol.id, eventType: 'assigned', toRosterId: a.rosterId, metadata: { source: 'phase2_seed', playerId: a.playerId, powerType: a.powerType } },
       })
       const player = await tx.sportsPlayer.findFirst({
-        where: { sport: 'NBA', OR: [{ id: a.playerId }, { externalId: a.playerId }, { sleeperId: a.playerId }] },
+        where: { sport: league.sport, OR: [{ id: a.playerId }, { externalId: a.playerId }, { sleeperId: a.playerId }] },
         select: { name: true, imageUrl: true },
       })
       await tx.leagueChatMessage.create({
@@ -394,41 +449,63 @@ async function resolvePooledIdols(
   leagueId: string,
   input: {
     db: Prisma.TransactionClient
-    league: { userId: string }
+    league: { userId: string; sport: string }
     draftId: string
     pooled: PooledIdolRow[]
     candidates: DraftedCandidate[]
+    draftedIds: ReadonlySet<string>
+    unavailable: ReadonlySet<string>
     tribeCount: number
+    managerCount: number
+    policy: SurvivorDraftIdolPolicy
     expiryText: string
     rowExpiry: { expiresAtMerge: boolean; expiresAtWeek: number | null; validUntilPhase: string }
     seed: number
     waiverPool?: PoolIdolCandidate[]
   },
 ): Promise<SurvivorIdolSeedOutcome> {
-  const { db, league, pooled, candidates } = input
-  const byPlayer = new Map(candidates.map(candidate => [candidate.playerId, candidate]))
+  const { db, league, pooled, candidates, draftedIds } = input
+  const assignments = assignPooledDraftIdolHolders({ idols: pooled, drafted: candidates,
+    managerCount: input.managerCount, policy: input.policy, seed: input.seed })
+  const carrying = new Set([...pooled.map(idol => idol.playerId), ...[...assignments.values()].map(pick => pick.playerId)])
+  const needsWaiverReplacement = (id: string) => draftedIds.has(id) || input.unavailable.has(id)
+  const overflow = pooled.filter(idol => !assignments.has(idol.id) && needsWaiverReplacement(idol.playerId))
+  const sparePlayers = chooseWaiverImmunityPlayers({
+    undrafted: (input.waiverPool ?? []).filter(player => !needsWaiverReplacement(player.playerId)), excludePlayerIds: carrying,
+    count: overflow.length, windowSize: SURVIVOR_WAIVER_POOL_LIMIT, seed: input.seed,
+  })
+  const replacements = new Map(overflow.map((idol, index) => [idol.id, sparePlayers[index]?.playerId]))
   const ownerIds = new Set<string>()
   const idsByOwner = new Map<string, string[]>()
   let drafted = 0
   let undrafted = 0
   for (const idol of pooled) {
-    const pick = byPlayer.get(idol.playerId)
+    const pick = assignments.get(idol.id)
     const previous = idol.auditLog && typeof idol.auditLog === 'object' && !Array.isArray(idol.auditLog) ? idol.auditLog as Record<string, unknown> : {}
     if (!pick) {
       undrafted += 1
-      await db.survivorIdol.update({ where: { id: idol.id }, data: { rosterId: SURVIVOR_WAIVER_IDOL_ROSTER_ID, auditLog: { ...previous, resolvedSource: 'undrafted', draftSessionId: input.draftId } } })
-      await db.survivorIdolLedgerEntry.create({ data: { leagueId, idolId: idol.id, eventType: 'waived', fromRosterId: SURVIVOR_POOL_IDOL_ROSTER_ID, toRosterId: null, metadata: { reason: 'undrafted', playerId: idol.playerId, powerType: idol.powerType } } })
+      const playerId = needsWaiverReplacement(idol.playerId) ? replacements.get(idol.id) : idol.playerId
+      if (playerId) carrying.add(playerId)
+      const reason = input.unavailable.has(idol.playerId) ? 'player_unavailable' : draftedIds.has(idol.playerId) ? 'draft_holder_cap' : 'undrafted'
+      await db.survivorIdol.update({ where: { id: idol.id }, data: { rosterId: SURVIVOR_WAIVER_IDOL_ROSTER_ID,
+        ...(playerId ? { playerId } : { status: 'expired', expiredAt: new Date() }),
+        auditLog: { ...previous, resolvedSource: reason, draftSessionId: input.draftId },
+      } })
+      await db.survivorIdolLedgerEntry.create({ data: { leagueId, idolId: idol.id,
+        eventType: playerId ? 'waived' : 'expired', fromRosterId: SURVIVOR_POOL_IDOL_ROSTER_ID,
+        toRosterId: SURVIVOR_WAIVER_IDOL_ROSTER_ID, metadata: { reason, playerId: playerId ?? idol.playerId, powerType: idol.powerType },
+      } })
       continue
     }
     drafted += 1
     ownerIds.add(pick.ownerUserId)
     await db.survivorIdol.update({
       where: { id: idol.id },
-      data: { rosterId: pick.rosterId, currentOwnerUserId: pick.ownerUserId, originalOwnerUserId: pick.ownerUserId, assignedAt: new Date(), auditLog: { ...previous, resolvedSource: 'drafted', draftSessionId: input.draftId } },
+      data: { rosterId: pick.rosterId, playerId: pick.playerId, currentOwnerUserId: pick.ownerUserId, originalOwnerUserId: pick.ownerUserId, assignedAt: new Date(), auditLog: { ...previous, resolvedSource: 'drafted', draftSessionId: input.draftId } },
     })
-    await db.survivorIdolLedgerEntry.create({ data: { leagueId, idolId: idol.id, eventType: 'assigned', fromRosterId: SURVIVOR_POOL_IDOL_ROSTER_ID, toRosterId: pick.rosterId, metadata: { source: 'draft_pool', playerId: idol.playerId, powerType: idol.powerType } } })
+    await db.survivorIdolLedgerEntry.create({ data: { leagueId, idolId: idol.id, eventType: 'assigned', fromRosterId: SURVIVOR_POOL_IDOL_ROSTER_ID, toRosterId: pick.rosterId, metadata: { source: 'draft_pool', playerId: pick.playerId, originalPlayerId: idol.playerId, powerType: idol.powerType } } })
     const player = await db.sportsPlayer.findFirst({
-      where: { sport: 'NBA', OR: [{ id: idol.playerId }, { externalId: idol.playerId }, { sleeperId: idol.playerId }] },
+      where: { sport: league.sport, OR: [{ id: pick.playerId }, { externalId: pick.playerId }, { sleeperId: pick.playerId }] },
       select: { name: true, imageUrl: true },
     })
     const label = idol.powerLabel ?? idol.powerType
@@ -443,7 +520,7 @@ async function resolvePooledIdols(
         isPrivate: true,
         visibleToUserId: pick.ownerUserId,
         messageSubtype: 'chimmy_private',
-        metadata: { chimmyPrivateReply: true, survivorIdolReveal: true, idolId: idol.id, playerId: idol.playerId, playerName: player?.name ?? pick.playerName ?? null, playerImageUrl: player?.imageUrl ?? null, idolTypeId: survivorIdolTypeIdForPower(idol.powerType), idolLabel: label, idolDescription: idol.powerDesc ?? null, expiryText: input.expiryText, foundInDraft: true },
+        metadata: { chimmyPrivateReply: true, survivorIdolReveal: true, idolId: idol.id, playerId: pick.playerId, playerName: player?.name ?? pick.playerName ?? null, playerImageUrl: player?.imageUrl ?? null, idolTypeId: survivorIdolTypeIdForPower(idol.powerType), idolLabel: label, idolDescription: idol.powerDesc ?? null, expiryText: input.expiryText, foundInDraft: true },
       },
     })
     idsByOwner.set(pick.ownerUserId, [...(idsByOwner.get(pick.ownerUserId) ?? []), idol.id])
@@ -455,11 +532,9 @@ async function resolvePooledIdols(
 
   // Two immunity idols on undrafted players, for the waiver wire. Never on a player already carrying one.
   let waiverImmunity = 0
-  const draftedIds = new Set(candidates.map(candidate => candidate.playerId))
-  const carrying = new Set(pooled.map(idol => idol.playerId))
   try {
     const undraftedPool = input.waiverPool ?? []
-    const chosen = chooseWaiverImmunityPlayers({ undrafted: undraftedPool.filter(candidate => !draftedIds.has(candidate.playerId)), excludePlayerIds: carrying, count: SURVIVOR_WAIVER_IMMUNITY_IDOLS, windowSize: 40, seed: input.seed })
+    const chosen = chooseWaiverImmunityPlayers({ undrafted: undraftedPool.filter(candidate => !needsWaiverReplacement(candidate.playerId)), excludePlayerIds: carrying, count: SURVIVOR_WAIVER_IMMUNITY_IDOLS, windowSize: 40, seed: input.seed })
     if (chosen.length) {
       const configId = await ensureConfigId(leagueId, input.tribeCount, pooled.length, db)
       const spec = SURVIVOR_IDOL_CATALOG[SURVIVOR_WAIVER_IMMUNITY_POWER]

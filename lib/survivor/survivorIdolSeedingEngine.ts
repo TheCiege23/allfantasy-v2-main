@@ -182,6 +182,7 @@ interface PlayerBoundIdolAssignment extends Omit<IdolSeedAssignment, 'powerType'
 export function computePlayerBoundIdolSeedPlan(input: {
   candidates: PlayerBoundIdolCandidate[]
   idolCount: number
+  holderCount?: number
   powerPool?: SurvivorIdolPowerType[]
   /**
    * The league's resolved idol types (survivor-theme draw), one idol each. When given it replaces
@@ -217,7 +218,7 @@ export function computePlayerBoundIdolSeedPlan(input: {
   const byOwner = new Map<string, PlayerBoundIdolCandidate[]>()
   for (const candidate of candidates) byOwner.set(candidate.ownerUserId, [...(byOwner.get(candidate.ownerUserId) ?? []), candidate])
   const owners = shuffled([...byOwner.keys()])
-  const firstWave = owners.slice(0, Math.min(idolCount, Math.ceil(owners.length / 3)))
+  const firstWave = owners.slice(0, Math.min(idolCount, input.holderCount ?? Math.ceil(owners.length / 3)))
   const selected: PlayerBoundIdolCandidate[] = firstWave.map(owner => shuffled(byOwner.get(owner)!)[0])
   const used = new Set(selected.map(candidate => candidate.playerId))
   // Keep the hidden holder set at one third of the cast even when the
