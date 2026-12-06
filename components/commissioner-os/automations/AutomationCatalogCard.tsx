@@ -21,7 +21,7 @@ import { severityLabelText } from '@/lib/commissioner-os/i18n/cardsCopy'
 interface AutomationCatalogCardProps {
   automation: AutomationCatalogEntry
   enabled: boolean
-  onToggle: (checked: boolean) => void
+  onToggle?: (checked: boolean) => void
   onViewHistory: () => void
 }
 
@@ -90,8 +90,8 @@ export function AutomationCatalogCard({ automation, enabled, onToggle, onViewHis
           </ul>
         )}
       </CardContent>
-      <CardFooter className="items-center justify-between gap-2">
-        <Switch checked={enabled} onCheckedChange={onToggle} aria-label={toggleAriaText(enabled, name, language)} />
+      <CardFooter className={onToggle ? 'items-center justify-between gap-2' : 'items-center justify-end'}>
+        {onToggle && <Switch checked={enabled} onCheckedChange={onToggle} aria-label={toggleAriaText(enabled, name, language)} />}
         <Button size="sm" variant="outline" onClick={onViewHistory}>
           {toolsText('View History', language)}
         </Button>

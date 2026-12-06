@@ -456,7 +456,7 @@
  * middle column (232px) and the "Viewing" switcher went; the grid is the rail and the page. Group titles stay for
  * screen readers, and a thin rule separates the groups.
  */
-.nl-pc-tabs{display:flex;align-items:stretch;flex:1 1 auto;min-width:0;align-self:stretch;margin:-10px 0;overflow-x:auto;scrollbar-width:none}
+.nl-pc-tabs{position:relative;display:flex;align-items:stretch;flex:1 1 auto;min-width:0;align-self:stretch;margin:-10px 0;overflow-x:auto;scrollbar-width:none}
 .nl-pc-tabs::-webkit-scrollbar{display:none}
 .nl-pc-tabs .nl-nav-group{display:flex;align-items:stretch;flex:none;gap:2px;margin:0}
 .nl-pc-tabs .nl-nav-group+.nl-nav-group{margin-left:8px;padding-left:8px;box-shadow:inset 1px 0 0 var(--line)}

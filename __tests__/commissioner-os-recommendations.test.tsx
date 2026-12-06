@@ -137,25 +137,12 @@ describe("commissioner-os — Recommendations Center view", () => {
 })
 
 describe("commissioner-os — Recommendations Center card actions scoped within a card", () => {
-  it("each recommendation's action button is reachable inside its own card", async () => {
+  it("shows suggested actions as guidance when the queue cannot perform them", async () => {
     const response = await demoRecommendationsClient.getQueue()
     render(<RecommendationsView recommendations={response.data!} dataMode="demo" />)
 
-    /*
-     * Cards are addressed by their accessible name, never by a class.
-     *
-     * PRE-EXISTING FAILURE, fixed in passing. The selector looked for `rounded-2xl`, which the
-     * shared `Card` stopped emitting at the Phase 23 component refresh (`d23d8b42e`) — it renders
-     * `card-premium` now. `closest()` returned null and the assertion had been red since.
-     *
-     * ⚠ A CLASS-NAME SELECTOR IS A TEST COUPLED TO STYLING, and swapping `rounded-2xl` for
-     * `card-premium` moved the coupling rather than removing it — `card-premium` is an
-     * `app/globals.css` class and can churn the same way. It goes red on a purely visual change
-     * and says nothing about the behaviour it guards — which is that each card's action button is
-     * scoped to its own card. `getByRole` also cannot hand back a null container: it throws where
-     * it fails, naming what it looked for, where the `as HTMLElement` cast hid the null.
-     */
     const card = screen.getByRole('group', { name: 'Manager engagement declining' })
-    expect(within(card).getByRole('button', { name: 'Send Check-In' })).toBeInTheDocument()
+    expect(within(card).getByText('Send Check-In')).toBeVisible()
+    expect(within(card).queryByRole('button', { name: 'Send Check-In' })).not.toBeInTheDocument()
   })
 })

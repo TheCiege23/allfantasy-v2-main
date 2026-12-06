@@ -2,6 +2,7 @@
 
 import { confirmLeaveFineTune } from '@/lib/league-settings-home/fineTuneUnsaved'
 import { LeagueFormatFaqLink } from '@/components/league/LeagueFormatFaqLink'
+import { defineMessages, messagesFor } from '@/lib/i18n/messages'
 
 import { isZombieLeagueLike } from '@/lib/zombie/isZombieLeagueLike'
 import { usesDynastyBackground } from '@/lib/league-media/dynastyBackground'
@@ -274,6 +275,15 @@ import {
   leagueAvatarSrc,
   readLeagueTimezone,
 } from './components/league-settings-modal-utils'
+
+const leagueShellNavMessages = defineMessages({
+  en: {
+    sections: "League sections",
+  },
+  es: {
+    sections: "Secciones de la liga",
+  },
+})
 
 export type SleeperMemberMap = Record<string, { display_name: string; avatar: string | null }>
 
@@ -3397,7 +3407,7 @@ export function LeagueHeader({
   } | null
   capRosterId?: string | null
 }) {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
   const [memberGearOpen, setMemberGearOpen] = useState(false)
   const [headerAvatarFailed, setHeaderAvatarFailed] = useState(false)
   const memberGearWrapRef = useRef<HTMLDivElement>(null)
@@ -3970,7 +3980,7 @@ export function LeagueHeader({
                   short bar in the league type's colour under the active one; the active group's own
                   tabs as a quieter row of pills beneath. Every tab id, testid, deep link and the
                   roster-issue badge survive unchanged. */}
-              <div className="af-lsk-tabs" role="tablist" aria-label="League navigation">
+              <div className="af-lsk-tabs" role="group" aria-label={messagesFor(leagueShellNavMessages, language).sections}>
                 {tabGroups.map((group) => {
                   const isActiveGroup = group.id === activeGroup?.id
                   return (

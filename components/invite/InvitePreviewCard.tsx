@@ -5,6 +5,7 @@ import Link from 'next/link'
 
 interface InvitePreviewCardProps {
   title: string
+  titleAs?: 'h1' | 'h2'
   description?: string | null
   targetName?: string | null
   sport?: string | null
@@ -31,6 +32,7 @@ function canAccept(status: string, expired?: boolean, isFull?: boolean) {
 
 export function InvitePreviewCard({
   title,
+  titleAs: Heading = 'h2',
   description,
   targetName,
   sport,
@@ -69,9 +71,9 @@ export function InvitePreviewCard({
         </span>
       </div>
 
-      <h2 className="mb-1 text-lg font-bold" style={{ color: 'var(--text)' }}>
+      <Heading className="mb-1 text-lg font-bold" style={{ color: 'var(--text)' }}>
         {title}
-      </h2>
+      </Heading>
 
       {targetName && (
         <p className="mb-1 text-sm" style={{ color: 'var(--muted)' }}>

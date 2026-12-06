@@ -143,7 +143,7 @@ describe('/login after a failed Google / Apple sign-in', () => {
 
   it('CONTROL: a plain /login shows no banner', async () => {
     render(<AuthV4 mode="signin" />)
-    await screen.findByText('Welcome back')
+    await screen.findByRole('heading', { name: 'Sign in', exact: true })
     expect(screen.queryByTestId('auth-redirect-error')).toBeNull()
   })
 

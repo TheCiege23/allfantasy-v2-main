@@ -619,6 +619,7 @@ if (discordClientId && discordClientSecret) {
     DiscordProvider({
       clientId: discordClientId,
       clientSecret: discordClientSecret,
+      issuer: "https://discord.com",
       // Default authorization scope is already "identify+email".
     })
   );

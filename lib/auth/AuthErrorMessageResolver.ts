@@ -49,18 +49,21 @@ export function resolveAuthRedirectError(code: string | null | undefined): strin
     : AUTH_REDIRECT_ERROR_MESSAGES.Default!
 }
 
-export function resolveLoginErrorMessage(error: string | null | undefined): string {
-  if (!error) return 'Unable to sign in. Please try again.'
+export function resolveLoginErrorMessage(error: string | null | undefined, language: 'en' | 'es' = 'en'): string {
+  const es = language === 'es'
+  if (!error) return es ? 'No pudimos iniciar sesión. Inténtalo de nuevo.' : 'Unable to sign in. Please try again.'
   if (error.includes('SLEEPER_LOOKUP_UNAVAILABLE')) {
-    return 'Sleeper sign-in is temporarily unavailable. Please try again in a moment.'
+    return es ? 'El acceso con Sleeper no está disponible por ahora. Inténtalo en unos minutos.' : 'Sleeper sign-in is temporarily unavailable. Please try again in a moment.'
   }
   // Only reachable with the right password (lib/auth.ts checks it after bcrypt), so saying so
   // discloses nothing.
-  if (error.includes('ACCOUNT_SUSPENDED')) return ACCOUNT_SUSPENDED_MESSAGE
+  if (error.includes('ACCOUNT_SUSPENDED')) {
+    return es ? 'Esta cuenta fue suspendida por infringir los términos de uso de AllFantasy. Si crees que es un error, escribe a support@allfantasy.ai.' : ACCOUNT_SUSPENDED_MESSAGE
+  }
   // NOTE: SLEEPER_ONLY_ACCOUNT and PASSWORD_NOT_SET intentionally return the
   // generic message below — revealing account existence or auth method is an
   // info-disclosure risk.  Users without a password can recover via reset.
-  return 'Invalid username, email, phone, or password.'
+  return es ? 'El usuario, el correo, el teléfono o la contraseña no son correctos.' : 'Invalid username, email, phone, or password.'
 }
 
 export function resolveSocialOAuthErrorMessage(

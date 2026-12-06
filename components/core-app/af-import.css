@@ -1026,53 +1026,6 @@
   color: var(--text);
 }
 
-.af-im-steps-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-bottom: 20px;
-}
-
-.af-im-steps {
-  display: flex;
-  gap: 6px;
-}
-
-.af-im-step {
-  flex: 1;
-  height: 3px;
-  border-radius: 999px;
-  background: var(--line2);
-  transition: background 0.2s ease;
-}
-.af-im-step[data-done='true'] {
-  background: var(--accent);
-}
-
-/*
- * The caption that makes the bar mean something. Two tiers on one line: the count
- * is the orienting fact and stays quiet, the step's NAME is what the person is
- * actually about to do and carries the accent — so a glance answers "where am I"
- * and "what is this" in that order.
- */
-.af-im-steps-cap {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin: 0;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-.af-im-steps-cap-num {
-  color: var(--faint);
-}
-.af-im-steps-cap-name {
-  color: var(--accent);
-}
-
 /* ── League selection (handoff 4d) ────────────────────────────────────── */
 
 /*
@@ -1484,7 +1437,6 @@
 
 @media (min-width: 1024px) {
   .af-im > .af-im-topbar,
-  .af-im > .af-im-steps-wrap,
   .af-im > .af-im-head,
   .af-im > .af-im-card--connect,
   .af-im > .af-im-card--leagues,

@@ -6162,6 +6162,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
         homeLoads ? (
           <CoreHomeCards
             loads={homeLoads}
+            language={language}
             tradeLeagues={tradeStripLeagues.filter((l) => homePlayed.some((p) => p.id === l.id))}
             viewerId={userId}
             now={now}

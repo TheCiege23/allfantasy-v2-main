@@ -17,7 +17,7 @@ import { ZombieSeasonOperations } from '@/components/zombie/ZombieSeasonOperatio
 import { ZombieBashingCard } from '@/components/zombie/ZombieBashingCard'
 import { ZombieWarRoomShortcuts } from '@/components/zombie/ZombieWarRoomShortcuts'
 
-const read = (p: string) => readFileSync(path.join(process.cwd(), p), 'utf8')
+const read = (p: string) => readFileSync(path.join(process.cwd(), p), 'utf8').replace(/\r\n/g, '\n')
 const failing = () => vi.fn(async () => new Response(JSON.stringify({ error: 'harness' }), { status: 503, headers: { 'Content-Type': 'application/json' } }))
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })

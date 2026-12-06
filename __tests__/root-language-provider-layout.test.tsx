@@ -289,7 +289,7 @@ describe("root language provider layout", () => {
   })
 
   it("keeps LanguageProviderClient outside all runtime providers inside AppProviders", () => {
-    const languageStart = appProvidersSource.indexOf("<LanguageProviderClient>")
+    const languageStart = appProvidersSource.indexOf("<LanguageProviderClient initialLanguage={initialLanguage}>")
     const sessionStart = appProvidersSource.indexOf("<SessionAppProvider")
     const themeStart = appProvidersSource.indexOf("<ThemeProvider>")
     const themeEnd = appProvidersSource.indexOf("</ThemeProvider>")
@@ -612,7 +612,8 @@ describe("root language provider layout", () => {
   })
 
   it("redirects /signin to the canonical login route", () => {
-    expect(signinPageSource).toContain('redirect("/login")')
+    expect(signinPageSource).toContain('query.append(key, item)')
+    expect(signinPageSource).toContain("redirect(query.size ? `/login?${query}` : '/login')")
   })
 
   it("keeps document tags confined to the root layout", () => {

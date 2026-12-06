@@ -7,6 +7,8 @@ import { defineMessages } from '@/lib/i18n/messages'
  */
 export const plansScreenMessages = defineMessages({
   en: {
+    tokenPackDisclosure: 'See token packs',
+    planQuestionsDisclosure: 'Plan questions',
     youreOn: (planName: string) => `You’re on ${planName}`,
     youreFree: 'You’re on the free plan',
     renews: (date: string) => `Renews ${date}`,
@@ -30,6 +32,8 @@ export const plansScreenMessages = defineMessages({
     spendColTokens: 'Tokens spent',
   },
   es: {
+    tokenPackDisclosure: 'Ver paquetes de tokens',
+    planQuestionsDisclosure: 'Preguntas sobre los planes',
     youreOn: (planName: string) => `Tienes ${planName}`,
     youreFree: 'Tienes el plan gratuito',
     renews: (date: string) => `Se renueva el ${date}`,

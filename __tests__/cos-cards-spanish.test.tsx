@@ -273,7 +273,8 @@ describe('Recommendations in Spanish', () => {
     expect(screen.getByText('2 mánagers no han estado activos recientemente. Contáctalos para recuperarlos antes de que abandonen la liga.')).toBeTruthy()
     expect(screen.getAllByText('Sam Rivera no ha enviado su alineación a tiempo dos semanas seguidas, tras una gran primera mitad.').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Confianza alta · Un contacto personal ya ha resuelto casos parecidos en esta liga').length).toBeGreaterThan(0)
-    expect(screen.getAllByRole('button', { name: 'Contactar' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Contactar').length).toBeGreaterThan(0)
+    expect(screen.queryByRole('button', { name: 'Contactar' })).not.toBeInTheDocument()
     expect(screen.getAllByText('Elevado').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Aplazada').length).toBeGreaterThan(0)
     expectNoEnglish(container)
@@ -337,7 +338,6 @@ describe('League Health in Spanish', () => {
       'Alineaciones a tiempo',
       '11 de 12 equipos pusieron su alineación a tiempo esta semana',
       '7 intercambios completados esta temporada, por encima del promedio de 5 de la liga en 3 temporadas',
-      'Puntuación de participación',
       'Riesgo de abandono',
       'Carga del comisionado',
       'Mánagers activos en la ventana',
@@ -345,7 +345,7 @@ describe('League Health in Spanish', () => {
       'Análisis de riesgos',
       'Sam Rivera (Blue Ridge Bandits) no ha enviado su alineación a tiempo dos semanas seguidas',
       '14 d',
-      'Recomendaciones',
+      'Qué necesita tu atención',
       'Participación de los mánagers',
       'Calidad de los datos',
       'Datos disponibles',
@@ -620,7 +620,6 @@ describe('English mode is unchanged', () => {
     for (const s of [
       'League Health Score',
       'What drives this score',
-      'Engagement score',
       'Retention risk',
       'Commissioner load',
       'Managers active in window',

@@ -1,6 +1,7 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect } from "react"
+import { useOptionalLanguage } from "@/components/i18n/LanguageProviderClient"
 import Link from "next/link"
 import { Search, Trophy, Users, ChevronRight, Loader2 } from "lucide-react"
 import { getLeagueFilterOptions } from "@/lib/league-discovery/LeagueFilterResolver"
@@ -16,7 +17,9 @@ const SCORING_LABELS: Record<string, string> = {
 }
 
 export default function LeagueDiscoveryClient() {
+  const es = useOptionalLanguage().language === "es"
   const paidBoundaryDisclosure = getFanCredBoundaryDisclosureShort()
+  const [search, setSearch] = useState("")
   const [query, setQuery] = useState("")
   const [sport, setSport] = useState("")
   const [leagueType, setLeagueType] = useState("")
@@ -28,67 +31,69 @@ export default function LeagueDiscoveryClient() {
   const [total, setTotal] = useState(0)
   const [totalPages, setTotalPages] = useState(0)
   const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
 
   const options = getLeagueFilterOptions()
 
-  const fetchLeagues = useCallback(async (p: number) => {
+  const activeFilters = [leagueType, entryFee, visibility, difficulty].filter(Boolean).length
+
+  useEffect(() => {
+    const controller = new AbortController()
     setLoading(true)
-    try {
-      const params = new URLSearchParams()
-      if (query.trim()) params.set("q", query.trim())
-      if (sport) params.set("sport", sport)
-      if (leagueType) params.set("leagueType", leagueType)
-      if (entryFee) params.set("entryFee", entryFee)
-      if (visibility) params.set("visibility", visibility)
-      if (difficulty) params.set("difficulty", difficulty)
-      params.set("page", String(p))
-      params.set("limit", "12")
-      const res = await fetch(`/api/bracket/discover?${params.toString()}`)
-      if (res.ok) {
-        const data = await res.json()
+    setFailed(false)
+    const params = new URLSearchParams({ page: String(page), limit: "12" })
+    if (query) params.set("q", query)
+    if (sport) params.set("sport", sport)
+    if (leagueType) params.set("leagueType", leagueType)
+    if (entryFee) params.set("entryFee", entryFee)
+    if (visibility) params.set("visibility", visibility)
+    if (difficulty) params.set("difficulty", difficulty)
+
+    fetch(`/api/bracket/discover?${params.toString()}`, { signal: controller.signal })
+      .then((response) => {
+        if (!response.ok) throw new Error("Could not load bracket pools")
+        return response.json()
+      })
+      .then((data) => {
+        if (controller.signal.aborted) return
         setLeagues(data.leagues ?? [])
         setTotal(data.total ?? 0)
         setTotalPages(data.totalPages ?? 1)
-      }
-    } catch {
-      setLeagues([])
-      setTotal(0)
-      setTotalPages(0)
-    } finally {
-      setLoading(false)
-    }
-  }, [query, sport, leagueType, entryFee, visibility, difficulty])
+      })
+      .catch(() => { if (!controller.signal.aborted) setFailed(true) })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false) })
+    return () => controller.abort()
+  }, [query, sport, leagueType, entryFee, visibility, difficulty, page, attempt])
 
-  useEffect(() => {
-    fetchLeagues(page)
-  }, [page, fetchLeagues])
-
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
+  const handleSearchSubmit = (event: React.FormEvent) => {
+    event.preventDefault()
     setPage(1)
-    fetchLeagues(1)
+    setQuery(search.trim())
+    setAttempt((value) => value + 1)
   }
 
   return (
     <div className="space-y-6">
       <form onSubmit={handleSearchSubmit} className="flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[200px]">
+        <div className="relative min-w-0 basis-[12rem] grow">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4" style={{ color: "var(--muted)" }} />
           <input
             type="search"
-            placeholder="Search by league or tournament name..."
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            aria-label={es ? "Buscar por nombre" : "Search by name"}
+            placeholder={es ? "Nombre de liga o torneo" : "League or tournament name"}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
             className="w-full rounded-xl border pl-10 pr-4 py-2.5 text-sm"
             style={{ borderColor: "var(--border)", background: "var(--panel)", color: "var(--text)" }}
           />
         </div>
         <button
           type="submit"
-          className="rounded-xl border px-4 py-2.5 text-sm font-medium"
+          className="min-h-11 rounded-xl border px-4 py-2.5 text-sm font-medium"
           style={{ borderColor: "var(--border)", color: "var(--text)" }}
         >
-          Search
+          {es ? "Buscar" : "Search"}
         </button>
       </form>
 
@@ -98,76 +103,88 @@ export default function LeagueDiscoveryClient() {
           onChange={(e) => { setSport(e.target.value); setPage(1) }}
           className="rounded-lg border px-3 py-2 text-sm"
           style={{ borderColor: "var(--border)", background: "var(--panel)", color: "var(--text)" }}
-          aria-label="Filter by sport"
+          aria-label={es ? "Filtrar por deporte" : "Filter by sport"}
         >
-          <option value="">All sports</option>
+          <option value="">{es ? "Todos los deportes" : "All sports"}</option>
           {options.sports.map((o) => (
             <option key={o.value} value={o.value}>{o.label}</option>
           ))}
         </select>
-        <select
-          value={leagueType}
-          onChange={(e) => { setLeagueType(e.target.value); setPage(1) }}
-          className="rounded-lg border px-3 py-2 text-sm"
-          style={{ borderColor: "var(--border)", background: "var(--panel)", color: "var(--text)" }}
-          aria-label="Filter by league type"
-        >
-          <option value="">All types</option>
-          {options.leagueTypes.map((o) => (
-            <option key={o.value} value={o.value}>{o.label}</option>
-          ))}
-        </select>
-        <select
-          value={entryFee}
-          onChange={(e) => { setEntryFee(e.target.value); setPage(1) }}
-          className="rounded-lg border px-3 py-2 text-sm"
-          style={{ borderColor: "var(--border)", background: "var(--panel)", color: "var(--text)" }}
-          aria-label="Filter by entry fee"
-        >
-          {options.entryFees.map((o) => (
-            <option key={o.value} value={o.value}>{o.label}</option>
-          ))}
-        </select>
-        <select
-          value={visibility}
-          onChange={(e) => { setVisibility(e.target.value); setPage(1) }}
-          className="rounded-lg border px-3 py-2 text-sm"
-          style={{ borderColor: "var(--border)", background: "var(--panel)", color: "var(--text)" }}
-          aria-label="Filter by visibility"
-        >
-          {options.visibilities.map((o) => (
-            <option key={o.value} value={o.value}>{o.label}</option>
-          ))}
-        </select>
-        <select
-          value={difficulty}
-          onChange={(e) => { setDifficulty(e.target.value); setPage(1) }}
-          className="rounded-lg border px-3 py-2 text-sm"
-          style={{ borderColor: "var(--border)", background: "var(--panel)", color: "var(--text)" }}
-          aria-label="Filter by difficulty"
-        >
-          {options.difficulties.map((o) => (
-            <option key={o.value} value={o.value}>{o.label}</option>
-          ))}
-        </select>
+        <details className="min-w-0 basis-full rounded-xl border px-3" style={{ borderColor: "var(--border)" }}>
+          <summary className="min-h-11 cursor-pointer content-center text-sm font-semibold">
+            {es ? "Más filtros" : "More filters"}{activeFilters ? ` (${activeFilters})` : ""}
+          </summary>
+          <div className="flex flex-wrap gap-3 pb-3">
+            <select
+              value={leagueType}
+              onChange={(e) => { setLeagueType(e.target.value); setPage(1) }}
+              className="min-h-11 max-w-full rounded-lg border px-3 py-2 text-sm"
+              style={{ borderColor: "var(--border)", background: "var(--panel)", color: "var(--text)" }}
+              aria-label={es ? "Filtrar por tipo de liga" : "Filter by league type"}
+            >
+              <option value="">{es ? "Todos los tipos" : "All types"}</option>
+              {options.leagueTypes.map((o) => (
+                <option key={o.value} value={o.value}>{o.label}</option>
+              ))}
+            </select>
+            <select
+              value={entryFee}
+              onChange={(e) => { setEntryFee(e.target.value); setPage(1) }}
+              className="min-h-11 max-w-full rounded-lg border px-3 py-2 text-sm"
+              style={{ borderColor: "var(--border)", background: "var(--panel)", color: "var(--text)" }}
+              aria-label={es ? "Filtrar por cuota de entrada" : "Filter by entry fee"}
+            >
+              {options.entryFees.map((o) => (
+                <option key={o.value} value={o.value}>{o.label}</option>
+              ))}
+            </select>
+            <select
+              value={visibility}
+              onChange={(e) => { setVisibility(e.target.value); setPage(1) }}
+              className="min-h-11 max-w-full rounded-lg border px-3 py-2 text-sm"
+              style={{ borderColor: "var(--border)", background: "var(--panel)", color: "var(--text)" }}
+              aria-label={es ? "Filtrar por visibilidad" : "Filter by visibility"}
+            >
+              {options.visibilities.map((o) => (
+                <option key={o.value} value={o.value}>{o.label}</option>
+              ))}
+            </select>
+            <select
+              value={difficulty}
+              onChange={(e) => { setDifficulty(e.target.value); setPage(1) }}
+              className="min-h-11 max-w-full rounded-lg border px-3 py-2 text-sm"
+              style={{ borderColor: "var(--border)", background: "var(--panel)", color: "var(--text)" }}
+              aria-label={es ? "Filtrar por dificultad" : "Filter by difficulty"}
+            >
+              {options.difficulties.map((o) => (
+                <option key={o.value} value={o.value}>{o.label}</option>
+              ))}
+            </select>
+          </div>
+        </details>
       </div>
 
       {loading ? (
-        <div className="flex items-center justify-center py-16">
-          <Loader2 className="h-8 w-8 animate-spin" style={{ color: "var(--muted)" }} />
+        <div className="flex items-center justify-center py-16" role="status" aria-label={es ? "Cargando grupos" : "Loading pools"}>
+          <Loader2 aria-hidden className="h-8 w-8 animate-spin" style={{ color: "var(--muted)" }} />
+        </div>
+      ) : failed ? (
+        <div className="rounded-xl border p-5 text-center" style={{ borderColor: "var(--border)" }}>
+          <p role="status">{es ? "No pudimos cargar los grupos." : "Couldn’t load the pools."}</p>
+          <button type="button" className="mt-3 min-h-11 rounded-lg border px-4 text-sm font-semibold" onClick={() => setAttempt((value) => value + 1)}>{es ? "Reintentar" : "Try again"}</button>
         </div>
       ) : leagues.length === 0 ? (
         <div className="rounded-2xl border p-12 text-center" style={{ borderColor: "var(--border)" }}>
           <Trophy className="h-12 w-12 mx-auto mb-3" style={{ color: "var(--muted)" }} />
-          <p className="font-medium" style={{ color: "var(--text)" }}>No pools found</p>
+          <p className="font-medium" style={{ color: "var(--text)" }}>{es ? "No encontramos grupos" : "No pools found"}</p>
           <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
-            Try changing filters or search terms.
+            {es ? "Cambia los filtros o el nombre que buscaste." : "Try changing your filters or search terms."}
           </p>
         </div>
       ) : (
         <>
           <p className="text-sm" style={{ color: "var(--muted)" }}>
-            {total} league{total !== 1 ? "s" : ""} found
+            {es ? `${total} ${total === 1 ? "liga encontrada" : "ligas encontradas"}` : `${total} ${total === 1 ? "league" : "leagues"} found`}
           </p>
           <ul className="grid gap-4 sm:grid-cols-2">
             {leagues.map((league) => {

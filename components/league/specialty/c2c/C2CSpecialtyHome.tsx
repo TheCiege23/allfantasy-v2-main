@@ -1,5 +1,7 @@
 'use client'
 
+import { useMessages } from '@/components/i18n/useMessages'
+import { defineMessages } from '@/lib/i18n/messages'
 import {
   SpecialtyCard,
   SpecialtyFeed,
@@ -41,6 +43,29 @@ const STANDINGS_COPY: Record<string, string> = {
   hybrid: 'Campus and pro are weighted into one championship score.',
 }
 
+const c2cHomeMessages = defineMessages({
+  en: {
+    setLineups: "Set both lineups",
+    viewLineups: "View lineups",
+    prepare: "Get both lineups ready.",
+    join: "Join a team to set your lineups.",
+    mergedDraft: "Merged draft board",
+    draft: "Draft board",
+    rules: "How C2C works",
+    rank: (rank: number) => `Season rank ${rank}`,
+  },
+  es: {
+    setLineups: "Ajustar ambas alineaciones",
+    viewLineups: "Ver alineaciones",
+    prepare: "Prepara tus dos alineaciones.",
+    join: "Únete a un equipo para preparar tus alineaciones.",
+    mergedDraft: "Draft combinado",
+    draft: "Ver el draft",
+    rules: "Cómo funciona C2C",
+    rank: (rank: number) => `Puesto ${rank} en la temporada`,
+  },
+})
+
 export function C2CSpecialtyHome({
   sport,
   standingsModel,
@@ -56,6 +81,7 @@ export function C2CSpecialtyHome({
   lineupHref: string
   draftHref: string
 }) {
+  const m = useMessages(c2cHomeMessages)
   const lg = home.league
   const my = home.my
   const season = my?.season ?? null
@@ -75,16 +101,14 @@ export function C2CSpecialtyHome({
         title={lg?.name || 'Campus to Canton'}
         headline={
           season
-            ? `Rank ${season.rank} · ${pts(season.combinedPoints)} points this season`
+            ? m.rank(season.rank)
             : my
-              ? 'Your two lineups score once the season starts.'
-              : 'Join a team to set your two lineups.'
+              ? m.prepare
+              : m.join
         }
-        blurb="One dynasty, two lineups. Your college lineup scores on Saturday, your pro lineup scores on Sunday, and together they’re your score. College players graduate onto your pro roster."
         actions={[
-          { label: 'Set both lineups', href: lineupHref, primary: true },
-          { label: mergedStartupDraft ? 'Merged draft board' : 'Draft board', href: draftHref },
-          { label: 'College rights', onClick: () => document.getElementById('c2c-rights')?.scrollIntoView({ behavior: 'smooth' }) },
+          { label: my ? m.setLineups : m.viewLineups, href: lineupHref, primary: true },
+          { label: mergedStartupDraft ? m.mergedDraft : m.draft, href: draftHref },
         ]}
         clock={
           <div className={spStyles.clock} data-testid="c2c-season-score">
@@ -193,7 +217,8 @@ export function C2CSpecialtyHome({
                 Graduates move from your campus roster to your pro roster. You keep the rights.
               </p>
             </SpecialtyCard>
-            <SpecialtyCard label="How C2C works">
+            <details className={`${spStyles.card} px-4 pb-2`}>
+              <summary className="min-h-11 cursor-pointer content-center text-sm font-semibold">{m.rules}</summary>
               <SpecialtyRules
                 rules={[
                   'Two rosters in one dynasty: campus (college) and pro.',
@@ -202,7 +227,7 @@ export function C2CSpecialtyHome({
                   'College players graduate to your pro roster when they turn pro.',
                 ]}
               />
-            </SpecialtyCard>
+            </details>
             <SpecialtyCard label="Latest">
               <SpecialtyFeed
                 empty="No graduations or promotions yet."

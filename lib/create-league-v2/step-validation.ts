@@ -60,6 +60,7 @@ const CODE_PLACEMENT: Array<[RegExp, CreateWizardStep, CreateWizardField | null]
   // a draft date that leaves too little season is fixed on Draft, a cast too big for today on Basics.
   [/^survivor_(season_too_short|draft_in_past)$/, 'draft', 'draftDate'],
   [/^survivor_cast_too_large$/, 'basics', 'teamCount'],
+  [/^survivor_unavailable$/, 'basics', 'leagueType'],
   [/^survivor_/, 'basics', 'survivor'],
   [/^te_premium_/, 'draft', 'tePremium'],
   [/^king_of_the_hill_draft$/, 'draft', 'draftType'],

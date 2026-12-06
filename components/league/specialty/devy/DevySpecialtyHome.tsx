@@ -1,6 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { useMessages } from '@/components/i18n/useMessages'
+import { defineMessages } from '@/lib/i18n/messages'
 import {
   SpecialtyCard,
   SpecialtyCountdown,
@@ -34,6 +36,31 @@ export type DevyHomeBlock = {
 
 type PromotionWindow = { timing: string; timingLabel: string; deadlineIso: string | null }
 
+const devyHomeMessages = defineMessages({
+  en: {
+    promotion: "Review promotion",
+    stash: "View devy stash",
+    join: "Join a team to build your devy stash.",
+    draft: "Rookie draft order",
+    deadline: "Promotion deadline",
+    opens: "Promotions open after the NFL draft",
+    rules: "Devy rules",
+    declared: (name: string) => `${name} has declared for the draft`,
+    slots: (filled: number, total: number) => `${filled} of ${total} devy slots filled`,
+  },
+  es: {
+    promotion: "Revisar ascenso",
+    stash: "Ver jugadores Devy",
+    join: "Únete a un equipo para guardar jugadores universitarios.",
+    draft: "Orden del draft de novatos",
+    deadline: "Fecha límite de ascenso",
+    opens: "Los ascensos abren después del draft de la NFL",
+    rules: "Reglas de Devy",
+    declared: (name: string) => `${name} se inscribió en el draft`,
+    slots: (filled: number, total: number) => `${filled} de ${total} plazas Devy ocupadas`,
+  },
+})
+
 export function DevySpecialtyHome({
   leagueId,
   sport,
@@ -49,6 +76,7 @@ export function DevySpecialtyHome({
   onOpenPromotion: (item: DevyStashItem) => void
   draftHref: string
 }) {
+  const m = useMessages(devyHomeMessages)
   const [win, setWin] = useState<PromotionWindow | null>(null)
   useEffect(() => {
     let alive = true
@@ -74,10 +102,10 @@ export function DevySpecialtyHome({
   const anyEligible = stash.some((s) => s.promotionEligible)
 
   const headline = declared
-    ? `${declared.name} has declared for the draft`
+    ? m.declared(declared.name)
     : my
-      ? `${stash.length} of ${config.devySlotCount} devy slots filled`
-      : 'Join a team to build your devy stash.'
+      ? m.slots(stash.length, config.devySlotCount)
+      : m.join
 
   return (
     <>
@@ -91,21 +119,20 @@ export function DevySpecialtyHome({
         )}
         title={lg?.name || 'Devy Dynasty'}
         headline={headline}
-        blurb="Draft college players years before they turn pro. Stash them in devy slots, then promote them to your roster after the NFL draft."
         actions={[
-          { label: 'My devy board', onClick: () => document.getElementById('devy-stash')?.scrollIntoView({ behavior: 'smooth' }), primary: true },
-          { label: 'Promotion day', onClick: declared ? () => onOpenPromotion(declared) : undefined, disabled: !declared, testId: 'devy-open-promotion' },
-          { label: 'Rookie draft order', href: draftHref },
+          ...(declared ? [{ label: m.promotion, onClick: () => onOpenPromotion(declared), primary: true, testId: 'devy-open-promotion' }] : []),
+          ...(my ? [{ label: m.stash, href: '#devy-stash', primary: !declared }] : []),
+          { label: m.draft, href: draftHref, primary: !my },
         ]}
-        clock={
+        clock={declared ? (
           <SpecialtyCountdown
-            label="Promotion deadline"
+            label={m.deadline}
             target={win?.deadlineIso ?? null}
             // No deadline set: say when promotions happen, not 'Open' (it read 'Open' mid-season and in an empty league).
             fallback={anyEligible ? 'Now' : 'After the draft'}
             caption={anyEligible ? (win?.timingLabel ?? 'Promote before the rookie draft') : 'Promotions open after the NFL draft'}
           />
-        }
+        ) : null}
       />
       <SpecialtyGrid
         main={
@@ -214,7 +241,8 @@ export function DevySpecialtyHome({
                 </ul>
               )}
             </SpecialtyCard>
-            <SpecialtyCard label="Devy rules">
+            <details className={`${spStyles.card} px-4 pb-2`}>
+              <summary className="min-h-11 cursor-pointer content-center text-sm font-semibold">{m.rules}</summary>
               <SpecialtyRules
                 rules={[
                   `Draft college players into ${config.devySlotCount} devy slots. They don’t count against your roster.`,
@@ -223,7 +251,7 @@ export function DevySpecialtyHome({
                   `Rookie drafts (${config.rookieDraftRounds} rounds) skip players already held as devy picks.`,
                 ]}
               />
-            </SpecialtyCard>
+            </details>
             <SpecialtyCard label="Latest">
               <SpecialtyFeed
                 empty="No devy moves yet."

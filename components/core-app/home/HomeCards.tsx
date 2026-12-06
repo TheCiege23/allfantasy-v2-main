@@ -1,3 +1,4 @@
+import { defineMessages, messagesFor } from '@/lib/i18n/messages'
 import CoreTradeRefresh from '@/components/core-app/CoreTradeRefresh'
 import { Suspense, type ComponentProps, type ReactNode } from 'react'
 import CoreCardBoundary from '@/components/core-app/CoreCardBoundary'
@@ -46,6 +47,15 @@ import type { CommissionerOverviewData } from '@/lib/core-app/commissionerOvervi
 import { HomeFormatGuide } from '@/components/core-app/home/HomeFormatGuide'
 import { HomePlatformCalendar, type CalendarDisplayRow } from '@/components/core-app/home/HomePlatformCalendar'
 import type { FormatCount } from '@/lib/core-app/homeFormats'
+
+const homeCalendarMessages = defineMessages({
+  en: {
+    disclosure: "League calendars and formats",
+  },
+  es: {
+    disclosure: "Calendarios y formatos de liga",
+  },
+})
 
 /**
  * The /core home, one streamed card at a time.
@@ -565,6 +575,7 @@ function ScopeNote({ scope }: { scope: HomeScopeInfo }) {
 export function CoreHomeCards({
   loads,
   now,
+  language = 'en',
   resetKey,
   planName,
   commissionerCount,
@@ -582,6 +593,7 @@ export function CoreHomeCards({
 }: {
   loads: HomeLoads
   now: Date
+  language?: string
   /** The URL key the screen's error boundary uses — a card's failure clears on navigation too. */
   resetKey: string
   planName: string | null

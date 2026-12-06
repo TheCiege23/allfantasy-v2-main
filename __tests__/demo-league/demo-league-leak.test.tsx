@@ -186,6 +186,10 @@ vi.mock('@/lib/core-app/playerFinder', () => ({
   searchPlayers: vi.fn(async () => [{ externalId: 'x1', sleeperId: 'p1', name: 'Josh Allen', position: 'QB', team: 'BUF', imageUrl: null, number: 17, rosteredIn: null, platforms: [], sport: 'NFL' }]),
 }))
 
+vi.mock('next/headers', () => ({
+  cookies: async () => ({ get: () => undefined }),
+}))
+
 vi.mock('next/link', () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => React.createElement('a', { href, ...rest }, children),
 }))

@@ -107,6 +107,22 @@ async function submitCreate(page: Page) {
   await page.getByTestId('g30-create-league-submit').click()
 }
 
+test('Next brings a phone user back to the missing league name', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await stubEntitlements(page, false)
+  await openCreate(page)
+  await page.getByTestId('g30-step-basics').click()
+  await page.getByTestId('g30-league-type-redraft').click()
+  await page.getByTestId('g30-step-draft').click()
+  await page.getByTestId('g30-next').click()
+
+  const name = page.getByTestId('g30-league-name')
+  await expect(name).toBeFocused()
+  await expect(name).toBeInViewport()
+  await expect(name).toHaveAttribute('aria-invalid', 'true')
+  await expect(page.getByTestId('g30-step-notice')).toHaveText('Give your league a name.')
+})
+
 test('creates NFL redraft with universal team counts 2 and 32', async ({ page }) => {
   await stubEntitlements(page, false)
   await installCreateLeagueFetchStub(page)

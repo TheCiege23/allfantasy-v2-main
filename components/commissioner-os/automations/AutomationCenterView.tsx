@@ -24,21 +24,13 @@ interface AutomationCenterViewProps {
 
 const HEALTH_RANK: Record<SeverityTier, number> = { critical: 0, elevated: 1, standard: 2, advisory: 3, positive: 4 }
 
-/**
- * Automation Center owns the catalog, status, schedules, execution
- * history/details, and health indicators. Enable/disable is a real,
- * locally-interactive toggle (unlike Workspace's rendered-but-unwired
- * next-action button) — Demo Mode is meant to look and behave
- * convincingly for screenshots/demos, and `PreviewDataBanner` already
- * carries the "not connected to live data" disclosure, so the toggle
- * doesn't need its own redundant caveat. It mutates local state only;
- * no Decision OS backend exists to persist it yet.
- */
 export function AutomationCenterView({ catalog, historyByAutomationId, dataMode, errorMessage }: AutomationCenterViewProps) {
   const [enabledMap, setEnabledMap] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(catalog.map((automation) => [automation.id, automation.status === 'enabled']))
   )
   const [historyAutomationId, setHistoryAutomationId] = useState<string | null>(null)
+  const [showRunHealth, setShowRunHealth] = useState(false)
+  const canPreviewChanges = dataMode !== 'live'
   const { language } = useOptionalLanguage()
   const t = (english: string) => toolsText(english, language)
 
@@ -64,13 +56,30 @@ export function AutomationCenterView({ catalog, historyByAutomationId, dataMode,
     <div>
       <PreviewDataBanner mode={dataMode} />
 
-      {/*
-        * Two charts, two different questions, and the second is the one this platform actually failed.
-        * Outcomes answer "is it succeeding when it runs"; staleness answers "is it running at all".
-        * `waivers.processLeague` scores perfectly on the first and had been silent for eleven weeks.
-        */}
+      {errorMessage ? (
+        <ErrorState message={t(errorMessage)} />
+      ) : catalog.length === 0 ? (
+        <EmptyState icon={Zap} title={t('No automations yet.')} description={t('Automations you create will appear here.')} />
+      ) : (
+        <div className="space-y-3">
+          {sortedCatalog.map((automation) => (
+            <AutomationCatalogCard
+              key={automation.id}
+              automation={automation}
+              enabled={canPreviewChanges ? (enabledMap[automation.id] ?? automation.status === 'enabled') : automation.status === 'enabled'}
+              onToggle={canPreviewChanges ? (checked) => setEnabledMap((prev) => ({ ...prev, [automation.id]: checked })) : undefined}
+              onViewHistory={() => setHistoryAutomationId(automation.id)}
+            />
+          ))}
+        </div>
+      )}
+
       {(outcomeRows.length > 0 || staleness.length > 0) ? (
-        <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <details className="mt-4 rounded-xl border p-3" onToggle={(event) => setShowRunHealth(event.currentTarget.open)}>
+          <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">
+            {language === 'es' ? 'Ver resultados y actividad de las automatizaciones' : 'See automation runs and activity'}
+          </summary>
+          {showRunHealth && <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {outcomeRows.length > 0 ? (
             <InfoCard title={t('Run outcomes')}>
               <StackedBarChart
@@ -108,26 +117,9 @@ export function AutomationCenterView({ catalog, historyByAutomationId, dataMode,
               </p>
             </InfoCard>
           ) : null}
-        </div>
+          </div>}
+        </details>
       ) : null}
-
-      {errorMessage ? (
-        <ErrorState message={t(errorMessage)} />
-      ) : catalog.length === 0 ? (
-        <EmptyState icon={Zap} title={t('No automations yet.')} description={t('Automations you create will appear here.')} />
-      ) : (
-        <div className="space-y-3">
-          {sortedCatalog.map((automation) => (
-            <AutomationCatalogCard
-              key={automation.id}
-              automation={automation}
-              enabled={enabledMap[automation.id] ?? automation.status === 'enabled'}
-              onToggle={(checked) => setEnabledMap((prev) => ({ ...prev, [automation.id]: checked }))}
-              onViewHistory={() => setHistoryAutomationId(automation.id)}
-            />
-          ))}
-        </div>
-      )}
 
       <AutomationHistoryDialog
         automation={historyAutomation}

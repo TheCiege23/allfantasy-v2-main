@@ -83,6 +83,7 @@ export function RecommendationCard({
 }: RecommendationCardProps) {
   const style = getSeverityStyle(severity)
   const titleId = useHydrationSafeId()
+  const hasPrimaryAction = Boolean(primaryActionLabel && onPrimaryAction)
   const { language } = useOptionalLanguage()
   const ui = (english: string) => cardsCopy(english, language)
 
@@ -123,6 +124,9 @@ export function RecommendationCard({
               .join(' · ')}
           </p>
         ) : null}
+        {primaryActionLabel && !hasPrimaryAction ? (
+          <p className="text-sm font-medium">{cosLoaderText(primaryActionLabel, language)}</p>
+        ) : null}
         {onViewEvidence && (
           <button type="button" onClick={onViewEvidence} className="focus-ring link-themed text-xs">
             {ui('View evidence')}
@@ -134,9 +138,9 @@ export function RecommendationCard({
         control on the card that says nothing and does nothing — worse than the card simply ending
         at its rationale.
       */}
-      {primaryActionLabel || onDismiss ? (
+      {hasPrimaryAction || onDismiss ? (
         <CardFooter className="gap-2">
-          {primaryActionLabel ? (
+          {hasPrimaryAction && primaryActionLabel ? (
             <Button size="sm" onClick={onPrimaryAction}>
               {cosLoaderText(primaryActionLabel, language)}
             </Button>

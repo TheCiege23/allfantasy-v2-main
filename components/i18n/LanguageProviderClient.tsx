@@ -59,10 +59,12 @@ export const defaultLanguageValue: LanguageContextValue = {
 
 export function LanguageProviderClient({
   children,
+  initialLanguage = DEFAULT_LANG,
 }: {
   children: React.ReactNode;
+  initialLanguage?: Language;
 }) {
-  const [language, setLanguageState] = useState<Language>(DEFAULT_LANG);
+  const [language, setLanguageState] = useState<Language>(initialLanguage);
   // The API's dictionary for a non-English language (may be partial); English needs none.
   const [messages, setMessages] = useState<Record<string, string>>({});
   // The bundled dictionary for a non-English language, loaded on demand.

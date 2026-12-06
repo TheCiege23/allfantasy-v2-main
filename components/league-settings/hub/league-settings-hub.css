@@ -236,6 +236,7 @@ html[data-mode="light"] .af-lsh-sheet-backdrop {
 /* body */
 .af-lsh-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
 .af-lsh-jump { display: none; }
+.af-lsh-sections > summary { cursor: pointer; min-height: 44px; padding: 10px 0; font-weight: 650; }
 .af-lsh-chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
 .af-lsh-chips::-webkit-scrollbar { display: none; }
 .af-lsh-chips a { flex: none; display: inline-flex; align-items: center; min-height: 34px; padding: 0 12px; border-radius: 17px; background: var(--lsh-card); border: 1px solid var(--lsh-rule); color: var(--lsh-muted); font-size: 12px; font-weight: 600; text-decoration: none; }
@@ -251,7 +252,7 @@ html[data-mode="light"] .af-lsh-sheet-backdrop {
   .af-lsh-body { grid-template-columns: minmax(0, 1fr); gap: 24px; }
   .af-lsh-stack { max-width: 1100px; }
   .af-lsh-jump { display: flex; flex-direction: column; gap: 2px; position: sticky; top: 12px; }
-  .af-lsh-chips { display: none; }
+  .af-lsh-sections { display: none; }
 }
 .af-lsh-jump-label, .af-lsh-group-label, .af-lsh-eyebrow { font-size: 11px; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; color: var(--lsh-faint); }
 .af-lsh-jump-label { padding: 6px 12px 8px; }
@@ -263,6 +264,19 @@ html[data-mode="light"] .af-lsh-sheet-backdrop {
 
 /* card */
 .af-lsh-card { background: var(--lsh-card); border: 1px solid var(--lsh-rule); border-radius: 16px; min-width: 0; scroll-margin-top: 12px; }
+.af-lsh-card-disclosure > summary {
+  cursor: pointer;
+  min-height: 48px;
+  padding: 14px 18px;
+  font-weight: 750;
+}
+.af-lsh-card-disclosure > summary h2 {
+  display: inline;
+  margin: 0;
+  padding-inline-start: 4px;
+  font: inherit;
+}
+.af-lsh-card-disclosure[open] > summary { border-bottom: 1px solid var(--lsh-rule); }
 .af-lsh-card-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 18px 18px 12px; }
 .af-lsh-card-head h2 { margin: 0; font-size: 21px; font-weight: 850; letter-spacing: -.02em; line-height: 1.2; }
 .af-lsh-card-head p { margin: 4px 0 0; font-size: 13px; color: var(--lsh-muted); }

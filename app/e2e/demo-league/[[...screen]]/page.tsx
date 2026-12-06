@@ -1,3 +1,5 @@
+import { cookies } from 'next/headers'
+import { LANG_COOKIE_KEY } from '@/lib/i18n/constants'
 import { notFound } from 'next/navigation'
 import { DemoCoreShell } from '@/components/demo-league/DemoCoreShell'
 import { DemoLeagueExtras, DemoTeamScreen, DemoTradesScreen } from '@/components/demo-league/DemoScreens'
@@ -89,6 +91,7 @@ function sampleSource(): SourceSnapshot {
 export default async function DemoLeagueHarness(props: { params: Promise<{ screen?: string[] }> }) {
   if (process.env.NODE_ENV === 'production') notFound()
   const { screen = [] } = await props.params
+  const language = (await cookies()).get(LANG_COOKIE_KEY)?.value
   const src = sampleSource()
   const { view } = buildDemoLeagueView(src, new Map(src.teams.map((t, i) => [t.key, i])))
 
@@ -96,9 +99,9 @@ export default async function DemoLeagueHarness(props: { params: Promise<{ scree
   if (screen[0] === 'teams') {
     const team = view.teams.find((t) => t.slot === Number(screen[1] ?? 1))
     if (!team) notFound()
-    body = <DemoTeamScreen view={view} team={team} />
+    body = <DemoTeamScreen view={view} team={team} language={language} />
   } else if (screen[0] === 'trades') {
-    body = <DemoTradesScreen view={view} />
+    body = <DemoTradesScreen view={view} language={language} />
   } else if (screen[0] === 'standings') {
     body = <Standings data={demoLeagueStandings(view, { id: 'demo-league', name: view.leagueName })} />
   } else {
