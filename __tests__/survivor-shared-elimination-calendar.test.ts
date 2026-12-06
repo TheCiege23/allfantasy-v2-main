@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { readEliminationOverrides } from '@/lib/season-week/eliminationCalendar'
 import { buildSurvivorFullSeasonPlan, fitSurvivorEliminations } from '@/lib/survivor/survivorFullSeasonPlan'
-import { survivorCreateCastSizes, survivorTribeCountOptions } from '@/lib/league-creation-wizard/sport-team-limits'
 import { buildSGSchedule, defaultSGConfig, parseSGLiveConfig } from '@/lib/survivor-guillotine/config'
 import { planSGSeason, sgPlannedTribeOptions } from '@/lib/survivor-guillotine/createFit'
 import { resolveSGPeriod } from '@/lib/survivor-guillotine/competition'
@@ -41,14 +40,14 @@ describe('shared elimination calendar', () => {
   })
 
   it.each([
-    ['NBA', 2026, 30, '2026-09-01T12:00:00Z'],
-    ['NHL', 2026, 32, '2026-09-01T12:00:00Z'],
-    ['MLB', 2027, 32, '2027-03-01T12:00:00Z'],
-  ] as const)('fits the larger %s cast into its own season', (sport, season, castSize, now) => {
+    ['NBA', 2026, 24, '2026-09-01T12:00:00Z'],
+    ['NHL', 2026, 24, '2026-09-01T12:00:00Z'],
+    ['MLB', 2027, 24, '2027-03-01T12:00:00Z'],
+  ] as const)('fits the existing %s cast into its own season', (sport, season, castSize, now) => {
     const plan = buildSurvivorFullSeasonPlan({ sport, season, castSize, now: new Date(now), exileEnabled: true })
     expect(plan.eliminationWeeks).toHaveLength(castSize - 2)
     if (sport === 'NBA') {
-      const { config } = planSGSeason({ sport, teamCount: castSize, tribeCount: 6, now: new Date(now) })
+      const { config } = planSGSeason({ sport, teamCount: 30, tribeCount: 6, now: new Date(now) })
       expect(config.championshipPeriod).toBeGreaterThan(17)
       expect(buildSGSchedule(config).periods.at(-1)?.teamsLeaving).toBe(1)
     }
@@ -64,9 +63,6 @@ describe('shared elimination calendar', () => {
   })
 
   it('uses only equal tribe options and allows six on supported longer calendars', () => {
-    expect(survivorCreateCastSizes('NFL').at(-1)).toBe(24)
-    expect(survivorCreateCastSizes('MLB').at(-1)).toBe(32)
-    expect(survivorTribeCountOptions(30, 'NBA')).toContain(6)
     expect(sgPlannedTribeOptions('NBA', 30)).toEqual([2, 3, 5, 6])
     expect(sgPlannedTribeOptions('NFL', 19)).toEqual([])
   })

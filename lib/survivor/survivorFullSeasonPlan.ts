@@ -1,7 +1,7 @@
 import { isSurvivorPlanSport, planRegularSeasonLastDay, planSeasonOpener, planWeekForInstant, planWeekWindow, type SurvivorPlanSport } from './survivorPlanCalendar'
 import { planEliminationCalendar, readEliminationOverrides, type EliminationOverrides } from '../season-week/eliminationCalendar'
 import { easternCalendarDay } from '@/lib/sports-data/easternGameDay'
-import { survivorCreateCastSizes, SURVIVOR_CAST_SIZE_MAX, SURVIVOR_CAST_SIZE_MIN } from '@/lib/league-creation-wizard/sport-team-limits'
+import { SURVIVOR_CAST_SIZE_MAX, SURVIVOR_CAST_SIZE_MIN } from '@/lib/league-creation-wizard/sport-team-limits'
 import { SURVIVOR_MAX_ELIMINATIONS_PER_WEEK, eliminationsInWeek, noEliminationWeeksFor, seasonTooShortMessage, spreadEliminationWeeks } from './survivorEliminationSchedule'
 
 export interface SurvivorFullSeasonPlan {
@@ -53,7 +53,7 @@ export function buildSurvivorFullSeasonPlan(input: {
   const opener = planSeasonOpener(sport, input.season)
   const lastDay = planRegularSeasonLastDay(sport, input.season)
   if (!opener || !lastDay) throw new Error(survivorScheduleMissingMessage(sport, input.season))
-  if (!Number.isInteger(input.castSize) || input.castSize < SURVIVOR_CAST_SIZE_MIN || input.castSize > (survivorCreateCastSizes(sport).at(-1) ?? SURVIVOR_CAST_SIZE_MAX)) throw new Error(`Survivor requires ${SURVIVOR_CAST_SIZE_MIN}–${SURVIVOR_CAST_SIZE_MAX} managers.`)
+  if (!Number.isInteger(input.castSize) || input.castSize < SURVIVOR_CAST_SIZE_MIN || input.castSize > SURVIVOR_CAST_SIZE_MAX) throw new Error(`Survivor requires ${SURVIVOR_CAST_SIZE_MIN}–${SURVIVOR_CAST_SIZE_MAX} managers.`)
   const lastWeek = planWeekForInstant(sport, input.season, new Date(`${lastDay}T12:00:00Z`))!
   const endWeek = input.endWeek ?? lastWeek
   if (!Number.isInteger(endWeek) || endWeek < 1 || endWeek > lastWeek) throw new Error(`Choose an end week between 1 and ${lastWeek}.`)
@@ -81,6 +81,8 @@ export function fitSurvivorEliminations(plan: Pick<SurvivorFullSeasonPlan, 'star
   const required = castSize - finalistCount + Number(exileReturnWeek !== undefined)
   const preferred = spreadEliminationWeeks(startWeek, endWeek, required)
   if (!preferred) throw new Error(seasonTooShortMessage(castSize, required, startWeek, endWeek))
+  // Preserve the established automatic schedule when the commissioner pins no periods.
+  if (!eliminationOverrides || Object.keys(eliminationOverrides).length === 0) return preferred
   const weeks = planEliminationCalendar({ first: startWeek + 1, last: endWeek - 1, startingManagers: castSize,
     finalists: finalistCount, returnPeriod: exileReturnWeek, overrides: eliminationOverrides, preferred })
   if (!weeks) throw new Error(`This calendar cannot fit ${required} eliminations. Adjust the fixed weeks, Exile return or finale.`)

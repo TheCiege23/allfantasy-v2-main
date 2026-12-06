@@ -295,10 +295,6 @@ export function validateCreatePayload(
     return { ok: false, status: 400, error: message, errors: [{ path: 'draftType', message }] }
   }
 
-  if (isSurvivorFormat && !isSurvivorCreationDraftMode(rawDraftType)) {
-    const message = 'Survivor drafts use snake, auction, offline or auto.'
-    return { ok: false, status: 400, error: message, errors: [{ path: 'draftType', message }] }
-  }
   if (formatId === 'redraft' && rawDraftType === 'slow_draft') {
     return {
       ok: false,
