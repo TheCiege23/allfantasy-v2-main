@@ -30,6 +30,22 @@ describe('the dock has four tabs', () => {
     }
   })
 
+  it('reveals dynasty tools on demand and leaves the active tool reachable', () => {
+    render(<DraftRightDockTabs queueBody={<div />} rosterBody={<div />} chimmyBody={<div />} chatBody={<div>Draft chat</div>} teamsBody={<div />} toolsLabel="More" />)
+
+    const more = screen.getByRole('button', { name: 'More' })
+    expect(tabs()).toEqual(['Queue', 'Teams'])
+    expect(more.getAttribute('aria-expanded')).toBe('false')
+
+    fireEvent.click(more)
+    expect(tabs()).toEqual(['Queue', 'Teams', 'My team', 'Chimmy', 'Chat'])
+    fireEvent.click(screen.getByRole('tab', { name: 'Chat' }))
+
+    expect(tabs()).toEqual(['Queue', 'Teams', 'Chat'])
+    expect(screen.getByRole('tab', { name: 'Chat' }).getAttribute('aria-selected')).toBe('true')
+    expect(more.getAttribute('aria-expanded')).toBe('false')
+  })
+
   it('adds Teams only in an auction', () => {
     render(<DraftRightDockTabs queueBody={<div />} rosterBody={<div />} chimmyBody={<div />} chatBody={<div />} teamsBody={<div />} />)
     expect(tabs()).toEqual(['Queue', 'Teams', 'My team', 'Chimmy', 'Chat'])
@@ -37,6 +53,31 @@ describe('the dock has four tabs', () => {
 })
 
 describe('My team', () => {
+  it('uses taxi picks for taxi occupancy and keeps other picks in active slots', () => {
+    const picks = [
+      { rosterId: 'r1', playerName: 'Taxi Receiver', position: 'WR', overall: 1, isTaxi: true },
+      { rosterId: 'r1', playerName: 'Starting Receiver', position: 'WR', overall: 2 },
+    ]
+    render(
+      <ResultsRosterPanel
+        teams={[{ rosterId: 'r1', displayName: 'You' }]}
+        picks={picks}
+        currentUserRosterId="r1"
+        starterSlots={{ WR: 1 }}
+        benchSlots={1}
+        taxiSlots={4}
+        collapseReserves
+      />,
+    )
+
+    expect(screen.getByTestId('results-roster-panel-starters-row-0').textContent).toContain('Starting Receiver')
+    expect(screen.getByTestId('results-roster-panel-bench-details').getAttribute('open')).toBeNull()
+    const taxi = screen.getByTestId('results-roster-panel-taxi-details')
+    expect(taxi.getAttribute('open')).toBeNull()
+    expect(taxi.querySelector('summary')?.textContent).toBe('Taxi · 1/4')
+    expect(screen.getByTestId('results-roster-panel-taxi-row-0').textContent).toContain('Taxi Receiver')
+  })
+
   it('uses plain slot names and BN, never numbered slots', () => {
     const labels = buildOrderedRosterSlots({ starterSlots: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, SUPERFLEX: 1, K: 1, DST: 1 }, benchSlots: 3 })
       .map((s) => s.label)

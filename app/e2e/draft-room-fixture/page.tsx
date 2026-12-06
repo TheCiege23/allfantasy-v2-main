@@ -12,7 +12,8 @@ import { FIXTURE_LEAGUE_ID, fixtureApiResponses, fixtureSportFrom } from './fixt
  * room's own requests from an inline fetch stub (the /e2e/import-v5 MockFetch pattern), so it can be
  * opened in a browser and measured. Production is refused here and by app/e2e/layout.tsx.
  *
- * `?clock=long` swaps the 90-second clock for a 4-hour one, so the long-clock extras render too.
+ * `?clock=long` shows the long-clock extras. `?leagueType=dynasty` shows a startup;
+ * add `&phase=rookie` to see the rookie room on the same sport's dynasty roster.
  */
 export const dynamic = 'force-dynamic'
 
@@ -31,7 +32,10 @@ export default async function DraftRoomFixturePage(props?: {
   const commish = params.commish === '1'
   // `?sport=nba` (any of the 7): the same draft in that sport, on its default roster.
   const sport = fixtureSportFrom(params.sport)
-  const fx = fixtureApiResponses(Date.now(), { longClock: params.clock === 'long', auction, linear, reversalRound, mode, sport })
+  const dynastyPhase = params.leagueType === 'dynasty'
+    ? params.phase === 'rookie' ? 'rookie' : 'startup'
+    : undefined
+  const fx = fixtureApiResponses(Date.now(), { longClock: params.clock === 'long', auction, linear, reversalRound, mode, sport, dynastyPhase })
   // Under the nonce CSP an inline script without this request's nonce is refused.
   const nonce = await getRequestNonce()
   // An inline <script>, not a client effect: it must replace fetch before the room's own wrappers run.
@@ -39,11 +43,35 @@ export default async function DraftRoomFixturePage(props?: {
     const leagueBase = ${JSON.stringify(`/api/leagues/${FIXTURE_LEAGUE_ID}/`)};
     const league = ${JSON.stringify(fx.league)};
     const global = ${JSON.stringify(fx.global)};
+    const isFixtureApi = (url) => url.origin === location.origin && url.pathname.startsWith('/api/');
+    const NativeEventSource = window.EventSource;
+    if (NativeEventSource) {
+      window.EventSource = class FixtureEventSource extends EventTarget {
+        static CONNECTING = NativeEventSource.CONNECTING;
+        static OPEN = NativeEventSource.OPEN;
+        static CLOSED = NativeEventSource.CLOSED;
+        readyState = NativeEventSource.CLOSED;
+        constructor(input, options) {
+          super();
+          const url = new URL(input, location.href);
+          if (!isFixtureApi(url)) {
+            return new NativeEventSource(input, options);
+          }
+          this.url = url.href;
+        }
+        close() {}
+      };
+    }
+    const sendBeacon = window.navigator?.sendBeacon?.bind(window.navigator);
+    if (sendBeacon) {
+      window.navigator.sendBeacon = (input, data) =>
+        isFixtureApi(new URL(input, location.href)) || sendBeacon(input, data);
+    }
     const real = window.fetch.bind(window);
     const json = (b) => new Response(JSON.stringify(b), { status: 200, headers: { 'Content-Type': 'application/json' } });
     window.fetch = async (input, init) => {
       const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, location.href);
-      if (url.origin !== location.origin || !url.pathname.startsWith('/api/')) return real(input, init);
+      if (!isFixtureApi(url)) return real(input, init);
       const p = url.pathname;
       if (p.startsWith(leagueBase)) {
         const rest = p.slice(leagueBase.length);
@@ -58,7 +86,15 @@ export default async function DraftRoomFixturePage(props?: {
   return (
     <>
       <script nonce={nonce} dangerouslySetInnerHTML={{ __html: code }} />
-      <DraftRoomFixtureHarnessClient sport={sport} auction={auction} linear={linear} isCommissioner={commish} initialSnapshot={fx.snapshot} poolCount={(fx.league['draft/pool'] as { count: number }).count} />
+      <DraftRoomFixtureHarnessClient
+        sport={sport}
+        auction={auction}
+        linear={linear}
+        isCommissioner={commish}
+        dynastyPhase={dynastyPhase}
+        initialSnapshot={fx.snapshot}
+        poolCount={(fx.league['draft/pool'] as { count: number }).count}
+      />
     </>
   )
 }

@@ -20,7 +20,7 @@ import { phonePoolSortOptions } from './phonePoolSortOptions'
 // Sleeper-style table mode and rows actually align to those columns.
 import { PlayerDetailModal, type DraftAssistantRoomContext } from './PlayerDetailModal'
 import type { PlayerDraftOutlook } from '@/lib/draft-room/playerDraftOutlook'
-import type { PlayerDisplayModel } from '@/lib/draft-sports-models/types'
+import type { NormalizedDraftEntry, PlayerDisplayModel } from '@/lib/draft-sports-models/types'
 import type { UnifiedPlayerProductView } from '@/lib/player-data/unifiedPlayerProductView'
 import { normalizePlayer } from '@/lib/players/normalizePlayer'
 import { DRAFT_ROOM } from '@/lib/analytics/eventNames'
@@ -73,8 +73,12 @@ function isPlayerDraftedEntry(
   return isPlayerNameDrafted(p.name, draftedNames)
 }
 
-export type PlayerEntry = {
+export type PlayerEntry = Pick<
+  NormalizedDraftEntry,
+  'rookieVerdict' | 'age' | 'draftYear' | 'rookieYear' | 'debutYear' | 'firstSeasonYear' | 'classYear'
+> & {
   id?: string
+  sport?: string | null
   /** Stable sport / provider id when the pool row carries it (may mirror `display.playerId`). */
   playerId?: string | null
   name: string

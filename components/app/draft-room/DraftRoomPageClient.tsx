@@ -319,6 +319,7 @@ export function DraftRoomPageClient({
     !isDynasty &&
     String(leagueType ?? '').trim().toLowerCase() === 'redraft' &&
     (presentationVariant === 'redraft_snake' || String(draftType ?? initialSnapshot?.draftType ?? '').toLowerCase() === 'auction')
+  const focusedDynastyRoom = isDynasty && String(leagueType ?? '').trim().toLowerCase() === 'dynasty'
   const { data: authSession } = useSession()
   const viewerAppUserId = (authSession?.user as { id?: string } | undefined)?.id ?? null
   const [session, setSession] = useState<DraftSessionSnapshot | null>(initialSnapshot ?? null)
@@ -777,6 +778,16 @@ export function DraftRoomPageClient({
             afAdpImportedSampleSize: e.afAdpImportedSampleSize ?? null,
             afAdpOwnSampleSize: e.afAdpOwnSampleSize ?? null,
             display: e.display ?? null,
+            sport: effectiveDraftSport,
+            yearsExp: e.yearsExp,
+            isRookie: e.isRookie,
+            rookieVerdict: e.rookieVerdict,
+            age: e.age,
+            draftYear: e.draftYear,
+            rookieYear: e.rookieYear,
+            debutYear: e.debutYear,
+            firstSeasonYear: e.firstSeasonYear,
+            classYear: e.classYear,
             isDevy: e.isDevy,
             school: e.school ?? null,
             classYearLabel: e.classYearLabel ?? e.display?.metadata?.classYearLabel ?? null,
@@ -819,7 +830,7 @@ export function DraftRoomPageClient({
             afAdpOwnSampleSize: e.afAdpOwnSampleSize ?? null,
           }
         })
-  }, [draftPool, draftData, aiAdpLookupMaps, draftUISettings?.aiAdpEnabled, useAllFantasyAdp])
+  }, [draftPool, draftData, aiAdpLookupMaps, draftUISettings?.aiAdpEnabled, useAllFantasyAdp, effectiveDraftSport])
 
   /** Draft pulse strip + board steal/reach badges — market ADP only (see lib/draft-room/draftPulse). */
   const pulseAvailablePlayers = useMemo(
@@ -3342,11 +3353,7 @@ export function DraftRoomPageClient({
         // bye-week clusters in the focus team's drafted starters.
         byeWeek: (p as { byeWeek?: number | null }).byeWeek ?? null,
         isDevy: devyRoundsSet.has(p.round) || c2cCollegeRoundsSet.has(p.round),
-        // ⚠ No `isTaxi` on purpose: nothing in a draft knows a pick is a taxi pick. There is no
-        // taxi-rounds setting, `DraftPick` has no taxi column or metadata, and post-draft roster
-        // assignment (`buildLineupSectionsFromPicks`) always writes `taxi: []` — managers move
-        // players to taxi on the roster afterwards. So the strip's Taxi section shows its slots
-        // empty rather than guessing from rookie status.
+        isTaxi: session?.taxiRounds?.includes(p.round) ?? false,
       })),
       teamCount: session?.teamCount ?? 0,
       rounds: session?.rounds ?? 0,
@@ -3405,8 +3412,9 @@ export function DraftRoomPageClient({
       byeWeek: p.byeWeek ?? null,
       pickLabel: p.pickLabel ?? null,
       imageUrl: p.playerImageUrl ?? null,
+      isTaxi: session?.taxiRounds?.includes(p.round) ?? false,
     }))
-  }, [session?.picks])
+  }, [session?.picks, session?.taxiRounds])
 
   /**
    * D.6 — War Room popup notification badge. Lights up when a fresh AI
@@ -4725,6 +4733,8 @@ export function DraftRoomPageClient({
         currentUserRosterId={currentUserRosterId ?? null}
         starterSlots={rosterConfig?.starterSlots ?? null}
         benchSlots={rosterConfig?.benchSlots ?? null}
+        taxiSlots={isDynasty ? rosterConfig?.taxiSlots : undefined}
+        collapseReserves={focusedDynastyRoom}
         idpEnabled={Boolean(idpRosterSummary)}
         sport={effectiveDraftSport}
         weekGames={rosterWeekGames}
@@ -4746,6 +4756,7 @@ export function DraftRoomPageClient({
               ((session as DraftSessionSnapshot).c2c?.enabled ? [] : (session as DraftSessionSnapshot).devy?.devyRounds ?? []).includes(
                 p.round,
               ) || ((session as DraftSessionSnapshot).c2c?.collegeRounds ?? []).includes(p.round),
+            isTaxi: session.taxiRounds?.includes(p.round) ?? false,
           }))}
           starterSlots={draftTeamPanelProps.starterSlots ?? null}
           benchSlots={draftTeamPanelProps.benchSlots ?? null}
@@ -4946,35 +4957,36 @@ export function DraftRoomPageClient({
    */
   const simpleChimmyTabNode = (
     <div className="space-y-2" data-testid="draft-chimmy-simple">
-      {/* An auction has no "next pick"; the nomination stage is the auction's equivalent. */}
-      {session.draftType !== 'auction' ? intelPanelNode : null}
-      <div className="flex flex-wrap items-center gap-2 px-1">
-        <button
-          type="button"
-          onClick={() =>
-            window.dispatchEvent(new CustomEvent(COMMS_OPEN_EVENT, { detail: { tab: 'chimmy', leagueId, prefill: chimmyDraftPrompt ?? undefined } }))
-          }
-          className="inline-flex min-h-[40px] items-center rounded-xl border border-cyan-400/35 bg-cyan-500/10 px-3 text-[13px] font-semibold text-cyan-100"
-          data-testid="draft-chimmy-ask"
-        >
-          Ask Chimmy
-        </button>
-        <label className="ml-auto inline-flex min-h-[40px] items-center gap-2 text-[12px] text-white/70">
-          <input
-            type="checkbox"
-            checked={showAiOverlays}
-            onChange={(e) => setShowAiOverlays(e.target.checked)}
-            className="h-4 w-4 rounded border-white/20"
-            data-testid="draft-chimmy-overlays-toggle"
-          />
-          Chimmy tips on players
-        </label>
-      </div>
+      {session.draftType !== 'auction' ? intelPanelNode : focusedDynastyRoom ? helperPanelNode : null}
+      {simpleRoom ? (
+        <div className="flex flex-wrap items-center gap-2 px-1">
+          <button
+            type="button"
+            onClick={() =>
+              window.dispatchEvent(new CustomEvent(COMMS_OPEN_EVENT, { detail: { tab: 'chimmy', leagueId, prefill: chimmyDraftPrompt ?? undefined } }))
+            }
+            className="inline-flex min-h-[40px] items-center rounded-xl border border-cyan-400/35 bg-cyan-500/10 px-3 text-[13px] font-semibold text-cyan-100"
+            data-testid="draft-chimmy-ask"
+          >
+            Ask Chimmy
+          </button>
+          <label className="ml-auto inline-flex min-h-[40px] items-center gap-2 text-[12px] text-white/70">
+            <input
+              type="checkbox"
+              checked={showAiOverlays}
+              onChange={(e) => setShowAiOverlays(e.target.checked)}
+              className="h-4 w-4 rounded border-white/20"
+              data-testid="draft-chimmy-overlays-toggle"
+            />
+            Chimmy tips on players
+          </label>
+        </div>
+      ) : null}
       <details className="rounded-xl border border-white/10 bg-[#0a1425]" data-testid="draft-chimmy-more">
         <summary className="cursor-pointer px-3 py-2.5 text-sm font-medium text-cyan-100">More from Chimmy</summary>
         <div className="space-y-2 px-1 pb-1">
           {draftIntelSuggestionsNode}
-          {helperPanelNode}
+          {(!focusedDynastyRoom || session.draftType !== 'auction') ? helperPanelNode : null}
           <DraftTeamPanel {...draftTeamPanelProps} />
         </div>
       </details>
@@ -4996,6 +5008,8 @@ export function DraftRoomPageClient({
       </details>
     </div>
   )
+  const draftChimmyTab = focusedDynastyRoom ? simpleChimmyTabNode : chimmyTabNode
+  const dockToolsLabel = focusedDynastyRoom ? tRoom('draftRoom.shell.mobile.more') : undefined
   const keeperPanel = showKeeperPanel ? (
     <KeeperPanel
       leagueId={leagueId}
@@ -5157,6 +5171,7 @@ export function DraftRoomPageClient({
       layout="premium"
       leagueAccent={leagueAccent}
       playerSpacePriority={session.draftType !== 'auction'}
+      focusDraftActions={focusedDynastyRoom}
       surfaceVariant={presentationVariant === 'redraft_snake' ? 'redraft_snake' : isDynasty ? 'dynasty' : 'default'}
       // D.6 — War Room moved out of the left aside. teamPanel=null collapses the
       // aside; the WarRoomPopup below renders the same DraftTeamPanel content as
@@ -5180,6 +5195,7 @@ export function DraftRoomPageClient({
               showCommish={isCommissioner}
               redraftSnake={presentationVariant === 'redraft_snake'}
               playersTab={{ label: 'Players', selected: tabletPanel === 'players', onSelect: () => setTabletPanel('players') }}
+              toolsLabel={dockToolsLabel}
               testIdBase="draft-tablet"
             />
           </div>
@@ -5225,6 +5241,8 @@ export function DraftRoomPageClient({
                     currentUserRosterId={currentUserRosterId ?? null}
                     starterSlots={rosterConfig?.starterSlots ?? null}
                     benchSlots={rosterConfig?.benchSlots ?? null}
+                    taxiSlots={isDynasty ? rosterConfig?.taxiSlots : undefined}
+                    collapseReserves={focusedDynastyRoom}
                     idpEnabled={Boolean(idpRosterSummary)}
                     sport={effectiveDraftSport}
                     weekGames={rosterWeekGames}
@@ -5232,7 +5250,7 @@ export function DraftRoomPageClient({
                 }
                 chimmyBody={
                   <div className="h-full min-h-0 overflow-auto px-1 py-1" data-testid="draft-right-dock-chimmy-body">
-                    {chimmyTabNode}
+                    {draftChimmyTab}
                   </div>
                 }
                 teamsBody={auctionPanelProps ? <AuctionTeamsPanel {...auctionPanelProps} /> : undefined}
@@ -5241,6 +5259,7 @@ export function DraftRoomPageClient({
                 chatBody={<div className="flex h-full min-h-0 flex-col overflow-hidden">{chatPanelNode}</div>}
                 queueCount={queueFiltered.length}
                 defaultTab="queue"
+                toolsLabel={dockToolsLabel}
               />
             </div>
 
@@ -5253,6 +5272,7 @@ export function DraftRoomPageClient({
                     showIntel={session.draftType !== 'auction'}
                     showCommish={isCommissioner}
                     redraftSnake={presentationVariant === 'redraft_snake'}
+                    toolsLabel={dockToolsLabel}
                   />
                 </div>
 
@@ -5268,7 +5288,7 @@ export function DraftRoomPageClient({
                   {centerDockTab === 'ai' ? (
                     /* Tablet "Chimmy" tab = the same merged Chimmy as the desktop dock and the phone (2026-11-19).
                        It was "AF Legacy": a recommendation card, with Intel in a tab of its own. */
-                    <div className="h-full overflow-auto p-2" data-testid="draft-bottom-ai-panel">{chimmyTabNode}</div>
+                    <div className="h-full overflow-auto p-2" data-testid="draft-bottom-ai-panel">{draftChimmyTab}</div>
                   ) : null}
 
                   {centerDockTab === 'commish' && isCommissioner ? (
@@ -5738,7 +5758,7 @@ export function DraftRoomPageClient({
       // non-premium desktop layout) shows the recap, report card and share instead.
       playerPanel={isDraftCompleted ? <div className="min-h-[70vh]">{postDraftViewNode}</div> : playerPoolNode}
       queuePanel={queueStackNode}
-      helperPanel={simpleRoom ? simpleChimmyTabNode : chimmyTabNode}
+      helperPanel={simpleRoom ? simpleChimmyTabNode : draftChimmyTab}
       /* No separate Intel tab on phones: "Before your next pick" is inside the Chimmy tab. */
       chatPanel={chatPanelNode}
       hidePhoneChatTab={simpleRoom}

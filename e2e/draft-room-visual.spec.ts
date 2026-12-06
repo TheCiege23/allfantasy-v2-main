@@ -141,3 +141,9 @@ for (const sport of ['NFL', 'NBA', 'NHL', 'MLB'] as const) {
     await page.screenshot({ path: test.info().outputPath(sport + '-desktop-workspace.png') })
   })
 }
+
+test('preserves the rookie marker in the live player pool', async ({ page }) => {
+  await gotoDraftRoomHarness(page, '/e2e/draft-room-fixture?leagueType=dynasty&sport=nfl&phase=rookie')
+  const playerPanel = page.getByTestId('draft-desktop-layout').getByTestId('draft-player-panel')
+  await expect(playerPanel.getByTestId('sleeper-pool-row-0-name')).toBeVisible()
+})

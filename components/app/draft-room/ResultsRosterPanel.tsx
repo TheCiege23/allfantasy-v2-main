@@ -47,6 +47,7 @@ export interface ResultsRosterPanelPick {
   team?: string | null
   overall: number
   isDevy?: boolean
+  isTaxi?: boolean
   /** Bye week; null when the schedule has no answer (shown as a dash, never guessed). */
   byeWeek?: number | null
   /** Where it was drafted, e.g. "3.06". */
@@ -63,6 +64,8 @@ interface ResultsRosterPanelProps {
   /** League roster config — drives slot order. */
   starterSlots: Record<string, number> | null | undefined
   benchSlots?: number | null
+  taxiSlots?: number | null
+  collapseReserves?: boolean
   idpEnabled?: boolean
   /**
    * Sport code. Drives the slot order (PG SG … for basketball, C 1B … for baseball) and whether
@@ -85,6 +88,8 @@ export function ResultsRosterPanel({
   currentUserRosterId,
   starterSlots,
   benchSlots,
+  taxiSlots = null,
+  collapseReserves = false,
   idpEnabled = false,
   sport = null,
   weekGames = null,
@@ -118,7 +123,7 @@ export function ResultsRosterPanel({
   }, [picks, focusedRosterId])
 
   const slotAssignments = useMemo(
-    () => assignPicksToSlots(focusedPicks, orderedSlots, sport),
+    () => assignPicksToSlots(focusedPicks.filter((pick) => !pick.isTaxi), orderedSlots, sport),
     [focusedPicks, orderedSlots, sport],
   )
 
@@ -126,6 +131,15 @@ export function ResultsRosterPanel({
 
   const starterPicks = slotAssignments.filter((s) => s.slot.kind === 'starter' || s.slot.kind === 'custom')
   const benchPicks = slotAssignments.filter((s) => s.slot.kind === 'bench')
+  const taxiPicks = focusedPicks.filter((pick) => pick.isTaxi)
+  const taxiEntries = Array.from({ length: Math.max(taxiSlots ?? 0, taxiPicks.length) }, (_, index) => ({
+    slot: { position: 'TAXI', occurrence: index + 1, label: 'TAXI', kind: 'taxi' as const },
+    pick: taxiPicks[index] ?? null,
+  }))
+  const reserveGroups = [
+    { label: 'Bench', key: 'bench', entries: benchPicks },
+    { label: 'Taxi', key: 'taxi', entries: taxiEntries },
+  ]
   /** 3+ STARTERS sharing a bye is the one bye problem worth a warning while drafting. */
   const showBye = sportHasByeWeeks(sport)
   const byeStacks = useMemo(
@@ -227,10 +241,29 @@ export function ResultsRosterPanel({
           </p>
         ) : null}
         <SlotGroup heading="STARTERS" entries={starterPicks} showBye={showBye} sport={sport} weekGames={weekGames} testIdBase={`${testIdBase}-starters`} />
-        {benchPicks.length ? (
-          <SlotGroup heading="BENCH" entries={benchPicks} showBye={showBye} sport={sport} weekGames={weekGames} testIdBase={`${testIdBase}-bench`} />
-        ) : null}
-        {starterPicks.length === 0 && benchPicks.length === 0 ? (
+        {reserveGroups.filter(({ entries }) => entries.length > 0).map(({ label, key, entries }) => {
+          const groupTestId = `${testIdBase}-${key}`
+          const group = (
+            <SlotGroup
+              heading={collapseReserves ? undefined : label.toUpperCase()}
+              entries={entries}
+              showBye={showBye}
+              sport={sport}
+              weekGames={weekGames}
+              testIdBase={groupTestId}
+            />
+          )
+          return collapseReserves ? (
+            <details key={key} className="group border-t border-white/10" data-testid={`${groupTestId}-details`}>
+              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 bg-[#0a1228] px-3 text-xs font-semibold text-white/90 [&::-webkit-details-marker]:hidden">
+                <span>{label} · {entries.filter(({ pick }) => pick).length}/{entries.length}</span>
+                <ChevronDown aria-hidden className="h-3.5 w-3.5 group-open:rotate-180" />
+              </summary>
+              {group}
+            </details>
+          ) : <div key={key}>{group}</div>
+        })}
+        {starterPicks.length === 0 && benchPicks.length === 0 && taxiEntries.length === 0 ? (
           <div className="px-3 py-6 text-center text-[11px] text-white/45">
             League roster settings have no starter slots configured yet.
           </div>
@@ -241,7 +274,7 @@ export function ResultsRosterPanel({
 }
 
 interface SlotGroupProps {
-  heading: string
+  heading?: string
   entries: ReadonlyArray<{ slot: RosterSlotEntry; pick: ResultsRosterPanelPick | null }>
   /** Football only; other sports have no bye weeks, so the column is left out rather than dashed. */
   showBye: boolean
@@ -254,9 +287,11 @@ function SlotGroup({ heading, entries, showBye, sport, weekGames, testIdBase }: 
   if (!entries.length) return null
   return (
     <div className="border-b border-white/8 last:border-b-0" data-testid={testIdBase}>
-      <div className="sticky top-0 bg-[#0a1228] px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-white/50">
-        {heading}
-      </div>
+      {heading ? (
+        <div className="sticky top-0 bg-[#0a1228] px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-white/50">
+          {heading}
+        </div>
+      ) : null}
       <ul>
         {entries.map((entry, idx) => (
           <li
