@@ -1036,13 +1036,19 @@ async function main() {
     // Every heartbeat's LATEST status in ONE query rather than one per probe — the same bulk shape
     // as the information_schema fetch above. 35 heartbeats would otherwise be 35 extra round trips
     // on a monitor that already sends ~51.
+    // Read just the newest row per job using the (job_name, started_at) index.
     const hbNames = [...new Set(Object.values(PROBES).map((p) => p.heartbeat).filter(Boolean))]
     const latestRows = hbNames.length
       ? await client.query(
-          `SELECT DISTINCT ON ("${HEARTBEAT_NAME_COLUMN}") "${HEARTBEAT_NAME_COLUMN}" AS job, status
-             FROM "${HEARTBEAT_TABLE}"
-            WHERE "${HEARTBEAT_NAME_COLUMN}" = ANY($1)
-            ORDER BY "${HEARTBEAT_NAME_COLUMN}", "${HEARTBEAT_TIME_COLUMN}" DESC`,
+          `SELECT requested.job, latest.status
+             FROM unnest($1::text[]) AS requested(job)
+             CROSS JOIN LATERAL (
+               SELECT status
+                 FROM "${HEARTBEAT_TABLE}"
+                WHERE "${HEARTBEAT_NAME_COLUMN}" = requested.job
+                ORDER BY "${HEARTBEAT_TIME_COLUMN}" DESC
+                LIMIT 1
+             ) AS latest`,
           [hbNames],
         )
       : { rows: [] }
