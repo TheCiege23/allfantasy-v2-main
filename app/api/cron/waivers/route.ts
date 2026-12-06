@@ -203,38 +203,53 @@ export async function GET(request: Request) {
    * blowing up, or the platform killing this function at maxDuration (which runs no user code
    * and so can never close the row; the started_at it left behind is still a valid heartbeat).
    */
-  // Release chopped rosters before this heartbeat processes claims. One league's unresolved
-  // score/tie is reported separately and cannot stop waivers for other leagues.
-  await runSGScoreRefresh(10).catch(error => console.error('[cron/waivers] Survivor Guilly scoring pending:', error instanceof Error ? error.message : 'Scoring unavailable'))
-  const auctions = await runSGDueAuctions(new Date(), 10).catch(error => ({
-    scanned: 0, due: 0, results: [{ leagueId: '', status: 'failed',
-      error: error instanceof Error ? error.message : 'Auction sweep failed' }],
-  }))
-  const auctionFailures = auctions.results.filter(result => result.status === 'failed')
-  if (auctionFailures.length) console.error('[cron/waivers] Survivor Guilly auction failed:', auctionFailures)
-  const selections = await runSGSelectionDeadlines(new Date(), 10).catch(error => ({
-    scanned: 0, due: 0, results: [{ leagueId: '', status: 'failed',
-      error: error instanceof Error ? error.message : 'Selection fallback failed' }],
-  }))
-  const selectionFailures = selections.results.filter(result => result.status === 'failed')
-  if (selectionFailures.length) console.error('[cron/waivers] Survivor Guilly selection failed:', selectionFailures)
-  const chopNight = await runSGAutomaticChopNight(new Date(), 10).catch(error => ({
-    scanned: 0, due: 0, results: [{ leagueId: '', status: 'failed',
-      error: error instanceof Error ? error.message : 'Chop Night sweep failed' }],
-  }))
-  const chopFailures = chopNight.results.filter(result => result.status === 'failed')
-  if (chopFailures.length) console.error('[cron/waivers] Survivor Guilly Chop Night failed:', chopFailures)
-  const outcome = await withSyncJobRun(
+  const { outcome, survivorGuillotineChopNight } = await withSyncJobRun(
     { jobName: JOB, trigger: "cron" },
-    () => sweepDueWaiverLeagues({ limit, leagueId }),
-    (r) =>
-      r.kind === "discovery_failed"
-        ? { status: "failed", errors: [r.detail] }
+    async () => {
+      await runSGScoreRefresh(10).catch(error => console.error("[cron/waivers] Survivor Guillotine scoring pending:", error instanceof Error ? error.message : "Scoring unavailable"))
+      const auctions = await runSGDueAuctions(new Date(), 10).catch(error => ({
+        scanned: 0, due: 0, results: [{ leagueId: '', status: 'failed',
+          error: error instanceof Error ? error.message : 'Auction sweep failed' }],
+      }))
+      const auctionFailures = auctions.results.filter(result => result.status === 'failed')
+      if (auctionFailures.length) console.error('[cron/waivers] Survivor Guilly auction failed:', auctionFailures)
+      const selections = await runSGSelectionDeadlines(new Date(), 10).catch(error => ({
+        scanned: 0, due: 0, results: [{ leagueId: '', status: 'failed',
+          error: error instanceof Error ? error.message : 'Selection fallback failed' }],
+      }))
+      const selectionFailures = selections.results.filter(result => result.status === 'failed')
+      if (selectionFailures.length) console.error('[cron/waivers] Survivor Guilly selection failed:', selectionFailures)
+
+      // Run chops before claims so the waiver pool sees any players released by this tick.
+      const chopNight = await runSGAutomaticChopNight(new Date(), 10).catch(error => ({
+        scanned: 0, due: 0, results: [{ leagueId: '', period: 0, status: 'failed',
+          error: error instanceof Error ? error.message : 'Chop Night sweep failed' }],
+      }))
+      const chopFailures = chopNight.results.filter(result => result.status === 'failed')
+      if (chopFailures.length) console.error('[cron/waivers] Survivor Guilly Chop Night failed:', chopFailures)
+      const survivorGuillotineChopNight = {
+        scanned: chopNight.scanned,
+        due: chopNight.due,
+        held: chopNight.results.filter(result => result.status === 'held').length,
+        failed: chopFailures.length,
+        results: chopNight.results.map(result => result.status === 'failed' && process.env.NODE_ENV === 'production'
+          ? { leagueId: result.leagueId, period: result.period, status: result.status, error: 'chop_night_failed' }
+          : result),
+      }
+      const outcome = await sweepDueWaiverLeagues({ limit, leagueId })
+      return { outcome, survivorGuillotineChopNight }
+    },
+    ({ outcome, survivorGuillotineChopNight }) =>
+      outcome.kind === "discovery_failed"
+        ? { status: "failed", errors: [outcome.detail], metadata: { survivorGuillotineChopNight } }
         : {
-            rowsRead: r.discovered,
-            rowsWritten: r.processed,
-            status: r.failed > 0 ? "partial" : "success",
-            metadata: { discovered: r.discovered, processed: r.processed, failed: r.failed, skippedLocked: r.skippedLocked },
+            rowsRead: outcome.discovered,
+            rowsWritten: outcome.processed,
+            status: outcome.failed > 0 || survivorGuillotineChopNight.failed > 0 ? "partial" : "success",
+            metadata: {
+              discovered: outcome.discovered, processed: outcome.processed,
+              failed: outcome.failed, skippedLocked: outcome.skippedLocked, survivorGuillotineChopNight,
+            },
           },
   )
 
@@ -243,12 +258,13 @@ export async function GET(request: Request) {
   }
 
   return NextResponse.json({
-    ok: outcome.failed === 0,
+    ok: outcome.failed === 0 && survivorGuillotineChopNight.failed === 0,
     dryRun: false,
     discovered: outcome.discovered,
     processed: outcome.processed,
     failed: outcome.failed,
     skippedLocked: outcome.skippedLocked,
     results: outcome.results,
+    ...(survivorGuillotineChopNight.results.length ? { survivorGuillotineChopNight } : {}),
   })
 }

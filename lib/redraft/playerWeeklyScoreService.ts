@@ -43,6 +43,8 @@ import {
 import { loadNcaafWeekParticipation, NCAAF_ZERO_VERDICTS, type NcaafNoRowVerdict } from '@/lib/redraft/ncaafWeekParticipation'
 import { ncaafReserveAvailability, type NcaafReserveAvailability } from '@/lib/player-identity/verifiedNcaafReserves'
 import { aggregateNcaafWeek, isNcaafSport } from '@/lib/scoring-runtime/ncaafStatNormalization'
+import { ncaafWeekOneStart } from '@/lib/season-week/ncaafWeekOneStart'
+import { easternCalendarDay } from '@/lib/sports-data/easternGameDay'
 import { crosswalkToSleeperIds, sleeperLookupId, withTeamDefenseIds } from '@/lib/core-app/rosterIdCrosswalk'
 import { teamDefenseSleeperId } from '@/lib/core-app/teamDefenseCrosswalk'
 import { rosterIdSpaceOf } from '@/lib/core-app/rosterIdSpace'
@@ -637,6 +639,7 @@ export async function syncPlayerWeeklyScoresForRedraftSeason(params: {
           `PlayerIdentityMap.cfbdId): ${bridge.unresolved.slice(0, 5).join(', ')}.`,
       )
     }
+    const weekOneDay = week === 1 ? easternCalendarDay(ncaafWeekOneStart(seasonYear)) : null
     const gameRows = bridge.cfbdIds.length
       ? await prisma.playerGameStat.findMany({
           where: {
@@ -644,6 +647,8 @@ export async function syncPlayerWeeklyScoresForRedraftSeason(params: {
             sportType: { in: ['NCAAF', 'ncaaf'] },
             season: seasonYear,
             weekOrRound: week,
+            // CFBD can include Week Zero boxes in Week 1. Older rows may lack a joined game date.
+            ...(weekOneDay ? { OR: [{ gameDate: null }, { gameDate: { gte: weekOneDay } }] } : {}),
           },
           select: { playerId: true, normalizedStatMap: true },
         })

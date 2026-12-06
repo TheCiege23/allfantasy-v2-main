@@ -200,6 +200,8 @@ export async function loadHistoricalPeriod(db: PrismaClient, args: {
         (teamCode(row.team) === teamCode(g.homeTeam) || teamCode(row.team) === teamCode(g.awayTeam))))
       const storedTime = typeof raw?.gameStartTimeUtc === 'string' ? Date.parse(raw.gameStartTimeUtc) : NaN
       const kickoff = Number.isFinite(storedTime) ? storedTime : candidates.length === 1 ? candidates[0].startTime!.getTime() : null
+      // A date-indexed stats query can include games outside a custom partial day.
+      if (custom && Number.isFinite(storedTime) && (storedTime < custom.startsAt.getTime() || storedTime >= custom.endsAt.getTime())) continue
       if (frozen && Number.isFinite(storedTime) && (storedTime < frozen.startsAt.getTime() || storedTime >= frozen.endsAt.getTime())) continue
       if (kickoff == null && frozen && frozen.now < frozen.endsAt && !candidates.length) continue
       if (kickoff == null) throw new Error('LINEUP_HISTORY_GAME_TIME_UNRESOLVED')

@@ -19,10 +19,11 @@ function compareLow(a: SGTeam, b: SGTeam): number {
 }
 
 /** Weekly points, then previous period. An unresolved boundary is never randomly chopped. */
-function selectLowest(teams: SGTeam[], count: number, preferred?: string[]): SGTeam[] | null {
+function selectLowest(teams: SGTeam[], count: number, preferred?: string[], automatic = false): SGTeam[] | null {
   const sorted = [...teams].sort(compareLow)
   if (sorted.length < count) return null
   if (sorted[count] && compareLow(sorted[count - 1], sorted[count]) === 0) {
+    if (!preferred && automatic) return [...sorted].sort((a, b) => compareLow(a, b) || a.id.localeCompare(b.id)).slice(0, count)
     const line = sorted[count - 1]
     const selected = teams.filter(team => preferred?.includes(team.id))
     if (selected.length !== count || selected.some(team => compareLow(team, line) > 0) ||
@@ -91,6 +92,17 @@ export function resolveSGPeriod(args: {
     return result
   }
   const tribes = [...new Set(teams.map(team => team.tribeId))]
+  if (period.mode === 'tribe_score' && tribes.length > 1) {
+    const totals = tribes.map(id => {
+      const members = teams.filter(team => team.tribeId === id)
+      return {
+        id,
+        points: members.reduce((sum, team) => sum + team.points, 0) / members.length,
+        previous: members.reduce((sum, team) => sum + (team.previousPoints ?? 0), 0) / members.length,
+      }
+    }).sort((a, b) => b.points - a.points || b.previous - a.previous || a.id.localeCompare(b.id))
+    result.immuneTribeId = totals[0].id
+  }
   if (period.mode === 'gauntlet') {
     if (tribes.length !== 2 || teams.filter(team => team.tribeId === tribes[0]).length !== teams.length / 2) return failure('The Gauntlet requires two equal tribes.')
     if (config.gauntletTribeImmunity) {
@@ -141,12 +153,22 @@ export function resolveSGPeriod(args: {
   for (const group of groups) {
     const count = groups.length === 2 ? 1 : period.chops
     const eligible = group.filter(team => !protectedIds.has(team.id))
-    const chopped = selectLowest(eligible, count, args.tieDecision?.choppedTeamIds)
+    const chopped = selectLowest(eligible, count, args.tieDecision?.choppedTeamIds, config.eliminationPlan !== undefined)
     if (!chopped) return failure('Insufficient unprotected teams or an unresolved elimination tie; commissioner resolution required.')
     result.choppedTeamIds.push(...chopped.map(team => team.id))
     // Only immunity above the actual chop line appears as a save in the ceremony.
     const line = [...chopped].sort(compareLow).at(-1)!
     result.savedTeamIds.push(...group.filter(team => protectedIds.has(team.id) && compareLow(team, line) <= 0).map(team => team.id))
+  }
+  if (config.eliminationPlan && period.teamsLeaving === 1) {
+    result.placements = teams.filter(team => !result.choppedTeamIds.includes(team.id)).map(team => team.id)
+  }
+  if (config.eliminationPlan) {
+    if (period.mode === 'tribe_score' && tribes.length === 1 && tribes[0] === 'merged') {
+      result.reasons.push('The tribes merged early to keep the scheduled eliminations playable.')
+    }
+    result.reasons.push('Lowest eligible weekly scores chopped. Previous-period scores and stable roster order break ties.')
+    return result
   }
   result.reasons.push(period.mode === 'gauntlet' ? 'Gauntlet: two managers chopped.' : 'Lowest eligible weekly scorer chopped; previous-week score breaks ties.')
   return result

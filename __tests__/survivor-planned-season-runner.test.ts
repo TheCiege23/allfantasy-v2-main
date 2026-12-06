@@ -49,8 +49,8 @@ vi.mock('@/lib/survivor/survivorAutomationReporting', () => ({ reportSurvivorAut
 const start = new Date('2026-09-01T12:00:00Z')
 const later = new Date('2027-03-01T12:00:00Z')
 
-async function setup(sport: 'NBA' | 'NHL' | 'NFL', week: number, options: { exile?: boolean; finalized?: boolean; castSize?: number; now?: Date; exileReturnWeek?: number } = {}) {
-  const plan = buildSurvivorFullSeasonPlan({ sport, season: 2026, castSize: options.castSize ?? 20, now: options.now ?? start, exileEnabled: options.exile, exileReturnWeek: options.exileReturnWeek ?? 10 })
+async function setup(sport: 'NBA' | 'NHL' | 'NFL', week: number, options: { exile?: boolean; finalized?: boolean; castSize?: number; now?: Date; exileReturnWeek?: number; finalistCount?: 2 | 3 } = {}) {
+  const plan = buildSurvivorFullSeasonPlan({ sport, season: 2026, castSize: options.castSize ?? 20, now: options.now ?? start, exileEnabled: options.exile, exileReturnWeek: options.exileReturnWeek ?? 10, finalistCount: options.finalistCount })
   db.league.findUnique.mockResolvedValue({ sport, season: 2026, survivorMode: true, platform: 'allfantasy', settings: { survivor_full_season_plan: plan } })
   state.game = { phase: 'pre_merge', currentWeek: week, weekScoringFinalAt: options.finalized ? later : null, activeCouncilId: null }
   engine.getOrCreateSurvivorGameState.mockImplementation(async () => state.game)
@@ -236,6 +236,21 @@ describe.each(['NBA', 'NHL', 'NFL'] as const)('%s Survivor planned season tick',
     expect(engine.advanceWeek).toHaveBeenCalledWith('league-1')
     expect(generateAndPostWeeklyRecap).toHaveBeenCalledWith('league-1', plan.openingWeek)
     expect(engine.triggerTribalOpen).not.toHaveBeenCalled()
+  })
+
+  it.each([2, 3])('honors a final-two plan with %i active managers', async (active) => {
+    const { runPlannedSurvivorLeague } = await import('@/lib/survivor/survivorPlannedSeasonRunner')
+    const plan = await setup(sport, 5, { finalized: true, finalistCount: 2 })
+    state.game.currentWeek = plan.eliminationWeeks[2]
+    state.active = active
+
+    expect(await runPlannedSurvivorLeague('league-1', later)).toBe(active === 2 ? 'final_two_preserved' : 'council_opened')
+    expect(engine.triggerTribalOpen).toHaveBeenCalledTimes(active === 2 ? 0 : 1)
+    if (active === 2) {
+      expect(db.survivorAuditEntry.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ data: { reason: 'final_two_reached', finalistCount: 2 } }),
+      })
+    }
   })
 
   it('holds the week and recap until a council is publicly revealed', async () => {

@@ -4,6 +4,7 @@ import 'server-only'
 import { randomInt, randomUUID } from 'node:crypto'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { createPlatformNotification } from '@/lib/platform/notification-service'
 import { getRosterPlayerIds } from '@/lib/waiver-wire/roster-utils'
 import { buildSGSchedule } from './config'
@@ -44,22 +45,27 @@ export async function bootstrapSGAfterDraft(leagueId: string) {
   if (league?.leagueVariant !== 'survivor_guillotine') return { status: 'not_applicable' as const }
   const season = await prisma.survivorGuillotineLeague.findUnique({ where: { leagueId } })
   if (!season || season.status !== 'setup') return { status: 'not_applicable' as const }
-  const draft = await prisma.draftSession.findFirst({ where: { leagueId, status: 'completed' },
-    orderBy: { completedAt: 'desc' }, select: { id: true } })
-  if (!draft) return { status: 'draft_incomplete' as const }
-  const [picks, rosters] = await Promise.all([
-    prisma.draftPick.findMany({ where: { sessionId: draft.id, playerId: { not: null } }, select: { playerId: true } }),
-    prisma.roster.findMany({ where: { leagueId }, select: { id: true, playerData: true } }),
-  ])
-  const config = season.config as unknown as SGConfig
+  const draft = await prisma.draftSession.findFirst({ where: { leagueId },
+    orderBy: CURRENT_DRAFT_SESSION_ORDER, select: { id: true, status: true, sessionKind: true } })
+  if (draft?.status !== 'completed' || draft.sessionKind === 'mock') return { status: 'draft_incomplete' as const }
+  const { prepareRenewedSurvivorCalendar } = await import('@/lib/survivor/survivorRenewalCalendar')
+  const renewed = await prepareRenewedSurvivorCalendar(leagueId)
+  const rules = renewed ? await prisma.survivorGuillotineLeague.findUniqueOrThrow({ where: { leagueId } }) : season
+  const rosters = await prisma.roster.findMany({ where: { leagueId }, select: { id: true } })
+  const config = rules.config as unknown as SGConfig
   if (rosters.length !== config.teamCount) throw new Error('Drafted roster count does not match Survivor rules.')
-  const drafted = new Set(rosters.flatMap(roster => getRosterPlayerIds(roster.playerData)))
-  const playerIds = [...new Set(picks.map(p => p.playerId).filter((id): id is string => !!id && drafted.has(id)))]
-  if (!playerIds.length) throw new Error('The completed draft has no player IDs for hidden idols.')
-  if (buildSGSchedule(config).periods.find(p => p.mode === 'merged')?.period !== 1 && !await prisma.survivorGuillotinePower.count({ where: { leagueId } })) {
+  const needsLegacyIdols = !config.eliminationPlan && buildSGSchedule(config).periods.find(p => p.mode === 'merged')?.period !== 1
+  if (needsLegacyIdols && !await prisma.survivorGuillotinePower.count({ where: { leagueId } })) {
+    const [picks, draftedRosters] = await Promise.all([
+      prisma.draftPick.findMany({ where: { sessionId: draft.id, playerId: { not: null } }, select: { playerId: true } }),
+      prisma.roster.findMany({ where: { leagueId }, select: { playerData: true } }),
+    ])
+    const drafted = new Set(draftedRosters.flatMap(roster => getRosterPlayerIds(roster.playerData)))
+    const playerIds = [...new Set(picks.map(p => p.playerId).filter((id): id is string => !!id && drafted.has(id)))]
+    if (!playerIds.length) throw new Error('The completed draft has no player IDs for hidden idols.')
     await seedSGLiveDraftPowers(leagueId, playerIds, config.enabledPowers?.length === 1 ? 1 : Math.min(3, playerIds.length))
   }
-  if (config.tribeFormation === 'random' && !readSGTribes(season.tribes).length) {
+  if (config.tribeFormation === 'random' && !readSGTribes(rules.tribes).length) {
     const shuffled = [...rosters]
     for (let i = shuffled.length - 1; i > 0; i--) {
       const j = randomInt(i + 1)
@@ -614,7 +620,7 @@ export async function advanceSGPeriod(leagueId: string, now = new Date()) {
   const season = await prisma.survivorGuillotineLeague.findUniqueOrThrow({ where: { leagueId } })
   const config = season.config as unknown as SGConfig
   const schedule = buildSGSchedule(config)
-  const nextPeriod = season.currentPeriod + 1
+  const nextPeriod = season.currentPeriod === 0 ? config.eliminationPlan?.firstPeriod ?? 1 : season.currentPeriod + 1
   const row = schedule.periods.find(p => p.period === nextPeriod)
   if (!row || season.status === 'completed') return { advanced: false, reason: 'season_complete' }
   const previous = readSGPeriodState(season.periodState)
@@ -630,6 +636,17 @@ export async function advanceSGPeriod(leagueId: string, now = new Date()) {
   const active = rosters.map(r => r.id).filter(id => !eliminated.has(id))
   if (active.length !== row.teamsEntering) throw new Error('Active manager count does not match the next period.')
   const oldTribes = readSGTribes(season.tribes).filter(m => active.includes(m.rosterId))
+  let startingTribes = oldTribes
+  if (config.eliminationPlan && season.currentPeriod === 0) {
+    const draft = await prisma.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER,
+      select: { status: true, sessionKind: true } })
+    if (draft?.status !== 'completed' || draft.sessionKind === 'mock') return { advanced: false, reason: 'draft_pending' }
+    if (oldTribes.length === 0 && config.tribeFormation === 'random') {
+      const order = selectionOrder(active.map(rosterId => ({ rosterId, tribeId: rosterId })), true)
+      startingTribes = order.map((rosterId, index) => ({ rosterId, tribeId: 'tribe-' + index % config.tribeCount }))
+    }
+    if (startingTribes.length !== active.length) return { advanced: false, reason: 'starting_tribes_pending' }
+  }
   let tribes: SGTribeMember[]
   if (calendar.tribes?.length) {
     tribes = calendar.tribes.map(member => ({ ...member }))
@@ -649,7 +666,15 @@ export async function advanceSGPeriod(leagueId: string, now = new Date()) {
   else if (row.mode === 'merged' || row.mode === 'final_three') tribes = active.map(rosterId => ({ rosterId, tribeId: 'merged' }))
   else if (row.mode === 'gauntlet' && schedule.periods.find(p => p.mode === 'gauntlet')?.period === nextPeriod) {
     return { advanced: false, reason: 'gauntlet_draft_pending' }
-  } else tribes = oldTribes
+  } else tribes = startingTribes
+  if (config.eliminationPlan && row.mode === 'tribe_score') {
+    const tribeSizes = new Map<string, number>()
+    for (const member of tribes) tribeSizes.set(member.tribeId, (tribeSizes.get(member.tribeId) ?? 0) + 1)
+    // Before scoring, give every tribe a chance at immunity without making the chop impossible.
+    if (active.length - Math.max(...tribeSizes.values()) < row.chops) {
+      tribes = active.map(rosterId => ({ rosterId, tribeId: 'merged' }))
+    }
+  }
   if (tribes.length !== active.length || new Set(tribes.map(m => m.rosterId)).size !== active.length ||
       tribes.some(m => !active.includes(m.rosterId))) throw new Error('Next period tribe assignments are incomplete.')
   if (row.mode === 'gauntlet') {
@@ -747,7 +772,7 @@ export async function settleSGGauntletAuction(leagueId: string, now = new Date()
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
   await createPlatformNotification({ userId: owner.claimedByUserId, leagueId, type: 'survivor_guillotine_reward',
     title: 'Your sealed Gauntlet bid won', body: 'Your private idol is available in Survivor Guilly powers.',
-    sourceKey: `survivor-guillotine:${leagueId}:auction:${season.currentPeriod}:${winner.rosterId}` })
+    sourceKey: `survivor-guillotine:${leagueId}:auction:${winner.id}` })
   return { settled: true, period: season.currentPeriod }
 }
 

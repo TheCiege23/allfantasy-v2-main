@@ -180,19 +180,19 @@ export async function runPlannedSurvivorLeague(leagueId: string, now = new Date(
         return latest && !latest.isRevealed ? 'awaiting_reveal' : 'awaiting_elimination'
       }
       // The plan reserves one extra elimination for an Exile return. When
-      // nobody qualifies, three finalists arrive a period early; never vote
-      // out a fourth manager just to satisfy the static schedule.
+      // nobody qualifies, the finalists can arrive a period early. Never vote
+      // out a finalist just to satisfy the static schedule.
       const active = await prisma.survivorPlayer.count({ where: { leagueId, playerState: 'active' } })
-      if (active === 3) {
+      if (active === plan.finalistCount) {
         await withSurvivorSetupTransaction(leagueId, async tx => {
           const existing = await tx.survivorAuditEntry.findFirst({ where: { leagueId, week, action: 'planned_elimination_skipped_final_three' }, select: { id: true } })
-          if (existing || await tx.survivorPlayer.count({ where: { leagueId, playerState: 'active' } }) !== 3) return
-          await tx.survivorAuditEntry.create({ data: { leagueId, week, category: 'automation', action: 'planned_elimination_skipped_final_three', data: { reason: 'final_three_reached' }, isVisibleToPublic: true, isVisibleToCommissioner: true } })
+          if (existing || await tx.survivorPlayer.count({ where: { leagueId, playerState: 'active' } }) !== plan.finalistCount) return
+          await tx.survivorAuditEntry.create({ data: { leagueId, week, category: 'automation', action: 'planned_elimination_skipped_final_three', data: { reason: plan.finalistCount === 3 ? 'final_three_reached' : 'final_two_reached', finalistCount: plan.finalistCount }, isVisibleToPublic: true, isVisibleToCommissioner: true } })
           await tx.survivorGameState.update({ where: { leagueId }, data: { needsTribalLock: false } })
         })
-        return 'final_three_preserved'
+        return plan.finalistCount === 3 ? 'final_three_preserved' : 'final_two_preserved'
       }
-      if (active < 3) return 'cast_below_final_three'
+      if (active < plan.finalistCount) return plan.finalistCount === 3 ? 'cast_below_final_three' : 'cast_below_final_two'
       // The final jury step (survivorFinalJuryStep.ts): once the merged cast is down to the finalists
       // plus the castaways the step sends to the jury, the last immunity cuts it, not a Tribal. Closes
       // the planned elimination the same way the final-three skip does. Best-effort: on a failed read

@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
   locked: new Set<string>(),
   discover: vi.fn(),
   job: vi.fn(),
+  chops: vi.fn(),
   heartbeats: [] as unknown[],
 }))
 
@@ -26,7 +27,7 @@ vi.mock('@/lib/production-health/syncJobRunTelemetry', () => ({
     return r
   },
 }))
-vi.mock('@/lib/survivor-guillotine/live', () => ({ runSGAutomaticChopNight: async () => ({ scanned: 0, due: 0, results: [] }) }))
+vi.mock('@/lib/survivor-guillotine/live', () => ({ runSGAutomaticChopNight: h.chops }))
 vi.mock('@/lib/survivor-guillotine/operations', () => ({
   runSGDueAuctions: async () => ({ scanned: 0, due: 0, results: [] }),
   runSGSelectionDeadlines: async () => ({ scanned: 0, due: 0, results: [] }),
@@ -42,6 +43,7 @@ beforeEach(() => {
   process.env.CRON_SECRET = 's3cret'
   h.locked = new Set(['LOCKED'])
   h.heartbeats = []
+  h.chops.mockResolvedValue({ scanned: 0, due: 0, results: [] })
   h.discover.mockResolvedValue([due('LOCKED'), due('OPEN')])
   h.job.mockResolvedValue({ ok: true, automationJobId: 'j', summary: { message: 'Processed 3 claim(s)' }, message: 'ok' })
 })
@@ -68,5 +70,28 @@ describe('/api/cron/waivers and the move lock', () => {
     expect(h.job).toHaveBeenLastCalledWith(expect.objectContaining({ leagueId: 'OPEN' }))
     expect(h.job).toHaveBeenCalledWith(expect.objectContaining({ leagueId: 'LOCKED' }))
     expect(body).toMatchObject({ processed: 2, skippedLocked: 0 })
+  })
+  it('exposes a held chop in the response and heartbeat while still filling other waivers', async () => {
+    const held = { leagueId: 'GUILLY', period: 9, status: 'held', reason: 'awaiting_finalized_scores',
+      expectedScores: 8, finalizedScores: 7 }
+    h.chops.mockResolvedValue({ scanned: 3, due: 1, results: [held] })
+    const body = await (await call()).json()
+    const summary = { scanned: 3, due: 1, held: 1, failed: 0, results: [held] }
+    expect(body).toMatchObject({ ok: true, processed: 1, survivorGuillotineChopNight: summary })
+    expect(h.heartbeats[0]).toMatchObject({ status: 'success', metadata: { survivorGuillotineChopNight: summary } })
+  })
+
+  it('marks unexpected chop failures partial while still sweeping regular waivers', async () => {
+    h.chops.mockResolvedValue({ scanned: 1, due: 1, results: [
+      { leagueId: 'GUILLY', period: 9, status: 'failed', error: 'transaction failed' },
+    ] })
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const body = await (await call()).json()
+      expect(body).toMatchObject({ ok: false, processed: 1, survivorGuillotineChopNight: { held: 0, failed: 1 } })
+      expect(h.heartbeats[0]).toMatchObject({ status: 'partial' })
+    } finally {
+      log.mockRestore()
+    }
   })
 })

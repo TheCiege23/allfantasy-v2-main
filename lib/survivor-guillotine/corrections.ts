@@ -10,12 +10,19 @@ export function partitionReleasedPlayers(released: string[], ownedElsewhere: Rea
 }
 
 /** Historical final-score rows must not block a later ceremony for the active field. */
+export class SGFinalScoresPendingError extends Error {
+  constructor(readonly expected: number, readonly finalized: number) {
+    super('Every active roster needs one finalized score.')
+    this.name = 'SGFinalScoresPendingError'
+  }
+}
+
 export function selectActiveFinalScores<T extends { rosterId: string }>(scores: T[], activeRosterIds: string[]): T[] {
   const active = new Set(activeRosterIds)
   const selected = scores.filter(score => active.has(score.rosterId))
-  if (selected.length !== active.size || new Set(selected.map(score => score.rosterId)).size !== active.size) {
-    throw new Error('Every active roster needs one finalized score.')
-  }
+  const unique = new Set(selected.map(score => score.rosterId))
+  if (selected.length !== unique.size) throw new Error('Duplicate finalized scores for an active roster.')
+  if (unique.size !== active.size) throw new SGFinalScoresPendingError(active.size, unique.size)
   return selected
 }
 

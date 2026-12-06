@@ -12,7 +12,7 @@ import { createPlatformNotification } from '@/lib/platform/notification-service'
 import { buildSGSchedule } from './config'
 import { resolveSGPeriod } from './competition'
 import type { SGTieDecision } from './competition'
-import { isAutomaticCeremonyDue, partitionReleasedPlayers, selectActiveFinalScores } from './corrections'
+import { isAutomaticCeremonyDue, partitionReleasedPlayers, SGFinalScoresPendingError, selectActiveFinalScores } from './corrections'
 import { createSGWeeklyReward, seedSGDraftIdols } from './rewards'
 import { parseSGActionCommand, parseSGPowerCommand, powersVisibleTo, validateSGPowerPlay } from './powers'
 import { readFaabOnChop } from '@/lib/guillotine/faabOnChop'
@@ -134,7 +134,8 @@ export async function configureSGLivePeriod(leagueId: string, tribes: SGTribeMem
   const schedule = buildSGSchedule(config)
   if (!schedule.periods.some(p => p.period === state.period)) throw new Error('Unknown scoring period.')
   if (state.period < season.currentPeriod) throw new Error('Cannot rewrite a completed period.')
-  if (state.period > season.currentPeriod + 1) throw new Error('Complete the previous period first.')
+  const next = season.currentPeriod === 0 ? config.eliminationPlan?.firstPeriod ?? 1 : season.currentPeriod + 1
+  if (state.period > next) throw new Error('Complete the previous period first.')
   const previousState = readSGPeriodState(season.periodState)
   if (state.period > season.currentPeriod && season.currentPeriod > 0 && !previousState?.ceremonyStarted) throw new Error('Complete the previous ceremony before opening the next period.')
   if (state.period === season.currentPeriod && previousState?.ceremonyStarted) throw new Error('A completed period cannot be reconfigured.')
@@ -145,7 +146,7 @@ export async function configureSGLivePeriod(leagueId: string, tribes: SGTribeMem
       next.rosterId === old.rosterId && next.tribeId === old.tribeId))
     if (!same) throw new Error('A played tribe-swap token locked this period’s tribe assignments.')
   }
-  const requiresDraftIdol = state.period === 1 && schedule.periods.find(p => p.mode === 'merged')?.period !== 1
+  const requiresDraftIdol = !config.eliminationPlan && state.period === 1 && schedule.periods.find(p => p.mode === 'merged')?.period !== 1
   if (requiresDraftIdol && !(await prisma.survivorGuillotinePower.count({ where: { leagueId, kind: 'personal_immunity', binding: 'player' } }))) throw new Error('Seed the hidden draft idol pool before Week 1.')
   const rosters = await prisma.roster.findMany({ where: { leagueId }, select: { id: true, playerData: true } })
   const allowed = new Set(rosters.map(r => r.id))
@@ -224,6 +225,7 @@ export async function seedSGLiveDraftPowers(leagueId: string, playerIds: string[
   const existing = await prisma.survivorGuillotinePower.count({ where: { leagueId } })
   if (existing) throw new Error('Draft powers are already seeded.')
   const config = season.config as unknown as SGConfig
+  if (config.eliminationPlan) return { count: 0 }
   const uniqueIds = [...new Set(playerIds)]
   if (uniqueIds.length !== playerIds.length || uniqueIds.length < count) throw new Error('Choose distinct eligible draft players.')
   const picks = await prisma.draftPick.findMany({ where: { session: { leagueId, status: 'completed' }, playerId: { in: uniqueIds } }, select: { playerId: true } })
@@ -283,7 +285,7 @@ export async function awardSGLiveWeeklyPower(leagueId: string, period: number) {
   if (!awarded) return { awarded: false, period }
   await createPlatformNotification({ userId: reward.ownerId, leagueId, type: 'survivor_guillotine_reward',
     title: 'Chimmy has a private reward for you', body: `You earned a hidden ${reward.kind.replaceAll('_', ' ')}. Open your Survivor Guilly powers to use it before the merge.`,
-    sourceKey: `survivor-guillotine:${leagueId}:reward:${period}:${reward.ownerId}` })
+    sourceKey: `survivor-guillotine:${leagueId}:${league.season}:reward:${period}:${reward.ownerId}` })
   return { awarded: true, period }
 }
 
@@ -524,7 +526,7 @@ export async function executeSGLiveChop(leagueId: string, periodNumber: number) 
   }
   const previous = await prisma.survivorGuillotineChop.count({ where: { leagueId, period: periodNumber, reversedAt: null } })
   if (previous) throw new Error('This period has already been chopped.')
-  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { season: true, userId: true, settings: true } })
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { season: true, userId: true, settings: true, platform: true } })
   if (!league) throw new Error('League not found.')
   const [rosters, scores, priorScores, pastChops, sealed] = await Promise.all([
     prisma.roster.findMany({ where: { leagueId }, orderBy: { id: 'asc' }, select: { id: true, playerData: true, redraftRosterId: true, updatedAt: true } }),
@@ -535,11 +537,16 @@ export async function executeSGLiveChop(leagueId: string, periodNumber: number) 
   ])
   const eliminated = new Set(pastChops.map(c => c.rosterId))
   const active = rosters.filter(r => !eliminated.has(r.id))
-  // Finalized rows may still exist for managers chopped in earlier periods.
-  // Only the active field can decide this ceremony or satisfy its score gate.
-  const activeScores = period.mode === 'off' ? [] : selectActiveFinalScores(scores, active.map(r => r.id))
   const hasRedraftSeason = await prisma.redraftSeason.count({ where: { leagueId } })
   if (hasRedraftSeason && active.some(r => !r.redraftRosterId)) throw new Error('One or more active rosters lack their redraft link; reconcile rosters before chopping.')
+  // Finalized rows may still exist for managers chopped in earlier periods.
+  // Only the active field can decide this ceremony or satisfy its score gate.
+  let finalScores = scores
+  if (period.mode !== 'off' && config.eliminationPlan && config.nbaScoring !== 'capped_games' && hasRedraftSeason && isNativePlatform(league.platform)) {
+    const { publishMissingSGRedraftScores } = await import('./redraftResults')
+    finalScores = await publishMissingSGRedraftScores(leagueId, league.season, periodNumber, active, scores)
+  }
+  const activeScores = period.mode === 'off' ? [] : selectActiveFinalScores(finalScores, active.map(r => r.id))
   const tribes = readSGTribes(season.tribes)
   const byTribe = new Map(tribes.map(m => [m.rosterId, m.tribeId]))
   if (active.length !== period.teamsEntering || active.some(r => !byTribe.has(r.id))) throw new Error('Active rosters or tribe assignments do not match the season schedule.')
@@ -666,7 +673,7 @@ export async function executeSGLiveChop(leagueId: string, periodNumber: number) 
       type: 'system', message: `Survivor Guilly final placements are set for period ${periodNumber}.`,
       metadata: { survivorGuillotine: true, event: 'final_placements', period: periodNumber, rosterIds: result.placements } } })
     const finished = await tx.survivorGuillotineLeague.updateMany({ where: { leagueId, revision: season.revision },
-      data: { status: period.mode === 'final_three' ? 'completed' : 'active', revision: { increment: 1 },
+      data: { status: period.mode === 'final_three' || (config.eliminationPlan && period.teamsLeaving === 1) ? 'completed' : 'active', revision: { increment: 1 },
         scoreHistory: { ...history, [String(periodNumber)]: Object.fromEntries(scoreById) } as Prisma.InputJsonValue,
         periodHistory: { ...(season.periodHistory as Record<string, unknown>), [String(periodNumber)]: {
           period: periodNumber, mode: period.mode, immuneTribeId: result.immuneTribeId,
@@ -684,7 +691,7 @@ export async function executeSGLiveChop(leagueId: string, periodNumber: number) 
             immuneTribeId: result.immuneTribeId, faabSplit } } as unknown as Prisma.InputJsonValue } })
     if (finished.count !== 1) throw new Error('Season changed during the chop; retry with fresh scores and powers.')
     if (hosted) await tx.leagueChatMessage.create({ data: { leagueId, userId: league.userId, type: 'system',
-      message: result.placements.length
+      message: result.placements.length && !config.eliminationPlan
         ? `Survivor Guilly period ${periodNumber} final placements: ${result.placements.join(', ')}.`
         : `Survivor Guilly period ${periodNumber} chop: ${result.choppedTeamIds.join(', ')} eliminated. Their players enter waivers.`,
       metadata: { survivorGuillotine: true, event: 'hosted_ceremony_advanced', period: periodNumber, stage: 3,
@@ -720,8 +727,11 @@ export async function reconcileSGLiveStatCorrection(leagueId: string) {
   if (!state?.ceremonyStarted || !state.chopSnapshot) return { status: 'not_completed' as const }
   const config = season.config as unknown as SGConfig
   const period = buildSGSchedule(config).periods.find(p => p.period === state.period)
-  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { season: true, userId: true } })
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { season: true, userId: true, settings: true } })
   if (!period || !league) throw new Error('Period or league not found.')
+  if (season.status === 'completed' && (league.settings as Record<string, unknown> | null)?.survivor_archive_season === league.season) {
+    return { status: 'archived' as const }
+  }
   const original = state.chopSnapshot
   const ids = original.teams.map(t => t.id)
   const finalScores = await prisma.teamWeekResult.findMany({ where: { leagueId, season: league.season,
@@ -830,39 +840,60 @@ export async function reconcileSGLiveStatCorrection(leagueId: string) {
     correctedResult: result }
 }
 
+export type SGAutoChopResult = {
+  leagueId: string
+  period: number
+  status: string
+  reason?: 'awaiting_finalized_scores'
+  expectedScores?: number
+  finalizedScores?: number
+  error?: string
+}
+
 /** Called by the five-minute waiver heartbeat before claims are processed. */
 export async function runSGAutomaticChopNight(now = new Date(), limit = 10) {
   const candidates = await prisma.survivorGuillotineLeague.findMany({ where: {
-    status: { in: ['active', 'completed'] },
-  }, select: { leagueId: true, config: true, periodState: true, currentPeriod: true },
+    OR: [{ status: { in: ['active', 'completed'] } }, { status: 'setup', currentPeriod: 0 }],
+  }, select: { leagueId: true, config: true, periodState: true, currentPeriod: true, periodCalendar: true },
     orderBy: [{ lastCorrectionCheckAt: 'asc' }, { updatedAt: 'desc' }] })
   const due = candidates.filter(row => {
     const config = row.config as unknown as SGConfig
     const state = readSGPeriodState(row.periodState)
+    if (row.currentPeriod === 0 && config.eliminationPlan && config.ceremonyMode === 'automatic') {
+      const calendar = row.periodCalendar as Record<number, { scoringStartsAt?: string }> | null
+      const startsAt = Date.parse(calendar?.[config.eliminationPlan.firstPeriod]?.scoringStartsAt ?? '')
+      return Number.isFinite(startsAt) && startsAt <= now.getTime()
+    }
     return isAutomaticCeremonyDue({ mode: config.ceremonyMode, ceremonyAt: state?.ceremonyAt ?? null,
       statePeriod: state?.period ?? null, currentPeriod: row.currentPeriod, now })
   }).sort((a, b) => Number(readSGPeriodState(a.periodState)?.ceremonyStarted === true) -
     Number(readSGPeriodState(b.periodState)?.ceremonyStarted === true)).slice(0, limit)
-  const results: { leagueId: string; status: string; error?: string }[] = []
+  const results: SGAutoChopResult[] = []
   for (const row of due) {
     try {
+      if (row.currentPeriod === 0) {
+        const { advanceSGPeriod } = await import('./operations')
+        const opened = await advanceSGPeriod(row.leagueId, now)
+        results.push({ leagueId: row.leagueId, period: row.currentPeriod, status: opened.advanced ? 'advanced' : String(opened.reason) })
+        continue
+      }
       const state = readSGPeriodState(row.periodState)!
       const options={now,ceremonyAt:state.ceremonyAt,config:row.config as unknown as SGConfig,period:row.currentPeriod}
       let needsChop=!state.ceremonyStarted
       if(state.ceremonyStarted && await sgAutomationAllowed(row.leagueId,'corrections',options)){
         const correction=await reconcileSGLiveStatCorrection(row.leagueId)
         if(['commissioner_required','awaiting_final_scores','not_completed'].includes(correction.status)){
-          await recordSGAutomation(row.leagueId,'corrections','held');results.push({leagueId:row.leagueId,status:'correction_review'});continue
+          await recordSGAutomation(row.leagueId,'corrections','held');results.push({leagueId:row.leagueId,period:row.currentPeriod,status:'correction_review'});continue
         }
         needsChop=correction.status==='reversed'
       }
       if(needsChop){
         if(!await sgAutomationAllowed(row.leagueId,'chops',options)){
           await prisma.survivorGuillotineLeague.update({where:{leagueId:row.leagueId},data:{lastCorrectionCheckAt:now}})
-          results.push({leagueId:row.leagueId,status:'manual_paused_or_waiting'});continue
+          results.push({leagueId:row.leagueId,period:row.currentPeriod,status:'manual_paused_or_waiting'});continue
         }
         const result=await executeSGLiveChop(row.leagueId,row.currentPeriod)
-        if(result.status!=='resolved'){await recordSGAutomation(row.leagueId,'chops','held');results.push({leagueId:row.leagueId,status:'commissioner_required'});continue}
+        if(result.status!=='resolved'){await recordSGAutomation(row.leagueId,'chops','held');results.push({leagueId:row.leagueId,period:row.currentPeriod,status:'commissioner_required'});continue}
         await recordSGAutomation(row.leagueId,'chops','completed')
       }
       const fresh=await prisma.survivorGuillotineLeague.findUniqueOrThrow({where:{leagueId:row.leagueId},select:{rewardPeriods:true,status:true}})
@@ -870,17 +901,22 @@ export async function runSGAutomaticChopNight(now = new Date(), limit = 10) {
         await awardSGLiveWeeklyPower(row.leagueId,row.currentPeriod)
       }
       // Never put reward timing or recipients into public runtime receipts.
-      if(fresh.status==='completed'){await recordSGAutomation(row.leagueId,'chops','completed');results.push({leagueId:row.leagueId,status:'season_completed'});continue}
+      if(fresh.status==='completed'){await recordSGAutomation(row.leagueId,'chops','completed');results.push({leagueId:row.leagueId,period:row.currentPeriod,status:'season_completed'});continue}
       const {advanceSGPeriod}=await import('./operations')
       const allowed=await sgAutomationAllowed(row.leagueId,'advance',options)
       const advanced=allowed?await advanceSGPeriod(row.leagueId,now):{advanced:false,reason:'manual_or_phase_review'}
       await prisma.survivorGuillotineLeague.update({where:{leagueId:row.leagueId},data:{lastCorrectionCheckAt:now}})
       await recordSGAutomation(row.leagueId,'advance',advanced.advanced?'completed':'held')
-      results.push({leagueId:row.leagueId,status:advanced.advanced?'advanced':'reason' in advanced?String(advanced.reason):'chopped'})
+      results.push({leagueId:row.leagueId,period:row.currentPeriod,status:advanced.advanced?'advanced':'reason' in advanced?String(advanced.reason):'chopped'})
     } catch (error) {
       await recordSGAutomation(row.leagueId,'chops','held').catch(()=>{})
-      results.push({ leagueId: row.leagueId, status: 'failed',
-        error: error instanceof Error ? error.message : 'Unknown error' })
+      const scope = { leagueId: row.leagueId, period: row.currentPeriod }
+      if (error instanceof SGFinalScoresPendingError) {
+        results.push({ ...scope, status: 'held', reason: 'awaiting_finalized_scores',
+          expectedScores: error.expected, finalizedScores: error.finalized })
+      } else {
+        results.push({ ...scope, status: 'failed', error: error instanceof Error ? error.message : 'Unknown error' })
+      }
     } finally {
       await prisma.survivorGuillotineLeague.update({where:{leagueId:row.leagueId},data:{lastCorrectionCheckAt:now}}).catch(()=>{})
     }

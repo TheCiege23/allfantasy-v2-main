@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isAutomaticCeremonyDue, partitionReleasedPlayers, selectActiveFinalScores } from '@/lib/survivor-guillotine/corrections'
+import { isAutomaticCeremonyDue, partitionReleasedPlayers, SGFinalScoresPendingError, selectActiveFinalScores } from '@/lib/survivor-guillotine/corrections'
 
 describe('Survivor Guilly correction recovery', () => {
   it('restores free players but preserves settled waiver ownership', () => {
@@ -22,5 +22,17 @@ describe('Survivor Guilly correction recovery', () => {
       { rosterId: 'active-2', points: 100 }]
     expect(selectActiveFinalScores(scores, ['active-1', 'active-2'])).toEqual(scores.slice(1))
     expect(() => selectActiveFinalScores(scores, ['active-1', 'missing'])).toThrow('Every active roster')
+  })
+  it('reports a missing count without treating duplicate active results as pending', () => {
+    const a = { rosterId: 'a' }
+    expect(() => selectActiveFinalScores([a], ['a', 'b'])).toThrow(SGFinalScoresPendingError)
+    let pending: unknown
+    try {
+      selectActiveFinalScores([a, { rosterId: 'old-chop' }], ['a', 'b'])
+    } catch (error) {
+      pending = error
+    }
+    expect(pending).toMatchObject({ expected: 2, finalized: 1 })
+    expect(() => selectActiveFinalScores([a, a], ['a', 'b'])).toThrow('Duplicate finalized scores')
   })
 })
