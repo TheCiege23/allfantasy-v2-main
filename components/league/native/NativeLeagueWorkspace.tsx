@@ -80,6 +80,8 @@ type Props = AppShellProps & {
   activeTab: string
   isCommissioner: boolean
   onSelectTab: (id: string) => void
+  /** The native league route resolves its initial tab before synchronizing the URL. */
+  selectInitialTab?: boolean
   onOpenSettings: () => void
   /** Kept for callers; on phone Chimmy is now the gold #chimmy channel inside League chat. */
   onOpenChimmy?: () => void
@@ -157,7 +159,7 @@ function useLeagueUnread(enabled: boolean, refreshKey: unknown) {
 
 const SWITCHER_GROUP_ORDER = ['needs', 'live', 'other'] as const
 
-export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importActions = null, headingBadges = null, memberMenu = null, headingExtras = null, league, leagues, tabs, activeTab, isCommissioner, onSelectTab, onOpenSettings, rail, guillotineBanner = null, seasonFacts = null, seasonClock: seasonClockProp, children, ...shell }: Props) {
+export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importActions = null, headingBadges = null, memberMenu = null, headingExtras = null, league, leagues, tabs, activeTab, isCommissioner, onSelectTab, selectInitialTab = true, onOpenSettings, rail, guillotineBanner = null, seasonFacts = null, seasonClock: seasonClockProp, children, ...shell }: Props) {
   /** The older shell survives only for an imported league shown inside the dashboard iframe. */
   const workspace = native || !shell.embedCenterOnly
   const [memberMenuOpen, setMemberMenuOpen] = useState(false)
@@ -321,12 +323,12 @@ export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importAct
   useEffect(() => {
     if (!workspace) return
     try {
-      if (restoredLeague.current !== league.id) {
+      if (selectInitialTab && restoredLeague.current !== league.id) {
         if (restoreWanted.current?.league !== league.id) {
           const explicit = new URLSearchParams(window.location.search)
           const previous = explicit.has('view') || explicit.has('tab')
             ? null
-            : nativeLeagueLandingTab({ remembered: localStorage.getItem(memoryKey(league.id)), firstTopTabId, draftDone })
+            : nativeLeagueLandingTab(tabs, draftDone) ?? firstTopTabId
           restoreWanted.current = { league: league.id, tab: previous, from: activeTab }
         }
         const wanted = restoreWanted.current.tab
@@ -336,7 +338,7 @@ export function NativeLeagueWorkspace({ native, sourceLeagueId = null, importAct
       }
       localStorage.setItem(memoryKey(league.id), activeTab)
     } catch { /* storage is optional */ }
-  }, [workspace, league.id, activeTab, tabs, onSelectTab, firstTopTabId, draftDone])
+  }, [workspace, league.id, activeTab, tabs, onSelectTab, selectInitialTab, firstTopTabId, draftDone])
   useEffect(() => {
     const dialog = switcherRef.current
     if (switcherOpen && dialog && !dialog.open) { dialog.showModal(); searchRef.current?.focus() }

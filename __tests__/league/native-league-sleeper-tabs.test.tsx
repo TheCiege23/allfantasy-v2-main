@@ -154,7 +154,8 @@ describe('coming back to a league reopens the last tab', () => {
   it('before the draft: opens on Draft, not the tab last open (owner, 2026-12-02)', () => {
     localStorage.setItem(memory, 'settings')
     const onSelectTab = vi.fn()
-    render(workspace(CORE, 'native_home', onSelectTab, preDraftLeague))
+    render(workspace([{ id: 'draft', label: 'Draft' }, ...CORE], 'native_home', onSelectTab, preDraftLeague))
+    expect(onSelectTab).toHaveBeenCalledWith('draft')
     expect(onSelectTab).not.toHaveBeenCalledWith('settings')
   })
 

@@ -151,11 +151,9 @@ describe('NFL redraft core — deep-link blocker', () => {
     expect(src).toMatch(/if \(ids\.has\(target\)\) \{[^}]*\bsetActiveTab\(target\)/)
   })
 
-  it('resets activeTab back to a valid tabDefs.id if it drifts', () => {
-    // After tabDefs recomputes (e.g. variant change, in-season toggle), any
-    // stale `activeTab` like 'settings' is forced back to tabDefs[0]. This
-    // is what guarantees a fresh load can never land on a hidden tab.
-    expect(src).toMatch(/setActiveTab\(\(prev\) => \(ids\.has\(prev\) \? prev : tabDefs\[0\]\?\.id \?\? 'draft'\)\)/)
+  it('falls back to the phase-appropriate tab if the active tab is removed', () => {
+    expect(src).toContain("const defaultTab = nativeEntryTab ?? tabDefs[0]?.id ?? 'draft'")
+    expect(src).toContain('setActiveTab((prev) => (ids.has(prev) ? prev : defaultTab))')
   })
 })
 
