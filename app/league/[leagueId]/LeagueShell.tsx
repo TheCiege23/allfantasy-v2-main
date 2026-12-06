@@ -255,7 +255,7 @@ import { useMyLeaguesRailCollapse } from '@/hooks/useMyLeaguesRailCollapse'
 import { SpecialtyLeagueAtmosphere } from '@/components/league-atmosphere/SpecialtyLeagueAtmosphere'
 import { useGuillotineAtmosphere } from '@/components/league-atmosphere/useGuillotineAtmosphere'
 import { isGuillotineAtmosphereLeague } from '@/lib/guillotine/guillotineAtmosphere'
-import { GUILLY_MATCHUP_ALIASES, nativeLeaguePhase } from '@/lib/league/nativeLeagueNavigation'
+import { GUILLY_MATCHUP_ALIASES, nativeLeagueLandingTab, nativeLeaguePhase } from '@/lib/league/nativeLeagueNavigation'
 import { TournamentIntroVideoOverlay } from '@/components/tournament/TournamentIntroVideoOverlay'
 import {
   SpecialtyLeagueHomeHero,
@@ -501,7 +501,10 @@ export function LeagueShell({
   const { summary: capSummary } = useIdpCapSummary(league.id, capRosterId)
   const idpCapEnabled = Boolean(capSummary)
   const { t } = useLanguage()
-  const shouldUseMatchupPrimary = shouldUseMatchupInsteadOfDraft(league)
+  const nativeWorkspace = isNativePlatform(league.platform)
+  const nativePhase = nativeWorkspace ? nativeLeaguePhase(league) : null
+  const nativeDraftDone = nativePhase !== null && nativePhase !== 'Setup' && nativePhase !== 'Draft'
+  const shouldUseMatchupPrimary = nativeWorkspace ? nativeDraftDone : shouldUseMatchupInsteadOfDraft(league)
   const isPredraftLifecycle = useMemo(() => {
     const state = String(league.lifecycleState ?? '').trim().toLowerCase()
     return state === 'pre_draft' || state === 'predraft' || state === 'draft_setup' || state === 'setup'
@@ -582,7 +585,6 @@ export function LeagueShell({
     [redraftSeason, league],
   )
 
-  const nativeWorkspace = isNativePlatform(league.platform)
   /*
    * Every league opens in the one workspace (NativeLeagueWorkspace) since 2026-11-22: native and imported leagues
    * looked like two different products. `nativeWorkspace` still means HOSTED ON AF and still gates the native-only
@@ -772,7 +774,9 @@ export function LeagueShell({
   ])
   const tabDefs = useMemo(() => withoutClosedTradeTabs(allTabDefs, bestBallNoTrades), [allTabDefs, bestBallNoTrades])
   const tabIdSet = useMemo(() => new Set(tabDefs.map((tab) => tab.id)), [tabDefs])
-  const [activeTab, setActiveTab] = useState<string>(() => tabDefs[0]?.id ?? 'draft')
+  const nativeEntryTab = nativeWorkspace ? nativeLeagueLandingTab(tabDefs, nativeDraftDone) : null
+  const defaultTab = nativeEntryTab ?? tabDefs[0]?.id ?? 'draft'
+  const [activeTab, setActiveTab] = useState<string>(() => defaultTab)
   // "Fine-tune your league" (Simplify Phase 2): opened from the Draft tab's door, shown in the Draft tab's place.
   const [fineTuneOpen, setFineTuneOpen] = useState(false)
   useEffect(() => {
@@ -866,8 +870,8 @@ export function LeagueShell({
 
   useEffect(() => {
     const ids = new Set(tabDefs.map((t) => t.id))
-    setActiveTab((prev) => (ids.has(prev) ? prev : tabDefs[0]?.id ?? 'draft'))
-  }, [tabDefs])
+    setActiveTab((prev) => (ids.has(prev) ? prev : defaultTab))
+  }, [tabDefs, defaultTab])
 
   const nflMatchupLandingApplied = useRef(false)
   const nflMatchupLandingDeepLinkSeen = useRef(false)
@@ -948,12 +952,12 @@ export function LeagueShell({
   /** Pirate leagues open on their protection and claim deck. */
   useEffect(() => {
     const deepLink = searchParams?.get('view') ?? searchParams?.get('tab')
-    if (deepLink?.trim() || pirateLandingApplied.current || userPickedTabRef.current) return
+    if (nativeEntryTab || deepLink?.trim() || pirateLandingApplied.current || userPickedTabRef.current) return
     if (league.leagueType !== 'pirate' && league.leagueVariant !== 'pirate') return
     if (!tabDefs.some((tab) => tab.id === 'pirate')) return
     setActiveTab('pirate')
     pirateLandingApplied.current = true
-  }, [league.id, league.leagueType, league.leagueVariant, tabDefs, searchParams])
+  }, [league.id, league.leagueType, league.leagueVariant, tabDefs, searchParams, nativeEntryTab])
 
   /** Zombie leagues default to the Zombie hub (once per visit) when no deep link. */
   useEffect(() => {
@@ -1003,7 +1007,13 @@ export function LeagueShell({
     const view = searchParams?.get('view')
     const tabParam = searchParams?.get('tab')
     const raw = view ?? tabParam
-    if (!raw) return
+    if (!raw?.trim()) {
+      if (nativeEntryTab) {
+        pendingIncomingTabRef.current = nativeEntryTab
+        setActiveTab(nativeEntryTab)
+      }
+      return
+    }
     const key = raw.trim().toLowerCase()
     // Ignore our own URL echo: if this ?view= is the value we just mirrored from activeTab,
     // re-applying it would swap activeTab<->URL every render (the Draft/League flicker). Only
@@ -1124,7 +1134,7 @@ export function LeagueShell({
        */
       pendingIncomingTabRef.current = target
     }
-  }, [searchParams, tabDefs, league.sport, shouldUseMatchupPrimary, nflRedraftCore, nativeWorkspace])
+  }, [searchParams, tabDefs, league.sport, shouldUseMatchupPrimary, nflRedraftCore, nativeWorkspace, nativeEntryTab])
 
   useEffect(() => {
     if (!searchParams) return
@@ -1868,6 +1878,7 @@ export function LeagueShell({
         ) : null}
         <NativeLeagueWorkspace
           native={nativeWorkspace}
+          selectInitialTab={!nativeWorkspace}
           sourceLeagueId={sourceLinkLeagueId !== undefined ? sourceLinkLeagueId : league.platformLeagueId ?? null}
           headingBadges={isCollegeProPairable(league.platform) ? <CollegeProPairChip leagueId={league.id} variant="native" /> : null}
           importActions={

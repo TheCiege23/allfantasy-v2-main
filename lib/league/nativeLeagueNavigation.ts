@@ -376,26 +376,8 @@ export function leagueSectionHref(league: UserLeague, view: string) {
   return leagueSwitchHref({ id: decodeURIComponent(id), platform: native ? 'allfantasy' : 'imported' }, { view })
 }
 
-/**
- * The tab a league opens on when the URL names none (owner, 2026-11-25):
- * - before and during the draft, the first top tab — Draft (or Keepers while a keeper window is open);
- * - after the draft, the first top tab — Matchup (Chop in a guillotine league).
- *
- * 🛑 AFTER THE DRAFT THE MATCHUP ALWAYS WINS (owner, 2026-11-28: "The first screen should be the matchup
- * screen if the draft happens already. When I opened the league, roster was first"). The tab last open in
- * a league used to win in every phase (owner, 2026-11-19: "it resets to home"), so a manager who had last
- * looked at the roster reopened a drafted league on the roster. Now the remembered tab is kept only before
- * and during the draft; once the league has drafted, every fresh open lands on its matchup.
- * Switching leagues carries `?view=` in the URL, which never reaches this function, so a deliberate
- * jump to another league's roster still opens the roster.
- */
-export function nativeLeagueLandingTab(input: {
-  remembered: string | null
-  firstTopTabId: string | null
-  draftDone: boolean
-}): string | null {
-  // Before the draft the Draft tab wins too (owner, 2026-12-02: "all leagues before the draft land on the draft
-  // page and after land on the matchup page"). A remembered tab used to win here, so one look at Team before the
-  // draft, or last season's Matchup in a renewed league, became where the league opened from then on.
-  return input.firstTopTabId
+/** Fresh opens follow the draft phase. Guillotine uses Chop in place of a head-to-head matchup. */
+export function nativeLeagueLandingTab(tabs: readonly WorkspaceTab[], draftDone: boolean): string | null {
+  const candidates = draftDone ? ['guillotine', ...GUILLY_MATCHUP_ALIASES] : ['draft']
+  return candidates.find(id => tabs.some(tab => tab.id === id)) ?? null
 }
