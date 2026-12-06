@@ -184,66 +184,9 @@ function reportTelemetryLoss(where: string, ctx: SyncJobContext, reason: unknown
 const ABANDONED_AFTER_MS = 30 * 60_000
 
 /**
- * Why this exists (Aug 2026): `withSyncJobRun` writes a `running` row up front and closes it in
- * its own `try/catch`. That covers a job that THROWS — but not a job that is killed. When Vercel
- * terminates a function at `maxDuration`, no user code runs afterwards: no catch, no `finally`,
- * no `finishRun`. The row stays `running` forever.
- *
- * `cron-decision-os-activity-ingest` accumulated six such rows. They are not merely untidy —
- * they actively DOWNGRADE the alarm. `computeJobHealth` in `productionHealthCore.ts` checks
- * `runningTooLong` BEFORE its freshness branches, so a permanently-`running` job reports
- * `warning` ("appears stuck") and can never escalate to the `failed` that a >210h-old last
- * success would otherwise produce. A dead job shows amber indefinitely instead of red.
- *
- * Reaping converts those rows to `failed`, which restores the normal failed/very-stale
- * escalation. Scoped to a single `jobName` so one job can never disturb another's telemetry,
- * and driven off `startedAt` so it needs no heartbeat column.
- *
- * Returns the number of rows reaped (0 when the model is unavailable or nothing was stale).
- */
-export async function reapAbandonedRuns(
-  jobName: string,
-  options: { now?: number; abandonedAfterMs?: number } = {},
-): Promise<number> {
-  const model = getModel()
-  if (!model || typeof model.updateMany !== "function") return 0
-  const now = options.now ?? Date.now()
-  const abandonedAfterMs = options.abandonedAfterMs ?? ABANDONED_AFTER_MS
-  const cutoff = new Date(now - abandonedAfterMs)
-  try {
-    const { count } = await model.updateMany({
-      where: { jobName, status: "running", startedAt: { lt: cutoff } },
-      data: {
-        status: "failed",
-        errorMessage:
-          "abandoned: run never reported a terminal status (function killed at maxDuration, or the process died). Marked failed by the stale-run reaper.",
-        completedAt: new Date(now),
-      },
-    })
-    return count ?? 0
-  } catch {
-    // Telemetry maintenance is best-effort — it must never break the job that triggered it.
-    return 0
-  }
-}
-
-/**
- * The gap `reapAbandonedRuns` cannot close, swept across EVERY job name.
- *
- * The per-job reaper above runs from `withSyncJobRun`, so a job only self-heals **on its next
- * fire**. A job that never fires again — removed from the schedule, renamed, or dead because the
- * thing that fires it broke — keeps its `running` row forever, and that row is exactly the one
- * that matters: `computeJobHealth` checks `runningTooLong` BEFORE its freshness branches, so the
- * deadest job on the board reports amber "appears stuck" and can never escalate to red.
- *
- * The 30-minute cutoff is inherited deliberately. It is justified by the longest `maxDuration`
- * declared anywhere in this repo (300s, verified across `app/**`), not by the per-job scoping —
- * no invocation can outlive that ceiling, so a `running` row older than 30 minutes is abandoned
- * whoever owns it. Widening the sweep therefore does not require widening the window.
- *
- * ⚠ Returns `available: false` when the Prisma model is missing, because `reaped: 0` alone is
- * ambiguous — it reads identically for "nothing was stale" and "we could not look". The caller
- * needs to tell a healthy sweep from a blind one.
+ * Close abandoned runs across all jobs, including jobs that stopped firing. This restores
+ * normal failure escalation for runs that could never record a terminal status.
+ * An unavailable database is reported separately from a sweep that found nothing.
  */
 export async function reapAllAbandonedRuns(
   options: { now?: number; abandonedAfterMs?: number } = {},
@@ -256,20 +199,44 @@ export async function reapAllAbandonedRuns(
   }
   try {
     const { count } = await model.updateMany({
-      // No `jobName` — that omission IS the feature. Scoping this would reproduce the per-job
-      // reaper and leave the never-fires-again case exactly as broken as it was.
+      // Use the same cutoff for jobs that continue firing and jobs that have stopped.
       where: { status: "running", startedAt: { lt: cutoff } },
       data: {
         status: "failed",
         errorMessage:
-          "abandoned: run never reported a terminal status (function killed at maxDuration, or the process died). Marked failed by the scheduled cross-job reaper.",
+          "abandoned: run never reported a terminal status (function killed at maxDuration, or the process died). Marked failed by the shared stale-run sweep.",
         completedAt: new Date(now),
       },
     })
     return { available: true, reaped: count ?? 0, cutoff: cutoff.toISOString() }
   } catch {
-    // Best-effort, like its sibling — but report it as unavailable rather than as a clean zero.
+    // Keep the unavailable result distinct from a successful sweep that found nothing.
     return { available: false, reaped: 0, cutoff: cutoff.toISOString() }
+  }
+}
+
+const ABANDONED_RUN_SWEEP_INTERVAL_MS = 5 * 60_000
+const ABANDONED_RUN_SWEEP_RETRY_MS = 60_000
+
+// Next bundles route handlers separately. Share the sweep interval across those bundles in
+// the same process. The scheduled housekeeping route remains an independent fallback.
+const sweepRuntime = globalThis as typeof globalThis & {
+  __allFantasyAbandonedRunSweep?: { inProgress: boolean; nextAttemptAt: number }
+}
+
+async function sweepAbandonedRunsIfDue(now: number): Promise<void> {
+  const state = (sweepRuntime.__allFantasyAbandonedRunSweep ??= {
+    inProgress: false,
+    nextAttemptAt: 0,
+  })
+  if (state.inProgress || now < state.nextAttemptAt) return
+
+  state.inProgress = true
+  try {
+    const { available } = await reapAllAbandonedRuns({ now })
+    state.nextAttemptAt = Date.now() + (available ? ABANDONED_RUN_SWEEP_INTERVAL_MS : ABANDONED_RUN_SWEEP_RETRY_MS)
+  } finally {
+    state.inProgress = false
   }
 }
 
@@ -352,16 +319,8 @@ export async function withSyncJobRun<T>(
   extract?: (result: T) => SyncJobOutcome,
 ): Promise<T> {
   const startedAt = Date.now()
-  // Close out any previous invocation of THIS job that was killed before it could report a
-  // terminal status (see `reapAbandonedRuns`), so every instrumented job self-heals on its next
-  // fire. Best-effort by design: a reaper failure must never stop the job from running.
-  //
-  // This covers only jobs that DO fire again. `/api/cron/reap-sync-runs` sweeps the rest on a
-  // schedule via `reapAllAbandonedRuns`. (That route was previously impossible: the repo sat at
-  // Vercel's 2048-route ceiling and carried a standing rule against new routes. Production moved
-  // to Railway on 2026-09-02 and the rule was retired on 2026-09-05, so it exists now.)
   const trace = annotateJobTrace(ctx.jobName)
-  await reapAbandonedRuns(ctx.jobName)
+  await sweepAbandonedRunsIfDue(startedAt)
   const id = await startRun(ctx, trace)
   try {
     const result = await fn()

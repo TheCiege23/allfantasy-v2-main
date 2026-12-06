@@ -59,18 +59,8 @@ const RELATIONSHIP_MIN_BUDGET_MS = 10_000
  * Marks `SyncJobRun` rows stuck in `running` as `failed`, across every job name, then deletes a
  * bounded batch of expired `SportsDataCache` rows (see the note at the purge below).
  *
- * WHY THIS EXISTS. `withSyncJobRun` already reaps abandoned rows, but only for the job that is
- * firing, at the moment it fires. So a job self-heals exactly as long as it keeps running — and
- * the job that stopped running is the one whose telemetry is worth trusting. Its last row stays
- * `running` forever, and `computeJobHealth` checks `runningTooLong` BEFORE its freshness
- * branches, so the deadest job on the board reports amber "appears stuck" instead of escalating
- * to red. Worse, for the first `stuckAfterH` (2h) after each fire it reports healthy outright, so
- * a job that dies nightly looks green every morning.
- *
- * This sweep restores the normal failed → very-stale escalation for jobs that will never fire
- * again. It is the piece that could not be built while the repo sat at Vercel's 2048-route
- * ceiling under a standing no-new-routes rule; production moved to Railway on 2026-09-02 and the
- * rule was retired on 2026-09-05.
+ * Runtime jobs share a best-effort sweep. This scheduled pass also closes abandoned runs
+ * independently when regular job traffic stops, so monitoring still escalates those failures.
  *
  * DELIBERATELY NOT WRAPPED IN `withSyncJobRun`. The reaper is the thing that cleans up orphaned
  * `running` rows; instrumenting it would let it create the exact row it exists to remove, and a
