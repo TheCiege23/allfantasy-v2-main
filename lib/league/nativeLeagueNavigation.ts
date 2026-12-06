@@ -1,4 +1,5 @@
 import type { UserLeague } from '@/app/dashboard/types'
+import type { LeagueStageInput } from '@/lib/league-stage/leagueStage'
 import { resolveLeagueHomeHrefFromListRow } from '@/lib/dashboard/league-list-destination'
 import { leagueSwitchHref } from '@/lib/league/leagueSwitchHref'
 
@@ -8,7 +9,7 @@ type WorkspaceNavItem = WorkspaceTab & { icon: string }
 const PRE_DRAFT_STATUSES = new Set(['setup', 'pre_draft', 'predraft', 'drafting', 'draft'])
 const HOSTED_PLATFORMS = new Set(['', 'allfantasy', 'manual', 'native', 'af'])
 
-export function nativeLeaguePhase(league: Pick<UserLeague, 'lifecycleState' | 'status'> & { platform?: string | null }) {
+export function nativeLeaguePhase(league: LeagueStageInput & { platform?: string | null }) {
   /*
    * An imported league never writes `lifecycleState`, so it sits at the column default `in_season` from the
    * day it is imported. Read first, that made a Sleeper league that has not drafted a "Regular season" league:
