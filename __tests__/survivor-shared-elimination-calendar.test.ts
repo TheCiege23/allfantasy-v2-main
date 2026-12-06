@@ -54,6 +54,15 @@ describe('shared elimination calendar', () => {
     }
   })
 
+  it('keeps the late Eastern games in their MLB period', () => {
+    const { calendar } = planSGSeason({ sport: 'MLB', season: 2026, teamCount: 8, tribeCount: 2, endPeriod: 7,
+      now: new Date('2026-03-24T17:00:00Z'), overrides: { 1: 0 } })
+    expect(calendar[2].scoringStartsAt).toBe('2026-04-01T04:00:00.000Z')
+    expect(calendar[2].scoringEndsAt).toBe('2026-04-08T04:00:00.000Z')
+    expect(Date.parse('2026-04-08T02:10:00Z')).toBeLessThan(Date.parse(calendar[2].scoringEndsAt!))
+    expect(calendar[3].scoringStartsAt).toBe(calendar[2].scoringEndsAt)
+  })
+
   it('uses only equal tribe options and allows six on supported longer calendars', () => {
     expect(survivorCreateCastSizes('NFL').at(-1)).toBe(24)
     expect(survivorCreateCastSizes('MLB').at(-1)).toBe(32)

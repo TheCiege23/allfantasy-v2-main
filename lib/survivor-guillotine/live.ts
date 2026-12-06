@@ -7,7 +7,6 @@ import { createHash, randomInt, randomUUID } from 'node:crypto'
 import { Prisma } from '@prisma/client'
 import { isSurvivorReleaseRestricted, SURVIVOR_RESERVED_RELEASE_MESSAGE } from '@/lib/survivor/reservedRelease'
 import { prisma } from '@/lib/prisma'
-import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { addPlayerToRosterData, getRosterPlayerIds, removePlayerFromRosterData } from '@/lib/waiver-wire/roster-utils'
 import { createPlatformNotification } from '@/lib/platform/notification-service'
 import { buildSGSchedule } from './config'
@@ -543,7 +542,7 @@ export async function executeSGLiveChop(leagueId: string, periodNumber: number) 
   // Finalized rows may still exist for managers chopped in earlier periods.
   // Only the active field can decide this ceremony or satisfy its score gate.
   let finalScores = scores
-  if (period.mode !== 'off' && hasRedraftSeason && isNativePlatform(league.platform)) {
+  if (period.mode !== 'off' && config.eliminationPlan && config.nbaScoring !== 'capped_games' && hasRedraftSeason && isNativePlatform(league.platform)) {
     const { publishMissingSGRedraftScores } = await import('./redraftResults')
     finalScores = await publishMissingSGRedraftScores(leagueId, league.season, periodNumber, active, scores)
   }

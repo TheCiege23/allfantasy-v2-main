@@ -437,7 +437,7 @@ export function validateCreatePayload(
 
   if (formatId === 'survivor') {
     const tribeCount = data.conceptSetup?.survivorTribeCount
-    if (tribeCount !== undefined && (typeof tribeCount !== 'number' || !getSurvivorTribeOptions(data.teamCount, sport).includes(tribeCount))) {
+    if (tribeCount !== undefined && (typeof tribeCount !== 'number' || !getSurvivorTribeOptions(data.teamCount).includes(tribeCount))) {
       return { ok: false, status: 400, error: 'Choose a valid number of Survivor tribes for this cast size',
         errors: [{ path: 'conceptSetup.survivorTribeCount', message: 'Choose a valid number of Survivor tribes for this cast size' }] }
     }

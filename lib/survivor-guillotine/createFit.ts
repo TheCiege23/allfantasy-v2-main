@@ -16,6 +16,7 @@ import { readEliminationOverrides } from '../season-week/eliminationCalendar'
 import { resolveLeagueCreationSeason } from '../season-week/leagueCreationSeason'
 import { isSurvivorPlanSport, SURVIVOR_PLAN_SPORTS, planRegularSeasonLastDay, planSeasonOpener, planWeekForInstant, planWeekWindow } from '../survivor/survivorPlanCalendar'
 import { easternCalendarDay } from '../sports-data/easternGameDay'
+import { wallClockToUtc } from '@/lib/timezone'
 import type { SGCalendarEntry } from './operations'
 import { normalizeConceptToFormat } from '@/lib/league-creation/canonical/normalizeConcept'
 import { buildSGSchedule, defaultSGConfig, sgMaximumTribes } from './config'
@@ -165,12 +166,21 @@ export function planSGSeason(input: { sport: SGSport; teamCount: number; tribeCo
   if (schedule.errors.length) throw new Error(schedule.errors.join(' '))
   const calendar: Record<number, SGCalendarEntry> = {}
   for (const row of schedule.periods) {
-    const window = planWeekWindow(sport, season, row.period)
+    const window = sgScoringWindow(sport, season, row.period)
     if (!window) throw new Error('A scoring period is missing its verified dates.')
     calendar[row.period] = { scoringStartsAt: window.start.toISOString(), scoringEndsAt: window.end.toISOString(),
       ceremonyAt: new Date(window.end.getTime() + 2 * 3_600_000).toISOString() }
   }
   return { config, calendar }
+}
+
+/** Daily sport windows are Eastern calendar dates. Football periods already use kickoff instants. */
+export function sgScoringWindow(sport: SGSport, season: number, period: number) {
+  const window = planWeekWindow(sport, season, period)
+  if (!window || sport === 'NFL' || sport === 'NCAAF') return window
+  const start = wallClockToUtc(window.start.toISOString().slice(0, 10), '00:00', 'America/New_York')
+  const end = wallClockToUtc(window.end.toISOString().slice(0, 10), '00:00', 'America/New_York')
+  return start && end ? { start, end } : null
 }
 
 export function sgPlannedTribeOptions(sport: SGSport, teamCount: number): number[] {

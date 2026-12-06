@@ -3,8 +3,7 @@ import 'server-only'
 import { Prisma } from '@prisma/client'
 import { withSurvivorSetupTransaction } from './survivorSetupTransaction'
 import { buildSurvivorFullSeasonPlan, readSurvivorFullSeasonPlan, type SurvivorFullSeasonPlan } from './survivorFullSeasonPlan'
-import { planWeekWindow } from './survivorPlanCalendar'
-import { planSGSeason } from '@/lib/survivor-guillotine/createFit'
+import { planSGSeason, sgScoringWindow } from '@/lib/survivor-guillotine/createFit'
 import { buildSGSchedule } from '@/lib/survivor-guillotine/config'
 import type { SGConfig } from '@/lib/survivor-guillotine/types'
 
@@ -41,7 +40,7 @@ export async function prepareRenewedSurvivorCalendar(leagueId: string, now = new
             config: { ...config, eliminationPlan: fit.config.eliminationPlan } as unknown as Prisma.InputJsonValue, revision: { increment: 1 } } })
       } else {
         const calendar = Object.fromEntries(buildSGSchedule(config).periods.map(row => {
-          const window = planWeekWindow(config.sport, season, row.period)
+          const window = sgScoringWindow(config.sport, season, row.period)
           if (!window) throw new Error('The Survivor Guillotine season calendar has not been verified yet.')
           return [row.period, { scoringStartsAt: window.start.toISOString(), scoringEndsAt: window.end.toISOString(),
             ceremonyAt: new Date(window.end.getTime() + 2 * 3_600_000).toISOString() }]
