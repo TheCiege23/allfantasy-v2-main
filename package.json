@@ -33,7 +33,7 @@
     "build:no-lint": "node scripts/vercel-next-build.cjs --no-lint",
     "vercel-build": "node scripts/vercel-next-build.cjs",
     "build:vercel": "npm run db:migrate:deploy && npm run vercel-build",
-    "start": "next start",
+    "start": "node scripts/railway-nfl-pilot-start.cjs",
     "start:railway": "node scripts/railway-next-start.cjs",
     "lint": "next lint",
     "ai:smoke": "node scripts/ai-smoke.mjs",
