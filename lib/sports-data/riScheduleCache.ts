@@ -23,6 +23,8 @@ export type ScheduleGame = {
   seasonType: RiSeasonType | null
   eventName: string | null
   replacedBy: string | null
+  /** Official result used to recover a provider fixture. The finalizer also verifies its player lines. */
+  resultSource?: string
   /**
    * The teams, in Rolling Insights' own formal naming ("Winthrop University") — the same naming the
    * NCAAB player pool carries, which is what lets the lineup lock match a player to his game. Absent
@@ -57,11 +59,33 @@ export async function readRiScheduleWindow(
   db: ScheduleCacheDb,
   args: { sport: string; season: number; window: { start: Date; end: Date } },
 ): Promise<ScheduleGame[] | null> {
-  const prefix = scheduleKeyPrefix(args.sport, args.season)
+  return readScheduleByPrefix(db, scheduleKeyPrefix(args.sport, args.season), args.window)
+}
+
+export function mlbOfficialSchedulePrefix(season: number): string {
+  return 'MLB:mlb-official-schedule:' + season + ':'
+}
+
+export async function readScoringScheduleWindow(
+  db: ScheduleCacheDb,
+  args: { sport: string; season: number; window: { start: Date; end: Date } },
+): Promise<{ games: ScheduleGame[]; source: 'rolling_insights_schedule' | 'mlb_official_schedule' } | null> {
+  const rolling = await readRiScheduleWindow(db, args)
+  if (rolling !== null) return { games: rolling, source: 'rolling_insights_schedule' }
+  if (args.sport.toUpperCase() !== 'MLB') return null
+  const official = await readScheduleByPrefix(db, mlbOfficialSchedulePrefix(args.season), args.window)
+  return official === null ? null : { games: official, source: 'mlb_official_schedule' }
+}
+
+async function readScheduleByPrefix(
+  db: ScheduleCacheDb,
+  prefix: string,
+  window: { start: Date; end: Date },
+): Promise<ScheduleGame[] | null> {
   const meta = await db.sportsDataCache.findUnique({ where: { cacheKey: `${prefix}meta` } })
   if (!meta) return null
   const keys: string[] = []
-  for (let t = args.window.start.getTime(); t < args.window.end.getTime(); t += 86_400_000) {
+  for (let t = window.start.getTime(); t < window.end.getTime(); t += 86_400_000) {
     keys.push(`${prefix}${isoDay(new Date(t))}`)
   }
   const rows = await db.sportsDataCache.findMany({ where: { cacheKey: { in: keys } }, select: { cacheKey: true, data: true } })

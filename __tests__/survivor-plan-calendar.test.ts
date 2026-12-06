@@ -48,7 +48,12 @@ describe('NFL plan calendar', () => {
     }
     expect(isSurvivorPlanSport('NFL')).toBe(true)
     expect(isSurvivorPlanSport('MLB')).toBe(true)
-    expect(isSurvivorPlanSport('NCAAF')).toBe(false)
+    expect(isSurvivorPlanSport('NCAAF')).toBe(true)
+    expect(isSurvivorPlanSport('NCAAB')).toBe(true)
+    expect(isSurvivorPlanSport('SOCCER')).toBe(true)
+    expect(planWeekWindow('SOCCER', 2026, 10)).toEqual(resolveDailySportWeekWindow('SOCCER', 2026, 10))
+    expect(planWeekWindow('NCAAF', 2026, 13)).not.toBeNull()
+    expect(planWeekWindow('NCAAF', 2026, 14)).toBeNull()
   })
 })
 
