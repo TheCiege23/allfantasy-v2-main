@@ -1,6 +1,8 @@
 import AfCoreShell from '@/components/core-app/AfCoreShell'
 import { Rankings } from '@/components/core-app/screens/Rankings'
 import { MoreToolsLinks } from '@/components/core-app/MoreToolsLinks'
+import { cookies } from 'next/headers'
+import { LANG_COOKIE_KEY, resolveLanguage } from '@/lib/i18n/constants'
 import { data } from './sampleData'
 
 /**
@@ -23,6 +25,7 @@ export default async function RankingsGuideHarnessPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
   const sp = await searchParams
+  const language = resolveLanguage((await cookies()).get(LANG_COOKIE_KEY)?.value)
   const you = sp.you === 'top' ? 'top' : sp.you === 'none' ? 'none' : 'mid'
   const sport = typeof sp.sport === 'string' ? sp.sport : null
   const scope = sp.scope === 'portfolio' ? 'portfolio' : sp.scope === 'league' ? 'league' : sp.scope === 'class' ? 'class' : 'global'
@@ -36,8 +39,8 @@ export default async function RankingsGuideHarnessPage({
       comms={{ leagues: [], chimmyTokenCost: null, dockable: false, supportEmail: null }}
     >
       <div data-testid="rankings-guide-harness">
-        <Rankings data={data(you, sport, scope)} />
-        <MoreToolsLinks screen="rankings" language="en" />
+        <Rankings data={data(you, sport, scope)} language={language} />
+        <MoreToolsLinks screen="rankings" language={language} />
       </div>
     </AfCoreShell>
   )

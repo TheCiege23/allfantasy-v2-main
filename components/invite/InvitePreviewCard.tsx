@@ -1,166 +1,98 @@
 'use client'
 
-import { sportDisplayName } from '@/lib/league-settings-hub/sportProfile'
 import Link from 'next/link'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { sportDisplayName } from '@/lib/league-settings-hub/sportProfile'
 
 interface InvitePreviewCardProps {
   title: string
-  titleAs?: 'h1' | 'h2'
   description?: string | null
-  targetName?: string | null
   sport?: string | null
   memberCount?: number | null
   maxMembers?: number | null
-  isFull?: boolean
-  expired?: boolean
   expiresAt?: string | null
-  status: string
-  statusReason?: string | null
-  acceptUrl?: string
-  inviteType?: string
-  destinationHref?: string | null
-  destinationLabel?: string | null
-  createdByLabel?: string | null
-  acceptLabel?: string
-  acceptDisabled?: boolean
-  onAccept?: (() => void) | null
+  notice?: string | null
+  noticeTestId?: string
+  destination?: { href: string; label: string }
+  acceptLabel: string
+  acceptDisabled: boolean
+  onAccept?: () => void
 }
 
-function canAccept(status: string, expired?: boolean, isFull?: boolean) {
-  return !expired && !isFull && !['invalid', 'already_member', 'already_redeemed', 'max_used'].includes(status)
-}
+const actionClass = 'inline-flex min-h-11 w-full items-center justify-center rounded-xl px-4 py-2.5 text-sm font-semibold disabled:opacity-60'
 
 export function InvitePreviewCard({
   title,
-  titleAs: Heading = 'h2',
   description,
-  targetName,
   sport,
   memberCount,
   maxMembers,
-  isFull,
-  expired,
   expiresAt,
-  status,
-  statusReason,
-  acceptUrl,
-  inviteType,
-  destinationHref,
-  destinationLabel,
-  createdByLabel,
-  acceptLabel = 'Accept invite',
-  acceptDisabled = false,
+  notice,
+  noticeTestId,
+  destination,
+  acceptLabel,
+  acceptDisabled,
   onAccept,
 }: InvitePreviewCardProps) {
-  const acceptEnabled = canAccept(status, expired, isFull)
+  const { language } = useOptionalLanguage()
+  const es = language === 'es'
+  const leagueSize = memberCount != null && maxMembers != null
+    ? (es ? `${memberCount} de ${maxMembers} equipos` : `${memberCount} of ${maxMembers} teams`)
+    : null
+  const expiry = expiresAt ? new Date(expiresAt) : null
+  const expiryText = expiry && !Number.isNaN(expiry.getTime())
+    ? new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' }).format(expiry)
+    : null
 
   return (
-    <div
+    <section
       data-testid="invite-preview-card"
-      className="rounded-2xl border p-5"
-      style={{ borderColor: 'var(--border)', background: 'color-mix(in srgb, var(--panel) 60%, transparent)' }}
+      className="rounded-2xl border p-5 sm:p-6"
+      style={{ borderColor: 'var(--border)', background: 'var(--panel)' }}
     >
-      <div className="mb-2 flex flex-wrap items-center gap-2">
-        {inviteType && (
-          <span className="rounded-full border px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide" style={{ borderColor: 'var(--border)', color: 'var(--muted)' }}>
-            {inviteType.replace(/_/g, ' ')}
-          </span>
-        )}
-        <span className="rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide" style={{ background: 'color-mix(in srgb, var(--accent) 14%, transparent)', color: 'var(--text)' }}>
-          {status.replace(/_/g, ' ')}
-        </span>
-      </div>
+      <h1 className="break-words text-xl font-bold">{title}</h1>
+      {notice ? <p data-testid={noticeTestId} className="mt-2 text-sm" style={{ color: 'var(--muted)' }}>{notice}</p> : null}
 
-      <Heading className="mb-1 text-lg font-bold" style={{ color: 'var(--text)' }}>
-        {title}
-      </Heading>
-
-      {targetName && (
-        <p className="mb-1 text-sm" style={{ color: 'var(--muted)' }}>
-          {targetName}
-          {sport ? ` - ${sportDisplayName(sport) ?? sport}` : ''}
-        </p>
-      )}
-
-      {createdByLabel && (
-        <p className="mb-2 text-xs uppercase tracking-wide" style={{ color: 'var(--muted)' }}>
-          Shared by {createdByLabel}
-        </p>
-      )}
-
-      {description && (
-        <p className="mb-2 text-sm" style={{ color: 'var(--muted)' }}>
-          {description}
-        </p>
-      )}
-
-      {memberCount != null && maxMembers != null && (
-        <p className="mb-3 text-xs" style={{ color: 'var(--muted)' }}>
-          {memberCount} / {maxMembers} members
-        </p>
-      )}
-
-      {expiresAt && (
-        <p className="mb-3 text-xs" style={{ color: 'var(--muted)' }}>
-          Expires {new Date(expiresAt).toLocaleString()}
-        </p>
-      )}
-
-      {statusReason && (
-        <p
-          className="mb-3 rounded-lg px-3 py-2 text-sm"
-          style={{
-            color: status === 'valid' ? 'var(--text)' : 'var(--destructive)',
-            background:
-              status === 'valid'
-                ? 'color-mix(in srgb, var(--accent) 10%, transparent)'
-                : 'color-mix(in srgb, var(--destructive) 12%, transparent)',
-          }}
-        >
-          {statusReason}
-        </p>
-      )}
-
-      {acceptEnabled && onAccept && (
+      {onAccept ? (
         <button
           type="button"
           onClick={onAccept}
           disabled={acceptDisabled}
           data-testid="invite-accept-button"
-          className="inline-flex rounded-xl px-4 py-2.5 text-sm font-semibold disabled:opacity-60"
+          className={`mt-4 ${actionClass}`}
           style={{ background: 'var(--accent)', color: 'var(--bg)' }}
         >
           {acceptLabel}
         </button>
-      )}
+      ) : null}
 
-      {acceptEnabled && !onAccept && acceptUrl && (
+      {destination ? (
         <Link
-          href={acceptUrl}
-          data-testid="invite-accept-link"
-          className="inline-block rounded-xl px-4 py-2.5 text-sm font-semibold"
+          href={destination.href}
+          data-testid="invite-destination-link"
+          className={`mt-4 ${actionClass}`}
           style={{ background: 'var(--accent)', color: 'var(--bg)' }}
         >
-          {acceptLabel}
+          {destination.label}
         </Link>
-      )}
+      ) : null}
 
-      {!acceptEnabled && destinationHref && destinationLabel && (
-        <Link
-          href={destinationHref}
-          data-testid="invite-destination-link"
-          className="inline-flex rounded-xl border px-4 py-2.5 text-sm font-semibold"
-          style={{ borderColor: 'var(--border)', color: 'var(--text)' }}
-        >
-          {destinationLabel}
-        </Link>
-      )}
-
-      {status === 'invalid' && !destinationHref && (
-        <p className="text-sm" style={{ color: 'var(--muted)' }}>
-          Invalid invite link.
-        </p>
-      )}
-    </div>
+      {description || sport || leagueSize || expiryText ? (
+        <details className="mt-4 border-t text-sm" style={{ borderColor: 'var(--border)' }}>
+          <summary className="min-h-11 cursor-pointer py-3 font-medium">
+            {es ? 'Detalles de la invitación' : 'Invite details'}
+          </summary>
+          <div className="space-y-2 break-words pb-1" style={{ color: 'var(--muted)' }}>
+            {description ? <p>{description}</p> : null}
+            {sport ? <p>{sportDisplayName(sport) ?? sport}</p> : null}
+            {leagueSize ? <p>{leagueSize}</p> : null}
+            {expiresAt && expiryText ? (
+              <p>{es ? 'Caduca el' : 'Expires'} <time dateTime={expiresAt}>{expiryText}</time></p>
+            ) : null}
+          </div>
+        </details>
+      ) : null}
+    </section>
   )
 }

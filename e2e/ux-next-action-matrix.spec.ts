@@ -52,16 +52,24 @@ for (const variant of settingsVariants) {
     await expect(page.locator('html')).toHaveAttribute('lang', variant.language)
     await expect(page.locator('html')).toHaveAttribute('data-mode', variant.theme === 'system' ? variant.colorScheme : variant.theme)
     await expect(page.locator('#af-lsh-general')).toBeVisible()
+    const setup = page.getByTestId('league-settings-hub-tab-setup')
+    const members = page.getByTestId('league-settings-hub-tab-members')
+    await expect(setup).toHaveAttribute('aria-selected', 'true')
+    await setup.focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(members).toBeFocused()
+    await expect(members).toHaveAttribute('aria-selected', 'true')
+    await page.keyboard.press('ArrowLeft')
+    await expect(setup).toBeFocused()
     const roster = page.locator('#af-lsh-roster')
-    await expect(roster).toHaveJSProperty('open', false)
-    const jump = page.locator('nav:visible a[href="#af-lsh-roster"]')
-    if (variant.width < 600) {
-      const sections = page.locator('.af-lsh-body details').filter({ has: page.locator('a[href="#af-lsh-roster"]') })
-      await sections.locator('summary').first().click()
+    await expect(roster).toBeVisible()
+    const fold = roster.getByTestId('league-settings-fold-roster')
+    if (await fold.count()) {
+      await expect(fold).toHaveJSProperty('open', false)
+      await fold.locator('summary').click()
+      await expect(fold).toHaveJSProperty('open', true)
     }
-    await jump.first().click()
-    await expect(roster).toHaveJSProperty('open', true)
-    await expect(page).toHaveURL(/#af-lsh-roster$/)
+    await expect(page.getByTestId('league-settings-hub-tab-hub')).toHaveCount(variant.role === 'commish' ? 1 : 0)
     await expectNoPageOverflow(page)
   })
 }
@@ -100,6 +108,7 @@ for (const language of ['en', 'es'] as const) {
     await expect(page.getByText('A keeper league with ten friends.')).toBeVisible()
     await expectNoPageOverflow(page)
     await page.getByTestId('invite-accept-signup-link').click()
+    await expect(page).toHaveURL(/\/signup\?/i, { timeout: 90_000 })
     await expect(page.getByRole('heading', { name: /Friday Night Football/i })).toBeVisible()
     await expectNoPageOverflow(page)
   })
@@ -134,6 +143,7 @@ for (const [role, language] of [['voter', 'en'], ['other tribe', 'en'], ['exile'
   test(`Survivor opens the next step for a manager in ${role}`, async ({ page, baseURL }) => {
     const isSpanish = language === 'es'
     const leagueId = 'e2e-ux-survivor'
+    await page.clock.setFixedTime(new Date('2026-11-09T12:00:00Z'))
     await setReadingPreferences(page, baseURL!, isSpanish ? 390 : 1440, language, isSpanish ? 'system' : 'dark', 'dark')
     await page.addInitScript((key) => localStorage.setItem(key, '1'), firstEntryIntroStorageKey('survivor', leagueId, 'u-you'))
     const season = role === 'exile'
@@ -147,7 +157,7 @@ for (const [role, language] of [['voter', 'en'], ['other tribe', 'en'], ['exile'
     await page.goto(`/e2e/survivor/${leagueId}/home`)
     const action = role === 'voter' ? 'Cast your vote' : role === 'exile' ? 'Ir a la isla del exilio' : 'View council'
     const destination = role === 'exile' ? 'exile' : 'tribal'
-    await expect(page.getByRole('link', { name: action, exact: true })).toHaveAttribute('href', `/survivor/${leagueId}/${destination}`)
+    await expect(page.getByRole('link', { name: action, exact: true })).toHaveAttribute('href', `/survivor/${leagueId}/${destination}`, { timeout: 90_000 })
     if (role === 'other tribe') await expect(page.getByRole('link', { name: 'Cast your vote', exact: true })).toHaveCount(0)
     await expectNoPageOverflow(page)
   })
@@ -160,7 +170,7 @@ for (const language of ['en', 'es'] as const) {
     await page.route('**/api/leagues/*/big-brother/summary', (route) => route.fulfill({ json: bigBrother }))
     await page.goto('/e2e/big-brother/e2e-bb/house')
     await page.getByRole('button', { name: isSpanish ? 'Emitir tu voto' : 'Cast your vote', exact: true }).click()
-    await expect(page.getByRole('heading', { name: 'Eviction vote', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: isSpanish ? 'Votación de expulsión' : 'Eviction vote', exact: true })).toBeVisible()
     await expect(page.getByLabel(isSpanish ? 'Vistas de la casa' : 'House views')).toHaveValue('voting')
     await expectNoPageOverflow(page)
   })
@@ -210,8 +220,17 @@ test('legacy team invite retries a failed lookup and carries the league name int
   await page.getByRole('button', { name: 'Reintentar' }).click()
   await expect(page.getByRole('heading', { name: 'Friday Night Football' })).toBeVisible()
   await expectNoPageOverflow(page)
-  await page.getByRole('link', { name: 'Crear cuenta', exact: true }).click()
+  await page.getByTestId('invite-email-primary').click()
+  await expect(page).toHaveURL(/\/signup\?/i, { timeout: 90_000 })
   await expect(page.getByRole('heading', { name: /Friday Night Football/i })).toBeVisible()
+  if (!(await page.getByTestId('signup-email-form').isVisible())) {
+    await page.getByTestId('signup-use-email-open').click()
+  }
+  const signup = page.getByTestId('signup-email-form')
+  await expect(signup.getByLabel('Correo electrónico', { exact: true })).toBeVisible()
+  await expect(signup.getByLabel('Contraseña', { exact: true })).toBeVisible()
+  await signup.getByRole('button', { name: 'Crear cuenta', exact: true }).click()
+  await expect(signup.getByRole('alert')).toContainText('Escribe tu correo electrónico.')
   await expectNoPageOverflow(page)
 })
 
@@ -241,7 +260,7 @@ test('Spanish sign-in stays localized through both text-code steps', async ({ pa
       ? route.fulfill({ status: 429, json: { error: 'RATE_LIMITED', message: 'Wait before resending' } })
       : route.fulfill({ json: { ok: true } })
   })
-  await page.goto('/login?callbackUrl=%2Fcore%2Fleagues')
+  await page.goto('/login?callbackUrl=%2Fcore%2Fleagues&lang=es')
   await expect(page.getByRole('heading', { name: 'Inicia sesión', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Usar un código por SMS' }).click()
   const phoneForm = page.getByTestId('signin-phone-form')

@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { signIn } from 'next-auth/react'
 import { isSocialProviderEnabled, type SocialProvider } from '@/lib/auth/SocialProviderResolver'
 
@@ -57,6 +58,7 @@ export function InviteJoinWelcome({
   /** False where the page already names the league in its own hero (a Zombie league). */
   showTitle?: boolean
 }) {
+  const es = useOptionalLanguage().language === 'es'
   const [pending, setPending] = useState<SocialProvider | null>(null)
   const [ref, setRef] = useState<string | null>(null)
 
@@ -98,10 +100,10 @@ export function InviteJoinWelcome({
         <span data-testid="invite-inviter">
           {inviterName ? (
             <>
-              <strong className="text-white">{inviterName}</strong> invited you to join
+              <strong className="text-white">{inviterName}</strong>{es ? ' te invitó a unirte' : ' invited you to join'}
             </>
           ) : (
-            'You’re invited to join'
+            es ? 'Te invitaron a unirte' : 'You’re invited to join'
           )}
         </span>
       </p>
@@ -110,7 +112,7 @@ export function InviteJoinWelcome({
 
       <ul className="mt-3 flex flex-wrap gap-2 text-xs font-bold text-slate-300">
         <li className="rounded-full border border-white/15 px-3 py-1">{sportLabel}</li>
-        <li className="rounded-full border border-white/15 px-3 py-1">{teamCount} teams</li>
+        <li className="rounded-full border border-white/15 px-3 py-1">{teamCount} {es ? 'equipos' : 'teams'}</li>
       </ul>
 
       {openTeams > 0 ? (
@@ -118,8 +120,10 @@ export function InviteJoinWelcome({
           className="mt-5 rounded-2xl border border-dashed border-cyan-400/50 bg-cyan-400/10 px-4 py-3 text-sm text-slate-200"
           data-testid="invite-open-teams"
         >
-          <strong className="text-white">{openTeams === 1 ? '1 team is open.' : `${openTeams} teams are open.`}</strong> Join to
-          claim yours.
+          <strong className="text-white">
+            {es ? (openTeams === 1 ? 'Hay un equipo disponible.' : `Hay ${openTeams} equipos disponibles.`)
+              : (openTeams === 1 ? '1 team is open.' : `${openTeams} teams are open.`)}
+          </strong>{' '}{es ? 'Únete y elige el tuyo.' : 'Join to claim yours.'}
         </p>
       ) : null}
 
@@ -144,22 +148,23 @@ export function InviteJoinWelcome({
                 : 'inline-flex min-h-[48px] items-center justify-center rounded-2xl border border-white/15 bg-white/5 px-5 text-sm font-bold text-white transition hover:border-white/30 active:bg-white/10 disabled:opacity-60'
             }
           >
-            {pending === p.id ? 'Opening…' : `Join with ${p.label}`}
+            {pending === p.id ? (es ? 'Abriendo…' : 'Opening…') : (es ? `Únete con ${p.label}` : `Join with ${p.label}`)}
           </button>
         ))}
         {providers.length > 0 ? (
           <p className="text-xs leading-5 text-slate-400">
-            Season-long fantasy for adults 18+ — no gambling or daily fantasy. Not available in WA.{' '}
+            {es ? 'Fantasy de temporada para mayores de 18 años. Sin apuestas ni fantasy diario. No disponible en WA.'
+              : 'Season-long fantasy for adults 18+ — no gambling or daily fantasy. Not available in WA.'}{' '}
             <Link href="/disclaimer?from=signup" className={LEGAL_LINK}>
-              State notice
+              {es ? 'Aviso estatal' : 'State notice'}
             </Link>{' '}
             ·{' '}
             <Link href="/terms" className={LEGAL_LINK}>
-              Terms
+              {es ? 'Términos' : 'Terms'}
             </Link>{' '}
             ·{' '}
             <Link href="/privacy" className={LEGAL_LINK}>
-              Privacy
+              {es ? 'Privacidad' : 'Privacy'}
             </Link>
           </p>
         ) : null}
@@ -171,7 +176,7 @@ export function InviteJoinWelcome({
         data-only-in-ios-app={noProviders ? undefined : ''}
         className="mt-6 inline-flex min-h-[48px] w-full items-center justify-center rounded-2xl bg-cyan-300 px-5 text-sm font-bold text-slate-950 transition hover:bg-cyan-200 active:bg-cyan-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-100 focus-visible:ring-offset-2 focus-visible:ring-offset-[#07101f]"
       >
-        Create account &amp; join
+        {es ? 'Crea una cuenta y únete' : 'Create account & join'}
       </Link>
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -182,21 +187,14 @@ export function InviteJoinWelcome({
             data-testid="invite-use-email"
             data-hide-in-ios-app=""
           >
-            Use email instead
+            {es ? 'Únete con correo' : 'Use email instead'}
           </Link>
         )}
         <Link href={loginHref} className="inline-flex min-h-[44px] items-center text-slate-300 hover:underline" data-testid="invite-sign-in">
-          Have an account? Sign in
+          {es ? '¿Ya tienes cuenta? Inicia sesión' : 'Have an account? Sign in'}
         </Link>
       </div>
 
-      <ol className="mt-6 flex gap-2 text-xs text-slate-400" aria-label="Steps">
-        <li className="font-bold text-cyan-200" aria-current="step">Join</li>
-        <li aria-hidden>›</li>
-        <li>Claim your team</li>
-        <li aria-hidden>›</li>
-        <li>Set your lineup</li>
-      </ol>
     </div>
   )
 }

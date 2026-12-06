@@ -585,7 +585,7 @@ export function LeagueSettingsHub({
 
   const slots = useMemo(
     () => ({
-      ...(canEdit && native ? { rivalryWeek: <RivalryWeekCard leagueId={leagueId} />, storyline: <StorylineStudio leagueId={leagueId} /> } : {}),
+      ...(canEdit && native ? { rivalryWeek: <RivalryWeekCard leagueId={leagueId} />, storyline: <StorylineStudio leagueId={leagueId} upsell="note" /> } : {}),
       ...(canEdit && native && setupDecisions ? { setupDecisions } : {}),
       ...(canEdit && !native && extraSlots?.importedCommish ? { importedCommish: extraSlots.importedCommish } : {}),
       ...(canEdit && !native && extraSlots?.importedHost ? { importedHost: extraSlots.importedHost } : {}),

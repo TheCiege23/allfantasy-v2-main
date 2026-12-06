@@ -87,11 +87,13 @@ export function useSurvivorPlayerState(leagueId: string): UseSurvivorPlayerState
   return useMemo(() => {
     const us = season?.userState
     const ps = mapPlayerState(us ?? null)
-    const councilOpen = season?.activeCouncil?.status === 'voting_open'
+    const council = season?.activeCouncil
+    const councilOpen = council?.status === 'voting_open'
     const challengeOpen = season?.currentChallenge?.status === 'open'
     const canVote = Boolean(
       us &&
         councilOpen &&
+        (!council?.attendingTribeId || council.attendingTribeId === us.tribeId) &&
         us.playerState === 'active' &&
         !us.hasImmunityThisWeek,
     )

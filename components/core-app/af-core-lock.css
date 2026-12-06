@@ -45,8 +45,9 @@
   justify-self: start;
   display: inline-flex;
   align-items: center;
-  min-height: 36px;
-  padding: 0 14px;
+  /* 44px: the touch floor (simplify plan). It was 36px, and this button is every locked feature's upgrade ask. */
+  min-height: 44px;
+  padding: 0 16px;
   border-radius: 999px;
   background: var(--accent, #7c3aed);
   color: var(--accent-ink, #fff);

@@ -1,275 +1,247 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
-import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
-import { useSearchParams } from 'next/navigation'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
 import { useSession } from 'next-auth/react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { InvitePreviewCard } from '@/components/invite'
-import { signupUrlWithIntent } from '@/lib/auth/auth-intent-resolver'
+import { loginUrlWithIntent, signupUrlWithIntent } from '@/lib/auth/auth-intent-resolver'
+import type { InvitePreviewDto, InvitePreviewStatus } from '@/lib/invite-engine/types'
 import { canonicalizeProductRoute } from '@/lib/routing/canonicalizeProductRoute'
 import { ClassGateNotice, isClassGateBlocked, type ClassGateBlocked } from '@/components/league-join/ClassGateNotice'
 
-interface Preview {
-  inviteType: string
-  token: string
-  title: string
-  description: string | null
-  targetId: string | null
-  targetName: string | null
-  sport: string | null
-  memberCount: number | null
-  maxMembers: number | null
-  isFull: boolean
-  expired: boolean
-  expiresAt: string | null
-  status: string
-  statusReason: string | null
-  destinationHref: string | null
-  destinationLabel: string | null
-  createdByLabel: string | null
-  careerBlocked?: ClassGateBlocked | null
+type Preview = InvitePreviewDto & { careerBlocked?: ClassGateBlocked | null }
+type JoinResult =
+  | { kind: 'joining' | 'joined' | 'unreachable' }
+  | { kind: 'blocked'; blocked: ClassGateBlocked }
+  | { kind: 'unavailable'; status: InvitePreviewStatus }
+
+const JOIN_INTENT_KEY = 'af.invite.join'
+
+const statusCopy: Record<Exclude<InvitePreviewStatus, 'valid'>, [string, string]> = {
+  expired: ['This invite expired. Ask the person who invited you for a new link.', 'Esta invitación caducó. Pide un enlace nuevo a quien te invitó.'],
+  max_used: ['This invite has no uses left. Ask the person who invited you for a new link.', 'Esta invitación ya no se puede usar. Pide un enlace nuevo a quien te invitó.'],
+  invalid: ['This link is unavailable. Ask the person who invited you for a new link.', 'Este enlace no está disponible. Pide un enlace nuevo a quien te invitó.'],
+  full: ['All teams are taken. Ask the commissioner about an open spot.', 'Todos los equipos están ocupados. Pregunta a la persona que dirige la liga si hay una plaza libre.'],
+  already_member: ['You’re already a member.', 'Ya eres parte de la liga.'],
+  already_redeemed: ['You’ve already used this invite.', 'Ya usaste esta invitación.'],
+  pending_review: ['The commissioner needs to review your request before you can join.', 'La persona que dirige la liga debe revisar tu solicitud antes de que puedas unirte.'],
+}
+
+const unavailableErrors = new Map<string, InvitePreviewStatus>([
+  ['Invite expired', 'expired'],
+  ['Invite limit reached', 'max_used'],
+  ['League is full', 'full'],
+  ['Invite no longer valid', 'invalid'],
+  ['Invite link is disabled', 'invalid'],
+  ['Invalid or expired invite', 'invalid'],
+])
+
+function rememberJoin(code: string) {
+  try {
+    window.sessionStorage.setItem(JOIN_INTENT_KEY, code)
+  } catch {
+    // The manual Join button still works in browsers with storage disabled.
+  }
+}
+
+function consumeJoin(code: string) {
+  try {
+    if (window.sessionStorage.getItem(JOIN_INTENT_KEY) !== code) return false
+    window.sessionStorage.removeItem(JOIN_INTENT_KEY)
+    return true
+  } catch {
+    return false
+  }
 }
 
 export default function AcceptInvitePage() {
-  const searchParams = useSearchParams()
-  const code = searchParams?.get('code')?.trim() ?? ''
-  const { data: session, status: sessionStatus } = useSession()
+  const code = useSearchParams()?.get('code')?.trim() ?? ''
+  const { status: sessionStatus } = useSession()
   const es = useOptionalLanguage().language === 'es'
-
-  const [preview, setPreview] = useState<Preview | null>(null)
-  const [previewRead, setPreviewRead] = useState<{ code: string; failed: boolean } | null>(null)
+  const [read, setRead] = useState<{ code: string; preview: Preview | null } | null>(null)
   const [attempt, setAttempt] = useState(0)
-  const [accepting, setAccepting] = useState(false)
-  const [result, setResult] = useState<{
-    ok: boolean
-    targetId?: string
-    inviteType?: string
-    destinationHref?: string | null
-    error?: string
-    classBlocked?: ClassGateBlocked
-  } | null>(null)
+  const [join, setJoin] = useState<{ code: string; value: JoinResult } | null>(null)
+  const joiningCode = useRef<string | null>(null)
+
+  const preview = read?.code === code ? read.preview : null
+  const result = join?.code === code ? join.value : null
+  const callbackUrl = `/invite/accept?code=${encodeURIComponent(code)}`
+  const canJoin = preview?.status === 'valid' && !preview.isFull && !preview.expired && !preview.careerBlocked
 
   useEffect(() => {
     if (!code) return
     const request = new AbortController()
     fetch(`/api/invite/preview?code=${encodeURIComponent(code)}`, { signal: request.signal })
       .then(async (response) => {
-        if (!response.ok) throw new Error('Invite preview is unavailable')
-        return response.json()
-      })
-      .then((data) => {
-        if (request.signal.aborted) return
-        setPreview(data.ok ? data.preview : null)
-        setPreviewRead({ code, failed: false })
+        if (!response.ok) throw new Error('Invite preview unavailable')
+        const data = await response.json()
+        if (!request.signal.aborted) setRead({ code, preview: data.ok ? data.preview : null })
       })
       .catch(() => {
-        if (request.signal.aborted) return
-        setPreview(null)
-        setPreviewRead({ code, failed: true })
+        if (!request.signal.aborted) setRead({ code, preview: null })
       })
     return () => request.abort()
   }, [attempt, code])
 
-  const retryPreview = () => {
-    setPreviewRead(null)
-    setAttempt((value) => value + 1)
-  }
-
-  const callbackUrl = useMemo(() => {
-    if (!code) return '/invite/accept'
-    return `/invite/accept?code=${encodeURIComponent(code)}`
-  }, [code])
-
-  const handleAccept = () => {
-    if (!code) return
-    if (!session?.user) {
-      window.location.href = `/login?callbackUrl=${encodeURIComponent(callbackUrl)}`
-      return
-    }
-
-    setAccepting(true)
-    setResult(null)
-    fetch('/api/invite/accept', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code }),
-    })
-      .then((response) =>
-        response
-          .json()
-          .then((data) => ({ ok: response.ok, status: response.status, data }))
-      )
-      .then(({ ok, data }) => {
-        if (ok && data.ok) {
-          setResult({
-            ok: true,
-            targetId: data.targetId,
-            inviteType: data.inviteType,
-            destinationHref: data.destinationHref,
-          })
-          if (data.destinationHref) {
-            window.location.href = canonicalizeProductRoute(data.destinationHref)
-            return
-          }
-        } else {
-          if (isClassGateBlocked(data)) {
-            setResult({ ok: false, classBlocked: data })
-            return
-          }
-          setResult({ ok: false, error: data.error ?? 'Could not accept invite' })
-          setAttempt((value) => value + 1)
-        }
+  const submit = useCallback(async () => {
+    if (!code || joiningCode.current === code) return
+    joiningCode.current = code
+    setJoin({ code, value: { kind: 'joining' } })
+    let navigating = false
+    try {
+      const response = await fetch('/api/invite/accept', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code }),
       })
-      .catch(() => setResult({ ok: false, error: 'Something went wrong' }))
-      .finally(() => setAccepting(false))
-  }
+      const data = await response.json().catch(() => null)
+      if (response.status === 401) {
+        rememberJoin(code)
+        window.location.assign(loginUrlWithIntent(callbackUrl))
+        navigating = true
+      } else if (response.ok && data?.ok) {
+        if (data.pendingReview) {
+          setJoin({ code, value: { kind: 'unavailable', status: 'pending_review' } })
+        } else {
+          setJoin({ code, value: { kind: 'joined' } })
+          if (data.destinationHref) {
+            window.location.assign(canonicalizeProductRoute(data.destinationHref))
+            navigating = true
+          }
+        }
+      } else if (isClassGateBlocked(data)) {
+        setJoin({ code, value: { kind: 'blocked', blocked: data } })
+      } else {
+        const status = unavailableErrors.get(data?.error)
+        setJoin({ code, value: status ? { kind: 'unavailable', status } : { kind: 'unreachable' } })
+      }
+    } catch {
+      setJoin({ code, value: { kind: 'unreachable' } })
+    } finally {
+      if (!navigating && joiningCode.current === code) joiningCode.current = null
+    }
+  }, [callbackUrl, code])
 
-  if (code && previewRead?.code !== code) {
-    return (
-      <div className="min-h-screen flex items-center justify-center" style={{ color: 'var(--muted)' }}>
-        <p role="status">{es ? 'Cargando invitación…' : 'Loading invite…'}</p>
-      </div>
-    )
-  }
+  useEffect(() => {
+    if (sessionStatus !== 'authenticated' || !preview || preview.inviteType !== 'league') return
+    if (consumeJoin(code) && canJoin) void submit()
+  }, [canJoin, code, preview, sessionStatus, submit])
 
-  if (!code) {
+  const home = es ? 'Volver a AllFantasy' : 'Back to AllFantasy'
+  const retry = es ? 'Intentar de nuevo' : 'Try again'
+  const goHome = <Link href="/" className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">{home}</Link>
+  const loading = code && read?.code !== code
+  const invalid = !code || preview?.status === 'invalid'
+  if (loading || invalid || !preview) {
     return (
-      <div className="min-h-screen mode-surface mode-readable flex items-center justify-center">
-        <div className="max-w-md mx-auto px-4 text-center">
-          <p className="text-sm mb-4" style={{ color: 'var(--muted)' }}>
-            {es ? 'Abre el enlace que te enviaron para aceptar la invitación.' : 'Open the link you received to accept your invite.'}
-          </p>
-          <Link href="/" className="text-sm font-medium" style={{ color: 'var(--accent)' }}>
-            Go home
-          </Link>
-        </div>
-      </div>
-    )
-  }
-
-  if (previewRead?.failed) {
-    return (
-      <main className="min-h-screen mode-surface mode-readable flex items-center justify-center px-4">
-        <div className="max-w-md text-center">
-          <h1 className="mb-2 text-lg font-semibold">{es ? 'No se pudo cargar la invitación' : 'Could not load the invite'}</h1>
-          <button type="button" onClick={retryPreview} className="min-h-11 rounded-lg border px-4 text-sm font-semibold">
-            {es ? 'Intentar de nuevo' : 'Try again'}
-          </button>
+      <main className="mode-surface mode-readable flex min-h-screen items-center justify-center px-4">
+        <div className="max-w-sm text-center">
+          {loading ? (
+            <p role="status">{es ? 'Cargando invitación…' : 'Loading invite…'}</p>
+          ) : invalid ? (
+            <>
+              <h1 className="mb-2 text-lg font-semibold">{es ? 'Abre tu invitación' : 'Open your invite'}</h1>
+              <p className="text-sm" style={{ color: 'var(--muted)' }}>
+                {code ? statusCopy.invalid[es ? 1 : 0] : es ? 'Abre el enlace que te enviaron.' : 'Open the link you received.'}
+              </p>
+              {goHome}
+            </>
+          ) : (
+            <>
+              <h1 className="mb-2 text-lg font-semibold">{es ? 'No se pudo cargar la invitación' : 'Could not load the invite'}</h1>
+              <button
+                type="button"
+                onClick={() => { setRead(null); setAttempt((value) => value + 1) }}
+                className="min-h-11 rounded-lg border px-4 text-sm font-semibold"
+              >
+                {retry}
+              </button>
+            </>
+          )}
         </div>
       </main>
     )
   }
 
-  if (!preview || preview.status === 'invalid') {
-    return (
-      <div className="min-h-screen mode-surface mode-readable flex items-center justify-center">
-        <div className="max-w-md mx-auto px-4 text-center">
-          <h1 className="text-lg font-semibold mb-2" style={{ color: 'var(--text)' }}>
-            Invalid invite
-          </h1>
-          <p className="text-sm mb-4" style={{ color: 'var(--muted)' }}>
-            This invite link is not valid or is no longer available.
-          </p>
-          <Link href="/" className="text-sm font-medium" style={{ color: 'var(--accent)' }}>
-            Go home
-          </Link>
-        </div>
-      </div>
-    )
+  const status = result?.kind === 'unavailable' ? result.status : preview.status
+  const blocked = result?.kind === 'blocked' ? result.blocked : preview.careerBlocked
+  const isLeague = preview.inviteType === 'league'
+  const isGuest = sessionStatus === 'unauthenticated'
+  const showAccept = canJoin && status === 'valid' && !blocked && result?.kind !== 'joined'
+  const inviter = preview.createdByLabel
+  const notice = status !== 'valid' ? statusCopy[status]?.[es ? 1 : 0] : inviter
+    ? (es ? `${inviter} te invitó.` : `${inviter} invited you.`)
+    : null
+  const title = status === 'pending_review'
+    ? (es ? 'Solicitud enviada' : 'Request sent')
+    : preview.title
+  const openLabel = es ? (isLeague ? 'Abrir liga' : 'Continuar') : preview.destinationLabel ?? 'Continue'
+  const destination = !isGuest && preview.destinationHref && (status === 'already_member' || status === 'already_redeemed')
+    ? { href: canonicalizeProductRoute(preview.destinationHref), label: openLabel }
+    : undefined
+
+  function handleAccept() {
+    if (sessionStatus === 'authenticated') {
+      void submit()
+    } else if (isGuest) {
+      if (isLeague) rememberJoin(code)
+      window.location.assign(loginUrlWithIntent(callbackUrl))
+    }
   }
 
-  const careerBlocked = result?.classBlocked ?? preview.careerBlocked
-  const acceptLabel =
-    sessionStatus === 'loading'
-      ? (es ? 'Cargando cuenta…' : 'Loading account…')
-      : session?.user
-        ? accepting
-          ? (es ? 'Aceptando…' : 'Accepting…')
-          : (es ? 'Aceptar invitación' : 'Accept invite')
-        : (es ? 'Inicia sesión para aceptar' : 'Sign in to accept invite')
+  let acceptLabel = es ? 'Aceptar invitación' : 'Accept invite'
+  if (sessionStatus === 'loading') acceptLabel = es ? 'Cargando cuenta…' : 'Loading account…'
+  else if (result?.kind === 'joining') acceptLabel = es ? 'Uniéndote…' : 'Joining…'
+  else if (isGuest) acceptLabel = isLeague
+    ? (es ? 'Inicia sesión para unirte' : 'Sign in to join')
+    : (es ? 'Inicia sesión para aceptar' : 'Sign in to accept')
+  else if (isLeague) acceptLabel = es ? 'Unirme a la liga' : 'Join league'
 
   return (
-    <div className="min-h-screen mode-surface mode-readable">
-      <div className="max-w-lg mx-auto px-4 py-12">
+    <main className="mode-surface mode-readable min-h-screen">
+      <div className="mx-auto max-w-lg px-4 py-8 sm:py-12">
         <InvitePreviewCard
-          titleAs="h1"
-          title={preview.title}
-          description={preview.description}
-          targetName={preview.targetName}
-          sport={preview.sport}
-          memberCount={preview.memberCount}
+          title={title}
+          description={status === 'pending_review' ? null : preview.description}
+          sport={status === 'pending_review' ? null : preview.sport}
+          memberCount={status === 'pending_review' ? null : preview.memberCount}
           maxMembers={preview.maxMembers}
-          isFull={preview.isFull}
-          expired={preview.expired}
-          expiresAt={preview.expiresAt}
-          status={preview.status}
-          statusReason={preview.statusReason}
-          inviteType={preview.inviteType}
-          destinationHref={preview.destinationHref}
-          destinationLabel={preview.destinationLabel}
-          createdByLabel={preview.createdByLabel}
+          expiresAt={status === 'pending_review' ? null : preview.expiresAt}
+          notice={notice}
+          noticeTestId={status === 'expired' || status === 'max_used' ? 'invite-expired-state' : undefined}
+          destination={destination}
           acceptLabel={acceptLabel}
-          acceptDisabled={accepting || Boolean(result?.ok) || sessionStatus === 'loading'}
-          onAccept={careerBlocked ? null : handleAccept}
+          acceptDisabled={sessionStatus === 'loading' || result?.kind === 'joining'}
+          onAccept={showAccept ? handleAccept : undefined}
         />
-
-        {preview.status === 'expired' || preview.status === 'max_used' ? (
-          <p data-testid="invite-expired-state" className="mt-4 text-center text-sm" style={{ color: 'var(--muted)' }}>
-            {es ? 'Pide a quien te invitó que te envíe un enlace nuevo.' : 'Ask the person who invited you for a new link.'}
+        {blocked ? <ClassGateNotice blocked={blocked} code={code} tone="theme" /> : null}
+        {result?.kind === 'unreachable' ? (
+          <p role="alert" className="mt-3 text-center text-sm" style={{ color: 'var(--destructive)' }}>
+            {es ? 'No se pudo aceptar la invitación. Inténtalo de nuevo.' : 'Could not accept the invite. Try again.'}
+          </p>
+        ) : null}
+        {result?.kind === 'joined' ? (
+          <p role="status" className="mt-3 text-center text-sm">
+            {es ? 'Invitación aceptada.' : 'Invite accepted.'}
           </p>
         ) : null}
 
-        {careerBlocked ? (
-          <div className="mt-4">
-            <ClassGateNotice blocked={careerBlocked} code={code} tone="theme" />
+        {isGuest && showAccept ? (
+          <div className="mt-2 text-center text-sm">
+            <Link
+              href={signupUrlWithIntent(callbackUrl)}
+              onClick={() => { if (isLeague) rememberJoin(code) }}
+              className="inline-flex min-h-11 items-center font-medium underline underline-offset-4"
+              data-testid="invite-accept-signup-link"
+            >
+              {es ? 'Crea una cuenta' : 'Create an account'}
+            </Link>
           </div>
         ) : null}
-
-        {result && !careerBlocked && (
-          <div
-            className="mt-4 rounded-xl border p-4"
-            style={{
-              borderColor: result.ok ? 'var(--accent)' : 'var(--destructive)',
-              background: result.ok
-                ? 'color-mix(in srgb, var(--accent) 15%, transparent)'
-                : 'color-mix(in srgb, var(--destructive) 15%, transparent)',
-            }}
-          >
-            {result.ok ? (
-              <p className="text-sm font-medium" style={{ color: 'var(--text)' }}>
-                {es ? 'Invitación aceptada.' : 'Invite accepted.'}
-              </p>
-            ) : (
-              <p className="text-sm" style={{ color: 'var(--destructive)' }}>
-                {result.error}
-              </p>
-            )}
-          </div>
-        )}
-
-        {!session?.user && sessionStatus !== 'loading' && preview.status === 'valid' && !preview.isFull && !preview.expired && (
-          <div className="mt-4 space-y-2 text-center text-sm" style={{ color: 'var(--muted)' }}>
-            <p>
-              {es ? '¿Eres nuevo?' : 'New here?'}{' '}
-              <Link
-                href={signupUrlWithIntent(callbackUrl)}
-                className="font-medium underline-offset-2 hover:underline"
-                style={{ color: 'var(--accent)' }}
-                data-testid="invite-accept-signup-link"
-              >
-                {es ? 'Crea una cuenta' : 'Create an account'}
-              </Link>
-            </p>
-          </div>
-        )}
-
-        <p className="mt-6 text-center">
-          <Link href="/" className="text-sm" style={{ color: 'var(--muted)' }}>
-            Back to AllFantasy
-          </Link>
-        </p>
+        <div className="mt-2 text-center">{goHome}</div>
       </div>
-    </div>
+    </main>
   )
 }

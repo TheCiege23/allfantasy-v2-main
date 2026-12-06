@@ -59,7 +59,7 @@ describe('/join?code= for someone signed out', () => {
     await screen.findByTestId('league-join-signin')
     expect(screen.getByText('Join Death Squad')).toBeTruthy()
     const back = encodeURIComponent('/join?code=ABC123&go=1')
-    expect(screen.getByText('Create account & join').closest('a')!.getAttribute('href')).toBe(`/signup?callbackUrl=${back}`)
+    expect(screen.getByText('Create account & join').closest('a')!.getAttribute('href')).toBe(`/signup?next=${back}&callbackUrl=${back}`)
     expect(screen.getByText(/sign in/i, { selector: 'a' }).getAttribute('href')).toBe(`/login?callbackUrl=${back}`)
     expect(joinPosts()).toHaveLength(0)
   })
@@ -122,7 +122,7 @@ describe('counting invite opens and joins', () => {
     await screen.findByTestId('league-join-signin')
     await waitFor(() => expect(sent(RECAP_SHARE.INVITE_OPEN)).toEqual([{ leagueId: 'L1', src: 'recap', signedIn: false, returning: false }]))
     const back = encodeURIComponent('/join?code=ABC123&go=1&src=recap')
-    expect(screen.getByText('Create account & join').closest('a')!.getAttribute('href')).toBe(`/signup?callbackUrl=${back}`)
+    expect(screen.getByText('Create account & join').closest('a')!.getAttribute('href')).toBe(`/signup?next=${back}&callbackUrl=${back}`)
   })
 
   it('the return from signing in counts as returning, then the join is counted with its src', async () => {

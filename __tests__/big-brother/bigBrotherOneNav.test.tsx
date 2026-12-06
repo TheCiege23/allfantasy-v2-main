@@ -49,7 +49,7 @@ describe('inside the league workspace (shellNav)', () => {
     render(<BigBrotherHome leagueId="l" initialView="twists" isCommissioner shellNav />)
     const bar = await screen.findByTestId('bb-view-bar')
     expect(within(bar).getByRole('heading', { level: 2, name: 'Twists' })).toBeTruthy()
-    fireEvent.click(within(bar).getByRole('button', { name: 'Ceremony' }))
+    fireEvent.click(within(bar).getByRole('button', { name: 'Ceremony Center' }))
     expect(await screen.findByText('Nomination Ceremony')).toBeTruthy()
     fireEvent.click(within(bar).getByRole('button', { name: 'Admin tools' }))
     expect(await screen.findByText('Automation')).toBeTruthy()
@@ -59,7 +59,7 @@ describe('inside the league workspace (shellNav)', () => {
     render(<BigBrotherHome leagueId="l" initialView="twists" shellNav />)
     const bar = await screen.findByTestId('bb-view-bar')
     expect(within(bar).queryByRole('button', { name: 'Admin tools' })).toBeNull()
-    expect(within(bar).getByRole('button', { name: 'Ceremony' })).toBeTruthy()
+    expect(within(bar).getByRole('button', { name: 'Ceremony Center' })).toBeTruthy()
   })
 })
 

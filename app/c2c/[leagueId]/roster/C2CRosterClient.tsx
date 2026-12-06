@@ -9,6 +9,7 @@ import { C2CPlayerModal } from '@/app/c2c/components/C2CPlayerModal'
 import type { C2CPlayerRow } from '@/app/c2c/components/c2cPlayerTypes'
 import { NBA_CBB_DEFAULTS, NFL_CFB_DEFAULTS } from '@/lib/c2c/sportDefaults'
 import type { C2CConfigClient } from '@/lib/c2c/c2cUiLabels'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import type { RosterBalanceReport } from '@/lib/c2c/ai/c2cChimmy'
 
 export type RosterBuckets = {
@@ -165,21 +166,22 @@ export function C2CRosterClient({
     void reload()
   }, [reload])
 
+  const es = useOptionalLanguage().language === 'es'
   const campusDevyNote = cfg?.devyScoringEnabled
-    ? 'Devy eligible for campus slots when moved to a campus starter.'
-    : 'Prospect rights only — devy players do not score.'
+    ? (es ? 'Pueden puntuar como titulares de Campus.' : 'Devy players can score in Campus starter slots.')
+    : (es ? 'Solo derechos sobre prospectos. Sus puntos no cuentan.' : 'Prospect rights only. These players do not score.')
 
   if (loading) {
     return (
       <div className="mx-auto max-w-6xl px-4 py-10 text-center text-[13px] text-[var(--muted)]" data-testid="c2c-roster-loading">
-        Loading C2C roster…
+        {es ? 'Cargando plantilla C2C…' : 'Loading C2C roster…'}
       </div>
     )
   }
   if (err || !cfg || !buckets) {
     return (
       <div className="mx-auto max-w-6xl px-4 py-10 text-center text-[13px] text-[var(--bad)]" data-testid="c2c-roster-error">
-        {err ?? 'Unable to load roster.'}
+        {es ? 'No pudimos cargar la plantilla.' : (err ?? 'Unable to load roster.')}
       </div>
     )
   }
@@ -202,7 +204,8 @@ export function C2CRosterClient({
   /** "campus_RB1" → "RB1": the slot already names the position, so "RB · RB1" said it twice. */
   const slotLabel = (slot: string) => slot.replace(/^[^_]+_/, '')
   const starterGrid = 'grid grid-cols-1 gap-2 min-[520px]:grid-cols-2 lg:grid-cols-4'
-  const empty = <div className="rounded-xl border border-dashed border-[var(--line2)] py-5 text-center text-[12px] text-[var(--muted)]">Empty</div>
+  const reserveSummary = 'min-h-11 cursor-pointer content-center rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 text-[13px] font-semibold text-[var(--text)]'
+  const empty = <div className="rounded-xl border border-dashed border-[var(--line2)] py-5 text-center text-[12px] text-[var(--muted)]">{es ? 'Vacante' : 'Empty'}</div>
 
   return (
     <div className="mx-auto max-w-6xl px-4 pb-12 pt-4">
@@ -214,12 +217,12 @@ export function C2CRosterClient({
               type="button"
               onClick={() => setViewMode(m)}
               aria-pressed={viewMode === m}
-              className={`min-h-[40px] flex-1 rounded-lg px-2 text-[12px] font-bold ${
+              className={`min-h-11 flex-1 rounded-lg px-2 text-[12px] font-bold ${
                 viewMode === m ? 'bg-[var(--accent-soft)] text-[var(--text)]' : 'text-[var(--muted)] hover:bg-[var(--chip)]'
               }`}
               data-testid={`c2c-view-${m}`}
             >
-              {m === 'full' ? 'Full roster' : m === 'campus' ? 'Campus' : 'Canton'}
+              {m === 'full' ? (es ? 'Plantilla completa' : 'Full roster') : m === 'campus' ? 'Campus' : 'Canton'}
             </button>
           ))}
         </div>
@@ -228,10 +231,10 @@ export function C2CRosterClient({
             type="button"
             onClick={() => void loadBalance()}
             disabled={balanceLoading}
-            className="min-h-[40px] shrink-0 rounded-lg px-3 text-[12px] font-bold text-[var(--accent)] hover:bg-[var(--chip)] disabled:opacity-50"
+            className="min-h-11 shrink-0 rounded-lg px-3 text-[12px] font-bold text-[var(--accent)] hover:bg-[var(--chip)] disabled:opacity-50"
             data-testid="c2c-roster-balance"
           >
-            {balanceLoading ? 'Checking…' : 'Roster balance'}
+            {balanceLoading ? (es ? 'Analizando…' : 'Checking…') : (es ? 'Equilibrio de plantilla' : 'Roster balance')}
           </button>
         ) : null}
       </div>
@@ -284,8 +287,8 @@ export function C2CRosterClient({
       {showCampus ? (
         <section className="mt-8" data-testid="c2c-campus-section">
           <div className="mb-3 rounded-lg border border-[var(--campus-line)] bg-[var(--campus-soft)] px-3 py-2">
-            <h2 className="text-[13px] font-bold text-[var(--campus)]">🎓 Campus starters</h2>
-            <p className="text-[12px] text-[var(--text2)]">These count toward your score.</p>
+            <h2 className="text-[13px] font-bold text-[var(--campus)]">{es ? 'Titulares de Campus' : 'Campus starters'}</h2>
+            <p className="text-[12px] text-[var(--text2)]">{es ? 'Sus puntos cuentan.' : 'These count toward your score.'}</p>
           </div>
           <div className={starterGrid}>
             {slots.campus.map((slot, i) => {
@@ -304,8 +307,8 @@ export function C2CRosterClient({
       {showCanton ? (
         <section className="mt-10" data-testid="c2c-canton-section">
           <div className="mb-3 rounded-lg border border-[var(--canton-line)] bg-[var(--canton-soft)] px-3 py-2">
-            <h2 className="text-[13px] font-bold text-[var(--canton)]">🏙 Canton starters</h2>
-            <p className="text-[12px] text-[var(--text2)]">These count toward your score.</p>
+            <h2 className="text-[13px] font-bold text-[var(--canton)]">{es ? 'Titulares de Canton' : 'Canton starters'}</h2>
+            <p className="text-[12px] text-[var(--text2)]">{es ? 'Sus puntos cuentan.' : 'These count toward your score.'}</p>
           </div>
           <div className={starterGrid}>
             {slots.canton.map((slot, i) => {
@@ -330,7 +333,7 @@ export function C2CRosterClient({
             className="flex min-h-[44px] w-full items-center justify-between rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 text-left text-[13px] font-semibold text-[var(--text)]"
             data-testid="c2c-bench-banner"
           >
-            <span>Bench <span className="font-normal text-[var(--muted)]">· points don’t count</span></span>
+            <span>{es ? 'Suplentes' : 'Bench'} <span className="font-normal text-[var(--muted)]">· {es ? 'no puntúan' : 'points don’t count'}</span></span>
             <span className="text-[var(--muted)]">{benchBannerOpen ? '−' : '+'}</span>
           </button>
           {benchBannerOpen ? <div className={`mt-2 ${starterGrid}`}>{bench.map((p) => card(p, viewMode === 'full'))}</div> : null}
@@ -338,25 +341,25 @@ export function C2CRosterClient({
       ) : null}
 
       {taxi.length ? (
-        <section className="mt-8" data-testid="c2c-taxi-section">
-          <h3 className="mb-2 text-[13px] font-bold text-[var(--c2c-amber)]">Taxi squad <span className="font-normal text-[var(--muted)]">· points don’t count</span></h3>
-          <div className={starterGrid}>{taxi.map((p) => card(p))}</div>
-        </section>
+        <details className="mt-3" data-testid="c2c-taxi-section">
+          <summary className={reserveSummary}>{es ? 'Equipo de desarrollo' : 'Taxi squad'} · {taxi.length}</summary>
+          <div className={`mt-2 ${starterGrid}`}>{taxi.map((p) => card(p))}</div>
+        </details>
       ) : null}
 
       {devy.length ? (
-        <section className="mt-8" data-testid="c2c-devy-section">
-          <h3 className="text-[13px] font-bold text-[var(--campus)]">Devy</h3>
-          <p className="mb-2 text-[12px] text-[var(--muted)]">{campusDevyNote}</p>
+        <details className="mt-3" data-testid="c2c-devy-section">
+          <summary className={reserveSummary}>Devy · {devy.length}</summary>
+          <p className="my-2 text-[12px] text-[var(--muted)]">{campusDevyNote}</p>
           <div className={starterGrid}>{devy.map((p) => card(p))}</div>
-        </section>
+        </details>
       ) : null}
 
       {ir.length ? (
-        <section className="mt-8" data-testid="c2c-ir-section">
-          <h3 className="mb-2 text-[13px] font-bold text-[var(--text)]">Injured reserve</h3>
-          <div className={starterGrid}>{ir.map((p) => card(p))}</div>
-        </section>
+        <details className="mt-3" data-testid="c2c-ir-section">
+          <summary className={reserveSummary}>{es ? 'Reserva de lesionados' : 'Injured reserve'} · {ir.length}</summary>
+          <div className={`mt-2 ${starterGrid}`}>{ir.map((p) => card(p))}</div>
+        </details>
       ) : null}
 
       <p className="mt-8 text-center text-[12px] text-[var(--faint)]">

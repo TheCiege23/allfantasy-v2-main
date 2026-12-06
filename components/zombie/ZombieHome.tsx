@@ -268,14 +268,14 @@ export function ZombieHome({ leagueId }: ZombieHomeProps) {
           {/* This week's matchup */}
           <section id="zombie-week-matchup" className="scroll-mt-4 rounded-2xl border border-lime-500/25 bg-[linear-gradient(180deg,rgba(20,30,10,0.35),rgba(7,8,13,0.9))] p-4 sm:p-5">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="text-[11px] font-bold uppercase tracking-[0.18em] text-lime-300">
-              Week {summary.week} matchup
+            <h2 className="text-xs font-bold uppercase tracking-[0.18em] text-lime-300">
+              {es ? `Partido de la semana ${summary.week}` : `Week ${summary.week} matchup`}
               {m && myChip && (myChip === 'survivor' || myChip === 'revived') && (() => {
                 const them = chipFor(m.opponentRosterId, m.opponentStatus)
                 return them === 'whisperer' || (them === 'zombie' && lossToZombieInfects)
-              })() ? ' · Danger' : ''}
+              })() ? (es ? ' · Peligro' : ' · Danger') : ''}
             </h2>
-            <Link href={`${hub}/matchups`} className="text-xs font-semibold text-lime-300 hover:underline">All matchups</Link>
+            <Link href={`${hub}/matchups`} className="inline-flex min-h-11 items-center text-xs font-semibold text-lime-300 hover:underline">{es ? 'Ver todos los partidos' : 'All matchups'}</Link>
             </div>
             {summary.myMatchupView && bashRules ? (
               <div className="mt-3">
@@ -291,16 +291,16 @@ export function ZombieHome({ leagueId }: ZombieHomeProps) {
                   <div>
                     <ZombieStatusChip status={myChip} />
                     <p className="mt-2 font-mono text-2xl font-bold text-white">{fmt(m.myScore)}</p>
-                    <p className="text-[11px] text-white/45">You</p>
+                    <p className="text-xs text-white/45">You</p>
                   </div>
                   <span className="text-xl font-black text-lime-300">VS</span>
                   <div>
                     <ZombieStatusChip status={chipFor(m.opponentRosterId, m.opponentStatus)} />
                     <p className="mt-2 font-mono text-2xl font-bold text-white">{fmt(m.opponentScore)}</p>
-                    <p className="truncate text-[11px] text-white/45">{m.opponentName}</p>
+                    <p className="truncate text-xs text-white/45">{m.opponentName}</p>
                   </div>
                 </div>
-                <p className="mt-3 text-center text-[11px] text-white/45">{m.final ? 'Final' : "Not final yet — infections run after the week's last game"}</p>
+                <p className="mt-3 text-center text-xs text-white/45">{m.final ? 'Final' : "Not final yet — infections run after the week's last game"}</p>
               </>
             ) : (
               <p className="mt-2 text-sm text-white/60">No matchup for you this week.</p>
@@ -313,7 +313,7 @@ export function ZombieHome({ leagueId }: ZombieHomeProps) {
           {/* Infection grid */}
           <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 sm:p-5">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="text-[11px] font-bold uppercase tracking-[0.18em] text-white/55">The outbreak</h2>
+              <h2 className="text-xs font-bold uppercase tracking-[0.18em] text-white/55">{es ? 'El brote' : 'The outbreak'}</h2>
               <span className="font-mono text-sm text-lime-300">
                 {turned}/{total} turned
               </span>
@@ -335,7 +335,7 @@ export function ZombieHome({ leagueId }: ZombieHomeProps) {
                         {nameOf(s.rosterId)}
                         {isMe ? ' · you' : ''}
                       </span>
-                      <span className="block text-[11px] font-bold uppercase tracking-[0.12em] opacity-70">{chip}</span>
+                      <span className="block text-xs font-bold uppercase tracking-[0.12em] opacity-70">{chip}</span>
                     </span>
                   </li>
                 )
@@ -354,7 +354,7 @@ export function ZombieHome({ leagueId }: ZombieHomeProps) {
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="text-xl font-black uppercase tracking-tight text-lime-300 sm:text-2xl">The Outbreak Report</h2>
+                <h2 className="text-xl font-black uppercase tracking-tight text-lime-300 sm:text-2xl">{es ? 'Informe del brote' : 'The Outbreak Report'}</h2>
                 <p className="text-[12px] text-white/55">
                   Week {summary.week}
                   {lg?.name ? ` · ${lg.name}` : ''}
@@ -362,7 +362,7 @@ export function ZombieHome({ leagueId }: ZombieHomeProps) {
               </div>
               <div className="text-right">
                 <p className="font-mono text-3xl font-black text-lime-300">{infectedPct}%</p>
-                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-white/50">infected</p>
+                <p className="text-xs font-bold uppercase tracking-[0.14em] text-white/50">infected</p>
               </div>
             </div>
             {board.length === 0 ? (
@@ -371,7 +371,7 @@ export function ZombieHome({ leagueId }: ZombieHomeProps) {
               <>
                 {turnedThisWeek.length ? (
                   <>
-                    <h3 className="mt-4 text-[11px] font-bold uppercase tracking-[0.18em] text-lime-300">Turned this week</h3>
+                    <h3 className="mt-4 text-xs font-bold uppercase tracking-[0.18em] text-lime-300">Turned this week</h3>
                     <ul className="mt-2 grid gap-2 sm:grid-cols-2">
                       {turnedThisWeek.map((e) => (
                         <li key={e.victimRosterId} className="flex items-center gap-3 rounded-xl border border-white/10 bg-black/25 p-3">
@@ -391,7 +391,7 @@ export function ZombieHome({ leagueId }: ZombieHomeProps) {
                 ) : null}
                 {blowouts.length ? (
                   <>
-                    <h3 className="mt-4 text-[11px] font-bold uppercase tracking-[0.18em] text-lime-300">Bashings and maulings</h3>
+                    <h3 className="mt-4 text-xs font-bold uppercase tracking-[0.18em] text-lime-300">Bashings and maulings</h3>
                     <ul className="mt-1 divide-y divide-white/[0.06]">
                       {blowouts.map((e, i) => (
                         <BoardRow key={i} entry={e} nameOf={nameOf} />
@@ -401,7 +401,7 @@ export function ZombieHome({ leagueId }: ZombieHomeProps) {
                 ) : null}
               </>
             )}
-            <p className="mt-4 text-[11px] text-white/45">
+            <p className="mt-4 text-xs text-white/45">
               Infections run after the week&apos;s last game. A stat correction can replay a week.
             </p>
           </section>
@@ -427,7 +427,7 @@ export function ZombieHome({ leagueId }: ZombieHomeProps) {
                         {nameOf(s.rosterId)}
                         {isMe ? ' · you' : ''}
                       </span>
-                      <span className="block text-[11px] font-bold uppercase tracking-[0.12em] opacity-70">{chip}</span>
+                      <span className="block text-xs font-bold uppercase tracking-[0.12em] opacity-70">{chip}</span>
                     </span>
                   </li>
                 )
@@ -450,7 +450,7 @@ export function ZombieHome({ leagueId }: ZombieHomeProps) {
           ) : null}
           {/* Supplies — counts only in v1. */}
           <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 sm:p-5">
-            <h2 className="text-[11px] font-bold uppercase tracking-[0.18em] text-white/55">Your supplies</h2>
+            <h2 className="text-xs font-bold uppercase tracking-[0.18em] text-white/55">{es ? 'Tus suministros' : 'Your supplies'}</h2>
             {summary.myRosterId ? (
               <ul className="mt-3 space-y-3">
                 <SupplyRow art="serum" label="Serums" count={items.serums} note={`One registered before kickoff keeps you human for a week; ${reviveSerums} bring a Zombie back.`} />
@@ -466,13 +466,13 @@ export function ZombieHome({ leagueId }: ZombieHomeProps) {
               <p className="mt-2 text-sm text-white/55">Join the league to collect supplies.</p>
             )}
             {summary.myRosterId ? (
-              <Link href={`${hub}/items`} className="mt-3 inline-block text-xs font-semibold text-lime-300 hover:underline">Your items</Link>
+              <Link href={`${hub}/items`} className="mt-2 inline-flex min-h-11 items-center text-xs font-semibold text-lime-300 hover:underline">{es ? 'Tus objetos' : 'Your items'}</Link>
             ) : null}
             {summary.myWinnings && (
               <div className="mt-4 rounded-xl border border-lime-500/20 bg-lime-500/[0.06] p-3">
-                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-lime-300">Outbreak Points</p>
+                <p className="text-xs font-bold uppercase tracking-[0.14em] text-lime-300">{es ? 'Puntos del brote' : 'Outbreak Points'}</p>
                 <p className="mt-1 font-mono text-xl font-bold text-white">{fmt(summary.myWinnings.total)}</p>
-                <p className="text-[11px] text-white/55">
+                <p className="text-xs text-white/55">
                   {summary.myWinnings.week != null
                     ? `Week ${summary.week}: ${summary.myWinnings.week >= 0 ? '+' : ''}${fmt(summary.myWinnings.week)}`
                     : `Week ${summary.week} not settled yet`}
@@ -485,7 +485,7 @@ export function ZombieHome({ leagueId }: ZombieHomeProps) {
           {/* Closed until asked for (2026-11-24): the rules are read once; the summary is a 44px row. */}
           <details className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 sm:p-5" data-testid="zombie-rules-30s">
             <summary className="flex min-h-[44px] cursor-pointer items-center">
-              <h2 className="text-[11px] font-bold uppercase tracking-[0.18em] text-white/55">Rules in 30 seconds</h2>
+              <h2 className="text-xs font-bold uppercase tracking-[0.18em] text-white/55">{es ? 'Reglas en 30 segundos' : 'Rules in 30 seconds'}</h2>
               <span className="ml-auto text-[13px] text-white/40" aria-hidden>▾</span>
             </summary>
             <ol className="mt-3 space-y-2.5 text-[13px] leading-snug text-white/80">

@@ -207,9 +207,9 @@ export function BigBrotherSpecialtyHome({
           blurb="Redraft fantasy with a house twist: fantasy points win HOH and the Veto, the house votes someone out, and the last one in wins the league."
           actions={[
             ...(finale ? [{ label: 'Finale vote', href: juryHref, primary: true }] : []),
-            { label: 'Go to the house', href: '#bb-houseguests', primary: !finale },
-            ...(home?.lastEviction ? [{ label: 'Eviction night', href: '#bb-eviction' }] : []),
-            { label: es ? 'Ver participantes' : 'View houseguests', href: '#bb-houseguests' },
+            ...(openBallot && !finale ? [{ label: voteLabel, onClick: openBallot, primary: true }] : []),
+            { label: es ? 'Ver participantes' : 'View houseguests', href: '#bb-houseguests', primary: !finale && !openBallot },
+            ...(home?.lastEviction ? [{ label: es ? 'Noche de expulsión' : 'Eviction night', href: '#bb-eviction' }] : []),
           ]}
           clock={
             <SpecialtyCountdown

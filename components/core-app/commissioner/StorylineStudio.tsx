@@ -54,7 +54,12 @@ function browserTimeZone(): string {
   }
 }
 
-export function StorylineStudio({ leagueId }: { leagueId: string }) {
+/**
+ * `upsell`: what a league without AF Commissioner sees. 'button' (default) asks with "Get AF Commissioner".
+ * 'note' says the same two lines with no button, for a page that already has its one upgrade ask (simplify
+ * rule 9): the league page's Commissioner Hub, where the Automations lock is that ask.
+ */
+export function StorylineStudio({ leagueId, upsell = 'button' }: { leagueId: string; upsell?: 'button' | 'note' }) {
   const { language } = useOptionalLanguage()
   const lang = coreLang(language)
   const t = (english: string) => studioCopy(english, language)
@@ -136,14 +141,16 @@ export function StorylineStudio({ leagueId }: { leagueId: string }) {
 
   if (!view.entitled) {
     return (
-      <div className="af-ss" data-testid="storyline-studio-upsell">
+      <div className="af-ss" data-testid="storyline-studio-upsell" data-upsell={upsell}>
         <p className="af-ch-recipe-label">{t('Storyline Studio is part of AF Commissioner.')}</p>
         <p className="af-ch-recipe-desc">
           {t('Weekly rivalry records, revenge games, draft steals and more — ready to post or copy into your league chat.')}
         </p>
-        <Link className="af-btn" href={view.upgradePath || '/pricing'}>
-          {t('Get AF Commissioner')}
-        </Link>
+        {upsell === 'button' ? (
+          <Link className="af-btn af-ss-upsell-btn" href={view.upgradePath || '/pricing'} data-testid="storyline-studio-upsell-cta">
+            {t('Get AF Commissioner')}
+          </Link>
+        ) : null}
       </div>
     )
   }

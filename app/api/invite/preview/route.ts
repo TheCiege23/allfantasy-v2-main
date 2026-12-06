@@ -28,12 +28,11 @@ export async function GET(req: NextRequest) {
     | { user?: { id?: string } }
     | null
   const code = req.nextUrl.searchParams?.get('code') ?? undefined
-  const explicitUserId = req.nextUrl.searchParams?.get('userId') ?? undefined
-  const userId = explicitUserId || session?.user?.id || undefined
+  const viewerId = session?.user?.id
   const recordView = req.nextUrl.searchParams?.get('recordView') !== 'false'
 
   const preview = await getInvitePreview(code, {
-    userId: userId || null,
+    userId: viewerId ?? null,
     baseUrl: getBaseUrl(req),
   })
 
@@ -52,7 +51,6 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  const viewerId = session?.user?.id
   const leagueId = preview.inviteType === 'league' && preview.status === 'valid' ? preview.targetId : null
   const gate = viewerId && leagueId ? await evaluateCareerJoinGate(viewerId, leagueId) : null
   const existing = leagueId && viewerId && gate && !gate.canJoin

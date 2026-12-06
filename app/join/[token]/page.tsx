@@ -17,6 +17,7 @@ import { ENGAGEMENT, RECAP_SHARE } from '@/lib/analytics/eventNames'
 import { sendProductAnalyticsBeacon } from '@/lib/analytics/client'
 import { ZombieHowItWorks, ZombieJoinHero, type ZombieJoinPreview } from '@/components/zombie/ZombieJoin'
 import { InviteJoinWelcome } from '@/components/league-join/InviteJoinWelcome'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 
 import './join-invite.css'
 
@@ -69,6 +70,13 @@ type DeadLink = {
   leagueName: string | null
 }
 
+const DEAD_LINK_TITLE_ES: Record<DeadLink['reason'], string> = {
+  expired: 'Este enlace de invitación caducó',
+  used_up: 'Se agotaron los usos de esta invitación',
+  turned_off: 'El enlace de invitación está desactivado',
+  not_found: 'No encontramos este enlace de invitación',
+}
+
 const DEAD_LINK_TITLE: Record<DeadLink['reason'], string> = {
   expired: 'This invite link has expired',
   used_up: 'This invite link has been used up',
@@ -97,6 +105,7 @@ export default function JoinLeagueInvitePage() {
   const params = useParams<{ token: string }>() ?? ({} as { token: string })
   const router = useRouter()
   const { status } = useSession()
+  const es = useOptionalLanguage().language === 'es'
   const token = typeof params?.token === 'string' ? params.token : ''
 
   const [invite, setInvite] = useState<InvitePayload | null>(null)
@@ -340,7 +349,7 @@ export default function JoinLeagueInvitePage() {
               role="alert"
               data-testid="join-invite-unreachable"
             >
-              <h1 className="text-3xl font-black text-white">We couldn&apos;t load this invite</h1>
+              <h1 className="text-3xl font-black text-white">{es ? 'No pudimos cargar la invitación' : "We couldn't load this invite"}</h1>
               <p className="mt-3 max-w-md text-sm text-slate-300">
                 Your link is probably fine. Check your connection, then try again.
               </p>
@@ -349,7 +358,7 @@ export default function JoinLeagueInvitePage() {
                 onClick={() => void fetchInvite()}
                 className="mt-6 inline-flex min-h-[44px] items-center justify-center rounded-2xl border border-cyan-400/40 bg-cyan-400/15 px-6 py-3 text-sm font-semibold text-cyan-50 transition hover:border-cyan-300/60 hover:bg-cyan-400/20 active:bg-cyan-400/25"
               >
-                Try again
+                {es ? 'Reintentar' : 'Try again'}
               </button>
             </div>
           ) : loadError || !invite ? (
@@ -363,7 +372,7 @@ export default function JoinLeagueInvitePage() {
                 Invite unavailable
               </div>
               <h1 className="mt-5 text-3xl font-black text-white" data-testid="join-invite-dead-title">
-                {DEAD_LINK_TITLE[deadLink?.reason ?? 'not_found']}
+                {(es ? DEAD_LINK_TITLE_ES : DEAD_LINK_TITLE)[deadLink?.reason ?? 'not_found']}
               </h1>
               <p className="mt-3 max-w-md text-sm text-slate-300" data-testid="join-invite-dead-advice">
                 {deadLinkAdvice(deadLink ?? { reason: 'not_found', inviterName: null, leagueName: null })}
@@ -384,14 +393,14 @@ export default function JoinLeagueInvitePage() {
                       data-testid="join-dead-signin"
                       className={`inline-flex min-h-[44px] items-center justify-center rounded-2xl border border-cyan-400/40 bg-cyan-400/15 px-6 py-3 text-sm font-semibold text-cyan-50 transition hover:border-cyan-300/60 hover:bg-cyan-400/20 active:bg-cyan-400/25 ${FOCUS_RING}`}
                     >
-                      Sign in
+                      {es ? 'Inicia sesión' : 'Sign in'}
                     </Link>
                     <Link
                       href="/"
                       data-testid="join-dead-home"
                       className={`inline-flex min-h-[44px] items-center justify-center rounded-2xl border border-white/10 bg-white/10 px-6 py-3 text-sm font-semibold text-white transition hover:border-white/20 hover:bg-white/15 active:bg-white/20 ${FOCUS_RING}`}
                     >
-                      Home
+                      {es ? 'Inicio' : 'Home'}
                     </Link>
                   </>
                 )}
@@ -422,16 +431,18 @@ export default function JoinLeagueInvitePage() {
               data-testid="join-already-member"
             >
               <h1 className="text-3xl font-black text-white">
-                You&apos;re already in {invite.leagueName ?? 'this league'}
+                {es ? `Ya estás en ${invite.leagueName ?? 'esta liga'}` : `You're already in ${invite.leagueName ?? 'this league'}`}
               </h1>
               <p className="mt-3 max-w-md text-sm text-slate-300">
-                {invite.you.teamName ? `Your team is ${invite.you.teamName}.` : 'You already have a team here.'}
+                {invite.you.teamName
+                  ? (es ? `Tu equipo es ${invite.you.teamName}.` : `Your team is ${invite.you.teamName}.`)
+                  : (es ? 'Ya tienes un equipo en esta liga.' : 'You already have a team here.')}
               </p>
               <Link
                 href={`/league/${invite.leagueId}`}
                 className="mt-6 inline-flex min-h-[44px] items-center justify-center rounded-2xl border border-cyan-400/40 bg-cyan-400/15 px-6 py-3 text-sm font-semibold text-cyan-50 transition hover:border-cyan-300/60 hover:bg-cyan-400/20 active:bg-cyan-400/25"
               >
-                Open league
+                {es ? 'Abrir liga' : 'Open league'}
               </Link>
             </div>
           ) : availableTeams.length === 0 ? (
@@ -440,7 +451,8 @@ export default function JoinLeagueInvitePage() {
                 {hasLockedTeams ? 'Account match required' : 'League full'}
               </div>
               <h1 className="mt-5 text-3xl font-black text-white">
-                {hasLockedTeams ? 'Link the right platform account to claim your imported team' : 'All teams have already been claimed'}
+                {hasLockedTeams ? (es ? 'Conecta la cuenta de tu equipo' : 'Link the right platform account to claim your imported team')
+                  : (es ? 'Todos los equipos están ocupados' : 'All teams have already been claimed')}
               </h1>
               <p className="mt-3 max-w-md text-sm text-slate-300">
                 {hasLockedTeams
@@ -448,17 +460,17 @@ export default function JoinLeagueInvitePage() {
                   : `${invite.leagueName ?? 'This league'} is already fully assigned. Head back to your dashboard to explore your leagues.`}
               </p>
               <Link
-                href="/core"
+                href={hasLockedTeams ? '/settings?tab=connected' : '/core'}
                 className={`mt-6 inline-flex min-h-[44px] items-center justify-center rounded-full border border-white/10 bg-white/10 px-5 py-3 text-sm font-semibold text-white transition hover:border-white/20 hover:bg-white/15 active:bg-white/20 ${FOCUS_RING}`}
               >
-                Go to dashboard
+                {hasLockedTeams ? (es ? 'Conectar cuenta' : 'Connect account') : (es ? 'Ver mis ligas' : 'Go to dashboard')}
               </Link>
             </div>
           ) : (
             <div>
               <div className="max-w-2xl">
                 <div className="inline-flex rounded-full border border-cyan-400/25 bg-cyan-400/10 px-3 py-1 text-[11px] font-black uppercase tracking-[0.28em] text-cyan-200">
-                  Claim your team
+                  {es ? 'Elige tu equipo' : 'Claim your team'}
                 </div>
                 {zombie ? null : (
                   <h1 className="mt-5 text-3xl font-black text-white sm:text-4xl">{invite.leagueName ?? 'Join this league'}</h1>
@@ -532,7 +544,8 @@ export default function JoinLeagueInvitePage() {
                     data-testid="join-claim"
                     className={`inline-flex min-h-[44px] min-w-[240px] items-center justify-center rounded-2xl border border-cyan-400/40 bg-cyan-400/15 px-5 py-3 text-sm font-semibold text-cyan-50 transition hover:border-cyan-300/60 hover:bg-cyan-400/20 active:bg-cyan-400/25 disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-white/5 disabled:text-slate-500 ${FOCUS_RING}`}
                   >
-                    {claiming ? 'Claiming your team...' : `That's me - Join as ${selectedTeam?.teamName ?? 'this team'} ->`}
+                    {claiming ? (es ? 'Uniéndote…' : 'Claiming your team...') :
+                      (es ? `Unirme con ${selectedTeam?.teamName ?? 'este equipo'}` : `That's me - Join as ${selectedTeam?.teamName ?? 'this team'} ->`)}
                   </button> : null}
                 </div>
                 {claimError ? (

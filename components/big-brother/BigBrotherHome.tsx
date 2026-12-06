@@ -33,6 +33,11 @@ const VIEW_LABELS: Record<BigBrotherView, string> = {
   commissioner: 'Commissioner',
 }
 
+const VIEW_LABELS_ES: Record<BigBrotherView, string> = {
+  house: 'Casa', hoh: 'Jefe de la casa', veto: 'Veto', twists: 'Giros', history: 'Historial',
+  ceremony: 'Ceremonia', voting: 'Votación', jury: 'Jurado', commissioner: 'Comisionado',
+}
+
 interface BigBrotherHomeProps {
   leagueId: string
   isCommissioner?: boolean
@@ -55,6 +60,7 @@ const OFF_SIDEBAR_VIEWS: readonly BigBrotherView[] = ['ceremony', 'commissioner'
 export function BigBrotherHome({ leagueId, isCommissioner, initialView = 'house', shellNav = false }: BigBrotherHomeProps) {
   const { formatInTimezone } = useUserTimezone()
   const es = useOptionalLanguage().language === 'es'
+  const viewLabels = es ? VIEW_LABELS_ES : VIEW_LABELS
   const [summary, setSummary] = useState<BigBrotherSpecialtySummary | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -140,22 +146,22 @@ export function BigBrotherHome({ leagueId, isCommissioner, initialView = 'house'
         >
           {view !== 'house' ? (
             <div className="flex min-w-0 flex-wrap items-center gap-3">
-              <h2 className="text-lg font-semibold text-[var(--text)]">{VIEW_LABELS[view]}</h2>
+              <h2 className="text-lg font-semibold text-[var(--text)]">{viewLabels[view]}</h2>
               {summary?.myStatus ? <BigBrotherStatusBadge status={summary.myStatus} /> : null}
             </div>
           ) : (
             <span />
           )}
-          <nav aria-label="More Big Brother views" className="flex flex-wrap gap-1">
+          <nav aria-label={es ? 'Más vistas de Big Brother' : 'More Big Brother views'} className="flex flex-wrap gap-1">
             {OFF_SIDEBAR_VIEWS.filter((v) => viewOptions.includes(v)).map((v) => (
               <button
                 key={v}
                 type="button"
                 onClick={() => setView(view === v ? initialView : v)}
                 aria-pressed={view === v}
-                className={`min-h-[36px] rounded-lg px-3 py-1.5 text-sm ${view === v ? 'bg-[var(--warn-soft)] text-[var(--warn)]' : 'bg-[var(--chip)] text-[var(--text2)] hover:bg-[var(--chip)]'}`}
+                className={`min-h-11 rounded-lg px-3 py-1.5 text-sm ${view === v ? 'bg-[var(--warn-soft)] text-[var(--warn)]' : 'bg-[var(--chip)] text-[var(--text2)] hover:bg-[var(--chip)]'}`}
               >
-                {v === 'commissioner' ? 'Admin tools' : 'Ceremony'}
+                {v === 'commissioner' ? (es ? 'Herramientas de liga' : 'Admin tools') : viewLabels.ceremony}
               </button>
             ))}
           </nav>
@@ -215,15 +221,15 @@ export function BigBrotherHome({ leagueId, isCommissioner, initialView = 'house'
 
         {/* View switcher */}
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm text-[var(--muted)] sm:hidden">View:</span>
           <div className="relative sm:hidden">
             <select
               value={view}
+              aria-label={es ? 'Vistas de la casa' : 'House views'}
               onChange={(e) => setView(e.target.value as BigBrotherView)}
-              className="rounded-xl border border-[var(--line)] bg-[var(--chip)] py-2 pl-3 pr-8 text-sm text-[var(--text)] appearance-none focus:outline-none focus:ring-2 focus:ring-amber-500/50"
+              className="min-h-11 rounded-xl border border-[var(--line)] bg-[var(--chip)] py-2 pl-3 pr-8 text-sm text-[var(--text)] appearance-none focus:outline-none focus:ring-2 focus:ring-amber-500/50"
             >
               {viewOptions.map((v) => (
-                <option key={v} value={v}>{VIEW_LABELS[v]}</option>
+                <option key={v} value={v}>{viewLabels[v]}</option>
               ))}
             </select>
             <ChevronDown className="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />
@@ -234,9 +240,9 @@ export function BigBrotherHome({ leagueId, isCommissioner, initialView = 'house'
                 key={v}
                 type="button"
                 onClick={() => setView(v)}
-                className={`rounded-lg px-3 py-1.5 text-sm ${view === v ? 'bg-[var(--warn-soft)] text-[var(--warn)]' : 'bg-[var(--chip)] text-[var(--text2)] hover:bg-[var(--chip)]'}`}
+                className={`min-h-11 rounded-lg px-3 py-1.5 text-sm ${view === v ? 'bg-[var(--warn-soft)] text-[var(--warn)]' : 'bg-[var(--chip)] text-[var(--text2)] hover:bg-[var(--chip)]'}`}
               >
-                {VIEW_LABELS[v]}
+                {viewLabels[v]}
               </button>
             ))}
           </div>
@@ -283,7 +289,7 @@ export function BigBrotherHome({ leagueId, isCommissioner, initialView = 'house'
           {/* Countdowns */}
           {summary.ballot && !summary.ballot.closed && summary.ballot.voteDeadlineAt && (
             <div className="rounded-xl border border-[var(--line)] bg-white/[0.03] p-4">
-              <h3 className="text-xs font-medium uppercase text-[var(--muted)]">Vote deadline</h3>
+              <h3 className="text-xs font-medium uppercase text-[var(--muted)]">{es ? 'Fin de la votación' : 'Vote deadline'}</h3>
               <p className="mt-1 text-sm text-[var(--text)]">{formatInTimezone(summary.ballot.voteDeadlineAt)}</p>
             </div>
           )}

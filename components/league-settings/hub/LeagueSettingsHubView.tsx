@@ -450,7 +450,25 @@ export function LeagueSettingsHubView({
       </header>
 
       <div className="af-lsh-tabbar">
-      <div className="af-lsh-tabs" role="tablist" aria-label={t('League settings')}>
+      <div
+        className="af-lsh-tabs"
+        role="tablist"
+        aria-label={t('League settings')}
+        onKeyDown={(event) => {
+          const index = tabs.findIndex((item) => item.id === tab)
+          const last = tabs.length - 1
+          const nextIndex = event.key === 'ArrowRight' ? (index + 1) % tabs.length
+            : event.key === 'ArrowLeft' ? (index + last) % tabs.length
+            : event.key === 'Home' ? 0 : event.key === 'End' ? last : null
+          if (nextIndex == null) return
+          event.preventDefault()
+          const next = tabs[nextIndex]
+          if (!next || (next.id !== tab && !mayLeaveEditor())) return
+          setTab(next.id)
+          onTabChange?.(next.id)
+          event.currentTarget.querySelector<HTMLButtonElement>(`#af-lsh-tab-${next.id}`)?.focus()
+        }}
+      >
         {tabs.map((tb) => (
           <button
             key={tb.id}
@@ -458,6 +476,7 @@ export function LeagueSettingsHubView({
             role="tab"
             id={`af-lsh-tab-${tb.id}`}
             aria-selected={tab === tb.id}
+            tabIndex={tab === tb.id ? 0 : -1}
             aria-controls="af-lsh-panel"
             className="af-lsh-tab"
             onClick={() => {

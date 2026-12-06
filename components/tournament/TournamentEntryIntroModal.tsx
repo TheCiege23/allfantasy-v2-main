@@ -1,56 +1,35 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useState } from 'react'
+import { Play } from 'lucide-react'
 import IntroVideoModal from '@/components/league/IntroVideoModal'
-import type { LeagueIntroVideoData } from '@/components/league/types'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { getFormatIntroMetadata } from '@/lib/league/format-engine'
 import type { LeagueSport } from '@prisma/client'
 
-const STORAGE_PREFIX = 'af-tournament-intro-seen-'
-
-export function TournamentEntryIntroModal({
-  tournamentId,
-  sport,
-}: {
-  tournamentId: string
-  sport: LeagueSport | string
-}) {
+export function TournamentEntryIntroModal({ sport }: { sport: LeagueSport | string }) {
   const [open, setOpen] = useState(false)
-
-  useEffect(() => {
-    if (!tournamentId) return
-    try {
-      const seen = localStorage.getItem(`${STORAGE_PREFIX}${tournamentId}`) === '1'
-      if (!seen) setOpen(true)
-    } catch {
-      setOpen(true)
-    }
-  }, [tournamentId])
-
-  const onClose = useCallback(() => {
-    try {
-      localStorage.setItem(`${STORAGE_PREFIX}${tournamentId}`, '1')
-    } catch {
-      /* ignore */
-    }
-    setOpen(false)
-  }, [tournamentId])
-
+  const es = useOptionalLanguage().language === 'es'
+  const title = es ? 'Ver introducción al torneo' : 'Watch tournament intro'
   const meta = getFormatIntroMetadata({ sport, leagueType: 'tournament' })
-  const data: LeagueIntroVideoData = {
-    title: meta.title,
-    subtitle: meta.subtitle,
-    introVideo: meta.introVideo,
-    thumbnail: meta.thumbnail,
-    fallbackCopy: meta.fallbackCopy,
-    shouldAutoOpen: true,
-  }
 
   return (
-    <IntroVideoModal
-      data={data}
-      open={open}
-      onClose={onClose}
-    />
+    <>
+      <button
+        type="button"
+        aria-label={title}
+        title={title}
+        onClick={() => setOpen(true)}
+        className="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-lg text-white/75 hover:bg-white/5 hover:text-white"
+      >
+        <Play size={18} aria-hidden />
+      </button>
+      <IntroVideoModal
+        data={{ ...meta, title, subtitle: '', shouldAutoOpen: false }}
+        open={open}
+        onClose={() => setOpen(false)}
+        closeLabel={es ? 'Cerrar' : 'Close'}
+      />
+    </>
   )
 }
