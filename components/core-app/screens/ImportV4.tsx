@@ -746,6 +746,8 @@ const importMessages = defineMessages({
     skip: 'Skip for now',
     where: 'Where do you play?',
     pickLeague: 'Pick at least one league',
+    importSelected: (count: number): string => `Import ${count} ${count === 1 ? 'league' : 'leagues'}`,
+    importingLeague: (current: number, total: number): string => `Importing league ${current} of ${total}…`,
     platform: 'Fantasy platform',
     leagueLink: 'League link',
     copyPaste: 'Copy-paste',
@@ -782,6 +784,8 @@ const importMessages = defineMessages({
     skip: 'Omitir por ahora',
     where: '¿Dónde juegas?',
     pickLeague: 'Selecciona al menos una liga',
+    importSelected: (count: number): string => `Importar ${count} ${count === 1 ? 'liga' : 'ligas'}`,
+    importingLeague: (current: number, total: number): string => `Importando liga ${current} de ${total}…`,
     platform: 'Plataforma de fantasy',
     leagueLink: 'Enlace de la liga',
     copyPaste: 'Copiar y pegar',
@@ -2731,12 +2735,10 @@ export function ImportV4({
                 onClick={() => void runBulkImport()}
               >
                 {bulkRunning
-                  ? `Importing league ${Math.min(bulkCounts.processed + 1, selectedLeagues.length)} of ${selectedLeagues.length}…`
+                  ? copy.importingLeague(Math.min(bulkCounts.processed + 1, selectedLeagues.length), selectedLeagues.length)
                   : selectedLeagues.length === 0
                     ? copy.pickLeague
-                    : es
-                      ? `Importar ${selectedLeagues.length} ${selectedLeagues.length === 1 ? 'liga' : 'ligas'}`
-                      : `Import ${selectedLeagues.length} ${selectedLeagues.length === 1 ? 'league' : 'leagues'}`}
+                    : copy.importSelected(selectedLeagues.length)}
               </button>
               {bulkDone ? (
                 <p className="af-im-bulk-summary" role="status">
