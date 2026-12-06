@@ -47,7 +47,7 @@ describe('public league type guide', () => {
   it('combines sport and experience filters using canonical format sports', () => {
     render(<LeagueTypesPage />)
     fireEvent.change(screen.getByLabelText('Sport'), { target: { value: 'SOCCER' } })
-    expect(screen.queryByRole('heading', { name: 'Survivor', exact: true })).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Survivor', exact: true })).toBeDefined()
     expect(screen.queryByRole('heading', { name: 'Devy', exact: true })).toBeNull()
     fireEvent.change(screen.getByLabelText('Experience'), { target: { value: 'Long term' } })
     expect(screen.getByRole('heading', { name: 'Dynasty', exact: true })).toBeDefined()

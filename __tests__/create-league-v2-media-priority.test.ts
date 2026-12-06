@@ -109,9 +109,9 @@ describe('Survivor NBA creation pilot and underlying sport catalog', () => {
     setClientLeagueCreateOptionsCatalog(null)
   })
 
-  it('does not list SOCCER as allowed for survivor', () => {
-    expect(getAllowedSportsForType('survivor')).not.toContain('SOCCER')
-    expect(isSportAllowedForType('SOCCER', 'survivor')).toBe(false)
+  it('offers Soccer in the Survivor creation catalog', () => {
+    expect(getAllowedSportsForType('survivor')).toContain('SOCCER')
+    expect(isSportAllowedForType('SOCCER', 'survivor')).toBe(true)
   })
 
   it('offers new NFL Survivor creation alongside NBA, with its draft and cast rules', () => {

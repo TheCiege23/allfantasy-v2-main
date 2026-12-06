@@ -58,6 +58,13 @@ function formatsShownFor(state: CreateLeagueV2State): Array<{ id: string; next: 
 }
 
 /** Builds every combination a manager can reach by tapping through the wizard. */
+const DEFAULT_MATRIX_NOW = new Date('2026-10-18T12:00:00Z')
+const COLLEGE_FOOTBALL_SURVIVOR_NOW = new Date('2026-08-23T12:00:00Z')
+
+function setMatrixClock(sport: string, format: string) {
+  vi.setSystemTime(sport === 'NCAAF' && format === 'survivor' ? COLLEGE_FOOTBALL_SURVIVOR_NOW : DEFAULT_MATRIX_NOW)
+}
+
 function everyReachableChoice(): Choice[] {
   const choices: Choice[] = []
   const base: CreateLeagueV2State = {
@@ -71,7 +78,9 @@ function everyReachableChoice(): Choice[] {
   for (const sport of SUPPORTED_SPORTS) {
     const afterSport = apply(base, nextStateForSport(base, sport))
     for (const format of formatsShownFor(afterSport)) {
-      const afterFormat = apply(afterSport, format.next)
+      const collegeSurvivor = sport === 'NCAAF' && format.id === 'survivor'
+      setMatrixClock(sport, format.id)
+      const afterFormat = apply(afterSport, collegeSurvivor ? { ...format.next, draftDate: '2026-08-24' } : format.next)
       const leagueType = getEffectiveLeagueType(afterFormat) ?? 'redraft'
       const draftTypes = afterFormat.idpSelected ? getIdpDraftTypeOptions() : getDraftTypeOptions(leagueType, sport)
       const presets = getScoringPresetOptionsForSelection({ leagueType, sport, idpSelected: afterFormat.idpSelected })
@@ -158,6 +167,8 @@ describe('every option the create wizard offers is creatable', () => {
   it('every reachable combination passes the wizard checks and the server validator', async () => {
     const refused: string[] = []
     for (const choice of choices) {
+      const [sport, format] = choice.label.split('/')
+      setMatrixClock(sport, format)
       const issues = analyzeCreateLeagueCompletion(choice.state)
       if (issues.length > 0) {
         refused.push(`${choice.label} wizard: ${issues.map((i) => i.code).join(',')}`)
@@ -216,6 +227,7 @@ describe('every option the create wizard offers is creatable', () => {
       const [sport, format] = choice.label.split('/')
       if (seen.has(`${sport}/${format}`)) continue
       seen.add(`${sport}/${format}`)
+      setMatrixClock(sport, format)
       const state = apply(choice.state, { draftScheduleLater: true, draftDate: '', draftTime: '' })
       const issues = analyzeCreateLeagueCompletion(state)
       if (issues.length) { refused.push(`${sport}/${format} wizard: ${issues.map((i) => i.code)}`); continue }
@@ -228,6 +240,8 @@ describe('every option the create wizard offers is creatable', () => {
       if (!validated.ok) refused.push(`${sport}/${format} server: ${JSON.stringify(validated).slice(0, 200)}`)
     }
     expect(seen.has('NBA/survivor')).toBe(true)
+    expect(seen.has('NCAAF/survivor')).toBe(true)
+    expect(seen.has('SOCCER/survivor')).toBe(true)
     expect(refused).toEqual([])
   })
 

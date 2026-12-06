@@ -55,7 +55,7 @@ describe('sport landing copy', () => {
     const slugs = (s: string) => getLeagueTypesForSport(s).map((p) => p.slug)
     expect(slugs('NFL')).toContain('devy')
     expect(slugs('NBA')).not.toContain('devy')
-    expect(slugs('SOCCER')).not.toContain('survivor')
+    expect(slugs('SOCCER')).toContain('survivor')
     expect(slugs('NCAAF')).toContain('idp')
     expect(slugs('NBA')).not.toContain('idp')
   })

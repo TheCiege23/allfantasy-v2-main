@@ -1,8 +1,7 @@
 // @vitest-environment node
 /**
- * Survivor drafts come in five kinds: snake, linear, auction, offline and auto. The retired
- * Phase 1 ids (real_time, by_team) are gone from every list the wizard, the validator and the
- * engine read, and an execution mode validates as the snake draft it runs as.
+ * New Survivor leagues offer snake, auction, offline and auto. Older linear drafts
+ * still load through the draft engine. The retired Phase 1 types stay unavailable.
  */
 import { describe, expect, it } from 'vitest'
 import { DRAFT_TYPES_BY_LEAGUE_FORMAT, normalizeDraftTypeForEngineValidation } from '@/lib/draft-types/draftTypeRegistry'
@@ -12,12 +11,12 @@ import { LEAGUE_CREATE_OPTIONS_CATALOG_V1 } from '@/lib/league-creation/options-
 import { SURVIVOR_CANONICAL_DRAFT_TYPE_IDS } from '@/lib/survivor/survivorSettings'
 import { CONCEPT_PRESET_CATALOG } from '@/lib/league-concepts/conceptPresetCatalog'
 
-const FIVE = ['snake', 'linear', 'auction', 'offline', 'auto']
+const CREATION_DRAFTS = ['snake', 'auction', 'offline', 'auto']
 
 describe('Survivor draft types', () => {
-  it('the wizard offers snake, linear, auction, offline and auto for every Survivor sport', () => {
-    for (const sport of ['NBA', 'NHL', 'NFL', 'NCAAF'] as const) {
-      expect(getDraftTypeOptions('survivor', sport).map((option) => option.id)).toEqual(FIVE)
+  it('the wizard offers snake, auction, offline and auto for every Survivor sport', () => {
+    for (const sport of ['NBA', 'NHL', 'NFL', 'MLB', 'NCAAF', 'NCAAB', 'SOCCER'] as const) {
+      expect(getDraftTypeOptions('survivor', sport).map((option) => option.id)).toEqual(CREATION_DRAFTS)
     }
     expect(isDraftTypeAllowedForType('offline', 'survivor')).toBe(true)
     expect(isDraftTypeAllowedForType('real_time', 'survivor')).toBe(false)
@@ -33,11 +32,11 @@ describe('Survivor draft types', () => {
     }
   })
 
-  it('the catalog seed, the foundation settings and the concept presets agree', () => {
-    expect(LEAGUE_CREATE_OPTIONS_CATALOG_V1.allowedDraftTypesByConcept.survivor).toEqual(FIVE)
-    expect([...SURVIVOR_CANONICAL_DRAFT_TYPE_IDS]).toEqual(FIVE)
+  it('creation catalogs offer four modes and the legacy settings still recognize linear', () => {
+    expect(LEAGUE_CREATE_OPTIONS_CATALOG_V1.allowedDraftTypesByConcept.survivor).toEqual(CREATION_DRAFTS)
+    expect(SURVIVOR_CANONICAL_DRAFT_TYPE_IDS).toContain('linear')
     const survivorPresets = CONCEPT_PRESET_CATALOG.filter((preset) => preset.leagueType === 'survivor')
     expect(survivorPresets.length).toBeGreaterThan(0)
-    for (const preset of survivorPresets) expect(preset.draftTypesAllowed).toEqual(FIVE)
+    for (const preset of survivorPresets) expect(preset.draftTypesAllowed).toEqual(CREATION_DRAFTS)
   })
 })

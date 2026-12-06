@@ -1,5 +1,5 @@
 import { managedRosterWhere } from '@/lib/league/rosterManager'
-import { canAccessReservedSurvivorLeague } from '@/lib/survivor/reservedRelease'
+import { canCreateSurvivorInRelease, isReservedSurvivorLeague } from '@/lib/survivor/reservedRelease'
 import { prisma } from '@/lib/prisma'
 import { acceptedCoOwnerRosterId, coOwnerTableMissing } from '@/lib/team-coowners/access'
 
@@ -53,13 +53,14 @@ export async function resolveLeagueMembership(
 ): Promise<LeagueMembership> {
   if (!userId) return { ok: false, reason: 'anonymous', status: 401 }
 
+  const checkReservedLeague = !canCreateSurvivorInRelease(userId)
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { id: true, sport: true, userId: true, settings: true },
+    select: { id: true, sport: true, userId: true, ...(checkReservedLeague ? { settings: true as const } : {}) },
   })
   if (!league) return { ok: false, reason: 'not_found', status: 404 }
 
-  if (!canAccessReservedSurvivorLeague(league.settings, userId)) {
+  if (checkReservedLeague && 'settings' in league && isReservedSurvivorLeague(league.settings)) {
     return { ok: false, reason: 'not_member', status: 403 }
   }
   const base = { leagueId: league.id, leagueSport: league.sport }
