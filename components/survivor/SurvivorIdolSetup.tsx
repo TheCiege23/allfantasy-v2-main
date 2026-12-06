@@ -11,6 +11,14 @@ import {
   type SurvivorIdolTypeDef,
 } from '@/lib/survivor/survivorIdolTypes'
 import { browserRandomInt, drawBalancedIdolTypes, pickQuantities, playableIdolPool, validatePickedIdolTypes, withPickQuantity, type SurvivorIdolDrawMode } from '@/lib/survivor/survivorIdolDraw'
+import {
+  DEFAULT_SURVIVOR_DRAFT_IDOL_POLICY,
+  SURVIVOR_DRAFT_IDOL_PERCENT_MAX,
+  SURVIVOR_DRAFT_IDOL_PERCENT_MIN,
+  survivorDraftDrawCount,
+  survivorDraftHolderTarget,
+  type SurvivorDraftIdolPolicy,
+} from '@/lib/survivor/survivorDraftIdolPolicy'
 import { SurvivorIdolCard } from './SurvivorIdolCard'
 import './survivorIdols.css'
 
@@ -21,6 +29,7 @@ type SetupConfig = {
   pickedTypeIds: string[]
   pointSurgePct: number
   tributePct: number
+  draftPolicy?: SurvivorDraftIdolPolicy
 }
 
 export type SurvivorIdolSetupData = {
@@ -31,6 +40,8 @@ export type SurvivorIdolSetupData = {
   resolvedTypeIds: string[] | null
   resolved: boolean
   saved: boolean
+  draftManagerCount?: number
+  sealedCount?: number
 }
 
 const PICK_FILTERS: Array<'All' | SurvivorIdolCategory> = ['All', 'Votes', 'Scoring', 'Roster', 'Game', 'Bluff']
@@ -99,18 +110,23 @@ export function SurvivorIdolSetup({ leagueId, leagueName, canEdit, initialData }
   const surgeLive = Boolean(byId.get('point-surge') && isSurvivorIdolTypePlayable(byId.get('point-surge')!))
   const tributeLive = Boolean(byId.get('tribute') && isSurvivorIdolTypePlayable(byId.get('tribute')!))
 
+  const policy = draft?.draftPolicy ?? DEFAULT_SURVIVOR_DRAFT_IDOL_POLICY
+  const managerCount = data?.draftManagerCount ?? 0
+  const holderTarget = survivorDraftHolderTarget(managerCount, policy.holderPercentage)
+  const drawCount = data?.sealedCount ?? survivorDraftDrawCount(draft?.count ?? 0, managerCount, policy)
+
   // Illustrative only: the real draw happens on the server at draft lock.
   const preview = useMemo(() => {
     if (!draft || draft.mode !== 'random' || !types.length) return []
     void rollKey
-    const draw = drawBalancedIdolTypes(types, draft.count, browserRandomInt)
+    const draw = drawBalancedIdolTypes(types, drawCount, browserRandomInt, true)
     return draw.ok ? draw.typeIds.flatMap(id => byId.get(id) ?? []).filter(type => !type.alwaysIn) : []
-  }, [draft?.mode, draft?.count, types, byId, rollKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [draft?.mode, drawCount, types, byId, rollKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loadError) return <p role="alert" className="svs-alert">{loadError} <button type="button" className="svs-btn" onClick={() => void load()}>Try again</button></p>
   if (!data || !draft) return <p role="status" className="svs-note">Loading idol setup…</p>
 
-  const extraCount = Math.max(0, draft.count - always.length)
+  const extraCount = Math.max(0, drawCount - always.length)
   // Pick mode: the list is the multiset of idols, one entry per copy; its length is the count.
   const picked = draft.mode === 'pick' ? draft.pickedTypeIds : []
   const quantities = pickQuantities(picked)
@@ -143,7 +159,7 @@ export function SurvivorIdolSetup({ leagueId, leagueName, canEdit, initialData }
     try {
       const response = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/survivor/idol-setup`, {
         method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(draft.mode === 'pick' ? { ...draft, count: picked.length } : draft),
+        body: JSON.stringify({ ...draft, draftPolicy: policy, count: draft.mode === 'pick' ? picked.length : draft.count }),
       })
       const payload = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(payload.error ?? 'Could not save idol setup')
@@ -190,6 +206,33 @@ export function SurvivorIdolSetup({ leagueId, leagueName, canEdit, initialData }
               <p className="svs-status" style={{ marginTop: 10 }} aria-labelledby="svs-count-label" data-testid="svs-pick-total">{total} of {SURVIVOR_IDOL_PICK_COUNT_MAX} · set a quantity per idol below</p>
             )}
           </div>
+        </section>
+
+        <section className="svs-panel" aria-label="Draft idol distribution">
+          <div className="svs-row">
+            <label className="svs-grow">
+              <span className="svs-lbl">Draft idol coverage</span>
+              <select value={policy.holderPercentage} disabled={!editable} onChange={event => update({
+                draftPolicy: { ...policy, holderPercentage: Number(event.target.value) },
+              })}>
+                {Array.from({ length: SURVIVOR_DRAFT_IDOL_PERCENT_MAX - SURVIVOR_DRAFT_IDOL_PERCENT_MIN + 1 }, (_, index) => {
+                  const percent = SURVIVOR_DRAFT_IDOL_PERCENT_MIN + index
+                  return <option key={percent} value={percent}>{percent}%</option>
+                })}
+              </select>
+            </label>
+            <label className="svs-check">
+              <input type="checkbox" checked={policy.allowMultiple} disabled={!editable} onChange={event => update({
+                draftPolicy: { ...policy, allowMultiple: event.target.checked },
+              })} />
+              Allow multiple draft idols per manager
+            </label>
+          </div>
+          <p className="svs-note">
+            {holderTarget > 0 && <>Target {holderTarget} of {managerCount} managers. </>}
+            {drawCount > (draft.mode === 'pick' ? picked.length : draft.count) ? 'The draw adds copies to reach the target. ' : ''}
+            {policy.allowMultiple ? 'Extra idols can stay with the same drafter after coverage is filled.' : 'Extra idols move to eligible undrafted players on waivers.'}
+          </p>
         </section>
 
         <section aria-label="Always in every league" className="svs-main" style={{ gap: 10 }}>
@@ -242,7 +285,7 @@ export function SurvivorIdolSetup({ leagueId, leagueName, canEdit, initialData }
       <aside className="svs-side" aria-label="Idol summary">
         <section className="svs-panel">
           <span className="svs-lbl">Summary</span>
-          <div className="svs-count"><b>{draft.count}</b><span>idols hidden in the draft</span></div>
+          <div className="svs-count"><b>{drawCount}</b><span>idols hidden in the draft</span></div>
           <div className="svs-icons">
             {summaryIcons.map((type, index) => <span key={`${type.id}-${index}`} className="svs-icon" title={type.name}>{/* eslint-disable-next-line @next/next/no-img-element */}<img src={survivorIdolArt(type.id, 'icon') ?? ''} alt={type.name} /></span>)}
             {Array.from({ length: sealedSlots }, (_, index) => <span key={`sealed-${index}`} className="svs-icon" data-sealed aria-label="Sealed idol">?</span>)}

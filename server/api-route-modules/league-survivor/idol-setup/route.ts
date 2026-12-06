@@ -14,6 +14,7 @@ import { canAccessLeagueDraft } from '@/lib/live-draft-engine/auth'
 import { isSurvivorLeague } from '@/lib/survivor/SurvivorLeagueConfig'
 import { getSurvivorIdolSetupView, saveSurvivorIdolConfig } from '@/lib/survivor/survivorIdolConfigService'
 import { resolveSurvivorAccessContext } from '@/lib/survivor/survivorAccessControl'
+import { withSurvivorSetupTransaction } from '@/lib/survivor/survivorSetupTransaction'
 
 export const dynamic = 'force-dynamic'
 
@@ -42,7 +43,7 @@ export async function PUT(req: NextRequest, ctx: { params: Promise<{ leagueId: s
   if (!(await canCommissionerAct(leagueId, userId, 'league'))) return NextResponse.json({ error: 'Commissioner only' }, { status: 403 })
   if (!(await isSurvivorLeague(leagueId))) return NextResponse.json({ error: 'Not a survivor league' }, { status: 404 })
   const body = await req.json().catch(() => null)
-  const result = await saveSurvivorIdolConfig(leagueId, body)
+  const result = await withSurvivorSetupTransaction(leagueId, tx => saveSurvivorIdolConfig(leagueId, body, tx))
   if (!result.ok) return NextResponse.json({ error: result.error, code: result.code }, { status: result.status })
   const access = await resolveSurvivorAccessContext(leagueId, userId)
   const view = await getSurvivorIdolSetupView(leagueId, { isCommissioner: true, canSeeDraw: Boolean(access?.decisions.canSeeHiddenIdolAssignments) })

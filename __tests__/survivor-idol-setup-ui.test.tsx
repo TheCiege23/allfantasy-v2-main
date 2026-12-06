@@ -15,6 +15,22 @@ const data = (patch: Partial<SurvivorIdolSetupData> = {}, config: Partial<Surviv
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 describe('commissioner IdolSetup', () => {
+  it('shows the large-cast target and saves coverage with the multiple-idol choice', async () => {
+    const initial = data({ draftManagerCount: 32 })
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => ({
+      ok: true, json: async () => initial,
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    render(<SurvivorIdolSetup leagueId="l" canEdit initialData={initial} />)
+    fireEvent.change(screen.getByRole('combobox', { name: 'Draft idol coverage' }), { target: { value: '40' } })
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Allow multiple draft idols per manager' }))
+    expect(screen.getByText(/Target 12 of 32 managers/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Lock idols for the draft' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({
+      draftPolicy: { holderPercentage: 40, allowMultiple: true },
+    })
+  })
   it('always includes the playable always-in idol, hides catalogue-only idols, and previews only playable idols', () => {
     render(<SurvivorIdolSetup leagueId="l" canEdit initialData={data()} />)
     const always = screen.getByRole('region', { name: 'Always in every league' })
