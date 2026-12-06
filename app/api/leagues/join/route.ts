@@ -20,6 +20,7 @@ import { authOptions } from '@/lib/auth'
 import { validateFantasyInviteCode } from '@/lib/league-invite'
 import { careerJoinRefusal, evaluateCareerJoinGate } from '@/lib/league-join/careerJoinGate'
 import { requestClassException } from '@/lib/league-join/classRequests'
+import { canAccessReservedSurvivorLeague, SURVIVOR_RESERVED_RELEASE_MESSAGE } from '@/lib/survivor/reservedRelease'
 import { prisma } from '@/lib/prisma'
 import { managersHere } from '@/lib/league/managersHere'
 import { notifyCommissionerOfJoin, notifyInviterOfJoin, notifyLeagueMatesOfJoin } from '@/lib/league-join/notifyCommissionerOfJoin'
@@ -203,6 +204,9 @@ export async function POST(req: NextRequest) {
     prisma.league.findUnique({ where: { id: result.leagueId }, select: { settings: true } }),
     prisma.leagueFinance.findUnique({ where: { leagueId: result.leagueId }, select: { isPaidLeague: true, entryFeeCents: true } }),
   ])
+  if (!canAccessReservedSurvivorLeague(paidSettings?.settings, userId)) {
+    return NextResponse.json({ error: SURVIVOR_RESERVED_RELEASE_MESSAGE, code: 'SURVIVOR_INVITE_ONLY' }, { status: 403 })
+  }
   const isPaidLeague =
     isPaidLeagueSettings(paidSettings?.settings) || Boolean(paidFinance?.isPaidLeague && paidFinance.entryFeeCents > 0)
   if (isPaidLeague) {

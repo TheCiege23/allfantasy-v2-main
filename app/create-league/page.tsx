@@ -1,4 +1,5 @@
 import { notFound, redirect } from 'next/navigation'
+import { canCreateSurvivorInRelease, isSurvivorReleaseConcept } from '@/lib/survivor/reservedRelease'
 import { getServerSession } from 'next-auth'
 
 import { authOptions } from '@/lib/auth'
@@ -62,6 +63,9 @@ export default async function CreateLeaguePage(
    */
   if (fromLeagueId) redirect(makeNativeLeagueHref(fromLeagueId))
 
+  const allowSurvivorCreation = canCreateSurvivorInRelease(userId)
+  if (isSurvivorReleaseConcept(requestedFormat) && !allowSurvivorCreation) notFound()
+
   // Rule templates library: start a fresh league from a template's rules (lib/rule-templates).
   // No import source is passed, so nothing of the template's source league carries over.
   if (templateId && !allowE2EBypass) {
@@ -79,7 +83,7 @@ export default async function CreateLeaguePage(
             </div>
           </section>
         </div>
-        <CreateLeaguePageClient userId={userId} importTemplate={started.state} />
+        <CreateLeaguePageClient userId={userId} allowSurvivorCreation={allowSurvivorCreation} importTemplate={started.state} />
       </>
     )
   }
@@ -94,5 +98,5 @@ export default async function CreateLeaguePage(
   const imports = candidates
     .filter(league => !isNativePlatform(league.platform))
     .map(league => ({ id: league.id, name: league.name ?? '', sport: String(league.sport) }))
-  return <CreateLeaguePageClient userId={userId} importedLeagues={imports} fromDemo={fromDemo} requestedFormat={requestedFormat ?? undefined} startInWizard={startInWizard} />
+  return <CreateLeaguePageClient userId={userId} allowSurvivorCreation={allowSurvivorCreation} importedLeagues={imports} fromDemo={fromDemo} requestedFormat={requestedFormat ?? undefined} startInWizard={startInWizard} />
 }

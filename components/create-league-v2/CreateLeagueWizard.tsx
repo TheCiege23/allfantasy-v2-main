@@ -86,6 +86,7 @@ import { resolveDynastyCreationRoster } from '@/lib/league-creation/canonical/dy
 type WizardStep = 'sport' | 'basics' | 'draft' | 'review'
 
 type WizardProps = {
+  allowSurvivorCreation?: boolean
   state: CreateLeagueV2State
   onChange: (patch: Partial<CreateLeagueV2State>) => void
   completionIssues: { code: string; message: string }[]
@@ -1038,7 +1039,9 @@ export function LeagueBasicsStep({
   const catalog = getClientLeagueCreateOptionsCatalog()
   // Only the concepts the server accepts for this sport (the catalog's allowedSportsByConcept).
   const typeOptions = catalog.concepts.filter((concept) =>
-    concept.id !== 'idp' && isSportAllowedForType(state.sport, concept.id as LeagueTypeId),
+    concept.id !== 'idp'
+      && (props.allowSurvivorCreation !== false || (concept.id !== 'survivor' && concept.id !== 'survivor_guillotine'))
+      && isSportAllowedForType(state.sport, concept.id as LeagueTypeId),
   )
   const showIdp = catalog.concepts.some((concept) => concept.id === 'idp') &&
     (state.sport === 'NFL' || state.sport === 'NCAAF')

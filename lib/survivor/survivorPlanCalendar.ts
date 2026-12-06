@@ -23,8 +23,9 @@
  * Add a season only with the same two-source check: the published schedule AND production rows.
  */
 import { dailySportWeekForInstant, resolveDailySportSeasonStart, resolveDailySportWeekWindow } from '@/lib/season-week/dailySportSeasonStarts'
+import { ncaafWeekOneStart } from '@/lib/season-week/ncaafWeekOneStart'
 
-export const SURVIVOR_PLAN_SPORTS = ['NBA', 'NHL', 'NFL', 'MLB'] as const
+export const SURVIVOR_PLAN_SPORTS = ['NBA', 'NHL', 'NFL', 'MLB', 'NCAAF', 'NCAAB', 'SOCCER'] as const
 export type SurvivorPlanSport = (typeof SURVIVOR_PLAN_SPORTS)[number]
 
 export function isSurvivorPlanSport(sport: unknown): sport is SurvivorPlanSport {
@@ -43,6 +44,9 @@ const NFL_OPENER_DAY_UTC: Readonly<Record<number, string>> = {
   2026: '2026-09-09T00:00:00.000Z',
 }
 const NFL_REGULAR_SEASON_WEEKS = 18
+// ACC Week 1 ran September 3–7. Redraft's last full college slate is Week 13.
+const NCAAF_OPENER_DAY_UTC: Readonly<Record<number, string>> = { 2026: '2026-09-03T00:00:00.000Z' }
+const NCAAF_REGULAR_SEASON_WEEKS = 13
 
 /** Published regular-season last days (Eastern). Year is the year the season BEGINS. */
 const LAST_DAY: Readonly<Record<SurvivorPlanSport, Readonly<Record<number, string>>>> = {
@@ -55,6 +59,9 @@ const LAST_DAY: Readonly<Record<SurvivorPlanSport, Readonly<Record<number, strin
   // MLB's season is keyed by its own calendar year. The same published dates as
   // MLB_REGULAR_SEASON_END in lib/season-week/leagueCreationSeason.ts.
   MLB: { 2026: '2026-09-27', 2027: '2027-09-26' },
+  NCAAF: { 2026: '2026-11-28' },
+  NCAAB: { 2026: '2027-03-07' },
+  SOCCER: { 2026: '2027-05-30' },
 }
 
 /** The regular season's last day, or null for a season not yet verified. */
@@ -65,25 +72,40 @@ export function planRegularSeasonLastDay(sport: SurvivorPlanSport, season: numbe
 /** The opener as a UTC-midnight Eastern date key, or null for a season not yet verified. */
 export function planSeasonOpener(sport: SurvivorPlanSport, season: number): string | null {
   if (sport === 'NFL') return NFL_OPENER_DAY_UTC[season] ?? null
+  if (sport === 'NCAAF') return NCAAF_OPENER_DAY_UTC[season] ?? null
   return resolveDailySportSeasonStart(sport, season)
 }
 
 /** The week `instant` falls in, or null before week 1. Past the last week it keeps counting. */
 export function planWeekForInstant(sport: SurvivorPlanSport, season: number, instant: Date): number | null {
-  if (sport !== 'NFL') return dailySportWeekForInstant(sport, season, instant)
-  const anchor = NFL_WEEK_ONE_START_UTC[season]
+  if (sport === 'SOCCER') {
+    const week = dailySportWeekForInstant(sport, season, instant)
+    if (week !== null) return week
+    // Finish processing the previous gameweek during an international break.
+    const cutoff = planRegularSeasonLastDay(sport, season)
+    if (!cutoff || !Number.isFinite(instant.getTime())) return null
+    const last = dailySportWeekForInstant(sport, season, new Date(cutoff + 'T12:00:00Z')) ?? 0
+    for (let period = last; period > 0; period--) {
+      const window = resolveDailySportWeekWindow(sport, season, period)
+      if (window && instant >= window.start) return period
+    }
+    return null
+  }
+  if (sport !== 'NFL' && sport !== 'NCAAF') return dailySportWeekForInstant(sport, season, instant)
+  const anchor = sport === 'NFL' ? Date.parse(NFL_WEEK_ONE_START_UTC[season] ?? '') : ncaafWeekOneStart(season)?.getTime()
   const t = instant.getTime()
-  if (!anchor || Number.isNaN(t)) return null
-  const start = Date.parse(anchor)
+  if (anchor == null || !Number.isFinite(anchor) || Number.isNaN(t)) return null
+  const start = anchor
   if (t < start) return null
   return Math.floor((t - start) / WEEK_MS) + 1
 }
 
 /** The `[start, end)` window of `week`, or null when the calendar cannot tell. */
 export function planWeekWindow(sport: SurvivorPlanSport, season: number, week: number): { start: Date; end: Date } | null {
-  if (sport !== 'NFL') return resolveDailySportWeekWindow(sport, season, week)
-  const anchor = NFL_WEEK_ONE_START_UTC[season]
-  if (!anchor || !Number.isInteger(week) || week < 1 || week > NFL_REGULAR_SEASON_WEEKS) return null
-  const start = new Date(Date.parse(anchor) + (week - 1) * WEEK_MS)
+  if (sport !== 'NFL' && sport !== 'NCAAF') return resolveDailySportWeekWindow(sport, season, week)
+  const anchor = sport === 'NFL' ? Date.parse(NFL_WEEK_ONE_START_UTC[season] ?? '') : ncaafWeekOneStart(season)?.getTime()
+  const maxWeek = sport === 'NFL' ? NFL_REGULAR_SEASON_WEEKS : NCAAF_REGULAR_SEASON_WEEKS
+  if (anchor == null || !Number.isFinite(anchor) || !Number.isInteger(week) || week < 1 || week > maxWeek) return null
+  const start = new Date(anchor + (week - 1) * WEEK_MS)
   return { start, end: new Date(start.getTime() + WEEK_MS) }
 }

@@ -16,6 +16,7 @@ export function CreateLeaguePageClient({
   fromDemo,
   requestedFormat,
   startInWizard,
+  allowSurvivorCreation,
 }: {
   userId: string
   importTemplate?: CreateLeagueV2State
@@ -23,6 +24,7 @@ export function CreateLeaguePageClient({
   fromDemo?: boolean
   requestedFormat?: RequestableFormat
   startInWizard?: boolean
+  allowSurvivorCreation?: boolean
 }) {
-  return <CreateLeagueV2Client userId={userId} importTemplate={importTemplate} importedLeagues={importedLeagues} fromDemo={fromDemo} requestedFormat={requestedFormat} startInWizard={startInWizard} />
+  return <CreateLeagueV2Client userId={userId} importTemplate={importTemplate} importedLeagues={importedLeagues} fromDemo={fromDemo} requestedFormat={requestedFormat} startInWizard={startInWizard} allowSurvivorCreation={allowSurvivorCreation} />
 }

@@ -29,7 +29,7 @@ import {
   type ScoringPresetOption,
 } from '@/lib/league-creation-preset/scoring-presets'
 import { UNIVERSAL_CREATE_TEAM_COUNTS } from '@/lib/create-league-v2/simple-create'
-import { isSurvivorCreationSportAvailable } from '@/lib/survivor/survivorCreationAvailability'
+import { isSurvivorCreationSportAvailable, isSurvivorCreationDraftMode } from '@/lib/survivor/survivorCreationAvailability'
 import { survivorTribeCountOptions } from '@/lib/league-creation-wizard/sport-team-limits'
 import { buildSurvivorFullSeasonPlan } from '@/lib/survivor/survivorFullSeasonPlan'
 import { isSurvivorPlanSport, planRegularSeasonLastDay } from '@/lib/survivor/survivorPlanCalendar'
@@ -366,7 +366,9 @@ export function getDraftTypeOptions(leagueType: LeagueTypeId, sport: SupportedSp
     }
   }
 
-  return result
+  return leagueType === 'survivor' || leagueType === 'survivor_guillotine'
+    ? result.filter(option => isSurvivorCreationDraftMode(option.id))
+    : result
 }
 
 /** Is a specific draft type allowed for this league type? */

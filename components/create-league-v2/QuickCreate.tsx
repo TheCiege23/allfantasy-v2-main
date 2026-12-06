@@ -72,6 +72,7 @@ type Props = {
   /** Rendered under Create (the test-league switch when arriving from the demo). */
   nameExtras?: React.ReactNode
   initialStep?: QuickCreateStep
+  allowSurvivorCreation?: boolean
 }
 
 function seasonLabel(sport: string, season: number): string {
@@ -131,6 +132,9 @@ export function QuickCreate(props: Props) {
   }, [])
 
   const catalog = getClientLeagueCreateOptionsCatalog()
+  const concepts = props.allowSurvivorCreation === false
+    ? catalog.concepts.filter(concept => concept.id !== 'survivor' && concept.id !== 'survivor_guillotine')
+    : catalog.concepts
   const sport = state.sport as SupportedSport
   const sportName = copy.sport.names[sport] ?? sport
 
@@ -152,7 +156,7 @@ export function QuickCreate(props: Props) {
     : catalog.concepts.some((c) => c.id === id) && isSportAllowedForType(sport, id as LeagueTypeId)
 
   const classics = CLASSICS.filter(allowed)
-  const specialties = catalog.concepts
+  const specialties = concepts
     .map((c) => c.id)
     .concat(['idp'])
     .filter((id, i, all) => all.indexOf(id) === i && !(CLASSICS as readonly string[]).includes(id) && id !== 'tournament' && allowed(id))

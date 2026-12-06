@@ -1,4 +1,5 @@
 import { LEAGUE_LOCAL_WAIVER_CLEAR_KEY, defaultLocalWaiverClear, engineScheduleFromLocalClear } from '@/lib/waivers/leagueLocalWaiverClock'
+import { isSurvivorReleaseConcept, isSurvivorReleaseRestricted, SURVIVOR_RESERVED_RELEASE_SETTING } from '@/lib/survivor/reservedRelease'
 import { careerXpLevel, decideCareerJoin } from '@/lib/league-join/careerJoinGate'
 import { readSurvivorLateSeasonSettings, withNewLeagueLateSeasonDefaults } from '@/lib/survivor/lateSeasonSettings'
 import { ODD_TEAM_MEDIAN_LEAGUE_TYPES, defaultMedianGameFor } from '@/lib/league/oddTeamLeagues'
@@ -516,12 +517,17 @@ export async function createCanonicalLeagueInTransaction(
    * commissioner happened to open the invite panel, which minted a different code.
    */
   const conceptSetupForPrivacy = (body.conceptSetup ?? {}) as Record<string, unknown>
-  const leagueVisibility: 'public' | 'private' =
+  const reservedSurvivor = isSurvivorReleaseRestricted() && isSurvivorReleaseConcept(body.concept)
+  const leagueVisibility: 'public' | 'private' = reservedSurvivor ? 'private' :
     bestBallSettings?.visibility === 'public' ||
     conceptSetupForPrivacy.visibility === 'public' ||
     conceptSetupForPrivacy.isPublic === true
       ? 'public'
       : 'private'
+  if (reservedSurvivor) {
+    mergedSettings[SURVIVOR_RESERVED_RELEASE_SETTING] = true
+    mergedSettings.publicDashboard = false
+  }
   const inviteToken = randomUUID()
   mergedSettings.league_privacy_visibility = leagueVisibility
   mergedSettings.inviteCode = inviteToken

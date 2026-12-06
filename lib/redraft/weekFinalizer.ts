@@ -4,7 +4,8 @@ import { prisma as defaultPrisma } from '@/lib/prisma'
 import { freezeWeekPositions } from '@/lib/bestball/weekPositions'
 import { easternCalendarDay } from '@/lib/sports-data/easternGameDay'
 import { normalizeGameStatus } from '@/lib/sports/gameStatus'
-import { readRiScheduleWindow } from '@/lib/sports-data/riSeasonSchedule'
+import { normalizeSoccerGameStats } from '@/lib/scoring-runtime/soccerStatNormalization'
+import { readScoringScheduleWindow } from '@/lib/sports-data/riScheduleCache'
 import { resolveDailySportWeekWindow } from '@/lib/season-week/dailySportSeasonStarts'
 import { ensureDailySportSeasonStart } from '@/lib/season-week/deriveDailySportSeasonStart'
 import { DATE_WINDOWED_SPORTS, RI_SCHEDULE_SLATE_SPORTS, readWeekGames } from './weekGames'
@@ -381,12 +382,12 @@ export async function readWeekSlate(
   const windowed = args.dateWindow ?? null
 
   if (windowed && RI_SCHEDULE_SLATE_SPORTS.includes(args.sport.toUpperCase())) {
-    const games = await readRiScheduleWindow(prisma as never, { sport: args.sport, season: args.season, window: windowed })
-    if (games == null) {
+    const schedule = await readScoringScheduleWindow(prisma as never, { sport: args.sport, season: args.season, window: windowed })
+    if (schedule == null) {
       return { games: 0, final: 0, unfinished: 0, cancelled: 0, lastStartTime: null, source: 'rolling_insights_schedule (not synced)' }
     }
     // Same discriminator as below: the regular slate takes unlabelled games too, never postseason.
-    const slateGames = games.filter((g) =>
+    const slateGames = schedule.games.filter((g) =>
       args.seasonType === 'regular' ? g.seasonType === 'regular' || g.seasonType == null : g.seasonType === 'post',
     )
     /*
@@ -407,12 +408,27 @@ export async function readWeekSlate(
     let lastStart: string | null = null
     for (const g of slateGames) {
       const status = normalizeGameStatus(g.status)
-      if (status === 'final') final += 1
+      if (status === 'final' && g.resultSource) {
+        // A match report can restore the schedule while the provider box score is still missing.
+        const lines = await prisma.playerGameStat.findMany({
+          where: { sportType: 'SOCCER', season: args.season, providerGameId: g.gameId, gameDate: new Date(g.day + 'T00:00:00Z') },
+          select: { playerId: true, team: true, normalizedStatMap: true },
+        })
+        const byTeam = new Map<string, Set<string>>()
+        for (const line of lines) {
+          if (!line.team || !(normalizeSoccerGameStats(line.normalizedStatMap).stats.minutes_played > 0)) continue
+          const players = byTeam.get(line.team) ?? new Set<string>()
+          players.add(line.playerId)
+          byTeam.set(line.team, players)
+        }
+        if (byTeam.size === 2 && [...byTeam.values()].every((players) => players.size >= 11)) final += 1
+        else unfinished += 1
+      } else if (status === 'final') final += 1
       else if (status === 'cancelled' || (postponedIsBlank && status === 'postponed')) cancelled += 1
       else unfinished += 1
       if (g.startTime && (lastStart == null || g.startTime > lastStart)) lastStart = g.startTime
     }
-    return { games: slateGames.length, final, unfinished, cancelled, lastStartTime: lastStart, source: 'rolling_insights_schedule' }
+    return { games: slateGames.length, final, unfinished, cancelled, lastStartTime: lastStart, source: schedule.source }
   }
   // The games themselves: freshest feed, Eastern-day window for a daily sport. See weekGames.ts,
   // which the lineup lock reads too, so a lock and a seal never disagree about the slate.

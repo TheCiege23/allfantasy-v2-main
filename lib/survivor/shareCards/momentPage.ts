@@ -1,4 +1,5 @@
 import 'server-only'
+import { isReservedSurvivorLeague } from '@/lib/survivor/reservedRelease'
 import { prisma } from '@/lib/prisma'
 import { normalizeSurvivorFoundationSettings } from '@/lib/survivor/survivorSettings'
 import { resolveTribeEmblem } from '@/lib/survivor/survivorTribeIdentity'
@@ -50,7 +51,7 @@ export async function loadMomentPageData(leagueSlug: string, momentId: string, o
   const moment = await getShareMoment(momentId)
   if (!moment || moment.leagueId !== leagueSlug) return null
   const league = await prisma.league.findUnique({ where: { id: moment.leagueId }, select: { settings: true, sport: true, survivorRevealMode: true } })
-  if (!league) return null
+  if (!league || isReservedSurvivorLeague(league.settings)) return null
   const settings = normalizeSurvivorFoundationSettings(league.settings && typeof league.settings === 'object' && !Array.isArray(league.settings) ? (league.settings as Record<string, unknown>) : {})
   if (!isMomentPublic(moment, settings.shareCardsEnabled)) return null
   if (!settings.publicMomentPages) return { state: 'private' }

@@ -5,6 +5,7 @@ import 'server-only'
 
 import { createHash, randomInt, randomUUID } from 'node:crypto'
 import { Prisma } from '@prisma/client'
+import { isSurvivorReleaseRestricted, SURVIVOR_RESERVED_RELEASE_MESSAGE } from '@/lib/survivor/reservedRelease'
 import { prisma } from '@/lib/prisma'
 import { addPlayerToRosterData, getRosterPlayerIds, removePlayerFromRosterData } from '@/lib/waiver-wire/roster-utils'
 import { createPlatformNotification } from '@/lib/platform/notification-service'
@@ -111,6 +112,7 @@ export async function saveSGLiveLeague(leagueId: string, config: SGConfig, actor
   const rosters = await prisma.roster.count({ where: { leagueId } })
   if (rosters && rosters !== config.teamCount) throw new Error(`Live league has ${rosters} rosters; rules specify ${config.teamCount}.`)
   const existing = await prisma.survivorGuillotineLeague.findUnique({ where: { leagueId } })
+  if (isSurvivorReleaseRestricted() && !existing) throw new Error(SURVIVOR_RESERVED_RELEASE_MESSAGE)
   if (existing?.status !== 'setup' && existing) throw new Error('An active season cannot be reconfigured after play begins.')
   if (existing && await prisma.survivorGuillotinePower.count({ where: { leagueId } })) throw new Error('Rules are locked after hidden powers are seeded.')
   if (await prisma.waiverTransaction.count({ where: { leagueId } })) throw new Error('FAAB budget cannot be reset after waiver transactions.')
