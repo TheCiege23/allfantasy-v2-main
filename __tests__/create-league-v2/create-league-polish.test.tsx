@@ -88,7 +88,8 @@ describe('"?" help bubbles', () => {
   it('the wizard steps carry help where a choice needs explaining', () => {
     const state = { ...DEFAULT_V2_STATE, sport: 'NFL' as const, leagueType: 'redraft' as const, scoringPresetId: 'fb_half_ppr' }
     const basics = render(<LeagueBasicsStep state={state} onChange={vi.fn()} fieldErrors={null} />)
-    for (const id of ['g30-help-formats', 'g30-help-teams', 'g30-help-privacy']) expect(screen.getByTestId(id)).toBeTruthy()
+    expect(screen.getByTestId('g30-specialty-formats')).not.toHaveAttribute('open')
+    for (const id of ['g30-help-teams', 'g30-help-privacy']) expect(screen.getByTestId(id)).toBeTruthy()
     basics.unmount()
     render(<DraftStep state={state} onChange={vi.fn()} fieldErrors={null} />)
     for (const id of ['g30-help-draft-type', 'g30-help-scoring', 'g30-help-draft-date', 'g30-help-timezone']) expect(screen.getByTestId(id)).toBeTruthy()

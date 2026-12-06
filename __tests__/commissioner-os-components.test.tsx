@@ -36,6 +36,7 @@ describe("commissioner-os components — KpiCard", () => {
 
 describe("commissioner-os components — RecommendationCard", () => {
   it("renders the four-part structure: title, rationale, confidence, and a primary action", () => {
+    const onPrimaryAction = vi.fn()
     render(
       <RecommendationCard
         title="Inactive manager detected"
@@ -44,12 +45,14 @@ describe("commissioner-os components — RecommendationCard", () => {
         confidence="high"
         expectedImpact="Likely to improve engagement if addressed"
         primaryActionLabel="Send Nudge"
+        onPrimaryAction={onPrimaryAction}
       />
     )
     expect(screen.getByText("Inactive manager detected")).toBeInTheDocument()
     expect(screen.getByText(/hasn't set a lineup/)).toBeInTheDocument()
     expect(screen.getByText(/High confidence/)).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Send Nudge" })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Send Nudge" }))
+    expect(onPrimaryAction).toHaveBeenCalledOnce()
   })
 
   it("shows the severity label as a badge", () => {

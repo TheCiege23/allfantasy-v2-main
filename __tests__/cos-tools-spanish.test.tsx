@@ -304,6 +304,10 @@ function clickAll(root: ParentNode, selector: string, match: RegExp) {
  */
 function renderAutomations(read: (root: HTMLElement) => string): string {
   render(<AutomationCenterView catalog={catalog} historyByAutomationId={historyById} dataMode="live" />)
+  const runHealth = document.body.querySelector("details")!
+  expect(runHealth.open).toBe(false)
+  runHealth.open = true
+  fireEvent(runHealth, new Event("toggle"))
   const card = [...document.body.querySelectorAll<HTMLElement>('[role="group"]')].find((g) =>
     /League task scan|Revisión de tareas de la liga/.test(g.textContent ?? '')
   )!
@@ -330,7 +334,7 @@ describe('Spanish: every screen reads Spanish, with no English left', () => {
     expect(out).toContain('Cada día a las 08:40 UTC, una revisión por liga')
     expect(out).toContain('Última ejecución: 6 oct · 100% de éxito en 40 ejecuciones')
     expect(out).toContain('Resultados de las ejecuciones')
-    expect(out).toContain('Desactivar Revisión de tareas de la liga')
+    expect(out).not.toContain('Desactivar Revisión de tareas de la liga')
     expect(out).toContain('historial de ejecuciones')
     expect(out).toContain('Omitida: ya se completó en esta ventana')
     expect(out).toContain('Liga L42')
@@ -497,7 +501,7 @@ describe('English: the same screens read exactly as before', () => {
     expect(out).toContain('League task scan — Execution History')
     expect(out).toContain('Skipped — already completed for this window')
     expect(out).toContain('League L42')
-    expect(document.body.querySelector('[aria-label="Disable League task scan"]')).not.toBeNull()
+    expect(document.body.querySelector('[aria-label="Disable League task scan"]')).toBeNull()
   })
 
   it('Notifications, Activity and Search', () => {

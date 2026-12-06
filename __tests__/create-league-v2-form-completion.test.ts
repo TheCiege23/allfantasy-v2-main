@@ -212,17 +212,17 @@ describe('payload normalization unchanged after form layer', () => {
       // lib/season-week/leagueCreationSeason.ts), with too few weeks left for any cast.
       vi.setSystemTime(new Date('2027-03-05T12:00:00Z'))
       const late = analyzeCreateLeagueCompletion({ ...nbaSurvivor(12, ''), draftScheduleLater: true })
-      const issue = late.find((i) => i.code === 'survivor_cast_too_large')
-      expect(issue?.message).toBe('There is not enough of the NBA season left to start a Survivor league.')
-      expect(placeIssue(issue!, { ...nbaSurvivor(12, ''), draftScheduleLater: true } as never)).toMatchObject({ step: 'basics', field: 'teamCount' })
+      const issue = late.find((i) => i.code === 'survivor_unavailable')
+      expect(issue?.message).toBe('Back for the 2027 NBA season.')
+      expect(placeIssue(issue!, { ...nbaSurvivor(12, ''), draftScheduleLater: true } as never)).toMatchObject({ step: 'basics', field: 'leagueType' })
     })
 
     it("when next season's schedule is not on file, says so in plain words instead of 'not enough season'", () => {
       // NFL, 10 December 2026: new leagues join the 2027 season, whose schedule is not out yet.
       vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-10T17:00:00Z') })
       const state = { ...nbaSurvivor(12, ''), sport: 'NFL' as const, scoringPresetId: 'ppr', draftScheduleLater: true }
-      const issue = analyzeCreateLeagueCompletion(state).find((i) => i.code === 'survivor_cast_too_large')
-      expect(issue?.message).toBe("We don't have the 2027 NFL schedule yet, so Survivor can't plan its weeks until we add it.")
+      const issue = analyzeCreateLeagueCompletion(state).find((i) => i.code === 'survivor_unavailable')
+      expect(issue?.message).toBe('Available once the 2027 NFL schedule is confirmed.')
     })
 
     it('a draft date that leaves too little season is fixed on the Draft step, with the last day that fits', () => {

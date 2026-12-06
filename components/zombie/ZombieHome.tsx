@@ -423,7 +423,7 @@ export function ZombieHome({ leagueId }: ZombieHomeProps) {
                     {/* eslint-disable-next-line @next/next/no-img-element -- local SVG */}
                     <img src={`/zombie/art/status-${chip}.svg`} alt="" className="h-6 w-6 shrink-0" />
                     <span className="min-w-0">
-                      <span className="block truncate text-[13px] font-semibold">
+                      <span className="line-clamp-2 break-words text-[13px] font-semibold leading-tight" title={nameOf(s.rosterId)}>
                         {nameOf(s.rosterId)}
                         {isMe ? ' · you' : ''}
                       </span>

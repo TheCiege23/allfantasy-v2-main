@@ -42,7 +42,9 @@ describe('draft type is chosen with tiles only', () => {
     const select = screen.getByTestId('g30-scoring-preset') as HTMLSelectElement
     expect(select.closest('details')).toBeNull()
     expect(Array.from(select.options, option => option.value)).toEqual(expect.arrayContaining(['mlb_5x5_roto', 'mlb_6x6_roto']))
-    expect(screen.getByText(/Category stats accumulate all season/)).toBeTruthy()
+    for (const id of ["mlb_5x5_roto", "mlb_6x6_roto"]) {
+      expect(Array.from(select.options).find((option) => option.value === id)?.textContent).toMatch(/rotisserie/i)
+    }
     fireEvent.change(select, { target: { value: 'mlb_6x6_roto' } })
     expect(onChange).toHaveBeenCalledWith({ scoringPresetId: 'mlb_6x6_roto' })
   })

@@ -29,8 +29,10 @@ describe('SurvivorSeasonPreview', () => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-12T17:00:00Z') })
     const { container } = render(<SurvivorSeasonPreview state={nflSurvivor as never} />)
     expect(container.innerHTML).toBe('')
-    expect(analyzeCreateLeagueCompletion(nflSurvivor as never).map((i) => i.message)).toContain(
-      "We don't have the 2027 NFL schedule yet, so Survivor can't plan its weeks until we add it.",
-    )
+    const issues = analyzeCreateLeagueCompletion(nflSurvivor as never).filter((issue) => issue.code === 'survivor_unavailable')
+    expect(issues).toEqual([{
+      code: 'survivor_unavailable',
+      message: 'Available once the 2027 NFL schedule is confirmed.',
+    }])
   })
 })

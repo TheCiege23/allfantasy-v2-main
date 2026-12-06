@@ -152,14 +152,15 @@ describe('wiring', () => {
 
   it('joining through an invite earns the free week, after the join and on a verified team claim', () => {
     const src = readFileSync('app/api/leagues/join/route.ts', 'utf8')
-    expect(src).toMatch(/if \(!joinResult\.alreadyMember\) \{\n\s+rewardReferredJoin\(userId\)/)
+    expect(src).toMatch(/if \(!joinResult\.alreadyMember\) \{\r?\n\s+rewardReferredJoin\(userId\)/)
     expect(src).toMatch(/if \(body\.action === 'sleeper_claim_verify'\) rewardReferredJoin\(userId\)/)
     expect(src).toMatch(/import\('@\/lib\/referral\/proWeekGrant'\)/)
   })
 
   it('the auth page records the click and keeps the code across sign-in ↔ sign-up', () => {
     const src = readFileSync('components/core-app/screens/AuthV4.tsx', 'utf8')
-    expect(src).toMatch(/function SignIn\(\{ callbackUrl \}: \{ callbackUrl: string \}\) \{\n\s+useReferralClickFromUrl\(\)/)
+    const signIn = /function SignIn\([^\n]*\) \{([\s\S]*?)\n\}/.exec(src)?.[1]
+    expect(signIn).toMatch(/^\s*useReferralClickFromUrl\(\)/m)
     expect(src).toMatch(/fetch\('\/api\/referral\/track-click'/)
     expect(src).toMatch(/if \(\/\^\[A-Za-z0-9\]\{4,16\}\$\/\.test\(ref\)\) qs\.set\('ref', ref\)/)
   })
