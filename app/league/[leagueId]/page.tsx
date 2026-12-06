@@ -509,7 +509,7 @@ export default async function LeaguePage(
       const keeperSelectionOpen = keeperSelection?.status === 'open' && !isKeeperDeadlinePassed(keeperSelection.deadline)
       // Automatic rollover creates the next season before the league's offseason status changes.
       const leagueForShell = keeperSelection && keeperSeason?.status === 'setup' && nativeLeaguePhase(league) === 'Offseason'
-        ? { ...league, lifecycleState: 'pre_draft' }
+        ? { ...league, lifecycleState: 'pre_draft' as const }
         : league
       const sourceLinkLeagueId = linkableSourceLeagueId(league, fantraxIds)
       const leagueRail = {
