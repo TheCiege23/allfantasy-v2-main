@@ -739,6 +739,7 @@ export function DraftRoomPageClient({
           const name = e.name ?? e.display?.displayName ?? ''
           const position = e.position ?? e.display?.metadata?.position ?? ''
           const team = e.team ?? e.display?.metadata?.teamAbbreviation ?? null
+          const age = Number(e.age)
           // D.5-proper — when the AllFantasy snapshot flag is on, the resolver-provided
           // `e.aiAdp` is the single source of truth. Skip the legacy lookup so we never
           // overwrite resolver values with cross-context data.
@@ -782,7 +783,7 @@ export function DraftRoomPageClient({
             yearsExp: e.yearsExp,
             isRookie: e.isRookie,
             rookieVerdict: e.rookieVerdict,
-            age: e.age,
+            age: Number.isFinite(age) && age > 0 ? age : null,
             draftYear: e.draftYear,
             rookieYear: e.rookieYear,
             debutYear: e.debutYear,

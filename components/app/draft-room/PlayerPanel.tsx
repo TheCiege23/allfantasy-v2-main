@@ -75,10 +75,11 @@ function isPlayerDraftedEntry(
 
 export type PlayerEntry = Pick<
   NormalizedDraftEntry,
-  'rookieVerdict' | 'age' | 'draftYear' | 'rookieYear' | 'debutYear' | 'firstSeasonYear' | 'classYear'
+  'rookieVerdict' | 'draftYear' | 'rookieYear' | 'debutYear' | 'firstSeasonYear' | 'classYear'
 > & {
   id?: string
   sport?: string | null
+  age?: number | null
   /** Stable sport / provider id when the pool row carries it (may mirror `display.playerId`). */
   playerId?: string | null
   name: string
