@@ -15,7 +15,7 @@ import { countBindingPoll, decidedParityIds, object, PARITY_KEY, PARITY_POLL_SUB
 
 type Tx = Prisma.TransactionClient
 const RULE_SELECT = { id: true, settings: true, sport: true, platform: true, leagueType: true, leagueVariant: true,
-  bestBallMode: true, guillotineMode: true, survivorMode: true, scoring: true, medianGame: true } as const
+  bestBallMode: true, guillotineMode: true, survivorMode: true, scoring: true, medianGame: true, isDynasty: true } as const
 type RuleLeague = Prisma.LeagueGetPayload<{ select: typeof RULE_SELECT }>
 const BEFORE_SEASON = new Set(['setup', 'pre_draft', 'post_draft', 'drafting'])
 const DAY = 86_400_000
@@ -251,6 +251,11 @@ async function settleParity(leagueId: string, now: Date) {
         message: 'Rule update for ' + next.targetSeason + ': ' + (next.rule ? replayedRuleLabel(next.rule) + '.'
           : 'the league median game is enabled. A weekly score is also compared with the league median.'),
       } })
+    }
+    if (next.state === 'applied' && (league.isDynasty || /dynasty/i.test([league.leagueType, league.leagueVariant].join(' ')))) {
+      // The dynasty settings trigger requires a league-scoped grant in the transaction that
+      // locks, validates, applies, audits, and announces the approved rule.
+      await tx.$queryRaw`SELECT set_config('allfantasy.dynasty_settings_write', ${leagueId}, true)`
     }
     await tx.league.update({ where: { id: leagueId }, data: {
       settings: setParityDecision(newSettings, next), ...(next.state === 'applied' && !next.rule ? { medianGame: true } : {}),
