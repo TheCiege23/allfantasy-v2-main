@@ -205,7 +205,7 @@ const EN = (prices: MonthlyPriceRange | null): LandingCopy => {
     ogLocale: 'en_US',
     meta: {
       title: 'Fantasy Sports Lineup Alerts & League Tools | AllFantasy',
-      description: 'Check player injury status, get lineup alerts across your fantasy leagues, and run your leagues with AllFantasy commissioner tools and Chimmy Intelligence.',
+      description: `Check player injuries and connect leagues from ${platforms}. Get fantasy lineup alerts and advice from Chimmy Intelligence.`,
       ogTitle: 'One lineup alert across your fantasy leagues | AllFantasy',
       ogDescription: 'See who’s out, which leagues need a lineup change, and who to start. Explore commissioner tools and Chimmy Intelligence.',
     },
@@ -408,7 +408,7 @@ const ES = (prices: MonthlyPriceRange | null): LandingCopy => {
     ogLocale: 'es_US',
     meta: {
       title: 'Alertas de alineación y herramientas de fantasy | AllFantasy',
-      description: 'Consulta lesiones, recibe alertas de alineación en tus ligas de fantasy y gestiona tus ligas con herramientas para comisionados y Chimmy Intelligence.',
+      description: `Consulta lesiones y conecta ligas de ${platforms}. Recibe alertas de alineación y consejos de fantasy con Chimmy Intelligence.`,
       ogTitle: 'Una alerta de alineación para tus ligas de fantasy | AllFantasy',
       ogDescription: 'Descubre quién no juega, en qué ligas debes cambiar tu alineación y a quién poner. Conoce Chimmy Intelligence.',
     },
