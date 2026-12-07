@@ -21,6 +21,7 @@
  */
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { ChevronDown } from 'lucide-react'
 
 export type DraftRightDockTab = 'queue' | 'teams' | 'chimmy' | 'roster' | 'chat'
 
@@ -57,6 +58,8 @@ interface DraftRightDockTabsProps {
   openTabRequest?: { tab: DraftRightDockTab; key: number } | null
   /** Optional badge counts surfaced on the tab labels (e.g. queue length). */
   queueCount?: number
+  /** When supplied, Queue and auction Teams lead and the other tabs are revealed on demand. */
+  toolsLabel?: string
   testIdBase?: string
 }
 
@@ -79,9 +82,11 @@ export function DraftRightDockTabs({
   activeTabOverride = null,
   openTabRequest = null,
   queueCount,
+  toolsLabel,
   testIdBase = 'draft-right-dock',
 }: DraftRightDockTabsProps) {
   const [activeTab, setActiveTab] = useState<DraftRightDockTab>(defaultTab)
+  const [toolsOpen, setToolsOpen] = useState(false)
 
   // Restore preference on first paint.
   useEffect(() => {
@@ -121,8 +126,14 @@ export function DraftRightDockTabs({
    */
   const effectiveTab = tabs.some((t) => t.id === rawEffectiveTab) ? rawEffectiveTab : defaultTab
 
+  const visibleTabs = toolsLabel && !toolsOpen
+    ? tabs.filter(({ id }) => id === 'queue' || id === 'teams' || id === effectiveTab)
+    : tabs
+  const tablistId = `${testIdBase}-tablist`
+
   const onSelect = useCallback((id: DraftRightDockTab) => {
     setActiveTab(id)
+    setToolsOpen(false)
   }, [])
 
   const openTabKey = openTabRequest?.key
@@ -147,62 +158,76 @@ export function DraftRightDockTabs({
       className="flex h-full min-h-0 flex-col overflow-hidden rounded-l-xl border-l border-white/[0.06] bg-[#0d1424]"
     >
       {/* Tab header row. Active tab is white with a solid underline, as on the board; inactives are muted. */}
-      <div
-        role="tablist"
-        aria-label="Draft right dock tabs"
-        data-testid={`${testIdBase}-tablist`}
-        /* Column count follows the tabs actually rendered — it was hardcoded 3-or-4 and would
-           have squeezed or stranded a column as soon as a fifth tab existed. */
-        style={{}}
-        className="flex shrink-0 overflow-x-auto border-b border-white/[0.05] bg-[#101a30]"
-      >
-        {tabs.map((tab) => {
-          const isActive = effectiveTab === tab.id
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              aria-controls={`${testIdBase}-panel-${tab.id}`}
-              id={`${testIdBase}-tab-${tab.id}`}
-              data-testid={`${testIdBase}-tab-${tab.id}`}
-              onClick={() => onSelect(tab.id)}
-              tabIndex={isActive ? 0 : -1}
-              onFocus={(event) => event.currentTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })}
-              onKeyDown={(event) => {
-                const index = tabs.findIndex((entry) => entry.id === tab.id)
-                const next = event.key === 'ArrowRight' ? (index + 1) % tabs.length : event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1
-                if (next < 0) return
-                event.preventDefault()
-                onSelect(tabs[next]!.id)
-                event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus()
-              }}
-              className={`relative flex min-h-[44px] min-w-[80px] flex-1 shrink-0 items-center justify-center gap-1 px-2 py-2 text-xs font-semibold uppercase tracking-[0.14em] transition ${
-                isActive
-                  ? 'text-white'
-                  : 'text-[#8b91a7] hover:bg-[#1d2236] hover:text-white'
-              }`}
-            >
-              <span>{tab.id === 'teams' && teamsLabel ? teamsLabel : tab.label}</span>
-              {tab.id === 'queue' && typeof queueCount === 'number' && queueCount > 0 ? (
-                <span
-                  className="inline-flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-white px-1 text-[11px] font-bold text-[#14172a]"
-                  aria-label={`${queueCount} queued`}
-                  data-testid={`${testIdBase}-queue-count`}
-                >
-                  {queueCount}
-                </span>
-              ) : null}
-              {isActive ? (
-                <span
-                  aria-hidden
-                  className="absolute inset-x-3 bottom-0 h-[2px] rounded-full bg-white"
-                />
-              ) : null}
-            </button>
-          )
-        })}
+      <div className="flex shrink-0 items-start border-b border-white/[0.05] bg-[#101a30]">
+        <div
+          role="tablist"
+          aria-label="Draft right dock tabs"
+          id={tablistId}
+          data-testid={tablistId}
+          className={`flex min-w-0 flex-1 overflow-x-auto ${toolsLabel ? 'flex-wrap' : ''}`}
+        >
+          {visibleTabs.map((tab) => {
+            const isActive = effectiveTab === tab.id
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                aria-controls={`${testIdBase}-panel-${tab.id}`}
+                id={`${testIdBase}-tab-${tab.id}`}
+                data-testid={`${testIdBase}-tab-${tab.id}`}
+                onClick={() => onSelect(tab.id)}
+                tabIndex={isActive ? 0 : -1}
+                onFocus={(event) => event.currentTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })}
+                onKeyDown={(event) => {
+                  const count = visibleTabs.length
+                  const index = visibleTabs.findIndex((entry) => entry.id === tab.id)
+                  const next = event.key === 'ArrowRight' ? (index + 1) % count : event.key === 'ArrowLeft' ? (index + count - 1) % count : event.key === 'Home' ? 0 : event.key === 'End' ? count - 1 : -1
+                  if (next < 0) return
+                  event.preventDefault()
+                  setActiveTab(visibleTabs[next]!.id)
+                  event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus()
+                }}
+                className={`relative flex min-h-[44px] min-w-[80px] flex-1 shrink-0 items-center justify-center gap-1 px-2 py-2 text-xs font-semibold uppercase tracking-[0.14em] transition ${
+                  isActive
+                    ? 'text-white'
+                    : 'text-[#8b91a7] hover:bg-[#1d2236] hover:text-white'
+                }`}
+              >
+                <span>{tab.id === 'teams' && teamsLabel ? teamsLabel : tab.label}</span>
+                {tab.id === 'queue' && typeof queueCount === 'number' && queueCount > 0 ? (
+                  <span
+                    className="inline-flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-white px-1 text-[11px] font-bold text-[#14172a]"
+                    aria-label={`${queueCount} queued`}
+                    data-testid={`${testIdBase}-queue-count`}
+                  >
+                    {queueCount}
+                  </span>
+                ) : null}
+                {isActive ? (
+                  <span
+                    aria-hidden
+                    className="absolute inset-x-3 bottom-0 h-[2px] rounded-full bg-white"
+                  />
+                ) : null}
+              </button>
+            )
+          })}
+        </div>
+        {toolsLabel ? (
+          <button
+            type="button"
+            aria-expanded={toolsOpen}
+            aria-controls={tablistId}
+            onClick={() => setToolsOpen((open) => !open)}
+            data-testid={`${testIdBase}-more`}
+            className="flex min-h-[44px] shrink-0 items-center gap-1 border-l border-white/10 px-2.5 text-xs font-semibold text-cyan-100 hover:bg-white/8"
+          >
+            {toolsLabel}
+            <ChevronDown aria-hidden className={`h-3.5 w-3.5 ${toolsOpen ? 'rotate-180' : ''}`} />
+          </button>
+        ) : null}
       </div>
 
       {/* Body. All three are mounted; only the active one is visible.

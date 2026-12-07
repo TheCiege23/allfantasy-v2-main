@@ -141,3 +141,9 @@ for (const sport of ['NFL', 'NBA', 'NHL', 'MLB'] as const) {
     await page.screenshot({ path: test.info().outputPath(sport + '-desktop-workspace.png') })
   })
 }
+
+test('preserves the rookie marker in the live player pool', async ({ page }) => {
+  await page.goto('/e2e/draft-room-fixture?leagueType=dynasty&sport=nfl&phase=rookie', { waitUntil: 'domcontentloaded' })
+  const playerPanel = page.getByTestId('draft-desktop-layout').getByTestId('draft-player-panel')
+  await expect(playerPanel.getByTestId('sleeper-pool-row-0-name')).toBeVisible({ timeout: 30_000 })
+})

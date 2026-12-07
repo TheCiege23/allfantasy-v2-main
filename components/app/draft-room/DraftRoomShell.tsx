@@ -46,6 +46,8 @@ type DraftRoomShellProps = {
   leagueAccent?: LeagueAccent | null
   /** Reserve usable desktop pool space for drafts with a pick-order board. */
   playerSpacePriority?: boolean
+  /** Keep the board, pool and queue in the phone navigation for a standard dynasty draft. */
+  focusDraftActions?: boolean
   topBar: ReactNode
   managerStrip: ReactNode
   auctionStrip?: ReactNode
@@ -119,6 +121,7 @@ export function DraftRoomShell({
   surfaceVariant = 'default',
   leagueAccent = null,
   playerSpacePriority = false,
+  focusDraftActions = false,
   topBar,
   managerStrip,
   draftBoard,
@@ -265,11 +268,11 @@ export function DraftRoomShell({
       (tab.id !== 'keepers' || keeperPanel) &&
       (tab.id !== 'chat' || !hidePhoneChatTab)
   )
-  /* Chimmy is a tab of its own on phones (2026-11-19), as in the desktop dock; "More" now appears
-     only when a league has extra tabs (keepers). */
-  const PRIMARY_MOBILE = ['players', 'board', 'queue', 'roster', 'helper', 'chat']
-  const primaryMobileTabs = PRIMARY_MOBILE.flatMap(id => visibleTabs.filter(tab => tab.id === id))
-  const secondaryMobileTabs = visibleTabs.filter((tab) => !PRIMARY_MOBILE.includes(tab.id))
+  const primaryTabIds = focusDraftActions
+    ? ['players', 'board', 'queue']
+    : ['players', 'board', 'queue', 'roster', 'helper', 'chat']
+  const primaryMobileTabs = primaryTabIds.flatMap(id => visibleTabs.filter(tab => tab.id === id))
+  const secondaryMobileTabs = visibleTabs.filter((tab) => !primaryTabIds.includes(tab.id))
 
   /**
    * D.6 — when `layout='premium'` is set, we render the premium grid even if

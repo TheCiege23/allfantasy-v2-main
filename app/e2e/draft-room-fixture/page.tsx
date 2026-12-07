@@ -14,7 +14,8 @@ import { FIXTURE_LEAGUE_ID, fixtureApiResponses, fixtureSportFrom } from './fixt
  * room's own requests from an inline fetch stub (the /e2e/import-v5 MockFetch pattern), so it can be
  * opened in a browser and measured. Production is refused here and by app/e2e/layout.tsx.
  *
- * `?clock=long` swaps the 90-second clock for a 4-hour one, so the long-clock extras render too.
+ * `?clock=long` shows the long-clock extras. `?leagueType=dynasty` shows a startup;
+ * add `&phase=rookie` to see the rookie room on the same sport's dynasty roster.
  */
 export const dynamic = 'force-dynamic'
 
@@ -87,7 +88,15 @@ export default async function DraftRoomFixturePage(props?: {
   return (
     <>
       <script nonce={nonce} dangerouslySetInnerHTML={{ __html: code }} />
-      <DraftRoomFixtureHarnessClient sport={sport} dynasty={Boolean(dynastyPhase)} auction={auction} linear={linear} isCommissioner={commish} initialSnapshot={fx.snapshot} poolCount={(fx.league['draft/pool'] as { count: number }).count} />
+      <DraftRoomFixtureHarnessClient
+        sport={sport}
+        auction={auction}
+        linear={linear}
+        isCommissioner={commish}
+        dynastyPhase={dynastyPhase}
+        initialSnapshot={fx.snapshot}
+        poolCount={(fx.league['draft/pool'] as { count: number }).count}
+      />
     </>
   )
 }

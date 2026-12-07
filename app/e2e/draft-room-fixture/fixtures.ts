@@ -8,6 +8,8 @@ import type { DraftPickSnapshot, DraftSessionSnapshot, SlotOrderEntry } from '@/
 import { resolveFormatRosterDefaults } from '@/lib/league/roster-defaults'
 import type { PlayerDisplayModel } from '@/lib/draft-sports-models/types'
 import { fixtureSeasonStats, fixtureTeamCrest } from '../playerPresentationFixtures'
+import { getDefaultDynastySetup } from '@/lib/create-league-v2/state'
+import { resolveDynastyCreationRoster } from '@/lib/league-creation/canonical/dynastyCreationRoster'
 
 /** Every sport the sample room can run in (`?sport=`). */
 export type FixtureSport = 'NFL' | 'MLB' | 'NBA' | 'NHL' | 'NCAAF' | 'NCAAB' | 'SOCCER'
@@ -104,24 +106,36 @@ function samplePlayers(sport: keyof typeof SPORT_SAMPLE): Array<[string, string,
   return FIRST.map((first, i) => [`${first} ${s.last[i % s.last.length]}`, s.positions[i % s.positions.length], s.teams[(i * 3) % s.teams.length]])
 }
 
-/** The sport's default roster for a new redraft league — what the room's roster panel and round count follow. */
+/** The roster shown in the draft room, using the same dynasty template as league creation. */
 export function fixtureRosterConfig(sport: FixtureSport, dynasty = false) {
-  const d = resolveFormatRosterDefaults({ sport, formatId: dynasty ? 'dynasty' : 'redraft' })
-  const starters = Object.entries(d.starterSlots).filter(([, n]) => n > 0)
+  const defaults = getDefaultDynastySetup(sport)
+  const dynastyRoster = dynasty
+    ? resolveDynastyCreationRoster(sport, {
+        benchCount: defaults.benchCount,
+        irCount: defaults.irCount,
+        taxiSlots: defaults.taxiSlotCount,
+      })
+    : null
+  const redraftRoster = dynastyRoster ? null : resolveFormatRosterDefaults({ sport, formatId: 'redraft' })
+  const starters = Object.entries(dynastyRoster?.starters ?? redraftRoster?.starterSlots ?? {}).filter(([, count]) => count > 0)
+  const benchSlots = dynastyRoster?.benchSlots ?? redraftRoster?.benchSlots ?? 0
   return {
     starterSlots: Object.fromEntries(starters),
-    benchSlots: d.benchSlots,
-    taxiSlots: dynasty ? d.taxiSlots : 0,
+    benchSlots,
+    taxiSlots: dynastyRoster?.taxiSlots ?? 0,
     devySlots: 0,
-    orderedSlotLabels: [...starters.flatMap(([k, n]) => Array.from({ length: n }, () => k)), ...Array.from({ length: d.benchSlots }, () => 'BN')],
+    orderedSlotLabels: [
+      ...starters.flatMap(([position, count]) => Array.from({ length: count }, () => position)),
+      ...Array.from({ length: benchSlots }, () => 'BN'),
+    ],
   }
 }
 
-/** One round per draftable spot (starters + bench), as a new league is created. */
-export function fixtureRounds(sport: FixtureSport): number {
-  // NFL and MLB keep the hand-written 15-spot rosters the demo league was built on.
-  if (sport === 'NFL' || sport === 'MLB') return 15
-  return fixtureRosterConfig(sport).orderedSlotLabels.length
+/** A startup draft fills starters and bench. The default rookie draft has four rounds. */
+export function fixtureRounds(sport: FixtureSport, dynastyPhase?: FixtureDynastyPhase): number {
+  if (dynastyPhase === 'rookie') return getDefaultDynastySetup(sport).rookieDraftRounds
+  if (!dynastyPhase && (sport === 'NFL' || sport === 'MLB')) return 15
+  return fixtureRosterConfig(sport, Boolean(dynastyPhase)).orderedSlotLabels.length
 }
 
 /** Seats by name: the football sample names managers, the baseball sample names teams (the viewer is "You"). */
@@ -179,7 +193,17 @@ export function fixturePoolEntries(sport: FixtureSport = 'NFL', opts: FixtureOpt
  */
 /** `auction`: the same league as a redraft AUCTION, mid-bid on a nominated player (open `?draft=auction`). */
 /** `mode`: how the draft runs — live (default), offline (the commissioner enters picks) or auto. Open `?mode=offline`. */
-export type FixtureOptions = { longClock?: boolean; auction?: boolean; linear?: boolean; reversalRound?: number | null; sport?: FixtureSport; mode?: 'live' | 'offline' | 'auto'; dynastyPhase?: 'startup' | 'rookie'; headshotUrl?: string }
+export type FixtureDynastyPhase = 'startup' | 'rookie'
+export type FixtureOptions = {
+  longClock?: boolean
+  auction?: boolean
+  linear?: boolean
+  reversalRound?: number | null
+  sport?: FixtureSport
+  mode?: 'live' | 'offline' | 'auto'
+  dynastyPhase?: FixtureDynastyPhase
+  headshotUrl?: string
+}
 
 export function buildFixtureSnapshot(nowMs: number, opts: FixtureOptions = {}): DraftSessionSnapshot {
   const timerSeconds = opts.longClock ? 4 * 3600 : 90
@@ -219,8 +243,8 @@ export function buildFixtureSnapshot(nowMs: number, opts: FixtureOptions = {}): 
     leagueId: FIXTURE_LEAGUE_ID,
     status: 'in_progress',
     draftType: opts.linear ? 'linear' : 'snake',
+    rounds: fixtureRounds(opts.sport ?? 'NFL', opts.dynastyPhase),
     ...(opts.dynastyPhase ? { draftModeLabel: opts.dynastyPhase } : {}),
-    rounds: opts.dynastyPhase ? fixtureRosterConfig(opts.sport ?? 'NFL', true).orderedSlotLabels.length : fixtureRounds(opts.sport ?? 'NFL'),
     teamCount: TEAMS,
     thirdRoundReversal: opts.reversalRound != null,
     reversalRound: opts.reversalRound ?? null,

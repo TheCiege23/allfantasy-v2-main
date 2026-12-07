@@ -35,7 +35,7 @@ export interface RosterSlotEntry {
   position: string
   occurrence: number
   label: string
-  kind: 'starter' | 'bench' | 'custom'
+  kind: 'starter' | 'bench' | 'custom' | 'taxi'
 }
 
 interface RosterSlotOrderInput {
