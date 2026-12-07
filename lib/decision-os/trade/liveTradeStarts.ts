@@ -1,5 +1,7 @@
 import 'server-only'
 
+import { prisma } from '@/lib/prisma'
+
 import { proTeamCode } from '@/lib/player-identity/proFantraxIdentityPlan'
 import { normalizeMatchName } from '@/lib/player-match/verifiedNameMatch'
 import type { ScheduleGame } from '@/lib/sports-data/riScheduleCache'
@@ -10,25 +12,25 @@ export type TradeStart = {
   status: 'confirmed' | 'projected' | 'probable'; source: 'MLB' | 'NHL' | 'SportsDataIO'
 }
 type Obj = Record<string, unknown>
-const asObj = (value: unknown): Obj => value != null && typeof value === 'object' && !Array.isArray(value) ? value as Obj : {}
-const rows = (value: unknown): Obj[] => Array.isArray(value) ? value.filter((item): item is Obj => Object.keys(asObj(item)).length > 0) : []
-const str = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim() : null
-const isDay = (value: unknown): value is string => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
-const idOf = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? String(value) : null
+export const tradeStartRecord = (value: unknown): Obj => value != null && typeof value === 'object' && !Array.isArray(value) ? value as Obj : {}
+export const tradeStartRows = (value: unknown): Obj[] => Array.isArray(value) ? value.filter((item): item is Obj => Object.keys(tradeStartRecord(item)).length > 0) : []
+export const tradeStartText = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim() : null
+export const isTradeStartDay = (value: unknown): value is string => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+export const tradeStartId = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? String(value) : null
 
-function mlbFixtures(payload: unknown) {
-  return rows(asObj(payload).dates).flatMap(({ games }) => rows(games).flatMap((game) => {
-    const gameId = idOf(game.gamePk)
+export function mlbFixtures(payload: unknown) {
+  return tradeStartRows(tradeStartRecord(payload).dates).flatMap(({ games }) => tradeStartRows(games).flatMap((game) => {
+    const gameId = tradeStartId(game.gamePk)
     const day = game.officialDate
-    const status = asObj(game.status)
-    if (!gameId || !isDay(day) || game.gameType !== 'R' ||
+    const status = tradeStartRecord(game.status)
+    if (!gameId || !isTradeStartDay(day) || game.gameType !== 'R' ||
       /postpon|cancel|suspend/i.test(String(status.detailedState ?? ''))) return []
-    const home = asObj(asObj(game.teams).home)
-    const away = asObj(asObj(game.teams).away)
-    const club = (side: Obj) => proTeamCode('MLB', str(asObj(side.team).abbreviation) ?? str(asObj(side.team).name))
+    const home = tradeStartRecord(tradeStartRecord(game.teams).home)
+    const away = tradeStartRecord(tradeStartRecord(game.teams).away)
+    const club = (side: Obj) => proTeamCode('MLB', tradeStartText(tradeStartRecord(side.team).abbreviation) ?? tradeStartText(tradeStartRecord(side.team).name))
     const homeCode = club(home), awayCode = club(away)
     if (!homeCode || !awayCode || homeCode === awayCode) return []
-    return [{ day, gameId, startTime: str(game.gameDate), liveOrFinal: ['Live', 'Final'].includes(String(status.abstractGameState)),
+    return [{ day, gameId, startTime: tradeStartText(game.gameDate), liveOrFinal: ['Live', 'Final'].includes(String(status.abstractGameState)),
       teams: [['home', home, homeCode, awayCode], ['away', away, awayCode, homeCode]] as const }]
   }))
 }
@@ -36,28 +38,28 @@ function mlbFixtures(payload: unknown) {
 export function parseMlbProbablePitchers(payload: unknown): TradeStart[] {
   return mlbFixtures(payload).flatMap(({ day, gameId, startTime, teams }) =>
     teams.flatMap(([, side, team, opponent]) => {
-      const player = asObj(side.probablePitcher)
-      const name = str(player.fullName)
-      return name && idOf(player.id) ? [{ name, team, opponent, day, gameId, startTime,
+      const player = tradeStartRecord(side.probablePitcher)
+      const name = tradeStartText(player.fullName)
+      return name && tradeStartId(player.id) ? [{ name, team, opponent, day, gameId, startTime,
         status: 'probable' as const, source: 'MLB' as const }] : []
     }))
 }
 
 export function parseMlbConfirmedPitchers(payload: unknown, fixture: ReturnType<typeof mlbFixtures>[number]): TradeStart[] {
   if (!fixture.liveOrFinal) return []
-  const clubs = asObj(asObj(payload).teams)
+  const clubs = tradeStartRecord(tradeStartRecord(payload).teams)
   return fixture.teams.flatMap(([side, , team, opponent]) => {
-    const box = asObj(clubs[side])
-    const identity = asObj(box.team)
-    if (proTeamCode('MLB', str(identity.abbreviation) ?? str(identity.name)) !== team) return []
+    const box = tradeStartRecord(clubs[side])
+    const identity = tradeStartRecord(box.team)
+    if (proTeamCode('MLB', tradeStartText(identity.abbreviation) ?? tradeStartText(identity.name)) !== team) return []
     const pitchers = Array.isArray(box.pitchers) ? box.pitchers : []
-    const players = asObj(box.players)
+    const players = tradeStartRecord(box.players)
     const starters = pitchers.flatMap((value: unknown) => {
-      const id = idOf(value)
-      const player = id ? asObj(players['ID' + id]) : {}
-      const person = asObj(player.person)
-      const pitching = asObj(asObj(player.stats).pitching)
-      const name = id && idOf(person.id) === id ? str(person.fullName) : null
+      const id = tradeStartId(value)
+      const player = id ? tradeStartRecord(players['ID' + id]) : {}
+      const person = tradeStartRecord(player.person)
+      const pitching = tradeStartRecord(tradeStartRecord(player.stats).pitching)
+      const name = id && tradeStartId(person.id) === id ? tradeStartText(person.fullName) : null
       return name && pitching.gamesStarted === 1 ? [name] : []
     })
     return starters.length === 1 ? [{ name: starters[0]!, team, opponent, day: fixture.day, gameId: fixture.gameId,
@@ -66,38 +68,38 @@ export function parseMlbConfirmedPitchers(payload: unknown, fixture: ReturnType<
 }
 
 export function parseSportsDataGoalies(payload: unknown, day: string): TradeStart[] {
-  return rows(payload).flatMap((game) => {
-    const gameId = idOf(game.GameID)
-    const start = str(game.Day) ?? str(game.DateTime)
-    const home = proTeamCode('NHL', str(game.HomeTeam)), away = proTeamCode('NHL', str(game.AwayTeam))
+  return tradeStartRows(payload).flatMap((game) => {
+    const gameId = tradeStartId(game.GameID)
+    const start = tradeStartText(game.Day) ?? tradeStartText(game.DateTime)
+    const home = proTeamCode('NHL', tradeStartText(game.HomeTeam)), away = proTeamCode('NHL', tradeStartText(game.AwayTeam))
     if (!gameId || !home || !away || home === away || game.SeasonType !== 1 || !start?.startsWith(day) ||
       /postpon|cancel|notnecessary/i.test(String(game.Status ?? ''))) return []
     return ([[game.HomeGoaltender, home, away], [game.AwayGoaltender, away, home]] as const).flatMap(([raw, team, opponent]) => {
-      const goalie = asObj(raw)
-      const first = str(goalie.FirstName), last = str(goalie.LastName)
-      if (!idOf(goalie.PlayerID) || !first || !last || proTeamCode('NHL', str(goalie.Team)) !== team || typeof goalie.Confirmed !== 'boolean') return []
+      const goalie = tradeStartRecord(raw)
+      const first = tradeStartText(goalie.FirstName), last = tradeStartText(goalie.LastName)
+      if (!tradeStartId(goalie.PlayerID) || !first || !last || proTeamCode('NHL', tradeStartText(goalie.Team)) !== team || typeof goalie.Confirmed !== 'boolean') return []
       return [{ name: first + ' ' + last, team, opponent, day, gameId, startTime: null,
         status: goalie.Confirmed ? 'confirmed' as const : 'projected' as const, source: 'SportsDataIO' as const }]
     })
   })
 }
 
-function nhlBoxscoreStarterRows(payload: unknown, gameId: string, day: string) {
-  const box = asObj(payload)
-  if (idOf(box.id) !== gameId || box.gameType !== 2 || box.gameDate !== day ||
+export function nhlBoxscoreStarterRows(payload: unknown, gameId: string, day: string) {
+  const box = tradeStartRecord(payload)
+  if (tradeStartId(box.id) !== gameId || box.gameType !== 2 || box.gameDate !== day ||
     !['LIVE', 'CRIT', 'FINAL', 'OFF'].includes(String(box.gameState))) return []
-  const home = proTeamCode('NHL', str(asObj(box.homeTeam).abbrev)), away = proTeamCode('NHL', str(asObj(box.awayTeam).abbrev))
+  const home = proTeamCode('NHL', tradeStartText(tradeStartRecord(box.homeTeam).abbrev)), away = proTeamCode('NHL', tradeStartText(tradeStartRecord(box.awayTeam).abbrev))
   if (!home || !away || home === away) return []
-  const stats = asObj(box.playerByGameStats)
+  const stats = tradeStartRecord(box.playerByGameStats)
   return ([['homeTeam', home, away], ['awayTeam', away, home]] as const).flatMap(([side, team, opponent]) => {
-    const starters = rows(asObj(stats[side]).goalies).filter((row) => row.starter === true)
+    const starters = tradeStartRows(tradeStartRecord(stats[side]).goalies).filter((row) => row.starter === true)
     if (starters.length !== 1) return []
     const player = starters[0]!
-    const first = str(asObj(player.firstName).default), last = str(asObj(player.lastName).default)
-    const playerId = idOf(player.playerId)
+    const first = tradeStartText(tradeStartRecord(player.firstName).default), last = tradeStartText(tradeStartRecord(player.lastName).default)
+    const playerId = tradeStartId(player.playerId)
     if (!playerId) return []
     const name = first && last && first.length >= 2 ? first + ' ' + last : null
-    return [{ playerId, name, team, opponent, day, gameId, startTime: str(box.startTimeUTC),
+    return [{ playerId, name, team, opponent, day, gameId, startTime: tradeStartText(box.startTimeUTC),
       status: 'confirmed' as const, source: 'NHL' as const }]
   })
 }
@@ -110,50 +112,18 @@ export function parseNhlBoxscoreStarts(payload: unknown, gameId: string, day: st
   })
 }
 
-async function json(url: URL | string, fetcher: typeof fetch, headers: Record<string, string>, ttl = 180) {
-  try {
-    const response = await fetcher(url, { headers: { Accept: 'application/json', ...headers }, redirect: 'error',
-      next: { revalidate: ttl }, signal: AbortSignal.timeout(2500) })
-    return response.ok ? await response.json() : null
-  } catch { return null }
+export function tradeStartsCacheKey(sport: StartSport) {
+  return 'trade-starts:v1:' + sport
 }
 
-export async function loadLiveTradeStarts(sport: StartSport, firstDay: string, lastDay: string, today: string,
-  fetcher: typeof fetch = fetch): Promise<TradeStart[]> {
-  if (!isDay(firstDay) || !isDay(lastDay) || !isDay(today) || firstDay > lastDay || !Number.isFinite(Date.parse(today))) return []
-  if (sport === 'MLB') {
-    const url = new URL('https://statsapi.mlb.com/api/v1/schedule')
-    url.search = new URLSearchParams({ sportId: '1', startDate: firstDay, endDate: lastDay, hydrate: 'probablePitcher,team' }).toString()
-    const data = await json(url, fetcher, {})
-    const probable = parseMlbProbablePitchers(data).filter((start) => start.day >= firstDay && start.day <= lastDay)
-    const live = mlbFixtures(data).filter((game) => game.liveOrFinal && game.day === today).slice(0, 20)
-    const confirmed = (await Promise.all(live.map(async (game) => parseMlbConfirmedPitchers(
-      await json(`https://statsapi.mlb.com/api/v1/game/${game.gameId}/boxscore`, fetcher, {}), game)))).flat()
-    return [...confirmed, ...probable.filter((row) => !confirmed.some((fact) => fact.gameId === row.gameId && fact.team === row.team))]
-  }
-  const nhlKey = process.env.SPORTSDATAIO_NHL_API_KEY?.trim()
-  const tomorrow = new Date(Date.parse(today + 'T00:00:00Z') + 86_400_000).toISOString().slice(0, 10)
-  const official = async () => {
-    const score = asObj(await json('https://api-web.nhle.com/v1/score/' + today, fetcher, {}, 90))
-    const liveIds = rows(score.games).filter((game) => game.gameDate === today &&
-      ['LIVE', 'CRIT', 'FINAL', 'OFF'].includes(String(game.gameState))).flatMap((game) => idOf(game.id) ?? [])
-    const boxscores = await Promise.all(liveIds.slice(0, 17).map(async (id) => ({ id,
-      box: await json(`https://api-web.nhle.com/v1/gamecenter/${id}/boxscore`, fetcher, {}, 180) })))
-    const ids = new Set(boxscores.flatMap(({ box, id }) => nhlBoxscoreStarterRows(box, id, today)
-      .flatMap((starter) => starter.name ? [] : [starter.playerId])))
-    const fullNames = new Map<string, string>()
-    await Promise.all([...ids].map(async (id) => {
-      const player = asObj(await json(`https://api-web.nhle.com/v1/player/${id}/landing`, fetcher, {}, 3600))
-      const first = str(asObj(player.firstName).default), last = str(asObj(player.lastName).default)
-      if (idOf(player.playerId) === id && first && last) fullNames.set(id, first + ' ' + last)
-    }))
-    return boxscores.flatMap(({ id, box }) => parseNhlBoxscoreStarts(box, id, today, fullNames))
-  }
-  const projected = nhlKey ? Promise.all([today, tomorrow].filter((day) => day >= firstDay && day <= lastDay).map(async (day) =>
-    parseSportsDataGoalies(await json('https://api.sportsdata.io/v3/nhl/projections/json/StartingGoaltendersByDate/' + day,
-      fetcher, { 'Ocp-Apim-Subscription-Key': nhlKey }), day))) : Promise.resolve([])
-  const [actual, reports] = await Promise.all([today >= firstDay && today <= lastDay ? official() : [], projected])
-  return [...actual, ...reports.flat().filter((row) => !actual.some((fact) => fact.day === row.day && fact.team === row.team && fact.opponent === row.opponent))]
+export async function loadLiveTradeStarts(sport: StartSport, firstDay: string, lastDay: string, today: string): Promise<TradeStart[]> {
+  if (!isTradeStartDay(firstDay) || !isTradeStartDay(lastDay) || !isTradeStartDay(today) || firstDay > lastDay) return []
+  const row = await prisma.sportsDataCache.findUnique({ where: { cacheKey: tradeStartsCacheKey(sport) }, select: { data: true, expiresAt: true } })
+  if (!row || row.expiresAt <= new Date()) return []
+  const saved = tradeStartRecord(row.data)
+  if (saved.sport !== sport || !Array.isArray(saved.starts)) return []
+  const reports = saved.starts as TradeStart[]
+  return reports.filter((start) => start.day >= firstDay && start.day <= lastDay && (start.day >= today || start.status === 'confirmed'))
 }
 
 export function startsForFixture(sport: StartSport, fixture: ScheduleGame, calendar: ScheduleGame[], starts: TradeStart[]) {

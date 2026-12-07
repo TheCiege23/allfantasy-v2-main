@@ -1,3 +1,6 @@
+import 'server-only'
+
+import { prisma } from '@/lib/prisma'
 import type { FantraxLeagueInfo } from './fantraxApi'
 
 const plain = (value: string) => value.replace(/<[^>]*>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/\s+/g, ' ').trim()
@@ -65,17 +68,14 @@ export function parseFantraxCategoryRulesSummary(html: string, info: Pick<Fantra
   }
 }
 
-export async function fetchFantraxCategoryRulesSummary(sourceLeagueId: string, info: FantraxLeagueInfo) {
-  if (!/^[A-Za-z0-9]{5,64}$/.test(sourceLeagueId)) return null
-  const url = new URL('https://www.fantrax.com/newui/fantasy/leagueRulesSummary.go')
-  url.searchParams.set('leagueId', sourceLeagueId)
-  try {
-    const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(5000) })
-    if (!response.ok) return null
-    const html = await response.text()
-    if (html.length > 1_000_000 || !/League Rules Summary/i.test(html) || !html.includes('Lineup changes are executed')) return null
-    return parseFantraxCategoryRulesSummary(html, info)
-  } catch {
-    return null
-  }
+
+export function fantraxTradeRulesCacheKey(sourceLeagueId: string, season: number) {
+  return 'fantrax:trade-rules:v1:' + season + ':' + sourceLeagueId
+}
+
+export async function readFantraxCategoryRulesSummary(sourceLeagueId: string, season: number) {
+  const cacheKey = fantraxTradeRulesCacheKey(sourceLeagueId, season)
+  const row = await prisma.sportsDataCache.findUnique({ where: { cacheKey }, select: { data: true, expiresAt: true } }).catch(() => null)
+  if (!row || row.expiresAt <= new Date()) return null
+  return row.data as ReturnType<typeof parseFantraxCategoryRulesSummary> | null
 }

@@ -10,7 +10,7 @@
  */
 
 import 'server-only'
-import { fetchFantraxCategoryRulesSummary } from './fantraxCategoryRulesSummary'
+import { readFantraxCategoryRulesSummary } from './fantraxCategoryRulesSummary'
 import { getCachedFantraxPlayerIds } from './fantraxPlayerDirectoryCache'
 import { preserveSnapshotNames } from './preserveSnapshotNames'
 import { withFantraxDisplayNames } from './fantraxPlayerName'
@@ -66,7 +66,7 @@ export type FantraxImportOutcome =
         firstPlayoffPeriod?: number
         scoringPeriods?: FantraxLeagueInfo['scoringPeriods']
         playoffs?: FantraxLeagueInfo['playoffs']
-        categoryRulesSummary?: Awaited<ReturnType<typeof fetchFantraxCategoryRulesSummary>>
+        categoryRulesSummary?: Awaited<ReturnType<typeof readFantraxCategoryRulesSummary>>
         /** Fantrax team id → division name, when the league has two or more divisions. */
         teamDivisions?: Record<string, string>
       }
@@ -466,7 +466,7 @@ export async function importFantraxLeague(args: {
   const scoringType = String(info.data.scoringSystem?.type ?? '')
   const dailyTradeLeague = ['mlb', 'nba', 'nhl'].includes(best.sport) && /ROTI|CATEGOR|^(H2H|HEAD_TO_HEAD)_POINTS/i.test(scoringType)
   const retainPeriodCalendar = usesFantraxPeriodCalendar(best.sport) || dailyTradeLeague
-  const categoryRules = dailyTradeLeague ? await fetchFantraxCategoryRulesSummary(args.leagueId, info.data) : null
+  const categoryRules = dailyTradeLeague ? await readFantraxCategoryRulesSummary(args.leagueId, season) : null
   const derived = prior
     ? deriveFantraxMovesBetweenSnapshots({
         previousRoster: prior.roster,

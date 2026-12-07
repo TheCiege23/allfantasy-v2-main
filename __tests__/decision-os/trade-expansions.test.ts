@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ScheduleGame } from '@/lib/sports-data/riScheduleCache'
 import type { SimInput } from '@/lib/core-app/outlookSim'
-import { loadLiveTradeStarts, parseMlbProbablePitchers, parseNhlBoxscoreStarts, parseSportsDataGoalies, startsForFixture } from '@/lib/decision-os/trade/liveTradeStarts'
+import { parseMlbProbablePitchers, parseNhlBoxscoreStarts, parseSportsDataGoalies, startsForFixture } from '@/lib/decision-os/trade/liveTradeStarts'
+import { fetchTradeStarts } from '@/lib/sports-data/tradeStartsSync'
 import { loadFantasyProsRankings, matchFantasyProsRank, parseFantasyProsRankings } from '@/lib/decision-os/trade/fantasyProsMarket'
 import { simulateDailyTradeWindow } from '@/lib/decision-os/trade/dailyTradeSchedule'
 import { loadTradeChopScenario, simulateChopChange } from '@/lib/decision-os/trade/tradeChopScenario'
@@ -51,7 +52,7 @@ describe('reported starting pitchers and goalies', () => {
     const fetcher = vi.fn(async (url: string | URL) => Response.json(String(url).endsWith('/boxscore')
       ? { teams: { home: { team: { abbreviation: 'NYY' }, pitchers: [123, 456], players } } }
       : { dates: [{ games: [game] }] }))
-    const starts = await loadLiveTradeStarts('MLB', day, day, day, fetcher as typeof fetch)
+    const starts = await fetchTradeStarts('MLB', day, day, day, fetcher as typeof fetch)
     expect(starts).toMatchObject([{ name: 'Actual Pitcher', status: 'confirmed', source: 'MLB' }])
   })
 
