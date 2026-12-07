@@ -140,7 +140,7 @@ export function PublicLeagueDiscoveryPage({
             </h2>
             <p className="mt-2 text-sm" style={{ color: "var(--muted)" }}>
               {viewerTierName
-                ? `You are currently Tier ${viewerTier} - ${viewerTierName}. Fantasy leagues allow direct joins within three Career Levels. Request commissioner approval for a bigger gap.`
+                ? `You are currently Tier ${viewerTier} - ${viewerTierName}. Find a League matches you with leagues near your Career Level. A commissioner’s invite works at any level.`
                 : "Sign in to see which fantasy leagues you can join at your Career Level."}
             </p>
           </div>

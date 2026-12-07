@@ -7,7 +7,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
-import { careerJoinRefusal, evaluateCareerJoinGate } from '@/lib/league-join/careerJoinGate'
 import { validateFantasyInviteCode } from '@/lib/league-invite'
 import { prisma } from '@/lib/prisma'
 import { normalizeSurvivorFoundationSettings } from '@/lib/survivor/normalizeSurvivorSettings'
@@ -25,13 +24,6 @@ export async function GET(req: NextRequest) {
   const session = await getServerSession(authOptions)
   const userId = session?.user?.id
   const result = await validateFantasyInviteCode(code, { userId })
-  const eligiblePreview = result.valid || result.error === 'PASSWORD_REQUIRED'
-  const leagueId = eligiblePreview ? result.preview?.leagueId : null
-  const gate = userId && leagueId ? await evaluateCareerJoinGate(userId, leagueId) : null
-  const existing = leagueId && userId && gate && !gate.canJoin
-    ? await prisma.roster.findUnique({ where: { leagueId_platformUserId: { leagueId, platformUserId: userId } }, select: { id: true } })
-    : null
-  const careerBlocked = leagueId && gate && !gate.canJoin && !existing ? careerJoinRefusal(gate, leagueId) : null
   async function survivorPreview(leagueId: string) {
     const league = await prisma.league.findUnique({
       where: { id: leagueId },
@@ -76,7 +68,6 @@ export async function GET(req: NextRequest) {
       inviteCode: result.preview.inviteCode,
       survivor: await survivorPreview(result.preview.leagueId),
       zombie: await getZombieJoinPreview(result.preview.leagueId),
-      careerBlocked,
       guillotineSeats: await resolveGuillotineSeatSummary(result.preview.leagueId).catch(() => null),
       // The league and its draft, for the invite card (owner, 2026-11-30). A failed read drops the card only.
       card: await loadInviteLeagueCard(result.preview.leagueId).catch(() => null),
@@ -112,7 +103,6 @@ export async function GET(req: NextRequest) {
       inviteCode: result.preview.inviteCode,
       survivor: await survivorPreview(result.preview.leagueId),
       zombie: await getZombieJoinPreview(result.preview.leagueId),
-      careerBlocked,
       guillotineSeats: await resolveGuillotineSeatSummary(result.preview.leagueId).catch(() => null),
       // The league and its draft, for the invite card (owner, 2026-11-30). A failed read drops the card only.
       card: await loadInviteLeagueCard(result.preview.leagueId).catch(() => null),

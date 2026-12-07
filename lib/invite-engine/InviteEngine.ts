@@ -30,7 +30,7 @@ import type {
   InviteType,
 } from './types'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
-import { careerJoinRefusal, evaluateCareerJoinGate } from '@/lib/league-join/careerJoinGate'
+import { notifyCommissionerOfInviteRankGap } from '@/lib/league-join/notifyCommissionerOfJoin'
 
 const MAX_ACTIVE_PER_USER_PER_DAY = 100
 const TOKEN_MAX_ATTEMPTS = 5
@@ -199,7 +199,7 @@ export async function createFantasyLeagueRoster(
   userId: string,
   options?: { skipRiskCheck?: boolean; inviteLinkId?: string | null }
 ) {
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM leagues WHERE id = ${leagueId} FOR UPDATE`
     const existing = await tx.roster.findUnique({
       where: { leagueId_platformUserId: { leagueId, platformUserId: userId } },
@@ -209,18 +209,21 @@ export async function createFantasyLeagueRoster(
       return { ok: true as const, leagueId, alreadyMember: true as const, pendingReview: false as const }
     }
 
-    if (options?.inviteLinkId) {
-      const inviteLeague = await tx.league.findUnique({ where: { id: leagueId }, select: { disableInviteLinks: true, settings: true } })
-      if (!inviteLeague || !fantasyInviteLinksEnabled(inviteLeague)) {
-        return { ok: false as const, error: 'Invite link is disabled' }
-      }
-    }
-
-    const careerGate = await evaluateCareerJoinGate(userId, leagueId, undefined, tx)
-    if (!careerGate) return { ok: false as const, error: 'League not found' }
-    if (!careerGate.canJoin) {
-      const refusal = careerJoinRefusal(careerGate, leagueId)
-      return { ok: false as const, error: refusal.error, divisionGate: refusal }
+    const league = await tx.league.findUnique({
+      where: { id: leagueId },
+      select: {
+        id: true,
+        name: true,
+        platform: true,
+        leagueSize: true,
+        leagueVariant: true,
+        disableInviteLinks: true,
+        settings: true,
+      },
+    })
+    if (!league) return { ok: false as const, error: 'League not found' }
+    if (options?.inviteLinkId && !fantasyInviteLinksEnabled(league)) {
+      return { ok: false as const, error: 'Invite link is disabled' }
     }
 
     // Duplicate-manager risk check — before any roster is created, so a high-risk
@@ -254,17 +257,7 @@ export async function createFantasyLeagueRoster(
       }
     }
 
-    const [league, rosterCount, draftSession, profile] = await Promise.all([
-      tx.league.findUnique({
-        where: { id: leagueId },
-        select: {
-          id: true,
-          name: true,
-          platform: true,
-          leagueSize: true,
-          leagueVariant: true,
-        },
-      }),
+    const [rosterCount, draftSession, profile] = await Promise.all([
       // Seats held by people, not rosters that exist (a native league has one per seat).
       countSeatsHeldByPeople(tx as Prisma.TransactionClient, leagueId),
       tx.draftSession.findFirst({
@@ -277,10 +270,6 @@ export async function createFantasyLeagueRoster(
         select: { displayName: true, sleeperUsername: true },
       }),
     ])
-
-    if (!league) {
-      return { ok: false as const, error: 'League not found' }
-    }
 
     if (league.leagueSize != null && rosterCount >= league.leagueSize) {
       return { ok: false as const, error: 'League is full' }
@@ -375,6 +364,10 @@ export async function createFantasyLeagueRoster(
 
     return { ok: true as const, leagueId, alreadyMember: false as const, pendingReview: false as const }
   })
+  if (result.ok && !result.alreadyMember && !result.pendingReview) {
+    notifyCommissionerOfInviteRankGap(leagueId, userId)
+  }
+  return result
 }
 
 /** Exported entry point for DuplicateManagerFlagService — completes a join that was previously held for review, bypassing the risk check (already resolved by the commissioner action that calls this). */
@@ -1008,7 +1001,7 @@ export async function acceptInvite(
       destinationHref?: string | null
       pendingReview?: boolean
     }
-  | { ok: false; error: string; divisionGate?: ReturnType<typeof careerJoinRefusal> }
+  | { ok: false; error: string }
 > {
   const token = normalizeToken(code)
   if (!token) return { ok: false, error: 'Invalid code' }
@@ -1266,7 +1259,8 @@ export async function acceptInvite(
       targetId: fantasyValidation.preview.leagueId,
       inviteType: 'league',
       alreadyMember: result.alreadyMember,
-      destinationHref: buildInviteDestinationHref('league', fantasyValidation.preview.leagueId),
+      pendingReview: result.pendingReview,
+      destinationHref: result.pendingReview ? null : buildInviteDestinationHref('league', fantasyValidation.preview.leagueId),
     }
   }
   if (fantasyValidation.error === 'ALREADY_MEMBER' && fantasyValidation.preview?.leagueId) {

@@ -18,7 +18,6 @@ import { getServerSession } from 'next-auth'
 import { getServedOrigin } from '@/lib/http/served-origin'
 import { authOptions } from '@/lib/auth'
 import { validateFantasyInviteCode } from '@/lib/league-invite'
-import { careerJoinRefusal, evaluateCareerJoinGate } from '@/lib/league-join/careerJoinGate'
 import { requestClassException } from '@/lib/league-join/classRequests'
 import { canAccessReservedSurvivorLeague, SURVIVOR_RESERVED_RELEASE_MESSAGE } from '@/lib/survivor/reservedRelease'
 import { prisma } from '@/lib/prisma'
@@ -145,9 +144,8 @@ export async function POST(req: NextRequest) {
    * A private league's commissioner approved this manager's Find a League request
    * (`app/api/find-league/leagues/[leagueId]/request`). The approval is the invitation: no code,
    * no password and no invite link is needed, and a link the commissioner later switches off does
-   * not withdraw it. Everything after this — paid-state rule, division gate (an invited path, since
-   * the league is private), capacity, the post-draft lock, duplicate accounts — runs exactly as for
-   * a code.
+   * not withdraw it. The same paid-state rule, capacity, post-draft lock and duplicate-account
+   * checks apply as for an invite code.
    */
   let result: { leagueId: string }
   if (body.action === 'join_approved_request') {
@@ -229,12 +227,6 @@ export async function POST(req: NextRequest) {
     })
     if (existing) {
       return { success: true as const, leagueId: result.leagueId, alreadyMember: true as const }
-    }
-
-    const careerGate = await evaluateCareerJoinGate(userId, result.leagueId, undefined, tx)
-    if (!careerGate) return { success: false as const, status: 404, error: 'League not found' }
-    if (!careerGate.canJoin) {
-      return { success: false as const, status: 403, ...careerJoinRefusal(careerGate, result.leagueId) }
     }
 
     // DUPLICATE-ACCOUNT GATE. The `leagueId_platformUserId` lookup above only catches this
@@ -572,7 +564,6 @@ export async function POST(req: NextRequest) {
   })
 
   if (!joinResult.success) {
-    if ('canRequest' in joinResult) return NextResponse.json(joinResult, { status: 403 })
     // An explicit code from the branch wins: the duplicate-account refusal needs its own
     // code so the client can offer "sign in with your other account" instead of rendering
     // a generic failure. Status-derived codes stay as the fallback for the older branches.
@@ -589,7 +580,7 @@ export async function POST(req: NextRequest) {
   if (!joinResult.alreadyMember) {
     rewardReferredJoin(userId)
     // After the commit, and never awaited by the response: the join stands whatever the alert does.
-    void notifyCommissionerOfJoin({ leagueId: joinResult.leagueId, joinerUserId: userId }).catch((err) => {
+    void notifyCommissionerOfJoin({ leagueId: joinResult.leagueId, joinerUserId: userId, inviteAlert: 'all-joins' }).catch((err) => {
       console.warn('[league-join] commissioner join alert failed', { leagueId: joinResult.leagueId, error: err instanceof Error ? err.message : String(err) })
     })
     void notifyInviterOfJoin({ leagueId: joinResult.leagueId, joinerUserId: userId }).catch((err) => {
