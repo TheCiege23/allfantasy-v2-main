@@ -1,5 +1,7 @@
 import type { LeagueSport } from '@prisma/client'
 import { regularSeasonWeeksFor } from '@/lib/sportConfig/dailySportSeasonShape'
+import { playoffBracketWeeks } from '@/lib/playoff-runtime/playoffFit'
+import { resolveDefaultPlayoffConfig } from '@/lib/sport-defaults/DefaultPlayoffConfigResolver'
 import { bestBallSportSupportsDaily } from '@/lib/bestball/scoringPeriod'
 import { bestBallDisplaySlots } from '@/lib/bestball/productionLineup'
 
@@ -165,6 +167,18 @@ export const BEST_BALL_FULL_SEASON_WEEKS: Record<BestBallSport, number> = {
 export function bestBallFullSeasonWeeks(sport: LeagueSport | string): number {
   const normalized = String(sport ?? 'NFL').trim().toUpperCase() as BestBallSport
   return BEST_BALL_FULL_SEASON_WEEKS[normalized] ?? BEST_BALL_FULL_SEASON_WEEKS.NFL
+}
+
+export function bestBallBracketWeeks(sport: string, teams: number): number {
+  return playoffBracketWeeks({
+    teams,
+    weeksPerRound: 1,
+    championshipLength: resolveDefaultPlayoffConfig(sport as BestBallSport, 'best_ball').championship_length,
+  })
+}
+
+export function bestBallMaxRegularWeeks(sport: string, teams: number): number {
+  return bestBallFullSeasonWeeks(sport) - bestBallBracketWeeks(sport, teams)
 }
 
 const BEST_BALL_SPORT_PROFILES: Record<BestBallSport, Omit<BestBallSportProfile, 'lineupSlots'>> = {
@@ -498,6 +512,15 @@ export function normalizeBestBallSettings(input: {
       : matchupFormat === 'cumulative'
         ? 'advancement'
         : legacyPlayoffFallback.playoffFormat
+  const playoffTeams = contestStructure === 'tournament' || newSeasonTotalNoPlayoffs
+    ? 0
+    : asInt(nested.playoffTeams, Math.min(legacyPlayoffFallback.playoffTeams, input.teamCount ?? legacyPlayoffFallback.playoffTeams), 0, 16)
+  const newStandardCalendar = input.newLeague && contestStructure !== 'tournament'
+  const defaultRegularWeeks = newStandardCalendar
+    ? playoffFormat !== 'none' && playoffTeams > 0
+      ? Math.min(legacyPlayoffFallback.regularSeasonLength, bestBallMaxRegularWeeks(defaults.sport, playoffTeams))
+      : bestBallFullSeasonWeeks(defaults.sport)
+    : legacyPlayoffFallback.regularSeasonLength
 
   return {
     ...defaults,
@@ -511,14 +534,11 @@ export function normalizeBestBallSettings(input: {
     rosterTemplateId: asString(nested.rosterTemplateId, defaults.rosterTemplateId),
     regularSeasonLength: asInt(
       nested.regularSeasonLength,
-      newSeasonTotalNoPlayoffs ? bestBallFullSeasonWeeks(defaults.sport) : legacyPlayoffFallback.regularSeasonLength,
+      defaultRegularWeeks,
       1,
       60,
     ),
-    playoffTeams:
-      contestStructure === 'tournament' || newSeasonTotalNoPlayoffs
-        ? 0
-        : asInt(nested.playoffTeams, Math.min(legacyPlayoffFallback.playoffTeams, input.teamCount ?? legacyPlayoffFallback.playoffTeams), 0, 16),
+    playoffTeams,
     scoringPeriod,
     // A tournament is weekly-only; creation validation refuses the combination, so the marker stays off.
     dailyBestBall: scoringPeriod === 'daily' && contestStructure !== 'tournament',

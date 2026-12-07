@@ -29,6 +29,8 @@ import { readSurvivorLateSeasonSettings } from '@/lib/survivor/lateSeasonSetting
 import { resolveLeagueCreationSeason } from '@/lib/season-week/leagueCreationSeason'
 import { toUtc } from '@/lib/timezone'
 import { parseSurvivorDuesUsd } from '@/lib/survivor/survivorCreationAvailability'
+import { bestBallMaxRegularWeeks } from '@/lib/bestball/rules'
+import { bestBallCompetitionOf, bestBallHasPlayoffs } from '@/lib/create-league-v2/bestBallWizard'
 import { checkNewBestBallLeaguePool, type BestBallPoolCheck } from '@/lib/bestball/poolCapacity'
 import { checkNewLeaguePlayerSupply, type PlayerSupplyCheck } from '@/lib/league-creation/playerSupply'
 import { sportOffersTePremium } from '@/lib/nfl-scoring/nflScoringSeedForCreate'
@@ -383,6 +385,13 @@ export function analyzeCreateLeagueCompletion(state: CreateLeagueV2State): Creat
         code: 'best_ball_season',
         message: 'Regular season length must be between 1 and 60 weeks.',
       })
+    }
+    if (bestBallCompetitionOf(bb) !== 'tournament') {
+      const playoffTeams = bestBallHasPlayoffs(bb) ? bb.playoffTeams : 0
+      const maxWeeks = bestBallMaxRegularWeeks(state.sport, playoffTeams)
+      if ((state.sport !== 'NCAAF' || playoffTeams < 2) && bb.regularSeasonLength > maxWeeks) {
+        issues.push({ code: 'best_ball_calendar', message: "The regular season and playoffs must fit in the sport's season." })
+      }
     }
     if (bb.playoffTeams < 0 || bb.playoffTeams > state.teamCount) {
       issues.push({

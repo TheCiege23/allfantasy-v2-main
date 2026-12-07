@@ -16,7 +16,7 @@
  */
 import type { CreateLeagueV2State, BestBallSetupState } from '@/lib/create-league-v2/state'
 import { ncaafPlayoffWindow } from '@/lib/league-defaults/ncaafPlayoffWindow'
-import { BEST_BALL_FULL_SEASON_WEEKS, getBestBallSportProfile } from '@/lib/bestball/rules'
+import { BEST_BALL_FULL_SEASON_WEEKS, bestBallBracketWeeks, bestBallMaxRegularWeeks, getBestBallSportProfile } from '@/lib/bestball/rules'
 
 export type BestBallCompetition = 'season_total' | 'h2h' | 'tournament'
 type BestBallScoringPeriodChoice = 'weekly' | 'daily'
@@ -28,7 +28,11 @@ type BestBallScoringPeriodChoice = 'weekly' | 'daily'
  */
 function sportBracketDefaults(sport: CreateLeagueV2State['sport'], teamCount: number) {
   const profile = getBestBallSportProfile(sport)
-  return { playoffTeams: Math.min(profile.defaultPlayoffTeams, Math.max(0, teamCount)), regularSeasonLength: profile.defaultRegularSeasonLength }
+  const playoffTeams = Math.min(profile.defaultPlayoffTeams, Math.max(0, teamCount))
+  return {
+    playoffTeams,
+    regularSeasonLength: Math.min(profile.defaultRegularSeasonLength, bestBallMaxRegularWeeks(sport, playoffTeams)),
+  }
 }
 
 const DAILY_SPORTS = new Set<string>(['NBA', 'NHL', 'MLB'])
@@ -145,13 +149,14 @@ export function withBestBallPlayoffTeams(
     return { ...bb, playoffTeams: 0, playoffFormat: 'none', regularSeasonLength: BEST_BALL_FULL_SEASON_WEEKS[ctx.sport] }
   }
   const cumulative = bb.matchupFormat === 'cumulative' || bb.cumulativeScoring
+  const regularSeasonLength = bestBallHasPlayoffs(bb)
+    ? bb.regularSeasonLength
+    : getBestBallSportProfile(ctx.sport).defaultRegularSeasonLength
   return {
     ...bb,
     playoffTeams,
     playoffFormat: cumulative ? 'advancement' : 'bracket',
-    // Coming back from no playoffs: the sport's regular season, so the bracket has weeks to be played in. The
-    // profile's, not `ctx.defaults`': a season-total sport's default block is the whole season, with no room left.
-    regularSeasonLength: bestBallHasPlayoffs(bb) ? bb.regularSeasonLength : getBestBallSportProfile(ctx.sport).defaultRegularSeasonLength,
+    regularSeasonLength: Math.min(regularSeasonLength, bestBallMaxRegularWeeks(ctx.sport, playoffTeams)),
   }
 }
 
@@ -194,8 +199,8 @@ function bestBallSeasonShape(bb: BestBallSetupState, sport: CreateLeagueV2State[
     const window = ncaafPlayoffWindow(teams)
     if (window) return { regularSeasonEnd: window.regularSeasonEndWeek, playoffStart: window.playoffStartWeek, lastWeek: window.championshipWeek, roundEnds: [] as number[] }
   }
-  const rounds = Math.max(1, Math.ceil(Math.log2(Math.max(2, teams))))
-  return { regularSeasonEnd: bb.regularSeasonLength, playoffStart: bb.regularSeasonLength + 1, lastWeek: bb.regularSeasonLength + rounds, roundEnds: [] as number[] }
+  const playoffWeeks = bestBallBracketWeeks(sport, teams)
+  return { regularSeasonEnd: bb.regularSeasonLength, playoffStart: bb.regularSeasonLength + 1, lastWeek: bb.regularSeasonLength + playoffWeeks, roundEnds: [] as number[] }
 }
 
 /** The plain-language rules the review step shows. */
