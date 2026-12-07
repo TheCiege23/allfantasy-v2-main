@@ -261,7 +261,8 @@ function DraftBoardCellInner({
   const headshotSrc =
     pick.playerImageUrl?.trim() ||
     (normalized ? getPlayerImage(normalized, sportNorm) : null)
-  const teamLogoSrc = liveLogoOrNull(pick.teamLogoUrl) ?? liveLogoOrNull(normalized?.teamLogoUrl)
+  const teamLogoSrc = liveLogoOrNull(pick.teamLogoUrl)
+    ?? (pick.team?.trim() ? liveLogoOrNull(normalized?.teamLogoUrl) : null)
 
   // Sleeper-style: a flat slate tile when empty, a solid position-coloured tile once filled.
   // Trade colouring still wins when the commissioner turned it on.
