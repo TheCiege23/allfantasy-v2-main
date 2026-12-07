@@ -21,6 +21,7 @@ const yahooKeys: Record<string, Record<string, string>> = {
     ppp: 'ppp', powerplaypoints: 'ppp', shp: 'shp', shorthandedpoints: 'shp', sog: 'sog', shotsongoal: 'sog',
     hit: 'hits', hits: 'hits', blk: 'blks', blocks: 'blks', blockedshots: 'blks', w: 'g_win', wins: 'g_win',
     ga: 'g_ga', goalsagainst: 'g_ga', sv: 'g_sv', saves: 'g_sv', sho: 'g_so', so: 'g_so', shutouts: 'g_so',
+    gwg: 'gwg', gamewinninggoals: 'gwg',
   },
   MLB: {
     '1b': 'single', singles: 'single', '2b': 'double', doubles: 'double', '3b': 'triple', triples: 'triple',
@@ -57,20 +58,50 @@ const fantraxCanonical: Record<string, string> = {
   goals: 'g', assists: 'a', shots_on_goal: 'sog', power_play_points: 'ppp', short_handed_goals: 'shg',
   blocked_shots: 'blks', penalty_minutes: 'pim', goalie_wins: 'g_win', saves: 'g_sv', goals_against: 'g_ga', shutouts: 'g_so',
 }
-const unsupportedFantrax = new Set(['goalie_goals', 'goalie_assists', 'goalie_penalty_minutes'])
-const espnNhlStatLabels: Record<number, string> = { 22: 'Game-winning goals', 33: 'Defensemen points' }
+const espnNhlStats: Record<number, { key: string; label: string }> = {
+  22: { key: 'gwg', label: 'Game-winning goals' },
+  33: { key: 'defense_points', label: 'Defensemen points' },
+}
+
+export type NhlTimeOnIceTier = { interval: number; end: number; points: number }
+
+function readFantraxNhlTimeOnIceTier(scoringSystem: Record<string, unknown>) {
+  if (!Array.isArray(scoringSystem.scoringCategorySettings)) return null
+  const groups = scoringSystem.scoringCategorySettings.map(node)
+  const configs = groups.flatMap((group) => items(group.configs).map((config) => ({ group, config: node(config) })))
+    .filter(({ config }) => node(config.scoringCategory).code === 'INDIVIDUAL_TIME_ON_ICE_SKATERS_PER_GAME')
+  if (configs.length !== 1) return null
+  const { group, config } = configs[0]!
+  const position = node(config.position)
+  if (node(group.group).code !== 'HOCKEY_SKATING' || position.code !== 'DEFAULT' || config.rangeType !== 'PER_GAME' ||
+    config.cumulative !== true || config.points !== 0 || !Array.isArray(config.ranges) || config.ranges.length !== 1) return null
+  const rate = node(config.ranges[0])
+  const { start, end } = node(rate.range)
+  const { interval, points } = rate
+  if (start !== 0 || typeof end !== 'number' || !Number.isFinite(end) || end > 65 || typeof interval !== 'number' ||
+    !Number.isFinite(interval) || interval < 1 || interval > end || typeof points !== 'number' || !Number.isFinite(points)) return null
+  const tier = { interval, end, points }
+  return { tier, scoringSystem: { ...scoringSystem, scoringCategorySettings: groups.map((item) =>
+    item === group ? { ...item, configs: items(item.configs).filter((entry) => entry !== config) } : item) } }
+}
 
 type Rule = { key: string | undefined; points: unknown; label: string }
-export function readImportedPointsWeights(league: { sport: string; platform: string; settings: unknown }) {
+type ImportedPointsWeights =
+  | { missing: string[]; weights?: never; nhlTimeOnIceTier?: never }
+  | { weights: Record<string, number>; missing?: never; nhlTimeOnIceTier?: NhlTimeOnIceTier }
+
+export function readImportedPointsWeights(league: { sport: string; platform: string; settings: unknown }): ImportedPointsWeights {
   const { sport, platform } = league
   const settings = categoryRecord(league.settings)
   const rows: Rule[] = []
+  let nhlTimeOnIceTier: NhlTimeOnIceTier | undefined
   const missing = new Set<string>()
   if (platform === 'espn') {
     const scoring = categoryRecord(categoryRecord(settings.espn_settings).scoringSettings)
     for (const raw of items(scoring.scoringItems).map(node)) {
-      const key = espnDailyPointKey(sport, Number(raw.statId))
-      const label = String(raw.name ?? key ?? (sport === 'NHL' ? espnNhlStatLabels[Number(raw.statId)] : undefined) ?? ('stat ' + raw.statId))
+      const nhl = sport === 'NHL' ? espnNhlStats[Number(raw.statId)] : undefined
+      const key = nhl?.key ?? espnDailyPointKey(sport, Number(raw.statId))
+      const label = String(raw.name ?? nhl?.label ?? key ?? ('stat ' + raw.statId))
       if (Object.values(categoryRecord(raw.pointsOverrides)).some((value) => value !== raw.points)) missing.add(label + ' by lineup slot')
       rows.push({ key, points: raw.points, label })
     }
@@ -87,10 +118,14 @@ export function readImportedPointsWeights(league: { sport: string; platform: str
     }
   } else if (platform === 'fantrax') {
     const source = categoryRecord(settings.fantrax_settings)
-    const scoring = fantraxScoringRules({ scoringSystem: categoryRecord(source.scoringSystem) })
+    const scoringSystem = categoryRecord(source.scoringSystem)
+    const supportedTier = sport === 'NHL' ? readFantraxNhlTimeOnIceTier(scoringSystem) : null
+    const scoring = fantraxScoringRules({ scoringSystem: supportedTier?.scoringSystem ?? scoringSystem })
+    nhlTimeOnIceTier = supportedTier?.tier
+    if (nhlTimeOnIceTier) rows.push({ key: 'skater_toi_intervals', points: nhlTimeOnIceTier.points, label: 'Skater time-on-ice bonus' })
     for (const gap of scoring.gaps) missing.add(gap)
     for (const { stat_key, points_value } of scoring.rules) {
-      rows.push({ key: unsupportedFantrax.has(stat_key) ? undefined : fantraxCanonical[stat_key] ?? stat_key,
+      rows.push({ key: fantraxCanonical[stat_key] ?? stat_key,
         points: points_value, label: stat_key })
     }
   }
@@ -102,7 +137,7 @@ export function readImportedPointsWeights(league: { sport: string; platform: str
     else if (key in weights && weights[key] !== weight) missing.add(label + ' has conflicting weights')
     else weights[key] = weight
   }
-  return missing.size || !Object.keys(weights).length ? { missing: [...missing] } : { weights }
+  return missing.size || !Object.keys(weights).length ? { missing: [...missing] } : { weights, ...(nhlTimeOnIceTier ? { nhlTimeOnIceTier } : {}) }
 }
 
 export function scoreImportedPoints(weights: Record<string, number>, stats: Record<string, number>) {

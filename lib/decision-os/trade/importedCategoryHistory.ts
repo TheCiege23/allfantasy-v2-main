@@ -2,7 +2,7 @@ import 'server-only'
 
 import { prisma } from '@/lib/prisma'
 import { importedCategoryCacheKey, parseImportedCategoryPairs, yahooRosterId } from '@/lib/import-os/collector/importedCategorySnapshots'
-import { categoryRecord, importedCategoryComponents, importedCategoryDisplayTotals, importedEspnCategoryTie, importedEspnCategoryMinimum, importedYahooCategoryMinimum, importedFantraxRegularTies, readImportedCategoryRules } from './importedCategoryRules'
+import { categoryRecord, importedCategoryComponents, importedCategoryDisplayTotals, importedEspnCategoryTie, importedCategoryMinimum, importedFantraxRegularTies, readImportedCategoryRules } from './importedCategoryRules'
 import { providerTradeNames } from './importedPlayoffRules'
 import { tradeSeasonMatchup, type SeasonScoring, type SettledSeasonGame } from './nativeTradeSeasonSim'
 
@@ -41,13 +41,12 @@ export async function loadImportedCategoryHistory(league: League, settled: Settl
     gaps: [`The ${provider} category rules are missing or unsupported${config.missing?.length ? ' (' + config.missing.join(', ') + ')' : ''}.`],
   }
   const rules = config.value
-  const yahooMinimum = importedYahooCategoryMinimum(league, rules)
-  const espnMinimum = importedEspnCategoryMinimum(league, rules)
-  const minimum = yahooMinimum ?? espnMinimum ?? undefined
+  const declaredMinimum = importedCategoryMinimum(league, rules)
+  const minimum = declaredMinimum ?? undefined
   const regularTie = importedEspnCategoryTie(league, rules)
   const regularCategoryTies = importedFantraxRegularTies(league, rules)
   if (regularTie === false || regularCategoryTies === null) return { gaps: [`The ${provider} regular-season category matchup tiebreaker is missing or unsupported.`] }
-  if (yahooMinimum === null) return { gaps: [`The ${provider} scoring rules are missing the league’s ${league.sport === 'MLB' ? 'minimum innings pitched' : 'minimum goalie appearances'}.`] }
+  if (league.platform === 'yahoo' && declaredMinimum === null) return { gaps: [`The ${provider} scoring rules are missing the league’s ${league.sport === 'MLB' ? 'minimum innings pitched' : 'minimum goalie appearances'}.`] }
   const periods = [...new Set(settled.map(({ week }) => week))]
   if (periods.length < 3) return { gaps: [`At least three settled ${provider} category scoring periods are needed.`] }
   const rows = await prisma.sportsDataCache.findMany({ where: { cacheKey: { in: periods.map((week) =>
@@ -96,10 +95,10 @@ export async function loadImportedCategoryHistory(league: League, settled: Settl
   if (missingWeeks.size) return { gaps: [`Complete ${provider} category snapshots are missing for scoring periods ${[...missingWeeks].sort((a, b) => a - b).join(', ')}.`] }
   const recordMode = rules.mode as 'each' | 'most'
   const scoring = { categories: rules.categories, recordMode, imported: true, minimum, regularTie, regularCategoryTies }
-  if (espnMinimum !== null && !missingInputs.size && categoryRecordsMatch(teams, componentGames, scoring)) {
+  if (declaredMinimum !== null && !missingInputs.size && categoryRecordsMatch(teams, componentGames, scoring)) {
     return { history: componentGames, scoring, displayOnly: false, gaps: [] }
   }
-  if (minimum && yahooMinimum) return { gaps: [missingInputs.size
+  if (minimum && league.platform === 'yahoo') return { gaps: [missingInputs.size
     ? `The ${provider} category history needs ${[...missingInputs].join(', ')} to apply the league’s appearance minimum.`
     : `The ${provider} category history does not reconcile after applying the league’s appearance minimum.`] }
   const displayed = { categories: rules.categories.map((category) => ({ ...category,

@@ -57,7 +57,7 @@ export async function loadImportedTradeForecast(args: {
   league: ImportedTradeLeague
   userId: string
   teams: Team[]
-  project: (week: number, scoring?: SeasonScoring) => Promise<{ deltas: ReadonlyMap<string, SeasonSample> } | { gap: string }>
+  project: (week: number, scoring?: SeasonScoring) => Promise<{ deltas: ReadonlyMap<string, SeasonSample>; coverageLimited?: boolean } | { gap: string }>
 }) {
   const { league, teams, project } = args
   const name = providerTradeNames[league.platform] ?? 'The host'
@@ -206,6 +206,7 @@ export async function loadImportedTradeForecast(args: {
   if (!titleRoundsAvailable) gaps.push('Multi-period title odds need the underlying category totals for every round.')
   let shift: TradeSeasonShift | null = null
   let projectionGap = ''
+  let coverageLimited = false
   const additional = new Map<number, ReadonlyMap<string, SeasonSample>>()
   const unplayed = candidates.filter((week) => !matchups.unsettledWithScores.has(week))
   for (const week of category?.displayOnly ? [] : unplayed.slice(0, 3)) {
@@ -215,11 +216,13 @@ export async function loadImportedTradeForecast(args: {
       continue
     }
     if (projected.deltas.size === 2 && [...projected.deltas].every(([id, points]) => ids.includes(id) && (typeof points === 'number' ? !scoring && Number.isFinite(points) : Boolean(scoring) && Object.values(points).every(Number.isFinite)))) {
+      coverageLimited ||= projected.coverageLimited === true
       if (!shift) shift = { week, byRoster: projected.deltas, additional }
       else additional.set(week, projected.deltas)
       if (!categoryMode && !['MLB', 'NHL', 'NBA'].includes(league.sport)) break
     }
   }
+  if (coverageLimited) gaps.push('Trade-adjusted odds use eligible players with current projections. Unprojected players are excluded from the lineup estimates.')
   if (!shift && !category?.displayOnly && candidates.length) gaps.push(projectionGap || `A complete unplayed ${name} scoring period could not be projected for both trade teams.`)
   const odds = simulateNativeTradeSeason({ state, history: settledGames, schedule: matchups.schedule, samples,
     scoring, rounds, shift, medianGame: median, partialTitle: locked?.partial, titleHeadToHead: config.titleTie === 'regular_season_head_to_head' })
