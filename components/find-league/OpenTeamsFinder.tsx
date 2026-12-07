@@ -9,6 +9,7 @@ import { SUPPORTED_SPORTS } from '@/lib/sport-scope'
 import { openTeamMessages } from '@/lib/orphan-marketplace/openTeamMessages'
 import { OPEN_TEAM_FORMATS, openTeamHref, type OpenTeamSummary, type PublicOpenTeam } from '@/lib/orphan-marketplace/publicOpenTeam'
 import { CommishReputationBadge } from '@/components/commish-reputation/CommishReputationBadge'
+import { AndroidInviteAppPrompt } from '@/components/league-join/AndroidInviteAppPrompt'
 import './open-team-flow.css'
 
 const button = 'inline-flex min-h-11 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--panel)] px-4 py-2 font-semibold'
@@ -213,6 +214,7 @@ export function OpenTeamDetails({ team, viewer, requestStatus }: {
             </>
           )}
         </header>
+        {viewer === 'guest' ? <AndroidInviteAppPrompt openTeam /> : null}
       </div>
 
       <div className="open-team-facts min-w-0 space-y-3">

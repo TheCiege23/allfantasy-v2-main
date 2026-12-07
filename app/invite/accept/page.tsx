@@ -6,6 +6,8 @@ import { useSearchParams } from 'next/navigation'
 import { useSession } from 'next-auth/react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { InvitePreviewCard } from '@/components/invite'
+import { AndroidInviteAppPrompt } from '@/components/league-join/AndroidInviteAppPrompt'
+import { IosInviteAppPrompt } from '@/components/league-join/IosInviteAppPrompt'
 import { loginUrlWithIntent, signupUrlWithIntent } from '@/lib/auth/auth-intent-resolver'
 import type { InvitePreviewDto, InvitePreviewStatus } from '@/lib/invite-engine/types'
 import { canonicalizeProductRoute } from '@/lib/routing/canonicalizeProductRoute'
@@ -239,6 +241,12 @@ export default function AcceptInvitePage() {
               {es ? 'Crea una cuenta' : 'Create an account'}
             </Link>
           </div>
+        ) : null}
+        {isLeague && showAccept ? (
+          <>
+            <AndroidInviteAppPrompt />
+            <IosInviteAppPrompt />
+          </>
         ) : null}
         <div className="mt-2 text-center">{goHome}</div>
       </div>

@@ -47,10 +47,10 @@ export const metadata: Metadata = {
   openGraph: { title: TITLE, description: DESCRIPTION, url: '/clubhouse' },
 }
 
-function Stat({ value, label }: { value: number; label: string }) {
+function Stat({ value, label, es }: { value: number; label: string; es: boolean }) {
   return (
     <div className="ch-stat">
-      <div className="ch-stat-num">{value.toLocaleString('en-US')}</div>
+      <div className="ch-stat-num">{value.toLocaleString(es ? 'es' : 'en-US')}</div>
       <div className="ch-stat-label">{label}</div>
     </div>
   )
@@ -70,7 +70,10 @@ export default async function ClubhousePage() {
   const statBySlug = new Map(stats.map((s) => [s.slug, s]))
   const now = Date.now()
   const signedIn = Boolean(viewer.userId)
-  const newPostHref = signedIn ? '/clubhouse/new' : loginHref('/clubhouse/new')
+  const firstPost = signedIn && !posted
+  const newPostHref = firstPost ? '/clubhouse/new?channel=introductions' : signedIn ? '/clubhouse/new' : loginHref('/clubhouse/new')
+  const postLabel = firstPost ? (es ? 'Preséntate' : 'Introduce yourself')
+    : signedIn ? (es ? 'Publicar' : 'Start a post') : (es ? 'Inicia sesión para publicar' : 'Sign in to post')
   const pitchHref = signedIn ? NEW_IDEA_HREF : loginHref(NEW_IDEA_HREF)
   // The pinned weekly prompt gets its own card in the rail, so it is not repeated above the feed.
   const pinned = feed.pinned.filter((p) => p.id !== overview.weeklyPrompt?.id)
@@ -84,7 +87,7 @@ export default async function ClubhousePage() {
         </p>
         <div className="mt-6 flex flex-wrap gap-2">
           <PrimaryButtonLink href={newPostHref}>
-            {signedIn ? (es ? 'Publicar' : 'Start a post') : (es ? 'Inicia sesión para publicar' : 'Sign in to post')}
+            {postLabel}
           </PrimaryButtonLink>
           {gameDay.live > 0 && <GhostButtonLink href="/clubhouse/game-day">{es ? 'Partidos en vivo' : 'Game Day is live'}</GhostButtonLink>}
         </div>
@@ -92,30 +95,17 @@ export default async function ClubhousePage() {
           <summary className="min-h-11 cursor-pointer py-3 text-sm font-bold">
             {es ? 'Ver actividad de la comunidad' : 'See community activity'}
           </summary>
-        <div className="ch-stats">
-          <Stat value={overview.stats.activeMembers} label="members active this month" />
-          <Stat value={overview.stats.postsThisWeek} label="new threads this week" />
-          <Stat value={overview.stats.ideas} label="league ideas pitched" />
-          <Stat value={overview.stats.shippedIdeas} label="ideas shipped" />
-        </div>
+          <div className="ch-stats">
+            <Stat es={es} value={overview.stats.activeMembers} label={es ? 'miembros activos este mes' : 'members active this month'} />
+            <Stat es={es} value={overview.stats.postsThisWeek} label={es ? 'conversaciones nuevas esta semana' : 'new threads this week'} />
+            <Stat es={es} value={overview.stats.ideas} label={es ? 'ideas para ligas propuestas' : 'league ideas pitched'} />
+            <Stat es={es} value={overview.stats.shippedIdeas} label={es ? 'ideas publicadas' : 'ideas shipped'} />
+          </div>
         </details>
       </section>
 
       <div className="ch-cols">
         <main className="min-w-0">
-          {signedIn && !posted && (
-            <Link href="/clubhouse/new?channel=introductions" className="ch-nudge mb-6">
-              <span className="text-3xl" aria-hidden>
-                👋
-              </span>
-              <span className="text-sm" style={{ color: 'var(--text)' }}>
-                <strong className="font-extrabold">New here? Introduce yourself.</strong>{' '}
-                <span style={{ color: 'var(--muted)' }}>
-                  Tell everyone what you play and your league&apos;s weirdest rule. We&apos;ll start you off with a few prompts.
-                </span>
-              </span>
-            </Link>
-          )}
           <details className="mb-6">
             <summary className="min-h-11 cursor-pointer py-3 text-sm font-bold">
               {es ? 'Explorar canales' : 'Browse channels'}
@@ -178,9 +168,8 @@ export default async function ClubhousePage() {
             {feed.posts.length === 0 ? (
               <EmptyState
                 icon="💬"
-                title="It's quiet in here, for now"
-                body="Start the first conversation: introduce yourself, pitch a league idea, or ask the founder anything."
-                action={<PrimaryButtonLink href={newPostHref}>Start a post</PrimaryButtonLink>}
+                title={es ? 'Todavía no hay conversaciones' : 'No conversations yet'}
+                body={es ? 'Presenta una idea para tu liga o haz una pregunta a la comunidad.' : 'Share a league idea or ask the community a question.'}
               />
             ) : (
               <div className="ch-stack">

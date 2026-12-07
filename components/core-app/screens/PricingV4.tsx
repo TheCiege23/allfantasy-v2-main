@@ -382,6 +382,27 @@ const FAQS: { q: string; a: string; appleA?: string }[] = [
   },
 ]
 
+function PlanBenefits({ benefits, moreLabel }: { benefits: readonly string[]; moreLabel: string }) {
+  const topBenefits = benefits.slice(0, 3)
+  const otherBenefits = benefits.slice(3)
+  const renderList = (items: readonly string[]) => (
+    <ul className="af-pr-features">
+      {items.map(item => <li key={item}><span className="af-pr-tick" aria-hidden>✓</span>{item}</li>)}
+    </ul>
+  )
+  return (
+    <>
+      {renderList(topBenefits)}
+      {otherBenefits.length ? (
+        <details>
+          <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">{moreLabel}</summary>
+          {renderList(otherBenefits)}
+        </details>
+      ) : null}
+    </>
+  )
+}
+
 export function PricingV4({ plans, packs, signedIn = false, account = null, comparison }: PricingV4Props) {
   const pm = useMessages(plansScreenMessages)
   const g = useMessages(pricingGuideMessages)
@@ -646,16 +667,7 @@ export function PricingV4({ plans, packs, signedIn = false, account = null, comp
             <Link href="/signup" className="af-pr-cta af-pr-cta--ghost">Create an account</Link>
           ) : null}
           <hr className="af-pr-rule" />
-          <ul className="af-pr-features">
-            {FREE_INCLUDES.map((f) => (
-              <li key={f}>
-                <span className="af-pr-tick" aria-hidden>
-                  ✓
-                </span>
-                {f}
-              </li>
-            ))}
-          </ul>
+          <PlanBenefits benefits={FREE_INCLUDES} moreLabel={g.allBenefits} />
         </section>
 
         {/* ── Paid lanes ───────────────────────────────────────── */}
@@ -786,16 +798,7 @@ export function PricingV4({ plans, packs, signedIn = false, account = null, comp
               )}
 
               <hr className="af-pr-rule" />
-              <ul className="af-pr-features">
-                {includes.map((f) => (
-                  <li key={f}>
-                    <span className="af-pr-tick" aria-hidden>
-                      ✓
-                    </span>
-                    {f}
-                  </li>
-                ))}
-              </ul>
+              <PlanBenefits benefits={includes} moreLabel={g.allBenefits} />
             </section>
           )
         })}

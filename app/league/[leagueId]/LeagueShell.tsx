@@ -1881,6 +1881,7 @@ export function LeagueShell({
         <NativeLeagueWorkspace
           native={nativeWorkspace}
           selectInitialTab={!nativeWorkspace}
+          keeperSelectionOpen={keeperSelectionOpen}
           sourceLeagueId={sourceLinkLeagueId !== undefined ? sourceLinkLeagueId : league.platformLeagueId ?? null}
           headingBadges={isCollegeProPairable(league.platform) ? <CollegeProPairChip leagueId={league.id} variant="native" /> : null}
           importActions={

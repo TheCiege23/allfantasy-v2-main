@@ -199,6 +199,21 @@ screenshots, with every high, medium and low audit finding fixed.
 | 4 Everyday screens | **League list done**: side list, phone tray and pager, `/leagues` (#4546, #4548, #4561, #4563, #4567). Audit item 13, which looks like the iOS back-swipe, was left as the audit suggested. **Core home done**: the approved v1 mockup from #4547 landed in #4548 (3ffb03d0), with `HomeGlance` in `components/core-app/home/HomeCards.tsx`. **Import done** (#4592): "Where do you play?" first, then one field per platform with help behind doors, all ticked by default, and a "Your N leagues are in" screen. **League page: mockup approved 2026-12-05**, with all four answers: the first phone tab follows the season (Draft, then Matchup); on PC the middle menu column and the "Viewing" switcher go and the tabs run across the top; "Enter draft room" shows only once the league is full or has a draft time; in season with nothing to fix there is no main button, just the score. Built in four steps. **Step 1, before the draft, done:** the Draft tab leads with "Fill your league" (one main button, Share invite link, and a seat bar) or "Draft day" (a countdown and Enter draft room), says the team count once, and puts the seats, the draft, the league settings and fine-tuning behind doors that stay open for whoever opened them (`components/league/draft-home/PredraftDraftHome.tsx`). **Step 2, in season, done:** the Matchup tab reads "This week" with the week and record above it, keeps the one score card, asks for a tap only when a starter cannot play (out, IR, suspended, bye or an empty slot, game not started: an alert with "Set lineup"), and puts the starters and bench and every matchup of the week behind doors remembered per league (`components/league/native/screens/NativeMatchupScreen.tsx`). The owner kept the "Every matchup this week" door (2026-12-05). Step 3, the phone top bar (back, league name, settings), is in its own PR. **PC tabs done** (#4614): on a PC the sections run as tabs across the top bar and the middle column (league card, "Viewing" switcher, section list) is gone; the league rail stays. **Players: mockup approved 2026-12-05, built** (PR pending): one list with Add (free agent, now) or Claim (on waivers, outlined) on each row, sorted by this week's projection; headline "Players" with the week and open bench spots; a "N claims waiting · See them" line only when claims exist, opening the claims view in run order with Up, Down and Cancel; one search (player or team), position chips, and a Filters door remembered per league holding the list (Available, Trending, All players), sort, rookies and watchlist; a full roster's Add opens "Who goes?" with the three weakest bench players first and everyone else behind a door; the watchlist star stays; Start A vs B left only on the Team tab |
 | 5 Formats and settings | not started |
 
+## Release follow-through
+
+The open-team web release is live (#4639 and #4642). The passkey, invite and Zombie follow-through
+(#4638), and the Players list and claim redesign (#4617), are merged. Track live status in the production
+Railway release workflow.
+
+| Journey | Scope |
+|---|---|
+| Landing → signup → Core | Keep the campaign message and signup intent through provider sign-in; measure signup start and completion by device. |
+| Private invites and Find a League | Keep the same invite or team URL through the web and installed-app entry points. A Career Level difference is a commissioner alert. |
+| Pricing and Clubhouse | Lead with each plan's most important benefits and the Clubhouse visitor's next action. Keep comparison, detailed benefits and community activity available on demand. |
+| League pages | Use the same phase for the starting screen and the phone bar. Keep role-specific and specialty tools one tap away under More. |
+| Tournament | Open a child league on its shared Settings and keep the hub on the tournament page. Edit tournament-wide rules through the existing owner-authorized save route. |
+| Mobile releases | Web UI and server-side association fixes use the existing production release. Build new store binaries when the installed wrapper needs a change, following each store runbook. |
+
 ## Recommendations backlog: phone, tablet and PC
 
 From the 2026-12-04 device pass: 5 public pages at 12 tablet, PC and phone-landscape sizes, on

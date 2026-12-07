@@ -11,10 +11,8 @@ import '@/components/brackets/android-bracket-app-option.css'
 const DISMISS_KEY = 'af_join_app_prompt_dismissed'
 
 /**
- * League invite links on an iPhone browser: join here, then get the app on the App Store. The iPhone twin
- * of AndroidInviteAppPrompt, mounted beside it; each shows only on its own platform, and never inside the
- * app. There is no "open in the app" button, because the app does not claim invite links
- * (lib/platform/iosAppStore.ts). Dismissible, and remembered on this device.
+ * Browser fallback for an iPhone visitor whose invite opened on the website.
+ * The offer is dismissible and only appears outside the app.
  */
 export function IosInviteAppPrompt() {
   const { t } = useOptionalLanguage()

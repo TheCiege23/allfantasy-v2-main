@@ -341,7 +341,7 @@ describe('native league workspace', () => {
     const { container } = renderWorkspace(wsLeague(), 'somewhere_else')
     expectAll(readable(), WS_EN)
     const bottom = [...container.querySelector('.nl-bottom-nav')!.children].map((el) => el.textContent)
-    expect(bottom).toEqual(['League', 'Matchup', 'Team', 'Players'])
+    expect(bottom).toEqual(['League', 'Matchup', 'Team', 'Players', 'More'])
     // The phase reads on the track now; the side column that repeated it as an eyebrow is gone.
     expect(container.querySelector('.nl-phase [aria-current="step"]')!.textContent).toBe('Regular season')
     expect(container.querySelector('.nl-pc-tabs')).not.toBeNull()
@@ -359,7 +359,7 @@ describe('native league workspace', () => {
     expectAll(text, ['Todas las ligas', 'Ir a una liga', 'Nativa de AllFantasy', '12\u00a0equipos', 'Temporada regular',
       'Fuera de temporada', 'Sección actual', 'Tus ligas', 'Todas 2', 'Sincronizadas', 'Importar liga', '2 ligas'])
     const bottom = [...container.querySelector('.nl-bottom-nav')!.children].map((el) => el.textContent)
-    expect(bottom).toEqual(['Liga', 'Duelo', 'Equipo', 'Jugadores'])
+    expect(bottom).toEqual(['Liga', 'Duelo', 'Equipo', 'Jugadores', 'Más'])
     // The phase is still matched on its English value; only the label changed.
     expect(container.querySelector('.nl-phase [aria-current="step"]')!.textContent).toBe('Temporada regular')
   })

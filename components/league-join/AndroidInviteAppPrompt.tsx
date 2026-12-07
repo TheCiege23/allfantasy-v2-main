@@ -18,7 +18,7 @@ const DISMISS_KEY = 'af_join_app_prompt_dismissed'
  * The invite survives both ways: "Open in the app" hands the app this exact URL (code and all), and the
  * page itself is untouched, so signing in on the web still returns through `callbackUrl` as before.
  */
-export function AndroidInviteAppPrompt() {
+export function AndroidInviteAppPrompt({ openTeam = false }: { openTeam?: boolean } = {}) {
   const { t } = useOptionalLanguage()
   const pathname = usePathname() ?? ''
   const [openHref, setOpenHref] = useState<string | null>(null)
@@ -50,7 +50,7 @@ export function AndroidInviteAppPrompt() {
       <button type="button" className="af-join-app-prompt__close" onClick={dismiss} aria-label={t('join.androidApp.dismiss')} data-testid="android-invite-app-dismiss">
         ×
       </button>
-      <p>{t('join.androidApp.body')}</p>
+      <p>{t(openTeam ? 'join.androidApp.openTeam' : 'join.androidApp.body')}</p>
       <div className="af-join-app-prompt__actions">
         <a href={openHref} data-testid="android-invite-app-open">{t('join.androidApp.open')}</a>
         <a href={PLAY_STORE_URL} target="_blank" rel="noopener noreferrer" data-testid="android-invite-app-play">{t('join.androidApp.play')}</a>
