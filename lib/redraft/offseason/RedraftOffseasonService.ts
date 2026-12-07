@@ -4,6 +4,7 @@ import { EVENT, getPlatformEvents } from '@/lib/events'
 import { publishLeagueFanoutEvent } from '@/lib/league-events/publisher'
 import { transitionLeagueStateInTransaction } from '@/server/services/leagueLifecycleService'
 import { isNativeTournamentLeague } from '@/lib/bestball/tournamentCalendar'
+import { isSeasonTotalBestBallLeague } from '@/lib/bestball/seasonTotalLeague'
 import { readNativeTournamentResult } from '@/lib/bestball/nativeTournamentResult'
 import { auditUserId } from '@/lib/league/systemActor'
 
@@ -137,25 +138,30 @@ export async function enterRedraftOffseason(
   const finishIndex = !tournament && !bracketResult && options.finishOrder?.length
     ? new Map(options.finishOrder.map((id, index) => [id, index]))
     : null
+  const rankByPoints = isSeasonTotalBestBallLeague(league)
+  const regularOrder = rankByPoints
+    ? [...season.rosters].sort((a, b) => b.pointsFor - a.pointsFor || a.id.localeCompare(b.id))
+    : season.rosters
   // A survival finish has no regular-season table to lead; naming one would be noise.
-  const standingsLeader = finishIndex ? null : season.rosters[0] ?? null
+  const standingsLeader = finishIndex ? null : regularOrder[0] ?? null
   const ranked = tournament
     ? [...season.rosters].sort((a, b) => tournament.finishByRosterId.get(a.id)! - tournament.finishByRosterId.get(b.id)!)
     : finishIndex
-    ? season.rosters
+    ? regularOrder
         .map((roster, index) => ({ roster, index, finish: finishIndex.get(roster.id) }))
         .sort((a, b) => (a.finish ?? Number.MAX_SAFE_INTEGER) - (b.finish ?? Number.MAX_SAFE_INTEGER) || a.index - b.index)
         .map((row) => row.roster)
     : bracketResult
-    ? season.rosters
+    ? regularOrder
         .map((roster, index) => ({ roster, index, finish: bracketResult.finishByRosterId.get(roster.id) }))
         .sort((a, b) => (a.finish ?? Number.MAX_SAFE_INTEGER) - (b.finish ?? Number.MAX_SAFE_INTEGER) || a.index - b.index)
         .map((row) => row.roster)
-    : season.rosters
+    : regularOrder
   const records = ranked.map((roster, index) => {
     const franchise = teamByOwner.get(roster.ownerId)
     return {
       snapshotVersion: 1,
+      ...(rankByPoints ? { regularStandingsBasis: 'points' } : {}),
       seasonId: season.id,
       sport: season.sport,
       settingsVersion: league.settingsSnapshotVersion ?? null,

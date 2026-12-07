@@ -58,6 +58,7 @@ export type SeasonRecapInput = {
   season: number
   sport: string
   playoffStartWeek: number
+  rankRegularSeasonByPoints?: boolean
   teams: RecapTeam[]
   /** Final regular-season head-to-head games (median games excluded). */
   regularGames: RecapGame[]
@@ -195,9 +196,11 @@ export function computeSeasonRecap(input: SeasonRecapInput): SeasonRecap {
     }
   }
 
-  const regularOrder = [...input.teams].sort(regularSeasonOrder)
+  const regularOrder = [...input.teams].sort(input.rankRegularSeasonByPoints
+    ? (a, b) => b.pointsFor - a.pointsFor || a.rosterId.localeCompare(b.rosterId)
+    : regularSeasonOrder)
   const seeded = input.teams.filter((t) => t.playoffSeed === 1)
-  const topSeedTeam = seeded.length === 1 ? seeded[0] : regularOrder[0] ?? null
+  const topSeedTeam = !input.rankRegularSeasonByPoints && seeded.length === 1 ? seeded[0] : regularOrder[0] ?? null
   const mostPf = [...input.teams].sort((a, b) => b.pointsFor - a.pointsFor)[0] ?? null
 
   // ── Trades ────────────────────────────────────────────────────────────────

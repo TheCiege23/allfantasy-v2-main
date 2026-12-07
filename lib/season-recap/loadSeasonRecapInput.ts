@@ -122,10 +122,10 @@ export async function loadSeasonRecapInput(
         .map((r) => r.rosterId as string)
     : null
   const archive = await db.leagueSeason.findUnique({ where: { leagueId_season: { leagueId, season: seasonYear } }, select: { teamRecords: true } })
-  if (!championRosterId && Array.isArray(archive?.teamRecords)) {
-    const rows = (archive!.teamRecords as unknown[]).map(record)
-    championRosterId = (rows.find((r) => r.isChampion === true)?.rosterId as string | undefined) ?? null
-    runnerUpRosterId = runnerUpRosterId ?? ((rows.find((r) => r.isRunnerUp === true)?.rosterId as string | undefined) ?? null)
+  const archivedTeams = Array.isArray(archive?.teamRecords) ? archive.teamRecords.map(record) : []
+  if (!championRosterId) {
+    championRosterId = (archivedTeams.find((r) => r.isChampion === true)?.rosterId as string | undefined) ?? null
+    runnerUpRosterId = runnerUpRosterId ?? ((archivedTeams.find((r) => r.isRunnerUp === true)?.rosterId as string | undefined) ?? null)
   }
 
   // ── Lower bracket ─────────────────────────────────────────────────────────
@@ -252,6 +252,7 @@ export async function loadSeasonRecapInput(
     championRosterId,
     runnerUpRosterId,
     finishOrder,
+    rankRegularSeasonByPoints: archivedTeams.some((row) => row.regularStandingsBasis === 'points'),
     playoffRosterIds: season.playoffSeeds.length > 0 ? season.playoffSeeds.map((s) => s.rosterId) : null,
     lowerBracketFinal: lowerBracketFinalResult,
     trades,
