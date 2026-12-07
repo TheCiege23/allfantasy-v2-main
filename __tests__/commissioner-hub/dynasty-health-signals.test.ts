@@ -17,6 +17,7 @@ const loadCapital = vi.fn()
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     league: { findMany: (args: unknown) => leagueFindMany(args) },
+    guillotineRosterState: { findMany: async () => [] },
     leagueTeam: { findMany: (args: unknown) => leagueTeamFindMany(args) },
     roster: { findMany: (args: unknown) => rosterFindMany(args) },
     decisionOsImportedActivity: { findMany: async () => [] },

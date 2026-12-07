@@ -187,6 +187,7 @@ async function persistYahooSeasonWarehouseFacts(args: {
           status: transaction.status,
           teamKeys: transaction.teamKeys,
           direction: 'add',
+          ...(transaction.type === 'trade' && transaction.players?.[playerId] ? { playerMetadata: transaction.players[playerId] } : {}),
         },
         createdAt,
       })
@@ -202,6 +203,7 @@ async function persistYahooSeasonWarehouseFacts(args: {
           status: transaction.status,
           teamKeys: transaction.teamKeys,
           direction: 'drop',
+          ...(transaction.type === 'trade' && transaction.players?.[playerId] ? { playerMetadata: transaction.players[playerId] } : {}),
         },
         createdAt,
       })

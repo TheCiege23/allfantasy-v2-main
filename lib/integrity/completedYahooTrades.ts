@@ -1,6 +1,7 @@
 import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { isCompletedTrade } from '@/lib/league-import/transactionFinality'
+import { snapshotImportedPlayerMetadata } from '@/lib/league-import/importedPlayerMetadata'
 
 type Row = { rosterId: string | null; playerId: string | null; createdAt: Date; payload: unknown }
 
@@ -9,8 +10,10 @@ export function verifiedYahooTrade(rows: readonly Row[]) {
   const given = new Map<string, string>()
   const received = new Map<string, string>()
   const declared = new Set<string>()
+  const playerMetadata = new Map<string, { name: string; position: string | null }>()
+  const disputed = new Set<string>()
   for (const row of rows) {
-    const data = row.payload as { status?: string; direction?: string; teamKeys?: string[]; immutableLifecycleSnapshot?: boolean } | null
+    const data = row.payload as { status?: string; direction?: string; teamKeys?: string[]; immutableLifecycleSnapshot?: boolean; playerMetadata?: unknown } | null
     if (!data || data.immutableLifecycleSnapshot || !isCompletedTrade('yahoo', data.status ?? null)) return null
     if (Array.isArray(data.teamKeys)) for (const key of data.teamKeys) if (typeof key === 'string') declared.add(key)
     if (!row.playerId && !data.direction) continue
@@ -18,6 +21,12 @@ export function verifiedYahooTrade(rows: readonly Row[]) {
     const target = data.direction === 'add' ? received : given
     if (target.has(row.playerId) && target.get(row.playerId) !== row.rosterId) return null
     target.set(row.playerId, row.rosterId)
+    const player = snapshotImportedPlayerMetadata([row.playerId], { [row.playerId]: data.playerMetadata })[row.playerId]
+    if (player) {
+      const known = playerMetadata.get(row.playerId)
+      if (known && (known.name !== player.name || known.position !== player.position)) disputed.add(row.playerId)
+      else playerMetadata.set(row.playerId, { name: player.name, position: player.position })
+    }
   }
   if (!given.size || given.size !== received.size) return null
   const parties = new Set([...given.values(), ...received.values()])
@@ -27,7 +36,8 @@ export function verifiedYahooTrade(rows: readonly Row[]) {
     return toTeamId && fromTeamId !== toTeamId ? [{ fromTeamId, toTeamId, asset: { kind: 'player' as const, playerId } }] : []
   })
   if (assets.length !== given.size || new Set(assets.map((row) => row.fromTeamId)).size !== 2) return null
-  return { assets, completedAt: Math.max(...rows.map((row) => row.createdAt.getTime())) }
+  for (const playerId of disputed) playerMetadata.delete(playerId)
+  return { assets, completedAt: Math.max(...rows.map((row) => row.createdAt.getTime())), playerMetadata }
 }
 
 export async function readCompletedYahooTrade(leagueId: string, tradeId: string) {

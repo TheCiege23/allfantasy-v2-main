@@ -53,6 +53,11 @@ describe('Commissioner Hub release hardening', () => {
     expect(verifiedYahooTrade(valid.slice(0, 3))).toBeNull()
     expect(verifiedYahooTrade([...valid, row('a', '3', 'add')])).toBeNull()
     expect(verifiedYahooTrade([...valid, row('a', '2', 'add', 'pending')])).toBeNull()
+    const named = valid.map((fact) => ({ ...fact, payload: { ...fact.payload, playerMetadata: fact.playerId === 'a'
+      ? { name: 'Christian Watson', position: 'WR' } : { name: 'Caleb Williams', position: 'QB' } } }))
+    expect(verifiedYahooTrade(named)?.playerMetadata.get('a')).toEqual({ name: 'Christian Watson', position: 'WR' })
+    named[1].payload.playerMetadata.name = 'Different Player'
+    expect(verifiedYahooTrade(named)?.playerMetadata.has('a')).toBe(false)
   })
 
   it('reports ESPN NFL lineup coverage independently of full trade coverage', () => {
