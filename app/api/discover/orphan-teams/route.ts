@@ -6,7 +6,7 @@
 import { getServerSession } from "next-auth"
 import { NextRequest, NextResponse } from "next/server"
 import { authOptions } from "@/lib/auth"
-import { parseOffsetPageParams, cacheControlHeaders } from "@/lib/api-performance"
+import { parseOffsetPageParams } from "@/lib/api-performance"
 import { prisma } from "@/lib/prisma"
 import { isSupportedSport } from "@/lib/sport-scope"
 import {
@@ -139,6 +139,7 @@ export async function GET(req: NextRequest) {
     const rows = await prisma.roster.findMany({
       where: {
         platformUserId: { startsWith: "orphan-" },
+        managerUserId: null,
         league: sport && isSupportedSport(sport) ? { sport: sport as any } : undefined,
       },
       select: {
@@ -169,7 +170,7 @@ export async function GET(req: NextRequest) {
     const orphanIds = rows.map((row) => row.platformUserId).filter((id): id is string => Boolean(id))
     const leagueIds = Array.from(new Set(rows.map((row) => row.leagueId)))
 
-    const [teamRows, leagueMemberCounts] = await Promise.all([
+    const [teamRows, leagueMemberCounts, removedListings] = await Promise.all([
       rosterIds.length === 0
         ? []
         : prisma.leagueTeam.findMany({
@@ -194,7 +195,12 @@ export async function GET(req: NextRequest) {
             where: { leagueId: { in: leagueIds } },
             _count: { _all: true },
           }),
+      rosterIds.length === 0 ? [] : prisma.findLeagueListing.findMany({
+        where: { leagueId: { in: leagueIds }, rosterId: { in: rosterIds }, isActive: false },
+        select: { leagueId: true, rosterId: true },
+      }),
     ])
+    const explicitlyRemoved = new Set(removedListings.map(row => `${row.leagueId}:${row.rosterId}`))
 
     const teamByLookup = new Map<string, (typeof teamRows)[number]>()
     for (const team of teamRows) {
@@ -208,7 +214,7 @@ export async function GET(req: NextRequest) {
     const cards = rows
       .map((row) => {
         const settings = toRecord(row.league.settings)
-        if (settings.orphanSeeking !== true) return null
+        if (settings.orphanSeeking !== true || explicitlyRemoved.has(`${row.leagueId}:${row.id}`)) return null
 
         const leagueType = normalizeLeagueType(!!row.league.isDynasty, settings)
         const scoringFormat = normalizeScoringFormat(row.league.scoring, settings)
@@ -290,7 +296,7 @@ export async function GET(req: NextRequest) {
           hasMore: skip + paginated.length < total,
         },
       },
-      { headers: cacheControlHeaders("medium") }
+      { headers: { "Cache-Control": "private, no-store" } }
     )
   } catch (error) {
     console.error("[discover/orphan-teams]", error)

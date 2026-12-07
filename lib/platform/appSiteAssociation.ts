@@ -7,10 +7,8 @@
  * `www.allfantasy.ai`, the site's canonical origin, which is the host every emailed link uses.
  * `allfantasy.ai` is redirected to www by Cloudflare, and Apple refuses a redirected association.
  *
- * 🛑 ONLY THE EMAIL-VERIFICATION LINK, ON PURPOSE (2026-09-29). A new user who signs up in the app
- * gets a verify email; tapping it opened Safari, so the account was verified in a browser while the
- * app still showed "verify your email". Claiming more paths would also pull ordinary allfantasy.ai
- * links out of Safari for everyone with the app installed — a separate decision, not a side effect.
+ * Claim only email verification and individual Find a League team listings. Ordinary site links
+ * continue to use the browser. The team link uses the same public preview in the app and on the web.
  *
  * `webcredentials` (2026-11-24) is a DIFFERENT claim and opens no links: it lets the app use this
  * site's passkeys (Face ID sign-in, lib/auth/passkeys.ts — rpID www.allfantasy.ai), so a passkey
@@ -22,7 +20,7 @@
 const IOS_APP_BUNDLE_ID = 'ai.allfantasy.app'
 
 /** The paths that open the app. `*` matches any suffix, including the query string. */
-export const IOS_APP_LINK_PATHS = ['/verify/email*'] as const
+export const IOS_APP_LINK_PATHS = ['/verify/email*', '/find-league/open-team/*'] as const
 
 /** Apple Team IDs are 10 upper-case letters or digits. */
 export function isAppleTeamId(v: string | null | undefined): v is string {
@@ -39,7 +37,9 @@ export function appSiteAssociation(teamId: string) {
           appIDs: [appId],
           components: IOS_APP_LINK_PATHS.map((path) => ({
             '/': path,
-            comment: 'Email verification links reopen the app that asked for them.',
+            comment: path === '/verify/email*'
+              ? 'Email verification links reopen the app that asked for them.'
+              : 'An open team listing opens its public preview in the app.',
           })),
         },
       ],

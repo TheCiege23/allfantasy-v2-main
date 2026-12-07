@@ -1,105 +1,106 @@
-/**
- * POST: commissioner — mark orphan rosters as advertised + Find a League listings + optional league chat line.
- */
-
-import { assertCommissionerAccess } from '@/lib/league/commissionerAccess'
-import { NextRequest, NextResponse } from 'next/server'
+import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
-import { getOrphanRosterIdsForLeague } from '@/lib/orphan-ai-manager/orphanRosterResolver'
 import { prisma } from '@/lib/prisma'
-import type { Prisma } from '@prisma/client'
+import { openTeamPostingAccess, openTeamRosterIds } from '@/lib/orphan-marketplace/openTeamListings'
+import { NON_TEAM_LISTING_ROSTER_IDS } from '@/lib/orphan-marketplace/publicOpenTeam'
+import { matchTeamIdForRoster } from '@/lib/leagues/rosterTeamIdentity'
 
-export const dynamic = 'force-dynamic'
+type Context = { params: Promise<{ leagueId: string }> }
 
-function mergeRosterSettings(existing: unknown, patch: Record<string, unknown>): Prisma.InputJsonValue {
-  const base =
-    existing && typeof existing === 'object' && !Array.isArray(existing)
-      ? (existing as Record<string, unknown>)
-      : {}
-  return { ...base, ...patch } as Prisma.InputJsonValue
-}
-
-export async function POST(req: NextRequest, ctx: { params: Promise<{ leagueId: string }> }) {
-  const session = (await getServerSession(authOptions as never)) as { user?: { id?: string } } | null
+async function postingScope(ctx: Context) {
+  const { leagueId } = await ctx.params
+  const session = await getServerSession(authOptions)
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  const access = await openTeamPostingAccess(leagueId, userId)
+  if (!access.canPost) return NextResponse.json({ error: 'Ask your commissioner to list an open team for this league.' }, { status: 403 })
+  return { leagueId, userId, isCommissioner: access.isCommissioner }
+}
 
-  const { leagueId } = await ctx.params
-  if (!leagueId) return NextResponse.json({ error: 'Missing leagueId' }, { status: 400 })
-
-  try {
-    await assertCommissionerAccess(leagueId, userId, 'league')
-  } catch {
-    return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-  }
-
-  const body = (await req.json().catch(() => ({}))) as { rosterIds?: string[] }
-  const rosterIds = Array.isArray(body.rosterIds) ? body.rosterIds.map(String) : []
-  if (rosterIds.length === 0) {
-    return NextResponse.json({ error: 'rosterIds required' }, { status: 400 })
-  }
-
-  const validOrphans = new Set(await getOrphanRosterIdsForLeague(leagueId))
-  const targetIds = rosterIds.filter((id) => validOrphans.has(id))
-  if (targetIds.length === 0) {
-    return NextResponse.json({ error: 'No valid orphan rosters' }, { status: 400 })
-  }
-
-  const league = await prisma.league.findFirst({
-    where: { id: leagueId },
-    select: { id: true, name: true, sport: true },
-  })
-  if (!league) return NextResponse.json({ error: 'League not found' }, { status: 404 })
-
-  let advertised = 0
-  for (const rosterId of targetIds) {
-    const roster = await prisma.roster.findFirst({
-      where: { id: rosterId, leagueId },
-      select: { settings: true },
-    })
-    if (!roster) continue
-
-    await prisma.roster.update({
-      where: { id: rosterId },
-      data: {
-        settings: mergeRosterSettings(roster.settings, {
-          isAdvertised: true,
-          advertisedAt: new Date().toISOString(),
-        }),
+export async function GET(_req: Request, ctx: Context) {
+  const scope = await postingScope(ctx)
+  if (scope instanceof NextResponse) return scope
+  const league = await prisma.league.findUnique({
+    where: { id: scope.leagueId },
+    select: {
+      name: true,
+      sport: true,
+      rosters: {
+        where: { managerUserId: null, OR: [{ platformUserId: { startsWith: 'orphan-' } }, { platformUserId: { startsWith: 'open-slot-' } }] },
+        select: { id: true },
       },
-    })
-
-    await prisma.findLeagueListing.upsert({
-      where: { leagueId_rosterId: { leagueId, rosterId } },
-      create: {
-        leagueId,
-        rosterId,
-        headline: league.name ? `Open spot — ${league.name}` : 'Open manager spot',
-        body: 'This team is open. Claim it from Find a League.',
-        sport: league.sport,
-        isActive: true,
-      },
-      update: {
-        isActive: true,
-        headline: league.name ? `Open spot — ${league.name}` : 'Open manager spot',
-      },
-    })
-    advertised += 1
-  }
-
-  await prisma.leagueChatMessage.create({
-    data: {
-      leagueId,
-      userId,
-      message: `Commissioner advertised ${advertised} open team(s) on Find a League.`,
-      type: 'system',
-      metadata: { isSystem: true, orphanAdvertised: true },
+      teams: { select: { id: true, externalId: true, legacyRosterId: true, platformUserId: true, claimedByUserId: true, teamName: true } },
     },
   })
-
-  return NextResponse.json({
-    advertised,
-    message: 'Teams advertised to Find a League',
+  if (!league) return NextResponse.json({ error: 'League not found.' }, { status: 404 })
+  const [rosters, listings] = await Promise.all([
+    openTeamRosterIds(scope.leagueId, league.rosters.map(roster => roster.id)),
+    prisma.findLeagueListing.findMany({ where: { leagueId: scope.leagueId, isActive: true }, select: { id: true, rosterId: true } }),
+  ])
+  const listingIds = new Map(listings.map(listing => [listing.rosterId, listing.id]))
+  const teams = Array.from(rosters.values(), roster => {
+    const teamId = matchTeamIdForRoster(roster, league.teams)
+    const team = league.teams.find(row => row.id === teamId)
+      ?? league.teams.find(row => row.externalId === roster.id || row.legacyRosterId === roster.id)
+    return { rosterId: roster.id, name: team?.teamName?.trim() || 'Open team', listingId: listingIds.get(roster.id) ?? null }
   })
+  return NextResponse.json({ name: league.name, sport: league.sport, teams, commissioner: scope.isCommissioner })
+}
+
+export async function POST(req: Request, ctx: Context) {
+  const scope = await postingScope(ctx)
+  if (scope instanceof NextResponse) return scope
+  const body = await req.json().catch(() => null)
+  const ids: string[] = Array.isArray(body?.rosterIds)
+    ? [...new Set<string>(body.rosterIds.filter((id: unknown): id is string => typeof id === 'string' && id.length > 0 && id.length <= 128))]
+    : []
+  if (!ids.length || ids.length > 40) {
+    return NextResponse.json({ error: 'Select between 1 and 40 open teams.' }, { status: 400 })
+  }
+  const { leagueId } = scope
+  const result = await prisma.$transaction(async tx => {
+    if (body.listed === false) {
+      const removed = await tx.findLeagueListing.updateMany({
+        where: { leagueId, rosterId: { in: ids, notIn: [...NON_TEAM_LISTING_ROSTER_IDS] }, isActive: true },
+        data: { isActive: false },
+      })
+      return { advertised: 0, removed: removed.count, listings: [] }
+    }
+    const league = await tx.league.findUnique({ where: { id: leagueId }, select: { name: true, sport: true, lifecycleState: true, teams: {
+      select: { id: true, externalId: true, legacyRosterId: true, platformUserId: true, claimedByUserId: true, teamName: true },
+    } } })
+    if (!league || league.lifecycleState === 'archived') return null
+    const vacancies = await openTeamRosterIds(leagueId, ids, tx)
+    if (vacancies.size !== ids.length) return null
+    const listings = []
+    for (const rosterId of ids) {
+      const roster = vacancies.get(rosterId)!
+      const teamId = matchTeamIdForRoster(roster, league.teams)
+      const team = league.teams.find(row => row.id === teamId)
+        ?? league.teams.find(row => row.externalId === roster.id || row.legacyRosterId === roster.id)
+      const headline = [team?.teamName?.trim() || 'Open team', league.name?.trim()].filter(Boolean).join(' · ').slice(0, 256)
+      const fields = { isActive: true, headline, sport: league.sport }
+      const listing = await tx.findLeagueListing.upsert({
+        where: { leagueId_rosterId: { leagueId, rosterId } },
+        create: { leagueId, rosterId, ...fields },
+        update: fields,
+        select: { id: true, rosterId: true },
+      })
+      listings.push(listing)
+    }
+    if (scope.isCommissioner && body.listed === undefined) {
+      await tx.leagueChatMessage.create({ data: {
+        leagueId,
+        userId: scope.userId,
+        message: `Commissioner advertised ${listings.length} open team(s) on Find a League.`,
+        type: 'system',
+        metadata: { isSystem: true, orphanAdvertised: true },
+      } })
+    }
+    return { advertised: listings.length, removed: 0, listings }
+  })
+  return result
+    ? NextResponse.json(result)
+    : NextResponse.json({ error: 'An open team changed. Refresh the list and try again.' }, { status: 409 })
 }

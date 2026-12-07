@@ -1,3 +1,5 @@
+import { openTeamRosterIds } from '@/lib/orphan-marketplace/openTeamListings'
+import { createPlatformNotification } from '@/lib/platform/notification-service'
 import { commissionerAccessResponse } from '@/lib/league/commissionerAccess'
 import { getServerSession } from "next-auth"
 import { NextRequest, NextResponse } from "next/server"
@@ -63,7 +65,7 @@ export async function PATCH(req: NextRequest, props: { params: Promise<{ leagueI
     const result = await prisma.$transaction(async (tx) => {
       const league = await tx.league.findUnique({
         where: { id: params.leagueId },
-        select: { id: true, settings: true },
+        select: { id: true, settings: true, updatedAt: true },
       })
       if (!league) throw new Error("League not found")
 
@@ -85,13 +87,12 @@ export async function PATCH(req: NextRequest, props: { params: Promise<{ leagueI
       }
 
       if (decision === "approved") {
-        const roster = await tx.roster.findFirst({
-          where: { id: request.rosterId, leagueId: params.leagueId },
-          select: { id: true, platformUserId: true },
+        const listing = await tx.findLeagueListing.findUnique({
+          where: { leagueId_rosterId: { leagueId: params.leagueId, rosterId: request.rosterId } },
+          select: { isActive: true },
         })
-        if (!roster) throw new Error("Roster no longer exists.")
-        if (!String(roster.platformUserId || "").startsWith("orphan-")) {
-          throw new Error("Roster is no longer orphaned.")
+        if (listing?.isActive === false || !(await openTeamRosterIds(params.leagueId, [request.rosterId], tx)).has(request.rosterId)) {
+          throw new Error('Roster is no longer open.')
         }
 
         // The one seat-assignment path (lib/league/leagueSeats.ts): it moves the Roster, the
@@ -107,6 +108,11 @@ export async function PATCH(req: NextRequest, props: { params: Promise<{ leagueI
             seat.code === "ALREADY_HOLDS_ROSTER" ? "Requester already manages a team in this league." : seat.message,
           )
         }
+
+        await tx.findLeagueListing.updateMany({
+          where: { leagueId: params.leagueId, rosterId: request.rosterId, isActive: true },
+          data: { isActive: false },
+        })
 
         // Auto-close other pending requests for the same roster.
         for (let i = 0; i < requests.length; i += 1) {
@@ -125,11 +131,12 @@ export async function PATCH(req: NextRequest, props: { params: Promise<{ leagueI
       }
 
       requests[idx] = resolvedRequest
-      await tx.league.update({
-        where: { id: params.leagueId },
+      const saved = await tx.league.updateMany({
+        where: { id: params.leagueId, updatedAt: league.updatedAt },
         data: { settings: withOrphanAdoptionRequests(league.settings, requests) as any },
       })
 
+      if (!saved.count) throw new Error('The league changed. Try reviewing the request again.')
       return resolvedRequest
     })
 
@@ -140,10 +147,18 @@ export async function PATCH(req: NextRequest, props: { params: Promise<{ leagueI
       )
     }
 
+    await createPlatformNotification({
+      userId: result.userId,
+      leagueId: params.leagueId,
+      type: 'orphan_team_request_resolved',
+      title: result.status === 'approved' ? 'Your open team request was approved' : 'Your open team request was declined',
+      sourceKey: `orphan-team-resolved:${result.id}`,
+      meta: { actionHref: result.status === 'approved' ? `/league/${encodeURIComponent(params.leagueId)}` : '/find-league?view=open-teams' },
+    })
     return NextResponse.json({ ok: true, request: result })
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Failed to review orphan adoption request."
-    const status = /not found|no longer exists/i.test(message) ? 404 : /already|no longer orphaned|already manages/i.test(message) ? 409 : 400
+    const status = /not found|no longer exists/i.test(message) ? 404 : /already|no longer open|already manages|league changed/i.test(message) ? 409 : 400
     return NextResponse.json({ error: message }, { status })
   }
 }

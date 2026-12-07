@@ -1,0 +1,32 @@
+.open-team-detail-layout {
+  display: grid;
+  gap: 1.25rem;
+  padding-block-end: max(1.5rem, env(safe-area-inset-bottom, 0px));
+}
+
+.open-team-detail-layout summary {
+  min-height: 44px;
+}
+
+@media (min-width: 54rem) {
+  .open-team-detail-layout {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: 2rem;
+  }
+}
+
+/* Where a browser reports two panes, keep the summary and actions clear of the hinge. */
+@media (horizontal-viewport-segments: 2) {
+  .open-team-detail-layout {
+    --pane-inset: 1rem;
+    max-width: none;
+    padding-inline: var(--pane-inset);
+    grid-template-columns:
+      minmax(0, calc(env(viewport-segment-width 0 0, 50vw) - 2 * var(--pane-inset)))
+      minmax(0, calc(env(viewport-segment-width 1 0, 50vw) - 2 * var(--pane-inset)));
+    column-gap: max(
+      2rem,
+      calc(env(viewport-segment-left 1 0, 50vw) - env(viewport-segment-right 0 0, 50vw) + 2 * var(--pane-inset))
+    );
+  }
+}

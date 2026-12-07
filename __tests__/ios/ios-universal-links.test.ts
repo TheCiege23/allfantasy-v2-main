@@ -20,7 +20,7 @@ import { GET } from '@/app/api/ios/app-site-association/route'
 const read = (rel: string) => fs.readFileSync(path.join(process.cwd(), rel), 'utf8')
 
 describe('the apple-app-site-association document', () => {
-  it('names the app and claims only the verify-email link', () => {
+  it('claims verification and individual open-team links', () => {
     expect(appSiteAssociation('ABCDE12345')).toEqual({
       // Lets the app use this site's passkeys; opens no links.
       webcredentials: { apps: ['ABCDE12345.ai.allfantasy.app'] },
@@ -28,12 +28,15 @@ describe('the apple-app-site-association document', () => {
         details: [
           {
             appIDs: ['ABCDE12345.ai.allfantasy.app'],
-            components: [{ '/': '/verify/email*', comment: 'Email verification links reopen the app that asked for them.' }],
+            components: [
+              { '/': '/verify/email*', comment: 'Email verification links reopen the app that asked for them.' },
+              { '/': '/find-league/open-team/*', comment: 'An open team listing opens its public preview in the app.' },
+            ],
           },
         ],
       },
     })
-    expect(IOS_APP_LINK_PATHS).toEqual(['/verify/email*'])
+    expect(IOS_APP_LINK_PATHS).toEqual(['/verify/email*', '/find-league/open-team/*'])
   })
 
   it('accepts only a 10-character Apple Team ID', () => {
@@ -71,6 +74,7 @@ describe('inAppPathForLink', () => {
       '/verify/email?token=t0k&returnTo=%2Fimport',
     )
     expect(inAppPathForLink('https://allfantasy.ai/core')).toBe('/core')
+    expect(inAppPathForLink('https://www.allfantasy.ai/find-league/open-team/listing1')).toBe('/find-league/open-team/listing1')
   })
 
   it('ignores anything that is not an https link to this site', () => {

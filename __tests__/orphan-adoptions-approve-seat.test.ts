@@ -16,7 +16,8 @@ const h = vi.hoisted(() => {
     createdAt: '2026-11-25T00:00:00.000Z',
   }
   const tx = {
-    league: { findUnique: vi.fn(async () => ({ id: 'L1', settings: { orphanAdoptionRequests: [request] } })), update: vi.fn() },
+    league: { findUnique: vi.fn(async () => ({ id: 'L1', settings: { orphanAdoptionRequests: [request] } })), updateMany: vi.fn(async () => ({ count: 1 })) },
+    findLeagueListing: { findUnique: vi.fn(async () => ({ isActive: true })), updateMany: vi.fn() },
     roster: { findFirst: vi.fn(async () => ({ id: 'roster-1', platformUserId: 'orphan-roster-1' })), update: vi.fn() },
     leagueTeam: { updateMany: vi.fn() },
   }
@@ -33,6 +34,8 @@ vi.mock('@/lib/orphan-marketplace', () => ({
 }))
 vi.mock('@/lib/prisma', () => ({ prisma: { $transaction: (fn: (tx: unknown) => unknown) => fn(h.tx) } }))
 vi.mock('@/lib/league/leagueSeats', () => ({ assignLeagueSeat: h.assignLeagueSeat }))
+vi.mock('@/lib/orphan-marketplace/openTeamListings', () => ({ openTeamRosterIds: async () => new Map([['roster-1', {}]]) }))
+vi.mock('@/lib/platform/notification-service', () => ({ createPlatformNotification: vi.fn() }))
 
 import { PATCH } from '@/app/api/commissioner/leagues/[leagueId]/orphan-adoptions/route'
 
@@ -54,6 +57,7 @@ describe('approving an orphan adoption', () => {
     expect(h.assignLeagueSeat).toHaveBeenCalledWith(h.tx, { leagueId: 'L1', rosterId: 'roster-1', userId: 'adopter' })
     expect(h.tx.roster.update).not.toHaveBeenCalled()
     expect(h.tx.leagueTeam.updateMany).not.toHaveBeenCalled()
+    expect(h.tx.findLeagueListing.updateMany).toHaveBeenCalledWith({ where: { leagueId: 'L1', rosterId: 'roster-1', isActive: true }, data: { isActive: false } })
   })
 
   it('refuses with 409 when the adopter already holds a team', async () => {

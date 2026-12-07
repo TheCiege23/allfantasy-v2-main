@@ -1278,6 +1278,8 @@ const ES: Record<string, string> = {
   'Sent to': 'Enviado a',
   'Already warned this week.': 'Ya le advertiste esta semana.',
   'That message did not send. Try again.': 'Ese mensaje no se envió. Inténtalo de nuevo.',
+  'Open teams': 'Equipos disponibles',
+  'View open teams': 'Ver equipos disponibles',
   'Manage members': 'Gestionar miembros',
   'Nudged 1 manager. They got a notification.': 'Avisaste a 1 mánager. Recibió una notificación.',
   'Needs attention': 'Necesita atención',

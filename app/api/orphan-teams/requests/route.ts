@@ -1,5 +1,7 @@
+import { openTeamRosterIds } from '@/lib/orphan-marketplace/openTeamListings'
 import { managedRosterWhere } from '@/lib/league/rosterManager'
 import { randomUUID } from "crypto"
+import { createPlatformNotification } from '@/lib/platform/notification-service'
 import { getServerSession } from "next-auth"
 import { NextRequest, NextResponse } from "next/server"
 import { authOptions } from "@/lib/auth"
@@ -57,6 +59,8 @@ export async function POST(req: NextRequest) {
       isDynasty: true,
       scoring: true,
       settings: true,
+      updatedAt: true,
+      lifecycleState: true,
       rosters: {
         where: { id: rosterId },
         select: { id: true, platformUserId: true, playerData: true },
@@ -76,23 +80,26 @@ export async function POST(req: NextRequest) {
 
   const roster = league.rosters[0] ?? null
   if (!roster) return NextResponse.json({ error: "Roster not found" }, { status: 404 })
-  if (!String(roster.platformUserId || "").startsWith("orphan-")) {
-    return NextResponse.json({ error: "Roster is not orphaned." }, { status: 400 })
-  }
-
-  const settings = toRecord(league.settings)
-  if (settings.orphanSeeking !== true) {
-    return NextResponse.json({ error: "This league is not currently accepting orphan adoption requests." }, { status: 400 })
+  const listing = await prisma.findLeagueListing.findUnique({
+    where: { leagueId_rosterId: { leagueId, rosterId } },
+    select: { isActive: true },
+  })
+  const optedIn = league.lifecycleState !== 'archived' && (listing ? listing.isActive : toRecord(league.settings).orphanSeeking === true)
+  if (!optedIn || !(await openTeamRosterIds(leagueId, [rosterId])).has(rosterId)) {
+    return NextResponse.json({ error: 'This team is no longer accepting requests.' }, { status: 409 })
   }
 
   // TODO: enforce tier when League.requiredTier is added. This request flow is the right
   // place for the 1-tier join gate; invite-code joins stay exempt because they are explicit invites.
 
-  const alreadyInLeague = await prisma.roster.findFirst({
-    where: managedRosterWhere(leagueId, userId),
-    select: { id: true },
-  })
-  if (alreadyInLeague) {
+  const [managed, claimed] = await Promise.all([
+    prisma.roster.findFirst({ where: managedRosterWhere(leagueId, userId), select: { id: true } }),
+    prisma.leagueTeam.findFirst({
+      where: { leagueId, claimedByUserId: userId, lifecycleState: { not: 'ARCHIVED' }, role: { not: 'viewer' } },
+      select: { id: true },
+    }),
+  ])
+  if (managed || claimed) {
     return NextResponse.json({ error: "You already manage a team in this league." }, { status: 409 })
   }
 
@@ -154,16 +161,23 @@ export async function POST(req: NextRequest) {
   }
 
   const nextRequests = [...requests, request]
-  await prisma.league.update({
-    where: { id: leagueId },
+  const saved = await prisma.league.updateMany({
+    where: { id: leagueId, updatedAt: league.updatedAt },
     data: {
       settings: withOrphanAdoptionRequests(league.settings, nextRequests) as any,
     },
   })
 
-  return NextResponse.json({
-    ok: true,
-    request,
+  if (!saved.count) return NextResponse.json({ error: 'The league changed. Try sending your request again.' }, { status: 409 })
+  await createPlatformNotification({
+    userId: league.userId,
+    leagueId,
+    type: 'orphan_team_request',
+    title: 'New request for an open team',
+    body: 'A manager asked to take over a team. Review the request in Open teams.',
+    sourceKey: `orphan-team-request:${request.id}`,
+    meta: { actionHref: `/league/${encodeURIComponent(leagueId)}/orphan-teams`, actionLabel: 'Review request' },
   })
+  return NextResponse.json({ ok: true, request })
 }
 
