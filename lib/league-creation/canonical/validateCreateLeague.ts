@@ -42,6 +42,7 @@ import {
 import type { SupportedSport } from '@/lib/create-league-v2/state'
 import type { ValidationIssue } from '@/lib/league-creation/canonical/types'
 import {
+  bestBallMaxRegularWeeks,
   isBestBallSupportedSport,
   normalizeBestBallSettings,
 } from '@/lib/bestball/rules'
@@ -495,6 +496,15 @@ export function validateCreatePayload(
         error: 'Playoff teams cannot exceed team count',
         status: 400,
         errors: [{ path: 'conceptSetup.bestBall.playoffTeams', message: 'Playoff teams cannot exceed the number of teams in the league' }],
+      }
+    }
+    if (bestBall.contestStructure !== 'tournament') {
+      const bracketTeams = bestBall.playoffFormat === 'none' ? 0 : bestBall.playoffTeams
+      const maxWeeks = bestBallMaxRegularWeeks(bestBall.sport, bracketTeams)
+      // The NCAAF engine places brackets on its fixed calendar before saving the league.
+      if ((sport !== 'NCAAF' || bracketTeams < 2) && bestBall.regularSeasonLength > maxWeeks) {
+        const message = "The regular season and playoffs must fit in the sport's season."
+        return { ok: false, status: 400, error: message, errors: [{ path: 'conceptSetup.bestBall.regularSeasonLength', message }] }
       }
     }
   }
