@@ -20,6 +20,7 @@ import { readPayoutsView } from '@/lib/payouts/payoutService'
 import { PAYOUT_PLAN_KEY, readPayoutPlan } from '@/lib/payouts/payoutCalculator'
 import { executeLeagueSettingsPatch } from '@/lib/league/execute-league-settings-patch'
 import { buildRolloverAnnouncement, buildRolloverPlan, type RolloverInput, type RolloverPlan } from './rolloverWizard'
+import { isSeasonTotalBestBallLeague } from '@/lib/bestball/seasonTotalLeague'
 import { readDynastyRolloverDue, readDynastyRolloverView, setDynastyNextSeasonDues, type DynastyRolloverView } from './dynastyRolloverService'
 
 export type RolloverView = {
@@ -55,7 +56,7 @@ export async function readRolloverView(leagueId: string, userId: string | null |
     where: { id: leagueId },
     select: {
       userId: true, name: true, season: true, status: true, settings: true, platform: true,
-      leagueVariant: true, isDynasty: true, lifecycleState: true, lifecycleMetadata: true,
+      leagueVariant: true, isDynasty: true, lifecycleState: true, lifecycleMetadata: true, leagueType: true, bestBallMode: true,
       teams: { select: { teamName: true, ownerName: true, isOrphan: true } },
     },
   })
@@ -111,6 +112,8 @@ export async function readRolloverView(leagueId: string, userId: string | null |
     ? pv.result.places.map((p) => ({ place: p.place, cents: p.cents, team: p.rosterId ? pv.result!.names[p.rosterId] ?? null : null }))
     : []
   const draftOrder: RenewDraftOrderMode = resolveRenewDraftOrderMode(leagueSettings?.draftOrderMethod ?? null) ?? 'standings'
+  // A season-total best ball league renews fewest points first (renewRedraftLeague.ts, worstToFirstDraftRosterIds).
+  const draftOrderByPoints = isSeasonTotalBestBallLeague({ leagueType: league.leagueType, bestBallMode: league.bestBallMode, settings })
   const seasonOver = isSeasonOverForRenewal({
     status: league.status,
     dynastySeasonPhase: settings.dynastySeasonPhase as string | undefined,
@@ -129,6 +132,7 @@ export async function readRolloverView(leagueId: string, userId: string | null |
     managers: { active: league.teams.length - orphanTeams.length, orphanTeams },
     dues: { enabled: Boolean(dues?.enabled), amountDollars: duesAmount, unpaidTeams: dues?.enabled ? Math.max(0, league.teams.length - paidTeams) : 0 },
     draftOrder,
+    draftOrderByPoints,
     pendingTrades,
     pendingClaims,
   }
@@ -144,6 +148,7 @@ export async function readRolloverView(leagueId: string, userId: string | null |
     places,
     duesDollars: duesAmount,
     draftOrder,
+    draftOrderByPoints,
   }
 
   return {

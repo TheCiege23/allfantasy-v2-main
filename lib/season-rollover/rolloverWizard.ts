@@ -33,6 +33,8 @@ export type RolloverInput = {
   managers: { active: number; orphanTeams: readonly string[] }
   dues: { enabled: boolean; amountDollars: number | null; unpaidTeams: number }
   draftOrder: RenewDraftOrderMode
+  /** A season-total best ball league: its standings are points, so "worst" means fewest points. */
+  draftOrderByPoints?: boolean
   /** Cancelled by the renew; the commissioner should know before pressing it. */
   pendingTrades: number
   pendingClaims: number
@@ -78,6 +80,12 @@ const DRAFT_ORDER_WORDS: Record<RenewDraftOrderMode, { en: string; es: string }>
   random: { en: 'a random order', es: 'un orden aleatorio' },
   manual: { en: 'the order the commissioner set', es: 'el orden que fijó el comisionado' },
 }
+/** `standings` in a season-total best ball league, whose standings are points. */
+const FEWEST_POINTS_FIRST = { en: 'fewest points picking first', es: 'quien sumó menos puntos eligiendo primero' }
+
+function draftOrderWords(mode: RenewDraftOrderMode, byPoints: boolean | undefined) {
+  return mode === 'standings' && byPoints ? FEWEST_POINTS_FIRST : DRAFT_ORDER_WORDS[mode]
+}
 
 export const money = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`
 export const ord = (n: number, es: boolean) =>
@@ -96,6 +104,7 @@ export function buildRolloverAnnouncement(input: {
   places: ReadonlyArray<{ place: number; cents: number; team: string | null }>
   duesDollars: number | null
   draftOrder: RenewDraftOrderMode
+  draftOrderByPoints?: boolean
   language: 'en' | 'es'
 }): string {
   const es = input.language === 'es'
@@ -116,8 +125,8 @@ export function buildRolloverAnnouncement(input: {
         : `Dues for ${input.nextSeason} are $${input.duesDollars}.`
       : null,
     es
-      ? `El draft sigue ${DRAFT_ORDER_WORDS[input.draftOrder].es}. Confirma que vuelves.`
-      : `The draft goes by ${DRAFT_ORDER_WORDS[input.draftOrder].en}. Let us know you’re in.`,
+      ? `El draft sigue ${draftOrderWords(input.draftOrder, input.draftOrderByPoints).es}. Confirma que vuelves.`
+      : `The draft goes by ${draftOrderWords(input.draftOrder, input.draftOrderByPoints).en}. Let us know you’re in.`,
   ].filter((p): p is string => Boolean(p))
 
   return fitAnnouncement(parts, es ? 'Premios: ' : 'Payouts: ')

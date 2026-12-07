@@ -52,12 +52,31 @@ interface DraftTeam {
 
 type DraftOrderMode = 'random' | 'standings' | 'reverse_standings' | 'manual'
 
-const DRAFT_ORDER_OPTIONS: { value: DraftOrderMode; label: string; description: string }[] = [
-  { value: 'standings', label: 'Last season’s standings', description: 'Worst record picks first; the champion picks last.' },
-  { value: 'reverse_standings', label: 'Reverse standings', description: 'The champion picks first; the worst record picks last.' },
-  { value: 'random', label: 'Random', description: 'Shuffled by AllFantasy when you renew.' },
-  { value: 'manual', label: 'Manual', description: 'Set the exact order yourself.' },
-]
+/**
+ * The renewal's draft-order choices. `byPoints`: a season-total best ball league, whose standings are points,
+ * so "worst" means fewest points (lib/redraft/offseason/renewRedraftLeague.ts, `worstToFirstDraftRosterIds`).
+ */
+export function draftOrderOptions(byPoints: boolean): { value: DraftOrderMode; label: string; description: string }[] {
+  return [
+    {
+      value: 'standings',
+      label: 'Last season’s standings',
+      description: byPoints
+        ? 'The team with the fewest points picks first; the champion picks last.'
+        : 'Worst record picks first; the champion picks last.',
+    },
+    {
+      value: 'reverse_standings',
+      label: 'Reverse standings',
+      description: byPoints
+        ? 'The champion picks first; the team with the fewest points picks last.'
+        : 'The champion picks first; the worst record picks last.',
+    },
+    { value: 'random', label: 'Random', description: 'Shuffled by AllFantasy when you renew.' },
+    { value: 'manual', label: 'Manual', description: 'Set the exact order yourself.' },
+  ]
+}
+const DRAFT_ORDER_OPTIONS = draftOrderOptions(false)
 
 /** Moves one entry of `list` up (-1) or down (+1). Out-of-range moves return the list unchanged. */
 export function moveDraftTeam<T>(list: readonly T[], index: number, delta: -1 | 1): T[] {
@@ -110,6 +129,7 @@ export function RenewLeagueModal({ leagueId, isOpen, onClose, onRenewed }: Props
   const [nextSeason, setNextSeason] = useState(2026)
   const [currentSeason, setCurrentSeason] = useState(2025)
   const [currentLeagueType, setCurrentLeagueType] = useState('redraft')
+  const [keepBestBallFormat, setKeepBestBallFormat] = useState(false)
   const [selectedType, setSelectedType] = useState('redraft')
   const [members, setMembers] = useState<RenewMember[]>([])
   const [orphans, setOrphans] = useState<OrphanMember[]>([])
@@ -125,6 +145,8 @@ export function RenewLeagueModal({ leagueId, isOpen, onClose, onRenewed }: Props
   const [tournamentHubPath, setTournamentHubPath] = useState<string | null>(null)
   const [draftOrder, setDraftOrder] = useState<DraftOrderMode>('standings')
   const [manualOrder, setManualOrder] = useState<DraftTeam[]>([])
+  const [draftOrderByPoints, setDraftOrderByPoints] = useState(false)
+  const orderOptions = useMemo(() => draftOrderOptions(draftOrderByPoints), [draftOrderByPoints])
 
   // Post-renewal state
   const [result, setResult] = useState<{
@@ -164,8 +186,11 @@ export function RenewLeagueModal({ leagueId, isOpen, onClose, onRenewed }: Props
             : rawLt === 'keeper'
               ? 'keeper'
               : 'redraft'
-        setCurrentLeagueType(normalizedLt)
-        setSelectedType(normalizedLt)
+        const keepFormat = data.keepBestBallFormat === true
+        const renewalType = keepFormat ? 'redraft' : normalizedLt
+        setKeepBestBallFormat(keepFormat)
+        setCurrentLeagueType(renewalType)
+        setSelectedType(renewalType)
         setMembers(data.members ?? [])
         setOrphans(data.orphanMembers ?? [])
         setCheckedMembers(new Set((data.members ?? []).map((m: RenewMember) => m.id)))
@@ -174,6 +199,7 @@ export function RenewLeagueModal({ leagueId, isOpen, onClose, onRenewed }: Props
         setRenewalCompleted(data.renewalCompleted ?? false)
         setIsListedInFinder(data.isListedInFinder ?? false)
         setDispersalDraftEligible(data.dispersalDraftEligible ?? false)
+        setDraftOrderByPoints(data.draftOrderByPoints === true)
         const teams: DraftTeam[] = Array.isArray(data.draftTeams) ? data.draftTeams : []
         setManualOrder(teams)
         const saved = String(data.defaultDraftOrder ?? 'standings')
@@ -376,6 +402,9 @@ export function RenewLeagueModal({ leagueId, isOpen, onClose, onRenewed }: Props
                 <div className="space-y-3">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-cyan-400/90">{t('renew.step1Title')}</p>
                   <p className="text-[13px] leading-relaxed text-white/60">{t('renew.step1Body')}</p>
+                  {keepBestBallFormat ? (
+                    <p className="text-[12px] text-white/55">{t('renew.bestBallKeepsFormat')}</p>
+                  ) : (
                   <ul className="list-disc space-y-1.5 pl-4 text-[12px] text-white/45">
                     <li>
                       <strong className="text-white/70">Dynasty / C2C / Devy:</strong> managers, rosters, and history stay
@@ -390,6 +419,7 @@ export function RenewLeagueModal({ leagueId, isOpen, onClose, onRenewed }: Props
                       keeper lock / draft (Sleeper-style keeper carry).
                     </li>
                   </ul>
+                  )}
                 </div>
               )}
 
@@ -397,7 +427,7 @@ export function RenewLeagueModal({ leagueId, isOpen, onClose, onRenewed }: Props
                 <div className="space-y-6">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-cyan-400/90">{t('renew.step2Title')}</p>
 
-                  <div className="space-y-3">
+                  {!keepBestBallFormat && <div className="space-y-3">
                     <p className="text-[11px] font-bold uppercase tracking-wider text-white/40">League Type</p>
                     {LEAGUE_TYPES.map((type) => (
                       <label key={type.value}
@@ -420,7 +450,7 @@ export function RenewLeagueModal({ leagueId, isOpen, onClose, onRenewed }: Props
                         </div>
                       </label>
                     ))}
-                  </div>
+                  </div>}
 
                   {orphans.length > 0 && (
                     <div className="space-y-2">
@@ -511,7 +541,7 @@ export function RenewLeagueModal({ leagueId, isOpen, onClose, onRenewed }: Props
                     Moving <strong className="text-white/85">{currentSeason}</strong> →{' '}
                     <strong className="text-white/85">{nextSeason}</strong> as{' '}
                     <strong className="text-white/85">
-                      {LEAGUE_TYPES.find((x) => x.value === selectedType)?.label ?? selectedType}
+                      {keepBestBallFormat ? 'Best Ball' : (LEAGUE_TYPES.find((x) => x.value === selectedType)?.label ?? selectedType)}
                     </strong>
                     . {dispersalDraftEligible ? ' Dispersal draft may apply.' : ''}
                   </p>
@@ -525,21 +555,21 @@ export function RenewLeagueModal({ leagueId, isOpen, onClose, onRenewed }: Props
 
                   {selectedType === 'redraft' && (
                     <div className="space-y-2 pt-2" data-testid="renew-draft-order">
-                      <label htmlFor="renew-draft-order-select" className="text-[11px] font-bold uppercase tracking-wider text-white/40">
+                      <label htmlFor="renew-draft-order-select" className="text-[11px] font-bold uppercase tracking-wider text-white/60">
                         {nextSeason} draft order
                       </label>
                       <select
                         id="renew-draft-order-select"
                         value={draftOrder}
                         onChange={(e) => setDraftOrder(e.target.value as DraftOrderMode)}
-                        className="w-full rounded-lg border border-white/15 bg-[#0a1120] px-3 py-2 text-[13px] text-white/85"
+                        className="w-full rounded-lg border border-white/15 bg-[#0a1220] px-3 py-2 text-[13px] text-white/85"
                       >
-                        {DRAFT_ORDER_OPTIONS.map((o) => (
+                        {orderOptions.map((o) => (
                           <option key={o.value} value={o.value}>{o.label}</option>
                         ))}
                       </select>
-                      <p className="text-[11px] text-white/35">
-                        {DRAFT_ORDER_OPTIONS.find((o) => o.value === draftOrder)?.description}
+                      <p className="text-[11px] text-white/60">
+                        {orderOptions.find((o) => o.value === draftOrder)?.description}
                       </p>
                       {draftOrder === 'manual' && (
                         manualOrder.length === 0 ? (
