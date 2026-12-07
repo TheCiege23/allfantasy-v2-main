@@ -5,7 +5,7 @@
  * the list on top of the result (caught on a phone screenshot, 2026-12-03).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 vi.mock('next/link', () => ({
   default: ({ children, href, ...rest }: { children: React.ReactNode; href: string }) => (
@@ -45,8 +45,17 @@ afterEach(() => {
 })
 
 function renderCheck() {
+  const sports = ['NFL', 'NBA', 'NHL', 'MLB']
   render(
-    <LandingPlayerCheck copy={copy} signupHref="/signup?from=alerts" signedInHref="/core/players" signedIn={false} lang="en" coveredSports={['NFL', 'NBA', 'NHL', 'MLB']} />,
+    <LandingPlayerCheck
+      copy={copy}
+      signupHref="/signup?from=alerts"
+      signedInHref="/core/players"
+      signedIn={false}
+      lang="en"
+      coveredSports={sports}
+      sports={sports.map((code) => ({ code, label: code }))}
+    />,
   )
 }
 
@@ -100,6 +109,51 @@ describe('guest player check', () => {
     await screen.findByTestId('landing-player-check-result')
     fireEvent.change(input, { target: { value: 'valdez' } })
     await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeNull())
+  })
+
+  it('scopes the existing search to a selected sport, then can return to all sports', async () => {
+    fetchMock.mockImplementation(async (url: unknown) => ({
+      ok: true,
+      status: 200,
+      json: async () => {
+        const sport = new URL(String(url), 'https://allfantasy.test').searchParams.get('sport')
+        return sport ? rows.filter((row) => row.sport === sport) : rows
+      },
+    }))
+    renderCheck()
+    const all = screen.getByRole('button', { name: copy.allSports })
+    const baseball = screen.getByRole('button', { name: 'MLB' })
+    expect(all.getAttribute('aria-pressed')).toBe('true')
+
+    fireEvent.click(baseball)
+    fireEvent.change(screen.getByTestId('landing-player-check-input'), { target: { value: 'marcus' } })
+    await screen.findByRole('option', { name: /Marcus Valdez/ })
+    expect(baseball.getAttribute('aria-pressed')).toBe('true')
+    expect(screen.queryByRole('option', { name: /^Marcus Vale(?!z)/ })).toBeNull()
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('sport=MLB')
+
+    fireEvent.click(all)
+    await screen.findByRole('option', { name: /^Marcus Vale(?!z)/ })
+    expect(all.getAttribute('aria-pressed')).toBe('true')
+    expect(String(fetchMock.mock.calls.at(-1)?.[0])).not.toContain('sport=')
+  })
+
+  it('ignores an injury lookup that finishes after switching sports', async () => {
+    let finishStatus!: (value: Awaited<ReturnType<typeof defaultFetch>>) => void
+    const pendingStatus = new Promise<Awaited<ReturnType<typeof defaultFetch>>>((resolve) => {
+      finishStatus = resolve
+    })
+    fetchMock.mockImplementation(async (url: unknown) =>
+      String(url).startsWith('/api/players/status')
+        ? pendingStatus
+        : { ok: true, status: 200, json: async () => rows },
+    )
+    renderCheck()
+    fireEvent.change(screen.getByTestId('landing-player-check-input'), { target: { value: 'vale' } })
+    fireEvent.mouseDown(await screen.findByRole('option', { name: /^Marcus Vale(?!z)/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'MLB' }))
+    await act(async () => finishStatus({ ok: true, status: 200, json: async () => status }))
+    expect(screen.queryByTestId('landing-player-check-result')).toBeNull()
   })
 
   it('lists the player we can answer for first, once (production "lebron", 2026-12-03)', async () => {
