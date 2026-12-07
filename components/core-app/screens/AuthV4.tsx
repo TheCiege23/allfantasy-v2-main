@@ -561,7 +561,8 @@ function RedirectError() {
 }
 
 function SignIn({ callbackUrl }: { callbackUrl: string }) {
-  const copy = messagesFor(passwordSignInMessages, useAuthLanguage())
+  const language = useAuthLanguage()
+  const copy = messagesFor(passwordSignInMessages, language)
   useReferralClickFromUrl()
   const router = useRouter()
   const [method, setMethod] = useState<'password' | 'code'>('password')
@@ -577,7 +578,7 @@ function SignIn({ callbackUrl }: { callbackUrl: string }) {
   if (offerPasskey) {
     return (
       <div className="af-au-card">
-        <PasskeyOffer onDone={() => router.replace(callbackUrl)} />
+        <PasskeyOffer language={language} onDone={() => router.replace(callbackUrl)} />
       </div>
     )
   }
@@ -619,7 +620,7 @@ function SignIn({ callbackUrl }: { callbackUrl: string }) {
 
       {/* Face ID / fingerprint / Windows Hello, on a device that can (not the iOS app yet). Under the
           form: it is for a returning device, and at the top it was the first thing every PC saw. */}
-      <PasskeySignInButton callbackUrl={callbackUrl} />
+      <PasskeySignInButton callbackUrl={callbackUrl} language={language} />
 
       <DevBypassSignIn callbackUrl={callbackUrl} />
     </div>

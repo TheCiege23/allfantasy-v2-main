@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react'
 import { Fingerprint, KeyRound, ScanFace } from 'lucide-react'
 
 import { canUsePasskeys, deviceUnlockName, signInWithPasskey } from '@/lib/auth/passkey-client'
+import { passkeyCopy, passkeyError } from '@/lib/auth/passkeyMessages'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 
 /** The icon for this device's unlock: a face for Face ID, a fingerprint for the rest. */
 export function UnlockIcon({ name, size = 18 }: { name: string; size?: number }) {
@@ -17,7 +19,9 @@ export function UnlockIcon({ name, size = 18 }: { name: string; size?: number })
  * that cannot do it — including an iOS app build without native passkeys (lib/auth/passkey-client).
  * Not marked data-hide-in-ios-app: whether it shows is canUsePasskeys()'s call, not the CSS's.
  */
-export default function PasskeySignInButton({ callbackUrl }: { callbackUrl: string }) {
+export default function PasskeySignInButton({ callbackUrl, language }: { callbackUrl: string; language?: string }) {
+  const { language: contextLanguage } = useOptionalLanguage()
+  const activeLanguage = language ?? contextLanguage
   const [unlock, setUnlock] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -33,6 +37,7 @@ export default function PasskeySignInButton({ callbackUrl }: { callbackUrl: stri
     }
   }, [])
   if (!unlock) return null
+  const { copy, method } = passkeyCopy(activeLanguage, unlock)
 
   async function go() {
     if (busy) return
@@ -43,7 +48,7 @@ export default function PasskeySignInButton({ callbackUrl }: { callbackUrl: stri
       window.location.href = callbackUrl || '/core'
       return
     }
-    if (!result.cancelled) setError(result.error ?? "That didn't work. Please try again.")
+    if (!result.cancelled) setError(passkeyError(activeLanguage, result.error, 'signIn'))
     setBusy(false)
   }
 
@@ -58,7 +63,7 @@ export default function PasskeySignInButton({ callbackUrl }: { callbackUrl: stri
         data-testid="passkey-signin-button"
       >
         <UnlockIcon name={unlock} />
-        {busy ? 'Signing in…' : `Sign in with ${unlock === 'a passkey' ? 'a passkey' : unlock.replace(/^your /, '')}`}
+        {busy ? copy.signingIn : copy.signIn(method)}
       </button>
       {error ? (
         <p role="alert" className="af-au-error" style={{ margin: 0, textAlign: 'center' }}>

@@ -179,7 +179,7 @@ const ES: Record<string, string> = {
   'Invite friends to fill the league': 'Invita a amigos para llenar la liga',
   'League spots': 'Plazas de la liga',
   Full: 'Completa',
-  'Anyone with the link can request to join while spots are open.': 'Cualquiera con el enlace puede pedir unirse mientras haya plazas libres.',
+  'Share this link so managers can join when a spot is open.': 'Comparte este enlace para que los mánagers puedan unirse cuando haya un lugar libre.',
   'Ask your commissioner for the league invite link.': 'Pídele a tu comisionado el enlace de invitación de la liga.',
   'Share your league': 'Comparte tu liga',
   'Copy invite link': 'Copiar enlace de invitación',
@@ -1279,6 +1279,7 @@ const ES: Record<string, string> = {
   'Already warned this week.': 'Ya le advertiste esta semana.',
   'That message did not send. Try again.': 'Ese mensaje no se envió. Inténtalo de nuevo.',
   'Manage members': 'Gestionar miembros',
+  'Invite managers': 'Invitar a mánagers',
   'Nudged 1 manager. They got a notification.': 'Avisaste a 1 mánager. Recibió una notificación.',
   'Needs attention': 'Necesita atención',
 }

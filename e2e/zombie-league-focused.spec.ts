@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { installZombieLeagueE2EMocks } from './helpers/mockZombieLeagueE2E'
+import { buildZombieLeagueGetPayload, installZombieLeagueE2EMocks } from './helpers/mockZombieLeagueE2E'
 
 test.describe.configure({ mode: 'serial', timeout: 120_000 })
 
@@ -42,7 +42,7 @@ test.describe('@zombie focused league shell + Chimmy DM + commissioner', () => {
     expect(String(chimmyDm.bodies[0]?.message ?? '')).toMatch(/serum/i)
   })
 
-  test('items page lists inventory and commissioner ops opens zombie settings tabs', async ({ page }) => {
+  test('items page lists inventory and commissioner opens the shared hub', async ({ page }) => {
     await installZombieLeagueE2EMocks(page, leagueId)
     await page.goto(`/zombie/${leagueId}/items`)
 
@@ -54,10 +54,38 @@ test.describe('@zombie focused league shell + Chimmy DM + commissioner', () => {
       timeout: 30_000,
     })
 
+    const hub = (url: URL) => url.pathname === `/league/${leagueId}` && url.searchParams.get('view') === 'commissioner'
+    // This league exists only in the UI fixture, so assert the real destination before it needs a database row.
+    await page.route(hub, (route) => route.fulfill({ contentType: 'text/html', body: '<title>Commissioner Hub</title>' }))
     await page.getByTestId('zombie-nav-commissioner').click()
-    await expect(page.getByRole('dialog', { name: /Commissioner settings/i })).toBeVisible({ timeout: 15_000 })
-    await expect(page.getByRole('button', { name: 'Zombie Setup' })).toBeVisible()
-    await page.getByRole('button', { name: 'Zombie Setup' }).click()
-    await expect(page.getByRole('heading', { name: 'League structure' })).toBeVisible({ timeout: 15_000 })
+    await expect(page).toHaveURL(hub)
+  })
+
+  test('Spanish phone users can respond to a horde sit-out', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.context().addCookies([{ name: 'af_lang', value: 'es', url: baseURL! }])
+    await page.addInitScript(() => localStorage.setItem('af_lang', 'es'))
+    await installZombieLeagueE2EMocks(page, leagueId)
+
+    let decision: string | undefined
+    await page.route('**/api/zombie/league?**', (route) =>
+      route.fulfill({
+        json: {
+          ...buildZombieLeagueGetPayload(leagueId),
+          hordeSitOuts: { myPendingResponse: decision ? null : { sitOutId: 'sit-out-qa', week: 3 } },
+        },
+      }),
+    )
+    await page.route('**/zombie/horde-sit-outs/sit-out-qa/respond', (route) => {
+      decision = route.request().postDataJSON().decision
+      return route.fulfill({ json: { ok: true } })
+    })
+
+    await page.goto(`/zombie/${leagueId}`)
+    await page.getByRole('button', { name: /^Alertas de la horda/ }).click()
+    await expect(page.getByText(/Te propusieron descansar en la semana 3/)).toBeVisible()
+    await page.getByRole('button', { name: 'Seguir en juego' }).click()
+    await expect(page.getByText('Por ahora no tienes alertas personales de la horda.')).toBeVisible()
+    expect(decision).toBe('no')
   })
 })

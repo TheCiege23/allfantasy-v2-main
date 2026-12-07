@@ -392,7 +392,7 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
             <LeagueHealthCard
               leagueId={league.id}
               imported={!league.native}
-              settingsHref={`/league/${encodeURIComponent(league.id)}?view=commissioner`}
+              settingsHref={(panel) => `/league/${encodeURIComponent(league.id)}?view=settings&settingsPanel=${encodeURIComponent(panel)}`}
               leagueName={league.name}
             />
           </div>

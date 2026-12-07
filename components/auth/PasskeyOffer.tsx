@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react'
 
 import { addPasskey, canUsePasskeys, deviceUnlockName, hasSavedPasskey } from '@/lib/auth/passkey-client'
 import { UnlockIcon } from '@/components/auth/PasskeySignInButton'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { passkeyCopy, passkeyError } from '@/lib/auth/passkeyMessages'
 
 const DISMISSED_KEY = 'af:passkey-offer-dismissed-at'
 const ASK_AGAIN_AFTER_MS = 30 * 24 * 60 * 60 * 1000
@@ -43,7 +45,9 @@ export async function shouldOfferPasskey(): Promise<boolean> {
  * One question, two buttons: turn on Face ID (fingerprint, Windows Hello) for next time, or not.
  * `onDone` runs after either answer — the caller carries on to where they were going.
  */
-export default function PasskeyOffer({ onDone, compact = false }: { onDone: () => void; compact?: boolean }) {
+export default function PasskeyOffer({ onDone, compact = false, language }: { onDone: () => void; compact?: boolean; language?: string }) {
+  const { language: contextLanguage } = useOptionalLanguage()
+  const activeLanguage = language ?? contextLanguage
   // Read after mount: the server cannot know the device, and its HTML must match the first render.
   const [unlock, setUnlock] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -51,7 +55,7 @@ export default function PasskeyOffer({ onDone, compact = false }: { onDone: () =
   const [error, setError] = useState<string | null>(null)
   useEffect(() => setUnlock(deviceUnlockName()), [])
   if (!unlock) return null
-  const short = unlock.replace(/^your /, '')
+  const { copy, method } = passkeyCopy(activeLanguage, unlock)
 
   async function turnOn() {
     if (busy) return
@@ -63,7 +67,7 @@ export default function PasskeyOffer({ onDone, compact = false }: { onDone: () =
       window.setTimeout(onDone, 1400)
       return
     }
-    if (!result.cancelled) setError(result.error ?? "That didn't work. Please try again.")
+    if (!result.cancelled) setError(passkeyError(activeLanguage, result.error, 'setup'))
     setBusy(false)
   }
 
@@ -92,14 +96,10 @@ export default function PasskeyOffer({ onDone, compact = false }: { onDone: () =
       ) : null}
       <div style={{ display: 'grid', gap: 6 }}>
         <h2 style={{ margin: 0, fontSize: compact ? 17 : 20, fontWeight: 700, color: 'var(--text)' }}>
-          {done ? "You're all set" : `Sign in with ${short} next time?`}
+          {done ? copy.ready : copy.offer(method)}
         </h2>
         <p style={{ margin: 0, fontSize: 14, lineHeight: 1.5, color: 'var(--muted, var(--text2))' }}>
-          {done
-            ? `Next time, tap “Sign in with ${short}”.`
-            : `No password to type. ${
-                unlock === 'Face ID' ? 'Your face' : unlock === 'Touch ID' || unlock === 'your fingerprint' ? 'Your fingerprint' : 'Your face, fingerprint or PIN'
-              } stays on this device — AllFantasy never sees it.`}
+          {done ? copy.nextTime(method) : copy.privacy}
         </p>
       </div>
       {done ? null : (
@@ -121,7 +121,7 @@ export default function PasskeyOffer({ onDone, compact = false }: { onDone: () =
               opacity: busy ? 0.6 : 1,
             }}
           >
-            {busy ? 'Setting up…' : `Turn on ${short}`}
+            {busy ? copy.settingUp : copy.turnOn(method)}
           </button>
           <button
             type="button"
@@ -130,7 +130,7 @@ export default function PasskeyOffer({ onDone, compact = false }: { onDone: () =
             data-testid="passkey-offer-decline"
             style={{ minHeight: 44, background: 'transparent', border: 'none', color: 'var(--muted, var(--text2))', fontSize: 14, textDecoration: 'underline' }}
           >
-            Not now
+            {copy.notNow}
           </button>
         </div>
       )}
