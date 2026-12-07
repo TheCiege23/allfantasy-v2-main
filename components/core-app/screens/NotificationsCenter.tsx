@@ -436,17 +436,21 @@ function ScopedNotificationsCenter({ data }: NotificationsCenterProps) {
         <button type="button" className="af-nt-filter" aria-pressed={!unreadOnly} onClick={() => setUnreadOnly(false)}>{copy('All')}</button>
         <button type="button" className="af-nt-filter" aria-pressed={unreadOnly} onClick={() => setUnreadOnly(true)}>{m.unreadFilter}</button>
         <details className="af-nt-filter-menu">
-          <summary className="af-nt-filter"><SlidersHorizontal size={15} aria-hidden="true" />{m.filters}{filter !== 'all' || league ? <span className="af-nt-filter-active" role="img" aria-label={m.filtersApplied} /> : null}</summary>
+          <summary className="af-nt-filter">
+            <SlidersHorizontal size={15} aria-hidden="true" />
+            {m.filters}
+            {filter !== 'all' || league ? <span className="af-nt-filter-active" role="img" aria-label={m.filtersApplied} /> : null}
+          </summary>
           <div className="af-nt-filter-options">
-        {!data.leagueId && leagues.length > 0 ? (
-          <select className="af-nt-filter" aria-label={copy('League')} value={league} onChange={(event) => setLeague(event.target.value)}>
-            <option value="">{copy('All leagues')}</option>
-            {leagues.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-          </select>
-        ) : null}
-        <select className="af-nt-filter" aria-label={copy('Category')} value={filter} onChange={(event) => setFilter(event.target.value as NotificationFilter)}>
-          {visibleFilters(data.mentionsAvailable || data.rest.some((row) => row.kind === 'mentions')).map(({id}) => <option key={id} value={id}>{id === 'all' ? copy('All categories') : filterLabel(id)}</option>)}
-        </select>
+            {!data.leagueId && leagues.length > 0 ? (
+              <select className="af-nt-filter" aria-label={copy('League')} value={league} onChange={(event) => setLeague(event.target.value)}>
+                <option value="">{copy('All leagues')}</option>
+                {leagues.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+              </select>
+            ) : null}
+            <select className="af-nt-filter" aria-label={copy('Category')} value={filter} onChange={(event) => setFilter(event.target.value as NotificationFilter)}>
+              {visibleFilters(data.mentionsAvailable || data.rest.some((row) => row.kind === 'mentions')).map(({id}) => <option key={id} value={id}>{id === 'all' ? copy('All categories') : filterLabel(id)}</option>)}
+            </select>
           </div>
         </details>
       </div>
