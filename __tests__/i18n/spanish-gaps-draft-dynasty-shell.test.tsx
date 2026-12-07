@@ -330,14 +330,14 @@ function renderWorkspace(league = wsLeague(), activeTab = 'native_home') {
 const WS_EN = [
   'All leagues', 'Jump to a league', 'Hosted on AF · Beta', 'NFL · Wk 5', 'Native on AllFantasy',
   'Commissioner', '12\u00a0teams', 'League settings', 'Setup', 'Regular season', 'Offseason', 'Section', 'League section',
-  'Current section', 'League sections', 'Mobile league navigation', 'Your leagues', 'Close league switcher', 'Search your leagues',
+  'Current section', 'More league tools', 'Mobile league navigation', 'Your leagues', 'Close league switcher', 'Search your leagues',
   'League filters', 'All 2', 'On AF', 'Synced', 'Create league', 'Import league', 'Create a league', '2 leagues',
   'Collapse the league rail', 'League navigation', 'Dynasty Den, switch league',
   'League progress', 'Switch league', 'AllFantasy dashboard',
 ]
 
 describe('native league workspace', () => {
-  it('English: shell labels, phase strip and bottom bar are unchanged', () => {
+  it('English: the shell and bottom navigation show the current league sections', () => {
     const { container } = renderWorkspace(wsLeague(), 'somewhere_else')
     expectAll(readable(), WS_EN)
     const bottom = [...container.querySelector('.nl-bottom-nav')!.children].map((el) => el.textContent)
@@ -352,7 +352,7 @@ describe('native league workspace', () => {
     const { container } = renderWorkspace(wsLeague(), 'somewhere_else')
     const text = readable()
     expectNone(text, ['All leagues', 'Your settings', 'Jump to a league', 'Hosted on AF', 'Native on AllFantasy', '12\u00a0teams',
-      'League settings', 'Regular season', 'Offseason', 'Current section', 'League sections', 'Search your leagues', 'All 2',
+      'League settings', 'Regular season', 'Offseason', 'Current section', 'More league tools', 'Search your leagues', 'All 2',
       'Synced', 'Create league', 'Import league', 'Create a league', '2 leagues', 'Previous league', 'switch league'])
     // The rail rows carry their own week label (LeagueRail), so the top bar's week is read where it renders.
     expect(container.querySelector('.nl-sport-week')!.textContent).toBe('NFL · Sem. 5')
