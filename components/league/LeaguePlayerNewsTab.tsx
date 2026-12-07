@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { LeagueMore } from '@/components/league/LeagueMore'
 import { Share2 } from 'lucide-react'
 import { useSleeperPlayers } from '@/lib/hooks/useSleeperPlayers'
 import { getRosterPlayerIds } from '@/lib/waiver-wire/roster-utils'
@@ -115,7 +116,7 @@ const FILTERS: Array<{ id: LeagueNewsKind | 'all' | 'mine'; label: string }> = [
 ]
 const KIND_LABEL: Record<LeagueNewsKind, string> = { injury: 'Injury', trade: 'Trade', signing: 'Signing / release', roster: 'Roster move', other: 'News' }
 
-export function LeaguePlayerNewsTab({ leagueId, sport }: { leagueId: string; sport: string }) {
+export function LeaguePlayerNewsTab({ leagueId, sport, dynasty = false }: { leagueId: string; sport: string; dynasty?: boolean }) {
   /*
    * 2026-11-28 (owner: "news tab should show news for that sport only! updates on trades, injuries, releases, call
    * ups"): the tab opens on the league's sport, every story, filterable by kind; "My players" is the old roster view.
@@ -211,28 +212,38 @@ export function LeaguePlayerNewsTab({ leagueId, sport }: { leagueId: string; spo
     toastTimer.current = setTimeout(() => setToast(''), 2500)
   }
 
+  const primaryFilters = ['all', 'mine', 'injury']
+  const selectedSecondary = primaryFilters.includes(filter) ? undefined : FILTERS.find((item) => item.id === filter)?.label
+  const renderFilter = (f: (typeof FILTERS)[number]) => (
+    <button
+      key={f.id}
+      type="button"
+      aria-pressed={filter === f.id}
+      onClick={() => setFilter(f.id)}
+      className="min-h-[36px] shrink-0 rounded-full border px-3 text-[13px] font-bold"
+      style={filter === f.id ? { borderColor: T.text, background: T.text, color: '#0b0f19' } : { borderColor: T.line, color: T.text2 }}
+      data-testid={`league-news-filter-${f.id}`}
+    >
+      {f.label}
+    </button>
+  )
+
   return (
     <section className="flex flex-col gap-4 px-4 py-5 sm:px-5" aria-labelledby="league-news-title" data-testid="league-news-tab">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="league-news-title" className="m-0 text-[24px] font-extrabold" style={{ color: T.text }}>{sportLabel} news</h2>
         <span className="text-[14px]" style={{ color: T.muted }}>Injuries, trades, signings, releases and call-ups</span>
       </div>
-      <div className="flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Show" data-testid="league-news-filters">
-        {FILTERS.map((f) => (
-          <button
-            key={f.id}
-            type="button"
-            aria-pressed={filter === f.id}
-            onClick={() => setFilter(f.id)}
-            className="min-h-[36px] shrink-0 rounded-full border px-3 text-[13px] font-bold"
-            style={filter === f.id ? { borderColor: T.text, background: T.text, color: '#0b0f19' } : { borderColor: T.line, color: T.text2 }}
-            data-testid={`league-news-filter-${f.id}`}
-          >
-            {f.label}
-          </button>
-        ))}
+      <div className="flex flex-wrap gap-2 pb-1" role="group" aria-label="Show" data-testid="league-news-filters">
+        {(dynasty ? FILTERS.filter((f) => primaryFilters.includes(f.id)) : FILTERS).map(renderFilter)}
       </div>
-
+      {dynasty ? (
+        <LeagueMore testId="dynasty-news-more" label="More news filters" current={selectedSecondary}>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Other news categories">
+            {FILTERS.filter((f) => !primaryFilters.includes(f.id)).map(renderFilter)}
+          </div>
+        </LeagueMore>
+      ) : null}
       {failed ? (
         <p className="rounded-xl border px-4 py-6 text-center text-[14px]" style={{ borderColor: T.line, color: T.muted }}>
           We couldn&apos;t load {sportLabel} news. Try again shortly.

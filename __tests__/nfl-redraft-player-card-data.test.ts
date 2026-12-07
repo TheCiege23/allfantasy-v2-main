@@ -122,7 +122,7 @@ describe('PlayerAvatar — fallback chain (URL classification + DEF special case
   })
 
   it('promotes the team logo to primary avatar for DEF rows', () => {
-    expect(src).toMatch(/const isDefRow = isDefRowForAvatar\(position\)/)
+    expect(src).toMatch(/const isDefRow = isDefRowForAvatar\(position, sport\)/)
     expect(src).toMatch(
       /const showDefLogoAsPrimary = isDefRow && showTeamLogo && !defLogoError/,
     )

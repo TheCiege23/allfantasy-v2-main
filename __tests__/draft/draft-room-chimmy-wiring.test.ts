@@ -15,7 +15,8 @@ describe('draft room ↔ Chimmy wiring', () => {
   it('mounts the helper panel in the phone tray', () => {
     expect(src).not.toMatch(/helperPanel=\{undefined\}/)
     // 2026-11-19: the phone's Chimmy tab shows the merged Chimmy (next pick, suggestions, Chimmy).
-    expect(src).toMatch(/helperPanel=\{simpleRoom \? simpleChimmyTabNode : chimmyTabNode\}/)
+    expect(src).toMatch(/const draftChimmyTab = focusedDynastyRoom \? simpleChimmyTabNode : chimmyTabNode/)
+    expect(src).toMatch(/helperPanel=\{simpleRoom \? simpleChimmyTabNode : draftChimmyTab\}/)
     // 2026-11-28 (Sleeper pass 5): a redraft snake room keeps every Chimmy piece, folded under "More from Chimmy".
     expect(src.slice(src.indexOf('const simpleChimmyTabNode = ('))).toMatch(/\{helperPanelNode\}/)
     expect(src.slice(src.indexOf('const chimmyTabNode = ('))).toMatch(/\{helperPanelNode\}/)

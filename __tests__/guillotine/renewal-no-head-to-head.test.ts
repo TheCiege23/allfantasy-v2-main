@@ -20,7 +20,8 @@ function makeDb() {
     redraftSeason: {
       findUnique: vi.fn(async () => ({ sport: 'NBA', season: 2026, totalWeeks: 22, playoffStartWeek: 19, medianGame: false })),
       findFirst: vi.fn(async () => null),
-      create: vi.fn(async ({ data }: any) => ({ id: 's-2027', ...data })),
+      createMany: vi.fn(async (_input: unknown) => ({ count: 1 })),
+      findUniqueOrThrow: vi.fn(async () => ({ id: 's-2027' })),
     },
     league: {
       findFirst: vi.fn(async () => ({ id: 'L1', userId: 'u-a', settings: {}, survivorMode: false, teams: [] })),
@@ -44,7 +45,7 @@ describe('renewing a guillotine league', () => {
     const db = makeDb()
     const next = await ensureNextRedraftSeasonShell('L1', 's-2026', db as any)
     expect(next).toEqual({ id: 's-2027', season: 2027 })
-    const data = (db.redraftSeason.create.mock.calls[0] as any)[0].data
+    const data = (db.redraftSeason.createMany.mock.calls[0] as any)[0].data
     expect(data.playoffStartWeek).toBe(data.totalWeeks + 1)
     expect(db.redraftMatchup.create).not.toHaveBeenCalled()
     expect(db.redraftRoster.create).toHaveBeenCalledTimes(4)
@@ -55,7 +56,7 @@ describe('renewing a guillotine league', () => {
     m.isGuillotineLeague.mockResolvedValue(false)
     const db = makeDb()
     await ensureNextRedraftSeasonShell('L1', 's-2026', db as any)
-    expect((db.redraftSeason.create.mock.calls[0] as any)[0].data.playoffStartWeek).toBe(19)
+    expect((db.redraftSeason.createMany.mock.calls[0] as any)[0].data.playoffStartWeek).toBe(19)
     expect(db.redraftMatchup.create.mock.calls.length).toBeGreaterThan(0)
   })
 })

@@ -287,7 +287,7 @@ export function PlayerPool({ sport, mockDraftId, rookiePool = false, draftedIds,
                       })()}
                     </div>
                     {stats.length ? (
-                      <p data-testid={`legacy-mock-stats-${p.id}`} className="ml-9 text-[10px] text-white/55">
+                      <p data-testid={`legacy-mock-stats-${p.id}`} className="ml-9 text-[11px] text-white/55">
                         {[p.statSeason, ...stats].filter(Boolean).join(' · ')}
                       </p>
                     ) : null}

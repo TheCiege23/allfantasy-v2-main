@@ -712,7 +712,7 @@ describe('🛑 a draft pick reaches the TOTAL, not just the row', () => {
   })
 
   it('refreshes quotes when the league or server book changes', () => {
-    expect(code).toContain('[pricedBy, props.league?.id, props.league?.teamCount, rosterData?.pickPreviewBook]')
+    expect(code).toContain('[pricedBy, props.league?.id, props.league?.teamCount, props.sport, rosterData?.pickPreviewBook]')
   })
 })
 

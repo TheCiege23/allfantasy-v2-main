@@ -3108,7 +3108,7 @@ function LeagueTabRouter({
     case 'activity':
       return <LeagueActivityTab leagueId={leagueId} />
     case 'news':
-      return <LeaguePlayerNewsTab leagueId={leagueId} sport={String(selectedLeague.sport ?? 'NFL')} />
+      return <LeaguePlayerNewsTab leagueId={leagueId} sport={String(selectedLeague.sport ?? 'NFL')} dynasty={isDynastyLeague(selectedLeague)} />
     case 'league_chat': {
       /*
        * 10a. This case used to render a card telling the reader that chat was

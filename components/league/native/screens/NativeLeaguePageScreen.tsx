@@ -7,6 +7,8 @@ import { fmt1, initialsOf } from '@/lib/league/native/nativeScreenModels'
 import type { LeagueWeekCard, LeagueWeekCards, LeagueWeekCardTeam } from '@/server/services/nativeLeagueWeekCards'
 import { NativeStandingsScreen } from './NativeStandingsScreen'
 import { noScheduleYet } from '@/lib/league/scheduleState'
+import { isDynastyLeague } from '@/lib/league/isDynastyLeague'
+import { LeagueMore } from '@/components/league/LeagueMore'
 
 /**
  * The League page (owner, 2026-11-27): Sleeper's League tab is three things — every matchup this week,
@@ -22,6 +24,15 @@ export function NativeLeaguePageScreen(props: {
   teams?: ReadonlyArray<{ id: string; teamName: string }>
 }) {
   const { league, isCommissioner, onSelectTab, teams } = props
+  const dynasty = isDynastyLeague(league)
+  const stories = noScheduleYet(league) ? null : <LeagueStories leagueId={league.id} />
+  const history = (
+    <div className="nls-lp-more">
+      <button type="button" className="nls-btn" data-testid="league-page-history" onClick={() => onSelectTab('legacy')}>
+        League history
+      </button>
+    </div>
+  )
   return (
     <div className="nls nls-league-page" data-testid="native-league-page">
       {/*
@@ -39,18 +50,17 @@ export function NativeLeaguePageScreen(props: {
         standings, as Sleeper's League tab goes matchups then standings (polish pass, 2026-12-01: two story cards above
         them pushed the standings to the third screen of a phone).
       */}
-      {noScheduleYet(league) ? null : <LeagueStories leagueId={league.id} />}
+      {dynasty ? null : stories}
       {/* Nothing has happened before the draft: no Activity section until there is some. */}
       {noScheduleYet(league) ? null : (
         <section aria-label="Activity">
           <LeagueActivityTab leagueId={league.id} />
         </section>
       )}
-      <div className="nls-lp-more">
-        <button type="button" className="nls-btn" data-testid="league-page-history" onClick={() => onSelectTab('legacy')}>
-          League history
-        </button>
-      </div>
+      <LeagueMore enabled={dynasty} testId="dynasty-league-more" label="More league information">
+        {dynasty ? stories : null}
+        {history}
+      </LeagueMore>
     </div>
   )
 }

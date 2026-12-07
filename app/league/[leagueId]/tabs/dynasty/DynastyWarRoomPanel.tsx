@@ -9,6 +9,7 @@
  * (e.g. future picks) instead of fabricating values. Dynasty horizon, not redraft.
  */
 import { useCallback, useEffect, useState } from 'react'
+import { LeagueMore } from '@/components/league/LeagueMore'
 import { AlertTriangle, ArrowLeftRight, Compass, Layers, Loader2, ShieldQuestion, Sparkles } from 'lucide-react'
 import '@/components/dynasty/dynasty-era.css'
 import { PlayerHeadshot } from '@/components/league/PlayerHeadshot'
@@ -206,9 +207,9 @@ export function DynastyWarRoomPanel({ leagueId }: { leagueId: string }) {
         </span>
       </div>
 
-      {/* Team direction + age/value summary + data status */}
+      {/* Team direction */}
       <div
-        className="grid gap-2 dyn-well rounded-lg p-3 sm:grid-cols-3"
+        className="dyn-well rounded-lg p-3"
         data-testid="dynasty-war-room-direction-card"
       >
         <div>
@@ -222,30 +223,6 @@ export function DynastyWarRoomPanel({ leagueId }: { leagueId: string }) {
             ) : null}
           </p>
         </div>
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-white/40">{tw('dynastyWarRoom.panel.ageValue')}</p>
-          <p className="text-[11px] text-white/70">
-            {direction?.avgStarterAge != null ? twi('dynastyWarRoom.panel.avgStarterAge', { age: direction.avgStarterAge }) : tw('dynastyWarRoom.panel.ageNa')}
-            {direction?.youngValueShare != null ? ` · ${twi('dynastyWarRoom.panel.youngShare', { pct: (direction.youngValueShare * 100).toFixed(0) })}` : ''}
-          </p>
-        </div>
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-white/40">{tw('dynastyWarRoom.panel.data')}</p>
-          <p className="text-[11px] text-white/60">
-            {/* Ranked free agents only: NHL dynasty prospects are listed in the waiver tool. */}
-            {twi('dynastyWarRoom.panel.dataLine', {
-              fas: context.freeAgents?.filter((p) => p.prospectSource !== 'fantrax').length ?? 0,
-              val: context.availability?.playerValues === 'available' ? '✓' : '—',
-              age: context.availability?.playerAges === 'available' ? '✓' : '—',
-              picks:
-                context.availability?.futurePicks === 'available'
-                  ? '✓'
-                  : context.availability?.futurePicks === 'partial'
-                    ? tw('dynastyWarRoom.panel.partial')
-                    : '—',
-            })}
-          </p>
-        </div>
       </div>
 
       {/* Roster needs */}
@@ -254,7 +231,7 @@ export function DynastyWarRoomPanel({ leagueId }: { leagueId: string }) {
           <p className="text-[11px] font-bold uppercase tracking-wide text-white/40">
             {twi('dynastyWarRoom.panel.rosterNeeds', { score: needs.urgencyScore })}
           </p>
-          <div className="mt-2 grid gap-2 sm:grid-cols-3">
+          <div className="mt-2">
             <div>
               <p className="text-[11px] font-semibold text-rose-300/80">{tw('dynastyWarRoom.panel.needs')}</p>
               {needs.needs.length ? (
@@ -267,325 +244,8 @@ export function DynastyWarRoomPanel({ leagueId }: { leagueId: string }) {
                 <p className="text-[11px] text-white/40">{tw('dynastyWarRoom.panel.noneDetected')}</p>
               )}
             </div>
-            <div>
-              <p className="text-[11px] font-semibold text-emerald-300/80">{tw('dynastyWarRoom.panel.strengths')}</p>
-              {needs.strengths.length ? (
-                needs.strengths.slice(0, 4).map((s) => (
-                  <p key={s} className="text-[11px] text-white/60">
-                    {s}
-                  </p>
-                ))
-              ) : (
-                <p className="text-[11px] text-white/40">—</p>
-              )}
-            </div>
-            <div>
-              <p className="text-[11px] font-semibold text-amber-300/80">{tw('dynastyWarRoom.panel.targetPositions')}</p>
-              <p className="text-[11px] text-white/60">{needs.tradeTargetPositions.join(', ') || '—'}</p>
-            </div>
           </div>
         </div>
-      )}
-
-      {/* Taxi watch */}
-      {taxiPlayers.length > 0 && (
-        <div
-          className="dyn-well rounded-lg p-3"
-          data-testid="dynasty-war-room-taxi-watch"
-        >
-          <p className="text-[11px] font-bold uppercase tracking-wide text-white/40">{tw('dynastyWarRoom.panel.taxiWatch')}</p>
-          <div className="mt-1 flex flex-wrap gap-2">
-            {taxiPlayers.map((p) => (
-              <span key={p.playerId} className="rounded-md bg-white/[0.04] px-2 py-1 text-[11px] text-white/70">
-                <Face id={p.playerId} name={p.playerName} position={p.position} sport={context.sport} />
-                {p.playerName} ({p.position}){p.age != null ? ` · ${p.age}` : ''}
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Pick capital — real future_draft_picks; honest provider-limited states. */}
-      <div
-        className="dyn-well rounded-lg p-3"
-        data-testid="dynasty-war-room-pick-capital"
-      >
-        <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-white/40">
-          <Layers className="h-3.5 w-3.5" /> {tw('dynastyWarRoom.panel.pickCapital')}
-          {picksState === 'available' && myPicks.length > 0 ? (
-            <span className="ml-1 dyn-badge-gold rounded-full px-2 py-0.5 text-[11px] font-semibold">
-              {twi('dynastyWarRoom.panel.picksTier', { count: myPicks.length, tier: Math.round(pickTierTotal * 10) / 10 })}
-            </span>
-          ) : null}
-        </p>
-        {picksState === 'missing' ? (
-          <p className="mt-2 text-[11px] text-amber-200/80" data-testid="dynasty-war-room-pick-capital-limited">
-            {tw('dynastyWarRoom.panel.picksMissing')}
-          </p>
-        ) : myPicks.length === 0 ? (
-          picksState === 'partial' ? null : (
-            <p className="mt-2 text-[11px] text-white/50" data-testid="dynasty-war-room-pick-capital-empty">
-              {tw('dynastyWarRoom.panel.picksEmpty')}
-            </p>
-          )
-        ) : (
-          <div className="mt-2 flex flex-wrap gap-2" data-testid="dynasty-war-room-pick-capital-list">
-            {myPicks.map((pk) => (
-              <span
-                key={pk.id}
-                className={`${pk.round === 1 ? 'dyn-chip-r1' : 'dyn-chip'} inline-flex items-center rounded-md px-2 py-1 text-[11px]`}
-                title={
-                  pk.traded
-                    ? pk.originalTeamName
-                      ? twi('dynastyWarRoom.panel.acquiredFrom', { team: pk.originalTeamName })
-                      : tw('dynastyWarRoom.panel.acquiredViaTrade')
-                    : tw('dynastyWarRoom.panel.originalPick')
-                }
-              >
-                {pk.season} R{pk.round}
-                {pk.traded ? <ArrowLeftRight className="ml-1 h-3 w-3 text-amber-300/80" aria-hidden /> : null}
-                {pk.estValue != null ? <span className="text-white/40">{` · ${twi('dynastyWarRoom.panel.tier', { tier: pk.estValue })}`}</span> : null}
-              </span>
-            ))}
-          </div>
-        )}
-        {picksState === 'partial' ? (
-          <p className="mt-2 text-[11px] text-amber-200/80" data-testid="dynasty-war-room-pick-capital-partial">
-            {myPicks.length > 0 ? tw('dynastyWarRoom.panel.partialSome') : tw('dynastyWarRoom.panel.partialNone')}
-          </p>
-        ) : null}
-        <p className="mt-1.5 text-[11px] text-white/30">
-          {tw('dynastyWarRoom.panel.tiersNote')}
-        </p>
-      </div>
-
-      {/* Tool buttons — every one wired to a real route */}
-      <div className="flex flex-wrap gap-2">
-        {(['buy-sell-hold', 'waivers', 'lineup', 'trade-analyze', 'trade-find'] as const).map((t) => (
-          <button
-            key={t}
-            type="button"
-            onClick={() => void runTool(t)}
-            disabled={toolBusy}
-            data-testid={`dynasty-war-room-tool-${t}`}
-            className="dyn-action rounded-lg px-3 py-1.5 text-[11px] font-semibold transition disabled:opacity-50"
-          >
-            {t === 'buy-sell-hold'
-              ? tw('dynastyWarRoom.panel.tool.buySellHold')
-              : t === 'waivers'
-                ? tw('dynastyWarRoom.panel.tool.waivers')
-                : t === 'lineup'
-                  ? tw('dynastyWarRoom.panel.tool.lineup')
-                  : t === 'trade-analyze'
-                    ? tw('dynastyWarRoom.panel.tool.tradeAnalyzer')
-                    : tw('dynastyWarRoom.panel.tool.tradeFinder')}
-          </button>
-        ))}
-      </div>
-
-      {/* Tool output */}
-      {toolBusy && (
-        <p className="flex items-center gap-1.5 text-[11px] text-white/50">
-          <Loader2 className="h-3 w-3 animate-spin" /> {tw('dynastyWarRoom.panel.running')}
-        </p>
-      )}
-
-      {tool === 'buy-sell-hold' && buySellHold && !toolBusy && (
-        <div
-          className="dyn-well rounded-lg p-3 text-[11px] text-white/70"
-          data-testid="dynasty-war-room-buy-sell-hold-result"
-        >
-          <p className="mb-1 font-semibold text-white/80">
-            {twi('dynastyWarRoom.panel.assetCalls', { window: windowLabel(buySellHold.window) })}
-          </p>
-          {buySellHold.pickCapitalNote ? (
-            <p className="mb-1 text-sky-300/70">{buySellHold.pickCapitalNote}</p>
-          ) : null}
-          {buySellHold.entries.slice(0, 12).map((e) => (
-            <p key={e.playerId}>
-              <span className={`font-semibold ${CALL_COLOR[e.call]}`}>{callLabel(e.call)}</span>{' '}
-              <Face id={e.playerId} name={e.playerName} position={e.position} sport={context.sport} />
-              {e.playerName} (
-              {e.position}
-              {e.age != null ? `, ${e.age}` : ''}) — {e.reason}
-            </p>
-          ))}
-          {buySellHold.missingDataFlags.length > 0 && (
-            <ul className="mt-2 space-y-1">
-              {buySellHold.missingDataFlags.map((f) => (
-                <Flag key={f}>{f}</Flag>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-
-      {tool === 'waivers' && waivers && !toolBusy && (
-        <div
-          className="dyn-well rounded-lg p-3 text-[11px] text-white/70"
-          data-testid="dynasty-war-room-waivers-result"
-        >
-          {waivers.needsProviderIntegration ? (
-            <p className="text-amber-200/80">
-              {tw('dynastyWarRoom.panel.addsUnavailable')}
-            </p>
-          ) : (
-            <p className="mb-1 font-semibold text-white/80">{tw('dynastyWarRoom.panel.recommendedAdds')}</p>
-          )}
-          {waivers.recommendedAdds.map((a) => (
-            <p key={a.playerId}>
-              + <Face id={a.playerId} name={a.playerName} position={a.position} sport={context.sport} />
-              {a.playerName} ({a.position}) — {a.reason}
-            </p>
-          ))}
-          {waivers.recommendedDrops.map((d) => (
-            <p key={d.playerId} className="text-white/55">
-              – <Face id={d.playerId} name={d.playerName} position={d.position} sport={context.sport} />
-              {d.playerName} ({d.position}) — {d.reason}
-            </p>
-          ))}
-          <DynastyProspectFreeAgents prospects={waivers.unrankedProspects} list={waivers.prospectList} sport={context.sport} />
-          {waivers.missingDataFlags.length > 0 && (
-            <ul className="mt-2 space-y-1">
-              {waivers.missingDataFlags.map((f) => (
-                <Flag key={f}>{f}</Flag>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-
-      {tool === 'lineup' && lineup && !toolBusy && (
-        <div
-          className="dyn-well rounded-lg p-3 text-[11px] text-white/70"
-          data-testid="dynasty-war-room-lineup-result"
-        >
-          <p className="mb-1 font-semibold text-white/80">{twi('dynastyWarRoom.panel.bestStartable', { confidence: lineup.confidence })}</p>
-          {lineup.suggestedStarters.map((s, i) => (
-            <p key={`${s.position}-${i}`}>
-              <span className="text-white/40">{s.position}:</span>{' '}
-              <Face id={s.playerId} name={s.playerName} sport={context.sport} />
-              {s.playerName ?? '—'}{' '}
-              {s.value != null && <span className="text-white/40">({s.value})</span>}
-            </p>
-          ))}
-          {lineup.missingDataFlags.length > 0 && (
-            <ul className="mt-2 space-y-1">
-              {lineup.missingDataFlags.map((f) => (
-                <Flag key={f}>{f}</Flag>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-
-      {tool === 'trade-analyze' && !toolBusy && (
-        <div className="dyn-well rounded-lg p-3 text-[11px] text-white/70">
-          <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
-            <select
-              value={tradeOutgoingId}
-              onChange={(event) => setTradeOutgoingId(event.target.value)}
-              data-testid="dynasty-war-room-trade-outgoing-select"
-              className="dyn-input min-w-0 rounded-md px-2 py-1.5 text-[11px]"
-            >
-              <option value="">{tw('dynastyWarRoom.panel.outgoingPlayer')}</option>
-              {(context?.teams.find((t) => t.isUserTeam)?.players ?? []).map((p) => (
-                <option key={p.playerId} value={p.playerId}>
-                  {p.playerName} ({p.position})
-                </option>
-              ))}
-            </select>
-            <input
-              value={tradeIncomingIds}
-              onChange={(event) => setTradeIncomingIds(event.target.value)}
-              placeholder={tw('dynastyWarRoom.panel.incomingPlayerId')}
-              data-testid="dynasty-war-room-trade-incoming-input"
-              className="dyn-input min-w-0 rounded-md px-2 py-1.5 text-[11px]"
-            />
-            <button
-              type="button"
-              onClick={() => void runTool('trade-analyze')}
-              disabled={toolBusy}
-              data-testid="dynasty-war-room-trade-analyze-submit"
-              className="dyn-action rounded-lg px-3 py-1.5 text-[11px] font-semibold transition disabled:opacity-50"
-            >
-              {tw('dynastyWarRoom.panel.analyze')}
-            </button>
-          </div>
-          {tradeAnalysis ? (
-            <div className="mt-2 space-y-1" data-testid="dynasty-war-room-trade-analyze-result">
-              {/*
-                🛑 THE GRADE IS THE VERDICT (2026-09-28). Since 2026-09-29 there is no fallback: the
-                engine's own accept/reject/neutral and value delta are not sent, and no grade reads
-                "Not graded" with the reason.
-              */}
-              <WarRoomTradeGradeLine grade={tradeGrade} testId="dynasty-war-room-trade-grade" />
-              {tradeAnalysis.explanationFacts.map((f) => (
-                <p key={f}>{f}</p>
-              ))}
-              {tradeAnalysis.ageImpact.map((f) => (
-                <p key={f} className="text-emerald-300/70">
-                  {f}
-                </p>
-              ))}
-              {tradeAnalysis.pickImpact.map((f) => (
-                <p key={f} className="text-sky-300/70">
-                  {f}
-                </p>
-              ))}
-              {tradeAnalysis.directionImpact && <p className="dyn-gold-text">{tradeAnalysis.directionImpact}</p>}
-              {tradeAnalysis.riskFlags.length > 0 && (
-                <ul className="mt-2 space-y-1">
-                  {tradeAnalysis.riskFlags.map((f) => (
-                    <Flag key={f}>{f}</Flag>
-                  ))}
-                </ul>
-              )}
-              {tradeAnalysis.missingDataFlags.length > 0 && (
-                <ul className="mt-2 space-y-1">
-                  {tradeAnalysis.missingDataFlags.map((f) => (
-                    <Flag key={f}>{f}</Flag>
-                  ))}
-                </ul>
-              )}
-            </div>
-          ) : (
-            <p className="mt-2 text-white/40">{tw('dynastyWarRoom.panel.noTradeAnalysis')}</p>
-          )}
-        </div>
-      )}
-
-      {tool === 'trade-find' && tradeFinder && !toolBusy && (
-        <div
-          className="dyn-well rounded-lg p-3 text-[11px] text-white/70"
-          data-testid="dynasty-war-room-trade-find-result"
-        >
-          {tradeFinder.needsMoreData ? (
-            <ul className="space-y-1">
-              {tradeFinder.missingDataFlags.map((f) => (
-                <Flag key={f}>{f}</Flag>
-              ))}
-            </ul>
-          ) : tradeFinder.targets.length ? (
-            tradeFinder.targets.slice(0, 5).map((t) => (
-              <p key={t.rosterId}>
-                <span className="font-semibold text-white/80">{t.teamName ?? t.rosterId}</span> {twi('dynastyWarRoom.panel.fit', { score: t.fitScore })}{' '}
-                {t.reasons.join(' ')}
-              </p>
-            ))
-          ) : (
-            <p className="text-white/40">{tw('dynastyWarRoom.panel.noPartners')}</p>
-          )}
-        </div>
-      )}
-
-      {/* Global missing-data flags (incl. provider-limited future picks) */}
-      {context.missingDataFlags.length > 0 && (
-        <ul className="space-y-1 rounded-lg border border-amber-500/15 bg-amber-500/[0.04] p-2">
-          {context.missingDataFlags.map((f) => (
-            <Flag key={f}>{f}</Flag>
-          ))}
-        </ul>
       )}
 
       {/* Ask War Room */}
@@ -628,6 +288,355 @@ export function DynastyWarRoomPanel({ leagueId }: { leagueId: string }) {
         )}
         </FeatureGate>
       </div>
+
+      <LeagueMore testId="dynasty-war-room-more" label="More dynasty tools">
+        <div className="grid gap-3 dyn-well rounded-lg p-3 sm:grid-cols-2" data-testid="dynasty-war-room-data-details">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-white/40">{tw('dynastyWarRoom.panel.ageValue')}</p>
+            <p className="text-[11px] text-white/70">
+              {direction?.avgStarterAge != null ? twi('dynastyWarRoom.panel.avgStarterAge', { age: direction.avgStarterAge }) : tw('dynastyWarRoom.panel.ageNa')}
+              {direction?.youngValueShare != null ? ` · ${twi('dynastyWarRoom.panel.youngShare', { pct: (direction.youngValueShare * 100).toFixed(0) })}` : ''}
+            </p>
+          </div>
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-white/40">{tw('dynastyWarRoom.panel.data')}</p>
+            <p className="text-[11px] text-white/60">
+              {/* Ranked free agents only: NHL dynasty prospects are listed in the waiver tool. */}
+              {twi('dynastyWarRoom.panel.dataLine', {
+                fas: context.freeAgents?.filter((p) => p.prospectSource !== 'fantrax').length ?? 0,
+                val: context.availability?.playerValues === 'available' ? '✓' : '—',
+                age: context.availability?.playerAges === 'available' ? '✓' : '—',
+                picks:
+                  context.availability?.futurePicks === 'available'
+                    ? '✓'
+                    : context.availability?.futurePicks === 'partial'
+                      ? tw('dynastyWarRoom.panel.partial')
+                      : '—',
+              })}
+            </p>
+          </div>
+        </div>
+        {needs ? (
+          <div className="grid gap-3 dyn-well rounded-lg p-3 sm:grid-cols-2">
+            <div>
+              <p className="text-[11px] font-semibold text-emerald-300/80">{tw('dynastyWarRoom.panel.strengths')}</p>
+              {needs.strengths.length ? (
+                needs.strengths.slice(0, 4).map((s) => (
+                  <p key={s} className="text-[11px] text-white/60">
+                    {s}
+                  </p>
+                ))
+              ) : (
+                <p className="text-[11px] text-white/40">—</p>
+              )}
+            </div>
+            <div>
+              <p className="text-[11px] font-semibold text-amber-300/80">{tw('dynastyWarRoom.panel.targetPositions')}</p>
+              <p className="text-[11px] text-white/60">{needs.tradeTargetPositions.join(', ') || '—'}</p>
+            </div>
+          </div>
+        ) : null}
+        {/* Taxi watch */}
+        {taxiPlayers.length > 0 && (
+          <div
+            className="dyn-well rounded-lg p-3"
+            data-testid="dynasty-war-room-taxi-watch"
+          >
+            <p className="text-[11px] font-bold uppercase tracking-wide text-white/40">{tw('dynastyWarRoom.panel.taxiWatch')}</p>
+            <div className="mt-1 flex flex-wrap gap-2">
+              {taxiPlayers.map((p) => (
+                <span key={p.playerId} className="rounded-md bg-white/[0.04] px-2 py-1 text-[11px] text-white/70">
+                  <Face id={p.playerId} name={p.playerName} position={p.position} sport={context.sport} />
+                  {p.playerName} ({p.position}){p.age != null ? ` · ${p.age}` : ''}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Pick capital — real future_draft_picks; honest provider-limited states. */}
+        <div
+          className="dyn-well rounded-lg p-3"
+          data-testid="dynasty-war-room-pick-capital"
+        >
+          <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-white/40">
+            <Layers className="h-3.5 w-3.5" /> {tw('dynastyWarRoom.panel.pickCapital')}
+            {picksState === 'available' && myPicks.length > 0 ? (
+              <span className="ml-1 dyn-badge-gold rounded-full px-2 py-0.5 text-[11px] font-semibold">
+                {twi('dynastyWarRoom.panel.picksTier', { count: myPicks.length, tier: Math.round(pickTierTotal * 10) / 10 })}
+              </span>
+            ) : null}
+          </p>
+          {picksState === 'missing' ? (
+            <p className="mt-2 text-[11px] text-amber-200/80" data-testid="dynasty-war-room-pick-capital-limited">
+              {tw('dynastyWarRoom.panel.picksMissing')}
+            </p>
+          ) : myPicks.length === 0 ? (
+            picksState === 'partial' ? null : (
+              <p className="mt-2 text-[11px] text-white/50" data-testid="dynasty-war-room-pick-capital-empty">
+                {tw('dynastyWarRoom.panel.picksEmpty')}
+              </p>
+            )
+          ) : (
+            <div className="mt-2 flex flex-wrap gap-2" data-testid="dynasty-war-room-pick-capital-list">
+              {myPicks.map((pk) => (
+                <span
+                  key={pk.id}
+                  className={`${pk.round === 1 ? 'dyn-chip-r1' : 'dyn-chip'} inline-flex items-center rounded-md px-2 py-1 text-[11px]`}
+                  title={
+                    pk.traded
+                      ? pk.originalTeamName
+                        ? twi('dynastyWarRoom.panel.acquiredFrom', { team: pk.originalTeamName })
+                        : tw('dynastyWarRoom.panel.acquiredViaTrade')
+                      : tw('dynastyWarRoom.panel.originalPick')
+                  }
+                >
+                  {pk.season} R{pk.round}
+                  {pk.traded ? <ArrowLeftRight className="ml-1 h-3 w-3 text-amber-300/80" aria-hidden /> : null}
+                  {pk.estValue != null ? <span className="text-white/40">{` · ${twi('dynastyWarRoom.panel.tier', { tier: pk.estValue })}`}</span> : null}
+                </span>
+              ))}
+            </div>
+          )}
+          {picksState === 'partial' ? (
+            <p className="mt-2 text-[11px] text-amber-200/80" data-testid="dynasty-war-room-pick-capital-partial">
+              {myPicks.length > 0 ? tw('dynastyWarRoom.panel.partialSome') : tw('dynastyWarRoom.panel.partialNone')}
+            </p>
+          ) : null}
+          <p className="mt-1.5 text-[11px] text-white/30">
+            {tw('dynastyWarRoom.panel.tiersNote')}
+          </p>
+        </div>
+
+        {/* Tool buttons — every one wired to a real route */}
+        <div className="flex flex-wrap gap-2">
+          {(['buy-sell-hold', 'waivers', 'lineup', 'trade-analyze', 'trade-find'] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => void runTool(t)}
+              disabled={toolBusy}
+              data-testid={`dynasty-war-room-tool-${t}`}
+              className="dyn-action rounded-lg px-3 py-1.5 text-[11px] font-semibold transition disabled:opacity-50"
+            >
+              {t === 'buy-sell-hold'
+                ? tw('dynastyWarRoom.panel.tool.buySellHold')
+                : t === 'waivers'
+                  ? tw('dynastyWarRoom.panel.tool.waivers')
+                  : t === 'lineup'
+                    ? tw('dynastyWarRoom.panel.tool.lineup')
+                    : t === 'trade-analyze'
+                      ? tw('dynastyWarRoom.panel.tool.tradeAnalyzer')
+                      : tw('dynastyWarRoom.panel.tool.tradeFinder')}
+            </button>
+          ))}
+        </div>
+
+        {/* Tool output */}
+        {toolBusy && (
+          <p className="flex items-center gap-1.5 text-[11px] text-white/50">
+            <Loader2 className="h-3 w-3 animate-spin" /> {tw('dynastyWarRoom.panel.running')}
+          </p>
+        )}
+
+        {tool === 'buy-sell-hold' && buySellHold && !toolBusy && (
+          <div
+            className="dyn-well rounded-lg p-3 text-[11px] text-white/70"
+            data-testid="dynasty-war-room-buy-sell-hold-result"
+          >
+            <p className="mb-1 font-semibold text-white/80">
+              {twi('dynastyWarRoom.panel.assetCalls', { window: windowLabel(buySellHold.window) })}
+            </p>
+            {buySellHold.pickCapitalNote ? (
+              <p className="mb-1 text-sky-300/70">{buySellHold.pickCapitalNote}</p>
+            ) : null}
+            {buySellHold.entries.slice(0, 12).map((e) => (
+              <p key={e.playerId}>
+                <span className={`font-semibold ${CALL_COLOR[e.call]}`}>{callLabel(e.call)}</span>{' '}
+                <Face id={e.playerId} name={e.playerName} position={e.position} sport={context.sport} />
+                {e.playerName} (
+                {e.position}
+                {e.age != null ? `, ${e.age}` : ''}) — {e.reason}
+              </p>
+            ))}
+            {buySellHold.missingDataFlags.length > 0 && (
+              <ul className="mt-2 space-y-1">
+                {buySellHold.missingDataFlags.map((f) => (
+                  <Flag key={f}>{f}</Flag>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {tool === 'waivers' && waivers && !toolBusy && (
+          <div
+            className="dyn-well rounded-lg p-3 text-[11px] text-white/70"
+            data-testid="dynasty-war-room-waivers-result"
+          >
+            {waivers.needsProviderIntegration ? (
+              <p className="text-amber-200/80">
+                {tw('dynastyWarRoom.panel.addsUnavailable')}
+              </p>
+            ) : (
+              <p className="mb-1 font-semibold text-white/80">{tw('dynastyWarRoom.panel.recommendedAdds')}</p>
+            )}
+            {waivers.recommendedAdds.map((a) => (
+              <p key={a.playerId}>
+                + <Face id={a.playerId} name={a.playerName} position={a.position} sport={context.sport} />
+                {a.playerName} ({a.position}) — {a.reason}
+              </p>
+            ))}
+            {waivers.recommendedDrops.map((d) => (
+              <p key={d.playerId} className="text-white/55">
+                – <Face id={d.playerId} name={d.playerName} position={d.position} sport={context.sport} />
+                {d.playerName} ({d.position}) — {d.reason}
+              </p>
+            ))}
+            <DynastyProspectFreeAgents prospects={waivers.unrankedProspects} list={waivers.prospectList} sport={context.sport} />
+            {waivers.missingDataFlags.length > 0 && (
+              <ul className="mt-2 space-y-1">
+                {waivers.missingDataFlags.map((f) => (
+                  <Flag key={f}>{f}</Flag>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {tool === 'lineup' && lineup && !toolBusy && (
+          <div
+            className="dyn-well rounded-lg p-3 text-[11px] text-white/70"
+            data-testid="dynasty-war-room-lineup-result"
+          >
+            <p className="mb-1 font-semibold text-white/80">{twi('dynastyWarRoom.panel.bestStartable', { confidence: lineup.confidence })}</p>
+            {lineup.suggestedStarters.map((s, i) => (
+              <p key={`${s.position}-${i}`}>
+                <span className="text-white/40">{s.position}:</span>{' '}
+                <Face id={s.playerId} name={s.playerName} sport={context.sport} />
+                {s.playerName ?? '—'}{' '}
+                {s.value != null && <span className="text-white/40">({s.value})</span>}
+              </p>
+            ))}
+            {lineup.missingDataFlags.length > 0 && (
+              <ul className="mt-2 space-y-1">
+                {lineup.missingDataFlags.map((f) => (
+                  <Flag key={f}>{f}</Flag>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {tool === 'trade-analyze' && !toolBusy && (
+          <div className="dyn-well rounded-lg p-3 text-[11px] text-white/70">
+            <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+              <select
+                value={tradeOutgoingId}
+                onChange={(event) => setTradeOutgoingId(event.target.value)}
+                data-testid="dynasty-war-room-trade-outgoing-select"
+                className="dyn-input min-w-0 rounded-md px-2 py-1.5 text-[11px]"
+              >
+                <option value="">{tw('dynastyWarRoom.panel.outgoingPlayer')}</option>
+                {(context?.teams.find((t) => t.isUserTeam)?.players ?? []).map((p) => (
+                  <option key={p.playerId} value={p.playerId}>
+                    {p.playerName} ({p.position})
+                  </option>
+                ))}
+              </select>
+              <input
+                value={tradeIncomingIds}
+                onChange={(event) => setTradeIncomingIds(event.target.value)}
+                placeholder={tw('dynastyWarRoom.panel.incomingPlayerId')}
+                data-testid="dynasty-war-room-trade-incoming-input"
+                className="dyn-input min-w-0 rounded-md px-2 py-1.5 text-[11px]"
+              />
+              <button
+                type="button"
+                onClick={() => void runTool('trade-analyze')}
+                disabled={toolBusy}
+                data-testid="dynasty-war-room-trade-analyze-submit"
+                className="dyn-action rounded-lg px-3 py-1.5 text-[11px] font-semibold transition disabled:opacity-50"
+              >
+                {tw('dynastyWarRoom.panel.analyze')}
+              </button>
+            </div>
+            {tradeAnalysis ? (
+              <div className="mt-2 space-y-1" data-testid="dynasty-war-room-trade-analyze-result">
+                {/*
+                  🛑 THE GRADE IS THE VERDICT (2026-09-28). Since 2026-09-29 there is no fallback: the
+                  engine's own accept/reject/neutral and value delta are not sent, and no grade reads
+                  "Not graded" with the reason.
+                */}
+                <WarRoomTradeGradeLine grade={tradeGrade} testId="dynasty-war-room-trade-grade" />
+                {tradeAnalysis.explanationFacts.map((f) => (
+                  <p key={f}>{f}</p>
+                ))}
+                {tradeAnalysis.ageImpact.map((f) => (
+                  <p key={f} className="text-emerald-300/70">
+                    {f}
+                  </p>
+                ))}
+                {tradeAnalysis.pickImpact.map((f) => (
+                  <p key={f} className="text-sky-300/70">
+                    {f}
+                  </p>
+                ))}
+                {tradeAnalysis.directionImpact && <p className="dyn-gold-text">{tradeAnalysis.directionImpact}</p>}
+                {tradeAnalysis.riskFlags.length > 0 && (
+                  <ul className="mt-2 space-y-1">
+                    {tradeAnalysis.riskFlags.map((f) => (
+                      <Flag key={f}>{f}</Flag>
+                    ))}
+                  </ul>
+                )}
+                {tradeAnalysis.missingDataFlags.length > 0 && (
+                  <ul className="mt-2 space-y-1">
+                    {tradeAnalysis.missingDataFlags.map((f) => (
+                      <Flag key={f}>{f}</Flag>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ) : (
+              <p className="mt-2 text-white/40">{tw('dynastyWarRoom.panel.noTradeAnalysis')}</p>
+            )}
+          </div>
+        )}
+
+        {tool === 'trade-find' && tradeFinder && !toolBusy && (
+          <div
+            className="dyn-well rounded-lg p-3 text-[11px] text-white/70"
+            data-testid="dynasty-war-room-trade-find-result"
+          >
+            {tradeFinder.needsMoreData ? (
+              <ul className="space-y-1">
+                {tradeFinder.missingDataFlags.map((f) => (
+                  <Flag key={f}>{f}</Flag>
+                ))}
+              </ul>
+            ) : tradeFinder.targets.length ? (
+              tradeFinder.targets.slice(0, 5).map((t) => (
+                <p key={t.rosterId}>
+                  <span className="font-semibold text-white/80">{t.teamName ?? t.rosterId}</span> {twi('dynastyWarRoom.panel.fit', { score: t.fitScore })}{' '}
+                  {t.reasons.join(' ')}
+                </p>
+              ))
+            ) : (
+              <p className="text-white/40">{tw('dynastyWarRoom.panel.noPartners')}</p>
+            )}
+          </div>
+        )}
+
+        {/* Global missing-data flags (incl. provider-limited future picks) */}
+        {context.missingDataFlags.length > 0 && (
+          <ul className="space-y-1 rounded-lg border border-amber-500/15 bg-amber-500/[0.04] p-2">
+            {context.missingDataFlags.map((f) => (
+              <Flag key={f}>{f}</Flag>
+            ))}
+          </ul>
+        )}
+      </LeagueMore>
     </section>
   )
 }

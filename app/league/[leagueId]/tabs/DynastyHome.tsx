@@ -3,6 +3,7 @@
 import { useEffect, useState, type ComponentType } from 'react'
 import { BarChart3, CalendarDays, CarTaxiFront, ClipboardList, LayoutGrid, Trophy } from 'lucide-react'
 import { LeaguePickBoard } from '@/components/dynasty/LeaguePickBoard'
+import { LeagueMore } from '@/components/league/LeagueMore'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import '@/components/dynasty/dynasty-era.css'
 
@@ -98,23 +99,37 @@ export function DynastyHome({ leagueId, view = 'dynasty' }: DynastyHomeProps) {
     ['schedule', t('dynastyHome.tab.schedule'), CalendarDays],
   ]
 
+  const primary = view === 'dynasty_picks' ? ['picks', 'league_picks'] : [VIEW_TO_SUB[view]]
+  const selectedMore = primary.includes(sub) ? undefined : SUBS.find(([id]) => id === sub)?.[1]
+  const renderView = ([id, label, Icon]: typeof SUBS[number]) => (
+    <button
+      key={id}
+      type="button"
+      aria-pressed={sub === id}
+      onClick={() => setSub(id)}
+      className="dyn-pill rounded-lg px-3 py-1.5 text-[12px] font-semibold"
+    >
+      {Icon && <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />}
+      {label}
+    </button>
+  )
+
   return (
     <div className="dyn-era flex min-h-0 flex-1 flex-col gap-3 p-3 sm:p-4" data-testid="dynasty-home">
-      <div className="dyn-era-rule flex flex-wrap gap-2 border-b pb-3">
-        {SUBS.map(([id, label, Icon]) => (
-          <button
-            key={id}
-            type="button"
-            aria-pressed={sub === id}
-            onClick={() => setSub(id)}
-            className="dyn-pill rounded-lg px-3 py-1.5 text-[12px] font-semibold"
-          >
-            {Icon && <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />}
-            {label}
-          </button>
-        ))}
+      <div className="dyn-era-rule flex flex-wrap items-start justify-between gap-2 border-b pb-3">
+        {primary.length > 1 ? (
+          <div className="flex flex-wrap gap-2" role="group" aria-label={t('dynastyHome.tab.draftPicks')}>
+            {SUBS.filter(([id]) => primary.includes(id)).map(renderView)}
+          </div>
+        ) : (
+          <h2 className="dyn-gold-text py-2 text-sm font-semibold">{SUBS.find(([id]) => id === primary[0])?.[1]}</h2>
+        )}
+        <LeagueMore testId="dynasty-home-more" current={selectedMore}>
+          <div className="flex flex-wrap gap-2">
+            {SUBS.filter(([id]) => !primary.includes(id) || primary.length === 1).map(renderView)}
+          </div>
+        </LeagueMore>
       </div>
-
       {loading ? (
         <div className="flex flex-1 items-center justify-center py-16 text-sm dyn-era-muted">
           {t('dynastyHome.loading')}
@@ -163,9 +178,6 @@ function DynastyOverview({
             <div className="dyn-era-muted text-[11px]">{s.label}</div>
           </div>
         ))}
-      </div>
-      <div className="dyn-card dyn-era-text2 rounded-xl p-4 text-sm">
-        {t('dynastyHome.hubSentence')}
       </div>
     </div>
   )

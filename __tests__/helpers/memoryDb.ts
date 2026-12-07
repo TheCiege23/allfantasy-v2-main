@@ -44,14 +44,33 @@ export function makeMemoryDb(seed: Record<string, Row[]>) {
     tables[name] ??= []
     const rows = () => tables[name]!
     const find = (where?: Row) => rows().find((x) => matches(x, where))
+    const add = (data: Row) => {
+      const row = { id: `${name}-${nextId++}`, ...data }
+      rows().push(row)
+      writes.push(name + ".create")
+      return { ...row }
+    }
     return {
+      findUniqueOrThrow: async ({ where, include }: Row) => {
+        const row = find(where)
+        if (!row) throw new Error(name + '.findUniqueOrThrow: no matching row')
+        return hydrate(name, row, include)
+      },
       findUnique: async ({ where, include }: Row) => { const r = find(where); return r ? hydrate(name, r, include) : null },
       findFirst: async ({ where, include }: Row = {}) => { const r = find(where); return r ? hydrate(name, r, include) : null },
       findMany: async ({ where }: Row = {}) => rows().filter((x) => matches(x, where)).map((r) => hydrate(name, r)),
       count: async ({ where }: Row = {}) => rows().filter((x) => matches(x, where)).length,
-      create: async ({ data }: Row) => {
-        const row = { id: `${name}-${nextId++}`, ...data }
-        rows().push(row); writes.push(`${name}.create`); return { ...row }
+      create: async ({ data }: Row) => add(data),
+      createMany: async ({ data, skipDuplicates }: Row) => {
+        const entries: Row[] = Array.isArray(data) ? data : [data]
+        let count = 0
+        for (const entry of entries) {
+          const duplicateSeason = name === 'redraftSeason' && find({ leagueId: entry.leagueId, season: entry.season })
+          if (skipDuplicates && duplicateSeason) continue
+          add(entry)
+          count++
+        }
+        return { count }
       },
       update: async ({ where, data }: Row) => {
         const r = find(where)

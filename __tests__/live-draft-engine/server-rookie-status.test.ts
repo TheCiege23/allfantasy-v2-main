@@ -7,11 +7,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
   snapshot: { warm: false, payload: null } as { warm: boolean; payload: unknown },
+  experience: new Map<string, number>(),
 }))
 
 vi.mock('@/lib/draft-room/ensureDraftPoolReady', () => ({
   getWarmDraftPoolSnapshotFast: vi.fn(async () => h.snapshot),
 }))
+
+vi.mock('@/lib/roster-lineup-engine/playerYearsExp', () => ({ loadKnownYearsExp: vi.fn(async () => h.experience) }))
+vi.mock('@/lib/prisma', () => ({ prisma: { league: { findUnique: vi.fn(async () => ({ sport: 'NFL' })) } } }))
 
 import {
   filterCandidatesForPlayerPool,
@@ -30,6 +34,7 @@ const POOL = [
 ]
 
 beforeEach(() => {
+  h.experience = new Map()
   h.snapshot = { warm: false, payload: null }
 })
 
@@ -78,6 +83,13 @@ describe('resolveServerRookieStatus', () => {
     expect(await resolveServerRookieStatus({ leagueId: 'L', playerId: 'v1', playerName: 'Vet One' })).toBeNull()
   })
 
+  it('uses stored experience to reject a veteran with a cold board', async () => {
+    h.experience = new Map([['v1', 4], ['r1', 0]])
+    expect(await resolveServerRookieStatus({ leagueId: 'L', playerId: 'v1', playerName: 'Vet One' })).toBe(false)
+    expect(await resolveServerRookieStatus({ leagueId: 'L', playerId: 'r1', playerName: 'Rookie One' })).toBe(true)
+    expect(await resolveServerRookieStatus({ leagueId: 'L', playerId: 'unknown', playerName: 'Unknown' })).toBeNull()
+  })
+
   it('reads the warm snapshot entries', async () => {
     h.snapshot = { warm: true, payload: { entries: POOL } }
     expect(await resolveServerRookieStatus({ leagueId: 'L', playerId: 'v1', playerName: 'Vet One' })).toBe(false)
@@ -86,23 +98,23 @@ describe('resolveServerRookieStatus', () => {
 })
 
 describe('autopick candidate filtering', () => {
-  it('only a verdict that contradicts the pool mode makes a player ineligible', () => {
+  it('requires rookie proof in rookie pools and excludes known rookies from veteran pools', () => {
     expect(isEligibleForPlayerPool('rookies_only', false)).toBe(false)
-    expect(isEligibleForPlayerPool('rookies_only', null)).toBe(true)
+    expect(isEligibleForPlayerPool('rookies_only', null)).toBe(false)
     expect(isEligibleForPlayerPool('veterans_only', true)).toBe(false)
     expect(isEligibleForPlayerPool('veterans_only', false)).toBe(true)
     expect(isEligibleForPlayerPool('all', false)).toBe(true)
   })
 
-  it('drops ineligible candidates against the warm board, and passes everything through without one', async () => {
+  it('filters against stored years on a cold board and drops unconfirmed rookies', async () => {
     const candidates = [{ id: 'v1', n: 'Vet One' }, { id: 'r1', n: 'Rookie One' }, { id: 'zz', n: 'Not In Pool' }]
     const toPlayer = (c: { id: string; n: string }) => ({ playerId: c.id, playerName: c.n })
-    expect(await filterCandidatesForPlayerPool('L', 'rookies_only', candidates, toPlayer)).toEqual(candidates)
+    h.experience = new Map([['v1', 4], ['r1', 0]])
+    expect((await filterCandidatesForPlayerPool('L', 'rookies_only', candidates, toPlayer)).map((c) => c.id)).toEqual(['r1'])
 
     h.snapshot = { warm: true, payload: { entries: POOL } }
     expect((await filterCandidatesForPlayerPool('L', 'rookies_only', candidates, toPlayer)).map((c) => c.id)).toEqual([
       'r1',
-      'zz',
     ])
     expect((await filterCandidatesForPlayerPool('L', 'veterans_only', candidates, toPlayer)).map((c) => c.id)).toEqual([
       'v1',

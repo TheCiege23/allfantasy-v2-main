@@ -9,6 +9,7 @@
  */
 
 import { Component, createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { LeagueMore } from '@/components/league/LeagueMore'
 import CommissionerWaiverControls from '@/components/waivers/CommissionerWaiverControls'
 import { createPortal } from 'react-dom'
 import { QRCodeSVG } from 'qrcode.react'
@@ -1324,6 +1325,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
    * Only what the league type changes differs; the order and the look do not.
    */
   const imported = Boolean(data.importedFrom)
+  const focusedDynasty = data.kind === 'dynasty' && !imported
   // Guillotine has no head-to-head games — the lowest score is chopped — so there is no schedule to randomize or edit
   // and no week to pair rivals in (owner, 2026-12-02). Every other format plays matchups.
   const headToHead = !NO_MATCHUP_KINDS.has(data.kind)
@@ -1384,6 +1386,8 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
     const door = el?.closest<HTMLElement>('[data-door]')?.dataset.door as HubDoorId | undefined
     if (!el || !rootRef.current?.contains(el)) return
     if (door) openDoor(door)
+    const more = el.closest<HTMLDetailsElement>('details[data-testid="dynasty-commissioner-more"]')
+    if (more) more.open = true
     if (scroll) requestAnimationFrame(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
   // An old link to a card (`#af-lsh-health`, `#af-lsh-members`) still lands on it.
@@ -1520,78 +1524,81 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
         ) : null}
       </HubDoor>
 
-      <HubDoor id="rules" title={t('Rules and settings')} open={doors.has('rules')} onToggle={(o) => setDoor('rules', o)}>
-        {imported ? (
-          <>
-            {slots?.importedHost ?? null}
-            <Card id="tools" title="League tools" sub="Review trades and waivers, run the draft and talk to the league.">
-              <HubLinks links={IMPORTED_TOOL_LINKS(data.leagueId)} cb={cb} />
-            </Card>
-          </>
-        ) : (
-          <>
-            {headToHead ? (
-              <Card id="schedule" title="Schedule and Line-ups" sub="Randomize the season, or set who plays whom in any week.">
-                <div className="af-lsh-card-body" data-testid="hub-schedule-tools">
-                  <ScheduleToolsCard leagueId={data.leagueId} />
+      {focusedDynasty ? dynastyCard : null}
+      <LeagueMore enabled={focusedDynasty} testId="dynasty-commissioner-more" label="More commissioner settings">
+        <HubDoor id="rules" title={t('Rules and settings')} open={doors.has('rules')} onToggle={(o) => setDoor('rules', o)}>
+          {imported ? (
+            <>
+              {slots?.importedHost ?? null}
+              <Card id="tools" title="League tools" sub="Review trades and waivers, run the draft and talk to the league.">
+                <HubLinks links={IMPORTED_TOOL_LINKS(data.leagueId)} cb={cb} />
+              </Card>
+            </>
+          ) : (
+            <>
+              {headToHead ? (
+                <Card id="schedule" title="Schedule and Line-ups" sub="Randomize the season, or set who plays whom in any week.">
+                  <div className="af-lsh-card-body" data-testid="hub-schedule-tools">
+                    <ScheduleToolsCard leagueId={data.leagueId} />
+                  </div>
+                </Card>
+              ) : null}
+              <Card id="waiverrun" title="Waivers" sub="Run the waiver pass now instead of waiting for the next scheduled run, or pause claims.">
+                <div className="af-lsh-card-body" data-testid="hub-waiver-run">
+                  <CommissionerWaiverControls leagueId={data.leagueId} />
                 </div>
               </Card>
-            ) : null}
-            <Card id="waiverrun" title="Waivers" sub="Run the waiver pass now instead of waiting for the next scheduled run, or pause claims.">
-              <div className="af-lsh-card-body" data-testid="hub-waiver-run">
-                <CommissionerWaiverControls leagueId={data.leagueId} />
-              </div>
-            </Card>
-            <Card id="draftreset" title="Draft">
-              <ResetDraftAction leagueId={data.leagueId} />
-            </Card>
-          </>
-        )}
-        {survivorCard}
-        {zombieCard}
-        {tournamentCard}
-        {dynastyCard}
-        {has(RULE_OPS) ? (
-          <Card id="opsrules" title="Reminders and next season" sub="Deadline reminders, lineup checks, public standings and rolling the league over.">
-            <LeagueOpsList leagueId={data.leagueId} importedFrom={data.importedFrom ?? null} data={data.opsData ?? null} only={RULE_OPS} testId="hub-league-ops-rules" />
-          </Card>
-        ) : null}
-        {imported ? (
-          slots?.commissionerOs ? (
-            <Card id="afcommish" title="AllFantasy Commissioner" sub="Tools only AllFantasy has.">
-              {slots.commissionerOs}
-            </Card>
-          ) : null
-        ) : (
-          <Card id="afcommish" title="AllFantasy Commissioner" sub="Tools only AllFantasy has.">
-            {/* Lock a roster stays listed here too: inside Member Settings it was not found (owner, 2026-12-01). */}
-            {/* Score adjustments are per matchup, and a Guilly league has none. */}
-            <HubLinks links={SEASON_LINKS.filter((l) => l.testid !== 'hub-edit-lineups' && (headToHead || l.testid !== 'hub-score-adjustments'))} cb={cb} />
-            <HubLinks links={SCHEDULE_LINKS.filter((l) => l.testid !== 'hub-edit-schedule')} cb={cb} />
-            {slots?.commissionerOs ?? null}
-          </Card>
-        )}
-        {imported ? null : (
-          <>
-            {headToHead ? (
-              <Card id="rivalry" title="Rivalry Week" sub="Pick a week and pair each team with its biggest rival.">
-                {slots?.rivalryWeek ?? <HubLinks links={[{ label: 'Set up Rivalry Week', description: 'Preview the pairs, then apply them to that week.', panel: 'commissioner-tools:edit-schedule', testid: 'hub-rivalry-open' }]} cb={cb} />}
+              <Card id="draftreset" title="Draft">
+                <ResetDraftAction leagueId={data.leagueId} />
               </Card>
-            ) : null}
-            <LeagueChimmyCard cb={cb} slots={slots} />
-          </>
-        )}
-      </HubDoor>
-
-      <HubDoor id="reports" title={t('Reports and history')} open={doors.has('reports')} onToggle={(o) => setDoor('reports', o)}>
-        <Card id="reports" title="Recaps, disputes and activity" sub="The weekly recap, disputes, and everything that changed in the league.">
-          {has(REPORT_OPS) ? (
-            <LeagueOpsList leagueId={data.leagueId} importedFrom={data.importedFrom ?? null} data={data.opsData ?? null} only={REPORT_OPS} testId="hub-league-ops-reports" />
+            </>
+          )}
+          {survivorCard}
+          {zombieCard}
+          {tournamentCard}
+          {!focusedDynasty ? dynastyCard : null}
+          {has(RULE_OPS) ? (
+            <Card id="opsrules" title="Reminders and next season" sub="Deadline reminders, lineup checks, public standings and rolling the league over.">
+              <LeagueOpsList leagueId={data.leagueId} importedFrom={data.importedFrom ?? null} data={data.opsData ?? null} only={RULE_OPS} testId="hub-league-ops-rules" />
+            </Card>
           ) : null}
-          {/* The activity log is AllFantasy's own; an imported league's lives on its host. */}
-          {imported ? null : <HubLinks links={[activityLink(data.leagueId)]} cb={cb} />}
-        </Card>
-      </HubDoor>
+          {imported ? (
+            slots?.commissionerOs ? (
+              <Card id="afcommish" title="AllFantasy Commissioner" sub="Tools only AllFantasy has.">
+                {slots.commissionerOs}
+              </Card>
+            ) : null
+          ) : (
+            <Card id="afcommish" title="AllFantasy Commissioner" sub="Tools only AllFantasy has.">
+              {/* Lock a roster stays listed here too: inside Member Settings it was not found (owner, 2026-12-01). */}
+              {/* Score adjustments are per matchup, and a Guilly league has none. */}
+              <HubLinks links={SEASON_LINKS.filter((l) => l.testid !== 'hub-edit-lineups' && (headToHead || l.testid !== 'hub-score-adjustments'))} cb={cb} />
+              <HubLinks links={SCHEDULE_LINKS.filter((l) => l.testid !== 'hub-edit-schedule')} cb={cb} />
+              {slots?.commissionerOs ?? null}
+            </Card>
+          )}
+          {imported ? null : (
+            <>
+              {headToHead ? (
+                <Card id="rivalry" title="Rivalry Week" sub="Pick a week and pair each team with its biggest rival.">
+                  {slots?.rivalryWeek ?? <HubLinks links={[{ label: 'Set up Rivalry Week', description: 'Preview the pairs, then apply them to that week.', panel: 'commissioner-tools:edit-schedule', testid: 'hub-rivalry-open' }]} cb={cb} />}
+                </Card>
+              ) : null}
+              <LeagueChimmyCard cb={cb} slots={slots} />
+            </>
+          )}
+        </HubDoor>
+
+        <HubDoor id="reports" title={t('Reports and history')} open={doors.has('reports')} onToggle={(o) => setDoor('reports', o)}>
+          <Card id="reports" title="Recaps, disputes and activity" sub="The weekly recap, disputes, and everything that changed in the league.">
+            {has(REPORT_OPS) ? (
+              <LeagueOpsList leagueId={data.leagueId} importedFrom={data.importedFrom ?? null} data={data.opsData ?? null} only={REPORT_OPS} testId="hub-league-ops-reports" />
+            ) : null}
+            {/* The activity log is AllFantasy's own; an imported league's lives on its host. */}
+            {imported ? null : <HubLinks links={[activityLink(data.leagueId)]} cb={cb} />}
+          </Card>
+        </HubDoor>
+      </LeagueMore>
     </div>
   )
 }
@@ -1796,6 +1803,7 @@ function DeleteLeagueCard({ cb }: { cb: HubCallbacks }) {
 function SetupTab({ data, cb, busyField }: { data: HubViewData; cb: HubCallbacks; busyField: string | null }) {
   const { t } = useT()
   const inlineLayout = useContext(HubSleeperLayout)
+  const inline = useContext(HubInline)
   const meta = HUB_KIND_META[data.kind]
   const edit = data.canEdit && !data.importedFrom
   const [cat, setCat] = useState<string | null>(null)
@@ -1833,87 +1841,89 @@ function SetupTab({ data, cb, busyField }: { data: HubViewData; cb: HubCallbacks
         </Card>
       ) : null}
 
-      {data.afOptions === undefined || data.afOptions.length ? (
-        <Card id="afoptions" fold="closed" title="AllFantasy options" sub="Rules only AllFantasy has.">
-          {data.afOptions === undefined ? <Loading lines={2} /> : <AfOptionRows options={data.afOptions} cb={cb} canOpen={edit} />}
-        </Card>
-      ) : null}
+      <LeagueMore enabled={data.kind === 'dynasty'} testId="dynasty-settings-more" label="More league settings" reveal={Boolean(inline?.open && ['roster', 'scoring', 'draft', 'afoptions', 'leaguerules'].includes(inline.open.card))}>
+        {data.afOptions === undefined || data.afOptions.length ? (
+          <Card id="afoptions" fold="closed" title="AllFantasy options" sub="Rules only AllFantasy has.">
+            {data.afOptions === undefined ? <Loading lines={2} /> : <AfOptionRows options={data.afOptions} cb={cb} canOpen={edit} />}
+          </Card>
+        ) : null}
 
-      <NotesCard note={data.commissionerNote} edit={edit} onSave={cb.onSaveNote} />
+        <NotesCard note={data.commissionerNote} edit={edit} onSave={cb.onSaveNote} />
 
-      <Card id="roster" fold="closed" title="Roster Settings" sub="Starting positions and roster spots" action={<EditButton show={edit} onClick={() => cb.onOpenEditor('roster')} />}>
-        {data.roster === undefined ? <Loading lines={4} /> : data.roster === null || data.roster.length === 0 ? (
-          <p className="af-lsh-empty">{t('Roster positions aren’t available for this league yet.')}</p>
-        ) : (
-          <RosterList items={data.roster} onSetSlot={edit ? cb.onSetRosterSlot : undefined} />
-        )}
-      </Card>
-
-      <Card id="scoring" fold="closed" title="Scoring Settings" action={<EditButton show={edit} onClick={() => cb.onOpenEditor('scoring')} />}>
-        {scoring === undefined ? <Loading lines={4} /> : scoring === null || !activeCat ? (
-          <p className="af-lsh-empty">{t('Scoring rules aren’t available for this league yet.')}</p>
-        ) : (
-          <>
-            <div className="af-lsh-row" style={{ borderTop: '1px solid var(--lsh-rule)' }}>
-              <div className="af-lsh-row-copy"><span>{t('Scoring Preset')}</span></div>
-              <span className="af-lsh-value">{scoring.preset ?? t('Custom')}</span>
-            </div>
-            <div className="af-lsh-pills" role="group" aria-label={t('Scoring categories')}>
-              {scoring.categories.map((c) => (
-                <button key={c.key} type="button" className="af-lsh-pill" aria-pressed={c.key === activeCat.key} onClick={() => setCat(c.key)}>{t(c.label)}</button>
-              ))}
-            </div>
-            <ScoringRows rows={activeCat.rows} label={activeCat.label} onSetRule={edit ? cb.onSetScoringRule : undefined} />
-          </>
-        )}
-      </Card>
-
-      <Card id="draft" fold="closed" title="Draft Settings" action={<EditButton show={edit} onClick={() => cb.onOpenEditor('draft')} />}>
-        {data.draft === undefined ? <Loading lines={4} /> : <GroupGrid groups={data.draft} canEdit={edit} busyField={busyField} onToggle={cb.onToggleSetting} onSet={cb.onSetSetting} />}
-        <div className="af-lsh-card-body" style={{ paddingTop: 16 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 10 }}>
-            <strong style={{ fontSize: 15 }}>{t('Draft Order')}</strong>
-            <EditButton show={edit} label="Set order" onClick={() => cb.onOpenEditor('draft')} />
-          </div>
-          {data.draftOrder === undefined ? <Loading lines={3} /> : !data.draftOrder?.length ? (
-            <p className="af-lsh-note" style={{ marginTop: 0 }}>{t('The draft order hasn’t been set yet.')}</p>
+        <Card id="roster" fold="closed" title="Roster Settings" sub="Starting positions and roster spots" action={<EditButton show={edit} onClick={() => cb.onOpenEditor('roster')} />}>
+          {data.roster === undefined ? <Loading lines={4} /> : data.roster === null || data.roster.length === 0 ? (
+            <p className="af-lsh-empty">{t('Roster positions aren’t available for this league yet.')}</p>
           ) : (
-            <div className="af-lsh-table">
-              <div className="af-lsh-tr af-lsh-order" data-head="true"><span>{t('Pick')}</span><span>{t('Manager')}</span><span /></div>
-              {data.draftOrder.map((o) => (
-                <div className="af-lsh-tr af-lsh-order" key={o.slot}>
-                  <strong>{o.slot}</strong>
-                  <span className="af-lsh-who"><Face name={o.name} /><span><strong>{t(o.name)}</strong></span></span>
-                  <span />
-                </div>
-              ))}
-            </div>
+            <RosterList items={data.roster} onSetSlot={edit ? cb.onSetRosterSlot : undefined} />
           )}
-        </div>
-      </Card>
-
-      {/* One rule reads like every other Setup card (title, one line, Edit); two or more list a row each. */}
-      {ruleLinks.length === 1 && ruleLinks[0].panel ? (
-        <Card
-          id="leaguerules"
-          title={ruleLinks[0].label}
-          sub={ruleLinks[0].description}
-          action={
-            <button type="button" className="af-lsh-btn" data-size="sm" onClick={() => cb.onOpenEditor(ruleLinks[0].panel as string)} data-testid={ruleLinks[0].testid}>
-              {t('Edit')}
-            </button>
-          }
-        >
-          {null}
         </Card>
-      ) : ruleLinks.length ? (
-        <Card id="leaguerules" fold="closed" title={leagueRulesTitle(ruleLinks)}>
-          <HubLinks links={ruleLinks} cb={cb} />
-        </Card>
-      ) : null}
 
-      {/* Head commissioner only. Redraft's Sleeper layout keeps it at the bottom of My Settings instead (2026-11-28). */}
-      {data.isHeadCommissioner && !data.importedFrom && !inlineLayout ? <DeleteLeagueCard cb={cb} /> : null}
+        <Card id="scoring" fold="closed" title="Scoring Settings" action={<EditButton show={edit} onClick={() => cb.onOpenEditor('scoring')} />}>
+          {scoring === undefined ? <Loading lines={4} /> : scoring === null || !activeCat ? (
+            <p className="af-lsh-empty">{t('Scoring rules aren’t available for this league yet.')}</p>
+          ) : (
+            <>
+              <div className="af-lsh-row" style={{ borderTop: '1px solid var(--lsh-rule)' }}>
+                <div className="af-lsh-row-copy"><span>{t('Scoring Preset')}</span></div>
+                <span className="af-lsh-value">{scoring.preset ?? t('Custom')}</span>
+              </div>
+              <div className="af-lsh-pills" role="group" aria-label={t('Scoring categories')}>
+                {scoring.categories.map((c) => (
+                  <button key={c.key} type="button" className="af-lsh-pill" aria-pressed={c.key === activeCat.key} onClick={() => setCat(c.key)}>{t(c.label)}</button>
+                ))}
+              </div>
+              <ScoringRows rows={activeCat.rows} label={activeCat.label} onSetRule={edit ? cb.onSetScoringRule : undefined} />
+            </>
+          )}
+        </Card>
+
+        <Card id="draft" fold="closed" title="Draft Settings" action={<EditButton show={edit} onClick={() => cb.onOpenEditor('draft')} />}>
+          {data.draft === undefined ? <Loading lines={4} /> : <GroupGrid groups={data.draft} canEdit={edit} busyField={busyField} onToggle={cb.onToggleSetting} onSet={cb.onSetSetting} />}
+          <div className="af-lsh-card-body" style={{ paddingTop: 16 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 10 }}>
+              <strong style={{ fontSize: 15 }}>{t('Draft Order')}</strong>
+              <EditButton show={edit} label="Set order" onClick={() => cb.onOpenEditor('draft')} />
+            </div>
+            {data.draftOrder === undefined ? <Loading lines={3} /> : !data.draftOrder?.length ? (
+              <p className="af-lsh-note" style={{ marginTop: 0 }}>{t('The draft order hasn’t been set yet.')}</p>
+            ) : (
+              <div className="af-lsh-table">
+                <div className="af-lsh-tr af-lsh-order" data-head="true"><span>{t('Pick')}</span><span>{t('Manager')}</span><span /></div>
+                {data.draftOrder.map((o) => (
+                  <div className="af-lsh-tr af-lsh-order" key={o.slot}>
+                    <strong>{o.slot}</strong>
+                    <span className="af-lsh-who"><Face name={o.name} /><span><strong>{t(o.name)}</strong></span></span>
+                    <span />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </Card>
+
+        {/* One rule reads like every other Setup card (title, one line, Edit); two or more list a row each. */}
+        {ruleLinks.length === 1 && ruleLinks[0].panel ? (
+          <Card
+            id="leaguerules"
+            title={ruleLinks[0].label}
+            sub={ruleLinks[0].description}
+            action={
+              <button type="button" className="af-lsh-btn" data-size="sm" onClick={() => cb.onOpenEditor(ruleLinks[0].panel as string)} data-testid={ruleLinks[0].testid}>
+                {t('Edit')}
+              </button>
+            }
+          >
+            {null}
+          </Card>
+        ) : ruleLinks.length ? (
+          <Card id="leaguerules" fold="closed" title={leagueRulesTitle(ruleLinks)}>
+            <HubLinks links={ruleLinks} cb={cb} />
+          </Card>
+        ) : null}
+
+        {/* Head commissioner only. Redraft's Sleeper layout keeps it at the bottom of My Settings instead (2026-11-28). */}
+        {data.isHeadCommissioner && !data.importedFrom && !inlineLayout ? <DeleteLeagueCard cb={cb} /> : null}
+      </LeagueMore>
     </>
   )
 }

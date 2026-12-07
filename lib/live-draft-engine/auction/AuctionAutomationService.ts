@@ -49,7 +49,7 @@ import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSessio
 import { auctionKeeperPositionsByRoster, auctionKeeperSpotsByRoster } from '@/lib/keeper/auctionKeeperCost'
 import { settleChimmyBidding, SETTLE_MAX_ROUNDS } from './chimmyBidSettle'
 import { runAuctionToCompletion, type AuctionAutoCompleteResult, type AutoCompleteRoom } from './auctionAutoComplete'
-import { isEligibleForPlayerPool, isRookieRestrictedPlayerPool, loadServerRookieStatusResolver } from '@/lib/live-draft-engine/serverRookieStatus'
+import { filterCandidatesForPlayerPool, isRookieRestrictedPlayerPool } from '@/lib/live-draft-engine/serverRookieStatus'
 
 export type AuctionAutomationAction =
   | { type: 'auto_bid'; rosterId: string; amount: number }
@@ -590,11 +590,16 @@ export async function runAuctionAutomationTick(leagueId: string, options: Auctio
       // The nominator's own draft queue first, in their order; then the player pool.
       const queue = await loadNominatorQueue(session.id, currentNominator.rosterId, draftedNames)
       const pool = await loadAutoNominationCandidates(leagueId, normalizedSport, draftedNames)
-      const resolve = isRookieRestrictedPlayerPool(session.playerPool) ? await loadServerRookieStatusResolver(leagueId) : null
-      // Mirrors nominatePlayer's roster check, so an automatic nomination is never one it would refuse.
-      const available = await loadAuctionAvailability(leagueId, session)
-      const eligible = (candidate: AuctionNomination) => available(candidate) && isEligibleForPlayerPool(session.playerPool, resolve?.({ playerId: candidate.playerId, playerName: candidate.playerName }) ?? null)
-      first = [...queue, ...pool].find(eligible)
+      // Apply the same stored-player and roster checks as a nomination.
+      const [available, allowed] = await Promise.all([
+        loadAuctionAvailability(leagueId, session),
+        isRookieRestrictedPlayerPool(session.playerPool)
+          ? filterCandidatesForPlayerPool(leagueId, session.playerPool, [...queue, ...pool], (player) => player)
+          : Promise.resolve([...queue, ...pool]),
+      ])
+      const allowedPlayers = new Set(allowed)
+      const eligible = (candidate: AuctionNomination) => allowedPlayers.has(candidate) && available(candidate)
+      first = allowed.find(available)
       // A Chimmy team names a player by its roster need and manager identity, not just the first by ADP.
       if (first && nominatorIsChimmy) {
         first = (await chooseChimmyAuctionNomination({
@@ -660,9 +665,9 @@ export async function completeAuctionDraftNow(leagueId: string, opts: { deadline
     return n
   }
   const available = await loadAuctionAvailability(leagueId, first)
-  const resolveRookie = isRookieRestrictedPlayerPool(first.playerPool) ? await loadServerRookieStatusResolver(leagueId) : null
-  const eligible = (candidate: AuctionNomination) =>
-    available(candidate) && isEligibleForPlayerPool(first.playerPool, resolveRookie?.({ playerId: candidate.playerId, playerName: candidate.playerName }) ?? null)
+  const restrictCandidates = (candidates: AuctionNomination[]) => isRookieRestrictedPlayerPool(first.playerPool)
+    ? filterCandidatesForPlayerPool(leagueId, first.playerPool, candidates, (player) => player)
+    : Promise.resolve(candidates)
 
   const readRoom = async (): Promise<AutoCompleteRoom | null> => {
     const s = await prisma.draftSession.findFirst({
@@ -698,11 +703,11 @@ export async function completeAuctionDraftNow(leagueId: string, opts: { deadline
     {
       readRoom,
       slots: await loadAuctionRosterSlots(leagueId),
-      marketPool: () => loadMarketPool(leagueId, sport),
-      eligible,
+      marketPool: async () => restrictCandidates(await loadMarketPool(leagueId, sport)),
+      eligible: available,
       queueFor: async (rosterId) => {
         const s = await readRoom()
-        return loadNominatorQueue(sessionId, rosterId, new Set((s?.picks ?? []).map((p) => normalizeName(p.playerName))))
+        return restrictCandidates(await loadNominatorQueue(sessionId, rosterId, new Set((s?.picks ?? []).map((p) => normalizeName(p.playerName)))))
       },
       profileFor,
       nominate: (player, rosterId) => nominatePlayer(leagueId, player, rosterId),

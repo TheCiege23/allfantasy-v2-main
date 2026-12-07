@@ -650,9 +650,9 @@
   position: absolute;
   right: 0;
   bottom: -4px;
-  height: 14px;
+  height: 16px;
   padding-inline: 3px;
-  font-size: 8px;
+  font-size: 11px;
 }
 .af-core .af-wlb-club { display: inline-flex; align-items: center; gap: 3px; vertical-align: middle; }
 .af-core .af-wlb-club > img { object-fit: contain; }

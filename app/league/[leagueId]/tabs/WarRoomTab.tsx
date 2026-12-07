@@ -32,6 +32,7 @@ import { normalizeToSupportedSport } from '@/lib/sport-scope'
 import { isDynastyLeague } from '@/lib/league/isDynastyLeague'
 import type { SubscriptionFeatureId } from '@/lib/subscription/types'
 import { resolveRedraftIdentity } from '@/lib/league-media/redraftIdentity'
+import { LeagueMore } from '@/components/league/LeagueMore'
 import './redraft-tailwind-tabs.css'
 import { usesDynastyBackground } from '@/lib/league-media/dynastyBackground'
 import '@/components/dynasty/dynasty-details.css'
@@ -257,6 +258,26 @@ export function WarRoomTab({ league, sport, dashboardEmbed = false }: WarRoomTab
     [sportQs, draftPlanning],
   )
 
+  const warRoomPanel = (
+    <div className="rdt-bridge">
+      <WarRoomPanel
+        leagueId={league.id}
+        sport={resolved}
+        companionDraft={
+          liveDraftCompanion
+            ? { active: true, draftRoomHref: `/league/${league.id}/draft` }
+            : { active: false }
+        }
+        draftCompanionCopilot={liveDraftCompanion ? leagueDraftCompanion.copilot : null}
+        draftCompanionIntelligence={liveDraftCompanion ? leagueDraftCompanion.intelligence : null}
+        draftCopilotEmptyMessage={liveDraftCompanion ? leagueDraftCompanion.copilotEmptyMessage : null}
+        draftCompanionDataLoading={liveDraftCompanion ? leagueDraftCompanion.loading : false}
+        onDraftCompanionRefresh={liveDraftCompanion ? () => void leagueDraftCompanion.refresh() : undefined}
+        dashboardEmbed={dashboardEmbed}
+      />
+    </div>
+  )
+
   return (
     <div
       className="rdt min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-4 md:px-5 md:py-5"
@@ -309,9 +330,11 @@ export function WarRoomTab({ league, sport, dashboardEmbed = false }: WarRoomTab
 
       {isZombieLeague && <ZombieWarRoomShortcuts leagueId={league.id} />}
 
-      <div className="rdt-bridge">
-        <AFWarRoomPlanSpotlight className="border-white/[0.06]" />
-      </div>
+      {!isDynasty ? (
+        <div className="rdt-bridge">
+          <AFWarRoomPlanSpotlight className="border-white/[0.06]" />
+        </div>
+      ) : null}
 
       {/* Redraft leagues get a data-grounded War Room scoped to THIS league. */}
       {isRedraftLeague ? <RedraftWarRoomPanel leagueId={league.id} /> : null}
@@ -331,69 +354,61 @@ export function WarRoomTab({ league, sport, dashboardEmbed = false }: WarRoomTab
         </p>
       ) : null}
 
-      <div className="rdt-bridge">
-        <WarRoomPanel
-          leagueId={league.id}
-          sport={resolved}
-          companionDraft={
-            liveDraftCompanion
-              ? { active: true, draftRoomHref: `/league/${league.id}/draft` }
-              : { active: false }
-          }
-          draftCompanionCopilot={liveDraftCompanion ? leagueDraftCompanion.copilot : null}
-          draftCompanionIntelligence={liveDraftCompanion ? leagueDraftCompanion.intelligence : null}
-          draftCopilotEmptyMessage={liveDraftCompanion ? leagueDraftCompanion.copilotEmptyMessage : null}
-          draftCompanionDataLoading={liveDraftCompanion ? leagueDraftCompanion.loading : false}
-          onDraftCompanionRefresh={liveDraftCompanion ? () => void leagueDraftCompanion.refresh() : undefined}
-          dashboardEmbed={dashboardEmbed}
-        />
-      </div>
+      {!isDynasty || liveDraftCompanion ? warRoomPanel : null}
+      <LeagueMore enabled={isDynasty} testId="dynasty-war-room-league-more" label="More War Room resources">
+        {isDynasty && !liveDraftCompanion ? warRoomPanel : null}
+        {isDynasty ? (
+          <div className="rdt-bridge">
+            <AFWarRoomPlanSpotlight className="border-white/[0.06]" />
+          </div>
+        ) : null}
 
-      <section className="space-y-2">
-        <div className="flex flex-wrap items-end justify-between gap-2">
-          <h2 className="rdt-eyebrow">Live meta snapshot</h2>
-          <div className="rdt-seg" role="group" aria-label="Meta timeframe">
-            {(['24h', '7d', '30d'] as const).map((f) => (
-              <button
-                key={f}
-                type="button"
-                onClick={() => setMetaFrame(f)}
-                aria-pressed={metaFrame === f}
-              >
-                {f}
-              </button>
+        <section className="space-y-2">
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <h2 className="rdt-eyebrow">Live meta snapshot</h2>
+            <div className="rdt-seg" role="group" aria-label="Meta timeframe">
+              {(['24h', '7d', '30d'] as const).map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => setMetaFrame(f)}
+                  aria-pressed={metaFrame === f}
+                >
+                  {f}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="rdt-bridge">
+            <WarRoomMetaWidget sport={resolved} timeframe={metaFrame} variant="embed" />
+          </div>
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="rdt-eyebrow">Always-on tools</h2>
+          <p className="text-[11px] rdt-faint">
+            Open meta, strategy, mock draft, and trade tools. Some flows may prompt for AF Legacy or tokens where
+            policy requires.
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {quickLinks.map((q) => (
+              <ToolLinkCard key={q.href + q.title} {...q} />
             ))}
           </div>
-        </div>
-        <div className="rdt-bridge">
-          <WarRoomMetaWidget sport={resolved} timeframe={metaFrame} variant="embed" />
-        </div>
-      </section>
+        </section>
 
-      <section className="space-y-2">
-        <h2 className="rdt-eyebrow">Always-on tools</h2>
-        <p className="text-[11px] rdt-faint">
-          Open meta, strategy, mock draft, and trade tools. Some flows may prompt for AF Legacy or tokens where
-          policy requires.
-        </p>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {quickLinks.map((q) => (
-            <ToolLinkCard key={q.href + q.title} {...q} />
-          ))}
-        </div>
-      </section>
-
-      <section className="space-y-2">
-        <h2 className="rdt-eyebrow">AF Legacy premium</h2>
-        <p className="text-[11px] rdt-faint">
-          Gated capabilities — unlock with AF Legacy or eligible token spend. Upgrade from the spotlight above.
-        </p>
-        <div className="rdt-bridge grid gap-3 sm:grid-cols-2">
-          {gatedTools.map((t) => (
-            <GatedToolCard key={t.featureId} tool={t} />
-          ))}
-        </div>
-      </section>
+        <section className="space-y-2">
+          <h2 className="rdt-eyebrow">AF Legacy premium</h2>
+          <p className="text-[11px] rdt-faint">
+            Gated capabilities — unlock with AF Legacy or eligible token spend. Upgrade from the spotlight above.
+          </p>
+          <div className="rdt-bridge grid gap-3 sm:grid-cols-2">
+            {gatedTools.map((t) => (
+              <GatedToolCard key={t.featureId} tool={t} />
+            ))}
+          </div>
+        </section>
+      </LeagueMore>
     </div>
   )
 }
