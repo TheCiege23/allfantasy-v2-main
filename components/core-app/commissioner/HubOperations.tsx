@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { getAppIntlLocale } from '@/lib/i18n/appLocale'
 import type { IntegrityCoverage } from '@/lib/integrity/coverage'
 import type { readActivityCalendar } from '@/lib/core-app/commissioner/activityCalendarReads'
 import type { readConnectedWorkspace } from '@/lib/core-app/commissioner/connectedWorkspace'
@@ -201,7 +202,7 @@ function Parity({ data, busy, act }: { data: Panels['parity']; busy: boolean; ac
   const canOffer = (offer: { id: string; targetSeason: number } | null | undefined) => offer &&
     !['waiting', 'poll'].includes(decision?.state ?? '') && decision?.id !== offer.id
   return <>
-    {decision && <p role="status">{decision.state === 'applied' && decision.label !== 'League median game' ? 'Scoring change applied.' : DECISIONS[decision.state]} {decision.pollClosesAt && decision.state === 'poll' ? 'Voting closes ' + new Date(decision.pollClosesAt).toLocaleString() + '.' : ''}</p>}
+    {decision && <p role="status">{decision.state === 'applied' && decision.label !== 'League median game' ? 'Scoring change applied.' : DECISIONS[decision.state]} {decision.pollClosesAt && decision.state === 'poll' ? 'Voting closes ' + new Date(decision.pollClosesAt).toLocaleString(getAppIntlLocale()) + '.' : ''}</p>}
     {decision && closed && data.canDecide && !decision.canRecover && <button type="button" className="af-btn" disabled={busy} onClick={() => act('finishParity', decision.id)}>Process closed vote</button>}
     {decision?.canRecover && <button type="button" className="af-btn" disabled={busy} onClick={() => act('recoverParity', decision.id)}>Take over this proposal</button>}
     {advice && canOffer(advice) ? <>
@@ -287,7 +288,7 @@ function WorkbookOverview({ endpoint }: { endpoint: string }) {
     <summary>Workbook standings and deadlines</summary>
     <button type="button" className="af-btn af-btn--ghost" disabled={busy} onClick={() => void refresh()}>{busy ? 'Reading workbook…' : 'Refresh workbook'}</button>
     {error && <p role="status">{error}</p>}
-    {data && <><p>Read {new Date(data.readAt).toLocaleString()}</p>
+    {data && <><p>Read {new Date(data.readAt).toLocaleString(getAppIntlLocale())}</p>
       {data.rows.length ? <ul>{data.rows.map((row, i) => <li key={row.leagueId + ':' + i}>{row.leagueName ? row.leagueName + ' · ' : ''}{row.title} · {row.value}{row.updated ? ' · Updated ' + row.updated : ''}</li>)}</ul>
         : <p>There are no standings or deadlines for the connected leagues.</p>}</>}
   </details>

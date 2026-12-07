@@ -116,12 +116,12 @@ describe('IntegrityFlagCard — collusion', () => {
         onDismiss={() => {}}
       />,
     )
-    expect(screen.getByRole('button', { name: 'Open review' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Escalate' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Message both' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Dismiss' })).toBeTruthy()
   })
 
-  it('says where a trade is actually reversed, so "Open review" is not mistaken for an undo', () => {
+  it('says where a trade is actually reversed, so "Escalate" is not mistaken for an undo', () => {
     render(<IntegrityFlagCard flag={flag({ evidenceJson: COLLUSION_EVIDENCE })} onEscalate={() => {}} />)
     expect(screen.getByText(/Reversing a trade happens in league settings/)).toBeTruthy()
   })
@@ -144,7 +144,7 @@ describe('IntegrityFlagCard — collusion', () => {
         onDismiss={() => {}}
       />,
     )
-    expect(screen.queryByRole('button', { name: 'Open review' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Escalate' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull()
     expect(screen.getByText(/Frequency alone is not proof/)).toBeTruthy()
   })
@@ -164,7 +164,7 @@ describe('IntegrityFlagCard — collusion', () => {
       />,
     )
     expect(screen.queryByText('B. Bowers, 2027 1st')).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Open review' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Escalate' })).toBeNull()
   })
 })
 

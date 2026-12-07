@@ -1,14 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const broadcastRefusalMock = vi.fn()
-const createLeagueChatMessageMock = vi.fn()
-const createPredictionPollMock = vi.fn()
-const afterPostMock = vi.fn()
-const prismaMock = {
-  leagueChatMessage: { findUnique: vi.fn() },
-  league: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
-  $transaction: vi.fn(),
-}
+const {
+  broadcastRefusalMock,
+  createLeagueChatMessageMock,
+  createPredictionPollMock,
+  afterPostMock,
+  prismaMock,
+} = vi.hoisted(() => ({
+  broadcastRefusalMock: vi.fn(),
+  createLeagueChatMessageMock: vi.fn(),
+  createPredictionPollMock: vi.fn(),
+  afterPostMock: vi.fn(),
+  prismaMock: {
+    leagueChatMessage: { findUnique: vi.fn() },
+    league: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
+    $transaction: vi.fn(),
+  },
+}))
 
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/prisma', () => ({ prisma: prismaMock }))

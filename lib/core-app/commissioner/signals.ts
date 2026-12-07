@@ -87,18 +87,16 @@ export function reviewSignalCards(leagueId: string, s: LeagueReviewSignals, lang
   const m = messagesFor(commissionerToolsMessages, language)
   const id = encodeURIComponent(leagueId)
   const cards: TaskCard[] = []
-  const flagTitle = language === 'es' ? 'Revisar intercambio señalado' : 'Review flagged trade'
-  const reviewAction = language === 'es' ? 'Abrir revisión' : 'Open review'
   for (const flag of s.tradeFlags ?? []) {
     const teams = flag.affectedTeamNames.filter((name) => name.trim()).join(" / ")
     cards.push({
       id: "review:trade-flag:" + flag.id,
       severity: flag.severity === 'high' ? 'bad' : flag.severity === 'low' ? 'info' : 'warn',
       source: 'review',
-      title: teams ? flagTitle + " · " + teams : flagTitle,
-      detail: flag.summary?.trim().slice(0, 320) || (language === 'es' ? 'Revisa las pruebas y decide cómo proceder.' : 'Review the evidence and decide how to proceed.'),
+      title: teams ? m.signalsFlaggedTradeTitle + " · " + teams : m.signalsFlaggedTradeTitle,
+      detail: flag.summary?.trim().slice(0, 320) || m.signalsFlaggedTradeDetail,
       due: null,
-      action: { label: reviewAction, href: "/league/" + id + "/commissioner/integrity?flag=" + encodeURIComponent(flag.id), external: false },
+      action: { label: m.signalsFlaggedTradeAction, href: "/league/" + id + "/commissioner/integrity?flag=" + encodeURIComponent(flag.id), external: false },
     })
   }
 
