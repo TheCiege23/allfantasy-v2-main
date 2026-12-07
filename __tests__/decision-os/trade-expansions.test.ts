@@ -3,7 +3,8 @@ import type { ScheduleGame } from '@/lib/sports-data/riScheduleCache'
 import type { SimInput } from '@/lib/core-app/outlookSim'
 import { parseMlbProbablePitchers, parseNhlBoxscoreStarts, parseSportsDataGoalies, startsForFixture } from '@/lib/decision-os/trade/liveTradeStarts'
 import { fetchTradeStarts } from '@/lib/sports-data/tradeStartsSync'
-import { loadFantasyProsRankings, matchFantasyProsRank, parseFantasyProsRankings } from '@/lib/decision-os/trade/fantasyProsMarket'
+import { fetchFantasyProsRankings } from '@/lib/sports-data/fantasyProsRankingsSync'
+import { matchFantasyProsRank, parseFantasyProsRankings } from '@/lib/decision-os/trade/fantasyProsMarket'
 import { simulateDailyTradeWindow } from '@/lib/decision-os/trade/dailyTradeSchedule'
 import { loadTradeChopScenario, simulateChopChange } from '@/lib/decision-os/trade/tradeChopScenario'
 import { loadCollegeFootballTradeWeek } from '@/lib/decision-os/trade/collegeTradeWeek'
@@ -135,13 +136,13 @@ describe('FantasyPros trade market evidence', () => {
     const fetcher = vi.fn(async () => Response.json(payload))
     vi.stubEnv('FANTASYPROS_API_KEY', 'fixture-key')
     vi.stubEnv('FANTASYPROS_COMMERCIAL_LICENSE', 'false')
-    expect(await loadFantasyProsRankings('NHL', 2026, fetcher as typeof fetch)).toEqual({ status: 'not_configured' })
+    expect(await fetchFantasyProsRankings('NHL', 2026, fetcher as typeof fetch)).toEqual({ status: 'not_configured' })
     vi.stubEnv('FANTASYPROS_COMMERCIAL_LICENSE', 'true')
-    expect(await loadFantasyProsRankings('SOCCER', 2026, fetcher as typeof fetch)).toEqual({ status: 'unsupported' })
-    expect(await loadFantasyProsRankings('NCAAB', 2026, fetcher as typeof fetch)).toEqual({ status: 'unsupported' })
+    expect(await fetchFantasyProsRankings('SOCCER', 2026, fetcher as typeof fetch)).toEqual({ status: 'unsupported' })
+    expect(await fetchFantasyProsRankings('NCAAB', 2026, fetcher as typeof fetch)).toEqual({ status: 'unsupported' })
     expect(fetcher).not.toHaveBeenCalled()
-    expect(await loadFantasyProsRankings('NHL', 2026, fetcher as typeof fetch)).toMatchObject({ status: 'available' })
-    expect(fetcher).toHaveBeenCalledWith(new URL('https://api.fantasypros.com/public/v2/json/nhl/2026/rankings?rankstats=true'),
+    expect(await fetchFantasyProsRankings('NHL', 2026, fetcher as typeof fetch)).toMatchObject({ status: 'available' })
+    expect(fetcher).toHaveBeenCalledWith(expect.objectContaining({ hostname: 'api.fantasypros.com', pathname: '/public/v2/json/nhl/2026/rankings', search: '?rankstats=true' }),
       expect.objectContaining({ headers: expect.objectContaining({ 'x-api-key': 'fixture-key' }) }))
   })
 })

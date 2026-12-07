@@ -52,6 +52,7 @@ export async function quoteSettlementAssets(leagueId: string, proposerId: string
 export async function captureSettlementTradeContext(tx: Prisma.TransactionClient, args: {
   leagueId: string; seasonId: string | null; quote?: SettlementTradeQuote;
 }) {
+  if (!args.quote?.grade) return null
   const league = await tx.league.findUnique({
     where: { id: args.leagueId },
     select: { id: true, sport: true, season: true, leagueType: true, leagueVariant: true, leagueSize: true, isDynasty: true,

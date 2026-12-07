@@ -72,6 +72,20 @@ function nbaPlayer(id: string, name: string, position: string, rates: Record<str
   db.identities.push({ id, canonicalName: name, rollingInsightsId: `ri-${id}`, sleeperId: null })
 }
 
+function hostPointsSettings(platform: string) {
+  if (platform === 'espn') return { espn_settings: { scoringSettings: { scoringType: 'H2H_POINTS',
+    scoringItems: [{ statId: 0, points: 1 }] } } }
+  if (platform === 'yahoo') return { yahoo_settings: { scoring_type: 'headpoint',
+    stat_categories: { stats: [{ stat: { stat_id: 1, name: 'Points scored' } }] },
+    stat_modifiers: { stats: [{ stat: { stat_id: 1, value: 1 } }] } } }
+  if (platform === 'fantrax') return { fantrax_settings: { scoringSystem: { type: 'HEAD_TO_HEAD_POINTS_BASED',
+    scoringCategorySettings: [{ group: { code: 'BASKETBALL_PLAYER' }, configs: [
+      { scoringCategory: { code: 'INDIVIDUAL_POINTS' }, points: 1 },
+      { scoringCategory: { code: 'INDIVIDUAL_REBOUNDS' }, points: 1.2 },
+    ] }] } } }
+  return {}
+}
+
 function schedule(teams: string[], gamesEach: number, seasonType: string | null, season?: number) {
   for (let i = 0; i < gamesEach; i++) {
     for (let t = 0; t < teams.length; t += 2) {
@@ -152,7 +166,7 @@ describe('loadSportPointsBase', () => {
     db.identities[1]![column] = '901'
     db.rosters = [{ playerData: { players: ['900', '901'] } }]
     schedule(['T1', 'T2'], 10, null)
-    const league = { id: 'L', platform, settings: {}, leagueType: 'redraft', leagueSize: 2 }
+    const league = { id: 'L', platform, settings: hostPointsSettings(platform), leagueType: 'redraft', leagueSize: 2 }
     const grader = createSportPointsGrader({ sport: 'NBA', league }, {
       loadBase: (args) => loadSportPointsBase({ ...args, now: NOW }),
     })!
@@ -178,7 +192,7 @@ describe('loadSportPointsBase', () => {
       '901': { name: 'Beta', position: 'C', team: 'BOS' },
     } } }]
     schedule(['T1', 'T2'], 10, null)
-    const league = { id: 'L', platform, settings: {}, leagueType: 'redraft', leagueSize: 2 }
+    const league = { id: 'L', platform, settings: hostPointsSettings(platform), leagueType: 'redraft', leagueSize: 2 }
     const grader = () => createSportPointsGrader({ sport: 'NBA', league }, { loadBase: (args) => loadSportPointsBase({ ...args, now: NOW }) })!
     const give = [{ kind: 'player' as const, rosterPlayerId: '900' }]
     const get = [{ kind: 'player' as const, rosterPlayerId: '901' }]
@@ -191,7 +205,7 @@ describe('loadSportPointsBase', () => {
     nbaPlayer('900', 'Alpha', 'C', { points: 40 })
     nbaPlayer('901', 'Beta', 'C', { points: 30 })
     schedule(['T1', 'T2'], 10, null)
-    const league = { id: 'L', platform: 'yahoo', settings: {}, leagueType: 'redraft', leagueSize: 2 }
+    const league = { id: 'L', platform: 'yahoo', settings: hostPointsSettings('yahoo'), leagueType: 'redraft', leagueSize: 2 }
     const grader = createSportPointsGrader({ sport: 'NBA', league }, {
       loadBase: (args) => loadSportPointsBase({ ...args, now: NOW }),
     })!
@@ -251,7 +265,7 @@ describe('loadSportPointsBase', () => {
     db.identities[0]!.fantraxId = 'ft-alpha'
     db.rosters = [{ playerData: { players: ['ft-alpha'] } }]
     schedule(['BOS', 'NYK'], 3, 'regular', 2026)
-    const league = { id: 'C2C', platform: 'fantrax', season: 2026, leagueType: 'c2c', leagueSize: 12, settings: {} }
+    const league = { id: 'C2C', platform: 'fantrax', season: 2026, leagueType: 'c2c', leagueSize: 12, settings: hostPointsSettings('fantrax') }
 
     const projected = await loadSportPointsBase({ sport: 'NBA', league, now: NOW, projectionOnly: true })
     expect(projected).toMatchObject({ ok: true, ctx: { window: { season: 2026 }, valueKind: 'points' } })

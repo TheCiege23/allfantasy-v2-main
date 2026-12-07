@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { requireCronAuth } from '@/app/api/cron/_auth'
 import { resolveCadence } from '@/lib/import-os/season'
 import { syncTradeStarts } from '@/lib/sports-data/tradeStartsSync'
+import { syncFantasyProsRankings } from '@/lib/sports-data/fantasyProsRankingsSync'
 import {
   runDueLeagues,
   runExternalMatchupParity,
@@ -207,6 +208,7 @@ export async function GET(req: NextRequest) {
          * foundation for an OS that reasons about what changed.
          */
         const tradeStartsPromise = syncTradeStarts(now).catch(() => null)
+        const fantasyProsPromise = syncFantasyProsRankings(now).catch(() => null)
         const summary = await runDueLeagues({
           now,
           limit,
@@ -345,6 +347,7 @@ export async function GET(req: NextRequest) {
           summary,
           redraftRosterPlayers,
           tradeStarts: await tradeStartsPromise,
+          fantasyPros: await fantasyProsPromise,
           draftSessions,
           externalMatchups,
           fantraxMatchups,

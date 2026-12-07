@@ -75,7 +75,11 @@ export function fantraxTradeRulesCacheKey(sourceLeagueId: string, season: number
 
 export async function readFantraxCategoryRulesSummary(sourceLeagueId: string, season: number) {
   const cacheKey = fantraxTradeRulesCacheKey(sourceLeagueId, season)
-  const row = await prisma.sportsDataCache.findUnique({ where: { cacheKey }, select: { data: true, expiresAt: true } }).catch(() => null)
-  if (!row || row.expiresAt <= new Date()) return null
-  return row.data as ReturnType<typeof parseFantraxCategoryRulesSummary> | null
+  try {
+    const row = await prisma.sportsDataCache.findUnique({ where: { cacheKey }, select: { data: true, expiresAt: true } })
+    if (!row || row.expiresAt <= new Date()) return null
+    return row.data as ReturnType<typeof parseFantraxCategoryRulesSummary> | null
+  } catch {
+    return null
+  }
 }

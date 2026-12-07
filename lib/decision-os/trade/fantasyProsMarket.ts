@@ -1,9 +1,9 @@
 import 'server-only'
 
+import { prisma } from '@/lib/prisma'
 import { normalizeMatchName } from '@/lib/player-match/verifiedNameMatch'
 
 const ranksSports = new Set(['NFL', 'NBA', 'MLB', 'NHL', 'NCAAF'])
-const baseUrl = 'https://api.fantasypros.com/public/v2/json'
 const maxRows = 8000
 const distinct = (value: unknown): value is Record<string, unknown> =>
   value != null && typeof value === 'object' && !Array.isArray(value)
@@ -37,24 +37,31 @@ export function matchFantasyProsRank(rows: FantasyProsRank[], player: { name: st
   return candidates.length === 1 ? candidates[0]! : null
 }
 
-type Result = { status: 'available'; rows: FantasyProsRank[] } |
+export type FantasyProsResult = { status: 'available'; rows: FantasyProsRank[] } |
   { status: 'not_configured' | 'unsupported' | 'unavailable'; rows?: never }
 
-/** This path serves a commercial app. A personal/free public API key is insufficient. */
-export async function loadFantasyProsRankings(sport: string, season: number, fetcher: typeof fetch = fetch): Promise<Result> {
-  if (!ranksSports.has(sport)) return { status: 'unsupported' }
-  const token = process.env.FANTASYPROS_API_KEY?.trim()
-  if (!token || process.env.FANTASYPROS_COMMERCIAL_LICENSE !== 'true') return { status: 'not_configured' }
-  if (!Number.isInteger(season) || season < 2012 || season > 2100) return { status: 'unavailable' }
-  const url = new URL(`${baseUrl}/${sport.toLowerCase()}/${season}/rankings`)
-  url.searchParams.set('rankstats', 'true')
+
+export function fantasyProsFeedRejection(sport: string, season: number) {
+  if (!ranksSports.has(sport)) return 'unsupported' as const
+  if (!process.env.FANTASYPROS_API_KEY?.trim() || process.env.FANTASYPROS_COMMERCIAL_LICENSE !== 'true') return 'not_configured' as const
+  if (!Number.isInteger(season) || season < 2012 || season > 2100) return 'unavailable' as const
+  return null
+}
+
+export function fantasyProsRankingsCacheKey(sport: string, season: number) {
+  return 'fantasypros:rankings:v1:' + sport + ':' + season
+}
+
+export async function loadFantasyProsRankings(sport: string, season: number): Promise<FantasyProsResult> {
+  const rejection = fantasyProsFeedRejection(sport, season)
+  if (rejection) return { status: rejection }
   try {
-    const result = await fetcher(url, { headers: { Accept: 'application/json', 'x-api-key': token }, redirect: 'error',
-      next: { revalidate: 900 }, signal: AbortSignal.timeout(2500) })
-    if (!result.ok) return { status: 'unavailable' }
-    const rows = parseFantasyProsRankings(await result.json(), sport, season)
-    return rows?.length ? { status: 'available', rows } : { status: 'unavailable' }
-  } catch {
-    return { status: 'unavailable' }
-  }
+    const stored = await prisma.sportsDataCache.findUnique({
+      where: { cacheKey: fantasyProsRankingsCacheKey(sport, season) }, select: { data: true, expiresAt: true },
+    })
+    if (stored && stored.expiresAt > new Date() && Array.isArray(stored.data) && stored.data.length) {
+      return { status: 'available', rows: stored.data as FantasyProsRank[] }
+    }
+  } catch {}
+  return { status: 'unavailable' }
 }

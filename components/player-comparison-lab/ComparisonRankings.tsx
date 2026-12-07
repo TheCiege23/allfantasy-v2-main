@@ -1,6 +1,7 @@
 'use client'
 
-import { useId, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { GameLogPlayer } from '@/lib/player-comparison-lab/gameLogTypes'
 import { matchImportedRanks, parseRankingCsv, type ImportedRank } from '@/lib/player-comparison-lab/importedRankings'
@@ -8,7 +9,7 @@ import { matchImportedRanks, parseRankingCsv, type ImportedRank } from '@/lib/pl
 const MAX_CSV_BYTES = 1024 * 1024
 
 export function ComparisonRankings({ players }: { players: GameLogPlayer[] }) {
-  const id = useId()
+  const id = useHydrationSafeId('comparison-rankings')
   const [source, setSource] = useState('')
   const [context, setContext] = useState('')
   const [board, setBoard] = useState<{ source: string; context: string; rows: ImportedRank[] } | null>(null)
