@@ -225,3 +225,14 @@ export function assessImportedGuilly(input: ImportedGuillyInput): ImportedGuilly
     findings,
   }
 }
+
+/**
+ * Provider roster ids an imported Guilly league has chopped, from its weekly scores. The current week
+ * is the latest week with any score, exactly as the imported Guilly tab reads it, so a chop lands
+ * here when it lands there.
+ */
+export function importedChoppedProviderIds(rows: ReadonlyArray<ImportedGuillyRow>): string[] {
+  const scoredWeeks = rows.filter((r) => r.pointsFor > 0).map((r) => r.week)
+  if (scoredWeeks.length === 0) return []
+  return [...chopTimeline(rows, Math.max(...scoredWeeks)).out.keys()]
+}
