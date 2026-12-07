@@ -2,9 +2,9 @@
 
 import { DraftBoard } from '@/components/draft/DraftBoard'
 import type { DraftSessionSnapshot } from '@/lib/live-draft-engine/types'
-import { FIXTURE_LEAGUE_ID, type FixtureSport } from './fixtures'
+import { FIXTURE_LEAGUE_ID, type FixtureDynastyPhase, type FixtureSport } from './fixtures'
 
-/** Mirrors /drafts/[draftId]'s wrapper for a redraft snake room, with the fixture snapshot. */
+/** Mirrors the live room wrapper with the DB-free snapshot. */
 export default function DraftRoomFixtureHarnessClient({
   initialSnapshot,
   poolCount,
@@ -12,15 +12,18 @@ export default function DraftRoomFixtureHarnessClient({
   linear = false,
   isCommissioner = false,
   sport = 'NFL',
+  dynastyPhase,
 }: {
   sport?: FixtureSport
   auction?: boolean
   /** `?draft=linear`: the same redraft room (a linear draft routes as snake), every round 1 → N. */
   linear?: boolean
   isCommissioner?: boolean
+  dynastyPhase?: FixtureDynastyPhase
   initialSnapshot: DraftSessionSnapshot
   poolCount: number
 }) {
+  const isDynasty = Boolean(dynastyPhase)
   return (
     <div
       className="min-h-screen bg-[radial-gradient(ellipse_100%_60%_at_50%_0%,rgba(34,211,238,0.08),transparent_50%)]"
@@ -30,13 +33,13 @@ export default function DraftRoomFixtureHarnessClient({
         kind="live"
         draftId={FIXTURE_LEAGUE_ID}
         leagueId={FIXTURE_LEAGUE_ID}
-        leagueName={auction ? 'Sample Auction League' : linear ? 'Sample Linear League' : 'Sample Snake League'}
+        leagueName={isDynasty ? 'Sample Dynasty League' : auction ? 'Sample Auction League' : linear ? 'Sample Linear League' : 'Sample Snake League'}
         sport={sport}
-        isDynasty={false}
+        isDynasty={isDynasty}
         isCommissioner={isCommissioner}
-        presentationVariant={auction ? 'default' : 'redraft_snake'}
+        presentationVariant={auction || isDynasty ? 'default' : 'redraft_snake'}
         draftType={auction ? 'auction' : linear ? 'linear' : 'snake'}
-        leagueType="redraft"
+        leagueType={isDynasty ? 'dynasty' : 'redraft'}
         initialSnapshot={initialSnapshot}
         initialPoolReadiness={{ ready: true, entryCount: poolCount, source: 'db-cache', syncedAt: initialSnapshot.updatedAt }}
       />
