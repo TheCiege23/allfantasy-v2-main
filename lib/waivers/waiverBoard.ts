@@ -46,6 +46,9 @@ export interface WaiverCandidate {
   name: string
   position: string | null
   team: string | null
+  headshotUrl?: string | null
+  teamLogoUrl?: string | null
+  seasonStatsSummary?: string[]
   /** Projected under THIS league's scoring. Never a generic-PPR number. */
   projectedPoints: number
   /**

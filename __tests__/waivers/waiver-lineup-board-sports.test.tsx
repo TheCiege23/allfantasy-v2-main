@@ -50,6 +50,21 @@ describe('WaiverLineupBoard — a season-rate league', () => {
     expect(text).toContain("AllFantasy's default NHL scoring")
   })
 
+  it('shows the sourced headshot, team crest, and actual stats alongside the season-rate projection', async () => {
+    const [candidate] = NHL_PAYLOAD.candidates
+    const headshotUrl = 'https://example.test/winger.png'
+    const teamLogoUrl = 'https://example.test/leafs.png'
+    mockFetch({ ...NHL_PAYLOAD, candidates: [{
+      ...candidate, headshotUrl, teamLogoUrl, seasonStatsSummary: ['G 19', 'A 24'],
+    }] })
+    const { container } = render(<WaiverLineupBoard leagueId="lg1" />)
+    await screen.findByText('Free Winger')
+    expect(container.querySelector('img[src="' + headshotUrl + '"]')).not.toBeNull()
+    expect(container.querySelector('img[src="' + teamLogoUrl + '"]')).not.toBeNull()
+    expect(screen.getByText(/G 19.*A 24/)).toBeTruthy()
+    expect(screen.getByText('11.2')).toBeTruthy()
+  })
+
   it('renders the name as text — there is no Sleeper id to open a card on', async () => {
     mockFetch(NHL_PAYLOAD)
     render(<WaiverLineupBoard leagueId="lg1" />)

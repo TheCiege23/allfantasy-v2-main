@@ -39,6 +39,8 @@ export type PickedAsset =
        * initial rather than rendering a broken frame.
        */
       imageUrl?: string | null
+      teamLogoUrl?: string | null
+      seasonStatsSummary?: string[]
       /** 30-day direction. Null is unmeasured; 'flat' is measured and unmoved. */
       stock?: 'up' | 'down' | 'flat' | null
       stockDelta?: number | null
@@ -84,6 +86,27 @@ export type PickedAsset =
       proposable?: boolean
     }
   | { kind: 'faab'; amount: number }
+
+export function rosterPlayerAsset(player: RosterPlayer, sport?: string | null): Extract<PickedAsset, { kind: 'player' }> {
+  return {
+    kind: 'player',
+    playerId: player.id,
+    name: player.name,
+    position: player.position,
+    team: player.team,
+    value: player.value,
+    imageUrl: player.imageUrl,
+    teamLogoUrl: player.teamLogoUrl,
+    seasonStatsSummary: player.seasonStatsSummary,
+    stock: player.stock,
+    stockDelta: player.stockDelta,
+    stockBasis: player.stockBasis,
+    stockForm: player.stockForm ?? null,
+    sportHint: sport ?? undefined,
+    unpricedReason: player.unpricedReason ?? null,
+    afProjection: player.afProjection ?? null,
+  }
+}
 
 /**
  * The em dash an unpriced asset shows in a list, carrying its reason as a tooltip and as the
@@ -141,6 +164,8 @@ type SearchRow = {
    * smaller contract, it is a silent discard.
    */
   headshotUrl?: string | null
+  teamLogoUrl?: string | null
+  seasonStatsSummary?: string[]
   stock?: 'up' | 'down' | 'flat' | null
   stockDelta?: number | null
   stockBasis?: 'market' | 'form'
@@ -251,7 +276,7 @@ export function RosterPlayerRow(props: {
   const {copy,locale}=useTradeVisualCopy()
 
   const p = props.player
-  const logo = teamLogoUrl(p.team, props.sport)
+  const logo = p.teamLogoUrl ?? teamLogoUrl(p.team, props.sport)
   return (
     <button
       type="button"
@@ -315,6 +340,7 @@ export function RosterPlayerRow(props: {
           ) : null}
           {props.added ? <span className="af-tc-tag">{copy("In this trade")}</span> : null}
         </span>
+        {p.seasonStatsSummary?.length ? <span className="af-tc-row-sub">{p.seasonStatsSummary.join(' · ')}</span> : null}
       </span>
 
       <StockMark stock={p.stock} delta={p.stockDelta} basis={p.stockBasis} form={p.stockForm} />
@@ -571,22 +597,7 @@ export function TradeAssetPicker(props: {
                   key={p.id}
                   player={p}
                   sport={props.sport}
-                  onAdd={() =>
-                    props.onPick({
-                      kind: 'player',
-                      playerId: p.id,
-                      name: p.name,
-                      position: p.position,
-                      team: p.team,
-                      value: p.value,
-                      imageUrl: p.imageUrl,
-                      stock: p.stock,
-                      stockDelta: p.stockDelta,
-                      sportHint: props.sport ?? undefined,
-                      unpricedReason: p.unpricedReason ?? null,
-                      afProjection: p.afProjection ?? null,
-                    })
-                  }
+                  onAdd={() => props.onPick(rosterPlayerAsset(p, props.sport))}
                 />
               ))}
             </>
@@ -621,6 +632,8 @@ export function TradeAssetPicker(props: {
                   team: r.team,
                   value: r.value,
                   imageUrl: r.headshotUrl ?? null,
+                  teamLogoUrl: r.teamLogoUrl,
+                  seasonStatsSummary: r.seasonStatsSummary,
                   stock: r.stock ?? null,
                   stockDelta: r.stockDelta ?? null,
                   sportHint: r.sport,
@@ -641,8 +654,15 @@ export function TradeAssetPicker(props: {
               <span className="af-tc-row-body">
                 <span className="af-tc-row-name">{r.name}</span>
                 <span className="af-tc-row-sub">
-                  {copy([r.position, r.team].filter(Boolean).join(' · '))}
+                  {r.position ? <span>{copy(r.position)}</span> : null}
+                  {r.team ? (
+                    <span className="af-tc-row-team">
+                      {r.teamLogoUrl ? <FallbackImg src={r.teamLogoUrl} alt="" fallback={null} /> : null}
+                      {r.team}
+                    </span>
+                  ) : null}
                 </span>
+                {r.seasonStatsSummary?.length ? <span className="af-tc-row-sub">{r.seasonStatsSummary.join(' · ')}</span> : null}
               </span>
               <StockMark stock={r.stock} delta={r.stockDelta} basis={r.stockBasis} form={r.stockForm} />
               {/* Unpriced shows an em dash here too — the picker must not imply zero. */}

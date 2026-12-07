@@ -163,6 +163,7 @@ export type LeagueTradeAsset = {
   playerId?: string | null
   team?: string | null
   teamLogoUrl?: string | null
+  seasonStatsSummary?: string[]
   accent: 'teal' | 'blue' | 'orange' | 'slate'
   /**
    * A draft pick's year, round and original team, read from the pick's own id
@@ -294,10 +295,11 @@ export type LeagueTradeBlockPanelItem = {
   position: string
   team: string | null
   ownerName: string
-  /** The player's photo: the Sleeper CDN for an NFL league only (elsewhere the id is not a Sleeper NFL id). */
+  /** Stored photo or a verified NFL Sleeper headshot. */
   headshotUrl?: string | null
   /** His club's crest for the league's sport, or null for a club the registry and stored logos do not know. */
   teamLogoUrl?: string | null
+  seasonStatsSummary?: string[]
 }
 
 export type LeagueTradesData = {

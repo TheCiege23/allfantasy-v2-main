@@ -159,6 +159,28 @@ describe('🛑 the screen shows what each team holds', () => {
     expect(container.querySelectorAll('.af-tc-remove').length).toBe(before + 1)
   })
 
+  it('keeps a basketball headshot, crest and season stats from the roster through a selected trade row', () => {
+    const imageUrl = 'https://example.test/brown.png'
+    const teamLogoUrl = 'https://example.test/boston.png'
+    rosterData.current = {
+      rosters: [roster('r1', 'You', [player('p1', 'Jaylen Brown', {
+        position: 'SG', team: 'BOS', imageUrl, teamLogoUrl, seasonStatsSummary: ['PTS/G 24', 'REB/G 6'],
+      })])],
+      viewerRosterId: 'r1',
+      viewerTeamRosterId: 'r1',
+    }
+    const { container } = render(<TradeCenter league={LEAGUE} sport="NBA" />)
+    const browse = screen.getByLabelText('Add Jaylen Brown')
+    expect(browse.querySelector('img[src="' + imageUrl + '"]')).not.toBeNull()
+    expect(browse.querySelector('img[src="' + teamLogoUrl + '"]')).not.toBeNull()
+    expect(browse.textContent).toContain('PTS/G 24')
+    fireEvent.click(browse)
+    const selected = container.querySelector('.af-tc-row[data-kind="player"]')
+    expect(selected?.querySelector('img[src="' + imageUrl + '"]')).not.toBeNull()
+    expect(selected?.querySelector('img[src="' + teamLogoUrl + '"]')).not.toBeNull()
+    expect(selected?.textContent).toContain('REB/G 6')
+  })
+
   it('🛑 a player already in the deal is DIMMED, not removed from the list', () => {
     /*
      * ⚠ SHOWN, NOT HIDDEN. Removing the row would shrink the roster as you build and leave a

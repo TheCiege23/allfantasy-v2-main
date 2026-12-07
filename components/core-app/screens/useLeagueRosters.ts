@@ -33,6 +33,8 @@ export type RosterPlayer = {
   position: string | null
   team: string | null
   imageUrl: string | null
+  teamLogoUrl?: string | null
+  seasonStatsSummary?: string[]
   byeWeek: number | null
   injuryStatus: string | null
   /** ⚠ NULL IS "NOT PRICED", NEVER 0 — an unpriced asset is why a verdict declines to judge. */

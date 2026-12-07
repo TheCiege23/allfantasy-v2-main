@@ -8,6 +8,8 @@ export type TimelineAsset = {
   label: string
   sublabel?: string | null
   headshotUrl?: string | null
+  teamLogoUrl?: string | null
+  seasonStatsSummary?: string[]
   /** The name the grader priced this asset under, when it is not `label` — a used pick is the player drafted with it. */
   gradedAs?: string | null
 }
@@ -36,6 +38,7 @@ export function importedTradeTimelineRows(trades: readonly TradeRecord[]) {
         label: player.name,
         sublabel: [player.position, player.team].filter(Boolean).join(' · ') || null,
         headshotUrl: player.headshotUrl ?? null,
+        ...(player.teamLogoUrl ? { teamLogoUrl: player.teamLogoUrl } : {}),
       })),
       ...(side.picks ?? []).map((label, i) => {
         const drafted = side.pickDrafted?.[i]?.trim() || null

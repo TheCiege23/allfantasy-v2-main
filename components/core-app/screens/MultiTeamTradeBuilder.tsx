@@ -1,7 +1,8 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import type { LeagueRoster } from '@/components/core-app/screens/useLeagueRosters'
+import type { LeagueRoster, RosterPlayer } from '@/components/core-app/screens/useLeagueRosters'
+import { FallbackImg } from '@/components/core-app/FallbackImg'
 import { useMessages } from '@/components/i18n/useMessages'
 import { multiTeamTradeMessages } from '@/lib/core-app/messages/multiTeamTrade'
 import { gradeMultiTeam, MAX_MULTI_TEAMS, MIN_MULTI_TEAMS, type MultiAsset } from '@/lib/trade-intel/multiTeamGrade'
@@ -18,6 +19,23 @@ import { getAppIntlLocale } from '@/lib/i18n/appLocale'
  * `initial` loads a 3–4 team screenshot (lib/trade-screenshot/matchMultiOffer.ts); the parent remounts
  * this component with a new `key` when one arrives, so local state starts from it.
  */
+function MultiTradeAssetName({ name, position, player }: {
+  name: string
+  position?: string | null
+  player?: RosterPlayer
+}) {
+  return (
+    <span className="af-mt-asset-name">
+      <span className="af-mt-player-line">
+        {player?.imageUrl ? <FallbackImg src={player.imageUrl} alt="" width={24} height={24} fallback={null} /> : null}
+        <span>{name}{position ? <span className="af-mt-asset-pos"> {position}</span> : null}</span>
+        {player?.teamLogoUrl ? <FallbackImg src={player.teamLogoUrl} alt="" width={14} height={14} fallback={null} /> : null}
+      </span>
+      {player?.seasonStatsSummary?.length ? <small className="af-mt-player-stats">{player.seasonStatsSummary.join(' · ')}</small> : null}
+    </span>
+  )
+}
+
 export function MultiTeamTradeBuilder(props: {
   rosters: readonly LeagueRoster[]
   viewerRosterId: string | null
@@ -120,10 +138,9 @@ export function MultiTeamTradeBuilder(props: {
               <ul className="af-mt-assets">
                 {sent.map((a) => (
                   <li key={a.key} className="af-mt-asset" data-testid="multi-team-asset">
-                    <span className="af-mt-asset-name">
-                      {a.label}
-                      {a.position ? <span className="af-mt-asset-pos"> {a.position}</span> : null}
-                    </span>
+                    <MultiTradeAssetName name={a.label} position={a.position}
+                      player={a.kind === 'player' ? roster?.players.find((player) => player.id === a.playerId) : undefined}
+                    />
                     <span className="af-mt-asset-value af-num">{a.value != null ? num(a.value) : '—'}</span>
                     <label className="af-mt-asset-to">
                       <span>{m.goesTo}</span>
@@ -167,10 +184,9 @@ export function MultiTeamTradeBuilder(props: {
                         {options.map((o) => (
                           <li key={o.key}>
                             <button type="button" onClick={() => add(id, o)}>
-                              <span>
-                                {o.label}
-                                {o.position ? <span className="af-mt-asset-pos"> {o.position}</span> : null}
-                              </span>
+                              <MultiTradeAssetName name={o.label} position={o.position}
+                                player={o.kind === 'player' ? roster?.players.find((player) => player.id === o.playerId) : undefined}
+                              />
                               <span className="af-num">{o.value != null ? num(o.value) : '—'}</span>
                             </button>
                           </li>

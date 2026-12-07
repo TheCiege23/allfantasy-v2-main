@@ -3430,6 +3430,10 @@ html[data-mode='light'] .af-tc-pos[data-pos='db'] { color: #4338ca; }
 .af-mt-asset:first-child {
   border-top: 0;
 }
+.af-mt-player-line { display: flex; align-items: center; gap: 4px; }
+.af-mt-player-line img { flex: none; object-fit: contain; }
+.af-mt-player-line img[width='24'] { border-radius: 4px; object-fit: cover; }
+.af-mt-player-stats { display: block; color: var(--muted); font-size: 11px; }
 .af-mt-asset-name {
   grid-area: name;
   color: var(--text);

@@ -42,6 +42,8 @@ import { gradeInputsFromNativeItems, gradeInputsFromPending } from '@/lib/decisi
 import type { TradeGradeView } from '@/lib/decision-os/trade/tradeGrade'
 import { leagueTypeBasis } from '@/lib/league/leagueTypeGrading'
 import { teamLogoUrl } from '@/lib/core-app/teamLogo'
+import { loadWaiverPoolEnrichment } from '@/lib/waiver-wire/waiverPoolEnrichment'
+import { formatStoredPlayerSeasonStats } from '@/lib/player-data/adapters/waiverPlayerAdapter'
 import { getStoredTeamLogoResolver } from '@/lib/sport-teams/storedTeamLogos'
 import { getSleeperTradeHistory } from '@/lib/core-app/sleeperTradeHistory'
 import { importedTradeTimelineRows } from '@/lib/core-app/importedTradeTimeline'
@@ -150,26 +152,67 @@ async function storedLogoFor(sport: string | null | undefined): Promise<StoredLo
  * Read only in leagues AllFantasy runs, through the collision-safe native resolver: a native NBA, NCAAB
  * or NHL id is a Rolling Insights number, which names someone else if read as a Sleeper id.
  */
-type KnownPlayers = ReadonlyMap<string, ResolvedProviderPlayer>
+type TradePlayerPresentation = ResolvedProviderPlayer & { teamLogoUrl?: string; seasonStatsSummary?: string[] }
+type KnownPlayers = ReadonlyMap<string, TradePlayerPresentation>
 
 async function knownPlayersFor(
   leagueId: string,
   sport: string,
   items: ReadonlyArray<{ itemType: string | null; itemReference: string | null; metadata: unknown }>,
 ): Promise<KnownPlayers> {
-  const ids = [...new Set(items
-    .filter((i) => {
-      const type = String(i.itemType ?? 'player').toLowerCase()
-      if (type.includes('pick') || type.includes('faab') || !i.itemReference) return false
-      const meta = i.metadata && typeof i.metadata === 'object' && !Array.isArray(i.metadata) ? (i.metadata as Record<string, unknown>) : {}
-      return !(typeof meta.playerName === 'string' && meta.playerName.trim())
+  const players = new Map<string, Partial<ResolvedProviderPlayer>>()
+  for (const item of items) {
+    if (!item.itemReference || !String(item.itemType ?? 'player').toLowerCase().includes('player')) continue
+    const meta = item.metadata && typeof item.metadata === 'object' && !Array.isArray(item.metadata)
+      ? item.metadata as Record<string, unknown>
+      : {}
+    const stored = {
+      name: typeof meta.playerName === 'string' && meta.playerName.trim() ? meta.playerName.trim() : undefined,
+      position: typeof meta.position === 'string' ? meta.position : null,
+      team: typeof meta.team === 'string' ? meta.team : null,
+      imageUrl: typeof meta.headshotUrl === 'string' ? meta.headshotUrl : null,
+    }
+    const previous = players.get(item.itemReference)
+    if (!previous?.name || (stored.name && !previous.team && stored.team)) players.set(item.itemReference, stored)
+  }
+  if (!players.size) return new Map()
+  const unresolved = [...players].filter(([, player]) => !player.name || !player.team).map(([id]) => id)
+  const league = unresolved.length
+    ? await Promise.resolve().then(() => prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true } })).catch(() => null)
+    : null
+  const resolved = league && isNativePlatform(league.platform)
+    ? await resolveNativeRosterPlayers(unresolved, sport).catch(() => new Map<string, ResolvedProviderPlayer>())
+    : new Map<string, ResolvedProviderPlayer>()
+  const rows = [...players].slice(0, 120).flatMap(([id, stored]) => {
+    const player = resolved.get(id)
+    const name = player?.name || stored.name
+    if (!name) return []
+    return [{
+      player_id: id,
+      full_name: name,
+      position: player?.position ?? stored.position ?? '',
+      team: stored.team || player?.team || null,
+      team_abbreviation: null,
+      image_url: player?.imageUrl ?? stored.imageUrl ?? null,
+      rollingInsightsId: player?.rollingInsightsId ?? null,
+    }]
+  })
+  const display = await loadWaiverPoolEnrichment(sport, rows).catch(() => null)
+  const out = new Map<string, TradePlayerPresentation>(resolved)
+  for (const row of rows) {
+    const player = display?.get(row.player_id)
+    const seasonStatsSummary = formatStoredPlayerSeasonStats(sport, player?.sportsPlayerRecord?.stats)
+    out.set(row.player_id, {
+      name: row.full_name,
+      position: row.position || null,
+      team: row.team,
+      imageUrl: player?.metadata.headshotUrl ?? row.image_url,
+      sport,
+      ...(player?.metadata.teamLogoUrl ? { teamLogoUrl: player.metadata.teamLogoUrl } : {}),
+      ...(seasonStatsSummary.length ? { seasonStatsSummary } : {}),
     })
-    .map((i) => i.itemReference as string))]
-  if (ids.length === 0) return new Map()
-  // Never lets a failed read break the panel: no platform means no lookup, and the stored labels stand.
-  const league = await Promise.resolve().then(() => prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true } })).catch(() => null)
-  if (!league || !isNativePlatform(league.platform)) return new Map()
-  return resolveNativeRosterPlayers(ids, sport).catch(() => new Map<string, ResolvedProviderPlayer>())
+  }
+  return out
 }
 
 function assetLabel(
@@ -180,6 +223,7 @@ function assetLabel(
 ): {
   label: string; sublabel: string | null; playerId: string | null; team: string | null; headshotUrl: string | null; teamLogoUrl: string | null
   pick?: LeagueTradeAsset['pick']
+  seasonStatsSummary?: string[]
 } {
   const meta = item.metadata && typeof item.metadata === 'object' && !Array.isArray(item.metadata)
     ? (item.metadata as Record<string, unknown>)
@@ -201,7 +245,8 @@ function assetLabel(
     // The Sleeper CDN path is NFL-only: outside NFL the id is not a Sleeper NFL id, and building the
     // URL anyway shows a stranger's face (lib/player-media-urls.ts `buildHeadshotUrl`). Initials instead.
     headshotUrl: explicitHeadshot ?? (String(sport).trim().toUpperCase() === 'NFL' ? sleeperPlayerHeadshot(playerId) : null),
-    teamLogoUrl: storedLogo?.(team) ?? teamLogoUrl(sport, team),
+    teamLogoUrl: resolved?.teamLogoUrl ?? storedLogo?.(team) ?? teamLogoUrl(sport, team),
+    ...(resolved?.seasonStatsSummary ? { seasonStatsSummary: resolved.seasonStatsSummary } : {}),
     // A pick's year, round and original team, from its own id; absent on every other asset.
     ...(pick ? { pick } : {}),
   }
@@ -1323,9 +1368,18 @@ export async function GET(req: NextRequest) {
   // The block's face and crest, by the same rules as a trade asset (`assetLabel`): the Sleeper photo is
   // NFL-only, and the crest is the stored club logo for the league's sport, else the registry's.
   const blockSport = String(league.sport ?? 'NFL').trim().toUpperCase() || 'NFL'
-  const blockLogo = (blockRead?.listings.length ?? 0) > 0 ? await storedLogoFor(blockSport) : null
-  const tradeBlock: LeagueTradeBlockPanelItem[] = (blockRead?.listings ?? []).slice(0, 48).map((l) => {
+  const blockListings = (blockRead?.listings ?? []).slice(0, 48)
+  const blockDisplay = await loadWaiverPoolEnrichment(blockSport, blockListings.map((listing) => ({
+    player_id: listing.sleeperId,
+    full_name: listing.playerName,
+    position: listing.position ?? '',
+    team: listing.nflTeam,
+    team_abbreviation: null,
+  }))).catch(() => null)
+  const tradeBlock: LeagueTradeBlockPanelItem[] = blockListings.map((l) => {
     const team = l.nflTeam?.trim() || null
+    const display = blockDisplay?.get(l.sleeperId)
+    const seasonStatsSummary = formatStoredPlayerSeasonStats(blockSport, display?.sportsPlayerRecord?.stats)
     return {
       id: `${l.rosterId}:${l.sleeperId}`,
       playerId: l.sleeperId,
@@ -1333,8 +1387,9 @@ export async function GET(req: NextRequest) {
       position: (l.position ?? 'FLEX').trim() || 'FLEX',
       team,
       ownerName: l.teamName?.trim() || l.ownerName?.trim() || 'Manager',
-      headshotUrl: blockSport === 'NFL' ? sleeperPlayerHeadshot(l.sleeperId) : null,
-      teamLogoUrl: blockLogo?.(team) ?? teamLogoUrl(blockSport, team),
+      headshotUrl: display?.metadata.headshotUrl ?? (blockSport === 'NFL' ? sleeperPlayerHeadshot(l.sleeperId) : null),
+      teamLogoUrl: display?.metadata.teamLogoUrl ?? teamLogoUrl(blockSport, team),
+      ...(seasonStatsSummary.length ? { seasonStatsSummary } : {}),
     }
   })
   /*

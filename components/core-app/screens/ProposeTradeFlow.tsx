@@ -26,6 +26,7 @@ import { TradeDropsPicker } from '@/components/trades/TradeDropsPicker'
 import { readTradeDropsNeeded, type TradeDropsNeeded } from '@/lib/league-trade-engine/tradeDropsClient'
 import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import type { LeagueRoster, RosterPick, RosterPlayer } from '@/components/core-app/screens/useLeagueRosters'
+import { FallbackImg } from '@/components/core-app/FallbackImg'
 import { usePhoneViewport } from '@/components/core-app/screens/TradeAssetSheet'
 import { useMessages } from '@/components/i18n/useMessages'
 import { proposeTradeFlowMessages } from '@/lib/core-app/messages/proposeTradeFlow'
@@ -522,8 +523,15 @@ function TeamColumn(props: {
           const liked = props.interests.has(p.id)
           const body = (
             <>
-              <span className="af-ptf-card-eyebrow">{eyebrow}</span>
-              <span className="af-ptf-card-name">{shortName(p.name)}</span>
+              <span className="af-ptf-card-eyebrow">
+                {p.teamLogoUrl ? <FallbackImg src={p.teamLogoUrl} alt="" width={14} height={14} fallback={null} /> : null}
+                <span>{eyebrow}</span>
+              </span>
+              <span className="af-ptf-card-player">
+                {p.imageUrl ? <FallbackImg src={p.imageUrl} alt="" width={28} height={28} fallback={null} /> : null}
+                <span className="af-ptf-card-name">{shortName(p.name)}</span>
+              </span>
+              {p.seasonStatsSummary?.length ? <span className="af-ptf-card-stats">{p.seasonStatsSummary.join(' · ')}</span> : null}
               {onBlock ? <span className="af-ptf-card-tag">{m.tradeBlock}</span> : null}
             </>
           )

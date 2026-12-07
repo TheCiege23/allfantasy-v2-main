@@ -33,6 +33,9 @@ import { prisma } from '@/lib/prisma'
 import type { PoolPlayerRecord } from '@/lib/sport-teams/types'
 import type { UnifiedPlayerAugment } from '@/lib/player-data/unifiedPlayerProductView'
 import { toImageUrl } from '@/lib/media/imageUrl'
+import { canonicalName } from '@/lib/draft-room/player-canonical-identity'
+import { loadRecordedPlayerSeasonStats } from './recordedPlayerSeasonStats'
+import { teamLogoUrl } from '@/lib/core-app/teamLogo'
 import { getStoredTeamLogoResolver } from '@/lib/sport-teams/storedTeamLogos'
 import { proTeamCode, type ProFantraxSport } from '@/lib/player-identity/proFantraxIdentityPlan'
 import {
@@ -58,6 +61,18 @@ type RecordRow = {
   adp: number | null
   dataSource: string
   headshotSource: string | null
+  headshotUrl?: string | null
+  headshotUrlSm?: string | null
+  headshotUrlLg?: string | null
+}
+
+type PlayerPresentationRow = Pick<PoolPlayerRecord, 'player_id' | 'full_name' | 'position' | 'team' | 'team_abbreviation' | 'metadata'> & {
+  image_url?: unknown
+  projectionKey?: string | null
+  external_source_id?: string | null
+  rollingInsightsId?: string | null
+  cfbdId?: string | null
+  soccerIdentityId?: string | null
 }
 
 const PRO_SPORTS = new Set<ProFantraxSport>(['MLB', 'NBA', 'NHL'])
@@ -129,17 +144,57 @@ export function matchPoolRowsToRecords(
   return out
 }
 
+/** The already-normalized pool asset is primary. For rows without one, only reuse a canonical
+ * portrait when one URL agrees with the same sport, normalized name, position, and club.
+ */
+async function loadCanonicalPortraits(sport: string, pool: PlayerPresentationRow[]): Promise<Map<string, string>> {
+  const lacking = pool.filter((row) => !toImageUrl(row.image_url))
+  if (!lacking.length) return new Map()
+  const names = [...new Set(lacking.map((row) => String(row.full_name ?? '').trim()).filter(Boolean))].slice(0, NAME_BATCH_LIMIT)
+  if (!names.length) return new Map()
+  const players = await prisma.player?.findMany({
+    where: {
+      sport: { equals: sport, mode: 'insensitive' },
+      imageUrl: { not: null },
+      OR: [
+        { name: { in: names } },
+        { normalizedName: { in: names.map(canonicalName).filter(Boolean) } },
+      ],
+    },
+    select: { name: true, position: true, team: true, imageUrl: true },
+  }).catch(() => []) ?? []
+  const keyFor = (name: string, position: string | null, team: string | null) =>
+    buildStrictPlayerKey({ name, position: keyPosition(sport, position), team: identityTeamFor(sport, team), sport })
+  const byKey = new Map<string, Set<string>>()
+  for (const player of players) {
+    const portrait = toImageUrl(player.imageUrl)
+    if (!portrait) continue
+    const key = keyFor(player.name, player.position, player.team)
+    const choices = byKey.get(key) ?? new Set<string>()
+    choices.add(portrait)
+    byKey.set(key, choices)
+  }
+  const byPlayer = new Map<string, string>()
+  for (const row of lacking) {
+    const choices = byKey.get(keyFor(row.full_name, row.position, row.team_abbreviation ?? row.team ?? null))
+    if (choices?.size !== 1) continue
+    const [portrait] = choices
+    if (portrait) byPlayer.set(row.player_id, portrait)
+  }
+  return byPlayer
+}
+
 /** Batch-load photo, crest and season stats for the rows the route is about to return. */
 export async function loadWaiverPoolEnrichment(
   sport: string,
-  pool: PoolPlayerRecord[],
+  pool: PlayerPresentationRow[],
 ): Promise<Map<string, WaiverPoolEnrichment>> {
   const sportU = String(sport).toUpperCase()
   const out = new Map<string, WaiverPoolEnrichment>()
   if (pool.length === 0) return out
 
   const names = [...new Set(pool.map((p) => String(p.full_name ?? '').trim()).filter(Boolean))].slice(0, NAME_BATCH_LIMIT)
-  const [records, resolveLogo] = await Promise.all([
+  const [records, resolveLogo, canonicalPortraits, recordedStats] = await Promise.all([
     names.length
       ? prisma.sportsPlayerRecord
           .findMany({
@@ -154,11 +209,16 @@ export async function loadWaiverPoolEnrichment(
               adp: true,
               dataSource: true,
               headshotSource: true,
+              headshotUrl: true,
+              headshotUrlSm: true,
+              headshotUrlLg: true,
             },
           })
           .catch((): RecordRow[] => [])
       : Promise.resolve([] as RecordRow[]),
     sportU === 'NFL' ? Promise.resolve(null) : getStoredTeamLogoResolver(sportU),
+    loadCanonicalPortraits(sportU, pool).catch(() => new Map<string, string>()),
+    loadRecordedPlayerSeasonStats(sportU, pool).catch(() => new Map<string, Record<string, unknown>>()),
   ])
   const matched = matchPoolRowsToRecords(sportU, pool, records as RecordRow[])
 
@@ -166,25 +226,28 @@ export async function loadWaiverPoolEnrichment(
     const pid = String(row.player_id ?? '')
     if (!pid) continue
     const metadata: WaiverPoolEnrichment['metadata'] = {}
-    const image = toImageUrl((row as { image_url?: unknown }).image_url)
-    if (image && /^https?:\/\//i.test(image)) {
+    const rec = matched.get(pid)
+    const image = toImageUrl(row.image_url) ?? canonicalPortraits.get(pid) ?? toImageUrl(rec?.headshotUrl)
+      ?? toImageUrl(rec?.headshotUrlSm) ?? toImageUrl(rec?.headshotUrlLg)
+    if (image) {
       metadata.imageUrl = image
       metadata.headshotUrl = image
     }
-    const logo = resolveLogo ? resolveLogo(row.team ?? row.team_abbreviation) : null
+    const team = row.team ?? row.team_abbreviation
+    const logo = resolveLogo?.(team) ?? teamLogoUrl(sportU, team)
     if (logo) metadata.teamLogoUrl = logo
-    const rec = matched.get(pid)
+    const recorded = recordedStats.get(pid)
     out.set(pid, {
       metadata,
-      ...(rec
+      ...(rec || recorded
         ? {
             sportsPlayerRecord: {
-              // Only the headline keys: the full blob is ~1 KB a player across an 800-row pool.
-              stats: pickWaiverHeadlineStats(rec.stats),
-              projections: rec.projections,
-              dataSource: rec.dataSource,
-              headshotSource: rec.headshotSource,
-              adp: rec.adp,
+              // Prefer recorded games for sports whose aggregate feed is partial or missing.
+              stats: recorded ?? pickWaiverHeadlineStats(rec?.stats),
+              projections: rec?.projections ?? null,
+              dataSource: recorded ? 'recorded_game_stats' : rec?.dataSource ?? null,
+              headshotSource: rec?.headshotSource ?? null,
+              adp: rec?.adp ?? null,
             },
           }
         : {}),

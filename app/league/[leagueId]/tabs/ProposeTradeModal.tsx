@@ -733,7 +733,7 @@ export function ProposeTradeModal({
       }
       for (const id of bundle.players) {
         const p = from.players.find((x) => x.id === id)
-        legs.push({ key: `p:${from.rosterId}:${to.rosterId}:${id}`, from: from.rosterId, to: to.rosterId, kind: 'player', label: p?.name ?? id, position: p?.position ?? null, team: p?.team ?? null, headshotUrl: p?.imageUrl ?? null, remove: drop('players', id) })
+        legs.push({ key: `p:${from.rosterId}:${to.rosterId}:${id}`, from: from.rosterId, to: to.rosterId, kind: 'player', label: p?.name ?? id, position: p?.position ?? null, team: p?.team ?? null, headshotUrl: p?.imageUrl ?? null, teamLogoUrl: p?.teamLogoUrl, seasonStatsSummary: p?.seasonStatsSummary, remove: drop('players', id) })
       }
       for (const id of bundle.picks) {
         legs.push({ key: `k:${from.rosterId}:${to.rosterId}:${id}`, from: from.rosterId, to: to.rosterId, kind: 'pick', label: from.picks.find((x) => x.pickId === id)?.label ?? id, position: null, team: null, headshotUrl: null, remove: drop('picks', id) })
@@ -750,7 +750,7 @@ export function ProposeTradeModal({
     for (const leg of directPartnerLegs) {
       const source = rosters?.find((r) => r.rosterId === leg.fromRosterId)
       const p = leg.asset.kind === 'player' ? source?.players.find((x) => x.id === leg.asset.id) : null
-      legs.push({ key: `d:${leg.fromRosterId}:${leg.toRosterId}:${leg.asset.id}`, from: leg.fromRosterId, to: leg.toRosterId, kind: leg.asset.kind === 'player' ? 'player' : leg.asset.kind === 'faab' ? 'faab' : 'pick', label: leg.asset.name, position: leg.asset.position ?? null, team: p?.team ?? null, headshotUrl: p?.imageUrl ?? null, remove: null })
+      legs.push({ key: `d:${leg.fromRosterId}:${leg.toRosterId}:${leg.asset.id}`, from: leg.fromRosterId, to: leg.toRosterId, kind: leg.asset.kind === 'player' ? 'player' : leg.asset.kind === 'faab' ? 'faab' : 'pick', label: leg.asset.name, position: leg.asset.position ?? null, team: p?.team ?? null, headshotUrl: p?.imageUrl ?? null, teamLogoUrl: p?.teamLogoUrl, seasonStatsSummary: p?.seasonStatsSummary, remove: null })
     }
   }
 
@@ -845,10 +845,11 @@ export function ProposeTradeModal({
                 aria-label={`${p.name}${p.position ? `, ${p.position}` : ''}${p.team ? `, ${p.team}` : ''}${multiTeam && dest ? `, to ${dest}` : ''}`}
                 onClick={() => (mine ? cycleMine('player', p.id) : toggleIn('get', roster.rosterId, 'player', p.id))}
               >
-                <PlayerAvatar name={p.name} headshotUrl={p.imageUrl} team={p.team} sport={sport} />
+                <PlayerAvatar name={p.name} headshotUrl={p.imageUrl} teamLogoUrl={p.teamLogoUrl} team={p.team} sport={sport} />
                 <span className="af-tp-tile-text">
                   <span className="af-tp-tile-meta">{p.position ?? '—'}{p.team ? ` · ${p.team}` : ''}</span>
                   <span className="af-tp-tile-name">{tileName(p.name)}</span>
+                  {p.seasonStatsSummary?.length ? <span className="af-tp-tile-meta">{p.seasonStatsSummary.join(' · ')}</span> : null}
                   {multiTeam && dest ? <span className="af-tp-tile-to">To {dest}</span> : null}
                 </span>
                 <span className="af-tp-tile-check" aria-hidden />
@@ -932,7 +933,7 @@ export function ProposeTradeModal({
           const item = (l: TradeLeg, dir: 'from' | 'to') => (
             <li key={l.key} className="af-tp-sum-item">
               {l.kind === 'player' ? (
-                <PlayerAvatar name={l.label} headshotUrl={l.headshotUrl} team={l.team} sport={sport} />
+                <PlayerAvatar name={l.label} headshotUrl={l.headshotUrl} teamLogoUrl={l.teamLogoUrl} team={l.team} sport={sport} />
               ) : (
                 <span className="af-tp-pick-icon" aria-hidden>{l.kind === 'faab' ? '$' : 'PICK'}</span>
               )}
@@ -942,6 +943,7 @@ export function ProposeTradeModal({
                   {l.position && l.kind === 'player' ? `${l.position}${l.team ? ` · ${l.team}` : ''} · ` : ''}
                   {dir === 'from' ? `From ${nameOf(l.from)}` : `To ${nameOf(l.to)}`}
                 </small>
+                {l.seasonStatsSummary?.length ? <small>{l.seasonStatsSummary.join(' · ')}</small> : null}
               </span>
               {editable && l.remove ? (
                 <button type="button" className="af-tp-x" aria-label={`Remove ${l.label}`} onClick={l.remove}>×</button>
@@ -1267,5 +1269,7 @@ type TradeLeg = {
   position: string | null
   team: string | null
   headshotUrl: string | null
+  teamLogoUrl?: string | null
+  seasonStatsSummary?: string[]
   remove: (() => void) | null
 }

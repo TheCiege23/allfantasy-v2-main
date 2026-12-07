@@ -43,6 +43,7 @@ const findUniqueUserProfile = vi.fn()
 const findFirstLeagueTeam = vi.fn()
 const findManyTradeOfferEvent = vi.fn()
 const priceTradesAtCurrentMarket = vi.fn()
+const findPlayerStats = vi.fn()
 
 vi.mock('next-auth', () => ({ getServerSession: (...args: unknown[]) => getServerSession(...args) }))
 vi.mock('@/lib/auth', () => ({ authOptions: {} }))
@@ -56,6 +57,7 @@ vi.mock('@/lib/prisma', () => ({
       count: (...args: unknown[]) => countRoster(...args),
     },
     appUser: { findMany: (...args: unknown[]) => findManyAppUser(...args) },
+    sportsPlayerRecord: { findMany: (...args: unknown[]) => findPlayerStats(...args) },
     tradeBlockEntry: { findMany: vi.fn().mockResolvedValue([]) },
     /*
      * delete/upsert belong to the POST and DELETE handlers rather than GET. They are
@@ -169,6 +171,7 @@ describe('GET /api/league/trades-panel — native league real trade data', () =>
     findFirstLeagueTeam.mockResolvedValue(null)
     findManyTradeOfferEvent.mockResolvedValue([])
     priceTradesAtCurrentMarket.mockResolvedValue(new Map())
+    findPlayerStats.mockResolvedValue([])
     resolveCanonicalWorld.mockResolvedValue(null)
     evaluateCanonicalTrade.mockResolvedValue(null)
     getStoredTeamLogoResolver.mockResolvedValue(() => null)
@@ -264,6 +267,10 @@ describe('GET /api/league/trades-panel — native league real trade data', () =>
   })
 
   it('returns real pending AfLeagueTrade rows for a native league, not a hardcoded empty array', async () => {
+    findPlayerStats.mockResolvedValue([{
+      id: 'NFL:p1', name: 'Player One', position: 'RB', team: 'BUF', stats: { rushing_yards: 521, games_played: 12 },
+      projections: {}, adp: null, dataSource: 'rolling_insights', headshotSource: null,
+    }])
     listAfLeagueTrades.mockResolvedValue([
       {
         id: 'trade-1',
@@ -304,6 +311,7 @@ describe('GET /api/league/trades-panel — native league real trade data', () =>
     expect((trade.received as Array<{ label: string; playerId: string; team: string; headshotUrl: string; teamLogoUrl: string }>)[0]).toMatchObject({
       label: 'Player One', playerId: 'p1', team: 'BUF',
       headshotUrl: 'https://sleepercdn.com/content/nfl/players/p1.jpg',
+      seasonStatsSummary: ['RUSH YDS 521'],
     })
     expect((trade.received as Array<{ teamLogoUrl: string | null }>)[0].teamLogoUrl).toBeTruthy()
     expect((trade.sent as Array<{ label: string }>)[0].label).toBe('Player Two')

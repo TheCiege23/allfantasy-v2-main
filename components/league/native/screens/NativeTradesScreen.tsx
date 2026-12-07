@@ -61,6 +61,7 @@ function AssetList({ assets, dynasty = false, teamName, sport }: { assets: Leagu
               {/* Dynasty only: a pick is drawn as its chip; everything else, and every other league, as before. */}
               {dynasty && a.pick ? <DynastyPickChip pick={a.pick} teamName={teamName} /> : a.label}
               {a.sublabel && !(dynasty && a.pick) ? <small>{a.sublabel}</small> : null}
+              {a.seasonStatsSummary?.length ? <small>{a.seasonStatsSummary.join(' · ')}</small> : null}
             </span>
           </li>
         )
@@ -512,6 +513,9 @@ export function NativeTradesScreen({ league, teams }: { league: UserLeague; team
                         <span className="nls-block-tile-text">
                           <small><b>{b.position}</b>{b.team ? ` · ${b.team}` : ''}</small>
                           <strong>{shortPlayerName(b.name)}</strong>
+                          {b.seasonStatsSummary?.length ? (
+                            <small data-stats className="nls-block-tile-stats">{b.seasonStatsSummary.join(' · ')}</small>
+                          ) : null}
                         </span>
                         <PlayerAvatar name={b.name} headshotUrl={b.headshotUrl ?? null} teamLogoUrl={b.teamLogoUrl ?? null} team={b.team} sport={league.sport} />
                       </span>
