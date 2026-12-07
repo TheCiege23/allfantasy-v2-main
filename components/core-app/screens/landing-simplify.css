@@ -16,23 +16,35 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin: 0 0 18px;
+  margin: 0 0 10px;
   padding: 0;
   list-style: none;
 }
-.af-lp-sports-chips li {
-  padding: 4px 11px;
+
+.af-lp-sports-chips button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 4px 9px;
   border-radius: 999px;
   border: 1px solid var(--line2);
-  color: var(--muted);
+  background: var(--surface);
+  color: var(--text2);
+  font: inherit;
   font-size: 12px;
   font-weight: 800;
-  letter-spacing: 0.06em;
+  cursor: pointer;
 }
-/*
- * The first chip used to be accent-filled, which read as a selected filter on chips nobody can tap
- * (UX audit, 2026-12-04). They are a list of sports, so they all look the same.
- */
+
+.af-lp-sports-chips button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 13%, var(--surface));
+  color: var(--text);
+}
+
+.af-lp-sports-chips button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 
 .af-lp-hero-cta-line {
   display: flex;
