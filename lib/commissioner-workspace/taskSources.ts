@@ -1,6 +1,6 @@
 import { readOperationalTasks } from './operationalTasks'
 import { MANAGER_INACTIVE_AFTER_DAYS } from '@/lib/decision-os/behavioral/manager-intelligence'
-import { readActivityWindow, readManagerActivity } from '@/lib/league-history/leagueWarehouseReads'
+import { readActivityWindow } from '@/lib/league-history/leagueWarehouseReads'
 import { readOrphanTeamCounts } from './rosterReads'
 import { prisma } from '@/lib/prisma'
 import { resolveWriteAuthority } from '@/lib/league/write-authority'
@@ -25,6 +25,8 @@ import { resolveWriteAuthority } from '@/lib/league/write-authority'
  * 🛑 THESE ARE PURE FUNCTIONS OF READS. They decide nothing about persistence — `taskStore.ts`
  * owns that — which is what lets the whole detection layer be tested without a database.
  */
+
+import type { readActivityCalendar } from '@/lib/core-app/commissioner/activityCalendarReads'
 
 /** A detected condition, before it is reconciled against whatever is already stored. */
 export interface WorkspaceTaskCandidate {
@@ -131,6 +133,20 @@ export function detectStaleImport(
  * One task for the group rather than one per manager: the commissioner's action is a single round
  * of outreach, and twelve rows for one decision is a queue nobody reads.
  */
+function taskFromActivityCalendar(data: Awaited<ReturnType<typeof readActivityCalendar>>): WorkspaceTaskCandidate | null {
+  const idle = data?.rows.filter((team) => team.outstanding) ?? []
+  if (!data || !idle.length) return null
+  const names = idle.map((team) => team.name).join(', ')
+  return {
+    sourceKey: 'inactive-managers:v1',
+    title: idle.length + (idle.length === 1 ? ' manager needs follow-up' : ' managers need follow-up'),
+    description: names + ' exceeded the league’s ' + data.inactivityDays + '-day inactivity window.',
+    priority: 'standard',
+    automationCandidate: false,
+    relatedLinks: [{ label: 'Manager activity', moduleId: 'managers', href: '/commissioner-os/managers' }],
+  }
+}
+
 export function detectInactiveManagers(
   managers: { managerName: string; currentCount: number }[],
   lastActivityAt: Date | null,
@@ -316,10 +332,15 @@ export async function detectLeagueTasks(leagueId: string, now = new Date()): Pro
   } catch {
     authoritySource = undefined // unknown: fall through to the feed checks, as before
   }
+  const readInactivity = async () => {
+    const { readActivityCalendar } = await import('@/lib/core-app/commissioner/activityCalendarReads')
+    return taskFromActivityCalendar(await readActivityCalendar(leagueId, now).catch(() => null))
+  }
   // A missing row is not a native league: it falls through to the feed checks, as before.
   if (authoritySource != null && resolveWriteAuthority(authoritySource) === 'NATIVE') {
     const roster = await readOrphanTeamCounts(leagueId)
     const orphans = detectOrphanTeams(roster.orphanCount, roster.totalTeams)
+    const inactivity = await readInactivity()
     const { readLineupIntegrityTasks } = await import('@/lib/lineup-integrity/lineupIntegrityService')
     // The native commissioner tools (./commissionerFeatureTasks.ts): an unapplied stat correction, a
     // trade in commissioner review, inactive teams nobody is setting lineups for, payouts that
@@ -343,6 +364,7 @@ export async function detectLeagueTasks(leagueId: string, now = new Date()): Pro
     const { readGameDayWaiverConflictTasks } = await import('@/lib/waivers/gameDayWaiverConflictService')
     return [
       ...(orphans ? [orphans] : []),
+      ...(inactivity ? [inactivity] : []),
       ...await readOperationalTasks(leagueId, now),
       ...await readLineupIntegrityTasks(leagueId),
       ...await readCommissionerFeatureTasks(leagueId, now),
@@ -380,11 +402,7 @@ export async function detectLeagueTasks(leagueId: string, now = new Date()): Pro
    * afterwards. It is the most expensive read here, and in both those states its answer is known in
    * advance and useless, so running it would spend the query to throw the result away.
    */
-  const moved = stale || neverImported ? [] : await readManagerActivity(leagueId, MANAGER_INACTIVE_AFTER_DAYS)
-  // A chopped team is out of the league, not inactive; `ownedTeamNames` already leaves it out.
-  const eliminated = new Set(roster.eliminatedTeamNames ?? [])
-  const managers = withSilentManagers(moved.filter((m) => !eliminated.has(m.managerName)), roster.ownedTeamNames)
-  const inactive = detectInactiveManagers(managers, window.lastActivityAt, now)
+  const inactive = stale || neverImported ? null : await readInactivity()
 
   /*
    * Lineup integrity (lib/lineup-integrity): teams whose finished-week lineup could not score — an

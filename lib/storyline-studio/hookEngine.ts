@@ -1,8 +1,11 @@
+import { storyPressure } from './storyPressure'
 import type {
   HookFact,
   HookKind,
   HookLanguage,
   StoryData,
+  StoryEvent,
+  StoryStanding,
   StoryFixture,
   StoryHook,
   TeamKey,
@@ -42,6 +45,130 @@ type TemplateSet = Record<HookLanguage, string>
  * Spanish uses «reclamo» for waiver concepts, never «waiver» — the house rule for every string.
  */
 const HOOK_TEMPLATES: Record<string, TemplateSet> = {
+  world_role_en: {
+    en: '{publisher} lists {player} as {role}. {team} has {player} on its roster.',
+    es: '{publisher} informa que {player} figura como {role}. {team} tiene a {player} en su plantilla.',
+  },
+  world_role_record: {
+    en: '{publisher} lists {player} as {role}. {team}, which rosters {player}, enters the week at {record}.',
+    es: '{publisher} informa que {player} figura como {role}. {team}, que tiene a {player}, llega a la semana con marca de {record}.',
+  },
+  world_role_rank: {
+    en: '{publisher} lists {player} as {role}. {team}, which rosters {player}, is ranked {rank} in the league standings.',
+    es: '{publisher} informa que {player} figura como {role}. {team}, que tiene a {player}, ocupa el puesto {rank} de la liga.',
+  },
+  exile_sent: {
+    en: '{team} was sent to Exile Island.',
+    es: '{team} fue enviado a la Isla del Exilio.',
+  },
+  exile_return: {
+    en: '{team} returned from Exile Island to the main Survivor league.',
+    es: '{team} regresó de la Isla del Exilio a la liga principal de Survivor.',
+  },
+  zombie_infection: {
+    en: '{infector} infected {team} in week {week}.',
+    es: '{infector} infectó a {team} en la semana {week}.',
+  },
+  zombie_tier: {
+    en: '{team} moved from {fromTier} to {toTier} in the Zombie universe.',
+    es: '{team} pasó de {fromTier} a {toTier} en el universo Zombi.',
+  },
+  tournament_advance: {
+    en: '{team} advanced to the next tournament round.',
+    es: '{team} avanzó a la siguiente ronda del torneo.',
+  },
+  tournament_advance_rank: {
+    en: '{team} advanced to the next tournament round after finishing in place {place}.',
+    es: '{team} avanzó a la siguiente ronda del torneo tras terminar en el puesto {place}.',
+  },
+  prospect_move: {
+    en: '{player} moved to {bucket} for {team}.',
+    es: '{player} pasó a {bucket} para {team}.',
+  },
+  weekly_result: {
+    en: '{winner} beat {loser} {winnerScore}-{loserScore} in week {week}.',
+    es: '{winner} venció a {loser} {winnerScore}-{loserScore} en la semana {week}.',
+  },
+  weekly_tie: {
+    en: '{winner} and {loser} tied {winnerScore}-{loserScore} in week {week}.',
+    es: '{winner} y {loser} empataron {winnerScore}-{loserScore} en la semana {week}.',
+  },
+  trade_rematch_contribution: {
+    en: '{fromTeam} traded {player} to {team} in {tradeSeason}. {player} has put up {playerPoints} points as a starter for {team} this season. The teams enter the rematch at {oldRecord} and {newRecord}.',
+    es: '{fromTeam} cambió a {player} a {team} en {tradeSeason}. {player} ha sumado {playerPoints} puntos como titular de {team} esta temporada. Los equipos llegan a la revancha con marcas de {oldRecord} y {newRecord}.',
+  },
+  draft_pick_trade: {
+    en: '{fromTeam} traded a round {round} pick for the {pickYear} draft to {team}.',
+    es: '{fromTeam} cambió una selección de la ronda {round} del draft de {pickYear} a {team}.',
+  },
+  completed_trade: {
+    en: 'Trade completed: {fromTeam} sent {player} to {team}.',
+    es: 'Cambio completado: {fromTeam} envió a {player} a {team}.',
+  },
+  completed_trade_package: {
+    en: 'Trade completed: {fromTeam} sent {player} to {team} in a deal involving {assetCount} assets.',
+    es: 'Cambio completado: {fromTeam} envió a {player} a {team} en un cambio de {assetCount} activos.',
+  },
+  trade_rematch: {
+    en: '{fromTeam} traded {player} to {team} in {tradeSeason}. The teams meet again this week.',
+    es: '{fromTeam} cambió a {player} a {team} en {tradeSeason}. Los equipos vuelven a enfrentarse esta semana.',
+  },
+  trade_rematch_records: {
+    en: '{fromTeam} traded {player} to {team} in {tradeSeason}. Entering the rematch, {team} is {newRecord} and {fromTeam} is {oldRecord}.',
+    es: '{fromTeam} cambió a {player} a {team} en {tradeSeason}. Antes de la revancha, {team} tiene marca de {newRecord} y {fromTeam} de {oldRecord}.',
+  },
+  waiver_pickup: {
+    en: '{team} added {player} on waivers.',
+    es: '{team} incorporó a {player} por reclamos.',
+  },
+  waiver_spend: {
+    en: '{team} spent {faab} FAAB to claim {player}.',
+    es: '{team} gastó {faab} de FAAB para reclamar a {player}.',
+  },
+  lineup_start: {
+    en: '{team} moved {player} into its fantasy starting lineup for week {week}.',
+    es: '{team} puso a {player} en su alineación titular de fantasía para la semana {week}.',
+  },
+  lineup_bench: {
+    en: '{team} moved {player} out of its fantasy starting lineup for week {week}.',
+    es: '{team} sacó a {player} de su alineación titular de fantasía para la semana {week}.',
+  },
+  lineup_start_comparison: {
+    en: '{player} started for {team} in week {week} after playing from the fantasy bench in week {priorWeek}.',
+    es: '{player} fue titular con {team} en la semana {week} tras estar en la banca en la semana {priorWeek}.',
+  },
+  lineup_bench_comparison: {
+    en: '{player} was on {team}’s fantasy bench in week {week} after starting in week {priorWeek}.',
+    es: '{player} estuvo en la banca de {team} en la semana {week} tras ser titular en la semana {priorWeek}.',
+  },
+  player_news: {
+    en: '{team} rosters {player}. From {publisher}: “{headline}”',
+    es: '{team} tiene a {player} en su plantilla. Según {publisher}: «{headline}»',
+  },
+  table_leader: {
+    en: '{team} is the current leader in the {table} standings.',
+    es: '{team} lidera actualmente la clasificación de {table}.',
+  },
+  elimination: {
+    en: '{team} was eliminated in week {week}.',
+    es: '{team} quedó eliminado en la semana {week}.',
+  },
+  role_playoff_close: {
+    en: '{publisher} reports that {player} is now {role}. {team} is within {distance} win equivalents of the current record at the {slots}-team playoff cutoff. The lineup change could matter in this race.',
+    es: '{publisher} informa que {player} ahora es {role}. {team} está a {distance} victorias equivalentes del corte actual para {slots} plazas de playoffs. El cambio de alineación podría influir en la carrera.',
+  },
+  role_roto_close: {
+    en: '{publisher} reports that {player} is now {role}. {team} is {distance} roto points from the next team. The change could affect its category totals in a close race.',
+    es: '{publisher} informa que {player} ahora es {role}. {team} está a {distance} puntos roto del equipo anterior. El cambio podría afectar sus totales por categoría.',
+  },
+  role_points_close: {
+    en: '{publisher} reports that {player} is now {role}. {team} trails the next spot by {distance} total points. A different lineup could matter in this race.',
+    es: '{publisher} informa que {player} ahora es {role}. A {team} le faltan {distance} puntos totales para el puesto anterior. Un cambio de alineación podría influir en la carrera.',
+  },
+  role_elimination_close: {
+    en: '{publisher} reports that {player} is now {role}. {team} finished period {period} just {distance} points above the lowest score among teams still playing. Watch its lineup before the next cut.',
+    es: '{publisher} informa que {player} ahora es {role}. {team} terminó el periodo {period} a {distance} puntos del peor equipo que sigue en juego. Su alineación podría importar antes del próximo corte.',
+  },
   rivalry_lead: {
     en: '{leaderTeam} leads the all-time series with {trailerTeam} {leaderWins}-{trailerWins}. Last time out, in week {lastWeek} of {lastSeason}, {lastWinnerTeam} won {lastWinnerScore}-{lastLoserScore}.',
     es: '{leaderTeam} domina la serie histórica ante {trailerTeam} {leaderWins}-{trailerWins}. La última vez, en la semana {lastWeek} de {lastSeason}, {lastWinnerTeam} ganó {lastWinnerScore}-{lastLoserScore}.',
@@ -617,6 +744,182 @@ export const biggestBlowout: Builder = (data, m, lang) => {
   return h ? [h] : []
 }
 
+
+function buildEventHooks(data: StoryData, lang: HookLanguage, matchup: StoryHook['matchup'] = null): StoryHook[] {
+  const window = data.window
+  if (!window) return []
+  const hooks: StoryHook[] = []
+  const recent = (event: StoryEvent) => {
+    if (event.season > data.season || event.season < data.season - (window.phase === 'offseason' ? 1 : 0)) return false
+    if (event.at != null) return event.at >= window.since && event.at <= window.now
+    return window.phase === 'weekly' && data.week != null && event.week != null
+      && event.week <= data.week && event.week >= data.week - 1
+  }
+  for (const event of data.events ?? []) {
+    const team = name(data, event.team)
+    if (!team || (event.at != null && event.at > window.now) || (matchup && event.kind !== 'trade')) continue
+    const player = 'playerId' in event ? data.playerNames.get(event.playerId) : undefined
+    if ('playerId' in event && !player) continue
+    const fact = (key: string, value: string | number, source = event.source): HookFact => ({ key, value, source })
+    const facts = [fact('team', team)]
+    if (player) facts.push(fact('player', player, 'stored player identity'))
+    const push = (kind: HookKind, template: string, score: number, teams = [event.team]) => {
+      const hook = guardHook(base(data, kind, matchup, event.id, score, facts, {
+        teams, players: 'playerId' in event ? [event.playerId] : [],
+      }), template, lang)
+      if (!hook) return
+      if (event.at != null) {
+        const significant = event.kind === 'trade' ? event.assetCount >= 2
+          : event.kind === 'picks' ? event.round === 1
+          : event.kind === 'waiver' ? (event.faab ?? 0) >= 15
+          : ['world_role', 'news', 'exile_move', 'zombie_infection', 'zombie_tier', 'tournament_advance', 'prospect_move'].includes(event.kind)
+        hook.event = { key: event.source + ':' + event.id, at: event.at, significant, ...(event.sourceUrl ? { sourceUrl: event.sourceUrl } : {}) }
+      }
+      hooks.push(hook)
+    }
+    if (event.kind === 'trade') {
+      const from = name(data, event.from)
+      if (!from || event.team === event.from || event.season < data.season - 1 || event.season > data.season) continue
+      facts.push(fact('fromTeam', from), fact('tradeSeason', event.season))
+      const teams = [event.from, event.team]
+      const pastUsage = data.playerWeeks.filter((row) => row.playerId === event.playerId && row.starter
+        && (row.team === event.team || row.team === event.from)).length
+      const significance = Math.min(12, event.assetCount * 2 + pastUsage)
+      if (matchup) {
+        const earlier = event.season < data.season || (event.week != null && data.week != null && event.week < data.week)
+          || (event.at != null && event.at < window.since)
+        if (!earlier || pairKey(event.from, event.team) !== pairKey(matchup.a, matchup.b)) continue
+        const newStanding = data.standings.find((row) => row.team === event.team)
+        const oldStanding = data.standings.find((row) => row.team === event.from)
+        const hasGames = (row: StoryStanding | undefined): row is StoryStanding => Boolean(row && row.wins + row.losses + row.ties > 0)
+        const record = (row: StoryStanding) => [row.wins, row.losses, ...(row.ties ? [row.ties] : [])].join('-')
+        if (hasGames(newStanding) && hasGames(oldStanding)) {
+          facts.push(fact('newRecord', record(newStanding), data.sources.standings), fact('oldRecord', record(oldStanding), data.sources.standings))
+          const scorer = window.format === 'head-to-head' && data.playerWeeks.filter((row) =>
+            row.season === data.season && row.team === event.team && row.playerId === event.playerId && row.starter
+            && Number.isFinite(row.points))
+          if (scorer && scorer.length > 0) {
+            facts.push(fact('playerPoints', scorer.reduce((sum, row) => sum + row.points, 0), data.sources.playerWeeks))
+            push('trade_rematch', 'trade_rematch_contribution', 88 + significance, teams)
+          } else {
+            push('trade_rematch', 'trade_rematch_records', 84 + significance, teams)
+          }
+        } else {
+          push('trade_rematch', 'trade_rematch', 80 + significance, teams)
+        }
+      } else if (recent(event)) {
+        facts.push(fact('assetCount', event.assetCount))
+        push('completed_trade', event.assetCount > 1 ? 'completed_trade_package' : 'completed_trade', 68 + significance, teams)
+      }
+    } else if (!recent(event)) {
+      continue
+    } else if (event.kind === 'picks') {
+      const from = name(data, event.from)
+      if (!from || event.from === event.team) continue
+      facts.push(fact('fromTeam', from), fact('pickYear', event.pickYear), fact('round', event.round))
+      push('draft_pick_trade', 'draft_pick_trade', event.round === 1 ? 78 : 65, [event.from, event.team])
+    } else if (event.kind === 'waiver') {
+      const faab = event.faab ?? 0
+      const paid = Number.isFinite(faab) && faab > 0
+      if (paid) facts.push(fact('faab', faab))
+      push('waiver_pickup', paid ? 'waiver_spend' : 'waiver_pickup', 52 + (paid ? Math.min(23, faab) : 0))
+    } else if (event.kind === 'lineup') {
+      if (window.bestBall || window.phase !== 'weekly' || event.week == null || (data.week != null && event.week > data.week)) continue
+      facts.push(fact('week', event.week))
+      if (event.comparedWeek != null) facts.push(fact('priorWeek', event.comparedWeek))
+      push('lineup_change', 'lineup_' + (event.started ? 'start' : 'bench') + (event.comparedWeek != null ? '_comparison' : ''), 60)
+    } else if (event.kind === 'news') {
+      facts.push(fact('headline', event.headline), fact('publisher', event.publisher))
+      push('player_news', 'player_news', 66)
+    } else if (event.kind === 'world_role') {
+      const title: Record<string, [string, string]> = {
+        starter: ['a starter', 'titular'], benched: ['benched', 'suplente'], out: ['out', 'fuera'],
+        active: ['active', 'activo'], traded: ['traded', 'traspasado'], transferred: ['transferred', 'transferido'],
+        signed: ['signed', 'fichado'], released: ['released', 'dado de baja'],
+      }
+      const role = title[event.role]?.[lang === 'es' ? 1 : 0]
+      if (!role) continue
+      facts.push(fact('role', role), fact('publisher', event.publisher))
+      const pressure = storyPressure(data, event.team)
+      if (pressure) {
+        facts.push(fact('distance', pressure.distance, pressure.source))
+        if (pressure.kind === 'playoff') facts.push(fact('slots', pressure.slots, pressure.source))
+        if (pressure.kind === 'elimination') facts.push(fact('period', pressure.period, pressure.source))
+        const template = { playoff: 'role_playoff_close', roto: 'role_roto_close', total: 'role_points_close', elimination: 'role_elimination_close' } as const
+        push('world_role', template[pressure.kind], 88)
+        continue
+      }
+      const row = data.standings.find((entry) => entry.team === event.team)
+      const place = data.table?.find((entry) => entry.team === event.team)
+      if (window.phase === 'weekly' && place && (window.format === 'roto' || window.format === 'season-points')) {
+        facts.push(fact('rank', place.rank, place.source))
+        push('world_role', 'world_role_rank', 73)
+      } else if (window.phase === 'weekly' && window.format === 'head-to-head' && row && row.wins + row.losses + row.ties > 0) {
+        facts.push(fact('record', [row.wins, row.losses, ...(row.ties ? [row.ties] : [])].join('-'), data.sources.standings))
+        push('world_role', 'world_role_record', 73)
+      } else {
+        push('world_role', 'world_role_en', 70)
+      }
+    } else if (event.kind === 'exile_move') {
+      push('exile_move', event.returning ? 'exile_return' : 'exile_sent', 97)
+    } else if (event.kind === 'zombie_infection' && event.week != null) {
+      const infector = name(data, event.infector)
+      if (!infector) continue
+      facts.push(fact('infector', infector), fact('week', event.week))
+      push('zombie_infection', 'zombie_infection', 95, [event.infector, event.team])
+    } else if (event.kind === 'zombie_tier') {
+      facts.push(fact('fromTier', event.fromTier), fact('toTier', event.toTier))
+      push('zombie_tier', 'zombie_tier', 92)
+    } else if (event.kind === 'tournament_advance') {
+      if (event.place != null && event.place > 0) facts.push(fact('place', event.place))
+      push('tournament_advance', event.place != null && event.place > 0 ? 'tournament_advance_rank' : 'tournament_advance', 89)
+    } else if (event.kind === 'prospect_move') {
+      facts.push(fact('bucket', event.bucket))
+      push('prospect_move', 'prospect_move', 81)
+    } else if (event.kind === 'elimination' && window.format === 'elimination' && window.phase === 'weekly' && event.week != null) {
+      facts.push(fact('week', event.week))
+      push('elimination', 'elimination', 100)
+    }
+  }
+  if (!matchup && window.phase === 'weekly' && (window.format === 'roto' || window.format === 'season-points')) {
+    const leaders = data.table?.filter((entry) => entry.rank === 1) ?? []
+    const leader = leaders.length === 1 ? leaders[0] : null
+    const team = leader && name(data, leader.team)
+    if (leader && team) {
+      const table = window.format === 'roto' ? 'rotisserie' : lang === 'es' ? 'puntos totales' : 'total points'
+      const hook = guardHook(base(data, 'table_leader', null, leader.team, 76, [
+        { key: 'team', value: team, source: leader.source },
+        { key: 'table', value: table, source: 'league scoring format' },
+      ], { teams: [leader.team] }), 'table_leader', lang)
+      if (hook) hooks.push(hook)
+    }
+  }
+  const best = new Map<string, StoryHook>()
+  for (const hook of hooks.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id) || a.text.localeCompare(b.text))) {
+    if (!best.has(hook.id)) best.set(hook.id, hook)
+  }
+  return [...best.values()]
+}
+
+
+function latestResult(data: StoryData, lang: HookLanguage): StoryHook | null {
+  if (data.window?.phase !== 'weekly' || data.week == null || !['head-to-head', 'categories'].includes(data.window.format)) return null
+  const games = data.fixtures.filter((game) => game.season === data.season && game.final
+    && game.week >= data.week! - 1 && game.week <= data.week! && game.a !== game.b
+    && data.teams.has(game.a) && data.teams.has(game.b) && Number.isFinite(game.scoreA) && Number.isFinite(game.scoreB))
+  games.sort((a, b) => b.week - a.week || Math.abs(a.scoreA - a.scoreB) - Math.abs(b.scoreA - b.scoreB)
+    || pairKey(a.a, a.b).localeCompare(pairKey(b.a, b.b)))
+  const game = games[0]
+  if (!game) return null
+  const [winner, loser] = game.scoreA >= game.scoreB ? [game.a, game.b] : [game.b, game.a]
+  const fact = (key: string, value: string | number): HookFact => ({ key, value, source: data.sources.fixtures })
+  return guardHook(base(data, 'weekly_result', null, [game.week, pairKey(game.a, game.b)].join(':'), 64, [
+    fact('winner', name(data, winner) ?? ''), fact('loser', name(data, loser) ?? ''),
+    fact('winnerScore', Math.max(game.scoreA, game.scoreB)), fact('loserScore', Math.min(game.scoreA, game.scoreB)),
+    fact('week', game.week),
+  ], { teams: [winner, loser] }), game.scoreA === game.scoreB ? 'weekly_tie' : 'weekly_result', lang)
+}
+
 const MATCHUP_BUILDERS: Builder[] = [
   titleRematch,
   playoffHistory,
@@ -642,9 +945,13 @@ export type WeeklyHooks = {
  * Every hook for this week, ranked. A builder that throws loses its own hooks, never the week.
  */
 export function buildWeeklyHooks(data: StoryData, lang: HookLanguage = 'en'): WeeklyHooks {
-  const byMatchup = data.matchups.map((m) => {
-    const hooks: StoryHook[] = []
-    for (const build of MATCHUP_BUILDERS) {
+  const window = data.window
+  const matchupFormat = !window || (window.phase === 'weekly' && ['head-to-head', 'categories'].includes(window.format))
+  const byMatchup = (matchupFormat ? data.matchups : []).map((m) => {
+    const hooks = buildEventHooks(data, lang, m)
+    // Category wins are not fantasy points. Keep result-based hooks and skip point-volume claims.
+    const builders = window?.format === 'categories' ? [titleRematch, playoffHistory, rivalryRecord, streaks] : MATCHUP_BUILDERS
+    for (const build of builders) {
       try {
         hooks.push(...build(data, m, lang))
       } catch {
@@ -657,15 +964,14 @@ export function buildWeeklyHooks(data: StoryData, lang: HookLanguage = 'en'): We
       hooks: hooks.filter((h) => (seen.has(h.id) ? false : (seen.add(h.id), true))).sort((x, y) => y.score - x.score),
     }
   })
-  let league: StoryHook[] = []
-  if (data.matchups.length === 0) {
-    try {
-      league = draftSteals(data, null, lang, null)
-    } catch {
-      league = []
-    }
+  const league = buildEventHooks(data, lang)
+  const finished = latestResult(data, lang)
+  if (finished) league.push(finished)
+  if (byMatchup.length === 0 && (!window || (window.phase === 'weekly' && window.format === 'head-to-head'))) {
+    league.push(...draftSteals(data, null, lang, null))
   }
-  return { season: data.season, week: data.week, byMatchup, league }
+  league.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
+  return { season: data.season, week: data.week, byMatchup, league: league.slice(0, 8) }
 }
 
 /** The single best hook of the week — what auto-post sends. */

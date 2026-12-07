@@ -33,6 +33,7 @@ export async function runIntegrityJob(data: IntegrityJobPayload): Promise<Integr
       }
       case "collusion_scan_league":
         await fullLeagueCollusionScan(leagueId)
+        await import('./scanTransactionPatterns').then(({ scanTransactionPatterns }) => scanTransactionPatterns(leagueId))
         return { ok: true }
       case "tanking_scan_week":
         await scanWeekForTanking(leagueId, data.weekNumber ?? 1, data.seasonId)

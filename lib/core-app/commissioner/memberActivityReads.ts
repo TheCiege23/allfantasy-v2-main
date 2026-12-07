@@ -1,30 +1,36 @@
+import { readEliminatedTeams } from '@/lib/guillotine/eliminatedTeams'
 import 'server-only'
 
+import { prisma } from '@/lib/prisma'
 import { getLeagueManagerHealth } from '@/lib/commissioner-hub/managerHealth'
+import { commissionerActivityRules } from '@/lib/commissioner-hub/activityRules'
 import { readActivityWindow, readManagerActivity } from '@/lib/league-history/leagueWarehouseReads'
 import { MANAGER_INACTIVE_AFTER_DAYS } from '@/lib/decision-os/behavioral/manager-intelligence'
-import { readEliminatedTeams } from '@/lib/guillotine/eliminatedTeams'
 import type { MemberActivityReads } from './activity'
 
-/**
- * The reads behind `memberActivityFromReads`, for the Commissioner Hub and the league Overview's
- * commissioner card alike.
- *
- * A league AllFantasy runs is judged by its roster clock, which its managers' own actions write. An
- * imported league is judged by moves, because the sync rewrites every roster row on each pass —
- * see ./activity.ts. Each read degrades to null rather than throwing, so one failed read costs the
- * activity answer, not the page.
- */
 export async function readMemberActivityInputs(leagueId: string, native: boolean): Promise<MemberActivityReads> {
   if (native) {
     const health = await getLeagueManagerHealth(leagueId).catch(() => null)
     return { native: true, rows: health?.rows ?? null }
   }
+
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: {
+    platform: true, status: true, lifecycleState: true, settings: true, leagueType: true, leagueVariant: true,
+    isDynasty: true, bestBallMode: true, guillotineMode: true, lockAllMoves: true, bbWaiversEnabled: true, bbFaEnabled: true,
+  } }).catch(() => null)
+  const rules = league ? commissionerActivityRules(league) : null
+  const windowDays = rules?.inactivityDays || MANAGER_INACTIVE_AFTER_DAYS
   const [managers, window, eliminated] = await Promise.all([
-    readManagerActivity(leagueId, MANAGER_INACTIVE_AFTER_DAYS).catch(() => null),
+    readManagerActivity(leagueId, windowDays).catch(() => null),
     readActivityWindow(leagueId, true).catch(() => null),
-    // Never throws: a failed read leaves chopped teams in, as before.
-    readEliminatedTeams(leagueId),
+    readEliminatedTeams(leagueId).catch(() => null),
   ])
-  return { native: false, managers, window, eliminatedNames: [...eliminated.names] }
+  return {
+    native: false,
+    managers: eliminated && league ? managers : null,
+    window,
+    eliminated,
+    windowDays,
+    inactivityExpected: rules?.inactivityExpected === true,
+  }
 }

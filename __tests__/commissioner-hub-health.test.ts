@@ -24,12 +24,14 @@ function roster(overrides: Record<string, unknown> = {}) {
 }
 
 describe('commissioner hub health builder', () => {
-  it('surfaces missed lineups, inactive teams, and injury risk from roster snapshots', () => {
+  it('combines real manager actions with lineup and injury evidence from roster snapshots', () => {
     const snapshot = buildCommissionerHealthSnapshot({
       now: NOW,
+      managerActions: new Map([['roster-1', NOW], ['roster-2', NOW], ['roster-3', new Date('2026-08-01T00:00:00.000Z')]]),
       league: {
         id: 'league-1',
         name: 'Redraft Main',
+        status: 'in_season',
         sport: 'NFL',
         leagueType: 'redraft',
         season: 2026,
@@ -51,7 +53,6 @@ describe('commissioner hub health builder', () => {
           roster({
             id: 'roster-3',
             platformUserId: 'owner-3',
-            updatedAt: new Date('2026-08-01T00:00:00.000Z'),
           }),
           roster({
             id: 'roster-4',
@@ -171,8 +172,11 @@ describe('commissioner hub health builder', () => {
   it('builds healthy metrics from imported Sleeper canonical roster rows', () => {
     const snapshot = buildCommissionerHealthSnapshot({
       now: NOW,
+      importedActivity: { active: 1, inactive: 0 },
       league: {
         id: 'league-imported',
+        platform: 'sleeper',
+        status: 'in_season',
         // Required for 'high'. Without it the league has never been read, and the
         // metrics below would all be zero-by-absence rather than measured.
         lastSyncedAt: NOW,
@@ -185,7 +189,6 @@ describe('commissioner hub health builder', () => {
           {
             id: 'roster-imported',
             platformUserId: 'sleep-123',
-            updatedAt: NOW,
             playerData: {
               players: ['p1', 'p2', 'p3', 'p4'],
               starters: ['p1', 'p2'],

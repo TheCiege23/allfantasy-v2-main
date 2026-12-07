@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { prisma } from '@/lib/prisma'
+import { EntitlementResolver } from '@/lib/subscription/EntitlementResolver'
 import { resolveLeagueStage } from '@/lib/league-stage/leagueStage'
 import { countWideGapAudits } from '@/lib/integrity/tradeValueAudit'
 import { NO_REVIEW_SIGNALS, OVERDUE_CLAIM_DAYS, WIDE_GAP_PCT, WIDE_GAP_TRADE_DAYS, type LeagueReviewSignals } from './signals'
@@ -33,6 +34,7 @@ function toMap(rows: CountRow[]): Map<string, number> {
 export async function readReviewSignals(
   leagues: SignalLeague[],
   now: Date,
+  viewerUserId?: string,
 ): Promise<{ byLeague: Map<string, LeagueReviewSignals>; partial: boolean }> {
   const byLeague = new Map<string, LeagueReviewSignals>()
   if (leagues.length === 0) return { byLeague, partial: false }
@@ -87,14 +89,30 @@ export async function readReviewSignals(
   // Every league, not only native ones: the trade audit also prices trades in leagues imported from Sleeper.
   const readGaps = () => countWideGapAudits(ids, new Date(now.getTime() - WIDE_GAP_TRADE_DAYS * 24 * 60 * 60 * 1000), WIDE_GAP_PCT)
 
+  const readTradeFlags = async () => {
+    if (!viewerUserId || !(await new EntitlementResolver().resolveForUser(viewerUserId, 'commissioner_integrity_monitoring')).hasAccess) return []
+    return prisma.integrityFlag.findMany({
+      where: { leagueId: { in: ids }, flagType: 'collusion', status: 'open' },
+      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+      select: { leagueId: true, id: true, severity: true, summary: true, affectedTeamNames: true },
+    })
+  }
+
   const none = new Map<string, number>()
-  const [alertMap, tradeMap, claimMap, drafts, gapMap] = await Promise.all([
+  const [alertMap, tradeMap, claimMap, drafts, gapMap, tradeFlags] = await Promise.all([
     settle(readAlerts(), none),
     nativeIds.length === 0 ? none : settle(readTrades(), none),
     nativeIds.length === 0 ? none : settle(readClaims(), none),
     preDraftIds.length === 0 ? null : settle<Awaited<ReturnType<typeof readDrafts>> | null>(readDrafts(), null),
     settle(readGaps(), none),
+    settle(readTradeFlags(), []),
   ])
+  const flagsByLeague = new Map<string, typeof tradeFlags>()
+  for (const flag of tradeFlags) {
+    const list = flagsByLeague.get(flag.leagueId) ?? []
+    list.push(flag)
+    flagsByLeague.set(flag.leagueId, list)
+  }
 
   // A failed settings read says nothing about draft dates, so no league is flagged from it.
   const dated = drafts ? new Set(drafts.filter((d) => d.draftDateUtc).map((d) => d.leagueId)) : null
@@ -103,6 +121,7 @@ export async function readReviewSignals(
   for (const l of leagues) {
     byLeague.set(l.id, {
       ...NO_REVIEW_SIGNALS,
+      tradeFlags: flagsByLeague.get(l.id) ?? [],
       integrityAlerts: alertMap.get(l.id) ?? 0,
       tradesAwaitingReview: tradeMap.get(l.id) ?? 0,
       overdueWaiverClaims: claimMap.get(l.id) ?? 0,

@@ -4,6 +4,7 @@ import { closePollMessage } from "@/lib/platform/chat-service"
 import { getLeagueIdFromVirtualRoom, isLeagueVirtualRoom } from "@/lib/chat-core"
 import { resolveLeagueAccess } from "@/lib/league-access"
 import { prisma } from "@/lib/prisma"
+import { PARITY_POLL_SUBTYPE } from "@/lib/core-app/commissioner/parityWorkflow"
 
 /**
  * POST: close (resolve) a poll so no more votes can be cast.
@@ -47,10 +48,14 @@ export async function POST(
        * platform message's field name), and selecting it made Prisma reject the query — so closing
        * a league poll by hand answered 500 for everyone, author and commissioner alike.
        */
-      select: { id: true, leagueId: true, userId: true, metadata: true },
+      select: { id: true, leagueId: true, userId: true, metadata: true, messageSubtype: true },
     })
     if (!row || row.leagueId !== leagueId) {
       return NextResponse.json({ error: "Message not found in this league" }, { status: 404 })
+    }
+
+    if (row.messageSubtype === PARITY_POLL_SUBTYPE) {
+      return NextResponse.json({ error: 'Binding rule votes close at their published deadline.' }, { status: 409 })
     }
 
     const isAuthor = Boolean(row.userId) && row.userId === user.appUserId

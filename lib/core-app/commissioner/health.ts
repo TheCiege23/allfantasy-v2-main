@@ -191,6 +191,9 @@ export function abandonedTeamsFlag(input: AbandonedInput): HealthFlag {
   const managers = input.managers ?? []
   const quiet = managers.filter((m) => m.status === 'inactive').map((m) => m.name)
   const count = unowned.length + quiet.length
+  if (count === 0 && managers.some((manager) => manager.status === 'unknown')) {
+    return { key: 'abandoned', label, measured: false, reason: m.healthActivityUnreadable, action: null }
+  }
 
   // Everyone quiet in a league whose feed is current is a fact about the league.
   if (unowned.length === 0 && managers.length > 1 && quiet.length === managers.length) {
@@ -358,6 +361,7 @@ type ScheduleInput = {
   throughWeek: number | null
   /** Guillotine / survivor formats are MEANT to leave teams with fewer games. */
   eliminationFormat: boolean
+  roto?: boolean
   action: HealthFlagAction | null
   language?: string
 }
@@ -365,12 +369,12 @@ type ScheduleInput = {
 export function unequalSchedulesFlag(input: ScheduleInput): HealthFlag {
   const m = copy(input.language)
   const label = m.healthScheduleLabel
-  if (input.eliminationFormat) {
+  if (input.eliminationFormat || input.roto) {
     return {
       key: 'schedule',
       label,
       measured: false,
-      reason: m.healthScheduleElimination,
+      reason: input.roto ? m.healthScheduleRoto : m.healthScheduleElimination,
       action: null,
     }
   }

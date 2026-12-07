@@ -38,6 +38,7 @@
  * post; the job only reads rows and writes the messages it returns.
  */
 
+import { commissionerActivityRules } from '@/lib/commissioner-hub/activityRules'
 import { commissionerToolsMessages } from '@/lib/core-app/messages/commissionerTools'
 import { messagesFor } from '@/lib/i18n/messages'
 
@@ -258,6 +259,7 @@ export type RecipeFacts = {
   bestBall?: boolean
   /** pre_draft | drafting | in_season | complete */
   status: string | null
+  lifecycleState?: string | null
   season: number | null
   currentWeek: number | null
   playoffStartWeek: number | null
@@ -266,6 +268,7 @@ export type RecipeFacts = {
   kickoffs: Date[]
   emptyLineups: Array<{ name: string; empty: number }>
   inactiveTeams: string[]
+  inactivityDays?: number
   /**
    * True when an imported league has not synced for two days. Lineups and idle
    * time are then last week's picture, and posting "these five managers have gone
@@ -313,7 +316,7 @@ function list(names: string[], max = 6): string {
 
 export function dueRecipeMessages(values: Record<RecipeKey, boolean>, facts: RecipeFacts): DueMessage[] {
   const out: DueMessage[] = []
-  const inSeason = (facts.status ?? '').toLowerCase() === 'in_season'
+  const { inSeason } = commissionerActivityRules(facts)
   const league: RecipeLeague = { platform: facts.platform, sport: facts.sport, bestBall: facts.bestBall === true }
   const usable = (key: RecipeKey) =>
     values[key] && (RECIPES.find((r) => r.key === key)?.unavailableReason(league) ?? null) === null
@@ -336,16 +339,15 @@ export function dueRecipeMessages(values: Record<RecipeKey, boolean>, facts: Rec
     }
   }
 
-  // Inactivity warning — at most weekly, never in the offseason.
-  const status = (facts.status ?? '').toLowerCase()
-  if (usable('inactivityWarning') && !facts.dataStale && status !== 'complete' && facts.inactiveTeams.length > 0) {
+  // An explicit offseason window enables the same weekly reminder during that phase.
+  if (usable('inactivityWarning') && !facts.dataStale && (facts.inactivityDays == null ? inSeason : facts.inactivityDays > 0) && facts.inactiveTeams.length > 0) {
     out.push({
       recipe: 'inactivityWarning',
       windowKey: `inactive:${weekKey(facts.now)}`,
       text: [
         `👋 Checking in: ${list(facts.inactiveTeams)} ${
           facts.inactiveTeams.length === 1 ? 'hasn’t' : 'haven’t'
-        } made a trade, waiver claim or roster move in two weeks.`,
+        } made a trade, waiver claim or roster move in ${facts.inactivityDays == null ? 'two weeks' : facts.inactivityDays + ' days'}.`,
         'If you’re stepping away, tell the commissioner so the team can be covered.',
       ].join('\n'),
     })

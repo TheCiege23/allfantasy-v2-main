@@ -3,13 +3,14 @@ import 'server-only'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { checkLeagueCommissionerEntitlement } from '@/lib/integrity/leagueEntitlement'
+import { readCompletedYahooTrade } from './completedYahooTrades'
 import { scanTradeForCollusion } from '@/lib/integrity/CollusionDetectionEngine'
 
 /** Long enough to outlive any season; the row is a "this trade was scanned" marker, not a lock. */
 const SCANNED_MARKER_MS = 400 * 24 * 60 * 60 * 1000
 
-export function importedTradeScanMarkerKey(leagueId: string, providerTradeId: string): string {
-  return `integrity-collusion-scan:${leagueId}:sleeper:${providerTradeId}`
+export function importedTradeScanMarkerKey(leagueId: string, providerTradeId: string, provider: 'sleeper' | 'yahoo' = 'sleeper'): string {
+  return `integrity-collusion-scan:${leagueId}:${provider}:${providerTradeId}`
 }
 
 export type ImportedTradeScanDeps = {
@@ -102,4 +103,29 @@ export async function scanCompletedImportedTrades(
     }
   }
   return out
+}
+
+/** Scan on the existing integrity schedule, with the same write-once markers as Sleeper. */
+export async function scanYahooTradeHistory(leagueId: string, now: Date, deadline = Date.now() + 1800) {
+  const rows = await prisma.transactionFact.findMany({ where: { leagueId, type: 'trade', createdAt: { gte: new Date(now.getTime() - 30 * 86_400_000), lte: now } },
+    select: { payload: true }, orderBy: { createdAt: 'desc' }, take: 180 });
+  const ids = new Set(rows.flatMap(({ payload }) => {
+    const id = (payload as { yahooTransactionId?: unknown } | null)?.yahooTransactionId
+    return typeof id === 'string' && id.length <= 128 ? [id] : []
+  }))
+  let scanned = 0
+  for (const id of ids) {
+    if (scanned >= 3 || Date.now() >= deadline) break
+    const key = importedTradeScanMarkerKey(leagueId, id, 'yahoo')
+    if (await prisma.automationLock.findUnique({ where: { lockKey: key }, select: { lockKey: true } })) continue
+    if (!(await readCompletedYahooTrade(leagueId, id)) || !(await defaultDeps.claim(key))) continue
+    try {
+      await scanTradeForCollusion(leagueId, id, { kind: 'provider', provider: 'yahoo', providerTradeId: id, completed: true })
+      scanned++
+    } catch (error) {
+      await defaultDeps.release(key)
+      throw error
+    }
+  }
+  return scanned
 }

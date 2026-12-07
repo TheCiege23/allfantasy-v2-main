@@ -22,6 +22,7 @@ type Tone = 'template' | 'announcer' | 'trash_talk' | 'neutral'
 
 type Settings = {
   autoPost: boolean
+  offseasonAutoPostAt: string | null
   includePoll: boolean
   weekday: number
   hour: number
@@ -38,6 +39,7 @@ type View =
       platform: string
       season: number
       week: number | null
+      phase: 'weekly' | 'offseason'
       teams: Record<string, string>
       hooks: {
         byMatchup: Array<{ matchup: { a: string; b: string; matchupId?: string }; hooks: StoryHook[] }>
@@ -73,6 +75,8 @@ export function StorylineStudio({ leagueId, upsell = 'button' }: { leagueId: str
 
   useEffect(() => {
     let live = true
+    setError(null)
+    setCopiedWeek(false)
     fetch(`${endpoint}?lang=${lang}`, { credentials: 'same-origin', cache: 'no-store' })
       .then(async (res) => {
         const body = (await res.json().catch(() => null)) as View | { error?: string } | null
@@ -88,7 +92,7 @@ export function StorylineStudio({ leagueId, upsell = 'button' }: { leagueId: str
   }, [endpoint, lang])
 
   const saveSettings = useCallback(
-    async (patch: Partial<Settings>) => {
+    async (patch: Partial<Settings> & { offseasonAutoPost?: boolean }) => {
       setBusy(true)
       setMessage(null)
       try {
@@ -113,11 +117,16 @@ export function StorylineStudio({ leagueId, upsell = 'button' }: { leagueId: str
     [endpoint],
   )
 
+  const offseason = view?.entitled && view.phase === 'offseason'
+  const heading = offseason ? t('Offseason storylines') : view?.entitled && view.week != null
+    ? `${t('Week')} ${view.week} · ${view.season}`
+    : t('Weekly storylines')
+
   async function copyWeek() {
     if (!view || !view.entitled) return
     const text = formatWeekForPlatform(
       {
-        heading: `${t('Week')} ${view.week ?? ''} ${t('storylines')}`.replace(/\s+/g, ' ').trim(),
+        heading,
         sections: [
           ...view.hooks.byMatchup.map(({ matchup, hooks }) => ({
             title: `${view.teams[matchup.a] ?? '—'} vs ${view.teams[matchup.b] ?? '—'}`,
@@ -144,7 +153,7 @@ export function StorylineStudio({ leagueId, upsell = 'button' }: { leagueId: str
       <div className="af-ss" data-testid="storyline-studio-upsell" data-upsell={upsell}>
         <p className="af-ch-recipe-label">{t('Storyline Studio is part of AF Commissioner.')}</p>
         <p className="af-ch-recipe-desc">
-          {t('Weekly rivalry records, revenge games, draft steals and more — ready to post or copy into your league chat.')}
+          {t('Weekly rivalries and offseason moves, ready to share in your league chat.')}
         </p>
         {upsell === 'button' ? (
           <Link className="af-btn af-ss-upsell-btn" href={view.upgradePath || '/pricing'} data-testid="storyline-studio-upsell-cta">
@@ -159,116 +168,117 @@ export function StorylineStudio({ leagueId, upsell = 'button' }: { leagueId: str
   const lastAuto = Object.values(s.posted)
     .filter((p) => p.auto)
     .sort((a, b) => b.at.localeCompare(a.at))[0]
-  const empty = view.hooks.byMatchup.length === 0 && view.hooks.league.length === 0
+  const matchupStories = view.hooks.byMatchup.filter(({ hooks }) => hooks.length > 0)
+  const empty = matchupStories.length === 0 && view.hooks.league.length === 0
+  const canPoll = view.hooks.byMatchup.some(({ matchup }) => Boolean(matchup.matchupId))
 
   return (
     <div className="af-ss" data-testid="storyline-studio">
       <p className="af-ch-recipe-desc">
-        {t('Fact-based trash talk for this week’s matchups, built from your league’s own results. Every number comes from your league’s data.')}
+        {t('Stories from your league’s results, roster moves, and player news.')}
       </p>
 
-      {/* ── Auto-post ─────────────────────────────────────────────── */}
-      <ul className="af-ch-recipe-list">
-        <li data-on={view.native && s.autoPost}>
-          <div className="af-ch-recipe-body">
-            <p className="af-ch-recipe-label">{t('Auto-post storylines')}</p>
-            <p className="af-ch-recipe-desc">
-              {view.native
-                ? t('Once a week, the top storyline goes into the league chat at the time you choose.')
-                : t(
-                    'Auto-post is available in AllFantasy leagues. For leagues on Sleeper/ESPN/etc., copy and paste the storyline into your league chat.',
-                  )}
-            </p>
-            {view.native && lastAuto ? (
-              <p className="af-ch-recipe-meta">
-                {t('Last auto-post:')} {new Date(lastAuto.at).toLocaleString(lang)}
+      <details>
+        <summary className="af-ch-recipe-label">{t('Posting settings')}</summary>
+        <ul className="af-ch-recipe-list">
+          <li data-on={view.native && s.autoPost}>
+            <div className="af-ch-recipe-body">
+              <p className="af-ch-recipe-label">{t('Auto-post storylines')}</p>
+              <p className="af-ch-recipe-desc">
+                {view.native
+                  ? t('During the season, the top weekly story goes into league chat at the time you choose.')
+                  : t(
+                      'Auto-post is available in AllFantasy leagues. For leagues on Sleeper/ESPN/etc., copy and paste the storyline into your league chat.',
+                    )}
               </p>
-            ) : null}
-          </div>
-          <label className="af-ch-switch">
-            <input
-              type="checkbox"
-              role="switch"
-              checked={view.native && s.autoPost}
-              disabled={busy || !view.native}
-              aria-label={t('Auto-post storylines')}
-              data-testid="storyline-autopost-toggle"
-              onChange={(e) =>
-                saveSettings(e.target.checked ? { autoPost: true, timeZone: s.enabledByYou ? s.timeZone : browserTimeZone() } : { autoPost: false })
-              }
-            />
-            <span aria-hidden className="af-ch-switch-track">
-              <span className="af-ch-switch-thumb" />
-            </span>
-          </label>
-        </li>
-        {view.native ? (
-          <li>
-            <div className="af-ss-schedule">
-              <label>
-                <input
-                  type="checkbox"
-                  checked={s.includePoll}
-                  disabled={busy}
-                  onChange={(e) => saveSettings({ includePoll: e.target.checked })}
-                />{' '}
-                {t('Include a prediction poll')}
-              </label>
-              <label>
-                {t('Day')}{' '}
-                <select value={s.weekday} disabled={busy} onChange={(e) => saveSettings({ weekday: Number(e.target.value) })}>
-                  {WEEKDAY_NAMES[lang].map((d, i) => (
-                    <option key={d} value={i}>
-                      {d}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                {t('Time')}{' '}
-                <select value={s.hour} disabled={busy} onChange={(e) => saveSettings({ hour: Number(e.target.value) })}>
-                  {Array.from({ length: 24 }, (_, h) => (
-                    <option key={h} value={h}>
-                      {new Date(2020, 0, 1, h).toLocaleTimeString(lang, { hour: 'numeric' })}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <span className="af-ch-recipe-meta">{s.timeZone}</span>
+              {view.native && lastAuto ? (
+                <p className="af-ch-recipe-meta">
+                  {t('Last auto-post:')} {new Date(lastAuto.at).toLocaleString(lang)}
+                </p>
+              ) : null}
             </div>
+            <label className="af-ch-switch">
+              <input
+                type="checkbox"
+                role="switch"
+                checked={view.native && s.autoPost}
+                disabled={busy || !view.native}
+                aria-label={t('Auto-post storylines')}
+                data-testid="storyline-autopost-toggle"
+                onChange={(e) =>
+                  saveSettings(e.target.checked ? { autoPost: true, timeZone: s.enabledByYou ? s.timeZone : browserTimeZone() } : { autoPost: false })
+                }
+              />
+              <span aria-hidden className="af-ch-switch-track">
+                <span className="af-ch-switch-thumb" />
+              </span>
+            </label>
           </li>
-        ) : null}
-      </ul>
+          {view.native && <li><label>
+            <input type="checkbox" checked={Boolean(s.offseasonAutoPostAt)} disabled={busy}
+              onChange={(event) => void saveSettings({ offseasonAutoPost: event.target.checked })} />{' '}
+            {t('Post significant offseason moves automatically')}
+          </label></li>}
+          {view.native ? (
+            <li>
+              <div className="af-ss-schedule">
+                {canPoll ? <label>
+                  <input
+                    type="checkbox"
+                    checked={s.includePoll}
+                    disabled={busy}
+                    onChange={(e) => saveSettings({ includePoll: e.target.checked })}
+                  />{' '}
+                  {t('Include a prediction poll')}
+                </label> : null}
+                <label>
+                  {t('Day')}{' '}
+                  <select value={s.weekday} disabled={busy} onChange={(e) => saveSettings({ weekday: Number(e.target.value) })}>
+                    {WEEKDAY_NAMES[lang].map((d, i) => (
+                      <option key={d} value={i}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  {t('Time')}{' '}
+                  <select value={s.hour} disabled={busy} onChange={(e) => saveSettings({ hour: Number(e.target.value) })}>
+                    {Array.from({ length: 24 }, (_, h) => (
+                      <option key={h} value={h}>
+                        {new Date(2020, 0, 1, h).toLocaleTimeString(lang, { hour: 'numeric' })}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <span className="af-ch-recipe-meta">{s.timeZone}</span>
+              </div>
+            </li>
+          ) : null}
+        </ul>
+      </details>
       {message ? <p className="af-ch-muted" role="status">{message}</p> : null}
 
       {/* ── This week's hooks ─────────────────────────────────────── */}
-      {view.week != null ? (
-        <h4 className="af-ch-recipe-label af-ss-week">
-          {t('Week')} {view.week} · {view.season}
-        </h4>
-      ) : null}
+      <h4 className="af-ch-recipe-label af-ss-week">{heading}</h4>
       {!empty ? (
         <div>
           <button type="button" className="af-btn af-btn--ghost" data-testid="storyline-copy-week" onClick={() => void copyWeek()}>
-            {copiedWeek ? t('Copied') : t('Copy the whole week')}
+            {copiedWeek ? t('Copied') : t(offseason ? 'Copy offseason stories' : 'Copy the whole week')}
           </button>
           <p className="af-ch-recipe-desc">{t('Every storyline below as plain text, ready to paste into a league chat on any platform.')}</p>
         </div>
       ) : null}
-      {empty ? <p className="af-ch-recipe-desc">{t('No head-to-head games this week, and nothing league-wide to say yet.')}</p> : null}
+      {empty ? <p className="af-ch-recipe-desc">{t('No recent stories from the league data yet.')}</p> : null}
 
-      {view.hooks.byMatchup.map(({ matchup, hooks }) => (
+      {matchupStories.map(({ matchup, hooks }) => (
         <section key={`${matchup.a}|${matchup.b}`} className="af-ss-matchup">
           <h5 className="af-ss-matchup-title">
             {view.teams[matchup.a] ?? '—'} <span className="af-ss-vs">vs</span> {view.teams[matchup.b] ?? '—'}
           </h5>
-          {hooks.length === 0 ? (
-            <p className="af-ch-recipe-desc">{t('No storyline for this matchup yet — there is no history between these teams in the data.')}</p>
-          ) : (
-            hooks.map((h) => (
-              <HookCard key={h.id} hook={h} leagueId={leagueId} native={view.native} platform={view.platform} lang={lang} />
-            ))
-          )}
+          {hooks.map((h) => (
+            <HookCard key={lang + ':' + h.id} hook={h} leagueId={leagueId} native={view.native} platform={view.platform} lang={lang} />
+          ))}
         </section>
       ))}
 
@@ -276,7 +286,7 @@ export function StorylineStudio({ leagueId, upsell = 'button' }: { leagueId: str
         <section className="af-ss-matchup">
           <h5 className="af-ss-matchup-title">{t('League-wide')}</h5>
           {view.hooks.league.map((h) => (
-            <HookCard key={h.id} hook={h} leagueId={leagueId} native={view.native} platform={view.platform} lang={lang} />
+            <HookCard key={lang + ':' + h.id} hook={h} leagueId={leagueId} native={view.native} platform={view.platform} lang={lang} />
           ))}
         </section>
       ) : null}
@@ -421,6 +431,7 @@ function HookCard({
       </div>
       {state === 'rewriting' ? <p className="af-ch-muted">{t('Rewriting…')}</p> : null}
       {note ? <p className="af-ch-muted" role="status">{note}</p> : null}
+      {hook.event?.sourceUrl && <a href={hook.event.sourceUrl} target="_blank" rel="noreferrer noopener">{t('Read publisher source')}</a>}
       {sources.length > 0 ? (
         <p className="af-ss-sources">
           {t('Sources:')} {sources.join(' · ')}

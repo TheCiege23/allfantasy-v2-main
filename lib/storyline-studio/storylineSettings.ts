@@ -18,6 +18,7 @@ type PostedRecord = { at: string; messageId: string; hookId: string; auto: boole
 
 export type StorylineSettings = {
   autoPost: boolean
+  offseasonAutoPostAt: string | null
   includePoll: boolean
   /** 0 = Sunday … 6 = Saturday, in `timeZone`. */
   weekday: number
@@ -30,6 +31,7 @@ export type StorylineSettings = {
 
 const DEFAULT_STORYLINE_SETTINGS: StorylineSettings = {
   autoPost: false,
+  offseasonAutoPostAt: null,
   includePoll: false,
   weekday: 3,
   hour: 12,
@@ -70,6 +72,7 @@ export function readStorylineSettings(settings: unknown): StorylineSettings {
   }
   return {
     autoPost: r.autoPost === true,
+    offseasonAutoPostAt: typeof r.offseasonAutoPostAt === 'string' && Number.isFinite(Date.parse(r.offseasonAutoPostAt)) ? r.offseasonAutoPostAt : null,
     includePoll: r.includePoll === true,
     weekday: Number.isInteger(weekday) && weekday >= 0 && weekday <= 6 ? weekday : DEFAULT_STORYLINE_SETTINGS.weekday,
     hour: Number.isInteger(hour) && hour >= 0 && hour <= 23 ? hour : DEFAULT_STORYLINE_SETTINGS.hour,
@@ -81,7 +84,7 @@ export function readStorylineSettings(settings: unknown): StorylineSettings {
 
 export function withStorylineSettings(settings: unknown, next: StorylineSettings): Record<string, unknown> {
   const base = isRecord(settings) ? settings : {}
-  const keys = Object.keys(next.posted).sort().slice(-POSTED_KEEP)
+  const keys = Object.keys(next.posted).sort((a, b) => next.posted[a].at.localeCompare(next.posted[b].at)).slice(-POSTED_KEEP)
   const posted = Object.fromEntries(keys.map((k) => [k, next.posted[k]]))
   return { ...base, [STORYLINE_SETTINGS_KEY]: { ...next, posted } }
 }
@@ -116,7 +119,7 @@ export function isAutoPostDue(s: StorylineSettings, now: Date): boolean {
   return local.weekday === s.weekday && local.hour >= s.hour
 }
 
-export type SettingsPatch = Partial<Pick<StorylineSettings, 'autoPost' | 'includePoll' | 'weekday' | 'hour' | 'timeZone'>>
+export type SettingsPatch = Partial<Pick<StorylineSettings, 'autoPost' | 'includePoll' | 'weekday' | 'hour' | 'timeZone'>> & { offseasonAutoPost?: boolean }
 
 /** Validate a commissioner's PUT body. Unknown keys are ignored; a bad value is a 400, not a default. */
 export function parseSettingsPatch(body: unknown): { ok: true; patch: SettingsPatch } | { ok: false; error: string } {
@@ -125,6 +128,10 @@ export function parseSettingsPatch(body: unknown): { ok: true; patch: SettingsPa
   if (body.autoPost !== undefined) {
     if (typeof body.autoPost !== 'boolean') return { ok: false, error: 'invalid_autoPost' }
     patch.autoPost = body.autoPost
+  }
+  if (body.offseasonAutoPost !== undefined) {
+    if (typeof body.offseasonAutoPost !== 'boolean') return { ok: false, error: 'invalid_offseasonAutoPost' }
+    patch.offseasonAutoPost = body.offseasonAutoPost
   }
   if (body.includePoll !== undefined) {
     if (typeof body.includePoll !== 'boolean') return { ok: false, error: 'invalid_includePoll' }

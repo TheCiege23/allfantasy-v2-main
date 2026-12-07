@@ -3,34 +3,7 @@ import 'server-only'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 
-/**
- * When a NATIVE league's manager last did something THEMSELVES (2026-11-20) — the clock the commissioner's
- * "inactive" and "at risk" read, in the per-manager table (`managerHealth.ts`) and the hub's league count
- * (`commissionerHubHealth.ts`) alike.
- *
- * 🛑 `Roster.updatedAt` IS NOT A MANAGER SIGNAL, AND BOTH SURFACES USED IT. Every write to the roster row moves
- * it: syncs, auto-subs, IR and bye moves, taxi rules, and Inactive Manager Mode's own autopilot. So a manager
- * who had walked away kept looking active for exactly as long as AllFantasy kept managing their team. The
- * automatic hand-over (`inactiveManagerService.runAutoHandovers`) already refused that clock and read the
- * owner's own saves; this is the same rule, widened to every manager-only action, for the commissioner view.
- *
- * What counts — each one something only the team's manager can do:
- *   - a lineup save they made (`af_roster_move_history` source `user_save`, `redraft_roster_move_history`
- *     source `user`), by the owner (`platformUserId`) or the manager running the team (`managerUserId`);
- *   - a waiver claim they submitted, EXCEPT autopilot's: Inactive Manager Mode files claims under the owner's
- *     id with `metadata.source = 'chimmy_autopilot'`, and counting those would mark the absent manager active;
- *   - a claim on the team's NFL-redraft roster (that route accepts only the owner or a co-owner);
- *   - a trade they proposed (`af_league_trades`, `redraft_trade_proposals`).
- *
- * ⚠ NO ACTION AT ALL IS `null`, NEVER "INACTIVE". A manager with nothing on record — a league still before
- * its draft, a seat just filled — is unknown on this clock, and both surfaces treat `null` as "not
- * inactive". The roster's age is deliberately not a fallback: that is how a whole preseason league reads
- * as abandoned.
- *
- * IMPORTED LEAGUES ARE NOT READ HERE. Their managers act on the host platform, which none of these tables
- * see; they keep the synced timestamp.
- */
-
+/** Latest manager-authored actions for native rosters. Automated writes are excluded. */
 export type OwnerActionRoster = {
   id: string
   leagueId: string
@@ -49,7 +22,7 @@ export type ActionMax = { rosterId: string; actorUserId: string | null; at: Date
  */
 export function foldOwnerLastActions(
   rosters: readonly OwnerActionRoster[],
-  reads: { byActor: readonly ActionMax[]; byRedraftActor: readonly ActionMax[]; owned: readonly ActionMax[]; ownedRedraft: readonly ActionMax[] },
+  reads: { byActor: readonly ActionMax[]; byRedraftActor: readonly ActionMax[]; owned?: readonly ActionMax[]; ownedRedraft: readonly ActionMax[] },
 ): Map<string, Date | null> {
   const out = new Map<string, Date | null>(rosters.map((r) => [r.id, null]))
   const owners = new Map(rosters.map((r) => [r.id, new Set([r.platformUserId, r.managerUserId].filter((x): x is string => Boolean(x && x.trim())))]))
@@ -64,14 +37,14 @@ export function foldOwnerLastActions(
     const id = byRedraft.get(r.rosterId)
     if (id && r.actorUserId && owners.get(id)?.has(r.actorUserId)) bump(id, r.at)
   }
-  for (const r of reads.owned) bump(r.rosterId, r.at)
+  for (const r of reads.owned ?? []) bump(r.rosterId, r.at)
   for (const r of reads.ownedRedraft) bump(byRedraft.get(r.rosterId), r.at)
   return out
 }
 
 const at = (v: unknown): Date | null => (v instanceof Date && Number.isFinite(v.getTime()) ? v : null)
 
-/** The latest manager-only action per roster, for native-league rosters. Never throws: a failed read is "no action". */
+/** A failed source leaves activity unmeasured so partial data cannot flag a manager as inactive. */
 export async function loadOwnerLastActions(rosters: readonly OwnerActionRoster[]): Promise<Map<string, Date | null>> {
   if (rosters.length === 0) return new Map()
   const ids = rosters.map((r) => r.id)
@@ -79,11 +52,12 @@ export async function loadOwnerLastActions(rosters: readonly OwnerActionRoster[]
   const redraftIds = rosters.map((r) => r.redraftRosterId).filter((x): x is string => Boolean(x))
   const none: ActionMax[] = []
 
-  // Each read on its own: one that throws (even synchronously, on a missing delegate) is "no action", never a failure.
+  let incomplete = false
   const safe = async (fn: () => Promise<ActionMax[]>): Promise<ActionMax[]> => {
     try {
       return await fn()
     } catch {
+      incomplete = true
       return none
     }
   }
@@ -129,9 +103,9 @@ export async function loadOwnerLastActions(rosters: readonly OwnerActionRoster[]
         )
       : none,
     safe(async () =>
-      (await prisma.afLeagueTrade.groupBy({ by: ['proposerRosterId'], where: { proposerRosterId: { in: ids } }, _max: { createdAt: true } })).map((r) => ({
+      (await prisma.afLeagueTrade.groupBy({ by: ['proposerRosterId', 'proposedByUserId'], where: { proposerRosterId: { in: ids } }, _max: { createdAt: true } })).map((r) => ({
         rosterId: r.proposerRosterId,
-        actorUserId: null,
+        actorUserId: r.proposedByUserId,
         at: at(r._max.createdAt),
       })),
     ),
@@ -144,10 +118,10 @@ export async function loadOwnerLastActions(rosters: readonly OwnerActionRoster[]
       : none,
   ])
 
+  if (incomplete) return new Map()
   return foldOwnerLastActions(rosters, {
-    byActor: [...saves, ...claims],
+    byActor: [...saves, ...claims, ...trades],
     byRedraftActor: redraftSaves,
-    owned: trades,
     ownedRedraft: [...redraftClaims, ...redraftTrades],
   })
 }

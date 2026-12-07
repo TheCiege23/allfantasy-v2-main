@@ -49,6 +49,8 @@ type CollusionEvidenceLike = {
    * confidence, because a code-computed check is not a guess.
    */
   reviewModel?: string
+  formatContext?: string[]
+  events?: Array<{ id: string; playerId: string; player: string | null; at: string }>
 }
 
 type TankingEvidenceLike = {
@@ -432,6 +434,8 @@ function IntegrityFlagCard({
   const managerReplyText = typeof reply?.text === 'string' && reply.text.trim() ? reply.text.trim() : null
   const managerReplyAt = typeof reply?.submittedAt === 'string' ? ageLabel(reply.submittedAt)?.replace('flagged', 'sent') ?? null : null
   const fromReview = isCollusion && typeof (ev as CollusionEvidenceLike).reviewModel === 'string'
+  const transactionPattern = isCollusion && (ev as CollusionEvidenceLike).reviewModel === 'transaction-pattern'
+  const patternEvents = transactionPattern ? (ev as CollusionEvidenceLike).events : null
   // A rules-raised tanking flag has no confidence; showing its stored 0 (or an imported flag's 1) would read as a score.
   const fromLineupRules = !isCollusion && (ev as TankingEvidenceLike).detector === 'rules'
   const confidencePct = !fromReview && !fromLineupRules && Number.isFinite(flag.aiConfidence) ? Math.round(flag.aiConfidence * 100) : null
@@ -443,7 +447,7 @@ function IntegrityFlagCard({
    * the review priority of the individual trades, and on its own it is not
    * something to accuse anyone over.
    */
-  const actionable = flag.status === 'open' && hasDecidableEvidence
+  const actionable = flag.status === 'open' && (hasDecidableEvidence || transactionPattern)
 
   const messageLabel = (() => {
     /*
@@ -503,7 +507,7 @@ function IntegrityFlagCard({
         <div className="af-cm-flagcard-meta af-num">
           {[
             fromReview
-              ? 'Found by the trade review'
+              ? transactionPattern ? 'Found by the transaction scan' : 'Found by the trade review'
               : fromLineupRules
                 ? 'Found by the lineup check'
                 : confidencePct != null
@@ -548,6 +552,23 @@ function IntegrityFlagCard({
           </>
         )}
 
+        {Array.isArray(patternEvents) && patternEvents.length > 0 ? (
+          <details>
+            <summary>Recorded transactions</summary>
+            <ul className="af-cm-evidence">
+              {patternEvents.map((event, index) => event && typeof event.at === 'string' && typeof event.id === 'string' ? (
+                <li key={event.id + ':' + index}>
+                  <time dateTime={event.at}>{event.at.slice(0, 10)}</time> · {event.player || 'Player ' + event.playerId} · {event.id}
+                </li>
+              ) : null)}
+            </ul>
+          </details>
+        ) : null}
+        {transactionPattern && Array.isArray((ev as CollusionEvidenceLike).formatContext) && !!(ev as CollusionEvidenceLike).formatContext?.length && (
+          <details><summary>League-format evidence</summary><ul className="af-cm-evidence">
+            {(ev as CollusionEvidenceLike).formatContext!.filter((line) => typeof line === 'string').map((line, index) => <li key={index}>{line}</li>)}
+          </ul></details>
+        )}
         {context.length > 0 ? (
           <ul className="af-cm-evidence">
             {context.map((line, i) => (
@@ -613,7 +634,7 @@ function IntegrityFlagCard({
                 onClick={() => onEscalate(flag)}
                 disabled={busy}
               >
-                {isCollusion ? 'Open review' : 'Escalate'}
+                Escalate
               </button>
             ) : null}
             {onMessage ? (
@@ -627,10 +648,7 @@ function IntegrityFlagCard({
               </button>
             ) : null}
             {/*
-              Says where the actual power lives. Integrity flags are a review
-              surface; reversing a trade is a league-settings action, and a
-              commissioner who expects "Open review" to undo the trade will be
-              surprised at the worst possible moment.
+              Escalation records the review outcome. Trade reversals use league settings.
             */}
             {isCollusion ? (
               <span className="af-cm-actions-note">Reversing a trade happens in league settings, not here.</span>

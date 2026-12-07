@@ -5,6 +5,7 @@ import { getLeagueIdFromVirtualRoom, isLeagueVirtualRoom } from "@/lib/chat-core
 import { resolveLeagueAccess } from "@/lib/league-access"
 import { prisma } from "@/lib/prisma"
 import { readPrediction } from "@/lib/league-chat/predictionPolls"
+import { PARITY_POLL_SUBTYPE } from "@/lib/core-app/commissioner/parityWorkflow"
 
 /**
  * POST: record a poll vote for the given option.
@@ -62,10 +63,19 @@ export async function POST(
 
     const row = await (prisma as any).leagueChatMessage.findUnique({
       where: { id: messageId },
-      select: { id: true, leagueId: true, metadata: true },
+      select: { id: true, leagueId: true, metadata: true, messageSubtype: true },
     })
     if (!row || row.leagueId !== leagueId) {
       return NextResponse.json({ error: "Message not found in this league" }, { status: 404 })
+    }
+
+    if (row.messageSubtype === PARITY_POLL_SUBTYPE) {
+      const { voteBindingRulePoll } = await import('@/lib/core-app/commissioner/parityWorkflowService')
+      const status = await voteBindingRulePoll(leagueId, messageId, user.appUserId, optionId)
+      if (status !== 200) {
+        return NextResponse.json({ error: status === 403 ? 'Only eligible league managers can vote.' : 'This rule vote is closed or unavailable.' }, { status })
+      }
+      return NextResponse.json({ status: 'ok' })
     }
 
     const metadata = isRecord(row.metadata) ? row.metadata : {}

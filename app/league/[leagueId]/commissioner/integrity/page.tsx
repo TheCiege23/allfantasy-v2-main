@@ -43,6 +43,7 @@ type IntegrityPayload = {
   settings?: IntegritySettingsValue
   openFlags?: IntegrityFlagRow[]
   recentDismissed?: IntegrityFlagRow[]
+  recentEscalated?: IntegrityFlagRow[]
   stats?: {
     totalFlagsAllTime?: number
     openCollusion?: number
@@ -87,7 +88,7 @@ export default function CommissionerIntegrityPage() {
   const { hasAccess, loading: entLoading, upgradePath } = useEntitlement('commissioner_integrity_monitoring')
   const ok = hasAccess('commissioner_integrity_monitoring')
 
-  const [tab, setTab] = useState<'open' | 'dismissed' | 'trades'>('open')
+  const [tab, setTab] = useState<'open' | 'reviewed' | 'trades'>('open')
   const [payload, setPayload] = useState<IntegrityPayload | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -137,12 +138,12 @@ export default function CommissionerIntegrityPage() {
     const wanted = new URLSearchParams(window.location.search).get('flag')
     if (!wanted) return
     const inOpen = payload.openFlags?.some((f) => f.id === wanted)
-    const inDismissed = payload.recentDismissed?.some((f) => f.id === wanted)
-    if (!inOpen && !inDismissed) {
+    const inReviewed = [...(payload.recentDismissed ?? []), ...(payload.recentEscalated ?? [])].some((f) => f.id === wanted)
+    if (!inOpen && !inReviewed) {
       toast.message('That flag is no longer in this list. It may have been reviewed already.')
       return
     }
-    setTab(inOpen ? 'open' : 'dismissed')
+    setTab(inOpen ? 'open' : 'reviewed')
     setHighlightId(wanted)
     requestAnimationFrame(() => {
       document.getElementById(`integrity-flag-${wanted}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
@@ -213,8 +214,11 @@ export default function CommissionerIntegrityPage() {
   }
 
   const openFlags = useMemo(() => rankFlags(payload?.openFlags ?? []), [payload])
-  const dismissed = useMemo(() => rankFlags(payload?.recentDismissed ?? []), [payload])
-  const list = tab === 'open' ? openFlags : tab === 'dismissed' ? dismissed : []
+  const reviewed = useMemo(
+    () => rankFlags([...(payload?.recentDismissed ?? []), ...(payload?.recentEscalated ?? [])]),
+    [payload],
+  )
+  const list = tab === 'open' ? openFlags : tab === 'reviewed' ? reviewed : []
 
   const openCollusion = payload?.stats?.openCollusion ?? 0
   const openTanking = payload?.stats?.openTanking ?? 0
@@ -222,7 +226,7 @@ export default function CommissionerIntegrityPage() {
   if (entLoading) {
     return (
       <div className="af-core af-cm-shell">
-        <div className="af-cm">
+        <div className="af-cm-content">
           <p className="af-cm-sub">Loading…</p>
         </div>
       </div>
@@ -232,7 +236,7 @@ export default function CommissionerIntegrityPage() {
   if (!ok) {
     return (
       <div className="af-core af-cm-shell">
-        <div className="af-cm" style={{ maxWidth: 520 }}>
+        <div className="af-cm-content" style={{ maxWidth: 520 }}>
           <h1 className="af-cm-title">Integrity</h1>
           <p className="af-cm-sub" style={{ marginTop: 8 }}>
             Requires AF Commissioner — integrity monitoring entitlement.
@@ -247,7 +251,7 @@ export default function CommissionerIntegrityPage() {
 
   return (
     <div className="af-core af-cm-shell af-cm-integrity">
-      <div className="af-cm">
+      <div className="af-cm-content">
         <header className="af-cm-head">
           <div className="af-cm-head-titles">
             <h1 className="af-cm-title">Integrity</h1>
@@ -262,7 +266,7 @@ export default function CommissionerIntegrityPage() {
             */}
             {openCollusion + openTanking > 0 ? (
               <span className="af-cm-headchip af-num" data-tone="bad">
-                {openCollusion} open collusion &middot; {openTanking} open tanking
+                {openCollusion} open trade or transaction flags &middot; {openTanking} open tanking
               </span>
             ) : (
               <span className="af-cm-headchip af-num">
@@ -298,7 +302,7 @@ export default function CommissionerIntegrityPage() {
                 ◆
               </span>
               <span>
-                Signals come from native trade values and lineup data. Chat is never read. Waiver-drop detection is not available.
+                Signals use trade and lineup data. Transaction scans also look for repeat transfers and waiver handoffs where transaction history is available. Chat is never read.
               </span>
               <button
                 type="button"
@@ -349,10 +353,10 @@ export default function CommissionerIntegrityPage() {
               <button
                 type="button"
                 className="af-cm-seg-btn"
-                aria-pressed={tab === 'dismissed'}
-                onClick={() => setTab('dismissed')}
+                aria-pressed={tab === 'reviewed'}
+                onClick={() => setTab('reviewed')}
               >
-                Dismissed ({dismissed.length})
+                Reviewed ({reviewed.length})
               </button>
               <button
                 type="button"
@@ -372,7 +376,7 @@ export default function CommissionerIntegrityPage() {
               <p className="af-cm-empty">
                 {tab === 'open'
                   ? 'No open flags on file. Check detection coverage above before treating this as a clean scan.'
-                  : 'Nothing dismissed recently.'}
+                  : 'No recently reviewed flags.'}
               </p>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
