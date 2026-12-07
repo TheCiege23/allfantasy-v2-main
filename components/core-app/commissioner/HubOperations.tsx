@@ -195,12 +195,14 @@ function Connections({ data, endpoint, act, busy }: { data: Panels['connected'];
 
 function Parity({ data, busy, act }: { data: Panels['parity']; busy: boolean; act: (action: string, id: string) => void }) {
   const decision = data.decision
+  const closed = decision?.state === 'poll' && !!decision.pollClosesAt && Date.parse(decision.pollClosesAt) <= Date.now()
   const advice = data.recommendation
   const replay = data.scoringReplay
   const canOffer = (offer: { id: string; targetSeason: number } | null | undefined) => offer &&
     !['waiting', 'poll'].includes(decision?.state ?? '') && decision?.id !== offer.id
   return <>
     {decision && <p role="status">{decision.state === 'applied' && decision.label !== 'League median game' ? 'Scoring change applied.' : DECISIONS[decision.state]} {decision.pollClosesAt && decision.state === 'poll' ? 'Voting closes ' + new Date(decision.pollClosesAt).toLocaleString() + '.' : ''}</p>}
+    {decision && closed && data.canDecide && !decision.canRecover && <button type="button" className="af-btn" disabled={busy} onClick={() => act('finishParity', decision.id)}>Process closed vote</button>}
     {decision?.canRecover && <button type="button" className="af-btn" disabled={busy} onClick={() => act('recoverParity', decision.id)}>Take over this proposal</button>}
     {advice && canOffer(advice) ? <>
       <h4>Add the league median game for {advice.targetSeason}</h4>

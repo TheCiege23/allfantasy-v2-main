@@ -3,7 +3,7 @@ import { commissionerAccessResponse, canCommissionerAct } from '@/lib/league/com
 import { requireEntitlement } from '@/lib/subscription/requireEntitlement'
 import { readActivityCalendar } from '@/lib/core-app/commissioner/activityCalendarReads'
 import { completeConnectedTask, parseWorkbookLayout, readConnectedWorkspace, saveWorkbook } from '@/lib/core-app/commissioner/connectedWorkspace'
-import { decideParity, readParityPositionReplay, readParityWorkflow, recoverParityDecision } from '@/lib/core-app/commissioner/parityWorkflowService'
+import { decideParity, finishClosedParity, readParityPositionReplay, readParityWorkflow, recoverParityDecision } from '@/lib/core-app/commissioner/parityWorkflowService'
 import { hasPatternProvider, recordTransactionScan, scanTransactionPatterns, TRANSACTION_SCAN_ACTION } from '@/lib/integrity/scanTransactionPatterns'
 import { parseManagerFollowUpPolicy } from '@/lib/commissioner-hub/followUpPolicy'
 import { recordManagerContact, saveFollowUpPolicy } from '@/lib/core-app/commissioner/managerFollowUp'
@@ -82,7 +82,8 @@ export async function POST(req: Request, ctx: Ctx) {
   }
   if ((action === 'exileReturn' || action === 'prospectApprove' || action === 'prospectReject') && typeof body.targetLeague === 'string' && body.targetLeague.length <= 128) {
     const workspace = await readConnectedWorkspace(leagueId, userId)
-    if (action === 'exileReturn' && workspace?.specialty?.exile?.leagueId === body.targetLeague && workspace.specialty.exile.ready) {
+    const exile = workspace?.specialty?.exile
+    if (action === 'exileReturn' && exile?.ready && exile.leagueId === body.targetLeague) {
       return await settleConnectedExile(body.targetLeague, userId) ? NextResponse.json({ ok: true })
         : NextResponse.json({ error: 'The scheduled return is no longer ready.' }, { status: 409 })
     }
@@ -108,6 +109,10 @@ export async function POST(req: Request, ctx: Ctx) {
     if (layout === null) return NextResponse.json({ error: 'Enter a tab, first data row, and three or four distinct column letters.' }, { status: 400 })
     const result = await saveWorkbook(leagueId, userId, body.sheet, layout)
     return NextResponse.json(result, { status: result.ok ? 200 : 400 })
+  }
+  if (action === 'finishParity' && typeof body.id === 'string' && body.id.length <= 64) {
+    return await finishClosedParity(leagueId, userId, body.id) ? NextResponse.json({ ok: true })
+      : NextResponse.json({ error: 'This vote is still open or already processed.' }, { status: 409 })
   }
   if (action === 'recoverParity' && typeof body.id === 'string' && body.id.length <= 64) {
     return await recoverParityDecision(leagueId, userId, body.id) ? NextResponse.json({ ok: true })

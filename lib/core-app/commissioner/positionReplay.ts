@@ -109,7 +109,7 @@ export async function readPositionReplay(db: Prisma.TransactionClient, league: L
   const used = new Set([...sample.keys()].filter((id) => !invalidWeeks.has(Number(id.split(':', 1)[0]))))
   const types = [...new Set([...used].flatMap((id) => [...(totals.get(id)?.keys() ?? [])]))].sort()
   if (!types.length) return null
-  const names = new Map(rosters.map((row) => [row.id, row.teamName]))
+  const names = new Map(rosters.map((row) => [row.id, row.teamName || 'Team']))
   const mode = format === 'elimination' ? 'elimination' : format === 'head-to-head' ? 'matchup' : 'totals'
   return { season: season.season, weeks: weeks.length, mode, options: types.map((position) =>
     comparePositionScores(weeks, totals, position, names, mode, covered, sample)) }

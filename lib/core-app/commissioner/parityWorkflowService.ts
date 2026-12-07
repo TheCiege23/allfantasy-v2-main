@@ -21,6 +21,8 @@ const BEFORE_SEASON = new Set(['setup', 'pre_draft', 'post_draft', 'drafting'])
 const DAY = 86_400_000
 
 function supportsRule(league: RuleLeague) {
+  // These formats decide their season and advancement with their own standings rules.
+  if (/survivor|guillotine|zombie|pirate|tournament|devy|c2c|big.brother/i.test([league.leagueType, league.leagueVariant].join(' '))) return false
   return isNativePlatform(league.platform) && !league.guillotineMode && !league.survivorMode && !isBestBallLeagueRow(league) &&
     weeklyFormat(league) === 'head-to-head' && !/roto|categor|season.points/i.test(league.scoring ?? '')
 }
@@ -179,6 +181,15 @@ export async function recoverParityDecision(leagueId: string, userId: string, pr
   })
   if (recovered) await settleParity(leagueId, now)
   return recovered
+}
+
+/** The same settlement used by the scheduler, available if a closed vote is still waiting. */
+export async function finishClosedParity(leagueId: string, userId: string, proposalId: string, now = new Date()) {
+  if (!(await canSponsorRule(leagueId, userId))) return false
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true } })
+  const current = readParityDecision(league?.settings)
+  if (!current || current.id !== proposalId || current.state !== 'poll' || !current.poll || Date.parse(current.poll.closesAt) > now.getTime()) return false
+  return settleParity(leagueId, now)
 }
 
 async function settleParity(leagueId: string, now: Date) {
