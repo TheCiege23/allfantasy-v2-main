@@ -44,14 +44,20 @@ export function parseFantraxCategoryRulesSummary(html: string, info: Pick<Fantra
     ? { reseed: reseed === 'Yes', roundLengths: Array<number>(expected).fill(1) } : null
   const mode = field(html, 'Lineup changes are executed')
   const scoring = /<h[356]\b[^>]*>\s*(?:<b>\s*)?Scoring\s*(?:<\/b>)?\s*<\/h[356]>([\s\S]*?)<h[56]\b[^>]*>\s*Other Scoring Preferences\s*<\/h[56]>/i.exec(html)?.[1]
-  const seasonRequirements = scoring && /Team Minimum and Maximum Requirements\s+\(Season\)/i.test(plain(scoring))
+  const text = plain(scoring ?? '')
+  const countScope = /Team Minimum and Maximum Requirements per Scoring Period/i.test(text) ? 'matchup'
+    : /Team Minimum and Maximum Requirements\s+\(Season\)/i.test(text) ? 'season' : null
+  const seasonRequirements = scoring && countScope
     ? [...scoring.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map(([, value]) => plain(value!)) : []
   const rosterGameLimits = /<th[^>]*>\s*(?:Min|Max) GP\s*<\/th>/i.test(html)
   const goalieMinimum = seasonRequirements.find((row) => /^Games Played - Goalies \d+ None$/i.test(row))
   const constrained = seasonRequirements.filter((row) => /\s(?:\d+|None)\s+(?:\d+|None)$/i.test(row))
-  const minimum = goalieMinimum && constrained.length === 1 &&
-    /All averaged skater stats.{0,180}goalie stats.{0,180}are lost for the entire season/i.test(plain(scoring ?? ''))
-    ? { stat: 'g_start' as const, count: Number(/\d+/.exec(goalieMinimum)?.[0]), categories: ['nhl_gaa', 'nhl_sv_pct'] } : null
+  const verifiedPenalty = countScope === 'season'
+    ? /All averaged skater stats.{0,180}goalie stats.{0,180}are lost for the entire season/i.test(text)
+    : countScope === 'matchup' && /get a loss for each averaged skater stat.{0,180}goalie stat.{0,180}whose minimum has not been met, for the scoring period/i.test(text)
+  const minimum = goalieMinimum && constrained.length === 1 && verifiedPenalty
+    ? { stat: 'g_start' as const, count: Number(/\d+/.exec(goalieMinimum)?.[0]), categories: ['nhl_gaa', 'nhl_sv_pct'],
+      ...(countScope === 'matchup' ? { scope: 'matchup' as const } : {}) } : null
   const hasTeamLimits = scoring && /Team Minimum and Maximum Requirements/i.test(plain(scoring))
   const lineupLimitsKnown = Boolean(scoring && /Scoring Category/i.test(plain(scoring)) && !rosterGameLimits &&
     (!hasTeamLimits || (minimum && !/Prorate Min\/Max according to period length:\s*Yes/i.test(plain(scoring)))))

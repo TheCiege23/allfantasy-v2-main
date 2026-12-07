@@ -25,7 +25,7 @@ import { blendWeight } from '@/lib/af-projections/seasonBlend'
 import { prisma } from '@/lib/prisma'
 import { buildLeagueStatScorer, type LeagueStatScorer } from '@/lib/redraft/scoringEngine'
 import { resolveLeagueScoringRules } from '@/lib/redraft/leagueScoringRules'
-import { readImportedPointsWeights, scoreImportedPoints } from './importedPointsScoring'
+import { readImportedPointsWeights, scoreImportedPoints, type NhlTimeOnIceTier } from './importedPointsScoring'
 import { readImportedCategoryRules } from './importedCategoryRules'
 import { weeklyFormat } from '@/lib/core-app/weeklyCapabilities'
 import { getDailySportNormalizer } from '@/lib/scoring-runtime/dailySportStatNormalization'
@@ -41,7 +41,7 @@ import { bridgeRosterIdsToGameLogIds } from '@/lib/redraft/rosterGameLogIdBridge
 import { categoryList, categoryPerGameValues, groupedCategoryValues } from './sportCategoryValue'
 import { isPitchingCategory, isPitchingSlot, MLB_CLUBS, MLB_REGULAR_SEASON_GAMES, toTeamGameLines } from './mlbTeamGame'
 import { isGoalie, toNhlTeamGameLines } from './nhlTeamGame'
-import { loadNhlSkaterMinutes } from './nhlSkaterMinutes'
+import { loadObservedNhlTradeRates } from './nhlSkaterMinutes'
 import { blendSoccerSeasons, clubMatchCounts } from './soccerBoard'
 import { soccerSeasonLines, type SoccerGameRow } from '@/lib/af-projections/soccerSeasonLines'
 import { eplGoalKeyForRollingMatch, ownGoalsByPlayer, readEplGoalReceipt } from '@/lib/sports-data/soccerOwnGoalEvidence'
@@ -245,7 +245,7 @@ const OPEN_CATEGORY_PRESETS: Partial<Record<PointsGradedSport, readonly SportSco
 }
 
 type Valuation =
-  | { kind: 'points'; scorer: LeagueStatScorer }
+  | { kind: 'points'; scorer: LeagueStatScorer; importedNhl?: { weights: Record<string, number>; tier?: NhlTimeOnIceTier } }
   | { kind: 'categories'; categories: readonly CategoryDefinition[] }
 
 /**
@@ -276,7 +276,8 @@ function valuationFor(
       if (!rules.weights) return { refuse: rules.missing?.length
         ? `The host’s points scoring includes unsupported rules (${rules.missing.join(' · ')}).` : 'The host’s points scoring weights are missing.' }
       const weights = rules.weights
-      return { kind: 'points', scorer: (stats) => scoreImportedPoints(weights, stats) }
+      return { kind: 'points', scorer: (stats) => scoreImportedPoints(weights, stats),
+        ...(sport === 'NHL' ? { importedNhl: { weights, tier: rules.nhlTimeOnIceTier } } : {}) }
     }
   } else if (format && format !== 'points') {
     if (!(OPEN_CATEGORY_PRESETS[sport] ?? []).includes(format)) {
@@ -287,6 +288,67 @@ function valuationFor(
   }
   const scorer = buildLeagueStatScorer({ sport, settings: league?.settings ?? null, verifiedSoccerOwnGoals })
   return scorer ? { kind: 'points', scorer } : { refuse: `No ${sport} scoring is configured, so this deal cannot be graded.` }
+}
+
+async function withObservedNhlStats(lines: BoardLine[], valuation: Valuation, season: number, now: Date,
+  hostImported: boolean): Promise<{ lines: BoardLine[] } | { reason: string }> {
+  const categories = valuation.kind === 'categories' ? new Set(valuation.categories.map(({ id }) => id)) : new Set<string>()
+  const imported = valuation.kind === 'points' ? valuation.importedNhl : undefined
+  const skaterClock = ['nhl_skater_toi_per_game', 'skater_toi', 'skater_gp'].some((key) => categories.has(key))
+  const tier = imported?.tier
+  const winningGoals = Boolean(imported?.weights.gwg)
+  const defensePoints = Boolean(imported?.weights.defense_points)
+  const goalieScoring = ['goalie_goals', 'goalie_assists', 'goalie_penalty_minutes'].some((key) => imported?.weights[key])
+  const goalieClock = hostImported && (categories.has('nhl_gaa') || categories.has('g_toi'))
+  if (!(skaterClock || tier || winningGoals || defensePoints || goalieScoring || goalieClock)) return { lines }
+
+  const observed = skaterClock || tier || winningGoals || goalieScoring || goalieClock
+    ? await loadObservedNhlTradeRates(season, now, tier).catch(() => null) : null
+  const enriched = lines.flatMap((line) => {
+    const rates = observed?.get(line.id)
+    const stats = { ...line.stats }
+    if (isGoalie(line.position)) {
+      if (goalieScoring) {
+        if (rates?.goalieGoals == null || rates.goalieAssists == null || rates.goaliePenaltyMinutes == null) return []
+        stats.goalie_goals = rates.goalieGoals
+        stats.goalie_assists = rates.goalieAssists
+        stats.goalie_penalty_minutes = rates.goaliePenaltyMinutes
+      }
+      if (goalieClock) {
+        if (rates?.goalieMinutes == null || rates.goalieSaves == null || rates.goalieShots == null || rates.goalieGoalsAgainst == null) return []
+        stats.g_toi = rates.goalieMinutes
+        stats.g_sv = rates.goalieSaves
+        stats.g_sa = rates.goalieShots
+        stats.g_ga = rates.goalieGoalsAgainst
+      }
+    } else {
+      if (skaterClock) {
+        if (rates?.minutes == null) return []
+        stats.skater_toi = rates.minutes
+        stats.skater_gp = 1
+      }
+      if (tier) {
+        if (rates?.intervals == null) return []
+        stats.skater_toi_intervals = rates.intervals
+      }
+      if (winningGoals) {
+        if (rates?.gameWinningGoals == null) return []
+        stats.gwg = rates.gameWinningGoals
+      }
+      if (defensePoints && line.position === 'D') {
+        if (!Number.isFinite(stats.pts)) return []
+        stats.defense_points = stats.pts
+      }
+    }
+    return [{ ...line, stats }]
+  })
+  if ((skaterClock || tier || winningGoals) && !enriched.some(({ position }) => !isGoalie(position))) {
+    return { reason: 'NHL player projections need verified skater game reports for the league’s scoring rules.' }
+  }
+  if ((goalieScoring || goalieClock) && !enriched.some(({ position }) => isGoalie(position))) {
+    return { reason: 'NHL player projections need verified goalie game reports for the league’s scoring rules.' }
+  }
+  return { lines: enriched }
 }
 
 export async function loadSportPointsBase(args: {
@@ -343,18 +405,10 @@ export async function loadSportPointsBase(args: {
   const sourcedValuation = verifiedSoccerOwnGoals ? valuationFor(sport, league, args.format, true) : valuation
   if ('refuse' in sourcedValuation) return { ok: false, reason: sourcedValuation.refuse }
   let tradeLines = lines
-  if (sport === 'NHL' && sourcedValuation.kind === 'categories' &&
-    sourcedValuation.categories.some(({ id }) => id === 'nhl_skater_toi_per_game' || id === 'skater_toi' || id === 'skater_gp')) {
-    const minutes = await loadNhlSkaterMinutes(season, now).catch(() => new Map<string, number>())
-    tradeLines = lines.flatMap((line) => {
-      if (isGoalie(line.position)) return [line]
-      const clock = minutes.get(line.id)
-      return clock ? [{ ...line, stats: { ...line.stats, skater_toi: clock, skater_gp: 1 } }] : []
-    })
-    if (!tradeLines.some((line) => !isGoalie(line.position))) {
-      return { ok: false, reason: 'Verified NHL skater time-on-ice projections are missing for the league’s categories.',
-        valuationGap: 'missing_projections' }
-    }
+  if (sport === 'NHL') {
+    const supported = await withObservedNhlStats(lines, sourcedValuation, season, now, Boolean(league && !isNativePlatform(league.platform)))
+    if ('reason' in supported) return { ok: false, ...supported, valuationGap: 'missing_projections' }
+    tradeLines = supported.lines
   }
   const finished = await finishBoard({ sport, league, valuation: sourcedValuation, season, games, lines: tradeLines, verifiedSoccerOwnGoals, publishedSoccerPoints: Boolean(published), rosterProvider: provider, rosterRows, campusOnly: Boolean(campus), projectionOnly, includeScheduleEvidence: args.includeScheduleEvidence })
   if (projectionOnly) return finished

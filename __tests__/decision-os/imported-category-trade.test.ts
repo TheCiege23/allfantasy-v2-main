@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { importedCategoryComponents, importedEspnCategoryTie, readImportedCategoryRules } from '@/lib/decision-os/trade/importedCategoryRules'
+import { importedCategoryComponents, importedCategoryMinimum, importedEspnCategoryTie, readImportedCategoryRules } from '@/lib/decision-os/trade/importedCategoryRules'
 import { loadImportedCategoryHistory } from '@/lib/decision-os/trade/importedCategoryHistory'
 import { expandImportedTradeSlots, readImportedPlayoffRules } from '@/lib/decision-os/trade/importedPlayoffRules'
 import { isNonStarterSlot } from '@/lib/redraft/lineupValidation'
@@ -54,7 +54,8 @@ describe('imported league category trade evidence', () => {
     const nhl = { ...league, sport: 'NHL', settings: { espn_settings: { scoringSettings: {
       scoringItems: [{ statId: 22, points: 5 }, { statId: 33, points: 1.4 }],
     } } } }
-    expect(readImportedPointsWeights(nhl)).toEqual({ missing: ['Game-winning goals', 'Defensemen points'] })
+    expect(readImportedPointsWeights(nhl)).toEqual({ weights: { gwg: 5, defense_points: 1.4 } })
+    expect(scoreImportedPoints(readImportedPointsWeights(nhl).weights!, { gwg: 0.2, defense_points: 0.5 })).toBe(1.7)
   })
 
   it('projects points in the host period with the saved lock and goalie minimum', async () => {
@@ -85,10 +86,11 @@ describe('imported league category trade evidence', () => {
       pointsFor: 0, pointsAgainst: 0, win: 0,
     })))
     db.weekly.mockResolvedValue({ rows: schedule, periodsByLeague: new Map([['yahoo:host', { week: 4, season: 2026 }]]) })
-    const project = vi.fn(async () => ({ deltas: new Map([['a', { points_scored: 10 }], ['b', { points_scored: -10 }]]) }))
+    const project = vi.fn(async () => ({ deltas: new Map([['a', { points_scored: 10 }], ['b', { points_scored: -10 }]]), coverageLimited: true }))
     const result = await loadImportedTradeForecast({ league: yahoo, userId: 'u', teams, project })
     expect(project).toHaveBeenCalledWith(4, expect.objectContaining({ recordMode: 'each' }))
     expect(result.odds?.get('a')).toMatchObject({ currentPlayoffPct: 100, offerPlayoffPct: 100, currentTitlePct: null })
+    expect(result.gaps.join(' ')).toContain('Unprojected players are excluded')
     const single = { ...yahoo, settings: { yahoo_settings: { ...yahoo.settings.yahoo_settings, scoring_type: 'headone' } } }
     expect(await loadImportedCategoryHistory(single, [1, 2, 3].map(game), [team('a', 2, 1), team('b', 1, 2)]))
       .toMatchObject({ scoring: { recordMode: 'most' } })
@@ -338,6 +340,52 @@ describe('imported league category trade evidence', () => {
     const roster = resolveRedraftRosterConfig('NHL', { starter_slots: { C: 2, G: 2, BN: 4, 'IR+': 2, 'IL+': 1, NA: 1 } })
     expect([...roster.starterCapacities]).toEqual([['C', 2], ['G', 2]])
     expect(roster.irSlots).toBe(4)
+  })
+
+  it('reads a cumulative Fantrax skater clock interval and separate official goalie stats', () => {
+    const clock = { ranges: [{ range: { start: 0, end: 60 }, points: 2, interval: 23 }],
+      rangeType: 'PER_GAME', position: { code: 'DEFAULT' }, cumulative: true, points: 0,
+      scoringCategory: { code: 'INDIVIDUAL_TIME_ON_ICE_SKATERS_PER_GAME', name: 'Time On Ice Per Game' } }
+    const goalie = (code: string, points: number) => ({
+      scoringCategory: { code }, position: { code: 'DEFAULT' }, points,
+    })
+    const configs = [{ group: { code: 'HOCKEY_SKATING' }, configs: [clock] },
+      { group: { code: 'HOCKEY_GOALIE' }, configs: [
+        goalie('INDIVIDUAL_GOALS', 10), goalie('INDIVIDUAL_ASSISTS', 4), goalie('INDIVIDUAL_PENALTY_MINUTES', -1),
+      ] }]
+    const league = { ...yahoo, sport: 'NHL', platform: 'fantrax', settings: { fantrax_settings: { scoringSystem: {
+      type: 'HEAD_TO_HEAD_POINTS_BASED', scoringCategorySettings: configs,
+    } } } }
+    const scoring = readImportedPointsWeights(league)
+    expect(scoring.nhlTimeOnIceTier).toEqual({ end: 60, interval: 23, points: 2 })
+    expect(scoring.weights).toEqual({ skater_toi_intervals: 2, goalie_goals: 10, goalie_assists: 4, goalie_penalty_minutes: -1 })
+    clock.cumulative = false
+    expect(readImportedPointsWeights(league)).toEqual({ missing: ['Time On Ice Per Game uses scoring tiers'] })
+  })
+
+  it('reads Fantrax’s observed goalie appearance penalty and recovers unambiguous ratio components', () => {
+    const settings = '<li><span>Lineup changes are executed:</span>Daily</li><h5>Scoring</h5>' +
+      '<p>Team Minimum and Maximum Requirements per Scoring Period</p><table><tr><th>Scoring Category</th></tr>' +
+      '<tr><td>Games Played - Goalies</td><td>3</td><td>None</td></tr></table>' +
+      '<p>The team will get a loss for each averaged skater stat (PPG, FO%, etc.) or goalie stat (e.g. GAA, SV%, etc.), depending on the scoring category whose minimum has not been met, for the scoring period.</p>' +
+      '<p>Prorate Min/Max according to period length: No</p><h5>Other Scoring Preferences</h5>'
+    const summary = parseFantraxCategoryRulesSummary(settings, {})
+    expect(summary).toMatchObject({ lineupLimitsKnown: true, minimum: { scope: 'matchup', count: 3 } })
+    const league = { ...yahoo, sport: 'NHL', platform: 'fantrax', settings: { fantrax_settings: {
+      categoryRulesSummary: summary,
+      scoringSystem: { type: 'HEAD_TO_HEAD_ROTI_MULTI_WIN', scoringCategorySettings: [{ configs: [
+        { scoringCategory: { id: 'sv', name: 'Saves' } },
+        { scoringCategory: { id: 'svp', name: 'Save Percentage' } },
+        { scoringCategory: { id: 'gaa', name: 'Goals Against Average' } },
+      ] }] },
+    } } }
+    const rules = readImportedCategoryRules(league).value!
+    expect(importedCategoryMinimum(league, rules)).toEqual({ stat: 'g_start', scope: 'matchup', count: 3,
+      categories: ['nhl_sv_pct', 'nhl_gaa'] })
+    const recovered = importedCategoryComponents({ sv: 92, svp: 0.92, gaa: 2 }, rules, 'fantrax')
+    expect(recovered).toEqual({ missing: [], totals: { g_sv: 92, g_sa: 100, g_ga: 8, g_toi: 240 } })
+    expect(importedCategoryComponents({ sv: 0, svp: 0, gaa: 0 }, rules, 'fantrax').missing)
+      .toEqual(['SV%', 'GAA'])
   })
 
   it('uses host lineup eligibility for imported multi-position players', () => {

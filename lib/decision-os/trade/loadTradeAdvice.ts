@@ -479,14 +479,17 @@ export async function loadTradeAdvice(input: {
             return { gap: `The ${provider} scoring weights are missing or unsupported for projections.` }
           }
           if (scoring || ['MLB', 'NHL', 'NBA'].includes(sport)) {
-            const groups = [teamLineups.get(mine.id), theirs && teamLineups.get(theirs.id)]
+            const full = [teamLineups.get(mine.id), theirs && teamLineups.get(theirs.id)]
+            const groups = sport === 'NHL' && theirs && (!full[0] || !full[1])
+              ? [full[0] ?? projectedLineups.get(mine.id), full[1] ?? projectedLineups.get(theirs.id)] : full
             if (lineupProjectionSeason !== league.season || !groups[0] || !groups[1]) {
               return { gap: `Trade-adjusted odds need complete player projections and eligible ${provider} lineups for both teams.` }
             }
             const sides = [{ ...groups[0], redraftRosterId: myTeam.externalId }, { ...groups[1], redraftRosterId: otherTeam.externalId }]
             const { projectImportedCategoryPeriod, projectImportedPointsPeriod } = await import('./importedCategoryProjection')
             const project = scoring ? projectImportedCategoryPeriod : projectImportedPointsPeriod
-            return project({ league, sides, slots, eligibility }, week)
+            const projected = await project({ league, sides, slots, eligibility }, week)
+            return 'deltas' in projected && groups !== full ? { ...projected, coverageLimited: true } : projected
           }
           if (sport !== 'NFL' || !importedTradeProjectionPeriod(league, week)) {
             return { gap: `A supported ${provider} scoring period and lineup rules are needed to align the offer with upcoming games.` }

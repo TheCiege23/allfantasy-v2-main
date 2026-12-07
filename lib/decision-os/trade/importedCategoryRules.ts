@@ -167,12 +167,15 @@ export function importedFantraxRegularTies(league: League, rules: ImportedCatego
 
 function fantraxShotAttempts(made: number | undefined, rate: number | null) {
   if (made == null || !Number.isSafeInteger(made) || made <= 0 || rate == null || rate <= 0 || rate > 1) return null
-  // The raw matchup percentage is rounded to six places. Recover a denominator only
-  // when one integer can yield the observed rate within the provider's precision.
+  return fantraxIntegerDenominator(made, rate, made)
+}
+
+// A displayed rate only identifies a denominator when exactly one integer fits the provider’s precision.
+function fantraxIntegerDenominator(numerator: number, rate: number, minimum: number) {
   const precision = 0.000001
   if (rate <= precision) return null
-  const least = Math.max(made, Math.ceil(made / (rate + precision)))
-  const most = Math.floor(made / (rate - precision))
+  const least = Math.max(minimum, Math.ceil(numerator / (rate + precision)))
+  const most = Math.floor(numerator / (rate - precision))
   return least === most && Number.isSafeInteger(least) ? least : null
 }
 
@@ -191,6 +194,21 @@ export function importedCategoryComponents(raw: Record<string, unknown>, rules: 
       Number.isFinite(result[computation.denominatorStatKey])) continue
     const attempts = fantraxShotAttempts(result[computation.numeratorStatKey], importedCategoryStat(raw, stat))
     if (attempts !== null) result[computation.denominatorStatKey] = attempts
+  }
+  if (provider === 'fantrax' && rules.sport === 'NHL') {
+    const saveRate = rules.stats.find(({ definition }) => definition.id === 'nhl_sv_pct')
+    const gaa = rules.stats.find(({ definition }) => definition.id === 'nhl_gaa')
+    const shots = saveRate ? fantraxShotAttempts(result.g_sv, importedCategoryStat(raw, saveRate)) : null
+    if (shots != null && (result.g_sa == null || result.g_sa === shots) &&
+      (result.g_ga == null || result.g_ga === shots - result.g_sv)) {
+      result.g_sa ??= shots
+      result.g_ga ??= shots - result.g_sv
+    }
+    const gaaRate = gaa ? importedCategoryStat(raw, gaa) : null
+    if (gaaRate != null && Number.isSafeInteger(result.g_ga) && result.g_ga > 0 && result.g_toi == null) {
+      const seconds = fantraxIntegerDenominator(3600 * result.g_ga, gaaRate, 1)
+      if (seconds != null) result.g_toi = seconds / 60
+    }
   }
   for (const { sourceId, numerator, denominator } of rules.composites) {
     const made = number(raw[sourceId + '.made'])
@@ -290,6 +308,22 @@ export function importedYahooCategoryMinimum(league: League, rules: ImportedCate
   const minimum = typeof value === 'string' && value.trim() ? Number(value) : value
   if (typeof minimum !== 'number' || !Number.isFinite(minimum) || minimum < 0) return null
   return minimum > 0 ? { stat: mlb ? 'outs' : 'g_start', count: minimum * (mlb ? 3 : 1), categories } : undefined
+}
+
+export function importedCategoryMinimum(league: League, rules: ImportedCategoryRules) {
+  if (league.platform === 'yahoo') return importedYahooCategoryMinimum(league, rules)
+  if (league.platform === 'espn') return importedEspnCategoryMinimum(league, rules)
+  if (league.platform !== 'fantrax' || league.sport !== 'NHL' || rules.mode === 'roto') return undefined
+  const host = categoryRecord(categoryRecord(categoryRecord(league.settings).fantrax_settings).categoryRulesSummary)
+  const minimum = categoryRecord(host.minimum)
+  if (host.lineupLimitsKnown !== true) return null
+  if (!host.minimum) return undefined
+  const count = number(minimum.count)
+  const required = minimum.categories
+  if (minimum.scope !== 'matchup' || minimum.stat !== 'g_start' || count == null ||
+    !Number.isSafeInteger(count) || count < 1 || !Array.isArray(required)) return null
+  const categories = rules.categories.map(({ id }) => id).filter((id) => required.includes(id))
+  return categories.length ? { stat: 'g_start', count, categories, scope: 'matchup' as const } : undefined
 }
 
 export function importedCategoryDisplayTotals(raw: Record<string, unknown>, rules: ImportedCategoryRules): TeamStatTotals | null {

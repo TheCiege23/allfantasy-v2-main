@@ -5,7 +5,7 @@ import { yahooRosterId } from '@/lib/import-os/collector/importedCategorySnapsho
 import { accumulateTeamTotals, categoryStat, type TeamStatTotals } from '@/lib/category-scoring'
 import { applyGamesLimits, parseGamesLimits, type GamesLimits, type LimitLedgerEntry } from '@/lib/redraft/gamesLimits'
 import { MLB_PITCHING_STAT_KEYS } from '@/lib/scoring-runtime/mlbStatNormalization'
-import { categoryComponentKeys, categoryRecord, importedCategoryComponents, importedEspnCategoryMinimum, importedYahooCategoryMinimum, readImportedCategoryRules } from './importedCategoryRules'
+import { categoryComponentKeys, categoryRecord, importedCategoryComponents, importedCategoryMinimum, readImportedCategoryRules } from './importedCategoryRules'
 import { providerTradeNames, yahooImportSettings } from './importedPlayoffRules'
 import { readDailyTradeProjections, tradeEasternDay } from './dailyTradeSchedule'
 import { valueRotoTrade, type RotoSeasonMinimum } from './rotisserieTradeValue'
@@ -88,7 +88,9 @@ function hostCategoryLineupPolicy(league: League, slots: string[], roto: boolean
   }
   if (league.platform === 'fantrax' && mode == null) {
     const source = categoryRecord(categoryRecord(settings.fantrax_settings).categoryRulesSummary)
-    if (source.lineupLimitsKnown === true && (!source.minimum || (roto && league.sport === 'NHL'))) {
+    const minimum = categoryRecord(source.minimum)
+    if (source.lineupLimitsKnown === true && (!source.minimum || (league.sport === 'NHL' &&
+      (roto ? minimum.scope !== 'matchup' : minimum.scope === 'matchup')))) {
       mode = source.lineupMode
       rawLimits = {}
     }
@@ -284,7 +286,7 @@ export async function projectImportedCategoryPeriod(args: Omit<Projection, 'cate
   }
   const rules = readImportedCategoryRules(league).value
   if (!rules) return { gap: `Trade-adjusted odds need the ${name} category list.` }
-  const minimum = league.platform === 'espn' ? importedEspnCategoryMinimum(league, rules) : importedYahooCategoryMinimum(league, rules)
+  const minimum = importedCategoryMinimum(league, rules)
   if (minimum === null) return { gap: `Trade-adjusted odds need ${name}’s category qualification rules.` }
   const espn = categoryRecord(categoryRecord(categoryRecord(league.settings).espn_settings).scoringSettings)
   const tieUsesAtBats = league.platform === 'espn' && league.sport === 'MLB' && rules.mode === 'most' &&
