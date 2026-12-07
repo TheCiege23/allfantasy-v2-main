@@ -184,7 +184,7 @@ export function LandingV4({
     <div className="af-core af-lp" lang={c.htmlLang}>
       {/* ── Nav ─────────────────────────────────────────────────────── */}
       <nav className="af-lp-nav" aria-label="Main">
-        <Link href="/" className="af-lp-brand">
+        <Link href="/" className="af-lp-brand" data-testid="landing-brand">
           <Shield />
           <span className="af-lp-wordmark">AllFantasy</span>
         </Link>
@@ -350,14 +350,47 @@ export function LandingV4({
             <figcaption>{c.commish.quoteBy}</figcaption>
           </span>
         </figure>
-        <ul className="af-lp-commish-grid">
-          {c.commish.items.map((item) => (
-            <li key={item.title} className="af-lp-commish-card">
-              <h3 className="af-lp-commish-card-title">{item.title}</h3>
-              <p className="af-lp-commish-card-body">{item.body}</p>
-            </li>
-          ))}
-        </ul>
+        <div className="af-lp-command" role="group" aria-labelledby="af-lp-command-title">
+          <div className="af-lp-command-bar">
+            <h3 id="af-lp-command-title">{c.commish.preview.title}</h3>
+            <span>{c.hero.exampleLabel}</span>
+          </div>
+          <div className="af-lp-command-panels">
+            <div className="af-lp-command-panel af-lp-command-health">
+              <h4>{c.commish.preview.health}</h4>
+              <div className="af-lp-command-meter">
+                <svg viewBox="0 0 160 92" aria-hidden="true" focusable="false">
+                  <path d="M 16 80 A 64 64 0 0 1 144 80" pathLength={100} />
+                  <path d="M 16 80 A 64 64 0 0 1 144 80" pathLength={100} strokeDasharray="94 100" />
+                </svg>
+                <strong>94%</strong>
+              </div>
+              <p>{c.commish.preview.leagues}</p>
+            </div>
+            <div className="af-lp-command-panel">
+              <h4>{c.commish.preview.actions}</h4>
+              <ul className="af-lp-command-actions">
+                {c.commish.items.map((item) => (
+                  <li key={item.title}>
+                    <h5>{item.title}</h5>
+                    <p>{item.body}</p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="af-lp-command-panel af-lp-command-chimmy">
+              <h4>Chimmy Intelligence</h4>
+              <div className="af-lp-command-message">
+                {/* eslint-disable-next-line @next/next/no-img-element -- local mascot art at a fixed size */}
+                <img src="/images/chimmy-avatar.png" alt="" width={36} height={36} loading="lazy" />
+                <p>{c.commish.preview.message}</p>
+              </div>
+              <Link href="/demo" className="af-lp-command-demo">
+                {c.commish.preview.demo} <span aria-hidden="true">→</span>
+              </Link>
+            </div>
+          </div>
+        </div>
         <div className="af-lp-commish-ctas">
           <Link href="/commissioners" className="af-lp-commish-btn" data-testid="landing-commish-primary">
             {c.commish.ctaPrimary}
