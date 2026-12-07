@@ -1,5 +1,6 @@
 import { buildNameIndex, normalizeMatchName, resolveVerifiedMatch } from '@/lib/player-match/verifiedNameMatch'
 import { normalizeTeamAbbrev } from '@/lib/team-abbrev'
+import { proTeamKey } from '@/lib/draft-room/proTeamKey'
 
 /**
  * Bind `SportsInjury` rows to the players a caller asked about — by name, VERIFIED by team and
@@ -20,8 +21,8 @@ import { normalizeTeamAbbrev } from '@/lib/team-abbrev'
  *
  * ⚠ NFL TEAMS ARE FOLDED TO CODES ON BOTH SIDES. Injury feeds write "Minnesota Vikings"; rosters say
  * "MIN". `resolveVerifiedMatch` compares teams verbatim, so without the fold team narrowing never
- * fires and every shared name is refused even when the caller knew the team. Other sports pass
- * through upper-cased, which is what the matcher does to them anyway.
+ * fires and every shared name is refused even when the caller knew the team. NBA codes and team
+ * names also share a key so that an injury on the report can match any catalog provider.
  *
  * ⚠ A ROW WITH NO TEAM joins its name's only team-bearing candidate when there is exactly one, and is
  * its own candidate otherwise — so it can never tip a genuine collision either way.
@@ -63,7 +64,10 @@ export interface InjuryRowMatch<R> {
 export function foldInjuryTeam(team: string | null | undefined, sport: string | null | undefined): string | null {
   const raw = String(team ?? '').trim()
   if (!raw) return null
-  return String(sport ?? '').toUpperCase() === 'NFL' ? normalizeTeamAbbrev(raw) : raw.toUpperCase()
+  const league = String(sport ?? '').trim().toUpperCase()
+  if (league === 'NFL') return normalizeTeamAbbrev(raw)
+  if (league === 'NBA') return proTeamKey(league, raw) ?? raw.toUpperCase()
+  return raw.toUpperCase()
 }
 
 export type InjuryRowLookupResult<R> = { rows: R[] } | { ambiguous: true } | null

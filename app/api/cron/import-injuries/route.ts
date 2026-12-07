@@ -29,6 +29,7 @@ import { requireCronAuth } from "@/app/api/cron/_auth"
 import { createRunBudget, rotateForFairness } from "@/lib/cron/runBudget"
 import { syncRollingInsightsInjuriesToDb } from "@/lib/injuries/rollingInsightsInjuries"
 import { espnHasInjuryFeed, syncEspnInjuriesToDb } from "@/lib/injuries/espnInjuries"
+import { syncNbaOfficialInjuriesToDb } from "@/lib/injuries/nbaInjuryReportIngest"
 import { riSupports } from "@/lib/sports-data/rollingInsightsSupport"
 import { getApiSportsKey, syncAPISportsInjuriesToDb } from "@/lib/api-sports"
 import { recordInjurySyncDeferred, recordInjurySyncRun } from "@/lib/injuries/injurySyncState"
@@ -205,10 +206,12 @@ async function runOneSport(url: URL, sport: Sport, apiSportsOn: boolean) {
 
   const sources = sourcesFor(sport, apiSportsOn, isGameWindowRun(url))
   const apiSportsVendorSport = apiSportsInjurySport(sport)
+  const hasOfficialNba = sport === "NBA"
 
   try {
     /*
-     * Up to three feeds, each run only where the provider actually documents the sport.
+     * Each feed runs only for its documented sport. The official NBA report confirms
+     * game-day designations when another feed retains the date of the original injury.
      *
      * Rolling Insights covers NFL, NBA, MLB and NHL (support_matrix.injuries) and nothing else —
      * `injuries/NCAAF` answers 304-empty, which is why college once sat at ONE injury row. ESPN
@@ -223,7 +226,7 @@ async function runOneSport(url: URL, sport: Sport, apiSportsOn: boolean) {
      * The upsert key includes the source, so the feeds coexist and injuryReadPort picks the
      * freshest row per player rather than one overwriting the other.
      */
-    const [result, espn, apiSports] = await Promise.all([
+    const [result, espn, apiSports, officialNba] = await Promise.all([
       sources.rollingInsights
         ? syncRollingInsightsInjuriesToDb({ sport })
         : Promise.resolve({
@@ -256,6 +259,9 @@ async function runOneSport(url: URL, sport: Sport, apiSportsOn: boolean) {
             .then((written) => ({ written, errors: [] as string[] }))
             .catch((e) => ({ written: 0, errors: [e instanceof Error ? e.message : String(e)] }))
         : Promise.resolve({ written: 0, errors: [] as string[] }),
+      hasOfficialNba
+        ? syncNbaOfficialInjuriesToDb()
+        : Promise.resolve({ fetched: 0, written: 0, unchanged: false, errors: [] as string[] }),
     ])
 
     /**
@@ -295,10 +301,10 @@ async function runOneSport(url: URL, sport: Sport, apiSportsOn: boolean) {
      * from every configured provider is allowed through, and it is reported explicitly rather than
      * blending into a green.
      */
-    const providerErrored =
-      result.errors.length > 0 || espn.errors.length > 0 || apiSports.errors.length > 0
-    const cleanEmpty =
-      !providerErrored && result.fetched === 0 && espn.fetched === 0 && !result.notModified
+    const errors = [...result.errors, ...espn.errors, ...apiSports.errors, ...officialNba.errors]
+    const providerErrored = errors.length > 0
+    const cleanEmpty = !providerErrored && result.fetched === 0 && espn.fetched === 0 &&
+      officialNba.fetched === 0 && !result.notModified
 
     /*
      * ⚠ API-SPORTS IS DELIBERATELY ABSENT FROM THIS EXPRESSION. Its zero is ambiguous (see the
@@ -307,7 +313,8 @@ async function runOneSport(url: URL, sport: Sport, apiSportsOn: boolean) {
      * stayed invisible. It adds rows and diagnostics; it never turns a run green.
      */
     const failed =
-      !noCoverage && !unchangedOnly && !cleanEmpty && result.written === 0 && espn.written === 0
+      !noCoverage && !unchangedOnly && !cleanEmpty && result.written === 0 && espn.written === 0 &&
+      officialNba.written === 0 && !officialNba.unchanged
 
     const providerLabel = noCoverage
       ? "none"
@@ -315,6 +322,7 @@ async function runOneSport(url: URL, sport: Sport, apiSportsOn: boolean) {
           sources.rollingInsights ? "rolling_insights" : null,
           sources.espn ? "espn" : null,
           sources.apiSports ? "api_sports" : null,
+          hasOfficialNba ? "nba_official" : null,
         ]
           .filter(Boolean)
           .join("+")
@@ -325,12 +333,14 @@ async function runOneSport(url: URL, sport: Sport, apiSportsOn: boolean) {
      * was unanswerable. `recordInjurySyncRun` fails soft, so awaiting it cannot
      * turn a good import into a 500.
      */
+    const written = result.written + espn.written + apiSports.written + officialNba.written
+    const fetched = result.fetched + espn.fetched + officialNba.fetched
     await recordInjurySyncRun({
       sport,
-      written: result.written + espn.written + apiSports.written,
-      fetched: result.fetched + espn.fetched,
+      written,
+      fetched,
       failed,
-      error: [...result.errors, ...espn.errors, ...apiSports.errors][0] ?? null,
+      error: errors[0] ?? null,
       completeForLineup: !failed && !noCoverage && !providerErrored && (result.unparseableStatus ?? 0) === 0,
       completeCoverageForLineup: !failed && !noCoverage && !providerErrored && !result.notModified &&
         espn.skippedNoPlayer === 0,
@@ -358,9 +368,10 @@ async function runOneSport(url: URL, sport: Sport, apiSportsOn: boolean) {
         providerReturnedEmpty: cleanEmpty || undefined,
         /** RI answered 304 through the retry: unchanged-or-empty, existing rows untouched. */
         rollingInsightsNotModified: result.notModified || undefined,
-        synced: result.written + espn.written + apiSports.written,
-        fetched: result.fetched + espn.fetched,
+        synced: written,
+        fetched,
         espn: { fetched: espn.fetched, written: espn.written, errors: espn.errors.slice(0, 3) },
+        officialNba: hasOfficialNba ? officialNba : undefined,
         /** Present only when the source actually ran, so an absent key or an off-hour tick reads
          *  as "did not run" rather than as a zero that looks like a failing provider. */
         apiSports: sources.apiSports
@@ -375,9 +386,7 @@ async function runOneSport(url: URL, sport: Sport, apiSportsOn: boolean) {
          */
         unparseableStatus: result.unparseableStatus,
         legacyApiSportsRowsExpired: result.legacyExpired,
-        errors: [...result.errors, ...espn.errors, ...apiSports.errors].length
-          ? [...result.errors, ...espn.errors, ...apiSports.errors].slice(0, 10)
-          : undefined,
+        errors: errors.length ? errors.slice(0, 10) : undefined,
         durationMs: Date.now() - startedAt,
         timestamp: new Date().toISOString(),
       },
