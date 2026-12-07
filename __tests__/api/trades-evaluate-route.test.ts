@@ -3,10 +3,14 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { getServerSession, evaluateStoredTrade } = vi.hoisted(() => ({ getServerSession: vi.fn(), evaluateStoredTrade: vi.fn() }))
+const { getServerSession, evaluateStoredTrade, assertLeagueMember, readSettlementTradeContext } = vi.hoisted(() => ({
+  getServerSession: vi.fn(), evaluateStoredTrade: vi.fn(), assertLeagueMember: vi.fn(), readSettlementTradeContext: vi.fn(),
+}))
 vi.mock('next-auth', () => ({ getServerSession }))
 vi.mock('@/lib/auth', () => ({ authOptions: {} }))
 vi.mock('@/lib/decision-os/trade/evaluateStoredTrade', () => ({ evaluateStoredTrade }))
+vi.mock('@/lib/league/league-access', () => ({ assertLeagueMember }))
+vi.mock('@/lib/decision-os/trade/settlementTradeContext', () => ({ readSettlementTradeContext }))
 
 import { POST } from '@/app/api/trades/evaluate/route'
 
@@ -19,6 +23,8 @@ beforeEach(() => {
   // A fresh user per test, so the in-memory rate limit never carries between tests.
   getServerSession.mockResolvedValue({ user: { id: `u-${++n}` } })
   evaluateStoredTrade.mockReset()
+  assertLeagueMember.mockReset()
+  readSettlementTradeContext.mockReset()
 })
 
 const BODY = { leagueId: 'L1', trade: { kind: 'af', tradeId: 'T1' } }
@@ -33,7 +39,7 @@ describe('POST /api/trades/evaluate', () => {
   it.each([
     [{}],
     [{ leagueId: 'L1' }],
-    [{ leagueId: 'L1', trade: { kind: 'provider', provider: 'yahoo', providerTradeId: 'x' } }], // Sleeper only
+    [{ leagueId: 'L1', trade: { kind: 'provider', provider: 'espn', providerTradeId: 'x' } }],
     [{ leagueId: 'L1', trade: { kind: 'af' } }],
   ])('400 on an invalid body %j', async (body) => {
     expect((await POST(req(body))).status).toBe(400)
@@ -46,6 +52,28 @@ describe('POST /api/trades/evaluate', () => {
     expect(res.status).toBe(200)
     expect(evaluateStoredTrade).toHaveBeenCalledWith(expect.objectContaining({ leagueId: 'L1', ref: { kind: 'af', tradeId: 'T1' }, userId: `u-${n}` }))
     expect(await res.json()).toMatchObject({ ok: true, perspectiveTeamId: 'r1' })
+  })
+
+  it('uses the signed-in viewer for a Yahoo pending offer reference', async () => {
+    evaluateStoredTrade.mockResolvedValue({ ok: true, receipt: {}, trade: {}, perspectiveTeamId: '1', viewerInTrade: true })
+    const ref = { kind: 'provider', provider: 'yahoo', providerTradeId: '461.l.1.tr.2' }
+    expect((await POST(req({ leagueId: 'L1', trade: ref }))).status).toBe(200)
+    expect(evaluateStoredTrade).toHaveBeenCalledWith(expect.objectContaining({ ref, userId: `u-${n}` }))
+  })
+
+  it('reads the immutable settlement without re-evaluating assets', async () => {
+    assertLeagueMember.mockResolvedValue({ ok: true })
+    readSettlementTradeContext.mockResolvedValue({ executedAt: '2026-12-01T00:00:00.000Z' })
+    const res = await POST(req({ ...BODY, mode: 'settlement' }))
+    expect(await res.json()).toMatchObject({ ok: true, settlement: { executedAt: '2026-12-01T00:00:00.000Z' } })
+    expect(readSettlementTradeContext).toHaveBeenCalledWith('L1', BODY.trade)
+    expect(evaluateStoredTrade).not.toHaveBeenCalled()
+  })
+
+  it('requires league membership before reading settlement', async () => {
+    assertLeagueMember.mockResolvedValue({ ok: false })
+    expect((await POST(req({ ...BODY, mode: 'settlement' }))).status).toBe(403)
+    expect(readSettlementTradeContext).not.toHaveBeenCalled()
   })
 
   it.each([

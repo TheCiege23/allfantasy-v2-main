@@ -25,6 +25,9 @@ import { blendWeight } from '@/lib/af-projections/seasonBlend'
 import { prisma } from '@/lib/prisma'
 import { buildLeagueStatScorer, type LeagueStatScorer } from '@/lib/redraft/scoringEngine'
 import { resolveLeagueScoringRules } from '@/lib/redraft/leagueScoringRules'
+import { readImportedPointsWeights, scoreImportedPoints } from './importedPointsScoring'
+import { readImportedCategoryRules } from './importedCategoryRules'
+import { weeklyFormat } from '@/lib/core-app/weeklyCapabilities'
 import { getDailySportNormalizer } from '@/lib/scoring-runtime/dailySportStatNormalization'
 import { resolveRedraftRosterConfig } from '@/lib/redraft/rosterConfigResolver'
 import { allowedPositionsForSlot } from '@/lib/redraft/lineupValidation'
@@ -260,8 +263,20 @@ function valuationFor(
     const categories = native ? native.categories : null
     if (categories?.length) return { kind: 'categories', categories }
     // A category league whose categories cannot be read must never fall back to a points grade.
+    if (!isNativePlatform(league.platform) && ['categories', 'roto'].includes(weeklyFormat(league))) {
+      const imported = readImportedCategoryRules({ settings: league.settings, sport, platform: league.platform ?? '' })
+      if (imported.value) return { kind: 'categories', categories: imported.value.categories }
+      return { refuse: 'The host’s scored category rules are missing or unsupported for player projections.' }
+    }
     const unreadable = categoryLeagueReason(league.settings, sport)
     if (unreadable) return { refuse: unreadable }
+    if (['MLB', 'NHL', 'NBA'].includes(sport) && ['espn', 'fantrax', 'yahoo'].includes(league.platform ?? '')) {
+      const rules = readImportedPointsWeights({ ...league, sport, platform: league.platform! })
+      if (!rules.weights) return { refuse: rules.missing?.length
+        ? `The host’s points scoring includes unsupported rules (${rules.missing.join(' · ')}).` : 'The host’s points scoring weights are missing.' }
+      const weights = rules.weights
+      return { kind: 'points', scorer: (stats) => scoreImportedPoints(weights, stats) }
+    }
   } else if (format && format !== 'points') {
     if (!(OPEN_CATEGORY_PRESETS[sport] ?? []).includes(format)) {
       return { refuse: `Category grades are not available for ${sport} yet, so this deal is not graded on categories.` }
@@ -282,13 +297,16 @@ export async function loadSportPointsBase(args: {
   campusOnly?: boolean
   /** A current-season points board for Fantrax Campus-to-Canton lineups. */
   projectionOnly?: boolean
+  includeScheduleEvidence?: boolean
+  /** In-season scoring can inform advice even when a separate contract model is required. */
+  productionOnly?: boolean
 }): Promise<SportPointsBaseResult> {
   const { sport, league } = args
   const now = args.now ?? new Date()
 
   const projectionOnly = Boolean(args.projectionOnly && league?.season && isFantraxCampusProjectionLeague(sport, league))
   const formatRestriction = league && multiSeasonFormatReason(league.leagueType, sport)
-  if (formatRestriction && !projectionOnly) return { ok: false, reason: formatRestriction }
+  if (formatRestriction && !projectionOnly && !args.productionOnly) return { ok: false, reason: formatRestriction }
   const valuation = valuationFor(sport, league, args.format)
   if ('refuse' in valuation) return { ok: false, reason: valuation.refuse }
   if (projectionOnly && valuation.kind !== 'points' && formatRestriction) return { ok: false, reason: formatRestriction }
@@ -323,7 +341,7 @@ export async function loadSportPointsBase(args: {
   const { season, games, lines, verifiedSoccerOwnGoals } = source
   const sourcedValuation = verifiedSoccerOwnGoals ? valuationFor(sport, league, args.format, true) : valuation
   if ('refuse' in sourcedValuation) return { ok: false, reason: sourcedValuation.refuse }
-  const finished = await finishBoard({ sport, league, valuation: sourcedValuation, season, games, lines, verifiedSoccerOwnGoals, publishedSoccerPoints: Boolean(published), rosterProvider: provider, rosterRows, campusOnly: Boolean(campus), projectionOnly })
+  const finished = await finishBoard({ sport, league, valuation: sourcedValuation, season, games, lines, verifiedSoccerOwnGoals, publishedSoccerPoints: Boolean(published), rosterProvider: provider, rosterRows, campusOnly: Boolean(campus), projectionOnly, includeScheduleEvidence: args.includeScheduleEvidence })
   if (projectionOnly) return finished
   if (finished.ok && league && league.season === season) {
     const deals = await loadCompletedSportDeals(sport, season, league.leagueType).catch(() => [])
@@ -834,6 +852,7 @@ async function finishBoard(args: {
   rosterRows: readonly RosterRow[]
   campusOnly?: boolean
   projectionOnly?: boolean
+  includeScheduleEvidence?: boolean
 }): Promise<SportPointsBaseResult> {
   const { sport, league, valuation, season, games, lines, verifiedSoccerOwnGoals, rosterProvider } = args
   const savedTeamCount = league?.leagueSize
@@ -855,10 +874,11 @@ async function finishBoard(args: {
 
   // Baseball onto one scale first: per TEAM game, pitchers split into SP and RP (`./mlbTeamGame.ts`). Hockey's
   // goalies likewise count for the share of team games they play (`./nhlTeamGame.ts`); skaters are unscaled.
-  const valued: Array<(typeof lines)[number] & { hitter?: boolean; pitcher?: boolean }> =
+  const valued: Array<(typeof lines)[number] & { hitter?: boolean; pitcher?: boolean; share?: number }> =
     sport === 'MLB' ? toTeamGameLines(lines) : sport === 'NHL' ? toNhlTeamGameLines(lines) : lines
 
   let perGameOf: (line: (typeof valued)[number]) => number
+  let categoryContributions: Map<string, Record<string, number>> | null = null
   if (valuation.kind === 'points') {
     perGameOf = (line) => line.publishedPerGame ?? valuation.scorer(line.stats, line.position)
   } else {
@@ -884,13 +904,19 @@ async function finishBoard(args: {
       values = categoryPerGameValues(valued.map(asPlayer), valuation.categories, teams * (starters + lineup.benchPerTeam))
     }
     perGameOf = (line) => values.get(line.id)?.total ?? Number.NaN
+    const labels = new Map(valuation.categories.map((category) => [category.id, category.label]))
+    categoryContributions = new Map([...values].map(([id, value]) => [
+      id, Object.fromEntries(Object.entries(value.byCategory).map(([key, score]) => [labels.get(key) ?? key, score])),
+    ]))
   }
   const board: BoardPlayer[] = []
   for (const line of valued) {
     const perGame = perGameOf(line)
     if (!Number.isFinite(perGame)) continue
     const { stats: _stats, publishedPerGame: _published, ...player } = line
-    board.push({ ...player, perGame })
+    const contributions = categoryContributions?.get(line.id)
+    board.push({ ...player, perGame, ...(contributions ? { categoryContributions: contributions } : {}),
+      ...(args.includeScheduleEvidence ? { statsPerTeamGame: _stats, appearanceShare: line.share ?? 1 } : {}) })
   }
   let verifiedWire = false
   const baseline = baselineSeasonOf(board, season)

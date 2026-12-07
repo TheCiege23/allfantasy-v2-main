@@ -57,10 +57,10 @@ export async function resolveViewerLeagueRoster(leagueId: string, userId: string
     const claimed = await prisma.leagueTeam
       .findFirst({
         where: { leagueId, claimedByUserId: userId },
-        select: { platformUserId: true, externalId: true },
+        select: { platformUserId: true, externalId: true, legacyRosterId: true },
       })
       .catch(() => null)
-    if (claimed?.platformUserId) return claimed
+    if (claimed) return claimed
 
     /*
      * The linked Sleeper account. Deliberately second: a claim is an explicit
@@ -75,7 +75,7 @@ export async function resolveViewerLeagueRoster(leagueId: string, userId: string
     return prisma.leagueTeam
       .findFirst({
         where: { leagueId, platformUserId: linked },
-        select: { platformUserId: true, externalId: true },
+        select: { platformUserId: true, externalId: true, legacyRosterId: true },
       })
       .catch(() => null)
   })()
@@ -85,7 +85,7 @@ export async function resolveViewerLeagueRoster(leagueId: string, userId: string
    * so the reason rides back and the analyzer prints it under "what we
    * couldn't see" rather than leaving a silent blank.
    */
-  if (!team?.platformUserId) {
+  if (!team) {
     return {
       ok: false,
       gap: 'which of these teams is yours — claim your team, or link the account you play on, and the league-specific read turns on',
@@ -121,8 +121,16 @@ export async function resolveViewerLeagueRoster(leagueId: string, userId: string
    * manager's roster silently alternates between two vintages across reloads.
    * Newest write wins.
    */
-  const rosterOwnerIds = [...new Set([team.platformUserId, userId].filter(Boolean))]
-  const roster = await prisma.roster
+  const directlyLinked = team.legacyRosterId ? await prisma.roster.findFirst({
+    where: { leagueId, id: team.legacyRosterId }, select: { id: true, playerData: true },
+  }).catch(() => null) : null
+  const sourced = directlyLinked || !team.externalId ? [] : await prisma.roster.findMany({
+    where: { leagueId, playerData: { path: ['source_team_id'], equals: team.externalId } },
+    select: { id: true, playerData: true }, take: 2,
+  }).catch(() => [])
+  const identified = directlyLinked ?? (sourced.length === 1 ? sourced[0] : null)
+  const rosterOwnerIds = [...new Set([team.platformUserId ?? userId, userId])]
+  const roster = identified ?? await prisma.roster
     .findFirst({
       where: { leagueId, platformUserId: { in: rosterOwnerIds } },
       orderBy: { updatedAt: 'desc' },
@@ -132,5 +140,5 @@ export async function resolveViewerLeagueRoster(leagueId: string, userId: string
   if (!roster) {
     return { ok: false, gap: 'your roster in this league, which has not been synced yet' }
   }
-  return { ok: true, team: { platformUserId: team.platformUserId, externalId: team.externalId ?? null }, roster }
+  return { ok: true, team: { platformUserId: team.platformUserId ?? userId, externalId: team.externalId ?? null }, roster }
 }

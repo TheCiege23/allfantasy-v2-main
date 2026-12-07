@@ -33,15 +33,7 @@ export function isBasketballC2CLeague(league: C2CLeagueShape): boolean {
 
 export type CampusSport = 'football' | 'basketball'
 
-/**
- * Which college sport a native C2C league's campus lineup plays: NFL → football, NBA → basketball.
- *
- * ⚠ A league made in the create wizard carries `leagueType: 'c2c'` and NO variant (the create transaction
- * sets a variant only for IDP, Zombie, Pirate and Survivor), so a variant-only check left every new NFL C2C
- * league without a campus lineup (found 2026-11-24). NFL reads the league type too. NBA stays variant-only:
- * its scorer refuses non-points and best ball scoring, and widening it could stop an existing NBA C2C
- * league's scoring.
- */
+/** Resolve the campus sport for both variant-based leagues and football leagues created with type c2c. */
 export function campusSport(league: C2CLeagueShape): CampusSport | null {
   const sport = String(league.sport ?? '').toUpperCase()
   if (isC2CVariant(league.leagueVariant)) return sport === 'NFL' ? 'football' : sport === 'NBA' ? 'basketball' : null
@@ -115,10 +107,13 @@ export function campusSeats(slots: C2CLineupSlots | null | undefined): string[] 
   return out
 }
 
-function canFill(seat: string, position: string | null | undefined, sport: CampusSport): boolean {
-  const pos = String(position ?? '').trim().toUpperCase()
+export function campusEligiblePositions(seat: string, sport: CampusSport): readonly string[] {
   const table = sport === 'basketball' ? BASKETBALL_SLOT_POSITIONS : FOOTBALL_SLOT_POSITIONS
-  return (table[seat] ?? [seat]).includes(pos)
+  return table[seat] ?? [seat]
+}
+
+function canFill(seat: string, position: string | null | undefined, sport: CampusSport): boolean {
+  return campusEligiblePositions(seat, sport).includes(String(position ?? '').trim().toUpperCase())
 }
 
 /**

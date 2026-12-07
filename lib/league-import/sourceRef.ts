@@ -66,12 +66,11 @@ export function buildProviderSourceRef(input: ProviderSourceRefInput): string {
   const provider = String(input.provider ?? '').toLowerCase()
   const season = normalizeSeason(input.season)
 
-  // Persisted ESPN MLB ids carry sport but not year. Reapply the connection's
-  // season so a historical league cannot refresh the current calendar year.
   if (provider === 'espn' && season != null) {
-    const mlbId = raw.match(/^MLB:(\d+)$/i)?.[1]
-      ?? (String(input.sport ?? '').toUpperCase() === 'MLB' && isBareNumericId(raw) ? raw : null)
-    if (mlbId) return `MLB:${season}:${mlbId}`
+    const scoped = /^(MLB|NBA|NHL):(\d+)$/i.exec(raw)
+    if (scoped) return `${scoped[1]!.toUpperCase()}:${season}:${scoped[2]}`
+    const sport = String(input.sport ?? '').toUpperCase()
+    if (['MLB', 'NBA', 'NHL'].includes(sport) && isBareNumericId(raw)) return `${sport}:${season}:${raw}`
   }
 
   if (SPORT_AND_SEASON_SCOPED_PROVIDERS.has(provider)) {

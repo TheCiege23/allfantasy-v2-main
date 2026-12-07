@@ -4,6 +4,7 @@ import { easternCalendarDay, gameDayFromRiGameId } from '@/lib/sports-data/easte
 import { isoDay, scheduleKeyPrefix, type ScheduleCacheDb, type ScheduleGame } from '@/lib/sports-data/riScheduleCache'
 import { RI_SOCCER_LEAGUES } from '@/lib/sports-data/rollingInsightsSupport'
 import { deriveVerifiedSoccerCalendar } from '@/lib/sports-data/verifiedSoccerCalendar'
+import { reconcileSoccerSeasonFixtures } from '@/lib/sports-data/reconcileSoccerSeasonFixtures'
 import { recordVerifiedSoccerGameweeks } from '@/lib/season-week/dailySportSeasonStarts'
 
 // The stored shape and the reader live in the pure leaf so client-reachable code (the lineup lock)
@@ -129,9 +130,18 @@ export async function syncRiSeasonSchedule(opts: {
       result.error = `schedule-season ${league} returned 200 with no parseable games — refusing to write the other leagues without it`
       return result
     }
-    const scoped = league ? parsed.map((game) => ({ ...game, competition: league })) : parsed
-    games.push(...scoped)
-    if (league) soccerLeagues.set(league, scoped)
+    if (league) {
+      const reconciled = reconcileSoccerSeasonFixtures(opts.season, league, parsed)
+      if (!reconciled.games) {
+        result.error = reconciled.error
+        return result
+      }
+      const scoped = reconciled.games.map((game) => ({ ...game, competition: league }))
+      soccerLeagues.set(league, scoped)
+      games.push(...scoped)
+    } else {
+      games.push(...parsed)
+    }
   }
   if (games.length === 0) {
     result.error = 'schedule-season returned 200 with no parseable games — refusing to replace a stored schedule with nothing'
@@ -150,6 +160,17 @@ export async function syncRiSeasonSchedule(opts: {
       !g.replacedBy && !['postponed', 'replaced'].includes(String(g.status ?? '').toLowerCase())).map((g) => g.gameId))
     if (regularIds.size < 2430) {
       result.error = `MLB schedule-season has ${regularIds.size} distinct regular games; expected at least 2430 — refusing a partial slate`
+      return result
+    }
+  }
+  if (sport === 'NBA' || sport === 'NHL') {
+    const regular = games.filter((game) => game.seasonType === 'regular')
+    const days = regular.map((game) => game.day).sort()
+    const minimum = sport === 'NBA' ? 1200 : 1300
+    if (new Set(regular.map((game) => game.gameId)).size < minimum ||
+      !days[0] || days[0] < `${opts.season}-09-15` || days[0] > `${opts.season}-11-01` ||
+      !days.at(-1) || days.at(-1)! < `${opts.season + 1}-03-15` || days.at(-1)! > `${opts.season + 1}-05-01`) {
+      result.error = `${sport} schedule-season does not cover the requested regular season`
       return result
     }
   }

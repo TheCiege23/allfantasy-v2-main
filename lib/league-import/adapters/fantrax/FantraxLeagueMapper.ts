@@ -51,7 +51,8 @@ export const FantraxLeagueMapper: IExternalLeagueMapper<FantraxImportPayload> = 
             : 'in_season',
       playoff_team_count: undefined,
       regular_season_length: source.schedule.length > 0 ? source.schedule.length : undefined,
-      ...(usesFantraxPeriodCalendar(source.league.sport) ? { current_week: source.league.currentWeek ?? undefined } : {}),
+      ...(usesFantraxPeriodCalendar(source.league.sport) || Array.isArray(source.settings?.raw?.scoringPeriods)
+        ? { current_week: source.league.currentWeek ?? undefined } : {}),
       schedule_unit: 'week',
       matchup_frequency: 'head_to_head',
       waiver_type: undefined,

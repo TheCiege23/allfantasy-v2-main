@@ -40,12 +40,13 @@ export interface EspnImportTeam {
   divisionId?: string | null
   faabRemaining: number | null
   waiverPriority: number | null
+  seasonCategoryTotals?: Record<string, number>
   rosterPlayerIds: string[]
   starterPlayerIds: string[]
   /** ESPN's own slot per starter, keyed by player id. Optional: the MLB service does not fill it. */
   starterSlotById?: Record<string, string>
   reservePlayerIds: string[]
-  playerMap: Record<string, { name: string; position: string; team: string }>
+  playerMap: Record<string, { name: string; position: string; team: string; eligibleSlots?: string[] }>
 }
 
 export interface EspnImportScheduleWeek {

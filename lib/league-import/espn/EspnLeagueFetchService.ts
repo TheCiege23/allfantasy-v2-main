@@ -1,4 +1,4 @@
-import { isEspnMlbSource } from './EspnMlbSource'
+import { isEspnDailySource } from './EspnDailySource'
 import { getDecryptedAuth } from '@/lib/league-sync-core'
 import {
   EspnApiResponseError,
@@ -789,6 +789,8 @@ function parseEspnTeams(raw: any, settings: EspnImportSettings | null): EspnImpo
         divisionId: team.divisionId != null && String(team.divisionId).trim() !== '' ? String(team.divisionId) : null,
         faabRemaining,
         waiverPriority: parseNumber(team.waiverRank, null),
+        ...(isRecord(team.valuesByStat) ? { seasonCategoryTotals: Object.fromEntries(Object.entries(team.valuesByStat)
+          .filter(([key, value]) => /^\d{1,4}$/.test(key) && typeof value === 'number' && Number.isFinite(value))) } : {}),
         rosterPlayerIds: roster.playerIds,
         starterPlayerIds: roster.starterIds,
         starterSlotById: roster.starterSlotById,
@@ -979,20 +981,20 @@ function parseEspnCategoryTotals(side: Record<string, unknown>, statIds: readonl
   const byStat = cumulative && isRecord(cumulative.scoreByStat) ? cumulative.scoreByStat : null
   if (!byStat) return undefined
   const totals: Record<string, number> = {}
-  for (const id of statIds) {
-    const entry = byStat[id]
+  for (const [id, entry] of Object.entries(byStat)) {
     const score = isRecord(entry) ? parseNumber(entry.score, null) : null
-    if (score == null) return undefined
+    if (!/^\d{1,4}$/.test(id) || score == null) continue
     totals[id] = score
+    if (isRecord(entry) && typeof entry.ineligible === 'boolean') totals[id + '.ineligible'] = Number(entry.ineligible)
   }
-  return totals
+  return statIds.every((id) => Object.hasOwn(totals, id)) ? totals : undefined
 }
 
 function parseEspnSchedule(raw: any, season: number, currentWeek: number | null): EspnImportScheduleWeek[] {
   const weeks = new Map<number, EspnImportScheduleWeek['matchups']>()
   const scheduleRaw = Array.isArray(raw?.schedule) ? raw.schedule : []
   const scoring = raw?.settings?.scoringSettings
-  const categoryIds: string[] = String(scoring?.scoringType ?? '').toUpperCase().includes('CATEGOR') && Array.isArray(scoring?.scoringItems)
+  const categoryIds: string[] = /CATEGOR/i.test(String(scoring?.scoringType ?? '')) && Array.isArray(scoring?.scoringItems)
     ? [...new Set<string>(scoring.scoringItems.map((item: any): string => String(item?.statId ?? '')).filter((id: string) => /^\d{1,4}$/.test(id)))]
     : []
 
@@ -1397,9 +1399,9 @@ export async function fetchEspnLeagueForImport(
   sourceInput: string,
   options: EspnFetchOptions = {}
 ): Promise<EspnImportPayload> {
-  if (isEspnMlbSource(sourceInput)) {
-    const { fetchEspnMlbLeagueForImport } = await import('./EspnMlbLeagueFetchService')
-    return fetchEspnMlbLeagueForImport(userId, sourceInput, options)
+  if (isEspnDailySource(sourceInput)) {
+    const { fetchEspnDailyLeagueForImport } = await import('./EspnMlbLeagueFetchService')
+    return fetchEspnDailyLeagueForImport(userId, sourceInput, options)
   }
   const opts = { ...DEFAULT_FETCH_OPTIONS, ...options }
   const input = parseEspnLeagueInput(sourceInput)
@@ -1527,9 +1529,10 @@ export async function fetchEspnScheduleForSync(
   leagueId: string,
   season: number
 ): Promise<EspnImportScheduleWeek[]> {
-  if (isEspnMlbSource(leagueId)) {
-    const { fetchEspnMlbLeagueForImport } = await import('./EspnMlbLeagueFetchService')
-    return (await fetchEspnMlbLeagueForImport(userId, `${season}:${leagueId}`, { includePreviousSeasons: false })).schedule
+  if (isEspnDailySource(leagueId)) {
+    const { fetchEspnDailyLeagueForImport } = await import('./EspnMlbLeagueFetchService')
+    const source = /^\d{4}:|^(?:MLB|NBA|NHL):\d{4}:/i.test(leagueId) ? leagueId : `${season}:${leagueId}`
+    return (await fetchEspnDailyLeagueForImport(userId, source, { includePreviousSeasons: false }, false)).schedule
   }
   const auth = await getEspnAuthForUser(userId)
   const raw = await loadEspnLeagueRaw({
@@ -1581,8 +1584,8 @@ export async function fetchEspnActivityForSync(
   transactions: EspnImportTransaction[]
   transactionsFetched: boolean
 }> {
-  if (isEspnMlbSource(leagueId)) {
-    // MLB communication is not covered by the captured contract. Never poll NFL for this id.
+  if (isEspnDailySource(leagueId)) {
+    // The daily-sport import does not poll activity. Keep its scope out of the football feed.
     return { teams: [], transactions: [], transactionsFetched: false }
   }
   const auth = await getEspnAuthForUser(userId)
@@ -1615,7 +1618,7 @@ export async function fetchEspnPendingTradeOffersForSync(
   leagueId: string,
   season: number,
 ): Promise<{ ok: true; raw: unknown; swid: string | null } | { ok: false; reason: string }> {
-  if (isEspnMlbSource(leagueId)) return { ok: false, reason: 'not a football league' }
+  if (isEspnDailySource(leagueId)) return { ok: false, reason: 'not a football league' }
   const auth = await getEspnAuthForUser(userId)
   const cookieHeader = buildEspnCookieHeader(auth)
   if (!cookieHeader) return { ok: false, reason: 'no ESPN cookies stored for the connected user' }

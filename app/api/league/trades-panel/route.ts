@@ -1078,6 +1078,10 @@ function builderOffers(
  * Trade hub data for the league Trades tab: trade block entries synced to `TradeBlockEntry`, plus active trade count (future).
  */
 export async function GET(req: NextRequest) {
+  if (req.nextUrl.searchParams?.get('mode') === 'category-snapshot') {
+    const { getTradeCategorySnapshot } = await import('@/lib/decision-os/trade/categorySnapshotRequest')
+    return getTradeCategorySnapshot(req)
+  }
   const session = (await getServerSession(authOptions as never)) as { user?: { id?: string } } | null
   const userId = session?.user?.id
   if (!userId) {
@@ -1139,6 +1143,8 @@ export async function GET(req: NextRequest) {
   if (!sleeperLeagueId) {
     const grader = lazyGrader(leagueId, userId)
     const platform = String(league.platform ?? 'manual').toLowerCase()
+    const categoryUpload = ['MLB', 'NHL', 'NBA'].includes(String(league.sport)) && ['espn', 'yahoo', 'fantrax'].includes(platform) &&
+      (platform === 'espn' || ['categories', 'roto'].includes((await import('@/lib/core-app/weeklyCapabilities')).weeklyFormat(league)))
     const [activeTrades, nativeHistory, providerHistory] = await Promise.all([
       buildNativeActiveTrades(leagueId, userId, league.sport, grader),
       buildNativeTradeHistory(league, userId),
@@ -1214,6 +1220,10 @@ export async function GET(req: NextRequest) {
         gradeProviderOffers(scan.trades, grader).catch(() => new Map<string, TradeGradeView>()),
       ])
 
+      const yahooBase = ({ MLB: 'https://baseball.fantasysports.yahoo.com/b1', NBA: 'https://basketball.fantasysports.yahoo.com/nba',
+        NHL: 'https://hockey.fantasysports.yahoo.com/hockey' } as Record<string, string>)[league.sport ?? ''] ?? 'https://football.fantasysports.yahoo.com/f1'
+      const yahooLeagueId = /(?:\.l\.|\/)(\d+)\/?(?:[?#].*)?$/.exec(league.platformLeagueId)?.[1] ?? (/^\d+$/.test(league.platformLeagueId) ? league.platformLeagueId : null)
+      const yahooLeagueUrl = yahooLeagueId ? `${yahooBase}/${yahooLeagueId}` : null
       return NextResponse.json({
         draft,
         leagueType: leagueTypeInfo,
@@ -1226,18 +1236,15 @@ export async function GET(req: NextRequest) {
         historyTrades,
         activeCount: activeTrades.length + scan.trades.length,
         source: 'yahoo' as const,
+        categoryUpload,
         leagueName: league.name ?? 'League',
         providerPendingCount: scan.trades.length,
-        providerLeagueUrl: `https://football.fantasysports.yahoo.com/f1/${encodeURIComponent(
-          league.platformLeagueId.split('.l.')[1] ?? league.platformLeagueId,
-        )}`,
+        providerLeagueUrl: yahooLeagueUrl,
         pending: {
           scanned: scan.scanned,
           reason: scan.reason,
           platform: 'yahoo' as const,
-          leagueUrl: `https://football.fantasysports.yahoo.com/f1/${encodeURIComponent(
-            league.platformLeagueId.split('.l.')[1] ?? league.platformLeagueId,
-          )}`,
+          leagueUrl: yahooLeagueUrl,
           weeksUnanswered: 0,
         },
         pendingOffers: builderOffers(scan.trades, evaluations, grades),
@@ -1341,6 +1348,7 @@ export async function GET(req: NextRequest) {
       executedTrades,
       activeCount: activeTrades.length,
       source: 'native' as const,
+      categoryUpload,
       /*
        * ⚠ NOT SCANNED, AND THE ENVELOPE SAYS SO. Only Sleeper exposes pending
        * offers to a read-only client. On every other platform we have not
@@ -1647,7 +1655,17 @@ export async function GET(req: NextRequest) {
  * restore as a deal with nothing in it — which reads as "your draft was lost"
  * rather than "there is no draft".
  */
+export async function DELETE(req: NextRequest) {
+  if (req.nextUrl.searchParams?.get('mode') !== 'category-snapshot') return new NextResponse(null, { status: 405 })
+  const { deleteTradeCategorySnapshot } = await import('@/lib/decision-os/trade/categorySnapshotRequest')
+  return deleteTradeCategorySnapshot(req)
+}
+
 export async function POST(req: NextRequest) {
+  if (req.nextUrl.searchParams?.get('mode') === 'category-snapshot') {
+    const { saveTradeCategorySnapshot } = await import('@/lib/decision-os/trade/categorySnapshotRequest')
+    return saveTradeCategorySnapshot(req)
+  }
   const session = (await getServerSession(authOptions as never)) as { user?: { id?: string } } | null
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })

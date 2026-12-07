@@ -116,7 +116,10 @@ vi.mock('@/lib/idp/capEngine', () => ({
   applyRedraftTradeCapTransfersInTransaction: vi.fn(async () => ({ moved: 0, transactionIds: [] })),
   refreshCapProjections: vi.fn(async () => undefined),
 }))
-vi.mock('@/lib/redraft/tradeSettlement', () => ({ settleRedraftTradeAssets: h.settle }))
+vi.mock('@/lib/redraft/tradeSettlement', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/redraft/tradeSettlement')>(),
+  settleRedraftTradeAssets: h.settle,
+}))
 vi.mock('@/lib/redraft/tradeExecutionSnapshot', () => ({
   captureRedraftRosterState: vi.fn(async () => ({})),
   writeRedraftTradeExecutionSnapshot: vi.fn(async () => undefined),

@@ -2,6 +2,7 @@ import type { Prisma, PrismaClient } from '@prisma/client'
 import { normalizeGameStatus } from '@/lib/sports/gameStatus'
 import { pickFreshestSourceRows } from '@/lib/scores/liveSourceSelection'
 import { normalizeNflTeam } from '@/lib/redraft/lineupLock'
+import { MLB_OFFICIAL_SCORER_CORRECTION_HOURS } from '@/lib/scoring-runtime/mlbStatNormalization'
 import type { FinalBoxCoverage } from './gameBoxCoverage'
 
 export type StatCoverage = {
@@ -15,10 +16,10 @@ export const STAT_CORRECTION_WINDOW_MS = 12 * 3600_000
 /** A final response must be fetched again after the vendor's correction window.
  * Kickoff is not evidence of when a game finished. Preserve the first observed
  * final response, and require a later successful complete response. */
-export function statCoverageCorrectionsReady(proof: StatCoverage, now = new Date()): boolean {
+export function statCoverageCorrectionsReady(proof: StatCoverage, now = new Date(), waitMs = STAT_CORRECTION_WINDOW_MS): boolean {
   const first = proof.firstFinalObservedAt?.getTime(), fetched = proof.recordedAt?.getTime()
   return first != null && fetched != null && Number.isFinite(first) && Number.isFinite(fetched) &&
-    fetched >= first + STAT_CORRECTION_WINDOW_MS && fetched <= now.getTime()
+    fetched >= first + waitMs && fetched <= now.getTime()
 }
 
 /** Historical backfills also need a post-window observation. Revisit a bounded
@@ -27,11 +28,12 @@ export function statCoverageCorrectionsReady(proof: StatCoverage, now = new Date
 export async function pendingStatCorrectionDates(db: Pick<PrismaClient, '$queryRaw'>, sport: string,
   now = new Date(), limit = 2): Promise<string[]> {
   if (!['NBA', 'NHL', 'MLB'].includes(sport)) return []
+  const waitMs = sport === 'MLB' ? MLB_OFFICIAL_SCORER_CORRECTION_HOURS * 3600_000 : STAT_CORRECTION_WINDOW_MS
   const rows = await db.$queryRaw<Array<{ day: string }>>`SELECT
       to_char("startTime" AT TIME ZONE 'America/New_York', 'YYYY-MM-DD') AS day
     FROM sports_stat_coverage WHERE sport = ${sport} AND kind = 'game' AND (source = 'rolling_insights_live' OR (sport = 'NBA' AND source = 'nba_official_live'))
-      AND "firstFinalObservedAt" <= ${new Date(now.getTime() - STAT_CORRECTION_WINDOW_MS)}
-      AND "recordedAt" < "firstFinalObservedAt" + interval '12 hours'
+      AND "firstFinalObservedAt" <= ${new Date(now.getTime() - waitMs)}
+      AND "recordedAt" < "firstFinalObservedAt" + (${waitMs}::integer * interval '1 millisecond')
     GROUP BY day ORDER BY min("firstFinalObservedAt"), day LIMIT ${Math.max(1, Math.min(5, Math.floor(limit) || 2))}`
   return rows.map(row => row.day).filter(day => /^\d{4}-\d{2}-\d{2}$/.test(day))
 }

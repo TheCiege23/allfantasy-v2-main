@@ -66,6 +66,10 @@ export interface NormalizedLeagueSettings {
   waiver_bid_min?: number
   playoff_start_week?: number
   playoff_teams?: number
+  playoff_round_type?: number
+  playoff_seed_type?: number
+  playoff_reseed?: boolean
+  division_count?: number
   trade_deadline_week?: number
   trade_review_days?: number
   pick_trading?: boolean

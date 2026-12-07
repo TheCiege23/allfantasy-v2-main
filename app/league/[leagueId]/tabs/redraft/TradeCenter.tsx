@@ -20,6 +20,8 @@ import {
   type RedraftTradeSettings,
 } from '@/lib/redraft/client'
 import { ReverseTradeDialog } from '@/components/league-trade/ReverseTradeDialog'
+import { TradeOfferAdvice } from '@/components/trades/TradeOfferAdvice'
+import { TradeSettlementReview } from '@/components/trades/TradeSettlementReview'
 import { previewNativeTradeReversal, requestNativeTradeReversal } from '@/lib/trade-reversal/client'
 import { explainTradeReview } from '@/lib/redraft/tradeReviewWindow'
 import {
@@ -398,6 +400,12 @@ export function TradeCenter({
                   </p>
                 ) : null}
                 {p.reason ? <p className="mt-2 text-white/55">“{p.reason}”</p> : null}
+                {!multiTeam && p.status === 'pending' && !p.acceptedAt && myRosterId === p.receiverRosterId ? (
+                  <TradeOfferAdvice leagueId={leagueId} trade={{ kind: 'redraft', proposalId: p.id }} />
+                ) : null}
+                {!multiTeam && p.status === 'accepted' && myRosterId && teamIds.includes(myRosterId) ? (
+                  <TradeSettlementReview leagueId={leagueId} trade={{ kind: 'redraft', proposalId: p.id }} />
+                ) : null}
                 {p.status === 'pending' ? (
                   <p className="mt-2 rounded border border-cyan-300/20 bg-cyan-400/[0.06] px-2 py-1.5 text-cyan-50/85" data-testid="trade-review-explainer">
                     {multiTeam && !p.acceptedAt

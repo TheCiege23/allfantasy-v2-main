@@ -1,4 +1,4 @@
-type Metadata = { name: string; position: string | null; team: string | null }
+type Metadata = { name: string; position: string | null; team: string | null; eligibleSlots?: string[]; eligiblePositions?: string[] }
 const object = (value: unknown): Record<string, unknown> | null => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null
 // These are occupied roster slots, never an athlete's directory position.
 const rosterSlots = new Set(['UNK','N/A','UNKNOWN','BN','BENCH','IR','IL','IL+','RESERVE','TAXI','RWT','SFX','FLEX','SUPERFLEX','SUPER_FLEX','UTIL','UTILITY'])
@@ -12,7 +12,12 @@ export function snapshotImportedPlayerMetadata(ids: readonly string[], playerMap
     const row = object(map[id]), name = text(row?.name)
     if (!name || name === id || /^unknown player/i.test(name)) continue
     const position = text(row?.position).toUpperCase()
-    out[id] = { name, position: !position || rosterSlots.has(position) ? null : position, team: text(row?.team) || null }
+    const eligibility = (value: unknown) => Array.isArray(value) ? [...new Set(value.map((entry) => text(entry).toUpperCase())
+      .filter((entry) => /^[A-Z0-9+/ _-]{1,16}$/.test(entry)))].slice(0, 32) : []
+    const eligibleSlots = eligibility(row?.eligibleSlots)
+    const eligiblePositions = eligibility(row?.eligiblePositions)
+    out[id] = { name, position: !position || rosterSlots.has(position) ? null : position, team: text(row?.team) || null,
+      ...(eligibleSlots.length ? { eligibleSlots } : {}), ...(eligiblePositions.length ? { eligiblePositions } : {}) }
   }
   return out
 }

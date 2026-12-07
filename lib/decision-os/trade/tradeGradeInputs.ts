@@ -142,7 +142,7 @@ export function gradeInputsFromNativeItems(
     const meta = record(item.metadata)
     // Defaulted the way `assetLabel` in the trades panel defaults it: a row with no type is a player.
     const type = String(item.itemType ?? 'player').toLowerCase()
-    const faab = item.faabAmount ?? num(meta.faabAmount ?? meta.amount)
+    const faab = item.faabAmount ?? num(meta.faabAmount ?? meta.amount ?? meta.faab)
     if (type.includes('faab')) {
       if (faab != null) out.assets.push({ kind: 'faab', amount: faab })
       else out.unpriceable.push('FAAB with no amount')
@@ -157,8 +157,12 @@ export function gradeInputsFromNativeItems(
       const pool = type === 'devy_pick' ? ({ pool: 'devy' } as const) : {}
       // A redraft league's current-draft pick: `gradeDeal` reads its slot, season and board from the id.
       const redraft = REDRAFT_PICK.exec(item.itemReference ?? '')
+      const originalRosterId = str(meta.originalRosterId) ?? (ref ? str(item.itemReference?.split(':')[3]) : null)
+      const overall = num(meta.overall)
       if (redraft) out.assets.push({ kind: 'pick', year: year ?? 0, round: round ?? Number(redraft[1]), redraftPickId: item.itemReference! })
-      else if (year && round) out.assets.push({ kind: 'pick', year, round, ...(draftSide ? { draftSide } : {}), ...pool })
+      else if (year && round) out.assets.push({ kind: 'pick', year, round, ...pool, ...(draftSide ? { draftSide } : {}),
+        ...(originalRosterId ? { originalRosterId } : {}),
+        ...(overall != null && Number.isInteger(overall) && overall > 0 ? { overall } : {}) })
       // Named by its label, never by its id: a row id in a sentence tells a manager nothing.
       else out.unpriceable.push(str(meta.pickLabel ?? meta.label) ?? 'a draft pick with no season or round on file')
       continue

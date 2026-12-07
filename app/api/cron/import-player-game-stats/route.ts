@@ -161,8 +161,8 @@ async function handle(req: NextRequest) {
     const perSport: Record<string, unknown> = {}
     const deferred: string[] = []
     let schedule: Record<string, unknown> | null = null
-    const syncSchedule = async (sport: "MLB" | "NCAAB" | "SOCCER") => {
-      if (fromDate || toDate || budget.exhausted() || !candidates.includes(sport)) return
+    const syncSchedule = async (sport: (typeof MULTI_SPORT_GAME_LOG_SPORTS)[number]) => {
+      if (dryRun || fromDate || toDate || budget.exhausted() || !candidates.includes(sport)) return
       try {
         // Baseball is a calendar-year season. College basketball and soccer span two years.
         const now = new Date()
@@ -181,6 +181,8 @@ async function handle(req: NextRequest) {
     // MLB's complete slate is required for lineup locks and safe week sealing. Fetch it before
     // the multi-sport stat sweep can spend the whole run budget; no new cron slot is needed.
     await syncSchedule("MLB")
+    // Future NBA and NHL dates drive imported lineup and playoff projections.
+    await Promise.all([syncSchedule("NBA"), syncSchedule("NHL")])
     // Fetch the complete college slate before daily stat sweeps can exhaust the run budget.
     await syncSchedule("NCAAB")
 

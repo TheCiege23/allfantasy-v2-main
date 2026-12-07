@@ -25,6 +25,7 @@
 import type { Prisma } from '@prisma/client'
 
 import { EVENT, getPlatformEvents } from '@/lib/events'
+import { captureSettlementTradeContext, type SettlementTradeQuote } from '@/lib/decision-os/trade/settlementTradeContext'
 
 export type RedraftRosterStateSnapshot = {
   rosterId: string
@@ -102,6 +103,7 @@ export type RedraftTradeSnapshotInput = {
   sourceTransactionIds: string[]
   beforeState: RedraftRosterStateSnapshot[]
   afterState: RedraftRosterStateSnapshot[]
+  decisionQuote?: SettlementTradeQuote
   executedAt: Date
 }
 
@@ -130,6 +132,8 @@ export async function writeRedraftTradeExecutionSnapshot(
     payload: { tradeId: input.proposalId },
   })
 
+  const decisionContext = await captureSettlementTradeContext(tx, { leagueId: input.leagueId,
+    seasonId: input.seasonId, quote: input.decisionQuote })
   const snapshot = await tx.tradeExecutionSnapshot.create({
     data: {
       tradeId: input.proposalId,
@@ -146,7 +150,7 @@ export async function writeRedraftTradeExecutionSnapshot(
       validations: input.validations as Prisma.InputJsonValue,
       beforeState: { rosters: input.beforeState } as unknown as Prisma.InputJsonValue,
       afterState: { rosters: input.afterState } as unknown as Prisma.InputJsonValue,
-      assetSummary: input.assetSummary as Prisma.InputJsonValue,
+      assetSummary: { ...input.assetSummary, ...(decisionContext ? { decisionContext } : {}) } as Prisma.InputJsonValue,
       dependencies: {
         sourceTransactionIds: input.sourceTransactionIds,
       } as unknown as Prisma.InputJsonValue,

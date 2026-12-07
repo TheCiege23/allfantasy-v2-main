@@ -39,6 +39,16 @@ describe('proposal affordability', () => {
     expect(m.validate).toHaveBeenCalledWith('league', { fromRosterId: 'roster-one', toRosterId: 'roster-two',
       movingToReceiver: [{ contractId: 'contract', playerId: 'stored-player', salary: 30 }], movingToSender: [] })
   })
+  it('uses an earlier paid league bid as a reference without changing legal cap calculations', async () => {
+    m.contracts.mockResolvedValueOnce([contract]).mockResolvedValueOnce([{ playerId: 'stored-player', salary: 45, yearSigned: 2025 }])
+    const evaluate = await prepareProposalCap({ ...args, viewerRosterId: 'roster-one', includeMarketSalary: true })
+    expect(await evaluate(give, [])).toMatchObject({ status: 'evaluated', legal: true,
+      contracts: [{ salary: 30, marketSalary: 45, marketYear: 2025 }] })
+    expect(m.contracts.mock.calls[1]?.[0].where).toMatchObject({
+      id: { notIn: ['contract'] }, source: { in: ['startup_auction', 'waiver_bid'] }, yearSigned: { gte: 2025, lte: 2026 },
+    })
+    expect(m.validate.mock.calls[0]?.[1].movingToReceiver).toEqual([{ contractId: 'contract', playerId: 'stored-player', salary: 30 }])
+  })
   it.each(['expired', 'foreign', 'ambiguous'])('withholds a %s player contract', async kind => {
     m.contracts.mockResolvedValue(kind === 'expired' ? [{ ...contract, yearsTotal: 1, yearSigned: 2025 }]
       : kind === 'foreign' ? [{ ...contract, rosterId: 'roster-two' }] : [contract, { ...contract, id: 'duplicate' }])

@@ -22,6 +22,7 @@
  * editor, the history and the per-week resolution here are generic over that table.
  */
 
+import { commissionerScoringForSeason } from '@/lib/redraft/commissionerScoringHistory'
 import type { CategoryDefinition, ScoringMode } from './types'
 import { MLB_FIVE_BY_FIVE, MLB_SIX_BY_SIX } from './MlbCategoryRegistry'
 import { NBA_EIGHT_CAT, NBA_LEGACY_EIGHT_CAT, NBA_NINE_CAT } from './NbaCategoryRegistry'
@@ -160,6 +161,7 @@ function readHistory(settings: unknown): ScoringTypeHistoryEntry[] {
  * force for that week: the oldest switch whose `effectiveFromWeek` is after it.
  */
 export function settingsForScoringWeek<T>(settings: T, season: number | null | undefined, week: number): T {
+  settings = commissionerScoringForSeason(settings, season)
   if (season == null || !Number.isFinite(week)) return settings
   const applicable = readHistory(settings)
     .filter((e) => e.season === season && week < e.effectiveFromWeek)

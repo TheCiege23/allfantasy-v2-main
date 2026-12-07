@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { tradeAdviceSchema } from './tradeAdvice'
 import type { TradeGradeView } from './tradeGrade'
 import { SUPPORTED_SPORTS } from '@/lib/sport-scope'
 
@@ -37,7 +38,9 @@ export const evaluationReceiptSchema = z.object({
     scoringRules: z.record(z.string(), z.number().finite()) }),
   input: z.object({ sportFilter: z.enum(['ALL', ...SUPPORTED_SPORTS]), leagueId: z.string().max(64), strategy: z.enum(['contender', 'rebuilder', 'win_now', 'long_term', 'neutral']),
     teamContext: z.enum(['my_team', 'team_a', 'team_b', 'neutral']), analysisTab: z.string().max(64),
-    opponentTeamExternalId: z.string().max(128).nullable().optional(), sideGive: z.array(asset).max(24), sideGet: z.array(asset).max(24) }),
+    opponentTeamExternalId: z.string().max(128).nullable().optional(), advicePerspective: z.enum(['give', 'get']).optional(),
+    sideGive: z.array(asset).max(24), sideGet: z.array(asset).max(24) }),
+  tradeAdvice: tradeAdviceSchema.optional(),
   grade, dataGaps: z.array(z.string().max(6000)).max(100), sources: z.array(z.string().max(256)).max(100),
   assetSources: z.array(z.object({ side: z.enum(['give', 'get']), index: z.number().int().nonnegative(), source: z.string().max(256),
     playerId: z.string().max(256).nullable(), position: z.string().max(32) })).max(48),

@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { prisma } from '@/lib/prisma'
+import { saveYahooOfferReviewCache } from './yahooOfferReviewCache'
 import { fetchYahooPendingTrades } from '@/lib/league-import/yahoo/YahooLeagueFetchService'
 import type { PendingProviderTrade, PendingTradeAsset } from './scanPendingSleeperTrades'
 
@@ -102,8 +103,8 @@ export async function scanPendingYahooTrades(args: {
       select: { externalId: true, teamName: true },
     })
     .catch(() => null)
-  const teamKey = team?.externalId ? String(team.externalId) : null
-  if (!teamKey) {
+  const storedTeamKey = team?.externalId ? String(team.externalId) : null
+  if (!storedTeamKey) {
     return {
       trades: [],
       scanned: false,
@@ -111,10 +112,12 @@ export async function scanPendingYahooTrades(args: {
     }
   }
 
-  const result = await fetchYahooPendingTrades(userId, platformLeagueId, teamKey)
+  const result = await fetchYahooPendingTrades(userId, platformLeagueId, storedTeamKey)
   if (!result.ok) return { trades: [], scanned: false, reason: result.reason }
 
+  const teamKey = result.teamKey ?? storedTeamKey
   const out: PendingProviderTrade[] = []
+  const reviewable: PendingProviderTrade[] = []
   for (const t of result.trades) {
     if (!t.teamKeys?.includes(teamKey)) continue
     /*
@@ -137,7 +140,7 @@ export async function scanPendingYahooTrades(args: {
      * fact we do have.
      */
     const otherKey = t.teamKeys.find((k) => k !== teamKey) ?? null
-    out.push({
+    const offer: PendingProviderTrade = {
       transactionId: t.transactionId,
       proposedBy: otherKey ? `Team ${otherKey.split('.t.')[1] ?? otherKey}` : 'Another team',
       proposedByViewer: false,
@@ -148,8 +151,12 @@ export async function scanPendingYahooTrades(args: {
       provider: 'yahoo',
       viewerRosterExternalId: teamKey,
       counterpartyRosterExternalId: otherKey,
-    })
+    }
+    out.push(offer)
+    if (otherKey && new Set(t.teamKeys).size === 2 && [...Object.values(t.adds), ...Object.values(t.drops)]
+      .every((id) => id === teamKey || id === otherKey)) reviewable.push(offer)
   }
 
+  await saveYahooOfferReviewCache(leagueId, userId, reviewable, new Date()).catch(() => undefined)
   return { trades: out, scanned: true, reason: null }
 }

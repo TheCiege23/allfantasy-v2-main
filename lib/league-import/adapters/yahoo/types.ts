@@ -9,6 +9,7 @@ export interface YahooImportLeague {
   currentWeek: number | null
   startWeek: number | null
   endWeek: number | null
+  weeklyDeadline?: string | null
   isFinished: boolean
   url?: string | null
 }
@@ -18,6 +19,7 @@ export interface YahooImportSettings {
   scoringType: string | null
   usesPlayoff: boolean | null
   playoffStartWeek: number | null
+  playoffTeamCount?: number | null
   usesPlayoffReseeding: boolean | null
   usesLockEliminatedTeams: boolean | null
   usesFaab: boolean | null
@@ -52,12 +54,15 @@ export interface YahooImportTeam {
   faabBalance: number | null
   waiverPriority: number | null
   clinchedPlayoffs: boolean
+  seasonCategoryTotals?: Record<string, number>
+  seasonCategoryUsage?: Record<string, { played: number; max: number }>
+  playoffSeed?: number | null
   rosterPlayerIds: string[]
   starterPlayerIds: string[]
   reservePlayerIds: string[]
   /** Players in the `NA` (not active / minors) slot — a subset of `reservePlayerIds`. Absent on older payloads. */
   minorsPlayerIds?: string[]
-  playerMap: Record<string, { name: string; position: string; team: string }>
+  playerMap: Record<string, { name: string; position: string; team: string; eligiblePositions?: string[] }>
   /*
    * 🛑 IMP-04 — WHY THIS TEAM'S ROSTER ARRAYS LOOK THE WAY THEY DO.
    *
@@ -76,6 +81,8 @@ export interface YahooImportTeam {
 export interface YahooImportScheduleWeek {
   week: number
   season: number
+  startDay?: string
+  endDay?: string
   matchups: Array<{
     teamKey1: string
     teamKey2: string
@@ -83,6 +90,9 @@ export interface YahooImportScheduleWeek {
     points2?: number
     categories1?: Record<string, number>
     categories2?: Record<string, number>
+    championship?: boolean
+    winnerTeamKey?: string
+    final?: boolean
   }>
 }
 

@@ -36,6 +36,7 @@ import {
 } from '@/lib/league-import/fantrax/fantraxApi'
 import { normalizeFantraxTeamName } from '@/lib/league-import/fantrax/fantraxTeamIds'
 import { fantraxCategoryPairs } from './fantraxCategorySnapshots'
+import { syncFantraxTradeRules } from '@/lib/league-import/fantrax/fantraxTradeRulesSync'
 import { importedCategoryCacheKey } from './importedCategorySnapshots'
 
 const CACHE_KEY_PREFIX = 'fantrax_matchup_sync'
@@ -242,9 +243,10 @@ export async function runFantraxMatchupParity(input?: {
         continue
       }
 
-      const fetched = await fetchFantraxScheduleWithScores(connection.sourceLeagueId, info.data, {
-        now,
-      })
+      const [fetched] = await Promise.all([
+        fetchFantraxScheduleWithScores(connection.sourceLeagueId, info.data, { now }),
+        syncFantraxTradeRules(connection.sourceLeagueId, connection.season, info.data, now).catch(() => undefined),
+      ])
 
       /*
        * ⚠ ONLY WEEKS WITH A RESULT ARE WRITTEN.

@@ -95,6 +95,10 @@ export const FUTURE_DISCOUNT = 0.85
 export const FULL_SEASON_GAMES: Record<DynastyGradedSport, number> = { NBA: 82, NHL: 82, MLB: 162, SOCCER: 38, NCAAF: 12, NCAAB: 31 }
 /** Players this age or younger make up the pool a draft pick is priced from. */
 const YOUNG_POOL_MAX_AGE: Record<DynastyGradedSport, number> = { NBA: 22, NHL: 22, MLB: 24, SOCCER: 22, NCAAF: 22, NCAAB: 22 }
+export function isEarlyCareerPlayer(sport: DynastyGradedSport, age?: number, collegeYear?: number) {
+  return (age != null && age > 0 && age <= YOUNG_POOL_MAX_AGE[sport]) ||
+    ((sport === 'NCAAF' || sport === 'NCAAB') && collegeYear != null && collegeYear >= 1 && collegeYear <= 2)
+}
 /** Seasons a new draftee usually waits before he scores: junior hockey, the minor leagues. */
 export const PROSPECT_WAIT_SEASONS: Record<DynastyGradedSport, number> = { NBA: 0, NHL: 2, MLB: 2, SOCCER: 0, NCAAF: 0, NCAAB: 0 }
 

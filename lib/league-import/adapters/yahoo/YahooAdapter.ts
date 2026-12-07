@@ -1,3 +1,4 @@
+import { yahooCategoryPlayoff } from './yahooCategoryPlayoff'
 import type { ILeagueImportAdapter } from '../ILeagueImportAdapter'
 import type { NormalizedImportResult, SourceTracking } from '../../types'
 import type { YahooImportPayload } from './types'
@@ -39,6 +40,7 @@ export const YahooAdapter: ILeagueImportAdapter<YahooImportPayload> = {
 
   async normalize(raw) {
     const importBatchId = `yahoo-${raw.league.leagueKey}-${Date.now()}`
+    const categoryPlayoff = yahooCategoryPlayoff(raw)
     const source: SourceTracking = {
       source_provider: 'yahoo',
       source_league_id: raw.league.leagueKey,
@@ -200,7 +202,11 @@ export const YahooAdapter: ILeagueImportAdapter<YahooImportPayload> = {
         // Dashboard. Yahoo exposes a real `is_finished` boolean directly
         // (`YahooImportLeague.isFinished`), already fetched but never surfaced.
         status: raw.league.isFinished ? 'complete' : 'in_season',
-        playoff_team_count: raw.settings?.usesPlayoff ? undefined : 0,
+        playoff_team_count: raw.settings?.usesPlayoff === false ? 0 : raw.settings?.playoffTeamCount ?? undefined,
+        playoff_start_week: raw.settings?.playoffStartWeek ?? undefined,
+        start_week: raw.league.startWeek ?? undefined,
+        current_week: raw.league.currentWeek ?? undefined,
+        ...(raw.league.endWeek != null ? { end_week: raw.league.endWeek } : {}),
         regular_season_length: regularSeasonLength,
         schedule_unit: raw.league.sport === 'NFL' ? 'week' : 'period',
         matchup_frequency: raw.settings?.scoringType ?? 'head',
@@ -208,7 +214,19 @@ export const YahooAdapter: ILeagueImportAdapter<YahooImportPayload> = {
         faab_budget: null,
         ...(taxiSlotCount > 0 ? { taxi_slots: taxiSlotCount } : {}),
         roster_positions: rosterPositions.map((slot) => `${slot.position}:${slot.count}`),
-        yahoo_settings: raw.settings?.raw ?? null,
+        yahoo_settings: raw.settings ? { ...raw.settings.raw, weekly_deadline: raw.settings.raw?.weekly_deadline ?? raw.league.weeklyDeadline,
+          ...(categoryPlayoff ? { categoryPlayoff } : {}) } : null,
+        ...(['roto', 'head', 'headone', 'headpoint'].includes(raw.settings?.scoringType ?? '') ? {
+          category_trade_calendar: raw.schedule.flatMap((period) => period.startDay && period.endDay ? [{
+            week: period.week, startDay: period.startDay, endDay: period.endDay,
+          }] : []),
+          ...(raw.settings?.scoringType === 'roto' && raw.league.season != null ? { category_trade_totals: {
+            season: raw.league.season, asOf: source.imported_at,
+            teams: Object.fromEntries(raw.teams.flatMap((team) => team.seasonCategoryTotals ? [[team.teamKey, team.seasonCategoryTotals]] : [])),
+          }, category_trade_usage: { season: raw.league.season, asOf: source.imported_at,
+            teams: Object.fromEntries(raw.teams.flatMap((team) => team.seasonCategoryUsage ? [[team.teamKey, team.seasonCategoryUsage]] : [])),
+          } } : {}),
+        } : {}),
       },
       rosters,
       scoring,

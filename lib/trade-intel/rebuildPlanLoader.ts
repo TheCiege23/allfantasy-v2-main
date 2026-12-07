@@ -4,6 +4,7 @@ import type { GradeInputs } from '@/lib/decision-os/trade/tradeGradeInputs'
 import type { TradeGradeView } from '@/lib/decision-os/trade/tradeGrade'
 import { leagueWeekFromSettings, playoffSpots, regularSeasonWeeks } from '@/lib/core-app/seasonTimeline'
 import { assessContention, type ContentionState } from './contention'
+import { canCertifyWeeklyPlayoffStatus, weeklyFormat } from '@/lib/core-app/weeklyCapabilities'
 import { suggestionGradeInputs } from './partnerSuggestionGrades'
 import { buildRebuildPlan, type RebuildPlan, type RebuildRoster, type RebuildTrigger } from './rebuildAdvisor'
 import { loadFutureLeans, type FutureLean } from './trajectory'
@@ -15,7 +16,7 @@ import { loadFutureLeans, type FutureLean } from './trajectory'
  *
  * WHEN IT APPLIES. Dynasty and keeper leagues only — rebuilding means building for a next year, and a
  * redraft league has none (owner decision 2026-11-06). Then either the viewer is mathematically out of
- * the race (`assessContention` → `selling`, the one posture that is a fact rather than a judgement), or
+ * the race (`assessContention().eliminated`), or
  * they saved "rebuild" as their trade strategy. Otherwise null: nobody is told to rebuild uninvited.
  */
 
@@ -58,15 +59,18 @@ export async function loadRebuildPlan(ctx: RebuildPlanContext, deps: Partial<Reb
     .map((r) => ({ teamId: r.rosterId, wins: r.wins, losses: r.losses, ties: r.ties }))
   const spots = playoffSpots(ctx.settings)
   const seasonWeeks = regularSeasonWeeks(ctx.settings)
-  const currentWeek = leagueWeekFromSettings(ctx.settings)
+  const week = leagueWeekFromSettings(ctx.settings)
+  const canCertify = weeklyFormat({ settings: ctx.settings }) === 'head-to-head' && canCertifyWeeklyPlayoffStatus(ctx.settings, 'league')
+  const currentWeek = canCertify ? week : null
+  const calendarElimination = currentWeek != null && standings.every((team) => team.wins + team.losses + team.ties === currentWeek - 1)
   const posture = new Map<string, ContentionState | null>(
-    ctx.rosters.map((r) => [r.rosterId, assessContention({ standings, teamId: r.rosterId, playoffSpots: spots, seasonWeeks, currentWeek })]),
+    ctx.rosters.map((r) => [r.rosterId, assessContention({ standings, teamId: r.rosterId, playoffSpots: spots, seasonWeeks, currentWeek, calendarElimination })]),
   )
 
   const mine = posture.get(ctx.viewerRosterId) ?? null
   let trigger: RebuildTrigger
   let basis: string
-  if (mine?.posture === 'selling') {
+  if (mine?.eliminated) {
     trigger = 'eliminated'
     const where =
       mine.weeksRemaining != null && mine.weeksRemaining <= 0

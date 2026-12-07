@@ -50,6 +50,7 @@ type LegacyRosterPlayer = {
   fantraxId?: unknown
   name?: unknown
   primaryPosition?: unknown
+  eligiblePositions?: unknown
   position?: unknown
   nflTeam?: unknown
   team?: unknown
@@ -437,12 +438,13 @@ function medianRosterSize(players: LegacyRosterPlayer[]): number | null {
   return counts.length % 2 === 0 ? Math.round((counts[mid - 1]! + counts[mid]!) / 2) : counts[mid]!
 }
 
-function buildRosterPlayerMap(players: LegacyRosterPlayer[], sport: string): Record<string, { name: string; position: string; team: string }> {
-  const map: Record<string, { name: string; position: string; team: string }> = {}
+function buildRosterPlayerMap(players: LegacyRosterPlayer[], sport: string): FantraxImportPayload['playerMap'] {
+  const map: FantraxImportPayload['playerMap'] = {}
   for (const player of players) {
     const playerId = asString(player.fantraxId)
     if (!playerId) continue
     const position = (asString(player.primaryPosition) || asString(player.position) || 'N/A').toUpperCase()
+    const eligiblePositions = Array.isArray(player.eligiblePositions) ? player.eligiblePositions.map(asString).filter(Boolean) : []
     map[playerId] = {
       /*
        * ⚠ A RAW FANTRAX ID IS NOT A NAME. `|| playerId` put "069b6" in the name
@@ -460,6 +462,7 @@ function buildRosterPlayerMap(players: LegacyRosterPlayer[], sport: string): Rec
       name: asString(player.name) || `Unknown player (${playerId})`,
       position: sport === 'SOCCER' ? fantraxSoccerPosition(position) : position,
       team: asString(player.nflTeam) || (sport === 'SOCCER' ? asString(player.team) : ''),
+      ...(eligiblePositions.length ? { eligiblePositions } : {}),
     }
   }
   return map
@@ -801,7 +804,7 @@ export async function fetchFantraxLeagueForImport(
   const firstUnscored = schedule.find((week) =>
     week.matchups.every((m) => m.points1 == null && m.points2 == null),
   )
-  const usesPeriodCalendar = usesFantraxPeriodCalendar(sport)
+  const usesPeriodCalendar = usesFantraxPeriodCalendar(sport) || Boolean(sourceSettings?.scoringPeriods?.length)
   const currentWeek =
     (usesPeriodCalendar ? sourceCurrentPeriod : null) ??
     firstUnscored?.week ?? (schedule.length > 0 ? schedule[schedule.length - 1].week : null)

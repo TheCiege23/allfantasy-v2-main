@@ -126,3 +126,32 @@ describe('create-league preset', () => {
     }
   })
 })
+
+
+describe('MLB rotisserie league creation and a corrected box', () => {
+  const ctx = { sport: 'MLB' as const, leagueType: 'redraft' as const, idpSelected: false }
+  it.each(['mlb_5x5', 'mlb_6x6'])('carries %s roto from wizard and server presets into the scoring engine', (preset) => {
+    const id = preset + '_roto'
+    expect(listScoringPresetOptions(ctx).map(option => option.id)).toContain(id)
+    expect(getAllowedScoringPresetsFromCatalog(getFallbackLeagueCreateOptionsCatalog(), 'redraft', 'MLB')).toContain(id)
+    expect(buildScoringFromPresetId(id, ctx).scoringSettings).toMatchObject({
+      scoringMode: 'roto', categoryRecordMode: 'roto', categoryPresetId: preset,
+    })
+  })
+  it('breaks an AVG tie on a corrected hit, preserves the HR tie, and reranks the teams', () => {
+    const categories = getCategoryPresetDefinitions('mlb_5x5')!
+    const shared = { r: 4, hr: 2, rbi: 5, sb: 1, w: 1, sv: 1, so: 5, er: 1, outs: 9, p_h: 3, p_bb: 1, ab: 12 }
+    const rank = (hits: number) => rankRotisserieTeams([
+      { id: 'A', stats: { ...shared, h: 3 } },
+      { id: 'B', stats: { ...shared, h: hits } },
+      { id: 'C', stats: { ...shared, h: 2 } },
+    ], categories)
+    const before = rank(3)
+    expect(before.get('A')!.categories.avg.points).toBe(2.5)
+    expect(before.get('B')!.total).toBe(before.get('A')!.total)
+    const after = rank(4)
+    expect(after.get('B')!.categories.avg).toEqual({ value: 4 / 12, points: 3 })
+    expect(after.get('B')!.categories.hr.points).toBe(2)
+    expect(after.get('B')!.total).toBeGreaterThan(after.get('A')!.total)
+  })
+})

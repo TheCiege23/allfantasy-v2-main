@@ -141,7 +141,7 @@ describe("PlayerStatsResolver", () => {
     mockGetPlayerValuesForNames.mockResolvedValue(map)
 
     const result = await resolvePlayerStats("Josh Allen", {
-      sport: "soccer",
+      sport: "nfl",
       scoringFormat: "half_ppr",
     })
 
@@ -156,11 +156,16 @@ describe("PlayerStatsResolver", () => {
     expect(result?.historical[1]?.passingYards).toBe(4300)
 
     expect(mockFindMany).toHaveBeenCalledTimes(1)
-    expect(mockFindMany.mock.calls[0]?.[0]?.where?.sport).toBe("SOCCER")
+    expect(mockFindMany.mock.calls[0]?.[0]?.where?.sport).toBe("NFL")
     expect(mockGetPlayerValuesForNames).toHaveBeenCalledWith(
       ["Josh Allen"],
       expect.objectContaining({ ppr: 0.5 })
     )
+
+    const soccer = await resolvePlayerStats("Josh Allen", { sport: "soccer" })
+    expect(mockFindMany.mock.calls[1]?.[0]?.where?.sport).toBe("SOCCER")
+    expect(mockGetPlayerValuesForNames).toHaveBeenCalledTimes(1)
+    expect(soccer?.projection).toBeNull()
   })
 
   /**

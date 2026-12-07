@@ -63,6 +63,10 @@ export type BoardPlayer = {
   position: string
   /** Fantasy points per game under the league's rules, bonuses derived from one game removed. */
   perGame: number
+  /** Category contributions in standardized units, with higher values helping the team. */
+  categoryContributions?: Record<string, number>
+  statsPerTeamGame?: Record<string, number>
+  appearanceShare?: number
   /** Games behind the projection, when the projection says. */
   sampleGames: number | null
   /** Every other id this player is known by (Rolling Insights, Sleeper), for resolving a surface's id. */

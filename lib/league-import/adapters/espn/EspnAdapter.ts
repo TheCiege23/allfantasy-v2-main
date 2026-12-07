@@ -1,4 +1,4 @@
-import { ESPN_MLB_POINT_KEYS } from '@/lib/league-import/espn/EspnMlbScoring'
+import { espnDailyPointKey } from '@/lib/league-import/espn/EspnDailyScoring'
 import type { ILeagueImportAdapter } from '../ILeagueImportAdapter'
 import type { NormalizedImportResult, SourceTracking } from '../../types'
 import type { EspnImportPayload } from './types'
@@ -111,7 +111,7 @@ export const EspnAdapter: ILeagueImportAdapter<EspnImportPayload> = {
         ? {
             scoring_format: scoringFormat ?? raw.settings.scoringType ?? 'standard',
             rules: raw.settings.scoringItems.map((rule) => ({
-              stat_key: raw.league.sport === 'MLB' && /POINTS/i.test(raw.settings?.scoringType ?? '') ? ESPN_MLB_POINT_KEYS[rule.statId] ?? `espn_stat_${rule.statId}` : `espn_stat_${rule.statId}`,
+              stat_key: (/POINTS/i.test(raw.settings?.scoringType ?? '') ? espnDailyPointKey(raw.league.sport, rule.statId) : undefined) ?? `espn_stat_${rule.statId}`,
               points_value: rule.points,
             })),
             raw: raw.settings.raw,
@@ -242,6 +242,10 @@ export const EspnAdapter: ILeagueImportAdapter<EspnImportPayload> = {
         roster_positions: rosterPositions.map((slot) => `${slot.slot}:${slot.count}`),
         scoring_settings: receptionRule ? { rec: receptionRule.points } : undefined,
         espn_settings: raw.settings?.raw ?? null,
+        ...(/ROTO/i.test(raw.settings?.scoringType ?? '') && raw.league.season != null ? { category_trade_totals: {
+          season: raw.league.season, asOf: source.imported_at,
+          teams: Object.fromEntries(raw.teams.flatMap((team) => team.seasonCategoryTotals ? [[team.teamId, team.seasonCategoryTotals]] : [])),
+        } } : {}),
         // Divisions — ESPN's team divisionId was dropped until 2026-09-17. `null` clears a stale key.
         [STANDINGS_DIVISIONS_KEY]: readEspnDivisions(raw.settings?.raw ?? null, raw.teams),
       },

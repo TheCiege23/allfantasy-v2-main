@@ -157,7 +157,7 @@ export async function resolvePlayerStats(
    * carries only fantasy-relevant players, so for "Lamar Jackson" it names the Ravens QB, not the
    * Falcons CB who shares Rolling Insights' name index. See `resolveHistorical`.
    */
-  const fcLookup = await lookupFantasyCalc(name, settings);
+  const fcLookup = sport === 'NFL' ? await lookupFantasyCalc(name, settings) : null;
   const callerHint =
     options?.position || options?.team
       ? { position: options?.position ?? null, team: options?.team ?? null }
@@ -178,7 +178,7 @@ export async function resolvePlayerStats(
       resolveScheduleDifficultyScore(
         sport,
         historicalResolved.team ??
-          (findMultiADP(name, historicalResolved.position ?? undefined)?.team ?? null)
+          (sport === 'NFL' ? findMultiADP(name, historicalResolved.position ?? undefined)?.team ?? null : null)
       ),
     ]);
 
@@ -190,16 +190,17 @@ export async function resolvePlayerStats(
    * null for any player with no history (every 2026 rookie), against 178 known NFL homonym
    * groups.
    */
+  const nflAdp = sport === 'NFL' ? findMultiADP(name) : null;
   const fallbackPosition =
     historicalResolved.position ??
     projection?.position ??
-    (findMultiADP(name)?.position ?? null) ??
+    nflAdp?.position ??
     marketAdp?.position ??
     null;
   const fallbackTeam =
     historicalResolved.team ??
     projection?.team ??
-    (findMultiADP(name)?.team ?? null) ??
+    nflAdp?.team ??
     marketAdp?.team ??
     null;
 

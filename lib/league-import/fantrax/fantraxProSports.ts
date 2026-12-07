@@ -204,6 +204,15 @@ const LINEUP_SLOT_CODES: Record<'NFL' | 'NCAAF' | 'MLB' | 'SOCCER', Record<strin
   },
 }
 
+export function fantraxDailyEligibility(sport: string, raw: unknown): string[] {
+  const codes = sport === 'NBA' || sport === 'NHL' ? SLOT_CODES[sport] : sport === 'MLB' ? LINEUP_SLOT_CODES.MLB : null
+  if (!codes || typeof raw !== 'string') return []
+  return [...new Set(raw.split(',').flatMap((part) => {
+    const slot = codes[part.trim().toUpperCase()]
+    return slot ? [slot] : []
+  }))]
+}
+
 export function fantraxSoccerPosition(position: string): string {
   return LINEUP_SLOT_CODES.SOCCER[position] ?? position
 }

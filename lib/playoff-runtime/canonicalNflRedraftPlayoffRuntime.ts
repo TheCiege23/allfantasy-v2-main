@@ -104,6 +104,7 @@ export type NflRedraftRegularSeasonMatchupInput = {
   awayScore?: number | null
   status?: string | null
   isMedianMatchup?: boolean | null
+  categoryRecord?: { home: number; away: number; ties: number }
 }
 
 type NflRedraftPlayoffBracketStatus = 'not_generated' | 'pending' | 'active' | 'locked' | 'complete'
@@ -545,7 +546,7 @@ function exactWinPct(team: Pick<NflRedraftPlayoffTeamState, 'wins' | 'losses' | 
 }
 
 /** Values that need more than the team row: the all-play share and the season's coin-flip draw. */
-type TiebreakerContext = { allPlay: Map<string, number>; coinSeed: string }
+type TiebreakerContext = { allPlay: Map<string, number>; coinSeed: string; recentScores?: Map<string, number>; recentResults?: Map<string, number> }
 
 const EMPTY_CONTEXT: TiebreakerContext = { allPlay: new Map(), coinSeed: '' }
 
@@ -559,6 +560,7 @@ function tiebreakerValue(team: NflRedraftPlayoffTeamState, key: string, ctx: Tie
     case 'winning_percentage':
       return exactWinPct(team)
     case 'wins':
+    case 'more_wins':
       return team.wins
     case 'losses':
       return -team.losses
@@ -570,6 +572,12 @@ function tiebreakerValue(team: NflRedraftPlayoffTeamState, key: string, ctx: Tie
     case 'points_for':
     case 'pf':
       return team.pointsFor
+    case 'higher_points_against':
+      return team.pointsAgainst
+    case 'recent_scores':
+      return ctx.recentScores?.get(team.rosterId) ?? 0
+    case 'recent_results':
+      return ctx.recentResults?.get(team.rosterId) ?? 0
     case 'points_against':
     case 'pa':
       return -team.pointsAgainst
@@ -581,7 +589,7 @@ function tiebreakerValue(team: NflRedraftPlayoffTeamState, key: string, ctx: Tie
   }
 }
 
-const HEAD_TO_HEAD_KEYS = new Set(['head_to_head', 'h2h'])
+const HEAD_TO_HEAD_KEYS = new Set(['head_to_head', 'h2h', 'head_to_head_balanced'])
 
 /** Head-to-head results between pairs of teams: `index.get(a)?.get(b)` is a's record vs b. */
 type HeadToHeadIndex = Map<string, Map<string, { wins: number; losses: number; ties: number }>>
@@ -591,14 +599,14 @@ function buildHeadToHeadIndex(
   regularSeasonEndWeek: number | null,
 ): HeadToHeadIndex {
   const index: HeadToHeadIndex = new Map()
-  const bump = (a: string, b: string, outcome: 'wins' | 'losses' | 'ties') => {
+  const bump = (a: string, b: string, outcome: 'wins' | 'losses' | 'ties', count = 1) => {
     let row = index.get(a)
     if (!row) {
       row = new Map()
       index.set(a, row)
     }
     const record = row.get(b) ?? { wins: 0, losses: 0, ties: 0 }
-    record[outcome] += 1
+    record[outcome] += count
     row.set(b, record)
   }
   for (const matchup of matchups ?? []) {
@@ -610,6 +618,16 @@ function buildHeadToHeadIndex(
     if (!COMPLETE_STATUSES.has(normalizedText(matchup.status))) continue
     const week = intOrNull(matchup.week)
     if (regularSeasonEndWeek != null && week != null && week > regularSeasonEndWeek) continue
+    if (matchup.categoryRecord) {
+      const { home: wins, away: losses, ties } = matchup.categoryRecord
+      bump(home, away, 'wins', wins)
+      bump(home, away, 'losses', losses)
+      bump(away, home, 'wins', losses)
+      bump(away, home, 'losses', wins)
+      bump(home, away, 'ties', ties)
+      bump(away, home, 'ties', ties)
+      continue
+    }
     const homeScore = numberOrZero(matchup.homeScore)
     const awayScore = numberOrZero(matchup.awayScore)
     if (homeScore > awayScore) {
@@ -680,6 +698,25 @@ function headToHeadScores(group: NflRedraftPlayoffTeamState[], index: HeadToHead
   return scores
 }
 
+function balancedHeadToHeadScores(group: NflRedraftPlayoffTeamState[], index: HeadToHeadIndex): Map<string, number> {
+  const scores = new Map<string, number>()
+  let seriesSize: number | undefined
+  for (const team of group) {
+    let wins = 0
+    for (const other of group) {
+      if (other === team) continue
+      const series = index.get(team.rosterId)?.get(other.rosterId)
+      if (!series) return new Map()
+      const games = series.wins + series.losses + series.ties
+      seriesSize ??= games
+      if (games !== seriesSize) return new Map()
+      wins += series.wins + series.ties / 2
+    }
+    scores.set(team.rosterId, wins)
+  }
+  return scores
+}
+
 function finalFallback(a: NflRedraftPlayoffTeamState, b: NflRedraftPlayoffTeamState): number {
   return a.displayName.localeCompare(b.displayName) || a.rosterId.localeCompare(b.rosterId)
 }
@@ -703,7 +740,7 @@ function rankTeams(
     const key = tiebreakers[keyIndex]
     let valueOf: (team: NflRedraftPlayoffTeamState) => number | string
     if (HEAD_TO_HEAD_KEYS.has(key)) {
-      const scores = headToHeadScores(group, h2h)
+      const scores = key === 'head_to_head_balanced' ? balancedHeadToHeadScores(group, h2h) : headToHeadScores(group, h2h)
       for (const [rosterId, score] of scores) h2hOut?.set(rosterId, score)
       valueOf = (team) => scores.get(team.rosterId) ?? 0
     } else {
@@ -725,7 +762,16 @@ function rankTeams(
     }
     return out
   }
-  return rank(teams, 0)
+  if (!tiebreakers.includes('head_to_head_balanced') || teams.length <= 2) return rank(teams, 0)
+  // ESPN restarts the entire tiebreak once a seed leaves the eligible pool.
+  const remaining = [...teams]
+  const order: NflRedraftPlayoffTeamState[] = []
+  while (remaining.length > 0) {
+    const winner = rank(remaining, 0)[0]!
+    order.push(winner)
+    remaining.splice(remaining.indexOf(winner), 1)
+  }
+  return order
 }
 
 /**
@@ -783,7 +829,9 @@ function seedTeams(
     }
   }
 
-  for (const team of sorted) {
+  const restartSeeding = settings.tiebreakers.includes('head_to_head_balanced')
+  const wildcards = restartSeeding ? ranked(sorted.filter((team) => !qualifiedBy.has(team.rosterId))) : sorted
+  for (const team of wildcards) {
     if (selectedRosterIds.length >= settings.playoffTeamCount) break
     if (selectedRosterIds.includes(team.rosterId)) continue
     selectedRosterIds.push(team.rosterId)
@@ -796,10 +844,12 @@ function seedTeams(
   const winnersFirst = settings.divisionWinnersTopSeeds
     ? [
         ...ranked(sorted.filter((team) => qualifiedBy.get(team.rosterId) === 'division')),
-        ...ranked(sorted.filter((team) => selectedSet.has(team.rosterId) && qualifiedBy.get(team.rosterId) !== 'division')),
+        ...(restartSeeding ? wildcards.filter((team) => selectedSet.has(team.rosterId))
+          : ranked(sorted.filter((team) => selectedSet.has(team.rosterId) && qualifiedBy.get(team.rosterId) !== 'division'))),
       ]
     : null
-  const selected = winnersFirst ?? ranked(sorted.filter((team) => selectedSet.has(team.rosterId)))
+  const selected = winnersFirst ?? (restartSeeding ? wildcards.filter((team) => selectedSet.has(team.rosterId))
+    : ranked(sorted.filter((team) => selectedSet.has(team.rosterId))))
 
   const seededTeams = [...selected, ...sorted.filter((team) => !selectedSet.has(team.rosterId))]
   const teamsWithSeeds = seededTeams.map((team, index) => {
@@ -1496,6 +1546,48 @@ export function buildPlayoffRuntimeEvent(input: {
     createdAt: input.occurredAt,
     payload: input.payload ?? {},
   })
+}
+
+function recentScoreRanks(ids: string[], weeks: Map<number, Map<string, number>>) {
+  const ordered = [...weeks].sort(([a], [b]) => b - a).map(([, scores]) => scores)
+  const compare = (a: string, b: string) => {
+    for (const scores of ordered) {
+      const diff = (scores.get(b) ?? 0) - (scores.get(a) ?? 0)
+      if (diff !== 0) return diff
+    }
+    return 0
+  }
+  const ranked = [...ids].sort(compare)
+  let rank = ranked.length
+  return new Map(ranked.map((id, index) => {
+    if (index > 0 && compare(ranked[index - 1]!, id) !== 0) rank = ranked.length - index
+    return [id, rank]
+  }))
+}
+
+/** Reuse the league’s resolved seeding rules on simulated regular-season results. */
+export function seedProjectedPlayoffField(state: NflRedraftPlayoffRuntimeState, teams: NflRedraftPlayoffTeamInput[],
+  results: NflRedraftRegularSeasonMatchupInput[]): NflRedraftPlayoffRuntimeState {
+  const settings = state.settings
+  const weeks = regularSeasonWeekScores(results, settings.regularSeasonEndWeek)
+  const ids = teams.map(({ rosterId }) => rosterId)
+  const recentScores = settings.tiebreakers.includes('recent_scores') ? recentScoreRanks(ids, weeks) : undefined
+  const recentResults = settings.tiebreakers.includes('recent_results') ? recentScoreRanks(ids, regularSeasonWeekScores(
+    results.map((row) => {
+      const categories = row.categoryRecord
+      if (categories) {
+        const total = categories.home + categories.away + categories.ties
+        return { ...row, homeScore: (categories.home + categories.ties / 2) / total,
+          awayScore: (categories.away + categories.ties / 2) / total }
+      }
+      const result = Math.sign(Number(row.homeScore) - Number(row.awayScore))
+      return { ...row, homeScore: result, awayScore: -result }
+    }), settings.regularSeasonEndWeek)) : undefined
+  const seeded = seedTeams(teams.map(normalizeTeam), settings, buildHeadToHeadIndex(results, settings.regularSeasonEndWeek), {
+    allPlay: allPlayShares(weeks), recentScores, recentResults,
+    coinSeed: `${state.leagueId}:${state.season}`,
+  })
+  return { ...state, ...seeded }
 }
 
 export function buildNflRedraftPlayoffRuntimeState(input: {

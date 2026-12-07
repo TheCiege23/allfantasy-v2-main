@@ -4,7 +4,7 @@ import { resolveLeagueConcept } from '@/lib/league/leagueConceptOptions'
 /** Coverage of the shared proposal grader, distinct from advisory format notes. */
 const GAPS: Record<string, string> = {
   keeper: 'Keeper costs and future keeper surplus are not included in the displayed player values.',
-  salary_cap: 'Contract surplus and future salary commitments are not included in player values. A separate cap check evaluates affordability when configured.',
+  salary_cap: 'Contract terms, cap commitments and recent winning bids are shown in the league recommendation when records are available.',
   guillotine: 'A specialized NFL/NBA Guilly grade uses lineup replacement, expected survival weeks, and FAAB purchasing power; other sports still need a format-specific model.',
   survivor: 'Tribe transfers, immunity assets and elimination state are not priced into the grade.',
   survivor_guillotine: 'The expanding lineup and future player-pool releases are not priced; this format prohibits trades.',
