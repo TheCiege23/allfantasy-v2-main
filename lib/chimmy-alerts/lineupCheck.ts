@@ -4,7 +4,7 @@ import { renderNotificationEmail, type NotificationEmailItem } from '@/lib/notif
 import { nflNotificationImage } from '@/lib/notifications/notificationImages'
 import { getTeamInfo, normalizeTeamAbbrev } from '@/lib/team-abbrev'
 import { preferenceMuteReason, type ChimmyAlertPreferenceMuteReason } from './ChimmyAlertSuppressionEngine'
-import { chimmyChatHref, type ProactiveFrom } from './proactiveLinks'
+import { chimmyChatHref, pushSetupEmailAction, type ProactiveFrom } from './proactiveLinks'
 import type { ChimmyAlertUserPreferences } from './types'
 
 /**
@@ -357,6 +357,7 @@ export function renderLineupCheck(
     title: `${plural(fixes, 'lineup change', 'lineup changes')} to review`,
     summary: 'Check your starters before kickoff. Projections use your league’s scoring.',
     sections,
+    footerAction: pushSetupEmailAction(base),
     baseUrl: opts.baseUrl,
   })
 

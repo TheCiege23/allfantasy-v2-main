@@ -3,7 +3,7 @@ import { renderNotificationEmail } from '@/lib/notifications/designedNotificatio
 import { nflNotificationImage, notificationImageUrl } from '@/lib/notifications/notificationImages'
 import { preferenceMuteReason, type ChimmyAlertPreferenceMuteReason } from './ChimmyAlertSuppressionEngine'
 import type { ScheduledGame } from './lineupCheck'
-import { chimmyChatHref, type ProactiveFrom } from './proactiveLinks'
+import { chimmyChatHref, pushSetupEmailAction, type ProactiveFrom } from './proactiveLinks'
 import type { ChimmyAlertUserPreferences } from './types'
 
 /**
@@ -218,6 +218,7 @@ export function renderWaiverCheck(
     title: picks.length === 1 ? 'One pickup to review' : `${picks.length} pickups to review`,
     summary: 'Confirm each player is available before placing a claim.',
     sections,
+    footerAction: pushSetupEmailAction(base),
     baseUrl: opts.baseUrl,
   })
 

@@ -657,6 +657,8 @@ a.af-nt-row-link:hover { background: var(--chip); }
 
 .af-nt-filter,
 .af-nt-filter-menu select {
+  box-sizing: border-box;
+  min-inline-size: 44px;
   min-height: 44px;
   padding: 7px 12px;
   font-size: 13px;
@@ -694,6 +696,7 @@ a.af-nt-row-link:hover { background: var(--chip); }
   top: calc(100% + 6px);
   display: grid;
   gap: 8px;
+  box-sizing: border-box;
   width: min(100%, 300px);
   padding: 10px;
   border: 1px solid var(--line2);

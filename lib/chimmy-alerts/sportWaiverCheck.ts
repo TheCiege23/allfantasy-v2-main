@@ -3,7 +3,7 @@ import { renderNotificationEmail } from '@/lib/notifications/designedNotificatio
 import { notificationImageUrl } from '@/lib/notifications/notificationImages'
 import { knownDailySportSeasons, resolveDailySportSeasonStart } from '@/lib/season-week/dailySportSeasonStarts'
 import { isPerGameBasis, waiverSportLabel, waiverSportPlan, type WaiverValueBasis } from '@/lib/waivers/waiverSportBasis'
-import { chimmyChatHref, type ProactiveFrom } from './proactiveLinks'
+import { chimmyChatHref, pushSetupEmailAction, type ProactiveFrom } from './proactiveLinks'
 import { waiverBoardHref, waiverCheckPrompt } from './waiverCheck'
 import {
   SPORT_WAIVER_ALERT_MAX_PICKS,
@@ -321,6 +321,7 @@ export function renderSportWaiverCheck(
     title: picks.length === 1 ? 'One pickup to review' : `${picks.length} pickups to review`,
     summary: 'Gains are per game. Confirm each player is available before placing a claim.',
     sections,
+    footerAction: pushSetupEmailAction(base),
     baseUrl: opts.baseUrl,
   })
 
