@@ -438,6 +438,7 @@ export function PlayerDetailModal(props: PlayerDetailModalProps) {
                 teamLogoUrl={normalized?.teamLogoUrl ?? player.teamLogoUrl ?? null}
                 teamAbbr={player.team ?? null}
                 position={player.position ?? null}
+                sport={sport}
                 size={rsModal ? 144 : 112}
                 testIdBase="player-detail-avatar"
                 className={rsModal ? 'rounded-xl shadow-[0_12px_40px_rgba(0,0,0,0.45)]' : ''}

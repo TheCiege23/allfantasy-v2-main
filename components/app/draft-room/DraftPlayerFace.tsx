@@ -41,6 +41,7 @@ export function DraftPlayerFace({
       teamLogoUrl={crest}
       teamAbbr={hasClub ? club : null}
       position={position}
+      sport={sport}
       size={size}
       testIdBase={testIdBase}
     />

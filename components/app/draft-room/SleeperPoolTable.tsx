@@ -273,6 +273,7 @@ function SleeperRow(props: SleeperRowProps) {
               teamLogoUrl={teamLogoUrl}
               teamAbbr={p.team ?? null}
               position={p.position}
+              sport={draftSport}
               size={40}
               testIdBase={`${testIdBase}-avatar`}
               highlighted={selected}

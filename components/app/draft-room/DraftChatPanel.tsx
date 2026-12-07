@@ -59,6 +59,7 @@ export type DraftChatSendPayload = {
 
 export type DraftChatPanelProps = {
   messages: DraftChatMessage[]
+  sport?: string | null
   /**
    * Post a message. MUST reject on failure: the composer clears the box before it awaits
    * this and only puts the message back when it rejects. Resolve with the new id so
@@ -133,6 +134,7 @@ function toListMessage(m: DraftChatMessage): ChatListMessage {
 
 export function DraftChatPanel({
   messages,
+  sport,
   onSend,
   sending = false,
   leagueChatSync = false,
@@ -470,6 +472,7 @@ export function DraftChatPanel({
                 teamLogoUrl={meta?.teamLogoUrl ?? null}
                 teamAbbr={meta?.nflTeam ?? null}
                 position={meta?.position ?? null}
+                sport={sport}
                 displayName={meta?.playerName ?? 'Player'}
                 size={28}
                 testIdBase="draft-chat-pick-headshot"
@@ -532,6 +535,7 @@ export function DraftChatPanel({
                   headshotUrl={ev.headshotUrl}
                   teamAbbr={ev.team}
                   position={ev.position}
+                  sport={sport}
                   displayName={ev.playerName}
                   size={40}
                   testIdBase="draft-chat-event-headshot"
@@ -573,6 +577,7 @@ export function DraftChatPanel({
                   teamLogoUrl={m.playerContext.teamLogoUrl ?? null}
                   teamAbbr={m.playerContext.team ?? null}
                   position={m.playerContext.position ?? null}
+                  sport={sport}
                   displayName={m.playerContext.playerName ?? 'Player'}
                   size={44}
                   testIdBase="draft-chat-player-context-avatar"

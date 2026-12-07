@@ -20,6 +20,7 @@ type QueueSortMode = 'queue' | 'name' | 'adp' | 'rank'
 
 type QueuePanelProps = {
   queue: QueueEntry[]
+  sport?: string | null
   playerMetaById?: Record<
     string,
     {
@@ -81,6 +82,7 @@ export const QUEUE_FILTERS_MIN_PLAYERS = 6
 
 export function QueuePanel({
   queue,
+  sport,
   playerMetaById,
   canDraft,
   onRemove,
@@ -496,6 +498,7 @@ export function QueuePanel({
                     teamLogoUrl={meta.teamLogoUrl}
                     teamAbbr={entry.team}
                     position={entry.position}
+                    sport={sport}
                     displayName={entry.playerName}
                     size={28}
                     testIdBase={`draft-queue-avatar-${displayIndex}`}

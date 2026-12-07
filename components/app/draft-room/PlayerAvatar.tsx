@@ -31,6 +31,8 @@ export interface PlayerAvatarProps {
    * represent the team, not an individual player). All other positions follow
    * the standard rules (headshot → initials/silhouette; team logo is badge-only). */
   position?: string | null
+  /** Distinguishes soccer defenders from football team defenses. */
+  sport?: string | null
   /** Outer size in px. Defaults to 40 (pool card). Use larger for modal headers. */
   size?: number
   /** Optional override testid base. Default 'player-avatar'. */
@@ -48,6 +50,7 @@ export function PlayerAvatar({
   teamLogoUrl,
   teamAbbr,
   position,
+  sport,
   size = 40,
   testIdBase = 'player-avatar',
   className = '',
@@ -67,7 +70,7 @@ export function PlayerAvatar({
   // F.1 — DEF (team defense) rows promote the team logo to the primary avatar.
   // We only enter this branch when there's a usable logo URL; otherwise we fall
   // through to the standard headshot → initials/silhouette pipeline.
-  const isDefRow = isDefRowForAvatar(position)
+  const isDefRow = isDefRowForAvatar(position, sport)
   const showDefLogoAsPrimary = isDefRow && showTeamLogo && !defLogoError
 
   const showImg = !showDefLogoAsPrimary && source === 'headshot' && !imgError
