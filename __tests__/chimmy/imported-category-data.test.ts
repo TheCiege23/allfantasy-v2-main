@@ -50,7 +50,8 @@ describe('ESPN imported category totals', () => {
     expect(pair).toBeDefined()
     const configured = raw.settings.scoringSettings.scoringItems.map((item: { statId: number }) => String(item.statId))
     expect(Object.keys(pair!.categories1!)).toEqual(expect.arrayContaining(configured))
-    expect(Object.keys(pair!.categories1!)).toHaveLength(configured.length)
+    // Pitching outs and the ratio components are kept even when they are display-only stats.
+    for (const stat of ['34', '37', '39', '45']) expect(pair!.categories1![stat]).toEqual(expect.any(Number))
     expect(verifiedCategoryPairs([pair!], (id) => id)).toHaveLength(1)
   })
 
