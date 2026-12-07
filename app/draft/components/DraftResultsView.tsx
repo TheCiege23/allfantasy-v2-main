@@ -1,18 +1,41 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { DraftBoard } from './DraftBoard'
 import { PlanRefusalNotice } from '@/components/monetization/PlanRefusalNotice'
 import { currentPathForReturn, readPlanRefusal, type PlanRefusal } from '@/lib/monetization/planRefusal'
-import type { DraftPickRecord, DraftPickOrderEntry, DraftStatePayload } from '../types'
+import type { DraftPickRecord, DraftPickOrderEntry, DraftPlayerRow, DraftStatePayload } from '../types'
 
 type Props = {
   state: DraftStatePayload
   picks: DraftPickRecord[]
   sessionId: string
+  sport: string
+  playersById: Record<string, DraftPlayerRow>
+  mockDraftId?: string | null
 }
 
-export function DraftResultsView({ state, picks, sessionId }: Props) {
+export function DraftResultsView({ state, picks, sessionId, sport, playersById, mockDraftId }: Props) {
+  const [loadedPlayers, setLoadedPlayers] = useState<Record<string, DraftPlayerRow>>({})
+  const displayPlayers = useMemo(() => ({ ...loadedPlayers, ...playersById }), [loadedPlayers, playersById])
+  const needsPlayerData = picks.some((pick) => pick.playerId && !playersById[pick.playerId])
+
+  useEffect(() => {
+    if (!needsPlayerData) return
+    const controller = new AbortController()
+    const params = new URLSearchParams({ sport })
+    if (mockDraftId) params.set('mockDraftId', mockDraftId)
+    void fetch(`/api/draft/players?${params}`, { signal: controller.signal })
+      .then(async (response) => response.ok ? response.json() as Promise<{ players?: DraftPlayerRow[] }> : null)
+      .then((data) => {
+        if (data?.players && !controller.signal.aborted) {
+          setLoadedPlayers(Object.fromEntries(data.players.map((player) => [player.id, player])))
+        }
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [mockDraftId, needsPlayerData, sport])
+
   const [recap, setRecap] = useState<string | null>(null)
   const [grade, setGrade] = useState<string | null>(null)
   // Grade and Recap are AF Pro / AF Supreme with a daily cap (owner, 2026-11-28): show the plan and its link.
@@ -53,6 +76,8 @@ export function DraftResultsView({ state, picks, sessionId }: Props) {
         numRounds={state.numRounds}
         pickOrder={order}
         picks={picks}
+        sport={sport}
+        playersById={displayPlayers}
         currentOverall={state.numTeams * state.numRounds + 1}
       />
       <div className="flex flex-wrap gap-2">

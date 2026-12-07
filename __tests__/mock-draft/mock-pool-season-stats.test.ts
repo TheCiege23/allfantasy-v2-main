@@ -137,7 +137,7 @@ describe('attachSeasonStatsToMockPool', () => {
       [{ name: 'Defender', position: 'DEF', playerId: '123', rollingInsightsId: '111' }],
       { sport: 'SOCCER' },
     )
-    expect(recorded).toHaveBeenCalledWith('SOCCER', [{ player_id: '123', rollingInsightsId: '111' }])
+    expect(recorded).toHaveBeenCalledWith('SOCCER', [{ player_id: '123', full_name: 'Defender', team_abbreviation: null, rollingInsightsId: '111' }])
     expect(result[0]).toMatchObject({
       statSeason: '2026', display: { stats: { cleanSheets: 3, goals: 0, assists: 5, shotsOnGoal: 8 } },
     })

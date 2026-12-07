@@ -612,7 +612,7 @@ export async function GET(
       team: player.team,
       team_abbreviation: null,
       image_url: player.imageUrl,
-      rollingInsightsId: player.rollingInsightsId,
+      rollingInsightsId: 'rollingInsightsId' in player ? player.rollingInsightsId : null,
     }))).catch(() => null),
   ])
   const result: TradeableRoster[] = await Promise.all(

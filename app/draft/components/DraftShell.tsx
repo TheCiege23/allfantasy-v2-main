@@ -356,7 +356,7 @@ export function DraftShell({
   if (state.status === 'complete') {
     return (
       <div className="min-h-screen bg-[#0d1117]">
-        <DraftResultsView state={state} picks={picks} sessionId={sessionId} />
+        <DraftResultsView state={state} picks={picks} sessionId={sessionId} sport={sport} playersById={poolPlayersById} mockDraftId={roomId} />
       </div>
     )
   }

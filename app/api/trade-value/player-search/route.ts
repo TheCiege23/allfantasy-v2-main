@@ -189,7 +189,7 @@ export async function GET(req: NextRequest) {
         return {
           kind: 'player', sport: metrics.sport, playerId: row.rosterPlayerId ?? row.playerId, name: row.playerName,
           position: row.position, team: identity?.team ?? row.team ?? null, headshotUrl: identity?.imageUrl ?? null,
-          rollingInsightsId: identity?.rollingInsightsId ?? null,
+          rollingInsightsId: identity && 'rollingInsightsId' in identity ? identity.rollingInsightsId : null,
           value: row.dynastyTradeValue ?? row.tradeValue,
           valueUnit: row.tradeValueUnit, rank: row.rank, weeklyProjection: row.weekly, source: 'allfantasy',
           ...(platform === 'sleeper' && row.rosterPlayerId ?

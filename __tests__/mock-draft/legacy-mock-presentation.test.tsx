@@ -1,10 +1,11 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DraftBoard } from '@/app/draft/components/DraftBoard'
+import { DraftResultsView } from '@/app/draft/components/DraftResultsView'
 import { DraftPlayerModal } from '@/app/draft/components/DraftPlayerModal'
 import { QueuePanel } from '@/app/draft/components/QueuePanel'
 import { RosterPanel } from '@/app/draft/components/RosterPanel'
-import type { DraftPickRecord, DraftPlayerRow } from '@/app/draft/types'
+import type { DraftPickRecord, DraftPlayerRow, DraftStatePayload } from '@/app/draft/types'
 
 const { boardProps } = vi.hoisted(() => ({ boardProps: vi.fn() }))
 vi.mock('@/components/app/draft-room/DraftBoardPreview', () => ({
@@ -55,6 +56,27 @@ describe('legacy mock draft presentation', () => {
         }),
       },
     }))
+  })
+
+  it('reloads completed mock results with the room sport and drafted-player media', async () => {
+    const state: DraftStatePayload = {
+      id: 'mock-session', mode: 'mock', status: 'complete', currentPick: 2, currentRound: 1, currentTeamIndex: 0,
+      timerEndsAt: null, timerPaused: false, pickOrder: [], leagueId: null, roomId: 'mock-room',
+      numTeams: 1, numRounds: 1, timerSeconds: 60, updatedAt: '',
+    }
+    const fetchPlayers = vi.fn(async () => Response.json({ players: [defender] }))
+    vi.stubGlobal('fetch', fetchPlayers)
+    render(<DraftResultsView state={state} picks={[pick]} sessionId={state.id}
+      sport="SOCCER" playersById={{}} mockDraftId="mock-room" />)
+    await waitFor(() => expect(boardProps).toHaveBeenLastCalledWith(expect.objectContaining({
+      sport: 'SOCCER',
+      poolPlayerById: {
+        [defender.id]: expect.objectContaining({
+          display: expect.objectContaining({ assets: expect.objectContaining({ headshotUrl: portrait, teamLogoUrl: crest }) }),
+        }),
+      },
+    })))
+    expect(fetchPlayers).toHaveBeenCalledWith('/api/draft/players?sport=SOCCER&mockDraftId=mock-room', expect.anything())
   })
 
   it('shows the cached portrait, crest and recorded stats in the queue', () => {

@@ -186,7 +186,12 @@ async function soccerFields(entries: Row[]): Promise<Array<MockSeasonStatFields 
   const players = entries.flatMap((entry) => {
     const playerId = str(entry.playerId)
     const rollingInsightsId = str(entry.rollingInsightsId)
-    return playerId && rollingInsightsId ? [{ player_id: playerId, rollingInsightsId }] : []
+    return playerId && rollingInsightsId ? [{
+      player_id: playerId,
+      full_name: str(entry.name) ?? '',
+      team_abbreviation: str(entry.team),
+      rollingInsightsId,
+    }] : []
   })
   if (!players.length) return entries.map(() => null)
   const { loadRecordedPlayerSeasonStats } = await import('@/lib/waiver-wire/recordedPlayerSeasonStats')

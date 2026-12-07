@@ -130,22 +130,35 @@ function viewerSide(t: LeagueTradeHistoryItem): boolean {
   return Boolean(t.viewerIsParticipant || t.viewerIsProposer || t.viewerIsReceiver || t.direction !== 'complete')
 }
 
-/** Up to three assets as face + short name; the rest as "+N more". */
+/** Summarize the first three assets and let managers open the rest. */
 function AssetFaces({ assets, sport }: { assets: LeagueTradeAsset[]; sport?: string | null }) {
   if (!assets.length) return <span className="nls-muted">Nothing</span>
+  const summary = assets.slice(0, 3)
+  const extra = assets.slice(3)
   return (
-    <ul className="nls-trade-faces">
-      {assets.slice(0, 3).map((a) => {
-        const isPlayer = !a.pick && Boolean(a.playerId || a.headshotUrl)
-        return (
-          <li key={a.id} data-media={isPlayer || undefined}>
-            {isPlayer ? <PlayerAvatar name={a.label} headshotUrl={a.headshotUrl} teamLogoUrl={a.teamLogoUrl} team={a.team} sport={sport} /> : null}
-            <span>{isPlayer ? shortPlayerName(a.label) : a.label}</span>
-          </li>
-        )
-      })}
-      {assets.length > 3 ? <li className="nls-trade-faces-more">+{assets.length - 3} more</li> : null}
-    </ul>
+    <>
+      <ul className="nls-trade-faces">
+        {summary.map((asset) => {
+          const isPlayer = !asset.pick && Boolean(asset.playerId || asset.headshotUrl)
+          const stat = asset.seasonStatsSummary?.[0]
+          return (
+            <li key={asset.id} data-media={isPlayer || undefined}>
+              {isPlayer ? <PlayerAvatar name={asset.label} headshotUrl={asset.headshotUrl} teamLogoUrl={asset.teamLogoUrl} team={asset.team} sport={sport} /> : null}
+              <span className="nls-trade-face-text">
+                <span>{isPlayer ? shortPlayerName(asset.label) : asset.label}</span>
+                {isPlayer && stat ? <small>{stat}</small> : null}
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+      {extra.length ? (
+        <details className="nls-trade-faces-more nls-givegets">
+          <summary>+{extra.length} more</summary>
+          <AssetList assets={extra} sport={sport} />
+        </details>
+      ) : null}
+    </>
   )
 }
 
