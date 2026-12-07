@@ -23,7 +23,7 @@ describe('buildLeaguePickBoard', () => {
     expect(board.seasons).toEqual([2027, 2028])
     expect(team('a').bySeason[2027]).toEqual([
       { season: 2027, round: 1, label: '1st', fromTeam: null },
-      { season: 2027, round: 1, label: '1st', fromTeam: 'Bears' },
+      { season: 2027, round: 1, label: '1st', fromTeam: 'Bears', originalRosterId: 'b' },
       { season: 2027, round: 2, label: '2nd', fromTeam: null },
     ])
     expect(team('a')).toMatchObject({ total: 5, firsts: 3 })

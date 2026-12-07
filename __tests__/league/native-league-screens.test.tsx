@@ -181,22 +181,33 @@ describe('NativeTradesScreen', () => {
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/trades/t1/accept') && c.init?.method === 'POST')).toBe(true))
   })
 
-  it('open offers and history draw both sides with faces; the history filter appears only past a handful (2026-12-02)', async () => {
+  it('open offers and history show player media and one stat with extra assets expandable', async () => {
     const ts = new Date(Date.now() - 3 * 86_400_000).toISOString()
-    const player = (id: string, label: string) => ({ id, label, playerId: id, headshotUrl: null, team: 'DET' })
+    const player = (id: string, label: string) => ({
+      id, label, playerId: id, headshotUrl: '/headshot.png', team: 'DET', teamLogoUrl: '/crest.png',
+      seasonStatsSummary: ['RUSH YDS/G 92.3', 'REC/G 3.1'],
+    })
     const mine = { id: 'o1', direction: 'outgoing', partnerName: 'Open Team 5', timestamp: ts, status: 'pending', viewerIsProposer: true, sent: [player('p1', 'Jahmyr Gibbs')], received: [player('p2', 'Drake London'), player('p3', 'Puka Nacua'), player('p4', 'Sam LaPorta'), player('p5', 'Jake Ferguson')] }
     const done = { id: 'h1', direction: 'complete', partnerName: 'Open Team 9', proposerName: 'Open Team 9', receiverName: 'Open Team 4', timestamp: ts, status: 'rejected', sent: [player('p6', 'Bijan Robinson')], received: [player('p7', 'Ja\'Marr Chase')] }
     stubFetch({ '/api/league/trades-panel': { activeTrades: [mine], historyTrades: [done], tradeBlock: [] } })
     render(<NativeTradesScreen league={league} teams={[]} />)
     const offer = await screen.findByRole('listitem', { name: /^To Open Team 5:/ })
     expect(within(offer).getByText('You give')).toBeTruthy()
-    expect(within(offer).getByText('J. Gibbs')).toBeTruthy()
-    // Three faces, the fourth counted.
-    expect(within(offer).getByText('+1 more')).toBeTruthy()
-    expect(within(offer).queryByText('J. Ferguson')).toBeNull()
+    const asset = within(offer).getByText('J. Gibbs').closest('li')!
+    expect(within(asset).getByText('RUSH YDS/G 92.3')).toBeTruthy()
+    expect(asset.querySelector('img[src="/headshot.png"]')).toBeTruthy()
+    expect(asset.querySelector('img[src="/crest.png"]')).toBeTruthy()
+    expect(within(asset).queryByText('REC/G 3.1')).toBeNull()
+    const more = within(offer).getByText('+1 more')
+    const extra = more.closest('details')!
+    expect(extra.open).toBe(false)
+    fireEvent.click(more)
+    expect(extra.open).toBe(true)
+    expect(within(extra).getByText('Jake Ferguson')).toBeTruthy()
     const row = screen.getByTestId('trade-history-row')
     expect(within(row).getByText('Open Team 9 gets')).toBeTruthy()
     expect(within(row).getByText('B. Robinson')).toBeTruthy()
+    expect(within(row).getAllByText('RUSH YDS/G 92.3')).toHaveLength(2)
     expect(within(row).getByText('Declined')).toBeTruthy()
     // One finished trade: nothing to sort.
     expect(screen.queryByRole('group', { name: 'Show' })).toBeNull()

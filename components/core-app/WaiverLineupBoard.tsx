@@ -1,6 +1,7 @@
 'use client'
 
 import PlayerName from '@/components/core-app/player-card/PlayerName'
+import { FallbackImg } from '@/components/core-app/FallbackImg'
 import { DynastyMarkersScope, DynastyNameLine } from '@/components/core-app/screens/DynastyRosterMarkers'
 
 import { useEffect, useState, type ReactNode } from 'react'
@@ -211,8 +212,11 @@ export function WaiverLineupBoard({ leagueId, faab = null, rollingPriority = nul
                 meta line still says the position in text — only hidden visually while the badge is
                 there (af-waivers.css), so a reader hears it once.
               */}
-              <span className="af-wlb-pos" data-pos={posKey(c.position)} aria-hidden="true">
-                {c.position ?? '—'}
+              <span className="af-wlb-media" aria-hidden="true">
+                {c.headshotUrl ? <FallbackImg src={c.headshotUrl} alt="" width={32} height={32} fallback={null} /> : null}
+                <span className="af-wlb-pos" data-pos={posKey(c.position)}>
+                  {c.position ?? '—'}
+                </span>
               </span>
               <span className="af-wlb-who">
                 {/* Dynasty leagues: age / ROOKIE chips after the name (renders the name alone otherwise). */}
@@ -234,9 +238,18 @@ export function WaiverLineupBoard({ leagueId, faab = null, rollingPriority = nul
                   />
                 </span>
                 </DynastyNameLine>
+                {c.seasonStatsSummary?.length ? <span className="af-wlb-stats">{c.seasonStatsSummary.join(' · ')}</span> : null}
                 <span className="af-wlb-meta">
                   <span className="af-wlb-meta-pos">{c.position ?? '—'} · </span>
-                  {c.team ? `${c.team} · ` : ''}
+                  {c.team ? (
+                    <>
+                      <span className="af-wlb-club">
+                        {c.teamLogoUrl ? <FallbackImg src={c.teamLogoUrl} alt="" width={14} height={14} fallback={null} /> : null}
+                        {c.team}
+                      </span>
+                      {' · '}
+                    </>
+                  ) : null}
                   {/* One unit: the chips after it must not leave "proj" at a line end without its number. */}
                   {/*
                     ONE projection on the row (2026-11-13 guide): "proj 11.1 · AF 11.8" made the reader

@@ -147,10 +147,54 @@ export type NativeDispersalResult = {
   missing: string[]
 }
 
+/** Debit the reserved lot and credit its recipient in the same transaction as the pick. */
+export async function settleReplacementFaab(
+  db: Db,
+  input: { leagueId: string; asset: DispersalAsset; claimerRosterId: string; native: boolean },
+): Promise<void> {
+  const { leagueId, asset, claimerRosterId, native } = input
+  if (asset.sourceRosterId === claimerRosterId) return
+  const amount = asset.faabAmount ?? 0
+  const changed = () => new DispersalPickError('FAAB_CHANGED', 'That FAAB balance changed after the draft opened. Choose another asset.')
+  if (!Number.isFinite(amount) || amount <= 0 || (!native && !Number.isSafeInteger(amount))) throw changed()
+
+  if (native) {
+    const teams = await seasonTeamsByRoster(db, leagueId)
+    const from = teams.get(asset.sourceRosterId)
+    const to = teams.get(claimerRosterId)
+    if (!from || !to || from === to) throw changed()
+    const debit = await db.redraftRoster.updateMany({
+      where: { id: from, leagueId, faabBalance: { gte: amount } },
+      data: { faabBalance: { decrement: amount } },
+    })
+    if (debit.count !== 1) throw changed()
+    await db.redraftRoster.updateMany({ where: { id: to, leagueId, faabBalance: null }, data: { faabBalance: 0 } })
+    const credit = await db.redraftRoster.updateMany({
+      where: { id: to, leagueId },
+      data: { faabBalance: { increment: amount } },
+    })
+    if (credit.count !== 1) throw changed()
+    await copyRedraftFaabToGeneric(db, [from, to])
+    return
+  }
+
+  const debit = await db.roster.updateMany({
+    where: { id: asset.sourceRosterId, leagueId, faabRemaining: { gte: amount } },
+    data: { faabRemaining: { decrement: amount } },
+  })
+  if (debit.count !== 1) throw changed()
+  await db.roster.updateMany({ where: { id: claimerRosterId, leagueId, faabRemaining: null }, data: { faabRemaining: 0 } })
+  const credit = await db.roster.updateMany({
+    where: { id: claimerRosterId, leagueId },
+    data: { faabRemaining: { increment: amount } },
+  })
+  if (credit.count !== 1) throw changed()
+}
+
 /** Apply a completed draft's claims inside its transaction. */
 export async function applyNativeDispersal(
   db: Db,
-  input: { leagueId: string; assets: readonly DispersalAsset[]; now?: Date },
+  input: { leagueId: string; assets: readonly DispersalAsset[]; now?: Date; replacementDraft?: boolean },
 ): Promise<NativeDispersalResult> {
   const now = input.now ?? new Date()
   const teamByRoster = await seasonTeamsByRoster(db, input.leagueId)
@@ -163,6 +207,7 @@ export async function applyNativeDispersal(
   for (const asset of input.assets) {
     // Already applied at its pick (settleNativeClaimAtPick): moving it again would find nothing and report it missing.
     if (asset.settled && asset.claimedByRosterId) continue
+    if (input.replacementDraft && (asset.assetType === 'faab' || asset.claimedByRosterId === asset.sourceRosterId)) continue
     const fromTeam = teamByRoster.get(asset.sourceRosterId)
     if (asset.assetType === 'player' && asset.playerId) {
       if (!fromTeam) continue

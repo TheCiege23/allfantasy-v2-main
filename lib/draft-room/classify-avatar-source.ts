@@ -40,8 +40,10 @@ export function classifyAvatarSource(url: string | null | undefined): AvatarSour
  * players who SHOULD have a real headshot, and we never want to silently
  * substitute a team logo for them.
  */
-export function isDefRowForAvatar(position: string | null | undefined): boolean {
-  return String(position ?? '').trim().toUpperCase() === 'DEF'
+export function isDefRowForAvatar(position: string | null | undefined, sport?: string | null): boolean {
+  const code = String(sport ?? '').trim().toUpperCase()
+  return String(position ?? '').trim().toUpperCase() === 'DEF' &&
+    (!code || code === 'NFL' || code === 'NCAAF' || code === 'NCAAFB')
 }
 
 /** Compute up-to-2-letter initials from a display name. Single-name players → 1 letter. */

@@ -43,6 +43,7 @@
 .nls-block-tile-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .nls-block-tile-text small { color: var(--muted); font-size: 11px; font-weight: 700; white-space: nowrap; }
 .nls-block-tile-text small b { color: var(--tile-tint); font-weight: 900; }
+.nls-block-tile-text .nls-block-tile-stats { white-space: normal; font-weight: 600; }
 .nls-block-tile-text strong { font-size: 13px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nls-block-tile .nls-pavatar { width: 34px; height: 34px; font-size: 11px; }
 .nls-block-tile .nls-pavatar-crest { width: 16px; height: 16px; right: -4px; bottom: -3px; }
@@ -68,10 +69,14 @@
 .nls-trade-side-label { display: block; margin-bottom: 6px; color: var(--muted); font: 700 11px/1.25 var(--nl-mono, inherit); letter-spacing: .04em; text-transform: uppercase; overflow-wrap: anywhere; }
 .nls-trade-faces { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .nls-trade-faces > li { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; font-weight: 600; }
-.nls-trade-faces > li > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nls-trade-face-text { min-width: 0; }
+.nls-trade-face-text > span, .nls-trade-face-text > small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nls-trade-face-text > small { color: var(--muted); font-size: 11px; }
 .nls-trade-faces .nls-pavatar { flex: none; width: 26px; height: 26px; font-size: 11px; }
 .nls-trade-faces .nls-pavatar-crest-text { display: none; }
-.nls-trade-faces-more { color: var(--muted); font-size: 12px; }
+.nls-trade-sides .nls-trade-faces-more { display: block; margin-top: 6px; font-size: 12px; }
+.nls-trade-faces-more > summary { color: var(--muted); cursor: pointer; }
+.nls-trade-faces-more > ul { margin-top: 6px; }
 .nls-trade-faces .nls-pavatar-crest { width: 13px; height: 13px; right: -4px; bottom: -3px; padding: 1px; }
 .nls-trade-row-head > .nls-trade-row-who { white-space: normal; }
 .nls-trade-row-who > .nls-offer-status { display: block; margin-top: 2px; }

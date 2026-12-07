@@ -1977,17 +1977,22 @@ export function TradesTab({ league, teams }: TradesTabProps) {
                   >
                     <div className="flex items-start justify-between gap-2 px-3 pt-3 pb-2.5">
                       <div className="min-w-0">
-                        <p className="text-[12px] font-extrabold leading-tight tracking-wide">
+                        <p className="flex flex-wrap items-center gap-1 text-[12px] font-extrabold leading-tight tracking-wide">
                           <span className={accent.label}>{item.position}</span>
-                          <span className="text-[var(--muted)]"> · {item.team && item.team.length ? item.team : '—'}</span>
+                          {item.team && item.teamLogoUrl ? <TeamLogo teamAbbr={item.team} sport={sport} logoUrl={item.teamLogoUrl} size={14} /> : null}
+                          <span className="text-[var(--muted)]">{item.team || '—'}</span>
                         </p>
                         <p className="mt-1 truncate text-[16px] font-extrabold leading-tight text-[var(--text)]">
                           {shortDisplayName(item.name)}
                         </p>
+                        {item.seasonStatsSummary?.length ? (
+                          <p className="mt-1 text-[11px] leading-tight text-[var(--muted)]">{item.seasonStatsSummary.join(' · ')}</p>
+                        ) : null}
                       </div>
                       <div className="relative shrink-0">
                         <PlayerImage
                           sleeperId={item.playerId}
+                          headshotUrl={item.headshotUrl}
                           sport={sport}
                           name={item.name}
                           position={item.position}

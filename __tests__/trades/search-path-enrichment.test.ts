@@ -22,6 +22,10 @@ vi.mock('@/lib/fantasycalc-db', () => ({
   getFantasyCalcValuesDbFirst: vi.fn(async () => fcRows.current),
 }))
 vi.mock('@/lib/data/players', () => ({ searchPlayers: vi.fn(async () => searchRows.current) }))
+vi.mock('next-auth', () => ({ getServerSession: async () => null }))
+vi.mock('@/lib/auth', () => ({ authOptions: {} }))
+vi.mock('@/lib/prisma', () => ({ prisma: {} }))
+vi.mock('@/lib/data/samePersonRows', () => ({ collapseSamePersonRows: async (rows: unknown[]) => rows }))
 vi.mock('@/lib/rate-limit', () => ({
   rateLimit: () => ({ success: true }),
   getClientIp: () => '127.0.0.1',
@@ -143,6 +147,19 @@ describe('a searched player with no value says why (item #5)', () => {
     const body = await (await (await route())(req('jaylen', 'NBA'))).json()
     expect(body[0].value).toBeNull()
     expect(body[0].unpricedReason?.code).toBe('no_feed_for_sport')
+  })
+
+  it('returns a sourced crest and actual season line for a searched NBA player', async () => {
+    const image = 'https://example.test/jaylen.png'
+    searchRows.current = [{
+      ...record('Jaylen Brown', 'NBA', null),
+      headshotUrl: image,
+      stats: { points: 600, total_rebounds: 150, assists: 100, games_played: 25 },
+    }]
+    const [row] = await (await (await route())(req('jaylen', 'NBA'))).json()
+    expect(row.headshotUrl).toBe(image)
+    expect(row.teamLogoUrl).toMatch(/nba.*bos/i)
+    expect(row.seasonStatsSummary).toEqual(['PTS/G 24', 'REB/G 6', 'AST/G 4'])
   })
 
   it('the ALL search attaches it too', async () => {

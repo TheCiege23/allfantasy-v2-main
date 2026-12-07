@@ -310,6 +310,7 @@ function SlotGroup({ heading, entries, showBye, sport, weekGames, testIdBase }: 
                   headshotUrl={entry.pick.imageUrl ?? null}
                   teamAbbr={entry.pick.team ?? null}
                   position={entry.pick.position}
+                  sport={sport}
                   displayName={entry.pick.playerName}
                   size={24}
                   testIdBase={`${testIdBase}-avatar-${idx}`}

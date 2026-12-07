@@ -17,14 +17,28 @@ const h = vi.hoisted(() => ({
   config: null as Record<string, unknown> | null,
   latest: null as null | { id: string; status: string; createdAt: Date; updatedAt: Date },
   completed: 0,
-  draft: null as null | { status: string; createdAt: Date },
+  previousSeasonEnd: null as Date | null,
+  draft: null as null | { status: string; createdAt: Date; draftModeLabel?: string },
+  completedRookie: null as null | { status: string; createdAt: Date; draftModeLabel: string },
 }))
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     league: { findUnique: async () => h.league },
     leagueWaiverSettings: { findUnique: async () => (h.config ? { waiverEngineConfig: h.config } : null) },
-    redraftSeason: { findFirst: async () => h.latest, count: async () => h.completed },
-    draftSession: { findFirst: async () => h.draft },
+    redraftSeason: {
+      findFirst: async (args: { where: { status?: string } }) => args.where.status === 'complete'
+        ? h.previousSeasonEnd && { updatedAt: h.previousSeasonEnd }
+        : h.latest,
+      count: async () => h.completed,
+    },
+    draftSession: {
+      findFirst: async (args: { where: { draftModeLabel?: { in: string[] }; createdAt?: { gte: Date } } }) => {
+        if (!args.where.draftModeLabel) return h.draft
+        const rookie = h.completedRookie
+        return rookie && args.where.draftModeLabel.in.includes(rookie.draftModeLabel) &&
+          rookie.createdAt >= args.where.createdAt!.gte ? rookie : null
+      },
+    },
   },
 }))
 
@@ -47,6 +61,8 @@ function rookieDraftPending() {
 
 beforeEach(() => {
   h.config = null
+  h.previousSeasonEnd = SHELL_CREATED
+  h.completedRookie = null
   rookieDraftPending()
 })
 
@@ -63,7 +79,8 @@ describe('a year-two dynasty league waiting for its rookie draft', () => {
   })
 
   it('opens once the rookie draft is complete', async () => {
-    h.draft = { status: 'completed', createdAt: new Date('2026-02-21T00:00:00Z') }
+    h.completedRookie = { status: 'completed', createdAt: new Date('2026-02-21T00:00:00Z'), draftModeLabel: 'rookie' }
+    h.draft = h.completedRookie
     expect(await loadWaiverPhasePolicy('L', null)).toMatchObject({ claimsAllowed: true, immediateAddsAllowed: true, code: null })
   })
 
@@ -87,6 +104,24 @@ describe('a year-two dynasty league waiting for its rookie draft', () => {
     expect(policy.reason).toBe('Waiver claims are closed for the offseason until May 1; player adds open then too.')
     const after = await loadWaiverPhaseContext('L', new Date('2026-05-01T04:00:00Z'))
     expect(resolveWaiverPhasePolicy({ ...after, eliminated: null })).toMatchObject({ claimsAllowed: true, code: null })
+  })
+
+  it('keeps an already-open date when the rookie draft shell is created later', async () => {
+    h.config = { dynasty_offseason_waivers: 'on_date', dynasty_waivers_open_date: '05-01' }
+    h.latest = { id: 's2027', status: 'setup', createdAt: new Date('2026-05-10T12:00:00Z'), updatedAt: new Date('2026-05-10T12:00:00Z') }
+    const context = await loadWaiverPhaseContext('L', new Date('2026-05-11T12:00:00Z'))
+    expect(resolveWaiverPhasePolicy({ ...context, eliminated: null })).toMatchObject({ claimsAllowed: true, code: null })
+  })
+
+  it('does not treat a supplemental draft as the annual rookie draft', async () => {
+    h.draft = { status: 'completed', createdAt: new Date('2026-02-21T00:00:00Z'), draftModeLabel: 'supplemental' }
+    expect((await loadWaiverPhasePolicy('L', null)).code).toBe('dynasty_until_rookie_draft')
+  })
+
+  it('keeps waivers open when an unrelated draft follows the completed rookie draft', async () => {
+    h.completedRookie = { status: 'completed', createdAt: new Date('2026-02-21T00:00:00Z'), draftModeLabel: 'rookie' }
+    h.draft = { status: 'pre_draft', createdAt: new Date('2026-02-22T00:00:00Z'), draftModeLabel: 'dispersal' }
+    expect((await loadWaiverPhasePolicy('L', null)).claimsAllowed).toBe(true)
   })
 
   it('moves while open are the in-season kind, never the redraft offseason FCFS', async () => {

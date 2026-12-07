@@ -643,6 +643,20 @@
 .af-core .af-wlb-head > span:nth-child(4) { text-align: right; }
 .af-core .af-wlb-head + .af-wlb-list { margin-top: 0; }
 .af-core .af-wlb-row { align-items: center; padding: 9px 0; }
+.af-core .af-wlb-media { position: relative; display: grid; place-items: center; min-width: 0; }
+.af-core .af-wlb-media > img { border-radius: 6px; object-fit: cover; }
+.af-core .af-wlb-media:not(:has(img)) > .af-wlb-pos { width: 100%; }
+.af-core .af-wlb-media:has(img) > .af-wlb-pos {
+  position: absolute;
+  right: 0;
+  bottom: -4px;
+  height: 16px;
+  padding-inline: 3px;
+  font-size: 11px;
+}
+.af-core .af-wlb-club { display: inline-flex; align-items: center; gap: 3px; vertical-align: middle; }
+.af-core .af-wlb-club > img { object-fit: contain; }
+.af-core .af-wlb-stats { font-size: 11px; color: var(--af-faint, #5d648a); }
 .af-core .af-wlb-pos {
   display: inline-flex;
   align-items: center;

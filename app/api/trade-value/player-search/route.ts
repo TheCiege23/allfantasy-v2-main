@@ -11,6 +11,14 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { loadLeagueForTrade } from '@/lib/trade-value-console/league-loader'
 import { loadLeaguePlayerMetrics } from '@/lib/af-projections/leaguePlayerMetrics'
+import { formatStoredPlayerSeasonStats } from '@/lib/player-data/adapters/waiverPlayerAdapter'
+import { loadWaiverPoolEnrichment } from '@/lib/waiver-wire/waiverPoolEnrichment'
+import { getStoredTeamLogoResolver } from '@/lib/sport-teams/storedTeamLogos'
+import { teamLogoUrl } from '@/lib/core-app/teamLogo'
+import { isNativePlatform } from '@/lib/dashboard/platform-label'
+import { resolveNativeRosterPlayers } from '@/lib/player-identity/resolveNativeRosterPlayers'
+import { resolveSleeperRosterPlayers } from '@/lib/player-identity/resolveSleeperRosterPlayers'
+import { resolveProviderRosterPlayers } from '@/lib/player-identity/resolveProviderRosterPlayers'
 import type { LeagueTradeChart } from '@/lib/trade-value-console/leagueTradePricing'
 import { prisma } from '@/lib/prisma'
 import { searchOpenMarketDevy } from '@/lib/devy/openMarketDevy'
@@ -68,7 +76,37 @@ async function searchNflFantasyCalc(q: string, chart: LeagueTradeChart | null) {
       headshotUrl: resolveHeadshotUrl(id, 'NFL'), stock: null, stockDelta: null,
       value: row.value, rank: null, source: row.basis,
     }))
-  return [...marketRows, ...leagueRows].slice(0, 12)
+  return enrichTradeSearchPresentation('NFL', [...marketRows, ...leagueRows].slice(0, 12))
+}
+
+async function enrichTradeSearchPresentation<T extends {
+  name: string
+  position: string | null
+  team: string | null
+  headshotUrl?: string | null
+  teamLogoUrl?: string | null
+  seasonStatsSummary?: string[]
+  rollingInsightsId?: string | null
+}>(sport: string, rows: T[]) {
+  const display = await loadWaiverPoolEnrichment(sport, rows.map((row, index) => ({
+    player_id: String(index),
+    full_name: row.name,
+    position: row.position ?? '',
+    team: row.team,
+    team_abbreviation: null,
+    image_url: row.headshotUrl,
+    rollingInsightsId: row.rollingInsightsId,
+  }))).catch(() => null)
+  return rows.map(({ rollingInsightsId: _rollingInsightsId, ...row }, index) => {
+    const player = display?.get(String(index))
+    const seasonStatsSummary = formatStoredPlayerSeasonStats(sport, player?.sportsPlayerRecord?.stats)
+    return {
+      ...row,
+      headshotUrl: player?.metadata.headshotUrl ?? row.headshotUrl ?? null,
+      teamLogoUrl: player?.metadata.teamLogoUrl ?? row.teamLogoUrl ?? teamLogoUrl(sport, row.team),
+      seasonStatsSummary: seasonStatsSummary.length ? seasonStatsSummary : row.seasonStatsSummary ?? [],
+    }
+  })
 }
 
 /**
@@ -85,7 +123,11 @@ function unpricedReasonForRow(row: { dynastyValue?: number | null; position?: st
  * (`sportsRecordToPricedAsset`) was not a trade value — and the analysis no longer prices it either
  * (`resolveAssets`, trade grade audit 2026-10-09). The picker and the grade must say the same thing.
  */
-function nonNflSearchRow(row: Awaited<ReturnType<typeof searchPlayers>>[number], sport: SupportedSport) {
+function nonNflSearchRow(
+  row: Awaited<ReturnType<typeof searchPlayers>>[number],
+  sport: SupportedSport,
+  storedLogo: (team: string) => string | null,
+) {
   return {
     kind: 'player' as const,
     sport,
@@ -94,11 +136,21 @@ function nonNflSearchRow(row: Awaited<ReturnType<typeof searchPlayers>>[number],
     position: row.position,
     team: row.team,
     headshotUrl: row.headshotUrl ?? row.headshotUrlLg ?? row.headshotUrlSm,
+    teamLogoUrl: storedLogo(row.team) ?? teamLogoUrl(sport, row.team),
+    seasonStatsSummary: formatStoredPlayerSeasonStats(sport, row.stats),
     value: null as number | null,
     unpricedReason: unpricedReasonForRow(row),
     rank: null as number | null,
     source: row.dataSource,
   }
+}
+
+async function searchOtherSport(query: string, sport: SupportedSport, limit: number) {
+  const [rows, resolveLogo] = await Promise.all([
+    searchPlayers(query, sport).then((players) => collapseSamePersonRows(players, sport)),
+    getStoredTeamLogoResolver(sport),
+  ])
+  return enrichTradeSearchPresentation(sport, rows.slice(0, limit).map((row) => nonNflSearchRow(row, sport, resolveLogo)))
 }
 
 export async function GET(req: NextRequest) {
@@ -124,13 +176,27 @@ export async function GET(req: NextRequest) {
       if (!leagueRow) return NextResponse.json({ error: 'League unavailable' }, { status: 404 })
       if (sportParam !== 'ALL' && normalizeToSupportedSport(sportParam) !== leagueRow.sport) return NextResponse.json([])
       const metrics = await loadLeaguePlayerMetrics({ leagueId, searchName: q, limit: 12, afIntelligence: (await readAfIntelligenceAccess(userId)).unlocked })
-      return await afJson(userId, (metrics?.rows ?? []).map(row => ({
-        kind: 'player', sport: metrics!.sport, playerId: row.rosterPlayerId ?? row.playerId, name: row.playerName,
-        position: row.position, team: '', value: row.dynastyTradeValue ?? row.tradeValue,
-        valueUnit: row.tradeValueUnit, rank: row.rank, weeklyProjection: row.weekly, source: 'allfantasy',
-        ...(leagueRow.platform === 'sleeper' && row.rosterPlayerId ?
-          { providerIdentity: { provider: 'sleeper', id: row.rosterPlayerId, position: row.position } } : {}),
-      })))
+      if (!metrics) return await afJson(userId, [])
+      // A projection key is not a roster ID. Resolve only the IDs linked by the league's quote book.
+      const ids = metrics.rows.flatMap((row) => row.rosterPlayerId ? [row.rosterPlayerId] : [])
+      const platform = String(leagueRow.platform ?? '')
+      const identities = await (ids.length === 0 ? Promise.resolve(null)
+        : platform === 'sleeper' ? resolveSleeperRosterPlayers(ids, metrics.sport)
+        : isNativePlatform(platform) ? resolveNativeRosterPlayers(ids, metrics.sport)
+        : resolveProviderRosterPlayers(platform, ids, metrics.sport)).catch(() => null)
+      const rows = metrics.rows.map((row) => {
+        const identity = row.rosterPlayerId ? identities?.get(row.rosterPlayerId) : null
+        return {
+          kind: 'player', sport: metrics.sport, playerId: row.rosterPlayerId ?? row.playerId, name: row.playerName,
+          position: row.position, team: identity?.team ?? row.team ?? null, headshotUrl: identity?.imageUrl ?? null,
+          rollingInsightsId: identity && 'rollingInsightsId' in identity ? identity.rollingInsightsId : null,
+          value: row.dynastyTradeValue ?? row.tradeValue,
+          valueUnit: row.tradeValueUnit, rank: row.rank, weeklyProjection: row.weekly, source: 'allfantasy',
+          ...(platform === 'sleeper' && row.rosterPlayerId ?
+            { providerIdentity: { provider: 'sleeper', id: row.rosterPlayerId, position: row.position } } : {}),
+        }
+      })
+      return await afJson(userId, await enrichTradeSearchPresentation(metrics.sport, rows))
     }
     if (sportParam === 'NFL') {
       const fc = await searchNflFantasyCalc(q.toLowerCase(), null)
@@ -151,18 +217,14 @@ export async function GET(req: NextRequest) {
       const nfl = await searchNflFantasyCalc(q.toLowerCase(), null)
       const restSports = SUPPORTED_SPORTS.filter((s) => s !== 'NFL')
       const rest = await Promise.all(
-        restSports.map(async (s) => {
-          const rows = await collapseSamePersonRows(await searchPlayers(q, s), s)
-          return rows.slice(0, 5).map((row) => nonNflSearchRow(row, s as SupportedSport))
-        }),
+        restSports.map((sport) => searchOtherSport(q, sport, 5)),
       )
       return NextResponse.json([...nfl, ...rest.flat()].slice(0, 24))
     }
 
     const sp = normalizeToSupportedSport(sportParam)
     // One row per athlete: the table holds him once per source (`collapseSamePersonRows`).
-    const rows = await collapseSamePersonRows(await searchPlayers(q, sp), sp)
-    return NextResponse.json(rows.slice(0, 12).map((row) => nonNflSearchRow(row, sp)))
+    return NextResponse.json(await searchOtherSport(q, sp, 12))
   } catch {
     return NextResponse.json([])
   }

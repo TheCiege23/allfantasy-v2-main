@@ -71,9 +71,9 @@ export async function ensureNextRedraftSeasonShell(
   const previousRosters = await client.redraftRoster.findMany({
     where: { leagueId, seasonId: completedSeasonId },
     orderBy: { id: 'asc' },
-    select: { ownerId: true, ownerName: true, teamName: true, avatarUrl: true },
+    select: { ownerId: true, managerUserId: true, ownerName: true, teamName: true, avatarUrl: true },
   })
-  const shells: Array<{ ownerId: string; ownerName: string; teamName: string | null; avatarUrl: string | null }> = []
+  const shells: Array<{ ownerId: string; managerUserId: string | null; ownerName: string; teamName: string | null; avatarUrl: string | null }> = []
   if (previousRosters.length > 0) {
     shells.push(...previousRosters)
   } else {
@@ -82,7 +82,13 @@ export async function ensureNextRedraftSeasonShell(
       let ownerId = t.claimedByUserId ?? league.userId
       if (used.has(ownerId)) ownerId = `roster:${t.externalId || t.id}`
       used.add(ownerId)
-      shells.push({ ownerId, ownerName: t.ownerName, teamName: t.teamName, avatarUrl: t.avatarUrl })
+      shells.push({
+        ownerId,
+        managerUserId: t.claimedByUserId === ownerId ? null : t.claimedByUserId,
+        ownerName: t.ownerName,
+        teamName: t.teamName,
+        avatarUrl: t.avatarUrl,
+      })
     }
   }
 
@@ -111,7 +117,10 @@ export async function ensureNextRedraftSeasonShell(
   const playoffStartWeek = isGuillotine || noPlayoffWeeks != null ? totalWeeks + 1 : completedSeason.playoffStartWeek
 
   const write = async (tx: ShellDb): Promise<NextRedraftSeasonShell> => {
-    const rs = await tx.redraftSeason.create({
+    // PostgreSQL lets concurrent callers share the committed shell without aborting
+    // either transaction. Only the writer that inserted it builds teams and games.
+    const inserted = await tx.redraftSeason.createMany({
+      skipDuplicates: true,
       data: {
         leagueId,
         sport: completedSeason.sport,
@@ -123,6 +132,11 @@ export async function ensureNextRedraftSeasonShell(
         medianGame: completedSeason.medianGame,
       },
     })
+    const rs = await tx.redraftSeason.findUniqueOrThrow({
+      where: { leagueId_season: { leagueId, season: nextSeasonYear } },
+      select: { id: true },
+    })
+    if (inserted.count === 0) return { id: rs.id, season: nextSeasonYear }
 
     const rosters: Array<{ id: string; ownerId: string }> = []
     for (const t of shells) {
@@ -131,6 +145,7 @@ export async function ensureNextRedraftSeasonShell(
           seasonId: rs.id,
           leagueId,
           ownerId: t.ownerId,
+          managerUserId: t.managerUserId,
           ownerName: t.ownerName,
           teamName: t.teamName,
           avatarUrl: t.avatarUrl,

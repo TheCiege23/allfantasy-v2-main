@@ -21,6 +21,7 @@ import { TradeReaction, TradeReactionSettings, AcceptedTradeReaction } from './T
 import { TopicTip } from '@/components/core-app/TopicTip'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
 import { FilterChips } from '@/components/core-app/primitives/FilterChips'
+import { FallbackImg } from '@/components/core-app/FallbackImg'
 import { TradeMarketEvidence } from './TradeMarketEvidence'
 
 /**
@@ -320,7 +321,13 @@ function TimelineAssetList({ assets, values, language }: { assets: TimelineAsset
             )}
             <span className="af-tc-timeline-asset-name">
               <b>{asset.label}</b>
-              {asset.sublabel ? <small>{asset.sublabel}</small> : null}
+              {asset.sublabel || asset.teamLogoUrl ? (
+                <small className="af-tc-row-team">
+                  {asset.teamLogoUrl ? <FallbackImg src={asset.teamLogoUrl} alt="" width={14} height={14} fallback={null} /> : null}
+                  {asset.sublabel}
+                </small>
+              ) : null}
+              {asset.seasonStatsSummary?.length ? <small>{asset.seasonStatsSummary.join(' · ')}</small> : null}
             </span>
             {value != null ? <em className="af-num">{Math.round(value).toLocaleString(getAppIntlLocale())}</em> : null}
           </li>

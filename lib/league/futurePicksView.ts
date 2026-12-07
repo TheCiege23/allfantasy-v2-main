@@ -22,7 +22,7 @@ import { readLiveRookieOrderSettings } from '@/lib/rookie-order/liveRookieOrderS
  *
  * Read-only. No provider call, no AI call.
  */
-export type FuturePicksTeamIds = { rosterId: string; teamId: string | null; name: string; isViewer: boolean }
+export type FuturePicksTeamIds = { rosterId: string; teamId: string | null; name: string; isViewer: boolean; managerName?: string | null }
 
 export type ProjectedSlot = { slot: number; status: 'locked' | 'provisional'; reason: string; group: 'non_playoff' | 'playoff' }
 
@@ -58,9 +58,17 @@ export async function loadFuturePicksView(leagueId: string, userId: string | nul
     }),
   ])
   const rosterById = new Map(rosters.map((r) => [r.id, r]))
+  const managerByTeamId = new Map(teams.map((team) => [team.id, team.ownerName]))
   const ids: FuturePicksTeamIds[] = (board?.teams ?? []).map((t) => {
     const roster = rosterById.get(t.rosterId)
-    return { rosterId: t.rosterId, teamId: roster ? matchTeamIdForRoster(roster, teams) : null, name: t.name, isViewer: t.isViewer }
+    const teamId = roster ? matchTeamIdForRoster(roster, teams) : null
+    return {
+      rosterId: t.rosterId,
+      teamId,
+      name: t.name,
+      isViewer: t.isViewer,
+      managerName: teamId ? managerByTeamId.get(teamId)?.trim() || null : null,
+    }
   })
 
   let projection: FuturePicksView['projection'] = null

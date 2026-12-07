@@ -672,15 +672,17 @@ export function LeagueSettingsPanel({
           }}
         />
         {extraMatchupSection}
-        <SettingsToggleRow
-          label="Allow moves pre-draft"
-          checked={allowPreDraft}
-          disabled={disabled}
-          onChange={(v) => {
-            setAllowPreDraft(v)
-            debouncedSave({ allowPreDraftMoves: v })
-          }}
-        />
+        {leagueType !== 'dynasty' ? (
+          <SettingsToggleRow
+            label="Allow moves pre-draft"
+            checked={allowPreDraft}
+            disabled={disabled}
+            onChange={(v) => {
+              setAllowPreDraft(v)
+              debouncedSave({ allowPreDraftMoves: v })
+            }}
+          />
+        ) : null}
         <SettingsToggleRow
           label="Prevent bench players from being dropped after game starts"
           checked={preventBenchDrops}

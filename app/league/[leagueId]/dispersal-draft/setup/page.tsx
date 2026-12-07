@@ -182,32 +182,14 @@ export default function DispersalDraftSetupPage() {
   }, [leagueId])
 
   useEffect(() => {
-    // One orphaned team is enough (2026-11-30).
-    if (orphanPayload != null && orphanPayload.orphanCount < 1) {
-      toast.error('There is no orphaned team to disperse.')
-      router.replace(`/league/${leagueId}`)
-    }
-  }, [orphanPayload, leagueId, router])
+    if (scenario === 'league_downsizing') void loadParticipants().catch(() => {})
+  }, [loadParticipants, scenario])
 
   useEffect(() => {
-    if (!orphanPayload) return
     if (scenario !== 'orphan_teams') return
-    if (orphanPayload.orphanCount >= 1) return
-    toast.error('There is no orphaned team to disperse.')
-    router.replace(`/league/${leagueId}`)
-  }, [orphanPayload, scenario, leagueId, router])
-
-  useEffect(() => {
-    void loadParticipants().catch(() => {
-      /* optional for non–dynasty leagues */
-    })
-  }, [loadParticipants])
-
-  useEffect(() => {
-    if (step === 4) {
-      void loadParticipants().catch(() => {})
-    }
-  }, [step, loadParticipants])
+    setParticipantOrder([...sourceIds])
+    setParticipantLabels(Object.fromEntries((orphanPayload?.orphanedTeams ?? []).map((team) => [team.rosterId, team.teamName])))
+  }, [scenario, sourceIds, orphanPayload])
 
   const toggleSource = (id: string) => {
     setSourceIds((prev) => {
@@ -229,7 +211,7 @@ export default function DispersalDraftSetupPage() {
       const res = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/dispersal-draft/preview`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sourceRosterIds }),
+        body: JSON.stringify({ sourceRosterIds, ...(scenario === 'orphan_teams' ? { participantRosterIds: sourceRosterIds } : {}) }),
       })
       const json = (await res.json().catch(() => ({}))) as PreviewResponse & { error?: string }
       if (!res.ok) throw new Error(json.error ?? 'Preview failed')
@@ -244,6 +226,8 @@ export default function DispersalDraftSetupPage() {
     }
   }
 
+  const replacingManagers = scenario === 'orphan_teams'
+  const participantCount = replacingManagers ? sourceIds.size : eligibleParticipantCount
   const canContinueFrom1 = scenario !== null
   const canContinueFrom2 = sourceIds.size >= 2
   const canContinueFrom3 = preview != null
@@ -265,8 +249,8 @@ export default function DispersalDraftSetupPage() {
       toast.error('Only the commissioner or co-commissioner can launch a dispersal draft.')
       return
     }
-    if (eligibleParticipantCount < 2) {
-      toast.error('Need at least two active (non-orphan) managers in the league to run a dispersal draft.')
+    if (participantCount < 2) {
+      toast.error('Select at least two teams to run the dispersal draft.')
       return
     }
     if (orderMode === 'commissioner_set' && participantOrder.length < 2) {
@@ -285,6 +269,7 @@ export default function DispersalDraftSetupPage() {
     const body: Record<string, unknown> = {
       scenario,
       sourceRosterIds,
+      draftType: replacingManagers ? 'snake' : 'linear',
       orderMode,
       pickTimeSeconds,
       autoPickOnTimeout,
@@ -362,7 +347,7 @@ export default function DispersalDraftSetupPage() {
             />
             <div>
               <p className="text-sm font-medium">Orphaned teams</p>
-              <p className="text-xs text-white/50">Distribute players, picks, and FAAB from vacant manager slots.</p>
+              <p className="text-xs text-white/50">Let the replacement managers draft the selected teams' players, picks, and FAAB.</p>
             </div>
           </label>
           <label className="flex cursor-pointer gap-3 rounded-xl border border-white/10 bg-black/20 p-3">
@@ -386,6 +371,13 @@ export default function DispersalDraftSetupPage() {
       {step === 2 ? (
         <div className="space-y-4 rounded-2xl border border-white/10 bg-[#0a1328] p-4">
           <h2 className="text-sm font-semibold">Source teams</h2>
+          {replacingManagers && sourceIds.size === 1 ? (
+            <p className="text-xs text-white/60">
+              Give one vacant team to a new manager intact in{' '}
+              <Link href={`/league/${leagueId}/orphan-teams`} className="underline">Orphaned teams</Link>.
+              Select at least two teams to pool their assets.
+            </p>
+          ) : null}
           {scenario === 'league_downsizing' ? (
             <div className="rounded-lg border border-amber-500/20 bg-amber-500/10 p-3 text-xs text-amber-100/90">
               <p className="mb-2">Reduce league size and merge or pool dissolved rosters first if needed.</p>
@@ -433,7 +425,9 @@ export default function DispersalDraftSetupPage() {
           <p className="text-xs text-white/55">
             Players ({preview.playerCount}) · Picks ({preview.draftPickCount}) · FAAB ${preview.totalFaab}
           </p>
-          <p className="text-[11px] text-amber-200/80">⚠️ FAAB is forfeited if unclaimed after the draft.</p>
+          <p className="text-[11px] text-white/60">
+            {replacingManagers ? 'Drafted FAAB transfers to its new team. Undrafted FAAB stays with its original team.' : 'Unclaimed FAAB is forfeited after a downsizing draft.'}
+          </p>
           <p className="text-xs text-white/70">
             Suggested structure: {preview.suggestedRounds} rounds × {preview.suggestedPicksPerRound} picks/round
           </p>
@@ -537,6 +531,7 @@ export default function DispersalDraftSetupPage() {
           <ul className="space-y-1 text-xs text-white/70">
             <li>Scenario: {scenario ?? '—'}</li>
             <li>Sources: {sourceIds.size} rosters</li>
+            {replacingManagers ? <li>Snake draft · {participantCount} replacement teams</li> : null}
             <li>Order: {orderMode === 'worst_first' ? 'Worst record first' : orderMode === 'randomized' ? 'Randomized' : 'Manual'}</li>
             <li>
               Timer: {pickTimeSeconds === 0 ? 'No limit' : `${pickTimeSeconds}s`} · Auto-pick:{' '}
@@ -546,6 +541,9 @@ export default function DispersalDraftSetupPage() {
               Pool: {preview.playerCount} players, {preview.draftPickCount} picks, ${preview.totalFaab} FAAB
             </li>
           </ul>
+          {replacingManagers ? (
+            <p className="text-xs text-white/60">Save the draft before assigning the new managers. Each replacement team must be claimed before the draft starts.</p>
+          ) : null}
           {settingsRoleLoaded &&
           settingsUserRole !== 'commissioner' &&
           settingsUserRole !== 'co_commissioner' ? (
@@ -558,7 +556,7 @@ export default function DispersalDraftSetupPage() {
             disabled={
               launching ||
               !settingsRoleLoaded ||
-              eligibleParticipantCount < 2 ||
+              participantCount < 2 ||
               !preview ||
               preview.totalAssets < 1 ||
               (settingsUserRole !== 'commissioner' && settingsUserRole !== 'co_commissioner')
@@ -566,7 +564,7 @@ export default function DispersalDraftSetupPage() {
             onClick={() => void launch()}
             className="w-full rounded-xl border border-cyan-400/40 bg-cyan-500/20 py-3 text-sm font-bold text-cyan-50 hover:bg-cyan-500/30 disabled:opacity-50"
           >
-            {launching ? 'Launching…' : '🏈 Launch dispersal draft'}
+            {launching ? 'Saving…' : 'Save dispersal draft'}
           </button>
         </div>
       ) : null}

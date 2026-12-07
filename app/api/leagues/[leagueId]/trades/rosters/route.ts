@@ -21,6 +21,8 @@ import { marketContextFor } from '@/lib/trade-intel/marketContext'
 import { priceLeagueTradePick } from '@/lib/trade-value-console/leagueTradePricing'
 import { pickPreviewKey, type TradePickPreviewBook } from '@/lib/trade-value-console/pickPreview'
 import { loadLeaguePlayerMetrics } from '@/lib/af-projections/leaguePlayerMetrics'
+import { loadWaiverPoolEnrichment } from '@/lib/waiver-wire/waiverPoolEnrichment'
+import { formatStoredPlayerSeasonStats } from '@/lib/player-data/adapters/waiverPlayerAdapter'
 import { resolvePlayerStock, type StockDirection } from '@/lib/trade-intel/playerStock'
 import { resolvePlayerForm } from '@/lib/trade-intel/playerForm'
 import { rankTradePartners, type PartnerRanking } from '@/lib/trade-intel/partnerRanking'
@@ -85,10 +87,12 @@ export type TradeableRosterPlayer = {
   id: string
   name: string
   position: string | null
-  /** NFL team abbreviation, for the logo beside the name. */
+  /** Pro club or college team as identified for this player. */
   team: string | null
   /** Headshot. Null is normal — many players have none, and the UI must not gap. */
   imageUrl: string | null
+  teamLogoUrl?: string | null
+  seasonStatsSummary?: string[]
   /**
    * Bye week, when known.
    *
@@ -598,7 +602,19 @@ export async function GET(
    * account, so the account check below would hide them, but Chimmy answers offers made to them on the
    * hourly run. A team whose commissioner switched its trades off stays unreachable.
    */
-  const chimmyTeams = await chimmyTradeTeams(leagueId).catch(() => new Map<string, unknown>())
+  const presentationSport = String(league?.sport ?? 'NFL')
+  const [chimmyTeams, playerPresentation] = await Promise.all([
+    chimmyTradeTeams(leagueId).catch(() => new Map<string, unknown>()),
+    loadWaiverPoolEnrichment(presentationSport, [...resolvedForLeague].map(([id, player]) => ({
+      player_id: id,
+      full_name: player.name,
+      position: player.position ?? '',
+      team: player.team,
+      team_abbreviation: null,
+      image_url: player.imageUrl,
+      rollingInsightsId: 'rollingInsightsId' in player ? player.rollingInsightsId : null,
+    }))).catch(() => null),
+  ])
   const result: TradeableRoster[] = await Promise.all(
     rosters.map(async (r) => {
       const playerIds = getRosterPlayerIds(r.playerData)
@@ -620,6 +636,8 @@ export async function GET(
       const resolved = resolvedForLeague
       players = playerIds.map((id) => {
         const hit = resolved.get(id)
+        const display = playerPresentation?.get(id)
+        const seasonStatsSummary = formatStoredPlayerSeasonStats(presentationSport, display?.sportsPlayerRecord?.stats)
         return {
           id,
           // Absent stays absent: the picker renders "unknown" differently from a value, and an id
@@ -627,7 +645,9 @@ export async function GET(
           name: hit?.name ?? id,
           position: hit?.position ?? null,
           team: hit?.team ?? null,
-          imageUrl: hit?.imageUrl ?? null,
+          imageUrl: display?.metadata.headshotUrl ?? hit?.imageUrl ?? null,
+          ...(display?.metadata.teamLogoUrl ? { teamLogoUrl: display.metadata.teamLogoUrl } : {}),
+          ...(seasonStatsSummary.length ? { seasonStatsSummary } : {}),
           /*
            * DERIVED FROM THE SCHEDULE, not read from a column — there is no bye-week column
            * anywhere that holds data. A team with an incomplete schedule yields null rather than a

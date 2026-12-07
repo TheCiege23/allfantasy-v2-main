@@ -7,6 +7,7 @@ import { slotIndexForOverallPick } from '@/lib/draft/snake'
 import { executeDraftPick } from '@/lib/draft/execute-pick'
 import { draftAiText } from '@/lib/draft/ai-claude'
 import { loadSleeperAdpBoard, MAX_BOARD_SIZE, pickFromBoard } from '@/lib/draft/sleeperDraftBoard'
+import { getLegacyMockRoom, loadLegacyMockBoard } from '@/lib/draft/legacyMockBoard'
 
 export const dynamic = 'force-dynamic'
 
@@ -35,7 +36,10 @@ async function nextAutopickPlayer(
    * NAME A→Z, so every auto pick took whoever sorted first. The board is the one place an id is
    * known to mean the player it was queued as; best available is by consensus ADP.
    */
-  const board = (await loadSleeperAdpBoard({ sport: 'NFL', take: MAX_BOARD_SIZE }).catch(() => null)) ?? []
+  const room = roomId ? await getLegacyMockRoom(roomId) : null
+  const board: ReadonlyArray<{ id: string; name: string; position: string; team: string }> = room
+    ? (await loadLegacyMockBoard(room, { take: MAX_BOARD_SIZE, includeDetails: false })).players
+    : (await loadSleeperAdpBoard({ sport: 'NFL', take: MAX_BOARD_SIZE }).catch(() => null)) ?? []
   const p = pickFromBoard(board, takenIds, ids)
   if (!p) return null
   return {
@@ -102,7 +106,7 @@ export async function POST(req: Request) {
       parsed.mode === 'live' ? parsed.id : null,
     )
 
-  if (!player && !isCpu) {
+  if (!player && !isCpu && parsed.mode === 'live') {
     try {
       const text = await draftAiText(
         'You are Chimmy. Reply with JSON only: {"playerId":"","playerName":"","position":"","team":""} for best NFL pick.',

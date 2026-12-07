@@ -4,6 +4,7 @@ const {
   getServerSessionMock,
   leagueInviteFindFirstMock,
   leagueFindUniqueMock,
+  draftSessionFindFirstMock,
   leagueTeamFindFirstMock,
   leagueTeamUpdateMock,
   leagueManagerClaimFindFirstMock,
@@ -21,6 +22,7 @@ const {
   getServerSessionMock: vi.fn(),
   leagueInviteFindFirstMock: vi.fn(),
   leagueFindUniqueMock: vi.fn(),
+  draftSessionFindFirstMock: vi.fn(),
   leagueTeamFindFirstMock: vi.fn(),
   leagueTeamUpdateMock: vi.fn(),
   leagueManagerClaimFindFirstMock: vi.fn(),
@@ -109,6 +111,7 @@ describe('POST /api/league/invite/claim', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     leagueFindUniqueMock.mockResolvedValue({ userId: 'owner', settings: { creatorRankLevel: 1 } })
+    draftSessionFindFirstMock.mockResolvedValue({ status: 'pre_draft' })
     getServerSessionMock.mockResolvedValue({ user: { id: 'af-user-1' } })
     leagueInviteFindFirstMock.mockResolvedValue({
       id: 'invite-1',
@@ -127,6 +130,7 @@ describe('POST /api/league/invite/claim', () => {
     transactionMock.mockImplementation(async (ops: unknown): Promise<unknown> =>
       typeof ops === 'function'
         ? (ops as (tx: unknown) => Promise<unknown>)({
+            draftSession: { findFirst: draftSessionFindFirstMock },
             leagueManagerClaim: { create: leagueManagerClaimCreateMock },
             leagueInvite: { update: leagueInviteUpdateMock },
           })
@@ -316,7 +320,12 @@ describe('POST /api/league/invite/claim', () => {
    * found it, so the claim set only the team's `claimedByUserId` and left the roster owned by its
    * `open-slot-` placeholder: the manager could see the draft and never pick.
    */
-  it('hands a native open team to the claimant through the seat writer', async () => {
+  it.each([
+    ['pre_draft', true],
+    ['in_progress', false],
+    ['completed', false],
+  ])('hands the claimant a native seat and reports pre-draft progress (%s)', async (draftStatus, preDraft) => {
+    draftSessionFindFirstMock.mockResolvedValue({ status: draftStatus })
     leagueInviteFindFirstMock.mockResolvedValue({
       id: 'invite-1',
       leagueId: 'league-1',
@@ -349,6 +358,8 @@ describe('POST /api/league/invite/claim', () => {
       rosterId: 'roster-3',
       userId: 'af-user-1',
     })
+    expect(await res.json()).toMatchObject({ preDraft })
+    expect(inviteAdvisory).toHaveBeenCalledExactlyOnceWith('league-1', 'af-user-1')
     // The imported branch's roster lookup by sourceTeamId is not what decides a native claim.
     expect(rosterFindManyMock).not.toHaveBeenCalled()
   })

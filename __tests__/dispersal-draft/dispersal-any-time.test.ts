@@ -160,14 +160,14 @@ describe('force complete and cancel', () => {
 })
 
 describe('creating a dispersal draft', () => {
-  it('one orphaned team is enough, and the order defaults to worst record first', async () => {
+  it('uses only the selected replacement seats and defaults to a snake draft', async () => {
     vi.resetModules()
     const create = vi.fn(async () => ({ id: 'D' }))
     vi.doMock('@/lib/subscription/requireEntitlement', () => ({ requireEntitlement: vi.fn(async () => 'commish') }))
     vi.doMock('@/lib/league/commissionerAccess', () => ({ canCommissionerAct: vi.fn(async () => true) }))
     vi.doMock('@/lib/dispersal-draft/dynastyEligibility', () => ({ isDispersalDraftDynastyEligible: () => true }))
     vi.doMock('@/lib/orphan-ai-manager/orphanRosterResolver', () => ({
-      getOrphanRosterIdsForLeague: vi.fn(async () => ['orphan']),
+      getOrphanRosterIdsForLeague: vi.fn(async () => ['orphan', 'other-orphan']),
       isOrphanPlatformUserId: (id: string) => id.startsWith('orphan-'),
     }))
     vi.doMock('@/lib/dispersal-draft/DispersalDraftEngine', () => ({
@@ -176,12 +176,19 @@ describe('creating a dispersal draft', () => {
     vi.doMock('@/lib/prisma', () => ({
       prisma: {
         league: { findUnique: vi.fn(async () => ({ id: 'L', isDynasty: true, leagueVariant: null, leagueType: 'dynasty', settings: {} })) },
-        roster: { findMany: vi.fn(async () => ROSTERS) },
+        roster: { findMany: vi.fn(async () => [...ROSTERS, { id: 'other-orphan', platformUserId: 'orphan-2' }]) },
       },
     }))
     const { POST } = await import('@/app/api/leagues/[leagueId]/dispersal-draft/handler')
-    const res = await POST(new Request('http://x/api/leagues/L/dispersal-draft', { method: 'POST', body: JSON.stringify({}) }) as never, { params: Promise.resolve({ leagueId: 'L' }) })
-    expect(res.status).toBeLessThan(300)
-    expect(create).toHaveBeenCalledWith(expect.objectContaining({ sourceRosterIds: ['orphan'], orderMode: 'worst_first' }), 'commish')
+    const post = (body: unknown) => POST(new Request('http://x/api/leagues/L/dispersal-draft', { method: 'POST', body: JSON.stringify(body) }) as never, { params: Promise.resolve({ leagueId: 'L' }) })
+    expect((await post({ sourceRosterIds: ['orphan'] })).status).toBe(400)
+    expect((await post({ participantRosterIds: ['aces', 'bees'] })).status).toBe(400)
+    expect((await post({})).status).toBeLessThan(300)
+    expect(create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      sourceRosterIds: ['orphan', 'other-orphan'],
+      participantRosterIds: ['orphan', 'other-orphan'],
+      orderMode: 'worst_first',
+      draftType: 'snake',
+    }), 'commish')
   })
 })

@@ -1,6 +1,8 @@
 'use client'
 
 import Link from 'next/link'
+import { LeagueInviteDraftDetails } from '@/components/invite/LeagueInviteCard'
+import type { InviteLeagueCard } from '@/lib/league-join/inviteLeagueCard'
 import { useEffect, useState } from 'react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { signIn } from 'next-auth/react'
@@ -48,6 +50,7 @@ export function InviteJoinWelcome({
   inviterName,
   callbackUrl,
   showTitle = true,
+  draft,
 }: {
   leagueName: string
   sportLabel: string
@@ -57,6 +60,7 @@ export function InviteJoinWelcome({
   callbackUrl: string
   /** False where the page already names the league in its own hero (a Zombie league). */
   showTitle?: boolean
+  draft?: InviteLeagueCard['draft'] | null
 }) {
   const es = useOptionalLanguage().language === 'es'
   const [pending, setPending] = useState<SocialProvider | null>(null)
@@ -114,6 +118,12 @@ export function InviteJoinWelcome({
         <li className="rounded-full border border-white/15 px-3 py-1">{sportLabel}</li>
         <li className="rounded-full border border-white/15 px-3 py-1">{teamCount} {es ? 'equipos' : 'teams'}</li>
       </ul>
+
+      {draft ? (
+        <div className="mt-4 rounded-2xl border border-white/10 px-4 py-3 text-sm">
+          <LeagueInviteDraftDetails draft={draft} />
+        </div>
+      ) : null}
 
       {openTeams > 0 ? (
         <p

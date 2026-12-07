@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import PlayerScoreRow from '@/components/matchups/PlayerScoreRow'
+import PlayerScoreRow, { type PlayerScoreRowProps } from '@/components/matchups/PlayerScoreRow'
 
 type Props = {
   leagueId: string
@@ -11,7 +11,7 @@ type Props = {
 }
 
 export default function TeamScoreBreakdown({ leagueId, rosterId, season, week }: Props) {
-  const [rows, setRows] = useState<Array<{ playerId: string; points: number; isStarter: boolean }>>([])
+  const [rows, setRows] = useState<PlayerScoreRowProps[]>([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -41,7 +41,7 @@ export default function TeamScoreBreakdown({ leagueId, rosterId, season, week }:
   return (
     <div className="space-y-1.5" data-testid="team-score-breakdown">
       {rows.map((r) => (
-        <PlayerScoreRow key={r.playerId} playerId={r.playerId} points={r.points} isStarter={r.isStarter} />
+        <PlayerScoreRow key={r.playerId} {...r} />
       ))}
     </div>
   )

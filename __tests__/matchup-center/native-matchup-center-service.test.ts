@@ -40,7 +40,12 @@ vi.mock('@/lib/prisma', () => ({
     },
   },
 }))
-vi.mock('@/lib/player-media', () => ({ attachPlayerMediaBatch: vi.fn(async () => new Map()) }))
+const media = vi.hoisted(() => ({
+  attach: vi.fn(async (..._args: unknown[]) => new Map<string, unknown>()),
+  stored: vi.fn(async (..._args: unknown[]) => new Map<string, string>()),
+}))
+vi.mock('@/lib/player-media', () => ({ attachPlayerMediaBatch: (...a: unknown[]) => media.attach(...a) }))
+vi.mock('@/lib/draft-room/storedPickHeadshot', () => ({ resolveStoredHeadshotsBatch: (...a: unknown[]) => media.stored(...a) }))
 vi.mock('@/lib/matchup-center/afProjections', async (orig) => ({
   ...(await orig<typeof import('@/lib/matchup-center/afProjections')>()),
   loadMatchupAfProjections: vi.fn(async () => new Map()),
@@ -99,6 +104,19 @@ describe('the viewer’s matchup, from the league’s own season', () => {
     expect(p.native).toMatchObject({ scoreUnit: 'points', bye: false, gameNumber: 1, gameCount: 1, playerPointsAvailable: true })
     // A game not started is never asked of the scoring engine.
     expect(engine.scoreRosterForWeek).not.toHaveBeenCalled()
+  })
+
+  it('carries the stored crest for starters and both media fields for a bench player', async () => {
+    const crest = 'https://example.test/celtics.png'
+    const photo = 'https://example.test/bench-player.png'
+    const result = { teamAbbr: 'BOS', media: { headshotUrl: 'https://example.test/wrong.jpg', teamLogoUrl: crest } }
+    media.attach.mockResolvedValueOnce(new Map([['a-pg', result], ['a-bn', result]]))
+    media.stored.mockResolvedValueOnce(new Map([['a-bn', photo]]))
+    const p = ok(await buildNativeMatchupCenterPayload({ league: LEAGUE, viewerUserId: 'me', week: 1 }))
+    expect(media.stored).toHaveBeenLastCalledWith('NBA', expect.arrayContaining([expect.objectContaining({ playerId: 'a-bn' })]))
+    expect(p.left.starters[0]).toMatchObject({ playerId: 'a-pg', teamLogoUrl: crest })
+    expect(p.left.bench).toMatchObject({ total: 90, players: [{ playerId: 'a-bn', headshotUrl: photo, teamLogoUrl: crest, points: 90 }] })
+    expect(p.left.totalPoints).toBe(681)
   })
 
   it('each starter carries the week around him, asked for the week on screen', async () => {

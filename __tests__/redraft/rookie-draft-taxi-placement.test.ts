@@ -8,6 +8,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const holder = vi.hoisted(() => ({ db: null as any }))
 vi.mock('server-only', () => ({}))
+vi.mock('@/lib/schedule/teamByeWeeks', () => ({ resolveTeamByeWeeks: async () => new Map(), byeForTeam: () => null }))
+vi.mock('@/lib/redraft/seasonStartWeek', () => ({ resolveSeasonStartWeek: async () => ({ startWeek: 1 }) }))
 vi.mock('@/lib/prisma', () => ({
   get prisma() {
     return holder.db
@@ -71,6 +73,31 @@ beforeEach(() => {
 })
 
 describe('a dynasty league’s rookie draft finishing', () => {
+  it('materializes both split startup boards once and only sends rookie picks to taxi', async () => {
+    await seed({ taxiSlots: 2, settings: { startupRookieDraft: { mode: 'split', status: 'open', rookieRounds: 2 } } })
+    const db = holder.db
+    const rookieDraft = rowsOf(db, 'DraftSession')[0]
+    await db.draftSession.update({ where: { id: rookieDraft.id }, data: { draftModeLabel: 'rookie' } })
+    const veteranDraft = await db.draftSession.create({
+      data: {
+        leagueId: LEAGUE, status: 'completed', draftType: 'linear', draftModeLabel: 'startup_veteran',
+        playerPool: 'veterans_only', rounds: 1, teamCount: 2, sportType: 'NFL',
+        createdAt: new Date('2025-01-01T00:00:00Z'), slotOrder: [],
+      },
+    })
+    await db.draftPick.create({
+      data: {
+        sessionId: veteranDraft.id, overall: 1, round: 1, slot: 1, rosterId: 'roster-a',
+        playerId: 'vet1', playerName: 'Veteran Starter', position: 'WR', team: 'KC',
+      },
+    })
+
+    const first = await syncCompletedDraftToRedraftSeason(LEAGUE)
+    const replay = await syncCompletedDraftToRedraftSeason(LEAGUE)
+    expect(first.redraftPlayersCreated).toBe(5)
+    expect(replay.redraftPlayersCreated).toBe(0)
+    expect(slots()).toEqual({ vet1: 'bench', r1: 'bench', r2: 'taxi', r3: 'taxi', r4: 'taxi' })
+  })
   it('puts the rookies on the taxi squad; with more rookies than spots the earliest pick stays on the bench', async () => {
     await seed({ taxiSlots: 2 })
     const summary = await syncCompletedDraftToRedraftSeason(LEAGUE)

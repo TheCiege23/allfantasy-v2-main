@@ -24,6 +24,7 @@ import {
 import type { LeagueTeam } from '@prisma/client'
 import type { UserLeague } from '@/app/dashboard/types'
 import type { UnifiedPlayerWireDto } from '@/lib/player-data/serializeUnifiedPlayerForApi'
+import { formatStoredPlayerSeasonStats } from '@/lib/player-data/adapters/waiverPlayerAdapter'
 import type { PlayerMap } from '@/lib/hooks/useSleeperPlayers'
 import type { ExpandedStarterSlot } from '@/lib/league/lineup-expand-template'
 import { buildDisplayPlayerMap, type DisplayPlayerMap, type DisplayPlayerRecord } from '@/lib/player-data/adapters/redraftDisplayPlayers'
@@ -422,6 +423,16 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
   }, [league.id])
 
   const players: DisplayPlayerMap = useMemo(() => buildDisplayPlayerMap(data?.nativePlayerFallback, data?.unifiedRoster ?? []), [data])
+  const recordedRosterStats = useMemo(() => {
+    const summary = new Map<string, string[]>()
+    if (dynasty) for (const player of data?.unifiedRoster ?? []) {
+      const recorded = player.normalizedStats?.cacheStats
+      const line = formatStoredPlayerSeasonStats(player.sport || league.sport || '', recorded, 2)
+      if (line.length) summary.set(player.id, line)
+    }
+    return summary
+  }, [data?.unifiedRoster, dynasty, league.sport])
+
   // Redraft (lib/league-media/redraftIdentity.ts): sport position chips and the bye / off-day badge.
   const rd = useRedraftScreen(league)
   // A Guilly league with daily lineups: "What you need tonight" on game days (lib/guillotine/tonightNeed.ts). The
@@ -899,6 +910,11 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
               </strong>
               {/* On the second line, so a long name truncating on a phone never hides them. */}
               <small>{kind === 'taxi' && dynasty && id ? renderTaxiBadges(id) : null}{isPicked ? 'Selected · tap where he goes' : gameLineNode(p, showMedia) || (id ? '—' : 'Open slot')}</small>
+              {isPicked || !id || !recordedRosterStats.has(id) ? null : (
+                <small data-testid={`lineup-recorded-stats-${id}`} title="Recorded season stats">
+                  {recordedRosterStats.get(id)?.join(' · ')}
+                </small>
+              )}
               {isPicked ? null : (
                 <span className="nls-pl-meta">
                   <OpponentRankChip id={p?.id} opponent={p?.opponent} rank={p?.opponentRank} />

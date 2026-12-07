@@ -213,6 +213,10 @@ async function walkDynastyHome() {
   await waitFor(() => expect(screen.getByRole('button', { pressed: true })).toBeTruthy())
   await waitFor(() => expect(document.body.textContent).not.toMatch(/Loading dynasty data|Cargando datos/))
   seen.push(readable())
+  const more = screen.getByTestId('dynasty-home-more') as HTMLDetailsElement
+  expect(more.open).toBe(false)
+  fireEvent.click(more.querySelector('summary')!)
+  expect(more.open).toBe(true)
   const buttons = () => [...document.querySelectorAll('button[aria-pressed]')] as HTMLElement[]
   for (let i = 1; i < buttons().length; i += 1) {
     if (i === 3) continue // All Teams' Picks mounts LeaguePickBoard, which has its own fetches and copy.
@@ -224,24 +228,24 @@ async function walkDynastyHome() {
 }
 const DYNASTY_HOME_EN = [
   'Overview', 'Taxi Squad', 'Draft Picks', 'All Teams’ Picks', 'Standings', 'Schedule', 'Future Picks', 'Teams',
-  'Dynasty league hub — manage your taxi squad, trade future picks, and track standings across the dynasty.',
+  'More',
   '1 yr left', '2 yrs left', '2027 Round 1', 'From Bravo', 'To another team', 'Own pick', 'Incoming', 'Traded away',
   'Team', 'PF', 'Week 1',
 ]
 
 describe('dynasty home', () => {
-  it('English: every label, caption and the hub sentence read as before', async () => {
+  it('English: the overview, More disclosure and subviews keep their labels', async () => {
     stubDynastyFetch()
     expectAll(await walkDynastyHome(), DYNASTY_HOME_EN)
   })
 
-  it('Spanish: tabs, stat captions, hub sentence and every sub-view are translated', async () => {
+  it('Spanish: tabs, stat captions, More disclosure and subviews are translated', async () => {
     lang.language = 'es'
     stubDynastyFetch()
     const text = await walkDynastyHome()
     expectNone(text, ['Overview', 'Taxi Squad', 'Draft Picks', 'All Teams’ Picks', 'Standings', 'Schedule', 'Future Picks',
       'Dynasty league hub', 'yr left', 'yrs left', 'Round 1', 'From Bravo', 'another team', 'Own pick', 'Incoming', 'Traded away', 'Week 1'])
-    expectAll(text, ['Resumen', 'Plantel taxi', 'Picks futuros', 'Queda 1 año', 'Quedan 2 años', '2027 Ronda 1', 'De Bravo',
+    expectAll(text, ['Resumen', 'Plantel taxi', 'Picks futuros', 'Más', 'Queda 1 año', 'Quedan 2 años', '2027 Ronda 1', 'De Bravo',
       'Para otro equipo', 'Pick propio', 'Recibido', 'Traspasado', 'Equipo', 'Semana 1'])
   })
 })

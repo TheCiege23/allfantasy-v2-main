@@ -59,3 +59,21 @@ describe('"Lock all roster moves"', () => {
     expect(labelFor(true)).toBe('Unlock all roster moves')
   })
 })
+
+describe('dynasty waiver settings', () => {
+  it('shows the working roster lock and omits the inactive pre-draft toggle', () => {
+    render(
+      <LeagueSettingsPanel
+        leagueId="L"
+        initialData={{ leagueType: 'dynasty', allowPreDraftMoves: true } as never}
+        settingsSnapshot={SNAPSHOT}
+        hasAfCommissionerSub
+        canEdit
+        save={vi.fn(async () => undefined)}
+        debouncedSave={vi.fn()}
+      />,
+    )
+    expect(screen.getByRole('switch', { name: /^Lock all roster moves/ })).toBeTruthy()
+    expect(screen.queryByRole('switch', { name: /Allow moves pre-draft/i })).toBeNull()
+  })
+})

@@ -6,6 +6,8 @@
 import { isRoundReversed } from '@/lib/draft-order/pickOrder'
 import type { DraftPickSnapshot, DraftSessionSnapshot, SlotOrderEntry } from '@/lib/live-draft-engine/types'
 import { resolveFormatRosterDefaults } from '@/lib/league/roster-defaults'
+import type { PlayerDisplayModel } from '@/lib/draft-sports-models/types'
+import { fixtureSeasonStats, fixtureTeamCrest } from '../playerPresentationFixtures'
 import { getDefaultDynastySetup } from '@/lib/create-league-v2/state'
 import { resolveDynastyCreationRoster } from '@/lib/league-creation/canonical/dynastyCreationRoster'
 
@@ -158,14 +160,30 @@ function slotFor(overall: number, linear = false, reversalRound: number | null =
   return { round, slot, pickLabel: `${round}.${String(inRound).padStart(2, '0')}` }
 }
 
-export function fixturePoolEntries(sport: FixtureSport = 'NFL', dynastyPhase?: FixtureDynastyPhase) {
-  return playersFor(sport).slice(MADE).map(([name, position, team], i) => ({
-    playerId: `fx-p-${MADE + i + 1}`,
+function sampleDisplay(sport: FixtureSport, playerId: string, name: string, position: string, team: string, index: number, headshotUrl: string | null): PlayerDisplayModel {
+  const teamLogoUrl = fixtureTeamCrest(sport, team)
+  const points = 8 + (index % 12) / 2
+  return {
+    playerId, displayName: name, sport,
+    assets: { headshotUrl, teamLogoUrl },
+    team: { teamId: team, abbreviation: team, displayName: team, sport, logoUrl: teamLogoUrl },
+    stats: { ...fixtureSeasonStats(sport), seasonLabel: '2026 sample', fantasyPointsPerGame: points, projectedPointsPerGame: points + 1.5, primaryStatLabel: 'FPTS/G', primaryStatValue: points },
+    metadata: { position, teamAbbreviation: team, byeWeek: null, injuryStatus: null, sport },
+  }
+}
+
+export function fixturePoolEntries(sport: FixtureSport = 'NFL', opts: FixtureOptions = {}) {
+  const skipped = opts.dynastyPhase ? 0 : MADE
+  return playersFor(sport).slice(skipped).map(([name, position, team], i) => ({
+    playerId: `fx-p-${skipped + i + 1}`,
     name,
     position,
     team,
-    adp: MADE + i + 1 + 0.4,
-    ...(dynastyPhase ? { isRookie: dynastyPhase === 'rookie' || i % 5 === 0 } : {}),
+    adp: skipped + i + 1 + 0.4,
+    ...(opts.dynastyPhase ? {
+      isRookie: opts.dynastyPhase === 'rookie' || i % 3 === 0,
+      display: sampleDisplay(sport, `fx-p-${skipped + i + 1}`, name, position, team, i, opts.headshotUrl ?? null),
+    } : {}),
   }))
 }
 
@@ -184,6 +202,7 @@ export type FixtureOptions = {
   sport?: FixtureSport
   mode?: 'live' | 'offline' | 'auto'
   dynastyPhase?: FixtureDynastyPhase
+  headshotUrl?: string
 }
 
 export function buildFixtureSnapshot(nowMs: number, opts: FixtureOptions = {}): DraftSessionSnapshot {
@@ -209,6 +228,7 @@ export function buildFixtureSnapshot(nowMs: number, opts: FixtureOptions = {}): 
       // Bye weeks are a football idea.
       byeWeek: opts.sport == null || opts.sport === 'NFL' || opts.sport === 'NCAAF' ? 5 + (i % 9) : null,
       playerId: `fx-p-${overall}`,
+      ...(opts.dynastyPhase && opts.headshotUrl ? { playerImageUrl: opts.headshotUrl } : {}),
       tradedPickMeta: null,
       source: owner.rosterId === VIEWER_ROSTER ? 'user' : 'auto',
       pickLabel: s.pickLabel,
@@ -287,7 +307,7 @@ function auctionFields(picks: DraftPickSnapshot[], nowMs: number, PLAYERS: Array
 export function fixtureApiResponses(nowMs: number, opts: FixtureOptions = {}) {
   const snapshot = buildFixtureSnapshot(nowMs, opts)
   const sport = opts.sport ?? 'NFL'
-  const pool = fixturePoolEntries(sport, opts.dynastyPhase)
+  const pool = fixturePoolEntries(sport, opts)
   return {
     snapshot,
     league: {
@@ -304,7 +324,7 @@ export function fixtureApiResponses(nowMs: number, opts: FixtureOptions = {}) {
       'draft/pool': { entries: pool, sport, count: pool.length },
       'draft/queue': {
         leagueId: FIXTURE_LEAGUE_ID,
-        queue: pool.slice(0, 3).map((p) => ({ playerName: p.name, position: p.position, team: p.team, playerId: p.playerId })),
+        queue: pool.slice(opts.dynastyPhase ? MADE : 0, opts.dynastyPhase ? MADE + 3 : 3).map((p) => ({ playerName: p.name, position: p.position, team: p.team, playerId: p.playerId })),
       },
       'draft/chat': {
         messages: [{ id: 'fx-m1', from: 'Mesa', text: 'Good luck everyone.', at: snapshot.updatedAt }],

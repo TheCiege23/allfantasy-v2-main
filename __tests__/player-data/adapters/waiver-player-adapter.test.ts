@@ -127,6 +127,15 @@ describe('waiverPlayerAdapter', () => {
     expect(row.seasonStatsSummary).toEqual(['PASS YDS 3800', 'TD 30'])
   })
 
+  it.each([
+    ['NCAAF', { 'passing.YDS': 2800, 'passing.TD': 22, 'rushing.TD': 5 }, ['PASS YDS 2800', 'TD 27']],
+    ['NCAAB', { points: 450, total_rebounds: 180, assists: 90, games_played: 30 }, ['PTS/G 15', 'REB/G 6', 'AST/G 3']],
+    ['SOCCER', { goals_scored: 11, goals: 11, assists: 6, shots_on_target: 21 }, ['G 11', 'A 6', 'SOT 21']],
+  ] as const)('shows reported %s season stats without double-counting vendor aliases', (sport, cacheStats, expected) => {
+    const row = adaptWaiverWirePlayer(wire({ sport, normalizedStats: { cacheStats } }))
+    expect(row.seasonStatsSummary).toEqual(expected)
+  })
+
   it('NHL and MLB lines use each sport\'s own headline counts', () => {
     expect(adaptWaiverWirePlayer(wire({ sport: 'NHL', normalizedStats: { cacheStats: { goals: 31, assists: 40, shots_on_goal: 210 } } })).seasonStatsSummary).toEqual(['G 31', 'A 40', 'SOG 210'])
     expect(adaptWaiverWirePlayer(wire({ sport: 'MLB', position: 'SP', normalizedStats: { cacheStats: { 'pitching.ERA': 3.214, 'pitching.K': 190, 'pitching.W': 12 } } })).seasonStatsSummary).toEqual(['ERA 3.21', 'K 190', 'W 12'])

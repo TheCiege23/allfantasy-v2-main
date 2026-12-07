@@ -369,7 +369,8 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
     !annualCombined && isRookieRestrictedPlayerPool(session.playerPool) &&
     (pickSource === 'user' || pickSource === 'auto') &&
     assetType === 'player'
-      ? await resolveServerRookieStatus({ leagueId: input.leagueId, playerId: input.playerId, playerName: input.playerName })
+      ? await resolveServerRookieStatus({ leagueId: input.leagueId, playerId: input.playerId, playerName: input.playerName, sport: league?.sport })
+        ?? (session.playerPool === 'rookies_only' ? false : null)
       : null
   const specialtyPool = validateSpecialtyDraftPools({
     draftModeLabel: (session as { draftModeLabel?: string | null }).draftModeLabel,
@@ -432,12 +433,12 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
     }
   }
   if (commissionerRookiePick && input.rookieOverride !== true) {
-    const commissionerRookieStatus = await resolveServerRookieStatus({ leagueId: input.leagueId, playerId: input.playerId, playerName: input.playerName })
-    if (commissionerRookieStatus === false) {
+    const commissionerRookieStatus = await resolveServerRookieStatus({ leagueId: input.leagueId, playerId: input.playerId, playerName: input.playerName, sport: league?.sport })
+    if (commissionerRookieStatus !== true) {
       return {
         success: false,
         code: DRAFT_PICK_ROOKIE_OVERRIDE_REQUIRED,
-        error: `${input.playerName} is not a rookie and this is a rookies-only draft. Confirm the override to enter him anyway; it is recorded on the pick.`,
+        error: `${input.playerName} could not be verified as a rookie. Confirm the override to include this player in the rookie draft.`,
       }
     }
   }

@@ -75,6 +75,8 @@ vi.mock('@/lib/keeper/eligibilityEngine', () => ({
   computeKeeperEligibility: vi.fn(),
 }))
 
+vi.mock('@/lib/keeper/keeperAutoBoard', () => ({ autoPlaceKeepersIfEnabled: vi.fn(async () => undefined) }))
+
 const mockApplyMissedDeadlineRule = vi.hoisted(() => vi.fn(async () => ({ rule: 'auto_no_keepers', applied: [], skippedReason: null })))
 vi.mock('@/lib/keeper/missedDeadlineService', () => ({
   applyMissedDeadlineRule: mockApplyMissedDeadlineRule,
@@ -103,11 +105,11 @@ function arrangeShellCreation() {
     playoffStartWeek: 15,
     medianGame: false,
   })
-  mockTxRedraftSeasonCreate.mockResolvedValueOnce({ id: 'season-2' })
+  mockTxRedraftSeasonCreate.mockResolvedValueOnce({ count: 1 })
   mockTxRedraftRosterCreate.mockImplementation(async ({ data }: { data: { ownerId: string } }) => ({ id: `r-${data.ownerId}` }))
   mockTransaction.mockImplementationOnce(async (cb: (tx: unknown) => unknown) =>
     cb({
-      redraftSeason: { create: mockTxRedraftSeasonCreate },
+      redraftSeason: { createMany: mockTxRedraftSeasonCreate, findUniqueOrThrow: async () => ({ id: 'season-2' }) },
       redraftRoster: { create: mockTxRedraftRosterCreate },
       redraftMatchup: { create: mockTxRedraftMatchupCreate },
       league: { update: mockTxLeagueUpdate },
@@ -181,11 +183,11 @@ describe('ensureNextRedraftSeasonShell', () => {
         { claimedByUserId: null, ownerName: 'B (commish)', teamName: 'Team B', avatarUrl: null },
       ],
     })
-    mockTxRedraftSeasonCreate.mockResolvedValueOnce({ id: 'season-2' })
+    mockTxRedraftSeasonCreate.mockResolvedValueOnce({ count: 1 })
     mockTxRedraftRosterCreate.mockResolvedValueOnce({ id: 'r1' }).mockResolvedValueOnce({ id: 'r2' })
     mockTransaction.mockImplementationOnce(async (cb: (tx: unknown) => unknown) =>
       cb({
-        redraftSeason: { create: mockTxRedraftSeasonCreate },
+        redraftSeason: { createMany: mockTxRedraftSeasonCreate, findUniqueOrThrow: async () => ({ id: 'season-2' }) },
         redraftRoster: { create: mockTxRedraftRosterCreate },
         redraftMatchup: { create: mockTxRedraftMatchupCreate },
         league: { update: mockTxLeagueUpdate },
@@ -196,6 +198,7 @@ describe('ensureNextRedraftSeasonShell', () => {
 
     expect(result).toEqual({ id: 'season-2', season: 2025 })
     expect(mockTxRedraftSeasonCreate).toHaveBeenCalledWith({
+      skipDuplicates: true,
       data: expect.objectContaining({ leagueId: 'league-1', season: 2025, status: 'setup', sport: 'nfl' }),
     })
     expect(mockTxRedraftRosterCreate).toHaveBeenCalledTimes(2)

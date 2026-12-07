@@ -6,6 +6,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/security/requestNonce', () => ({ getRequestNonce: async () => 'test-nonce' }))
+vi.mock('next/headers', () => ({ headers: async () => new Headers({ host: '127.0.0.1:3314' }) }))
 // The room itself is a 5,000-line client tree; this test is about the page, not the room.
 vi.mock('@/app/e2e/draft-room-fixture/DraftRoomFixtureHarnessClient', () => ({ default: () => null }))
 

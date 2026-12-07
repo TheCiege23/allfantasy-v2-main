@@ -10,11 +10,13 @@ import { Prisma } from '@prisma/client'
 import { getLeagueRole } from '@/lib/league/permissions'
 import { prisma } from '@/lib/prisma'
 import { isOrphanPlatformUserId } from '@/lib/orphan-ai-manager/orphanRosterResolver'
+import { isSeatPlaceholderUserId } from '@/lib/orphan-ai-manager/orphan-platform-ids'
+import { leagueRosterLimit } from '@/lib/league/rosterLimit'
 
 import { buildAssetPoolFromRosters } from './assetPoolBuilder'
 import { orderReentryAutoPicks } from './reentryAutoPick'
-import { applyNativeDispersal, isNativeDispersalLeague, settleNativeClaimAtPick, worstFirstDispersalOrder } from './nativeDispersal'
-import { DispersalPickError, EXPANSION_DRAFT_MAX_ROUNDS, isFreeAgentDraftScenario, type DispersalAsset, type DispersalDraftConfig, type DispersalDraftState } from './types'
+import { applyNativeDispersal, isNativeDispersalLeague, settleNativeClaimAtPick, settleReplacementFaab, worstFirstDispersalOrder } from './nativeDispersal'
+import { DispersalPickError, EXPANSION_DRAFT_MAX_ROUNDS, isFreeAgentDraftScenario, isReplacementDispersal, type DispersalAsset, type DispersalDraftConfig, type DispersalDraftState } from './types'
 
 /**
  * The dispersal draft's own delegates. These were `any` while the models were missing from
@@ -149,12 +151,9 @@ function parseAssetPool(raw: unknown): DispersalAsset[] {
   return raw as DispersalAsset[]
 }
 
-function buildLinearDraftOrder(baseOrder: string[], rounds: number): string[] {
-  const out: string[] = []
-  for (let r = 0; r < rounds; r++) {
-    for (const id of baseOrder) out.push(id)
-  }
-  return out
+export function buildDispersalDraftOrder(baseOrder: readonly string[], rounds: number, draftType: string): string[] {
+  const reverseOrder = [...baseOrder].reverse()
+  return Array.from({ length: rounds }, (_, round) => draftType === 'snake' && round % 2 === 1 ? reverseOrder : baseOrder).flat()
 }
 
 /** Rounds from spec: countable = players + draft picks (exclude FAAB from divisor); ensure enough slots for FAAB too. */
@@ -389,11 +388,11 @@ export class DispersalDraftEngine {
     const { totalRounds, picksPerRound } = supplemental
       ? { totalRounds: Math.max(1, Math.min(config.expansion || reentry ? EXPANSION_DRAFT_MAX_ROUNDS : 10, Math.floor(config.rounds ?? 2))), picksPerRound: baseOrder.length }
       : computeRoundsPicksPerRound(assets, baseOrder.length)
-    const draftOrder = buildLinearDraftOrder(baseOrder, totalRounds)
     const draftTypeStored =
       typeof config.draftType === 'string' && config.draftType.trim()
         ? config.draftType.trim().slice(0, 16)
         : 'linear'
+    const draftOrder = buildDispersalDraftOrder(baseOrder, totalRounds, draftTypeStored)
 
     const created = await prisma.$transaction(async (rawTx) => {
       const tx = withDispersalModels(rawTx)
@@ -443,7 +442,7 @@ export class DispersalDraftEngine {
 
     const participants = await prisma.roster.findMany({
       where: { id: { in: row.participantRosterIds }, leagueId: row.leagueId },
-      select: { id: true, platformUserId: true },
+      select: { id: true, platformUserId: true, managerUserId: true },
     })
     if (participants.length !== row.participantRosterIds.length) {
       throw new Error('One or more participant rosters are invalid for this league')
@@ -451,6 +450,18 @@ export class DispersalDraftEngine {
     for (const p of participants) {
       if (isOrphanPlatformUserId(p.platformUserId)) {
         throw new Error('Cannot start dispersal draft while a participant slot is still orphaned')
+      }
+    }
+
+    if (isReplacementDispersal(row.scenario, row.sourceRosterIds, row.participantRosterIds)) {
+      const owners = participants.map((participant) => participant.managerUserId ?? participant.platformUserId)
+      const incumbentTeams = await prisma.roster.findMany({
+        where: { leagueId: row.leagueId, id: { notIn: row.participantRosterIds } },
+        select: { platformUserId: true, managerUserId: true },
+      })
+      const incumbentOwners = new Set(incumbentTeams.map((team) => team.managerUserId ?? team.platformUserId))
+      if (new Set(owners).size !== participants.length || owners.some((id) => !id || isSeatPlaceholderUserId(id) || incumbentOwners.has(id))) {
+        throw new Error('Assign each participating team to a different replacement manager before starting.')
       }
     }
 
@@ -555,9 +566,23 @@ export class DispersalDraftEngine {
             assets.find((a) => (a.playerId === assetId || a.id === assetId) && a.isAvailable)
           if (!asset || !asset.isAvailable) throw new Error('Asset not available')
 
-          // A league AllFantasy runs applies the claim NOW, in this transaction (owner, 2026-11-30): a refusal
-          // (full roster with no drop, player already gone) rolls the whole pick back and the team picks again.
-          if (await isNativeDispersalLeague(rawTx, row.leagueId)) {
+          const replacement = isReplacementDispersal(row.scenario, row.sourceRosterIds, row.participantRosterIds)
+          const native = await isNativeDispersalLeague(rawTx, row.leagueId)
+          if (replacement && asset.assetType === 'faab') {
+            await settleReplacementFaab(rawTx, { leagueId: row.leagueId, asset, claimerRosterId: rosterId, native })
+            asset.settled = true
+          } else if (replacement && asset.assetType === 'player') {
+            // The vacated rosters are the pool itself. Judge the new roster by what its manager
+            // has drafted, and apply player moves together on completion.
+            const league = await tx.league.findUnique({
+              where: { id: row.leagueId },
+              select: { sport: true, settings: true, rosterSize: true, platform: true, irSlots: true },
+            })
+            const assigned = assets.filter((item) => item.assetType === 'player' && item.claimedByRosterId === rosterId).length
+            if (league && assigned >= leagueRosterLimit(league, 20).limit) {
+              throw new DispersalPickError('ROSTER_FULL', 'Your new roster is full. Choose a future pick or FAAB, or pass.')
+            }
+          } else if (native && (!replacement || asset.sourceRosterId !== rosterId)) {
             const settled = await settleNativeClaimAtPick(rawTx, {
               leagueId: row.leagueId,
               asset,
@@ -680,7 +705,7 @@ export class DispersalDraftEngine {
     ]
     let blockedBy: DispersalPickError | null = null
     for (const candidate of ordered) {
-      if (blockedBy?.code === 'DROP_REQUIRED' && candidate.assetType === 'player') continue
+      if ((blockedBy?.code === 'DROP_REQUIRED' || blockedBy?.code === 'ROSTER_FULL') && candidate.assetType === 'player') continue
       try {
         return await DispersalDraftEngine.makePick(draftId, rosterId, candidate.id, { isAutoPick: true })
       } catch (error) {
@@ -897,6 +922,7 @@ export class DispersalDraftEngine {
 
     const assets = parseAssetPool(row.assetPool)
     const participantSet = new Set(row.participantRosterIds)
+    const replacementDraft = isReplacementDispersal(row.scenario, row.sourceRosterIds, row.participantRosterIds)
 
     await prisma.$transaction(async (rawTx) => {
       const tx = withDispersalModels(rawTx)
@@ -920,7 +946,7 @@ export class DispersalDraftEngine {
           // A supplemental draft's unpicked free agents simply stay free agents: nothing to list.
           if (asset.claimedByRosterId || asset.freeAgent) continue
           if (asset.assetType === 'player' && asset.playerId) unclaimedPlayerIds.push(String(asset.playerId))
-          if (asset.assetType === 'draft_pick') {
+          if (!replacementDraft && asset.assetType === 'draft_pick') {
             unclaimedPickAuction.push({
               assetId: asset.id,
               pickId: asset.pickId,
@@ -932,10 +958,11 @@ export class DispersalDraftEngine {
             })
           }
         }
-        await applyNativeDispersal(rawTx, { leagueId: row.leagueId, assets })
+        await applyNativeDispersal(rawTx, { leagueId: row.leagueId, assets, ...(replacementDraft ? { replacementDraft } : {}) })
       }
 
       for (const asset of native ? [] : assets) {
+        if (replacementDraft && (asset.assetType === 'faab' || asset.claimedByRosterId === asset.sourceRosterId)) continue
         if (!asset.claimedByRosterId) {
           if (asset.assetType === 'faab' && asset.sourceRosterId) {
             await tx.roster.updateMany({
@@ -977,7 +1004,7 @@ export class DispersalDraftEngine {
               }
             }
           }
-          if (asset.assetType === 'draft_pick') {
+          if (!replacementDraft && asset.assetType === 'draft_pick') {
             unclaimedPickAuction.push({
               assetId: asset.id,
               pickId: asset.pickId,

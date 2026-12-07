@@ -17,7 +17,7 @@ type DrawerProps = {
   open: boolean
   onClose: () => void
   /** `headshotUrl` / `teamLogoUrl` are optional: without them the header shows initials and the team abbreviation. */
-  player: { id: string; name: string; position: string | null; team: string | null; headshotUrl?: string | null; teamLogoUrl?: string | null } | null
+  player: { id: string; name: string; position: string | null; team: string | null; headshotUrl?: string | null; teamLogoUrl?: string | null; seasonStatsSummary?: string[] } | null
   faabMode: boolean
   faabRemaining: number | null
   hasOpenRosterSpot?: boolean
@@ -147,6 +147,9 @@ export default function WaiverClaimDrawer({
           <p className="text-xs text-[var(--muted)]">
             {player.position} · {player.team || "FA"}
           </p>
+          {player.seasonStatsSummary?.length ? (
+            <p className="mt-1 text-xs text-[var(--text)]">{player.seasonStatsSummary.join(' · ')}</p>
+          ) : null}
         </div>
         </div>
         <button

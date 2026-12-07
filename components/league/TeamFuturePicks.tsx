@@ -29,23 +29,27 @@ export function TeamFuturePicks({ leagueId }: { leagueId: string }) {
   const board = view?.board
   const me = board?.teams.find((t) => t.isViewer)
   if (!view || !board || !me) return null
-  const myIds = view.ids.find((i) => i.rosterId === me.rosterId) ?? null
+  const idsByRoster = new Map(view.ids.map((team) => [team.rosterId, team]))
   const draftSeason = view.projection?.draftSeason ?? null
-  const slotOf = (teamName: string | null) => {
-    const ids = teamName == null ? myIds : view.ids.find((i) => i.name === teamName) ?? null
-    return projectedSlotFor(view, ids)
-  }
 
   const traded = Object.values(me.tradedAwayBySeason).reduce((n, list) => n + list.length, 0)
   const rows = board.seasons.map((season) => {
     const chips: Chip[] = [
       ...(me.bySeason[season] ?? []).map((p, i) => {
-        const slot = season === draftSeason ? slotOf(p.fromTeam) : null
+        const matchingTeams = p.fromTeam ? view.ids.filter((team) => team.name === p.fromTeam) : []
+        const origin = p.originalRosterId
+          ? idsByRoster.get(p.originalRosterId)
+          : p.fromTeam
+            ? matchingTeams.length === 1 ? matchingTeams[0] : undefined
+            : idsByRoster.get(me.rosterId)
+        const slot = season === draftSeason ? projectedSlotFor(view, origin) : null
+        const manager = matchingTeams.length > 1 ? origin?.managerName : null
+        const originLabel = manager ? `${p.fromTeam} (${manager})` : p.fromTeam
         return {
           key: `h${season}-${p.round}-${i}`,
           round: p.round,
           label: p.label,
-          sub: p.fromTeam ? `via ${p.fromTeam}` : 'Your pick',
+          sub: originLabel ? `via ${originLabel}` : 'Your pick',
           kind: (p.fromTeam ? 'got' : 'own') as Chip['kind'],
           proj: slot ? `${slot.status === 'locked' ? '' : 'proj. '}${pickSlotLabel(p.round, slot.slot)}` : null,
         }

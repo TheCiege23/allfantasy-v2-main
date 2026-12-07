@@ -28,6 +28,7 @@ import {
   StockMark,
   TradeAssetPicker,
   type PickedAsset,
+  rosterPlayerAsset,
 } from '@/components/core-app/screens/TradeAssetPicker'
 import { FIRST_ROUND_IN_MARKET_UNITS, pickValueByOverall } from '@/lib/pick-curve'
 import { readPickPreviewValue } from '@/lib/trade-value-console/pickPreview'
@@ -173,6 +174,9 @@ type Line = {
   unpricedWhy?: string | null
   /** Absent for a searched player, a pick and FAAB — the glyph covers all three. */
   imageUrl?: string | null
+  teamLogoUrl?: string | null
+  seasonStatsSummary?: string[]
+  sport?: string | null
   /**
    * ⚠ A PICK HAS NO STOCK AND THAT IS NOT AN OVERSIGHT. `PlayerValueSnapshot` holds players only,
    * and a pick's price comes from a static curve whose anchor is not re-solved on a schedule, so
@@ -213,7 +217,7 @@ type ValueAdjustment = { kind: 'scoring' | 'need'; factor: number; reason: strin
  * its sport; one that does not is read as NFL, which can now only cost a crest, never break one.
  */
 function crestFor(l: Line): string | null {
-  return teamLogoUrl((l as { sport?: string | null }).sport ?? 'NFL', l.team ?? null)
+  return l.teamLogoUrl ?? teamLogoUrl(l.sport ?? 'NFL', l.team ?? null)
 }
 
 type EngineLine = Line & {
@@ -1019,6 +1023,9 @@ export function TradeCenter(props: {
             marketValue,
             unpricedWhy: why?.label ?? null,
             imageUrl: a.imageUrl ?? null,
+            teamLogoUrl: a.teamLogoUrl ?? null,
+            seasonStatsSummary: Array.isArray(a.seasonStatsSummary) ? a.seasonStatsSummary : undefined,
+            sport: a.sportHint ?? engine?.sport ?? props.sport ?? null,
             stock: a.stock ?? null,
             stockDelta: a.stockDelta ?? null,
             ...(a.stockBasis === 'form' ? { stockBasis: 'form' as const, stockForm: a.stockForm ?? null } : {}),
@@ -1089,7 +1096,7 @@ export function TradeCenter(props: {
         }
       })
     },
-    [pricedBy, props.league?.id, props.league?.teamCount, rosterData?.pickPreviewBook],
+    [pricedBy, props.league?.id, props.league?.teamCount, props.sport, rosterData?.pickPreviewBook],
   )
 
   const give = toLines(giveAssets, result?.players?.give)
@@ -2335,6 +2342,7 @@ export function TradeCenter(props: {
                         </span>
                       ) : null}
                     </span>
+                    {l.seasonStatsSummary?.length ? <span className="af-tc-row-sub">{l.seasonStatsSummary.join(' · ')}</span> : null}
                     {/*
                       WHY, IN WORDS (item #5). The dash and the tag said "no price"; they never said
                       whether that is a defender the feed will never cover, a feed that failed to
@@ -2459,23 +2467,8 @@ export function TradeCenter(props: {
                       <RosterPlayerRow
                         key={pl.id}
                         player={pl}
-                        onAdd={() =>
-                          addAsset(side.side, {
-                            kind: 'player',
-                            playerId: pl.id,
-                            name: pl.name,
-                            position: pl.position,
-                            team: pl.team,
-                            value: pl.value,
-                            imageUrl: pl.imageUrl,
-                            stock: pl.stock,
-                            stockDelta: pl.stockDelta,
-                            stockBasis: pl.stockBasis,
-                            stockForm: pl.stockForm ?? null,
-                            unpricedReason: pl.unpricedReason ?? null,
-                            afProjection: pl.afProjection ?? null,
-                          })
-                        }
+                        sport={props.sport}
+                        onAdd={() => addAsset(side.side, rosterPlayerAsset(pl, props.sport))}
                         added={Boolean(pl.id && inDeal.has(pl.id))}
                       />
                     ))}

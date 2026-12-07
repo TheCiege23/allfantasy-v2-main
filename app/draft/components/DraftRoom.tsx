@@ -17,7 +17,7 @@ export function DraftRoom(props: ComponentProps<typeof DraftShell>) {
       className="fixed inset-0 z-[100] flex h-full min-h-0 flex-col overflow-y-auto overscroll-contain bg-[#0d1117] text-[#e6edf3]"
       data-testid="draft-room-frame"
     >
-      <DraftShell {...props} />
+      <DraftShell key={props.sessionId} {...props} />
     </div>
   )
 }

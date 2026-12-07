@@ -4,6 +4,8 @@ import React from 'react'
 import { ArrowLeft, ArrowLeftRight, ArrowRight, Gavel, History, Lock, Pencil } from 'lucide-react'
 import { withAlpha } from '@/lib/draft-room'
 import { PlayerAvatar } from './PlayerAvatar'
+import { LazyDraftImage } from './LazyDraftImage'
+import { liveLogoOrNull } from '@/lib/sport-teams/knownDeadLogoGuess'
 import { DEFAULT_SPORT, normalizeToSupportedSport } from '@/lib/sport-scope'
 import { buildDraftPlayerDisplayModel } from '@/lib/draft-sports-models/build-display-model'
 import { normalizePlayer } from '@/lib/players/normalizePlayer'
@@ -25,6 +27,7 @@ export type DraftBoardCellPick = {
   playerId?: string | null
   /** Persisted at pick commit — avoids missing headshots when playerId is synthetic or unresolved offline. */
   playerImageUrl?: string | null
+  teamLogoUrl?: string | null
   sport?: string | null
   injuryStatus?: string | null
   byeWeek: number | null
@@ -67,6 +70,7 @@ function TinyHeadshot({
   name,
   src,
   position,
+  sport,
   teamLogoUrl,
   teamAbbr,
   size = 26,
@@ -76,6 +80,7 @@ function TinyHeadshot({
   src: string | null
   /** F.1 — DEF picks render the team logo as the primary avatar. */
   position?: string | null
+  sport?: string | null
   /** F.1 — passed only for DEF picks; non-DEF cells keep the existing
    * team on the line under the name. */
   teamLogoUrl?: string | null
@@ -93,6 +98,7 @@ function TinyHeadshot({
       teamLogoUrl={teamLogoUrl}
       teamAbbr={teamAbbr}
       position={position}
+      sport={sport}
       size={size}
       badgeSize={badgeSize}
       testIdBase="draft-board-cell-headshot"
@@ -255,7 +261,8 @@ function DraftBoardCellInner({
   const headshotSrc =
     pick.playerImageUrl?.trim() ||
     (normalized ? getPlayerImage(normalized, sportNorm) : null)
-  const teamLogoSrc = normalized?.teamLogoUrl ?? null
+  const teamLogoSrc = liveLogoOrNull(pick.teamLogoUrl)
+    ?? (pick.team?.trim() ? liveLogoOrNull(normalized?.teamLogoUrl) : null)
 
   // Sleeper-style: a flat slate tile when empty, a solid position-coloured tile once filled.
   // Trade colouring still wins when the commissioner turned it on.
@@ -302,7 +309,7 @@ function DraftBoardCellInner({
       ? `${pick.isViewerKeeper ? 'Your kept player' : 'Kept player'} ${pick.playerName ?? ''}, ${pick.position ?? ''}, ${pick.team ?? ''}, uses pick ${compactLabel}`
       : `${pick.playerName ?? 'Player'}, ${pick.position ?? ''}, ${pick.team ?? ''}, pick ${compactLabel}`
 
-  const hasRealHeadshot = Boolean(headshotSrc && classifyAvatarSource(headshotSrc) === 'headshot')
+  const hasRealHeadshot = classifyAvatarSource(headshotSrc) === 'headshot'
   const hasStatusBadges = Boolean(
     pick.isKeeper ||
       pick.isDevyPick ||
@@ -546,11 +553,11 @@ function DraftBoardCellInner({
           {hasRealHeadshot && !hasStatusBadges ? (
             <div className="shrink-0" data-testid={`draft-board-cell-headshot-wrap-${pick.overall}`}>
               <span className={`af-tile-photo-sm block rounded-full leading-[0] ${onFill ? 'bg-black/15 ring-2 ring-white/40' : 'ring-1 ring-white/20'}`}>
-                <TinyHeadshot name={pick.playerName} src={headshotSrc} position={pick.position}
+                <TinyHeadshot name={pick.playerName} src={headshotSrc} position={pick.position} sport={sport}
                   teamLogoUrl={teamLogoSrc} teamAbbr={pick.team} size={32} badgeSize={16} />
               </span>
               <span className={`af-tile-photo-lg hidden rounded-full leading-[0] ${onFill ? 'bg-black/15 ring-2 ring-white/40' : 'ring-1 ring-white/20'}`}>
-                <TinyHeadshot name={pick.playerName} src={headshotSrc} position={pick.position}
+                <TinyHeadshot name={pick.playerName} src={headshotSrc} position={pick.position} sport={sport}
                   teamLogoUrl={teamLogoSrc} teamAbbr={pick.team} size={46} badgeSize={22} />
               </span>
             </div>
@@ -590,6 +597,12 @@ function DraftBoardCellInner({
             className="flex max-w-full min-w-0 flex-nowrap items-center justify-center gap-x-1 text-[11px] font-semibold leading-[13px] opacity-90 af-tile-info"
             data-testid={`draft-board-cell-info-${pick.overall}`}
           >
+            {hasRealHeadshot && hasStatusBadges ? (
+              <TinyHeadshot name={pick.playerName} src={headshotSrc} position={pick.position} sport={sport}
+                teamLogoUrl={teamLogoSrc} teamAbbr={pick.team} size={14} badgeSize={9} />
+            ) : !hasRealHeadshot && teamLogoSrc ? (
+              <LazyDraftImage src={teamLogoSrc} alt="" width={12} height={12} className="object-contain" />
+            ) : null}
             <span className="min-w-0 truncate">
               {(pick.position ?? '—').toString()} · {(pick.team ?? '—').toString()}
             </span>

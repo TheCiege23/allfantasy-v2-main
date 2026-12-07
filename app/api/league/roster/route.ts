@@ -24,6 +24,9 @@ import { loadTaxiTenureView, type TaxiTenureView } from '@/lib/taxi/taxiMaxYears
 import { isDynastyFamilyLeague } from '@/lib/redraft/offseason/dynastyFamily'
 import { afJson, readAfIntelligenceAccess } from '@/lib/core-app/afIntelligenceGate'
 import { fillStoredHeadshots } from '@/lib/player-media/fillStoredHeadshots'
+import { getStoredTeamLogoResolver } from '@/lib/sport-teams/storedTeamLogos'
+import { liveLogoOrNull } from '@/lib/sport-teams/knownDeadLogoGuess'
+import { loadRecordedPlayerSeasonStats } from '@/lib/waiver-wire/recordedPlayerSeasonStats'
 
 const SLEEPER = 'https://api.sleeper.app/v1' // db-first-exception: base URL constant, fetch calls use template literals
 const CACHE = { next: { revalidate: 300 } } as const
@@ -313,7 +316,28 @@ export async function GET(req: NextRequest) {
 
     // Every sport but the NFL: the stored player photo where the roster row has none
     // (lib/player-media/fillStoredHeadshots.ts). The NFL already carries its Sleeper headshot.
-    unifiedRoster = await fillStoredHeadshots(leagueSport, unifiedRoster)
+    const upperSport = String(leagueSport).toUpperCase()
+    const showRecordedSeason = isDynastyFamilyLeague(league) && ['NCAAF', 'NCAAB', 'SOCCER'].includes(upperSport)
+    const [portraits, resolveCrest, recordedStats] = await Promise.all([
+      fillStoredHeadshots(leagueSport, unifiedRoster),
+      upperSport !== 'NFL' && unifiedRoster.length ? getStoredTeamLogoResolver(upperSport) : null,
+      showRecordedSeason && unifiedRoster.length
+        ? loadRecordedPlayerSeasonStats(upperSport, unifiedRoster.map((player) => ({
+            player_id: player.id,
+            projectionKey: player.id,
+            full_name: player.name,
+            team_abbreviation: player.team,
+          }))).catch(() => new Map<string, Record<string, unknown>>())
+        : new Map<string, Record<string, unknown>>(),
+    ])
+    unifiedRoster = portraits.map((player) => {
+      const recorded = recordedStats.get(player.id)
+      return {
+        ...player,
+        teamLogoUrl: liveLogoOrNull(resolveCrest?.(player.team)) ?? liveLogoOrNull(player.teamLogoUrl),
+        normalizedStats: recorded ? { ...player.normalizedStats, cacheStats: recorded } : player.normalizedStats,
+      }
+    })
 
     // NBA: a commissioner's position changes (lib/league-eligibility). "PG,SF" seats him at either;
     // the lineup save re-checks the same log server-side. A log that cannot be read leaves positions as listed.

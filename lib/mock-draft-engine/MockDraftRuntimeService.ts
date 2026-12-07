@@ -5,6 +5,8 @@ import { makeAIPick } from '@/lib/mock-draft-simulator/DraftAIManager'
 import type { DraftPlayer } from '@/lib/mock-draft-simulator/types'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
 import { mockPlayerKey } from './mockPlayerIdentity'
+import { isRookiesOnlyMockPool } from './mockPoolType'
+
 import type {
   MockDraftPickSnapshot,
   MockDraftProgressSnapshot,
@@ -15,6 +17,8 @@ import type {
   MockSlotConfigEntry,
 } from './types'
 import { normalizeMockDraftTeamCount } from '@/lib/mock-draft/mockTeamCount'
+
+export { isRookiesOnlyMockPool } from './mockPoolType'
 
 type MockDraftRow = {
   id: string
@@ -320,12 +324,6 @@ async function loadPool(settings: MockDraftSettings): Promise<DraftPlayer[]> {
     leagueId: settings.leagueId ?? null,
     limit: target,
   })
-}
-
-/** The stored mock pool setting: 'rookies' (setup form), 'rookie' or 'rookies_only'. */
-export function isRookiesOnlyMockPool(poolType: unknown): boolean {
-  const v = String(poolType ?? '').trim().toLowerCase()
-  return v === 'rookies' || v === 'rookie' || v === 'rookies_only'
 }
 
 async function chooseCpuPlayer(

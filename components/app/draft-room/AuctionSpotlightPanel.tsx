@@ -232,6 +232,7 @@ export function AuctionSpotlightPanel(props: AuctionSpotlightPanelProps) {
                 teamLogoUrl={props.nominationMedia?.teamLogoUrl ?? null}
                 teamAbbr={nomination.team}
                 position={nomination.position}
+                sport={props.sport}
                 size={48}
                 testIdBase="auction-nomination-avatar"
               />

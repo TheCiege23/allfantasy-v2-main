@@ -142,6 +142,18 @@ const taxiRoster = (taxiTenure: unknown) => ({
 const lineupTeam = { id: 't', teamName: 'Mine', wins: 3, losses: 1, ties: 0, pointsFor: 478.6, currentRank: 2 } as never
 const lineupRoutes = (r: unknown) => ({ '/api/league/roster': r, '/claims': { claims: [] }, '/state': { state: {} }, '/settings': { waiverType: 'faab', faabBudget: 100 } })
 
+describe('NativeLineupScreen recorded stats', () => {
+  it('shows recorded player stats and leaves the projection distinct', async () => {
+    const roster = taxiRoster(null)
+    roster.unifiedRoster[0]!.normalizedStats = { cacheStats: { passing_yards: 1951, passing_touchdowns: 14 } }
+    roster.unifiedRoster[1]!.normalizedProjections = { rushing_yards: 810 }
+    stubFetch(lineupRoutes(roster))
+    render(<NativeLineupScreen league={dynastyLeague} userTeam={lineupTeam} onSelectTab={() => {}} />)
+    expect((await screen.findByTestId('lineup-recorded-stats-qb1')).textContent).toBe('PASS YDS 1951 · TD 14')
+    expect(screen.queryByTestId('lineup-recorded-stats-tx1')).toBeNull()
+  })
+})
+
 describe('NativeLineupScreen taxi badges', () => {
   it('a dynasty taxi row shows Rookie from real experience and which taxi season this is', async () => {
     stubFetch(lineupRoutes(taxiRoster({ maxYears: 2, seasonsUsed: { tx2: 1 } })))

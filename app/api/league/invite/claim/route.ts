@@ -8,6 +8,8 @@ import { prisma } from '@/lib/prisma'
 import { getInviteClaimEligibility, resolveLinkedPlatformUserIds } from '@/lib/league-invite/claimIdentity'
 import { assignLeagueSeat } from '@/lib/league/leagueSeats'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
+import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
+import { draftHasStarted } from '@/lib/league-join/postDraftJoinLock'
 import { assertPaidJoinAllowed, linkDuesToRoster } from '@/lib/league-finance/joinGate'
 import { findExistingLeagueClaim } from '@/lib/identity/linkedAccounts'
 import { notifyCommissionerOfInviteRankGap } from '@/lib/league-join/notifyCommissionerOfJoin'
@@ -168,7 +170,12 @@ export async function POST(req: NextRequest) {
         where: { id: invite.id },
         data: { useCount: { increment: 1 }, isActive: nextUseCount < invite.maxUses },
       })
-      return seat
+      const draft = await tx.draftSession.findFirst({
+        where: { leagueId: invite.leagueId },
+        orderBy: CURRENT_DRAFT_SESSION_ORDER,
+        select: { status: true },
+      })
+      return { ...seat, preDraft: !draftHasStarted(draft?.status) }
     })
     if (!result.ok) {
       if ('payment' in result) return refusePayment(result)
@@ -176,7 +183,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: result.message }, { status })
     }
     notifyCommissionerOfInviteRankGap(invite.leagueId, userId)
-    return NextResponse.json({ ok: true, leagueId: invite.leagueId })
+    return NextResponse.json({ ok: true, leagueId: invite.leagueId, preDraft: result.preDraft })
   }
 
   const paid = await assertPaidJoinAllowed({ leagueId: invite.leagueId, userId })

@@ -9,6 +9,8 @@ import { loadNbaSurvivorRosterEligibility, nbaSurvivorPlayerIdMatches, type NbaR
 import { loadLatestAveragedAdpRowsFromDb } from '@/lib/draft-room/getResolvedDraftPoolForLeague'
 import { COLLEGE_MOCK_POSITIONS, orderCollegeMockPool } from '@/lib/mock-draft/collegeMockPoolOrder'
 import { isRookieDraftEligible } from '@/lib/draft-room/dynastyRookieRule'
+import { rollingInsightsIdOfPoolRow } from '@/lib/draft-room/seasonStatsRookieStatus'
+import { toImageUrl } from '@/lib/media/imageUrl'
 
 export type SportAwareDraftPlayer = DraftPlayer & {
   sport: LeagueSport
@@ -16,12 +18,19 @@ export type SportAwareDraftPlayer = DraftPlayer & {
   age?: number | null
   /** Seasons of experience when the pool knows them (0 = rookie); feeds the rookie rule. */
   yearsExp?: number | null
+  imageUrl?: string | null
+  rollingInsightsId?: string | null
 }
 
+type PoolMedia = Pick<PoolPlayerRecord, 'external_source_id' | 'metadata' | 'sleeper_id'> & { image_url?: string | null }
+
+function playerPresentation(row: PoolMedia): Pick<SportAwareDraftPlayer, 'imageUrl' | 'rollingInsightsId'> {
+  return { imageUrl: toImageUrl(row.image_url), rollingInsightsId: rollingInsightsIdOfPoolRow(row) }
+}
 
 /** Pure selection used by the server loader and read-only production-data audits. */
 export function selectVerifiedNbaMockPlayers(
-  rows: readonly (Pick<PoolPlayerRecord, 'full_name' | 'external_source_id' | 'position' | 'team_abbreviation' | 'age'> & { experience?: number | null })[],
+  rows: readonly (Pick<PoolPlayerRecord, 'full_name' | 'position' | 'team_abbreviation' | 'age'> & PoolMedia & { experience?: number | null })[],
   eligibility: NbaRosterEligibility,
   market: readonly { name: string; adp: number }[],
   limit: number,
@@ -49,6 +58,7 @@ export function selectVerifiedNbaMockPlayers(
       name: player.full_name, position, team: player.team_abbreviation ?? null,
       playerId: id, sport, source: 'sports-player-pool', age: player.age ?? null, yearsExp: player.experience ?? null,
       adp: adpByName.get(key) ?? null, value: null,
+      ...playerPresentation(player),
     })
   }
   return [...byName.values()].sort((a, b) =>
@@ -104,6 +114,7 @@ export async function loadSportAwareDraftPlayerPool(params: {
       source: 'sports-player-pool' as const,
       age: player.age ?? null,
       yearsExp: player.experience ?? null,
+      ...playerPresentation(player),
     }))
     .filter((player) => Boolean(player.name))
 }
@@ -134,6 +145,7 @@ async function loadCollegeMockPool(limit: number): Promise<SportAwareDraftPlayer
     sport: 'NCAAF' as LeagueSport,
     source: 'sports-player-pool' as const,
     age: player.age ?? null,
+    ...playerPresentation(player),
   }))
 }
 

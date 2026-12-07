@@ -1,7 +1,7 @@
 /**
  * MLB / NBA / NHL pools carry a three-state rookie verdict (`rookieVerdict`) from stored season
- * stats. On a rookies-only board: proven non-rookies are removed AND refused at pick time, unknown
- * players stay on the board and are never refused, and the draft room says the data is partial.
+ * stats. A strict rookies-only board requires a verified rookie. A partial legacy snapshot can
+ * still report an unknown verdict for the pick validator to resolve.
  * NFL pools carry no verdicts and keep their two-state behaviour exactly.
  */
 import React from 'react'
@@ -14,6 +14,10 @@ const h = vi.hoisted(() => ({
 
 vi.mock('@/lib/draft-room/ensureDraftPoolReady', () => ({
   getWarmDraftPoolSnapshotFast: vi.fn(async () => h.snapshot),
+}))
+
+vi.mock('@/lib/prisma', () => ({
+  prisma: { league: { findUnique: vi.fn(async () => null) } },
 }))
 
 import { applyDraftModePoolFiltersWithState } from '@/lib/draft-room/getResolvedDraftPoolForLeague'
@@ -96,7 +100,7 @@ describe('the server pick check against a verdict board', () => {
     expect(rookieStatusFromPoolEntries(board.entries, { playerName: 'Proven Vet' }, board.provenNonRookies)).toBe(false)
   })
 
-  it('never refuses an unknown player, on the board or off it', () => {
+  it('returns an unknown verdict whether or not the player was on the board', () => {
     expect(rookieStatusFromPoolEntries(board.entries, { playerId: '102', playerName: 'Unknown Guard' }, board.provenNonRookies)).toBeNull()
     expect(rookieStatusFromPoolEntries(board.entries, { playerId: '999', playerName: 'Nobody' }, board.provenNonRookies)).toBeNull()
   })
@@ -127,11 +131,11 @@ describe('the server pick check against a verdict board', () => {
     expect(validateSpecialtyDraftPools({ ...base, playerId: '102', playerName: 'Unknown Guard', serverRookieStatus: unknown }).valid).toBe(true)
   })
 
-  it('autopick drops proven non-rookies and keeps unknown candidates', async () => {
+  it('autopick requires a confirmed rookie', async () => {
     h.snapshot = { warm: true, payload: { entries: board.entries, provenNonRookies: board.provenNonRookies } }
     const candidates = [{ id: '101', n: 'Proven Vet' }, { id: '102', n: 'Unknown Guard' }]
     const kept = await filterCandidatesForPlayerPool('L', 'rookies_only', candidates, (c) => ({ playerId: c.id, playerName: c.n }))
-    expect(kept.map((c) => c.n)).toEqual(['Unknown Guard'])
+    expect(kept).toEqual([])
   })
 })
 

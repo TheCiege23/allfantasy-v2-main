@@ -41,6 +41,12 @@ describe('F.1 — isDefRowForAvatar (pure helper)', () => {
     expect(isDefRowForAvatar('   ')).toBe(false)
   })
 
+  it('keeps an individual soccer defender portrait and recognizes football team defense', () => {
+    expect(isDefRowForAvatar('DEF', 'SOCCER')).toBe(false)
+    expect(isDefRowForAvatar('DEF', 'NFL')).toBe(true)
+    expect(isDefRowForAvatar('DEF', 'NCAAF')).toBe(true)
+  })
+
   it('regular skill positions → false (no team-logo substitution)', () => {
     for (const pos of ['QB', 'RB', 'WR', 'TE', 'K', 'PK']) {
       expect(isDefRowForAvatar(pos)).toBe(false)
@@ -69,7 +75,7 @@ describe('F.1 — PlayerAvatar DEF branch (static-source)', () => {
   })
 
   it('uses the shared isDefRowForAvatar helper (single source of truth)', () => {
-    expect(src).toMatch(/isDefRowForAvatar\(position\)/)
+    expect(src).toMatch(/isDefRowForAvatar\(position, sport\)/)
     expect(src).toMatch(/from '@\/lib\/draft-room\/classify-avatar-source'/)
   })
 

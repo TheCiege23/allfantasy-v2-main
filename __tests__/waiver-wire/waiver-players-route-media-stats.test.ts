@@ -15,6 +15,9 @@ const {
   sportsPlayerRecordFindManyMock,
   storedLogoMock,
   currentRosterMock,
+  canonicalPortraitMock,
+  identityMock,
+  seasonBoxesMock,
 } = vi.hoisted(() => ({
   getServerSessionMock: vi.fn(),
   leagueFindFirstMock: vi.fn(),
@@ -24,6 +27,9 @@ const {
   sportsPlayerRecordFindManyMock: vi.fn(),
   storedLogoMock: vi.fn(),
   currentRosterMock: vi.fn(),
+  canonicalPortraitMock: vi.fn(),
+  identityMock: vi.fn(),
+  seasonBoxesMock: vi.fn(),
 }))
 
 vi.mock('next-auth', () => ({ getServerSession: getServerSessionMock }))
@@ -34,6 +40,8 @@ vi.mock('@/lib/prisma', () => ({
     roster: { findFirst: rosterFindFirstMock, findMany: rosterFindManyMock },
     sportsPlayerRecord: { findMany: sportsPlayerRecordFindManyMock },
     sportsPlayer: { findMany: currentRosterMock },
+    player: { findMany: canonicalPortraitMock },
+    playerIdentityMap: { findMany: identityMock },
   },
 }))
 vi.mock('@/lib/sport-teams/SportPlayerPoolResolver', () => ({
@@ -43,6 +51,8 @@ vi.mock('@/lib/sport-teams/SportPlayerPoolResolver', () => ({
 vi.mock('@/lib/sport-teams/storedTeamLogos', () => ({
   getStoredTeamLogoResolver: async () => storedLogoMock,
 }))
+
+vi.mock('@/lib/sport-teams/ncaabSeasonBoxes', () => ({ loadNcaabSeasonBoxes: seasonBoxesMock }))
 
 import { adaptWaiverWirePlayer } from '@/lib/player-data/adapters/waiverPlayerAdapter'
 import { matchPoolRowsToRecords } from '@/lib/waiver-wire/waiverPoolEnrichment'
@@ -66,6 +76,9 @@ async function callRoute() {
 describe('waiver players route — photo, crest and stats from the DB', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    canonicalPortraitMock.mockResolvedValue([])
+    identityMock.mockResolvedValue([])
+    seasonBoxesMock.mockResolvedValue({ byRiId: new Map() })
     currentRosterMock.mockResolvedValue([
       { name: 'Jalen Brunson', externalId: '101', source: 'thesportsdb', status: 'Active', team: 'New York Knicks', fetchedAt: new Date(), expiresAt: new Date(Date.now() + 86400000) },
       { name: 'Someone', externalId: '102', source: 'thesportsdb', status: 'Active', team: 'Utah Jazz', fetchedAt: new Date(), expiresAt: new Date(Date.now() + 86400000) },
@@ -138,6 +151,34 @@ describe('waiver players route — photo, crest and stats from the DB', () => {
     expect(p.teamLogoUrl).toMatch(/^https?:\/\//)
     expect(storedLogoMock).not.toHaveBeenCalled()
     expect(adaptWaiverWirePlayer(p).seasonStatsSummary).toEqual(['RUSH YDS 766', 'REC YDS 54', 'TD 7'])
+  })
+
+  it('uses recorded college boxes and the canonical portrait for a verified club, without giving them to a namesake', async () => {
+    leagueFindFirstMock.mockResolvedValue({ id: 'l1', sport: 'NCAAB', userId: 'u1' })
+    getPlayerPoolForLeagueMock.mockResolvedValue([
+      { player_id: 'row-1', full_name: 'Example Forward', position: 'F', team: 'Duke', external_source_id: '904' },
+      { player_id: 'row-2', full_name: 'Example Forward', position: 'F', team: 'Wake Forest', external_source_id: '904' },
+    ])
+    canonicalPortraitMock.mockResolvedValue([
+      { name: 'Example Forward', position: 'F', team: 'Duke', imageUrl: 'https://example.com/duke-forward.png' },
+    ])
+    identityMock.mockResolvedValue([
+      { id: 'identity-1', normalizedName: 'example forward', currentTeam: 'Duke', rollingInsightsId: '904', cfbdId: null },
+    ])
+    seasonBoxesMock.mockResolvedValue({
+      season: 2026,
+      byRiId: new Map([['904', { previous: { season: 2025, games: 20, rates: { points: 11.2, assists: 3.1 } } }]]),
+    })
+    currentRosterMock.mockResolvedValue([])
+    sportsPlayerRecordFindManyMock.mockResolvedValue([])
+    storedLogoMock.mockImplementation((team) => team === 'Duke' ? 'https://example.com/duke.png' : null)
+
+    const data = await callRoute()
+    expect(data.players[0].headshotUrl).toBe('https://example.com/duke-forward.png')
+    expect(data.players[0].teamLogoUrl).toBe('https://example.com/duke.png')
+    expect(adaptWaiverWirePlayer(data.players[0]).seasonStatsSummary).toEqual(['PTS/G 11.2 (2025–26)', 'AST/G 3.1'])
+    expect(adaptWaiverWirePlayer(data.players[1]).seasonStatsSummary).toEqual([])
+    expect(data.players[1].headshotUrl).not.toBe(data.players[0].headshotUrl)
   })
 
   it('a database failure on the stats read still returns the pool', async () => {

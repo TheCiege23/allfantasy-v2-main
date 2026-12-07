@@ -18,6 +18,9 @@ import { loadIdpMatchup } from '@/lib/idp-projections/idpMatchup'
 import { loadIdpPlayerCard } from '@/lib/idp-projections/idpPlayerCard'
 import { loadRosterWeekPoints } from '@/lib/idp-projections/rosterWeekPoints'
 import { loadWaiverBoard } from '@/lib/waivers/waiverBoard'
+import { loadWaiverPoolEnrichment } from '@/lib/waiver-wire/waiverPoolEnrichment'
+import { formatStoredPlayerSeasonStats } from '@/lib/player-data/adapters/waiverPlayerAdapter'
+import { sleeperPlayerHeadshot } from '@/lib/sports-data/headshots'
 import { loadWaiverCrowd } from '@/lib/waivers/waiverCrowd'
 import { resolveWaiverClaimWeek } from '@/lib/core-app/waiverClaimWeek'
 import { afJson } from '@/lib/core-app/afIntelligenceGate'
@@ -174,8 +177,34 @@ export async function GET(req: NextRequest) {
       ? payload.candidates.map((c) => c.sleeperId).filter((id): id is string => Boolean(id))
       : []
     const season = Number(payload.season)
-    const crowd = ids.length && Number.isInteger(season) ? await loadWaiverCrowd(ids, season, new Date(now)).catch(() => null) : null
-    return await afJson(userId, crowd ? { ...payload, crowd } : payload)
+    const sport = payload.sport ?? 'NFL'
+    const candidates = payload.state === 'ok' ? payload.candidates ?? [] : []
+    const [crowd, presentation] = await Promise.all([
+      ids.length && Number.isInteger(season) ? loadWaiverCrowd(ids, season, new Date(now)).catch(() => null) : null,
+      loadWaiverPoolEnrichment(sport, candidates.map((candidate, index) => ({
+        player_id: String(index),
+        projectionKey: candidate.playerKey,
+        cfbdId: sport === 'NCAAF' && /^\d+$/.test(candidate.playerKey ?? '') ? candidate.playerKey : null,
+        soccerIdentityId: sport === 'SOCCER' ? candidate.playerKey : null,
+        full_name: candidate.name,
+        position: candidate.position ?? '',
+        team: candidate.team,
+        team_abbreviation: null,
+      }))).catch(() => null),
+    ])
+    return await afJson(userId, {
+      ...payload,
+      ...(crowd ? { crowd } : {}),
+      ...(candidates.length ? { candidates: candidates.map((candidate, index) => {
+        const display = presentation?.get(String(index))
+        return {
+          ...candidate,
+          headshotUrl: display?.metadata.headshotUrl ?? (sport === 'NFL' ? sleeperPlayerHeadshot(candidate.sleeperId) : null),
+          teamLogoUrl: display?.metadata.teamLogoUrl ?? null,
+          seasonStatsSummary: formatStoredPlayerSeasonStats(sport, display?.sportsPlayerRecord?.stats),
+        }
+      }) } : {}),
+    })
   }
   if (view === 'roster-week') {
     const payload = await loadRosterWeekPoints({ prisma, leagueId, userId })

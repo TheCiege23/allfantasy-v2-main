@@ -4300,6 +4300,7 @@ export function DraftRoomPageClient({
       return <div className={`space-y-1.5 p-1 ${presentationVariant === 'redraft_snake' ? 'rounded-lg border border-white/[0.06] bg-[linear-gradient(180deg,rgba(13,20,40,0.95),rgba(8,14,28,0.95))] p-1.5' : ''}`}>
         <QueuePanel
           queue={queueFiltered}
+          sport={effectiveDraftSport}
           playerMetaById={queuePlayerMetaById}
           canDraft={canDraft}
           onRemove={handleRemoveFromQueue}
@@ -4339,6 +4340,7 @@ export function DraftRoomPageClient({
     },
     [
       players,
+      effectiveDraftSport,
       leftAtPick,
       isAutoDraft,
       session?.sleeperDraftId,
@@ -4382,6 +4384,7 @@ export function DraftRoomPageClient({
       <DraftChatDock
         collapsible={false}
         messages={chatMessagesWithAi}
+        sport={effectiveDraftSport}
         onSend={handleSendChat}
         sending={chatSending}
         leagueChatSync={chatSyncActive}
@@ -4401,6 +4404,7 @@ export function DraftRoomPageClient({
     ),
     [
       chatMessagesWithAi,
+      effectiveDraftSport,
       handleSendChat,
       chatSending,
       chatSendError,

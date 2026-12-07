@@ -14,6 +14,16 @@ export function isFreeAgentDraftScenario(scenario: string | null | undefined): b
   return scenario === 'supplemental' || scenario === 'reentry'
 }
 
+export function isReplacementDispersal(
+  scenario: string,
+  sourceRosterIds: readonly string[],
+  participantRosterIds: readonly string[],
+): boolean {
+  return scenario === 'orphan_teams' && sourceRosterIds.length > 0 &&
+    sourceRosterIds.length === participantRosterIds.length &&
+    sourceRosterIds.every((id) => participantRosterIds.includes(id))
+}
+
 export const DISPERSAL_ORDER_MODES = ['worst_first', 'randomized', 'commissioner_set'] as const
 export type DispersalOrderMode = (typeof DISPERSAL_ORDER_MODES)[number]
 
@@ -22,7 +32,7 @@ export type DispersalDropOption = { playerId: string; name: string; position: st
 
 export class DispersalPickError extends Error {
   constructor(
-    readonly code: 'DROP_REQUIRED' | 'INVALID_DROP' | 'PLAYER_GONE' | 'PICK_GONE',
+    readonly code: 'DROP_REQUIRED' | 'INVALID_DROP' | 'PLAYER_GONE' | 'PICK_GONE' | 'ROSTER_FULL' | 'FAAB_CHANGED',
     message: string,
     /** DROP_REQUIRED: the players this team may release, so the room can ask at once. */
     readonly dropOptions: DispersalDropOption[] = [],
@@ -78,7 +88,7 @@ export type DispersalDraftConfig = {
   manualOrder?: string[]
   pickTimeSeconds: number
   autoPickOnTimeout: boolean
-  /** Stored on draft row (e.g. linear); pick construction may still be linear until snake is implemented end-to-end. */
+  /** The draft's pick order. Existing drafts without a value use linear order. */
   draftType?: string
   /** Supplemental only: the free-agent pool the route built, and the rounds the commissioner chose. */
   assets?: DispersalAsset[]

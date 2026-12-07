@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 // The Ask box sits behind the Dynasty AI lock (FeatureGate, owner 2026-11-30); these tests are about the panel's other cards.
 vi.mock('@/components/subscription/FeatureGate', () => ({ FeatureGate: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import React from 'react'
 
 /**
@@ -66,6 +66,12 @@ describe('pick capital card', () => {
     state.context = contextWith('available', [acquired])
     render(<DynastyWarRoomPanel leagueId="L1" />)
     const el = await card()
+    const more = screen.getByTestId('dynasty-war-room-more') as HTMLDetailsElement
+    expect(more.open).toBe(false)
+    expect(more.contains(el)).toBe(true)
+    expect(more.contains(screen.getByTestId('dynasty-war-room-direction-card'))).toBe(false)
+    fireEvent.click(more.querySelector('summary')!)
+    expect(more.open).toBe(true)
     expect(el.textContent).toContain('1 picks · tier 8.5')
     expect(screen.queryByTestId('dynasty-war-room-pick-capital-partial')).toBeNull()
     expect(screen.getByTitle('Acquired from Bravo')).toBeTruthy()
@@ -80,7 +86,7 @@ describe('pick capital card', () => {
     expect(screen.getByTestId('dynasty-war-room-pick-capital-partial').textContent).toContain(
       'Only picks that changed hands are listed',
     )
-    expect(screen.getByTestId('dynasty-war-room-direction-card').textContent).toContain('picks partial')
+    expect(screen.getByTestId('dynasty-war-room-data-details').textContent).toContain('picks partial')
   })
 
   it('🛑 an empty partial list does not say "you have no future picks"', async () => {

@@ -1,4 +1,6 @@
 import { notFound } from 'next/navigation'
+import { headers } from 'next/headers'
+import { SAMPLE_PLAYER_PORTRAIT } from '../playerPresentationFixtures'
 import { getRequestNonce } from '@/lib/security/requestNonce'
 import DraftRoomFixtureHarnessClient from './DraftRoomFixtureHarnessClient'
 import { FIXTURE_LEAGUE_ID, fixtureApiResponses, fixtureSportFrom } from './fixtures'
@@ -32,10 +34,12 @@ export default async function DraftRoomFixturePage(props?: {
   const commish = params.commish === '1'
   // `?sport=nba` (any of the 7): the same draft in that sport, on its default roster.
   const sport = fixtureSportFrom(params.sport)
-  const dynastyPhase = params.leagueType === 'dynasty'
-    ? params.phase === 'rookie' ? 'rookie' : 'startup'
-    : undefined
-  const fx = fixtureApiResponses(Date.now(), { longClock: params.clock === 'long', auction, linear, reversalRound, mode, sport, dynastyPhase })
+  const dynastyPhase = params.leagueType === 'dynasty' ? (params.phase === 'rookie' ? 'rookie' : 'startup') : undefined
+  const requestHeaders = dynastyPhase ? await headers() : null
+  const host = requestHeaders?.get('host')
+  const protocol = requestHeaders?.get('x-forwarded-proto') === 'https' ? 'https' : 'http'
+  const headshotUrl = host && /^[a-z0-9.\[\]:-]+$/i.test(host) ? `${protocol}://${host}${SAMPLE_PLAYER_PORTRAIT}` : undefined
+  const fx = fixtureApiResponses(Date.now(), { longClock: params.clock === 'long', auction, linear, reversalRound, mode, sport, dynastyPhase, headshotUrl })
   // Under the nonce CSP an inline script without this request's nonce is refused.
   const nonce = await getRequestNonce()
   // An inline <script>, not a client effect: it must replace fetch before the room's own wrappers run.
@@ -43,6 +47,8 @@ export default async function DraftRoomFixturePage(props?: {
     const leagueBase = ${JSON.stringify(`/api/leagues/${FIXTURE_LEAGUE_ID}/`)};
     const league = ${JSON.stringify(fx.league)};
     const global = ${JSON.stringify(fx.global)};
+    const real = window.fetch.bind(window);
+    const json = (b) => new Response(JSON.stringify(b), { status: 200, headers: { 'Content-Type': 'application/json' } });
     const isFixtureApi = (url) => url.origin === location.origin && url.pathname.startsWith('/api/');
     const NativeEventSource = window.EventSource;
     if (NativeEventSource) {
@@ -54,9 +60,7 @@ export default async function DraftRoomFixturePage(props?: {
         constructor(input, options) {
           super();
           const url = new URL(input, location.href);
-          if (!isFixtureApi(url)) {
-            return new NativeEventSource(input, options);
-          }
+          if (!isFixtureApi(url)) return new NativeEventSource(input, options);
           this.url = url.href;
         }
         close() {}
@@ -67,8 +71,6 @@ export default async function DraftRoomFixturePage(props?: {
       window.navigator.sendBeacon = (input, data) =>
         isFixtureApi(new URL(input, location.href)) || sendBeacon(input, data);
     }
-    const real = window.fetch.bind(window);
-    const json = (b) => new Response(JSON.stringify(b), { status: 200, headers: { 'Content-Type': 'application/json' } });
     window.fetch = async (input, init) => {
       const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, location.href);
       if (!isFixtureApi(url)) return real(input, init);

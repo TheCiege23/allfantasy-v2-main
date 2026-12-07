@@ -1,6 +1,7 @@
 import React from 'react'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DraftBoardCell } from '@/components/app/draft-room/DraftBoardCell'
 import { HistoricalDraftBoard } from '@/components/league/HistoricalDraftBoard'
 import { MockDraftSessionBoard } from '@/components/mock-draft/MockDraftSessionBoard'
 import LegacyRoom from '@/app/af-legacy/components/mock-draft/DraftRoom'
@@ -26,14 +27,26 @@ describe('stored and legacy board coverage', () => {
   })
 
   it('keeps unqualified historical provider IDs as text without inventing a headshot', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined)
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ seasons: [{ year: 2025, picks: [
       { draftId: 'history', season: 2025, round: 1, pickNumber: 1, playerId: 'provider-123', managerId: 'owner' },
     ] }] }))))
     render(<HistoricalDraftBoard leagueId="history" season={2025} />)
     const cell = await screen.findByTestId('draft-board-cell-1')
     expect(cell).toHaveTextContent('provider-123')
-    expect(cell.querySelector('img')).toBeNull()
+    expect(cell.querySelector('img, [style*="width: 12px"]')).toBeNull()
     expect(screen.getByRole('columnheader', { name: 'Pick 1' })).toBeTruthy()
+  })
+
+  it('shows the crest for a known team when the player has no headshot', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined)
+    render(<DraftBoardCell sport="NFL" isEmpty={false} pick={{
+      overall: 1, round: 1, slot: 1, pickLabel: '1.1', playerName: 'Example Player',
+      position: 'QB', playerId: null, team: 'KC',
+    }} />)
+    const cell = screen.getByTestId('draft-board-cell-1')
+    await waitFor(() => expect(cell.querySelector('img')?.getAttribute('src')).toMatch(/\/kc\.png$/i))
+    expect(cell.querySelectorAll('img')).toHaveLength(1)
   })
 
   it('resumes forward in round four of a 3RR legacy mock on both responsive boards', () => {

@@ -269,6 +269,7 @@ export function DraftRosterStrip({
         slots={starterSlotList}
         emptyHint={t('draftRoom.rosterStrip.noStarterSlots')}
         emptySlotLabel={t('draftRoom.rosterStrip.emptySlot')}
+        sport={sport}
       />
 
       {benchSlotList.length > 0 ? (
@@ -278,6 +279,7 @@ export function DraftRosterStrip({
           slots={benchSlotList}
           emptyHint={null}
           emptySlotLabel={t('draftRoom.rosterStrip.emptySlot')}
+          sport={sport}
         />
       ) : null}
 
@@ -288,6 +290,7 @@ export function DraftRosterStrip({
           slots={taxiPicks.length > 0 ? taxiSlotList : []}
           emptyHint={taxiNote}
           emptySlotLabel={t('draftRoom.rosterStrip.emptySlot')}
+          sport={sport}
         />
       ) : null}
 
@@ -298,6 +301,7 @@ export function DraftRosterStrip({
           slots={devySlotList.length > 0 ? devySlotList : [{ key: 'DV', label: 'DV1', pick: null }]}
           emptyHint={t('draftRoom.rosterStrip.noDevyPicks')}
           emptySlotLabel={t('draftRoom.rosterStrip.emptySlot')}
+          sport={sport}
         />
       ) : null}
     </section>
@@ -310,6 +314,7 @@ function RosterSection({
   slots,
   emptyHint,
   emptySlotLabel,
+  sport,
 }: {
   /** Stable, untranslated section id — keeps test ids identical in every language. */
   id: string
@@ -317,6 +322,7 @@ function RosterSection({
   slots: Slot[]
   emptyHint: string | null
   emptySlotLabel: string
+  sport?: string | null
 }) {
   if (slots.length === 0 && emptyHint === null) return null
   return (
@@ -350,6 +356,7 @@ function RosterSection({
                       teamLogoUrl={slot.pick.teamLogoUrl ?? null}
                       teamAbbr={slot.pick.team ?? null}
                       position={slot.pick.position}
+                      sport={sport}
                       displayName={slot.pick.playerName}
                       size={22}
                       testIdBase={`draft-roster-strip-avatar-${id}-${idx}`}

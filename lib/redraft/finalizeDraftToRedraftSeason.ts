@@ -25,6 +25,7 @@ import { tryGetSportConfig } from '@/lib/sportConfig'
 import { byeForTeam, resolveTeamByeWeeks } from '@/lib/schedule/teamByeWeeks'
 import { getPlatformEvents, EVENT } from '@/lib/events'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
+import { readStartupRookieDraft, STARTUP_ROOKIE_DRAFT_LABEL, STARTUP_VETERAN_DRAFT_LABEL } from '@/lib/draft-defaults/startupRookieDraft'
 import { getGuillotineConfig, isGuillotineLeague } from '@/lib/guillotine/GuillotineLeagueConfig'
 import { resolveSeasonStartWeek } from '@/lib/redraft/seasonStartWeek'
 import { STANDARD_WEEKLY_SEASON_FORMATS } from '@/lib/season-week/standardSeasonScope'
@@ -549,6 +550,26 @@ export async function syncCompletedDraftToRedraftSeason(
   if (!session) return { ...EMPTY_SUMMARY, reason: 'draft_session_not_found' }
   if (session.status !== 'completed') return { ...EMPTY_SUMMARY, reason: 'draft_not_completed' }
 
+  // A split startup has two boards and one season. Only the rookie draft immediately
+  // following the startup veterans can include that veteran board in this season.
+  const previousDraft = session.draftModeLabel === STARTUP_ROOKIE_DRAFT_LABEL && readStartupRookieDraft(league.settings)?.status === 'open'
+    ? await prisma.draftSession.findFirst({
+        where: {
+          leagueId,
+          OR: [
+            { createdAt: { lt: session.createdAt } },
+            { createdAt: session.createdAt, id: { lt: session.id } },
+          ],
+        },
+        orderBy: CURRENT_DRAFT_SESSION_ORDER,
+        include: { picks: { orderBy: { overall: 'asc' } } },
+      })
+    : null
+  const veteranDraft = previousDraft?.status === 'completed' && previousDraft.draftModeLabel === STARTUP_VETERAN_DRAFT_LABEL
+    ? previousDraft
+    : null
+  const completedBoards = veteranDraft ? [veteranDraft, session] : [session]
+
   if (league.survivorMode) await withSurvivorSetupTransaction(leagueId, db => reconcileSurvivorDraftPlan(db, leagueId, session.id))
   const { season } = await ensureRedraftSeason(leagueId)
 
@@ -601,7 +622,8 @@ export async function syncCompletedDraftToRedraftSeason(
     }
   }
 
-  for (const pick of session.picks as DraftPickForRedraftSync[]) {
+  const picksToSync = completedBoards.flatMap((board) => board.picks.map((pick) => ({ draftId: board.id, pick })))
+  for (const { draftId, pick } of picksToSync) {
     if (
       (session.draftModeLabel === ANNUAL_C2C_DRAFT && pick.assetType === 'c2c_college') ||
       isDraftPickSkipped(pick) ||
@@ -658,7 +680,7 @@ export async function syncCompletedDraftToRedraftSeason(
     const registryId = String(pick.playerId ?? '').trim()
       ? null
       : await resolveMissingNflPickPlayerId({ sport: season.sport || String(session.sportType ?? ''), playerName: pick.playerName, position: pick.position })
-    const playerId = registryId ?? stablePlayerId(session.id, pick)
+    const playerId = registryId ?? stablePlayerId(draftId, pick)
 
     /*
      * 🛑 A REPLAY MUST NOT RESURRECT A DRAFTED PLAYER WHO WAS LATER DROPPED OR TRADED — IN ANY FORMAT.
@@ -722,7 +744,9 @@ export async function syncCompletedDraftToRedraftSeason(
       redraftPlayersAlreadyPresent += 1
       continue
     }
-    if (slotType === 'bench' && createdRow.id) draftedBenchRows.push({ rowId: createdRow.id, rosterId, playerId })
+    if (draftId === session.id && slotType === 'bench' && createdRow.id) {
+      draftedBenchRows.push({ rowId: createdRow.id, rosterId, playerId })
+    }
 
     redraftPlayersCreated += 1
   }

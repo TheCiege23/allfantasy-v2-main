@@ -191,6 +191,7 @@ const ctx = vi.hoisted(() => {
     store.nba = false; store.rights = []; store.failRightsWrite = false; store.session.c2cConfig = null; store.session.devyConfig = null
     store.transactionLockedPicksOverride = null
     store.pickIdSeq = 0
+    store.session.playerPool = 'all'
     store.session.status = 'in_progress'
     store.session.timerSeconds = 90
     store.session.timerEndAt = null
@@ -664,7 +665,7 @@ describe('rookies-only drafts: the server decides, for manager picks and autopic
     const r = await submitPick(vetPick('user'))
     expect(r.success).toBe(false)
     expect(ctx.store.picks).toHaveLength(0)
-    expect(resolveServerRookieStatusMock).toHaveBeenCalledWith({ leagueId: 'league-1', playerId: 'vet-1', playerName: 'Veteran Star' })
+    expect(resolveServerRookieStatusMock).toHaveBeenCalledWith({ leagueId: 'league-1', playerId: 'vet-1', playerName: 'Veteran Star', sport: 'NFL' })
   })
 
   it('refuses an autopick of a veteran too', async () => {
@@ -694,10 +695,11 @@ describe('rookies-only drafts: the server decides, for manager picks and autopic
     expect(ctx.store.picks[0]!.pickMetadata ?? {}).not.toHaveProperty('rookiePoolOverride')
   })
 
-  it('an unknown verdict keeps the previous behaviour', async () => {
+  it.each(['user', 'auto'] as const)('refuses an unverified rookie for %s picks', async (source) => {
     resolveServerRookieStatusMock.mockResolvedValue(null)
-    const r = await submitPick(vetPick('auto'))
-    expect(r.success).toBe(true)
+    const r = await submitPick(vetPick(source))
+    expect(r.success).toBe(false)
+    expect(ctx.store.picks).toHaveLength(0)
   })
 })
 

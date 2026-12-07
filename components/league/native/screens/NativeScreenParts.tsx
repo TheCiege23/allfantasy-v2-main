@@ -8,6 +8,7 @@ import { useRedraftScreenContext } from './RedraftScreenParts'
 import { usePlayerCard, type PlayerCardRef } from '@/components/core-app/player-card/PlayerCardProvider'
 import { PC_REF_ATTR, encodePlayerRef } from '@/components/core-app/player-card/playerCardSiblings'
 import { teamLogoUrl as teamCrestUrl } from '@/lib/core-app/teamLogo'
+import { liveLogoOrNull } from '@/lib/sport-teams/knownDeadLogoGuess'
 import './native-screens.css'
 
 /**
@@ -155,7 +156,7 @@ export function PlayerAvatar({ name, headshotUrl, teamLogoUrl, team, sport, empt
   const [brokenCrest, setBrokenCrest] = useState<string | null>(null)
   const initials = (name ?? '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? '').join('')
   const teamCode = team?.trim() || null
-  const crest = teamLogoUrl?.trim() || registryCrest(sport, teamCode)
+  const crest = liveLogoOrNull(teamLogoUrl) ?? liveLogoOrNull(registryCrest(sport, teamCode))
   const head = headshotUrl?.trim() || null
   return (
     <span className="nls-pavatar" aria-hidden data-empty={empty || undefined} data-testid="nls-pavatar">

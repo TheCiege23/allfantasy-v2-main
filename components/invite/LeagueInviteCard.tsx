@@ -23,9 +23,21 @@ function draftLine(draft: Card['draft']): { headline: string; detail: string | n
   return { headline: 'Draft not scheduled yet', detail: shape }
 }
 
+export function LeagueInviteDraftDetails({ draft }: { draft: Card['draft'] }) {
+  const { headline, detail } = draftLine(draft)
+  return (
+    <div className="flex items-start gap-2" data-testid="league-invite-draft">
+      <CalendarClock className="mt-0.5 h-4 w-4 shrink-0" style={{ color: 'var(--accent)' }} aria-hidden />
+      <div>
+        <p className="font-semibold" style={{ color: 'var(--text)' }}>{headline}</p>
+        {detail ? <p className="text-xs" style={{ color: 'var(--muted)' }}>{detail}</p> : null}
+      </div>
+    </div>
+  )
+}
+
 export function LeagueInviteCard({ name, sport, card }: { name: string | null; sport: string | null; card: Card }) {
   const sportLabel = sportDisplayName(sport)
-  const draft = draftLine(card.draft)
   const open = card.teamCount != null ? Math.max(0, card.teamCount - card.teamsFilled) : null
   return (
     <section
@@ -60,13 +72,7 @@ export function LeagueInviteCard({ name, sport, card }: { name: string | null; s
         </div>
       </div>
       <div className="grid gap-2 px-4 py-3 text-sm">
-        <div className="flex items-start gap-2" data-testid="league-invite-draft">
-          <CalendarClock className="mt-0.5 h-4 w-4 shrink-0" style={{ color: 'var(--accent)' }} aria-hidden />
-          <div>
-            <p className="font-semibold" style={{ color: 'var(--text)' }}>{draft.headline}</p>
-            {draft.detail ? <p className="text-xs" style={{ color: 'var(--muted)' }}>{draft.detail}</p> : null}
-          </div>
-        </div>
+        <LeagueInviteDraftDetails draft={card.draft} />
         {card.teamCount != null ? (
           <div className="flex items-center gap-2" data-testid="league-invite-teams">
             <Users className="h-4 w-4 shrink-0" style={{ color: 'var(--accent)' }} aria-hidden />

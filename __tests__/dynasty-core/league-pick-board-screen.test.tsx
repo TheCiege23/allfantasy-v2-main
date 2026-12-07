@@ -14,6 +14,7 @@ const chimmy = vi.hoisted(() => ({ open: vi.fn() }))
 vi.mock('@/lib/dashboard/open-chimmy-with-prompt', () => ({ openChimmyWithPrompt: chimmy.open }))
 
 import { LeaguePickBoard } from '@/components/dynasty/LeaguePickBoard'
+import { TeamFuturePicks } from '@/components/league/TeamFuturePicks'
 import { buildLeaguePickBoard, type BoardPickInput } from '@/lib/dynasty-core/leaguePickBoard'
 
 const json = (body: unknown, ok = true) => ({ ok, status: ok ? 200 : 500, json: async () => body }) as Response
@@ -144,5 +145,37 @@ describe('LeaguePickBoard (pick ledger)', () => {
     vi.stubGlobal('fetch', vi.fn(async () => json({ board: null, reason: 'no_picks_tracked' })))
     render(<LeaguePickBoard leagueId="L1" />)
     expect(await screen.findByTestId('pick-board-none')).toBeTruthy()
+  })
+})
+
+describe('TeamFuturePicks origin', () => {
+  it('uses the original roster for slot and manager when two teams have the same name', async () => {
+    const teams = [
+      { rosterId: 'viewer', name: 'Viewer' },
+      { rosterId: 'other', name: 'Rockets' },
+      { rosterId: 'origin', name: 'Rockets' },
+    ]
+    const board = buildLeaguePickBoard({
+      teams,
+      picks: [own(2027, 2, 'viewer'), {
+        season: 2027, round: 1, ownerRosterId: 'viewer', originalRosterId: 'origin',
+      }],
+      seasons: [2027], rounds: 2, coverage: 'complete', viewerRosterId: 'viewer',
+    })
+    vi.stubGlobal('fetch', vi.fn(async () => json({
+      board,
+      ids: [
+        { ...teams[0], teamId: 'tv', isViewer: true },
+        { ...teams[1], teamId: 't1', managerName: 'Morgan', isViewer: false },
+        { ...teams[2], teamId: 't2', managerName: 'Priya', isViewer: false },
+      ],
+      projection: { draftSeason: 2027, slots: { tv: { slot: 3 }, t1: { slot: 2 }, t2: { slot: 8 } } },
+    })))
+    render(<TeamFuturePicks leagueId="duplicate-team-names" />)
+    await screen.findByTestId('team-future-picks')
+    expect(screen.getByText('via Rockets (Priya)')).toBeTruthy()
+    expect(screen.getByText('proj. 1.08')).toBeTruthy()
+    expect(screen.getByText('Your pick')).toBeTruthy()
+    expect(screen.queryByText('proj. 1.02')).toBeNull()
   })
 })

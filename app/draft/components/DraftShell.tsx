@@ -34,6 +34,8 @@ type Props = {
   userName: string
   inviteCode?: string | null
   isCommissioner?: boolean
+  sport?: string
+  rookiePool?: boolean
   /** When true, show best-ball depth reminder (no behavior change). */
   bestBallMode?: boolean
   bestBallSport?: string | null
@@ -86,6 +88,8 @@ export function DraftShell({
   userName,
   inviteCode,
   isCommissioner = false,
+  sport = 'NFL',
+  rookiePool = false,
   bestBallMode = false,
   bestBallSport = null,
 }: Props) {
@@ -93,6 +97,10 @@ export function DraftShell({
   const [state, setState] = useState<DraftStatePayload | null>(null)
   const [picks, setPicks] = useState<DraftPickRecord[]>([])
   const [queue, setQueue] = useState<DraftPlayerRow[]>([])
+  const [poolPlayersById, setPoolPlayersById] = useState<Record<string, DraftPlayerRow>>({})
+  const receivePoolPlayers = useCallback((players: DraftPlayerRow[]) => {
+    setPoolPlayersById((previous) => ({ ...previous, ...Object.fromEntries(players.map((player) => [player.id, player])) }))
+  }, [])
   const [autopick, setAutopick] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [rightTab, setRightTab] = useState<'queue' | 'roster' | 'chat' | 'ai'>('queue')
@@ -173,7 +181,9 @@ export function DraftShell({
       .then((j: { playerIds?: string[] }) => {
         const ids = j.playerIds ?? []
         if (!ids.length) return finish([])
-        return fetch('/api/draft/players?sport=NFL')
+        const params = new URLSearchParams({ sport })
+        if (roomId) params.set('mockDraftId', roomId)
+        return fetch(`/api/draft/players?${params}`)
           .then((r) => {
             if (!r.ok) throw new Error(`players ${r.status}`)
             return r.json()
@@ -187,7 +197,7 @@ export function DraftShell({
     return () => {
       cancelled = true
     }
-  }, [sessionId])
+  }, [sessionId, roomId, sport])
 
   useEffect(() => {
     if (!queueLoaded) return
@@ -346,7 +356,7 @@ export function DraftShell({
   if (state.status === 'complete') {
     return (
       <div className="min-h-screen bg-[#0d1117]">
-        <DraftResultsView state={state} picks={picks} sessionId={sessionId} />
+        <DraftResultsView state={state} picks={picks} sessionId={sessionId} sport={sport} playersById={poolPlayersById} mockDraftId={roomId} />
       </div>
     )
   }
@@ -429,6 +439,8 @@ export function DraftShell({
           numRounds={state.numRounds}
           pickOrder={enrichedOrder}
           picks={picks}
+          playersById={poolPlayersById}
+          sport={sport}
           currentOverall={currentOverall}
         />
       </div>
@@ -436,10 +448,13 @@ export function DraftShell({
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 px-2 pb-4 lg:grid-cols-2">
         <div className="min-h-[320px]">
           <PlayerPool
-            sport="NFL"
+            sport={sport}
+            mockDraftId={roomId}
+            rookiePool={rookiePool}
             draftedIds={draftedIds}
             onDraft={(p) => void onDraft(p)}
             onQueue={onQueueAdd}
+            onPlayersLoaded={receivePoolPlayers}
             canDraft={canDraft}
             onPlayerClick={(id) => setActivePlayerId(id)}
           />
@@ -495,9 +510,9 @@ export function DraftShell({
           </div>
           <div className="min-h-0 flex-1 p-2" data-testid={`draft-right-tab-content-${rightTab}`}>
             {rightTab === 'queue' ? (
-              <QueuePanel queue={queue} onQueueChange={setQueue} saving={queueSaving} />
+              <QueuePanel queue={queue} onQueueChange={setQueue} saving={queueSaving} sport={sport} />
             ) : rightTab === 'roster' ? (
-              <RosterPanel myPicks={myPicks} />
+              <RosterPanel myPicks={myPicks} playersById={poolPlayersById} sport={sport} />
             ) : rightTab === 'chat' ? (
               <DraftChatPanel sessionId={sessionId} mode={mode} viewerId={userId} />
             ) : (
@@ -527,7 +542,8 @@ export function DraftShell({
       <DraftPlayerModal
         open={Boolean(activePlayerId)}
         playerId={activePlayerId}
-        sport="NFL"
+        player={activePlayerId ? poolPlayersById[activePlayerId] : undefined}
+        sport={sport}
         onClose={() => setActivePlayerId(null)}
       />
     </motion.div>

@@ -79,7 +79,7 @@ describe("createFantasyLeagueRoster — duplicate-manager join guard", () => {
 
     const result = await createFantasyLeagueRoster(LEAGUE_ID, USER_ID)
 
-    expect(result).toEqual({ ok: true, leagueId: LEAGUE_ID, alreadyMember: false, pendingReview: false })
+    expect(result).toEqual({ ok: true, leagueId: LEAGUE_ID, alreadyMember: false, pendingReview: false, preDraft: true })
     expect(mocks.rosterCreate).toHaveBeenCalledTimes(1)
     expect(mocks.createDuplicateManagerFlag).not.toHaveBeenCalled()
     expect(mocks.notifyInviteRankGap).toHaveBeenCalledExactlyOnceWith(LEAGUE_ID, USER_ID)

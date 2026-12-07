@@ -30,6 +30,9 @@ import type {
   InviteType,
 } from './types'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
+import { isNativePlatform } from '@/lib/league/isNativeLeague'
+import { joinLandingHref } from '@/lib/league-join/joinLanding'
+import { draftHasStarted } from '@/lib/league-join/postDraftJoinLock'
 import { notifyCommissionerOfInviteRankGap } from '@/lib/league-join/notifyCommissionerOfJoin'
 
 const MAX_ACTIVE_PER_USER_PER_DAY = 100
@@ -362,7 +365,13 @@ export async function createFantasyLeagueRoster(
       },
     })
 
-    return { ok: true as const, leagueId, alreadyMember: false as const, pendingReview: false as const }
+    return {
+      ok: true as const,
+      leagueId,
+      alreadyMember: false as const,
+      pendingReview: false as const,
+      preDraft: isNativePlatform(league.platform) && !draftHasStarted(draftSession?.status),
+    }
   })
   if (result.ok && !result.alreadyMember && !result.pendingReview) {
     notifyCommissionerOfInviteRankGap(leagueId, userId)
@@ -1109,7 +1118,7 @@ export async function acceptInvite(
         targetId: link.targetId,
         inviteType: 'league',
         alreadyMember: result.alreadyMember,
-        destinationHref: buildInviteDestinationHref('league', link.targetId),
+        destinationHref: joinLandingHref({ leagueId: link.targetId, preDraft: result.preDraft }),
       }
     }
 
@@ -1260,7 +1269,9 @@ export async function acceptInvite(
       inviteType: 'league',
       alreadyMember: result.alreadyMember,
       pendingReview: result.pendingReview,
-      destinationHref: result.pendingReview ? null : buildInviteDestinationHref('league', fantasyValidation.preview.leagueId),
+      destinationHref: result.pendingReview
+        ? null
+        : joinLandingHref({ leagueId: fantasyValidation.preview.leagueId, preDraft: result.preDraft }),
     }
   }
   if (fantasyValidation.error === 'ALREADY_MEMBER' && fantasyValidation.preview?.leagueId) {

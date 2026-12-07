@@ -86,6 +86,21 @@ describe('NativeLeaguePageScreen', () => {
     expect(onSelectTab).toHaveBeenCalledWith('legacy')
   })
 
+  it('keeps dynasty league essentials visible and reveals stories and history together', async () => {
+    stubCards(200, { week: 7, cards: [], weekly: { week: 7, title: 'Weekly headline', summary: 'Summary', body: null } })
+    const onSelectTab = vi.fn()
+    render(<NativeLeaguePageScreen league={{ ...league, isDynasty: true }} isCommissioner={false} onSelectTab={onSelectTab} />)
+    const more = screen.getByTestId('dynasty-league-more') as HTMLDetailsElement
+    expect(more.open).toBe(false)
+    expect(more.contains(screen.getByTestId('standings-stub'))).toBe(false)
+    expect(more.contains(screen.getByTestId('activity-stub'))).toBe(false)
+    expect(more.contains(await screen.findByText('Weekly headline'))).toBe(true)
+    fireEvent.click(more.querySelector('summary')!)
+    expect(more.open).toBe(true)
+    fireEvent.click(screen.getByTestId('league-page-history'))
+    expect(onSelectTab).toHaveBeenCalledWith('legacy')
+  })
+
   it('the week arrows ask for that week', async () => {
     const calls = stubCards(200, { season: 2026, week: 7, cards: [{ id: 'g1', label: null, status: 'upcoming', mine: false, homeWinProbability: null, home: team('r1', 'A'), away: team('r2', 'B') }] })
     render(<NativeLeaguePageScreen league={league} isCommissioner={false} onSelectTab={() => {}} />)

@@ -152,7 +152,11 @@ button.af-ptf-col-head:disabled { cursor: not-allowed; opacity: 0.6; }
   font: inherit; text-align: left;
 }
 button.af-ptf-card-main { cursor: pointer; padding-right: 30px; }
-.af-ptf-card-eyebrow { font-size: 11px; font-weight: 600; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.af-ptf-card-eyebrow, .af-ptf-card-player { display: flex; align-items: center; gap: 4px; max-width: 100%; }
+.af-ptf-card-eyebrow, .af-ptf-card-stats { font-size: 11px; font-weight: 600; color: var(--text2); }
+.af-ptf-card-eyebrow > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.af-ptf-card-eyebrow > img { flex: none; object-fit: contain; }
+.af-ptf-card-player > img { flex: none; border-radius: 6px; object-fit: cover; }
 .af-ptf-card-name { font-size: 14px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .af-ptf-card-tag {
   margin-top: 3px; padding: 1px 6px; border-radius: 4px; background: var(--text); color: var(--surface);

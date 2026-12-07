@@ -87,74 +87,122 @@ function formatNumber(value: unknown, digits = 1): string | null {
  * `perGame` divides by `games_played` — a basketball line reads per game, every other sport's
  * reads as a season total, which is how each sport's fans quote it.
  */
-type HeadlineStat = { label: string; keys: string[]; perGame?: boolean; digits?: number }
+type HeadlineStat = {
+  label: string
+  keys: string[]
+  sum?: string[][]
+  perGame?: boolean
+  digits?: number
+}
+
+const FOOTBALL_HEADLINES: HeadlineStat[] = [
+  { label: 'PASS YDS', keys: ['passing_yards', 'passing.YDS'] },
+  { label: 'RUSH YDS', keys: ['rushing_yards', 'rushing.YDS'] },
+  { label: 'REC YDS', keys: ['receiving_yards', 'receiving.YDS'] },
+  { label: 'TD', keys: [], sum: [
+    ['passing_touchdowns', 'passing.TD'],
+    ['rushing_touchdowns', 'rushing.TD'],
+    ['receiving_touchdowns', 'receiving.TD'],
+  ] },
+  { label: 'REC', keys: ['receptions', 'receiving.REC'] },
+  { label: 'TKL', keys: ['tackles', 'defensive.TOT'] },
+  { label: 'SACK', keys: ['sacks', 'defensive.SACKS', 'defensive.SACK'] },
+]
+
+const BASKETBALL_HEADLINES: HeadlineStat[] = [
+  { label: 'PTS/G', keys: ['points'], perGame: true, digits: 1 },
+  { label: 'REB/G', keys: ['total_rebounds', 'rebounds'], perGame: true, digits: 1 },
+  { label: 'AST/G', keys: ['assists'], perGame: true, digits: 1 },
+]
 
 const HEADLINE_STATS: Record<string, HeadlineStat[]> = {
-  NFL: [
-    { label: 'PASS YDS', keys: ['passing_yards'] },
-    { label: 'RUSH YDS', keys: ['rushing_yards'] },
-    { label: 'REC YDS', keys: ['receiving_yards'] },
-    { label: 'TD', keys: ['passing_touchdowns', 'rushing_touchdowns', 'receiving_touchdowns'] },
-    { label: 'REC', keys: ['receptions'] },
-    { label: 'TKL', keys: ['tackles'] },
-    { label: 'SACK', keys: ['sacks'] },
-  ],
-  NBA: [
-    { label: 'PTS/G', keys: ['points'], perGame: true, digits: 1 },
-    { label: 'REB/G', keys: ['total_rebounds'], perGame: true, digits: 1 },
-    { label: 'AST/G', keys: ['assists'], perGame: true, digits: 1 },
-  ],
+  NFL: FOOTBALL_HEADLINES,
+  NCAAF: FOOTBALL_HEADLINES,
+  NBA: BASKETBALL_HEADLINES,
+  NCAAB: BASKETBALL_HEADLINES,
   NHL: [
     { label: 'G', keys: ['goals'] },
     { label: 'A', keys: ['assists'] },
-    { label: 'SOG', keys: ['shots_on_goal'] },
+    { label: 'SOG', keys: ['shots_on_goal', 'shots'] },
+    { label: 'SV', keys: ['saves', 'goalie_saves'] },
+    { label: 'W', keys: ['goalie_wins', 'wins'] },
   ],
   MLB: [
-    { label: 'HR', keys: ['batting.HR', 'Home Runs'] },
-    { label: 'RBI', keys: ['batting.RBI', 'Runs Batted In'] },
-    { label: 'SB', keys: ['batting.SB', 'Stolen Bases'] },
-    { label: 'ERA', keys: ['pitching.ERA'], digits: 2 },
+    { label: 'HR', keys: ['batting.HR', 'Home Runs', 'home_runs'] },
+    { label: 'RBI', keys: ['batting.RBI', 'Runs Batted In', 'rbi'] },
+    { label: 'SB', keys: ['batting.SB', 'Stolen Bases', 'stolen_bases'] },
+    { label: 'ERA', keys: ['pitching.ERA', 'era'], digits: 2 },
     { label: 'K', keys: ['pitching.K'] },
     { label: 'W', keys: ['pitching.W'] },
   ],
+  SOCCER: [
+    { label: 'G', keys: ['goals_scored', 'goals'] },
+    { label: 'A', keys: ['assists'] },
+    { label: 'SOT', keys: ['shots_on_target', 'shots_on_goal'] },
+    { label: 'SV', keys: ['saves'] },
+    { label: 'CS', keys: ['clean_sheets', 'clean_sheet_gk', 'clean_sheet_def'] },
+  ],
 }
 
-const GAMES_PLAYED_KEYS = ['games_played', 'Games Played']
+const GAMES_PLAYED_KEYS = ['games_played', 'Games Played', 'gamesPlayed']
+const STORED_HEADLINE_KEYS = new Set([
+  ...GAMES_PLAYED_KEYS,
+  ...Object.values(HEADLINE_STATS).flatMap((lines) => lines.flatMap((line) => [...line.keys, ...(line.sum ?? []).flat()])),
+])
 
-/** The `sports_players.stats` keys the waiver line reads — the players route sends only these. */
+function sharedStatsRecord(stats: unknown): Record<string, unknown> | null {
+  if (!stats || typeof stats !== 'object' || Array.isArray(stats)) return null
+  return stats as Record<string, unknown>
+}
+
+/** Keep the stored season keys needed by the player rows, including the provider's nested form. */
 export function pickWaiverHeadlineStats(stats: unknown): Record<string, unknown> {
-  if (!stats || typeof stats !== 'object' || Array.isArray(stats)) return {}
-  const src = stats as Record<string, unknown>
+  const src = sharedStatsRecord(stats)
+  if (!src) return {}
+  const season = sharedStatsRecord(src.regular_season)
   const out: Record<string, unknown> = {}
-  const keys = new Set([...GAMES_PLAYED_KEYS, ...Object.values(HEADLINE_STATS).flatMap((l) => l.flatMap((s) => s.keys))])
-  for (const key of keys) if (src[key] != null) out[key] = src[key]
+  for (const key of STORED_HEADLINE_KEYS) {
+    const value = season?.[key] ?? src[key]
+    if (value != null) out[key] = value
+  }
   return out
 }
 
-function buildCacheStatsSummary(sport: string, stats: Record<string, unknown>, max: number): string[] {
+/** Format stored results separately from projections or estimated fantasy value. */
+export function formatStoredPlayerSeasonStats(sport: string, raw: unknown, max = 3): string[] {
   const lines = HEADLINE_STATS[sport.toUpperCase()]
   if (!lines || max <= 0) return []
-  const num = (key: string): number | null => {
-    const raw = stats[key]
-    if (raw == null || raw === '') return null
-    const n = Number(raw)
-    return Number.isFinite(n) ? n : null
+  const stats = sharedStatsRecord(raw)
+  if (!stats) return []
+  const season = sharedStatsRecord(stats.regular_season)
+  const firstNumber = (keys: string[]): number | null => {
+    for (const key of keys) {
+      const value = season?.[key] ?? stats[key]
+      if ((typeof value !== 'number' && typeof value !== 'string') || String(value).trim() === '') continue
+      const parsed = Number(value)
+      if (Number.isFinite(parsed)) return parsed
+    }
+    return null
   }
-  const games = GAMES_PLAYED_KEYS.map(num).find((n) => n != null) ?? null
+  const games = firstNumber(GAMES_PLAYED_KEYS)
   const out: string[] = []
   for (const line of lines) {
-    const parts = line.keys.map(num).filter((n): n is number => n != null)
+    const parts = (line.sum ?? [line.keys]).map(firstNumber).filter((value): value is number => value !== null)
     if (!parts.length) continue
-    let value = parts.reduce((a, b) => a + b, 0)
+    let value = parts.reduce((sum, part) => sum + part, 0)
     if (line.perGame) {
       if (games == null || games <= 0) continue
       value /= games
     }
-    // A zero is not a headline: a QB's 0 receiving yards says nothing about him.
+    // Leave the space for the player's meaningful categories.
     if (value === 0) continue
     const formatted = formatNumber(value, line.digits ?? 0)
-    if (formatted != null) out.push(`${line.label} ${formatted}`)
+    if (formatted != null) out.push(line.label + ' ' + formatted)
     if (out.length >= max) break
+  }
+  const recordedSeason = stats.recordedSeason
+  if (out.length && typeof recordedSeason === 'string' && /^\d{4}(?:–\d{2})?$/.test(recordedSeason)) {
+    out[0] += ' (' + recordedSeason + ')'
   }
   return out
 }
@@ -184,7 +232,7 @@ function buildSeasonStatsSummary(stats: Record<string, unknown> | null | undefin
     if (summary.length >= 3) break
   }
   // `sports_players.stats` arrives nested under `cacheStats`, in the vendor's own key names.
-  if (cache) summary.push(...buildCacheStatsSummary(sport, cache, 3 - summary.length))
+  if (cache) summary.push(...formatStoredPlayerSeasonStats(sport, cache, 3 - summary.length))
   return summary
 }
 

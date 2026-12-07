@@ -5,6 +5,7 @@ import { DraftBoard } from './DraftBoard'
 import type { DraftPickSnapshot, DraftType, SlotOrderEntry, TradedPickRecord } from '@/lib/live-draft-engine/types'
 import type { SlotSalary } from '@/lib/draft-room/leagueNote'
 import type { TileSignatureChip } from '@/lib/draft-room/leagueSignature'
+import type { DraftRoomDisplayPlayerLike } from '@/lib/player-data/adapters/draftRoomDisplayFields'
 
 type DraftBoardPreviewTeam = {
   id: string
@@ -42,6 +43,7 @@ type Props = {
   thirdRoundReversal?: boolean
   reversalRound?: number | null
   currentOverall?: number | null
+  poolPlayerById?: Record<string, DraftRoomDisplayPlayerLike>
   orderSourceLabel?: string | null
   /** League mock of a snake salary-cap league: what each slot signs for (same terms as the live room). */
   slotSalaryByOverall?: Record<number, SlotSalary> | null
@@ -53,7 +55,7 @@ type Props = {
 export function DraftBoardPreview({
   teams, picks, teamCount, rounds, sport, draftType = 'snake',
   thirdRoundReversal = false, reversalRound = null, currentOverall = null, orderSourceLabel, slotSalaryByOverall = null,
-  signatureByOverall = null,
+  signatureByOverall = null, poolPlayerById,
 }: Props) {
   const slotOrder = useMemo<SlotOrderEntry[]>(() => teams.map((team) => ({
     slot: team.slot, rosterId: team.id, displayName: team.name,
@@ -90,7 +92,7 @@ export function DraftBoardPreview({
     currentOverallPick={currentOverall}
     currentUserRosterId={teams.find((team) => team.isUser)?.id ?? null}
     aiManagedRosterIds={teams.filter((team) => team.isCpu).map((team) => team.id)}
-    teamMetaByRoster={teamMetaByRoster} orderSourceLabel={orderSourceLabel}
+    teamMetaByRoster={teamMetaByRoster} orderSourceLabel={orderSourceLabel} poolPlayerById={poolPlayerById}
     slotSalaryByOverall={slotSalaryByOverall ?? undefined}
     signatureByOverall={signatureByOverall ?? undefined}
   />
