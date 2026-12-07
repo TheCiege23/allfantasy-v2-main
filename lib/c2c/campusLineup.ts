@@ -21,32 +21,21 @@ export function isC2CVariant(leagueVariant: string | null | undefined): boolean 
   return C2C_VARIANTS.has(String(leagueVariant ?? '').toLowerCase())
 }
 
-type C2CLeagueShape = { leagueVariant?: string | null; sport?: string | null; leagueType?: string | null }
-
-export function isFootballC2CLeague(league: C2CLeagueShape): boolean {
+export function isFootballC2CLeague(league: { leagueVariant?: string | null; sport?: string | null }): boolean {
   return campusSport(league) === 'football'
 }
 
-export function isBasketballC2CLeague(league: C2CLeagueShape): boolean {
+export function isBasketballC2CLeague(league: { leagueVariant?: string | null; sport?: string | null }): boolean {
   return campusSport(league) === 'basketball'
 }
 
 export type CampusSport = 'football' | 'basketball'
 
-/**
- * Which college sport a native C2C league's campus lineup plays: NFL → football, NBA → basketball.
- *
- * ⚠ A league made in the create wizard carries `leagueType: 'c2c'` and NO variant (the create transaction
- * sets a variant only for IDP, Zombie, Pirate and Survivor), so a variant-only check left every new NFL C2C
- * league without a campus lineup (found 2026-11-24). NFL reads the league type too. NBA stays variant-only:
- * its scorer refuses non-points and best ball scoring, and widening it could stop an existing NBA C2C
- * league's scoring.
- */
-export function campusSport(league: C2CLeagueShape): CampusSport | null {
+/** Which college sport a native C2C league's campus lineup plays: NFL → football, NBA → basketball. */
+export function campusSport(league: { leagueVariant?: string | null; sport?: string | null }): CampusSport | null {
+  if (!isC2CVariant(league.leagueVariant)) return null
   const sport = String(league.sport ?? '').toUpperCase()
-  if (isC2CVariant(league.leagueVariant)) return sport === 'NFL' ? 'football' : sport === 'NBA' ? 'basketball' : null
-  if (sport === 'NFL' && String(league.leagueType ?? '').trim().toLowerCase() === 'c2c') return 'football'
-  return null
+  return sport === 'NFL' ? 'football' : sport === 'NBA' ? 'basketball' : null
 }
 
 const record = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
@@ -115,10 +104,13 @@ export function campusSeats(slots: C2CLineupSlots | null | undefined): string[] 
   return out
 }
 
-function canFill(seat: string, position: string | null | undefined, sport: CampusSport): boolean {
-  const pos = String(position ?? '').trim().toUpperCase()
+export function campusEligiblePositions(seat: string, sport: CampusSport): readonly string[] {
   const table = sport === 'basketball' ? BASKETBALL_SLOT_POSITIONS : FOOTBALL_SLOT_POSITIONS
-  return (table[seat] ?? [seat]).includes(pos)
+  return table[seat] ?? [seat]
+}
+
+function canFill(seat: string, position: string | null | undefined, sport: CampusSport): boolean {
+  return campusEligiblePositions(seat, sport).includes(String(position ?? '').trim().toUpperCase())
 }
 
 /**

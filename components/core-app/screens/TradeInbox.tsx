@@ -17,6 +17,10 @@ import { tradeCenterPanelMessages } from '@/lib/core-app/messages/tradeCenterPan
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 import { tradeUiCopy } from '@/lib/core-app/tradeUiCopy'
 import { ImpactNowReview, type ImpactNowRef } from './ImpactNowReview'
+import { TradeOfferAdvice } from '@/components/trades/TradeOfferAdvice'
+import { TradeCategorySnapshot } from '@/components/trades/TradeCategorySnapshot'
+import type { TradeOption } from '@/components/trades/TradeOptionsPanel'
+import { TradeSettlementReview } from '@/components/trades/TradeSettlementReview'
 import { TradeReaction, TradeReactionSettings, AcceptedTradeReaction } from './TradeReactions'
 import { TopicTip } from '@/components/core-app/TopicTip'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
@@ -153,6 +157,7 @@ type NativeRow = {
 }
 
 type PanelResponse = {
+  categoryUpload?: boolean
   activeTrades?: NativeRow[]
   historyTrades?: NativeRow[]
   pending?: {
@@ -412,6 +417,7 @@ export function TradeInbox(props: {
    * Absent: the screen has no builder, so the control is not drawn.
    */
   onEnterByHand?: () => void
+  onDraftAlternative?: (option: TradeOption) => void
   /**
    * Reads a screenshot of the offer as Sleeper shows it into the builder (TradeCenter
    * `readOfferScreenshot`). Absent: no builder, so no upload control.
@@ -719,6 +725,8 @@ export function TradeInbox(props: {
               </p>
             ) : null}
 
+            {leagueId && o.direction === 'incoming' ? <TradeOfferAdvice leagueId={leagueId}
+              onDraft={props.onDraftAlternative} trade={{ kind: 'provider', provider: o.provider ?? 'sleeper', providerTradeId: o.transactionId }} /> : null}
             <div className="af-tc-offer-actions">
               <button type="button" className="af-btn af-btn--ghost" onClick={() => loadOffer(o)}>
                 {copy('Load into builder')}
@@ -766,6 +774,7 @@ export function TradeInbox(props: {
   return (
     <div className="af-tc-inbox">
       {view !== 'timeline' ? <>
+      {leagueId && data?.categoryUpload && <TradeCategorySnapshot key={leagueId} leagueId={leagueId} />}
       {/*
         🛑 SLEEPER'S PUBLIC FEED DOES NOT CARRY AN OFFER UNTIL IT IS ACCEPTED. Measured on
         production 2026-09-28: 2,154 Sleeper trades swept into `provider_trade_offers` over 12
@@ -864,6 +873,7 @@ export function TradeInbox(props: {
               >
                 {copy(countering?.id === t.id && countering.state === 'loading' ? 'Loading…' : 'Counter')}
               </button>
+              {leagueId && t.impactRef && t.impactRef.kind !== 'archive' ? <TradeOfferAdvice leagueId={leagueId} trade={t.impactRef} onDraft={props.onDraftAlternative} /> : null}
               {countering?.id === t.id && countering.state === 'failed' ? (
                 <span className="af-tc-nosignal">{copy('Could not load that offer to counter it.')}</span>
               ) : null}
@@ -1005,6 +1015,9 @@ export function TradeInbox(props: {
                     {trade.decisionRecommendation ? <p className="af-tc-timeline-advice">{trade.decisionRecommendation}</p> : null}
                     {trade.realizedGrade ? <p className="af-tc-timeline-advice">{copy('Realized outcome:')} {trade.realizedGrade}. {trade.realizedNote}</p> : null}
                     {isCompleted && trade.status !== 'reversed' && leagueId && trade.impactRef ? <ImpactNowReview leagueId={leagueId} trade={trade.impactRef} original={grade} /> : null}
+                    {isCompleted && leagueId && trade.impactRef &&
+                      (trade.impactRef.kind === 'af' || trade.impactRef.kind === 'redraft') ?
+                      <TradeSettlementReview leagueId={leagueId} trade={trade.impactRef} /> : null}
                     {(isCompleted && trade.status !== 'reversed') || trade.status === 'accepted' || trade.status === 'scheduled' ? <><TradeReactionSettings /><AcceptedTradeReaction completed={isCompleted} /></> : null}
                     {lineupLine ? (
                       <p className="af-tc-timeline-lineup" data-direction={lineupImpactDirection(trade.rosterImpact)}>

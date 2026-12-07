@@ -27,6 +27,9 @@ import {
   type ViewerIdentity,
 } from './tradeRecord'
 import { playerIdSpaceFor, resolveTradePlayers, type PlayerIdSpace, type ResolvedTradePlayer } from './tradePlayers'
+import { readYahooOfferForReview } from '@/lib/provider-trades/yahooOfferReviewCache'
+import { yahooRosterId } from '@/lib/import-os/collector/importedCategorySnapshots'
+import { readCompletedYahooTrade } from '@/lib/integrity/completedYahooTrades'
 import { tradeParticipantRosterIds } from '@/lib/redraft/tradeParticipants'
 
 /**
@@ -128,6 +131,8 @@ export type LoadTradeDeps = {
   loadAfTrade: (leagueId: string, tradeId: string) => Promise<AfRow | null>
   loadRedraftProposal: (leagueId: string, proposalId: string) => Promise<RedraftRow | null>
   loadProviderOffer: (leagueId: string, provider: string, providerTradeId: string) => Promise<ProviderRow | null>
+  loadYahooOffer: typeof readYahooOfferForReview
+  loadCompletedYahooTrade?: typeof readCompletedYahooTrade
   /** `RedraftRoster.id` → `Roster.id`, through the unique `Roster.redraftRosterId`. */
   rostersForRedraft: (leagueId: string, redraftRosterIds: string[]) => Promise<Map<string, string>>
   resolvePlayers: typeof resolveTradePlayers
@@ -184,6 +189,8 @@ export const defaultLoadTradeDeps: LoadTradeDeps = {
         },
       }),
     ),
+  loadYahooOffer: readYahooOfferForReview,
+  loadCompletedYahooTrade: readCompletedYahooTrade,
   rostersForRedraft: async (leagueId, redraftRosterIds) => {
     const rows = await prisma.roster
       .findMany({ where: { leagueId, redraftRosterId: { in: redraftRosterIds } }, select: { id: true, redraftRosterId: true } })
@@ -384,6 +391,43 @@ export async function loadTrade(
     // ~15% of RedraftRosters have no Roster link; those sides grade by name with no lineup effect.
     rosterIdFor = (teamId) => mapped.get(teamId) ?? null
     space = playerIdSpaceFor({ platform: league.platform, sport: league.sport })
+  } else if (args.ref.provider === 'yahoo' && args.ref.completed) {
+    if (platformOf(league) !== 'yahoo' || !(await isCommissioner())) return PRIVATE_REFUSAL
+    const recorded = await d.loadCompletedYahooTrade?.(league.id, args.ref.providerTradeId).catch(() => null)
+    if (!recorded) return refuse('not_found', 'The Yahoo trade has no complete settled record for review.')
+    const sides = twoSides(recorded.assets)
+    if (!sides.ok) return sides
+    raw = sides.trade
+    status = 'completed'
+    id = args.ref.providerTradeId
+    origin = originFor({ league, source: 'provider', platform: 'yahoo', externalTradeId: id, rawStatus: 'success', now })
+    proposedAt = null
+    completedAt = new Date(recorded.completedAt).toISOString()
+    rosterIdFor = () => null
+    space = playerIdSpaceFor({ platform: 'yahoo', sport: league.sport })
+  } else if (args.ref.provider === 'yahoo') {
+    if (platformOf(league) !== 'yahoo') return refuse('not_found', 'This offer is outside the connected Yahoo league.')
+    const row = await d.loadYahooOffer(league.id, args.userId, args.ref.providerTradeId, now).catch(() => null)
+    if (!row) return refuse('not_found', 'Refresh the Yahoo offers in this league, then open the review again.')
+    const { viewerRosterExternalId: own, counterpartyRosterExternalId: other } = row
+    const ownAlias = yahooRosterId(own)
+    if (!viewer.externalTeamIds.includes(own) && (!ownAlias || !viewer.externalTeamIds.includes(ownAlias))) return PRIVATE_REFUSAL
+    if (own === other || own.split('.t.')[0] !== other.split('.t.')[0]) {
+      return refuse('not_found', 'The teams in this Yahoo offer could not be verified.')
+    }
+    const sides = twoSides([
+      ...row.assetsGiven.map(({ playerId }) => ({ fromTeamId: own, toTeamId: other, asset: { kind: 'player' as const, playerId } })),
+      ...row.assetsReceived.map(({ playerId }) => ({ fromTeamId: other, toTeamId: own, asset: { kind: 'player' as const, playerId } })),
+    ], { sideAId: own, sideBId: other })
+    if (!sides.ok) return sides
+    raw = sides.trade
+    status = 'proposed'
+    origin = originFor({ league, source: 'provider', platform: 'yahoo', externalTradeId: row.transactionId, rawStatus: 'pending', now })
+    id = row.transactionId
+    proposedAt = row.proposedAt
+    completedAt = null
+    rosterIdFor = (teamId) => teamId === own ? viewer.rosterId : null
+    space = playerIdSpaceFor({ platform: 'yahoo', sport: league.sport })
   } else {
     const row = await d.loadProviderOffer(league.id, args.ref.provider, args.ref.providerTradeId).catch(() => null)
     if (!row) return refuse('not_found', 'That trade is not in the stored trade ledger for this league.')
@@ -441,6 +485,7 @@ export async function loadTrade(
     )
   }
   const mine = new Set(viewerIdsFor(trade.origin.source, viewer))
+  if (args.ref.kind === 'provider' && args.ref.provider === 'yahoo' && status === 'proposed') mine.add(trade.sideA.teamId)
   const side = mine.has(normTeamId(trade.sideA.teamId)) ? 'A' : mine.has(normTeamId(trade.sideB.teamId)) ? 'B' : null
   return { ok: true, trade, viewer: { side, isCommissioner: await isCommissioner() } }
 }

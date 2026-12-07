@@ -2,7 +2,7 @@
 
 import { paidToolFetchWithConfirm } from '@/lib/tokens/paidToolClient'
 
-import { useState, useCallback, useMemo, useEffect } from 'react';
+import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { FlaskConical, Search, Loader2, Plus, Trash2, ArrowUp, ArrowDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -27,6 +27,8 @@ import { CategoryWinnerHighlights } from './CategoryWinnerHighlights';
 import { AIExplanationPanel } from './AIExplanationPanel';
 import { SideBySideChart } from './SideBySideChart';
 import { LeagueStartVsCard } from './LeagueStartVsCard';
+import { ComparisonGameLogs } from './ComparisonGameLogs';
+import { ComparisonRankings } from './ComparisonRankings';
 import { InContextMonetizationCard } from '@/components/monetization/InContextMonetizationCard';
 
 const MIN_PLAYERS = 2;
@@ -38,7 +40,7 @@ const SCORING_OPTIONS: { value: ScoringFormat; label: string }[] = [
   { value: 'non_ppr', label: 'Non-PPR' },
 ];
 
-type SearchHit = { name: string; position?: string; team?: string };
+type SearchHit = { id?: string; name: string; position?: string | null; team?: string | null };
 
 type TwoPlayerEnginePayload = {
   sport: string;
@@ -78,6 +80,7 @@ export function PlayerComparisonPage() {
   ]);
   const [aiExplanationOnCompareEnabled, setAiExplanationOnCompareEnabled] = useState(false);
   const [searchResults, setSearchResults] = useState<Map<number, SearchHit[]>>(new Map());
+  const playerSearches = useRef(new Map<number, AbortController>());
   const [comparison, setComparison] = useState<MultiPlayerComparisonResult | null>(null);
   const [initialInsight, setInitialInsight] = useState<ComparisonAIInsight | null>(null);
   const [loading, setLoading] = useState(false);
@@ -120,29 +123,38 @@ export function PlayerComparisonPage() {
     };
   }, [scoringFormat]);
 
-  const searchPlayers = useCallback(async (query: string, slotIndex: number) => {
-    if (query.length < 2) {
-      setSearchResults((prev) => {
-        const next = new Map(prev);
-        next.delete(slotIndex);
-        return next;
-      });
-      return;
-    }
-    const res = await fetch(`/api/instant/player-search?q=${encodeURIComponent(query)}`);
-    if (!res.ok) return;
-    const data = await res.json();
-    const hits = Array.isArray(data)
-      ? data.map((p: { name: string; position?: string; team?: string }) => ({
-          name: p.name,
-          position: p.position,
-          team: p.team,
-        }))
-      : [];
-    setSearchResults((prev) => new Map(prev).set(slotIndex, hits));
+  const resetPlayerSearch = useCallback(() => {
+    playerSearches.current.forEach((request) => request.abort());
+    playerSearches.current.clear();
+    setSearchResults(new Map());
   }, []);
 
+  const searchPlayers = useCallback(async (query: string, slotIndex: number) => {
+    playerSearches.current.get(slotIndex)?.abort();
+    setSearchResults((prev) => {
+      const next = new Map(prev);
+      next.delete(slotIndex);
+      return next;
+    });
+    if (query.trim().length < 2) return;
+    const request = new AbortController();
+    playerSearches.current.set(slotIndex, request);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      if (request.signal.aborted) return;
+      const response = await fetch(`/api/players/search?${new URLSearchParams({ q: query.trim(), sport, limit: '6' })}`, { signal: request.signal });
+      if (!response.ok) return;
+      const hits: SearchHit[] = await response.json();
+      if (!request.signal.aborted) setSearchResults((prev) => new Map(prev).set(slotIndex, hits));
+    } catch {
+      // A full name can still be entered when suggestions are unavailable.
+    } finally {
+      if (playerSearches.current.get(slotIndex) === request) playerSearches.current.delete(slotIndex);
+    }
+  }, [sport]);
+
   const setSlot = useCallback((index: number, query: string, selected: SearchHit | null) => {
+    playerSearches.current.get(index)?.abort();
     setPlayerSlots((prev) => {
       const next = [...prev];
       next[index] = { query, selected };
@@ -166,10 +178,10 @@ export function PlayerComparisonPage() {
       if (prev.length <= MIN_PLAYERS) return prev;
       return prev.filter((_, i) => i !== index);
     });
-    setSearchResults(new Map());
+    resetPlayerSearch();
     setComparison(null);
     setInitialInsight(null);
-  }, []);
+  }, [resetPlayerSearch]);
 
   const moveSlot = useCallback((index: number, direction: 'up' | 'down') => {
     setPlayerSlots((prev) => {
@@ -179,13 +191,14 @@ export function PlayerComparisonPage() {
       [next[index], next[target]] = [next[target], next[index]];
       return next;
     });
-    setSearchResults(new Map());
+    resetPlayerSearch();
     setComparison(null);
     setInitialInsight(null);
-  }, []);
+  }, [resetPlayerSearch]);
 
   const runComparison = useCallback(async () => {
-    const names = playerSlots.map((s) => s.selected?.name ?? s.query.trim()).filter(Boolean);
+    const choices: SearchHit[] = playerSlots.map((s) => s.selected ?? { name: s.query.trim() }).filter((p) => p.name);
+    const names = choices.map((p) => p.name);
     if (names.length < MIN_PLAYERS) {
       setError('Add at least 2 players');
       return;
@@ -200,9 +213,10 @@ export function PlayerComparisonPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           players: names,
+          playerHints: choices.map(({ position, team }) => ({ position, team })),
           sport,
           scoringFormat,
-          leagueScoringSettings,
+          leagueScoringSettings: sport === 'NFL' ? leagueScoringSettings : null,
           includeAIExplanation: aiExplanationOnCompareEnabled,
         }),
       });
@@ -315,7 +329,7 @@ export function PlayerComparisonPage() {
           <div className="flex flex-wrap gap-4">
             <div>
               <label className="mb-1 block text-sm text-white/70">Sport</label>
-              <Select value={sport} onValueChange={(v) => { setSport(v); setComparison(null); setInitialInsight(null); }}>
+              <Select value={sport} onValueChange={(v) => { resetPlayerSearch(); setSport(v); setPlayerSlots((slots) => slots.map(({ query }) => ({ query, selected: null }))); setComparison(null); setInitialInsight(null); }}>
                 <SelectTrigger className="w-[140px] border-white/10 bg-black/30 text-white" data-testid="sport-select">
                   <SelectValue />
                 </SelectTrigger>
@@ -328,7 +342,7 @@ export function PlayerComparisonPage() {
                 </SelectContent>
               </Select>
             </div>
-            <div>
+            {sport === 'NFL' && <div>
               <label className="mb-1 block text-sm text-white/70">Scoring format</label>
               <Select
                 value={scoringFormat}
@@ -349,7 +363,7 @@ export function PlayerComparisonPage() {
                   ))}
                 </SelectContent>
               </Select>
-            </div>
+            </div>}
           </div>
 
           <div className="space-y-3">
@@ -364,7 +378,7 @@ export function PlayerComparisonPage() {
                       const q = e.target.value;
                       setPlayerSlots((prev) => {
                         const n = [...prev];
-                        n[index] = { ...n[index], query: q };
+                        n[index] = { query: q, selected: null };
                         return n;
                       });
                       searchPlayers(q, index);
@@ -377,7 +391,7 @@ export function PlayerComparisonPage() {
                   {searchResults.get(index) && searchResults.get(index)!.length > 0 && (
                     <ul className="mt-1 max-h-32 overflow-auto rounded border border-white/10 bg-black/40">
                       {searchResults.get(index)!.slice(0, 6).map((p, resultIndex) => (
-                        <li key={p.name}>
+                        <li key={p.id ?? p.name}>
                           <button
                             type="button"
                             onClick={() => setSlot(index, p.name, p)}
@@ -485,6 +499,10 @@ export function PlayerComparisonPage() {
           {error && <p className="text-sm text-red-400">{error}</p>}
         </CardContent>
       </Card>
+
+      {comparison && <ComparisonGameLogs players={comparison.players} sport={comparison.sport}
+        scoringFormat={comparison.scoringFormat} leagueId={leagueId} />}
+      <ComparisonRankings key={`${sport}:${leagueId ?? ''}`} players={comparison?.players ?? []} />
 
       {comparison && (
         <>

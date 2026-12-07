@@ -20,7 +20,7 @@ import {
   type EspnCredentials,
   type EspnFetchJsonOptions,
 } from './espnFantasyClient'
-import { isEspnMlbSource, parseEspnMlbSource } from './EspnMlbSource'
+import { isEspnDailySource, parseEspnDailySource } from './EspnDailySource'
 import {
   EspnImportLeagueNotFoundError,
   espnSeasonCandidates,
@@ -31,12 +31,12 @@ import {
 
 const NFL_TEST_VIEWS = ['mTeam', 'mSettings'] as const
 /** The MLB contract captured exactly this combination; nothing narrower is verified. */
-const MLB_TEST_VIEWS = ['mTeam', 'mRoster', 'mSettings', 'mMatchup', 'mDraftDetail'] as const
+const DAILY_TEST_VIEWS = ['mTeam', 'mRoster', 'mSettings', 'mMatchup', 'mDraftDetail'] as const
 
 type EspnConnectionTestSuccess = {
   ok: true
   access: 'public' | 'private'
-  sport: 'NFL' | 'MLB'
+  sport: 'NFL' | 'MLB' | 'NBA' | 'NHL'
   leagueId: string
   season: number
   leagueName: string
@@ -73,7 +73,7 @@ function teamDisplayName(team: Record<string, unknown>): string {
   return str(team.name) || str(team.abbrev) || `Team ${String(team.id ?? '')}`.trim()
 }
 
-function summarise(raw: Record<string, unknown>, leagueId: string, season: number, sport: 'NFL' | 'MLB') {
+function summarise(raw: Record<string, unknown>, leagueId: string, season: number, sport: EspnConnectionTestSuccess['sport']) {
   const settings = (raw.settings && typeof raw.settings === 'object' ? raw.settings : {}) as Record<string, unknown>
   const teams = Array.isArray(raw.teams) ? (raw.teams as Array<Record<string, unknown>>) : []
   const size = typeof settings.size === 'number' && settings.size > 0 ? settings.size : null
@@ -111,13 +111,12 @@ export async function testEspnLeagueConnection(args: {
   const usedSavedCookies = Boolean(saved)
   const fetchOptions: EspnFetchJsonOptions = { ...args.fetchOptions }
 
-  let sport: 'NFL' | 'MLB' = 'NFL'
+  let daily: ReturnType<typeof parseEspnDailySource> | null = null
   let parsed: EspnLeagueInput
   try {
-    if (isEspnMlbSource(args.input)) {
-      sport = 'MLB'
-      const mlb = parseEspnMlbSource(args.input)
-      parsed = { leagueId: mlb.leagueId, season: mlb.season, seasonExplicit: true }
+    if (isEspnDailySource(args.input)) {
+      daily = parseEspnDailySource(args.input, now)
+      parsed = { leagueId: daily.leagueId, season: daily.season, seasonExplicit: true }
     } else {
       parsed = parseEspnLeagueInput(args.input, now)
     }
@@ -132,14 +131,16 @@ export async function testEspnLeagueConnection(args: {
     }
   }
 
-  const game = sport === 'MLB' ? 'flb' : 'ffl'
-  const views = sport === 'MLB' ? MLB_TEST_VIEWS : NFL_TEST_VIEWS
-  const seasons = sport === 'MLB' ? [parsed.season] : espnSeasonCandidates(parsed, now)
+  const sport = daily?.sport ?? 'NFL'
+  const game = daily?.game ?? 'ffl'
+  const views = daily ? DAILY_TEST_VIEWS : NFL_TEST_VIEWS
+  const seasons = daily ? [parsed.season] : espnSeasonCandidates(parsed, now)
 
   try {
     for (const season of seasons) {
+      const hostSeason = season + (daily?.seasonOffset ?? 0)
       const result = await probeEspnLeagueAccess(
-        { game, season, leagueId: parsed.leagueId, views, credentials },
+        { game, season: hostSeason, leagueId: parsed.leagueId, views, credentials },
         fetchOptions,
       )
 
@@ -178,7 +179,7 @@ export async function testEspnLeagueConnection(args: {
         } else {
           // Public league: one more read WITH cookies is the only way to see which team is theirs.
           const withCookies = await fetchEspnLeagueJson(
-            { game, season, leagueId: parsed.leagueId, views },
+            { game, season: hostSeason, leagueId: parsed.leagueId, views },
             { ...fetchOptions, cookieHeader: buildEspnCookieHeader(credentials) },
           ).catch(() => null)
           if (withCookies && typeof withCookies === 'object') {

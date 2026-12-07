@@ -10,6 +10,7 @@ import { saveAdHocReceipt } from './receiptStore'
 import { mirrorTradeGrade, type TradeGradeView } from './tradeGrade'
 import type { GradeInputs } from './tradeGradeInputs'
 import type { TeamBenefit, TeamBenefitResult } from './teamBenefit'
+import type { TradeAdvice } from './tradeAdvice'
 
 /**
  * THE trade engine's one entry point (2026-09-26). Every surface that evaluates a deal calls
@@ -102,6 +103,7 @@ export type TradeEvaluationReceipt = {
     moves?: Array<{ fromRosterId: string; toRosterId: string; playerId: string | null; name: string | null }>
   } | null
   canonicalError: string | null
+  tradeAdvice?: TradeAdvice | null
   /** Set when the deal is an EXISTING trade (`./evaluateStoredTrade.ts`): which one, and how fresh its rosters were. */
   stored: StoredTradeContext | null
   /**
@@ -163,6 +165,7 @@ export type EvaluateTradeInput = {
   stored?: StoredTradeContext | null
   /** The team-benefit result for the `give` side's perspective, when the caller computed it. */
   teamBenefit?: TeamBenefitResult | null
+  adviceForGrade?: (grade: TradeGradeView) => Promise<TradeAdvice>
 }
 
 export type EvaluateTradeDeps = {
@@ -309,6 +312,7 @@ export async function evaluateTrade(
   }
 
   const grade = await gradePromise
+  const tradeAdvice = input.adviceForGrade ? await input.adviceForGrade(grade).catch(() => null) : undefined
   const inputHash = tradeInputHash(input)
   const receipt: TradeEvaluationReceipt = {
     receiptId: null,
@@ -326,6 +330,7 @@ export async function evaluateTrade(
     unpriceable: [...input.give.unpriceable, ...input.get.unpriceable],
     canonical,
     canonicalError,
+    ...(tradeAdvice !== undefined ? { tradeAdvice } : {}),
     stored: input.stored ?? null,
     teamBenefit: input.teamBenefit?.ok ? input.teamBenefit.benefit : null,
     teamBenefitRefusal: input.teamBenefit && !input.teamBenefit.ok ? { reason: input.teamBenefit.reason, missingAssets: input.teamBenefit.missingAssets } : null,

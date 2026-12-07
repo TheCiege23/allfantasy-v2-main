@@ -20,6 +20,7 @@ import type { Prisma } from '@prisma/client'
 
 import { EVENT, getPlatformEvents } from '@/lib/events'
 import type { SalarySettlementEvidence } from '@/lib/salary-cap/TradeContractSettlement'
+import { captureSettlementTradeContext, type SettlementTradeQuote } from '@/lib/decision-os/trade/settlementTradeContext'
 
 /**
  * What a generic roster looked like at a point in time.
@@ -95,6 +96,7 @@ export type GenericTradeSnapshotInput = {
   beforeState: GenericRosterStateSnapshot[]
   afterState: GenericRosterStateSnapshot[]
   salaryEvidence?: SalarySettlementEvidence
+  decisionQuote?: SettlementTradeQuote
   executedAt: Date
 }
 
@@ -116,6 +118,8 @@ export async function writeGenericTradeExecutionSnapshot(
     payload: { tradeId: input.tradeId },
   })
 
+  const decisionContext = await captureSettlementTradeContext(tx, { leagueId: input.leagueId,
+    seasonId: null, quote: input.decisionQuote })
   const snapshot = await tx.tradeExecutionSnapshot.create({
     data: {
       tradeId: input.tradeId,
@@ -139,7 +143,7 @@ export async function writeGenericTradeExecutionSnapshot(
         ...(input.salaryEvidence && { salaryContracts: input.salaryEvidence.before }) } as unknown as Prisma.InputJsonValue,
       afterState: { rosters: input.afterState,
         ...(input.salaryEvidence && { salaryContracts: input.salaryEvidence.after }) } as unknown as Prisma.InputJsonValue,
-      assetSummary: input.assetSummary as Prisma.InputJsonValue,
+      assetSummary: { ...input.assetSummary, ...(decisionContext ? { decisionContext } : {}) } as Prisma.InputJsonValue,
       // No IDP cap ledger on this path — the generic processor moves `playerData` and FAAB only.
       dependencies: { sourceTransactionIds: [] } as unknown as Prisma.InputJsonValue,
       completeness: 'complete',

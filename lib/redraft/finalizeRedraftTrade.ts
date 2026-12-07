@@ -7,6 +7,7 @@
  * call the same code instead of a copy. The route wraps the result back into a response.
  */
 import type { Prisma } from '@prisma/client'
+import { quoteSettlementAssets } from '@/lib/decision-os/trade/settlementTradeContext'
 import { prisma } from '@/lib/prisma'
 import { assertPirateTradeAllowed } from '@/lib/pirate/tradeGuard'
 import { isPirateLeague } from '@/lib/pirate/rules'
@@ -17,7 +18,7 @@ import {
   validateRedraftTradeCapInTransaction,
   type RedraftTradeCapTransferResult,
 } from '@/lib/idp/capEngine'
-import { settleRedraftTradeAssets } from '@/lib/redraft/tradeSettlement'
+import { readFaabAmount, settleRedraftTradeAssets } from '@/lib/redraft/tradeSettlement'
 import { tradeTeamsNotOnAllFantasy } from '@/lib/league/switching/switchedTeamsServer'
 import { tradeTeamNotSwitchedMessage } from '@/lib/league/switching/switchingLeague'
 import { sourcePlatformLabel } from '@/lib/league/write-authority'
@@ -168,6 +169,15 @@ export async function finalizeRedraftTrade(
     return { ok: false, status: 409, error: cap.message }
   }
 
+  const decisionQuote = multiTeam ? null : await quoteSettlementAssets(proposal.leagueId, proposal.proposerRosterId,
+    proposal.receiverRosterId, proposal.assets.map((asset) => ({
+      itemType: asset.assetType, itemReference: asset.playerId, fromRosterId: asset.fromRosterId,
+      metadata: { ...(asset.metadata as Record<string, unknown> | null),
+        ...(asset.playerName ? { playerName: asset.playerName } : {}),
+        ...(asset.pickSeason ? { pickSeason: asset.pickSeason } : {}),
+        ...(asset.pickRound ? { pickRound: asset.pickRound } : {}) },
+    })))
+
   // Settle the trade for real, in ONE transaction: claim the proposal, move the IDP salary records,
   // move RedraftRosterPlayer rows, transfer faabBalance. Either all of it happens or none of it does.
   //
@@ -289,9 +299,17 @@ export async function finalizeRedraftTrade(
           playersMoved: settlement.playersMoved,
           faabTransferred: settlement.faabTransferred,
           picksRecorded: settlement.picksRecorded,
+          assets: proposal.assets.map((asset) => ({
+            kind: asset.assetType, playerId: asset.playerId, playerName: asset.playerName,
+            fromRosterId: asset.fromRosterId, toRosterId: asset.toRosterId,
+            pickSeason: asset.pickSeason, pickRound: asset.pickRound, pickNumber: asset.pickNumber,
+            originalRosterId: (asset.metadata as { originalRosterId?: string } | null)?.originalRosterId ?? null,
+            faabAmount: asset.assetType === 'faab' ? readFaabAmount(asset.metadata) : null,
+          })),
           ...(proposal.assets.some(a => a.assetType === 'zombie_item') ? { zombieItems: proposal.assets.filter(a => a.assetType === 'zombie_item').map(a => ({ fromRosterId: a.fromRosterId, toRosterId: a.toRosterId, metadata: a.metadata })) } : {}),
         },
         sourceTransactionIds: capTransfer.transactionIds,
+        decisionQuote,
         beforeState,
         afterState: await captureRedraftRosterState(tx, participantRosterIds),
         executedAt: new Date(),

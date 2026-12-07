@@ -19,6 +19,8 @@ interface FantraxImportSettings {
   raw: Record<string, unknown>
 }
 
+type FantraxImportPlayer = { name: string; position: string; team: string; eligiblePositions?: string[] }
+
 export interface FantraxImportTeam {
   teamId: string
   managerId: string
@@ -38,7 +40,7 @@ export interface FantraxImportTeam {
   reservePlayerIds: string[]
   /** NBA/NHL/MLB minor-league stash, carried as the taxi squad. Absent or empty for every other sport. */
   taxiPlayerIds?: string[]
-  playerMap: Record<string, { name: string; position: string; team: string }>
+  playerMap: Record<string, FantraxImportPlayer>
 }
 
 interface FantraxImportScheduleWeek {
@@ -114,7 +116,7 @@ export interface FantraxImportPayload {
     /** Rows inferred by comparing rosters between refreshes (`status` inferred / suspected). */
     derivedTransactions: number
   }
-  playerMap: Record<string, { name: string; position: string; team: string }>
+  playerMap: Record<string, FantraxImportPlayer>
   previousSeasons: Array<{
     season: string
     sourceLeagueId: string

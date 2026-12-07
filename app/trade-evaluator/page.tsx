@@ -15,6 +15,9 @@ import { TradeReviewPurchase } from "@/components/monetization/TradeReviewPurcha
 import { usePostPurchaseSync } from "@/hooks/usePostPurchaseSync"
 import { dispatchStateRefreshEvent } from "@/lib/state-consistency/state-events"
 import type { TradeGradeView } from "@/lib/decision-os/trade/tradeGrade"
+import type { TradeAdvice } from "@/lib/decision-os/trade/tradeAdvice"
+import { TradeAdvicePanel } from "@/components/trades/TradeAdvicePanel"
+import { TradeGameLogs } from "@/components/trades/TradeGameLogs"
 import {
   readTradeReviewDraft, saveTradeReviewDraft, tradeReviewPath, type TradeReviewAsset, type TradeReviewDraft,
 } from "@/lib/monetization/tradeReviewDraft"
@@ -919,22 +922,26 @@ function TradeHubInner() {
    * league analysis instead.
    */
   const modeParam = searchParams?.get("mode") ?? ""
+  const entrySport = normalizeToSupportedSport(searchParams?.get("sport"))
   const [mode, setMode] = useState<"market" | "league">(
     modeParam === "league" || (linkedLeagueIdParam && modeParam !== "market") ? "league" : "market"
   )
 
   const [sender, setSender] = useState<TradeSide>(() => emptySide("Sender Team", previewSender))
   const [receiver, setReceiver] = useState<TradeSide>(() => emptySide("Receiver Team", previewReceiver))
+  const logPlayers = useMemo(() => [...sender.players, ...receiver.players].filter((player) => player.name.trim())
+    .map((player) => ({ name: player.name.trim(), position: player.position || null, team: player.team || null })), [sender.players, receiver.players])
   const [format, setFormat] = useState<LeagueFormat>("dynasty")
   const [qbFormat, setQbFormat] = useState<QBFormat>("sf")
-  const [sport, setSport] = useState<SupportedSport>(DEFAULT_SPORT)
+  const [sport, setSport] = useState<SupportedSport>(entrySport)
   const [scoring, setScoring] = useState<ScoringFormat>("PPR")
   const [asOfDate, setAsOfDate] = useState("")
   const [linkedLeagueId, setLinkedLeagueId] = useState("")
   const [leagueRows, setLeagueRows] = useState<LinkedLeague[]>([])
   const [phase, setPhase] = useState<PhaseKey>("plan")
   const [grading, setGrading] = useState(false)
-  const [freeGrade, setFreeGrade] = useState<{ fingerprint: string; grade: TradeGradeView } | null>(null)
+  const [advicePerspective, setAdvicePerspective] = useState<'give' | 'get'>('give')
+  const [freeGrade, setFreeGrade] = useState<{ fingerprint: string; grade: TradeGradeView; advice?: TradeAdvice } | null>(null)
   const [carriedDraft, setCarriedDraft] = useState(false)
   const [loading, setLoading] = useState(false)
   const draftIdRef = useRef<string | null>(null)
@@ -961,7 +968,7 @@ function TradeHubInner() {
     senderInfo: { teamName: sender.teamName, record: sender.record, isProMember: sender.isProMember },
     receiverInfo: { teamName: receiver.teamName, record: receiver.record, isProMember: receiver.isProMember },
   }), [asOfDate, format, linkedLeagueId, qbFormat, receiver, scoring, sender, sport])
-  const gradeFingerprint = JSON.stringify(draft)
+  const gradeFingerprint = JSON.stringify({ draft, advicePerspective })
   const visibleGrade = freeGrade?.fingerprint === gradeFingerprint ? freeGrade.grade : null
 
   useEffect(() => {
@@ -1077,6 +1084,7 @@ function TradeHubInner() {
   const swapSides = useCallback(() => {
     setSender(receiver)
     setReceiver(sender)
+    setAdvicePerspective((previous) => previous === 'give' ? 'get' : 'give')
     setResult(null)
     setError(null)
   }, [receiver, sender])
@@ -1094,15 +1102,16 @@ function TradeHubInner() {
         body: JSON.stringify({
           sportFilter: sport, leagueId: draft.leagueId ?? null,
           strategy: "neutral", teamContext: "neutral", skipAi: true,
+          ...(draft.leagueId ? { advicePerspective } : {}),
           sideGive: draft.give, sideGet: draft.get,
           isDynasty: format !== "redraft",
           ...(sport === "NFL" ? { lineup: { qb: 1, sf: qbFormat === "sf" ? 1 : 0 } } : {}),
           ...(scoring === "Points" ? { scoringFormat: "points" } : {}),
         }),
       })
-      const data = await response.json() as { grade?: TradeGradeView; error?: string }
+      const data = await response.json() as { grade?: TradeGradeView; tradeAdvice?: TradeAdvice; error?: string }
       if (!response.ok || !data.grade) throw new Error(data.error ?? "Could not grade this trade.")
-      setFreeGrade({ fingerprint: gradeFingerprint, grade: data.grade })
+      setFreeGrade({ fingerprint: gradeFingerprint, grade: data.grade, advice: data.tradeAdvice })
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not grade this trade.")
     } finally {
@@ -1294,7 +1303,7 @@ function TradeHubInner() {
 
         {mode === "market" ? (
           <div className="af-core mt-2" data-testid="trade-evaluator-market-mode">
-            <GenericTradeAnalyzer />
+            <GenericTradeAnalyzer initialSport={entrySport} />
             <TradeMarketMovers limit={6} heading="What real trades say right now" testId="trade-evaluator-market-movers" />
           </div>
         ) : null}
@@ -1436,6 +1445,19 @@ function TradeHubInner() {
           </div>
         </div>
 
+        {linkedLeagueId && (
+          <fieldset className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-sm">
+            <legend className="mb-2 font-medium">Which side is yours?</legend>
+            <label className="flex min-h-10 items-center gap-2">
+              <input type="radio" name="trade-perspective" checked={advicePerspective === 'give'}
+                onChange={() => setAdvicePerspective('give')} /> Sender
+            </label>
+            <label className="flex min-h-10 items-center gap-2">
+              <input type="radio" name="trade-perspective" checked={advicePerspective === 'get'}
+                onChange={() => setAdvicePerspective('get')} /> Receiver
+            </label>
+          </fieldset>
+        )}
         <div className="mt-6 flex flex-col items-center gap-3">
           <button
             type="button"
@@ -1448,12 +1470,16 @@ function TradeHubInner() {
               boxShadow: canEvaluate ? "0 10px 32px rgba(8,145,178,0.28)" : "none",
             }}
           >
-            {grading ? "Grading trade…" : "Get free trade verdict"}
+            {grading ? "Grading trade…" : linkedLeagueId ? "Should I make this trade?" : "Get free trade verdict"}
           </button>
           {!senderHasAssets || !receiverHasAssets ? (
             <p className="text-xs text-white/35">Add at least one player, pick, or FAAB on both sides to enable analysis.</p>
           ) : null}
         </div>
+
+        {visibleGrade && freeGrade?.advice ? <TradeAdvicePanel advice={freeGrade.advice} /> : null}
+        <TradeGameLogs players={logPlayers} sport={sport} leagueId={linkedLeagueId || null}
+          scoringFormat={scoring === 'Half PPR' ? 'half_ppr' : scoring === 'Standard' ? 'non_ppr' : 'ppr'} />
 
         {visibleGrade ? (
           <section className="mt-4 rounded-2xl border border-white/10 p-4" aria-live="polite" data-testid="trade-free-verdict">

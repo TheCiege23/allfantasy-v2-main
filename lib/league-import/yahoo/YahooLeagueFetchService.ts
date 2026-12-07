@@ -66,6 +66,7 @@ type YahooLeagueLookup = {
 }
 
 type YahooStandingDetails = {
+  playoffSeed?: number | null
   wins: number
   losses: number
   ties: number
@@ -422,6 +423,7 @@ function createImportTeam(
     faabBalance: standing?.faabBalance ?? null,
     waiverPriority: metadata?.waiverPriority ?? null,
     clinchedPlayoffs: standing?.clinchedPlayoffs ?? false,
+    playoffSeed: standing?.playoffSeed ?? null,
     rosterPlayerIds: roster.playerIds,
     starterPlayerIds: roster.starterIds,
     reservePlayerIds: roster.reserveIds,
@@ -491,7 +493,7 @@ export async function fetchYahooPendingTrades(
   leagueKey: string,
   teamKey: string,
 ): Promise<
-  | { ok: true; trades: YahooImportTransaction[] }
+  | { ok: true; trades: YahooImportTransaction[]; teamKey: string }
   | { ok: false; reason: string }
 > {
   if (!userId?.trim() || !leagueKey?.trim() || !teamKey?.trim()) {
@@ -516,9 +518,13 @@ export async function fetchYahooPendingTrades(
      * blaming the provider for our own malformed request.
      */
     const resolved = await resolveYahooLeagueLookup(leagueKey, context)
+    const ownTeamKey = /^\d{1,6}$/.test(teamKey) ? `${resolved.leagueKey}.t.${teamKey}` : teamKey
+    if (!ownTeamKey.startsWith(`${resolved.leagueKey}.t.`) || !/^\d{1,6}$/.test(ownTeamKey.slice(resolved.leagueKey.length + 3))) {
+      return { ok: false, reason: 'the saved team does not match the connected Yahoo league' }
+    }
     const all = await fetchAllYahooTransactions(
       resolved.leagueKey,
-      `types=pending_trade;team_key=${encodeURIComponent(teamKey)}`,
+      `types=pending_trade;team_key=${encodeURIComponent(ownTeamKey)}`,
       context,
     )
     /*
@@ -529,7 +535,7 @@ export async function fetchYahooPendingTrades(
     const pending = all.filter(
       (t) => ['trade', 'pending_trade'].includes(t.type) && ['pending', 'proposed'].includes(t.status),
     )
-    return { ok: true, trades: pending }
+    return { ok: true, trades: pending, teamKey: ownTeamKey }
   } catch {
     return { ok: false, reason: 'Yahoo did not answer for this league' }
   }
@@ -724,8 +730,9 @@ async function discoverYahooPreviousSeasons(
 
 function parseYahooSettings(settingsData: any): YahooImportSettings | null {
   const leagueNode = settingsData?.fantasy_content?.league
-  const settings = getYahooProperty(leagueNode, 'settings')
-  if (!settings) return null
+  const rawSettings = getYahooProperty(leagueNode, 'settings')
+  const settings = Array.isArray(rawSettings) ? Object.assign({}, ...rawSettings.filter(isRecord)) : rawSettings
+  if (!isRecord(settings)) return null
 
   const rosterPositions = getYahooCollectionItems(getYahooProperty(settings, 'roster_positions'))
     .map((wrapper) => mergeYahooEntityFragments(wrapper, 'roster_position'))
@@ -763,6 +770,7 @@ function parseYahooSettings(settingsData: any): YahooImportSettings | null {
     scoringType: typeof settings.scoring_type === 'string' ? settings.scoring_type : null,
     usesPlayoff: settings.uses_playoff != null ? parseBoolean(settings.uses_playoff) : null,
     playoffStartWeek: parseNumber(settings.playoff_start_week, null),
+    playoffTeamCount: parseNumber(settings.num_playoff_teams, null),
     usesPlayoffReseeding:
       settings.uses_playoff_reseeding != null ? parseBoolean(settings.uses_playoff_reseeding) : null,
     usesLockEliminatedTeams:
@@ -784,7 +792,7 @@ function parseYahooStandings(standingsData: any): Map<string, YahooStandingDetai
   const standingsByTeamKey = new Map<string, YahooStandingDetails>()
 
   for (const wrapper of teams) {
-    const team = mergeYahooEntityFragments(wrapper, 'team')
+    const team = mergeYahooScoringEntity(wrapper, 'team')
     const teamKey = String(team.team_key ?? '')
     if (!teamKey) continue
     const outcomeTotals = getYahooProperty(getYahooProperty(team, 'team_standings'), 'outcome_totals')
@@ -794,6 +802,7 @@ function parseYahooStandings(standingsData: any): Map<string, YahooStandingDetai
       losses: parseNumber(outcomeTotals?.losses, 0) ?? 0,
       ties: parseNumber(outcomeTotals?.ties, 0) ?? 0,
       rank: parseNumber(getYahooProperty(team, 'team_standings')?.rank, null),
+      playoffSeed: parseNumber(getYahooProperty(getYahooProperty(team, 'team_standings'), 'playoff_seed') ?? team.playoff_seed, null),
       pointsFor: parseNumber(getYahooProperty(team, 'team_points')?.total, 0) ?? 0,
       pointsAgainst: null,
       faabBalance: parseNumber(team.faab_balance, null),
@@ -842,7 +851,7 @@ function parseYahooRoster(rosterData: any): {
   reserveIds: string[]
   /** Players in Yahoo's `NA` (not active / minor league) slot. Still in `reserveIds` too; the adapter decides. */
   minorsIds?: string[]
-  playerMap: Record<string, { name: string; position: string; team: string }>
+  playerMap: YahooImportTeam['playerMap']
 } {
   const teamNode = rosterData?.fantasy_content?.team
   const roster = getYahooProperty(teamNode, 'roster')
@@ -852,7 +861,7 @@ function parseYahooRoster(rosterData: any): {
   const starterIds: string[] = []
   const reserveIds: string[] = []
   const minorsIds: string[] = []
-  const playerMap: Record<string, { name: string; position: string; team: string }> = {}
+  const playerMap: YahooImportTeam['playerMap'] = {}
 
   for (const wrapper of players) {
     const player = mergeYahooEntityFragments(wrapper, 'player')
@@ -905,7 +914,14 @@ function parseYahooRoster(rosterData: any): {
     if (isYahooReserveSlot(selectedSlot)) reserveIds.push(playerId)
     else if (isStarting) starterIds.push(playerId)
     if (selectedSlot.toUpperCase() === YAHOO_MINORS_POSITION) minorsIds.push(playerId)
+    const rawEligibility = getYahooProperty(player, 'eligible_positions')
+    const entries = Array.isArray(rawEligibility) ? rawEligibility : getYahooCollectionItems(rawEligibility)
+    const eligiblePositions = entries.flatMap((row) => {
+      const position = getYahooProperty(row, 'position')
+      return typeof position === 'string' && !YAHOO_NON_STARTING_POSITIONS.has(position.toUpperCase()) ? [position] : []
+    })
     playerMap[playerId] = {
+      ...(eligiblePositions.length ? { eligiblePositions } : {}),
       name: fullName,
       position,
       team: teamAbbr,
@@ -915,16 +931,48 @@ function parseYahooRoster(rosterData: any): {
   return { playerIds, starterIds, reserveIds, minorsIds, playerMap }
 }
 
+function mergeYahooScoringEntity(wrapper: unknown, key: string) {
+  const entity = isRecord(wrapper) ? wrapper[key] : wrapper
+  const merged = mergeYahooEntityFragments(wrapper, key)
+  // Yahoo puts metadata in an inner array and scoring subresources alongside it.
+  if (Array.isArray(entity) && Array.isArray(entity[0])) {
+    for (const extra of entity.slice(1)) if (isRecord(extra)) Object.assign(merged, extra)
+  }
+  return merged
+}
+
 function parseYahooMatchupCategories(team: Record<string, any>): Record<string, number> | undefined {
-  const stats = getYahooCollectionItems(getYahooProperty(getYahooProperty(team, 'team_stats'), 'stats'))
+  const raw = getYahooProperty(getYahooProperty(team, 'team_stats'), 'stats')
+  const stats = Array.isArray(raw) ? raw : getYahooCollectionItems(raw)
   const values: Record<string, number> = {}
   for (const wrapper of stats) {
     const stat = mergeYahooEntityFragments(wrapper, 'stat')
     const id = String(stat.stat_id ?? '').trim()
     const value = parseNumber(stat.value, null)
-    if (/^\d{1,4}$/.test(id) && value != null) values[id] = value
+    if (!/^\d{1,4}$/.test(id)) continue
+    if (value != null) values[id] = value
+    else if (typeof stat.value === 'string') {
+      const ratio = /^(\d+)\s*\/\s*(\d+)$/.exec(stat.value.trim())
+      if (ratio) {
+        values[id + '.made'] = Number(ratio[1])
+        values[id + '.attempts'] = Number(ratio[2])
+      }
+    }
   }
   return Object.keys(values).length ? values : undefined
+}
+
+export function parseYahooSeasonCategoryTotals(data: unknown, teamKey: string) {
+  const content = isRecord(data) && isRecord(data.fantasy_content) ? data.fantasy_content : {}
+  const team = mergeYahooScoringEntity({ team: content.team }, 'team')
+  if (team.team_key !== teamKey || getYahooProperty(getYahooProperty(team, 'team_stats'), 'coverage_type') !== 'season') return undefined
+  return parseYahooMatchupCategories(team)
+}
+
+function yahooChampionshipMatchup(matchup: Record<string, unknown>) {
+  const championship = parseBoolean(matchup.is_playoffs) && [0, '0', false].includes(matchup.is_consolation as never)
+  return championship ? { championship, final: matchup.status === 'postevent',
+    ...(typeof matchup.winner_team_key === 'string' ? { winnerTeamKey: matchup.winner_team_key } : {}) } : {}
 }
 
 function parseYahooScoreboard(scoreboardData: any, season: number): YahooImportScheduleWeek[] {
@@ -936,9 +984,9 @@ function parseYahooScoreboard(scoreboardData: any, season: number): YahooImportS
 
   const matchups = matchupWrappers
     .map((wrapper) => {
-      const matchup = mergeYahooEntityFragments(wrapper, 'matchup')
+      const matchup = mergeYahooScoringEntity(wrapper, 'matchup')
       const teams = getYahooCollectionItems(getYahooProperty(matchup, 'teams'))
-        .map((teamWrapper) => mergeYahooEntityFragments(teamWrapper, 'team'))
+        .map((teamWrapper) => mergeYahooScoringEntity(teamWrapper, 'team'))
         .filter((team) => team.team_key)
 
       if (teams.length !== 2) return null
@@ -951,26 +999,40 @@ function parseYahooScoreboard(scoreboardData: any, season: number): YahooImportS
         points2: points2 ?? undefined,
         categories1: parseYahooMatchupCategories(teams[0]),
         categories2: parseYahooMatchupCategories(teams[1]),
+        ...yahooChampionshipMatchup(matchup),
       }
     })
     .filter(Boolean) as YahooImportScheduleWeek['matchups']
 
   if (matchups.length === 0) return []
-  return [{ week, season, matchups }]
+  const days = matchupWrappers.map((wrapper) => yahooMatchupDates(mergeYahooEntityFragments(wrapper, 'matchup')))
+  const first = days[0]
+  return [{ week, season, matchups, ...(days.every((day) => day?.startDay === first?.startDay && day?.endDay === first?.endDay) ? first : {}) }]
+}
+
+function yahooMatchupDates(matchup: Record<string, unknown>) {
+  const startDay = matchup.week_start
+  const endDay = matchup.week_end
+  return typeof startDay === 'string' && typeof endDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(startDay) &&
+    /^\d{4}-\d{2}-\d{2}$/.test(endDay) && startDay <= endDay ? { startDay, endDay } : null
 }
 
 function parseYahooTeamMatchups(matchupsData: any, season: number): YahooImportScheduleWeek[] {
   const teamNode = matchupsData?.fantasy_content?.team
   const matchupWrappers = getYahooCollectionItems(getYahooProperty(teamNode, 'matchups'))
   const weeks = new Map<number, YahooImportScheduleWeek['matchups']>()
+  const dates = new Map<number, ReturnType<typeof yahooMatchupDates>>()
 
   for (const wrapper of matchupWrappers) {
-    const matchup = mergeYahooEntityFragments(wrapper, 'matchup')
+    const matchup = mergeYahooScoringEntity(wrapper, 'matchup')
     const week = parseNumber(matchup.week, null)
     if (week == null) continue
+    const days = yahooMatchupDates(matchup)
+    const previous = dates.get(week)
+    dates.set(week, dates.has(week) && (previous?.startDay !== days?.startDay || previous?.endDay !== days?.endDay) ? null : days)
 
     const teams = getYahooCollectionItems(getYahooProperty(matchup, 'teams'))
-      .map((teamWrapper) => mergeYahooEntityFragments(teamWrapper, 'team'))
+      .map((teamWrapper) => mergeYahooScoringEntity(teamWrapper, 'team'))
       .filter((team) => team.team_key)
 
     if (teams.length !== 2) continue
@@ -987,6 +1049,7 @@ function parseYahooTeamMatchups(matchupsData: any, season: number): YahooImportS
       points2: points2 ?? undefined,
       categories1: parseYahooMatchupCategories(teams[0]),
       categories2: parseYahooMatchupCategories(teams[1]),
+      ...yahooChampionshipMatchup(matchup),
     })
   }
 
@@ -996,6 +1059,7 @@ function parseYahooTeamMatchups(matchupsData: any, season: number): YahooImportS
       week,
       season,
       matchups,
+      ...dates.get(week),
     }))
 }
 
@@ -1188,6 +1252,7 @@ export async function fetchYahooLeagueForImport(
     currentWeek: parseNumber(leagueNode?.current_week, null),
     startWeek: parseNumber(leagueNode?.start_week, null),
     endWeek: parseNumber(leagueNode?.end_week, null),
+    weeklyDeadline: typeof leagueNode?.weekly_deadline === 'string' ? leagueNode.weekly_deadline : null,
     isFinished: parseBoolean(leagueNode?.is_finished),
     url: typeof leagueNode?.url === 'string' ? leagueNode.url : null,
   }
@@ -1218,8 +1283,8 @@ export async function fetchYahooLeagueForImport(
 
   const expectedScheduleWeeks = buildYahooWeekRange(
     league.startWeek,
-    league.isFinished
-      ? league.endWeek
+    league.isFinished || ['roto', 'head', 'headone', 'headpoint'].includes(settings?.scoringType ?? '')
+      ? league.endWeek ?? league.currentWeek
       : (league.currentWeek ?? league.endWeek)
   )
 
@@ -1251,19 +1316,57 @@ export async function fetchYahooLeagueForImport(
    */
   const failedRosterTeamKeys = teamKeys.filter((teamKey) => !rostersByTeamKey.has(teamKey))
 
+  const seasonStats = new Map<string, Record<string, number>>()
+  if (settings?.scoringType === 'roto') {
+    const results = await Promise.allSettled(teamKeys.map(async (teamKey) => {
+      const data = await yahooApiFetchJson(`${YAHOO_API_BASE}/team/${teamKey}/stats?format=json`, context)
+      const totals = parseYahooSeasonCategoryTotals(data, teamKey)
+      if (totals) seasonStats.set(teamKey, totals)
+    }))
+    if (results.some((result) => result.status === 'rejected')) seasonStats.clear()
+  }
+  const seasonUsage = new Map<string, Record<string, { played: number; max: number }>>()
+  if (settings?.scoringType === 'roto' && league.season != null && !league.isFinished &&
+    [settings.raw.max_games_played, settings.raw.max_innings_pitched].some((limit) => Number(limit) > 0)) {
+    const { fetchPublicYahooRotoUsage } = await import('./yahooRotoUsage')
+    const season = league.season
+    for (let start = 0; start < teamKeys.length; start += 6) {
+      await Promise.all(teamKeys.slice(start, start + 6).map(async (key) => {
+        const teamId = key.split('.t.')[1]
+        if (!teamId) return
+        const usage = await fetchPublicYahooRotoUsage({ ...league, leagueUrl: league.url, teamId, season })
+        if (usage) seasonUsage.set(key, usage)
+      }))
+    }
+  }
   const teams: YahooImportTeam[] = teamKeys.map((teamKey) => {
     const roster = rostersByTeamKey.get(teamKey)
-    return createImportTeam(
+    return { ...createImportTeam(
       teamKey,
       standingsByTeamKey.get(teamKey),
       metadataByTeamKey.get(teamKey),
       roster ?? { playerIds: [], starterIds: [], reserveIds: [], playerMap: {} },
       roster ? 'fetched' : 'failed'
-    )
+    ), seasonCategoryTotals: seasonStats.get(teamKey), seasonCategoryUsage: seasonUsage.get(teamKey) }
   })
 
   const scheduleByWeek = new Map<number, YahooImportScheduleWeek['matchups']>()
-  if (expectedScheduleWeeks.length > 0) {
+  const scheduleDates = new Map<number, { startDay?: string; endDay?: string }>()
+  if (['roto', 'head', 'headone', 'headpoint'].includes(settings?.scoringType ?? '') && league.startWeek != null && league.endWeek != null) {
+    const gameKey = league.leagueKey.split('.l.')[0]
+    if (/^\d+$/.test(gameKey)) {
+      const game = await yahooApiFetchJson(`${YAHOO_API_BASE}/game/${gameKey}/game_weeks?format=json`, context).catch(() => null)
+      const gameNode = game?.fantasy_content?.game
+      const gameWeeks = getYahooProperty(gameNode, 'game_weeks')
+      for (const wrapper of Array.isArray(gameWeeks) ? gameWeeks : getYahooCollectionItems(gameWeeks)) {
+        const row = mergeYahooEntityFragments(wrapper, 'game_week')
+        const week = parseNumber(row.week, null)
+        const dates = yahooMatchupDates({ week_start: row.start, week_end: row.end })
+        if (week != null && week >= league.startWeek && week <= league.endWeek && dates) scheduleDates.set(week, dates)
+      }
+    }
+  }
+  if (expectedScheduleWeeks.length > 0 && settings?.scoringType !== 'roto') {
     const weekParam = expectedScheduleWeeks.join(',')
     const matchupResults = await Promise.allSettled(
       teamKeys.map(async (teamKey) => {
@@ -1278,6 +1381,7 @@ export async function fetchYahooLeagueForImport(
     for (const result of matchupResults) {
       if (result.status !== 'fulfilled') continue
       for (const week of result.value) {
+        if (week.startDay && week.endDay) scheduleDates.set(week.week, { startDay: week.startDay, endDay: week.endDay })
         if (!scheduleByWeek.has(week.week)) {
           scheduleByWeek.set(week.week, [])
         }
@@ -1299,15 +1403,20 @@ export async function fetchYahooLeagueForImport(
   if (scheduleByWeek.size === 0 && scoreboardResult.status === 'fulfilled') {
     for (const week of parseYahooScoreboard(scoreboardResult.value, league.season ?? new Date().getFullYear())) {
       scheduleByWeek.set(week.week, week.matchups)
+      if (week.startDay && week.endDay) scheduleDates.set(week.week, { startDay: week.startDay, endDay: week.endDay })
     }
   }
 
+  if (settings?.scoringType === 'roto') for (const week of scheduleDates.keys()) {
+    if (!scheduleByWeek.has(week)) scheduleByWeek.set(week, [])
+  }
   const schedule = Array.from(scheduleByWeek.entries())
     .sort((a, b) => a[0] - b[0])
     .map(([week, matchups]) => ({
       week,
       season: league.season ?? new Date().getFullYear(),
       matchups,
+      ...scheduleDates.get(week),
     }))
 
   const pointsAgainstByTeam = new Map<string, number>()
@@ -1400,7 +1509,8 @@ export async function fetchYahooWeeklyMatchupsForSync(
   const endWeek = parseNumber(leagueNode?.end_week, null)
   const currentWeek = parseNumber(leagueNode?.current_week, null)
   const isFinished = parseBoolean(leagueNode?.is_finished)
-  const weeks = buildYahooWeekRange(startWeek, isFinished ? endWeek : (currentWeek ?? endWeek))
+  const fullSchedule = ['head', 'headone', 'headpoint'].includes(String(leagueNode.scoring_type ?? ''))
+  const weeks = buildYahooWeekRange(startWeek, isFinished || fullSchedule ? endWeek ?? currentWeek : currentWeek ?? endWeek)
   if (weeks.length === 0) return { season, schedule: [] }
 
   const teamsData = await yahooApiFetchJson(`${YAHOO_API_BASE}/league/${leagueKey}/teams?format=json`, context)

@@ -325,6 +325,7 @@ export function buildYahooSnapshotPayload(snapshot: YahooLeagueSnapshot, now: Da
     scoringType: settings.scoringType ?? null,
     usesPlayoff,
     playoffStartWeek: settings.playoffStartWeek ?? null,
+    playoffTeamCount: settings.playoffTeams ?? null,
     usesPlayoffReseeding: null,
     usesLockEliminatedTeams: null,
     usesFaab: settings.usesFaab ?? null,

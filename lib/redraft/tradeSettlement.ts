@@ -44,7 +44,7 @@ export type TradeSettlementResult = {
   picksRecorded: number
 }
 
-function readFaabAmount(metadata: unknown): number {
+export function readFaabAmount(metadata: unknown): number {
   if (!metadata || typeof metadata !== 'object') return 0
   const raw = (metadata as Record<string, unknown>)
   const amount = Number(raw.amount ?? raw.faab ?? raw.faabAmount ?? 0)

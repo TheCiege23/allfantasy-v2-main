@@ -1,4 +1,6 @@
 import { buildProviderSourceRef } from '@/lib/league-import/sourceRef'
+import { parseEspnDailySource } from '@/lib/league-import/espn/EspnDailySource'
+import { parseEspnDailyWebConfig, readEspnDailyCalendar } from '@/lib/league-import/espn/espnDailyWebConfig'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import fixture from '../contracts/espn/fixtures/fantasy-league.MLB.2026.json'
 vi.mock('@/lib/league-sync-core', () => ({ getDecryptedAuth: vi.fn() }))
@@ -23,6 +25,8 @@ describe('ESPN MLB captured contract', () => {
     expect(p.teams).toHaveLength(12)
     expect(p.teams.reduce((s,t) => s+t.rosterPlayerIds.length,0)).toBe(395)
     expect(p.draftPicks).toHaveLength(360)
+    expect(p.teams[0]?.seasonCategoryTotals).toMatchObject({ 0: 7195, 1: 1828, 34: 4244, 45: 668 })
+    expect(p.schedule[0]?.matchups.some((game) => game.categories1?.['0'] != null && game.categories1['34'] != null)).toBe(true)
     for (const [i,t] of p.teams.entries()) {
       const entries = fixture.teams[i].roster.entries
       expect(t.starterPlayerIds).toEqual(entries.filter(e => ![16,17,19].includes(e.lineupSlotId)).map(e=>String(e.playerPoolEntry.player.id)))
@@ -30,7 +34,12 @@ describe('ESPN MLB captured contract', () => {
       expect(Object.values(t.playerMap).some(p => ['QB','RB','WR','TE','D/ST'].includes(p.position))).toBe(false)
     }
     expect(p.settings?.lineupSlotCounts.find(s=>s.slotId===0)?.slot).toBe('C')
-    expect(p.settings?.raw).toEqual(fixture.settings)
+    expect(p.settings?.raw).toMatchObject({ ...fixture.settings,
+      categoryPitchingQualification: { outs: 120, categories: expect.arrayContaining(['41', '47', '49', '54', '82']) }, categoryPlayoff: {
+      season: 2026, firstWeek: 23, currentWeek: 25, fieldSize: 6,
+      seeds: expect.arrayContaining([expect.objectContaining({ seed: 1 })]),
+      games: expect.arrayContaining([expect.objectContaining({ week: 23 }), expect.objectContaining({ week: 25 })]),
+    } })
     expect(p.transactionsFetched).toBe(false)
   })
   it('does not turn MLB wins stat 53 into NFL PPR', async () => {
@@ -64,6 +73,24 @@ describe('ESPN MLB captured contract', () => {
   })
 })
 
+
+it.each([
+  ['NBA', 'basketball', 'FBA'], ['NHL', 'hockey', 'FHL'],
+])('uses ESPN’s end-year namespace and actual scoring dates for %s', (sport, path, abbreviation) => {
+  const source = parseEspnDailySource(`https://fantasy.espn.com/${path}/league?leagueId=13262&seasonId=2027`)
+  expect(source).toMatchObject({ sport, season: 2026, hostSeason: 2027, leagueId: '13262' })
+  expect(buildProviderSourceRef({ provider: 'espn', externalLeagueId: `${sport}:13262`, sport, season: 2026 }))
+    .toBe(`${sport}:2026:13262`)
+  const constants = { scoringPeriods: [1, 2, 3, 4, 5, 6].map((id) => ({ id, endDate: Date.UTC(2026, 11, id + 1, 8), postSeason: false })),
+    segments: [{ id: 0, periodTypes: [{ weekly: true, periods: [{ id: 4, scoringPeriodStart: 1, scoringPeriodEnd: 2 },
+      { id: 5, scoringPeriodStart: 3, scoringPeriodEnd: 4 }, { id: 6, scoringPeriodStart: 5, scoringPeriodEnd: 6 }] }] }] }
+  const config = { props: { pageProps: { page: { config: { abbreviation, currentSeason: 2027, constants } } } } }
+  const observed = parseEspnDailyWebConfig(`<script>__NEXT_DATA__ = ${JSON.stringify(config)}\n</script>`, source)
+  const raw = { segmentId: 0, status: { firstScoringPeriod: 3, finalScoringPeriod: 6 },
+    settings: { scoringSettings: { scoringType: 'H2H_POINTS' }, scheduleSettings: { matchupPeriods: { 4: [4], 5: [5, 6] } } } }
+  expect(readEspnDailyCalendar(observed, raw)).toEqual([{ week: 5, startDay: '2026-12-03', endDay: '2026-12-06',
+    firstScoringPeriod: 3, finalScoringPeriod: 6 }])
+})
 
 it.each(['13262','MLB:13262'])('restores saved sport/year before refreshing ESPN baseball %s', externalLeagueId => {
   const source=buildProviderSourceRef({provider:'espn',externalLeagueId,sport:'MLB',season:2024})

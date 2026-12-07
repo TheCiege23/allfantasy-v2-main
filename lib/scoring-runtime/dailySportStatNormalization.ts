@@ -80,6 +80,7 @@ const NBA_STAT_ALIASES: Readonly<Record<string, readonly string[]>> = {
   // ⚠ `three_pointS_made`, not `three_pointERS_made`. The guessed spelling was
   // one letter out, which scores every made three as nothing.
   threes: ['three_points_made', 'threes', 'tpm', 'fg3m', '3pm'],
+  three_point_attempted: ['three_points_attempted', 'three_point_attempted', 'fg3a', '3pa'],
   fgm: ['field_goals_made', 'fgm', 'FGM'], //                    measured: field_goals_made
   ftm: ['free_throws_made', 'ftm', 'FTM'],
   fga: ['field_goals_attempted', 'fga', 'FGA'],

@@ -62,7 +62,7 @@ export function espnSiteApiUrl(pathSegment: string, query?: Record<string, strin
  */
 const ESPN_FANTASY_API_BASE = 'https://lm-api-reads.fantasy.espn.com/apis/v3/games'
 
-export type EspnFantasyGame = 'ffl' | 'flb'
+export type EspnFantasyGame = 'ffl' | 'flb' | 'fba' | 'fhl'
 
 /**
  * `…/games/{game}/seasons/{season}/segments/0/leagues/{leagueId}[/{subPath}]?view=a&view=b`.

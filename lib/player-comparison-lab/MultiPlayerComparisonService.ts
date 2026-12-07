@@ -23,6 +23,7 @@ export interface ComparePlayersMultiOptions {
   sport?: string | null;
   scoringFormat?: ScoringFormat;
   leagueScoringSettings?: LeagueScoringSettings | null;
+  playerHints?: { position: string | null; team: string | null }[];
 }
 
 export async function comparePlayersMulti(
@@ -36,8 +37,9 @@ export async function comparePlayersMulti(
   const scoringFormat = options?.scoringFormat ?? 'ppr';
 
   const resolved = await Promise.all(
-    trimmed.map((name) =>
+    trimmed.map((name, index) =>
       resolvePlayerStats(name, {
+        ...options?.playerHints?.[index],
         sport,
         scoringFormat,
         leagueScoringSettings: options?.leagueScoringSettings ?? null,

@@ -10,6 +10,7 @@
  */
 
 import 'server-only'
+import { fetchFantraxCategoryRulesSummary } from './fantraxCategoryRulesSummary'
 import { getCachedFantraxPlayerIds } from './fantraxPlayerDirectoryCache'
 import { preserveSnapshotNames } from './preserveSnapshotNames'
 import { withFantraxDisplayNames } from './fantraxPlayerName'
@@ -28,7 +29,7 @@ import { prisma } from '@/lib/prisma'
 import { linkNflFantraxIdentities } from '@/lib/player-identity/linkNflFantraxIdentities'
 import { resolveFantraxIdentities } from '@/lib/player-identity/resolveRosterPlayerIdentities'
 import { fantraxScoringRules, isFantraxSoccerScoring, type FantraxScoringRule } from './fantraxScoring'
-import { fantraxImportSeason, isFantraxSplitSeasonSport, usesFantraxPeriodCalendar } from './fantraxProSports'
+import { fantraxDailyEligibility, fantraxImportSeason, isFantraxSplitSeasonSport, usesFantraxPeriodCalendar } from './fantraxProSports'
 import {
   fetchFantraxScheduleWithScores,
   getFantraxLeagueInfo,
@@ -65,6 +66,7 @@ export type FantraxImportOutcome =
         firstPlayoffPeriod?: number
         scoringPeriods?: FantraxLeagueInfo['scoringPeriods']
         playoffs?: FantraxLeagueInfo['playoffs']
+        categoryRulesSummary?: Awaited<ReturnType<typeof fetchFantraxCategoryRulesSummary>>
         /** Fantrax team id → division name, when the league has two or more divisions. */
         teamDivisions?: Record<string, string>
       }
@@ -461,7 +463,10 @@ export async function importFantraxLeague(args: {
       )
     : null
   const observedPeriod = schedule.position?.period ?? null
-  const retainPeriodCalendar = usesFantraxPeriodCalendar(best.sport)
+  const scoringType = String(info.data.scoringSystem?.type ?? '')
+  const dailyTradeLeague = ['mlb', 'nba', 'nhl'].includes(best.sport) && /ROTI|CATEGOR|^(H2H|HEAD_TO_HEAD)_POINTS/i.test(scoringType)
+  const retainPeriodCalendar = usesFantraxPeriodCalendar(best.sport) || dailyTradeLeague
+  const categoryRules = dailyTradeLeague ? await fetchFantraxCategoryRulesSummary(args.leagueId, info.data) : null
   const derived = prior
     ? deriveFantraxMovesBetweenSnapshots({
         previousRoster: prior.roster,
@@ -510,7 +515,11 @@ export async function importFantraxLeague(args: {
      * how the old snapshots keep working.
      */
     roster: resolved.flatMap((r) =>
-      r.players.map((pl) => ({ ...pl, teamName: r.teamName })),
+      r.players.map((pl) => {
+        const playerInfo = recordOf(info.data.playerInfo?.[pl.fantraxId])
+        const eligiblePositions = fantraxDailyEligibility(best.sport.toUpperCase(), playerInfo.eligiblePos)
+        return { ...pl, teamName: r.teamName, ...(eligiblePositions.length ? { eligiblePositions } : {}) }
+      }),
     ) as unknown as object,
     standings: summarise(resolved, standings.ok ? standings.data : null) as unknown as object,
     /*
@@ -595,7 +604,8 @@ export async function importFantraxLeague(args: {
       scoringSystem: info.data.scoringSystem ?? null,
       rosterInfo: info.data.rosterInfo,
       ...fantraxTeamDivisions(info.data),
-      ...(retainPeriodCalendar ? fantraxPeriodCalendar(info.data) : {}),
+      ...(retainPeriodCalendar ? fantraxPeriodCalendar(info.data, categoryRules?.lineupMode) : {}),
+      ...(categoryRules ? { categoryRulesSummary: categoryRules } : {}),
     },
     seasonState: schedule.position?.state ?? (retainPeriodCalendar ? fantraxSeasonDateState(info.data) : null),
     currentPeriod: schedule.position?.period ?? null,
@@ -626,15 +636,30 @@ function fantraxSeasonDateState(info: FantraxLeagueInfo, now = new Date()) {
   return Number.isFinite(start) || Number.isFinite(end) ? 'in_progress' : null
 }
 
-function fantraxPeriodCalendar(info: FantraxLeagueInfo) {
+function fantraxPeriodCalendar(info: FantraxLeagueInfo, lineupMode?: 'daily' | 'weekly' | null) {
+  let calendar = info.scoringPeriods ?? []
+  // Season-long roto can publish only lineup periods. Preserve weekly locks and group contiguous daily periods for projections.
+  if (!calendar.length && info.scoringSystem?.type === 'ROTISSERIE' && lineupMode && info.rosterPeriods?.length) {
+    const raw = [...info.rosterPeriods].sort((a, b) => a.number - b.number)
+    const contiguous = raw.every((row, index) => {
+      const start = Date.parse(row.startDate ?? '')
+      const end = Date.parse(row.endDate ?? '')
+      const priorEnd = Date.parse(raw[index - 1]?.endDate ?? '')
+      return Number.isFinite(start) && end >= start && row.number === index + 1 &&
+        (index === 0 || (start > priorEnd && start - priorEnd <= 1000))
+    })
+    if (contiguous && lineupMode === 'weekly' && raw.length <= 100) calendar = raw
+    if (contiguous && lineupMode === 'daily') calendar = raw.flatMap((row, index) => index % 7 === 0
+      ? [{ number: index / 7 + 1, startDate: row.startDate, endDate: raw[Math.min(index + 6, raw.length - 1)]?.endDate }] : [])
+  }
   const periods = [
-    ...(info.scoringPeriods ?? []).map((period) => period.number),
+    ...calendar.map((period) => period.number),
     ...(info.matchups ?? []).map((period) => period.period),
   ].filter((period) => Number.isSafeInteger(period) && period > 0)
   const firstPlayoffPeriod = info.playoffs?.used === true ? info.playoffs.firstPlayoffPeriod : null
   return {
     ...(periods.length > 0 ? { lastPeriod: Math.max(...periods) } : {}),
-    scoringPeriods: info.scoringPeriods ?? [],
+    scoringPeriods: calendar,
     playoffs: info.playoffs ?? null,
     ...(typeof firstPlayoffPeriod === 'number' && Number.isSafeInteger(firstPlayoffPeriod) && firstPlayoffPeriod > 0
       ? { firstPlayoffPeriod }

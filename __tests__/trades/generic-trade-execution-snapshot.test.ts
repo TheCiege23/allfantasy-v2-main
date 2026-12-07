@@ -18,6 +18,12 @@ vi.mock('@/lib/events', () => ({
 }))
 
 const tx = {
+  league: { findUnique: vi.fn(async () => ({
+    id: 'l-1', sport: 'NBA', season: 2026, leagueType: 'dynasty', leagueVariant: null,
+    leagueSize: 12, platform: 'fantrax', platformLeagueId: 'ft-1', settings: {}, starters: ['PG'],
+    playoffTeams: 4, playoffStartWeek: 14,
+  })) },
+  leagueTeam: { findMany: vi.fn(async () => []) },
   roster: { findUnique: rosterFindUniqueMock },
   tradeExecutionSnapshot: { create: snapshotCreateMock },
 } as never
@@ -52,6 +58,7 @@ describe('generic trade execution snapshot', () => {
     await writeGenericTradeExecutionSnapshot(tx, INPUT)
 
     const data = snapshotCreateMock.mock.calls[0][0].data
+    expect(data.assetSummary.decisionContext.league).toMatchObject({ sport: 'NBA', playoffTeams: null, playoffStartWeek: null })
     // 🛑 BOTH COLUMNS ARE UNIQUE, NULLABLE FKs TO DIFFERENT TABLES. Filling the native one here
     // would point a reversal at a redraft proposal that does not exist, and the FK would not
     // object because it is nullable — a silent mis-link, not an error.

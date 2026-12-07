@@ -52,6 +52,8 @@ import { tradePartnerSelectMessages } from '@/lib/core-app/messages/tradeCenterP
 import { COMMS_OPEN_EVENT } from '@/components/core-app/comms/commsEvents'
 import type { TradeGradeView } from '@/lib/decision-os/trade/tradeGrade'
 import { TradeFinderPanel } from '@/components/core-app/screens/TradeFinderPanel'
+import { InjuryTradeOptions } from '@/components/trades/InjuryTradeOptions'
+import type { TradeOption } from '@/components/trades/TradeOptionsPanel'
 import { TradeLeagueStrip, type StripLeague } from '@/components/core-app/screens/TradeLeagueStrip'
 import { TradeAssetSheet, usePhoneViewport } from '@/components/core-app/screens/TradeAssetSheet'
 import {
@@ -81,6 +83,8 @@ import { TradeEvaluationReceipt } from './TradeEvaluationReceipt'
 import { TopicTip } from '@/components/core-app/TopicTip'
 import { TradePartnerEvidence } from './TradePartnerEvidence'
 import { TradeValueChart, LineupImpactChart } from './TradeImpactCharts'
+import { TradeAdvicePanel } from '@/components/trades/TradeAdvicePanel'
+import type { TradeAdvice } from '@/lib/decision-os/trade/tradeAdvice'
 import { TradeReaction, TradeReactionSettings } from './TradeReactions'
 import { usePlayerCard } from '../player-card/PlayerCardProvider'
 import { matchOfferToRosters, screenshotDraftNote, screenshotLoadedLine } from '@/lib/trade-screenshot/matchOffer'
@@ -246,6 +250,7 @@ function playerEngineLine(asset: Extract<PickedAsset, { kind: 'player' }>, lines
 type AnalyzeResult = {
   visualImpact?: import('@/lib/decision-os/trade/loadVisualImpact').VisualImpactResult | null
   lastUpdated?: string
+  tradeAdvice?: TradeAdvice
   evaluationReceipt?: ({ status: 'saved' } & import('@/lib/decision-os/trade/evaluationReceipt').SavedTradeEvaluation) | { status: 'unavailable' } | null
   salaryCap?: import('@/lib/trade-value-console/proposalCap').ProposalCapResult
   counterOffers?: import('@/lib/trade-value-console/counterOffers').EvaluatedCounterOffer[]
@@ -1397,6 +1402,22 @@ export function TradeCenter(props: {
    * transaction — showing it beneath a blocking banner would still invite
    * someone to read it.
    */
+  const loadTradeOption = useCallback((option: TradeOption) => {
+    const target = rosterData?.rosters.find((roster) => roster.rosterId === option.teamId) ?? null
+    const mine = rosterData?.rosters.find((roster) => roster.rosterId === rosterData.viewerTeamRosterId) ?? null
+    const pickId = option.pick ? target?.picks.find((pick) => pick.pickId === option.get.id || pick.pickId.endsWith(':' + option.get.id))?.pickId : null
+    const suggestion: NonNullable<PartnerRecommendation['suggestion']> = {
+      give: [{ ...option.give, kind: 'player', value: option.giveValue }],
+      get: [{ ...option.get, id: pickId ?? option.get.id, kind: option.pick ? 'pick' : 'player', value: option.getValue }],
+      percentApart: Math.abs(option.leagueValuePct),
+    }
+    if (suggestionToPickedAssets(suggestion, mine, target).dropped.length) {
+      setDraftNote('One of the suggested assets is no longer in the builder’s roster list. Refresh the league and search again.')
+      return
+    }
+    startSuggestedDeal({ rosterId: option.teamId, ownerName: option.team, suggestion })
+  }, [rosterData, startSuggestedDeal])
+
   const blocked = isBlockingFormatNote((result?.formatNotes ?? [])[0])
 
   const noSignal = useMemo(() => {
@@ -1449,6 +1470,7 @@ export function TradeCenter(props: {
            */
           strategy: 'neutral',
           teamContext: 'my_team',
+          advicePerspective: 'give',
           /*
            * ⚠ THIS IS `LeagueTeam.externalId`, NOT A ROSTER ID AND NOT A USER
            * ID. The analyzer resolves the counterparty through LeagueTeam, and
@@ -1500,6 +1522,7 @@ export function TradeCenter(props: {
    * scale. No grade on the response means no badge: the analyze route always sends one now.
    */
   const serverGrade = result?.grade ?? null
+  const rotoAdvice = Boolean(result?.tradeAdvice?.you?.roto || result?.tradeAdvice?.rotoGap)
   const yourGrade = serverGrade?.graded ? serverGrade.letter : null
   const theirGrade = serverGrade?.graded ? serverGrade.partnerLetter : null
 
@@ -2602,9 +2625,9 @@ export function TradeCenter(props: {
       {result && !blocked ? (
         <section ref={verdictRef} className="af-tc-verdict">
           <div className="af-tc-verdict-head">
-            <span className="af-label af-tc-verdict-eyebrow">{copy('The verdict')}</span>
+            <span className="af-label af-tc-verdict-eyebrow">{copy(rotoAdvice ? 'Rotisserie trade outlook' : 'The verdict')}</span>
             <span className="af-tc-row-sub">
-              {copy('value today — not roster fit or future points')}
+              {copy(rotoAdvice ? 'Projected category standings and player values' : 'value today — not roster fit or future points')}
             </span>
             <TopicTip topic="tradeGrade" />
           </div>
@@ -2616,12 +2639,12 @@ export function TradeCenter(props: {
           */}
           {result.valueBasis ? (
             <p className="af-tc-basis">
-              <b>{copy(result.valueBasis.graded === 'league' ? 'Graded on league value' : 'Graded on market value')}</b>
+              <b>{copy(rotoAdvice ? 'Player value reference' : result.valueBasis.graded === 'league' ? 'Graded on league value' : 'Graded on market value')}</b>
               <span>{copy(result.valueBasis.label)}</span>
             </p>
           ) : null}
           <details className="af-tc-grade-method">
-            <summary>{copy('How this was graded')}</summary>
+            <summary>{copy(rotoAdvice ? 'How player values were calculated' : 'How this was graded')}</summary>
             <p>{copy(result.grade?.basis ?? result.valueBasis?.label ?? 'Current available market values.')}</p>
             <p>{copy(serverGrade?.graded && serverGrade.letterBasis === 'your_team'
               ? 'Your grade compares value, adjusted for your roster. It doesn’t predict whether they’ll accept or how players will score.'
@@ -2637,6 +2660,7 @@ export function TradeCenter(props: {
             Which league type that chart is for, and whether anyone confirmed it. The league-type
             control sits in this page's header (CoreLeagueContextBar, `#league-type`).
           */}
+          {result.tradeAdvice ? <TradeAdvicePanel advice={result.tradeAdvice} onDraft={rosterData ? loadTradeOption : undefined} /> : null}
           {serverGrade ? <TradeDecisionSummary grade={serverGrade} evaluatedAt={analyzedAt} gaps={result.dataGaps} visual={result.visualImpact} /> : null}
           {serverGrade?.graded && !depthLocked ? <TradeEvidencePanel grade={serverGrade} evaluatedAt={analyzedAt} gaps={result.dataGaps} /> : null}
           {serverGrade && !depthLocked ? <TradeValueChart grade={serverGrade} /> : null}
@@ -3221,6 +3245,7 @@ export function TradeCenter(props: {
               screenshotError={screenshotRead.error}
               screenshotDone={screenshotRead.done ?? null}
               onCounter={startCounter}
+              onDraftAlternative={rosterData ? loadTradeOption : undefined}
               reloadToken={inboxReloadToken}
               importedHistory={completedHistory.list}
               onNeedsYouCount={setNeedsYou}
@@ -3253,6 +3278,7 @@ export function TradeCenter(props: {
         {props.embedded ? null : (
           /* `#trade-finder`: where the Tools hub and the retired /trade-finder page land (2026-11-12). */
           <div className="af-tc-mstep-wrap" id="trade-finder">
+            {props.league?.id && <InjuryTradeOptions key={props.league.id} leagueId={props.league.id} onDraft={rosterData ? loadTradeOption : undefined} />}
             <CoreDepthGate access={depthAccess} what={lockSubjectText('The trade finder', language)} lang={language} showFreeUntil={false}>
               <TradeFinderPanel leagueId={props.league?.id ?? null} />
             </CoreDepthGate>

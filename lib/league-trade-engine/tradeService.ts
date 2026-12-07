@@ -9,6 +9,7 @@ import { acceptedCoOwnerRosterId, isAcceptedCoOwnerForRoster } from '@/lib/team-
 
 import { checkOfferPickTerms } from '@/lib/league-trade-engine/pickTermsService'
 import type { Prisma } from '@prisma/client'
+import { quoteSettlementAssets } from '@/lib/decision-os/trade/settlementTradeContext'
 import { prisma } from '@/lib/prisma'
 import { assertLifecycleActionAllowed } from '@/server/services/leagueLifecycleService'
 import { isElevatedCommissioner } from '@/server/services/permissionService'
@@ -1381,6 +1382,9 @@ export async function finalizeAfLeagueTradeProcessing(input: {
   // An unlinked team (a league drafted before draft finalization linked every team) would skip the
   // season-roster move inside the transaction below — the traded player kept scoring for his old team.
   await ensureSeasonRosterLinksBeforeMove(trade.leagueId)
+  const decisionQuote = participantRosterIds.length === 2
+    ? await quoteSettlementAssets(trade.leagueId, trade.proposerRosterId, trade.receiverRosterId,
+        assets.map((asset) => ({ ...asset, itemReference: asset.itemReference ?? null }))) : null
 
   await prisma.$transaction(async (tx) => {
     // 🛑 CLAIM FIRST, AND CONDITIONALLY. This was a bare `update({ where: { id } })` sitting
@@ -1444,6 +1448,7 @@ export async function finalizeAfLeagueTradeProcessing(input: {
       assetSummary: { items: assets.length, assets, ...(Object.keys(droppedInTrade).length ? { drops: droppedInTrade } : {}) },
       beforeState,
       salaryEvidence,
+      decisionQuote,
       afterState: await captureGenericRosterState(tx, participantRosterIds),
       executedAt: new Date(),
     })

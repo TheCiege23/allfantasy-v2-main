@@ -49,6 +49,22 @@ const deps = (over: Partial<LoadTradeDeps> = {}): Partial<LoadTradeDeps> => ({
 
 const AF = { leagueId: 'L1', ref: { kind: 'af' as const, tradeId: 'T1' }, userId: 'u1' }
 
+describe('loadTrade — Yahoo pending review', () => {
+  it('loads the signed-in viewer’s cached pending offer and gates assets on team ownership', async () => {
+    const own = '461.l.88.t.1', other = '461.l.88.t.2'
+    const ref = { leagueId: 'L1', userId: 'u1', ref: { kind: 'provider' as const, provider: 'yahoo' as const, providerTradeId: 'offer' } }
+    const loadYahooOffer = vi.fn(async () => ({ transactionId: 'offer', viewerRosterExternalId: own, counterpartyRosterExternalId: other,
+      proposedAt: NOW.toISOString(), assetsGiven: [{ playerId: '461.p.1' }], assetsReceived: [{ playerId: '461.p.2' }] }))
+    const resolvePlayers = vi.fn(named({ '461.p.1': 'First Player', '461.p.2': 'Second Player' }))
+    const d = deps({ loadYahooOffer, resolvePlayers, loadLeague: async () => ({ ...LEAGUE, sport: 'NBA', platform: 'yahoo', platformLeagueId: '461.l.88' }) })
+    expect(await loadTrade(ref, d)).toMatchObject({ ok: false, refusal: { code: 'not_party' } })
+    expect(resolvePlayers).not.toHaveBeenCalled()
+    expect(await loadTrade(ref, { ...d, viewerIdentity: async () => ({ rosterId: 'r1', redraftRosterId: null, externalTeamIds: ['1'] }) }))
+      .toMatchObject({ ok: true, viewer: { side: 'A' }, trade: { status: 'proposed', sideA: { teamId: own, rosterId: 'r1' }, sideB: { teamId: other } } })
+    expect(loadYahooOffer).toHaveBeenCalledWith('L1', 'u1', 'offer', NOW)
+  })
+})
+
 describe('loadTrade — AfLeagueTrade', () => {
   it('normalizes a native trade: sides, resolved player, pick, status, native freshness', async () => {
     const r = await loadTrade(AF, deps())

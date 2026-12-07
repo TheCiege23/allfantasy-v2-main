@@ -25,6 +25,9 @@
  */
 import type { NormalizedGameStats } from './dailySportStatNormalization'
 
+/** MLB official scorers can revise judgment calls for 24 hours after a game ends or is suspended. */
+export const MLB_OFFICIAL_SCORER_CORRECTION_HOURS = 24
+
 const BATTING: Readonly<Record<string, string>> = {
   AB: 'ab',
   H: 'h',

@@ -34,6 +34,7 @@ export type ContentionState = {
    */
   gamesBackOfLine: number | null
   posture: Posture
+  eliminated: boolean
   /** One sentence, in a manager's language. Always present. */
   basis: string
 }
@@ -55,6 +56,10 @@ export function assessContention(args: {
   seasonWeeks: number | null
   /** The week about to be played. */
   currentWeek: number | null
+  /** Maximum remaining wins from a verified schedule, including extra matchups. */
+  remainingWins?: number
+  /** Calendar-only elimination requires a single win opportunity per week. */
+  calendarElimination?: boolean
 }): ContentionState | null {
   const { standings, teamId, playoffSpots, seasonWeeks, currentWeek } = args
   if (standings.length === 0) return null
@@ -81,6 +86,8 @@ export function assessContention(args: {
   const gamesBackOfLine = lineTeam ? winsOf(lineTeam) - winsOf(me) : null
 
   let posture: Posture = 'unknown'
+  let eliminated = false
+  const remainingWins = args.remainingWins ?? (args.calendarElimination === false ? null : weeksRemaining)
   let basis = 'we cannot tell where this team stands'
 
   if (playoffSpots == null) {
@@ -88,22 +95,24 @@ export function assessContention(args: {
   } else if (gamesBackOfLine == null) {
     basis = 'the playoff cut line could not be located in these standings'
   } else if (weeksRemaining != null && weeksRemaining <= 0) {
-    posture = rank <= playoffSpots ? 'contending' : 'selling'
+    eliminated = rank > playoffSpots
+    posture = eliminated ? 'selling' : 'contending'
     basis =
       rank <= playoffSpots
         ? `the regular season is over and they are in at ${rank} of ${teamCount}`
         : `the regular season is over and they missed at ${rank} of ${teamCount}`
   } else if (
-    weeksRemaining != null &&
-    gamesBackOfLine > weeksRemaining
+    remainingWins != null &&
+    standings.filter((team) => team.teamId !== teamId && winsOf(team) > winsOf(me) + remainingWins).length >= playoffSpots
   ) {
     /*
      * Mathematically out: they cannot reach the line even by winning out while
      * the team on it loses out. This is the one branch that is a fact rather
      * than a judgement, and it is the strongest sell signal there is.
      */
+    eliminated = true
     posture = 'selling'
-    basis = `they are ${gamesBackOfLine} back of the last playoff spot with ${weeksRemaining} to play — they cannot get there`
+    basis = `they are ${gamesBackOfLine} back of the last playoff spot and can add at most ${remainingWins} wins, so they cannot get there`
   } else if (gamesBackOfLine <= -BUBBLE_WINDOW) {
     posture = 'contending'
     basis = `${rank} of ${teamCount} and ${Math.abs(gamesBackOfLine)} clear of the cut line`
@@ -128,6 +137,7 @@ export function assessContention(args: {
     weeksRemaining,
     gamesBackOfLine,
     posture,
+    eliminated,
     basis,
   }
 }
@@ -154,10 +164,16 @@ export function postureNote(args: {
 
   const buying = futureLean < 0
 
-  if (state.posture === 'selling') {
+  if (state.eliminated) {
     return buying
       ? `They are ${state.basis}. Buying present help here spends next year on a season that is already gone.`
       : `They are ${state.basis}. Trading this season for future assets is the right shape of deal for them, whatever the raw values say.`
+  }
+
+  if (state.posture === 'selling') {
+    return `They are ${state.basis}. ${buying
+      ? 'Buying help now puts future assets at risk while they chase the last spot.'
+      : 'Acquiring future assets moves value to next season while a playoff path is still open.'}`
   }
 
   if (state.posture === 'contending') {

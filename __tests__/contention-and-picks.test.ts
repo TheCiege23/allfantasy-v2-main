@@ -41,6 +41,8 @@ describe('assessContention', () => {
       currentWeek: 11,
     })!
     expect(s.posture).toBe('selling')
+    expect(s.eliminated).toBe(false)
+    expect(postureNote({ state: s, futureLean: -1 })).toContain('chase the last spot')
   })
 
   it('the 9-1 team is contending', () => {
@@ -103,9 +105,9 @@ describe('assessContention', () => {
 describe('postureNote', () => {
   const selling = assessContention({
     standings: STANDINGS,
-    teamId: 'j',
+    teamId: 'l',
     playoffSpots: 6,
-    seasonWeeks: 14,
+    seasonWeeks: 13,
     currentWeek: 11,
   })!
   const bubble = assessContention({

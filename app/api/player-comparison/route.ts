@@ -98,6 +98,7 @@ const SCORING_FORMATS: ScoringFormat[] = ['ppr', 'half_ppr', 'non_ppr'];
 export async function POST(req: NextRequest) {
   let body: {
     players?: string[];
+    playerHints?: unknown[];
     sport?: string | null;
     scoringFormat?: string | null;
     leagueScoringSettings?: LeagueScoringSettings | null;
@@ -169,6 +170,14 @@ export async function POST(req: NextRequest) {
       sport: sport ?? undefined,
       scoringFormat,
       leagueScoringSettings,
+      playerHints: Array.isArray(body.playerHints) && body.playerHints.length === rawPlayers.length &&
+        rawPlayers.length === players.length ? body.playerHints.map((value) => {
+          const hint = value as { position?: unknown; team?: unknown } | null;
+          return {
+            position: typeof hint?.position === 'string' ? hint.position.slice(0, 50) : null,
+            team: typeof hint?.team === 'string' ? hint.team.slice(0, 100) : null,
+          };
+        }) : undefined,
     });
     if (!result) {
       return NextResponse.json(

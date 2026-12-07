@@ -71,6 +71,8 @@ export interface CategoryDefinition {
   /** Longer description for tooltips / settings UI (optional). */
   description?: string
   direction: CategoryDirection
+  /** Host multiplier for points awarded at each season rank. */
+  rotisserieWeight?: number
   computation: CategoryComputation
 }
 

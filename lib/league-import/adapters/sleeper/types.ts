@@ -23,6 +23,8 @@ export interface SleeperLeagueRaw {
     leg?: number
     type?: number
     playoff_teams?: number
+    playoff_round_type?: number
+    playoff_seed_type?: number
     num_teams?: number
     /** Number of divisions; 0 or absent when the league has none. */
     divisions?: number

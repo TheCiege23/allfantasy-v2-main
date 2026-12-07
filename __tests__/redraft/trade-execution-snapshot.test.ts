@@ -22,7 +22,15 @@ vi.mock('@/lib/events', () => ({
 }))
 
 const tx = {
-  redraftRoster: { findUnique: rosterFindUniqueMock },
+  league: { findUnique: vi.fn(async () => ({
+    id: 'l-1', sport: 'NFL', season: 2026, leagueType: 'redraft', leagueVariant: null,
+    leagueSize: 2, platform: 'manual', platformLeagueId: 'manual-l-1', settings: { scoring_settings: { rec: 1 } },
+    starters: ['QB'], playoffTeams: 2, playoffStartWeek: 15,
+  })) },
+  redraftSeason: { findFirst: vi.fn(async () => ({ id: 's-1', currentWeek: 6, playoffStartWeek: 15, medianGame: false })) },
+  redraftRoster: { findUnique: rosterFindUniqueMock, findMany: vi.fn(async () => [
+    { id: 'r-1', teamName: 'Team One', wins: 4, losses: 1, ties: 0, pointsFor: 500, isEliminated: false },
+  ]) },
   redraftRosterPlayer: { findMany: rosterPlayerFindManyMock },
   tradeExecutionSnapshot: { create: snapshotCreateMock },
 } as never
@@ -73,6 +81,12 @@ describe('redraft trade execution snapshot', () => {
     expect(data.tradeId).toBe('p-1')
     expect(data.nativeTradeId).toBe('p-1')
     expect(data.tradeSource).toBe('redraft_native')
+    expect(data.assetSummary.decisionContext).toMatchObject({
+      version: 1,
+      league: { sport: 'NFL', season: 2026, week: 6, starters: ['QB'], playoffStartWeek: 15 },
+      standings: [{ id: 'r-1', wins: 4, pointsFor: 500 }],
+      quote: null,
+    })
     expect(data.executionIdempotencyKey).toBe('redraft-trade-execution:p-1')
     // The reason `applyRedraftTradeCapTransfersInTransaction` returns ids at all: reversal
     // preflight has to know the trade has IDP cap dependencies.

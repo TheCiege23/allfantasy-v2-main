@@ -23,6 +23,8 @@
 export type ImpactPlayer = {
   playerId: string
   position: string
+  eligiblePositions?: readonly string[]
+  eligibleSlots?: readonly string[]
   /**
    * 🛑 NULL IS "NOT PRICED", NEVER ZERO. Zero is a real claim — "will score nothing" — and the
    * schema comment on `AFProjectionSnapshot.rosProjection` says so in as many words, because the
@@ -33,6 +35,12 @@ export type ImpactPlayer = {
 
 /** Slot name → positions that may fill it. Injected so a league's own slot vocabulary governs. */
 export type SlotEligibility = Record<string, readonly string[]>
+
+function playerFitsSlot(player: ImpactPlayer, slot: { slot: string; elig: readonly string[] }) {
+  if (player.eligibleSlots) return player.eligibleSlots.includes(slot.slot)
+  const eligible = slot.elig
+  return (player.eligiblePositions ?? [player.position.toUpperCase()]).some((position) => eligible.includes(position))
+}
 
 /**
  * Sleeper's slot vocabulary, which is the one imported leagues arrive in.
@@ -126,7 +134,7 @@ export function fillLineup(
     if (!elig) unknownSlots.push(slot)
     return !!elig
   })
-  const matching = optimalSlotAssignment(unique, known.map(s => s.elig!))
+  const matching = optimalSlotAssignment(unique, known.map(({ slot, elig }) => ({ slot, elig: elig! })))
   for (let row = 0; row < known.length; row++) {
     const { slot, index } = known[row]
     const pick = unique[matching[row]]
@@ -144,7 +152,7 @@ export function fillLineup(
 }
 
 /** Hungarian rectangular assignment with one empty column per slot. */
-function optimalSlotAssignment(players: readonly ImpactPlayer[], slots: readonly (readonly string[])[]): number[] {
+function optimalSlotAssignment(players: readonly ImpactPlayer[], slots: readonly { slot: string; elig: readonly string[] }[]): number[] {
   const n = slots.length
   if (!n) return []
   const m = players.length + n
@@ -153,7 +161,7 @@ function optimalSlotAssignment(players: readonly ImpactPlayer[], slots: readonly
   const scale = Math.max(1, ...players.map(p => Math.abs(p.projectedPoints!)))
   const bonus = 2 * n + 1
   const costs = slots.map(eligible => Array.from({ length: m }, (_, column) =>
-    column >= players.length ? 0 : eligible.includes(players[column].position.toUpperCase())
+    column >= players.length ? 0 : playerFitsSlot(players[column], eligible)
       ? -bonus - players[column].projectedPoints! / scale : bonus))
   const u = Array<number>(n + 1).fill(0)
   const v = Array<number>(m + 1).fill(0)
@@ -198,7 +206,7 @@ function optimalSlotAssignment(players: readonly ImpactPlayer[], slots: readonly
   const result = Array<number>(n).fill(-1)
   for (let column = 1; column <= players.length; column++) {
     const row = assignedRow[column] - 1
-    if (row >= 0 && slots[row].includes(players[column - 1].position.toUpperCase())) result[row] = column - 1
+    if (row >= 0 && playerFitsSlot(players[column - 1], slots[row])) result[row] = column - 1
   }
   return result
 }

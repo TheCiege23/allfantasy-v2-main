@@ -5,6 +5,7 @@ import type { PrismaClient } from '@prisma/client'
 
 import { leagueWeekFromSettings, playoffSpots, regularSeasonWeeks } from '@/lib/core-app/seasonTimeline'
 import { assessContention } from './contention'
+import { canCertifyWeeklyPlayoffStatus, weeklyFormat } from '@/lib/core-app/weeklyCapabilities'
 
 /**
  * "Your rebuild plan is ready" — once a season, to a manager whose team is mathematically out of the
@@ -14,7 +15,7 @@ import { assessContention } from './contention'
  *
  * Run from the week finalizer, beside the tanking scan, once every game of the week is final.
  *
- * ⚠ ONLY `selling` — mathematically out — NEVER `bubble`. Telling a manager who can still make the
+ * ⚠ Requires mathematical elimination. Telling a manager who can still make the
  * playoffs to rebuild is the advice this file exists not to give.
  * ⚠ ONLY TO A MANAGER WHO CAN OPEN IT. The plan is AF Pro; a notice that lands on a lock is an upsell
  * wearing a helpful message's clothes. Without AF Pro, nothing is sent.
@@ -56,6 +57,7 @@ export async function notifyRebuildPlans(
     select: {
       leagueId: true,
       season: true,
+      medianGame: true,
       league: { select: { name: true, settings: true, leagueType: true, leagueVariant: true, isDynasty: true } },
     },
   })
@@ -71,13 +73,17 @@ export async function notifyRebuildPlans(
   const standings = [...rosters]
     .sort((a, b) => b.wins + b.ties / 2 - (a.wins + a.ties / 2) || a.losses - b.losses)
     .map((r) => ({ teamId: r.id, wins: r.wins, losses: r.losses, ties: r.ties }))
-  const shape = { playoffSpots: playoffSpots(settings), seasonWeeks: regularSeasonWeeks(settings), currentWeek: leagueWeekFromSettings(settings) }
+  const currentWeek = leagueWeekFromSettings(settings)
+  if (season.medianGame || weeklyFormat(season.league) !== 'head-to-head' ||
+    !canCertifyWeeklyPlayoffStatus(settings, 'league') || currentWeek == null ||
+    !standings.every((team) => team.wins + team.losses + team.ties === currentWeek - 1)) return { notified: 0 }
+  const shape = { playoffSpots: playoffSpots(settings), seasonWeeks: regularSeasonWeeks(settings), currentWeek }
 
   const prefix = rebuildNoticePrefix(season.leagueId, season.season)
   let notified = 0
   for (const r of rosters) {
     const state = assessContention({ standings, teamId: r.id, ...shape })
-    if (state?.posture !== 'selling') continue
+    if (!state?.eliminated) continue
     const userId = r.ownerId ?? ''
     if (!userId || isSeatPlaceholderUserId(userId)) continue
     const sent = await args.prisma.platformNotification.findFirst({ where: { sourceKey: `${prefix}:${userId}` }, select: { id: true } })

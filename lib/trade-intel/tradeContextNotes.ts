@@ -12,6 +12,7 @@ import {
   regularSeasonWeeks,
   tradeDeadlineWeek,
 } from '@/lib/core-app/seasonTimeline'
+import { canCertifyWeeklyPlayoffStatus, weeklyFormat } from '@/lib/core-app/weeklyCapabilities'
 import { getDepthRole, depthRoleNote } from './depthChartRole'
 import { experienceNote, loadExperience } from './trajectory'
 import { loadManagerProfile, managerPremiumNotes } from './managerPremium'
@@ -1243,7 +1244,11 @@ async function buildPostureAndPickNotes(args: {
 
   const spots = playoffSpots(args.settings)
   const weeks = regularSeasonWeeks(args.settings)
-  const currentWeek = leagueWeekFromSettings(args.settings)
+  const week = leagueWeekFromSettings(args.settings)
+  const canCertify = weeklyFormat({ settings: args.settings }) === 'head-to-head' && canCertifyWeeklyPlayoffStatus(args.settings, 'league')
+  const calendarElimination = canCertify && week != null && standings.every((team) => team.wins + team.losses + team.ties === week - 1)
+  const currentWeek = canCertify && (weeks == null || week == null || week <= weeks ||
+    (calendarElimination && standings.every((team) => team.rank != null))) ? week : null
 
   const mine = teams.find((t) => t.claimedByUserId === args.userId) ?? null
   const theirs = args.opponentTeamExternalId
@@ -1258,6 +1263,7 @@ async function buildPostureAndPickNotes(args: {
           playoffSpots: spots,
           seasonWeeks: weeks,
           currentWeek,
+          calendarElimination,
         })
       : null
 

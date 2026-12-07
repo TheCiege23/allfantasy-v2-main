@@ -30,6 +30,7 @@ type NativeProposal = {
 }
 
 type ZombieItemGrade = TradeGradeView & {
+  receiverGrade?: TradeGradeView
   zombieEligibility?: { status: "eligible" | "blocked"; reason?: string }
   zombieInventory?: { proposer: { before: number; after: number }; receiver: { before: number; after: number } }
   zombieForecast?: { week: number; teams: NonNullable<Awaited<ReturnType<typeof projectPublicZombieTradeSlate>>> }
@@ -291,6 +292,7 @@ export async function createZombieNativeItemGrader(leagueId: string, previewSeas
           proposer: { before: proposerItems.before, after: proposerItems.after },
           receiver: { before: receiverItems.before, after: receiverItems.after },
         },
+        receiverGrade: partner,
         partnerLetter: partner.graded ? partner.letter : grade.partnerLetter,
         action: 'review',
         recommendation: 'Review infection risk, serum revival, loot, payout rules, and final trade eligibility before accepting. Item values are team-specific future scoring estimates.',

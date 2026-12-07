@@ -18,6 +18,7 @@ vi.mock('@/lib/workers/providers/rollingInsightsRest', () => ({
 
 import { parseRiScheduleSeason, syncRiSeasonSchedule } from '@/lib/sports-data/riSeasonSchedule'
 import { readWeekSlate } from '@/lib/redraft/weekFinalizer'
+import { resolveSportWeek } from '@/lib/season-week/seasonWeekService'
 import { DATE_WINDOWED_SPORTS, RI_SCHEDULE_SLATE_SPORTS } from '@/lib/redraft/weekGames'
 import {
   dailySportWeekForInstant,
@@ -91,6 +92,79 @@ describe('syncRiSeasonSchedule — SOCCER is three schedules, all or nothing', (
       expect(expected.length).toBeGreaterThan(0)
       for (const g of expected) expect(ids.has(g.gameId)).toBe(true)
     }
+  })
+
+  it('repairs a reciprocal replacement and collapses league-confirmed duplicates before publishing', async () => {
+    type ProviderGame = { game_ID: string; status: string; replaced_by?: string | null; game_time: string }
+    const epl = (ROWS.EPL as ProviderGame[]).filter((row) => !['20261031-9-21', '20261101-9-21'].includes(row.game_ID))
+    const original = (ROWS.EPL as ProviderGame[]).find((row) => row.game_ID === '20261031-9-21') ??
+      (ROWS.EPL as ProviderGame[]).find((row) => row.game_ID === '20261101-9-21')!
+    epl.push(
+      { ...original, game_ID: '20261031-9-21', status: 'replaced', replaced_by: '20261101-9-21', game_time: '2026-10-31T20:00:00Z' },
+      { ...original, game_ID: '20261101-9-21', status: 'replaced', replaced_by: '20261031-9-21', game_time: '2026-11-01T14:00:00Z' },
+    )
+    const spanish = (ROWS.LALIGA as ProviderGame[]).filter((row) => row.game_ID !== '20261205-33-32')
+    const placeholder = spanish.find((row) => row.game_ID === '20261206-33-32')!
+    spanish.push({ ...placeholder, game_ID: '20261205-33-32', status: 'scheduled', replaced_by: null, game_time: '2026-12-05T20:00:00Z' })
+    byLeague({ EPL: ok(epl), LALIGA: ok(spanish) })
+
+    const { store, db } = memoryCache()
+    const result = await syncRiSeasonSchedule({ sport: 'SOCCER', season: 2026, db: db as never })
+    expect(result.error).toBeNull()
+    const key = 'SOCCER:rischedule:2026:'
+    const fixtures = (day: string) => (store.get(key + day) as { games: Array<{ gameId: string }> }).games
+    expect(fixtures('2026-10-31')).toContainEqual(expect.objectContaining({
+      gameId: '20261031-9-21', status: 'completed', replacedBy: null, resultSource: expect.stringContaining('premierleague.com'),
+    }))
+    expect(fixtures('2026-11-01')).toContainEqual(expect.objectContaining({
+      gameId: '20261101-9-21', status: 'replaced', replacedBy: '20261031-9-21',
+    }))
+    expect(fixtures('2026-12-06')).toContainEqual(expect.objectContaining({
+      gameId: '20261206-33-32', status: 'replaced', replacedBy: '20261205-33-32',
+    }))
+    expect((store.get(key + 'calendar') as { starts: string[] }).starts).toHaveLength(38)
+
+    const dateWindow = resolveDailySportWeekWindow('SOCCER', 2026, 10)!
+    const findMany = vi.fn()
+    const slate = () => readWeekSlate({ ...db, playerGameStat: { findMany } } as never, {
+      sport: 'SOCCER', season: 2026, week: 10, seasonType: 'regular', dateWindow,
+    })
+    findMany.mockResolvedValue([])
+    const missing = await slate()
+    const players = ['AVL', 'FUL'].flatMap((team) => Array.from({ length: 11 }, (_, i) => ({
+      playerId: team + i, team, normalizedStatMap: { group: 'fielders', stats: { minutes_played: 90 } },
+    })))
+    findMany.mockResolvedValue([...players.slice(1), players[1]])
+    expect(await slate()).toEqual(missing)
+    findMany.mockResolvedValue(players)
+    expect(await slate()).toMatchObject({ final: missing.final + 1, unfinished: missing.unfinished - 1 })
+  })
+
+  it('keeps the published calendar when an unknown duplicate could be either kickoff', async () => {
+    const epl = ROWS.EPL as Array<{ game_ID: string; status: string; replaced_by?: string | null }>
+    const original = epl.find((row) => row.status === 'scheduled' && !row.replaced_by)!
+    byLeague({ EPL: ok([...epl, { ...original, game_ID: '20261207-unknown-duplicate' }]) })
+    const { store, db } = memoryCache()
+    const current = { starts: ['existing'] }
+    store.set('SOCCER:rischedule:2026:calendar', current)
+    const result = await syncRiSeasonSchedule({ sport: 'SOCCER', season: 2026, db: db as never })
+    expect(result.error).toMatch(/unresolved fixture/)
+    expect(store.get('SOCCER:rischedule:2026:calendar')).toBe(current)
+    expect(db.sportsDataCache.upsert).not.toHaveBeenCalled()
+  })
+
+  it('resolves the scheduled scoring week from all three cached Soccer competitions', async () => {
+    byLeague()
+    const { db } = memoryCache()
+    const sync = await syncRiSeasonSchedule({ sport: 'SOCCER', season: 2026, db: db as never })
+    expect(sync.error).toBeNull()
+    const findMany = vi.fn().mockResolvedValue([])
+    const result = await resolveSportWeek('SOCCER', 2026, {
+      prisma: { ...db, sportsGame: { findMany } } as never,
+      now: new Date('2026-11-07T17:00:00Z'),
+    })
+    expect(result).toMatchObject({ ok: true, sportWeek: 11, seasonType: 'regular' })
+    expect(findMany).not.toHaveBeenCalled()
   })
 
   it('writes NOTHING when one league answers 304 — two of three would seal weeks missing a league', async () => {

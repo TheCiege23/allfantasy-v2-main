@@ -4,6 +4,7 @@ import { TradeTranslationStatus } from './TradeTranslationStatus'
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import type { TradeEvaluationReceipt as Receipt } from '@/lib/decision-os/trade/evaluationReceipt'
+import { TradeAdvicePanel } from '@/components/trades/TradeAdvicePanel'
 import { evaluationReceiptSchema } from '@/lib/decision-os/trade/evaluationReceipt'
 import { rosterSpotRowLabel } from '@/lib/trade-value/rosterSpotCharge'
 
@@ -89,6 +90,7 @@ export function TradeEvaluationReceipt({ leagueId, viewerId }: { leagueId: strin
     {receipt ? <>
       <p>{copy("Graded: ")}{copy(new Date(receipt.evaluatedAt).toLocaleString(locale))}{copy(". This saved grade won’t change.")}</p>
       <p>{copy(receipt.sourceUpdatedAt ? `Price source updated: ${receipt.sourceUpdatedAt}.` : 'Price source update time was not available.')}{copy(" Some values may be older than that date.")}</p>
+      {receipt.tradeAdvice ? <TradeAdvicePanel advice={receipt.tradeAdvice} /> : null}
       <Evaluation title={copy("Original values")} grade={receipt.grade} />
       {receipt.contextNotes ? <ul>{[...receipt.contextNotes.byeNotes, ...receipt.contextNotes.formatNotes].map((note, index) => <li key={index}>{copy(note)}</li>)}</ul> : null}
       {receipt.dataGaps.length ? <details><summary>{copy("What was missing then")}</summary><ul>{receipt.dataGaps.map((gap, index) => <li key={index}>{copy(gap)}</li>)}</ul></details> : null}

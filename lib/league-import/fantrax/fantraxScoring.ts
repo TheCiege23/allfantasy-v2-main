@@ -109,6 +109,14 @@ const GROUP_CATEGORY_KEYS: Record<string, Record<string, string[]>> = {
     INDIVIDUAL_HITS: ['hits'],
     INDIVIDUAL_BLOCKS: ['blocked_shots'],
     INDIVIDUAL_PENALTY_MINUTES: ['penalty_minutes'],
+    INDIVIDUAL_FACEOFFS_WON: ['fow'],
+    INDIVIDUAL_FACEOFFS_LOST: ['fol'],
+    INDIVIDUAL_SHOOTOUT_GOALS: ['so_g'],
+    INDIVIDUAL_POWER_PLAY_ASSISTS: ['ppa'],
+    INDIVIDUAL_POWER_PLAY_GOALS: ['ppg'],
+    INDIVIDUAL_SHORT_HANDED_ASSISTS: ['sha'],
+    INDIVIDUAL_TAKEAWAYS: ['tk'],
+    INDIVIDUAL_GIVEAWAYS: ['gv'],
   },
   HOCKEY_GOALIE: {
     INDIVIDUAL_GOALIE_WINS: ['goalie_wins'],
@@ -155,6 +163,7 @@ type Config = {
   /** The scoring group's code (`BASKETBALL_PLAYER`, `HOCKEY_GOALIE`, …), copied onto each config. */
   group?: string
   points?: unknown
+  ranges?: unknown
   position?: { shortName?: string; code?: string } | null
   scoringCategory?: { code?: string; name?: string; shortName?: string } | null
 }
@@ -269,7 +278,7 @@ export function parseFantraxSoccerScoring(
  * tight ends 2.5 a catch. The default is subtracted to get the 0.5 that is
  * actually the premium.
  */
-export function fantraxScoringRules(info: FantraxLeagueInfo): FantraxScoringResult {
+export function fantraxScoringRules(info: Pick<FantraxLeagueInfo, 'scoringSystem'>): FantraxScoringResult {
   const configs = readConfigs(info)
   const rules: FantraxScoringRule[] = []
   const gaps: string[] = []
@@ -294,6 +303,10 @@ export function fantraxScoringRules(info: FantraxLeagueInfo): FantraxScoringResu
     const code = config.scoringCategory?.code
     const points = Number(config.points)
     if (!code) continue
+    if (Array.isArray(config.ranges) && config.ranges.length) {
+      gaps.push(`${config.scoringCategory?.name ?? code} uses scoring tiers`)
+      continue
+    }
     if (config.points == null || !Number.isFinite(points)) {
       gaps.push(`${config.scoringCategory?.name ?? code} has no verified points weight`)
       continue

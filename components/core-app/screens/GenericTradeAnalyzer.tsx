@@ -130,10 +130,10 @@ function PlayerSearch(props: { sport: string; onChoose: (player: SearchPlayer) =
   )
 }
 
-export function GenericTradeAnalyzer({ viewerId }: { viewerId?: string | null } = {}) {
+export function GenericTradeAnalyzer({ viewerId, initialSport = 'NFL' }: { viewerId?: string | null; initialSport?: string } = {}) {
 
   const comparisonScope = `generic:${viewerId ?? 'device'}`
-  const [sport, setSport] = useState<string>('NFL')
+  const [sport, setSport] = useState<string>(initialSport)
   const [scoringBySport, setScoringBySport] = useState<Record<string, string>>({ NBA: 'nba_9cat', MLB: 'mlb_5x5' })
   const scoring = SCORING_CHOICES[sport] ? scoringBySport[sport] ?? SCORING_CHOICES[sport]!.choices[0]!.value : null
   const [teamA, setTeamA] = useState('')

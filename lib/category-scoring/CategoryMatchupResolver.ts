@@ -21,7 +21,12 @@ import type {
 // Native weekly basketball stats use short canonical keys; provider aggregates can use long keys.
 // Prefer the stored primary key without adding aliases twice.
 const NBA_STAT_KEYS: Record<string, string> = { points_scored: 'pts', rebound: 'reb', assist: 'ast', steal: 'stl', block: 'blk', turnover: 'to', three_point_made: 'threes', field_goals_made: 'fgm', field_goals_attempted: 'fga', free_throws_made: 'ftm', free_throws_attempted: 'fta' }
-const categoryStat = (totals: TeamStatTotals, key: string) => totals[key] ?? totals[NBA_STAT_KEYS[key]]
+export function categoryStat(totals: TeamStatTotals, key: string) {
+  if (key === 'stp' && totals.stp == null && Number.isFinite(totals.ppp) && Number.isFinite(totals.shp)) {
+    return totals.ppp + totals.shp
+  }
+  return totals[key] ?? totals[NBA_STAT_KEYS[key]]
+}
 
 /**
  * A category's stat from a stat line — the lookup matchups use, exported so a trade grade valuing projected

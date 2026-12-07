@@ -3,7 +3,7 @@ export type WeeklyFormat = 'head-to-head' | 'elimination' | 'categories' | 'roto
 const object = (v: unknown): Record<string, unknown> => v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {}
 /**
  * Every settings key `weeklyFormat` reads, at the top level and inside each nested block, plus Fantrax's
- * `fantrax_settings.scoringSystem.type`. Exported so a reader that selects settings as SQL subpaths
+ * `fantrax_settings.scoringSystem.type` and ESPN’s `espn_settings.scoringSettings.scoringType`. Exported so a reader that selects settings as SQL subpaths
  * (the rail, `railMatchups.ts`) asks for exactly these and cannot drift from the rule.
  */
 export const WEEKLY_FORMAT_SETTINGS_BLOCKS = ['league', 'sleeper', 'sleeperLeague', 'sportConfig'] as const
@@ -12,7 +12,7 @@ export const WEEKLY_FORMAT_SETTINGS_KEYS = ['scoring_mode', 'scoringMode', 'scor
  * Yahoo's own `scoring_type`, from the raw settings a Yahoo import keeps at `settings.yahoo_settings`
  * (YahooAdapter) — an object, or Yahoo's array of fragments. Without it every Yahoo category or roto
  * league read as head-to-head points and was given win odds. Values the repo evidences: 'head'
- * (head-to-head categories), 'headpoint' (head-to-head points), 'roto'. Any other value is not mapped.
+ * and 'headone' (head-to-head categories), 'headpoint' (head-to-head points), 'roto'. Any other value is not mapped.
  */
 function yahooScoringType(yahooSettings: unknown): string | null {
   const fragments = Array.isArray(yahooSettings) ? yahooSettings : [yahooSettings]
@@ -23,21 +23,22 @@ function yahooScoringType(yahooSettings: unknown): string | null {
   return null
 }
 
-export function weeklyFormat(league: { leagueType?: string | null; settings?: unknown }): WeeklyFormat {
+export function weeklyFormat(league: { leagueType?: string | null; leagueVariant?: string | null; settings?: unknown }): WeeklyFormat {
   const s = object(league.settings)
   const blocks = [s, ...WEEKLY_FORMAT_SETTINGS_BLOCKS.map(b => object(s[b]))]
   // A Fantrax import states its scoring only as `fantrax_settings.scoringSystem.type`; without it every
   // Fantrax category/roto league read as head-to-head points and was given win odds.
   const fantraxType = object(object(s.fantrax_settings).scoringSystem).type
   const yahooType = yahooScoringType(s.yahoo_settings)
-  const values = [league.leagueType, fantraxType, yahooType, ...blocks.flatMap(b => WEEKLY_FORMAT_SETTINGS_KEYS.map(k => b[k]))]
+  const espnType = object(object(s.espn_settings).scoringSettings).scoringType
+  const values = [league.leagueType, fantraxType, yahooType, espnType, ...blocks.flatMap(b => WEEKLY_FORMAT_SETTINGS_KEYS.map(k => b[k]))]
     .filter(v => typeof v === 'string').map(v => String(v).toLowerCase().replace(/[ -]/g, '_'))
-  if (values.some(v => /guillotine|survivor|elimination/.test(v))) return 'elimination'
+  if ([...values, league.leagueVariant?.toLowerCase() ?? ''].some(v => /guillotine|survivor|elimination/.test(v))) return 'elimination'
   if (values.some(v => /roto|rotisserie/.test(v))) return 'roto'
-  if (values.some(v => /categor|h2h_each|h2h_most/.test(v))) return 'categories'
+  if (values.some(v => /categor|h2h_each|h2h_most|head_to_head_roti/.test(v))) return 'categories'
   // Yahoo's 'head' is head-to-head CATEGORIES ('headpoint' is head-to-head points). Exact, and Yahoo's only.
-  if (String(yahooType ?? '').trim().toLowerCase() === 'head') return 'categories'
-  if (values.some(v => /season_points|total_points|points_table/.test(v))) return 'season-points'
+  if (['head', 'headone'].includes(String(yahooType ?? '').trim().toLowerCase())) return 'categories'
+  if (values.some(v => /season_points|total_points|points_table/.test(v)) || fantraxType === 'POINTS_BASED') return 'season-points'
   return 'head-to-head'
 }
 /**

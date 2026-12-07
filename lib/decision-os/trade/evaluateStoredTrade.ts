@@ -10,6 +10,7 @@ import { evaluateTrade, type StoredTradeContext, type TradeEvaluationReceipt } f
 import { loadTrade, type LoadTradeDeps } from './loadTrade'
 import { loadTeamBenefit } from './teamBenefitContext'
 import type { TeamBenefitResult } from './teamBenefit'
+import type { TradeGoal } from './tradeAlternatives'
 import { gradePlayerFromRoster, type GradeInputs } from './tradeGradeInputs'
 import type { LoadedTrade, LoadedTradeAsset, TradeRef, TradeRefusal, TradeSide } from './tradeRecord'
 
@@ -95,7 +96,7 @@ export function withCanonicalRosters(trade: LoadedTrade, world: CanonicalWorld |
   }
   const side = (s: TradeSide): TradeSide => ({
     ...s,
-    rosterId: rosterFor(s.teamId),
+    rosterId: s.rosterId ?? rosterFor(s.teamId),
     gives: s.gives.map((g) => (g.kind === 'pick' ? { ...g, originalTeamId: rosterFor(g.originalTeamId) ?? g.originalTeamId } : g)),
   })
   return { ...trade, sideA: side(trade.sideA), sideB: side(trade.sideB) }
@@ -153,7 +154,7 @@ const refRecord = (ref: TradeRef): Record<string, string> => ({ ...ref }) as Rec
 // ── Entry point ─────────────────────────────────────────────────────────────
 
 export async function evaluateStoredTrade(
-  args: { leagueId: string; ref: TradeRef; userId: string; surface?: string; persist?: boolean },
+  args: { leagueId: string; ref: TradeRef; userId: string; surface?: string; persist?: boolean; includeAdvice?: boolean; alternativeGoal?: TradeGoal },
   deps: Partial<EvaluateStoredTradeDeps> = {},
 ): Promise<EvaluateStoredTradeResult> {
   const d: EvaluateStoredTradeDeps = { ...defaultEvaluateStoredTradeDeps, ...deps }
@@ -165,7 +166,7 @@ export async function evaluateStoredTrade(
 
   // The canonical world can carry translated Sleeper IDs for ESPN. Ownership checks need the stored IDs.
   const foreign = rosterIdSpaceOf(trade.origin.platform) !== 'sleeper' || world?.league.leagueType === 'c2c'
-  const foreignRosterIds = foreign && trade.status === 'proposed' && trade.sideA.rosterId && trade.sideB.rosterId
+  const foreignRosterIds = trade.origin.source === 'redraft' ? null : foreign && trade.status === 'proposed' && trade.sideA.rosterId && trade.sideB.rosterId
     ? await loadTradeRosterIds(args.leagueId, [trade.sideA.rosterId, trade.sideB.rosterId]).catch(() => null)
     : foreign ? null : undefined
   const roster = checkRosters(trade, world, foreignRosterIds)
@@ -217,21 +218,30 @@ export async function evaluateStoredTrade(
     ? await d.teamBenefit({ world, me, them }).catch((): TeamBenefitResult => ({ ok: false, reason: 'The team-benefit model could not run.', missingAssets: [] }))
     : null
 
+  // The viewer's own conditional drops are also outgoing cost.
+  const giveInputs = gradeInputsOf([...me.gives, ...(me.drops ?? [])])
+  const getInputs = gradeInputsOf(them.gives)
   const receipt = await d.evaluate(
     {
       surface: args.surface ?? 'stored-trade',
       leagueId: trade.leagueId,
       userId: args.userId,
-      /*
-       * The viewer's own conditional drops are part of what they give up (a released player is lost
-       * for nothing). The partner's drops reach nobody, so they never enter `get`.
-       */
-      give: gradeInputsOf([...me.gives, ...(me.drops ?? [])]),
-      get: gradeInputsOf(them.gives),
+      give: giveInputs,
+      get: getInputs,
       viewerSide: viewerInTrade,
       canonical,
       stored,
       teamBenefit,
+      ...(args.includeAdvice && viewerInTrade && trade.status === 'proposed' ? {
+        adviceForGrade: (grade: TradeEvaluationReceipt['grade']) =>
+          import('./loadTradeAdvice').then(({ loadTradeAdvice }) => loadTradeAdvice({
+            leagueId: trade.leagueId, userId: args.userId, give: giveInputs.assets, get: getInputs.assets, grade,
+            viewerRosterId: me.rosterId, opponentRosterId: them.rosterId, stale: stored.rostersStale,
+            alternatives: { goal: args.alternativeGoal },
+            ...(trade.origin.source === 'redraft' ? { redraftSides: { give: me.teamId, get: them.teamId } } : {}),
+            ...(trade.origin.source === 'provider' ? { opponentTeamExternalId: them.teamId } : {}),
+          })),
+      } : {}),
       persist: args.persist,
     },
     world ? { evaluateCanonical: (a) => evaluateCanonicalTrade(a, { resolveWorld: async () => world }) } : {},

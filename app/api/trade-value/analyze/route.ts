@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
+import { mirrorTradeGrade } from '@/lib/decision-os/trade/tradeGrade'
+import { tradeAdviceFor } from '@/lib/decision-os/trade/tradeAdvice'
 import { z } from 'zod'
 import { authOptions } from '@/lib/auth'
 import { withApiUsage } from '@/lib/telemetry/usage'
@@ -97,6 +99,7 @@ const bodySchema = z.object({
   sideGive: z.array(assetSchema).max(24),
   sideGet: z.array(assetSchema).max(24),
   skipAi: z.boolean().optional(),
+  advicePerspective: z.enum(['give', 'get']).optional(),
   allowMultisportFairness: z.boolean().optional(),
   opponentTeamExternalId: z.string().min(1).max(128).nullable().optional(),
   // The open analyzer's scoring choice for a daily-sport deal; a league is scored by its own settings.
@@ -468,7 +471,23 @@ export const POST = withApiUsage({ endpoint: '/api/trade-value/analyze', tool: '
         viewerSide: Boolean(parsed.data.leagueId && userId),
         grade: out.grade,
       })
-      const responseBody = { ...(hasContext ? { ...analysis, ...notes } : analysis), receiptId }
+      const perspective = parsed.data.advicePerspective
+      const adviceGrade = perspective === 'get' ? mirrorTradeGrade(out.grade) : out.grade
+      const tradeAdvice = perspective && parsed.data.leagueId && userId
+        ? await import('@/lib/decision-os/trade/loadTradeAdvice').then(({ loadTradeAdvice }) => loadTradeAdvice({
+            leagueId: parsed.data.leagueId!,
+            userId,
+            give: perspective === 'give' ? parsed.data.sideGive : parsed.data.sideGet,
+            get: perspective === 'give' ? parsed.data.sideGet : parsed.data.sideGive,
+            grade: adviceGrade,
+            alternatives: {},
+            opponentTeamExternalId: parsed.data.opponentTeamExternalId,
+            capApplicable: Boolean(out.salaryCap && out.salaryCap.status !== 'not_applicable'),
+            capLegal: perspective === 'give' && out.salaryCap?.status === 'evaluated' ? out.salaryCap.legal : null,
+          })).catch(() => tradeAdviceFor({ grade: adviceGrade, you: null, partner: null, canBuild: false,
+            blockers: ['League and roster evidence could not be loaded just now.'] }))
+        : undefined
+      const responseBody = { ...(hasContext ? { ...analysis, ...notes } : analysis), receiptId, tradeAdvice }
 
       /*
        * Phase attribution for this request.
@@ -526,7 +545,7 @@ export const POST = withApiUsage({ endpoint: '/api/trade-value/analyze', tool: '
       const withEdge = competitiveEdge ? { ...withOpinion, competitiveEdge } : withOpinion
       // Preserve this exact result. A failed receipt write must not erase a valid
       // evaluation or tell the manager that it was saved when it was not.
-      const saved = await captureConsoleEvaluation(payload, analysis, notes).catch(() => null)
+      const saved = await captureConsoleEvaluation(payload, analysis, { ...notes, tradeAdvice, advicePerspective: perspective }).catch(() => null)
       const evaluationReceipt = saved ? { status: 'saved' as const, ...saved }
         : out.league ? { status: 'unavailable' as const } : null
       return NextResponse.json(applyTradeAnalysisDepth({ ...withEdge, evaluationReceipt }, paywall.trade_depth))
