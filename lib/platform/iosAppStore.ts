@@ -7,9 +7,8 @@
  *
  * The app is iPhone-only (`TARGETED_DEVICE_FAMILY = 1`, docs/app-store/RUNBOOK.md), so an iPad is not offered it.
  *
- * Unlike Android, there is no "open this invite in the app": the app claims only /verify/email as a universal
- * link (lib/platform/appSiteAssociation.ts), so an invite link always opens in Safari. The offer is therefore
- * "join here, then get the app" — the app is the same site, so the league is there after sign-in.
+ * The App Store offer is a fallback for visitors whose invite opens in Safari.
+ * The universal-link paths are published in lib/platform/appSiteAssociation.ts.
  *
  * Pure, so the rule is testable; pass navigator.userAgent in the browser.
  */

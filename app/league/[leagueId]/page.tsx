@@ -288,13 +288,16 @@ export default async function LeaguePage(
           )
       }
 
-      // Redirect tournament hub / feeder leagues to tournament home (same rules as My Leagues list links)
+      // The tournament's own hub row opens the tournament home. Its LEAGUES open here, on their own league page with
+      // the shared Settings page and Commissioner Hub, like every other league (owner, 2026-12-02); the tournament home
+      // stays one tap away on the hub's Tournament card. They used to redirect too, so their commissioners never saw
+      // the Settings page and edited each league's scoring, roster, waivers and trades in the tournament's own pop-up.
       const leagueSettings =
               league.settings && typeof league.settings === 'object'
             ? (league.settings as Record<string, unknown>)
                 : {}
             const tournamentHref = resolveTournamentDestinationFromLeagueSettings(leagueSettings)
-        if (tournamentHref && !createdFromLeagueCreate) {
+        if (tournamentHref && String(leagueSettings.league_type ?? '').trim().toLowerCase() === 'tournament_hub' && !createdFromLeagueCreate) {
                 redirect(tournamentHref)
         }
 

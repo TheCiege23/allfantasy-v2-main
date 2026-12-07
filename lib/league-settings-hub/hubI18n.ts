@@ -16,6 +16,21 @@ import { resolveHubSport, sportFamily, type SportFamily } from './sportProfile'
 
 /** English → Spanish, exact string. */
 const ES: Record<string, string> = {
+  'Description': 'Descripción',
+  'Advancing per league': 'Avanzan por liga',
+  'How many from each league move on to the next round.': 'Cuántos de cada liga pasan a la siguiente ronda.',
+  'Bench spots in elimination rounds': 'Plazas de banca en rondas de eliminación',
+  'Roster bench size once rounds become elimination.': 'Tamaño de la banca cuando las rondas pasan a eliminación.',
+  'FAAB budget per round': 'Presupuesto FAAB por ronda',
+  'The waiver budget each team starts a round with.': 'El presupuesto de reclamos con el que cada equipo empieza una ronda.',
+  'Reset FAAB every round': 'Reiniciar el FAAB cada ronda',
+  'Bubble size per conference': 'Tamaño de la burbuja por conferencia',
+  'Draft type': 'Tipo de draft',
+  'Every redraft from here on uses it.': 'Todos los redrafts desde ahora lo usan.',
+  'Nothing changed.': 'No hubo cambios.',
+  'Saved.': 'Guardado.',
+  'The tournament is locked, so its name and description can no longer change.': 'El torneo está bloqueado, así que su nombre y descripción ya no pueden cambiar.',
+  'Elimination has started, so the draft type and the bubble round can no longer change.': 'La eliminación ya empezó, así que el tipo de draft y la ronda burbuja ya no pueden cambiar.',
   // Zombie card on the Commissioner Hub (2026-12-02).
   'Run the outbreak: the weekly status, updates, overrides and the audit log.': 'Dirige el brote: el estado semanal, las actualizaciones, los ajustes manuales y el registro.',
   'Weekly status': 'Estado semanal',

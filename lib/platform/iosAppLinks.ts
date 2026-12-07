@@ -32,7 +32,7 @@ export function inAppPathForLink(url: unknown): string | null {
   } catch {
     return null
   }
-  if (u.protocol !== 'https:' || !OUR_HOSTS.has(u.hostname.toLowerCase())) return null
+  if (u.protocol !== 'https:' || !OUR_HOSTS.has(u.hostname.toLowerCase()) || u.pathname.startsWith('//')) return null
   return `${u.pathname}${u.search}${u.hash}` || '/'
 }
 

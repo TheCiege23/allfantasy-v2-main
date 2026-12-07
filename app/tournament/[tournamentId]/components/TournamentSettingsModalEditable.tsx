@@ -4,37 +4,14 @@ import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { useTournamentUi } from '@/app/tournament/[tournamentId]/TournamentUiContext'
 
-type EditableLeagueSettings = {
-  scoring: string
-  rosterSize: number
-  benchSize: number
-  waiverType: string
-  faabBudget: number
-  faabResetByRound: boolean
-  tradeDeadlineWeek: number
-  tradeLockHours: number
-}
-
-const EMPTY_LEAGUE_SETTINGS: EditableLeagueSettings = {
-  scoring: 'PPR',
-  rosterSize: 15,
-  benchSize: 7,
-  waiverType: 'FAAB',
-  faabBudget: 100,
-  faabResetByRound: true,
-  tradeDeadlineWeek: 12,
-  tradeLockHours: 0,
-}
-
 const TABS: { id: string; label: string; icon: string }[] = [
   { id: 'general', label: 'General', icon: '🏆' },
   { id: 'conferences', label: 'Conferences', icon: '🗺' },
   { id: 'leagues', label: 'Leagues', icon: '🎯' },
   { id: 'rounds', label: 'Rounds', icon: '📅' },
-  { id: 'scoring', label: 'Scoring', icon: '📊' },
-  { id: 'roster', label: 'Roster', icon: '👥' },
-  { id: 'waivers', label: 'Waivers', icon: '🔄' },
-  { id: 'trades', label: 'Trades', icon: '🤝' },
+  // One tab where Scoring, Roster, Waivers and Trades each edited a picked league here (2026-12-02): a tournament's
+  // leagues now open their own league page, and each league's settings are edited on its shared Settings page.
+  { id: 'league-settings', label: 'League settings', icon: '📊' },
   { id: 'playoffs', label: 'Playoffs', icon: '🏅' },
   { id: 'advanced', label: 'Advanced', icon: '⚙️' },
 ]
@@ -128,9 +105,6 @@ export function TournamentSettingsModalEditable({
   const { shell, conferences, rounds, tournamentLeagues, legacyFeederLeagues } = ctx
   const [tab, setTab] = useState('general')
   const [saving, setSaving] = useState(false)
-  const [selectedLeagueId, setSelectedLeagueId] = useState<string | null>(null)
-  const [leagueSettings, setLeagueSettings] = useState<EditableLeagueSettings>(EMPTY_LEAGUE_SETTINGS)
-  const [loadingLeagueSettings, setLoadingLeagueSettings] = useState(false)
   const [rebalancing, setRebalancing] = useState(false)
   // Tournament-level edits collected by the General/Playoffs/Advanced tabs.
   // Keys must match the body shape accepted by /api/tournament/[id]/settings/update.
@@ -198,80 +172,6 @@ export function TournamentSettingsModalEditable({
     }
     return m
   }, [tournamentLeagues])
-
-  const resetLeagueEditor = () => {
-    setSelectedLeagueId(null)
-    setLeagueSettings(EMPTY_LEAGUE_SETTINGS)
-    setLoadingLeagueSettings(false)
-  }
-
-  const handleLoadLeagueSettings = async (leagueId: string) => {
-    const feederLeague = legacyFeederLeagues?.find((l) => l.leagueId === leagueId)
-    if (!feederLeague) return
-
-    setSelectedLeagueId(leagueId)
-    setLeagueSettings(EMPTY_LEAGUE_SETTINGS)
-    setLoadingLeagueSettings(true)
-    try {
-      const res = await fetch(
-        `/api/tournament/${tournamentId}/feeder-league/settings?leagueId=${encodeURIComponent(leagueId)}`,
-        { cache: 'no-store' }
-      )
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok || !data?.settings) {
-        toast.error(data?.error ?? 'Failed to load league settings')
-        resetLeagueEditor()
-        return
-      }
-
-      setLeagueSettings({
-        ...EMPTY_LEAGUE_SETTINGS,
-        ...(data.settings as Partial<EditableLeagueSettings>),
-      })
-    } catch (err) {
-      console.error('[tournament-settings-load]', err)
-      toast.error('Failed to load league settings')
-      resetLeagueEditor()
-    } finally {
-      setLoadingLeagueSettings(false)
-    }
-  }
-
-  const handleSaveLeagueSettings = async () => {
-    if (!selectedLeagueId) return
-
-    setSaving(true)
-    try {
-      const res = await fetch(
-        `/api/tournament/${tournamentId}/feeder-league/settings`,
-        {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            leagueId: selectedLeagueId,
-            changes: leagueSettings,
-          }),
-        }
-      )
-
-      if (!res.ok) {
-        const err = await res.json()
-        toast.error(err.error || 'Failed to update settings')
-        return
-      }
-
-      const data = await res.json()
-      toast.success(
-        `Settings updated! Notifications sent to ${data.notificationsSent} league members.`
-      )
-      onClose()
-    } catch (err) {
-      console.error('[settings-save]', err)
-      toast.error('Something went wrong')
-    } finally {
-      setSaving(false)
-    }
-  }
 
   if (!open) return null
 
@@ -364,253 +264,28 @@ export function TournamentSettingsModalEditable({
             </>
           ) : null}
 
-          {tab === 'scoring' ? (
-            <>
-              <Section title="Select league to edit">
-                <div className="flex flex-wrap gap-2 mb-4">
-                  {legacyFeederLeagues?.map((league) => (
-                    <button
-                      key={league.leagueId}
-                      onClick={() => handleLoadLeagueSettings(league.leagueId)}
-                      className={`px-3 py-2 rounded-lg text-[12px] font-medium transition ${
-                        selectedLeagueId === league.leagueId
-                          ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400'
-                          : 'bg-white/5 text-white/70 border border-white/10 hover:bg-white/10'
-                      }`}
+          {tab === 'league-settings' ? (
+            <Section title="Each league's settings">
+              <p className="mb-3 text-[12px] text-[var(--tournament-text-mid)]">
+                Scoring, roster, waivers and trades are set league by league, on each league&rsquo;s own Settings page &mdash;
+                the same page every league uses.
+              </p>
+              <ul className="space-y-2" data-testid="tournament-settings-league-links">
+                {(legacyFeederLeagues ?? []).map((league) => (
+                  <li key={league.leagueId}>
+                    <a
+                      href={`/league/${encodeURIComponent(league.leagueId)}?view=settings`}
+                      className="flex items-center justify-between gap-3 rounded-lg border border-[var(--tournament-border)] bg-black/15 px-3 py-2 text-[13px] font-semibold text-white hover:bg-white/5"
+                      data-testid={`tournament-settings-league-${league.leagueId}`}
                     >
-                      {league.name}
-                    </button>
-                  ))}
-                </div>
-              </Section>
-
-              {selectedLeagueId && (
-                <>
-                  {loadingLeagueSettings ? (
-                    <div className="mb-4 rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-[12px] text-[var(--tournament-text-mid)]">
-                      Loading league settings...
-                    </div>
-                  ) : null}
-                  <Section title="Scoring settings">
-                    <SettingRow
-                      label="Scoring format"
-                      value={leagueSettings.scoring}
-                      onChange={(v) => setLeagueSettings({ ...leagueSettings, scoring: v })}
-                      type="select"
-                    />
-                  </Section>
-
-                  <div className="flex gap-2">
-                    <button
-                      onClick={handleSaveLeagueSettings}
-                      disabled={saving}
-                      className="flex-1 rounded-lg bg-cyan-600 px-4 py-2 text-[13px] font-bold text-white hover:bg-cyan-700 disabled:opacity-50"
-                    >
-                      {saving ? 'Saving...' : 'Save & Notify All'}
-                    </button>
-                    <button
-                      onClick={resetLeagueEditor}
-                      className="flex-1 rounded-lg border border-white/20 px-4 py-2 text-[13px] font-bold text-white hover:bg-white/10"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </>
-              )}
-            </>
+                      <span>{league.name}</span>
+                      <span aria-hidden className="text-[var(--tournament-text-dim)]">Open settings →</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </Section>
           ) : null}
-
-          {tab === 'roster' ? (
-            <>
-              <Section title="Select league to edit">
-                <div className="flex flex-wrap gap-2">
-                  {legacyFeederLeagues?.map((league) => (
-                    <button
-                      key={league.leagueId}
-                      onClick={() => handleLoadLeagueSettings(league.leagueId)}
-                      className={`px-3 py-2 rounded-lg text-[12px] font-medium transition ${
-                        selectedLeagueId === league.leagueId
-                          ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400'
-                          : 'bg-white/5 text-white/70 border border-white/10 hover:bg-white/10'
-                      }`}
-                    >
-                      {league.name}
-                    </button>
-                  ))}
-                </div>
-              </Section>
-
-              {selectedLeagueId && (
-                <>
-                  {loadingLeagueSettings ? (
-                    <div className="mb-4 rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-[12px] text-[var(--tournament-text-mid)]">
-                      Loading league settings...
-                    </div>
-                  ) : null}
-                  <Section title="Roster settings">
-                    <SettingRow
-                      label="Roster size"
-                      value={leagueSettings.rosterSize}
-                      onChange={(v) => setLeagueSettings({ ...leagueSettings, rosterSize: v })}
-                      type="number"
-                    />
-                    <SettingRow
-                      label="Bench spots"
-                      value={leagueSettings.benchSize}
-                      onChange={(v) => setLeagueSettings({ ...leagueSettings, benchSize: v })}
-                      type="number"
-                    />
-                  </Section>
-
-                  <div className="flex gap-2">
-                    <button
-                      onClick={handleSaveLeagueSettings}
-                      disabled={saving}
-                      className="flex-1 rounded-lg bg-cyan-600 px-4 py-2 text-[13px] font-bold text-white hover:bg-cyan-700 disabled:opacity-50"
-                    >
-                      {saving ? 'Saving...' : 'Save & Notify All'}
-                    </button>
-                    <button
-                      onClick={resetLeagueEditor}
-                      className="flex-1 rounded-lg border border-white/20 px-4 py-2 text-[13px] font-bold text-white hover:bg-white/10"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </>
-              )}
-            </>
-          ) : null}
-
-          {tab === 'waivers' ? (
-            <>
-              <Section title="Select league to edit">
-                <div className="flex flex-wrap gap-2">
-                  {legacyFeederLeagues?.map((league) => (
-                    <button
-                      key={league.leagueId}
-                      onClick={() => handleLoadLeagueSettings(league.leagueId)}
-                      className={`px-3 py-2 rounded-lg text-[12px] font-medium transition ${
-                        selectedLeagueId === league.leagueId
-                          ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400'
-                          : 'bg-white/5 text-white/70 border border-white/10 hover:bg-white/10'
-                      }`}
-                    >
-                      {league.name}
-                    </button>
-                  ))}
-                </div>
-              </Section>
-
-              {selectedLeagueId && (
-                <>
-                  {loadingLeagueSettings ? (
-                    <div className="mb-4 rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-[12px] text-[var(--tournament-text-mid)]">
-                      Loading league settings...
-                    </div>
-                  ) : null}
-                  <Section title="Waiver settings">
-                    <SettingRow
-                      label="Waiver type"
-                      value={leagueSettings.waiverType}
-                      onChange={(v) => setLeagueSettings({ ...leagueSettings, waiverType: v })}
-                    />
-                    <SettingRow
-                      label="FAAB budget"
-                      value={leagueSettings.faabBudget}
-                      onChange={(v) => setLeagueSettings({ ...leagueSettings, faabBudget: v })}
-                      type="number"
-                    />
-                    <SettingRow
-                      label="Reset FAAB per round"
-                      value={leagueSettings.faabResetByRound}
-                      onChange={(v) => setLeagueSettings({ ...leagueSettings, faabResetByRound: v })}
-                      type="checkbox"
-                    />
-                  </Section>
-
-                  <div className="flex gap-2">
-                    <button
-                      onClick={handleSaveLeagueSettings}
-                      disabled={saving}
-                      className="flex-1 rounded-lg bg-cyan-600 px-4 py-2 text-[13px] font-bold text-white hover:bg-cyan-700 disabled:opacity-50"
-                    >
-                      {saving ? 'Saving...' : 'Save & Notify All'}
-                    </button>
-                    <button
-                      onClick={resetLeagueEditor}
-                      className="flex-1 rounded-lg border border-white/20 px-4 py-2 text-[13px] font-bold text-white hover:bg-white/10"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </>
-              )}
-            </>
-          ) : null}
-
-          {tab === 'trades' ? (
-            <>
-              <Section title="Select league to edit">
-                <div className="flex flex-wrap gap-2">
-                  {legacyFeederLeagues?.map((league) => (
-                    <button
-                      key={league.leagueId}
-                      onClick={() => handleLoadLeagueSettings(league.leagueId)}
-                      className={`px-3 py-2 rounded-lg text-[12px] font-medium transition ${
-                        selectedLeagueId === league.leagueId
-                          ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400'
-                          : 'bg-white/5 text-white/70 border border-white/10 hover:bg-white/10'
-                      }`}
-                    >
-                      {league.name}
-                    </button>
-                  ))}
-                </div>
-              </Section>
-
-              {selectedLeagueId && (
-                <>
-                  {loadingLeagueSettings ? (
-                    <div className="mb-4 rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-[12px] text-[var(--tournament-text-mid)]">
-                      Loading league settings...
-                    </div>
-                  ) : null}
-                  <Section title="Trade settings">
-                    <SettingRow
-                      label="Trade deadline week"
-                      value={leagueSettings.tradeDeadlineWeek}
-                      onChange={(v) => setLeagueSettings({ ...leagueSettings, tradeDeadlineWeek: v })}
-                      type="number"
-                    />
-                    <SettingRow
-                      label="Trade lock hours before game"
-                      value={leagueSettings.tradeLockHours}
-                      onChange={(v) => setLeagueSettings({ ...leagueSettings, tradeLockHours: v })}
-                      type="number"
-                    />
-                  </Section>
-
-                  <div className="flex gap-2">
-                    <button
-                      onClick={handleSaveLeagueSettings}
-                      disabled={saving}
-                      className="flex-1 rounded-lg bg-cyan-600 px-4 py-2 text-[13px] font-bold text-white hover:bg-cyan-700 disabled:opacity-50"
-                    >
-                      {saving ? 'Saving...' : 'Save & Notify All'}
-                    </button>
-                    <button
-                      onClick={resetLeagueEditor}
-                      className="flex-1 rounded-lg border border-white/20 px-4 py-2 text-[13px] font-bold text-white hover:bg-white/10"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </>
-              )}
-            </>
-          ) : null}
-
           {tab === 'conferences' ? (
             <Section title="Conferences">
               <ul className="space-y-3">

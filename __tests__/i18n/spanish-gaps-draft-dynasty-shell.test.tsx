@@ -330,18 +330,18 @@ function renderWorkspace(league = wsLeague(), activeTab = 'native_home') {
 const WS_EN = [
   'All leagues', 'Jump to a league', 'Hosted on AF · Beta', 'NFL · Wk 5', 'Native on AllFantasy',
   'Commissioner', '12\u00a0teams', 'League settings', 'Setup', 'Regular season', 'Offseason', 'Section', 'League section',
-  'Current section', 'League sections', 'Mobile league navigation', 'Your leagues', 'Close league switcher', 'Search your leagues',
+  'Current section', 'More league tools', 'Mobile league navigation', 'Your leagues', 'Close league switcher', 'Search your leagues',
   'League filters', 'All 2', 'On AF', 'Synced', 'Create league', 'Import league', 'Create a league', '2 leagues',
   'Collapse the league rail', 'League navigation', 'Dynasty Den, switch league',
   'League progress', 'Switch league', 'AllFantasy dashboard',
 ]
 
 describe('native league workspace', () => {
-  it('English: shell labels, phase strip and bottom bar are unchanged', () => {
+  it('English: the shell and bottom navigation show the current league sections', () => {
     const { container } = renderWorkspace(wsLeague(), 'somewhere_else')
     expectAll(readable(), WS_EN)
     const bottom = [...container.querySelector('.nl-bottom-nav')!.children].map((el) => el.textContent)
-    expect(bottom).toEqual(['League', 'Matchup', 'Team', 'Players'])
+    expect(bottom).toEqual(['League', 'Matchup', 'Team', 'Players', 'More'])
     // The phase reads on the track now; the side column that repeated it as an eyebrow is gone.
     expect(container.querySelector('.nl-phase [aria-current="step"]')!.textContent).toBe('Regular season')
     expect(container.querySelector('.nl-pc-tabs')).not.toBeNull()
@@ -352,14 +352,14 @@ describe('native league workspace', () => {
     const { container } = renderWorkspace(wsLeague(), 'somewhere_else')
     const text = readable()
     expectNone(text, ['All leagues', 'Your settings', 'Jump to a league', 'Hosted on AF', 'Native on AllFantasy', '12\u00a0teams',
-      'League settings', 'Regular season', 'Offseason', 'Current section', 'League sections', 'Search your leagues', 'All 2',
+      'League settings', 'Regular season', 'Offseason', 'Current section', 'More league tools', 'Search your leagues', 'All 2',
       'Synced', 'Create league', 'Import league', 'Create a league', '2 leagues', 'Previous league', 'switch league'])
     // The rail rows carry their own week label (LeagueRail), so the top bar's week is read where it renders.
     expect(container.querySelector('.nl-sport-week')!.textContent).toBe('NFL · Sem. 5')
     expectAll(text, ['Todas las ligas', 'Ir a una liga', 'Nativa de AllFantasy', '12\u00a0equipos', 'Temporada regular',
       'Fuera de temporada', 'Sección actual', 'Tus ligas', 'Todas 2', 'Sincronizadas', 'Importar liga', '2 ligas'])
     const bottom = [...container.querySelector('.nl-bottom-nav')!.children].map((el) => el.textContent)
-    expect(bottom).toEqual(['Liga', 'Duelo', 'Equipo', 'Jugadores'])
+    expect(bottom).toEqual(['Liga', 'Duelo', 'Equipo', 'Jugadores', 'Más'])
     // The phase is still matched on its English value; only the label changed.
     expect(container.querySelector('.nl-phase [aria-current="step"]')!.textContent).toBe('Temporada regular')
   })

@@ -845,6 +845,8 @@ export const translationsEsParity: Record<string, string> = {
   "nativeLeague.bottom.team": "Equipo",
   "nativeLeague.bottom.players": "Jugadores",
   "nativeLeague.bottom.chat": "Chat",
+  "nativeLeague.bottom.more": "Más",
+  "nativeLeague.bottom.moreTitle": "Más herramientas de la liga",
   "nativeLeague.switcher.aria": "Cambiar de liga",
   "nativeLeague.switcher.title": "Tus ligas",
   "nativeLeague.switcher.close": "Cerrar el selector de ligas",

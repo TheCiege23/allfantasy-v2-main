@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { openTeamHref } from '@/lib/orphan-marketplace/publicOpenTeam'
 import { useMessages } from '@/components/i18n/useMessages'
+import { copyText } from '@/lib/clipboard/copyText'
 import { openTeamMessages } from '@/lib/orphan-marketplace/openTeamMessages'
 import './open-team-flow.css'
 
@@ -85,6 +86,22 @@ export function OpenTeamManagerListings({ leagueId }: { leagueId: string }) {
     } finally {
       setAction(null)
     }
+  }
+
+  async function shareTeam(teamName: string, listingId: string) {
+    setError('')
+    setStatus('')
+    const url = new URL(openTeamHref(listingId), window.location.origin).href
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: teamName, url })
+        return
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') return
+      }
+    }
+    if (await copyText(url)) setStatus(m.linkCopied)
+    else setError(m.shareError)
   }
 
   async function decide(request: TeamRequest, teamName: string, decision: 'approve' | 'reject') {
@@ -189,31 +206,39 @@ export function OpenTeamManagerListings({ leagueId }: { leagueId: string }) {
           </div>
           {data.teams.length ? (
             <ul className="grid gap-3 sm:grid-cols-2">
-              {data.teams.map(team => (
-                <li key={team.rosterId} className="open-team-card flex flex-col gap-4 p-4 sm:p-5">
-                  <div className="flex items-start gap-3">
-                    <span className="open-team-row-icon"><Shirt aria-hidden="true" size={20} /></span>
-                    <div className="min-w-0">
-                      <h3 className="break-words font-semibold">{team.name}</h3>
-                      <p className="flex items-center gap-1.5 break-words text-sm text-[var(--muted)]">
-                        {team.listingId ? <CheckCircle2 aria-hidden="true" className="shrink-0" size={14} /> : null}
-                        {team.listingId ? m.listed : m.unlisted}
-                      </p>
+              {data.teams.map(team => {
+                const listingId = team.listingId
+                return (
+                  <li key={team.rosterId} className="open-team-card flex flex-col gap-4 p-4 sm:p-5">
+                    <div className="flex items-start gap-3">
+                      <span className="open-team-row-icon"><Shirt aria-hidden="true" size={20} /></span>
+                      <div className="min-w-0">
+                        <h3 className="break-words font-semibold">{team.name}</h3>
+                        <p className="flex items-center gap-1.5 break-words text-sm text-[var(--muted)]">
+                          {listingId ? <CheckCircle2 aria-hidden="true" className="shrink-0" size={14} /> : null}
+                          {listingId ? m.listed : m.unlisted}
+                        </p>
+                      </div>
                     </div>
-                  </div>
-                  <div className="open-team-actions mt-auto">
-                    {team.listingId ? <Link className="open-team-button" href={openTeamHref(team.listingId)}>{m.viewListing}<ArrowRight aria-hidden="true" size={16} /></Link> : null}
-                    <button
-                      type="button"
-                      className={team.listingId ? 'open-team-link' : 'open-team-button'}
-                      disabled={action !== null}
-                      onClick={() => void list(team.rosterId, !team.listingId)}
-                    >
-                      {action?.id === team.rosterId ? action.label : team.listingId ? m.removeListing : m.postTeam}
-                    </button>
-                  </div>
-                </li>
-              ))}
+                    <div className="open-team-actions mt-auto">
+                      {listingId ? (
+                        <>
+                          <Link className="open-team-button" href={openTeamHref(listingId)}>{m.viewListing}<ArrowRight aria-hidden="true" size={16} /></Link>
+                          <button type="button" className="open-team-link" onClick={() => void shareTeam(team.name, listingId)}>{m.shareListing}</button>
+                        </>
+                      ) : null}
+                      <button
+                        type="button"
+                        className={listingId ? 'open-team-link' : 'open-team-button'}
+                        disabled={action !== null}
+                        onClick={() => void list(team.rosterId, !listingId)}
+                      >
+                        {action?.id === team.rosterId ? action.label : listingId ? m.removeListing : m.postTeam}
+                      </button>
+                    </div>
+                  </li>
+                )
+              })}
             </ul>
           ) : <p className="open-team-card p-4 text-sm text-[var(--muted)]">{m.empty}</p>}
         </section>

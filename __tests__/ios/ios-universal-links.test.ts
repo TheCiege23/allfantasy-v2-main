@@ -20,7 +20,7 @@ import { GET } from '@/app/api/ios/app-site-association/route'
 const read = (rel: string) => fs.readFileSync(path.join(process.cwd(), rel), 'utf8')
 
 describe('the apple-app-site-association document', () => {
-  it('claims verification and individual open-team links', () => {
+  it('claims verification, invites and individual open-team links', () => {
     expect(appSiteAssociation('ABCDE12345')).toEqual({
       // Lets the app use this site's passkeys; opens no links.
       webcredentials: { apps: ['ABCDE12345.ai.allfantasy.app'] },
@@ -29,14 +29,18 @@ describe('the apple-app-site-association document', () => {
           {
             appIDs: ['ABCDE12345.ai.allfantasy.app'],
             components: [
+              { '/': '/join/bracket', exclude: true },
+              { '/': '/join/bracket/*', exclude: true },
               { '/': '/verify/email*', comment: 'Email verification links reopen the app that asked for them.' },
+              { '/': '/invite/accept', comment: 'Tracked invitations keep their code when opened in the app.' },
+              { '/': '/join/*', comment: 'Existing league invitations open in the app.' },
               { '/': '/find-league/open-team/*', comment: 'An open team listing opens its public preview in the app.' },
             ],
           },
         ],
       },
     })
-    expect(IOS_APP_LINK_PATHS).toEqual(['/verify/email*', '/find-league/open-team/*'])
+    expect(IOS_APP_LINK_PATHS).toEqual(['/verify/email*', '/invite/accept', '/join/*', '/find-league/open-team/*'])
   })
 
   it('accepts only a 10-character Apple Team ID', () => {

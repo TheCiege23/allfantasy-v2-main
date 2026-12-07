@@ -45,8 +45,9 @@ describe('Chat is the bubble, not a tab', () => {
 
   it('the bottom bar has no Chat button', () => {
     const ws = readFileSync(resolve(__dirname, '../../components/league/native/NativeLeagueWorkspace.tsx'), 'utf8')
-    expect(ws).toContain("{[homeLeafId, draftSlot ? 'draft' : 'matchups', 'roster', 'waivers'].map(")
-    expect(ws).not.toMatch(/'waivers', 'league_chat'\]\.map\(/)
+    const phoneNav = ws.slice(ws.indexOf('const phoneNav = ['), ws.indexOf('const phoneNavIds'))
+    expect(phoneNav).toContain('{ id: phaseLeafId,')
+    expect(phoneNav).not.toContain('league_chat')
   })
 
   it('every way of asking for the chat tab opens the bubble on this league instead', () => {

@@ -6,6 +6,7 @@ import { defineMessages } from '@/lib/i18n/messages'
  */
 export const pricingGuideMessages = defineMessages({
   en: {
+    allBenefits: "See all benefits",
     headPlan: (plan: string) => `You’re on ${plan}`,
     headFree: (from: string) => `Every league is free. Plans from ${from} a month`,
     headFreeNoPrice: 'Every league is free',
@@ -29,6 +30,7 @@ export const pricingGuideMessages = defineMessages({
     tokensSub: 'Tokens are for managers who do not want a subscription. Every action shows its cost before you click, and tokens you buy do not reset each month.',
   },
   es: {
+    allBenefits: "Ver todos los beneficios",
     headPlan: (plan: string) => `Tienes ${plan}`,
     headFree: (from: string) => `Todas las ligas son gratis. Planes desde ${from} al mes`,
     headFreeNoPrice: 'Todas las ligas son gratis',
