@@ -61,8 +61,8 @@ describe('saved tournament plans', () => {
     expect(db.grants).not.toHaveBeenCalled()
     expect(db.users).not.toHaveBeenCalled()
   })
-  it('loads staff names and actual granted editing capability for the owner', async () => {
-    db.grants.mockResolvedValue([{ userId: 'helper', canEditSettings: true }])
+  it('loads staff names and roles for the owner', async () => {
+    db.grants.mockResolvedValue([{ userId: 'helper', role: 'co_commissioner', canEditSettings: false }])
     db.users.mockResolvedValue([{ id: 'helper', username: 'Helper', displayName: 'Co Commish' }])
     const result = await loadSeasonBlueprint('saved', 'owner')
     expect(result?.canEditSettings).toBe(true)
@@ -70,21 +70,21 @@ describe('saved tournament plans', () => {
   })
 })
 describe('audited rule edits', () => {
-  it.each(['owner', 'helper'])('allows an authorized %s and returns the new revision', async userId => {
-    db.grant.mockResolvedValue({ userId: 'helper', canEditSettings: true })
+  it('allows the owner to edit and returns the new revision', async () => {
+    const userId = 'owner'
     expect(await updateSeasonBlueprint(userId, 'saved', 'revision-1', { ...config(), name: 'New Name' })).toEqual({ tournamentId: 'saved', revision: 'revision-2' })
     expect(db.update.mock.calls[0]![0].data.name).toBe('New Name')
     expect(db.log.mock.calls[0]![0].data.action).toBe('season_blueprint_updated')
     expect(db.log.mock.calls[0]![0].data.actorId).toBe(userId)
   })
-  it('checks a grant after acquiring the row lock', async () => {
-    db.grant.mockResolvedValue({ userId: 'helper', canEditSettings: true })
-    await updateSeasonBlueprint('helper', 'saved', 'revision-1', config())
-    expect(db.lock.mock.invocationCallOrder[0]).toBeLessThan(db.grant.mock.invocationCallOrder[0]!)
-  })
-  it.each([null, { userId: 'helper', role: 'co_commissioner', canEditSettings: false }])('blocks missing or read-only editing grants', async grant => {
-    db.grant.mockResolvedValue(grant)
+  it.each(['co_commissioner', 'live_co_commissioner'])('blocks rule edits from the %s even with an old editing grant', async role => {
+    db.grant.mockResolvedValue({ userId: 'helper', role, canEditSettings: true })
+    expect(await loadSeasonBlueprint('saved', 'helper')).toMatchObject({
+      canEditSettings: false,
+      canReviewRecovery: role === 'live_co_commissioner',
+    })
     await expect(updateSeasonBlueprint('helper', 'saved', 'revision-1', config())).rejects.toMatchObject({ status: 403 })
+    expect(db.lock).not.toHaveBeenCalled()
     expect(db.update).not.toHaveBeenCalled()
     expect(db.log).not.toHaveBeenCalled()
   })
@@ -96,7 +96,7 @@ describe('audited rule edits', () => {
   it('compares the shell timestamp and status to reject concurrent writers', async () => {
     db.lock.mockResolvedValue({ count: 0 })
     await expect(updateSeasonBlueprint('owner', 'saved', 'revision-1', config())).rejects.toMatchObject({ status: 409 })
-    expect(db.lock.mock.calls[0]![0].where).toEqual({ id: 'saved', status: 'blueprint', updatedAt: shell().updatedAt })
+    expect(db.lock.mock.calls[0]![0].where).toEqual({ id: 'saved', commissionerId: 'owner', status: 'blueprint', updatedAt: shell().updatedAt })
     expect(db.update).not.toHaveBeenCalled()
   })
   it('rejects rules after the tournament leaves planning', async () => {
@@ -115,13 +115,13 @@ describe('audited rule edits', () => {
   })
 })
 describe('owner-managed planning staff', () => {
-  it.each(['viewer', 'co_commissioner'] as const)('sets %s with explicitly bounded privileges and an audit entry', async role => {
+  it.each(['viewer', 'co_commissioner', 'live_co_commissioner'] as const)('sets %s with explicitly bounded privileges and an audit entry', async role => {
     await setBlueprintStaff('owner', 'saved', 'Helper', role)
     expect(db.upsert.mock.calls[0]![0].create).toEqual({
       tournamentId: 'saved', userId: 'helper', grantedByUserId: 'owner', role,
-      canEditSettings: role === 'co_commissioner', canBroadcast: false, canAdvance: false,
+      canEditSettings: role === 'live_co_commissioner', canBroadcast: false, canAdvance: false,
     })
-    expect(db.upsert.mock.calls[0]![0].update.canEditSettings).toBe(role === 'co_commissioner')
+    expect(db.upsert.mock.calls[0]![0].update.canEditSettings).toBe(role === 'live_co_commissioner')
     expect(db.log.mock.calls[0]![0].data.action).toBe('blueprint_staff_assigned')
   })
   it('does not let editors delegate or remove colleagues', async () => {

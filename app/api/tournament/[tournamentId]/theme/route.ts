@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
+import { toPrismaJsonInput } from '@/lib/prisma-json'
 import { getLegacyTournamentAccess, canEditHubSettings } from '@/lib/tournament/legacyTournamentAccess'
 
 export const dynamic = 'force-dynamic'
@@ -76,8 +77,8 @@ export async function PATCH(
   await prisma.legacyTournament.update({
     where: { id: tournamentId },
     data: {
-      hubSettings: newHub,
-      settings: currentSettings,
+      hubSettings: toPrismaJsonInput(newHub),
+      settings: toPrismaJsonInput(currentSettings),
     },
   })
 

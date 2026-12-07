@@ -43,10 +43,18 @@ export function SeasonRecoveryPanel({ tournamentId, isOwner = true }: { tourname
       const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error || 'Recovery could not be confirmed.')
-      setNotice(payload.action === 'retry' ? (result.failed ? 'The worker ran and still found a provider or setup issue.' : 'Worker check finished.') :
-        payload.outcome === 'reopen' ? 'The field is open for a replacement invite. Use the registration panel to create the link.' :
-        payload.action === 'resolve' ? 'Resolution saved. Resume any paused draft in its draft room within the published window.' :
-        'Case saved. Draft and advancement actions are on hold.')
+      if (payload.action === 'resume_drafts') {
+        setNotice(result.resumed ? 'Resumed ' + result.resumed + (result.resumed === 1 ? ' draft.' : ' drafts.')
+          + (result.remaining ? ' ' + result.remaining + ' still paused. Retry bulk resume to check them again.' : '')
+          : result.remaining ? 'Drafts are still paused. Check the player pools and try again.'
+          : 'No drafts from this case are ready to resume.')
+      } else {
+        setNotice(payload.action === 'retry' ? (result.failed ? 'The worker ran and still found a provider or setup issue.' : 'Worker check finished.') :
+          payload.outcome === 'reopen' ? 'The field is open for a replacement invite. Use the registration panel to create the link.' :
+          payload.outcome === 'reissue' ? 'Correction applied. The worker will prepare the revised draft rooms. Managers can check Tournament Entry for their assignments.' :
+          payload.action === 'resolve' ? 'Resolution saved. Resume eligible drafts from this case below. Individual draft rooms still have their own controls.' :
+          'Case saved. Draft and advancement actions are on hold.')
+      }
       setResolution('')
       setReason('')
       setMatchId('')
@@ -59,7 +67,7 @@ export function SeasonRecoveryPanel({ tournamentId, isOwner = true }: { tourname
   }
 
   const match = board?.matchups.find(row => row.id === matchId)
-  return <section aria-label="Tournament recovery" className="space-y-4 rounded-2xl border border-white/15 bg-slate-950 p-4 text-white sm:p-6">
+  return <section id="tournament-recovery" aria-label="Tournament recovery" className="space-y-4 rounded-2xl border border-white/15 bg-slate-950 p-4 text-white sm:p-6">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-xl font-semibold">Tournament recovery</h2>
       <button type="button" className={button} disabled={busy} onClick={() => refresh().catch(error => setError(error.message))}>Refresh recovery</button>
@@ -78,6 +86,8 @@ export function SeasonRecoveryPanel({ tournamentId, isOwner = true }: { tourname
       {isOwner && <><label className="block text-sm">Reason for resolution<input className={field + ' mt-1 block w-full'} value={resolution} maxLength={500} onChange={e => setResolution(e.target.value)} /></label>
       <div className="flex flex-wrap gap-2">
         {item.impact.eligible && <button type="button" className={button} disabled={busy || !resolution.trim()} onClick={() => action({ action: 'resolve', caseId: item.id, outcome: 'apply', reason: resolution })}>Apply reviewed {item.kind === 'withdrawal' ? 'replacement' : 'correction'}</button>}
+        {item.kind === 'correction' && item.impact.canReissue && <button type="button" className={button} disabled={busy || !resolution.trim()}
+          onClick={() => action({ action: 'resolve', caseId: item.id, outcome: 'reissue', reason: resolution })}>Apply correction and reissue assignments</button>}
         {item.impact.canReopen && <button type="button" className={button} disabled={busy || !resolution.trim()} onClick={() => action({ action: 'resolve', caseId: item.id, outcome: 'reopen', reason: resolution })}>Reopen registration for this seat</button>}
         <button type="button" className={button} disabled={busy || !resolution.trim()} onClick={() => action({ action: 'resolve', caseId: item.id, outcome: 'retain', reason: resolution })}>Keep saved outcome and release hold</button>
       </div></>}
@@ -121,8 +131,18 @@ export function SeasonRecoveryPanel({ tournamentId, isOwner = true }: { tourname
         </div>}
       </div>
     </details>}
+    {isOwner && board?.resolutions.some(item => item.resumableDrafts > 0) && <div className="space-y-2 rounded-xl border border-cyan-300/30 p-3">
+      <h3 className="font-semibold">Drafts ready to resume</h3>
+      {board.resolutions.map(item => item.caseId && item.resumableDrafts > 0 && <div key={item.id} className="space-y-1">
+        <p className="text-sm">{item.summary}</p>
+        <button type="button" className={button} disabled={busy} onClick={() => action({ action: 'resume_drafts', caseId: item.caseId })}>
+          Resume {item.resumableDrafts} {item.resumableDrafts === 1 ? 'draft' : 'drafts'} from this case
+        </button>
+      </div>)}
+    </div>}
     {!!board?.resolutions.length && <details><summary className="min-h-11 cursor-pointer py-2 text-cyan-200">Resolution history</summary>
-      <ul className="space-y-2 text-sm">{board.resolutions.map(item => <li key={item.id}>{item.outcome === 'apply' ? 'Applied' : item.outcome === 'reopen' ? 'Registration reopened' : 'Saved outcome retained'} · {item.summary ?? 'Recovery review'}<span className="block">{item.requestReason && 'Request · ' + item.requestReason + ' · '}Resolution · {item.reason}</span><span className="block break-all text-xs text-slate-400">Case {item.caseId} · {new Date(item.resolvedAt).toLocaleString()}</span></li>)}</ul>
+      <ul className="space-y-2 text-sm">{board.resolutions.map(item => <li key={item.id}>{item.outcome === 'reissue' ? 'Draft reissue approved' : item.outcome === 'apply' ? 'Applied' : item.outcome === 'reopen' ? 'Registration reopened' : 'Saved outcome retained'} · {item.summary ?? 'Recovery review'}<span className="block">{item.requestReason && 'Request · ' + item.requestReason + ' · '}Resolution · {item.reason}</span><span className="block break-all text-xs text-slate-400">Case {item.caseId} · {new Date(item.resolvedAt).toLocaleString()}</span>
+      </li>)}</ul>
     </details>}
   </section>
 }

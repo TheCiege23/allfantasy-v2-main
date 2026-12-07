@@ -14,6 +14,7 @@ import { ensureDailySportSeasonStart } from '@/lib/season-week/deriveDailySportS
 import { hydrateRedraftLineupLocks } from '@/lib/redraft/lineupLock'
 import { isDailyLineupScoringEnabled } from '@/lib/redraft/dailyLineups'
 import { resolveEffectiveRedraftWeek } from '@/lib/season-week/effectiveRedraftWeek'
+import { editableTournamentGameSport } from '@/lib/tournament/seasonGameLineupEvidence'
 
 export type LineupLockResolveArgs = {
   leagueId: string
@@ -375,6 +376,7 @@ export async function resolveFullLineupLockContext(rawArgs: LineupLockResolveArg
   const args = await withCurrentLockWeek(rawArgs, now)
   const nbaSurvivor = args.sport.toUpperCase() === 'NBA' && String(args.leagueVariant ?? '').toLowerCase() === 'survivor'
   const dailyLineups = isDailyLineupScoringEnabled(args.settings, args.sport)
+  const gameLineupSport = editableTournamentGameSport({ sport: args.sport, settings: args.settings, lifecycleState: args.lifecycleState ?? '' })
   const base: LineupLockResult = evaluateLineupLock({
     sport: args.sport,
     now,
@@ -384,7 +386,7 @@ export async function resolveFullLineupLockContext(rawArgs: LineupLockResolveArg
   })
 
   const concept = resolveConceptRosterLineupRules(args.settings)
-  let locked = nbaSurvivor && args.editingWeek === args.leagueWeek ? false : base.locked
+  let locked = gameLineupSport || (nbaSurvivor && args.editingWeek === args.leagueWeek) ? false : base.locked
   let reason = locked ? base.reason : undefined
   let policy: string = nbaSurvivor && args.editingWeek === args.leagueWeek ? 'nba_first_game_weekly' : base.policy
 
@@ -418,7 +420,29 @@ export async function resolveFullLineupLockContext(rawArgs: LineupLockResolveArg
   let kick = nbaSurvivor && args.editingWeek === args.leagueWeek
     ? await resolveNbaSurvivorGameDayLocks(args, now)
     : computePerPlayerKickoffLocks(args.playerData, now)
-  if (!nbaSurvivor) {
+  if (gameLineupSport) {
+    const { loadSeasonDraftContext } = await import('@/lib/tournament/seasonDraftRuntime')
+    const { readTournamentGameLineupLocks } = await import('@/lib/tournament/seasonGameLineupEvidence')
+    const [season, roster, binding] = await Promise.all([
+      prisma.redraftSeason.findFirst({ where: { leagueId: args.leagueId, status: 'active' } }),
+      prisma.roster.findUnique({ where: { id: args.rosterId }, select: { redraftRosterId: true } }),
+      loadSeasonDraftContext(args.leagueId),
+    ])
+    const rules = binding?.config.rules
+    const period = rules?.calendar.periods.find(item => item.number === season?.currentWeek)
+    const ids = season && roster?.redraftRosterId && binding && period && rules?.lineupLock === 'individual_game' && args.editingWeek === season.currentWeek
+      ? await readTournamentGameLineupLocks(prisma, {
+        sport: gameLineupSport, tournamentId: binding.tournamentId, leagueId: args.leagueId, seasonId: season.id, season: season.season,
+        period: period.number, manifestHash: binding.manifestHash, startsAt: new Date(period.startsAt), endsAt: new Date(period.endsAt),
+      }, roster.redraftRosterId, now)
+      : null
+    if (!ids) {
+      locked = true
+      reason = reason ?? 'The active tournament lineup or game schedule is unavailable.'
+    }
+    policy = locked ? policy : gameLineupSport.toLowerCase() + '_tournament_game'
+    kick = { lockedPlayerIds: ids ?? [], reasons: Object.fromEntries((ids ?? []).map(id => [id, 'This player is locked for today’s games.'])) }
+  } else if (!nbaSurvivor) {
     // Schedule-derived weekly locks for daily sports, added to (never replacing) the kickoff heuristic.
     // A schedule read that fails keeps the previous behaviour rather than blocking every save.
     let weeklyFailed = false

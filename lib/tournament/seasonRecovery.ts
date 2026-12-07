@@ -9,14 +9,19 @@ import { seasonContractHash } from './seasonCalendarVerification'
 import { readSeasonStageManifest } from './seasonNativeContract'
 import { loadSeasonStage, lockSeasonShell } from './seasonRounds'
 import { seasonScoringId } from './seasonDraftHandoff'
+import { controlSeasonDraft } from './seasonDraftControls'
+import { resolveSeasonDraftWindow } from './seasonRules'
 import { SEASON_CUT_FINALIZED, type SeasonCutDecision } from './seasonReportPublication'
 import { analyzeSeasonScoreCorrection, applySeasonScoreCorrection, firstSeasonStageDraft, inspectSeasonStageRooms } from './seasonScoreRecovery'
-import { findOpenSeasonRecoveries, newestSeasonEvent, RECOVERY_REQUESTED, RECOVERY_RESOLVED, SCORE_DELAYED, SCORE_RECOVERED, OPENING_FIELD_REOPENED } from './seasonRecoveryState'
-import { recoveryReason, scoreCorrectionSchema, type RecoveryCase, type RecoveryImpact, type RecoveryMatch, type ScoreCorrection } from './seasonRecoveryContract'
+import { findOpenSeasonRecoveries, newestSeasonEvent, RECOVERY_REQUESTED, RECOVERY_RESOLVED, SCORE_DELAYED, SCORE_RECOVERED, OPENING_FIELD_REOPENED, unresolvedSeasonScoreDelays } from './seasonRecoveryState'
+import { recoveryReason, scoreCorrectionSchema, type RecoveryCase, type RecoveryImpact, type RecoveryMatch, type RecoveryResolution, type ScoreCorrection } from './seasonRecoveryContract'
 
 type Field = NonNullable<Awaited<ReturnType<typeof loadSeasonStage>>>
-type StoredCase = Omit<Extract<RecoveryCase, { kind: 'withdrawal' }>, 'id' | 'openedAt'> & { entrantId: string; fieldId: string; replacementId?: string }
+type DraftPause = { leagueId: string; sessionId: string; version: number }
+type StoredCase = (
+  Omit<Extract<RecoveryCase, { kind: 'withdrawal' }>, 'id' | 'openedAt'> & { entrantId: string; fieldId: string; replacementId?: string }
   | Omit<Extract<RecoveryCase, { kind: 'correction' }>, 'id' | 'openedAt'> & { input: ScoreCorrection; revision: number }
+) & { pausedDrafts?: DraftPause[]; pausedStage?: number }
 
 const conflict = (message: string) => new BlueprintOperationError(message, 409)
 const hidden = () => new BlueprintOperationError('Tournament recovery is unavailable.', 404)
@@ -38,28 +43,31 @@ async function pauseRecoveryDrafts(tx: Prisma.TransactionClient, tournamentId: s
   const sessions = await tx.draftSession.findMany({
     where: { id: { in: rooms.flatMap(room => room.draftSessionId ? [room.draftSessionId] : []) }, status: 'in_progress' },
   })
+  const paused: DraftPause[] = []
   for (const session of sessions) {
     const remaining = session.overnightFrozenPickSeconds ?? (session.timerEndAt
       ? Math.max(0, Math.ceil((session.timerEndAt.getTime() - now.getTime()) / 1000)) : session.timerSeconds ?? 0)
     const auction = session.draftType === 'auction' && session.auctionState && typeof session.auctionState === 'object' && !Array.isArray(session.auctionState)
       ? toPrismaJsonInput({ ...session.auctionState, bidTimerEndAt: null }) : undefined
-    await tx.draftSession.update({ where: { id: session.id }, data: {
+    const changed = await tx.draftSession.updateMany({ where: { id: session.id, version: session.version, status: 'in_progress' }, data: {
       status: 'paused', timerEndAt: null, overnightFrozenPickSeconds: null, pausedRemainingSeconds: remaining,
       pausedByUserId: null, version: { increment: 1 }, ...(auction ? { auctionState: auction } : {}),
     } })
+    if (changed.count) paused.push({ leagueId: session.leagueId, sessionId: session.id, version: session.version + 1 })
   }
+  return paused
 }
 
 async function saveCase(tx: Prisma.TransactionClient, tournamentId: string, userId: string, id: string, data: StoredCase, now: Date, currentStage: number) {
   const existing = await tx.tournamentAuditLog.findFirst({ where: { id, tournamentId, action: RECOVERY_REQUESTED } })
   if (existing) return { caseId: id, reused: true }
   if ((await findOpenSeasonRecoveries(tx, tournamentId)).length) throw conflict('Resolve the open recovery case before opening another.')
+  const pausedDrafts = await pauseRecoveryDrafts(tx, tournamentId, currentStage, now)
   await tx.tournamentAuditLog.create({ data: {
     id, tournamentId, roundNumber: data.stage, actorType: 'user', actorId: userId, action: RECOVERY_REQUESTED,
     targetType: 'recovery', targetId: data.kind === 'withdrawal' ? data.entrantId : data.matchupId,
-    createdAt: now, data: toPrismaJsonInput(data),
+    createdAt: now, data: toPrismaJsonInput({ ...data, pausedStage: currentStage, pausedDrafts }),
   } })
-  await pauseRecoveryDrafts(tx, tournamentId, currentStage, now)
   return { caseId: id, reused: false }
 }
 
@@ -224,7 +232,7 @@ async function reopenSeasonField(tx: Prisma.TransactionClient, tournamentId: str
   } })
 }
 
-export async function resolveSeasonRecovery(userId: string, tournamentId: string, caseId: string, outcome: 'apply' | 'retain' | 'reopen', reason: string, now = new Date()) {
+export async function resolveSeasonRecovery(userId: string, tournamentId: string, caseId: string, outcome: RecoveryResolution, reason: string, now = new Date()) {
   reason = recoveryReason.parse(reason)
   return prisma.$transaction(async tx => {
     const shell = await ownerShell(tx, tournamentId, userId)
@@ -244,15 +252,18 @@ export async function resolveSeasonRecovery(userId: string, tournamentId: string
       if (shell.status !== 'rules_published' || currentStage !== 1 || data.kind !== 'withdrawal') throw conflict('This case cannot reopen registration.')
       await reopenSeasonField(tx, tournamentId, caseId, data, userId, effectiveAt)
     }
-    if (outcome === 'apply') {
+    if (outcome === 'apply' || outcome === 'reissue') {
       if (shell.status !== 'rules_published') throw conflict('The tournament is no longer active.')
-      if (data.kind === 'withdrawal') applied = await applyWithdrawal(tx, tournamentId, caseId, data, currentStage, effectiveAt)
+      if (data.kind === 'withdrawal') {
+        if (outcome === 'reissue') throw conflict('Only a score correction can reissue draft assignments.')
+        applied = await applyWithdrawal(tx, tournamentId, caseId, data, currentStage, effectiveAt)
+      }
       else {
         const analysis = await analyzeSeasonScoreCorrection(tx, tournamentId, currentStage, shell.status, data.input, effectiveAt)
         if ((analysis.snapshot.revision ?? 1) !== data.revision || analysis.match.homeScore !== data.before[0] || analysis.match.awayScore !== data.before[1]) {
           throw conflict('The score changed since this proposal. Review the latest score.')
         }
-        await applySeasonScoreCorrection(tx, tournamentId, caseId, data.input, analysis, effectiveAt)
+        await applySeasonScoreCorrection(tx, tournamentId, caseId, data.input, analysis, effectiveAt, outcome === 'reissue')
       }
     }
     await tx.tournamentAuditLog.create({ data: {
@@ -261,6 +272,51 @@ export async function resolveSeasonRecovery(userId: string, tournamentId: string
     } })
     return { caseId, outcome, reused: false, ...(applied ?? {}) }
   }, { timeout: 30_000 })
+}
+
+async function recoveryDrafts(field: Field | null, requests: StoredCase[]) {
+  if (!field) return () => [] as DraftPause[]
+  const { config, stage = 1, leagues } = field.manifest
+  const stops = new Map(leagues.map(room => [
+    seasonResourceId(field.id, room.key), Date.parse(resolveSeasonDraftWindow(config.rules!.calendar, stage, room)?.completeBy ?? ''),
+  ]))
+  const ids = requests.filter(request => request.pausedStage === stage).flatMap(request =>
+    (request.pausedDrafts ?? []).map(draft => draft.sessionId))
+  if (!ids.length) return () => [] as DraftPause[]
+  const sessions = await prisma.draftSession.findMany({ where: { id: { in: ids }, status: 'paused', pausedByUserId: null },
+    select: { id: true, version: true, leagueId: true } })
+  const byId = new Map(sessions.map(session => [session.id, session]))
+  return (request?: StoredCase) => request?.pausedStage === stage ? (request.pausedDrafts ?? []).filter(draft => {
+    const session = byId.get(draft.sessionId)
+    return session?.leagueId === draft.leagueId && session.version === draft.version
+      && (stops.get(draft.leagueId) ?? 0) > Date.now()
+  }) : []
+}
+
+export async function resumeSeasonRecoveryDrafts(userId: string, tournamentId: string, caseId: string) {
+  const shell = await prisma.tournamentShell.findFirst({ where: { id: tournamentId, commissionerId: userId,
+    status: 'rules_published' }, select: { currentRoundNumber: true } })
+  if (!shell) throw hidden()
+  const [request, resolution, open, field] = await Promise.all([
+    prisma.tournamentAuditLog.findFirst({ where: { id: caseId, tournamentId, action: RECOVERY_REQUESTED } }),
+    prisma.tournamentAuditLog.findFirst({ where: { id: seasonResourceId(caseId, 'resolution'), tournamentId,
+      action: RECOVERY_RESOLVED, targetId: caseId } }),
+    findOpenSeasonRecoveries(prisma, tournamentId),
+    loadSeasonStage(tournamentId, Math.max(1, shell.currentRoundNumber)),
+  ])
+  if (!request) throw hidden()
+  if (!resolution || open.length) throw conflict('Resolve tournament recovery before resuming its drafts.')
+  const data = request.data as StoredCase
+  const drafts = (await recoveryDrafts(field, [data]))(data)
+  const deadline = performance.now() + 32_000
+  let resumed = 0
+  for (let index = 0; index < drafts.length && performance.now() < deadline; index += 4) {
+    const outcomes = await Promise.allSettled(drafts.slice(index, index + 4).map(draft =>
+      controlSeasonDraft(draft.leagueId, 'resume', userId, undefined, { ...draft, caseId })))
+    resumed += outcomes.filter(result => result.status === 'fulfilled' && result.value === true).length
+  }
+  const remaining = (await recoveryDrafts(field, [data]))(data).length
+  return { resumed, remaining }
 }
 
 export async function loadSeasonRecovery(userId: string, tournamentId: string, stage?: number, period?: number) {
@@ -277,8 +333,7 @@ export async function loadSeasonRecovery(userId: string, tournamentId: string, s
     }),
   ])
   const requests = new Map(records.filter(row => row.action === RECOVERY_REQUESTED).map(row => [row.id, row.data as StoredCase]))
-  const recovered = new Set(records.filter(row => row.action === SCORE_RECOVERED).map(row => row.targetId))
-  const delays = records.filter(row => row.action === SCORE_DELAYED && !recovered.has(row.id))
+  const delays = unresolvedSeasonScoreDelays(records)
   const leagues = await prisma.tournamentLeague.findMany({
     where: { tournamentId, OR: [
       { leagueId: { in: delays.flatMap(row => row.targetId ? [row.targetId] : []) } },
@@ -301,6 +356,12 @@ export async function loadSeasonRecovery(userId: string, tournamentId: string, s
   }
   const field = shell.status === 'rules_published' ? await loadSeasonStage(tournamentId, Math.max(1, shell.currentRoundNumber)) : null
   const entrants = field?.manifest.leagues.flatMap(pool => pool.members.map(member => ({ id: member.id, name: member.displayName }))) ?? []
+  const resolved = records.filter(row => row.action === RECOVERY_RESOLVED)
+  const isOwner = shell.commissionerId === userId
+  const resumeDrafts = await recoveryDrafts(isOwner && !open.length ? field : null, resolved.flatMap(row => {
+    const request = row.targetId && requests.get(row.targetId)
+    return request ? [request] : []
+  }))
   return {
     entrants,
     cases: open.map(row => {
@@ -312,12 +373,13 @@ export async function loadSeasonRecovery(userId: string, tournamentId: string, s
     }),
     delays: delays.map(row => ({ id: row.id, leagueName: leagueById.get(row.targetId) ?? 'League', openedAt: row.createdAt.toISOString(),
       ...(row.data as { period: number; stage: number; ownerId: string; escalationAt: string }) })),
-    resolutions: records.filter(row => row.action === RECOVERY_RESOLVED).map(row => {
+    resolutions: resolved.map(row => {
       const request = row.targetId ? requests.get(row.targetId) : undefined
       const summary = request?.kind === 'withdrawal' ? 'Withdrawal · ' + request.manager
         : request?.kind === 'correction' ? 'Score correction · ' + request.home + ' · ' + request.before.join('–') + ' → ' + request.after.join('–') : null
       return { id: row.id, caseId: row.targetId, resolvedAt: row.createdAt.toISOString(), summary, requestReason: request?.reason,
-        ...(row.data as { outcome: 'apply' | 'retain' | 'reopen'; reason: string }) }
+        resumableDrafts: resumeDrafts(request).length,
+        ...(row.data as { outcome: RecoveryResolution; reason: string }) }
     }),
     currentStage: Math.max(1, shell.currentRoundNumber), status: shell.status, matchups,
   }

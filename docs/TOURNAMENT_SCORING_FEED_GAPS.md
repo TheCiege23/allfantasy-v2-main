@@ -24,3 +24,27 @@ Status: internal locked-setup ingestion boundary, not a running provider worker 
 6. **Staging:** validate identities, source contracts, payload retention, query performance, transaction contention and a complete multi-league season on real Postgres before activation. Existing runtime/lineup/cap/IR/trade and mobile gates remain.
 
 Formats: nba_ri_box_v1 (measured supported raw NBA fields), canonical_game_v1 (trusted complete normalized NFL/NBA facts), nfl_canonical_game_v1 (NFL-only canonical form). Canonical envelopes do not establish vendor completeness by themselves. All formats are internal; no public stat/score ingest API exists.
+
+## Seven-sport release evidence
+
+The December 7, 2026 replays used isolated PostgreSQL and synthetic manager accounts. They covered creation, native draft and roster handoff, weekly delivery, advancement, and the points championship. Live sign-off needs a dated, complete provider snapshot and the corresponding lineup, scoring, and correction receipts.
+
+| Sport | Rehearsal passed | Live evidence still needed |
+| --- | --- | --- |
+| NFL | 240 managers through 120 and 12. Simultaneous starts, missing result, room reissue, first-pick safeguard, and 12- and 24-manager fields. | Rolling Insights ticket RICC-12306 asks for actual kickoffs, explicit DNP and zero rows, complete original and corrected game boxes, and closure evidence. Replay the full slate with a correction that changes the cut. |
+| MLB | 36 managers. Doubleheader, first-pitch locks, postponement, correction, first-pick safeguard, and championship tiebreak. Hosted 24-hour run and automatic Sheets, Hub, and three league-update comparison passed. | Confirm the dated opening slate and live provider receipts before launch. Standard 5×5 and 6×6 league creation passed. Tournament-stage roto is a separate scoring mode still to implement. |
+| NBA | 36 managers through three drafts and the final. | Prove attribution and corrections for every enabled stat, including technical and flagrant fouls. |
+| NHL | 36 managers through three drafts and the final. | Compare actual puck-drop receipts with the complete official original and corrected boxes. |
+| NCAAF | 36 managers. Missing-player protection, corrected cut, owner reissue, and first-pick safeguard. | Confirm the official calendar and complete original and corrected player boxes for the published slate. |
+| NCAAB | 36 managers through three drafts and the final. | Confirm the official calendar, game starts, and full box-score correction coverage for the published slate. |
+| Soccer | 36 managers. The postponed match scored exactly once in its rescheduled period. | Confirm the competition, dated schedule, lineup/start evidence, and complete original and corrected match events. |
+
+For each sport, record the provider and competition, dated calendar, source and revision IDs, matched player/game coverage, lineup cutoff receipt, score comparison, and whether a correction reached the Hub and scheduled reports. A rehearsal pass is evidence for the application workflow. Live certification requires the provider records for that sport.
+
+### MLB tournament rotisserie proposal
+
+Use the current MLB 5×5 and 6×6 category definitions and freeze one preset and the same eligibility rules for every room. Store each locked starter’s counting components and source revision for the scoring period. Sum those components over the stage before computing AVG, ERA and WHIP. Rate statistics use the accumulated denominator, and zero denominators follow the existing unqualified ranking rule. Reset category totals after each redraft.
+
+Use 12-team room category standings for automatic places. For wildcards, use the same category rules to rank the stage field together, so a wildcard score is comparable across rooms. Keep the qualification count and seed order from the published setup. The last 12 teams compete over the final stage’s categories, with a published tie rule for any championship tie.
+
+Before a cut is official, require complete standings from every room. A provider correction re-aggregates its source period and revises the standings, cut and weekly publication together. Reissue any affected assigned room only before its first pick. Verify a counting-stat correction and a ratio-stat correction, each with more than one scoring period, alongside the doubleheader, postponement and first-pick cutoff rehearsals.

@@ -9,6 +9,16 @@ function localDateTimeValue(instant: string | Date) {
   const pad = (value: number) => String(value).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
+function defaultRegistrationDeadline(openingDraftAt: string) {
+  const minute = 60_000
+  const draftMinute = Math.floor(Date.parse(openingDraftAt) / minute) * minute
+  const now = Date.now()
+  if (!Number.isFinite(draftMinute) || draftMinute <= now) return ''
+  const dayBefore = draftMinute - 24 * 60 * minute
+  const deadline = dayBefore > now ? dayBefore : Math.ceil((now + draftMinute) / (2 * minute)) * minute
+  return localDateTimeValue(new Date(deadline))
+}
+
 export function SeasonRegistrationManager({ tournamentId, publicationId }: { tournamentId: string; publicationId: string }) {
   const [board, setBoard] = useState<SeasonRegistrationBoard | null>(null)
   const [closes, setCloses] = useState('')
@@ -27,7 +37,7 @@ export function SeasonRegistrationManager({ tournamentId, publicationId }: { tou
     if (initial && body.board) {
       setLimit(body.board.waitlistLimit)
       if (body.board.closesAt) setCloses(localDateTimeValue(body.board.closesAt))
-      else if (body.board.openingDraftAt) setCloses(localDateTimeValue(new Date(Date.parse(body.board.openingDraftAt) - 24 * 3600000)))
+      else if (body.board.openingDraftAt) setCloses(defaultRegistrationDeadline(body.board.openingDraftAt))
     }
   }
   useEffect(() => { let live = true; reload(true).catch(e => { if (live) setError(e.message) }); return () => { live = false } }, [tournamentId])
@@ -52,13 +62,15 @@ export function SeasonRegistrationManager({ tournamentId, publicationId }: { tou
     {notice && <p role="status" className="text-cyan-200">{notice}</p>}
     {board && <>
       <p>{board.registered}/{board.capacity} registered · {board.waitlisted} waiting · {board.state.replaceAll('_', ' ')}</p>
-      <p className="text-sm text-amber-200">{board.fullField ? 'The field is full. League provisioning and draft readiness checks still need to pass.' : 'The full configured field is required before leagues and drafts can launch.'}</p>
+      {!board.frozenField && <p className="text-sm text-amber-200">{board.fullField
+        ? 'All places are filled. Review the entrants, then lock the field to assign opening leagues.'
+        : 'Places remaining before opening leagues can be assigned: ' + (board.capacity - board.registered)}</p>}
       {board.frozenField ? <section className="space-y-3 rounded-xl border border-cyan-300/30 p-4" aria-label="Frozen opening field">
-        <h3 className="font-semibold">Opening field frozen</h3><p>Registration and participant changes are locked. These assignments will be reused for setup retries. Drafts are not yet ready to launch.</p>
+        <h3 className="font-semibold">Opening field frozen</h3><p>Registration is closed and the opening assignments are saved. Manage the opening drafts below.</p>
         <p className="break-all text-xs text-slate-400">Manifest: {board.frozenField.manifestHash}</p>
         {board.frozenField.leagues.map(league => <details key={league.key}><summary className="min-h-11 cursor-pointer py-2">{league.name} · {league.slots} teams{league.division ? ' · ' + league.division : ''}</summary><ol className="space-y-2 pl-4">{league.members.map(member => <li key={member.id}>Draft slot {member.draftSlot}: {member.displayName} · waiver priority {member.waiverPriority}</li>)}</ol></details>)}
       </section> : <div className="space-y-3 rounded-xl border border-amber-300/30 p-4">
-        <p>Freezing closes registration, locks withdrawals and records a single random opening assignment. Review the full roster first; this step cannot be undone in this workflow.</p>
+        <p>Freezing closes registration, locks withdrawals and saves the opening assignments and randomized draft order. Review the full roster first; this step cannot be undone in this workflow.</p>
         <label className="flex items-start gap-3"><input type="checkbox" className="mt-1 h-5 w-5" checked={confirmFreeze} disabled={busy || !board.fullField} onChange={e => setConfirmFreeze(e.target.checked)} />I have reviewed the full field and want to lock these entrants.</label>
         <button className="min-h-11 rounded-xl border border-amber-300/50 px-4 disabled:opacity-40" disabled={busy || !board.fullField || !confirmFreeze} onClick={() => action('freeze', { publicationId })}>Freeze field and assign opening leagues</button>
       </div>}

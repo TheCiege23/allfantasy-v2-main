@@ -1,17 +1,50 @@
 import type { SeasonBlueprint } from './seasonBlueprint'
-export type SeasonDraftPlayer = { playerId: string; playerName: string; position: string; team?: string | null; adp?: number | null; rank?: number | null; projectedPoints?: number | null; draftIdProvenance?: { namespace: 'sleeper' | 'rolling_insights' | 'unknown'; sourceRecordId: string | null } }
-const base = { NFL: ['QB', 'RB', 'WR', 'TE', 'K', 'DST'], NBA: ['PG', 'SG', 'SF', 'PF', 'C'] }
-export function seasonPlayerPositions(sport: 'NFL' | 'NBA', position: string) {
-  const tokens = position.toUpperCase().replace(/D\/ST|DEFENSE|DEF/g, 'DST').split(/[\s,\/|;-]+/).filter(Boolean)
-  return [...new Set(tokens)].filter(p => base[sport].includes(p))
+import { DAILY_REDRAFT_ROSTER_LAYOUTS } from '@/lib/sportConfig/dailySportRedraftRoster'
+import { SOCCER_SLOT_MAP } from '@/lib/soccer-roster/SoccerRosterTemplates'
+export type SeasonDraftPlayer = {
+  playerId: string
+  playerName: string
+  position: string
+  team?: string | null
+  adp?: number | null
+  rank?: number | null
+  projectedPoints?: number | null
+  imageUrl?: string | null
+  teamLogoUrl?: string | null
+  statSeason?: string | null
+  displayStats?: Record<string, number | null>
+  draftIdProvenance?: { namespace: 'sleeper' | 'rolling_insights' | 'unknown'; sourceRecordId: string | null }
 }
-function eligible(c: SeasonBlueprint, slot: string): string[] {
-  if (c.sport === 'NFL') return slot === 'FLEX' ? ['RB', 'WR', 'TE'] : slot === 'SUPERFLEX' ? ['QB', 'RB', 'WR', 'TE'] : [slot]
+const mlbHitters = ['C', '1B', '2B', '3B', 'SS', 'OF', 'DH']
+const basketball = ['PG', 'SG', 'SF', 'PF', 'C']
+const soccerPositions = ['GK', 'DEF', 'MID', 'FWD'].flatMap(slot => SOCCER_SLOT_MAP.get(slot)!.eligiblePositions)
+const base = { SOCCER: soccerPositions, NFL: ['QB', 'RB', 'WR', 'TE', 'K', 'DST'], NCAAF: ['QB', 'RB', 'WR', 'TE', 'K'], NBA: basketball, NCAAB: basketball, MLB: [...mlbHitters, 'SP', 'RP', 'P'], NHL: DAILY_REDRAFT_ROSTER_LAYOUTS.NHL.draftablePlayerPositions }
+export function seasonPlayerPositions(sport: SeasonBlueprint['sport'], position: string) {
+  const raw = position.toUpperCase()
+  const tokens = (sport === 'NFL' ? raw.replace(/D\/ST|DEFENSE|DEF/g, 'DST') : raw).split(/[\s,\/|;-]+/).filter(Boolean)
+  let positions = tokens
+  if (sport === 'MLB') positions = tokens.map(token => ['LF', 'CF', 'RF'].includes(token) ? 'OF' : token)
+  if (sport === 'SOCCER') {
+    const aliases: Record<string, string> = { GOALKEEPER: 'GK', DEFENDER: 'DEF', MIDFIELDER: 'MID', FORWARD: 'FWD' }
+    positions = tokens.map(token => aliases[token] ?? token)
+  }
+  if (sport === 'NCAAB') positions = tokens.flatMap(token => {
+    if (token === 'G' || token === 'GUARD') return ['PG', 'SG']
+    if (token === 'F' || token === 'FORWARD') return ['SF', 'PF']
+    return [token === 'CENTER' ? 'C' : token]
+  })
+  return [...new Set(positions)].filter(p => base[sport].includes(p))
+}
+export function seasonStarterEligiblePositions(c: SeasonBlueprint, slot: string): string[] {
+  if (c.sport === 'NFL' || c.sport === 'NCAAF') return slot === 'FLEX' ? ['RB', 'WR', 'TE'] : slot === 'SUPERFLEX' ? ['QB', 'RB', 'WR', 'TE'] : [slot]
+  if (c.sport === 'MLB') return slot === 'UTIL' ? mlbHitters : slot === 'P' ? ['SP', 'RP', 'P'] : [slot]
+  if (c.sport === 'SOCCER') return [...(SOCCER_SLOT_MAP.get(slot)?.eligiblePositions ?? [])]
+  if (c.sport === 'NHL') return [...(DAILY_REDRAFT_ROSTER_LAYOUTS.NHL.starters.find(entry => entry.key === slot)?.eligiblePositions ?? [])]
   return slot === 'G' ? ['PG', 'SG'] : slot === 'F' ? ['SF', 'PF'] : slot === 'UTIL' ? base.NBA : [slot]
 }
 export function seasonDraftSlots(c: SeasonBlueprint) {
   if (!c.rules) throw new Error('Frozen playing rules are required.')
-  const starters = c.rules.starters.flatMap(s => Array.from({ length: s.count }, () => eligible(c, s.position)))
+  const starters = c.rules.starters.flatMap(s => Array.from({ length: s.count }, () => seasonStarterEligiblePositions(c, s.position)))
   const bench = [...new Set(starters.flat())]
   return [...starters, ...Array.from({ length: c.rules.bench }, () => bench)]
 }

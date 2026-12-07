@@ -24,6 +24,12 @@ it('requires the frozen owner contract before any schedule or live request', asy
   expect(source.schedule).not.toHaveBeenCalled()
   expect(source.live).not.toHaveBeenCalled()
 })
+it.each(['NHL', 'NCAAF', 'SOCCER'])('keeps %s live box requests blocked before any provider call', async sport => {
+  source.contract.mockResolvedValue({ manifest: { config: { sport } } })
+  await expect(reviewSeasonPeriodLiveFeed('owner', 't1', 'f1', 1)).rejects.toThrow('Live ' + sport + ' tournament box coverage is not certified.')
+  expect(source.schedule).not.toHaveBeenCalled()
+  expect(source.live).not.toHaveBeenCalled()
+})
 it('returns safe counts without raw boxes or launch permission', async () => {
   const result = await reviewSeasonPeriodLiveFeed('owner', 't1', 'f1', 1)
   expect(result).toMatchObject({ expectedGames: 1, fetchedGames: 1, finalGames: 1, playerCoverageVerified: false, scoringCertified: false, launchReady: false })

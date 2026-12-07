@@ -1,12 +1,12 @@
 import { getDefaultScoringTemplate } from '@/lib/scoring-defaults/ScoringDefaultsRegistry'
 import { z } from 'zod'
-import { buildSeasonBlueprint } from './seasonBlueprint'
+import { buildSeasonBlueprint, seasonDraftBoardType } from './seasonBlueprint'
 import { assessSeasonRules } from './seasonRules'
 import { buildSeasonLeagueLayout } from './seasonLeagueLayout'
 
-const member = z.object({ id: z.string().min(1), userId: z.string().min(1), displayName: z.string(), avatarUrl: z.string().nullable(), draftSlot: z.number().int().positive(), waiverPriority: z.number().int().positive(), previousSeed: z.number().int().positive().optional() })
+const member = z.object({ id: z.string().min(1), userId: z.string().min(1), displayName: z.string(), avatarUrl: z.string().nullable(), draftSlot: z.number().int().positive(), waiverPriority: z.number().int().positive(), previousSeed: z.number().int().positive().optional(), division: z.string().nullable().optional() })
 export const openingManifestSchema = z.object({
-  version: z.literal(1), algorithm: z.enum(['crypto_fisher_yates_v1', 'serpentine_v1']), hashAlgorithm: z.literal('canonical_sha256_v1'),
+  version: z.literal(1), algorithm: z.enum(['crypto_fisher_yates_v1', 'crypto_room_fisher_yates_v1', 'serpentine_v1']), hashAlgorithm: z.literal('canonical_sha256_v1'),
   stage: z.union([z.literal(2), z.literal(3)]).optional(),
   publicationId: z.string().min(1), rulesHash: z.string().min(1), manifestHash: z.string().regex(/^[a-f0-9]{64}$/), config: z.unknown(),
   leagues: z.array(z.object({ key: z.string(), name: z.string(), division: z.string().nullable(), slots: z.number().int().positive(), members: z.array(member) })),
@@ -14,8 +14,10 @@ export const openingManifestSchema = z.object({
 export function readSeasonStageManifest(input: unknown) {
   const manifest = openingManifestSchema.parse(input)
   const stage = manifest.stage ?? 1
-  if ((stage === 1) !== (manifest.algorithm === 'crypto_fisher_yates_v1')) throw new Error('Invalid tournament assignment algorithm.')
   const plan = buildSeasonBlueprint(manifest.config)
+  const expectedAlgorithm = stage !== 1 ? 'serpentine_v1'
+    : plan.config.rules?.draftPolicy?.openingOrder === 'shuffle_within_signup_groups' ? 'crypto_room_fisher_yates_v1' : 'crypto_fisher_yates_v1'
+  if (manifest.algorithm !== expectedAlgorithm) throw new Error('Invalid tournament assignment algorithm.')
   const readiness = assessSeasonRules(plan.config)
   if (!readiness.ready) throw new Error('The frozen contract is incomplete: ' + readiness.blockers.join(' '))
   const expected = buildSeasonLeagueLayout(plan.config)[stage - 1]!.leagues
@@ -45,7 +47,8 @@ export function nativeSeasonSettings(manifest: SeasonStageManifest, tournamentId
     rosterPositions: Object.entries(slots).flatMap(([slot, count]) => Array.from({ length: count }, () => slot)),
     [c.sport.toLowerCase() + '_roster_config']: { slots },
     scoringSettings: Object.fromEntries(r.weights.map(w => [w.statKey, w.points])),
-    draftSettings: { draftType: c.draftType, rounds: c.rosterSize, timerSeconds: r.draftPolicy!.pickClockSeconds, ...r.draftPolicy },
+    ...(c.draftType === 'offline' || c.draftType === 'auto' ? { draft_execution_mode: c.draftType } : {}),
+    draftSettings: { draftType: seasonDraftBoardType(c.draftType), rounds: c.rosterSize, timerSeconds: r.draftPolicy!.pickClockSeconds, ...r.draftPolicy },
     waiverSettings: { ...r.waivers, ...r.transactionPolicy },
     lineupSettings: { lock: r.lineupLock, nbaGames: r.nbaGames },
     tradeSettings: { enabled: c.trades && manifest.stage !== 3, deadlineHoursBeforeCut: r.tradeDeadlineHoursBeforeCut, reviewHours: r.tradeReviewHours },

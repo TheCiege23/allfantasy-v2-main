@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
-import { defaultSeasonBlueprint, seasonBlueprintSchema } from '@/lib/tournament/seasonBlueprint'
+import { defaultKbiSeasonBlueprint, defaultSeasonBlueprint, seasonBlueprintSchema } from '@/lib/tournament/seasonBlueprint'
 import { seasonArtCatalog, seasonArtPath, seasonLeaguePresentation } from '@/lib/tournament/seasonArtwork'
 import { seasonContractHash } from '@/lib/tournament/seasonCalendarVerification'
 import { SeasonIdentityEditor } from '@/components/tournament/SeasonIdentityEditor'
@@ -29,6 +29,20 @@ describe('supplied tournament identity', () => {
     expect(seasonLeaguePresentation({ seasonTournament: { key: 'stage-1-league-2', contract: next } })).toMatchObject({ division: 'Demonic', name: 'Beast Demonic', art: { sideId: 'demonic', emblemId: 'beast' } })
     expect(seasonBlueprintSchema.safeParse({ ...next, artwork: { ...next.artwork, leagues: [{ sideId: 'evil', emblemId: 'https://bad.test/image.svg' }] } }).success).toBe(false)
     expect(seasonContractHash(next)).not.toBe(seasonContractHash(config))
+  })
+  it('uses exactly three artwork slots in the 36-manager seeded field and accepts hosted images', () => {
+    const change = vi.fn()
+    const config = { ...defaultKbiSeasonBlueprint(36, 'MLB'), name: 'MLB artwork' }
+    render(<SeasonIdentityEditor config={config} onChange={change} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Angelic / Demonic' }))
+    const decorated = change.mock.calls[0]![0]
+    expect(decorated.artwork.leagues).toHaveLength(3)
+    const url = 'https://example.public.blob.vercel-storage.com/tournament-artwork/crest.png'
+    decorated.artwork.leagues[0].imageUrl = url
+    expect(seasonBlueprintSchema.safeParse(decorated).success).toBe(true)
+    expect(seasonLeaguePresentation({ seasonTournament: { contract: decorated, key: 'stage-1-league-1' } })?.art.imageUrl).toBe(url)
+    decorated.artwork.leagues[0].imageUrl = 'https://blob.vercel-storage.com.example.invalid/crest.png'
+    expect(seasonBlueprintSchema.safeParse(decorated).success).toBe(false)
   })
   it('reveals only the supplied saved assignment without a mutation request', () => {
     const fetch = vi.spyOn(globalThis, 'fetch')

@@ -173,7 +173,7 @@ function fromStorage(settings: Record<string, unknown>, pickTradeDefault: boolea
       (settings[SETTINGS_KEYS.allowPicksDuringOvernightPause] as boolean | undefined) ??
       DRAFT_UI_DEFAULTS.allowPicksDuringOvernightPause,
     draftOrderRandomizationEnabled: settings[SETTINGS_KEYS.draftOrderRandomizationEnabled] as boolean ?? DRAFT_UI_DEFAULTS.draftOrderRandomizationEnabled,
-    pickTradeEnabled: settings[SETTINGS_KEYS.pickTradeEnabled] as boolean ?? pickTradeDefault,
+    pickTradeEnabled: !('seasonTournament' in settings) && ((settings[SETTINGS_KEYS.pickTradeEnabled] as boolean | undefined) ?? pickTradeDefault),
     auctionAutoNominationEnabled: settings[SETTINGS_KEYS.auctionAutoNominationEnabled] as boolean ?? DRAFT_UI_DEFAULTS.auctionAutoNominationEnabled,
     importEnabled: settings[SETTINGS_KEYS.importEnabled] as boolean ?? DRAFT_UI_DEFAULTS.importEnabled,
     executionMode: resolveExecutionMode(settings),

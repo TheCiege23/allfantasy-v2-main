@@ -4,8 +4,17 @@ import catalog from './seasonArtworkCatalog.json'
 export const seasonArtCatalog = catalog
 export const seasonArtSides = Object.keys(catalog.sides) as Array<keyof typeof catalog.sides>
 export const seasonArtEmblems = catalog.library.map(path => path.replace('library/', '').replace('.svg', ''))
+export function isHostedTournamentArtworkUrl(value: string) {
+  try {
+    const url = new URL(value)
+    const stores = ['blob.vercel-storage.com', 'utfs.io', 'ufs.sh']
+    return url.protocol === 'https:' && !url.username && !url.password &&
+      stores.some(store => url.hostname === store || url.hostname.endsWith('.' + store))
+  } catch { return false }
+}
 const selectedArt = z.object({
   sideId: z.string().refine(id => seasonArtSides.includes(id as keyof typeof catalog.sides), 'Choose a supplied palette.'),
+  imageUrl: z.string().max(500).refine(isHostedTournamentArtworkUrl, 'Choose an uploaded tournament image.').optional(),
   emblemId: z.string().refine(id => seasonArtEmblems.includes(id), 'Choose a supplied emblem.'),
 })
 export const seasonArtworkSchema = z.object({ version: z.literal(1), divisions: z.array(selectedArt).max(8), leagues: z.array(selectedArt).max(24) })
@@ -32,7 +41,7 @@ export function seasonBannerPath(art: SeasonArt) {
 
 /** Public presentation only: never pass an entire native settings/contract blob to the client. */
 export function seasonLeaguePresentation(settings: unknown) {
-  const parsed = z.object({ seasonTournament: z.object({ key: z.string().regex(/^stage-1-league-\d+$/), contract: z.object({ sport: z.enum(['NBA', 'NFL']), divisions: z.array(z.string()), leagueNames: z.array(z.string()), artwork: seasonArtworkSchema.optional() }) }) }).safeParse(settings)
+  const parsed = z.object({ seasonTournament: z.object({ key: z.string().regex(/^stage-1-league-\d+$/), contract: z.object({ sport: z.enum(['NFL', 'MLB', 'NBA', 'NHL', 'NCAAF', 'NCAAB', 'SOCCER']), divisions: z.array(z.string()), leagueNames: z.array(z.string()), artwork: seasonArtworkSchema.optional() }) }) }).safeParse(settings)
   if (!parsed.success || !parsed.data.seasonTournament.contract.artwork) return undefined
   const { contract, key } = parsed.data.seasonTournament
   const index = Number(key.split('-').at(-1)) - 1

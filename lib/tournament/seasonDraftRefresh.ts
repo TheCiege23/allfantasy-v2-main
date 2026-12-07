@@ -9,7 +9,7 @@ import { fetchSeasonDraftPlayers, loadSeasonDraftContext, readSeasonDraftSnapsho
 const FRESH_MS = 5 * 60_000, REFRESH_EARLY_MS = 60_000, RETRY_MS = 30_000, TIMEOUT_MS = 15_000
 export type SeasonDraftRefreshReport = { ready: boolean; refreshed: boolean; players: number; blockers: string[]; expiresAt?: string; retryAt?: string }
 
-async function boundedCatalog(leagueId: string, sport: 'NFL' | 'NBA', seasonYear: number) {
+async function boundedCatalog(leagueId: string, sport: Parameters<typeof fetchSeasonDraftPlayers>[1], seasonYear: number) {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     // The underlying resolver cannot be cancelled. Late results have no persistence callback.

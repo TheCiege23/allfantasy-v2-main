@@ -435,6 +435,11 @@ export async function getNotificationsCenter(input: {
     const kind = classifyStored(n.type, n.title, n.body, n.meta)
     const metadata = n.meta && typeof n.meta === 'object' ? n.meta as Record<string, unknown> : null
     const storedHref = metadata?.actionHref
+    const isTournamentRoomAlert = n.type === 'tournament_draft_overdue' || n.type === 'tournament_scoring_blocker'
+    const tournamentRoomHref = isTournamentRoomAlert && typeof storedHref === 'string' &&
+      /^\/tournament-hub\/[a-z0-9_-]+\?room=(stage-[1-3]-league-[1-9][0-9]?)#room-\1$/i.test(storedHref) ? storedHref : null
+    const tournamentStageLink = n.type === 'tournament_scoring_cleared' && typeof storedHref === 'string'
+      ? /^\/tournament-hub\/[a-z0-9_-]+\?stage=([23])#room-operations$/i.exec(storedHref) : null
     const isChat = ['mention', 'league_chat_message', 'at_all', 'direct_message', 'huddle_message'].includes(n.type)
     const chatHref = isChat && isSafeInternalPath(storedHref) && isAllowedDeepLink(storedHref)
       ? storedHref.trim()
@@ -450,7 +455,7 @@ export async function getNotificationsCenter(input: {
     const storyLink = kind === 'news' ? newsStoryLink(n.meta) : null
     const survivorType = survivorNotificationKind(n.type)
     const handoff =
-      n.leagueId && n.league
+      !tournamentRoomHref && n.leagueId && n.league
         ? handoffFor(
             {
               id: n.leagueId,
@@ -484,7 +489,11 @@ export async function getNotificationsCenter(input: {
       createdAt: n.createdAt.toISOString(),
       read: n.readAt != null,
       severity: severityOf(n.severity),
-      action: chatHref
+      action: tournamentRoomHref
+        ? { label: 'Open affected room', href: tournamentRoomHref, external: false }
+        : tournamentStageLink
+        ? { label: 'Open Stage ' + tournamentStageLink[1] + ' rooms', href: tournamentStageLink[0], external: false }
+        : chatHref
         ? { label: 'Open chat', href: chatHref, external: false }
         : storyLink
         ? { label: storyLink.label, href: storyLink.href, external: true }

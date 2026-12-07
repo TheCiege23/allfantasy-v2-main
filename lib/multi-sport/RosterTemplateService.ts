@@ -15,6 +15,8 @@ import {
 } from '@/lib/redraft-core-contract/savedRosterLayout'
 import { isImportedPlatform } from '@/lib/league/isNativeLeague'
 import { importedLineupTemplateSlots, type SlotCatalog } from '@/lib/league/importedLineupTemplate'
+import { seasonBlueprintSchema } from '@/lib/tournament/seasonBlueprint'
+import { seasonStarterEligiblePositions } from '@/lib/tournament/seasonDraftPolicy'
 
 export interface RosterTemplateSlotDto {
   slotName: string
@@ -614,6 +616,28 @@ export async function getRosterTemplate(
       if (importedTemplate) return importedTemplate
 
       const settings = (league?.settings as Record<string, unknown>) ?? {}
+      if (league?.leagueVariant === 'season_tournament') {
+        const binding = settings.seasonTournament as { contract?: unknown } | undefined
+        const frozen = seasonBlueprintSchema.safeParse(binding?.contract)
+        const rules = frozen.success && frozen.data.sport === sport ? frozen.data.rules : null
+        if (frozen.success && rules) {
+          const slots = rules.starters.map(({ position, count }, index) => {
+            const allowed = seasonStarterEligiblePositions(frozen.data, position)
+            return { slotName: position, allowedPositions: allowed, starterCount: count, slotOrder: index,
+              isFlexibleSlot: allowed.length > 1, benchCount: 0, reserveCount: 0, taxiCount: 0, devyCount: 0 }
+          })
+          const allPositions = [...new Set(slots.flatMap(slot => slot.allowedPositions))]
+          slots.push(
+            { slotName: 'BN', allowedPositions: allPositions, starterCount: 0, slotOrder: slots.length,
+              isFlexibleSlot: false, benchCount: rules.bench, reserveCount: 0, taxiCount: 0, devyCount: 0 },
+            { slotName: 'IR', allowedPositions: allPositions, starterCount: 0, slotOrder: slots.length + 1,
+              isFlexibleSlot: false, benchCount: 0, reserveCount: rules.ir, taxiCount: 0, devyCount: 0 },
+          )
+          return { templateId: 'tournament-' + leagueId, sportType: sport, name: 'Tournament roster',
+            formatType: normalizedFormat, slots }
+        }
+      }
+
       const sportPrefix = `${(league?.sport ?? sport).toLowerCase()}_roster_`
       const customConfig = settings[`${sportPrefix}config`] as Record<string, unknown> | undefined
       if (customConfig?.slots && typeof customConfig.slots === 'object') {

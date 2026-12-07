@@ -1,17 +1,18 @@
 import 'server-only'
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
-import { STAT_CORRECTION_WINDOW_MS } from '@/lib/sports-data/statCoverage'
-import { NflLiveStatsProvider } from '@/lib/live-scoring/nflLiveStatsProvider'
 import { seasonResourceId } from '@/lib/domain/seasonTournamentLeague'
 import { toPrismaJsonInput } from '@/lib/prisma-json'
 import { loadHistoricalPeriod, type HistoricalPeriod, type HistoricalPlayerState } from './seasonProviderScores'
 import { NON_SCORING_LINEUP_SLOTS } from '@/lib/redraft/nonScoringLineupSlots'
 import { seasonScoringId } from './seasonDraftHandoff'
 import { loadSeasonDraftContext } from './seasonDraftRuntime'
-import { nbaStartCap, type SeasonRules } from './seasonRules'
+import { MLB_TOURNAMENT_STAT_KEYS } from './seasonMlbStats'
+import { captureTournamentGameLineups, readTournamentGameLineups, tournamentGameLineupSport } from './seasonGameLineupEvidence'
+import { nbaStartCap, NHL_TOURNAMENT_STAT_KEYS, NCAAB_TOURNAMENT_STAT_KEYS, NCAAF_TOURNAMENT_STAT_KEYS, SOCCER_TOURNAMENT_STAT_KEYS, type SeasonRules } from './seasonRules'
 import { lockAndCheckSeasonRecovery, SCORE_RECOVERED } from './seasonRecoveryState'
 import { seasonContractHash } from './seasonCalendarVerification'
+import type { CalendarCoverage } from './seasonCalendarCoverage'
 import { hasSeasonOpeningScoreEvidence, persistSeasonLiveScore, readReviewedSeasonOpeningScore } from './seasonScoreLedger'
 
 const NFL_KEYS: Record<string, string> = {
@@ -29,7 +30,15 @@ const NBA_KEYS: Record<string, string> = {
   blocks: 'blk', turnovers: 'to', three_pointers_made: 'threes',
 }
 
-function canonicalValue(sport: 'NFL' | 'NBA', key: string, stats: Record<string, number>) {
+function canonicalValue(sport: SeasonRules['sport'], key: string, stats: Record<string, number>) {
+  if (sport === 'MLB') return stats[MLB_TOURNAMENT_STAT_KEYS[key]!] ?? 0
+  if (sport === 'NHL') return stats[NHL_TOURNAMENT_STAT_KEYS[key]!] ?? 0
+  if (sport === 'NCAAB') return stats[NCAAB_TOURNAMENT_STAT_KEYS[key]!] ?? 0
+  if (sport === 'NCAAF') return stats[NCAAF_TOURNAMENT_STAT_KEYS[key]!] ?? 0
+  if (sport === 'SOCCER') {
+    const keys = SOCCER_TOURNAMENT_STAT_KEYS[key]
+    return typeof keys === 'string' ? stats[keys] ?? 0 : (keys ?? []).reduce((sum, item) => sum + (stats[item] ?? 0), 0)
+  }
   if (stats[key] !== undefined) return stats[key]
   if (sport === 'NBA') {
     if (key === 'double_double' || key === 'triple_double') {
@@ -50,8 +59,8 @@ function canonicalValue(sport: 'NFL' | 'NBA', key: string, stats: Record<string,
   return stats[NFL_KEYS[key]!] ?? 0
 }
 
-function scoreSeasonContributions(
-  sport: 'NFL' | 'NBA', rules: SeasonRules, week: number, rosterIds: string[], period: HistoricalPeriod,
+export function scoreSeasonContributions(
+  sport: SeasonRules['sport'], rules: SeasonRules, week: number, rosterIds: string[], period: HistoricalPeriod,
 ) {
   const totals = new Map(rosterIds.map(id => [id, 0]))
   const seen = new Set<string>(), starts = new Map<string, number>()
@@ -62,7 +71,7 @@ function scoreSeasonContributions(
     (a.gameStartsAt ?? 0) - (b.gameStartsAt ?? 0) || (slotOrder.get(a.player.id) ?? 0) - (slotOrder.get(b.player.id) ?? 0) || a.gameId.localeCompare(b.gameId) || a.player.playerId.localeCompare(b.player.playerId))
   for (const { player, stats, gameId, gameStartsAt } of ordered) {
     const key = JSON.stringify([player.rosterId, player.playerId, gameId])
-    if (!totals.has(player.rosterId) || seen.has(key) || (sport === 'NBA' && !Number.isFinite(gameStartsAt))) {
+    if (!totals.has(player.rosterId) || seen.has(key) || (sport !== 'NFL' && !Number.isFinite(gameStartsAt))) {
       throw new Error('Tournament scoring has a duplicate or unresolved game contribution.')
     }
     seen.add(key)
@@ -77,17 +86,10 @@ function scoreSeasonContributions(
 }
 
 type SeasonStatsReader = typeof loadHistoricalPeriod
-async function fetchFinalNflStats(season: number, week: number, players: HistoricalPlayerState[]) {
-  const provider = new NflLiveStatsProvider(prisma as unknown as PrismaClient)
-  return provider.fetchPlayerStatsForGames({
-    sport: 'NFL', season, week, games: [], playerIds: [...new Set(players.map(player => player.playerId))],
-    certifyAbsentPlayers: true,
-  })
-}
 
 export async function scoreSeasonLeaguePeriod(
   leagueId: string, week: number, now: Date,
-  deps: { readStats?: SeasonStatsReader; refreshNfl?: typeof fetchFinalNflStats } = {},
+  deps: { readStats?: SeasonStatsReader } = {},
 ) {
   const context = await loadSeasonDraftContext(leagueId)
   const rule = context?.config.rules?.calendar.periods.find(period => period.number === week)
@@ -98,36 +100,42 @@ export async function scoreSeasonLeaguePeriod(
   })
   if (!season || season.status !== 'active' || week < season.currentWeek || week > season.totalWeeks) return false
   const rosters = season.rosters.map(roster => roster.id)
-  const players: HistoricalPlayerState[] = season.rosters.flatMap(roster => roster.players
+  const starters: HistoricalPlayerState[] = season.rosters.flatMap(roster => roster.players
     .filter(player => !player.droppedAt && !NON_SCORING_LINEUP_SLOTS.has(player.slotType.toUpperCase()))
     .map(player => ({ ...player, droppedAt: null })))
   const expectedStarters = context.config.rules!.starters.reduce((sum, slot) => sum + slot.count, 0)
-  if (rosters.length !== context.pool.slots || players.length !== rosters.length * expectedStarters) return false
+  if (rosters.length !== context.pool.slots || starters.length !== rosters.length * expectedStarters) return false
   const startsAt = new Date(rule.startsAt), endsAt = new Date(rule.endsAt)
+  const rules = context.config.rules!
+  const gameLineupSport = rules.lineupLock === 'individual_game' ? tournamentGameLineupSport(season.sport, context.tournamentId) : null
+  const lockScope = gameLineupSport ? {
+    sport: gameLineupSport, tournamentId: context.tournamentId, leagueId, seasonId, season: season.season, period: week,
+    manifestHash: context.manifestHash, startsAt, endsAt,
+  } : null
+  if (season.sport === 'NHL' && rules.lineupLock === 'individual_game' && !lockScope) return false
+  if (lockScope) await captureTournamentGameLineups(prisma, lockScope, now)
+  const gameLineups = lockScope ? await readTournamentGameLineups(prisma, lockScope) : undefined
+  const players = lockScope
+    ? season.rosters.flatMap(roster => roster.players.map(player => ({ ...player, droppedAt: player.droppedAt?.toISOString() ?? null })))
+    : starters
   const read = deps.readStats ?? loadHistoricalPeriod
   const publication = await prisma.tournamentAuditLog.findFirst({ where: { id: context.publicationId, tournamentId: context.tournamentId, action: 'season_rules_published' } })
-  const calendar = (publication?.data as { calendar?: { periods?: { number: number; games: number }[] } } | undefined)?.calendar
+  const calendar = (publication?.data as { calendar?: Partial<Pick<CalendarCoverage, 'periods' | 'assignments'>> } | undefined)?.calendar
   const minimumGames = calendar?.periods?.find(period => period.number === week)?.games ?? 1
+  const soccer = season.sport === 'SOCCER' && rules.soccerCompetition && calendar?.assignments ? {
+    competition: rules.soccerCompetition, assignments: calendar.assignments,
+    regularSeasonStartsAt: rules.calendar.regularSeasonStartsAt, regularSeasonEndsAt: rules.calendar.regularSeasonEndsAt,
+  } : undefined
   const args = {
     leagueId, seasonId, sport: season.sport, season: season.season, week, settings: null,
-    frozenTournament: { players, startsAt, endsAt, now, minimumGames },
+    frozenTournament: { players, startsAt, endsAt, now, minimumGames, gameLineups, soccer },
   }
   const finalWindow = now.getTime() >= Date.parse(rule.finalizesAt)
   const openingEvidence = context.stage === 1 && await hasSeasonOpeningScoreEvidence(prisma, leagueId, week)
-  let measured = openingEvidence ? null : await read(prisma as unknown as PrismaClient, args)
-  const nfl = context.config.sport === 'NFL'
-  let fetchedFinalNflStats = false
-  if (measured && nfl && now >= endsAt) {
-    const firstFinal = measured.nflFirstFinalObservedAt?.getTime()
-    // Observe the completed slate before the correction window. At finalization
-    // score from this room's complete provider response, which covers its own lineup.
-    if (firstFinal === undefined || (finalWindow && now.getTime() >= firstFinal + STAT_CORRECTION_WINDOW_MS)) {
-      const freshNflStats = await (deps.refreshNfl ?? fetchFinalNflStats)(season.season, week, players)
-      measured = await read(prisma as unknown as PrismaClient, { ...args, freshNflStats })
-      fetchedFinalNflStats = true
-    }
-  }
-  const providerFinal = finalWindow && (!nfl || fetchedFinalNflStats) && !!measured?.slateFinal
+  const measured = openingEvidence ? null : await read(prisma as unknown as PrismaClient, args)
+  // NFL weekly totals can power projections. Official automatic scoring needs
+  // game-level stats bound to verified kickoffs, lineup locks, and corrections.
+  const providerFinal = context.config.sport !== 'NFL' && finalWindow && !!measured?.slateFinal
     && measured.correctionsReady && measured.missingPlayerIds.length === 0
   if (!openingEvidence && !providerFinal && !measured?.contributions.length) return false
   const providerPoints = measured && scoreSeasonContributions(context.config.sport, context.config.rules!, week, rosters, measured)
@@ -176,9 +184,10 @@ export async function scoreSeasonLeaguePeriod(
           })),
         }) },
     }) : null
+    const savedPoints = official ? new Map(official.scores.map(score => [score.rosterId, score.points])) : points
     for (const match of matches) {
       await tx.redraftMatchup.update({ where: { id: match.id }, data: {
-        homeScore: points.get(match.homeRosterId)!, awayScore: points.get(match.awayRosterId ?? '') ?? 0,
+        homeScore: savedPoints.get(match.homeRosterId)!, awayScore: savedPoints.get(match.awayRosterId ?? '') ?? 0,
         status: final ? 'final' : 'active',
         lineupSnapshots: toPrismaJsonInput({ seasonTournament: {
           manifestHash: context.manifestHash, week, final, scoredAt: now.toISOString(),

@@ -123,9 +123,9 @@ function SlotPoints({ p, other, side, show }: { p: MatchupPlayerSlot | null; oth
   const sleeper = af == null ? p?.outlook?.providerProjection ?? null : null
   const proj = p && show && p.gameStatus !== 'final' ? af ?? sleeper?.points ?? null : null
   return (
-    <span className="nls-pts" data-side={side} data-pts={rowPointTone(mine, theirs, p?.gameStatus === 'final')}>
+    <span className="nls-pts" data-side={side} title={p?.scoreUnavailable ? 'Player score unavailable' : undefined} data-pts={p?.scoreUnavailable || other?.scoreUnavailable ? undefined : rowPointTone(mine, theirs, p?.gameStatus === 'final')}>
       {/* A game not started reads "—", projection or not: "0.0" read as "scored zero" (polish pass, 2026-12-01). */}
-      {p && show ? (p.gameStatus === 'upcoming' ? '—' : mine.toFixed(1)) : '—'}
+      {p && show && !p.scoreUnavailable && p.gameStatus !== 'upcoming' ? mine.toFixed(1) : '—'}
       {proj != null ? (
         <small data-testid={`matchup-proj-${p!.playerId}`} data-source={sleeper ? 'sleeper' : 'allfantasy'} title={sleeper ? SLEEPER_PROJECTION_TITLE : "AF projection in this league's scoring"}>
           {proj.toFixed(1)}{sleeper ? <span className="nls-proj-src"> Sleeper</span> : null}

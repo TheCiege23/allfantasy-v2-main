@@ -26,6 +26,7 @@ export async function renewNativeRedraft(input: Input) {
   const initial = await readLeague()
   if (!initial) throw new RedraftRenewalError('League not found.', 404)
   if (initial.userId !== input.userId) throw new RedraftRenewalError('Commissioner only.', 403)
+  if (initial.leagueVariant === 'season_tournament') throw new RedraftRenewalError('Renew this tournament from its Commissioner Hub.')
   if (!isNativePlatform(initial.platform)) throw new RedraftRenewalError('Native renewal requires an AllFantasy-hosted league.')
   const receipt = object(initial.settings).redraft_renewal
   if (initial.season === input.expectedSeason + 1 && receipt?.completedSeason === input.expectedSeason) return { ...receipt, alreadyRenewed: true }

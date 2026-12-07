@@ -16,6 +16,7 @@ import { readSurvivorFullSeasonPlan } from '@/lib/survivor/survivorFullSeasonPla
 import { describeEliminationSchedule } from '@/lib/survivor/survivorEliminationSchedule'
 import { normalizeSurvivorFoundationSettings } from '@/lib/survivor/survivorSettings'
 import { nativeLeaguePhase } from '@/lib/league/nativeLeagueNavigation'
+import { parseTournamentChampion } from '@/lib/tournament/seasonRenewalRecords'
 import { isLeagueEligibleForDispersalDraft } from '@/lib/league/dispersal-draft-eligibility'
 import { sortTeamsForManagerListing, type LeagueSeasonSnapshot } from '@/lib/league/sort-teams-standings'
 import { resolveRedraftIdentity } from '@/lib/league-media/redraftIdentity'
@@ -76,6 +77,9 @@ export function NativeLeagueHome({ league, teams, userTeamId, isCommissioner, dr
   /** Imported leagues only: is this tab in the league's list. A native league keeps every button it had. */
   const hasTab = (id: string) => hosted || !availableTabIds || availableTabIds.includes(id)
   const phase = nativeLeaguePhase(league)
+  const previousChampion = league.leagueVariant === 'season_tournament'
+    ? parseTournamentChampion(league.settings?.previousTournamentChampion)
+    : null
   /* Dynasty extras (rafters, pick capital, pipeline) mount only for a dynasty league; for any other
      league this flag is false, nothing is fetched, and the markup below is unchanged. */
   const dynasty = hosted && usesDynastyBackground(league)
@@ -127,6 +131,10 @@ export function NativeLeagueHome({ league, teams, userTeamId, isCommissioner, dr
   const draftLabel = date && Number.isFinite(date.getTime()) ? date.toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Schedule or start manually'
   return <div className="nl-home" data-testid="native-league-home">
     <div className="nl-home-primary">
+      {previousChampion && <section className="nl-card border-amber-300/30 bg-amber-300/5" aria-label="Previous tournament champion" data-testid="previous-tournament-champion">
+        <p className="text-sm font-semibold text-amber-200">{previousChampion.season} Tournament Champion</p>
+        <h2 className="break-words">{previousChampion.name}</h2>
+      </section>}
       {dynasty && <LeagueSection id="format"><DynastyRafters league={league} titles={dynastyHub?.titles ?? null} onSelectTab={onSelectTab} availableTabIds={availableTabIds} /></LeagueSection>}
       <CustomizeLeagueLink returnTo={`/league/${encodeURIComponent(league.id)}`} className="nl-text-link" />
       {/* League rules: the button, the first-time popup and the "What changed" card. League home only. */}

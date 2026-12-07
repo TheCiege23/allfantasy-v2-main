@@ -13,7 +13,7 @@ export async function GET(request: NextRequest) {
     () => runDueSeasonTournaments(),
     run => ({
       status: run.errors.length ? 'partial' : 'success', rowsRead: run.scanned, rowsWritten: run.advanced,
-      errors: run.errors.slice(0, 10), metadata: { leagueOperations: run.processed, reportChatPosts: run.chatPosts },
+      errors: run.errors.slice(0, 10), metadata: { leagueOperations: run.processed, reportChatPosts: run.chatPosts, reportSheetPosts: run.sheetPosts },
     }))
   return NextResponse.json(result)
 }

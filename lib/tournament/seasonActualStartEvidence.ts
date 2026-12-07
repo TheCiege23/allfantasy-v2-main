@@ -1,6 +1,8 @@
+import type { SeasonRules } from './seasonRules'
+
 export type GameStartObservation = {
   providerGameId: string
-  sport: 'NFL' | 'NBA'
+  sport: SeasonRules['sport']
   state: 'not_started' | 'in_progress' | 'final' | 'postponed' | 'canceled' | 'unknown'
   observedAt: string
   scheduledAt: string | null
@@ -19,7 +21,7 @@ export function classifyRiLiveStartState(status: unknown): GameStartObservation[
 
 /** Observations bound the start; neither a status nor scheduled game_time supplies exact tipoff. */
 export function assessSeasonActualStart(observations: GameStartObservation[], options: {
-  providerGameId: string; sport: 'NFL' | 'NBA'; periodStartsAt: string; periodEndsAt: string
+  providerGameId: string; sport: GameStartObservation['sport']; periodStartsAt: string; periodEndsAt: string
   lineupLockedAt?: string; maxGapMinutes?: number
 }) {
   const blocked = (reason: string) => ({ verifiedWindow: false as const, startAfter: null, startedBy: null, needsCorrectionReview: true, reason })

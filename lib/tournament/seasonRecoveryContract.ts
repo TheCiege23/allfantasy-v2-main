@@ -6,6 +6,7 @@ export const recoveryReason = z.string().trim().min(1).max(500)
 export const recoveryId = z.string().trim().min(1).max(200)
 export const scoreCorrectionSchema = z.object({ matchupId: recoveryId, homeScore: score, awayScore: score }).strict()
 export type ScoreCorrection = z.infer<typeof scoreCorrectionSchema>
+export type RecoveryResolution = 'apply' | 'retain' | 'reopen' | 'reissue'
 export type RecoveryImpact = {
   eligible: boolean
   explanation: string
@@ -17,6 +18,7 @@ export type RecoveryImpact = {
   entrantsOut?: string[]
   changedSeeds?: number
   canReopen?: boolean
+  canReissue?: boolean
 }
 export type RecoveryCase = {
   id: string

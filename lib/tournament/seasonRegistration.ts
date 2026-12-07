@@ -1,5 +1,6 @@
 import 'server-only'
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
+import { setTimeout as wait } from 'node:timers/promises'
 import { z } from 'zod'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
@@ -44,7 +45,8 @@ async function log(db: Prisma.TransactionClient, tournamentId: string, userId: s
 
 /** Every membership/control write takes the same shell CAS lock. A bounded retry re-reads capacity after competing joins. */
 async function mutate<T>(tournamentId: string, userId: string, ownerOnly: boolean, run: (db: Prisma.TransactionClient, shell: { commissionerId: string }, timestamp: Date) => Promise<T>, allowFrozen = false): Promise<T> {
-  for (let attempt = 0; attempt < 3; attempt++) {
+  const maxAttempts = 6
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {
       return await prisma.$transaction(async db => {
         const shell = await db.tournamentShell.findUnique({ where: { id: tournamentId } })
@@ -60,7 +62,8 @@ async function mutate<T>(tournamentId: string, userId: string, ownerOnly: boolea
       })
     } catch (e) {
       if (!(e instanceof RetryRegistration) && (e as { code?: string }).code !== 'P2034') throw e
-      if (attempt === 2) throw new BlueprintOperationError('Registration is busy. Please retry; your place has not been duplicated.', 409)
+      if (attempt === maxAttempts - 1) throw new BlueprintOperationError('Registration is busy. Please retry; your place has not been duplicated.', 409)
+      await wait(randomInt(15, 51) * (attempt + 1))
     }
   }
   throw new BlueprintOperationError('Registration is busy.', 409)
@@ -187,7 +190,10 @@ export async function freezeSeasonOpeningField(userId: string, tournamentId: str
       const accepted = latest.get(entrant.id)?.data as { publicationId?: string; hash?: string } | undefined
       if (accepted?.publicationId !== pub.id || accepted.hash !== pub.hash) throw new BlueprintOperationError('Every registered entrant must have accepted this exact published rule version.', 409)
     }
-    const field = buildOpeningField(pub.config, entrants.map(e => ({ id: e.id, userId: e.userId, displayName: e.displayName, avatarUrl: e.avatarUrl })), randomInt)
+    const ordered = pub.config.rules.draftPolicy.openingOrder === 'shuffle_within_signup_groups'
+      ? [...entrants].sort((a, b) => latest.get(a.id)!.createdAt.getTime() - latest.get(b.id)!.createdAt.getTime() || a.id.localeCompare(b.id))
+      : entrants
+    const field = buildOpeningField(pub.config, ordered.map(e => ({ id: e.id, userId: e.userId, displayName: e.displayName, avatarUrl: e.avatarUrl })), randomInt)
     const data = { ...field, hashAlgorithm: 'canonical_sha256_v1', publicationId: pub.id, rulesHash: pub.hash, config: pub.config }
     const manifestHash = seasonContractHash(data)
     const event = await db.tournamentAuditLog.create({ data: { tournamentId, actorId: userId, actorType: 'user', action: 'season_opening_field_frozen', targetType: 'tournament', targetId: tournamentId, data: { ...data, manifestHash }, createdAt: timestamp } })

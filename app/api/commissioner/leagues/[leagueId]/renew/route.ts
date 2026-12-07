@@ -139,15 +139,12 @@ export async function GET(
 
   let tournamentFeeder: { tournamentId: string; renewFromHubPath: string } | null = null
   try {
-    const link = await prisma.legacyTournamentLeague.findFirst({
-      where: { leagueId },
-      select: { tournamentId: true },
-    })
-    if (link?.tournamentId) {
-      tournamentFeeder = {
-        tournamentId: link.tournamentId,
-        renewFromHubPath: `/tournament/${link.tournamentId}`,
-      }
+    if (league.leagueVariant === 'season_tournament') {
+      const link = await prisma.tournamentLeague.findUnique({ where: { leagueId }, select: { tournamentId: true } })
+      if (link) tournamentFeeder = { tournamentId: link.tournamentId, renewFromHubPath: '/tournament-hub/' + encodeURIComponent(link.tournamentId) }
+    } else {
+      const link = await prisma.legacyTournamentLeague.findFirst({ where: { leagueId }, select: { tournamentId: true } })
+      if (link) tournamentFeeder = { tournamentId: link.tournamentId, renewFromHubPath: '/tournament/' + encodeURIComponent(link.tournamentId) }
     }
   } catch {
     tournamentFeeder = null
@@ -254,6 +251,14 @@ export async function POST(
   if (!league) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   const refused = await commissionerAccessResponse(leagueId, session.user.id, 'league')
   if (refused) return refused
+  if (league.leagueVariant === 'season_tournament') {
+    const link = await prisma.tournamentLeague.findUnique({ where: { leagueId }, select: { tournamentId: true } })
+    return NextResponse.json({
+      error: 'tournament_feeder',
+      message: 'Renew this tournament from its Commissioner Hub.',
+      renewFromHubPath: link ? '/tournament-hub/' + encodeURIComponent(link.tournamentId) : null,
+    }, { status: 409 })
+  }
   const zombie = await prisma.zombieLeague.findUnique({ where: { leagueId }, select: { universeId: true } })
   if (zombie || league.leagueVariant === 'zombie' || league.leagueType === 'zombie') return NextResponse.json({
     error: 'zombie_season_renewal_required',

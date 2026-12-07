@@ -12,6 +12,9 @@ export function seasonContractHash(value: unknown): string {
 
 export type VerifiedSeasonCalendar = CalendarCoverage & { provider: 'rolling_insights'; season: number; checkedAt: string; digest: string }
 export async function fetchSeasonCalendarGames(config: SeasonBlueprint): Promise<{ games: CalendarGame[]; season: number }> {
+  if (config.sport !== 'NFL' && config.sport !== 'NBA') {
+    throw new Error('Live ' + config.sport + ' tournament calendars need provider certification before publication.')
+  }
   const year = config.rules?.calendar.regularSeasonStartsAt ? new Date(config.rules.calendar.regularSeasonStartsAt).getUTCFullYear() : NaN
   if (!Number.isInteger(year)) throw new Error('Set the regular-season bounds before checking the provider schedule.')
   const response = await riFetchRows('schedule_season', { sport: config.sport, season: year, timeoutMs: 15000 })

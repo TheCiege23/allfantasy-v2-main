@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultSeasonRules } from '@/lib/tournament/seasonRules'
 import { SeasonTournamentPlanner } from '@/components/tournament/SeasonTournamentPlanner'
-import { buildSeasonBlueprint, defaultSeasonBlueprint, type SavedSeasonBlueprint } from '@/lib/tournament/seasonBlueprint'
+import { buildSeasonBlueprint, defaultKbiSeasonBlueprint, defaultSeasonBlueprint, type SavedSeasonBlueprint } from '@/lib/tournament/seasonBlueprint'
 const nav = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }))
 vi.mock('next/navigation', () => ({ useRouter: () => nav }))
 const savedPlan = (overrides: Partial<SavedSeasonBlueprint> = {}): SavedSeasonBlueprint => ({
@@ -21,6 +21,16 @@ describe('tournament planner interface', () => {
     fireEvent.change(screen.getByLabelText('Participants'), { target: { value: '62' } })
     expect(screen.getByRole('button', { name: 'Save tournament plan' })).toBeDisabled()
   })
+  it('shows NHL and the points preset on a saved NHL rehearsal', () => {
+    const saved = savedPlan(buildSeasonBlueprint({ ...defaultKbiSeasonBlueprint(36, 'NHL'), name: 'NHL rehearsal' }))
+    render(<SeasonTournamentPlanner saved={saved} />)
+    const rules = within(screen.getByRole('heading', { name: 'Commissioner rules' }).closest('section')!)
+    expect(rules.getByLabelText('Sport')).toHaveValue('NHL')
+    expect(rules.getByLabelText('Sport')).toBeDisabled()
+    expect(screen.getByRole('option', { name: 'NHL points' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'PPR' })).not.toBeInTheDocument()
+  })
+
   it('does not ignore league names typed before saving', () => {
     render(<SeasonTournamentPlanner />)
     fireEvent.change(screen.getByLabelText('Tournament name'), { target: { value: 'NBA Cup' } })
@@ -34,6 +44,14 @@ describe('tournament planner interface', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save tournament plan' }))
     await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/tournament-hub/saved'))
     expect(JSON.parse(fetchMock.mock.calls[0]![1]!.body as string).config.name).toBe('NBA Cup')
+  })
+  it('takes a newly saved plan without a calendar to the editor', () => {
+    render(<SeasonTournamentPlanner saved={savedPlan()} />)
+    const calendarLink = screen.getByRole('link', { name: 'Set up playing rules and calendar' })
+    expect(calendarLink).toHaveAttribute('href', '#commissioner-playing-rules')
+    expect(screen.queryByRole('button', { name: 'Verify saved calendar against games' })).not.toBeInTheDocument()
+    fireEvent.click(calendarLink)
+    expect(screen.getByRole('button', { name: 'Add playing rules and calendar' })).toBeEnabled()
   })
   it('keeps reviewers read-only without staff controls', () => {
     render(<SeasonTournamentPlanner saved={savedPlan({ isOwner: false, canEditSettings: false })} />)

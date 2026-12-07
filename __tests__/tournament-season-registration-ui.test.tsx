@@ -15,8 +15,10 @@ describe('entrant registration interface', () => {
     const { rerender } = render(<SeasonTournamentEntry entry={view} />)
     fireEvent.click(screen.getByRole('button', { name: 'Reveal my league' }))
     expect(screen.queryByRole('link', { name: 'Open my draft room' })).not.toBeInTheDocument()
+    expect(screen.getByText('Your commissioner will release the draft room here.')).toBeInTheDocument()
     rerender(<SeasonTournamentEntry entry={{ ...view, assignment: { ...view.assignment, draftId: 'draft-one' } }} />)
     expect(screen.getByRole('link', { name: 'Open my draft room' })).toHaveAttribute('href', '/drafts/draft-one')
+    expect(screen.queryByText('Your commissioner will release the draft room here.')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Hide league reveal' }))
     expect(screen.queryByRole('link', { name: 'Open my draft room' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Reveal my league' }))
@@ -58,12 +60,25 @@ describe('entrant registration interface', () => {
 describe('commissioner registration interface', () => {
   const board = { publicationId: 'pub1', capacity: 64, registered: 1, waitlisted: 0, state: 'not_opened', closesAt: '', waitlistLimit: 64, fullField: false, openingDraftAt: '2026-10-18T00:00:00Z', entrants: [{ id: 'p1', displayName: 'Manager One', status: 'registered' }] }
   it('opens an invite against the frozen publication and displays its link', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-16T00:00:00Z'))
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({ board }))).mockResolvedValueOnce(new Response(JSON.stringify({ invitePath: '/tournament-entry/t1?invite=' + 'a'.repeat(64) }))).mockResolvedValueOnce(new Response(JSON.stringify({ board: { ...board, state: 'open' } })))
     render(<SeasonRegistrationManager tournamentId="t1" publicationId="pub1" />)
     fireEvent.click(await screen.findByRole('button', { name: 'Open registration and create invite' }))
     expect((await screen.findByLabelText('Tournament invite link') as HTMLInputElement).value).toContain('invite=')
     const body = JSON.parse(fetchMock.mock.calls[1]![1]!.body as string)
     expect(body).toMatchObject({ action: 'open', publicationId: 'pub1', closesAt: '2026-10-17T00:00:00.000Z', waitlistLimit: 64 })
+  })
+  it('suggests a future registration deadline when the first draft is later today', async () => {
+    const now = Date.parse('2026-10-18T12:00:00Z')
+    vi.spyOn(Date, 'now').mockReturnValue(now)
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ board: {
+      ...board, openingDraftAt: '2026-10-18T14:00:00Z',
+    } })))
+    render(<SeasonRegistrationManager tournamentId="t1" publicationId="pub1" />)
+    const deadline = await screen.findByLabelText('Registration closes (your local time)') as HTMLInputElement
+    const instant = new Date(deadline.value).toISOString()
+    expect(instant).toBe('2026-10-18T13:00:00.000Z')
+    expect(screen.getByRole('button', { name: 'Open registration and create invite' })).toBeEnabled()
   })
   it('shows the deadline in local time and saves the selected instant', async () => {
     const previousTimeZone = process.env.TZ

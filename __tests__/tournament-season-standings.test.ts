@@ -17,6 +17,22 @@ describe('stage score ledger and half-field cuts', () => {
     expect(snapshot.scoresFinal).toBe(true)
     expect(previewSeasonTournamentCut(snapshot)).toEqual({ ok: true, advancing: [{ entrantId: 'team-4', seed: 1 }, { entrantId: 'team-3', seed: 2 }], eliminated: ['team-2', 'team-1'] })
   })
+  it('adds league-median results from complete rooms and recomputes them after a correction', () => {
+    const scores = [
+      result('team-1', 10, { wins: 1 }),
+      result('team-2', 30, { wins: 1 }),
+      result('team-3', 20),
+      result('team-4', 30),
+    ]
+    const all = board(scores, { leagueMedian: true, rankByRecord: true })
+    const get = (snapshot: ReturnType<typeof board>, id: string) => snapshot.rows.find(row => row.id === id)!
+    expect(get(all, 'team-1')).toMatchObject({ wins: 1, gamesPlayed: 2, matchRecord: { wins: 1, losses: 1, ties: 0 } })
+    expect(get(all, 'team-2').matchRecord).toEqual({ wins: 1, losses: 0, ties: 1 })
+    expect(get(board(scores.filter(score => score.entrantId !== 'team-3'), { leagueMedian: true }), 'team-1').gamesPlayed).toBe(1)
+    const corrected = board([...scores, result('team-1', 22, { revision: 2, wins: 1 })], { leagueMedian: true })
+    expect(get(corrected, 'team-1').matchRecord).toEqual({ wins: 2, losses: 0, ties: 0 })
+    expect(get(corrected, 'team-3').matchRecord).toEqual({ wins: 0, losses: 2, ties: 0 })
+  })
   it('distinguishes absent data from a genuine zero and blocks a cut', () => {
     const snapshot = board([result('team-1', 0)])
     expect(snapshot.rows.find(r => r.id === 'team-1')!.pointsFor).toBe(0)

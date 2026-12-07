@@ -13,9 +13,9 @@ async function readReportJson(url: string, signal: AbortSignal) {
   return response.json()
 }
 
-export function SeasonReportsPanel({ tournamentId }: { tournamentId: string }) {
+export function SeasonReportsPanel({ tournamentId, initialReportId }: { tournamentId: string; initialReportId?: string }) {
   const [versions, setVersions] = useState<SeasonReportVersion[]>([])
-  const [selected, setSelected] = useState('')
+  const [selected, setSelected] = useState(initialReportId ?? '')
   const [report, setReport] = useState<SeasonReportView | null>(null)
   const [canPost, setCanPost] = useState(false)
   const [audience, setAudience] = useState(stageAudience)
@@ -66,7 +66,7 @@ export function SeasonReportsPanel({ tournamentId }: { tournamentId: string }) {
   const current = report?.id === selected ? report : null
   const leagues = new Map(current?.leagues.map(league => [league.id, league]))
   const divisions = [...new Set(current?.leagues.flatMap(league => league.division ? [league.division] : []))]
-  return <section className="space-y-4 rounded-2xl border border-white/15 bg-slate-950 p-4 text-white sm:p-6" aria-label="Standings report archive">
+  return <section className="space-y-4 rounded-2xl border border-white/15 bg-slate-950 p-4 text-white sm:p-6" id="standings-report-archive" aria-label="Standings report archive">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="text-xl font-semibold">Standings report archive</h2>
       <button type="button" className={control} onClick={() => { setError(''); setRefresh(value => value + 1) }}>Refresh versions</button>
@@ -91,8 +91,10 @@ export function SeasonReportsPanel({ tournamentId }: { tournamentId: string }) {
           <thead className="text-slate-300"><tr>{['Rank / seed', 'Manager', 'League', 'League / division rank', 'Record', 'Period PF / PA', 'Stage PF / PA', 'Standing'].map(title => <th key={title} scope="col" className="px-2 py-2">{title}</th>)}</tr></thead>
           <tbody>{current.rows.map((row, index) => <tr key={index} className="border-t border-white/10">
             <td className="px-2 py-2">{row.rank ?? '—'}{row.seedMovement ? ' (' + (row.seedMovement > 0 ? '+' : '') + row.seedMovement + ')' : ''}</td>
-            <th scope="row" className="px-2 py-2 font-medium">{row.manager}</th>
-            <td className="px-2 py-2">{leagues.get(row.leagueId)?.name}{leagues.get(row.leagueId)?.division && <small className="block">{leagues.get(row.leagueId)?.division}</small>}</td>
+            <th scope="row" className="px-2 py-2 font-medium"><span className="flex items-center gap-2">
+              {row.avatarUrl && /^(https:\/\/|\/(?!\/))/.test(row.avatarUrl) && <img src={row.avatarUrl} alt="" width={24} height={24} className="h-6 w-6 rounded-full object-cover" />}
+              {row.manager}</span></th>
+            <td className="px-2 py-2">{leagues.get(row.leagueId)?.name}{(row.division ?? leagues.get(row.leagueId)?.division) && <small className="block">{row.division ?? leagues.get(row.leagueId)?.division}</small>}</td>
             <td className="px-2 py-2">{row.leagueRank ?? '—'} / {row.divisionRank ?? '—'}</td>
             <td className="px-2 py-2">{row.wins}–{row.losses}–{row.ties}</td>
             <td className="px-2 py-2">{row.weekPoints ?? '—'} / {row.weekAgainst ?? '—'}</td>
@@ -102,14 +104,15 @@ export function SeasonReportsPanel({ tournamentId }: { tournamentId: string }) {
         </table>
       </div>
       {canPost && <div className="space-y-2 border-t border-white/15 pt-3">
-        <p className="text-sm text-slate-300">Scheduled delivery posts each version to its league chats. Retry delivery for a specific audience here.</p>
+        {current.delivery && <p className="text-sm text-slate-300">League chat delivery · {current.delivery.posted}/{current.delivery.total} rooms</p>}
+        <p className="text-sm text-slate-300">Scheduled delivery posts finalized versions to league chat. Retry a finalized version for a specific audience here.</p>
         <div className="flex flex-wrap items-end gap-2">
           <label className="text-sm">Chat audience<select className={control + ' mt-1 block'} value={audience} disabled={sending} onChange={e => setAudience(e.target.value)}>
             <option value={stageAudience}>All leagues in this stage</option>
             {divisions.map(target => <option key={target} value={JSON.stringify({ scope: 'division', target })}>Division · {target}</option>)}
             {current.leagues.map(league => <option key={league.id} value={JSON.stringify({ scope: 'league', target: league.id })}>League · {league.name}</option>)}
           </select></label>
-          <button type="button" className={control + ' text-cyan-200'} disabled={sending} onClick={send}>{sending ? 'Checking delivery…' : 'Retry chat delivery'}</button>
+          <button type="button" className={control + ' text-cyan-200'} disabled={sending || (current.status !== 'final' && !current.official)} onClick={send}>{sending ? 'Checking delivery…' : 'Retry chat delivery'}</button>
         </div>
         {notice && <p role="status" className="text-sm text-cyan-200">{notice}</p>}
       </div>}

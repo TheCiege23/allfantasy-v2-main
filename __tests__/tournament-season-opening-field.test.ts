@@ -1,3 +1,5 @@
+import { defaultKbiSeasonBlueprint } from '@/lib/tournament/seasonBlueprint'
+import { defaultSeasonRules } from '@/lib/tournament/seasonRules'
 import { describe, expect, it } from 'vitest'
 import { buildOpeningField } from '@/lib/tournament/seasonOpeningField'
 import { completeConfig } from './helpers/seasonTournamentFixture'
@@ -18,6 +20,19 @@ describe('opening assignment manifest', () => {
       expect(league.members.map(e => e.waiverPriority)).toEqual(Array.from({ length: league.slots }, (_, i) => league.slots - i))
     }
   })
+  it('keeps signup groups together while drawing each room’s pick order', () => {
+    const config = defaultKbiSeasonBlueprint(24)
+    const rules = defaultSeasonRules('NFL', config.scoring)
+    rules.draftPolicy!.openingOrder = 'shuffle_within_signup_groups'
+    const entries = entrants(24).reverse()
+    const assigned = buildOpeningField({ ...config, name: 'Signup groups', rules }, entries, () => 0)
+    expect(assigned.algorithm).toBe('crypto_room_fisher_yates_v1')
+    expect(assigned.leagues.map(league => league.members.map(member => member.id).sort())).toEqual([
+      entries.slice(0, 12).map(member => member.id).sort(), entries.slice(12).map(member => member.id).sort(),
+    ])
+    expect(assigned.leagues[0]?.members[0]?.id).not.toBe(entries[0]?.id)
+  })
+
   it('uses every Fisher–Yates draw bound once and preserves input-independent baseline order', () => {
     const calls: number[] = []
     const a = buildOpeningField(completeConfig(), entrants(64), upper => { calls.push(upper); return 0 })

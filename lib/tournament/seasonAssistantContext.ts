@@ -49,7 +49,7 @@ export async function loadSeasonAssistantContext(tournamentId: string, userId: s
     official: result.report.status === 'final' || result.report.official === true,
     publishedAt: result.report.publishedAt,
     summary: seasonReportSummary(result.rows),
-    own: ownRow ? { standing: ownRow.standing, leagueRank: ownRow.leagueRank, pointsFor: ownRow.pointsFor } : null,
+    own: ownRow ? { standing: ownRow.standing, leagueRank: ownRow.leagueRank, pointsFor: ownRow.pointsFor, reason: ownRow.reason } : null,
   } : null
   const page = (access.staff ? '/tournament-hub/' : '/tournament-entry/') + encodeURIComponent(tournamentId)
 
@@ -60,6 +60,7 @@ export async function loadSeasonAssistantContext(tournamentId: string, userId: s
     scope: access.staff ? 'staff' as const : 'entrant' as const,
     stage: {
       number: stage.number, name: stage.name, startPeriod: stage.startWeek, endPeriod: stage.endWeek,
+      ...(config.competition?.format === 'kbi_12' ? { ranking: stage.number === 3 ? 'points' as const : 'record' as const } : {}),
       advance: plan.stages[stage.number]?.participants ?? null,
       automaticPerLeague: stage.qualification?.automaticPerLeague ?? null,
       wildcards: stage.qualification?.wildcards ?? null,
@@ -114,7 +115,9 @@ export function answerSeasonAssistant(context: SeasonAssistantContext, topic: Se
         : rules.nbaStarts ? 'All scheduled NBA starter games count.' : null,
       stage.advance === null ? 'This stage decides the championship.' : stage.advance + ' entrants advance.'
         + (stage.automaticPerLeague === null ? '' : ' ' + stage.automaticPerLeague + ' automatic berths per league and ' + stage.wildcards + ' wildcards.'),
-      stage.advance !== null ? 'Qualifier tiebreakers after stage points are ' + [...rules.tiebreakers, rules.finalTiebreaker].join(' → ') + '.' : null,
+      stage.ranking === 'record' ? 'Qualifiers rank by win rate, points for, higher points against and the frozen draw.'
+        : stage.ranking === 'points' ? 'Championship ranking uses stage points, win rate, higher points against and the frozen draw.'
+          : stage.advance !== null ? 'Qualifier tiebreakers after stage points are ' + [...rules.tiebreakers, rules.finalTiebreaker].join(' → ') + '.' : null,
       'Points per stat · ' + rules.weights.map(weight => weight.statKey.replaceAll('_', ' ') + ' (' + weight.points + ')').join(', ') + '.',
     ].filter(Boolean).join('\n\n')
   }
@@ -147,6 +150,7 @@ export function answerSeasonAssistant(context: SeasonAssistantContext, topic: Se
     own ? 'Your standing is ' + own.standing.toLowerCase()
       + (own.leagueRank === null ? '' : ', league rank ' + own.leagueRank)
       + (own.pointsFor === null ? '' : ', ' + own.pointsFor + ' stage points') + '.' : null,
+    own?.reason || null,
     (standings.scope === 'stage' ? 'Stage standings · ' : standings.scope === 'league' ? 'Draft league · ' : 'Your league · ') + standings.summary + '.',
   ].filter(Boolean).join('\n\n')
 }

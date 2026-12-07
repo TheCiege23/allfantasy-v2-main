@@ -2,6 +2,7 @@ import { actingTeamRefusal, chooseActingTeam, listHeldTeams, requestedRosterIdFr
 import { canCommissionerAct } from '@/lib/league/commissionerAccess'
 import { acceptedCoOwnerRosterId } from '@/lib/team-coowners/access'
 import { seasonSetupBlocked } from '@/lib/tournament/seasonNativeContract'
+import { editableTournamentGameSport } from '@/lib/tournament/seasonGameLineupEvidence'
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import type { Prisma } from '@prisma/client'
@@ -104,7 +105,7 @@ export async function POST(req: NextRequest) {
     // `platform` drives Write Authority — an imported (SHADOW) league persists this lineup to
     // AllFantasy only, and the response must say so rather than returning a bare `ok: true`
     // the client renders as "Lineup saved".
-    select: { id: true, userId: true, leagueVariant: true, sport: true, settings: true, platform: true },
+    select: { id: true, userId: true, leagueVariant: true, sport: true, settings: true, platform: true, lifecycleState: true },
   })
   if (!league) {
     return NextResponse.json({ error: 'League not found' }, { status: 404 })
@@ -151,7 +152,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
 
-  if (seasonSetupBlocked(league.settings)) return NextResponse.json({ error: 'Tournament player moves remain locked until season activation.' }, { status: 409 })
+  if (seasonSetupBlocked(league.settings) && !editableTournamentGameSport(league)) return NextResponse.json({ error: 'Tournament player moves remain locked until season activation.' }, { status: 409 })
 
   const chopped = await isRosterChopped(leagueId, targetRosterId)
   if (chopped) {
