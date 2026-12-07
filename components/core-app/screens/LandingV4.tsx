@@ -39,7 +39,7 @@ const GUEST_CHECK_SPORTS = ['NFL', 'NBA', 'NHL', 'MLB', 'NCAAF', 'NCAAB', 'SOCCE
  * and every acquisition link.
  *
  * 2026-12-03 SIMPLIFICATION (docs/simplify/PLAN.md, Phase 1; approved mockup in
- * artifacts/simplify-phase1). Three sections: the hero sells ONE thing — "Is he playing tonight?" —
+ * artifacts/simplify-phase1). Three sections: the hero sells ONE thing — "Who’s playing tonight?" —
  * with a player check a guest can use before signing up and one example alert; then the
  * commissioner band, "Run a league? It runs itself."; then four collapsed questions. The connects
  * strip, "What you get", game day, the demo tabs and the pricing band are gone: the demo and
@@ -268,15 +268,6 @@ export function LandingV4({
       {/* ── Hero: one question, answered before signup ─────────────── */}
       <header className="af-lp-hero af-lp-hero--check">
         <div className="af-lp-hero-text">
-          {alertSports.length > 0 ? (
-            <ul className="af-lp-sports-chips" aria-label={c.faq.items[1]?.q}>
-              {alertSports.map((s, i) => (
-                <li key={s.code} data-sport={s.code} data-first={i === 0 ? 'true' : undefined}>
-                  {s.label}
-                </li>
-              ))}
-            </ul>
-          ) : null}
           {/*
             THE PERFORMANCE GATE LOOKS FOR THIS TEST ID. A test id rather than the class:
             `af-lp-h1` is a styling hook and renaming it during a redesign is legitimate.
@@ -287,6 +278,7 @@ export function LandingV4({
           <p className="af-lp-sub">{c.hero.sub}</p>
           <LandingPlayerCheck
             copy={c.hero.check}
+            sports={alertSports}
             signupHref={alertsSignupHref}
             signedInHref="/core/players"
             signedIn={signedIn}
