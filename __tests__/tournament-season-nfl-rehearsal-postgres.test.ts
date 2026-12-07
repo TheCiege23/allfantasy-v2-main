@@ -314,10 +314,16 @@ rehearsal(participants + '-manager ' + sport + ' Tournament on isolated Postgres
     const week5Replay = slateDirectory ? loadWeek5Replay(slateDirectory) : null
     let epoch: number | undefined
     if (sport === 'MLB') epoch = Date.UTC(await nextFixtureMlbYear(), 2, 25, 16)
-    if (sport === 'NCAAF') {
-      const { _max } = await prisma.sportsGame.aggregate({ where: { sport: 'NCAAF' }, _max: { season: true } })
-      const year = Math.max(_max.season ?? 0, new Date().getUTCFullYear()) + 1
-      epoch = Date.UTC(year, 7, 15, 16)
+    if (sport === 'NCAAF' || sport === 'NCAAB' || sport === 'NHL' || sport === 'SOCCER') {
+      // Schedule evidence is sport- and season-wide. A fresh tournament ID alone still reads
+      // games and cached fixtures left by an earlier replay on the same dates.
+      const [games, leagues] = await Promise.all([
+        prisma.sportsGame.aggregate({ where: { sport }, _max: { season: true } }),
+        prisma.league.aggregate({ where: { sport, leagueVariant: 'season_tournament' }, _max: { season: true } }),
+      ])
+      const year = Math.max(games._max.season ?? 0, leagues._max.season ?? 0, new Date().getUTCFullYear()) + 1
+      const firstMonth = { NCAAF: 7, NCAAB: 10, NHL: 9, SOCCER: 7 }[sport]
+      epoch = Date.UTC(year, firstMonth, 15, 16)
     }
     const config = makeConfig(participants, epoch)
     const plan = buildSeasonBlueprint(config)
