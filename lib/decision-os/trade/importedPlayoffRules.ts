@@ -218,8 +218,10 @@ export function readImportedPlayoffRules(league: { platform: string; sport: stri
   }
   if (gaps.length) return { gaps }
   const titleTie = headToHeadWins ? 'regular_season_head_to_head' : higherSeedWins ? 'higher_seed' : null
-  const bracketGap = !roundLengths?.length || reseed == null || titleTie == null
-    ? `Title odds need the ${name} bracket, round lengths, reseeding and playoff tie rules.` : null
+  const espnEdited = platform === 'espn' && rawEspn.playoffMatchupsEdited === true && !locked
+  const bracketGap = espnEdited ? 'Title odds need the championship matchups from ESPN’s commissioner-edited bracket.'
+    : !roundLengths?.length || reseed == null || titleTie == null
+      ? `Title odds need the ${name} bracket, round lengths, reseeding and playoff tie rules.` : null
   return { value: { firstWeek, scoring, divisions: divisionMap, median, bracketGap, roundLengths: bracketGap ? null : roundLengths,
     observedRoundLengths: roundLengths, reseed, titleTie, usesConfirmedEspnRules,
     rules: { playoffs: { teamCount: teams, startWeek: starts, divisionPlayoffRule: divisionRule, standingsTiebreakers: tiebreakers,

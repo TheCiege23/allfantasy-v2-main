@@ -50,6 +50,7 @@ export function parseEspnDailyPayload(raw: any, sourceInput: string, swid: strin
     const categoryPlayoff = readEspnCategoryPlayoff(raw)
     const categoryPitchingQualification = sport === 'MLB' ? readEspnCategoryPitchingQualification(raw) : null
     settings.raw = { ...settings.raw,
+      ...(raw.status?.isPlayoffMatchupEdited === true ? { playoffMatchupsEdited: true } : {}),
       ...(categoryPlayoff ? { categoryPlayoff: { ...categoryPlayoff, season } } : {}), ...(categoryPitchingQualification ? { categoryPitchingQualification } : {}),
       ...(calendar.length ? { categoryCalendar: calendar, firstMatchupPeriod: calendar[0]!.week } : {}) }
   }

@@ -346,7 +346,7 @@ export async function loadImportedRotoTradeValue(args: Omit<Projection, 'categor
     for (const label of read?.missing ?? rules.categories.map(({ label }) => label)) missing.add(label)
   }
   if (!actual.size && !currentHost) {
-    return unavailable(`Roto trade value needs a current ${provider} season totals snapshot for every team. In Add missing league data, supply the raw standings totals, including the counts behind ratio categories.`)
+    return unavailable(`Roto trade value needs a current ${provider} season totals snapshot for every team. In Add missing league data, supply the raw standings totals, including the counts behind ratio categories${league.platform === 'fantrax' ? ' (standings ranks and roto points alone lack these counts)' : ''}.`)
   }
   if (missing.size) return unavailable(`Roto trade value needs ${provider}’s season totals and ratio inputs for ${[...missing].join(', ')}.`)
   const policy = importedCategoryLineupPolicy(league, slots, true)

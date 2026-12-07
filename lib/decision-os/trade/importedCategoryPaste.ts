@@ -29,7 +29,17 @@ const aliases: Record<string, string[]> = {
   so: ['k', 'strikeouts'], p_h: ['hits allowed', 'pitching hits'], p_bb: ['walks allowed', 'pitching walks'],
   er: ['earned runs'], ab: ['at bats'], h: ['hits'], r: ['runs'], hr: ['home runs'], rbi: ['runs batted in'],
   g_sv: ['sv', 'saves'], g_sa: ['sa', 'shots against'], g_ga: ['ga', 'goals against'], g_toi: ['goalie minutes'], g_start: ['goalie starts'],
+  skater_toi: ['skater minutes played'], skater_gp: ['skater games played'],
 }
+
+const combinedCounts: Record<string, [string, string]> = {
+  hab: ['h', 'ab'], hitsatbats: ['h', 'ab'],
+  fgmfga: ['field_goals_made', 'field_goals_attempted'], fgma: ['field_goals_made', 'field_goals_attempted'],
+  ftmfta: ['free_throws_made', 'free_throws_attempted'], ftma: ['free_throws_made', 'free_throws_attempted'],
+  svsa: ['g_sv', 'g_sa'],
+}
+const obpRaw = ['h', 'ab', 'bb', 'hbp', 'sf']
+const obpDerived = ['obp_times_on_base', 'obp_opportunities']
 
 type Team = { externalId: string; teamName: string }
 
@@ -39,12 +49,15 @@ export function parseRotoTotalsTable(text: string, teams: Team[], fields: string
   if (headerIndex < 0) return null
   const headers = rows[headerIndex]!.map(slug)
   const teamIndex = headers.findIndex((label) => ['team', 'teamname', 'teamid'].includes(label))
-  const columns = fields.map((field) => {
-    const possible = [field, ...(aliases[field] ?? [])].map(slug)
-    const candidates = headers.flatMap((header, index) => possible.includes(header) ? [index] : [])
-    return candidates.length === 1 ? candidates[0]! : -1
+  const wantsObp = fields.some((field) => obpDerived.includes(field))
+  const wanted = new Set([...fields, ...(wantsObp ? obpRaw : [])])
+  const columns = headers.flatMap((header, index) => {
+    const pair = combinedCounts[header]
+    if (pair?.some((field) => wanted.has(field))) return [{ index, fields: pair, paired: true }]
+    const candidates = [...wanted].filter((field) => [field, ...(aliases[field] ?? [])].some((alias) => slug(alias) === header))
+    return candidates.length ? [{ index, fields: candidates, paired: false }] : []
   })
-  if (columns.includes(-1) || new Set(columns).size !== columns.length) return null
+  if (columns.some((column) => !column.paired && column.fields.length !== 1)) return null
   const result: NonNullable<UploadedCategory['totals']> = {}
   for (const row of rows.slice(headerIndex + 1)) {
     const label = row[teamIndex]?.trim()
@@ -54,14 +67,32 @@ export function parseRotoTotalsTable(text: string, teams: Team[], fields: string
     const found = byId ?? (byName.length === 1 ? byName[0] : null)
     if (!found || Object.hasOwn(result, found.externalId)) return null
     const stats: Record<string, number> = {}
-    for (const [index, field] of fields.entries()) {
-      const column = columns[index]!
-      const amount = field === 'outs' && ['ip', 'inningspitched'].includes(headers[column]!)
-        ? inningsAsOuts(row[column]) : number(row[column])
-      if (amount == null) return null
-      stats[field] = amount
+    for (const column of columns) {
+      const cell = row[column.index]
+      const pair = column.paired ? /^(\d[\d,]*)\s*\/\s*(\d[\d,]*)$/.exec(cell ?? '') : null
+      if (column.paired && !pair) return null
+      const amounts = column.fields.map((field, index) => {
+        if (pair) return number(pair[index + 1])
+        return field === 'outs' && ['ip', 'inningspitched'].includes(headers[column.index]!) ? inningsAsOuts(cell) : number(cell)
+      })
+      if (pair && (amounts[0] == null || amounts[1] == null || !amounts.every(Number.isSafeInteger) || amounts[0] > amounts[1])) return null
+      for (const [index, field] of column.fields.entries()) {
+        const amount = amounts[index]
+        if (amount == null || (Object.hasOwn(stats, field) && stats[field] !== amount)) return null
+        stats[field] = amount
+      }
     }
-    result[found.externalId] = stats
+    if (wantsObp && obpRaw.every((field) => Number.isSafeInteger(stats[field]) && stats[field]! >= 0)) {
+      if (stats.h! > stats.ab!) return null
+      const timesOnBase = stats.h! + stats.bb! + stats.hbp!
+      const opportunities = stats.ab! + stats.bb! + stats.hbp! + stats.sf!
+      if ((stats.obp_times_on_base != null && stats.obp_times_on_base !== timesOnBase) ||
+        (stats.obp_opportunities != null && stats.obp_opportunities !== opportunities)) return null
+      stats.obp_times_on_base = timesOnBase
+      stats.obp_opportunities = opportunities
+    }
+    if (fields.some((field) => !Object.hasOwn(stats, field))) return null
+    result[found.externalId] = Object.fromEntries(fields.map((field) => [field, stats[field]!]))
   }
   return Object.keys(result).length === teams.length ? result : null
 }

@@ -23,6 +23,8 @@ export function yahooRosterId(teamKey: string): string | null {
   return Number.isSafeInteger(n) && n >= 0 ? String(n) : null
 }
 
+export const isImportedCategoryKey = (key: string) => /^[A-Za-z0-9_. %()/+\-]{1,60}$/.test(key)
+
 /** Keep only pairings for which the provider supplied matching, finite stat totals on both sides. */
 export function verifiedCategoryPairs(
   matchups: readonly CategoryMatchupInput[],
@@ -36,7 +38,7 @@ export function verifiedCategoryPairs(
     const keys1 = Object.keys(match.categories1).sort()
     const keys2 = Object.keys(match.categories2).sort()
     if (keys1.length < 1 || keys1.length > 160 || keys1.join(',') !== keys2.join(',') ||
-      keys1.some((key) => !/^[A-Za-z0-9_. %/-]{1,60}$/.test(key) || !Number.isFinite(match.categories1![key]) || !Number.isFinite(match.categories2![key]))) continue
+      keys1.some((key) => !isImportedCategoryKey(key) || !Number.isFinite(match.categories1![key]) || !Number.isFinite(match.categories2![key]))) continue
     pairs.push({ roster1, roster2, categories1: match.categories1, categories2: match.categories2 })
   }
   return pairs

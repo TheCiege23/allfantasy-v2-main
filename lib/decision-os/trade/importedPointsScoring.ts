@@ -58,6 +58,7 @@ const fantraxCanonical: Record<string, string> = {
   blocked_shots: 'blks', penalty_minutes: 'pim', goalie_wins: 'g_win', saves: 'g_sv', goals_against: 'g_ga', shutouts: 'g_so',
 }
 const unsupportedFantrax = new Set(['goalie_goals', 'goalie_assists', 'goalie_penalty_minutes'])
+const espnNhlStatLabels: Record<number, string> = { 22: 'Game-winning goals', 33: 'Defensemen points' }
 
 type Rule = { key: string | undefined; points: unknown; label: string }
 export function readImportedPointsWeights(league: { sport: string; platform: string; settings: unknown }) {
@@ -69,7 +70,7 @@ export function readImportedPointsWeights(league: { sport: string; platform: str
     const scoring = categoryRecord(categoryRecord(settings.espn_settings).scoringSettings)
     for (const raw of items(scoring.scoringItems).map(node)) {
       const key = espnDailyPointKey(sport, Number(raw.statId))
-      const label = String(raw.name ?? key ?? ('stat ' + raw.statId))
+      const label = String(raw.name ?? key ?? (sport === 'NHL' ? espnNhlStatLabels[Number(raw.statId)] : undefined) ?? ('stat ' + raw.statId))
       if (Object.values(categoryRecord(raw.pointsOverrides)).some((value) => value !== raw.points)) missing.add(label + ' by lineup slot')
       rows.push({ key, points: raw.points, label })
     }

@@ -566,7 +566,9 @@ export async function loadTradeAdvice(input: {
       const category = readImportedCategoryRules(league)
       const own = teamForTradeRoster(mine, standings)?.externalId
       const other = theirs && teamForTradeRoster(theirs, standings)?.externalId
-      if (!category.value) rotoGap = `Roto trade value needs ${provider}’s scoring categories (${category.missing.join(', ')}) and season totals for every team.`
+      if (['complete', 'completed'].includes(league.status ?? '')) {
+        rotoGap = `${provider} reports that this roto season is complete. A trade needs an active season and current raw totals for every team to project changes in the standings.`
+      } else if (!category.value) rotoGap = `Roto trade value needs ${provider}’s scoring categories (${category.missing.join(', ')}) and season totals for every team.`
       else if (!partner || !mineLineup || !partnerLineup || !own || !other || !explicitStarters.length || reasons.length || lineupProjectionSeason !== league.season) {
         rotoGap = `Roto trade value needs verified rosters, starting slots and current player projections for both ${provider} teams.`
       } else {

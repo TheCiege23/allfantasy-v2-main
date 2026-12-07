@@ -40,7 +40,8 @@ import { prospectIdsOnRosters, withCalledUpProspects } from './calledUpProspectI
 import { bridgeRosterIdsToGameLogIds } from '@/lib/redraft/rosterGameLogIdBridge'
 import { categoryList, categoryPerGameValues, groupedCategoryValues } from './sportCategoryValue'
 import { isPitchingCategory, isPitchingSlot, MLB_CLUBS, MLB_REGULAR_SEASON_GAMES, toTeamGameLines } from './mlbTeamGame'
-import { toNhlTeamGameLines } from './nhlTeamGame'
+import { isGoalie, toNhlTeamGameLines } from './nhlTeamGame'
+import { loadNhlSkaterMinutes } from './nhlSkaterMinutes'
 import { blendSoccerSeasons, clubMatchCounts } from './soccerBoard'
 import { soccerSeasonLines, type SoccerGameRow } from '@/lib/af-projections/soccerSeasonLines'
 import { eplGoalKeyForRollingMatch, ownGoalsByPlayer, readEplGoalReceipt } from '@/lib/sports-data/soccerOwnGoalEvidence'
@@ -341,7 +342,21 @@ export async function loadSportPointsBase(args: {
   const { season, games, lines, verifiedSoccerOwnGoals } = source
   const sourcedValuation = verifiedSoccerOwnGoals ? valuationFor(sport, league, args.format, true) : valuation
   if ('refuse' in sourcedValuation) return { ok: false, reason: sourcedValuation.refuse }
-  const finished = await finishBoard({ sport, league, valuation: sourcedValuation, season, games, lines, verifiedSoccerOwnGoals, publishedSoccerPoints: Boolean(published), rosterProvider: provider, rosterRows, campusOnly: Boolean(campus), projectionOnly, includeScheduleEvidence: args.includeScheduleEvidence })
+  let tradeLines = lines
+  if (sport === 'NHL' && sourcedValuation.kind === 'categories' &&
+    sourcedValuation.categories.some(({ id }) => id === 'nhl_skater_toi_per_game' || id === 'skater_toi' || id === 'skater_gp')) {
+    const minutes = await loadNhlSkaterMinutes(season, now).catch(() => new Map<string, number>())
+    tradeLines = lines.flatMap((line) => {
+      if (isGoalie(line.position)) return [line]
+      const clock = minutes.get(line.id)
+      return clock ? [{ ...line, stats: { ...line.stats, skater_toi: clock, skater_gp: 1 } }] : []
+    })
+    if (!tradeLines.some((line) => !isGoalie(line.position))) {
+      return { ok: false, reason: 'Verified NHL skater time-on-ice projections are missing for the league’s categories.',
+        valuationGap: 'missing_projections' }
+    }
+  }
+  const finished = await finishBoard({ sport, league, valuation: sourcedValuation, season, games, lines: tradeLines, verifiedSoccerOwnGoals, publishedSoccerPoints: Boolean(published), rosterProvider: provider, rosterRows, campusOnly: Boolean(campus), projectionOnly, includeScheduleEvidence: args.includeScheduleEvidence })
   if (projectionOnly) return finished
   if (finished.ok && league && league.season === season) {
     const deals = await loadCompletedSportDeals(sport, season, league.leagueType).catch(() => [])
