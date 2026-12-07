@@ -842,7 +842,9 @@ export async function resolveAssets(
     }
 
     const lookupId = providerSleeperId ?? raw.playerId?.trim()
-    if (lookupId && (raw.providerIdentity?.provider !== 'yahoo' || args.resolveEnrichmentIds !== false)) {
+    const yahooMarketOnly = args.effectiveSport === 'NFL' && raw.providerIdentity?.provider === 'yahoo'
+      && args.resolveEnrichmentIds === false
+    if (lookupId && !yahooMarketOnly) {
       row = (await getPlayer(lookupId, { sport: args.effectiveSport })) as SportsPlayerRecord | null
       if (row && providerSleeperId && (!valuePositionsAgree(providerPosition, row.position)
         || (row.dataSource === 'sleeper' && row.id !== `${args.effectiveSport}:${providerSleeperId}`))) row = null

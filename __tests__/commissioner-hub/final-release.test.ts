@@ -54,8 +54,11 @@ describe('Commissioner Hub release hardening', () => {
     expect(verifiedYahooTrade([...valid, row('a', '3', 'add')])).toBeNull()
     expect(verifiedYahooTrade([...valid, row('a', '2', 'add', 'pending')])).toBeNull()
     const named = valid.map((fact) => ({ ...fact, payload: { ...fact.payload, playerMetadata: fact.playerId === 'a'
-      ? { name: 'Christian Watson', position: 'WR' } : { name: 'Caleb Williams', position: 'QB' } } }))
-    expect(verifiedYahooTrade(named)?.playerMetadata.get('a')).toEqual({ name: 'Christian Watson', position: 'WR' })
+      ? { name: 'Christian Watson', position: 'WR', team: 'GB' } : { name: 'Caleb Williams', position: 'QB', team: 'CHI' } } }))
+    expect(verifiedYahooTrade(named)?.playerMetadata.get('a')).toEqual({ name: 'Christian Watson', position: 'WR', team: 'GB' })
+    named[1].payload.playerMetadata.team = 'BUF'
+    expect(verifiedYahooTrade(named)?.playerMetadata.has('a')).toBe(false)
+    named[1].payload.playerMetadata.team = 'GB'
     named[1].payload.playerMetadata.name = 'Different Player'
     expect(verifiedYahooTrade(named)?.playerMetadata.has('a')).toBe(false)
   })
