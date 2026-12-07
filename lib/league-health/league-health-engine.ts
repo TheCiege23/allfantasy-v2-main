@@ -30,6 +30,7 @@ export const LeagueHealthInputSchema = z.object({
   // Activity metrics
   activeManagers: z.number().default(12),
   inactiveManagers: z.number().default(0),
+  managerActivityTeamCount: z.number().nonnegative().optional(),
   abandonedTeams: z.number().default(0),
   lineupSubmissionRate: z.number().nullable().default(1.0), // null when manual lineup submission does not apply
   // Transaction metrics
@@ -162,6 +163,7 @@ function computeEngagement(input: LeagueHealthInput): number {
   return computeActivityScore({
     activeManagers: input.activeManagers,
     numTeams: input.numTeams,
+    managerActivityTeamCount: input.managerActivityTeamCount,
     totalTrades: input.tradesDisabled ? null : input.totalTradesThisSeason,
     totalWaiverClaims: input.waiversDisabled ? null : input.totalWaiverClaims,
     chatMessageCount: input.chatMessageCount,

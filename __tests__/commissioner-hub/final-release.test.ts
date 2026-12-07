@@ -47,7 +47,7 @@ describe('Commissioner Hub release hardening', () => {
   })
 
   it('reports ESPN NFL lineup coverage independently of full trade coverage', () => {
-    const base = { hasNativeRedraftSeason: false, tankingEnabled: true, lastCollusionScanAt: null, lastTankingScanAt: null }
+    const base = { settings: {}, hasNativeRedraftSeason: false, tankingEnabled: true, lastCollusionScanAt: null, lastTankingScanAt: null }
     expect(buildIntegrityCoverage({ ...base, platform: 'espn', sport: 'NFL' })).toMatchObject({
       collusion: { status: 'unsupported' }, tanking: { status: 'never_scanned' },
     })

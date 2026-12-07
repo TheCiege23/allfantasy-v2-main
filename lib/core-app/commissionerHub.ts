@@ -908,7 +908,7 @@ export async function getCommissionerHub(input: {
       orphanTeams,
       totalTeams: Math.max(0, teamCount - (teams.length - playingTeams.length)),
       action: orphanTeams.length === 0
-        ? inAppLink(language === "es" ? "Ver actividad de los mánagers" : "View manager activity", "#ch-members")
+        ? inAppLink(m.openManagerActivity, '#ch-members')
         : native
         ? inAppLink(m.openOrphanTeams, `/league/${encodeURIComponent(leagueId)}/orphan-teams`)
         : replaceGuide,

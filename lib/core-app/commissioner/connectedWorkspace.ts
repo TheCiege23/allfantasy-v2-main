@@ -16,7 +16,7 @@ export function parseWorkbookLayout(value: unknown) {
   const tab = typeof raw.tab === 'string' ? raw.tab.trim() : ''
   const firstRow = raw.firstRow
   const columns = typeof raw.columns === 'string' ? raw.columns.replace(/[ ,]/g, '').toUpperCase() : ''
-  if (!tab || tab.length > 100 || /[^@-^_]/.test(tab) || typeof firstRow !== 'number' || !Number.isInteger(firstRow)
+  if (!tab || tab.length > 100 || /[\u0000-\u001f\u007f]/.test(tab) || typeof firstRow !== 'number' || !Number.isInteger(firstRow)
     || firstRow < 1 || firstRow > 1000 || !/^[A-Z]{3,4}$/.test(columns) || new Set(columns).size !== columns.length) return null
   return { tab, firstRow, columns }
 }

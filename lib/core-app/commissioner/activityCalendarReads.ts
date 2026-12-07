@@ -68,7 +68,7 @@ export async function readActivityCalendar(leagueId: string, now = new Date()) {
     }
     const activeRosters = rosters.filter((r) => bridge.has(r.id))
     const redraft = new Map(activeRosters.flatMap((r) => r.redraftRosterId ? [[r.redraftRosterId, r.id] as const] : []))
-    const [events, latest] = await Promise.all([nativeDays(leagueId, start, [...bridge.keys()], [...redraft.keys()]), loadOwnerLastActions(activeRosters)])
+    const [events, latest] = await Promise.all([nativeDays(leagueId, start, [...bridge.keys()], [...redraft.keys()]), loadOwnerLastActions(activeRosters, { strict: true })])
     for (const ev of events) {
       const team = bridge.get(ev.redraft ? redraft.get(ev.rosterId) ?? '' : ev.rosterId)
       if (team && (!ev.currentOwnerRequired || ev.actor === team.ownerId)) byTeam.get(team.teamId)?.push(ev.at)

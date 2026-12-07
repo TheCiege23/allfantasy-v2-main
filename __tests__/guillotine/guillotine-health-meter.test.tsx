@@ -68,7 +68,7 @@ describe('the score itself', () => {
   const lineup = (status?: string) => ({ players: ['p1'], starters: ['p1'], lineup_sections: { starters: [{ id: 'p1', position: 'QB', ...(status ? { injuryStatus: status } : {}) }], bench: [] } })
   const empty = { players: ['p1'], starters: [], lineup_sections: { starters: [], bench: [{ id: 'p1', position: 'QB' }] } }
   const snap = (over: Record<string, unknown> = {}, rosters: unknown[] = [], eliminated?: Set<string>) =>
-    buildCommissionerHealthSnapshot({ now: NOW, eliminatedRosterIds: eliminated, league: { id: 'l', name: 'L', sport: 'NBA', leagueSize: rosters.length, rosters, currentWeek: 8, settings: { currentWeek: 8 }, ...over } } as never)
+    buildCommissionerHealthSnapshot({ now: NOW, eliminatedRosterIds: eliminated, league: { id: 'l', name: 'L', platform: 'allfantasy', status: 'in_season', sport: 'NBA', leagueSize: rosters.length, rosters, currentWeek: 8, settings: { currentWeek: 8 }, ...over } } as never)
 
   it('🛑 a chopped team\'s injured starters are left out', () => {
     const rosters = [{ id: 'a', platformUserId: 'u1', updatedAt: NOW, playerData: lineup() }, { id: 'b', platformUserId: 'u2', updatedAt: NOW, playerData: lineup('Out') }]
@@ -81,7 +81,7 @@ describe('the score itself', () => {
     expect(snap({ leagueType: 'guillotine' }, rosters).metrics.missedLineups).toBe(2)
     const bb = snap({ leagueType: 'guillotine', settings: { currentWeek: 8, best_ball: true } }, rosters).metrics
     expect(bb.missedLineups).toBe(0)
-    expect(bb.lineupSubmissionRate).toBe(1)
+    expect(bb.lineupSubmissionRate).toBeNull()
   })
 
   it('🛑 a Guilly league with trades off is not warned about zero trades, and scores the activity it can have', () => {

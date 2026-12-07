@@ -2,6 +2,7 @@ import 'server-only'
 import { createHash } from 'node:crypto'
 import { prisma } from '@/lib/prisma'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
+import { findSportsPlayersForLeague } from '@/lib/player-identity/findSportsPlayerByLeagueId'
 import { isFinalTransactionStatus } from '@/lib/league-import/transactionFinality'
 import { normalizeStoryTransactions } from '@/lib/storyline-studio/transactionStories'
 import { weeklyFormat } from '@/lib/core-app/weeklyCapabilities'
@@ -130,17 +131,10 @@ export async function scanTransactionPatterns(leagueId: string, now = new Date()
   const unique = new Map(waivers.map((row) => [[row.id, row.roster, row.player, row.kind].join('|'), row]))
   const patterns = findTransactionPatterns([...trades, ...matchWaiverHandoffs([...unique.values()], 2 * DAY)], now.getTime() - 30 * DAY, now.getTime())
   const playerIds = [...new Set(patterns.flatMap((item) => item.events.map((event) => event.player)))]
-  const players = playerIds.length && league.sport ? await prisma.sportsPlayer.findMany({ where: {
-    sport: { equals: league.sport, mode: 'insensitive' },
-    OR: [{ externalId: { in: playerIds } }, { sleeperId: { in: playerIds } }],
-  }, select: { externalId: true, sleeperId: true, name: true } }) : []
-  const labels = new Map<string, Set<string>>()
-  for (const player of players) for (const id of [player.externalId, player.sleeperId]) {
-    if (!id || !player.name.trim()) continue
-    const names = labels.get(id) ?? new Set<string>()
-    names.add(player.name)
-    labels.set(id, names)
-  }
+  const players = playerIds.length && league.sport
+    ? await findSportsPlayersForLeague(league.sport, league.platform, playerIds)
+    : new Map<string, { name: string }>()
+  const playerLabel = (id: string) => players.get(id)?.name?.trim() || null
   const format = [league.leagueType, league.leagueVariant].join(' ')
   const [contracts, keeper, roto] = await Promise.all([
     native && playerIds.length && /salary.cap/i.test(format) ? prisma.playerContract.findMany({
@@ -171,7 +165,7 @@ export async function scanTransactionPatterns(leagueId: string, now = new Date()
       : second.teamName + ' claimed several different players shortly after ' + first.teamName + ' released them.'
     const ids = new Set(item.events.map((event) => event.player))
     const participants = new Set([first.id, second.id])
-    const playerName = (id: string) => labels.get(id)?.size === 1 ? [...labels.get(id)!][0] : 'Player ' + id
+    const playerName = (id: string) => playerLabel(id) ?? 'Player ' + id
     const facts = [
       ...new Set(item.events.flatMap((event) => [...picksByTrade.get(event.id)?.values() ?? []])),
       ...contracts.filter((entry) => ids.has(entry.playerId) && participants.has(direct.get(entry.rosterId) ?? '')).map((entry) =>
@@ -191,7 +185,7 @@ export async function scanTransactionPatterns(leagueId: string, now = new Date()
         redFlags: [summary, 'Review the dates and transaction history before drawing a conclusion.'],
         events: item.events.slice(0, 25).map((ev) => ({
           id: ev.id, playerId: ev.player, at: new Date(ev.at).toISOString(),
-          player: labels.get(ev.player)?.size === 1 ? [...labels.get(ev.player)!][0] : null,
+          player: playerLabel(ev.player),
         })),
       },
     }] })

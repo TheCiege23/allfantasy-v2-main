@@ -329,8 +329,8 @@ describe('a native Classic Best Ball league is judged as best ball', () => {
   })
 
   it('excludes disabled transactions and includes waivers when the commissioner turns them on', () => {
-    const off = buildCommissionerHealthSnapshot({ now: NOW, league: bestBallLeague() as never, counts: { tradeActivity: 0, waiverActivity: 0 } })
-    const on = buildCommissionerHealthSnapshot({ now: NOW, league: bestBallLeague({ bbWaiversEnabled: true }) as never, counts: { tradeActivity: 0, waiverActivity: 0 } })
+    const off = buildCommissionerHealthSnapshot({ now: NOW, league: bestBallLeague() as never, counts: { tradeActivity: 0, waiverActivity: 0, chatMessagesLast7Days: 8 } })
+    const on = buildCommissionerHealthSnapshot({ now: NOW, league: bestBallLeague({ bbWaiversEnabled: true }) as never, counts: { tradeActivity: 0, waiverActivity: 0, chatMessagesLast7Days: 8 } })
     expect(off.metrics.leagueEngagement).toBeGreaterThan(on.metrics.leagueEngagement)
   })
 })
@@ -363,7 +363,7 @@ describe('a dynasty best ball league is judged as a dynasty league that sets its
 
   it('still counts a quiet trade and waiver market, where Classic Best Ball (trades and waivers off) does not', () => {
     // Same rosters and no missed lineups on either side, so the only difference is whether the market counts.
-    const counts = { tradeActivity: 0, waiverActivity: 0 }
+    const counts = { tradeActivity: 0, waiverActivity: 0, chatMessagesLast7Days: 8 }
     const dynastyBb = buildCommissionerHealthSnapshot({ now: NOW, league: dynastyLeague({ best_ball: true, dynasty_best_ball: true }) as never, counts })
     const classic = buildCommissionerHealthSnapshot({
       now: NOW, counts,

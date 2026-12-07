@@ -1,3 +1,4 @@
+import { findSportsPlayersForLeague } from '@/lib/player-identity/findSportsPlayerByLeagueId'
 import type { PrismaClient } from '@prisma/client'
 
 import { getRosterPlayerIds } from '@/lib/waiver-wire/roster-utils'
@@ -263,18 +264,14 @@ export async function loadImportedStoryEvents(
   return { events, owners, table, playerNames: new Map(data.playerNames) }
 }
 
-export async function completeStoryEvidence(db: PrismaClient, data: StoryData, base: Base): Promise<StoryData> {
+export async function completeStoryEvidence(db: PrismaClient, data: StoryData, base: Base, platform: string | null = 'manual'): Promise<StoryData> {
   const window = data.window!
   const ownedIds = [...base.owners.keys()]
   const newsSince = window.now - (window.phase === 'weekly' ? 7 : 30) * 86_400_000
   const [players, news] = await Promise.all([
     (async () => {
       const ids = [...new Set(base.events.flatMap((event) => 'playerId' in event && !base.playerNames.has(event.playerId) ? [event.playerId] : []))]
-      if (ids.length === 0) return []
-      return rows(() => db.sportsPlayer.findMany({
-        where: { sport: { equals: data.sport, mode: 'insensitive' }, OR: [{ externalId: { in: ids } }, { sleeperId: { in: ids } }] },
-        select: { externalId: true, sleeperId: true, name: true },
-      }))
+      return findSportsPlayersForLeague(data.sport, platform, ids, { db }).catch(() => new Map<string, { name: string }>())
     })(),
     ownedIds.length ? rows(() => db.playerNewsRecord.findMany({
       where: { sport: { equals: data.sport, mode: 'insensitive' }, playerId: { in: ownedIds }, fantasyRelevant: true,
@@ -283,18 +280,10 @@ export async function completeStoryEvidence(db: PrismaClient, data: StoryData, b
       orderBy: [{ publishedAt: 'desc' }, { id: 'asc' }], take: 40,
     })) : [],
   ])
-  const possibleNames = new Map<string, Set<string>>()
-  for (const player of players) {
+  for (const [id, player] of players) {
     const label = player.name?.trim()
-    if (!label) continue
-    for (const id of [player.externalId, player.sleeperId]) {
-      if (!id || base.playerNames.has(id)) continue
-      const names = possibleNames.get(id) ?? new Set()
-      names.add(label)
-      possibleNames.set(id, names)
-    }
+    if (label && !base.playerNames.has(id)) base.playerNames.set(id, label)
   }
-  for (const [id, labels] of possibleNames) if (labels.size === 1) base.playerNames.set(id, [...labels][0])
   const articles = news.length ? await rows(() => db.sportsNews.findMany({
     where: { sport: { equals: data.sport, mode: 'insensitive' }, title: { in: [...new Set(news.map((row) => row.headline))] },
       sourceUrl: { not: null }, publishedAt: { gte: new Date(newsSince - 120_000), lte: new Date(window.now + 120_000) } },

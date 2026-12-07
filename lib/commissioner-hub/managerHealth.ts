@@ -257,7 +257,7 @@ export async function getLeagueManagerHealth(leagueId: string): Promise<LeagueMa
   )
 
   const native = isNativePlatform(league.platform)
-  const ownActions = native ? await loadOwnerLastActions(rosters) : new Map<string, Date | null>()
+  const ownActions = native ? await loadOwnerLastActions(rosters, { strict: true }) : new Map<string, Date | null>()
   const now = Date.now()
   const rows: ManagerHealthRow[] = rosters.map((roster, i) => {
     const shape = rules.lineupsExpected ? starterShapes[i] : null

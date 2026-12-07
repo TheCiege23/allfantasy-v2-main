@@ -775,7 +775,7 @@ export function buildCommissionerHealthSnapshot(
     leagueType,
     season: league.season ?? null,
     status: String(league.lifecycleState ?? league.status ?? '') || null,
-    teamCount,
+    teamCount: liveTeamCount,
     currentWeek,
     generatedAt: now.toISOString(),
     source,
@@ -1234,21 +1234,21 @@ export async function getCommissionerHubHealthForUser(
         ? loadDynastySignalsByLeague(leagueIds, userId).catch(() => new Map<string, DynastyHealthSignals>())
         : Promise.resolve(new Map<string, DynastyHealthSignals>()),
       readEliminatedTeamsByLeague(leagueIds).catch(() => null),
-      loadOwnerLastActions(nativeActionRosters([...dbById.values()].filter((league) => commissionerActivityRules(league).inactivityExpected))),
+      loadOwnerLastActions(nativeActionRosters([...dbById.values()].filter((league) => commissionerActivityRules(league).inactivityExpected)), { strict: true }),
       options.importedActivity ?? null,
     ])
 
     const snapshots = leagueIds.map((leagueId) => {
       const dbLeague = dbById.get(leagueId)
-      if (!dbLeague || !eliminatedByLeague) return fallbackById.get(leagueId)!
+      if (!dbLeague) return fallbackById.get(leagueId)!
 
       return buildCommissionerHealthSnapshot({
         league: dbLeague,
         now,
         source: 'database',
-        eliminatedRosterIds: eliminatedByLeague.get(leagueId)?.rosterIds,
-        managerActions: actionTimes,
-        importedActivity: leagueIds.length === 1 && !isNativePlatform(dbLeague.platform ?? null) ? importedActivity : null,
+        eliminatedRosterIds: eliminatedByLeague?.get(leagueId)?.rosterIds,
+        managerActions: eliminatedByLeague ? actionTimes : undefined,
+        importedActivity: eliminatedByLeague && leagueIds.length === 1 && !isNativePlatform(dbLeague.platform ?? null) ? importedActivity : null,
         nflDataCoverage: nflCoverageByLeague.get(leagueId) ?? null,
         counts: countsByLeague.get(leagueId) ?? EMPTY_HEALTH_COUNTS,
       })

@@ -315,7 +315,7 @@ async function loadImported(prisma: Db, league: LoadedLeague, now: Date): Promis
     sources: { ...SOURCES_IMPORTED },
   }
   const evidence = await loadImportedStoryEvents(prisma, data, league.platform, toTeam, teamRows, chopped)
-  return completeStoryEvidence(prisma, data, evidence)
+  return completeStoryEvidence(prisma, data, evidence, league.platform)
 }
 
 /* ─── Native ────────────────────────────────────────────────────────────────────────────────── */
