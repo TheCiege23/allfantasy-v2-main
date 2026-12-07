@@ -26,6 +26,7 @@ import {
   type WaiverSeasonPhase,
 } from './season-phase-policy'
 import { resolveBestBallLeagueState } from '@/lib/bestball/bestBallLeagueState'
+import { ANNUAL_C2C_DRAFT } from '@/lib/live-draft-engine/annualC2CDraft'
 
 export type WaiverPhaseContext = {
   phase: WaiverSeasonPhase
@@ -132,15 +133,37 @@ export async function loadWaiverPhaseContext(leagueId: string, now: Date = new D
           })
     let dynastyOffseason: DynastyOffseasonState | null = null
     if (dynastyFamily && phase === 'offseason') {
-      // The next season's shell (`setup`) exists from the moment the rookie draft is created; its draft
-      // is never older than it (createNextLeagueDraft builds the shell first).
-      const shell = latest && latest.status === 'setup' ? latest : null
-      const rookieDraftDone = Boolean(shell && draft?.status === 'completed' && draft.createdAt >= shell.createdAt)
+      const rule = readDynastyOffseasonWaiverRule(config.dynasty_offseason_waivers)
       const monthDay = readDynastyWaiverOpenDate(config.dynasty_waivers_open_date)
-      const offseasonStartedAt = shell ? shell.createdAt : (latest?.updatedAt ?? now)
+      // The annual draft is created after its incoming season. Other live draft sessions do not
+      // decide when this year's waiver window opens.
+      const shell = latest?.status === 'setup' ? latest : null
+      const [completedRookie, outgoingSeason] = await Promise.all([
+        shell && (rule === 'after_rookie_draft' || (rule === 'on_date' && !monthDay))
+          ? prisma.draftSession.findFirst({
+              where: {
+                leagueId,
+                sessionKind: 'live',
+                status: 'completed',
+                draftModeLabel: { in: ['rookie', ANNUAL_C2C_DRAFT] },
+                createdAt: { gte: shell.createdAt },
+              },
+              select: { id: true },
+            })
+          : null,
+        shell && rule === 'on_date' && monthDay
+          ? prisma.redraftSeason.findFirst({
+              where: { leagueId, status: 'complete' },
+              orderBy: [{ season: 'desc' }, { createdAt: 'desc' }],
+              select: { updatedAt: true },
+            })
+          : null,
+      ])
+      // Creating a rookie draft can be done weeks after the outgoing season ended.
+      const offseasonStartedAt = outgoingSeason?.updatedAt ?? shell?.createdAt ?? latest?.updatedAt ?? now
       dynastyOffseason = {
-        rule: readDynastyOffseasonWaiverRule(config.dynasty_offseason_waivers),
-        rookieDraftDone,
+        rule,
+        rookieDraftDone: Boolean(completedRookie),
         opensAt: monthDay ? dynastyWaiverOpensAt({ monthDay, offseasonStartedAt, timeZone: league.timezone }) : null,
         now,
         timeZone: league.timezone,
