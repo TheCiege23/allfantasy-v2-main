@@ -11,6 +11,8 @@ export type IntegrityCoverage = {
 export function buildIntegrityCoverage(input: {
   platform: string | null
   hasNativeRedraftSeason: boolean
+  sport?: string | null
+  yahooValuationEnabled?: boolean
   tankingEnabled: boolean
   lastCollusionScanAt: Date | null
   lastTankingScanAt: Date | null
@@ -19,7 +21,10 @@ export function buildIntegrityCoverage(input: {
   // Completed trades in an imported Sleeper league are scanned from the trade ledger
   // (lib/integrity/scanImportedTrades.ts), and its finished weeks' lineups from the lineup audit
   // (lib/integrity/scanImportedTanking.ts).
-  const importedSleeper = (input.platform ?? '').trim().toLowerCase() === 'sleeper'
+  const platform = (input.platform ?? '').trim().toLowerCase()
+  const importedSleeper = platform === 'sleeper'
+  const espnLineup = platform === 'espn' && input.sport?.toUpperCase() === 'NFL'
+  const yahoo = platform === 'yahoo'
   const one = (supported: boolean, enabled: boolean, at: Date | null): IntegrityCoverage['collusion'] => ({
     status: !supported ? 'unsupported' : !enabled ? 'disabled' : !at ? 'never_scanned' : 'scanned',
     lastScannedAt: at?.toISOString() ?? null,
@@ -27,7 +32,7 @@ export function buildIntegrityCoverage(input: {
   return {
     // Collusion scanning is triggered by trade acceptance; the legacy setting
     // column does not gate the engine and must not be presented as an off switch.
-    collusion: one(native || importedSleeper, true, input.lastCollusionScanAt),
-    tanking: one(native || importedSleeper, input.tankingEnabled, input.lastTankingScanAt),
+    collusion: one(native || importedSleeper || yahoo, !yahoo || input.yahooValuationEnabled === true, input.lastCollusionScanAt),
+    tanking: one(native || importedSleeper || espnLineup, input.tankingEnabled, input.lastTankingScanAt),
   }
 }

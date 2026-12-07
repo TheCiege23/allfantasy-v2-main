@@ -117,6 +117,7 @@ const HANDLERS: Record<string, () => Promise<Record<string, unknown>>> = {
   'standings': () => import('../standings/handler'),
   'stat-corrections': () => import('../stat-corrections/handler'),
   'storylines': () => import('../storylines/handler'),
+  'commissioner-operations': () => import('../commissioner-operations/handler'),
   'survivor': () => import('../survivor/handler'),
   'taxi-rules': () => import('../taxi-rules/handler'),
   'taxi-steals': () => import('../taxi-steals/handler'),

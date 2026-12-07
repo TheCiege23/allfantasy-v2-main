@@ -49,7 +49,8 @@ export function resetTradeValueAuditsReadyCache(): void {
 export function tradeKeyOf(ref: TradeRef): string {
   if (ref.kind === 'af') return `af:${ref.tradeId}`
   if (ref.kind === 'redraft') return `redraft:${ref.proposalId}`
-  return `sleeper:${String(ref.providerTradeId).split(':').pop()!.trim()}`
+  return ref.provider === 'sleeper' ? `sleeper:${String(ref.providerTradeId).split(':').pop()!.trim()}`
+    : `yahoo:${ref.providerTradeId.trim()}`
 }
 
 /** A trade graded within this long of settling was priced at the time of the trade. */
@@ -117,7 +118,7 @@ export function tradeDateValuesFrom(frozen: FrozenLike | null | undefined, row: 
  * `trade_date` — instead of a `first_audited` price from today. Anything else is returned unchanged.
  */
 async function preferTradeDatePrice(leagueId: string, row: AuditRow & { source: string; pricedAt: string }): Promise<AuditRow & { source: string; pricedAt: string }> {
-  if (row.source !== 'provider' || row.basis !== 'first_audited') return row
+  if (row.source !== 'provider' || !row.tradeKey.startsWith('sleeper:') || row.basis !== 'first_audited') return row
   try {
     const { loadFrozenCompletedGrades } = await import('@/lib/decision-os/trade/frozenCompletedGrade')
     const tradeId = row.tradeKey.replace(/^sleeper:/, '')

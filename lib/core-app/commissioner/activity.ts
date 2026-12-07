@@ -24,6 +24,7 @@
  */
 
 import type { SectionState } from '@/lib/core-app/leagueHome'
+import type { EliminatedTeams } from '@/lib/guillotine/eliminatedTeams'
 import { commissionerToolsMessages } from '@/lib/core-app/messages/commissionerTools'
 import { messagesFor } from '@/lib/i18n/messages'
 
@@ -61,6 +62,7 @@ type ImportedActivityInput = {
   /** `readActivityWindow(leagueId)` — the newest imported move and the all-time count. */
   lastActivityAt: Date | null
   eventCount: number
+  inactivityExpected?: boolean
 }
 
 type NativeActivityInput = {
@@ -134,7 +136,7 @@ export function resolveMemberActivity(
     return finish(
       [...input.managers, ...silent].map((mgr) => ({
         name: mgr.managerName,
-        status: mgr.currentCount > 0 ? 'active' : 'inactive',
+        status: mgr.currentCount > 0 ? 'active' : input.inactivityExpected === false ? 'unknown' : 'inactive',
         lastActionAt: mgr.lastActionAt?.toISOString() ?? null,
         detail: mgr.lastActionAt
           ? m.activityLastMoveAgo(Math.max(0, Math.floor((now.getTime() - mgr.lastActionAt.getTime()) / DAY_MS)))
@@ -194,6 +196,9 @@ export type MemberActivityReads =
       native: false
       managers: ImportedActivityInput['managers'] | null
       window: { lastActivityAt: Date | null; eventCount: number } | null
+      eliminated?: EliminatedTeams | null
+      inactivityExpected?: boolean
+      windowDays?: number
     }
 
 /**
@@ -217,13 +222,16 @@ export function memberActivityFromReads(
   return resolveMemberActivity(
     {
       kind: 'imported',
-      managers: reads.managers,
-      teams: ownedTeamNames(teams),
+      managers: reads.managers.filter((row) => !reads.eliminated?.names.has(row.managerName)),
+      teams: ownedTeamNames(teams.filter((team) => team.id
+        ? !reads.eliminated?.teamIds.has(team.id)
+        : !reads.eliminated?.names.has(realTeamName(team) ?? ''))),
+      inactivityExpected: reads.inactivityExpected,
       lastActivityAt: reads.window.lastActivityAt,
       eventCount: reads.window.eventCount,
     },
     now,
-    windowDays,
+    reads.windowDays ?? windowDays,
     language,
   )
 }
@@ -255,6 +263,7 @@ export function staleActivityReason(input: {
 // ── Team identity helpers ────────────────────────────────────────────────────
 
 type TeamIdentityRow = {
+  id?: string
   teamName?: string | null
   ownerName?: string | null
   platformUserId?: string | null

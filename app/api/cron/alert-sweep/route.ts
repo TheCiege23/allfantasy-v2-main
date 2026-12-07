@@ -664,6 +664,23 @@ async function handle(req: NextRequest) {
           sweepStartedAt: startedAt,
         })
 
+    const parityDecisions = singleUser || dryRun || Date.now() - startedAt >= SWEEP_CEILING_MS - 8000
+      ? null
+      : await import('@/lib/core-app/commissioner/parityWorkflowService')
+          .then(({ settleDueParities }) => settleDueParities(new Date(), Math.min(8000, SWEEP_CEILING_MS - (Date.now() - startedAt))))
+          .catch((error: unknown) => {
+            console.warn('[cron/alert-sweep] rule decision sweep failed', error instanceof Error ? error.message : String(error))
+            return { updated: 0, failed: 1 }
+          })
+
+    const transactionPatterns = singleUser || dryRun || Date.now() - startedAt >= SWEEP_CEILING_MS - 5000
+      ? null
+      : await import('@/lib/integrity/scanTransactionPatterns')
+          .then(({ scanDueTransactionPatterns }) => scanDueTransactionPatterns(new Date(), Math.min(5000, SWEEP_CEILING_MS - (Date.now() - startedAt))))
+          .catch((error: unknown) => {
+            console.warn('[cron/alert-sweep] transaction pattern sweep failed', error instanceof Error ? error.message : String(error))
+            return null
+          })
     // Game-window fold FIRST, so this very sweep evaluates against the fresh
     // statuses. Error-swallowed and time-boxed: Sleeper being slow or down must
     // never stop the sweep itself (the race leaves a late fold to finish in the
@@ -1108,6 +1125,8 @@ async function handle(req: NextRequest) {
       deadlineAutopilot,
       /** Storyline Studio auto-posts — mostly `{ leagues: 0, posted: 0 }`. */
       storylineAutoPost,
+      parityDecisions,
+      transactionPatterns,
       /** Followed players newly free in one of your leagues — `seeded` counts follows seen for the first time. */
       followFreeAgent,
       durationMs: Date.now() - startedAt,

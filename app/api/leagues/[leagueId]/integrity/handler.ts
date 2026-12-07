@@ -34,7 +34,7 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ leagueId: 
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 
-  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { userId: true, platform: true, settings: true, leagueType: true, isDynasty: true } })
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { userId: true, platform: true, sport: true, settings: true, leagueType: true, isDynasty: true } })
   if (!league) return NextResponse.json({ error: "League not found" }, { status: 404 })
 
   const settings = await prisma.leagueIntegritySettings.upsert({
@@ -44,13 +44,18 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ leagueId: 
     update: {},
   })
 
-  const [openFlags, recentDismissed, totalFlags, openCollusion, openTanking, nativeSeason, collusionValuation] = await Promise.all([
+  const [openFlags, recentDismissed, recentEscalated, totalFlags, openCollusion, openTanking, nativeSeason, collusionValuation] = await Promise.all([
     prisma.integrityFlag.findMany({
       where: { leagueId, status: "open" },
       orderBy: { createdAt: "desc" },
     }),
     prisma.integrityFlag.findMany({
       where: { leagueId, status: "dismissed" },
+      orderBy: { updatedAt: "desc" },
+      take: 10,
+    }),
+    prisma.integrityFlag.findMany({
+      where: { leagueId, status: "escalated" },
       orderBy: { updatedAt: "desc" },
       take: 10,
     }),
@@ -63,6 +68,8 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ leagueId: 
 
   const coverage = buildIntegrityCoverage({
     platform: league.platform,
+    sport: league.sport,
+    yahooValuationEnabled: settings.collusionMonitoringEnabled,
     hasNativeRedraftSeason: Boolean(nativeSeason),
     tankingEnabled: settings.tankingMonitorEnabled,
     lastCollusionScanAt: settings.lastCollusionScanAt,
@@ -70,7 +77,7 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ leagueId: 
   })
 
   // Resolved at read time, so flags raised before the scan recorded manager names still say who.
-  const managers = await resolveFlagManagers([...openFlags, ...recentDismissed]).catch(() => new Map())
+  const managers = await resolveFlagManagers([...openFlags, ...recentDismissed, ...recentEscalated]).catch(() => new Map())
   const withManagers = <T extends { id: string }>(flag: T) => ({ ...flag, affectedManagers: managers.get(flag.id) ?? [] })
 
   return NextResponse.json({
@@ -91,6 +98,7 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ leagueId: 
     },
     openFlags: openFlags.map(withManagers),
     recentDismissed: recentDismissed.map(withManagers),
+    recentEscalated: recentEscalated.map(withManagers),
     // The head commissioner, by the shared rule: the owner, or a proven commissioner who joined a
     // league someone else imported (a system-owned ESPN league has no owner who is a person).
     canReview: await isOwnerOrLeagueCommissioner(league, leagueId, userId),

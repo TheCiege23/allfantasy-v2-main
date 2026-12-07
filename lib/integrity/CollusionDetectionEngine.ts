@@ -41,7 +41,7 @@ export type ScanTradeRef =
   | { kind: "af"; tradeId: string }
   | { kind: "redraft"; proposalId: string }
   /** A completed trade in an imported Sleeper league, from the stored trade ledger (`ProviderTradeOffer`). */
-  | { kind: "provider"; provider: "sleeper"; providerTradeId: string }
+  | { kind: "provider"; provider: "sleeper" | "yahoo"; providerTradeId: string; completed?: true }
 
 type TradeAsset = { name: string; position: string; estimatedValue: number | null }
 

@@ -1,5 +1,9 @@
 import type { UserLeague } from '@/app/dashboard/types'
 import { prisma } from '@/lib/prisma'
+import { commissionerActivityRules, isManagerInactive, MANAGER_IDLE_MS } from './activityRules'
+import { loadOwnerLastActions } from './ownerLastAction'
+import { readEliminatedTeamsByLeague, type EliminatedTeams } from '@/lib/guillotine/eliminatedTeams'
+import { regularSeasonWeeks } from '@/lib/core-app/seasonTimeline'
 import { isOrphanPlatformUserId } from '@/lib/orphan-ai-manager/orphan-platform-ids'
 import { monitorLeagueHealth, type OverallStatus } from '@/lib/league-health/league-health-engine'
 import { disputeHealthSignals, readDisputes } from '@/lib/disputes/disputeStore'
@@ -67,7 +71,7 @@ export type CommissionerLeagueHealthMetrics = {
   chatMessagesLast7Days: number
   activeManagers: number
   injuredStarters: number
-  lineupSubmissionRate: number
+  lineupSubmissionRate: number | null
   projectionCoveragePct: number
   lowConfidenceProjectionStarters: number
 }
@@ -187,8 +191,9 @@ type CountMap = Map<string, number>
 type RosterHealthRow = {
   id?: string | null
   platformUserId?: string | null
+  managerUserId?: string | null
+  redraftRosterId?: string | null
   playerData?: unknown
-  updatedAt?: Date | string | null
   settings?: unknown
 }
 
@@ -211,6 +216,11 @@ type LeagueHealthRow = {
   lifecycleState?: string | null
   leagueType?: string | null
   isDynasty?: boolean | null
+  leagueVariant?: string | null
+  guillotineMode?: boolean | null
+  bestBallMode?: boolean | null
+  bbWaiversEnabled?: boolean | null
+  bbFaEnabled?: boolean | null
   scoring?: string | null
   settings?: unknown
   starters?: unknown
@@ -226,6 +236,9 @@ export type CommissionerHealthBuildInput = {
   now?: Date
   source?: CommissionerHealthDataSource
   nflDataCoverage?: CanonicalNflDataCoverage | null
+  eliminatedRosterIds?: ReadonlySet<string>
+  managerActions?: ReadonlyMap<string, Date | null>
+  importedActivity?: { active: number; inactive: number } | null
   counts?: Partial<{
     tradeActivity: number
     pendingTrades: number
@@ -246,7 +259,7 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000
  * if the two use different windows, the table shows three names under a headline
  * that says two, and neither number can be trusted again.
  */
-export const INACTIVE_AFTER_MS = 14 * 24 * 60 * 60 * 1000
+export const INACTIVE_AFTER_MS = MANAGER_IDLE_MS
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -370,17 +383,6 @@ function countInjuredStarters(rosters: RosterHealthRow[]): number {
       return isInjuryRisk(status)
     }).length
   }, 0)
-}
-
-function isRosterInactive(roster: RosterHealthRow, now: Date): boolean {
-  const settings = asRecord(roster.settings)
-  if (settings.isOrphan === true || settings.orphan === true || settings.inactive === true) return true
-  // An orphan has no manager to be active: imported orphans carry an 'orphan-' key, not ''.
-  if (!roster.platformUserId || isOrphanPlatformUserId(roster.platformUserId)) return true
-  if (!roster.updatedAt) return false
-  const updatedAt = new Date(roster.updatedAt).getTime()
-  if (!Number.isFinite(updatedAt)) return false
-  return now.getTime() - updatedAt > INACTIVE_AFTER_MS
 }
 
 function countMissedLineups(rosters: RosterHealthRow[], requiredStarters: number): number {
@@ -594,15 +596,33 @@ export function buildCommissionerHealthSnapshot(
 ): CommissionerLeagueHealthSnapshot {
   const now = input.now ?? new Date()
   const league = input.league
-  const rosters = Array.isArray(league.rosters) ? league.rosters : []
-  const teamCount = resolveTeamCount(league, rosters)
+  const storedRosters = Array.isArray(league.rosters) ? league.rosters : []
+  const eliminated = input.eliminatedRosterIds
+  const rosters = eliminated?.size ? storedRosters.filter((r) => !eliminated.has(r.id ?? '') && !eliminated.has(r.redraftRosterId ?? '')) : storedRosters
+  const teamCount = Math.max(0, resolveTeamCount(league, storedRosters) - (storedRosters.length - rosters.length))
+  const rules = commissionerActivityRules(league)
   const requiredStarters = readRequiredStarterCount(league)
-  const missedLineups = countMissedLineups(rosters, requiredStarters)
-  const inactiveTeams = rosters.filter((roster) => isRosterInactive(roster, now)).length
-  const injuredStarters = countInjuredStarters(rosters)
+  const missedLineups = rules.lineupsExpected ? countMissedLineups(rosters, requiredStarters) : 0
+  const isOrphan = (roster: RosterHealthRow) => {
+    const state = asRecord(roster.settings)
+    return state.isOrphan === true || state.orphan === true
+      || (!roster.managerUserId && (!roster.platformUserId || isOrphanPlatformUserId(roster.platformUserId)))
+  }
+  const orphanTeams = rosters.filter(isOrphan).length
+  const measuredActions = rosters.filter((roster) => !isOrphan(roster)).flatMap((roster) => {
+    const action = input.managerActions?.get(roster.id ?? '')
+    return action ? [action] : []
+  })
+  const idle = measuredActions.filter((at) => isManagerInactive(at, now, rules.inactivityDays)).length
+  const activity = input.importedActivity ?? { active: measuredActions.length - idle, inactive: idle }
+  const inactiveManagers = rules.inactivityExpected ? activity.inactive : 0
+  const inactiveTeams = orphanTeams + inactiveManagers
+  const injuredStarters = rules.lineupsExpected ? countInjuredStarters(rosters) : 0
   const projectionSignals = countProjectionSignals(rosters)
-  const activeManagers = Math.max(0, teamCount - inactiveTeams)
-  const lineupSubmissionRate = clampPct(teamCount > 0 ? (teamCount - missedLineups) / teamCount : 1)
+  const activeManagers = rules.inactivityExpected ? activity.active : 0
+  const lineupSubmissionRate = rules.lineupsExpected && rosters.length > 0
+    ? clampPct((rosters.length - missedLineups) / rosters.length)
+    : null
   const projectionCoveragePct = projectionSignals.starters > 0
     ? Math.round((projectionSignals.withProjection / projectionSignals.starters) * 100)
     : 0
@@ -625,13 +645,19 @@ export function buildCommissionerHealthSnapshot(
     leagueId: league.id,
     numTeams: teamCount,
     currentWeek,
-    totalWeeks: 17,
+    totalWeeks: regularSeasonWeeks(league.settings) ?? 0,
     activeManagers,
-    inactiveManagers: inactiveTeams,
-    abandonedTeams: Math.max(0, inactiveTeams - 1),
+    inactiveManagers,
+    managerActivityTeamCount: activeManagers + inactiveManagers,
+    abandonedTeams: orphanTeams,
+    tradesDisabled: rules.tradesDisabled || !rules.inSeason,
+    waiversDisabled: rules.waiversDisabled || !rules.inSeason,
     lineupSubmissionRate,
-    totalTradesThisSeason: positiveInt(counts.tradeActivity, 0),
-    totalWaiverClaims: positiveInt(counts.waiverActivity, 0),
+    // The Hub reads a recent window. Keep seasonal counters at their defaults.
+    totalTradesThisSeason: 0,
+    totalWaiverClaims: 0,
+    recentTradeCount: positiveInt(counts.tradeActivity, 0),
+    recentWaiverClaimCount: positiveInt(counts.waiverActivity, 0),
     avgFaabSpentPct: 0,
     chatMessageCount: positiveInt(counts.chatMessagesLast7Days, 0),
     voteCount: 0,
@@ -1038,6 +1064,7 @@ export async function getCommissionerHubHealthForUser(
      * grounding pay for and the all-leagues dashboards do not need.
      */
     dynastySignals?: boolean
+    importedActivity?: Promise<{ active: number; inactive: number } | null>
   } = {},
 ): Promise<CommissionerLeagueHealthSnapshot[]> {
   if (!userId) return []
@@ -1079,6 +1106,11 @@ export async function getCommissionerHubHealthForUser(
           lifecycleState: true,
           leagueType: true,
           isDynasty: true,
+          leagueVariant: true,
+          guillotineMode: true,
+          bestBallMode: true,
+          bbWaiversEnabled: true,
+          bbFaEnabled: true,
           scoring: true,
           settings: true,
           starters: true,
@@ -1090,8 +1122,9 @@ export async function getCommissionerHubHealthForUser(
             select: {
               id: true,
               platformUserId: true,
+              managerUserId: true,
+              redraftRosterId: true,
               playerData: true,
-              updatedAt: true,
               settings: true,
             },
           },
@@ -1124,21 +1157,30 @@ export async function getCommissionerHubHealthForUser(
     // Gated and bounded — see loadParticipationByLeague. Empty map when the gate is off, so
     // this costs nothing and every snapshot keeps `participation: null`.
     // Independent reads, so neither waits on the other. Both degrade to empty rather than throw.
-    const [participationByLeague, dynastyByLeague] = await Promise.all([
+    const [participationByLeague, dynastyByLeague, eliminatedByLeague, actionTimes, importedActivity] = await Promise.all([
       loadParticipationByLeague(leagueIds),
       options.dynastySignals
         ? loadDynastySignalsByLeague(leagueIds, userId).catch(() => new Map<string, DynastyHealthSignals>())
         : Promise.resolve(new Map<string, DynastyHealthSignals>()),
+      readEliminatedTeamsByLeague(leagueIds).catch(() => null),
+      loadOwnerLastActions([...dbById.values()].flatMap((league) => isNativePlatform(league.platform ?? null)
+        ? (league.rosters ?? []).flatMap((r) => r.id && commissionerActivityRules(league).inactivityExpected
+          ? [{ ...r, id: r.id, leagueId: league.id, platformUserId: r.platformUserId ?? null }] : [])
+        : [])),
+      options.importedActivity ?? null,
     ])
 
     const snapshots = leagueIds.map((leagueId) => {
       const dbLeague = dbById.get(leagueId)
-      if (!dbLeague) return fallbackById.get(leagueId)!
+      if (!dbLeague || !eliminatedByLeague) return fallbackById.get(leagueId)!
 
       return buildCommissionerHealthSnapshot({
         league: dbLeague,
         now,
         source: 'database',
+        eliminatedRosterIds: eliminatedByLeague.get(leagueId)?.rosterIds,
+        managerActions: actionTimes,
+        importedActivity: leagueIds.length === 1 && !isNativePlatform(dbLeague.platform ?? null) ? importedActivity : null,
         nflDataCoverage: nflCoverageByLeague.get(leagueId) ?? null,
         counts: countsByLeague.get(leagueId) ?? EMPTY_HEALTH_COUNTS,
       })

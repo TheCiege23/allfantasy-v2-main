@@ -1,3 +1,5 @@
+import type { WeeklyFormat } from '@/lib/core-app/weeklyCapabilities'
+
 /**
  * Storyline Studio — the shapes the hook engine reads and writes.
  *
@@ -16,6 +18,21 @@ export type HookKind =
   | 'points_leader_vs_cellar'
   | 'title_rematch'
   | 'biggest_blowout'
+  | 'completed_trade'
+  | 'trade_rematch'
+  | 'waiver_pickup'
+  | 'lineup_change'
+  | 'player_news'
+  | 'table_leader'
+  | 'elimination'
+  | 'weekly_result'
+  | 'draft_pick_trade'
+  | 'world_role'
+  | 'exile_move'
+  | 'zombie_infection'
+  | 'zombie_tier'
+  | 'prospect_move'
+  | 'tournament_advance'
 
 /** A team's identity for the whole history: a slot key that survives seasons. */
 export type TeamKey = string
@@ -71,11 +88,51 @@ export type StoryStanding = {
   pointsFor: number
 }
 
+export type StoryWindow = {
+  phase: 'weekly' | 'offseason'
+  format: WeeklyFormat
+  bestBall: boolean
+  since: number
+  now: number
+}
+
+type StoryEventBase = {
+  id: string
+  source: string
+  sourceUrl?: string
+  team: TeamKey
+  at: number | null
+  season: number
+  week?: number | null
+}
+
+export type StoryEvent = StoryEventBase & (
+  | { kind: 'trade'; playerId: string; from: TeamKey; assetCount: number }
+  | { kind: 'picks'; from: TeamKey; pickYear: number; round: number }
+  | { kind: 'waiver'; playerId: string; faab?: number }
+  | { kind: 'lineup'; playerId: string; started: boolean; comparedWeek?: number }
+  | { kind: 'news'; playerId: string; headline: string; publisher: string }
+  | { kind: 'elimination' }
+  | { kind: 'world_role'; playerId: string; role: string; publisher: string }
+  | { kind: 'exile_move'; returning: boolean }
+  | { kind: 'zombie_infection'; infector: TeamKey }
+  | { kind: 'zombie_tier'; fromTier: string; toTier: string }
+  | { kind: 'tournament_advance'; place: number | null }
+  | { kind: 'prospect_move'; playerId: string; bucket: string }
+)
+
+export type StoryTablePlace = { team: TeamKey; rank: number; source: string; total?: number }
+
 export type StoryData = {
   leagueId: string
   sport: string
   /** The season "this week" belongs to. */
   season: number
+  window?: StoryWindow
+  events?: readonly StoryEvent[]
+  table?: readonly StoryTablePlace[]
+  playoffCut?: { slots: number; starts: number }
+  elimination?: { week: number; scores: readonly { team: TeamKey; points: number }[]; source: string }
   /** The fantasy week the hooks are for, or null when the league has no schedule this week. */
   week: number | null
   /** Teams by key. Only these names may appear in a hook. */
@@ -122,6 +179,7 @@ export type StoryHook = {
   facts: HookFact[]
   /** The ready-to-post text, rendered from `facts` only. */
   text: string
+  event?: { key: string; at: number; significant: boolean; sourceUrl?: string }
 }
 
 export type HookLanguage = 'en' | 'es'

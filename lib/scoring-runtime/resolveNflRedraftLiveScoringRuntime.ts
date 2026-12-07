@@ -1,3 +1,4 @@
+import { commissionerScoringForSeason } from '@/lib/redraft/commissionerScoringHistory'
 import { prisma } from '@/lib/prisma'
 import { toPrismaJsonInput } from '@/lib/prisma-json'
 import { resolveCanonicalLeagueRules } from '@/lib/league-runtime'
@@ -129,14 +130,16 @@ function categoryPointsFromLeagueSettings(settings: unknown): Record<string, num
 export function resolveNflRedraftLeagueScoringSettings(input: {
   rules: CanonicalLeagueRules
   league: { sport?: string | null; settings: unknown } | null
+  season?: number
 }): NflRedraftScoringSettings {
+  const settings = commissionerScoringForSeason(input.league?.settings ?? null, input.season)
   const leagueScoring = resolveLeagueScoringRules({
     sport: String(input.league?.sport ?? input.rules.general?.sport ?? 'NFL'),
-    settings: input.league?.settings ?? null,
+    settings,
   })
   return resolveNflRedraftScoringSettings({
     rules: input.rules,
-    categoryPoints: categoryPointsFromLeagueSettings(input.league?.settings ?? null),
+    categoryPoints: categoryPointsFromLeagueSettings(settings),
     leagueScoring,
   })
 }
@@ -435,7 +438,7 @@ export async function resolveNflRedraftLiveScoringRuntime(input: {
       awayScore: matchup.awayScore,
     })),
     scoreRows,
-    settings: resolveNflRedraftLeagueScoringSettings({ rules, league }),
+    settings: resolveNflRedraftLeagueScoringSettings({ rules, league, season: season.season }),
     now: input.now,
   })
 
@@ -531,7 +534,7 @@ export async function ingestNflRedraftStatPayload(input: {
   if (!rules) throw new Error('league_not_found')
   const week = positiveWeek(input.week, season.currentWeek || 1)
   const league = await prisma.league.findUnique({ where: { id: season.leagueId }, select: { sport: true, settings: true, platform: true } })
-  const settings = resolveNflRedraftLeagueScoringSettings({ rules, league })
+  const settings = resolveNflRedraftLeagueScoringSettings({ rules, league, season: season.season })
   const rosterPlayers = await prisma.redraftRosterPlayer.findMany({
     where: { roster: { seasonId: season.id, leagueId: season.leagueId }, droppedAt: null },
     select: { playerId: true, playerName: true, position: true, team: true, sport: true },
@@ -664,7 +667,7 @@ export async function applyNflRedraftStatCorrectionToSeason(input: {
     previousStats: asRecord(existing?.stats),
     correctedStats: input.correctedStats,
   })
-  const settings = resolveNflRedraftLeagueScoringSettings({ rules, league })
+  const settings = resolveNflRedraftLeagueScoringSettings({ rules, league, season: season.season })
   const calculation = calculateNflRedraftFantasyPoints({
     settings,
     stats: correction.normalizedStats,

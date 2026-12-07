@@ -208,13 +208,14 @@ export async function calculateScoreFromSportConfig(
   _week: number,
   rawStats: Record<string, number>,
   position?: string | null,
+  season?: number,
 ): Promise<number> {
   const league = await prisma.league.findFirst({
     where: { id: leagueId },
     select: { sport: true, settings: true },
   })
   if (!league) return 0
-  const scorer = buildLeagueStatScorer(league)
+  const scorer = buildLeagueStatScorer({ ...league, season })
   if (!scorer) return calculateFantasyPoints(rawStats, [] as unknown as SportConfig['statCategories'], undefined)
   return scorer(rawStats, position)
 }
@@ -468,7 +469,7 @@ async function scoreRosterStarters(args: {
         setting: gamesCount.setting,
         games,
         choice: gamesCount.choices.get(p.playerId),
-        scoreStats: (stats) => calculateScoreFromSportConfig(args.leagueId, p.playerId, args.week, stats, p.position),
+        scoreStats: (stats) => calculateScoreFromSportConfig(args.leagueId, p.playerId, args.week, stats, p.position, args.seasonYear),
       })
       for (const stats of counted.countedStats) statMaps.push(stats as TeamStatTotals)
       pts += counted.points
@@ -484,6 +485,7 @@ async function scoreRosterStarters(args: {
       args.week,
       row.stats as Record<string, number>,
       p.position,
+      args.seasonYear,
     )
     pts += playerPts
     playerPoints.push({ playerId: p.playerId, points: playerPts, isStarter: true })
@@ -499,7 +501,7 @@ async function scoreRosterStarters(args: {
       where: { playerId_week_season_sport: { playerId: p.playerId, week: args.week, season: args.seasonYear, sport: p.sport } },
     })
     if (!row) continue
-    const playerPts = await calculateScoreFromSportConfig(args.leagueId, p.playerId, args.week, row.stats as Record<string, number>, p.position)
+    const playerPts = await calculateScoreFromSportConfig(args.leagueId, p.playerId, args.week, row.stats as Record<string, number>, p.position, args.seasonYear)
     benchPts += playerPts
     playerPoints.push({ playerId: p.playerId, points: playerPts, isStarter: false })
   }
@@ -585,11 +587,11 @@ export async function scoreRosterStartersDaily(
   }
   // Under injection the league's scorer is resolved once from the row read above — what
   // `calculateScoreFromSportConfig` resolves per line — so no read reaches the shared client.
-  const injectedScorer = inject ? buildLeagueStatScorer(league) : null
+  const injectedScorer = inject ? buildLeagueStatScorer({ ...league, season: args.seasonYear }) : null
   const scoreLine = (playerId: string, stats: Record<string, number>, position: string | null) =>
     inject
       ? Promise.resolve(injectedScorer ? injectedScorer(stats, position) : 0)
-      : calculateScoreFromSportConfig(args.leagueId, playerId, args.week, stats, position)
+      : calculateScoreFromSportConfig(args.leagueId, playerId, args.week, stats, position, args.seasonYear)
   // "Which games count" applies across the days he STARTED: only those days' games are eligible.
   const gamesCount = await loadGamesCountScoring({
     leagueId: args.leagueId,
@@ -680,7 +682,7 @@ export async function scoreRosterStartersDaily(
           setting: gamesCount.setting,
           games: (gamesCount.games.get(p.playerId) ?? []).filter((g) => started.has(g.day)),
           choice: gamesCount.choices.get(p.playerId),
-          scoreStats: (stats) => calculateScoreFromSportConfig(args.leagueId, p.playerId, args.week, stats, p.position),
+          scoreStats: (stats) => calculateScoreFromSportConfig(args.leagueId, p.playerId, args.week, stats, p.position, args.seasonYear),
         })
         pts += counted.points
         gamesCountPts += counted.points
@@ -793,7 +795,7 @@ async function applyDailyGamesLimits(args: {
     prior,
     week: args.limitDays.map((d) => d.entry),
   })
-  const scorer = buildLeagueStatScorer(args.league)
+  const scorer = buildLeagueStatScorer({ ...args.league, season: args.seasonYear })
   let points = 0
   const statMaps: TeamStatTotals[] = []
   const entryPoints: number[] = []
@@ -876,6 +878,7 @@ async function scoreRosterBestBall(args: {
       args.week,
       row.stats as Record<string, number>,
       position,
+      args.seasonYear,
     )
     inputs.push({ playerId: p.playerId, positions: playerPositions(position), points, playerName: p.playerName ?? null })
     scored += 1
@@ -994,7 +997,7 @@ async function scoreRosterBestBallDaily(args: {
     for (const key of onRosterDays) {
       const line = byDay?.get(key)
       if (!line) continue
-      pointsByDay.set(key, await calculateScoreFromSportConfig(args.leagueId, p.playerId, args.week, line.stats, position))
+      pointsByDay.set(key, await calculateScoreFromSportConfig(args.leagueId, p.playerId, args.week, line.stats, position, args.seasonYear))
     }
     inputs.push({ playerId: p.playerId, positions: playerPositions(position), playerName: p.playerName ?? null, onRosterDays, pointsByDay })
     sportOf.set(p.playerId, p.sport)

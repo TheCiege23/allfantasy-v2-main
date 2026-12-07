@@ -1,0 +1,137 @@
+import { expect, test } from '@playwright/test'
+import { encode } from 'next-auth/jwt'
+import { hasFeatureAccessForPlans } from '../lib/subscription/feature-access'
+
+const guide = '/e2e/commissioner-hub-guide'
+const flag = {
+  id: 'hub-release-case',
+  flagType: 'collusion',
+  severity: 'high',
+  status: 'open',
+  summary: 'The traded assets have a 65% value gap.',
+  aiConfidence: 0,
+  tradeTransactionId: 'test-trade',
+  affectedTeamNames: ['Eastside', 'Westside'],
+  createdAt: '2026-10-25T14:00:00Z',
+  evidenceJson: {
+    reviewModel: 'trade-review',
+    team1: { rosterId: 'east', teamName: 'Eastside' },
+    team2: { rosterId: 'west', teamName: 'Westside' },
+    assetsTeam1Gave: [{ name: 'Sample QB', position: 'QB', estimatedValue: 100 }],
+    assetsTeam2Gave: [{ name: 'Sample RB', position: 'RB', estimatedValue: 35 }],
+    valuation: { status: 'priced' },
+    valueDifferentialPct: 65,
+  },
+}
+
+test.describe('Commissioner Hub release', () => {
+  test.describe.configure({ timeout: 180_000 })
+
+  test.beforeEach(async ({ page, baseURL }) => {
+    if (!baseURL || !['localhost', '127.0.0.1'].includes(new URL(baseURL).hostname)) {
+      throw new Error('Commissioner Hub fixture checks require a local Next.js server.')
+    }
+    await page.route('**/api/**', async (route) => {
+      const path = new URL(route.request().url()).pathname
+      if (path === '/api/auth/confirm-age') {
+        return route.fulfill({ json: { confirmed: true } })
+      }
+      return route.fulfill({ status: 404, json: {} })
+    })
+  })
+
+  test('opens on Needs you and distinguishes a chopped team from an inactive dynasty manager', async ({ page }) => {
+    await page.goto(guide + '?format=guillotine&plan=supreme')
+    const tasks = page.locator('#ch-tasks')
+    await expect(tasks.getByRole('heading', { name: 'Needs you now' })).toBeVisible()
+    await expect(tasks).toContainText('Nothing needs attention right now.')
+    await expect(page.getByTestId('hub-fold-ch-members')).not.toHaveAttribute('open', '')
+    await page.getByTestId('hub-fold-ch-members').locator('summary').click()
+    await expect(page.getByTestId('hub-fold-ch-members')).toContainText('Active Team')
+    await expect(page.getByTestId('hub-fold-ch-members')).not.toContainText('Week Two Team')
+
+    await page.goto(guide + '?format=dynasty&plan=supreme')
+    await expect(tasks).toContainText('Week Two Team')
+    await tasks.getByRole('link', { name: 'View manager activity' }).click()
+    await expect(page.getByTestId('hub-fold-ch-members')).toHaveAttribute('open', '')
+    await expect(page.getByTestId('hub-fold-ch-members').getByText('Week Two Team')).toBeVisible()
+  })
+
+  test('shows roto standings and explains why there is no matchup schedule check', async ({ page }) => {
+    await page.goto(guide + '?format=roto&plan=supreme')
+    await expect(page.getByRole('link', { name: 'Roto standings' })).toHaveAttribute('href', /\?view=standings$/)
+    await expect(page.locator('#ch-tasks')).not.toContainText('Unequal schedules')
+    const health = page.getByTestId('hub-fold-ch-health')
+    await health.locator('summary').click()
+    await expect(health.getByText('Rotisserie ranks season-long categories without head-to-head matchups.')).toBeVisible()
+  })
+
+  test('keeps premium trade flags and activity depth out of the free view', async ({ page }) => {
+    await page.goto(guide + '?format=dynasty&plan=free')
+    const tasks = page.locator('#ch-tasks')
+    await expect(tasks).toContainText('Week Two Team')
+    await expect(tasks.getByRole('link', { name: 'Open review' })).toHaveCount(0)
+    const members = page.getByTestId('hub-fold-ch-members')
+    await members.locator('summary').click()
+    await expect(members).toContainText('AF Commissioner')
+  })
+
+  for (const { action, outcome, mobile } of [
+    { action: 'Dismiss', outcome: 'dismissed', mobile: false },
+    { action: 'Escalate', outcome: 'escalated', mobile: true },
+  ] as const) {
+    test(`opens the linked flag and records it as ${outcome} for a Supreme commissioner`, async ({ page, baseURL }) => {
+      if (mobile) await page.setViewportSize({ width: 390, height: 844 })
+      const secret = process.env.NEXTAUTH_SECRET
+      if (!secret || !baseURL) throw new Error('Set a local fixture NEXTAUTH_SECRET.')
+      const fixtureUser = 'commissioner-release-browser-fixture'
+      const session = await encode({ secret, token: { sub: fixtureUser, id: fixtureUser, username: fixtureUser } })
+      await page.context().addCookies([{ url: baseURL, name: 'next-auth.session-token', value: session }])
+
+      const plans = ['supreme'] as const
+      const status = 'active'
+      await page.route('**/api/subscription/entitlements?*', (route) => route.fulfill({
+        json: {
+          entitlement: { plans, status },
+          hasAccess: hasFeatureAccessForPlans(plans, status, 'commissioner_integrity_monitoring'),
+          requiredPlan: 'AF Commissioner',
+        },
+      }))
+
+      let result: 'open' | typeof outcome = 'open'
+      await page.route('**/api/leagues/*/integrity', (route) => route.fulfill({
+        json: {
+          canReview: true,
+          openFlags: result === 'open' ? [flag] : [],
+          recentDismissed: result === 'dismissed' ? [{ ...flag, status: result }] : [],
+          recentEscalated: result === 'escalated' ? [{ ...flag, status: result }] : [],
+          stats: { openCollusion: result === 'open' ? 1 : 0 },
+        },
+      }))
+      await page.route('**/api/leagues/*/integrity/flags/' + flag.id, async (route) => {
+        expect(route.request().method()).toBe('PATCH')
+        expect(route.request().postDataJSON()).toEqual({ status: outcome })
+        result = outcome
+        return route.fulfill({ json: { flag: { ...flag, status: result } } })
+      })
+
+      await page.goto(guide + '?format=dynasty&plan=supreme')
+      const tasks = page.locator('#ch-tasks')
+      await expect(tasks).toContainText('Eastside / Westside')
+      const review = tasks.getByRole('link', { name: 'Open review' })
+      await expect(review).toHaveAttribute('href', /\/commissioner\/integrity\?flag=hub-release-case$/)
+      await review.click()
+      await expect(page).toHaveURL(/\/commissioner\/integrity\?flag=hub-release-case$/)
+      const caseCard = page.getByTestId('integrity-flag-' + flag.id)
+      await expect(caseCard).toHaveAttribute('data-highlight', 'true')
+      await expect(caseCard).toContainText('65% value gap')
+      await caseCard.getByRole('button', { name: action, exact: true }).click({ timeout: 15_000 })
+      await expect(page.getByText('No open flags on file.', { exact: false })).toBeVisible()
+      await page.getByRole('button', { name: 'Reviewed (1)' }).click()
+      await expect(caseCard.getByText(outcome, { exact: true })).toBeVisible()
+      await page.reload()
+      await expect(page.getByRole('button', { name: 'Reviewed (1)' })).toHaveAttribute('aria-pressed', 'true')
+      await expect(caseCard).toHaveAttribute('data-highlight', 'true')
+    })
+  }
+})

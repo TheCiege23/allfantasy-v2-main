@@ -1,4 +1,5 @@
 import { accumulateTeamTotals, rankRotisserieTeams, type TeamStatTotals } from '@/lib/category-scoring'
+import { commissionerScoringForSeason } from './commissionerScoringHistory'
 import { resolveLeagueCategories } from '@/lib/category-scoring/leagueScoringType'
 import { isPointsOnlySeeding, resolveConfiguredPlayoffSeedingRule } from '@/lib/playoff-defaults/seedingRule'
 import { prisma } from '@/lib/prisma'
@@ -226,7 +227,7 @@ export async function updateStandings(
   }
   if(rotoStats.size) {
     const season = await prisma.redraftSeason.findUnique({where:{id:seasonId},include:{league:{select:{settings:true}}}})
-    const settings=season?.league?.settings as Record<string,any> | null
+    const settings=commissionerScoringForSeason(season?.league?.settings, season?.season) as Record<string,any> | null
     const categories=resolveLeagueCategories(settings, settings?.category_preset_id ?? settings?.scoringSettings?.categoryPresetId)
     if(!categories) throw new Error('Rotisserie category preset is missing.')
     const ranked=rankRotisserieTeams([...rows.keys()].map(id=>({id,stats:accumulateTeamTotals(rotoStats.get(id)??[])})),categories)

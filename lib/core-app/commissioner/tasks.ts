@@ -101,6 +101,7 @@ export function buildTaskCards(input: {
   staleSync?: { days: number; href: string; platformLabel: string } | null
   /** Review work for this league — see ./signals.ts. Needs the league id for its links. */
   signals?: { leagueId: string; values: LeagueReviewSignals } | null
+  suppressInactiveFindings?: boolean
   limit?: number
   /** The reader's language for the cards this builder writes; default English. */
   language?: string
@@ -196,6 +197,7 @@ export function buildTaskCards(input: {
 
   const issueIds = new Set(input.issues.map((i) => i.id))
   for (const w of input.workspace) {
+    if (input.suppressInactiveFindings && w.sourceKey === 'inactive-managers:v1') continue
     const covered = COVERED_BY[w.sourceKey]
     if (covered && covered({ flags: flagged, measured, issueIds, staleCard })) continue
     cards.push({

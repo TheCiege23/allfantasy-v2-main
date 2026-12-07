@@ -105,6 +105,25 @@ describe('the weekly sweep', () => {
     expect(String(arg.text)).toContain('Hawks')
   })
 
+  it('auto-posts one recent significant offseason move with a stable event id', async () => {
+    const post = vi.fn(async (_args: unknown) => ({ ok: true as const, messageId: 'offseason', created: true, pollMessageId: null }))
+    const original = storyData()
+    const team = [...original.teams.keys()][0]
+    const rival = [...original.teams.keys()][1]
+    const at = WED_2PM_NY.getTime() - 60_000
+    const load = async () => ({ league: {} as never, data: {
+      ...original, week: null, window: { phase: 'offseason' as const, format: 'head-to-head' as const, bestBall: false, since: at - 60_000, now: WED_2PM_NY.getTime() },
+      playerNames: new Map([['p', 'Sample Player']]),
+      events: [{ kind: 'trade' as const, id: 'trade-1', season: original.season, team, from: rival, playerId: 'p', at, source: 'completed trade', assetCount: 2 }],
+    } })
+    const listLeagues = async () => [{ id: 'l1', platform: 'manual', settings: settingsWith({ autoPost: false, offseasonAutoPostAt: new Date(at - 60_000).toISOString() }) }]
+    const first = await sweep({ listLeagues, entitled: async () => true, load, post })
+    expect(first.posted).toBe(1)
+    expect(post).toHaveBeenCalledWith(expect.objectContaining({ includePoll: false, matchupId: null, messageId: expect.stringMatching(/^storyline_offseason_/), historyKey: expect.stringMatching(/^offseason:/) }))
+    const afterOptIn = async () => [{ id: 'l1', platform: 'manual', settings: settingsWith({ autoPost: false, offseasonAutoPostAt: WED_2PM_NY.toISOString() }) }]
+    expect((await sweep({ listLeagues: afterOptIn, entitled: async () => true, load, post })).posted).toBe(0)
+  })
+
   it('is idempotent per week: a recorded week, or a duplicate row id, does not post again', async () => {
     const post = vi.fn(async () => ({ ok: true as const, messageId: 'm', created: false, pollMessageId: null }))
     const recorded = await sweep({

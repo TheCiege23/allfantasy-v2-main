@@ -1,0 +1,121 @@
+import { NextResponse } from 'next/server'
+import { commissionerAccessResponse, canCommissionerAct } from '@/lib/league/commissionerAccess'
+import { requireEntitlement } from '@/lib/subscription/requireEntitlement'
+import { readActivityCalendar } from '@/lib/core-app/commissioner/activityCalendarReads'
+import { completeConnectedTask, parseWorkbookLayout, readConnectedWorkspace, saveWorkbook } from '@/lib/core-app/commissioner/connectedWorkspace'
+import { decideParity, readParityPositionReplay, readParityWorkflow, recoverParityDecision } from '@/lib/core-app/commissioner/parityWorkflowService'
+import { hasPatternProvider, recordTransactionScan, scanTransactionPatterns, TRANSACTION_SCAN_ACTION } from '@/lib/integrity/scanTransactionPatterns'
+import { parseManagerFollowUpPolicy } from '@/lib/commissioner-hub/followUpPolicy'
+import { recordManagerContact, saveFollowUpPolicy } from '@/lib/core-app/commissioner/managerFollowUp'
+import { reviewConnectedProspect, settleConnectedExile } from '@/lib/core-app/commissioner/connectedSpecialty'
+import { readRoadToGloryWorkbook } from '@/lib/core-app/commissioner/roadToGloryWorkbook'
+import { prisma } from '@/lib/prisma'
+import { buildIntegrityCoverage } from '@/lib/integrity/coverage'
+
+export const dynamic = 'force-dynamic'
+type Ctx = { params: Promise<{ leagueId: string }> }
+
+async function gate(ctx: Ctx, integrity = false) {
+  const userId = await requireEntitlement(integrity ? 'commissioner_integrity_monitoring' : 'commissioner_automation')
+  if (userId instanceof NextResponse) return userId
+  const { leagueId } = await ctx.params
+  const error = await commissionerAccessResponse(leagueId, userId, 'view')
+  return error ?? { userId, leagueId }
+}
+
+export async function GET(req: Request, ctx: Ctx) {
+  const panel = new URL(req.url).searchParams.get('panel')
+  const access = await gate(ctx, panel === 'integrity')
+  if (access instanceof NextResponse) return access
+  const { leagueId, userId } = access
+  if (panel === 'activity') {
+    const [data, canEditPolicy, canRecordContact] = await Promise.all([readActivityCalendar(leagueId),
+      canCommissionerAct(leagueId, userId, 'head'), canCommissionerAct(leagueId, userId, 'chat')])
+    return data ? NextResponse.json({ ...data, canEditPolicy, canRecordContact }) : NextResponse.json(null, { status: 404 })
+  }
+  if (panel === 'connected') return NextResponse.json(await readConnectedWorkspace(leagueId, userId))
+  if (panel === 'workbook') {
+    const result = await readRoadToGloryWorkbook(leagueId, userId)
+    return NextResponse.json(result, { status: result.ok ? 200 : result.status })
+  }
+  if (panel === 'positionReplay') return NextResponse.json(await readParityPositionReplay(leagueId))
+  if (panel === 'parity') return NextResponse.json(await readParityWorkflow(leagueId, userId))
+  if (panel === 'integrity') {
+    const [league, last, settings, season] = await Promise.all([
+      prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true, sport: true } }),
+      prisma.leagueAuditLog.findFirst({ where: { leagueId, actionType: TRANSACTION_SCAN_ACTION },
+        orderBy: { createdAt: 'desc' }, select: { createdAt: true } }),
+      prisma.leagueIntegritySettings.findUnique({ where: { leagueId }, select: { tankingMonitorEnabled: true, collusionMonitoringEnabled: true,
+        lastCollusionScanAt: true, lastTankingScanAt: true } }),
+      prisma.redraftSeason.findFirst({ where: { leagueId }, select: { id: true } }),
+    ])
+    return NextResponse.json({ supported: league != null && hasPatternProvider(league.platform), lastScanAt: last?.createdAt.toISOString() ?? null,
+      coverage: league ? buildIntegrityCoverage({ platform: league.platform, sport: league.sport, hasNativeRedraftSeason: Boolean(season),
+        yahooValuationEnabled: settings?.collusionMonitoringEnabled, tankingEnabled: settings?.tankingMonitorEnabled ?? true,
+        lastCollusionScanAt: settings?.lastCollusionScanAt ?? null, lastTankingScanAt: settings?.lastTankingScanAt ?? null }) : null })
+  }
+  return NextResponse.json({ error: 'Unknown commissioner panel.' }, { status: 400 })
+}
+
+export async function POST(req: Request, ctx: Ctx) {
+  const body = await req.json().catch(() => null)
+  const action = body?.action
+  const access = await gate(ctx, action === 'scan')
+  if (access instanceof NextResponse) return access
+  const { leagueId, userId } = access
+  if (action === 'activityPolicy') {
+    const refused = await commissionerAccessResponse(leagueId, userId, 'head')
+    if (refused) return refused
+    const policy = parseManagerFollowUpPolicy(body)
+    if (!policy) return NextResponse.json({ error: 'Enter valid inactivity days.' }, { status: 400 })
+    return NextResponse.json({ ok: await saveFollowUpPolicy(leagueId, userId, policy) })
+  }
+  if (action === 'managerContact' && typeof body.id === 'string' && body.id.length <= 128) {
+    const refused = await commissionerAccessResponse(leagueId, userId, 'chat')
+    if (refused) return refused
+    return await recordManagerContact(leagueId, userId, body.id) ? NextResponse.json({ ok: true })
+      : NextResponse.json({ error: 'This team no longer needs follow-up.' }, { status: 409 })
+  }
+  if (action === 'connectedTask' && typeof body.id === 'string' && body.id.length <= 128) {
+    return await completeConnectedTask(leagueId, userId, body.id) ? NextResponse.json({ ok: true })
+      : NextResponse.json({ error: 'This connected task is no longer available.' }, { status: 409 })
+  }
+  if ((action === 'exileReturn' || action === 'prospectApprove' || action === 'prospectReject') && typeof body.targetLeague === 'string' && body.targetLeague.length <= 128) {
+    const workspace = await readConnectedWorkspace(leagueId, userId)
+    if (action === 'exileReturn' && workspace?.specialty?.exile?.leagueId === body.targetLeague && workspace.specialty.exile.ready) {
+      return await settleConnectedExile(body.targetLeague, userId) ? NextResponse.json({ ok: true })
+        : NextResponse.json({ error: 'The scheduled return is no longer ready.' }, { status: 409 })
+    }
+    const prospect = workspace?.specialty?.prospects.find((item) => item.id === body.id && item.leagueId === body.targetLeague && item.writable)
+    if (action !== 'exileReturn' && prospect) {
+      const result = await reviewConnectedProspect(prospect.leagueId, userId, prospect.id, prospect.kind, action === 'prospectApprove')
+      return NextResponse.json(result, { status: result.ok ? 200 : 409 })
+    }
+    return NextResponse.json({ error: 'This league action is no longer available.' }, { status: 409 })
+  }
+  if (action === 'scan') {
+    const refused = await commissionerAccessResponse(leagueId, userId, 'trades')
+    if (refused) return refused
+    const now = new Date()
+    const result = await scanTransactionPatterns(leagueId, now)
+    await recordTransactionScan(leagueId, result, now, userId)
+    return NextResponse.json(result)
+  }
+  if (action === 'workbook' && typeof body.sheet === 'string' && body.sheet.length <= 300) {
+    const refused = await commissionerAccessResponse(leagueId, userId, 'head')
+    if (refused) return refused
+    const layout = body.tab === undefined ? undefined : parseWorkbookLayout(body)
+    if (layout === null) return NextResponse.json({ error: 'Enter a tab, first data row, and three or four distinct column letters.' }, { status: 400 })
+    const result = await saveWorkbook(leagueId, userId, body.sheet, layout)
+    return NextResponse.json(result, { status: result.ok ? 200 : 400 })
+  }
+  if (action === 'recoverParity' && typeof body.id === 'string' && body.id.length <= 64) {
+    return await recoverParityDecision(leagueId, userId, body.id) ? NextResponse.json({ ok: true })
+      : NextResponse.json({ error: 'This proposal is no longer eligible for recovery.' }, { status: 409 })
+  }
+  if ((action === 'accept' || action === 'decline' || action === 'poll') && typeof body.id === 'string') {
+    const result = await decideParity(leagueId, userId, body.id, action)
+    return NextResponse.json(result, { status: result.ok ? 200 : result.status })
+  }
+  return NextResponse.json({ error: 'Unknown commissioner action.' }, { status: 400 })
+}

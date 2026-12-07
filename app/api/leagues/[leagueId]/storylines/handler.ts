@@ -83,7 +83,7 @@ export async function PUT(req: Request, ctx: Ctx) {
   const parsed = parseSettingsPatch(await req.json().catch(() => null))
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 })
   // Switching OFF is always allowed — a lapsed plan must still be able to stop its own posts.
-  const turningOff = parsed.patch.autoPost === false && Object.keys(parsed.patch).length === 1
+  const turningOff = Object.keys(parsed.patch).length === 1 && (parsed.patch.autoPost === false || parsed.patch.offseasonAutoPost === false)
   if (!turningOff && !(await storylineEntitled(g.userId))) {
     return NextResponse.json({ error: 'not_entitled' }, { status: 402 })
   }

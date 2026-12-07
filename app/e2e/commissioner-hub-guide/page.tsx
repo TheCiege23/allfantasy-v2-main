@@ -3,7 +3,95 @@ import { cookies } from 'next/headers'
 import { CommissionerHub } from '@/components/core-app/screens/CommissionerHub'
 import { resolveLanguage } from '@/lib/i18n/constants'
 import RedraftCoreStandingsHarnessShell from '../redraft-core/standings/RedraftCoreStandingsHarnessShell'
-import { HARNESS_LEAGUE_ID, HARNESS_LEAGUE_NAME, harnessChecklist, harnessCommissioner } from '../redraft-core/standings/fixtures'
+import { HARNESS_LEAGUE_ID, harnessChecklist, harnessCommissioner } from '../redraft-core/standings/fixtures'
+import { decideCoreDepth } from '@/lib/core-app/coreDepthAccess'
+import { abandonedTeamsFlag, unequalSchedulesFlag } from '@/lib/core-app/commissioner/health'
+import { memberActivityFromReads } from '@/lib/core-app/commissioner/activity'
+import { buildTaskCards } from '@/lib/core-app/commissioner/tasks'
+import { NO_REVIEW_SIGNALS } from '@/lib/core-app/commissioner/signals'
+import { commissionerActivityRules, isManagerInactive } from '@/lib/commissioner-hub/activityRules'
+import { resolveEliminatedTeams } from '@/lib/guillotine/eliminatedTeams'
+import { hasFeatureAccessForPlans } from '@/lib/subscription/feature-access'
+
+const NOW = new Date('2026-10-25T15:00:00Z')
+const WEEK_TWO_ACTION = new Date('2026-10-04T15:00:00Z')
+
+function releaseFixture(format: 'guillotine' | 'dynasty' | 'roto', supreme: boolean) {
+  const data = harnessCommissioner(true)
+  const teams = [
+    { id: 'seat-quiet', externalId: 'r-quiet', platformUserId: 'u-quiet', teamName: 'Week Two Team', ownerName: null },
+    { id: 'seat-active', externalId: 'r-active', platformUserId: 'u-active', teamName: 'Active Team', ownerName: null },
+  ]
+  const eliminated = resolveEliminatedTeams({
+    choppedRosterIds: format === 'guillotine' ? ['r-quiet'] : [],
+    importedProviderIds: [],
+    teams,
+    rosters: teams.map((t) => ({ id: t.externalId, platformUserId: t.platformUserId })),
+  })
+  const eligible = teams.filter((team) => !eliminated.teamIds.has(team.id))
+  const rules = commissionerActivityRules({
+    status: 'in_season',
+    leagueType: format,
+    platform: 'allfantasy',
+  })
+  const members = memberActivityFromReads({
+    native: true,
+    rows: eligible.map((team) => {
+      const lastActionAt = team.id === 'seat-quiet' ? WEEK_TWO_ACTION : NOW
+      return {
+        teamName: team.teamName,
+        managerName: null,
+        lastActionAt: lastActionAt.toISOString(),
+        status: rules.inactivityExpected && isManagerInactive(lastActionAt, NOW) ? 'inactive' : 'active',
+      }
+    }),
+  }, eligible, NOW, 14)
+  const flags = [
+    abandonedTeamsFlag({
+      managers: members.available ? members.data.rows : null,
+      orphanTeams: [],
+      totalTeams: eligible.length,
+      action: { label: 'View manager activity', href: '#ch-members', external: false },
+      stale: null,
+    }),
+    unequalSchedulesFlag({
+      games: [],
+      rosterIds: eligible.map((t) => t.externalId),
+      teamName: String,
+      throughWeek: 5,
+      eliminationFormat: format === 'guillotine',
+      roto: rules.roto,
+      action: null,
+    }),
+  ]
+  const plans = supreme ? ['supreme' as const] : []
+  const status = supreme ? 'active' : 'none'
+  const tradeFlags = format === 'dynasty' && hasFeatureAccessForPlans(plans, status, 'commissioner_integrity_monitoring')
+    ? [{ id: 'hub-release-case', severity: 'high', summary: 'The traded assets have a 65% value gap.', affectedTeamNames: ['Eastside', 'Westside'] }]
+    : []
+  const tasks = buildTaskCards({
+    issues: [],
+    flags,
+    calendar: [],
+    workspace: [],
+    signals: { leagueId: data.league.id, values: { ...NO_REVIEW_SIGNALS, tradeFlags } },
+  })
+  return {
+    ...data,
+    league: { ...data.league, sport: rules.roto ? 'MLB' : 'NFL', name: rules.roto ? 'QA Roto League' : format === 'guillotine' ? 'QA Guillotine League' : 'QA Dynasty League' },
+    roto: rules.roto,
+    health: { score: data.health.score, flags },
+    members,
+    quietManagers: members.available ? members.data.rows.filter((r) => r.status === 'inactive').map((r) => r.name) : [],
+    tasks,
+    tasksEmptyReason: tasks.cards.length ? null : 'Nothing needs attention right now.',
+    depth: decideCoreDepth('commissioner_depth', {
+      live: true,
+      startsAt: new Date('2026-10-15T04:00:00Z'),
+      hasPlan: hasFeatureAccessForPlans(plans, status, 'commissioner_automation'),
+    }),
+  }
+}
 
 /**
  * DB-free render of one league's Commissioner Hub after the 2026-11-14 simplification — the headline
@@ -12,19 +100,25 @@ import { HARNESS_LEAGUE_ID, HARNESS_LEAGUE_NAME, harnessChecklist, harnessCommis
  * follows the af_lang cookie, so the Spanish can be reviewed. Production is refused by app/e2e/layout.tsx;
  * this check is the redundant second guard.
  */
-export default async function CommissionerHubGuidePage() {
+export default async function CommissionerHubGuidePage({ searchParams }: { searchParams: Promise<{ format?: string; plan?: string }> }) {
   if (process.env.NODE_ENV === 'production') notFound()
   const language = resolveLanguage((await cookies()).get('af_lang')?.value ?? null)
+  const { format, plan } = await searchParams
+  if (format === 'guillotine' || format === 'dynasty' || format === 'roto') {
+    const fixture = releaseFixture(format, plan === 'supreme')
+    return <div className="af-core"><CommissionerHub data={fixture} language={language} /></div>
+  }
+  const data = harnessCommissioner(true)
   return (
     <RedraftCoreStandingsHarnessShell
       active="commissioner"
-      sport="NFL"
+      sport={data.league.sport ?? "NFL"}
       redraftSport={null}
       leagueId={HARNESS_LEAGUE_ID}
-      leagueName={HARNESS_LEAGUE_NAME}
+      leagueName={data.league.name}
       checklist={harnessChecklist(new Date())}
     >
-      <CommissionerHub data={harnessCommissioner(true)} language={language} />
+      <CommissionerHub data={data} language={language} />
     </RedraftCoreStandingsHarnessShell>
   )
 }

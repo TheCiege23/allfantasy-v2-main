@@ -25,7 +25,7 @@ export type TradeSource = 'af' | 'redraft' | 'provider'
 export type TradeRef =
   | { kind: 'af'; tradeId: string }
   | { kind: 'redraft'; proposalId: string }
-  | { kind: 'provider'; provider: 'sleeper'; providerTradeId: string }
+  | { kind: 'provider'; provider: 'sleeper' | 'yahoo'; providerTradeId: string; completed?: true }
 
 export type TradeStatus = 'proposed' | 'accepted' | 'rejected' | 'vetoed' | 'expired' | 'completed' | 'unknown'
 

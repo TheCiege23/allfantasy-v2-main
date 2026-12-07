@@ -1,40 +1,10 @@
 import 'server-only'
 
-/**
- * 11b — per-manager health rows for one league.
- *
- * The league-level snapshot in `commissionerHubHealth.ts` already answers "is
- * this league in trouble". It cannot answer "who", because everything it emits
- * is an aggregate: `inactiveTeams: 2` names nobody, and a commissioner cannot
- * message a count. This module is the missing per-manager breakdown, built from
- * the same real tables that snapshot reads.
- *
- * ⚠ EVERY COLUMN IS A REAL READ OR IT IS NULL. The handoff's table has five data
- * columns and each one below resolves from an actual row:
- *
- *   Lineups     `Roster.playerData` via getNormalizedLineupSections() — the same
- *               normaliser Waiver OS and the exposure engine use, including its
- *               flat-`players[]` fallback for Sleeper-imported rosters that never
- *               ran the lineup_sections migration.
- *   Moves       `WaiverClaim` + `WaiverTransaction` for that roster.
- *   Trades      `AfLeagueTrade` where the roster is either side.
- *   Last action `Roster.updatedAt`, which the sync path touches on every write.
- *   Status      derived from the three above — see `resolveStatus`.
- *
- * ⚠ THE LINEUP DENOMINATOR IS THE LEAGUE'S OWN STARTER COUNT, NOT 11. The
- * screenshot shows `11/11` because that mock league starts eleven; a superflex
- * or a 2QB league does not, and hardcoding 11 would show `11/9` to a real
- * commissioner. `expectedStarters` is resolved per league from `League.starters`
- * and falls back to the widest roster's own starter count rather than a constant.
- *
- * ⚠ NULL LINEUP DATA IS `null`, NEVER ZERO. A roster we could not parse and a
- * roster with nobody in it are different facts, and the second one is an
- * accusation. `lineupsSet: null` renders as an em dash and is excluded from the
- * status derivation — an unreadable roster never gets called INACTIVE.
- */
-
 import { prisma } from '@/lib/prisma'
-import { INACTIVE_AFTER_MS } from '@/lib/commissioner-hub/commissionerHubHealth'
+import { commissionerActivityRules, isManagerInactive } from './activityRules'
+import { loadOwnerLastActions } from './ownerLastAction'
+import { readEliminatedTeams } from '@/lib/guillotine/eliminatedTeams'
+import { isOrphanPlatformUserId } from '@/lib/orphan-ai-manager/orphan-platform-ids'
 import { getNormalizedLineupSections } from '@/lib/roster/LineupTemplateValidation'
 
 export type ManagerHealthStatus = 'active' | 'at_risk' | 'inactive' | 'unknown'
@@ -91,6 +61,7 @@ function resolveStatus(input: {
   lastActionAt: Date | null
   lineupRatio: number | null
   moves: number
+  idleDays: number
   now: number
 }): ManagerHealthStatus {
   const { lastActionAt, lineupRatio, moves, now } = input
@@ -103,10 +74,10 @@ function resolveStatus(input: {
    * rule 11a applies to a failed sync. Calling them inactive would be a guess
    * dressed as a finding.
    */
-  if (msIdle == null && lineupRatio == null) return 'unknown'
+  if (msIdle == null) return 'unknown'
 
   // Same window the league-level snapshot counts `inactiveTeams` with.
-  if (msIdle != null && msIdle > INACTIVE_AFTER_MS) return 'inactive'
+  if (isManagerInactive(lastActionAt, new Date(now), input.idleDays)) return 'inactive'
 
   const goingQuiet = daysIdle != null && daysIdle >= AT_RISK_DAYS
   const thinLineup = lineupRatio != null && lineupRatio < AT_RISK_LINEUP_RATIO
@@ -147,15 +118,22 @@ export async function getLeagueManagerHealth(leagueId: string): Promise<LeagueMa
   if (!leagueId) return empty
 
   const league = await prisma.league
-    .findUnique({ where: { id: leagueId }, select: { starters: true } })
-    .catch(() => null)
+    .findUnique({ where: { id: leagueId }, select: {
+      starters: true, platform: true, status: true, lifecycleState: true, leagueType: true,
+      leagueVariant: true, settings: true, bestBallMode: true, isDynasty: true, guillotineMode: true,
+      bbWaiversEnabled: true, bbFaEnabled: true, lockAllMoves: true,
+    } })
+  if (!league) return empty
+  const rules = commissionerActivityRules(league)
 
-  const rosters = await prisma.roster
-    .findMany({
+  const [storedRosters, eliminated] = await Promise.all([
+    prisma.roster.findMany({
       where: { leagueId },
-      select: { id: true, platformUserId: true, playerData: true, updatedAt: true, redraftRosterId: true, faabRemaining: true },
-    })
-    .catch(() => [] as Array<{ id: string; platformUserId: string; playerData: unknown; updatedAt: Date; redraftRosterId: string | null; faabRemaining: number | null }>)
+      select: { id: true, leagueId: true, platformUserId: true, managerUserId: true, playerData: true, redraftRosterId: true, faabRemaining: true },
+    }),
+    readEliminatedTeams(leagueId),
+  ])
+  const rosters = storedRosters.filter((roster) => !eliminated.rosterIds.has(roster.id) && !eliminated.rosterIds.has(roster.redraftRosterId ?? ''))
 
   if (rosters.length === 0) return empty
 
@@ -238,16 +216,19 @@ export async function getLeagueManagerHealth(leagueId: string): Promise<LeagueMa
     starterShapes.map((s) => s?.slots ?? 0),
   )
 
+  const ownActions = await loadOwnerLastActions(rosters)
   const now = Date.now()
   const rows: ManagerHealthRow[] = rosters.map((roster, i) => {
-    const shape = starterShapes[i]
+    const shape = rules.lineupsExpected ? starterShapes[i] : null
     const team = teamByPlatformId.get(roster.platformUserId) ?? teamByRosterId.get(roster.id) ?? null
     const rr = roster.redraftRosterId ?? ''
     const moves = (claimCounts.get(roster.id) ?? 0) + (txCounts.get(roster.id) ?? 0) + (rr ? redraftClaimCounts.get(rr) ?? 0 : 0)
     const trades =
       (proposedCounts.get(roster.id) ?? 0) + (receivedCounts.get(roster.id) ?? 0) +
       (rr ? (redraftProposedCounts.get(rr) ?? 0) + (redraftReceivedCounts.get(rr) ?? 0) : 0)
-    const denominator = expectedStarters ?? shape?.slots ?? null
+    const denominator = rules.lineupsExpected ? expectedStarters ?? shape?.slots ?? null : null
+    const lastActionAt = ownActions.get(roster.id) ?? null
+    const hasManager = Boolean(roster.managerUserId || (roster.platformUserId && !isOrphanPlatformUserId(roster.platformUserId)))
     const lineupRatio = shape && denominator && denominator > 0 ? shape.filled / denominator : null
 
     return {
@@ -260,8 +241,8 @@ export async function getLeagueManagerHealth(leagueId: string): Promise<LeagueMa
       moves,
       trades,
       faabRemaining: typeof roster.faabRemaining === 'number' ? roster.faabRemaining : null,
-      lastActionAt: roster.updatedAt ? roster.updatedAt.toISOString() : null,
-      status: resolveStatus({ lastActionAt: roster.updatedAt ?? null, lineupRatio, moves, now }),
+      lastActionAt: lastActionAt?.toISOString() ?? null,
+      status: rules.inactivityExpected && hasManager ? resolveStatus({ lastActionAt, lineupRatio, moves, idleDays: rules.inactivityDays, now }) : 'unknown',
     }
   })
 
