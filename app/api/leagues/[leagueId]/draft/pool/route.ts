@@ -5,7 +5,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { stripPoolEntryFallbacks } from '@/lib/draft-room/stripPoolEntryFallbacks'
+import { stripPoolEntriesFallbacks, stripPoolEntryFallbacks } from '@/lib/draft-room/stripPoolEntryFallbacks'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { canAccessLeagueDraft } from '@/lib/live-draft-engine/auth'
@@ -157,15 +157,23 @@ export async function GET(
   const allowed = await canAccessLeagueDraft(leagueId, userId)
   if (!allowed) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
+  let effectiveLeagueTemplate: Awaited<ReturnType<typeof getEffectiveLeagueRosterTemplate>>
   try {
-    const tournament = await loadSeasonDraftContext(leagueId)
-    if (tournament) {
+    effectiveLeagueTemplate = await getEffectiveLeagueRosterTemplate(leagueId)
+  } catch {
+    return NextResponse.json({ error: 'League not found' }, { status: 404 })
+  }
+
+  if (effectiveLeagueTemplate.leagueVariant === 'season_tournament' || effectiveLeagueTemplate.hasSeasonTournamentBinding) {
+    try {
+      const tournament = await loadSeasonDraftContext(leagueId)
+      if (!tournament) return NextResponse.json({ error: 'The verified tournament player pool is unavailable.' }, { status: 409 })
       const pool = await readSeasonDraftSnapshot(leagueId, tournament.manifestHash, prisma, tournament)
       if (!pool || Date.parse(pool.expiresAt) <= routeStartedAt) {
         return NextResponse.json({ error: 'The verified tournament player pool is unavailable.' }, { status: 409 })
       }
       const sport = tournament.config.sport
-      const entries = pool.players.map(player => {
+      const entries = stripPoolEntriesFallbacks(pool.players.map(player => {
         const entry = normalizeDraftPlayer({
           ...player,
           poolType: 'pro',
@@ -179,21 +187,14 @@ export async function GET(
           stats: { ...stats, ...player.displayStats },
         }
         return { ...entry, draftIdProvenance: player.draftIdProvenance }
-      })
-      return NextResponse.json(stripPoolEntryFallbacks({ entries, sport, count: entries.length, poolType: 'pro' }), {
+      }))
+      return NextResponse.json({ entries, sport, count: entries.length, poolType: 'pro' }, {
         headers: { 'Cache-Control': 'private, no-store' },
       })
+    } catch (error) {
+      console.warn('[draft/pool GET] verified tournament pool read failed', { leagueId, error })
+      return NextResponse.json({ error: 'Could not load the verified tournament player pool.' }, { status: 500 })
     }
-  } catch (error) {
-    console.warn('[draft/pool GET] verified tournament pool read failed', { leagueId, error })
-    return NextResponse.json({ error: 'Could not load the verified tournament player pool.' }, { status: 500 })
-  }
-
-  let effectiveLeagueTemplate: Awaited<ReturnType<typeof getEffectiveLeagueRosterTemplate>>
-  try {
-    effectiveLeagueTemplate = await getEffectiveLeagueRosterTemplate(leagueId)
-  } catch {
-    return NextResponse.json({ error: 'League not found' }, { status: 404 })
   }
 
   const cacheContext = await resolveDraftPoolCacheContext(leagueId, { effectiveLeagueTemplate })

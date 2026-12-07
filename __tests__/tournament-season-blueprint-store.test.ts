@@ -199,7 +199,13 @@ describe('calendar verification and frozen publication', () => {
     expect(db.log.mock.calls[0]![0].data.data).toMatchObject({ acceptExcludedGames: true, acceptPendingGames: true })
   })
   it('rejects a revision that changes after provider verification', async () => {
-    db.audit.mockResolvedValueOnce({ id: 'revision-1', data: completeConfig() }).mockResolvedValueOnce({ id: 'revision-1', data: completeConfig() }).mockResolvedValueOnce({ id: 'newer', data: completeConfig() })
+    let revision = 'revision-1'
+    db.audit.mockImplementation(async ({ where }) => where.action === 'season_renewed_from' ? null
+      : { id: revision, createdAt: new Date('2026-10-12T12:00:00Z'), data: completeConfig() })
+    db.verify.mockImplementation(async () => {
+      revision = 'newer'
+      return { digest: 'a'.repeat(64), ready: true, excludedGames: [], pendingGames: 0 }
+    })
     await expect(publishSeasonRules('owner', 'saved', 'revision-1', 'a'.repeat(64), false, false)).rejects.toMatchObject({ status: 409 })
     expect(db.log).not.toHaveBeenCalled()
   })

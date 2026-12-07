@@ -206,7 +206,7 @@ const ctx = vi.hoisted(() => {
   return { store, prisma, resetStore }
 })
 
-vi.mock('@/lib/tournament/seasonDraftRuntime', () => ({ loadSeasonDraftContext: async () => ctx.store.season ? {} : null, validateSeasonDraftPlayer: async () => null }))
+vi.mock('@/lib/tournament/seasonDraftRuntime', () => ({ loadSeasonDraftContext: async () => ctx.store.season ? { config: { draftType: 'snake' } } : null, validateSeasonDraftPlayer: async () => null }))
 vi.mock('@/lib/tournament/seasonDraftRefresh', () => ({ prepareSeasonDraftPool: async () => null }))
 vi.mock('@/lib/prisma', () => ({
   prisma: ctx.prisma,

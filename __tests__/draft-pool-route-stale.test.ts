@@ -12,12 +12,15 @@ const h = vi.hoisted(() => ({
   trigger: vi.fn(),
   resolve: vi.fn(),
   waitBuild: vi.fn(),
+  getTemplate: vi.fn(),
+  loadTournament: vi.fn(),
 }))
 
 vi.mock('next-auth', () => ({ getServerSession: vi.fn(async () => ({ user: { id: 'u1' } })) }))
 vi.mock('@/lib/auth', () => ({ authOptions: {} }))
 vi.mock('@/lib/live-draft-engine/auth', () => ({ canAccessLeagueDraft: vi.fn(async () => true) }))
-vi.mock('@/lib/league/getEffectiveLeagueRosterTemplate', () => ({ getEffectiveLeagueRosterTemplate: vi.fn(async () => ({ sport: 'NBA' })) }))
+vi.mock('@/lib/league/getEffectiveLeagueRosterTemplate', () => ({ getEffectiveLeagueRosterTemplate: h.getTemplate }))
+vi.mock('@/lib/tournament/seasonDraftRuntime', () => ({ loadSeasonDraftContext: h.loadTournament }))
 vi.mock('@/lib/api-performance', () => ({
   API_CACHE_TTL: {},
   buildApiCacheKey: vi.fn(() => 'api:GET:pool'),
@@ -42,11 +45,22 @@ const call = () => GET(new NextRequest('http://localhost/api/leagues/lg/draft/po
 
 describe('GET /draft/pool after the cache row expires', () => {
   beforeEach(() => {
+    h.getTemplate.mockReset().mockResolvedValue({ sport: 'NBA', leagueVariant: null })
+    h.loadTournament.mockReset().mockResolvedValue(null)
     h.findFirst.mockReset().mockResolvedValue(null) // nothing fresh
     h.readStale.mockReset()
     h.trigger.mockReset()
     h.resolve.mockReset()
     h.waitBuild.mockReset().mockResolvedValue(false) // no prewarm running
+  })
+
+  it('requires a frozen assignment for a tournament room without falling back to a regular pool', async () => {
+    h.getTemplate.mockResolvedValue({ sport: 'NBA', leagueVariant: 'season_tournament' })
+    const response = await call()
+    expect(response.status).toBe(409)
+    expect(h.loadTournament).toHaveBeenCalledWith('lg')
+    expect(h.findFirst).not.toHaveBeenCalled()
+    expect(h.resolve).not.toHaveBeenCalled()
   })
 
   it('answers from the last good row and rebuilds in the background', async () => {

@@ -1,6 +1,7 @@
 'use client'
 
-import { useId, useState } from 'react'
+import { useState } from 'react'
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { useRouter } from 'next/navigation'
 import type { PlayableSeasonSelection } from '@/lib/tournament/seasonBlueprint'
 import {
@@ -24,7 +25,7 @@ export function SeasonFormatPreview({ initialSport, allowSave, saved, onContinue
   saved?: { tournamentId: string; revision: string; config: SeasonFormatPlan }
 }) {
   const router = useRouter()
-  const id = useId()
+  const id = useHydrationSafeId()
   const [sport, setSport] = useState(saved?.config.sport ?? initialSport)
   const [openingLeagues, setOpeningLeagues] = useState(saved?.config.openingLeagues ?? 3)
   const [draftType, setDraftType] = useState<keyof typeof TOURNAMENT_DRAFT_PREVIEWS>(saved?.config.draftType ?? 'snake')
