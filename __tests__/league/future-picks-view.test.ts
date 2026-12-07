@@ -61,8 +61,8 @@ describe('loadFuturePicksView', () => {
     expect(r.ok).toBe(true)
     if (!r.ok) return
     expect(r.view.ids).toEqual([
-      { rosterId: 'roster-me', teamId: 'team-me', name: 'SF IDP', isViewer: true },
-      { rosterId: 'roster-hoovi', teamId: 'team-hoovi', name: 'Hoovi', isViewer: false },
+      { rosterId: 'roster-me', teamId: 'team-me', name: 'SF IDP', isViewer: true, managerName: 'me' },
+      { rosterId: 'roster-hoovi', teamId: 'team-hoovi', name: 'Hoovi', isViewer: false, managerName: 'Hoovi' },
     ])
   })
 

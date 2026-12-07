@@ -25,6 +25,7 @@ type BoardPick = {
   label: string
   /** The team it came from, when it is not this team's own pick. */
   fromTeam: string | null
+  originalRosterId?: string
 }
 
 export type BoardTeam = {
@@ -81,6 +82,7 @@ export function buildLeaguePickBoard(args: {
       round: p.round,
       label: roundOrdinal(p.round),
       fromTeam: own ? null : nameOf.get(p.originalRosterId) ?? 'another team',
+      ...(own ? {} : { originalRosterId: p.originalRosterId }),
     })
     holder.total += 1
     if (p.round === 1) holder.firsts += 1
