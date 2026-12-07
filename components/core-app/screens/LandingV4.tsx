@@ -342,6 +342,11 @@ export function LandingV4({
             <figcaption>{c.commish.quoteBy}</figcaption>
           </span>
         </figure>
+        <div className="af-lp-commish-ctas">
+          <Link href="/commissioners" className="af-lp-commish-btn" data-testid="landing-commish-primary">
+            {c.commish.ctaPrimary}
+          </Link>
+        </div>
         <div className="af-lp-command" role="group" aria-labelledby="af-lp-command-title">
           <div className="af-lp-command-bar">
             <h3 id="af-lp-command-title">{c.commish.preview.title}</h3>
@@ -382,11 +387,6 @@ export function LandingV4({
               </Link>
             </div>
           </div>
-        </div>
-        <div className="af-lp-commish-ctas">
-          <Link href="/commissioners" className="af-lp-commish-btn" data-testid="landing-commish-primary">
-            {c.commish.ctaPrimary}
-          </Link>
         </div>
       </section>
 
