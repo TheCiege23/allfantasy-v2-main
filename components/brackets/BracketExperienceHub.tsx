@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
-import { ArrowRight, Check, Copy, Plus, Share2, Trophy, Users } from "lucide-react"
+import { ArrowRight, Check, Plus, Share2, Trophy, Users } from "lucide-react"
 import type { PlayoffChallengeListItem, PlayoffChallengeView, PlayoffRoundKey, PlayoffSeriesView } from "@/lib/playoffs/types"
 import { buildPlayoffTemplate } from "@/lib/playoffs/playoffTemplate"
 import { roundPointsTable } from "@/lib/playoffs/playoffScoring"
@@ -139,9 +139,15 @@ export default function BracketExperienceHub({ language, season: seasonOverride,
     <section className="af-bx-hero" data-testid="brackets-hub-hero">
       <div><p className="af-bx-eyebrow">{copy.eyebrow}</p><h1>{copy.title}<br />{copy.titleEnd}</h1><p>{copy.subtitle}</p></div>
       <div className="af-bx-actions">
-        <Link className="af-bx-btn" href="/brackets/my" data-testid="brackets-hub-my-brackets"><Trophy size={17} aria-hidden />{copy.myBrackets}</Link>
-        <Link className="af-bx-btn af-bx-primary" href={createHref(sport)}><Plus size={17} />{copy.create}</Link>
-        {view ? <button className="af-bx-btn" onClick={() => void share()}><Share2 size={16} />{copy.share}</button> : <Link className="af-bx-btn" href="/brackets/join"><Users size={16} />{copy.join}</Link>}
+        {entryHref ? (
+          <Link className="af-bx-btn af-bx-primary" href={entryHref}>{entry?.finalizedAt ? copy.open : copy.finalize}<ArrowRight size={16} aria-hidden /></Link>
+        ) : view ? (
+          <button type="button" className="af-bx-btn af-bx-primary" disabled={creating} onClick={() => void createEntry()}>{creating ? copy.creating : copy.createEntry}</button>
+        ) : (
+          <Link className="af-bx-btn af-bx-primary" href={createHref(sport)}><Plus size={17} aria-hidden />{copy.create}</Link>
+        )}
+        {!view && <Link className="af-bx-btn af-bx-quiet" href="/brackets/join"><Users size={16} aria-hidden />{copy.join}</Link>}
+        <Link className="af-bx-btn af-bx-quiet" href="/brackets/my" data-testid="brackets-hub-my-brackets"><Trophy size={17} aria-hidden />{copy.myBrackets}</Link>
       </div>
     </section>
     <div className="af-bx-toolbar">
@@ -176,9 +182,8 @@ export default function BracketExperienceHub({ language, season: seasonOverride,
         <div className="af-bx-tabs" role="group" aria-label={title}>
           {(["bracket", "standings", "rules"] as const).map((item) => <button type="button" key={item} aria-pressed={tab === item} onClick={() => setTab(item)}>{copy[item]}</button>)}
         </div>
-        {entry && sport === "nba_cup" ? <div className="af-bx-detail" role="status" data-testid="bracket-finalization-status"><strong>{entry.finalizedAt ? copy.finalizedStatus : copy.draftStatus}</strong><p>{entry.finalizedAt ? copy.finalizedStatusDetail : copy.draftStatusDetail}</p>{!entry.finalizedAt && entryHref ? <Link className="af-bx-btn" href={entryHref}>{copy.finalize} <ArrowRight size={14} /></Link> : null}</div> : null}
-        {tab === "bracket" ? view && entry ? <MlbBracketBoard view={view} onViewChange={setView} actions={<Link className="af-pb-btn af-pb-btn--accent" href={entryHref!}>{copy.finalize} <ArrowRight size={14} /></Link>} /> : <>
-          {view && !entry ? <div className="af-bx-detail"><button type="button" className="af-bx-btn af-bx-primary" disabled={creating} onClick={() => void createEntry()}>{creating ? copy.creating : copy.createEntry}</button></div> : null}
+        {entry && sport === "nba_cup" ? <div className="af-bx-detail" role="status" data-testid="bracket-finalization-status"><strong>{entry.finalizedAt ? copy.finalizedStatus : copy.draftStatus}</strong><p>{entry.finalizedAt ? copy.finalizedStatusDetail : copy.draftStatusDetail}</p></div> : null}
+        {tab === "bracket" ? view && entry ? <MlbBracketBoard view={view} onViewChange={setView} /> : <>
           {sport === "nba_cup" ? <div className="af-bx-group-note"><strong>{copy.group}</strong><p>{copy.groupNote}</p></div> : null}
           {funnel ? <BracketFunnel model={funnel} href={view ? `/brackets/leagues/${view.challenge.id}` : createHref(sport)} pointsLabel={copy.points} matchupLabel={copy.matchup} championLabel={copy.championship} /> : null}
           <p className="af-bx-boardfoot">{copy.previewNote}</p>
@@ -192,10 +197,13 @@ export default function BracketExperienceHub({ language, season: seasonOverride,
         <section className="af-bx-panel"><div className="af-bx-sidebody"><p className="af-bx-eyebrow">{copy.leagues}</p><h2>{view?.challenge.name || copy.crew}</h2>
           <p className="af-bx-muted">{view ? `${view.participants?.length ?? 0} ${copy.members} · ${view.entries.length} ${copy.brackets}` : copy.crewBody}</p>
           {leagues.length > 1 ? <label className="af-bx-select">{copy.selectLeague}<select value={view?.challenge.id ?? leagues[0].challengeId} onChange={(event) => void selectLeague(event.target.value)}>{leagues.map((league) => <option key={league.challengeId} value={league.challengeId}>{league.name}</option>)}</select></label> : null}
-          {view ? <>{view.challenge.inviteCode ? <><div className="af-bx-invite"><code>{view.challenge.inviteCode}</code><button type="button" className="af-bx-icon-btn" onClick={() => void share()} aria-label={copy.invite}><Copy size={17} /></button></div><button type="button" className="af-bx-btn af-bx-primary af-bx-wide" onClick={() => void share()}>{copy.invite}</button></> : null}<Link className="af-bx-text-link" href={`/brackets/leagues/${view.challenge.id}`}>{copy.leagueHome} <ArrowRight size={14} /></Link></> : <><Link className="af-bx-btn af-bx-primary af-bx-wide" href={createHref(sport)}><Users size={16} />{copy.create}</Link><Link className="af-bx-text-link" href="/brackets/join">{copy.join} <ArrowRight size={14} /></Link></>}
+          {view && <>
+            {view.challenge.inviteCode && <button type="button" className="af-bx-btn af-bx-wide" onClick={() => void share()}><Share2 size={16} aria-hidden />{copy.invite}</button>}
+            <Link className="af-bx-text-link" href={`/brackets/leagues/${view.challenge.id}`}>{copy.leagueHome} <ArrowRight size={14} aria-hidden /></Link>
+          </>}
         </div></section>
         <section className="af-bx-panel"><header className="af-bx-panelhead"><h2><Trophy size={17} />{copy.leaderboard}</h2></header><div className="af-bx-sidebody">{standings(3)}<Link className="af-bx-btn af-bx-wide" href={boardHref}>{copy.fullBoard} <ArrowRight size={14} /></Link></div></section>
-        <section className="af-bx-panel"><header className="af-bx-panelhead"><h2>{copy.leagueRules}</h2></header><div className="af-bx-sidebody"><div className="af-bx-rule"><span>{copy.limit}</span><strong>{copy.capacity}</strong></div><div className="af-bx-rule"><span>{copy.visibility}</span><strong>{copy.hidden}</strong></div><div className="af-bx-rule"><span>{copy.tiebreak}</span><strong>{copy.total}</strong></div></div></section>
+        <details className="af-bx-panel af-bx-league-rules"><summary>{copy.leagueRules}</summary><div className="af-bx-sidebody"><div className="af-bx-rule"><span>{copy.limit}</span><strong>{copy.capacity}</strong></div><div className="af-bx-rule"><span>{copy.visibility}</span><strong>{copy.hidden}</strong></div><div className="af-bx-rule"><span>{copy.tiebreak}</span><strong>{copy.total}</strong></div></div></details>
       </aside>
     </div>
     <p className="af-bx-disclaimer">{copy.noPrizes}</p>

@@ -85,7 +85,7 @@ describe("approved bracket experience workspace", () => {
     expect(status).toHaveTextContent("Picks saved — bracket not finalized")
     expect(status).toHaveTextContent("Saved picks alone do not enter the standings")
     expect(screen.getAllByText(/2 saved bracket\(s\) are not in the standings/).length).toBeGreaterThan(0)
-    expect(status.querySelector("a")).toHaveAttribute("href", "/brackets/leagues/mine/entries/entry")
+    expect(screen.getByRole("link", { name: /Review & finalize/ })).toHaveAttribute("href", "/brackets/leagues/mine/entries/entry")
   })
   it("reports NBA Cup finalization only when the entry has a recorded timestamp", async () => {
     const cup = { ...ownLeague, sport: "nba_cup" }
