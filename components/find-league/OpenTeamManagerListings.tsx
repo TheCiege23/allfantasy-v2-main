@@ -1,32 +1,37 @@
 'use client'
 
+import { ArrowLeft, ArrowRight, CheckCircle2, ChevronDown, CircleAlert, Inbox, Shirt, UsersRound } from 'lucide-react'
 import Link from 'next/link'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { openTeamHref } from '@/lib/orphan-marketplace/publicOpenTeam'
 import { useMessages } from '@/components/i18n/useMessages'
 import { openTeamMessages } from '@/lib/orphan-marketplace/openTeamMessages'
+import './open-team-flow.css'
 
 type PostingData = { name: string | null; sport: string; teams: { rosterId: string; name: string; listingId: string | null }[]; commissioner: boolean }
 type TeamRequest = { id: string; rosterId: string; requesterName: string; message: string | null }
-const button = 'inline-flex min-h-11 items-center rounded-xl border border-[var(--border)] bg-[var(--panel)] px-4 py-2 text-sm font-semibold disabled:opacity-50'
 
 export function OpenTeamManagerListings({ leagueId }: { leagueId: string }) {
   const m = useMessages(openTeamMessages)
   const [data, setData] = useState<PostingData | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState<string | null>(null)
+  const [action, setAction] = useState<{ id: string; label: string } | null>(null)
   const [status, setStatus] = useState('')
   const [requests, setRequests] = useState<TeamRequest[] | null>(null)
+  const [requestError, setRequestError] = useState(false)
+  const [reviewExpanded, setReviewExpanded] = useState(true)
+  const reviewButton = useRef<HTMLButtonElement>(null)
   const endpoint = `/api/leagues/${encodeURIComponent(leagueId)}/orphaned-teams/advertise`
   const requestEndpoint = `/api/commissioner/leagues/${encodeURIComponent(leagueId)}/orphan-adoptions`
+  const hasReviewContent = Boolean(requests?.length || requestError)
+  const showReview = hasReviewContent && reviewExpanded
 
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
       const response = await fetch(endpoint, { signal, cache: 'no-store' })
       if (!response.ok) throw new Error(response.status === 403 ? m.postingRestricted : m.loadError)
-      const result = await response.json()
-      setData(result)
+      setData(await response.json())
     } catch (err) {
       if (!signal?.aborted) setError(err instanceof Error ? err.message : m.loadError)
     } finally {
@@ -34,14 +39,34 @@ export function OpenTeamManagerListings({ leagueId }: { leagueId: string }) {
     }
   }, [endpoint, m.loadError, m.postingRestricted])
 
+  const loadRequests = useCallback(async (signal?: AbortSignal) => {
+    setRequestError(false)
+    try {
+      const response = await fetch(requestEndpoint + '?status=pending', { signal, cache: 'no-store' })
+      if (!response.ok) throw new Error()
+      const result = await response.json()
+      if (!signal?.aborted) setRequests(result.requests)
+    } catch {
+      if (!signal?.aborted) setRequestError(true)
+    }
+  }, [requestEndpoint])
+
   useEffect(() => {
     const controller = new AbortController()
     void load(controller.signal)
     return () => controller.abort()
   }, [load])
 
+  const commissioner = data?.commissioner
+  useEffect(() => {
+    if (!commissioner) return
+    const controller = new AbortController()
+    void loadRequests(controller.signal)
+    return () => controller.abort()
+  }, [commissioner, loadRequests])
+
   async function list(rosterId: string, listed: boolean) {
-    setBusy(rosterId)
+    setAction({ id: rosterId, label: listed ? m.posting : m.removing })
     setError('')
     setStatus('')
     try {
@@ -54,86 +79,147 @@ export function OpenTeamManagerListings({ leagueId }: { leagueId: string }) {
       setData(previous => previous ? { ...previous, teams: previous.teams.map(team => team.rosterId === rosterId
         ? { ...team, listingId: listed ? result.listings?.[0]?.id ?? null : null } : team) } : previous)
       setStatus(listed ? m.posted : m.removed)
+      if (commissioner) await loadRequests()
     } catch (err) {
       setError(err instanceof Error ? err.message : m.listingError)
     } finally {
-      setBusy(null)
+      setAction(null)
     }
   }
 
-  async function loadRequests() {
-    const response = await fetch(requestEndpoint + '?status=pending', { cache: 'no-store' })
-    if (!response.ok) throw new Error(m.requestLoadError)
-    const result = await response.json()
-    setRequests(result.requests)
-  }
-
-  async function decide(requestId: string, decision: 'approve' | 'reject') {
-    setBusy(requestId)
+  async function decide(request: TeamRequest, teamName: string, decision: 'approve' | 'reject') {
+    setAction({ id: request.id, label: decision === 'approve' ? m.approving : m.declining })
     setError('')
+    setStatus('')
     try {
       const response = await fetch(requestEndpoint, {
-        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requestId, decision }),
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requestId: request.id, decision }),
       })
-      if (!response.ok) throw new Error(m.requestUpdateError)
-      setRequests(previous => previous?.filter(request => request.id !== requestId) ?? null)
-      setStatus(decision === 'approve' ? m.approved : m.declined)
-      await load()
+      if (!response.ok) {
+        if (response.status === 409) await Promise.all([load(), loadRequests()])
+        throw new Error(m.requestUpdateError)
+      }
+      reviewButton.current?.focus()
+      setRequests(previous => previous?.filter(item =>
+        decision === 'approve' ? item.rosterId !== request.rosterId : item.id !== request.id) ?? null)
+      setStatus(decision === 'approve' ? m.approved(request.requesterName, teamName) : m.declined(request.requesterName))
+      await Promise.all([load(), loadRequests()])
     } catch (err) {
       setError(err instanceof Error ? err.message : m.requestUpdateError)
     } finally {
-      setBusy(null)
+      setAction(null)
     }
   }
 
   return (
-    <section className="space-y-4" aria-labelledby="manage-open-teams-title">
-      <header className="space-y-2">
-        <h1 id="manage-open-teams-title" className="text-2xl font-bold">{m.openTeams}</h1>
-        {data ? <p className="break-words text-sm text-[var(--muted)]">{data.name} · {data.sport}</p> : null}
+    <section className="open-team-flow mx-auto max-w-4xl space-y-6" aria-labelledby="manage-open-teams-title">
+      <Link href="/find-league?view=open-teams" className="open-team-link -ml-3">
+        <ArrowLeft aria-hidden="true" size={17} />{m.back}
+      </Link>
+      <header className="open-team-hero flex items-start gap-4">
+        <span className="open-team-hero-icon"><UsersRound aria-hidden="true" size={24} /></span>
+        <div className="min-w-0">
+          <h1 id="manage-open-teams-title" className="break-words text-2xl font-bold tracking-tight sm:text-4xl">{m.manageListings}</h1>
+          {data ? <p className="mt-1 break-words text-sm text-[var(--muted)]">{[data.name, data.sport].filter(Boolean).join(' · ')}</p> : null}
+        </div>
       </header>
-      {loading ? <p role="status">{m.loading}</p> : null}
-      {error ? <p role="alert" className="text-sm">{error}</p> : null}
-      {status ? <p role="status" className="text-sm">{status}</p> : null}
 
-      {data?.teams.length ? (
-        <>
-          <p className="text-sm text-[var(--muted)]">{m.postingHelp}</p>
-          <ul className="grid gap-3 sm:grid-cols-2">
-            {data.teams.map(team => (
-              <li key={team.rosterId} className="min-w-0 space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--panel)] p-4">
-                <h2 className="break-words font-semibold">{team.name}</h2>
-                <div className="flex flex-wrap gap-2">
-                  {team.listingId ? <Link className={button} href={openTeamHref(team.listingId)}>{m.view}</Link> : null}
-                  <button type="button" className={button} disabled={busy !== null} onClick={() => void list(team.rosterId, !team.listingId)}>
-                    {team.listingId ? m.removeListing : m.postTeam}
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : data ? <p>{m.empty}</p> : null}
+      {loading ? <p role="status" className="text-sm text-[var(--muted)]">{m.loading}</p> : null}
+      {error ? <div role="alert" className="open-team-feedback" data-tone="error"><CircleAlert aria-hidden="true" className="mt-0.5 shrink-0" size={19} />{error}</div> : null}
+      {status ? <div role="status" className="open-team-feedback" data-tone="success"><CheckCircle2 aria-hidden="true" className="mt-0.5 shrink-0" size={19} />{status}</div> : null}
 
-      {data?.commissioner ? (
-        <details className="rounded-2xl border border-[var(--border)] bg-[var(--panel)] p-4" onToggle={event => {
-          if (event.currentTarget.open && requests === null) void loadRequests().catch(err => setError(err.message))
-        }}>
-          <summary className="min-h-11 cursor-pointer font-semibold">{m.review}</summary>
-          {requests?.length ? <ul className="space-y-3">{requests.map(request => (
-            <li key={request.id} className="space-y-3 border-t border-[var(--border)] py-3">
-              <p className="break-words font-semibold">{request.requesterName} · {data.teams.find(team => team.rosterId === request.rosterId)?.name ?? m.openTeam}</p>
-              {request.message ? <p className="break-words text-sm">{request.message}</p> : null}
-              <div className="flex flex-wrap gap-2">
-                <button type="button" className={button} disabled={busy !== null} onClick={() => void decide(request.id, 'approve')}>{m.approve}</button>
-                <button type="button" className={button} disabled={busy !== null} onClick={() => void decide(request.id, 'reject')}>{m.decline}</button>
-              </div>
-            </li>
-          ))}</ul> : requests ? <p>{m.reviewEmpty}</p> : null}
-        </details>
+      {commissioner ? (
+        <section className="open-team-card" aria-labelledby="open-team-review-title">
+          <h2 id="open-team-review-title">
+            <button
+              type="button"
+              className="flex min-h-14 w-full items-center gap-3 rounded-2xl p-4 text-left"
+              ref={reviewButton}
+              aria-expanded={showReview}
+              aria-controls="open-team-requests"
+              aria-disabled={!hasReviewContent || undefined}
+              onClick={() => hasReviewContent && setReviewExpanded(!showReview)}
+            >
+              <span className="open-team-row-icon"><Inbox aria-hidden="true" size={20} /></span>
+              <span className="min-w-0 flex-1">
+                <span className="block break-words font-semibold">{m.review}</span>
+                <span className="block break-words text-sm font-normal text-[var(--muted)]">
+                  {requestError ? m.requestLoadError : requests?.length ? m.pendingCount(requests.length) : requests ? m.reviewEmpty : m.loadingRequests}
+                </span>
+              </span>
+              {hasReviewContent ? <ChevronDown aria-hidden="true" size={19} className={showReview ? 'shrink-0 rotate-180' : 'shrink-0'} /> : null}
+            </button>
+          </h2>
+          <div id="open-team-requests" hidden={!showReview}>
+            {requestError ? <div className="border-t border-[var(--border)] px-4 py-2">
+              <button type="button" className="open-team-link" onClick={() => void loadRequests()}>{m.retry}</button>
+            </div> : requests?.length ? (
+              <ul>
+                {requests.map(request => {
+                  const teamName = data.teams.find(team => team.rosterId === request.rosterId)?.name ?? m.openTeam
+                  return (
+                    <li key={request.id} className="flex flex-col gap-3 border-t border-[var(--border)] p-4 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="min-w-0">
+                        <p className="break-words font-semibold">{request.requesterName}</p>
+                        <p className="break-words text-sm text-[var(--muted)]">{teamName}</p>
+                        {request.message ? <p className="mt-2 break-words text-sm">{request.message}</p> : null}
+                      </div>
+                      <div className="open-team-actions shrink-0">
+                        <button type="button" className="open-team-button" disabled={action !== null} onClick={() => void decide(request, teamName, 'approve')}>
+                          {action?.id === request.id && action.label === m.approving ? action.label : m.approve}
+                        </button>
+                        <button type="button" className="open-team-link" disabled={action !== null} onClick={() => void decide(request, teamName, 'reject')}>
+                          {action?.id === request.id && action.label === m.declining ? action.label : m.decline}
+                        </button>
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            ) : null}
+          </div>
+        </section>
       ) : null}
-      <Link href="/find-league?view=open-teams" className={button}>{m.back}</Link>
-      {data?.commissioner ? <Link href={`/league/${encodeURIComponent(leagueId)}/orphan-teams?tools=1`} className={button}>{m.moreTools}</Link> : null}
+
+      {data ? (
+        <section aria-labelledby="open-team-vacancies-title" className="space-y-3">
+          <div>
+            <h2 id="open-team-vacancies-title" className="text-xl font-semibold">{m.openTeams}</h2>
+            {data.teams.length ? <p className="mt-1 text-sm text-[var(--muted)]">{m.postingHelp}</p> : null}
+          </div>
+          {data.teams.length ? (
+            <ul className="grid gap-3 sm:grid-cols-2">
+              {data.teams.map(team => (
+                <li key={team.rosterId} className="open-team-card flex flex-col gap-4 p-4 sm:p-5">
+                  <div className="flex items-start gap-3">
+                    <span className="open-team-row-icon"><Shirt aria-hidden="true" size={20} /></span>
+                    <div className="min-w-0">
+                      <h3 className="break-words font-semibold">{team.name}</h3>
+                      <p className="flex items-center gap-1.5 break-words text-sm text-[var(--muted)]">
+                        {team.listingId ? <CheckCircle2 aria-hidden="true" className="shrink-0" size={14} /> : null}
+                        {team.listingId ? m.listed : m.unlisted}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="open-team-actions mt-auto">
+                    {team.listingId ? <Link className="open-team-button" href={openTeamHref(team.listingId)}>{m.viewListing}<ArrowRight aria-hidden="true" size={16} /></Link> : null}
+                    <button
+                      type="button"
+                      className={team.listingId ? 'open-team-link' : 'open-team-button'}
+                      disabled={action !== null}
+                      onClick={() => void list(team.rosterId, !team.listingId)}
+                    >
+                      {action?.id === team.rosterId ? action.label : team.listingId ? m.removeListing : m.postTeam}
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="open-team-card p-4 text-sm text-[var(--muted)]">{m.empty}</p>}
+        </section>
+      ) : null}
+
+      {commissioner ? <Link href={`/league/${encodeURIComponent(leagueId)}/orphan-teams?tools=1`} className="open-team-link">{m.moreTools}</Link> : null}
     </section>
   )
 }
