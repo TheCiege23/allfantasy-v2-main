@@ -15,6 +15,7 @@ import { getEffectiveLeagueRosterTemplate } from '@/lib/league/getEffectiveLeagu
 import { resolveScoringRulesForLeague } from '@/lib/multi-sport/MultiSportScoringResolver'
 import { resolveScoringStatDisplay } from '@/lib/league/scoring-stat-metadata'
 import { getRosterPlayerIds } from '@/lib/waiver-wire/roster-utils'
+import { findSportsPlayersForLeague } from '@/lib/player-identity/findSportsPlayerByLeagueId'
 import {
   isOpenTeamListingId, isOpenTeamPlaceholder, NON_TEAM_LISTING_ROSTER_IDS, OPEN_TEAM_FORMATS, OPEN_TEAM_PAGE_SIZE,
   type OpenTeamSummary, type PublicOpenTeam,
@@ -202,16 +203,18 @@ export async function getPublicOpenTeam(id: string): Promise<PublicOpenTeam | nu
   const rosterIds = [...new Set(getRosterPlayerIds(row.roster.playerData).filter(id => typeof id === 'string' && id !== '[object Object]'))]
   const missingIds = rosterIds.filter(playerId => !players.has(playerId))
   if (missingIds.length) {
-    const resolved = await prisma.sportsPlayer.findMany({
-      where: { sport: { equals: league.sport, mode: 'insensitive' }, OR: [
-        { id: { in: missingIds } }, { externalId: { in: missingIds } }, { sleeperId: { in: missingIds } },
-      ] },
-      select: { id: true, externalId: true, sleeperId: true, name: true, position: true, team: true },
-      orderBy: { fetchedAt: 'desc' },
+    const storedPlayers = await prisma.sportsPlayer.findMany({
+      where: { sport: { equals: league.sport, mode: 'insensitive' }, id: { in: missingIds } },
+      select: { id: true, name: true, position: true, team: true },
     })
-    for (const playerId of missingIds) {
-      const player = resolved.find(p => p.id === playerId || p.externalId === playerId || p.sleeperId === playerId)
-      if (player) players.set(playerId, { name: player.name, position: player.position, team: player.team })
+    for (const player of storedPlayers) {
+      players.set(player.id, { name: player.name, position: player.position, team: player.team })
+    }
+    const leaguePlayers = await findSportsPlayersForLeague(
+      league.sport, league.platform, missingIds.filter(id => !players.has(id)),
+    )
+    for (const [playerId, player] of leaguePlayers) {
+      players.set(playerId, { name: player.name, position: player.position, team: player.team })
     }
   }
 
