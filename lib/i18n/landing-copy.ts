@@ -172,6 +172,7 @@ type LandingCopy = {
     quote: string
     quoteBy: string
     items: Item[]
+    preview: { title: string; health: string; leagues: string; actions: string; message: string; demo: string }
     ctaPrimary: string
   }
   faq: { h2: string; items: Faq[] }
@@ -201,10 +202,10 @@ const EN = (prices: MonthlyPriceRange | null): LandingCopy => {
     htmlLang: 'en',
     ogLocale: 'en_US',
     meta: {
-      title: 'AllFantasy — Is he playing tonight? One alert for every fantasy league',
-      description: `When a starter is ruled out, AllFantasy tells you which of your leagues he starts in and who to swap in, before lock. Bring in leagues from ${platforms}, or start one free.`,
-      ogTitle: 'Is he playing tonight? Know before lock.',
-      ogDescription: 'One alert for every fantasy league you are in: who is out, where he starts, and who to swap in.',
+      title: 'Fantasy Sports Lineup Alerts & League Tools | AllFantasy',
+      description: 'Check player injury status, get lineup alerts across your fantasy leagues, and run your leagues with AllFantasy commissioner tools and Chimmy Intelligence.',
+      ogTitle: 'One lineup alert across your fantasy leagues | AllFantasy',
+      ogDescription: 'See who’s out, which leagues need a lineup change, and who to start. Explore commissioner tools and Chimmy Intelligence.',
     },
     nav: {
       demo: 'Demo',
@@ -318,6 +319,14 @@ const EN = (prices: MonthlyPriceRange | null): LandingCopy => {
           body: "See who has gone quiet, what to send them, and whether you'll need a replacement.",
         },
       ],
+      preview: {
+        title: 'Commissioner Command Center',
+        health: 'League health',
+        leagues: '6 leagues in this example',
+        actions: 'Commissioner tools',
+        message: "One manager has gone quiet. Here's a reminder you can review and send.",
+        demo: 'Explore the live demo',
+      },
       ctaPrimary: 'See commissioner tools',
     },
     faq: {
@@ -394,10 +403,10 @@ const ES = (prices: MonthlyPriceRange | null): LandingCopy => {
     htmlLang: 'es',
     ogLocale: 'es_US',
     meta: {
-      title: 'AllFantasy — ¿Juega esta noche? Un aviso para todas tus ligas de fantasy',
-      description: `Cuando descartan a un titular, AllFantasy te dice en qué ligas lo tienes de titular y a quién poner, antes del cierre. Trae tus ligas de ${platforms}, o crea una gratis.`,
-      ogTitle: '¿Juega esta noche? Sábelo antes del cierre.',
-      ogDescription: 'Un aviso para todas tus ligas de fantasy: quién no juega, dónde es titular y a quién poner.',
+      title: 'Alertas de alineación y herramientas de fantasy | AllFantasy',
+      description: 'Consulta lesiones, recibe alertas de alineación en tus ligas de fantasy y gestiona tus ligas con herramientas para comisionados y Chimmy Intelligence.',
+      ogTitle: 'Una alerta de alineación para tus ligas de fantasy | AllFantasy',
+      ogDescription: 'Descubre quién no juega, en qué ligas debes cambiar tu alineación y a quién poner. Conoce Chimmy Intelligence.',
     },
     nav: {
       demo: 'Demo',
@@ -511,6 +520,14 @@ const ES = (prices: MonthlyPriceRange | null): LandingCopy => {
           body: 'Mira quién lleva tiempo sin aparecer, qué mandarle y si vas a necesitar un reemplazo.',
         },
       ],
+      preview: {
+        title: 'Centro de control del comisionado',
+        health: 'Estado de las ligas',
+        leagues: '6 ligas en este ejemplo',
+        actions: 'Herramientas para comisionados',
+        message: 'Un mánager lleva tiempo sin aparecer. Puedes revisar y enviar este recordatorio.',
+        demo: 'Explora la demo en vivo',
+      },
       ctaPrimary: 'Ver herramientas para comisionados',
     },
     faq: {
