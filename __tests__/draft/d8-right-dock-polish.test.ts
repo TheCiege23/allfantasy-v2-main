@@ -154,7 +154,8 @@ describe('DraftRightDockTabs — testid regression (Commit 23)', () => {
   })
 
   it('tablist data-testid is preserved', () => {
-    expect(dockSrc).toMatch(/data-testid=\{`\$\{testIdBase\}-tablist`\}/)
+    expect(dockSrc).toMatch(/const tablistId = `\$\{testIdBase\}-tablist`/)
+    expect(dockSrc).toMatch(/role="tablist"[\s\S]*?id=\{tablistId\}[\s\S]*?data-testid=\{tablistId\}/)
   })
 
   it('per-tab button data-testid template is preserved', () => {

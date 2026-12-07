@@ -51,9 +51,9 @@ describe('what the simple AUCTION room changes (and keeps)', () => {
     expect(panel).toContain('simpleRoom && auctionRoom && !canNominate ? null : canNominate && onNominateRequest ? (')
     expect(panel).toContain('auctionRoom={Boolean(onNominate)}')
   })
-  it('the Chimmy tab skips the next-pick card in an auction', () => {
+  it('uses draft guidance instead of a next-pick card in dynasty auctions', () => {
     const node = pc.slice(pc.indexOf('const simpleChimmyTabNode = ('), pc.indexOf('const chimmyTabNode = ('))
-    expect(node).toContain("{session.draftType !== 'auction' ? intelPanelNode : null}")
+    expect(node).toContain("{session.draftType !== 'auction' ? intelPanelNode : focusedDynastyRoom ? helperPanelNode : null}")
   })
 })
 
@@ -75,7 +75,7 @@ describe('what the simple room changes', () => {
   it('phone tray: no Chat tab, and the chat bubble is mounted (the draft room never had one)', () => {
     expect(shell).toContain("(tab.id !== 'chat' || !hidePhoneChatTab)")
     expect(pc).toContain('hidePhoneChatTab={simpleRoom}')
-    expect(pc).toMatch(/\{simpleRoom && leagueId \? \(\n\s*<div className="md:hidden" data-testid="draft-room-chat-bubble">\n\s*<CommsDock/)
+    expect(pc).toMatch(/\{simpleRoom && leagueId \? \(\s*<div className="md:hidden" data-testid="draft-room-chat-bubble">\s*<CommsDock/)
   })
 
   it('Chimmy tab: the next-pick card, Ask Chimmy, the overlays switch, and everything else under "More from Chimmy"', () => {
@@ -83,6 +83,6 @@ describe('what the simple room changes', () => {
     expect(node).toContain('intelPanelNode')
     expect(node).toContain('data-testid="draft-chimmy-ask"')
     expect(node).toContain('data-testid="draft-chimmy-overlays-toggle"')
-    expect(node).toMatch(/More from Chimmy[\s\S]*\{draftIntelSuggestionsNode\}[\s\S]*\{helperPanelNode\}[\s\S]*<DraftTeamPanel/)
+    expect(node).toMatch(/More from Chimmy[\s\S]*\{draftIntelSuggestionsNode\}[\s\S]*\? helperPanelNode : null\}[\s\S]*<DraftTeamPanel/)
   })
 })

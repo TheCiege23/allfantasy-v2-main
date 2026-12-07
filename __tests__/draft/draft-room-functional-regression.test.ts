@@ -406,16 +406,16 @@ describe('DraftRoomPageClient — draftedNames and draftedPlayerIds from session
     expect(clientSrc).toMatch(/p\.playerId/)
   })
 
-  it('draftedNames memoized on session.picks (auto-updates after pick merge)', () => {
+  it('draftedNames updates after a pick or keeper lock changes', () => {
     const match = clientSrc.match(
-      /const draftedNames = useMemo\([\s\S]*?\[session\?\.picks\]\)/,
+      /const draftedNames = useMemo\([\s\S]*?\[session\?\.picks, keeperLocks\],?\s*\)/,
     )
     expect(match).not.toBeNull()
   })
 
-  it('draftedPlayerIds memoized on session.picks', () => {
+  it('draftedPlayerIds updates after a pick or keeper lock changes', () => {
     const match = clientSrc.match(
-      /const draftedPlayerIds = useMemo\([\s\S]*?\[session\?\.picks\]\)/,
+      /const draftedPlayerIds = useMemo\([\s\S]*?\[session\?\.picks, keeperLocks\],?\s*\)/,
     )
     expect(match).not.toBeNull()
   })
