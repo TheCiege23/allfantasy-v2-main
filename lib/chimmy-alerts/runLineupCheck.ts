@@ -240,7 +240,7 @@ export async function runLineupCheck(
         title: message.title,
         body: message.body,
         actionHref: message.actionHref,
-        actionLabel: 'Ask Chimmy',
+        actionLabel: 'Review lineup',
         leagueId: found.length === 1 ? found[0]!.leagueId : null,
         severity: 'medium',
         meta: {
@@ -251,6 +251,7 @@ export async function runLineupCheck(
           week: week.week,
           leagueIds: found.map((f) => f.leagueId),
           fixes: countFixes(found),
+          ...(message.imageUrl ? { imageUrl: message.imageUrl } : {}),
         },
         dedupePrefix,
         skipChannels: { sms: true, email: Boolean(channels?.disableEmail), push: Boolean(channels?.disablePush) },

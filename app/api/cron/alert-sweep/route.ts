@@ -111,6 +111,7 @@ import { requireCronAuth } from '@/app/api/cron/_auth'
 import { prisma } from '@/lib/prisma'
 import { getBaseUrl } from '@/lib/get-base-url'
 import { renderInjuryEmail } from '@/lib/notifications/injuryEmail'
+import { notificationImageFromMeta } from '@/lib/notifications/notificationImages'
 import { fetchSleeperStatuses } from '@/lib/autocoach/status-sources/SleeperStatusAdapter'
 import { detectInjuredStarterAlerts } from '@/lib/chimmy-alerts/ChimmyAlertDetectors'
 import { hydrateInjuredStarters } from '@/lib/chimmy-alerts/hydrateInjuredStarters'
@@ -929,6 +930,7 @@ async function handle(req: NextRequest) {
               return {
                 title: copies[i]!.title,
                 message: copies[i]!.body,
+                imageUrl: notificationImageFromMeta(g[0]!.metadata),
                 leagueId: g[0]!.leagueId ?? null,
                 // Each league's lineup screen, and — where no bench player can come in — its claim screen,
                 // named for the free agent when one was picked (injuryFanOut.ts, 2026-10-09).
@@ -941,7 +943,7 @@ async function handle(req: NextRequest) {
               }
             }
             const other = fanOutCopy(g, [])
-            return { title: other.title, message: other.body, leagueId: g[0]!.leagueId ?? null }
+            return { title: other.title, message: other.body, imageUrl: notificationImageFromMeta(g[0]!.metadata), leagueId: g[0]!.leagueId ?? null }
           }),
           baseUrl: getBaseUrl(),
         })

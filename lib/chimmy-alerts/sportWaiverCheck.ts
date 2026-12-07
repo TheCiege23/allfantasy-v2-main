@@ -1,9 +1,9 @@
 import type { WaiverPlayer, WaiverSportSection } from '@/lib/core-app/waiversBoard'
-import { renderDigestEmail } from '@/lib/notifications/designedEmail'
+import { renderNotificationEmail } from '@/lib/notifications/designedNotificationEmail'
+import { notificationImageUrl } from '@/lib/notifications/notificationImages'
 import { knownDailySportSeasons, resolveDailySportSeasonStart } from '@/lib/season-week/dailySportSeasonStarts'
-import { escapeHtml } from '@/lib/trade-intel/tradeGradeEmail'
 import { isPerGameBasis, waiverSportLabel, waiverSportPlan, type WaiverValueBasis } from '@/lib/waivers/waiverSportBasis'
-import { chimmyChatHref, pushSetupEmailLine, type ProactiveFrom } from './proactiveLinks'
+import { chimmyChatHref, type ProactiveFrom } from './proactiveLinks'
 import { waiverBoardHref, waiverCheckPrompt } from './waiverCheck'
 import {
   SPORT_WAIVER_ALERT_MAX_PICKS,
@@ -278,6 +278,7 @@ type SportWaiverCheckMessage = {
   title: string
   body: string
   actionHref: string
+  imageUrl: string | null
   email: { subject: string; html: string }
 }
 
@@ -302,31 +303,26 @@ export function renderSportWaiverCheck(
   if (body.length > BODY_MAX) body = `${body.slice(0, BODY_MAX - 1).trimEnd()}…`
 
   const base = opts.baseUrl ?? ''
-  const link = (href: string, label: string) =>
-    `<a href="${escapeHtml(`${base}${href}`)}" style="color:#ffffff;font-weight:700;text-decoration:underline">${escapeHtml(label)}</a>`
-
-  const blocks = picks
-    .map((p) => {
-      const faab = p.faabRemaining != null ? ` · $${p.faabRemaining} FAAB left` : ''
-      return `<div style="margin:0 0 16px 0">
-  <div style="font-size:15px;font-weight:800;color:#ffffff;margin:0 0 6px 0">${escapeHtml(p.leagueName.trim() || 'Your league')} · ${escapeHtml(waiverSportLabel(p.sport))}</div>
-  <div style="margin:0 0 4px 0;color:#d4d4d8">Add <strong style="color:#ffffff">${escapeHtml(who(p.add))}</strong> — ${fmt(p.add.projected)} pts/game</div>
-  <div style="margin:0 0 4px 0;color:#d4d4d8">Drop ${escapeHtml(who(p.drop))} — ${fmt(p.drop.projected)} pts/game</div>
-  <div style="margin:0 0 6px 0;color:#a1a1aa">+${fmt(p.netGain)} pts per game ${escapeHtml(sportBasisPhrase(p))}${escapeHtml(faab)}</div>
-  <div>${link(sportWaiverCheckHref(p, 'waiver_check_email'), 'Ask Chimmy about this move →')} &nbsp; ${link(waiverBoardHref(p.leagueId), 'See the whole wire')}</div>
-</div>`
-    })
-    .join('')
-
-  const html = renderDigestEmail({
-    eyebrow: `Chimmy · ${joinAnd(sports.map(waiverSportLabel))} waiver check`,
-    title: picks.length === 1 ? 'One pickup worth a claim' : `${picks.length} pickups worth a claim`,
-    sub:
-      "The player nobody rosters in each league who would add the most to your starting lineup, with the bench player to cut for him. Every figure is points per game from AllFantasy's season projection — a season rate, which doesn't know how many games each team has coming up. Rosters as of the last sync, and unrostered isn't always claimable: if he's gone, ask me for the next one.",
-    bodyHtml: blocks + pushSetupEmailLine(escapeHtml(base)),
-    cta: { href: `${base}${sportWaiverCheckHref(top, 'waiver_check_email')}`, label: 'Ask Chimmy' },
-    baseUrl: opts.baseUrl ?? null,
+  const sections = picks.map((p) => ({
+    title: p.leagueName.trim() || 'Your league',
+    caption: waiverSportLabel(p.sport),
+    items: [{
+      title: `Add ${who(p.add)} · ${fmt(p.add.projected)} pts/game`,
+      detail: `Drop ${p.drop.name} · +${fmt(p.netGain)} pts per game ${sportBasisPhrase(p)}${p.faabRemaining == null ? '' : ` · $${p.faabRemaining} FAAB left`}`,
+      imageUrls: [p.add.imageUrl],
+    }],
+    actions: [
+      { label: 'Review pickup', href: `${base}${sportWaiverCheckHref(p, 'waiver_check_email')}` },
+      { label: 'View waivers', href: `${base}${waiverBoardHref(p.leagueId)}` },
+    ],
+  }))
+  const html = renderNotificationEmail({
+    category: 'Waivers',
+    title: picks.length === 1 ? 'One pickup to review' : `${picks.length} pickups to review`,
+    summary: 'Gains are per game. Confirm each player is available before placing a claim.',
+    sections,
+    baseUrl: opts.baseUrl,
   })
 
-  return { title, body, actionHref: sportWaiverCheckHref(top), email: { subject: title, html } }
+  return { title, body, actionHref: sportWaiverCheckHref(top), imageUrl: notificationImageUrl(top.add.imageUrl), email: { subject: title, html } }
 }

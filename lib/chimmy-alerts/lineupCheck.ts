@@ -1,10 +1,10 @@
 import type { LineupOptimization, OptimizerPlayer } from '@/lib/chimmy/lineupOptimizerGrounding'
 import { isRuledOut } from '@/lib/core-app/injuryStatus'
-import { renderDigestEmail } from '@/lib/notifications/designedEmail'
+import { renderNotificationEmail, type NotificationEmailItem } from '@/lib/notifications/designedNotificationEmail'
+import { nflNotificationImage } from '@/lib/notifications/notificationImages'
 import { getTeamInfo, normalizeTeamAbbrev } from '@/lib/team-abbrev'
-import { escapeHtml } from '@/lib/trade-intel/tradeGradeEmail'
 import { preferenceMuteReason, type ChimmyAlertPreferenceMuteReason } from './ChimmyAlertSuppressionEngine'
-import { chimmyChatHref, pushSetupEmailLine, type ProactiveFrom } from './proactiveLinks'
+import { chimmyChatHref, type ProactiveFrom } from './proactiveLinks'
 import type { ChimmyAlertUserPreferences } from './types'
 
 /**
@@ -296,7 +296,30 @@ type LineupCheckMessage = {
   /** Plain text for the bell and the phone. Capped; the email carries everything. */
   body: string
   actionHref: string
+  imageUrl: string | null
   email: { subject: string; html: string }
+}
+
+function lineupEmailItem(issue: LineupIssue, week: number): NotificationEmailItem {
+  if (issue.kind === 'reshuffle') {
+    const detail = [
+      issue.bench.length ? `Bench ${names(issue.bench)}` : null,
+      issue.gain != null ? `+${fmt(issue.gain)} projected pts` : null,
+    ].filter(Boolean).join(' · ')
+    return {
+      title: `Start ${names(issue.start)}`,
+      detail,
+      imageUrls: issue.start.map((player) => nflNotificationImage(player.playerId)),
+    }
+  }
+  if (issue.kind === 'empty_slots') return { title: describeIssue(issue, week) }
+  return {
+    title: who(issue.player),
+    detail: issue.kind === 'ruled_out'
+      ? `Starting · Listed ${issue.player.injury}`
+      : issue.player.team ? `Starting · No Week ${week} projection` : 'Starting · Current team unverified',
+    imageUrls: [nflNotificationImage(issue.player.playerId)],
+  }
 }
 
 const BODY_MAX = 300
@@ -323,31 +346,19 @@ export function renderLineupCheck(
   const actionHref = lineupCheckHref(withIssues[0]!.leagueId)
   const base = opts.baseUrl ?? ''
 
-  const blocks = withIssues
-    .map((l) => {
-      const lines = ordered(l.issues)
-        .map((i) => `<div style="margin:0 0 6px 0;color:#d4d4d8">• ${escapeHtml(describeIssue(i, l.week))}</div>`)
-        .join('')
-      const ask = `<a href="${escapeHtml(`${base}${lineupCheckHref(l.leagueId, 'lineup_check_email')}`)}" style="color:#ffffff;font-weight:700;text-decoration:underline">Ask Chimmy to set this lineup →</a>`
-      return `<div style="margin:0 0 16px 0">
-  <div style="font-size:15px;font-weight:800;color:#ffffff;margin:0 0 6px 0">${escapeHtml(l.leagueName.trim() || 'Your league')}</div>
-  ${lines}
-  <div style="margin-top:4px">${ask}</div>
-</div>`
-    })
-    .join('')
-
-  const html = renderDigestEmail({
-    eyebrow: `Chimmy · Week ${week} lineup check`,
-    title:
-      fixes === 1
-        ? 'I found one thing to fix before kickoff'
-        : `I found ${fixes} things to fix before kickoff`,
-    sub: "Your lineups against this week's projections, scored under each league's own rules. Players whose games have started are left alone.",
-    bodyHtml: blocks + pushSetupEmailLine(escapeHtml(base)),
-    cta: { href: `${base}${lineupCheckHref(withIssues[0]!.leagueId, 'lineup_check_email')}`, label: 'Open Chimmy' },
-    baseUrl: opts.baseUrl ?? null,
+  const sections = withIssues.map((l) => ({
+    title: l.leagueName.trim() || 'Your league',
+    items: ordered(l.issues).map((issue) => lineupEmailItem(issue, l.week)),
+    actions: [{ label: 'Review lineup', href: `${base}${lineupCheckHref(l.leagueId, 'lineup_check_email')}` }],
+  }))
+  const imageUrl = sections.flatMap((section) => section.items.flatMap((item) => item.imageUrls ?? [])).find(Boolean) ?? null
+  const html = renderNotificationEmail({
+    category: `Week ${week} · Lineup check`,
+    title: `${plural(fixes, 'lineup change', 'lineup changes')} to review`,
+    summary: 'Check your starters before kickoff. Projections use your league’s scoring.',
+    sections,
+    baseUrl: opts.baseUrl,
   })
 
-  return { title, body, actionHref, email: { subject: title, html } }
+  return { title, body, actionHref, imageUrl, email: { subject: title, html } }
 }

@@ -1,10 +1,11 @@
 'use client'
 
 import Link from 'next/link'
-import { ArrowLeftRight, Bell, ClipboardList, Clock, Megaphone, MessageSquare, Newspaper, Users } from 'lucide-react'
+import { ArrowLeftRight, Bell, ChevronRight, ClipboardList, Clock, Megaphone, MessageSquare, Newspaper, SlidersHorizontal, Users } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import { useClientSyncAccount } from '@/components/providers/ClientSyncAccountProvider'
 import { groupNotificationRows } from '@/lib/core-app/notificationGroups'
+import { notificationImageFromMeta } from '@/lib/notifications/notificationImages'
 import type {
   NotificationFilter,
   NotificationRow,
@@ -171,6 +172,7 @@ function Row({
   /* A Survivor notice wears its island icon (by kind) and the torch accent. Display only. */
   const svIcon = survivorNotificationIcon(row.survivorType)
   const Icon = rowIcons[row.kind] ?? Bell
+  const photo = svIcon ? null : notificationImageFromMeta(row.meta)
   const lines = detailLines(row.detail)
   const source = row.kind === 'news' ? storySource(row.meta) : null
   const actionLabel = row.action ? (source && row.action.external ? m.readOn(source) : copy(row.action.label)) : ''
@@ -181,7 +183,15 @@ function Row({
         <span className="af-nt-sv-icon" aria-hidden="true" data-testid="survivor-notification-icon">
           <SurvivorNotificationGlyph icon={svIcon} />
         </span>
-      ) : <Icon className="af-nt-row-icon" aria-hidden />}
+      ) : (
+        <span className="af-nt-visual" aria-hidden="true">
+          <Icon className="af-nt-row-icon" />
+          {photo ? (
+            <img key={photo} src={photo} alt="" width={40} height={40} loading="lazy"
+              onError={(event) => { event.currentTarget.hidden = true }} />
+          ) : null}
+        </span>
+      )}
       <span className="af-nt-body">
         <span className="af-nt-toprow">
           {/* An ordinary news row's stored title is English ("NHL news"); say it from the catalog. */}
@@ -202,7 +212,10 @@ function Row({
         ) : (
           <span className="af-nt-detail" title={copy(row.detail)}>{copy(row.detail)}</span>
         )}
-        {!urgent ? <span className="af-nt-time af-num">{timeAgo(row.createdAt, language)}{row.relatedIds && row.relatedIds.length > 1 ? m.matchingNotices(row.relatedIds.length) : ''}</span> : null}
+        <span className="af-nt-row-meta">
+          {row.action ? <span className="af-nt-row-action">{actionLabel}<ChevronRight aria-hidden="true" /></span> : null}
+          {!urgent ? <span className="af-nt-time af-num">{timeAgo(row.createdAt, language)}{row.relatedIds && row.relatedIds.length > 1 ? m.matchingNotices(row.relatedIds.length) : ''}</span> : null}
+        </span>
       </span>
 
     </>
@@ -383,7 +396,7 @@ function ScopedNotificationsCenter({ data }: NotificationsCenterProps) {
     <div className="af-nt">
       <header className="af-nt-head">
         <div>
-          <h1 className="af-display af-nt-title">{copy('Notifications')}</h1>
+          <h1 className="af-display af-nt-heading">{copy('Notifications')}</h1>
           <p className="af-nt-sub" data-testid="notifications-count">
             {unread > 0
               ? m.unread(unread.toLocaleString(language), !!data.leagueId)
@@ -422,6 +435,9 @@ function ScopedNotificationsCenter({ data }: NotificationsCenterProps) {
       <div className="af-nt-filters" role="group" aria-label={copy('Filter notifications')}>
         <button type="button" className="af-nt-filter" aria-pressed={!unreadOnly} onClick={() => setUnreadOnly(false)}>{copy('All')}</button>
         <button type="button" className="af-nt-filter" aria-pressed={unreadOnly} onClick={() => setUnreadOnly(true)}>{m.unreadFilter}</button>
+        <details className="af-nt-filter-menu">
+          <summary className="af-nt-filter"><SlidersHorizontal size={15} aria-hidden="true" />{m.filters}{filter !== 'all' || league ? <span className="af-nt-filter-active" role="img" aria-label={m.filtersApplied} /> : null}</summary>
+          <div className="af-nt-filter-options">
         {!data.leagueId && leagues.length > 0 ? (
           <select className="af-nt-filter" aria-label={copy('League')} value={league} onChange={(event) => setLeague(event.target.value)}>
             <option value="">{copy('All leagues')}</option>
@@ -431,6 +447,8 @@ function ScopedNotificationsCenter({ data }: NotificationsCenterProps) {
         <select className="af-nt-filter" aria-label={copy('Category')} value={filter} onChange={(event) => setFilter(event.target.value as NotificationFilter)}>
           {visibleFilters(data.mentionsAvailable || data.rest.some((row) => row.kind === 'mentions')).map(({id}) => <option key={id} value={id}>{id === 'all' ? copy('All categories') : filterLabel(id)}</option>)}
         </select>
+          </div>
+        </details>
       </div>
 
       {actToday.length > 0 ? (

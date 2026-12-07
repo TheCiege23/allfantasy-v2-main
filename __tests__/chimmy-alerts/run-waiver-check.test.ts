@@ -151,7 +151,7 @@ describe('runWaiverCheck', () => {
       category: 'lineup_reminders',
       type: 'chimmy_waiver_check',
       title: "Chimmy's waiver pick for League L1: Jaylen Warren (+4.5 pts)",
-      actionLabel: 'Ask Chimmy',
+      actionLabel: 'Review pickup',
       leagueId: 'L1',
       dedupePrefix: 'chimmy-waiver-check:2026-w4',
       skipChannels: { sms: true, email: false, push: false },

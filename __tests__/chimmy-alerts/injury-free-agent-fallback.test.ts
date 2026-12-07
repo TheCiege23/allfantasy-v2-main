@@ -121,8 +121,8 @@ describe('renderInjuryEmail — labelled links', () => {
       ],
       baseUrl: 'https://allfantasy.ai',
     })!
-    expect(mail.html).toContain('Fix your lineup in Washington →')
-    expect(mail.html).toContain('Add Chris Rodriguez in Jacksonville →')
+    expect(mail.html).toMatch(/href="https:\/\/sleeper\.com\/leagues\/1\/team"[^>]*>Fix your lineup in Washington<\/a>/)
+    expect(mail.html).toMatch(/href="https:\/\/sleeper\.com\/leagues\/2\/players"[^>]*>Add Chris Rodriguez in Jacksonville<\/a>/)
   })
 })
 

@@ -156,7 +156,7 @@ describe('runLineupCheck', () => {
       type: 'chimmy_lineup_check',
       title: "Chimmy's lineup check: 1 fix for League L1",
       body: 'League L1: Start Tank Dell over Rashid Shaheed (+6.0 projected pts).',
-      actionLabel: 'Ask Chimmy',
+      actionLabel: 'Review lineup',
       leagueId: 'L1',
       dedupePrefix: 'chimmy-lineup-check:2026-w3',
       skipChannels: { sms: true, email: false, push: false },

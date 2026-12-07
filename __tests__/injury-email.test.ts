@@ -11,6 +11,21 @@ import { renderInjuryEmail } from '@/lib/notifications/injuryEmail'
 const BASE = 'https://allfantasy.ai'
 
 describe('renderInjuryEmail', () => {
+  it('renders a provider photo and the league action in the light email', () => {
+    const out = renderInjuryEmail({
+      alerts: [{
+        title: 'Ashton Jeanty is Out', message: 'Ruled out for this game.',
+        imageUrl: 'https://sleepercdn.com/content/nfl/players/12469.jpg',
+        fixLinks: [{ leagueName: 'Dynasty League', href: '/core/my-team' }],
+      }],
+      baseUrl: BASE,
+    })
+    expect(out?.html).toContain('bgcolor="#f2f6f3"')
+    expect(out?.html).toContain('src="https://sleepercdn.com/content/nfl/players/12469.jpg"')
+    expect(out?.html).toContain('href="https://allfantasy.ai/core/my-team"')
+    expect(out?.html).toContain('Fix your lineup in Dynasty League')
+  })
+
   it('lists every flagged starter, not just the most urgent one', () => {
     // The push picks a single alert because a phone banner has room for one
     // sentence. An email does not, and the two a manager does not see are
