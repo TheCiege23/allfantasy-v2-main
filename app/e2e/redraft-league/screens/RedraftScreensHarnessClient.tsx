@@ -55,9 +55,9 @@ const TABS = [
  * provider. Installed during the first render — before any child effect — and only on this harness page.
  * Anything not listed answers 404, which every optional card already treats as "nothing to show".
  */
-function installFixtureFetch(sport: HarnessSport, stage: HarnessStage) {
+function installFixtureFetch(sport: HarnessSport, stage: HarnessStage, leagueType: string) {
   const w = window as unknown as { __rdHarnessFetch?: boolean; __rdHarnessKey?: string; fetch: typeof fetch }
-  w.__rdHarnessKey = `${sport}:${stage}`
+  w.__rdHarnessKey = `${sport}:${stage}:${leagueType}`
   // The workspace restores each league's last-open section from localStorage (NativeLeagueWorkspace), which
   // would replace the tab a capture asked for with whatever the previous frame left there. Forget it.
   try {
@@ -68,20 +68,52 @@ function installFixtureFetch(sport: HarnessSport, stage: HarnessStage) {
   if (w.__rdHarnessFetch) return
   w.__rdHarnessFetch = true
   const real = w.fetch.bind(window)
+  const isFixtureApi = (url: URL) => url.origin === window.location.origin && url.pathname.startsWith('/api/')
+  const NativeEventSource = window.EventSource
+  if (NativeEventSource) {
+    class FixtureEventSource extends EventTarget {
+      static CONNECTING = NativeEventSource.CONNECTING
+      static OPEN = NativeEventSource.OPEN
+      static CLOSED = NativeEventSource.CLOSED
+      readonly readyState = NativeEventSource.CLOSED
+      readonly url: string = ''
+      readonly withCredentials = false
+      onerror = null
+      onmessage = null
+      onopen = null
+
+      constructor(input: string | URL, options?: EventSourceInit) {
+        super()
+        const url = new URL(input, window.location.href)
+        if (!isFixtureApi(url)) return new NativeEventSource(input, options) as unknown as FixtureEventSource
+        this.url = url.href
+      }
+
+      close() {}
+    }
+    window.EventSource = FixtureEventSource as unknown as typeof NativeEventSource
+  }
+  const sendBeacon = window.navigator.sendBeacon?.bind(window.navigator)
+  if (sendBeacon) {
+    window.navigator.sendBeacon = (input, data) =>
+      isFixtureApi(new URL(input, window.location.href)) || sendBeacon(input, data)
+  }
   w.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
-    if (!url.startsWith('/api/')) return real(input, init)
-    const [s, st] = String(w.__rdHarnessKey).split(':') as [HarnessSport, HarnessStage]
+    const target = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, window.location.href)
+    if (!isFixtureApi(target)) return real(input, init)
+    const url = target.pathname + target.search
+    const [s, st, type] = String(w.__rdHarnessKey).split(':') as [HarnessSport, HarnessStage, string]
+    const media = type === 'dynasty'
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
     const method = String(init?.method ?? 'GET').toUpperCase()
     if (method !== 'GET' && !url.includes('rolling-insights/batch') && !url.includes('/trades/grade-preview')) return json({ error: 'Harness: writes are disabled.' }, 409)
     const path = url.split('?')[0]
     // The trade builder's grade preview is a read that happens to POST.
     if (path.endsWith('/trades/grade-preview')) return json({ grade: { graded: true, letter: 'B+', partnerLetter: 'B', label: 'Fair for both', giveValue: 1200, getValue: 1300 } })
-    if (path.endsWith('/trades/rosters')) return json(tradeRostersResponse(s))
-    if (path === '/api/league/roster') return json(rosterResponse(s, st))
+    if (path.endsWith('/trades/rosters')) return json(tradeRostersResponse(s, media))
+    if (path === '/api/league/roster') return json(rosterResponse(s, st, media))
     if (path.endsWith('/guillotine/summary')) return json(guillotineSummaryResponse())
-    if (path.endsWith('/matchup-center')) return json(matchupResponse(s))
+    if (path.endsWith('/matchup-center')) return json(matchupResponse(s, media))
     if (path.endsWith('/future-picks')) return json(futurePicksResponse())
     if (path.endsWith('/scoring/matchups')) return json(scoreboardResponse(s))
     if (path.endsWith('/scoring/standings')) return json(standingsResponse(s))
@@ -112,10 +144,10 @@ function installFixtureFetch(sport: HarnessSport, stage: HarnessStage) {
     if (path.endsWith('/claims') && url.includes('type=history')) return json(waiverHistoryResponse(s))
     if (path.endsWith('/claims')) return json(waiverClaimsResponse(s))
     if (path.endsWith('/settings') && path.includes('/waiver-wire/')) return json(waiverSettingsResponse(s))
-    if (path.endsWith('/players') && path.includes('/waiver-wire/')) return json(waiverPlayersResponse(s))
+    if (path.endsWith('/players') && path.includes('/waiver-wire/')) return json(waiverPlayersResponse(s, media))
     if (path.endsWith('/state') && path.includes('/waiver-wire/')) return json(waiverStateResponse())
     if (path.endsWith('/watchlist')) return json({ playerIds: [`${s.toLowerCase()}-fa-1`] })
-    if (path === '/api/league/trades-panel') return json(tradesResponse(s))
+    if (path === '/api/league/trades-panel') return json(tradesResponse(s, media))
     if (path === '/api/redraft/season') return json({ season: { id: 'harness-season' } })
     if (path === '/api/redraft/players') return json({ players: waiverPlayersResponse(s).players })
     if (path === '/api/sleeper/players') {
@@ -146,22 +178,22 @@ export default function RedraftScreensHarnessClient(props: Props) {
   const { sport, stage } = view
   const { leagueType, leagueVariant } = props
   useState(() => {
-    if (typeof window !== 'undefined') installFixtureFetch(sport, stage)
+    if (typeof window !== 'undefined') installFixtureFetch(sport, stage, leagueType)
     return true
   })
-  if (typeof window !== 'undefined') installFixtureFetch(sport, stage)
+  if (typeof window !== 'undefined') installFixtureFetch(sport, stage, leagueType)
   const [activeTab, setActiveTab] = useState<string>(props.tab)
   useEffect(() => {
     const w = window as unknown as { __rdHarnessGo?: (next: { tab: HarnessTab; sport: HarnessSport; stage?: HarnessStage }) => void }
     w.__rdHarnessGo = next => {
-      installFixtureFetch(next.sport, next.stage ?? 'season')
+      installFixtureFetch(next.sport, next.stage ?? 'season', leagueType)
       setView({ tab: next.tab, sport: next.sport, stage: next.stage ?? 'season' })
       setActiveTab(next.tab)
     }
     return () => {
       delete w.__rdHarnessGo
     }
-  }, [])
+  }, [leagueType])
   const cfg = SPORTS[sport]
   const league: UserLeague = {
     id: `e2e-redraft-${sport.toLowerCase()}`,
@@ -198,6 +230,7 @@ export default function RedraftScreensHarnessClient(props: Props) {
       leagues={[league]}
       tabs={TABS}
       activeTab={activeTab}
+      selectInitialTab={false}
       isCommissioner
       onSelectTab={setActiveTab}
       onOpenSettings={() => setActiveTab('settings')}

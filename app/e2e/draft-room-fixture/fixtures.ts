@@ -6,6 +6,8 @@
 import { isRoundReversed } from '@/lib/draft-order/pickOrder'
 import type { DraftPickSnapshot, DraftSessionSnapshot, SlotOrderEntry } from '@/lib/live-draft-engine/types'
 import { resolveFormatRosterDefaults } from '@/lib/league/roster-defaults'
+import type { PlayerDisplayModel } from '@/lib/draft-sports-models/types'
+import { fixtureSeasonStats, fixtureTeamCrest } from '../playerPresentationFixtures'
 
 /** Every sport the sample room can run in (`?sport=`). */
 export type FixtureSport = 'NFL' | 'MLB' | 'NBA' | 'NHL' | 'NCAAF' | 'NCAAB' | 'SOCCER'
@@ -103,13 +105,13 @@ function samplePlayers(sport: keyof typeof SPORT_SAMPLE): Array<[string, string,
 }
 
 /** The sport's default roster for a new redraft league — what the room's roster panel and round count follow. */
-export function fixtureRosterConfig(sport: FixtureSport) {
-  const d = resolveFormatRosterDefaults({ sport, formatId: 'redraft' })
+export function fixtureRosterConfig(sport: FixtureSport, dynasty = false) {
+  const d = resolveFormatRosterDefaults({ sport, formatId: dynasty ? 'dynasty' : 'redraft' })
   const starters = Object.entries(d.starterSlots).filter(([, n]) => n > 0)
   return {
     starterSlots: Object.fromEntries(starters),
     benchSlots: d.benchSlots,
-    taxiSlots: 0,
+    taxiSlots: dynasty ? d.taxiSlots : 0,
     devySlots: 0,
     orderedSlotLabels: [...starters.flatMap(([k, n]) => Array.from({ length: n }, () => k)), ...Array.from({ length: d.benchSlots }, () => 'BN')],
   }
@@ -144,13 +146,30 @@ function slotFor(overall: number, linear = false, reversalRound: number | null =
   return { round, slot, pickLabel: `${round}.${String(inRound).padStart(2, '0')}` }
 }
 
-export function fixturePoolEntries(sport: FixtureSport = 'NFL') {
-  return playersFor(sport).slice(MADE).map(([name, position, team], i) => ({
-    playerId: `fx-p-${MADE + i + 1}`,
+function sampleDisplay(sport: FixtureSport, playerId: string, name: string, position: string, team: string, index: number, headshotUrl: string | null): PlayerDisplayModel {
+  const teamLogoUrl = fixtureTeamCrest(sport, team)
+  const points = 8 + (index % 12) / 2
+  return {
+    playerId, displayName: name, sport,
+    assets: { headshotUrl, teamLogoUrl },
+    team: { teamId: team, abbreviation: team, displayName: team, sport, logoUrl: teamLogoUrl },
+    stats: { ...fixtureSeasonStats(sport), seasonLabel: '2026 sample', fantasyPointsPerGame: points, projectedPointsPerGame: points + 1.5, primaryStatLabel: 'FPTS/G', primaryStatValue: points },
+    metadata: { position, teamAbbreviation: team, byeWeek: null, injuryStatus: null, sport },
+  }
+}
+
+export function fixturePoolEntries(sport: FixtureSport = 'NFL', opts: FixtureOptions = {}) {
+  const skipped = opts.dynastyPhase ? 0 : MADE
+  return playersFor(sport).slice(skipped).map(([name, position, team], i) => ({
+    playerId: `fx-p-${skipped + i + 1}`,
     name,
     position,
     team,
-    adp: MADE + i + 1 + 0.4,
+    adp: skipped + i + 1 + 0.4,
+    ...(opts.dynastyPhase ? {
+      isRookie: opts.dynastyPhase === 'rookie' || i % 3 === 0,
+      display: sampleDisplay(sport, `fx-p-${skipped + i + 1}`, name, position, team, i, opts.headshotUrl ?? null),
+    } : {}),
   }))
 }
 
@@ -160,7 +179,7 @@ export function fixturePoolEntries(sport: FixtureSport = 'NFL') {
  */
 /** `auction`: the same league as a redraft AUCTION, mid-bid on a nominated player (open `?draft=auction`). */
 /** `mode`: how the draft runs — live (default), offline (the commissioner enters picks) or auto. Open `?mode=offline`. */
-export type FixtureOptions = { longClock?: boolean; auction?: boolean; linear?: boolean; reversalRound?: number | null; sport?: FixtureSport; mode?: 'live' | 'offline' | 'auto' }
+export type FixtureOptions = { longClock?: boolean; auction?: boolean; linear?: boolean; reversalRound?: number | null; sport?: FixtureSport; mode?: 'live' | 'offline' | 'auto'; dynastyPhase?: 'startup' | 'rookie'; headshotUrl?: string }
 
 export function buildFixtureSnapshot(nowMs: number, opts: FixtureOptions = {}): DraftSessionSnapshot {
   const timerSeconds = opts.longClock ? 4 * 3600 : 90
@@ -185,6 +204,7 @@ export function buildFixtureSnapshot(nowMs: number, opts: FixtureOptions = {}): 
       // Bye weeks are a football idea.
       byeWeek: opts.sport == null || opts.sport === 'NFL' || opts.sport === 'NCAAF' ? 5 + (i % 9) : null,
       playerId: `fx-p-${overall}`,
+      ...(opts.dynastyPhase && opts.headshotUrl ? { playerImageUrl: opts.headshotUrl } : {}),
       tradedPickMeta: null,
       source: owner.rosterId === VIEWER_ROSTER ? 'user' : 'auto',
       pickLabel: s.pickLabel,
@@ -199,7 +219,8 @@ export function buildFixtureSnapshot(nowMs: number, opts: FixtureOptions = {}): 
     leagueId: FIXTURE_LEAGUE_ID,
     status: 'in_progress',
     draftType: opts.linear ? 'linear' : 'snake',
-    rounds: fixtureRounds(opts.sport ?? 'NFL'),
+    ...(opts.dynastyPhase ? { draftModeLabel: opts.dynastyPhase } : {}),
+    rounds: opts.dynastyPhase ? fixtureRosterConfig(opts.sport ?? 'NFL', true).orderedSlotLabels.length : fixtureRounds(opts.sport ?? 'NFL'),
     teamCount: TEAMS,
     thirdRoundReversal: opts.reversalRound != null,
     reversalRound: opts.reversalRound ?? null,
@@ -262,7 +283,7 @@ function auctionFields(picks: DraftPickSnapshot[], nowMs: number, PLAYERS: Array
 export function fixtureApiResponses(nowMs: number, opts: FixtureOptions = {}) {
   const snapshot = buildFixtureSnapshot(nowMs, opts)
   const sport = opts.sport ?? 'NFL'
-  const pool = fixturePoolEntries(sport)
+  const pool = fixturePoolEntries(sport, opts)
   return {
     snapshot,
     league: {
@@ -279,7 +300,7 @@ export function fixtureApiResponses(nowMs: number, opts: FixtureOptions = {}) {
       'draft/pool': { entries: pool, sport, count: pool.length },
       'draft/queue': {
         leagueId: FIXTURE_LEAGUE_ID,
-        queue: pool.slice(0, 3).map((p) => ({ playerName: p.name, position: p.position, team: p.team, playerId: p.playerId })),
+        queue: pool.slice(opts.dynastyPhase ? MADE : 0, opts.dynastyPhase ? MADE + 3 : 3).map((p) => ({ playerName: p.name, position: p.position, team: p.team, playerId: p.playerId })),
       },
       'draft/chat': {
         messages: [{ id: 'fx-m1', from: 'Mesa', text: 'Good luck everyone.', at: snapshot.updatedAt }],
@@ -307,8 +328,8 @@ export function fixtureApiResponses(nowMs: number, opts: FixtureOptions = {}) {
         idpRosterSummary: null,
         orphanStatus: { orphanRosterIds: [], recentActions: [] },
       },
-      'roster-config': sport !== 'NFL' && sport !== 'MLB'
-        ? fixtureRosterConfig(sport)
+      'roster-config': opts.dynastyPhase || (sport !== 'NFL' && sport !== 'MLB')
+        ? fixtureRosterConfig(sport, Boolean(opts.dynastyPhase))
         : sport === 'MLB'
         ? {
             starterSlots: { C: 1, '1B': 1, '2B': 1, '3B': 1, SS: 1, OF: 3, UTIL: 1, SP: 2, RP: 2 },

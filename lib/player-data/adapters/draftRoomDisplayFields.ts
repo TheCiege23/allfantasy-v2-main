@@ -10,6 +10,7 @@ import type { NflRedraftPlayerIntelligence } from '@/lib/player-data/nflRedraftP
 import type { NflRedraftGameContext } from '@/lib/player-data/nflRedraftGameContext'
 import type { NflRedraftLiveScoringContext } from '@/lib/player-data/nflRedraftLiveScoringContext'
 import { resolveDraftRoomPlayerLabel } from '@/lib/draft-room/draftRoomPlayerLabel'
+import { liveLogoOrNull } from '@/lib/sport-teams/knownDeadLogoGuess'
 
 export type DraftRoomDisplayPlayerLike = {
   name?: string | null
@@ -95,6 +96,7 @@ export function getDraftRoomDisplayExperienceBadge(player: DraftRoomDisplayPlaye
 
 type BoardPickDisplayMerge = {
   playerImageUrl?: string | null
+  teamLogoUrl?: string | null
   injuryStatus?: string | null
   experienceBadge?: string | null
 }
@@ -108,12 +110,16 @@ export function mergePoolPlayerIntoBoardPickDisplay<T extends BoardPickDisplayMe
 ): T {
   if (!pool) return pick
   const head = getDraftRoomDisplayHeadshot(pool)
+  const logo = liveLogoOrNull(pool.unifiedProductView?.display?.assets.teamLogoUrl)
+    ?? liveLogoOrNull(pool.display?.assets?.teamLogoUrl)
+    ?? liveLogoOrNull(pool.display?.assets?.teamLogoFallbackUrl)
   const inj = getDraftRoomDisplayInjury(pool)
   const badge = getDraftRoomDisplayExperienceBadge(pool)
   const prev = pick as BoardPickDisplayMerge
   return {
     ...pick,
     playerImageUrl: trimHttpUrl(head ?? undefined) ?? prev.playerImageUrl ?? null,
+    ...(logo ? { teamLogoUrl: logo } : {}),
     injuryStatus: inj ?? prev.injuryStatus ?? null,
     experienceBadge: badge ?? prev.experienceBadge ?? null,
   }

@@ -8,6 +8,7 @@
  */
 import { buildLeaguePickBoard, type BoardPickInput } from '@/lib/dynasty-core/leaguePickBoard'
 import { teamLogoUrl } from '@/lib/core-app/teamLogo'
+import { fixtureSeasonStats, fixtureSeasonSummary, fixtureTeamCrest, SAMPLE_PLAYER_PORTRAIT } from '../../playerPresentationFixtures'
 
 export type HarnessSport = 'NFL' | 'NBA' | 'NHL' | 'MLB' | 'NCAAF' | 'NCAAB' | 'SOCCER'
 export type HarnessStage = 'season' | 'playoffs' | 'predraft'
@@ -100,7 +101,11 @@ export function teamPlayers(sport: HarnessSport, seed: number): { starters: Play
   return { starters: cfg.slots.map((p, i) => make(p, i, false)), bench: cfg.bench.map((p, i) => make(p, i, true)) }
 }
 
-function unified(sport: HarnessSport, p: Player, bench: boolean) {
+function playerMedia(sport: HarnessSport, team: string, enabled: boolean) {
+  return enabled ? { headshotUrl: SAMPLE_PLAYER_PORTRAIT, teamLogoUrl: fixtureTeamCrest(sport, team) } : {}
+}
+
+function unified(sport: HarnessSport, p: Player, bench: boolean, media: boolean) {
   return {
     id: p.id,
     name: p.name,
@@ -127,6 +132,8 @@ function unified(sport: HarnessSport, p: Player, bench: boolean) {
           opponentRank: p.off || !p.opponent ? null : { rank: 1 + ((p.name.length * 7 + p.position.length * 5) % 32), of: 32, position: p.position, allowedPerGame: 17.4, games: 10 },
         }
       : {}),
+    ...playerMedia(sport, p.team, media),
+    ...(media ? { normalizedStats: { cacheStats: fixtureSeasonStats(sport) } } : {}),
   }
 }
 
@@ -136,7 +143,7 @@ function slotTemplate(sport: HarnessSport) {
 }
 
 /** `/api/league/roster` — the viewer's roster. */
-export function rosterResponse(sport: HarnessSport, stage: HarnessStage = 'season') {
+export function rosterResponse(sport: HarnessSport, stage: HarnessStage = 'season', media = false) {
   const cfg = SPORTS[sport]
   // Before the draft the roster is empty: the Team tab shows the slots to fill.
   const t = stage === 'predraft' ? { starters: [] as Player[], bench: [] as Player[] } : teamPlayers(sport, 0)
@@ -173,7 +180,7 @@ export function rosterResponse(sport: HarnessSport, stage: HarnessStage = 'seaso
     leagueWeek: cfg.week,
     canEditLineup: true,
     roster: { lineup_sections: { starters: t.starters.map((p, slotIndex) => ({ id: p.id, slotIndex })), bench: t.bench.map(p => ({ id: p.id })), ir: [], taxi: [], devy: [] } },
-    unifiedRoster: [...t.starters.map(p => unified(sport, p, false)), ...t.bench.map(p => unified(sport, p, true))],
+    unifiedRoster: [...t.starters.map(p => unified(sport, p, false, media)), ...t.bench.map(p => unified(sport, p, true, media))],
     starterSlots: slotTemplate(sport),
     slotLimits: { bench: cfg.bench.length + 1, ir: stage === 'predraft' ? 2 : 1, taxi: 0 },
     lineupLock: { lockedPlayerIds: t.starters.filter(p => p.status !== 'upcoming').map(p => p.id), perPlayerReasons: {} },
@@ -195,7 +202,7 @@ export function rosterResponse(sport: HarnessSport, stage: HarnessStage = 'seaso
 
 const sumPts = (ps: Player[]) => Math.round(ps.reduce((s, p) => s + p.points, 0) * 10) / 10
 const sumProj = (ps: Player[]) => Math.round(ps.reduce((s, p) => s + p.projected, 0) * 10) / 10
-function slot(p: Player) {
+function slot(sport: HarnessSport, p: Player, media: boolean) {
   return { playerId: p.id, name: p.name, position: p.position, team: p.team, opponent: p.opponent, headshotUrl: null, currentPoints: p.points, projectedPoints: p.projected, hasRealProjection: true, injuryStatus: p.injury, newsBlurb: null, weatherSummary: null, gameStatus: p.status, gameLabel: p.label, aiInsight: null,
     // NFL: what server/services/nativeMatchupCenter.ts stamps from lib/redraft/nflRosterOutlook.ts.
     ...(p.id.startsWith('nfl-') && !p.off
@@ -207,20 +214,20 @@ function slot(p: Player) {
             weather: p.name.length % 3 ? { indoors: false, symbol: '☀', conditionLabel: 'Clear', temperatureF: 54, windSpeedMph: 6, precipChancePct: 5 } : null,
           },
         }
-      : {}) }
+      : {}), ...playerMedia(sport, p.team, media) }
 }
 
 /** `/api/leagues/[id]/matchup-center`. Slot `position` is the SLOT label (what the screen pills). */
-export function matchupResponse(sport: HarnessSport) {
+export function matchupResponse(sport: HarnessSport, media = false) {
   const cfg = SPORTS[sport]
   const l = teamPlayers(sport, 0).starters
   const r = teamPlayers(sport, 1).starters
   // The bench beside the starters: shown with its points, never counted (owner 2026-11-30).
   const benchOf = (seed: number) => {
-    const players = teamPlayers(sport, seed).bench.map((p) => ({ playerId: p.id, name: p.name, position: p.position, team: p.team, points: p.status === 'upcoming' ? null : p.points }))
+    const players = teamPlayers(sport, seed).bench.map((p) => ({ playerId: p.id, name: p.name, position: p.position, team: p.team, points: p.status === 'upcoming' ? null : p.points, ...playerMedia(sport, p.team, media) }))
     return { players, total: Math.round(players.reduce((t, p) => t + (p.points ?? 0), 0) * 10) / 10 }
   }
-  const side = (ps: Player[], i: number) => ({ projectedTotalIncludesFallback: false, rosterId: `r-${i}`, teamName: MANAGERS[i], avatarUrl: null, record: { wins: 5 - i, losses: 3 + i, ties: 0 }, winPct: 0.5, totalPoints: sumPts(ps), projectedTotal: sumProj(ps), starters: ps.map((p, j) => ({ ...slot(p), position: cfg.slots[j] })), remainingStarters: ps.filter(p => p.status !== 'final').length, bench: benchOf(i) })
+  const side = (ps: Player[], i: number) => ({ projectedTotalIncludesFallback: false, rosterId: `r-${i}`, teamName: MANAGERS[i], avatarUrl: null, record: { wins: 5 - i, losses: 3 + i, ties: 0 }, winPct: 0.5, totalPoints: sumPts(ps), projectedTotal: sumProj(ps), starters: ps.map((p, j) => ({ ...slot(sport, p, media), position: cfg.slots[j] })), remainingStarters: ps.filter(p => p.status !== 'final').length, bench: benchOf(i) })
   return {
     payload: {
       leagueId: 'e2e', season: 2026, week: cfg.week, sport, matchupStatus: 'live', conceptOverlay: null,
@@ -289,12 +296,13 @@ export function playoffRuntimeResponse(sport: HarnessSport, stage: HarnessStage)
 }
 
 /** `/api/waiver-wire/leagues/[id]/players` — unrostered players for the sport. */
-export function waiverPlayersResponse(sport: HarnessSport) {
+export function waiverPlayersResponse(sport: HarnessSport, media = false) {
   const cfg = SPORTS[sport]
   const positions = Array.from(new Set([...cfg.slots, ...cfg.bench].filter(s => !['FLEX', 'UTIL'].includes(s))))
   const players = Array.from({ length: 14 }, (_, i) => {
     const pos = sport === 'NBA' && positions[i % positions.length] === 'G' ? 'PG' : sport === 'NBA' && positions[i % positions.length] === 'F' ? 'SF' : positions[i % positions.length]
-    return { id: `${sport.toLowerCase()}-fa-${i}`, name: name(300 + i * 3), position: pos, team: cfg.teams[i % cfg.teams.length], sport, injuryStatus: i === 3 ? 'Questionable' : i === 7 ? 'Out' : null, projectedPoints: Math.round(cfg.pts * (1.1 - i * 0.05) * 10) / 10, ownershipPercent: Math.max(2, 61 - i * 4) }
+    const team = cfg.teams[i % cfg.teams.length]
+    return { id: `${sport.toLowerCase()}-fa-${i}`, name: name(300 + i * 3), position: pos, team, sport, ...(media ? { ...playerMedia(sport, team, true), normalizedStats: { cacheStats: fixtureSeasonStats(sport) } } : {}), injuryStatus: i === 3 ? 'Questionable' : i === 7 ? 'Out' : null, projectedPoints: Math.round(cfg.pts * (1.1 - i * 0.05) * 10) / 10, ownershipPercent: Math.max(2, 61 - i * 4) }
   })
   return { players, nhlProspects: null }
 }
@@ -334,14 +342,14 @@ export function waiverStateResponse() {
 }
 
 /** `/api/league/trades-panel`. */
-export function tradesResponse(sport: HarnessSport) {
+export function tradesResponse(sport: HarnessSport, media = false) {
   const mine = teamPlayers(sport, 0)
   const theirs = teamPlayers(sport, 3)
   // The route's real asset shape (app/api/league/trades-panel assetLabel): the player's id, club and crest ride along.
-  const asset = (p: Player) => ({ id: p.id, label: p.name, sublabel: `${p.position} · ${p.team}`, playerId: p.id, team: p.team, headshotUrl: null, teamLogoUrl: teamLogoUrl(sport, p.team) })
+  const asset = (p: Player) => ({ id: p.id, label: p.name, sublabel: `${p.position} · ${p.team}`, playerId: p.id, team: p.team, headshotUrl: null, teamLogoUrl: teamLogoUrl(sport, p.team), ...(media ? { ...playerMedia(sport, p.team, true), seasonStatsSummary: fixtureSeasonSummary(sport) } : {}) })
   const now = Date.now()
   return {
-    tradeBlock: [teamPlayers(sport, 5).bench[0], teamPlayers(sport, 6).starters[3], teamPlayers(sport, 8).bench[2]].map((p, i) => ({ id: `tb${i}`, playerId: p.id, ownerName: MANAGERS[5 + i], name: p.name, position: p.position, team: p.team })),
+    tradeBlock: [teamPlayers(sport, 5).bench[0], teamPlayers(sport, 6).starters[3], teamPlayers(sport, 8).bench[2]].map((p, i) => ({ id: `tb${i}`, playerId: p.id, ownerName: MANAGERS[5 + i], name: p.name, position: p.position, team: p.team, ...(media ? { ...playerMedia(sport, p.team, true), seasonStatsSummary: fixtureSeasonSummary(sport) } : {}) })),
     activeTrades: [
       { id: 'tr1', direction: 'incoming', partnerName: MANAGERS[3], timestamp: new Date(now - 5 * 3_600_000).toISOString(), sent: [asset(mine.starters[1])], received: [asset(theirs.starters[3]), asset(theirs.bench[0])], status: 'pending', viewerIsReceiver: true, leagueGrade: { graded: true, letter: 'B+', partnerLetter: 'C+', percentDiff: 11, label: 'You win', recommendation: 'You get the better weekly starter and keep your depth. Accept unless you need the bench piece.' } },
       { id: 'tr2', direction: 'complete', partnerName: MANAGERS[6], proposerName: MANAGERS[6], receiverName: MANAGERS[9], timestamp: new Date(now - 26 * 3_600_000).toISOString(), sent: [asset(teamPlayers(sport, 6).starters[0])], received: [asset(teamPlayers(sport, 9).starters[2])], status: 'awaiting_commissioner', viewerIsCommissioner: true },
@@ -358,7 +366,7 @@ export function tradesResponse(sport: HarnessSport) {
  * two future picks each, FAAB where the sport's waivers use it, and one Chimmy suggestion. The viewer
  * holds roster `r-0`, the same team `tradesResponse` treats as "mine".
  */
-export function tradeRostersResponse(sport: HarnessSport) {
+export function tradeRostersResponse(sport: HarnessSport, media = false) {
   const cfg = SPORTS[sport]
   const season = 2027
   const rosters = MANAGERS.map((ownerName, i) => {
@@ -379,6 +387,7 @@ export function tradeRostersResponse(sport: HarnessSport) {
       players: [...t.starters, ...t.bench].map((p) => ({
         id: p.id, name: p.name, position: p.position, team: p.team, imageUrl: null, byeWeek: null,
         injuryStatus: p.injury, value: Math.round(p.projected * 100), weeklyProjection: p.projected,
+        ...(media ? { imageUrl: SAMPLE_PLAYER_PORTRAIT, teamLogoUrl: fixtureTeamCrest(sport, p.team), seasonStatsSummary: fixtureSeasonSummary(sport) } : {}),
       })),
       picks: [1, 2].map((round) => ({ pickId: `pk-${i}-${round}`, season, round, label: `${season} Round ${round}`, itemType: 'future_pick' as const, value: round === 1 ? 900 : 400 })),
     }

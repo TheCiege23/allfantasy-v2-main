@@ -51,18 +51,23 @@ describe('league-screen PlayerAvatar', () => {
     ['NBA', 'LAL'],
     ['MLB', 'NYY'],
     ['NHL', 'BOS'],
-    ['NCAAF', 'ALA'],
-    ['NCAAB', 'DUKE'],
   ])('%s: with no crest URL from the feed, the registry crest for %s is drawn', (sport, team) => {
     render(<LeagueAvatar name="A Player" headshotUrl={null} teamLogoUrl={null} team={team} sport={sport} />)
     expect(screen.getByTestId('nls-pavatar-crest').getAttribute('src')).toContain(team.toLowerCase())
     expect(screen.getByTestId('nls-pavatar-initials').textContent).toBe('AP')
   })
 
-  it('a club the registry does not know (soccer codes today) gets the abbreviation chip, never a blank corner', () => {
-    render(<LeagueAvatar name="Bukayo Saka" team="ARS" sport="SOCCER" />)
+  it.each([['NCAAF', 'ALA'], ['NCAAB', 'DUKE'], ['SOCCER', 'ARS']])('%s: missing provider crests use an abbreviation instead of a guessed CDN path', (sport, team) => {
+    render(<LeagueAvatar name="A Player" team={team} sport={sport} />)
     expect(screen.queryByTestId('nls-pavatar-crest')).toBeNull()
-    expect(screen.getByTestId('nls-pavatar-crest-abbr').textContent).toBe('ARS')
+    expect(screen.getByTestId('nls-pavatar-crest-abbr').textContent).toBe(team.slice(0, 3))
+  })
+
+  it.each([['NCAAF', 'ALA', 'ncaa/333'], ['NCAAB', 'DUKE', 'ncaa/150'], ['SOCCER', 'ARS', 'soccer/359']])('%s: an actual provider crest still wins', (sport, team, path) => {
+    const [category, id] = path.split('/')
+    const logo = `https://a.espncdn.com/i/teamlogos/${category}/500/${id}.png`
+    render(<LeagueAvatar name="A Player" team={team} sport={sport} teamLogoUrl={logo} />)
+    expect(screen.getByTestId('nls-pavatar-crest').getAttribute('src')).toBe(logo)
   })
 
   it('a free agent gets no club chip', () => {

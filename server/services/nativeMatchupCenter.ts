@@ -29,6 +29,7 @@ import { readPlayoffSeriesLengths } from '@/lib/playoff-runtime/playoffSeries'
 import { settingsForScoringWeek } from '@/lib/category-scoring/leagueScoringType'
 import { attachPlayerMediaBatch } from '@/lib/player-media'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
+import { liveLogoOrNull } from '@/lib/sport-teams/knownDeadLogoGuess'
 import type { MatchupCenterPayload, MatchupGameStatus, MatchupPlayerSlot, MatchupSidePayload } from '@/lib/matchup-center/types'
 import { buildMatchupInsightsBlock } from '@/lib/matchup-center/matchupAiInsights'
 import { computeMatchupWinProbability } from '@/lib/matchup-center/winProbability'
@@ -419,6 +420,9 @@ export async function buildNativeMatchupCenterPayload(params: {
   }
   const myStarters = startersOf(myRosterId)
   const oppStarters = oppRosterId ? startersOf(oppRosterId) : []
+  const myBench = benchOf(myRosterId)
+  const oppBench = oppRosterId ? benchOf(oppRosterId) : undefined
+  const playersWithMedia = [...myStarters, ...oppStarters, ...(myBench?.players ?? []), ...(oppBench?.players ?? [])]
   /*
    * 🛑 THE STORED STATUS IS STALE BY CONSTRUCTION (2026-11-24). `RedraftRosterPlayer.injuryStatus` is a
    * snapshot from draft/import time; the roster route already discards it for the live `SportsInjury`
@@ -460,7 +464,7 @@ export async function buildNativeMatchupCenterPayload(params: {
   let mediaMap: Awaited<ReturnType<typeof attachPlayerMediaBatch>> | null = null
   try {
     mediaMap = await attachPlayerMediaBatch(
-      [...myStarters, ...oppStarters].map((p) => ({ playerId: p.playerId, teamAbbr: p.team ?? null, sport: sport.toLowerCase() })),
+      playersWithMedia.map((p) => ({ playerId: p.playerId, teamAbbr: p.team, sport: sport.toLowerCase() })),
     )
   } catch {
     mediaMap = null
@@ -469,7 +473,7 @@ export async function buildNativeMatchupCenterPayload(params: {
   // photo comes from the RI row (name-checked) and the Sleeper-id media is never used for it.
   const storedHeadshots = sport === 'NFL'
     ? new Map<string, string>()
-    : await resolveStoredHeadshotsBatch(sport, [...myStarters, ...oppStarters].map((p) => ({ playerId: p.playerId, playerName: p.name, team: p.team ?? null })))
+    : await resolveStoredHeadshotsBatch(sport, playersWithMedia.map((p) => ({ playerId: p.playerId, playerName: p.name, team: p.team })))
   const afByPlayer = await loadMatchupAfProjections({
     leagueId: league.id,
     playerIds: [...myStarters, ...oppStarters].map((p) => p.playerId),
@@ -515,6 +519,17 @@ export async function buildNativeMatchupCenterPayload(params: {
     }
   }
 
+  const mediaFor = (row: NativeStarter) => {
+    const outlookMedia = outlook.get(row.playerId)
+    const resolved = mediaMap?.get(row.playerId)
+    const storedCrest = row.team && resolved?.teamAbbr?.trim().toUpperCase() === row.team.trim().toUpperCase()
+      ? liveLogoOrNull(resolved.media.teamLogoUrl)
+      : null
+    return {
+      headshotUrl: (sport === 'NFL' ? resolved?.media.headshotUrl : storedHeadshots.get(row.playerId)) ?? outlookMedia?.headshotUrl ?? null,
+      teamLogoUrl: liveLogoOrNull(outlookMedia?.teamLogoUrl) ?? storedCrest,
+    }
+  }
   const toSlot = (rosterId: string, row: NativeStarter): MatchupPlayerSlot => {
     const sv = rosterId === myRosterId ? survivorPoints?.get(row.playerId) : undefined
     const pts = sv ? sv.points : row.points ?? 0
@@ -526,9 +541,7 @@ export async function buildNativeMatchupCenterPayload(params: {
       position: row.position,
       team: row.team,
       opponent: o?.opponent ?? null,
-      headshotUrl: sport === 'NFL'
-        ? mediaMap?.get(row.playerId)?.media.headshotUrl ?? o?.headshotUrl ?? null
-        : storedHeadshots.get(row.playerId) ?? o?.headshotUrl ?? null,
+      ...mediaFor(row),
       currentPoints: pts,
       projectedPoints: afByPlayer.get(row.playerId) ?? pts,
       hasRealProjection: afByPlayer.has(row.playerId),
@@ -545,9 +558,8 @@ export async function buildNativeMatchupCenterPayload(params: {
     })
   }
 
-  const side = (rosterId: string, starters: NativeStarter[], total: number): MatchupSidePayload => {
+  const side = (rosterId: string, starters: NativeStarter[], total: number, bench: ReturnType<typeof benchOf>): MatchupSidePayload => {
     const r = rosterById.get(rosterId)
-    const bench = benchOf(rosterId)
     const slots = starters.map((s) => toSlot(rosterId, s))
     const af = afSideTotal(slots)
     const wins = r?.wins ?? 0
@@ -567,15 +579,15 @@ export async function buildNativeMatchupCenterPayload(params: {
       projectedTotalIncludesFallback: slots.some((s) => !s.hasRealProjection),
       starters: slots,
       remainingStarters: slots.filter((s) => s.gameStatus !== 'final').length,
-      ...(bench ? { bench } : {}),
+      ...(bench ? { bench: { ...bench, players: bench.players.map((p) => ({ ...p, ...mediaFor(p) })) } } : {}),
     }
   }
 
   const myTotal = game ? (game.homeRosterId === myRosterId ? game.homeScore : game.awayScore) : 0
   const oppTotal = game ? (game.homeRosterId === myRosterId ? game.awayScore : game.homeScore) : 0
-  const left = side(myRosterId, myStarters, myTotal)
+  const left = side(myRosterId, myStarters, myTotal, myBench)
   const right: MatchupSidePayload = oppRosterId
-    ? side(oppRosterId, oppStarters, oppTotal)
+    ? side(oppRosterId, oppStarters, oppTotal, oppBench)
     : {
         rosterId: 'bye',
         teamName: 'No opponent',

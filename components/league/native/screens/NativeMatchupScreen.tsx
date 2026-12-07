@@ -1,10 +1,11 @@
 'use client'
 
 import { SLEEPER_PROJECTION_TITLE } from '@/lib/redraft/nflRosterOutlookModel'
+import { isDynastyLeague } from '@/lib/league/isDynastyLeague'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import type { UserLeague } from '@/app/dashboard/types'
-import type { MatchupCenterPayload, MatchupPlayerSlot } from '@/lib/matchup-center/types'
+import type { MatchupBenchPlayer, MatchupCenterPayload, MatchupPlayerSlot } from '@/lib/matchup-center/types'
 import { maxWeekForSport } from '@/components/matchup-center/MatchupTabContainer'
 import { useLeagueRealtimeRefresh } from '@/hooks/useLeagueRealtimeRefresh'
 import { claimRouteRefresh } from '@/components/core-app/routeRefreshClaim'
@@ -90,7 +91,7 @@ function SlotCell({ p, side, sport }: { p: MatchupPlayerSlot | null; side: 'left
   return (
     <div className="nls-player" data-side={side}>
       <span className="nls-pl" data-media={media || undefined}>
-        {media ? <span className="nls-mavatar"><PlayerAvatar name={p.name} headshotUrl={p.headshotUrl} teamLogoUrl={o?.teamLogoUrl} team={p.team} sport={sport} /></span> : null}
+        {media ? <span className="nls-mavatar"><PlayerAvatar name={p.name} headshotUrl={p.headshotUrl} teamLogoUrl={p.teamLogoUrl ?? o?.teamLogoUrl} team={p.team} sport={sport} /></span> : null}
         <span className="nls-pl-text">
           <strong title={p.name}>
             <PlayerNameButton
@@ -762,11 +763,11 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
     </section>
   ) : null
   const benchCard = !categories && (left?.bench?.players.length || right?.bench?.players.length) ? (
-    <BenchSection left={left?.bench ?? null} right={seasonTotal ? null : right?.bench ?? null} />
+    <BenchSection left={left?.bench ?? null} right={seasonTotal ? null : right?.bench ?? null} sport={league.sport} />
   ) : null
 
   return (
-    <div className="nls" data-testid="native-matchup-screen" data-rd-screen={rd ? 'matchup' : undefined} data-this-week={isNow || undefined}>
+    <div className="nls" data-testid="native-matchup-screen" data-rd-screen={rd ? 'matchup' : undefined} data-dynasty-media={isDynastyLeague(league) || undefined} data-this-week={isNow || undefined}>
       {/* A past or later week's "Week 9" title is hidden on a phone: the week picker under it says the same (2026-12-02). */}
       <ScreenHead eyebrow={eyebrow} title={isNow ? 'This week' : `Week ${week}`}>
         {weekControls}
@@ -927,13 +928,35 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
 }
 
 type BenchSide = NonNullable<MatchupCenterPayload['left']['bench']>
+type BenchSport = ScreenProps['league']['sport']
+
+function BenchPlayerCell({ player, side, sport }: { player: MatchupBenchPlayer | null; side: 'left' | 'right'; sport: BenchSport }) {
+  const openCard = useNativePlayerCard(sport)
+  if (!player) return <span className="nls-player" data-side={side} />
+  const cardPlayer = { id: player.playerId, name: player.name, position: player.position, team: player.team, imageUrl: player.headshotUrl }
+  return (
+    <div className="nls-player" data-side={side}>
+      <span className="nls-pl">
+        <span className="nls-mavatar"><PlayerAvatar name={player.name} headshotUrl={player.headshotUrl} teamLogoUrl={player.teamLogoUrl} team={player.team} sport={sport} /></span>
+        <span className="nls-pl-text">
+          <strong title={player.name}>
+            <PlayerNameButton name={player.name} refAttrs={openCard.refAttrs(cardPlayer)} onOpen={(el) => openCard(cardPlayer, el)}>
+              <span className="nls-long">{player.name}</span><span className="nls-short">{shortPlayerName(player.name)}</span>
+            </PlayerNameButton>
+          </strong>
+          <small>{player.position}{player.team ? <span data-vs>{` · ${player.team}`}</span> : null}</small>
+        </span>
+      </span>
+    </div>
+  )
+}
 
 /**
  * Each team's bench this week, beside the starters: the points every bench player scored, and their
  * total, which is shown and never counted (owner 2026-11-30: "Bench points are recorded and shown, but
  * do not count toward weekly or daily scoring"). Hosted points leagues only.
  */
-function BenchSection({ left, right }: { left: BenchSide | null; right: BenchSide | null }) {
+function BenchSection({ left, right, sport }: { left: BenchSide | null; right: BenchSide | null; sport: BenchSport }) {
   const n = Math.max(left?.players.length ?? 0, right?.players.length ?? 0)
   const pts = (v: number | null | undefined) => (v == null ? '—' : v.toFixed(1))
   // One team only (a season-total best ball league has no opponent to sit beside).
@@ -948,7 +971,7 @@ function BenchSection({ left, right }: { left: BenchSide | null; right: BenchSid
           {left.players.map((l, i) => (
             <li key={`bench-${i}`} className="nls-mrow" data-bench="true" data-solo="true">
               <span className="nls-muted nls-mono">BN</span>
-              <span className="nls-player" style={{ opacity: 0.7 }}><strong><span className="nls-long">{l.name}</span><span className="nls-short">{shortPlayerName(l.name)}</span></strong><small>{l.position}{l.team ? ` · ${l.team}` : ''}</small></span>
+              <BenchPlayerCell player={l} side="left" sport={sport} />
               <span className="nls-mono" style={{ opacity: 0.7, textAlign: 'right' }} data-testid={`bench-points-${l.playerId}`}>{pts(l.points)}</span>
             </li>
           ))}
@@ -970,12 +993,11 @@ function BenchSection({ left, right }: { left: BenchSide | null; right: BenchSid
           const r = right?.players[i] ?? null
           return (
             <li key={`bench-${i}`} className="nls-mrow" data-bench="true">
-              {/* Short names on a phone, as the starters above (polish pass, 2026-12-02: "Reese Call…"). */}
-              <span className="nls-player" style={{ opacity: 0.7 }}>{l ? <><strong><span className="nls-long">{l.name}</span><span className="nls-short">{shortPlayerName(l.name)}</span></strong><small>{l.position}{l.team ? ` · ${l.team}` : ''}</small></> : null}</span>
+              <BenchPlayerCell player={l} side="left" sport={sport} />
               <span className="nls-mono" style={{ opacity: 0.7 }} data-testid={l ? `bench-points-${l.playerId}` : undefined}>{l ? pts(l.points) : ''}</span>
               <span className="nls-muted nls-mono">BN</span>
               <span className="nls-mono" style={{ opacity: 0.7, textAlign: 'right' }}>{r ? pts(r.points) : ''}</span>
-              <span className="nls-player" style={{ opacity: 0.7, textAlign: 'right' }}>{r ? <><strong><span className="nls-long">{r.name}</span><span className="nls-short">{shortPlayerName(r.name)}</span></strong><small>{r.position}{r.team ? ` · ${r.team}` : ''}</small></> : null}</span>
+              <BenchPlayerCell player={r} side="right" sport={sport} />
             </li>
           )
         })}

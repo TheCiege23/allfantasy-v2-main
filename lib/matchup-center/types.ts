@@ -13,6 +13,7 @@ export type MatchupPlayerSlot = {
   team: string | null
   opponent: string | null
   headshotUrl: string | null
+  teamLogoUrl?: string | null
   currentPoints: number
   projectedPoints: number
   /** False when projectedPoints fell back to a flat per-position estimate (no real provider projection for this player/week). */
@@ -47,6 +48,11 @@ export type MatchupSlotOutlook = {
   weather: { indoors: boolean; symbol: string; conditionLabel: string | null; temperatureF: number | null; windSpeedMph: number | null; precipChancePct: number | null } | null
 }
 
+export type MatchupBenchPlayer = Pick<MatchupPlayerSlot, 'playerId' | 'name' | 'position' | 'team' | 'teamLogoUrl'> & {
+  headshotUrl?: string | null
+  points: number | null
+}
+
 export type MatchupSidePayload = {
   /** True when projectedTotal sums at least one slot whose projection is the flat per-position
    * fallback (hasRealProjection=false) — such totals must not drive win probability or
@@ -69,7 +75,7 @@ export type MatchupSidePayload = {
    * Hosted points leagues: the bench this week, with the points each bench player scored. Shown, never
    * counted: `totalPoints` is the starters' score alone (owner 2026-11-30). Absent elsewhere.
    */
-  bench?: { players: Array<{ playerId: string; name: string; position: string; team: string | null; points: number | null }>; total: number }
+  bench?: { players: MatchupBenchPlayer[]; total: number }
 }
 
 /** Deterministic AI-style copy + risk framing — does not replace official scoring or medical designations. */

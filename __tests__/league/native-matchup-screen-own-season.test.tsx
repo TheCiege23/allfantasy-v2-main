@@ -70,6 +70,22 @@ async function showsThisWeek(week: number) {
 }
 
 describe('NativeMatchupScreen on the league’s own season', () => {
+  it('shows the photo, team crest and recorded points for a bench player in the lineup disclosure', async () => {
+    const bench = { playerId: 'bench-1', name: 'Bench One', position: 'PG', team: 'BOS', points: 12, headshotUrl: 'https://example.test/bench.jpg', teamLogoUrl: 'https://example.test/crest.png' }
+    stubFetch({
+      '/matchup-center': () => payload(7, {}, { left: { ...side('rA', 'Aces', 681, [slot('Starter One', 400)]), bench: { players: [bench], total: 12 } } }),
+      '/scoring/matchups': () => ({ season: 2026, week: 7, matchups: [], games: [] }),
+    })
+    render(<NativeMatchupScreen league={league} onSelectTab={() => {}} />)
+    await screen.findByTestId('matchup-bench')
+    const button = document.querySelector('[aria-label="Open Bench One player card"]')
+    expect(button).toBeTruthy()
+    const row = button!.closest('li')!
+    expect(row.querySelector('img:not(.nls-pavatar-crest)')?.getAttribute('src')).toBe(bench.headshotUrl)
+    expect(row.querySelector('[data-testid="nls-pavatar-crest"]')?.getAttribute('src')).toBe(bench.teamLogoUrl)
+    expect(row.querySelector('[data-testid="bench-points-bench-1"]')?.textContent).toBe('12.0')
+  })
+
   it('jumps straight to any week from the week list', async () => {
     const calls = stubFetch({
       '/matchup-center': (u) => payload(Number(new URL(u, 'http://x').searchParams.get('week') ?? 7), {}),
