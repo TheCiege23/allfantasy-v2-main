@@ -13,7 +13,7 @@ export function dailyTeamCode(sport: string, team: string | null | undefined, na
 
 /** Use committed, sport-scoped team identities; never derive initials from a
  * display name (New York's two baseball teams must remain distinct). */
-export async function readDailyTeamNames(db: PrismaClient, sport: string) {
+export async function readDailyTeamNames(db: Pick<PrismaClient, 'sportsTeam'>, sport: string) {
   const names = new Map<string, string>()
   const conflicts = new Set<string>()
   const rows = await db.sportsTeam.findMany({ where: { sport }, select: { name: true, shortName: true } })

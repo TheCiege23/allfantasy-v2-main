@@ -164,7 +164,7 @@ export async function syncRiSeasonSchedule(opts: {
     }
   }
   if (sport === 'NBA' || sport === 'NHL') {
-    const regular = games.filter((game) => game.seasonType === 'regular' || game.seasonType === 'reg')
+    const regular = games.filter((game) => game.seasonType === 'regular')
     const days = regular.map((game) => game.day).sort()
     const minimum = sport === 'NBA' ? 1200 : 1300
     if (new Set(regular.map((game) => game.gameId)).size < minimum ||
