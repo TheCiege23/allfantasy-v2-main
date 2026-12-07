@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { importedCategoryComponents, importedEspnCategoryTie, readImportedCategoryRules } from '@/lib/decision-os/trade/importedCategoryRules'
 import { loadImportedCategoryHistory } from '@/lib/decision-os/trade/importedCategoryHistory'
-import { readImportedPlayoffRules } from '@/lib/decision-os/trade/importedPlayoffRules'
+import { expandImportedTradeSlots, readImportedPlayoffRules } from '@/lib/decision-os/trade/importedPlayoffRules'
+import { isNonStarterSlot } from '@/lib/redraft/lineupValidation'
+import { resolveRedraftRosterConfig } from '@/lib/redraft/rosterConfigResolver'
 import { loadImportedTradeForecast } from '@/lib/decision-os/trade/importedTradeSeason'
 import { readImportedPointsWeights, scoreImportedPoints } from '@/lib/decision-os/trade/importedPointsScoring'
 import { importedTradeScheduleArgs, loadImportedRotoTradeValue, projectImportedCategoryPeriod, projectImportedPointsPeriod } from '@/lib/decision-os/trade/importedCategoryProjection'
@@ -327,6 +329,15 @@ describe('imported league category trade evidence', () => {
     expect(parseRotoTotalsTable(table.replace('37/120', '125/120'), teams, fields)).toBeNull()
     expect(parseRotoTotalsTable('Team,FGM/FGA,FGMa\na,4/8,5/8\nb,6/9,6/9', teams,
       ['field_goals_made', 'field_goals_attempted'])).toBeNull()
+  })
+
+  it('excludes imported Yahoo injured reserve slots from NHL trade lineups', () => {
+    const settings = { roster_positions: ['C:2', 'G:2', 'BN:4', 'IR+:2', 'IL+:1', 'NA:1'] }
+    const starters = expandImportedTradeSlots(settings, null).filter((slot) => !isNonStarterSlot(slot))
+    expect(starters).toEqual(['C', 'C', 'G', 'G'])
+    const roster = resolveRedraftRosterConfig('NHL', { starter_slots: { C: 2, G: 2, BN: 4, 'IR+': 2, 'IL+': 1, NA: 1 } })
+    expect([...roster.starterCapacities]).toEqual([['C', 2], ['G', 2]])
+    expect(roster.irSlots).toBe(4)
   })
 
   it('uses host lineup eligibility for imported multi-position players', () => {
