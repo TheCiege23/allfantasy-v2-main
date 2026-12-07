@@ -42,7 +42,7 @@ export type RedraftLineupMove = {
 }
 
 const REQUIRED_FOOTBALL_POSITIONS = ['QB', 'RB', 'WR'] as const
-const NON_STARTER_SLOTS = new Set(['BENCH', 'BN', 'IR', 'TAXI', 'DEVY', 'RESERVE', 'IL', 'IL_PLUS', 'NA', 'PROSPECT', 'RIGHTS', 'MINORS'])
+const NON_STARTER_SLOTS = new Set(['BENCH', 'BN', 'IR', 'IR_PLUS', 'TAXI', 'DEVY', 'RESERVE', 'IL', 'IL_PLUS', 'NA', 'PROSPECT', 'RIGHTS', 'MINORS'])
 const INJURY_ERROR_STATUSES = new Set([
   'OUT',
   'O',
@@ -66,6 +66,7 @@ export function normalizeToken(input: string | null | undefined): string {
   if (value === 'D/ST' || value === 'DST' || value === 'DEFENSE') return 'DEF'
   if (value === 'FLEX') return 'FLX'
   if (value === 'UT') return 'UTIL'
+  if (value === 'IR+' || value === 'IL+') return value.slice(0, 2) + '_PLUS'
   if (value === 'SUPERFLEX' || value === 'SUPER_FLEX') return 'SF'
   if (value === 'BN') return 'BENCH'
   return value

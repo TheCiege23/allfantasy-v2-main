@@ -1,9 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
 import { importedCategoryComponents, importedEspnCategoryTie, readImportedCategoryRules } from '@/lib/decision-os/trade/importedCategoryRules'
 import { loadImportedCategoryHistory } from '@/lib/decision-os/trade/importedCategoryHistory'
+import { expandImportedTradeSlots, readImportedPlayoffRules } from '@/lib/decision-os/trade/importedPlayoffRules'
+import { isNonStarterSlot } from '@/lib/redraft/lineupValidation'
+import { resolveRedraftRosterConfig } from '@/lib/redraft/rosterConfigResolver'
 import { loadImportedTradeForecast } from '@/lib/decision-os/trade/importedTradeSeason'
 import { readImportedPointsWeights, scoreImportedPoints } from '@/lib/decision-os/trade/importedPointsScoring'
 import { importedTradeScheduleArgs, loadImportedRotoTradeValue, projectImportedCategoryPeriod, projectImportedPointsPeriod } from '@/lib/decision-os/trade/importedCategoryProjection'
+import { normalizeNhlGameStats } from '@/lib/scoring-runtime/dailySportStatNormalization'
+import { readEspnCategoryPlayoff } from '@/lib/league-import/espn/espnCategoryPlayoff'
 import { parseEspnCategoryCalendar } from '@/lib/league-import/espn/espnCategoryCalendar'
 import { tradeSeasonMatchup } from '@/lib/decision-os/trade/nativeTradeSeasonSim'
 import { parseYahooSeasonCategoryTotals } from '@/lib/league-import/yahoo/YahooLeagueFetchService'
@@ -46,6 +51,10 @@ describe('imported league category trade evidence', () => {
       stat_modifiers: { stats: [{ stat: { stat_id: '6', value: '2.6' } }, { stat: { stat_id: '30', value: '-1.3' } }] },
     } } }
     expect(readImportedPointsWeights(mlb)).toEqual({ weights: { bb: 2.6, p_bb: -1.3 } })
+    const nhl = { ...league, sport: 'NHL', settings: { espn_settings: { scoringSettings: {
+      scoringItems: [{ statId: 22, points: 5 }, { statId: 33, points: 1.4 }],
+    } } } }
+    expect(readImportedPointsWeights(nhl)).toEqual({ missing: ['Game-winning goals', 'Defensemen points'] })
   })
 
   it('projects points in the host period with the saved lock and goalie minimum', async () => {
@@ -241,6 +250,94 @@ describe('imported league category trade evidence', () => {
     expect(forecast.odds?.get('b')).toMatchObject({ currentPlayoffPct: 100, currentTitlePct: 0 })
     expect(forecast.odds?.get('c')).toMatchObject({ currentPlayoffPct: 100, currentTitlePct: 0, offerTitlePct: 100 })
     expect(loadLockedImportedCategoryBracket(league, ids, 6, { start: 4, fieldSize: 4, roundLengths: [1, 1], reseed: false })).toBeNull()
+  })
+
+  it('uses ESPN’s edited points bracket and preserves its settled winners', async () => {
+    const ids = ['1', '2', '3', '4']
+    const scoringSettings = { scoringType: 'H2H_POINTS', playoffMatchupTieRule: 'HIGHER_SEED' }
+    const scheduleSettings = { matchupPeriodCount: 3, playoffTeamCount: 4, playoffSeedingRule: 'TOTAL_POINTS_SCORED',
+      playoffReseed: false, matchupPeriods: { 1: [1], 2: [2], 3: [3], 4: [4], 5: [5] } }
+    const host = {
+      seasonId: 2026, settings: { scoringSettings, scheduleSettings },
+      status: { currentMatchupPeriod: 5, isPlayoffMatchupEdited: true },
+      teams: ids.map((id, index) => ({ id: Number(id), playoffSeed: index + 1 })),
+      schedule: [
+        { id: 7, matchupPeriodId: 4, playoffTierType: 'WINNERS_BRACKET', home: { teamId: 1 }, away: { teamId: 2 }, winner: 'AWAY', nextMatchupId: 9 },
+        { id: 8, matchupPeriodId: 4, playoffTierType: 'WINNERS_BRACKET', home: { teamId: 3 }, away: { teamId: 4 }, winner: 'AWAY', nextMatchupId: 9 },
+        { id: 9, matchupPeriodId: 5, playoffTierType: 'WINNERS_BRACKET', home: { teamId: 2, pointsByScoringPeriod: { 5: 9 } }, away: { teamId: 4 }, winner: 'UNDECIDED' },
+      ],
+    }
+    const bracket = readEspnCategoryPlayoff(host)
+    expect(bracket).toMatchObject({ edited: true, games: [{}, {}, { underway: true }] })
+    const league = { ...yahoo, platform: 'espn', leagueSize: 4, settings: { espn_settings: {
+      scoringSettings, scheduleSettings, categoryPlayoff: bracket, playoffMatchupsEdited: true,
+    } } }
+    expect(readImportedPlayoffRules(league, ids).value).toMatchObject({
+      roundLengths: null, bracketGap: expect.stringContaining('commissioner-edited'),
+    })
+    const rows = [1, 2, 3].flatMap((week) => ids.map((rosterId, index) => ({ week, rosterId,
+      matchupId: Math.floor(index / 2), finalized: true, leagueId: 'espn:host', seasonYear: 2026,
+      pointsFor: index % 2 ? 100 : 130, pointsAgainst: index % 2 ? 130 : 100, win: index % 2 ? 0 : 1 })))
+    db.weekly.mockResolvedValue({ rows, periodsByLeague: new Map([['espn:host', { week: 5, season: 2026 }]]) })
+    const project = vi.fn(async () => ({ deltas: new Map([['2', 80], ['4', -80]]) }))
+    const teams = ids.map((id, index) => team(id, index % 2 ? 0 : 3, index % 2 ? 3 : 0))
+    const forecast = await loadImportedTradeForecast({ league, teams, userId: 'u', project })
+    expect(project).toHaveBeenCalledWith(5, null)
+    expect(forecast.odds?.get('1')).toMatchObject({ currentPlayoffPct: 100, currentTitlePct: 0 })
+    expect(forecast.odds?.get('2')).toMatchObject({ currentPlayoffPct: 100, currentTitlePct: 100, offerTitlePct: 100 })
+
+    scheduleSettings.matchupPeriods[5].push(6)
+    const underway = await loadImportedTradeForecast({ league, teams, userId: 'u', project })
+    expect(underway.odds?.get('2')).toMatchObject({ currentPlayoffPct: 100, currentTitlePct: null })
+    scheduleSettings.playoffSeedingRule = 'UNKNOWN'
+    const missingSeedingRule = await loadImportedTradeForecast({ league, teams, userId: 'u', project })
+    expect(missingSeedingRule.odds?.get('2')).toMatchObject({ currentPlayoffPct: 100, currentTitlePct: null })
+    expect(missingSeedingRule.gaps.join(' ')).toContain('seeding tiebreakers')
+  })
+
+  it('reads Fantrax skater time on ice as a ratio and requires both components for adjusted forecasts', () => {
+    const league = { ...yahoo, sport: 'NHL', platform: 'fantrax', settings: { fantrax_settings: { scoringSystem: {
+      type: 'HEAD_TO_HEAD_ROTI_MULTI_WIN', scoringCategorySettings: [{ configs: [
+        { scoringCategory: { id: '2347', name: 'Time On Ice Per Game', shortName: 'TOI' } },
+        { enabled: false, scoringCategory: { id: 'games', name: 'Skater Games Played' } },
+        { enabled: false, scoringCategory: { id: 'minutes', name: 'Skater Minutes Played' } },
+      ] }],
+    } } } }
+    const rules = readImportedCategoryRules(league).value!
+    expect(rules.categories).toMatchObject([{ id: 'nhl_skater_toi_per_game', computation: {
+      numeratorStatKey: 'skater_toi', denominatorStatKey: 'skater_gp',
+    } }])
+    expect(importedCategoryComponents({ '2347': 19.164189 }, rules, 'fantrax').missing).toEqual(['Time On Ice Per Game'])
+    expect(importedCategoryComponents({ games: 7, minutes: 130 }, rules, 'fantrax')).toEqual({
+      totals: { skater_gp: 7, skater_toi: 130 }, missing: [],
+    })
+    expect(normalizeNhlGameStats({ group: 'skaters', stats: { goals: 0, time_on_ice_minutes: 19.5 } }).stats)
+      .toMatchObject({ skater_toi: 19.5, skater_gp: 1 })
+    expect(normalizeNhlGameStats({ group: 'goalies', stats: { saves: 20, time_on_ice_minutes: 60 } }).stats)
+      .not.toHaveProperty('skater_gp')
+  })
+
+  it('reads raw combined roto counts and rejects inconsistent or percentage-only exports', () => {
+    const teams = [team('a', 0, 0), team('b', 0, 0)]
+    const fields = ['h', 'ab', 'outs', 'obp_times_on_base', 'obp_opportunities']
+    const table = 'Team\tH/AB\tIP\tBB\tHBP\tSF\na\t37/120\t10.2\t9\t3\t2\nb\t28/100\t15.1\t5\t1\t0'
+    expect(parseRotoTotalsTable(table, teams, fields)).toEqual({
+      a: { h: 37, ab: 120, outs: 32, obp_times_on_base: 49, obp_opportunities: 134 },
+      b: { h: 28, ab: 100, outs: 46, obp_times_on_base: 34, obp_opportunities: 106 },
+    })
+    expect(parseRotoTotalsTable(table.replace('37/120', '0.308'), teams, fields)).toBeNull()
+    expect(parseRotoTotalsTable(table.replace('37/120', '125/120'), teams, fields)).toBeNull()
+    expect(parseRotoTotalsTable('Team,FGM/FGA,FGMa\na,4/8,5/8\nb,6/9,6/9', teams,
+      ['field_goals_made', 'field_goals_attempted'])).toBeNull()
+  })
+
+  it('excludes imported Yahoo injured reserve slots from NHL trade lineups', () => {
+    const settings = { roster_positions: ['C:2', 'G:2', 'BN:4', 'IR+:2', 'IL+:1', 'NA:1'] }
+    const starters = expandImportedTradeSlots(settings, null).filter((slot) => !isNonStarterSlot(slot))
+    expect(starters).toEqual(['C', 'C', 'G', 'G'])
+    const roster = resolveRedraftRosterConfig('NHL', { starter_slots: { C: 2, G: 2, BN: 4, 'IR+': 2, 'IL+': 1, NA: 1 } })
+    expect([...roster.starterCapacities]).toEqual([['C', 2], ['G', 2]])
+    expect(roster.irSlots).toBe(4)
   })
 
   it('uses host lineup eligibility for imported multi-position players', () => {

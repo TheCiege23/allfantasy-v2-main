@@ -84,10 +84,20 @@ export async function loadImportedTradeForecast(args: {
   const savedRules = categoryRecord(categoryRecord(categoryRecord(league.settings).category_trade_upload).playoffRules)
   const confirmedEspn = !confirmed && savedRules.tiebreaker === 'higher_seed' && typeof savedRules.reseed === 'boolean'
     ? { tiebreaker: savedRules.tiebreaker, reseed: savedRules.reseed } as const : null
+  const espnSchedule = categoryRecord(categoryRecord(categoryRecord(league.settings).espn_settings).scheduleSettings)
+  const espnStart = Number(espnSchedule.matchupPeriodCount) + 1
+  const espnField = Number(espnSchedule.playoffTeamCount)
+  const espnSeeds = league.platform === 'espn' && Number.isInteger(espnStart) && Number.isInteger(espnField)
+    ? readHostedCategorySeeds(league, ids, stated.week, espnStart, espnField) : null
+  const observedQualification = (seeds: Map<string, number> | null, ...gaps: string[]) => seeds ? {
+    odds: new Map(ids.map((id) => [id, { currentPlayoffPct: seeds.has(id) ? 100 : 0,
+      offerPlayoffPct: null, currentTitlePct: null, offerTitlePct: null }])), gaps,
+    basis: confirmed ? 'Qualification uses the playoff seeds you supplied from the host.' : `Qualification uses the playoff seeds reported by ${name}.`,
+  } : failure(...gaps)
   const source = readImportedPlayoffRules(league, ids, confirmed ? uploaded : null, confirmedEspn)
   if (source.gaps) {
     const category = weeklyFormat(league) === 'categories' ? readImportedCategoryRules(league) : null
-    return failure(...source.gaps, ...(category?.missing ? [`The ${name} category rules are missing or unsupported (${category.missing.join(', ')}).`] : []))
+    return observedQualification(espnSeeds, ...source.gaps, ...(category?.missing ? [`The ${name} category rules are missing or unsupported (${category.missing.join(', ')}).`] : []))
   }
   const config = source.value
   const last = config.rules.schedule.regularSeasonLength!
@@ -98,15 +108,11 @@ export async function loadImportedTradeForecast(args: {
   let allRows = history.rows.filter((row) => row.leagueId === scoped && row.seasonYear === league.season)
     .map((row) => yahooTeams ? { ...row, rosterId: yahooTeams.get(yahooRosterId(row.rosterId) ?? row.rosterId) ?? row.rosterId } : row)
   const categoryMode = config.scoring === 'categories'
-  const hostedSeeds = categoryMode ? readHostedCategorySeeds(league, ids, stated.week, last + 1, config.rules.playoffs.teamCount!) : null
-  const observedQualification = (...gaps: string[]) => hostedSeeds ? {
-    odds: new Map(ids.map((id) => [id, { currentPlayoffPct: hostedSeeds.has(id) ? 100 : 0,
-      offerPlayoffPct: null, currentTitlePct: null, offerTitlePct: null }])), gaps,
-    basis: confirmed ? 'Qualification uses the playoff seeds you supplied from the host.' : `Qualification uses the playoff seeds reported by ${name}.`,
-  } : failure(...gaps)
+  const hostedSeeds = (categoryMode || league.platform === 'espn')
+    ? readHostedCategorySeeds(league, ids, stated.week, last + 1, config.rules.playoffs.teamCount!) : null
   let matchups = pairImportedTradeGames(allRows, ids, config.firstWeek, last, categoryMode)
   if (!matchups) {
-    return observedQualification(`The import needs a complete ${name} regular-season schedule with one verified opponent per team each scoring period, including unplayed matchups.`)
+    return observedQualification(hostedSeeds, `The import needs a complete ${name} regular-season schedule with one verified opponent per team each scoring period, including unplayed matchups.`)
   }
   if (league.platform === 'fantrax' && !categoryMode && matchups.unsettledWithScores.has(stated.week)) {
     const settledWeeks = new Set(matchups.settled.map(({ week }) => week))
@@ -132,14 +138,14 @@ export async function loadImportedTradeForecast(args: {
       }
     }
   }
-  const locked = categoryMode && !matchups.schedule.length ? loadLockedImportedCategoryBracket(league, ids, stated.week, {
+  const locked = hostedSeeds && !matchups.schedule.length ? loadLockedImportedCategoryBracket(league, ids, stated.week, {
     start: last + 1, fieldSize: config.rules.playoffs.teamCount!, roundLengths: config.observedRoundLengths, reseed: config.reseed,
   }) : null
   if (!matchups.schedule.length && !locked) {
-    return observedQualification(`${name}’s regular season is settled. Forecasting the remaining rounds needs a verified championship bracket and settled playoff results.`)
+    return observedQualification(hostedSeeds, `${name}’s regular season is settled. Forecasting the remaining rounds needs a verified championship bracket and either settled playoff results or the completed portion of an underway multi-period round.`)
   }
   const category = categoryMode ? await loadImportedCategoryHistory(league, matchups.settled, teams) : null
-  if (category && !category.history) return observedQualification(...category.gaps)
+  if (category && !category.history) return observedQualification(hostedSeeds, ...category.gaps)
   const settledGames = category?.history ?? matchups.settled
   const scoring = category?.scoring ?? null
   const samples = new Map<string, SeasonSample[]>(ids.map((id) => [id, []]))
@@ -147,7 +153,7 @@ export async function loadImportedTradeForecast(args: {
     samples.get(homeRosterId)!.push(home)
     samples.get(awayRosterId!)!.push(away!)
   }
-  if ([...samples.values()].some((values) => values.length < 3)) return observedQualification(`At least three settled ${name} scores per team are required to fit playoff odds.`)
+  if ([...samples.values()].some((values) => values.length < 3)) return observedQualification(hostedSeeds, `At least three settled ${name} scores per team are required to fit playoff odds.`)
   const initialState = buildNflRedraftPlayoffRuntimeState({ leagueId: league.id, seasonId: String(league.season), season: league.season,
     week: stated.week, rules: config.rules, matchups: locked?.matchups, bracketStatus: locked ? 'locked' : null,
     teams: teams.map(({ externalId, teamName, wins, losses, ties }) => ({
@@ -159,7 +165,7 @@ export async function loadImportedTradeForecast(args: {
   const median = categoryMode ? false : config.median ?? leagueHasMedianGame(league.settings, { maxGames, weeksDone: played })
   if ([...samples.values()].some((values) => values.length !== played) ||
     (!categoryMode && teams.some(({ wins, losses, ties }) => wins + losses + ties !== played * (median ? 2 : 1)))) {
-    return failure(`The saved ${name} schedule and standings disagree on how many games count. This can happen when a matchup or league-median result is missing.`)
+    return observedQualification(hostedSeeds, `The saved ${name} schedule and standings disagree on how many games count. This can happen when a matchup or league-median result is missing.`)
   }
   const settled = allRows.filter(({ week, finalized }) => week >= config.firstWeek && week <= last && finalized === true)
   const medianRecords = median ? medianGameRecords(settled) : new Map<string, { wins: number; losses: number; ties: number }>()
@@ -172,7 +178,7 @@ export async function loadImportedTradeForecast(args: {
     const ties = rows.length - wins - losses
     if (wins + (bonus?.wins ?? 0) !== team.wins || losses + (bonus?.losses ?? 0) !== team.losses ||
       ties + (bonus?.ties ?? 0) !== team.ties) {
-      return failure(`The saved ${name} matchup results do not reconcile with the league’s win, loss and tie totals.`)
+      return observedQualification(hostedSeeds, `The saved ${name} matchup results do not reconcile with the league’s win, loss and tie totals.`)
     }
   }
   let next = state.settings.playoffStartWeek
@@ -194,7 +200,7 @@ export async function loadImportedTradeForecast(args: {
   if (matchups.unsettledWithScores.size) gaps.push(`Scoring periods underway use estimates from settled ${categoryMode ? 'category results' : 'scores'} until the host finalizes them.`)
   if (locked && rounds.length && locked.firstForecastPeriod === stated.week) {
     gaps.push(locked.partial.size ? 'The forecast holds supplied category totals fixed for completed portions of this playoff round.'
-      : 'Unsettled playoff matchups use estimated category totals. Confirmed winners and byes are carried forward.')
+      : `Unsettled playoff matchups use estimated ${categoryMode ? 'category totals' : 'scores'}. Confirmed winners and byes are carried forward.`)
   }
   if (partialMinimumMissing) gaps.push('The completed portion of this playoff round needs the appearances used for category qualification.')
   if (!titleRoundsAvailable) gaps.push('Multi-period title odds need the underlying category totals for every round.')

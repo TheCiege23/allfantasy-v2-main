@@ -444,15 +444,19 @@ export function normalizeNhlGameStats(raw: unknown): NormalizedGameStats {
   const normalized = normalizeWithAliases(raw, NHL_STAT_ALIASES, NHL_COMPONENT_SUMS)
   const result = { ...normalized, unmappedKeys: normalized.unmappedKeys.filter((k) => !NHL_KNOWN_UNSCORED.has(k)) }
   const stats = result.stats
-  if (Object.keys(stats).length === 0) return result
-
-  // Goalie minutes played. Skaters carry the same clock, so it is credited by the line's GROUP,
-  // which the ingest stores beside `stats` (rollingInsightsGameLogs.ts `normalizedStatMapFor`).
-  // Only rows ingested after time on ice was stored carry it; older rows simply score 0 here.
-  if (isRecord(raw) && raw.group === 'goalies' && isRecord(raw.stats)) {
+  // The same clock appears in both groups. A skater rate needs actual minutes and appearances.
+  if (isRecord(raw) && isRecord(raw.stats)) {
     const minutes = asNumber(raw.stats.time_on_ice_minutes)
-    if (minutes !== undefined) stats.g_toi = minutes
+    if (minutes !== undefined && minutes >= 0) {
+      if (raw.group === 'goalies') stats.g_toi = minutes
+      if (raw.group === 'skaters') {
+        stats.skater_toi = minutes
+        stats.skater_gp = Number(minutes > 0)
+      }
+    }
   }
+
+  if (Object.keys(stats).length === 0) return result
 
   if (isRecord(raw) && raw.group === 'goalies') {
     // max(vendor, derived), clamped: a vendor fix later can never make one game two wins.

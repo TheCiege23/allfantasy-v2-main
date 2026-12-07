@@ -14,7 +14,9 @@ export function readEspnCategoryPlayoff(source: unknown) {
   const firstWeek = Number(schedule.matchupPeriodCount) + 1
   const currentWeek = Number(status.currentMatchupPeriod)
   const fieldSize = Number(schedule.playoffTeamCount)
-  if (!/CATEGOR/i.test(String(scoring.scoringType ?? '')) || !Number.isInteger(season) ||
+  const scoringType = String(scoring.scoringType ?? '')
+  const points = /^(H2H_)?POINTS$/i.test(scoringType)
+  if ((!points && !/CATEGOR/i.test(scoringType)) || !Number.isInteger(season) ||
     !Number.isInteger(firstWeek) || firstWeek < 2 || !Number.isInteger(currentWeek) || currentWeek < firstWeek ||
     !Number.isInteger(fieldSize) || fieldSize < 2 || fieldSize > 32) return null
 
@@ -39,6 +41,8 @@ export function readEspnCategoryPlayoff(source: unknown) {
       (tier && tier !== 'WINNERS_BRACKET')) return []
     const underway = week === currentWeek && [game.home, game.away].some((side) => {
       const data = row(side)
+      if (points) return [data.totalPoints, ...Object.values(row(data.pointsByScoringPeriod))]
+        .some((score) => typeof score === 'number' && Number.isFinite(score) && score !== 0)
       return Number(data.gamesPlayed) > 0 || Object.values(row(row(data.cumulativeScore).scoreByStat))
         .some((stat) => typeof row(stat).score === 'number' && row(stat).score !== 0)
     })

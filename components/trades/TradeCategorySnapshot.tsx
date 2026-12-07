@@ -130,7 +130,7 @@ export function TradeCategorySnapshot({ leagueId }: { leagueId: string }) {
             <option value="">Choose a team</option>
             {template.teams.map((row) => <option value={row.externalId} key={row.externalId}>{row.teamName}</option>)}
           </select>
-        </label> : <p className="text-xs text-white/65">Include every team and these raw stats {template.statFields.join(', ')}. Use the actual counts behind percentages.</p>}
+        </label> : <p className="text-xs text-white/65">Include every team and these raw stats {template.statFields.join(', ')}. Combined counts such as H/AB, FGM/FGA, FTM/FTA and SV/SA can stay in one column.</p>}
         <textarea aria-label="Paste host table" className="block w-full rounded border border-white/20 bg-black/30 p-2"
           rows={4} value={paste} onChange={(event) => setPaste(event.target.value)} />
         <button type="button" className="af-btn af-btn--ghost" disabled={!paste.trim()} onClick={addTable}>Add table to snapshot</button>

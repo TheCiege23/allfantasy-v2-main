@@ -49,7 +49,9 @@ const extraNhl = [component('g_sv', 'Saves'), component('g_sa', 'Shots against')
   component('g_ga', 'Goals against', 'g_ga', 'lower'), component('g_start', 'Goalie starts'),
   component('g_loss', 'Goalie losses', 'g_loss', 'lower'), component('g_otl', 'Overtime losses', 'g_otl', 'lower'),
   component('pts', 'Points'), component('fow', 'Faceoffs won'), component('fol', 'Faceoffs lost', 'fol', 'lower'), component('shp', 'Short-handed points'),
-  component('tk', 'Takeaways'), component('stp', 'Special Teams Points'), ratio('nhl_sh_pct', 'Shooting %', 'g', 'sog')]
+  component('tk', 'Takeaways'), component('stp', 'Special Teams Points'), ratio('nhl_sh_pct', 'Shooting %', 'g', 'sog'),
+  ratio('nhl_skater_toi_per_game', 'Time On Ice Per Game', 'skater_toi', 'skater_gp'),
+  component('skater_gp', 'Skater Games Played'), component('skater_toi', 'Skater Minutes Played')]
 const nhlAliases = { saves: 'g_sv', shotsagainst: 'g_sa', shotsagainstgoalies: 'g_sa', goalietimeonice: 'g_toi',
   goalieminutes: 'g_toi', goalsagainst: 'g_ga', goaliestarts: 'g_start', goalieappearances: 'g_start', goaltenderappearances: 'g_start' }
 Object.assign(aliases.NHL!, nhlAliases)

@@ -26,6 +26,7 @@
  * `V2KZEDYPMM8JP61B` is a 400. Never normalise the case of one.
  */
 
+import { isImportedCategoryKey } from '@/lib/import-os/collector/importedCategorySnapshots'
 import { SOCCER_CONFIG } from '@/lib/sportConfig/configs/soccer'
 import { fantraxDisplayName } from './fantraxPlayerName'
 import { isFantraxSoccerScoring } from './fantraxScoring'
@@ -823,7 +824,7 @@ export function parseFantraxCategoryTotals(raw: unknown): Record<string, number>
       ? item.category as Record<string, unknown> : item
     const key = String(category.id ?? category.categoryId ?? category.name ?? category.shortName ?? category.abbreviation ?? '').trim()
     const value = numericCategoryValue(item.value)
-    if (!/^[A-Za-z0-9_. %/-]{1,60}$/.test(key) || value == null || Object.hasOwn(totals, key)) continue
+    if (!isImportedCategoryKey(key) || value == null || Object.hasOwn(totals, key)) continue
     totals[key] = value
   }
   return totals
@@ -839,7 +840,7 @@ function parsePairCategoryTotals(raw: unknown): { away: Record<string, number>; 
     const category = item.category && typeof item.category === 'object' && !Array.isArray(item.category)
       ? item.category as Record<string, unknown> : item
     const key = String(category.id ?? category.categoryId ?? category.name ?? category.shortName ?? category.abbreviation ?? '').trim()
-    if (!/^[A-Za-z0-9_. %/-]{1,60}$/.test(key)) continue
+    if (!isImportedCategoryKey(key)) continue
     const awayValue = parseFantraxCategoryTotals([{ id: key, value: item.away }])[key]
     const homeValue = parseFantraxCategoryTotals([{ id: key, value: item.home }])[key]
     if (awayValue == null || homeValue == null || Object.hasOwn(away, key)) continue

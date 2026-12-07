@@ -568,6 +568,7 @@ describe('getMatchupScores — the endpoint nothing called', () => {
         { name: 'Passing Yards', away: { value: { value: 250, formatted: '250' } },
           home: { value: { value: 280, formatted: '280' } } },
         { name: 'Touchdowns', away: { value: 2 }, home: { value: 3 } },
+        { name: 'Wins (Goalies only)', away: { value: 2 }, home: { value: 1 } },
         { name: 'Unknown', away: { formatted: '-' }, home: { value: 4 } },
       ],
     }] })
@@ -575,8 +576,8 @@ describe('getMatchupScores — the endpoint nothing called', () => {
     const res = await getFantraxMatchupScores('v2kzedypmm8jp61b', 2)
     expect(res.ok).toBe(true)
     if (!res.ok) return
-    expect(res.data.matchups[0].away.categories).toEqual({ 'Passing Yards': 250, Touchdowns: 2 })
-    expect(res.data.matchups[0].home.categories).toEqual({ 'Passing Yards': 280, Touchdowns: 3 })
+    expect(res.data.matchups[0].away.categories).toEqual({ 'Passing Yards': 250, Touchdowns: 2, 'Wins (Goalies only)': 2 })
+    expect(res.data.matchups[0].home.categories).toEqual({ 'Passing Yards': 280, Touchdowns: 3, 'Wins (Goalies only)': 1 })
   })
 
   /**
