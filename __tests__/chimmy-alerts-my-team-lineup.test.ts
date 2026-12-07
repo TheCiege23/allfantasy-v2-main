@@ -15,7 +15,7 @@ const { optimizeLineup } = await import('@/lib/decision-os/lineup/bestLineup')
 const NOW = new Date('2026-11-22T15:00:00Z')
 const SUNDAY = new Date('2026-11-22T18:00:00Z')
 const player = (id: string, position: string, points: number | null, over: Record<string, unknown> = {}) => ({
-  sleeperId: id, name: `Player ${id}`, position, team: 'AAA', injuryStatus: null, ruledOut: false, onBye: false,
+  sleeperId: id, name: `Player ${id}`, position, team: 'JAX', injuryStatus: null, ruledOut: false, onBye: false,
   afProjectedPoints: points, kickoff: SUNDAY, ...over,
 })
 const slot = (label: string, p: ReturnType<typeof player> | null) => ({ slotLabel: label, benchCheck: null, player: p, empty: p == null })
@@ -32,7 +32,10 @@ describe('the lineup alerts answer from My Team', () => {
     const starters = [slot('RB', player('1', 'RB', 6)), slot('WR', player('2', 'WR', 14))]
     const bench = [player('3', 'RB', 15)]
     const d = data(starters, bench)
-    const out = lineupOptimizationFromMyTeam(d, NOW)
+    const out = lineupOptimizationFromMyTeam(d, NOW, {
+      directory: { '1': { team: 'JAX' }, '2': { team: 'JAX' }, '3': { team: 'JAX' } },
+      kickoffs: new Map([['JAX', SUNDAY]]),
+    })
     const mine = optimizeLineup({ starters: starters as never, bench: bench as never, sport: 'NFL', now: NOW })!
     expect(out.status).toBe('ready')
     if (out.status !== 'ready' || mine.state !== 'improve') throw new Error('expected a swap')
@@ -96,8 +99,9 @@ describe('the lineup alerts answer from My Team', () => {
     const { readFileSync } = await import('node:fs')
     for (const f of ['lib/chimmy-alerts/runLineupCheck.ts', 'lib/chimmy-alerts/runSlateLockCheck.ts']) {
       const src = readFileSync(f, 'utf8')
-      expect(src).toMatch(/^\s*optimize: \(leagueId, userId\) => myTeamLineupOptimization\(leagueId, userId\),$/m)
-      expect(src).not.toMatch(/^\s*optimize: \(leagueId, userId\) => buildLineupOptimization/m)
+      expect(src).toContain("import { createMyTeamNotificationOptimizer } from './myTeamLineupOptimization'")
+      expect(src).toContain('const optimize = deps.optimize ?? createMyTeamNotificationOptimizer(kickoffs, now)')
+      expect(src).toContain('await optimize(league.id, userId)')
     }
   })
 })
