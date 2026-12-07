@@ -222,6 +222,7 @@ export function renderChopRelease(args: {
   leagueName: string
   choppedTeamNames: readonly string[]
   releasedIds: readonly string[]
+  eligibleReleasedIds?: ReadonlySet<string>
   plan: FaabBidPlan
   baseUrl?: string | null
 }): ChopReleaseMessage | null {
@@ -235,7 +236,9 @@ export function renderChopRelease(args: {
   const league = shortName(args.leagueName)
   const hold = plan.remaining != null ? `hold your ${money(plan.remaining)}` : 'hold your FAAB'
 
-  const named = plan.outcome === 'bid' ? plan.upgrades.filter((b) => released.has(b.id)) : []
+  const named = plan.outcome === 'bid'
+    ? plan.upgrades.filter((b) => released.has(b.id) && (args.eligibleReleasedIds?.has(b.id) ?? true))
+    : []
   const shown = named.slice(0, CHOP_RELEASE_MAX_BIDS)
   const more = named.length - shown.length
   const moreLine = more > 0 ? ` (+${more} more in your plan.)` : ''
@@ -251,7 +254,9 @@ export function renderChopRelease(args: {
     // The plan wants bids, just not on anyone this roster released: say that, and no figure.
     kind = 'nothing_released'
     title = `Chop in ${league}: nothing to chase`
-    action = 'Nothing released improves your lineup. Your full bid plan is a tap away.'
+    action = args.eligibleReleasedIds
+      ? 'Chimmy found no verified starter upgrades in this release.'
+      : 'Nothing released improves your lineup. Your full bid plan is a tap away.'
   } else if (shown.every((b) => b.ceiling != null)) {
     kind = 'bid'
     title = `Chop in ${league}: Chimmy's bid plan`

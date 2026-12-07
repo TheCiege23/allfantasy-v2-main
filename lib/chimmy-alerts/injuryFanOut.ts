@@ -6,7 +6,8 @@ import { lineupFixLink, waiverClaimLink, type LinkLeague } from '@/lib/core-app/
 import { weekKickoffs } from '@/lib/core-app/playerGame'
 import { getPlayerImpact } from '@/lib/core-app/playerImpact'
 import { resolveSportsWeek } from '@/lib/core-app/sportsWeek'
-import { selectAuthoritativePlayerRow } from '@/lib/player-match/authoritativePlayerRow'
+import { currentNflRosterTeam, hasUpcomingNflGame, loadNflNotificationRoster } from '@/lib/sports-data/notificationPlayerRoster'
+import { sameNflTeam } from '@/lib/sports/teamRef'
 import type { FanOutAlert, FanOutLeague } from './injuryFanOutCopy'
 import { pickFreeAgent, type FreeAgentPick } from './freeAgentFallback'
 
@@ -26,8 +27,7 @@ import { pickFreeAgent, type FreeAgentPick } from './freeAgentFallback'
  * worse than none.
  *
  * Bounded: ONE impact read per player (it covers all his leagues), only for the player about to be
- * sent, under a time cap. Anything that fails or runs long falls back to the hydrate's own backup
- * name, and the sweep still sends.
+ * sent, under a time cap. If verification fails, the alert can still link to the lineup.
  */
 
 const IMPACT_TIMEOUT_MS = 8_000
@@ -95,7 +95,7 @@ export async function buildFanOutLeagues(userId: string, group: readonly FanOutA
   const teamIdByLeague = new Map(teams.map((t) => [t.leagueId, t.externalId]))
 
   // The league-scored backup per league, from the finder's picker. Only for a player with a Sleeper
-  // id in the NFL — the picker is keyed on it; anything else keeps the hydrate's name.
+  // id in the NFL, so the replacement can be verified by player ID.
   const top = group[0]!
   const sleeperId = str(top.metadata?.sleeperId)
   const sport = str(top.metadata?.sport)
@@ -103,33 +103,30 @@ export async function buildFanOutLeagues(userId: string, group: readonly FanOutA
   const startByLeague = new Map<string, string | null>()
   const nfl = Boolean(sleeperId && (sport == null || sport.toUpperCase() === 'NFL'))
   // This week's kickoffs, read once: the bench picker's locks and the free-agent fallback's both.
-  const kickoffs: Record<string, string> = nfl ? await loadNflWeekKickoffs() : {}
-  if (nfl && sleeperId) {
+  const [kickoffs, directory] = nfl
+    ? await Promise.all([
+        loadNflWeekKickoffs(),
+        withTimeout(loadNflNotificationRoster(), IMPACT_TIMEOUT_MS).catch(() => null),
+      ])
+    : [{} as Record<string, string>, null]
+  if (nfl && sleeperId && directory) {
     const picked = await withTimeout(
       (async () => {
-        const [impacts, player] = await Promise.all([
-          getPlayerImpact(sleeperId, userId, { leagueIds }),
-          /*
-           * 🛑 THE SLEEPER ROW'S TEAM, NOT WHICHEVER ROW COMES BACK FIRST (2026-10-12). An unordered
-           * findFirst on `sleeperId` picks among one row per ingest source, and the non-Sleeper rows
-           * got that id by a name match: on production that day 5864 is CB Byron Murphy (MIN) on its
-           * Sleeper row and DT Byron Murphy (SEA) on TheSportsDB's — so the corner's kickoff lock
-           * could be read off the Seahawks' game.
-           */
-          prisma.sportsPlayer
-            .findMany({
-              where: { sport: 'NFL', sleeperId },
-              select: { source: true, sleeperId: true, name: true, position: true, team: true, fetchedAt: true },
-            })
-            .then((rows) => selectAuthoritativePlayerRow(rows)?.row ?? null)
-            .catch(() => null),
-        ])
+        const impacts = await getPlayerImpact(sleeperId, userId, { leagueIds })
+        const team = currentNflRosterTeam(directory, sleeperId)
         const out = new Map<string, string | null>()
         for (const impact of impacts) {
           if (!impact.isStarting) continue
           // 'bad' asks the picker for the swap; the alert writes its own sentence from the real designation.
-          const call = leagueCall({ impact, player: { sleeperId, name, team: player?.team ?? null }, readinessTone: 'bad', kickoffs, nowIso: now.toISOString() })
-          out.set(impact.leagueId, call.swap?.startName ?? null)
+          const replacements = impact.replacements.available
+            ? { ...impact.replacements, data: impact.replacements.data.filter((r) =>
+                hasUpcomingNflGame(directory, r.playerId, kickoffs, now) &&
+                sameNflTeam(r.team, currentNflRosterTeam(directory, r.playerId)),
+              ) }
+            : impact.replacements
+          const call = leagueCall({ impact: { ...impact, replacements }, player: { sleeperId, name, team }, readinessTone: 'bad', kickoffs, nowIso: now.toISOString() })
+          const swap = call.swap
+          out.set(impact.leagueId, swap && hasUpcomingNflGame(directory, swap.startId, kickoffs, now) ? swap.startName : null)
         }
         return out
       })().catch(() => null),
@@ -143,8 +140,7 @@ export async function buildFanOutLeagues(userId: string, group: readonly FanOutA
   for (const a of group) {
     const l = a.leagueId ? byId.get(a.leagueId) : undefined
     if (!l) continue
-    const fallback = (a.metadata?.replacement as { playerName?: unknown } | null | undefined)?.playerName
-    const startName = startByLeague.has(l.id) ? startByLeague.get(l.id)! : str(fallback)
+    const startName = startByLeague.get(l.id) ?? null
     const link: LinkLeague = { id: l.id, platform: l.platform, platformLeagueId: l.platformLeagueId, season: l.season, name: l.name, teamId: teamIdByLeague.get(l.id) ?? null }
     const fix = fixLinkFor(link)
     out.push({
@@ -166,7 +162,7 @@ export async function buildFanOutLeagues(userId: string, group: readonly FanOutA
    * engine call each, inside FREE_AGENT_TIMEOUT_MS; anything that fails or runs long just leaves the
    * claim link, and the sweep still sends.
    */
-  const holes = nfl && sleeperId ? out.filter((l) => !l.startName).slice(0, FREE_AGENT_LEAGUE_CAP) : []
+  const holes = nfl && sleeperId && directory ? out.filter((l) => !l.startName).slice(0, FREE_AGENT_LEAGUE_CAP) : []
   if (holes.length > 0) {
     const picks = await withTimeout(freeAgentPicks(userId, sleeperId!, holes.map((l) => l.leagueId), kickoffs, now), FREE_AGENT_TIMEOUT_MS).catch(() => null)
     if (picks) {
@@ -208,6 +204,8 @@ export async function freeAgentPicks(
   )
   const all = options.flatMap((o) => o.candidates)
   if (all.length === 0) return out
+  const directory = await loadNflNotificationRoster().catch(() => null)
+  if (!directory) return out
   // Their designations, by name like every other injury read here; an unreadable feed filters nobody out.
   const facts = await resolveInjuryFacts({
     sport: 'NFL',
@@ -220,7 +218,11 @@ export async function freeAgentPicks(
     if (fact?.status) statusById.set(c.playerId, String(fact.status))
   }
   for (const o of options) {
-    const pick = pickFreeAgent(o.candidates, {
+    const candidates = o.candidates.filter((candidate) =>
+      hasUpcomingNflGame(directory, candidate.playerId, kickoffs, now) &&
+      sameNflTeam(candidate.team, currentNflRosterTeam(directory, candidate.playerId)),
+    )
+    const pick = pickFreeAgent(candidates, {
       kickoffs,
       club: (team) => normalizeTeamAbbrev(team) ?? null,
       statusById,

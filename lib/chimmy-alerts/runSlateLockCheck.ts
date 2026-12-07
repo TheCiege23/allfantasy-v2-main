@@ -1,7 +1,7 @@
 import 'server-only'
 
 import type { LineupOptimization } from '@/lib/chimmy/lineupOptimizerGrounding'
-import { myTeamLineupOptimization } from './myTeamLineupOptimization'
+import { createMyTeamNotificationOptimizer } from './myTeamLineupOptimization'
 import { latestProjectionWeek } from '@/lib/core-app/playerProjections'
 import { keepBestPerRealLeague } from '@/lib/core-app/realLeague'
 import { isCategoryAllowedForLeague } from '@/lib/notifications/leagueOverrides'
@@ -53,6 +53,7 @@ type SlateLockUserOutcome =
   | 'muted'
   | 'no_profile'
   | 'no_leagues'
+  | 'roster_unavailable'
   | 'error'
 
 export interface SlateLockDeps extends ProactiveDeliveryDeps {
@@ -88,15 +89,10 @@ function emptySlotClaimKey(season: string | number, week: number, leagueId: stri
   return `chimmy-slate-lock-empty:${season}-w${week}:${leagueId}`
 }
 
-const defaultDeps: SlateLockDeps = {
+const defaultDeps: Omit<SlateLockDeps, 'optimize'> = {
   ...proactiveDeliveryDeps,
   latestWeek: latestProjectionWeek,
   loadGames: loadRegularSeasonGames,
-  /*
-   * My Team's best lineup, not the weekly-feed optimizer (2026-11-21): the alert, the screen it opens and Chimmy are
-   * one answer. See `myTeamLineupOptimization.ts`.
-   */
-  optimize: (leagueId, userId) => myTeamLineupOptimization(leagueId, userId),
 }
 
 export async function runSlateLockCheck(
@@ -110,7 +106,7 @@ export async function runSlateLockCheck(
   } = {},
   overrides: Partial<SlateLockDeps> = {},
 ): Promise<SlateLockRun> {
-  const deps: SlateLockDeps = { ...defaultDeps, ...overrides }
+  const deps = { ...defaultDeps, ...overrides }
   const startedAt = Date.now()
   const budgetMs = opts.budgetMs ?? DEFAULT_BUDGET_MS
   const now = deps.now()
@@ -136,6 +132,7 @@ export async function runSlateLockCheck(
 
   const kickoffs = teamKickoffs(games)
   const isLocked = isLockedAt(kickoffs, now)
+  const optimize = deps.optimize ?? createMyTeamNotificationOptimizer(kickoffs, now)
   const inSlate = playsInSlate(kickoffs, slate)
   const audience = await deps.loadAudience(season, opts.userId ?? null)
   const userIds = rotation([...audience.keys()].sort(), now).slice(0, opts.limit ?? 500)
@@ -180,10 +177,15 @@ export async function runSlateLockCheck(
         continue
       }
 
+      let rosterUnavailable = false
       const checked: Array<{ check: LeagueLineupCheck; league: ProactiveAudienceLeague; emptyKey: string | null }> = []
       for (const league of leagues) {
-        const result = await deps.optimize(league.id, userId).catch(() => null)
+        const result = await optimize(league.id, userId).catch(() => null)
         leaguesChecked += 1
+        if (result?.status === 'unresolved' && result.reason === 'roster_unavailable') {
+          rosterUnavailable = true
+          break
+        }
         if (!result || result.status !== 'ready' || result.week.week !== week.week || result.week.season !== week.season) continue
         const emptyKey = emptySlotClaimKey(week.season, week.week, league.id)
         const emptyAlreadySaid = await deps.alreadySent(emptyKey)
@@ -195,6 +197,10 @@ export async function runSlateLockCheck(
             emptyKey: issues.some((i) => i.kind === 'empty_slots') ? emptyKey : null,
           })
         }
+      }
+      if (rosterUnavailable) {
+        tally('roster_unavailable')
+        continue
       }
       const kept = keepBestPerRealLeague(
         checked,

@@ -3,7 +3,9 @@ import 'server-only'
 import { resolveWaiverClaimWeek } from '@/lib/core-app/waiverClaimWeek'
 import { getWaiversBoard, type WaiversBoardData } from '@/lib/core-app/waiversBoard'
 import { isCategoryAllowedForLeague } from '@/lib/notifications/leagueOverrides'
-import type { ScheduledGame } from './lineupCheck'
+import { currentNflRosterTeam, eligibleNflRosterPlayer, loadNflNotificationRoster, type NflRosterDirectory } from '@/lib/sports-data/notificationPlayerRoster'
+import { sameNflTeam } from '@/lib/sports/teamRef'
+import { teamKickoffs, type ScheduledGame } from './lineupCheck'
 import {
   categoryOn,
   CLAIM_TTL_MS,
@@ -62,6 +64,7 @@ export interface WaiverCheckDeps extends ProactiveDeliveryDeps {
   latestWeek: (nowMs: number) => Promise<{ season: string; week: number; basis?: 'current' | 'next' } | null>
   loadGames: (season: number, week: number) => Promise<ScheduledGame[]>
   board: (userId: string, opts?: { week?: number | null }) => Promise<WaiversBoardData>
+  loadNflRoster: typeof loadNflNotificationRoster
 }
 
 export type WaiverCheckRun =
@@ -92,6 +95,7 @@ const defaultDeps: WaiverCheckDeps = {
   latestWeek: (nowMs) => resolveWaiverClaimWeek(nowMs),
   loadGames: loadRegularSeasonGames,
   board: getWaiversBoard,
+  loadNflRoster: loadNflNotificationRoster,
 }
 
 export async function runWaiverCheck(
@@ -118,6 +122,8 @@ export async function runWaiverCheck(
   const audience = await deps.loadAudience(season, opts.userId ?? null)
   const userIds = rotation([...audience.keys()].sort(), now).slice(0, opts.limit ?? 500)
   const dedupePrefix = waiverCheckDedupeKey(week.season, week.week)
+  const kickoffs = teamKickoffs(games)
+  let roster: Promise<NflRosterDirectory> | undefined
 
   const outcomes: Partial<Record<WaiverCheckUserOutcome, number>> = {}
   const previews: Array<{ userId: string; title: string; body: string }> = []
@@ -165,12 +171,14 @@ export async function runWaiverCheck(
       const board = await deps.board(userId, week.basis === 'next' ? { week: week.week } : {})
       // The board's week is the feed's, read again; a week that moved mid-run is not this run's.
       const sameWeek = board.at != null && board.at.week === week.week && board.at.season === week.season
-      const picks = sameWeek
-        ? selectWaiverPicks(
-            board.rows.filter((r) => allowed.has(r.leagueId)),
-            week.week,
-          )
-        : []
+      const rows = sameWeek ? board.rows.filter((r) => allowed.has(r.leagueId)) : []
+      const directory = rows.length > 0 ? await (roster ??= deps.loadNflRoster()) : null
+      const eligibleRows = directory ? rows.filter(({ add }) => {
+        const current = currentNflRosterTeam(directory, add.playerId)
+        return current != null && sameNflTeam(add.team, current) &&
+          eligibleNflRosterPlayer(directory, add.playerId) && kickoffs.has(current)
+      }) : []
+      const picks = selectWaiverPicks(eligibleRows, week.week)
       const message = renderWaiverCheck(picks, { baseUrl: deps.baseUrl() })
       if (!message) {
         tally('no_picks')

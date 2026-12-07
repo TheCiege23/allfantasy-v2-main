@@ -1,7 +1,7 @@
 import 'server-only'
 
 import type { LineupOptimization } from '@/lib/chimmy/lineupOptimizerGrounding'
-import { myTeamLineupOptimization } from './myTeamLineupOptimization'
+import { createMyTeamNotificationOptimizer } from './myTeamLineupOptimization'
 import { latestProjectionWeek } from '@/lib/core-app/playerProjections'
 import { keepBestPerRealLeague } from '@/lib/core-app/realLeague'
 import { isCategoryAllowedForLeague } from '@/lib/notifications/leagueOverrides'
@@ -63,6 +63,7 @@ export type LineupCheckUserOutcome =
   | 'muted'
   | 'no_profile'
   | 'no_leagues'
+  | 'roster_unavailable'
   | 'error'
 
 export type LineupCheckAudienceLeague = ProactiveAudienceLeague
@@ -99,15 +100,10 @@ export type LineupCheckRun =
 const CATEGORY = PROACTIVE_CATEGORY
 const DEFAULT_BUDGET_MS = 90_000
 
-const defaultDeps: LineupCheckDeps = {
+const defaultDeps: Omit<LineupCheckDeps, 'optimize'> = {
   ...proactiveDeliveryDeps,
   latestWeek: latestProjectionWeek,
   loadGames: loadRegularSeasonGames,
-  /*
-   * My Team's best lineup, not the weekly-feed optimizer (2026-11-21): the alert, the screen it opens and Chimmy are
-   * one answer. See `myTeamLineupOptimization.ts`.
-   */
-  optimize: (leagueId, userId) => myTeamLineupOptimization(leagueId, userId),
 }
 
 export async function runLineupCheck(
@@ -121,7 +117,7 @@ export async function runLineupCheck(
   } = {},
   overrides: Partial<LineupCheckDeps> = {},
 ): Promise<LineupCheckRun> {
-  const deps: LineupCheckDeps = { ...defaultDeps, ...overrides }
+  const deps = { ...defaultDeps, ...overrides }
   const startedAt = Date.now()
   const budgetMs = opts.budgetMs ?? DEFAULT_BUDGET_MS
   const now = deps.now()
@@ -137,7 +133,9 @@ export async function runLineupCheck(
   const window = lineupCheckWindow(mainSlate, now)
   if (window !== 'open' && !opts.force) return { ran: false, reason: window, week, mainSlate: mainSlate.toISOString() }
 
-  const isLocked = isLockedAt(teamKickoffs(games), now)
+  const kickoffs = teamKickoffs(games)
+  const isLocked = isLockedAt(kickoffs, now)
+  const optimize = deps.optimize ?? createMyTeamNotificationOptimizer(kickoffs, now)
   const audience = await deps.loadAudience(season, opts.userId ?? null)
   const userIds = rotation([...audience.keys()].sort(), now).slice(0, opts.limit ?? 500)
   const dedupePrefix = lineupCheckDedupeKey(week.season, week.week)
@@ -183,18 +181,27 @@ export async function runLineupCheck(
         continue
       }
 
+      let rosterUnavailable = false
       const checked: Array<{ check: LeagueLineupCheck; league: LineupCheckAudienceLeague }> = []
       // A user once started is finished: a check that skipped some leagues would claim the week
       // and then never mention them. The overshoot is bounded by one user's leagues.
       for (const league of leagues) {
-        const result = await deps.optimize(league.id, userId).catch(() => null)
+        const result = await optimize(league.id, userId).catch(() => null)
         leaguesChecked += 1
+        if (result?.status === 'unresolved' && result.reason === 'roster_unavailable') {
+          rosterUnavailable = true
+          break
+        }
         // The feed's week is read once per league; a week that moved mid-run is not this run's week.
         if (!result || result.status !== 'ready' || result.week.week !== week.week || result.week.season !== week.season) continue
         const issues = findLineupIssues(result, isLocked)
         if (issues.length > 0) {
           checked.push({ check: { leagueId: league.id, leagueName: league.name ?? 'Your league', week: week.week, issues }, league })
         }
+      }
+      if (rosterUnavailable) {
+        tally('roster_unavailable')
+        continue
       }
       // One line per real league (see the header): the copy with more to fix wins, ties by id.
       const found = keepBestPerRealLeague(

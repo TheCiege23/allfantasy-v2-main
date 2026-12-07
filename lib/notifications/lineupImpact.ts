@@ -3,6 +3,8 @@ import 'server-only'
 import { leagueCall } from '@/lib/core-app/leagueCall'
 import type { MoveTone } from '@/lib/core-app/playerMoves'
 import { prisma } from '@/lib/prisma'
+import { currentNflRosterTeam, hasUpcomingNflGame, loadNflNotificationRoster } from '@/lib/sports-data/notificationPlayerRoster'
+import { sameNflTeam } from '@/lib/sports/teamRef'
 import type { StatusBucket } from './playerNewsStatus'
 import { lineupImpactKind, type LeagueLineupImpact } from './lineupImpactCopy'
 import { isBestBallLeagueRow } from '@/lib/core-app/leagueBestBall'
@@ -93,8 +95,12 @@ export async function resolveLineupImpacts(args: {
         import('@/lib/core-app/playerImpact'),
         import('@/lib/chimmy-alerts/injuryFanOut'),
       ])
-      const [impacts, kickoffs] = await Promise.all([getPlayerImpact(sleeperId, args.userId, { leagueIds }), loadNflWeekKickoffs()])
-      return { impacts, kickoffs }
+      const [impacts, kickoffs, directory] = await Promise.all([
+        getPlayerImpact(sleeperId, args.userId, { leagueIds }),
+        loadNflWeekKickoffs(),
+        loadNflNotificationRoster(),
+      ])
+      return { impacts, kickoffs, directory }
     })().catch(() => null),
     IMPACT_TIMEOUT_MS,
   )
@@ -102,21 +108,28 @@ export async function resolveLineupImpacts(args: {
 
   const tone = toneFor(args.bucket)
   const out: LeagueLineupImpact[] = picked.impacts.filter((impact) => !bestBall.has(impact.leagueId)).map((impact) => {
+    const replacements = impact.replacements.available
+      ? { ...impact.replacements, data: impact.replacements.data.filter((r) =>
+          hasUpcomingNflGame(picked.directory, r.playerId, picked.kickoffs, now) &&
+          sameNflTeam(r.team, currentNflRosterTeam(picked.directory, r.playerId)),
+        ) }
+      : impact.replacements
     const call = leagueCall({
-      impact,
-      player: { sleeperId, name: args.playerName, team: args.team },
+      impact: { ...impact, replacements },
+      player: { sleeperId, name: args.playerName, team: currentNflRosterTeam(picked.directory, sleeperId) },
       readinessTone: tone,
       kickoffs: picked.kickoffs,
       nowIso: now.toISOString(),
     })
-    const kind = lineupImpactKind({ bucket: args.bucket, prior: args.prior, isStarting: impact.isStarting, call })
+    const swap = call.swap && hasUpcomingNflGame(picked.directory, call.swap.startId, picked.kickoffs, now) ? call.swap : null
+    const kind = lineupImpactKind({ bucket: args.bucket, prior: args.prior, isStarting: impact.isStarting, call: call.swap && !swap ? null : call })
     const bench = kind === 'bench_should_start'
     return {
       leagueId: impact.leagueId,
       leagueName: impact.leagueName,
       kind,
-      startName: bench ? args.playerName : (call.swap?.startName ?? null),
-      benchName: bench ? (call.swap?.benchName ?? null) : null,
+      startName: swap?.startName ?? null,
+      benchName: bench ? (swap?.benchName ?? null) : null,
       delta: bench ? (impact.startOver?.delta ?? null) : null,
       freeAgent: null,
       fixHref: call.fix?.href ?? null,

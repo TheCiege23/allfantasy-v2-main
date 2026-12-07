@@ -91,6 +91,7 @@ beforeEach(() => {
     }),
     resolveWeek: vi.fn(async () => ({ seasonYear: 2026, week: 5 })),
     computePlan: vi.fn(async (_l: string, u: string) => bidPlan(u)),
+    loadNflRoster: vi.fn(async () => ({ p2: { team: 'BUF' } })),
     loadSettings: vi.fn(async () => ({ notifications: prefsWith(), chimmy: null })),
     alreadySent: vi.fn(async (key: string) => claimed.has(key)),
     claim: vi.fn(async (key: string) => {
@@ -110,6 +111,15 @@ async function seedThenChop() {
 }
 
 describe('runChopReleaseCheck', () => {
+  it('does not name a released player whose NFL team is missing', async () => {
+    await seedThenChop()
+    deps.loadNflRoster = vi.fn(async () => ({ p2: { team: null, active: true } }))
+    const run = await runChopReleaseCheck({ dryRun: true }, deps)
+    expect(run).toMatchObject({ outcomes: { would_send: 2 } })
+    if (!run.ran) throw new Error('expected previews')
+    expect(run.previews.every((preview) => preview.body.includes('3 players hit waivers') && !preview.body.includes('Ashton Vale'))).toBe(true)
+  })
+
   it('🛑 flag OFF: nothing is read, written or sent — even with a chop sitting there', async () => {
     await seedThenChop()
     vi.clearAllMocks()
