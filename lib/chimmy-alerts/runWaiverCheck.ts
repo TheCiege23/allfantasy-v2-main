@@ -203,7 +203,7 @@ export async function runWaiverCheck(
         title: message.title,
         body: message.body,
         actionHref: message.actionHref,
-        actionLabel: 'Ask Chimmy',
+        actionLabel: 'Review pickup',
         leagueId: picks.length === 1 ? picks[0]!.leagueId : null,
         severity: 'medium',
         meta: {
@@ -214,6 +214,7 @@ export async function runWaiverCheck(
           week: week.week,
           leagueIds: picks.map((p) => p.leagueId),
           picks: picks.length,
+          ...(message.imageUrl ? { imageUrl: message.imageUrl } : {}),
         },
         dedupePrefix,
         skipChannels: { sms: true, email: Boolean(channels?.disableEmail), push: Boolean(channels?.disablePush) },

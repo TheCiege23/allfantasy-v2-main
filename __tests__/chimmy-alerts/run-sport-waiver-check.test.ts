@@ -166,7 +166,7 @@ describe('runSportWaiverCheck', () => {
       category: 'lineup_reminders',
       type: 'chimmy_waiver_check',
       title: "Chimmy's NBA waiver pick for League N1: Add N1 (+5.0 pts/game)",
-      actionLabel: 'Ask Chimmy',
+      actionLabel: 'Review pickup',
       leagueId: 'N1',
       dedupePrefix: 'chimmy-waiver-check:sports:2026-11-10',
       skipChannels: { sms: true, email: false, push: false },

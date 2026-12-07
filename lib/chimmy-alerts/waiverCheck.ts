@@ -1,9 +1,9 @@
 import type { WaiverBoardRow, WaiverPlayer } from '@/lib/core-app/waiversBoard'
-import { renderDigestEmail } from '@/lib/notifications/designedEmail'
-import { escapeHtml } from '@/lib/trade-intel/tradeGradeEmail'
+import { renderNotificationEmail } from '@/lib/notifications/designedNotificationEmail'
+import { nflNotificationImage, notificationImageUrl } from '@/lib/notifications/notificationImages'
 import { preferenceMuteReason, type ChimmyAlertPreferenceMuteReason } from './ChimmyAlertSuppressionEngine'
 import type { ScheduledGame } from './lineupCheck'
-import { chimmyChatHref, pushSetupEmailLine, type ProactiveFrom } from './proactiveLinks'
+import { chimmyChatHref, type ProactiveFrom } from './proactiveLinks'
 import type { ChimmyAlertUserPreferences } from './types'
 
 /**
@@ -177,6 +177,7 @@ type WaiverCheckMessage = {
   title: string
   body: string
   actionHref: string
+  imageUrl: string | null
   email: { subject: string; html: string }
 }
 
@@ -199,31 +200,26 @@ export function renderWaiverCheck(
   if (body.length > BODY_MAX) body = `${body.slice(0, BODY_MAX - 1).trimEnd()}…`
 
   const base = opts.baseUrl ?? ''
-  const link = (href: string, label: string) =>
-    `<a href="${escapeHtml(`${base}${href}`)}" style="color:#ffffff;font-weight:700;text-decoration:underline">${escapeHtml(label)}</a>`
-
-  const blocks = picks
-    .map((p) => {
-      const faab = p.faabRemaining != null ? ` · $${p.faabRemaining} FAAB left` : ''
-      return `<div style="margin:0 0 16px 0">
-  <div style="font-size:15px;font-weight:800;color:#ffffff;margin:0 0 6px 0">${escapeHtml(p.leagueName.trim() || 'Your league')}</div>
-  <div style="margin:0 0 4px 0;color:#d4d4d8">Add <strong style="color:#ffffff">${escapeHtml(who(p.add))}</strong> — ${fmt(p.add.projected)} pts</div>
-  <div style="margin:0 0 4px 0;color:#d4d4d8">Drop ${escapeHtml(who(p.drop))} — ${fmt(p.drop.projected)} pts</div>
-  <div style="margin:0 0 6px 0;color:#a1a1aa">+${fmt(p.netGain)} projected pts in week ${p.week}${escapeHtml(faab)}</div>
-  <div>${link(waiverCheckHref(p, 'waiver_check_email'), 'Ask Chimmy about this move →')} &nbsp; ${link(waiverBoardHref(p.leagueId), 'See the whole wire')}</div>
-</div>`
-    })
-    .join('')
-
-  const html = renderDigestEmail({
-    eyebrow: `Chimmy · Week ${week} waiver check`,
-    title: picks.length === 1 ? 'One pickup worth a claim' : `${picks.length} pickups worth a claim`,
-    sub:
-      "The player nobody rosters in each league who would add the most to your starting lineup, with the bench player to cut for him — scored under that league's rules for the week ahead. Rosters as of the last sync, and unrostered isn't always claimable: if he's gone, ask me for the next one.",
-    bodyHtml: blocks + pushSetupEmailLine(escapeHtml(base)),
-    cta: { href: `${base}${waiverCheckHref(top, 'waiver_check_email')}`, label: 'Ask Chimmy' },
-    baseUrl: opts.baseUrl ?? null,
+  const photo = (p: WaiverPick) => notificationImageUrl(p.add.imageUrl) ?? nflNotificationImage(p.add.playerId)
+  const sections = picks.map((p) => ({
+    title: p.leagueName.trim() || 'Your league',
+    items: [{
+      title: `Add ${who(p.add)}`,
+      detail: `Drop ${p.drop.name} · +${fmt(p.netGain)} projected pts${p.faabRemaining == null ? '' : ` · $${p.faabRemaining} FAAB left`}`,
+      imageUrls: [photo(p)],
+    }],
+    actions: [
+      { label: 'Review pickup', href: `${base}${waiverCheckHref(p, 'waiver_check_email')}` },
+      { label: 'View waivers', href: `${base}${waiverBoardHref(p.leagueId)}` },
+    ],
+  }))
+  const html = renderNotificationEmail({
+    category: `Week ${week} · Waivers`,
+    title: picks.length === 1 ? 'One pickup to review' : `${picks.length} pickups to review`,
+    summary: 'Confirm each player is available before placing a claim.',
+    sections,
+    baseUrl: opts.baseUrl,
   })
 
-  return { title, body, actionHref: waiverCheckHref(top), email: { subject: title, html } }
+  return { title, body, actionHref: waiverCheckHref(top), imageUrl: photo(top), email: { subject: title, html } }
 }

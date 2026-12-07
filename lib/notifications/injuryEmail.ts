@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { renderDigestEmail } from '@/lib/notifications/designedEmail'
+import { renderNotificationEmail } from '@/lib/notifications/designedNotificationEmail'
 
 /**
  * The injury email. There was not one.
@@ -27,6 +27,7 @@ import { renderDigestEmail } from '@/lib/notifications/designedEmail'
 type InjuryEmailAlert = {
   title: string
   message: string
+  imageUrl?: string | null
   leagueName?: string | null
   leagueId?: string | null
   /**
@@ -42,15 +43,6 @@ function absolute(href: string, baseUrl: string | null | undefined): string {
   return href.startsWith('/') ? `${baseUrl ?? ''}${href}` : href
 }
 
-/** Minimal escaping — renderDigestEmail is explicit that the caller owns it. */
-function esc(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-}
-
 export function renderInjuryEmail(params: {
   alerts: InjuryEmailAlert[]
   baseUrl?: string | null
@@ -63,31 +55,24 @@ export function renderInjuryEmail(params: {
       ? alerts[0].title
       : `${alerts.length} starters need a look before kickoff`
 
-  const rows = alerts
-    .map((a) => {
-      const where = a.leagueName ? `<span style="color:#8b8fa3"> · ${esc(a.leagueName)}</span>` : ''
-      const links = (a.fixLinks ?? [])
-        .map((l) => `<br><a href="${esc(absolute(l.href, params.baseUrl))}" style="color:#7dd3fc">${esc(l.label ?? `Fix your lineup in ${l.leagueName}`)} →</a>`)
-        .join('')
-      return `<p style="margin:0 0 12px 0;font-size:15px;line-height:1.5">
-  <strong style="color:#ffffff">${esc(a.title)}</strong>${where}<br>
-  <span style="color:#c7cad8">${esc(a.message)}</span>${links}
-</p>`
-    })
-    .join('\n')
+  const sections = alerts.map((alert) => ({
+    title: alert.leagueName ?? undefined,
+    items: [{ title: alert.title, detail: alert.message, imageUrls: [alert.imageUrl] }],
+    actions: alert.fixLinks?.map((link) => ({
+      label: link.label ?? `Fix your lineup in ${link.leagueName}`,
+      href: absolute(link.href, params.baseUrl),
+    })),
+  }))
+  if (sections.every((section) => !section.actions?.length)) {
+    sections[0]!.actions = [{ label: 'Open your lineups', href: `${params.baseUrl ?? ''}/core` }]
+  }
 
-  const html = renderDigestEmail({
-    eyebrow: 'Lineup check',
-    title: alerts.length === 1 ? 'A starter needs a look' : `${alerts.length} starters need a look`,
-    /*
-     * The sub-line says where the claim comes from. A manager who knows this
-     * is built from the injury feed and his own lineups can judge it; one who
-     * does not will read it as an opinion.
-     */
-    sub: 'From the injury feed, matched against the lineups you have set.',
-    bodyHtml: rows,
-    cta: { href: `${params.baseUrl ?? ''}/core`, label: 'Open your lineups' },
-    baseUrl: params.baseUrl ?? null,
+  const html = renderNotificationEmail({
+    category: 'Injury alert',
+    title: alerts.length === 1 ? 'A starter needs attention' : `${alerts.length} starters need attention`,
+    summary: 'From the injury feed and your current lineups.',
+    sections,
+    baseUrl: params.baseUrl,
   })
 
   return { subject, html }

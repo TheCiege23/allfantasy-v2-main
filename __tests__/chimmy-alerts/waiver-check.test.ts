@@ -176,7 +176,7 @@ describe('what it says', () => {
     const chatLinks = [...m.email.html.matchAll(/href="([^"]+)"/g)]
       .map((x) => x[1]!.replace(/&amp;/g, '&'))
       .filter((h) => h.includes('/chimmy/chat'))
-    expect(chatLinks.length).toBeGreaterThanOrEqual(2) // the per-league link and the button
+    expect(chatLinks).toHaveLength(1)
     for (const h of chatLinks) expect(new URL(h).searchParams.get('from')).toBe('waiver_check_email')
     expect(m.email.html).toContain(`https://allfantasy.ai${waiverBoardHref('L-1')}`)
   })
@@ -195,7 +195,7 @@ describe('what it says', () => {
   it('says what it cannot know, and never says AI to a customer', () => {
     const m = renderWaiverCheck([pick('L1', 5), pick('L2', 3)])!
     // The subline is escaped, apostrophe included.
-    expect(m.email.html).toMatch(/unrostered isn(?:'|&#39;|&#x27;)t always claimable/)
+    expect(m.email.html).toContain('Confirm each player is available before placing a claim.')
     for (const text of [m.title, m.body, m.email.html]) expect(text).not.toMatch(/\bAI\b/)
   })
 
