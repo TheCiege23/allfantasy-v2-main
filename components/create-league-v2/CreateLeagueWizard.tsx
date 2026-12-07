@@ -13,7 +13,7 @@ import { bestBallCompetitionOf, fitBestBallToTeamCount } from '@/lib/create-leag
 import { bestBallPoolCheckForWizard, playerSupplyCheckForWizard, survivorAvailabilityForWizard, survivorAvailabilityMessage } from '@/lib/create-league-v2/form-completion'
 import { isSurvivorDefaultFormatSport } from '@/lib/survivor/survivorCreationAvailability'
 import { SG_CREATE_TRIBE_COUNTS } from '@/lib/survivor-guillotine/createFit'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { getFormatExplainer } from '@/lib/create-league-v2/format-explainers'
 import {
   fieldsTouchedByPatch,
@@ -79,7 +79,7 @@ import {
   getDynastySportPresets,
   matchDynastySportPreset,
 } from '@/lib/dynasty-core/DynastySportPresets'
-import { DYNASTY_FORMAT_UI_COPY, DYNASTY_REVIEW_COPY, SPLIT_STARTUP_COPY, STARTUP_TAXI_ROUNDS_COPY, dynastyFormatLang, dynastySportPresetCopy } from '@/lib/i18n/dynasty-format-copy'
+import { DYNASTY_CREATION_OPTIONS_COPY, DYNASTY_FORMAT_UI_COPY, DYNASTY_REVIEW_COPY, SPLIT_STARTUP_COPY, STARTUP_TAXI_ROUNDS_COPY, dynastyFormatLang, dynastySportPresetCopy } from '@/lib/i18n/dynasty-format-copy'
 import type { LeagueSport } from '@prisma/client'
 import { resolveDynastyCreationRoster } from '@/lib/league-creation/canonical/dynastyCreationRoster'
 
@@ -649,6 +649,8 @@ export function CreateLeagueWizard(props: WizardProps) {
       root.querySelector<HTMLElement>('[aria-invalid="true"], [data-field-error]') ??
       root.querySelector<HTMLElement>('[data-testid="g30-step-notice"]')
     if (!target) return
+    const disclosure = target.closest('details')
+    if (disclosure) disclosure.open = true
     if (typeof target.scrollIntoView === 'function') {
       target.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'center' })
     }
@@ -1739,12 +1741,51 @@ export function ReversalRoundPicker({ state, onChange }: Pick<WizardProps, 'stat
   )
 }
 
+function CreateOptionsDisclosure({
+  label,
+  summary,
+  group,
+  hasError,
+  testId,
+  children,
+}: {
+  label: string
+  summary?: string
+  group?: string
+  hasError?: boolean
+  testId: string
+  children: ReactNode
+}) {
+  const detailsRef = useRef<HTMLDetailsElement>(null)
+  useEffect(() => {
+    if (hasError && detailsRef.current) detailsRef.current.open = true
+  }, [hasError])
+
+  return (
+    <details
+      ref={detailsRef}
+      name={group}
+      className="group rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)]"
+      data-testid={testId}
+    >
+      <summary className="flex min-h-12 cursor-pointer touch-manipulation list-none items-center justify-between gap-3 rounded-xl px-4 py-3 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-500 [&::-webkit-details-marker]:hidden">
+        <span className="min-w-0">
+          <span className="block font-bold">{label}</span>
+          {summary ? <span className="block break-words text-xs text-[color:var(--text-secondary)]">{summary}</span> : null}
+        </span>
+        <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 transition group-open:rotate-180 motion-reduce:transition-none" />
+      </summary>
+      <div className="space-y-4 border-t border-[color:var(--border-subtle)] p-4">{children}</div>
+    </details>
+  )
+}
+
 export function DraftStep({
   state,
   onChange,
   fieldErrors,
 }: Pick<WizardProps, 'state' | 'onChange' | 'fieldErrors'>) {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
   const leagueType = getEffectiveLeagueType(state) ?? 'redraft'
   const draftTypes = state.idpSelected ? getIdpDraftTypeOptions() : getDraftTypeOptions(leagueType, state.sport)
   // Only presets the server accepts for this concept and sport. The unfiltered list offered
@@ -1755,6 +1796,98 @@ export function DraftStep({
     sport: state.sport,
     idpSelected: state.idpSelected,
   })
+
+  const dynasty = leagueType === 'dynasty'
+  const copy = DYNASTY_CREATION_OPTIONS_COPY[dynastyFormatLang(language)]
+  const selectedScoring = scoringPresets.find((preset) => preset.id === state.scoringPresetId)
+  const scoringSummary = [
+    selectedScoring ? scoringPresetLabel(t, selectedScoring) : null,
+    sportOffersTePremium(state.sport) && state.tePremium && state.tePremiumPoints != null
+      ? `TEP +${state.tePremiumPoints}`
+      : null,
+  ].filter(Boolean).join(' · ')
+  const reversalPicker = isThirdRoundReversalAvailable(state.draftType)
+    ? <ReversalRoundPicker state={state} onChange={onChange} />
+    : null
+  const scoringOptions = (
+    <>
+        <div className="grid gap-4 md:max-w-sm">
+          <label className="space-y-2">
+            <span className="text-xs font-black uppercase tracking-wide text-[color:var(--text-tertiary)]">
+              {t('createLeague.g30.scoring.label')}
+              <HelpTip label={t('createLeague.g30.scoring.label')} testId="g30-help-scoring">{help(t, 'scoring')}</HelpTip>
+            </span>
+            <select
+              value={state.scoringPresetId}
+              onChange={(event) => onChange({ scoringPresetId: event.target.value })}
+              className={fieldClass(Boolean(fieldErrors?.scoringPreset))}
+              aria-invalid={Boolean(fieldErrors?.scoringPreset) || undefined}
+              data-testid="g30-scoring-preset"
+            >
+              {scoringPresets.map((preset) => (
+                <option key={preset.id} value={preset.id}>
+                  {scoringPresetLabel(t, preset)}
+                </option>
+              ))}
+            </select>
+            <FieldError message={fieldErrors?.scoringPreset} />
+          </label>
+          {/* What makes the chosen preset different from the others, in one line. */}
+          {(() => {
+            const chosen = scoringPresets.find((preset) => preset.id === state.scoringPresetId)
+            return chosen?.hint ? (
+              <p className="-mt-2 text-sm text-[color:var(--text-secondary)]" data-testid="g30-scoring-preset-hint">
+                {tx(t, `createLeague.scoringPresetHint.${chosen.id}`, chosen.hint)}
+              </p>
+            ) : null
+          })()}
+          {/* The chosen option's label plate. TE premium is part of the label (Full PPR + 0.5 = TE+). */}
+          <ScoringLabel
+            id={scoringLabelIdForWizard({
+              scoringPresetId: state.scoringPresetId,
+              tePremiumPoints: state.sport === 'NFL' && state.tePremium === true && typeof state.tePremiumPoints === 'number' ? state.tePremiumPoints : null,
+            })}
+            size="md"
+          />
+        </div>
+
+        <DynastySportPresetPicker state={state} onChange={onChange} />
+
+        {/* Classic Best Ball: how the league competes (lib/create-league-v2/bestBallWizard.ts). */}
+        {leagueType === 'best_ball' && !state.idpSelected ? <BestBallSetupPanel state={state} onChange={onChange} /> : null}
+
+        {/* Football scoring add-ons (NFL, NCAAF). TE premium has to say its amount — the commissioner picks it. */}
+        {sportOffersTePremium(state.sport) ? (
+          <div
+            className={cx(
+              'space-y-3 rounded-xl border p-4 transition',
+              state.tePremium === true ? 'border-violet-500 bg-violet-600/10' : 'border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)]',
+            )}
+            data-testid="g30-te-premium"
+          >
+            <label className="flex min-h-11 cursor-pointer touch-manipulation items-center gap-3 text-sm font-bold">
+              <CheckBox
+                checked={state.tePremium === true}
+                onChange={(checked) => onChange({ tePremium: checked, ...(checked ? {} : { tePremiumPoints: null }) })}
+                testId="g30-te-premium-toggle"
+              />
+              <span>
+                {tx(t, 'createLeague.g30.tePremium.label', 'TE premium (TEP)')}
+                <HelpTip label={tx(t, 'createLeague.g30.tePremium.label', 'TE premium (TEP)')} testId="g30-help-te-premium">{help(t, 'tePremium')}</HelpTip>
+              </span>
+            </label>
+            {state.tePremium === true ? (
+              <TePremiumAmountPicker
+                value={state.tePremiumPoints}
+                onChange={(points) => onChange({ tePremiumPoints: points })}
+                t={t}
+              />
+            ) : null}
+            <FieldError message={fieldErrors?.tePremium} />
+          </div>
+        ) : null}
+    </>
+  )
 
   return (
     <section className="space-y-5" data-testid="g30-draft-step">
@@ -1794,80 +1927,7 @@ export function DraftStep({
           <p role="alert" className="text-xs font-semibold text-rose-600 dark:text-rose-300">{fieldErrors.draftType}</p>
         ) : null}
       </div>
-      {isThirdRoundReversalAvailable(state.draftType) ? <ReversalRoundPicker state={state} onChange={onChange} /> : null}
-      <div className="grid gap-4 md:max-w-sm">
-        <label className="space-y-2">
-          <span className="text-xs font-black uppercase tracking-wide text-[color:var(--text-tertiary)]">
-            {t('createLeague.g30.scoring.label')}
-            <HelpTip label={t('createLeague.g30.scoring.label')} testId="g30-help-scoring">{help(t, 'scoring')}</HelpTip>
-          </span>
-          <select
-            value={state.scoringPresetId}
-            onChange={(event) => onChange({ scoringPresetId: event.target.value })}
-            className={fieldClass(Boolean(fieldErrors?.scoringPreset))}
-            data-testid="g30-scoring-preset"
-          >
-            {scoringPresets.map((preset) => (
-              <option key={preset.id} value={preset.id}>
-                {scoringPresetLabel(t, preset)}
-              </option>
-            ))}
-          </select>
-          <FieldError message={fieldErrors?.scoringPreset} />
-        </label>
-        {/* What makes the chosen preset different from the others, in one line. */}
-        {(() => {
-          const chosen = scoringPresets.find((preset) => preset.id === state.scoringPresetId)
-          return chosen?.hint ? (
-            <p className="-mt-2 text-sm text-[color:var(--text-secondary)]" data-testid="g30-scoring-preset-hint">
-              {tx(t, `createLeague.scoringPresetHint.${chosen.id}`, chosen.hint)}
-            </p>
-          ) : null
-        })()}
-        {/* The chosen option's label plate. TE premium is part of the label (Full PPR + 0.5 = TE+). */}
-        <ScoringLabel
-          id={scoringLabelIdForWizard({
-            scoringPresetId: state.scoringPresetId,
-            tePremiumPoints: state.sport === 'NFL' && state.tePremium === true && typeof state.tePremiumPoints === 'number' ? state.tePremiumPoints : null,
-          })}
-          size="md"
-        />
-      </div>
-
-      <DynastySportPresetPicker state={state} onChange={onChange} />
-
-      {/* Classic Best Ball: how the league competes (lib/create-league-v2/bestBallWizard.ts). */}
-      {leagueType === 'best_ball' && !state.idpSelected ? <BestBallSetupPanel state={state} onChange={onChange} /> : null}
-
-      {/* Football scoring add-ons (NFL, NCAAF). TE premium has to say its amount — the commissioner picks it. */}
-      {sportOffersTePremium(state.sport) ? (
-        <div
-          className={cx(
-            'space-y-3 rounded-xl border p-4 transition',
-            state.tePremium === true ? 'border-violet-500 bg-violet-600/10' : 'border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)]',
-          )}
-          data-testid="g30-te-premium"
-        >
-          <label className="flex min-h-11 cursor-pointer touch-manipulation items-center gap-3 text-sm font-bold">
-            <CheckBox
-              checked={state.tePremium === true}
-              onChange={(checked) => onChange({ tePremium: checked, ...(checked ? {} : { tePremiumPoints: null }) })}
-              testId="g30-te-premium-toggle"
-            />
-            <span>
-              {tx(t, 'createLeague.g30.tePremium.label', 'TE premium (TEP)')}
-              <HelpTip label={tx(t, 'createLeague.g30.tePremium.label', 'TE premium (TEP)')} testId="g30-help-te-premium">{help(t, 'tePremium')}</HelpTip>
-            </span>
-          </label>
-          {state.tePremium === true ? (
-            <TePremiumAmountPicker
-              value={state.tePremiumPoints}
-              onChange={(points) => onChange({ tePremiumPoints: points })}
-              t={t}
-            />
-          ) : null}
-        </div>
-      ) : null}
+      {!dynasty ? <>{reversalPicker}{scoringOptions}</> : null}
 
       {(leagueType === 'devy' || leagueType === 'c2c') && supportsSeparateStartupDrafts(leagueType, state.sport) ? (
         <div
@@ -1888,57 +1948,6 @@ export function DraftStep({
             />
             <span>{tx(t, 'createLeague.g30.startupDrafts.mergeToggle', 'Merge them into one draft')}</span>
           </label>
-        </div>
-      ) : null}
-
-      {leagueType === 'dynasty' && state.dynasty && state.dynasty.devyRoundsEnabled !== true ? (
-        <SplitStartupDraftPanel state={state} onChange={onChange} />
-      ) : null}
-
-      {leagueType === 'dynasty' && state.dynasty && state.dynasty.devyRoundsEnabled !== true && state.dynasty.splitStartupDraft !== true ? (
-        <StartupTaxiRoundsPanel state={state} onChange={onChange} />
-      ) : null}
-
-      {leagueType === 'dynasty' && state.sport === 'NFL' && state.draftType !== 'auction' && state.dynasty?.splitStartupDraft !== true ? (
-        <div
-          className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)] p-4"
-          data-testid="g30-devy-rounds-panel"
-        >
-          <label className="flex min-h-12 cursor-pointer touch-manipulation items-center gap-3 text-sm font-bold">
-            <CheckBox
-              checked={state.dynasty.devyRoundsEnabled === true}
-              onChange={(checked) => onChange({ dynasty: { ...state.dynasty, devyRoundsEnabled: checked } })}
-              testId="g30-devy-rounds-toggle"
-            />
-            <span>
-              {t('createLeague.g30.devyRounds.enable')}
-              <HelpTip label={t('createLeague.g30.devyRounds.enable')} testId="g30-help-devy">{help(t, 'devy')}</HelpTip>
-            </span>
-          </label>
-          <p className="mt-1 text-xs leading-5 text-[color:var(--text-secondary)]">
-            {t('createLeague.g30.devyRounds.body')}
-          </p>
-          {state.dynasty.devyRoundsEnabled === true ? (
-            <label className="mt-3 block max-w-[160px] space-y-2">
-              <span className="text-xs font-black uppercase tracking-wide text-[color:var(--text-tertiary)]">
-                {t('createLeague.g30.devyRounds.count')}
-              </span>
-              <select
-                value={state.dynasty.devyRoundCount ?? 2}
-                onChange={(event) =>
-                  onChange({ dynasty: { ...state.dynasty, devyRoundCount: Number(event.target.value) } })
-                }
-                className={fieldClass()}
-                data-testid="g30-devy-rounds-count"
-              >
-                {[1, 2, 3, 4].map((count) => (
-                  <option key={count} value={count}>
-                    {count}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : null}
         </div>
       ) : null}
 
@@ -2139,6 +2148,78 @@ export function DraftStep({
           <FieldError message={fieldErrors?.timezone} />
         </label>
       </div>
+
+      {dynasty ? (
+        <div className="space-y-2" data-testid="g30-dynasty-draft-options">
+          <CreateOptionsDisclosure
+            label={getDynastySportPresets(state.sport).length ? copy.scoringAndRoster : t('createLeague.g30.scoring.label')}
+            summary={scoringSummary}
+            group="dynasty-draft-options"
+            hasError={Boolean(fieldErrors?.scoringPreset || fieldErrors?.tePremium)}
+            testId="g30-dynasty-scoring-options"
+          >
+            {scoringOptions}
+          </CreateOptionsDisclosure>
+          <CreateOptionsDisclosure
+            label={copy.startupOptions}
+            summary={state.dynasty?.devyRoundsEnabled ? copy.devyStartup : state.dynasty?.splitStartupDraft ? copy.splitStartup : copy.combinedStartup}
+            group="dynasty-draft-options"
+            testId="g30-dynasty-startup-options"
+          >
+            {reversalPicker}
+            {state.dynasty && state.dynasty.devyRoundsEnabled !== true ? (
+              <SplitStartupDraftPanel state={state} onChange={onChange} />
+            ) : null}
+
+            {state.dynasty && state.dynasty.devyRoundsEnabled !== true && state.dynasty.splitStartupDraft !== true ? (
+              <StartupTaxiRoundsPanel state={state} onChange={onChange} />
+            ) : null}
+
+            {state.sport === 'NFL' && state.draftType !== 'auction' && state.dynasty?.splitStartupDraft !== true ? (
+              <div
+                className="rounded-xl border border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)] p-4"
+                data-testid="g30-devy-rounds-panel"
+              >
+                <label className="flex min-h-12 cursor-pointer touch-manipulation items-center gap-3 text-sm font-bold">
+                  <CheckBox
+                    checked={state.dynasty.devyRoundsEnabled === true}
+                    onChange={(checked) => onChange({ dynasty: { ...state.dynasty, devyRoundsEnabled: checked } })}
+                    testId="g30-devy-rounds-toggle"
+                  />
+                  <span>
+                    {t('createLeague.g30.devyRounds.enable')}
+                    <HelpTip label={t('createLeague.g30.devyRounds.enable')} testId="g30-help-devy">{help(t, 'devy')}</HelpTip>
+                  </span>
+                </label>
+                <p className="mt-1 text-xs leading-5 text-[color:var(--text-secondary)]">
+                  {t('createLeague.g30.devyRounds.body')}
+                </p>
+                {state.dynasty.devyRoundsEnabled === true ? (
+                  <label className="mt-3 block max-w-[160px] space-y-2">
+                    <span className="text-xs font-black uppercase tracking-wide text-[color:var(--text-tertiary)]">
+                      {t('createLeague.g30.devyRounds.count')}
+                    </span>
+                    <select
+                      value={state.dynasty.devyRoundCount ?? 2}
+                      onChange={(event) =>
+                        onChange({ dynasty: { ...state.dynasty, devyRoundCount: Number(event.target.value) } })
+                      }
+                      className={fieldClass()}
+                      data-testid="g30-devy-rounds-count"
+                    >
+                      {[1, 2, 3, 4].map((count) => (
+                        <option key={count} value={count}>
+                          {count}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
+              </div>
+            ) : null}
+          </CreateOptionsDisclosure>
+        </div>
+      ) : null}
     </section>
   )
 }

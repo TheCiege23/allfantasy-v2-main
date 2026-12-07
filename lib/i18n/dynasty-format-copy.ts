@@ -209,3 +209,21 @@ export const DYNASTY_OFFSEASON_WAIVER_COPY = {
     day: 'Día',
   },
 } as const
+
+/** Short summaries for the optional controls on the creation wizard's Draft step. */
+export const DYNASTY_CREATION_OPTIONS_COPY = {
+  en: {
+    scoringAndRoster: 'Scoring and roster',
+    startupOptions: 'Startup draft options',
+    combinedStartup: 'One draft for rookies and veterans',
+    splitStartup: 'Separate veteran and rookie drafts',
+    devyStartup: 'Startup draft with devy rounds',
+  },
+  es: {
+    scoringAndRoster: 'Puntuación y alineación',
+    startupOptions: 'Opciones del draft inicial',
+    combinedStartup: 'Un draft para novatos y veteranos',
+    splitStartup: 'Drafts separados para veteranos y novatos',
+    devyStartup: 'Draft inicial con rondas devy',
+  },
+} as const
