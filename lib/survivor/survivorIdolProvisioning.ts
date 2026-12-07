@@ -8,6 +8,7 @@ import { withSurvivorSetupTransaction } from './survivorSetupTransaction'
 
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { leagueIdSpaces, nonSleeperExternalIdWhere, sleeperIdWhere } from '@/lib/player-identity/externalIdNamespace'
 import {
   SURVIVOR_IDOL_CATALOG,
   computePlayerBoundIdolSeedPlan,
@@ -272,10 +273,16 @@ export async function seedSurvivorIdols(
   let pooled = await readPooled()
   const draftedIds = new Set(candidates.map(candidate => candidate.playerId))
   const lookupIds = [...new Set([...draftedIds, ...pooled.map(idol => idol.playerId)])]
+  const sport = league.sport
+  const { sleeperIds, providerIds } = leagueIdSpaces(lookupIds, sport, 'manual')
+  const lookupWhere = [
+    { id: { in: lookupIds } },
+    ...(sleeperIds.length ? [sleeperIdWhere(sleeperIds, sport)] : []),
+    ...(providerIds.length ? [nonSleeperExternalIdWhere(providerIds, sport)] : []),
+  ]
   const [playerStatuses, cachedPool] = await Promise.all([
     db.sportsPlayer.findMany({
-      where: { sport: league.sport, expiresAt: { gte: new Date() }, status: { not: null },
-        OR: [{ id: { in: lookupIds } }, { externalId: { in: lookupIds } }, { sleeperId: { in: lookupIds } }] },
+      where: { sport, expiresAt: { gte: new Date() }, status: { not: null }, OR: lookupWhere },
       select: { id: true, externalId: true, sleeperId: true, status: true },
     }),
     readCachedPoolEntries(leagueId).catch(() => null),
@@ -286,10 +293,14 @@ export async function seedSurvivorIdols(
       unavailable.add(String(player.playerId))
     }
   }
-  for (const player of playerStatuses.filter(player => isUnavailableForDraftIdol(player.status))) {
+  const sleeperIdSet = new Set(sleeperIds)
+  const providerIdSet = new Set(providerIds)
+  for (const player of playerStatuses) {
+    if (!isUnavailableForDraftIdol(player.status)) continue
     unavailable.add(player.id)
-    unavailable.add(player.externalId)
-    if (player.sleeperId) unavailable.add(player.sleeperId)
+    if (providerIdSet.has(player.externalId)) unavailable.add(player.externalId)
+    const sleeperKey = player.sleeperId ?? (player.externalId.startsWith('sleeper:') ? player.externalId.slice('sleeper:'.length) : null)
+    if (sleeperKey && sleeperIdSet.has(sleeperKey)) unavailable.add(sleeperKey)
   }
   const eligibleCandidates = candidates.filter(pick => !unavailable.has(pick.playerId))
   const policy = readSurvivorDraftIdolPolicy(league.settings)
