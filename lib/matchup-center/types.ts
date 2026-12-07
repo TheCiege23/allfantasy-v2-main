@@ -15,6 +15,8 @@ export type MatchupPlayerSlot = {
   headshotUrl: string | null
   teamLogoUrl?: string | null
   currentPoints: number
+  /** The team result has no matching player-level score for this starter. */
+  scoreUnavailable?: boolean
   projectedPoints: number
   /** False when projectedPoints fell back to a flat per-position estimate (no real provider projection for this player/week). */
   hasRealProjection: boolean

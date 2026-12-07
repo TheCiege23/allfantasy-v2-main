@@ -32,6 +32,7 @@ import { draftPoolRowMatchesEligiblePositions } from '@/lib/draft-room/draft-poo
 import { getDraftEligiblePositionsFromPayload, getLeagueDraftTemplatePayload } from '@/lib/league/league-draft-template-payload'
 import { runDraftAIAssist } from '@/lib/draft-ai-engine'
 import type { DraftSessionSnapshot, SlotOrderTribeBadge } from '@/lib/live-draft-engine/types'
+import { loadSeasonDraftContext, readSeasonDraftSnapshot } from '@/lib/tournament/seasonDraftRuntime'
 import {
   type ADPSource,
   type ADPRanking,
@@ -205,6 +206,22 @@ async function resolvePlayerById(
   playerId: string,
   settings?: Record<string, unknown> | null
 ): Promise<ResolvedDraftPlayer | null> {
+  if (settings && 'seasonTournament' in settings) {
+    const context = await loadSeasonDraftContext(leagueId)
+    const snapshot = context && await readSeasonDraftSnapshot(leagueId, context.manifestHash, prisma, context)
+    const player = snapshot?.players.find(entry => entry.playerId === playerId)
+    if (!player || !snapshot || Date.parse(snapshot.expiresAt) <= Date.now()) return null
+    return {
+      playerId: player.playerId,
+      playerName: player.playerName,
+      position: player.position,
+      team: player.team ?? null,
+      byeWeek: null,
+      pickSource: null,
+    }
+  }
+
+
   const fromPool = await getPlayerPoolForLeague(leagueId, sport as any, { limit: 500 }).catch(() => [])
   const poolMatch = fromPool.find((entry: any) => {
     const ids = [
@@ -326,6 +343,7 @@ async function buildAvailablePlayersFromResolvedPool(
   leagueId: string,
   sport: string,
   snapshotPicks: Array<{ playerName: string; playerId: string | null }>,
+  settings: Record<string, unknown> | null,
 ): Promise<DraftPlayerPoolEntry[]> {
   const draftedNames = new Set(snapshotPicks.map((p) => normalizeDraftPoolNameForDedupe(p.playerName)))
   const draftedPlayerIds = new Set(
@@ -334,6 +352,22 @@ async function buildAvailablePlayersFromResolvedPool(
       return id && String(id).trim() ? [String(id).trim()] : []
     }),
   )
+  if (settings && 'seasonTournament' in settings) {
+    const context = await loadSeasonDraftContext(leagueId)
+    const snapshot = context && await readSeasonDraftSnapshot(leagueId, context.manifestHash, prisma, context)
+    if (!snapshot || Date.parse(snapshot.expiresAt) <= Date.now()) return []
+    return snapshot.players.filter(player => !draftedPlayerIds.has(player.playerId)).map(player => ({
+      playerId: player.playerId,
+      name: player.playerName,
+      position: player.position,
+      team: player.team ?? null,
+      sport,
+      adp: player.adp ?? null,
+      projectedPoints: player.projectedPoints ?? null,
+      source: 'pro',
+      poolType: 'pro',
+    }))
+  }
   const resolved = await getResolvedDraftPoolForLeague(leagueId, {
     limit: 500,
     excludeDraftedNames: draftedNames,
@@ -379,6 +413,7 @@ export class DraftWorker {
       context.leagueId,
       context.sport,
       snapshot.picks,
+      leagueSettings,
     )
 
     const draftIntel =
@@ -562,6 +597,7 @@ export class DraftWorker {
       rosterId: snapshot.currentPick.rosterId,
       madeByUserId: userId,
       source: player.pickSource ?? (commissioner ? 'commissioner' : 'user'),
+      expectedOverall: snapshot.currentPick.overall,
     })
 
     if (!result.success) {
@@ -569,7 +605,8 @@ export class DraftWorker {
     }
 
     const state = await this.buildState(draftId)
-    const pick = state.picks[state.picks.length - 1]
+    const pick = state.picks.find(row => row.overall === result.snapshot?.overall && row.rosterId === result.snapshot?.rosterId)
+    if (!pick) throw new Error('The saved draft pick is unavailable. Refresh the draft board.')
     await this.broadcastPickMade(draftId, pick)
     return { ok: true, pick, state }
   }

@@ -33,6 +33,7 @@ import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSessio
 import { recordArchiveEvent, updateSessionWithArchive, json } from '@/lib/draft-archive/events'
 import { isEligibleForPlayerPool, isRookieRestrictedPlayerPool, resolveServerRookieStatus } from '@/lib/live-draft-engine/serverRookieStatus'
 import { recordAuctionBid } from '@/lib/live-draft-engine/auction/auctionBidLog'
+import { resolveStoredPickHeadshot } from '@/lib/draft-room/storedPickHeadshot'
 import { loadLeagueRosteredPlayers, rosteredHolder } from '@/lib/live-draft-engine/rosteredPlayerGuard'
 
 const DEFAULT_BUDGET = 200
@@ -526,6 +527,10 @@ async function _resolveAuctionWinCore(
   const sold = Boolean(winnerRosterId && amount > 0)
   const shouldCompleteAfterResolution = picksCount + (sold ? 1 : 0) >= totalPicks
   const nomination = state.currentNomination
+  const playerImageUrl = sold && season ? await resolveStoredPickHeadshot({
+    sport: session.sportType, leagueId, playerId: nomination.playerId ?? null,
+    playerName: nomination.playerName, team: nomination.team ?? null,
+  }) : null
   const nominationOrder = getAuctionNominationOrder(slotOrder, state)
   const nominationIndex = normalizeNominationIndex(state.nominationOrderIndex, nominationOrder.length)
   const nextBudgets = { ...getBudgetsFromSession(session) }
@@ -577,6 +582,7 @@ async function _resolveAuctionWinCore(
           team: nomination.team ?? null,
           byeWeek: nomination.byeWeek ?? null,
           playerId: nomination.playerId ?? null,
+          playerImageUrl,
           source: 'user',
           amount,
           pickedAt: now,

@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma'
+import { toPrismaJsonInput } from '@/lib/prisma-json'
 
 export async function notifyUserPlatform(
   userId: string,
@@ -16,7 +17,7 @@ export async function notifyUserPlatform(
         body,
         productType: 'shared',
         severity: 'low',
-        meta: meta ?? {},
+        meta: toPrismaJsonInput(meta ?? {}),
       },
     })
   } catch (e) {

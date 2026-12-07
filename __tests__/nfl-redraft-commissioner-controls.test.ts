@@ -230,9 +230,9 @@ describe('skip_pick — gated, race-aware, canonical submitPick', () => {
 describe('Commissioner override preserves Commit-M protections', () => {
   const sps = read('lib/live-draft-engine/PickSubmissionService.ts')
 
-  it('submitPick still propagates commissionerOverride into validatePickSubmission', () => {
+  it('submitPick propagates commissionerOverride only for ordinary league drafts', () => {
     expect(sps).toMatch(
-      /commissionerOverride: input\.commissionerOverride === true \|\| input\.source === 'commissioner'/,
+      /commissionerOverride: !seasonContext && \(input\.commissionerOverride === true \|\| input\.source === 'commissioner'\)/,
     )
   })
 

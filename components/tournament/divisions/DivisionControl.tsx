@@ -13,6 +13,7 @@ import { useRouter } from 'next/navigation'
 import { REGIONS } from '@/lib/tournament/divisions/engine'
 import type { ControlView } from '@/lib/tournament/divisions/lifecycle'
 import { TournamentNotificationsPanel } from './TournamentNotificationsPanel'
+import { SeasonFormatPreview } from '@/components/tournament/SeasonFormatPreview'
 
 type Tab = 'registration' | 'seeding' | 'rounds' | 'notifications'
 type Control = NonNullable<ControlView>
@@ -85,6 +86,7 @@ export function DivisionControl({ control, preview = false }: { control: Control
           ))}
         </div>
       </header>
+      {control.isOwner && <SeasonFormatPreview initialSport={s.sport} />}
       {message && <p role="status" className="rounded-xl border border-white/15 bg-[#0e1018] p-3 text-sm">{message}</p>}
       {preview && <p className="text-sm font-semibold text-amber-300">Preview with invented sample data. Buttons are disabled.</p>}
 

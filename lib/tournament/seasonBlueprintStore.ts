@@ -2,8 +2,9 @@ import 'server-only'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { buildSeasonBlueprint, type SeasonBlueprint, type BlueprintStaffRole } from './seasonBlueprint'
-import { can, isSeasonLiveStaff } from './tournamentPermissions'
+import { isSeasonLiveStaff } from './tournamentPermissions'
 import { earliestOpeningDraft } from './seasonLeagueLayout'
+import { readPriorTournamentChampion } from './seasonRenewalRecords'
 import { verifySeasonCalendar, seasonContractHash } from './seasonCalendarVerification'
 
 const CONFIG_ACTIONS = ['season_blueprint_created', 'season_blueprint_updated']
@@ -16,7 +17,7 @@ export class BlueprintOperationError extends Error {
   }
 }
 
-function shellFields(config: SeasonBlueprint) {
+export function seasonBlueprintShellFields(config: SeasonBlueprint) {
   const plan = buildSeasonBlueprint(config)
   return {
     name: config.name, sport: config.sport, maxParticipants: config.participants,
@@ -41,53 +42,48 @@ function latestConfig(tx: Prisma.TransactionClient, tournamentId: string) {
 
 /**
  * Serialize blueprint edits and grant changes on the shell row.
- * The conditional write rejects concurrent writers. Permissions are rechecked AFTER
- * acquiring this lock, so a just-revoked editor cannot save with stale authority.
+ * The conditional write rejects concurrent writers and requires the tournament owner.
  */
-async function lockBlueprint(tx: Prisma.TransactionClient, tournamentId: string, userId: string, ownerOnly: boolean, allowPublished = false) {
+async function lockBlueprint(tx: Prisma.TransactionClient, tournamentId: string, userId: string, allowPublished = false) {
   const shell = await tx.tournamentShell.findUnique({ where: { id: tournamentId } })
   if (!shell) throw new BlueprintOperationError('Tournament plan not found.', 404)
-  if (ownerOnly && shell.commissionerId !== userId) throw new BlueprintOperationError('Only the owner can manage tournament staff.', 403)
+  if (shell.commissionerId !== userId) throw new BlueprintOperationError('Only the tournament owner can change rules or manage staff.', 403)
   if (shell.status !== 'blueprint' && !(allowPublished && ['rules_published', 'complete'].includes(shell.status))) throw new BlueprintOperationError('Rules can only be edited while this tournament is a plan.', 409)
   const updatedAt = new Date(Math.max(Date.now(), shell.updatedAt.getTime() + 1))
   const lock = await tx.tournamentShell.updateMany({
-    where: { id: tournamentId, status: shell.status, updatedAt: shell.updatedAt },
+    where: { id: tournamentId, commissionerId: userId, status: shell.status, updatedAt: shell.updatedAt },
     data: { updatedAt },
   })
   if (lock.count !== 1) throw new BlueprintOperationError('The tournament changed. Reload the latest plan before trying again.', 409)
-  if (shell.commissionerId !== userId) {
-    const grant = await tx.tournamentShellGrant.findUnique({ where: { tournamentId_userId: { tournamentId, userId } } })
-    if (!can({ userId, commissionerId: shell.commissionerId, grant }, 'editSettings')) {
-      throw new BlueprintOperationError('You have read-only access to this plan.', 403)
-    }
-  }
   return { shell, updatedAt }
+}
+
+export async function createSeasonBlueprintInTransaction(tx: Prisma.TransactionClient, userId: string, config: SeasonBlueprint) {
+  const shell = await tx.tournamentShell.create({ data: {
+    ...seasonBlueprintShellFields(config), status: 'blueprint', commissionerId: userId, createdBy: userId,
+  } })
+  await tx.tournamentAuditLog.create({ data: {
+    tournamentId: shell.id, action: 'season_blueprint_created', actorType: 'commissioner',
+    actorId: userId, targetType: 'tournament', targetId: shell.id, data: config,
+  } })
+  return shell.id
 }
 
 export async function saveSeasonBlueprint(userId: string, input: unknown) {
   const plan = buildSeasonBlueprint(input)
-  return prisma.$transaction(async tx => {
-    const shell = await tx.tournamentShell.create({ data: {
-      ...shellFields(plan.config), status: 'blueprint', commissionerId: userId, createdBy: userId,
-    } })
-    await tx.tournamentAuditLog.create({ data: {
-      tournamentId: shell.id, action: 'season_blueprint_created', actorType: 'commissioner',
-      actorId: userId, targetType: 'tournament', targetId: shell.id, data: plan.config,
-    } })
-    return shell.id
-  })
+  return prisma.$transaction(tx => createSeasonBlueprintInTransaction(tx, userId, plan.config))
 }
 
 export async function updateSeasonBlueprint(userId: string, tournamentId: string, revision: string, input: unknown) {
   const plan = buildSeasonBlueprint(input)
   return prisma.$transaction(async tx => {
-    const { updatedAt } = await lockBlueprint(tx, tournamentId, userId, false)
+    const { updatedAt } = await lockBlueprint(tx, tournamentId, userId)
     const current = await latestConfig(tx, tournamentId)
     if (!current || current.id !== revision) {
       throw new BlueprintOperationError('Someone saved newer rules. Reload the latest plan before saving your changes.', 409)
     }
     const timestamp = new Date(Math.max(updatedAt.getTime(), current.createdAt.getTime() + 1))
-    await tx.tournamentShell.update({ where: { id: tournamentId }, data: { ...shellFields(plan.config), updatedAt: timestamp } })
+    await tx.tournamentShell.update({ where: { id: tournamentId }, data: { ...seasonBlueprintShellFields(plan.config), updatedAt: timestamp } })
     const event = await tx.tournamentAuditLog.create({ data: {
       tournamentId, action: 'season_blueprint_updated', actorType: 'commissioner', actorId: userId,
       targetType: 'tournament', targetId: tournamentId, data: plan.config, createdAt: timestamp,
@@ -98,14 +94,14 @@ export async function updateSeasonBlueprint(userId: string, tournamentId: string
 
 export async function setBlueprintStaff(userId: string, tournamentId: string, username: string, role: BlueprintStaffRole) {
   return prisma.$transaction(async tx => {
-    const { shell } = await lockBlueprint(tx, tournamentId, userId, true, true)
+    const { shell } = await lockBlueprint(tx, tournamentId, userId, true)
     if (!await latestConfig(tx, tournamentId)) throw new BlueprintOperationError('Tournament plan not found.', 404)
     const assignee = await tx.appUser.findFirst({
       where: { username: { equals: username, mode: 'insensitive' } }, select: { id: true },
     })
     if (!assignee) throw new BlueprintOperationError('AllFantasy username not found.', 404)
     if (assignee.id === shell.commissionerId) throw new BlueprintOperationError('The owner already has full access.', 409)
-    const permissions = { role, canEditSettings: role !== 'viewer', canBroadcast: false, canAdvance: false }
+    const permissions = { role, canEditSettings: role === 'live_co_commissioner', canBroadcast: false, canAdvance: false }
     await tx.tournamentShellGrant.upsert({
       where: { tournamentId_userId: { tournamentId, userId: assignee.id } },
       create: { tournamentId, userId: assignee.id, grantedByUserId: userId, ...permissions },
@@ -120,7 +116,7 @@ export async function setBlueprintStaff(userId: string, tournamentId: string, us
 
 export async function removeBlueprintStaff(userId: string, tournamentId: string, assigneeId: string) {
   return prisma.$transaction(async tx => {
-    const { shell } = await lockBlueprint(tx, tournamentId, userId, true, true)
+    const { shell } = await lockBlueprint(tx, tournamentId, userId, true)
     if (!await latestConfig(tx, tournamentId)) throw new BlueprintOperationError('Tournament plan not found.', 404)
     if (assigneeId === shell.commissionerId) throw new BlueprintOperationError('The tournament owner cannot be removed.', 409)
     const result = await tx.tournamentShellGrant.deleteMany({ where: { tournamentId, userId: assigneeId } })
@@ -164,12 +160,12 @@ export async function loadSeasonBlueprint(tournamentId: string, userId: string) 
     ...(publication && published ? { publication: { id: publication.id, hash: published.hash, sourceRevision: published.sourceRevision, calendarDigest: published.calendar.digest, publishedAt: publication.createdAt.toISOString(), checkedAt: published.calendar.checkedAt, regularGames: published.calendar.regularGames, pendingGames: published.calendar.pendingGames, excludedGames: published.calendar.excludedGames.length } } : {}),
     ...(shell.currentRoundNumber ? { currentStage: shell.currentRoundNumber } : {}),
     ...(champion ? { championName: champion.displayName } : {}),
-    canEditSettings: shell.status === 'blueprint' && can({ userId, commissionerId: shell.commissionerId, grant }, 'editSettings'),
+    canEditSettings: shell.status === 'blueprint' && isOwner,
     canReviewRecovery: isOwner || isSeasonLiveStaff(grant),
     staff: grants.map(g => ({
       userId: g.userId, username: byId.get(g.userId)?.username ?? '',
       displayName: byId.get(g.userId)?.displayName || byId.get(g.userId)?.username || 'Unavailable account',
-      role: isSeasonLiveStaff(g) ? 'live_co_commissioner' as const : g.canEditSettings ? 'co_commissioner' as const : 'viewer' as const,
+      role: isSeasonLiveStaff(g) ? 'live_co_commissioner' as const : g.role === 'co_commissioner' || g.canEditSettings ? 'co_commissioner' as const : 'viewer' as const,
     })),
   }
 }
@@ -179,8 +175,12 @@ export async function loadSeasonBlueprint(tournamentId: string, userId: string) 
 export async function checkBlueprintCalendar(userId: string, tournamentId: string, revision: string) {
   const plan = await loadSeasonBlueprint(tournamentId, userId)
   if (!plan) throw new BlueprintOperationError('Tournament plan not found.', 404)
-  if (!plan.canEditSettings) throw new BlueprintOperationError('Only planning editors can verify this calendar.', 403)
+  if (!plan.canEditSettings) throw new BlueprintOperationError('Only the tournament owner can verify this calendar.', 403)
   if (plan.revision !== revision) throw new BlueprintOperationError('The rules changed. Reload the latest plan.', 409)
+  const previous = await readPriorTournamentChampion(prisma, tournamentId)
+  if (previous && new Date(plan.config.rules?.calendar.regularSeasonStartsAt ?? '').getUTCFullYear() !== previous.season + 1) {
+    throw new BlueprintOperationError('Enter the regular-season dates for ' + (previous.season + 1) + '.', 409)
+  }
   try { return await verifySeasonCalendar(plan.config) }
   catch (e) { throw new BlueprintOperationError(e instanceof Error ? e.message : 'Calendar verification unavailable.', 409) }
 }
@@ -204,7 +204,7 @@ export async function publishSeasonRules(userId: string, tournamentId: string, r
   if (Date.parse(earliestOpeningDraft(plan.config)) <= Date.now()) throw new BlueprintOperationError('The opening draft is already in the past. Update the calendar before publication.', 409)
   const hash = seasonContractHash({ config: plan.config, calendarDigest: calendar.digest, acceptExcludedGames, acceptPendingGames })
   return prisma.$transaction(async tx => {
-    const { updatedAt } = await lockBlueprint(tx, tournamentId, userId, true)
+    const { updatedAt } = await lockBlueprint(tx, tournamentId, userId)
     const current = await latestConfig(tx, tournamentId)
     if (!current || current.id !== revision) throw new BlueprintOperationError('The rules changed during publication. Reload the latest plan.', 409)
     const event = await tx.tournamentAuditLog.create({ data: {

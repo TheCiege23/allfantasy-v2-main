@@ -56,13 +56,14 @@ export async function startSeasonDraft(
     const policy = context.config.rules!.draftPolicy!
     const auction = session.draftType === 'auction'
     const clock = auction ? policy.nominationClockSeconds : policy.pickClockSeconds
-    const timerEndAt = new Date(now.getTime() + clock * 1000)
+    const untimed = context.config.draftType === 'offline' || context.config.draftType === 'auto'
+    const timerEndAt = untimed ? null : new Date(now.getTime() + clock * 1000)
     const claimed = await tx.draftSession.updateMany({
       where: { id: sessionId, leagueId, version: session.version, status: requiredStatus },
       data: {
         status: 'in_progress', startedAt: now, timerEndAt, version: { increment: 1 },
         ...(auction ? {
-          auctionState: { nominationOrderIndex: 0, currentNomination: null, currentBid: 0, currentBidderRosterId: null, bidTimerEndAt: timerEndAt.toISOString(), minNextBid: 1 },
+          auctionState: { nominationOrderIndex: 0, currentNomination: null, currentBid: 0, currentBidderRosterId: null, bidTimerEndAt: timerEndAt?.toISOString() ?? null, minNextBid: 1 },
           auctionBudgets: Object.fromEntries(context.rosterIds.map(id => [id, policy.auctionBudget!])),
         } : {}),
       },

@@ -438,6 +438,8 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
   // A Guilly league with daily lineups: "What you need tonight" on game days (lib/guillotine/tonightNeed.ts). The
   // server answers null on a day with no games, so the card is simply absent then.
   const guillyTonight = useGuillyTonight(league.id, isNativeGuillotineLeague(league) && Boolean(data?.dailyLineups))
+  const tournament = league.leagueVariant === 'season_tournament' ||
+    Boolean((league.settings as { seasonTournament?: unknown } | null)?.seasonTournament)
   // Daily leagues: players whose team has no game on the day shown — only when the day's schedule was read.
   const offDay = useMemo(() => (rd && data?.dailyLineups ? dailyOffDayIds(data.unifiedRoster as Array<{ id: string; periodOpponent?: string | null }> | undefined) : new Set<string>()), [rd, data])
   const slots = useMemo(() => data?.starterSlots ?? [], [data])
@@ -747,7 +749,7 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
   const startersProj = lists ? projectedTotal(lists.starters, players) : null
   // Headshots and crests on every sport: a row with no image still gets initials and its club's
   // abbreviation in the crest corner (PlayerAvatar), so rows read the same across sports.
-  const showMedia = Object.values(players).some((p) => p.headshotUrl || p.imageUrl || p.teamLogoUrl || p.team)
+  const showMedia = tournament || Object.values(players).some((p) => p.headshotUrl || p.imageUrl || p.teamLogoUrl || p.team)
   const afFormProjected = Object.values(players).some((p) => p.projectionsSource === AF_FORM_PROJECTION_SOURCE)
   const faab = data?.faabRemaining ?? null
   const runLabel = nextRunAt ? new Date(nextRunAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : null
@@ -910,6 +912,9 @@ export function NativeLineupScreen({ league, userTeam, onSelectTab }: { league: 
               </strong>
               {/* On the second line, so a long name truncating on a phone never hides them. */}
               <small>{kind === 'taxi' && dynasty && id ? renderTaxiBadges(id) : null}{isPicked ? 'Selected · tap where he goes' : gameLineNode(p, showMedia) || (id ? '—' : 'Open slot')}</small>
+              {tournament && !isPicked && p?.fantasyPointsPerGame != null && (
+                <small title="Fantasy points per game">{fmt1(p.fantasyPointsPerGame)} avg</small>
+              )}
               {isPicked || !id || !recordedRosterStats.has(id) ? null : (
                 <small data-testid={`lineup-recorded-stats-${id}`} title="Recorded season stats">
                   {recordedRosterStats.get(id)?.join(' · ')}

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }))
@@ -83,6 +83,24 @@ describe('DivisionsHub', () => {
 })
 
 describe('TournamentPlanFlow', () => {
+  it('hands MLB settings to the playable planner and saves to the Commissioner Hub', async () => {
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ tournamentId: 'mlb-pilot' })))
+    render(<TournamentPlanFlow />)
+    const format = screen.getByText('Plan a tournament with 12 managers per league').closest('details')!
+    fireEvent.change(within(format).getByLabelText('Sport'), { target: { value: 'MLB' } })
+    fireEvent.change(within(format).getByLabelText('Opening field'), { target: { value: '2' } })
+    fireEvent.change(within(format).getByLabelText('Draft type'), { target: { value: 'auction' } })
+    fireEvent.click(within(format).getByRole('button', { name: 'Continue to tournament settings' }))
+    fireEvent.change(screen.getByLabelText('Tournament name'), { target: { value: 'MLB pilot' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save tournament plan' }))
+    await waitFor(() => expect(request).toHaveBeenCalled())
+    expect(request.mock.calls[0]![0]).toBe('/api/tournament/setup')
+    expect(JSON.parse(request.mock.calls[0]![1]!.body as string)).toMatchObject({
+      action: 'save_blueprint', config: { name: 'MLB pilot', sport: 'MLB', participants: 24, draftType: 'auction' },
+    })
+    request.mockRestore()
+  })
+
   it('defaults to divisions, warns on an invalid bracket size and blocks Continue', () => {
     render(<TournamentPlanFlow />)
     expect(screen.getByText(/240 entrants · 20 leagues/)).toBeTruthy()

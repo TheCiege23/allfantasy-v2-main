@@ -12,6 +12,7 @@ import { recordCommissionerDraftAction, refuseIfSleeperMirrored } from '@/lib/dr
 import { submitPick } from '@/lib/live-draft-engine/PickSubmissionService'
 import { getDraftUISettingsForLeague } from '@/lib/draft-defaults/DraftUISettingsResolver'
 import { AUTO_DRAFT_HAND_PICK_ERROR, refusesHandPickInAutoDraft } from '@/lib/live-draft-engine/autoDraftPickRule'
+import { isOfflineDraft } from '@/lib/live-draft-engine/offlineDraft'
 import {
   DRAFT_PICK_AUTO_DRAFT,
   DRAFT_PICK_NOT_ON_CLOCK,
@@ -309,7 +310,8 @@ export const POST = withTimedRoute('draft_pick', async (
       source: 'draft/pick',
     })
   }
-  await notifyOnTheClockAfterPick(leagueId)
+  const offlineCommissionerPick = source === 'commissioner' && await isOfflineDraft(leagueId)
+  if (!offlineCommissionerPick) await notifyOnTheClockAfterPick(leagueId)
   void notifyDraftIntelPickConfirmation(leagueId, effectiveRosterId, String(playerName).trim()).catch(() => {})
 
   try {
@@ -332,7 +334,7 @@ export const POST = withTimedRoute('draft_pick', async (
   const currentUserRosterId = await getCurrentUserRosterIdForLeague(leagueId, userId)
   // Evidence-only certified sports context for the committed pick (never affects the authoritative result above).
   const sportsDataDecision = await draftPickSportsEvidence(leagueId, body.playerId ?? body.player_id, String(playerName).trim())
-  void (async () => {
+  if (!offlineCommissionerPick) void (async () => {
     const states = await publishDraftIntelForUpcomingManagers({
       leagueId,
       trigger: 'pick_update',

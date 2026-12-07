@@ -44,7 +44,7 @@ beforeEach(() => {
   mock.pool.mockReset().mockResolvedValue({ sport: 'NBA', rosterConfigurationIncomplete: false, entries: Array.from({ length: 300 }, (_, i) => ({ playerId: 'player-' + i, name: 'Player ' + i, position: ['PG', 'SG', 'SF', 'PF', 'C'][i % 5], team: 'TEST', adp: i + 1 })) })
   shell = { id: 't1', commissionerId: 'owner', status: 'rules_published', updatedAt: new Date('2026-10-12T12:00:00Z') }; sequence = 0
   rows = {}
-  for (const name of ['playerProviderIdentity', 'gameProviderIdentity', 'sportsPlayer', 'leagueAuditLog', 'league', 'roster', 'leagueSettings', 'leagueTeam', 'leagueEntrySlot', 'redraftLeagueMember', 'leagueWaiverSettings', 'leagueWaiverState', 'leagueScoringOverride', 'draftSession', 'draftPick', 'tournamentRound', 'tournamentLeague', 'tournamentLeagueParticipant', 'tournamentParticipant', 'tournamentAuditLog']) {
+  for (const name of ['appUser', 'userProfile', 'futureDraftPick', 'playerProviderIdentity', 'gameProviderIdentity', 'sportsPlayer', 'leagueAuditLog', 'league', 'roster', 'leagueSettings', 'leagueTeam', 'leagueEntrySlot', 'redraftLeagueMember', 'leagueWaiverSettings', 'leagueWaiverState', 'leagueScoringOverride', 'draftSession', 'draftPick', 'tournamentRound', 'tournamentLeague', 'tournamentLeagueParticipant', 'tournamentParticipant', 'tournamentAuditLog']) {
     rows[name] = []
     mock.db[name] = {
       findMany: vi.fn(async ({ where, orderBy }: any) => {
@@ -52,14 +52,18 @@ beforeEach(() => {
         if (orderBy?.waiverPriority === 'desc') result.sort((a, b) => b.waiverPriority - a.waiverPriority)
         return clone(result)
       }),
-      findFirst: vi.fn(async ({ where, orderBy }: any) => {
+      findFirst: vi.fn(async ({ where, orderBy, select }: any) => {
         const result = rows[name]!.filter(row => matches(row, where))
         for (const order of (Array.isArray(orderBy) ? [...orderBy].reverse() : [orderBy])) {
           if (!order) continue
           const [key, direction] = Object.entries(order)[0] as [string, string]
           result.sort((a, b) => (a[key] < b[key] ? -1 : a[key] > b[key] ? 1 : 0) * (direction === 'desc' ? -1 : 1))
         }
-        return clone(result[0] ?? null)
+        const first = result[0]
+        if (first && name === 'draftSession' && select?._count?.select?.picks) {
+          return clone({ ...first, _count: { picks: rows.draftPick!.filter(pick => pick.sessionId === first.id).length } })
+        }
+        return clone(first ?? null)
       }),
       findUnique: vi.fn(async ({ where }: any) => clone(rows[name]!.find(row => matches(row, where)) ?? null)),
       create: vi.fn(async ({ data }: any) => {

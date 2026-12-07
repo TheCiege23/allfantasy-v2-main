@@ -17,6 +17,9 @@ export async function captureSeasonObservedBoxCandidates(userId: string, tournam
   leagueKey: string, period: number, sourceDate: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(sourceDate)) throw new BlueprintOperationError('Choose one Eastern game day.', 409)
   const { manifest, calendar } = await loadPublishedScheduleContract(userId, tournamentId, freezeId)
+  if (manifest.config.sport !== 'NFL' && manifest.config.sport !== 'NBA') {
+    throw new BlueprintOperationError('Live ' + manifest.config.sport + ' tournament box coverage is not certified.', 409)
+  }
   const pool = manifest.leagues.find(item => item.key === leagueKey)
   if (!pool || !manifest.config.rules?.calendar.periods.some(item => item.number === period)) throw new BlueprintOperationError('Choose a frozen league and period.', 409)
   const selected = calendar.assignments.filter(item => item.period === period && easternDay(item.startsAt) === sourceDate)

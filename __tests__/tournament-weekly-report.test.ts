@@ -3,7 +3,7 @@ import { buildWeeklyReport, reportTsv, weeklyOverview, weeklyRecap } from '@/lib
 import type { StandingsBoard } from '@/lib/tournament/standingsBoard'
 
 describe('weekly tournament report', () => {
-  const row = { displayName: 'Manager', externalRosterId: '3', unmatched: false, standing: 'in', conferenceRank: 1, wins: 2, losses: 1, ties: 0, pointsFor: 450 }
+  const row = { displayName: 'Manager', externalRosterId: '3', unmatched: false, standing: 'in', conferenceRank: 1, wins: 2, losses: 1, ties: 0, pointsFor: 450, pointsAgainst: 415 }
   const board = { name: 'Cup', roundNumber: 1, conferences: [
     { name: 'Black', leagues: [{ name: 'League A', leagueId: 'a', rows: [row, { ...row, displayName: 'Missing', externalRosterId: '4' }] }] },
     { name: 'Gold', leagues: [{ name: 'League B', leagueId: 'b', rows: [{ ...row, displayName: '=formula\tname' }, { ...row, unmatched: true, displayName: 'Unmatched' }] }] },
@@ -21,6 +21,31 @@ describe('weekly tournament report', () => {
     expect(report.sheets[0].rows[4][3]).toBe('Needs team link')
     expect(report.sheets[0].rows[4][7]).toBe('')
     expect(report.sheets[2].rows[1]).toEqual(['Black', 'League A', 2, 1, 1])
+  })
+  it('includes every tied league high score and identifies each side of the cut', () => {
+    const bubbleBoard = { ...board, conferences: [
+      { ...board.conferences[0], qualifyingCount: 1, leagues: [
+        { ...board.conferences[0].leagues[0], rows: [
+          { ...row, displayName: 'Defender', standing: 'bubble' },
+          { ...row, displayName: 'Challenger', externalRosterId: '4', conferenceRank: 2, standing: 'bubble' },
+        ] },
+        { ...board.conferences[0].leagues[0], name: 'No score', leagueId: 'c', rows: [row] },
+      ] },
+    ] } as StandingsBoard
+    const result = buildWeeklyReport(bubbleBoard, 2026, 2, [{ id: 'a', platformLeagueId: 'source-a' }], [
+      { leagueId: 'source-a', rosterId: '3', pointsFor: 103, updatedAt: '2026-09-19' },
+      { leagueId: 'source-a', rosterId: '4', pointsFor: 103, updatedAt: '2026-09-19' },
+    ])
+    expect(result.sheets[0].rows[1].slice(10)).toEqual(['Inside cut · at risk', 415])
+    expect(result.sheets[0].rows[2].slice(10)).toEqual(['Outside cut · can advance', 415])
+    expect(result.sheets.find(sheet => sheet.name === 'Weekly group leaders')?.rows.slice(1)).toEqual([
+      ['League', 'Black', 'League A', 'Challenger', 103],
+      ['League', 'Black', 'League A', 'Defender', 103],
+      ['Conference', 'Black', 'League A', 'Challenger', 103],
+      ['Conference', 'Black', 'League A', 'Defender', 103],
+    ])
+    expect(weeklyRecap(result)).toContain('Defender (League A, Black) — Inside cut · at risk')
+    expect(weeklyRecap(result)).toContain('Challenger (League A, Black) — Outside cut · can advance')
   })
   it('makes clipboard text safe for spreadsheet cells', () => {
     const text = reportTsv(report)

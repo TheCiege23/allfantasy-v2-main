@@ -1,6 +1,6 @@
 import 'server-only'
 import { persistSeasonLiveScore } from './seasonScoreLedger'
-import type { Prisma } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 import { toPrismaJsonInput } from '@/lib/prisma-json'
 import { BlueprintOperationError } from './seasonBlueprintStore'
 import { calculateSeasonQualifierCut, commitSeasonQualifierCut, frozenTieOrder, loadSeasonStage } from './seasonRounds'
@@ -22,20 +22,100 @@ export function firstSeasonStageDraft(field: Field) {
   return Math.min(...field.manifest.leagues.map(pool => Date.parse(resolveSeasonDraftWindow(calendar, stage, pool)!.startsAt)))
 }
 
-export async function inspectSeasonStageRooms(tx: Prisma.TransactionClient, tournamentId: string, stage: number) {
+async function readSeasonStageDrafts(tx: Prisma.TransactionClient, tournamentId: string, stage: number) {
   const rooms = await tx.tournamentLeague.findMany({
     where: { tournamentId, round: { roundNumber: stage } },
-    select: { draftSessionId: true },
+    select: { id: true, leagueId: true, slug: true, draftSessionId: true, round: { select: { id: true, status: true } } },
   })
   const sessions = await tx.draftSession.findMany({
     where: { id: { in: rooms.flatMap(room => room.draftSessionId ? [room.draftSessionId] : []) } },
-    select: { id: true, startedAt: true, status: true, _count: { select: { picks: true } } },
+    select: { id: true, leagueId: true, startedAt: true, status: true, _count: { select: { picks: true } } },
   })
   return {
+    bindings: rooms,
+    sessions,
     rooms: rooms.length,
     started: sessions.filter(session => session.startedAt || session.status !== 'tournament_setup_blocked').length,
     picks: sessions.reduce((sum, session) => sum + session._count.picks, 0),
   }
+}
+
+export async function inspectSeasonStageRooms(tx: Prisma.TransactionClient, tournamentId: string, stage: number) {
+  const { rooms, started, picks } = await readSeasonStageDrafts(tx, tournamentId, stage)
+  return { rooms, started, picks }
+}
+
+type DraftBindings = Awaited<ReturnType<typeof readSeasonStageDrafts>>['bindings']
+const unusedDraftStatuses = ['tournament_setup_blocked', 'pre_draft', 'in_progress', 'paused']
+
+async function retireIssuedDrafts(
+  tx: Prisma.TransactionClient, tournamentId: string, caseId: string, next: Field,
+  bindings: DraftBindings, now: Date,
+) {
+  const stage = next.manifest.stage!
+  const roundId = bindings[0]!.round.id
+  const sessionIds = bindings.map(room => room.draftSessionId!)
+  const leagueIds = bindings.map(room => room.leagueId!)
+  // A session's versioned pick write can finish before this lock, or fail against the retired version.
+  const locked = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM draft_sessions WHERE id IN (${Prisma.join(sessionIds)})
+    ORDER BY id FOR NO KEY UPDATE
+  `
+  if (locked.length !== sessionIds.length || await tx.draftPick.count({ where: { sessionId: { in: sessionIds } } })) {
+    throw conflict('A draft pick has already been saved. Keep the issued assignments.')
+  }
+  if (await tx.redraftSeason.count({ where: { id: { in: leagueIds.map(seasonScoringId) } } })) {
+    throw conflict('Roster handoff has already begun. Keep the issued assignments.')
+  }
+  const retired = await tx.draftSession.updateMany({
+    where: { id: { in: sessionIds }, status: { in: unusedDraftStatuses } },
+    data: { status: 'cancelled', timerEndAt: null, pausedRemainingSeconds: null,
+      pausedByUserId: null, overnightFrozenPickSeconds: null, version: { increment: 1 } },
+  })
+  if (retired.count !== sessionIds.length) throw conflict('The draft state changed. Review the assignments again.')
+  await tx.league.updateMany({
+    where: { id: { in: leagueIds } },
+    data: { locked: true, status: 'archived', lifecycleState: 'archived' },
+  })
+  const bindingIds = bindings.map(room => room.id)
+  await tx.tournamentParticipant.updateMany({
+    where: { tournamentId, currentRoundNumber: stage, currentLeagueId: { in: bindingIds } },
+    data: { currentLeagueId: null, currentConferenceId: null, currentRoundNumber: stage - 1, furthestRoundReached: stage - 1 },
+  })
+  // The active binding is replaced by normal stage provisioning. Prior league and draft links retain their history.
+  await tx.tournamentLeague.deleteMany({ where: { tournamentId, id: { in: bindingIds } } })
+  await tx.tournamentRound.update({ where: { id: roundId }, data: { status: 'setup_blocked' } })
+  await tx.tournamentAuditLog.create({ data: {
+    id: seasonResourceId(caseId, 'assignments-retired'), tournamentId, actorType: 'system',
+    action: 'season_draft_assignments_retired', roundNumber: stage, targetType: 'round', targetId: roundId, createdAt: now,
+    data: toPrismaJsonInput({ caseId, previousFieldId: next.id, rooms: bindings.map(room => ({
+      key: room.slug, leagueId: room.leagueId, draftSessionId: room.draftSessionId,
+    })) }),
+  } })
+}
+
+async function notifyReissuedManagers(
+  tx: Prisma.TransactionClient, tournamentId: string, next: Field, caseId: string,
+  advancingIds: string[], members: { id: string; userId: string }[], now: Date,
+) {
+  const stillAdvancing = new Set(advancingIds)
+  const affectedIds = new Set([...advancingIds, ...next.manifest.leagues.flatMap(room => room.members.map(member => member.id))])
+  const affected = members.filter(member => affectedIds.has(member.id))
+  const users = new Set((await tx.appUser.findMany({
+    where: { id: { in: affected.map(member => member.userId) } }, select: { id: true },
+  })).map(user => user.id))
+  await tx.platformNotification.createMany({ skipDuplicates: true, data: affected.filter(member => users.has(member.userId)).map(member => {
+    const advancing = stillAdvancing.has(member.id)
+    return {
+      userId: member.userId, sourceKey: seasonResourceId(caseId, 'assignment-notice:' + member.userId),
+      productType: 'app', type: 'tournament_draft_assignment_reissued', severity: 'high', createdAt: now,
+      title: advancing ? 'Tournament draft assignment updated' : 'Tournament advancement updated',
+      body: advancing ? 'A verified scoring correction changed the draft assignments. Your revised room will appear in Tournament Entry.'
+        : 'A verified scoring correction moved your team below the advancement cut. Check the updated standings in Tournament Entry.',
+      meta: { tournamentId, stage: next.manifest.stage!, caseId, advancing,
+        actionHref: '/tournament-entry/' + encodeURIComponent(tournamentId), actionLabel: 'Open Tournament Entry' },
+    }
+  }) })
 }
 
 export async function analyzeSeasonScoreCorrection(
@@ -70,7 +150,7 @@ export async function analyzeSeasonScoreCorrection(
   }) : []
   const playedBracket = bracketEvents.some(event => ((event.data as { period?: number } | null)?.period ?? 0) >= match.week)
   const affectedStage = decisionEvent ? stage + 1 : stage
-  const rooms = await inspectSeasonStageRooms(tx, tournamentId, affectedStage)
+  const { bindings, sessions, ...rooms } = await readSeasonStageDrafts(tx, tournamentId, affectedStage)
   const impact: RecoveryImpact = { ...rooms, affectedStage, eligible: false, explanation: '' }
   const prior = decisionEvent?.data as SeasonCutDecision | undefined
   const next = decisionEvent ? await loadSeasonStage(tournamentId, stage + 1, tx) : null
@@ -108,28 +188,43 @@ export async function analyzeSeasonScoreCorrection(
   else if (!decisionEvent) {
     impact.eligible = true
     impact.explanation = 'Apply the score to the finalized ledger and republish the affected standings.'
-  } else if (currentStage !== stage + 1 || rooms.rooms) {
-    impact.explanation = 'Downstream assignments have been issued. This review preserves existing rooms and picks.'
-  } else if (!next || now.getTime() >= firstSeasonStageDraft(next)) {
+  } else if (currentStage !== stage + 1) {
+    impact.explanation = 'The tournament has already moved beyond the affected draft stage.'
+  } else if (rooms.rooms && rooms.picks) {
+    impact.explanation = 'Downstream assignments have been issued and a draft pick has already been saved. Keep the issued assignments.'
+  } else if (!next || (!rooms.rooms && now.getTime() >= firstSeasonStageDraft(next))) {
     impact.explanation = 'The published downstream draft window has started or its field is unavailable.'
   } else if (!decision?.cut.ok) {
     impact.explanation = decision && !decision.cut.ok ? decision.cut.reason : 'The full finalized qualifier ledger is unavailable.'
   } else if (!prior || !next.manifest.leagues.flatMap(pool => pool.members).every(member =>
     prior.advancing.some(entrant => entrant.entrantId === member.id && entrant.seed === member.previousSeed))) {
     impact.explanation = 'The downstream field includes an approved replacement. Replanning would overwrite that decision.'
+  } else if (rooms.rooms) {
+    const validWindows = next.manifest.leagues.every(pool =>
+      now.getTime() < Date.parse(resolveSeasonDraftWindow(next.manifest.config.rules!.calendar, affectedStage, pool)!.completeBy))
+    const validDrafts = sessions.length === bindings.length && bindings.every(binding =>
+      ['setup_blocked', 'drafting'].includes(binding.round.status) &&
+      next.manifest.leagues.some(pool => pool.key === binding.slug && binding.leagueId === seasonResourceId(next.id, pool.key)) &&
+      binding.draftSessionId === seasonResourceId(next.id, binding.slug + ':draft') &&
+      sessions.some(session => session.id === binding.draftSessionId && session.leagueId === binding.leagueId && unusedDraftStatuses.includes(session.status)))
+    impact.canReissue = !!impact.changedSeeds && validWindows && validDrafts
+    impact.explanation = impact.canReissue
+      ? 'The draft rooms have been assigned. Review who moves in or out, then reissue assignments before the first pick.'
+      : 'Keep the issued assignments. Reissuing requires a changed placement and open draft windows with no saved picks.'
   } else {
     impact.eligible = true
     impact.explanation = 'Apply the correction and recalculate the unissued downstream assignments.'
   }
-  return { match, snapshot, snapshots, stage, league, field, next, periodRules, leagueIds, finalTieOrder, decision, decisionEvent, prior, impact }
+  return { match, snapshot, snapshots, stage, league, field, next, periodRules, leagueIds, finalTieOrder, decision, decisionEvent, prior, impact, bindings }
 }
 
 export async function applySeasonScoreCorrection(
   tx: Prisma.TransactionClient, tournamentId: string, caseId: string, input: ScoreCorrection,
-  analysis: Awaited<ReturnType<typeof analyzeSeasonScoreCorrection>>, now: Date,
+  analysis: Awaited<ReturnType<typeof analyzeSeasonScoreCorrection>>, now: Date, reissue = false,
 ) {
   const { match, field, league, next, decision, decisionEvent, prior, impact } = analysis
-  if (!impact.eligible) throw conflict(impact.explanation)
+  if (reissue ? !impact.canReissue : !impact.eligible) throw conflict(impact.explanation)
+  if (reissue) await retireIssuedDrafts(tx, tournamentId, caseId, next!, analysis.bindings, now)
   await tx.$queryRaw`SELECT id FROM redraft_seasons WHERE id = ${match.seasonId} FOR UPDATE`
   const siblings = await tx.redraftMatchup.findMany({
     where: { seasonId: match.seasonId, week: match.week, status: 'final', isMedianMatchup: false },
@@ -144,10 +239,11 @@ export async function applySeasonScoreCorrection(
       ...(game.awayRosterId ? [{ rosterId: game.awayRosterId, points: away }] : []),
     ]),
   })
-  for (const { game, home, away } of revised) {
+  const scores = new Map(official.scores.map(score => [score.rosterId, score.points]))
+  for (const { game } of revised) {
     const saved = game.lineupSnapshots as Record<string, object>
     await tx.redraftMatchup.update({ where: { id: game.id }, data: {
-      homeScore: home, awayScore: away,
+      homeScore: scores.get(game.homeRosterId)!, awayScore: scores.get(game.awayRosterId ?? '') ?? 0,
       lineupSnapshots: toPrismaJsonInput({ ...saved, seasonTournament: {
         ...saved.seasonTournament, revision: official.revision, officialScoreId: official.id, correctionId: caseId,
       } }),
@@ -161,6 +257,7 @@ export async function applySeasonScoreCorrection(
     await commitSeasonQualifierCut(tx, tournamentId, league.roundId, field, { ...decision, cut }, now, {
       id: caseId, priorCutId: decisionEvent.id, priorFieldId: next.id, replaceField,
     })
+    if (reissue) await notifyReissuedManagers(tx, tournamentId, next, caseId, cut.advancing.map(row => row.entrantId), decision.members, now)
   }
   await publishSeasonStageReports(tx, {
     tournamentId, roundId: league.roundId, freezeId: field.id, manifest: field.manifest,

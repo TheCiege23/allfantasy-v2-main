@@ -114,6 +114,7 @@ export type EffectiveLeagueRosterTemplate = {
   /** Format string passed through to `getRosterTemplate` after variant + IDP resolution */
   formatType: string
   leagueVariant: string | null
+  hasSeasonTournamentBinding?: boolean
   /** True when league uses IDP template path (variant or `isIdpLeague`) */
   idpEnabled: boolean
   template: RosterTemplateDto
@@ -215,6 +216,7 @@ export async function getEffectiveLeagueRosterTemplate(leagueId: string): Promis
     sport,
     formatType: template.formatType ?? formatType,
     leagueVariant: league.leagueVariant ?? null,
+    ...(typeof settings === 'object' && 'seasonTournament' in settings ? { hasSeasonTournamentBinding: true } : {}),
     idpEnabled,
     template,
     allowedPositions,

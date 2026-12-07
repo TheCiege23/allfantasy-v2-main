@@ -80,8 +80,11 @@ export async function decideSettingsEdit(
   })
   if (!gate.ok) return { ok: false, status: gate.err.status, body: { error: gate.err.error, code: gate.err.code } }
 
-  const row = await prisma.league.findUnique({ where: { id: leagueId }, select: { lifecycleState: true } })
+  const row = await prisma.league.findUnique({ where: { id: leagueId }, select: { lifecycleState: true, leagueVariant: true } })
   if (!row) return { ok: false, status: 404, body: { error: 'League not found', code: 'NOT_FOUND' } }
+  if (row.leagueVariant === 'season_tournament') return { ok: false, status: 409, body: {
+    code: 'TOURNAMENT_RULES_FROZEN', error: 'Roster and scoring rules are published by the Tournament commissioner.',
+  } }
   const state = getLeagueLifecycleState(row)
   const policy = SETTINGS_EDIT_POLICY[state] ?? 'refused'
 

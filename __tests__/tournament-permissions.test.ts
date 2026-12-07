@@ -13,6 +13,7 @@ import {
   can,
   capabilitiesOf,
   grantColumnsForRole,
+  isSeasonLiveStaff,
   GRANT_ROLES,
   type ViewerContext,
 } from '@/lib/tournament/tournamentPermissions'
@@ -92,7 +93,7 @@ describe('a granted user', () => {
 })
 
 /**
- * 🛑 THE TWO THAT ARE NEVER GRANTABLE. Advancement is the one irreversible act
+ * Owner-only actions. Advancement is the one irreversible act
  * in the feature — it ends hundreds of seasons and cannot be undone. Delegating
  * the power to delegate lets the circle widen past anything the commissioner
  * agreed to, one legitimate-looking step at a time.
@@ -105,15 +106,23 @@ describe('what no grant can ever buy', () => {
   it('refuses granting access even to a full co-commissioner', () => {
     const co = grant(grantColumnsForRole('co_commissioner'))
     expect(can(base({ grant: co }), 'grantAccess')).toBe(false)
-    expect(can(base({ grant: co }), 'editSettings')).toBe(true)
+    expect(can(base({ grant: co }), 'editSettings')).toBe(false)
   })
 
   /** ⚠ A hand-edited row must not buy it either — the check refuses regardless. */
-  it('refuses both even when every column is true', () => {
+  it('refuses owner actions even when every column is true', () => {
     const everything = grant({ canBroadcast: true, canAdvance: true, canEditSettings: true })
     expect(can(base({ grant: everything }), 'advance')).toBe(false)
     expect(can(base({ grant: everything }), 'grantAccess')).toBe(false)
+    expect(can(base({ grant: everything }), 'editSettings')).toBe(false)
   })
+})
+
+it('preserves operational access for an active live co-commissioner grant', () => {
+  const live = { ...grant({ canEditSettings: true }), role: 'live_co_commissioner' }
+  expect(isSeasonLiveStaff(live)).toBe(true)
+  expect(isSeasonLiveStaff({ ...live, canEditSettings: false })).toBe(false)
+  expect(can(base({ grant: live }), 'editSettings')).toBe(false)
 })
 
 describe('roles are a label, not the enforcement', () => {
@@ -126,7 +135,7 @@ describe('roles are a label, not the enforcement', () => {
     expect(grantColumnsForRole('announcer')).toMatchObject({ canBroadcast: true, canEditSettings: false })
     expect(grantColumnsForRole('co_commissioner')).toMatchObject({
       canBroadcast: true,
-      canEditSettings: true,
+      canEditSettings: false,
     })
   })
 

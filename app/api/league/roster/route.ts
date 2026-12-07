@@ -229,7 +229,11 @@ export async function GET(req: NextRequest) {
     // The lineup engine validates taxi against `League.taxiSlots`, so a league whose roster template
     // carries no taxi count still has a squad; report the larger of the two.
     if (slotLimits && (league.taxiSlots ?? 0) > slotLimits.taxi) slotLimits = { ...slotLimits, taxi: league.taxiSlots ?? 0 }
-    const leagueWeek = weekFromLeagueSettings(league.settings)
+    const { editableTournamentGameSport } = await import('@/lib/tournament/seasonGameLineupEvidence')
+    const activeTournamentSeason = editableTournamentGameSport(league)
+      ? await prisma.redraftSeason.findFirst({ where: { leagueId, status: 'active' }, select: { currentWeek: true } })
+      : null
+    const leagueWeek = activeTournamentSeason?.currentWeek ?? weekFromLeagueSettings(league.settings)
     const lockCtx = await resolveFullLineupLockContext({
       leagueId,
       rosterId: roster.id,

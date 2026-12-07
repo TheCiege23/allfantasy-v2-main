@@ -63,6 +63,7 @@ export async function readRolloverView(leagueId: string, userId: string | null |
   if (!league) return { ok: false, status: 404 }
   if (league.userId !== userId) return { ok: false, status: 403 }
   if (resolveWriteAuthority(league) !== 'NATIVE') return { ok: true, view: { applies: false, reason: 'not_native' } }
+  if (league.leagueVariant === 'season_tournament') return { ok: true, view: { applies: false, reason: 'not_redraft' } }
   const settings = (league.settings as Record<string, unknown> | null) ?? {}
   const kind = renewalKindFromSelection({
     leagueVariant: league.leagueVariant,

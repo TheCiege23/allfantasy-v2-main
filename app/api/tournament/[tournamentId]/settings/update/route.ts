@@ -10,6 +10,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
+import { toPrismaJsonInput } from '@/lib/prisma-json'
 import { logTournamentAudit } from '@/lib/tournament-mode/TournamentAuditService'
 
 export const dynamic = 'force-dynamic'
@@ -68,7 +69,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ to
   const isLocked = Boolean(currentSettings.locked)
   const isLive = ['elimination', 'finals'].includes(tournament.status ?? '')
 
-  const update: { name?: string; settings?: Record<string, unknown>; hubSettings?: Record<string, unknown> } = {}
+  const update: { name?: string; settings?: ReturnType<typeof toPrismaJsonInput>; hubSettings?: ReturnType<typeof toPrismaJsonInput> } = {}
   const settings: Record<string, unknown> = { ...currentSettings }
   const hubSettings: Record<string, unknown> = { ...currentHub }
   const changed: string[] = []
@@ -174,10 +175,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ to
   }
 
   if (changed.some((k) => k !== 'name' && k !== 'description')) {
-    update.settings = settings
+    update.settings = toPrismaJsonInput(settings)
   }
   if (changed.includes('description')) {
-    update.hubSettings = hubSettings
+    update.hubSettings = toPrismaJsonInput(hubSettings)
   }
 
   await prisma.legacyTournament.update({

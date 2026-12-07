@@ -22,6 +22,15 @@ NFL and NBA; 64–192 entrants in multiples of four. Recommended pilot: 64 entra
 | 7 | Commissioner operations and engagement | Pending beyond planning controls | Add live staff permissions alongside each operation, then operational checklist, failed-job alerts, announcements, opt-in reminders, seed cards and champion recap. |
 | 8 | Artwork, mobile and release | In progress: supplied identity artwork and responsive component checks implemented | Integrate supplied images; participant views; keyboard/screen-reader checks; desktop, iOS Safari and Android Chrome; complete season simulations and staging pilot before release. |
 
+## Tournament UX release check
+
+Use the current AllFantasy landing page as the reference for visual simplicity. Keep the existing design and check the tournament wizard, manager screens, and Commissioner Hub at phone and desktop widths.
+
+- Give a first-time user 30 seconds to identify the screen, what it does, what to do next, and what happens after that action.
+- Put the current status and next action in the default view. Keep advanced settings, history, and explanations one step away as the user explores.
+- Test invite acceptance, drafting, lineup edits and locks, and weekly updates on iPhone and Android. Check fitting content, usable controls, and clear reasons and next actions when a step is blocked.
+- Verify access with both free and subscribed accounts. Use the shared server entitlement check for paid features. Explain the feature and plan inline where the user encounters it, with one optional link to view plans. Keep the normal flow available around that prompt.
+
 ## Current work: package 3 runtime and supplied artwork
 
 - [x] Backward-compatible optional playing contract on existing plans.

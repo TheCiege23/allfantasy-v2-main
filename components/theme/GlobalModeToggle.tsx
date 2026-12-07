@@ -7,6 +7,9 @@ export function GlobalModeToggle() {
   const pathname = usePathname() ?? ""
   if (pathname?.startsWith("/admin")) return null
 
+  // Tournament invitations have their own dark palette. Keep the rules and Join controls clear.
+  if (pathname === "/tournament-entry" || pathname.startsWith("/tournament-entry/")) return null
+
   /** Right-rail profile footer (username + settings) sits bottom-right; fixed toggle covered the gear. */
   if (pathname?.startsWith("/dashboard") || pathname?.startsWith("/league/")) return null
 

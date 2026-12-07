@@ -17,5 +17,17 @@ it('keeps activation blocked even when a custom NBA ruleset uses only measured b
 })
 
 it('does not imply that NFL game-level scoring is certified', () => {
-  expect(assessSeasonScoringSourceReadiness(defaultSeasonRules('NFL', 'ppr'))).toMatchObject({ sport: 'NFL', boxContractReady: false, launchReady: false })
+  const report = assessSeasonScoringSourceReadiness(defaultSeasonRules('NFL', 'ppr'))
+  expect(report).toMatchObject({ sport: 'NFL', source: 'NFL weekly projections', boxContractReady: false, launchReady: false })
+  expect(report.blockers).toEqual([
+    expect.stringContaining('game-level stats'),
+    expect.stringContaining('Actual kickoff'),
+    expect.stringContaining('correction window'),
+  ])
+})
+
+it('identifies NHL and keeps live publication gated after a synthetic rehearsal', () => {
+  const report = assessSeasonScoringSourceReadiness(defaultSeasonRules('NHL', 'standard'))
+  expect(report).toMatchObject({ sport: 'NHL', source: 'Rolling Insights NHL game boxes', boxContractReady: false, launchReady: false })
+  expect(report.blockers).toContain('Verify tournament lineup edits and locks against actual puck drop.')
 })

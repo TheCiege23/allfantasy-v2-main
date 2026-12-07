@@ -6,28 +6,43 @@ async function fitsViewport(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
 }
 
-export async function auditTournamentInvite(page: Page) {
+export async function auditTournamentInvite(page: Page, sport: 'NFL' | 'NBA' | 'MLB' = 'NBA') {
   let submitted: Record<string, unknown> | null = null
   await page.route('**/api/tournament/season-registration', async route => {
     submitted = route.request().postDataJSON()
     await route.fulfill({ json: { status: 'registered' } })
   })
-  await page.goto(preview + '?view=invite')
+  await page.goto(preview + '?view=invite&sport=' + sport)
+  if (sport !== 'NBA') {
+    await expect(page.getByRole('heading', { name: 'Synthetic ' + sport + ' 36-manager pilot' })).toBeVisible()
+    await expect(page.getByText(/three drafts and a 12-manager points final/)).toBeVisible()
+  }
   await expect(page.getByRole('note')).toContainText('Synthetic browser preview')
   const join = page.getByRole('button', { name: 'Join tournament' })
   await expect(join).toBeDisabled()
+  const joinBounds = (await join.boundingBox())!
+  const previewNoteBounds = (await page.getByRole('note').boundingBox())!
+  expect(joinBounds.y - previewNoteBounds.height).toBeLessThan(page.viewportSize()!.height)
+  const rules = page.getByRole('region', { name: 'Published tournament rules' })
+  const rulesLink = page.getByRole('link', { name: 'Read the published rules' })
+  await expect(rulesLink).toHaveAttribute('href', '#published-tournament-rules')
+  expect(await rules.evaluate(section => section.getBoundingClientRect().top)).toBeGreaterThan(joinBounds.y)
+  await rulesLink.click()
+  await expect(rules.getByRole('heading', { name: 'Published tournament rules' })).toBeInViewport()
   await page.getByLabel('I accept this published tournament rule version').check()
   await join.click()
+  await expect(page.getByText('Your tournament place is reserved.')).toBeVisible()
   await expect.poll(() => submitted).toMatchObject({ action: 'join', publicationId: 'synthetic-publication', acceptedHash: 'synthetic-rule-version', acceptedRules: true })
   await fitsViewport(page)
 }
 
-export async function auditTournamentAssignment(page: Page) {
-  await page.goto(preview + '?view=assigned')
+export async function auditTournamentAssignment(page: Page, sport: 'NFL' | 'NBA' | 'MLB' = 'NBA') {
+  await page.goto(preview + '?view=assigned&sport=' + sport)
   await expect(page.getByRole('link', { name: 'Open my draft room' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Reveal my league' }).click()
   const link = page.getByRole('link', { name: 'Open my draft room' })
   await expect(link).toHaveAttribute('href', '/drafts/synthetic-draft')
+  await expect(link).toBeInViewport()
   const box = await link.boundingBox()
   expect(box?.height ?? 0).toBeGreaterThanOrEqual(44)
   await fitsViewport(page)

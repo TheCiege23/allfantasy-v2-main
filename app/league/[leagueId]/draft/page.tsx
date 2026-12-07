@@ -38,6 +38,7 @@ export default async function LeagueDraftResolverPage({
       leagueSize: true,
       leagueType: true,
       settings: true,
+      lifecycleState: true,
       // Needed to tell a draft we RUN from one we only MIRROR. Without these two the
       // Sleeper branch below reads undefined and silently does nothing.
       platform: true,
@@ -46,6 +47,10 @@ export default async function LeagueDraftResolverPage({
   })
 
   if (!league) redirect('/core')
+  const tournament = (league.settings as { seasonTournament?: { tournamentId?: unknown } } | null)?.seasonTournament
+  if (league.lifecycleState === 'archived' && typeof tournament?.tournamentId === 'string') {
+    redirect('/tournament-entry/' + encodeURIComponent(tournament.tournamentId))
+  }
 
   /*
    * THE IMPORT NEVER STORED draft_id, SO SETTINGS ALONE CANNOT ANSWER THIS.

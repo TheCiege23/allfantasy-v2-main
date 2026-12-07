@@ -1,4 +1,5 @@
 import 'server-only'
+import { seasonDraftBoardType } from './seasonBlueprint'
 import { withTenant } from '@/lib/domain/db'
 import { resolveDeploymentTenantId } from '@/lib/domain/deploymentTenant'
 import { seasonContractHash } from './seasonCalendarVerification'
@@ -61,7 +62,7 @@ export async function releaseSeasonOpeningDraft(userId: string, tournamentId: st
       if (!['pre_draft', 'in_progress', 'paused', 'completed'].includes(draft.status) || !['season_draft_ready', 'drafting', 'draft_ready'].includes(assignment.status)) throw new BlueprintOperationError('The released draft no longer matches its audit.', 409)
       return { key, leagueId, released: true, repeated: true, seasonLaunchReady: false }
     }
-    if (native.lifecycleState !== 'setup' || draft.status !== 'tournament_setup_blocked' || assignment.status !== 'season_setup_blocked' || draft.teamCount !== selected.slots || draft.draftType !== manifest.config.draftType || seasonDraftSessionError(context, draft) || await db.draftPick.count({ where: { sessionId: draft.id } }) !== 0) throw new BlueprintOperationError('The draft state changed. Review it before release.', 409)
+    if (native.lifecycleState !== 'setup' || draft.status !== 'tournament_setup_blocked' || assignment.status !== 'season_setup_blocked' || draft.teamCount !== selected.slots || draft.draftType !== seasonDraftBoardType(manifest.config.draftType) || seasonDraftSessionError(context, draft) || await db.draftPick.count({ where: { sessionId: draft.id } }) !== 0) throw new BlueprintOperationError('The draft state changed. Review it before release.', 409)
     const [rosters, bindings, seats] = await Promise.all([
       db.roster.count({ where: { leagueId } }), db.tournamentLeagueParticipant.count({ where: { tournamentLeagueId: assignment.id } }), db.leagueEntrySlot.count({ where: { leagueId, status: 'FILLED' } }),
     ])

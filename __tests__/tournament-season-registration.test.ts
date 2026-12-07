@@ -137,9 +137,9 @@ describe('season tournament registration', () => {
     await expect(openSeasonRegistration('owner', 't1', 'pub1', '2026-10-17T12:00:00Z', 64)).rejects.toThrow('transaction policy')
   })
   it('retries CAS contention with a fresh transaction and refuses repeated contention', async () => {
-    mock.shellLock.mockResolvedValueOnce({ count: 0 })
+    for (let attempt = 0; attempt < 3; attempt++) mock.shellLock.mockResolvedValueOnce({ count: 0 })
     await join('one')
-    expect(mock.transaction).toHaveBeenCalledTimes(2)
+    expect(mock.transaction).toHaveBeenCalledTimes(4)
     mock.shellLock.mockResolvedValue({ count: 0 })
     await expect(join('two')).rejects.toMatchObject({ status: 409 })
     expect(state.members).toHaveLength(1)

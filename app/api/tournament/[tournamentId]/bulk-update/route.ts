@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
+import { toPrismaJsonInput } from '@/lib/prisma-json'
 import { logTournamentAudit } from '@/lib/tournament-mode/TournamentAuditService'
 
 export const dynamic = 'force-dynamic'
@@ -48,7 +49,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tou
     if (bannerUrl !== undefined) newHub.bannerUrl = bannerUrl || null
     await prisma.legacyTournament.update({
       where: { id: tournamentId },
-      data: { settings: { ...currentSettings, hubSettings: newHub } },
+      data: { settings: toPrismaJsonInput({ ...currentSettings, hubSettings: newHub }) },
     })
   }
 

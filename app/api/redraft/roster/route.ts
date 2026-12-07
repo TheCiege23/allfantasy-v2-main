@@ -37,6 +37,7 @@ import { isRosterChopped } from '@/lib/guillotine/guillotineGuard'
 
 const CHOPPED_TEAM_LINEUP_MESSAGE = 'This team has been eliminated and cannot make roster changes.'
 import { recordRedraftRosterMoveHistory } from '@/lib/redraft/rosterMoveHistory'
+import { seasonSetupBlocked } from '@/lib/tournament/seasonNativeContract'
 import { parseOptionalRedraftPositiveInteger } from '@/lib/redraft/betaRouteInput'
 import { resolveEffectiveRedraftWeek } from '@/lib/season-week'
 import { leagueIdentityColumns } from '@/lib/player-identity/externalIdNamespace'
@@ -696,6 +697,9 @@ export async function PATCH(req: NextRequest) {
   }
   // 🛑 The commissioner's move lock. The lineup screen's save (persistRosterLineupWithEngine) refuses every
   // lineup and IR move under it; this PATCH has no UI caller and did not, so it was the way around the lock.
+  if (seasonSetupBlocked(leagueForLock?.settings)) {
+    return NextResponse.json({ error: 'Use the tournament lineup screen for roster moves.' }, { status: 409 })
+  }
   if (leagueForLock?.lockAllMoves === true) {
     return NextResponse.json(
       { error: REDRAFT_ROSTER_MOVES_LOCKED_MESSAGE, code: REDRAFT_MOVES_LOCKED_CODE },

@@ -2,6 +2,8 @@ export type SeasonReportRow = {
   entrantId: string
   leagueId: string
   manager: string
+  avatarUrl?: string | null
+  division?: string
   rank: number | null
   leagueRank: number | null
   divisionRank: number | null
@@ -39,6 +41,7 @@ export type SeasonReportVersion = Pick<SeasonReport, 'id' | 'stage' | 'period' |
 export type SeasonReportView = SeasonReportVersion & Pick<SeasonReport, 'decisionId' | 'leagues'> & {
   rows: Omit<SeasonReportRow, 'entrantId'>[]
   summary: string
+  delivery?: { posted: number; total: number }
 }
 
 export function seasonReportPath(tournamentId: string, reportId?: string) {
@@ -50,17 +53,22 @@ export function seasonReportCsvPath(tournamentId: string, reportId: string, leag
   return seasonReportPath(tournamentId, reportId) + '&format=csv' + (leagueId ? '&leagueId=' + encodeURIComponent(leagueId) : '')
 }
 
-export function seasonReportCsv(report: SeasonReport, rows: SeasonReportRow[]) {
+export function seasonReportCells(report: SeasonReport, rows: SeasonReportRow[]) {
   const leagues = new Map(report.leagues.map(league => [league.id, league]))
   const cells: (string | number | null)[][] = [[
     'Report ID', 'Revision', 'Status', 'Supersedes', 'Published (UTC)', 'Stage', 'Period', 'Decision ID',
     'Division', 'League', 'Manager', 'Tournament rank or bracket seed', 'League rank', 'Division rank', 'Rank movement',
-    'Wins', 'Losses', 'Ties', 'Period points', 'Period points against', 'Stage points', 'Stage points against', 'Missing periods', 'Standing', 'Reason', 'Finalized',
+    'Wins', 'Losses', 'Ties', 'Period points', 'Period points against', 'Stage points', 'Stage points against', 'Missing periods', 'Standing', 'Reason', 'Finalized', 'Manager image',
   ], ...rows.map(row => [
     report.id, report.revision, report.status, report.previousId, report.publishedAt, report.stage, report.period, report.decisionId,
-    leagues.get(row.leagueId)?.division ?? null, leagues.get(row.leagueId)?.name ?? null, row.manager, row.rank, row.leagueRank, row.divisionRank, row.seedMovement,
-    row.wins, row.losses, row.ties, row.weekPoints, row.weekAgainst, row.pointsFor, row.pointsAgainst, row.missing, row.standing, row.reason, report.status === 'final' || report.official ? 'Yes' : 'No',
+    row.division ?? leagues.get(row.leagueId)?.division ?? null, leagues.get(row.leagueId)?.name ?? null, row.manager, row.rank, row.leagueRank, row.divisionRank, row.seedMovement,
+    row.wins, row.losses, row.ties, row.weekPoints, row.weekAgainst, row.pointsFor, row.pointsAgainst, row.missing, row.standing, row.reason, report.status === 'final' || report.official ? 'Yes' : 'No', row.avatarUrl ?? null,
   ])]
+  return cells
+}
+
+export function seasonReportCsv(report: SeasonReport, rows: SeasonReportRow[]) {
+  const cells = seasonReportCells(report, rows)
   const escape = (value: string | number | null) => {
     if (value === null) return ''
     if (typeof value === 'number') return String(value)

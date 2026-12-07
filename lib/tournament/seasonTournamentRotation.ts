@@ -5,7 +5,7 @@ import { prisma } from '@/lib/prisma'
 const tournamentCursorKey = 'season-tournament-worker:next-tournament'
 const eligibleTournament = {
   status: 'rules_published',
-  sport: { in: ['NFL', 'NBA'] },
+  sport: { in: ['NFL', 'NBA', 'MLB', 'NHL', 'NCAAB', 'NCAAF', 'SOCCER'] },
   auditLogs: { some: { action: 'season_opening_field_frozen' } },
 } satisfies Prisma.TournamentShellWhereInput
 

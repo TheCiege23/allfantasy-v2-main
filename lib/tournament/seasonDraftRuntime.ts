@@ -8,6 +8,7 @@ import { seasonContractHash } from './seasonCalendarVerification'
 import { seasonResourceId } from '@/lib/domain/seasonTournamentLeague'
 import { seasonRosterPickError, type SeasonDraftPlayer } from './seasonDraftPolicy'
 import { rankNbaDraftPoolFromPriorSeason } from './seasonNbaDraftRanking'
+import type { SeasonBlueprint } from './seasonBlueprint'
 import { riFetchRows } from '@/lib/workers/providers/rollingInsightsRest'
 
 const priorNbaCache = new Map<number, { expiresAt: number; rows: unknown[] }>()
@@ -43,14 +44,36 @@ export async function loadSeasonDraftContext(leagueId: string, db: Pick<typeof p
   const draftWindow = resolveSeasonDraftWindow(manifest.config.rules!.calendar, stage, pool)!
   return { freezeId: marker.freezeId, tournamentId: marker.tournamentId, manifestHash: manifest.manifestHash, rulesHash: manifest.rulesHash, publicationId: manifest.publicationId, stage, draftWindow, config: manifest.config, pool, rosterIds: pool.members.map(m => seasonResourceId(marker.freezeId!, pool.key + ':roster:' + m.id)) }
 }
-export async function fetchSeasonDraftPlayers(leagueId: string, sport: 'NFL' | 'NBA', seasonYear?: number) {
+export async function fetchSeasonDraftPlayers(leagueId: string, sport: SeasonBlueprint['sport'], seasonYear?: number) {
   const { getResolvedDraftPoolForLeague } = await import('@/lib/draft-room/getResolvedDraftPoolForLeague')
   const [resolved, previous] = await Promise.all([
     getResolvedDraftPoolForLeague(leagueId, { limit: 1000 }),
     sport === 'NBA' && Number.isInteger(seasonYear) ? priorNbaStats(seasonYear! - 1) : Promise.resolve([]),
   ])
   if (resolved.rosterConfigurationIncomplete || resolved.sport !== sport) throw new Error('A complete sport-specific draft pool is unavailable.')
-  const players = resolved.entries.map(e => ({ playerId: String(e.display?.playerId ?? e.playerId ?? '').trim(), playerName: e.name, position: e.position, team: e.team, adp: [e.adp, e.aiAdp, e.display?.stats?.adp].find(value => value != null && Number.isFinite(value) && value > 0) ?? null, draftIdProvenance: e.draftIdProvenance ?? { namespace: 'unknown' as const, sourceRecordId: null } })) satisfies SeasonDraftPlayer[]
+  const players = resolved.entries.map((entry): SeasonDraftPlayer => {
+    const assets = entry.display?.assets
+    const stats = entry.display?.stats
+    const displayStats: Record<string, number | null> = {}
+    for (const [field, value] of Object.entries(stats ?? {})) {
+      if (field !== 'adp' && field !== 'primaryStatValue' && field !== 'secondaryStatValue' &&
+          (value === null || (typeof value === 'number' && Number.isFinite(value)))) {
+        displayStats[field] = value
+      }
+    }
+    return {
+      playerId: String(entry.display?.playerId ?? entry.playerId ?? '').trim(),
+      playerName: entry.name,
+      position: entry.position,
+      team: entry.team,
+      adp: [entry.adp, entry.aiAdp, stats?.adp].find(value => value != null && Number.isFinite(value) && value > 0) ?? null,
+      imageUrl: assets?.headshotUrl ?? null,
+      teamLogoUrl: assets?.teamLogoUrl ?? null,
+      statSeason: stats?.seasonLabel ?? null,
+      displayStats,
+      draftIdProvenance: entry.draftIdProvenance ?? { namespace: 'unknown', sourceRecordId: null },
+    }
+  })
   return sport === 'NBA' ? rankNbaDraftPoolFromPriorSeason(players, previous).players : players
 }
 /** DB-only snapshot reader; safe inside a draft mutation lock. */
@@ -58,13 +81,35 @@ export async function readSeasonDraftSnapshot(leagueId: string, manifestHash: st
   const context = verifiedContext ?? await loadSeasonDraftContext(leagueId, db)
   if (!context || context.manifestHash !== manifestHash) return null
   const event = await db.tournamentAuditLog.findFirst({ where: { tournamentId: context.tournamentId, action: 'season_draft_pool_checked', targetId: leagueId }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] })
-  const parsed = z.object({ version: z.literal(1), manifestHash: z.string(), expiresAt: z.string().datetime({ offset: true }), ready: z.literal(true), players: z.array(z.object({ playerId: z.string().min(1), playerName: z.string().min(1), position: z.string().min(1), team: z.string().nullable().optional(), adp: z.number().finite().nullable().optional(), rank: z.number().finite().nullable().optional(), projectedPoints: z.number().finite().nullable().optional(), draftIdProvenance: z.object({ namespace: z.enum(['sleeper','rolling_insights','unknown']), sourceRecordId: z.string().min(1).nullable() }).optional() })) }).safeParse(event?.data)
+  const parsed = z.object({
+    version: z.literal(1),
+    manifestHash: z.string(),
+    expiresAt: z.string().datetime({ offset: true }),
+    ready: z.literal(true),
+    players: z.array(z.object({
+      playerId: z.string().min(1),
+      playerName: z.string().min(1),
+      position: z.string().min(1),
+      team: z.string().nullable().optional(),
+      adp: z.number().finite().nullable().optional(),
+      rank: z.number().finite().nullable().optional(),
+      projectedPoints: z.number().finite().nullable().optional(),
+      imageUrl: z.string().nullable().optional(),
+      teamLogoUrl: z.string().nullable().optional(),
+      statSeason: z.string().nullable().optional(),
+      displayStats: z.record(z.string(), z.number().finite().nullable()).optional(),
+      draftIdProvenance: z.object({
+        namespace: z.enum(['sleeper', 'rolling_insights', 'unknown']),
+        sourceRecordId: z.string().min(1).nullable(),
+      }).optional(),
+    })),
+  }).safeParse(event?.data)
   const data = parsed.success ? parsed.data : null
   if (!data || data.manifestHash !== context.manifestHash || new Set(data.players.map(p => p.playerId)).size !== data.players.length) return null
   return data
 }
 /** Refresh is performed before acquiring draft locks; validation never calls providers. */
-export async function loadSeasonDraftPlayers(leagueId: string, sport: 'NFL' | 'NBA') {
+export async function loadSeasonDraftPlayers(leagueId: string, sport: SeasonBlueprint['sport']) {
   const context = await loadSeasonDraftContext(leagueId)
   if (!context || context.config.sport !== sport) throw new Error('The frozen draft context is unavailable.')
   const data = await readSeasonDraftSnapshot(leagueId, context.manifestHash)

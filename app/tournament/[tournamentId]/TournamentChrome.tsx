@@ -278,6 +278,7 @@ export function TournamentChrome({ children }: { children: React.ReactNode }) {
             ) : null}
             <div className="flex items-center gap-1">
               <span className={`h-2 w-2 rounded-full ${statusDotClass}`} title={statusChip} aria-hidden />
+              <TournamentEntryIntroModal sport={shell.sport} />
               <div className="relative">
                 <button
                   type="button"

@@ -1,4 +1,4 @@
-import type { SeasonBlueprint } from './seasonBlueprint'
+import { seasonDraftBoardType, type SeasonBlueprint } from './seasonBlueprint'
 import type { SeasonDraftPlayer } from './seasonDraftPolicy'
 import { matchSeasonDraftSlots } from './seasonDraftPolicy'
 import { seasonResourceId } from '@/lib/domain/seasonTournamentLeague'
@@ -12,7 +12,7 @@ type BoardSession = { id: string; leagueId: string; rounds: number; teamCount: n
 /** Shared frozen session check for picks and completion. Does not infer repaired assignments. */
 export function seasonDraftSessionError(context: Context, session: BoardSession): string | null {
   const c = context.config
-  if (session.id !== seasonResourceId(context.freezeId, context.pool.key + ':draft') || session.leagueId !== seasonResourceId(context.freezeId, context.pool.key) || session.rounds !== c.rosterSize || session.teamCount !== context.pool.slots || session.draftType !== c.draftType || session.sportType !== c.sport || session.thirdRoundReversal || session.timerSeconds !== c.rules!.draftPolicy!.pickClockSeconds || session.aiAutoPick || session.inDraftPlayerTradesEnabled || (session.playerPool != null && session.playerPool !== 'all')) return 'The draft session differs from its frozen contract.'
+  if (session.id !== seasonResourceId(context.freezeId, context.pool.key + ':draft') || session.leagueId !== seasonResourceId(context.freezeId, context.pool.key) || session.rounds !== c.rosterSize || session.teamCount !== context.pool.slots || session.draftType !== seasonDraftBoardType(c.draftType) || session.sportType !== c.sport || session.thirdRoundReversal || session.timerSeconds !== c.rules!.draftPolicy!.pickClockSeconds || session.aiAutoPick || session.inDraftPlayerTradesEnabled || (session.playerPool != null && session.playerPool !== 'all')) return 'The draft session differs from its frozen contract.'
   const order = session.slotOrder as Array<{ slot: number; rosterId: string }> | null
   const expected = context.pool.members.map(m => ({ slot: m.draftSlot, rosterId: seasonResourceId(context.freezeId, context.pool.key + ':roster:' + m.id) }))
   if (!Array.isArray(order) || order.length !== expected.length || expected.some((e, i) => order[i]?.slot !== e.slot || order[i]?.rosterId !== e.rosterId)) return 'The draft order differs from the frozen assignment.'
@@ -31,9 +31,9 @@ export function validateSeasonCompletedBoard(context: Context, session: BoardSes
   const order = session.slotOrder as Array<{ slot: number; rosterId: string }>
   for (let i = 0; i < total; i++) {
     const p = sorted[i]!, round = Math.ceil((i + 1) / session.teamCount), linear = i % session.teamCount + 1
-    const slot = c.draftType === 'snake' && round % 2 === 0 ? session.teamCount + 1 - linear : linear
+    const slot = session.draftType === 'snake' && round % 2 === 0 ? session.teamCount + 1 - linear : linear
     const identity = p.playerId ? players.get(p.playerId) : null, name = p.playerName?.trim().toLowerCase()
-    if (p.overall !== i + 1 || p.round !== round || p.slot !== slot || !context.rosterIds.includes(p.rosterId) || (c.draftType === 'snake' && order.find(e => e.slot === slot)?.rosterId !== p.rosterId)) return { error: 'The board has a missing, duplicate or incorrectly owned pick.' }
+    if (p.overall !== i + 1 || p.round !== round || p.slot !== slot || !context.rosterIds.includes(p.rosterId) || (session.draftType === 'snake' && order.find(e => e.slot === slot)?.rosterId !== p.rosterId)) return { error: 'The board has a missing, duplicate or incorrectly owned pick.' }
     if (!identity || taken.has(identity.playerId) || names.has(name) || identity.playerName.trim().toLowerCase() !== name || identity.position !== p.position || (identity.team ?? '') !== (p.team ?? '') || (p.assetType != null && p.assetType !== 'player') || (p.pickMetadata as any)?.pickEditorEmpty) return { error: 'The board contains an invalid or duplicate player identity.' }
     taken.add(identity.playerId); names.add(name)
   }

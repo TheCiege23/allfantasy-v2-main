@@ -7,7 +7,7 @@ type StartContext = {
   tournamentId: string
   manifestHash: string
   rulesHash: string
-  sport: 'NFL' | 'NBA'
+  sport: GameStartObservation['sport']
   periodStartsAt: string
   periodEndsAt: string
 }
@@ -39,7 +39,7 @@ export async function assertSeasonObservedStartsConsistent(tx: Prisma.Transactio
         payload.manifestHash !== context.manifestHash || payload.rulesHash !== context.rulesHash ||
         digest !== seasonContractHash(payload)) throw new BlueprintOperationError('Game-start receipt binding differs. Correction review is required.', 409)
       return {
-        providerGameId: payload.providerGameId as string, sport: payload.sport as 'NFL' | 'NBA',
+        providerGameId: payload.providerGameId as string, sport: payload.sport as GameStartObservation['sport'],
         state: payload.state as GameStartObservation['state'], observedAt: payload.observedAt as string,
         scheduledAt: payload.scheduledAt as string | null, rawDigest: payload.rawDigest as string,
       }

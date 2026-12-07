@@ -13,9 +13,11 @@ import { buildSeasonLeagueLayout } from './seasonLeagueLayout'
 import { resolveSeasonDraftWindow } from './seasonRules'
 import { readSeasonStageManifest, type SeasonStageManifest } from './seasonNativeContract'
 import { computeSeasonTournamentStandings, previewSeasonTournamentCut } from './seasonTournamentStandings'
+import { KBI_FORMAT, kbiQualifierCut, isFullKingBuffaloField } from './seasonKbi'
 import { readFinalSeasonStageScores, type SeasonStageScore } from './seasonStageScores'
 import { currentSeasonOpeningField, newestSeasonEvent, seasonRecoveryHeld } from './seasonRecoveryState'
-import { publishSeasonStageReports, SEASON_BRACKET_PERIOD_FINALIZED, SEASON_CUT_FINALIZED, type SeasonBracketMatch } from './seasonReportPublication'
+import { reconcileSeasonScoringBlockers } from './seasonScoringBlockerHistory'
+import { publishSeasonStageReports, SEASON_BRACKET_PERIOD_FINALIZED, SEASON_CUT_FINALIZED, SEASON_POINTS_FINALIZED, type SeasonBracketMatch } from './seasonReportPublication'
 
 const stageFieldId = (id: string, stage: number) => seasonResourceId(id, 'season-field:' + stage)
 
@@ -150,9 +152,11 @@ export async function advanceSeasonStage(tournamentId: string, stage: number, no
     const periodRules = manifest.config.rules!.calendar.periods.filter(p => p.number >= round.weekStart && p.number <= round.weekEnd)
     const leagueIds = round.leagues.map(league => league.leagueId!)
     const finalTieOrder = frozenTieOrder(manifest)
-    const advanced = stage === 3
-      ? await advanceBracket(tx, tournamentId, round.id, leagueIds, manifest, periodRules, now, finalTieOrder)
-      : await advanceQualifier(tx, tournamentId, stage, round.id, leagueIds, field, periodRules, now, finalTieOrder)
+    const advanced = stage < 3
+      ? await advanceQualifier(tx, tournamentId, stage, round.id, leagueIds, field, periodRules, now, finalTieOrder)
+      : manifest.config.competition?.format === KBI_FORMAT
+        ? await advancePointsFinal(tx, tournamentId, round.id, leagueIds, field, periodRules, now, finalTieOrder)
+        : await advanceBracket(tx, tournamentId, round.id, leagueIds, manifest, periodRules, now, finalTieOrder)
     await publishSeasonStageReports(tx, { tournamentId, roundId: round.id, freezeId: field.id, manifest, leagueIds, periodRules, finalTieOrder, now })
     return advanced
   }, { timeout: 25_000 })
@@ -171,6 +175,7 @@ async function advanceQualifier(
   const decision = calculateSeasonQualifierCut(field, periods, results, finalTieOrder)
   if (!decision.cut.ok) return false
   await commitSeasonQualifierCut(tx, tournamentId, roundId, field, { ...decision, cut: decision.cut }, now)
+  await reconcileSeasonScoringBlockers(tx, tournamentId, stage, now, [])
   await tx.tournamentParticipant.updateMany({ where: { tournamentId, id: { in: decision.members.map(member => member.id) } }, data: { totalRoundsPlayed: stage } })
   await finishRound(tx, roundId, leagueIds, now)
   await tx.tournamentShell.update({ where: { id: tournamentId }, data: { currentRoundNumber: stage + 1 } })
@@ -185,14 +190,22 @@ export function calculateSeasonQualifierCut(
   const stage = manifest.stage ?? 1
   const members = manifest.leagues.flatMap(pool => pool.members.map(member => ({
     ...member, leagueId: seasonResourceId(field.id, pool.key), previousSeed: member.previousSeed ?? null,
+    division: member.division ?? pool.division,
   })))
   const qualification = buildSeasonBlueprint(manifest.config).stages[stage - 1]!.qualification
   const board = computeSeasonTournamentStandings({
     stageId: String(stage), entrants: members, periods, results, tiebreakers: manifest.config.tiebreakers,
-    compareWinRate: !!qualification, finalTieOrder,
+    leagueMedian: manifest.config.rules?.leagueMedian,
+    compareWinRate: !!qualification || manifest.config.competition?.format === KBI_FORMAT,
+    rankByRecord: stage < 3 && manifest.config.competition?.format === KBI_FORMAT, finalTieOrder,
   })
-  const cut = previewSeasonTournamentCut(project ? { ...board, scoresFinal: true } : board, qualification)
-  return { members, qualification, finalTieOrder, board, cut, periods, results }
+  const readyBoard = project ? { ...board, scoresFinal: board.rows.every(row => !row.missingPeriods.length) } : board
+  const kbi = manifest.config.competition?.format === KBI_FORMAT && qualification
+    ? kbiQualifierCut(readyBoard, stage, qualification.advance, new Map(), isFullKingBuffaloField(manifest.config.sport, manifest.config.participants),
+      new Map(members.map(member => [member.id, member.division])))
+    : null
+  const cut = kbi?.cut ?? previewSeasonTournamentCut(project ? { ...board, scoresFinal: true } : board, qualification)
+  return { members, qualification, finalTieOrder, board, cut, periods, results, bubble: kbi?.bubble }
 }
 
 type QualifierDecision = ReturnType<typeof calculateSeasonQualifierCut>
@@ -213,8 +226,9 @@ export async function commitSeasonQualifierCut(
     stage: next, publicationId: manifest.publicationId, rulesHash: manifest.rulesHash, config: manifest.config,
     leagues: layout.map(({ key, name, division, slots, seeds }) => ({ key, name, division, slots,
       members: seeds.map((seed, i) => {
-        const { id, userId, displayName, avatarUrl } = bySeed.get(seed)!
-        return { id, userId, displayName, avatarUrl, previousSeed: seed, draftSlot: i + 1, waiverPriority: slots - i }
+        const { id, userId, displayName, avatarUrl, division: origin } = bySeed.get(seed)!
+        return { id, userId, displayName, avatarUrl, previousSeed: seed, draftSlot: i + 1, waiverPriority: slots - i,
+          ...(manifest.config.competition?.format === KBI_FORMAT ? { division: origin } : {}) }
       }),
     })),
   }
@@ -236,6 +250,38 @@ export async function commitSeasonQualifierCut(
   if (correction?.replaceField) await tx.tournamentParticipant.updateMany({
     where: { tournamentId, id: { in: advanced } }, data: { status: 'registered' },
   })
+}
+
+async function advancePointsFinal(
+  tx: Prisma.TransactionClient, tournamentId: string, roundId: string, leagueIds: string[],
+  field: { id: string; manifest: SeasonStageManifest }, periods: { number: number; finalizesAt: string }[],
+  now: Date, finalTieOrder?: string[],
+) {
+  if (!periods.length || periods.some(period => now.getTime() < Date.parse(period.finalizesAt))) return false
+  const weeks = periods.map(period => period.number)
+  const results = await readFinalSeasonStageScores(tx, field.manifest, leagueIds, weeks)
+  if (!results) return false
+  const { board } = calculateSeasonQualifierCut(field, weeks, results, finalTieOrder)
+  const winner = board.rows[0]
+  if (!board.scoresFinal || !winner || winner.tied) return false
+  const championId = winner.id
+  const runnersUp = board.rows.slice(1).map(row => row.id)
+  await tx.tournamentAuditLog.create({ data: {
+    id: seasonResourceId(roundId, 'points-final'), tournamentId, roundNumber: 3, actorType: 'system',
+    action: SEASON_POINTS_FINALIZED, targetType: 'round', targetId: roundId, createdAt: now,
+    data: toPrismaJsonInput({ championId, weeks, standings: board.rows }),
+  } })
+  await tx.tournamentParticipant.updateMany({ where: { tournamentId, id: { in: runnersUp } }, data: { status: 'eliminated', totalRoundsPlayed: 3 } })
+  await tx.tournamentParticipant.update({ where: { id: championId }, data: { status: 'champion', totalRoundsPlayed: 3 } })
+  await tx.tournamentLeagueParticipant.updateMany({ where: { league: { roundId }, participantId: { in: runnersUp } }, data: { advancementStatus: 'eliminated', completedAt: now } })
+  await tx.tournamentLeagueParticipant.updateMany({ where: { league: { roundId }, participantId: championId }, data: { advancementStatus: 'champion', completedAt: now } })
+  await tx.tournamentAuditLog.create({ data: {
+    id: seasonResourceId(tournamentId, 'champion'), tournamentId, actorType: 'system', action: 'season_champion_crowned',
+    targetType: 'participant', targetId: championId, createdAt: now, data: { championId, period: weeks.at(-1)! },
+  } })
+  await finishRound(tx, roundId, leagueIds, now)
+  await tx.tournamentShell.update({ where: { id: tournamentId }, data: { status: 'complete' } })
+  return true
 }
 
 async function advanceBracket(tx: Prisma.TransactionClient, tournamentId: string, roundId: string, leagueIds: string[], manifest: SeasonStageManifest, periods: { number: number; finalizesAt: string }[], now: Date, finalTieOrder?: string[]) {

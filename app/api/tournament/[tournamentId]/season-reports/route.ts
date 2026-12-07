@@ -2,6 +2,7 @@ import { getServerSession } from 'next-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { authOptions } from '@/lib/auth'
+import { prisma } from '@/lib/prisma'
 import { getSeasonReport, getSeasonReportAccess, listSeasonReportVersions, seasonReportView } from '@/lib/tournament/seasonReportAccess'
 import { deliverSeasonReport, seasonReportAudience } from '@/lib/tournament/seasonReportChat'
 import { seasonReportCsv } from '@/lib/tournament/seasonReportFormat'
@@ -42,7 +43,12 @@ export async function GET(request: NextRequest, context: Context) {
       'Content-Disposition': 'attachment; filename="stage-' + report.stage + '-period-' + report.period + '-v' + report.revision + '.csv"',
     } })
   }
-  return NextResponse.json(seasonReportView(result), { headers })
+  const view = seasonReportView(result)
+  if (!access.staff) return NextResponse.json(view, { headers })
+  const receipts = await prisma.tournamentAuditLog.findMany({ where: { tournamentId, action: 'season_report_chat_delivered', targetId: result.report.id }, select: { data: true } })
+  const received = new Set(receipts.map(receipt => (receipt.data as { leagueId?: string } | null)?.leagueId))
+  const posted = result.leagues.filter(league => received.has(league.id)).length
+  return NextResponse.json({ ...view, delivery: { posted, total: result.leagues.length } }, { headers })
 }
 
 export async function POST(request: NextRequest, context: Context) {

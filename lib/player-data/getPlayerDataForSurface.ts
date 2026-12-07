@@ -4,6 +4,8 @@
  */
 
 import type { LeagueSport } from '@prisma/client'
+import { normalizeDraftPlayer } from '@/lib/draft-sports-models/normalize-draft-player'
+import type { SeasonDraftPlayer } from '@/lib/tournament/seasonDraftPolicy'
 import type { PoolPlayerRecord, SportType } from '@/lib/sport-teams/types'
 import { prisma } from '@/lib/prisma'
 import { getRosterPlayerIds } from '@/lib/waiver-wire/roster-utils'
@@ -387,7 +389,7 @@ export async function getPlayerDataForSurface(
       if (!input.leagueId) return []
       const league = await prisma.league.findUnique({
         where: { id: input.leagueId },
-        select: { sport: true },
+        select: { sport: true, settings: true },
       })
       if (!league?.sport) return []
 
@@ -455,6 +457,17 @@ export async function getPlayerDataForSurface(
       }
       const seasonRowById = new Map<string, SeasonPlayerRow>()
       for (const r of seasonRows) if (!seasonRowById.has(r.playerId) && r.playerName?.trim()) seasonRowById.set(r.playerId, r)
+      const pinnedById = new Map<string, SeasonDraftPlayer>()
+      const settings = league.settings as { seasonTournament?: unknown } | null
+      if (settings?.seasonTournament && ids.some(id => !rowById.has(id))) {
+        // Tournament drafts can store provider IDs that differ from SportsPlayerRecord IDs.
+        const { loadSeasonDraftContext, readSeasonDraftSnapshot } = await import('@/lib/tournament/seasonDraftRuntime')
+        const snapshot = await (async () => {
+          const context = await loadSeasonDraftContext(input.leagueId!)
+          return context?.config.sport === sportKey ? readSeasonDraftSnapshot(input.leagueId!, context.manifestHash, prisma, context) : null
+        })().catch(() => null)
+        for (const player of snapshot?.players ?? []) pinnedById.set(player.playerId, player)
+      }
       const mediaById = await batchLoadCanonicalPlayerMedia(
         sportKey,
         rows.map((row) => ({
@@ -473,6 +486,27 @@ export async function getPlayerDataForSurface(
       for (const id of ids) {
         const row = rowById.get(id)
         if (!row) {
+          const player = pinnedById.get(id)
+          if (player) {
+            const entry = normalizeDraftPlayer({
+              ...player,
+              fantasyPointsPerGame: player.displayStats?.fantasyPointsPerGame,
+            }, league.sport)
+            if (player.teamLogoUrl) {
+              entry.display.assets = { ...entry.display.assets, teamLogoUrl: player.teamLogoUrl, teamLogoFallbackUsed: false }
+            }
+            out.push(buildUnifiedPlayerProductView(entry, {
+              augment: {
+                soccerLeague: input.soccerLeague ?? undefined,
+                sportsPlayerRecord: {
+                  stats: player.displayStats,
+                  projections: { projectedPoints: player.displayStats?.projectedPointsPerGame ?? null },
+                  dataSource: 'tournament_verified_pool',
+                },
+              },
+            }))
+            continue
+          }
           const known = seasonRowById.get(id)
           if (!known) continue
           out.push(

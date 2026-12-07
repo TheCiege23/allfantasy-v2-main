@@ -71,7 +71,7 @@ export function WeeklyReportPanel({
   }
   return <section className="af-th-league">
     <h2 className="af-th-league-name">Weekly report · all conferences</h2>
-    <p className="af-th-note">Manager status, weekly scores and the top 25 scoring teams across every connected league. Leave week on Latest for the most recent scoring activity — standings always show the latest sync, weekly points use the reported week.</p>
+    <p className="af-th-note">Manager status, bubble positions and weekly scoring leaders for every connected league and conference. Leave week on Latest for the most recent scoring activity — standings always show the latest sync, weekly points use the reported week.</p>
     <div className="af-th-fields">
       <label className="af-th-field"><span>Season</span><input className="af-th-input af-th-input--num" type="number" disabled={busy} value={season} onChange={(e) => { setSeason(e.target.value); setReport(null) }} /></label>
       <label className="af-th-field"><span>Week</span>
@@ -105,7 +105,7 @@ export function WeeklyReportPanel({
         <button type="button" className="af-th-linkbtn" onClick={() => setActiveSheet(2)}>{overview.missingLeagues} leagues missing scores</button>
       </div>}
       <div className="af-th-actions" role="group" aria-label="Report views">
-        {report.sheets.slice(0, 3).map((sheet, index) => <button key={sheet.name} type="button" className="af-th-linkbtn" aria-pressed={activeSheet === index} onClick={() => setActiveSheet(index)}>{sheet.name}</button>)}
+        {report.sheets.map((sheet, index) => sheet.name !== 'Report notes' && <button key={sheet.name} type="button" className="af-th-linkbtn" aria-pressed={activeSheet === index} onClick={() => setActiveSheet(index)}>{sheet.name}</button>)}
       </div>
       {report.sheets[2].rows.slice(1).some((r) => Number(r[4]) > 0) && <p className="af-th-warn" role="status">Some managers have no collected score for this week. The leaderboard is partial; see data coverage below.</p>}
       <div className="af-th-scroll"><table className="af-th-table" aria-label={report.sheets[activeSheet].name}><thead><tr>{report.sheets[activeSheet].rows[0].map((v, i) => <th scope="col" key={i}>{v}</th>)}</tr></thead><tbody>{report.sheets[activeSheet].rows.slice(1).map((row, i) => <tr key={i}>{row.map((v, j) => <td key={j}>{v}</td>)}</tr>)}</tbody></table></div>

@@ -44,7 +44,7 @@ describe('native tournament worker rotation', () => {
     expect(tx.$queryRaw).toHaveBeenCalledTimes(6)
     expect(tx.tournamentShell.findFirst).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
-        status: 'rules_published', sport: { in: ['NFL', 'NBA'] },
+        status: 'rules_published', sport: { in: ['NFL', 'NBA', 'MLB', 'NHL', 'NCAAB', 'NCAAF', 'SOCCER'] },
         auditLogs: { some: { action: 'season_opening_field_frozen' } },
       }),
     }))

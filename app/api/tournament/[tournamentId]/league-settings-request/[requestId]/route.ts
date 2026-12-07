@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
+import { toPrismaJsonInput } from '@/lib/prisma-json'
 import { notifyUserPlatform } from '@/lib/tournament/tournamentMiniCommissionerNotifications'
 import { leagueChatThreadLinkRefusalInPatch } from '@/lib/league/leagueChatThreadLink'
 
@@ -78,7 +79,7 @@ export async function POST(
   await prisma.$transaction([
     prisma.league.update({
       where: { id: reqRow.leagueId },
-      data: { settings: nextSettings },
+      data: { settings: toPrismaJsonInput(nextSettings) },
     }),
     prisma.legacyTournamentLeagueSettingRequest.update({
       where: { id: requestId },

@@ -7,6 +7,7 @@ import { buildRosterLabelMap } from '@/lib/scoring-engine/resolveTeamLabels'
 import { loadNativeScoreboard } from '@/server/services/nativeMatchupCenter'
 import { loadImportedScoreboard } from '@/server/services/importedScoreboard'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
+import { loadTournamentMatchupScores, usesSeasonTournamentMatchups } from '@/lib/matchup-center/tournamentMatchups'
 
 export async function GET(req: NextRequest, props: { params: Promise<{ leagueId: string }> }) {
   const params = await props.params
@@ -87,11 +88,13 @@ export async function GET(req: NextRequest, props: { params: Promise<{ leagueId:
   const season = Math.max(2000, Math.min(2100, Number(sp.get('season')) || league.season))
   const week = Math.max(1, Math.min(40, Number(sp.get('week')) || 1))
 
+  const legacyScores = () => prisma.teamWeekResult.findMany({
+    where: { leagueId, season, week }, orderBy: { rosterId: 'asc' },
+  })
   const [rows, labels] = await Promise.all([
-    prisma.teamWeekResult.findMany({
-      where: { leagueId, season, week },
-      orderBy: { rosterId: 'asc' },
-    }),
+    usesSeasonTournamentMatchups(league)
+      ? loadTournamentMatchupScores(leagueId, season, week).then(scores => scores.length ? scores : legacyScores())
+      : legacyScores(),
     buildRosterLabelMap(leagueId),
   ])
 

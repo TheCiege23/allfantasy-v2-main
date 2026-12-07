@@ -1,4 +1,8 @@
 import { seasonSetupBlocked } from '@/lib/tournament/seasonNativeContract'
+import { editableTournamentGameSport, readTournamentGameLineupLocks, refreshNhlTournamentLineups, type TournamentLineupPeriod } from '@/lib/tournament/seasonGameLineupEvidence'
+import { loadSeasonDraftContext } from '@/lib/tournament/seasonDraftRuntime'
+import { seasonScoringId } from '@/lib/tournament/seasonDraftHandoff'
+import { lockAndCheckSeasonRecovery } from '@/lib/tournament/seasonRecoveryState'
 /**
  * Persist lineup changes with validation, normalized sync, history, and optional lock cache.
  */
@@ -19,7 +23,7 @@ import { lineupLayout, type AutomaticChangeUndo } from '@/lib/lineup-automation/
 import { upsertAfLineupLockState, resolveFullLineupLockContext } from './lineupLockService'
 import type { LineupValidationContext } from './types'
 import { isCommissionerRosterLocked } from '@/lib/league/commissioner-roster-lock'
-import { getNormalizedLineupSections, type RosterSectionKey } from '@/lib/roster/LineupTemplateValidation'
+import { buildPlayerDataFromSections, getNormalizedLineupSections, type RosterSectionKey } from '@/lib/roster/LineupTemplateValidation'
 import { starterSlotIndexOf } from '@/lib/league/lineupSlotPositions'
 import { resolveLineupStarterSlots } from '@/lib/league/lineupStarterSlots'
 import { readManagedLineups } from '@/lib/inactive-manager/inactiveManagerMode'
@@ -150,6 +154,16 @@ export async function previewRosterLineupWithEngine(
   return runRosterLineupWithEngine({ ...input, source: 'user_save', skipLockCheck: false, taxiProtection: undefined }, false)
 }
 
+function tournamentGameLineupFailure(error: unknown) {
+  if (!(error instanceof Error)) return null
+  switch (error.message) {
+    case 'TOURNAMENT_WINDOW_CLOSED': return { ok: false as const, error: 'The active tournament lineup or game schedule is unavailable.', status: 409 }
+    case 'TOURNAMENT_INCOMPLETE_LINEUP': return { ok: false as const, error: 'Fill the tournament’s starter slots before saving.', status: 422 }
+    case 'TOURNAMENT_PREGAME_LOCK': return { ok: false as const, error: 'That player is locked for today’s games.', status: 403 }
+    default: return null
+  }
+}
+
 async function runRosterLineupWithEngine(
   input: PersistRosterLineupInput, persist: boolean,
 ): Promise<{ ok: true } | { ok: false; error: string; status?: number; code?: 'LINEUP_CONFLICT' | typeof BEST_BALL_LINEUP_CODE | typeof TEAM_NOT_SWITCHED_CODE }> {
@@ -157,7 +171,8 @@ async function runRosterLineupWithEngine(
     where: { id: input.leagueId },
   })
   if (!league) return { ok: false, error: 'League not found', status: 404 }
-  if (seasonSetupBlocked(league.settings)) return { ok: false, error: 'Tournament lineups remain locked until season activation.', status: 409 }
+  const gameLineupSport = editableTournamentGameSport(league)
+  if (seasonSetupBlocked(league.settings) && !gameLineupSport) return { ok: false, error: 'Tournament lineup editing is unavailable.', status: 409 }
 
   const roster = await prisma.roster.findFirst({
     where: { id: input.rosterId, leagueId: input.leagueId },
@@ -174,6 +189,26 @@ async function runRosterLineupWithEngine(
     if (mirrored) {
       return { ok: false, error: lineupTeamNotSwitchedMessage(mirrored.name, sourcePlatformLabel(league.platform)), status: 409, code: TEAM_NOT_SWITCHED_CODE }
     }
+  }
+  if (gameLineupSport && (input.source !== 'user_save' || roster.platformUserId !== input.actorUserId || !roster.redraftRosterId)) {
+    return { ok: false, error: 'Only a tournament manager can edit their own lineup.', status: 403 }
+  }
+  if (gameLineupSport) {
+    const savedSections = getNormalizedLineupSections(roster.playerData)
+    const proposal = getNormalizedLineupSections(input.nextPlayerData)
+    const players = new Map(Object.values(savedSections).flat().map(player => [String(player.id), player]))
+    const proposedIds = Object.values(proposal).flat().map(player => String(player.id))
+    if (proposedIds.length !== players.size || new Set(proposedIds).size !== players.size || proposedIds.some(id => !players.has(id))) {
+      return { ok: false, error: 'A tournament lineup save can only move players already on this roster.', status: 409 }
+    }
+    for (const key of Object.keys(proposal) as RosterSectionKey[]) {
+      proposal[key] = proposal[key].map(player => {
+        const saved = players.get(String(player.id))!
+        const slotIndex = key === 'starters' ? starterSlotIndexOf(player) : null
+        return { ...saved, ...(slotIndex == null ? {} : { slotIndex }) }
+      })
+    }
+    input = { ...input, nextPlayerData: buildPlayerDataFromSections(roster.playerData, proposal) }
   }
   if (input.expectedStarters) {
     const current=(roster.playerData as Record<string,unknown> | null)?.starters
@@ -313,7 +348,7 @@ async function runRosterLineupWithEngine(
 
   const leagueWeek = weekFromLeagueSettings(league.settings)
 
-  if (!input.skipLockCheck) {
+  if (!input.skipLockCheck && !gameLineupSport) {
     const lockCtx = await resolveFullLineupLockContext({
       leagueId: input.leagueId,
       rosterId: input.rosterId,
@@ -341,8 +376,43 @@ async function runRosterLineupWithEngine(
     }
   }
 
-  // Evidence collection must end before transactions, history, promotions or notifications.
-  if (!persist) return { ok: true }
+  const tournamentRosterId = gameLineupSport ? roster.redraftRosterId : null
+  const verifyTournamentLineup = async (tx: Prisma.TransactionClient): Promise<TournamentLineupPeriod | undefined> => {
+    if (gameLineupSport && tournamentRosterId) {
+      const context = await loadSeasonDraftContext(input.leagueId, tx)
+      const rules = context?.config.rules
+      const period = rules?.calendar.periods.find(row => row.number === input.week)
+      if (!context || !rules || !period || await lockAndCheckSeasonRecovery(tx, context.tournamentId)) throw new Error('TOURNAMENT_WINDOW_CLOSED')
+      const seasonId = seasonScoringId(input.leagueId)
+      await tx.$queryRaw`SELECT id FROM redraft_seasons WHERE id = ${seasonId} FOR UPDATE`
+      const season = await tx.redraftSeason.findUnique({ where: { id: seasonId } })
+      if (season?.status !== 'active' || season.currentWeek !== input.week || season.season !== input.season ||
+        rules.lineupLock !== 'individual_game' || rules.sport !== gameLineupSport) throw new Error('TOURNAMENT_WINDOW_CLOSED')
+      if (lineupPlayerIds(input.nextPlayerData, 'starters').length !== rules.starters.reduce((count, slot) => count + slot.count, 0)) {
+        throw new Error('TOURNAMENT_INCOMPLETE_LINEUP')
+      }
+      const scope = {
+        sport: gameLineupSport, tournamentId: context.tournamentId, leagueId: input.leagueId, seasonId, season: input.season,
+        period: input.week, manifestHash: context.manifestHash, startsAt: new Date(period.startsAt), endsAt: new Date(period.endsAt),
+      }
+      const lockedIds = await readTournamentGameLineupLocks(tx, scope, tournamentRosterId, new Date())
+      if (!lockedIds) throw new Error('TOURNAMENT_WINDOW_CLOSED')
+      if (movedLockedLineupPlayer(roster.playerData, input.nextPlayerData, lockedIds)) throw new Error('TOURNAMENT_PREGAME_LOCK')
+      return scope
+    }
+  }
+
+  // A preview may take read locks to check the clock but never writes roster or audit data.
+  if (!persist) {
+    if (tournamentRosterId) {
+      try { await prisma.$transaction(verifyTournamentLineup) } catch (error) {
+        const failure = tournamentGameLineupFailure(error)
+        if (failure) return failure
+        throw error
+      }
+    }
+    return { ok: true }
+  }
 
   const before = roster.playerData as Prisma.InputJsonValue
 
@@ -376,8 +446,9 @@ async function runRosterLineupWithEngine(
 
   try { await prisma.$transaction(async (tx) => {
     await input.transactionCheck?.(tx)
-    if (input.expectedStarters || input.expectedLineupVersion || nbaCampusRoster) {
-      const result=await tx.roster.updateMany({ where:{id:input.rosterId,...(input.expectedOwnerUserId?{platformUserId:input.expectedOwnerUserId}:{}),playerData:{equals:before}},data:{playerData:input.nextPlayerData as Prisma.InputJsonValue} })
+    const tournamentLineup = await verifyTournamentLineup(tx)
+    if (input.expectedStarters || input.expectedLineupVersion || nbaCampusRoster || gameLineupSport) {
+      const result=await tx.roster.updateMany({ where:{id:input.rosterId,...(gameLineupSport?{platformUserId:input.actorUserId}:input.expectedOwnerUserId?{platformUserId:input.expectedOwnerUserId}:{}),playerData:{equals:before}},data:{playerData:input.nextPlayerData as Prisma.InputJsonValue} })
       if(result.count!==1) throw new Error('STALE_TEAM_LINEUP')
     } else await tx.roster.update({
       where: { id: input.rosterId },
@@ -438,7 +509,14 @@ async function runRosterLineupWithEngine(
         })
       }
     }
+    if (tournamentLineup?.sport === 'NHL') {
+      await refreshNhlTournamentLineups(tx, tournamentLineup)
+      // A save crossing puck drop rolls back both the roster and the refreshed receipt.
+      await verifyTournamentLineup(tx)
+    }
   }) } catch(e) {
+    const tournamentFailure = tournamentGameLineupFailure(e)
+    if (tournamentFailure) return tournamentFailure
     if(e instanceof Error && e.message==='STALE_TEAM_LINEUP') return {ok:false,error:'Your roster changed while saving. Refresh and compare again.',status:409,...(input.expectedLineupVersion?{code:'LINEUP_CONFLICT' as const}:{})}
     throw e
   }

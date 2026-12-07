@@ -1,11 +1,11 @@
 import { z } from 'zod'
 import type { SeasonRules } from './seasonRules'
-import { nbaStartCap, scoringPeriodForGame } from './seasonRules'
+import { nbaStartCap, scoringPeriodForGame, seasonRulesSchema } from './seasonRules'
 
 const id = z.string().min(1).max(200)
 const instant = z.string().datetime({ offset: true })
 export const seasonWeeklyEvidenceSchema = z.object({
-  sport: z.enum(['NFL', 'NBA']), period: z.number().int().positive(),
+  sport: seasonRulesSchema.shape.sport, period: z.number().int().positive(),
   rulesHash: id, rosterHash: id, source: id,
   coverage: z.enum(['missing', 'provisional', 'complete']),
   // The ingest adapter must reconcile schedule coverage, including postponed/cancelled games.

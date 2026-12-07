@@ -118,7 +118,7 @@ describe('PickSubmissionService — race & lockout hardening', () => {
 
   it('forwards commissionerOverride into validatePickSubmission', () => {
     expect(src).toMatch(
-      /commissionerOverride: input\.commissionerOverride === true \|\| input\.source === 'commissioner'/,
+      /commissionerOverride: !seasonContext && \(input\.commissionerOverride === true \|\| input\.source === 'commissioner'\)/,
     )
   })
 

@@ -101,6 +101,7 @@ export interface SubmitPickResult {
   success: boolean
   error?: string
   code?: 'ROSTER_CONFIGURATION_INCOMPLETE' | PickAuthorityCode
+  idempotentReplay?: boolean
   snapshot?: { sessionId: string; overall: number; pickLabel: string; rosterId: string }
 }
 
@@ -140,10 +141,21 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
   })
   if (!session) return { success: false, error: 'Draft session not found' }
   const seasonContext = await loadSeasonDraftContext(input.leagueId)
+  const seasonMode = seasonContext?.config.draftType
   if (seasonContext) {
     const contractError = seasonDraftSessionError(seasonContext, session)
     if (contractError) return { success: false, error: contractError }
-    if (session.draftType === 'auction' || input.commissionerOverride || input.source === 'commissioner' || input.tradedPicks?.length || (input.assetType && input.assetType !== 'player') || (input.source && !['user', 'auto'].includes(input.source))) return { success: false, error: 'This tournament pick requires its frozen draft flow.' }
+    if (session.draftType === 'auction' || input.tradedPicks?.length || (input.assetType && input.assetType !== 'player')) {
+      return { success: false, error: 'This tournament pick requires its frozen draft flow.' }
+    }
+    if (seasonMode === 'offline') {
+      const owner = input.source === 'commissioner' && input.madeByUserId &&
+        await prisma.tournamentShell.findFirst({ where: { id: seasonContext.tournamentId, commissionerId: input.madeByUserId }, select: { id: true } })
+      if (!owner) return { success: false, error: 'The tournament commissioner records offline picks.', code: DRAFT_PICK_OFFLINE_DRAFT }
+    } else if (input.commissionerOverride || (input.source && !['user', 'auto'].includes(input.source)) ||
+      (seasonMode === 'auto' && (input.source !== 'auto' || input.madeByUserId))) {
+      return { success: false, error: 'This tournament pick requires its frozen draft flow.' }
+    }
   }
 
   logEngineInvariantOptional(
@@ -204,7 +216,7 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
       .map((p) => ({ playerName: p.playerName, position: p.position, playerId: p.playerId ?? null })),
     playerId: input.playerId ?? null,
     sessionStatus: session.status,
-    commissionerOverride: input.commissionerOverride === true || input.source === 'commissioner',
+    commissionerOverride: !seasonContext && (input.commissionerOverride === true || input.source === 'commissioner'),
   })
   if (!validation.valid) {
     return {
@@ -449,7 +461,8 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
    * worker. Every one of those submits with source 'auto' through here, so this one refusal covers
    * them all — found on staging, where an expired clock auto-drafted a real manager.
    */
-  const offlineDraft = uiSettings.executionMode === 'offline'
+  const offlineDraft = seasonContext ? seasonMode === 'offline' : uiSettings.executionMode === 'offline'
+  const untimed = offlineDraft || seasonMode === 'auto'
   if (offlineDraft && input.source === 'auto') {
     return { success: false, error: 'This is an offline draft: the commissioner enters every pick.', code: DRAFT_PICK_OFFLINE_DRAFT }
   }
@@ -478,7 +491,7 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
   const timerSeconds = pickClockSecondsForOverall(baseTimerSeconds, session.timerRules, nextOverallForClock, teamCount) ?? baseTimerSeconds
   const thisPickClockSeconds = pickClockSecondsForOverall(baseTimerSeconds, session.timerRules, overall, teamCount) ?? baseTimerSeconds
   // No pick clock in an offline draft: nobody is on the clock in the app.
-  const nextTimerEndAt = offlineDraft ? null : computeTimerEndAt(timerSeconds)
+  const nextTimerEndAt = untimed ? null : computeTimerEndAt(timerSeconds)
   const absentRule = normalizeAbsentManagerRule(uiSettings?.absentManagerRule)
   /** The short clock for the team on the clock AFTER this pick, or null for the normal timer. */
   const absentClockForNextTeam = (picksAfter: Array<{ overall: number; rosterId: string; source?: string | null; playerName: string; position: string; pickMetadata?: unknown }>): number | null => {
@@ -631,7 +644,7 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
               updatedAt: new Date(),
             }
           : {
-              timerEndAt: offlineDraft ? null : absentSeconds != null ? computeTimerEndAt(absentSeconds) : nextTimerEndAt,
+              timerEndAt: untimed ? null : absentSeconds != null ? computeTimerEndAt(absentSeconds) : nextTimerEndAt,
               pausedRemainingSeconds: null,
               status: 'in_progress',
               version: { increment: 1 },

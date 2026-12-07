@@ -13,6 +13,9 @@ import { summarizeSeasonOutcomeCandidates } from './seasonOutcomeEvidence'
 /** Owner-triggered, read-only whole-period feed check. No stat ingestion or activation. */
 export async function reviewSeasonPeriodLiveFeed(userId: string, tournamentId: string, freezeId: string, period: number, leagueKey?: string) {
   const { manifest, calendar } = await loadPublishedScheduleContract(userId, tournamentId, freezeId)
+  if (manifest.config.sport !== 'NFL' && manifest.config.sport !== 'NBA') {
+    throw new BlueprintOperationError('Live ' + manifest.config.sport + ' tournament box coverage is not certified.', 409)
+  }
   if (!manifest.config.rules?.calendar.periods.some(item => item.number === period)) throw new BlueprintOperationError('Choose a published scoring period.', 409)
   const pool = leagueKey ? manifest.leagues.find(item => item.key === leagueKey) : null
   if (leagueKey && !pool) throw new BlueprintOperationError('Choose a frozen opening league.', 409)
