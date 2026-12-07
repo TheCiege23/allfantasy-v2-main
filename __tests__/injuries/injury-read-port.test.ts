@@ -76,6 +76,33 @@ describe('resolveInjuryFacts', () => {
     expect(fact?.source).toBe('rolling_insights')
   })
 
+  it('matches NBA abbreviations to the official report and prefers confirmed game-day status', async () => {
+    mocks.findMany.mockResolvedValue([
+      row({ playerName: 'Gary Payton II', team: 'Golden State Warriors', position: 'G', status: 'Out', date: hoursAgo(2) }),
+      row({ playerName: 'Jimmy Butler III', team: 'GSW', source: 'espn', status: 'Out', date: hoursAgo(45) }),
+      row({ playerName: 'Jimmy Butler III', team: 'Golden State Warriors', source: 'nba_official', status: 'Out', date: hoursAgo(1) }),
+      row({ playerName: 'Ben Sheppard', team: 'Indiana Pacers', source: 'nba_official', status: 'Out', date: hoursAgo(1) }),
+    ])
+    const result = await resolveInjuryFacts({
+      sport: 'NBA',
+      players: [
+        { name: 'Gary Payton II', team: 'GSW', position: 'SG' },
+        { name: 'Jimmy Butler', team: 'Golden State Warriors' },
+        { name: 'Ben Sheppard', team: 'IND' },
+      ],
+      now: NOW,
+    })
+    expect([...result.byPlayer.keys()]).toEqual(['gary payton', 'jimmy butler', 'ben sheppard'])
+    expect([...result.byPlayer.values()].map(fact => [fact.status, fact.stale])).toEqual([
+      ['Out', false], ['Out', false], ['Out', false],
+    ])
+    expect(result.byPlayer.get('jimmy butler')?.source).toBe('nba_official')
+    const wrongTeam = await resolveInjuryFacts({
+      sport: 'NBA', players: [{ name: 'Gary Payton II', team: 'IND' }], now: NOW,
+    })
+    expect(wrongTeam.byPlayer.size).toBe(0)
+  })
+
   it('marks a stale row as stale instead of hiding or silently serving it', async () => {
     mocks.findMany.mockResolvedValue([row({ fetchedAt: hoursAgo(WEEKLY_SPORT_INJURY_STALE_AFTER_HOURS + 5) })])
     const res = await resolveInjuryFacts({ sport: 'NFL', players: [{ name: 'Ty Johnson' }], now: NOW })

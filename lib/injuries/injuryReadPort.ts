@@ -137,6 +137,7 @@ export function injuryCoverageFor(sport: string): { covered: boolean; reason: st
 
 /** Source preference when the same player appears from multiple providers. */
 const SOURCE_RANK: Record<string, number> = {
+  nba_official: 150,
   rolling_insights: 100,
   // Game-window fold written by /api/cron/alert-sweep from Sleeper's live
   // players blob — trusted above api_sports, below a same-instant RI row.
