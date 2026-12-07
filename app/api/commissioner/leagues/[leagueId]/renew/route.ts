@@ -32,6 +32,7 @@ import { checkAndTriggerRatingIfOffseason } from '@/lib/commissioner/Commissione
 import { readBracketResult } from '@/lib/redraft/offseason/RedraftOffseasonService'
 import { releaseRemovedManagers } from '@/lib/redraft/offseason/releaseRemovedManagers'
 import { applyNoPlayoffRenewalSwitch, seasonTotalNoPlayoffsAtRenewal } from '@/lib/bestball/seasonTotalRenewal'
+import { resolveBestBallLeagueState } from '@/lib/bestball/bestBallLeagueState'
 import { isSeasonTotalBestBallLeague } from '@/lib/bestball/seasonTotalLeague'
 import {
   isAlreadyRenewedIntoSeason,
@@ -174,6 +175,7 @@ export async function GET(
     currentSeason,
     nextSeason,
     leagueType,
+    keepBestBallFormat: resolveBestBallLeagueState(league).shape === 'classic',
     sport: league.sport,
     leagueName: league.name,
     isSeasonOver,
@@ -277,7 +279,17 @@ export async function POST(
   }
 
   const body = await req.json().catch(() => ({}))
-  const newLeagueType = typeof body.leagueType === 'string' ? body.leagueType : null
+  const requestedLeagueType = typeof body.leagueType === 'string' ? body.leagueType : null
+  const keepBestBallFormat = resolveBestBallLeagueState(league).shape === 'classic'
+  const requestedTypeKey = requestedLeagueType?.trim().toLowerCase()
+  if (keepBestBallFormat && requestedTypeKey && requestedTypeKey !== 'redraft' &&
+      requestedTypeKey !== 'best_ball' && requestedTypeKey !== league.leagueVariant?.toLowerCase()) {
+    return NextResponse.json({
+      error: 'best_ball_format_locked',
+      message: 'Classic Best Ball renews in the same format.',
+    }, { status: 400 })
+  }
+  const newLeagueType = keepBestBallFormat ? null : requestedLeagueType
   const removeMemberIds = Array.isArray(body.removeMemberIds) ? body.removeMemberIds as string[] : []
   const duesEnabled = typeof body.duesEnabled === 'boolean' ? body.duesEnabled : undefined
   const duesAmount = typeof body.duesAmount === 'number' ? body.duesAmount : undefined

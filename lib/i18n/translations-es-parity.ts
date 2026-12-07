@@ -4235,6 +4235,7 @@ export const translationsEsParity: Record<string, string> = {
   "renew.step1Body":
     "Estás pasando esta liga a una nueva temporada en la pretemporada (mismo flujo que Sleeper: renovar y luego draft o mantener plantillas según el formato).",
   "renew.step2Title": "Formato y miembros",
+  "renew.bestBallKeepsFormat": "Best Ball conserva el formato y el historial de la liga. Los equipos eligen nuevas plantillas en el draft de la próxima temporada.",
   "renew.step3Title": "Confirmar",
   "renew.next": "Siguiente",
   "renew.back": "Atrás",
