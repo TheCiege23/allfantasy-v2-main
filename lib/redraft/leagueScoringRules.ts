@@ -19,6 +19,7 @@ import {
   tryGetSportConfig,
 } from '@/lib/sportConfig'
 import type { ScoringCategory } from '@/lib/sportConfig/types'
+import { commissionerScoringForSeason } from './commissionerScoringHistory'
 import { bridgeUiRulesToEngineCategoryPoints } from '@/lib/nfl-scoring/scoringKeyBridge'
 import { importedNcaafScoring } from './importedNcaafScoring'
 import { parseFantraxSoccerScoring, type FantraxSoccerScoring } from '@/lib/league-import/fantrax/fantraxScoring'
@@ -83,7 +84,9 @@ export function resolveLeagueScoringRules(league: {
   sport: string
   settings: unknown
   verifiedSoccerOwnGoals?: boolean
+  season?: number
 }): LeagueScoringRules | null {
+  league = { ...league, settings: commissionerScoringForSeason(league.settings, league.season) }
   const sport = resolveSportConfigKey(String(league.sport))
   const cfg = tryGetSportConfig(sport)
   if (!cfg) return null

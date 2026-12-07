@@ -7,6 +7,8 @@ import { primeCommissionerHealthSnapshot } from '@/lib/decision-os/commissioner-
 import { inactiveFlagHubRecord, loadInactiveFlagRecord } from '@/lib/commissioner-hub/inactiveFlagRecord'
 import { resolveWriteAuthority } from '@/lib/league/write-authority'
 import { getCommissionerHubHealthForUser } from '@/lib/commissioner-hub/commissionerHubHealth'
+import { commissionerActivityRules } from '@/lib/commissioner-hub/activityRules'
+import { readEliminatedTeams } from '@/lib/guillotine/eliminatedTeams'
 import { readRequiredStarterCount } from '@/lib/commissioner-hub/requiredStarters'
 import { getNormalizedLineupSections } from '@/lib/roster/LineupTemplateValidation'
 import { readViewerPoll } from '@/lib/chat-core/messagePolls'
@@ -282,6 +284,7 @@ export type CommissionerHubData = {
      */
     waiverBudget?: { value: number | null; settableHere: boolean }
   }
+  roto?: boolean
   /** The viewer's own role — drives the co-commissioner boundary note. */
   role: 'commissioner' | 'co_commissioner'
   /** `League.userId`. The Discord bridge routes accept only this person. */
@@ -554,6 +557,10 @@ export async function getCommissionerHub(input: {
       settings: true,
       waiverBudget: true,
       starters: true,
+      scoring: true,
+      bbWaiversEnabled: true,
+      bbFaEnabled: true,
+      lockAllMoves: true,
       lastSyncedAt: true,
       syncStatus: true,
       tradeDeadlineWeek: true,
@@ -611,6 +618,33 @@ export async function getCommissionerHub(input: {
    * Every read settles on its own. One failing table costs its own section,
    * which then says so — never the whole screen.
    */
+  const rules = commissionerActivityRules(league)
+  const teamsRead = prisma.leagueTeam
+    .findMany({
+      where: { leagueId },
+      select: {
+        id: true,
+        externalId: true,
+        teamName: true,
+        ownerName: true,
+        platformUserId: true,
+        claimedByUserId: true,
+        isCommissioner: true,
+        isCoCommissioner: true,
+        isOrphan: true,
+        wins: true,
+        losses: true,
+        ties: true,
+        pointsFor: true,
+      },
+    })
+    .catch(() => [])
+  const activityReadsPromise = readMemberActivityInputs(leagueId, native)
+  const importedActivity = native ? undefined : Promise.all([teamsRead, activityReadsPromise]).then(([teams, reads]) => {
+    const activity = memberActivityFromReads(reads, teams, now, MANAGER_INACTIVE_AFTER_DAYS, language)
+    return activity.available ? { active: activity.data.active, inactive: activity.data.inactive } : null
+  })
+
   const [
     teams,
     storedWaiverSettings,
@@ -629,27 +663,9 @@ export async function getCommissionerHub(input: {
     networkMember,
     history,
     dynastyRollover,
+    eliminated,
   ] = await Promise.all([
-    prisma.leagueTeam
-      .findMany({
-        where: { leagueId },
-        select: {
-          id: true,
-          externalId: true,
-          teamName: true,
-          ownerName: true,
-          platformUserId: true,
-          claimedByUserId: true,
-          isCommissioner: true,
-          isCoCommissioner: true,
-          isOrphan: true,
-          wins: true,
-          losses: true,
-          ties: true,
-          pointsFor: true,
-        },
-      })
-      .catch(() => []),
+    teamsRead,
     prisma.leagueWaiverSettings
       .findUnique({
         where: { leagueId },
@@ -657,7 +673,7 @@ export async function getCommissionerHub(input: {
       })
       .catch(() => null),
     prisma.roster
-      .findMany({ where: { leagueId }, select: { platformUserId: true, playerData: true } })
+      .findMany({ where: { leagueId }, select: { id: true, redraftRosterId: true, platformUserId: true, playerData: true } })
       .catch(() => []),
     // Seven queries (commissionerWaivers.ts), for a panel a locked viewer is not shown.
     depthOpen
@@ -682,7 +698,7 @@ export async function getCommissionerHub(input: {
         status: league.status,
         lastSyncedAt: league.lastSyncedAt,
       } as unknown as Parameters<typeof getCommissionerHubHealthForUser>[1][number],
-    ], { dynastySignals: dynastyLeague }).catch(() => []),
+    ], { dynastySignals: dynastyLeague, importedActivity }).catch(() => []),
     native
       ? prisma.leagueSettings.findUnique({ where: { leagueId }, select: { draftDateUtc: true } }).catch(() => null)
       : Promise.resolve(null),
@@ -710,10 +726,9 @@ export async function getCommissionerHub(input: {
       .catch(() => null),
     readWeekStarts(league.season, sport),
     getBoolean(RECIPES_SEND_TOGGLE).catch(() => false),
-    // Roster timestamps describe managers only where AllFantasy runs the league — see activity.ts.
-    readMemberActivityInputs(leagueId, native),
+    activityReadsPromise,
     // The old all-leagues hub's review work, so this league reads the same in both views.
-    readReviewSignals([{ id: leagueId, native, status: league.status, lifecycleState: league.lifecycleState }], now)
+    readReviewSignals([{ id: leagueId, native, status: league.status, lifecycleState: league.lifecycleState }], now, userId)
       .then((r) => r.byLeague.get(leagueId) ?? NO_REVIEW_SIGNALS)
       .catch(() => NO_REVIEW_SIGNALS),
     Promise.resolve().then(() => prisma.commissionerNetworkMember.findFirst({
@@ -725,7 +740,9 @@ export async function getCommissionerHub(input: {
     dynastyLeague && native
       ? readDynastyRolloverView(leagueId, userId).catch((): DynastyRolloverView | null => null)
       : Promise.resolve<DynastyRolloverView | null>(null),
+    readEliminatedTeams(leagueId).catch(() => null),
   ])
+  const playingTeams = eliminated ? teams.filter((t) => !(eliminated.teamIds?.has(t.id) ?? false)) : []
   /* A Fantrax row is AllFantasy's bootstrap defaults, never the league's rules (waiverRowMeta.ts). */
   const waiverSettings = importedWaiverSettings(storedWaiverSettings, platform)
 
@@ -789,7 +806,6 @@ export async function getCommissionerHub(input: {
     (seasonComplete || statedWeek == null || m.week < statedWeek)).map((m) => m.week)
   const lastPlayedWeek = scoredWeeks.length > 0 ? Math.max(...scoredWeeks) : null
   const currentWeek = statedWeek ?? (lastPlayedWeek != null ? lastPlayedWeek + 1 : null)
-  const inSeason = seasonStatus === 'in_season' || (native && lastPlayedWeek != null && seasonStatus !== 'complete')
 
   /*
    * The platform's JSON first. The columns are trusted only for a native league,
@@ -812,13 +828,7 @@ export async function getCommissionerHub(input: {
 
   // ── Health flags ────────────────────────────────────────────────────────
   const inAppLink = (label: string, href: string) => ({ label, href, external: false })
-  /*
-   * ⚠ ACTIVITY IS NOT JUDGED ON DATA THAT HAS STOPPED ARRIVING. Manager idle time
-   * is `Roster.updatedAt`, which the sync touches; two days without a sync and
-   * the idle clock is measuring the sync, not the managers. Past that, the
-   * abandoned-team and lineup checks and the active-manager count say so and
-   * point at the re-sync — the stale-sync task card is then the real work.
-   */
+  // If the provider feed stops, withhold manager judgments and surface the sync task.
   const staleReason = staleActivityReason({ native, lastSyncedAt: league.lastSyncedAt, now, language })
   const activityStale = staleReason != null
   const staleDays = syncAgeMs != null ? Math.floor(syncAgeMs / (24 * 60 * 60 * 1000)) : 0
@@ -889,14 +899,17 @@ export async function getCommissionerHub(input: {
    */
   const inactiveRecord = native ? inactiveFlagHubRecord(await loadInactiveFlagRecord().catch(() => null)) : null
 
+  const orphanTeams = unownedTeamNames(playingTeams, language)
   const flags = rankFlags([
     abandonedTeamsFlag({
       managers: memberRows,
       inactiveRecord,
       activityReason: memberActivity.available ? null : memberActivity.reason,
-      orphanTeams: unownedTeamNames(teams, language),
-      totalTeams: teamCount,
-      action: native
+      orphanTeams,
+      totalTeams: Math.max(0, teamCount - (teams.length - playingTeams.length)),
+      action: orphanTeams.length === 0
+        ? inAppLink(m.openManagerActivity, '#ch-members')
+        : native
         ? inAppLink(m.openOrphanTeams, `/league/${encodeURIComponent(leagueId)}/orphan-teams`)
         : replaceGuide,
       stale,
@@ -904,15 +917,16 @@ export async function getCommissionerHub(input: {
     }),
     missingLineupsFlag({
       platform,
-      inSeason,
+      inSeason: rules.lineupsExpected && eliminated != null,
       stale,
       /*
        * A roster row with no team behind it is a leftover (a previous owner's row the
        * sync no longer touches) — not a lineup anyone can set. Skipped, not named.
        */
       rosters: rosters.flatMap((r) => {
+        if (!eliminated || eliminated.rosterIds.has(r.id) || eliminated.rosterIds.has(r.redraftRosterId ?? '')) return []
         const team = teamByPlatformUser.get(r.platformUserId)
-        return team ? [{ name: teamLabel(team, language), starters: starterSlots(r.playerData) }] : []
+        return team && !(eliminated.teamIds?.has(team.id) ?? false) ? [{ name: teamLabel(team, language), starters: starterSlots(r.playerData) }] : []
       }),
       // A stored lineup has no empty-slot marker, so holes are counted against the rules.
       requiredStarters: readRequiredStarterCount(league),
@@ -933,6 +947,7 @@ export async function getCommissionerHub(input: {
       },
       throughWeek: lastPlayedWeek,
       eliminationFormat,
+      roto: rules.roto,
       action: inAppLink(m.openSchedule, `/league/${encodeURIComponent(leagueId)}?view=schedule`),
       language,
     }),
@@ -1024,6 +1039,7 @@ export async function getCommissionerHub(input: {
   // ── Tasks ───────────────────────────────────────────────────────────────
   const tasks = buildTaskCards({
     issues,
+    suppressInactiveFindings: !rules.inactivityExpected || !eliminated || !memberActivity.available || activityStale,
     flags,
     language,
     staleSync: activityStale
@@ -1049,6 +1065,7 @@ export async function getCommissionerHub(input: {
   // ── Tiles ───────────────────────────────────────────────────────────────
   const taskCount = tasks.cards.length + tasks.overflow.length
   const worstTask = tasks.cards[0]?.severity ?? null
+  const activityMeasured = !activityStale && memberActivity.available && memberActivity.data.rows.some((row) => row.status !== 'unknown')
   const tiles: CommissionerTile[] = [
     {
       key: 'health',
@@ -1098,7 +1115,7 @@ export async function getCommissionerHub(input: {
       key: 'managers',
       label: m.tileManagers,
       tone:
-        !activityStale && memberActivity.available
+        activityMeasured && memberActivity.available
           ? memberActivity.data.inactive > 0
             ? 'warn'
             : 'good'
@@ -1108,7 +1125,7 @@ export async function getCommissionerHub(input: {
             available: false,
             reason: m.managersStale(staleDays),
           }
-        : memberActivity.available
+        : activityMeasured && memberActivity.available
           ? {
               available: true,
               data: {
@@ -1116,7 +1133,7 @@ export async function getCommissionerHub(input: {
                 sub: m.managersSub(memberActivity.data.total, memberActivity.data.inactive, MANAGER_INACTIVE_AFTER_DAYS),
               },
             }
-          : { available: false, reason: memberActivity.reason },
+          : { available: false, reason: memberActivity.available ? m.managersUnmeasured : memberActivity.reason },
     },
     {
       key: 'claimed',
@@ -1206,6 +1223,7 @@ export async function getCommissionerHub(input: {
 
   return {
     allowed: true,
+    roto: rules.roto,
     formatCards: commissionerFormatCards(profile, league.leagueType, language, dynastyFacts ? { ...dynastyFacts, native } : null),
     formatTemplate: {
       applied: profile.template
@@ -1283,8 +1301,8 @@ export async function getCommissionerHub(input: {
       chimmySpeaksUp: readChimmySpeaksUp(settingsJson),
     },
     charts: {
-      scoring: matchups ? scoringChart(matchups, { currentWeek: statedWeek, complete: seasonComplete }, language) : null,
-      balance: balanceChart(
+      scoring: matchups && !rules.roto ? scoringChart(matchups, { currentWeek: statedWeek, complete: seasonComplete }, language) : null,
+      balance: rules.roto ? null : balanceChart(
         teams.map((t) => ({ name: teamLabel(t, language), wins: t.wins, losses: t.losses, ties: t.ties, pointsFor: t.pointsFor })),
         language,
       ),

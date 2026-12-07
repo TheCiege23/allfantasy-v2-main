@@ -36,7 +36,15 @@ import type { TaskCard } from './tasks'
 import { commissionerToolsMessages } from '@/lib/core-app/messages/commissionerTools'
 import { messagesFor } from '@/lib/i18n/messages'
 
+export type TradeReviewFlag = {
+  id: string
+  severity: string
+  summary: string | null
+  affectedTeamNames: string[]
+}
+
 export type LeagueReviewSignals = {
+  tradeFlags?: TradeReviewFlag[]
   /** Open AI commissioner integrity alerts. */
   integrityAlerts: number
   /** Trades the receiver accepted that now wait on a commissioner approve/veto. */
@@ -79,6 +87,18 @@ export function reviewSignalCards(leagueId: string, s: LeagueReviewSignals, lang
   const m = messagesFor(commissionerToolsMessages, language)
   const id = encodeURIComponent(leagueId)
   const cards: TaskCard[] = []
+  for (const flag of s.tradeFlags ?? []) {
+    const teams = flag.affectedTeamNames.filter((name) => name.trim()).join(" / ")
+    cards.push({
+      id: "review:trade-flag:" + flag.id,
+      severity: flag.severity === 'high' ? 'bad' : flag.severity === 'low' ? 'info' : 'warn',
+      source: 'review',
+      title: teams ? m.signalsFlaggedTradeTitle + " · " + teams : m.signalsFlaggedTradeTitle,
+      detail: flag.summary?.trim().slice(0, 320) || m.signalsFlaggedTradeDetail,
+      due: null,
+      action: { label: m.signalsFlaggedTradeAction, href: "/league/" + id + "/commissioner/integrity?flag=" + encodeURIComponent(flag.id), external: false },
+    })
+  }
 
   if (s.integrityAlerts > 0) {
     cards.push({

@@ -103,9 +103,9 @@ describe('the old /core/commissioner?league=X screen', () => {
   const page = readFileSync(resolve(__dirname, '../../app/core/(shell)/[[...screen]]/page.tsx'), 'utf8')
   const handler = readFileSync(resolve(__dirname, '../../app/api/leagues/[leagueId]/commissioner-hub/handler.ts'), 'utf8')
 
-  it('sends every commissioner to the league’s Commissioner Hub, native or imported; activity stays reachable', () => {
-    expect(page).toMatch(/if \(commissionerHub\?\.allowed && sp\.workspace !== 'activity'\) \{\s*redirect\(`\/league\/\$\{encodeURIComponent\(commissionerHub\.league\.id\)\}\?view=commissioner`\)/)
-    expect(page).not.toMatch(/commissionerHub\.league\.native && sp\.workspace !== 'activity'/)
+  it('renders the complete Hub on the Core route without going through the league settings tab', () => {
+    expect(page).toContain('<CommissionerHub data={commissionerHub} lineups={hubLineups} language={hubLanguage} />')
+    expect(page).not.toMatch(/redirect\([^\n]*commissionerHub\.league\.id/)
   })
 
   it('the hub’s queue read carries the editors’ data, from the same call', () => {

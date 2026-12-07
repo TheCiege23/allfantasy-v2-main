@@ -45,7 +45,7 @@ describe('Storyline Studio upsell: a button, or a note on a page that already as
     const hub = readFileSync(resolve(__dirname, '../../components/league-settings/hub/LeagueSettingsHub.tsx'), 'utf8')
     expect(hub).toMatch(/<StorylineStudio leagueId=\{leagueId\} upsell="note" \/>/)
     const core = readFileSync(resolve(__dirname, '../../components/core-app/screens/CommissionerHub.tsx'), 'utf8')
-    expect(core).toMatch(/<StorylineStudio leagueId=\{league\.id\} \/>/)
+    expect(core).toMatch(/<StorylineStudio key=\{league\.id\} leagueId=\{league\.id\} \/>/)
   })
 
   it('both upgrade buttons sit at the 44px touch floor', () => {

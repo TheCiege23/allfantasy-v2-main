@@ -62,6 +62,7 @@ import { WeeklyRecapReview } from '@/components/core-app/commissioner/WeeklyReca
 import { AnnounceButton } from '@/components/core-app/commissioner/AnnounceButton'
 import { WeeklyChecklist } from '@/components/core-app/commissioner/WeeklyChecklist'
 import { RolloverWizard } from '@/components/core-app/commissioner/RolloverWizard'
+import { HubOperations } from '@/components/core-app/commissioner/HubOperations'
 import { FormatTemplateControl } from '@/components/core-app/commissioner/FormatTemplateControl'
 import { DynastyFormatCard } from '@/components/core-app/commissioner/DynastyFormatCard'
 import { CoreDepthLock, FreeUntilNote } from '@/components/core-app/CoreDepthLock'
@@ -287,12 +288,12 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
         </div>
       ) : null}
 
-      {league.native && data.role === 'commissioner' ? <RolloverWizard leagueId={league.id} /> : null}
+      {league.native && data.role === 'commissioner' ? <div id="ch-rollover"><RolloverWizard leagueId={league.id} /></div> : null}
       {/* A private league's "Ask to join" requests from Find a League; renders nothing when there are none to show. */}
       {league.native && data.role === 'commissioner' ? <JoinRequestsCard leagueId={league.id} /> : null}
 
       {/* ── 1 · Urgent work (items 1, 10) ──────────────────────────────── */}
-      <TaskCards data={data} language={language} />
+      <TaskCards data={data} language={language} recommendations={league.native && <HubOperations key={league.id + ':parity'} leagueId={league.id} panel="parity" />} />
       {/*
         ── EVERYTHING BELOW "NEEDS YOU NOW" IS FOLDED, IN FIVE GROUPS ──────────────────────────────
         2026-11-14: each section became one row that opens in place (HubFold); the jump chips and in-page
@@ -324,7 +325,7 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
         ) : null}
 
         {/* ── This week's lineups, projected (AF beside API, 2026-09-30) ── */}
-        {lineups ? (
+        {lineups && !data.roto ? (
           <HubFold id="ch-lineups" title={t('This week’s lineups, projected')} note={t(`week ${lineups.week}`)}>
           <HubSection
             id="ch-lineups"
@@ -345,6 +346,9 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
             </HubDepthGate>
           </HubFold>
         ) : null}
+
+        <HubOperations key={league.id + ':connected'} leagueId={league.id} panel="connected" />
+        <HubOperations key={league.id + ':integrity'} leagueId={league.id} panel="integrity" />
 
         {/* Lineup integrity — free for the latest week; the card names what the plan adds. ESPN reads the kickoff capture. */}
         {league.native || league.platform === 'sleeper' || league.platform === 'espn' ? (
@@ -407,6 +411,7 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
         >
           <HubDepthGate depth={depth} id="ch-members" what={t('Member activity')} language={language}>
             <MemberActivity data={data} language={language} />
+            <HubOperations key={league.id + ':activity'} leagueId={league.id} panel="activity" />
           </HubDepthGate>
         </HubFold>
 
@@ -691,7 +696,7 @@ export function CommissionerHub({ data, lineups = null, language = 'en' }: Commi
         */}
         <HubFold id="ch-storylines" title={t('Storyline Studio')}>
           <HubSection id="ch-storylines" title={t('Storyline Studio')}>
-            <StorylineStudio leagueId={league.id} />
+            <StorylineStudio key={league.id} leagueId={league.id} />
           </HubSection>
         </HubFold>
 

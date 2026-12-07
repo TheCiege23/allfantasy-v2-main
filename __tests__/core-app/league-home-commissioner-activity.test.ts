@@ -100,6 +100,9 @@ const team = (teamName: string, extra: Record<string, unknown> = {}) => ({
 })
 
 function loadHome(opts: { platform: string; lastSyncedAt: Date | null; results?: boolean }): Promise<LeagueHomeData | null> {
+  db.answers['league.findUnique'] = () => ({
+    id: L, platform: opts.platform, status: 'in_season', leagueType: 'redraft', settings: {}, lastSyncedAt: opts.lastSyncedAt,
+  })
   db.answers['leagueTeam.findMany'] = () => [
     team('Ada', { claimedByUserId: U, isCoCommissioner: true, wins: opts.results ? 1 : 0 }),
     team('Bea'),

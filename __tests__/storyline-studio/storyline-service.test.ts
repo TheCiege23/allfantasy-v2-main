@@ -1,14 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const broadcastRefusalMock = vi.fn()
-const createLeagueChatMessageMock = vi.fn()
-const createPredictionPollMock = vi.fn()
-const afterPostMock = vi.fn()
-const prismaMock = {
-  leagueChatMessage: { findUnique: vi.fn() },
-  league: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
-  $transaction: vi.fn(),
-}
+const {
+  broadcastRefusalMock,
+  createLeagueChatMessageMock,
+  createPredictionPollMock,
+  afterPostMock,
+  prismaMock,
+} = vi.hoisted(() => ({
+  broadcastRefusalMock: vi.fn(),
+  createLeagueChatMessageMock: vi.fn(),
+  createPredictionPollMock: vi.fn(),
+  afterPostMock: vi.fn(),
+  prismaMock: {
+    leagueChatMessage: { findUnique: vi.fn() },
+    league: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
+    $transaction: vi.fn(),
+  },
+}))
 
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/prisma', () => ({ prisma: prismaMock }))
@@ -103,6 +111,25 @@ describe('the weekly sweep', () => {
     const arg = (post.mock.calls[0] as unknown[])[0] as Record<string, unknown>
     expect(arg).toMatchObject({ leagueId: 'l1', userId: 'u1', includePoll: true, matchupId: 'mu1', auto: true, messageId: 'storyline_l1_2026-w08' })
     expect(String(arg.text)).toContain('Hawks')
+  })
+
+  it('auto-posts one recent significant offseason move with a stable event id', async () => {
+    const post = vi.fn(async (_args: unknown) => ({ ok: true as const, messageId: 'offseason', created: true, pollMessageId: null }))
+    const original = storyData()
+    const team = [...original.teams.keys()][0]
+    const rival = [...original.teams.keys()][1]
+    const at = WED_2PM_NY.getTime() - 60_000
+    const load = async () => ({ league: {} as never, data: {
+      ...original, week: null, window: { phase: 'offseason' as const, format: 'head-to-head' as const, bestBall: false, since: at - 60_000, now: WED_2PM_NY.getTime() },
+      playerNames: new Map([['p', 'Sample Player']]),
+      events: [{ kind: 'trade' as const, id: 'trade-1', season: original.season, team, from: rival, playerId: 'p', at, source: 'completed trade', assetCount: 2 }],
+    } })
+    const listLeagues = async () => [{ id: 'l1', platform: 'manual', settings: settingsWith({ autoPost: false, offseasonAutoPostAt: new Date(at - 60_000).toISOString() }) }]
+    const first = await sweep({ listLeagues, entitled: async () => true, load, post })
+    expect(first.posted).toBe(1)
+    expect(post).toHaveBeenCalledWith(expect.objectContaining({ includePoll: false, matchupId: null, messageId: expect.stringMatching(/^storyline_offseason_/), historyKey: expect.stringMatching(/^offseason:/) }))
+    const afterOptIn = async () => [{ id: 'l1', platform: 'manual', settings: settingsWith({ autoPost: false, offseasonAutoPostAt: WED_2PM_NY.toISOString() }) }]
+    expect((await sweep({ listLeagues: afterOptIn, entitled: async () => true, load, post })).posted).toBe(0)
   })
 
   it('is idempotent per week: a recorded week, or a duplicate row id, does not post again', async () => {

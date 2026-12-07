@@ -20,7 +20,7 @@ export type HealthSnapshotFacts = {
   metrics: {
     activeManagers: number
     inactiveTeams: number
-    lineupSubmissionRate: number
+    lineupSubmissionRate: number | null
     tradeActivity: number
     waiverActivity: number
     chatMessagesLast7Days: number
@@ -41,12 +41,12 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 export function healthBarFacts(snap: HealthSnapshotFacts, opts: { lineupsSetThemselves?: boolean } = {}): HealthWhy {
   const m = snap.metrics
   const teams = snap.teamCount
-  const rate = Math.round(Math.max(0, Math.min(1, m.lineupSubmissionRate)) * 100)
+  const rate = m.lineupSubmissionRate == null ? null : Math.round(Math.max(0, Math.min(1, m.lineupSubmissionRate)) * 100)
   const why: HealthWhy = {}
 
   why.activity = [
     { text: `${m.activeManagers} of ${teams} managers active.`, tone: m.activeManagers >= teams ? 'good' : m.activeManagers >= teams * 0.75 ? 'info' : 'bad' },
-    ...(opts.lineupsSetThemselves ? [] : [{ text: `Lineups set by ${rate}% of teams.`, tone: rate >= 90 ? 'good' : 'bad' } as HealthFact]),
+    ...(opts.lineupsSetThemselves || rate == null ? [] : [{ text: `Lineups set by ${rate}% of teams.`, tone: rate >= 90 ? 'good' : 'bad' } as HealthFact]),
     {
       text: `${plural(m.tradeActivity, 'trade')} and ${plural(m.waiverActivity, 'waiver claim')} in the last 7 days.`,
       tone: m.tradeActivity + m.waiverActivity > 0 ? 'good' : 'bad',
@@ -81,7 +81,7 @@ export function healthBarFacts(snap: HealthSnapshotFacts, opts: { lineupsSetThem
       m.inactiveTeams === 0
         ? { text: 'Every team has been active in the last 14 days.', tone: 'good' }
         : { text: `${plural(m.inactiveTeams, 'team has', 'teams have')} been quiet for over 14 days.`, tone: 'bad' },
-      ...(opts.lineupsSetThemselves
+      ...(opts.lineupsSetThemselves || rate == null
         ? []
         : [{ text: rate >= 90 ? 'At least 90% of lineups are set.' : `Only ${rate}% of lineups are set.`, tone: rate >= 90 ? 'good' : 'bad' } as HealthFact]),
       i.unresolvedDisputes === 0

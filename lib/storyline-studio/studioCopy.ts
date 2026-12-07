@@ -3,6 +3,14 @@
  * with it. Spanish uses «reclamo» for waiver concepts, never «waiver».
  */
 const ES: Record<string, string> = {
+  'Weekly rivalries and offseason moves, ready to share in your league chat.': 'Rivalidades semanales y movimientos de temporada baja, listos para compartir en el chat de tu liga.',
+  'Stories from your league’s results, roster moves, and player news.': 'Historias de los resultados de tu liga, movimientos de plantilla y noticias de jugadores.',
+  'Posting settings': 'Ajustes de publicación',
+  'During the season, the top weekly story goes into league chat at the time you choose.': 'Durante la temporada, la mejor historia semanal se publica en el chat a la hora que elijas.',
+  'Offseason storylines': 'Historias de temporada baja',
+  'Weekly storylines': 'Historias semanales',
+  'Copy offseason stories': 'Copiar historias de temporada baja',
+  'No recent stories from the league data yet.': 'Todavía no hay historias recientes en los datos de la liga.',
   'Storyline Studio': 'Estudio de historias',
   'Fact-based trash talk for this week’s matchups, built from your league’s own results. Every number comes from your league’s data.':
     'Picante con datos para los partidos de esta semana, hecho con los resultados de tu liga. Cada número sale de los datos de tu liga.',
@@ -36,6 +44,8 @@ const ES: Record<string, string> = {
   'Rewriting…': 'Reescribiendo…',
   'Chimmy rewrite did not hold to the facts, so the template is shown instead.':
     'La reescritura con Chimmy no se ajustó a los datos, así que se muestra la plantilla.',
+  'Post significant offseason moves automatically': 'Publicar movimientos importantes de temporada baja automáticamente',
+  'Read publisher source': 'Leer la fuente original',
   'Auto-post storylines': 'Publicar historias automáticamente',
   'Once a week, the top storyline goes into the league chat at the time you choose.':
     'Una vez por semana, la mejor historia se publica en el chat de la liga a la hora que elijas.',

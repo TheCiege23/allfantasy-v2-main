@@ -37,7 +37,7 @@ export interface CommissionerHealthWorld {
     chatMessagesLast7Days: number
     commissionerActions: number
     openAiAlerts: number
-    lineupSubmissionRate: number
+    lineupSubmissionRate: number | null
     projectionCoveragePct: number
   }
   nflDataCoverageKnown: boolean

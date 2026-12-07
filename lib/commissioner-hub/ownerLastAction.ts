@@ -49,7 +49,7 @@ export type ActionMax = { rosterId: string; actorUserId: string | null; at: Date
  */
 export function foldOwnerLastActions(
   rosters: readonly OwnerActionRoster[],
-  reads: { byActor: readonly ActionMax[]; byRedraftActor: readonly ActionMax[]; owned: readonly ActionMax[]; ownedRedraft: readonly ActionMax[] },
+  reads: { byActor: readonly ActionMax[]; byRedraftActor: readonly ActionMax[]; owned?: readonly ActionMax[]; ownedRedraft: readonly ActionMax[] },
 ): Map<string, Date | null> {
   const out = new Map<string, Date | null>(rosters.map((r) => [r.id, null]))
   const owners = new Map(rosters.map((r) => [r.id, new Set([r.platformUserId, r.managerUserId].filter((x): x is string => Boolean(x && x.trim())))]))
@@ -64,7 +64,7 @@ export function foldOwnerLastActions(
     const id = byRedraft.get(r.rosterId)
     if (id && r.actorUserId && owners.get(id)?.has(r.actorUserId)) bump(id, r.at)
   }
-  for (const r of reads.owned) bump(r.rosterId, r.at)
+  for (const r of reads.owned ?? []) bump(r.rosterId, r.at)
   for (const r of reads.ownedRedraft) bump(byRedraft.get(r.rosterId), r.at)
   return out
 }
@@ -72,7 +72,7 @@ export function foldOwnerLastActions(
 const at = (v: unknown): Date | null => (v instanceof Date && Number.isFinite(v.getTime()) ? v : null)
 
 /** The latest manager-only action per roster, for native-league rosters. Never throws: a failed read is "no action". */
-export async function loadOwnerLastActions(rosters: readonly OwnerActionRoster[]): Promise<Map<string, Date | null>> {
+export async function loadOwnerLastActions(rosters: readonly OwnerActionRoster[], { strict = false } = {}): Promise<Map<string, Date | null>> {
   if (rosters.length === 0) return new Map()
   const ids = rosters.map((r) => r.id)
   const leagueIds = [...new Set(rosters.map((r) => r.leagueId))]
@@ -80,10 +80,12 @@ export async function loadOwnerLastActions(rosters: readonly OwnerActionRoster[]
   const none: ActionMax[] = []
 
   // Each read on its own: one that throws (even synchronously, on a missing delegate) is "no action", never a failure.
+  let incomplete = false
   const safe = async (fn: () => Promise<ActionMax[]>): Promise<ActionMax[]> => {
     try {
       return await fn()
     } catch {
+      incomplete = true
       return none
     }
   }
@@ -128,13 +130,20 @@ export async function loadOwnerLastActions(rosters: readonly OwnerActionRoster[]
           })),
         )
       : none,
-    safe(async () =>
-      (await prisma.afLeagueTrade.groupBy({ by: ['proposerRosterId'], where: { proposerRosterId: { in: ids } }, _max: { createdAt: true } })).map((r) => ({
+    safe(async () => {
+      if (strict) {
+        return (await prisma.afLeagueTrade.groupBy({
+          by: ['proposerRosterId', 'proposedByUserId'],
+          where: { proposerRosterId: { in: ids } },
+          _max: { createdAt: true },
+        })).map((r) => ({ rosterId: r.proposerRosterId, actorUserId: r.proposedByUserId, at: at(r._max.createdAt) }))
+      }
+      return (await prisma.afLeagueTrade.groupBy({ by: ['proposerRosterId'], where: { proposerRosterId: { in: ids } }, _max: { createdAt: true } })).map((r) => ({
         rosterId: r.proposerRosterId,
         actorUserId: null,
         at: at(r._max.createdAt),
-      })),
-    ),
+      }))
+    }),
     redraftIds.length
       ? safe(async () =>
           (await prisma.redraftTradeProposal.groupBy({ by: ['proposerRosterId'], where: { proposerRosterId: { in: redraftIds } }, _max: { createdAt: true } })).map(
@@ -144,10 +153,11 @@ export async function loadOwnerLastActions(rosters: readonly OwnerActionRoster[]
       : none,
   ])
 
+  if (strict && incomplete) return new Map()
   return foldOwnerLastActions(rosters, {
-    byActor: [...saves, ...claims],
+    byActor: strict ? [...saves, ...claims, ...trades] : [...saves, ...claims],
     byRedraftActor: redraftSaves,
-    owned: trades,
+    owned: strict ? none : trades,
     ownedRedraft: [...redraftClaims, ...redraftTrades],
   })
 }

@@ -38,6 +38,8 @@ interface ActivityScoreInput {
   /** Managers still playing, over total. Drives the base — see below. */
   activeManagers: number
   numTeams: number
+  /** The teams with a measured activity state. Omit to use the whole league. */
+  managerActivityTeamCount?: number
   /** Null when the league does not allow trades (a Guilly league's default): the term is left out, not scored 0. */
   totalTrades: number | null
   /** Null when the league has no waivers or free agency (Classic Best Ball): left out, not scored 0. */
@@ -64,10 +66,9 @@ const W_LINEUP = 15
  */
 export function computeActivityScore(input: ActivityScoreInput): number {
   const teams = Math.max(input.numTeams, 1)
-  const activeShare = clamp(input.activeManagers / teams, 0, 1)
-
-  let earned = W_BASE * activeShare
-  let available = W_BASE
+  const measuredTeams = input.managerActivityTeamCount ?? teams
+  let earned = measuredTeams > 0 ? W_BASE * clamp(input.activeManagers / measuredTeams, 0, 1) : 0
+  let available = measuredTeams > 0 ? W_BASE : 0
 
   if (input.totalTrades != null) {
     earned += Math.min(W_TRADES, (input.totalTrades / teams) * 6)
@@ -89,7 +90,5 @@ export function computeActivityScore(input: ActivityScoreInput): number {
     available += W_LINEUP
   }
 
-  // Normalise to the achievable maximum. `available` can never be 0 — the base is unconditional —
-  // so this cannot divide by zero.
-  return clamp(Math.round((earned / available) * 100), 0, 100)
+  return available > 0 ? clamp(Math.round((earned / available) * 100), 0, 100) : 0
 }

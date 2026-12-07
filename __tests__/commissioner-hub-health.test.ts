@@ -24,12 +24,14 @@ function roster(overrides: Record<string, unknown> = {}) {
 }
 
 describe('commissioner hub health builder', () => {
-  it('surfaces missed lineups, inactive teams, and injury risk from roster snapshots', () => {
+  it('combines real manager actions with lineup and injury evidence from roster snapshots', () => {
     const snapshot = buildCommissionerHealthSnapshot({
       now: NOW,
+      managerActions: new Map([['roster-1', NOW], ['roster-2', NOW], ['roster-3', new Date('2026-08-01T00:00:00.000Z')]]),
       league: {
         id: 'league-1',
         name: 'Redraft Main',
+        status: 'in_season',
         sport: 'NFL',
         leagueType: 'redraft',
         season: 2026,
@@ -51,7 +53,6 @@ describe('commissioner hub health builder', () => {
           roster({
             id: 'roster-3',
             platformUserId: 'owner-3',
-            updatedAt: new Date('2026-08-01T00:00:00.000Z'),
           }),
           roster({
             id: 'roster-4',
@@ -171,8 +172,11 @@ describe('commissioner hub health builder', () => {
   it('builds healthy metrics from imported Sleeper canonical roster rows', () => {
     const snapshot = buildCommissionerHealthSnapshot({
       now: NOW,
+      importedActivity: { active: 1, inactive: 0 },
       league: {
         id: 'league-imported',
+        platform: 'sleeper',
+        status: 'in_season',
         // Required for 'high'. Without it the league has never been read, and the
         // metrics below would all be zero-by-absence rather than measured.
         lastSyncedAt: NOW,
@@ -185,7 +189,6 @@ describe('commissioner hub health builder', () => {
           {
             id: 'roster-imported',
             platformUserId: 'sleep-123',
-            updatedAt: NOW,
             playerData: {
               players: ['p1', 'p2', 'p3', 'p4'],
               starters: ['p1', 'p2'],
@@ -295,6 +298,7 @@ describe('a native Classic Best Ball league is judged as best ball', () => {
   const bestBallLeague = (over: Record<string, unknown> = {}) => ({
     id: 'bb-1',
     name: 'Best Ball Main',
+    status: 'in_season',
     platform: 'allfantasy',
     sport: 'NFL',
     leagueType: 'best_ball',
@@ -314,7 +318,7 @@ describe('a native Classic Best Ball league is judged as best ball', () => {
   it('counts no missed lineups — the lineup sets itself', () => {
     const snap = buildCommissionerHealthSnapshot({ now: NOW, league: bestBallLeague() as never })
     expect(snap.metrics.missedLineups).toBe(0)
-    expect(snap.metrics.lineupSubmissionRate).toBe(1)
+    expect(snap.metrics.lineupSubmissionRate).toBeNull()
   })
 
   it('scores higher than the same rosters read as a lineup league (positive control)', () => {
@@ -324,9 +328,9 @@ describe('a native Classic Best Ball league is judged as best ball', () => {
     expect(bb.healthScore).toBeGreaterThan(lineup.healthScore)
   })
 
-  it('does not count trades and waivers it does not allow, but does once the commissioner turns them on', () => {
-    const off = buildCommissionerHealthSnapshot({ now: NOW, league: bestBallLeague() as never, counts: { tradeActivity: 0, waiverActivity: 0 } })
-    const on = buildCommissionerHealthSnapshot({ now: NOW, league: bestBallLeague({ bbTradesEnabled: true, bbWaiversEnabled: true }) as never, counts: { tradeActivity: 0, waiverActivity: 0 } })
+  it('excludes disabled transactions and includes waivers when the commissioner turns them on', () => {
+    const off = buildCommissionerHealthSnapshot({ now: NOW, league: bestBallLeague() as never, counts: { tradeActivity: 0, waiverActivity: 0, chatMessagesLast7Days: 8 } })
+    const on = buildCommissionerHealthSnapshot({ now: NOW, league: bestBallLeague({ bbWaiversEnabled: true }) as never, counts: { tradeActivity: 0, waiverActivity: 0, chatMessagesLast7Days: 8 } })
     expect(off.metrics.leagueEngagement).toBeGreaterThan(on.metrics.leagueEngagement)
   })
 })
@@ -339,6 +343,7 @@ describe('a dynasty best ball league is judged as a dynasty league that sets its
   const dynastyLeague = (settings: Record<string, unknown>) => ({
     id: 'dbb-1',
     name: 'Forever Best Ball',
+    status: 'in_season',
     platform: 'allfantasy',
     sport: 'NFL',
     leagueType: 'dynasty',
@@ -358,7 +363,7 @@ describe('a dynasty best ball league is judged as a dynasty league that sets its
 
   it('still counts a quiet trade and waiver market, where Classic Best Ball (trades and waivers off) does not', () => {
     // Same rosters and no missed lineups on either side, so the only difference is whether the market counts.
-    const counts = { tradeActivity: 0, waiverActivity: 0 }
+    const counts = { tradeActivity: 0, waiverActivity: 0, chatMessagesLast7Days: 8 }
     const dynastyBb = buildCommissionerHealthSnapshot({ now: NOW, league: dynastyLeague({ best_ball: true, dynasty_best_ball: true }) as never, counts })
     const classic = buildCommissionerHealthSnapshot({
       now: NOW, counts,

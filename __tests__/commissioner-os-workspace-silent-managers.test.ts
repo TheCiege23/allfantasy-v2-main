@@ -20,6 +20,7 @@ vi.mock('@/lib/commissioner-workspace/commissionerFeatureTasks',()=>({readCommis
 const mocks = vi.hoisted(() => ({
   readActivityWindow: vi.fn(),
   readManagerActivity: vi.fn(),
+  readActivityCalendar: vi.fn(),
   teamFindMany: vi.fn(),
   leagueFindUnique: vi.fn(),
 }))
@@ -35,6 +36,8 @@ vi.mock('@/lib/league-history/leagueWarehouseReads', () => ({
   readActivityWindow: mocks.readActivityWindow,
   readManagerActivity: mocks.readManagerActivity,
 }))
+
+vi.mock('@/lib/core-app/commissioner/activityCalendarReads', () => ({ readActivityCalendar: mocks.readActivityCalendar }))
 
 import { detectLeagueTasks, withSilentManagers } from '@/lib/commissioner-workspace/taskSources'
 import { readOrphanTeamCounts } from '@/lib/commissioner-workspace/rosterReads'
@@ -61,6 +64,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocks.readActivityWindow.mockResolvedValue({ lastActivityAt: daysAgo(1), tradeCount: 3, waiverCount: 9, eventCount: 250 })
   mocks.readManagerActivity.mockResolvedValue([])
+  mocks.readActivityCalendar.mockResolvedValue(null)
   mocks.teamFindMany.mockResolvedValue([])
   mocks.leagueFindUnique.mockResolvedValue({ platform: 'sleeper' })
 })
@@ -86,24 +90,24 @@ describe('a league native to AllFantasy has no import feed to judge', () => {
 })
 
 describe('the inactive-managers task names managers with no moves at all', () => {
-  it('names a manager the move read never listed', async () => {
-    mocks.readManagerActivity.mockResolvedValue([
-      { managerName: 'Ada', currentCount: 5, priorCount: 2 },
-      // Moved 15–28 days ago: the only kind of idle manager the old detector could see.
-      { managerName: 'Bea', currentCount: 0, priorCount: 3 },
-    ])
+  it('names managers whose recorded activity has exceeded the configured follow-up window', async () => {
+    mocks.readActivityCalendar.mockResolvedValue({
+      inactivityDays: 14,
+      rows: [{ name: 'Ada', outstanding: false }, { name: 'Bea', outstanding: true }, { name: 'Cy', outstanding: true }],
+    })
     mocks.teamFindMany.mockResolvedValue([owned('Ada', 'p1'), owned('Bea', 'p2'), owned('Cy', 'p3')])
 
     const tasks = await detectLeagueTasks('lg-1', NOW)
     const inactive = tasks.find((t) => t.sourceKey === 'inactive-managers:v1')
 
-    expect(inactive?.title).toBe('2 managers inactive for 14 days')
-    expect(inactive?.description).toContain('Bea and Cy')
+    expect(inactive?.title).toBe('2 managers need follow-up')
+    expect(inactive?.description).toContain('Bea, Cy')
   })
 
   it('does not report the whole league idle when the move read could not map anyone', async () => {
     // A current feed with no mapped managers is a roster-snapshot gap, not twelve idle people.
     mocks.readManagerActivity.mockResolvedValue([])
+  mocks.readActivityCalendar.mockResolvedValue(null)
     mocks.teamFindMany.mockResolvedValue([owned('Ada', 'p1'), owned('Bea', 'p2')])
 
     const tasks = await detectLeagueTasks('lg-1', NOW)
@@ -118,6 +122,7 @@ describe('the inactive-managers task names managers with no moves at all', () =>
     const tasks = await detectLeagueTasks('lg-1', NOW)
 
     expect(mocks.readManagerActivity).not.toHaveBeenCalled()
+    expect(mocks.readActivityCalendar).not.toHaveBeenCalled()
     expect(tasks.map((t) => t.sourceKey)).toEqual(['data-stale:v1'])
   })
 

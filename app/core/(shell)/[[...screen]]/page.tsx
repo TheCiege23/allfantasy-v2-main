@@ -4147,21 +4147,13 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
         }).catch(() => null)
       : null
 
-  // Every commissioner starts on the league's own Commissioner Hub, native or imported (2026-12-02: imported leagues
-  // too, once its League care card carried the editors that lived only here — automations, public standings, the
-  // format template, the waiver budget). This screen remains the activity and reports workspace, which the hub's
-  // "Activity & league reports" row opens with ?workspace=activity.
-  if (commissionerHub?.allowed && sp.workspace !== 'activity') {
-    redirect(`/league/${encodeURIComponent(commissionerHub.league.id)}?view=commissioner`)
-  }
-
   /*
    * This week's lineups, projected — AF beside API — as a section on the one-league hub. Display
    * only, and only once the hub's own gate has admitted the viewer (`commissionerHub` is null
    * otherwise). A failed read costs the section and nothing else.
    */
   const hubLineups =
-    commissionerHub?.allowed && leagueCtx
+    commissionerHub?.allowed && !commissionerHub.roto && leagueCtx
       ? await leagueCtx
           .league()
           .then((league) => (league ? getStandingsLineups({ league, userId }) : null))

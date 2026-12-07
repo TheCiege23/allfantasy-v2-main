@@ -32,7 +32,7 @@ vi.mock('@/lib/prisma', () => {
   return {
     prisma: {
       league: {
-        findUnique: async () => ({ starters: null, platform: h.platform }),
+        findUnique: async () => ({ starters: null, platform: h.platform, status: 'in_season' }),
         findMany: async () => [{ id: 'L1', platform: h.platform, sport: 'NFL', season: 2026, settings: {}, rosters: h.rosters }],
       },
       roster: { findMany: async () => h.rosters },
@@ -134,16 +134,16 @@ describe('the commissioner view of a native league', () => {
     }
   })
 
-  it('an imported league keeps the synced timestamp', async () => {
+  it('does not treat an imported roster sync as a manager action', async () => {
     h.platform = 'sleeper'
     h.saves = [{ rosterId: 'r1', actorUserId: 'u1', _max: { createdAt: ago(20) } }]
     h.rosters = h.rosters.map((r) => (r.id === 'r1' ? { ...r, updatedAt: ago(30) } : r))
     record.mockClear()
     const out = await getLeagueManagerHealth('L1')
     const r1 = out.rows.find((r) => r.rosterId === 'r1')!
-    expect(r1.status).toBe('inactive')
-    expect(Math.round((Date.now() - Date.parse(r1.lastActionAt!)) / DAY)).toBe(30)
-    // An imported league's flag reads the sync, so it is never recorded for grading.
+    expect(r1.status).toBe('unknown')
+    expect(r1.lastActionAt).toBeNull()
+    // Only a manager-authored action can qualify an inactivity flag for grading.
     expect(record).not.toHaveBeenCalled()
   })
 })
@@ -155,14 +155,15 @@ describe('the hub headline agrees with the table', () => {
       { rosterId: 'r1', actorUserId: 'u1', _max: { createdAt: ago(20) } },
       { rosterId: 'r2', actorUserId: 'u2', _max: { createdAt: ago(2) } },
     ]
-    const native = { id: 'L1', platform: 'allfantasy', sport: 'NFL', rosters: h.rosters as never }
+    const native = { id: 'L1', platform: 'allfantasy', status: 'in_season', sport: 'NFL', rosters: h.rosters as never }
     const imported = { id: 'L2', platform: 'sleeper', sport: 'NFL', rosters: h.rosters as never }
     const rosters = nativeActionRosters([native, imported])
     // Only the native league's rosters are read on the new clock.
     expect(rosters.map((r) => r.leagueId)).toEqual(['L1', 'L1'])
-    const clocked = withOwnerActionClock([native, imported], await loadOwnerLastActions(rosters))
+    const managerActions = await loadOwnerLastActions(rosters)
+    const clocked = withOwnerActionClock([native, imported], managerActions)
 
-    const hub = buildCommissionerHealthSnapshot({ league: clocked[0]!, now: new Date(), source: 'database' })
+    const hub = buildCommissionerHealthSnapshot({ league: native, managerActions, now: new Date(), source: 'database' })
     const table = await getLeagueManagerHealth('L1')
     expect(hub.metrics.inactiveTeams).toBe(1)
     expect(hub.metrics.inactiveTeams).toBe(table.inactiveCount)

@@ -64,20 +64,24 @@ function context(flags: { isCommissioner: boolean; isCoCommissioner: boolean }) 
     { externalId: '1', teamName: 'Mine', ownerName: 'me', claimedByUserId: U, platformUserId: 'p1', wins: 0, losses: 0, ties: 0, pointsFor: 0, currentRank: 1, ...flags },
     { externalId: '2', teamName: 'Theirs', ownerName: 'them', claimedByUserId: null, platformUserId: 'p2', wins: 0, losses: 0, ties: 0, pointsFor: 0, currentRank: 2, isCommissioner: false, isCoCommissioner: false },
   ]
+  const league = {
+    id: L,
+    name: 'Kings',
+    platform: 'sleeper',
+    platformLeagueId: 'sl-1',
+    sport: 'NFL',
+    season: 2026,
+    status: 'in_season',
+    lifecycleState: 'in_season',
+    lastSyncedAt: new Date(),
+    settings: {},
+    leagueSize: 2,
+  }
+  db.answers['league.findUnique'] = () => league
   return {
     leagueId: L,
     userId: U,
-    league: vi.fn(async () => ({
-      id: L,
-      name: 'Kings',
-      platform: 'sleeper',
-      platformLeagueId: 'sl-1',
-      sport: 'NFL',
-      season: 2026,
-      status: 'in_season',
-      settings: {},
-      leagueSize: 2,
-    })),
+    league: vi.fn(async () => league),
     claimedTeam: vi.fn(async () => ({ externalId: '1', teamName: 'Mine' })),
     claimedTeams: vi.fn(async () => [{ externalId: '1' }]),
   }

@@ -130,7 +130,7 @@ function TaskCardView({ card, language }: { card: TaskCard; language: string }) 
  */
 const PHONE_VISIBLE_TASKS = 3
 
-export function TaskCards({ data, language = 'en' }: { data: CommissionerHubData; language?: string }) {
+export function TaskCards({ data, language = 'en', recommendations }: { data: CommissionerHubData; language?: string; recommendations?: import('react').ReactNode }) {
   const t = (english: string | null | undefined) => hubCopy(english, language)
   const { cards, overflow } = data.tasks
   /*
@@ -172,6 +172,7 @@ export function TaskCards({ data, language = 'en' }: { data: CommissionerHubData
           <p>{t(data.tasksEmptyReason)}</p>
         </div>
       )}
+      {recommendations}
       {overflow.length > 0 || rest.length > 0 ? (
         <details className="af-ch-more" data-wide-empty={overflow.length === 0 ? 'true' : undefined}>
           <summary>

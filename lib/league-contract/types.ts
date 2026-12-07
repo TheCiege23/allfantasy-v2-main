@@ -141,7 +141,17 @@ export function parseSettingsSnapshot(raw: unknown): SettingsSnapshot | null {
   return raw as SettingsSnapshot
 }
 
-/** Build stable preset fingerprint for `League.presetKey` */
+/** The trade switches for leagues that eliminate or chop teams. */
+export function guillotineTradesAllowed(league: { guillotineMode?: boolean | null; leagueVariant?: string | null; settings?: unknown }): boolean {
+  const snapshot = parseSettingsSnapshot(league.settings) as (SettingsSnapshot & {
+    guillotineSettings?: { tradesAllowed?: boolean }
+    survivorGuillotine?: { tradesEnabled?: boolean }
+  }) | null
+  return (!league.guillotineMode || snapshot?.guillotineSettings?.tradesAllowed === true)
+    && (league.leagueVariant !== 'survivor_guillotine' || snapshot?.survivorGuillotine?.tradesEnabled === true)
+}
+
+/** Build stable preset fingerprint for League.presetKey. */
 export function buildPresetKey(parts: {
   concept: string
   sport: LeagueSport | string

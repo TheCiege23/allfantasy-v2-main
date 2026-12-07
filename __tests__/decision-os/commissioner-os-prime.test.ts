@@ -100,6 +100,6 @@ describe('the hub screen is wired to it', () => {
   })
 
   it('builds with the dynasty signals the prime is told about', () => {
-    expect(SRC).toMatch(/\], \{ dynastySignals: dynastyLeague \}\)\.catch\(\(\) => \[\]\)/)
+    expect(SRC).toMatch(/\], \{ dynastySignals: dynastyLeague, importedActivity \}\)\.catch\(\(\) => \[\]\)/)
   })
 })

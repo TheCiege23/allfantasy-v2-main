@@ -120,8 +120,9 @@ export async function findSportsPlayersForLeague(
   sport: string,
   platform: string | null | undefined,
   leaguePlayerIds: readonly string[],
-  opts: { translated?: boolean } = {},
+  opts: { translated?: boolean; db?: Pick<typeof prisma, 'sportsPlayer'> } = {},
 ): Promise<Map<string, NonNullable<SportsPlayerRow>>> {
+  const db = opts.db ?? prisma
   const sk = sport.toUpperCase()
   const { sleeperIds, providerIds } = leagueIdSpaces(leaguePlayerIds, sk, platform, opts)
   const out = new Map<string, NonNullable<SportsPlayerRow>>()
@@ -132,8 +133,8 @@ export async function findSportsPlayersForLeague(
   }
 
   const [bySleeper, byProvider] = await Promise.all([
-    sleeperIds.length ? prisma.sportsPlayer.findMany({ where: sleeperIdWhere(sleeperIds, sk) }) : [],
-    providerIds.length ? prisma.sportsPlayer.findMany({ where: nonSleeperExternalIdWhere(providerIds, sk) }) : [],
+    sleeperIds.length ? db.sportsPlayer.findMany({ where: sleeperIdWhere(sleeperIds, sk) }) : [],
+    providerIds.length ? db.sportsPlayer.findMany({ where: nonSleeperExternalIdWhere(providerIds, sk) }) : [],
   ])
   const askedSleeper = new Set(sleeperIds)
   for (const row of bySleeper) {
