@@ -80,12 +80,13 @@ beforeEach(() => {
     latestWeek: vi.fn(async () => ({ season: '2026', week: 4 })),
     loadGames: vi.fn(async (_season: number, week: number) =>
       week === 4
-        ? [{ homeTeam: 'GB', awayTeam: 'DAL', startTime: W4_TNF }]
+        ? [{ homeTeam: 'PIT', awayTeam: 'DAL', startTime: W4_TNF }]
         : [{ homeTeam: 'NYJ', awayTeam: 'MIA', startTime: W3_MNF }],
     ),
     loadAudience: vi.fn(async () => new Map([['u1', [league('L1')]]])),
     loadSettings: vi.fn(async () => ({ notifications: prefsWith(), chimmy: null })),
     board: vi.fn(async () => board([row('L1', 4.5)])),
+    loadNflRoster: vi.fn(async () => Object.fromEntries(Array.from({ length: 15 }, (_, i) => [`a-L${i + 1}`, { team: 'PIT' }]))),
     alreadySent: vi.fn(async (key: string) => claimed.has(key)),
     claim: vi.fn(async (key: string) => {
       if (claimed.has(key)) return false
@@ -98,6 +99,13 @@ beforeEach(() => {
 })
 
 describe('runWaiverCheck', () => {
+  it('withholds a projected pickup when the current NFL catalog shows no team', async () => {
+    deps.loadNflRoster = vi.fn(async () => ({ 'a-L1': { team: null, active: true } }))
+    expect(await runWaiverCheck({}, deps)).toMatchObject({ outcomes: { no_picks: 1 }, picks: 0 })
+    expect(deps.claim).not.toHaveBeenCalled()
+    expect(deps.dispatch).not.toHaveBeenCalled()
+  })
+
   it('asks the board for NEXT week when the claim week is next week — and only then', async () => {
     /* The claim week is the week ahead (lib/core-app/waiverClaimWeek.ts); the board must price it. */
     deps.latestWeek = vi.fn(async () => ({ season: '2026', week: 4, basis: 'next' as const }))
@@ -314,6 +322,7 @@ describe('runWaiverCheck', () => {
         loadAudience: vi.fn(async () => new Map([['u1', [{ ...league('B1'), sport: 'NBA' }]]])),
         loadSettings: deps.loadSettings,
         sections: vi.fn(async () => [nbaSection]),
+        currentPlayers: vi.fn(async (_sport, players) => new Set(players.map((player) => player.playerId))),
         alreadySent: vi.fn(async () => false),
         claim: vi.fn(async () => true),
         recentlyNamed: vi.fn(async () => new Set<string>()),

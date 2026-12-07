@@ -5,6 +5,7 @@ import type { LeagueSport, Prisma } from '@prisma/client'
 import { getWaiverSportSections, type WaiverSportSection } from '@/lib/core-app/waiversBoard'
 import { isCategoryAllowedForLeague } from '@/lib/notifications/leagueOverrides'
 import { prisma } from '@/lib/prisma'
+import { currentSportRecommendationIds } from '@/lib/sports-data/notificationPlayerRoster'
 import type { ScheduledGame } from './lineupCheck'
 import {
   categoryOn,
@@ -80,6 +81,7 @@ export interface SportWaiverCheckDeps extends Omit<ProactiveDeliveryDeps, 'loadA
     onlyUserId: string | null,
   ) => Promise<Map<string, SportAudienceLeague[]>>
   sections: (userId: string) => Promise<WaiverSportSection[]>
+  currentPlayers: typeof currentSportRecommendationIds
   /** Atomically claim today's message for this user, recording what it names. False when taken. */
   claim: (key: string, expiresAt: Date, named: string[]) => Promise<boolean>
   /** Signatures named by these earlier claims (missing keys name nothing). */
@@ -170,6 +172,7 @@ const defaultDeps: SportWaiverCheckDeps = {
     return out
   },
   sections: getWaiverSportSections,
+  currentPlayers: currentSportRecommendationIds,
   claim: async (key, expiresAt, named) => {
     try {
       await prisma.sportsDataCache.create({
@@ -289,7 +292,13 @@ export async function runSportWaiverCheck(
         const allowed = allowedBySport.get(rule.sport)
         const section = sections.find((s) => s.sport === rule.sport)
         if (!allowed || !section) continue
-        bySport.push(selectSportWaiverPicks(section, rule, allowed))
+        const eligibleRows = section.rows.filter((row) => allowed.has(row.leagueId))
+        const verified = await deps.currentPlayers(rule.sport, eligibleRows.map((row) => row.add), now)
+        bySport.push(selectSportWaiverPicks(
+          { ...section, rows: eligibleRows.filter((row) => verified.has(row.add.playerId)) },
+          rule,
+          allowed,
+        ))
       }
       if (bySport.every((l) => l.length === 0)) {
         tally('no_picks')

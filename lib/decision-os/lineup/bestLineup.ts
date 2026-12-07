@@ -60,6 +60,7 @@ export function optimizeLineup(args: {
   sport?: string | null
   bestBall?: boolean
   now?: Date
+  canStart?: (player: LineupPlayer) => boolean
 }): LineupOptimization | null {
   const { starters, bench, sport } = args
   if (args.bestBall || starters.length === 0) return null
@@ -86,7 +87,7 @@ export function optimizeLineup(args: {
   const add = (p: LineupPlayer) => {
     const value = valueOf(p)
     const position = (p.position ?? '').trim().toUpperCase()
-    if (value == null || !position || locked(p) || pool.has(p.sleeperId)) return
+    if (value == null || !position || locked(p) || pool.has(p.sleeperId) || args.canStart?.(p) === false) return
     pool.set(p.sleeperId, { id: p.sleeperId, player: p, value, position })
   }
   for (const i of open) if (starters[i].player) add(starters[i].player!)

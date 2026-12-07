@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('server-only', () => ({}))
+vi.mock('@/lib/prisma', () => ({ prisma: {} }))
 
 import {
   buildLineupOptimization,
@@ -96,6 +97,32 @@ beforeEach(() => {
 const run = (userId = 'viewer-1') => buildLineupOptimization({ leagueId: 'L1', userId }, deps)
 
 describe('buildLineupOptimization', () => {
+  it('drops a teamless player with a stale club and a strong projection, then re-optimizes', async () => {
+    const metadata = new Map(META)
+    metadata.set('wr3', { name: 'Tyreek Hill', position: 'WR', team: 'MIA', injury: null })
+    loadPlayers.mockResolvedValue(metadata)
+    deps.loadNflRoster = async () => ({
+      ...Object.fromEntries([...META].map(([id, player]) => [id, { team: player.team }])),
+      wr3: { team: null, active: true, status: 'Active' },
+    })
+    const result = await run()
+    if (result.status !== 'ready') throw new Error('not ready')
+    expect(result.best.slots.map(({ player }) => player.playerId)).not.toContain('wr3')
+    expect(result.startInstead.map((player) => player.playerId)).toEqual(['wr2'])
+    expect(result.bench.map((player) => player.playerId)).not.toContain('wr3')
+
+    starterIds[4] = 'wr3'
+    const withHillStarting = await run()
+    if (withHillStarting.status !== 'ready') throw new Error('not ready')
+    expect(withHillStarting.unpricedStarters).toEqual([expect.objectContaining({ playerId: 'wr3', team: null, points: null })])
+  })
+
+  it('refuses to optimize if the current roster feed cannot be read', async () => {
+    deps.loadNflRoster = async () => { throw new Error('unavailable') }
+    expect(await run()).toMatchObject({ status: 'unresolved', reason: 'roster_unavailable' })
+    expect(loadWeekLines).not.toHaveBeenCalled()
+  })
+
   it('builds the best lineup by slot, in the league\'s declared slot order', async () => {
     const r = await run()
     expect(r.status).toBe('ready')

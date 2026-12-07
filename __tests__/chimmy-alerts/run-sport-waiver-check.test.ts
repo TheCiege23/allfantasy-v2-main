@@ -90,6 +90,7 @@ beforeEach(() => {
     loadAudience: vi.fn(async () => new Map([['u1', [league('N1', 'NBA')]]])),
     loadSettings: vi.fn(async () => ({ notifications: prefsWith(), chimmy: null })),
     sections: vi.fn(async () => [section('NBA', [row('N1', 5)])]),
+    currentPlayers: vi.fn(async (_sport, players) => new Set(players.map((p) => p.playerId))),
     alreadySent: vi.fn(async (key: string) => claims.has(key)),
     claim: vi.fn(async (key: string, _at: Date, named: string[]) => {
       if (claims.has(key)) return false
@@ -103,6 +104,20 @@ beforeEach(() => {
 })
 
 describe('runSportWaiverCheck', () => {
+  it('excludes unverified adds before claiming or sending and keeps verified picks in other sports', async () => {
+    deps.loadAudience = vi.fn(async () => new Map([['u1', [league('N1', 'NBA'), league('C1', 'NCAAB')]]]))
+    deps.sections = vi.fn(async () => [section('NBA', [row('N1', 12)]), section('NCAAB', [row('C1', 7)])])
+    deps.currentPlayers = vi.fn(async (sport, players) =>
+      new Set(sport === 'NBA' ? [] : players.map((p) => p.playerId)),
+    )
+    expect(await runSportWaiverCheck({}, deps)).toMatchObject({ ran: true, outcomes: { sent: 1 }, picks: 1 })
+    expect(deps.dispatch).toHaveBeenCalledWith(expect.objectContaining({
+      body: expect.stringContaining('Add C1'),
+      emailOverride: expect.objectContaining({ html: expect.not.stringContaining('Add N1') }),
+    }))
+    expect(deps.claim).toHaveBeenCalledWith(expect.any(String), expect.any(Date), ['NCAAB:C1:a-C1:d-C1'])
+  })
+
   it('reports every sport and reads no audience when nothing is open', async () => {
     deps.now = () => new Date('2026-11-10T13:00:00Z') // 8:00 Eastern
     expect(await runSportWaiverCheck({}, deps)).toEqual({

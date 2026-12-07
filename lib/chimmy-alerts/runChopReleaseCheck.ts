@@ -5,6 +5,7 @@ import type { Prisma } from '@prisma/client'
 import type { FaabBidPlan } from '@/lib/chimmy/tools/faabBidTool'
 import { isCategoryAllowedForLeague } from '@/lib/notifications/leagueOverrides'
 import { prisma } from '@/lib/prisma'
+import { eligibleNflRosterPlayer, loadNflNotificationRoster, type NflRosterDirectory } from '@/lib/sports-data/notificationPlayerRoster'
 import { readFormatRules } from '@/lib/trade-intel/leagueFormatRules'
 import {
   chopReleaseDedupeKey,
@@ -62,6 +63,7 @@ export interface ChopReleaseDeps
   saveSnapshot: (leagueId: string, snapshot: ChopRosterSnapshot) => Promise<void>
   resolveWeek: (platformLeagueId: string) => Promise<{ seasonYear: number; week: number } | null>
   computePlan: (leagueId: string, userId: string) => Promise<FaabBidPlan>
+  loadNflRoster: typeof loadNflNotificationRoster
 }
 
 export type ChopReleaseRun =
@@ -135,6 +137,7 @@ const defaultDeps: ChopReleaseDeps = {
   resolveWeek: async (platformLeagueId) =>
     (await import('@/lib/core-app/currentWeek')).resolveCurrentWeekForLeague(platformLeagueId),
   computePlan: async (leagueId, userId) => (await import('@/lib/chimmy/tools/faabBidTool')).computeFaabBidPlan(leagueId, userId),
+  loadNflRoster: loadNflNotificationRoster,
 }
 
 export async function runChopReleaseCheck(
@@ -155,6 +158,7 @@ export async function runChopReleaseCheck(
   const now = deps.now()
 
   const leagues = await deps.loadLeagues(now.getUTCFullYear())
+  let roster: Promise<NflRosterDirectory | null> | undefined
   let seeded = 0
   let resets = 0
   let noWeek = 0
@@ -233,11 +237,16 @@ export async function runChopReleaseCheck(
           continue
         }
         const plan = await deps.computePlan(league.id, userId)
+        const directory = plan.status === 'ok' && plan.outcome === 'bid'
+          ? await (roster ??= deps.loadNflRoster().catch(() => null))
+          : null
+        const eligibleReleasedIds = new Set(directory ? releasedIds.filter((id) => eligibleNflRosterPlayer(directory, id)) : [])
         const message = renderChopRelease({
           leagueId: league.id,
           leagueName: league.name,
           choppedTeamNames: teams,
           releasedIds,
+          eligibleReleasedIds,
           plan,
           baseUrl: deps.baseUrl(),
         })

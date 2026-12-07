@@ -59,7 +59,7 @@ async function cachedFetch<T>(
   cacheKey: string,
   ttlMs: number,
   fetchFn: () => Promise<T>,
-  opts?: { maxAgeMs?: number },
+  opts?: { maxAgeMs?: number; allowStale?: boolean },
 ): Promise<T> {
   const maxAgeMs = Math.min(ttlMs, opts?.maxAgeMs ?? ttlMs)
 
@@ -72,7 +72,7 @@ async function cachedFetch<T>(
   // Coalesce the DB read too: a cold process otherwise returns the same large
   // players payload once per concurrent request before its memory cache fills.
   // Freshness contracts stay separate; a stricter reader cannot join an older one.
-  const inflightKey = JSON.stringify([cacheKey, ttlMs, maxAgeMs])
+  const inflightKey = JSON.stringify([cacheKey, ttlMs, maxAgeMs, opts?.allowStale !== false])
   const inflight = inflightRequests.get(inflightKey)
   if (inflight) return inflight as Promise<T>
 
@@ -123,8 +123,10 @@ async function cachedFetch<T>(
       return data
     } catch (err) {
       // If fetch fails, return stale cache if available
-      if (memEntry) return memEntry.data as T
-      if (dbEntry?.data) return dbEntry.data as T
+      if (opts?.allowStale !== false) {
+        if (memEntry) return memEntry.data as T
+        if (dbEntry?.data) return dbEntry.data as T
+      }
       throw err
     }
   })()
@@ -173,7 +175,7 @@ export class SleeperHttpError extends Error {
   }
 }
 
-async function sleeperGet<T>(path: string): Promise<T> {
+async function sleeperGet<T>(path: string, signal?: AbortSignal): Promise<T> {
   /*
    * 🛑 `no-store`, BECAUSE THIS LAYER IS THE CACHE (2026-09-25). This fetch carried
    * `next: { revalidate: 60 }`, which in Next 14 is stale-WHILE-revalidate: past 60 s the data cache
@@ -186,6 +188,7 @@ async function sleeperGet<T>(path: string): Promise<T> {
   const res = await fetch(`${BASE_URL}${path}`, {
     headers: { 'Accept': 'application/json' },
     cache: 'no-store',
+    signal,
   })
   if (!res.ok) throw new SleeperHttpError(res.status, path)
   return res.json() as Promise<T>
@@ -198,9 +201,12 @@ async function sleeperGet<T>(path: string): Promise<T> {
 /**
  * Get all NFL players (cached 24h).
  */
-export async function getAllPlayers(): Promise<Record<string, unknown>> {
-  return cachedFetch('players:all', TTL.players, () =>
-    sleeperGet<Record<string, unknown>>('/players/nfl'),
+export async function getAllPlayers(opts?: { maxAgeMs?: number; allowStale?: boolean }): Promise<Record<string, unknown>> {
+  return cachedFetch(
+    'players:all',
+    TTL.players,
+    () => sleeperGet<Record<string, unknown>>('/players/nfl', opts?.allowStale === false ? AbortSignal.timeout(10_000) : undefined),
+    opts,
   )
 }
 

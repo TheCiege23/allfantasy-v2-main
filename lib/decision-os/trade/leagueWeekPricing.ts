@@ -33,7 +33,7 @@ import { scoringRulesFrom } from './scoringContextFromWorld'
 /** The feed's season and week — from the data, never a clock. */
 export type LeagueWeek = { season: string; week: number }
 
-export type WeekLine = Pick<PlayerProjection, 'position' | 'componentStats'>
+export type WeekLine = Pick<PlayerProjection, 'position' | 'componentStats'> & Partial<Pick<PlayerProjection, 'team'>>
 
 export interface LeagueWeekPricingDeps {
   latestWeek: () => Promise<LeagueWeek | null>

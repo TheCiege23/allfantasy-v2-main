@@ -1,5 +1,7 @@
 import 'server-only'
 
+import { currentNflRosterTeam, eligibleNflRosterPlayer, loadNflNotificationRoster, type NflRosterDirectory } from '@/lib/sports-data/notificationPlayerRoster'
+import { sameNflTeam } from '@/lib/sports/teamRef'
 import { resolveNames } from '@/lib/ai-payload/resolveAiTeamContext'
 import { FOREIGN_IDS_UNREADABLE } from '@/lib/core-app/foreignIdSpaceCopy'
 import { espnSportOf, isForeignIdSpace } from '@/lib/core-app/rosterIdSpace'
@@ -68,6 +70,8 @@ export type OptimizerPlayer = {
   name: string
   position: string | null
   team: string | null
+  /** False when the current provider directory has no conclusive team record for this player. */
+  rosterTeamVerified?: boolean
   injury: string | null
   /** This week's points under the league's rules. NULL is "not priced", never zero. */
   points: number | null
@@ -89,6 +93,7 @@ export type LineupOptimizationUnresolvedReason =
   | 'unknown_slots'
   | 'no_league_projections'
   | 'locked_starter_unpriced'
+  | 'roster_unavailable'
 
 export type LineupOptimization =
   | { status: 'unresolved'; reason: LineupOptimizationUnresolvedReason; detail: string }
@@ -143,6 +148,8 @@ export interface LineupOptimizerDeps extends LeagueWeekPricingDeps {
     sport: string,
     ids: string[],
   ) => Promise<Map<string, { name: string | null; position: string | null; team?: string | null; injury?: string | null }>>
+  loadNflRoster?: () => Promise<NflRosterDirectory>
+  enrichPlayers?: typeof enrichLineupAvailability
   checkLocks?: (args: { sport: string; season: number; week: number; players: Array<{ playerId: string; name: string; team: string | null; gameTime: null }> }) => Promise<LockCheck>
   /**
    * AllFantasy's engine (PPR) and the provider's generic PPR total for the same week, by id — what
@@ -161,7 +168,9 @@ const MAX_ROSTER_IDS = 120
 const defaultDeps: LineupOptimizerDeps = {
   ...defaultLeagueWeekPricingDeps,
   resolveWorld: resolveCanonicalWorld,
-  loadPlayers: async (sport, ids) => enrichLineupAvailability(sport, await resolveNames(normalizeToSupportedSport(sport), ids, MAX_ROSTER_IDS)),
+  loadPlayers: (sport, ids) => resolveNames(normalizeToSupportedSport(sport), ids, MAX_ROSTER_IDS),
+  loadNflRoster: loadNflNotificationRoster,
+  enrichPlayers: enrichLineupAvailability,
   checkLocks: checkStartedGames,
 }
 
@@ -216,26 +225,49 @@ export async function buildLineupOptimization(
   if (isLeagueWeekRefusal(basis)) return unresolved(basis.refuse, `No lineup numbers: ${basis.detail}.`)
 
   const active = activePlayerIds(roster)
-  const meta: Map<string, LineupMetadata> = await deps.loadPlayers(world.league.sport, roster.playerIds).catch(() => new Map())
+  const directory = await deps.loadNflRoster?.().catch(() => null)
+  if (directory === null) return unresolved('roster_unavailable', 'Current NFL rosters could not be verified.')
+  let meta: Map<string, LineupMetadata> = await deps.loadPlayers(world.league.sport, roster.playerIds).catch(() => new Map())
+  const rosterExcluded = new Set<string>()
+  if (directory) {
+    for (const id of active) {
+      const team = currentNflRosterTeam(directory, id)
+      const stored = meta.get(id)
+      if (stored) meta.set(id, { ...stored, team })
+      if (!eligibleNflRosterPlayer(directory, id)) {
+        rosterExcluded.add(id)
+      }
+    }
+  }
+  if (deps.enrichPlayers) meta = await deps.enrichPlayers(world.league.sport, meta).catch(() => meta)
   const positions = new Map<string, string | null>(active.map((id) => [id, meta.get(id)?.position ?? null]))
-  const priced = await priceLeagueWeek(basis, active, positions, deps)
+  const loadWeekLines: LineupOptimizerDeps['loadWeekLines'] = async (request) => {
+    const lines = await deps.loadWeekLines(request)
+    if (!directory) return lines
+    return new Map([...lines].filter(([id, line]) =>
+      !line.team || sameNflTeam(line.team, currentNflRosterTeam(directory, id)),
+    ))
+  }
+  const priced = await priceLeagueWeek(basis, active, positions, { loadWeekLines })
   for (const id of active) {
     const entry = priced.get(id)
-    if (entry && unavailableForLineup(meta.get(id)?.injury)) priced.set(id, { ...entry, projectedPoints: 0 })
+    if (!entry) continue
+    if (rosterExcluded.has(id)) priced.set(id, { ...entry, projectedPoints: null })
+    else if (unavailableForLineup(meta.get(id)?.injury)) priced.set(id, { ...entry, projectedPoints: 0 })
   }
   /* AllFantasy's own engine for the same week — shown beside each number, never used to fill the lineup. */
   const afWeek = deps.loadAfWeek
     ? await deps.loadAfWeek({ week: basis.week, ids: active }).catch(() => null)
     : null
   const impact: ImpactPlayer[] = active.map((id) => priced.get(id)!)
-  if (impact.every((p) => p.projectedPoints == null)) {
+  const currentIds = (roster.starterIds ?? []).filter((id) => !EMPTY_SLOT_IDS.has(String(id)))
+  if (impact.every((p) => p.projectedPoints == null) && !currentIds.some((id) => rosterExcluded.has(id))) {
     return unresolved(
       'no_league_projections',
       `No player on your roster has a week ${basis.week.week} projection that this league's rules can score.`,
     )
   }
 
-  const currentIds = (roster.starterIds ?? []).filter((id) => !EMPTY_SLOT_IDS.has(String(id)))
   const currentSet = new Set(currentIds)
   const locks: LockCheck = deps.checkLocks ? await deps.checkLocks({
     sport: world.league.sport, season: Number(basis.week.season), week: basis.week.week,
@@ -295,7 +327,7 @@ export async function buildLineupOptimization(
     }
   }
   function afFor(id: string, leaguePoints: number | null): { af?: number } {
-    if (!afWeek) return {}
+    if (!afWeek || rosterExcluded.has(id)) return {}
     // Ruled out: the provider number is already a certain 0, and AF says the same.
     if (unavailableForLineup(meta.get(id)?.injury) && afWeek.engine.has(id)) return { af: 0 }
     const af = afEngineForLeague(afWeek.engine.get(id), afWeek.generic.get(id) ?? null, leaguePoints)

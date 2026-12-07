@@ -1,7 +1,7 @@
 import type { LineupOptimization, OptimizerPlayer } from '@/lib/chimmy/lineupOptimizerGrounding'
 import { isRuledOut } from '@/lib/core-app/injuryStatus'
 import { renderDigestEmail } from '@/lib/notifications/designedEmail'
-import { normalizeTeamAbbrev } from '@/lib/team-abbrev'
+import { getTeamInfo, normalizeTeamAbbrev } from '@/lib/team-abbrev'
 import { escapeHtml } from '@/lib/trade-intel/tradeGradeEmail'
 import { preferenceMuteReason, type ChimmyAlertPreferenceMuteReason } from './ChimmyAlertSuppressionEngine'
 import { chimmyChatHref, pushSetupEmailLine, type ProactiveFrom } from './proactiveLinks'
@@ -169,7 +169,7 @@ export function findLineupIssues(
     }
   }
   for (const p of r.unpricedStarters) {
-    if (!raised.has(p.playerId) && !p.team?.trim() && open(p)) {
+    if (!raised.has(p.playerId) && p.rosterTeamVerified !== false && !p.team?.trim() && open(p)) {
       issues.push({ kind: 'no_projection', player: p, reason: 'no_team' })
       raised.add(p.playerId)
     }
@@ -188,7 +188,7 @@ export function findLineupIssues(
       : // No total to compare only because a starter is unpriced — the fix for him is the point, but
         // only for a starter raised above; a gap in our own numbers is not a reason to interrupt.
         r.unpricedStarters.some((p) => raised.has(p.playerId) && open(p))
-  if (r.startInstead.length > 0 && worthIt && moves.every(open)) {
+  if (r.startInstead.length > 0 && worthIt && moves.every(open) && r.startInstead.every((p) => getTeamInfo(p.team) && !isRuledOut(p.injury))) {
     issues.push({ kind: 'reshuffle', gain: r.gain, start: r.startInstead, bench: r.benchInstead })
   }
   return issues

@@ -59,6 +59,15 @@ async function layer() {
 }
 
 describe('cold cache database reads', () => {
+  it('can refuse a stale player snapshot when the upstream roster feed fails', async () => {
+    const { getAllPlayers } = await layer()
+    const stale = { '3321': { team: 'MIA' } }
+    h.rows.set('players:all', { data: stale, expiresAt: new Date(T0 + 21 * 60 * 60 * 1000) })
+    fetchMock.mockRejectedValue(new Error('Roster provider unavailable'))
+    await expect(getAllPlayers({ maxAgeMs: 60 * 60 * 1000, allowStale: false })).rejects.toThrow('Roster provider unavailable')
+    await expect(getAllPlayers()).resolves.toEqual(stale)
+  })
+
   it('reads a large player payload once for concurrent cold requests', async () => {
     const { prisma } = await import('@/lib/prisma')
     let complete!: (row: { data: unknown; expiresAt: Date }) => void

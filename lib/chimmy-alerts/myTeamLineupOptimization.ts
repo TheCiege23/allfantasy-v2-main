@@ -1,5 +1,7 @@
 import type { LineupPlayer, LineupSlot, MyTeamData } from '@/lib/core-app/myTeam'
 import { optimizeLineup } from '@/lib/decision-os/lineup/bestLineup'
+import { confirmedNflTeamless, currentNflRosterTeam, eligibleNflRosterPlayer, loadNflNotificationRoster, type NflRosterDirectory } from '@/lib/sports-data/notificationPlayerRoster'
+import { sameNflTeam } from '@/lib/sports/teamRef'
 import type { LineupOptimization, OptimizerPlayer } from '@/lib/chimmy/lineupOptimizerGrounding'
 
 /**
@@ -29,7 +31,9 @@ const toPlayer = (p: LineupPlayer): OptimizerPlayer => ({
   ...(p.onBye ? { onBye: true } : {}),
 })
 
-export function lineupOptimizationFromMyTeam(data: MyTeamData, now: Date): LineupOptimization {
+type NflRosterVerification = { directory: NflRosterDirectory; kickoffs?: ReadonlyMap<string, Date> }
+
+export function lineupOptimizationFromMyTeam(data: MyTeamData, now: Date, roster?: NflRosterVerification): LineupOptimization {
   if (data.bestBall || data.league.bestBall) {
     return { status: 'unresolved', reason: 'unknown_slots', detail: 'A best-ball lineup is set automatically each week.' }
   }
@@ -37,31 +41,76 @@ export function lineupOptimizationFromMyTeam(data: MyTeamData, now: Date): Lineu
   if (!data.projections || !data.projections.available) {
     return { status: 'unresolved', reason: 'no_league_projections', detail: data.projections ? data.projections.reason : 'No projections this week.' }
   }
-  const slots: LineupSlot[] = data.starters.data
-  const benchPlayers: LineupPlayer[] = data.bench.available ? data.bench.data : []
+  const canStart = new Set<string>()
+  const teamless = new Set<string>()
+  const unverified = new Set<string>()
+  const verify = (player: LineupPlayer): LineupPlayer => {
+    if (!roster) return player
+    const id = player.sleeperId
+    const team = currentNflRosterTeam(roster.directory, id)
+    const offTeam = confirmedNflTeamless(roster.directory, id)
+    const sameClub = sameNflTeam(player.team, team)
+    const kickoff = team ? roster.kickoffs?.get(team) : undefined
+    const eligible = eligibleNflRosterPlayer(roster.directory, id)
+    const onBye = sameClub && player.onBye
+    const activeGame = !roster.kickoffs || Boolean(kickoff)
+    if (offTeam) teamless.add(id)
+    else if (!team) unverified.add(id)
+    if (eligible && sameClub && activeGame && !onBye && !player.ruledOut) canStart.add(id)
+    return {
+      ...player,
+      team,
+      onBye,
+      kickoff: offTeam ? null : kickoff ?? player.kickoff,
+      afProjectedPoints: offTeam || (team && !eligible) ? 0
+        : sameClub && (activeGame || onBye) ? player.afProjectedPoints : null,
+    }
+  }
+  const alertPlayer = (player: LineupPlayer): OptimizerPlayer => {
+    const result = toPlayer(player)
+    return roster ? {
+      ...result,
+      rosterTeamVerified: !unverified.has(player.sleeperId),
+      points: teamless.has(player.sleeperId) ? null : result.points,
+    } : result
+  }
+  const slots: LineupSlot[] = data.starters.data.map((slot) =>
+    slot.player ? { ...slot, player: verify(slot.player) } : slot,
+  )
+  const benchPlayers: LineupPlayer[] = data.bench.available ? data.bench.data.map(verify) : []
   // A filled seat My Team could not resolve is an identity gap, not a hole — no honest alert exists (as My Team says).
   if (slots.some((s) => !s.empty && !s.player)) {
     return { status: 'unresolved', reason: 'unknown_slots', detail: 'A starter could not be identified.' }
   }
   const starters = slots.flatMap((s) => (s.player ? [s.player] : []))
   const emptySlots = slots.filter((s) => s.empty).length
-  const current = starters.map(toPlayer)
+  const current = starters.map(alertPlayer)
   const unpricedStarters = current.filter((p) => p.points == null)
   const injuredStarters = current.filter((p) => Boolean(p.injury))
 
-  const opt = optimizeLineup({ starters: slots, bench: benchPlayers, sport: data.league.sport ?? null, bestBall: false, now })
-  const byName = new Map([...starters, ...benchPlayers].map((p) => [p.name, p]))
-  const swaps = opt && opt.state === 'improve' && opt.verdict === 'swap' ? opt.changes : []
-  const startInstead = swaps.flatMap((c) => (byName.get(c.inName) ? [toPlayer(byName.get(c.inName)!)] : []))
-  const benchInstead = swaps.flatMap((c) => (c.outName && byName.get(c.outName) ? [toPlayer(byName.get(c.outName)!)] : []))
+  const opt = optimizeLineup({
+    starters: slots, bench: benchPlayers, sport: data.league.sport ?? null, bestBall: false, now,
+    ...(roster ? { canStart: (player) => canStart.has(player.sleeperId) } : {}),
+  })
+  const byName = new Map<string, LineupPlayer | null>()
+  for (const player of [...starters, ...benchPlayers]) {
+    byName.set(player.name, byName.has(player.name) ? null : player)
+  }
+  const swaps = opt?.state === 'improve' && opt.verdict === 'swap' && opt.changes.every((c) => byName.get(c.inName))
+    ? opt.changes : []
+  const startInstead = swaps.map((c) => alertPlayer(byName.get(c.inName)!))
+  const benchInstead = swaps.flatMap((c) => {
+    const player = slots[c.slotIndex]?.player
+    return player ? [alertPlayer(player)] : []
+  })
   const currentPoints = opt ? opt.currentTotal : null
-  const gain = !opt ? null : opt.state === 'improve' && opt.verdict === 'swap' ? opt.gain : 0
-  const bestPoints = opt ? (opt.state === 'improve' ? opt.bestTotal : opt.currentTotal) : 0
+  const gain = !opt ? null : opt.state === 'improve' && swaps.length > 0 ? opt.gain : 0
+  const bestPoints = opt ? (opt.state === 'improve' && (opt.verdict === 'close' || swaps.length > 0) ? opt.bestTotal : opt.currentTotal) : 0
   const moved = new Set(benchInstead.map((p) => p.playerId))
   // Kicked off by `now`: `optimizeLineup` holds such a starter in its seat and leaves such a bench player out.
   const lockedPlayers = [...starters, ...benchPlayers]
     .filter((p) => p.kickoff instanceof Date && p.kickoff.getTime() <= now.getTime())
-    .map(toPlayer)
+    .map(alertPlayer)
 
   return {
     status: 'ready',
@@ -72,7 +121,7 @@ export function lineupOptimizationFromMyTeam(data: MyTeamData, now: Date): Lineu
       slots: slots.flatMap((s, i) => {
         const change = swaps.find((c) => c.slotIndex === i)
         const who = change ? byName.get(change.inName) : s.player
-        return who ? [{ slot: s.slotLabel, player: toPlayer(who) }] : []
+        return who ? [{ slot: s.slotLabel, player: alertPlayer(who) }] : []
       }),
     },
     current: { starters: current, points: currentPoints, emptySlots, known: true },
@@ -83,10 +132,10 @@ export function lineupOptimizationFromMyTeam(data: MyTeamData, now: Date): Lineu
     injuredStarters,
     bench: benchPlayers
       .filter((p) => !startInstead.some((s) => s.playerId === p.sleeperId))
-      .map(toPlayer)
+      .map(alertPlayer)
       .concat(current.filter((p) => moved.has(p.playerId)))
       .sort((a, b) => (b.points ?? -1) - (a.points ?? -1)),
-    unpricedActive: benchPlayers.filter((p) => toPlayer(p).points == null).length,
+    unpricedActive: benchPlayers.filter((p) => alertPlayer(p).points == null).length,
     unfilledSlots: slots.filter((s) => s.empty).map((s) => s.slotLabel),
     ...(lockedPlayers.length ? { lockedPlayers } : {}),
   }
@@ -97,9 +146,25 @@ export function lineupOptimizationFromMyTeam(data: MyTeamData, now: Date): Lineu
  * what Chimmy's lineup decision lane (`decisionAnswerService.ts`) and the portfolio report (`portfolio/data.ts`) read
  * (2026-11-23), so neither can name a different lineup from My Team.
  */
-export async function myTeamLineupOptimization(leagueId: string, userId: string, now: Date = new Date()): Promise<LineupOptimization> {
+export function createMyTeamNotificationOptimizer(kickoffs: ReadonlyMap<string, Date>, now: Date) {
+  let directory: Promise<NflRosterDirectory> | undefined
+  return (leagueId: string, userId: string) => myTeamLineupOptimization(leagueId, userId, now, {
+    kickoffs,
+    loadRoster: () => directory ??= loadNflNotificationRoster(),
+  })
+}
+
+export async function myTeamLineupOptimization(
+  leagueId: string,
+  userId: string,
+  now: Date = new Date(),
+  opts: { kickoffs?: ReadonlyMap<string, Date>; loadRoster?: typeof loadNflNotificationRoster } = {},
+): Promise<LineupOptimization> {
   const { getMyTeamData } = await import('@/lib/core-app/myTeam')
   const data = await getMyTeamData(leagueId, userId)
   if (!data) return { status: 'unresolved', reason: 'no_viewer_roster', detail: 'My Team could not load this lineup.' }
-  return lineupOptimizationFromMyTeam(data, now)
+  if (data.bestBall || data.league.bestBall || data.league.sport?.toUpperCase() !== 'NFL') return lineupOptimizationFromMyTeam(data, now)
+  const directory = await (opts.loadRoster ?? loadNflNotificationRoster)().catch(() => null)
+  if (!directory) return { status: 'unresolved', reason: 'roster_unavailable', detail: 'Current NFL rosters could not be verified.' }
+  return lineupOptimizationFromMyTeam(data, now, { directory, kickoffs: opts.kickoffs })
 }

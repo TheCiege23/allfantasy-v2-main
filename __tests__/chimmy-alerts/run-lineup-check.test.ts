@@ -113,6 +113,21 @@ beforeEach(() => {
 })
 
 describe('runLineupCheck', () => {
+  it('keeps verified league advice when another league has a high-scoring teamless candidate', async () => {
+    deps.loadAudience = vi.fn(async () => new Map([['u1', [league('L1'), league('L2')]]]))
+    deps.optimize = vi.fn(async (leagueId) => leagueId === 'L1'
+      ? {
+          ...NEEDS_A_SWAP,
+          startInstead: [player('3321', 'Tyreek Hill', { team: null, points: 30 }), ...NEEDS_A_SWAP.startInstead],
+        }
+      : NEEDS_A_SWAP)
+    expect(await runLineupCheck({}, deps)).toMatchObject({ leaguesChecked: 2, outcomes: { sent: 1 } })
+    const notification = vi.mocked(deps.dispatch).mock.calls[0]![0]
+    expect(notification.body).toContain('League L2')
+    expect(notification.emailOverride?.html).not.toContain('Tyreek Hill')
+    expect(notification.emailOverride?.html).not.toContain('League L1')
+  })
+
   it('does nothing outside the window before the main slate — not even reading the audience', async () => {
     deps.now = () => TUESDAY
     const run = await runLineupCheck({}, deps)
