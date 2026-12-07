@@ -5,6 +5,7 @@ import { authOptions } from '@/lib/auth'
 import { loadSleeperAdpBoard, MAX_BOARD_SIZE } from '@/lib/draft/sleeperDraftBoard'
 import { prisma } from '@/lib/prisma'
 import { normalizeTeamAbbrev } from '@/lib/team-abbrev'
+import { getLegacyMockRoom, loadLegacyMockBoard } from '@/lib/draft/legacyMockBoard'
 
 /**
  * /api/draft/players — the pool the draft board is built from.
@@ -130,6 +131,13 @@ export async function GET(req: NextRequest) {
   const sport = (req.nextUrl.searchParams?.get('sport')?.trim() || 'NFL').toUpperCase()
   const _draftId = req.nextUrl.searchParams?.get('draftId')?.trim()
   const take = Math.min(MAX_BOARD_SIZE, Number(req.nextUrl.searchParams?.get('limit')) || 400)
+  const mockDraftId = req.nextUrl.searchParams?.get('mockDraftId')?.trim()
+  if (mockDraftId) {
+    const room = await getLegacyMockRoom(mockDraftId)
+    if (!room) return NextResponse.json({ error: 'Mock draft not found' }, { status: 404 })
+    const board = await loadLegacyMockBoard(room, { take, rookiesOnly: req.nextUrl.searchParams?.get('rookiesOnly') === '1' })
+    return NextResponse.json({ draftId: mockDraftId, ...board })
+  }
 
   /*
    * `null` means no ADP board for this sport (only NFL is populated in `adp_data`), handled below

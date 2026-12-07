@@ -8,6 +8,9 @@ import { buildSessionSnapshot } from '@/lib/live-draft-engine/DraftSessionServic
 import { canSubmitPickForRoster } from '@/lib/live-draft-engine/auth'
 import { submitPick } from '@/lib/live-draft-engine/PickSubmissionService'
 import { assertLegacyDraftRuntimeWriteAllowed } from '@/lib/draft/legacy-runtime-write-guard'
+import { getLegacyMockRoom, loadLegacyMockBoard } from '@/lib/draft/legacyMockBoard'
+import { MAX_BOARD_SIZE } from '@/lib/draft/sleeperDraftBoard'
+import { isRookiesOnlyMockPool } from '@/lib/mock-draft-engine/mockPoolType'
 
 export async function executeDraftPick(args: {
   sessionId: string
@@ -66,6 +69,14 @@ export async function executeDraftPick(args: {
   const state = await prisma.draftRoomStateRow.findUnique({ where: { id: sessionId } })
   if (!state || state.status === 'complete') {
     return { ok: false, error: 'Draft not active', status: 400 }
+  }
+
+  const room = await getLegacyMockRoom(parsed.id)
+  if (room && isRookiesOnlyMockPool(room.playerPool)) {
+    const { players } = await loadLegacyMockBoard(room, { take: MAX_BOARD_SIZE, includeDetails: false })
+    if (!playerId || !players.some((player) => player.id === playerId)) {
+      return { ok: false, error: 'Choose an eligible rookie from this mock draft board.', status: 400 }
+    }
   }
 
   const numTeams = state.numTeams

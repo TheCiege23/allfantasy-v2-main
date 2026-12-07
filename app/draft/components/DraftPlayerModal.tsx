@@ -2,6 +2,9 @@
 
 import { useEffect, useState } from 'react'
 import { X } from 'lucide-react'
+import { PlayerAvatar } from '@/components/app/draft-room/PlayerAvatar'
+import type { DraftPlayerRow } from '../types'
+import { draftSeasonHighlights } from './draftSeasonHighlights'
 
 type ProfileResponse = {
   playerId: string
@@ -48,6 +51,7 @@ type ProfileResponse = {
 type Props = {
   open: boolean
   playerId: string | null
+  player?: DraftPlayerRow
   sport?: string
   onClose: () => void
 }
@@ -63,7 +67,7 @@ function formatDate(iso: string | null): string {
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
-export function DraftPlayerModal({ open, playerId, sport, onClose }: Props) {
+export function DraftPlayerModal({ open, playerId, player, sport, onClose }: Props) {
   const [data, setData] = useState<ProfileResponse | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -103,7 +107,10 @@ export function DraftPlayerModal({ open, playerId, sport, onClose }: Props) {
 
   if (!open || !playerId) return null
 
-  const p = data?.profile
+  const p = data?.playerId === playerId ? data.profile : null
+  const poolPlayer = player?.id === playerId ? player : undefined
+  const name = poolPlayer?.name ?? p?.name
+  const stats = poolPlayer ? draftSeasonHighlights(poolPlayer, sport ?? 'NFL') : []
 
   return (
     <div
@@ -119,21 +126,11 @@ export function DraftPlayerModal({ open, playerId, sport, onClose }: Props) {
       >
         <div className="flex items-start justify-between border-b border-white/[0.07] px-5 py-4">
           <div className="flex items-center gap-3">
-            <div className="h-14 w-14 overflow-hidden rounded-full border border-white/[0.12] bg-[#07071a]">
-              {p?.headshotUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={p.headshotUrl}
-                  alt=""
-                  className="h-full w-full object-cover"
-                  referrerPolicy="no-referrer"
-                />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center text-[11px] text-white/30">—</div>
-              )}
-            </div>
+            <PlayerAvatar headshotUrl={poolPlayer?.imageUrl ?? p?.headshotUrl} teamLogoUrl={poolPlayer?.teamLogoUrl}
+              teamAbbr={poolPlayer?.team ?? p?.team} displayName={name ?? ''} sport={sport} position={poolPlayer?.position ?? p?.position}
+              size={52} />
             <div className="min-w-0">
-              <h2 className="truncate text-xl font-bold leading-tight">{p?.name ?? 'Loading…'}</h2>
+              <h2 className="truncate text-xl font-bold leading-tight">{name ?? 'Loading…'}</h2>
               {p ? (
                 <p className="text-[12px] text-white/55">
                   {p.position ?? '—'} · {p.team ?? 'FA'}
@@ -155,6 +152,17 @@ export function DraftPlayerModal({ open, playerId, sport, onClose }: Props) {
             <X className="h-4 w-4" />
           </button>
         </div>
+
+        {stats.length > 0 ? (
+          <details className="mx-5 mt-4 rounded-lg border border-white/10 p-3">
+            <summary className="cursor-pointer text-xs font-semibold">
+              Season stats{poolPlayer?.statSeason ? ` · ${poolPlayer.statSeason}` : ''}
+            </summary>
+            <dl className="mt-2 grid grid-cols-3 gap-3">
+              {stats.map(({ label, value }) => <Cell key={label} label={label} value={value} />)}
+            </dl>
+          </details>
+        ) : null}
 
         <div className="grid gap-4 p-5 md:grid-cols-[1fr_1fr]">
           <section>

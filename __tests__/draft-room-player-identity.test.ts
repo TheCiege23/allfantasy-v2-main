@@ -174,6 +174,7 @@ vi.mock('@/lib/prisma', () => {
       },
       draftRoomUserQueue: { findUnique: vi.fn(async () => h.queue) },
       draftRoomStateRow: { findUnique: vi.fn(async () => h.state) },
+      mockDraftRoom: { findUnique: vi.fn(async () => ({ sport: 'NFL', playerPool: 'all', scoringType: 'PPR', numTeams: 2 })) },
       draftAutopickSetting: { findUnique: vi.fn(async () => ({ enabled: true })) },
     },
   }

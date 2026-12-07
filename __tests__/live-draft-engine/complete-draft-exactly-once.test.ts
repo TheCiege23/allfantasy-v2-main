@@ -100,6 +100,8 @@ const h = vi.hoisted(() => {
     notify: vi.fn(async () => {}),
     emit: vi.fn(async () => {}),
     lifecycle: vi.fn(async () => ({ applied: false })),
+    openStartupRookieDraft: vi.fn<() => Promise<string | null>>(async () => null),
+    finalizeRosterAssignments: vi.fn(async () => {}),
     archive: vi.fn(async () => ({})),
   }
 })
@@ -120,6 +122,13 @@ vi.mock('@/server/services/leagueLifecycleService', () => ({
   applyPostDraftLifecycleInTransaction: h.lifecycle,
   applyDraftingLifecycleOnDraftResetInTransaction: vi.fn(),
   ensureDraftingLifecycleForActiveSession: vi.fn(),
+}))
+vi.mock('@/lib/draft-defaults/startupRookieDraft', async (load) => ({
+  ...(await load<typeof import('@/lib/draft-defaults/startupRookieDraft')>()),
+  openStartupRookieDraftInTransaction: h.openStartupRookieDraft,
+}))
+vi.mock('@/lib/live-draft-engine/RosterAssignmentService', () => ({
+  finalizeRosterAssignments: h.finalizeRosterAssignments,
 }))
 vi.mock('@/lib/draft-notifications', () => ({ notifyDraftLifecycle: h.notify }))
 // The service imports this dynamically; two concurrent first imports can resolve one caller to the real
@@ -150,6 +159,13 @@ describe('completeDraftSession — ordinary drafts', () => {
     expect(h.notify).toHaveBeenCalledTimes(1)
     expect(h.notify).toHaveBeenCalledWith('league-1', 'draft_ended', 'session-1')
     expect(h.emit).toHaveBeenCalledTimes(1)
+  })
+
+  it('materializes the veteran board by ID when completion opens a split startup rookie draft', async () => {
+    h.openStartupRookieDraft.mockResolvedValueOnce('rookie-session')
+    expect(await completeDraftSession('league-1')).toBe(true)
+    expect(h.finalizeRosterAssignments).toHaveBeenCalledWith('league-1', 'session-1')
+    expect(h.lifecycle).not.toHaveBeenCalled()
   })
 
   it('two concurrent completers that both read in_progress: draft_ended is sent exactly once', async () => {

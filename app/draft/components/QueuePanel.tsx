@@ -20,18 +20,23 @@ import { CSS } from '@dnd-kit/utilities'
 import { X } from 'lucide-react'
 import { useLanguage } from '@/components/i18n/LanguageProviderClient'
 import type { DraftPlayerRow } from '../types'
+import { PlayerAvatar } from '@/components/app/draft-room/PlayerAvatar'
+import { draftSeasonHighlights } from './draftSeasonHighlights'
 
 function SortRow({
   id,
   player,
+  sport,
   onRemove,
 }: {
   id: string
   player: DraftPlayerRow
+  sport: string
   onRemove: () => void
 }) {
   const { t } = useLanguage()
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id })
+  const stats = draftSeasonHighlights(player, sport).slice(0, 2).map(({ label, value }) => `${label} ${value}`)
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
@@ -52,7 +57,12 @@ function SortRow({
       >
         ⋮⋮
       </button>
-      <span className="min-w-0 flex-1 truncate text-white/90">{player.name}</span>
+      <PlayerAvatar headshotUrl={player.imageUrl} teamLogoUrl={player.teamLogoUrl}
+        teamAbbr={player.team} displayName={player.name} sport={sport} position={player.position} size={26} />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-white/90">{player.name}</p>
+        {stats.length > 0 ? <p className="truncate text-white/55">{stats.join(' · ')}</p> : null}
+      </div>
       <span className="text-white/40">{player.position}</span>
       <button type="button" onClick={onRemove} className="text-white/35 hover:text-red-400" aria-label={t('draftRoom.queue.aria.remove')}>
         <X className="h-3.5 w-3.5" />
@@ -63,6 +73,7 @@ function SortRow({
 
 type Props = {
   queue: DraftPlayerRow[]
+  sport?: string
   onQueueChange: (next: DraftPlayerRow[]) => void
   /**
    * The room saves the queue (`DraftShell`), whichever tab is open; this panel only shows it. It used to
@@ -71,7 +82,7 @@ type Props = {
   saving?: boolean
 }
 
-export function QueuePanel({ queue, onQueueChange, saving = false }: Props) {
+export function QueuePanel({ queue, sport = 'NFL', onQueueChange, saving = false }: Props) {
   const { t } = useLanguage()
   const sensors = useSensors(
     useSensor(PointerSensor),
@@ -105,6 +116,7 @@ export function QueuePanel({ queue, onQueueChange, saving = false }: Props) {
                     key={q.id}
                     id={q.id}
                     player={q}
+                    sport={sport}
                     onRemove={() => onQueueChange(queue.filter((x) => x.id !== q.id))}
                   />
                 ))}

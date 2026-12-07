@@ -10,6 +10,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const riSeason = vi.fn()
 const riDetail = vi.fn()
 const stored = vi.fn()
+const ncaabBoxes = vi.fn()
+const recorded = vi.fn()
 
 vi.mock('@/lib/draft/analytics/nfl-rolling-insights-draft-analytics', () => ({
   defaultNflPlayerStatsSeason: () => '2025',
@@ -20,6 +22,13 @@ vi.mock('@/lib/draft-room/storedDraftSeasonStats', () => ({
   loadStoredDraftSeasonStats: (...a: unknown[]) => stored(...a),
 }))
 
+vi.mock('@/lib/sport-teams/ncaabSeasonBoxes', () => ({
+  loadNcaabSeasonBoxes: (...a: unknown[]) => ncaabBoxes(...a),
+}))
+vi.mock('@/lib/waiver-wire/recordedPlayerSeasonStats', () => ({
+  loadRecordedPlayerSeasonStats: (...a: unknown[]) => recorded(...a),
+}))
+
 import { attachSeasonStatsToMockPool, mergeSeasonStatsIntoEntry, mockScoringPreset } from '@/lib/mock-draft/mockPoolSeasonStats'
 import { mockPoolPhoneStatLine, mockPoolStatCells } from '@/components/mock-draft/MockDraftSleeperRoomClient'
 
@@ -27,6 +36,8 @@ beforeEach(() => {
   riSeason.mockReset()
   riDetail.mockReset()
   stored.mockReset()
+  ncaabBoxes.mockReset()
+  recorded.mockReset()
 })
 
 describe('mock scoring → scoring preset', () => {
@@ -95,6 +106,41 @@ describe('attachSeasonStatsToMockPool', () => {
     const row = out[0] as { nflDraftProjectionSplits?: { rushing?: { yds?: number } }; statSeason?: string }
     expect(row.nflDraftProjectionSplits?.rushing?.yds).toBe(1450)
     expect(row.statSeason).toBe('2025')
+  })
+
+  it('uses college basketball box scores linked by provider identity and labels a previous-season line', async () => {
+    ncaabBoxes.mockResolvedValue({
+      season: 2026,
+      byRiId: new Map([['123', {
+        previous: { season: 2025, games: 19, rates: { points: 12.2, total_rebounds: 4.7 } },
+      }]]),
+    })
+    const rows = [
+      { name: 'Guard', position: 'G', playerId: '123', rollingInsightsId: '123' },
+      { name: 'Namesake', position: 'G', playerId: '123' },
+    ]
+    const result = await attachSeasonStatsToMockPool(rows, { sport: 'NCAAB' })
+    expect(result[0]).toMatchObject({
+      statSeason: '2025–26', statSeasonIsPrevious: true,
+      display: { stats: { pointsPerGame: 12.2, reboundsPerGame: 4.7 } },
+    })
+    expect(result[1]).toBe(rows[1])
+  })
+
+  it('uses the recorded soccer season line and adapts its scoring keys to the draft columns', async () => {
+    recorded.mockResolvedValue(new Map([['123', {
+      recordedSeason: '2026', regular_season: {
+        games_played: 13, goals: 0, assists: 5, shots_on_target: 8, clean_sheet_def: 3,
+      },
+    }]]))
+    const result = await attachSeasonStatsToMockPool(
+      [{ name: 'Defender', position: 'DEF', playerId: '123', rollingInsightsId: '111' }],
+      { sport: 'SOCCER' },
+    )
+    expect(recorded).toHaveBeenCalledWith('SOCCER', [{ player_id: '123', rollingInsightsId: '111' }])
+    expect(result[0]).toMatchObject({
+      statSeason: '2026', display: { stats: { cleanSheets: 3, goals: 0, assists: 5, shotsOnGoal: 8 } },
+    })
   })
 
   it('a failed read leaves the pool exactly as it was', async () => {

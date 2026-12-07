@@ -18,16 +18,20 @@ import { createMockNextRequest } from '@/__tests__/helpers/createMockNextRequest
 const getServerSessionMock = vi.fn()
 const findManyMock = vi.fn()
 const getLiveAdpByNameMock = vi.fn()
+const mockRoomFindUnique = vi.fn()
+const mockCachedPool = vi.fn()
 
 vi.mock('next-auth', () => ({ getServerSession: getServerSessionMock }))
 vi.mock('@/lib/auth', () => ({ authOptions: {} }))
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     sportsPlayer: { findMany: (...a: unknown[]) => findManyMock(...a) },
+    mockDraftRoom: { findUnique: (...a: unknown[]) => mockRoomFindUnique(...a) },
     // The NFL board also resolves names through PlayerIdentityMap (lib/draft/sleeperNameCandidates).
     playerIdentityMap: { findMany: async () => [] },
   },
 }))
+vi.mock('@/lib/mock-draft/mock-draft-pool-cache', () => ({ getCachedMockDraftPool: (...a: unknown[]) => mockCachedPool(...a) }))
 vi.mock('@/lib/adp/liveAdpFallback', () => ({
   getLiveAdpByName: (...a: unknown[]) => getLiveAdpByNameMock(...a),
 }))
@@ -74,6 +78,28 @@ describe('GET /api/draft/players', () => {
     const { GET } = await import('@/app/api/draft/players/route')
     const res = await GET(createMockNextRequest('http://localhost/api/draft/players') as never)
     expect(res.status).toBe(401)
+  })
+
+  it('reads the room sport, rookie status, season stats and visuals for a configured rookie mock', async () => {
+    mockRoomFindUnique.mockResolvedValue({ sport: 'MLB', playerPool: 'rookies_only', scoringType: 'Points', numTeams: 10 })
+    mockCachedPool.mockResolvedValue({
+      payload: { entries: [
+        { playerId: '111', name: 'Known Rookie', position: 'SS', team: 'BAL', adp: 4, isRookie: true,
+          headshotUrl: 'https://media.example.com/player.png', teamLogoUrl: 'https://media.example.com/team.png',
+          statSeason: '2026', display: { stats: { homeRuns: 19, stolenBases: 6 } } },
+        { playerId: '222', name: 'Known Veteran', position: 'SS', team: 'BAL', adp: 1, isRookie: false },
+      ] },
+    })
+
+    const body = await callRoute('http://localhost/api/draft/players?sport=NFL&mockDraftId=room-1')
+
+    expect(mockCachedPool).toHaveBeenCalledWith(expect.objectContaining({ sport: 'MLB', pool: 'rookie' }))
+    expect(body.sport).toBe('MLB')
+    expect(body.players).toEqual([expect.objectContaining({
+      id: '111', isRookie: true, imageUrl: 'https://media.example.com/player.png',
+      teamLogoUrl: 'https://media.example.com/team.png', statSeason: '2026',
+      display: { stats: { homeRuns: 19, stolenBases: 6 } },
+    })])
   })
 
   it('reports the REAL consensus ADP, not a row index', async () => {

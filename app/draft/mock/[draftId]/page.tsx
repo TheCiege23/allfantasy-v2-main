@@ -4,6 +4,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { sessionKeyMock } from '@/lib/draft/session-key'
+import { isRookiesOnlyMockPool } from '@/lib/mock-draft-engine/mockPoolType'
 
 // This file is a Server Component, so `ssr: false` isn't allowed here — plain
 // dynamic() still splits the framer-motion-heavy draft room (via DraftShell)
@@ -23,7 +24,7 @@ export default async function MockDraftByDraftIdPage(props: { params: Promise<{ 
 
   const room = await prisma.mockDraftRoom.findUnique({
     where: { id: params.draftId },
-    select: { id: true, inviteCode: true, createdById: true },
+    select: { id: true, inviteCode: true, createdById: true, sport: true, playerPool: true },
   })
   if (!room) {
     redirect('/core')
@@ -32,6 +33,8 @@ export default async function MockDraftByDraftIdPage(props: { params: Promise<{ 
   return (
     <DraftRoom
       mode="mock"
+      sport={room.sport}
+      rookiePool={isRookiesOnlyMockPool(room.playerPool)}
       sessionId={sessionKeyMock(room.id)}
       roomId={room.id}
       leagueId={null}

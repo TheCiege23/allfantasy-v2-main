@@ -9,6 +9,7 @@
  *     mock's non-NFL rows already carry it as `playerId`).
  *   - NCAAF: the college season lines on `DevyPlayer` (written daily by the CFBD stat phase), read
  *     through `getDevyStatsByNameFromDb`, joined on name and position (see `collegeStatFields`).
+ *   - NCAAB / SOCCER: recorded box scores, joined by verified provider id, with each row's season.
  * Everything reads Postgres; no provider is called. A row with no match keeps its dashes, and a
  * failed read leaves the whole pool as it was rather than failing the mock.
  */
@@ -24,6 +25,7 @@ import { canonicalName } from '@/lib/draft-room/player-canonical-identity'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
 import type { CFBPlayerStats } from '@/lib/cfb-player-data'
 import { collegeNameKey } from '@/lib/mock-draft/collegeMockPoolOrder'
+import { loadNcaabSeasonBoxes } from '@/lib/sport-teams/ncaabSeasonBoxes'
 
 type Row = Record<string, unknown>
 
@@ -167,6 +169,52 @@ async function collegeFields(entries: Row[]): Promise<Array<MockSeasonStatFields
   return collegeStatFields(entries, await getDevyStatsByNameFromDb())
 }
 
+async function ncaabFields(entries: Row[]): Promise<Array<MockSeasonStatFields | null>> {
+  if (!entries.some((entry) => str(entry.rollingInsightsId))) return entries.map(() => null)
+  const { buildNcaabDraftSeasonLine, pickNcaabDraftBox } = await import('@/lib/draft-room/ncaabDraftSeason')
+  const boxes = await loadNcaabSeasonBoxes()
+  return entries.map((entry) => {
+    const id = str(entry.rollingInsightsId)
+    const box = id ? pickNcaabDraftBox(boxes.byRiId.get(id)) : null
+    if (!box) return null
+    const line = buildNcaabDraftSeasonLine(box, str(entry.position), null, boxes.season)
+    return { stats: line.nbaDraftStats, statSeason: line.statSeason, statSeasonIsPrevious: line.statSeasonIsPrevious }
+  })
+}
+
+async function soccerFields(entries: Row[]): Promise<Array<MockSeasonStatFields | null>> {
+  const players = entries.flatMap((entry) => {
+    const playerId = str(entry.playerId)
+    const rollingInsightsId = str(entry.rollingInsightsId)
+    return playerId && rollingInsightsId ? [{ player_id: playerId, rollingInsightsId }] : []
+  })
+  if (!players.length) return entries.map(() => null)
+  const { loadRecordedPlayerSeasonStats } = await import('@/lib/waiver-wire/recordedPlayerSeasonStats')
+  const lines = await loadRecordedPlayerSeasonStats('SOCCER', players)
+  return entries.map((entry) => {
+    const id = str(entry.playerId)
+    const line = id ? lines.get(id) : null
+    const regular = line?.regular_season
+    if (!regular || typeof regular !== 'object' || Array.isArray(regular)) return null
+    const totals = Object.fromEntries(Object.entries(regular).flatMap(([key, value]) =>
+      typeof value === 'number' && Number.isFinite(value) ? [[key, value] as const] : []))
+    // The recorded line uses scoring keys. The draft columns use the provider's display labels.
+    return {
+      stats: {
+        ...totals,
+        cleanSheets: totals.clean_sheet_gk ?? totals.clean_sheet_def ?? null,
+        goalsConceded: totals.gk_goals_against ?? null,
+        shotsOnGoal: totals.shots_on_target ?? null,
+        shotsAttempted: totals.shots ?? null,
+        penaltiesSaved: totals.pen_save ?? null,
+        yellowCards: totals.yellow_card ?? null,
+        redCards: totals.red_card ?? null,
+      },
+      statSeason: str(line?.recordedSeason),
+    }
+  })
+}
+
 export async function attachSeasonStatsToMockPool<T>(
   entries: T[],
   options: { sport: string; scoring?: string | null },
@@ -189,7 +237,11 @@ export async function attachSeasonStatsToMockPool<T>(
         ? await storedFields(sport, rows)
         : sport === 'NCAAF'
           ? await collegeFields(rows)
-          : null
+          : sport === 'NCAAB'
+            ? await ncaabFields(rows)
+            : sport === 'SOCCER'
+              ? await soccerFields(rows)
+              : null
     if (!fields) return entries
     return entries.map((entry, i) => mergeSeasonStatsIntoEntry(entry, fields[i]))
   } catch (error) {

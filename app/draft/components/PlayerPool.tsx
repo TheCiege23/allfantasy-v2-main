@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { cn } from '@/lib/utils'
+import { PlayerAvatar } from '@/components/app/draft-room/PlayerAvatar'
+import { draftSeasonHighlights } from './draftSeasonHighlights'
 import { useLanguage } from '@/components/i18n/LanguageProviderClient'
 import type { DraftPlayerRow } from '../types'
 
@@ -34,15 +36,18 @@ function injuryChip(status: string | null | undefined): { label: string; tone: '
 
 type Props = {
   sport: string
+  mockDraftId?: string | null
+  rookiePool?: boolean
   draftedIds: Set<string>
   onDraft: (p: DraftPlayerRow) => void
   onQueue: (p: DraftPlayerRow) => void
+  onPlayersLoaded?: (players: DraftPlayerRow[]) => void
   canDraft: boolean
   /** When provided, the player name renders as a button that opens the player detail modal. */
   onPlayerClick?: (playerId: string) => void
 }
 
-export function PlayerPool({ sport, draftedIds, onDraft, onQueue, canDraft, onPlayerClick }: Props) {
+export function PlayerPool({ sport, mockDraftId, rookiePool = false, draftedIds, onDraft, onQueue, onPlayersLoaded, canDraft, onPlayerClick }: Props) {
   const { t } = useLanguage()
   const [players, setPlayers] = useState<DraftPlayerRow[]>([])
   const [pos, setPos] = useState<string>('ALL')
@@ -59,10 +64,17 @@ export function PlayerPool({ sport, draftedIds, onDraft, onQueue, canDraft, onPl
 
   useEffect(() => {
     let cancelled = false
-    fetch(`/api/draft/players?sport=${encodeURIComponent(String(sport || 'NFL').toUpperCase())}`)
+    const params = new URLSearchParams({ sport })
+    if (mockDraftId) params.set('mockDraftId', mockDraftId)
+    if (rookiesOnly) params.set('rookiesOnly', '1')
+    fetch(`/api/draft/players?${params}`)
       .then((r) => r.json())
       .then((j: { players?: DraftPlayerRow[] }) => {
-        if (!cancelled) setPlayers(j.players ?? [])
+        if (!cancelled) {
+          const next = j.players ?? []
+          setPlayers(next)
+          onPlayersLoaded?.(next)
+        }
       })
       .catch(() => {
         if (!cancelled) setPlayers([])
@@ -70,7 +82,7 @@ export function PlayerPool({ sport, draftedIds, onDraft, onQueue, canDraft, onPl
     return () => {
       cancelled = true
     }
-  }, [sport])
+  }, [sport, mockDraftId, rookiesOnly, onPlayersLoaded])
 
   const posOptions = useMemo(() => {
     const normalizedSport = String(sport || 'NFL').toUpperCase()
@@ -95,10 +107,10 @@ export function PlayerPool({ sport, draftedIds, onDraft, onQueue, canDraft, onPl
       if (pos !== 'ALL' && p.position !== pos) return false
       if (debounced && !p.name.toLowerCase().includes(debounced)) return false
       if (watchOnly) return false
-      if (rookiesOnly) return false
+      if ((rookiesOnly || rookiePool) && !p.isRookie) return false
       return true
     })
-  }, [players, draftedIds, pos, debounced, hideDrafted, watchOnly, rookiesOnly])
+  }, [players, draftedIds, pos, debounced, hideDrafted, watchOnly, rookiesOnly, rookiePool])
 
   const toggleWatch = useCallback(() => {
     setWatchOnly((w) => !w)
@@ -176,7 +188,7 @@ export function PlayerPool({ sport, draftedIds, onDraft, onQueue, canDraft, onPl
             Watchlist only
           </label>
           <label className="flex items-center gap-1">
-            <input type="checkbox" checked={rookiesOnly} onChange={(e) => setRookiesOnly(e.target.checked)} />
+            <input type="checkbox" checked={rookiePool || rookiesOnly} disabled={rookiePool} onChange={(e) => setRookiesOnly(e.target.checked)} />
             {t('draftRoom.playerPool.rookiesOnly')}
           </label>
         </div>
@@ -224,74 +236,91 @@ export function PlayerPool({ sport, draftedIds, onDraft, onQueue, canDraft, onPl
             </tr>
           </thead>
           <tbody>
-            {filtered.slice(0, 200).map((p, idx) => (
-              <tr key={p.id} className="border-t border-white/[0.04] hover:bg-white/[0.03]">
-                <td className="px-2 py-1 text-white/35">{idx + 1}</td>
-                <td className="max-w-[160px] px-2 py-1 font-medium text-white/90">
-                  <div className="flex items-center gap-1.5">
-                    {onPlayerClick ? (
-                      <button
-                        type="button"
-                        onClick={() => onPlayerClick(p.id)}
-                        className="min-w-0 truncate text-left hover:text-cyan-300 hover:underline"
-                        data-testid={`draft-player-row-${p.id}`}
-                      >
-                        {p.name}
-                      </button>
-                    ) : (
-                      <span className="min-w-0 truncate">{p.name}</span>
-                    )}
-                    {(() => {
-                      const chip = injuryChip(p.status)
-                      if (!chip) return null
-                      const toneClass =
-                        chip.tone === 'out'
-                          ? 'bg-rose-500/20 text-rose-200 ring-1 ring-rose-500/40'
-                          : chip.tone === 'doubt'
-                            ? 'bg-orange-500/15 text-orange-200 ring-1 ring-orange-500/35'
-                            : chip.tone === 'quest'
-                              ? 'bg-amber-500/15 text-amber-200 ring-1 ring-amber-500/35'
-                              : 'bg-white/[0.06] text-white/55 ring-1 ring-white/15'
-                      return (
-                        <span
-                          className={`shrink-0 rounded-full px-1.5 py-0 text-[11px] font-bold uppercase tracking-wide ${toneClass}`}
-                          title={p.status ?? ''}
-                          data-testid={`draft-player-injury-${p.id}`}
+            {filtered.slice(0, 200).map((p, idx) => {
+              const stats = draftSeasonHighlights(p, sport).slice(0, 2).map(({ label, value }) => `${label} ${value}`)
+              return (
+                <tr key={p.id} className="border-t border-white/[0.04] hover:bg-white/[0.03]">
+                  <td className="px-2 py-1 text-white/35">{idx + 1}</td>
+                  <td className="max-w-[160px] px-2 py-1 font-medium text-white/90">
+                    <div className="flex items-center gap-1.5">
+                      <PlayerAvatar
+                        headshotUrl={p.imageUrl}
+                        teamLogoUrl={p.teamLogoUrl}
+                        teamAbbr={p.team}
+                        displayName={p.name}
+                        sport={sport} position={p.position}
+                        size={32}
+                        testIdBase={`legacy-mock-player-${p.id}`}
+                      />
+                      {onPlayerClick ? (
+                        <button
+                          type="button"
+                          onClick={() => onPlayerClick(p.id)}
+                          className="min-w-0 truncate text-left hover:text-cyan-300 hover:underline"
+                          data-testid={`draft-player-row-${p.id}`}
                         >
-                          {chip.label}
-                        </span>
-                      )
-                    })()}
-                  </div>
-                </td>
-                <td className="px-2 py-1 text-white/55">{p.position}</td>
-                {/* An em dash, not a blank and never a stand-in number: "the market has not
-                    priced this player" is information, and it is the honest cell here. */}
-                <td className="px-2 py-1 text-white/45">{p.adp ?? '—'}</td>
-                <td className="whitespace-nowrap px-2 py-1">
-                  <button
-                    type="button"
-                    onClick={() => onQueue(p)}
-                    className="mr-1 text-cyan-400/90 hover:underline"
-                  >
-                    +Q
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!canDraft || draftedIds.has(p.id)}
-                    onClick={() => onDraft(p)}
-                    className={cn(
-                      'rounded px-2 py-0.5 font-bold',
-                      canDraft && !draftedIds.has(p.id)
-                        ? 'bg-cyan-500 text-black'
-                        : 'cursor-not-allowed bg-white/10 text-white/30',
-                    )}
-                  >
-                    {t('draftRoom.playerPool.draft')}
-                  </button>
-                </td>
-              </tr>
-            ))}
+                          {p.name}
+                        </button>
+                      ) : (
+                        <span className="min-w-0 truncate">{p.name}</span>
+                      )}
+                      {(() => {
+                        const chip = injuryChip(p.status)
+                        if (!chip) return null
+                        const toneClass =
+                          chip.tone === 'out'
+                            ? 'bg-rose-500/20 text-rose-200 ring-1 ring-rose-500/40'
+                            : chip.tone === 'doubt'
+                              ? 'bg-orange-500/15 text-orange-200 ring-1 ring-orange-500/35'
+                              : chip.tone === 'quest'
+                                ? 'bg-amber-500/15 text-amber-200 ring-1 ring-amber-500/35'
+                                : 'bg-white/[0.06] text-white/55 ring-1 ring-white/15'
+                        return (
+                          <span
+                            className={`shrink-0 rounded-full px-1.5 py-0 text-[11px] font-bold uppercase tracking-wide ${toneClass}`}
+                            title={p.status ?? ''}
+                            data-testid={`draft-player-injury-${p.id}`}
+                          >
+                            {chip.label}
+                          </span>
+                        )
+                      })()}
+                    </div>
+                    {stats.length ? (
+                      <p data-testid={`legacy-mock-stats-${p.id}`} className="ml-9 text-[10px] text-white/55">
+                        {[p.statSeason, ...stats].filter(Boolean).join(' · ')}
+                      </p>
+                    ) : null}
+                  </td>
+                  <td className="px-2 py-1 text-white/55">{p.position}</td>
+                  {/* An em dash, not a blank and never a stand-in number: "the market has not
+                      priced this player" is information, and it is the honest cell here. */}
+                  <td className="px-2 py-1 text-white/45">{p.adp ?? '—'}</td>
+                  <td className="whitespace-nowrap px-2 py-1">
+                    <button
+                      type="button"
+                      onClick={() => onQueue(p)}
+                      className="mr-1 text-cyan-400/90 hover:underline"
+                    >
+                      +Q
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canDraft || draftedIds.has(p.id)}
+                      onClick={() => onDraft(p)}
+                      className={cn(
+                        'rounded px-2 py-0.5 font-bold',
+                        canDraft && !draftedIds.has(p.id)
+                          ? 'bg-cyan-500 text-black'
+                          : 'cursor-not-allowed bg-white/10 text-white/30',
+                      )}
+                    >
+                      {t('draftRoom.playerPool.draft')}
+                    </button>
+                  </td>
+                </tr>
+              )
+            })}
           </tbody>
         </table>
         )}

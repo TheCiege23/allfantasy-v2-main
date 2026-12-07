@@ -1,9 +1,10 @@
 'use client'
 
 import { cn } from '@/lib/utils'
-import type { DraftPickRecord } from '../types'
-
-const DEFAULT_SLOTS = ['QB', 'RB', 'RB', 'WR', 'WR', 'WR', 'TE', 'FLEX', 'K', 'DEF', 'BN', 'BN', 'BN', 'BN', 'BN', 'BN']
+import type { DraftPickRecord, DraftPlayerRow } from '../types'
+import { getDefaultRosterSlotsForSport } from '@/lib/draft-room/SportDraftUIResolver'
+import { PlayerAvatar } from '@/components/app/draft-room/PlayerAvatar'
+import { draftSeasonHighlights } from './draftSeasonHighlights'
 
 const POS_COLOR: Record<string, string> = {
   QB: 'border-red-500/40 bg-red-500/10',
@@ -18,19 +19,25 @@ const POS_COLOR: Record<string, string> = {
 
 type Props = {
   myPicks: DraftPickRecord[]
+  sport?: string
+  playersById?: Record<string, DraftPlayerRow>
   label?: string
 }
 
-export function RosterPanel({ myPicks, label = 'Your roster' }: Props) {
-  const filled = myPicks.filter(Boolean)
+export function RosterPanel({ myPicks, label = 'Your roster', sport = 'NFL', playersById = {} }: Props) {
+  const defaultSlots = getDefaultRosterSlotsForSport(sport)
+  const slots = Array.from({ length: Math.max(myPicks.length, defaultSlots.length) }, (_, index) =>
+    myPicks[index]?.position ?? defaultSlots[index] ?? 'BN')
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-white/[0.08] bg-[#0d1117]">
       <div className="border-b border-white/[0.06] px-2 py-1.5">
         <p className="text-[11px] font-semibold uppercase tracking-wide text-white/40">{label}</p>
       </div>
       <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2">
-        {DEFAULT_SLOTS.map((slot, i) => {
-          const pick = filled[i] ?? null
+        {slots.map((slot, i) => {
+          const pick = myPicks[i]
+          const player = pick?.playerId ? playersById[pick.playerId] : undefined
+          const stats = player ? draftSeasonHighlights(player, sport).slice(0, 2).map(({ label, value }) => `${label} ${value}`) : []
           const base = POS_COLOR[slot] ?? POS_COLOR.BN
           return (
             <div
@@ -42,7 +49,14 @@ export function RosterPanel({ myPicks, label = 'Your roster' }: Props) {
             >
               <span className="w-10 shrink-0 text-white/40">{slot}</span>
               {pick ? (
-                <span className="truncate font-medium text-white/90">{pick.playerName}</span>
+                <div className="flex min-w-0 items-center gap-2">
+                  <PlayerAvatar headshotUrl={player?.imageUrl} teamLogoUrl={player?.teamLogoUrl}
+                    teamAbbr={pick.team} displayName={pick.playerName ?? ''} sport={sport} position={pick.position} size={26} />
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-white/90">{pick.playerName}</p>
+                    {stats.length > 0 ? <p className="truncate text-white/55">{stats.join(' · ')}</p> : null}
+                  </div>
+                </div>
               ) : (
                 <span className="text-white/25">Empty</span>
               )}

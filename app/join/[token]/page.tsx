@@ -17,6 +17,9 @@ import { ENGAGEMENT, RECAP_SHARE } from '@/lib/analytics/eventNames'
 import { sendProductAnalyticsBeacon } from '@/lib/analytics/client'
 import { ZombieHowItWorks, ZombieJoinHero, type ZombieJoinPreview } from '@/components/zombie/ZombieJoin'
 import { InviteJoinWelcome } from '@/components/league-join/InviteJoinWelcome'
+import { LeagueInviteDraftDetails } from '@/components/invite/LeagueInviteCard'
+import type { InviteLeagueCard } from '@/lib/league-join/inviteLeagueCard'
+import { joinLandingHref } from '@/lib/league-join/joinLanding'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 
 import './join-invite.css'
@@ -34,6 +37,7 @@ type TeamOption = {
 }
 
 type InvitePayload = {
+  card?: InviteLeagueCard | null
   leagueId: string
   leagueName: string | null
   sport: string
@@ -251,7 +255,7 @@ export default function JoinLeagueInvitePage() {
         }),
       })
 
-      const payload = (await response.json().catch(() => null)) as { error?: string; leagueId?: string } | null
+      const payload = (await response.json().catch(() => null)) as { error?: string; leagueId?: string; preDraft?: boolean } | null
 
       if (!response.ok && isClassGateBlocked(payload)) {
         setClassBlocked(payload)
@@ -282,7 +286,7 @@ export default function JoinLeagueInvitePage() {
       })
 
       router.push(
-        claimedLeagueId ? `/league/${claimedLeagueId}` : '/dashboard'
+        claimedLeagueId ? joinLandingHref({ leagueId: claimedLeagueId, preDraft: payload?.preDraft }) : '/dashboard'
       )
       router.refresh()
       /*
@@ -420,6 +424,7 @@ export default function JoinLeagueInvitePage() {
               inviterName={invite.inviterName ?? null}
               callbackUrl={callbackUrl}
               showTitle={!zombie}
+              draft={invite.card?.draft}
             />
           ) : invite.you ? (
             /*
@@ -478,6 +483,11 @@ export default function JoinLeagueInvitePage() {
                 <p className="mt-3 text-sm text-slate-300">
                   Pick your team, then tap the button below. Teams that match your linked account are shown first.
                 </p>
+                {invite.card ? (
+                  <div className="mt-4 rounded-2xl border border-white/10 px-4 py-3 text-sm">
+                    <LeagueInviteDraftDetails draft={invite.card.draft} />
+                  </div>
+                ) : null}
               </div>
 
               <div className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">

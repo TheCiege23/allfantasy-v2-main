@@ -9,6 +9,8 @@ import { normalizePlayerName } from '@/lib/team-abbrev'
 import { loadSportAwareDraftPlayerPool } from '@/lib/mock-draft/sport-player-pool'
 import { attachAfAdpToMockPool } from '@/lib/mock-draft/mockPoolAfAdp'
 import { attachSeasonStatsToMockPool } from '@/lib/mock-draft/mockPoolSeasonStats'
+import { loadNcaabEspnHeadshotsByRiId, resolveNcaabDraftHeadshot } from '@/lib/draft-room/ncaabDraftHeadshots'
+import { getStoredTeamLogoResolver } from '@/lib/sport-teams/storedTeamLogos'
 import { attachCollegeByeWeeks, loadCollegeByeIndex } from '@/lib/draft-room/collegeByeWeeks'
 import { loadNflAgesBySleeperId, plausibleAge } from '@/lib/mock-draft/mockPoolAges'
 import { fillPoolFromConsensus, type ConsensusRow, type MockPoolEntry } from '@/lib/mock-draft/nflPoolConsensusFill'
@@ -177,6 +179,12 @@ async function buildMockPoolPayload(params: MockDraftPoolRequest): Promise<MockD
       format: type,
       rookiesOnly: pool === 'rookie',
     })
+    const [teamLogo, ncaabPhotos] = await Promise.all([
+      getStoredTeamLogoResolver(sport),
+      sport === 'NCAAB'
+        ? loadNcaabEspnHeadshotsByRiId(players.flatMap((player) => player.rollingInsightsId ?? [])).catch(() => new Map<string, string>())
+        : null,
+    ])
     const raw = players.map((player) => ({
       name: player.name,
       position: player.position,
@@ -185,35 +193,43 @@ async function buildMockPoolPayload(params: MockDraftPoolRequest): Promise<MockD
       playerId: player.playerId ?? null,
       injuryStatus: null,
       age: player.age ?? null,
+      imageUrl: sport === 'NCAAB'
+        ? resolveNcaabDraftHeadshot({ byEspnId: ncaabPhotos?.get(player.rollingInsightsId ?? ''), own: [player.imageUrl] })
+        : player.imageUrl,
     }))
     const normalized = normalizePlayerList(raw, sport)
     return {
-      entries: players.map((player, index) => ({
-        name: player.name,
-        position: player.position,
-        team: player.team,
-        adp: player.adp,
-        adpFormatted: player.adp != null ? Number(player.adp).toFixed(1) : null,
-        adpTrend: null,
-        value: player.value ?? null,
-        sleeperId: player.playerId ?? null,
-        ffcPlayerId: null,
-        timesDrafted: null,
-        adpHigh: null,
-        adpLow: null,
-        adpStdev: null,
-        bye: null,
-        isRookie: pool === 'rookie',
-        multiPlatformADP: null,
-        playerId: player.playerId ?? null,
-        age: plausibleAge(player.age),
-        byeWeek: normalized[index]?.byeWeek ?? null,
-        injuryStatus: normalized[index]?.injuryStatus ?? null,
-        display: normalized[index]?.display ?? null,
-        assets: normalized[index]?.display?.assets ?? null,
-        teamLogoUrl: normalized[index]?.display?.assets?.teamLogoUrl ?? null,
-        headshotUrl: normalized[index]?.display?.assets?.headshotUrl ?? null,
-      })),
+      entries: players.map((player, index) => {
+        const display = normalized[index]?.display ?? null
+        const assets = display ? { ...display.assets, teamLogoUrl: teamLogo(player.team) ?? display.assets.teamLogoUrl } : null
+        return {
+          name: player.name,
+          position: player.position,
+          team: player.team,
+          adp: player.adp,
+          adpFormatted: player.adp != null ? Number(player.adp).toFixed(1) : null,
+          adpTrend: null,
+          value: player.value ?? null,
+          sleeperId: player.playerId ?? null,
+          ffcPlayerId: null,
+          timesDrafted: null,
+          adpHigh: null,
+          adpLow: null,
+          adpStdev: null,
+          bye: null,
+          isRookie: pool === 'rookie',
+          multiPlatformADP: null,
+          playerId: player.playerId ?? null,
+          age: plausibleAge(player.age),
+          byeWeek: normalized[index]?.byeWeek ?? null,
+          injuryStatus: normalized[index]?.injuryStatus ?? null,
+          rollingInsightsId: player.rollingInsightsId ?? null,
+          display: display && assets ? { ...display, assets } : null,
+          assets,
+          teamLogoUrl: assets?.teamLogoUrl ?? null,
+          headshotUrl: assets?.headshotUrl ?? null,
+        }
+      }),
       count: players.length,
       type,
       pool,

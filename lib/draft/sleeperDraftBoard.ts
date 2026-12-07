@@ -122,11 +122,11 @@ export async function loadSleeperAdpBoard(opts: { sport: string; take: number })
  * spoke Sleeper ids hold provider numbers (`2135` meant Josh Allen then; it is Ha Ha Clinton-Dix in
  * Sleeper's space), and the board is the one place an id is known to mean the player it was queued as.
  */
-export function pickFromBoard(
-  board: readonly SleeperBoardPlayer[],
+export function pickFromBoard<T extends { id: string }>(
+  board: readonly T[],
   takenIds: ReadonlySet<string>,
   queuedIds: readonly string[] = [],
-): SleeperBoardPlayer | null {
+): T | null {
   const byId = new Map(board.map((p) => [p.id, p]))
   for (const raw of queuedIds) {
     const id = String(raw ?? '').trim()

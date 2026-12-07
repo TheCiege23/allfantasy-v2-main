@@ -8,6 +8,9 @@ import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { getInviteClaimEligibility, resolveLinkedPlatformUserIds } from '@/lib/league-invite/claimIdentity'
 import { getZombieJoinPreview } from '@/lib/zombie/zombieJoinPreview'
+import { isNativePlatform } from '@/lib/league/isNativeLeague'
+import { isDynastyFamilyLeague } from '@/lib/redraft/offseason/dynastyFamily'
+import { loadInviteLeagueCard } from '@/lib/league-join/inviteLeagueCard'
 
 const createInviteSchema = z.object({
   leagueId: z.string().min(1),
@@ -161,13 +164,16 @@ export async function GET(req: NextRequest) {
     )
   }
 
-  const [linkedPlatformUserIds, zombie, careerGate] = await Promise.all([
+  const [linkedPlatformUserIds, zombie, careerGate, card] = await Promise.all([
     userId
       ? resolveLinkedPlatformUserIds({ userId, platform: invite.league.platform })
       : Promise.resolve(new Set<string>()),
     // A Zombie league's invite shows its hero and how-it-works; a failure here must not break the join.
     getZombieJoinPreview(invite.leagueId).catch(() => null),
     userId ? evaluateCareerJoinGate(userId, invite.leagueId, invite.league) : null,
+    isNativePlatform(invite.league.platform) && isDynastyFamilyLeague(invite.league)
+      ? loadInviteLeagueCard(invite.leagueId).catch(() => null)
+      : null,
   ])
 
   /*
@@ -194,6 +200,7 @@ export async function GET(req: NextRequest) {
     inviterName,
     you,
     zombie,
+    card,
     careerBlocked: careerGate && !careerGate.canJoin ? careerJoinRefusal(careerGate, invite.leagueId) : null,
     teams: invite.league.teams.map((team) => ({
       id: team.id,

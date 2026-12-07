@@ -1,4 +1,5 @@
 import type { DraftPickOrderSlot } from '@/lib/draft/pick-order'
+import type { NflDraftProjectionSplits } from '@/lib/draft/analytics/nfl-draft-pool-projection-splits'
 
 export type DraftMode = 'mock' | 'live'
 
@@ -45,6 +46,11 @@ export type DraftPlayerRow = {
   position: string
   team: string
   imageUrl?: string | null
+  teamLogoUrl?: string | null
+  isRookie?: boolean
+  statSeason?: string | null
+  nflDraftProjectionSplits?: NflDraftProjectionSplits | null
+  display?: { stats?: Record<string, unknown> | null } | null
   /** Sleeper/RI injury/availability code (e.g. "Questionable", "IR", "Out"). */
   status?: string | null
   /**

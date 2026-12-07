@@ -6,6 +6,7 @@ import { parseSessionKey } from '@/lib/draft/session-key'
 import { slotIndexForOverallPick } from '@/lib/draft/snake'
 import { executeDraftPick } from '@/lib/draft/execute-pick'
 import { loadSleeperAdpBoard, MAX_BOARD_SIZE, pickFromBoard } from '@/lib/draft/sleeperDraftBoard'
+import { getLegacyMockRoom, loadLegacyMockBoard } from '@/lib/draft/legacyMockBoard'
 
 export const dynamic = 'force-dynamic'
 
@@ -23,7 +24,10 @@ async function pickNextCpuPlayer(roomId: string | null, leagueId: string | null)
    * alphabet, under whichever provider's id the row happened to carry. The board is the same one
    * the human drafts from (`/api/draft/players`), so `takenIds` and the board share one id space.
    */
-  const board = (await loadSleeperAdpBoard({ sport: 'NFL', take: MAX_BOARD_SIZE }).catch(() => null)) ?? []
+  const room = roomId ? await getLegacyMockRoom(roomId) : null
+  const board: ReadonlyArray<{ id: string; name: string; position: string; team: string }> = room
+    ? (await loadLegacyMockBoard(room, { take: MAX_BOARD_SIZE, includeDetails: false })).players
+    : (await loadSleeperAdpBoard({ sport: 'NFL', take: MAX_BOARD_SIZE }).catch(() => null)) ?? []
   const p = pickFromBoard(board, takenIds)
   if (!p) return null
   return {

@@ -1503,7 +1503,7 @@ export async function completeDraftSession(leagueId: string): Promise<boolean> {
     const { openStartupRookieDraftInTransaction } = await import('@/lib/draft-defaults/startupRookieDraft')
     const rookieDraftId = collegeDraftId ? null : await openStartupRookieDraftInTransaction(tx as never, leagueId, session as never)
     const lifecycle = collegeDraftId || rookieDraftId ? null : await applyPostDraftLifecycleInTransaction(tx as Prisma.TransactionClient, leagueId)
-    return { ok: true as const, transitioned: true as const, lifecycle, sessionId: session.id }
+    return { ok: true as const, transitioned: true as const, lifecycle, sessionId: session.id, rookieDraftId }
   })
 
   if (!outcome.ok) return false
@@ -1522,8 +1522,15 @@ export async function completeDraftSession(leagueId: string): Promise<boolean> {
   }
 
   try {
-    const { runPostDraftFinalizationArtifacts } = await import('@/lib/live-draft-engine/postDraftFinalizeArtifacts')
-    await runPostDraftFinalizationArtifacts(leagueId)
+    if (outcome.rookieDraftId) {
+      // The new rookie draft is now the current session. Materialize the finished veteran
+      // board by ID and leave the season setup until the rookie board is complete.
+      const { finalizeRosterAssignments } = await import('@/lib/live-draft-engine/RosterAssignmentService')
+      await finalizeRosterAssignments(leagueId, outcome.sessionId)
+    } else {
+      const { runPostDraftFinalizationArtifacts } = await import('@/lib/live-draft-engine/postDraftFinalizeArtifacts')
+      await runPostDraftFinalizationArtifacts(leagueId)
+    }
   } catch (err) {
     console.error('[completeDraftSession] post-draft artifacts failed', {
       leagueId,
